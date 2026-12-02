@@ -360,13 +360,14 @@ impl State {
         };
         // A client that answered this ask with another size keeps that one.
         let refused = |client| win.last_ask == Some((client, on.area)) && !win.size_pending();
+        let most = super::area_client(&self.config.theme.metrics, on.area, win.chrome());
         let sized = |room: Rect| {
             let size = way::fitted(want, room, cut);
             if size == now_size {
                 return (size, None);
             }
             let client = (size.0 - chrome.0, size.1 - chrome.1);
-            let client = crate::snap::commit_size(client, win.size_limits());
+            let client = crate::snap::commit_size(client, win.limits_within(most));
             if client != pending && refused(client) {
                 return (now_size, None);
             }

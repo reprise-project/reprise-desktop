@@ -3611,3 +3611,29 @@ fn create_new_task_finds_only_a_task_manager_window_of_the_caller() {
     );
     assert_eq!(h.state.task_manager_frame_of(OTHER), None);
 }
+
+#[test]
+fn an_ask_with_bounds_caps_an_xdg_clients_limits_and_keeps_an_x11_windows() {
+    let min_900 = super::SizeLimits {
+        min: (900, 900),
+        max: (None, None),
+    };
+    let fixed = super::SizeLimits {
+        min: (900, 900),
+        max: (Some(900), Some(900)),
+    };
+    let (zone, most) = ((500, 700), (1000, 700));
+    let ask = |l: super::SizeLimits, bounds| crate::snap::commit_size(zone, l.within(most, bounds));
+    assert_eq!(ask(min_900, false), (900, 900), "X11: its minimum");
+    assert_eq!(
+        ask(min_900, true),
+        (900, 700),
+        "xdg: its minimum inside the bounds"
+    );
+    assert_eq!(
+        ask(fixed, true),
+        (900, 700),
+        "xdg: a fixed size inside the bounds"
+    );
+    assert_eq!(ask(fixed, false), (900, 900), "X11: its fixed size");
+}

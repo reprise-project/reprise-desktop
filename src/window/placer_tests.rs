@@ -18,12 +18,18 @@ fn glass_two() -> (Harness, TestClient) {
 
 /// Reload Glass with `extra`, then let a scale warm finish and the clients answer.
 fn reload(h: &mut Harness, c: &mut TestClient, extra: &str) {
+    reload_unchecked(h, c, extra);
+    assert_settled(h, c);
+}
+
+/// [`reload`] without [`assert_settled`]: a pass notes a snap group member's way, which only a
+/// refit that moves the member drops.
+fn reload_unchecked(h: &mut Harness, c: &mut TestClient, extra: &str) {
     let cfg = crate::config::Config::parse(&format!("{GLASS}{extra}")).unwrap();
     crate::configwatch::reload(&mut h.state, cfg);
     h.until("the scale warm ends", |s| s.scale_warm.is_none());
     h.roundtrip(c);
     h.roundtrip(c);
-    assert_settled(h, c);
 }
 
 /// A pass over the layout the last one left changes nothing: no window's frame, way, restore
@@ -966,4 +972,57 @@ fn windows_that_grew_with_a_larger_text_size_take_the_users_sizes_back_when_it_r
         before,
         "back at 100%: the user's places and sizes"
     );
+}
+
+/// A 600x780 client with a 600x700 minimum on V-2, which fits V-2's work area at 100% and not at
+/// 125%.
+fn tall_minimum_on_v2(h: &mut Harness, c: &mut TestClient) -> Toplevel {
+    let t = h.open_toplevel(c, "test.app", |t| t.set_min_size(600, 700));
+    h.roundtrip(c);
+    h.resize_self(c, t, 600, 780);
+    h.state.move_to(t.id, 2000, 20);
+    h.roundtrip(c);
+    t
+}
+
+/// `t`'s frame lies inside V-2's work area from top to bottom, and its last ask stayed inside
+/// the bounds that came with it.
+fn assert_fits_v2_height(h: &Harness, c: &TestClient, t: Toplevel) {
+    let area = h.state.usable_area(Some(&output(h, "V-2")));
+    let r = frame(h, t);
+    assert!(
+        r.y >= area.y && r.bottom() <= area.bottom(),
+        "{r:?} fits the work area's height {area:?}"
+    );
+    let shell = &c.side.shells[t.shell];
+    assert!(
+        shell.asked().1 <= shell.bounds.1,
+        "asked {:?} inside the bounds {:?}",
+        shell.asked(),
+        shell.bounds
+    );
+}
+
+#[test]
+fn a_window_whose_minimum_a_smaller_work_area_passes_is_cut_to_the_bounds_sent_with_it() {
+    let (mut h, mut c) = glass_two();
+    let t = tall_minimum_on_v2(&mut h, &mut c);
+    reload(&mut h, &mut c, &v2_scale("1.25"));
+    assert_fits_v2_height(&h, &c, t);
+}
+
+#[test]
+fn a_snapped_window_whose_minimum_a_smaller_work_area_passes_is_cut_to_the_bounds_sent_with_it() {
+    let (mut h, mut c) = glass_two();
+    let t = tall_minimum_on_v2(&mut h, &mut c);
+    h.state.focus_window(t.id);
+    // Super+Right.
+    for (key, down) in [(125, true), (106, true), (106, false), (125, false)] {
+        h.key(key, down);
+    }
+    h.roundtrip(&mut c);
+    assert!(h.state.wm.snap.group_of(t.id).is_some(), "snapped right");
+    reload_unchecked(&mut h, &mut c, &v2_scale("1.25"));
+    assert!(h.state.wm.snap.group_of(t.id).is_some(), "still snapped");
+    assert_fits_v2_height(&h, &c, t);
 }
