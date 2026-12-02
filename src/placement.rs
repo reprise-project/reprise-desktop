@@ -181,10 +181,11 @@ impl State {
         let now = std::time::Instant::now();
         let first = self.newest_kept(&s.key, w).is_none();
         let mut base = Want::default();
-        if self.config.remember_windows
-            && !fixed
+        let framed = self.config.remember_windows
             && !crate::keptframes::is_placeholder(app_id, title, s.size)
-            && !s.own_place
+            && !s.own_place;
+        if framed
+            && !fixed
             && let Some(m) = self.wm.kept.get(&self.output_set(), &s.key)
         {
             let m = &m.with_frame(frame_added(&self.config.theme.metrics, s.chrome));
@@ -197,6 +198,22 @@ impl State {
                 },
             };
         }
+        let reopen = w
+            .and_then(|w| self.win(w))
+            .and_then(|x| x.reopen.as_deref());
+        let shown = self.restore_shown(w, reopen, app_id, title, now);
+        let restored = (self.session.restoring).place(app_id, &shown, first, now);
+        if !fixed
+            && framed
+            && let Some(p) = restored
+            && let Some(f) = p.frame
+        {
+            base = self.regroup_want(f);
+            // A window matched by order alone keeps its client's own maximize.
+            if !p.sure && !f.maximized {
+                base.state = None;
+            }
+        }
         if !fixed
             && let Some(f) = self
                 .session
@@ -205,13 +222,10 @@ impl State {
         {
             base = self.regroup_want(f);
         }
-        let reopen = w
-            .and_then(|w| self.win(w))
-            .and_then(|x| x.reopen.as_deref());
-        if let Some(d) = (self.session.restoring).desktop(app_id, reopen, first, now)
-            && d < self.desktops.count
+        if let Some(p) = restored
+            && p.desktop < self.desktops.count
         {
-            base.desktop = Some(d);
+            base.desktop = Some(p.desktop);
         }
         if let Some((d, monitor)) = (self.session.resnapping).place(app_id, title, now) {
             if d < self.desktops.count {
@@ -255,7 +269,28 @@ impl State {
         })
     }
 
-    /// A restored tab group's frame `f` as a placement: on its output, or
+    /// What window `w` of `app_id` naming `reopen`, titled `title`, shows a restoring session
+    /// at `now`, to match it to a saved window.
+    pub(crate) fn restore_shown<'a>(
+        &self,
+        w: Option<WindowId>,
+        reopen: Option<&'a str>,
+        app_id: &str,
+        title: &'a str,
+        now: std::time::Instant,
+    ) -> crate::session::Shown<'a> {
+        crate::session::Shown {
+            reopen,
+            title,
+            tabbed: self.session.regrouping.slotted(app_id, title, now),
+            snapped: self.session.resnapping.place(app_id, title, now).is_some(),
+            maximized: w
+                .and_then(|w| self.win(w))
+                .is_some_and(|x| x.asked_maximized),
+        }
+    }
+
+    /// A restored window's or tab group's frame `f` as a placement: on its output, or
     /// fitted to the primary one when that output is gone. A normal frame
     /// says so, so a state the first configure planned is not kept.
     fn regroup_want(&self, f: &Remembered) -> Want {

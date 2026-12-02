@@ -1067,6 +1067,21 @@ impl State {
 }
 
 impl State {
+    /// Snapped window `m` as the session keeps it in its snap group: mapped, placeable, in no
+    /// tab group.
+    fn snap_kept(&self, m: WindowId) -> Option<&Window> {
+        let win = self.win(m).filter(|x| x.mapped && x.placeable())?;
+        self.tabs.groups.group_of(m).is_none().then_some(win)
+    }
+
+    /// The windows `snap_arrangements` keeps.
+    pub(crate) fn snap_kept_windows(&self) -> std::collections::HashSet<WindowId> {
+        (self.wm.snap.arrangements())
+            .flat_map(|(.., members)| members.iter().map(|&(_, m)| m))
+            .filter(|&m| self.snap_kept(m).is_some())
+            .collect()
+    }
+
     /// The snap groups to keep for the next login, by monitor id; windows in a tab group are
     /// left to the tab group's own restore.
     pub(crate) fn snap_arrangements(&self) -> Vec<crate::sessionsnap::SavedSnap> {
@@ -1078,10 +1093,7 @@ impl State {
             .filter_map(|(output, desktop, layout, members)| {
                 let members = (members.iter())
                     .filter_map(|&(zone, m)| {
-                        let win = self.win(m).filter(|x| x.mapped && x.placeable())?;
-                        if self.tabs.groups.group_of(m).is_some() {
-                            return None;
-                        }
+                        let win = self.snap_kept(m)?;
                         Some(crate::sessionsnap::SavedZone {
                             zone,
                             app: win.app(),

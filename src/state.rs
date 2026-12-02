@@ -684,19 +684,37 @@ mod tests {
         let dir = scratch("session");
         let path = dir.join("state.toml");
         std::fs::write(&path, "auto_arrange = true\n").unwrap();
+        let frame = crate::windowrules::Remembered {
+            output: "DP-1".into(),
+            x: 20,
+            y: 30,
+            width: 800,
+            height: 600,
+            maximized: true,
+            text_size: 100,
+            client: false,
+            picked: false,
+        };
         let apps = vec![crate::session::SavedApp {
             app_id: "foot".into(),
             entry: "foot.desktop".into(),
             desktop: 1,
-            loose: vec!["~/notes".into()],
             windows: vec![
                 crate::session::SavedWindow {
                     reopen: Some("/d/a b.txt".into()),
+                    title: "a b.txt".into(),
                     desktop: 2,
+                    frame: Some(frame.clone()),
+                    tabbed: false,
+                    snapped: true,
                 },
                 crate::session::SavedWindow {
                     reopen: None,
+                    title: "~/notes".into(),
                     desktop: 1,
+                    frame: None,
+                    tabbed: true,
+                    snapped: false,
                 },
             ],
         }];
@@ -705,17 +723,7 @@ mod tests {
             titles: vec!["~".into(), "~/src".into()],
             shown: 1,
             desktop: 1,
-            frame: Some(crate::windowrules::Remembered {
-                output: "DP-1".into(),
-                x: 20,
-                y: 30,
-                width: 800,
-                height: 600,
-                maximized: true,
-                text_size: 100,
-                client: false,
-                picked: false,
-            }),
+            frame: Some(frame),
         }];
         let snaps = vec![crate::sessionsnap::SavedSnap {
             monitor: "Dell|U2720Q|1".into(),
@@ -736,6 +744,40 @@ mod tests {
         assert_eq!(back.session_tabs, tabs);
         assert_eq!(back.session_snaps, snaps);
         assert!(back.auto_arrange);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_session_saved_one_entry_per_argument_with_loose_titles_still_loads() {
+        let dir = scratch("old-session");
+        let path = dir.join("state.toml");
+        let text = r#"
+[[session]]
+app_id = "foot"
+entry = "foot.desktop"
+desktop = 1
+loose = ["~", "~"]
+
+[[session.windows]]
+reopen = "/d/a.txt"
+desktop = 2
+"#;
+        std::fs::write(&path, text).unwrap();
+        let back = load_from(&path);
+        let window = crate::session::SavedWindow {
+            reopen: Some("/d/a.txt".into()),
+            desktop: 2,
+            ..Default::default()
+        };
+        assert_eq!(
+            back.session,
+            [crate::session::SavedApp {
+                app_id: "foot".into(),
+                entry: "foot.desktop".into(),
+                desktop: 1,
+                windows: vec![window],
+            }]
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

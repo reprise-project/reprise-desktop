@@ -240,6 +240,8 @@ pub struct Window {
     pub last_ask: Option<((i32, i32), Rect)>,
     /// That ask waits for the client's answer.
     pub ask_open: bool,
+    /// Its client asked to open maximized before it mapped; the pending state also holds a plan's.
+    pub asked_maximized: bool,
     /// Where its last carry to another output took it from ([`place::Carried`]).
     pub carried: Option<place::Carried>,
     /// Where it was on the computer's own screens while lock mode keeps it on a remote one.

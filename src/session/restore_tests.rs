@@ -303,7 +303,7 @@ fn a_program_whose_windows_name_nothing_starts_once() {
     foot(&mut h, &mut c, "a");
     foot(&mut h, &mut c, "b");
     let (apps, ..) = saved(&mut h);
-    assert!(apps[0].windows.is_empty(), "nothing extra is saved");
+    assert_eq!(apps[0].starts(), [None], "one plain start");
     crate::spawn::record();
     let (mut h, _c) = desk();
     h.state.session.apps = apps;
@@ -343,5 +343,168 @@ fn a_restored_window_naming_its_argument_goes_back_to_its_desktop() {
         h.state.win(a.id).unwrap().desktop,
         1,
         "not only the first back"
+    );
+}
+
+#[test]
+fn two_windows_of_one_program_naming_nothing_each_come_back_on_their_desktop_in_their_frame() {
+    let (mut h, mut c) = desk();
+    h.state.desktops.count = 2;
+    let one = foot(&mut h, &mut c, "Untitled");
+    let two = foot(&mut h, &mut c, "Untitled");
+    h.state.move_to_desktop(&[two], 1);
+    h.state.set_maximized(two, true);
+    h.roundtrip(&mut c);
+    let at = frame(&h, one);
+    let s = saved(&mut h);
+    assert_eq!(s.0[0].starts(), [None], "one plain start");
+    let (mut h, mut c) = restoring(s);
+    h.state.desktops.count = 2;
+    let one = foot(&mut h, &mut c, "Untitled");
+    let two = foot(&mut h, &mut c, "Untitled");
+    h.roundtrip(&mut c);
+    let win = |w| h.state.win(w).unwrap();
+    assert_eq!((win(one).desktop, win(two).desktop), (0, 1));
+    assert_eq!(frame(&h, one), at, "the first in its own frame");
+    assert!(!win(one).maximized);
+    assert!(win(two).maximized, "the second maximized");
+}
+
+#[test]
+fn a_maximized_window_on_the_second_output_and_desktop_comes_back_there() {
+    let two = |h: &mut Harness| {
+        h.output("DP-2", 1440, 900);
+        h.state.desktops.count = 2;
+    };
+    let (mut h, mut c) = desk();
+    two(&mut h);
+    let w = foot(&mut h, &mut c, "~");
+    h.state.move_to(w, 2100, 50);
+    h.state.move_to_desktop(&[w], 1);
+    h.state.set_maximized(w, true);
+    h.roundtrip(&mut c);
+    let at = frame(&h, w);
+    assert_eq!(at.x, 1920, "maximized on DP-2");
+    let mut s = saved(&mut h);
+    // A normal frame near the output's right edge: a maximized first buffer there would centre
+    // past it.
+    let kept = s.0[0].windows[0].frame.as_mut().unwrap();
+    (kept.x, kept.width) = (1400, 100);
+    let (mut h, mut c) = restoring(s);
+    two(&mut h);
+    let w = foot(&mut h, &mut c, "~");
+    h.roundtrip(&mut c);
+    h.run_for(50);
+    h.roundtrip(&mut c);
+    let win = h.state.win(w).unwrap();
+    assert_eq!((win.desktop, win.maximized), (1, true));
+    assert_eq!(frame(&h, w), at);
+}
+
+#[test]
+fn restore_starts_a_program_at_most_32_times() {
+    let windows = (0..200).map(|i| super::SavedWindow {
+        reopen: Some(format!("/d/{i}")),
+        ..Default::default()
+    });
+    let foot = SavedApp {
+        app_id: "foot".into(),
+        entry: "foot.desktop".into(),
+        desktop: 0,
+        windows: windows.chain([super::SavedWindow::default()]).collect(),
+    };
+    crate::spawn::record();
+    let (mut h, _c) = desk();
+    h.state.session.apps = vec![foot];
+    super::restore_now(&mut h.state, &[]);
+    assert_eq!(crate::spawn::recorded().len(), super::MAX_STARTS);
+}
+
+#[test]
+fn a_program_in_no_group_whose_own_windows_come_back_late_is_not_started_again() {
+    let (mut h, mut c) = desk();
+    for t in ["a", "b", "c"] {
+        foot(&mut h, &mut c, t);
+    }
+    let (mut h, mut c) = restoring(saved(&mut h));
+    foot(&mut h, &mut c, "a");
+    assert!(
+        h.state.session.regrouping.restarts.is_empty(),
+        "no restart waits for b and c"
+    );
+}
+
+#[test]
+fn two_windows_naming_one_folder_each_start_and_come_back_on_their_desktop_in_their_frame() {
+    let named = |h: &mut Harness, c: &mut TestClient| {
+        let reopen = c.bind_reopen();
+        h.map_toplevel_after(c, "foot", 500, 400, |h, c, t| {
+            reopen.set(&c.side.shells[t.shell].toplevel, Some("/etc".into()));
+            h.roundtrip(c);
+        })
+        .id
+    };
+    let (mut h, mut c) = desk();
+    h.state.desktops.count = 2;
+    let wide = named(&mut h, &mut c);
+    let other = named(&mut h, &mut c);
+    h.state.move_to_desktop(&[wide], 1);
+    h.state.set_maximized(wide, true);
+    h.roundtrip(&mut c);
+    let at = frame(&h, other);
+    let s = saved(&mut h);
+    assert_eq!(
+        s.0[0].starts(),
+        [Some("/etc"), Some("/etc")],
+        "a start each"
+    );
+    let (mut h, mut c) = restoring(s);
+    h.state.desktops.count = 2;
+    // Both start at once: each plans the maximized window's place before either maps.
+    let reopen = c.bind_reopen();
+    let [one, two] =
+        [(); 2].map(|_| h.open_toplevel(&mut c, "foot", |t| reopen.set(t, Some("/etc".into()))));
+    for t in [one, two] {
+        let (w, ht) = c.side.shells[t.shell].asked();
+        h.resize_self(&mut c, t, w.max(500), ht.max(400));
+    }
+    h.roundtrip(&mut c);
+    let win = |t: crate::harness::Toplevel| h.state.win(t.id).unwrap();
+    assert_eq!((win(one).desktop, win(two).desktop), (1, 0));
+    assert!(
+        win(one).maximized,
+        "the first back takes the maximized window's place"
+    );
+    assert!(!win(two).maximized, "the second opens normal");
+    assert_eq!(frame(&h, two.id), at, "in its own frame");
+}
+
+#[test]
+fn a_program_maximizing_its_own_window_keeps_it_maximized_when_matched_by_order() {
+    let (mut h, mut c) = desk();
+    foot(&mut h, &mut c, "a");
+    let b = foot(&mut h, &mut c, "b");
+    h.state.set_maximized(b, true);
+    h.roundtrip(&mut c);
+    let (mut h, mut c) = restoring(saved(&mut h));
+    let asks = |title: &'static str, max: bool| {
+        move |t: &wayland_protocols::xdg::shell::client::xdg_toplevel::XdgToplevel| {
+            t.set_title(title.into());
+            if max {
+                t.set_maximized();
+            }
+        }
+    };
+    let own = h.open_toplevel(&mut c, "foot", asks("new", true));
+    let (w, ht) = c.side.shells[own.shell].asked();
+    h.resize_self(&mut c, own, w.max(500), ht.max(400));
+    let other = h.open_toplevel(&mut c, "foot", asks("other", false));
+    let (w, ht) = c.side.shells[other.shell].asked();
+    h.resize_self(&mut c, other, w.max(500), ht.max(400));
+    h.roundtrip(&mut c);
+    assert!(h.state.win(own.id).unwrap().maximized, "its client asked");
+    assert!(
+        !h.state.win(other.id).unwrap().maximized,
+        "the normal saved window is left"
     );
 }
