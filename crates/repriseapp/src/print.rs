@@ -761,7 +761,7 @@ fn send(
         }
         None => queue.to_string(),
     };
-    let mut pdf = pdf::Writer::new(range.of(laid.pages()).len());
+    let mut pdf = pdf::Writer::new();
     laid.render(range, |p| pdf.page(&p));
     let job = cups::Job {
         title: title.into(),

@@ -23,8 +23,35 @@ fn mono(pt: u32) -> TextFont {
     }
 }
 
+/// A raster page's picture and its place.
+fn picture(p: &pdf::Page) -> (&pdf::Image, [f64; 4]) {
+    match &p.content {
+        pdf::Content::Picture { image, at } => (image, *at),
+        pdf::Content::Text(_) => panic!("a text page"),
+    }
+}
+
+fn text(p: &pdf::Page) -> &[pdf::TextRun] {
+    match &p.content {
+        pdf::Content::Text(runs) => runs,
+        pdf::Content::Picture { .. } => panic!("a picture page"),
+    }
+}
+
+/// `line` with each tab out to the next 8th column, as a row prints.
+fn expand(line: &str) -> String {
+    line.chars().fold(String::new(), |mut out, c| {
+        match c {
+            '\t' => out.extend(std::iter::repeat_n(' ', 8 - out.chars().count() % 8)),
+            c => out.push(c),
+        }
+        out
+    })
+}
+
 #[test]
-fn a_long_text_is_drawn_one_raw_page_at_a_time() {
+fn a_long_text_prints_as_glyphs_and_draws_no_page() {
+    reprisekit::pins::fonts();
     let s = PageSetup {
         margins: [92 * MM, 93 * MM, 136 * MM, 136 * MM],
         ..PageSetup::on(&PAPERS[4])
@@ -41,19 +68,80 @@ fn a_long_text_is_drawn_one_raw_page_at_a_time() {
     );
     assert!(laid.pages() > 20, "{} pages", laid.pages());
     LIVE.with(|l| l.set((0, 0)));
-    let mut w = pdf::Writer::new(laid.pages() as usize);
+    let mut w = pdf::Writer::new();
     let mut n = 0;
     laid.render(Range::All, |p| {
         n += 1;
-        w.page(&p);
+        assert!(!text(&p).is_empty());
+        w.page(&p)
     });
     assert_eq!(n, laid.pages());
-    assert_eq!(
-        LIVE.with(Cell::get),
-        (0, 1),
-        "one raw page at most, none left"
-    );
+    assert_eq!(LIVE.with(Cell::get), (0, 0), "no page drawn");
     assert!(w.finish().starts_with(b"%PDF-1.4"));
+}
+
+#[test]
+fn a_printed_text_reads_back_page_by_page_as_its_rows_header_and_footer() {
+    reprisekit::pins::fonts();
+    let lines: Vec<String> = (0..150)
+        .map(|i| format!("{i}\tline \u{e9} \u{151} of the notes"))
+        .collect();
+    let s = PageSetup {
+        header: "&f".into(),
+        footer: "Page &p".into(),
+        ..a4(20 * MM)
+    };
+    let laid = Laid::new(
+        Doc::Text {
+            font: mono(12),
+            lines: lines.clone(),
+        },
+        s,
+        "notes.txt",
+    );
+    assert!(laid.pages() >= 3, "{} pages", laid.pages());
+    let mut pages = Vec::new();
+    laid.render(Range::All, |p| {
+        pages.push(p);
+        true
+    });
+    let pdf = pdf::write(&pages);
+    let doc = pdf::read::Pdf::parse(&pdf);
+    assert_eq!(doc.pages().len(), laid.rows.len());
+    for (i, (&page, rows)) in doc.pages().iter().zip(&laid.rows).enumerate() {
+        let mut want: Vec<String> = (rows.iter())
+            .map(|r| expand(&lines[r.line][r.start..r.end]))
+            .collect();
+        want.push("notes.txt".into());
+        want.push(format!("Page {}", i + 1));
+        assert_eq!(doc.runs(page), want, "page {}", i + 1);
+    }
+    assert!(String::from_utf8_lossy(&pdf).contains("/FontFile2"));
+}
+
+#[test]
+fn a_page_with_a_colour_emoji_prints_as_a_picture_and_the_others_as_glyphs() {
+    reprisekit::pins::fonts();
+    let mut lines = vec!["x".to_string(); 60];
+    lines.push("party \u{1F389}".into());
+    let laid = Laid::new(
+        Doc::Text {
+            font: mono(12),
+            lines,
+        },
+        a4(25 * MM),
+        "notes.txt",
+    );
+    assert_eq!(laid.pages(), 2);
+    let mut pages = Vec::new();
+    laid.render(Range::All, |p| {
+        pages.push(p);
+        true
+    });
+    assert_eq!(text(&pages[0]).len(), laid.rows[0].len());
+    let (image, at) = picture(&pages[1]);
+    assert_eq!((image.width, image.height), (1890, 2917));
+    assert!((at[0] - 70.866).abs() < 0.01, "the body starts 25 mm in");
 }
 
 #[test]
@@ -72,12 +160,25 @@ fn a_text_wraps_between_the_margins_and_a_range_draws_only_its_pages() {
     );
     assert_eq!(laid.pages(), 2);
     let mut pages = Vec::new();
-    laid.render(Range::Pages(2, 2), |p| pages.push(p));
+    laid.render(Range::Pages(2, 2), |p| {
+        pages.push(p);
+        true
+    });
     assert_eq!(pages.len(), 1);
     let p = &pages[0];
-    assert_eq!((p.image.width, p.image.height), (1890, 2917));
     assert!((p.size.0 - 595.28).abs() < 0.01 && (p.size.1 - 841.89).abs() < 0.01);
-    assert!((p.at[0] - 70.866).abs() < 0.01, "the body starts 25 mm in");
+    let runs = text(p);
+    assert_eq!(runs.len(), laid.rows[1].len(), "a run a row");
+    let run = &runs[0];
+    let [x, y, w, h] = run.clip;
+    assert!((x - 70.866).abs() < 0.01, "the body starts 25 mm in");
+    assert!((w - 453.54).abs() < 0.1, "160 mm wide");
+    assert!(
+        (y - 70.866).abs() < 0.01,
+        "a row's ink is cut at the body's top"
+    );
+    assert!((h - 700.08).abs() < 0.01, "and at its bottom, 2917 px down");
+    assert!(run.glyphs[0].x >= x && run.glyphs[0].text == "x");
 }
 
 #[test]
@@ -105,11 +206,23 @@ fn a_header_or_footer_prints_the_strip_between_the_side_margins_top_to_bottom() 
         "notes.txt",
     );
     let mut pages = Vec::new();
-    laid.render(Range::All, |p| pages.push(p));
-    let p = &pages[0];
-    assert_eq!((p.image.width, p.image.height), (1890, 3508));
-    let [x, y, _, h] = p.at;
-    assert!((x - 70.866).abs() < 0.01 && y == 0.0 && (h - 841.89).abs() < 0.01);
+    laid.render(Range::All, |p| {
+        pages.push(p);
+        true
+    });
+    let [row, footer] = text(&pages[0]) else {
+        panic!("a row and the footer");
+    };
+    let [x, y, _, h] = row.clip;
+    assert!((x - 70.866).abs() < 0.01 && y == 0.0 && (h - 841.89).abs() < 0.1);
+    let [x, y, w, h] = footer.clip;
+    assert!((x + w / 2.0 - 297.64).abs() < 1.0, "centred across");
+    assert!(
+        y > 841.89 - 70.866 && y + h < 841.89,
+        "in the bottom margin"
+    );
+    let shown: String = footer.glyphs.iter().map(|g| g.text.as_str()).collect();
+    assert_eq!(shown, "Page 1");
 }
 
 #[test]
@@ -128,14 +241,17 @@ fn a_large_picture_is_drawn_at_300_dpi_of_its_place_and_a_small_one_at_its_own_s
         "notes.txt",
     );
     let mut got = Vec::new();
-    laid.render(Range::All, |p| got.push(p));
-    let p = &got[0];
+    laid.render(Range::All, |p| {
+        got.push(p);
+        true
+    });
+    let (image, at) = picture(&got[0]);
     assert_eq!(
-        (p.image.width, p.image.height),
+        (image.width, image.height),
         (729, 2917),
         "turned on its side, fitted to the height"
     );
-    let [x, _, w, h] = p.at;
+    let [x, _, w, h] = at;
     assert!((h - points(247 * MM)).abs() < 0.01);
     assert!(
         (x + w / 2.0 - points(21000) / 2.0).abs() < 0.1,
@@ -201,8 +317,12 @@ fn an_icon_prints_at_its_own_size_unless_page_setup_fits_it() {
             "icon.png",
         );
         let mut got = Vec::new();
-        laid.render(Range::All, |p| got.push(p));
-        (got[0].at[2], (got[0].image.width, got[0].image.height))
+        laid.render(Range::All, |p| {
+            got.push(p);
+            true
+        });
+        let (image, at) = picture(&got[0]);
+        (at[2], (image.width, image.height))
     };
     let (w, px) = at(Scaling::Actual);
     assert!((w - points(1270)).abs() < 0.01, "12.7 mm wide, not {w} pt");
@@ -215,7 +335,8 @@ fn an_icon_prints_at_its_own_size_unless_page_setup_fits_it() {
 }
 
 #[test]
-fn print_preview_draws_the_pages_print_sends() {
+fn print_preview_inks_every_glyph_print_sets_where_print_sets_it() {
+    reprisekit::pins::fonts();
     let lines: Vec<String> = (0..150).map(|i| format!("line {i} of the notes")).collect();
     let s = PageSetup {
         header: "&f".into(),
@@ -234,20 +355,49 @@ fn print_preview_draws_the_pages_print_sends() {
         "the same document cuts into the same pages"
     );
     let mut printed = Vec::new();
-    laid.render(Range::All, |p| printed.push((p.image, p.at)));
-    let mut previewed = Vec::new();
-    for i in 0..laid.pages() {
+    laid.render(Range::All, |p| {
+        printed.push(p);
+        true
+    });
+    let face = mono(12).load();
+    let font_px = mono(12).metrics(&face).font_px;
+    let mut previewed = 0;
+    for (i, p) in printed.iter().enumerate() {
+        let i = i as u32;
         laid.draw(Range::Pages(i + 1, i + 1), |n, c, at| {
             assert_eq!(n, i, "page {i} is the page asked for");
-            let p = page(laid.setup(), c, at);
-            previewed.push((p.image, p.at));
+            previewed += 1;
+            let px =
+                |pt: f64, from: i32| ((pt - points(from)) * f64::from(DPI) / 72.0).round() as i32;
+            for run in text(p) {
+                let base = px(run.baseline, at.y);
+                let shown: String = run.glyphs.iter().map(|g| g.text.as_str()).collect();
+                if run.clip[1] == points(at.y) {
+                    let first = px(run.glyphs[0].x, at.x);
+                    let hook = face.hook_room(&shown, false, font_px, c.width as i32);
+                    assert_eq!(first, hook, "page {i}: {shown:?} starts at the body's left");
+                }
+                for (k, g) in run.glyphs.iter().enumerate() {
+                    let x = px(g.x, at.x);
+                    let ch = g.text.chars().next().unwrap();
+                    let advance = face.advance(ch, false, font_px);
+                    if let Some(next) = run.glyphs.get(k + 1) {
+                        assert_eq!(px(next.x, at.x) - x, advance, "page {i}: {shown:?} at {k}");
+                    }
+                    if ch == ' ' {
+                        continue;
+                    }
+                    let inked = (base - 40..base + 12)
+                        .any(|y| (x..x + advance).any(|x| !matches!(c.get(x, y), 0 | 0xFFFF_FFFF)));
+                    assert!(
+                        inked,
+                        "page {i}: {ch:?} at {x}, {base} has preview ink in its cell"
+                    );
+                }
+            }
         });
     }
-    assert_eq!(previewed.len(), printed.len());
-    assert!(
-        previewed == printed,
-        "every page drawn alike and in the same place"
-    );
+    assert_eq!(previewed, printed.len());
 }
 
 #[test]
@@ -265,7 +415,10 @@ fn a_document_prints_each_page_on_its_own_sheet_drawn_at_300_dpi_of_its_place() 
     assert_eq!(laid.pages(), 3);
     let mut got = Vec::new();
     LIVE.with(|l| l.set((0, 0)));
-    laid.render(Range::Pages(1, 3), |p| got.push(p));
+    laid.render(Range::Pages(1, 3), |p| {
+        got.push(p);
+        true
+    });
     assert_eq!(LIVE.with(Cell::get), (0, 1), "one raw page at most");
     let asked = asked.lock().unwrap().clone();
     assert_eq!(asked[0], (0, (600, 300)), "2 by 1 inches at 300 dpi");
@@ -274,11 +427,38 @@ fn a_document_prints_each_page_on_its_own_sheet_drawn_at_300_dpi_of_its_place() 
         asked[1].1.1 <= 277 * 300 * 10 / 254 + 1,
         "a full page fitted inside the margins"
     );
-    let (w, h) = (got[1].image.width, got[1].image.height);
+    let (w, h) = (picture(&got[1]).0.width, picture(&got[1]).0.height);
     assert_eq!((w, h), (1, 1), "a page not drawn prints blank");
-    let [_, _, pw, ph] = got[0].at;
+    let [_, _, pw, ph] = picture(&got[0]).1;
     assert!(
         (pw - 144.0).abs() < 0.5 && (ph - 72.0).abs() < 0.5,
         "at its own size"
     );
+}
+
+#[test]
+fn a_text_page_the_pdf_refuses_is_handed_over_again_drawn() {
+    reprisekit::pins::fonts();
+    let laid = Laid::new(
+        Doc::Text {
+            font: mono(12),
+            lines: vec!["x".into(); 60],
+        },
+        a4(25 * MM),
+        "notes.txt",
+    );
+    assert_eq!(laid.pages(), 2);
+    let mut taken = Vec::new();
+    LIVE.with(|l| l.set((0, 0)));
+    laid.render(Range::All, |p| {
+        let picture = matches!(p.content, pdf::Content::Picture { .. });
+        if picture {
+            taken.push(p);
+        }
+        picture
+    });
+    assert_eq!(taken.len(), 2, "each page drawn once refused");
+    assert_eq!(LIVE.with(Cell::get), (0, 1), "one raw page at most");
+    let (image, _) = picture(&taken[0]);
+    assert_eq!((image.width, image.height), (1890, 2917));
 }

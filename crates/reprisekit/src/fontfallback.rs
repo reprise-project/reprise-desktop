@@ -67,10 +67,8 @@ impl<K: PartialEq, F> Default for FallbackCache<K, F> {
 }
 
 impl<K: PartialEq, F> FallbackCache<K, F> {
-    /// The face that draws `ch` (in the bold face when `bold`): one its
-    /// block already used when `has` says it has `ch`, else what `find`
-    /// names for it, opened by `open` unless an earlier find opened the
-    /// same. `None` when no face has it.
+    /// [`FallbackCache::pick_keyed`]'s face alone.
+    #[cfg(test)]
     pub fn pick(
         &mut self,
         ch: char,
@@ -79,6 +77,21 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
         find: impl FnOnce(char, bool) -> Option<K>,
         open: impl FnOnce(&K) -> Option<F>,
     ) -> Option<&F> {
+        self.pick_keyed(ch, bold, has, find, open).map(|(_, f)| f)
+    }
+
+    /// The face that draws `ch` (in the bold face when `bold`) and the key
+    /// it was opened from: one its block already used when `has` says it
+    /// has `ch`, else what `find` names for it, opened by `open` unless an
+    /// earlier find opened the same. `None` when no face has it.
+    pub fn pick_keyed(
+        &mut self,
+        ch: char,
+        bold: bool,
+        has: impl Fn(&F, char) -> bool,
+        find: impl FnOnce(char, bool) -> Option<K>,
+        open: impl FnOnce(&K) -> Option<F>,
+    ) -> Option<(&K, &F)> {
         let expiry = self.expiry;
         if self
             .missing
@@ -120,7 +133,7 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
             Some(i)
         });
         match found {
-            Some(i) => Some(&self.faces[i].1),
+            Some(i) => Some((&self.faces[i].0, &self.faces[i].1)),
             None => {
                 if self.missing.len() >= MISSING_CAP {
                     self.missing.clear();
@@ -138,7 +151,8 @@ thread_local! {
     pub(crate) static FONTCONFIG_ASKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-pub(crate) type FaceFile = (PathBuf, u32);
+/// A face of a font file: the file and the face's index in it.
+pub type FaceFile = (PathBuf, u32);
 
 /// The file of the face fontconfig ranks first for sans-serif text that
 /// has `ch` (bold when `bold`), as the user's fontconfig rules and locale

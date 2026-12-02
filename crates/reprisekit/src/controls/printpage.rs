@@ -58,30 +58,48 @@ pub fn draw_text_page(
     rows: &[Row],
     size: (i32, i32),
 ) -> Canvas {
-    let mut c = Canvas::new(size.0.max(1) as u32, size.1.max(1) as u32);
-    c.fill_rect(c.bounds(), PAPER);
-    draw_rows(&mut c, text, m, lines, rows, 0, size.0);
-    c
+    draw_page(text, m, &row_runs(m, lines, rows, 0, size.0), size)
 }
 
-fn draw_rows(
-    c: &mut Canvas,
-    text: &TextRenderer,
-    m: &Metrics,
-    lines: &[String],
-    rows: &[Row],
-    top: i32,
-    width: i32,
-) {
+/// A piece of text on a printed page: `text` aligned `align` in `rect`, in the text's font. A
+/// row of the text (`tall`) keeps ink above and below its rect; a header or footer part is cut
+/// at its rect.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Run {
+    pub rect: Rect,
+    pub text: String,
+    pub align: Align,
+    pub tall: bool,
+}
+
+/// The rows of one page of [`text_pages`], `width` px wide, the first at `top`.
+pub fn row_runs(m: &Metrics, lines: &[String], rows: &[Row], top: i32, width: i32) -> Vec<Run> {
+    let line = |row: &Row| lines.get(row.line).map(|l| &l[row.start..row.end]);
+    (rows.iter().enumerate())
+        .filter_map(|(i, row)| {
+            Some(Run {
+                rect: Rect::new(0, top + i as i32 * m.line_h, width, m.line_h),
+                text: multiedit::expand(line(row)?, m.tab_cols),
+                align: Align::Left,
+                tall: true,
+            })
+        })
+        .collect()
+}
+
+/// `runs` in ink on a white canvas `size` px.
+pub fn draw_page(text: &TextRenderer, m: &Metrics, runs: &[Run], size: (i32, i32)) -> Canvas {
+    let mut c = Canvas::new(size.0.max(1) as u32, size.1.max(1) as u32);
     let page = c.bounds();
-    for (i, row) in rows.iter().enumerate() {
-        let Some(line) = lines.get(row.line) else {
-            continue;
-        };
-        let shown = multiedit::expand(&line[row.start..row.end], m.tab_cols);
-        let r = Rect::new(0, top + i as i32 * m.line_h, width, m.line_h);
-        text.draw_tall(c, r, page, &shown, m.bold, INK, Align::Left, m.font_px);
+    c.fill_rect(page, PAPER);
+    for r in runs {
+        let (rect, s) = (r.rect, r.text.as_str());
+        match r.tall {
+            true => text.draw_tall(&mut c, rect, page, s, m.bold, INK, r.align, m.font_px),
+            false => text.draw(&mut c, rect, s, m.bold, INK, r.align, m.font_px),
+        }
     }
+    c
 }
 
 /// What a header or footer's codes stand for on one page.
@@ -217,14 +235,26 @@ pub fn draw_framed_page(
     header: &Band,
     footer: &Band,
 ) -> Canvas {
-    let mut c = Canvas::new(frame.width.max(1) as u32, frame.height.max(1) as u32);
-    c.fill_rect(c.bounds(), PAPER);
-    draw_rows(&mut c, text, m, lines, rows, frame.top, frame.width);
-    let rows = [
+    let runs = framed_runs(text, m, lines, rows, frame, header, footer);
+    draw_page(text, m, &runs, (frame.width, frame.height))
+}
+
+/// The runs [`draw_framed_page`] draws: the rows, then the header's parts and the footer's.
+pub fn framed_runs(
+    text: &TextRenderer,
+    m: &Metrics,
+    lines: &[String],
+    rows: &[Row],
+    frame: Frame,
+    header: &Band,
+    footer: &Band,
+) -> Vec<Run> {
+    let mut runs = row_runs(m, lines, rows, frame.top, frame.width);
+    let bands = [
         (header, frame.header(m.line_h)),
         (footer, frame.footer(m.line_h)),
     ];
-    for (band, row) in rows {
+    for (band, row) in bands {
         let Some(row) = row else {
             continue;
         };
@@ -237,12 +267,16 @@ pub fn draw_framed_page(
         let aligns = [Align::Left, Align::Center, Align::Right];
         for ((part, (x, w)), align) in parts.into_iter().zip(rooms).zip(aligns) {
             if !part.is_empty() && w > 0 {
-                let room = Rect::new(row.x + x, row.y, w, row.height);
-                text.draw(&mut c, room, part, m.bold, INK, align, m.font_px);
+                runs.push(Run {
+                    rect: Rect::new(row.x + x, row.y, w, row.height),
+                    text: part.clone(),
+                    align,
+                    tall: false,
+                });
             }
         }
     }
-    c
+    runs
 }
 
 /// Where a picture `size` px at `dpi` goes in `room` (hundredths of a millimetre), centred: at
