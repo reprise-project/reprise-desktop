@@ -290,6 +290,36 @@ calc-clear-history = Clear &History
 calc-divide-by-zero = Cannot divide by zero
 calc-invalid = Invalid input
 calc-overflow = Result is too large
+# What a screen reader says for each Calculator key drawn as a symbol or an abbreviation.
+calc-key-memory-clear = Memory clear
+calc-key-memory-recall = Memory recall
+calc-key-memory-store = Memory store
+calc-key-memory-add = Memory add
+calc-key-memory-subtract = Memory subtract
+calc-key-backspace = Backspace
+calc-key-clear-entry = Clear entry
+calc-key-clear = Clear
+calc-key-add = Add
+calc-key-subtract = Subtract
+calc-key-multiply = Multiply
+calc-key-divide = Divide
+calc-key-power = Power
+calc-key-equals = Equals
+calc-key-negate = Negate
+calc-key-square-root = Square root
+calc-key-percent = Percent
+calc-key-reciprocal = Reciprocal
+calc-key-square = Square
+calc-key-factorial = Factorial
+calc-key-sine = Sine
+calc-key-cosine = Cosine
+calc-key-tangent = Tangent
+calc-key-natural-log = Natural logarithm
+calc-key-log = Logarithm
+calc-key-pi = Pi
+calc-key-e = Euler's number
+calc-key-open = Open parenthesis
+calc-key-close = Close parenthesis
 # A trig function on the expression line and in the history; { $operand } is in the angle unit.
 calc-trig = { $unit ->
     [radians] { $func }({ $operand } rad)
