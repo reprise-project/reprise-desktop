@@ -460,15 +460,15 @@ fn restore_defaults_takes_the_connected_monitors_own_pictures_away() {
     assert!(!lit(&a), "greyed once the connected monitors have none");
 }
 
-/// Restore Defaults on Background lists and takes out a key the file sets at its default (Glass's
-/// position is stretch), so the page's keys leave the file whatever their values.
+/// Restore Defaults on Background lists and takes out a key the file sets at its default (fill),
+/// so the page's keys leave the file whatever their values.
 #[test]
 fn restore_defaults_takes_out_the_pages_keys_the_file_sets_at_their_defaults() {
     let dir = tmp("restore-position");
     let path = dir.join("config.toml");
     std::fs::write(
         &path,
-        "[appearance]\ninterface = \"glass\"\n\n[wallpaper]\nposition = \"stretch\"\n",
+        "[appearance]\ninterface = \"glass\"\n\n[wallpaper]\nposition = \"fill\"\n",
     )
     .unwrap();
     let mut a = SettingsApp::open(path.clone(), "us".into());
@@ -477,7 +477,7 @@ fn restore_defaults_takes_out_the_pages_keys_the_file_sets_at_their_defaults() {
         Some(it) => matches!(it.control, form::Control::Button { enabled: true, .. }),
         None => panic!("Background has Restore Defaults"),
     };
-    assert_eq!(a.loaded.wallpaper_position, "stretch", "Glass's default");
+    assert_eq!(a.loaded.wallpaper_position, "fill", "the default");
     assert!(lit(&a), "the file sets a Background key");
     assert_eq!(
         apply::restore_question(bg, &a.restorable(bg)),
@@ -515,7 +515,7 @@ fn restore_defaults_follows_a_key_another_program_sets_at_its_default() {
     assert!(!lit(&a), "the file sets no Background key");
     std::fs::write(
         &path,
-        format!("{glass}\n[wallpaper]\nposition = \"stretch\"\n"),
+        format!("{glass}\n[wallpaper]\nposition = \"fill\"\n"),
     )
     .unwrap();
     assert!(a.config_changed(), "the file sets one more key");
@@ -538,4 +538,94 @@ fn the_extensions_combo_follows_folder_options() {
     std::fs::write(&path, "[folders]\nhide_extensions = true\n").unwrap();
     assert!(a.config_changed());
     assert_eq!(shown(&a), Some(1), "Hide");
+}
+
+/// Under Blue a picture file named without a position (as Set as Desktop Background writes it)
+/// shows Fill, the way the desktop places it, and Stretch picked for it is written.
+#[test]
+fn a_picture_files_position_reads_and_writes_as_the_desktop_places_it() {
+    use reprisekit::wallpaper::Position;
+    let dir = tmp("file-position");
+    let path = dir.join("config.toml");
+    let picture = dir.join("photo.jpg");
+    let text = format!(
+        "[appearance]\ninterface = \"blue\"\n\n[wallpaper]\nimage = \"{}\"\n",
+        picture.display()
+    );
+    std::fs::write(&path, &text).unwrap();
+    let placed = |t: &str| {
+        repriseconf::config::Config::parse(t)
+            .unwrap()
+            .wallpaper
+            .position
+    };
+    assert_eq!(placed(&text), Position::Fill);
+    let mut a = SettingsApp::open(path.clone(), "us".into());
+    assert_eq!(a.loaded.wallpaper_position, "fill");
+    let shown = |a: &SettingsApp| {
+        a.sheet.pages[Page::Background.index()].combo_selected(backgroundpage::POSITION)
+    };
+    assert_eq!(shown(&a), Some(0), "Fill");
+    a.want.wallpaper_position = "stretch".into();
+    assert!(a.apply());
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(placed(&text), Position::Stretch);
+    assert_eq!(model::load(&text).wallpaper_position, "stretch");
+}
+
+/// Under Blue's built-in a slideshow with no `image` of its own shows Fill, the way the desktop
+/// places its slides.
+#[test]
+fn a_slideshow_under_the_default_builtin_fills_as_the_page_says() {
+    let dir = tmp("slideshow-position");
+    let path = dir.join("config.toml");
+    let text = format!(
+        "[appearance]\ninterface = \"blue\"\n\n[wallpaper]\nslideshow = \"{}\"\n",
+        dir.display()
+    );
+    std::fs::write(&path, &text).unwrap();
+    let c = repriseconf::config::Config::parse(&text).unwrap();
+    assert!(
+        c.wallpaper.image.is_some(),
+        "Blue's built-in stays the image"
+    );
+    assert_eq!(c.wallpaper.position, reprisekit::wallpaper::Position::Fill);
+    let a = SettingsApp::open(path, "us".into());
+    assert_eq!(a.loaded.wallpaper_position, "fill");
+}
+
+/// Under Blue's built-in a monitor with a picture of its own and Fill picked keeps no position of
+/// its own, and the desktop fills it.
+#[test]
+fn fill_picked_for_one_monitor_under_the_default_builtin_fills_it() {
+    let dir = tmp("monitor-fill");
+    let path = dir.join("config.toml");
+    let picture = dir.join("hills.jpg");
+    std::fs::write(
+        &path,
+        format!(
+            "[appearance]\ninterface = \"blue\"\n\n[[outputs]]\nname = \"HDMI-A-1\"\nwallpaper = \"{}\"\nwallpaper_position = \"center\"\n",
+            picture.display()
+        ),
+    )
+    .unwrap();
+    let mut a = SettingsApp::open(path.clone(), "us".into());
+    backgroundpage::set_for_monitor(
+        &mut a.want,
+        "HDMI-A-1",
+        backgroundpage::OwnKey::Position,
+        "fill".into(),
+    );
+    assert!(a.apply());
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("wallpaper_position"), "{text}");
+    let c = repriseconf::config::Config::parse(&text).unwrap();
+    assert_eq!(
+        c.wallpaper.output_image("HDMI-A-1"),
+        Some(picture.as_path())
+    );
+    assert_eq!(
+        c.wallpaper.position_for("HDMI-A-1"),
+        reprisekit::wallpaper::Position::Fill
+    );
 }

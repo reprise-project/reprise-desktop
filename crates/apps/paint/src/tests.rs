@@ -1061,7 +1061,7 @@ fn save_on_a_gif_opens_save_as_on_a_png_and_leaves_the_gif() {
 fn the_background_points_the_config_at_the_picture() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("config.toml");
-    let before = "[wallpaper]\nslideshow = \"/home/u/Pictures\"\nstyle = \"fill\"\n";
+    let before = "[wallpaper]\nslideshow = \"/home/u/Pictures\"\nposition = \"center\"\n";
     std::fs::write(&config, before).unwrap();
     files::set_wallpaper(&config, Path::new("/home/u/Pictures/cat.png")).unwrap();
     let text = std::fs::read_to_string(&config).unwrap();
@@ -1070,7 +1070,7 @@ fn the_background_points_the_config_at_the_picture() {
         "{text}"
     );
     assert!(!text.contains("slideshow"), "{text}");
-    assert!(text.contains("style = \"fill\""), "{text}");
+    assert!(text.contains("position = \"center\""), "{text}");
 }
 
 /// A 2x1 black picture as the clipboard gives it.

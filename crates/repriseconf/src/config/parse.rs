@@ -827,15 +827,6 @@ impl Config {
             cfg.wallpaper.image = reprisekit::interfaces::default_wallpaper(cfg.interface)
                 .map(|b| builtin_path(b, &cfg.glass));
         }
-        if cfg
-            .wallpaper
-            .image
-            .as_deref()
-            .and_then(|p| reprisekit::wallpapers::Builtin::from_uri(p.to_str()?)?.ok())
-            .is_some()
-        {
-            cfg.wallpaper.position = reprisekit::wallpaper::Position::Stretch;
-        }
         if let Some(f) = file.screensaver {
             let ss = &mut cfg.screensaver;
             if let Some(n) = f.name {

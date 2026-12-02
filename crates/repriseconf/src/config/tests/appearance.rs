@@ -949,17 +949,22 @@ fn wallpaper_defaults_to_none_filled() {
     assert_eq!(c.wallpaper.position, reprisekit::wallpaper::Position::Fit);
 }
 
+/// A built-in leaves `position` to the picture files a slideshow, a desktop or a monitor shows;
+/// the compositor draws the built-in itself at the screen's size.
 #[test]
-fn wallpaper_reads_a_builtin_and_fills_the_screen_with_it() {
+fn wallpaper_reads_a_builtin_and_keeps_the_position_for_picture_files() {
     let c = Config::parse("[wallpaper]\nimage = \"reprise:terraces/frost\"\nposition = \"tile\"\n")
         .unwrap();
     assert_eq!(
         c.wallpaper.image.as_deref(),
         Some(Path::new("reprise:terraces/frost"))
     );
+    assert_eq!(c.wallpaper.position, reprisekit::wallpaper::Position::Tile);
+    let blue = Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
+    assert!(blue.wallpaper.image.is_some(), "Blue's own built-in");
     assert_eq!(
-        c.wallpaper.position,
-        reprisekit::wallpaper::Position::Stretch
+        blue.wallpaper.position,
+        reprisekit::wallpaper::Position::Fill
     );
     let c = Config::parse("[wallpaper]\nimage = \"reprise:reeded/hue-30-dark\"\n").unwrap();
     assert_eq!(
