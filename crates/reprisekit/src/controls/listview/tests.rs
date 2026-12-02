@@ -2603,3 +2603,16 @@ fn a_title_held_for_a_move_draws_on_a_canvas_at_scale_2() {
     let edge = (lay.header.x + 150) * 2;
     assert_eq!(marked, (edge - 2..edge + 2).collect::<Vec<_>>());
 }
+
+#[test]
+fn a_scroll_leaves_no_row_hot_until_the_pointer_moves() {
+    let mut lv = view(40);
+    let lay = layout(&lv, Rect::new(0, 0, 200, 100), &ControlMetrics::CLASSIC);
+    let (x, y) = (lay.body.x + 10, lay.body.y + 3);
+    lv.hover(&lay, x, y);
+    assert_eq!(lv.hot, Some(0));
+    assert!(lv.scroll(3, &lay));
+    assert_eq!(lv.hot, None, "the row under the pointer moved away");
+    lv.hover(&lay, x, y);
+    assert_eq!(lv.hot, Some(3));
+}

@@ -117,12 +117,57 @@ impl Form {
     pub fn leave(&mut self) -> Event {
         let before = self.shown();
         let hid = self.rest_tip(None);
+        let lists = self.follow_lists(None);
         self.point = None;
         self.pointer.leave();
         match self.redraw_if(before) {
-            Event::None if hid => Event::Redraw,
+            Event::None if hid || lists => Event::Redraw,
             e => e,
         }
+    }
+
+    /// The trees and list boxes follow the pointer over the one `over` hits, if any: under a look
+    /// that boxes its items, the row it is on turns hot and a tree tracks where it is
+    /// ([`treeview::TreeView::track`]); the others go cold. True when that changed what draws.
+    fn follow_lists(&mut self, over: Option<(Hit, i32, i32)>) -> bool {
+        let on = over
+            .filter(|_| self.drag.is_none() && self.rendered.controls.get().item_box)
+            .map(|(h, x, y)| (h.item, x, y));
+        let tree_at = on.and_then(|(k, x, y)| {
+            let it = self.items.get(k)?;
+            let Control::Tree(tv) = &it.control else {
+                return None;
+            };
+            Some((
+                k,
+                treeview::layout_without_text(tv, self.at(it), &self.controls()),
+                x,
+                y,
+            ))
+        });
+        let mut changed = false;
+        for (k, it) in self.items.iter_mut().enumerate() {
+            match &mut it.control {
+                Control::Tree(tv) => {
+                    changed |= match tree_at.filter(|t| t.0 == k) {
+                        Some((_, lay, x, y)) => tv.track(&lay, x, y),
+                        None => tv.unhover(),
+                    }
+                }
+                Control::ListBox { list, .. } => {
+                    let hot = match over {
+                        Some((h, _, _)) if on.is_some() && h.item == k => match h.part {
+                            Part::List(listbox::Hit::Row(r) | listbox::Hit::Check(r)) => Some(r),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    changed |= std::mem::replace(&mut list.hot, hot) != hot;
+                }
+                _ => {}
+            }
+        }
+        changed
     }
 
     /// Let go of the pointer outright, held part and drag included: the
@@ -762,6 +807,10 @@ impl Form {
         };
         self.pointer.motion(lit);
         let lit = self.redraw_if(before);
+        let lit = match self.follow_lists(over.map(|h| (h, x, y))) {
+            true if lit == Event::None => Event::Redraw,
+            _ => lit,
+        };
         if let Some(Hit {
             item,
             part: Part::Combo(combo::Hit::Row(r)),

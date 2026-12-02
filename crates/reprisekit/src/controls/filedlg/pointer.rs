@@ -454,8 +454,21 @@ impl FileDlg {
     /// or Files of type under the pointer steps per notch like Down and Up.
     pub fn wheel(&mut self, r: Rect, hit: Option<Hit>, rows: i32) -> Event {
         let before = self.filetype.selected;
+        let at = self.shell_offset();
         let ev = self.wheel_inner(r, hit, rows);
+        self.shell_scrolled(at);
         self.filter_event(before, ev)
+    }
+
+    fn shell_offset(&self) -> (usize, i32) {
+        (self.shell.top, self.shell.left)
+    }
+
+    /// The files moved under the pointer: none is hot until it moves again.
+    fn shell_scrolled(&mut self, from: (usize, i32)) {
+        if self.shell_offset() != from {
+            self.shell.hot = None;
+        }
     }
 
     /// A sideways scroll of `cols` columns (right is positive) over `hit`: the shell view
@@ -471,6 +484,7 @@ impl FileDlg {
         let cm = self.drawn.0.get();
         let lay = self.shell_layout(r, &cm);
         if shellview::scroll_across(&mut self.shell, cols, &lay) {
+            self.shell.hot = None;
             Event::Redraw
         } else {
             Event::None
@@ -774,13 +788,21 @@ impl FileDlg {
             Some(Hit::Places(i)) => Some(i),
             _ => None,
         };
-        let changed = self.shell.header.motion(column) | self.places.hover(place);
+        let entry = match hit {
+            Some(Hit::Shell(shellview::Hit::Entry(i))) if self.drawn.0.get().item_box => Some(i),
+            _ => None,
+        };
+        let entry = std::mem::replace(&mut self.shell.hot, entry) != entry;
+        let changed = self.shell.header.motion(column) | self.places.hover(place) | entry;
         self.lit(changed)
     }
 
     pub fn leave(&mut self) -> Event {
         let hid = (self.extra.as_mut()).is_some_and(|(f, _)| f.leave() != form::Event::None);
-        let changed = self.shell.header.leave() | self.places.hover(None) | self.chrome_leave();
+        let changed = self.shell.header.leave()
+            | self.places.hover(None)
+            | self.shell.unhover()
+            | self.chrome_leave();
         match self.lit(changed) {
             Event::None if hid => Event::Redraw,
             e => e,

@@ -1028,7 +1028,8 @@ fn a_click_that_closes_a_long_branch_keeps_the_view_full() {
     assert_eq!(tv.top, 0, "A, B and C all show");
 }
 
-/// The pointer on a row's icon or label makes it hot; past the label, off the rows or in a non-tracking tree, nothing is.
+/// The pointer on a row's icon or label makes it hot, and under a boxing look the tree tracks the
+/// row it is over; past the label, off the rows or in a non-tracking tree, nothing is hot.
 #[test]
 fn the_icon_or_label_under_the_pointer_is_hot() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -1046,6 +1047,19 @@ fn the_icon_or_label_under_the_pointer_is_hot() {
     let end = b.x + 43 + text.measure("My Documents", false, 11);
     assert!(tv.hover(&lay, &text, 11, b.x + 23, y), "on the icon");
     assert_eq!(tv.hot, Some(1));
+    assert_eq!(
+        tv.over,
+        Over::default(),
+        "a look without item boxes tracks nothing"
+    );
+    let boxed = Layout { boxed: true, ..lay };
+    let mut lit = tree();
+    lit.style = Style::Picker;
+    lit.hover(&boxed, &text, 11, b.x + 23, y);
+    assert!(
+        lit.over.inside && lit.over.row == Some(1),
+        "a boxing look's tree tracks the row under the pointer"
+    );
     assert!(!tv.hover(&lay, &text, 11, end - 1, y), "still row 1");
     assert!(tv.hover(&lay, &text, 11, end, y), "past the label");
     assert_eq!(tv.hot, None);

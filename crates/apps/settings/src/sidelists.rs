@@ -7,11 +7,13 @@ use reprisekit::controls::form;
 use reprisekit::controls::listview::{self, IconRows, ListView, Took};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::propsheet::PropSheet;
+use reprisekit::look::widgets::item;
 use reprisekit::raster::Rect;
 use reprisekit::tr;
 
-/// Give a side list the keyboard or take it away; the dotted rectangle goes with it. Given it
-/// with nothing focused, the keyboard lands on the first row, unselected.
+/// Give a side list the keyboard or take it away; the dotted rectangle goes with it, and a boxing
+/// look greys the selection without it. Given it with nothing focused, the keyboard lands on the
+/// first row, unselected.
 pub(crate) fn hand_focus(
     sheet: &mut PropSheet,
     list: &mut ListView<IconRows>,
@@ -20,6 +22,7 @@ pub(crate) fn hand_focus(
 ) {
     *held = on;
     list.focus_ring = on;
+    list.inactive = !on;
     if on {
         list.selection.enter(list.rows.len());
         sheet.blur();
@@ -289,21 +292,27 @@ impl SettingsApp {
                 .is_some_and(|(_, rect, _)| rect.contains(x, y))
     }
 
-    /// Light the side list's header column under the pointer; true when that changed what draws.
+    /// Light the side list's header column under the pointer, and its row under a look that boxes
+    /// its items; true when that changed what draws.
     pub(crate) fn list_hover(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
         let cm = ctx.forms().controls();
         let styled = ctx.styled();
+        let boxed = item::boxed(&ctx.theme.paint());
         let over = self.over_side_list(x, y, ctx);
         let Some((list, rect, _)) = self.side_list() else {
             return false;
         };
+        let lay = listview::layout(list, rect, &cm);
         let column = if styled && over {
-            let lay = listview::layout(list, rect, &cm);
             list.hit(&lay, x, y).column()
         } else {
             None
         };
-        list.header.motion(column) && styled
+        let row = match over && boxed && !list.thumb.holding() {
+            true => list.hover(&lay, x, y),
+            false => list.unhover(),
+        };
+        (list.header.motion(column) && styled) | row
     }
 
     /// The pointer left or let go: the header column goes back to rest; true when that changed what draws.
@@ -319,7 +328,8 @@ impl SettingsApp {
         } else {
             list.header.leave()
         };
-        changed && styled
+        let row = list.unhover();
+        (changed && styled) | row
     }
 
     pub(crate) fn list_motion(&mut self, x: i32, y: i32, cm: &ControlMetrics) -> Option<Reply> {

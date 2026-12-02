@@ -962,3 +962,101 @@ fn a_slider_reads_its_value_label_and_a_spin_button_its_range() {
     );
     assert_eq!(spin.numeric_value_step(), Some(1.0));
 }
+
+/// Under Glass a form's list box and tree light the row under the pointer, go cold when it
+/// leaves, and grey their selection while the focus is elsewhere in the window.
+#[test]
+fn a_glass_forms_lists_follow_the_pointer_and_grey_without_the_focus() {
+    use crate::controls::treeview::{self, Node, TreeView};
+    let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
+    let t = tr();
+    let names = ["One", "Two", "Three"].map(String::from).to_vec();
+    let mut root = Node::new("root", true);
+    root.children = (0..3).map(|i| Node::new(&format!("n{i}"), false)).collect();
+    root.expanded = true;
+    let mut tv = TreeView::new(vec![root], treeview::Style::Plain);
+    tv.selected = Some(vec![0]);
+    let mut f = Form::new(vec![
+        Item::new(
+            "list",
+            Rect::new(10, 10, 120, 80),
+            Control::ListBox {
+                list: ListBox::new(names, Some(0)),
+                icons: vec![None; 3],
+            },
+        ),
+        Item::new("tree", Rect::new(140, 10, 120, 80), Control::Tree(tv)),
+        Item::button("ok", Rect::new(10, 100, 75, 23), "OK", true, false),
+    ]);
+    let drawn = |f: &Form| {
+        let mut c = Canvas::new(280, 130);
+        c.fill_rect(c.bounds(), theme.colors.button_face);
+        draw(&mut c, &t, &theme.paint(), f, false, PX);
+        c
+    };
+    let row = |f: &Form, x: i32, y: i32| (x, y, f.hit(x, y, &t, PX));
+    drawn(&f);
+    let (x, y, over) = row(&f, 60, 34);
+    f.motion(x, y, over);
+    let Control::ListBox { list, .. } = &f.items[0].control else {
+        panic!()
+    };
+    assert_eq!(list.hot, Some(1), "the list box's row under the pointer");
+    let (x, y, over) = row(&f, 200, 34);
+    f.motion(x, y, over);
+    let (Control::ListBox { list, .. }, Control::Tree(tv)) =
+        (&f.items[0].control, &f.items[1].control)
+    else {
+        panic!()
+    };
+    assert_eq!(list.hot, None, "the list box goes cold");
+    assert!(
+        tv.over.inside && tv.over.row.is_some(),
+        "the tree tracks the pointer"
+    );
+    f.leave();
+    let Control::Tree(tv) = &f.items[1].control else {
+        panic!()
+    };
+    assert!(!tv.over.inside, "the tree goes cold");
+
+    f.focus_id("list");
+    let focused = drawn(&f);
+    f.focus_id("ok");
+    let away = drawn(&f);
+    let (fx, fy) = (14, 14);
+    assert_ne!(
+        focused.get(fx, fy),
+        away.get(fx, fy),
+        "the selection greys once the focus leaves the list box"
+    );
+}
+
+#[test]
+fn a_glass_list_box_row_goes_cold_when_the_pointer_moves_onto_a_lit_button() {
+    let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
+    let t = tr();
+    let names = ["One", "Two", "Three"].map(String::from).to_vec();
+    let mut f = Form::new(vec![
+        Item::new(
+            "list",
+            Rect::new(10, 10, 120, 80),
+            Control::ListBox {
+                list: ListBox::new(names, Some(0)),
+                icons: vec![None; 3],
+            },
+        ),
+        Item::button("ok", Rect::new(10, 92, 75, 23), "OK", true, false),
+    ]);
+    let mut c = Canvas::new(280, 130);
+    draw(&mut c, &t, &theme.paint(), &f, false, PX);
+    let hot = |f: &Form| match &f.items[0].control {
+        Control::ListBox { list, .. } => list.hot,
+        _ => unreachable!(),
+    };
+    f.motion(60, 34, f.hit(60, 34, &t, PX));
+    assert_eq!(hot(&f), Some(1));
+    let over = f.hit(40, 100, &t, PX);
+    assert_eq!(f.motion(40, 100, over), Event::Redraw, "the button lights");
+    assert_eq!(hot(&f), None, "the row's box goes with the pointer");
+}

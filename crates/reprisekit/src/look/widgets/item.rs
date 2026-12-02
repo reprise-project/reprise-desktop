@@ -25,6 +25,16 @@ pub fn draw_item(c: &mut Canvas, p: &Paint, r: Rect, m: Mark) -> bool {
         .is_some_and(|st| styled::item::draw_item(st, c, r, m, p.s))
 }
 
+/// `p` for a list or tree whose window may be active but which lacks the focus (`!focused`): a
+/// look that boxes its items draws it as in an inactive window, its selection grey and a tree's
+/// expanders shown only under the pointer.
+pub fn pane<'a>(p: &Paint<'a>, focused: bool) -> Paint<'a> {
+    Paint {
+        active: p.active && (focused || !boxed(p)),
+        ..*p
+    }
+}
+
 /// A selected desktop icon's box across `r`; false under a look without
 /// one.
 pub fn draw_desktop_item(c: &mut Canvas, p: &Paint, r: Rect) -> bool {

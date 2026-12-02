@@ -287,6 +287,7 @@ pub fn new_list() -> ListView<IconRows> {
             .iter()
             .map(|(title, w)| Column::new(&title(), *w))
             .collect(),
+        inactive: true,
         ..ListView::default()
     }
 }
