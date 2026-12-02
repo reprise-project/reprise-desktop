@@ -688,7 +688,10 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         .with_notify(notify::look(s))
         .with_flyout(flyouts::look(s.mode))
         .with_panes(panes::look(s.mode))
-        .with_painted(Part::DesktopItem, move || items::desktop_part(scale))
+        .with_painted(Part::DesktopItem, move || match is_dark {
+            true => items::dark_desktop_part(scale),
+            false => items::desktop_part(scale),
+        })
         .with_max_title_from(max_title(s))
 }
 

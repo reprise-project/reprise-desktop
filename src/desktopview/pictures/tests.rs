@@ -61,7 +61,16 @@ fn a_desktop_cell_wears_its_folders_picture() {
         let icon = icon_of(&thumb(128, 96, Some((640, 480))), scale);
         let cell = |icon: Option<&Canvas>| {
             let text = text.for_output(theme.scale);
-            crate::desktop::draw_cell(&theme, text, "Trip", icon, false, None, None, None)
+            crate::desktop::draw_cell(
+                &theme,
+                text,
+                "Trip",
+                icon,
+                false,
+                crate::desktop::CellMark::default(),
+                None,
+                None,
+            )
         };
         let (worn, plain) = (cell(Some(&icon)), cell(None));
         assert_ne!(worn.pixels, plain.pixels, "the picture shows");

@@ -494,10 +494,10 @@ pub(crate) fn draw_grid(
             !boxed && sv.focus_ring && sv.selection.focus == Some(i) && sv.drop_target != Some(i);
         match sv.mode {
             Mode::Icons => {
-                let sel = selected.then(|| iconview::Selection {
-                    ring,
-                    origin: (cell.x / s, cell.y / s),
-                });
+                let sel = match selected {
+                    true => iconview::CellMark::selected(ring, (cell.x / s, cell.y / s)),
+                    false => iconview::CellMark::default(),
+                };
                 let rename = match &sv.edit {
                     Some((j, ed)) if *j == i => Some((ed, Caret::new(p.active, true))),
                     _ => None,

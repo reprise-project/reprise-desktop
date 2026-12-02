@@ -87,6 +87,11 @@ pub struct DesktopView {
     /// it ([`State::desktop_point`]) until it fires.
     point: Option<usize>,
     point_timer: Option<RegistrationToken>,
+    /// The icon under the pointer.
+    pub(crate) hot: Option<usize>,
+    /// Whether the desktop had the keyboard when the icons were last drawn, under a look with
+    /// its own desktop box (None under any other).
+    pub(crate) keyed: Option<bool>,
     /// An in-progress inline rename: the icon index and the edit.
     pub rename: Option<(usize, TextEdit)>,
     /// Which rename `rename` is, unique for the run (`PasteTarget::Rename`).
@@ -385,6 +390,8 @@ pub(crate) fn create(
         band_strip: None,
         drop_hilite: None,
         focus_ring: false,
+        hot: None,
+        keyed: None,
         last_click: DoubleClick::default(),
         click_open: None,
         point: None,

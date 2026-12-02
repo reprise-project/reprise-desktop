@@ -639,8 +639,8 @@ pub(crate) fn draw_edit(
 /// (already sized to `ICON_PX * scale`) near the top, the name below on up to two centred lines. A selected
 /// cell blends the icon with `hilight`, fills the label box in `hilight` (inside a darker
 /// edge under a look with [`crate::style::Style::desktop_label_edge`]) and,
-/// once the keyboard has been used, draws the dotted focus ring. A look with its
-/// own desktop box ([`crate::style::Part::DesktopItem`]) draws that instead.
+/// with `mark.ring`, draws the dotted focus ring. A look with its own desktop box
+/// ([`crate::style::Part::DesktopItem`]) draws that box for the whole `mark` instead.
 /// `rename` draws the in-progress edit box in place of the label, with `preedit`
 /// wrapped in at the caret; without the focus it hides its selection
 /// ([`TextEdit::unfocused`]). A box wider than the cell returns a wider canvas
@@ -653,7 +653,7 @@ pub fn draw_cell(
     name: &str,
     icon: Option<&Canvas>,
     shortcut: bool,
-    selected: Option<Selection>,
+    mark: CellMark,
     rename: Option<(&TextEdit, Caret)>,
     preedit: Option<&Preedit>,
 ) -> Canvas {
@@ -674,7 +674,7 @@ pub fn draw_cell(
         name,
         icon,
         shortcut,
-        selected,
+        mark,
         rename,
         Ground::Wallpaper,
     );
@@ -692,7 +692,7 @@ pub fn draw_cell_at(
     name: &str,
     icon: Option<&Canvas>,
     shortcut: bool,
-    selected: Option<Selection>,
+    mark: CellMark,
     rename: Option<(&TextEdit, Caret)>,
     ground: Ground,
 ) {
@@ -709,12 +709,12 @@ pub fn draw_cell_at(
             &fallback
         }
     };
-    let boxed = selected.is_some() && rename.is_none() && {
+    let boxed = rename.is_none() && {
         let l = label_layout(text, name, theme.fonts.size_px, s, cell, theme.text).rect;
         let r = Rect::new(x0, y0, size, (l.bottom() + 2 * s).min(cell.h * s));
-        item::draw_desktop_item(c, &theme.paint(), r)
+        item::draw_desktop_item(c, &theme.paint(), r, mark.mark)
     };
-    let selected = selected.filter(|_| !boxed);
+    let selected = (mark.mark.selected && !boxed).then_some(mark);
     let grounded;
     let icon = match ground {
         Ground::Window => {
@@ -780,8 +780,8 @@ pub fn draw_cell_at(
         }
         text.draw(c, r, &line.text, false, fg, Align::Left, font);
     }
-    if let Some(Selection {
-        ring: true,
+    if let Some(CellMark {
+        mark: item::Mark { ring: true, .. },
         origin: (ox, oy),
     }) = selected
     {
@@ -873,10 +873,24 @@ pub fn label_layout(
     LabelLayout { rect, step, lines }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Selection {
-    pub ring: bool,
+/// How a cell is marked ([`draw_cell`]), with `origin` its logical px the dotted focus ring
+/// lines up with. Without its own desktop box a look draws only the selection and its ring.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CellMark {
+    pub mark: item::Mark,
     pub origin: (i32, i32),
+}
+
+impl CellMark {
+    /// A selected cell, with the dotted focus ring when `ring`.
+    pub fn selected(ring: bool, origin: (i32, i32)) -> Self {
+        let mark = item::Mark {
+            selected: true,
+            ring,
+            ..Default::default()
+        };
+        CellMark { mark, origin }
+    }
 }
 
 pub fn tint_selected(icon: &Canvas, hilight: Color) -> Canvas {
@@ -992,7 +1006,17 @@ pub fn drag_image(
     for g in shown.into_iter().map(|i| &ghosts[i]) {
         let pos = ((g.at.0 - r.x) * s, (g.at.1 - r.y) * s);
         draw_cell_at(
-            &mut c, pos, cell, theme, text, g.name, g.icon, g.shortcut, None, None, ground,
+            &mut c,
+            pos,
+            cell,
+            theme,
+            text,
+            g.name,
+            g.icon,
+            g.shortcut,
+            CellMark::default(),
+            None,
+            ground,
         );
     }
     c.fade(1, 2);
@@ -1433,7 +1457,16 @@ mod tests {
     fn draw_cell_unselected_uses_desktop_text_over_black_and_fallback_icon() {
         let theme = Theme::default();
         let t = text();
-        let c = draw_cell(&theme, &t, "Notes", None, false, None, None, None);
+        let c = draw_cell(
+            &theme,
+            &t,
+            "Notes",
+            None,
+            false,
+            CellMark::default(),
+            None,
+            None,
+        );
         assert_eq!(c.width, CELL as u32);
         assert_eq!(c.height, CELL as u32);
         let ix = (CELL - ICON_PX + 1) / 2;
@@ -1465,7 +1498,7 @@ mod tests {
             name,
             None,
             false,
-            None,
+            CellMark::default(),
             None,
             ground,
         );
@@ -1530,10 +1563,7 @@ mod tests {
                 let hil = theme.colors.hilight;
                 let mut c = Canvas::new((CELL * s) as u32, (CELL * s) as u32);
                 c.fill_rect(c.bounds(), hil);
-                let sel = Some(Selection {
-                    ring: false,
-                    origin: (0, 0),
-                });
+                let sel = CellMark::selected(false, (0, 0));
                 draw_cell_at(
                     &mut c,
                     (0, 0),
@@ -1605,7 +1635,16 @@ mod tests {
     fn draw_cell_shortcut_puts_the_arrow_box_at_the_icons_bottom_left() {
         let theme = Theme::default();
         let t = text();
-        let c = draw_cell(&theme, &t, "Vim", None, true, None, None, None);
+        let c = draw_cell(
+            &theme,
+            &t,
+            "Vim",
+            None,
+            true,
+            CellMark::default(),
+            None,
+            None,
+        );
         let ix = (CELL - ICON_PX + 1) / 2;
         let top = ICON_TOP + ICON_PX - 11;
         let grey = Color::rgb(128, 128, 128).argb();
@@ -1619,7 +1658,16 @@ mod tests {
         assert_eq!(c.get(ix + 4, top + 2), black);
         assert_eq!(c.get(ix + 4, top + 8), black);
         assert_eq!(c.get(ix + 3, top + 8), white);
-        let plain = draw_cell(&theme, &t, "Vim", None, false, None, None, None);
+        let plain = draw_cell(
+            &theme,
+            &t,
+            "Vim",
+            None,
+            false,
+            CellMark::default(),
+            None,
+            None,
+        );
         assert_ne!(plain.get(ix + 1, top + 1), white);
     }
 
@@ -1647,10 +1695,7 @@ mod tests {
         let t = text();
         let cs = &theme.colors;
         let font = theme.fonts.size_px;
-        let ring = Some(Selection {
-            ring: true,
-            origin: (0, 75),
-        });
+        let ring = CellMark::selected(true, (0, 75));
         let c = draw_cell(&theme, &t, "Notes", None, false, ring, None, None);
         let w = t.measure("Notes", false, font);
         let y0 = ICON_TOP + ICON_PX + 4;
@@ -1685,10 +1730,7 @@ mod tests {
                 .iter()
                 .all(|&(_, _, p)| p == hil || p == dot || p == cs.hilight_text.argb())
         );
-        let no_ring = Some(Selection {
-            ring: false,
-            origin: (0, 75),
-        });
+        let no_ring = CellMark::selected(false, (0, 75));
         let c = draw_cell(&theme, &t, "Notes", None, false, no_ring, None, None);
         assert!((x0..x1).all(|x| c.get(x, y0) == hil));
     }
@@ -1702,10 +1744,7 @@ mod tests {
         let name = "My Network Places";
         let lines = wrap_label(&t, name, CELL - 4, font);
         assert_eq!(lines.len(), 2);
-        let sel = Some(Selection {
-            ring: false,
-            origin: (0, 0),
-        });
+        let sel = CellMark::selected(false, (0, 0));
         let c = draw_cell(&theme, &t, name, None, false, sel, None, None);
         let y0 = ICON_TOP + ICON_PX + 4;
         let hil = cs.hilight.argb();
@@ -1740,10 +1779,7 @@ mod tests {
         let t = text();
         let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
         icon.fill_rect(Rect::new(0, 0, 8, 8), Color::rgb(200, 100, 0));
-        let sel = Some(Selection {
-            ring: false,
-            origin: (0, 0),
-        });
+        let sel = CellMark::selected(false, (0, 0));
         let c = draw_cell(&theme, &t, "Notes", Some(&icon), false, sel, None, None);
         let ix = (CELL - ICON_PX + 1) / 2;
         let h = theme.colors.hilight;
@@ -1764,12 +1800,12 @@ mod tests {
     fn draw_cell_at_matches_draw_cell_blitted() {
         let theme = Theme::default();
         let t = text();
-        let ring = Some(Selection {
-            ring: true,
-            origin: (7, 12),
-        });
+        let ring = CellMark::selected(true, (7, 12));
         let long = TextEdit::new("Supercalifragilisticexpialidocious", false);
-        let cases = [(ring, None), (None, Some((&long, Caret::Shown)))];
+        let cases = [
+            (ring, None),
+            (CellMark::default(), Some((&long, Caret::Shown))),
+        ];
         for (sel, rename) in cases {
             let cell = draw_cell(
                 &theme,
@@ -1818,7 +1854,7 @@ mod tests {
                 name,
                 None,
                 false,
-                None,
+                CellMark::default(),
                 Some((&edit, Caret::Hidden)),
                 None,
             );
@@ -1848,7 +1884,7 @@ mod tests {
             name,
             None,
             false,
-            None,
+            CellMark::default(),
             Some((&edit, Caret::Shown)),
             None,
         );
@@ -1885,7 +1921,7 @@ mod tests {
             name,
             None,
             false,
-            None,
+            CellMark::default(),
             Some((&TextEdit::new("Re", false), Caret::Shown)),
             None,
         );
@@ -1921,7 +1957,7 @@ mod tests {
             name,
             None,
             false,
-            None,
+            CellMark::default(),
             Some((&edit, Caret::Shown)),
             None,
         );
@@ -1948,7 +1984,7 @@ mod tests {
             name,
             None,
             false,
-            None,
+            CellMark::default(),
             Some((&edit, Caret::Shown)),
             None,
         );
@@ -1998,7 +2034,7 @@ mod tests {
                         name,
                         None,
                         false,
-                        None,
+                        CellMark::default(),
                         rename,
                         ground,
                     );
@@ -2038,7 +2074,16 @@ mod tests {
         edit.key(EditKey::Home { select: false });
         let draw = |caret| {
             let rename = Some((&edit, caret));
-            draw_cell(&theme, &t, "AVA", None, false, None, rename, None)
+            draw_cell(
+                &theme,
+                &t,
+                "AVA",
+                None,
+                false,
+                CellMark::default(),
+                rename,
+                None,
+            )
         };
         let (off, on) = (draw(Caret::Hidden), draw(Caret::Shown));
         let lay = edit_layout(&theme, &t, &edit, Cell::grown(theme.text));
@@ -2110,7 +2155,7 @@ mod tests {
                     name,
                     None,
                     false,
-                    None,
+                    CellMark::default(),
                     Some((&edit, Caret::Shown)),
                     None,
                 );
@@ -2132,7 +2177,7 @@ mod tests {
             long,
             None,
             false,
-            None,
+            CellMark::default(),
             Some((&edit, Caret::Shown)),
             None,
         );
@@ -2147,7 +2192,7 @@ mod tests {
             "Re",
             None,
             false,
-            None,
+            CellMark::default(),
             Some((&TextEdit::new("Re", false), Caret::Shown)),
             None,
         );
@@ -2157,7 +2202,7 @@ mod tests {
             "Re",
             None,
             false,
-            None,
+            CellMark::default(),
             Some((&TextEdit::new("Re", false), Caret::Hidden)),
             None,
         );
@@ -2195,7 +2240,16 @@ mod tests {
         let t = text();
         let mut icon = Canvas::new(64, 64);
         icon.fill_rect(Rect::new(0, 0, 64, 64), crate::theme::Color::rgb(1, 2, 3));
-        let c = draw_cell(&theme, &t, "Notes", Some(&icon), false, None, None, None);
+        let c = draw_cell(
+            &theme,
+            &t,
+            "Notes",
+            Some(&icon),
+            false,
+            CellMark::default(),
+            None,
+            None,
+        );
         assert_eq!(c.width, 150);
         assert_eq!(c.get(CELL, ICON_TOP * 2 + 1), 0xFF010203);
         assert!(!label_pixels(&c, 2).is_empty());
@@ -2207,7 +2261,16 @@ mod tests {
         let t = text();
         let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
         icon.pixels.fill(0x8080_8080);
-        let c = draw_cell(&theme, &t, "Notes", Some(&icon), false, None, None, None);
+        let c = draw_cell(
+            &theme,
+            &t,
+            "Notes",
+            Some(&icon),
+            false,
+            CellMark::default(),
+            None,
+            None,
+        );
         let ix = (CELL - ICON_PX + 1) / 2;
         assert_eq!(c.get(ix, ICON_TOP), 0x8080_8080);
     }
@@ -2361,12 +2424,21 @@ mod tests {
             "Notes",
             None,
             false,
-            None,
+            CellMark::default(),
             None,
             None,
         );
         let theme = Theme::default().with_form_text(200);
-        let c = draw_cell(&theme, &t, "Notes", None, false, None, None, None);
+        let c = draw_cell(
+            &theme,
+            &t,
+            "Notes",
+            None,
+            false,
+            CellMark::default(),
+            None,
+            None,
+        );
         assert_eq!((c.width, c.height), (150, 112));
         let label = |c: &Canvas| {
             let rows = ink_rows(c);
@@ -2421,7 +2493,7 @@ mod tests {
             "Notes",
             Some(&icon),
             false,
-            None,
+            CellMark::default(),
             None,
             Ground::Window,
         );
@@ -2451,10 +2523,10 @@ mod tests {
                 let t = TextRenderer::load(&base.fonts);
                 for name in ["Quarterly [final]|y.txt", "Pictures (jpg)|"] {
                     for picked in [false, true] {
-                        let sel = picked.then_some(Selection {
-                            ring: true,
-                            origin: (0, 0),
-                        });
+                        let sel = match picked {
+                            true => CellMark::selected(true, (0, 0)),
+                            false => CellMark::default(),
+                        };
                         for (s, by_canvas) in [(1, false), (2, false), (2, true)] {
                             let ((), cuts) = crate::pins::clipped_ink(|| {
                                 if by_canvas {
@@ -2497,7 +2569,7 @@ mod tests {
     }
 
     fn ghost_cell(theme: &Theme, t: &TextRenderer, name: &str) -> Canvas {
-        let mut c = draw_cell(theme, t, name, None, false, None, None, None);
+        let mut c = draw_cell(theme, t, name, None, false, CellMark::default(), None, None);
         c.fade(1, 2);
         c
     }
@@ -2601,7 +2673,7 @@ mod tests {
                     g.name,
                     None,
                     g.shortcut,
-                    None,
+                    CellMark::default(),
                     None,
                     Ground::Wallpaper,
                 );
@@ -2660,7 +2732,7 @@ mod tests {
                 name,
                 None,
                 false,
-                None,
+                CellMark::default(),
                 None,
                 Ground::Wallpaper,
             );
@@ -2761,7 +2833,7 @@ mod tests {
                     t,
                     None,
                     false,
-                    None,
+                    CellMark::default(),
                     rename,
                     g,
                 );
@@ -2827,7 +2899,7 @@ mod tests {
                             t,
                             None,
                             false,
-                            None,
+                            CellMark::default(),
                             rename,
                             g,
                         );
@@ -2892,7 +2964,16 @@ mod tests {
         edit.set_selection(0, 5);
         let draw = |edit: &TextEdit, caret| {
             let rename = Some((edit, caret));
-            draw_cell(&theme, &t, "Notes", None, false, None, rename, None)
+            draw_cell(
+                &theme,
+                &t,
+                "Notes",
+                None,
+                false,
+                CellMark::default(),
+                rename,
+                None,
+            )
         };
         let away = draw(&edit, Caret::Unfocused);
         assert!(

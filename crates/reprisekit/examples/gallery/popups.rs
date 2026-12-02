@@ -1,14 +1,14 @@
 use super::{blurred_stripes, cued};
 use crate::interfaces;
 use crate::write_preview;
-use reprisekit::controls::iconview::{self, Selection};
+use reprisekit::controls::iconview::{self, CellMark};
 use reprisekit::controls::treeview::{self, Node, TreeView};
 use reprisekit::controls::{
     colorbutton, displaypanel, launcher, listview, notifyhistory, osd, placesbar, shellview,
     volumepopup,
 };
 use reprisekit::interface::Interface;
-use reprisekit::look::widgets::BUTTON_ICON;
+use reprisekit::look::widgets::{BUTTON_ICON, item};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::schemes;
 use reprisekit::text::TextRenderer;
@@ -532,29 +532,53 @@ pub fn render_glass_items(theme: &Theme) -> Canvas {
     sv.hot = Some(1);
     let sl = shellview::layout(&sv, Rect::new(600, 10, 340, 150), &cm);
     shellview::draw(&mut c, &text, &p, &sv, &sl, sv.bars.lit(), px);
+    // Desktop cells over a dark and a light wallpaper: selected, under the pointer, both, the
+    // selection while a window has the keyboard, and the focus alone.
+    let picked = item::Mark {
+        selected: true,
+        ..item::Mark::default()
+    };
+    let marks = [
+        picked,
+        item::Mark {
+            hot: true,
+            ..item::Mark::default()
+        },
+        item::Mark {
+            hot: true,
+            ..picked
+        },
+        item::Mark {
+            dim: true,
+            ..picked
+        },
+        item::Mark {
+            ring: true,
+            ..item::Mark::default()
+        },
+    ];
     for (k, bg) in [Color::rgb(0x1F, 0x4E, 0x79), Color::rgb(0xB8, 0xD8, 0xF0)]
         .into_iter()
         .enumerate()
     {
-        let at = Rect::new(10 + k as i32 * 100, 165, 90, 60);
+        let at = Rect::new(10 + k as i32 * 470, 165, 460, 60);
         c.fill_rect(at, bg);
-        let pick = Selection {
-            ring: false,
-            origin: (at.x + 7, at.y - 2),
-        };
-        iconview::draw_cell_at(
-            &mut c,
-            (at.x + 7, at.y - 2),
-            iconview::Cell::square(iconview::CELL),
-            theme,
-            &text,
-            "Computer",
-            None,
-            false,
-            Some(pick),
-            None,
-            iconview::Ground::Wallpaper,
-        );
+        for (j, mark) in marks.into_iter().enumerate() {
+            let pos = (at.x + 7 + j as i32 * 90, at.y - 2);
+            iconview::draw_cell_at(
+                &mut c,
+                pos,
+                iconview::Cell::square(iconview::CELL),
+                theme,
+                &text,
+                "Computer",
+                None,
+                false,
+                CellMark { mark, origin: pos },
+                None,
+                iconview::Ground::Wallpaper,
+            );
+        }
     }
     c
 }
@@ -587,10 +611,10 @@ pub fn render_desktop_labels(scale: i32) -> Canvas {
             {
                 let x = at.x + (5 + k as i32 * iconview::CELL) * scale;
                 let y = at.y + 5 * scale;
-                let sel = picked.then_some(Selection {
-                    ring: false,
-                    origin: (x / scale, y / scale),
-                });
+                let sel = match picked {
+                    true => CellMark::selected(false, (x / scale, y / scale)),
+                    false => CellMark::default(),
+                };
                 iconview::draw_cell_at(
                     &mut c,
                     (x, y),

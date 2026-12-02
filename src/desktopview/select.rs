@@ -158,6 +158,15 @@ impl State {
     /// The pointer moved onto icon `index`, or off the icons (`None`). Under `[folders]
     /// single_click` an icon it rests on for `POINT_MS` is selected alone.
     pub fn desktop_point(&mut self, index: Option<usize>) {
+        let Some(view) = self.desktop.as_mut() else {
+            return;
+        };
+        if view.hot != index {
+            view.hot = index;
+            if view.keyed.is_some() {
+                self.relayout_desktop();
+            }
+        }
         let index = index.filter(|_| self.config.folders.single_click);
         let Some(view) = self.desktop.as_mut() else {
             return;

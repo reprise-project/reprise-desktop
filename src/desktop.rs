@@ -1693,14 +1693,23 @@ mod tests {
         let drawn = |shown| {
             let e = scan(&dir, &globs, shown, false).remove(0);
             let edit = rename_edit(&e, shown);
-            let cell = draw_cell(&theme, &text, &e.label, None, false, None, None, None);
+            let cell = draw_cell(
+                &theme,
+                &text,
+                &e.label,
+                None,
+                false,
+                CellMark::default(),
+                None,
+                None,
+            );
             let rename = draw_cell(
                 &theme,
                 &text,
                 &e.label,
                 None,
                 false,
-                None,
+                CellMark::default(),
                 Some((&edit, Caret::Shown)),
                 None,
             );
