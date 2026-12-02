@@ -38,7 +38,7 @@ impl Printer {
                 Some(5) => PrinterState::Stopped,
                 _ => PrinterState::Idle,
             },
-            message: g.string("printer-state-message"),
+            message: repriseapp::print::cups::state_message(g),
             reasons: g
                 .strs("printer-state-reasons")
                 .into_iter()

@@ -373,7 +373,7 @@ pub fn create_local(
             return Ok(queue);
         }
         if Instant::now() >= until {
-            return Err(Error::NotReady(g.string("printer-state-message")));
+            return Err(Error::NotReady(state_message(g)));
         }
         std::thread::sleep(Duration::from_secs(1));
     }
@@ -447,8 +447,18 @@ fn queue_of(uri: &str) -> Option<String> {
     (!name.is_empty() && !name.contains('/')).then_some(name)
 }
 
-fn dest(g: &ipp::Group) -> Dest {
+/// A printer's printer-state-message, empty for the bare "Paused" cupsd writes when a printer
+/// is stopped without a reason.
+pub fn state_message(g: &ipp::Group) -> String {
     let message = g.string("printer-state-message");
+    match message.eq_ignore_ascii_case("paused") {
+        true => String::new(),
+        false => message,
+    }
+}
+
+fn dest(g: &ipp::Group) -> Dest {
+    let message = state_message(g);
     Dest {
         name: g.string("printer-name"),
         info: g.string("printer-info"),
@@ -997,6 +1007,29 @@ mod tests {
                 "{elsewhere}"
             );
         }
+    }
+
+    #[test]
+    fn a_printer_paused_without_a_reason_reads_paused_once() {
+        let stopped = |message: &str| ipp::Group {
+            tag: PRINTER,
+            attrs: vec![
+                ipp::Attr {
+                    name: "printer-state".into(),
+                    values: vec![Value::Enum(STOPPED)],
+                },
+                ipp::Attr {
+                    name: "printer-state-message".into(),
+                    values: vec![Value::text(message)],
+                },
+            ],
+        };
+        assert_eq!(state_message(&stopped("Paused")), "");
+        assert_eq!(dest(&stopped("Paused")).status(), "Paused");
+        assert_eq!(
+            dest(&stopped("Out of paper")).status(),
+            "Paused: Out of paper"
+        );
     }
 
     #[test]
