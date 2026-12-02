@@ -1559,3 +1559,53 @@ fn a_caret_beside_glyphs_leaves_their_ink_as_it_was() {
         faults.join("\n")
     );
 }
+
+/// A Classic combo drop button 16 x `h` grown for text size `pct`, at scale `d`, and the width
+/// and height of its arrow's ink in device px.
+fn drop_button(pct: u32, d: i32, h: i32) -> (Canvas, (i32, i32)) {
+    let t = Theme::default().with_text_size(pct).scaled(d);
+    let p = t.paint();
+    let k = p.small_k();
+    let r = Rect::new(0, 0, 16 * k * d, h * d);
+    let mut c = Canvas::new(r.width as u32, r.height as u32);
+    let idle = crate::pointer::Interaction::Idle;
+    crate::look::widgets::draw_combo_drop(&mut c, &p, r, true, idle, true);
+    let ink = t.colors.button_text.argb();
+    let (mut lo, mut hi) = ((i32::MAX, i32::MAX), (i32::MIN, i32::MIN));
+    for y in 1..r.height - 2 * d {
+        for x in 2 * d..r.width - 2 * d {
+            if c.pixels[(y * r.width + x) as usize] == ink {
+                (lo, hi) = ((lo.0.min(x), lo.1.min(y)), (hi.0.max(x), hi.1.max(y)));
+            }
+        }
+    }
+    (c, (hi.0 - lo.0 + 1, hi.1 - lo.1 + 1))
+}
+
+#[test]
+fn the_drop_arrow_grows_with_the_text_as_far_as_the_button_holds_it() {
+    assert_eq!(drop_button(100, 1, 17).1, (7, 4), "100%");
+    assert_eq!(drop_button(125, 1, 20).1, (9, 5), "125%");
+    assert_eq!(
+        drop_button(150, 1, 23).1,
+        (9, 5),
+        "150%: a unit clear inside the face"
+    );
+    assert_eq!(
+        drop_button(200, 1, 34).1,
+        (14, 8),
+        "200%: twice the 100% arrow"
+    );
+    assert_eq!(drop_button(150, 2, 23).1, (18, 10), "150% at scale 2");
+}
+
+#[test]
+fn grown_drop_buttons_pin() {
+    let mut got = Vec::new();
+    for (pct, h) in [(125, 20), (150, 23), (175, 27)] {
+        for d in [1, 2] {
+            got.push((format!("{pct} {d}"), fnv(&drop_button(pct, d, h).0)));
+        }
+    }
+    crate::pins::check("classic/drop_buttons_grown", &got);
+}

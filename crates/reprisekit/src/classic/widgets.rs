@@ -244,12 +244,31 @@ pub enum Arrow {
 }
 
 pub fn draw_arrow_button(c: &mut Canvas, p: &Paint, r: Rect, arrow: Arrow, enabled: bool) {
+    draw_arrow_button_rows(c, p, r, arrow, enabled, 4);
+}
+
+/// A combo box's drop button: [`draw_arrow_button`] whose down arrow is `rows` units of `p.s`
+/// tall, as far as the face holds it with a unit clear on each side.
+pub fn draw_drop_button(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool, rows: i32) {
+    let most = (r.width / p.s.max(1) - 5) / 2;
+    draw_arrow_button_rows(c, p, r, Arrow::Down, enabled, rows.min(most).max(4));
+}
+
+/// [`draw_arrow_button`] with an up or down arrow `rows` units tall.
+fn draw_arrow_button_rows(
+    c: &mut Canvas,
+    p: &Paint,
+    r: Rect,
+    arrow: Arrow,
+    enabled: bool,
+    rows: i32,
+) {
     let Paint { cs, s, .. } = *p;
     c.fill_rect(r, cs.button_face);
     c.edge_t(r, EdgeStyle::WindowRaised, cs, s);
     let draw = |c: &mut Canvas, r: Rect, ink: Color| match arrow {
-        Arrow::Up => draw_arrow_v(c, r, s, false, ink),
-        Arrow::Down => draw_arrow_v(c, r, s, true, ink),
+        Arrow::Up => draw_arrow_rows(c, r, s, false, ink, rows),
+        Arrow::Down => draw_arrow_rows(c, r, s, true, ink, rows),
         Arrow::Left => draw_arrow_h(c, r, s, false, ink),
         Arrow::Right => draw_arrow_h(c, r, s, true, ink),
     };
@@ -782,11 +801,17 @@ fn scrollbar(
 }
 
 pub fn draw_arrow_v(c: &mut Canvas, r: Rect, s: i32, down: bool, color: Color) {
-    let x0 = r.x + (r.width - 7 * s) / 2;
-    let y0 = r.y + (r.height - 4 * s) / 2;
-    for i in 0..4 {
-        let w = 7 - 2 * i;
-        let dy = if down { i } else { 3 - i };
+    draw_arrow_rows(c, r, s, down, color, 4);
+}
+
+/// [`draw_arrow_v`] `rows` units tall and `2 * rows - 1` wide.
+fn draw_arrow_rows(c: &mut Canvas, r: Rect, s: i32, down: bool, color: Color, rows: i32) {
+    let base = 2 * rows - 1;
+    let x0 = r.x + (r.width - base * s) / 2;
+    let y0 = r.y + (r.height - rows * s) / 2;
+    for i in 0..rows {
+        let w = base - 2 * i;
+        let dy = if down { i } else { rows - 1 - i };
         c.fill_rect(Rect::new(x0 + i * s, y0 + dy * s, w * s, s), color);
     }
 }
