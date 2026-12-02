@@ -1975,6 +1975,7 @@ impl TaskMgr {
                 self.form.blink(ctx.caret_on);
                 Reply::redraw()
             }
+            Event::Blink if self.form.tip_tick() => Reply::redraw(),
             ev @ Event::Pasted(_) if self.filter_focused() => {
                 match repriseapp::keys::form_input(&mut self.form, &ev, ctx) {
                     Some(ev) => self.form_event(ev, ctx),
@@ -2299,7 +2300,11 @@ impl App for TaskMgr {
             }
             PICK => self.pick_event(ev, ctx),
             LOG => self.log_event(ev, ctx),
-            _ => self.main_event(ev, ctx),
+            _ => {
+                let reply = self.main_event(ev, ctx);
+                repriseapp::keys::note_tip(self.form.tip_waiting());
+                reply
+            }
         }
     }
 

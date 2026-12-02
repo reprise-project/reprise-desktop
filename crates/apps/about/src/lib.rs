@@ -153,6 +153,7 @@ impl AboutBox {
                 let ev = self.form(ctx).release();
                 self.answer(ev)
             }
+            Event::Blink if self.form(ctx).tip_tick() => Reply::redraw(),
             _ => Reply::none(),
         }
     }
@@ -173,6 +174,7 @@ impl App for AboutBox {
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         let mut reply = self.dispatch(ev, ctx);
+        repriseapp::keys::note_tip(self.form(ctx).tip_waiting());
         let size = self.size(ctx);
         reply.ask_size(&mut self.asked, size);
         reply
