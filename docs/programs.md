@@ -203,7 +203,7 @@ Settings without a Reprise equivalent (12/24-hour clock, input methods, GTK/icon
 - **Phone.** KDE Connect tray battery, ring and file send.
 - **Low disk space.** Warns below `[storage] low_space_percent` (default 5%) or 1 GiB, with Open, Clean Up... (Disk Usage's Clean Up on that disk) and, while the Recycle Bin holds something, Empty Recycle Bin.
 - **Thunderbolt devices.** Prompts to Authorize Once, Always Authorize or Ignore (manage in Settings > Thunderbolt).
-- **Run As.** Polkit password and fingerprint prompt.
+- **Password Prompt.** Polkit password and fingerprint prompt; titled Run As when `pkexec` runs a program as another user.
 - **Remote Desktop server.** `reprise-rdp` (`app-org.reprise.RemoteDesktop`) serves RDP sessions ([remote-desktop.md](remote-desktop.md), [security.md](security.md#remote-desktop)).
 - **Screen recorder.** `reprise-record` writes MP4s to `Videos/Screencasts` via [`[recording]`](configuration.md#recording) and the portal ([security.md](security.md#sandboxed-programs)). Screen Recorder under Accessories (`reprise-screenrecorder`) starts or stops a recording of the screen under the pointer, as the record-screen bind does.
 - **Remote logins.** `reprise-login-rdp` handles incoming RDP logins under `reprise-login` ([security.md](security.md#remote-logins)).

@@ -321,7 +321,7 @@ fn unchecking_run_as_asks_first_and_only_ok_unchecks_it() {
     a.entries = vec![
         reprisefs::autostart::parse(
             autostart::RUN_AS,
-            "[Desktop Entry]\nName=Run As\nExec=reprise-polkit\n",
+            "[Desktop Entry]\nName=Password Prompt\nExec=reprise-polkit\n",
             false,
         )
         .unwrap(),

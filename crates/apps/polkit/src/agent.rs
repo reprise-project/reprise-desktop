@@ -28,9 +28,34 @@ pub enum Outcome {
     Failed,
 }
 
+/// What the password box is for, which its title says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Purpose {
+    /// `pkexec`: a program runs as another user.
+    RunAs,
+    /// Only the session's own user is offered.
+    OwnPassword,
+    /// An administrator's password allows the change.
+    Admin,
+}
+
+/// pkexec's action.
+const EXEC_ACTION: &str = "org.freedesktop.policykit.exec";
+
+fn purpose(action_id: &str, users: &[String], me: Option<&str>) -> Purpose {
+    if action_id == EXEC_ACTION {
+        Purpose::RunAs
+    } else if me.is_some_and(|me| users == [me]) {
+        Purpose::OwnPassword
+    } else {
+        Purpose::Admin
+    }
+}
+
 pub struct Request {
     pub cookie: String,
     pub message: String,
+    pub purpose: Purpose,
     pub users: Vec<String>,
     pub selected: usize,
     pub done: async_channel::Sender<Outcome>,
@@ -291,10 +316,12 @@ impl Agent {
             return Err(Error::Failed("no unix-user identity to offer".into()));
         }
         let selected = preselect(&users, me.as_deref());
+        let purpose = purpose(action_id, &users, me.as_deref());
         let (done, wait) = async_channel::bounded(1);
         let request = Request {
             cookie: cookie.to_string(),
             message: message.to_string(),
+            purpose,
             users,
             selected,
             done,
@@ -616,6 +643,29 @@ mod tests {
         assert_eq!(preselect(&users, Some("bob")), 1, "root when bob is absent");
         let users = vec!["alice".to_string(), "carol".to_string()];
         assert_eq!(preselect(&users, Some("bob")), 0, "else the first row");
+    }
+
+    #[test]
+    fn the_box_is_for_running_a_program_for_its_own_user_or_for_an_administrator() {
+        let users = |u: &[&str]| u.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let set_time = "org.freedesktop.timedate1.set-ntp";
+        assert_eq!(
+            purpose(EXEC_ACTION, &users(&["emma"]), Some("emma")),
+            Purpose::RunAs
+        );
+        assert_eq!(
+            purpose(set_time, &users(&["emma"]), Some("emma")),
+            Purpose::OwnPassword
+        );
+        assert_eq!(
+            purpose(set_time, &users(&["jan"]), Some("emma")),
+            Purpose::Admin
+        );
+        assert_eq!(
+            purpose(set_time, &users(&["jan", "emma"]), Some("emma")),
+            Purpose::Admin
+        );
+        assert_eq!(purpose(set_time, &users(&["jan"]), None), Purpose::Admin);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! The Backup page's Export... and Import..., and the question box that confirms a step (these,
-//! Restore Defaults and turning off Run As) before it writes.
+//! Restore Defaults and turning off Password Prompt) before it writes.
 
 use crate::backup::{self, Bundle, Roots};
 use crate::filepick::Pick;

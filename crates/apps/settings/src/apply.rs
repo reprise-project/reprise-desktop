@@ -121,7 +121,7 @@ impl SettingsApp {
         self.sync_remove();
     }
 
-    /// Startup row `row`'s check just flipped. Run As going off flips back on until the question's OK.
+    /// Startup row `row`'s check just flipped. Password Prompt going off flips back on until the question's OK.
     pub(crate) fn startup_toggled(&mut self, row: usize) {
         if registry::open(&self.sheet) != Page::Startup
             || self
