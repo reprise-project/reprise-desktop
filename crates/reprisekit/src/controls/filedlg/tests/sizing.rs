@@ -418,6 +418,7 @@ fn a_focused_blue_look_in_rings_right_of_its_icon() {
     };
     let plain = draw(&d);
     d.key(R, form::Key::Tab { back: true }, None, Mods::default());
+    d.key(R, form::Key::Tab { back: true }, None, Mods::default());
     assert_eq!(d.focus, Focus::LookIn);
     let focused = draw(&d);
     let field = d

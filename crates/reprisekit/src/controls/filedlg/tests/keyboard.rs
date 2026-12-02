@@ -203,9 +203,85 @@ fn tab_wraps_the_focus_order() {
     let mut d = sample();
     assert_eq!(d.focus, Focus::FileName);
     d.key(R, form::Key::Tab { back: true }, None, Mods::default());
+    assert_eq!(d.focus, Focus::ToolBar);
+    d.key(R, form::Key::Tab { back: true }, None, Mods::default());
     assert_eq!(d.focus, Focus::LookIn);
+    d.key(R, form::Key::Tab { back: false }, None, Mods::default());
     d.key(R, form::Key::Tab { back: false }, None, Mods::default());
     assert_eq!(d.focus, Focus::FileName);
     d.key(R, form::Key::Tab { back: false }, None, Mods::default());
     assert_eq!(d.focus, Focus::FileType);
+}
+
+#[test]
+fn the_toolbar_takes_tab_and_its_buttons_answer_the_arrows_enter_and_space() {
+    let mut d = sample();
+    let key = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());
+    key(&mut d, form::Key::Tab { back: true });
+    assert_eq!(d.focus, Focus::ToolBar);
+    assert_eq!(
+        d.toolbar_stop(),
+        Some(TOOLBAR_NEW_FOLDER),
+        "Back and Up are greyed"
+    );
+    assert!(
+        matches!(key(&mut d, form::Key::Left), Event::None),
+        "no live button left of it"
+    );
+    assert!(matches!(
+        key(&mut d, form::Key::Space),
+        Event::CreateFolder(n) if n == "New Folder"
+    ));
+    while d.focus != Focus::ToolBar {
+        key(&mut d, form::Key::Tab { back: true });
+    }
+    assert!(matches!(key(&mut d, form::Key::Right), Event::Redraw));
+    assert_eq!(d.toolbar_stop(), Some(TOOLBAR_VIEWS));
+    key(&mut d, form::Key::Down);
+    assert!(d.views_open, "Down drops the Views menu");
+    key(&mut d, form::Key::Escape);
+    assert!(!d.views_open);
+    assert_eq!(d.focus, Focus::ToolBar, "Escape closes only the menu");
+}
+
+#[test]
+fn new_folder_from_the_keyboard_hands_the_keyboard_to_the_list() {
+    let mut d = sample();
+    let key = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());
+    key(&mut d, form::Key::Tab { back: true });
+    assert_eq!(d.toolbar_stop(), Some(TOOLBAR_NEW_FOLDER));
+    assert!(matches!(
+        key(&mut d, form::Key::Enter),
+        Event::CreateFolder(_)
+    ));
+    assert_eq!(d.focus, Focus::Shell);
+    assert!(
+        !matches!(key(&mut d, form::Key::Enter), Event::CreateFolder(_)),
+        "a second Enter makes no second folder"
+    );
+}
+
+#[test]
+fn backspace_on_the_toolbar_goes_up_a_folder() {
+    let mut d = sample();
+    d.set_listing(folder(2, Some(1), vec![file("b.txt")]));
+    let key = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());
+    key(&mut d, form::Key::Tab { back: true });
+    assert_eq!(d.focus, Focus::ToolBar);
+    let ev = key(&mut d, form::Key::Backspace);
+    assert!(
+        matches!(ev, Event::NeedListing(1)),
+        "Backspace goes up, got {ev:?}"
+    );
+}
+
+#[test]
+fn the_reader_follows_tab_onto_the_toolbars_button() {
+    let mut d = sample();
+    d.key(R, form::Key::Tab { back: true }, None, Mods::default());
+    let text = text();
+    let mut tree = crate::access::Tree::window("Open", (R.width, R.height));
+    d.access(&mut tree, R, &text, 11);
+    let n = tree.get(tree.focus()).expect("a focused node");
+    assert_eq!(n.label(), Some("Create New Folder"));
 }

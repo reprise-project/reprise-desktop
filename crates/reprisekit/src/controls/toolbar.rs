@@ -109,6 +109,32 @@ pub struct ToolBar {
     pub big: bool,
 }
 
+impl ToolBar {
+    /// Whether item `i` is an enabled button the keyboard can stop on.
+    pub fn live(&self, i: usize) -> bool {
+        matches!(
+            self.items.get(i),
+            Some(Item::Button { enabled: true, .. } | Item::DropButton { enabled: true, .. })
+        )
+    }
+
+    /// The next live item past `from`, or before it when `back`, without wrapping.
+    pub fn step(&self, from: usize, back: bool) -> Option<usize> {
+        match back {
+            true => (0..from.min(self.items.len()))
+                .rev()
+                .find(|&i| self.live(i)),
+            false => (from + 1..self.items.len()).find(|&i| self.live(i)),
+        }
+    }
+}
+
+/// The dotted focus box inside a button's `layout` rect `r` (logical px), at `p`'s scale.
+pub fn draw_focus(c: &mut Canvas, p: &Paint, r: Rect) {
+    let ring = Rect::new(r.x + 3, r.y + 3, r.width - 6, r.height - 6);
+    crate::look::widgets::draw_focus_ring(c, p, ring.scaled(p.s), p.cs.button_text);
+}
+
 fn label_of(item: &Item) -> Option<&str> {
     match item {
         Item::Button { label, .. } | Item::DropButton { label, .. } => label.as_deref(),
@@ -883,6 +909,28 @@ mod tests {
         let r = Rect::new(0, 0, 200, HEIGHT);
         let rects = layout(&tb, &text, 11, r, &ControlMetrics::CLASSIC);
         assert_eq!(hit(&tb, &rects, rects[0].x + 2, r.y + 2), None);
+    }
+
+    #[test]
+    fn the_focus_box_sits_3_px_inside_the_button_at_scale_1_and_2() {
+        crate::pins::fonts();
+        let cs = Theme::default().colors;
+        let r = Rect::new(0, 0, 23, HEIGHT);
+        let mut got = Vec::new();
+        for s in [1, 2] {
+            let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+            c.fill_rect(c.bounds(), cs.button_face);
+            draw_focus(&mut c, &classic_paint(&cs, s), r);
+            let inked: Vec<(i32, i32)> = (0..r.height * s)
+                .flat_map(|y| (0..r.width * s).map(move |x| (x, y)))
+                .filter(|&(x, y)| c.get(x, y) != cs.button_face.argb())
+                .collect();
+            let left = inked.iter().map(|p| p.0).min();
+            let top = inked.iter().map(|p| p.1).min();
+            assert_eq!((left, top), (Some(3 * s), Some(3 * s)), "@{s}");
+            got.push((format!("@{s}"), crate::pins::fnv(&c)));
+        }
+        crate::pins::check("toolbar_focus", &got);
     }
 
     #[test]

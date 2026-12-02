@@ -82,6 +82,11 @@ impl FileDlg {
             &lay.toolbar_rects,
             px,
         );
+        if self.focus == Focus::ToolBar
+            && let Some(r) = self.toolbar_stop().and_then(|i| lay.toolbar_rects.get(i))
+        {
+            toolbar::draw_focus(c, p, *r);
+        }
 
         placesbar::draw(c, text, p, &self.places, lay.places, px);
 

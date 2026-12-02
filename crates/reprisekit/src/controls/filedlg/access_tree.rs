@@ -24,7 +24,7 @@ impl FileDlg {
                 n.push_labelled_by(by);
             }
         };
-        let (mut lookin, mut places) = (root, root);
+        let (mut lookin, mut places, mut toolbar_node) = (root, root, root);
         let mut chrome = None;
         match &lay.chrome {
             Some(ch) => chrome = self.chrome_access(ch, text, px, tree, root),
@@ -32,7 +32,7 @@ impl FileDlg {
                 let l = label(tree, "lookin label", lay.lookin_label, &labels.lookin);
                 lookin = combo::access(&self.lookin, &lay.lookin, text, px, tree, root, "lookin");
                 labelled(tree, Tree::id_of(root, "lookin"), l);
-                toolbar::access(
+                toolbar_node = toolbar::access(
                     &self.toolbar,
                     lay.toolbar,
                     &lay.toolbar_rects,
@@ -115,6 +115,12 @@ impl FileDlg {
             Focus::Places => places,
             Focus::Shell => shell,
             Focus::LookIn => lookin,
+            Focus::ToolBar => match self.toolbar_stop().and_then(|i| self.toolbar.items.get(i)) {
+                Some(toolbar::Item::Button { id, .. } | toolbar::Item::DropButton { id, .. }) => {
+                    Tree::id_of(toolbar_node, *id)
+                }
+                _ => toolbar_node,
+            },
             Focus::Address | Focus::Search | Focus::Commands | Focus::NavPane => {
                 chrome.unwrap_or(shell)
             }
