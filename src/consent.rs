@@ -792,6 +792,100 @@ pub(crate) mod tests {
         );
     }
 
+    /// A plain window under an input method's keyboard grab: the input method and its virtual
+    /// keyboard.
+    fn under_input_method(h: &mut Harness) -> (TestClient, usize) {
+        h.output("o", 800, 600);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "app", 300, 150);
+        let mut ime = h.connect();
+        ime.input_method();
+        h.roundtrip(&mut ime);
+        ime.grab_keyboard(0);
+        let vk = ime.virtual_keyboard();
+        h.roundtrip(&mut ime);
+        (ime, vk)
+    }
+
+    fn app_key(h: &mut Harness, down: bool) {
+        h.from(InputSource::App, |s| {
+            s.handle_key((KEY_A + 8).into(), down, InputTime::now())
+        });
+    }
+
+    fn consent_prompt(h: &mut Harness) -> TestClient {
+        let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+        h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
+        p
+    }
+
+    fn echo(h: &mut Harness, ime: &mut TestClient, vk: usize, downs: &[bool]) {
+        for &down in downs {
+            ime.vk_key(vk, KEY_A, down);
+            h.roundtrip(ime);
+        }
+    }
+
+    #[test]
+    fn an_input_methods_echo_of_an_apps_remote_key_never_reaches_a_consent_prompt() {
+        for held in [true, false] {
+            let mut h = Harness::new();
+            let (mut ime, vk) = under_input_method(&mut h);
+            app_key(&mut h, true);
+            if !held {
+                app_key(&mut h, false);
+            }
+            let mut p = consent_prompt(&mut h);
+            echo(&mut h, &mut ime, vk, &[true, false]);
+            if held {
+                app_key(&mut h, false);
+            }
+            h.roundtrip(&mut p);
+            assert_eq!(p.side.keys, [], "held {held}: the echo of the app's key");
+            for down in [true, false] {
+                h.key(KEY_A, down);
+                ime.vk_key(vk, KEY_A, down);
+                h.roundtrip(&mut ime);
+            }
+            h.roundtrip(&mut p);
+            assert_eq!(
+                p.side.keys,
+                [(KEY_A, true), (KEY_A, false)],
+                "held {held}: the echo of the person's key"
+            );
+        }
+    }
+
+    /// An input method repeats a held key by releasing and pressing it again.
+    #[test]
+    fn an_input_methods_repeat_of_an_apps_held_key_never_reaches_a_consent_prompt() {
+        let mut h = Harness::new();
+        let (mut ime, vk) = under_input_method(&mut h);
+        app_key(&mut h, true);
+        let mut p = consent_prompt(&mut h);
+        echo(&mut h, &mut ime, vk, &[true, false, true, false, true]);
+        app_key(&mut h, false);
+        echo(&mut h, &mut ime, vk, &[false]);
+        h.roundtrip(&mut p);
+        assert_eq!(p.side.keys, []);
+    }
+
+    #[test]
+    fn the_persons_key_after_an_apps_key_the_input_method_kept_reaches_a_consent_prompt() {
+        let mut h = Harness::new();
+        let (mut ime, vk) = under_input_method(&mut h);
+        app_key(&mut h, true);
+        app_key(&mut h, false);
+        let mut p = consent_prompt(&mut h);
+        for down in [true, false] {
+            h.key(KEY_A, down);
+            ime.vk_key(vk, KEY_A, down);
+            h.roundtrip(&mut ime);
+        }
+        h.roundtrip(&mut p);
+        assert_eq!(p.side.keys, [(KEY_A, true), (KEY_A, false)]);
+    }
+
     /// An input method echoes a key the prompt's arm refuses and swallows the echo's release;
     /// then the arm passes. The prompt's client, the input method and its virtual keyboard.
     fn refused_echo_left(h: &mut Harness) -> (TestClient, TestClient, usize) {
