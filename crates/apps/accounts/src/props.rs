@@ -117,14 +117,14 @@ fn secret(id: &'static str, y: i32) -> Item {
     )
 }
 
-fn general_page(user: &User, face: Option<Canvas>, last_admin: bool) -> Form {
+fn general_page(user: &User, face: Canvas, last_admin: bool) -> Form {
     let gy = 172;
     Form::new(vec![
         Item::new(
             FACE,
             Rect::new(X, 40, FACE_PX as i32 + 4, FACE_PX as i32 + 4),
             Control::Picture {
-                canvas: face,
+                canvas: Some(face),
                 frame: 2,
                 sharp: None,
             },
@@ -172,7 +172,7 @@ fn stock_icons(u: TextUnits) -> Vec<Option<Canvas>> {
     ALL.iter().map(|p| Some(userpic::draw(*p, px))).collect()
 }
 
-fn picture_page(face: Option<Canvas>, u: TextUnits) -> Form {
+fn picture_page(face: Canvas, u: TextUnits) -> Form {
     let icons = stock_icons(u);
     let names = ALL.iter().map(|p| p.name().to_string()).collect();
     let list_w = 2 * iconlist::CELL_W + 4;
@@ -197,7 +197,7 @@ fn picture_page(face: Option<Canvas>, u: TextUnits) -> Form {
             PREVIEW,
             Rect::new(right, 80, px, px),
             Control::Picture {
-                canvas: face,
+                canvas: Some(face),
                 frame: 2,
                 sharp: None,
             },
@@ -284,8 +284,8 @@ fn wipe(form: &mut Form, id: &str) {
 impl Props {
     /// The sheet for `user` with text grown by `u`. `face` is its picture at [`PREVIEW_PX`]
     /// grown by `u`; `last_admin` greys Standard on the only administrator.
-    pub fn new(user: User, face: Option<Canvas>, last_admin: bool, u: TextUnits) -> Props {
-        let small = face.as_ref().map(|c| face_of(c, u));
+    pub fn new(user: User, face: Canvas, last_admin: bool, u: TextUnits) -> Props {
+        let small = face_of(&face, u);
         let fingers = fingerprints::section(&fingerprints::Facts {
             reader: fingerprints::Reader::Looking,
             yours: user.you,
@@ -318,12 +318,12 @@ impl Props {
 
     /// The text size changed to `u`: the pictures are made again at their grown sizes, the
     /// picked one from its source, else the account's own from `face` at the px it is given.
-    pub fn regrow(&mut self, u: TextUnits, face: impl FnOnce(&User, u32) -> Option<Canvas>) {
+    pub fn regrow(&mut self, u: TextUnits, face: impl FnOnce(&User, u32) -> Canvas) {
         self.units = u;
         let px = self.preview_px();
         let preview = match &self.picture {
             Some(src) => crate::picture::load(src, px),
-            None => face(&self.user, px),
+            None => Some(face(&self.user, px)),
         };
         let page = &mut self.sheet.pages[TAB_PICTURE];
         if let Some(Control::IconList(l)) = page.item_mut(STOCK).map(|i| &mut i.control) {
@@ -701,6 +701,11 @@ mod tests {
     use super::*;
     use crate::acct::User;
 
+    /// A picture for the sheet at [`PREVIEW_PX`].
+    fn silhouette() -> Canvas {
+        userpic::silhouette(PREVIEW_PX)
+    }
+
     fn user(you: bool, admin: bool) -> User {
         User {
             path: "/u/1000".into(),
@@ -784,7 +789,7 @@ mod tests {
             .flat_map(|(whose, u)| {
                 let remote = tallest_remote(&u);
                 let fingers = tallest_fingers(&u);
-                let mut p = Props::new(u, None, false, TextUnits::ONE);
+                let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
                 p.show_remote(remote);
                 p.show_fingers(fingers);
                 let s = p.sheet.clone();
@@ -813,7 +818,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let (w, h) = CLIENT;
         let mut out = Canvas::new(4 * w as u32, h as u32);
-        let face = Some(userpic::draw(userpic::Picture::Tree, PREVIEW_PX));
+        let face = userpic::draw(userpic::Picture::Tree, PREVIEW_PX);
         for (i, (you, tab)) in [(true, 0), (true, 1), (true, 2), (true, 3)]
             .iter()
             .enumerate()
@@ -841,14 +846,14 @@ mod tests {
     #[test]
     fn at_200_percent_generals_picture_doubles() {
         use reprisekit::theme::Theme;
-        let face = Some(userpic::draw(userpic::Picture::Tree, PREVIEW_PX));
+        let face = userpic::draw(userpic::Picture::Tree, PREVIEW_PX);
         let mut p = Props::new(user(true, false), face, false, TextUnits::new(22, 11));
         assert_eq!(picture_size(&p, TAB_GENERAL, FACE), (96, 96));
         let page = &p.sheet.pages[TAB_GENERAL];
         page.drawn_with(&Theme::default().with_text_size(200).paint());
         assert_eq!(page.rect(FACE), Some(Rect::new(2 * X, 80, 100, 100)));
         p.regrow(TextUnits::ONE, |_, px| {
-            Some(userpic::draw(userpic::Picture::Tree, px))
+            userpic::draw(userpic::Picture::Tree, px)
         });
         assert_eq!(picture_size(&p, TAB_GENERAL, FACE), (48, 48));
     }
@@ -861,7 +866,7 @@ mod tests {
         use reprisekit::controls::metrics::ControlMetrics;
         use reprisekit::theme::Theme;
         let u = TextUnits::new(22, 11);
-        let face = Some(userpic::draw(userpic::Picture::Tree, u.px(PREVIEW_PX)));
+        let face = userpic::draw(userpic::Picture::Tree, u.px(PREVIEW_PX));
         let mut p = Props::new(user(true, false), face, false, u);
         let theme = Theme::default().with_text_size(200);
         let page = &p.sheet.pages[TAB_PICTURE];
@@ -898,7 +903,7 @@ mod tests {
         );
         assert_eq!(picture_size(&p, TAB_GENERAL, FACE), (96, 96));
 
-        p.regrow(TextUnits::ONE, |_, _| None);
+        p.regrow(TextUnits::ONE, |_, px| userpic::silhouette(px));
         assert_eq!(picture_size(&p, TAB_PICTURE, PREVIEW), (96, 96));
         assert_eq!(picture_size(&p, TAB_GENERAL, FACE), (48, 48));
         let Some(Control::IconList(l)) = p.sheet.pages[TAB_PICTURE].item(STOCK).map(|i| &i.control)
@@ -917,7 +922,7 @@ mod tests {
         for you in [true, false] {
             let u = user(you, false);
             let remote = tallest_remote(&u);
-            let mut p = Props::new(u, None, false, TextUnits::ONE);
+            let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
             assert!(p.show_remote(remote.clone()));
             assert!(
                 !p.show_remote(remote),
@@ -935,7 +940,7 @@ mod tests {
     fn a_press_on_the_remote_desktop_section_asks_for_its_dialog() {
         let u = user(true, false);
         let remote = tallest_remote(&u);
-        let mut p = Props::new(u, None, false, TextUnits::ONE);
+        let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
         p.show_remote(remote);
         let ev = propsheet::Event::Page(TAB_PASSWORD, form::Event::Pressed(remotepassword::REMOVE));
         assert_eq!(
@@ -949,7 +954,7 @@ mod tests {
     fn the_fingerprints_page_ends_above_the_sheets_buttons() {
         let u = user(true, false);
         let fingers = tallest_fingers(&u);
-        let mut p = Props::new(u, None, false, TextUnits::ONE);
+        let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
         assert!(p.show_fingers(fingers.clone()));
         assert!(
             !p.show_fingers(fingers),
@@ -986,7 +991,7 @@ mod tests {
 
     #[test]
     fn a_press_on_the_fingerprints_page_asks_for_its_action() {
-        let mut p = Props::new(user(true, false), None, false, TextUnits::ONE);
+        let mut p = Props::new(user(true, false), silhouette(), false, TextUnits::ONE);
         p.show_fingers(two_fingers());
         let press = |p: &mut Props, id| {
             let ev = propsheet::Event::Page(TAB_FINGERS, form::Event::Pressed(id));
@@ -1011,7 +1016,7 @@ mod tests {
 
     #[test]
     fn a_new_list_keeps_the_picked_finger() {
-        let mut p = Props::new(user(true, false), None, false, TextUnits::ONE);
+        let mut p = Props::new(user(true, false), silhouette(), false, TextUnits::ONE);
         p.show_fingers(two_fingers());
         pick_row(&mut p, 1);
         let three = fingerprints::section(&fingerprints::Facts {
@@ -1036,7 +1041,7 @@ mod tests {
 
     #[test]
     fn nothing_changed_applies_nothing() {
-        let mut p = Props::new(user(true, true), None, false, TextUnits::ONE);
+        let mut p = Props::new(user(true, true), silhouette(), false, TextUnits::ONE);
         assert!(!p.dirty());
         assert_eq!(p.event(propsheet::Event::Ok, no_file), Outcome::Close);
         assert_eq!(p.window_title(), "Jo Doe Properties");
@@ -1044,7 +1049,7 @@ mod tests {
 
     #[test]
     fn a_new_name_and_type_become_their_calls() {
-        let mut p = Props::new(user(false, false), None, false, TextUnits::ONE);
+        let mut p = Props::new(user(false, false), silhouette(), false, TextUnits::ONE);
         type_into(&mut p, TAB_GENERAL, NAME, " Jr");
         let page = &mut p.sheet.pages[TAB_GENERAL];
         page.focus_id(ADMIN);
@@ -1067,7 +1072,7 @@ mod tests {
 
     #[test]
     fn the_only_administrator_cannot_be_made_standard() {
-        let p = Props::new(user(true, true), None, true, TextUnits::ONE);
+        let p = Props::new(user(true, true), silhouette(), true, TextUnits::ONE);
         assert!(matches!(
             p.sheet.pages[TAB_GENERAL]
                 .item(STANDARD)
@@ -1078,7 +1083,7 @@ mod tests {
 
     #[test]
     fn standard_picked_before_becoming_the_only_administrator_goes_back() {
-        let mut p = Props::new(user(true, true), None, false, TextUnits::ONE);
+        let mut p = Props::new(user(true, true), silhouette(), false, TextUnits::ONE);
         let page = &mut p.sheet.pages[TAB_GENERAL];
         page.focus_id(STANDARD);
         let ev = page.key(form::Key::Space);
@@ -1095,7 +1100,7 @@ mod tests {
 
     #[test]
     fn the_only_administrator_is_never_demoted() {
-        let mut p = Props::new(user(true, true), None, false, TextUnits::ONE);
+        let mut p = Props::new(user(true, true), silhouette(), false, TextUnits::ONE);
         let page = &mut p.sheet.pages[TAB_GENERAL];
         page.set_check(ADMIN, false);
         page.set_check(STANDARD, true);
@@ -1108,7 +1113,7 @@ mod tests {
 
     #[test]
     fn apply_and_ok_grey_while_a_change_is_under_way() {
-        let mut p = Props::new(user(false, false), None, false, TextUnits::ONE);
+        let mut p = Props::new(user(false, false), silhouette(), false, TextUnits::ONE);
         type_into(&mut p, TAB_GENERAL, NAME, " Jr");
         p.set_busy(true);
         let ok_lit = |p: &Props| {
@@ -1132,7 +1137,7 @@ mod tests {
 
     #[test]
     fn your_password_needs_the_current_one_and_a_match() {
-        let mut p = Props::new(user(true, false), None, false, TextUnits::ONE);
+        let mut p = Props::new(user(true, false), silhouette(), false, TextUnits::ONE);
         type_into(&mut p, TAB_PASSWORD, NEW, "newpass1");
         type_into(&mut p, TAB_PASSWORD, CONFIRM, "newpass1");
         assert_eq!(
@@ -1164,7 +1169,7 @@ mod tests {
     fn your_account_without_a_password_needs_no_current_one() {
         let mut u = user(true, false);
         u.password_mode = PasswordMode::Empty;
-        let mut p = Props::new(u, None, false, TextUnits::ONE);
+        let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
         type_into(&mut p, TAB_PASSWORD, NEW, "newpass1");
         type_into(&mut p, TAB_PASSWORD, CONFIRM, "newpass1");
         assert_eq!(
@@ -1204,10 +1209,10 @@ mod tests {
             ["current_l", CURRENT, NEW, CONFIRM]
                 .map(|id| p.sheet.pages[TAB_PASSWORD].item(id).map(|i| i.rect))
         };
-        let with = Props::new(user(true, false), None, false, TextUnits::ONE);
+        let with = Props::new(user(true, false), silhouette(), false, TextUnits::ONE);
         let mut u = user(true, false);
         u.password_mode = PasswordMode::Empty;
-        let mut p = Props::new(u, None, false, TextUnits::ONE);
+        let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
         assert_eq!(intro(&p), NO_PASSWORD_INTRO);
         assert!(!lit(&p, "current_l") && !lit(&p, CURRENT));
         assert!(lit(&p, NEW) && lit(&p, CONFIRM));
@@ -1225,7 +1230,7 @@ mod tests {
 
     #[test]
     fn your_password_page_follows_its_mode_and_keeps_the_new_password_typed() {
-        let mut p = Props::new(user(true, false), None, false, TextUnits::ONE);
+        let mut p = Props::new(user(true, false), silhouette(), false, TextUnits::ONE);
         let regular = intro(&p);
         type_into(&mut p, TAB_PASSWORD, NEW, "newpass1");
         type_into(&mut p, TAB_PASSWORD, CONFIRM, "newpass1");
@@ -1261,10 +1266,10 @@ mod tests {
     #[test]
     fn another_account_and_one_asked_at_login_keep_their_text_without_a_password() {
         for (you, mode) in [(false, PasswordMode::Empty), (true, PasswordMode::AtLogin)] {
-            let base = Props::new(user(you, true), None, false, TextUnits::ONE);
+            let base = Props::new(user(you, true), silhouette(), false, TextUnits::ONE);
             let mut u = user(you, true);
             u.password_mode = mode;
-            let p = Props::new(u, None, false, TextUnits::ONE);
+            let p = Props::new(u, silhouette(), false, TextUnits::ONE);
             assert_eq!(intro(&p), intro(&base), "{mode:?}");
             assert_eq!(lit(&p, CURRENT), you, "{mode:?}");
         }
@@ -1279,7 +1284,7 @@ mod tests {
 
     #[test]
     fn asking_for_a_new_password_at_the_next_login_keeps_the_one_they_have() {
-        let mut p = Props::new(user(false, true), None, false, TextUnits::ONE);
+        let mut p = Props::new(user(false, true), silhouette(), false, TextUnits::ONE);
         assert!(p.sheet.pages[TAB_PASSWORD].item(CURRENT).is_none());
         tick_at_login(&mut p);
         assert!(matches!(
@@ -1296,7 +1301,7 @@ mod tests {
 
     #[test]
     fn a_new_password_for_another_account_can_be_asked_for_again_at_login() {
-        let mut p = Props::new(user(false, false), None, false, TextUnits::ONE);
+        let mut p = Props::new(user(false, false), silhouette(), false, TextUnits::ONE);
         type_into(&mut p, TAB_PASSWORD, NEW, "temp-pw1");
         type_into(&mut p, TAB_PASSWORD, CONFIRM, "temp-pw1");
         let set = Op::Password {
@@ -1329,7 +1334,7 @@ mod tests {
         ] {
             let mut u = user(false, false);
             u.password_mode = mode;
-            let mut p = Props::new(u, None, false, TextUnits::ONE);
+            let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
             tick_at_login(&mut p);
             assert_eq!(
                 p.event(propsheet::Event::Apply, no_file),
@@ -1347,7 +1352,7 @@ mod tests {
 
     #[test]
     fn a_half_typed_password_is_refused_with_the_box_ticked() {
-        let mut p = Props::new(user(false, false), None, false, TextUnits::ONE);
+        let mut p = Props::new(user(false, false), silhouette(), false, TextUnits::ONE);
         tick_at_login(&mut p);
         type_into(&mut p, TAB_PASSWORD, CONFIRM, "temp-pw1");
         assert_eq!(
@@ -1363,7 +1368,7 @@ mod tests {
 
     #[test]
     fn a_stock_pick_shows_and_applies_as_a_picture() {
-        let mut p = Props::new(user(true, false), None, false, TextUnits::ONE);
+        let mut p = Props::new(user(true, false), silhouette(), false, TextUnits::ONE);
         if let Some(Control::IconList(l)) = p.sheet.pages[TAB_PICTURE]
             .item_mut(STOCK)
             .map(|i| &mut i.control)

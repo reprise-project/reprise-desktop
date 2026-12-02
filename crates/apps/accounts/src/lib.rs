@@ -114,7 +114,8 @@ struct AccountsApp {
     /// The accounts whose password mode AccountsService says changed.
     modes_moved: Option<Receiver<String>>,
     waker: Option<repriseapp::Waker>,
-    face: Option<Canvas>,
+    /// The file dialog's icons were fetched at the current text size.
+    primed: bool,
     text: Option<Rc<TextRenderer>>,
     /// The forms theme at the last event: `children` and `initial_size` have no `Ctx`.
     forms: Theme,
@@ -154,7 +155,7 @@ impl AccountsApp {
             mode_read: None,
             modes_moved: None,
             waker: None,
-            face: None,
+            primed: false,
             text: None,
             forms: Theme::default(),
             asked: users::CLIENT,
@@ -734,7 +735,7 @@ impl AccountsApp {
     }
 
     /// Each account's list picture at [`ROW_PX`] grown with the text.
-    fn row_pictures(&self, rows: &[User]) -> Vec<Option<Canvas>> {
+    fn row_pictures(&self, rows: &[User]) -> Vec<Canvas> {
         let px = self.forms.text.px(ROW_PX);
         rows.iter()
             .map(|u| picture::of_user(&u.icon, u.you, px))
@@ -745,9 +746,11 @@ impl AccountsApp {
     /// grown sizes.
     fn regrow(&mut self) {
         self.users.pictures = self.row_pictures(&self.users.rows);
-        let face = self.face.take();
+        self.primed = false;
         if let Some(p) = &mut self.props {
-            p.regrow(self.forms.text, |u, px| sheet_face(u, px, face.as_ref()));
+            p.regrow(self.forms.text, |u, px| {
+                picture::of_user(&u.icon, u.you, px)
+            });
         }
     }
 
@@ -759,7 +762,7 @@ impl AccountsApp {
             return;
         };
         let px = self.forms.text.px(props::PREVIEW_PX);
-        let face = sheet_face(&u, px, self.face.as_ref());
+        let face = picture::of_user(&u.icon, u.you, px);
         let last = self.last_admin(uid);
         self.sheets += 1;
         let mut p = props::Props::new(u, face, last, self.forms.text);
@@ -1189,11 +1192,6 @@ impl AccountsApp {
     }
 }
 
-/// `u`'s picture for the sheet at `px`, else the stock face `fallback` stands in for a missing one.
-fn sheet_face(u: &User, px: u32, fallback: Option<&Canvas>) -> Option<Canvas> {
-    picture::of_user(&u.icon, u.you, px).or_else(|| fallback.map(|c| c.resample_box(px, px)))
-}
-
 fn p_unapplied(p: &mut Option<props::Props>) {
     if let Some(p) = p {
         p.unapplied();
@@ -1359,7 +1357,7 @@ impl App for AccountsApp {
             w if self.error.owns(w) => self.error.draw(c, &forms, &ctx.text),
             _ => {
                 self.users.fit(ctx.size, ctx.forms().text);
-                self.users.draw(c, ctx, self.face.as_ref());
+                self.users.draw(c, ctx);
             }
         }
     }
@@ -1489,10 +1487,7 @@ impl repriseapp::Extended for AccountsApp {
 
 impl AccountsApp {
     fn dispatch(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        if self.face.is_none() {
-            self.face = ctx
-                .icons
-                .get("avatar-default", self.forms.text.len(ROW_PX as i32));
+        if !std::mem::replace(&mut self.primed, true) {
             self.browse_host.icons.prime(&mut ctx.icons);
         }
         if matches!(ev, Event::Wake) {
@@ -1559,7 +1554,7 @@ mod tests {
         assert!(!file.exists(), "the dropped Apply's picture is gone");
     }
 
-    use crate::users::tests::user;
+    use crate::users::tests::{faces, user};
 
     fn test_ctx() -> Ctx {
         Ctx {
@@ -1590,7 +1585,7 @@ mod tests {
         let frame = |users: &users::Users| {
             let (w, h) = ctx.forms().text.size(users.client());
             let mut c = Canvas::new(w as u32, h as u32);
-            users.draw(&mut c, &ctx, None);
+            users.draw(&mut c, &ctx);
             c.pixels
         };
         let mut users = users::Users::new();
@@ -1605,7 +1600,7 @@ mod tests {
             let mut app = AccountsApp::new();
             app.users.refresh(
                 vec![user(1000, "jo", true, true), user(1001, "al", false, false)],
-                vec![None; 2],
+                faces(2),
             );
             app.users.restyle(pane);
             let mut ctx = test_ctx();
@@ -1653,7 +1648,7 @@ mod tests {
     fn an_apply_from_a_closed_sheet_lands_on_no_other_sheet() {
         let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
         let mut app = AccountsApp::new();
-        app.users.refresh(rows.clone(), vec![None, None]);
+        app.users.refresh(rows.clone(), faces(2));
         app.open_props(1000);
         let after = After::Props {
             close: true,
@@ -1690,7 +1685,7 @@ mod tests {
         let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
         for failed in [false, true] {
             let mut app = AccountsApp::new();
-            app.users.refresh(rows.clone(), vec![None, None]);
+            app.users.refresh(rows.clone(), faces(2));
             app.open_props(1000);
             let (tx, rx) = channel();
             let after = After::Props {
@@ -1737,7 +1732,7 @@ mod tests {
         al.real_name = "Jo Doe".into();
         let mut app = AccountsApp::new();
         app.users
-            .refresh(vec![user(1000, "jo", true, true), al], vec![None, None]);
+            .refresh(vec![user(1000, "jo", true, true), al], faces(2));
         app.ask_remove(1001, &mut test_ctx());
         let text = app.asking.up().map(|(b, _)| b.fields.text.clone());
         assert!(
@@ -1751,7 +1746,7 @@ mod tests {
     fn a_sheet_whose_account_went_closes_with_its_dialogs() {
         let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
         let mut app = AccountsApp::new();
-        app.users.refresh(rows.clone(), vec![None, None]);
+        app.users.refresh(rows.clone(), faces(2));
         app.open_props(1001);
         app.open_rd_password(remotepassword::Action::Create);
         let (tx, rx) = channel();
@@ -1773,7 +1768,7 @@ mod tests {
             user(1002, "bo", false, false),
         ];
         let mut app = AccountsApp::new();
-        app.users.refresh(rows.clone(), vec![None, None, None]);
+        app.users.refresh(rows.clone(), faces(3));
         app.ask_remove(1001, &mut test_ctx());
         app.ask_remove(1002, &mut test_ctx());
         let (tx, rx) = channel();
@@ -1834,7 +1829,7 @@ mod tests {
     fn an_error_the_sheet_raises_covers_the_sheet_and_leaves_with_it() {
         let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
         let mut app = AccountsApp::new();
-        app.users.refresh(rows.clone(), vec![None, None]);
+        app.users.refresh(rows.clone(), faces(2));
         app.open_props(1000);
         app.submitted(props::Outcome::Refuse("refused".into()));
         assert_eq!(
@@ -1888,7 +1883,7 @@ mod tests {
     fn add_accounts_failed_create_covers_the_dialog_and_leaves_with_it() {
         let rows = vec![user(1000, "jo", true, true)];
         let mut app = AccountsApp::new();
-        app.users.refresh(rows.clone(), vec![None]);
+        app.users.refresh(rows.clone(), faces(1));
         app.open_add();
         let after = After::Add { dialog: app.adds };
         job_fails(&mut app, after, rows.clone());
@@ -1921,7 +1916,7 @@ mod tests {
     fn a_create_failing_after_add_account_was_opened_again_covers_the_main_window() {
         let mut app = AccountsApp::new();
         app.users
-            .refresh(vec![user(1000, "jo", true, true)], vec![None]);
+            .refresh(vec![user(1000, "jo", true, true)], faces(1));
         app.open_add();
         app.create(create_op("al"));
         app.add_event(Event::CloseRequest, &test_ctx());
@@ -1959,7 +1954,7 @@ mod tests {
     fn remove_greys_until_the_change_under_way_lands() {
         let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
         let mut app = AccountsApp::new();
-        app.users.refresh(rows.clone(), vec![None, None]);
+        app.users.refresh(rows.clone(), faces(2));
         app.users.list.select_row(Some(1));
         let (tx, rx) = channel();
         app.job = Some((rx, After::Read));
@@ -2074,7 +2069,7 @@ mod tests {
         };
         app.users.refresh(
             vec![user(1000, "jo", true, true), user(1001, "al", false, false)],
-            vec![None, None],
+            faces(2),
         );
         app
     }
@@ -2220,7 +2215,7 @@ mod tests {
                 Ok(())
             },
         };
-        let pictures = vec![None; rows.len()];
+        let pictures = faces(rows.len());
         app.users.refresh(rows, pictures);
         app
     }

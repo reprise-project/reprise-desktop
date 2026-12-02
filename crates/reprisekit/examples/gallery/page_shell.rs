@@ -723,11 +723,12 @@ pub fn page_desk(
     }
 
     {
-        use reprisekit::art::userpic::{ALL, draw};
-        c.fill_rect(Rect::new(380, 5000, 456, 64), cs.button_face);
+        use reprisekit::art::userpic::{ALL, draw, silhouette};
+        c.fill_rect(Rect::new(380, 5000, 512, 64), cs.button_face);
         for (i, p) in ALL.iter().enumerate() {
             c.blit_canvas(388 + 56 * i as i32, 5008, &draw(*p, 48));
         }
+        c.blit_canvas(388 + 56 * ALL.len() as i32, 5008, &silhouette(48));
     }
 
     {
