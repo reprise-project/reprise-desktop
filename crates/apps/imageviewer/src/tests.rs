@@ -2145,3 +2145,22 @@ mod saving {
         reprisekit::pins::check_file(&file, &got);
     }
 }
+
+#[test]
+fn next_walks_the_folder_in_the_order_it_was_launched_with_until_another_picture_opens() {
+    let dir = folder(&[("a.bmp", 2, 2), ("b.bmp", 2, 2), ("c.bmp", 2, 2)]);
+    let at = |name: &str| dir.path().join(name);
+    let (path, order) = launch(vec![at("b.bmp").into(), "--sort=name:desc".into()]);
+    assert_eq!(path, Some(at("b.bmp")));
+    let mut v = Viewer::new(path);
+    v.order = order;
+    v.load_current();
+    v.list_folder();
+    assert_eq!(v.folder.pictures, [at("c.bmp"), at("b.bmp"), at("a.bmp")]);
+    assert!(v.folder.step(Step::Next));
+    assert_eq!(v.folder.current(), Some(at("a.bmp").as_path()));
+
+    v.show(at("b.bmp"));
+    assert_eq!(v.folder.pictures, [at("a.bmp"), at("b.bmp"), at("c.bmp")]);
+    assert_eq!(launch(vec![at("b.bmp").into()]).1, folder::BY_NAME);
+}

@@ -399,6 +399,9 @@ impl Viewer {
                     let stepping = matches!(to, Leave::Step(_));
                     if self.walk.is_none() {
                         self.folder.add(&path);
+                        if self.order != crate::folder::BY_NAME {
+                            self.list_folder();
+                        }
                     }
                     self.go_to(to);
                     if stepping && self.folder.current() == before.as_deref() {

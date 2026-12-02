@@ -125,6 +125,25 @@ impl Field {
     pub fn from_key(key: &str) -> Option<Field> {
         Field::ALL.into_iter().find(|f| f.key() == key)
     }
+
+    /// A sort as a program's launch argument, `--sort=<key>`, `:desc` after a descending one:
+    /// how Explorer hands its window's sort to the program a file opens in.
+    pub fn sort_arg(self, asc: bool) -> String {
+        match asc {
+            true => format!("--sort={}", self.key()),
+            false => format!("--sort={}:desc", self.key()),
+        }
+    }
+
+    /// The field and direction a [`Field::sort_arg`] names.
+    pub fn from_sort_arg(arg: &str) -> Option<(Field, bool)> {
+        let sort = arg.strip_prefix("--sort=")?;
+        let (key, asc) = match sort.strip_suffix(":desc") {
+            Some(key) => (key, false),
+            None => (sort, true),
+        };
+        Some((Field::from_key(key)?, asc))
+    }
 }
 
 pub fn details_fields() -> Vec<Field> {

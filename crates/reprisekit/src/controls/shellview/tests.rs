@@ -2430,3 +2430,19 @@ fn a_focused_view_with_nothing_picked_rings_its_first_entry() {
     }
     crate::pins::check("shellview/current_ring", &got);
 }
+
+#[test]
+fn a_sort_round_trips_through_its_launch_argument() {
+    use super::details::Field;
+    for field in [Field::Name, Field::Size, Field::Kind, Field::Modified] {
+        for asc in [true, false] {
+            assert_eq!(
+                Field::from_sort_arg(&field.sort_arg(asc)),
+                Some((field, asc))
+            );
+        }
+    }
+    assert_eq!(Field::Modified.sort_arg(false), "--sort=modified:desc");
+    assert_eq!(Field::from_sort_arg("--sort=colour"), None);
+    assert_eq!(Field::from_sort_arg("/home/u/a.png"), None);
+}
