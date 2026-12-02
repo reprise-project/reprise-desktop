@@ -10,9 +10,9 @@ Blue Name refused 1 afab3a56dc626f5a
 Blue Target 2 a16e28edec53656a
 Blue Name 2 a06b59379e4cdf80
 Blue Name refused 2 7978616683f72d0d
-Glass Target 1 395d6b3cf5816853
+Glass Target 1 9605496872f939d0
 Glass Name 1 8036e0590e180e18
 Glass Name refused 1 a2e843bcc63ac2c6
-Glass Target 2 f341f2e34f33a08a
+Glass Target 2 cb187542415d8237
 Glass Name 2 e8158cc206779046
 Glass Name refused 2 6fd2180ca340b314

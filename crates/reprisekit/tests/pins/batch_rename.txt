@@ -6,11 +6,11 @@ Blue replace with a clash 1 3c44365f388a9ce9
 Blue replace with a clash 2 18c1c4dd56ef67ca
 Blue number 1 67c657fae513d0bf
 Blue number 2 1d333092c963357e
-Glass Light replace with a clash 1 a1cea9f443753afd
-Glass Light replace with a clash 2 1249b3ba33768392
+Glass Light replace with a clash 1 a2acd0570725af65
+Glass Light replace with a clash 2 b4512909d4c28f6f
 Glass Light number 1 eb46d065f6c7e7b2
 Glass Light number 2 8e375d1619b36e79
-Glass Dark replace with a clash 1 b325a0c95a586475
-Glass Dark replace with a clash 2 30709d1b161d4146
+Glass Dark replace with a clash 1 ee4f9553c26c8b65
+Glass Dark replace with a clash 2 5d3f136a1f8d3a66
 Glass Dark number 1 7d9ef01647376f85
 Glass Dark number 2 9ed27b62252c047f

@@ -616,8 +616,11 @@ impl TreeView {
         (!f.fade.settled(now)).then(|| now + FADE_FRAME)
     }
 
-    /// The pointer moved to (`x`, `y`): the row whose icon or label it is on turns hot, unless greyed. True when drawing changed.
+    /// The pointer moved to (`x`, `y`): the row whose icon or label it is on turns hot, unless
+    /// greyed, and under a look that boxes its items the tree tracks where it is
+    /// ([`TreeView::track`]). True when drawing changed.
     pub fn hover(&mut self, lay: &Layout, text: &TextRenderer, px: u32, x: i32, y: i32) -> bool {
+        let tracked = lay.boxed && self.track(lay, x, y);
         let hot = match self.hit(lay, x, y) {
             Hit::Row(i) if self.tracks() => {
                 let rows = self.visible();
@@ -629,12 +632,11 @@ impl TreeView {
             }
             _ => None,
         };
-        std::mem::replace(&mut self.hot, hot) != hot
+        (std::mem::replace(&mut self.hot, hot) != hot) | tracked
     }
 
-    /// The pointer moved to (`x`, `y`): where it is over the tree
-    /// ([`TreeView::over`]); a host under a boxing look calls this beside
-    /// [`TreeView::hover`]. True when that changed.
+    /// The pointer moved to (`x`, `y`): where it is over the tree ([`TreeView::over`]), which a
+    /// boxing look lights. True when that changed.
     pub fn track(&mut self, lay: &Layout, x: i32, y: i32) -> bool {
         let rows = self.visible();
         let row = lay

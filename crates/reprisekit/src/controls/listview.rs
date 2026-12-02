@@ -697,6 +697,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
     fn show(&mut self, i: usize, lay: &Layout) {
         if i < self.top {
             self.top = i;
+            self.rows_moved();
             return;
         }
         // Walk up from the focused row adding each row and its header until one no longer fits; the row
@@ -719,7 +720,15 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
             }
             t -= 1;
         }
-        self.top = t;
+        if t != self.top {
+            self.top = t;
+            self.rows_moved();
+        }
+    }
+
+    /// The rows moved under the pointer: none is hot until it moves again.
+    fn rows_moved(&mut self) {
+        self.hot = None;
     }
 
     /// The pointer moved to (`x`, `y`): the row under it turns hot. True when a boxing look's drawing changed.
@@ -729,6 +738,11 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
             _ => None,
         };
         std::mem::replace(&mut self.hot, hot) != hot
+    }
+
+    /// The pointer left the rows: none is hot. True when one was.
+    pub fn unhover(&mut self) -> bool {
+        self.hot.take().is_some()
     }
 
     /// What (`x`, `y`) lands on. A divider wins over the header buttons it borders, inside the header strip only.
@@ -881,6 +895,9 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         let top = (self.top as i64 + by).clamp(0, max) as usize;
         let changed = top != self.top;
         self.top = top;
+        if changed {
+            self.rows_moved();
+        }
         changed
     }
 

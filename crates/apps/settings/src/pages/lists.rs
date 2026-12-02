@@ -29,6 +29,7 @@ pub fn new_list() -> ListView<IconRows> {
     ListView {
         columns: columns(&COLUMNS),
         checks: Some(Vec::new()),
+        inactive: true,
         ..ListView::default()
     }
 }
@@ -60,6 +61,7 @@ pub fn fill_list(lv: &mut ListView<IconRows>, entries: &[Entry], checks: &[bool]
 pub fn new_shortcut_list() -> ListView<IconRows> {
     ListView {
         columns: columns(&SHORTCUT_COLUMNS),
+        inactive: true,
         ..ListView::default()
     }
 }
@@ -110,6 +112,7 @@ pub fn fill_shortcuts(lv: &mut ListView<IconRows>, s: &Settings, name: &dyn Fn(&
 pub fn new_permission_list() -> ListView<IconRows> {
     ListView {
         columns: columns(&PERMISSION_COLUMNS),
+        inactive: true,
         ..ListView::default()
     }
 }

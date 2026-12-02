@@ -7,6 +7,7 @@ use crate::controls::placesbar;
 use crate::controls::shellview;
 use crate::controls::toolbar;
 use crate::look::Paint;
+use crate::look::widgets::item;
 use crate::look::widgets::{
     draw_button, draw_edit_field, draw_edit_text, draw_edit_text_dropping, draw_label,
 };
@@ -90,7 +91,8 @@ impl FileDlg {
 
         placesbar::draw(c, text, p, &self.places, lay.places, px);
 
-        shellview::draw(c, text, p, &self.shell, &lay.shell, None, px);
+        let shell = item::pane(p, self.focus == Focus::Shell);
+        shellview::draw(c, text, &shell, &self.shell, &lay.shell, None, px);
     }
 
     /// File name, the type filter, the buttons and the extra rows, then whatever lies open over

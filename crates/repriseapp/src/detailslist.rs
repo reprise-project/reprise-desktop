@@ -6,6 +6,7 @@ use crate::{BTN_LEFT, Ctx, KeyInput, PointerInput};
 use reprisekit::classic::widgets::{Axis, ScrollHit};
 use reprisekit::controls::listview::{self, Column, ListView, Row, Rows};
 use reprisekit::look::Paint;
+use reprisekit::look::widgets::item;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::selection::{Mods, types_ahead};
@@ -145,7 +146,8 @@ impl<R: Rows + Default> List<R> {
         }
     }
 
-    /// Pointer motion: a held thumb drags, and the part under the pointer lights. True when something moved or lit.
+    /// Pointer motion: a held thumb drags, and the part under the pointer lights, a row too under
+    /// a look that boxes its items. True when something moved or lit.
     pub fn motion(&mut self, x: i32, y: i32, r: Rect, ctx: &Ctx) -> bool {
         if let Some((i, from, width)) = self.resizing {
             let u = ctx.theme.controls().text;
@@ -167,7 +169,11 @@ impl<R: Rows + Default> List<R> {
         let lit = (self.view.bars.motion(over) && ctx.styled())
             | (self.view.header.motion(column) && (held || ctx.styled()));
         if !self.view.thumb.holding() {
-            return lit;
+            let row = !held && item::boxed(&ctx.theme.paint()) && {
+                let lay = self.layout(r, ctx);
+                self.view.hover(&lay, x, y)
+            };
+            return lit | row;
         }
         let lay = self.layout(r, ctx);
         let drag = listview::Input::Motion(x, y);
@@ -199,10 +205,11 @@ impl<R: Rows + Default> List<R> {
         self.view.bars.release_bar() || column || moving
     }
 
-    /// The pointer left the window: lit parts go cold and a moving title goes back.
+    /// The pointer left the window: lit parts and the row go cold and a moving title goes back.
     pub fn leave(&mut self, ctx: &Ctx) -> bool {
         let moving = self.view.cancel_move();
-        ((self.view.bars.leave() | self.view.header.leave()) && ctx.styled()) || moving
+        let row = self.view.unhover();
+        ((self.view.bars.leave() | self.view.header.leave()) && ctx.styled()) || moving || row
     }
 
     /// A motion, left release or leave that the window's form sees too: the list follows it

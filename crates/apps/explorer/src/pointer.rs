@@ -784,11 +784,7 @@ impl Explorer {
                 let px = ctx.theme.fonts.size_px;
                 let cm = ctx.theme.controls();
                 let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &cm);
-                let hot = self.tree.hover(&tl, &ctx.text, px, x, y);
-                // Only a look that boxes its items lights the row and the
-                // expander under the pointer.
-                let boxed = item::boxed(&ctx.theme.paint());
-                hot | (boxed && self.tree.track(&tl, x, y))
+                self.tree.hover(&tl, &ctx.text, px, x, y)
             }
             _ => self.tree.unhover(),
         }

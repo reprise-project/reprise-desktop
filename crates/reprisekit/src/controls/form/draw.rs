@@ -14,6 +14,7 @@ use crate::controls::tooltip;
 use crate::controls::treeview;
 use crate::controls::updown;
 use crate::look::Paint;
+use crate::look::widgets::item;
 use crate::look::widgets::{
     draw_button, draw_calc_key, draw_checkbox_state, draw_checkbox_state_disabled,
     draw_disabled_field, draw_disabled_label, draw_edit_field, draw_edit_text,
@@ -341,6 +342,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
             }
             Control::ListBox { list, icons } => {
                 let lay = listbox::layout(list, placed, &cm);
+                let p = &item::pane(p, focused);
                 listbox::draw(c, text, p, list, &lay, icons, form.bar_lit(i), px);
                 let cut = listbox::cut_rows(text, list, &lay, icons, s, px);
                 (form.rendered.ellipsized.borrow_mut())
@@ -351,7 +353,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 let bars = form
                     .bar_lit(i)
                     .map(|(hit, how)| ((Axis::Vertical, hit), how));
-                treeview::draw(c, text, p, tv, &lay, bars, px);
+                treeview::draw(c, text, &item::pane(p, focused), tv, &lay, bars, px);
             }
             Control::UpDown(u) => {
                 let lay = updown::layout_for(u, placed, &cm, grow);

@@ -35,6 +35,7 @@ use crate::controls::navrow::{self, NavRow};
 use crate::controls::shellview::{self, Mode};
 use crate::controls::treeview::{self, Node, Style, TreeView};
 use crate::look::Paint;
+use crate::look::widgets::item;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::textedit::{Caret, EditKey};
@@ -1363,7 +1364,6 @@ impl FileDlg {
         if let Some(tl) = lay.tree {
             let tree = &mut self.chrome.tree;
             lit |= tree.hover(&tl, text, px, x, y);
-            lit |= tree.track(&tl, x, y);
             lit |= self.show_expanders(tl.frame.contains(x, y) || self.focus == Focus::NavPane);
         }
         lit
@@ -1597,12 +1597,14 @@ impl FileDlg {
             c.fill_rect(content.scaled(s), p.cs.window);
         }
         c.with_clip(ch.frame.content.scaled(s), |c| {
-            shellview::draw(c, text, &band, &self.shell, &lay.shell, None, px);
+            let shell = item::pane(&band, self.focus == Focus::Shell);
+            shellview::draw(c, text, &shell, &self.shell, &lay.shell, None, px);
         });
         if let (Some(bl), Some(tl)) = (&ch.pane, &ch.tree) {
             explorerbar::draw(c, text, &band, &pane_bar(bl.body.width), bl, px);
             let tree = &self.chrome.tree;
-            treeview::draw(c, text, &band, tree, tl, tree.bars.lit(), px);
+            let pane = item::pane(&band, self.focus == Focus::NavPane);
+            treeview::draw(c, text, &pane, tree, tl, tree.bars.lit(), px);
         }
         let menu = self.context.as_ref().and_then(|c| c.menu);
         let mut bar = self.chrome.bar.clone();

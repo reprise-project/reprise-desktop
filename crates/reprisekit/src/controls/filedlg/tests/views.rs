@@ -694,11 +694,15 @@ fn the_wheel_scrolls_the_view_and_an_open_list() {
     d.set_listing(folder(1, None, names.iter().map(|n| file(n)).collect()));
     d.shell.set_mode(Mode::Icons);
     let view = Some(Hit::Shell(shellview::Hit::Background));
+    d.shell.hot = Some(3);
     assert!(matches!(d.wheel(R, view, WHEEL_ROWS), Event::Redraw));
     assert!(d.shell.top > 0, "the view scrolled down");
+    assert_eq!(d.shell.hot, None, "the file under the pointer moved away");
     assert!(matches!(d.wheel(R, view, -WHEEL_ROWS), Event::Redraw));
     assert_eq!(d.shell.top, 0, "and back up");
+    d.shell.hot = Some(3);
     assert!(matches!(d.wheel(R, view, -WHEEL_ROWS), Event::None));
+    assert_eq!(d.shell.hot, Some(3), "no scroll keeps it");
     assert!(matches!(
         d.wheel(R, Some(Hit::Accept), WHEEL_ROWS),
         Event::None

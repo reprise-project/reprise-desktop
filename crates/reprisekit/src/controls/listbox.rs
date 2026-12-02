@@ -44,6 +44,8 @@ pub struct ListBox {
     pub checks: Vec<bool>,
     /// The letters typed on the list in a row, for type-ahead.
     pub typed: TypeAhead,
+    /// The row under the pointer, lit by a look that boxes its items; a scroll clears it.
+    pub hot: Option<usize>,
 }
 
 impl ListBox {
@@ -57,6 +59,7 @@ impl ListBox {
             tips: Vec::new(),
             checks: Vec::new(),
             typed: TypeAhead::default(),
+            hot: None,
         }
     }
 
@@ -78,7 +81,7 @@ impl ListBox {
         }
         let changed = self.selected != Some(i);
         self.selected = Some(i);
-        scroll_into_view(&mut self.top, i, visible);
+        self.show(i, visible);
         changed
     }
 
@@ -101,15 +104,26 @@ impl ListBox {
     pub fn reveal(&mut self, i: usize, visible: usize) -> bool {
         let top = self.top;
         if i < self.items.len() {
-            scroll_into_view(&mut self.top, i, visible);
+            self.show(i, visible);
         }
         self.top != top
+    }
+
+    fn show(&mut self, i: usize, visible: usize) {
+        let top = self.top;
+        scroll_into_view(&mut self.top, i, visible);
+        if self.top != top {
+            self.hot = None;
+        }
     }
 
     pub fn scroll(&mut self, rows: i32, visible: usize) -> bool {
         let top = self.at(visible).scrolled(rows);
         let moved = top != self.top;
         self.top = top;
+        if moved {
+            self.hot = None;
+        }
         moved
     }
 
@@ -319,10 +333,11 @@ pub fn draw(
             break;
         }
         let row = Rect::new(inner.x, y, inner.width, rh).intersect(&inner);
-        // A look that boxes its items boxes the selected row, 1 px in from
+        // A look that boxes its items boxes the selected and the hot row, 1 px in from
         // either side, under its icon and its text, which stay as they are.
         let mark = Mark {
             selected: lb.selected == Some(i),
+            hot: lb.hot == Some(i),
             ..Mark::default()
         };
         let boxed = c.with_clip(inner, |c| {
@@ -518,6 +533,20 @@ mod tests {
         assert!(lb.scroll(3, 6));
         assert_eq!(lb.top, 3);
         assert!(!lb.scroll(100, 6) || lb.top == 14);
+    }
+
+    #[test]
+    fn a_scroll_leaves_no_row_hot_until_the_pointer_moves() {
+        let mut lb = ListBox::new(names(20), Some(0));
+        lb.hot = Some(2);
+        assert!(lb.scroll(3, 6));
+        assert_eq!(lb.hot, None, "the row under the pointer moved away");
+        lb.hot = Some(4);
+        assert!(lb.step(10, 6));
+        assert_eq!(lb.hot, None, "following the selection scrolled too");
+        lb.hot = Some(8);
+        assert!(lb.step(-1, 6));
+        assert_eq!(lb.hot, Some(8), "a step inside the view keeps it");
     }
 
     /// `w` from "Other Programs:" skips the Write above it and scrolls

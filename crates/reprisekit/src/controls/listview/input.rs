@@ -77,6 +77,9 @@ impl<R: Rows> ListView<R> {
                 let top = self.top_at(lay, y, grab);
                 let changed = top != self.top;
                 self.top = top;
+                if changed {
+                    self.rows_moved();
+                }
                 Some(moved(changed))
             }
             Input::Release(x, y) if self.held_check.holding() => {
