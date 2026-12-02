@@ -354,6 +354,51 @@ fn busy_ignores_everything_but_tab_and_power() {
 }
 
 #[test]
+fn space_presses_the_focused_button_and_types_into_a_field() {
+    let mut m = Logon::new(Interface::Classic, Vec::new(), false, None);
+    m.key(LogonKey::Tab { back: true });
+    assert_eq!(m.focus, Part::Power);
+    assert_eq!(m.key(LogonKey::Text(" ")), Some(LogonAction::Power));
+    m.key(LogonKey::Tab { back: false });
+    typed(&mut m, "a b");
+    assert_eq!(m.name.text, "a b", "a field takes the space");
+
+    let mut lock = Logon::locked(Interface::Classic, users(1).remove(0), true, true);
+    typed(&mut lock, "abc");
+    lock.key(LogonKey::Tab { back: false });
+    lock.key(LogonKey::Tab { back: false });
+    assert_eq!(lock.focus, Part::Submit);
+    assert_eq!(
+        lock.key(LogonKey::Text(" ")),
+        Some(LogonAction::Submit {
+            user: "user0".into()
+        })
+    );
+    assert_eq!(
+        lock.password.text, "abc",
+        "the space went to OK, not the password"
+    );
+    lock.key(LogonKey::Tab { back: true });
+    assert_eq!(lock.focus, Part::SwitchUser);
+    assert_eq!(lock.key(LogonKey::Text(" ")), Some(LogonAction::SwitchUser));
+
+    let mut busy = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
+    busy.set_busy(true);
+    busy.key(LogonKey::Tab { back: false });
+    assert_eq!(busy.focus, Part::Submit);
+    assert_eq!(
+        busy.key(LogonKey::Text(" ")),
+        None,
+        "the greyed OK takes no Space"
+    );
+    for _ in 0..3 {
+        busy.key(LogonKey::Tab { back: true });
+    }
+    assert_eq!(busy.focus, Part::Power);
+    assert_eq!(busy.key(LogonKey::Text(" ")), Some(LogonAction::Power));
+}
+
+#[test]
 fn tab_cycles_the_classic_dialog_in_reading_order() {
     let mut m = Logon::new(Interface::Classic, Vec::new(), false, None);
     let mut seen = vec![m.focus];
