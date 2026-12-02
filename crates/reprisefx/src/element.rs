@@ -257,6 +257,9 @@ impl Shape {
 pub struct GlassFrame<'a> {
     /// The glass, output-local physical pixels. Shapes should not overlap: each draws on its own.
     pub shapes: &'a [Shape],
+    /// What the glass leaves out: its owner's own content, as a window's client. Drawn from a
+    /// source, the glass's lookups keep clear of the first ([`blur::keep_reach`]), as the backdrop
+    /// holds that content and the glass shows what lies behind it.
     pub holes: &'a [Rectangle<i32, Physical>],
     pub settings: &'a Settings,
     /// Whose chrome lies over the glass: a focused or unfocused frame, or the taskbar; the backdrop is lifted for its glass
@@ -335,6 +338,11 @@ impl Glass {
             .map(|s| Lens::new(material, s.rect, f.output, f.scale))
             .collect();
         let bend = lenses.iter().flatten().map(Lens::reach).max().unwrap_or(0);
+        let plan = Plan::new(f.settings.blur, material, f.quality, f.scale);
+        let keep = match (f.source, f.holes.first()) {
+            (Some(_), Some(_)) => plan.keep_reach(),
+            _ => 0,
+        };
         // Glass that blurs the frame reaches past its shapes so the frame there is drawn before it is
         // copied; glass over a source draws only its shapes.
         let reach = match f.source {
@@ -350,12 +358,11 @@ impl Glass {
             (bounds.size.w + 2 * reach, bounds.size.h + 2 * reach).into(),
         );
         let geometry = shrink(area, k);
-        let plan = Plan::new(f.settings.blur, material, f.quality, f.scale);
         let lift = f.surface.map_or(Lift::NONE, |s| tint::lift(f.settings, s));
         let streaks = fx.streaks_ready(f.settings, f.output, f.scale);
         let drawn = key(f, area, plan, lift, &lenses, streaks);
         let hold = f.hold && !self.refresh.replace(false);
-        let caught_up = f.source.map(|s| self.catch_up(s, area, k, bend));
+        let caught_up = f.source.map(|s| self.catch_up(s, area, k, bend + keep));
         let mut screens = self.screens.borrow_mut();
         let at = match screens.iter().position(|d| d.screen == f.screen) {
             Some(at) => at,
@@ -752,6 +759,17 @@ impl RenderElement<GlesRenderer> for GlassElement {
         } else {
             None
         };
+        // Only a source holds the owner's content: a capture is taken before it is drawn.
+        let keep = self.source.as_ref().and(self.holes.first());
+        let keep_reach = self.plan.keep_reach();
+        let local = |h: &Rectangle<i32, Physical>, b: Rectangle<i32, Physical>| {
+            [
+                (h.loc.x - b.loc.x) as f32,
+                (h.loc.y - b.loc.y) as f32,
+                h.size.w as f32,
+                h.size.h as f32,
+            ]
+        };
         let holes = self.holes.iter().map(|h| {
             let h = shrink_in(*h, k);
             Rectangle::new(h.loc + offset, h.size)
@@ -818,6 +836,8 @@ impl RenderElement<GlesRenderer> for GlassElement {
                     }),
                 ),
                 Uniform::new("lens_box", lens.map_or([0.0; 4], |l| l.area)),
+                Uniform::new("keep", keep.map_or([0.0; 4], |h| local(h, b))),
+                Uniform::new("keep_reach", keep.map_or(0.0, |_| keep_reach as f32)),
             ];
             frame.render_texture_from_to(
                 picture,
