@@ -1,5 +1,7 @@
 ## Dates. long-date is a strftime pattern written in the LC_TIME locale's day and month names;
-## $order is the order its short date puts day, month and year in (dmy, mdy, ymd).
+## $order is the order its short date puts day, month and year in (dmy, mdy, ymd). A ymd locale
+## takes its long date from its date(1) format, and ymd here only answers when that names
+## neither the month nor the weekday.
 long-date =
     { $order ->
         [dmy] %A %-d %B %Y

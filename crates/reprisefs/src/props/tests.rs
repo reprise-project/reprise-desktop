@@ -937,11 +937,20 @@ fn the_read_only_tree_leaves_symlinked_files_and_folders_alone() {
     assert_eq!(mode(&tree.join("sub").join("a.txt")), 0o644);
 }
 
+/// Whether `text` names `day` where the long date puts the weekday: first when it leads.
+fn names_day(text: &str, day: &str) -> bool {
+    if crate::locale::long_date_format().starts_with("%A") {
+        text.starts_with(day)
+    } else {
+        text.contains(day)
+    }
+}
+
 #[test]
 fn times_name_today_and_carry_seconds() {
     let now = now_secs();
     let today = format_time(now, crate::locale::is_12h());
-    assert!(today.starts_with("Today"), "{today}");
+    assert!(names_day(&today, "Today"), "{today}");
     assert_eq!(today.matches(':').count(), 2, "{today}");
     if crate::locale::long_date_format().contains("%B") {
         let month = crate::locale::strftime(&crate::locale::localtime(now), c"%B");
@@ -985,11 +994,11 @@ fn the_task_panes_date_names_yesterday_and_drops_the_seconds() {
     let now = now_secs();
     let is_12h = crate::locale::is_12h();
     let today = format_pane_time(now, is_12h);
-    assert!(today.starts_with("Today"), "{today}");
+    assert!(names_day(&today, "Today"), "{today}");
     assert_eq!(today.matches(':').count(), 1, "{today}");
     let old = format_pane_time(now - 10 * 86_400, is_12h);
     assert!(
-        !old.starts_with("Today") && !old.starts_with("Yesterday"),
+        !old.contains("Today") && !old.contains("Yesterday"),
         "{old}"
     );
     // A day back is the day before, except within an hour of
@@ -997,7 +1006,7 @@ fn the_task_panes_date_names_yesterday_and_drops_the_seconds() {
     let hour = crate::locale::localtime(now).tm_hour;
     if (1..23).contains(&hour) {
         let yesterday = format_pane_time(now - 86_400, is_12h);
-        assert!(yesterday.starts_with("Yesterday"), "{yesterday}");
+        assert!(names_day(&yesterday, "Yesterday"), "{yesterday}");
     }
 }
 

@@ -302,7 +302,11 @@ pub fn sample(locale: &str, secs: i64) -> Option<Sample> {
         | libc::LC_PAPER_MASK;
     let l = Loaded::new(mask, locale)?;
     let tm = crate::locale::localtime(secs);
-    let long = crate::locale::long_format_for(&l.info(libc::D_FMT));
+    let date_fmt = l.info(crate::locale::NL_DATE_FMT);
+    let long = crate::locale::long_format_for(
+        &l.info(libc::D_FMT),
+        Some(date_fmt.as_str()).filter(|f| !f.is_empty()),
+    );
     Some(Sample {
         date: strftime(&l, &tm, &CString::new(long).unwrap_or_default()),
         time: strftime(&l, &tm, c"%X"),
@@ -543,6 +547,7 @@ mod tests {
         }
         if let Some(hu) = sample("hu_HU.UTF-8", at) {
             assert_eq!(hu.number, "1.234.567,89");
+            assert_eq!(hu.date, "2026. november 13., péntek");
             assert_eq!(hu.time, "19:54:40");
             assert!(hu.metric);
             assert_eq!(hu.paper, (210, 297));
