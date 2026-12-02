@@ -660,8 +660,12 @@ where
         clip: Clip,
     ) -> Vec<SceneElement<R>> {
         let elements = Self::leaf_elements(renderer, n, pos, alpha, view);
-        let Some(c) = clip.filter(|c| Self::leaf_rect(n, pos).is_some_and(|r| !c.contains_rect(r)))
-        else {
+        // A surface can draw a device pixel past its logical box, so it is cropped by any clip.
+        let crops = |c: &Rectangle<i32, Logical>| match &n.content {
+            Content::Surface(_) => true,
+            _ => Self::leaf_rect(n, pos).is_some_and(|r| !c.contains_rect(r)),
+        };
+        let Some(c) = clip.filter(crops) else {
             return elements;
         };
         let crop = view.pixels(c);

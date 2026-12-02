@@ -586,7 +586,7 @@ pub fn motion(state: &mut State, pos: Point<f64, Logical>, time: InputTime) -> b
     let hit = state
         .scene
         .node_at(tree, pos)
-        .and_then(|h| h.surface.map(|s| (s, pos - h.local)));
+        .and_then(|h| h.surface.map(|s| (s, h.origin)));
     if hit.is_none() {
         state.set_cursor("default");
     }

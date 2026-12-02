@@ -2,7 +2,9 @@
 //! surface tree's root at its layout position in the view, rounded, and a subsurface at its
 //! parent's device origin plus its offset times the scale, rounded. Rendering, the hit test and
 //! the surface-local point a client is sent all take these origins, so at any scale
-//! `floor(local * scale)` is the device pixel the surface drew under the pointer.
+//! `floor(local * scale)` is the device pixel the surface drew under the pointer. A root also
+//! takes the pixels of its layout box past what it draws (see `taken`); there that value is the
+//! column or row just past its buffer.
 
 use std::cell::Cell;
 
@@ -95,7 +97,7 @@ where
 
 /// The device pixels `s`, at device `origin`, takes in a tree rooted at layout position `root`:
 /// those its element draws, and for the root also those of its layout box, where a frame around
-/// it starts.
+/// it starts. At a fractional scale that box can end one device pixel past the drawn extent.
 fn taken(
     root: Option<Point<i32, Logical>>,
     v: SurfaceView,
@@ -113,8 +115,8 @@ fn taken(
 }
 
 /// The surface of `surface`'s tree, rooted at layout position `root`, that takes the device
-/// pixel under layout point `point` in `view` and whose input region takes it, with the point
-/// from that surface's device origin (logical), kept inside the surface.
+/// pixel under layout point `point` in `view` and whose input region takes it, with that
+/// surface's device origin, layout.
 pub(crate) fn surface_under(
     surface: &WlSurface,
     root: Point<i32, Logical>,
@@ -133,15 +135,17 @@ pub(crate) fn surface_under(
             if !taken(own, v, origin, view).contains(pixel) {
                 return true;
             }
+            // The root's layout box can reach a pixel past what it draws; that pixel tests the
+            // input region at the surface's last cell.
             let local = (at - origin.to_f64()).to_logical(view.scale);
-            // The pixels taken can reach past the surface's logical size.
-            let inside = |p: f64, len: i32| p.clamp(0.0, f64::from(len) - 1.0 / 256.0);
-            let local = Point::from((inside(local.x, v.dst.w), inside(local.y, v.dst.h)));
+            let inside = |p: f64, len: i32| (p.floor() as i32).clamp(0, (len - 1).max(0));
+            let cell = Point::from((inside(local.x, v.dst.w), inside(local.y, v.dst.h)));
             let mut attrs = states.cached_state.get::<SurfaceAttributes>();
             let region = attrs.current().input_region.as_ref();
-            let takes = region.is_none_or(|r| r.contains(local.to_i32_floor()));
+            let takes = region.is_none_or(|r| r.contains(cell));
             if takes {
-                found = Some((s.clone(), local));
+                let origin = view.area.loc.to_f64() + origin.to_f64().to_logical(view.scale);
+                found = Some((s.clone(), origin));
             }
             !takes
         },

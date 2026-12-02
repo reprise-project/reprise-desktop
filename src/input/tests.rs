@@ -986,3 +986,111 @@ fn at_a_fractional_scale_a_client_keeps_its_layout_box_and_its_confined_pointer(
         }
     }
 }
+
+#[test]
+fn at_a_fractional_scale_a_drag_from_a_window_s_last_column_is_sent_from_its_device_origin() {
+    for scale in [1.5, 1.25, 1.75] {
+        let mut h = crate::harness::Harness::new();
+        let o = h.output("TEST-1", 1024, 768);
+        let fractional = smithay::output::Scale::Fractional(scale);
+        o.change_current_state(None, None, Some(fractional), None);
+        h.state.update_layout();
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.drag", 61, 41);
+        let main = h.state.win(t.id).expect("the window").wl_surface().clone();
+        let view = reprisescene::View::of(&o).expect("a mode");
+        let past = |sx: i32| {
+            let boxed = view.pixels(Rectangle::new((sx, 0).into(), (61, 1).into()));
+            let wide = boxed.size.w.max((61.0 * scale).round() as i32);
+            (f64::from(wide) / scale > 61.0).then_some(wide)
+        };
+        let (sx, sy, wide) = (101..105)
+            .find_map(|x| {
+                h.state.move_to(t.id, x, 51);
+                h.dispatch();
+                let (sx, sy) = h.state.win(t.id).expect("the window").surface_origin();
+                past(sx).map(|wide| (sx, sy, wide))
+            })
+            .expect("a place where the last column reaches past the client's width");
+        let device = view.snap((sx, sy).into());
+        let last = device.x + wide - 1;
+        let layout = |k: f64, j: f64| {
+            let d = Point::<f64, smithay::utils::Physical>::from((k, j));
+            view.area.loc.to_f64() + d.to_logical(view.scale)
+        };
+        let row = f64::from(device.y + 20) + 0.5;
+        let start = layout(f64::from(last) + 0.95, row);
+        h.pointer_to(start.x, start.y);
+        h.button(BTN_LEFT, true);
+        let origin = layout(f64::from(device.x), f64::from(device.y));
+        for k in [last, device.x + 30, device.x + 1] {
+            for fx in [0.1, 0.5, 0.9] {
+                let p = layout(f64::from(k) + fx, row);
+                h.pointer_to(p.x, p.y);
+                h.state.flush_motion();
+                h.roundtrip(&mut c);
+                assert_eq!(
+                    h.state.pointers.focus.as_ref().map(|(s, _)| s),
+                    Some(&main),
+                    "the drag stays on the client"
+                );
+                let (x, _) = c.side.pointer_at;
+                let want = h.state.pointer_location().x - origin.x;
+                assert!(
+                    (x - want).abs() <= 1.0 / 256.0,
+                    "at {scale}, device column {k} + {fx}: sent x {x}, from the device origin {want}"
+                );
+                assert_eq!(
+                    (x * scale).floor() as i32,
+                    k - device.x,
+                    "at {scale}, device column {k} + {fx}: the device pixel under the pointer"
+                );
+            }
+        }
+        h.button(BTN_LEFT, false);
+    }
+}
+
+#[test]
+fn a_pointer_confined_from_a_window_s_extra_device_column_still_moves_up_and_down() {
+    let scale = 1.25;
+    let mut h = crate::harness::Harness::new();
+    let o = h.output("TEST-1", 1024, 768);
+    let fractional = smithay::output::Scale::Fractional(scale);
+    o.change_current_state(None, None, Some(fractional), None);
+    h.state.update_layout();
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.confine", 101, 103);
+    let view = reprisescene::View::of(&o).expect("a mode");
+    let drawn = (101.0 * scale).round() as i32;
+    let (sx, sy, boxed) = (100..104)
+        .find_map(|x| {
+            h.state.move_to(t.id, x, 100);
+            h.dispatch();
+            let (sx, sy) = h.state.win(t.id).expect("the window").surface_origin();
+            let boxed = view.pixels(Rectangle::new((sx, sy).into(), (101, 103).into()));
+            (boxed.size.w > drawn).then_some((sx, sy, boxed))
+        })
+        .expect("a place where the layout box adds a column");
+    let extra = f64::from(boxed.loc.x + boxed.size.w - 1) + 0.5;
+    let y = f64::from(sy + 50);
+    h.pointer_to(extra / scale, y);
+    h.confine_pointer(&mut c, t);
+    h.state.refresh_constraint();
+    let main = h.state.win(t.id).expect("the window").wl_surface().clone();
+    assert_eq!(
+        h.state.pointers.constrained.as_ref(),
+        Some(&main),
+        "confined"
+    );
+    let now = smithay::backend::input::InputTime::now();
+    let push = Point::from((0.0, 10.0));
+    h.state.pointer_moved(push, (push, push), now);
+    h.dispatch();
+    let at = h.state.pointer_location();
+    assert_eq!(at.y, y + 10.0, "the pointer moves down");
+    assert!(
+        at.x < f64::from(sx) + 101.0,
+        "onto the client's last column, at {at:?}"
+    );
+}

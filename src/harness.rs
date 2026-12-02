@@ -1818,6 +1818,8 @@ pub struct ClientSide {
     pub buttons: Vec<(u32, bool)>,
     /// How many `wl_pointer.motion`s the pointer heard.
     pub motions: usize,
+    /// The surface-local point the last `wl_pointer.enter` or `motion` carried.
+    pub pointer_at: (f64, f64),
     /// The serial of the last button event the pointer heard, for a drag it starts.
     pub button_serial: u32,
     /// Each `wl_pointer.axis` the pointer heard: vertical or not, and the value.
@@ -2092,8 +2094,21 @@ impl wc::Dispatch<wl_pointer::WlPointer, ()> for ClientSide {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_pointer::Event::Motion { .. } = ev {
-            st.motions += 1;
+        match ev {
+            wl_pointer::Event::Motion {
+                surface_x,
+                surface_y,
+                ..
+            } => {
+                st.motions += 1;
+                st.pointer_at = (surface_x, surface_y);
+            }
+            wl_pointer::Event::Enter {
+                surface_x,
+                surface_y,
+                ..
+            } => st.pointer_at = (surface_x, surface_y),
+            _ => {}
         }
         if let wl_pointer::Event::Button {
             button,

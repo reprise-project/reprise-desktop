@@ -22,9 +22,12 @@ use crate::{
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
     pub node: NodeId,
-    /// The point from the leaf's top-left, logical; for a surface tree, from the device origin of
-    /// the (sub)surface hit on the output under the point (see `grid`).
+    /// The point from `origin`, logical. On the pixels a surface's layout box adds past what it
+    /// draws, this reaches past the surface's size.
     pub local: Point<f64, Logical>,
+    /// The leaf's top-left, layout; for a surface tree, the device origin of the (sub)surface hit
+    /// on the output under the point (see `grid`), where a client's surface-local points start.
+    pub origin: Point<f64, Logical>,
     /// For a surface tree, the (sub)surface whose input region took the point.
     pub surface: Option<WlSurface>,
     /// The point, layout; for a leaf other than a surface tree, moved into the leaf's box where
@@ -226,13 +229,18 @@ impl<R: Renderer, D> Scene<R, D> {
                 (children.iter().rev()).find_map(|c| self.at(*c, pos, point, grid))
             }
             Content::Surface(s) => {
-                if !n.input.accepts(local) {
+                // Render culls by the logical box, so a pixel rounding carries onto an output the
+                // box misses is not drawn there. Off every output the grid has no area.
+                let drawn_here = grid.area.is_empty()
+                    || Self::leaf_rect(n, pos).is_some_and(|r| r.overlaps(grid.area));
+                if !drawn_here || !n.input.accepts(local) {
                     return None;
                 }
-                let (surface, local) = surface_under(&s.surface, pos, point, grid)?;
+                let (surface, origin) = surface_under(&s.surface, pos, point, grid)?;
                 Some(Hit {
                     node: id,
-                    local,
+                    local: point - origin,
+                    origin,
                     surface: Some(surface),
                     at: point,
                 })
@@ -246,6 +254,7 @@ impl<R: Renderer, D> Scene<R, D> {
                 n.input.accepts(local).then_some(Hit {
                     node: id,
                     local,
+                    origin: pos.to_f64(),
                     surface: None,
                     at,
                 })
