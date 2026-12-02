@@ -5,12 +5,12 @@
 //! Geometry of the 162x130 box: a 2 px frame, an 18 px band and six 18 px rows across 158 px inside. Column `i` starts `floor(45 i / 2)` px right of the inside's left edge less one (22 or 23 px wide); a weekday letter sits 6 px into its column and a day number is centred 12 px into it. Text boxes are `LINE_H` tall, 3 px below a row's top.
 
 use crate::access::{self, Tree, accesskit};
-use crate::classic::widgets::{Arrow, LINE_H, draw_focus_ring};
+use crate::classic::widgets::{Arrow, LINE_H};
 use crate::flyout;
 use crate::look::Paint;
 use crate::look::widgets::{
     draw_calendar_arrow, draw_calendar_band, draw_calendar_frame, draw_calendar_today,
-    draw_clock_face, draw_link,
+    draw_clock_face, draw_focus_ring, draw_link,
 };
 use crate::metrics::ControlMetrics;
 use crate::raster::{Canvas, Rect};
@@ -156,6 +156,18 @@ pub struct Calendar {
     pub first_weekday: u32,
     pub names: &'static DateNames,
     pub enabled: bool,
+    /// The popup's part with the keyboard.
+    pub stop: PopupStop,
+}
+
+/// The popup's parts Tab walks, in order from the grid, which has the keyboard as it opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PopupStop {
+    #[default]
+    Grid,
+    Settings,
+    Prev,
+    Next,
 }
 
 impl Calendar {
@@ -172,6 +184,7 @@ impl Calendar {
             first_weekday: first_weekday % 7,
             names: DateNames::english(),
             enabled: true,
+            stop: PopupStop::Grid,
         };
         c.clamp_day();
         c
@@ -227,13 +240,33 @@ impl Calendar {
         before != (self.year, self.month, self.day)
     }
 
-    /// A key on the popup, whose [`Calendar::day`] is the keyboard's focus: the arrows move it a
-    /// day or a week, the month shown following it; PageUp and PageDown step the month; Home
-    /// shows today, focused. The first arrow starts from the listed day or today when the month
-    /// shown holds one, else focuses the 1st. Returns whether anything changed.
+    /// A key on the popup, whose [`Calendar::day`] is the grid's focus: Tab and Shift+Tab walk
+    /// the [`PopupStop`]s; on the grid the arrows move the day a day or a week, the month shown
+    /// following it; PageUp and PageDown step the month; Home shows today, focused. The first
+    /// arrow starts from the listed day or today when the month shown holds one, else focuses
+    /// the 1st. Returns whether anything changed.
     pub fn popup_key(&mut self, key: PopupKey) -> bool {
         let before = (self.year, self.month, self.day);
+        let arrow = matches!(
+            key,
+            PopupKey::Left | PopupKey::Right | PopupKey::Up | PopupKey::Down
+        );
+        if arrow && self.stop != PopupStop::Grid {
+            return false;
+        }
         let delta = match key {
+            PopupKey::Tab { back } => {
+                const ORDER: [PopupStop; 4] = [
+                    PopupStop::Grid,
+                    PopupStop::Settings,
+                    PopupStop::Prev,
+                    PopupStop::Next,
+                ];
+                let at = ORDER.iter().position(|&s| s == self.stop).unwrap_or(0);
+                let next = if back { at + ORDER.len() - 1 } else { at + 1 };
+                self.stop = ORDER[next % ORDER.len()];
+                return true;
+            }
             PopupKey::Left => -1,
             PopupKey::Right => 1,
             PopupKey::Up => -7,
@@ -330,6 +363,20 @@ pub enum PopupKey {
     PageUp,
     PageDown,
     Home,
+    Tab { back: bool },
+}
+
+impl Calendar {
+    /// What Enter or Space on the popup does: a click on the month button or the link with the
+    /// keyboard, none on the grid.
+    pub fn popup_activate(&self) -> Option<PopupHit> {
+        match self.stop {
+            PopupStop::Grid => None,
+            PopupStop::Settings => Some(PopupHit::Settings),
+            PopupStop::Prev => Some(PopupHit::Prev),
+            PopupStop::Next => Some(PopupHit::Next),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -479,7 +526,7 @@ pub fn draw(
             c.fill_rect(bs, cs.hilight);
             text.draw(c, bs, &label, false, cs.hilight_text, Align::Left, px);
             if focused {
-                draw_focus_ring(c, bs, s, cs.hilight.inverted());
+                draw_focus_ring(c, p, bs, cs.hilight.inverted());
             }
         } else {
             text.draw(c, bs, &label, false, ink, Align::Left, px);
@@ -710,6 +757,15 @@ pub fn draw_popup_base(
         Arrow::Right,
         hot == PopupHit::Next,
     );
+    let ring = match cal.stop {
+        PopupStop::Prev => Some(lay.prev),
+        PopupStop::Next => Some(lay.next),
+        _ => None,
+    };
+    if let Some(r) = ring {
+        let r = Rect::new(r.x + 2, r.y + 2, r.width - 4, r.height - 4);
+        draw_focus_ring(&mut c, p, r.scaled(s), cs.button_text);
+    }
     text.draw(
         &mut c,
         lay.title.scaled(s),
@@ -750,13 +806,17 @@ pub fn draw_popup_base(
         hot == PopupHit::Settings,
         px,
     );
+    if cal.stop == PopupStop::Settings {
+        let ring = Rect::new(at.x - s, at.y, at.width + 2 * s, at.height);
+        draw_focus_ring(&mut c, p, ring, cs.button_text);
+    }
     draw(
         &mut c,
         text,
         p,
         &picked(cal),
         &lay.grid,
-        cal.day.is_some(),
+        cal.day.is_some() && cal.stop == PopupStop::Grid,
         px,
     );
     if let (Some(a), Some(list)) = (&cal.agenda, &lay.agenda) {
@@ -841,7 +901,8 @@ pub fn field_access(
 /// The popup's `access` part, in popup coordinates: the date line, the two month
 /// buttons, which a reader can click, the analog clock where the look has one, the grid, which
 /// reads as the listed day's date (else today's) while it is in the month shown, the event
-/// list and the [`SETTINGS`] link. Returns the grid's node, which has the focus.
+/// list and the [`SETTINGS`] link. Returns the node of the [`PopupStop`] with the keyboard. The
+/// grid is a date input the arrows change.
 pub fn popup_access(
     cal: &Calendar,
     cm: &ControlMetrics,
@@ -856,13 +917,14 @@ pub fn popup_access(
         n.add_action(accesskit::Action::Click);
         tree.push(parent, "date", n);
     }
+    let mut buttons = Vec::new();
     for (key, r, name) in [
         ("prev", lay.prev, tr!("calendar-previous-month")),
         ("next", lay.next, tr!("calendar-next-month")),
     ] {
         let mut n = access::named(Role::Button, r, &name);
         n.add_action(accesskit::Action::Click);
-        tree.push(parent, key, n);
+        buttons.push(tree.push(parent, key, n));
     }
     if let Some(r) = lay.clock {
         tree.push(
@@ -880,14 +942,19 @@ pub fn popup_access(
         Some((y, m, d)) if y == cal.year && m == cal.month => Some(d),
         _ => None,
     });
-    let grid = access(&shown, &lay.grid, text, px, tree, parent, "grid");
+    let grid = field_access(&shown, &lay.grid, text, px, tree, parent, "grid");
     if let (Some(a), Some(list)) = (&cal.agenda, &lay.agenda) {
         agenda::access(a, cal, list, tree, parent);
     }
     let mut link = access::named(Role::Link, lay.settings, &settings());
     link.add_action(accesskit::Action::Click);
-    tree.push(parent, "settings", link);
-    grid
+    let link = tree.push(parent, "settings", link);
+    match cal.stop {
+        PopupStop::Grid => grid,
+        PopupStop::Settings => link,
+        PopupStop::Prev => buttons[0],
+        PopupStop::Next => buttons[1],
+    }
 }
 
 #[cfg(test)]
@@ -1152,6 +1219,67 @@ mod tests {
                 && cell.contains(changed.right() - 1, changed.bottom() - 1),
             "only the 27th changes, to the ringed highlight: {changed:?} in {cell:?}"
         );
+    }
+
+    #[test]
+    fn tab_walks_the_popup_and_arrows_move_the_day_only_on_the_grid() {
+        let mut cal = Calendar::new(2026, 12, Some(9), 0);
+        let tab = |cal: &mut Calendar, back| {
+            assert!(cal.popup_key(PopupKey::Tab { back }));
+            cal.stop
+        };
+        assert_eq!(
+            cal.popup_activate(),
+            None,
+            "Enter on the grid clicks nothing"
+        );
+        assert_eq!(tab(&mut cal, false), PopupStop::Settings);
+        assert_eq!(cal.popup_activate(), Some(PopupHit::Settings));
+        assert_eq!(tab(&mut cal, false), PopupStop::Prev);
+        assert!(!cal.popup_key(PopupKey::Right));
+        assert_eq!(cal.day, Some(9));
+        assert_eq!(tab(&mut cal, false), PopupStop::Next);
+        assert_eq!(cal.popup_activate(), Some(PopupHit::Next));
+        assert_eq!(tab(&mut cal, false), PopupStop::Grid);
+        assert_eq!(tab(&mut cal, true), PopupStop::Next);
+        assert_eq!(tab(&mut cal, true), PopupStop::Prev);
+        assert_eq!(tab(&mut cal, true), PopupStop::Settings);
+        assert_eq!(tab(&mut cal, true), PopupStop::Grid);
+        assert!(cal.popup_key(PopupKey::Right));
+        assert_eq!(cal.day, Some(10));
+    }
+
+    /// The focus box on each month button and on the link, in each look at scale 1 and 2.
+    #[test]
+    fn the_popups_buttons_and_link_focus_boxes_pin_in_each_look_at_scale_1_and_2() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut cal = Calendar::new(2026, 12, Some(9), 0);
+        cal.today = Some((2026, 11, 26));
+        cal.date = vec!["Thursday, November 26, 2026".into()];
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let theme = crate::interfaces::theme_for(i).scaled(s);
+                let grid = crate::pins::fnv(&draw_popup(&theme, &text, &cal, PopupHit::Panel));
+                for stop in [PopupStop::Settings, PopupStop::Prev, PopupStop::Next] {
+                    let c = draw_popup(
+                        &theme,
+                        &text,
+                        &Calendar {
+                            stop,
+                            ..cal.clone()
+                        },
+                        PopupHit::Panel,
+                    );
+                    let hash = crate::pins::fnv(&c);
+                    assert_ne!(hash, grid, "{i:?} {s} {stop:?} draws a focus box");
+                    got.push((format!("{i:?} {s} {stop:?}"), hash));
+                }
+            }
+        }
+        crate::pins::check("controls/calendar_popup_stops", &got);
     }
 
     /// Each look's popup with a day focused by the keyboard, at scale 1 and 2.
