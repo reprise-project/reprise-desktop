@@ -207,7 +207,7 @@ impl State {
         let theme = self.config.theme.scaled(scale);
         match skin {
             Skin::Theme => theme,
-            Skin::Options => theme.for_options_menu(),
+            Skin::Options | Skin::StartPopup => theme.for_start_popup(),
             Skin::BlueStart => {
                 reprisekit::interfaces::blue_start_menus(&theme, self.blue_start_variant())
             }

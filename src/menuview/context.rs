@@ -116,10 +116,14 @@ impl State {
             return false;
         };
         let from = m.from;
+        let skin = match m.skin {
+            Skin::Options | Skin::StartPopup => Skin::StartPopup,
+            _ => Skin::Theme,
+        };
         self.close_menus_above(depth);
         self.set_menu_hover(depth, Some(row));
         let kind = MenuKind::StartPanel { rows };
-        self.push_context_menu_at(depth + 1, at, items, kind, from, place_popup, Skin::Theme);
+        self.push_context_menu_at(depth + 1, at, items, kind, from, place_popup, skin);
         let Some(m) = self.menus.get_mut(depth + 1) else {
             return false;
         };

@@ -496,10 +496,11 @@ impl State {
         );
         let parent_inset = parent.layout.inset.right;
         let output = parent.output.clone();
-        // A folder in a Blue Start menu's menu opens in its look; other submenus in the theme's.
+        // A submenu of a Start panel popup opens in its parent's look; other submenus in the theme's.
         let skin = match parent.skin {
             Skin::BlueStart => Skin::BlueStart,
-            _ => Skin::Theme,
+            Skin::Options | Skin::StartPopup => Skin::StartPopup,
+            Skin::Theme => Skin::Theme,
         };
         let usable = self.usable_area(Some(&output));
         if let MenuKind::Documents { widest, .. } = &mut kind {

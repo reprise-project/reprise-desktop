@@ -116,7 +116,11 @@ impl State {
                 None => return,
             }
         };
-        self.push_start_popup(at, items, kind, place_popup, Skin::Theme);
+        let skin = match self.start_panel.as_ref().map(|v| v.model.shape) {
+            Some(Shape::Blue) => Skin::Theme,
+            _ => Skin::StartPopup,
+        };
+        self.push_start_popup(at, items, kind, place_popup, skin);
     }
 
     /// The menu of search result `s` when it is a found file ([`State::found_file_menu`]).
@@ -246,11 +250,11 @@ impl State {
         self.light_flyout_from_keys(Spot::AllPrograms);
     }
 
-    /// The Blue menu's flyouts wear its own look; the Glass panel's Recent Items the theme's.
+    /// The Blue menu's flyouts wear its own look; the Glass panel's Recent Items the Start popup look.
     fn start_flyout_skin(&self) -> Skin {
         match self.start_panel.as_ref().map(|v| v.model.shape) {
             Some(Shape::Blue) => Skin::BlueStart,
-            _ => Skin::Theme,
+            _ => Skin::StartPopup,
         }
     }
 

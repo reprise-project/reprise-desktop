@@ -455,7 +455,7 @@ pub fn render_glass_menus(theme: &Theme) -> Canvas {
     }
     chain.draw(&mut c, theme, &text, true);
 
-    let options = theme.for_options_menu();
+    let options = theme.for_start_popup();
     let mut shut = MenuTree::new();
     for item in [
         MenuItem::item("&Log off"),

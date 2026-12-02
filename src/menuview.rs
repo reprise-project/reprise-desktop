@@ -390,8 +390,11 @@ impl MenuKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Skin {
     Theme,
-    /// The style's Shut down options look ([`reprisekit::theme::Theme::for_options_menu`]).
+    /// The Start panel's Shut down options, in the [`Skin::StartPopup`] look.
     Options,
+    /// The style's Start panel popup look ([`reprisekit::theme::Theme::for_start_popup`]): a
+    /// program's context menu, Recent Items and the submenus of either.
+    StartPopup,
     /// The Blue Start menu's, for the menus it opens and their folders
     /// ([`reprisekit::interfaces::blue_start_menus`]).
     BlueStart,
