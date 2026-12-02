@@ -436,16 +436,12 @@ pub fn shell_place(kind: &Kind) -> Option<reprisefs::places::ShellPlace> {
     })
 }
 
-/// What a reader hears icon `e` is, after its name: a system folder, a folder, a shortcut, else
-/// its file type as `mime` names it.
-pub fn kind_text(e: &DesktopEntry, mime: &apps::MimeDb) -> String {
+/// What a reader hears icon `e` is, after its name: a system folder, else the Type the scan
+/// read for it as Explorer's Type column gives it.
+pub fn kind_text(e: &DesktopEntry) -> String {
     match e.kind {
         Kind::RecycleBin | Kind::Place(_) => tr!("desk-kind-system-folder"),
-        Kind::File if e.is_dir => tr!("desk-kind-folder"),
-        Kind::File if e.shortcut => tr!("desk-kind-shortcut"),
-        Kind::File => (mime.mime_of_name(&e.name))
-            .and_then(|m| mime.description(&m))
-            .unwrap_or_else(|| reprisefs::props::generic_type_name(&e.path)),
+        Kind::File => e.facts.type_text.clone(),
     }
 }
 
@@ -1051,6 +1047,45 @@ mod tests {
             docs.target,
             Target::Open(places::user_dir("DOCUMENTS", "Documents").unwrap())
         );
+    }
+
+    #[test]
+    fn an_icons_kind_is_explorers_type() {
+        let dir = fixture("kinds");
+        let _cleanup = Cleanup(dir.clone());
+        let app = "[Desktop Entry]\nType=Application\nName=Terminal\nExec=foot\n";
+        let link = "[Desktop Entry]\nType=Link\nName=Example\nURL=https://example.org/\n";
+        apps::write_launcher(&dir.join("app.desktop"), app).unwrap();
+        apps::write_launcher(&dir.join("web.desktop"), link).unwrap();
+        std::fs::create_dir(dir.join("Stuff")).unwrap();
+        std::fs::write(dir.join("notes.txt"), "hi").unwrap();
+        std::os::unix::fs::symlink("Stuff", dir.join("to-stuff")).unwrap();
+        std::os::unix::fs::symlink("notes.txt", dir.join("to-notes")).unwrap();
+        let db = apps::MimeDb::empty();
+        let list = scan(&dir, &db, names::Extensions::Show, false);
+        let listed = reprisefs::listing::read_dir(&dir, &db);
+        let kinds = |names: Vec<(String, String)>| {
+            let mut names = names;
+            names.sort();
+            names
+        };
+        let desk = kinds(
+            list.iter()
+                .map(|e| (e.name.clone(), kind_text(e)))
+                .collect(),
+        );
+        let explorer = kinds(listed.into_iter().map(|i| (i.name, i.kind)).collect());
+        assert_eq!(desk, explorer);
+        let want = [
+            ("Stuff", "File Folder"),
+            ("app.desktop", "Shortcut"),
+            ("notes.txt", "TXT File"),
+            ("to-notes", "Shortcut"),
+            ("to-stuff", "Shortcut"),
+            ("web.desktop", "Internet Shortcut"),
+        ];
+        let want: Vec<_> = want.map(|(n, k)| (n.to_string(), k.to_string())).into();
+        assert_eq!(desk, want);
     }
 
     #[test]

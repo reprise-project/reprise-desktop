@@ -524,9 +524,7 @@ impl State {
         let area = self.desktop_area();
         let name = reprisekit::tr!("desk-pane");
         let mut tree = crate::access::root(reprisekit::access::accesskit::Role::Pane, &name, area);
-        let kinds: Vec<String> = (view.entries.iter())
-            .map(|e| desktop::kind_text(e, &view.mime))
-            .collect();
+        let kinds: Vec<String> = (view.entries.iter()).map(desktop::kind_text).collect();
         let icons: Vec<desktop::AccessIcon<desktop::IconId>> = (view.entries.iter())
             .zip(&view.cells)
             .zip(&kinds)
