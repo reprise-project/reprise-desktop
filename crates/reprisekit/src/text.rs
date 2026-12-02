@@ -3,11 +3,10 @@
 //! `full_hinting` fits stems across as well as down.
 
 use crate::emoji::EmojiFont;
+pub use crate::fontfallback::{FaceFile, FaceQuery, system_face};
 use crate::fontfallback::{
-    FaceFile, FallbackCache, FallbackDraw, fallback_draw, fallback_strike, fontconfig_face_for,
-    no_fallback,
+    FallbackCache, FallbackDraw, fallback_draw, fallback_strike, fontconfig_face_for, no_fallback,
 };
-pub use crate::fontfallback::{FaceQuery, system_face};
 use crate::raster::{Canvas, Rect};
 use crate::theme::{Color, FontConfig};
 use freetype::face::LoadFlag;
@@ -106,6 +105,7 @@ mod emoji_tests;
 pub mod fontfile;
 mod fonts;
 mod mnemonic;
+mod outline;
 #[cfg(test)]
 mod tests;
 mod wrap;
@@ -117,6 +117,7 @@ pub(crate) use fonts::system_fonts;
 pub(crate) use fonts::test_fonts;
 use fonts::{full_hinting, load_faces, load_shell_dlg};
 pub use mnemonic::{access_key, escape_mnemonic, split_mnemonic};
+pub use outline::{EmbedFace, OutlineGlyph, OutlineRun};
 pub use wrap::{wrap, wrap_bold, wrap_capped, wrap_chars};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -316,6 +317,8 @@ fn strike_ppems(f: &Face) -> impl Iterator<Item = u32> + '_ {
 #[derive(Clone)]
 struct LoadedFace {
     face: Face,
+    /// The file it was opened from, for [`TextRenderer::outlines`].
+    file: FaceFile,
     family: String,
     /// Slanted: an italic or an oblique face.
     italic: bool,
@@ -801,6 +804,7 @@ impl TextRenderer {
         };
         let loaded = LoadedFace {
             family: face.family_name().unwrap_or_default(),
+            file: (path.to_path_buf(), index),
             italic: false,
             stray: None,
             face,
@@ -1248,6 +1252,11 @@ impl TextRenderer {
     /// The face that draws `ch`, which the UI face lacks: the block's previous face if it has it,
     /// else the one fontconfig names (bitmap or outline per `bitmap`). `None` when no face has it.
     fn fallback_face(&self, ch: char, bold: bool, bitmap: bool) -> Option<Face> {
+        self.fallback_entry(ch, bold, bitmap).map(|(_, f)| f)
+    }
+
+    /// [`TextRenderer::fallback_face`] with the file it was opened from.
+    fn fallback_entry(&self, ch: char, bold: bool, bitmap: bool) -> Option<(FaceFile, Face)> {
         if bitmap && (self.antialias || self.prescaled) {
             return None;
         }
@@ -1280,7 +1289,9 @@ impl TextRenderer {
             &self.fallback
         };
         let find = |c: char, b: bool| fontconfig_face_for(c, b, bitmap);
-        cache.borrow_mut().pick(ch, bold, has, find, open).cloned()
+        let mut cache = cache.borrow_mut();
+        let (file, face) = cache.pick_keyed(ch, bold, has, find, open)?;
+        Some((file.clone(), face.clone()))
     }
 
     fn line_metrics(&self, bold: bool, size_px: u32) -> Option<LineMetrics> {

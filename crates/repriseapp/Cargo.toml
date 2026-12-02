@@ -32,6 +32,8 @@ repriseconfine = { path = "../repriseconfine" }
 accesskit_unix.workspace = true
 # Deflates the pages of a print job's PDF.
 flate2 = "1"
+# Subsets the fonts a printed text embeds in its PDF.
+subsetter = { version = "0.2", default-features = false }
 reprisebus = { path = "../reprisebus" }
 repriseaudio = { path = "../repriseaudio" }
 

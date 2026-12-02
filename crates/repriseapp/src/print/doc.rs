@@ -1,16 +1,16 @@
-//! What a program prints, cut into pages and drawn away from its event loop: a text wrapped
-//! between the margins, a picture placed between them as Page Setup's scaling says, or a
-//! document's pages, each drawn by the program at the size its place asks. Pages are
-//! drawn one at a time and deflated before the next is drawn, so a long document holds one raw
-//! page at once, and a picture larger than it prints is shrunk as it is laid out, so the job does
-//! not keep it whole.
+//! What a program prints, cut into pages away from its event loop: a text wrapped between the
+//! margins, a picture placed between them as Page Setup's scaling says, or a document's pages,
+//! each drawn by the program at the size its place asks. A text prints as glyphs in the fonts it
+//! is drawn in. Other pages are drawn one at a time and deflated before the next is drawn, so a
+//! long document holds one raw page at once, and a picture larger than it prints is shrunk as it
+//! is laid out, so the job does not keep it whole.
 
 use super::{DPI, pdf};
 use reprisekit::controls::imageview;
 use reprisekit::controls::multiedit::{Metrics, Row};
 use reprisekit::controls::pagesetup::{self, PageSetup, points};
 use reprisekit::controls::printdlg::Range;
-use reprisekit::controls::printpage::{self, Frame, Stamp, band};
+use reprisekit::controls::printpage::{self, Frame, Run, Stamp, band};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::FontConfig;
@@ -142,54 +142,52 @@ impl Laid {
         &self.setup
     }
 
-    /// The pages `range` covers, drawn one after the other and each handed to `out` deflated.
-    pub fn render(&self, range: Range, mut out: impl FnMut(pdf::Page)) {
-        self.draw(range, |_, c, at| out(page(&self.setup, c, at)));
+    /// The pages `range` covers, each handed to `out`: a text page as its glyphs, else drawn and
+    /// deflated one after the other. A text page with a glyph drawn from a bitmap (a colour
+    /// emoji), or one `out` refuses (returns `false` for) as its fonts do not embed, is handed
+    /// over again drawn.
+    pub fn render(&self, range: Range, mut out: impl FnMut(pdf::Page) -> bool) {
+        let Doc::Text { font, lines } = &self.doc else {
+            return self.draw(range, |_, c, at| {
+                out(page(&self.setup, c, at));
+            });
+        };
+        let face = font.load();
+        let face = face_of(&face, font);
+        let m = font.metrics(face);
+        let stamp = self.stamp();
+        for i in range.of(self.pages()) {
+            let Some((runs, size, at)) = self.text_sheet(face, &m, lines, i, &stamp) else {
+                continue;
+            };
+            let glyphs = outlines(face, &m, &runs, size, at).map(|runs| pdf::Page {
+                size: paper(&self.setup),
+                content: pdf::Content::Text(runs),
+            });
+            if glyphs.is_some_and(&mut out) {
+                continue;
+            }
+            let raw = Raw::new(printpage::draw_page(face, &m, &runs, size));
+            out(page(&self.setup, &raw.0, at));
+        }
     }
 
     /// The pages `range` covers, drawn one after the other at [`DPI`]: each page's number from
     /// 0, its drawing and where that goes on the page (hundredths of a millimetre) handed to
-    /// `out`, then dropped. Printing and Print Preview both draw their pages here.
+    /// `out`, then dropped. Print Preview draws its pages here.
     pub fn draw(&self, range: Range, mut out: impl FnMut(u32, &Canvas, Rect)) {
-        let b = self.setup.body();
         match &self.doc {
             Doc::Text { font, lines } => {
                 let face = font.load();
                 let face = face_of(&face, font);
                 let m = font.metrics(face);
-                let size = body_px(&self.setup);
-                let s = &self.setup;
-                let framed = !(s.header.is_empty() && s.footer.is_empty());
-                let (date, time) = match framed {
-                    true => now_stamp(),
-                    false => Default::default(),
-                };
+                let stamp = self.stamp();
                 for i in range.of(self.pages()) {
-                    let Some(rows) = self.rows.get(i as usize) else {
+                    let Some((runs, size, at)) = self.text_sheet(face, &m, lines, i, &stamp) else {
                         continue;
                     };
-                    if !framed {
-                        let raw = Raw::new(printpage::draw_text_page(face, &m, lines, rows, size));
-                        out(i, &raw.0, b);
-                        continue;
-                    }
-                    let stamp = Stamp {
-                        file: &self.title,
-                        page: i + 1,
-                        date: &date,
-                        time: &time,
-                    };
-                    let (header, footer) = (band(&s.header, &stamp), band(&s.footer, &stamp));
-                    let raw = Raw::new(printpage::draw_framed_page(
-                        face,
-                        &m,
-                        lines,
-                        rows,
-                        frame_px(s),
-                        &header,
-                        &footer,
-                    ));
-                    out(i, &raw.0, Rect::new(b.x, 0, b.width, s.size().1));
+                    let raw = Raw::new(printpage::draw_page(face, &m, &runs, size));
+                    out(i, &raw.0, at);
                 }
             }
             Doc::Picture { picture, turns, .. } => {
@@ -217,6 +215,87 @@ impl Laid {
             }
         }
     }
+    /// The date and time a header's `&d` and `&t` print, when the page has a header or footer.
+    fn stamp(&self) -> (String, String) {
+        let s = &self.setup;
+        match s.header.is_empty() && s.footer.is_empty() {
+            true => Default::default(),
+            false => now_stamp(),
+        }
+    }
+
+    /// Text page `i`'s runs, the px of the canvas they are set on and where that canvas goes on
+    /// the page (hundredths of a millimetre).
+    fn text_sheet(
+        &self,
+        face: &TextRenderer,
+        m: &Metrics,
+        lines: &[String],
+        i: u32,
+        (date, time): &(String, String),
+    ) -> Option<(Vec<Run>, (i32, i32), Rect)> {
+        let rows = self.rows.get(i as usize)?;
+        let s = &self.setup;
+        let b = s.body();
+        if s.header.is_empty() && s.footer.is_empty() {
+            let size = body_px(s);
+            return Some((printpage::row_runs(m, lines, rows, 0, size.0), size, b));
+        }
+        let stamp = Stamp {
+            file: &self.title,
+            page: i + 1,
+            date,
+            time,
+        };
+        let (header, footer) = (band(&s.header, &stamp), band(&s.footer, &stamp));
+        let frame = frame_px(s);
+        let runs = printpage::framed_runs(face, m, lines, rows, frame, &header, &footer);
+        let at = Rect::new(b.x, 0, b.width, s.size().1);
+        Some((runs, (frame.width, frame.height), at))
+    }
+}
+
+/// `runs`, set on a canvas `size` px placed at `at`, as glyphs on the page; `None` when a glyph
+/// draws from a bitmap.
+fn outlines(
+    face: &TextRenderer,
+    m: &Metrics,
+    runs: &[Run],
+    size: (i32, i32),
+    at: Rect,
+) -> Option<Vec<pdf::TextRun>> {
+    let pt = |px: i32| f64::from(px) * 72.0 / f64::from(DPI);
+    let (x0, y0) = (points(at.x), points(at.y));
+    let mut out = Vec::with_capacity(runs.len());
+    for r in runs {
+        let run = face.outlines(r.rect, &r.text, m.bold, r.align, m.font_px)?;
+        let clip = match r.tall {
+            true => Rect::new(r.rect.x, 0, r.rect.width, size.1),
+            false => r.rect,
+        };
+        let mut glyphs = Vec::with_capacity(run.glyphs.len());
+        for g in run.glyphs {
+            glyphs.push(pdf::Glyph {
+                x: x0 + pt(g.pen),
+                gid: u16::try_from(g.gid).ok()?,
+                text: r.text[g.bytes].to_string(),
+                face: g.face,
+            });
+        }
+        out.push(pdf::TextRun {
+            clip: [
+                x0 + pt(clip.x),
+                y0 + pt(clip.y),
+                pt(clip.width),
+                pt(clip.height),
+            ],
+            baseline: y0 + pt(run.baseline),
+            size: f64::from(run.em_px) * 72.0 / f64::from(DPI),
+            slant: f64::from(run.slant),
+            glyphs,
+        });
+    }
+    Some(out)
 }
 
 fn face_of<'a>(face: &'a TextRenderer, font: &TextFont) -> &'a TextRenderer {
@@ -296,12 +375,19 @@ fn shrunk(picture: Arc<Canvas>, turns: u8, at: Rect) -> Arc<Canvas> {
     }))
 }
 
-fn page(s: &PageSetup, c: &Canvas, at: Rect) -> pdf::Page {
+/// The paper of `s`, in points.
+fn paper(s: &PageSetup) -> (f64, f64) {
     let (w, h) = s.size();
+    (points(w), points(h))
+}
+
+fn page(s: &PageSetup, c: &Canvas, at: Rect) -> pdf::Page {
     pdf::Page {
-        size: (points(w), points(h)),
-        image: pdf::Image::from_canvas(c),
-        at: [at.x, at.y, at.width, at.height].map(points),
+        size: paper(s),
+        content: pdf::Content::Picture {
+            image: pdf::Image::from_canvas(c),
+            at: [at.x, at.y, at.width, at.height].map(points),
+        },
     }
 }
 

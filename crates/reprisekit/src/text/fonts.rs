@@ -58,6 +58,7 @@ fn load_face(
             Some(LoadedFace {
                 face,
                 stray: stray_note(&path, &family, || format!("{families:?}")),
+                file: (path, index),
                 family,
                 italic: matched_style != fontdb::Style::Normal,
             })
@@ -257,6 +258,7 @@ pub(super) fn load_shell_dlg(spec: &str, cfg: &FontConfig) -> Option<TextRendere
                 select_any_charmap(&face);
                 let loaded = |face: Face| LoadedFace {
                     family: face.family_name().unwrap_or_default(),
+                    file: (spec.into(), 0),
                     italic: false,
                     stray: None,
                     face,

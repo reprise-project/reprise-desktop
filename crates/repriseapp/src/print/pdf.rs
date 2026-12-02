@@ -1,11 +1,17 @@
-//! A PDF of raster pages: each page is one picture placed on it, deflated. Enough for cupsd's
-//! filters to print what a program drew; no fonts, no vector art.
+//! A print job's PDF. A text page is its glyphs set in the font files they are drawn from,
+//! embedded subset to the glyphs used, with a ToUnicode map so the text copies and searches. Any
+//! other page is one picture placed on it, deflated.
 
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
+use font::Font;
 use reprisekit::raster::Canvas;
+use reprisekit::text::FaceFile;
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::io::Write;
 
+mod font;
 /// A picture's 8-bit samples, deflated: a byte per pixel when every pixel is grey, else three.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
@@ -47,87 +53,284 @@ impl Image {
     }
 }
 
-/// A page `size` points (1/72 inch) wide and tall with `image` drawn into `at`: x and y from the
-/// page's top left, width and height, all in points.
+/// A page `size` points (1/72 inch) wide and tall.
 pub struct Page {
     pub size: (f64, f64),
-    pub image: Image,
-    pub at: [f64; 4],
+    pub content: Content,
 }
 
-/// The document as its pages come: a catalog and the page tree for `count` pages first, then a
-/// page, its content and its picture per [`Writer::page`], and at [`Writer::finish`] the
+pub enum Content {
+    /// `image` drawn into `at`: x and y from the page's top left, width and height, in points.
+    Picture {
+        image: Image,
+        at: [f64; 4],
+    },
+    Text(Vec<TextRun>),
+}
+
+/// Glyphs on one baseline at one size, their ink cut at `clip` (x and y from the page's top
+/// left, width and height). Lengths are points, y from the page's top.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextRun {
+    pub clip: [f64; 4],
+    pub baseline: f64,
+    /// The em.
+    pub size: f64,
+    /// How far right a point moves per unit above the baseline.
+    pub slant: f64,
+    pub glyphs: Vec<Glyph>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Glyph {
+    /// Its pen x.
+    pub x: f64,
+    pub face: FaceFile,
+    pub gid: u16,
+    /// What it reads as.
+    pub text: String,
+}
+
+/// The document as its pages come: the catalog first, then a page, its content and its picture
+/// per [`Writer::page`], and at [`Writer::finish`] the fonts, the page tree and the
 /// cross-reference table that finds them.
 pub struct Writer {
     out: Vec<u8>,
+    /// Each object's offset, by number from 1; 0 while reserved.
     offsets: Vec<usize>,
-    count: usize,
+    pages: Vec<usize>,
+    fonts: Vec<Font>,
+    /// Faces that cannot be embedded.
+    refused: Vec<FaceFile>,
 }
 
-fn page_id(i: usize) -> usize {
-    3 + 3 * i
+const CATALOG: usize = 1;
+const PAGE_TREE: usize = 2;
+
+impl Default for Writer {
+    fn default() -> Writer {
+        Writer::new()
+    }
 }
 
 impl Writer {
-    pub fn new(count: usize) -> Writer {
+    pub fn new() -> Writer {
         let mut w = Writer {
             out: b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n".to_vec(),
             offsets: Vec::new(),
-            count,
+            pages: Vec::new(),
+            fonts: Vec::new(),
+            refused: Vec::new(),
         };
-        w.object(b"<< /Type /Catalog /Pages 2 0 R >>");
-        let kids: Vec<String> = (0..count).map(|i| format!("{} 0 R", page_id(i))).collect();
-        let tree = format!(
-            "<< /Type /Pages /Kids [{}] /Count {count} >>",
-            kids.join(" ")
-        );
-        w.object(tree.as_bytes());
+        let (catalog, tree) = (w.reserve(), w.reserve());
+        debug_assert_eq!((catalog, tree), (CATALOG, PAGE_TREE));
+        w.object(CATALOG, b"<< /Type /Catalog /Pages 2 0 R >>");
         w
     }
 
-    fn object(&mut self, body: &[u8]) {
-        self.offsets.push(self.out.len());
-        self.out
-            .extend(format!("{} 0 obj\n", self.offsets.len()).as_bytes());
+    fn reserve(&mut self) -> usize {
+        self.offsets.push(0);
+        self.offsets.len()
+    }
+
+    fn object(&mut self, id: usize, body: &[u8]) {
+        self.offsets[id - 1] = self.out.len();
+        self.out.extend(format!("{id} 0 obj\n").as_bytes());
         self.out.extend(body);
         self.out.extend(b"\nendobj\n");
     }
 
-    /// The next page; more than `count` pages is a bug in the caller.
-    pub fn page(&mut self, p: &Page) {
-        let i = (self.offsets.len() - 2) / 3;
-        assert!(i < self.count, "page {i} of {}", self.count);
+    /// `p` added as the next page; `false`, adding nothing, for a text page whose glyphs a font
+    /// cannot embed, which the caller then sends as a picture.
+    pub fn page(&mut self, p: &Page) -> bool {
+        if let Content::Text(runs) = &p.content
+            && !self.admit(runs)
+        {
+            return false;
+        }
+        let (id, contents) = (self.reserve(), self.reserve());
+        self.pages.push(id);
         let (w, h) = p.size;
-        let [x, y, iw, ih] = p.at;
+        let (resources, draw) = match &p.content {
+            Content::Picture { image, at } => {
+                let im = self.reserve();
+                let [x, y, iw, ih] = *at;
+                let draw = format!(
+                    "q {} 0 0 {} {} {} cm /Im0 Do Q",
+                    num(iw),
+                    num(ih),
+                    num(x),
+                    num(h - y - ih)
+                );
+                let resources = format!("/XObject << /Im0 {im} 0 R >>");
+                let page = (resources, stream("", draw.as_bytes()));
+                let dict = format!(
+                    "/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /{} \
+                     /BitsPerComponent 8 /Filter /FlateDecode ",
+                    image.width,
+                    image.height,
+                    if image.gray {
+                        "DeviceGray"
+                    } else {
+                        "DeviceRGB"
+                    }
+                );
+                self.object(im, &stream(&dict, &image.deflated));
+                page
+            }
+            Content::Text(runs) => {
+                let (draw, used) = self.text(runs, h);
+                let fonts: String = (used.iter())
+                    .map(|&f| format!("/F{f} {} 0 R ", self.font_id(f)))
+                    .collect();
+                let draw = stream("/Filter /FlateDecode ", &deflate(draw.as_bytes()));
+                (format!("/Font << {fonts}>>"), draw)
+            }
+        };
         let page = format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Contents {} 0 R \
-             /Resources << /XObject << /Im0 {} 0 R >> >> >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Contents {contents} 0 R \
+             /Resources << {resources} >> >>",
             num(w),
             num(h),
-            page_id(i) + 1,
-            page_id(i) + 2
         );
-        self.object(page.as_bytes());
-        let draw = format!(
-            "q {} 0 0 {} {} {} cm /Im0 Do Q",
-            num(iw),
-            num(ih),
-            num(x),
-            num(h - y - ih)
-        );
-        self.object(&stream("", draw.as_bytes()));
-        let img = &p.image;
-        let dict = format!(
-            "/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /{} \
-             /BitsPerComponent 8 /Filter /FlateDecode ",
-            img.width,
-            img.height,
-            if img.gray { "DeviceGray" } else { "DeviceRGB" }
-        );
-        self.object(&stream(&dict, &img.deflated));
+        self.object(id, page.as_bytes());
+        self.object(contents, &draw);
+        true
+    }
+
+    /// Whether every glyph of `runs` embeds: each font they use opens and subsets with the
+    /// glyphs it holds so far and theirs. When all do, those glyphs join their fonts.
+    fn admit(&mut self, runs: &[TextRun]) -> bool {
+        let mut wanted: Vec<(usize, Vec<u16>)> = Vec::new();
+        for g in runs.iter().flat_map(|r| &r.glyphs) {
+            let Some(f) = self.font(&g.face) else {
+                return false;
+            };
+            match wanted.iter_mut().find(|(i, _)| *i == f) {
+                Some((_, gids)) => gids.push(g.gid),
+                None => wanted.push((f, vec![g.gid])),
+            }
+        }
+        let mut subsets = Vec::with_capacity(wanted.len());
+        for (f, gids) in wanted {
+            let Ok(grown) = self.fonts[f].with(&gids) else {
+                log::warn!("print: cannot subset {}", self.fonts[f].face.0.display());
+                return false;
+            };
+            subsets.push((f, grown));
+        }
+        for (f, grown) in subsets {
+            self.fonts[f].take(grown);
+        }
+        true
+    }
+
+    /// The content stream drawing `runs` on a page `h` points tall, and the fonts it uses.
+    fn text(&mut self, runs: &[TextRun], h: f64) -> (String, BTreeSet<usize>) {
+        let mut used = BTreeSet::new();
+        let mut out = String::new();
+        for run in runs.iter().filter(|r| !r.glyphs.is_empty()) {
+            let [x, y, cw, ch] = run.clip;
+            let _ = writeln!(
+                out,
+                "q {} {} {} {} re W n BT",
+                num(x),
+                num(h - y - ch),
+                num(cw),
+                num(ch)
+            );
+            let (size, base) = (run.size.max(0.01), h - run.baseline);
+            let (mut font, mut pen, mut tj) = (None, 0.0, String::new());
+            for g in &run.glyphs {
+                let f = self.font(&g.face).expect("admitted");
+                used.insert(f);
+                if font != Some(f) {
+                    flush(&mut out, &mut tj);
+                    let _ = writeln!(
+                        out,
+                        "/F{f} {} Tf 1 0 {} 1 {} {} Tm",
+                        num(size),
+                        num(run.slant),
+                        num(g.x),
+                        num(base)
+                    );
+                    (font, pen) = (Some(f), g.x);
+                } else {
+                    let adjust = ((pen - g.x) * 1000.0 / size * 100.0).round() / 100.0;
+                    if adjust != 0.0 {
+                        let _ = write!(tj, " {}", num(adjust));
+                        pen -= adjust * size / 1000.0;
+                    }
+                }
+                let (cid, width, read) = self.fonts[f].cid(g.gid, &g.text);
+                match read {
+                    true => {
+                        let _ = write!(tj, "<{cid:04X}>");
+                    }
+                    // The glyph reads as other text elsewhere, which its ToUnicode entry holds.
+                    false => {
+                        flush(&mut out, &mut tj);
+                        let _ = writeln!(
+                            out,
+                            "/Span << /ActualText <FEFF{}> >> BDC [<{cid:04X}>] TJ EMC",
+                            utf16_hex(&g.text)
+                        );
+                    }
+                }
+                pen += width * size / 1000.0;
+            }
+            flush(&mut out, &mut tj);
+            out.push_str("ET Q\n");
+        }
+        (out, used)
+    }
+
+    /// The font set in `face`, opened at first use; `None` when it cannot be embedded.
+    fn font(&mut self, face: &FaceFile) -> Option<usize> {
+        if let Some(i) = self.fonts.iter().position(|f| f.face == *face) {
+            return Some(i);
+        }
+        if self.refused.contains(face) {
+            return None;
+        }
+        match Font::open(face) {
+            Some(f) => {
+                self.fonts.push(f);
+                Some(self.fonts.len() - 1)
+            }
+            None => {
+                log::warn!("print: cannot embed {} (face {})", face.0.display(), face.1);
+                self.refused.push(face.clone());
+                None
+            }
+        }
+    }
+
+    /// Font `f`'s Type0 font object, numbered at its first page.
+    fn font_id(&mut self, f: usize) -> usize {
+        match self.fonts[f].id {
+            Some(id) => id,
+            None => {
+                let id = self.reserve();
+                self.fonts[f].id = Some(id);
+                id
+            }
+        }
     }
 
     pub fn finish(mut self) -> Vec<u8> {
+        for f in std::mem::take(&mut self.fonts) {
+            if let Some(id) = f.id {
+                self.embed(id, f);
+            }
+        }
+        let kids: Vec<String> = self.pages.iter().map(|id| format!("{id} 0 R")).collect();
+        let tree = format!(
+            "<< /Type /Pages /Kids [{}] /Count {} >>",
+            kids.join(" "),
+            self.pages.len()
+        );
+        self.object(PAGE_TREE, tree.as_bytes());
         let xref = self.out.len();
         let size = self.offsets.len() + 1;
         self.out
@@ -141,13 +344,123 @@ impl Writer {
         );
         self.out
     }
+
+    /// `f` as Type0 font object `id` with Identity-H: its CID font, descriptor, subset and
+    /// ToUnicode map. A TrueType subset is a FontFile2; a CFF one's `CFF ` table, CID-keyed by
+    /// the subsetter, is a FontFile3 of subtype CIDFontType0C.
+    fn embed(&mut self, id: usize, f: Font) {
+        let facts = f.facts();
+        let name = format!("{}+{}", f.tag(), facts.name);
+        let (cid_font, descriptor, cmap, file) = (
+            self.reserve(),
+            self.reserve(),
+            self.reserve(),
+            self.reserve(),
+        );
+        let type0 = format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /{name} /Encoding /Identity-H \
+             /DescendantFonts [{cid_font} 0 R] /ToUnicode {cmap} 0 R >>"
+        );
+        self.object(id, type0.as_bytes());
+        let widths: Vec<String> = f.cids.iter().map(|(_, w)| num(*w)).collect();
+        let cff = f.cff();
+        let cid = format!(
+            "<< /Type /Font /Subtype /CIDFontType{} /BaseFont /{name} \
+             /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> \
+             /FontDescriptor {descriptor} 0 R /DW 0 /W [0 [{}]]{} >>",
+            if cff.is_some() { 0 } else { 2 },
+            widths.join(" "),
+            if cff.is_some() {
+                ""
+            } else {
+                " /CIDToGIDMap /Identity"
+            }
+        );
+        self.object(cid_font, cid.as_bytes());
+        let (key, data) = match cff {
+            Some(table) => (
+                "FontFile3",
+                stream(
+                    "/Subtype /CIDFontType0C /Filter /FlateDecode ",
+                    &deflate(table),
+                ),
+            ),
+            None => (
+                "FontFile2",
+                stream(
+                    &format!("/Length1 {} /Filter /FlateDecode ", f.subset.len()),
+                    &deflate(&f.subset),
+                ),
+            ),
+        };
+        self.object(file, &data);
+        let em = |v: f64| num(v * 1000.0 / facts.units_per_em);
+        let flags = 4 | u32::from(facts.fixed_pitch) | u32::from(facts.italic) << 6;
+        let desc = format!(
+            "<< /Type /FontDescriptor /FontName /{name} /Flags {flags} /FontBBox [{}] \
+             /ItalicAngle {} /Ascent {} /Descent {} /CapHeight {} /StemV 80 /{key} {file} 0 R >>",
+            facts.bbox.map(em).join(" "),
+            num(facts.italic_angle),
+            em(facts.ascent),
+            em(facts.descent),
+            em(facts.cap_height),
+        );
+        self.object(descriptor, desc.as_bytes());
+        let cmap_data = to_unicode(&f.cids);
+        self.object(
+            cmap,
+            &stream("/Filter /FlateDecode ", &deflate(cmap_data.as_bytes())),
+        );
+    }
 }
 
-/// The document of `pages` in one go.
+/// `tj`, a TJ array's insides, ended into `out` and emptied.
+fn flush(out: &mut String, tj: &mut String) {
+    if !tj.is_empty() {
+        let _ = writeln!(out, "[{tj}] TJ");
+        tj.clear();
+    }
+}
+
+fn utf16_hex(text: &str) -> String {
+    text.encode_utf16().map(|u| format!("{u:04X}")).collect()
+}
+
+/// A ToUnicode CMap mapping each glyph of a subset (by its number) to the text in `cids`.
+fn to_unicode(cids: &[(String, f64)]) -> String {
+    let mapped: Vec<(usize, &str)> = (cids.iter().enumerate())
+        .filter(|(_, (text, _))| !text.is_empty())
+        .map(|(cid, (text, _))| (cid, text.as_str()))
+        .collect();
+    let mut out = String::from(
+        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
+         /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
+         /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n\
+         1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n",
+    );
+    for block in mapped.chunks(100) {
+        let _ = writeln!(out, "{} beginbfchar", block.len());
+        for (cid, text) in block {
+            let _ = writeln!(out, "<{cid:04X}> <{}>", utf16_hex(text));
+        }
+        out.push_str("endbfchar\n");
+    }
+    out.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+    out
+}
+
+fn deflate(data: &[u8]) -> Vec<u8> {
+    let mut z = ZlibEncoder::new(Vec::new(), Compression::default());
+    z.write_all(data).expect("writing to a Vec cannot fail");
+    z.finish().expect("writing to a Vec cannot fail")
+}
+
+/// The document of `pages` in one go; every page must be taken.
+#[cfg(test)]
 pub fn write(pages: &[Page]) -> Vec<u8> {
-    let mut w = Writer::new(pages.len());
+    let mut w = Writer::new();
     for p in pages {
-        w.page(p);
+        assert!(w.page(p), "a page refused");
     }
     w.finish()
 }
@@ -162,98 +475,14 @@ fn stream(dict: &str, data: &[u8]) -> Vec<u8> {
 /// `v` with at most two decimals, as PDF numbers are written.
 fn num(v: f64) -> String {
     let s = format!("{v:.2}");
-    s.trim_end_matches('0').trim_end_matches('.').to_string()
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    match s {
+        "-0" => "0".into(),
+        s => s.into(),
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use flate2::read::ZlibDecoder;
-    use reprisekit::raster::Rect;
-    use reprisekit::theme::Color;
-    use std::io::Read;
-
-    fn page(c: &Canvas) -> Page {
-        Page {
-            size: (595.28, 841.89),
-            image: Image::from_canvas(c),
-            at: [56.69, 70.87, 481.89, 700.15],
-        }
-    }
-
-    fn inflate(img: &Image) -> Vec<u8> {
-        let mut got = Vec::new();
-        ZlibDecoder::new(&img.deflated[..])
-            .read_to_end(&mut got)
-            .unwrap();
-        got
-    }
-
-    fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
-        hay.windows(needle.len()).position(|w| w == needle)
-    }
-
-    #[test]
-    fn every_object_sits_where_the_cross_reference_table_says() {
-        let c = Canvas::new(4, 3);
-        let pdf = write(&[page(&c), page(&c)]);
-        let tail = String::from_utf8_lossy(&pdf[pdf.len() - 64..]).into_owned();
-        let xref: usize = tail
-            .rsplit("startxref\n")
-            .next()
-            .and_then(|t| t.lines().next())
-            .and_then(|n| n.parse().ok())
-            .expect("startxref names the table");
-        let table = std::str::from_utf8(&pdf[xref..]).expect("the table is text");
-        assert!(table.starts_with("xref\n0 9\n"), "8 objects for two pages");
-        for (n, line) in table.lines().skip(3).take(8).enumerate() {
-            let at: usize = line[..10].parse().unwrap();
-            assert!(
-                pdf[at..].starts_with(format!("{} 0 obj", n + 1).as_bytes()),
-                "object {} at {at}",
-                n + 1
-            );
-        }
-        let text = String::from_utf8_lossy(&pdf);
-        assert!(text.contains("/Count 2"));
-        assert!(text.contains("/MediaBox [0 0 595.28 841.89]"));
-    }
-
-    #[test]
-    fn a_picture_lands_at_its_place_from_the_page_top() {
-        let pdf = write(&[page(&Canvas::new(2, 2))]);
-        let text = String::from_utf8_lossy(&pdf);
-        assert!(
-            text.contains("q 481.89 0 0 700.15 56.69 70.87 cm /Im0 Do Q"),
-            "y is 841.89 - 70.87 - 700.15 from the bottom"
-        );
-    }
-
-    #[test]
-    fn grey_ink_is_one_byte_a_pixel_over_white_and_colour_three() {
-        let mut c = Canvas::new(2, 1);
-        c.fill_rect(Rect::new(0, 0, 1, 1), Color::rgb(0, 0, 0));
-        let img = Image::from_canvas(&c);
-        assert!(img.gray);
-        assert_eq!(inflate(&img), vec![0, 255], "the clear pixel is paper");
-        c.fill_rect(Rect::new(1, 0, 1, 1), Color::rgb(200, 0, 0));
-        let img = Image::from_canvas(&c);
-        assert!(!img.gray);
-        assert_eq!(inflate(&img), vec![0, 0, 0, 200, 0, 0]);
-    }
-
-    #[test]
-    fn the_picture_stream_inflates_back_to_its_samples() {
-        let mut c = Canvas::new(3, 2);
-        c.fill_rect(Rect::new(1, 0, 1, 2), Color::rgb(0, 0, 0));
-        let pdf = write(&[page(&c)]);
-        let dict = find(&pdf, b"/Subtype /Image").unwrap();
-        let start = dict + find(&pdf[dict..], b"stream\n").unwrap() + 7;
-        let end = start + find(&pdf[start..], b"\nendstream").unwrap();
-        let mut got = Vec::new();
-        ZlibDecoder::new(&pdf[start..end])
-            .read_to_end(&mut got)
-            .unwrap();
-        assert_eq!(got, vec![255, 0, 255, 255, 0, 255]);
-    }
-}
+pub(crate) mod read;
+#[cfg(test)]
+mod tests;
