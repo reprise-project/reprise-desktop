@@ -248,6 +248,30 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             px,
         );
         c.blit_canvas(400, 11717, &ci_c);
+        {
+            use reprisekit::art::userpic::{ALL, draw};
+            use reprisekit::controls::iconlist::{self, Flow, IconList};
+            let flow = Flow::Grid { icon: 48 };
+            let pictures = ALL.iter().map(|p| Some(draw(*p, 48))).collect();
+            let names = ALL.iter().map(|p| p.name()).collect();
+            let list = IconList {
+                flow,
+                ..IconList::new(names, pictures, Some(5))
+            };
+            let r = Rect::new(0, 0, 228, 116);
+            let cm = theme.controls();
+            let lay = iconlist::layout_grown(flow, r, &cm, reprisekit::theme::TextUnits::ONE);
+            let mut grid = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+            iconlist::draw(
+                &mut grid,
+                &Paint { s, ..theme.paint() },
+                &list,
+                &lay,
+                true,
+                0,
+            );
+            c.blit_canvas(704, 11717, &grid);
+        }
 
         c.fill_rect(Rect::new(0, 12163, 950, 494), cs.background);
         let (page, height) = rows(false);

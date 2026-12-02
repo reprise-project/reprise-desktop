@@ -168,7 +168,7 @@ impl Form {
                     (tree.push(up, key, n), None)
                 }
                 Control::IconList(l) => {
-                    let lay = icon_list_layout(it.grows, r, &cm);
+                    let lay = icon_list_layout(l.flow, it.grows, r, &cm);
                     let id = iconlist::access(l, &lay, tree, up, key);
                     (id, Some(id))
                 }

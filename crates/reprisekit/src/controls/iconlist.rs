@@ -1,6 +1,7 @@
 //! The icon list of a Change Icon box: 32 px icons in 36x44 cells, four to a
-//! column, columns scrolling sideways under a horizontal bar. The host owns what
-//! the icons stand for and resolves their pictures.
+//! column, columns scrolling sideways under a horizontal bar. In a [`Flow::Grid`]
+//! the cells run row by row instead and wrap, with no bar. The host owns what the
+//! icons stand for and resolves their pictures.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{ScrollHit, scrollbar_hit, scrollbar_parts};
@@ -18,6 +19,21 @@ pub const ROWS: usize = 4;
 const ICON_DX: i32 = 2;
 const ICON_DY: i32 = 6;
 const BAR_GAP: i32 = 2;
+/// The space round a [`Flow::Grid`] cell's icon.
+pub const GRID_PAD: i32 = 4;
+/// The list's frame, on each side.
+const FRAME: i32 = 2;
+
+/// How the cells run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Flow {
+    /// [`ROWS`] cells to a column, the columns scrolling sideways under a bar.
+    #[default]
+    Columns,
+    /// Square cells holding an `icon` px icon and [`GRID_PAD`] round it, row by row across the
+    /// list and wrapping, with no bar: the host makes the list tall enough for every row.
+    Grid { icon: i32 },
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IconList {
@@ -25,6 +41,7 @@ pub struct IconList {
     pub icons: Vec<Option<Canvas>>,
     pub selected: Option<usize>,
     pub left: usize,
+    pub flow: Flow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,15 +55,27 @@ pub struct Layout {
     pub icon: (i32, i32),
 }
 
+/// A [`Flow::Columns`] list's layout in `r`.
 pub fn layout(r: Rect, cm: &ControlMetrics) -> Layout {
-    layout_grown(r, cm, TextUnits::ONE)
+    layout_grown(Flow::Columns, r, cm, TextUnits::ONE)
 }
 
-/// [`layout`] with the cells and the icons' offsets grown by `u`, for a list whose host hands
-/// it icons at 32 px grown by `u`.
-pub fn layout_grown(r: Rect, cm: &ControlMetrics, u: TextUnits) -> Layout {
+/// [`layout`] for `flow` with the cells and the icons' offsets grown by `u`, for a list whose
+/// host hands it icons grown by `u`.
+pub fn layout_grown(flow: Flow, r: Rect, cm: &ControlMetrics, u: TextUnits) -> Layout {
+    let inner = r.inset(FRAME);
+    if let Flow::Grid { icon } = flow {
+        let side = u.len(icon + 2 * GRID_PAD);
+        return Layout {
+            frame: r,
+            cells: inner,
+            bar: Rect::default(),
+            cols: (inner.width / side).max(1) as usize,
+            cell: (side, side),
+            icon: (u.len(GRID_PAD), u.len(GRID_PAD)),
+        };
+    }
     let cell = (u.len(CELL_W), u.len(CELL_H));
-    let inner = r.inset(2);
     let bar_y = inner.y + ROWS as i32 * cell.1 + BAR_GAP;
     let bar = Rect::new(inner.x, bar_y, inner.width, cm.scroll);
     let cells = Rect::new(inner.x, inner.y, inner.width, bar_y - inner.y);
@@ -67,6 +96,16 @@ pub fn grown_height(h: i32, u: TextUnits, bar_growth: i32) -> i32 {
     h - rows + u.len(rows) + bar_growth
 }
 
+/// The width or height a [`Flow::Grid`] list `len` px across at 100% takes with its cells grown
+/// by `u`: every whole cell grows as [`layout_grown`] grows it, so the cells that fit at 100%
+/// still fit, and the frame keeps its size.
+pub fn grid_grown(len: i32, icon: i32, u: TextUnits) -> i32 {
+    let side = icon + 2 * GRID_PAD;
+    let inner = len - 2 * FRAME;
+    let n = inner / side;
+    n * u.len(side) + u.len(inner - n * side) + 2 * FRAME
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     Cell(usize),
@@ -84,6 +123,7 @@ impl IconList {
             icons,
             selected,
             left: 0,
+            flow: Flow::Columns,
         }
     }
 
@@ -125,10 +165,13 @@ impl IconList {
     }
 
     fn in_view(&self, k: usize, lay: &Layout) -> bool {
-        (self.left..self.left + lay.cols).contains(&(k / ROWS))
+        self.flow != Flow::Columns || (self.left..self.left + lay.cols).contains(&(k / ROWS))
     }
 
     pub fn follow(&mut self, lay: &Layout) {
+        if self.flow != Flow::Columns {
+            return;
+        }
         if let Some(i) = self.selected {
             let col = i / ROWS;
             if col < self.left {
@@ -139,23 +182,24 @@ impl IconList {
         }
     }
 
-    pub fn step(&mut self, key: Step) -> bool {
+    /// Moves the pick a cell along `key`; a key off the list's edge keeps it.
+    pub fn step(&mut self, key: Step, lay: &Layout) -> bool {
         let n = self.names.len();
         if n == 0 {
             return false;
         }
         let cur = self.selected.unwrap_or(0);
+        let (down, across) = match self.flow {
+            Flow::Columns => (1, ROWS),
+            Flow::Grid { .. } => (lay.cols, 1),
+        };
+        let back = |by: usize| cur.checked_sub(by).unwrap_or(cur);
+        let on = |by: usize| if cur + by < n { cur + by } else { cur };
         let to = match key {
-            Step::Up => cur.saturating_sub(1),
-            Step::Down => (cur + 1).min(n - 1),
-            Step::Left => cur.checked_sub(ROWS).unwrap_or(cur),
-            Step::Right => {
-                if cur + ROWS < n {
-                    cur + ROWS
-                } else {
-                    cur
-                }
-            }
+            Step::Up => back(down),
+            Step::Down => on(down),
+            Step::Left => back(across),
+            Step::Right => on(across),
             Step::Home => 0,
             Step::End => n - 1,
         };
@@ -165,6 +209,9 @@ impl IconList {
     }
 
     pub fn scroll(&mut self, by: i64, lay: &Layout) -> bool {
+        if self.flow != Flow::Columns {
+            return false;
+        }
         let max = self.columns().saturating_sub(lay.cols);
         let to = (self.left as i64 + by).clamp(0, max as i64) as usize;
         let moved = to != self.left;
@@ -173,15 +220,18 @@ impl IconList {
     }
 
     pub fn cell_rect(&self, lay: &Layout, k: usize) -> Option<Rect> {
-        let col = (k / ROWS).checked_sub(self.left)?;
+        let (col, row) = match self.flow {
+            Flow::Columns => ((k / ROWS).checked_sub(self.left)?, k % ROWS),
+            Flow::Grid { .. } => (k % lay.cols, k / lay.cols),
+        };
         let (w, h) = lay.cell;
         let r = Rect::new(
             lay.cells.x + col as i32 * w,
-            lay.cells.y + (k % ROWS) as i32 * h,
+            lay.cells.y + row as i32 * h,
             w,
             h,
         );
-        (r.x < lay.cells.right()).then_some(r)
+        (r.x < lay.cells.right() && r.y < lay.cells.bottom()).then_some(r)
     }
 
     fn parts(&self, lay: &Layout, s: i32, thumb_min: i32) -> crate::classic::widgets::ScrollParts {
@@ -203,10 +253,14 @@ impl IconList {
         if !lay.cells.contains(x, y) {
             return None;
         }
-        let col = ((x - lay.cells.x) / lay.cell.0) as usize + self.left;
+        let col = ((x - lay.cells.x) / lay.cell.0) as usize;
         let row = ((y - lay.cells.y) / lay.cell.1) as usize;
-        let k = col * ROWS + row;
-        (row < ROWS && k < self.names.len()).then_some(Hit::Cell(k))
+        let k = match self.flow {
+            Flow::Columns if row < ROWS => (col + self.left) * ROWS + row,
+            Flow::Grid { .. } if col < lay.cols => row * lay.cols + col,
+            _ => return None,
+        };
+        (k < self.names.len()).then_some(Hit::Cell(k))
     }
 
     pub fn press(&mut self, hit: Hit, lay: &Layout) -> bool {
@@ -240,10 +294,17 @@ pub fn draw(c: &mut Canvas, p: &Paint, list: &IconList, lay: &Layout, cue: bool,
     let _ = thumb_min;
     c.fill_rect(lay.frame.scaled(s), cs.window);
     draw_field_frame(c, p, lay.frame.scaled(s), cs.window);
+    debug_assert!(
+        list.flow == Flow::Columns
+            || list.names.len().div_ceil(lay.cols) as i32 * lay.cell.1 <= lay.cells.height,
+        "a grid list holds every row"
+    );
     let clip = lay.cells.scaled(s);
-    let first = list.left * ROWS;
-    let last = (first + (lay.cols + 1) * ROWS).min(list.names.len());
-    for k in first..last {
+    let (first, last) = match list.flow {
+        Flow::Columns => (list.left * ROWS, (list.left + lay.cols + 1) * ROWS),
+        Flow::Grid { .. } => (0, list.names.len()),
+    };
+    for k in first..last.min(list.names.len()) {
         let Some(r) = list.cell_rect(lay, k) else {
             continue;
         };
@@ -259,6 +320,9 @@ pub fn draw(c: &mut Canvas, p: &Paint, list: &IconList, lay: &Layout, cue: bool,
         if picked && cue {
             crate::classic::widgets::draw_focus_ring(c, r.intersect(&clip), s, cs.hilight_text);
         }
+    }
+    if list.flow != Flow::Columns {
+        return;
     }
     draw_hscrollbar(
         c,
@@ -285,6 +349,10 @@ pub fn access(
         let r = list.cell_rect(lay, k).unwrap_or_default();
         let mut o = access::named(Role::ListBoxOption, r, name);
         o.set_selected(list.selected == Some(k));
+        if list.flow != Flow::Columns {
+            o.set_position_in_set(k + 1);
+            o.set_size_of_set(list.names.len());
+        }
         tree.push(id, (key, k), o);
     }
     id
@@ -321,17 +389,80 @@ mod tests {
     fn the_keys_move_the_pick_and_the_view_follows() {
         let lay = layout(Rect::new(0, 0, 267, 198), &ControlMetrics::CLASSIC);
         let mut l = list(40);
-        assert!(l.step(Step::Down));
+        assert!(l.step(Step::Down, &lay));
         assert_eq!(l.selected, Some(1));
-        assert!(l.step(Step::Right));
+        assert!(l.step(Step::Right, &lay));
         assert_eq!(l.selected, Some(5));
-        assert!(l.step(Step::End));
+        assert!(l.step(Step::End, &lay));
         l.follow(&lay);
         assert_eq!((l.selected, l.left), (Some(39), 3));
         assert!(l.press(Hit::Bar(ScrollHit::Back), &lay));
         assert_eq!(l.left, 2);
         assert!(l.pick("i7"));
         assert_eq!(l.picked(), Some("i7"));
+    }
+
+    #[test]
+    fn a_grid_wraps_its_cells_row_by_row_with_no_bar() {
+        let cm = ControlMetrics::CLASSIC;
+        let flow = Flow::Grid { icon: 48 };
+        let lay = layout_grown(flow, Rect::new(10, 20, 228, 116), &cm, TextUnits::ONE);
+        assert_eq!((lay.cols, lay.cell, lay.icon), (4, (56, 56), (4, 4)));
+        assert_eq!(lay.bar, Rect::default(), "no bar");
+        let mut l = IconList { flow, ..list(8) };
+        assert_eq!(l.cell_rect(&lay, 0), Some(Rect::new(12, 22, 56, 56)));
+        assert_eq!(l.cell_rect(&lay, 5), Some(Rect::new(68, 78, 56, 56)));
+        assert_eq!(l.hit(&lay, &cm, 70, 80), Some(Hit::Cell(5)));
+        assert_eq!(l.hit(&lay, &cm, 236, 30), None, "past the last column");
+        assert!(l.step(Step::Down, &lay));
+        assert_eq!(l.selected, Some(4));
+        assert!(!l.step(Step::Down, &lay), "the last row keeps the pick");
+        assert!(l.step(Step::Right, &lay));
+        assert_eq!(l.selected, Some(5));
+        assert!(!l.scroll(1, &lay));
+        assert_eq!(grid_grown(228, 48, TextUnits::new(22, 11)), 452);
+
+        let mut tree = Tree::window("", (300, 200));
+        access(&l, &lay, &mut tree, access::ROOT, "grid");
+        let sixth = tree
+            .find(Role::ListBoxOption, "i5")
+            .and_then(|id| tree.get(id));
+        assert_eq!(
+            sixth.map(|n| (n.position_in_set(), n.size_of_set())),
+            Some((Some(6), Some(8)))
+        );
+    }
+
+    /// A grid of five pictures, the second picked and cued, in Classic and Blue at scale 1
+    /// and 2: the frame, the pick's fill and ring, and no bar.
+    #[test]
+    fn a_grid_draws_its_pictures_and_pick() {
+        use crate::interface::Interface;
+        use crate::theme::Color;
+        let flow = Flow::Grid { icon: 16 };
+        let r = Rect::new(0, 0, 3 * 24 + 4, 2 * 24 + 4);
+        let mut got = Vec::new();
+        for look in [Interface::Classic, Interface::Blue] {
+            let theme = crate::interfaces::theme_for(look);
+            for s in [1, 2] {
+                let icons = (0..5u8)
+                    .map(|i| {
+                        let mut c = Canvas::new(16 * s as u32, 16 * s as u32);
+                        c.fill_rect(c.bounds(), Color::rgb(40 * i, 120, 200 - 30 * i));
+                        Some(c)
+                    })
+                    .collect();
+                let l = IconList {
+                    flow,
+                    ..IconList::new((0..5).map(|i| format!("i{i}")).collect(), icons, Some(1))
+                };
+                let lay = layout_grown(flow, r, &theme.controls(), TextUnits::ONE);
+                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                draw(&mut c, &Paint { s, ..theme.paint() }, &l, &lay, true, 0);
+                got.push((format!("{look:?} {s}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("iconlist_grid", &got);
     }
 
     #[test]

@@ -389,12 +389,10 @@ impl Form {
                             Key::Home => iconlist::Step::Home,
                             _ => iconlist::Step::End,
                         };
-                        let moved = l.step(step);
-                        l.follow(&icon_list_layout(
-                            grows,
-                            rect,
-                            &self.rendered.controls.get(),
-                        ));
+                        let lay =
+                            icon_list_layout(l.flow, grows, rect, &self.rendered.controls.get());
+                        let moved = l.step(step, &lay);
+                        l.follow(&lay);
                         if moved {
                             Event::Changed(id)
                         } else {

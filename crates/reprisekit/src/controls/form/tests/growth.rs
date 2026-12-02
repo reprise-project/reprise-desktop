@@ -236,7 +236,7 @@ fn a_growing_icon_list_doubles_its_cells() {
         "its bar 16 px thicker"
     );
     let cm = ControlMetrics::CLASSIC.grown(u);
-    let lay = icon_list_layout(true, grown, &cm);
+    let lay = icon_list_layout(iconlist::Flow::Columns, true, grown, &cm);
     assert_eq!((lay.cell, lay.icon, lay.cols), ((72, 88), (4, 12), 2));
     let at_100 = iconlist::layout(r, &ControlMetrics::CLASSIC);
     assert_eq!(
@@ -301,7 +301,12 @@ fn change_icon_drop_keeps_a_shown_pick_in_view_at_grown_text() {
     };
     draw(&mut Canvas::new(900, 900), &text, &p, &f, false, 22);
     let grown = f.rect(CHANGE_ICON_LIST).unwrap();
-    let lay = icon_list_layout(false, grown, &ControlMetrics::CLASSIC.grown(u));
+    let lay = icon_list_layout(
+        iconlist::Flow::Columns,
+        false,
+        grown,
+        &ControlMetrics::CLASSIC.grown(u),
+    );
     assert_eq!(lay.cols, 14, "the grown list shows 14 columns");
     change_icon_list_mut(&mut f).unwrap().left = 5;
     let l = change_icon_list_mut(&mut f).unwrap().clone();

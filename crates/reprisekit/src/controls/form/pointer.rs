@@ -330,7 +330,7 @@ impl Form {
                     }
                 }
                 Control::IconList(l) => {
-                    let lay = icon_list_layout(it.grows, self.at(it), &cm_all);
+                    let lay = icon_list_layout(l.flow, it.grows, self.at(it), &cm_all);
                     match l.hit(&lay, &cm_all, x, y) {
                         Some(h) => Part::IconList(h),
                         None if lay.frame.contains(x, y) => Part::Body,
@@ -540,7 +540,7 @@ impl Form {
                 }
             }
             (Control::IconList(l), Part::IconList(h)) => {
-                let lay = icon_list_layout(grows, rect, &self.rendered.controls.get());
+                let lay = icon_list_layout(l.flow, grows, rect, &self.rendered.controls.get());
                 let picked = matches!(h, iconlist::Hit::Cell(_));
                 if l.press(h, &lay) && picked {
                     Event::Changed(self.items[i].id)
@@ -955,7 +955,7 @@ impl Form {
             }
             Control::IconList(l) => {
                 let notches = rows.signum() * (rows.abs() / WHEEL_ROWS).max(1);
-                l.scroll(notches as i64, &icon_list_layout(grows, rect, &cm))
+                l.scroll(notches as i64, &icon_list_layout(l.flow, grows, rect, &cm))
             }
             Control::Memo(memo) if memo.enabled => {
                 let mut view = memo.view.get();
