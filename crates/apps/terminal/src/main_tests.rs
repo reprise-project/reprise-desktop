@@ -26,6 +26,52 @@ fn everything_after_dash_e_is_the_command() {
     );
 }
 
+#[test]
+fn working_directory_names_the_first_tab_s_folder_before_any_dash_e() {
+    let dir = |a: &[&str]| working_directory(&argv(a));
+    assert_eq!(
+        dir(&["--working-directory=/u v", "-e", "cat"]),
+        Some("/u v".into())
+    );
+    assert_eq!(
+        dir(&["-e", "x", "--working-directory=/usr"]),
+        None,
+        "the program's own argument"
+    );
+    assert_eq!(dir(&["--working-directory="]), None);
+}
+
+/// A started terminal running `cat` whose first tab starts in `dir`.
+fn terminal_in(dir: &str) -> Terminal {
+    let nowhere = Path::new(NOWHERE);
+    let mut t = Terminal {
+        dir: Some(dir.into()),
+        ..Terminal::with_state(
+            Settings::default(),
+            Some(argv(&["cat"])),
+            nowhere.join("state.toml"),
+            100,
+        )
+    };
+    t.config = nowhere.join("terminal.toml");
+    t.start(repriseapp::Waker::noop());
+    t
+}
+
+#[test]
+fn a_terminal_opens_in_its_working_directory_and_reopens_in_its_tab_s_folder() {
+    let t = terminal_in("/usr");
+    until("the first tab is in /usr", || {
+        t.reopen(MAIN).as_deref() == Some("--working-directory=/usr")
+    });
+    let here = std::env::current_dir().unwrap();
+    let t = terminal_in(NOWHERE);
+    let want = format!("--working-directory={}", here.display());
+    until("a folder gone opens the inherited one", || {
+        t.reopen(MAIN).as_deref() == Some(want.as_str())
+    });
+}
+
 fn test_ctx() -> Ctx {
     Ctx {
         theme: Theme::default(),

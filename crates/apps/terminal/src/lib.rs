@@ -1,4 +1,6 @@
-//! Terminal: `reprise-terminal [-e prog args...]`, a tabbed terminal window in the inherited cwd.
+//! Terminal: `reprise-terminal [--working-directory=DIR] [-e prog args...]`, a tabbed terminal
+//! window in DIR, else the inherited cwd. Session restore starts it again with its open tab's
+//! folder.
 //! With the tabs in the caption each tab is a window of its own; the program ends with its last
 //! window.
 
@@ -155,6 +157,8 @@ impl Pane {
 struct Terminal {
     settings: Settings,
     cmd: Option<Vec<OsString>>,
+    /// The folder the first tab starts in.
+    dir: Option<PathBuf>,
     waker: Option<repriseapp::Waker>,
     font: TextRenderer,
     /// The font size at 100% text, zoomed, px.
@@ -196,6 +200,16 @@ fn command(args: impl Iterator<Item = OsString>) -> Option<Vec<OsString>> {
     let mut args = args.skip_while(|a| a != "-e");
     args.next()?;
     Some(args.collect()).filter(|c: &Vec<OsString>| !c.is_empty())
+}
+
+const WORKING_DIRECTORY: &str = "--working-directory=";
+
+/// The folder `--working-directory=` names before any `-e`.
+fn working_directory(args: &[OsString]) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = (args.iter().take_while(|a| *a != "-e"))
+        .find_map(|a| a.as_bytes().strip_prefix(WORKING_DIRECTORY.as_bytes()))?;
+    Some(PathBuf::from(std::ffi::OsStr::from_bytes(dir))).filter(|d| !d.as_os_str().is_empty())
 }
 
 fn load_font(s: &Settings) -> TextRenderer {
@@ -262,9 +276,12 @@ fn interface(theme: &Theme) -> Interface {
 }
 
 impl Terminal {
-    fn new(settings: Settings, cmd: Option<Vec<OsString>>) -> Terminal {
+    fn new(settings: Settings, cmd: Option<Vec<OsString>>, dir: Option<PathBuf>) -> Terminal {
         let text_size = repriseapp::start_text_size();
-        Terminal::with_state(settings, cmd, settings::state_path(), text_size)
+        Terminal {
+            dir,
+            ..Terminal::with_state(settings, cmd, settings::state_path(), text_size)
+        }
     }
 
     fn with_state(
@@ -281,6 +298,7 @@ impl Terminal {
         Terminal {
             settings,
             cmd,
+            dir: None,
             waker: None,
             font,
             px,
@@ -1118,7 +1136,8 @@ impl App for Terminal {
             argv: self.cmd.take().or(shell),
             name: None,
         };
-        self.spawn_tab(&launch, None);
+        let dir = self.dir.take().and_then(cwd::folder);
+        self.spawn_tab(&launch, dir);
         repriseapp::Start::Continue
     }
 
@@ -1175,6 +1194,12 @@ impl repriseapp::Extended for Terminal {
 
     fn tab_with(&self, win: WinId) -> Option<WinId> {
         self.pane(win).and_then(|p| p.leader)
+    }
+
+    /// The folder the window's open tab is in.
+    fn reopen(&self, win: WinId) -> Option<String> {
+        let dir = self.pane(win)?.tabs.current()?.dir()?;
+        Some(format!("{WORKING_DIRECTORY}{}", dir.to_str()?))
     }
 
     fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
@@ -1409,10 +1434,11 @@ fn mtime(path: &std::path::Path) -> Option<std::time::SystemTime> {
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let settings = settings::load(&settings::path());
+    let dir = working_directory(&args);
     let cmd = command(args.into_iter());
     let running = tr!("logout-running");
     reprisebus::inhibit::on_query_end(move || tab::any_busy().then(|| running.clone()));
-    repriseapp::run(Box::new(Terminal::new(settings, cmd))).unwrap_or_else(|e| e.exit());
+    repriseapp::run(Box::new(Terminal::new(settings, cmd, dir))).unwrap_or_else(|e| e.exit());
 }
 
 #[cfg(test)]

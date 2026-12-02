@@ -249,6 +249,12 @@ impl Tab {
         cwd::start_dir(self.osc7.lock().unwrap().clone(), self.pid)
     }
 
+    /// Its shell's directory, read without touching the file system it is on; None once the
+    /// shell has ended.
+    pub fn dir(&self) -> Option<PathBuf> {
+        self.exit.is_none().then(|| cwd::cwd_of(self.pid)).flatten()
+    }
+
     /// Whether a program other than the shell holds the foreground, so closing asks first.
     pub fn busy(&self) -> bool {
         self.exit.is_none() && cwd::needs_confirm(cwd::fg_pgrp(self.pid), self.pid)

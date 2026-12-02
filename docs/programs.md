@@ -72,7 +72,7 @@ Browse every glyph in any installed font, filter by Unicode block, search by nam
 
 ## Terminal
 
-`reprise-terminal` is a tabbed terminal (`TERM=xterm-256color`, `COLORTERM=truecolor`). Pass `-e program args...` to run a command directly.
+`reprise-terminal` is a tabbed terminal (`TERM=xterm-256color`, `COLORTERM=truecolor`). Pass `-e program args...` to run a command directly, and `--working-directory=DIR` to open in DIR.
 
 Click `+` for a shell in the current directory, or its arrow for profiles and `~/.ssh/config` hosts. Drag tabs to reorder, middle-click to close, or set `Options > General > Tabs (new windows)` to `In the title bar` for Reprise window tab groups.
 
