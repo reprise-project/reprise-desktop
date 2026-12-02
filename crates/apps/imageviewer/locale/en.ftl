@@ -103,4 +103,3 @@ background-failed =
     The picture could not be set as the desktop background.
 
     { $error }
-path-not-utf8 = The picture's path is not UTF-8.

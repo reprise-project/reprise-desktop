@@ -5264,7 +5264,6 @@ dependencies = [
  "reprisefs",
  "reprisekit",
  "tempfile",
- "toml_edit",
 ]
 
 [[package]]

@@ -279,18 +279,39 @@ impl Explorer {
         !it.is_dir && !launcher && !script && prints && self.selected_local().is_some()
     }
 
-    /// Whether item `i` offers Edit: a local document of a type with an editor
-    /// ([`reprisefs::props::verbs`]).
+    /// Whether item `i` offers Edit: a local file [`editor_of`] has an editor for.
     pub(crate) fn offers_edit(&self, i: usize) -> bool {
+        self.items.get(i).and_then(editor_of).is_some() && self.selected_local().is_some()
+    }
+
+    /// Whether item `i` offers Set as Desktop Background: the one local picture picked, of a
+    /// type the desktop shows.
+    pub(crate) fn offers_background(&self, i: usize) -> bool {
         let Some(it) = self.items.get(i) else {
             return false;
         };
-        let (_, edits) = reprisefs::props::verbs(it.mime.as_deref(), false);
         !it.is_dir
             && it.shortcut.is_none()
-            && it.program.is_none()
-            && edits
+            && self.sv.selection.len() == 1
+            && reprisefs::pictures::is_picture(&it.path)
             && self.selected_local().is_some()
+    }
+
+    /// Set as Desktop Background on the picked picture, as Image Viewer's command runs it; a box
+    /// tells why it failed.
+    pub(crate) fn set_background(&mut self, ctx: &mut Ctx) -> Reply {
+        let picked = self.selected_local().filter(|items| items.len() == 1);
+        let Some(path) = picked.map(|items| items[0].path.clone()) else {
+            return Reply::none();
+        };
+        match repriseconf::wallpaper::set_background(&repriseconf::config_path(), &path) {
+            Ok(()) => Reply::none(),
+            Err(e) => {
+                log::warn!("set {} as the background: {e}", path.display());
+                let text = tr!("background-failed", error = e);
+                self.message_box(&tr!("background-failed-title"), text, ctx)
+            }
+        }
     }
 
     /// Whether item `i` is an application launcher Allow Launching applies to, as its listing read.
@@ -1840,19 +1861,42 @@ impl Explorer {
         }
     }
 
-    /// Edit: the selected files, folders left out, open in the text editor, the default program
-    /// for plain text; with none set, the first file's Open With chooser asks for one.
+    /// Edit: each selected file open in its editor ([`editor_of`]), the rest left out: a
+    /// picture Paint saves in Paint, a text file in the text editor, the default program for
+    /// plain text; with none set, the first text file's Open With chooser asks for one.
     pub(crate) fn edit_selected(&mut self, ctx: &mut Ctx) -> Reply {
         let Some(items) = self.selected_local() else {
             return Reply::none();
         };
-        let paths: Vec<PathBuf> = (items.iter())
-            .filter(|it| !it.is_dir)
-            .map(|it| it.path.clone())
-            .collect();
-        if paths.is_empty() {
-            return Reply::none();
+        let (mut pictures, mut paths) = (Vec::new(), Vec::new());
+        for it in items {
+            match editor_of(it) {
+                Some(Editor::Paint) => pictures.push(it.path.clone()),
+                Some(Editor::Text) => paths.push(it.path.clone()),
+                None => {}
+            }
         }
+        let in_paint = match pictures.is_empty() {
+            true => Reply::none(),
+            false => Reply {
+                spawn: pictures
+                    .iter()
+                    .map(|p| reprisefs::program::paint_argv(p))
+                    .collect(),
+                spawn_app: Some(reprisefs::apps::AppId::from_static("reprise-paint")),
+                ..Reply::none()
+            },
+        };
+        let in_editor = match paths.is_empty() {
+            true => Reply::none(),
+            false => self.edit_texts(paths, ctx),
+        };
+        in_paint.and(in_editor)
+    }
+
+    /// The text files at `paths` in the text editor; with none set, the first one's Open With
+    /// chooser asks for one.
+    fn edit_texts(&mut self, paths: Vec<PathBuf>, ctx: &mut Ctx) -> Reply {
         let Some(app) = reprisefs::props::default_app_entry("text/plain", &self.app_index).cloned()
         else {
             return self.choose_program_for(&paths[0], None, ctx);
@@ -2311,4 +2355,24 @@ fn question_icon(ctx: &mut Ctx, is_dir: bool) -> IconSlot {
         &["text-x-generic"]
     };
     IconSlot::chrome(&mut ctx.icons, names, 32)
+}
+
+/// Where Edit opens a file.
+enum Editor {
+    Paint,
+    Text,
+}
+
+/// Edit's program for `it`: Paint for a picture of a type Paint saves, the text editor for a
+/// type with an editor ([`reprisefs::props::verbs`]); none for a folder, shortcut, program or
+/// any other file.
+fn editor_of(it: &reprisefs::listing::Item) -> Option<Editor> {
+    if it.is_dir || it.shortcut.is_some() || it.program.is_some() {
+        return None;
+    }
+    if repriseapp::saveas::still_of(&it.path, repriseapp::saveas::DEFAULT_QUALITY).is_some() {
+        return Some(Editor::Paint);
+    }
+    let (_, edits) = reprisefs::props::verbs(it.mime.as_deref(), false);
+    edits.then_some(Editor::Text)
 }

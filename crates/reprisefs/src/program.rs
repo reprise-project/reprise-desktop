@@ -428,6 +428,11 @@ pub fn notepad_argv(path: &Path) -> Vec<OsString> {
     vec!["reprise-notepad".into(), path.into()]
 }
 
+/// The argument vector that opens the picture at `path` in Paint.
+pub fn paint_argv(path: &Path) -> Vec<OsString> {
+    vec!["reprise-paint".into(), path.into()]
+}
+
 /// The argument vector that runs the program at `path`, which must be absolute: a bare name
 /// would be looked up on `PATH`. A binary, and a script `open` runs bare, is its own path. A
 /// script `open` puts in `terminal` (the `terminal` key) runs there, which `end` keeps open

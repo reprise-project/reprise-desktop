@@ -641,6 +641,7 @@ pub mod recording;
 pub mod remote;
 pub mod search;
 pub mod statefile;
+pub mod wallpaper;
 pub mod welcome;
 
 pub mod system_icons {

@@ -19,8 +19,10 @@ pub enum Command {
     ChooseProgram,
     /// The selected files on the default printer ([`crate::print::print`]).
     Print,
-    /// The selected files in the text editor.
+    /// The selected files in their editor: Paint for a picture it saves, else the text editor.
     Edit,
+    /// Set as Desktop Background on the selected picture.
+    SetBackground,
     Explore,
     /// The terminal in the selected folder, or in the place shown (`OpenTerminalHere`).
     OpenTerminal,
@@ -640,6 +642,7 @@ impl Explorer {
             Command::ChooseProgram => self.choose_program(ctx),
             Command::Print => self.print_selected(ctx),
             Command::Edit => self.edit_selected(ctx),
+            Command::SetBackground => self.set_background(ctx),
             Command::Undo => self.undo_last(ctx),
             Command::Redo => self.redo_last(ctx),
             Command::Properties => self.properties(ctx),
