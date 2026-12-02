@@ -23,6 +23,10 @@
 //!   [`WHOLE_LINES`] lines.
 //! - **Clear All**: a 75x23 push button 8 px under the list, greyed with
 //!   nothing to clear.
+//! - **Keys**: Tab and Shift+Tab walk the check box, the list and Clear All
+//!   (skipped while greyed); the list holds the keyboard as the panel opens.
+//!   Space flips the check box, Enter or Space presses Clear All, and a
+//!   group's Clear is Delete on its header.
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -35,7 +39,7 @@ use crate::controls::infotip;
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::RowBar;
 use crate::flyout;
-use crate::look::widgets::{draw_button, draw_checkbox, draw_disabled_label};
+use crate::look::widgets::{draw_button, draw_checkbox, draw_disabled_label, draw_focus_ring};
 use crate::pointer::{Interaction, Pointer};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer, wrap_capped};
@@ -133,6 +137,16 @@ pub struct History {
     page: usize,
     /// The selected notification's tip as last drawn, logical px: a click on it lands on its row.
     tip: Cell<Option<Rect>>,
+    focus: Stop,
+}
+
+/// The parts Tab walks, in order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Stop {
+    Dnd,
+    #[default]
+    List,
+    Clear,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -262,6 +276,10 @@ pub enum Key {
     /// The Menu key: the selected notification's actions menu, or on a header its program's.
     Menu,
     Escape,
+    Tab {
+        back: bool,
+    },
+    Space,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -297,6 +315,7 @@ impl History {
             max_width: None,
             page: ROWS as usize,
             tip: Cell::new(None),
+            focus: Stop::List,
         }
     }
 
@@ -328,6 +347,9 @@ impl History {
     pub fn set_entries(&mut self, entries: Vec<Entry>) {
         self.entries = entries;
         self.rebuild();
+        if self.list.rows.is_empty() {
+            self.focus = Stop::List;
+        }
     }
 
     fn rebuild(&mut self) {
@@ -512,7 +534,37 @@ impl History {
         self.list.select(row, self.page);
     }
 
+    /// The part with the keyboard: Clear All gives it to the list when it fires or greys.
+    pub fn focus(&self) -> Stop {
+        self.focus
+    }
+
+    fn tab(&mut self, back: bool) -> Event {
+        let stops: &[Stop] = match self.list.rows.is_empty() {
+            true => &[Stop::Dnd, Stop::List],
+            false => &[Stop::Dnd, Stop::List, Stop::Clear],
+        };
+        let at = stops.iter().position(|&s| s == self.focus()).unwrap_or(1);
+        let n = stops.len();
+        self.focus = stops[if back { (at + n - 1) % n } else { (at + 1) % n }];
+        Event::Redraw
+    }
+
     pub fn key(&mut self, key: Key) -> Event {
+        match (key, self.focus()) {
+            (Key::Escape, _) => return Event::Close,
+            (Key::Tab { back }, _) => return self.tab(back),
+            (Key::Space, Stop::Dnd) => {
+                self.dnd = !self.dnd;
+                return Event::Dnd;
+            }
+            (Key::Space | Key::Enter, Stop::Clear) => {
+                self.focus = Stop::List;
+                return Event::Clear;
+            }
+            (_, Stop::Dnd | Stop::Clear) | (Key::Space, Stop::List) => return Event::None,
+            (_, Stop::List) => {}
+        }
         let page = self.page as i64;
         let step = match key {
             Key::Up => -1,
@@ -521,13 +573,13 @@ impl History {
             Key::PageDown => page,
             Key::Home => i64::MIN / 2,
             Key::End => i64::MAX / 2,
-            Key::Escape => return Event::Close,
             Key::Enter | Key::Left | Key::Right | Key::Delete | Key::Menu => {
                 let Some(i) = self.list.selected else {
                     return Event::None;
                 };
                 return self.act(i, key);
             }
+            Key::Escape | Key::Tab { .. } | Key::Space => return Event::None,
         };
         if self.list.step(step, self.page) {
             Event::Redraw
@@ -557,6 +609,12 @@ impl History {
     /// Clear only hold down here; they act on a release over them
     /// (`release`). A press on a header folds or opens its group.
     pub fn press(&mut self, hit: Hit) -> Event {
+        match hit {
+            Hit::Dnd => self.focus = Stop::Dnd,
+            Hit::Clear if !self.list.rows.is_empty() => self.focus = Stop::Clear,
+            Hit::List(_) | Hit::GroupClear(_) => self.focus = Stop::List,
+            _ => {}
+        }
         match hit {
             Hit::Dnd => self.hold(Held::Dnd),
             Hit::Clear if !self.list.rows.is_empty() => self.hold(Held::Clear),
@@ -634,7 +692,10 @@ impl History {
                 self.dnd = !self.dnd;
                 Event::Dnd
             }
-            Some(Held::Clear) => Event::Clear,
+            Some(Held::Clear) => {
+                self.focus = Stop::List;
+                Event::Clear
+            }
             Some(Held::GroupClear(i)) => match self.meta.get(i) {
                 Some(Meta::Header { key, .. }) => Event::ClearGroup(key.clone()),
                 _ => Event::Redraw,
@@ -667,6 +728,18 @@ impl History {
     /// Row `i`'s rect while it is scrolled into view.
     pub fn row_rect(&self, i: usize, cm: &ControlMetrics) -> Option<Rect> {
         grouplist::row_rect(&self.list, &self.list_layout(cm), i)
+    }
+
+    /// Where the Menu key opens the selected row's menu, panel px: under its label's left end.
+    pub fn menu_point(&self, cm: &ControlMetrics) -> Option<(i32, i32)> {
+        let icons: Vec<Option<&Canvas>> = self.icons.iter().map(|i| i.as_deref()).collect();
+        let label = grouplist::label_rect(
+            &self.list,
+            &self.list_layout(cm),
+            &icons,
+            self.list.selected?,
+        )?;
+        Some((label.x, label.bottom()))
     }
 }
 
@@ -758,10 +831,11 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
     );
     let dnd = h.pointer.of(Held::Dnd);
     draw_checkbox(&mut c, p, lay.check.scaled(s), h.dnd, dnd);
+    let label = lay.label.scaled(s);
     draw_label(
         &mut c,
         text,
-        lay.label.scaled(s),
+        label,
         &dnd_label(h),
         false,
         cs.button_text,
@@ -769,9 +843,22 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
         px,
         s,
     );
+    if h.focus() == Stop::Dnd {
+        let w = (text.measure(&dnd_label(h), false, px) + 4 * s).min(label.width + s);
+        draw_focus_ring(
+            &mut c,
+            p,
+            Rect::new(label.x - s, label.y, w, label.height),
+            cs.button_text,
+        );
+    }
     let ll = h.list_layout(&cm);
     let icons: Vec<Option<&Canvas>> = h.icons.iter().map(|i| i.as_deref()).collect();
-    grouplist::draw(&mut c, text, p, &h.list, &ll, &icons, Shown::Focused, px);
+    let shown = match h.focus() {
+        Stop::List => Shown::Focused,
+        _ => Shown::Away,
+    };
+    grouplist::draw(&mut c, text, p, &h.list, &ll, &icons, shown, px);
     for (i, m) in h.meta.iter().enumerate() {
         let Some(row) = grouplist::row_rect(&h.list, &ll, i) else {
             continue;
@@ -838,7 +925,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
         false,
         Interaction::pressed_if(h.pointer.of(Held::Clear) == Interaction::Pressed && enabled),
         enabled,
-        false,
+        h.focus() == Stop::Clear,
         px,
     );
     flyout::shadowed(theme, c)
@@ -896,7 +983,8 @@ fn draw_whole(
 }
 
 /// The panel's `access` part: headers hold their Clear, notifications carry their time. Returns
-/// the focused node: the selected row, else the list.
+/// the focused node: the check box or Clear All when Tab put the keyboard there, else the
+/// selected row, else the list.
 pub fn access(
     h: &History,
     cm: &ControlMetrics,
@@ -918,7 +1006,7 @@ pub fn access(
         Toggled::from(h.dnd),
         true,
     );
-    tree.push(parent, "dnd", dnd);
+    let dnd = tree.push(parent, "dnd", dnd);
     let ll = h.list_layout(cm);
     let mut focus = grouplist::access(&h.list, &ll, tree, parent, "list");
     let list = crate::access::Tree::id_of(parent, "list");
@@ -977,12 +1065,16 @@ pub fn access(
         focus = list;
     }
     let enabled = !h.list.rows.is_empty();
-    tree.push(
+    let clear = tree.push(
         parent,
         "clear",
         access::button(lay.clear, &clear_label(), enabled, false),
     );
-    focus
+    match h.focus() {
+        Stop::Dnd => dnd,
+        Stop::Clear => clear,
+        Stop::List => focus,
+    }
 }
 
 /// Four notifications from three programs, the older Mail one replied, Updates' with a body,
@@ -1167,6 +1259,95 @@ mod tests {
                 "reprise built in 3m 12s with a failing test\nSee the log for the test's output., 4:20 PM"
             )
         );
+    }
+
+    #[test]
+    fn tab_walks_the_check_box_the_list_and_clear_all_and_skips_a_greyed_clear_all() {
+        let mut h = sample();
+        h.dnd = false;
+        assert_eq!(
+            h.focus(),
+            Stop::List,
+            "the list has the keyboard as it opens"
+        );
+        let tab = |h: &mut History, back| {
+            h.key(Key::Tab { back });
+            h.focus()
+        };
+        assert_eq!(tab(&mut h, false), Stop::Clear);
+        assert_eq!(tab(&mut h, false), Stop::Dnd);
+        assert_eq!(tab(&mut h, false), Stop::List);
+        assert_eq!(tab(&mut h, true), Stop::Dnd);
+        assert_eq!(h.key(Key::Down), Event::None, "arrows stay off the list");
+        assert_eq!(h.key(Key::Space), Event::Dnd);
+        assert!(h.dnd);
+        assert_eq!(tab(&mut h, true), Stop::Clear);
+        assert_eq!(h.key(Key::Space), Event::Clear);
+        assert_eq!(
+            h.focus(),
+            Stop::List,
+            "Clear All gives the keyboard back as it fires"
+        );
+        assert_eq!(tab(&mut h, false), Stop::Clear);
+        let kept = h.entries.clone();
+        h.set_entries(Vec::new());
+        assert_eq!(
+            h.focus(),
+            Stop::List,
+            "a greyed Clear All gives the keyboard back"
+        );
+        h.set_entries(kept);
+        assert_eq!(
+            h.focus(),
+            Stop::List,
+            "a new notification leaves the keyboard on the list"
+        );
+        h.set_entries(Vec::new());
+        assert_eq!(tab(&mut h, false), Stop::Dnd);
+        assert_eq!(tab(&mut h, true), Stop::List);
+    }
+
+    #[test]
+    fn the_reader_follows_tab_onto_the_check_box_and_clear_all() {
+        let cm = Theme::default().controls();
+        let focused = |h: &History| {
+            let mut tree = crate::access::Tree::window("", (W, 400));
+            let focus = access(h, &cm, &mut tree, crate::access::ROOT);
+            tree.get(focus)
+                .map(|n| (n.role(), n.label().map(str::to_string)))
+        };
+        let mut h = sample();
+        h.key(Key::Tab { back: true });
+        let (role, _) = focused(&h).expect("a node");
+        assert_eq!(role, crate::access::accesskit::Role::CheckBox);
+        h.key(Key::Tab { back: true });
+        assert_eq!(
+            focused(&h),
+            Some((crate::access::accesskit::Role::Button, Some(clear_label())))
+        );
+    }
+
+    /// The focus boxes on the check box and on Clear All in every look at scale 1 and 2.
+    #[test]
+    fn the_check_box_and_clear_all_focus_boxes_pin_in_every_look_at_scale_1_and_2() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for scale in [1, 2] {
+                let theme = crate::interfaces::theme_for(look).scaled(scale);
+                let text = TextRenderer::load(&theme.fonts);
+                let mut h = sample();
+                let list = crate::pins::fnv(&draw(&theme, &text, &h));
+                for (name, back) in [("dnd", true), ("clear", true)] {
+                    h.key(Key::Tab { back });
+                    let c = draw(&theme, &text, &h);
+                    assert_ne!(crate::pins::fnv(&c), list, "{look:?}@{scale} {name}");
+                    got.push((format!("{look:?}@{scale} {name}"), crate::pins::fnv(&c)));
+                }
+            }
+        }
+        crate::pins::check("notify_history_focus", &got);
     }
 
     /// The long notice's tip in every look at scale 1 and 2.
