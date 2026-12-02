@@ -371,6 +371,32 @@ fn two_windows_of_one_program_naming_nothing_each_come_back_on_their_desktop_in_
 }
 
 #[test]
+fn a_snapped_window_maximized_at_the_end_comes_back_maximized() {
+    let (mut h, mut c) = desk();
+    let left = foot(&mut h, &mut c, "left");
+    let right = foot(&mut h, &mut c, "right");
+    let out = h.state.scene.outputs()[0].clone();
+    h.state.apply_layout(&out, halves(), false, left, 0);
+    h.state.apply_layout(&out, halves(), false, right, 1);
+    h.state.set_maximized(left, true);
+    h.roundtrip(&mut c);
+    let s = saved(&mut h);
+    let members: Vec<&str> = (s.2.iter().flat_map(|g| &g.members))
+        .map(|m| m.title.as_str())
+        .collect();
+    assert_eq!(
+        members,
+        ["right"],
+        "the maximized window left the snap group"
+    );
+    let (mut h, mut c) = restoring(s);
+    let left = foot(&mut h, &mut c, "left");
+    h.roundtrip(&mut c);
+    assert!(h.state.win(left).unwrap().maximized);
+    assert!(h.state.wm.snap.group_of(left).is_none());
+}
+
+#[test]
 fn a_maximized_window_on_the_second_output_and_desktop_comes_back_there() {
     let two = |h: &mut Harness| {
         h.output("DP-2", 1440, 900);

@@ -1068,10 +1068,11 @@ impl State {
 
 impl State {
     /// Snapped window `m` as the session keeps it in its snap group: mapped, placeable, in no
-    /// tab group.
+    /// tab group, neither maximized nor full screen.
     fn snap_kept(&self, m: WindowId) -> Option<&Window> {
         let win = self.win(m).filter(|x| x.mapped && x.placeable())?;
-        self.tabs.groups.group_of(m).is_none().then_some(win)
+        let grouped = self.tabs.groups.group_of(m).is_some();
+        (!grouped && !win.maximized && !win.fullscreen).then_some(win)
     }
 
     /// The windows `snap_arrangements` keeps.
@@ -1083,7 +1084,7 @@ impl State {
     }
 
     /// The snap groups to keep for the next login, by monitor id; windows in a tab group are
-    /// left to the tab group's own restore.
+    /// left to the tab group's own restore, and a maximized or full-screen member comes back so.
     pub(crate) fn snap_arrangements(&self) -> Vec<crate::sessionsnap::SavedSnap> {
         let monitors = self.monitors();
         let monitor = |name: &str| {

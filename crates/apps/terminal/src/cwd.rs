@@ -84,6 +84,11 @@ pub fn start_dir(reported: Option<PathBuf>, pid: u32) -> Option<PathBuf> {
     found.unwrap_or_else(|| std::env::var_os("HOME").map(PathBuf::from))
 }
 
+/// `dir` when it is a folder; None when it is not or its stat takes past [`CHECK_WAIT`].
+pub fn folder(dir: PathBuf) -> Option<PathBuf> {
+    within(CHECK_WAIT, move || dir.is_dir().then_some(dir)).flatten()
+}
+
 /// `f`'s result from a thread of its own, or None once `wait` passes; the thread is left behind.
 fn within<T: Send + 'static>(wait: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (tx, rx) = std::sync::mpsc::channel();
