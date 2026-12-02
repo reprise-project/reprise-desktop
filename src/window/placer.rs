@@ -20,7 +20,7 @@ const RESTORES: usize = 3;
 struct Plan {
     frame: Rect,
     area: Rect,
-    room: Rect,
+    bounds: way::Bounds,
     /// The user's place, translated; for a lodged frame, centred on the output it is lodged on.
     base: (i32, i32),
     lodged: bool,
@@ -28,12 +28,9 @@ struct Plan {
     spot: bool,
     /// It lands off where it started, so it is spaced from other windows along these axes.
     displaced: Option<(bool, bool)>,
-    /// Its room changed since it was last laid out, so the frame may be cut.
-    cut: bool,
-    /// The frame's chrome, and the client size it has or was last asked for.
+    /// The frame's chrome.
     chrome: (i32, i32),
-    pending: (i32, i32),
-    /// The client size to ask for, when it differs from `pending`.
+    /// The client size to ask for, when it differs from the one it has or was last asked for.
     ask: Option<(i32, i32)>,
 }
 
@@ -295,23 +292,14 @@ impl State {
     }
 
     /// Step `plan`'s displaced frame clear of the caption-button points in `held`
-    /// ([`way::spaced`]), cutting it only where the plan may cut and the client's limits allow.
+    /// ([`way::spaced`]); it moves whole, so spacing asks no size.
     fn space(&self, w: WindowId, plan: &mut Plan, held: &[(i32, i32)]) {
         let (Some(win), Some(axes)) = (self.win(w), plan.displaced) else {
             return;
         };
         let step = self.config.theme.metrics.cascade_step;
-        let (chrome, limits, cut) = (plan.chrome, win.size_limits(), plan.cut);
-        let fits = |s: (i32, i32)| {
-            let client = (s.0 - chrome.0, s.1 - chrome.1);
-            cut && crate::snap::commit_size(client, limits) == client
-        };
         let buttons = |r| self.buttons(win, r);
-        let spot = way::spaced(plan.frame, axes, plan.room, step, held, buttons, fits);
-        if (spot.width, spot.height) != (plan.frame.width, plan.frame.height) {
-            let client = (spot.width - chrome.0, spot.height - chrome.1);
-            plan.ask = (client != plan.pending).then_some(client);
-        }
+        let spot = way::spaced(plan.frame, axes, &plan.bounds, step, held, buttons);
         plan.spot |= spot != plan.frame;
         plan.frame = spot;
     }
@@ -388,9 +376,16 @@ impl State {
                 on.area.y + (on.area.height - size.1) / 2,
             ),
         };
-        let kept = way.spot.filter(|_| same_room);
+        // A spot is kept at the size it was put at; a lodged frame resized since is held from
+        // it, a home frame starts again from the user's place.
+        let fresh = way.put.is_some_and(|(p, _)| (p.width, p.height) == size);
+        let kept = way.spot.filter(|_| same_room && (fresh || home.is_none()));
         let start = kept.unwrap_or(base);
-        let mut at = way::held(start, size, room);
+        // Spacing may have left it past the room's left or bottom edge.
+        let mut at = match kept.is_some() && fresh {
+            true => start,
+            false => way::held(start, size, room),
+        };
         let on_screen = |p: (i32, i32)| now.iter().any(|l| l.b.contains(p.0, p.1));
         let frame = |at: (i32, i32), size: (i32, i32)| Rect::new(at.0, at.1, size.0, size.1);
         if home.is_some() && way.reach && !on_screen(self.buttons(win, frame(at, size))) {
@@ -402,17 +397,23 @@ impl State {
         let displaced = Some((at.0 != start.0, at.1 != start.1))
             .filter(|a| a.0 || a.1)
             .or((lodged && kept.is_none()).then_some((true, true)));
+        let f = frame(at, size);
+        let left_taken = (now.iter())
+            .filter(|l| l.screen != on.screen)
+            .any(|l| l.b.x < room.x && l.b.y < f.bottom() && l.b.bottom() > f.y);
         Some(Plan {
-            frame: frame(at, size),
+            frame: f,
             area: on.area,
-            room,
+            bounds: way::Bounds {
+                room,
+                output: on.b,
+                left_taken,
+            },
             base,
             lodged,
             spot: kept.is_some(),
             displaced,
-            cut,
             chrome,
-            pending,
             ask,
         })
     }

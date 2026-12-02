@@ -12,9 +12,9 @@
 //! - Only a change of the room a frame was laid out in (its work area, or its frame's chrome)
 //!   cuts it to the room, and gives the size back once there is room, at the text size it was
 //!   taken at. A window displaced onto a spot another's caption buttons hold steps a cascade step
-//!   away from the room edges it meets.
-//! - A frame lodged or stepped clear keeps that spot while its room stays, so a pass over an
-//!   unchanged layout leaves every window as it is.
+//!   at a time until they are clear, moved whole and never cut ([`spaced`]).
+//! - A frame lodged or stepped clear keeps that spot while its room and its size stay, so a pass
+//!   over an unchanged layout leaves every window as it is.
 //!
 //! Restore rects (`saved`, `saved_fullscreen`, `snapped`) follow the same rule without spacing.
 //! The way goes once the window is back at the user's place and size, or the user moves or
@@ -177,77 +177,95 @@ pub fn fitted(size: (i32, i32), room: Rect, cut: bool) -> (i32, i32) {
     }
 }
 
+/// Where spacing may move a frame.
+#[derive(Clone, Copy, Debug)]
+pub struct Bounds {
+    /// The room the frame was held in: its caption buttons stay inside.
+    pub room: Rect,
+    /// The box of the output it is placed on: its centre stays inside.
+    pub output: Rect,
+    /// Another output lies past the room's left edge at the frame's rows: steps go down before
+    /// they take the frame further past that edge.
+    pub left_taken: bool,
+}
+
 /// `frame` stepped by cascade `step` along `axes` until its caption-button point (`buttons`)
 /// lies a step or more from each of `held`, in runs of ten that start a step further on; `frame`
-/// itself when no spot is free. Each axis steps away from the room edge the frame meets, moving
-/// it whole while the room allows; a step that has to cut it is taken only when `fits` takes the
-/// cut size, and never below half.
+/// itself when no spot is free. The frame moves whole, right or down while it stays in the room,
+/// else left or up. A spot inside the room comes first; then one further past its bottom, and
+/// past its left edge unless `left_taken`; then one a step straight down; then, with
+/// `left_taken`, one past the left edge. A step never takes the frame past the room's right or
+/// top edge, its buttons out of the room or its centre off the output.
 pub fn spaced(
     frame: Rect,
     axes: (bool, bool),
-    room: Rect,
+    bounds: &Bounds,
     step: i32,
     held: &[(i32, i32)],
     buttons: impl Fn(Rect) -> (i32, i32),
-    fits: impl Fn((i32, i32)) -> bool,
 ) -> Rect {
     let free = |r: Rect| {
         let (bx, by) = buttons(r);
         held.iter()
             .all(|&(x, y)| (x - bx).abs() >= step || (y - by).abs() >= step)
     };
-    if step <= 0 || free(frame) {
+    if step <= 0 || axes == (false, false) || free(frame) {
         return frame;
     }
-    for k in 1..60 {
-        let (dx, dy) = match axes {
-            (true, true) => (k % 10 + k / 10, k % 10),
-            (true, false) => (k, 0),
-            (false, true) => (0, k),
-            (false, false) => return frame,
-        };
-        let x = match dx {
-            0 => Some((frame.x, frame.width)),
-            d => step_x(frame.x, frame.width, room, d * step),
-        };
-        let y = match dy {
-            0 => Some((frame.y, frame.height)),
-            d => step_y(frame.y, frame.height, room, d * step),
-        };
-        let (Some((x, w)), Some((y, h))) = (x, y) else {
-            continue;
-        };
-        if 2 * w < frame.width || 2 * h < frame.height {
-            continue;
+    let Bounds {
+        room,
+        output,
+        left_taken,
+    } = *bounds;
+    let inside = |r: Rect| {
+        let (bx, by) = buttons(r);
+        room.contains(bx, by) && output.contains(r.x + r.width / 2, r.y + r.height / 2)
+    };
+    // (axes, may it go further past the room's left edge, past its bottom edge)
+    let mut runs = vec![(axes, false, false), (axes, !left_taken, true)];
+    if axes.0 {
+        runs.push(((false, true), false, true));
+        if left_taken {
+            runs.push((axes, true, true));
         }
-        if (w, h) != (frame.width, frame.height) && !fits((w, h)) {
-            continue;
-        }
-        let r = Rect::new(x, y, w, h);
-        if free(r) {
-            return r;
+    }
+    for (axes, past_left, past_bottom) in runs {
+        for k in 1..60 {
+            let (dx, dy) = match axes {
+                (true, true) => (k % 10 + k / 10, k % 10),
+                (true, false) => (k, 0),
+                _ => (0, k),
+            };
+            let x = step_x(frame.x, frame.width, room, dx * step);
+            let y = step_y(frame.y, frame.height, room, dy * step);
+            let r = Rect::new(x, y, frame.width, frame.height);
+            if (!past_left && x < frame.x.min(room.x))
+                || (!past_bottom && r.bottom() > frame.bottom().max(room.bottom()))
+            {
+                continue;
+            }
+            if inside(r) && free(r) {
+                return r;
+            }
         }
     }
     frame
 }
 
-/// The span `x..x + w` with its right end (the caption buttons) moved `d` away from the room edge
-/// it meets: left, cut where it would leave the room, else right while it fits.
-fn step_x(x: i32, w: i32, room: Rect, d: i32) -> Option<(i32, i32)> {
-    if x + w < room.right() {
-        return (x + w + d <= room.right()).then_some((x + d, w));
+/// The span `x..x + w` moved `d`: right while it stays in the room, else left.
+fn step_x(x: i32, w: i32, room: Rect, d: i32) -> i32 {
+    match x + w + d <= room.right() {
+        true => x + d,
+        false => x - d,
     }
-    let right = x + w - d;
-    let left = (x - d).max(room.x);
-    Some((left, right - left))
 }
 
-/// The span `y..y + h` with its top (the caption buttons) moved `d`: up when it meets the room's
-/// bottom with space above, else down, cut at the room's bottom.
-fn step_y(y: i32, h: i32, room: Rect, d: i32) -> Option<(i32, i32)> {
-    if y + h >= room.bottom() && y > room.y {
-        return (y - d >= room.y).then_some((y - d, h));
+/// The span `y..y + h` moved `d`: down while it stays in the room, else up while it does, else
+/// down.
+fn step_y(y: i32, h: i32, room: Rect, d: i32) -> i32 {
+    if y + h + d > room.bottom() && y - d >= room.y {
+        y - d
+    } else {
+        y + d
     }
-    let top = y + d;
-    Some((top, h.min(room.bottom() - top)))
 }
