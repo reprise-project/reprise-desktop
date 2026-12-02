@@ -1,7 +1,8 @@
 use super::item::{Pixmaps, ToolTip, decode_names, icon_ref, item_key, item_texts};
 use super::menu::{LABEL_CHARS, MENU_ROWS, parse_layout};
 use super::notifications::{
-    CAPABILITIES, action_icons, app_id_with, as_sent_by, notification_icons, picture_file,
+    CAPABILITIES, action_icons, app_id_with, as_sent_by, desktop_entry_in, notification_icons,
+    picture_file,
 };
 use super::watcher::{
     Admission, MAX_REGISTRATIONS, MAX_REGISTRATIONS_PER_APP, admit, resolve_registration,
@@ -395,6 +396,23 @@ fn a_terminal_scope_names_no_app() {
         app_id_with(&sandboxed, entry).as_deref(),
         Some("org.example.Mail")
     );
+}
+
+#[test]
+fn a_hidden_desktop_entry_still_names_its_program() {
+    let dir = std::env::temp_dir().join(format!("reprise-tray-hidden-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("reprise-drives.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Safely Remove Hardware\nExec=reprise-drives\nNoDisplay=true\n",
+    )
+    .unwrap();
+    let entry = desktop_entry_in(std::slice::from_ref(&dir), "reprise-drives");
+    assert_eq!(
+        entry.map(|e| e.name).as_deref(),
+        Some("Safely Remove Hardware")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
