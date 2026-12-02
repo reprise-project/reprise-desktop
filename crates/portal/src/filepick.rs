@@ -414,7 +414,7 @@ pub fn run_dialog() {
     let forms = dialog::start_forms();
     host.set_forms(forms.clone());
     let mut dlg = match input.start.is_empty() {
-        true => host.open_last(&crate::filechooser::default_start(), fields, forms.text),
+        true => host.open_last(crate::filechooser::default_start, fields, forms.text),
         false => host.open(
             Path::new(OsStr::from_bytes(&input.start)),
             fields,

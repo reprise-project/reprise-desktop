@@ -743,9 +743,9 @@ pub struct Host {
     /// A typed path whose folders did not answer within [`RESOLVE_WAIT`]; the next resolve of the
     /// same path takes its answer instead of starting another probe.
     probing: Option<(PathBuf, Job<Probed>)>,
-    /// A last folder whose check that it is still there did not answer within [`LIST_WAIT`]; the
-    /// next open on it takes the answer.
-    last_probe: Option<(PathBuf, Job<Option<PathBuf>>)>,
+    /// The check of a last folder (None without one) and the fallback's lookup that did not
+    /// answer within [`LIST_WAIT`]; the next open on the same last folder takes the answer.
+    last_probe: Option<(Option<PathBuf>, Job<PathBuf>)>,
     /// Delete's work under way off the loop; [`Host::take_thumbs`] takes each step.
     deleting: Option<Job<Deleting>>,
     /// The boxes the dialog shows over itself, the one up first ([`Host::asking`]).
@@ -813,11 +813,18 @@ impl Host {
     /// The dialog on `dir`, laid out for text grown by `u` ([`crate::Ctx::forms`]'s): the host
     /// draws it with that theme and sizes its window from [`FileDlg::client`].
     pub fn open(&mut self, dir: &Path, fields: Fields, u: TextUnits) -> FileDlg {
-        self.open_in(Some(dir), dir, fields, u)
+        self.open_in(Some(dir), PathBuf::new, fields, u)
     }
 
-    /// [`Host::open`] on the folder this app's last dialog was confirmed in, else `fallback`.
-    pub fn open_last(&mut self, fallback: &Path, fields: Fields, u: TextUnits) -> FileDlg {
+    /// [`Host::open`] on the folder this app's last dialog was confirmed in, else on the folder
+    /// `fallback` names. Both are looked up off the loop: past [`LIST_WAIT`] the dialog opens on
+    /// home, unchecked.
+    pub fn open_last(
+        &mut self,
+        fallback: impl FnOnce() -> PathBuf + Send + 'static,
+        fields: Fields,
+        u: TextUnits,
+    ) -> FileDlg {
         self.open_in(None, fallback, fields, u)
     }
 
@@ -830,7 +837,7 @@ impl Host {
     fn open_in(
         &mut self,
         dir: Option<&Path>,
-        fallback: &Path,
+        fallback: impl FnOnce() -> PathBuf + Send + 'static,
         fields: Fields,
         u: TextUnits,
     ) -> FileDlg {
@@ -844,9 +851,7 @@ impl Host {
             .unwrap_or_default();
         let dir = match dir {
             Some(dir) => dir.to_path_buf(),
-            None => (repriseconf::filedialog::folder(&kept))
-                .and_then(|last| self.last_folder(last))
-                .unwrap_or_else(|| fallback.to_path_buf()),
+            None => self.last_folder(repriseconf::filedialog::folder(&kept), fallback),
         };
         self.folder = Some(self.folders.id(&dir));
         self.watched = None;
@@ -882,23 +887,31 @@ impl Host {
         dlg
     }
 
-    /// `last` while it is still a folder, checked on a listing thread for [`LIST_WAIT`]; a gone
-    /// one opens on the caller's fallback. A check that does not answer is kept, and the next open
-    /// takes its answer without waiting again.
-    fn last_folder(&mut self, last: PathBuf) -> Option<PathBuf> {
+    /// `last` while it is still a folder, else `fallback`'s folder, both looked up on a listing
+    /// thread for [`LIST_WAIT`]; past it, home unchecked. A lookup that does not answer is kept,
+    /// and the next open on the same `last` takes its answer without waiting again. With no `last`
+    /// the answer is the caller's own fallback, so each open looks up its own.
+    fn last_folder(
+        &mut self,
+        last: Option<PathBuf>,
+        fallback: impl FnOnce() -> PathBuf + Send + 'static,
+    ) -> PathBuf {
         let found = match self.last_probe.take() {
-            Some((p, job)) if p == last => job.take().ok_or(job),
+            Some((p, job)) if p.is_some() && p == last => job.take().ok_or(job),
             _ => {
-                let job = still_folder(&last);
+                let job = folder_or(last.clone(), fallback);
                 job.wait(LIST_WAIT).ok_or(job)
             }
         };
         match found {
             Ok(found) => found,
             Err(job) => {
-                log::warn!("file dialog: {} is not responding", last.display());
+                log::warn!(
+                    "file dialog: the last folder ({last:?}) or the fallback is not responding; \
+                     opening home"
+                );
                 self.last_probe = Some((last, job));
-                None
+                std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
             }
         }
     }
@@ -2391,9 +2404,13 @@ fn probe_folders(path: &Path) -> Job<Probed> {
 }
 
 /// `path` while it is a folder, read on a listing thread.
-fn still_folder(path: &Path) -> Job<Option<PathBuf>> {
-    let path = path.to_path_buf();
-    Job::spawn(None, move || path.is_dir().then_some(path))
+fn folder_or(
+    last: Option<PathBuf>,
+    fallback: impl FnOnce() -> PathBuf + Send + 'static,
+) -> Job<PathBuf> {
+    Job::spawn(None, move || {
+        last.filter(|p| p.is_dir()).unwrap_or_else(fallback)
+    })
 }
 
 pub fn taken(path: &Path) -> bool {

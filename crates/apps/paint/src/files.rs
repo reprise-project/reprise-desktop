@@ -50,7 +50,7 @@ impl Paint {
             .and_then(reprisefs::archivecopy::dialog_folder)
         {
             Some(dir) => self.host.open(&dir, fields, u),
-            None => self.host.open_last(&default_dir(), fields, u),
+            None => self.host.open_last(default_dir, fields, u),
         }
     }
 

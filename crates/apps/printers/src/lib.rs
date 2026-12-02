@@ -26,7 +26,6 @@ mod wins;
 mod worker;
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
@@ -897,11 +896,12 @@ impl PrintersApp {
             addwiz::Outcome::HaveDisk => {
                 let mut host = Host::default();
                 host.icons.prime(&mut ctx.icons);
-                let start = std::env::var_os("HOME")
-                    .map(std::path::PathBuf::from)
-                    .unwrap_or_else(|| "/".into());
                 let dlg = host.open_last(
-                    Path::new(&start),
+                    || {
+                        std::env::var_os("HOME")
+                            .map(std::path::PathBuf::from)
+                            .unwrap_or_else(|| "/".into())
+                    },
                     FileFields {
                         title: tr!("have-disk-title"),
                         accept_label: tr!("have-disk-open"),

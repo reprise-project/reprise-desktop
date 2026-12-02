@@ -143,7 +143,10 @@ impl SettingsApp {
         // The sheet's last draw carries the text size the dialog grows by.
         let u = self.sheet.open().units();
         let mut d = match last {
-            true => self.add_host.open_last(&dir, fields, u),
+            true => {
+                let start = dir.clone();
+                self.add_host.open_last(move || start, fields, u)
+            }
             false => self.add_host.open(&dir, fields, u),
         };
         if pick == Pick::Export {

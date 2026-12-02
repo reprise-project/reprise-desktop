@@ -25,11 +25,11 @@ impl Viewer {
         let dir = self.path.as_deref().and_then(Path::parent);
         self.open = Some(match dir {
             Some(dir) => self.host.open(dir, fields, units),
-            None => {
-                let home =
-                    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
-                self.host.open_last(&home, fields, units)
-            }
+            None => self.host.open_last(
+                || std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from),
+                fields,
+                units,
+            ),
         });
     }
 
