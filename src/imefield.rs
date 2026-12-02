@@ -326,6 +326,19 @@ impl ObjectData<State> for ImTap {
         if edits && !serving && data.keyring_refuses_text() {
             return None;
         }
+        if edits && data.ime.vk.text_answers_app(&client_id) {
+            let route = if serving {
+                KeyRoute::Dialog
+            } else {
+                KeyRoute::Client
+            };
+            let refused = data.with_source(crate::inputproto::InputSource::App, |s| {
+                s.consent_refuses_text(&route)
+            });
+            if refused {
+                return None;
+            }
+        }
         let text = |a: Option<&Argument<ObjectId, std::os::fd::OwnedFd>>| match a {
             Some(Argument::Str(Some(s))) => Some(s.to_string_lossy().into_owned()),
             _ => None,
@@ -355,6 +368,7 @@ impl ObjectData<State> for ImTap {
                     .delete_surrounding(before as u32, after as u32);
             }
             zwp_input_method_v2::REQ_COMMIT_OPCODE => {
+                data.ime.vk.im_committed();
                 committed = serving;
                 if let Some(Argument::Uint(serial)) = msg.args.first_mut() {
                     *serial = data.ime.field.smithay_serial(*serial);
