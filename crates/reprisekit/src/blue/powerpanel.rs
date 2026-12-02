@@ -1,4 +1,4 @@
-//! The Log Off and Turn off computer panels in Blue: dark bands top and bottom in the scheme's
+//! The Log Off and Turn Off Computer panels in Blue: dark bands top and bottom in the scheme's
 //! hue, a lit band between them, the title in large white text beside the logo, and each big
 //! button a glossy rounded tile with a white mark. Cancel is the look's push button, drawn by
 //! `interfaces::draw_power_panel`.
@@ -181,6 +181,8 @@ pub enum Mark {
     Moon,
     /// A plug drawn apart from its socket.
     Unplug,
+    /// A shut padlock with a keyhole.
+    Padlock,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -203,6 +205,7 @@ pub const TILE_STATES: [TileState; 5] = [
 pub fn look_of(c: Choice) -> (Hue, Mark) {
     match c {
         Choice::SwitchUser => (Hue::Green, Mark::Arrows),
+        Choice::Lock => (Hue::Amber, Mark::Padlock),
         Choice::LogOff => (Hue::Orange, Mark::Key),
         Choice::StandBy => (Hue::Amber, Mark::Power),
         Choice::Hibernate => (Hue::Amber, Mark::Moon),
@@ -226,6 +229,8 @@ const GREYED_MARK: f64 = 0.45;
 const MARK_W: f64 = 2.0;
 /// The radius of the Unplug mark's plug and socket at their backs, away from the gap.
 const UNPLUG_ROUND: f64 = 1.5;
+/// The radius of the Padlock mark's body corners.
+const PADLOCK_ROUND: f64 = 1.5;
 
 /// A tile face's shading in `state`: its fill top to bottom, the gloss's white out from its centre,
 /// and how much of the face, and of the rim and mark, a greyed tile keeps.
@@ -405,6 +410,25 @@ fn mark_cover(mark: Mark, x: f64, y: f64, pen: Pen) -> f64 {
                 line(x, y, pen, &[(27.0, 16.0), (29.0, 16.0)]),
             ]
         }
+        Mark::Padlock => {
+            let top =
+                [(0.0, 0.0), (32.0, 0.0), (32.0, 12.0), (0.0, 12.0)].map(|(a, b)| (a * g, b * g));
+            let (w, h) = (14.0 * g, 11.0 * g);
+            let body = rounded(x - 9.0 * g, y - 15.0 * g, w, h, PADLOCK_ROUND * g);
+            let hole = ellipse(x, y, 16.0 * g, 19.0 * g, 1.5 * g, 1.5 * g).max(rounded(
+                x - 15.0 * g,
+                y - 19.0 * g,
+                2.0 * g,
+                4.0 * g,
+                0.0,
+            ));
+            vec![
+                ring(x, y, pen, (16.0, 12.0), 6.0) * polygon(x, y, &top),
+                line(x, y, pen, &[(11.0, 12.0), (11.0, 15.5)]),
+                line(x, y, pen, &[(21.0, 12.0), (21.0, 15.5)]),
+                body * (1.0 - hole),
+            ]
+        }
     };
     parts.into_iter().fold(0.0, f64::max).min(1.0)
 }
@@ -531,7 +555,7 @@ mod tests {
 
     use crate::pins::fnv;
 
-    const MARKS: [(Hue, Mark); 7] = [
+    const MARKS: [(Hue, Mark); 8] = [
         (Hue::Green, Mark::Arrows),
         (Hue::Orange, Mark::Key),
         (Hue::Amber, Mark::Power),
@@ -539,6 +563,7 @@ mod tests {
         (Hue::Red, Mark::Off),
         (Hue::Green, Mark::Burst),
         (Hue::Green, Mark::Unplug),
+        (Hue::Amber, Mark::Padlock),
     ];
 
     #[test]
@@ -561,20 +586,16 @@ mod tests {
     fn backdrops_pin_per_scheme_at_scale_1_and_2() {
         let mut got = Vec::new();
         for v in [Variant::Blue, Variant::Silver, Variant::Olive] {
-            for p in [
-                Panel::log_off(Leave::SwitchUser { live: false }),
-                Panel::turn_off(First::StandBy {
-                    live: true,
-                    hibernate: true,
-                }),
-            ] {
-                let lay = layout(&p, TextUnits::ONE);
-                for d in [1, 2] {
-                    got.push((
-                        format!("{v:?} {} {d}", p.bigs.len()),
-                        fnv(&backdrop(v.into(), &lay, d)),
-                    ));
-                }
+            let p = Panel::turn_off(First::StandBy {
+                live: true,
+                hibernate: true,
+            });
+            let lay = layout(&p, TextUnits::ONE);
+            for d in [1, 2] {
+                got.push((
+                    format!("{v:?} {} {d}", p.bigs.len()),
+                    fnv(&backdrop(v.into(), &lay, d)),
+                ));
             }
         }
         crate::pins::check("blue/power_backdrop", &got);

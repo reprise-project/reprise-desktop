@@ -531,7 +531,7 @@ impl Dialog {
         )
     }
 
-    /// The Log Off panel: `leave` (Switch User or Disconnect), and Log Off, which runs the
+    /// The Log Off panel: `leave` (Switch User or Disconnect), Lock, and Log Off, which runs the
     /// `exit` action and holds the focus.
     pub fn log_off(leave: Leave) -> Dialog {
         Dialog::welcome(
@@ -540,6 +540,7 @@ impl Dialog {
                 actions: vec![
                     (Choice::SwitchUser, DialogAction::SwitchUser),
                     (Choice::Disconnect, DialogAction::Disconnect),
+                    (Choice::Lock, DialogAction::Act(Action::Lock)),
                     (Choice::LogOff, DialogAction::Act(Action::Exit)),
                 ],
                 always_blue: false,
@@ -549,7 +550,7 @@ impl Dialog {
         )
     }
 
-    /// The Turn off computer panel running the `[power]` commands, Disconnect in Stand By's place
+    /// The Turn Off Computer panel running the `[power]` commands, Disconnect in Stand By's place
     /// with `disconnect`; Stand By and Hibernate are greyed or left out while their command is unset.
     pub fn turn_off(power: &PowerConfig, disconnect: bool) -> Dialog {
         let set = |cmd: &str| !cmd.trim().is_empty();
@@ -590,7 +591,7 @@ impl Dialog {
         )
     }
 
-    /// The login screen's Turn off computer panel: Stand By and Hibernate greyed, Turn Off and
+    /// The login screen's Turn Off Computer panel: Stand By and Hibernate greyed, Turn Off and
     /// Restart asked of reprise-login.
     pub fn greeter_turn_off() -> Dialog {
         use repriselogin::greeter::PowerAction;

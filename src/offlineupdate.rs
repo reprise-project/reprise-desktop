@@ -1,5 +1,5 @@
 //! Installing PackageKit's prepared offline update at the next start. Whether one is prepared is
-//! read off the loop when a Turn off computer panel or the Glass Start panel opens, at most once
+//! read off the loop when a Turn Off Computer panel or the Glass Start panel opens, at most once
 //! per [`FRESH`]; the panel shows its Install updates check box from the last answer, and a box a
 //! later answer brings shows unticked. The Glass Shut down options list their two install rows
 //! from the last answer.
@@ -129,7 +129,7 @@ impl Offline {
 }
 
 /// Read the update's state off the loop unless an answer is under [`FRESH`] old or on its way,
-/// then show or hide the check box of any Turn off computer panel open.
+/// then show or hide the check box of any Turn Off Computer panel open.
 pub fn refresh(state: &mut State) {
     let o = &mut state.offline;
     if o.reading || o.read.is_some_and(|t| t.elapsed() < FRESH) {

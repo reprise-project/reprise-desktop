@@ -68,7 +68,7 @@ fn under_glass_the_panels_are_framed_unless_they_are_always_blue() {
     use reprisekit::blue::powerpanel::{TileState, icon};
     let theme = theme_for(Interface::Glass);
     let text = TextRenderer::load(&theme.fonts);
-    for (d, icons) in [(log_off(), 2), (turn_off(), 3)] {
+    for (d, icons) in [(log_off(), 3), (turn_off(), 3)] {
         let l = DialogLayout::compute(&theme, &text, &d);
         let client = l.frame.as_ref().expect("a frame").client;
         assert_eq!(client.width, GLASS_WELCOME_W, "{}", d.title);
@@ -218,10 +218,12 @@ fn focused(d: &Dialog) -> Option<usize> {
 #[test]
 fn keys_walk_the_focus_and_the_buttons_follow_it() {
     let mut d = log_off();
-    assert_eq!(focused(&d), Some(1), "Log Off has the focus");
+    assert_eq!(focused(&d), Some(2), "Log Off has the focus");
+    assert_eq!(d.key(Key::Left), Outcome::Redraw);
+    assert_eq!(focused(&d), Some(1), "Lock");
     assert_eq!(d.key(Key::Left), Outcome::Nothing, "Switch User is greyed");
-    assert_eq!(d.key(Key::Tab { back: false }), Outcome::Redraw);
-    assert_eq!(focused(&d), Some(2));
+    assert_eq!(d.key(Key::Tab { back: true }), Outcome::Redraw);
+    assert_eq!(focused(&d), Some(3), "Cancel");
     d.key(Key::Tab { back: false });
     assert_eq!(
         focused(&d),
@@ -293,10 +295,10 @@ fn welcome_buttons_tip_their_description_but_not_when_greyed() {
     let l = log_off();
     assert!(l.buttons[0].tip.is_none(), "greyed Switch User has none");
     assert_eq!(
-        l.buttons[1].tip.as_deref(),
+        l.buttons[2].tip.as_deref(),
         Some("Closes your programs and ends your Reprise session.")
     );
-    assert!(l.buttons[2].tip.is_none(), "Cancel has none");
+    assert!(l.buttons[3].tip.is_none(), "Cancel has none");
 }
 
 fn turn_off_with_updates() -> Dialog {

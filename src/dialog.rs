@@ -51,14 +51,14 @@ pub enum DialogAction {
     Hibernate(String),
     /// End the session toward `Goal`, then run this command (`sessionend`).
     EndSession(Goal, String),
-    /// Turn Off or Restart from the Turn off computer panel while an offline update is prepared:
+    /// Turn Off or Restart from the Turn Off Computer panel while an offline update is prepared:
     /// [`DialogAction::EndSession`] doing as the Install updates check box says (`offlineupdate`).
     EndSessionUpdates {
         goal: Goal,
         cmd: String,
         updates: reprisekit::powerpanel::Updates,
     },
-    /// The Turn off computer panel's Install updates check box.
+    /// The Turn Off Computer panel's Install updates check box.
     ToggleUpdates,
     /// Lock and hand the screen to the login screen (`loginlink::switch_user`).
     SwitchUser,
@@ -168,7 +168,7 @@ pub enum Style {
         /// Red exclamation badge over the icon's bottom-left (Confirm Delete on a system icon).
         delete_badge: bool,
     },
-    /// Log Off or Turn off computer: the Blue `powerpanel`, or under glass a framed dialog with
+    /// Log Off or Turn Off Computer: the Blue `powerpanel`, or under glass a framed dialog with
     /// push buttons unless the panel is to be Blue there too.
     Welcome(Box<Welcome>),
     /// A form laid out around its measured text: the session-end prompt, the location prompt.

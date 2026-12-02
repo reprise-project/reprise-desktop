@@ -1,5 +1,5 @@
 //! Restart Into: the boot loader entries logind lists (`BootLoaderEntries`) and firmware setup,
-//! offered by the Turn off computer panel's Restart Into... and the Shut down options' Restart into
+//! offered by the Turn Off Computer panel's Restart Into... and the Shut down options' Restart into
 //! when logind can set them. A pick restarts through [`crate::sessionend::begin_into`], which clears
 //! a target of the other kind logind still holds, sets the one-shot target just before the reboot
 //! and clears it when the reboot does not happen; any other power action but Stand By clears what
@@ -287,7 +287,7 @@ fn pretty(id: &str) -> String {
     }
 }
 
-/// Ask logind what there is to restart into, off the loop; an open Turn off computer panel shows
+/// Ask logind what there is to restart into, off the loop; an open Turn Off Computer panel shows
 /// or drops Restart Into... with the answer. A call that fails keeps the targets known before.
 pub fn refresh(state: &mut State) {
     state.spawn_job(|| {
@@ -321,7 +321,7 @@ fn answered(state: &mut State, targets: Vec<BootTarget>) {
 }
 
 impl State {
-    /// The Turn off computer panel for the `[power]` commands, Restart Into... in it when there is
+    /// The Turn Off Computer panel for the `[power]` commands, Restart Into... in it when there is
     /// somewhere to restart into and the Install updates check box, checked, while the last answer
     /// had an update prepared. Asks logind and PackageKit again for the next one.
     pub fn turn_off_dialog(&mut self) -> Dialog {

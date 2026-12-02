@@ -68,3 +68,13 @@ Green Unplug 2 Focus 019e616b9cb01d13
 Green Unplug 2 Hot d57ee615cb59d7a1
 Green Unplug 2 Pressed 20d8782b41e7a866
 Green Unplug 2 Disabled 9a8ebc9661af47aa
+Amber Padlock 1 Normal 4297d17308e0fcf6
+Amber Padlock 1 Focus 7fd9e06954697f4e
+Amber Padlock 1 Hot d1f6bd76194f3813
+Amber Padlock 1 Pressed 1b6cc50c49f65336
+Amber Padlock 1 Disabled 5e27f3207f265d5a
+Amber Padlock 2 Normal e4f196d4092af478
+Amber Padlock 2 Focus 118e36eedba220ce
+Amber Padlock 2 Hot 3c566cf96be4e8ee
+Amber Padlock 2 Pressed 537b13dd38fa7d1c
+Amber Padlock 2 Disabled da1ee1c5aa782e73

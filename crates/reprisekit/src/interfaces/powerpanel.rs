@@ -1,4 +1,4 @@
-//! The Log Off and Turn off computer panels put together: Blue's painter, with Cancel, Restart
+//! The Log Off and Turn Off Computer panels put together: Blue's painter, with Cancel, Restart
 //! Into... and the Install updates check box drawn as Blue's or the active look's.
 
 use crate::blue::{self, Tone};
@@ -96,7 +96,7 @@ pub fn draw_power_panel(
 
 /// The Install updates check box across `row`, in logical px, onto `c` at `p.s`: the look's box,
 /// the label in `ink` with its access key underlined while `p.access_keys`, and the dotted
-/// rectangle round the label while `focus`. The framed Turn off computer dialog draws it too.
+/// rectangle round the label while `focus`. The framed Turn Off Computer dialog draws it too.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_updates_box(
     c: &mut Canvas,

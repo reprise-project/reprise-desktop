@@ -242,7 +242,7 @@ pub fn draw(
     c
 }
 
-/// Whether `d`, a Turn off computer panel, installs the prepared update.
+/// Whether `d`, a Turn Off Computer panel, installs the prepared update.
 fn welcome_installs(d: &Dialog) -> bool {
     matches!(&d.style, Style::Welcome(w) if w.panel.installs_updates())
 }
