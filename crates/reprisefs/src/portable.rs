@@ -226,12 +226,14 @@ async fn run(mut post: impl FnMut(Vec<Device>)) {
         }
         signals.push(reprisebus::signals(&conn, name, rules).await);
     }
+    let mut lists: [Vec<Device>; MONITORS.len()] = Default::default();
     loop {
-        let mut all = Vec::new();
-        for name in MONITORS {
-            all.extend(read(&conn, name).await);
+        for (name, list) in MONITORS.iter().zip(&mut lists) {
+            if let Some(read) = read(&conn, name).await {
+                *list = read;
+            }
         }
-        post(all);
+        post(lists.concat());
         if signals.next().await.is_none() {
             log::warn!("the gvfs volume monitor streams all ended");
             return;
@@ -241,7 +243,9 @@ async fn run(mut post: impl FnMut(Vec<Device>)) {
     }
 }
 
-async fn read(conn: &zbus::Connection, name: &str) -> Vec<Device> {
+/// The devices monitor `name` lists; None when it does not answer (restarting, or not
+/// installed), so a monitor's last list stands and its devices do not read as plugged in again.
+async fn read(conn: &zbus::Connection, name: &str) -> Option<Vec<Device>> {
     let reply = conn
         .call_method(Some(name), MONITOR_PATH, Some(MONITOR), "List", &())
         .await;
@@ -249,10 +253,10 @@ async fn read(conn: &zbus::Connection, name: &str) -> Vec<Device> {
         m.body()
             .deserialize::<(Vec<Drive>, Vec<Volume>, Vec<Mount>)>()
     }) {
-        Ok((_, volumes, _)) => devices(volumes),
+        Ok((_, volumes, _)) => Some(devices(volumes)),
         Err(e) => {
             log::debug!("no volumes from {name} ({e})");
-            Vec::new()
+            None
         }
     }
 }

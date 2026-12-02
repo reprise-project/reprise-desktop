@@ -38,6 +38,11 @@ pub enum Msg {
         at: PathBuf,
         result: Result<(), Problem>,
     },
+    /// A phone or camera mounted to open, by its URI.
+    DeviceMounted {
+        uri: String,
+        result: Result<PathBuf, Problem>,
+    },
 }
 
 type Poster = repriseapp::Poster<Msg>;
@@ -106,6 +111,20 @@ impl Calls {
             })
         {
             log::warn!("could not start unmount: {e}");
+        }
+    }
+
+    /// Mounts the phone or camera at `uri` through gvfs.
+    pub fn mount_device(&self, uri: String) {
+        let p = self.poster.clone();
+        if let Err(e) = std::thread::Builder::new()
+            .name("reprise-drives-mount-device".into())
+            .spawn(move || {
+                let result = reprisefs::portable::mount(&uri);
+                p.post(Msg::DeviceMounted { uri, result });
+            })
+        {
+            log::warn!("could not start a device mount: {e}");
         }
     }
 

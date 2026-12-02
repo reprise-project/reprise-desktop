@@ -1,11 +1,11 @@
 //! reprise-drives: removable drives for the session. Does what `[drives]
 //! on_insert` says with plugged-in drives (asks in a balloon, mounts through
-//! UDisks2, opens a window, raises the passphrase box for locked ones) and
-//! lists them, and the phones and cameras gvfs mounted, in the Safely Remove
-//! Hardware tray menu, warns when the disk of
-//! `$HOME` or `/` runs low on space (`space`), and asks in a balloon before a
-//! Thunderbolt device is authorized (`thunderbolt`). No main window; the process
-//! is autostarted for the session.
+//! UDisks2, opens a window, raises the passphrase box for locked ones), offers
+//! in a balloon to open a phone or camera plugged in, lists the drives and the
+//! phones and cameras gvfs mounted in the Safely Remove Hardware tray menu,
+//! warns when the disk of `$HOME` or `/` runs low on space (`space`), and asks
+//! in a balloon before a Thunderbolt device is authorized (`thunderbolt`). No
+//! main window; the process is autostarted for the session.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -120,6 +120,12 @@ struct DrivesApp {
     /// `devices` ([`reprisefs::portable::dress`]).
     shares: Vec<reprisefs::netshare::Share>,
     devices: Vec<reprisefs::portable::Device>,
+    /// Whether gvfs listed the devices once: later ones are plugged in.
+    devices_listed: bool,
+    /// New device balloons by tag, kept for the history while their device stays plugged in.
+    device_asks: HashMap<u32, reprisefs::portable::Device>,
+    /// The URIs of devices being mounted to open, so a second click starts no second mount.
+    device_opening: HashSet<String>,
     removing: HashMap<Target, Removing>,
     balloons: HashMap<u32, PathBuf>,
     /// Ask balloons by tag, kept after the balloon goes: the history still runs its buttons.
@@ -598,6 +604,66 @@ impl DrivesApp {
     fn open_folder(&mut self, tag: u32) {
         if let Some(at) = self.balloons.remove(&tag) {
             self.open_path(&at);
+        } else if let Some(d) = self.device_asks.get(&tag) {
+            self.open_device(d.uri.clone());
+        }
+    }
+
+    /// Takes the phones and cameras plugged in. Each new one gets a balloon that opens it, unless
+    /// `[drives] on_insert` is "nothing".
+    fn devices_changed(&mut self, devices: Vec<reprisefs::portable::Device>) {
+        let prev = self.devices_listed.then_some(self.devices.as_slice());
+        let new = model::device_arrivals(prev, &devices);
+        self.devices = devices;
+        self.devices_listed = true;
+        reprisefs::portable::dress(&mut self.shares, &self.devices);
+        let plugged = &self.devices;
+        self.device_asks
+            .retain(|_, d| plugged.iter().any(|p| p.uri == d.uri));
+        self.entries_changed();
+        let mode = model::OnInsert::parse(&repriseconf::current().drives_on_insert);
+        if mode == model::OnInsert::Nothing {
+            return;
+        }
+        for d in new {
+            let (summary, body) = model::device_balloon(&d.name);
+            let tag = self.tag();
+            self.device_asks.insert(tag, d);
+            if let Some(t) = &self.tray {
+                t.notify_clickable(&summary, &body, tag);
+            }
+        }
+    }
+
+    /// A window on the phone or camera at `uri`, mounted first unless gvfs has it mounted.
+    fn open_device(&mut self, uri: String) {
+        let joined = reprisefs::portable::with_mounts(&self.devices, &self.shares);
+        let Some(d) = joined.iter().find(|d| d.uri == uri) else {
+            return;
+        };
+        match &d.mount {
+            Some(at) => self.open_path(at),
+            None => {
+                if let Some(c) = &self.calls
+                    && self.device_opening.insert(uri.clone())
+                {
+                    c.mount_device(uri);
+                }
+            }
+        }
+    }
+
+    fn device_mounted(&mut self, uri: &str, result: Result<PathBuf, reprisefs::netshare::Problem>) {
+        self.device_opening.remove(uri);
+        match result {
+            Ok(at) => self.open_path(&at),
+            Err(e) => {
+                log::warn!("mounting {uri}: {e:?}");
+                let name = (self.devices.iter())
+                    .find(|d| d.uri == uri)
+                    .map_or(uri, |d| d.name.as_str());
+                self.notify(model::open_problem_balloon(name, &e));
+            }
         }
     }
 
@@ -648,12 +714,9 @@ impl DrivesApp {
                 }
                 watch::Msg::Removed { disk, result } => self.removed(&disk, result),
                 watch::Msg::Shares(shares) => self.shares_changed(shares),
-                watch::Msg::Devices(devices) => {
-                    self.devices = devices;
-                    reprisefs::portable::dress(&mut self.shares, &self.devices);
-                    self.entries_changed();
-                }
+                watch::Msg::Devices(devices) => self.devices_changed(devices),
                 watch::Msg::Unmounted { at, result } => self.unmounted(at, result),
+                watch::Msg::DeviceMounted { uri, result } => self.device_mounted(&uri, result),
             }
         }
         while let Some(round) = self.space.as_ref().and_then(|rx| rx.try_recv().ok()) {
@@ -994,6 +1057,24 @@ mod tests {
         assert_eq!(fail(false, Problem::NoGio), 1, "no gio offers nothing");
         assert_eq!(fail(false, Problem::NoAnswer), 1, "nor a silent server");
         assert_eq!(fail(true, german()), 1, "nor a forced unmount");
+    }
+
+    #[test]
+    fn a_device_plugged_in_after_the_first_list_keeps_a_balloon_while_plugged_in() {
+        let pixel = reprisefs::portable::Device {
+            name: "Pixel 9".into(),
+            kind: reprisefs::places::Gadget::Phone,
+            uri: "mtp://Pixel/".into(),
+            mount: None,
+        };
+        let mut app = DrivesApp::default();
+        app.devices_changed(vec![pixel.clone()]);
+        assert!(app.device_asks.is_empty(), "plugged in before the session");
+        app.devices_changed(Vec::new());
+        app.devices_changed(vec![pixel.clone()]);
+        assert_eq!(app.device_asks.values().collect::<Vec<_>>(), [&pixel]);
+        app.devices_changed(Vec::new());
+        assert!(app.device_asks.is_empty(), "unplugged");
     }
 
     #[test]

@@ -196,7 +196,7 @@ Settings without a Reprise equivalent (12/24-hour clock, input methods, GTK/icon
 
 ## Other system tools
 
-- **Safely Remove Hardware.** Ejects drives, phones and cameras. `[drives] on_insert` sets plug-in action (`"ask"`, `"mount"`, `"open"`, `"nothing"`).
+- **Safely Remove Hardware.** Ejects drives, phones and cameras. `[drives] on_insert` sets plug-in action (`"ask"`, `"mount"`, `"open"`, `"nothing"`). A plugged-in phone or camera gets a balloon that opens it, except with `"nothing"`.
 - **Phone.** KDE Connect tray battery, ring and file send.
 - **Low disk space.** Warns below `[storage] low_space_percent` (default 5%) or 1 GiB, with Open, Clean Up... (Disk Usage's Clean Up on that disk) and, while the Recycle Bin holds something, Empty Recycle Bin.
 - **Thunderbolt devices.** Prompts to Authorize Once, Always Authorize or Ignore (manage in Settings > Thunderbolt).

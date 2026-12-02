@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use reprisefs::netshare::{Problem, Share};
+use reprisefs::portable::Device;
 use reprisefs::udisks::{Disk, Snapshot, Volume};
 use reprisekit::tr;
 
@@ -248,19 +249,51 @@ pub fn busy_balloon(disk: &str, volumes: &str) -> (String, String) {
     )
 }
 
+/// The phones and cameras in `next` that `prev` did not list, by URI. With no `prev`, none: the
+/// devices plugged in when the session starts get no balloon.
+pub fn device_arrivals(prev: Option<&[Device]>, next: &[Device]) -> Vec<Device> {
+    let Some(prev) = prev else {
+        return Vec::new();
+    };
+    (next.iter())
+        .filter(|d| !prev.iter().any(|p| p.uri == d.uri))
+        .cloned()
+        .collect()
+}
+
+/// The clickable balloon for a phone or camera `name` plugged in.
+pub fn device_balloon(name: &str) -> (String, String) {
+    (tr!("new-device", name = name), tr!("open-device-body"))
+}
+
+/// The balloon for a phone or camera `disk` that gio could not mount to open.
+pub fn open_problem_balloon(disk: &str, problem: &Problem) -> (String, String) {
+    let failed = || tr!("open-problem-failed", disk = disk);
+    (
+        tr!("open-device-failed", disk = disk),
+        problem_body(disk, problem, failed),
+    )
+}
+
 /// The balloon for a phone or camera `disk` that gio could not unmount.
 pub fn eject_problem_balloon(disk: &str, problem: &Problem) -> (String, String) {
-    let body = match problem {
-        Problem::NoGio => tr!("eject-problem-no-gio"),
+    let failed = || tr!("eject-problem-failed", disk = disk);
+    (
+        tr!("eject-failed", disk = disk),
+        problem_body(disk, problem, failed),
+    )
+}
+
+/// Why gio could not reach phone or camera `disk`; `failed` words a refusal.
+fn problem_body(disk: &str, problem: &Problem, failed: impl FnOnce() -> String) -> String {
+    match problem {
+        Problem::NoGio => tr!("device-problem-no-gio"),
         Problem::UnknownHost | Problem::Refused | Problem::NoAnswer => {
-            tr!("eject-problem-no-answer", disk = disk)
+            tr!("device-problem-no-answer", disk = disk)
         }
-        Problem::Denied | Problem::GuestDenied | Problem::NoFolder => {
-            tr!("eject-problem-failed", disk = disk)
-        }
-        Problem::Other(detail) => tr!("eject-problem-other", disk = disk, detail = detail),
-    };
-    (tr!("eject-failed", disk = disk), body)
+        Problem::Denied | Problem::GuestDenied | Problem::NoFolder => failed(),
+        Problem::Other(detail) => tr!("device-problem-other", disk = disk, detail = detail),
+    }
 }
 
 #[cfg(test)]
@@ -480,6 +513,40 @@ mod tests {
         assert_eq!(
             eject_problem_balloon("Pixel 9", &other).1,
             "Something went wrong with 'Pixel 9' (Input/output error)."
+        );
+    }
+
+    #[test]
+    fn a_device_not_listed_before_arrives_and_the_first_list_brings_none() {
+        let dev = |name: &str, uri: &str| Device {
+            name: name.into(),
+            kind: reprisefs::places::Gadget::Phone,
+            uri: uri.into(),
+            mount: None,
+        };
+        let pixel = dev("Pixel 9", "mtp://Pixel/");
+        let camera = dev("Camera", "gphoto2://Cam/");
+        let both = [pixel.clone(), camera.clone()];
+        assert!(device_arrivals(None, &both).is_empty());
+        assert_eq!(device_arrivals(Some(&[pixel.clone()][..]), &both), [camera]);
+        assert!(device_arrivals(Some(&both[..]), &[pixel]).is_empty());
+        assert_eq!(
+            device_balloon("Pixel 9"),
+            (
+                "New device: Pixel 9".into(),
+                "Click here to open it.".into()
+            )
+        );
+    }
+
+    #[test]
+    fn a_device_that_will_not_open_says_so_and_not_eject() {
+        assert_eq!(
+            open_problem_balloon("Pixel 9", &Problem::NoFolder),
+            (
+                "Could not open Pixel 9".into(),
+                "Reprise could not open 'Pixel 9'.".into()
+            )
         );
     }
 

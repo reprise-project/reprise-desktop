@@ -171,7 +171,7 @@ Missing packages disable only their feature.
 - **BlueZ OBEX:** `bluez-obex` on Arch or `bluez-obexd` on Ubuntu, for receiving Bluetooth files.
 - **KDE Connect (`kdeconnect`):** Phone icon (battery, Ring phone, Send files) and phones in Send To.
 - **UDisks2:** Auto-mounting drives, Safely Remove Hardware, Eject in Computer, and disk image mounting.
-- **gvfs MTP and PTP:** `gvfs-mtp` and `gvfs-gphoto2` on Arch (`gvfs-backends` on Ubuntu) for USB devices in Computer > Portable Devices. Renaming on a phone or camera goes through `gio`.
+- **gvfs MTP and PTP:** `gvfs-mtp` and `gvfs-gphoto2` on Arch (`gvfs-backends` on Ubuntu) for USB devices in Computer > Portable Devices. Renaming on a phone or camera and the balloon that opens one plugged in go through `gio`.
 - **bolt:** Thunderbolt and USB4 authorization prompts and Settings > Thunderbolt.
 - **iio-sensor-proxy:** Screen auto-rotation (`[display] auto_rotate`).
 - **colord:** Extra ICC profiles in Display > Color profile while colord runs.
