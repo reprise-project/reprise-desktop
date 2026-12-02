@@ -483,7 +483,7 @@ pub fn close(state: &mut State) {
     crate::autohideview::poke(state);
 }
 
-/// The popup's key for keysym `sym`: the arrows, PageUp, PageDown and Home.
+/// The popup's key for keysym `sym`: the arrows, PageUp, PageDown, Home and Tab.
 fn popup_key(sym: u32) -> Option<PopupKey> {
     use crate::keys;
     Some(match sym {
@@ -494,15 +494,30 @@ fn popup_key(sym: u32) -> Option<PopupKey> {
         keys::KEY_Page_Up | keys::KEY_KP_Page_Up => PopupKey::PageUp,
         keys::KEY_Page_Down | keys::KEY_KP_Page_Down => PopupKey::PageDown,
         keys::KEY_Home | keys::KEY_KP_Home => PopupKey::Home,
+        keys::KEY_Tab => PopupKey::Tab { back: false },
+        keys::KEY_ISO_Left_Tab => PopupKey::Tab { back: true },
         _ => return None,
     })
 }
 
-/// A press the popup took: Escape closes it, a [`popup_key`] moves its focused day or its month,
-/// and the event list follows the focused day; any other press does nothing.
+/// A press the popup took: Escape closes it, a [`popup_key`] moves its focused day, its month
+/// or the keyboard, and the event list follows the focused day; Enter or Space clicks the month
+/// button or the link with the keyboard. Any other press does nothing.
 pub fn key(state: &mut State, sym: u32) {
-    if sym == crate::keys::KEY_Escape {
+    use crate::keys;
+    if sym == keys::KEY_Escape {
         return close(state);
+    }
+    if matches!(sym, keys::KEY_Return | keys::KEY_KP_Enter | keys::KEY_space) {
+        let hit = state
+            .calendar
+            .view
+            .as_ref()
+            .and_then(|v| v.model.popup_activate());
+        if let Some(hit) = hit {
+            clicked(state, hit);
+        }
+        return;
     }
     let (Some(key), Some(v)) = (popup_key(sym), state.calendar.view.as_mut()) else {
         return;
@@ -821,6 +836,44 @@ mod tests {
         assert!(!is_open(&h.state));
     }
 
+    #[test]
+    fn tab_reaches_the_link_and_the_month_buttons_and_enter_or_space_clicks_them() {
+        use crate::keys::*;
+        use reprisekit::controls::calendar::PopupStop;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let bar = h.state.bars[0].tree;
+        open(&mut h.state, bar);
+        let model = |s: &State| s.calendar.view.as_ref().unwrap().model.clone();
+        let shown = |m: &Calendar| (m.year, m.month);
+        let start = shown(&model(&h.state));
+        key(&mut h.state, KEY_Tab);
+        assert_eq!(model(&h.state).stop, PopupStop::Settings);
+        key(&mut h.state, KEY_Tab);
+        key(&mut h.state, KEY_Return);
+        let m = model(&h.state);
+        assert_eq!(m.stop, PopupStop::Prev);
+        assert_ne!(shown(&m), start, "Enter on Previous month steps back");
+        key(&mut h.state, KEY_Right);
+        assert_eq!(model(&h.state).day, None, "arrows leave the grid alone");
+        key(&mut h.state, KEY_Tab);
+        key(&mut h.state, KEY_space);
+        assert_eq!(
+            shown(&model(&h.state)),
+            start,
+            "Space on Next month steps on"
+        );
+        key(&mut h.state, KEY_ISO_Left_Tab);
+        key(&mut h.state, KEY_ISO_Left_Tab);
+        let m = model(&h.state);
+        assert_eq!(m.stop, PopupStop::Settings);
+        assert_eq!(
+            m.popup_activate(),
+            Some(PopupHit::Settings),
+            "Enter clicks the link"
+        );
+    }
+
     fn tap(h: &mut crate::harness::Harness, code: u32) {
         use crate::inputproto::InputSource;
         use smithay::backend::input::InputTime;
@@ -997,5 +1050,12 @@ mod tests {
         );
         let run = t.get(t.focus()).unwrap().children()[0];
         assert_eq!(t.get(run).unwrap().value(), Some("October 3, 2026"));
+        assert!(
+            !t.get(t.focus()).unwrap().is_read_only(),
+            "the arrows change the grid: a reader hears it as enabled"
+        );
+        model.stop = reprisekit::controls::calendar::PopupStop::Next;
+        let t = popup_tree(&model, &ControlMetrics::CLASSIC, (1100, 560), &text, 11);
+        assert_eq!(t.get(t.focus()).unwrap().label(), Some("Next month"));
     }
 }
