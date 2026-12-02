@@ -57,7 +57,7 @@ pub enum Job {
         zip: PathBuf,
         entry: reprisefs::archive::Entry,
     },
-    List(PathBuf),
+    List(PathBuf, crate::folder::Order),
     /// List the pictures of the folder `inner_dir` of the archive `zip`.
     ListArchive {
         zip: PathBuf,
@@ -248,8 +248,8 @@ pub fn run(job: Job) -> Msg {
                 copied: None,
             },
         },
-        Job::List(dir) => Msg::Listed {
-            pictures: crate::folder::list(&dir),
+        Job::List(dir, order) => Msg::Listed {
+            pictures: crate::folder::list(&dir, order),
             dir,
         },
         Job::ListArchive { zip, inner_dir } => Msg::ListedArchive {

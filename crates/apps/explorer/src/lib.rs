@@ -2835,9 +2835,27 @@ impl Explorer {
         Some(reply)
     }
 
+    /// The Image Viewer, which walks the opened picture's folder in this window's sort.
+    const SORTED_VIEWER: &str = "reprise-imageviewer";
+
+    /// `open` with this window's sort ([`Field::sort_arg`]) when it starts the Image Viewer's own
+    /// entry and program, and the window shows that sort (a grouped view keeps its own order).
+    fn hand_sort(&self, open: &mut reprisefs::props::Opening) {
+        let entry = (open.app.as_ref()).is_some_and(|a| a.stem() == Self::SORTED_VIEWER);
+        let program = (open.argv.first().map(Path::new))
+            .and_then(Path::file_name)
+            .is_some_and(|n| n == Self::SORTED_VIEWER);
+        let shown = self.sv.groups.is_empty();
+        if let Some((col, asc)) = self.sv.sort.filter(|_| entry && program && shown) {
+            let field = self.sv.fields.get(col).copied().unwrap_or(Field::Name);
+            open.argv.push(field.sort_arg(asc).into());
+        }
+    }
+
     fn opened(&mut self, path: &Path, opened: Opened, ctx: &mut Ctx) -> Reply {
         match opened {
-            Opened::Open(Ok(open)) => {
+            Opened::Open(Ok(mut open)) => {
+                self.hand_sort(&mut open);
                 let name = (open.app.as_ref())
                     .filter(|_| open.dir.is_some())
                     .and_then(|id| self.app_index.iter().find(|e| e.id == *id))

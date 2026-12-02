@@ -1,7 +1,15 @@
-//! The pictures of the open picture's folder, in name order, and which one shows.
+//! The pictures of the open picture's folder, in name order or the order of the Explorer window
+//! that opened it, and which one shows.
 
+use reprisekit::controls::shellview::{Field, SortBy};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
+
+/// The order [`list`] puts a folder in: a Details field and whether ascending.
+pub type Order = (Field, bool);
+
+/// Natural name order, unless a launch named another ([`Field::from_sort_arg`]).
+pub const BY_NAME: Order = (Field::Name, true);
 
 /// Where a step goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,20 +127,30 @@ fn by_name(a: &Path, b: &Path) -> std::cmp::Ordering {
     reprisekit::names::natural_cmp(&name(a), &name(b)).then_with(|| a.cmp(b))
 }
 
-/// The pictures straight inside `dir` that the viewer decodes, hidden files left out, in natural
-/// name order ("img9" before "img10", case ignored); none when it cannot be read.
-pub fn list(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+/// The pictures straight inside `dir` that the viewer decodes, hidden files left out; none when
+/// it cannot be read. They go by `order`'s field as Explorer sorts it, then in natural name order
+/// ("img9" before "img10", case ignored), all of it reversed for a descending order.
+pub fn list(dir: &Path, (field, asc): Order) -> Vec<PathBuf> {
+    let globs = match field {
+        Field::Kind => reprisefs::apps::mime_globs(),
+        _ => reprisefs::apps::MimeDb::empty(),
+    };
+    let Ok(items) = reprisefs::listing::try_read_dir(dir, &globs) else {
         return Vec::new();
     };
-    let mut out: Vec<PathBuf> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| !hidden(p))
-        .filter(|p| repriseapp::decode::is_image(p) && p.is_file())
+    let mut out: Vec<(SortBy, reprisekit::names::NaturalKey, PathBuf)> = (items.into_iter())
+        .filter(|it| !hidden(&it.path))
+        .filter(|it| repriseapp::decode::is_image(&it.path) && it.path.is_file())
+        .map(|it| {
+            let by = SortBy::file(field, false, it.size, &it.kind, it.modified);
+            (by, reprisekit::names::natural_key(&it.name), it.path)
+        })
         .collect();
-    out.sort_by_cached_key(|p| (reprisekit::names::natural_key(&name(p)), p.clone()));
-    out
+    out.sort();
+    if !asc {
+        out.reverse();
+    }
+    out.into_iter().map(|(_, _, p)| p).collect()
 }
 
 #[cfg(test)]
@@ -160,8 +178,31 @@ mod tests {
             std::fs::write(dir.path().join(n), b"").unwrap();
         }
         std::fs::create_dir(dir.path().join("sub.png")).unwrap();
-        let names: Vec<String> = list(dir.path()).iter().map(|p| name(p)).collect();
+        let names: Vec<String> = list(dir.path(), BY_NAME).iter().map(|p| name(p)).collect();
         assert_eq!(names, ["beach.webp", "img2.gif", "Img9.JPG", "img10.png"]);
+    }
+
+    #[test]
+    fn a_folder_lists_in_the_order_it_was_launched_with() {
+        let dir = tempfile::tempdir().unwrap();
+        for (n, len) in [("b.png", 3), ("a.png", 1), ("c.jpg", 2), ("d.png", 2)] {
+            std::fs::write(dir.path().join(n), vec![0; len]).unwrap();
+        }
+        let names = |order: Order| -> Vec<String> {
+            list(dir.path(), order).iter().map(|p| name(p)).collect()
+        };
+        assert_eq!(
+            names((Field::Name, false)),
+            ["d.png", "c.jpg", "b.png", "a.png"]
+        );
+        assert_eq!(
+            names((Field::Size, true)),
+            ["a.png", "c.jpg", "d.png", "b.png"]
+        );
+        assert_eq!(
+            names((Field::Size, false)),
+            ["b.png", "d.png", "c.jpg", "a.png"]
+        );
     }
 
     #[test]

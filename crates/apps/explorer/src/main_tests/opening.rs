@@ -679,3 +679,47 @@ fn opening_a_disk_image_asks_before_mounting_it() {
     ex.run(crate::commands::Command::MountImage, &mut ctx);
     assert!(mounting(&ex), "the Mount row mounts unasked");
 }
+
+/// A picture opens in the Image Viewer with the window's sort, so the viewer's Next and Previous
+/// walk the folder in the window's order; another program gets the file alone.
+#[test]
+fn a_picture_opens_in_the_image_viewer_with_the_windows_sort() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let photo = dir.path().join("a.png");
+    std::fs::write(&photo, b"\x89PNG\r\n\x1a\n").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let modified = (ex.sv.fields.iter())
+        .position(|f| *f == Field::Modified)
+        .expect("a Date Modified column");
+    ex.sv.sort = Some((modified, false));
+    let open = |ex: &mut Explorer, ctx: &mut Ctx| {
+        ex.sv.selection.set_only(Some(0));
+        ex.open_selected_as(ScriptOpen::Terminal, ctx).spawn
+    };
+    let viewer = "[Desktop Entry]\nType=Application\nName=Image Viewer\n\
+                  Exec=reprise-imageviewer %f\nMimeType=image/png;\n";
+    let viewer =
+        reprisefs::apps::parse_desktop(viewer, &"reprise-imageviewer.desktop".parse().unwrap())
+            .expect("an entry");
+    ex.app_index = vec![viewer].into();
+    let spawn = open(&mut ex, &mut ctx);
+    let tail: Vec<std::ffi::OsString> = vec![photo.clone().into(), "--sort=modified:desc".into()];
+    assert!(spawn[0].ends_with(&tail), "{spawn:?}");
+
+    let own = "[Desktop Entry]\nType=Application\nName=Image Viewer\n\
+               Exec=other-viewer %f\nMimeType=image/png;\n";
+    let own = reprisefs::apps::parse_desktop(own, &"reprise-imageviewer.desktop".parse().unwrap())
+        .expect("an entry");
+    ex.app_index = vec![own].into();
+    let spawn = open(&mut ex, &mut ctx);
+    assert_eq!(
+        spawn[0].last(),
+        Some(&photo.clone().into_os_string()),
+        "an entry of that name running another program: {spawn:?}"
+    );
+
+    ex.app_index = opener_index();
+    let spawn = open(&mut ex, &mut ctx);
+    assert_eq!(spawn[0].last(), Some(&photo.into_os_string()), "{spawn:?}");
+}

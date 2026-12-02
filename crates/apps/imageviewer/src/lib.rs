@@ -39,6 +39,7 @@ use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::imageview::ImageView;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::menubar::Bar;
+use reprisekit::controls::shellview::Field;
 use reprisekit::look::Paint;
 use reprisekit::pointer::DoubleClick;
 use reprisekit::raster::{Canvas, Rect};
@@ -69,6 +70,8 @@ enum Blank {
 
 struct Viewer {
     folder: Folder,
+    /// The order the folder goes in: the launch's, until another picture is opened.
+    order: folder::Order,
     /// The compressed folder's pictures, when the viewer was opened on a copy out of one.
     walk: Option<walk::Walk>,
     picture: Option<Picture>,
@@ -170,6 +173,7 @@ impl Viewer {
         let mut v = Viewer {
             walk: path.as_deref().and_then(walk::Walk::of),
             folder: path.map(Folder::of).unwrap_or_default(),
+            order: folder::BY_NAME,
             picture: None,
             blank: Blank::Nothing,
             generation: 0,
@@ -285,7 +289,7 @@ impl Viewer {
         }
         if let Some(dir) = self.folder.current().and_then(Path::parent) {
             let dir = dir.to_path_buf();
-            self.send(Job::List(dir));
+            self.send(Job::List(dir, self.order));
         }
     }
 
@@ -294,6 +298,7 @@ impl Viewer {
         self.opening = Some(path.clone());
         self.walk = walk::Walk::of(&path);
         self.folder = Folder::of(path);
+        self.order = folder::BY_NAME;
         self.load_current();
         self.list_folder();
     }
@@ -732,11 +737,21 @@ impl Extended for Viewer {
 
 const DESKTOP: &str = "reprise-imageviewer.desktop";
 
-/// Runs the program; `args` are the command line after the program's name: the picture to show.
+/// The picture a command line names, and the order its folder goes in: the sort Explorer names
+/// ([`Field::from_sort_arg`]), else by name.
+fn launch(args: Vec<std::ffi::OsString>) -> (Option<PathBuf>, folder::Order) {
+    let sort = |a: &std::ffi::OsString| a.to_str().and_then(Field::from_sort_arg);
+    let order = args.iter().find_map(sort).unwrap_or(folder::BY_NAME);
+    let path = args.into_iter().find(|a| sort(a).is_none());
+    (path.map(PathBuf::from), order)
+}
+
+/// Runs the program; `args` are the command line after the program's name ([`launch`]).
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    let path = args.into_iter().next().map(PathBuf::from);
+    let (path, order) = launch(args);
     let mut viewer = Viewer::new(path);
+    viewer.order = order;
     viewer.forms = repriseapp::start_forms();
     viewer.recent = Recent::new(DESKTOP);
     viewer.opening = viewer.folder.current().map(PathBuf::from);
