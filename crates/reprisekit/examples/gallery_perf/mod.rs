@@ -1,7 +1,9 @@
-//! The performance graph and meters in Classic, Blue and Glass light and dark, written to
+//! The performance graph and meters, and three peak meters (low, loud, greyed), in Classic, Blue
+//! and Glass light and dark, written to
 //! `target/reprisekit-gallery-perf@<scale>.png`.
 
 use crate::interfaces;
+use reprisekit::controls::peakmeter::{self, PeakMeter};
 use reprisekit::controls::perfgraph::{self, History};
 use reprisekit::interface::Interface;
 use reprisekit::look::Paint;
@@ -42,7 +44,7 @@ pub fn render(scale: i32) -> Canvas {
         mem.push(0.55 + t * 0.001);
         swap.push(0.08);
     }
-    let (w, h) = (380, 120);
+    let (w, h) = (420, 120);
     let looks = looks();
     let mut c = Canvas::with_scale(w as u32, (h * looks.len() as i32) as u32, scale);
     for (i, theme) in looks.iter().enumerate() {
@@ -66,6 +68,15 @@ pub fn render(scale: i32) -> Canvas {
         );
         perfgraph::draw(&mut c, &p, Rect::new(76, y + 8, 140, 104), &[&cpu]);
         perfgraph::draw(&mut c, &p, Rect::new(224, y + 8, 148, 104), &[&mem, &swap]);
+        for (k, (level, enabled)) in [(0.2, true), (0.85, true), (0.5, false)].iter().enumerate() {
+            let x = 382 + k as i32 * (peakmeter::WIDTH + 4);
+            let lay = peakmeter::layout(Rect::new(x, y + 8, peakmeter::WIDTH, 104));
+            let m = PeakMeter {
+                level: *level,
+                enabled: *enabled,
+            };
+            peakmeter::draw(&mut c, &p, &m, &lay);
+        }
     }
     c
 }

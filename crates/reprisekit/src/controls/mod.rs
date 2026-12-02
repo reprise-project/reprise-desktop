@@ -80,6 +80,7 @@ pub mod pagelist;
 pub mod pagesetup;
 pub mod palette;
 pub mod pathcomplete;
+pub mod peakmeter;
 pub mod perfgraph;
 pub mod picturebar;
 pub mod placesbar;

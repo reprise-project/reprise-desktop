@@ -951,6 +951,10 @@ tabstrip-new-tab-menu = New Tab Menu
 ## toolbox
 toolbox-tools = Tools
 
+## peakmeter
+# A peak meter beside a volume slider, for screen readers.
+peakmeter-level = Level
+
 ## volumepopup-access_tree
 volumepopup-access_tree-output = Output
 volumepopup-access_tree-input = Input

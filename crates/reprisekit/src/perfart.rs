@@ -25,6 +25,10 @@ pub type GraphPainter = fn(&Graph, &ColorScheme, i32, i32, i32) -> Canvas;
 /// tall at its foot for the value the control writes there: `(fraction, cs, w, h, label_h, d)`.
 pub type MeterPainter = fn(f64, &ColorScheme, i32, i32, i32, i32) -> Canvas;
 
+/// Paints the inside of a peak meter `w` x `h` design px at `d`, lit from the foot to `level`
+/// (0 to 1), greyed when not `enabled`: `(level, enabled, cs, w, h, d)`.
+pub type PeakPainter = fn(f64, bool, &ColorScheme, i32, i32, i32) -> Canvas;
+
 /// The band under a meter that holds its value, at 100% text.
 pub const METER_LABEL_H: i32 = 16;
 

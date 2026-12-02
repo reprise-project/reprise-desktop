@@ -107,6 +107,8 @@ pub struct Style {
     pub copy_graph: Option<crate::copyart::GraphLook>,
     /// The performance graphs and meters; None draws Classic's.
     pub(crate) perf: Option<crate::perfart::PerfLook>,
+    /// The inside of a peak meter; None draws Classic's.
+    pub(crate) peak: Option<crate::perfart::PeakPainter>,
     pub(crate) client_glass_edges: Option<ClientGlassEdges>,
     pub chrome_colors: Option<ColorScheme>,
     rescale: Option<Rescale>,
@@ -255,6 +257,7 @@ impl Style {
             copy_flight: None,
             copy_graph: None,
             perf: None,
+            peak: None,
             client_glass_edges: None,
             chrome_colors: None,
             balloon: None,
@@ -685,6 +688,11 @@ impl Style {
 
     pub(crate) fn with_perf(mut self, look: crate::perfart::PerfLook) -> Style {
         self.perf = Some(look);
+        self
+    }
+
+    pub(crate) fn with_peak(mut self, paint: crate::perfart::PeakPainter) -> Style {
+        self.peak = Some(paint);
         self
     }
 

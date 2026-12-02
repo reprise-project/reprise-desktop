@@ -1,0 +1,32 @@
+classic 1 0 true a1944649f1cb0e89
+classic 1 0.4 true faaf8e6bde03d8f1
+classic 1 1 true 25eb73df1fc552e9
+classic 1 0.4 false cac2769f72e24109
+classic 2 0 true c060e624267db98e
+classic 2 0.4 true b4b2d6f670bfc84e
+classic 2 1 true a736919e612a0bee
+classic 2 0.4 false 8d0387aca9e1ffae
+blue 1 0 true 9aaa0afd3063e335
+blue 1 0.4 true 00e609ab4acfe6f9
+blue 1 1 true dffb9bc7923137c5
+blue 1 0.4 false 25cfb8788b03cce5
+blue 2 0 true 8c8d0dbb0b5344ce
+blue 2 0.4 true eb9188495767993e
+blue 2 1 true 4406b28e14a94cce
+blue 2 0.4 false 8ee9a7013aca04ae
+glass 1 0 true d23c0277887d1399
+glass 1 0.4 true 83c1e4daae32c4c2
+glass 1 1 true acd614838f7bee63
+glass 1 0.4 false e93b18ecde4010bb
+glass 2 0 true 0a1a5e98d43ae696
+glass 2 0.4 true 7808c5fd26ecf4a6
+glass 2 1 true e99432015edd9f4e
+glass 2 0.4 false 9ce618b99996fe1e
+glass dark 1 0 true 43e45b6e64929a91
+glass dark 1 0.4 true 1c9816b10764bdda
+glass dark 1 1 true 84a13b2c0db6e56b
+glass dark 1 0.4 false d9618dbf4291cdbf
+glass dark 2 0 true d74a10d1e98ab7b6
+glass dark 2 0.4 true 35bb3b94e6691a26
+glass dark 2 1 true d2d219342676ddee
+glass dark 2 0.4 false 1e0a2cd8663a17a6

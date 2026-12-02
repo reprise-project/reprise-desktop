@@ -2,15 +2,31 @@ Light graph @1 e8d530e05a7ee3cb
 Light meter 0 @1 18bf59a8f36a85f2
 Light meter 0.37 @1 a5e7467729012386
 Light meter 1 @1 e7753e791310cece
+Light peak 0 true @1 112fdf5f882e08fd
+Light peak 0.37 true @1 43ae8b8a324b956f
+Light peak 1 true @1 3249d19b0236e6f9
+Light peak 0.37 false @1 86eb70cba67f53f6
 Light graph @2 93556e86b9a8edc7
 Light meter 0 @2 32c27eca5ac60a98
 Light meter 0.37 @2 27eb22df07e74f78
 Light meter 1 @2 5bbaa69bbbf3608c
+Light peak 0 true @2 b1744e38d19cfe16
+Light peak 0.37 true @2 ef0f56106cc4e6d6
+Light peak 1 true @2 5cb998ad56c6dc5e
+Light peak 0.37 false @2 f63feb081519da6e
 Dark graph @1 695f1491724ff98d
 Dark meter 0 @1 07aec1d2d04b00e2
 Dark meter 0.37 @1 a3333280d31838fe
 Dark meter 1 @1 2557b33807de7152
+Dark peak 0 true @1 5deae22de4a49b7d
+Dark peak 0.37 true @1 b745da3081e50242
+Dark peak 1 true @1 3249d19b0236e6f9
+Dark peak 0.37 false @1 dea309bbe62acfb8
 Dark graph @2 ddc0969b1c1c9311
 Dark meter 0 @2 071929babcb78538
 Dark meter 0.37 @2 5d30a25adb138ba4
 Dark meter 1 @2 b14c190e834c8d2c
+Dark peak 0 true @2 0992729c3a9e7e16
+Dark peak 0.37 true @2 8a9adafea0ad746a
+Dark peak 1 true @2 5cb998ad56c6dc5e
+Dark peak 0.37 false @2 3d2fc460378dd59e
