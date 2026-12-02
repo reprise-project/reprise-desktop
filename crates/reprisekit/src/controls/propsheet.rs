@@ -16,7 +16,7 @@
 //! ([`PropSheet::reveal_open`]). The keys also rest on a live link row, which
 //! opens nothing; Enter on it, or a press on it, comes back as [`Event::Link`].
 //! A search field over the list is the tab stop before it: Ctrl+F ([`find_key`]) and typing on the
-//! list reach it, Escape empties it wherever the keyboard is, Enter opens the first row it leaves.
+//! list reach it, Escape in it empties it, Enter opens the first row it leaves.
 //! Escape cancels a list-mode sheet only while Apply is greyed; with edits pending it does nothing.
 //! Under a look with page inks a list-mode sheet is a settings page ([`crate::look::widgets::page`]):
 //! the search field and the list stand in a side pane, the open page's name is its heading, the

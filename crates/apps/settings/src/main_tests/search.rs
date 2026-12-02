@@ -45,22 +45,27 @@ fn enter_on_a_found_control_takes_the_keyboard_from_the_permission_list() {
 }
 
 #[test]
-fn escape_clears_the_query_then_closes_settings_only_with_nothing_unapplied() {
-    let (mut a, mut ctx) = (app("search-escape"), test_ctx());
-    find(&mut a, &mut ctx, "debug overlay");
-    plain_key(&mut a, &ctx, keysym::RETURN);
+fn escape_in_the_search_field_clears_it_and_elsewhere_closes_settings_with_nothing_unapplied() {
     let escape = keysym::ESCAPE;
-    let space = || key_input(keysym::SPACE, Mods::default(), Some(" "));
     let cancelled = |a: &SettingsApp| matches!(a.display.pending, Some(displayhost::Press::Cancel));
+
+    let (mut a, mut ctx) = (app("search-escape-field"), test_ctx());
+    find(&mut a, &mut ctx, "debug overlay");
     plain_key(&mut a, &ctx, escape);
     assert!(!cancelled(&a));
     assert!(a.search_hits.is_empty());
     assert_eq!(a.sheet.list_mut().unwrap().filter(), None);
+
+    let (mut a, mut ctx) = (app("search-escape-page"), test_ctx());
+    find(&mut a, &mut ctx, "debug overlay");
+    plain_key(&mut a, &ctx, keysym::RETURN);
     assert_eq!(focused_id(&a), Some(pages::DEBUG_OVERLAY));
+    let space = || key_input(keysym::SPACE, Mods::default(), Some(" "));
     a.key(space(), &ctx.forms().controls());
     assert!(a.dirty());
     plain_key(&mut a, &ctx, escape);
     assert!(!cancelled(&a), "with an edit pending Escape does nothing");
+    assert!(!a.search_hits.is_empty(), "the query stays");
     a.key(space(), &ctx.forms().controls());
     assert!(!a.dirty());
     plain_key(&mut a, &ctx, escape);
