@@ -960,13 +960,13 @@ fn the_fonts_and_icons_page_geometry() {
     assert_eq!(rect(&s, p, "caption_label"), Rect::new(196, 312, 88, 13));
     assert_eq!(rect(&s, p, "caption_height"), Rect::new(288, 308, 50, 20));
     assert_eq!(rect(&s, p, "caption_units"), Rect::new(344, 312, 20, 13));
-    assert_eq!(rect(&s, p, "toolkits_group"), Rect::new(20, 344, 358, 86));
-    assert_eq!(rect(&s, p, "gtk_theme"), Rect::new(120, 364, 246, 21));
+    assert_eq!(rect(&s, p, "toolkits_group"), Rect::new(20, 344, 358, 88));
+    assert_eq!(rect(&s, p, "gtk_theme"), Rect::new(120, 362, 246, 21));
     assert_eq!(
         rect(&s, p, "qt_platform_theme"),
-        Rect::new(120, 390, 246, 21)
+        Rect::new(120, 388, 246, 21)
     );
-    assert_eq!(rect(&s, p, "gtk4_colors"), Rect::new(32, 416, 13, 13));
+    assert_eq!(rect(&s, p, "gtk4_colors"), Rect::new(32, 414, 13, 13));
     assert_eq!(rect(&s, p, "toolkits_note").y, 434);
     let fi = &s.pages[p.index()];
     assert!(

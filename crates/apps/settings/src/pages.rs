@@ -369,7 +369,7 @@ fn cleared_text(state: Clearing) -> String {
 /// page's [`FOOT`] and any extra page height; rows past its height scroll, so Action takes what
 /// the scrollbar leaves ([`fit_shortcut_columns`]; 194 px beside a 16 px bar).
 pub fn shortcuts(a: Area) -> Rect {
-    Rect::new(GX, 80, a.gw(), 340 + a.foot + a.dh)
+    Rect::new(GX, 80, a.gw(), 334 + a.foot + a.dh)
 }
 pub const SHORTCUT_COLUMNS: [(Label, i32); 2] =
     [(|| tr!("pages-keys"), 120), (|| tr!("pages-action"), 194)];
