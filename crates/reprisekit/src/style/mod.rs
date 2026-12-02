@@ -81,8 +81,9 @@ pub struct Style {
     pub balloon: Option<BalloonLook>,
     pub notify: Option<NotifyLook>,
     pub menu: Option<MenuLook>,
-    /// The Start panel's Shut down options menu, when it differs from [`Style::menu`].
-    pub options_menu: Option<MenuLook>,
+    /// The Start panel's popups (Shut down options, a program's context menu, Recent Items), when
+    /// they differ from [`Style::menu`].
+    pub start_popup: Option<MenuLook>,
     pub selection_box: Option<SelectionBox>,
     /// How far a selected desktop label's 1 px edge darkens the highlight toward black
     /// ([`Color::toward`](crate::theme::Color::toward)); None fills the label edge to edge.
@@ -241,7 +242,7 @@ impl Style {
             pane_inks: crate::startpanel::search::PaneInks::LIGHT,
             drop_list: None,
             menu: None,
-            options_menu: None,
+            start_popup: None,
             selection_box: None,
             desktop_label_edge: None,
             dialog_band: None,
@@ -647,8 +648,8 @@ impl Style {
         self
     }
 
-    pub fn with_options_menu(mut self, m: MenuLook) -> Style {
-        self.options_menu = Some(m);
+    pub fn with_start_popup(mut self, m: MenuLook) -> Style {
+        self.start_popup = Some(m);
         self
     }
 

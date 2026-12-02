@@ -648,14 +648,10 @@ impl Metrics {
 }
 
 impl Theme {
-    /// This theme with its style's Shut down options menu as its menu; the theme itself when the
+    /// This theme with its style's Start panel popup look as its menu; the theme itself when the
     /// style has none. Call it on a scaled theme: a rescaled style is built afresh.
-    pub fn for_options_menu(&self) -> Theme {
-        let Some((st, m)) = self
-            .look
-            .style()
-            .and_then(|st| Some((st, st.options_menu?)))
-        else {
+    pub fn for_start_popup(&self) -> Theme {
+        let Some((st, m)) = self.look.style().and_then(|st| Some((st, st.start_popup?))) else {
             return self.clone();
         };
         Theme {

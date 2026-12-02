@@ -1742,6 +1742,70 @@ fn recent_items_open(xbel: &Path) -> crate::harness::Harness {
     h
 }
 
+#[test]
+fn the_glass_start_popups_share_one_look_with_22_px_rows() {
+    use crate::menuview::Skin;
+    let xbel = crate::harness::scratch().join("start-popups-none.xbel");
+    let mut h = recent_items_open(&xbel);
+    let mut opened = vec![("Recent Items", h.state.menus[0].skin)];
+    let rows = |h: &crate::harness::Harness| -> Vec<i32> {
+        let m = h.state.menus.first().expect("a popup is open");
+        (m.items.iter().zip(&m.layout.rows))
+            .filter(|(it, _)| !matches!(it, crate::startmenu::MenuItem::Separator))
+            .map(|(_, r)| r.height)
+            .collect()
+    };
+    assert!(
+        rows(&h).iter().all(|&r| r == 22),
+        "Recent Items: {:?}",
+        rows(&h)
+    );
+    h.state.close_menu();
+    h.state.open_shutdown_options();
+    opened.push(("Shut down options", h.state.menus[0].skin));
+    assert!(
+        rows(&h).iter().all(|&r| r == 22),
+        "Shut down options: {:?}",
+        rows(&h)
+    );
+    h.state.close_menu();
+    let places = h.state.start_panel.as_ref().unwrap().model.places.len();
+    let i = (0..places)
+        .find(|&i| {
+            h.state.close_menu();
+            h.state.open_start_context(Spot::Place(i));
+            !h.state.menus.is_empty()
+        })
+        .expect("a place opens its menu");
+    opened.push(("a place's menu", h.state.menus[0].skin));
+    assert!(
+        rows(&h).iter().all(|&r| r == 22),
+        "place {i}: {:?}",
+        rows(&h)
+    );
+    assert_eq!(
+        opened,
+        [
+            ("Recent Items", Skin::StartPopup),
+            ("Shut down options", Skin::Options),
+            ("a place's menu", Skin::StartPopup),
+        ]
+    );
+    let look = |skin| {
+        h.state
+            .menu_theme(skin, 1)
+            .look
+            .style()
+            .and_then(|s| s.menu)
+    };
+    assert_eq!(look(Skin::StartPopup), look(Skin::Options), "one look");
+    assert_ne!(
+        look(Skin::StartPopup),
+        look(Skin::Theme),
+        "not the shared menu's"
+    );
+}
+
 /// The labels and details of menu `depth`'s entries.
 fn labels_at(h: &crate::harness::Harness, depth: usize) -> Vec<(String, Option<String>)> {
     (h.state.menus[depth].items.iter())

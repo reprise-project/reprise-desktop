@@ -41,13 +41,12 @@ const LOOK: MenuLook = MenuLook {
     shadow: None,
 };
 
-/// The Start panel's Shut down options: a thin frame on a flat face, a light gutter, short rows
-/// and no shadow.
-const OPTIONS: MenuLook = MenuLook {
+/// The Start panel's popups (Shut down options, a program's context menu, Recent Items): a thin
+/// frame on a flat face, a light gutter, the shared menu's rows and no shadow.
+const START_POPUP: MenuLook = MenuLook {
     frame: Color::rgb(0xB4, 0xB6, 0xBA),
     ring: None,
     face: Some(Color::rgb(0xF3, 0xF4, 0xF5)),
-    row: 21,
     separator: 6,
     gutter: 24,
     gutter_fill: Color::rgb(0xE9, 0xEA, 0xEC),
@@ -64,8 +63,8 @@ pub fn look(mode: Mode, shadow: Option<&'static DropShadow>) -> MenuLook {
     in_mode(mode, MenuLook { shadow, ..LOOK })
 }
 
-pub fn options_look(mode: Mode) -> MenuLook {
-    in_mode(mode, OPTIONS)
+pub fn start_popup_look(mode: Mode) -> MenuLook {
+    in_mode(mode, START_POPUP)
 }
 
 fn in_mode(mode: Mode, light: MenuLook) -> MenuLook {
@@ -668,7 +667,7 @@ mod tests {
         crate::pins::check("glass/menu_marks", &got);
     }
 
-    fn options_theme(mode: super::Mode, scale: i32) -> Theme {
+    fn popup_theme(mode: super::Mode, scale: i32) -> Theme {
         let s = super::super::Settings {
             mode,
             ..super::super::Settings::default()
@@ -679,10 +678,10 @@ mod tests {
             false,
             &s,
         );
-        theme.scaled(scale).for_options_menu()
+        theme.scaled(scale).for_start_popup()
     }
 
-    /// The Shut down options menu with its labels left blank, so its pixels hold no text,
+    /// A Start popup shaped as the Shut down options, its labels left blank, so its pixels hold no text,
     /// on white with Restart lit when `lit`.
     fn options(theme: &Theme, lit: bool) -> (Canvas, PopupMenu) {
         let text = TextRenderer::load(&FontConfig::default());
@@ -718,13 +717,13 @@ mod tests {
     }
 
     #[test]
-    fn the_options_menu_has_a_thin_frame_short_rows_and_no_shadow() {
+    fn a_start_popup_has_a_thin_frame_the_shared_rows_and_no_shadow() {
         use super::Mode;
-        let theme = options_theme(Mode::Light, 1);
+        let theme = popup_theme(Mode::Light, 1);
         let (c, chain) = options(&theme, false);
         let l = &chain.levels()[0].layout;
         let rows: Vec<i32> = l.rows.iter().map(|r| r.height).collect();
-        assert_eq!(rows, [21, 21, 6, 21, 6, 21, 21]);
+        assert_eq!(rows, [22, 22, 6, 22, 6, 22, 22]);
         let (x, y) = (10, 10);
         assert_eq!(c.get(x, y + 30), rgb(0xB4B6BA), "the frame");
         assert_eq!(c.get(x + 1, y + 30), rgb(0xF3F4F5), "no ring: the face");
@@ -753,26 +752,26 @@ mod tests {
             l.width < menu.levels()[0].layout.width,
             "narrower than the other menus"
         );
-        let dark = options_theme(Mode::Dark, 1);
+        let dark = popup_theme(Mode::Dark, 1);
         let (d, _) = options(&dark, false);
         assert_ne!(d.get(x + 40, y + 30), c.get(x + 40, y + 30), "a dark face");
     }
 
     #[test]
-    fn the_options_menu_pins_at_scale_1_and_2() {
+    fn a_start_popup_pins_at_scale_1_and_2() {
         use super::Mode;
         let got: Vec<_> = [Mode::Light, Mode::Dark]
             .into_iter()
             .flat_map(|m| [1, 2].map(move |s| (m, s)))
             .flat_map(|(m, s)| {
-                let theme = options_theme(m, s);
+                let theme = popup_theme(m, s);
                 [false, true]
                     .map(|lit| (format!("{m:?} {s} lit={lit}"), fnv(&options(&theme, lit).0)))
             })
             .collect();
-        crate::pins::check("glass/options_menu", &got);
-        let (one, _) = options(&options_theme(Mode::Light, 1), false);
-        let (two, _) = options(&options_theme(Mode::Light, 2), false);
+        crate::pins::check("glass/start_popup", &got);
+        let (one, _) = options(&popup_theme(Mode::Light, 1), false);
+        let (two, _) = options(&popup_theme(Mode::Light, 2), false);
         assert_eq!(two.get(20, 60), one.get(10, 30), "the frame doubles");
         assert_eq!(two.get(21, 60), one.get(10, 30), "the frame doubles");
         assert_eq!(two.get(22, 60), one.get(11, 30), "then the face");
