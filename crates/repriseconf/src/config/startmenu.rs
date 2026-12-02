@@ -115,12 +115,7 @@ pub fn default_startmenu_entries() -> Vec<FileMenuEntry> {
         command("help", "&Help and Support", "help-browser", HELP),
         action("run", "&Run...", "system-run", "run"),
         separator("separator"),
-        action(
-            "logoff",
-            "&Log Off {user}...",
-            "gnome-session-logout",
-            "logoff",
-        ),
+        action("logoff", "&Log Off {user}...", "system-log-out", "logoff"),
         action(
             "turnoff",
             "T&urn Off Computer...",

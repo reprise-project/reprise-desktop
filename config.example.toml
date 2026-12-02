@@ -1327,7 +1327,7 @@ action = "terminal"
 #
 #[[startmenu]]                 # logoff
 #label = "&Log Off {user}..."   # {user} is the login name
-#icon = "gnome-session-logout"
+#icon = "system-log-out"
 #action = "logoff"            # asks first, then exits the compositor
 #
 #[[startmenu]]                 # turnoff
