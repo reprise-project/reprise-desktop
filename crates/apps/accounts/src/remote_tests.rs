@@ -63,7 +63,7 @@ fn app_with(sources: Sources, you: bool) -> AccountsApp {
     a.sources = sources;
     a.users.refresh(
         vec![user(1000, "jo", true, you), user(1001, "al", false, !you)],
-        vec![None, None],
+        crate::users::tests::faces(2),
     );
     a.open_props(1000);
     a.props.as_mut().unwrap().sheet.tabs.open = TAB_PASSWORD;

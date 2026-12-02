@@ -69,7 +69,7 @@ pub struct Users {
     pub form: Form,
     pub list: TileList,
     pub rows: Vec<User>,
-    pub pictures: Vec<Option<Canvas>>,
+    pub pictures: Vec<Canvas>,
     pub list_focus: bool,
     pub failed: Option<String>,
     pub loaded: bool,
@@ -311,7 +311,7 @@ impl Users {
     }
 
     /// The accounts as read, with pictures. The selection follows its account; with none, yours is picked.
-    pub fn refresh(&mut self, rows: Vec<User>, pictures: Vec<Option<Canvas>>) {
+    pub fn refresh(&mut self, rows: Vec<User>, pictures: Vec<Canvas>) {
         let keep = self.selected_uid();
         self.rows = rows;
         self.pictures = pictures;
@@ -484,9 +484,8 @@ impl Users {
         }
     }
 
-    /// The window: the form, then the list over its rect, both at the text size; `face` stands
-    /// in for a missing picture.
-    pub fn draw(&self, c: &mut Canvas, ctx: &Ctx, face: Option<&Canvas>) {
+    /// The window: the form, then the list over its rect, both at the text size.
+    pub fn draw(&self, c: &mut Canvas, ctx: &Ctx) {
         let cs = &ctx.theme.colors;
         let forms = ctx.forms();
         let form_paint = Paint {
@@ -534,7 +533,7 @@ impl Users {
                 let u = &self.rows[i];
                 let cap = caption(u);
                 let tile = Tile {
-                    icon: self.pictures.get(i).and_then(Option::as_ref).or(face),
+                    icon: self.pictures.get(i),
                     title: u.shown_name(),
                     tag: "",
                     detail: "",
@@ -586,6 +585,11 @@ pub fn caption(u: &User) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// `n` list pictures: the silhouette at the list's 32 px.
+    pub fn faces(n: usize) -> Vec<Canvas> {
+        vec![reprisekit::art::userpic::silhouette(32); n]
+    }
 
     pub fn user(uid: u32, login: &str, admin: bool, you: bool) -> User {
         User {
@@ -717,7 +721,7 @@ pub(crate) mod tests {
     #[test]
     fn a_settings_page_turns_the_buttons_into_task_links() {
         let mut u = Users::new();
-        u.refresh(three(), vec![None; 3]);
+        u.refresh(three(), faces(3));
         u.restyle(true);
         assert_eq!(u.client(), PANE_CLIENT);
         assert!(u.list_rect().x >= PANE_W, "{:?}", u.list_rect());
@@ -784,10 +788,10 @@ pub(crate) mod tests {
                 u.restyle(true);
                 u.set_row(row_h);
                 repriseapp::navrow::panel::set_place(&mut u.nav, crate::navhost::ME);
-                u.refresh(three(), vec![None; 3]);
+                u.refresh(three(), faces(3));
                 let (w, h) = ctx.size;
                 let mut c = Canvas::with_scale(w as u32, h as u32, k);
-                u.draw(&mut c, &ctx, None);
+                u.draw(&mut c, &ctx);
                 got.push((format!("{mode:?} {k}"), reprisekit::pins::hash(&c)));
                 let inks = page::inks(&ctx.forms().paint()).unwrap();
                 let cs = &ctx.theme.colors;
@@ -845,7 +849,7 @@ pub(crate) mod tests {
         let mut u = Users::new();
         u.restyle(true);
         u.set_row(30);
-        u.refresh(three(), vec![None; 3]);
+        u.refresh(three(), faces(3));
         u
     }
 
@@ -874,7 +878,7 @@ pub(crate) mod tests {
         u.restyle(false);
         u.set_row(0);
         assert_eq!(u.list.entries, entries(&u.rows, ""));
-        u.refresh(three(), vec![None; 3]);
+        u.refresh(three(), faces(3));
         assert_eq!(
             u.list.entries,
             entries(&u.rows, ""),
@@ -890,7 +894,7 @@ pub(crate) mod tests {
     fn your_account_is_picked_first_and_cannot_be_removed() {
         let mut u = Users::new();
         assert_eq!(u.blank_text().as_deref(), Some("Reading the accounts..."));
-        u.refresh(three(), vec![None; 3]);
+        u.refresh(three(), faces(3));
         assert_eq!(u.selected().map(|s| s.login.as_str()), Some("jo"));
         assert!(enabled(&u, PROPS) && enabled(&u, ADD));
         assert!(!enabled(&u, REMOVE));
@@ -909,13 +913,13 @@ pub(crate) mod tests {
     #[test]
     fn the_selection_follows_its_account_across_a_refresh() {
         let mut u = Users::new();
-        u.refresh(three(), vec![None; 3]);
+        u.refresh(three(), faces(3));
         u.list.select_row(Some(2));
         let mut fewer = three();
         fewer.remove(1);
-        u.refresh(fewer, vec![None; 2]);
+        u.refresh(fewer, faces(2));
         assert_eq!(u.selected().map(|s| s.uid), Some(1002));
-        u.refresh(three()[..1].to_vec(), vec![None]);
+        u.refresh(three()[..1].to_vec(), faces(1));
         assert_eq!(u.selected().map(|s| s.uid), Some(1000));
     }
 
@@ -927,7 +931,7 @@ pub(crate) mod tests {
         let (cm, t) = (theme.controls(), theme.text);
         let mut u = Users::new();
         u.form.drawn_with(&theme.paint());
-        u.refresh(three(), vec![None; 3]);
+        u.refresh(three(), faces(3));
         let list = u.list_rect();
         assert_eq!(list, t.rect(LIST));
         let lay = tilelist::layout(&u.list, list, &cm);

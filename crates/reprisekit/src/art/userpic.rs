@@ -2,7 +2,8 @@
 //! scenes built from flat shapes (a sunset, mountains, a sailboat, a
 //! flower, a ringed planet, a fish, a balloon and a tree). Each is a
 //! function of the unit square, averaged over 4x4 points per pixel, so
-//! it draws at any size with soft edges. They are opaque.
+//! it draws at any size with soft edges. They are opaque. [`silhouette`]
+//! stands in for an account without a picture.
 
 use crate::raster::Canvas;
 use crate::theme::Color;
@@ -333,6 +334,29 @@ fn tree(u: f32, v: f32) -> Color {
     SKY
 }
 
+const TILE_TOP: Color = Color::rgb(0x84, 0x9c, 0xbc);
+const TILE_LOW: Color = Color::rgb(0x4c, 0x66, 0x8c);
+const FIGURE: Color = Color::rgb(0xf4, 0xf8, 0xfc);
+/// The head's centre and radius, and the shoulders' centre and radii, in the unit square.
+const HEAD: (f64, f64, f64) = (0.5, 0.37, 0.18);
+const SHOULDERS: (f64, f64, f64, f64) = (0.5, 1.0, 0.36, 0.38);
+
+/// The picture of an account without one of its own, `px` square: a pale figure on a slate
+/// tile, opaque like the stock pictures so it reads on a white list and a selected row alike.
+pub fn silhouette(px: u32) -> Canvas {
+    use crate::shape::{self, Stops, ellipse, over, premul};
+    let n = f64::from(px);
+    let fill = [(0.0, premul(TILE_TOP, 255)), (1.0, premul(TILE_LOW, 255))];
+    let (hx, hy, hr) = HEAD;
+    let (sx, sy, sw, sh) = SHOULDERS;
+    shape::draw(px as i32, px as i32, 1, |x, y| {
+        let head = ellipse(x, y, hx * n, hy * n, hr * n, hr * n);
+        let body = ellipse(x, y, sx * n, sy * n, sw * n, sh * n);
+        let figure = shape::scale(premul(FIGURE, 255), (head + body).min(1.0));
+        over(figure, Stops(&fill).at((y + 0.5) / n))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -388,6 +412,34 @@ mod tests {
             }
         }
         assert!(seen_mixed, "the sun's edge mixes into the sky");
+    }
+
+    /// The silhouette at the list's 32 px and the preview's 96 px is opaque, its corners the
+    /// slate tile well off white, its head the pale figure, and its head's rim blends the two.
+    #[test]
+    fn the_silhouette_is_a_pale_figure_on_a_slate_tile() {
+        let mut got = Vec::new();
+        for n in [32, 96] {
+            let c = silhouette(n);
+            assert_eq!((c.width, c.height), (n, n));
+            assert!(c.pixels.iter().all(|p| p >> 24 == 0xff), "opaque at {n}");
+            let n = n as i32;
+            for (x, y) in [(0, 0), (n - 1, 0), (0, n - 1), (n - 1, n - 1)] {
+                let k = px(&c, x, y);
+                let off_white = 0xff - k.r.max(k.g).max(k.b);
+                assert!(off_white >= 0x40, "corner {x},{y} at {n} is {k:?}");
+            }
+            let head = (HEAD.0 * f64::from(n)) as i32;
+            let head_y = (HEAD.1 * f64::from(n)) as i32;
+            assert_eq!(px(&c, head, head_y), FIGURE, "the head at {n}");
+            let rim = (0..n)
+                .map(|x| px(&c, x, head_y))
+                .filter(|k| *k != FIGURE && k.r > TILE_TOP.r + 8)
+                .count();
+            assert!(rim >= 2, "the head's rim is softened at {n}");
+            got.push((format!("silhouette {n}"), crate::pins::fnv(&c)));
+        }
+        crate::pins::check("art/userpic_silhouette", &got);
     }
 
     #[test]

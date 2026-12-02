@@ -72,8 +72,8 @@ pub fn save(src: &Source) -> Result<PathBuf, String> {
 }
 
 /// The picture a user's list row and sheet show: your `~/.face` first, as
-/// the Start panel reads it, then AccountsService's file.
-pub fn of_user(icon: &str, you: bool, px: u32) -> Option<Canvas> {
+/// the Start panel reads it, then AccountsService's file, else the silhouette.
+pub fn of_user(icon: &str, you: bool, px: u32) -> Canvas {
     let face = you
         .then(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".face")))
         .flatten();
@@ -81,6 +81,7 @@ pub fn of_user(icon: &str, you: bool, px: u32) -> Option<Canvas> {
         .map(PathBuf::as_path)
         .chain((!icon.is_empty()).then(|| Path::new(icon)))
         .find_map(|p| load_file(p, px))
+        .unwrap_or_else(|| userpic::silhouette(px))
 }
 
 #[cfg(test)]
