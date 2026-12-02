@@ -11,7 +11,8 @@ use std::time::Duration;
 use reprise_decode_protocol::client::{self, SLACK};
 use reprise_decode_protocol::{Format, Limits, PROGRAM, Request};
 
-use reprisefs::pictures;
+use image::metadata::Orientation;
+use reprisefs::pictures::{self, quarter_turned};
 use reprisekit::wallpaper::{DECODE_DEADLINE, MAX_BYTES, MAX_SIDE};
 pub use reprisekit::wallpaper::{Position, compose, composed_known};
 use reprisekit::wallpapers::{self, Builtin};
@@ -30,20 +31,30 @@ pub fn decode_with(
     limited(image::ImageReader::open(path)?, max_side, max_alloc)
 }
 
-/// `reader`'s picture by its content, refused past `max_side` a side and `max_alloc` bytes of
-/// decoder memory.
+/// `reader`'s picture by its content, turned upright by its Exif orientation, refused past
+/// `max_side` a side and `max_alloc` bytes of decoder memory, a quarter turn's copy counted.
 pub fn limited<R: std::io::BufRead + std::io::Seek>(
     reader: image::ImageReader<R>,
     max_side: u32,
     max_alloc: Option<u64>,
 ) -> image::ImageResult<image::DynamicImage> {
+    use image::ImageDecoder as _;
     let mut reader = reader.with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(max_side);
     limits.max_image_height = Some(max_side);
     limits.max_alloc = max_alloc;
-    reader.limits(limits);
-    reader.decode()
+    reader.limits(limits.clone());
+    let mut decoder = reader.into_decoder()?;
+    let orientation = decoder.orientation()?;
+    limits.reserve(decoder.total_bytes())?;
+    if quarter_turned(orientation) {
+        limits.reserve(decoder.total_bytes())?;
+    }
+    decoder.set_limits(limits)?;
+    let mut img = image::DynamicImage::from_decoder(decoder)?;
+    img.apply_orientation(orientation);
+    Ok(img)
 }
 
 /// The part of a picture the outputs can show. `w` x `h` is the largest output in buffer pixels
@@ -211,6 +222,33 @@ impl Decoded {
         let argb = (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | bl as u32;
         reprisekit::icon::premultiply(argb)
     }
+
+    /// The picture turned and flipped as `o` says; None when `bytes` does not fill `w` x `h`.
+    fn oriented(self, o: Orientation) -> Option<Decoded> {
+        use image::DynamicImage as D;
+        if o == Orientation::NoTransforms {
+            return Some(self);
+        }
+        let (w, h, bytes) = (self.w, self.h, self.bytes);
+        let mut img = match self.n {
+            1 => D::ImageLuma8(image::GrayImage::from_raw(w, h, bytes)?),
+            3 => D::ImageRgb8(image::RgbImage::from_raw(w, h, bytes)?),
+            _ => D::ImageRgba8(image::RgbaImage::from_raw(w, h, bytes)?),
+        };
+        img.apply_orientation(o);
+        let (fw, fh) = self.full;
+        Some(Decoded {
+            w: img.width(),
+            h: img.height(),
+            full: if quarter_turned(o) {
+                (fh, fw)
+            } else {
+                (fw, fh)
+            },
+            n: self.n,
+            bytes: img.into_bytes(),
+        })
+    }
 }
 
 /// The picture at `path` in the format its content names ([`pictures::Format`]), None with a log
@@ -372,12 +410,16 @@ fn image_decoded(path: &Path) -> Option<Decoded> {
 }
 
 /// A grey or RGB JPEG decoded at the smallest DCT scale (1/8 to 1) whose both sides reach
-/// `cover(full width, full height)`; None for anything else, which `decoded` then reads at full size.
+/// `cover(full width, full height)` and turned upright by its Exif orientation, `cover` taking
+/// and giving upright sizes; None for anything else, which `decoded` then reads at full size.
 fn jpeg_scaled(path: &Path, cover: impl FnOnce(u32, u32) -> (u32, u32)) -> Option<Decoded> {
     let file = std::fs::File::open(path).ok()?;
     let mut dec = jpeg_decoder::Decoder::new(std::io::BufReader::new(file));
     dec.read_info().ok()?;
     let info = dec.info()?;
+    let orientation = (dec.exif_data())
+        .and_then(Orientation::from_exif_chunk)
+        .unwrap_or(Orientation::NoTransforms);
     let (sw, sh) = (info.width as u32, info.height as u32);
     let n = match info.pixel_format {
         jpeg_decoder::PixelFormat::L8 => 1,
@@ -387,7 +429,13 @@ fn jpeg_scaled(path: &Path, cover: impl FnOnce(u32, u32) -> (u32, u32)) -> Optio
     if sw == 0 || sh == 0 || sw > MAX_SIDE || sh > MAX_SIDE {
         return None;
     }
-    let (cw, ch) = cover(sw, sh);
+    let (cw, ch) = match quarter_turned(orientation) {
+        true => {
+            let (w, h) = cover(sh, sw);
+            (h, w)
+        }
+        false => cover(sw, sh),
+    };
     let eighths = |len: u32, k: u32| (len * k).div_ceil(8);
     let k = [1, 2, 4, 8]
         .into_iter()
@@ -399,13 +447,15 @@ fn jpeg_scaled(path: &Path, cover: impl FnOnce(u32, u32) -> (u32, u32)) -> Optio
         .ok()?;
     let bytes = dec.decode().ok()?;
     let (w, h) = (dw as u32, dh as u32);
-    (bytes.len() == w as usize * h as usize * n).then_some(Decoded {
-        w,
-        h,
-        full: (sw, sh),
-        n,
-        bytes,
-    })
+    (bytes.len() == w as usize * h as usize * n)
+        .then_some(Decoded {
+            w,
+            h,
+            full: (sw, sh),
+            n,
+            bytes,
+        })?
+        .oriented(orientation)
 }
 
 /// Reduce a `sw` x `sh` picture (premultiplied ARGB via `px`) to `cut`: Stretch box-downscales,
@@ -731,6 +781,83 @@ mod tests {
             cut(Position::Stretch, 16, 12),
             "a scaled decode covers only its own cut"
         );
+    }
+
+    /// An 8x4 JPEG, red left and blue right, tagged Exif orientation 6: shown 4x8, red on top.
+    fn written_turned(name: &str) -> std::path::PathBuf {
+        use image::ImageEncoder as _;
+        let img = image::RgbImage::from_fn(8, 4, |x, _| {
+            image::Rgb(if x < 4 { [255, 0, 0] } else { [0, 0, 255] })
+        });
+        // A big-endian TIFF header and one IFD0 entry: Orientation (0x0112), SHORT, 1, value 6.
+        let exif = [
+            b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0,
+            0,
+        ];
+        let mut bytes = Vec::new();
+        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 100);
+        enc.set_exif_metadata(exif.to_vec()).unwrap();
+        enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        let path = std::env::temp_dir().join(format!("reprise-turn-{}-{name}", std::process::id()));
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    /// An 8x4 RGB picture decodes into 96 bytes; a quarter turn copies them once more.
+    #[test]
+    fn a_quarter_turn_counts_its_copy_against_the_decode_cap() {
+        let path = written_turned("cap.jpg");
+        let turned = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let mut plain = Vec::new();
+        image::RgbImage::new(8, 4)
+            .write_to(
+                &mut std::io::Cursor::new(&mut plain),
+                image::ImageFormat::Jpeg,
+            )
+            .unwrap();
+        let decode = |bytes: &[u8], cap| {
+            limited(
+                image::ImageReader::new(std::io::Cursor::new(bytes)),
+                64,
+                Some(cap),
+            )
+            .map(|i| (i.width(), i.height()))
+        };
+        assert_eq!(decode(&plain, 150).ok(), Some((8, 4)));
+        assert!(
+            matches!(decode(&turned, 150), Err(image::ImageError::Limits(_))),
+            "the turned copy passes 150 bytes"
+        );
+        assert_eq!(decode(&turned, 200).ok(), Some((4, 8)));
+    }
+
+    #[test]
+    fn a_jpeg_shows_upright_by_its_exif_orientation_under_every_position() {
+        let path = written_turned("turned.jpg");
+        let cut = |position| {
+            Some(Cut {
+                position,
+                w: 4,
+                h: 8,
+            })
+        };
+        let mut shown = Vec::new();
+        for position in [Position::Stretch, Position::Fill, Position::Center] {
+            let d = decoded_for(&path, cut(position), &Helper::INSTALLED, Wanted::WHOLE).unwrap();
+            shown.push((position, d.w, d.h, d.full, d.px(1, 1), d.px(1, 6)));
+        }
+        let fit = load_fit(&path, 4, 8, Wanted::WHOLE).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let red = |p: u32| p >> 16 & 0xFF > 0xC0 && p & 0xFF < 0x40;
+        let blue = |p: u32| p >> 16 & 0xFF < 0x40 && p & 0xFF > 0xC0;
+        for (position, w, h, full, top, bottom) in shown {
+            assert_eq!((w, h, full), (4, 8, (4, 8)), "{position:?}");
+            assert!(red(top), "{position:?}: red on top, got {top:08x}");
+            assert!(blue(bottom), "{position:?}: blue below, got {bottom:08x}");
+        }
+        assert!(red(fit.get(1, 1)) && blue(fit.get(1, 6)), "the saver's fit");
     }
 
     #[test]

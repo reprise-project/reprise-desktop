@@ -2,13 +2,16 @@
 //! compositor's limits ([`MAX_SIDE`] a side, [`MAX_BYTES`] of file and of decoded pixels, JPEG XL
 //! and AVIF in reprise-decode within [`DECODE_DEADLINE`]). A JPEG decodes at the smallest DCT scale
 //! covering the preview and a PNG or 24-bit BMP is shrunk row by row as it is read, so neither
-//! exists at full size here.
+//! exists at full size here. A JPEG's or PNG's Exif orientation turns the preview as it turns the
+//! desktop.
 
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 
+use image::metadata::Orientation;
+
 use repriseapp::decode::{Budget, HelperDecoder, Unread};
-use reprisefs::pictures::Format;
+use reprisefs::pictures::{Format, oriented, quarter_turned};
 use reprisekit::raster::Canvas;
 use reprisekit::wallpaper::{DECODE_DEADLINE, MAX_BYTES, MAX_SIDE};
 
@@ -71,6 +74,7 @@ fn png(file: File, max: (u32, u32)) -> Result<Canvas, Unread> {
     dec.set_transformations(Transformations::EXPAND | Transformations::STRIP_16);
     let mut reader = dec.read_info().map_err(|_| Unread::Unreadable)?;
     let info = reader.info();
+    let orientation = orientation(info.exif_metadata.as_deref());
     let (w, h) = (info.width, info.height);
     let channels = match info.color_type {
         ColorType::Grayscale => 1,
@@ -95,7 +99,7 @@ fn png(file: File, max: (u32, u32)) -> Result<Canvas, Unread> {
     fits(w, h, (channels + u64::from(keyed)) * depth)?;
     let (out, _) = reader.output_color_type();
     let n = out.samples();
-    let mut shrink = Shrink::new(w, h, max);
+    let mut shrink = Shrink::new(w, h, stored_box(max, orientation));
     for &(step_x, off_x, step_y, off_y) in passes {
         let samples = w.saturating_sub(off_x).div_ceil(step_x);
         let lines = h.saturating_sub(off_y).div_ceil(step_y);
@@ -117,7 +121,7 @@ fn png(file: File, max: (u32, u32)) -> Result<Canvas, Unread> {
             shrink.row(off_y + line * step_y, xs.zip(px));
         }
     }
-    Ok(shrink.canvas())
+    Ok(oriented(shrink.canvas(), orientation))
 }
 
 /// Each Adam7 pass's column step and offset, then its row step and offset, in the order its rows
@@ -138,6 +142,8 @@ fn jpeg(file: File, max: (u32, u32)) -> Result<Canvas, Unread> {
     let mut dec = jpeg_decoder::Decoder::new(BufReader::new(&file));
     dec.read_info().map_err(|_| Unread::Unreadable)?;
     let info = dec.info().ok_or(Unread::Unreadable)?;
+    let orientation = orientation(dec.exif_data());
+    let stored = stored_box(max, orientation);
     let (sw, sh) = (u32::from(info.width), u32::from(info.height));
     if sw > MAX_SIDE || sh > MAX_SIDE {
         return Err(Unread::TooLarge);
@@ -150,7 +156,7 @@ fn jpeg(file: File, max: (u32, u32)) -> Result<Canvas, Unread> {
             return whole(file, image::ImageFormat::Jpeg, max);
         }
     };
-    let (cw, ch) = reprisekit::raster::fit_size(sw, sh, max);
+    let (cw, ch) = reprisekit::raster::fit_size(sw, sh, stored);
     let eighths = |len: u32, k: u32| (len * k).div_ceil(8);
     let k = [1, 2, 4, 8]
         .into_iter()
@@ -165,7 +171,7 @@ fn jpeg(file: File, max: (u32, u32)) -> Result<Canvas, Unread> {
     if bytes.len() != dw as usize * dh as usize * n {
         return Err(Unread::Unreadable);
     }
-    let mut shrink = Shrink::new(dw, dh, max);
+    let mut shrink = Shrink::new(dw, dh, stored);
     for (y, row) in bytes.chunks_exact(dw as usize * n).enumerate() {
         let px = row.chunks_exact(n).map(|p| match n {
             1 => [p[0], p[0], p[0], 0xff],
@@ -173,7 +179,7 @@ fn jpeg(file: File, max: (u32, u32)) -> Result<Canvas, Unread> {
         });
         shrink.row(y as u32, (0..).zip(px));
     }
-    Ok(shrink.canvas())
+    Ok(oriented(shrink.canvas(), orientation))
 }
 
 /// Where an uncompressed 24-bit BMP's rows are: the first row's offset, the width, the height and
@@ -218,25 +224,46 @@ fn bmp(file: File, rows: BmpRows, max: (u32, u32)) -> Result<Canvas, Unread> {
     Ok(shrink.canvas())
 }
 
-/// The `format` picture decoded whole by the image crate under the compositor's limits.
+/// The `format` picture decoded whole by the image crate under the compositor's limits, a quarter
+/// turn's copy counted, turned upright by its Exif orientation.
 fn whole(file: File, format: image::ImageFormat, max: (u32, u32)) -> Result<Canvas, Unread> {
-    use image::GenericImageView;
+    use image::{GenericImageView, ImageDecoder};
     let mut reader = image::ImageReader::with_format(BufReader::new(file), format);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(MAX_BYTES);
-    reader.limits(limits);
-    let img = reader.decode().map_err(|e| match e {
+    reader.limits(limits.clone());
+    let refused = |e| match e {
         image::ImageError::Limits(_) => Unread::TooLarge,
         _ => Unread::Unreadable,
-    })?;
+    };
+    let mut decoder = reader.into_decoder().map_err(refused)?;
+    let orientation = decoder.orientation().map_err(refused)?;
+    limits.reserve(decoder.total_bytes()).map_err(refused)?;
+    if quarter_turned(orientation) {
+        limits.reserve(decoder.total_bytes()).map_err(refused)?;
+    }
+    decoder.set_limits(limits).map_err(refused)?;
+    let mut img = image::DynamicImage::from_decoder(decoder).map_err(refused)?;
+    img.apply_orientation(orientation);
     let mut shrink = Shrink::new(img.width(), img.height(), max);
     for y in 0..img.height() {
         let px = (0..img.width()).map(|x| (x, img.get_pixel(x, y).0));
         shrink.row(y, px);
     }
     Ok(shrink.canvas())
+}
+
+/// The orientation an Exif chunk (from its byte-order mark) states, upright when none.
+fn orientation(exif: Option<&[u8]>) -> Orientation {
+    exif.and_then(Orientation::from_exif_chunk)
+        .unwrap_or(Orientation::NoTransforms)
+}
+
+/// The box the stored picture is fitted into for `o` to turn it into `max`.
+fn stored_box((w, h): (u32, u32), o: Orientation) -> (u32, u32) {
+    if quarter_turned(o) { (h, w) } else { (w, h) }
 }
 
 /// A box downscale of a `sw` x `sh` picture to fit a maximum, fed its rows in any order:
@@ -339,6 +366,45 @@ mod tests {
         let png = encoded(rgb.clone(), image::ImageFormat::Png);
         let c = preview_by(file_of(&png), MAX, no_helper).unwrap();
         assert_eq!(c.get(5, 3), 0xff00_0000 | 200 << 16 | 180 << 8 | 9);
+    }
+
+    /// A JPEG and a PNG tagged Exif orientation 5 (transposed) preview upright: 32x16 stored, red
+    /// left and blue right, green in the top half; 16x32 shown, red on top, green on the left.
+    #[test]
+    fn a_jpeg_or_png_previews_turned_by_its_exif_orientation() {
+        use image::ImageEncoder as _;
+        let img = image::RgbImage::from_fn(32, 16, |x, y| {
+            let g = if y < 8 { 255 } else { 0 };
+            image::Rgb(if x < 16 { [255, g, 0] } else { [0, g, 255] })
+        });
+        // A big-endian TIFF header and one IFD0 entry: Orientation (0x0112), SHORT, 1, value 5.
+        let exif = [
+            b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 5, 0, 0, 0, 0, 0,
+            0,
+        ];
+        let mut jpeg = Vec::new();
+        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 100);
+        enc.set_exif_metadata(exif.to_vec()).unwrap();
+        enc.write_image(img.as_raw(), 32, 16, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        let mut png = Vec::new();
+        let mut enc = image::codecs::png::PngEncoder::new(&mut png);
+        enc.set_exif_metadata(exif.to_vec()).unwrap();
+        enc.write_image(img.as_raw(), 32, 16, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        let near = |p: u32, rgb: [u8; 3]| {
+            let [_, r, g, b] = p.to_be_bytes();
+            [r, g, b].iter().zip(rgb).all(|(&v, w)| v.abs_diff(w) < 48)
+        };
+        for (name, bytes) in [("JPEG", jpeg), ("PNG", png)] {
+            let c = preview_by(file_of(&bytes), MAX, no_helper).unwrap();
+            assert_eq!((c.width, c.height), (16, 32), "{name}");
+            assert!(near(c.get(4, 4), [255, 255, 0]), "{name}: top left");
+            assert!(near(c.get(12, 4), [255, 0, 0]), "{name}: top right");
+            assert!(near(c.get(4, 28), [0, 255, 255]), "{name}: bottom left");
+            let fitted = preview_by(file_of(&bytes), (8, 8), no_helper).unwrap();
+            assert_eq!((fitted.width, fitted.height), (4, 8), "{name} fitted");
+        }
     }
 
     #[test]
