@@ -52,6 +52,7 @@ headline-needs = Click Install again to go ahead. What you picked also needs { $
     }: { $names }.
 list-separator = {", "}
 progress-line = { $doing } ({ $percent }%)
+check-skipped-metered = Reprise skips scheduled checks on a metered connection. Click Check Now to check.
 
 ## Tray tips
 tip-installing-percent = Installing updates ({ $percent }%)
