@@ -290,11 +290,11 @@ pub struct DialogPlace {
     pub pin: Option<PathBuf>,
 }
 
-/// The home folder's name, `$USER`'s.
+/// The home folder's name, its user's ([`crate::sysinfo::own_name`]): "Emma Kid's Home".
 pub fn home_label() -> String {
-    match std::env::var("USER") {
-        Ok(user) if !user.is_empty() => tr!("places-home-of", user = user),
-        _ => tr!("places-home"),
+    match crate::sysinfo::own_name() {
+        Some(user) => tr!("places-home-of", user = user),
+        None => tr!("places-home"),
     }
 }
 

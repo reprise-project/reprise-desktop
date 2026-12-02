@@ -320,6 +320,18 @@ pub fn read_hardware_model() -> Option<String> {
     )
 }
 
+/// This process's user's [`full_name`], else `$USER`; read once per process, so a rename shows
+/// from the next log on. None when neither is known.
+pub fn own_name() -> Option<&'static str> {
+    static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let name = NAME.get_or_init(|| {
+        // SAFETY: getuid cannot fail and touches no memory.
+        let uid = unsafe { libc::getuid() };
+        full_name(uid).or_else(|| std::env::var("USER").ok().filter(|u| !u.is_empty()))
+    });
+    name.as_deref()
+}
+
 /// The full name of `uid` through NSS, so homed, sssd or LDAP users missing from
 /// /etc/passwd resolve too. None for an unknown uid.
 pub fn full_name(uid: u32) -> Option<String> {
