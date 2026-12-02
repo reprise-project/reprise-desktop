@@ -1,5 +1,5 @@
 //! Snap assist in Reprise Glass: the zone's glass panel over the blurred backdrop, with a card per
-//! window. The layout is the shared `crate::overview`.
+//! window, its sheet lighter while lit. The layout is the shared `crate::overview`.
 
 use super::overview::draw_stand_in;
 use crate::overview::{Cell, ICON_GAP, ICON_PX, OverviewLayout, assist_panel};
@@ -9,6 +9,7 @@ use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
 
 const HEADER: (Color, u32) = (Color::rgb(0, 0, 0), 120);
+const SHEET: (Color, u32) = (Color::rgb(0xFF, 0xFF, 0xFF), 20);
 const LIT: (Color, u32) = (Color::rgb(0xFF, 0xFF, 0xFF), 40);
 const RADIUS: i32 = 8;
 
@@ -40,9 +41,8 @@ pub fn draw(
     let white = Color::rgb(0xFF, 0xFF, 0xFF);
     for (i, c) in cells.iter().enumerate().take(layout.cells.len()) {
         let (card, row, pic) = (layout.cells[i], layout.titles[i], layout.pictures[i]);
-        if hot == Some(i) || lit == Some(i) {
-            faded(canvas, card, LIT);
-        }
+        let on = hot == Some(i) || lit == Some(i);
+        faded(canvas, card, if on { LIT } else { SHEET });
         if c.picture.is_none() {
             draw_stand_in(canvas, pic, c);
         }
@@ -125,27 +125,29 @@ mod tests {
     }
 
     #[test]
-    fn glass_draws_its_sheet_and_a_lit_card() {
+    fn glass_draws_every_cards_sheet_and_a_lit_one_lighter() {
         let s = super::super::style(&Settings::default());
         let text = TextRenderer::load(&crate::theme::FontConfig::default());
-        let l = OverviewLayout::compute_assist(1, Rect::new(0, 0, 480, 400), (960, 800));
-        let cells = [Cell {
-            title: "Notepad",
-            icon: None,
-            picture: None,
-            stand_in: None,
-        }];
+        let l = OverviewLayout::compute_assist(2, Rect::new(0, 0, 480, 400), (960, 800));
+        let cells: Vec<Cell> = ["Notepad", "Terminal"]
+            .iter()
+            .map(|&title| Cell {
+                title,
+                icon: None,
+                picture: None,
+                stand_in: None,
+            })
+            .collect();
         let mut c = Canvas::new(480, 400);
         draw(&mut c, &s, &text, 12, &l, &cells, None, Some(0));
         assert_eq!(c.get(5, 5) >> 24, 0, "the margin is clear");
-        assert_ne!(c.get(240, 20) >> 24, 0, "the sheet");
+        let (a, b) = (l.cells[0], l.cells[1]);
+        let panel = c.get(b.right() + 4, b.y + b.height / 2);
+        assert_ne!(panel >> 24, 0, "the panel");
         // Under the picture, in the frame round it: (x + 2, bottom - 3)
         // would sit outside the card's 8 px rounded corner.
-        let card = l.cells[0];
-        assert_ne!(
-            c.get(card.x + card.width / 2, card.bottom() - 3),
-            c.get(240, 20),
-            "the lit card stands out"
-        );
+        let below = |r: Rect| c.get(r.x + r.width / 2, r.bottom() - 3);
+        assert_ne!(below(b), panel, "an unlit card's sheet");
+        assert_ne!(below(a), below(b), "the lit card stands out");
     }
 }
