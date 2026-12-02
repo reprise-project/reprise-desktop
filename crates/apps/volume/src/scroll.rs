@@ -30,7 +30,7 @@ impl Placed {
 
 /// The bar's width the window adds for a body `h` tall, 0 when the columns fit it.
 pub fn bar_room(m: &Mixer, theme: &Theme, h: i32) -> i32 {
-    if h < m.min_height(theme.text) {
+    if h < m.min_height(theme) {
         theme.controls().scroll
     } else {
         0
@@ -43,7 +43,7 @@ pub fn place(m: &Mixer, theme: &Theme, text: &TextRenderer, body: Rect, s: &Scro
     let cm = theme.controls();
     let mut frame = Frame {
         inside: body,
-        reach: (body.x, body.y + m.min_height(theme.text)),
+        reach: (body.x, body.y + m.min_height(theme)),
         bar: cm.scroll,
         edge: 0,
     };

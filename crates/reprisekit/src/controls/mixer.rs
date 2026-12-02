@@ -16,23 +16,37 @@
 //! Balance slider greyed at the centre; a line with no device behind it
 //! greys whole.
 //!
+//! Glass lays the same parts out its own way: the output device's column in
+//! a Device group box, the programs' in an Applications one (recording
+//! devices in a Devices one), every column 96 px wide. A column stacks the
+//! line's 32 px icon, its title wrapped on two rows (cut with "..." past
+//! them), the Balance trackbar between its speakers, the vertical Volume
+//! trackbar with a peak meter beside it, and a speaker button that mutes
+//! (Select stays a check box, with no meter). The labels go; the metrics
+//! are the `G_` consts.
+//!
 //! The host owns the devices and the writes: it hands the mixer its
 //! [`Line`]s with [`Mixer::sync`] and acts on the [`Event`]s at once.
+
+use std::collections::BTreeMap;
 
 use super::columns::{self, Bar, Hover, Remap, Strip, StripEvent, notches};
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{ScrollHit, ScrollParts, scrollbar_hit, scrollbar_parts};
 use crate::controls::combo::{self, Combo, ComboLit};
 use crate::controls::form;
+use crate::controls::peakmeter::{self, PeakMeter};
 use crate::look::Paint;
 use crate::look::widgets::{
     draw_button, draw_checkbox, draw_checkbox_disabled, draw_disabled_label, draw_focus_ring,
-    draw_hscrollbar, draw_label, draw_trackbar, draw_vertical_trackbar,
+    draw_glyph_button, draw_group_box, draw_hscrollbar, draw_label, draw_trackbar,
+    draw_vertical_trackbar,
 };
 use crate::pointer::Pointer;
 use crate::raster::{Canvas, Rect};
+use crate::shape::Glyph;
 use crate::style::Part as StylePart;
-use crate::text::{Align, DialogFont, TextRenderer};
+use crate::text::{Align, DialogFont, TextRenderer, wrap, wrap_capped};
 use crate::textedit::Caret;
 use crate::theme::{TextUnits, Theme};
 use crate::trackbar::{self, TrackBar};
@@ -105,6 +119,35 @@ const OUTPUT_ROW: i32 = ADVANCED_GAP + OUTPUT_H + 5 - BOTTOM;
 const RING_PAD: i32 = 1;
 const RING_BELOW: i32 = 1;
 
+/// Glass: the body's margin left and right, a column, and the room after the device's column
+/// for its group's edge and the next group's.
+const G_INSET: i32 = 8;
+const G_COL_W: i32 = 96;
+const G_GROUP_GAP: i32 = 16;
+/// A group box's frame from the body's top, its label above that, and the frame's reach out from
+/// the columns it holds.
+const G_GROUP_Y: i32 = 8;
+const G_LABEL_Y: i32 = 2;
+const G_LABEL_X: i32 = 9;
+const G_GROUP_PAD: i32 = 6;
+/// A column's top from the body's top, then from that top: the icon, the title's two rows, the
+/// balance trackbar and the volume trackbar.
+const G_TOP: i32 = 20;
+const G_ICON: i32 = 32;
+const G_NAME_Y: i32 = 38;
+const G_NAME_PAD: i32 = 4;
+const G_BALANCE_Y: i32 = 70;
+const G_TRACK_Y: i32 = 98;
+const G_TRACK_H: i32 = 100;
+/// The peak meter's gap right of the volume trackbar.
+const G_METER_GAP: i32 = 2;
+/// The mute button under the volume trackbar, its glyph, and the body under it.
+const G_MUTE_GAP: i32 = 8;
+const G_MUTE_W: i32 = 30;
+const G_MUTE_H: i32 = 26;
+const G_SPEAKER: i32 = 16;
+const G_BOTTOM: i32 = 18;
+
 pub fn balance() -> String {
     tr!("mixer-balance")
 }
@@ -117,6 +160,14 @@ pub fn advanced() -> String {
 /// An output combo's first row: the program follows the default output.
 pub fn default() -> String {
     tr!("mixer-default")
+}
+/// Glass's group boxes: the output device's, the programs', the recording devices'.
+pub fn group(check: Check) -> String {
+    match check {
+        Check::MuteAll => tr!("mixer-group-device"),
+        Check::Mute => tr!("mixer-group-applications"),
+        Check::Select => tr!("mixer-group-devices"),
+    }
 }
 
 /// What a column's check box stands for.
@@ -266,6 +317,11 @@ pub struct Mixer {
     /// The host's speaker icon (16 px, facing right) for the balance
     /// trackbar's ends; `None` leaves them empty.
     pub speaker: Option<Canvas>,
+    /// Glass: each line's 32 px icon, by [`Line::key`].
+    pub icons: BTreeMap<String, Canvas>,
+    /// Glass: each metered line's peak level (0 to 1), by [`Line::key`]; a line without one
+    /// shows no meter.
+    pub levels: BTreeMap<String, f64>,
     /// Advanced Controls is on: the first column has its button.
     pub advanced: bool,
     /// The first column shown.
@@ -282,6 +338,9 @@ pub struct Mixer {
 pub struct ColumnLayout {
     /// The column's controls, less its slot, down to the scrollbar.
     pub rect: Rect,
+    /// Glass: the line's icon.
+    pub icon: Option<Rect>,
+    /// One text row; two under Glass, which wraps the title.
     pub title: Rect,
     /// The etched line under the output device's title.
     pub underline: Option<Rect>,
@@ -291,12 +350,26 @@ pub struct ColumnLayout {
     pub speakers: [Rect; 2],
     pub volume_label: Rect,
     pub volume: trackbar::Layout,
+    /// The check box, or under Glass a Mute or Mute all line's speaker button; `check_label`
+    /// is then the button too.
     pub check: Rect,
     pub check_label: Rect,
+    /// Whether the check is a speaker button.
+    pub button: bool,
+    /// Glass: the peak meter right of the volume trackbar.
+    pub meter: Option<Rect>,
     /// The output combo, its list above it.
     pub output: Option<combo::Layout>,
     /// The etched line in its slot; `None` on the first column shown.
     pub separator: Option<Rect>,
+}
+
+/// A Glass group box round the shown columns of one kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Group {
+    pub frame: Rect,
+    pub label: Rect,
+    pub title: String,
 }
 
 #[derive(Clone, Debug)]
@@ -315,6 +388,8 @@ pub struct Layout {
     pub advanced: Option<Rect>,
     /// How many columns fit side by side.
     pub shown: usize,
+    /// Glass's group boxes, left to right.
+    pub groups: Vec<Group>,
     pub bar: Option<Rect>,
     /// The look's shortest scrollbar thumb.
     pub bar_thumb_min: i32,
@@ -341,6 +416,12 @@ pub enum Hit {
 /// [`Theme::controls`].
 #[derive(Clone, Copy, Debug)]
 struct Dims {
+    u: TextUnits,
+    glass: bool,
+    /// The body's margin left and right of the columns.
+    inset: i32,
+    /// Glass: where the columns start under the body's top.
+    top: i32,
     device_w: i32,
     col_w: i32,
     min_w: i32,
@@ -360,6 +441,8 @@ struct Dims {
     track_h: i32,
     min_track_h: i32,
     check_gap: i32,
+    /// The check row's height: a text row, or Glass's mute button.
+    check_h: i32,
     body_h: i32,
     advanced_gap: i32,
     advanced_w: i32,
@@ -373,10 +456,16 @@ struct Dims {
 }
 
 impl Dims {
-    fn new(u: TextUnits) -> Dims {
+    fn new(theme: &Theme) -> Dims {
+        let u = theme.text;
         let l = |v| u.len(v);
         let (track_y, track_h, check_gap, row_h) = (l(TRACK_Y), l(TRACK_H), l(CHECK_GAP), l(ROW_H));
-        Dims {
+        let classic = Dims {
+            u,
+            glass: false,
+            inset: 0,
+            top: 0,
+            check_h: row_h,
             small: u.small(),
             device_w: l(DEVICE_W),
             col_w: SLOT + l(COL_W - SLOT),
@@ -405,6 +494,32 @@ impl Dims {
             output_h: l(OUTPUT_H),
             output_inset: l(OUTPUT_INSET),
             output_row: l(OUTPUT_ROW),
+        };
+        if theme.glass().is_none() {
+            return classic;
+        }
+        let (top, track_y, track_h) = (l(G_TOP), l(G_TRACK_Y), l(G_TRACK_H));
+        let (check_gap, check_h) = (l(G_MUTE_GAP), l(G_MUTE_H));
+        let col_w = l(G_COL_W);
+        Dims {
+            glass: true,
+            inset: l(G_INSET),
+            top,
+            device_w: col_w + l(G_GROUP_GAP),
+            col_w,
+            min_w: col_w + 2 * l(G_INSET),
+            pad: l(G_NAME_PAD),
+            mid: col_w / 2,
+            device_mid: col_w / 2,
+            balance_y: l(G_BALANCE_Y),
+            track_y,
+            track_h,
+            check_gap,
+            check_h,
+            body_h: top + track_y + track_h + check_gap + check_h + l(G_BOTTOM),
+            output_row: classic.advanced_gap + classic.output_h,
+            advanced_row: classic.advanced_gap + classic.advanced_h,
+            ..classic
         }
     }
 
@@ -429,23 +544,15 @@ fn is_device(c: &Column) -> bool {
     c.check == Check::MuteAll
 }
 
-/// The body width at text units `u` that shows the output device's column (with `device`) and
+/// The body width under `theme` that shows the output device's column (with `device`) and
 /// `others` more side by side, and at least [`min_width`].
-pub fn width(device: bool, others: usize, u: TextUnits) -> i32 {
-    let d = Dims::new(u);
-    (i32::from(device) * d.device_w + others as i32 * d.col_w).max(d.min_w)
+fn width(device: bool, others: usize, d: &Dims) -> i32 {
+    (2 * d.inset + i32::from(device) * d.device_w + others as i32 * d.col_w).max(d.min_w)
 }
 
-/// The least width a window over the body keeps at text units `u`.
-pub fn min_width(u: TextUnits) -> i32 {
-    Dims::new(u).min_w
-}
-
-/// The body height at text units `u`, with the Advanced button's row and the output combos' or
-/// without.
-pub fn height(advanced: bool, outputs: bool, u: TextUnits) -> i32 {
-    let d = Dims::new(u);
-    d.body_h + d.below(advanced, outputs)
+/// The least width a window over the body keeps under `theme`.
+pub fn min_width(theme: &Theme) -> i32 {
+    Dims::new(theme).min_w
 }
 
 /// Whether a column shows an output combo, which adds its row to the body.
@@ -469,6 +576,9 @@ fn column_layout(
     h: i32,
     body: Rect,
 ) -> ColumnLayout {
+    if d.glass {
+        return glass_column_layout(col, text, px, cm, d, (x, y), track_h, h, body);
+    }
     let device = is_device(col);
     let (w, mid) = if device {
         (d.device_w, d.device_mid)
@@ -532,6 +642,111 @@ fn column_layout(
             cm.check,
         ),
         check_label: Rect::new(x + d.pad + cm.check_label, check_y, check_w, d.row_h),
+        button: false,
+        meter: None,
+        icon: None,
+        output,
+        separator: None,
+    }
+}
+
+/// The meter `col` shows at `level`: greyed while its line is muted or has no device.
+fn column_meter(col: &Column, cl: &ColumnLayout, level: f64) -> PeakMeter {
+    PeakMeter {
+        level,
+        enabled: col.live && !(cl.button && col.checked),
+    }
+}
+
+/// [`column_layout`] under Glass: icon, two title rows, balance, volume with the meter beside it,
+/// then the mute button (or Select's check box), centred in the column.
+#[expect(clippy::too_many_arguments)]
+fn glass_column_layout(
+    col: &Column,
+    text: &TextRenderer,
+    px: u32,
+    cm: &crate::metrics::ControlMetrics,
+    d: &Dims,
+    (x, y): (i32, i32),
+    track_h: i32,
+    h: i32,
+    body: Rect,
+) -> ColumnLayout {
+    let l = |v| d.u.len(v);
+    let w = d.col_w;
+    let top = y + d.top;
+    let cx = x + w / 2;
+    let k = d.small;
+    let channel_x = x + d.mid - k;
+    let balance_x = channel_x + k * CHANNEL_W / 2 - d.balance_w / 2;
+    let speaker_y = top + d.balance_y + SPEAKER_Y;
+    let thumb = cm.vtrack_thumb;
+    // A recording device's line is not metered: its trackbar takes the middle alone.
+    let button = col.check != Check::Select;
+    let (meter_w, gap) = match button {
+        true => (k * peakmeter::WIDTH, k * G_METER_GAP),
+        false => (0, 0),
+    };
+    let track_w = k * trackbar::vertical_width(thumb);
+    let track_x = cx - (track_w + gap + meter_w) / 2;
+    let volume =
+        trackbar::layout_vertical_with(&col.volume, track_x, top + d.track_y, track_h, thumb, k);
+    let meter = button.then(|| {
+        let x = track_x + track_w + gap;
+        Rect::new(x, volume.channel.y, meter_w, volume.channel.height)
+    });
+    let check_y = top + d.track_y + track_h + d.check_gap;
+    let (check, check_label) = if button {
+        let (bw, bh) = (l(G_MUTE_W), d.check_h);
+        let r = Rect::new(cx - bw / 2, check_y, bw, bh);
+        (r, r)
+    } else {
+        let row_y = check_y + (d.check_h - d.row_h) / 2;
+        let check_w = text.measure(&col.check.label(), false, px);
+        let box_y = row_y + (d.row_h - ROW_H) / 2 - cm.glyph_growth(cm.check) / 2;
+        (
+            Rect::new(x + d.pad, box_y, cm.check, cm.check),
+            Rect::new(x + d.pad + cm.check_label, row_y, check_w, d.row_h),
+        )
+    };
+    let output = col.output.as_ref().map(|c| {
+        let field = Rect::new(
+            x + d.output_inset,
+            check_y + d.check_h + d.advanced_gap,
+            w - 2 * d.output_inset,
+            d.output_h,
+        );
+        let mut cl = combo::layout_rows(c, field, cm, cm.list_row);
+        combo::list_above(c, &mut cl, body, text, px);
+        cl
+    });
+    ColumnLayout {
+        rect: Rect::new(x, y, w, h),
+        icon: Some(Rect::new(cx - G_ICON / 2, top, G_ICON, G_ICON)),
+        title: Rect::new(x + d.pad, top + l(G_NAME_Y), w - 2 * d.pad, 2 * d.row_h),
+        underline: None,
+        balance_label: Rect::new(x, top, 0, 0),
+        balance: trackbar::layout_grown(&col.balance, balance_x, top + d.balance_y, d.balance_w, k),
+        speakers: [
+            Rect::new(
+                balance_x - SPEAKER_GAP - SPEAKER,
+                speaker_y,
+                SPEAKER,
+                SPEAKER,
+            ),
+            Rect::new(
+                balance_x + d.balance_w + SPEAKER_GAP,
+                speaker_y,
+                SPEAKER,
+                SPEAKER,
+            ),
+        ],
+        volume_label: Rect::new(x, top, 0, 0),
+        volume,
+        check,
+        check_label,
+        button,
+        meter,
         output,
         separator: None,
     }
@@ -571,15 +786,16 @@ pub fn layout(m: &Mixer, theme: &Theme, text: &TextRenderer, body: Rect) -> Layo
     let text = text.dialog(DialogFont::ShellDlg);
     let px = theme.fonts.size_px;
     let cm = theme.controls();
-    let d = Dims::new(theme.text);
-    let scrolls = m.columns.len() > fitting(m, &d, 0, body.width);
-    let first = m.first.min(last_first_at(m, &d, body.width));
-    let shown = fitting(m, &d, first, body.width).min(m.columns.len().saturating_sub(first));
+    let d = Dims::new(theme);
+    let room = body.width - 2 * d.inset;
+    let scrolls = m.columns.len() > fitting(m, &d, 0, room);
+    let first = m.first.min(last_first_at(m, &d, room));
+    let shown = fitting(m, &d, first, room).min(m.columns.len().saturating_sub(first));
     let bar_h = if scrolls { cm.scroll } else { 0 };
     let h = body.height - bar_h;
     let outputs = has_outputs(m);
     let track_h = (h - (d.body_h - d.track_h) - d.below(m.advanced, outputs)).max(d.min_track_h);
-    let mut x = body.x - m.columns[..first].iter().map(|c| d.extent(c)).sum::<i32>();
+    let mut x = body.x + d.inset - m.columns[..first].iter().map(|c| d.extent(c)).sum::<i32>();
     let mut prev_device = None;
     let mut columns = Vec::with_capacity(m.columns.len());
     let mut beyond = Vec::with_capacity(m.columns.len());
@@ -588,14 +804,17 @@ pub fn layout(m: &Mixer, theme: &Theme, text: &TextRenderer, body: Rect) -> Layo
         let left = x;
         x += d.extent(c);
         let device = is_device(c);
-        let controls = if device { left } else { left + SLOT };
+        let controls = if device || d.glass { left } else { left + SLOT };
         let mut cl = column_layout(c, text, px, &cm, &d, controls, body.y, track_h, h, body);
         if i < first || i >= first + shown {
             columns.push(None);
             beyond.push(Some(cl));
             continue;
         }
-        if !device && let Some(after_device) = prev_device {
+        if !device
+            && !d.glass
+            && let Some(after_device) = prev_device
+        {
             let top = if after_device { DEVICE_SEP_Y } else { d.sep_y };
             cl.separator = Some(Rect::new(left + SEP_X, body.y + top, 2, h - top));
         }
@@ -604,10 +823,9 @@ pub fn layout(m: &Mixer, theme: &Theme, text: &TextRenderer, body: Rect) -> Layo
         columns.push(Some(cl));
         beyond.push(None);
     }
-    let title_line = columns
-        .iter()
-        .flatten()
+    let title_line = (columns.iter().flatten())
         .find(|cl| cl.underline.is_none())
+        .filter(|_| !d.glass)
         .map(|cl| {
             Rect::new(
                 cl.title.x,
@@ -618,24 +836,78 @@ pub fn layout(m: &Mixer, theme: &Theme, text: &TextRenderer, body: Rect) -> Layo
         });
     let advanced = match columns.first() {
         Some(Some(cl)) if m.advanced => Some(Rect::new(
-            cl.check.x,
+            match d.glass {
+                true => cl.rect.x + (cl.rect.width - d.advanced_w) / 2,
+                false => cl.check.x,
+            },
             cl.check_label.bottom() + d.advanced_gap + i32::from(outputs) * d.output_row,
             d.advanced_w,
             d.advanced_h,
         )),
         _ => None,
     };
+    let groups = match d.glass {
+        true => groups(m, &columns, &d, text, px, body.y, h),
+        false => Vec::new(),
+    };
     Layout {
         body,
         columns,
         beyond,
-        view: Rect::new(body.x, body.y, (right - body.x).min(body.width), h),
+        view: Rect::new(
+            body.x,
+            body.y,
+            (right + d.inset - body.x).min(body.width),
+            h,
+        ),
         title_line,
         advanced,
         shown,
+        groups,
         bar: scrolls.then(|| Rect::new(body.x, body.bottom() - cm.scroll, body.width, cm.scroll)),
         bar_thumb_min: cm.thumb_min,
     }
+}
+
+/// Glass's group boxes: one round each run of shown columns of a kind, from `y`, `h` tall.
+fn groups(
+    m: &Mixer,
+    columns: &[Option<ColumnLayout>],
+    d: &Dims,
+    text: &TextRenderer,
+    px: u32,
+    y: i32,
+    h: i32,
+) -> Vec<Group> {
+    let l = |v| d.u.len(v);
+    let mut out: Vec<(Check, i32, i32)> = Vec::new();
+    for (col, cl) in m.columns.iter().zip(columns) {
+        let Some(cl) = cl else { continue };
+        match out.last_mut() {
+            Some((kind, _, right)) if *kind == col.check => *right = cl.rect.right(),
+            _ => out.push((col.check, cl.rect.x, cl.rect.right())),
+        }
+    }
+    let pad = l(G_GROUP_PAD);
+    let top = y + l(G_GROUP_Y);
+    let bottom = y + h - (l(G_BOTTOM) - pad);
+    out.into_iter()
+        .map(|(kind, left, right)| {
+            let frame = Rect::new(left - pad, top, right - left + 2 * pad, bottom - top);
+            let title = group(kind);
+            let label = Rect::new(
+                frame.x + l(G_LABEL_X),
+                y + l(G_LABEL_Y),
+                text.measure(&title, false, px),
+                d.row_h,
+            );
+            Group {
+                frame,
+                label,
+                title,
+            }
+        })
+        .collect()
 }
 
 fn bar_parts(m: &Mixer, lay: &Layout, bar: Rect) -> ScrollParts {
@@ -714,7 +986,13 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, m: &Mixer, lay: 
     let px = theme.fonts.size_px;
     let b = lay.body;
     c.fill_rect(b, cs.button_face);
-    c.etched_hline_t(b.x, b.right(), b.y, cs, 1);
+    if theme.glass().is_none() {
+        c.etched_hline_t(b.x, b.right(), b.y, cs, 1);
+    }
+    for g in &lay.groups {
+        let label = text.line_box(g.label, false, px);
+        draw_group_box(c, text, p, g.frame, label, &g.title, px);
+    }
     for (i, (col, cl)) in m.columns.iter().zip(&lay.columns).enumerate() {
         if let Some(cl) = cl {
             draw_column(c, text, p, m, i, col, cl, px);
@@ -801,6 +1079,44 @@ fn check_ring(label: Rect) -> Rect {
     Rect::new(r.x, r.y, r.width, r.height + RING_BELOW)
 }
 
+/// Glass's title rows for `title` `w` px wide: wrapped on two, each cut with "..." to fit, and
+/// whether anything of the title is left out.
+fn title_lines(text: &TextRenderer, title: &str, w: i32, px: u32) -> (Vec<String>, bool) {
+    let whole = wrap(text, title, w, px);
+    let mut lines = wrap_capped(text, title, w, px, false, 2);
+    let mut cut = whole.len() > 2;
+    for line in &mut lines {
+        if text.cuts(line, w, false, px) {
+            *line = text.ellipsize(line, w, false, px).into_owned();
+            cut = true;
+        }
+    }
+    (lines, cut)
+}
+
+/// The whole title of the column whose title rows hold (`x`, `y`), when Glass cuts it to fit:
+/// the host shows it in a tip once the pointer rests there. `None` elsewhere, in Classic, and
+/// while an output list is open.
+pub fn cut_title(
+    m: &Mixer,
+    theme: &Theme,
+    text: &TextRenderer,
+    lay: &Layout,
+    x: i32,
+    y: i32,
+) -> Option<(usize, String)> {
+    if m.open_list().is_some() {
+        return None;
+    }
+    let text = text.dialog(DialogFont::ShellDlg);
+    let px = theme.fonts.size_px;
+    let (i, cl) = (lay.columns.iter().enumerate())
+        .find_map(|(i, cl)| Some((i, cl.as_ref()?)).filter(|(_, cl)| cl.title.contains(x, y)))?;
+    let col = &m.columns[i];
+    let cut = cl.icon.is_some() && title_lines(text, &col.title, cl.title.width, px).1;
+    cut.then(|| (i, col.title.clone()))
+}
+
 /// A label in its column, greyed with `live` off.
 #[expect(clippy::too_many_arguments)]
 fn column_label(
@@ -842,26 +1158,48 @@ fn draw_column(
     if let Some(u) = cl.underline {
         c.etched_divider_t(u.x, u.right() - 1, u.y, cs, 1);
     }
+    if let (Some(r), Some(icon)) = (cl.icon, m.icons.get(&col.key)) {
+        let (x, y) = (r.x + (r.width - icon.width as i32) / 2, r.y);
+        match live {
+            true => c.blit_over(x, y, icon),
+            false => c.blit_over_faded(x, y, icon, 1, 2),
+        }
+    }
     // A line's title is plain text: an `&` in a program's name is no
     // access key.
-    let title = text.ellipsize(&col.title, cl.title.width, false, px);
-    let title_r = text.line_box(cl.title, false, px);
-    if live {
-        text.draw(c, title_r, &title, false, cs.button_text, Align::Left, px);
-    } else {
-        draw_disabled_label(
-            c,
-            text,
-            p,
-            title_r,
-            &crate::text::escape_mnemonic(&title),
+    let (lines, align) = match cl.icon {
+        Some(_) => (
+            title_lines(text, &col.title, cl.title.width, px).0,
+            Align::Center,
+        ),
+        None => (
+            vec![
+                text.ellipsize(&col.title, cl.title.width, false, px)
+                    .into_owned(),
+            ],
             Align::Left,
-            px,
-            None,
+        ),
+    };
+    let row_h = cl.title.height / if cl.icon.is_some() { 2 } else { 1 };
+    for (n, line) in lines.iter().enumerate() {
+        let row = Rect::new(
+            cl.title.x,
+            cl.title.y + n as i32 * row_h,
+            cl.title.width,
+            row_h,
         );
+        let title_r = text.line_box(row, false, px);
+        if live {
+            text.draw(c, title_r, line, false, cs.button_text, align, px);
+        } else {
+            let plain = crate::text::escape_mnemonic(line);
+            draw_disabled_label(c, text, p, title_r, &plain, align, px, None);
+        }
     }
     let balanced = col.balance.enabled;
-    column_label(c, text, p, cl.balance_label, &balance(), balanced, None, px);
+    if cl.balance_label.width > 0 {
+        column_label(c, text, p, cl.balance_label, &balance(), balanced, None, px);
+    }
     if let Some(right) = &m.speaker {
         for (r, icon) in cl.speakers.into_iter().zip([&right.mirrored(), right]) {
             let x = r.x + (r.width - icon.width as i32) / 2;
@@ -882,7 +1220,9 @@ fn draw_column(
         focused(Focus::Balance(i)),
         m.ptr.of(Part::Balance(i)),
     );
-    column_label(c, text, p, cl.volume_label, &volume(), live, None, px);
+    if cl.volume_label.width > 0 {
+        column_label(c, text, p, cl.volume_label, &volume(), live, None, px);
+    }
     draw_vertical_trackbar(
         c,
         p,
@@ -891,21 +1231,45 @@ fn draw_column(
         focused(Focus::Volume(i)),
         m.ptr.of(Part::Volume(i)),
     );
-    if live {
-        draw_checkbox(c, p, cl.check, col.checked, m.ptr.of(Part::Check(i)));
-    } else {
-        draw_checkbox_disabled(c, p, cl.check, col.checked);
+    if let (Some(r), Some(&level)) = (cl.meter, m.levels.get(&col.key)) {
+        let meter = column_meter(col, cl, level);
+        peakmeter::draw(c, p, &meter, &peakmeter::layout(r));
     }
-    column_label(
-        c,
-        text,
-        p,
-        cl.check_label,
-        &col.check.label(),
-        live,
-        Some(StylePart::CheckBox),
-        px,
-    );
+    if cl.button {
+        let glyph = match col.checked {
+            true => Glyph::SpeakerMuted,
+            false => Glyph::Speaker,
+        };
+        let ptr = m.ptr.of(Part::Check(i));
+        let focus = focused(Focus::Check(i)) && live;
+        draw_glyph_button(
+            c,
+            text,
+            p,
+            cl.check,
+            (glyph, G_SPEAKER),
+            live,
+            ptr,
+            focus,
+            px,
+        );
+    } else {
+        if live {
+            draw_checkbox(c, p, cl.check, col.checked, m.ptr.of(Part::Check(i)));
+        } else {
+            draw_checkbox_disabled(c, p, cl.check, col.checked);
+        }
+        column_label(
+            c,
+            text,
+            p,
+            cl.check_label,
+            &col.check.label(),
+            live,
+            Some(StylePart::CheckBox),
+            px,
+        );
+    }
     if let (Some(combo), Some(ol)) = (&col.output, &cl.output) {
         let lit = m.ptr.of(Part::Output(i));
         combo::draw(
@@ -928,7 +1292,7 @@ fn draw_column(
         let ring = match m.focus {
             Focus::Balance(f) if f == i => Some(balance_ring(&cl.balance)),
             Focus::Volume(f) if f == i => Some(volume_ring(&cl.volume)),
-            Focus::Check(f) if f == i => Some(check_ring(cl.check_label)),
+            Focus::Check(f) if f == i && !cl.button => Some(check_ring(cl.check_label)),
             _ => None,
         };
         if let Some(ring) = ring {
@@ -942,6 +1306,8 @@ impl Mixer {
         Mixer {
             columns: lines.iter().map(Column::new).collect(),
             speaker: None,
+            icons: BTreeMap::new(),
+            levels: BTreeMap::new(),
             advanced,
             first: 0,
             focus: Focus::Volume(0),
@@ -951,21 +1317,22 @@ impl Mixer {
         }
     }
 
-    /// The body size at text units `u` that shows every column side by side.
-    pub fn size(&self, u: TextUnits) -> (i32, i32) {
+    /// The body size under `theme` that shows every column side by side.
+    pub fn size(&self, theme: &Theme) -> (i32, i32) {
+        let d = Dims::new(theme);
         let device = self.columns.first().is_some_and(is_device);
         let others = self.columns.len() - usize::from(device);
         (
-            width(device, others, u),
-            height(self.advanced, has_outputs(self), u),
+            width(device, others, &d),
+            d.body_h + d.below(self.advanced, has_outputs(self)),
         )
     }
 
     /// [`Mixer::size`]'s height with the volume trackbars at their shortest: a body shorter
     /// than this scrolls down.
-    pub fn min_height(&self, u: TextUnits) -> i32 {
-        let d = Dims::new(u);
-        self.size(u).1 - (d.track_h - d.min_track_h)
+    pub fn min_height(&self, theme: &Theme) -> i32 {
+        let d = Dims::new(theme);
+        self.size(theme).1 - (d.track_h - d.min_track_h)
     }
 
     /// The focused control's rect in `lay`, None for one scrolled out of view or not shown.
@@ -1316,28 +1683,45 @@ impl Mixer {
             let mut g = access::node(Role::Group, cl.rect);
             g.set_label(col.title.as_str());
             let g = tree.push(view, ("column", col.key.as_str()), g);
-            let bl = tree.push(
-                g,
-                "balance-label",
-                access::label(cl.balance_label, &balance(), col.balance.enabled),
-            );
-            let balance = trackbar::access(&col.balance, &cl.balance, tree, g, "balance");
-            let vl = tree.push(
-                g,
-                "volume-label",
-                access::label(cl.volume_label, &volume(), col.live),
-            );
-            let volume = trackbar::access(&col.volume, &cl.volume, tree, g, "volume");
-            for (slider, label) in [(balance, bl), (volume, vl)] {
+            let bal = trackbar::access(&col.balance, &cl.balance, tree, g, "balance");
+            let vol = trackbar::access(&col.volume, &cl.volume, tree, g, "volume");
+            let sliders = [
+                (
+                    bal,
+                    "balance-label",
+                    cl.balance_label,
+                    balance(),
+                    col.balance.enabled,
+                ),
+                (vol, "volume-label", cl.volume_label, volume(), col.live),
+            ];
+            for (slider, key, r, name, live) in sliders {
+                // Glass draws no labels: the slider carries its name itself.
+                if r.width == 0 {
+                    if let Some(n) = tree.get_mut(slider) {
+                        n.set_label(name);
+                    }
+                    continue;
+                }
+                let label = tree.push(g, key, access::label(r, &name, live));
                 if let Some(n) = tree.get_mut(slider) {
                     n.push_labelled_by(label);
                 }
             }
+            if let (Some(r), Some(&level)) = (cl.meter, self.levels.get(&col.key)) {
+                let m = column_meter(col, cl, level);
+                peakmeter::access(&m, &peakmeter::layout(r), tree, g);
+            }
+            let role = if cl.button {
+                Role::Button
+            } else {
+                Role::CheckBox
+            };
             let check = tree.push(
                 g,
                 "check",
                 access::toggle(
-                    Role::CheckBox,
+                    role,
                     cl.check.union(&cl.check_label),
                     &col.check.label(),
                     col.checked.into(),
@@ -1354,8 +1738,8 @@ impl Mixer {
                 }
             }
             match self.focus {
-                Focus::Balance(f) if f == i => focus = balance,
-                Focus::Volume(f) if f == i => focus = volume,
+                Focus::Balance(f) if f == i => focus = bal,
+                Focus::Volume(f) if f == i => focus = vol,
                 Focus::Check(f) if f == i => focus = check,
                 _ => {}
             }

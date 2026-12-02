@@ -1096,7 +1096,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         m.focus = mixer::Focus::Balance(1);
         m.cues = true;
         m.speaker = Some(speaker.clone());
-        let (w, h) = m.size(theme.text);
+        let (w, h) = m.size(theme);
         let body = Rect::new(600, 7150, w, h);
         let lay = mixer::layout(&m, theme, text, body);
         mixer::draw(&mut c, theme, text, &m, &lay);
@@ -1109,7 +1109,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         recording[2].live = false;
         let mut m = mixer::Mixer::new(&recording, false);
         m.speaker = Some(speaker);
-        let (w, h) = m.size(theme.text);
+        let (w, h) = m.size(theme);
         let body = Rect::new(600, below, w, h);
         let lay = mixer::layout(&m, theme, text, body);
         mixer::draw(&mut c, theme, text, &m, &lay);

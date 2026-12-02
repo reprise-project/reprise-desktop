@@ -8,7 +8,10 @@
 //! The window takes the size its columns want ([`fit`]). `--record` opens
 //! the Recording view. Writes go out at once through `repriseaudio`; a volume
 //! or balance write sets each channel, so balance survives a volume change.
-//! Hidden columns and Advanced Controls persist ([`state`]).
+//! Hidden columns and Advanced Controls persist ([`state`]). Under Glass the
+//! columns wear their programs' icons (looked up as the tray's volume popup
+//! does), a title cut to fit shows whole in a tip, and in the Playback view
+//! a peak meter beside each volume trackbar follows what the line plays.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -21,15 +24,19 @@ mod scroll;
 mod state;
 mod view;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use reprise_sound::appicons::Resolver;
 use repriseapp::keys::{AltArm, form_input};
 use repriseapp::oneshot;
+use repriseapp::tip::Rest;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, KeyInput, PointerInput, Reply, WinId};
 use repriseaudio::Snapshot;
+use repriseaudio::meters::{Meters, Target};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::aboutbox;
 use reprisekit::controls::form::{self, Form};
@@ -39,8 +46,9 @@ use reprisekit::controls::menubar::{self, Action, Bar, Key};
 use reprisekit::controls::mixer::{self, Mixer};
 use reprisekit::controls::scrollview::ScrollView;
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};
+use reprisekit::controls::tooltip;
 use reprisekit::look::Paint;
-use reprisekit::raster::{Canvas, Rect};
+use reprisekit::raster::{Canvas, Rect, ReportedTip};
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
 use reprisekit::theme::{TextUnits, Theme};
@@ -55,6 +63,10 @@ const ABOUT_WIN: WinId = WinId::named("about");
 const ICON: &str = "multimedia-volume-control";
 /// The speaker at the Balance sliders' ends, the left one flipped.
 const SPEAKER: &str = "audio-volume-high";
+/// Glass: the output device's and a recording device's 32 px icons.
+const SPEAKERS_ICON: &str = "audio-speakers";
+const MIC_ICON: &str = "audio-input-microphone";
+const TIP_DELAY: Duration = Duration::from_millis(tooltip::SHOW_MS as u64);
 
 mod title {
     pub const OPTIONS: usize = 0;
@@ -151,6 +163,15 @@ struct Volume {
     asked: (i32, i32),
     /// The body's scroll in a window too short for it ([`scroll`]).
     down: ScrollView,
+    /// The look at the last event is Glass: the columns wear icons and meters.
+    glass: bool,
+    app_icons: Resolver,
+    /// Glass: the output device's and a recording device's icons.
+    device_icons: [Option<Canvas>; 2],
+    /// The recorders behind the meters; `None` before the event loop starts.
+    meters: Option<Meters>,
+    /// The column whose cut title the pointer rests on, and whether its tip is up.
+    tip: Option<(Rest<usize>, bool)>,
 }
 
 impl Volume {
@@ -189,6 +210,114 @@ impl Volume {
             main_size,
             asked: main_size,
             down: ScrollView::default(),
+            glass: false,
+            app_icons: Resolver::default(),
+            device_icons: [None, None],
+            meters: None,
+            tip: None,
+        }
+    }
+
+    /// Under Glass: each column's icon, and a recorder for each line the Playback view meters.
+    /// Otherwise neither.
+    fn dress(&mut self, ctx: &Ctx) {
+        self.keep_meters(Instant::now());
+        self.mixer.levels.clear();
+        self.mixer.icons.clear();
+        if !self.glass {
+            return;
+        }
+        let apps = self.app_icons.icons(&self.snapshot.apps, &ctx.icons, 16);
+        for col in &self.mixer.columns {
+            let icon = match col.key.strip_prefix("app:") {
+                Some(app) => apps.get(app).and_then(|i| i.large.clone()),
+                None if col.key == view::MASTER => self.device_icons[0].clone(),
+                None => self.device_icons[1].clone(),
+            };
+            if let Some(icon) = icon {
+                self.mixer.icons.insert(col.key.clone(), icon);
+            }
+        }
+        self.read_levels(Instant::now());
+    }
+
+    /// Each metered column's key and node, the output device first: its monitor, then for each
+    /// shown program one stream, a playing one before a paused one, the newer of two alike. Only
+    /// Glass's Playback view meters.
+    fn targets(&self) -> Vec<(String, Target)> {
+        if !(self.glass && self.opts.view == View::Playback) {
+            return Vec::new();
+        }
+        let snap = &self.snapshot;
+        let sink = view::sink(snap, self.opts.device.as_deref())
+            .and_then(|d| Target::monitor(snap, d))
+            .map(|t| (view::MASTER.to_string(), t));
+        let streams = self.mixer.columns.iter().filter_map(|c| {
+            let app = (snap.apps.iter()).find(|a| view::app_key(&a.key) == c.key)?;
+            let pick =
+                (app.streams.iter()).max_by_key(|s| (s.serial.is_some(), s.running, s.serial))?;
+            Some((c.key.clone(), Target::stream(snap, pick)?))
+        });
+        sink.into_iter().chain(streams).collect()
+    }
+
+    /// Starts and stops recorders to match [`Volume::targets`], restarting ended ones.
+    fn keep_meters(&mut self, now: Instant) {
+        let targets: Vec<Target> = self.targets().into_iter().map(|(_, t)| t).collect();
+        if let Some(m) = &mut self.meters {
+            m.keep(&targets, now);
+        }
+    }
+
+    /// Takes the meters' levels into the mixer; true when one moved.
+    fn read_levels(&mut self, now: Instant) -> bool {
+        let Some(m) = &self.meters else {
+            return false;
+        };
+        let levels: BTreeMap<String, f64> = (self.targets().into_iter())
+            .filter_map(|(key, t)| Some((key, m.level(t, now)?)))
+            .collect();
+        let moved = levels != self.mixer.levels;
+        self.mixer.levels = levels;
+        moved
+    }
+
+    /// Whether the meters want the 20 Hz tick their levels are read on.
+    fn metering(&self) -> bool {
+        self.meters.as_ref().is_some_and(Meters::active)
+    }
+
+    /// The pointer moved to `at` (`None`: it left or pressed): a cut title under it starts a rest
+    /// for its tip. Whether a shown tip went away, and whether one waits on ticks.
+    fn rest(&mut self, ctx: &Ctx, at: Option<(i32, i32)>) -> (bool, bool) {
+        let (was, up) = match self.tip {
+            Some((r, up)) => (Some(r), up),
+            None => (None, false),
+        };
+        let lay = self.mixer_layout(ctx);
+        let rest = at.and_then(|(x, y)| {
+            let on = mixer::cut_title(&self.mixer, &ctx.theme, &ctx.text, &lay, x, y);
+            Rest::moved(was, on.map(|(i, _)| i), (x, y), up, Instant::now())
+        });
+        let kept = up && rest == was;
+        self.tip = rest.map(|r| (r, kept));
+        (up && !kept, rest.is_some() && !kept)
+    }
+
+    /// A tick while a tip waits: it comes up once the rest lasted [`TIP_DELAY`].
+    fn tip_tick(&mut self) -> Reply {
+        match &mut self.tip {
+            Some((r, up)) if !*up => match r.due(Instant::now(), TIP_DELAY) {
+                true => {
+                    *up = true;
+                    Reply::redraw()
+                }
+                false => Reply {
+                    tick: true,
+                    ..Reply::none()
+                },
+            },
+            _ => Reply::none(),
         }
     }
 
@@ -293,6 +422,7 @@ impl Volume {
         // so the part under the pointer is found on it.
         let lay = self.mixer_layout(ctx);
         self.mixer.sync(&lay, &lines);
+        self.dress(ctx);
         size
     }
 
@@ -314,6 +444,7 @@ impl Volume {
         if self.kept() != before {
             self.save();
         }
+        self.dress(ctx);
         size
     }
 
@@ -326,6 +457,7 @@ impl Volume {
         }
         let refused = self.refused.try_iter().count() > 0;
         let edited = self.config.as_mut().is_some_and(|w| w.take_changed());
+        let landed = self.app_icons.take_landed();
         let moved = fresh.is_some() || edited;
         if let Some(s) = fresh {
             self.snapshot = s;
@@ -333,8 +465,15 @@ impl Volume {
         if moved {
             self.opts.boost = repriseconf::current().sounds.allow_boost;
         }
+        if !(moved || refused || landed) {
+            return Reply::none();
+        }
+        let size = (moved || refused).then(|| self.resync(ctx)).flatten();
+        if landed && !(moved || refused) {
+            self.dress(ctx);
+        }
         Reply {
-            size: (moved || refused).then(|| self.resync(ctx)).flatten(),
+            size,
             ..Reply::redraw_all()
         }
     }
@@ -500,6 +639,23 @@ impl Volume {
         if matches!(p, PointerInput::Press { .. }) {
             self.alt_arm.interrupt();
         }
+        let at = match p {
+            PointerInput::Motion { x, y } if self.bar.open.is_none() => Some((x, y)),
+            _ => None,
+        };
+        let (hid, waits) = match matches!(p, PointerInput::Scroll { .. }) {
+            true => (false, false),
+            false => self.rest(ctx, at),
+        };
+        let reply = self.pointer_on(p, ctx);
+        Reply {
+            redraw: reply.redraw || hid,
+            tick: reply.tick || waits,
+            ..reply
+        }
+    }
+
+    fn pointer_on(&mut self, p: PointerInput, ctx: &Ctx) -> Reply {
         let lay = self.bar_layout(ctx);
         let m = &ctx.theme;
         let px = ctx.theme.fonts.size_px;
@@ -520,7 +676,7 @@ impl Volume {
                     Action::Passed => {
                         return Reply {
                             redraw: true,
-                            ..self.pointer(p, ctx)
+                            ..self.pointer_on(p, ctx)
                         };
                     }
                     Action::Ignored => {}
@@ -705,6 +861,14 @@ impl Volume {
         statusbar::draw(c, &ctx.text, &p, &sb, r, ctx.theme.fonts.size_px);
         let lay = self.bar_layout(ctx);
         self.bar.draw(c, &ctx.text, &ctx.theme, &lay);
+        // The title under the pointer now: a snapshot may have moved the columns.
+        if let Some((rest, true)) = self.tip {
+            let (x, y) = rest.at;
+            if let Some((_, text)) = mixer::cut_title(&self.mixer, &ctx.theme, &ctx.text, &ml, x, y)
+            {
+                c.report_tip(ReportedTip { text, at: rest.at });
+            }
+        }
     }
 
     fn draw_form(c: &mut Canvas, forms: &Theme, f: &Form, text: &TextRenderer) {
@@ -714,6 +878,73 @@ impl Volume {
         };
         c.fill_rect(c.bounds(), p.cs.button_face);
         form::draw(c, text, &p, f, true, forms.fonts.size_px);
+    }
+
+    /// `App::event` for anything but a wake: takes a change of look first.
+    fn styled_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        let glass = ctx.theme.glass().is_some();
+        let restyled = glass != self.glass;
+        if restyled {
+            self.glass = glass;
+            self.dress(ctx);
+        }
+        if win == repriseapp::MAIN {
+            self.main_size = ctx.size;
+            let placed = self.placed(ctx);
+            self.down.scroll_to(&placed.frame, self.down.offset().1);
+        } else {
+            self.alt_arm.interrupt();
+        }
+        let mut reply = self.dispatch(win, ev, ctx);
+        if restyled {
+            reply.redraw = true;
+            reply.size = reply.size.or_else(|| self.refit(&ctx.theme));
+        }
+        reply
+    }
+
+    /// One event for window `win`, the look already taken.
+    fn dispatch(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        match win {
+            PROPS_WIN => self.props_event(ev, ctx),
+            ADVANCED_WIN => self.advanced_event(ev, ctx),
+            ABOUT_WIN => self.about_event(ev),
+            _ => match ev {
+                Event::Key(k) => self.key(k, ctx),
+                Event::KeyUp(k) => self.key_up(k, ctx),
+                Event::Pointer(p) => self.pointer(p, ctx),
+                Event::Resized => Reply {
+                    size: self.refit(&ctx.theme),
+                    ..Reply::redraw()
+                },
+                Event::Tick if self.down.ticking() => {
+                    let placed = self.placed(ctx);
+                    self.down.tick(&placed.frame, Instant::now());
+                    Reply {
+                        tick: self.down.ticking(),
+                        ..Reply::redraw()
+                    }
+                }
+                Event::Tick => self.tip_tick(),
+                Event::Output((w, _)) => {
+                    self.room = Some(w);
+                    Reply {
+                        size: self.refit(&ctx.theme),
+                        ..Reply::none()
+                    }
+                }
+                Event::Focus(false) => {
+                    self.alt_arm.interrupt();
+                    self.bar.close();
+                    Reply::redraw()
+                }
+                Event::CloseRequest => Reply {
+                    quit: true,
+                    ..Reply::none()
+                },
+                _ => Reply::none(),
+            },
+        }
     }
 }
 
@@ -773,6 +1004,8 @@ impl App for Volume {
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         self.waker = Some(waker.clone());
+        self.app_icons.set_waker(waker.clone());
+        self.meters = Some(Meters::default());
         let w = waker.clone();
         self.config = repriseconf::watch(move || w.wake());
         self.snapshots = Some(repriseaudio::watch(move || waker.wake()));
@@ -787,57 +1020,28 @@ impl App for Volume {
         if self.mixer.speaker.is_none() {
             self.mixer.speaker = ctx.icons.get(SPEAKER, 16);
         }
+        if self.device_icons[0].is_none() {
+            self.device_icons = [SPEAKERS_ICON, MIC_ICON].map(|n| ctx.icons.get(n, 32));
+        }
         self.forms = ctx.forms();
         self.dialog_px = ctx.base_px();
-        if matches!(ev, Event::Wake) {
-            return self.wake(ctx);
+        let tick = win == repriseapp::MAIN && matches!(ev, Event::Tick);
+        let mut reply = match ev {
+            Event::Wake => self.wake(ctx),
+            ev => self.styled_event(win, ev, ctx),
+        };
+        if tick {
+            let now = Instant::now();
+            self.keep_meters(now);
+            reply.redraw |= self.read_levels(now);
         }
-        if win == repriseapp::MAIN {
-            self.main_size = ctx.size;
-            let placed = self.placed(ctx);
-            self.down.scroll_to(&placed.frame, self.down.offset().1);
-        } else {
-            self.alt_arm.interrupt();
+        if self.metering() {
+            match win == repriseapp::MAIN {
+                true => reply.tick = true,
+                false => reply.tick_wins.push(repriseapp::MAIN),
+            }
         }
-        match win {
-            PROPS_WIN => self.props_event(ev, ctx),
-            ADVANCED_WIN => self.advanced_event(ev, ctx),
-            ABOUT_WIN => self.about_event(ev),
-            _ => match ev {
-                Event::Key(k) => self.key(k, ctx),
-                Event::KeyUp(k) => self.key_up(k, ctx),
-                Event::Pointer(p) => self.pointer(p, ctx),
-                Event::Resized => Reply {
-                    size: self.refit(&ctx.theme),
-                    ..Reply::redraw()
-                },
-                Event::Tick if self.down.ticking() => {
-                    let placed = self.placed(ctx);
-                    self.down.tick(&placed.frame, Instant::now());
-                    Reply {
-                        tick: self.down.ticking(),
-                        ..Reply::redraw()
-                    }
-                }
-                Event::Output((w, _)) => {
-                    self.room = Some(w);
-                    Reply {
-                        size: self.refit(&ctx.theme),
-                        ..Reply::none()
-                    }
-                }
-                Event::Focus(false) => {
-                    self.alt_arm.interrupt();
-                    self.bar.close();
-                    Reply::redraw()
-                }
-                Event::CloseRequest => Reply {
-                    quit: true,
-                    ..Reply::none()
-                },
-                _ => Reply::none(),
-            },
-        }
+        reply
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
@@ -1335,5 +1539,60 @@ mod tests {
             &reprisekit::crate_dir!().join("tests/pins/body_cut_short.txt"),
             &got,
         );
+    }
+
+    #[test]
+    fn glass_playback_meters_the_output_device_and_one_stream_a_shown_program_playing_first() {
+        let stream = |id: u32, running: bool| repriseaudio::Stream {
+            id,
+            serial: Some(u64::from(id) + 1000),
+            channels: Default::default(),
+            target: None,
+            target_serial: None,
+            named_target: false,
+            media: None,
+            volume: 0.5,
+            mute: false,
+            running,
+        };
+        let mut apps = playing(&["mpv", "vlc", "totem", "firefox"]);
+        apps[0].streams = vec![stream(61, false), stream(60, false)];
+        apps[1].streams = vec![stream(70, true)];
+        apps[2].streams = vec![stream(80, false)];
+        apps[3].streams = vec![stream(90, true), stream(91, false)];
+        let snap = Snapshot {
+            sinks: vec![device(40, "speakers")],
+            sources: vec![device(50, "mic")],
+            default_sink: Some("speakers".into()),
+            default_source: Some("mic".into()),
+            apps,
+            ..Snapshot::default()
+        };
+        let state = State {
+            hidden: [view::app_key("vlc")].into(),
+            advanced: false,
+        };
+        let mut v = Volume::new(View::Playback, snap.clone(), state.clone());
+        assert_eq!(v.targets(), [], "Classic draws no meters");
+        v.glass = true;
+        let s = &snap.apps;
+        let metered = |a: usize, i: usize| Target::stream(&snap, &s[a].streams[i]).unwrap();
+        assert_eq!(
+            v.targets(),
+            [
+                (
+                    view::MASTER.to_string(),
+                    Target::monitor(&snap, &snap.sinks[0]).unwrap()
+                ),
+                (view::app_key("mpv"), metered(0, 0)),
+                (view::app_key("totem"), metered(2, 0)),
+                (view::app_key("firefox"), metered(3, 0)),
+            ],
+            "one meter a program, the newest of paused streams, a playing one over a newer \
+             paused one, none for the hidden program"
+        );
+        let mut rec = Volume::new(View::Recording, snap, state);
+        rec.glass = true;
+        assert_eq!(rec.targets(), [], "a recording device is never metered");
     }
 }

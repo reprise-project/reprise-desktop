@@ -341,7 +341,7 @@ fn text_size_panes(theme: &Theme, text: &TextRenderer) -> Canvas {
         ],
         true,
     );
-    let (mw, mh) = m.size(u);
+    let (mw, mh) = m.size(theme);
     let body = Rect::new(lr.right() + 8, 4, mw, mh);
     let ml = mixer::layout(&m, theme, text, body);
     mixer::draw(&mut c, theme, text, &m, &ml);
