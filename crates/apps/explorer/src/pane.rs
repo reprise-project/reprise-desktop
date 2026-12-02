@@ -4,8 +4,10 @@ use crate::place::Place;
 use repriseapp::Ctx;
 use reprisefs::netshare::Share;
 use reprisefs::pins::Pin;
+use reprisefs::props::Editor;
 use reprisekit::controls::taskpane::{Row, Section};
 use reprisekit::tr;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaneRow {
@@ -52,6 +54,20 @@ const RESTORE: &[&str] = &["edit-undo"];
 const FOLDER: &[&str] = &["folder"];
 const SERVER: &[&str] = &["network-server", "folder-remote"];
 const EXTRACT: &[&str] = &["archive-extract", "package-x-generic"];
+const SLIDE_SHOW: &[&str] = &["view-presentation", "media-playback-start"];
+const BACKGROUND: &[&str] = &["preferences-desktop-wallpaper", "user-desktop"];
+const EDIT_PICTURE: &[&str] = &["image-x-generic"];
+
+/// What a pictures folder's Picture Tasks offer ([`picture_tasks`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pictures {
+    /// The folder holds a picture the Image Viewer opens: View as a slide show is live.
+    pub any: bool,
+    /// The one picked item gets Set as Desktop Background in its menu.
+    pub background: bool,
+    /// The one picked item is a picture Edit opens in Paint.
+    pub edit: bool,
+}
 
 fn row(text: &str, icons: &[&'static str], cmd: Command, enabled: bool) -> PaneRow {
     PaneRow {
@@ -143,6 +159,65 @@ pub fn tasks(place: &Place, sel: Sel, count: usize) -> PaneSection {
         title: title.to_string(),
         rows,
     }
+}
+
+/// A pictures folder's group: View as a slide show, greyed without a picture, and for one picked
+/// picture the item menu's Set as Desktop Background and Edit.
+pub fn picture_tasks(p: Pictures) -> PaneSection {
+    let mut rows = vec![row(
+        &tr!("pane-picture-tasks-view-as-a-slide-show"),
+        SLIDE_SHOW,
+        Command::SlideShow,
+        p.any,
+    )];
+    if p.background {
+        rows.push(row(
+            &tr!("pane-picture-tasks-set-as-desktop-background"),
+            BACKGROUND,
+            Command::SetBackground,
+            true,
+        ));
+    }
+    if p.edit {
+        rows.push(row(
+            &tr!("pane-picture-tasks-edit-this-picture"),
+            EDIT_PICTURE,
+            Command::Edit,
+            true,
+        ));
+    }
+    PaneSection {
+        title: tr!("pane-picture-tasks"),
+        rows,
+    }
+}
+
+/// The user's Pictures folder, the one among `specials` that wears `folder-pictures`, as listed
+/// and as `canon` resolves it, since a symlinked folder opens at its target. None when it is
+/// home itself, as when Pictures is turned off.
+pub fn pictures_roots(
+    specials: &[(PathBuf, &str)],
+    canon: impl Fn(&Path) -> Option<PathBuf>,
+) -> Vec<PathBuf> {
+    let find = |icon: &str| (specials.iter()).find(|(_, i)| *i == icon).map(|(p, _)| p);
+    let Some(pictures) = find("folder-pictures") else {
+        return Vec::new();
+    };
+    let resolved = |p: &PathBuf| canon(p).unwrap_or_else(|| p.clone());
+    let real = resolved(pictures);
+    if find("user-home").is_some_and(|h| h == pictures || resolved(h) == real) {
+        return Vec::new();
+    }
+    let mut roots = vec![pictures.clone()];
+    if real != *pictures {
+        roots.push(real);
+    }
+    roots
+}
+
+/// Whether `dir` is one of [`pictures_roots`] or below one.
+pub fn in_pictures(roots: &[PathBuf], dir: &Path) -> bool {
+    roots.iter().any(|r| dir.starts_with(r))
 }
 
 fn folder_tasks(sel: Sel) -> Vec<PaneRow> {
@@ -320,12 +395,14 @@ pub fn pinned(pins: &[Pin]) -> PaneSection {
     }
 }
 
-/// The pane's link groups: Pinned when anything is pinned, the place's tasks, Other Places.
+/// The pane's link groups: Pinned when anything is pinned, Picture Tasks in a pictures folder,
+/// the place's tasks, Other Places.
 pub fn sections(
     place: &Place,
     parent: Option<Place>,
     sel: Sel,
     count: usize,
+    pictures: Option<Pictures>,
     pins: &[Pin],
     shares: &[Share],
 ) -> Vec<PaneSection> {
@@ -333,6 +410,7 @@ pub fn sections(
     if !pins.is_empty() {
         out.push(pinned(pins));
     }
+    out.extend(pictures.map(picture_tasks));
     out.extend([
         tasks(place, sel, count),
         other_places(place, parent, shares),
@@ -341,7 +419,7 @@ pub fn sections(
 }
 
 /// Everything `sections` reads, and the rows' icon size: while it holds, only Details can differ.
-pub type PaneKey = (Place, Option<Place>, Sel, usize, i32);
+pub type PaneKey = (Place, Option<Place>, Sel, usize, Option<Pictures>, i32);
 
 impl Explorer {
     pub fn build_taskpane(&mut self, ctx: &mut Ctx) {
@@ -351,11 +429,13 @@ impl Explorer {
         let sel = self.pane_selection();
         let parent = self.place.parent_in(&self.drive_mounts);
         let icon_px = reprisekit::controls::taskpane::icon_px(ctx.theme.text);
+        let pictures = self.pane_pictures();
         let key = (
             self.place.clone(),
             parent.clone(),
             sel,
             self.items.len(),
+            pictures,
             icon_px,
         );
         let mut details = Section::lines(tr!("pane-build-taskpane-details"), self.details_lines());
@@ -371,6 +451,7 @@ impl Explorer {
             parent,
             sel,
             self.items.len(),
+            pictures,
             &self.pinned(),
             &self.shares.shares,
         );
@@ -408,6 +489,24 @@ impl Explorer {
         self.pane_cmds = cmds;
         self.pane_tips = tips;
         self.pane_key = Some(key);
+    }
+
+    /// Picture Tasks' rows in a folder [`in_pictures`]; None elsewhere.
+    pub(crate) fn pane_pictures(&self) -> Option<Pictures> {
+        let Place::Folder(dir) = &self.place else {
+            return None;
+        };
+        if !in_pictures(&self.pictures_roots, dir) {
+            return None;
+        }
+        let one = self.sv.selection.single();
+        let paints =
+            |i| self.items.get(i).and_then(crate::fileops::editor_of) == Some(Editor::Paint);
+        Some(Pictures {
+            any: (self.items.iter()).any(|it| !it.is_dir && repriseapp::decode::is_image(&it.path)),
+            background: one.is_some_and(|i| self.offers_background(i)),
+            edit: one.is_some_and(|i| paints(i) && self.offers_edit(i)),
+        })
     }
 
     fn pane_open(&self, title: &str) -> bool {
@@ -451,7 +550,6 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     fn table(s: &PaneSection) -> (String, Vec<(String, bool)>) {
         (
@@ -551,6 +649,7 @@ mod tests {
             Some(Place::Desktop),
             Sel::None,
             4,
+            None,
             &[],
             &[],
         );
@@ -753,7 +852,7 @@ mod tests {
             present,
         };
         let pins = [pin("/home/u/Work", true), pin("/run/media/u/Stick", false)];
-        let s = sections(&folder(), None, Sel::None, 0, &pins, &[]);
+        let s = sections(&folder(), None, Sel::None, 0, None, &pins, &[]);
         assert_eq!(
             table(&s[0]),
             (
@@ -767,7 +866,10 @@ mod tests {
         );
         assert_eq!(s[0].rows[1].cmd, Command::Nothing);
         assert_eq!(s[1].title, "File and Folder Tasks");
-        assert_eq!(sections(&folder(), None, Sel::None, 0, &[], &[]).len(), 2);
+        assert_eq!(
+            sections(&folder(), None, Sel::None, 0, None, &[], &[]).len(),
+            2
+        );
     }
 
     #[test]
@@ -793,5 +895,146 @@ mod tests {
             ex.pane_cmds[0][0],
             Command::GoTo(Place::from_path(dir.path()))
         );
+    }
+
+    #[test]
+    fn picture_tasks_offer_the_slide_show_and_the_picked_pictures_verbs() {
+        let none = Pictures {
+            any: true,
+            ..Pictures::default()
+        };
+        assert_eq!(
+            table(&picture_tasks(none)),
+            (
+                "Picture Tasks".to_string(),
+                vec![("View as a slide show".to_string(), true)]
+            )
+        );
+        let one = Pictures {
+            any: true,
+            background: true,
+            edit: true,
+        };
+        let rows = picture_tasks(one).rows;
+        assert_eq!(
+            rows.iter().map(|r| r.cmd.clone()).collect::<Vec<_>>(),
+            [Command::SlideShow, Command::SetBackground, Command::Edit]
+        );
+        assert_eq!(
+            table(&picture_tasks(Pictures::default())).1,
+            [("View as a slide show".to_string(), false)],
+            "greyed in a folder with no picture"
+        );
+    }
+
+    #[test]
+    fn a_pictures_folder_is_the_user_pictures_folder_and_below_unless_it_is_home() {
+        let specials = [
+            (PathBuf::from("/home/u"), "user-home"),
+            (PathBuf::from("/home/u/Pictures"), "folder-pictures"),
+            (PathBuf::from("/home/u/Music"), "folder-music"),
+        ];
+        let roots = pictures_roots(&specials, |_| None);
+        let at = |p: &str| in_pictures(&roots, Path::new(p));
+        assert!(at("/home/u/Pictures"));
+        assert!(at("/home/u/Pictures/2026/Trip"));
+        assert!(!at("/home/u/Pictures2"));
+        assert!(!at("/home/u/Music"));
+        assert!(!at("/home/u"));
+        let off = [
+            (PathBuf::from("/home/u"), "user-home"),
+            (PathBuf::from("/home/u"), "folder-pictures"),
+        ];
+        assert!(pictures_roots(&off, |_| None).is_empty());
+    }
+
+    #[test]
+    fn a_symlinked_pictures_folder_counts_at_its_target_too() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let (home, pics) = (dir.path().join("home"), dir.path().join("data/pics"));
+        std::fs::create_dir_all(home.join("Work")).expect("home");
+        std::fs::create_dir_all(pics.join("Trip")).expect("pictures");
+        std::os::unix::fs::symlink(&pics, home.join("Pictures")).expect("link");
+        let canon = |p: &Path| std::fs::canonicalize(p).ok();
+        let specials = [
+            (home.clone(), "user-home"),
+            (home.join("Pictures"), "folder-pictures"),
+        ];
+        let roots = pictures_roots(&specials, canon);
+        let target = canon(&pics).expect("the target");
+        assert!(in_pictures(&roots, &target.join("Trip")), "{roots:?}");
+        assert!(in_pictures(&roots, &home.join("Pictures/Trip")));
+        assert!(!in_pictures(&roots, &home.join("Work")));
+
+        std::os::unix::fs::symlink(&home, dir.path().join("homelink")).expect("link");
+        let to_home = [
+            (home.clone(), "user-home"),
+            (dir.path().join("homelink"), "folder-pictures"),
+        ];
+        assert!(
+            pictures_roots(&to_home, canon).is_empty(),
+            "a link to home is home"
+        );
+    }
+
+    #[test]
+    fn the_pictures_folders_pane_follows_the_picked_pictures() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        for name in ["a.png", "b.gif", "notes.txt"] {
+            std::fs::write(dir.path().join(name), "x").expect("write");
+        }
+        let mut ctx = crate::tests::test_ctx();
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        assert_eq!(ex.taskpane.sections[0].title, "File and Folder Tasks");
+        ex.pictures_roots = vec![dir.path().to_path_buf()];
+        ex.pane_key = None;
+        ex.refresh_chrome(&mut ctx);
+        let at = |ex: &Explorer, name: &str| {
+            (ex.items.iter())
+                .position(|it| it.name == name)
+                .expect("listed")
+        };
+        let cmds = |ex: &Explorer| ex.pane_cmds[0].clone();
+        assert_eq!(ex.taskpane.sections[0].title, "Picture Tasks");
+        assert_eq!(cmds(&ex), [Command::SlideShow]);
+        assert!(
+            (ex.cmdbar_acts.iter()).any(|a| a.run == Command::SlideShow),
+            "the command bar's Slide show"
+        );
+
+        ex.sv.selection.set_only(Some(at(&ex, "a.png")));
+        ex.refresh_chrome(&mut ctx);
+        assert_eq!(
+            cmds(&ex),
+            [Command::SlideShow, Command::SetBackground, Command::Edit]
+        );
+
+        ex.sv.selection.set_only(Some(at(&ex, "b.gif")));
+        ex.refresh_chrome(&mut ctx);
+        assert_eq!(cmds(&ex), [Command::SlideShow], "Paint saves no GIF");
+
+        ex.sv.selection.select_all(ex.items.len());
+        ex.refresh_chrome(&mut ctx);
+        assert_eq!(cmds(&ex), [Command::SlideShow]);
+
+        let argv = |ex: &Explorer| -> Vec<String> {
+            (ex.slide_show().spawn[0].iter())
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect()
+        };
+        let first = dir.path().join("a.png");
+        assert_eq!(argv(&ex)[..2], ["reprise-imageviewer", "--slideshow"]);
+        assert_eq!(argv(&ex).last().map(String::as_str), first.to_str());
+
+        let (a, b) = (at(&ex, "a.png"), at(&ex, "b.gif"));
+        ex.items.swap(a, b);
+        ex.sv.sort = None;
+        let unsorted = argv(&ex);
+        assert_eq!(
+            unsorted.last().map(String::as_str),
+            first.to_str(),
+            "without a sort the viewer walks by name, from the first by name"
+        );
+        assert!(!unsorted.iter().any(|a| a.starts_with("--sort")));
     }
 }

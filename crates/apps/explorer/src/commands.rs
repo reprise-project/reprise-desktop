@@ -23,6 +23,8 @@ pub enum Command {
     Edit,
     /// Set as Desktop Background on the selected picture.
     SetBackground,
+    /// The Image Viewer's slideshow of the place's pictures, from the first shown.
+    SlideShow,
     Explore,
     /// The terminal in the selected folder, or in the place shown (`OpenTerminalHere`).
     OpenTerminal,
@@ -643,6 +645,7 @@ impl Explorer {
             Command::Print => self.print_selected(ctx),
             Command::Edit => self.edit_selected(ctx),
             Command::SetBackground => self.set_background(ctx),
+            Command::SlideShow => self.slide_show(),
             Command::Undo => self.undo_last(ctx),
             Command::Redo => self.redo_last(ctx),
             Command::Properties => self.properties(ctx),

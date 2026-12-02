@@ -342,6 +342,8 @@ pub struct Explorer {
     pub(crate) globs: Arc<reprisefs::apps::MimeDb>,
     /// The home and document folders a listing gives their own icon, read once.
     specials: Vec<(PathBuf, &'static str)>,
+    /// [`pane::pictures_roots`] of `specials`, resolved once.
+    pictures_roots: Vec<PathBuf>,
     pub bar: Bar,
     pub toolbar: ToolBar,
     /// Glass's command bar, and what each of its commands does ([`chrome::commands_for`]).
@@ -737,6 +739,7 @@ impl Explorer {
     ) -> Explorer {
         let (jobs_tx, jobs_rx) = std::sync::mpsc::channel();
         let thumb_setting = repriseconf::current().thumbnail_cache;
+        let specials = reprisefs::places::special_folders();
         let sv = ShellView {
             mode: commands::mode_from_name(&settings.mode),
             sort: Some(settings.folder_sort()),
@@ -782,7 +785,8 @@ impl Explorer {
             relabeling: None,
             rename_balloon: None,
             globs: Arc::new(reprisefs::apps::mime_globs()),
-            specials: reprisefs::places::special_folders(),
+            pictures_roots: pane::pictures_roots(&specials, |p| std::fs::canonicalize(p).ok()),
+            specials,
             bar: menus::menu_bar(&MenuState::default()),
             toolbar: ToolBar {
                 items: Vec::new(),
@@ -2849,11 +2853,17 @@ impl Explorer {
         let program = (open.argv.first().map(Path::new))
             .and_then(Path::file_name)
             .is_some_and(|n| n == Self::SORTED_VIEWER);
-        let shown = self.sv.groups.is_empty();
-        if let Some((col, asc)) = self.sv.sort.filter(|_| entry && program && shown) {
-            let field = self.sv.fields.get(col).copied().unwrap_or(Field::Name);
-            open.argv.push(field.sort_arg(asc).into());
+        if let Some(sort) = self.sort_arg().filter(|_| entry && program) {
+            open.argv.push(sort.into());
         }
+    }
+
+    /// The Image Viewer's argument for this window's sort ([`Field::sort_arg`]), when the window
+    /// shows one (a grouped view keeps its own order).
+    pub(crate) fn sort_arg(&self) -> Option<String> {
+        let (col, asc) = self.sv.sort.filter(|_| self.sv.groups.is_empty())?;
+        let field = self.sv.fields.get(col).copied().unwrap_or(Field::Name);
+        Some(field.sort_arg(asc))
     }
 
     fn opened(&mut self, path: &Path, opened: Opened, ctx: &mut Ctx) -> Reply {

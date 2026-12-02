@@ -334,6 +334,7 @@ impl Explorer {
             place,
             picked,
             can_connect: self.shares.gio,
+            slide_show: self.pane_pictures().is_some_and(|p| p.any),
         }
     }
 
@@ -823,6 +824,8 @@ pub(crate) struct BarFacts {
     pub place: BarPlace,
     pub picked: Picked,
     pub can_connect: bool,
+    /// A pictures folder holding a picture ([`crate::pane::Pictures::any`]): Slide show.
+    pub slide_show: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -920,6 +923,9 @@ pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
                 Picked::Folder => rows.push(plain(tr!("commandbar-open"), Command::Open)),
                 Picked::Several { archives: true } => rows.push(extract()),
                 Picked::Several { .. } | Picked::Nothing | Picked::Drive { .. } => {}
+            }
+            if f.slide_show {
+                rows.push(plain(tr!("commandbar-slide-show"), Command::SlideShow));
             }
             rows.push(plain(tr!("commandbar-new-folder"), Command::NewFolder));
         }

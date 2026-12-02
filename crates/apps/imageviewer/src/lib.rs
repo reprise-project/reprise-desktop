@@ -82,6 +82,9 @@ struct Viewer {
     frame: usize,
     frame_due: Option<Instant>,
     slide_due: Option<Instant>,
+    /// Launched with `--slideshow`: the slideshow starts once the main window is on an output, as
+    /// full screen asked for before that leaves the window at its first width.
+    slideshow_at_start: bool,
     /// The scaled copy the worker made, and the one asked for.
     rendered: Option<(RenderKey, Canvas)>,
     asked: Option<RenderKey>,
@@ -181,6 +184,7 @@ impl Viewer {
             frame: 0,
             frame_due: None,
             slide_due: None,
+            slideshow_at_start: false,
             rendered: None,
             asked: None,
             jobs: None,
@@ -570,6 +574,9 @@ impl App for Viewer {
         if win != MAIN {
             self.alt_arm.interrupt();
         }
+        let start_slides = win == MAIN
+            && matches!(ev, Event::Output(_))
+            && std::mem::take(&mut self.slideshow_at_start);
         let woke = win == MAIN && matches!(ev, Event::Wake);
         let printed = woke && self.printing.wake();
         let saved = woke.then(|| self.save_woke()).flatten();
@@ -593,6 +600,10 @@ impl App for Viewer {
         let reply = match saved {
             Some(saved) => saved.and(reply),
             None => reply,
+        };
+        let reply = match start_slides {
+            true => reply.and(self.slideshow(true)),
+            false => reply,
         };
         Reply {
             redraw_all: reply.redraw_all || printed,
@@ -726,21 +737,26 @@ impl Extended for Viewer {
 
 const DESKTOP: &str = "reprise-imageviewer.desktop";
 
-/// The picture a command line names, and the order its folder goes in: the sort Explorer names
-/// ([`Field::from_sort_arg`]), else by name.
-fn launch(args: Vec<std::ffi::OsString>) -> (Option<PathBuf>, folder::Order) {
+/// The flag that starts a slideshow of the named picture's folder.
+const SLIDESHOW: &str = "--slideshow";
+
+/// The picture a command line names, the order its folder goes in (the sort Explorer names,
+/// [`Field::from_sort_arg`], else by name) and whether it starts a slideshow ([`SLIDESHOW`]).
+fn launch(args: Vec<std::ffi::OsString>) -> (Option<PathBuf>, folder::Order, bool) {
     let sort = |a: &std::ffi::OsString| a.to_str().and_then(Field::from_sort_arg);
     let order = args.iter().find_map(sort).unwrap_or(folder::BY_NAME);
-    let path = args.into_iter().find(|a| sort(a).is_none());
-    (path.map(PathBuf::from), order)
+    let slideshow = args.iter().any(|a| a == SLIDESHOW);
+    let path = (args.into_iter()).find(|a| sort(a).is_none() && a != SLIDESHOW);
+    (path.map(PathBuf::from), order, slideshow)
 }
 
 /// Runs the program; `args` are the command line after the program's name ([`launch`]).
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    let (path, order) = launch(args);
+    let (path, order, slideshow) = launch(args);
     let mut viewer = Viewer::new(path);
     viewer.order = order;
+    viewer.slideshow_at_start = slideshow;
     viewer.forms = repriseapp::start_forms();
     viewer.recent = Recent::new(DESKTOP);
     viewer.opening = viewer.folder.current().map(PathBuf::from);
