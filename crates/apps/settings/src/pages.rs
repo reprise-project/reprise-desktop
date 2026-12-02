@@ -170,7 +170,8 @@ pub(crate) const TRACK_MAX: i32 = 300;
 /// content (fields, lists, combos up to [`COMBO_MAX`], trackbars up to
 /// [`TRACK_MAX`], group boxes), moves what keeps to the right edge, and gives
 /// extra height to a page's list or preview. Check boxes, radios, buttons and
-/// up-downs keep their size.
+/// up-downs keep their size. The column grows no wider than [`Area::W_MAX`], so
+/// a wide window leaves the room past it empty and buttons stay by their lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Area {
     pub w: i32,
@@ -192,12 +193,15 @@ impl Area {
         foot: FOOT,
     };
 
+    /// The widest column.
+    pub const W_MAX: i32 = 720;
+
     /// The area of a list sheet of client `size` (the list included) whose list takes
-    /// `advance` ([`PropSheet::list_advance`]), no smaller than [`Area::MIN`].
+    /// `advance` ([`PropSheet::list_advance`]), from [`Area::MIN`] to [`Area::W_MAX`] wide.
     pub fn of_size(size: (i32, i32), advance: i32) -> Area {
         let w = size.0 - advance - (CLIENT.0 - Area::MIN.w);
         Area {
-            w: w.max(Area::MIN.w),
+            w: w.clamp(Area::MIN.w, Area::W_MAX),
             dh: (size.1 - CLIENT.1).max(0),
             foot: FOOT,
         }
@@ -208,14 +212,17 @@ impl Area {
     }
 
     /// The area of `sheet` showing `shown` of it: one cut short scrolls its pages down, so they
-    /// leave the scrollbar room and none scrolls sideways for it, and loses [`FOOT`] first.
+    /// leave the scrollbar room (taken from the room past [`Area::W_MAX`] first) and none scrolls
+    /// sideways for it, and loses [`FOOT`] first.
     pub fn shown(sheet: &PropSheet, shown: (i32, i32)) -> Area {
-        let a = Area::of_size(sheet.size, sheet.list_advance());
+        let advance = sheet.list_advance();
+        let a = Area::of_size(sheet.size, advance);
         if shown.1 >= sheet.size.1 {
             return a;
         }
+        let (w, h) = sheet.size;
         Area {
-            w: (a.w - sheet.page_bar_len()).max(Area::MIN.w),
+            w: Area::of_size((w - sheet.page_bar_len(), h), advance).w,
             foot: (FOOT - (sheet.size.1 - shown.1)).max(0),
             ..a
         }
