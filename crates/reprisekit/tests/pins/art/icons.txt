@@ -118,6 +118,8 @@ trash-16.png at 1 a74ea2ce7e45240d
 trash-32.png at 1 b9d7e5506a464831
 error.png at 1 98cf954d4f599acc
 warning.png at 1 4ca8775500a5fdb8
+printer-16.png at 1 2c1da985e31523e4
+printer-32.png at 1 0cc5c5e473269745
 shortcut 2 8e458d4c16aecf04
 set 2 7b798bbe03297dd7
 folder page 2 1de17bd6848f8467
@@ -132,3 +134,5 @@ trash-16.png at 2 58851fb5de151a27
 trash-32.png at 2 6ad5a91e91716a57
 error.png at 2 65194868461e1fd7
 warning.png at 2 32e8741c44fc9a47
+printer-16.png at 2 6224154283c8f917
+printer-32.png at 2 a3991bc599654947

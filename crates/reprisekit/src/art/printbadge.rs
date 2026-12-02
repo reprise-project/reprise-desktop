@@ -19,7 +19,7 @@ pub const ALL: [Badge; 3] = [Badge::Default, Badge::Paused, Badge::Error];
 
 /// A black disc with a white check, an amber disc with two black bars,
 /// a red disc with a white cross.
-fn icon(b: Badge) -> &'static icons::Icon {
+fn icon_of(b: Badge) -> &'static icons::Icon {
     match b {
         Badge::Default => &icons::PRINT_DEFAULT,
         Badge::Paused => &icons::PRINT_PAUSED,
@@ -29,7 +29,7 @@ fn icon(b: Badge) -> &'static icons::Icon {
 
 /// `b` on its own, 8x8.
 pub fn draw(b: Badge) -> Canvas {
-    icon(b).canvas()
+    icon_of(b).canvas()
 }
 
 /// A copy of `icon` with `badges` over its bottom corners: the default
@@ -47,9 +47,42 @@ pub fn apply(icon: &Canvas, badges: &[Badge]) -> Canvas {
     c
 }
 
+/// A copy of `icon` with `b` over the lower right corner of its ink (its pixels that are not
+/// clear), so a picture centred in a larger slot wears it on the picture. Each badge pixel is as
+/// many logical px as the ink is 32 logical px wide, rounded, at least one.
+pub fn over_ink(icon: &Canvas, b: Badge) -> Canvas {
+    let s = icon.scale() as u32;
+    let (w, h) = icon.device_size();
+    let ink = |x: u32, y: u32| icon.pixels[(y * w + x) as usize] >> 24 != 0;
+    let (mut right, mut bottom, mut left) = (0, 0, w);
+    for y in 0..h {
+        for x in 0..w {
+            if ink(x, y) {
+                (left, right, bottom) = (left.min(x), right.max(x + 1), y + 1);
+            }
+        }
+    }
+    let (width, right, bottom) = match left < right {
+        true => (right - left, right, bottom),
+        false => (w, w, h),
+    };
+    let side = SIZE * s * ((width / s + 16) / 32).max(1);
+    let mut c = icon.clone();
+    c.in_device_px(|c| {
+        let badge = icons::sized(&[icon_of(b)], side as i32);
+        c.blit_over(
+            right as i32 - side as i32,
+            bottom as i32 - side as i32,
+            &badge,
+        );
+    });
+    c
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::raster::Rect;
     use crate::theme::Color;
 
     fn rgb(c: &Canvas, x: i32, y: i32) -> u32 {
@@ -70,6 +103,38 @@ mod tests {
         let e = draw(Badge::Error);
         assert_eq!(rgb(&e, 3, 3), 0xffffff, "the cross");
         assert_eq!(rgb(&e, 1, 1), 0xc80000, "the red disc");
+    }
+
+    #[test]
+    fn over_ink_sits_on_the_pictures_corner_and_grows_with_it() {
+        let blue = Color::rgb(0, 0, 255);
+        let mut slot = Canvas::new(24, 24);
+        slot.fill_rect(Rect::new(4, 4, 16, 16), blue);
+        let c = over_ink(&slot, Badge::Error);
+        assert_eq!(
+            rgb(&c, 15, 15),
+            0xffffff,
+            "the cross's centre at (3, 3) of (12, 12)"
+        );
+        assert_eq!(c.get(21, 21) >> 24, 0, "the slot's corner stays clear");
+        let mut big = Canvas::new(64, 64);
+        big.fill_rect(big.bounds(), blue);
+        let c = over_ink(&big, Badge::Error);
+        assert_eq!(
+            rgb(&c, 50, 50),
+            0xc80000,
+            "the disc at (1, 1) of the 16 px badge at (48, 48)"
+        );
+        assert_eq!(rgb(&c, 54, 54), 0xffffff, "the cross's centre doubled");
+        let mut two = Canvas::with_scale(16, 16, 2);
+        two.fill_rect(two.bounds(), blue);
+        let c = over_ink(&two, Badge::Error);
+        assert_eq!(
+            rgb(&c, 9, 9),
+            0xc80000,
+            "at scale 2 the disc at (1, 1) of the 8 logical px badge at (8, 8)"
+        );
+        assert_eq!(rgb(&c, 11, 11), 0xffffff, "the cross's centre at scale 2");
     }
 
     #[test]

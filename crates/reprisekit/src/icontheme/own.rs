@@ -1,4 +1,4 @@
-//! Theme names Reprise draws itself, by two rules.
+//! Theme names Reprise draws itself, by three rules.
 //!
 //! [`Own`]: the configured theme, its inherits and `hicolor` keep their own picture for such a
 //! name (or its legacy alias); where none of them has one, or theirs is the same file as the
@@ -7,10 +7,15 @@
 //! [`Sharp`]: the best file a lookup finds keeps its place unless it is a PNG at most three
 //! quarters of the slot's device px; then Reprise's drawing at the slot's size stands in. A name
 //! no theme has stays missing.
+//!
+//! [`Badged`]: the configured theme, its inherits and `hicolor` keep their own picture unless it
+//! is any file of the base name; else the base name's colour picture, as the cache answers it
+//! (Reprise's where that is a glyph), with a badge.
 
 use super::decode::{open_icon_file, read_icon_file};
 use crate::art::goarrow::{self, Arrow};
-use crate::art::icons::{self, Icon, TEXT_16, TEXT_32, TEXT_48};
+use crate::art::icons::{self, Icon, PRINTER_16, PRINTER_32, TEXT_16, TEXT_32, TEXT_48};
+use crate::art::printbadge::{self, Badge};
 use crate::art::programicon;
 use crate::raster::Canvas;
 use std::io::Read;
@@ -18,51 +23,99 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 static TEXT: [&Icon; 3] = [&TEXT_16, &TEXT_32, &TEXT_48];
+static PRINTER: [&Icon; 2] = [&PRINTER_16, &PRINTER_32];
 
 pub(super) struct Own {
     /// Other spellings a theme may carry the picture under, tried after the name.
     pub(super) aliases: &'static [&'static str],
     /// The generic name a theme may give this one's file.
-    generic: &'static str,
-    /// Smallest first.
-    icons: &'static [&'static Icon],
+    generic: Option<&'static str>,
+    /// The drawing at a device px size.
+    draw: fn(i32) -> Canvas,
 }
 
 impl Own {
     pub(super) fn of(name: &str) -> Option<Own> {
-        match name {
-            "text-plain" => Some(Own {
-                aliases: &["gnome-mime-text-plain"],
-                generic: "text-x-generic",
-                icons: &TEXT,
+        let (aliases, generic, draw): (_, _, fn(i32) -> Canvas) = match name {
+            "text-plain" => (
+                &["gnome-mime-text-plain"][..],
+                Some("text-x-generic"),
+                |dpx| icons::sized(&TEXT, dpx),
+            ),
+            "printer" => (&["gnome-dev-printer"][..], None, |dpx| {
+                icons::sized(&PRINTER, dpx)
             }),
-            _ => None,
-        }
+            _ => return None,
+        };
+        Some(Own {
+            aliases,
+            generic,
+            draw,
+        })
     }
 
     /// Whether theme file `path` is the generic icon in its directory: the same file through any
     /// chain of links or a hard link, or a copy of it byte for byte.
     pub(super) fn is_generic(&self, path: &Path) -> bool {
-        let Ok(mine) = std::fs::metadata(path) else {
+        let Some(generic) = self.generic else {
             return false;
         };
-        ["png", "svg", "xpm"].iter().any(|ext| {
-            let generic = path.with_file_name(format!("{}.{ext}", self.generic));
-            let Ok(g) = std::fs::metadata(&generic) else {
-                return false;
-            };
-            let same_bytes = || match (read_icon_file(&generic), read_icon_file(path)) {
-                (Ok(a), Ok(b)) => a == b,
-                _ => false,
-            };
-            (g.dev(), g.ino()) == (mine.dev(), mine.ino())
-                || (g.len() == mine.len() && same_bytes())
+        ["png", "svg", "xpm"]
+            .iter()
+            .any(|ext| same_file(&path.with_file_name(format!("{generic}.{ext}")), path))
+    }
+
+    pub(super) fn draw(&self, dpx: i32) -> Canvas {
+        (self.draw)(dpx)
+    }
+}
+
+/// Whether `a` and `b` are the same file through any chain of links or a hard link, or copies
+/// byte for byte.
+pub(super) fn same_file(a: &Path, b: &Path) -> bool {
+    let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else {
+        return false;
+    };
+    let same_bytes = || match (read_icon_file(a), read_icon_file(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    };
+    (ma.dev(), ma.ino()) == (mb.dev(), mb.ino()) || (ma.len() == mb.len() && same_bytes())
+}
+
+pub(super) struct Badged {
+    /// The [`Own`] name whose picture carries the badge.
+    pub(super) base: &'static str,
+    own: Own,
+    badge: Badge,
+}
+
+impl Badged {
+    pub(super) fn of(name: &str) -> Option<Badged> {
+        let (base, badge) = match name {
+            "printer-error" => ("printer", Badge::Error),
+            _ => return None,
+        };
+        Some(Badged {
+            base,
+            own: Own::of(base)?,
+            badge,
         })
     }
 
-    /// The drawing at `dpx` device px ([`icons::sized`]).
-    pub(super) fn draw(&self, dpx: i32) -> Canvas {
-        icons::sized(self.icons, dpx)
+    /// The base name and its aliases.
+    pub(super) fn base_names(&self) -> impl Iterator<Item = &'static str> {
+        std::iter::once(self.base).chain(self.own.aliases.iter().copied())
+    }
+
+    /// `base`, the base name's picture at `dpx` device px, with the badge. A glyph gives way to
+    /// Reprise's drawing: under a colour badge the bar could no longer ink it.
+    pub(super) fn draw(&self, base: Canvas, dpx: i32) -> Canvas {
+        let base = match crate::icon::is_symbolic(&base) {
+            true => self.own.draw(dpx).at_scale(base.scale()),
+            false => base,
+        };
+        printbadge::over_ink(&base, self.badge)
     }
 }
 
@@ -114,6 +167,8 @@ mod tests {
     fn no_name_is_drawn_by_both_rules() {
         let seeds = [
             "text-plain",
+            "printer",
+            "printer-error",
             "go-previous",
             "go-next",
             "go-up",
@@ -129,8 +184,13 @@ mod tests {
             })
             .collect();
         for n in names {
+            let rules = [
+                Own::of(n).is_some(),
+                Sharp::of(n).is_some(),
+                Badged::of(n).is_some(),
+            ];
             assert!(
-                Own::of(n).is_none() || Sharp::of(n).is_none(),
+                rules.iter().filter(|&&r| r).count() <= 1,
                 "\"{n}\" has one rule"
             );
         }
