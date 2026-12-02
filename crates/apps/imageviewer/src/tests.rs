@@ -2150,7 +2150,7 @@ mod saving {
 fn next_walks_the_folder_in_the_order_it_was_launched_with_until_another_picture_opens() {
     let dir = folder(&[("a.bmp", 2, 2), ("b.bmp", 2, 2), ("c.bmp", 2, 2)]);
     let at = |name: &str| dir.path().join(name);
-    let (path, order) = launch(vec![at("b.bmp").into(), "--sort=name:desc".into()]);
+    let (path, order, _) = launch(vec![at("b.bmp").into(), "--sort=name:desc".into()]);
     assert_eq!(path, Some(at("b.bmp")));
     let mut v = Viewer::new(path);
     v.order = order;
@@ -2163,6 +2163,25 @@ fn next_walks_the_folder_in_the_order_it_was_launched_with_until_another_picture
     v.show(at("b.bmp"));
     assert_eq!(v.folder.pictures, [at("a.bmp"), at("b.bmp"), at("c.bmp")]);
     assert_eq!(launch(vec![at("b.bmp").into()]).1, folder::BY_NAME);
+}
+
+#[test]
+fn a_slideshow_launch_goes_full_screen_once_the_window_is_on_an_output() {
+    let dir = folder(&[("a.bmp", 2, 2), ("b.bmp", 2, 2)]);
+    let at = dir.path().join("a.bmp");
+    let (path, _, slideshow) = launch(vec!["--slideshow".into(), at.clone().into()]);
+    assert_eq!((path.as_deref(), slideshow), (Some(at.as_path()), true));
+    let mut v = opened(at);
+    v.slideshow_at_start = slideshow;
+    let mut ctx = test_ctx();
+    assert_eq!(v.event(MAIN, Event::Wake, &mut ctx).fullscreen, None);
+    let on_output = Event::Output((1920, 1080));
+    assert_eq!(
+        v.event(MAIN, on_output.clone(), &mut ctx).fullscreen,
+        Some(true)
+    );
+    assert!(v.slide_due.is_some(), "the slides run");
+    assert_eq!(v.event(MAIN, on_output, &mut ctx).fullscreen, None, "once");
 }
 
 #[test]

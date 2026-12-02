@@ -315,6 +315,31 @@ impl Explorer {
         }
     }
 
+    /// View as a slide show: the Image Viewer's slideshow walking the folder in this window's sort
+    /// ([`Explorer::sort_arg`]) from the first picture shown; without one (grouped), by name from
+    /// the first picture by name.
+    pub(crate) fn slide_show(&self) -> Reply {
+        let mut pictures =
+            (self.items.iter()).filter(|it| !it.is_dir && repriseapp::decode::is_image(&it.path));
+        let sort = self.sort_arg();
+        let first = match sort {
+            Some(_) => pictures.next(),
+            None => pictures.min_by_key(|it| reprisekit::names::natural_key(&it.name)),
+        };
+        let Some(first) = first else {
+            return Reply::none();
+        };
+        let mut argv: Vec<std::ffi::OsString> =
+            vec![Self::SORTED_VIEWER.into(), "--slideshow".into()];
+        argv.extend(sort.map(Into::into));
+        argv.push(first.path.clone().into());
+        Reply {
+            spawn: vec![argv],
+            spawn_app: Some(apps::AppId::from_static(Self::SORTED_VIEWER)),
+            ..Reply::none()
+        }
+    }
+
     /// Whether item `i` is an application launcher Allow Launching applies to, as its listing read.
     pub(crate) fn offers_allow_launching(&self, i: usize) -> bool {
         self.items.get(i).is_some_and(|it| it.allow_launching) && self.selected_local().is_some()
@@ -2360,7 +2385,7 @@ fn question_icon(ctx: &mut Ctx, is_dir: bool) -> IconSlot {
 
 /// Edit's program for `it` ([`reprisefs::props::editor`]); none for a folder, shortcut or
 /// program.
-fn editor_of(it: &reprisefs::listing::Item) -> Option<Editor> {
+pub(crate) fn editor_of(it: &reprisefs::listing::Item) -> Option<Editor> {
     if it.is_dir || it.shortcut.is_some() || it.program.is_some() {
         return None;
     }

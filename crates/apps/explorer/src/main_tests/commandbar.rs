@@ -16,6 +16,7 @@ fn facts(place: BarPlace, picked: Picked) -> BarFacts {
         place,
         picked,
         can_connect: true,
+        slide_show: false,
     }
 }
 
