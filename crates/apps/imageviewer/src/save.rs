@@ -254,17 +254,7 @@ impl Viewer {
             }
         };
         saveas::add_quality_row(&mut dlg, self.quality);
-        let types = saveas::types(self.quality);
-        let own = saveas::still_of(path, self.quality)
-            .and_then(|how| types.iter().position(|t| *t == how));
-        let name = match own {
-            Some(_) => path.file_name().map(|n| n.to_string_lossy().into_owned()),
-            None => path
-                .file_stem()
-                .map(|s| format!("{}.{}", s.to_string_lossy(), types[0].extension())),
-        };
-        dlg.set_file_name(&name.unwrap_or_default());
-        dlg.set_filter(own.unwrap_or(0));
+        saveas::start_on(&mut dlg, path, self.quality);
         self.saveas = Some(SaveAs {
             dlg,
             from,

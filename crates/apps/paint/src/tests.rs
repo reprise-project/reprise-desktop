@@ -1058,6 +1058,33 @@ fn save_on_a_gif_opens_save_as_on_a_png_and_leaves_the_gif() {
 }
 
 #[test]
+fn save_as_starts_on_the_pictures_name_and_type() {
+    let dir = tempfile::tempdir().unwrap();
+    let photo = dir.path().join("DSC_0001.jpg");
+    file::save(&Bitmap::new(3, 3, WHITE), &photo, &Still::Jpg(90)).unwrap();
+    let mut p = Paint::new(Some(photo));
+    p.doc.dirty = true;
+    p.saveas_dialog();
+    let dlg = p.saveas.as_ref().expect("Save As opens");
+    assert_eq!((dlg.file_name(), dlg.filter()), ("DSC_0001.jpg", 1));
+
+    let card = dir.path().join("summer-card.jpg");
+    p.saveas_driven(Driven::Picked(card.clone()));
+    assert_eq!(p.path.as_deref(), Some(card.as_path()));
+    p.saveas_dialog();
+    let dlg = p.saveas.as_ref().expect("Save As opens again");
+    assert_eq!((dlg.file_name(), dlg.filter()), ("summer-card.jpg", 1));
+
+    let mut p = Paint::new(None);
+    p.saveas_dialog();
+    assert_eq!(
+        p.saveas.as_ref().unwrap().file_name(),
+        "",
+        "Untitled starts empty"
+    );
+}
+
+#[test]
 fn the_background_points_the_config_at_the_picture() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("config.toml");
