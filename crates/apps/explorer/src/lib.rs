@@ -442,8 +442,7 @@ pub struct Explorer {
     renames: u64,
     /// Times the Address field went back to the place's text ([`Explorer::reset_address`]).
     address_resets: u64,
-    /// The place's text the Address field last went back to: the field holds typed text while
-    /// its text differs.
+    /// The place's text the Address field last went back to ([`Explorer::address_edited`]).
     address_placed: String,
     /// Scanned once; Open, Open With and the chooser read it.
     pub app_index: AppIndex,

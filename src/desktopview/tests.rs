@@ -2526,7 +2526,16 @@ fn desktop_saved(
     }
     create(&mut h.state, desk.clone(), persisted, None);
     h.state.rescan_desktop();
+    settle_area(&mut h);
     (h, desk)
+}
+
+/// Lays the desktop out as if its area had held long enough for new icons to pin their cells.
+fn settle_area(h: &mut crate::harness::Harness) {
+    if let Some(view) = h.state.desktop.as_mut() {
+        view.area_changed = None;
+    }
+    h.state.relayout_desktop();
 }
 
 fn icon(h: &crate::harness::Harness, name: &str) -> usize {
@@ -4254,4 +4263,25 @@ fn a_quick_launch_copy_that_lost_its_marker_is_refused_and_says_why() {
         ),
         "a plain copy runs as the menu runs it"
     );
+}
+
+#[test]
+fn a_file_arriving_while_the_area_just_changed_pins_its_cell_once_the_area_settles() {
+    let (mut h, desk) = desktop_in("desktop-area-settle", &["old.txt"]);
+    let view = h.state.desktop.as_mut().unwrap();
+    assert!(view.positions.contains_key("old.txt"));
+    let now = std::time::Instant::now();
+    assert!(view.area_settling(Rect::new(0, 0, 300, 200), now).is_some());
+    std::fs::write(desk.join("new.txt"), "").unwrap();
+    h.state.rescan_desktop();
+    let view = h.state.desktop.as_mut().unwrap();
+    assert!(
+        !view.positions.contains_key("new.txt"),
+        "the area changed this instant"
+    );
+    assert!(view.area_timer.is_some(), "a layout waits for the area");
+    view.area_changed = now.checked_sub(std::time::Duration::from_secs(3));
+    h.state.relayout_desktop();
+    let view = h.state.desktop.as_ref().unwrap();
+    assert!(view.positions.contains_key("new.txt"), "the area settled");
 }

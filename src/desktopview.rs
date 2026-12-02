@@ -21,6 +21,7 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use reprisefs::{apps, places, sendto};
 use reprisekit::pointer::DoubleClick;
@@ -112,6 +113,12 @@ pub struct DesktopView {
     drawn_theme: Option<(Theme, Theme)>,
     /// The icons' saved cells (column, row), by name.
     pub positions: BTreeMap<String, (i32, i32)>,
+    /// The usable area the icons were last laid out in ([`DesktopView::area_settling`]).
+    laid_area: Option<Rect>,
+    /// When `laid_area` last took a new area, the first one included.
+    pub(crate) area_changed: Option<Instant>,
+    /// Lays the icons out again once a changed area has settled.
+    area_timer: Option<RegistrationToken>,
     /// `positions` and `parked` still hold an older build's 100% cells: the first layout with an
     /// output after the first read converts them, and nothing is saved before it.
     pub(crate) unconverted: bool,
@@ -156,6 +163,9 @@ pub struct DesktopView {
     pictures: pictures::Pictures,
 }
 
+/// How long the icons' area holds still before an icon new to it pins its cell.
+const AREA_SETTLE: Duration = Duration::from_secs(2);
+
 impl DesktopView {
     /// Queue a write of the icons' cells and Auto Arrange; none before the old cells are converted
     /// ([`DesktopView::convert_old_cells`]).
@@ -184,6 +194,18 @@ impl DesktopView {
             *c = desktop::from_saved(grid, *c);
         }
         self.save();
+    }
+
+    /// Notes the `area` the icons are laid out in at `now`; how long until it has held for
+    /// [`AREA_SETTLE`]. A grid shrunk for a moment (a hotplug, a scale step) must not pin icons.
+    pub(crate) fn area_settling(&mut self, area: Rect, now: Instant) -> Option<Duration> {
+        if self.laid_area.replace(area) != Some(area) {
+            self.area_changed = Some(now);
+        }
+        let since = now.saturating_duration_since(self.area_changed?);
+        AREA_SETTLE
+            .checked_sub(since)
+            .filter(|left| !left.is_zero())
     }
 
     /// The icon the desktop's keys act on: the focused icon when it is selected, else the
@@ -373,6 +395,9 @@ pub(crate) fn create(
         rename_drop: None,
         watch,
         settle: None,
+        laid_area: None,
+        area_changed: None,
+        area_timer: None,
         drawn: Vec::new(),
         drawn_theme: None,
         unconverted,

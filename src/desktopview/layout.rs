@@ -1,5 +1,8 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use reprisescene::BufferId;
 
@@ -123,15 +126,19 @@ impl State {
             view.convert_old_cells(grid, area, &names, &blocked);
         }
         let order = desktop::arrange_order(&view.entries, view.sort);
+        let mut settling = None;
         let laid = if out.is_none() {
             Vec::new()
         } else if view.auto_arrange {
             desktop::layout_around(grid, area, view.entries.len(), &blocked)
         } else {
+            settling = view.area_settling(area, Instant::now());
             let keys: Vec<_> = order.iter().map(|&i| view.entries[i].cell_key()).collect();
             let names: Vec<&str> = keys.iter().map(|k| k.as_ref()).collect();
             let cells = desktop::layout_free(grid, area, &names, &view.positions, &blocked);
-            if desktop::pin_flowed(grid, area, &names, &cells, &mut view.positions) {
+            if settling.is_none()
+                && desktop::pin_flowed(grid, area, &names, &cells, &mut view.positions)
+            {
                 view.save();
             }
             cells
@@ -291,6 +298,9 @@ impl State {
         if waiting {
             self.wait_for_icons(crate::icon::IconWaiter::Desktop);
         }
+        if let Some(left) = settling {
+            self.relayout_desktop_after(left);
+        }
         if let Some((spot, origin)) = spot {
             self.ime_field_drawn(crate::caret::Editor::Rename, spot, origin, scale);
         }
@@ -299,6 +309,34 @@ impl State {
             crate::access::frame_changed(self);
         }
         self.water_obstacles();
+    }
+
+    /// Lays the icons out again in `left`, once the area they stand in has settled
+    /// ([`DesktopView::area_settling`]). One timer at a time; the layout it runs arms the next.
+    fn relayout_desktop_after(&mut self, left: Duration) {
+        let Some(view) = self.desktop.as_ref() else {
+            return;
+        };
+        if view.area_timer.is_some() {
+            return;
+        }
+        let token = self
+            .handle
+            .insert_source(Timer::from_duration(left), |_, _, state| {
+                if let Some(view) = state.desktop.as_mut() {
+                    view.area_timer = None;
+                }
+                state.relayout_desktop();
+                TimeoutAction::Drop
+            });
+        match token {
+            Ok(t) => {
+                if let Some(view) = self.desktop.as_mut() {
+                    view.area_timer = Some(t);
+                }
+            }
+            Err(e) => log::warn!("desktop: no timer to pin new icons: {}", e.error),
+        }
     }
 
     /// Forget what the cells were drawn from, so the next relayout redraws them all
