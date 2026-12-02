@@ -92,6 +92,22 @@ pub fn user_dir(key: &str, fallback: &str) -> Option<PathBuf> {
     Some(home.join(fallback))
 }
 
+/// Where a program's file dialog opens with no folder of its own to start in: [`user_dir`]
+/// `key` while it is a folder, else home, else `/`.
+pub fn dialog_start(key: &str, fallback: &str) -> PathBuf {
+    start_in(
+        user_dir(key, fallback),
+        std::env::var_os("HOME").map(PathBuf::from),
+    )
+}
+
+/// [`dialog_start`] for a user folder `dir` and a home `home`.
+pub fn start_in(dir: Option<PathBuf>, home: Option<PathBuf>) -> PathBuf {
+    (dir.filter(|d| d.is_dir()))
+        .or(home)
+        .unwrap_or_else(|| PathBuf::from("/"))
+}
+
 /// Where screenshots are saved: `Screenshots` in the Pictures folder when there is one, else in
 /// home.
 pub fn screenshots_dir() -> Option<PathBuf> {
@@ -1079,6 +1095,18 @@ fn root_of(mounts: &[u8]) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dialog_starts_in_the_user_folder_else_home() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let home = tmp.path().to_path_buf();
+        let pictures = home.join("Pictures");
+        let start = || start_in(Some(pictures.clone()), Some(home.clone()));
+        assert_eq!(start(), home, "no Pictures folder yet");
+        std::fs::create_dir(&pictures).expect("mkdir");
+        assert_eq!(start(), pictures);
+        assert_eq!(start_in(None, None), PathBuf::from("/"));
+    }
 
     #[test]
     fn a_udev_escaped_label_reads_as_written() {

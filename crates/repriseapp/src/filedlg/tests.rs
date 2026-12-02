@@ -227,8 +227,8 @@ fn a_start_folder_the_caller_names_wins_over_the_last_one() {
     h.open_last(&own, open_fields(), u);
     assert_eq!(
         shown(&h),
-        t.path(),
-        "a last folder since removed opens on the folder above it"
+        own,
+        "a last folder since removed opens on the fallback, not the folder above it"
     );
 }
 
