@@ -593,6 +593,58 @@ fn windows_pushed_against_the_right_edge_at_one_height_step_apart_uncut() {
 }
 
 #[test]
+fn windows_too_wide_to_step_right_lodged_on_one_screen_step_apart_uncut() {
+    let mut h = Harness::new();
+    h.output("A-1", 1920, 1080);
+    let b = h.output("B-1", 1920, 1080);
+    let mut c = h.connect();
+    let ts = [
+        open(&mut h, &mut c, 1900, 600, (1930, 100)),
+        open(&mut h, &mut c, 1900, 600, (1930, 200)),
+    ];
+    h.pointer_to(500.0, 500.0);
+    h.state.scene.remove_output(&b);
+    h.state.output_removed(&b);
+    h.roundtrip(&mut c);
+    assert_settled(&mut h, &mut c);
+    assert_apart(&h, &ts);
+    for t in ts {
+        assert_eq!(c.side.shells[t.shell].size, (1900, 600), "moved, not cut");
+    }
+}
+
+#[test]
+fn programs_that_grew_past_the_work_area_step_down_apart_uncut_beside_a_screen_to_their_left() {
+    let (mut h, mut c) = glass_two();
+    h.pointer_to(500.0, 500.0);
+    let ts: Vec<Toplevel> = (0..4)
+        .map(|k| open(&mut h, &mut c, 300, 200, (1960 + 40 * k, 60 + 30 * k)))
+        .collect();
+    reload(&mut h, &mut c, &v2_scale("2"));
+    for &t in &ts {
+        h.resize_self(&mut c, t, 900, 600);
+    }
+    assert_settled(&mut h, &mut c);
+    let frames = |h: &Harness| ts.iter().map(|&t| frame(h, t)).collect::<Vec<_>>();
+    let grown = frames(&h);
+    assert_apart(&h, &ts);
+    assert!(
+        grown.iter().all(|r| r.x == grown[0].x),
+        "they step down, not further onto V-1: {grown:?}"
+    );
+    for &t in &ts {
+        assert_eq!(
+            c.side.shells[t.shell].size,
+            (900, 600),
+            "its own size stays"
+        );
+    }
+    let wallpaper = "[wallpaper]\nposition = \"center\"\n";
+    reload(&mut h, &mut c, &format!("{}{wallpaper}", v2_scale("2")));
+    assert_eq!(frames(&h), grown, "another setting moves none of them");
+}
+
+#[test]
 fn a_lodged_window_that_resizes_itself_keeps_its_spot() {
     let mut h = Harness::new();
     h.output("A-1", 1920, 1080);
@@ -634,53 +686,66 @@ fn a_frame_keeps_its_overhang_and_one_too_large_meets_the_right_and_top_edges() 
 
 #[test]
 fn a_frame_on_a_taken_spot_steps_away_from_the_room_edges_until_its_buttons_are_clear() {
-    use super::way::spaced;
+    use super::way::{Bounds, spaced};
     let area = Rect::new(0, 0, 720, 410);
-    let corner = |r: Rect| (r.right(), r.y);
+    let alone = Bounds {
+        room: area,
+        output: Rect::new(0, -40, 720, 450),
+        left_taken: false,
+    };
+    let corner = |r: Rect| (r.right() - 8, r.y + 8);
     let frame = Rect::new(420, 210, 300, 200);
+    let space = |f: Rect, axes, b: &Bounds| spaced(f, axes, b, 24, &[corner(f)], corner);
     assert_eq!(
-        spaced(frame, (true, true), area, 24, &[(0, 0)], corner, |_| true),
+        spaced(frame, (true, true), &alone, 24, &[(0, 0)], corner),
         frame,
         "a free spot stays"
     );
-    let any = |_| true;
-    let r = spaced(frame, (true, true), area, 24, &[corner(frame)], corner, any);
     assert_eq!(
-        r,
+        space(frame, (true, true), &alone),
         Rect::new(396, 186, 300, 200),
         "a step away from both edges, whole"
     );
-    let r = spaced(
-        frame,
-        (true, false),
-        area,
-        24,
-        &[corner(frame)],
-        corner,
-        any,
-    );
     assert_eq!(
-        r,
+        space(frame, (true, false), &alone),
         Rect::new(396, 210, 300, 200),
         "along x alone, left of the right edge"
     );
     let wide = Rect::new(0, 210, 720, 200);
-    let r = spaced(wide, (true, false), area, 24, &[corner(wide)], corner, any);
     assert_eq!(
-        r,
-        Rect::new(0, 210, 696, 200),
-        "a frame filling the room is cut a step"
+        space(wide, (true, false), &alone),
+        Rect::new(-24, 210, 720, 200),
+        "a frame filling the room moves whole past its left edge"
     );
-    let r = spaced(
-        wide,
-        (true, false),
-        area,
-        24,
-        &[corner(wide)],
-        corner,
-        |_| false,
+    let large = Rect::new(-80, 0, 800, 500);
+    assert_eq!(
+        space(large, (true, true), &alone),
+        Rect::new(-104, 24, 800, 500),
+        "a frame larger than the room moves left and down, whole"
     );
-    assert_eq!(r, wide, "unless its client takes no smaller size");
+    let beside = Bounds {
+        left_taken: true,
+        ..alone
+    };
+    assert_eq!(
+        space(large, (true, true), &beside),
+        Rect::new(-80, 24, 800, 500),
+        "with a screen to the left it steps down"
+    );
+    assert_eq!(
+        space(wide, (true, false), &beside),
+        Rect::new(0, 186, 720, 200),
+        "a frame displaced along x alone steps up, clear of the screen to the left"
+    );
+    let narrow = Bounds {
+        output: Rect::new(300, -40, 420, 450),
+        ..alone
+    };
+    assert_eq!(
+        space(large, (true, true), &narrow),
+        Rect::new(-80, 24, 800, 500),
+        "a frame whose centre can't go left steps down"
+    );
 }
 
 #[test]
