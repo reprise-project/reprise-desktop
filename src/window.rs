@@ -273,7 +273,8 @@ pub struct Window {
     /// `layers.prompts`, and input from an app's RemoteDesktop session never reaches it.
     pub consent: bool,
     /// May hold a prompt that arms as the keyboard enters it ([`crate::mapfocus::arms_on_enter`]),
-    /// set at map: after a wake it waits for the picture and hears the keyboard again (`wake`).
+    /// set at map and as its tag or parent changes: after a wake it waits for the picture and
+    /// hears the keyboard again (`wake`).
     pub prompt: bool,
     /// The dialog this window stands over: a Browse... file dialog child's
     /// (`dialogview::browse`), stacked over the dialogs and owned by that dialog.
@@ -712,8 +713,14 @@ impl State {
         let Some(win) = self.win_mut(w) else {
             return;
         };
-        win.device_prompt = device_prompt;
+        let retagged = std::mem::replace(&mut win.device_prompt, device_prompt) != device_prompt;
         win.tool = tool;
+        if retagged {
+            self.refresh_prompt(w);
+        }
+        let Some(win) = self.win_mut(w) else {
+            return;
+        };
         let replan = std::mem::replace(&mut win.file_dialog, file_dialog) != file_dialog;
         if std::mem::replace(&mut win.place_tag, place.clone()) != place || replan {
             self.replan_unmapped(w);
@@ -723,6 +730,19 @@ impl State {
         };
         if std::mem::replace(&mut win.dialog_tag, tag) != tag {
             self.ownership_changed(w);
+        }
+    }
+
+    /// Decide `w`'s [`Window::prompt`] from its process, tag and parent.
+    pub(crate) fn refresh_prompt(&mut self, w: WindowId) {
+        let prompt = self.prompt_pid(w).is_some_and(|pid| {
+            let win = self.win(w);
+            let tagged = win.is_some_and(|x| x.device_prompt);
+            let dialog = win.is_some_and(|x| x.parent_handle().is_some());
+            crate::mapfocus::arms_on_enter(pid, tagged, dialog)
+        });
+        if let Some(win) = self.win_mut(w) {
+            win.prompt = prompt;
         }
     }
 }

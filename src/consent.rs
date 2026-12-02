@@ -202,8 +202,9 @@ impl State {
     /// The picture came back after a wake or a return to the seat (`wake`), or the desktop
     /// unlocked: a prompt with the keyboard starts its arm delay again, so input sent blind
     /// answers nothing. A prompt window ([`State::prompt_window`]) hears it as a fresh
-    /// `wl_keyboard.enter`; no other window hears anything.
+    /// `wl_keyboard.enter`, its open popups closed; no other window hears anything.
     pub fn rearm_consent(&mut self) {
+        crate::wake::keyboard_moved(self);
         if let Some(f) = self.consent_dialog_mut() {
             f.consent_focused(Instant::now());
         }
@@ -213,12 +214,22 @@ impl State {
         let Some(focus) = keyboard.current_focus() else {
             return;
         };
-        let window = self.window_for_surface(&focus);
-        if window.is_some_and(|w| self.prompt_window(w)) {
-            self.flush_motion();
-            keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
-            keyboard.set_focus(self, Some(focus), SERIAL_COUNTER.next_serial());
+        let own = self.window_for_surface(&focus);
+        let root = (self.popups.find_popup(&focus))
+            .and_then(|k| smithay::desktop::find_popup_root_surface(&k).ok());
+        let under_popup = own.is_none() && root.is_some();
+        let window = own.or_else(|| root.and_then(|r| self.window_for_surface(&r)));
+        if !window.is_some_and(|w| self.prompt_window(w)) {
+            return;
         }
+        self.flush_motion();
+        // A popup's grab keeps the keyboard on the popup and drops a focus change, so the popup
+        // closes and the keyboard enters the prompt window afresh.
+        if under_popup && crate::popupgrab::dismiss(self) {
+            return;
+        }
+        keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
+        keyboard.set_focus(self, Some(focus), SERIAL_COUNTER.next_serial());
     }
 
     /// Start the arm delay of the consent form the keyboard just moved to; runs after every
@@ -229,6 +240,7 @@ impl State {
             return;
         }
         self.dialogs.keyboard_holder = holder;
+        crate::wake::keyboard_moved(self);
         if let Some(f) = self.consent_dialog_mut() {
             f.consent_focused(Instant::now());
         }

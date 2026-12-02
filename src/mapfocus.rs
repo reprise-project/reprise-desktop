@@ -346,10 +346,16 @@ pub fn is_prompt_window(pid: i32, device_prompt: bool) -> bool {
 /// Bluetooth's pairing box, the network list's key prompt, Explorer's Confirm.
 const PROMPT_DIALOGS: &[&str] = &["reprise-bluetooth", "reprise-network", "reprise-explorer"];
 
+/// The installed program each of whose windows is a box for a key: reprise-netagent, whose box
+/// that maps behind the focused window carries no tag.
+const KEY_BOXES: &str = "reprise-netagent";
+
 /// Whether a window of process `pid` may hold a prompt that arms as the keyboard enters it: an
-/// [`is_prompt_window`], or a dialog (`dialog`: it has a parent) of a [`PROMPT_DIALOGS`] program.
+/// [`is_prompt_window`], any window of [`KEY_BOXES`], or a dialog (`dialog`: it has a parent) of
+/// a [`PROMPT_DIALOGS`] program.
 pub fn arms_on_enter(pid: i32, device_prompt: bool, dialog: bool) -> bool {
     is_prompt_window(pid, device_prompt)
+        || runs_installed(pid, KEY_BOXES)
         || dialog && PROMPT_DIALOGS.iter().any(|p| runs_installed(pid, p))
 }
 

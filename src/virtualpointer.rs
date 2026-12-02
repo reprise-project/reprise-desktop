@@ -4,8 +4,9 @@
 //!
 //! Follows niri's `src/protocols/virtual_pointer.rs` (GPL-3.0-or-later), with
 //! the handler folded into `State`, a scroll source sent before the first axis
-//! event kept for the frame (wheel if none, as wlroots does), and absolute
-//! motion resolved onto the bound output.
+//! event kept for the frame (wheel if none, as wlroots does), absolute
+//! motion resolved onto the bound output, and the buttons a pointer holds
+//! released when it goes.
 
 use std::sync::Mutex;
 
@@ -23,7 +24,8 @@ use smithay::{
             zwlr_virtual_pointer_v1::{self, ZwlrVirtualPointerV1},
         },
         wayland_server::{
-            Client, DataInit, DisplayHandle, New, Resource, WEnum, protocol::wl_pointer,
+            Client, DataInit, DisplayHandle, New, Resource, WEnum, backend::ClientId,
+            protocol::wl_pointer,
         },
     },
     wayland::{Dispatch2, GlobalDispatch2},
@@ -50,7 +52,11 @@ pub struct ManagerData;
 pub struct PointerData {
     output: Option<Output>,
     pending: Mutex<PendingAxis>,
+    /// The buttons it holds down, let go of when it goes; a press past [`HELD_CAP`] is dropped.
+    held: Mutex<Vec<u32>>,
 }
+
+const HELD_CAP: usize = 32;
 
 #[derive(Default)]
 struct PendingAxis {
@@ -134,6 +140,7 @@ impl Dispatch2<ZwlrVirtualPointerManagerV1, State> for ManagerData {
             PointerData {
                 output,
                 pending: Mutex::default(),
+                held: Mutex::default(),
             },
         );
     }
@@ -214,6 +221,19 @@ impl Dispatch2<ZwlrVirtualPointerV1, State> for PointerData {
                     WEnum::Value(wl_pointer::ButtonState::Released) => ButtonState::Released,
                     _ => ButtonState::Pressed,
                 };
+                let mut held = self.held.lock().unwrap();
+                if pressed == ButtonState::Released {
+                    held.retain(|&b| b != button);
+                } else if !held.contains(&button) {
+                    if held.len() >= HELD_CAP {
+                        log::debug!(
+                            "virtual pointer: ignoring button {button:#x} past {HELD_CAP} held"
+                        );
+                        return;
+                    }
+                    held.push(button);
+                }
+                drop(held);
                 let event = ButtonEvent {
                     pointer,
                     time,
@@ -280,6 +300,15 @@ impl Dispatch2<ZwlrVirtualPointerV1, State> for PointerData {
             zwlr_virtual_pointer_v1::Request::Destroy => {}
             _ => unreachable!(),
         }
+    }
+
+    fn destroyed(&self, state: &mut State, _client: ClientId, _resource: &ZwlrVirtualPointerV1) {
+        let held = std::mem::take(&mut *self.held.lock().unwrap());
+        state.with_source(InputSource::Other, |s| {
+            for b in held {
+                s.handle_button(b, ButtonState::Released, InputTime::now());
+            }
+        });
     }
 }
 

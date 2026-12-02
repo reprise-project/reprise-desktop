@@ -9,11 +9,12 @@
 //!   dial step. That press, every press from the same source while it is held, and their
 //!   releases reach no client, no shell surface and no shortcut. Motion, gestures and a
 //!   touchpad's scroll are delivered.
-//! - A lift, a client powering an output on and a return to the seat each start an episode:
-//!   prompts ([`State::prompt_window`] and the compositor's consent forms) take no input until
-//!   every output on has presented a frame, or [`PICTURE_CAP`] after the episode started, then
-//!   start their arm delay again ([`State::rearm_consent`]). Outputs joining an episode never
-//!   move its deadline; one switched off or removed leaves it.
+//! - A lift, a client powering an output on (after [`CLIENT_OFF_FLOOR`] off) and a return to
+//!   the seat each start an episode: prompts ([`State::prompt_window`] and the compositor's
+//!   consent forms) take no input until every output on has presented a frame, or
+//!   [`PICTURE_CAP`] after the episode started, then start their arm delay again
+//!   ([`State::rearm_consent`]). Outputs joining an episode never move its deadline; one
+//!   switched off or removed leaves it.
 
 use std::time::{Duration, Instant};
 
@@ -28,6 +29,11 @@ use crate::sessionlock::CoverWait;
 
 /// How long after an episode starts prompts arm without a picture.
 pub const PICTURE_CAP: Duration = Duration::from_secs(5);
+
+/// How long a client keeps an output off before its power-on starts an episode, so a client
+/// toggling the power cannot keep restarting the prompts' arm delay. A shorter off still starts
+/// one when the keyboard moved or prompts re-armed while the output was off.
+pub const CLIENT_OFF_FLOOR: Duration = Duration::from_secs(1);
 
 /// A press a wake swallowed, held until its release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +58,10 @@ pub struct Wake {
     /// The presses swallowed and not yet released, by source.
     held: Vec<(InputSource, Press)>,
     picture: Option<Picture>,
+    /// The outputs a client switched off, when, and [`Wake::moves`] then.
+    client_off: Vec<(Output, Instant, u64)>,
+    /// Counts each keyboard focus change and each re-arm of the prompts.
+    moves: u64,
 }
 
 /// One episode's wait for the picture.
@@ -146,7 +156,7 @@ pub fn wait_for(state: &mut State, outputs: Vec<Output>) {
         on.into_iter().for_each(|o| p.wait.add(o));
         return;
     }
-    let deadline = Instant::now() + PICTURE_CAP;
+    let deadline = Instant::now() + picture_cap();
     let timer = state
         .handle
         .insert_source(Timer::from_deadline(deadline), |_, _, state| {
@@ -157,17 +167,76 @@ pub fn wait_for(state: &mut State, outputs: Vec<Output>) {
             }
             TimeoutAction::Drop
         });
-    let timer = timer
-        .map_err(|e| log::warn!("wake timer: {}", e.error))
-        .ok();
+    let timer = match timer {
+        Ok(t) => t,
+        Err(e) => {
+            // Without a deadline the wait could hold the prompts for good.
+            log::error!("wake timer: {}; prompts arm without the picture", e.error);
+            if !state.desktop_locked() {
+                state.rearm_consent();
+            }
+            return;
+        }
+    };
     state.wake.picture = Some(Picture {
         wait: CoverWait::new(on),
         #[cfg(test)]
         deadline,
-        timer,
+        timer: Some(timer),
         ending: false,
     });
     settle(state, false);
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_CAP: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// [`PICTURE_CAP`], or in a test the cap [`set_test_cap`] set.
+fn picture_cap() -> Duration {
+    #[cfg(test)]
+    if let Some(cap) = TEST_CAP.get() {
+        return cap;
+    }
+    PICTURE_CAP
+}
+
+/// Episodes this test thread starts end `cap` after they start, without a picture.
+#[cfg(test)]
+pub fn set_test_cap(cap: Duration) {
+    TEST_CAP.set(Some(cap));
+}
+
+/// A client is about to switch `output` off.
+pub fn client_off(state: &mut State, output: &Output) {
+    let w = &mut state.wake;
+    w.client_off.retain(|(o, ..)| o != output);
+    w.client_off.push((output.clone(), Instant::now(), w.moves));
+}
+
+/// A client switched `output` back on: an episode starts unless the output was off for less than
+/// [`CLIENT_OFF_FLOOR`] and neither the keyboard nor the prompts moved meanwhile.
+pub fn client_on(state: &mut State, output: &Output) {
+    let w = &mut state.wake;
+    let off =
+        (w.client_off.iter().position(|(o, ..)| o == output)).map(|i| w.client_off.swap_remove(i));
+    let blip = off
+        .is_some_and(|(_, at, moves)| at.elapsed() < CLIENT_OFF_FLOOR && moves == state.wake.moves);
+    if !blip {
+        wait_for(state, vec![output.clone()]);
+    }
+}
+
+/// The keyboard moved, or the prompts re-armed: a prompt may have armed while no picture showed.
+pub fn keyboard_moved(state: &mut State) {
+    state.wake.moves = state.wake.moves.wrapping_add(1);
+}
+
+/// Backdates each client power-off by `by`.
+#[cfg(test)]
+pub fn age_client_off(state: &mut State, by: Duration) {
+    (state.wake.client_off.iter_mut()).for_each(|(_, t, _)| *t -= by);
 }
 
 fn presents(state: &State, output: &Output) -> bool {
@@ -199,8 +268,11 @@ fn settle(state: &mut State, later: bool) {
     }
     p.ending = true;
     state.handle.insert_idle(|state| {
-        if state.wake.picture.as_ref().is_some_and(|p| p.ending) {
-            end(state);
+        // An output may have joined the wait since.
+        match state.wake.picture.as_mut() {
+            Some(p) if p.ending && p.wait.done() => end(state),
+            Some(p) => p.ending = false,
+            None => {}
         }
     });
 }
@@ -250,6 +322,7 @@ pub fn output_off(state: &mut State, output: &Output) {
 
 pub fn outputs_changed(state: &mut State) {
     let live: Vec<Output> = state.scene.outputs().to_vec();
+    (state.wake.client_off).retain(|(o, ..)| live.contains(o));
     let Some(p) = state.wake.picture.as_mut() else {
         return;
     };
@@ -267,7 +340,9 @@ mod tests {
     use crate::consent::tests::{arm, open_location_prompt};
     use crate::harness::{Harness, TestClient, Toplevel};
     use crate::inputproto::InputSource;
-    use crate::mapfocus::{TEST_NETWORK_PID, TEST_PROMPT_PID};
+    use crate::mapfocus::{
+        TEST_BLUETOOTH_PID, TEST_NETAGENT_PID, TEST_NETWORK_PID, TEST_PROMPT_PID,
+    };
     use crate::outputpower::OutputPowerHandler;
 
     const KEY_ESC: u32 = 1;
@@ -473,6 +548,7 @@ mod tests {
         });
         h.roundtrip(&mut c);
         assert_eq!(c.side.enters, enters, "motion re-arms nothing");
+        crate::wake::age_client_off(&mut h.state, crate::wake::CLIENT_OFF_FLOOR);
         h.state.set_output_power(&o, true);
         h.roundtrip(&mut c);
         assert!(
@@ -491,6 +567,213 @@ mod tests {
             [(LEFT, true), (LEFT, false)],
             "the click landed"
         );
+    }
+
+    #[test]
+    fn a_client_toggling_an_output_s_power_quickly_never_restarts_the_prompts_wait() {
+        let mut h = Harness::new();
+        let o = monitor(&mut h);
+        let (mut c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
+        let enters = c.side.enters;
+        for _ in 0..3 {
+            h.state.set_output_power(&o, false);
+            h.state.set_output_power(&o, true);
+            assert!(
+                !crate::wake::awaits_picture(&h.state),
+                "a power-on after a short off starts no wait"
+            );
+        }
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.enters, enters, "nor re-arms the prompt");
+        h.state.set_output_power(&o, false);
+        crate::wake::age_client_off(&mut h.state, crate::wake::CLIENT_OFF_FLOOR);
+        h.state.set_output_power(&o, true);
+        assert!(
+            crate::wake::awaits_picture(&h.state),
+            "a power-on after 1 s off waits for the picture"
+        );
+        present(&mut h, &o);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.enters, enters + 1);
+    }
+
+    #[test]
+    fn a_prompt_that_takes_the_keyboard_during_a_short_client_off_waits_for_the_picture() {
+        let mut h = Harness::new();
+        let o = monitor(&mut h);
+        h.state.set_output_power(&o, false);
+        let (mut c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
+        let enters = c.side.enters;
+        h.state.set_output_power(&o, true);
+        assert!(
+            crate::wake::awaits_picture(&h.state),
+            "the prompt armed while nothing showed"
+        );
+        present(&mut h, &o);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            c.side.enters,
+            enters + 1,
+            "it arms again once the picture is back"
+        );
+    }
+
+    #[test]
+    fn a_short_client_off_during_a_wait_does_not_cut_it_short() {
+        let mut h = Harness::new();
+        let o = monitor(&mut h);
+        let (mut c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
+        crate::idle::screen_off(&mut h.state);
+        tap(&mut h, KEY_A);
+        assert!(crate::wake::awaits_picture(&h.state));
+        h.state.set_output_power(&o, false);
+        h.state.set_output_power(&o, true);
+        assert!(
+            crate::wake::awaits_picture(&h.state),
+            "the prompt re-armed in the dark, so the picture is awaited again"
+        );
+        h.roundtrip(&mut c);
+        let enters = c.side.enters;
+        present(&mut h, &o);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.enters, enters + 1);
+    }
+
+    #[test]
+    fn a_wait_that_gains_an_output_as_its_frame_ends_it_waits_for_that_output_too() {
+        let mut h = Harness::new();
+        let o = monitor(&mut h);
+        let other = h.add_output("p", 800, 600, Some((800, 0)));
+        h.state.test_power.push((other.clone(), false));
+        crate::idle::screen_off(&mut h.state);
+        input(&mut h, |s| {
+            s.pointer_to((10.0, 10.0).into(), InputTime::now())
+        });
+        crate::wake::rendered(&mut h.state, &o, true, false);
+        crate::wake::presented(&mut h.state, &o);
+        h.state.set_output_power(&other, true);
+        h.dispatch();
+        assert!(
+            crate::wake::awaits_picture(&h.state),
+            "the output lit in the same turn is waited for"
+        );
+        present(&mut h, &other);
+        assert!(!crate::wake::awaits_picture(&h.state));
+    }
+
+    #[test]
+    fn a_virtual_pointer_gone_holding_a_button_lets_go_of_it() {
+        use wayland_client::protocol::wl_pointer::ButtonState as Button;
+        let mut h = Harness::new();
+        h.output("o", 800, 600);
+        let (mut c, _) = window(&mut h, None, "org.example.Editor");
+        let vp = c.virtual_pointer();
+        vp.button(0, LEFT, Button::Pressed);
+        vp.destroy();
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.buttons, [(LEFT, true), (LEFT, false)]);
+    }
+
+    #[test]
+    fn a_virtual_pointer_gone_mid_click_leaves_its_source_no_press_held() {
+        use wayland_client::protocol::wl_pointer::ButtonState as Button;
+        const RIGHT: u32 = 0x111;
+        let mut h = Harness::new();
+        h.output("o", 800, 600);
+        let (mut c, _) = window(&mut h, None, "org.example.Editor");
+        let vp = c.virtual_pointer();
+        crate::idle::screen_off(&mut h.state);
+        vp.button(0, LEFT, Button::Pressed);
+        vp.destroy();
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.buttons, [], "the waking press is swallowed");
+        let vp = c.virtual_pointer();
+        vp.button(0, RIGHT, Button::Pressed);
+        vp.button(0, RIGHT, Button::Released);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.buttons, [(RIGHT, true), (RIGHT, false)]);
+    }
+
+    #[test]
+    fn a_remote_viewer_gone_or_cut_off_mid_click_leaves_its_source_no_press_held() {
+        use crate::remotekeys::Pointer;
+        for revoked in [false, true] {
+            let mut h = Harness::new();
+            h.output("o", 800, 600);
+            let (mut c, _) = window(&mut h, None, "org.example.Editor");
+            let viewer = h.state.keys_create(None);
+            crate::idle::screen_off(&mut h.state);
+            h.state.keys_pointer(viewer, Pointer::Button(LEFT, true));
+            match revoked {
+                true => h.state.keys_revoke_all(),
+                false => h.state.keys_destroy(viewer),
+            }
+            let viewer = h.state.keys_create(None);
+            h.state.keys_key(viewer, KEY_A, true);
+            h.state.keys_key(viewer, KEY_A, false);
+            h.roundtrip(&mut c);
+            assert_eq!(c.side.buttons, [], "revoked {revoked}: the waking press");
+            assert_eq!(
+                c.side.keys,
+                [(KEY_A, true), (KEY_A, false)],
+                "revoked {revoked}: the next viewer types"
+            );
+        }
+    }
+
+    #[test]
+    fn a_box_tagged_or_given_a_parent_after_it_maps_hears_the_keyboard_again_after_a_wake() {
+        type Late = fn(&mut Harness, &mut TestClient, &Toplevel, &Toplevel);
+        let tag: Late = |h, _, _, t| h.state.set_tag(t.id, "device-prompt");
+        let parent: Late = |h, c, main, t| {
+            let owner = c.side.shells[main.shell].toplevel.clone();
+            c.side.shells[t.shell].toplevel.set_parent(Some(&owner));
+            h.roundtrip(c);
+        };
+        let nothing: Late = |_, _, _, _| {};
+        let cases = [
+            (TEST_BLUETOOTH_PID, "reprise.bluetooth", tag, false),
+            (TEST_NETWORK_PID, "reprise.network", parent, false),
+            (TEST_NETAGENT_PID, "reprise.netagent", nothing, true),
+        ];
+        for (pid, app_id, late, at_map) in cases {
+            let mut h = Harness::new();
+            let o = monitor(&mut h);
+            let (mut c, main) = window(&mut h, Some(pid), app_id);
+            let t = h.map_toplevel(&mut c, app_id, 200, 100);
+            assert_eq!(h.state.focused, Some(t.id));
+            let prompt = |h: &Harness| h.state.win(t.id).is_some_and(|w| w.prompt);
+            assert_eq!(prompt(&h), at_map, "{app_id}: a prompt as it maps");
+            late(&mut h, &mut c, &main, &t);
+            assert!(prompt(&h), "{app_id}: a prompt from then on");
+            h.roundtrip(&mut c);
+            let enters = c.side.enters;
+            crate::idle::screen_off(&mut h.state);
+            tap(&mut h, KEY_A);
+            present(&mut h, &o);
+            h.roundtrip(&mut c);
+            assert_eq!(c.side.enters, enters + 1, "{app_id}");
+        }
+    }
+
+    #[test]
+    fn a_prompt_with_a_popup_open_hears_the_keyboard_again_once_the_picture_is_back() {
+        let mut h = Harness::new();
+        let o = monitor(&mut h);
+        let (mut c, t) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
+        let _popup = h.map_popup(&mut c, t, 80, 40);
+        h.roundtrip(&mut c);
+        let enters = c.side.enters;
+        crate::idle::screen_off(&mut h.state);
+        tap(&mut h, KEY_A);
+        assert!(
+            crate::popupgrab::open(&h.state),
+            "the popup holds the seat through the wake"
+        );
+        present(&mut h, &o);
+        h.roundtrip(&mut c);
+        assert!(!crate::popupgrab::open(&h.state), "the popup closes");
+        assert_eq!(c.side.enters, enters + 1, "the keyboard enters the prompt");
     }
 
     #[test]
@@ -638,6 +921,23 @@ mod tests {
         );
         arm(&mut h);
         assert!(!h.state.consent_refuses_press(at));
+    }
+
+    #[test]
+    fn the_wait_ends_when_its_cap_timer_fires() {
+        crate::wake::set_test_cap(std::time::Duration::from_millis(30));
+        let mut h = Harness::new();
+        monitor(&mut h);
+        let (mut c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
+        let enters = c.side.enters;
+        crate::idle::screen_off(&mut h.state);
+        tap(&mut h, KEY_A);
+        assert!(crate::wake::awaits_picture(&h.state), "no picture yet");
+        h.until("the cap timer ends the wait", |s| {
+            !crate::wake::awaits_picture(s)
+        });
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.enters, enters + 1, "the prompt re-arms");
     }
 
     #[test]

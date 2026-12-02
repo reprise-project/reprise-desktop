@@ -90,9 +90,12 @@ impl State {
         id
     }
 
-    /// Forget every object and the keys it holds, releasing none: its later requests do nothing.
+    /// Forget every object and the keys it holds, releasing none (a wake forgets what it swallowed
+    /// of theirs): its later requests do nothing.
     pub fn keys_revoke_all(&mut self) {
         self.inputproto.keys.objects.clear();
+        crate::wake::forget_held(self, Some(InputSource::Remote));
+        crate::wake::forget_held(self, Some(InputSource::App));
         crate::privacy::control_changed(self);
     }
 

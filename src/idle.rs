@@ -828,9 +828,13 @@ impl OutputPowerHandler for State {
 
     fn set_output_power(&mut self, output: &Output, on: bool) {
         let was = crate::backend::output_power(self, output);
+        // Recorded first: switching it off can end a wait and re-arm the prompts.
+        if !on && was == Some(true) {
+            crate::wake::client_off(self, output);
+        }
         set_output_powered(self, output, on);
         if on && was == Some(false) {
-            crate::wake::wait_for(self, vec![output.clone()]);
+            crate::wake::client_on(self, output);
         }
     }
 }
