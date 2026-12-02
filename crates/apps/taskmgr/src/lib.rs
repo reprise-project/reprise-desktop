@@ -68,11 +68,6 @@ use sample::{ProcRow, Snapshot};
 use scopes::Scope;
 use state::State;
 
-const BUS_NAME: &str = "org.reprise.TaskManager";
-/// How long a later start waits for this copy to take its request before it opens its own
-/// window: the running copy may be stuck reading a hung process.
-const HANDOFF_WAIT: Duration = Duration::from_secs(2);
-
 /// `$body` on the open page's list as `$l`, whichever rows it holds; None on Performance.
 macro_rules! on_list {
     ($t:expr, |$l:ident| $body:expr) => {
@@ -100,6 +95,10 @@ macro_rules! on_list {
 
 mod focus;
 
+const BUS_NAME: &str = "org.reprise.TaskManager";
+/// How long a later start waits, once this copy has admitted it, for this copy to take its
+/// request before it opens its own window: the running copy may be stuck reading a hung process.
+const HANDOFF_WAIT: Duration = Duration::from_secs(2);
 const ASK: WinId = WinId::named("ask");
 const PICK: WinId = WinId::named("pick");
 const LOG: WinId = WinId::named("log");
