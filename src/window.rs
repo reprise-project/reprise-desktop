@@ -154,6 +154,21 @@ pub enum Handle {
     X11(u32),
 }
 
+/// A snap's zone as it was asked: a zone outside any snap group follows its output's work area
+/// from here, so repeated changes neither drift nor read a size the client has not drawn yet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SnapZone {
+    pub output: String,
+    pub rect: Rect,
+    /// `output`'s work area when the zone was asked.
+    pub area: Rect,
+    /// The zone it was last put at.
+    pub put: Rect,
+    /// The frame origin `put` gave it, kept inside the work area: the zone holds the window only
+    /// while it is there, as any carry or restore that moves it elsewhere leaves the zone behind.
+    pub at: (i32, i32),
+}
+
 pub struct Window {
     pub id: WindowId,
     /// Order among task buttons with the same anchor: creation order until a drag renumbers it.
@@ -232,6 +247,8 @@ pub struct Window {
     /// layout change's cut is no size of its own ([`way::Way::cut`]).
     pub sized_at: Option<((i32, i32), u32)>,
     pub snapped: Option<Rect>,
+    /// The zone its last snap asked for ([`SnapZone`]).
+    pub zone: Option<SnapZone>,
     /// The place the user gave its frame while a layout change keeps it from there ([`way`]).
     pub way: Option<way::Way>,
     /// The same for `saved`, `saved_fullscreen` and `snapped`, in that order.

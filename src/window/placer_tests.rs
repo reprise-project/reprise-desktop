@@ -615,6 +615,129 @@ fn a_snapped_window_whose_restore_a_larger_scale_cut_regrows_once_unsnapped() {
     assert_eq!(frame(&h, t), before, "back at 100%: place and size");
 }
 
+/// The left half of `name`'s work area.
+fn left_half(h: &Harness, name: &str) -> Rect {
+    let area = h.state.usable_area(Some(&output(h, name)));
+    Rect::new(area.x, area.y, area.width / 2, area.height)
+}
+
+#[test]
+fn a_lone_snapped_window_moves_with_its_screen_when_the_screen_left_of_it_scales() {
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 400, 300, (2100, 200));
+    h.state.snap_to_zone(t.id, left_half(&h, "V-2"));
+    h.roundtrip(&mut c);
+    assert_eq!(h.state.wm.snap.group_of(t.id), None, "in no snap group");
+    reload(&mut h, &mut c, "[[outputs]]\nname = \"V-1\"\nscale = 2\n");
+    assert_eq!(h.state.layout_box(Some(&output(&h, "V-2"))).x, 960);
+    assert_eq!(frame(&h, t), left_half(&h, "V-2"), "its zone on V-2");
+    assert!(
+        h.state.win(t.id).unwrap().snapped.is_some(),
+        "still snapped"
+    );
+}
+
+#[test]
+fn a_lone_snapped_window_takes_its_share_of_its_screen_at_a_new_scale() {
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 400, 300, (2100, 200));
+    h.state.snap_to_zone(t.id, left_half(&h, "V-2"));
+    h.roundtrip(&mut c);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    assert_eq!(frame(&h, t), left_half(&h, "V-2"), "the left half at 200%");
+    reload(&mut h, &mut c, "");
+    assert_eq!(frame(&h, t), left_half(&h, "V-2"), "the left half at 100%");
+}
+
+#[test]
+fn a_lone_snapped_window_that_has_not_drawn_its_last_zone_takes_the_next_one() {
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 400, 300, (2100, 200));
+    h.state.snap_to_zone(t.id, left_half(&h, "V-2"));
+    h.roundtrip(&mut c);
+    // Both passes run before the client reads a configure.
+    for extra in [v2_scale("2"), String::new()] {
+        let cfg = crate::config::Config::parse(&format!("{GLASS}{extra}")).unwrap();
+        crate::configwatch::reload(&mut h.state, cfg);
+        h.until("the scale warm ends", |s| s.scale_warm.is_none());
+        assert!(
+            h.state.win(t.id).unwrap().size_pending(),
+            "the zone's size is not drawn"
+        );
+    }
+    h.roundtrip(&mut c);
+    h.roundtrip(&mut c);
+    assert_eq!(frame(&h, t), left_half(&h, "V-2"), "the left half at 100%");
+}
+
+/// A window snapped into V-1's left half outside any snap group.
+fn lone_left_on_v1(h: &mut Harness, c: &mut TestClient) -> Toplevel {
+    let t = open(h, c, 400, 300, (100, 200));
+    h.state.snap_to_zone(t.id, left_half(h, "V-1"));
+    h.roundtrip(c);
+    assert_eq!(h.state.wm.snap.group_of(t.id), None, "in no snap group");
+    t
+}
+
+fn centred_on(h: &Harness, t: Toplevel, name: &str) -> bool {
+    let r = frame(h, t);
+    let b = h.state.layout_box(Some(&output(h, name)));
+    b.contains(r.x + r.width / 2, r.y + r.height / 2)
+}
+
+/// Grow the taskbars with the text size: V-1's work area changes and V-2 stays where it is.
+fn change_v1_work_area(h: &mut Harness, c: &mut TestClient) {
+    let area = h.state.usable_area(Some(&output(h, "V-1")));
+    let v2 = h.state.layout_box(Some(&output(h, "V-2")));
+    reload(h, c, &text(150));
+    let now = h.state.usable_area(Some(&output(h, "V-1")));
+    assert_ne!(now, area, "V-1's work area changed");
+    assert_eq!(h.state.layout_box(Some(&output(h, "V-2"))), v2);
+}
+
+#[test]
+fn a_lone_snapped_window_carried_off_its_zone_stays_on_the_screen_it_went_to() {
+    let (mut h, mut c) = glass_two();
+    let t = lone_left_on_v1(&mut h, &mut c);
+    // Astride both halves and low enough that neither holds half of it: the carry finds no zone.
+    let area = h.state.usable_area(Some(&output(&h, "V-1")));
+    h.state.move_to(t.id, area.x + area.width / 4, area.y + 400);
+    h.roundtrip(&mut c);
+    h.state.move_to_output(t.id, &output(&h, "V-2"));
+    h.roundtrip(&mut c);
+    let w = h.state.win(t.id).unwrap();
+    assert!(w.snapped.is_some(), "still snapped");
+    assert_eq!(h.state.wm.snap.group_of(t.id), None, "in no zone on V-2");
+    assert!(centred_on(&h, t, "V-2"), "carried to V-2");
+    change_v1_work_area(&mut h, &mut c);
+    assert!(centred_on(&h, t, "V-2"), "still on V-2: {:?}", frame(&h, t));
+}
+
+#[test]
+fn a_lone_snapped_window_carried_maximized_stays_on_the_screen_it_went_to() {
+    let (mut h, mut c) = glass_two();
+    let t = lone_left_on_v1(&mut h, &mut c);
+    h.state.key_snap(crate::snap::Dir::Up);
+    h.roundtrip(&mut c);
+    let w = h.state.win(t.id).unwrap();
+    assert!(
+        w.maximized && w.snapped.is_some(),
+        "maximized, its snap kept"
+    );
+    h.state.move_to_output(t.id, &output(&h, "V-2"));
+    h.roundtrip(&mut c);
+    h.state.key_snap(crate::snap::Dir::Down);
+    h.roundtrip(&mut c);
+    let w = h.state.win(t.id).unwrap();
+    assert!(
+        !w.maximized && w.snapped.is_some(),
+        "restored, its snap kept"
+    );
+    assert!(centred_on(&h, t, "V-2"), "restored on V-2");
+    change_v1_work_area(&mut h, &mut c);
+    assert!(centred_on(&h, t, "V-2"), "still on V-2: {:?}", frame(&h, t));
+}
+
 #[test]
 fn windows_pushed_against_the_right_edge_at_one_height_step_apart_uncut() {
     let (mut h, mut c) = glass_two();

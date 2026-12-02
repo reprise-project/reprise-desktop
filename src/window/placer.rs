@@ -242,16 +242,20 @@ impl State {
                 // then a group goes by its output, a snapped window by its frame's origin.
                 let home = way.home.as_ref().and_then(|s| way::find(&now, s));
                 let r = win.unshaded_frame();
+                let origin_on = (before.iter())
+                    .find(|l| l.b.contains(r.x, r.y))
+                    .is_some_and(|l| way::find(&now, &l.screen).is_some());
                 let live = home.is_some()
                     || match self.wm.snap.group_output(w) {
                         Some(o) => now.iter().any(|l| l.screen.connector == o),
-                        None => now.iter().any(|l| l.b.contains(r.x, r.y)),
+                        None => origin_on,
                     };
                 if live {
                     // Its zone holds it, and an unsnap takes the way from before the snap.
                     if let Some(win) = self.win_mut(w) {
                         win.way = None;
                     }
+                    // `refit_snapped` refits the zone after the pass.
                     continue;
                 }
                 self.wm.snap.leave_group(w);
