@@ -1036,8 +1036,7 @@ fn copy_then_remove(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<Lef
             Ok(())
         }
     };
-    let ready = |part: &Path| crate::ops::sync_landed(part).and_then(|()| crate::ops::go_on(stop));
-    crate::ops::land_part(to, make, ready)?;
+    crate::ops::land_part(to, make, crate::ops::sync_landed, stop)?;
     let stuck = |e: io::Error| {
         log::warn!(
             "reprisefs: moved {} to {}, but the original stays: {e}",

@@ -1162,6 +1162,60 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_that_gave_up_in_its_landing_rename_takes_it_back_once_it_returns() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join("big.bin"), "data").unwrap();
+        std::fs::create_dir_all(t.path().join("Photos/2026")).unwrap();
+        std::fs::write(t.path().join("Photos/2026/a.jpg"), "jpeg").unwrap();
+        for name in ["big.bin", "Photos"] {
+            let dest = t.path().join(format!("phone-{name}"));
+            std::fs::create_dir_all(&dest).unwrap();
+            let landing = dest.join(name);
+            crate::testfs::dead::stop(&landing);
+            let (wtx, woke) = channel();
+            let mut job = PutJob::start_until(
+                vec![item(t.path().join(name), DropOp::Copy)],
+                dest.clone(),
+                Vec::new(),
+                Arc::default(),
+                Duration::from_millis(300),
+                move || {
+                    let _ = wtx.send(());
+                },
+            );
+            let mut got = Vec::new();
+            while !job.is_finished() {
+                woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+                got.extend(job.poll());
+            }
+            assert!(
+                matches!(
+                    got.as_slice(),
+                    [
+                        PutEvent::Failed {
+                            index: 0,
+                            error: ops::PutError::NotResponding
+                        },
+                        PutEvent::Finished,
+                    ]
+                ),
+                "the copy of {name} fails as not responding: {got:?}"
+            );
+            crate::testfs::dead::resume(&landing);
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while !job.settled() {
+                woke.recv_timeout(deadline - std::time::Instant::now())
+                    .expect("a wake as the thread returns");
+            }
+            let left: Vec<_> = std::fs::read_dir(&dest).unwrap().flatten().collect();
+            assert!(
+                left.is_empty(),
+                "neither {name} nor its part stays: {left:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_link_into_a_stopped_mount_moves_without_asking_the_mount() {
         use crate::testfs::dead;
         let t = tempfile::tempdir().unwrap();
