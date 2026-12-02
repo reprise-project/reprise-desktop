@@ -88,6 +88,8 @@ impl Fields {
 pub enum Choice {
     EndNow,
     Cancel,
+    /// Row `n` was double-clicked: the host brings up what it lists, and the box stays.
+    Show(usize),
 }
 
 /// Enter and Escape press Cancel, the default; the host sends the frame's
@@ -96,6 +98,18 @@ pub fn choice(ev: &Event) -> Option<Choice> {
     match ev {
         Event::Pressed(END_NOW) => Some(Choice::EndNow),
         Event::Default | Event::Cancel | Event::Pressed(CANCEL) => Some(Choice::Cancel),
+        _ => None,
+    }
+}
+
+/// The second press of a double click on `hit`: on a row of the list it picks the row and
+/// answers [`Choice::Show`]; anywhere else None, for [`Form::double_click`].
+pub fn double_click(form: &mut Form, hit: Option<form::Hit>) -> Option<Choice> {
+    let h = hit.filter(|h| matches!(h.part, form::Part::List(listbox::Hit::Row(_))))?;
+    (form.items.get(h.item)?.id == LIST).then_some(())?;
+    form.click(Some(h));
+    match &form.item(LIST)?.control {
+        Control::ListBox { list, .. } => list.selected.map(Choice::Show),
         _ => None,
     }
 }
@@ -376,6 +390,23 @@ mod tests {
         assert_eq!(choice(&Event::Default), Some(Choice::Cancel));
         assert_eq!(choice(&Event::Cancel), Some(Choice::Cancel));
         assert_eq!(choice(&Event::Redraw), None);
+    }
+
+    #[test]
+    fn a_double_click_on_a_row_shows_that_row_and_elsewhere_answers_nothing() {
+        let (text, px) = rend();
+        let mut f = form(&fields(), &text, px, TextUnits::ONE);
+        let list = f.item(LIST).unwrap().rect;
+        let second = f.hit(list.x + 20, list.y + 2 + listbox::ROW_H + 2, &text, px);
+        assert_eq!(double_click(&mut f, second), Some(Choice::Show(1)));
+        assert_eq!(rows_of(&f).2, Some(1), "the row is picked");
+        let cancel = f.item(CANCEL).unwrap().rect;
+        let button = f.hit(cancel.x + 4, cancel.y + 4, &text, px);
+        assert_eq!(
+            double_click(&mut f, button),
+            None,
+            "a button is left to the form"
+        );
     }
 
     #[test]
