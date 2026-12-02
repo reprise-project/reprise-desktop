@@ -431,6 +431,11 @@ pages-input-scroll-speed = Scroll speed
 pages-input-mouse = Mouse
 pages-input-double-click-speed = Double-click &speed:
 pages-input-double-click-speed-2 = Double-click speed
+pages-input-double-click-the-folder = Double-click the folder to try the speed.
+pages-input-test-folder = { $state ->
+    [open] Test folder, open
+   *[closed] Test folder, closed
+}
 pages-input-pointer-speed = Pointer speed
 pages-input-press-both-buttons-for-a-middle = Press both buttons for a &middle click
 pages-input-switch-primary-and-secondary-buttons = S&witch primary and secondary buttons

@@ -695,7 +695,7 @@ fn the_compose_and_caps_lock_drop_downs_edit_the_options_field() {
 fn the_mouse_page_geometry() {
     let s = built();
     let p = Page::Mouse;
-    assert_eq!(rect(&s, p, "mouse_group"), Rect::new(20, 44, 358, 200));
+    assert_eq!(rect(&s, p, "mouse_group"), Rect::new(20, 44, 358, 238));
     assert_eq!(
         rect(&s, p, "double_click_ms"),
         Rect::new(78, 89, 238, trackbar::HEIGHT)
@@ -704,37 +704,38 @@ fn the_mouse_page_geometry() {
         rect(&s, p, "double_click_value"),
         Rect::new(286, 68, 80, 13)
     );
+    assert_eq!(rect(&s, p, CLICK_TEST), Rect::new(32, 120, 32, 32));
     assert_eq!(
         rect(&s, p, "mouse_speed_label"),
-        Rect::new(32, 120, 200, 13)
+        Rect::new(32, 158, 200, 13)
     );
     assert_eq!(
         rect(&s, p, "mouse_speed_value"),
-        Rect::new(286, 120, 80, 13)
+        Rect::new(286, 158, 80, 13)
     );
-    assert_eq!(rect(&s, p, "mouse_slow"), Rect::new(32, 141, 44, 13));
+    assert_eq!(rect(&s, p, "mouse_slow"), Rect::new(32, 179, 44, 13));
     assert_eq!(
         rect(&s, p, "mouse_speed"),
-        Rect::new(78, 135, 238, trackbar::HEIGHT)
+        Rect::new(78, 173, 238, trackbar::HEIGHT)
     );
-    assert_eq!(rect(&s, p, "mouse_fast"), Rect::new(322, 141, 44, 13));
-    assert_eq!(rect(&s, p, "mouse_accel"), Rect::new(32, 169, 13, 13));
-    assert_eq!(rect(&s, p, "mouse_middle"), Rect::new(32, 191, 13, 13));
-    assert_eq!(rect(&s, p, "mouse_left_handed"), Rect::new(32, 213, 13, 13));
-    assert_eq!(rect(&s, p, "wheel_group"), Rect::new(20, 254, 358, 106));
+    assert_eq!(rect(&s, p, "mouse_fast"), Rect::new(322, 179, 44, 13));
+    assert_eq!(rect(&s, p, "mouse_accel"), Rect::new(32, 207, 13, 13));
+    assert_eq!(rect(&s, p, "mouse_middle"), Rect::new(32, 229, 13, 13));
+    assert_eq!(rect(&s, p, "mouse_left_handed"), Rect::new(32, 251, 13, 13));
+    assert_eq!(rect(&s, p, "wheel_group"), Rect::new(20, 292, 358, 106));
     assert_eq!(
         rect(&s, p, "mouse_scroll_label"),
-        Rect::new(32, 278, 200, 13)
+        Rect::new(32, 316, 200, 13)
     );
     assert_eq!(
         rect(&s, p, "mouse_scroll_speed"),
-        Rect::new(78, 299, 238, trackbar::HEIGHT)
+        Rect::new(78, 337, 238, trackbar::HEIGHT)
     );
     assert_eq!(
         rect(&s, p, "mouse_scroll_value"),
-        Rect::new(286, 278, 80, 13)
+        Rect::new(286, 316, 80, 13)
     );
-    assert_eq!(rect(&s, p, "mouse_natural"), Rect::new(32, 330, 13, 13));
+    assert_eq!(rect(&s, p, "mouse_natural"), Rect::new(32, 368, 13, 13));
     inside_page(&s, p);
 }
 
