@@ -3,7 +3,7 @@
 use crate::art::logo;
 use crate::icon;
 use crate::raster::{Canvas, EdgeStyle, Rect};
-use crate::taskbar::{TaskbarHit, TaskbarLayout, TaskbarState, quick_icon_origin};
+use crate::taskbar::{TaskbarHit, TaskbarLayout, TaskbarShape, TaskbarState, quick_icon_origin};
 use crate::text::{Align, TextRenderer};
 use crate::theme::{ColorScheme, Theme};
 
@@ -179,10 +179,16 @@ pub fn draw_taskbar(
     for i in order {
         let task = &state.tasks[i];
         let slot = layout.tasks[i];
-        let r = &match float {
+        let at = match float {
             Some((f, a)) if f == i => layout.placed_along(slot, a * s),
             _ => layout.moved_along(slot, state.task_shift.get(i).copied().unwrap_or(0) * s),
         };
+        let (r, behind) = stacked(at, layout.stacks.get(i).copied().unwrap_or(1), s);
+        let r = &r;
+        if let Some(b) = behind {
+            canvas.fill_rect(b, cs.button_face);
+            canvas.edge_t(b, EdgeStyle::ButtonRaised, cs, s);
+        }
         canvas.fill_rect(*r, cs.button_face);
         let badge = state.task_badge.get(i).copied().flatten().map(|n| {
             let art = crate::classic::taskbadge::paint(&crate::taskbar::badge_text(n), cs, s);
@@ -343,6 +349,20 @@ pub fn draw_taskbar(
     if let Some(r) = layout.show_desktop {
         canvas.edge_t(r, EdgeStyle::ThinRaised, cs, s);
     }
+}
+
+/// Task slot `slot` as the button in front and, for a `stack` of two or more windows, the button
+/// behind it, showing [`TaskbarShape::stack_room`] px past the front one.
+fn stacked(slot: Rect, stack: u8, s: i32) -> (Rect, Option<Rect>) {
+    if stack < 2 {
+        return (slot, None);
+    }
+    let e = TaskbarShape::CLASSIC.stack_room * s;
+    let w = slot.width - e;
+    (
+        Rect::new(slot.x, slot.y, w, slot.height),
+        Some(Rect::new(slot.x + e, slot.y, w, slot.height)),
+    )
 }
 
 /// A thin quick-launch or tray cell: sunken when `down`, else raised when `hot`. Returns how far

@@ -1,0 +1,40 @@
+Blue 1 6a97e15a566e1354
+Blue 2 699692fd0042387d
+Olive 1 489b39ce9b90e7ac
+Olive 2 d93b47e1d57cfd33
+Silver 1 09f7b8fe033481a4
+Silver 2 13d252eb6dc1a2b7
+Slate 1 c45f6ba874e22765
+Slate 2 fc13809a35a315ff
+Sapphire 1 ae22094995a758e6
+Sapphire 2 7bb69072f624f2c5
+Obsidian 1 3f2c0c0c0ff3ae06
+Obsidian 2 3073b01c683571c5
+Ember 1 6fc163b2a1aad2c1
+Ember 2 9cdce5389014f2da
+Cobalt 1 7c2ba41fb482d9c5
+Cobalt 2 b7145dad944dd205
+Carbon 1 55686705681de8dc
+Carbon 2 5698a943b03af215
+Steel 1 5d506ca04fb73ae2
+Steel 2 860ac283be061081
+Blue dark 1 444715c072e29e11
+Blue dark 2 dd4ba05fbf2b0c26
+Olive dark 1 d3fd6a4597c8715f
+Olive dark 2 5c886ce5e71b90f4
+Silver dark 1 7120a27f24040923
+Silver dark 2 c58fd285cacf1634
+Slate dark 1 90b7edb809ff4cb1
+Slate dark 2 076e9b785975162c
+Sapphire dark 1 cee8e07e07967212
+Sapphire dark 2 a28b850f8acfeffe
+Obsidian dark 1 3f2c0c0c0ff3ae06
+Obsidian dark 2 3073b01c683571c5
+Ember dark 1 6fc163b2a1aad2c1
+Ember dark 2 9cdce5389014f2da
+Cobalt dark 1 764f6c4114b39e3f
+Cobalt dark 2 aa89357354143482
+Carbon dark 1 55686705681de8dc
+Carbon dark 2 5698a943b03af215
+Steel dark 1 f32f4cafd85deecd
+Steel dark 2 f5ae0d2c9fc5a5d2

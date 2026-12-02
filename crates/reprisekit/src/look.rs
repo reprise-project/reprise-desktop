@@ -1916,6 +1916,76 @@ mod tests {
     }
 
     #[test]
+    fn an_icon_button_for_two_windows_shows_a_second_button_behind_it() {
+        use crate::taskbar::{TaskEntry, TaskRow, TaskbarCounts};
+        crate::pins::fonts();
+        let red = Color::rgb(200, 40, 40);
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let base = theme_for(i);
+            let text = TextRenderer::load(&base.fonts);
+            let shape = base.taskbar_shape();
+            let counts = TaskbarCounts {
+                tasks: 2,
+                ..TaskbarCounts::default()
+            };
+            let mut one = TaskbarLayout::compute(&base.metrics, &shape, 800, true, counts, 60);
+            let mut two = one.clone();
+            one.lay_tasks(&base.metrics, &shape, &[1, 1], TaskRow::Icons);
+            two.lay_tasks(&base.metrics, &shape, &[1, 2], TaskRow::Icons);
+            assert_eq!(one.tasks[0], two.tasks[0], "{i:?}");
+            assert_eq!(
+                two.tasks[1].width,
+                one.tasks[1].width + shape.stack_room,
+                "{i:?}: the second button takes the look's room for the edge behind"
+            );
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let icon_px = shape.task_icon * s;
+                let mut icon = Canvas::new(icon_px as u32, icon_px as u32);
+                icon.fill_rect(Rect::new(0, 0, icon_px, icon_px), red);
+                let icon = std::sync::Arc::new(icon);
+                for active in [false, true] {
+                    let draw = |l: &TaskbarLayout| {
+                        let mut st = empty_taskbar_state();
+                        st.tasks = [false, active]
+                            .into_iter()
+                            .map(|active| TaskEntry {
+                                title: "Notepad".into(),
+                                active,
+                                attention: crate::taskbar::Attention::None,
+                                icon: Some(icon.clone()),
+                                glow: None,
+                            })
+                            .collect();
+                        let mut c = Canvas::new(l.width as u32, l.height as u32);
+                        draw_taskbar(&mut c, &theme, &text, &text, l, &st);
+                        c
+                    };
+                    let (l1, l2) = (one.scaled(s), two.scaled(s));
+                    let (a, b) = (draw(&l1), draw(&l2));
+                    let at = format!("{i:?} {s} active {active}");
+                    assert_eq!(
+                        a.copy_rect(l1.tasks[0]).pixels,
+                        b.copy_rect(l1.tasks[0]).pixels,
+                        "{at}: a button for one window is drawn as before"
+                    );
+                    let slot = b.copy_rect(l2.tasks[1]);
+                    assert_ne!(
+                        a.copy_rect(l2.tasks[1]).pixels,
+                        slot.pixels,
+                        "{at}: two windows draw a second button behind"
+                    );
+                    let reds = slot.pixels.iter().filter(|&&p| p == red.argb()).count();
+                    assert_eq!(reds as i32, icon_px * icon_px, "{at}: the icon shows whole");
+                    got.push((at, fnv(&slot)));
+                }
+            }
+        }
+        crate::pins::check("look/task_stack_icons", &got);
+    }
+
+    #[test]
     fn at_150_percent_text_task_buttons_widen_with_their_titles() {
         use crate::taskbar::{TaskEntry, TaskbarCounts};
         crate::pins::fonts();

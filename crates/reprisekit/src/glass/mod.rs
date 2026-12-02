@@ -1221,6 +1221,7 @@ fn taskbar_shape() -> TaskbarShape {
         start_icon: 24,
         task_icon: 32,
         icon_button: Some(ICON_BUTTON),
+        stack_room: 0,
         show_desktop_width: Some(bar::STRIP_WIDTH),
         orb: true,
         orb_rise: Some(ORB_RISE),

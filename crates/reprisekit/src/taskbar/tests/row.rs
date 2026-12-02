@@ -31,6 +31,7 @@ fn a_full_height_shape_lays_start_and_the_well_edge_to_edge() {
         start_icon: 18,
         task_icon: ICON_SIZE,
         icon_button: None,
+        stack_room: 0,
         show_desktop_width: None,
         orb: false,
         orb_rise: None,

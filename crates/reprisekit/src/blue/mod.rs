@@ -338,6 +338,7 @@ fn build(v: Tone, scale: i32) -> Style {
         move |w, h| start::start_button_sized(v.scheme(), scale, w, h),
     )
     .with_painted(Part::TaskButton, move || taskbutton::task_button(v, scale))
+    .with_painted(Part::TaskStack, move || taskbutton::stacks(v, scale))
     .with_painted(Part::TrayArea, move || bar::tray_area(v.scheme(), scale));
     let style = controls::toolbar::inks(v)
         .into_iter()
@@ -568,6 +569,7 @@ fn taskbar_shape() -> TaskbarShape {
         start_icon: 18,
         task_icon: crate::icon::ICON_SIZE,
         icon_button: None,
+        stack_room: 0,
         show_desktop_width: None,
         orb: false,
         orb_rise: None,

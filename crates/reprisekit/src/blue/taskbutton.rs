@@ -114,6 +114,26 @@ pub fn task_button(v: Tone, d: i32) -> PartImage {
         .at_scale(d)
 }
 
+/// Width of the edge a task button for two or more windows shows of the one behind it, design px.
+pub const STACK_W: i32 = 3;
+
+/// The edge stacked behind a task button for two or more windows: the right [`STACK_W`] px of the
+/// button behind showing past the one in front, at rest and checked (a held or flashing button's
+/// edge draws checked).
+pub fn stacks(v: Tone, d: i32) -> PartImage {
+    let s = v.scheme();
+    let m = s.metrics;
+    let f = &s.task_button;
+    let (w, h) = (m.task_left + 1 + m.task_right, m.task_height);
+    let frames = [&f.normal, &f.checked].map(|face| frame(face, w, h, m.task_left, inset(v), d));
+    let (dw, sw) = (w * d, STACK_W * d);
+    let atlas = shape::draw(STACK_W * 2, h, d, |x, y| {
+        let (x, y) = (x as i32, y as i32);
+        frames[(x / sw) as usize][(y * dw + dw - sw + x % sw) as usize]
+    });
+    PartImage::new(atlas, &[State::Normal, State::Checked], Layout::Horizontal).at_scale(d)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,6 +174,43 @@ mod tests {
             })
             .collect();
         crate::pins::check("blue/task_button", &got);
+    }
+
+    #[test]
+    fn task_stack_pins_at_scale_1_and_2() {
+        let got: Vec<_> = Tone::ALL
+            .into_iter()
+            .flat_map(|v| [1, 2].map(|d| (format!("{v:?} {d}"), fnv(&stacks(v, d)))))
+            .collect();
+        crate::pins::check("blue/task_stack", &got);
+    }
+
+    #[test]
+    fn a_stacked_edge_is_the_right_edge_of_the_button_behind() {
+        for v in Tone::ALL {
+            for d in [1, 2] {
+                let (b, e) = (task_button(v, d), stacks(v, d));
+                for st in [State::Normal, State::Checked] {
+                    let (bf, ef) = (b.frame(st), e.frame(st));
+                    assert_eq!(ef.width, STACK_W * d, "{v:?} {d} {st:?}");
+                    assert_eq!(ef.height, bf.height, "{v:?} {d} {st:?}");
+                    for y in 0..ef.height {
+                        for x in 0..ef.width {
+                            assert_eq!(
+                                e.atlas.get(ef.x + x, ef.y + y),
+                                b.atlas.get(bf.right() - ef.width + x, bf.y + y),
+                                "{v:?} {d} {st:?} at ({x}, {y})"
+                            );
+                        }
+                    }
+                }
+                assert_ne!(
+                    e.atlas.copy_rect(e.frame(State::Normal)).pixels,
+                    e.atlas.copy_rect(e.frame(State::Checked)).pixels,
+                    "{v:?} {d}: at rest and checked differ"
+                );
+            }
+        }
     }
 
     #[test]
