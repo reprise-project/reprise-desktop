@@ -177,8 +177,9 @@ pub enum Interaction {
         /// another drop than `grabbed`, or a free window's drag reached the
         /// top edge's outer row (`snap::armed_target`); no drop until then.
         armed: bool,
-        /// The edge band's drop at the press (`State::band_drop`).
-        grabbed: Option<crate::snap::Target>,
+        /// The edge band's drop at the press and its output's key
+        /// (`State::band_drop`): the same drop on another output is another drop.
+        grabbed: Option<(u64, crate::snap::Target)>,
         /// A title-bar press on a window that was neither maximized nor
         /// fullscreen started it: the snap bar may show.
         bar: bool,
