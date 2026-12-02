@@ -470,3 +470,8 @@ item-menu-create-shortcut = Create &Shortcut
 item-menu-delete = &Delete
 item-menu-rename = Rena&me
 item-menu-properties = P&roperties
+
+## The Type a file view and Properties give an item
+type-folder = File Folder
+type-shortcut = Shortcut
+type-web-shortcut = Internet Shortcut

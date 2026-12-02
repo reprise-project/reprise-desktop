@@ -510,7 +510,7 @@ fn an_untrusted_launcher_is_the_plain_file_it_lists_as() {
         assert!(!f.is_shortcut, "mode {mode:o}");
         assert_eq!((f.launcher, f.description), (None, None));
         assert_eq!(f.type_name, listed(&plain));
-        assert_ne!(f.type_name, crate::listing::SHORTCUT);
+        assert_ne!(f.type_name, crate::listing::shortcut_text());
     }
     let f = glance_in(&trusted, "Terminal", &[], &db).unwrap();
     assert!(f.is_shortcut && f.launcher.is_some());

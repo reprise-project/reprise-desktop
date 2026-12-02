@@ -121,8 +121,6 @@ desk-icons = Desktop
 desk-pane = Desktop
 # What a screen reader says a desktop icon is, after its name.
 desk-kind-system-folder = System Folder
-desk-kind-folder = File Folder
-desk-kind-shortcut = Shortcut
 desk-place-documents = Documents
 desk-place-computer = Computer
 desk-recycle-bin = Recycle Bin

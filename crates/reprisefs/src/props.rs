@@ -201,8 +201,8 @@ pub fn glance_in(
         apps::mime_of_in(db, path)
     };
     let type_name = match &launcher {
-        Some(l) if l.kind == Kind::Web => crate::listing::WEB_SHORTCUT.to_string(),
-        _ if is_shortcut => crate::listing::SHORTCUT.to_string(),
+        Some(l) if l.kind == Kind::Web => crate::listing::web_shortcut_text(),
+        _ if is_shortcut => crate::listing::shortcut_text(),
         _ => crate::listing::kind_text_in(db, path, is_dir, mime.as_deref()),
     };
     let target_mime = match &launcher {

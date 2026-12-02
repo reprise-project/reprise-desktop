@@ -9,6 +9,7 @@
 use crate::apps::MimeDb;
 use crate::{hidden, locale, places, props, recent};
 use reprisebus::mutex::lock;
+use reprisekit::tr;
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -33,7 +34,7 @@ pub struct Item {
     pub size: u64,
     pub modified: Option<i64>,
     pub mime: Option<String>,
-    /// The Type column: [`SHORTCUT`] or [`WEB_SHORTCUT`] for a shortcut
+    /// The Type column: [`shortcut_text`] or [`web_shortcut_text`] for a shortcut
     /// or a symlink, as its Properties sheet reads, else
     /// [`kind_text_in`]'s.
     pub kind: String,
@@ -756,8 +757,14 @@ fn rows(
 
 /// The type a listing and the Properties sheet give a program launcher
 /// or a symlink, whatever it points at.
-pub const SHORTCUT: &str = "Shortcut";
-pub const WEB_SHORTCUT: &str = "Internet Shortcut";
+pub fn shortcut_text() -> String {
+    tr!("type-shortcut")
+}
+
+/// The type a listing and the Properties sheet give a web link.
+pub fn web_shortcut_text() -> String {
+    tr!("type-web-shortcut")
+}
 
 /// The Type column's text for `p`: a shortcut's own (a symlink is one), else [`kind_text_in`].
 pub fn type_text(
@@ -768,18 +775,18 @@ pub fn type_text(
     mime: Option<&str>,
 ) -> String {
     match shortcut {
-        Some(crate::apps::Shortcut::Link(_)) => WEB_SHORTCUT.to_string(),
-        Some(crate::apps::Shortcut::App(_)) => SHORTCUT.to_string(),
-        None if is_link => SHORTCUT.to_string(),
+        Some(crate::apps::Shortcut::Link(_)) => web_shortcut_text(),
+        Some(crate::apps::Shortcut::App(_)) => shortcut_text(),
+        None if is_link => shortcut_text(),
         None => kind_text_in(globs, p, is_dir, mime),
     }
 }
 
-/// "File Folder", the MIME comment (`props::comment_of`) when
+/// A folder's type, the MIME comment (`props::comment_of`) when
 /// shared-mime-info has one, else "TXT File" / "File".
 pub fn kind_text_in(db: &MimeDb, path: &Path, is_dir: bool, mime: Option<&str>) -> String {
     if is_dir {
-        return "File Folder".to_string();
+        return tr!("type-folder");
     }
     mime.and_then(|m| db.description(m))
         .unwrap_or_else(|| props::generic_type_name(path))
@@ -1062,7 +1069,7 @@ mod tests {
         );
         let dead = by("b dead.txt");
         assert!(dead.is_link && !dead.is_dir && dead.shortcut.is_none());
-        assert_eq!(dead.kind, SHORTCUT);
+        assert_eq!(dead.kind, shortcut_text());
         assert_eq!(dead.size, "pipe".len() as u64, "the link's own size");
         assert!(by("folder").is_folder());
         assert_eq!(by("doc.txt").size, 1);
