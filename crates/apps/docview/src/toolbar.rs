@@ -46,14 +46,14 @@ const BUTTONS: [Option<Button>; 10] = [
     )),
     None,
     Some((
-        "zoomout",
-        Action::Row(title::VIEW, row::ZOOM_OUT),
-        &["zoom-out"],
-    )),
-    Some((
         "zoomin",
         Action::Row(title::VIEW, row::ZOOM_IN),
         &["zoom-in"],
+    )),
+    Some((
+        "zoomout",
+        Action::Row(title::VIEW, row::ZOOM_OUT),
+        &["zoom-out"],
     )),
     Some((
         "fitpage",
@@ -361,5 +361,19 @@ impl Viewer {
     /// A tick while the pointer rests on a button: the tip comes up once the rest is long enough.
     pub(crate) fn toolbar_tick(&mut self) -> Reply {
         self.tools.tick()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_toolbar_has_zoom_in_before_zoom_out() {
+        let ids: Vec<&str> = super::BUTTONS.iter().flatten().map(|b| b.0).collect();
+        assert_eq!(
+            ids,
+            [
+                "sidebar", "previous", "next", "zoomin", "zoomout", "fitpage", "fitwidth", "actual"
+            ]
+        );
     }
 }
