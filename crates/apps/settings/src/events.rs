@@ -561,6 +561,17 @@ impl SettingsApp {
                     return self.list_press(x, y, time, ctx);
                 }
                 let hit = self.sheet.hit(x, y, &ctx.text, px);
+                let on_folder = matches!(hit, Some(propsheet::Hit::Control(h))
+                    if self.sheet.open().items[h.item].id == pages::CLICK_TEST);
+                let double_ms = self.want.double_click_ms.clamp(0, i32::MAX.into()) as i32;
+                let at = reprisekit::pointer::Click {
+                    double_ms,
+                    ..ctx.theme.metrics.click(x, y, time)
+                };
+                let turned = self.click_test.press(on_folder, at);
+                if turned {
+                    self.click_test.show(self.sheet.open_mut());
+                }
                 let page_row = matches!(hit, Some(propsheet::Hit::Tab(_)));
                 let was = self.sheet.tabs.open;
                 let ev = self.sheet.press(hit, ctx.theme.metrics.click(x, y, time));
@@ -578,6 +589,7 @@ impl SettingsApp {
                 let r = self.sheet_event(ev);
                 Reply {
                     tick: r.tick || self.sheet.ticking(),
+                    redraw: r.redraw || turned,
                     ..r
                 }
             }

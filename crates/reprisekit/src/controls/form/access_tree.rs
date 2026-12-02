@@ -110,6 +110,11 @@ impl Form {
                     beside = None;
                     continue;
                 }
+                Control::Picture { .. } if it.name.is_some() => {
+                    let name = it.name.as_deref().unwrap_or_default();
+                    tree.push(up, key, access::named(Role::Image, r, name));
+                    continue;
+                }
                 Control::Separator
                 | Control::Rule
                 | Control::Blank

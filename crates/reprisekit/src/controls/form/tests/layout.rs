@@ -425,3 +425,17 @@ fn an_eliding_combo_keeps_its_width_for_a_long_value() {
     assert_eq!(cut.rect("c"), Some(Rect::new(10, 10, 100, 21)));
     assert!(cut.overflows(&text, 11).is_empty());
 }
+
+#[test]
+fn a_named_picture_is_an_image_node_and_an_unnamed_one_is_left_out() {
+    use crate::access::{ROOT, Tree};
+    let f = Form::new(vec![
+        Item::picture("folder", Rect::new(10, 10, 32, 32), None).named("Test folder"),
+        Item::picture("art", Rect::new(50, 10, 32, 32), None),
+    ]);
+    let mut tree = Tree::window("Mouse", (100, 60));
+    f.access(&mut tree, ROOT, &tr(), PX);
+    assert!(tree.find(Role::Image, "Test folder").is_some());
+    let images = tree.nodes().filter(|(_, n)| n.role() == Role::Image);
+    assert_eq!(images.count(), 1, "one image node");
+}

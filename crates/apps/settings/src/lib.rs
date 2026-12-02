@@ -429,6 +429,8 @@ struct SettingsApp {
     sheet: PropSheet,
     /// Each page's hit for the search field's query (`searchhost`); empty while the field is.
     search_hits: Vec<Option<repriseconf::pages::Hit>>,
+    /// The Mouse page's test folder.
+    click_test: pages::ClickTest,
 
     entries: Vec<reprisefs::autostart::Entry>,
     applied_checks: Vec<bool>,
@@ -865,6 +867,7 @@ impl SettingsApp {
             in_file,
             sheet,
             search_hits: Vec::new(),
+            click_test: pages::ClickTest::default(),
             entries: Vec::new(),
             applied_checks: Vec::new(),
             session_units: Default::default(),

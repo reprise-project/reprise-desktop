@@ -540,3 +540,64 @@ fn alt_a_applies_a_change_on_the_glass_appearance_page() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("streaks = false"), "{text}");
 }
+
+#[test]
+fn the_mouse_folder_turns_on_a_double_click_at_the_speed_the_slider_shows() {
+    let mut a = app("click-test");
+    let mut ctx = test_ctx();
+    ctx.size = (1920, 1080);
+    a.open_page(Page::Mouse, None);
+    send(&mut a, &mut ctx, PointerInput::Motion { x: 0, y: 0 });
+    let r = a.sheet.open().rect(pages::CLICK_TEST).expect("the folder");
+    let folder = (r.x + r.width / 2, r.y + r.height / 2);
+    let press_at = |a: &mut SettingsApp, ctx: &mut Ctx, (x, y), time| {
+        let mods = Mods::default();
+        let button = BTN_LEFT;
+        let down = PointerInput::Press {
+            x,
+            y,
+            button,
+            time,
+            mods,
+        };
+        let redraw = a.event(MAIN, Event::Pointer(down), ctx).redraw;
+        send(a, ctx, PointerInput::Release { x, y, button, mods });
+        redraw
+    };
+    let press = |a: &mut SettingsApp, ctx: &mut Ctx, time| press_at(a, ctx, folder, time);
+    let open = |a: &SettingsApp| match &a.sheet.open().item(pages::CLICK_TEST).unwrap().control {
+        form::Control::Picture { canvas, .. } => {
+            canvas.as_ref() == Some(&reprisekit::art::icons::FOLDER_PAGE.canvas())
+        }
+        c => panic!("the folder is a picture, not {c:?}"),
+    };
+    let speed = |a: &mut SettingsApp, pos| {
+        a.sheet.open_mut().set_track("double_click_ms", pos);
+        a.sheet_event(propsheet::Event::Page(
+            Page::Mouse.index(),
+            form::Event::Changed("double_click_ms"),
+        ));
+    };
+    speed(&mut a, 14);
+    assert_eq!(a.want.double_click_ms, 200);
+    press(&mut a, &mut ctx, 1000);
+    press(&mut a, &mut ctx, 1300);
+    assert!(!open(&a), "300 ms apart is two clicks at 200 ms");
+    speed(&mut a, 8);
+    assert_eq!(a.want.double_click_ms, 500);
+    press(&mut a, &mut ctx, 2000);
+    assert!(press(&mut a, &mut ctx, 2300), "the folder is drawn again");
+    assert!(open(&a), "300 ms apart is a double click at 500 ms");
+    let name = |a: &SettingsApp| a.sheet.open().item(pages::CLICK_TEST).unwrap().name.clone();
+    assert_eq!(name(&a).as_deref(), Some("Test folder, open"));
+    press(&mut a, &mut ctx, 3000);
+    press(&mut a, &mut ctx, 3100);
+    assert!(!open(&a), "the next double click closes it");
+    assert_eq!(name(&a).as_deref(), Some("Test folder, closed"));
+    press(&mut a, &mut ctx, 4000);
+    press_at(&mut a, &mut ctx, (folder.0 + 60, folder.1), 4050);
+    press(&mut a, &mut ctx, 4100);
+    assert!(!open(&a), "a press beside the folder breaks the pair");
+    press(&mut a, &mut ctx, 4200);
+    assert!(open(&a), "the next press pairs with the folder's last");
+}

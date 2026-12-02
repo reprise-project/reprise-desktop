@@ -10,10 +10,12 @@ use crate::model::{
     ATTENTION_FLASH_MAX, CAPS_LOCK, CLICK_METHODS, COMPOSE_KEY, CURSOR_SIZES, GESTURE_FINGERS,
     TEXT_SIZES, VISUAL_BELLS,
 };
+use reprisekit::art::icons::{self, Icon};
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::controls::listbox::ListBox;
 use reprisekit::keycap::shown_chord;
+use reprisekit::pointer::{Click, DoubleClick};
 use reprisekit::raster::Rect;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
@@ -281,8 +283,58 @@ fn scroll_speed(a: Area, y: i32, ids: [&'static str; 5]) -> Vec<Item> {
     items
 }
 
+/// The Mouse page's test folder.
+pub const CLICK_TEST: &str = "click_test";
+const CLICK_TEST_Y: i32 = 120;
+/// How far the rows under the test folder sit below where they would without it.
+const TEST_DY: i32 = 38;
+
+/// The test folder's state: a double click at the speed the slider shows opens or closes it.
+#[derive(Debug, Default)]
+pub struct ClickTest {
+    /// Paired by whether the press was on the folder.
+    pairs: DoubleClick<bool>,
+    open: bool,
+}
+
+impl ClickTest {
+    /// A left press on the page, `on_folder` or elsewhere; true when it completes a double click
+    /// on the folder and the folder turned.
+    pub fn press(&mut self, on_folder: bool, at: Click) -> bool {
+        let double = self.pairs.press(on_folder, at) && on_folder;
+        self.open ^= double;
+        double
+    }
+
+    /// The folder, open or closed, on `page`.
+    pub fn show(&self, page: &mut Form) {
+        page.set_picture(CLICK_TEST, click_test_icon(self.open).canvas());
+        if let Some(it) = page.item_mut(CLICK_TEST) {
+            it.name = Some(click_test_name(self.open));
+        }
+    }
+}
+
+fn click_test_name(open: bool) -> String {
+    let state = if open { "open" } else { "closed" };
+    tr!("pages-input-test-folder", state = state)
+}
+
+fn click_test_icon(open: bool) -> &'static Icon {
+    match open {
+        true => &icons::FOLDER_PAGE,
+        false => &icons::FOLDER_32,
+    }
+}
+
 pub fn mouse(a: Area) -> Form {
-    let mut items = vec![group(a, "mouse_group", 44, 200, &tr!("pages-input-mouse"))];
+    let mut items = vec![group(
+        a,
+        "mouse_group",
+        44,
+        200 + TEST_DY,
+        &tr!("pages-input-mouse"),
+    )];
     items.push(Item::label_at(
         "double_click_label",
         GX,
@@ -305,9 +357,26 @@ pub fn mouse(a: Area) -> Form {
         GX,
         TrackBar::new(0, DOUBLE_CLICK.count),
     ));
+    let (side, _) = icons::FOLDER_32.size();
+    let side = side as i32;
+    items.push(
+        Item::picture(
+            CLICK_TEST,
+            Rect::new(GX, CLICK_TEST_Y, side, side),
+            Some(click_test_icon(false).canvas()),
+        )
+        .named(click_test_name(false)),
+    );
+    items.push(Item::label_at(
+        "click_test_note",
+        GX + side + 8,
+        CLICK_TEST_Y + (side - LINE_H) / 2,
+        a.gw() - side - 8,
+        &tr!("pages-input-double-click-the-folder"),
+    ));
     items.extend(motion(
         a,
-        120,
+        120 + TEST_DY,
         [
             "mouse_speed_label",
             "mouse_slow",
@@ -321,19 +390,25 @@ pub fn mouse(a: Area) -> Form {
     items.push(Item::check(
         "mouse_middle",
         GX,
-        191,
+        191 + TEST_DY,
         &tr!("pages-input-press-both-buttons-for-a-middle"),
     ));
     items.push(Item::check(
         "mouse_left_handed",
         GX,
-        213,
+        213 + TEST_DY,
         &tr!("pages-input-switch-primary-and-secondary-buttons"),
     ));
-    items.push(group(a, "wheel_group", 254, 106, &tr!("pages-input-wheel")));
+    items.push(group(
+        a,
+        "wheel_group",
+        254 + TEST_DY,
+        106,
+        &tr!("pages-input-wheel"),
+    ));
     items.extend(scroll_speed(
         a,
-        278,
+        278 + TEST_DY,
         [
             "mouse_scroll_label",
             "mouse_scroll_slow",
@@ -345,7 +420,7 @@ pub fn mouse(a: Area) -> Form {
     items.push(Item::check(
         "mouse_natural",
         GX,
-        330,
+        330 + TEST_DY,
         &tr!("pages-input-reverse-scrolling-direction"),
     ));
     Form::new(items)
