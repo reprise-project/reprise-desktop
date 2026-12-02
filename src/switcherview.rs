@@ -103,7 +103,8 @@ pub struct Switcher {
 impl Switcher {
     /// The layout for `selected` among the current entries; thumbnails go
     /// on `grid`, the look's sized by `[switcher] size`, and icons on `icons` when the look has an
-    /// icon grid (no preview well then), else on the icon panel, its title field grown by `text`.
+    /// icon grid, else on the icon panel, its title field grown by `text`. `[switcher] preview`
+    /// adds the well to either icon layout.
     fn compute_layout(
         &self,
         grid: switcher::Grid,
@@ -113,6 +114,9 @@ impl Switcher {
         let n = self.entries.len();
         match (self.thumbnails, icons) {
             (true, _) => SwitcherLayout::thumbnails(n, self.selected, self.area, grid),
+            (false, Some(icons)) if self.preview => {
+                SwitcherLayout::thumbnails_with_well(n, self.selected, self.area, icons)
+            }
             (false, Some(icons)) => SwitcherLayout::thumbnails(n, self.selected, self.area, icons),
             (false, None) => {
                 SwitcherLayout::compute(n, self.selected, self.area, self.preview, text)
@@ -711,6 +715,8 @@ impl State {
             });
         let stale = desktop
             .is_some_and(|(_, pic)| sw.desktop_still.as_ref().is_none_or(|(at, _)| *at != pic));
+        let has_well = sw.layout.preview.is_some();
+        let well_entry = sw.entries.get(sw.selected).copied().filter(|_| has_well);
         let icons: Vec<Option<Canvas>> = shown.iter().map(|&e| self.switcher_icon(e, px)).collect();
         let title = named.map_or_else(String::new, |e| self.entry_title(e));
         let windows: Vec<Option<WindowId>> = shown
@@ -720,7 +726,17 @@ impl State {
                 _ => None,
             })
             .collect();
+        let well_window = match well_entry {
+            Some(Entry::Window(w)) if self.has_picture(w) => Some(w),
+            _ => None,
+        };
         self.place_switcher_thumbs(&windows, scale);
+        self.place_switcher_thumb(well_window, scale);
+        let well_shown = (self.switcher.panel.as_ref()).is_some_and(|sw| sw.thumb.is_some());
+        let well_icon = match (well_shown, well_entry) {
+            (false, Some(e)) => self.switcher_icon(e, px),
+            _ => None,
+        };
         if let (true, Some((_, pic))) = (stale, desktop) {
             let still = self.wallpaper_thumbnail(out.as_ref(), pic.width, pic.height);
             if let Some(sw) = self.switcher.panel.as_mut() {
@@ -754,6 +770,14 @@ impl State {
                 }
             })
             .collect();
+        let well = sw.layout.preview.map(|r| {
+            let window = well_window.filter(|_| well_shown).and_then(|w| self.win(w));
+            ThumbCell {
+                icon: well_icon.as_ref(),
+                picture: window.map(|x| fit(x.client_w, x.client_h, r, 1).scaled(scale)),
+                still: None,
+            }
+        });
         // The canvas reaches past the panel by the look's shadow; the
         // buffers sit where it starts, relative to the panel.
         let area = layout.canvas();
@@ -767,6 +791,7 @@ impl State {
             &layout,
             &title,
             &cells,
+            well.as_ref(),
             sw.selected,
             sw.hot,
         );
