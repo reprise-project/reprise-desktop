@@ -216,11 +216,19 @@ mod tests {
         }
     }
 
-    fn themes() -> [(&'static str, Theme); 3] {
+    fn themes() -> [(&'static str, Theme); 4] {
+        let dark = crate::glass::Settings {
+            mode: crate::glass::Mode::Dark,
+            ..Default::default()
+        };
         [
             ("classic", Theme::default()),
             ("blue", theme_for(Interface::Blue)),
             ("glass", theme_for(Interface::Glass)),
+            (
+                "glass dark",
+                crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &dark),
+            ),
         ]
     }
 
@@ -265,6 +273,13 @@ mod tests {
                         },
                     ),
                     (
+                        "current hot",
+                        ToolBox {
+                            hot: Some(0),
+                            ..rest.clone()
+                        },
+                    ),
+                    (
                         "no options",
                         ToolBox {
                             current: 5,
@@ -293,6 +308,45 @@ mod tests {
                 cell(&c, lay.tools[4]),
                 "{name}: tools at rest look alike"
             );
+        }
+    }
+
+    #[test]
+    fn glass_draws_hot_and_pressed_tools_as_rounded_boxes_over_a_bare_face() {
+        for (name, theme) in themes().into_iter().filter(|(n, _)| n.starts_with("glass")) {
+            for s in [1, 2] {
+                let theme = theme.scaled(s);
+                let hot = ToolBox {
+                    hot: Some(3),
+                    ..sample(s)
+                };
+                let pressed = ToolBox {
+                    pressed: Some(5),
+                    ..hot.clone()
+                };
+                let (c, lay) = drawn(&theme, &pressed);
+                let face = c.get(0, 0);
+                let rest = lay.tools[2].scaled(s);
+                let (x, y) = (rest.x + rest.width / 2, rest.y + s);
+                assert_eq!(c.get(x, y), face, "{name} {s}: a tool at rest has no box");
+                let off = |p: u32| -> i32 {
+                    (0..3)
+                        .map(|k| ((p >> (8 * k)) & 0xFF) as i32 - ((face >> (8 * k)) & 0xFF) as i32)
+                        .map(i32::abs)
+                        .sum()
+                };
+                for i in [3, 5] {
+                    let r = lay.tools[i].scaled(s);
+                    let (corner, edge) = (c.get(r.x, r.y), c.get(r.x + r.width / 2, r.y));
+                    assert_ne!(edge, face, "{name} {s}: tool {i}'s box has a top edge");
+                    assert!(
+                        off(corner) < off(edge),
+                        "{name} {s}: tool {i}'s corner is rounded off"
+                    );
+                }
+                let (h, p) = (lay.tools[3].scaled(s), lay.tools[5].scaled(s));
+                assert_ne!(cell(&c, h), cell(&c, p), "{name} {s}: held is not hot");
+            }
         }
     }
 

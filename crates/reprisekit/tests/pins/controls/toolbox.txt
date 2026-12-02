@@ -1,24 +1,40 @@
 classic 1 rest f9fe6284dd16279f
 classic 1 hot 0a93e1035c4a8322
 classic 1 pressed 7a23c2b6ccd377a2
+classic 1 current hot f9fe6284dd16279f
 classic 1 no options 8188dee6c12245d7
 classic 2 rest 327f07a3c6eb7e25
 classic 2 hot 80416d51c8d1c395
 classic 2 pressed 1734a318f014f2f5
+classic 2 current hot 327f07a3c6eb7e25
 classic 2 no options ff0232dd2350ef25
 blue 1 rest 7bb0fa1bae900200
 blue 1 hot 681e0944d190f986
 blue 1 pressed 93f197ac86b5ae3c
+blue 1 current hot f73f7272844e5858
 blue 1 no options 59e69d62db1edb28
 blue 2 rest eb9c54b99f31bb45
 blue 2 hot 8ae804195c24169f
 blue 2 pressed 4f2387e377a38029
+blue 2 current hot d2f30c3786035d5b
 blue 2 no options 354e86256208c0e5
 glass 1 rest 0886506f16707f18
 glass 1 hot 617bdd5caebf0285
 glass 1 pressed acc5bb5e3eba21e3
+glass 1 current hot 0886506f16707f18
 glass 1 no options c74367a63939ac18
 glass 2 rest 7a5811613ee93c24
 glass 2 hot a7ef64d9a994d19c
 glass 2 pressed 848de2b7f0430645
+glass 2 current hot 7a5811613ee93c24
 glass 2 no options 9c640874907abd34
+glass dark 1 rest 82abf1d9157d645d
+glass dark 1 hot 6b076bf5f6ec99d2
+glass dark 1 pressed 156c743321ff225b
+glass dark 1 current hot 82abf1d9157d645d
+glass dark 1 no options a844e74befeee2ed
+glass dark 2 rest 3c4d05b996d4d935
+glass dark 2 hot 5be59eefe1736855
+glass dark 2 pressed cbd293a5d4937b45
+glass dark 2 current hot 3c4d05b996d4d935
+glass dark 2 no options 93726c46c211af35
