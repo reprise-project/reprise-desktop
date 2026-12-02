@@ -16,15 +16,9 @@ use crate::desktop::{self, Target};
 use crate::desktopview::{DesktopCommand, IconMenu, entry, icon_menu};
 use crate::dragview::{DragSource, DropOp, DropTarget};
 
-/// The menu of a folder (`m.is_dir`) or of a file of type `mime`, with `m`'s
-/// launcher rows; the file verbs come from `mime`.
-pub fn file_menu(m: IconMenu, mime: Option<&str>) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
-    let (print, edit) = if m.is_dir {
-        (false, false)
-    } else {
-        reprisefs::props::verbs(mime, reprisefs::props::has_lp())
-    };
-    let (mut items, mut commands) = icon_menu(IconMenu { print, edit, ..m });
+/// The icon menu `m` of a found folder or file, with Open file location and Rename greyed.
+pub fn file_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
+    let (mut items, mut commands) = icon_menu(m);
     let after_open = items
         .iter()
         .position(|i| matches!(i, MenuItem::Separator))
@@ -39,9 +33,14 @@ pub fn file_menu(m: IconMenu, mime: Option<&str>) -> (Vec<MenuItem>, Vec<Option<
     (items, commands)
 }
 
-/// The launcher rows of a found path from its `facts`: Allow Launching for an untrusted
-/// application `.desktop` file, Run as... for a trusted one.
-fn found_menu(facts: &desktop::FileFacts, script_open: ScriptOpen, mime: Option<&str>) -> IconMenu {
+/// The rows of a found `path` of type `mime` from its `facts`: the file verbs, and Allow
+/// Launching for an untrusted application `.desktop` file, Run as... for a trusted one.
+fn found_menu(
+    path: &Path,
+    facts: &desktop::FileFacts,
+    script_open: ScriptOpen,
+    mime: Option<&str>,
+) -> IconMenu {
     let compress = (facts.compress.clone()).filter(|_| mime != Some("application/zip"));
     if facts.is_dir {
         return IconMenu {
@@ -51,6 +50,9 @@ fn found_menu(facts: &desktop::FileFacts, script_open: ScriptOpen, mime: Option<
         };
     }
     IconMenu {
+        print: reprisefs::props::prints(mime, reprisefs::props::has_lp()),
+        edit: reprisefs::props::editor(path, mime).is_some(),
+        background: crate::desktopview::is_background(&facts.target),
         allow_launching: facts.allow_launching,
         launcher: matches!(facts.target, Target::Launch(_)),
         script: matches!(facts.target, Target::Run(_, Program::Script)).then_some(script_open),
@@ -74,9 +76,9 @@ impl State {
             .and_then(|n| self.with_mime(|db| db.mime_of_name(&n.to_string_lossy())));
         let m = IconMenu {
             paste: self.clip_pastable(),
-            ..found_menu(facts, self.config.script_open, mime.as_deref())
+            ..found_menu(path, facts, self.config.script_open, mime.as_deref())
         };
-        file_menu(m, mime.as_deref())
+        file_menu(m)
     }
 
     /// The menu of found file `row` of `section` in `search`, its commands carrying the path
@@ -172,6 +174,7 @@ impl State {
                 }
             }
             Dc::Print | Dc::Edit => self.print_or_edit(vec![path], cmd == Dc::Print),
+            Dc::SetBackground => self.set_background(path),
             Dc::OpenWithApp(app) => self.open_files_with(vec![path], &app),
             Dc::ChooseProgram => self.choose_program(&path),
             Dc::SendToDest(row) => {
@@ -241,7 +244,7 @@ mod tests {
     fn a_found_paths_menu_comes_from_its_facts() {
         let gone = Path::new("/nonexistent/reprise-found/tool.desktop");
         let rows = |facts: &desktop::FileFacts| {
-            file_menu(found_menu(facts, ScriptOpen::Run, None), None).1
+            file_menu(found_menu(gone, facts, ScriptOpen::Run, None)).1
         };
         let folder = desktop::FileFacts {
             is_dir: true,
@@ -275,9 +278,16 @@ mod tests {
 
     #[test]
     fn a_found_file_gets_the_icon_menu_with_rename_greyed() {
-        let (items, commands) = file_menu(IconMenu::default(), Some("text/plain"));
+        let facts = desktop::FileFacts::plain(Path::new("/found/notes.txt"));
+        let found = found_menu(
+            Path::new("/found/notes.txt"),
+            &facts,
+            ScriptOpen::Run,
+            Some("text/plain"),
+        );
+        let (items, commands) = file_menu(found);
         let (icon, icon_commands) = icon_menu(IconMenu {
-            print: reprisefs::props::verbs(Some("text/plain"), reprisefs::props::has_lp()).0,
+            print: reprisefs::props::prints(Some("text/plain"), reprisefs::props::has_lp()),
             edit: true,
             ..IconMenu::default()
         });
@@ -299,14 +309,11 @@ mod tests {
 
     #[test]
     fn open_file_location_follows_the_open_group_of_a_found_file_or_folder() {
-        let at = |is_dir, mime| {
-            let (items, commands) = file_menu(
-                IconMenu {
-                    is_dir,
-                    ..IconMenu::default()
-                },
-                mime,
-            );
+        let at = |is_dir| {
+            let (items, commands) = file_menu(IconMenu {
+                is_dir,
+                ..IconMenu::default()
+            });
             let i = commands
                 .iter()
                 .position(|c| *c == Some(DesktopCommand::OpenFileLocation))
@@ -317,11 +324,8 @@ mod tests {
             assert!(matches!(items[i + 1], MenuItem::Separator));
             commands[i - 1].clone()
         };
-        assert_eq!(
-            at(false, Some("text/plain")),
-            Some(DesktopCommand::OpenWith)
-        );
-        assert_eq!(at(true, None), Some(DesktopCommand::DiskUsage));
+        assert_eq!(at(false), Some(DesktopCommand::OpenWith));
+        assert_eq!(at(true), Some(DesktopCommand::DiskUsage));
         let (_, desktop) = icon_menu(IconMenu::default());
         assert!(
             !desktop.contains(&Some(DesktopCommand::OpenFileLocation)),
@@ -331,13 +335,10 @@ mod tests {
 
     #[test]
     fn a_found_folder_gets_explore_and_paste() {
-        let (items, commands) = file_menu(
-            IconMenu {
-                is_dir: true,
-                ..IconMenu::default()
-            },
-            None,
-        );
+        let (items, commands) = file_menu(IconMenu {
+            is_dir: true,
+            ..IconMenu::default()
+        });
         assert!(commands.contains(&Some(DesktopCommand::Explore)));
         assert!(commands.contains(&Some(DesktopCommand::OpenTerminal)));
         assert!(commands.contains(&Some(DesktopCommand::PasteInto)));
@@ -363,7 +364,7 @@ mod tests {
         let facts = desktop::file_facts(&iso);
         let zip = facts.compress.clone().expect("a zip to make");
         assert_ne!(zip, "disk.zip", "named past the zip already there");
-        let menu = |mime| file_menu(found_menu(&facts, ScriptOpen::Run, mime), mime);
+        let menu = |mime| file_menu(found_menu(&iso, &facts, ScriptOpen::Run, mime));
         let (items, commands) = menu(Some("application/x-cd-image"));
         let compress = (commands.iter())
             .position(|c| *c == Some(DesktopCommand::Compress))
@@ -395,10 +396,12 @@ mod tests {
         )
         .unwrap();
         let rows = |path: &Path| {
-            let (items, commands) = file_menu(
-                found_menu(&desktop::file_facts(path), ScriptOpen::Run, None),
+            let (items, commands) = file_menu(found_menu(
+                path,
+                &desktop::file_facts(path),
+                ScriptOpen::Run,
                 None,
-            );
+            ));
             (labels(&items), commands)
         };
         let (items, commands) = rows(&path);

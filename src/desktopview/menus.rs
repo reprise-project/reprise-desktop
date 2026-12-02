@@ -272,6 +272,14 @@ pub struct IconMenu {
     pub compress: Option<String>,
     /// A lone disk image: Mount is its default row and Open opens it in its program.
     pub disk_image: bool,
+    /// A lone picture the desktop shows: Set as Desktop Background.
+    pub background: bool,
+}
+
+/// Whether an icon opening `target` gets Set as Desktop Background: a file the desktop shows as
+/// its background ([`reprisefs::pictures::is_picture`]).
+pub(crate) fn is_background(target: &Target) -> bool {
+    matches!(target, Target::Open(p) if reprisefs::pictures::is_picture(p))
 }
 
 /// A file's or folder's context menu: the rows Explorer's items have ([`itemmenu`]), each verb
@@ -301,6 +309,7 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
         disk_image: m.disk_image,
         print: m.print,
         edit: m.edit,
+        background: m.background,
         extract: m.extract,
         zip_password: m.zip_password,
         allow_launching: m.allow_launching,
@@ -323,6 +332,7 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
                     Verb::DiskUsage => DiskUsage,
                     Verb::Print => Print,
                     Verb::Edit => Edit,
+                    Verb::Background => SetBackground,
                     Verb::OpenWith => OpenWith,
                     Verb::Extract(at) => Extract(at),
                     Verb::ZipPassword(rekey) => ZipPassword(rekey),
@@ -338,11 +348,7 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
                     Verb::Delete => Trash,
                     Verb::Rename => Rename,
                     Verb::Properties => IconProperties,
-                    Verb::OpenInNewTab
-                    | Verb::Sharing
-                    | Verb::RunAs
-                    | Verb::Eject
-                    | Verb::Background => return None,
+                    Verb::OpenInNewTab | Verb::Sharing | Verb::RunAs | Verb::Eject => return None,
                 })
             });
             (item, command)
@@ -484,16 +490,16 @@ impl State {
             }
             Kind::File => {
                 let is_dir = entry.is_dir;
-                let (print, edit) = if is_dir {
-                    (false, false)
-                } else {
-                    let mime = view.mime.mime_of_name(&entry.name);
-                    reprisefs::props::verbs(mime.as_deref(), reprisefs::props::has_lp())
-                };
+                let mime = (!is_dir)
+                    .then(|| view.mime.mime_of_name(&entry.name))
+                    .flatten();
+                let lone = self.selection_around(index).len() <= 1;
                 icon_menu(IconMenu {
                     is_dir,
-                    print,
-                    edit,
+                    print: reprisefs::props::prints(mime.as_deref(), reprisefs::props::has_lp()),
+                    edit: !is_dir
+                        && reprisefs::props::editor(&entry.path, mime.as_deref()).is_some(),
+                    background: !is_dir && lone && is_background(&entry.target),
                     allow_launching: entry.allow_launching,
                     launcher: matches!(entry.target, Target::Launch(_)),
                     in_set: self.selection_around(index).len() > 1,

@@ -113,6 +113,11 @@ desk-new-folder = New Folder
 desk-new-text-document = New Text Document
 desk-new-compressed-folder = New Compressed (zipped) Folder
 desk-create-failed = Cannot create { $what }: { $error }
+desk-background-failed-title = Error Setting Desktop Background
+desk-background-failed =
+    The picture could not be set as the desktop background.
+
+    { $error }
 
 ## Desktop system icons
 # What a screen reader calls the desktop's icons.
