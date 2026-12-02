@@ -598,9 +598,16 @@ impl State {
         }
     }
 
-    /// After `w` committed a size of its own (it was `was`): moved back where its way allows,
-    /// never cut; one the user is sizing or that a state fits stays.
-    pub(super) fn place_one(&mut self, w: WindowId, was: Rect) {
+    /// After `w` committed a size of its own: moved back where its way allows, never cut; one the
+    /// user is sizing or that a state fits stays. `was` is its frame before the commit, `client`
+    /// its client size then and `sized_at` its [`Window::sized_at`].
+    pub(super) fn place_one(
+        &mut self,
+        w: WindowId,
+        was: Rect,
+        client: (i32, i32),
+        sized_at: Option<((i32, i32), u32)>,
+    ) {
         let Some(win) = self.win(w) else {
             return;
         };
@@ -620,21 +627,26 @@ impl State {
         let at = |k: &&Way| k.put.is_none_or(|(p, _)| (p.x, p.y) == (was.x, was.y));
         let text = self.config.accessibility.text_size;
         let own = (win.client_w, win.client_h);
-        let mut way = match win.way.as_ref().filter(at) {
-            // At the user's text size the program's new size is its own; a cut one keeps the
-            // larger of the two.
-            Some(k) if k.text == text => {
-                let mut k = k.clone();
-                k.client = match k.cut {
-                    true => (k.client.0.max(own.0), k.client.1.max(own.1)),
-                    false => own,
-                };
-                k.cut = own.0 < k.client.0 || own.1 < k.client.1;
-                k
-            }
-            Some(k) => k.clone(),
-            None => Way::of(was, own, text, &now, self.buttons(win, was)),
+        // A new way is the frame before the commit, as a pass would have read it.
+        let laid_text = if self.laid.is_empty() {
+            text
+        } else {
+            self.laid_text
         };
+        let was_text = sized_at
+            .filter(|(s, _)| *s == client)
+            .map_or(laid_text, |(_, t)| t);
+        let mut way = (win.way.as_ref().filter(at).cloned())
+            .unwrap_or_else(|| Way::of(was, client, was_text, &now, self.buttons(win, was)));
+        // At the way's text size the program's new size is its own; a cut one keeps the larger
+        // of the two.
+        if way.text == text {
+            way.client = match way.cut {
+                true => (way.client.0.max(own.0), way.client.1.max(own.1)),
+                false => own,
+            };
+            way.cut = own.0 < way.client.0 || own.1 < way.client.1;
+        }
         let pointer = self.lodge_on_unless_locked(&now);
         let Some(mut plan) = self.plan(w, &mut way, &now, &pointer, GROWTH_CUTS) else {
             return;

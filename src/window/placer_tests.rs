@@ -204,6 +204,34 @@ fn a_window_cut_and_moved_at_200_percent_comes_back_after_a_text_size_round_trip
 }
 
 #[test]
+fn programs_that_grow_with_the_text_size_come_back_exactly_after_a_text_size_round_trip() {
+    let (mut h, mut c) = glass_two();
+    h.pointer_to(500.0, 500.0);
+    let ts: Vec<Toplevel> = (0..3)
+        .map(|k| open(&mut h, &mut c, 600, 380, (1960 + 25 * k, 30 + 25 * k)))
+        .collect();
+    let frames = |h: &Harness| ts.iter().map(|&t| frame(h, t)).collect::<Vec<_>>();
+    let before = frames(&h);
+    reload(&mut h, &mut c, &v2_scale("1.5"));
+    reload(&mut h, &mut c, &format!("{}{}", v2_scale("1.5"), text(150)));
+    for &t in &ts {
+        h.resize_self(&mut c, t, 900, 570);
+    }
+    assert_settled(&mut h, &mut c);
+    assert_apart(&h, &ts);
+    reload(&mut h, &mut c, &v2_scale("1.5"));
+    // A program asked for no size shrinks with the text; one asked for a size keeps it.
+    for &t in &ts {
+        if c.side.shells[t.shell].size == (900, 570) {
+            h.resize_self(&mut c, t, 600, 380);
+        }
+    }
+    assert_settled(&mut h, &mut c);
+    reload(&mut h, &mut c, "");
+    assert_eq!(frames(&h), before, "back at 100%: every place and size");
+}
+
+#[test]
 fn a_window_hanging_into_the_band_that_grows_its_centre_off_the_screen_stays_on_it() {
     let (mut h, mut c) = glass_two();
     let t = open(&mut h, &mut c, 576, 340, (2056, 100));
