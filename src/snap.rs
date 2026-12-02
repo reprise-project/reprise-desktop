@@ -212,17 +212,19 @@ pub fn beside(out: Rect, boxes: &[Rect], right: bool, span: Rect, y: i32) -> Opt
         .map(|(i, _)| i)
 }
 
-/// `r` carried from work area `from` into `to`: its offset and size scaled by the areas' ratio on
-/// each axis, then cut to `to` and moved inside it.
+/// `r` carried from work area `from` into `to`: each edge's offset scaled by the areas' ratio on
+/// its axis, so rects that shared an edge still do, then cut to `to` and moved inside it.
 pub fn carried(r: Rect, from: Rect, to: Rect) -> Rect {
     let along = |v: i32, a: i32, b: i32| {
         let a = i64::from(a.max(1));
         (i64::from(v) * i64::from(b) + a / 2).div_euclid(a) as i32
     };
-    let w = along(r.width, from.width, to.width).clamp(1, to.width.max(1));
-    let h = along(r.height, from.height, to.height).clamp(1, to.height.max(1));
     let x = to.x + along(r.x - from.x, from.width, to.width);
     let y = to.y + along(r.y - from.y, from.height, to.height);
+    let right = to.x + along(r.right() - from.x, from.width, to.width);
+    let bottom = to.y + along(r.bottom() - from.y, from.height, to.height);
+    let w = (right - x).clamp(1, to.width.max(1));
+    let h = (bottom - y).clamp(1, to.height.max(1));
     Rect::new(
         x.min(to.right() - w).max(to.x),
         y.min(to.bottom() - h).max(to.y),
@@ -780,6 +782,19 @@ mod tests {
             Rect::new(1000, 125, 2000, 375),
             "a size past the target's is cut to it"
         );
+    }
+
+    #[test]
+    fn carried_thirds_keep_their_shared_edges_there_and_back() {
+        let (wide, narrow) = (Rect::new(0, 0, 1920, 1032), Rect::new(0, 0, 1280, 688));
+        let thirds = [0, 640, 1280].map(|x| Rect::new(x, 0, 640, 1032));
+        for (from, to) in [(wide, narrow), (narrow, wide)] {
+            let start = thirds.map(|r| carried(r, wide, from));
+            let r = start.map(|r| carried(r, from, to));
+            assert_eq!((r[0].x, r[2].right()), (to.x, to.right()));
+            assert_eq!(r[0].right(), r[1].x, "{r:?}");
+            assert_eq!(r[1].right(), r[2].x, "{r:?}");
+        }
     }
 
     #[test]

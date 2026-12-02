@@ -232,7 +232,8 @@ impl State {
         };
         let m = &self.config.theme.metrics;
         let (mx, my) = (target.x + target.width / 2, target.y + target.height / 2);
-        let work = self.usable_area(self.output_at(f64::from(mx), f64::from(my)).as_ref());
+        let out = self.output_at(f64::from(mx), f64::from(my));
+        let work = self.usable_area(out.as_ref());
         let room = work.width > 0 && work.height > 0;
         let (zw, zh) = FrameGeometry::client_size_for_total(
             m,
@@ -254,9 +255,17 @@ impl State {
             true => crate::window::keep_inside((target.x, target.y), size, work),
             false => (target.x, target.y),
         };
+        let zone = (out.filter(|_| room)).map(|o| crate::window::SnapZone {
+            output: o.name(),
+            rect: target,
+            area: work,
+            put: target,
+            at: (x, y),
+        });
         let frame = win.frame_rect();
         if let Some(win) = self.win_mut(w) {
             win.carried = None;
+            win.zone = zone;
             if win.snapped.is_none() {
                 win.snapped = Some(frame);
                 win.restore_ways[2] = win.way.take();
@@ -770,12 +779,12 @@ impl State {
     }
 
     /// After a usable area may have moved: grouped windows on outputs whose area changed refill
-    /// their zones.
+    /// their zones, and a snapped window outside any group keeps its share of its output's.
     pub fn refit_snapped(&mut self) {
         let outputs: Vec<Output> = self.scene.outputs().to_vec();
         let mut moves = Vec::new();
-        for out in outputs {
-            let work = self.usable_area(Some(&out));
+        for out in &outputs {
+            let work = self.usable_area(Some(out));
             for (w, r) in self.wm.snap.refit(&out.name(), work) {
                 if (self.win(w)).is_some_and(|x| x.mapped && !x.maximized && !x.fullscreen) {
                     moves.push((w, r));
@@ -784,6 +793,25 @@ impl State {
         }
         for (w, r) in moves {
             self.snap_place(w, r);
+        }
+        let lone: Vec<(WindowId, crate::window::SnapZone)> = (self.windows.iter())
+            .filter(|x| x.mapped && x.snapped.is_some() && !x.maximized && !x.fullscreen)
+            .filter(|x| self.wm.snap.group_of(x.id).is_none() && !self.interaction.acts_on(x.id))
+            .filter_map(|x| {
+                let z = x.zone.clone().filter(|z| (x.x, x.y) == z.at)?;
+                let out = outputs.iter().find(|o| o.name() == z.output)?;
+                let work = self.usable_area(Some(out));
+                let put = crate::snap::carried(z.rect, z.area, work);
+                (work.width > 0 && work.height > 0 && put != z.put)
+                    .then_some((x.id, crate::window::SnapZone { put, ..z }))
+            })
+            .collect();
+        for (w, z) in lone {
+            self.snap_place(w, z.put);
+            // The carry keeps reading the zone as first asked; `at` is where this place put it.
+            if let Some(win) = self.win_mut(w) {
+                win.zone = (win.zone.take()).map(|n| crate::window::SnapZone { at: n.at, ..z });
+            }
         }
     }
 

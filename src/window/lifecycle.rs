@@ -109,6 +109,7 @@ impl State {
             asked_maximized: false,
             carried: None,
             snapped: None,
+            zone: None,
             home: None,
             last_frame: None,
             resize_anchor: None,

@@ -461,7 +461,7 @@ impl State {
             l.saved_fullscreen,
             usable,
         );
-        let (maximized, saved, snapped) = (l.maximized, l.saved, l.snapped);
+        let (maximized, saved, snapped, zone) = (l.maximized, l.saved, l.snapped, l.zone.clone());
         let (desktop, sticky, minimized) = (l.desktop, l.sticky, l.minimized);
         if lead_hidden && let Some(l) = self.win_mut(lead) {
             l.minimized = false;
@@ -474,6 +474,7 @@ impl State {
         win.y = rect.y;
         win.saved = saved;
         win.snapped = snapped;
+        win.zone = zone;
         win.desktop = desktop;
         win.sticky = sticky;
         win.resize_anchor = None;
