@@ -194,7 +194,7 @@ impl State {
 
     /// Ask `w` for client size `(cw, ch)`, never less than its minimum or more than its maximum:
     /// a size Reprise gives it (the user's, a snap's, a rule's), which drops the place a layout
-    /// change kept for it ([`super::Window::way`]).
+    /// change kept for it ([`super::Window::way`]) unless it is the size the client has.
     pub fn request_size(&mut self, w: WindowId, cw: i32, ch: i32) {
         self.request_size_within(w, (cw, ch), None);
     }
@@ -208,7 +208,8 @@ impl State {
     /// client declared under its old ones ([`Window::limits_within`]).
     pub fn request_size_within(&mut self, w: WindowId, size: (i32, i32), most: Option<(i32, i32)>) {
         if let Some(win) = self.win_mut(w) {
-            win.way = win.way.take().filter(|k| k.spanned);
+            let same = size == (win.client_w, win.client_h) && !win.size_pending();
+            win.way = win.way.take().filter(|k| k.spanned || same);
         }
         self.send_size(w, size, most);
     }

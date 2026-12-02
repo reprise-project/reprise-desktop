@@ -169,7 +169,7 @@ impl State {
         };
         let start = win.frame_rect();
         win.carried = None;
-        win.way = None;
+        // A size the drag asks drops the way (`request_size`): a press that sizes nothing keeps it.
         win.resize_anchor = Some(ResizeAnchor {
             edges,
             right: start.right(),

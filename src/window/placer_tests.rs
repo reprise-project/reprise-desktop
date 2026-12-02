@@ -515,6 +515,33 @@ fn a_click_on_a_displaced_windows_title_keeps_its_way_back() {
 }
 
 #[test]
+fn a_click_on_a_displaced_windows_border_keeps_its_way_back() {
+    let (mut h, mut c) = glass_two();
+    let t = large_on_v2(&mut h, &mut c);
+    let before = frame(&h, t);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let displaced = frame(&h, t);
+    let (x, y) = (displaced.x + 1, displaced.y + displaced.height / 2);
+    h.pointer_to(f64::from(x), f64::from(y));
+    h.button(LEFT, true);
+    assert!(
+        matches!(
+            h.state.interaction,
+            crate::input::Interaction::Resize { .. }
+        ),
+        "the press is on the left border"
+    );
+    h.pointer_to(f64::from(x) + 0.3, f64::from(y));
+    h.state.settle_moves();
+    h.button(LEFT, false);
+    h.roundtrip(&mut c);
+    h.roundtrip(&mut c);
+    assert_eq!(frame(&h, t), displaced, "the click sized nothing");
+    reload(&mut h, &mut c, "");
+    assert_eq!(frame(&h, t), before, "back at 100%: place and size");
+}
+
+#[test]
 fn a_displaced_window_dragged_by_its_title_stays_where_it_was_dropped() {
     let (mut h, mut c) = glass_two();
     let t = large_on_v2(&mut h, &mut c);
