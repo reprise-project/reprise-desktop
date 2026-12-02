@@ -565,17 +565,24 @@ impl Logon {
         stops
     }
 
-    /// While busy only Tab and Enter on a focused Power or media button do anything. On the
-    /// lock, typing with a button focused types into the password.
+    /// While busy only Tab, and Enter or Space on a focused Power or media button, do anything.
+    /// Space presses a focused button; on the lock, other typing types into the password.
     pub fn key(&mut self, key: LogonKey) -> Option<LogonAction> {
+        let space = matches!(key, LogonKey::Text(" ")) && self.focused_edit().is_none();
         if self.busy {
             return match key {
                 LogonKey::Tab { back } => self.tab(back),
                 LogonKey::Enter if matches!(self.focus, Part::Power | Part::Media(_)) => {
                     self.press(self.focus)
                 }
+                _ if space && matches!(self.focus, Part::Power | Part::Media(_)) => {
+                    self.press(self.focus)
+                }
                 _ => None,
             };
+        }
+        if space {
+            return self.press(self.focus);
         }
         match key {
             LogonKey::Edit(k) => match (self.focused_edit(), k) {

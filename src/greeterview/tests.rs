@@ -90,6 +90,7 @@ const LEFTSHIFT: u32 = 42;
 const POWER: u32 = 116;
 const DOWN: u32 = 108;
 const TAB: u32 = 15;
+const SPACE: u32 = 57;
 const ESC: u32 = 1;
 
 /// reprise-login's end of the greeter link.
@@ -527,6 +528,15 @@ fn the_lid_is_left_to_logind() {
 fn the_power_key_opens_turn_off() {
     let (mut h, _d) = login(repriselogin::Interface::Classic);
     tap(&mut h, &[POWER]);
+    assert_eq!(h.state.dialogs.views.len(), 1, "the Turn Off dialog");
+}
+
+#[test]
+fn space_on_a_focused_shut_down_opens_turn_off() {
+    let (mut h, _d) = login(repriselogin::Interface::Classic);
+    tap(&mut h, &[TAB, TAB, TAB, TAB]);
+    assert_eq!(model(&h).focus, Part::Power);
+    tap(&mut h, &[SPACE]);
     assert_eq!(h.state.dialogs.views.len(), 1, "the Turn Off dialog");
 }
 
