@@ -253,6 +253,7 @@ mod windowrules;
 mod windowstill;
 mod winmenu;
 mod xwayland;
+mod zonewatch;
 
 use clap::Parser;
 use compositor::State;
@@ -453,6 +454,7 @@ fn run(
     iconwatch::setup(&mut state);
     quickwatch::setup(&mut state);
     proxywatch::setup(&mut state);
+    zonewatch::setup(&mut state);
     recentwatch::setup(&mut state);
     restartinto::refresh(&mut state);
     xwayland::start(&mut state);

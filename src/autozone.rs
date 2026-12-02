@@ -81,10 +81,7 @@ impl AutoZone {
         let inserted = handle.insert_source(rx, |event, _, state| {
             if let Event::Msg(zone) = event {
                 log::info!("time zone: set to {zone} from the location");
-                reprisefs::locale::refresh_zone();
-                state.redraw_taskbars();
-                crate::nightlight::update(state);
-                crate::darkmode::clock_moved(state);
+                crate::zonewatch::zone_changed(state);
             }
         });
         if let Err(e) = inserted {
