@@ -26,6 +26,9 @@ pub struct Places {
     pub px: i32,
     /// The navigation pane's Favorites heading waits on its icon.
     heading: bool,
+    /// A folder picker's tree: it leaves out the places nothing can be put in (Recycle Bin,
+    /// Network).
+    pub targets_only: bool,
 }
 
 impl Default for Places {
@@ -48,6 +51,7 @@ impl From<Vec<Place>> for Places {
             waiting: HashMap::new(),
             px: treeview::ICON_PX,
             heading: false,
+            targets_only: false,
         }
     }
 }
@@ -306,6 +310,7 @@ fn walk_icons(
 pub fn build(tree: &mut TreeView, places: &mut Places, icons: &mut IconCache) {
     *places = Places {
         px: places.px,
+        targets_only: places.targets_only,
         ..Places::default()
     };
     let mut root = tree_node(
@@ -478,6 +483,10 @@ pub fn fill_with(
     inp: &Inputs,
     icons: &mut IconCache,
 ) -> bool {
+    let mut kids = kids;
+    if places.targets_only {
+        kids.retain(|(_, p, ..)| !matches!(p, Place::RecycleBin | Place::Network(_)));
+    }
     let art = (kids.iter()).any(|(.., own)| matches!(own, Own::File(Some(_)) | Own::Named(_)));
     let mut old: Vec<Option<Node>> = tree
         .node_mut(&path)

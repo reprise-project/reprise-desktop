@@ -221,6 +221,7 @@ impl Explorer {
         let mut tree = TreeView::new(Vec::new(), Style::Picker);
         let mut places = foldertree::Places::default();
         places.px = treeview::icon_px(ctx.forms().controls().text);
+        places.targets_only = true;
         foldertree::build(&mut tree, &mut places, &mut ctx.icons);
         // A compressed folder's entries start the walk at the folder holding the archive.
         let first = match self.place.archive_entry(&items[0]) {
