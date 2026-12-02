@@ -132,6 +132,26 @@ pub fn hot(icon: &Canvas) -> Canvas {
     out
 }
 
+/// A tray icon and the badge over its bottom right (a StatusNotifierItem's overlay), kept apart
+/// so the bar inks a symbolic icon before the badge goes on in its own colours.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayIcon {
+    pub icon: Canvas,
+    pub badge: Option<Canvas>,
+}
+
+impl From<Canvas> for TrayIcon {
+    fn from(icon: Canvas) -> TrayIcon {
+        TrayIcon { icon, badge: None }
+    }
+}
+
+impl From<Canvas> for std::sync::Arc<TrayIcon> {
+    fn from(icon: Canvas) -> std::sync::Arc<TrayIcon> {
+        std::sync::Arc::new(icon.into())
+    }
+}
+
 /// Coverage below this alpha is left out of [`is_symbolic`]'s test: its premultiplied channels
 /// round too coarsely to tell a grey from a hue.
 const SYMBOLIC_MIN_ALPHA: u32 = 0x40;

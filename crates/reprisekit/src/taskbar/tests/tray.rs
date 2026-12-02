@@ -776,6 +776,25 @@ fn a_one_grey_tray_icon_at_any_coverage_takes_the_ink_and_a_coloured_one_keeps_i
 }
 
 #[test]
+fn a_badged_glyph_takes_the_ink_under_a_badge_in_its_own_colours_at_its_bottom_right() {
+    let ink = Color::rgb(0xFF, 0xFF, 0xFF);
+    let grey = 0xFF55_5555;
+    let red = 0xFFC8_2828;
+    let tray = TrayIcon {
+        icon: Canvas::from_pixels(4, 4, vec![grey; 16]),
+        badge: Some(Canvas::from_pixels(2, 2, vec![red; 4])),
+    };
+    let mut c = Canvas::new(6, 6);
+    c.fill_rect(Rect::new(0, 0, 6, 6), Color::rgb(0x1C, 0x24, 0x30));
+    draw_tray_icon(&mut c, 1, 1, &tray, ink);
+    assert_eq!(c.get(1, 1), ink.argb(), "the glyph is inked");
+    assert_eq!(c.get(2, 2), ink.argb(), "up to the badge");
+    assert_eq!(c.get(3, 3), red, "the badge keeps its colour");
+    assert_eq!(c.get(4, 4), red, "in the icon's bottom right corner");
+    assert_ne!(c.get(5, 5), red, "and no further");
+}
+
+#[test]
 fn the_mouse_keys_indicator_takes_the_bar_ink_on_a_light_bar_and_a_dark_one() {
     use crate::classic::indicator::{MouseButton, draw_mouse_keys};
     let bars = [

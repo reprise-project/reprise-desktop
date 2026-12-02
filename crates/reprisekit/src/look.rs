@@ -1064,7 +1064,7 @@ mod tests {
         };
         let mut tray = Canvas::new(16, 16);
         tray.fill_rect(Rect::new(2, 2, 12, 12), Color::rgb(200, 40, 40));
-        let tray = Arc::new(tray);
+        let tray: Arc<crate::icon::TrayIcon> = tray.into();
         let task = |t: &str| TaskEntry {
             title: t.into(),
             active: t == "Files",
@@ -1128,7 +1128,7 @@ mod tests {
             ("Show desktop lit", |st| st.show_desktop_hot = true),
             ("tray cell gone", |st| st.tray_icons[1] = None),
             ("tray cell drawn", |st| {
-                st.tray_icons[0] = Some(Arc::new(Canvas::new(16, 16)))
+                st.tray_icons[0] = Some(Canvas::new(16, 16).into())
             }),
             ("clock", |st| st.clock = "00:01".into()),
             ("keyboard on a button", |st| {
@@ -2040,7 +2040,7 @@ mod tests {
             for x in 3 * k..13 * k {
                 c.pixels[(3 * k * px + x) as usize] = rim;
             }
-            std::sync::Arc::new(c)
+            std::sync::Arc::new(c.into())
         };
         let mut got = Vec::new();
         for (mode, ink) in [

@@ -3,7 +3,7 @@
 
 use crate::access::accesskit::{Action, NodeId, Role};
 use crate::access::{self, Tree};
-use crate::icon::ICON_SIZE;
+use crate::icon::{ICON_SIZE, TrayIcon};
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::text::TextRenderer;
 use crate::theme::Theme;
@@ -79,7 +79,7 @@ pub fn draw(
     theme: &Theme,
     text: &TextRenderer,
     layout: &FlyoutLayout,
-    icons: &[Option<Canvas>],
+    icons: &[Option<TrayIcon>],
     link_hot: bool,
 ) -> Canvas {
     let panel = draw_panel(theme, text, layout, icons, link_hot);
@@ -90,7 +90,7 @@ fn draw_panel(
     theme: &Theme,
     text: &TextRenderer,
     layout: &FlyoutLayout,
-    icons: &[Option<Canvas>],
+    icons: &[Option<TrayIcon>],
     link_hot: bool,
 ) -> Canvas {
     let cs = &theme.colors;
@@ -113,7 +113,7 @@ fn draw_panel(
     for (r, icon) in layout.cells.iter().zip(icons) {
         if let Some(ic) = icon {
             let (x, y) = (r.x + (r.width - px) / 2, r.y + (r.height - px) / 2);
-            crate::taskbar::draw_bar_icon(&mut c, x, y, ic, ink);
+            crate::taskbar::draw_tray_icon(&mut c, x, y, ic, ink);
         }
     }
     if let (Some(l), Some(f)) = (layout.link, layout.frame) {
@@ -213,7 +213,7 @@ mod tests {
         let theme = Theme::default();
         let l = FlyoutLayout::compute(&theme, 1);
         let icon = Canvas::from_pixels(16, 16, vec![0xFFFF_0000; 256]);
-        let c = draw_panel(&theme, &text(), &l, &[Some(icon)], false);
+        let c = draw_panel(&theme, &text(), &l, &[Some(icon.into())], false);
         let cs = &theme.colors;
         assert_eq!(c.get(1, 1), cs.button_hilight.argb(), "raised edge");
         assert_eq!(c.get(3, 3), cs.menu.argb(), "panel");
@@ -243,7 +243,7 @@ mod tests {
     fn a_glass_icon_sits_centred_in_its_32_px_cell() {
         let theme = glass_theme();
         let l = FlyoutLayout::compute(&theme, 2);
-        let icon = || Some(Canvas::from_pixels(16, 16, vec![0xFFFF_0000; 256]));
+        let icon = || Some(Canvas::from_pixels(16, 16, vec![0xFFFF_0000; 256]).into());
         let c = draw_panel(&theme, &text(), &l, &[icon(), icon()], false);
         let window = theme.colors.window.argb();
         for x0 in [18, 50] {
@@ -257,18 +257,10 @@ mod tests {
     fn a_one_grey_icon_takes_the_panels_text_ink_and_a_colour_one_keeps_its_own() {
         crate::pins::fonts();
         let white = |px: u32| {
-            Some(Canvas::from_pixels(
-                px,
-                px,
-                vec![0xFFFF_FFFF; (px * px) as usize],
-            ))
+            Some(Canvas::from_pixels(px, px, vec![0xFFFF_FFFF; (px * px) as usize]).into())
         };
         let red = |px: u32| {
-            Some(Canvas::from_pixels(
-                px,
-                px,
-                vec![0xFFFF_0000; (px * px) as usize],
-            ))
+            Some(Canvas::from_pixels(px, px, vec![0xFFFF_0000; (px * px) as usize]).into())
         };
         let classic = Theme::default();
         let l = FlyoutLayout::compute(&classic, 2);

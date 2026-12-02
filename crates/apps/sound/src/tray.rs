@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use reprisekit::art::printbadge::{self, Badge};
 use reprisekit::pointer::DOUBLE_CLICK_SLOP;
-use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
 
@@ -74,8 +73,6 @@ pub type Level = Option<(f64, bool)>;
 
 /// The theme icon [`no_device_icon`] badges.
 pub const NO_DEVICE_BASE: &str = "audio-volume-muted";
-/// The px size of [`no_device_icon`], as the other tray items' pixmaps.
-pub const ICON_PX: i32 = 16;
 
 /// The one line the host shows when the pointer rests on the icon, also the item's name.
 pub fn tooltip_text(level: Level) -> String {
@@ -94,15 +91,13 @@ pub fn icon_name(level: Level) -> Option<&'static str> {
     level.map(|(volume, mute)| repriseaudio::icon_for(volume, mute))
 }
 
-/// `speaker` (the theme's [`NO_DEVICE_BASE`] at [`ICON_PX`], if it has one) with the error badge
-/// over its bottom right.
-pub fn no_device_icon(speaker: Option<Canvas>) -> Icon {
-    let base = speaker.unwrap_or_else(|| Canvas::new(ICON_PX as u32, ICON_PX as u32));
-    let c = printbadge::apply(&base, &[Badge::Error]);
-    Icon::Pixmap {
-        size: c.device_size().0 as i32,
-        argb: c.to_argb_be(),
-    }
+/// The theme's [`NO_DEVICE_BASE`] wearing the error badge, at the sizes a tray cell's badge takes
+/// (half the cell) for 16, 24, 32, 48 and 64 px cells.
+pub fn no_device_icon() -> Icon {
+    let badge = [8, 12, 16, 24, 32]
+        .map(|px| (px, printbadge::sized(Badge::Error, px).to_argb_be()))
+        .into();
+    Icon::Badged(Box::new(Icon::Name(NO_DEVICE_BASE.into())), badge)
 }
 
 /// Everything the item shows for an icon, tooltip, mute state and whether there is a device.
@@ -399,28 +394,18 @@ mod tests {
 
     #[test]
     fn the_no_device_picture_is_the_speaker_with_the_error_badge() {
-        let mut speaker = Canvas::new(16, 16);
-        speaker.fill_rect(speaker.bounds(), reprisekit::theme::Color::rgb(0, 0, 0xff));
-        let Icon::Pixmap { size, argb } = no_device_icon(Some(speaker)) else {
-            panic!("a pixmap");
+        let Icon::Badged(speaker, badge) = no_device_icon() else {
+            panic!("a badged icon");
         };
-        assert_eq!((size, argb.len()), (16, 16 * 16 * 4));
-        let px = |x: usize, y: usize| argb[(y * 16 + x) * 4..][..4].to_vec();
+        assert_eq!(*speaker, Icon::Name("audio-volume-muted".into()));
+        let sizes: Vec<_> = badge.iter().map(|(px, argb)| (*px, argb.len())).collect();
+        let want = [8, 12, 16, 24, 32].map(|px| (px, px as usize * px as usize * 4));
+        assert_eq!(sizes, want);
+        let (_, argb) = &badge[0];
         assert_eq!(
-            px(0, 0),
-            [0xff, 0, 0, 0xff],
-            "the speaker shows above the badge"
-        );
-        assert_eq!(
-            px(9, 9),
+            argb[(8 + 1) * 4..][..4],
             [0xff, 0xc8, 0, 0],
-            "the badge's red disc in the bottom right"
+            "the error badge's red disc"
         );
-
-        let Icon::Pixmap { size, argb } = no_device_icon(None) else {
-            panic!("a pixmap");
-        };
-        assert_eq!(size, 16, "the badge alone without a theme speaker");
-        assert_eq!(argb[..4], [0, 0, 0, 0]);
     }
 }

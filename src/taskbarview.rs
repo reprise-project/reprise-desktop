@@ -53,7 +53,11 @@ pub struct BarShared {
     owed: bool,
     /// The tray's own cells as last drawn, by cell and px: a redraw drawing one the same keeps it,
     /// so the bar sees no change.
-    pub(crate) builtin_icons: Vec<(crate::tray::builtin::Builtin, i32, Arc<Canvas>)>,
+    pub(crate) builtin_icons: Vec<(
+        crate::tray::builtin::Builtin,
+        i32,
+        Arc<reprisekit::icon::TrayIcon>,
+    )>,
 }
 
 impl BarShared {
