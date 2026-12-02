@@ -71,7 +71,7 @@ Screenshots save to the clipboard and optionally `Pictures/Screenshots` as PNG, 
 
 Click the saved screenshot notification to open it, or use Edit (Paint) and Show in Folder.
 
-Press `Ctrl+Shift+Alt+R` to start or stop recording the screen under the pointer, or press `V` in the `Shift+PrtSc` picker to record a region. Recordings save as MP4 (H.264, H.265 or AV1) in `Videos/Screencasts` ([configuration.md](configuration.md#recording)). Settings > Screen Capture configures formats, codecs, audio capture and microphone mixing (`[screenshot] record_microphone`).
+Press `Ctrl+Shift+Alt+R` or open Screen Recorder under Accessories in the Start menu's programs (Programs in Classic, All Programs in Blue, Glass and Onyx) to start or stop recording the screen under the pointer, or press `V` in the `Shift+PrtSc` picker to record a region. Recordings save as MP4 (H.264, H.265 or AV1) in `Videos/Screencasts` ([configuration.md](configuration.md#recording)). Settings > Screen Capture configures formats, codecs, audio capture and microphone mixing (`[screenshot] record_microphone`).
 
 Press `Super+Shift+C` for a colour-picker loupe (`Enter` or click copies `#rrggbb`).
 

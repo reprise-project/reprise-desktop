@@ -24,7 +24,7 @@ pub use io::{
 };
 pub(crate) use repriseconf::fields::text_to_list;
 pub use shortcuts::{
-    ACTIONS, ProgramShortcut, Row, Shortcut, action_text, check_keys, check_program_keys,
+    ACTIONS, ProgramShortcut, Row, Shortcut, action_text, and_list, check_keys, check_program_keys,
     chord_text, default_chord, forget, keys_for, program_text, row,
 };
 

@@ -140,6 +140,8 @@ pub enum TrayEvent {
     Restart,
     /// `org.reprise.Tray.EmptyRecycleBin`: the low disk space warning's button.
     EmptyRecycleBin,
+    /// `org.reprise.Tray.ToggleScreenRecording`: the Screen Recorder program.
+    ToggleScreenRecording,
     /// `org.reprise.Tray.ShowRun`, from the caller's pid: Task Manager's Create New Task over a
     /// Task Manager window of that pid, Run for any other caller.
     ShowRun(Option<i32>),
@@ -853,6 +855,10 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
         }
         TrayEvent::EmptyRecycleBin => {
             state.empty_bin();
+            false
+        }
+        TrayEvent::ToggleScreenRecording => {
+            state.toggle_screen_recording();
             false
         }
         TrayEvent::ShowRun(caller) => {

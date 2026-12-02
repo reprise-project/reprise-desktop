@@ -886,6 +886,17 @@ mod tests {
     }
 
     #[test]
+    fn record_finds_the_shortcuts_beside_screen_capture() {
+        for q in ["record", "screen recording", "record an area"] {
+            assert!(
+                matches!(Page::Shortcuts.find(q), Some(Hit::Keyword(_))),
+                "{q}"
+            );
+        }
+        assert!(Page::ScreenCapture.find("record").is_some());
+    }
+
+    #[test]
     fn power_names_power_options() {
         assert_eq!(Page::named("power"), None);
         assert_eq!(

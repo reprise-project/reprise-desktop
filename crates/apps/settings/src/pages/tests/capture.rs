@@ -329,3 +329,55 @@ fn the_screen_capture_page_pins_its_pixels_in_every_look() {
         &rows,
     );
 }
+
+#[test]
+fn the_record_note_names_the_record_keys_and_the_screen_recorder() {
+    let note = |s: &PropSheet| lines(s, Page::ScreenCapture, cap::RECORD_NOTE).join(" ");
+    let mut s = built();
+    assert_eq!(
+        note(&s),
+        "To record the screen, press Ctrl+Alt+Shift+R or open Screen Recorder under Accessories in \
+         the Start menu."
+    );
+    show_keys(&mut s, &[Shortcut::new("Super+r", "record-screen", "")]);
+    assert_eq!(
+        note(&s),
+        "To record the screen, press Super+R or open Screen Recorder under Accessories in the \
+         Start menu."
+    );
+    show_keys(&mut s, &[]);
+    assert_eq!(
+        note(&s),
+        "To record the screen, open Screen Recorder under Accessories in the Start menu."
+    );
+}
+
+#[test]
+fn a_resize_drops_the_record_note_with_the_foot_and_brings_it_back() {
+    let full = cap::page(&Settings::default(), Area::MIN);
+    let short = Area {
+        foot: 20,
+        ..Area::MIN
+    };
+    let short = cap::page(&Settings::default(), short);
+    let mut page = full.clone();
+    cap::follow_foot(&mut page, &short);
+    assert!(page.item(cap::RECORD_NOTE).is_none(), "a cut foot drops it");
+    cap::follow_foot(&mut page, &full);
+    assert!(page.item(cap::RECORD_NOTE).is_some(), "a whole foot has it");
+}
+
+#[test]
+fn two_record_keys_join_as_a_list_and_a_long_note_drops_to_the_short_one() {
+    let two = [
+        Shortcut::new("Ctrl+Shift+Alt+r", "record-screen", ""),
+        Shortcut::new("Super+Shift+r", "record-screen", ""),
+    ];
+    let lines = cap::record_note(&two);
+    assert!(lines.len() <= 2, "{lines:?}");
+    assert_eq!(
+        lines.join(" "),
+        "Ctrl+Alt+Shift+R and Super+Shift+R or Screen Recorder under Accessories records the \
+         screen."
+    );
+}

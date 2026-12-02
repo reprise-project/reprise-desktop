@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Screen Recorder
+Comment=Starts a recording of the screen into your Videos folder, or stops the one running.
+Exec=reprise-screenrecorder
+StartupNotify=false
+Icon=media-record
+Categories=Utility;
+Terminal=false

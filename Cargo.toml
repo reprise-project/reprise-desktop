@@ -45,6 +45,7 @@ members = [
     "crates/apps/paint",
     "crates/apps/calc",
     "crates/apps/charmap",
+    "crates/apps/screenrecorder",
     "crates/apps/taskmgr",
     "crates/apps/welcome",
     "crates/apps/import",

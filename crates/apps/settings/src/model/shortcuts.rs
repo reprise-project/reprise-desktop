@@ -130,6 +130,19 @@ pub fn keys_for(binds: &[Shortcut], action: &str) -> Option<String> {
     (!shown.is_empty()).then(|| shown.join(" or "))
 }
 
+/// `parts` as one list, "A", "A and B" or "A, B and C"; None for no parts.
+pub fn and_list(parts: &[String]) -> Option<String> {
+    match parts {
+        [] => None,
+        [one] => Some(one.clone()),
+        [init @ .., last] => Some(tr!(
+            "model-shortcuts-and",
+            init = init.join(", "),
+            last = last.as_str()
+        )),
+    }
+}
+
 /// `keys` as the page shows them ([`Chord::shown`]); keys that do not parse as written.
 pub fn chord_text(keys: &str) -> String {
     Chord::parse(keys).map_or_else(|| keys.to_string(), |c| c.shown())

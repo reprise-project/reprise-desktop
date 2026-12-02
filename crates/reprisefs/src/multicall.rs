@@ -8,7 +8,7 @@ use std::path::Path;
 
 pub const BINARY: &str = "reprise-apps";
 
-pub const PROGRAMS: [&str; 30] = [
+pub const PROGRAMS: [&str; 31] = [
     "reprise-about",
     "reprise-accounts",
     "reprise-bluetooth",
@@ -32,6 +32,7 @@ pub const PROGRAMS: [&str; 30] = [
     "reprise-power",
     "reprise-printers",
     "reprise-schedtasks",
+    "reprise-screenrecorder",
     "reprise-settings",
     "reprise-sound",
     "reprise-taskmgr",

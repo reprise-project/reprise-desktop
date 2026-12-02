@@ -1,4 +1,4 @@
-//! The compositor's own tray calls on the session bus: Customize..., Identify, screen saver Preview, Forget Positions, tablet pads, the programs that sent notifications, the window icon a sound program borrows, which windows stopped answering, reprise-power's critical battery turn-off, and Software Updates' Restart Now.
+//! The compositor's own tray calls on the session bus: Customize..., Identify, screen saver Preview, Forget Positions, tablet pads, the programs that sent notifications, the window icon a sound program borrows, which windows stopped answering, reprise-power's critical battery turn-off, Software Updates' Restart Now, and the Screen Recorder's start and stop.
 
 pub const NAME: &str = "org.reprise.Tray";
 pub const PATH: &str = "/org/reprise/Tray";
@@ -40,6 +40,21 @@ pub fn show_run() -> zbus::Result<()> {
 pub fn empty_recycle_bin() -> zbus::Result<()> {
     let conn = crate::session()?;
     crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "EmptyRecycleBin", &()))?;
+    Ok(())
+}
+
+/// Ask the compositor to start a recording of the screen under the pointer, or to stop the one
+/// running. Blocks for at most [`crate::METHOD_TIMEOUT`].
+pub fn toggle_screen_recording() -> zbus::Result<()> {
+    let conn = crate::session()?;
+    let call = conn.call_method(
+        Some(NAME),
+        PATH,
+        Some(INTERFACE),
+        "ToggleScreenRecording",
+        &(),
+    );
+    crate::wait(call)?;
     Ok(())
 }
 
