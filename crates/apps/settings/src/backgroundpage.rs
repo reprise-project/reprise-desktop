@@ -167,6 +167,48 @@ pub fn label(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// Each of `paths` as its list row names it, and the dimmed detail after the name: its
+/// [`label`], or its file name when another of `paths` has the same label (photo.jpg and
+/// photo.png), with its folder's name as the detail when another has the same file name too.
+fn row_labels(paths: &[PathBuf]) -> Vec<(String, String)> {
+    fn counts<'a>(
+        keys: impl Iterator<Item = &'a str>,
+    ) -> std::collections::HashMap<&'a str, usize> {
+        let mut count = std::collections::HashMap::new();
+        for k in keys {
+            *count.entry(k).or_default() += 1;
+        }
+        count
+    }
+    let labels: Vec<String> = paths.iter().map(|p| label(p)).collect();
+    let names: Vec<String> = (paths.iter())
+        .map(|p| {
+            p.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    let (by_label, by_name) = (
+        counts(labels.iter().map(String::as_str)),
+        counts(names.iter().map(String::as_str)),
+    );
+    let folder = |p: &Path| {
+        (p.parent().and_then(Path::file_name))
+            .map(|f| f.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    (labels.iter().zip(&names).zip(paths))
+        .map(
+            |((l, n), p)| match (by_label[l.as_str()] > 1, by_name[n.as_str()] > 1) {
+                (false, _) => (l.clone(), String::new()),
+                (true, false) => (n.clone(), String::new()),
+                (true, true) => (n.clone(), folder(p)),
+            },
+        )
+        .collect()
+}
+
 /// The page with an empty list and a black monitor; the host fills the
 /// list ([`fill`] or [`fill_folders`]) and the screen ([`show`]). The
 /// list takes the page's extra height; the controls under it in the
@@ -596,7 +638,7 @@ fn home_check() -> String {
 }
 
 /// Fill the list: "(None)", the [`builtins`] by [`builtin_label`], then
-/// each of `paths` by its [`label`], with `picked` (the config's value: a
+/// each of `paths` by its [`row_labels`] with its path as its tip, with `picked` (the config's value: a
 /// path, `~/` opening at home, a `reprise:` built-in, or empty for none)
 /// selected and scrolled into view. `icons` are the "(None)" row's and a
 /// picture row's; `thumbs` the built-ins', parallel to [`builtins`] (none
@@ -609,9 +651,10 @@ pub fn fill(
     thumbs: &[Option<Canvas>],
 ) {
     let built = builtins();
+    let (names, folders): (Vec<String>, Vec<String>) = row_labels(paths).into_iter().unzip();
     let rows: Vec<String> = std::iter::once(none_row_text().to_string())
         .chain(built.iter().map(|b| builtin_label(*b)))
-        .chain(paths.iter().map(|p| label(p)))
+        .chain(names)
         .collect();
     let at = match builtin(picked) {
         Some(b) => built.iter().position(|x| *x == b).map_or(0, |i| i + 1),
@@ -628,6 +671,10 @@ pub fn fill(
                 builtin_detail().to_string(),
                 built.len(),
             ))
+            .chain(folders)
+            .collect();
+        list.tips = std::iter::repeat_n(String::new(), 1 + built.len())
+            .chain(paths.iter().map(|p| p.display().to_string()))
             .collect();
         list.select(at, LIST_ROWS);
         *icons = std::iter::once(none)
@@ -1141,6 +1188,40 @@ mod tests {
         assert_eq!(selected(&f).map(row), Some(Row::Picture(1)));
         fill(&mut f, &paths, "", None, &[]);
         assert_eq!(selected(&f), Some(0), "no wallpaper is (None)");
+    }
+
+    #[test]
+    fn pictures_sharing_a_name_show_their_extensions_or_folders_and_every_picture_tips_its_path() {
+        let mut f = page(Area::MIN);
+        let paths = [
+            "/p/conv.jxl",
+            "/p/conv.png",
+            "/w/a/default.png",
+            "/x/b/default.png",
+            "/w/dunes.jpg",
+        ]
+        .map(PathBuf::from);
+        fill(&mut f, &paths, "", None, &[]);
+        let n = builtins().len();
+        match &f.item(WALLPAPER).unwrap().control {
+            Control::ListBox { list, .. } => {
+                assert_eq!(
+                    list.items[n + 1..],
+                    [
+                        "conv.jxl",
+                        "conv.png",
+                        "default.png",
+                        "default.png",
+                        "dunes"
+                    ]
+                );
+                assert_eq!(list.detail[n + 1..], ["", "", "a", "b", ""]);
+                assert_eq!(list.tips.len(), n + 6);
+                assert!(list.tips[..n + 1].iter().all(String::is_empty));
+                assert_eq!(list.tips[n + 1..], paths.map(|p| p.display().to_string()));
+            }
+            _ => panic!("the wallpaper list is a list box"),
+        }
     }
 
     #[test]

@@ -332,6 +332,37 @@ fn list_form() -> Form {
 }
 
 #[test]
+fn a_list_rows_own_tip_shows_whether_or_not_the_row_is_cut() {
+    let text = tr();
+    let theme = Theme::default();
+    let mut form = list_form();
+    if let Some(Control::ListBox { list, .. }) = form.item_mut("apps").map(|i| &mut i.control) {
+        list.tips = vec!["/usr/bin/firefox".into(), "/opt/firefox/firefox".into()];
+    }
+    let tip = |form: &Form| {
+        let mut c = Canvas::new(200, 100);
+        draw(&mut c, &text, &theme.paint(), form, false, PX);
+        c.take_tip().map(|t| t.text)
+    };
+    tip(&form);
+    form.motion(40, 18, None);
+    assert_eq!(tip(&form), None, "nothing before a blink");
+    form.tip_tick();
+    assert_eq!(
+        tip(&form).as_deref(),
+        Some("/usr/bin/firefox"),
+        "a row drawn whole"
+    );
+    form.motion(40, 36, None);
+    form.tip_tick();
+    assert_eq!(
+        tip(&form).as_deref(),
+        Some("/opt/firefox/firefox"),
+        "a cut row"
+    );
+}
+
+#[test]
 fn a_list_row_cut_short_tips_its_whole_text_after_a_blink() {
     let text = tr();
     let theme = Theme::default();

@@ -1245,6 +1245,9 @@ impl App for SettingsApp {
         let focused = main && self.take_pending_focus();
         self.prime_nav_icon(ctx);
         let mut reply = self.route(win, ev, ctx);
+        if main {
+            repriseapp::keys::note_tip(self.sheet.open().tip_waiting());
+        }
         reply.redraw |= moved || focused;
         if let Some((m, under)) = self.nav.asked.take() {
             reply = reply.and(self.open_nav_menu(m, under, ctx));

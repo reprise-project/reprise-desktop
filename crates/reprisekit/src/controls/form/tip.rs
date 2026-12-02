@@ -1,4 +1,5 @@
-//! The tip an ellipsized label, or a list box row cut short, shows of its whole text.
+//! The tip an ellipsized label, or a list box row cut short, shows of its whole text, and the tip
+//! a list box row has of its own.
 
 use super::item::Item;
 use super::layout::{check_box, check_label_rect, glyph_dy, radio_box, radio_label_rect};
@@ -77,10 +78,17 @@ impl Form {
     }
 
     fn tip_shown(&self) -> bool {
-        self.tip
-            .item
-            .is_some_and(|on| self.rendered.ellipsized.borrow().contains(&on))
-            && (1..=TIP_TICKS).contains(&self.tip.ticks)
+        self.tip.item.is_some_and(|on| {
+            self.row_tip(on).is_some() || self.rendered.ellipsized.borrow().contains(&on)
+        }) && (1..=TIP_TICKS).contains(&self.tip.ticks)
+    }
+
+    /// The tip list box row `on` has of its own ([`listbox::ListBox::tips`]).
+    fn row_tip(&self, (i, row): TipOn) -> Option<&String> {
+        match &self.items.get(i)?.control {
+            Control::ListBox { list, .. } => list.tips.get(row?).filter(|t| !t.is_empty()),
+            _ => None,
+        }
     }
 
     /// One caret blink went by: an ellipsized label the pointer rests on shows its whole text
@@ -127,12 +135,17 @@ impl Form {
         };
     }
 
-    /// The whole text of the ellipsized label whose tip is up ([`Form::tip_tick`]).
+    /// The whole text of the ellipsized label whose tip is up ([`Form::tip_tick`]), or the list
+    /// box row's own tip.
     pub fn label_tip(&self) -> Option<String> {
         if !self.tip_shown() {
             return None;
         }
-        let (i, row) = self.tip.item?;
+        let on = self.tip.item?;
+        if let Some(tip) = self.row_tip(on) {
+            return Some(tip.clone());
+        }
+        let (i, row) = on;
         match (&self.items.get(i)?.control, row) {
             (
                 Control::Label { text, .. }
