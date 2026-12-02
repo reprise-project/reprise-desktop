@@ -1,7 +1,8 @@
 //! logind's sessions over the system bus: [`list`] reads them, [`follow`] tells when they
 //! change, and [`terminate_session`], [`terminate_user`] and [`lock_session`] act on them,
-//! letting polkit ask for an administrator's password.
+//! letting polkit ask for an administrator's password, as [`stop_lingering`] does on a user.
 
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use zbus::proxy::MethodFlags;
@@ -14,6 +15,8 @@ const DEST: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
 const SESSION: &str = "org.freedesktop.login1.Session";
+/// logind's flags of lingering users, a file named after each.
+const LINGER_DIR: &str = "/var/lib/systemd/linger";
 const SESSIONS: &str = "/org/freedesktop/login1/session";
 /// polkit's action for ending another user's sessions.
 pub const MANAGE: &str = "org.freedesktop.login1.manage";
@@ -289,9 +292,38 @@ pub fn lock_session(id: &str) -> Result<(), Option<Told>> {
     act("LockSession", &(id,))
 }
 
+/// Turns lingering off for user `uid`, named `login`, when its flag is in [`LINGER_DIR`]; true
+/// when it was. logind no longer lists a lingering user whose sessions ended, so the file decides.
+pub fn stop_lingering(uid: u32, login: &str) -> Result<bool, Option<Told>> {
+    if !linger_flag(Path::new(LINGER_DIR), login).is_some_and(|f| f.exists()) {
+        return Ok(false);
+    }
+    act("SetUserLinger", &(uid, false, true)).map(|()| true)
+}
+
+/// Turns lingering back on for user `uid`, which [`stop_lingering`] turned off.
+pub fn resume_lingering(uid: u32) -> Result<(), Option<Told>> {
+    act("SetUserLinger", &(uid, true, true))
+}
+
+/// The flag file of user `login` in `dir`; None for a name that is no plain file name there.
+fn linger_flag(dir: &Path, login: &str) -> Option<PathBuf> {
+    let plain = !login.is_empty() && !login.starts_with('.') && !login.contains('/');
+    plain.then(|| dir.join(login))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_linger_flag_is_a_plain_file_in_the_folder() {
+        let dir = Path::new("/var/lib/systemd/linger");
+        assert_eq!(linger_flag(dir, "jo"), Some(dir.join("jo")));
+        for bad in ["", ".", "..", ".hidden", "a/b", "../etc"] {
+            assert_eq!(linger_flag(dir, bad), None, "{bad:?}");
+        }
+    }
     use zbus::{ObjectPath, OwnedVariant, Variant};
 
     fn props(pairs: Vec<(&str, Variant<'_>)>) -> Props {

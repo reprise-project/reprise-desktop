@@ -145,7 +145,7 @@ Updates every second (configurable under `View > Update Speed`, paused while min
 
 ## User Accounts
 
-Change your name, picture, password and `fprintd` fingerprints (`Fingerprints` tab). Admins can add or remove accounts and require a password change at next login. An account with a session open shows `Logged on` under its name. `Remove` on an account with any session left (a log on, or a lingering account's services and scheduled jobs) offers `Log Off` first, which ends all of them, then asks the usual Delete question ([security.md](security.md#programs-and-files)). Under `reprise-login`, the `Password` tab also sets your Remote Desktop password (`reprise-accounts --remote-password`, [remote-desktop.md](remote-desktop.md#remote-logins)).
+Change your name, picture, password and `fprintd` fingerprints (`Fingerprints` tab). Admins can add or remove accounts and require a password change at next login. An account with a session open shows `Logged on` under its name. `Remove` on an account with any session left (a log on, or a lingering account's services and scheduled jobs) offers `Log Off` first, which ends all of them, then asks the usual Delete question ([security.md](security.md#programs-and-files)). Deleting a lingering account turns its lingering off first, which asks for the password a second time. Under `reprise-login`, the `Password` tab also sets your Remote Desktop password (`reprise-accounts --remote-password`, [remote-desktop.md](remote-desktop.md#remote-logins)).
 
 ## Software Updates
 
