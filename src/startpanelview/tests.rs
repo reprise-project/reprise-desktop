@@ -1218,6 +1218,39 @@ fn the_blue_menu_hangs_all_programs_off_its_row_and_drops_it_on_another_row() {
 }
 
 #[test]
+fn in_blue_a_click_on_a_folder_the_hover_opened_keeps_it_open() {
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    h.state.app_index = vec![app("Notepad", "Utility"), app("Paint", "Graphics")];
+    let bar = h.state.bars[0].tree;
+    h.state.toggle_start(bar);
+    let row = h.state.start_spot_rect(Spot::AllPrograms).unwrap();
+    let (x, y) = (
+        f64::from(row.x + row.width / 2),
+        f64::from(row.y + row.height / 2),
+    );
+    h.pointer_to(x, y);
+    h.until("the hover opens All Programs", |s| !s.menus.is_empty());
+    // The All Programs row reopens its menu on a press; this half guards that path.
+    h.click(x, y);
+    assert_eq!(h.state.start_flyout(), Some(Spot::AllPrograms));
+    assert_eq!(h.state.menus.len(), 1, "All Programs stays open");
+
+    let m = &h.state.menus[0];
+    let r = m.layout.rows[0];
+    let (x, y) = (
+        f64::from(m.x + r.x + r.width / 2),
+        f64::from(m.y + r.y + r.height / 2),
+    );
+    h.pointer_to(x, y);
+    h.until("the hover opens the folder", |s| s.menus.len() == 2);
+    h.click(x, y);
+    assert_eq!(h.state.menus.len(), 2, "the folder stays open");
+    assert_eq!(h.state.menus[1].parent_row, Some(0));
+}
+
+#[test]
 fn a_reader_hears_the_all_programs_cascade_and_the_classic_start_menu_by_name() {
     use reprisekit::access::{ROOT, accesskit::Role};
     let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
