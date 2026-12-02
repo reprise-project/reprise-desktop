@@ -114,6 +114,19 @@ impl Explorer {
         self.address_placed = text.to_string();
     }
 
+    /// Whether the Address `bar` holds an edit since [`Explorer::reset_address`] last put the
+    /// place's text in it: a key, paste or drop (even one undone), another text (a row of the
+    /// drop list, which leaves no undo step), or a paste on its way.
+    pub(crate) fn address_edited(
+        &self,
+        bar: &reprisekit::controls::addressbar::AddressBar,
+    ) -> bool {
+        let edited = (bar.combo.edit.as_ref()).is_some_and(|e| e.can_undo() || e.can_redo());
+        edited
+            || bar.text() != self.address_placed
+            || self.paste_field == Some(PasteField::Address(self.address_resets))
+    }
+
     pub fn begin_rename(&mut self, ctx: &mut Ctx) -> Reply {
         if let Some(i) = self.sv.selection.single() {
             if let Some(v) = self.relabel_target(i) {

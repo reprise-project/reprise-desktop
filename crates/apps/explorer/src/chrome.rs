@@ -107,8 +107,8 @@ impl Explorer {
 
     /// The address drop's places: the shell tree, one row a place, the Desktop's places in the Folders tree's order with the drives under Computer.
     /// The field names `self.place`, which a window still reading its first folder already holds.
-    /// With `keep_typed` (the drives or shares changed under it), text typed into the field while
-    /// it has the keyboard stays.
+    /// With `keep_typed` (the drives or shares changed under it), an edit made while the field has
+    /// the keyboard stays ([`Explorer::address_edited`]).
     pub(crate) fn build_address(&mut self, ctx: &mut Ctx, keep_typed: bool) {
         let (rows, places) = self.address_rows(ctx);
         let go = self.go_icon(ctx);
@@ -122,7 +122,7 @@ impl Explorer {
             ctx.theme.text,
         );
         let text = self.place.address_in(&self.shares.shares);
-        let typed = old.text() != self.address_placed;
+        let typed = self.address_edited(&old);
         if keep_typed && typed && self.focus == crate::Focus::Address {
             (self.address.combo.edit, self.address.complete) = (old.combo.edit, old.complete);
             self.address.combo.icon = icon.clone();

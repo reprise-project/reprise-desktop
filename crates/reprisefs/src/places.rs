@@ -447,6 +447,17 @@ pub fn network_mounts(mounts: impl AsRef<[u8]>) -> HashSet<PathBuf> {
         .collect()
 }
 
+/// Whether `path`, with no link left in it, is a share's root in `mounts` (a `/proc/mounts`
+/// table): a network mount point, or a folder of gvfs's FUSE mount, which holds every share it
+/// mounted as one folder each.
+pub fn is_share_root(mounts: impl AsRef<[u8]>, path: &Path) -> bool {
+    mount_lines(mounts.as_ref()).any(|(device, mount, fs)| {
+        let mount = mount_path(mount);
+        (is_network(device, &fs) && mount == path)
+            || (fs == "fuse.gvfsd-fuse" && path.parent() == Some(&mount))
+    })
+}
+
 /// Each mount point in `mounts` with its file system type, in table order, unescaped.
 pub fn mount_table(mounts: &[u8]) -> Vec<(PathBuf, String)> {
     mount_lines(mounts)
@@ -1238,6 +1249,26 @@ https://dav.example.org/files /media/dav fuse rw 0 0
         assert!(remote.contains(Path::new("/run/media/u/My Share")));
         assert!(remote.contains(Path::new("/media/ssh")));
         assert!(!remote.contains(Path::new("/media/usb")));
+    }
+
+    #[test]
+    fn a_share_root_is_a_network_mount_point_or_a_gvfs_share_folder() {
+        let mounts = "\
+/dev/sda1 / ext4 rw 0 0
+server:/export /media/nas nfs4 rw 0 0
+gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
+";
+        let root = |p: &str| is_share_root(mounts, Path::new(p));
+        assert!(root("/media/nas"));
+        assert!(root(
+            "/run/user/1000/gvfs/smb-share:server=nas,share=public"
+        ));
+        assert!(!root("/media/nas/photos"), "a folder in a share");
+        assert!(!root(
+            "/run/user/1000/gvfs/smb-share:server=nas,share=public/photos"
+        ));
+        assert!(root("/run/user/1000/gvfs"), "every share at once");
+        assert!(!root("/home/u/nas"));
     }
 
     #[test]

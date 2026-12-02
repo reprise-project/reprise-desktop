@@ -495,10 +495,11 @@ pub fn file_facts(path: &Path) -> FileFacts {
     let allow_launching = !is_dir && can_allow_launching_at(path, &target);
     let paths = [path.to_path_buf()];
     let taken = |name: &std::ffi::OsStr| path.with_file_name(name).symlink_metadata().is_ok();
-    // A share's mount point would zip the whole share.
+    // A share's root would zip the whole share.
     let share = || {
         let mounts = std::fs::read("/proc/self/mounts").unwrap_or_default();
-        places::network_mounts(mounts).contains(path)
+        let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        places::is_share_root(mounts, &real)
     };
     let compress = (!(is_dir && share()))
         .then(|| {

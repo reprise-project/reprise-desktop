@@ -446,14 +446,56 @@ fn a_drive_mounting_keeps_the_text_typed_in_the_address() {
     );
 
     ex.run(Command::AddressFocus, &mut ctx);
-    ex.address.set_place("Old name", None);
-    ex.address_placed = "Old name".into();
+    ex.reset_address("Old name", None);
     ex.build_address(&mut ctx, true);
     assert_eq!(
         ex.address.text(),
         Place::Computer.address_in(&[]),
         "focused but not typed in, it follows the place"
     );
+}
+
+#[test]
+fn a_drive_mounting_keeps_an_address_edit_back_at_the_place_text_and_a_paste_on_its_way() {
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let place = ex.address.text().to_string();
+    ex.run(Command::AddressFocus, &mut ctx);
+    let edit = ex.address.combo.edit.as_mut().expect("the field edits");
+    edit.key(reprisekit::textedit::EditKey::Home { select: false });
+    edit.key(reprisekit::textedit::EditKey::Insert("x".into()));
+    edit.key(reprisekit::textedit::EditKey::Backspace { word: false });
+    assert_eq!(edit.text, place);
+    ex.build_address(&mut ctx, true);
+    let edit = ex.address.combo.edit.as_ref().unwrap();
+    assert_eq!(
+        (edit.text.as_str(), edit.selection()),
+        (place.as_str(), 0..0),
+        "the edit stays, its caret where it was"
+    );
+
+    ex.reset_address(&place, None);
+    ex.run(Command::AddressFocus, &mut ctx);
+    ex.ask_paste();
+    ex.build_address(&mut ctx, true);
+    let _ = ex.paste_text("/srv");
+    assert_eq!(ex.address.text(), "/srv", "the paste lands");
+}
+
+#[test]
+fn a_drive_mounting_keeps_a_row_stepped_to_in_the_address_list() {
+    use reprisekit::textedit::keysym;
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let place = ex.address.text().to_string();
+    ex.run(Command::AddressFocus, &mut ctx);
+    press(&mut ex, keysym::F4, &mut ctx);
+    assert!(ex.address.combo.open.is_some(), "F4 opens the list");
+    press(&mut ex, keysym::DOWN, &mut ctx);
+    let stepped = ex.address.text().to_string();
+    assert_ne!(stepped, place, "Down shows another row's place");
+    ex.build_address(&mut ctx, true);
+    assert_eq!(ex.address.text(), stepped);
 }
 
 /// The drive scan stats every mount on a listing thread: on a mount that does not answer the
