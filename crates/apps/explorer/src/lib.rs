@@ -627,6 +627,9 @@ pub struct Explorer {
     /// read is waited for ([`Explorer::list_wait`]).
     #[cfg(test)]
     pub(crate) held: Option<Arc<std::sync::RwLock<()>>>,
+    /// [`Explorer::held`] for the listing reads of the place shown ([`Explorer::spawn_listing`]).
+    #[cfg(test)]
+    pub(crate) held_listings: Option<Arc<std::sync::RwLock<()>>>,
     /// Image sizes by path, from the thumbnail worker or a header read
     /// ([`Explorer::read_dims`]). They survive a sort and a refresh and feed the
     /// Tiles detail line, the infotip and the Details pane.
@@ -955,6 +958,8 @@ impl Explorer {
             browse_left: Vec::new(),
             #[cfg(test)]
             held: None,
+            #[cfg(test)]
+            held_listings: None,
             image_dims: HashMap::new(),
             pictures: HashMap::new(),
             picture_folders: HashMap::new(),
@@ -1656,10 +1661,7 @@ impl Explorer {
         }
         let (job, again) = match joined {
             Some(r) => (r.job, true),
-            None => (
-                Job::spawn(Some(&ctx.wake), self.reader(key.0.clone(), ctx)),
-                false,
-            ),
+            None => (self.spawn_listing(key.0.clone(), ctx), false),
         };
         if !carried.is_empty() {
             self.reading = Some(Reading {
@@ -1706,7 +1708,7 @@ impl Explorer {
     /// an older read asked for.
     fn read_again(&mut self, ctx: &Ctx) {
         let place = self.place.clone();
-        let job = Job::spawn(Some(&ctx.wake), self.reader(place.clone(), ctx));
+        let job = self.spawn_listing(place.clone(), ctx);
         self.reading = Some(Reading {
             key: (place, self.folders.show_hidden, ctx.icons.scale()),
             job,
@@ -1714,6 +1716,20 @@ impl Explorer {
             after: Vec::new(),
             fresh: false,
         });
+    }
+
+    /// Starts the read of `place` on a listing thread that wakes the window once it answers.
+    /// While a test holds listings, it waits for the test's write lock to drop first.
+    fn spawn_listing(&self, place: Place, ctx: &Ctx) -> Job<Read> {
+        let read = self.reader(place, ctx);
+        #[cfg(test)]
+        if let Some(gate) = self.held_listings.clone() {
+            return Job::spawn(Some(&ctx.wake), move || {
+                drop(gate.read());
+                read()
+            });
+        }
+        Job::spawn(Some(&ctx.wake), read)
     }
 
     /// The read of `place` for a listing's thread.

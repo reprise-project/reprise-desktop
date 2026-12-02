@@ -110,7 +110,7 @@ impl Explorer {
     /// How long the loop waits on a listing: [`LIST_WAIT`], or not at all while a test holds reads.
     pub(crate) fn list_wait(&self) -> std::time::Duration {
         #[cfg(test)]
-        if self.held.is_some() {
+        if self.held.is_some() || self.held_listings.is_some() {
             return std::time::Duration::ZERO;
         }
         LIST_WAIT

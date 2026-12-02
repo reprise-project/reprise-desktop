@@ -357,7 +357,7 @@ fn new_folder_over_search_results_ends_the_search_and_renames_it_in_its_folder()
 }
 
 /// Results for "notes" in a fresh folder holding notes.txt and a New Folder, the window's
-/// listings then left for a wake to land.
+/// listings then held on the gate returned while the test write-locks it.
 fn notes_results_then_held_reads(
     ctx: &mut Ctx,
 ) -> (
@@ -372,20 +372,22 @@ fn notes_results_then_held_reads(
     ex.search_run = find_search;
     search_for(&mut ex, "notes", ctx);
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
-    ex.held = Some(gate.clone());
+    ex.held_listings = Some(gate.clone());
     (dir, ex, gate)
 }
 
 #[test]
 fn new_folder_over_search_results_waits_for_a_late_listing_of_its_folder() {
     let mut ctx = test_ctx();
-    let (dir, mut ex, _gate) = notes_results_then_held_reads(&mut ctx);
+    let (dir, mut ex, gate) = notes_results_then_held_reads(&mut ctx);
+    let closed = gate.write().expect("lock");
     ex.run(Command::NewFolder, &mut ctx);
     assert!(
         ex.reading.as_ref().is_some_and(|r| !r.after.is_empty()),
         "the New waits on the folder's read"
     );
-    ex.held = None;
+    drop(closed);
+    ex.held_listings = None;
     let made = dir.path().join("New Folder (2)");
     wake_until(&mut ex, &mut ctx, |ex| ex.sv.edit.is_some());
     assert!(made.is_dir());
@@ -401,7 +403,8 @@ fn new_folder_over_search_results_waits_for_a_late_listing_of_its_folder() {
 #[test]
 fn a_new_over_search_results_is_dropped_when_the_window_moves_on_before_its_listing() {
     let mut ctx = test_ctx();
-    let (dir, mut ex, _gate) = notes_results_then_held_reads(&mut ctx);
+    let (dir, mut ex, gate) = notes_results_then_held_reads(&mut ctx);
+    let closed = gate.write().expect("lock");
     let folder = ex.place.clone();
     let elsewhere = dir.path().join("sub");
     std::fs::create_dir(&elsewhere).expect("mkdir");
@@ -410,7 +413,8 @@ fn a_new_over_search_results_is_dropped_when_the_window_moves_on_before_its_list
         ex.reading.as_ref().is_some_and(|r| !r.after.is_empty()),
         "the New waits on the folder's read"
     );
-    ex.held = None;
+    drop(closed);
+    ex.held_listings = None;
     ex.run(Command::GoTo(Place::Folder(elsewhere)), &mut ctx);
     ex.run(Command::GoTo(folder.clone()), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
@@ -432,7 +436,8 @@ fn a_new_over_search_results_is_dropped_when_the_window_moves_on_before_its_list
 #[test]
 fn a_new_waiting_on_a_listing_is_deferred_by_relists_at_most_once() {
     let mut ctx = test_ctx();
-    let (dir, mut ex, _gate) = notes_results_then_held_reads(&mut ctx);
+    let (dir, mut ex, gate) = notes_results_then_held_reads(&mut ctx);
+    let closed = gate.write().expect("lock");
     ex.run(Command::NewFolder, &mut ctx);
     ex.run(Command::NewFolder, &mut ctx);
     assert_eq!(
@@ -440,7 +445,8 @@ fn a_new_waiting_on_a_listing_is_deferred_by_relists_at_most_once() {
         Some(1),
         "a second press while the first waits makes nothing over the results shown"
     );
-    ex.held = None;
+    drop(closed);
+    ex.held_listings = None;
     let made = dir.path().join("New Folder (2)");
     // Each relist joins the read under way before it lands.
     for _ in 0..2 {
