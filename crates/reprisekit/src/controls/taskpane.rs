@@ -116,6 +116,8 @@ pub struct Layout {
     pub icon: i32,
     pub headers: Vec<Rect>,
     pub rows: Vec<Vec<Rect>>,
+    /// What a click on each row takes: its icon and its text's widest line, not the blank row after them.
+    pub targets: Vec<Vec<Rect>>,
     pub link_lines: Vec<Vec<Vec<String>>>,
     pub lines: Vec<Vec<(String, bool)>>,
     pub bodies: Vec<Rect>,
@@ -226,6 +228,7 @@ fn lay_in(
             lay.headers.push(Rect::new(sect_x, y, sect_w, 0));
             lay.bodies.push(Rect::new(sect_x, y, sect_w, 0));
             lay.rows.push(Vec::new());
+            lay.targets.push(Vec::new());
             lay.link_lines.push(Vec::new());
             lay.lines.push(Vec::new());
             y += GAP;
@@ -236,12 +239,14 @@ fn lay_in(
         if !s.open {
             lay.bodies.push(Rect::new(sect_x, y, sect_w, 0));
             lay.rows.push(Vec::new());
+            lay.targets.push(Vec::new());
             lay.link_lines.push(Vec::new());
             lay.lines.push(Vec::new());
             y += GAP;
             continue;
         }
         let mut rows = Vec::new();
+        let mut targets = Vec::new();
         let mut row_lines = Vec::new();
         let mut body_lines = Vec::new();
         let body_h = match &s.body {
@@ -250,7 +255,11 @@ fn lay_in(
                 for row in links {
                     let wrapped = wrap(text, &row.text, text_w, px);
                     let h = (wrapped.len().max(1) as i32 * tm.line).max(icon) + ROW_PAD;
-                    rows.push(Rect::new(sect_x + TEXT_INSET, ry, sect_w - TEXT_INSET, h));
+                    let row_r = Rect::new(sect_x + TEXT_INSET, ry, sect_w - TEXT_INSET, h);
+                    let ink = wrapped.iter().map(|l| text.measure(l, false, px)).max();
+                    let reach = text_x - row_r.x + ink.unwrap_or(0);
+                    targets.push(Rect::new(row_r.x, ry, reach.min(row_r.width), h));
+                    rows.push(row_r);
                     row_lines.push(wrapped);
                     ry += h;
                 }
@@ -264,6 +273,7 @@ fn lay_in(
         };
         lay.bodies.push(Rect::new(sect_x, y, sect_w, body_h));
         lay.rows.push(rows);
+        lay.targets.push(targets);
         lay.link_lines.push(row_lines);
         lay.lines.push(body_lines);
         y += body_h + GAP;
@@ -299,12 +309,12 @@ pub fn hit(tp: &TaskPane, lay: &Layout, x: i32, y: i32) -> Hit {
             return Hit::Header(i);
         }
     }
-    for (i, rows) in lay.rows.iter().enumerate() {
+    for (i, targets) in lay.targets.iter().enumerate() {
         if !tp.sections.get(i).is_some_and(|s| s.open) {
             continue;
         }
-        for (j, row) in rows.iter().enumerate() {
-            if row.contains(x, y) {
+        for (j, target) in targets.iter().enumerate() {
+            if target.contains(x, y) {
                 return Hit::Row(i, j);
             }
         }
@@ -1145,6 +1155,22 @@ mod tests {
         assert_eq!(tp.click(h), Event::None);
         assert_eq!(hit(&tp, &lay, 100, BODY0_BORDER + 6), Hit::Nothing);
         assert_eq!(hit(&tp, &lay, 100, PANE.y + 2), Hit::Nothing);
+    }
+
+    #[test]
+    fn a_link_takes_clicks_on_its_icon_and_text_but_not_the_blank_row_after() {
+        let (theme, text) = renderer();
+        let tp = pane();
+        let px = theme.fonts.size_px;
+        let lay = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
+        let y = ROW_TOPS[0] + 4;
+        let ink_end = LINK_INK_X + text.measure("Make a new folder", false, px);
+        assert_eq!(hit(&tp, &lay, ICON_X + 2, y), Hit::Row(0, 0));
+        assert_eq!(hit(&tp, &lay, ink_end - 3, y), Hit::Row(0, 0));
+        assert_eq!(hit(&tp, &lay, ink_end + 2, y), Hit::Nothing);
+        assert_eq!(hit(&tp, &lay, SECTION_R - 20, y), Hit::Nothing);
+        let second_line = ROW_TOPS[1] + lay.line_h + 4;
+        assert_eq!(hit(&tp, &lay, LINK_INK_X + 2, second_line), Hit::Row(0, 1));
     }
 
     #[test]
