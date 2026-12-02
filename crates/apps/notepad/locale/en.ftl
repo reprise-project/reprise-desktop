@@ -59,6 +59,7 @@ title-save-as = Save As
 go-to-line-number = &Line Number:
 go-to-past-end = The line number is beyond the total number of lines.
 go-to-not-a-line = Type a line number of 1 or more.
+font-size-range = Type a whole number of points from 1 to { NUMBER($max, useGrouping: "false") }.
 open-button = Open
 save-button = Save
 encoding-label = &Encoding:

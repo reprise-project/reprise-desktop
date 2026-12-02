@@ -47,6 +47,15 @@ impl Form {
         }
     }
 
+    /// Focus item `i` as Tab or an access key does: an edit arriving selects all of its text,
+    /// so typing replaces it.
+    pub(super) fn focus_by_key(&mut self, i: usize) {
+        self.set_focus(Some(i));
+        if let Some(Control::Edit { edit, .. }) = self.items.get_mut(i).map(|it| &mut it.control) {
+            edit.select_all();
+        }
+    }
+
     fn updown_at(&mut self, i: Option<usize>) -> Option<&mut UpDown> {
         match &mut self.items.get_mut(i?)?.control {
             Control::UpDown(u) => Some(u),
@@ -116,7 +125,7 @@ impl Form {
                 (start + k) % n
             };
             if self.tab_stop(i) {
-                self.set_focus(Some(i));
+                self.focus_by_key(i);
                 return Event::Redraw;
             }
         }
@@ -136,7 +145,7 @@ impl Form {
         };
         match next {
             Some(i) => {
-                self.set_focus(Some(i));
+                self.focus_by_key(i);
                 true
             }
             None => false,
@@ -151,14 +160,17 @@ impl Form {
         } else {
             (0..n).find(|&i| self.tab_stop(i))
         };
-        self.set_focus(found);
+        match found {
+            Some(i) => self.focus_by_key(i),
+            None => self.set_focus(None),
+        }
         found.is_some()
     }
 
     pub(super) fn focus_after(&mut self, i: usize) -> Event {
         for j in i + 1..self.items.len() {
             if self.tab_stop(j) {
-                self.set_focus(Some(j));
+                self.focus_by_key(j);
                 return Event::Redraw;
             }
         }

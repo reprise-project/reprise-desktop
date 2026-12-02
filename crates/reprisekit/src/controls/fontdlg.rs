@@ -231,17 +231,25 @@ pub fn follow(f: &mut Form, ev: &form::Event) {
 pub fn pick(f: &Form) -> Option<Pick> {
     let family = row_text(f, FAMILY_LIST)?;
     let style = selected(f, STYLE_LIST).map_or(Style::Regular, |i| Style::ALL[i]);
-    let size = f
-        .edit_text(SIZE)
-        .trim()
-        .parse::<u32>()
-        .ok()
-        .filter(|s| (1..=MAX_PT).contains(s))?;
+    let size = size(f)?;
     Some(Pick {
         family,
         style,
         size,
     })
+}
+
+/// The size field's whole number of points, None when it is not one in `1..=MAX_PT`.
+pub fn size(f: &Form) -> Option<u32> {
+    let typed = f.edit_text(SIZE).trim().parse::<u32>().ok();
+    typed.filter(|s| (1..=MAX_PT).contains(s))
+}
+
+/// Puts the keyboard back in the size field with its text selected, after the host said why
+/// [`size`] refused it.
+pub fn retype_size(f: &mut Form) {
+    f.focus_id(SIZE);
+    f.select_edit_text(SIZE);
 }
 
 /// The sample's renderer and its size in device pixels; `text` is already the italic face for

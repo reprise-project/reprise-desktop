@@ -123,6 +123,28 @@ fn an_access_key_skips_a_focused_edit() {
 }
 
 #[test]
+fn tab_or_an_access_key_into_a_field_selects_its_text_so_typing_replaces_it() {
+    let mut f = edit_form();
+    f.key(Key::Char('x'));
+    f.key(Key::Char('y'));
+    f.key(Key::Tab { back: false });
+    assert_eq!(f.focus, f.index_of("ok"));
+    f.key(Key::Tab { back: false });
+    assert_eq!(f.focus, f.index_of("find"));
+    let all =
+        |f: &Form| matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.all_selected());
+    assert!(all(&f), "Tab selects all of \"xy\"");
+    f.key(Key::Char('1'));
+    assert_eq!(f.edit_text("find"), "1");
+    f.key(Key::Tab { back: false });
+    assert_eq!(f.key(Key::Access('n')), Event::Redraw);
+    assert_eq!(f.focus, f.index_of("find"));
+    assert!(all(&f), "Alt+N through the label selects all of \"1\"");
+    f.key(Key::Char('2'));
+    assert_eq!(f.edit_text("find"), "2");
+}
+
+#[test]
 fn edit_keys_reach_the_field_and_dialog_keys_still_do_not() {
     let mut f = edit_form();
     f.key(Key::Char('a'));
