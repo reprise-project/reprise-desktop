@@ -760,16 +760,20 @@ impl FileDlg {
             None => {
                 // Folder mode starts with nothing selected, so Accept picks the
                 // folder just opened rather than its first subfolder.
+                let named = self.named_file();
                 self.shell.selection.set_only(
                     if self.shell.entries.is_empty() || self.fields.mode == DlgMode::Folder {
                         None
                     } else {
-                        Some(0)
+                        Some(named.unwrap_or(0))
                     },
                 );
                 self.shell.edit = None;
                 self.shell.left = 0;
                 self.shell.top = 0;
+                if let Some(i) = named {
+                    self.scroll_to(i);
+                }
                 // Open names the file it lights, unless a name was typed to carry along.
                 let lit = (self.shell.selection.focus).and_then(|i| self.shell.entries.get(i));
                 let lit_file = lit.is_some_and(|e| !e.is_dir);
@@ -804,15 +808,28 @@ impl FileDlg {
             return false;
         }
         self.focus = Focus::Shell;
-        let cm = self.drawn.0.get();
-        let lay = self.shell_layout(Rect::new(0, 0, self.size.0, self.size.1), &cm);
         if let Some(i) = self.shell.selection.focus {
-            shellview::ensure_visible(&mut self.shell, i, &lay);
+            self.scroll_to(i);
         }
         if rename {
             self.begin_rename();
         }
         true
+    }
+
+    fn scroll_to(&mut self, i: usize) {
+        let cm = self.drawn.0.get();
+        let lay = self.shell_layout(Rect::new(0, 0, self.size.0, self.size.1), &cm);
+        shellview::ensure_visible(&mut self.shell, i, &lay);
+    }
+
+    /// The listed file File name names, outside Folder mode.
+    fn named_file(&self) -> Option<usize> {
+        if self.fields.mode == DlgMode::Folder {
+            return None;
+        }
+        let name = self.filename.text.as_str();
+        (self.shell.entries.iter()).position(|e| !e.is_dir && e.name == name)
     }
 
     /// Opens the rename box on `name` again holding `typed`, all of it selected: the host could
@@ -1404,7 +1421,9 @@ impl FileDlg {
         self.lookin.items.get(self.lookin.selected)?.icon.as_ref()
     }
 
-    /// Sets File name; in a Save dialog, Files of type moves to the row its extension names.
+    /// Sets File name, selecting and scrolling to the listed file it names, else the first row
+    /// (outside Folder mode); in a Save dialog, Files of type moves to the row its extension
+    /// names.
     pub fn set_file_name(&mut self, name: &str) {
         self.filename.set_selected(name);
         self.typed = name.to_string();
@@ -1413,6 +1432,12 @@ impl FileDlg {
             self.type_follows_name();
         }
         self.name_seen = self.filename.text.clone();
+        if self.fields.mode == DlgMode::Folder || self.shell.entries.is_empty() {
+            return;
+        }
+        let i = self.named_file().unwrap_or(0);
+        self.shell.selection.set_only(Some(i));
+        self.scroll_to(i);
     }
 
     /// Save, after an event: Files of type moved, and File name follows it; or File name changed,
