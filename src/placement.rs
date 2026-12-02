@@ -472,6 +472,12 @@ impl State {
                 picked: false,
             });
         }
+        self.frame_here(w)
+    }
+
+    /// Where `w` is now, as [`State::frame_of`] reads it with no layout change to undo.
+    fn frame_here(&self, w: WindowId) -> Option<Remembered> {
+        let win = self.win(w)?;
         let normal = win.normal_frame();
         let (cx, cy) = (normal.x + normal.width / 2, normal.y + normal.height / 2);
         let out = self.output_at(cx as f64, cy as f64)?;
@@ -518,7 +524,7 @@ impl State {
         let rule = match state {
             OpenHereState::On => None,
             OpenHereState::Off => {
-                let Some(at) = self.frame_of(w) else {
+                let Some(at) = self.frame_here(w) else {
                     return;
                 };
                 let (on_top, sticky) = (

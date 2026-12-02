@@ -24,7 +24,7 @@ struct Plan {
     /// The user's place, translated; for a lodged frame, centred on the output it is lodged on.
     base: (i32, i32),
     lodged: bool,
-    /// It starts from the spot an earlier pass gave it, or spacing moved it: it keeps that spot.
+    /// It starts from the spot an earlier pass gave it, or it was displaced: it keeps that spot.
     spot: bool,
     /// It lands off where it started, so it is spaced from other windows along these axes.
     displaced: Option<(bool, bool)>,
@@ -56,6 +56,12 @@ impl Window {
             true => r,
             false => Rect::new(r.x, r.y, normal.width, normal.height),
         }
+    }
+
+    /// The user's hand let go without [`State::user_placed`]: a way a change met under it goes,
+    /// so the window stays where the hand left it.
+    pub(crate) fn drop_spanned_way(&mut self) {
+        self.way = self.way.take().filter(|k| !k.spanned);
     }
 
     /// The way of the frame its normal state has, when a layout change keeps it from there and
@@ -300,7 +306,7 @@ impl State {
         let step = self.config.theme.metrics.cascade_step;
         let buttons = |r| self.buttons(win, r);
         let spot = way::spaced(plan.frame, axes, &plan.bounds, step, held, buttons);
-        plan.spot |= spot != plan.frame;
+        plan.spot = true;
         plan.frame = spot;
     }
 
@@ -441,6 +447,14 @@ impl State {
             self.move_to(w, origin.0, origin.1);
         }
         asked
+    }
+
+    /// One window placed outside a pass: spaced clear of the others' caption buttons, then
+    /// [`State::apply_now`].
+    fn place_now(&mut self, w: WindowId, way: Way, mut plan: Plan) {
+        let held = self.held_buttons(&[w]);
+        self.space(w, &mut plan, &held);
+        self.apply_now(w, way, &plan);
     }
 
     /// [`State::apply`] outside a pass: the move, the bounds and any ask go in one configure.
@@ -648,12 +662,9 @@ impl State {
             way.cut = own.0 < way.client.0 || own.1 < way.client.1;
         }
         let pointer = self.lodge_on_unless_locked(&now);
-        let Some(mut plan) = self.plan(w, &mut way, &now, &pointer, GROWTH_CUTS) else {
-            return;
-        };
-        let held = self.held_buttons(&[w]);
-        self.space(w, &mut plan, &held);
-        self.apply_now(w, way, &plan);
+        if let Some(plan) = self.plan(w, &mut way, &now, &pointer, GROWTH_CUTS) {
+            self.place_now(w, way, plan);
+        }
     }
 
     /// The user ended a move or size of `w`: a press that moved nothing keeps the way, a move drops
@@ -676,7 +687,7 @@ impl State {
                 return;
             }
             if let Some(plan) = self.plan(w, &mut old, &now, &pointer, LAYOUT_CUTS) {
-                self.apply_now(w, old, &plan);
+                self.place_now(w, old, plan);
             }
             return;
         }
@@ -707,7 +718,7 @@ impl State {
         // The layout changed under the user's hand: the frame takes the room it has now.
         way.under = None;
         if let Some(plan) = self.plan(w, &mut way, &now, &pointer, LAYOUT_CUTS) {
-            self.apply_now(w, way, &plan);
+            self.place_now(w, way, plan);
         }
     }
 

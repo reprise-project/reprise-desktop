@@ -185,6 +185,9 @@ impl State {
         if let Interaction::Move { window, .. } = self.interaction
             && self.finish_tab_drop(window)
         {
+            if let Some(win) = self.win_mut(window) {
+                win.drop_spanned_way();
+            }
             self.wm.snap.end_move();
             self.hide_snap_outline();
             crate::snapbarview::end(self);

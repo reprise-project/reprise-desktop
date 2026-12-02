@@ -838,6 +838,7 @@ impl State {
         if let Some(win) = self.win_mut(w) {
             win.pressed = None;
             win.resize_anchor = None;
+            win.drop_spanned_way();
         }
         crate::input::caption_cancelled(&mut self.caption_clicks, w);
     }

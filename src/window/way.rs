@@ -13,8 +13,8 @@
 //!   cuts it to the room, and gives the size back once there is room, at the text size it was
 //!   taken at. A window displaced onto a spot another's caption buttons hold steps a cascade step
 //!   at a time until they are clear, moved whole and never cut ([`spaced`]).
-//! - A frame lodged or stepped clear keeps that spot while its room and its size stay, so a pass
-//!   over an unchanged layout leaves every window as it is.
+//! - A frame lodged, held against an edge or stepped clear keeps that spot while its room and its
+//!   size stay, so a pass over an unchanged layout leaves every window as it is.
 //!
 //! Restore rects (`saved`, `saved_fullscreen`, `snapped`) follow the same rule without spacing.
 //! The way goes once the window is back at the user's place and size, or the user moves or
@@ -62,8 +62,8 @@ pub struct Way {
     /// The work area and the frame chrome (frame size less client size) it was last laid out
     /// under; a pass cuts or regrows it only when these changed.
     pub under: Option<(Rect, (i32, i32))>,
-    /// The origin a pass gave it lodged, or stepped clear of another window: later passes start
-    /// there while `under` stays.
+    /// The origin a pass gave it off the user's place (lodged, held against an edge, stepped
+    /// clear): later passes keep it while `under` stays and the frame keeps `put`'s size.
     pub spot: Option<(i32, i32)>,
     /// A pass asked it for a client size smaller than `client`.
     pub cut: bool,
