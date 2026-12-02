@@ -273,7 +273,7 @@ impl State {
         if let Some(surface) = h.surface {
             return Hit::Surface {
                 surface,
-                origin: pos - h.local,
+                origin: h.origin,
                 window,
             };
         }

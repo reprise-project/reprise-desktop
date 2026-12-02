@@ -1227,6 +1227,7 @@ fn pointer_lands_on_drawn_pixels(
             let s = surfaces.iter().find(|s| Id::from(**s) == id)?;
             Some(((*s).clone(), (k - loc.x, j - loc.y)))
         });
+        // A pixel the root's layout box adds past its buffer reports the column or row past it.
         let drawn = drawn.or_else(|| {
             let past = (k - root_geo.loc.x, j - root_geo.loc.y);
             root_pixels
@@ -1336,7 +1337,7 @@ fn a_surface_across_two_outputs_takes_points_by_each_output_s_own_pixels() {
 }
 
 #[test]
-fn a_surface_takes_the_pixels_of_its_layout_box_past_what_it_draws_with_the_point_inside_it() {
+fn a_surface_takes_the_pixels_of_its_layout_box_past_what_it_draws_from_its_device_origin() {
     let mut w = World::new();
     let (_, surface) = w.sized((41, 31), None);
     let left = w.left.clone();
@@ -1363,10 +1364,11 @@ fn a_surface_takes_the_pixels_of_its_layout_box_past_what_it_draws_with_the_poin
     let at = |k: i32| pt((f64::from(k) + 0.9) / 1.25, 10.0);
     let hit = scene.node_at(root, at(57)).unwrap();
     assert_eq!(hit.surface, Some(surface));
-    assert!(
-        hit.local.x < 41.0,
-        "the point stays inside: {:?}",
-        hit.local
+    assert_eq!(hit.origin.x, 6.0 / 1.25, "counted from device column 6");
+    assert_eq!(
+        (hit.local.x * 1.25).floor(),
+        51.0,
+        "the column just past the 51 the buffer draws"
     );
     assert_eq!(scene.node_at(root, at(58)), None, "past the layout box");
 }
@@ -1391,4 +1393,73 @@ fn a_surface_that_takes_the_point_keeps_it_from_a_subsurface_below() {
     );
     let hit = scene.node_at(root, pt(20.0, 18.0)).unwrap();
     assert_eq!(hit.surface, Some(parent), "the parent is drawn over it");
+}
+
+#[test]
+fn a_subsurface_rounding_onto_an_output_its_box_misses_is_neither_drawn_nor_hit_there() {
+    let mut w = World::new();
+    let (parent_c, parent) = w.sized((20, 10), None);
+    let (_, child) = w.sized((9, 9), Some((&parent_c, (11, 0), false)));
+    let right = w.right.clone();
+    let fractional = smithay::output::Scale::Fractional(1.5);
+    right.change_current_state(None, None, Some(fractional), None);
+    let mut scene = Scene::<DummyRenderer>::new();
+    scene.add_output(&w.left);
+    scene.add_output(&right);
+    let root = scene.root();
+    let backdrop = scene.rect_create(root, (4000, 4000), [0.0, 0.0, 0.0, 1.0]);
+    let r = View::of(&right).unwrap();
+    let s = scene.surface_create(root, parent.clone());
+    scene.set_position(s, r.area.loc.x - 20, 3);
+    assert_eq!(
+        (-30 + (11.0f64 * 1.5).round() as i32) + (9.0f64 * 1.5).round() as i32,
+        1,
+        "on the right output's grid the child ends at device column 1"
+    );
+    let elements = scene.render_elements(&mut DummyRenderer, &r);
+    assert!(
+        !(elements.iter()).any(|e| e.id() == &Id::from(&child)),
+        "the right output culls the child by its logical box"
+    );
+    let hit = scene.node_at(root, pt(f64::from(r.area.loc.x) + 0.3, 5.0));
+    assert_eq!(
+        hit.map(|h| h.node),
+        Some(backdrop.node()),
+        "device column 0, which draws no child, hits what is drawn there"
+    );
+}
+
+#[test]
+fn a_clip_flush_with_a_surface_crops_the_pixel_it_draws_past_the_clip() {
+    let mut w = World::new();
+    let (_, surface) = w.sized((41, 31), None);
+    let left = w.left.clone();
+    let fractional = smithay::output::Scale::Fractional(1.5);
+    left.change_current_state(None, None, Some(fractional), None);
+    let mut scene = Scene::<DummyRenderer>::new();
+    scene.add_output(&left);
+    let root = scene.root();
+    let backdrop = scene.rect_create(root, (400, 400), [0.0, 0.0, 0.0, 1.0]);
+    let t = scene.tree_create(root);
+    scene.set_position(t, 11, 3);
+    scene.set_clip(t, Some(Rectangle::new((0, 0).into(), (41, 31).into())));
+    scene.surface_create(t, surface.clone());
+    let view = View::of(&left).unwrap();
+    let clip = view.pixels(Rectangle::new((11, 3).into(), (41, 31).into()));
+    assert_eq!(
+        (clip.loc.x, clip.size.w),
+        (17, 61),
+        "the clip covers device columns 17 to 77"
+    );
+    assert_eq!(
+        geometry_of(&scene, &view, &surface),
+        clip,
+        "the 62 columns the surface draws are cropped to the clip"
+    );
+    let hit = scene.node_at(root, pt(78.5 / 1.5, 10.0));
+    assert_eq!(
+        hit.map(|h| h.node),
+        Some(backdrop.node()),
+        "column 78 is past the clip"
+    );
 }

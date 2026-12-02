@@ -7,7 +7,7 @@ use smithay::{
     backend::{input::InputTime, renderer::utils::with_renderer_surface_state},
     input::pointer::{PointerHandle, RelativeMotionEvent},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Point, Rectangle},
+    utils::{Logical, Point, Rectangle, Size},
     wayland::{
         compositor::{RectangleKind, get_parent},
         pointer_constraints::{
@@ -98,12 +98,14 @@ impl State {
             Held::Locked => None,
             Held::Confined(rects) => {
                 // Read outside the constraint's closure: it holds the surface's state lock, which
-                // `surface_rect` takes too.
-                let rects = rects.unwrap_or_else(|| surface_rect(surface));
+                // `surface_size` takes too.
+                let size = surface_size(surface);
+                let rects =
+                    rects.unwrap_or_else(|| vec![(RectangleKind::Add, Rectangle::from_size(size))]);
                 let Some(origin) = self.focus_origin(surface) else {
                     return Some(pos + delta);
                 };
-                let from = pos - origin;
+                let from = last_cell(pos - origin, size);
                 let mut to = confine(&rects, from, pos + delta - origin);
                 // The pixels the surface takes can end short of its last logical column or row.
                 if let Some(b) = self.scene.surface_box(surface, pos) {
@@ -150,7 +152,7 @@ impl State {
         if root_of(&surface) != root_of(&keyboard) {
             return None;
         }
-        let at = (self.pointer_location() - origin).to_i32_floor();
+        let at = last_cell(self.pointer_location() - origin, surface_size(&surface)).to_i32_floor();
         with_pointer_constraint(&surface, &pointer, |c| {
             c.is_some_and(|c| c.region().is_none_or(|r| r.contains(at)))
         })
@@ -224,11 +226,17 @@ pub(crate) fn root_of(surface: &WlSurface) -> WlSurface {
     root
 }
 
-fn surface_rect(surface: &WlSurface) -> Vec<(RectangleKind, Rectangle<i32, Logical>)> {
-    let size = with_renderer_surface_state(surface, |s| s.surface_size())
+fn surface_size(surface: &WlSurface) -> Size<i32, Logical> {
+    with_renderer_surface_state(surface, |s| s.surface_size())
         .flatten()
-        .unwrap_or_default();
-    vec![(RectangleKind::Add, Rectangle::from_size(size))]
+        .unwrap_or_default()
+}
+
+/// `p`, surface-local, kept on the surface's last column and row: the pixel a surface's layout box
+/// adds past what it draws reports a point just past its size (see `reprisescene`'s grid).
+fn last_cell(p: Point<f64, Logical>, size: Size<i32, Logical>) -> Point<f64, Logical> {
+    let inside = |p: f64, len: i32| p.min(f64::from(len) - 1.0 / 256.0);
+    Point::from((inside(p.x, size.w), inside(p.y, size.h)))
 }
 
 pub(crate) fn inside(
