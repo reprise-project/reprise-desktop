@@ -124,12 +124,21 @@ impl State {
             .map(|l| l.screen.clone())
     }
 
-    /// The output `w`'s way puts it on, when it has a way and that output is laid out.
+    /// The output `w`'s way puts it on, when it has a way and that output is laid out. Read
+    /// against the last pass's layout, as this runs on every move of the frame and each change of
+    /// outputs runs a pass.
     pub(crate) fn way_output(&self, w: WindowId) -> Option<Output> {
         let way = self.win(w)?.way.as_ref()?;
-        let now = self.laid_now();
-        let on = (way.home.as_ref().and_then(|s| way::find(&now, s)))
-            .or_else(|| way.lodged.as_ref().and_then(|s| way::find(&now, s)))?;
+        let fresh;
+        let now = match self.laid.is_empty() {
+            true => {
+                fresh = self.laid_now();
+                &fresh
+            }
+            false => &self.laid,
+        };
+        let on = (way.home.as_ref().and_then(|s| way::find(now, s)))
+            .or_else(|| way.lodged.as_ref().and_then(|s| way::find(now, s)))?;
         let name = &on.screen.connector;
         self.scene
             .outputs()
