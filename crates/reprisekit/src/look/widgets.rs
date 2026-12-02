@@ -790,6 +790,8 @@ pub fn draw_combo_drop(
     editable: bool,
 ) {
     let grown = !p.text.is_one();
+    // The arrow grows with the text past the whole multiple the button draws at.
+    let rows = p.text.len(4) / p.small_k();
     let look = p.small_look(c);
     let p = &p.small(&look);
     let state = styled::state(enabled, ptr);
@@ -798,7 +800,7 @@ pub fn draw_combo_drop(
     {
         return;
     }
-    classic::widgets::draw_arrow_button(c, p, r, Arrow::Down, enabled)
+    classic::widgets::draw_drop_button(c, p, r, enabled, rows)
 }
 
 /// An open combo list's body in `r` (scaled): `window` inside a 1 px frame,
