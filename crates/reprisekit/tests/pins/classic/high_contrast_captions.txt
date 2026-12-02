@@ -1,0 +1,8 @@
+High Contrast Black active=true @1 15d230991132b23a
+High Contrast Black active=true @2 2c00d02a11b46675
+High Contrast Black active=false @1 3971594a1bd171a9
+High Contrast Black active=false @2 9092a7f940c36bb7
+High Contrast White active=true @1 d56f1ea821a0c6aa
+High Contrast White active=true @2 5e55dc39c21900a5
+High Contrast White active=false @1 4d1ab88ed55d9b1a
+High Contrast White active=false @2 f839343f78919935

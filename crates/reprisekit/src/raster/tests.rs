@@ -283,6 +283,22 @@ fn gradient_endpoints_and_midpoint() {
     assert_eq!(c.get(50, 0), Color::rgb(100, 50, 0).argb());
 }
 
+#[test]
+fn a_stepped_gradient_keeps_a_channel_equal_at_both_ends_flat() {
+    let (l, r) = (Color::rgb(128, 0, 255), Color::rgb(128, 0, 0));
+    let mut c = Canvas::new(40, 1);
+    c.hgradient_stepped(Rect::new(0, 0, 40, 1), l, r);
+    for x in 0..40 {
+        let p = c.get(x, 0);
+        assert_eq!(
+            (p >> 8) & 0xFFFF,
+            0x8000,
+            "column {x} keeps red 128 and green 0"
+        );
+    }
+    assert_eq!(c.get(39, 0) & 0xFF, 6, "blue ends on 6");
+}
+
 /// A gradient hanging off both sides keeps each column's colour from
 /// the full rect.
 #[test]
