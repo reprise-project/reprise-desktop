@@ -303,10 +303,13 @@ fn a_device_scan_without_the_prompt_never_asks_the_helper() {
     assert_eq!(*h.scans.lock().unwrap(), 1);
 
     let none = Arc::new(pkhelper::fake::Fake::default());
-    assert_eq!(
-        devices_after(&client(&none), Err(Error::Denied), 6, true),
-        Err(Error::NeedsHelper)
-    );
+    for prompt in [false, true] {
+        assert_eq!(
+            devices_after(&client(&none), Err(Error::Denied), 6, prompt),
+            Err(Error::NeedsHelper),
+            "without the helper the account cannot add printers (prompt {prompt})"
+        );
+    }
 }
 
 #[test]

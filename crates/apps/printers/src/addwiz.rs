@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use reprisekit::access::{ROOT, Tree};
-use reprisekit::classic::widgets::BUTTON_H;
+use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::listbox::ListBox;
 use reprisekit::controls::wizard::{self, INTERIOR_BODY, Style, Wizard};
@@ -40,6 +40,9 @@ pub enum Step {
     Choose,
     Driver,
     Name,
+    /// cupsd refused the account and no cups-pk-helper can ask for an administrator's
+    /// password: nothing can be added, and the wizard says so before any page is filled in.
+    Denied,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -246,6 +249,7 @@ impl AddWizard {
             Step::Choose => self.choose_page(),
             Step::Driver => self.driver_page(),
             Step::Name => self.name_page(s),
+            Step::Denied => self.denied_page(),
         };
         self.sync_next();
     }
@@ -470,12 +474,10 @@ impl AddWizard {
             para("hint", B.y + 58, &tr!("wizard-name-hint")).enabled(false),
             Item::check(DEFAULT, B.x, B.y + 90, &tr!("wizard-default")).checked(self.make_default),
             Item::check(TEST, B.x, B.y + 114, &tr!("wizard-test-page")).checked(self.test_page),
-            Item::label_at(
+            Item::lines(
                 ERROR,
-                B.x,
-                B.y + 146,
-                B.width,
-                &escape_mnemonic(&self.error),
+                Rect::new(B.x, B.y + 146, B.width, B.bottom() - (B.y + 146)),
+                &[&self.error],
             ),
         ];
         let mut w = self.interior(
@@ -489,8 +491,27 @@ impl AddWizard {
         w
     }
 
+    fn denied_page(&self) -> Wizard {
+        let why = cups::Error::NeedsHelper.text();
+        let items = vec![Item::lines(
+            ERROR,
+            Rect::new(B.x, B.y, B.width, LINE_H * 6),
+            &[&why],
+        )];
+        let mut w = self.interior(
+            &tr!("wizard-denied-title"),
+            &tr!("wizard-denied-subtitle"),
+            items,
+            true,
+            false,
+        );
+        w.form.focus_id(wizard::CANCEL);
+        w
+    }
+
     fn can_next(&self) -> bool {
         match self.step {
+            Step::Denied => false,
             Step::Choose => self.uri().is_some(),
             Step::Driver => self.file.is_some() || self.ppd.is_some(),
             Step::Name => !self.name.trim().is_empty() && !self.adding,
@@ -501,13 +522,20 @@ impl AddWizard {
         let ok = self.can_next();
         self.page.set_next_enabled(ok);
         self.page
-            .set_back_enabled(self.step != Step::Choose && !self.adding);
+            .set_back_enabled(!matches!(self.step, Step::Choose | Step::Denied) && !self.adding);
         self.page.set_cancel_enabled(!self.adding);
     }
 
     /// What cupsd's backends found. A dismissed password prompt leaves the network list, or
     /// with no avahi-daemon an empty one: asking again would bring the prompt straight back.
+    /// An account that can never add a printer gets the Denied page in place of the others.
     pub fn devices_in(&mut self, r: cups::Result<Vec<Device>>) -> Outcome {
+        if matches!(r, Err(cups::Error::NeedsHelper)) {
+            self.step = Step::Denied;
+            self.page = self.denied_page();
+            self.sync_next();
+            return Outcome::Redraw;
+        }
         self.local = Some(match r {
             Err(cups::Error::Dismissed) if self.network != Network::Off => Err(cups::Error::Denied),
             r => r,
@@ -678,17 +706,13 @@ impl AddWizard {
             Ok(None) => return Outcome::None,
             Err(why) => {
                 self.error = why;
-                self.page
-                    .form
-                    .set_text(ERROR, &escape_mnemonic(&self.error));
+                self.page.form.set_text(ERROR, &self.error);
                 return Outcome::Redraw;
             }
         };
         self.adding = true;
         self.error = tr!("wizard-adding");
-        self.page
-            .form
-            .set_text(ERROR, &escape_mnemonic(&self.error));
+        self.page.form.set_text(ERROR, &self.error);
         self.sync_next();
         let info = match self.chosen_device() {
             Some(d) if !d.info.is_empty() => d.info.clone(),
@@ -740,7 +764,7 @@ impl AddWizard {
                     self.go(Step::Name, s);
                     Outcome::Redraw
                 }
-                Step::Name => Outcome::None,
+                Step::Name | Step::Denied => Outcome::None,
             },
             wizard::Event::Finish => self.finish(s),
             wizard::Event::Page(form::Event::Pressed(AGAIN)) => {
@@ -889,8 +913,11 @@ mod tests {
             w.network_in(None);
             w.event(form::Event::Pressed(wizard::NEXT), &s);
             pages.push(("name".into(), w.page.form.clone()));
-            w.add_failed("The printer could not be added.", &s);
+            w.add_failed(&cups::Error::NeedsHelper.text(), &s);
             pages.push(("name error".into(), w.page.form.clone()));
+            let mut w = AddWizard::new(&s, None);
+            w.devices_in(Err(cups::Error::NeedsHelper));
+            pages.push(("denied".into(), w.page.form.clone()));
             pages
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
@@ -1194,6 +1221,30 @@ mod tests {
         assert_eq!(w.network_in(Some(Vec::new())), Outcome::Redraw);
         assert_eq!(w.devices_in(Err(cups::Error::Denied)), Outcome::Redraw);
         assert_eq!(status(&w), "No printers were found on the network.");
+    }
+
+    #[test]
+    fn an_account_that_cannot_add_printers_is_told_before_the_first_page_is_filled_in() {
+        let s = snap();
+        let mut w = AddWizard::new(&s, None);
+        w.network_in(Some(vec![network("Lab")]));
+        assert_eq!(w.devices_in(Err(cups::Error::NeedsHelper)), Outcome::Redraw);
+        assert_eq!(w.step, Step::Denied);
+        match w.page.form.item(ERROR).map(|i| &i.control) {
+            Some(Control::Lines(l)) => assert_eq!(l, &[cups::Error::NeedsHelper.text()]),
+            other => panic!("{other:?}"),
+        }
+        let enabled = |w: &AddWizard, id| {
+            matches!(
+                w.page.form.item(id).map(|i| &i.control),
+                Some(Control::Button { enabled: true, .. })
+            )
+        };
+        assert!(!enabled(&w, wizard::NEXT) && !enabled(&w, wizard::BACK));
+        assert!(enabled(&w, wizard::CANCEL));
+        assert_eq!(w.page.form.focus(), w.page.form.index_of(wizard::CANCEL));
+        let enter = w.page.form.key(form::Key::Enter);
+        assert_eq!(w.event(enter, &s), Outcome::Close, "Enter presses Cancel");
     }
 
     #[test]
