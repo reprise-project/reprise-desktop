@@ -378,20 +378,11 @@ pub fn folder_thumb(thumb: &Canvas, dims: (u32, u32), scale: i32) -> Canvas {
 }
 
 /// A file's size in Explorer's Size column and under a tile's name: bytes
-/// rounded up to whole KB, grouped in threes (0 reads "0 KB", 1 and 1024
-/// "1 KB", 1025 "2 KB", 12,345,678 "12,057 KB"). The status bar, Details
-/// pane and infotip give three figures instead.
+/// rounded up to whole KB, grouped in threes with the locale's separator (0
+/// reads "0 KB", 1 and 1024 "1 KB", 1025 "2 KB", 12,345,678 "12,057 KB"). The
+/// status bar, Details pane and infotip give three figures instead.
 pub fn size_text(bytes: u64) -> String {
-    let kb = bytes.div_ceil(1024).to_string();
-    let mut out = String::with_capacity(kb.len() + kb.len() / 3 + 3);
-    for (i, d) in kb.chars().enumerate() {
-        if i > 0 && (kb.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(d);
-    }
-    out.push_str(" KB");
-    out
+    tr!("shellview-size-kb", kb = bytes.div_ceil(1024))
 }
 
 /// List and Details' icon column at text size `u`, the size a host fetches `Entry::icon` at.

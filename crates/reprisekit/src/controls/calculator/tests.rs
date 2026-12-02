@@ -448,6 +448,27 @@ fn paste_reads_a_comma_decimal_locales_separators() {
 }
 
 #[test]
+fn a_comma_decimal_locale_sees_and_copies_its_comma() {
+    let seps = crate::i18n::Separators {
+        group: ".".into(),
+        decimal: ",".into(),
+    };
+    let calc = after(Mode::Standard, "450+320.5+129.99=");
+    assert_eq!(calc.copy_text_in(&seps).as_deref(), Some("900,49"));
+    assert_eq!(
+        view::shown(&calc, &seps),
+        ("900,49".into(), "770,5 + 129,99 =".into())
+    );
+    assert_eq!(
+        with_decimal(&calc.history[0].text(), &seps),
+        "770,5 + 129,99 = 900,49"
+    );
+    let mut pasted = Calc::new(Mode::Standard);
+    assert!(pasted.paste_read("900,49", &seps));
+    assert_eq!(pasted.value(), 900.49, "a copied number pastes back");
+}
+
+#[test]
 fn switching_modes_keeps_the_value_memory_and_history() {
     let mut calc = after(Mode::Standard, "6*7=");
     calc.input(Input::MemStore);

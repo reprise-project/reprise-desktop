@@ -88,6 +88,54 @@ fn number_placeables_use_reprisekits_english_separators() {
 }
 
 #[test]
+fn sizes_keep_three_figures_cut_not_rounded() {
+    assert_eq!(short_size(1), "1 byte");
+    assert_eq!(short_size(512), "512 bytes");
+    assert_eq!(short_size(1260), "1.23 KB");
+    assert_eq!(short_size(12_900_000), "12.3 MB");
+    assert_eq!(short_size(1_280_000_000), "1.19 GB");
+}
+
+#[test]
+fn numbers_follow_lc_numeric_then_lang() {
+    let got = numeric_locale(env_of(&[
+        ("LC_NUMERIC", "hu_HU.UTF-8"),
+        ("LANG", "en_US.UTF-8"),
+    ]));
+    assert_eq!(got.as_deref(), Some("hu_HU.UTF-8"));
+    let got = numeric_locale(env_of(&[
+        ("LC_ALL", "de_DE.UTF-8"),
+        ("LC_NUMERIC", "hu_HU.UTF-8"),
+    ]));
+    assert_eq!(got.as_deref(), Some("de_DE.UTF-8"));
+    assert_eq!(
+        numeric_locale(env_of(&[("LANG", "en_US.UTF-8")])).as_deref(),
+        Some("en_US.UTF-8")
+    );
+    assert_eq!(numeric_locale(env_of(&[])), None);
+}
+
+#[test]
+fn the_c_locale_and_an_unknown_one_leave_the_separators_to_the_strings() {
+    assert_eq!(locale_separators("C.UTF-8"), None);
+    assert_eq!(locale_separators("POSIX"), None);
+    assert_eq!(locale_separators("xx_NOWHERE.UTF-8"), None);
+}
+
+#[test]
+fn an_installed_locale_gives_its_own_separators() {
+    // Runs only where hu_HU is installed.
+    let Some(hu) = locale_separators("hu_HU.UTF-8") else {
+        return;
+    };
+    assert_eq!(hu.decimal, ",");
+    assert_ne!(hu.group, ",");
+    if let Some(en) = locale_separators("en_US.UTF-8") {
+        assert_eq!((en.group.as_str(), en.decimal.as_str()), (",", "."));
+    }
+}
+
+#[test]
 fn a_number_in_the_separator_strings_formats_without_the_separators() {
     let c = Catalog::english(
         "number-group-separator = { 1000 }\nnumber-decimal-separator = { \"\\u202F\" }",

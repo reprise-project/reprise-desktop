@@ -2,11 +2,12 @@
 //! units to their left, the history list to their right. The pad is a [`Form`]; the display
 //! draws over its blank item.
 
-use super::{Angle, Calc, Error, Func, Input, Mode};
+use super::{Angle, Calc, Error, Func, Input, Mode, with_decimal};
 use crate::access::accesskit::{Live, NodeId, Role};
 use crate::access::{self, Tree};
 use crate::controls::form::{Control, Form, Item};
 use crate::controls::listbox::ListBox;
+use crate::i18n::{Separators, separators};
 use crate::look::Paint;
 use crate::look::widgets::{CalcKey, draw_calc_display, draw_calc_face};
 use crate::raster::{Canvas, Rect};
@@ -144,7 +145,11 @@ fn key_item(x0: i32, k: &Key) -> Item {
         }
         _ => CalcKey::Operator,
     };
-    Item::button(k.0, cell(x0, k.3), k.1, true, false).calc_key(tint)
+    let label = match k.2 {
+        Input::Point => &separators().decimal,
+        _ => k.1,
+    };
+    Item::button(k.0, cell(x0, k.3), label, true, false).calc_key(tint)
 }
 
 /// The pad for `calc` laid out for its mode, the history list shown or not.
@@ -210,7 +215,10 @@ pub fn follow(f: &mut Form, calc: &Calc) {
             f.set_check(id, calc.angle == angle);
         }
     }
-    let rows: Vec<String> = calc.history.iter().rev().map(super::Line::text).collect();
+    let seps = separators();
+    let rows: Vec<String> = (calc.history.iter().rev())
+        .map(|l| with_decimal(&l.text(), seps))
+        .collect();
     if let Some(Control::ListBox { list, .. }) = f.item_mut(HISTORY_LIST).map(|i| &mut i.control)
         && list.items != rows
     {
@@ -237,11 +245,14 @@ pub fn error_text(e: Error) -> String {
     }
 }
 
-/// The number line's text and the expression line's.
-fn shown(calc: &Calc) -> (String, String) {
+/// The number line's text and the expression line's, with the decimal separator of `seps`.
+pub(super) fn shown(calc: &Calc, seps: &Separators) -> (String, String) {
     match calc.error {
         Some(e) => (error_text(e), String::new()),
-        None => (calc.display(), calc.expression()),
+        None => (
+            with_decimal(&calc.display(), seps),
+            with_decimal(&calc.expression(), seps),
+        ),
     }
 }
 
@@ -260,7 +271,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, f: &Form, calc: &Cal
     let r = r.scaled(s);
     draw_calc_display(c, p, r);
     let inner = r.inset(4 * s);
-    let (number, expr) = shown(calc);
+    let (number, expr) = shown(calc, separators());
     let small = Rect::new(inner.x, inner.y, inner.width, p.text.len(EXPR_H) * s);
     text.draw(c, small, &expr, false, p.cs.gray_text, Align::Right, px);
     let line = Rect::new(
@@ -293,7 +304,7 @@ pub fn access(
 ) -> Option<NodeId> {
     let focus = f.access(tree, parent, text, px);
     if let Some(r) = f.rect(DISPLAY) {
-        let (number, expr) = shown(calc);
+        let (number, expr) = shown(calc, separators());
         let mut n = access::node(Role::Status, r);
         // AT-SPI reads a status by its name; its string value never reaches a reader.
         n.set_label(number.as_str());

@@ -675,7 +675,7 @@ impl CopyProgress {
                 } else {
                     tr!(
                         "copyprogress-speed-bytes",
-                        size = bytes_text(r as u64).as_str()
+                        size = crate::i18n::short_size(r as u64).as_str()
                     )
                 };
                 let lw = text.measure(&label, false, px) + 6;
@@ -744,7 +744,7 @@ impl CopyProgress {
         tr!(
             "copyprogress-items-left",
             count = n as i64,
-            size = bytes_text(s.total_bytes.saturating_sub(s.bytes)).as_str()
+            size = crate::i18n::short_size(s.total_bytes.saturating_sub(s.bytes)).as_str()
         )
     }
 
@@ -765,7 +765,7 @@ impl CopyProgress {
                 "copyprogress-lead-size",
                 verb = self.verb().as_str(),
                 items = self.items_text().as_str(),
-                size = bytes_text(self.status.total_bytes).as_str()
+                size = crate::i18n::short_size(self.status.total_bytes).as_str()
             ),
         } + " ";
         let to = if self.kind.has_dest() {
@@ -938,30 +938,6 @@ const BAND_H: i32 = 44;
 const TOGGLE_ICON: i32 = 17;
 const TOGGLE_W: i32 = 130;
 const SWEEP_MS: u64 = 1400;
-
-/// A size in bytes, three figures past a kilobyte, cut not rounded: "512 bytes", "1.23 KB",
-/// "12.3 MB", "123 GB".
-pub fn bytes_text(bytes: u64) -> String {
-    if bytes < 1024 {
-        return format!("{bytes} bytes");
-    }
-    let units = ["KB", "MB", "GB", "TB"];
-    let mut div: u128 = 1024;
-    let mut unit = 0;
-    while u128::from(bytes) / div >= 1000 && unit + 1 < units.len() {
-        div *= 1024;
-        unit += 1;
-    }
-    let h = u128::from(bytes) * 100 / div;
-    let n = if h < 1_000 {
-        format!("{}.{:02}", h / 100, h % 100)
-    } else if h < 10_000 {
-        format!("{}.{}", h / 100, h % 100 / 10)
-    } else {
-        format!("{}", h / 100)
-    };
-    format!("{n} {}", units[unit])
-}
 
 /// `secs` left in words: "A few seconds", seconds in fives under a minute, then minutes, then
 /// hours and minutes. Each unit takes over once the smaller one rounds up to it.
@@ -1160,14 +1136,6 @@ mod tests {
     }
 
     use crate::pins::fnv;
-
-    #[test]
-    fn sizes_keep_three_figures() {
-        assert_eq!(bytes_text(512), "512 bytes");
-        assert_eq!(bytes_text(1260), "1.23 KB");
-        assert_eq!(bytes_text(12_900_000), "12.3 MB");
-        assert_eq!(bytes_text(1_280_000_000), "1.19 GB");
-    }
 
     #[test]
     fn the_time_left_reads_in_rounded_words() {

@@ -217,7 +217,7 @@ impl Loaded {
         (!loc.is_null()).then(|| Loaded(loc))
     }
 
-    /// `nl_langinfo_l`'s string for `item`, empty for none.
+    /// `nl_langinfo_l`'s string for `item`, empty for none or one that is not UTF-8.
     fn info(&self, item: libc::nl_item) -> String {
         // SAFETY: `self.0` is a live locale object; the answer is null or a NUL-terminated
         // string that lives as long as it, copied out here.
@@ -226,7 +226,10 @@ impl Loaded {
             if p.is_null() {
                 return String::new();
             }
-            CStr::from_ptr(p).to_string_lossy().into_owned()
+            CStr::from_ptr(p)
+                .to_str()
+                .map(str::to_string)
+                .unwrap_or_default()
         }
     }
 

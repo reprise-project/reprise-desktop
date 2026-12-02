@@ -7,6 +7,7 @@ use fluent_bundle::types::FluentNumberOptions;
 use fluent_bundle::{FluentArgs, FluentResource};
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use unic_langid::LanguageIdentifier;
 
 pub use fluent_bundle::FluentValue as Value;
@@ -16,7 +17,8 @@ type Bundle = FluentBundle<FluentResource>;
 /// Declares the calling crate's `i18n::STRINGS`, the domain [`tr!`](crate::tr) reads; it goes
 /// at the crate root. `domain` names the installed `<lang>/<domain>.ftl` files, `locale/en.ftl`
 /// beside the crate's Cargo.toml is the compiled-in English. Under `cfg(test)` the crate's
-/// strings are English whatever the locale, unless `REPRISE_TEST_LOCALE=1`.
+/// strings are English whatever the locale, and every number in the process takes English
+/// separators, unless `REPRISE_TEST_LOCALE=1`.
 #[macro_export]
 macro_rules! strings {
     ($domain:literal) => {
@@ -26,6 +28,17 @@ macro_rules! strings {
                 include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/locale/en.ftl")),
                 cfg!(test),
             );
+
+            // Runs before main, so a dependency that formats the first number sees it too.
+            #[cfg(test)]
+            #[used]
+            #[unsafe(link_section = ".init_array")]
+            static MARK_TEST_BUILD: extern "C" fn() = {
+                extern "C" fn mark() {
+                    $crate::i18n::mark_test_build();
+                }
+                mark
+            };
         }
     };
 }
@@ -105,8 +118,9 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    /// `en` alone, its numbers written with English separators whatever the locale.
     pub fn english(en: &str) -> Catalog {
-        Catalog::from_texts(&[(english(), en)])
+        Catalog::with_separators(&[(english(), en)], true)
     }
 
     /// `en` behind the translations of `domain` in `dirs` (earlier dirs win) for the languages
@@ -149,8 +163,12 @@ impl Catalog {
     }
 
     /// A catalog of the given `(language, ftl text)` pairs, most preferred first; the last
-    /// should be English and hold every id.
+    /// should be English and hold every id. Numbers take [`separators`].
     pub fn from_texts(chain: &[(LanguageIdentifier, &str)]) -> Catalog {
+        Catalog::with_separators(chain, false)
+    }
+
+    fn with_separators(chain: &[(LanguageIdentifier, &str)], english: bool) -> Catalog {
         let bundles = chain
             .iter()
             .map(|(lang, text)| {
@@ -162,7 +180,11 @@ impl Catalog {
                 let mut bundle = Bundle::new_concurrent(vec![lang.clone()]);
                 // FSI/PDI marks around placeables would reach the text renderer as glyphs.
                 bundle.set_use_isolating(false);
-                bundle.set_formatter(Some(number_formatter));
+                bundle.set_formatter(Some(if english {
+                    english_number_formatter
+                } else {
+                    number_formatter
+                }));
                 if let Err(e) = bundle.add_builtins() {
                     log::warn!("{lang}: {e:?}");
                 }
@@ -204,7 +226,8 @@ impl Catalog {
     }
 }
 
-/// The digit separators of numbers in UI text, from reprisekit's strings in the user's language.
+/// The digit separators of numbers in UI text.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Separators {
     pub group: String,
     pub decimal: String,
@@ -224,16 +247,96 @@ fn number_formatter<M>(v: &Value, _: &M) -> Option<String> {
     }
 }
 
-pub(crate) fn separators() -> &'static Separators {
+fn english_number_formatter<M>(v: &Value, _: &M) -> Option<String> {
+    match v {
+        Value::Number(_) if READING_SEPARATORS.get() => None,
+        Value::Number(n) => Some(format_number(n.value, &n.options, english_separators())),
+        _ => None,
+    }
+}
+
+static TEST_BUILD: AtomicBool = AtomicBool::new(false);
+
+/// Marks the process as a crate's test build; [`strings!`](crate::strings) calls it before main.
+#[doc(hidden)]
+pub fn mark_test_build() {
+    TEST_BUILD.store(true, Ordering::Relaxed);
+}
+
+/// The separators numbers are written with: the environment's LC_NUMERIC locale's (the one
+/// `LC_ALL`, `LC_NUMERIC` or `LANG` names), read once; reprisekit's strings in the UI language
+/// when that locale is C or POSIX, does not load, or has no decimal separator. English in a
+/// test build ([`strings!`](crate::strings)) unless `REPRISE_TEST_LOCALE=1`.
+pub fn separators() -> &'static Separators {
     static SEPARATORS: OnceLock<Separators> = OnceLock::new();
     SEPARATORS.get_or_init(|| {
+        let test_build = cfg!(test) || TEST_BUILD.load(Ordering::Relaxed);
+        if test_build && env("REPRISE_TEST_LOCALE").is_none_or(|v| v == "0") {
+            return english_separators().clone();
+        }
+        numeric_locale(env)
+            .and_then(|l| locale_separators(&l))
+            .unwrap_or_else(|| {
+                separators_from(|| {
+                    [
+                        tr!("number-group-separator"),
+                        tr!("number-decimal-separator"),
+                    ]
+                })
+            })
+    })
+}
+
+/// reprisekit's English separators, which English-only catalogs write numbers with.
+fn english_separators() -> &'static Separators {
+    static ENGLISH: OnceLock<Separators> = OnceLock::new();
+    ENGLISH.get_or_init(|| {
+        let c = Catalog::english(include_str!("../locale/en.ftl"));
         separators_from(|| {
             [
-                tr!("number-group-separator"),
-                tr!("number-decimal-separator"),
+                c.tr_args("number-group-separator", &[]),
+                c.tr_args("number-decimal-separator", &[]),
             ]
         })
     })
+}
+
+/// The locale numbers follow, as `env` names it: `LC_ALL`, then `LC_NUMERIC`, then `LANG`.
+fn numeric_locale(env: impl Fn(&str) -> Option<String>) -> Option<String> {
+    ["LC_ALL", "LC_NUMERIC", "LANG"].iter().find_map(|n| env(n))
+}
+
+/// `locale`'s LC_NUMERIC separators; None for C or POSIX, a locale that does not load, or one
+/// without a decimal separator or with one that is not UTF-8.
+fn locale_separators(locale: &str) -> Option<Separators> {
+    if is_posix(locale) {
+        return None;
+    }
+    let name = std::ffi::CString::new(locale).ok()?;
+    // SAFETY: `name` is NUL-terminated and a null base asks for a fresh object, freed below.
+    // `nl_langinfo_l` returns null or a NUL-terminated string valid until `freelocale`, and
+    // both are copied out before it.
+    unsafe {
+        let loc = libc::newlocale(libc::LC_NUMERIC_MASK, name.as_ptr(), std::ptr::null_mut());
+        if loc.is_null() {
+            return None;
+        }
+        let item = |i| {
+            let p = libc::nl_langinfo_l(i, loc);
+            if p.is_null() {
+                Some(String::new())
+            } else {
+                std::ffi::CStr::from_ptr(p)
+                    .to_str()
+                    .ok()
+                    .map(str::to_string)
+            }
+        };
+        let (decimal, group) = (item(libc::RADIXCHAR), item(libc::THOUSEP));
+        libc::freelocale(loc);
+        let (decimal, group) = (decimal?, group?);
+        (!decimal.is_empty()).then_some(Separators { group, decimal })
+    }
 }
 
 fn separators_from(read: impl FnOnce() -> [String; 2]) -> Separators {
@@ -273,6 +376,31 @@ pub fn format_number(value: f64, opts: &FluentNumberOptions, seps: &Separators) 
         out += &frac[..keep];
     }
     out
+}
+
+/// A size in bytes, three significant digits past a kilobyte, cut not rounded: "512 bytes",
+/// "1.23 KB", "12.3 MB", "123 GB".
+pub fn short_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        return tr!("size-bytes", bytes = bytes);
+    }
+    let units = ["kb", "mb", "gb", "tb"];
+    let b = u128::from(bytes);
+    let mut div: u128 = 1024;
+    let mut unit = 0;
+    while b / div >= 1000 && unit + 1 < units.len() {
+        div *= 1024;
+        unit += 1;
+    }
+    let h = b * 100 / div;
+    let (n, places) = if h < 1_000 {
+        (h as f64 / 100.0, "hundredths")
+    } else if h < 10_000 {
+        ((h / 10) as f64 / 10.0, "tenths")
+    } else {
+        ((h / 100) as f64, "whole")
+    };
+    tr!("size-short", n = n, places = places, unit = units[unit])
 }
 
 /// The installed languages to load for `requested`, most preferred first. Each requested tag
