@@ -3180,3 +3180,82 @@ fn a_go_arrow_lookup_passes_a_fifo_or_a_device() {
     );
     fs::remove_dir_all(&root).unwrap();
 }
+
+/// A `side` px square of one colour at `path`, its folders made.
+fn solid_png(path: &Path, side: u32, rgb: [u8; 3]) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let px = [rgb[0], rgb[1], rgb[2], 255];
+    write_png(path, side, side, &px.repeat((side * side) as usize));
+}
+
+const GLYPH: [u8; 3] = [0x23, 0x26, 0x29];
+const BLUE: [u8; 3] = [0x3d, 0xae, 0xe9];
+
+fn is_blue(c: &Canvas) -> bool {
+    !crate::icon::is_symbolic(c) && c.pixels.iter().any(|&p| p & 0xFF > (p >> 16) & 0xFF)
+}
+
+/// A theme that draws a name's 16 px size as a grey glyph and its 32 px size in colour gives
+/// the colour drawing at 16 px too, at scale 1 and scale 2 alike.
+#[test]
+fn a_small_glyph_gives_way_to_the_same_themes_colour_drawing_at_every_scale() {
+    let root = fixture("test", INDEX, &[]);
+    solid_png(&root.join("test/16x16/apps/folder.png"), 16, GLYPH);
+    solid_png(&root.join("test/32x32/apps/folder.png"), 32, BLUE);
+    let theme = IconTheme::load("test", std::slice::from_ref(&root));
+    for scale in [1, 2] {
+        let icon = load_icon(&theme, "folder", 16, scale).unwrap();
+        assert!(is_blue(&icon), "scale {scale}: the colour folder");
+    }
+    let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+    assert!(cache.has("folder"));
+    assert!(is_blue(&cache.get("folder", 16).unwrap()), "after a probe");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// A glyph stays when its theme has no colour drawing of the name, even where a later theme
+/// in the chain has one; a `-symbolic` name keeps its glyph.
+#[test]
+fn a_glyph_stays_without_a_colour_drawing_in_its_theme_and_for_a_symbolic_name() {
+    let root = fixture("test", INDEX, &[]);
+    let hicolor =
+        "[Icon Theme]\nName=Hicolor\nDirectories=32x32/apps\n\n[32x32/apps]\nSize=32\nType=Fixed\n";
+    fs::create_dir_all(root.join("hicolor")).unwrap();
+    fs::write(root.join("hicolor/index.theme"), hicolor).unwrap();
+    solid_png(&root.join("test/16x16/apps/only.png"), 16, GLYPH);
+    solid_png(&root.join("hicolor/32x32/apps/only.png"), 32, BLUE);
+    solid_png(&root.join("test/16x16/apps/go-symbolic.png"), 16, GLYPH);
+    solid_png(&root.join("test/32x32/apps/go-symbolic.png"), 32, BLUE);
+    let theme = IconTheme::load("test", std::slice::from_ref(&root));
+    for name in ["only", "go-symbolic"] {
+        let icon = load_icon(&theme, name, 16, 1).unwrap();
+        assert!(crate::icon::is_symbolic(&icon), "{name}: the glyph");
+    }
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// A tray lookup keeps a theme's or an extra folder's glyph for the bar to ink, while a plain
+/// `get` on the same cache takes the colour drawing.
+#[test]
+fn a_tray_lookup_keeps_the_glyph_from_the_theme_and_an_extra_folder() {
+    let root = fixture("test", INDEX, &[]);
+    solid_png(&root.join("test/16x16/apps/input-keyboard.png"), 16, GLYPH);
+    solid_png(&root.join("test/32x32/apps/input-keyboard.png"), 32, BLUE);
+    let extra = root.join("extra");
+    solid_png(&extra.join("hicolor/16x16/apps/tray.png"), 16, GLYPH);
+    solid_png(&extra.join("hicolor/32x32/apps/tray.png"), 32, BLUE);
+    fs::create_dir_all(&extra).unwrap();
+    let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+    let extras = std::slice::from_ref(&extra);
+    for name in ["input-keyboard", "tray"] {
+        let icon = cache.get_with_extra(name, 16, extras).unwrap();
+        assert!(crate::icon::is_symbolic(&icon), "{name}: the glyph");
+    }
+    let tray = cache.get_with_extra("input-keyboard", 16, &[]).unwrap();
+    assert!(crate::icon::is_symbolic(&tray), "without extra folders");
+    assert!(
+        is_blue(&cache.get("input-keyboard", 16).unwrap()),
+        "a plain get"
+    );
+    fs::remove_dir_all(&root).unwrap();
+}

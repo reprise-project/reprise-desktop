@@ -411,14 +411,28 @@ impl IconTheme {
         size: i32,
         scale: i32,
         extra: &[PathBuf],
+        take: impl FnMut(PathBuf) -> Option<T>,
+    ) -> Option<T> {
+        self.find_colour_first(name, size, scale, extra, take, |_| false)
+    }
+
+    /// [`IconTheme::find_with_extra`], where a value `glyph` accepts gives way to a later file of
+    /// its theme (or extra folder) that it rejects, and stands when there is none.
+    pub fn find_colour_first<T>(
+        &self,
+        name: &str,
+        size: i32,
+        scale: i32,
+        extra: &[PathBuf],
         mut take: impl FnMut(PathBuf) -> Option<T>,
+        glyph: impl Fn(&T) -> bool,
     ) -> Option<T> {
         let stand_ins = (STAND_INS.iter().find(|(n, _)| *n == name)).map_or(&[][..], |(_, s)| s);
         let names = || std::iter::once(name).chain(stand_ins.iter().copied());
         names()
-            .find_map(|n| self.find_named(n, size, scale, extra, true, &mut take))
+            .find_map(|n| self.find_named(n, size, scale, extra, true, &mut take, &glyph))
             .or_else(|| {
-                names().find_map(|n| self.find_named(n, size, scale, &[], false, &mut take))
+                names().find_map(|n| self.find_named(n, size, scale, &[], false, &mut take, &glyph))
             })
     }
 
@@ -447,6 +461,7 @@ impl IconTheme {
             })
     }
 
+    #[expect(clippy::too_many_arguments)]
     fn find_named<T>(
         &self,
         name: &str,
@@ -455,25 +470,48 @@ impl IconTheme {
         extra: &[PathBuf],
         own: bool,
         take: &mut impl FnMut(PathBuf) -> Option<T>,
+        glyph: &impl Fn(&T) -> bool,
     ) -> Option<T> {
         for dir in extra {
             let mut tree = ExtraTree::new(dir, list_at_most);
+            let mut held = None;
             for p in tree.files(name, size * scale) {
-                if let Some(t) = take(p) {
-                    return Some(t);
+                match take(p) {
+                    Some(t) if glyph(&t) => {
+                        held.get_or_insert(t);
+                    }
+                    Some(t) => return Some(t),
+                    None => {}
                 }
+            }
+            if held.is_some() {
+                return held;
             }
         }
         let files = EXTENSIONS.map(|ext| OsString::from(format!("{name}.{ext}")));
+        // A glyph and the `groups` range of the theme it came from.
+        let mut held: Option<(std::ops::Range<usize>, T)> = None;
         for &i in self.order(size, scale).iter() {
             if (i < self.own) != own {
                 continue;
             }
+            if held.as_ref().is_some_and(|(group, _)| !group.contains(&i)) {
+                break;
+            }
             for p in self.files_listed(i, &self.dirs[i].path, name, &files) {
-                if let Some(t) = take(p) {
-                    return Some(t);
+                match take(p) {
+                    Some(t) if glyph(&t) => {
+                        if held.is_none() {
+                            held = Some((self.group_of(i), t));
+                        }
+                    }
+                    Some(t) => return Some(t),
+                    None => {}
                 }
             }
+        }
+        if let Some((_, t)) = held {
+            return Some(t);
         }
         if own {
             return None;
@@ -487,6 +525,11 @@ impl IconTheme {
             }
         }
         None
+    }
+
+    /// The `groups` range holding `dirs` entry `i`.
+    fn group_of(&self, i: usize) -> std::ops::Range<usize> {
+        (self.groups.iter().find(|g| g.contains(&i)).cloned()).unwrap_or(i..i + 1)
     }
 
     /// One theme at a time in chain order: a themed icon, even a size mismatch, beats an

@@ -179,7 +179,7 @@ impl IconCache {
     }
 
     pub fn get(&mut self, name: &str, px: i32) -> Option<Canvas> {
-        self.get_with_extra(name, px, &[])
+        self.shared(name, px, &[]).map(Arc::unwrap_or_clone)
     }
 
     /// `get` without the copy.
@@ -298,7 +298,7 @@ impl IconCache {
         let got = if name.starts_with('/') {
             self.file_unread(name, px)
         } else {
-            self.lookup(name, px, &[], true)
+            self.lookup(name, px, &[], true, true)
         };
         if got.is_none() {
             self.waits += 1;
@@ -390,8 +390,9 @@ impl IconCache {
         let names = sharp
             .as_ref()
             .map_or(std::slice::from_ref(&name), |s| s.names);
-        let found = (names.iter())
-            .find_map(|n| (self.theme).find_with_extra(n, px, 1, &[], |p| take(&p, px, defer)));
+        let found = (names.iter()).find_map(|n| {
+            (self.theme).find_colour_first(n, px, 1, &[], |p| take(&p, px, defer), glyph(n, true))
+        });
         let (found, art) = match found {
             Some(Found::Art(art)) => (true, Some(art)),
             Some(Found::Costly) => (true, None),
@@ -416,29 +417,37 @@ impl IconCache {
         found
     }
 
-    /// `name` is an icon name or an absolute path. `extra` directories are searched first (tray
-    /// `IconThemePath`) and are part of the cache key.
+    /// A tray or notification icon: `name` is an icon name or an absolute path, `extra`
+    /// directories (`IconThemePath`) are searched first, and a theme's glyph stays a glyph, for
+    /// the bar to ink.
     pub fn get_with_extra(&mut self, name: &str, px: i32, extra: &[PathBuf]) -> Option<Canvas> {
-        self.shared(name, px, extra).map(Arc::unwrap_or_clone)
+        let found = self.lookup(name, px, extra, false, false).flatten();
+        found.map(Arc::unwrap_or_clone)
     }
 
     fn shared(&mut self, name: &str, px: i32, extra: &[PathBuf]) -> Option<Arc<Canvas>> {
-        self.lookup(name, px, extra, false).flatten()
+        self.lookup(name, px, extra, false, true).flatten()
     }
 
     /// `name` at `px` from the cache, else looked up and loaded; with `defer`, None for a theme
-    /// icon whose file [`costly`] judges, put on `wanted` instead of decoded.
+    /// icon whose file [`costly`] judges, put on `wanted` instead of decoded. `colour_first` as
+    /// in [`load_with_extra`].
     fn lookup(
         &mut self,
         name: &str,
         px: i32,
         extra: &[PathBuf],
         defer: bool,
+        colour_first: bool,
     ) -> Option<Option<Arc<Canvas>>> {
         if !loadable(name, px) {
             return Some(None);
         }
-        let key = (cache_key(name, extra), px, self.scale);
+        let mut key = cache_key(name, extra);
+        if !colour_first {
+            key.push_str("\0glyph");
+        }
+        let key = (key, px, self.scale);
         if let Some(hit) = self.cache.get(&key) {
             return Some(hit.clone());
         }
@@ -448,7 +457,8 @@ impl IconCache {
         }
         // `has`'s decode stands in for `load_with_extra`'s, except for a [`Sharp`] name: `has`
         // never weighs its file against the slot.
-        let probe = extra.is_empty()
+        let probe = colour_first
+            && extra.is_empty()
             && !name.starts_with('/')
             && bare_name(name) == name
             && Sharp::of(name).is_none();
@@ -463,7 +473,15 @@ impl IconCache {
             .map(|(_, art)| art);
         let found = match probed {
             Some(art) => Some(Found::Art(art.at_scale(self.scale))),
-            None => load_with_extra(&self.theme, name, px, self.scale, extra, defer),
+            None => load_with_extra(
+                &self.theme,
+                name,
+                px,
+                self.scale,
+                extra,
+                defer,
+                colour_first,
+            ),
         };
         let canvas = match found {
             Some(Found::Costly) => {
@@ -508,6 +526,13 @@ fn take(path: &Path, dpx: i32, defer: bool) -> Option<Found> {
     decode(path, dpx as u32).map(Found::Art)
 }
 
+/// Whether `found` is a glyph that gives way to a colour file of `name` in its theme; never
+/// for a `-symbolic` name or without `colour_first`.
+fn glyph(name: &str, colour_first: bool) -> impl Fn(&Found) -> bool {
+    let keep = !colour_first || name.ends_with("-symbolic");
+    move |f| !keep && matches!(f, Found::Art(art) if crate::icon::is_symbolic(art))
+}
+
 /// `icon`, fetched for `want` logical px with text grown by `u`, grown as the text when the theme
 /// had it only smaller, up to `want`: a 16 px icon asked for at 32 px for 200% text draws at 32 px.
 pub fn grown_icon(icon: Canvas, want: i32, u: crate::theme::TextUnits) -> Canvas {
@@ -522,7 +547,7 @@ pub fn grown_icon(icon: Canvas, want: i32, u: crate::theme::TextUnits) -> Canvas
 /// without a cache: for a job filling one through [`IconCache::put_icons`].
 pub fn load_icon(theme: &IconTheme, name: &str, px: i32, scale: i32) -> Option<Canvas> {
     loadable(name, px)
-        .then(|| load_with_extra(theme, name, px, scale.max(1), &[], false))
+        .then(|| load_with_extra(theme, name, px, scale.max(1), &[], false, true))
         .flatten()
         .and_then(|found| match found {
             Found::Art(art) => Some(art),
@@ -551,6 +576,8 @@ const DRAWN_ON_LOOP: i32 = 64;
 /// icon size, which the theme usually has as a bitmap.
 const PROBE_PX: i32 = 16;
 
+/// `name` at `px` and `scale`; with `colour_first`, a theme's glyph gives way to its colour
+/// drawing ([`IconTheme::find_colour_first`]).
 fn load_with_extra(
     theme: &IconTheme,
     name: &str,
@@ -558,6 +585,7 @@ fn load_with_extra(
     scale: i32,
     extra: &[PathBuf],
     defer: bool,
+    colour_first: bool,
 ) -> Option<Found> {
     let dpx = px * scale;
     let found = if name.starts_with('/') {
@@ -574,8 +602,11 @@ fn load_with_extra(
                     true => Some(None),
                     false => take(&p, dpx, defer).map(Some),
                 };
-                let found = (sharp.names.iter())
-                    .find_map(|n| theme.find_with_extra(n, dpx, 1, extra, &mut theirs));
+                let found = (sharp.names.iter()).find_map(|n| {
+                    let glyph = glyph(n, colour_first);
+                    let glyph = |f: &Option<Found>| f.as_ref().is_some_and(&glyph);
+                    theme.find_colour_first(n, dpx, 1, extra, &mut theirs, glyph)
+                });
                 found.map(|f| match f {
                     Some(f) => f,
                     None if defer && dpx > DRAWN_ON_LOOP => Found::Costly,
@@ -588,12 +619,23 @@ fn load_with_extra(
                     false => take(&p, dpx, defer),
                 };
                 let mut names = std::iter::once(bare).chain(own.aliases.iter().copied());
-                let theirs =
-                    names.find_map(|n| theme.find_named(n, dpx, 1, extra, true, &mut not_generic));
+                let theirs = names.find_map(|n| {
+                    theme.find_named(
+                        n,
+                        dpx,
+                        1,
+                        extra,
+                        true,
+                        &mut not_generic,
+                        &glyph(n, colour_first),
+                    )
+                });
                 theirs.or_else(|| Some(Found::Art(own.draw(dpx))))
             }
             (None, None) => {
-                let found = theme.find_with_extra(bare, dpx, 1, extra, |p| take(&p, dpx, defer));
+                let take = |p: PathBuf| take(&p, dpx, defer);
+                let found =
+                    theme.find_colour_first(bare, dpx, 1, extra, take, glyph(bare, colour_first));
                 if found.is_none() {
                     log::debug!("no icon named \"{bare}\" decodes at {dpx} px");
                 }
