@@ -183,7 +183,7 @@ fn copy_numbered(
         go_on(stop)?;
         match is_dir {
             true => left = copy_dir_until(src, dest, stop)?,
-            false => land_part(dest, |part| copy_new(src, part), |_| Ok(()))?,
+            false => land_part(dest, |part| copy_new(src, part), |_| Ok(()), stop)?,
         }
         Ok(())
     })?;
@@ -472,10 +472,15 @@ fn make_part(dir: &Path, make: impl Fn(&Path) -> io::Result<()>) -> io::Result<P
 /// part, then rename it to `to` unless that is taken by then (`AlreadyExists`, also checked before
 /// `make`). A failure removes the part and nothing else, so what another job put at `to`
 /// meanwhile stays.
+///
+/// `stop` set before the rename removes the part; set while the rename was out (a drive that
+/// stopped answering, after which the job reported that nothing landed) removes what it landed,
+/// through folders opened without following links. Either fails with `Interrupted`.
 pub(crate) fn land_part(
     to: &Path,
     make: impl Fn(&Path) -> io::Result<()>,
     ready: impl FnOnce(&Path) -> io::Result<()>,
+    stop: &AtomicBool,
 ) -> io::Result<()> {
     if std::fs::symlink_metadata(to).is_ok() {
         return Err(io::Error::new(
@@ -485,10 +490,23 @@ pub(crate) fn land_part(
     }
     let part = make_part(to.parent().unwrap_or(Path::new(".")), make)?;
     ready(&part)
-        .and_then(|()| crate::trash::rename_free(&part, to))
+        .and_then(|()| go_on(stop))
+        .and_then(|()| {
+            #[cfg(test)]
+            crate::testfs::dead::stall(to);
+            crate::trash::rename_free(&part, to)
+        })
         .inspect_err(|_| {
             let _ = super::remove_tree(&part);
-        })
+        })?;
+    go_on(stop).inspect_err(|_| {
+        if let Err(e) = super::erase::erase_tree(to, None) {
+            log::warn!(
+                "reprisefs: {} landed after its job stopped and stays: {e}",
+                to.display()
+            );
+        }
+    })
 }
 
 /// The cancelled copy's error.
@@ -741,7 +759,7 @@ fn merge_into(
                     } else if kind.is_symlink() {
                         std::os::unix::fs::symlink(std::fs::read_link(&from)?, &to)?;
                     } else {
-                        land_part(&to, |part| copy_new(&from, part), |_| Ok(()))?;
+                        land_part(&to, |part| copy_new(&from, part), |_| Ok(()), stop)?;
                     }
                 }
                 Err(e) => return Err(e.into()),

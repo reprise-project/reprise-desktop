@@ -33,6 +33,7 @@ pub(crate) fn copy_dir_until(src: &Path, dest: &Path, stop: &AtomicBool) -> io::
             Ok(())
         },
         |_| Ok(()),
+        stop,
     )?;
     Ok(made.into_inner().map(Made::into_left).unwrap_or_default())
 }

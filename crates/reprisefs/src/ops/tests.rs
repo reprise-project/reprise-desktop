@@ -1557,6 +1557,7 @@ fn land_part_fails_without_touching_what_took_its_name_meanwhile() {
                 true => Err(io::Error::new(io::ErrorKind::Interrupted, "stopped")),
                 false => Ok(()),
             },
+            &AtomicBool::new(false),
         )
         .unwrap_err();
         let kind = [io::ErrorKind::AlreadyExists, io::ErrorKind::Interrupted][fail as usize];
@@ -1585,6 +1586,7 @@ fn a_clash_inside_the_part_is_not_a_taken_part_name() {
             Err(io::ErrorKind::AlreadyExists.into())
         },
         |_| Ok(()),
+        &AtomicBool::new(false),
     )
     .unwrap_err();
     assert_eq!(calls.get(), 1, "the tree is built once");
@@ -1644,6 +1646,7 @@ fn a_folder_copy_is_not_at_its_name_until_it_is_whole() {
             assert_eq!(fs::read_to_string(part.join("a.txt")).unwrap(), "1");
             Ok(())
         },
+        &stop,
     )
     .unwrap();
     assert_eq!(fs::read_to_string(dest.join("a.txt")).unwrap(), "1");

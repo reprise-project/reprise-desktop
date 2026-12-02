@@ -28,8 +28,8 @@ pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_
 #[cfg(test)]
 pub(crate) use put::IN_FLUSH;
 pub(crate) use put::{
-    Landing, Unmerged, go_on, land_part, merge_back, merge_clashes, put_in_until, remove_moved,
-    rename2, sync_landed, unsupported,
+    Landing, Unmerged, land_part, merge_back, merge_clashes, put_in_until, remove_moved, rename2,
+    sync_landed, unsupported,
 };
 pub use put::{PutError, into_own_tree, put_in, put_in_with, same_device, same_folder};
 

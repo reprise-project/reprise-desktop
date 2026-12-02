@@ -151,7 +151,7 @@ pub(crate) fn unlink_at(dir: BorrowedFd, name: &CStr, flags: libc::c_int) -> io:
 
 /// Remove `path` one entry at a time, each file counted on `meter` (an item, a pause and cancel
 /// between two) or, without one, only stepping this thread's job.
-fn erase_tree(path: &Path, meter: Option<&Meter>) -> io::Result<()> {
+pub(super) fn erase_tree(path: &Path, meter: Option<&Meter>) -> io::Result<()> {
     refuse_mount_point(path)?;
     let meta = std::fs::symlink_metadata(path)?;
     if !meta.is_dir() {
