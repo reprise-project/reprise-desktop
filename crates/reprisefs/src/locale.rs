@@ -156,7 +156,7 @@ fn date_names_in(loc: Option<&TimeLocale>, locale: &str) -> DateNames {
 }
 
 /// glibc's `_DATE_FMT`, the format `date(1)` writes, which names the month.
-const NL_DATE_FMT: libc::nl_item = 0x2006c;
+pub(crate) const NL_DATE_FMT: libc::nl_item = 0x2006c;
 
 /// Item `item` of `loc`, None for no locale or an item glibc lacks.
 fn langinfo(loc: Option<&TimeLocale>, item: libc::nl_item) -> Option<String> {
@@ -207,14 +207,134 @@ fn long_date_in(loc: Option<&TimeLocale>, tm: &libc::tm) -> String {
 }
 
 fn long_format_in(loc: Option<&TimeLocale>) -> String {
-    long_format_for(langinfo(loc, libc::D_FMT).as_deref().unwrap_or("%D"))
+    long_format_for(
+        langinfo(loc, libc::D_FMT).as_deref().unwrap_or("%D"),
+        langinfo(loc, NL_DATE_FMT).as_deref(),
+    )
 }
 
-/// The long date's strftime pattern for a locale whose short date is `d_fmt` (its `D_FMT`).
-/// glibc has no long date, so this is reprisefs's `long-date` for the order `d_fmt` puts day,
+/// The long date's strftime pattern for a locale whose short date is `d_fmt` (its `D_FMT`) and
+/// whose `date(1)` format is `date_fmt`. glibc has no long date: a year-first locale's comes from
+/// `date_fmt` ([`date_part`]), else it is reprisefs's `long-date` for the order `d_fmt` puts day,
 /// month and year in.
-pub(crate) fn long_format_for(d_fmt: &str) -> String {
-    long_pattern(date_order(d_fmt.as_bytes()))
+pub(crate) fn long_format_for(d_fmt: &str, date_fmt: Option<&str>) -> String {
+    let order = date_order(d_fmt.as_bytes());
+    (order == "ymd")
+        .then(|| date_fmt.and_then(date_part))
+        .flatten()
+        .unwrap_or_else(|| long_pattern(order))
+}
+
+/// glibc's `date_fmt` for a locale that sets none.
+const DEFAULT_DATE_FMT: &str = "%a %b %e %H:%M:%S %Z %Y";
+
+/// The date in `date_fmt` as a long date: the clock and zone go with the separators next to them,
+/// names widen to the full month and weekday (dropping a "." after an abbreviated month), numbers
+/// lose their padding, bidi marks go, and ", %A" follows when it names no weekday. None unless it
+/// writes a year, a month and a day, and names the month or the weekday, or when a word after a
+/// separator leads into the clock (fa_IR's "، ساعت", "hour"), which the clock's going would strand.
+fn date_part(date_fmt: &str) -> Option<String> {
+    if date_fmt == DEFAULT_DATE_FMT {
+        return None;
+    }
+    const SEPARATORS: [char; 3] = [',', '\u{060C}', '\u{3001}'];
+    let trim = |c: char| c.is_whitespace() || SEPARATORS.contains(&c);
+    let bidi = |c: char| matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    let (mut out, mut lit) = (String::new(), String::new());
+    // What a date part left before the clock, once a date part is written; None outside the clock.
+    let mut cut: Option<Option<String>> = None;
+    let (mut seen, mut named, mut abbrev) = (Vec::new(), false, false);
+    let b = date_fmt.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let start = i;
+        if b[i] != b'%' || b.get(i + 1) == Some(&b'%') {
+            i += if b[i] == b'%' { 2 } else { 1 };
+            while i < b.len() && b[i] != b'%' {
+                i += 1;
+            }
+            let mut text = &date_fmt[start..i];
+            if std::mem::take(&mut abbrev) {
+                text = text
+                    .strip_prefix('.')
+                    .filter(|r| r.starts_with(char::is_whitespace) || r.is_empty() && i == b.len())
+                    .unwrap_or(text);
+            }
+            lit.extend(text.chars().filter(|&c| !bidi(c)));
+            continue;
+        }
+        i += 1;
+        while i < b.len() && (b"-_0^#EO:".contains(&b[i]) || b[i].is_ascii_digit()) {
+            i += 1;
+        }
+        let Some(&c) = b.get(i) else { break };
+        if !c.is_ascii() {
+            i += date_fmt[i..].chars().next().map_or(1, char::len_utf8);
+            lit.push_str(&date_fmt[start..i]);
+            continue;
+        }
+        let flags = &date_fmt[start + 1..i];
+        i += 1;
+        abbrev = false;
+        if matches!(c, b'n' | b't') {
+            lit.push(' ');
+            continue;
+        }
+        if b"HIklMSTrRpPZzsXc".contains(&c) {
+            if cut.is_none() {
+                let before = lit.trim_end_matches(trim);
+                let stranded = before
+                    .find(SEPARATORS)
+                    .is_some_and(|at| before[at..].chars().any(char::is_alphabetic));
+                if stranded {
+                    return None;
+                }
+                cut = Some((!out.is_empty()).then(|| before.to_string()));
+            }
+            lit.clear();
+            continue;
+        }
+        match cut.take() {
+            Some(before) => {
+                let after = lit.trim_start_matches(trim);
+                let before = before.unwrap_or_default();
+                let gap = if before.is_empty() && after.is_empty() && !out.is_empty() {
+                    " "
+                } else {
+                    ""
+                };
+                out.extend([before.as_str(), gap, after]);
+            }
+            None => out.push_str(&lit),
+        }
+        lit.clear();
+        let (flags, c) = match c {
+            b'b' | b'h' => {
+                abbrev = true;
+                (flags, 'B')
+            }
+            b'a' => (flags, 'A'),
+            b'd' | b'e' | b'm' if flags.is_empty() => ("-", c as char),
+            _ => (flags, c as char),
+        };
+        named |= matches!(c, 'A' | 'B');
+        seen.push(c);
+        out.push('%');
+        out.push_str(flags);
+        out.push(c);
+    }
+    match cut {
+        Some(before) => out.push_str(&before.unwrap_or_default()),
+        None => out.push_str(lit.trim_end_matches(trim)),
+    }
+    let has = |cs: &[char]| seen.iter().any(|c| cs.contains(c));
+    if !(named && has(&['Y', 'y']) && has(&['m', 'B']) && has(&['d', 'e'])) {
+        return None;
+    }
+    if !seen.contains(&'A') {
+        out.push_str(", %A");
+    }
+    Some(out)
 }
 
 fn long_pattern(order: &str) -> String {
@@ -425,7 +545,7 @@ mod tests {
         if let Some(hu) = TimeLocale::load(c"hu_HU.UTF-8") {
             let short = strftime_in(Some(&hu), &tm, SHORT_DATE);
             assert!(short.starts_with("2026"), "the year first: {short}");
-            assert_eq!(long_date_in(Some(&hu), &tm), format!("szombat, {short}"));
+            assert_eq!(long_date_in(Some(&hu), &tm), "2026. november 14., szombat");
         }
         if let Some(de) = TimeLocale::load(c"de_DE.UTF-8") {
             assert_eq!(long_date_in(Some(&de), &tm), "Samstag 14 November 2026");
@@ -520,6 +640,119 @@ mod tests {
             long_pattern("ymd"),
             "%A, %x",
             "a year-first locale keeps its short date"
+        );
+    }
+
+    #[test]
+    fn a_year_first_locale_writes_its_long_date_from_its_date_command_format() {
+        let long = |d_fmt, date_fmt| long_format_for(d_fmt, Some(date_fmt));
+        assert_eq!(
+            long("%Y-%m-%d", "%Y. %b. %-e., %A, %H:%M:%S %Z"),
+            "%Y. %B %-e., %A",
+            "hu_HU"
+        );
+        assert_eq!(
+            long("%Y年%m月%d日", "%Y年 %b %e日 %A %H:%M:%S %Z"),
+            "%Y年 %B %-e日 %A",
+            "ja_JP"
+        );
+        assert_eq!(
+            long("%Y年%m月%d日", "%Y年 %m月 %d日 %A %H:%M:%S %Z"),
+            "%Y年 %-m月 %-d日 %A",
+            "zh_CN"
+        );
+        assert_eq!(
+            long("西元%Y年%m月%d日", "西元%Y年%m月%d日 (%A) %H時%M分%S秒 %Z"),
+            "西元%Y年%-m月%-d日 (%A)",
+            "zh_TW"
+        );
+        assert_eq!(
+            long("%Y년 %m월 %d일", "%Y. %m. %d. (%a) %H:%M:%S %Z"),
+            "%Y. %-m. %-d. (%A)",
+            "ko_KR"
+        );
+        assert_eq!(
+            long("%Y-%m-%d", "%Y m. %B %d d. %T %Z"),
+            "%Y m. %B %-d d., %A",
+            "lt_LT names no weekday"
+        );
+        assert_eq!(
+            long("%Y.%m.%d.", "%A, %Y. gada %e. %B, %H:%M:%S %Z"),
+            "%A, %Y. gada %-e. %B",
+            "lv_LV"
+        );
+        assert_eq!(
+            long("%Y.%m.%d", "%Z %Y оны %B %e, %a %H:%M:%S"),
+            "%Y оны %B %-e, %A",
+            "mn_MN"
+        );
+        assert_eq!(
+            long("%Y-%m-%d", "%a %e %b %Y %H:%M:%S %Z"),
+            "%A %-e %B %Y",
+            "sv_SE"
+        );
+        assert_eq!(
+            long(
+                "%Oy/%Om/%Od",
+                "\u{202B}%A %Oe %B %Oy\u{060C} \u{0633}\u{0627}\u{0639}\u{062A} %OH:%OM:%OS (%Z)\u{202C}"
+            ),
+            "%A, %x",
+            "fa_IR's word for the hour leads into the clock"
+        );
+        assert_eq!(
+            long("%Y-%m-%d", "%a %d %b %Y %r %Z"),
+            "%A %-d %B %Y",
+            "en_CA"
+        );
+        assert_eq!(
+            long("%Y-%m-%d", "%a %b %e %H:%M:%S %Z %Y"),
+            "%A, %x",
+            "glibc's default names nothing of the locale's own"
+        );
+        assert_eq!(
+            long("%a, %Y.eko %bren %da", "%y-%m-%d %T %Z"),
+            "%A, %x",
+            "eu_ES names neither month nor weekday"
+        );
+        assert_eq!(
+            long("%m/%d/%y", "%a %b %e %H:%M:%S %Z %Y"),
+            "%A, %B %-d, %Y",
+            "a month-first locale keeps its pattern"
+        );
+        assert_eq!(
+            long("%d.%m.%Y", "%a %-d. %b %H:%M:%S %Z %Y"),
+            "%A %-d %B %Y",
+            "a day-first locale keeps its pattern"
+        );
+    }
+
+    #[test]
+    fn bidi_marks_line_breaks_and_stray_percents_do_not_reach_the_long_date() {
+        assert_eq!(
+            date_part("\u{200F}%Y %B %e %A%n%H:%M").as_deref(),
+            Some("%Y %B %-e %A")
+        );
+        assert_eq!(
+            date_part("%Y%年 %B %e日 %A %:z").as_deref(),
+            Some("%Y%年 %B %-e日 %A"),
+            "a percent before a non-ASCII letter is text"
+        );
+        assert_eq!(
+            date_part("%Y %B %e %A %E\u{00E9}").as_deref(),
+            Some("%Y %B %-e %A %E\u{00E9}")
+        );
+    }
+
+    #[test]
+    fn a_clock_between_date_parts_leaves_a_space() {
+        assert_eq!(
+            date_part("%Y %b %e %H:%M %A").as_deref(),
+            Some("%Y %B %-e %A")
+        );
+        assert_eq!(
+            date_part("%Y. %b.%e").as_deref(),
+            Some("%Y. %B.%-e, %A"),
+            "a dot that is not an abbreviation's stays"
         );
     }
 
