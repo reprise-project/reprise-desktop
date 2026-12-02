@@ -2671,3 +2671,32 @@ fn see_more_results_hands_explorer_the_query_without_control_characters_and_capp
     let long = "x".repeat(5000);
     assert_eq!(see_more_argv(&long)[3].len(), 1024);
 }
+
+#[test]
+fn a_found_files_row_opens_the_file_menu() {
+    let mut config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    config.launcher_files = false;
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    h.state.toggle_start(h.state.bars[0].tree);
+    h.state.start_panel_paste("notes");
+    let path = std::path::PathBuf::from("/nowhere/notes.txt");
+    let v = h.state.start_panel.as_mut().expect("Start opened");
+    v.search.set(0, vec![Found::Path(path.clone())]);
+    h.state.start_panel_found();
+    let v = h.state.start_panel.as_ref().unwrap();
+    let g = (v.result_kinds.iter())
+        .position(|k| *k == ResultKind::Found(0))
+        .expect("the file is listed");
+    h.state.open_start_context(Spot::Result(g, 0));
+    let Some(crate::menuview::MenuKind::File {
+        path: menu_path,
+        commands,
+        ..
+    }) = h.state.menus.first().map(|m| &m.kind)
+    else {
+        panic!("a found file's row opens the file menu");
+    };
+    assert_eq!(menu_path, &path);
+    assert!(commands.contains(&Some(crate::desktopview::DesktopCommand::OpenFileLocation)));
+}

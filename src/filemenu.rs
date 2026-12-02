@@ -79,6 +79,26 @@ impl State {
         file_menu(m, mime.as_deref())
     }
 
+    /// The menu of found file `row` of `section` in `search`, its commands carrying the path
+    /// and the facts the search read.
+    pub(crate) fn found_file_menu(
+        &self,
+        search: &crate::search::FileSearch,
+        section: usize,
+        row: usize,
+    ) -> Option<(Vec<MenuItem>, crate::menuview::MenuKind)> {
+        let path = search.path(section, row)?.to_path_buf();
+        let facts = search.facts_of(&path);
+        let (items, commands) = self.file_menu_rows(&path, &facts);
+        let facts = Box::new(facts);
+        let kind = crate::menuview::MenuKind::File {
+            commands,
+            path,
+            facts,
+        };
+        Some((items, kind))
+    }
+
     /// How a found folder, program or web link opens, from its `facts`: as its icon on the desktop
     /// would. A file opens through [`State::open_document`], a launcher through
     /// [`State::launch_launcher`].
