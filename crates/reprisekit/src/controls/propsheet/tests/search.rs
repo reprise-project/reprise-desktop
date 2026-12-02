@@ -353,12 +353,12 @@ fn escape_clears_the_query_and_leaves_a_sheet_with_pending_edits_open() {
     );
     s.row.search.key(EditKey::Insert("mo".into()));
     s.click(Some(Hit::Tab(0)));
+    assert_eq!(s.key(form::Key::Escape, None), Event::None);
     assert_eq!(
-        s.key(form::Key::Escape, None),
-        Event::Search,
-        "from the list too"
+        s.row.search.text(),
+        "mo",
+        "from the list it keeps the query"
     );
-    assert_eq!(s.row.search.text(), "");
     assert!(s.tabs.focused);
     s.set_apply_enabled(false);
     s.unapplied = true;
@@ -376,7 +376,7 @@ fn escape_clears_the_query_and_leaves_a_sheet_with_pending_edits_open() {
 }
 
 #[test]
-fn escape_on_a_page_control_clears_the_query_and_leaves_the_sheet_open() {
+fn escape_on_a_page_control_keeps_the_query_and_cancels_only_with_nothing_unapplied() {
     let mut first = check_page("Night Light");
     first
         .items
@@ -387,12 +387,10 @@ fn escape_on_a_page_control_clears_the_query_and_leaves_the_sheet_open() {
     let focused = |s: &PropSheet| s.open().focus().map(|f| s.open().items[f].id);
     s.row.search.key(EditKey::Insert("mo".into()));
     s.focus_control("check");
-    assert_eq!(s.key(form::Key::Escape, None), Event::Search);
-    assert_eq!(s.row.search.text(), "");
-    assert_eq!(focused(&s), Some("check"), "the control keeps the keyboard");
     assert_eq!(s.key(form::Key::Escape, None), Event::None);
+    assert_eq!(s.row.search.text(), "mo", "the query stays");
+    assert_eq!(focused(&s), Some("check"), "the control keeps the keyboard");
 
-    s.row.search.key(EditKey::Insert("mo".into()));
     s.focus_control("combo");
     if let Control::Combo(c) = &mut s.open_mut().item_mut("combo").unwrap().control {
         c.toggle();
@@ -401,6 +399,13 @@ fn escape_on_a_page_control_clears_the_query_and_leaves_the_sheet_open() {
     assert_ne!(s.key(form::Key::Escape, None), Event::Search);
     assert!(!s.open().popup_open(), "an open list closes first");
     assert_eq!(s.row.search.text(), "mo");
+    s.set_apply_enabled(false);
+    assert_eq!(
+        s.key(form::Key::Escape, None),
+        Event::Cancel,
+        "with a query but nothing to apply Escape cancels"
+    );
+    s.set_apply_enabled(true);
     s.row.search.clear();
     s.key(form::Key::Drop, None);
     assert_eq!(s.key(form::Key::Escape, None), Event::Redraw);
