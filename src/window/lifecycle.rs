@@ -234,7 +234,8 @@ impl State {
         };
         let resized = win.client_size() != (win.client_w, win.client_h)
             || (win.surface_origin() != self.scene_surface_origin(w));
-        let was = win.frame_rect();
+        let was = win.unshaded_frame();
+        let (client, sized_at) = ((win.client_w, win.client_h), win.sized_at);
         // A placing pass's ask answered at the size the client had: placed for that size.
         let refused = !resized && win.ask_open && !win.size_pending();
         if let Some(win) = self.win_mut(w)
@@ -243,14 +244,14 @@ impl State {
             win.ask_open = false;
         }
         if refused {
-            self.place_one(w, was);
+            self.place_one(w, was, client, sized_at);
         }
         if reglassed && !resized {
             self.relayout(w);
         }
         if resized {
             self.relayout(w);
-            self.place_one(w, was);
+            self.place_one(w, was, client, sized_at);
             if let Some(win) = self.win(w)
                 && let Some(a) = win.resize_anchor
             {
