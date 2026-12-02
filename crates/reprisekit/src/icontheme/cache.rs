@@ -1,6 +1,6 @@
 use super::IconTheme;
 use super::decode::decode;
-use super::own::{self, Own, Sharp};
+use super::own::{self, Badged, Own, Sharp};
 use crate::raster::Canvas;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -379,7 +379,7 @@ impl IconCache {
     }
 
     fn has_with(&self, name: &str, defer: bool) -> bool {
-        if Own::of(name).is_some() {
+        if Own::of(name).is_some() || Badged::of(name).is_some() {
             return true;
         }
         if let Some(&known) = self.known.borrow().get(name) {
@@ -594,8 +594,35 @@ fn load_with_extra(
         let bare = bare_name(name);
         // Theme lookup is in device pixels at scale 1: a 32 px request at 2x and a 32 px
         // icon at 1x want the same file. A file that fails to decode gives way to the next.
-        // No name has both rules (`own::tests`).
+        // No name has two rules (`own::tests`).
         match (Own::of(bare), Sharp::of(bare)) {
+            _ if let Some(badged) = Badged::of(bare) => {
+                // Every size and spelling of the base, as any of them may be the file linked.
+                let mut bases = Vec::new();
+                for n in badged.base_names() {
+                    let mut collect = |p: PathBuf| -> Option<()> {
+                        bases.push(p);
+                        None
+                    };
+                    theme.find_named(n, dpx, 1, extra, true, &mut collect, &|_| false);
+                }
+                let mut distinct = |p: PathBuf| match bases.iter().any(|b| own::same_file(b, &p)) {
+                    true => None,
+                    false => take(&p, dpx, defer),
+                };
+                let glyph = glyph(bare, colour_first);
+                let theirs = theme.find_named(bare, dpx, 1, extra, true, &mut distinct, &glyph);
+                if theirs.is_none() {
+                    // Colour first even for the tray, as the badge never goes on a glyph
+                    // (`Badged::draw`); it is sized in logical px, so it goes on after the scale.
+                    let base = load_with_extra(theme, badged.base, px, scale, extra, defer, true);
+                    return match base? {
+                        Found::Art(c) => Some(Found::Art(badged.draw(c, dpx))),
+                        Found::Costly => Some(Found::Costly),
+                    };
+                }
+                theirs
+            }
             (_, Some(sharp)) => {
                 // `Some(None)`: the best file is too small, so the search stops at it.
                 let mut theirs = |p: PathBuf| match own::too_small(&p, dpx) {

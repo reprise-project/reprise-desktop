@@ -2985,6 +2985,212 @@ fn text_plain_is_the_themes_own_else_reprises_lined_page() {
     fs::remove_dir_all(&root).unwrap();
 }
 
+/// `printer` is the configured chain's own, else Reprise's; `printer-error` is the chain's own
+/// unless that is the printer's file, else whichever printer the cache answers, badged.
+#[test]
+fn a_printer_is_the_chains_own_else_reprises_and_its_error_badges_that_printer() {
+    use crate::art::icons::{PRINTER_16, PRINTER_32};
+    use crate::art::printbadge::{Badge, over_ink};
+    use std::os::unix::fs::symlink;
+    const DEVICES_INDEX: &str = "[Icon Theme]\nName=Test\nInherits=hicolor\nDirectories=16x16/devices,16x16/status\n\n[16x16/devices]\nSize=16\nType=Fixed\n\n[16x16/status]\nSize=16\nType=Fixed\n";
+    let root = fixture("test", DEVICES_INDEX, &[]);
+    let (devices, status) = (
+        root.join("test/16x16/devices"),
+        root.join("test/16x16/status"),
+    );
+    fs::create_dir_all(&devices).unwrap();
+    fs::create_dir_all(&status).unwrap();
+    let breeze = root.join("breeze/16x16/devices");
+    fs::create_dir_all(&breeze).unwrap();
+    fs::write(
+        root.join("breeze/index.theme"),
+        DEVICES_INDEX.replace("16x16/status", "x"),
+    )
+    .unwrap();
+    write_png(&breeze.join("printer.png"), 1, 1, &[0, 255, 0, 255]);
+    let cache = |scale| {
+        let mut c = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+        c.set_scale(scale);
+        c
+    };
+    let badged = |c: Canvas| Some(over_ink(&c, Badge::Error));
+
+    let mut one = cache(1);
+    assert!(one.has("printer") && one.has("printer-error"));
+    assert_eq!(one.get("printer", 16), Some(PRINTER_16.canvas()));
+    assert_eq!(one.get("printer", 32), Some(PRINTER_32.canvas()));
+    assert_eq!(
+        cache(2).get("printer", 16),
+        Some(PRINTER_32.canvas().at_scale(2))
+    );
+    assert_eq!(one.get("printer-error", 16), badged(PRINTER_16.canvas()));
+    assert_eq!(
+        cache(2).get("printer-error", 16),
+        badged(PRINTER_32.canvas().at_scale(2))
+    );
+
+    write_png(
+        &devices.join("printer.png"),
+        16,
+        16,
+        &[255, 0, 0, 255].repeat(256),
+    );
+    let mut red = Canvas::new(16, 16);
+    red.pixels.fill(0xFFFF_0000);
+    assert_eq!(
+        cache(1).get("printer", 16),
+        Some(red.clone()),
+        "the chain's own printer"
+    );
+    assert_eq!(
+        cache(1).get("printer-error", 16),
+        badged(red.clone()),
+        "no printer-error: the chain's printer, badged"
+    );
+
+    symlink("../devices/printer.png", status.join("printer-error.png")).unwrap();
+    assert_eq!(
+        cache(1).get("printer-error", 16),
+        badged(red),
+        "a printer-error that links to the printer in another folder"
+    );
+    fs::remove_file(status.join("printer-error.png")).unwrap();
+
+    write_png(&status.join("printer-error.png"), 1, 1, &[0, 0, 255, 255]);
+    assert_eq!(
+        cache(1).get("printer-error", 16).unwrap().get(0, 0),
+        0xFF00_00FF,
+        "the chain's own printer-error"
+    );
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// The tray inks a glyph printer, which a colour badge would stop: `printer-error` badges
+/// Reprise's printer instead, on the tray and off it.
+#[test]
+fn a_glyph_printer_gives_way_to_reprises_under_the_badge() {
+    use crate::art::icons::PRINTER_16;
+    use crate::art::printbadge::{Badge, over_ink};
+    let index = "[Icon Theme]\nName=Test\nInherits=hicolor\nDirectories=16x16/devices\n\n[16x16/devices]\nSize=16\nType=Fixed\n";
+    let root = fixture("test", index, &[]);
+    fs::create_dir_all(root.join("test/16x16/devices")).unwrap();
+    write_png(
+        &root.join("test/16x16/devices/printer.png"),
+        16,
+        16,
+        &[0x40, 0x40, 0x40, 0xff].repeat(256),
+    );
+    let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+    let printer = cache.get_with_extra("printer", 16, &[]).unwrap();
+    assert!(
+        crate::icon::is_symbolic(&printer),
+        "the tray's printer is the glyph"
+    );
+    let badged = Some(over_ink(&PRINTER_16.canvas(), Badge::Error));
+    assert_eq!(
+        cache.get_with_extra("printer-error", 16, &[]),
+        badged,
+        "the tray"
+    );
+    assert_eq!(cache.get("printer-error", 16), badged, "a plain get");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// A `printer-error` that is any size or spelling of the chain's printer gives way to the badge,
+/// even where the printer the lookup answers is another file.
+#[test]
+fn a_printer_error_linked_to_any_printer_file_badges_the_printer() {
+    use crate::art::printbadge::{Badge, over_ink};
+    use std::os::unix::fs::symlink;
+    let dirs =
+        ["16x16", "22x22", "scalable"].map(|d| [format!("{d}/devices"), format!("{d}/status")]);
+    let sections: String = (dirs.iter().flatten())
+        .map(|d| match d.starts_with("scalable") {
+            true => format!("[{d}]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\n\n"),
+            false => format!("[{d}]\nSize={}\nType=Fixed\n\n", &d[..2]),
+        })
+        .collect();
+    let index = format!(
+        "[Icon Theme]\nName=Test\nInherits=hicolor\nDirectories={}\n\n{sections}",
+        dirs.iter().flatten().cloned().collect::<Vec<_>>().join(",")
+    );
+    let root = fixture("test", &index, &[]);
+    let at = |d: &str| root.join("test").join(d);
+    for d in dirs.iter().flatten() {
+        fs::create_dir_all(at(d)).unwrap();
+    }
+    write_png(
+        &at("16x16/devices/printer.png"),
+        16,
+        16,
+        &[255, 0, 0, 255].repeat(256),
+    );
+    write_png(
+        &at("22x22/devices/printer.png"),
+        22,
+        22,
+        &[0, 0, 255, 255].repeat(22 * 22),
+    );
+    let mut red = Canvas::new(16, 16);
+    red.pixels.fill(0xFFFF_0000);
+    let error = || {
+        let mut c = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+        c.get("printer-error", 16)
+    };
+    let badged = Some(over_ink(&red, Badge::Error));
+
+    for d in ["16x16", "22x22"] {
+        symlink(
+            "../devices/printer.png",
+            at(d).join("status/printer-error.png"),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        error(),
+        badged,
+        "each size's printer-error links to its printer"
+    );
+    for d in ["16x16", "22x22"] {
+        fs::remove_file(at(d).join("status/printer-error.png")).unwrap();
+    }
+
+    fs::write(
+        at("scalable/devices/printer.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="lime"/></svg>"#,
+    )
+    .unwrap();
+    symlink(
+        "../devices/printer.svg",
+        at("scalable/status/printer-error.svg"),
+    )
+    .unwrap();
+    assert_eq!(
+        error(),
+        badged,
+        "a scalable printer-error links to the scalable printer"
+    );
+    fs::remove_file(at("scalable/status/printer-error.svg")).unwrap();
+
+    write_png(
+        &at("16x16/devices/gnome-dev-printer.png"),
+        1,
+        1,
+        &[0, 255, 0, 255],
+    );
+    symlink(
+        "../devices/gnome-dev-printer.png",
+        at("16x16/status/printer-error.png"),
+    )
+    .unwrap();
+    assert_eq!(
+        error(),
+        badged,
+        "a printer-error links to the printer's legacy name"
+    );
+    fs::remove_dir_all(&root).unwrap();
+}
+
 /// Between and beyond its drawings the page stays sharp: the drawing and whole multiple that
 /// fill the most of the slot, centred.
 #[test]

@@ -256,6 +256,11 @@ icons! {
     ERROR = "error.png";
     /// An amber triangle with a black exclamation mark, 32x32.
     WARNING = "warning.png";
+    /// A desk printer: a page in the feed on top, a printed page out of the front slot and a
+    /// green light, 16x16.
+    PRINTER_16 = "printer-16.png";
+    /// The printer at 32x32.
+    PRINTER_32 = "printer-32.png";
 }
 
 /// The drawing of `set` (one picture at several sizes, smallest first) for a slot `dpx` device px
@@ -399,6 +404,8 @@ mod tests {
                 &TRASH_32,
                 &ERROR,
                 &WARNING,
+                &PRINTER_16,
+                &PRINTER_32,
             ] {
                 out.push((format!("{icon:?} at {s}"), icon.canvas_at(s)));
             }

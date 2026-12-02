@@ -561,22 +561,15 @@ impl PrintersApp {
     /// Fetches the icons on the first event with a [`Ctx`], which `Event::Wake` does not carry,
     /// and before each draw: the crumbs' and the rows' follow the text size, all of them the scale.
     fn read_icons(&mut self, ctx: &mut Ctx) {
-        self.folder
-            .shell
-            .nav
-            .follow(&[PRINTER_ICON, "document-print"], ctx);
+        self.folder.shell.nav.follow(&[PRINTER_ICON], ctx);
         let at = (listview::icon_px(ctx.theme.text), ctx.icons.scale());
         if self.icons_at == at {
             return;
         }
         if self.icons_at.1 != at.1 {
             let big = reprisekit::controls::detailspane::ICON;
-            self.folder.folder_icon =
-                (ctx.icons.get(PRINTER_ICON, big)).or_else(|| ctx.icons.get("document-print", big));
-            self.icon32 = ctx
-                .icons
-                .get(PRINTER_ICON, 32)
-                .or_else(|| ctx.icons.get("document-print", 32));
+            self.folder.folder_icon = ctx.icons.get(PRINTER_ICON, big);
+            self.icon32 = ctx.icons.get(PRINTER_ICON, 32);
             self.warn_icon = ctx.icons.get("dialog-warning", 32);
             self.info_icon = ctx.icons.get("dialog-information", 32);
             self.doc_icon = ctx
@@ -586,10 +579,7 @@ impl PrintersApp {
         }
         self.icons_at = at;
         let px = at.0;
-        self.row_icon = ctx
-            .icons
-            .get(PRINTER_ICON, px)
-            .or_else(|| ctx.icons.get("document-print", px));
+        self.row_icon = ctx.icons.get(PRINTER_ICON, px);
         self.folder.refresh(&self.snapshot, self.row_icon.as_ref());
         self.refit = true;
     }
