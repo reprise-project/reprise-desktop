@@ -159,6 +159,33 @@ pub struct Sheet {
     icon: Option<Canvas>,
     /// Laid out as a settings page with a side pane ([`Sheet::restyle`]).
     pane: bool,
+    /// The machine the pages were built for.
+    parts: Parts,
+    /// Alarms was asked for on a machine without a battery; it opens once a battery comes,
+    /// unless the user turned to another tab first ([`Sheet::follow_tab`]).
+    alarms_asked: bool,
+}
+
+/// The machine's battery and lid switch. Without a battery the sheet leaves out the Alarms tab,
+/// the batteries column and the intro lines naming it; without a lid, the lid's action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Parts {
+    battery: bool,
+    lid: bool,
+}
+
+impl Parts {
+    /// The parts `power` reports. While UPower does not answer it is `last`, so an outage or a
+    /// daemon restart leaves the pages as they were; with no `last`, the lid's action shows.
+    fn of(power: &Power, last: Option<Parts>) -> Parts {
+        match (power.available, last) {
+            (false, Some(last)) => last,
+            _ => Parts {
+                battery: power.battery.is_some(),
+                lid: power.lid || !power.available,
+            },
+        }
+    }
 }
 
 impl Sheet {
@@ -169,8 +196,9 @@ impl Sheet {
         profiles: &Profiles,
         icon: Option<Canvas>,
     ) -> Sheet {
+        let parts = Parts::of(power, None);
         let mut s = Sheet {
-            sheet: sheet_for(false, icon.clone(), power.limit.as_ref()),
+            sheet: sheet_for(false, icon.clone(), power.limit.as_ref(), parts),
             applied: settings.clone(),
             pending: settings.clone(),
             low_level: remembered(settings.battery_low, 10),
@@ -181,6 +209,8 @@ impl Sheet {
             charging: false,
             icon,
             pane: false,
+            parts,
+            alarms_asked: false,
         };
         s.write();
         s
@@ -201,12 +231,30 @@ impl Sheet {
             return;
         }
         self.pane = pane;
-        let open = self.sheet.tabs.open;
+        self.rebuild();
+    }
+
+    /// Build the pages afresh for the look and the machine, keeping the tab to reopen
+    /// ([`Sheet::wanted`]), what is pending, the nav row and the pages visited; a battery or lid
+    /// that came or went forgets the visits, whose page numbers moved.
+    fn rebuild(&mut self) {
+        let open = self.wanted();
         let awake = self.sheet.pages[TAB_SCHEMES].checked(KEEP_AWAKE);
         let (row, history) = (self.sheet.row.clone(), self.sheet.history.clone());
-        self.sheet = sheet_for(pane, self.icon.clone(), self.power.limit.as_ref());
+        let parts = Parts::of(&self.power, Some(self.parts));
+        let moved = parts != self.parts;
+        self.parts = parts;
+        self.sheet = sheet_for(
+            self.pane,
+            self.icon.clone(),
+            self.power.limit.as_ref(),
+            parts,
+        );
         self.open_tab(open);
         (self.sheet.row, self.sheet.history) = (row, history);
+        if moved {
+            self.sheet.forget_history();
+        }
         self.set_awake(awake.unwrap_or(false));
         self.set_charging(self.charging);
         self.write();
@@ -241,7 +289,9 @@ impl Sheet {
     pub fn refresh_power(&mut self, power: &Power) {
         let moved = self.power.limit != power.limit;
         self.power = power.clone();
-        if moved {
+        if Parts::of(power, Some(self.parts)) != self.parts {
+            self.rebuild();
+        } else if moved {
             self.rebuild_meter();
         } else {
             self.write_meter();
@@ -256,7 +306,35 @@ impl Sheet {
     /// Whether a toggle the host runs is under way; the check is grey while it is.
     pub fn set_charging(&mut self, on: bool) {
         self.charging = on;
-        self.sheet.pages[TAB_METER].set_enabled(CHARGE_LIMIT, !on);
+        let meter = self.at(TAB_METER);
+        self.sheet.pages[meter].set_enabled(CHARGE_LIMIT, !on);
+    }
+
+    /// Where tab `tab` (a `TAB_*` other than Alarms) is among the pages: past Alarms one sooner
+    /// on a machine without a battery.
+    fn at(&self, tab: usize) -> usize {
+        debug_assert!(tab != TAB_ALARMS || self.parts.battery);
+        match self.parts.battery || tab < TAB_ALARMS {
+            true => tab,
+            false => tab - 1,
+        }
+    }
+
+    /// The Alarms page, there only with a battery.
+    fn alarms(&mut self) -> Option<&mut Form> {
+        match self.parts.battery {
+            true => self.sheet.pages.get_mut(TAB_ALARMS),
+            false => None,
+        }
+    }
+
+    /// The open tab, a `TAB_*`.
+    pub fn open(&self) -> usize {
+        let i = self.sheet.tabs.open;
+        match self.parts.battery || i < TAB_ALARMS {
+            true => i,
+            false => i + 1,
+        }
     }
 
     /// The host's toggle finished; `limit` is UPower's afterwards.
@@ -268,23 +346,48 @@ impl Sheet {
 
     /// Build the Power Meter tab again for the limit now known, keeping its focus.
     fn rebuild_meter(&mut self) {
-        let old = &self.sheet.pages[TAB_METER];
+        let meter = self.at(TAB_METER);
+        let old = &self.sheet.pages[meter];
         let focus = old.focus().map(|f| old.items[f].id);
         self.sheet
-            .set_page(TAB_METER, meter_page(self.power.limit.as_ref()));
+            .set_page(meter, meter_page(self.power.limit.as_ref()));
         if let Some(id) =
-            focus.filter(|_| !self.sheet.tabs.focused || self.sheet.tabs.open != TAB_METER)
+            focus.filter(|_| !self.sheet.tabs.focused || self.sheet.tabs.open != meter)
         {
-            self.sheet.pages[TAB_METER].focus_id(id);
+            self.sheet.pages[meter].focus_id(id);
         }
         if self.charging {
-            self.sheet.pages[TAB_METER].set_enabled(CHARGE_LIMIT, false);
+            self.sheet.pages[meter].set_enabled(CHARGE_LIMIT, false);
         }
         self.write_meter();
     }
 
+    /// The tab to reopen in a sheet built afresh, a `TAB_*`: Alarms when it was asked for and
+    /// had no page, else the open tab.
+    pub fn wanted(&self) -> usize {
+        match self.alarms_asked {
+            true => TAB_ALARMS,
+            false => self.open(),
+        }
+    }
+
+    /// Note the tab the user turned to: one other than the Power Schemes that stood in for a
+    /// missing Alarms forgets that Alarms was asked for.
+    pub fn follow_tab(&mut self) {
+        if self.open() != TAB_SCHEMES {
+            self.alarms_asked = false;
+        }
+    }
+
+    /// Open tab `tab`, a `TAB_*`; Alarms on a machine without a battery opens Power Schemes.
     pub fn open_tab(&mut self, tab: usize) {
-        self.sheet.set_open(tab.min(TAB_ADVANCED));
+        let tab = tab.min(TAB_ADVANCED);
+        self.alarms_asked = tab == TAB_ALARMS && !self.parts.battery;
+        let i = match self.alarms_asked {
+            true => TAB_SCHEMES,
+            false => self.at(tab),
+        };
+        self.sheet.set_open(i);
     }
 
     /// The window shown again on `tab`: its history and search start afresh.
@@ -362,7 +465,8 @@ impl Sheet {
     }
 
     fn charge_toggled(&mut self) -> Outcome {
-        let page = &mut self.sheet.pages[TAB_METER];
+        let meter = self.at(TAB_METER);
+        let page = &mut self.sheet.pages[meter];
         let (Some(limit), Some(on)) = (&self.power.limit, page.checked(CHARGE_LIMIT)) else {
             return Outcome::Redraw;
         };
@@ -512,8 +616,7 @@ impl Sheet {
             page.set_combo("bat_monitor", minutes_index(p.battery_screen_off()));
             page.set_combo("bat_standby", minutes_index(p.battery_suspend()));
         }
-        {
-            let page = &mut self.sheet.pages[TAB_ALARMS];
+        if let Some(page) = self.alarms() {
             let low_on = p.battery_low > 0;
             let crit_on = p.battery_critical > 0;
             page.set_check("low_check", low_on);
@@ -533,7 +636,8 @@ impl Sheet {
             page.set_enabled("crit_action", crit_on);
         }
         {
-            let page = &mut self.sheet.pages[TAB_ADVANCED];
+            let advanced = self.at(TAB_ADVANCED);
+            let page = &mut self.sheet.pages[advanced];
             page.set_check("show_icon", p.always_show_icon);
             set_action(page, "lid", &ACTIONS, &p.lid_close, &a.lid_close);
             set_action(
@@ -591,15 +695,19 @@ impl Sheet {
         } else {
             String::new()
         };
-        let page = &mut self.sheet.pages[TAB_ALARMS];
-        page.set_check(LOW_SAVER, self.pending.low_battery_saver);
-        page.set_enabled(LOW_SAVER, offered && self.pending.battery_low > 0);
+        let pending = self.pending.clone();
+        let Some(page) = self.alarms() else {
+            return;
+        };
+        page.set_check(LOW_SAVER, pending.low_battery_saver);
+        page.set_enabled(LOW_SAVER, offered && pending.battery_low > 0);
         page.set_text("saver_note", &note);
     }
 
     fn write_meter(&mut self) {
         let power = self.power.clone();
-        let page = &mut self.sheet.pages[TAB_METER];
+        let meter = self.at(TAB_METER);
+        let page = &mut self.sheet.pages[meter];
         let source = if power.on_battery {
             tr!("source-batteries")
         } else {
@@ -743,23 +851,35 @@ fn picture(id: &'static str, x: i32, y: i32, px: i32, canvas: Option<Canvas>) ->
     }
 }
 
-/// The sheet with tabs, or with a side pane listing them (`pane`).
-fn sheet_for(pane: bool, icon: Option<Canvas>, limit: Option<&ChargeLimit>) -> PropSheet {
+/// The sheet with tabs, or with a side pane listing them (`pane`), for a machine with `parts`.
+fn sheet_for(
+    pane: bool,
+    icon: Option<Canvas>,
+    limit: Option<&ChargeLimit>,
+    parts: Parts,
+) -> PropSheet {
     let schemes = match pane {
-        true => plans_page(),
-        false => schemes_page(icon),
+        true => plans_page(parts.battery),
+        false => schemes_page(icon, parts.battery),
     };
-    let pages = vec![
+    let mut pages = vec![
         schemes.set_in(DialogFont::ShellDlg),
         alarms_page(),
         meter_page(limit),
-        advanced_page(),
+        advanced_page(parts.lid),
     ];
-    let labels = tabs();
-    if !pane {
-        return PropSheet::new(&labels.each_ref().map(String::as_str), pages, CLIENT);
+    let mut labels = tabs().to_vec();
+    if !parts.battery {
+        pages.remove(TAB_ALARMS);
+        labels.remove(TAB_ALARMS);
     }
-    let rows = labels.each_ref().map(|l| pagelist::Item::Page(l.as_str()));
+    if !pane {
+        return PropSheet::new(&labels, pages, CLIENT);
+    }
+    let rows: Vec<_> = labels
+        .iter()
+        .map(|l| pagelist::Item::Page(l.as_str()))
+        .collect();
     let heading = tr!("pane-heading");
     PropSheet::with_list(&[(heading.as_str(), &rows[..])], pages, CLIENT)
 }
@@ -772,18 +892,42 @@ fn plan_note(profile: &str) -> String {
     }
 }
 
+/// The Power Schemes intro; its last two lines name the batteries column.
+fn intro(battery: bool) -> Vec<String> {
+    let mut lines = vec![tr!("schemes-intro-1")];
+    if battery {
+        lines.extend([tr!("schemes-intro-2"), tr!("schemes-intro-3")]);
+    }
+    lines
+}
+
+/// The timeouts under their column headings at `top`, row by row; the batteries column only
+/// with a battery.
+fn timeouts(battery: bool, top: i32) -> Vec<Item> {
+    let items = [
+        Item::label_at("col_ac", COL_AC, top, COL_W, &tr!("column-ac")),
+        Item::label_at("col_bat", COL_BAT, top, COL_W, &tr!("column-battery")),
+        Item::label_at("monitor_l", GX, top + 28, 110, &tr!("monitor-label")),
+        minutes_combo("ac_monitor", COL_AC, top + 24),
+        minutes_combo("bat_monitor", COL_BAT, top + 24),
+        Item::label_at("standby_l", GX, top + 60, 110, &tr!("standby-label")),
+        minutes_combo("ac_standby", COL_AC, top + 56),
+        minutes_combo("bat_standby", COL_BAT, top + 56),
+    ];
+    (items.into_iter())
+        .filter(|it| battery || it.rect.x != COL_BAT)
+        .collect()
+}
+
 /// Power Schemes on a settings page: the plans, then the timeouts and Keep Awake.
-fn plans_page() -> Form {
+fn plans_page(battery: bool) -> Form {
+    let intro = intro(battery);
     let mut items = vec![
         lines(
             "intro",
             X,
             48,
-            &[
-                &tr!("schemes-intro-1"),
-                &tr!("schemes-intro-2"),
-                &tr!("schemes-intro-3"),
-            ],
+            &intro.iter().map(String::as_str).collect::<Vec<_>>(),
         ),
         group("schemes_g", 102, 112, &tr!("schemes-group")),
     ];
@@ -799,47 +943,30 @@ fn plans_page() -> Form {
             &plan_note(name),
         ));
     }
+    items.extend([group("settings_g", 226, 110, &tr!("settings-group"))]);
+    items.extend(timeouts(battery, 242));
     items.extend([
-        group("settings_g", 226, 110, &tr!("settings-group")),
-        Item::label_at("col_ac", COL_AC, 242, COL_W, &tr!("column-ac")),
-        Item::label_at("col_bat", COL_BAT, 242, COL_W, &tr!("column-battery")),
-        Item::label_at("monitor_l", GX, 270, 110, &tr!("monitor-label")),
-        minutes_combo("ac_monitor", COL_AC, 266),
-        minutes_combo("bat_monitor", COL_BAT, 266),
-        Item::label_at("standby_l", GX, 302, 110, &tr!("standby-label")),
-        minutes_combo("ac_standby", COL_AC, 298),
-        minutes_combo("bat_standby", COL_BAT, 298),
         Item::check(KEEP_AWAKE, X, 344, &tr!("keep-awake")),
         Item::label_at("schemes_note", X, 368, W, &tr!("schemes-note")),
     ]);
     Form::new(items)
 }
 
-fn schemes_page(icon: Option<Canvas>) -> Form {
+fn schemes_page(icon: Option<Canvas>, battery: bool) -> Form {
+    let intro = intro(battery);
     let mut items = vec![
         picture("intro_icon", X, 48, ICON_PX, icon),
         lines(
             "intro",
             X + 46,
             50,
-            &[
-                &tr!("schemes-intro-1"),
-                &tr!("schemes-intro-2"),
-                &tr!("schemes-intro-3"),
-            ],
+            &intro.iter().map(String::as_str).collect::<Vec<_>>(),
         ),
         group("schemes_g", 106, 52, &tr!("schemes-group")),
         combo("profile", GX, 126, GW, &[]).named(tr!("scheme-name")),
         group("settings_g", 170, 130, &tr!("settings-group")),
-        Item::label_at("col_ac", COL_AC, 190, COL_W, &tr!("column-ac")),
-        Item::label_at("col_bat", COL_BAT, 190, COL_W, &tr!("column-battery")),
-        Item::label_at("monitor_l", GX, 218, 110, &tr!("monitor-label")),
-        minutes_combo("ac_monitor", COL_AC, 214),
-        minutes_combo("bat_monitor", COL_BAT, 214),
-        Item::label_at("standby_l", GX, 250, 110, &tr!("standby-label")),
-        minutes_combo("ac_standby", COL_AC, 246),
-        minutes_combo("bat_standby", COL_BAT, 246),
     ];
+    items.extend(timeouts(battery, 190));
     items.push(Item::check(KEEP_AWAKE, X, 314, &tr!("keep-awake")));
     items.push(Item::label_at(
         "schemes_note",
@@ -917,20 +1044,30 @@ fn meter_page(limit: Option<&ChargeLimit>) -> Form {
     Form::new(items)
 }
 
-fn advanced_page() -> Form {
+/// Advanced: the tray icon, then the lid's action (with a lid) and the buttons'.
+fn advanced_page(lid: bool) -> Form {
     let actions: Vec<String> = ACTIONS.iter().map(|n| action_label(n)).collect();
     let actions: Vec<&str> = actions.iter().map(String::as_str).collect();
-    Form::new(vec![
+    const ROW: i32 = 58;
+    let dy = if lid { 0 } else { -ROW };
+    let mut items = vec![
         group("options_g", 48, 52, &tr!("options-group")),
         Item::check("show_icon", GX, 70, &tr!("show-icon")),
-        group("buttons_g", 112, 196, &tr!("buttons-group")),
-        Item::label_at("lid_l", GX, 132, GW, &tr!("lid-label")),
-        combo("lid", GX, 150, GW, &actions),
-        Item::label_at("power_l", GX, 190, GW, &tr!("power-button-label")),
-        combo("power_btn", GX, 208, GW, &actions),
-        Item::label_at("sleep_l", GX, 248, GW, &tr!("sleep-button-label")),
-        combo("sleep_btn", GX, 266, GW, &actions),
-    ])
+        group("buttons_g", 112, 196 + dy, &tr!("buttons-group")),
+    ];
+    if lid {
+        items.extend([
+            Item::label_at("lid_l", GX, 132, GW, &tr!("lid-label")),
+            combo("lid", GX, 150, GW, &actions),
+        ]);
+    }
+    items.extend([
+        Item::label_at("power_l", GX, 190 + dy, GW, &tr!("power-button-label")),
+        combo("power_btn", GX, 208 + dy, GW, &actions),
+        Item::label_at("sleep_l", GX, 248 + dy, GW, &tr!("sleep-button-label")),
+        combo("sleep_btn", GX, 266 + dy, GW, &actions),
+    ]);
+    Form::new(items)
 }
 
 #[cfg(test)]
@@ -938,13 +1075,26 @@ mod tests {
     use super::*;
     use crate::upower::Battery;
 
+    /// A machine with a battery and a lid, which shows every tab and row.
+    fn laptop() -> Power {
+        Power {
+            battery: Some(Battery::default()),
+            lid: true,
+            available: true,
+            ..Power::default()
+        }
+    }
+
+    /// UPower's answer for a machine without a battery or a lid.
+    fn desktop() -> Power {
+        Power {
+            available: true,
+            ..Power::default()
+        }
+    }
+
     fn sheet() -> Sheet {
-        Sheet::new(
-            &Settings::default(),
-            &Power::default(),
-            &Profiles::default(),
-            None,
-        )
+        Sheet::new(&Settings::default(), &laptop(), &Profiles::default(), None)
     }
 
     #[test]
@@ -1075,7 +1225,7 @@ mod tests {
                  sleep_button = \"{button}\"\ncritical_action = \"{critical}\"\n"
             );
             let base = crate::settings::load(&text);
-            let mut s = Sheet::new(&base, &Power::default(), &Profiles::default(), None);
+            let mut s = Sheet::new(&base, &laptop(), &Profiles::default(), None);
             s.open_tab(TAB_ADVANCED);
             assert!(!s.dirty(), "{button}/{critical}: opens clean");
             assert!(!apply_on(&s), "{button}/{critical}: Apply is greyed");
@@ -1101,7 +1251,7 @@ mod tests {
             lid_close: "hybrid_sleep".into(),
             ..Settings::default()
         };
-        let mut s = Sheet::new(&settings, &Power::default(), &Profiles::default(), None);
+        let mut s = Sheet::new(&settings, &laptop(), &Profiles::default(), None);
         s.open_tab(TAB_ADVANCED);
         let page = &s.sheet.pages[TAB_ADVANCED];
         assert_eq!(page.combo_selected("lid"), Some(ACTIONS.len()));
@@ -1135,12 +1285,7 @@ mod tests {
 
     #[test]
     fn the_profile_combo_lists_the_daemons_profiles() {
-        let s = Sheet::new(
-            &Settings::default(),
-            &Power::default(),
-            &profiles("balanced"),
-            None,
-        );
+        let s = Sheet::new(&Settings::default(), &laptop(), &profiles("balanced"), None);
         let c = profile_combo(&s);
         let rows: Vec<&str> = c.items.iter().map(|i| i.text.as_str()).collect();
         assert_eq!(rows, ["Power saver", "Balanced", "Performance"]);
@@ -1156,12 +1301,7 @@ mod tests {
 
     #[test]
     fn a_picked_profile_is_applied_and_an_outside_change_follows() {
-        let mut s = Sheet::new(
-            &Settings::default(),
-            &Power::default(),
-            &profiles("balanced"),
-            None,
-        );
+        let mut s = Sheet::new(&Settings::default(), &laptop(), &profiles("balanced"), None);
         s.open_tab(TAB_SCHEMES);
         s.refresh_profiles(&profiles("performance"));
         assert_eq!(profile_combo(&s).selected, 2);
@@ -1375,12 +1515,7 @@ mod tests {
 
     #[test]
     fn the_plans_open_with_the_focus_on_the_checked_plan() {
-        let mut s = Sheet::new(
-            &Settings::default(),
-            &Power::default(),
-            &profiles("balanced"),
-            None,
-        );
+        let mut s = Sheet::new(&Settings::default(), &laptop(), &profiles("balanced"), None);
         s.restyle(true);
         let page = &s.sheet.pages[TAB_SCHEMES];
         assert_eq!(page.focus(), page.index_of("plan_balanced"));
@@ -1393,7 +1528,7 @@ mod tests {
     fn a_settings_page_picks_the_profile_from_its_plans() {
         let mut p = profiles("balanced");
         p.available.retain(|n| n != "performance");
-        let mut s = Sheet::new(&Settings::default(), &Power::default(), &p, None);
+        let mut s = Sheet::new(&Settings::default(), &laptop(), &p, None);
         s.set_awake(true);
         s.restyle(true);
         assert!(s.sheet.list_mut().is_some(), "the tabs are a page list");
@@ -1584,6 +1719,8 @@ mod tests {
     fn the_meter_reads_the_snapshot() {
         let mut s = sheet();
         s.refresh_power(&Power {
+            lid: true,
+            available: true,
             on_battery: true,
             battery: Some(Battery {
                 state: State::Discharging,
@@ -1617,7 +1754,7 @@ mod tests {
     fn with(l: Option<ChargeLimit>) -> Power {
         Power {
             limit: l,
-            ..Power::default()
+            ..laptop()
         }
     }
 
@@ -1633,10 +1770,113 @@ mod tests {
             charge_label(&limit(true)),
             "Limit charging to protect the &battery (stops at 80%)"
         );
-        s.refresh_power(&Power::default());
+        s.refresh_power(&laptop());
         assert!(
             s.sheet.pages[TAB_METER].item(CHARGE_LIMIT).is_none(),
             "the battery went away"
+        );
+    }
+
+    fn ids(page: &Form) -> Vec<&'static str> {
+        page.items.iter().map(|i| i.id).collect()
+    }
+
+    #[test]
+    fn without_a_battery_or_lid_the_sheet_leaves_out_what_needs_them() {
+        let mut s = Sheet::new(&Settings::default(), &desktop(), &Profiles::default(), None);
+        assert_eq!(
+            s.sheet.tabs.labels,
+            ["Power Schemes", "Power Meter", "Advanced"]
+        );
+        let schemes = ids(&s.sheet.pages[TAB_SCHEMES]);
+        for id in ["col_bat", "bat_monitor", "bat_standby"] {
+            assert!(!schemes.contains(&id), "{id} is on Power Schemes");
+        }
+        assert!(schemes.contains(&"ac_monitor"));
+        let advanced = s.at(TAB_ADVANCED);
+        let page = &s.sheet.pages[advanced];
+        assert!(!ids(page).contains(&"lid"));
+        assert_eq!(page.item("buttons_g").unwrap().rect.height, 138);
+        assert_eq!(page.item("power_btn").unwrap().rect.y, 150);
+
+        s.open_tab(TAB_ALARMS);
+        assert_eq!(s.open(), TAB_SCHEMES, "no Alarms tab to open");
+        s.open_tab(TAB_ADVANCED);
+        assert_eq!((s.sheet.tabs.open, s.open()), (2, TAB_ADVANCED));
+        s.sheet.pages[advanced].set_combo("power_btn", 2);
+        changed(&mut s, "power_btn");
+        assert_eq!(s.pending.power_button, ACTIONS[2]);
+
+        s.refresh_power(&laptop());
+        assert_eq!(s.sheet.tabs.labels.len(), 4, "a battery brings Alarms back");
+        assert_eq!(s.open(), TAB_ADVANCED, "the open page stays open");
+        assert!(ids(&s.sheet.pages[TAB_ADVANCED]).contains(&"lid"));
+        assert!(ids(&s.sheet.pages[TAB_SCHEMES]).contains(&"bat_standby"));
+        assert_eq!(
+            s.sheet.pages[TAB_ADVANCED].combo_selected("power_btn"),
+            Some(2),
+            "pending edits survive the rebuild"
+        );
+    }
+
+    #[test]
+    fn a_upower_outage_leaves_the_pages_and_the_open_tab_alone() {
+        let mut s = sheet();
+        s.open_tab(TAB_ALARMS);
+        s.refresh_power(&Power::default());
+        assert_eq!(
+            s.sheet.tabs.labels.len(),
+            4,
+            "Alarms stays while UPower is away"
+        );
+        assert_eq!(s.open(), TAB_ALARMS);
+        assert!(ids(&s.sheet.pages[TAB_ADVANCED]).contains(&"lid"));
+        s.restyle(true);
+        assert_eq!(s.open(), TAB_ALARMS, "a restyle keeps the pages too");
+        s.refresh_power(&laptop());
+        assert_eq!(s.open(), TAB_ALARMS);
+    }
+
+    #[test]
+    fn without_upower_the_lid_keeps_its_action_and_alarms_opens_once_a_battery_comes() {
+        let mut s = Sheet::new(
+            &Settings::default(),
+            &Power::default(),
+            &Profiles::default(),
+            None,
+        );
+        assert_eq!(s.sheet.tabs.labels.len(), 3, "no battery known, no Alarms");
+        assert!(ids(&s.sheet.pages[s.at(TAB_ADVANCED)]).contains(&"lid"));
+        s.open_tab(TAB_ALARMS);
+        assert_eq!(s.open(), TAB_SCHEMES);
+        s.refresh_power(&laptop());
+        assert_eq!(
+            s.open(),
+            TAB_ALARMS,
+            "the tab asked for opens with the battery"
+        );
+    }
+
+    #[test]
+    fn alarms_asked_for_without_a_battery_is_forgotten_once_the_user_turns_to_another_tab() {
+        let mut s = Sheet::new(&Settings::default(), &desktop(), &Profiles::default(), None);
+        s.open_tab(TAB_ALARMS);
+        assert_eq!(s.wanted(), TAB_ALARMS);
+        s.follow_tab();
+        assert_eq!(
+            s.wanted(),
+            TAB_ALARMS,
+            "still on the Power Schemes it fell back to"
+        );
+        for page in [s.at(TAB_METER), s.at(TAB_SCHEMES)] {
+            s.sheet.set_open(page);
+            s.follow_tab();
+        }
+        s.refresh_power(&laptop());
+        assert_eq!(
+            s.open(),
+            TAB_SCHEMES,
+            "the battery leaves the user's tab open"
         );
     }
 
