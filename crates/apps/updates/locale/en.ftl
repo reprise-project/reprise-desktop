@@ -46,6 +46,11 @@ headline-installed-logoff = The updates were installed. Log off and back on to f
 headline-installed = The updates were installed.
 headline-due-system = The system was updated. Some devices may not work until you restart your computer.
 headline-due-reprise = Reprise was updated. Log off and back on, or restart your computer, to use the new version.
+headline-needs = Click Install again to go ahead. What you picked also needs { $count ->
+        [one] this update
+       *[other] these updates
+    }: { $names }.
+list-separator = {", "}
 progress-line = { $doing } ({ $percent }%)
 
 ## Tray tips
@@ -98,6 +103,7 @@ balloon-restart-now = Restart Now
 balloon-later = Later
 install-preparing = Preparing to install
 install-failed-title = Updates were not installed
+install-needs-title = More updates are needed
 install-updating = Updating { $name }
 install-no-bus = There is no system bus.
 install-no-packagekit = PackageKit is not installed.
@@ -209,6 +215,7 @@ pkgfile-pkexec-failed = pkexec could not be started: { $why }.
 pkgfile-pacman-failed = pacman did not install the package.
 flatpak-start-failed = Flatpak could not be started: { $why }.
 flatpak-failed = Flatpak failed.
+flatpak-plan-unread = Flatpak did not say what installing them would change.
 flatpak-from = from { $origin }
 flatpak-from-size = from { $origin }, { $size } to download
 

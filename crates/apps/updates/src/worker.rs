@@ -11,7 +11,7 @@ use futures_util::stream::StreamExt;
 use reprisekit::tr;
 use zbus::Connection;
 
-use crate::model::{Found, Group, Install, Origin, Request, Restart, Update};
+use crate::model::{self, Found, Group, Install, Op, Origin, Request, Restart, Update};
 use crate::{flatpak, fwupd, packagekit};
 
 const FIRST_CHECK: Duration = Duration::from_secs(90);
@@ -28,11 +28,10 @@ const HEARD_LATE: Duration = Duration::from_secs(1);
 pub enum Job {
     /// Look for updates. `refresh` downloads package lists and due firmware
     /// metadata first; `manual` (Check Now) fetches all firmware metadata.
-    Check {
-        refresh: bool,
-        manual: bool,
-    },
-    Install(Vec<Update>),
+    Check { refresh: bool, manual: bool },
+    /// Install the picked updates, unless Flatpak would bring along an operation that is none of
+    /// them and not in the allowed list.
+    Install(Vec<Update>, Vec<Op>),
     /// A source said it changed at this instant; checked again unless a check has read it since.
     Changed(Group, Instant),
 }
@@ -47,6 +46,8 @@ pub enum Msg {
     },
     /// A device's request while its firmware installs, `None` once it carries on.
     Request(Option<Request>),
+    /// Nothing was installed: the picked Flatpak updates bring along these operations.
+    Needs(Vec<Op>),
     Installed(Result<Restart, Failure>),
     /// The restart the system needs that no install here asked for, at start and on each change.
     RestartDue(Option<crate::restart::Due>),
@@ -126,7 +127,7 @@ fn fold(first: Job, rest: impl Iterator<Item = Job>) -> Vec<Job> {
     let mut changes = Vec::new();
     for job in std::iter::once(first).chain(rest) {
         match job {
-            Job::Install(u) => installs.push(Job::Install(u)),
+            Job::Install(..) => installs.push(job),
             Job::Check { refresh, manual } => {
                 let (r, m) = check.unwrap_or((false, false));
                 check = Some((r || refresh, m || manual));
@@ -207,8 +208,18 @@ fn run_jobs(rx: Receiver<Job>, poster: Poster, first: Duration) {
                     let found = zbus::block_on(check(conn.as_ref(), false, false, &mut read));
                     poster.post(Msg::Checked(found));
                 }
-                Job::Install(updates) => {
-                    let done = zbus::block_on(install(conn.as_ref(), updates, &poster));
+                Job::Install(updates, allowed) => {
+                    let done = match unpicked(&updates, &allowed) {
+                        Ok(needs) if !needs.is_empty() => {
+                            poster.post(Msg::Needs(needs));
+                            continue;
+                        }
+                        Ok(_) => zbus::block_on(install(conn.as_ref(), updates, &poster)),
+                        Err(why) => {
+                            log::warn!("planning the Flatpak updates: {why}");
+                            Err(Failure::Text(why))
+                        }
+                    };
                     poster.post(Msg::Installed(done));
                     poster.post(Msg::Checking);
                     let found = zbus::block_on(check(conn.as_ref(), false, false, &mut read));
@@ -235,7 +246,7 @@ async fn check(conn: Option<&Connection>, refresh: bool, manual: bool, read: &mu
     }
     if flatpak::present() {
         read.insert(Group::Flatpak, Instant::now());
-        found.push((Group::Flatpak, flatpak::updates()));
+        found.push((Group::Flatpak, flatpak::updates(refresh)));
     }
     if let Some(c) = conn {
         if refresh && let Err(fwupd::Error::Failed(e)) = fwupd::refresh(c, manual).await {
@@ -284,6 +295,28 @@ fn stages(updates: Vec<Update>) -> Vec<Stage> {
     }
     out.extend(firmware);
     out
+}
+
+/// What Flatpak would update beyond the picked `updates` and `allowed`, or why that is not known:
+/// then nothing installs.
+fn unpicked(updates: &[Update], allowed: &[Op]) -> Result<Vec<Op>, String> {
+    let mut out = Vec::new();
+    for at in [Install::System, Install::User] {
+        let picked: Vec<Update> = updates
+            .iter()
+            .filter(|u| matches!(u.origin, Origin::App(i) | Origin::Runtime(i) if i == at))
+            .cloned()
+            .collect();
+        if picked.is_empty() {
+            continue;
+        }
+        let refs: Vec<String> = picked.iter().map(|u| u.id.clone()).collect();
+        let ops = flatpak::plan(at, &refs)?;
+        out.extend(
+            model::unpicked(&ops, &picked, allowed).ok_or_else(|| tr!("flatpak-plan-unread"))?,
+        );
+    }
+    Ok(out)
 }
 
 /// The name of the update whose ref has flatpak id `id`, else the id.
@@ -501,12 +534,12 @@ mod tests {
         let check = |refresh, manual| Job::Check { refresh, manual };
         let rest = vec![
             check(true, false),
-            Job::Install(Vec::new()),
+            Job::Install(Vec::new(), Vec::new()),
             check(false, true),
         ];
         let jobs = fold(check(false, false), rest.into_iter());
         assert_eq!(jobs.len(), 2);
-        assert!(matches!(jobs[0], Job::Install(_)));
+        assert!(matches!(jobs[0], Job::Install(..)));
         assert!(matches!(
             jobs[1],
             Job::Check {
@@ -538,12 +571,12 @@ mod tests {
         let jobs = fold(
             Job::Changed(Group::Flatpak, at(1)),
             vec![
-                Job::Install(Vec::new()),
+                Job::Install(Vec::new(), Vec::new()),
                 Job::Changed(Group::Firmware, at(2)),
             ]
             .into_iter(),
         );
-        assert!(matches!(jobs[0], Job::Install(_)));
+        assert!(matches!(jobs[0], Job::Install(..)));
         assert!(matches!(jobs[1], Job::Changed(Group::Flatpak, _)));
         assert!(matches!(jobs[2], Job::Changed(Group::Firmware, _)));
     }

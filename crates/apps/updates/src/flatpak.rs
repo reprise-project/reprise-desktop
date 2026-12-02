@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
 
-use crate::model::{Install, Kind, Origin, Update};
+use crate::model::{Install, Kind, Op, Origin, Update};
 
 const FLATPAK: &str = "flatpak";
 
@@ -135,14 +135,23 @@ fn parse_updates(
         .collect()
 }
 
-fn updates_in(install: Install) -> Result<Vec<Update>, String> {
-    let installed = parse_list(&run(&[
+fn installed(install: Install) -> Result<HashMap<String, (String, String)>, String> {
+    Ok(parse_list(&run(&[
         "list",
         flag(install),
         "--columns=ref,name,version",
-    ])?);
+    ])?))
+}
+
+/// With `refresh`, the remotes' appstream data is fetched first: `remote-ls` reads the new
+/// versions and names from it.
+fn updates_in(install: Install, refresh: bool) -> Result<Vec<Update>, String> {
+    let installed = installed(install)?;
     if installed.is_empty() {
         return Ok(Vec::new());
+    }
+    if refresh && let Err(e) = run(&["update", "--appstream", "--noninteractive", flag(install)]) {
+        log::info!("refreshing the Flatpak appstream data: {e}");
     }
     let out = run(&[
         "remote-ls",
@@ -153,9 +162,9 @@ fn updates_in(install: Install) -> Result<Vec<Update>, String> {
     Ok(parse_updates(&out, install, &installed))
 }
 
-pub fn updates() -> Result<Vec<Update>, String> {
-    let mut out = updates_in(Install::System)?;
-    out.extend(updates_in(Install::User)?);
+pub fn updates(refresh: bool) -> Result<Vec<Update>, String> {
+    let mut out = updates_in(Install::System, refresh)?;
+    out.extend(updates_in(Install::User, refresh)?);
     Ok(out)
 }
 
@@ -231,6 +240,91 @@ fn unit(s: &str) -> Option<u64> {
         "TB" => 1_000_000_000_000,
         _ => return None,
     })
+}
+
+/// A row of the operation table as the ref's id and branch: the word before the operation
+/// (`i`, `u` or `r`) is the branch, with an arch column between them and the id at times.
+fn table_ref(line: &str) -> Option<(String, String)> {
+    let (num, rest) = line.trim().split_once('.')?;
+    num.parse::<usize>().ok()?;
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let at = (2..words.len()).find(|&i| matches!(words[i], "i" | "u" | "r"))?;
+    Some((words[0].to_string(), words[at - 1].to_string()))
+}
+
+/// The operations a `flatpak update` table lists, named as `installed` has them.
+fn parse_plan(
+    out: &str,
+    install: Install,
+    installed: &HashMap<String, (String, String)>,
+) -> Vec<Op> {
+    out.lines()
+        .filter_map(table_ref)
+        .map(|(id, branch)| {
+            let name = installed
+                .iter()
+                .find(|(r, _)| {
+                    let mut f = r.split('/');
+                    f.next() == Some(id.as_str()) && f.nth(1) == Some(branch.as_str())
+                })
+                .map(|(_, (name, _))| name.as_str())
+                .filter(|n| !n.is_empty())
+                .unwrap_or(&id)
+                .to_string();
+            Op {
+                install,
+                id,
+                branch,
+                name,
+            }
+        })
+        .collect()
+}
+
+/// What updating `refs` in `install` would do, runtimes and extensions brought along included:
+/// `flatpak update` prints its table and is told no.
+pub fn plan(install: Install, refs: &[String]) -> Result<Vec<Op>, String> {
+    let installed = installed(install)?;
+    let out = plan_command(install, refs)
+        .output()
+        .map_err(|e| tr!("flatpak-start-failed", why = e.to_string()))?;
+    read_plan(
+        &String::from_utf8_lossy(&out.stdout),
+        &String::from_utf8_lossy(&out.stderr),
+        out.status.success(),
+        install,
+        &installed,
+    )
+}
+
+/// With stdin closed, Flatpak's prompt reads no answer and declines the transaction.
+fn plan_command(install: Install, refs: &[String]) -> Command {
+    let mut cmd = Command::new(FLATPAK);
+    cmd.args(["update", flag(install)])
+        .args(refs)
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null());
+    cmd
+}
+
+/// A prompt with no row read means the table's format is not the one parsed here.
+fn read_plan(
+    stdout: &str,
+    stderr: &str,
+    success: bool,
+    install: Install,
+    installed: &HashMap<String, (String, String)>,
+) -> Result<Vec<Op>, String> {
+    let ops = parse_plan(stdout, install, installed);
+    if !ops.is_empty() {
+        Ok(ops)
+    } else if stdout.contains("Proceed with") {
+        Err(tr!("flatpak-plan-unread"))
+    } else if success {
+        Ok(ops)
+    } else {
+        Err(complaint(stderr))
+    }
 }
 
 /// An operation's progress line as its number, the operation count and its percentage:
@@ -859,6 +953,104 @@ mod tests {
         Updating 2/2…\n\
         Updating 2/2… ██████████ 100%  4.0 MB/s\n\
         Changes complete.\n";
+
+    /// `flatpak update REF` output, piped and told no, for an app whose runtime has an update.
+    const PLAN_OUT: &str = "Looking for updates…\n\n\
+        New org.telegram.desktop permissions:\n    system dbus access [1]\n\n    \
+        [1] org.freedesktop.login1\n\n\n \
+        \t   \tID\tArch\tBranch\tOp\tRemote\tDownload\n \
+        1.\t   \torg.gnome.Platform.Locale\t51\tu\tflathub\t< 391.7\u{a0}MB (partial)\n \
+        2.\t   \torg.gnome.Platform\t51\tu\tflathub\t< 433.7\u{a0}MB\n \
+        3.\t   \torg.freedesktop.Platform.GL32.default\ti386\t26.08\ti\tflathub\t< 160.2\u{a0}MB\n \
+        4.\t   \torg.telegram.desktop\tstable\tu\tflathub\t< 118.7\u{a0}MB\n\n\
+        Proceed with these changes to the system installation? [Y/n]: n\n";
+
+    #[test]
+    fn a_plan_lists_every_operation_by_id_and_branch_with_its_installed_name() {
+        let installed = parse_list(
+            "org.gnome.Platform/x86_64/51\tGNOME Application Platform version 51\t\n\
+             org.telegram.desktop/x86_64/stable\tTelegram\t7.3\n",
+        );
+        let ops = parse_plan(PLAN_OUT, Install::System, &installed);
+        let got: Vec<(&str, &str, &str)> = ops
+            .iter()
+            .map(|o| (o.id.as_str(), o.branch.as_str(), o.name.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (
+                    "org.gnome.Platform.Locale",
+                    "51",
+                    "org.gnome.Platform.Locale"
+                ),
+                (
+                    "org.gnome.Platform",
+                    "51",
+                    "GNOME Application Platform version 51"
+                ),
+                (
+                    "org.freedesktop.Platform.GL32.default",
+                    "26.08",
+                    "org.freedesktop.Platform.GL32.default"
+                ),
+                ("org.telegram.desktop", "stable", "Telegram"),
+            ]
+        );
+        assert!(ops.iter().all(|o| o.install == Install::System));
+        assert!(
+            parse_plan(
+                "Looking for updates…\nNothing to do.\n",
+                Install::User,
+                &installed
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_plan_that_cannot_be_read_installs_nothing() {
+        let none = HashMap::new();
+        let read = |out: &str, err: &str, ok: bool| read_plan(out, err, ok, Install::System, &none);
+        assert_eq!(read(PLAN_OUT, "", false).map(|o| o.len()), Ok(4));
+        let drifted = PLAN_OUT
+            .replace("1.\t", "1)\t")
+            .replace("2.\t", "2)\t")
+            .replace("3.\t", "3)\t")
+            .replace("4.\t", "4)\t");
+        assert_eq!(
+            read(&drifted, "", false),
+            Err("Flatpak did not say what installing them would change.".into()),
+            "a prompt over rows not read"
+        );
+        assert_eq!(
+            read(
+                "Looking for updates…\n",
+                "error: Unable to load summary from remote flathub\n",
+                false
+            ),
+            Err("Unable to load summary from remote flathub.".into())
+        );
+        assert_eq!(
+            read("Looking for updates…\nNothing to do.\n", "", true),
+            Ok(Vec::new())
+        );
+    }
+
+    #[test]
+    fn a_plan_runs_flatpak_update_in_the_c_locale() {
+        let cmd = plan_command(Install::User, &["app/org.example.App/x86_64/stable".into()]);
+        let lc = cmd
+            .get_envs()
+            .find(|(k, _)| *k == "LC_ALL")
+            .and_then(|(_, v)| v);
+        assert_eq!(lc, Some(std::ffi::OsStr::new("C")));
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(
+            args,
+            ["update", "--user", "app/org.example.App/x86_64/stable"]
+        );
+    }
 
     fn followed(out: &str) -> Vec<(String, f64)> {
         let mut f = Follow::default();

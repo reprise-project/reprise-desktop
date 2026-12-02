@@ -147,6 +147,18 @@ impl Window {
         !self.unchecked.contains(&u.key())
     }
 
+    /// Check the updates with these keys.
+    pub fn pick(&mut self, keys: &[String]) {
+        for k in keys {
+            self.unchecked.remove(k);
+        }
+        if let Some(checks) = &mut self.list.checks {
+            for (c, u) in checks.iter_mut().zip(&self.rows) {
+                *c = !self.unchecked.contains(&u.key());
+            }
+        }
+    }
+
     #[cfg(test)]
     fn checked(&self) -> Vec<Update> {
         self.rows
@@ -642,6 +654,30 @@ mod tests {
             names,
             ["bash", "curl", "zlib", "Editor", "Integrated Webcam"]
         );
+    }
+
+    #[test]
+    fn a_row_a_picked_update_needs_is_checked_again() {
+        let env = Env::new();
+        let cm = env.theme.look.controls_at_100();
+        let mut w = Window::new(None);
+        let ups = mixed();
+        env.sync(&mut w, &Phase::Ready, &ups);
+        let lay = listview::layout(&w.list, LIST, &cm);
+        let b = w.list.check_rect(&lay, 3);
+        let (x, y) = (b.x + b.width / 2, b.y + b.height / 2);
+        w.list_pointer(ListInput::Press(x, y), &cm);
+        w.list_pointer(ListInput::Release(x, y), &cm);
+        assert!(!w.wanted(&ups[3]));
+
+        w.pick(&[ups[3].key()]);
+        assert!(w.wanted(&ups[3]));
+        assert_eq!(
+            w.list.checks.as_ref().map(|c| c[3]),
+            Some(true),
+            "its box is checked"
+        );
+        assert_eq!(w.checked().len(), ups.len());
     }
 
     #[test]

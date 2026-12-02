@@ -49,6 +49,9 @@ struct UpdatesApp {
     /// The restart or log off an earlier install asked for: a later install, dismissed or failed,
     /// leaves it owed.
     owed: Restart,
+    /// Flatpak operations a stopped install named that are not in the list: the next Install
+    /// may bring them along.
+    allowed: Vec<model::Op>,
     tray_state: Option<model::TrayLook>,
     /// What the restart watch last said, and `[updates] restart_notice`, reread on each config change.
     restart_due: Option<restart::Due>,
@@ -82,6 +85,7 @@ impl UpdatesApp {
             announced: Announced::default(),
             hold: false,
             owed: Restart::None,
+            allowed: Vec::new(),
             tray_state: None,
             restart_due: None,
             notice_on: repriseconf::current().restart_notice,
@@ -136,7 +140,8 @@ impl UpdatesApp {
     }
 
     /// A restart the system needs shows in the window and tray until it happens, and in a balloon
-    /// once a boot. An install's result says it instead, and one running holds it until it ends.
+    /// once a boot. An install's result says it instead, and one running, or one stopped to name
+    /// what it brings along, holds it.
     fn settle_restart(&mut self) {
         let Some(due) = self.restart_due.filter(|_| self.notice_on) else {
             if matches!(self.phase, Phase::RestartDue(_)) {
@@ -145,7 +150,7 @@ impl UpdatesApp {
             return;
         };
         match self.phase {
-            Phase::Checking | Phase::Installing { .. } => return,
+            Phase::Checking | Phase::Installing { .. } | Phase::Needs(_) => return,
             Phase::RestartDue(_) => {
                 self.phase = Phase::RestartDue(due);
                 return;
@@ -200,24 +205,31 @@ impl UpdatesApp {
             request: None,
         };
         if let Some(j) = &self.jobs {
-            j.send(worker::Job::Install(picked));
+            j.send(worker::Job::Install(picked, self.allowed.clone()));
         }
     }
 
     fn worker_msg(&mut self, m: worker::Msg) {
         match m {
             worker::Msg::Checking => {
-                if !self.hold && !self.waits_on_restart() {
+                let needs = matches!(self.phase, Phase::Needs(_));
+                if !self.hold && !self.waits_on_restart() && !needs {
                     self.phase = Phase::Checking;
                 }
             }
             worker::Msg::Checked(found) => {
+                let (updates, failed) = model::merge(&self.updates, found);
+                // The names a stopped install gave stay up while the user decides, until the list
+                // changes.
+                if matches!(self.phase, Phase::Needs(_)) && updates != self.updates {
+                    self.phase = Phase::Ready;
+                    self.allowed.clear();
+                }
                 // A check already running when Install was pressed ends before the install starts:
                 // the phase stays Installing, so its progress keeps showing.
                 let keep = std::mem::take(&mut self.hold)
                     || self.waits_on_restart()
-                    || matches!(self.phase, Phase::Installing { .. });
-                let (updates, failed) = model::merge(&self.updates, found);
+                    || matches!(self.phase, Phase::Installing { .. } | Phase::Needs(_));
                 // Only a background find balloons: with the window up, the list says it.
                 if self.announced.news(&updates) && self.hidden {
                     self.notify(model::news_balloon(&updates), true);
@@ -256,8 +268,25 @@ impl UpdatesApp {
                     *request = r.filter(|r| r.now).map(|r| r.message);
                 }
             }
+            worker::Msg::Needs(ops) => {
+                let listed: Vec<String> = self
+                    .updates
+                    .iter()
+                    .filter(|u| ops.iter().any(|o| o.is(u)))
+                    .map(Update::key)
+                    .collect();
+                self.window.pick(&listed);
+                let unlisted = ops.iter().filter(|o| !self.updates.iter().any(|u| o.is(u)));
+                self.allowed.extend(unlisted.cloned());
+                self.phase = Phase::Needs(ops.into_iter().map(|o| o.name).collect());
+                if self.hidden {
+                    let why = model::headline(&self.phase, &self.updates, 0);
+                    self.notify((tr!("install-needs-title"), why), true);
+                }
+            }
             worker::Msg::Installed(result) => {
                 self.hold = true;
+                self.allowed.clear();
                 match result {
                     Ok(restart) => {
                         self.owed = self.owed.max(restart);
@@ -735,6 +764,94 @@ mod tests {
         app.worker_msg(worker::Msg::RestartDue(None));
         assert_eq!(app.phase, Phase::Ready);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_install_that_brings_along_more_stops_names_them_and_allows_the_unlisted() {
+        let (mut app, dir) = restart_app("needs", true);
+        app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::Reprise)));
+        let system = model::Install::System;
+        let telegram = Update {
+            id: "app/org.telegram.desktop/x86_64/stable".into(),
+            origin: Origin::App(system),
+            ..update("Telegram")
+        };
+        let platform = Update {
+            id: "runtime/org.gnome.Platform/x86_64/51".into(),
+            origin: Origin::Runtime(system),
+            ..update("GNOME Platform")
+        };
+        app.worker_msg(worker::Msg::Checked(vec![(
+            Group::Flatpak,
+            Ok(vec![telegram, platform.clone()]),
+        )]));
+        let (text, theme) = window_env();
+        let cm = theme.controls();
+        app.window
+            .sync(&app.phase, &app.updates, app.hold, &text, &theme);
+        app.window
+            .list_key(&reprisekit::controls::form::Key::Down, &cm);
+        app.window
+            .list_key(&reprisekit::controls::form::Key::Space, &cm);
+        assert!(!app.window.wanted(&platform), "only Telegram is picked");
+
+        app.install();
+        let op = |id: &str, name: &str| model::Op {
+            install: system,
+            id: id.into(),
+            branch: "51".into(),
+            name: name.into(),
+        };
+        let locale = op("org.gnome.Platform.Locale", "org.gnome.Platform.Locale");
+        app.worker_msg(worker::Msg::Needs(vec![
+            locale.clone(),
+            op("org.gnome.Platform", "GNOME Platform"),
+        ]));
+        assert_eq!(
+            app.phase,
+            Phase::Needs(vec![
+                "org.gnome.Platform.Locale".into(),
+                "GNOME Platform".into()
+            ])
+        );
+        assert!(
+            app.window.wanted(&platform),
+            "the runtime's row is checked again"
+        );
+        assert_eq!(
+            app.allowed,
+            std::slice::from_ref(&locale),
+            "only the unlisted one rides along unchecked"
+        );
+        app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::Reprise)));
+        assert!(
+            matches!(app.phase, Phase::Needs(_)),
+            "a restart waiting leaves the names up"
+        );
+        let same = app.updates.clone();
+        app.worker_msg(worker::Msg::Checking);
+        app.worker_msg(worker::Msg::Checked(vec![(Group::Flatpak, Ok(same))]));
+        assert!(
+            matches!(app.phase, Phase::Needs(_)),
+            "a check finding the same updates leaves the names up"
+        );
+        assert_eq!(app.allowed, std::slice::from_ref(&locale));
+        app.window
+            .sync(&app.phase, &app.updates, app.hold, &text, &theme);
+        assert_eq!(app.window.event(Pressed("act")), window::Outcome::Install);
+        app.install();
+        app.worker_msg(worker::Msg::Installed(Ok(Restart::None)));
+        assert!(app.allowed.is_empty());
+
+        app.phase = Phase::Needs(vec!["GNOME Platform".into()]);
+        app.allowed = vec![locale];
+        app.worker_msg(worker::Msg::Checked(vec![(Group::Flatpak, Ok(Vec::new()))]));
+        assert!(
+            !matches!(app.phase, Phase::Needs(_)),
+            "a changed list drops the names"
+        );
+        assert!(app.allowed.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     fn window_env() -> (reprisekit::text::TextRenderer, reprisekit::theme::Theme) {
