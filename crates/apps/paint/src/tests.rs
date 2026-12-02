@@ -612,6 +612,81 @@ fn resize_and_flip_change_the_whole_picture() {
     assert_eq!(p.doc.img.get(19, 0), Some(WHITE));
 }
 
+/// Types `s` over the whole of the focused field of the dialog.
+fn retype(p: &mut Paint, ctx: &mut Ctx, s: &str) {
+    let edit = |k: reprisekit::textedit::EditKey| {
+        Event::Key(KeyInput {
+            sym: 0,
+            utf8: None,
+            mods: Mods::default(),
+            edit: Some(k),
+        })
+    };
+    p.event(DIALOG, edit(reprisekit::textedit::EditKey::SelectAll), ctx);
+    p.event(
+        DIALOG,
+        edit(reprisekit::textedit::EditKey::Insert(s.into())),
+        ctx,
+    );
+}
+
+#[test]
+fn resize_keeps_the_proportions_and_takes_pixels() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(400, 300, WHITE);
+    p.open_dialog(dialogs::Kind::Stretch);
+    let field = |p: &Paint, id: &str| p.dialog.as_ref().unwrap().1.edit_text(id).to_string();
+    p.event(DIALOG, alt('h'), &mut ctx);
+    retype(&mut p, &mut ctx, "50");
+    assert_eq!(field(&p, "resize-v"), "50", "Vertical follows in percent");
+
+    p.event(DIALOG, alt('i'), &mut ctx);
+    assert_eq!(
+        (field(&p, "resize-h"), field(&p, "resize-v")),
+        ("200".into(), "150".into()),
+        "Pixels turns both fields into pixels"
+    );
+    p.event(DIALOG, alt('v'), &mut ctx);
+    retype(&mut p, &mut ctx, "60");
+    assert_eq!(field(&p, "resize-h"), "80", "Horizontal follows Vertical");
+
+    p.event(DIALOG, alt('m'), &mut ctx);
+    p.event(DIALOG, alt('h'), &mut ctx);
+    retype(&mut p, &mut ctx, "100");
+    assert_eq!(field(&p, "resize-v"), "60", "unticked, Vertical stays");
+    p.event(DIALOG, key(0xff0d, false), &mut ctx);
+    assert_eq!((p.doc.img.w, p.doc.img.h), (100, 60));
+}
+
+#[test]
+fn resize_fields_stay_in_range_and_round_as_they_preview() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(3, 3, WHITE);
+    p.open_dialog(dialogs::Kind::Stretch);
+    let field = |p: &Paint, id: &str| p.dialog.as_ref().unwrap().1.edit_text(id).to_string();
+    p.event(DIALOG, alt('i'), &mut ctx);
+    p.event(DIALOG, alt('h'), &mut ctx);
+    retype(&mut p, &mut ctx, &i64::MAX.to_string());
+    assert_eq!(
+        field(&p, "resize-v"),
+        "8192000",
+        "a huge number is read capped"
+    );
+    retype(&mut p, &mut ctx, "100");
+    p.event(DIALOG, alt('p'), &mut ctx);
+    assert_eq!(
+        (field(&p, "resize-h"), field(&p, "resize-v")),
+        ("500".into(), "500".into()),
+        "a percentage past what OK takes is capped"
+    );
+    p.event(DIALOG, alt('h'), &mut ctx);
+    retype(&mut p, &mut ctx, "150");
+    p.event(DIALOG, key(0xff0d, false), &mut ctx);
+    assert_eq!((p.doc.img.w, p.doc.img.h), (5, 5), "150% of 3 rounds to 5");
+}
+
 #[test]
 fn a_skew_past_the_largest_picture_is_refused_and_changes_nothing() {
     let mut ctx = test_ctx();
@@ -2179,7 +2254,7 @@ fn resize_draws_through_the_chosen_filter() {
         p.doc.img.fill_rect(Rect::new(0, 0, 2, 4), BLACK);
         p.open_dialog(dialogs::Kind::Stretch);
         let f = &mut p.dialog.as_mut().unwrap().1;
-        assert_eq!(f.combo_selected("filter"), Some(0), "Nearest by default");
+        assert_eq!(f.combo_selected("filter"), Some(2), "Bicubic by default");
         f.set_combo("filter", filter);
         set_edit(f, "resize-h", "300");
         p.event(DIALOG, key(0xff0d, false), &mut ctx);
