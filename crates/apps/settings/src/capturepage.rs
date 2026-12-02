@@ -1,6 +1,7 @@
 //! The Screen Capture page. The row under the format, rate mode and audio codec swaps with the
 //! one picked ([`follow`]); [`show_probe`] greys what `reprise-record --probe` did not list.
 
+use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::raster::Rect;
@@ -9,7 +10,7 @@ use reprisekit::trackbar::{self, TrackBar};
 
 use crate::model::{
     AUDIO_CODECS, Choices, ENCODERS, PNG_COMPRESSIONS, RATE_MODES, RECORD_FRAME_RATES,
-    SHOT_FORMATS, Settings, VIDEO_CODECS, software_row,
+    SHOT_FORMATS, Settings, Shortcut, VIDEO_CODECS, and_list, chord_text, software_row,
 };
 use crate::pages::{Area, GX, X, choice, combo_of, grey_choices, group, spin, updown};
 use crate::registry::Page;
@@ -41,6 +42,18 @@ pub const AUDIO_CODEC: &str = "recording_audio_codec";
 pub const AUDIO_BITRATE: &str = "recording_audio_bitrate";
 pub const AUDIO_VBR: &str = "recording_audio_vbr";
 pub const FLAC_COMPRESSION: &str = "recording_flac_compression";
+/// The note under the groups saying how a recording starts ([`record_note`]). It stands in the
+/// page's foot, so a window too short to show all of it leaves it out.
+pub const RECORD_NOTE: &str = "record_note";
+/// The record note's most lines.
+const NOTE_LINES: usize = 2;
+/// The characters a record note line holds.
+const NOTE_COLS: usize = 58;
+/// The gap between the Audio group and the note.
+const NOTE_GAP: i32 = 8;
+/// The Audio group's top and height.
+const AUDIO_Y: i32 = 344;
+const AUDIO_H: i32 = 92;
 
 /// Each quality trackbar's label (JPEG XL's Lossless check box stands in), trackbar and the
 /// number right of it.
@@ -304,7 +317,13 @@ pub fn page(s: &Settings, a: Area) -> Form {
     items.push(units("keyframe_units", 312, &tr!("units-seconds")));
 
     items.extend([
-        group(a, "audio_group", 344, 92, &tr!("capturepage-audio")),
+        group(
+            a,
+            "audio_group",
+            AUDIO_Y,
+            AUDIO_H,
+            &tr!("capturepage-audio"),
+        ),
         Item::check(RECORD_SOUND, GX, 366, &tr!("capturepage-record-what-plays")),
         Item::check(
             RECORD_MICROPHONE,
@@ -359,7 +378,45 @@ pub fn page(s: &Settings, a: Area) -> Form {
             &tr!("capturepage-variable-bitrate"),
         ));
     }
+    let note_h = NOTE_LINES as i32 * LINE_H;
+    if NOTE_GAP + note_h <= a.foot {
+        items.push(Item::new(
+            RECORD_NOTE,
+            Rect::new(X, AUDIO_Y + AUDIO_H + NOTE_GAP, a.w, note_h),
+            Control::Lines(record_note(&s.shortcuts)),
+        ));
+    }
     Form::new(items)
+}
+
+/// Add or drop the record note so `page` holds it exactly when `template`, the page built for the
+/// window's new area, does: a window that cuts the foot loses it, one that shows the foot has it.
+pub fn follow_foot(page: &mut Form, template: &Form) {
+    let at = page.items.iter().position(|i| i.id == RECORD_NOTE);
+    match (template.item(RECORD_NOTE), at) {
+        (Some(note), None) => page.items.push(note.clone()),
+        (None, Some(i)) => drop(page.items.remove(i)),
+        _ => {}
+    }
+}
+
+/// The record note's lines: the keys bound to record-screen, if any, and the Screen Recorder. A
+/// note too long for its lines drops to the short sentence.
+pub fn record_note(binds: &[Shortcut]) -> Vec<String> {
+    let chords: Vec<String> = (binds.iter())
+        .filter(|b| b.action == "record-screen")
+        .map(|b| chord_text(&b.keys))
+        .collect();
+    let wrap = |note: &str| reprisekit::text::wrap_chars(note, NOTE_COLS);
+    let Some(keys) = and_list(&chords) else {
+        return wrap(&tr!("capturepage-record-note"));
+    };
+    let mut lines = wrap(&tr!("capturepage-record-note-keys", keys = keys.as_str()));
+    if lines.len() > NOTE_LINES {
+        lines = wrap(&tr!("capturepage-record-note-short", keys = keys));
+    }
+    lines.truncate(NOTE_LINES);
+    lines
 }
 
 /// Whether `page` has the rows `s`'s format, rate mode and audio codec show.

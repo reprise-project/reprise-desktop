@@ -1,0 +1,15 @@
+[package]
+name = "reprise-screenrecorder"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "Screen Recorder: starts or stops a recording of the screen, as the record-screen bind does"
+
+[lints]
+workspace = true
+
+[dependencies]
+reprisebus = { path = "../../reprisebus" }

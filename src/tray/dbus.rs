@@ -182,6 +182,17 @@ impl Shell {
         Ok(())
     }
 
+    /// Starts or stops a recording of the screen under the pointer, as the record-screen bind does.
+    async fn toggle_screen_recording(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+    ) -> zbus::fdo::Result<()> {
+        self.host_only.check(conn, &hdr).await?;
+        emit(&self.events, self.eventfd, TrayEvent::ToggleScreenRecording);
+        Ok(())
+    }
+
     /// Opens the Run box as Create New Task over the caller's window, or as Start's Run... does
     /// when the caller shows none.
     async fn show_run(

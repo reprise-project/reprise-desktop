@@ -202,6 +202,6 @@ Settings without a Reprise equivalent (12/24-hour clock, input methods, GTK/icon
 - **Thunderbolt devices.** Prompts to Authorize Once, Always Authorize or Ignore (manage in Settings > Thunderbolt).
 - **Run As.** Polkit password and fingerprint prompt.
 - **Remote Desktop server.** `reprise-rdp` (`app-org.reprise.RemoteDesktop`) serves RDP sessions ([remote-desktop.md](remote-desktop.md), [security.md](security.md#remote-desktop)).
-- **Screen recorder.** `reprise-record` writes MP4s to `Videos/Screencasts` via [`[recording]`](configuration.md#recording) and the portal ([security.md](security.md#sandboxed-programs)).
+- **Screen recorder.** `reprise-record` writes MP4s to `Videos/Screencasts` via [`[recording]`](configuration.md#recording) and the portal ([security.md](security.md#sandboxed-programs)). Screen Recorder under Accessories (`reprise-screenrecorder`) starts or stops a recording of the screen under the pointer, as the record-screen bind does.
 - **Remote logins.** `reprise-login-rdp` handles incoming RDP logins under `reprise-login` ([security.md](security.md#remote-logins)).
 - **About Reprise.** Hardware, display and uptime summary with `Copy`.
