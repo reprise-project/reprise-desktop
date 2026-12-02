@@ -954,7 +954,7 @@ mod tests {
             (Part::SlotLight, (vec![h, p], 44, 14)),
             (Part::PagerLight, (vec![h], 23, 3)),
             (Part::SlotBand, (vec![p], 1, 30)),
-            (Part::PagerTile, (vec![h, c, ch], 44, 90)),
+            (Part::PagerTile, (vec![h, c, ch, State::Attention], 44, 120)),
         ];
         for ((part, img), (wpart, w)) in parts.iter().zip(want) {
             assert_eq!(*part, wpart);

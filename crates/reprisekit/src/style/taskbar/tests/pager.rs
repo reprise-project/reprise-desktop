@@ -211,6 +211,111 @@ fn blue_ignores_the_pager_mark() {
     }
 }
 
+fn glass_theme(mode: crate::glass::Mode, small: bool) -> Theme {
+    let g = crate::glass::Settings {
+        mode,
+        ..Default::default()
+    };
+    let mut theme = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+    if small {
+        crate::interfaces::small_bar(&mut theme, &g);
+    }
+    theme
+}
+
+#[test]
+fn an_asking_glass_pager_cell_glows_amber_under_either_mark() {
+    use crate::taskbar::PagerMark;
+    for mark in PagerMark::ALL {
+        for small in [false, true] {
+            let theme = glass_theme(crate::glass::Mode::Light, small);
+            let (rest, cells, _) = pager_bar_asking(&theme, mark, None, &[]);
+            let (asked, _, _) = pager_bar_asking(&theme, mark, None, &[0, 1]);
+            let tile = super::super::buttons::pager_tile_rect(cells[0], 1);
+            let (x, y) = (tile.x + 10, tile.bottom() - 3);
+            let [r, _, b] = over_grey(asked.get(x, y));
+            assert!(
+                r > b + 30,
+                "{mark:?} small {small}: the asking cell's foot is amber, got {:08x}",
+                asked.get(x, y)
+            );
+            assert_ne!(asked.get(x, y), rest.get(x, y), "{mark:?} small {small}");
+            assert_eq!(
+                pixels(&asked, cells[1]),
+                pixels(&rest, cells[1]),
+                "{mark:?} small {small}: the current desktop ignores attention"
+            );
+            let (hot, _, _) = pager_bar_asking(&theme, mark, Some(0), &[0]);
+            let (lone, _, _) = pager_bar_asking(&theme, mark, None, &[0]);
+            assert_eq!(
+                pixels(&hot, cells[0]),
+                pixels(&lone, cells[0]),
+                "{mark:?} small {small}: under the pointer the asking cell draws as at rest"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_asking_blue_pager_cell_is_an_attention_button() {
+    use crate::taskbar::PagerMark;
+    let theme = theme_for(Interface::Blue);
+    let s = theme.look.style().unwrap();
+    let (c, cells, bar) = pager_bar_asking(&theme, PagerMark::Light, None, &[0]);
+    let r = cells[0];
+    let mut want = bar.clone();
+    s.draw(&mut want, r, Part::TaskButton, State::Attention, 1);
+    for (x, y) in [(r.x + 1, r.y + 2), (r.right() - 1, r.bottom() - 1)] {
+        assert_eq!(c.get(x, y), want.get(x, y), "({x}, {y})");
+    }
+}
+
+#[test]
+fn glass_pager_attention_pins() {
+    use crate::taskbar::PagerMark;
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
+        for mark in PagerMark::ALL {
+            for sc in [1, 2] {
+                let theme = glass_theme(mode, false);
+                let s = theme.look.style().unwrap();
+                let counts = TaskbarCounts {
+                    pager: 4,
+                    ..TaskbarCounts::default()
+                };
+                let mut layout =
+                    TaskbarLayout::compute(&theme.metrics, &s.taskbar, 400, true, counts, 60);
+                layout.lay_tasks(
+                    &theme.metrics,
+                    &s.taskbar,
+                    &[],
+                    crate::taskbar::TaskRow::Icons,
+                );
+                let (theme, layout) = (theme.scaled(sc), layout.scaled(sc));
+                let text = TextRenderer::load(&theme.fonts);
+                let start = TextRenderer::load(&s.start_text.font());
+                let mut st = state_with_tasks(&[]);
+                st.pager = vec![crate::taskbar::PagerButton::default(); 4];
+                st.pager[1].current = true;
+                st.pager[2].attention = true;
+                st.pager[2].occupied = true;
+                st.pager_hot = Some(2);
+                st.pager_mark = mark;
+                let mut c = Canvas::new(layout.width as u32, layout.height as u32);
+                draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
+                let (first, last) = (layout.pager[0], layout.pager[3]);
+                let cells = Rect::new(first.x, 0, last.right() - first.x, layout.height);
+                got.push((
+                    format!("{mode:?} {} s{sc}", mark.name()),
+                    crate::pins::fnv(&c.copy_rect(cells)),
+                ));
+            }
+        }
+    }
+    crate::pins::check("glass/pager_attention", &got);
+}
+
 /// A dimmed label's colour glyphs dim with its ink: each pixel is the full-strength drawing laid
 /// over the bar at the label's alpha.
 #[test]

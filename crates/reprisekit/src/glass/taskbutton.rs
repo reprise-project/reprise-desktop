@@ -578,12 +578,17 @@ pub fn buttons(s: &Settings, (w, h): (i32, i32), n: i32) -> PartImage {
     .sizing(BUTTON_SIZING)
 }
 
-/// The tile behind the current desktop's pager number: [`buttons`]' lit,
-/// active and active lit frames, shorter than the bar and narrower than the cell.
+/// The tile behind a pager number: [`buttons_with_attention`]' lit, active, active lit and
+/// attention frames, shorter than the bar and narrower than the cell.
 pub fn pager_tiles(s: &Settings, size: (i32, i32), n: i32) -> PartImage {
-    let all = buttons(s, size, n);
+    let all = buttons_with_attention(s, size, n);
     let (w, h) = size;
-    let states = [State::Hot, State::Checked, State::CheckedHot];
+    let states = [
+        State::Hot,
+        State::Checked,
+        State::CheckedHot,
+        State::Attention,
+    ];
     frames(&states, (w * n, h * n), n, Layout::Vertical, |i, x, y| {
         let f = all.frame(states[i]);
         all.atlas.get(f.x + x, f.y + y)
@@ -1109,7 +1114,7 @@ mod tests {
             );
             assert_eq!(
                 size(&pager_tiles(&s, (w as i32, bh as i32), 1)),
-                (w, 3 * bh, vec![h, c, ch]),
+                (w, 4 * bh, vec![h, c, ch, State::Attention]),
                 "{what} pager tiles"
             );
             let lit = spot_buttons(&s, (w as i32, bh as i32), 1);
@@ -1750,7 +1755,8 @@ mod tests {
                     n if n.contains("stacks") => (&ICONS, BUTTON.0, Some(BUTTON.0 - 4)),
                     _ => (&ICONS, w, Some(0)),
                 };
-                let skip = |_, _, x: i32, y: i32| {
+                // A pager tile's attention frame is the buttons' amber, pinned by its own test.
+                let skip = |state, _, x: i32, y: i32| {
                     let edge = match at_x {
                         Some(x0) => by_sheen_edge(design, x0 + x, y, from_w, h),
                         None => [x, from_w - 3 + x]
@@ -1759,7 +1765,7 @@ mod tests {
                     };
                     let fx = at_x.unwrap_or(0) + x;
                     let inner = !name.contains("label") && by_inner(fx, y, from_w, h);
-                    in_corner(x, y, w, h) || edge || inner
+                    in_corner(x, y, w, h) || edge || inner || state == State::Attention
                 };
                 let got = part_twice_over(&one, &two, (w, h), skip);
                 assert_eq!(got, Ok(()), "{:?} {name}", s.material);

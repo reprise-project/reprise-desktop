@@ -504,7 +504,7 @@ pub fn render_glass_task_rows() -> Canvas {
                 Some(_) => (0..4)
                     .map(|i| PagerButton {
                         current: i == 1,
-                        attention: false,
+                        attention: i == 3,
                         occupied: i < 3,
                     })
                     .collect(),
