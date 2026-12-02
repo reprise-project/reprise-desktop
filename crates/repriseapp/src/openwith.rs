@@ -153,6 +153,7 @@ pub fn program_pick(path: &Path) -> Option<Program> {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| id.clone());
     Some(Program {
+        tell: id.clone(),
         id,
         name,
         icon: Some(openwith::PROGRAM_ICON.into()),
@@ -175,6 +176,7 @@ mod tests {
             id: id.into(),
             name: name.into(),
             icon: None,
+            tell: id.into(),
         }
     }
 

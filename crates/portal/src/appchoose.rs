@@ -32,7 +32,7 @@ pub fn group(
     default: Option<&DesktopId>,
 ) -> (Vec<Program>, Vec<Program>) {
     let opens: Vec<usize> = content_type
-        .map(|m| reprisefs::apps::open_with(apps, m))
+        .map(|m| reprisefs::apps::declares(apps, m))
         .unwrap_or_default();
     let (mut rec, mut oth) = (Vec::new(), Vec::new());
     for id in choices {
@@ -43,11 +43,13 @@ pub fn group(
                 id: id.clone(),
                 name: apps[i].name.clone(),
                 icon: apps[i].icon.clone(),
+                tell: apps[i].id.stem().into(),
             },
             None => Program {
                 id: id.clone(),
                 name: id.clone(),
                 icon: None,
+                tell: id.clone(),
             },
         };
         let recommended = content_type.is_none()

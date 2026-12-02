@@ -1,6 +1,7 @@
 //! Application entries from freedesktop .desktop files: the Start menu,
 //! Open With, and a window's icon by its app_id (the share picker).
 
+use crate::mimetree::MimeTree;
 use reprisebus::mutex::lock;
 use reprisekit::tr;
 use std::borrow::Cow;
@@ -1321,45 +1322,107 @@ pub fn mime_from_globs(text: &str, name: &str) -> Option<String> {
     MimeDb::parse([text]).mime_of_name(name)
 }
 
-/// Indices into `apps` of the shown programs that open `mime`, by name. A
-/// `text/*` type also takes the `text/plain` editors. A Browse... entry
-/// ([`AppEntry::is_browsed`]) counts as shown here.
+/// [`open_with_in`] the system's MIME database, with the type's default program
+/// ([`crate::props::default_app`]) standing for its name.
 pub fn open_with(apps: &[AppEntry], mime: &str) -> Vec<usize> {
-    let text = mime.starts_with("text/") && mime != "text/plain";
-    let mut hits: Vec<usize> = apps
-        .iter()
-        .enumerate()
-        .filter(|(_, a)| {
-            (a.shown || a.is_browsed())
-                && a.mime_types
-                    .iter()
-                    .any(|m| m == mime || (text && m == "text/plain"))
-        })
-        .map(|(i, _)| i)
-        .collect();
-    hits.sort_by_key(|&i| apps[i].name.to_lowercase());
-    hits
+    let default = crate::props::default_app(mime, apps);
+    open_with_in(apps, MimeTree::shared(), mime, default)
 }
 
-/// The Open With chooser's two groups for `mime`: the programs that
-/// declare it and the type's `default` program, by name, then every other
-/// shown program by name, case folded. Without a type nothing is
-/// recommended.
+/// The programs a right-click Open With submenu lists for `mime`, by name: [`declares_in`]'s,
+/// one per name: `default` when it is among them, else Reprise's own program, else the lowest id.
+pub fn open_with_in(
+    apps: &[AppEntry],
+    tree: &MimeTree,
+    mime: &str,
+    default: Option<usize>,
+) -> Vec<usize> {
+    let rank = |i: usize| (Some(i) != default, !is_own(&apps[i]), apps[i].id.clone());
+    let mut picks = declares_in(apps, tree, mime);
+    picks.sort_by_key(|&i| (apps[i].name.to_lowercase(), apps[i].name.clone(), rank(i)));
+    picks.dedup_by(|a, b| apps[*a].name == apps[*b].name);
+    picks
+}
+
+/// [`declares_in`] the system's MIME database.
+pub fn declares(apps: &[AppEntry], mime: &str) -> Vec<usize> {
+    declares_in(apps, MimeTree::shared(), mime)
+}
+
+/// Indices into `apps` of the shown programs declaring `mime` or an alias of it in `tree`; a
+/// `text/*` type also takes the `text/plain` editors. A Browse... entry
+/// ([`AppEntry::is_browsed`]) counts as shown here.
+pub fn declares_in(apps: &[AppEntry], tree: &MimeTree, mime: &str) -> Vec<usize> {
+    let names = tree.names(mime);
+    let text = mime.starts_with("text/") && !mime.eq_ignore_ascii_case("text/plain");
+    let opens = |m: &String| {
+        names.contains(&m.to_ascii_lowercase())
+            || names.contains(&tree.canonical(m))
+            || (text && m == "text/plain")
+    };
+    (apps.iter().enumerate())
+        .filter(|(_, a)| (a.shown || a.is_browsed()) && a.mime_types.iter().any(opens))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The shown programs that open `mime` only as a kind of a parent type in `tree`
+/// ([`MimeTree::lineage`]) or as a `major/*` of the type or a parent.
+fn related_in(apps: &[AppEntry], tree: &MimeTree, mime: &str) -> Vec<usize> {
+    let kinds = tree.lineage(mime);
+    let majors: Vec<&str> = kinds.iter().filter_map(|k| k.split('/').next()).collect();
+    let opens = |m: &String| {
+        kinds.contains(&tree.canonical(m))
+            || (m.to_ascii_lowercase().strip_suffix("/*"))
+                .is_some_and(|major| majors.contains(&major))
+    };
+    let declared = declares_in(apps, tree, mime);
+    (apps.iter().enumerate())
+        .filter(|&(i, a)| a.shown && !declared.contains(&i) && a.mime_types.iter().any(opens))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// [`chooser_groups_in`] the system's MIME database.
 pub fn chooser_groups(
     apps: &[AppEntry],
     mime: Option<&str>,
     default: Option<usize>,
 ) -> (Vec<usize>, Vec<usize>) {
-    let mut recommended: Vec<usize> = mime.map(|m| open_with(apps, m)).unwrap_or_default();
-    if let Some(d) = default.filter(|d| mime.is_some() && !recommended.contains(d)) {
+    chooser_groups_in(apps, MimeTree::shared(), mime, default)
+}
+
+/// The Open With chooser's two groups for `mime`: the programs declaring it ([`declares_in`])
+/// and the type's `default`, by name; then the programs that open a parent type of it, by name,
+/// and every other shown program, by name. A default found only through a parent type leads the
+/// second group. Without a type nothing is recommended. Every entry is listed, so two of one name
+/// both show.
+pub fn chooser_groups_in(
+    apps: &[AppEntry],
+    tree: &MimeTree,
+    mime: Option<&str>,
+    default: Option<usize>,
+) -> (Vec<usize>, Vec<usize>) {
+    let by_name = |v: &mut Vec<usize>| v.sort_by_key(|&i| apps[i].name.to_lowercase());
+    let mut recommended: Vec<usize> = mime.map(|m| declares_in(apps, tree, m)).unwrap_or_default();
+    let mut related: Vec<usize> = mime.map(|m| related_in(apps, tree, m)).unwrap_or_default();
+    if let Some(d) =
+        default.filter(|d| mime.is_some() && !recommended.contains(d) && !related.contains(d))
+    {
         recommended.push(d);
-        recommended.sort_by_key(|&i| apps[i].name.to_lowercase());
     }
-    let mut others: Vec<usize> = (0..apps.len())
-        .filter(|&i| apps[i].shown && !recommended.contains(&i))
+    by_name(&mut recommended);
+    by_name(&mut related);
+    if let Some(at) = related.iter().position(|&i| Some(i) == default) {
+        let d = related.remove(at);
+        related.insert(0, d);
+    }
+    let mut rest: Vec<usize> = (0..apps.len())
+        .filter(|i| apps[*i].shown && !recommended.contains(i) && !related.contains(i))
         .collect();
-    others.sort_by_key(|&i| apps[i].name.to_lowercase());
-    (recommended, others)
+    by_name(&mut rest);
+    related.extend(rest);
+    (recommended, related)
 }
 
 /// The argument vector that opens `path` with `entry`, run with no shell:

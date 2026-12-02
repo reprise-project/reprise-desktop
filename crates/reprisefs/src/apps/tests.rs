@@ -1070,11 +1070,23 @@ fn open_with_lists_the_handlers_by_name_and_text_editors_for_text() {
         app("Eye of GNOME", &["image/png"]),
         app("Files", &["inode/directory"]),
     ];
-    assert_eq!(open_with(&apps, "image/png"), vec![2, 1]);
-    assert_eq!(open_with(&apps, "text/html"), vec![1, 0]);
-    assert_eq!(open_with(&apps, "text/plain"), vec![0]);
-    assert_eq!(open_with(&apps, "inode/directory"), vec![3]);
-    assert!(open_with(&apps, "audio/ogg").is_empty());
+    assert_eq!(
+        open_with_in(&apps, &MimeTree::default(), "image/png", None),
+        vec![2, 1]
+    );
+    assert_eq!(
+        open_with_in(&apps, &MimeTree::default(), "text/html", None),
+        vec![1, 0]
+    );
+    assert_eq!(
+        open_with_in(&apps, &MimeTree::default(), "text/plain", None),
+        vec![0]
+    );
+    assert_eq!(
+        open_with_in(&apps, &MimeTree::default(), "inode/directory", None),
+        vec![3]
+    );
+    assert!(open_with_in(&apps, &MimeTree::default(), "audio/ogg", None).is_empty());
     assert_eq!(
         open_argv(&apps[0], "foot", Path::new("/home/u/my notes.txt")).unwrap(),
         ["foot", "-e", "vim", "/home/u/my notes.txt"]
@@ -1087,6 +1099,86 @@ fn open_with_lists_the_handlers_by_name_and_text_editors_for_text() {
         .unwrap()
         .mime_types
             == ["text/plain", "image/png"]
+    );
+}
+
+fn typed_entry(id: &str, name: &str, mimes: &[&str]) -> AppEntry {
+    AppEntry {
+        plain_name: None,
+        name: name.into(),
+        exec_line: "x %f".into(),
+        terminal: false,
+        id: id.parse().unwrap(),
+        icon: None,
+        startup_wm_class: None,
+        categories: Vec::new(),
+        mime_types: mimes.iter().map(|m| m.to_string()).collect(),
+        shown: true,
+        path: None,
+        actions: Vec::new(),
+    }
+}
+
+const DOCX: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+#[test]
+fn recommended_programs_declare_the_type_or_an_alias_and_parent_types_lead_the_others() {
+    let tree = MimeTree::parse(
+        ["audio/mp3 audio/mpeg\n"],
+        [format!("audio/x-vorbis+ogg audio/ogg\n{DOCX} application/zip\n").as_str()],
+    );
+    let apps = vec![
+        typed_entry("mpv.desktop", "mpv", &["audio/mp3"]),
+        typed_entry("player.desktop", "Player", &["Audio/*"]),
+        typed_entry("oggtool.desktop", "Ogg Tool", &["audio/ogg"]),
+        typed_entry("archives.desktop", "Archives", &["application/zip"]),
+        typed_entry("hex.desktop", "Hex", &["application/octet-stream"]),
+        typed_entry("writer.desktop", "Writer", &[DOCX]),
+        typed_entry("about.desktop", "About", &[]),
+    ];
+    let groups = |mime, default| chooser_groups_in(&apps, &tree, Some(mime), default);
+    assert_eq!(
+        groups("audio/mpeg", None),
+        (vec![0], vec![1, 6, 3, 4, 2, 5]),
+        "an alias recommends; the major leads the others"
+    );
+    assert_eq!(
+        groups("audio/x-vorbis+ogg", None),
+        (vec![], vec![2, 1, 6, 3, 4, 0, 5]),
+        "a parent type and the major lead the others"
+    );
+    assert_eq!(
+        groups(DOCX, None),
+        (vec![5], vec![3, 6, 4, 0, 2, 1]),
+        "an archive manager is no recommendation for a document"
+    );
+    assert_eq!(
+        groups("audio/x-vorbis+ogg", Some(1)),
+        (vec![], vec![1, 2, 6, 3, 4, 0, 5]),
+        "a default found through a parent type leads the others"
+    );
+    assert_eq!(groups("application/octet-stream", None).0, [4]);
+    assert_eq!(open_with_in(&apps, &tree, "audio/mpeg", None), [0]);
+    assert_eq!(open_with_in(&apps, &tree, DOCX, None), [5]);
+}
+
+#[test]
+fn submenus_list_a_name_once_as_the_default_and_the_chooser_lists_both() {
+    let tree = MimeTree::default();
+    let apps = vec![
+        typed_entry("org.gnome.Calculator.desktop", "Calculator", &[]),
+        typed_entry("reprise-calc.desktop", "Calculator", &[]),
+        typed_entry("firefox.desktop", "Firefox", &["text/html"]),
+        typed_entry("org.mozilla.firefox.desktop", "Firefox", &["text/html"]),
+        typed_entry("notes.desktop", "Notes", &[]),
+    ];
+    let submenu = |default| open_with_in(&apps, &tree, "text/html", default);
+    assert_eq!(submenu(None), [2], "the lowest id");
+    assert_eq!(submenu(Some(3)), [3], "the default stands for its name");
+    assert_eq!(
+        chooser_groups_in(&apps, &tree, Some("text/html"), Some(3)),
+        (vec![2, 3], vec![0, 1, 4]),
+        "the chooser keeps every entry"
     );
 }
 
@@ -1154,14 +1246,20 @@ fn an_unshown_entry_is_left_out_of_the_lists_unless_it_is_the_default() {
         ..quiet.clone()
     };
     let apps = vec![loud, quiet.clone()];
-    assert_eq!(open_with(&apps, "text/plain"), [0]);
     assert_eq!(
-        chooser_groups(&apps, Some("text/plain"), None),
+        open_with_in(&apps, &MimeTree::default(), "text/plain", None),
+        [0]
+    );
+    assert_eq!(
+        chooser_groups_in(&apps, &MimeTree::default(), Some("text/plain"), None),
         (vec![0], vec![])
     );
-    assert_eq!(chooser_groups(&apps, None, None), (vec![], vec![0]));
     assert_eq!(
-        chooser_groups(&apps, Some("text/plain"), Some(1)),
+        chooser_groups_in(&apps, &MimeTree::default(), None, None),
+        (vec![], vec![0])
+    );
+    assert_eq!(
+        chooser_groups_in(&apps, &MimeTree::default(), Some("text/plain"), Some(1)),
         (vec![0, 1], vec![]),
         "the default is listed however it is marked"
     );
@@ -1173,7 +1271,10 @@ fn an_unshown_entry_is_left_out_of_the_lists_unless_it_is_the_default() {
         }]
     );
     quiet.shown = true;
-    assert_eq!(open_with(&[quiet], "text/plain"), [0]);
+    assert_eq!(
+        open_with_in(&[quiet], &MimeTree::default(), "text/plain", None),
+        [0]
+    );
 }
 
 #[test]
@@ -1193,15 +1294,18 @@ fn open_with_lists_a_browsed_program_for_its_types_only() {
     };
     assert!(browsed.is_browsed() && !quiet.is_browsed());
     let apps = vec![quiet, shown, browsed];
-    assert_eq!(open_with(&apps, "image/png"), [1, 2]);
-    assert!(open_with(&apps, "image/jpeg").is_empty());
     assert_eq!(
-        chooser_groups(&apps, Some("image/png"), None),
+        open_with_in(&apps, &MimeTree::default(), "image/png", None),
+        [1, 2]
+    );
+    assert!(open_with_in(&apps, &MimeTree::default(), "image/jpeg", None).is_empty());
+    assert_eq!(
+        chooser_groups_in(&apps, &MimeTree::default(), Some("image/png"), None),
         (vec![1, 2], vec![]),
         "the chooser recommends it for its type"
     );
     assert_eq!(
-        chooser_groups(&apps, Some("image/jpeg"), None),
+        chooser_groups_in(&apps, &MimeTree::default(), Some("image/jpeg"), None),
         (vec![], vec![1]),
         "and leaves it out for any other"
     );
@@ -1229,17 +1333,20 @@ fn chooser_groups_put_the_type_s_programs_and_default_first_and_the_rest_by_name
         e("ark", "ark.desktop", &[]),
     ];
     assert_eq!(
-        chooser_groups(&apps, Some("text/plain"), None),
+        chooser_groups_in(&apps, &MimeTree::default(), Some("text/plain"), None),
         (vec![1], vec![2, 0])
     );
-    assert_eq!(chooser_groups(&apps, None, None), (vec![], vec![2, 1, 0]));
     assert_eq!(
-        chooser_groups(&apps, Some("text/plain"), Some(0)),
+        chooser_groups_in(&apps, &MimeTree::default(), None, None),
+        (vec![], vec![2, 1, 0])
+    );
+    assert_eq!(
+        chooser_groups_in(&apps, &MimeTree::default(), Some("text/plain"), Some(0)),
         (vec![1, 0], vec![2]),
         "the default is recommended even when it does not declare the type"
     );
     assert_eq!(
-        chooser_groups(&apps, Some("text/plain"), Some(1)),
+        chooser_groups_in(&apps, &MimeTree::default(), Some("text/plain"), Some(1)),
         (vec![1], vec![2, 0])
     );
 }
