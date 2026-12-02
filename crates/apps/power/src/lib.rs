@@ -319,7 +319,7 @@ impl PowerApp {
         s.set_charging(self.charging.is_some());
         s.set_awake(self.awake.is_some());
         if let Some(old) = &self.sheet {
-            s.open_tab(old.sheet.tabs.open);
+            s.open_tab(old.wanted());
         }
         s.sheet.forget_history();
         self.sheet = Some(s);
@@ -903,10 +903,14 @@ impl PowerApp {
                 self.hidden = true;
                 return Reply::redraw();
             }
-            ev => match sheet_input(&mut s.sheet, &ev, ctx) {
-                Some(ev) => s.event(ev),
-                None => return Reply::none(),
-            },
+            ev => {
+                let ev = sheet_input(&mut s.sheet, &ev, ctx);
+                s.follow_tab();
+                match ev {
+                    Some(ev) => s.event(ev),
+                    None => return Reply::none(),
+                }
+            }
         };
         let reply = self.outcome(out);
         let Some((m, under)) = self.asked_menu.take() else {
@@ -991,7 +995,13 @@ mod tests {
                 text_size: 100,
                 theme,
             };
-            let mut app = PowerApp::default();
+            let mut app = PowerApp {
+                power: Power {
+                    battery: Some(Battery::default()),
+                    ..Power::default()
+                },
+                ..PowerApp::default()
+            };
             app.build(None);
             app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
             let s = &app.sheet.as_ref().unwrap().sheet;
@@ -1030,6 +1040,8 @@ mod tests {
         app.reload_settings();
         std::fs::write(&path, "[power]\nbattery_low = 50\n").unwrap();
         tx.send(Power {
+            lid: false,
+            available: true,
             on_battery: true,
             battery: Some(Battery {
                 state: State::Discharging,
@@ -1048,6 +1060,8 @@ mod tests {
     #[test]
     fn the_saver_holds_once_the_daemon_offers_power_saver() {
         let low = Power {
+            lid: false,
+            available: true,
             on_battery: true,
             battery: Some(Battery {
                 state: State::Discharging,
@@ -1090,6 +1104,8 @@ mod tests {
     fn a_hold_that_does_not_answer_lets_the_low_balloon_out_without_power_saver() {
         let mut app = PowerApp {
             power: Power {
+                lid: false,
+                available: true,
                 on_battery: true,
                 battery: Some(Battery {
                     state: State::Discharging,
@@ -1126,6 +1142,8 @@ mod tests {
     fn a_refused_hold_is_asked_again_and_its_balloon_leaves_power_saver_out() {
         let mut app = PowerApp {
             power: Power {
+                lid: false,
+                available: true,
                 on_battery: true,
                 battery: Some(Battery {
                     state: State::Discharging,
@@ -1172,6 +1190,8 @@ mod tests {
         for (active, again) in [("power-saver", true), ("balanced", false)] {
             let mut app = PowerApp {
                 power: Power {
+                    lid: false,
+                    available: true,
                     on_battery: true,
                     battery: Some(Battery {
                         state: State::Discharging,
@@ -1228,6 +1248,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = PowerApp {
             power: Power {
+                battery: Some(Battery::default()),
                 limit: Some(bat(false)),
                 ..Power::default()
             },
@@ -1359,5 +1380,14 @@ mod tests {
                 .spawn
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_sheet_built_again_for_its_icon_keeps_alarms_asked_for() {
+        let mut app = PowerApp::default();
+        app.build(None);
+        app.sheet.as_mut().unwrap().open_tab(sheet::TAB_ALARMS);
+        app.build(Some(None));
+        assert_eq!(app.sheet.as_ref().unwrap().wanted(), sheet::TAB_ALARMS);
     }
 }

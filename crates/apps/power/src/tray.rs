@@ -147,6 +147,8 @@ mod tests {
 
     fn power(state: State, percent: u8, empty: u64, on_battery: bool) -> Power {
         Power {
+            lid: false,
+            available: true,
             on_battery,
             battery: Some(Battery {
                 state,
@@ -187,6 +189,8 @@ mod tests {
     #[test]
     fn a_battery_held_by_the_charge_limit_says_where_it_stops() {
         let held = |stops_at| Power {
+            lid: false,
+            available: true,
             on_battery: false,
             battery: Some(Battery {
                 state: State::Charging,

@@ -53,6 +53,11 @@ pub struct Power {
     pub battery: Option<Battery>,
     /// The battery's charge limit, on or off; `None` without a battery or a limit.
     pub limit: Option<ChargeLimit>,
+    /// The machine has a lid switch (UPower's `LidIsPresent`; true when that read fails).
+    pub lid: bool,
+    /// UPower answered. False before the first snapshot and in what [`Feed::unavailable`]
+    /// sends while the daemon is away.
+    pub available: bool,
 }
 
 /// UPower's `State` while a charger is connected and not charging.
@@ -96,6 +101,7 @@ fn fold(
             stops_at: on.and_then(|l| l.end),
         }),
         limit: limit.cloned(),
+        ..Power::default()
     }
 }
 
@@ -136,35 +142,56 @@ enum Wake {
 #[derive(Default)]
 struct Store {
     on_battery: bool,
+    lid: bool,
     device: HashMap<String, OwnedVariant>,
     limit: Option<ChargeLimit>,
 }
 
 impl Store {
     fn power(&self) -> Power {
-        fold(self.on_battery, &self.device, self.limit.as_ref())
+        Power {
+            lid: self.lid,
+            available: true,
+            ..fold(self.on_battery, &self.device, self.limit.as_ref())
+        }
     }
 
     fn device_changed(&mut self, changed: HashMap<String, OwnedVariant>) {
         self.device.extend(changed);
     }
 
+    /// Take the daemon's changed properties; true when one must be read afresh.
     fn daemon_changed(&mut self, body: Option<&Changed>) -> bool {
         let Some((_, changed, invalidated)) = body else {
             return true;
         };
-        if let Some(b) = changed
-            .get("OnBattery")
-            .and_then(|v| bool::try_from(v.clone()).ok())
-        {
+        let flag = |k: &str| changed.get(k).and_then(|v| bool::try_from(v.clone()).ok());
+        if let Some(b) = flag("OnBattery") {
             self.on_battery = b;
         }
-        invalidated.iter().any(|k| k == "OnBattery")
+        if let Some(b) = flag("LidIsPresent") {
+            self.lid = b;
+        }
+        invalidated
+            .iter()
+            .any(|k| k == "OnBattery" || k == "LidIsPresent")
     }
-}
 
-async fn on_battery(upower: &Proxy<'_>) -> Option<bool> {
-    upower.get_property::<bool>("OnBattery").await.ok()
+    async fn read_daemon(&mut self, upower: &Proxy<'_>) {
+        let flag = |k| async move { upower.get_property::<bool>(k).await.ok() };
+        if let Some(b) = flag("OnBattery").await {
+            self.on_battery = b;
+        }
+        self.read_lid(flag("LidIsPresent").await);
+    }
+
+    /// Take a read of `LidIsPresent`; a failed one (`None`) counts as a lid.
+    fn read_lid(&mut self, read: Option<bool>) {
+        self.lid = read.unwrap_or_else(|| {
+            log::info!("UPower did not say whether there is a lid; its action stays");
+            true
+        });
+    }
 }
 
 async fn run(feed: &mut Feed<Power>) -> Run {
@@ -237,10 +264,11 @@ async fn run(feed: &mut Feed<Power>) -> Run {
         return feed.unavailable();
     };
     let mut store = Store {
-        on_battery: on_battery(&upower).await.unwrap_or(false),
         device: all_props(&device_props).await.unwrap_or_default(),
         limit,
+        ..Store::default()
     };
+    store.read_daemon(&upower).await;
     if !feed.send(store.power()) {
         return Run::Closed;
     }
@@ -264,10 +292,8 @@ async fn run(feed: &mut Feed<Power>) -> Run {
             }
             Wake::Battery(_) => store.limit = charge::find(&conn).await,
             Wake::Daemon(body) => {
-                if store.daemon_changed(body.as_ref())
-                    && let Some(b) = on_battery(&upower).await
-                {
-                    store.on_battery = b;
+                if store.daemon_changed(body.as_ref()) {
+                    store.read_daemon(&upower).await;
                 }
             }
             // A restarted daemon is read afresh by the next run.
@@ -307,6 +333,21 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_lid_read_with_upower_up_counts_as_a_lid_and_keeps_the_battery() {
+        let mut store = Store {
+            device: props(vec![
+                ("IsPresent", Variant::from(true)),
+                ("Type", Variant::from(2u32)),
+            ]),
+            ..Store::default()
+        };
+        store.read_lid(None);
+        let p = store.power();
+        assert!(p.available && p.lid);
+        assert!(p.battery.is_some());
+    }
+
+    #[test]
     fn state_codes_map_to_the_four_states() {
         assert_eq!(State::from_code(1), State::Charging);
         assert_eq!(State::from_code(2), State::Discharging);
@@ -333,6 +374,8 @@ mod tests {
         assert_eq!(
             p,
             Power {
+                lid: false,
+                available: false,
                 on_battery: true,
                 battery: Some(Battery {
                     state: State::Discharging,
@@ -359,6 +402,7 @@ mod tests {
                 ("TimeToFull", Variant::from(600i64)),
             ]),
             limit: None,
+            ..Store::default()
         };
         store.device_changed(props(vec![("Percentage", Variant::from(41.0f64))]));
         let b = store.power().battery.expect("still a battery");
@@ -379,6 +423,9 @@ mod tests {
         let plugged = daemon(vec![("OnBattery", Variant::from(true))], &[]);
         assert!(!store.daemon_changed(Some(&plugged)));
         assert!(store.on_battery);
+        let present = daemon(vec![("LidIsPresent", Variant::from(true))], &[]);
+        assert!(!store.daemon_changed(Some(&present)));
+        assert!(store.power().lid);
     }
 
     #[test]
