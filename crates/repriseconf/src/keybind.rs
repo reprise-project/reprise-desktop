@@ -847,6 +847,10 @@ mod tests {
             describe("desktop-carry-prev"),
             Some((DESKTOPS, "Take the window to the previous one".into()))
         );
+        assert_eq!(
+            describe("screenshot-region").map(|(_, name)| name),
+            Some("Screenshot of an area".into())
+        );
         assert_eq!(describe("spawn"), None);
         let headings = [
             WINDOWS,
