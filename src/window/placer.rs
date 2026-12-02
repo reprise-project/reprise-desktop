@@ -685,8 +685,10 @@ impl State {
         }
     }
 
-    /// The user ended a move or size of `w`: a press that moved nothing keeps the way, a move drops
-    /// it; a way a change met mid-move keeps its home and the smaller overhang per edge.
+    /// The user ended a move or size of `w`: a press that moved or sized nothing keeps the way, a
+    /// move or size drops it; a way a change met mid-move keeps its home and the smaller overhang
+    /// per edge. The frame's size is the client's answer to the pass, which may differ from the
+    /// ask, unless the user sized it ([`Way::sized`]).
     pub(crate) fn user_placed(&mut self, w: WindowId) {
         let Some(win) = self.win_mut(w) else {
             return;
@@ -697,7 +699,8 @@ impl State {
         let r = win.unshaded_frame();
         let now = self.laid_now();
         let pointer = self.lodge_on_unless_locked(&now);
-        if old.put.is_none_or(|(p, _)| (p.x, p.y) == (r.x, r.y)) {
+        let at = old.put.map_or(old.user_frame(), |(p, _)| p);
+        if (at.x, at.y) == (r.x, r.y) && !old.sized {
             if !std::mem::take(&mut old.spanned) {
                 if let Some(win) = self.win_mut(w) {
                     win.way = Some(old);
