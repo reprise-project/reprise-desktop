@@ -109,6 +109,186 @@ fn layout_cache_rebuilds_only_when_an_input_changes() {
     assert_eq!(*after, layout(&sv, r, &thick));
 }
 
+/// List's rows start [`LIST_TOP`] below the field, and each column is as wide as its widest
+/// name past the icon plus the gap, held to half the view.
+#[test]
+fn list_columns_fit_their_widest_name_held_to_half_the_view() {
+    let mut sv = view(5);
+    sv.mode = Mode::List;
+    // Two rows to a column: three columns of names 50 and 300, 20 and 10, then 900 px wide.
+    let r = Rect::new(
+        0,
+        0,
+        1000 + 2 * FIELD_PAD,
+        2 * ROW_H + LIST_TOP + 2 * FIELD_PAD,
+    );
+    let lay = layout_with(&sv, r, &ControlMetrics::CLASSIC, &[50, 300, 20, 10, 900]);
+    let lead = ICON_PX + listview::NAME_GAP + LIST_COL_GAP;
+    let (x0, y0) = (lay.body.x, lay.body.y + LIST_TOP);
+    assert_eq!(lay.cells[0], Rect::new(x0, y0, lead + 300, ROW_H));
+    assert_eq!(lay.cells[1], Rect::new(x0, y0 + ROW_H, lead + 300, ROW_H));
+    assert_eq!(
+        lay.cells[2],
+        Rect::new(x0 + lead + 300, y0, lead + 20, ROW_H)
+    );
+    assert_eq!(lay.cells[4].width, 500, "half the 1000 px view");
+    assert_eq!(lay.content.0, 2 * lead + 320 + 500);
+    assert!(lay.hscroll.is_none());
+    let unmeasured = layout(&sv, r, &ControlMetrics::CLASSIC);
+    assert!(unmeasured.cells.iter().all(|c| c.width == COL_W));
+    assert_eq!(unmeasured.cells[0].y, y0);
+}
+
+/// A view narrower than twice the fixed pitch still lets a long name take [`COL_W`].
+#[test]
+fn a_list_column_cap_never_drops_under_the_fixed_pitch() {
+    let mut sv = view(1);
+    sv.mode = Mode::List;
+    let r = Rect::new(0, 0, 300, 100);
+    let lay = layout_with(&sv, r, &ControlMetrics::CLASSIC, &[1000]);
+    assert_eq!(lay.cells[0].width, COL_W);
+}
+
+fn name_widths(sv: &ShellView, text: &TextRenderer, px: u32) -> Vec<i32> {
+    (sv.entries.iter())
+        .map(|e| text.measure(&e.name, false, px))
+        .collect()
+}
+
+/// Names `f` has the cache measure.
+fn measured(f: impl FnOnce()) -> usize {
+    let before = MEASURED.get();
+    f();
+    MEASURED.get() - before
+}
+
+/// The cache lays List out with the widths it measured, and while the names, the face and the
+/// size hold it measures nothing and hands back the same layout.
+#[test]
+fn the_layout_cache_fits_list_to_the_names_it_measured() {
+    let (text, px) = rend();
+    let cache = LayoutCache::default();
+    let mut sv = view(3);
+    sv.mode = Mode::List;
+    let r = Rect::new(0, 0, 600, 200);
+    let cm = ControlMetrics::CLASSIC;
+    assert_eq!(*cache.get(&sv, r, &cm), layout(&sv, r, &cm), "unmeasured");
+    assert_eq!(measured(|| cache.measure(&sv, &text, px)), 3);
+    let fitted = cache.get(&sv, r, &cm);
+    assert_eq!(
+        *fitted,
+        layout_with(&sv, r, &cm, &name_widths(&sv, &text, px))
+    );
+    assert!(fitted.cells[0].width < COL_W, "item0 is short");
+    assert_eq!(measured(|| cache.measure(&sv, &text, px)), 0);
+    assert!(Rc::ptr_eq(&fitted, &cache.get(&sv, r, &cm)), "same names");
+}
+
+/// A renamed entry measures only its own name, and the column it sits in widens to it whole.
+#[test]
+fn a_renamed_entry_measures_only_its_name() {
+    let (text, px) = rend();
+    let cache = LayoutCache::default();
+    let mut sv = view(30);
+    sv.mode = Mode::List;
+    let (r, cm) = (Rect::new(0, 0, 900, 200), ControlMetrics::CLASSIC);
+    cache.measure(&sv, &text, px);
+    sv.entries[1].name = "Screenshot 2026-12-02 10-47-03.png".into();
+    sv.names_changed();
+    assert_eq!(measured(|| cache.measure(&sv, &text, px)), 1);
+    let longer = cache.get(&sv, r, &cm);
+    assert_eq!(
+        *longer,
+        layout_with(&sv, r, &cm, &name_widths(&sv, &text, px))
+    );
+    let label = label_rect(&sv, &longer, 1, &text, px);
+    let whole = text.measure(&sv.entries[1].name, false, px);
+    assert_eq!(label.width, whole, "the name reads whole");
+}
+
+/// A re-sort moves the measured widths with their names and measures none.
+#[test]
+fn a_resort_measures_no_name() {
+    let (text, px) = rend();
+    let cache = LayoutCache::default();
+    let mut sv = view(30);
+    sv.mode = Mode::List;
+    sv.entries[0].name = "a much longer name than the others.txt".into();
+    sv.names_changed();
+    let (r, cm) = (Rect::new(0, 0, 900, 200), ControlMetrics::CLASSIC);
+    cache.measure(&sv, &text, px);
+    sv.sort = Some((0, true));
+    sort_by_column(&mut sv, 0);
+    assert_ne!(sv.entries[0].name, "a much longer name than the others.txt");
+    assert_eq!(measured(|| cache.measure(&sv, &text, px)), 0);
+    assert_eq!(
+        *cache.get(&sv, r, &cm),
+        layout_with(&sv, r, &cm, &name_widths(&sv, &text, px))
+    );
+}
+
+/// Another renderer or text size measures every name again and lays List out afresh.
+#[test]
+fn a_face_or_size_change_measures_again() {
+    let (text, px) = rend();
+    let cache = LayoutCache::default();
+    let mut sv = view(4);
+    sv.mode = Mode::List;
+    let (r, cm) = (Rect::new(0, 0, 900, 200), ControlMetrics::CLASSIC);
+    cache.measure(&sv, &text, px);
+    let before = cache.get(&sv, r, &cm);
+    let other = TextRenderer::load(&FontConfig::default());
+    assert_eq!(measured(|| cache.measure(&sv, &other, px)), 4);
+    assert_eq!(measured(|| cache.measure(&sv, text.inked(), px)), 4);
+    assert_eq!(
+        measured(|| cache.measure(&sv, &text, px)),
+        0,
+        "a variant shares its renderer's widths"
+    );
+    let after = cache.get(&sv, r, &cm);
+    assert!(!Rc::ptr_eq(&before, &after), "the layout follows the face");
+    assert_eq!(measured(|| cache.measure(&sv, &text, px + 4)), 4);
+    assert_eq!(
+        *cache.get(&sv, r, &cm),
+        layout_with(&sv, r, &cm, &name_widths(&sv, &text, px + 4))
+    );
+}
+
+/// List's wheel, the bar's arrows and a sideways scroll each land on the next column's edge, as
+/// wide as the names fitted it, and back.
+#[test]
+fn list_steps_sideways_to_column_edges() {
+    let mut sv = view(12);
+    sv.mode = Mode::List;
+    // Two rows to a column under the bar; the 300 px view caps a column at COL_W.
+    let r = Rect::new(0, 0, 300, 2 * ROW_H + LIST_TOP + 2 * FIELD_PAD + 16);
+    let cm = ControlMetrics::CLASSIC;
+    let names = [10, 10, 200, 10, 30, 30, 250, 10, 40, 40, 60, 60];
+    let lay = layout_with(&sv, r, &cm, &names);
+    assert!(lay.hscroll.is_some());
+    let lead = ICON_PX + listview::NAME_GAP + LIST_COL_GAP;
+    let first = lead + 10;
+    let end = lay.content.0 - lay.body.width;
+    let edges = [first, first + COL_W, first + COL_W + lead + 30, end];
+    assert!(edges[2] < end && end < edges[2] + COL_W);
+    let steps: [fn(&mut ShellView, i32, &Layout) -> bool; 3] = [
+        |sv, dir, lay| scroll(sv, dir * WHEEL_ROWS, lay),
+        hstep,
+        scroll_across,
+    ];
+    for (n, step) in steps.iter().enumerate() {
+        sv.left = 0;
+        for edge in edges {
+            let lay = layout_with(&sv, r, &cm, &names);
+            assert!(step(&mut sv, 1, &lay), "step {n} moves");
+            assert_eq!(sv.left, edge, "step {n} lands on a column edge");
+        }
+        let lay = layout_with(&sv, r, &cm, &names);
+        assert!(step(&mut sv, -1, &lay));
+        assert_eq!(sv.left, edges[2], "step {n} goes back an edge");
+    }
+}
+
 /// A List layout built before `entries` shrank draws the remaining entries and skips the stale cells.
 #[test]
 fn list_draw_skips_cells_past_the_entries() {
@@ -135,8 +315,8 @@ fn list_mode_flows_column_major() {
     const EXPECTED_ROW_H: i32 = 17;
     const EXPECTED_COL_W: i32 = 196;
     let sv = view(40);
-    // A body exactly 3 rows tall (17 * 3 plus the field's 3 px inset each side), so a fourth entry wraps to x + 196.
-    let r = Rect::new(0, 0, 3000, 3 * EXPECTED_ROW_H + 2 * FIELD_PAD);
+    // A body exactly 3 rows tall (17 * 3 under the top margin, plus the field's 3 px inset each side), so a fourth entry wraps to x + 196.
+    let r = Rect::new(0, 0, 3000, 3 * EXPECTED_ROW_H + LIST_TOP + 2 * FIELD_PAD);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     assert_eq!(lay.cells[0].y, lay.cells[1].y - EXPECTED_ROW_H);
     assert_eq!(
@@ -169,7 +349,7 @@ fn list_mode_scrolls_horizontally_only_when_it_overflows() {
 #[test]
 fn arrows_walk_the_columns() {
     let mut sv = view(6);
-    let r = Rect::new(0, 0, 400, 3 * ROW_H + 2 * FIELD_PAD);
+    let r = Rect::new(0, 0, 400, 3 * ROW_H + LIST_TOP + 2 * FIELD_PAD);
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     sv.selection.set_only(Some(0));
     assert!(step(&mut sv, IconMove::Down, &lay, Mods::default()));
@@ -478,7 +658,7 @@ fn stepping_past_the_visible_columns_scrolls_to_follow() {
         0,
         0,
         COL_W + 2 * FIELD_PAD,
-        3 * ROW_H + ControlMetrics::CLASSIC.scroll + 2 * FIELD_PAD,
+        3 * ROW_H + LIST_TOP + ControlMetrics::CLASSIC.scroll + 2 * FIELD_PAD,
     );
     let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
     sv.selection.set_only(Some(2)); // column 0's last row, on screen
@@ -838,7 +1018,11 @@ fn list_mode_scrolls_to_its_last_column_and_no_further() {
     assert_eq!(wide.cells[59].right(), wide.body.right());
     assert!(!hstep(&mut sv, 1, &wide), "already at the far end");
     assert!(hstep(&mut sv, -1, &wide));
-    assert_eq!(sv.left, end - COL_W);
+    assert_eq!(
+        sv.left,
+        (end - 1) / COL_W * COL_W,
+        "back to the column edge before"
+    );
 }
 
 /// In List the wheel scrolls sideways a column a notch, clamped.
@@ -2445,4 +2629,24 @@ fn a_sort_round_trips_through_its_launch_argument() {
     assert_eq!(Field::Modified.sort_arg(false), "--sort=modified:desc");
     assert_eq!(Field::from_sort_arg("--sort=colour"), None);
     assert_eq!(Field::from_sort_arg("/home/u/a.png"), None);
+}
+
+/// A layout without a renderer lines List up again after a names change, measuring the new name
+/// with the face the last `measure` gave.
+#[test]
+fn a_layout_without_a_renderer_fits_new_names() {
+    let (text, px) = rend();
+    let cache = LayoutCache::default();
+    let mut sv = view(30);
+    sv.mode = Mode::List;
+    let (r, cm) = (Rect::new(0, 0, 900, 200), ControlMetrics::CLASSIC);
+    cache.measure(&sv, &text, px);
+    let mut entries = sv.entries.clone();
+    entries.push(entry("Screenshot 2026-12-02 10-47-03.png"));
+    sv.set_entries(entries);
+    assert_eq!(measured(|| drop(cache.get(&sv, r, &cm))), 1);
+    assert_eq!(
+        *cache.get(&sv, r, &cm),
+        layout_with(&sv, r, &cm, &name_widths(&sv, &text, px))
+    );
 }

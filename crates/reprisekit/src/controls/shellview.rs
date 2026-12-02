@@ -1,10 +1,12 @@
 //! The shell view: the file list of the Open/Save As dialog and of Explorer's
 //! folder window, in all five view modes.
 //!
-//! - **List: row pitch 17, column pitch 196, fixed.** A label too long for the
-//!   cell is ellipsized rather than widening the column, so `layout` feeds a
-//!   fixed `iconview::Cell { w: 196, h: 17 }` through `iconview`'s column-major
-//!   flow instead of measuring labels.
+//! - **List: row pitch 17, rows from 2 px below the field's top, down the
+//!   columns.** Each column is as wide as its widest name past the icon, plus a
+//!   gap, held to half the view (never under 196 px); only a name past that is
+//!   ellipsized. A host's [`LayoutCache`] measures each name once per face and
+//!   size, and fits the columns again when [`ShellView::names_changed`]; a plain
+//!   [`layout`] gives every column 196 px.
 //! - **Icon 16 px** at the cell's left edge, the label rect starting at
 //!   `cell.x + ICON_PX` with no gap, flush to the top of the 17 px row.
 //! - **Horizontal scrollbar only**, the look's scrollbar thickness tall
@@ -54,7 +56,7 @@ pub use draw::draw;
 pub use hit::{hit, name_hit};
 pub use keys::{step, type_ahead};
 #[cfg(test)]
-pub(crate) use layout::LAYOUTS;
+pub(crate) use layout::{LAYOUTS, MEASURED, layout_with};
 pub use layout::{LayoutCache, label_rect, layout};
 pub use marquee::{MARQUEE_SLOP, MarqueeDrag};
 pub use note::{Note, no_match, note_rects, on_note_button};
@@ -67,7 +69,12 @@ pub use scroll::{
 
 pub const ROW_H: i32 = 17;
 pub const ICON_PX: i32 = 16;
+/// A List column's width with its names unmeasured, and the least its cap comes to.
 const COL_W: i32 = 196;
+/// Room after a List column's widest name, before the next column.
+const LIST_COL_GAP: i32 = 12;
+/// List's first row starts this far below the field's inside edge.
+const LIST_TOP: i32 = 2;
 
 /// List mode's cell, grown with the text by `u`.
 fn list_cell(u: TextUnits) -> Cell {
@@ -182,7 +189,11 @@ pub struct ShellView {
     pub bars: Pointer<(Axis, ScrollHit)>,
     /// Details' header column the pointer rests on or holds, tracked by the host.
     pub header: Pointer<usize>,
+    /// Set through [`ShellView::set_entries`]; a host changing names or order in place calls
+    /// [`ShellView::names_changed`].
     pub entries: Vec<Entry>,
+    /// Which names and order `entries` holds, what List fits its columns to ([`LayoutCache`]).
+    pub names: NamesRound,
     /// Group headers, in entry order. Empty for an ungrouped view; ignored by List and Details.
     pub groups: Vec<Group>,
     pub mode: Mode,
@@ -227,6 +238,7 @@ impl Default for ShellView {
     fn default() -> Self {
         ShellView {
             entries: Vec::new(),
+            names: NamesRound::default(),
             groups: Vec::new(),
             mode: Mode::List,
             selection: Selection::default(),
@@ -251,7 +263,21 @@ impl Default for ShellView {
     }
 }
 
+/// Moves on each time a [`ShellView`]'s names or their order change.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NamesRound(u64);
+
 impl ShellView {
+    pub fn set_entries(&mut self, entries: Vec<Entry>) {
+        self.entries = entries;
+        self.names_changed();
+    }
+
+    /// `entries` was renamed, reordered, grown or cut in place.
+    pub fn names_changed(&mut self) {
+        self.names.0 += 1;
+    }
+
     /// The pointer moved to (`x`, `y`): the entry under it turns hot. True when
     /// that changed what a look that boxes its items draws.
     pub fn hover(&mut self, lay: &Layout, x: i32, y: i32) -> bool {

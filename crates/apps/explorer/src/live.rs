@@ -806,7 +806,7 @@ pub(crate) mod tests {
 
     fn centre(ex: &Explorer, ctx: &Ctx, i: usize) -> (i32, i32) {
         let lay = ex.layout(ctx);
-        let sl = shellview::layout(&ex.sv, lay.view, &ctx.theme.controls());
+        let sl = ex.view_layout(lay.view, ctx);
         let cell = sl.cells[i];
         (cell.x + cell.width / 2, cell.y + cell.height / 2)
     }
@@ -977,7 +977,7 @@ pub(crate) mod tests {
             ex.sv.set_mode(mode);
             ex.hide_tip();
             let lay = ex.layout(&ctx);
-            let sl = shellview::layout(&ex.sv, lay.view, &ctx.theme.controls());
+            let sl = ex.view_layout(lay.view, &ctx);
             let px = ctx.theme.fonts.size_px;
             let name = shellview::label_rect(&ex.sv, &sl, i, &ctx.text, px);
             let (x, y) = (name.x + 2, name.y + name.height / 2);
@@ -1125,7 +1125,7 @@ pub(crate) mod tests {
         let i = index_of(&ex, "a.png");
 
         let lay = ex.layout(&ctx);
-        let sl = shellview::layout(&ex.sv, lay.view, &ctx.theme.controls());
+        let sl = ex.view_layout(lay.view, &ctx);
         let px = ctx.theme.fonts.size_px;
         let name = shellview::label_rect(&ex.sv, &sl, i, &ctx.text, px);
         ex.hover_view(name.x + 2, name.y + name.height / 2, &lay, &ctx);

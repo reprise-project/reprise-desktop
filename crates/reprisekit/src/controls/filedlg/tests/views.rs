@@ -557,7 +557,9 @@ fn a_column_title_click_sorts_and_a_second_reverses() {
 #[test]
 fn hit_follows_the_scrollbar_thickness_of_the_last_draw() {
     let mut d = multi(DlgMode::Open, false);
-    let many = (0..60).map(|i| file(&format!("f{i}.txt"))).collect();
+    let many = (0..60)
+        .map(|i| file(&format!("a file of the folder {i}.txt")))
+        .collect();
     d.set_listing(folder(1, None, many));
     let thick = ControlMetrics {
         scroll: 17,
@@ -740,7 +742,7 @@ fn hits_on_an_unchanged_dialog_lay_the_shell_view_out_once() {
         (0..20_000).map(|i| file(&format!("f{i}.txt"))).collect(),
     ));
     let before = shellview::LAYOUTS.get();
-    let body = d.shell_layout(R, &ControlMetrics::CLASSIC).body;
+    let body = d.layout(&t, px, R, &d.drawn.0.get()).shell.body;
     for i in 0..100 {
         d.hit(&t, px, R, body.x + i % body.width, body.y + body.height / 2);
     }
@@ -799,4 +801,97 @@ fn another_folder_starts_on_its_first_entry() {
     d.set_listing(folder(2, Some(1), vec![file("b.txt"), file("x.txt")]));
     assert_eq!(d.shell.selection.set, [0].into());
     assert!(d.shell.edit.is_none());
+}
+
+/// A hit after a folder change, before the next draw, lands on the entry that draw puts there:
+/// the hit fits List's columns to the new names itself.
+#[test]
+fn a_hit_before_the_next_draw_lands_on_the_column_drawn() {
+    let (t, theme) = (text(), Theme::default());
+    let p = classic_paint(&theme.colors, 1);
+    let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+    let mut d = multi(DlgMode::Open, false);
+    let short = (0..40).map(|i| file(&format!("{i}.txt"))).collect();
+    d.set_listing(folder(1, None, short));
+    d.draw(&mut c, &t, &p, R, 11);
+    let cm = d.drawn.0.get();
+    let before = d.shell_layout(R, &cm);
+    let long = (0..40)
+        .map(|i| file(&format!("a much longer name of file {i}.txt")))
+        .collect();
+    d.set_listing(folder(2, None, long));
+    let undrawn = d.clone();
+    d.draw(&mut c, &t, &p, R, 11);
+    let drawn = d.shell_layout(R, &cm);
+    assert!(drawn.cells[0].width > 2 * before.cells[0].width);
+    let on_name = |cell: &Rect| (cell.x + shellview::ICON_PX + 6, cell.y + cell.height / 2);
+    let shown = (drawn.cells.iter().enumerate()).filter(|(_, cell)| {
+        let (x, y) = on_name(cell);
+        drawn.body.contains(x, y)
+    });
+    let mut n = 0;
+    for (i, cell) in shown {
+        let (x, y) = on_name(cell);
+        assert_eq!(undrawn.hit(&t, 11, R, x, y), entry_hit(i), "entry {i}");
+        n += 1;
+    }
+    assert!(n > 10, "{n} entries shown");
+}
+
+fn long_names(n: usize) -> Vec<shellview::Entry> {
+    (0..n)
+        .map(|i| {
+            file(&format!(
+                "a much longer name of a file kept in this folder {i:03}.txt"
+            ))
+        })
+        .collect()
+}
+
+/// A re-list with one new file keeps a List view scrolled right where it was: its columns stay
+/// fitted to the names, the new one measured without a draw.
+#[test]
+fn a_relist_keeps_a_list_view_scrolled_right() {
+    let t = text();
+    let mut d = multi(DlgMode::Open, false);
+    d.set_listing(folder(1, None, long_names(80)));
+    let cm = d.drawn.0.get();
+    let lay = d.layout(&t, 11, R, &cm).shell;
+    let end = lay.content.0 - lay.body.width;
+    let fixed = shellview::layout(&d.shell, lay.frame, &cm);
+    assert!(
+        fixed.content.0 - fixed.body.width < end,
+        "the names outgrow 196 px"
+    );
+    d.shell.left = end;
+    let mut more = long_names(80);
+    more.push(file(
+        "a much longer name of a file kept in this folder 080.txt",
+    ));
+    d.set_listing(folder(1, None, more));
+    assert_eq!(d.shell.left, end);
+}
+
+/// A name the host made, expected with its rename box, is scrolled into view in the fitted
+/// columns the next layout draws.
+#[test]
+fn an_expected_rename_shows_in_the_fitted_columns() {
+    let t = text();
+    let mut d = multi(DlgMode::Open, false);
+    d.set_listing(folder(1, None, long_names(80)));
+    let cm = d.drawn.0.get();
+    d.layout(&t, 11, R, &cm);
+    d.expect("zz new name.txt", true);
+    let mut more = long_names(80);
+    more.push(file("zz new name.txt"));
+    d.set_listing(folder(1, None, more));
+    let (i, _) = d.shell.edit.clone().expect("the rename box opens");
+    let lay = d.layout(&t, 11, R, &cm).shell;
+    let cell = lay.cells[i];
+    assert!(lay.hscroll.is_some() && d.shell.left > 0);
+    assert!(
+        lay.body.x <= cell.x && cell.right() <= lay.body.right(),
+        "{cell:?} in {:?}",
+        lay.body
+    );
 }

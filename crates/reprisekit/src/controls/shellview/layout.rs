@@ -1,5 +1,7 @@
 use super::details::{details_in, details_listview};
-use super::{Group, ICON_PX, Layout, Mode, ShellView, list_cell};
+use super::{
+    COL_W, Group, ICON_PX, LIST_COL_GAP, LIST_TOP, Layout, Mode, NamesRound, ShellView, list_cell,
+};
 use crate::classic::widgets::FIELD_PAD;
 use crate::controls::iconview;
 use crate::controls::listview;
@@ -7,18 +9,49 @@ use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar;
 use crate::controls::shellgrid;
 use crate::raster::Rect;
-use crate::text::TextRenderer;
+use crate::text::{FaceStamp, TextRenderer};
 use crate::theme::TextUnits;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
-/// Rows per column and the columns that takes for `sv.entries`, given an
-/// `area` as tall as the body. The column count can't reuse
-/// `iconview::columns`, which answers "how many fit", not "how many are needed".
-fn rows_and_cols(sv: &ShellView, area: Rect, u: TextUnits) -> (usize, usize) {
+/// Each List column's widest name for a number of rows down a column.
+type Widest<'a> = &'a dyn Fn(usize) -> Rc<[i32]>;
+
+/// The widest of `widths` (the entries' name widths in order) in each column of `rows`.
+fn column_widest(widths: &[i32], rows: usize) -> Rc<[i32]> {
+    (widths.chunks(rows))
+        .map(|col| col.iter().copied().max().unwrap_or(0))
+        .collect()
+}
+
+/// List's rows in `body`: the area under its top margin, the rows down a column there, and each
+/// column's width. A column is as wide as its widest name past the icon, plus [`LIST_COL_GAP`],
+/// held to half of `body` (never under [`COL_W`]); with no `widest` each column takes [`COL_W`].
+fn list_flow(
+    sv: &ShellView,
+    body: Rect,
+    u: TextUnits,
+    widest: Option<Widest>,
+) -> (Rect, usize, Vec<i32>) {
+    let area = Rect::new(
+        body.x,
+        body.y + LIST_TOP,
+        body.width,
+        (body.height - LIST_TOP).max(0),
+    );
     let rows = iconview::rows_per_column(list_cell(u), area);
-    let cols = sv.entries.len().div_ceil(rows);
-    (rows, cols)
+    let n = sv.entries.len();
+    let fixed = u.len(COL_W);
+    let widths = match widest {
+        Some(widest) => {
+            let cap = (body.width / 2).max(fixed);
+            let lead = u.len(ICON_PX) + listview::NAME_GAP + u.len(LIST_COL_GAP);
+            (widest(rows).iter()).map(|w| (lead + w).min(cap)).collect()
+        }
+        None => vec![fixed; n.div_ceil(rows)],
+    };
+    (area, rows, widths)
 }
 
 /// Entry `i`'s label rect, for the rename box and click tests against the
@@ -49,25 +82,37 @@ pub fn label_rect(sv: &ShellView, lay: &Layout, i: usize, text: &TextRenderer, p
     }
 }
 
-/// `sv`'s layout in `r`. Measures nothing: every mode's cells are a fixed
-/// pitch at the text size, and label rects come from `label_rect` on demand.
+/// `sv`'s layout in `r` with List's names unmeasured, every column [`COL_W`] wide; a host's
+/// [`LayoutCache`] fits them to the names.
+pub fn layout(sv: &ShellView, r: Rect, cm: &ControlMetrics) -> Layout {
+    layout_in(sv, r, cm, None)
+}
+
+/// [`layout`] with List's columns fitted to `names`, the entries' name widths in order.
+#[cfg(test)]
+pub(crate) fn layout_with(sv: &ShellView, r: Rect, cm: &ControlMetrics, names: &[i32]) -> Layout {
+    layout_in(sv, r, cm, Some(&|rows| column_widest(names, rows)))
+}
+
+/// `sv`'s layout in `r`, List's columns fitted to `widest`. Measures nothing:
+/// the other modes' cells are a fixed pitch at the text size, and label rects come from
+/// `label_rect` on demand.
 /// List: a sunken field (`FIELD_PAD` inset, matching the frame `draw` puts
-/// round it) holding the fixed-pitch grid, with a horizontal scrollbar along
-/// the bottom once the columns overflow, never a vertical one. The three icon
+/// round it) holding the columns, with a horizontal scrollbar along
+/// the bottom once they overflow, never a vertical one. The three icon
 /// modes flow `grid` in the same field and take a vertical scrollbar once the
 /// content overruns it, never a horizontal one. Details delegates to
 /// `listview::layout` and reports its rows as `cells`; `body` spans the header
 /// and rows together, so a cell's `y` sits the header height below `body.y`.
-pub fn layout(sv: &ShellView, r: Rect, cm: &ControlMetrics) -> Layout {
+fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, widest: Option<Widest>) -> Layout {
     #[cfg(test)]
     LAYOUTS.set(LAYOUTS.get() + 1);
     let frame = r;
     match sv.mode {
         Mode::List => {
             let sunken = frame.inset(FIELD_PAD);
-            let cell = list_cell(cm.text);
-            let (_, cols) = rows_and_cols(sv, sunken, cm.text);
-            let overflows = cols as i32 * cell.w > sunken.width;
+            let (_, _, widths) = list_flow(sv, sunken, cm.text, widest);
+            let overflows = widths.iter().sum::<i32>() > sunken.width;
             let (body, hscroll) = if overflows {
                 let h = (sunken.height - cm.scroll).max(0);
                 let bar = Rect::new(sunken.x, sunken.y + h, sunken.width, cm.scroll);
@@ -76,11 +121,21 @@ pub fn layout(sv: &ShellView, r: Rect, cm: &ControlMetrics) -> Layout {
                 (sunken, None)
             };
             // The bar's height comes off the rows, which can push entries into another column: the range is the columns `body` holds.
-            let content_w = rows_and_cols(sv, body, cm.text).1 as i32 * cell.w;
+            let (area, rows, widths) = list_flow(sv, body, cm.text, widest);
+            let content_w = widths.iter().sum();
             let left = scrollbar::held(sv.left, body.width, content_w);
-            let cells: Vec<Rect> = iconview::layout(cell, body, sv.entries.len())
-                .into_iter()
-                .map(|c| Rect::new(c.x - left, c.y, c.width, c.height))
+            let row_h = list_cell(cm.text).h;
+            let mut col_x = Vec::with_capacity(widths.len());
+            let mut x = area.x - left;
+            for w in &widths {
+                col_x.push(x);
+                x += w;
+            }
+            let cells: Vec<Rect> = (0..sv.entries.len())
+                .map(|i| {
+                    let (col, row) = (i / rows, i % rows);
+                    Rect::new(col_x[col], area.y + row as i32 * row_h, widths[col], row_h)
+                })
                 .collect();
             Layout {
                 frame,
@@ -167,12 +222,104 @@ thread_local! {
     pub(crate) static LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Names [`LayoutCache::measure`] measured on this thread.
+    pub(crate) static MEASURED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The last `layout` a host asked for, handed out again while nothing it
 /// reads has changed, so layout on every pointer motion and paint builds the cells once per change.
+/// It fits List's columns to its names under the face [`LayoutCache::measure`] last gave it.
 #[derive(Clone, Debug, Default)]
-pub struct LayoutCache(RefCell<Option<(LayoutKey, Rc<Layout>)>>);
+pub struct LayoutCache {
+    last: RefCell<Option<(LayoutKey, Rc<Layout>)>>,
+    fit: RefCell<Fit>,
+}
 
-/// Everything `layout` reads: rect, the look's sizes, mode, entry count, both scroll offsets, groups and Details columns.
+/// List's measured names: each name's width under one face and text size, and the entries'
+/// widths in order for the [`NamesRound`] they were last lined up with.
+#[derive(Clone, Debug, Default)]
+struct Fit {
+    face: Option<(FaceStamp, u32)>,
+    /// `face`'s renderer, so a `get` without one still measures a name it has not seen.
+    measurer: Option<Measurer>,
+    known: HashMap<String, i32>,
+    round: Option<NamesRound>,
+    order: Vec<i32>,
+    /// Moves on with `order`, for the layout key.
+    serial: u64,
+    /// [`column_widest`] of `order` for the last two rows per column asked: a layout asks for
+    /// the field's rows and, under a scrollbar, one fewer.
+    widest: RefCell<Vec<(usize, Rc<[i32]>)>>,
+}
+
+#[derive(Clone)]
+struct Measurer(Rc<TextRenderer>);
+
+impl std::fmt::Debug for Measurer {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Measurer")
+    }
+}
+
+impl Fit {
+    fn lines_up(&self, sv: &ShellView) -> bool {
+        self.round == Some(sv.names) && self.order.len() == sv.entries.len()
+    }
+
+    /// Lines `order` up with `sv`'s names, measuring only those not in `known`; nothing before a
+    /// face is set or while `sv`'s [`NamesRound`] holds.
+    fn line_up(&mut self, sv: &ShellView) {
+        let (Some((_, px)), Some(Measurer(text))) = (&self.face, &self.measurer) else {
+            return;
+        };
+        if self.lines_up(sv) {
+            debug_assert!(
+                self.holds(sv),
+                "entries changed without ShellView::names_changed"
+            );
+            return;
+        }
+        let mut known = HashMap::with_capacity(sv.entries.len());
+        let order = (sv.entries.iter())
+            .map(|e| {
+                let w = self.known.get(&e.name).copied().unwrap_or_else(|| {
+                    #[cfg(test)]
+                    MEASURED.set(MEASURED.get() + 1);
+                    text.measure(&e.name, false, *px)
+                });
+                known.insert(e.name.clone(), w);
+                w
+            })
+            .collect();
+        self.known = known;
+        self.order = order;
+        self.round = Some(sv.names);
+        self.serial += 1;
+        self.widest.get_mut().clear();
+    }
+
+    /// Whether `order` still holds the widths of the names `sv` shows, in its order.
+    fn holds(&self, sv: &ShellView) -> bool {
+        (sv.entries.iter().zip(&self.order)).all(|(e, w)| self.known.get(&e.name) == Some(w))
+    }
+
+    fn widest(&self, rows: usize) -> Rc<[i32]> {
+        let mut held = self.widest.borrow_mut();
+        if let Some((_, w)) = held.iter().find(|(r, _)| *r == rows) {
+            return Rc::clone(w);
+        }
+        let w = column_widest(&self.order, rows);
+        if held.len() == 2 {
+            held.remove(0);
+        }
+        held.push((rows, Rc::clone(&w)));
+        w
+    }
+}
+
+/// Everything `layout` reads: rect, the look's sizes, mode, entry count, both scroll offsets, groups, Details columns and List's name widths.
 #[derive(Clone, Debug)]
 struct LayoutKey {
     r: Rect,
@@ -183,10 +330,11 @@ struct LayoutKey {
     left: i32,
     groups: Vec<Group>,
     columns: Vec<listview::Column>,
+    fit: u64,
 }
 
 impl LayoutKey {
-    fn of(sv: &ShellView, r: Rect, cm: &ControlMetrics) -> Self {
+    fn of(sv: &ShellView, r: Rect, cm: &ControlMetrics, fit: u64) -> Self {
         LayoutKey {
             r,
             cm: *cm,
@@ -196,10 +344,11 @@ impl LayoutKey {
             left: sv.left,
             groups: sv.groups.clone(),
             columns: sv.columns.clone(),
+            fit,
         }
     }
 
-    fn matches(&self, sv: &ShellView, r: Rect, cm: &ControlMetrics) -> bool {
+    fn matches(&self, sv: &ShellView, r: Rect, cm: &ControlMetrics, fit: u64) -> bool {
         self.r == r
             && self.cm == *cm
             && self.mode == sv.mode
@@ -208,19 +357,48 @@ impl LayoutKey {
             && self.left == sv.left
             && self.groups == sv.groups
             && self.columns == sv.columns
+            && self.fit == fit
     }
 }
 
 impl LayoutCache {
+    /// Takes `text`'s face at `px` for List's names, measuring each once per face and size.
+    /// A host calls it before each [`LayoutCache::get`] it has a renderer for.
+    pub fn measure(&self, sv: &ShellView, text: &TextRenderer, px: u32) {
+        if sv.mode != Mode::List {
+            return;
+        }
+        let mut fit = self.fit.borrow_mut();
+        let face = Some((text.face_stamp(), px));
+        if fit.face != face {
+            *fit = Fit {
+                face,
+                measurer: Some(Measurer(Rc::new(text.shared_copy()))),
+                serial: fit.serial,
+                ..Fit::default()
+            };
+        }
+        fit.line_up(sv);
+    }
+
+    /// `sv`'s layout in `r`, List's columns fitted to the face the last
+    /// [`LayoutCache::measure`] gave, or [`COL_W`] wide before any.
     pub fn get(&self, sv: &ShellView, r: Rect, cm: &ControlMetrics) -> Rc<Layout> {
-        let mut slot = self.0.borrow_mut();
+        if sv.mode == Mode::List {
+            self.fit.borrow_mut().line_up(sv);
+        }
+        let fit = self.fit.borrow();
+        let fitted = sv.mode == Mode::List && fit.lines_up(sv);
+        let serial = if fitted { fit.serial } else { 0 };
+        let mut slot = self.last.borrow_mut();
         if let Some((key, lay)) = slot.as_ref()
-            && key.matches(sv, r, cm)
+            && key.matches(sv, r, cm, serial)
         {
             return Rc::clone(lay);
         }
-        let lay = Rc::new(layout(sv, r, cm));
-        *slot = Some((LayoutKey::of(sv, r, cm), Rc::clone(&lay)));
+        let widest = |rows| fit.widest(rows);
+        let lay = Rc::new(layout_in(sv, r, cm, fitted.then_some(&widest as Widest)));
+        *slot = Some((LayoutKey::of(sv, r, cm, serial), Rc::clone(&lay)));
         lay
     }
 }

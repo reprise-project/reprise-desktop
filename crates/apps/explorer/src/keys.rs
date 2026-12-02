@@ -532,7 +532,6 @@ mod tests {
     use super::*;
     use crate::place::Place;
     use crate::tests::test_ctx;
-    use reprisekit::controls::shellview;
 
     fn key(sym: u32, utf8: Option<&str>, ctrl: bool, shift: bool, alt: bool) -> KeyInput {
         KeyInput {
@@ -857,7 +856,7 @@ mod tests {
         ex.sv.selection.set_only(Some(1));
 
         let lay = ex.layout(&ctx);
-        let sl = shellview::layout(&ex.sv, lay.view, &ctx.theme.controls());
+        let sl = ex.view_layout(lay.view, &ctx);
         let cell = sl.cells[1];
         ex.key_inner(
             key(reprisekit::textedit::keysym::F10, None, false, true, false),

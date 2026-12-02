@@ -134,7 +134,7 @@ impl FileDlg {
             });
             sv.mode = Mode::Details;
         }
-        sv.entries = entries;
+        sv.set_entries(entries);
         shellview::sort(sv);
         sv.selection.set_only(None);
         sv.edit = None;
@@ -183,7 +183,7 @@ impl FileDlg {
         };
         let sv = &mut self.shell;
         sv.mode = mode;
-        sv.entries = self.chrome.unsearched.take().unwrap_or_default();
+        sv.set_entries(self.chrome.unsearched.take().unwrap_or_default());
         (sv.columns, sv.fields, sv.sort) = (b.columns, b.fields, b.sort);
         shellview::sort(sv);
         true

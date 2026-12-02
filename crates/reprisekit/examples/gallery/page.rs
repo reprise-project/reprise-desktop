@@ -832,7 +832,9 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let col = (i % 2) as i32;
         let row = (i / 2) as i32;
         let sv_r = Rect::new(10 + col * 440, 1650 + row * 180, 420, 170);
-        let sv_lay = shellview::layout(&sv, sv_r, &theme.look.controls_at_100());
+        let fit = shellview::LayoutCache::default();
+        fit.measure(&sv, text, px);
+        let sv_lay = fit.get(&sv, sv_r, &theme.look.controls_at_100());
         shellview::draw(
             &mut c,
             text,
