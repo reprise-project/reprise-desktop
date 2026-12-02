@@ -416,8 +416,14 @@ pub fn show_login(
     follow_login(page);
 }
 
-/// Grey the remote login controls unless the box is ticked.
+/// Grey the remote login controls unless the box is ticked, and Show users while the Classic
+/// login screen, which always asks for a typed name, is picked.
 pub fn follow_login(page: &mut Form) {
+    let classic = page
+        .combo_selected(LOGIN_INTERFACE)
+        .and_then(|row| INTERFACES.get(row))
+        .is_some_and(|i| i.0 == Some(Interface::Classic));
+    page.set_enabled(LOGIN_SHOW_USERS, !classic);
     let on = page.checked(LOGIN_REMOTE) == Some(true);
     for id in REMOTE_CONTROLS {
         page.set_enabled(id, on);
