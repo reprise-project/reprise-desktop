@@ -120,7 +120,7 @@ impl CompositorHandler for State {
             crate::capture::window_committed(self, w, !commit.shows_nothing_new(), applied);
             // A prompt program can open a queued request in the window the last one had.
             if !commit.shows_nothing_new() && self.prompt_window(w) {
-                crate::wake::prompt_window_changed(self, w);
+                crate::wake::prompt_window_changed(self, w, crate::wake::Change::Drew);
             }
         }
         crate::layer::commit(self, surface);

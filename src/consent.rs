@@ -33,14 +33,27 @@ impl State {
     }
 
     /// Whether the press or key routed to `route` (the client with the keyboard when
-    /// `Client`) is for a prompt that waits for the picture after a wake.
+    /// `Client`) is for a prompt that waits for the picture after a wake, or that only outputs
+    /// a client keeps switched off show.
     fn prompt_awaits_picture(&mut self, route: &KeyRoute) -> bool {
-        crate::wake::awaits_picture(self)
-            && match route {
-                KeyRoute::Client => self.focused.is_some_and(|w| self.prompt_window(w)),
-                KeyRoute::Dialog => self.consent_dialog_mut().is_some(),
-                _ => false,
+        let waits = crate::wake::awaits_picture(self);
+        match route {
+            KeyRoute::Client => self.focused.is_some_and(|w| {
+                self.prompt_window(w) && (waits || crate::wake::window_unseen(self, w))
+            }),
+            KeyRoute::Dialog => {
+                self.consent_dialog_mut().is_some()
+                    && (waits || crate::wake::unseen(self, &self.keyboard_dialog_outputs()))
             }
+            _ => false,
+        }
+    }
+
+    /// The outputs showing the dialog with the keyboard.
+    fn keyboard_dialog_outputs(&self) -> Vec<smithay::output::Output> {
+        let holder = self.active_dialog_id();
+        let tree = (self.dialogs.views.iter()).find(|v| Some(v.id) == holder);
+        tree.map_or_else(Vec::new, |v| self.scene.outputs_of(v.tree))
     }
 
     /// The arm of the keyring prompt a grant focused, while it holds the keyboard.
@@ -119,7 +132,10 @@ impl State {
             Hit::Surface {
                 window: Some(w), ..
             } => {
-                self.app_input() && consent(w) || keyring_shut(w) || waits && self.prompt_window(w)
+                let unseen = || waits || crate::wake::window_unseen(self, w);
+                self.app_input() && consent(w)
+                    || keyring_shut(w)
+                    || self.prompt_window(w) && unseen()
             }
             Hit::Frame { window: w, .. } => self.app_input() && consent(w),
             Hit::Dialog { index, .. } => {
@@ -129,8 +145,16 @@ impl State {
                     .filter(|f| f.is_consent());
                 // A press that gives the prompt the keyboard is a focus gain, refused as one.
                 let gains = view.map(|v| v.id) != self.active_dialog_id();
+                let unseen = || {
+                    let outputs = view.map_or_else(Vec::new, |v| self.scene.outputs_of(v.tree));
+                    crate::wake::unseen(self, &outputs)
+                };
                 form.is_some_and(|f| {
-                    self.app_input() || gains || waits || !f.consent_press(Instant::now())
+                    self.app_input()
+                        || gains
+                        || waits
+                        || unseen()
+                        || !f.consent_press(Instant::now())
                 })
             }
             _ => false,
@@ -245,11 +269,14 @@ impl State {
         crate::wake::keyboard_moved(self);
         if let Some(f) = self.consent_dialog_mut() {
             f.consent_focused(Instant::now());
-            let tree = (self.dialogs.views.iter())
-                .find(|v| Some(v.id) == holder)
-                .map(|v| v.tree);
-            let outputs = tree.map_or_else(Vec::new, |t| self.scene.outputs_of(t));
-            crate::wake::prompt_changed(self, outputs);
+            if crate::wake::unseen(self, &self.keyboard_dialog_outputs())
+                && let Some(o) = crate::wake::lit_output(self)
+                && let Some(i) = holder.and_then(|id| self.dialog_index(id))
+            {
+                self.move_dialog_to_output(i, o);
+            }
+            let outputs = self.keyboard_dialog_outputs();
+            crate::wake::prompt_changed(self, outputs, crate::wake::Change::Keyboard);
         }
     }
 }
@@ -884,6 +911,47 @@ pub(crate) mod tests {
         }
         h.roundtrip(&mut p);
         assert_eq!(p.side.keys, [(KEY_A, true), (KEY_A, false)]);
+    }
+
+    #[test]
+    fn an_on_screen_keyboards_key_reaches_a_consent_prompt_while_the_input_method_keeps_an_apps_key()
+     {
+        let mut h = Harness::new();
+        let _ime = under_input_method(&mut h);
+        app_key(&mut h, true);
+        app_key(&mut h, false);
+        let mut p = consent_prompt(&mut h);
+        let mut osk = h.connect();
+        let vk = osk.virtual_keyboard();
+        h.roundtrip(&mut osk);
+        echo(&mut h, &mut osk, vk, &[true, false]);
+        h.roundtrip(&mut p);
+        assert_eq!(p.side.keys, [(KEY_A, true), (KEY_A, false)]);
+    }
+
+    /// The app lets go after the grab ended, and the input method's keys arrive before the
+    /// record is next pruned. Its first press may be the echo of the app's key.
+    #[test]
+    fn an_apps_key_let_go_after_the_input_methods_grab_ended_stays_the_apps_once() {
+        let mut h = Harness::new();
+        let (mut ime, vk) = under_input_method(&mut h);
+        app_key(&mut h, true);
+        h.key(KEY_ENTER, true);
+        h.key(KEY_ENTER, false);
+        ime.release_grab(0);
+        h.roundtrip(&mut ime);
+        let mut p = consent_prompt(&mut h);
+        app_key(&mut h, false);
+        for down in [true, false, true, false] {
+            ime.vk_key(vk, KEY_A, down);
+        }
+        h.roundtrip(&mut ime);
+        h.roundtrip(&mut p);
+        assert_eq!(
+            p.side.keys,
+            [(KEY_A, false), (KEY_A, true), (KEY_A, false)],
+            "the app's own release, then the input method's second key"
+        );
     }
 
     /// An input method echoes a key the prompt's arm refuses and swallows the echo's release;

@@ -512,6 +512,7 @@ impl State {
             win.over_dialog = over_dialog;
         }
         self.refresh_prompt(w);
+        crate::wake::show_prompt(self, w);
         self.restack();
         let mut activated = self.win(w).is_some_and(|x| x.activate_on_map);
         let locked = self.desktop_locked();

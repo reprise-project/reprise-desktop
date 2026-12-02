@@ -618,8 +618,10 @@ impl State {
                 }
             }
             self.flush_motion();
+            // Smithay reports no focus change to nothing.
             if surface.is_none() {
                 self.keyboard_turn.left();
+                crate::wake::entered(self, None);
             }
             keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
         }

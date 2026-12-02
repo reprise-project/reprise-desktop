@@ -575,6 +575,24 @@ impl State {
         }
     }
 
+    /// Move dialog `index` to the middle of output `to`'s usable area.
+    pub(crate) fn move_dialog_to_output(&mut self, index: usize, to: Output) {
+        let Some(v) = self.dialogs.views.get_mut(index) else {
+            return;
+        };
+        v.output = to;
+        self.refit_dialog(index);
+        let v = &self.dialogs.views[index];
+        let area = self.usable_area(Some(&v.output));
+        let (w, h) = v.layout.size;
+        self.move_dialog(
+            index,
+            area.x + (area.width - w) / 2,
+            area.y + (area.height - h) / 2,
+        );
+        self.redraw_dialog(index);
+    }
+
     /// Move each dialog whose output left the layout onto the pointer's output, or the first, so
     /// a question or a job's progress stays up. A Welcome panel, frozen over the output it left,
     /// closes, as does every dialog once no output is left.
