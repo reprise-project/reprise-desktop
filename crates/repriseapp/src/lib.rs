@@ -131,7 +131,7 @@ pub use clipboard::{
     fake_clipboard_image, fake_clipboard_text,
 };
 pub use ctx::{Ctx, Poster, Waker};
-pub use deliver::TICK_MS;
+pub use deliver::{TICK_MS, fake_focus_cues, focus_cues};
 pub use dnd::{Accept, Actions, DragAction, DragOut, DropKind, Dropped, Offered, Staged, Uri};
 pub use event::{BTN_LEFT, BTN_RIGHT, Event, FinePoint, KeyInput, Mods, PointerInput};
 pub use fielddrop::{DropForm, FileDrop};

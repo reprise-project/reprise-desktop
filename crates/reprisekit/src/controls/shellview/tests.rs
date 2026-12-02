@@ -2337,6 +2337,47 @@ fn a_view_entered_with_nothing_focused_steps_from_its_first_entry() {
     }
 }
 
+/// Before the focus rectangle shows, the first plain arrow selects the unselected focus rather
+/// than leaving it; Shift still ranges from it.
+#[test]
+fn the_first_arrow_on_a_focus_not_yet_drawn_selects_it() {
+    for mode in [Mode::List, Mode::Details, Mode::Icons, Mode::Tiles] {
+        let mut sv = sample(mode, false);
+        sv.selection = Default::default();
+        sv.selection.enter(sv.entries.len());
+        sv.focus_ring = false;
+        let lay = layout(&sv, Rect::new(0, 0, 520, 260), &ControlMetrics::CLASSIC);
+        let dir = match mode {
+            Mode::List | Mode::Details => IconMove::Down,
+            _ => IconMove::Right,
+        };
+        let shift = Mods {
+            ctrl: false,
+            shift: true,
+        };
+        let mut wide = sv.clone();
+        step(&mut wide, dir, &lay, shift);
+        assert_eq!(
+            wide.selection.len(),
+            2,
+            "{mode:?}: Shift takes the first along"
+        );
+        assert!(step(&mut sv, dir, &lay, Mods::default()), "{mode:?}");
+        assert_eq!(
+            sv.selection.picked(),
+            Some(0),
+            "{mode:?}: the first, selected"
+        );
+        assert!(sv.focus_ring, "{mode:?}: its rectangle shows");
+        step(&mut sv, dir, &lay, Mods::default());
+        assert_eq!(
+            sv.selection.picked(),
+            Some(1),
+            "{mode:?}: the next arrow moves on"
+        );
+    }
+}
+
 /// With nothing picked, a view whose focus rectangle shows draws it on its focused first entry,
 /// and only there, in every look and mode at scale 1 and 2.
 #[test]

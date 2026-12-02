@@ -518,7 +518,8 @@ pub struct Explorer {
     key_wait: Option<PathBuf>,
     /// The last input was a key, not a pointer press: a dialog opened now shows keyboard cues from the start.
     keyed: bool,
-    /// A key came since the window opened: its focus rectangles show ([`reprisekit::cues`]).
+    /// The main window opened from the keyboard or a key came since: its focus rectangles show
+    /// ([`reprisekit::cues`]).
     focus_cue: bool,
     /// The held splitter's grab: the press's x less the bar's right edge.
     dragging: Option<i32>,
@@ -3085,6 +3086,7 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         Event::Pointer(PointerInput::Press { .. }) => ex.keyed = false,
         _ => {}
     }
+    ex.focus_cue |= win == MAIN && repriseapp::focus_cues();
     // An Alt held when a child window came up is released over there; that
     // release must not come back as a menu-bar activation.
     if win != MAIN {

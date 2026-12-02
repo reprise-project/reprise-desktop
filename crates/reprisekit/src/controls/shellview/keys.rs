@@ -7,7 +7,22 @@ use crate::selection::Mods;
 /// Move the focus by `dir` (`iconview::move_selection`'s rule: the nearest
 /// cell in a 90-degree cone), let `mods` decide the selection, then scroll it
 /// into view; `true` when the focus or the selection moved. Details uses `details_step`.
+/// A plain arrow on a focus whose box was not drawn yet, with nothing selected, selects it
+/// instead of leaving an entry the user could not see had the focus.
 pub fn step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool {
+    let arrow = !matches!(dir, IconMove::Home | IconMove::End);
+    if arrow
+        && !mods.shift
+        && !mods.ctrl
+        && !sv.focus_ring
+        && sv.selection.set.is_empty()
+        && let Some(focus) = sv.selection.focus
+    {
+        sv.selection.move_focus(focus, Mods::default());
+        sv.focus_ring = true;
+        ensure_visible(sv, focus, lay);
+        return true;
+    }
     if matches!(sv.mode, Mode::Details) {
         return details_step(sv, dir, lay, mods);
     }
