@@ -750,7 +750,7 @@ pub(crate) mod tests {
         );
         let px = reprisekit::icon::ICON_SIZE;
         let icon = crate::tray::item_icon(&mut h.state, &item, px);
-        assert!(icon.is_some_and(|c| red(&c)), "the stand-in landed");
+        assert!(icon.is_some_and(|c| red(&c.icon)), "the stand-in landed");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

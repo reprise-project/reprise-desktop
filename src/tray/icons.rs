@@ -8,7 +8,7 @@ use crate::mutex::lock;
 use crate::raster::Canvas;
 use reprisefs::confined::Confined;
 use reprisekit::controls::shellview;
-use reprisekit::icon::{IconSource, premultiply};
+use reprisekit::icon::{IconSource, TrayIcon, premultiply};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -273,8 +273,8 @@ pub fn sync_icon_sizes(state: &mut State) {
 }
 
 /// `item`'s icon at `px`: its attention icon while it needs attention and has one, else its own,
-/// with its overlay drawn over the bottom-right quarter. None when it has no icon.
-pub fn item_canvas(item: &TrayItem, px: i32) -> Option<Canvas> {
+/// with its overlay at half the size as the badge. None when it has no icon.
+pub fn item_canvas(item: &TrayItem, px: i32) -> Option<TrayIcon> {
     let attention = &item.attention;
     let wants =
         item.needs_attention && !(attention.pixmaps.is_empty() && attention.named.is_empty());
@@ -283,29 +283,26 @@ pub fn item_canvas(item: &TrayItem, px: i32) -> Option<Canvas> {
     } else {
         (&item.pixmaps, &item.named)
     };
-    let mut icon = closest(pixmaps, px).or_else(|| closest(named, px))?;
+    let icon = closest(pixmaps, px).or_else(|| closest(named, px))?;
     let side = px / 2;
-    let overlay = (side > 0)
+    let badge = (side > 0)
         .then(|| {
             closest(&item.overlay.pixmaps, side).or_else(|| closest(&item.overlay.named, side))
         })
         .flatten();
-    if let Some(o) = overlay {
-        let (w, h) = (icon.width as i32, icon.height as i32);
-        icon.blit_over(w - o.width as i32, h - o.height as i32, &o);
-    }
-    Some(icon)
+    Some(TrayIcon { icon, badge })
 }
 
-pub fn item_icon(state: &mut State, item: &TrayItem, px: i32) -> Option<Arc<Canvas>> {
+pub fn item_icon(state: &mut State, item: &TrayItem, px: i32) -> Option<Arc<TrayIcon>> {
     let key = (item.id.clone(), px, item.needs_attention);
     if let Some(c) = state.tray.as_ref().and_then(|t| t.icon_cache.get(&key)) {
         return c.clone();
     }
     let waits = state.icons.waits();
-    let found = item_canvas(item, px)
-        .map(Arc::new)
-        .or_else(|| crate::icon::unread(&mut state.icons, crate::icon::STAND_IN, px));
+    let found = item_canvas(item, px).map(Arc::new).or_else(|| {
+        let stand_in = crate::icon::unread(&mut state.icons, crate::icon::STAND_IN, px)?;
+        Some(Arc::unwrap_or_clone(stand_in).into())
+    });
     // A stand-in still decoding is asked for again when the bar draws once it lands.
     let settled = state.icons.waits() == waits;
     if let Some(t) = state.tray.as_mut().filter(|_| settled) {
@@ -314,7 +311,7 @@ pub fn item_icon(state: &mut State, item: &TrayItem, px: i32) -> Option<Arc<Canv
     found
 }
 
-pub fn bar_icons(state: &mut State, px: i32, revealed: usize) -> Vec<Option<Arc<Canvas>>> {
+pub fn bar_icons(state: &mut State, px: i32, revealed: usize) -> Vec<Option<Arc<TrayIcon>>> {
     let open: Vec<TrayItem> = state.tray.as_ref().map_or_else(Vec::new, |t| {
         let from = t.hidden.len().saturating_sub(revealed);
         t.hidden[from..].to_vec()
@@ -328,7 +325,7 @@ pub fn bar_icons(state: &mut State, px: i32, revealed: usize) -> Vec<Option<Arc<
         builtin::shown(state).into_iter().partition(|b| b.leads());
     let own =
         |state: &mut State, b| builtin::icon(state, b, px).map(|c| kept_builtin(state, b, px, c));
-    let mut icons: Vec<Option<Arc<Canvas>>> =
+    let mut icons: Vec<Option<Arc<TrayIcon>>> =
         open.iter().map(|it| item_icon(state, it, px)).collect();
     icons.extend(lead.into_iter().map(|b| own(state, b)));
     icons.extend(items.iter().map(|it| item_icon(state, it, px)));
@@ -337,16 +334,16 @@ pub fn bar_icons(state: &mut State, px: i32, revealed: usize) -> Vec<Option<Arc<
 }
 
 /// `c`, drawn for cell `b` at `px`, as the picture last drawn for it when the pixels are the same.
-fn kept_builtin(state: &mut State, b: builtin::Builtin, px: i32, c: Canvas) -> Arc<Canvas> {
+fn kept_builtin(state: &mut State, b: builtin::Builtin, px: i32, c: Canvas) -> Arc<TrayIcon> {
     let kept = &mut state.bar_shared.builtin_icons;
     match kept.iter_mut().find(|(k, n, _)| *k == b && *n == px) {
-        Some((_, _, was)) if **was == c => was.clone(),
+        Some((_, _, was)) if was.icon == c => was.clone(),
         Some((_, _, was)) => {
-            *was = Arc::new(c);
+            *was = c.into();
             was.clone()
         }
         None => {
-            let c = Arc::new(c);
+            let c: Arc<TrayIcon> = c.into();
             kept.push((b, px, c.clone()));
             c
         }

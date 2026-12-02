@@ -488,7 +488,7 @@ fn solid(side: i32, argb: u32) -> Vec<u8> {
 }
 
 #[test]
-fn a_needs_attention_item_shows_its_attention_icon_with_the_overlay_in_the_corner() {
+fn a_needs_attention_item_shows_its_attention_icon_with_the_overlay_as_its_badge() {
     let drawn = [16];
     let (red, green, blue) = (
         solid(16, 0xFFFF_0000),
@@ -502,7 +502,8 @@ fn a_needs_attention_item_shows_its_attention_icon_with_the_overlay_in_the_corne
         ..Default::default()
     };
     item.attention.pixmaps = set(&green);
-    let at = |item: &TrayItem, x, y| crate::tray::icons::item_canvas(item, 16).unwrap().get(x, y);
+    let shown = |item: &TrayItem| crate::tray::icons::item_canvas(item, 16).unwrap();
+    let at = |item: &TrayItem, x, y| shown(item).icon.get(x, y);
     assert_eq!(at(&item, 2, 2), 0xFFFF_0000, "Active shows its own icon");
     item.needs_attention = true;
     assert_eq!(
@@ -513,14 +514,17 @@ fn a_needs_attention_item_shows_its_attention_icon_with_the_overlay_in_the_corne
     item.attention = Default::default();
     assert_eq!(at(&item, 2, 2), 0xFFFF_0000, "with none it keeps its own");
 
+    assert_eq!(shown(&item).badge, None);
     item.overlay.pixmaps = set(&blue);
+    let tray = shown(&item);
     assert_eq!(
-        at(&item, 12, 12),
-        0xFF00_00FF,
-        "the overlay covers the bottom-right quarter"
+        tray.icon.get(12, 12),
+        0xFFFF_0000,
+        "the icon stays as it is"
     );
-    assert_eq!(at(&item, 7, 7), 0xFFFF_0000, "and nothing else");
-    assert_eq!(at(&item, 12, 2), 0xFFFF_0000);
+    let badge = tray.badge.expect("the overlay is the badge");
+    assert_eq!((badge.width, badge.height), (8, 8), "a quarter of the icon");
+    assert_eq!(badge.get(4, 4), 0xFF00_00FF);
 }
 
 #[test]

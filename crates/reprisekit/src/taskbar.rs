@@ -1,6 +1,6 @@
 //! Taskbar model, layout, hit test and access part; each interface paints it in its own module.
 
-use crate::icon::ICON_SIZE;
+use crate::icon::{ICON_SIZE, TrayIcon};
 use crate::raster::{Canvas, Rect};
 use crate::theme::{Color, Metrics};
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ pub use attention::{Attention, FLASH_HALF};
 pub use badge::BadgeArt;
 pub use draw::{
     draw_bar_icon, draw_chevron, draw_clock_lines, draw_more, draw_tray_arrow,
-    draw_tray_arrow_side, quick_icon_origin,
+    draw_tray_arrow_side, draw_tray_icon, quick_icon_origin,
 };
 pub use hit::slot_at;
 pub use layout::{QUICK_W, RESIZE_W, TASK_GAP, reveal_width, revealed};
@@ -207,7 +207,7 @@ pub struct TaskbarState {
     pub more: PopupCell,
     pub chevron: PopupCell,
     pub tasks: Vec<TaskEntry>,
-    pub tray_icons: Vec<Option<Arc<Canvas>>>,
+    pub tray_icons: Vec<Option<Arc<TrayIcon>>>,
     pub clock: String,
     /// The network meter's download and upload readings; None draws the meter empty.
     pub meter: Option<[String; 2]>,
@@ -228,7 +228,7 @@ impl TaskbarState {
     /// again takes the buttons and » cell it moves. Any other layout change takes the whole bar
     /// and Start. Icons count as equal only when shared.
     pub fn damage(&self, other: &Self, from: &TaskbarLayout, to: &TaskbarLayout) -> StateDamage {
-        fn icon(a: &Option<Arc<Canvas>>, b: &Option<Arc<Canvas>>) -> bool {
+        fn icon<T>(a: &Option<Arc<T>>, b: &Option<Arc<T>>) -> bool {
             match (a, b) {
                 (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                 (None, None) => true,

@@ -60,6 +60,44 @@ pub enum Icon {
     /// One picture drawn at several square sizes: the host takes the one that fits its icon at
     /// the output's scale.
     Pixmaps(Pixmaps),
+    /// An icon and its badge, served as the overlay so the host draws it on after inking a
+    /// glyph icon.
+    Badged(Box<Icon>, Pixmaps),
+}
+
+impl Icon {
+    /// `IconName`, empty for a picture.
+    fn name(&self) -> String {
+        match self {
+            Icon::Name(n) => n.clone(),
+            Icon::Pixmap { .. } | Icon::Pixmaps(_) => String::new(),
+            Icon::Badged(icon, _) => icon.name(),
+        }
+    }
+
+    /// `IconPixmap`, empty for a name.
+    fn pixmaps(&self) -> Vec<(i32, i32, Vec<u8>)> {
+        match self {
+            Icon::Name(_) => Vec::new(),
+            Icon::Pixmap { size, argb } => vec![(*size, *size, argb.clone())],
+            Icon::Pixmaps(all) => square(all),
+            Icon::Badged(icon, _) => icon.pixmaps(),
+        }
+    }
+
+    /// `OverlayIconPixmap`.
+    fn badge(&self) -> Vec<(i32, i32, Vec<u8>)> {
+        match self {
+            Icon::Badged(_, badge) => square(badge),
+            _ => Vec::new(),
+        }
+    }
+}
+
+fn square(all: &Pixmaps) -> Vec<(i32, i32, Vec<u8>)> {
+    all.iter()
+        .map(|(size, argb)| (*size, *size, argb.clone()))
+        .collect()
 }
 
 /// Square ARGB32 pixmaps (big-endian per pixel), each with its side.
@@ -577,21 +615,22 @@ impl Item {
 
     #[zbus(property)]
     fn icon_name(&self) -> String {
-        self.0.with(|s| match &s.shown.icon {
-            Icon::Name(n) => n.clone(),
-            Icon::Pixmap { .. } | Icon::Pixmaps(_) => String::new(),
-        })
+        self.0.with(|s| s.shown.icon.name())
     }
 
     #[zbus(property)]
     fn icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
-        self.0.with(|s| match &s.shown.icon {
-            Icon::Name(_) => Vec::new(),
-            Icon::Pixmap { size, argb } => vec![(*size, *size, argb.clone())],
-            Icon::Pixmaps(all) => (all.iter())
-                .map(|(size, argb)| (*size, *size, argb.clone()))
-                .collect(),
-        })
+        self.0.with(|s| s.shown.icon.pixmaps())
+    }
+
+    #[zbus(property)]
+    fn overlay_icon_name(&self) -> String {
+        String::new()
+    }
+
+    #[zbus(property)]
+    fn overlay_icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
+        self.0.with(|s| s.shown.icon.badge())
     }
 
     #[zbus(property)]
@@ -616,6 +655,9 @@ impl Item {
 
     #[zbus(signal)]
     async fn new_icon(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn new_overlay_icon(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     #[zbus(signal)]
     async fn new_title(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
@@ -767,6 +809,7 @@ async fn publish(conn: &Connection, state: &Arc<Mutex<State>>) {
     if let Ok(item) = conn.object_server().interface::<_, Item>(ITEM_PATH).await {
         let e = item.signal_emitter();
         let _ = Item::new_icon(e).await;
+        let _ = Item::new_overlay_icon(e).await;
         let _ = Item::new_tool_tip(e).await;
         let _ = Item::new_status(e, if active { "Active" } else { "Passive" }).await;
     }
@@ -1189,6 +1232,21 @@ mod tests {
         Open,
         Item(usize),
         Exit,
+    }
+
+    #[test]
+    fn a_badged_icon_serves_its_badge_as_the_overlay() {
+        let badge = vec![(8, vec![1; 256]), (16, vec![2; 1024])];
+        let named = Icon::Badged(Box::new(Icon::Name("speaker".into())), badge.clone());
+        assert_eq!(named.name(), "speaker");
+        assert!(named.pixmaps().is_empty());
+        let sizes: Vec<_> = named.badge().iter().map(|(w, h, _)| (*w, *h)).collect();
+        assert_eq!(sizes, [(8, 8), (16, 16)]);
+        let drawn = Icon::Pixmap {
+            size: 16,
+            argb: vec![3; 1024],
+        };
+        assert!(drawn.badge().is_empty(), "a plain icon has no overlay");
     }
 
     fn menu(items: usize) -> Rows<Row> {

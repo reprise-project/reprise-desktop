@@ -33,7 +33,7 @@ use menu::{menu_open_for, open_layout};
 use place::{Change, Order, merge_item};
 
 use crate::compositor::State;
-use crate::raster::{Canvas, Rect};
+use crate::raster::Rect;
 use reprisekit::icon::IconSource;
 use reprisescene::TreeId;
 use smithay::output::Output;
@@ -480,7 +480,7 @@ pub struct Tray {
     wheel: Option<(usize, bool, reprisekit::pointer::WheelCarry)>,
     /// `item_icon`'s answers by (item id, px, needs attention), dropped when an item's icons
     /// change: a redraw must not rescale every pixmap.
-    icon_cache: HashMap<(String, i32, bool), Option<Arc<Canvas>>>,
+    icon_cache: HashMap<(String, i32, bool), Option<Arc<reprisekit::icon::TrayIcon>>>,
     /// The [`icons::icon_sizes`] the D-Bus thread decodes item icons at.
     icon_sizes: Vec<i32>,
     /// The desktop's lock as last sent, `None` before the first.

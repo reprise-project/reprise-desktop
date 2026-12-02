@@ -32,6 +32,11 @@ pub fn draw(b: Badge) -> Canvas {
     icon_of(b).canvas()
 }
 
+/// `b` on its own at `dpx` device px.
+pub fn sized(b: Badge, dpx: i32) -> Canvas {
+    icons::sized(&[icon_of(b)], dpx)
+}
+
 /// A copy of `icon` with `badges` over its bottom corners: the default
 /// check at the left, a state badge at the right.
 pub fn apply(icon: &Canvas, badges: &[Badge]) -> Canvas {
@@ -69,7 +74,7 @@ pub fn over_ink(icon: &Canvas, b: Badge) -> Canvas {
     let side = SIZE * s * ((width / s + 16) / 32).max(1);
     let mut c = icon.clone();
     c.in_device_px(|c| {
-        let badge = icons::sized(&[icon_of(b)], side as i32);
+        let badge = sized(b, side as i32);
         c.blit_over(
             right as i32 - side as i32,
             bottom as i32 - side as i32,

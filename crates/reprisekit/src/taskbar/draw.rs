@@ -1,4 +1,5 @@
 use super::ClockLines;
+use crate::icon::TrayIcon;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
@@ -102,5 +103,15 @@ pub fn draw_bar_icon(canvas: &mut Canvas, x: i32, y: i32, icon: &Canvas, ink: Co
         canvas.blit_canvas(x, y, &crate::icon::inked(icon, ink));
     } else {
         canvas.blit_canvas(x, y, icon);
+    }
+}
+
+/// Tray icon `tray` at (x, y) as [`draw_bar_icon`] draws its icon, then its badge as it is over
+/// the icon's bottom right.
+pub fn draw_tray_icon(canvas: &mut Canvas, x: i32, y: i32, tray: &TrayIcon, ink: Color) {
+    draw_bar_icon(canvas, x, y, &tray.icon, ink);
+    if let Some(b) = &tray.badge {
+        let (w, h) = (tray.icon.width as i32, tray.icon.height as i32);
+        canvas.blit_canvas(x + w - b.width as i32, y + h - b.height as i32, b);
     }
 }

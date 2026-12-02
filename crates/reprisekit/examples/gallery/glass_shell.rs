@@ -233,12 +233,12 @@ pub fn render_glass_frames() -> Canvas {
         let mut bar = Canvas::new(800, 40);
         look::draw_taskbar(&mut bar, &glass_theme, &text, &start_text, &layout, &state);
         c.blit_over(15, 890, &bar);
-        let icons: Vec<Option<Canvas>> = (0..6)
+        let icons: Vec<_> = (0..6)
             .map(|i| {
                 Some(if i % 2 == 0 {
-                    indicator::draw_record(16)
+                    indicator::draw_record(16).into()
                 } else {
-                    indicator::draw_microphone(16)
+                    indicator::draw_microphone(16).into()
                 })
             })
             .collect();
