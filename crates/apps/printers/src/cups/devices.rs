@@ -84,6 +84,8 @@ const EXCLUDED_SCHEMES: [&str; 3] = ["cups-brf", "beh", "fax"];
 /// "ipp", "lpd") are left out; the wizard asks for an address instead.
 /// CUPS-Get-Devices is an admin operation: when cupsd says no, cups-pk-helper
 /// and its password prompt are asked only with `prompt`, else it is [`Error::Denied`].
+/// Without cups-pk-helper the refusal is [`Error::NeedsHelper`] either way: the account
+/// cannot change printers at all.
 pub fn devices(c: &Client, secs: i32, prompt: bool) -> Result<Vec<Device>> {
     let req = Request::new(CUPS_GET_DEVICES)
         .op_attr("timeout", Value::Int(secs))
@@ -108,15 +110,15 @@ pub(super) fn devices_after(
 ) -> Result<Vec<Device>> {
     let found = match peer {
         Ok(found) => found,
+        Err(Error::Denied) if !c.helper.installed() => return Err(Error::NeedsHelper),
         Err(Error::Denied) if !prompt => return Err(Error::Denied),
-        Err(Error::Denied) if c.helper.installed() => {
+        Err(Error::Denied) => {
             let found = c.helper.devices(secs, &EXCLUDED_SCHEMES)?;
             pkhelper::devices_from(&found)
                 .iter()
                 .map(|d| Device::from_attrs(|k| d.get(k).cloned().unwrap_or_default()))
                 .collect()
         }
-        Err(Error::Denied) => return Err(Error::NeedsHelper),
         Err(e) => return Err(e),
     };
     Ok(tidy(found))

@@ -152,6 +152,8 @@ wizard-test-page = Print a &test page
 wizard-name-title = Name your printer
 wizard-name-subtitle = Programs show this name when you print.
 wizard-adding = Adding the printer...
+wizard-denied-title = Ask an administrator
+wizard-denied-subtitle = Only an administrator can add a printer to this computer.
 
 ## CUPS errors
 cups-not-running = The printing service (CUPS) is not running.
