@@ -88,7 +88,7 @@ pub fn setup(state: &mut State, g: Greeting) {
     if g.notice == Some(Notice::SessionEndedEarly) {
         model.info(logon::text::session_ended_early());
     }
-    if g.notice == Some(Notice::SwitchUser) && g.show_users {
+    if g.notice == Some(Notice::SwitchUser) {
         model.pick_user();
     }
     state.greeter.login = Some(Greeter {
@@ -123,7 +123,7 @@ pub fn reply(state: &mut State, reply: GreeterReply) {
 }
 
 /// A later Greeting, in place: the tiles' notes and the notice catch up with the sessions, and
-/// Switch User's opens on the tiles.
+/// Switch User's opens on the tiles or an empty name.
 fn catch_up(g: &mut Greeter, fresh: &Greeting) -> Option<LogonAction> {
     for u in &mut g.view.model.users {
         let note = fresh
@@ -135,7 +135,7 @@ fn catch_up(g: &mut Greeter, fresh: &Greeting) -> Option<LogonAction> {
     }
     match fresh.notice {
         Some(Notice::SessionEndedEarly) => g.view.model.info(logon::text::session_ended_early()),
-        Some(Notice::SwitchUser) if fresh.show_users => return g.view.model.pick_user(),
+        Some(Notice::SwitchUser) => return g.view.model.pick_user(),
         _ => {}
     }
     None

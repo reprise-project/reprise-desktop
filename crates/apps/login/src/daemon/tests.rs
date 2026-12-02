@@ -652,6 +652,26 @@ fn switch_user_brings_a_login_screen_that_opens_on_the_users() {
 }
 
 #[test]
+fn the_greeting_names_no_last_user_while_their_session_runs() {
+    let anna = Remembered {
+        last_user: Some("anna".into()),
+        last_interface: None,
+        last_outputs: Vec::new(),
+    };
+    let mut run = Run::anna_switched(anna);
+    assert_eq!(run.greeting().last_user, None, "anna switched away");
+    run.on(Input::SessionRemoved {
+        id: "c1".into(),
+        seat_active: None,
+    });
+    assert_eq!(
+        run.greeting().last_user.as_deref(),
+        Some("anna"),
+        "anna logged off"
+    );
+}
+
+#[test]
 fn a_session_logind_reports_locked_is_noted_locked() {
     let mut run = Run::new(LoginConfig::default(), Remembered::default());
     run.on(Input::LockedHint {
@@ -736,7 +756,7 @@ fn a_resume_remembers_its_user_as_the_last_one() {
     };
     assert!(
         effects.contains(&Effect::Remember(anna)),
-        "the next login screen picks anna: {effects:?}"
+        "anna is the last user once her session ends: {effects:?}"
     );
 }
 

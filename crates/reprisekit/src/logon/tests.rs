@@ -847,9 +847,17 @@ fn switch_users_screen_opens_on_the_tiles_in_blue_and_glass() {
         assert_eq!(m.pick_user(), Some(LogonAction::Cancel), "{i:?}");
         assert_eq!((m.screen, m.prompt.clone()), (Screen::Tiles, None), "{i:?}");
     }
-    let mut classic = Logon::new(Interface::Classic, users(3), true, Some("user1"));
-    assert_eq!(classic.pick_user(), None);
-    assert_eq!(classic.screen, Screen::Typed, "Classic has no tiles");
+    for (i, listed) in [(Interface::Classic, true), (Interface::Blue, false)] {
+        let mut m = Logon::new(i, users(3), listed, Some("user1"));
+        typed(&mut m, "half");
+        assert_eq!(m.pick_user(), None, "{i:?}: nothing was waiting");
+        assert_eq!(m.screen, Screen::Typed, "{i:?}: no tiles to show");
+        assert_eq!(
+            (m.name.text.as_str(), m.password.text.as_str(), m.focus),
+            ("", "", Part::Name),
+            "{i:?}: the name is emptied for whoever logs on next"
+        );
+    }
     let mut busy = Logon::new(Interface::Glass, users(3), true, Some("user1"));
     busy.set_busy(true);
     busy.pick_user();

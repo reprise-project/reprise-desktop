@@ -89,6 +89,7 @@ const CAPSLOCK: u32 = 58;
 const LEFTSHIFT: u32 = 42;
 const POWER: u32 = 116;
 const DOWN: u32 = 108;
+const TAB: u32 = 15;
 const ESC: u32 = 1;
 
 /// reprise-login's end of the greeter link.
@@ -527,6 +528,37 @@ fn the_power_key_opens_turn_off() {
     let (mut h, _d) = login(repriselogin::Interface::Classic);
     tap(&mut h, &[POWER]);
     assert_eq!(h.state.dialogs.views.len(), 1, "the Turn Off dialog");
+}
+
+#[test]
+fn switch_user_empties_the_classic_name_the_last_user_left() {
+    let switched = |last_user: Option<&str>| Greeting {
+        interface: repriselogin::Interface::Classic,
+        show_users: true,
+        users: vec![user("anna")],
+        last_user: last_user.map(Into::into),
+        keyboard: Default::default(),
+        notice: Some(Notice::SwitchUser),
+        outputs: Vec::new(),
+        background: None,
+        animation: true,
+    };
+    let (mut h, mut d) = login(repriselogin::Interface::Classic);
+    tap(&mut h, &[KEY_A, KEY_N, KEY_N, KEY_A, TAB, KEY_P]);
+    d.says(&mut h, GreeterReply::Greeting(switched(None)));
+    let m = model(&h);
+    assert_eq!(
+        (m.name.text.as_str(), m.password.text.as_str(), m.focus),
+        ("", "", Part::Name),
+        "the running screen"
+    );
+    setup(&mut h.state, switched(Some("anna")));
+    let m = model(&h);
+    assert_eq!(
+        (m.name.text.as_str(), m.focus),
+        ("", Part::Name),
+        "a new screen"
+    );
 }
 
 #[test]

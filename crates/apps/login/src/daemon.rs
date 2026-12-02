@@ -1140,7 +1140,8 @@ impl Daemon {
     }
 
     /// The configured interface and outputs, else the console's last ones; users capped to fit
-    /// one frame, none while `show_users` is off.
+    /// one frame, none while `show_users` is off. The last user is named only while they have no
+    /// session: after their Switch User, the next person's password would go to their account.
     fn greeting(&mut self, world: &World) -> Greeting {
         let notes = self.notes();
         if let Some(g) = self.greeter.as_mut() {
@@ -1159,7 +1160,8 @@ impl Daemon {
                     ..u.clone()
                 })
                 .collect(),
-            last_user: self.remembered.last_user.clone(),
+            last_user: (self.remembered.last_user.clone())
+                .filter(|u| self.sessions.by_user(u).is_none()),
             keyboard: world.keyboard.clone(),
             notice: None,
             outputs: if self.config.outputs.is_empty() {
