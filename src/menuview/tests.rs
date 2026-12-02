@@ -1163,3 +1163,42 @@ fn a_program_rows_menu_opens_over_the_cascade_and_leaves_it_open() {
     h.state.menu_activate(3, open);
     assert!(h.state.menus.is_empty(), "Open closes every menu");
 }
+
+/// The middle of row `row` of menu `depth` on screen.
+fn row_middle(h: &crate::harness::Harness, depth: usize, row: usize) -> (f64, f64) {
+    let m = &h.state.menus[depth];
+    let r = m.layout.rows[row];
+    let (x, y) = (m.x + m.shift.0 + r.x, m.y + m.shift.1 + r.y);
+    (f64::from(x + r.width / 2), f64::from(y + r.height / 2))
+}
+
+#[test]
+fn a_click_on_a_folder_whose_submenu_the_hover_opened_keeps_it_open_and_gives_it_the_keys() {
+    let mut h = accessories_cascade();
+    let programs = h.state.menus[1]
+        .parent_row
+        .expect("Programs hangs off a row");
+    h.state.close_menus_above(1);
+    let (x, y) = row_middle(&h, 1, 0);
+    h.pointer_to(x, y);
+    h.until("the hover opens Accessories", |s| s.menus.len() == 3);
+    h.click(x, y);
+    assert_eq!(h.state.menus.len(), 3, "Accessories stays open");
+    assert_eq!(h.state.menus[2].parent_row, Some(0));
+    h.state.menu_key(keys::KEY_Down);
+    assert_eq!(h.state.menus[2].hovered, Some(0), "Down lights Notepad");
+
+    let (x, y) = row_middle(&h, 0, programs);
+    h.click(x, y);
+    assert_eq!(
+        h.state.menus.len(),
+        2,
+        "Programs stays, Accessories under it closes"
+    );
+    assert_eq!(h.state.menus[1].parent_row, Some(programs));
+
+    h.state.close_menus_above(1);
+    let (x, y) = row_middle(&h, 1, 0);
+    h.click(x, y);
+    assert_eq!(h.state.menus.len(), 3, "a click opens a closed folder");
+}

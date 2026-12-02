@@ -18,9 +18,10 @@ impl State {
             crate::tray::menu_activate(self, depth, idx);
             return;
         }
+        // A click on a row whose submenu is already open keeps it, and the keys go to it.
         if self.row_opens_submenu(depth, idx) {
             if self.submenu_open_for(depth, idx) {
-                self.close_menus_above(depth);
+                self.close_menus_above(depth + 1);
             } else {
                 self.open_submenu(depth, idx);
             }
