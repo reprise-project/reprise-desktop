@@ -283,16 +283,12 @@ pub fn current_user() -> String {
     name
 }
 
-/// The full name the lock's tile shows, from the passwd entry; looked up once, at startup, as
-/// [`current_user`] is. Empty when there is none.
+/// The full name the lock's tile and Start show ([`reprisefs::sysinfo::own_name`]); looked up
+/// once, at startup, as [`current_user`] is. Empty when there is none.
 pub fn real_name() -> String {
-    static FOUND: OnceLock<String> = OnceLock::new();
-    let found = FOUND.get_or_init(|| {
-        // SAFETY: getuid has no preconditions.
-        let uid = unsafe { libc::getuid() };
-        reprisefs::sysinfo::full_name(uid).unwrap_or_default()
-    });
-    found.clone()
+    reprisefs::sysinfo::own_name()
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// Where the login screen lists `user` among `source`'s accounts; 0 when it isn't listed.
