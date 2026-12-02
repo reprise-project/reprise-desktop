@@ -69,6 +69,9 @@ pub struct Way {
     pub cut: bool,
     /// A pass met it under the user's hand (`State::user_placed` settles it).
     pub spanned: bool,
+    /// Reprise asked it for another size while a pass met it under the user's hand
+    /// (`State::request_size`): the user sized it.
+    pub sized: bool,
 }
 
 impl Way {
@@ -96,6 +99,7 @@ impl Way {
             spot: None,
             cut: false,
             spanned: false,
+            sized: false,
         }
     }
 

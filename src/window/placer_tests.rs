@@ -541,6 +541,140 @@ fn a_click_on_a_displaced_windows_border_keeps_its_way_back() {
     assert_eq!(frame(&h, t), before, "back at 100%: place and size");
 }
 
+/// `large_on_v2` drawn by a client that stays 1000x600 whatever it is asked, moved by 200% on
+/// V-2 with the pass's smaller size not answered yet. Returns it and its frame at 100%.
+fn displaced_asking(h: &mut Harness, c: &mut TestClient) -> (Toplevel, Rect) {
+    let t = large_on_v2(h, c);
+    c.side.shells[t.shell].floor = (1000, 600);
+    let before = frame(h, t);
+    let cfg = crate::config::Config::parse(&format!("{GLASS}{}", v2_scale("2"))).unwrap();
+    crate::configwatch::reload(&mut h.state, cfg);
+    h.until("the scale warm ends", |s| s.scale_warm.is_none());
+    assert!(
+        h.state.win(t.id).unwrap().size_pending(),
+        "the pass's size is not answered"
+    );
+    (t, before)
+}
+
+/// The client answers the pass while the button is down, at a size other than the one asked.
+fn answer_under_the_press(h: &mut Harness, c: &mut TestClient, t: Toplevel, at: (f64, f64)) {
+    h.pointer_to(at.0, at.1);
+    h.button(LEFT, true);
+    h.roundtrip(c);
+    h.roundtrip(c);
+    let w = h.state.win(t.id).unwrap();
+    let put = w.way.as_ref().and_then(|k| k.put).expect("a pass put it").0;
+    assert!(!w.size_pending(), "the client answered");
+    assert_ne!(
+        (put.width, put.height),
+        w.geom.total,
+        "the frame is not the size the pass asked"
+    );
+}
+
+#[test]
+fn a_title_click_on_a_displaced_window_answering_another_size_keeps_its_way_back() {
+    let (mut h, mut c) = glass_two();
+    let (t, before) = displaced_asking(&mut h, &mut c);
+    let displaced = frame(&h, t);
+    let at = title(&h, t);
+    answer_under_the_press(&mut h, &mut c, t, at);
+    h.button(LEFT, false);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        (frame(&h, t).x, frame(&h, t).y),
+        (displaced.x, displaced.y),
+        "the click moved nothing"
+    );
+    reload(&mut h, &mut c, "");
+    assert_eq!(frame(&h, t), before, "back at 100%: place and size");
+}
+
+#[test]
+fn a_border_click_on_a_displaced_window_answering_another_size_keeps_its_way_back() {
+    let (mut h, mut c) = glass_two();
+    let (t, before) = displaced_asking(&mut h, &mut c);
+    let displaced = frame(&h, t);
+    let (x, y) = (
+        f64::from(displaced.x + 1),
+        f64::from(displaced.y + displaced.height / 2),
+    );
+    answer_under_the_press(&mut h, &mut c, t, (x, y));
+    assert!(
+        matches!(
+            h.state.interaction,
+            crate::input::Interaction::Resize { .. }
+        ),
+        "the press is on the left border"
+    );
+    h.pointer_to(x + 0.3, y);
+    h.state.settle_moves();
+    h.button(LEFT, false);
+    h.roundtrip(&mut c);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        (frame(&h, t).x, frame(&h, t).y),
+        (displaced.x, displaced.y),
+        "the click moved nothing"
+    );
+    reload(&mut h, &mut c, "");
+    assert_eq!(frame(&h, t), before, "back at 100%: place and size");
+}
+
+#[test]
+fn a_border_drag_on_a_displaced_window_drops_its_way_back() {
+    let (mut h, mut c) = glass_two();
+    let t = large_on_v2(&mut h, &mut c);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let displaced = frame(&h, t);
+    let (x, y) = (
+        f64::from(displaced.right() - 2),
+        f64::from(displaced.y + displaced.height / 2),
+    );
+    h.pointer_to(x, y);
+    h.button(LEFT, true);
+    h.pointer_to(x - 40.0, y);
+    h.roundtrip(&mut c);
+    h.button(LEFT, false);
+    h.roundtrip(&mut c);
+    h.roundtrip(&mut c);
+    let sized = frame(&h, t);
+    assert_eq!(sized.width, displaced.width - 40, "the user's size");
+    assert!(h.state.win(t.id).unwrap().way.is_none(), "the way is gone");
+    reload(&mut h, &mut c, "");
+    assert_eq!(frame(&h, t), sized, "at 100% it stays as the user left it");
+}
+
+#[test]
+fn a_size_a_scale_change_met_keeps_the_users_size() {
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 300, 200, (2000, 100));
+    let r = frame(&h, t);
+    let (x, y) = (f64::from(r.right() - 2), f64::from(r.y + r.height / 2));
+    h.pointer_to(x, y);
+    h.button(LEFT, true);
+    assert!(
+        matches!(
+            h.state.interaction,
+            crate::input::Interaction::Resize { .. }
+        ),
+        "the press is on the right border"
+    );
+    let cfg = crate::config::Config::parse(&format!("{GLASS}{}", v2_scale("2"))).unwrap();
+    crate::configwatch::reload(&mut h.state, cfg);
+    h.until("the scale warm ends", |s| s.scale_warm.is_none());
+    h.roundtrip(&mut c);
+    h.pointer_to(x + 40.0, y);
+    h.roundtrip(&mut c);
+    h.button(LEFT, false);
+    h.roundtrip(&mut c);
+    h.roundtrip(&mut c);
+    assert_eq!(frame(&h, t).width, r.width + 40, "the user's size");
+    reload(&mut h, &mut c, &format!("{}{WALLPAPER}", v2_scale("2")));
+    assert_eq!(frame(&h, t).width, r.width + 40, "another setting keeps it");
+}
+
 #[test]
 fn a_displaced_window_dragged_by_its_title_stays_where_it_was_dropped() {
     let (mut h, mut c) = glass_two();

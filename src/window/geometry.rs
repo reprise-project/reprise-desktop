@@ -210,6 +210,9 @@ impl State {
         if let Some(win) = self.win_mut(w) {
             let same = size == (win.client_w, win.client_h) && !win.size_pending();
             win.way = win.way.take().filter(|k| k.spanned || same);
+            if let Some(k) = win.way.as_mut() {
+                k.sized |= !same;
+            }
         }
         self.send_size(w, size, most);
     }
