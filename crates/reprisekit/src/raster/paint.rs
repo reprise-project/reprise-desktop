@@ -32,13 +32,14 @@ impl Canvas {
 
     /// The caption gradient: pixel `i` of `r` is `left` plus the
     /// difference times `i / r.width`, rounded down to the step *below* an
-    /// exact one, so the run ends a step short of `right` and each colour
-    /// starts a pixel later than plain flooring would put it.
+    /// exact one, so the run ends a step short of `right` and a rising
+    /// channel reaches each value a pixel later than plain flooring would.
+    /// A channel equal at both ends stays flat.
     pub fn hgradient_stepped(&mut self, r: Rect, left: Color, right: Color) {
         let den = r.width;
         self.fill_columns(r, |i| {
             let mix = |a: u8, b: u8| {
-                let step = if i == 0 {
+                let step = if i == 0 || a == b {
                     0
                 } else {
                     ((b as i32 - a as i32) * i - 1).div_euclid(den)

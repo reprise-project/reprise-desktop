@@ -585,4 +585,55 @@ mod tests {
         assert_eq!(c.get(b.x + 19, b.y + 21), cs.button_text.argb());
         assert_eq!(c.get(b.x + 20, b.y + 18), cs.button_face.argb());
     }
+
+    /// Every column stays between the two colours, so a channel equal at both ends never wraps.
+    #[test]
+    fn high_contrast_captions_run_from_the_caption_colour_to_the_gradient() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for name in ["High Contrast Black", "High Contrast White"] {
+            for active in [true, false] {
+                for s in [1, 2] {
+                    let theme = Theme {
+                        colors: crate::schemes::scheme(name).unwrap(),
+                        ..Theme::default()
+                    }
+                    .scaled(s);
+                    let text = TextRenderer::load(&theme.fonts);
+                    let g = FrameGeometry::layout(&theme.metrics, 200, 100, false, Chrome::WINDOW);
+                    let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
+                    let state = FrameState {
+                        title: "Test",
+                        active,
+                        maximized: false,
+                        pressed: None,
+                        glow: Glow::lit(None),
+                        icon: None,
+                        tabbed: false,
+                    };
+                    draw_frame(&mut c, &theme, &text, &g, &state);
+                    let (left, right, _) = caption_colors(&theme.colors, active);
+                    let (y, end) = (g.caption.y, g.buttons[0].x - 2 * s);
+                    let ramp = window_caption_ramp(g.caption, g.buttons[0].x, s);
+                    let what = format!("{name} active={active} @{s}");
+                    assert_eq!(c.get(ramp.x, y), left.argb(), "{what}: starts");
+                    if left == right {
+                        assert_eq!(c.get(ramp.right() - 1, y), right.argb(), "{what}: ends");
+                    }
+                    let between = |a: u8, b: u8, v: u32| (a.min(b)..=a.max(b)).contains(&(v as u8));
+                    for x in g.caption.x..end {
+                        let p = c.get(x, y);
+                        assert!(
+                            between(left.r, right.r, p >> 16)
+                                && between(left.g, right.g, p >> 8)
+                                && between(left.b, right.b, p),
+                            "{what}: column {x} is {p:08x}"
+                        );
+                    }
+                    got.push((format!("{name} active={active} @{s}"), crate::pins::fnv(&c)));
+                }
+            }
+        }
+        crate::pins::check("classic/high_contrast_captions", &got);
+    }
 }
