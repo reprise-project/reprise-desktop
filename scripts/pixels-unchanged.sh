@@ -23,9 +23,10 @@ set -euo pipefail
 # A caller's environment must not make a render vacuous. Both sides render
 # with the system fonts: a BASE that predates REPRISE_TEST_FONTS ignores it.
 unset REPRISE_SCHEME REPRISE_GALLERY_LOOK REPRISE_TEST_FONTS
-# Numbers take the LC_NUMERIC locale's separators (LC_ALL outranks it); both sides write English ones.
-unset LC_ALL
-export LC_NUMERIC=C.UTF-8
+# Dates, numbers and messages follow CI, which sets no locale: every caller's locale variable goes.
+for var in $(compgen -e | grep -xE 'LANG|LANGUAGE|LC_[A-Z_]+'); do
+    unset "$var"
+done
 
 with_blue=0
 use_cache=1

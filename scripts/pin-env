@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs a command under CI's font and number environment, the one the pixel pins are drawn in: it sets
+# Runs a command under CI's font and locale environment, the one the pixel pins are drawn in: it sets
 # REPRISE_TEST_FONTS to scripts/test-fonts.sh's set and REPRISE_TEST_STRICT=1, under a fontconfig
 # that sees only this machine's DejaVu (the CI image's one system font).
 # Usage: scripts/pin-env CMD [ARGS...], e.g. scripts/pin-env cargo test -p reprisekit
@@ -44,7 +44,8 @@ for var in $(compgen -e | grep '^REPRISE_' | grep -vxE "$keep"); do
     unset "$var"
 done
 export FONTCONFIG_FILE=$conf REPRISE_TEST_FONTS=$test_fonts REPRISE_TEST_STRICT=1
-# Numbers take the LC_NUMERIC locale's separators (LC_ALL outranks it); CI sets none, so tests write English ones.
-unset LC_ALL
-export LC_NUMERIC=C.UTF-8
+# Dates, numbers and messages follow CI, which sets no locale: every caller's locale variable goes.
+for var in $(compgen -e | grep -xE 'LANG|LANGUAGE|LC_[A-Z_]+'); do
+    unset "$var"
+done
 exec "$@"
