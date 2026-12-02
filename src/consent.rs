@@ -223,13 +223,15 @@ impl State {
             return;
         }
         self.flush_motion();
-        // A popup's grab keeps the keyboard on the popup and drops a focus change, so the popup
-        // closes and the keyboard enters the prompt window afresh.
-        if under_popup && crate::popupgrab::dismiss(self) {
-            return;
-        }
-        keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
-        keyboard.set_focus(self, Some(focus), SERIAL_COUNTER.next_serial());
+        crate::wake::rearming(self, |state| {
+            // A popup's grab keeps the keyboard on the popup and drops a focus change, so the
+            // popup closes and the keyboard enters the prompt window afresh.
+            if under_popup && crate::popupgrab::dismiss(state) {
+                return;
+            }
+            keyboard.set_focus(state, None, SERIAL_COUNTER.next_serial());
+            keyboard.set_focus(state, Some(focus), SERIAL_COUNTER.next_serial());
+        });
     }
 
     /// Start the arm delay of the consent form the keyboard just moved to; runs after every
@@ -243,6 +245,11 @@ impl State {
         crate::wake::keyboard_moved(self);
         if let Some(f) = self.consent_dialog_mut() {
             f.consent_focused(Instant::now());
+            let tree = (self.dialogs.views.iter())
+                .find(|v| Some(v.id) == holder)
+                .map(|v| v.tree);
+            let outputs = tree.map_or_else(Vec::new, |t| self.scene.outputs_of(t));
+            crate::wake::prompt_changed(self, outputs);
         }
     }
 }

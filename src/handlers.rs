@@ -118,6 +118,10 @@ impl CompositorHandler for State {
         };
         if let Some(w) = window {
             crate::capture::window_committed(self, w, !commit.shows_nothing_new(), applied);
+            // A prompt program can open a queued request in the window the last one had.
+            if !commit.shows_nothing_new() && self.prompt_window(w) {
+                crate::wake::prompt_window_changed(self, w);
+            }
         }
         crate::layer::commit(self, surface);
         crate::sessionlock::commit(self, surface);
@@ -205,6 +209,8 @@ impl SeatHandler for State {
         self.ime_focus_changed(focused);
         self.follow_keyring_keyboard(focused);
         crate::wake::keyboard_moved(self);
+        let window = focused.and_then(|s| self.window_for_surface(s));
+        crate::wake::entered(self, window);
         // Checked once the focus change is done, outside the seat's locks.
         self.insert_idle_woken(|state| state.refresh_constraint());
     }
