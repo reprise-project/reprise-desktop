@@ -12,7 +12,7 @@ use reprisekit::art::userpic::{self, ALL};
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::fingerprints::{self, Finger};
 use reprisekit::controls::form::{self, Control, Form, Item};
-use reprisekit::controls::iconlist::{self, IconList};
+use reprisekit::controls::iconlist::{self, Flow, IconList};
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::remotepassword::{self, Action, Section};
 use reprisekit::raster::{Canvas, Rect};
@@ -54,7 +54,9 @@ const AT_LOGIN: &str = "at_login";
 
 const FACE_PX: u32 = 48;
 pub const PREVIEW_PX: u32 = 96;
-const STOCK_PX: u32 = 32;
+const STOCK_PX: u32 = 48;
+/// The stock pictures' grid: four to a row.
+const STOCK_COLS: i32 = 4;
 
 /// Why the box alone is refused on an account with no password.
 pub fn no_password() -> String {
@@ -166,7 +168,7 @@ fn general_page(user: &User, face: Canvas, last_admin: bool) -> Form {
     ])
 }
 
-/// The stock pictures at the list's 32 px grown by `u`.
+/// The stock pictures at the grid's [`STOCK_PX`] grown by `u`.
 fn stock_icons(u: TextUnits) -> Vec<Option<Canvas>> {
     let px = u.px(STOCK_PX);
     ALL.iter().map(|p| Some(userpic::draw(*p, px))).collect()
@@ -175,8 +177,9 @@ fn stock_icons(u: TextUnits) -> Vec<Option<Canvas>> {
 fn picture_page(face: Canvas, u: TextUnits) -> Form {
     let icons = stock_icons(u);
     let names = ALL.iter().map(|p| p.name().to_string()).collect();
-    let list_w = 2 * iconlist::CELL_W + 4;
-    let list_h = iconlist::ROWS as i32 * iconlist::CELL_H + 2 + 17 + 4;
+    let side = STOCK_PX as i32 + 2 * iconlist::GRID_PAD;
+    let rows = ALL.len().div_ceil(STOCK_COLS as usize) as i32;
+    let (list_w, list_h) = (STOCK_COLS * side + 4, rows * side + 4);
     let px = PREVIEW_PX as i32 + 4;
     let right = X + list_w + 24;
     Form::new(vec![
@@ -190,7 +193,12 @@ fn picture_page(face: Canvas, u: TextUnits) -> Form {
         Item::new(
             STOCK,
             Rect::new(X, 80, list_w, list_h),
-            Control::IconList(Box::new(IconList::new(names, icons, None))),
+            Control::IconList(Box::new(IconList {
+                flow: Flow::Grid {
+                    icon: STOCK_PX as i32,
+                },
+                ..IconList::new(names, icons, None)
+            })),
         )
         .grows(),
         Item::new(
@@ -859,8 +867,8 @@ mod tests {
     }
 
     /// At 200% text the Picture page's preview is 192 px in a 196 px well with Browse... 28 px
-    /// under it, and the stock list's cells double so its eight 64 px pictures fill its two
-    /// columns. Back at 100% the pictures are 96 and 32 px again.
+    /// under it, and the stock grid's cells double so its eight 96 px pictures fill its four
+    /// columns and two rows. Back at 100% the pictures are 96 and 48 px again.
     #[test]
     fn at_200_percent_the_picture_page_grows_its_pictures() {
         use reprisekit::controls::metrics::ControlMetrics;
@@ -872,7 +880,7 @@ mod tests {
         let page = &p.sheet.pages[TAB_PICTURE];
         page.drawn_with(&theme.paint());
         let preview = page.rect(PREVIEW).unwrap();
-        assert_eq!(preview, Rect::new(2 * 116, 160, 196, 196));
+        assert_eq!(preview, Rect::new(2 * 268, 160, 196, 196));
         assert_eq!(page.rect(BROWSE).unwrap().y - preview.bottom(), 28);
         let stock = page.rect(STOCK).unwrap();
         assert!(
@@ -882,14 +890,14 @@ mod tests {
         let Some(Control::IconList(l)) = page.item(STOCK).map(|i| &i.control) else {
             unreachable!()
         };
-        let lay = iconlist::layout_grown(stock, &ControlMetrics::CLASSIC.grown(u), u);
-        assert_eq!(lay.cols, 2);
+        let lay = iconlist::layout_grown(l.flow, stock, &ControlMetrics::CLASSIC.grown(u), u);
+        assert_eq!(lay.cols, 4);
         let last = l.cell_rect(&lay, 7).unwrap();
         assert!(lay.cells.contains(last.right() - 1, last.bottom() - 1));
         assert!(
             l.icons
                 .iter()
-                .all(|c| c.as_ref().is_some_and(|c| c.width == 64))
+                .all(|c| c.as_ref().is_some_and(|c| c.width == 96))
         );
         assert_eq!(picture_size(&p, TAB_PICTURE, PREVIEW), (192, 192));
 
@@ -913,7 +921,7 @@ mod tests {
         assert!(
             l.icons
                 .iter()
-                .all(|c| c.as_ref().is_some_and(|c| c.width == 32))
+                .all(|c| c.as_ref().is_some_and(|c| c.width == 48))
         );
     }
 

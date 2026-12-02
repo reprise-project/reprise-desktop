@@ -533,7 +533,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 hotkey::draw(c, text, p, h, field, keyed, form.caret, ptr, px);
             }
             Control::IconList(l) => {
-                let lay = icon_list_layout(it.grows, placed, &cm);
+                let lay = icon_list_layout(l.flow, it.grows, placed, &cm);
                 iconlist::draw(c, p, l, &lay, cue, cm.thumb_min);
             }
             Control::Arrange(a) => {

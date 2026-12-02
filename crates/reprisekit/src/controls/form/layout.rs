@@ -375,21 +375,35 @@ impl Form {
     /// The layout icon list `id` was last drawn with.
     pub(crate) fn icon_list_layout(&self, id: &str) -> Option<iconlist::Layout> {
         let it = self.item(id)?;
-        Some(icon_list_layout(it.grows, self.at(it), &self.controls()))
+        let Control::IconList(l) = &it.control else {
+            return None;
+        };
+        Some(icon_list_layout(
+            l.flow,
+            it.grows,
+            self.at(it),
+            &self.controls(),
+        ))
     }
 }
 
 /// An icon list's layout in `r`, its cells grown with the text when its item [`Item::grows`].
-pub(super) fn icon_list_layout(grows: bool, r: Rect, cm: &ControlMetrics) -> iconlist::Layout {
+pub(super) fn icon_list_layout(
+    flow: iconlist::Flow,
+    grows: bool,
+    r: Rect,
+    cm: &ControlMetrics,
+) -> iconlist::Layout {
     let u = if grows { cm.text } else { TextUnits::ONE };
-    iconlist::layout_grown(r, cm, u)
+    iconlist::layout_grown(flow, r, cm, u)
 }
 
 /// Where `it` draws and takes the pointer, on the surface: its 100% `rect` grown by `u` and moved
 /// to `origin`, then by its [`Indent`]. Pictures and controls with fixed art keep their size and
-/// only move; a separator and a rule keep their thickness, and an icon list, whose
-/// rows of fixed icons fill its height, keeps its height but for its grown scrollbar. Indents
-/// keep their px, but one past a check box steps past the box grown with the text.
+/// only move; a separator and a rule keep their thickness, and an icon list, whose rows of fixed
+/// icons fill its height, keeps its height but for its grown scrollbar (a grid of fixed icons
+/// keeps its size). Indents keep their px, but one past a check box steps past the box grown
+/// with the text.
 pub(super) fn place(
     it: &Item,
     rect: Rect,
@@ -407,13 +421,21 @@ pub(super) fn place(
             }
         }
         Control::Picture { .. } | Control::Monitor(_) | Control::Spectrum => u.at(rect),
-        Control::IconList(_) if it.grows => Rect {
-            height: iconlist::grown_height(rect.height, u, cm.scroll_growth()),
-            ..u.rect(rect)
-        },
-        Control::IconList(_) => Rect {
-            height: rect.height + cm.scroll_growth(),
-            ..u.rect(rect)
+        Control::IconList(ref l) => match l.flow {
+            iconlist::Flow::Grid { icon } if it.grows => Rect {
+                width: iconlist::grid_grown(rect.width, icon, u),
+                height: iconlist::grid_grown(rect.height, icon, u),
+                ..u.rect(rect)
+            },
+            iconlist::Flow::Grid { .. } => u.at(rect),
+            iconlist::Flow::Columns if it.grows => Rect {
+                height: iconlist::grown_height(rect.height, u, cm.scroll_growth()),
+                ..u.rect(rect)
+            },
+            iconlist::Flow::Columns => Rect {
+                height: rect.height + cm.scroll_growth(),
+                ..u.rect(rect)
+            },
         },
         Control::Separator => Rect {
             height: rect.height,
