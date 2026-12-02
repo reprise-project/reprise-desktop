@@ -37,7 +37,12 @@ impl State {
         let (cw, ch) = win.client_size();
         win.client_w = cw;
         win.client_h = ch;
-        if !win.maximized && !win.fullscreen && win.sized_at.is_none_or(|(s, _)| s != (cw, ch)) {
+        let cut = win.way.as_ref().is_some_and(|k| k.cut);
+        if !win.maximized
+            && !win.fullscreen
+            && !cut
+            && win.sized_at.is_none_or(|(s, _)| s != (cw, ch))
+        {
             win.sized_at = Some(((cw, ch), text_size));
         }
         let glass_top = match opens {
@@ -86,7 +91,7 @@ impl State {
         self.configure_x11(w, size.w, size.h);
     }
 
-    fn configure_x11(&self, w: WindowId, cw: i32, ch: i32) {
+    pub(super) fn configure_x11(&self, w: WindowId, cw: i32, ch: i32) {
         let Some(win) = self.win(w) else {
             return;
         };
@@ -187,20 +192,29 @@ impl State {
         }
     }
 
-    /// Ask `w` for a client size; a normal window is never asked for less than its minimum or more
-    /// than its maximum.
+    /// Ask `w` for client size `(cw, ch)`, never less than its minimum or more than its maximum:
+    /// a size Reprise gives it (the user's, a snap's, a rule's), which drops the place a layout
+    /// change kept for it ([`super::Window::way`]).
     pub fn request_size(&mut self, w: WindowId, cw: i32, ch: i32) {
         self.request_size_within(w, (cw, ch), None);
     }
 
+    /// [`State::request_size`] keeping the window's way: a fit to its state, or its own ask.
+    pub fn request_size_kept(&mut self, w: WindowId, cw: i32, ch: i32) {
+        self.send_size(w, (cw, ch), None);
+    }
+
     /// [`State::request_size`], then cut to `most` (the bounds just sent), which a client's limits
     /// heard under its old bounds may not exceed.
-    pub fn request_size_within(
-        &mut self,
-        w: WindowId,
-        (cw, ch): (i32, i32),
-        most: Option<(i32, i32)>,
-    ) {
+    pub fn request_size_within(&mut self, w: WindowId, size: (i32, i32), most: Option<(i32, i32)>) {
+        if let Some(win) = self.win_mut(w) {
+            win.way = win.way.take().filter(|k| k.spanned);
+        }
+        self.send_size(w, size, most);
+    }
+
+    /// Every size but a placing pass's ask goes out here; it clears `last_ask`, so a pass asks anew.
+    fn send_size(&mut self, w: WindowId, (cw, ch): (i32, i32), most: Option<(i32, i32)>) {
         let (cw, ch) = match self.win(w) {
             Some(x) if !x.maximized && !x.fullscreen => {
                 crate::snap::commit_size((cw, ch), x.size_limits())
@@ -210,6 +224,7 @@ impl State {
         let (cw, ch) = most.map_or((cw, ch), |m| (cw.min(m.0), ch.min(m.1)));
         if let Some(win) = self.win_mut(w) {
             win.sized = true;
+            win.last_ask = None;
         }
         if self.win(w).is_some_and(|x| x.x11().is_some()) {
             self.configure_x11(w, cw, ch);

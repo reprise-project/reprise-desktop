@@ -352,6 +352,25 @@ fn lock_mode_keeps_the_last_session_and_writes_no_open_here_rule() {
 }
 
 #[test]
+fn a_window_on_a_remote_screen_moves_below_a_taskbar_moved_to_the_top() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let _s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(&h);
+    let b = h.state.layout_box(Some(&r[0]));
+    h.state.move_to(t.id, b.x + 100, b.y);
+    h.roundtrip(&mut c);
+    let top = crate::config::Config::parse("[taskbar]\nposition = \"top\"\n").unwrap();
+    crate::configwatch::reload(&mut h.state, top);
+    h.roundtrip(&mut c);
+    let a = area(&h, &r[0]);
+    assert!(a.y > b.y, "the remote screen's bar went to the top: {a:?}");
+    assert_eq!(frame(&h, t.id).y, a.y, "the window moved below it");
+}
+
+#[test]
 fn new_windows_in_lock_mode_open_on_a_remote_screen() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
@@ -583,9 +602,9 @@ fn a_window_back_from_lock_mode_lands_on_the_standby_and_a_monitor_takes_it_in_p
 }
 
 #[test]
-fn a_snap_group_whose_monitor_left_fills_its_zones_on_the_remote_screen() {
+fn a_snap_group_whose_monitor_left_breaks_up_and_its_windows_go_to_the_remote_screen() {
     let mut h = Harness::new();
-    h.output("eDP-1", 1920, 1080);
+    let edp = h.output("eDP-1", 1920, 1080);
     let hdmi = h.output("HDMI-A-1", 1920, 1080);
     let mut c = h.connect();
     let left = h.map_toplevel(&mut c, "left", 300, 200);
@@ -596,21 +615,18 @@ fn a_snap_group_whose_monitor_left_fills_its_zones_on_the_remote_screen() {
     h.state.scene.remove_output(&hdmi);
     h.state.output_removed(&hdmi);
     h.roundtrip(&mut c);
-    assert_eq!(h.state.wm.snap.group_output(left.id), Some("HDMI-A-1"));
+    let ebox = h.state.layout_box(Some(&edp));
+    for t in [left, right] {
+        assert_eq!(h.state.wm.snap.group_of(t.id), None, "out of the group");
+        assert!(centre_on(frame(&h, t.id), ebox), "on eDP-1");
+    }
 
     let _s = begin(&mut h, &[(0, 0, 1024, 768, 100)]);
     h.roundtrip(&mut c);
-    let r = remotes(&h)[0].clone();
-    assert_eq!(
-        h.state.wm.snap.group_output(left.id),
-        Some(r.name().as_str())
-    );
-    let a = area(&h, &r);
-    assert_eq!(
-        frame(&h, left.id),
-        Rect::new(a.x, a.y, a.width / 2, a.height),
-        "the left half of the client's screen"
-    );
+    let rbox = h.state.layout_box(Some(&remotes(&h)[0]));
+    for t in [left, right] {
+        assert!(centre_on(frame(&h, t.id), rbox), "on the client's screen");
+    }
 }
 
 #[test]

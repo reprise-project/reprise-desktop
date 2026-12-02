@@ -209,9 +209,6 @@ fn client_limits_keep_zero_max_unbounded_and_cap_at_32767() {
 
 use super::draw::{client_glass_rects, client_holes};
 use super::owners::{owner_chain_has, walk_owned};
-use super::place::{
-    Shrunk, grown_back_inside, narrowed_inside, rebound, retheme_back_inside, shrunk_origin,
-};
 use super::*;
 use crate::raster::Rect;
 use crate::theme::Metrics;
@@ -515,60 +512,6 @@ fn a_remembered_frame_under_the_minimum_reopens_at_the_minimum() {
 
 /// A window growing with the text size past the taskbar moves up as far as it overran; one
 /// the user left partly off screen, or one that shrank, stays put.
-#[test]
-fn a_window_that_grew_past_the_work_area_moves_back_in() {
-    let area = Rect::new(0, 0, 1920, 1050);
-    let was = Rect::new(640, 160, 620, 700);
-    let now = Rect::new(640, 160, 820, 960);
-    assert_eq!(grown_back_inside(was, now, area), Some((640, 90)));
-    let fits = Rect::new(640, 160, 700, 800);
-    assert_eq!(grown_back_inside(was, fits, area), None);
-    let off = Rect::new(1500, 160, 620, 700);
-    assert_eq!(
-        grown_back_inside(off, Rect { width: 820, ..off }, area),
-        None
-    );
-    assert_eq!(grown_back_inside(now, was, area), None);
-}
-
-#[test]
-fn a_window_on_screen_comes_back_inside_only_after_its_frame_or_the_taskbar_grows() {
-    let screen = Rect::new(0, 0, 1920, 1080);
-    let old = Rect::new(0, 0, 1920, 1050);
-    let area = Rect::new(0, 0, 1920, 1027);
-    let was = Rect::new(312, 567, 375, 460);
-    let grown = Rect::new(312, 567, 735, 920);
-    assert_eq!(
-        retheme_back_inside(was, grown, screen, area, area),
-        Some((312, 107)),
-        "the grown sheet ends on the taskbar's top"
-    );
-    let low = Rect::new(156, 557, 688, 480);
-    assert_eq!(
-        retheme_back_inside(low, low, screen, old, area),
-        Some((156, 547)),
-        "a window the taller taskbar now covers moves up"
-    );
-    assert_eq!(
-        retheme_back_inside(low, low, screen, area, area),
-        None,
-        "one left over an unchanged taskbar stays"
-    );
-    assert_eq!(retheme_back_inside(was, was, screen, area, area), None);
-    let off = Rect::new(1500, 567, 620, 460);
-    assert_eq!(
-        retheme_back_inside(off, Rect { height: 920, ..off }, screen, area, area),
-        None,
-        "one left partly off screen stays"
-    );
-    let tall = Rect::new(0, 100, 600, 1200);
-    assert_eq!(
-        retheme_back_inside(Rect::new(0, 100, 600, 500), tall, screen, area, area),
-        Some((0, 0)),
-        "one taller than the work area keeps its caption on screen"
-    );
-}
-
 #[test]
 fn a_dialog_centres_on_its_owner() {
     let parent = Rect::new(100, 100, 400, 300);
@@ -1026,22 +969,6 @@ fn a_window_hears_new_bounds_when_its_output_changes_mode_or_scale() {
 }
 
 #[test]
-fn a_shrunk_frame_moves_inside_the_work_area_at_its_new_size() {
-    let area = Rect::new(0, 0, 1280, 692);
-    let frame = Rect::new(32, 32, 768, 706);
-    assert_eq!(shrunk_origin(frame, (760, 680), (760, 666), area), (32, 0));
-    assert_eq!(
-        shrunk_origin(Rect::new(600, 32, 768, 706), (760, 680), (752, 666), area),
-        (520, 0)
-    );
-    assert_eq!(
-        shrunk_origin(Rect::new(32, 0, 768, 700), (760, 674), (760, 666), area),
-        (32, 0),
-        "a frame that fits at its new size stays"
-    );
-}
-
-#[test]
 fn a_window_shrunk_by_a_scale_change_stays_inside_the_work_area() {
     use smithay::output::Scale;
     for (w, h_px) in [(1920, 1080), (1366, 768)] {
@@ -1088,27 +1015,6 @@ fn a_window_shrunk_by_a_scale_change_grows_back_to_its_size_when_the_scale_retur
         }
         assert_eq!(c.side.shells[t.shell].size, size, "back at scale 1");
     }
-}
-
-#[test]
-fn a_shrunk_window_regrows_as_far_as_the_bounds_allow_until_sized_otherwise() {
-    let (s1, s15, s2) = ((1912, 1016), (1272, 670), (952, 486));
-    let (fit, shrunk) = rebound((1912, 1000), None, s1, s2);
-    assert_eq!(fit, (952, 486));
-    let (fit, shrunk) = rebound(fit, shrunk, s2, s15);
-    assert_eq!(fit, (1272, 670), "part way back");
-    let (fit, shrunk) = rebound(fit, shrunk, s15, s1);
-    assert_eq!((fit, shrunk), ((1912, 1000), None), "all the way back");
-
-    let shrunk = Some(Shrunk {
-        from: (1912, 1000),
-        to: (952, 486),
-    });
-    assert_eq!(
-        rebound((800, 400), shrunk, s2, s1),
-        ((800, 400), None),
-        "a size taken since stays"
-    );
 }
 
 #[test]
@@ -1629,31 +1535,6 @@ fn nudged_by_scale_2() -> (
     (h, c, t.id, o, before)
 }
 
-#[test]
-fn a_narrowed_area_moves_a_frame_only_on_the_axes_it_narrowed_and_was_inside() {
-    let was = Rect::new(0, 0, 1920, 1040);
-    let area = Rect::new(0, 0, 960, 500);
-    let frame = Rect::new(56, 72, 960, 500);
-    assert_eq!(narrowed_inside(frame, was, area, (true, true)), (0, 0));
-    assert_eq!(
-        narrowed_inside(frame, was, area, (false, true)),
-        (56, 0),
-        "x keeps its place when only the height narrowed"
-    );
-    let parked = Rect::new(-300, 600, 800, 400);
-    let short = Rect::new(0, 0, 1920, 900);
-    assert_eq!(
-        narrowed_inside(parked, was, short, (false, true)),
-        (-300, 500),
-        "a frame half off the left edge keeps its x"
-    );
-    assert_eq!(
-        narrowed_inside(Rect::new(100, 100, 800, 1100), was, short, (false, true)),
-        (100, 100),
-        "a frame taller than the old area keeps its y"
-    );
-}
-
 /// Output TEST-1 (1920x1080, beside TEST-2 when `two`) going to 1920x900, with a 800x400 client
 /// framed at `at`: its frame before and after.
 fn height_narrowed(two: bool, at: (i32, i32)) -> (Rect, Rect) {
@@ -1720,7 +1601,7 @@ fn a_window_that_grew_out_of_the_work_area_goes_back_once_it_shrinks() {
 }
 
 #[test]
-fn a_window_over_the_taskbar_pushed_by_a_taller_one_goes_back_when_it_shrinks() {
+fn a_window_over_the_taskbar_keeps_its_overhang_above_a_taller_one_and_goes_back() {
     let mut h = crate::harness::Harness::new();
     let o = h.output("TEST-1", 1920, 1080);
     let mut c = h.connect();
@@ -1737,8 +1618,8 @@ fn a_window_over_the_taskbar_pushed_by_a_taller_one_goes_back_when_it_shrinks() 
     assert!(tall.bottom() < area.bottom(), "the taskbar grew: {tall:?}");
     assert_eq!(
         r.bottom(),
-        tall.bottom(),
-        "pushed up above the taller taskbar"
+        tall.bottom() + 10,
+        "moved up to stay 10 px over the taller taskbar"
     );
     after_reload(&mut h, &mut c, t, "");
     assert_eq!(
@@ -1907,9 +1788,10 @@ fn a_rescued_window_nudged_by_a_later_change_still_goes_back() {
     let rescued = h.state.win(t.id).unwrap().frame_rect();
     set_scale(&mut h, &mut c, &o, 3.0);
     let r = h.state.win(t.id).unwrap().frame_rect();
-    assert!(
-        r.width < rescued.width && (r.x, r.y) != (rescued.x, rescued.y),
-        "at scale 3 the rescued frame {rescued:?} is shrunk and nudged, not {r:?}"
+    assert_ne!(
+        (r.x, r.y),
+        (rescued.x, rescued.y),
+        "at scale 3 the frame moves on again, keeping the overhang it was parked with"
     );
     set_scale(&mut h, &mut c, &o, 1.0);
     assert_eq!(

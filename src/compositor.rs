@@ -252,6 +252,13 @@ pub struct State {
     pub scene: DeskScene,
     pub layers: Layers,
     pub windows: Vec<Window>,
+    /// The outputs as the last placing pass left them, against which the next one reads where
+    /// windows were (`State::place_all`).
+    pub laid: Vec<crate::window::Laid>,
+    /// The `[accessibility] text_size` of the last placing pass.
+    pub laid_text: u32,
+    /// A placing pass runs: moves leave their configures for its end (`State::refit_maximized`).
+    pub placing: bool,
     pub focused: Option<WindowId>,
     pub frame_batch: crate::window::FrameBatch,
     pub focus_order: Vec<WindowId>,
@@ -750,6 +757,9 @@ impl State {
             scene,
             layers,
             windows: Vec::new(),
+            laid: Vec::new(),
+            laid_text: 100,
+            placing: false,
             focused: None,
             frame_batch: Default::default(),
             focus_order: Vec::new(),

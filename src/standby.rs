@@ -164,6 +164,7 @@ pub fn monitor_added(state: &mut State, output: &Output) -> Option<Output> {
         standby.name()
     );
     crate::output::inherit_box(output, &standby);
+    state.inherit_homes(output, &standby);
     crate::virtualout::remove(state, &standby);
     state.forget_output(&standby);
     Some(standby)
@@ -182,6 +183,7 @@ pub fn monitor_removed(state: &mut State, output: &Output) {
     if change(exists, wanted_now(state)) == Change::Add {
         let standby = add(state);
         crate::output::inherit_box(&standby, output);
+        state.inherit_homes(&standby, output);
     }
 }
 

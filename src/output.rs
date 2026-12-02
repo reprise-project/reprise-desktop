@@ -26,7 +26,7 @@ use crate::{
     config::{OutputMode, VrrPolicy},
     console::Side,
     raster::{Canvas, Rect},
-    window::{Rescued, WindowId},
+    window::WindowId,
 };
 
 /// The integer scale chrome is drawn at on an output of `scale`: rounded
@@ -116,28 +116,8 @@ fn laid_out(output: &Output) -> &LaidOut {
     output.user_data().get::<LaidOut>().expect("inserted above")
 }
 
-/// How far each of `frames` moves when the outputs went from the boxes `before` to `after`
-/// (keyed alike): a frame whose centre lay on an output that is still laid out moves with
-/// that output's top-left. None for a frame that stays.
-pub fn carried<K: PartialEq>(
-    frames: &[Rect],
-    before: &[(K, Rect)],
-    after: &[(K, Rect)],
-) -> Vec<Option<(i32, i32)>> {
-    frames
-        .iter()
-        .map(|f| {
-            let (cx, cy) = (f.x + f.width / 2, f.y + f.height / 2);
-            let (k, old) = before.iter().find(|(_, r)| r.contains(cx, cy))?;
-            let (_, new) = after.iter().find(|(n, _)| n == k)?;
-            let d = (new.x - old.x, new.y - old.y);
-            (d != (0, 0)).then_some(d)
-        })
-        .collect()
-}
-
-/// Give `to` the box `from` was last laid out at, so the next layout carries the windows on
-/// `from` along with `to` (`carry_windows`).
+/// Give `to` the box `from` was last laid out at; the caller hands `from`'s windows to `to`
+/// (`State::inherit_homes`).
 pub fn inherit_box(to: &Output, from: &Output) {
     laid_out(to).0.set(laid_out(from).0.get());
 }
@@ -784,10 +764,9 @@ impl State {
         self.drop_unused_scales();
         self.warm_popup_parts();
         self.settle_moves();
-        crate::layer::outputs_changed(self);
-        self.refit_maximized();
-        self.rescue_offscreen();
+        // Before the placing pass in `outputs_changed`: a gone output's snap layouts go first.
         self.snap_outputs_changed();
+        crate::layer::outputs_changed(self);
         self.move_dialogs_off_scene();
         self.keep_dialogs_inside();
         crate::tray::forget_output(self);
@@ -887,111 +866,16 @@ impl State {
         self.carry_windows(&before, &after);
     }
 
-    /// Windows move by their output's move in the layout, restore boxes included; on Remote outputs
-    /// they keep their relative place (`homes::refit_remote`, `homes::send_all`); held ones stay.
+    /// On Remote outputs windows keep their relative place (`homes::refit_remote`,
+    /// `homes::send_all`); elsewhere the placing pass moves them with their output.
     fn carry_windows(&mut self, before: &[(Output, Rect)], after: &[(Output, Rect)]) {
-        let windows: Vec<(WindowId, Rect)> = self
-            .windows
-            .iter()
-            .filter(|w| w.mapped && !w.override_redirect)
-            .filter(|w| !crate::console::homes::is_held(self, w.id))
-            .map(|w| (w.id, w.frame_rect()))
+        let remote: Vec<(Output, Rect)> = (before.iter())
+            .filter(|(o, _)| crate::virtualout::is_remote(o))
+            .cloned()
             .collect();
-        let frames: Vec<Rect> = windows.iter().map(|w| w.1).collect();
-        let (remote, physical): (Vec<_>, Vec<_>) =
-            (before.iter().cloned()).partition(|(o, _)| crate::virtualout::is_remote(o));
-        let moves = carried(&frames, &physical, after);
         crate::console::homes::refit_remote(self, &remote, after);
-        for ((w, r), d) in windows.into_iter().zip(moves) {
-            let Some((dx, dy)) = d else {
-                continue;
-            };
-            if let Some(win) = self.win_mut(w) {
-                let shift = |b: &mut Option<Rect>| {
-                    if let Some(b) = b.as_mut() {
-                        b.x += dx;
-                        b.y += dy;
-                    }
-                };
-                shift(&mut win.saved);
-                shift(&mut win.saved_fullscreen);
-                shift(&mut win.snapped);
-            }
-            self.move_to(w, r.x + dx, r.y + dy);
-        }
         if remote.is_empty() {
             crate::console::homes::send_all(self);
-        }
-    }
-
-    /// Centre each window whose frame centre is off the outputs (in lock mode, the Remote ones) on
-    /// the pointer's output; a zoned or unacked window with its origin on stays, and a held one.
-    /// A rescued window not moved or sized since goes back once its old place is on again.
-    pub fn rescue_offscreen(&mut self) {
-        self.return_rescued();
-        let pos = self.pointer_location();
-        let pointed = self.output_at(pos.x, pos.y);
-        let target = if crate::console::remote_side(self) {
-            (pointed.filter(crate::virtualout::is_remote)).or_else(|| self.first_output())
-        } else {
-            pointed
-        };
-        let Some(target) = target else {
-            return;
-        };
-        let lost: Vec<WindowId> = self
-            .windows
-            .iter()
-            .filter(|w| w.mapped && !w.maximized && !w.fullscreen && !w.override_redirect)
-            .filter(|w| !crate::console::homes::is_held(self, w.id))
-            .filter(|w| {
-                let r = w.frame_rect();
-                let lagging = w.size_pending()
-                    || w.snapped.is_some()
-                    || self.wm.snap.group_of(w.id).is_some();
-                !self.centre_on_an_output(r) && !(lagging && self.on_an_output(r.x, r.y))
-            })
-            .map(|w| w.id)
-            .collect();
-        for w in lost {
-            let Some(from) = self
-                .win(w)
-                .map(|w| w.rescued.map_or((w.x, w.y), |k| k.from))
-            else {
-                continue;
-            };
-            self.centre_window(w, Some(&target));
-            if let Some(win) = self.win_mut(w) {
-                win.rescued = Some(Rescued {
-                    from,
-                    to: (win.x, win.y),
-                    room: None,
-                });
-            }
-        }
-    }
-
-    fn return_rescued(&mut self) {
-        let mut back = Vec::new();
-        for win in self.windows.iter_mut() {
-            let Some(k) = win.rescued else { continue };
-            if (win.x, win.y) != k.to || win.maximized || win.fullscreen {
-                win.rescued = None;
-                continue;
-            }
-            if k.room.is_some() {
-                continue;
-            }
-            let r = win.frame_rect();
-            back.push((win.id, Rect::new(k.from.0, k.from.1, r.width, r.height)));
-        }
-        for (w, at) in back {
-            if self.centre_on_an_output(at) {
-                self.move_to(w, at.x, at.y);
-                if let Some(win) = self.win_mut(w) {
-                    win.rescued = None;
-                }
-            }
         }
     }
 
@@ -1294,45 +1178,6 @@ mod tests {
             h.state.focused,
             Some(t.id),
             "the window has the keyboard again"
-        );
-    }
-
-    #[test]
-    fn windows_move_with_the_output_their_centre_lies_on() {
-        let before = [
-            ("A", Rect::new(0, 0, 1920, 1080)),
-            ("B", Rect::new(1920, 0, 4096, 2160)),
-        ];
-        // B goes left of A and A down beside its middle.
-        let after = [
-            ("A", Rect::new(4096, 531, 1920, 1080)),
-            ("B", Rect::new(0, 0, 4096, 2160)),
-        ];
-        let frames = [
-            Rect::new(100, 100, 500, 400),
-            Rect::new(2100, 150, 500, 400),
-            Rect::new(1500, 100, 500, 400),
-            Rect::new(-900, 100, 500, 400),
-        ];
-        assert_eq!(
-            carried(&frames, &before, &after),
-            vec![Some((4096, 531)), Some((-1920, 0)), Some((4096, 531)), None],
-            "on A, on B, straddling with its centre on A, on no output"
-        );
-        assert_eq!(
-            carried(&frames, &before, &before),
-            vec![None; 4],
-            "nothing moved"
-        );
-        assert_eq!(
-            carried(&frames, &before, &after[..1]),
-            vec![Some((4096, 531)), None, Some((4096, 531)), None],
-            "B left the layout: its windows are rescue_offscreen's"
-        );
-        assert_eq!(
-            carried(&frames, &[], &after),
-            vec![None; 4],
-            "no layout before"
         );
     }
 

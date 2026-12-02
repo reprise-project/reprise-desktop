@@ -1347,6 +1347,7 @@ impl State {
                 win.snapped = snap;
             }
         }
+        self.user_placed(window);
     }
 }
 

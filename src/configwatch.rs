@@ -13,7 +13,6 @@ use smithay::reexports::calloop::{Interest, Mode, PostAction, generic::Generic};
 use crate::compositor::State;
 use crate::config::{Config, Notice, StartMenuStyle, keeps_settings};
 use crate::dirwatch::{DirWatch, Want};
-use crate::window::WindowId;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Changes {
@@ -543,24 +542,6 @@ pub fn reload(state: &mut State, cfg: Config) {
     // The panels follow `[debug]` and are redrawn for the new look.
     crate::debugview::config_changed(state);
     crate::darkmode::config_changed(state);
-    if changes.bar_moved || changes.bar_hide {
-        // A window whose caption the bar now covers moves down under it;
-        // a maximized or fullscreen one does when it is restored.
-        let moved: Vec<(WindowId, i32, i32)> = state
-            .windows
-            .iter()
-            .filter(|w| w.mapped && !w.maximized && !w.fullscreen && !w.override_redirect)
-            .filter_map(|w| {
-                let r = w.frame_rect();
-                let o = state.output_at(f64::from(r.x + r.width / 2), f64::from(r.y))?;
-                let y = crate::window::below_top_bar(r.y, &state.bar_placement(&o));
-                (y != r.y).then_some((w.id, r.x, y))
-            })
-            .collect();
-        for (id, x, y) in moved {
-            state.move_to(id, x, y);
-        }
-    }
     if changes.retired {
         state.config.warn_retired();
     }
@@ -578,32 +559,25 @@ fn close_bar_popups(state: &mut State) {
 
 pub fn retheme(state: &mut State) {
     publish_look(state);
+    // Where windows are, before their frames take the new metrics.
+    state.note_ways();
     let windows: Vec<_> = state
         .windows
         .iter()
         .filter(|w| w.mapped)
         .map(|w| w.id)
         .collect();
-    let mut was = Vec::new();
     for w in windows {
-        let frame = state.win(w).map(crate::window::Window::frame_rect);
-        if let Some((r, (_, area))) = frame.and_then(|r| Some((r, state.screen_and_area(r)?))) {
-            was.push((w, r, area));
-        }
         state.relayout(w);
     }
     // A look switch can change the taskbar's height and the frame's metrics. The layer
-    // surfaces take the new work area first: windows refit to it and hear it as bounds.
+    // surfaces take the new work area first: the placing pass fits windows to it.
     crate::layer::outputs_changed(state);
     state.redraw_taskbars();
     for depth in 0..state.menus.len() {
         state.redraw_menu(depth);
     }
     state.refit_wallpaper();
-    // After the taskbar took its new size, so the work area is the new one.
-    for (w, was, was_area) in was {
-        state.keep_on_screen_inside(w, was, was_area);
-    }
     state.relayout_desktop();
     redraw_for_scale(state);
 }

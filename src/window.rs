@@ -5,10 +5,14 @@ mod geometry;
 mod lifecycle;
 mod owners;
 mod place;
+mod placer;
+#[cfg(test)]
+mod placer_tests;
 mod popups;
 mod states;
 #[cfg(test)]
 mod tests;
+pub mod way;
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -42,10 +46,11 @@ pub use geometry::SizeLimits;
 use geometry::client_extent;
 pub(crate) use geometry::{client_limits, x11_geometry};
 pub use place::{
-    Carried, Rescued, ResizeAnchor, anchor_done, anchored_position, area_client, below_top_bar,
-    beside, cascade_from, cascade_position, centre_on, first_configure_size, fit_size, keep_inside,
+    Carried, ResizeAnchor, anchor_done, anchored_position, area_client, below_top_bar, beside,
+    cascade_from, cascade_position, centre_on, first_configure_size, fit_size, keep_inside,
     landing, rect_below_top_bar, top_right_cascade,
 };
+pub use way::Laid;
 
 pub const PROMPT_TAG: &str = "prompt";
 pub const HELP_DIALOG_TAG: &str = "help-dialog";
@@ -223,17 +228,18 @@ pub struct Window {
     /// it has not taken one of its own since. A program's own size is left out of its kept frame.
     pub sized: bool,
     /// Its last normal client size and the `[accessibility] text_size` it took that size at: a
-    /// text size change alone resizes no window, so the kept size is stamped with this one.
+    /// text size change alone resizes no window, so the kept size is stamped with this one. A
+    /// layout change's cut is no size of its own ([`way::Way::cut`]).
     pub sized_at: Option<((i32, i32), u32)>,
     pub snapped: Option<Rect>,
-    /// What a smaller work area took from its size ([`place::Shrunk`]).
-    pub shrunk: Option<place::Shrunk>,
-    /// The work area its xdg bounds were last set from.
-    pub bounds_area: Option<Rect>,
-    /// Where an output change rescued or nudged it from ([`place::Rescued`]).
-    pub rescued: Option<place::Rescued>,
-    /// Where growing pushed its frame from to stay in the work area ([`place::Pushed`]).
-    pub pushed: Option<place::Pushed>,
+    /// The place the user gave its frame while a layout change keeps it from there ([`way`]).
+    pub way: Option<way::Way>,
+    /// The same for `saved`, `saved_fullscreen` and `snapped`, in that order.
+    pub restore_ways: [Option<way::Way>; 3],
+    /// The client size a layout pass last asked for and the work area it asked for it in.
+    pub last_ask: Option<((i32, i32), Rect)>,
+    /// That ask waits for the client's answer.
+    pub ask_open: bool,
     /// Where its last carry to another output took it from ([`place::Carried`]).
     pub carried: Option<place::Carried>,
     /// Where it was on the computer's own screens while lock mode keeps it on a remote one.

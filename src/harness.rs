@@ -1368,6 +1368,7 @@ impl TestClient {
             bounds: (0, 0),
             heard: Vec::new(),
             configures: 0,
+            floor: (0, 0),
             suspended: Vec::new(),
             wm_caps: None,
         });
@@ -1710,6 +1711,9 @@ pub struct Shell {
     pub heard: Vec<(i32, i32)>,
     /// How many `xdg_surface.configure`s it heard.
     pub configures: usize,
+    /// The smallest it draws at whatever it is asked, as a program with a minimum it doesn't
+    /// declare; (0, 0) for none.
+    pub floor: (i32, i32),
     /// Whether each toplevel configure carried the suspended state, oldest first.
     pub suspended: Vec<bool>,
     /// The capabilities the last `wm_capabilities` event offered; None before any.
@@ -1929,7 +1933,7 @@ impl wc::Dispatch<xdg_surface::XdgSurface, ()> for ClientSide {
         if s.size == (0, 0) {
             return;
         }
-        let (w, h) = s.pending;
+        let (w, h) = (s.pending.0.max(s.floor.0), s.pending.1.max(s.floor.1));
         if w > 0 && h > 0 && (w, h) != s.size {
             s.size = (w, h);
             let shm = st.shm.as_ref().expect("wl_shm");
