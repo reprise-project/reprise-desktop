@@ -113,13 +113,14 @@ impl LockScreen {
     }
 }
 
-/// The commands the PAM conversations run, for a user, how long a password check may take, and the
-/// first wait before a failed fingerprint conversation starts again; tests put scripts in their place.
+/// The commands the PAM conversations run, the password check's time limit, the fingerprint retry
+/// wait and Switch User's hide time; tests put scripts and short waits in their place.
 pub struct Helpers {
     pub password: fn(&str, lockfinger::PasswordFor) -> Command,
     pub finger: fn(&str) -> Option<Command>,
     pub verify_timeout: Duration,
     pub finger_retry: Duration,
+    pub switch_wait: Duration,
     /// Whether the power menu offers Restart and Turn Off (`lockpower::alone`); runs off the loop.
     pub alone: fn() -> bool,
 }
@@ -131,6 +132,7 @@ impl Default for Helpers {
             finger: lockfinger::finger_command,
             verify_timeout: Duration::from_secs(90),
             finger_retry: Duration::from_secs(2),
+            switch_wait: Duration::from_secs(5),
             alone: crate::lockpower::alone,
         }
     }
@@ -167,17 +169,17 @@ pub struct Lock {
     pub awaiting: bool,
     /// The player the now-playing strip shows, as `prepare` last gave it to the screen.
     pub media: Option<crate::lockmedia::Shown>,
+    /// Switch User handed the seat to the login screen: hidden until the seat comes back or
+    /// `Helpers::switch_wait` ends.
+    pub switching: Option<Source>,
 }
 
 impl Lock {
-    /// Whether the built-in screen is up: no locker holds the lock or is starting to.
+    /// Whether the built-in screen is up: no locker holds the lock or is starting to, and no
+    /// Switch User is under way.
     pub fn screen_shown(&self) -> bool {
-        screen_shown(self.client.is_some(), self.awaiting)
+        self.client.is_none() && !self.awaiting && self.switching.is_none()
     }
-}
-
-fn screen_shown(client: bool, awaiting: bool) -> bool {
-    !client && !awaiting
 }
 
 /// A loop source a lock owns: removed when dropped, unless its callback already removed it (`disarm`).
@@ -478,7 +480,11 @@ pub fn lock(state: &mut State) {
 pub fn seat_away(state: &mut State, away: bool) {
     state.lock.seat_away = away;
     if !away {
+        let switched = (state.lock.console.as_mut()).is_some_and(|l| l.switching.take().is_some());
         start_screen_finger(state);
+        if switched {
+            redraw(state);
+        }
         return;
     }
     if let Some(l) = state.lock.console.as_mut() {
@@ -487,6 +493,42 @@ pub fn seat_away(state: &mut State, away: bool) {
         l.view.model.hint = None;
     }
     update(state);
+}
+
+/// Hide the console's lock screen while Switch User brings the login screen, so the session's
+/// own lock does not show in between. It shows again when the seat comes back, or when
+/// `Helpers::switch_wait` ends, even while the login screen still holds the seat.
+pub fn hide_for_switch(state: &mut State) {
+    let handle = state.handle.clone();
+    let wait = state.lock.helpers.switch_wait;
+    let Some(l) = state.lock.console.as_mut() else {
+        return;
+    };
+    l.finger = None;
+    l.finger_retry = None;
+    let armed = handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
+        let Some(mut t) = (state.lock.console.as_mut()).and_then(|l| l.switching.take()) else {
+            return TimeoutAction::Drop;
+        };
+        t.disarm();
+        if !state.lock.seat_away {
+            log::warn!("lock: no login screen took the seat within {wait:?}");
+        }
+        start_screen_finger(state);
+        redraw(state);
+        TimeoutAction::Drop
+    });
+    l.switching = match armed {
+        Ok(token) => Some(Source {
+            token: Some(token),
+            handle,
+        }),
+        Err(e) => {
+            log::warn!("lock: cannot time Switch User's wait: {}", e.error);
+            None
+        }
+    };
+    redraw(state);
 }
 
 /// Lock the desktop: the remote side in lock mode, else the session.
@@ -667,6 +709,7 @@ fn raise(state: &mut State, side: Side) {
         client: None,
         awaiting: false,
         media: None,
+        switching: None,
     });
     crate::lockback::read(state);
 }

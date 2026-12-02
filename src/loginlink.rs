@@ -140,12 +140,14 @@ pub fn born(state: &mut State, active: bool) {
     crate::lockview::lock(state);
 }
 
-/// Lock the console, then ask the daemon for the login screen. No-op without a link.
+/// Lock the console with its screen hidden, then ask the daemon for the login screen. No-op
+/// without a link.
 pub fn switch_user(state: &mut State) {
     if !connected(state) {
         return;
     }
     crate::lockview::lock(state);
+    crate::lockview::hide_for_switch(state);
     send(state, &SessionRequest::SwitchUser);
     log::info!("reprise-login: Switch User");
 }
@@ -630,6 +632,71 @@ mod tests {
             "the computer's own lock offers it"
         );
         assert!(!switch_on(Side::Remote));
+    }
+
+    #[test]
+    fn switch_user_hides_the_lock_screen_until_the_seat_comes_back_or_the_wait_ends() {
+        let shown = |h: &Harness| crate::lockview::desk_screen_shows(&h.state);
+        let (mut h, _theirs) = linked();
+        h.state.lock.helpers.switch_wait = std::time::Duration::from_millis(50);
+        switch_user(&mut h.state);
+        assert!(h.state.console_locked());
+        assert!(!shown(&h), "the login screen comes next, not the lock");
+        crate::lockview::seat_away(&mut h.state, true);
+        crate::lockview::seat_away(&mut h.state, false);
+        assert!(
+            shown(&h),
+            "back on the seat, the lock asks for the password"
+        );
+
+        let (mut h, _theirs) = linked();
+        h.state.lock.helpers.switch_wait = std::time::Duration::from_millis(50);
+        switch_user(&mut h.state);
+        h.run_for(100);
+        assert!(
+            shown(&h),
+            "no login screen came: the lock shows after the wait"
+        );
+    }
+
+    #[test]
+    fn switch_user_wait_ends_off_the_seat_and_the_finger_starts_on_return() {
+        let (mut h, _theirs) = linked();
+        h.state.lock.helpers.finger = |_| {
+            let mut c = std::process::Command::new("sh");
+            c.arg("-c").arg("echo 'I ready'; exec sleep 60");
+            Some(c)
+        };
+        h.state.lock.helpers.switch_wait = std::time::Duration::from_millis(50);
+        crate::lockview::lock(&mut h.state);
+        crate::lockview::seat_away(&mut h.state, true);
+        crate::lockview::hide_for_switch(&mut h.state);
+        h.run_for(100);
+        assert!(
+            crate::lockview::desk_screen_shows(&h.state),
+            "the wait ended: the screen shows although the seat is away"
+        );
+        let finger =
+            |h: &Harness| (h.state.lock.console.as_ref()).is_some_and(|l| l.finger.is_some());
+        assert!(!finger(&h), "no reader conversation while off the seat");
+        crate::lockview::seat_away(&mut h.state, false);
+        assert!(finger(&h), "back on the seat, the conversation starts");
+        crate::lockview::unlock(&mut h.state);
+    }
+
+    #[test]
+    fn a_second_switch_user_replaces_the_armed_wait() {
+        let (mut h, _theirs) = linked();
+        h.state.lock.helpers.switch_wait = std::time::Duration::from_millis(50);
+        crate::lockview::lock(&mut h.state);
+        crate::lockview::hide_for_switch(&mut h.state);
+        h.state.lock.helpers.switch_wait = std::time::Duration::from_secs(60);
+        crate::lockview::hide_for_switch(&mut h.state);
+        h.run_for(150);
+        assert!(
+            !crate::lockview::desk_screen_shows(&h.state),
+            "the first timer is gone; the second is still running"
+        );
     }
 
     #[test]
