@@ -135,7 +135,7 @@ pub enum MouseButton {
 }
 
 /// Coverage of the picked button's black fill: a third, so it reads 128 grey over a 192 face. One
-/// ink at two coverages lets `taskbar::draw_tray_icon` redraw it in a dark bar's label ink.
+/// ink at two coverages lets `taskbar::draw_bar_icon` redraw it in a dark bar's label ink.
 const MOUSE_PICK_ALPHA: u32 = 0x55;
 
 /// The MouseKeys indicator in a `px` square: the button the keys click (`pick`) is filled with a

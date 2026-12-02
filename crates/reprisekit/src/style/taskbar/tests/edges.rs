@@ -109,7 +109,7 @@ fn a_top_blue_bar_turns_its_bar_and_tray_over_under_upright_buttons() {
         "the buttons 2 px from the top, 3 from the foot"
     );
     let px = s.taskbar.task_icon;
-    let icon = solid_icon(crate::theme::Color::rgb(1, 2, 3), px);
+    let icon = solid_icon(crate::theme::Color::rgb(160, 1, 3), px);
     let mut st = state_with_tasks(&["", ""]);
     for t in &mut st.tasks {
         t.icon = Some(icon.clone().into());

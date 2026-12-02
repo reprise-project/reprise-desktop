@@ -62,7 +62,7 @@ fn side_bar_with(
     let start = TextRenderer::load(&s.start_text.font());
     let mut st = state_with_tasks(&vec![title; stacks.len()]);
     st.start_icon = Some(clear_start_logo());
-    let icon = solid_icon(crate::theme::Color::rgb(1, 2, 3), shape.task_icon);
+    let icon = solid_icon(crate::theme::Color::rgb(160, 1, 3), shape.task_icon);
     for t in &mut st.tasks {
         t.icon = Some(icon.clone().into());
     }
@@ -90,7 +90,7 @@ fn a_side_blue_bar_lays_its_bar_and_well_on_their_side_under_upright_buttons() {
     let s = theme.look.style().unwrap();
     let start = TextRenderer::load(&s.start_text.font());
     let px = s.taskbar.task_icon;
-    let icon = solid_icon(crate::theme::Color::rgb(1, 2, 3), px);
+    let icon = solid_icon(crate::theme::Color::rgb(160, 1, 3), px);
     for edge in [Edge::Left, Edge::Right] {
         let (c, l) = side_bar(Interface::Blue, edge, &[1, 1], None);
         let (w, h) = (l.width, l.height);
@@ -137,7 +137,7 @@ fn a_side_blue_bar_lays_its_bar_and_well_on_their_side_under_upright_buttons() {
 fn a_side_glass_bar_lays_its_bar_well_and_strip_on_their_side_under_upright_buttons() {
     let theme = theme_for(Interface::Glass);
     let s = theme.look.style().unwrap();
-    let icon = solid_icon(crate::theme::Color::rgb(1, 2, 3), 32);
+    let icon = solid_icon(crate::theme::Color::rgb(160, 1, 3), 32);
     for edge in [Edge::Left, Edge::Right] {
         let (c, l) = side_bar(Interface::Glass, edge, &[1, 1, 1], None);
         let (w, h) = (l.width, l.height);

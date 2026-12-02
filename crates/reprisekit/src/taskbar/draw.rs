@@ -94,9 +94,10 @@ pub fn quick_icon_origin(r: Rect, icon_px: i32, s: i32) -> (i32, i32) {
     (r.x + 3 * s, r.y + (r.height - icon_px) / 2)
 }
 
-/// Tray icon `icon` at (x, y). A symbolic one (a single grey at varying coverage) is drawn in
-/// `ink`, the bar's label ink, so it reads on a pale bar and a dark one; a colour icon as it is.
-pub fn draw_tray_icon(canvas: &mut Canvas, x: i32, y: i32, icon: &Canvas, ink: Color) {
+/// Tray, task or Quick Launch icon `icon` at (x, y). A symbolic one (a single grey at varying
+/// coverage) is drawn in `ink`, the label ink over it, so it reads on a pale face and a dark one;
+/// a colour icon as it is.
+pub fn draw_bar_icon(canvas: &mut Canvas, x: i32, y: i32, icon: &Canvas, ink: Color) {
     if crate::icon::is_symbolic(icon) {
         canvas.blit_canvas(x, y, &crate::icon::inked(icon, ink));
     } else {
