@@ -1,10 +1,16 @@
-# The polkit authentication agent: the Run As dialog.
+# The polkit authentication agent: the password box.
 
 ## Window
-run-as-title = Run As
-run-as-dialog-title = Run As
+# $purpose: run-as when a program is to run as another user (pkexec), own when only the
+# user's own password is asked, admin otherwise.
+polkit-title =
+    { $purpose ->
+        [run-as] Run As
+        [own] Your Password
+       *[admin] Administrator Password
+    }
 
-## Run As dialog
+## Password box
 run-as-following-user = The following user:
 run-as-user-name = &User name:
 run-as-password = &Password:

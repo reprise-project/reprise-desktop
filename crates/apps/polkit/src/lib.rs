@@ -1,5 +1,5 @@
 //! reprise-polkit: the polkit authentication agent. When an action needs a
-//! password, polkitd calls us, we show a Run As dialog, and the password goes to
+//! password, polkitd calls us, we show a password box, and the password goes to
 //! polkit's own helper, which runs PAM. Nothing here checks a password.
 //!
 //! For a user with a finger enrolled, the helper's conversation starts as the
@@ -392,9 +392,23 @@ impl PolkitApp {
     }
 }
 
+/// The box's title, by what the password is for.
+fn title(purpose: agent::Purpose) -> String {
+    let purpose = match purpose {
+        agent::Purpose::RunAs => "run-as",
+        agent::Purpose::OwnPassword => "own",
+        agent::Purpose::Admin => "admin",
+    };
+    tr!("polkit-title", purpose = purpose)
+}
+
 impl App for PolkitApp {
     fn title(&self) -> String {
-        tr!("run-as-title")
+        title(
+            self.active
+                .as_ref()
+                .map_or(agent::Purpose::Admin, |a| a.request.purpose),
+        )
     }
 
     fn app_id(&self) -> String {
@@ -412,7 +426,7 @@ impl App for PolkitApp {
             .iter()
             .map(|a| Child {
                 id: RUNAS,
-                title: tr!("run-as-dialog-title"),
+                title: title(a.request.purpose),
                 size: self.units.size(a.dialog.size),
                 fixed: true,
                 modal: true,
@@ -597,6 +611,7 @@ mod tests {
             Request {
                 cookie: cookie.into(),
                 message: "Authentication is required.".into(),
+                purpose: agent::Purpose::Admin,
                 users: vec!["root".into()],
                 selected: 0,
                 done,
@@ -1611,6 +1626,6 @@ mod tests {
         assert_eq!(kids[0].id, RUNAS);
         assert!(kids[0].modal && kids[0].fixed);
         assert_eq!(kids[0].size, dialog::CLIENT);
-        assert_eq!(kids[0].title, "Run As");
+        assert_eq!(kids[0].title, "Administrator Password");
     }
 }

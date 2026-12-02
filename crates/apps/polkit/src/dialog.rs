@@ -1,4 +1,4 @@
-//! The Run As dialog for polkit: the key icon and polkit's message, then
+//! The password box for polkit: the key icon and polkit's message, then
 //! "The following user:" with the identities polkitd offered in the User
 //! name combo, the Password field, OK and Cancel. polkit picks who may
 //! authenticate, so there is no "Current user" group or browse button.

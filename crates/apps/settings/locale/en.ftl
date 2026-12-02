@@ -1052,7 +1052,7 @@ apply-the-autostart-entry-could-not-be = The autostart entry could not be writte
 apply-the-default-programs-could-not-be = The default programs could not be written to mimeapps.list.
 apply-reprise-settings = Reprise Settings
 apply-run-as-question =
-    Turn off Run As?
+    Turn off Password Prompt?
     From the next log on, programs that need an administrator password (Software Updates, Network Connections, drives) cannot ask for one.
 apply-restore-question =
     Restore the defaults on the { $page } page?
