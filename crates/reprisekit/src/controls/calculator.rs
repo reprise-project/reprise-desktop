@@ -2,7 +2,7 @@
 //! Standard evaluates each operator as it is pressed (`2 + 3 × 4 =` is 20); Scientific keeps
 //! the expression and evaluates it with precedence through [`crate::calc`] (14).
 
-use crate::calc;
+use crate::calc::{self, ungrouped, with_decimal};
 use crate::i18n::Separators;
 use crate::textedit::keysym;
 
@@ -174,59 +174,6 @@ fn input_for_char(c: char) -> Option<Input> {
 }
 
 const F9: u32 = 0xffc6;
-
-/// `text` with the locale's `seps` read as the calculator does: a group separator before
-/// exactly three digits in a number's whole part is dropped (never after a lone leading 0),
-/// and the decimal separator, a point or a comma anywhere else is the point. None when a
-/// number then holds two points ("1.234,5" read with English separators).
-fn ungrouped(text: &str, seps: &Separators) -> Option<String> {
-    let one = |s: &str| {
-        let mut c = s.chars();
-        c.next().filter(|_| c.next().is_none())
-    };
-    let (group, decimal) = (one(&seps.group), one(&seps.decimal));
-    let chars: Vec<char> = text.chars().collect();
-    let digit = |j: usize| chars.get(j).is_some_and(char::is_ascii_digit);
-    let mut out = String::with_capacity(text.len());
-    let mut in_fraction = false;
-    let mut whole = String::new();
-    let mut grouped = false;
-    for (i, &c) in chars.iter().enumerate() {
-        let point = Some(c) == decimal || matches!(c, '.' | ',');
-        if Some(c) != group && !point {
-            if c.is_ascii_digit() {
-                if !in_fraction {
-                    whole.push(c);
-                }
-            } else {
-                (in_fraction, grouped) = (false, false);
-                whole.clear();
-            }
-            out.push(c);
-            continue;
-        }
-        let groups = Some(c) == group
-            && !in_fraction
-            && (grouped || ((1..=3).contains(&whole.len()) && whole != "0"))
-            && (1..=3).all(|k| digit(i + k))
-            && !digit(i + 4);
-        if groups {
-            grouped = true;
-            continue;
-        }
-        if in_fraction {
-            return None;
-        }
-        in_fraction = true;
-        out.push('.');
-    }
-    Some(out)
-}
-
-/// `text`, which writes the point as `.`, with the decimal separator of `seps` in its place.
-pub fn with_decimal(text: &str, seps: &Separators) -> String {
-    text.replace('.', &seps.decimal)
-}
 
 fn letter(sym: u32) -> Option<char> {
     char::from_u32(sym)

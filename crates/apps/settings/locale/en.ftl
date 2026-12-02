@@ -1398,6 +1398,7 @@ import-look-why = Reprise's look sets it
 import-ime-why = set up in the input method
 import-per-second = { $n } a second
 import-ms = { $n } ms
+import-speed = { NUMBER($n, minimumFractionDigits: 1, maximumFractionDigits: 1) }
 import-percent = { $n }%
 import-kelvin = { $n } K
 import-night-range = { $from } to { $to }
