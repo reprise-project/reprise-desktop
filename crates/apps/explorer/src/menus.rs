@@ -80,6 +80,9 @@ pub struct MenuState {
     /// The item is a local file of a type with an editor ([`reprisefs::props::verbs`]): the menu
     /// has Edit.
     pub edit: bool,
+    /// The item is a lone local picture the desktop shows: the menu has Set as Desktop
+    /// Background.
+    pub background: bool,
     /// The item is an application launcher not allowed to launch yet: the menu has Allow
     /// Launching.
     pub allow_launching: bool,
@@ -159,6 +162,7 @@ impl Default for MenuState {
             disk_image: false,
             print: false,
             edit: false,
+            background: false,
             allow_launching: false,
             paste_into_zip: false,
             zip_password: None,
@@ -953,6 +957,7 @@ fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
         disk_image: state.disk_image,
         print: state.print,
         edit: state.edit,
+        background: state.background,
         extract: state.extract.clone().filter(|_| kind == ItemKind::File),
         zip_password: state.zip_password.filter(|_| kind == ItemKind::File),
         allow_launching: state.allow_launching,
@@ -980,6 +985,7 @@ fn item_command(verb: Verb) -> Command {
         Verb::Sharing | Verb::RunAs | Verb::OpenWith | Verb::SendTo => Command::Nothing,
         Verb::Print => Command::Print,
         Verb::Edit => Command::Edit,
+        Verb::Background => Command::SetBackground,
         Verb::Extract(ExtractAt::All) => Command::ExtractAll,
         Verb::Extract(ExtractAt::Here) => Command::Extract { here: true },
         Verb::Extract(ExtractAt::Folder) => Command::Extract { here: false },

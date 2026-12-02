@@ -42,6 +42,8 @@ pub enum Verb {
     RunAs,
     Print,
     Edit,
+    /// Set as Desktop Background.
+    Background,
     /// The Open With submenu.
     OpenWith,
     Extract(ExtractAt),
@@ -82,6 +84,8 @@ pub struct Facts {
     pub print: bool,
     /// The file's type has an editor ([`crate::props::verbs`]).
     pub edit: bool,
+    /// A lone picture the desktop shows ([`crate::pictures::is_picture`]).
+    pub background: bool,
     /// When every item aimed at is an archive, the folder Extract to names.
     pub extract: Option<String>,
     /// A lone zip that takes files, and whether it has a password.
@@ -117,6 +121,7 @@ impl Facts {
             disk_image: false,
             print: false,
             edit: false,
+            background: false,
             extract: None,
             zip_password: None,
             allow_launching: false,
@@ -187,6 +192,9 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
         }
         if f.edit {
             m.push(row(tr!("item-menu-edit"), Verb::Edit));
+        }
+        if f.background {
+            m.push(row(tr!("item-menu-set-as-background"), Verb::Background));
         }
         if f.kind != Kind::Launcher {
             let (item, verb) = row(tr!("item-menu-open-with"), Verb::OpenWith);
@@ -340,6 +348,19 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_has_set_as_desktop_background_after_edit() {
+        let f = Facts {
+            edit: true,
+            background: true,
+            ..Facts::new(Kind::File)
+        };
+        assert_eq!(
+            labels(&f)[..4],
+            ["Open", "Edit", "Set as Desktop Background", "Open With"]
+        );
+    }
+
+    #[test]
     fn only_a_launcher_has_the_greyed_run_as_and_no_open_with() {
         let launcher = rows(&Facts::new(Kind::Launcher));
         let run_as = launcher.iter().find(|(_, v)| *v == Some(Verb::RunAs));
@@ -388,6 +409,12 @@ mod tests {
             Facts {
                 print: true,
                 edit: true,
+                ..file(Kind::File)
+            },
+            Facts {
+                print: true,
+                edit: true,
+                background: true,
                 ..file(Kind::File)
             },
             Facts {

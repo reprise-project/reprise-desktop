@@ -458,14 +458,12 @@ impl Viewer {
         }
     }
 
-    /// Point `[wallpaper] image` at the current picture, ending a wallpaper slideshow; a copy out
-    /// of a compressed folder is kept elsewhere first.
+    /// Set as Desktop Background on the current picture ([`repriseconf::wallpaper::set_background`]).
     fn set_background(&mut self) -> Reply {
         let Some(path) = self.folder.current().map(Path::to_path_buf) else {
             return Reply::none();
         };
-        let kept = reprisefs::archivecopy::lasting_background(&path).map_err(|e| e.to_string());
-        if let Err(e) = kept.and_then(|kept| set_wallpaper(&self.config, &kept)) {
+        if let Err(e) = repriseconf::wallpaper::set_background(&self.config, &path) {
             log::warn!("set {} as the background: {e}", path.display());
             self.fail(&tr!("background-failed", error = e));
             return Reply::redraw_all();
@@ -510,24 +508,6 @@ impl Viewer {
 /// How long a frame shows; a still picture's 0 never comes due.
 fn delay(ms: u32) -> Duration {
     Duration::from_millis(u64::from(ms.max(1)))
-}
-
-const IMAGE: repriseconf::Key = repriseconf::key("wallpaper", "image");
-const SLIDESHOW: repriseconf::Key = repriseconf::key("wallpaper", "slideshow");
-
-/// Set `path` as the desktop's picture in the config at `config`, ending a slideshow that would
-/// show in its place; the compositor picks the change up from the file.
-fn set_wallpaper(config: &Path, path: &Path) -> Result<(), String> {
-    let image = path.to_str().ok_or_else(|| tr!("path-not-utf8"))?;
-    repriseconf::edit(config, |text| {
-        let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
-        repriseconf::set(&mut doc, &IMAGE, toml_edit::Value::from(image))
-            .map_err(|e| e.to_string())?;
-        repriseconf::remove(&mut doc, &SLIDESHOW);
-        Ok::<_, String>(doc.to_string())
-    })
-    .map_err(|e| e.to_string())?
-    .map(drop)
 }
 
 impl App for Viewer {
