@@ -203,11 +203,13 @@ endsession-outro-unchecked = To close the programs now, click End Now: Reprise a
 endsession-outro-critical = The battery is critically low, so Reprise ends these programs in a few seconds. Anything they have not saved will be lost.
 endsession-end-now = End &Now
 
-## The Log Off and Turn off computer panels
+## The Log Off and Turn Off Computer panels
 powerpanel-title-log-off = Log Off Reprise
-powerpanel-title-turn-off = Turn off computer
+powerpanel-title-turn-off = Turn Off Computer
 powerpanel-switch-user = &Switch User
 powerpanel-switch-user-tip = Lets another user log on while your programs and files remain open.
+powerpanel-lock = L&ock
+powerpanel-lock-tip = Locks the computer. Your programs and files stay open, and you unlock it to carry on.
 powerpanel-log-off = &Log Off
 powerpanel-log-off-tip = Closes your programs and ends your Reprise session.
 powerpanel-stand-by = &Stand By
@@ -228,6 +230,7 @@ logon-title = Log On to Reprise
 logon-user-name = User name:
 logon-password = Password:
 logon-shut-down = Shut Down...
+logon-turn-off = Turn off computer
 logon-begin = To begin, click your user name
 logon-other-user = Other user
 logon-logged-on = Logged on

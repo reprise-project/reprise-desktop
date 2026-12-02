@@ -1,4 +1,4 @@
-//! The Log Off and Turn off computer panels: a title band with the logo, big icon buttons with
+//! The Log Off and Turn Off Computer panels: a title band with the logo, big icon buttons with
 //! labels under them on a lit band, and Cancel in the bottom band, with Restart Into... when offered
 //! and the Install updates check box while an offline update is prepared left of it. Model,
 //! layout, hit and access here; `blue::powerpanel` paints it and `interfaces::draw_power_panel` puts the two together.
@@ -12,6 +12,7 @@ use crate::theme::TextUnits;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Choice {
     SwitchUser,
+    Lock,
     LogOff,
     StandBy,
     Hibernate,
@@ -25,6 +26,7 @@ impl Choice {
     pub fn label(self) -> String {
         match self {
             Choice::SwitchUser => tr!("powerpanel-switch-user"),
+            Choice::Lock => tr!("powerpanel-lock"),
             Choice::LogOff => tr!("powerpanel-log-off"),
             Choice::StandBy => tr!("powerpanel-stand-by"),
             Choice::Hibernate => tr!("powerpanel-hibernate"),
@@ -38,6 +40,7 @@ impl Choice {
     pub fn tip(self) -> String {
         match self {
             Choice::SwitchUser => tr!("powerpanel-switch-user-tip"),
+            Choice::Lock => tr!("powerpanel-lock-tip"),
             Choice::LogOff => tr!("powerpanel-log-off-tip"),
             Choice::StandBy => tr!("powerpanel-stand-by-tip"),
             Choice::Hibernate => tr!("powerpanel-hibernate-tip"),
@@ -161,7 +164,7 @@ pub enum Event {
 }
 
 impl Panel {
-    /// `leave`'s button and Log Off, which has the focus.
+    /// `leave`'s button, Lock and Log Off, which has the focus.
     pub fn log_off(leave: Leave) -> Panel {
         let first = match leave {
             Leave::SwitchUser { live } => Big::new(Choice::SwitchUser, live),
@@ -169,8 +172,12 @@ impl Panel {
         };
         Panel {
             title: tr!("powerpanel-title-log-off"),
-            bigs: vec![first, Big::new(Choice::LogOff, true)],
-            focus: Part::Big(1),
+            bigs: vec![
+                first,
+                Big::new(Choice::Lock, true),
+                Big::new(Choice::LogOff, true),
+            ],
+            focus: Part::Big(2),
             shift: false,
             restart_into: false,
             updates: None,
@@ -403,8 +410,7 @@ const UPDATES_PAST_RESTART_INTO: Rect = Rect::new(
 /// The box itself, and the gap between it and its label.
 pub const CHECK: i32 = 13;
 pub const CHECK_GAP: i32 = 4;
-/// The big buttons' cells by count: their width and left edges.
-const TWO: (i32, [i32; 2]) = (115, [43, 158]);
+/// The three big buttons' cell width and left edges; another count is centred in cells as wide.
 const THREE: (i32, [i32; 3]) = (85, [29, 115, 200]);
 
 pub fn layout(p: &Panel, u: TextUnits) -> Layout {
@@ -413,7 +419,6 @@ pub fn layout(p: &Panel, u: TextUnits) -> Layout {
     let band = Rect::new(title.x, band_y, title.width, u.len(BAND_BOTTOM) - band_y);
     let n = p.bigs.len();
     let (w, xs): (i32, Vec<i32>) = match n {
-        2 => (TWO.0, TWO.1.to_vec()),
         3 => (THREE.0, THREE.1.to_vec()),
         _ => {
             let left = (W - n as i32 * THREE.0) / 2;
@@ -571,7 +576,7 @@ mod tests {
         assert_eq!(
             p.focus,
             Part::Big(1),
-            "Tab wraps past the greyed Switch User"
+            "Tab wraps past the greyed Switch User to Lock"
         );
         assert_eq!(p.key(Key::Tab { back: true }), Event::Redraw);
         assert_eq!(p.focus, Part::Cancel);
@@ -595,7 +600,8 @@ mod tests {
         assert_eq!(p.key(Key::Char('z')), Event::None);
         let mut l = Panel::log_off(Leave::SwitchUser { live: false });
         assert_eq!(l.key(Key::Char('s')), Event::None, "Switch User is greyed");
-        assert_eq!(l.key(Key::Char('l')), Event::Press(Part::Big(1)));
+        assert_eq!(l.key(Key::Char('o')), Event::Press(Part::Big(1)));
+        assert_eq!(l.key(Key::Char('l')), Event::Press(Part::Big(2)));
     }
 
     #[test]
@@ -650,8 +656,10 @@ mod tests {
             &Panel::log_off(Leave::SwitchUser { live: false }),
             TextUnits::ONE,
         );
-        let centres: Vec<i32> = l.cells.iter().map(|r| r.x + r.width / 2).collect();
-        assert_eq!(centres, vec![100, 215]);
+        assert_eq!(
+            l.cells, t.cells,
+            "Switch User, Lock and Log Off sit as Turn Off's three"
+        );
         assert_eq!(l.cancel, t.cancel);
     }
 
@@ -686,23 +694,26 @@ mod tests {
             .filter(|(id, _)| *id != ROOT)
             .map(|(id, n)| (id, n.label().map(str::to_owned), n.is_disabled()))
             .collect();
-        assert_eq!(buttons.len(), 3);
+        assert_eq!(buttons.len(), 4);
         assert_eq!(buttons[0].1.as_deref(), Some("Switch User"));
         assert!(buttons[0].2, "Switch User is greyed");
-        assert_eq!(buttons[2].1.as_deref(), Some("Cancel"));
-        assert_eq!(focus, buttons[1].0, "Log Off has the focus");
-        let b = tree.get(buttons[1].0).and_then(|n| n.bounds()).unwrap();
-        assert_eq!((b.x0, b.y0), (258.0, 123.0), "placed at the origin");
+        assert_eq!(buttons[1].1.as_deref(), Some("Lock"));
+        assert!(!buttons[1].2, "Lock is live");
+        assert_eq!(buttons[3].1.as_deref(), Some("Cancel"));
+        assert_eq!(focus, buttons[2].0, "Log Off has the focus");
+        let b = tree.get(buttons[2].0).and_then(|n| n.bounds()).unwrap();
+        assert_eq!((b.x0, b.y0), (300.0, 123.0), "placed at the origin");
     }
 
     #[test]
     fn the_log_off_panel_offers_disconnect_in_switch_users_place() {
         use crate::access::{ROOT, accesskit::Role};
         let mut p = Panel::log_off(Leave::Disconnect);
-        assert_eq!(p.bigs.len(), 2);
+        assert_eq!(p.bigs.len(), 3);
         assert_eq!(p.shown(0), Some((Choice::Disconnect, true)));
-        assert_eq!(p.shown(1), Some((Choice::LogOff, true)));
-        assert_eq!(p.focus, Part::Big(1), "Log Off has the focus");
+        assert_eq!(p.shown(1), Some((Choice::Lock, true)));
+        assert_eq!(p.shown(2), Some((Choice::LogOff, true)));
+        assert_eq!(p.focus, Part::Big(2), "Log Off has the focus");
         assert_eq!(p.key(Key::Char('d')), Event::Press(Part::Big(0)));
         let lay = layout(&p, TextUnits::ONE);
         let mut tree = Tree::new(ax::node(Role::Dialog, Rect::new(0, 0, 314, 200)));

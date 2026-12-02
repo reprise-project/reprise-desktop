@@ -255,7 +255,7 @@ impl Dialog {
         Outcome::Redraw
     }
 
-    /// Show or drop a Turn off computer panel's Restart Into... (`on`); true when it changed. Its
+    /// Show or drop a Turn Off Computer panel's Restart Into... (`on`); true when it changed. Its
     /// focus moves to Cancel when it goes.
     pub fn offer_restart_into(&mut self, on: bool) -> bool {
         let Style::Welcome(w) = &mut self.style else {
@@ -275,7 +275,7 @@ impl Dialog {
         true
     }
 
-    /// Whether an offline update is `prepared` changed what a Turn off computer panel shows: the
+    /// Whether an offline update is `prepared` changed what a Turn Off Computer panel shows: the
     /// Install updates check box came or went, checked only when it shows from the panel's first
     /// frame (`late` false). The dialog then wants laying out again.
     pub fn offer_updates(&mut self, prepared: bool, late: bool) -> bool {
@@ -289,7 +289,7 @@ impl Dialog {
         true
     }
 
-    /// What the Install updates check box of a Turn off computer panel says to do; Leave for any
+    /// What the Install updates check box of a Turn Off Computer panel says to do; Leave for any
     /// other dialog.
     pub fn updates(&self) -> Updates {
         match &self.style {

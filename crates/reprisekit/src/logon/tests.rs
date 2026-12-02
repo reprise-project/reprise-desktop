@@ -876,7 +876,7 @@ fn a_lock_without_power_shows_and_answers_no_power_button() {
 }
 
 #[test]
-fn switch_users_screen_opens_on_the_tiles_in_blue_and_glass() {
+fn switch_users_screen_opens_on_the_tiles_or_with_an_empty_name_where_none_are_listed() {
     for i in [Interface::Blue, Interface::Glass] {
         let mut m = Logon::new(i, users(3), true, Some("user1"));
         m.click(Part::Tile(1));

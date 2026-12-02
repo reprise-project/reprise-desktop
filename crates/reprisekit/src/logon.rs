@@ -38,7 +38,7 @@ pub mod text {
         tr!("logon-begin")
     }
     pub fn turn_off() -> String {
-        tr!("powerpanel-title-turn-off")
+        tr!("logon-turn-off")
     }
     pub fn switch_user() -> String {
         tr!("powerpanel-switch-user")

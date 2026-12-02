@@ -298,8 +298,9 @@ fn disabled_button_is_inert() {
         d.key(Key::Edit(EditKey::Insert("s".into()))),
         Outcome::Nothing
     );
-    assert_eq!(d.press(1), Outcome::Act(Action::Exit));
-    assert_eq!(d.press(2), Outcome::Close);
+    assert_eq!(d.press(1), Outcome::Act(Action::Lock));
+    assert_eq!(d.press(2), Outcome::Act(Action::Exit));
+    assert_eq!(d.press(3), Outcome::Close);
 }
 
 #[test]

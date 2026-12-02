@@ -6,10 +6,10 @@ Blue 1 restart focused 954345dcd489a6b5
 Blue 1 hibernate 335f5d288311dbf5
 Blue 1 cancel focused 99d9a67cf9feaa75
 Blue 1 cancel pressed a32384288e2d247c
-Blue 1 log off 2642083f0f018561
-Blue 1 log off focused 83bba2308e42550e
-Blue 1 log off hot feefbdf82da71bd2
-Blue 1 disconnect log off 8d5e708e12843494
+Blue 1 log off 67ace4196fd64ecb
+Blue 1 log off focused e4545489845dba3e
+Blue 1 log off hot 52826abe6b49401c
+Blue 1 disconnect log off 70a1256d0d3b1d7a
 Blue 1 disconnect turn off 23e871afbdb4237c
 Blue 1 restart into 6cd23cb7ede761bb
 Blue 1 restart into hot 38ebdb53bd319559
@@ -23,10 +23,10 @@ Blue 2 restart focused 37cf93c07d13a377
 Blue 2 hibernate ad7aef170873b213
 Blue 2 cancel focused 17a469e225e17145
 Blue 2 cancel pressed 4755772d7d7af2e8
-Blue 2 log off a2a1938d5e4dcfff
-Blue 2 log off focused 70a43e843519c865
-Blue 2 log off hot 2d1051b6f06c8741
-Blue 2 disconnect log off cd84c14991bf32f4
+Blue 2 log off c2bdb87252a84ca5
+Blue 2 log off focused 44be8a81bbc3a241
+Blue 2 log off hot 9c3e4a141cbd9771
+Blue 2 disconnect log off 1e7b92581e53d326
 Blue 2 disconnect turn off c9794e55418b1a8d
 Blue 2 restart into 3239a0c0011ea839
 Blue 2 restart into hot 0f8ff1eaef4fa458
@@ -40,10 +40,10 @@ Silver 1 restart focused 197f334dc8dbcbc2
 Silver 1 hibernate 61095f203d67ad20
 Silver 1 cancel focused 0d44b292a12b0df0
 Silver 1 cancel pressed 466d801a282d780c
-Silver 1 log off 31777693c00d47a4
-Silver 1 log off focused 2c2a2a020efd2375
-Silver 1 log off hot e410a8b53dc3e9d6
-Silver 1 disconnect log off 537f5f21b7fb3e19
+Silver 1 log off 51f911c948cb3788
+Silver 1 log off focused 28e299ab51fb37df
+Silver 1 log off hot 91349098374d77f0
+Silver 1 disconnect log off 35fded3384c48c2d
 Silver 1 disconnect turn off 0efb85d83c7d1a49
 Silver 1 restart into 4e1f21c76394e7f0
 Silver 1 restart into hot fdee9f4e68479e61
@@ -57,10 +57,10 @@ Silver 2 restart focused 415027eab3cdd97b
 Silver 2 hibernate 2ec6a33c662cd82e
 Silver 2 cancel focused a4f62d8bc27d5873
 Silver 2 cancel pressed 46e63031ed1703ff
-Silver 2 log off b82b4c290fa29836
-Silver 2 log off focused b526bd1a677ee822
-Silver 2 log off hot 7522d4d553ee846c
-Silver 2 disconnect log off 363896804a288c55
+Silver 2 log off 99bef478a7b04f1c
+Silver 2 log off focused d5bca1b3c62c06cc
+Silver 2 log off hot 88d92359e38f8a4e
+Silver 2 disconnect log off a678f1248685c9d7
 Silver 2 disconnect turn off 94a8bcc39ba948ae
 Silver 2 restart into 5dd124312805b73d
 Silver 2 restart into hot 6a1ffde0b70402b6

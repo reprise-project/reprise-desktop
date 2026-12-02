@@ -193,10 +193,10 @@ fn a_button_acts_on_the_release_over_it() {
     assert!(!d.drag_button(None), "still off it");
     assert_eq!(d.release_button(None), Some(Outcome::Redraw));
     assert_eq!(d.release_button(None), None, "nothing held");
-    assert!(d.press_button(1));
+    assert!(d.press_button(2));
+    assert!(d.drag_button(Some(3)));
     assert!(d.drag_button(Some(2)));
-    assert!(d.drag_button(Some(1)));
-    assert_eq!(d.release_button(Some(1)), Some(Outcome::Act(Action::Exit)));
+    assert_eq!(d.release_button(Some(2)), Some(Outcome::Act(Action::Exit)));
 }
 
 #[test]

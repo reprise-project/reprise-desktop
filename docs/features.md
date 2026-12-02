@@ -83,7 +83,7 @@ Mute balloons or sounds per program in the history menu or Settings > Notificati
 
 ## Lock, power and session
 
-The lock screen accepts your password or fingerprint (`[power] locker` sets an external locker with Reprise as fallback). Under `reprise-login`, the lock screen's power menu includes Switch User, Stand By, Restart and Turn Off. Switch User goes straight to the login screen, which opens on the users to pick from, or an empty user name, never on the account that switched away. `[lock] media` controls the lock-screen now-playing strip (`"controls"` hides title/artist, `"off"` hides the strip). `[effects] logon_animation` toggles lock transitions on Blue and Glass.
+Lock the computer with `Super+L`, Lock in the Log Off box, or Lock under Glass's Shut down options. The lock screen accepts your password or fingerprint (`[power] locker` sets an external locker with Reprise as fallback). Under `reprise-login`, the lock screen's power menu includes Switch User, Stand By, Restart and Turn Off. Switch User goes straight to the login screen, which opens on the users to pick from, or an empty user name, never on the account that switched away. `[lock] media` controls the lock-screen now-playing strip (`"controls"` hides title/artist, `"off"` hides the strip). `[effects] logon_animation` toggles lock transitions on Blue and Glass.
 
 Configure idle timeouts for screen saver, lock, screen off and suspend separately for AC and battery. The screen always locks before suspend. Set a Bluetooth phone in Settings > Screen Saver & Lock to lock when you walk away ([configuration.md](configuration.md#lock-when-away)).
 
