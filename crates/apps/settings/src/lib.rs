@@ -416,6 +416,9 @@ fn take<T>(rx: &Receiver<T>) -> Result<Option<T>, ()> {
     }
 }
 
+/// What the Cursor preview was drawn for: theme, size, ground, scale and text size.
+type PreviewKey = (String, i64, (Color, Color), i32, TextUnits);
+
 struct SettingsApp {
     path: PathBuf,
     loaded: model::Settings,
@@ -591,7 +594,7 @@ struct SettingsApp {
     dialog_px: u32,
     err_icon: Option<Canvas>,
     open_error: Option<String>,
-    preview_for: Option<(String, i64, (Color, Color), i32)>,
+    preview_for: Option<PreviewKey>,
     /// A Light or Dark preview radio was picked since the mode last moved: the Appearance sample
     /// keeps that face while a schedule turns.
     face_picked: bool,
@@ -1036,11 +1039,12 @@ impl SettingsApp {
             self.want.cursor_size,
             ground,
             scale,
+            self.units,
         );
         if self.preview_for.as_ref() == Some(&key) {
             return;
         }
-        let size = pages::preview_size(self.area());
+        let size = pages::preview_size(self.area(), self.units);
         let pic = cursors::preview(&key.0, key.1, size, ground, scale);
         self.sheet.pages[Page::Cursor.index()].set_picture(pages::CURSOR_PREVIEW, pic);
         self.preview_for = Some(key);

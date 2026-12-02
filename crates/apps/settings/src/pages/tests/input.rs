@@ -920,7 +920,19 @@ fn the_cursor_page_geometry() {
     assert_eq!(rect(&s, p, "cursor_theme"), Rect::new(92, 62, 274, 21));
     assert_eq!(rect(&s, p, "cursor_size"), Rect::new(92, 92, 110, 21));
     assert_eq!(rect(&s, p, CURSOR_PREVIEW), Rect::new(32, 160, 334, 208));
-    assert_eq!(preview_size(Area::MIN), (330, 204));
+    assert_eq!(
+        preview_size(Area::MIN, reprisekit::theme::TextUnits::ONE),
+        (330, 204)
+    );
+}
+
+#[test]
+fn the_cursor_preview_grows_with_the_text() {
+    let s = built();
+    let preview = s.pages[Page::Cursor.index()].item(CURSOR_PREVIEW).unwrap();
+    assert!(preview.grows, "the preview grows with the text");
+    let u = reprisekit::theme::TextUnits::new(12, 8);
+    assert_eq!(preview_size(Area::MIN, u), (495, 306));
 }
 
 #[test]
