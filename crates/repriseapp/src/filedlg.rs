@@ -743,8 +743,8 @@ pub struct Host {
     /// A typed path whose folders did not answer within [`RESOLVE_WAIT`]; the next resolve of the
     /// same path takes its answer instead of starting another probe.
     probing: Option<(PathBuf, Job<Probed>)>,
-    /// A last folder and the search for the nearest folder at or above it that did not answer
-    /// within [`LIST_WAIT`]; the next open on it takes the answer.
+    /// A last folder whose check that it is still there did not answer within [`LIST_WAIT`]; the
+    /// next open on it takes the answer.
     last_probe: Option<(PathBuf, Job<Option<PathBuf>>)>,
     /// Delete's work under way off the loop; [`Host::take_thumbs`] takes each step.
     deleting: Option<Job<Deleting>>,
@@ -882,19 +882,19 @@ impl Host {
         dlg
     }
 
-    /// `last`, or the nearest folder above it once it is gone, checked on a listing thread for
-    /// [`LIST_WAIT`]. A check that does not answer is kept, and the next open takes its answer
-    /// without waiting again.
+    /// `last` while it is still a folder, checked on a listing thread for [`LIST_WAIT`]; a gone
+    /// one opens on the caller's fallback. A check that does not answer is kept, and the next open
+    /// takes its answer without waiting again.
     fn last_folder(&mut self, last: PathBuf) -> Option<PathBuf> {
         let found = match self.last_probe.take() {
             Some((p, job)) if p == last => job.take().ok_or(job),
             _ => {
-                let job = nearest_folder(&last);
+                let job = still_folder(&last);
                 job.wait(LIST_WAIT).ok_or(job)
             }
         };
         match found {
-            Ok(nearest) => nearest,
+            Ok(found) => found,
             Err(job) => {
                 log::warn!("file dialog: {} is not responding", last.display());
                 self.last_probe = Some((last, job));
@@ -2390,12 +2390,10 @@ fn probe_folders(path: &Path) -> Job<Probed> {
     })
 }
 
-/// The nearest folder at or above `path`, read on a listing thread.
-fn nearest_folder(path: &Path) -> Job<Option<PathBuf>> {
+/// `path` while it is a folder, read on a listing thread.
+fn still_folder(path: &Path) -> Job<Option<PathBuf>> {
     let path = path.to_path_buf();
-    Job::spawn(None, move || {
-        path.ancestors().find(|p| p.is_dir()).map(Path::to_path_buf)
-    })
+    Job::spawn(None, move || path.is_dir().then_some(path))
 }
 
 pub fn taken(path: &Path) -> bool {

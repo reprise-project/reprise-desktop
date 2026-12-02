@@ -119,9 +119,8 @@ impl Viewer {
         self.open = Some(match dir {
             Some(dir) => self.host.open(dir, fields, units),
             None => {
-                let home =
-                    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
-                self.host.open_last(&home, fields, units)
+                let pictures = reprisefs::places::dialog_start("PICTURES", "Pictures");
+                self.host.open_last(&pictures, fields, units)
             }
         });
     }
