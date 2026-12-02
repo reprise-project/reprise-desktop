@@ -612,6 +612,7 @@ fn a_snap_group_whose_monitor_left_breaks_up_and_its_windows_go_to_the_remote_sc
     h.state.apply_layout(&hdmi, halves(), false, left.id, 0);
     h.state.apply_layout(&hdmi, halves(), false, right.id, 1);
     h.roundtrip(&mut c);
+    let zones = [frame(&h, left.id), frame(&h, right.id)];
     h.state.scene.remove_output(&hdmi);
     h.state.output_removed(&hdmi);
     h.roundtrip(&mut c);
@@ -619,6 +620,22 @@ fn a_snap_group_whose_monitor_left_breaks_up_and_its_windows_go_to_the_remote_sc
     for t in [left, right] {
         assert_eq!(h.state.wm.snap.group_of(t.id), None, "out of the group");
         assert!(centre_on(frame(&h, t.id), ebox), "on eDP-1");
+    }
+
+    h.output("HDMI-A-1", 1920, 1080);
+    h.roundtrip(&mut c);
+    for (t, zone) in [left, right].into_iter().zip(zones) {
+        let win = h.state.win(t.id).expect("the window");
+        assert!(
+            win.snapped.is_none(),
+            "a normal window with no rect from before the snap"
+        );
+        assert_eq!(h.state.wm.snap.group_of(t.id), None);
+        assert_eq!(
+            win.frame_rect(),
+            zone,
+            "back on HDMI-A-1 at its zone's place and size"
+        );
     }
 
     let _s = begin(&mut h, &[(0, 0, 1024, 768, 100)]);
@@ -645,6 +662,37 @@ fn waiting_windows_wait_for_a_deferred_monitor_enable_and_go_to_the_console_prim
     let f = frame(&h, t.id);
     assert!(centre_on(f, h.state.layout_box(Some(&primary))), "{f:?}");
     near(rel(f, area(&h, &primary)), from, area(&h, &primary));
+}
+
+fn set_scale(h: &mut Harness, c: &mut TestClient, o: &Output, scale: f64) {
+    let scale = smithay::output::Scale::Fractional(scale);
+    o.change_current_state(None, None, Some(scale), None);
+    h.state.update_layout();
+    h.roundtrip(c);
+}
+
+#[test]
+fn a_window_opened_while_another_waits_for_a_monitor_keeps_its_way_back_when_that_one_lands() {
+    let mut h = Harness::new();
+    let mut c = h.connect();
+    let (t, _) = held_window(&mut h, &mut c);
+    h.state.test_outputs_pending = true;
+    let dp = h.output("DP-1", 1920, 1080);
+    h.roundtrip(&mut c);
+    let u = h.map_toplevel(&mut c, "u", 400, 300);
+    h.state.move_to(u.id, 1400, 700);
+    h.roundtrip(&mut c);
+    let before = frame(&h, u.id);
+    set_scale(&mut h, &mut c, &dp, 2.0);
+    assert_ne!(frame(&h, u.id), before, "held inside DP-1 at 200%");
+    assert!(crate::console::homes::is_held(&h.state, t.id));
+
+    h.state.test_outputs_pending = false;
+    h.output("HDMI-A-1", 1920, 1080);
+    h.roundtrip(&mut c);
+    assert!(!crate::console::homes::is_held(&h.state, t.id), "landed");
+    set_scale(&mut h, &mut c, &dp, 1.0);
+    assert_eq!(frame(&h, u.id), before, "back at its place at 100%");
 }
 
 #[test]
