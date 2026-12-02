@@ -1078,7 +1078,8 @@ fn copy_then_remove(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<Lef
 /// system (FAT, exFAT) is a case-only rename, done through a free name. A
 /// `from` that [is a mount point](crate::ops::is_mount_point) is refused
 /// with `ResourceBusy` before anything moves. A move to another drive that left anything at
-/// `from` fails, naming it ([`LeftOut::text`]).
+/// `from` fails, naming it ([`LeftOut::text`]). A rename within one folder of a phone or camera
+/// goes through gvfs ([`on_gadget`]).
 pub fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
     let left = move_to_free_until(from, to, &AtomicBool::new(false))?;
     match left.is_empty() {
@@ -1116,6 +1117,15 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<Le
             format!("{} already exists", to.display()),
         )
     };
+    if let Some((old, new)) = on_gadget(from, to) {
+        // gvfs lets two entries of a phone's folder share a name, so this check is the only refusal.
+        if gadget_name_taken(&old, &new)? {
+            return Err(taken());
+        }
+        if let Some(renamed) = gadget_rename(&old, &new) {
+            return renamed.map(|()| LeftOut::default());
+        }
+    }
     let (Ok(from_c), Ok(to_c)) = (
         std::ffi::CString::new(from.as_os_str().as_bytes()),
         std::ffi::CString::new(to.as_os_str().as_bytes()),
@@ -1180,6 +1190,80 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<Le
     }
 }
 
+/// `from` and `to` with their folder resolved, when they name entries of one folder on a phone or
+/// camera gvfs mounted, where a rename goes through gvfs ([`gadget_rename`]): its FUSE folder
+/// renames a file there by copying it whole through the device, and refuses a folder (`EXDEV`).
+fn on_gadget(from: &Path, to: &Path) -> Option<(PathBuf, PathBuf)> {
+    use std::os::unix::fs::MetadataExt;
+    #[cfg(test)]
+    if GADGET_RENAME.get().is_some() {
+        return Some((from.to_path_buf(), to.to_path_buf()));
+    }
+    let dir = from.parent().filter(|d| Some(*d) == to.parent())?;
+    let (old, new) = (from.file_name()?, to.file_name()?);
+    let dir = std::fs::canonicalize(dir).ok()?;
+    let root = crate::ops::gvfs_root(std::fs::metadata(&dir).ok()?.dev())?;
+    gadget_folder(&dir, &root).then(|| (dir.join(old), dir.join(new)))
+}
+
+/// Whether `to` is taken on a phone, whose folder may fold case: by any entry beside it under the
+/// same name in another case, except `from` itself. A lookup that fails other than `NotFound` (a
+/// slow phone) fails.
+fn gadget_name_taken(from: &Path, to: &Path) -> io::Result<bool> {
+    match std::fs::symlink_metadata(to) {
+        Ok(_) => return Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let (Some(dir), Some(own), Some(name)) = (to.parent(), from.file_name(), to.file_name()) else {
+        return Ok(false);
+    };
+    let name = name.to_string_lossy().to_lowercase();
+    for entry in std::fs::read_dir(dir)? {
+        let other = entry?.file_name();
+        if other != own && other.to_string_lossy().to_lowercase() == name {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Renames `from` to `to` in one folder of a phone through gio ([`crate::netshare::rename_in_place`]);
+/// None without gio. gio killed at its deadline counts as done when gvfs made the rename meanwhile.
+fn gadget_rename(from: &Path, to: &Path) -> Option<io::Result<()>> {
+    let rename = crate::netshare::rename_in_place;
+    #[cfg(test)]
+    let rename = GADGET_RENAME.get().unwrap_or(rename);
+    Some(match rename(from, to)? {
+        Err(e) if e.kind() == io::ErrorKind::TimedOut && landed(from, to) => Ok(()),
+        r => r,
+    })
+}
+
+fn landed(from: &Path, to: &Path) -> bool {
+    std::fs::symlink_metadata(to).is_ok()
+        && std::fs::symlink_metadata(from).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+}
+
+#[cfg(test)]
+type Rename = fn(&Path, &Path) -> Option<io::Result<()>>;
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: the stand-in for gio that makes every rename on this thread one on a phone.
+    static GADGET_RENAME: std::cell::Cell<Option<Rename>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether `dir` is inside a phone's or camera's folder of gvfs's FUSE mount at `root`, named
+/// `mtp:host=...` or `gphoto2:host=...`.
+fn gadget_folder(dir: &Path, root: &Path) -> bool {
+    let share = dir.strip_prefix(root).ok().and_then(|d| d.iter().next());
+    share
+        .and_then(|s| s.to_str())
+        .and_then(|s| s.split_once(':'))
+        .is_some_and(|(scheme, _)| crate::portable::SCHEMES.contains(&scheme))
+}
+
 /// Whether `to` is `from`'s own directory entry under a name that differs
 /// only in case: same folder, same inode. Two hard links with such names
 /// match too; `rename_case` then finds `to` taken and refuses.
@@ -1226,6 +1310,27 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
+    fn only_a_folder_inside_a_phone_or_camera_share_is_a_gadget_folder() {
+        let root = Path::new("/run/user/1000/gvfs");
+        for (dir, gadget) in [
+            (
+                "/run/user/1000/gvfs/mtp:host=Pixel/Internal shared storage",
+                true,
+            ),
+            ("/run/user/1000/gvfs/mtp:host=Pixel", true),
+            ("/run/user/1000/gvfs/gphoto2:host=Cam/DCIM", true),
+            (
+                "/run/user/1000/gvfs/smb-share:server=nas,share=media",
+                false,
+            ),
+            ("/run/user/1000/gvfs", false),
+            ("/home/u/mtp:host=Pixel", false),
+        ] {
+            assert_eq!(gadget_folder(Path::new(dir), root), gadget, "{dir}");
+        }
+    }
+
+    #[test]
     fn no_recycle_bin_is_said_in_words_and_reads_as_not_found() {
         let e = NoTrash::error();
         assert_eq!(e.kind(), io::ErrorKind::NotFound);
@@ -1255,6 +1360,45 @@ mod tests {
         assert_eq!(fs::read_to_string(&to).unwrap(), "n");
         let left: Vec<_> = fs::read_dir(t.path()).unwrap().collect();
         assert_eq!(left.len(), 1, "only Notes.txt is left");
+    }
+
+    #[test]
+    fn a_phone_rename_refuses_a_name_taken_in_any_case_before_gio_and_falls_back_without_gio() {
+        let t = tempfile::tempdir().unwrap();
+        let at = |n: &str| t.path().join(n);
+        fs::write(at("a.jpg"), "a").unwrap();
+        fs::write(at("b.jpg"), "b").unwrap();
+        GADGET_RENAME.set(Some(|_: &Path, _: &Path| panic!("gio ran on a taken name")));
+        for taken in ["b.jpg", "B.jpg"] {
+            let e = move_to_free(&at("a.jpg"), &at(taken)).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::AlreadyExists, "{taken}");
+        }
+        GADGET_RENAME.set(Some(|_: &Path, _: &Path| None));
+        move_to_free(&at("a.jpg"), &at("A.jpg")).unwrap();
+        GADGET_RENAME.set(None);
+        assert_eq!(fs::read_to_string(at("A.jpg")).unwrap(), "a");
+        assert_eq!(fs::read_to_string(at("b.jpg")).unwrap(), "b");
+        assert!(!at("a.jpg").exists());
+    }
+
+    #[test]
+    fn a_phone_rename_gio_gave_up_on_counts_only_once_the_new_name_replaced_the_old() {
+        let t = tempfile::tempdir().unwrap();
+        let at = |n: &str| t.path().join(n);
+        fs::write(at("a.jpg"), "a").unwrap();
+        GADGET_RENAME.set(Some(|from: &Path, to: &Path| {
+            fs::rename(from, to).unwrap();
+            Some(Err(io::ErrorKind::TimedOut.into()))
+        }));
+        move_to_free(&at("a.jpg"), &at("c.jpg")).unwrap();
+        GADGET_RENAME.set(Some(|_: &Path, _: &Path| {
+            Some(Err(io::ErrorKind::TimedOut.into()))
+        }));
+        let e = move_to_free(&at("c.jpg"), &at("d.jpg")).unwrap_err();
+        GADGET_RENAME.set(None);
+        assert_eq!(e.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(fs::read_to_string(at("c.jpg")).unwrap(), "a");
+        assert!(!at("d.jpg").exists());
     }
 
     #[test]

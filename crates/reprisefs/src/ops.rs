@@ -22,7 +22,7 @@ pub use fileio::{
     open_regular_nofollow, read_regular, read_regular_nofollow, real_path, write_atomic,
     write_document, write_document_with, write_private,
 };
-pub(crate) use fileio::{create_temp_ending, on_a_drive, read_held, read_opened};
+pub(crate) use fileio::{create_temp_ending, gvfs_root, on_a_drive, read_held, read_opened};
 pub use left::{Left, LeftOut, Stayed, Why};
 pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point};
 #[cfg(test)]
