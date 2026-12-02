@@ -872,6 +872,7 @@ impl FileDlg {
             self.shell
                 .entries
                 .retain(|e| e.name.to_lowercase().contains(&needle));
+            self.shell.names_changed();
             self.chrome.unsearched = Some(all);
         }
         self.note_misses();
@@ -898,7 +899,7 @@ impl FileDlg {
                     *e = seen.clone();
                 }
             }
-            self.shell.entries = all;
+            self.shell.set_entries(all);
         }
         let needle = self.chrome.nav.search.text().to_lowercase();
         let searching = !needle.is_empty();
@@ -907,6 +908,7 @@ impl FileDlg {
             self.shell
                 .entries
                 .retain(|e| e.name.to_lowercase().contains(&needle));
+            self.shell.names_changed();
             self.chrome.unsearched = Some(all);
         }
         self.search_crumbs(searching);
