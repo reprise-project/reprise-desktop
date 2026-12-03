@@ -256,6 +256,9 @@ pub struct Form {
     /// The focused item. Every move goes through [`Form::set_focus`] (or
     /// `click`), since a spinner edits only while it has the focus.
     focus: Option<usize>,
+    /// The control greying took the focus from, while no other took it since: it gets the focus
+    /// back when it lights again ([`Form::set_enabled`]).
+    parked: Option<&'static str>,
     pub drag: Option<Drag>,
     /// The part the pointer rests on or holds. A held push button draws
     /// pushed only while the pointer is on it, and acts only if the
@@ -545,6 +548,7 @@ impl Form {
         let mut form = Form {
             items,
             focus: None,
+            parked: None,
             drag: None,
             pointer: Pointer::new(),
             point: None,

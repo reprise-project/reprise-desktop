@@ -1055,10 +1055,10 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
         (KB_REMOVE, picked.is_some_and(|i| i < count)),
         (KB_UP, picked.is_some_and(|i| 0 < i && i < count)),
     ];
+    let focused = page.focus().and_then(|f| page.items.get(f)).map(|i| i.id);
     for (id, on) in lit {
         page.set_enabled(id, on);
     }
-    let focused = page.focus().and_then(|f| page.items.get(f)).map(|i| i.id);
     if lit.iter().any(|&(id, on)| !on && focused == Some(id)) {
         page.focus_id(KB_LAYOUTS);
     }

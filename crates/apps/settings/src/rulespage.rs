@@ -198,10 +198,10 @@ pub fn fill(form: &mut Form, rules: &[Rule], pick: Option<usize>) {
         (UP, sel.is_some_and(|i| i > 0)),
         (DOWN, sel.is_some_and(|i| i + 1 < n)),
     ];
+    let focused = form.focus().and_then(|f| form.items.get(f)).map(|i| i.id);
     for (id, on) in lit {
         form.set_enabled(id, on);
     }
-    let focused = form.focus().and_then(|f| form.items.get(f)).map(|i| i.id);
     if lit.iter().any(|&(id, on)| !on && focused == Some(id)) {
         form.focus_id(LIST);
     }

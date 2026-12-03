@@ -651,7 +651,10 @@ impl SchedTasks {
                 self.send(Cmd::Refresh);
                 Reply::none()
             }
-            keysym::RETURN | keysym::KP_ENTER if self.form.focus().is_none() => {
+            // A button greyed under its own press parks the bar's focus: the keys stay with the bar.
+            keysym::RETURN | keysym::KP_ENTER
+                if self.form.focus().is_none() && !self.form.parked() =>
+            {
                 self.act(Act::Properties)
             }
             keysym::MENU => {
@@ -660,7 +663,7 @@ impl SchedTasks {
                 let y = lay.body.y + (row - self.list.view.top as i32 + 1) * lay.row_h();
                 self.open_menu(lay.body.x + 20, y, ctx, true)
             }
-            _ if k.mods.alt || self.form.focus().is_some() => return None,
+            _ if k.mods.alt || self.form.focus().is_some() || self.form.parked() => return None,
             _ => {
                 let moved = self.list.key(k, r, ctx)?;
                 self.sync();
@@ -1183,7 +1186,13 @@ impl repriseapp::Extended for SchedTasks {
                     .access(tree, ACCESS_ROOT, &ctx.text, forms.fonts.size_px);
                 let lay = self.list.layout(self.list_rect(ctx), ctx);
                 let list = self.list.view.access(&lay, tree, ACCESS_ROOT, "tasks");
-                tree.set_focus(bar.or(focus).unwrap_or(list));
+                // The list takes no key while the focus is parked: the reader stays on the window.
+                let rest = if self.form.parked() {
+                    ACCESS_ROOT
+                } else {
+                    list
+                };
+                tree.set_focus(bar.or(focus).unwrap_or(rest));
             }
         }
     }

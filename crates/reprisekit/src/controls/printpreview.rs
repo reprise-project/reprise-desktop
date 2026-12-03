@@ -244,10 +244,10 @@ impl Preview {
             (ZOOM_IN, laid && self.zoom == Zoom::Page),
             (ZOOM_OUT, laid && self.zoom == Zoom::Actual),
         ];
+        let focused = self.form.focus().map(|i| self.form.items[i].id);
         for (id, enabled) in on {
             self.form.set_enabled(id, enabled);
         }
-        let focused = self.form.focus().map(|i| self.form.items[i].id);
         let greyed = |id: &str| on.iter().any(|&(o, e)| o == id && !e);
         if let Some(id) = focused.filter(|id| greyed(id)) {
             let to = match id {

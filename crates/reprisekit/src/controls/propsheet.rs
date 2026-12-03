@@ -394,7 +394,7 @@ impl PropSheet {
         };
         page.items.extend(row);
         // A page with no controls of its own starts on OK.
-        if page.focus().is_none() {
+        if page.focus().is_none() && !page.parked() {
             page.focus_id(OK);
         }
         page

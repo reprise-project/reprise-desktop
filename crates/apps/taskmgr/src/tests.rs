@@ -633,7 +633,12 @@ fn a_focused_button_that_greys_hands_the_keyboard_on() {
     pages::follow_form(&mut t, &ctx);
     assert!(!enabled(&t, pages::START));
     assert_ne!(t.form.focus(), t.form.index_of(pages::START));
-    assert!(t.form.focus_live(), "the focus moves to a live control");
+    assert!(
+        t.form
+            .focus()
+            .is_some_and(|i| t.form.can_focus(t.form.items[i].id)),
+        "the focus moves to a live control"
+    );
     assert_eq!(t.keys, crate::focus::Stop::Form);
 }
 

@@ -345,7 +345,7 @@ fn space_as_an_editing_key_still_works_the_focused_control() {
 }
 
 #[test]
-fn a_greyed_focused_button_keeps_the_focus_and_takes_only_tab() {
+fn a_focused_button_greyed_in_place_takes_only_tab() {
     let mut f = Form::new(vec![
         Item::button("back", Rect::new(10, 10, 75, 23), "&Back", true, false),
         Item::button("reset", Rect::new(90, 10, 75, 23), "&Reset", true, false),
@@ -353,14 +353,10 @@ fn a_greyed_focused_button_keeps_the_focus_and_takes_only_tab() {
     ]);
     let reset = f.index_of("reset");
     f.focus_id("reset");
-    f.set_enabled("reset", false);
-    assert_eq!(f.focus, reset);
+    grey_in_place(&mut f, "reset");
     assert_eq!(f.key(Key::Enter), Event::None);
     assert_eq!(f.key(Key::Space), Event::None);
     assert_eq!(f.focus, reset);
-    f.set_enabled("reset", true);
-    assert_eq!(f.key(Key::Enter), Event::Pressed("reset"));
-    f.set_enabled("reset", false);
     f.key(Key::Tab { back: false });
     assert_eq!(f.focus, f.index_of("apply"));
     f.set_focus(reset);
@@ -368,23 +364,109 @@ fn a_greyed_focused_button_keeps_the_focus_and_takes_only_tab() {
     assert_eq!(f.focus, f.index_of("back"));
 }
 
+fn three_buttons() -> Form {
+    Form::new(vec![
+        Item::button("back", Rect::new(10, 10, 75, 23), "&Back", true, false),
+        Item::button("reset", Rect::new(90, 10, 75, 23), "&Reset", true, false),
+        Item::button("apply", Rect::new(170, 10, 75, 23), "&Apply", true, false),
+    ])
+}
+
 #[test]
-fn focus_live_holds_while_the_focused_control_can_take_the_keyboard() {
-    let mut f = Form::new(vec![
-        Item::button("ok", Rect::new(10, 10, 75, 23), "OK", true, true),
-        Item::button("apply", Rect::new(90, 10, 75, 23), "&Apply", true, false),
-    ]);
-    f.set_focus(None);
-    assert!(!f.focus_live(), "no focus");
-    f.set_focus(f.index_of("apply"));
-    assert!(f.focus_live());
-    f.set_enabled("ok", false);
-    assert!(f.focus_live(), "another control greying leaves it");
-    f.set_enabled("apply", false);
-    assert!(!f.focus_live(), "the focused control greyed");
+fn greying_the_focused_control_parks_the_focus_until_it_lights_again() {
+    let mut f = three_buttons();
+    f.focus_id("reset");
+    f.set_enabled("back", false);
     assert_eq!(
-        f.focus(),
-        f.index_of("apply"),
-        "the focus stays where it was"
+        f.focus,
+        f.index_of("reset"),
+        "another control greying leaves it"
     );
+    f.set_enabled("reset", false);
+    assert_eq!(f.focus, None, "parked on no control");
+    assert_eq!(f.key(Key::Space), Event::None, "Space presses nothing");
+    assert_eq!(f.key(Key::Enter), Event::None, "Enter presses nothing");
+    f.set_enabled("apply", true);
+    assert_eq!(f.focus, None, "another control lighting leaves it parked");
+    f.set_enabled("reset", true);
+    assert_eq!(f.focus, f.index_of("reset"), "back on the control it left");
+}
+
+#[test]
+fn a_parked_focus_stays_where_a_move_since_put_it() {
+    let mut f = three_buttons();
+    f.focus_id("reset");
+    f.set_enabled("reset", false);
+    f.focus_id("apply");
+    f.set_enabled("reset", true);
+    assert_eq!(f.focus, f.index_of("apply"), "a focus moved since stays");
+    f.set_enabled("apply", false);
+    f.set_focus(None);
+    f.set_enabled("apply", true);
+    assert_eq!(f.focus, None, "the host dropped the focus");
+}
+
+#[test]
+fn tab_and_shift_tab_from_a_parked_focus_go_to_the_first_and_last_live_stop() {
+    for (back, to) in [(false, "back"), (true, "apply")] {
+        let mut f = three_buttons();
+        f.focus_id("reset");
+        f.set_enabled("reset", false);
+        f.key(Key::Tab { back });
+        assert_eq!(f.focus, f.index_of(to), "back {back}");
+        f.set_enabled("reset", true);
+        assert_eq!(f.focus, f.index_of(to), "the focus moved: no return");
+    }
+}
+
+#[test]
+fn greying_a_row_of_controls_parks_on_the_focused_one_without_passing_the_others() {
+    let mut f = Form::new(vec![
+        Item::new(
+            "scheme",
+            Rect::new(10, 10, 150, 21),
+            Control::Combo(Combo::new(&["Balanced", "Saver"], 0, 2)),
+        ),
+        Item::radio("saver", 10, 40, "&Saver", "plan"),
+        Item::radio("balanced", 10, 60, "&Balanced", "plan"),
+        Item::button("ok", Rect::new(10, 90, 75, 23), "OK", true, false),
+    ]);
+    f.focus_id("scheme");
+    for id in ["scheme", "saver", "balanced"] {
+        f.set_enabled(id, false);
+        assert_eq!(f.focus, None, "{id}");
+    }
+    f.set_enabled("balanced", true);
+    assert_eq!(f.focus, None, "only the control it left takes it back");
+    f.set_enabled("scheme", true);
+    assert_eq!(f.focus, f.index_of("scheme"));
+}
+
+#[test]
+fn hand_on_parked_moves_to_the_stop_after_the_control_left_else_the_one_before() {
+    let mut f = three_buttons();
+    assert!(!f.hand_on_parked(), "nothing parked");
+    f.focus_id("reset");
+    f.set_enabled("reset", false);
+    assert!(f.hand_on_parked());
+    assert_eq!(f.focus, f.index_of("apply"));
+    f.set_enabled("apply", false);
+    assert!(f.hand_on_parked());
+    assert_eq!(f.focus, f.index_of("back"), "none after it: the one before");
+    f.set_enabled("back", false);
+    assert!(!f.hand_on_parked(), "no stop left");
+    assert_eq!(f.focus, None);
+}
+
+#[test]
+fn a_form_built_again_keeps_a_parked_focus() {
+    let mut f = three_buttons();
+    f.focus_id("reset");
+    f.set_enabled("reset", false);
+    let mut g = three_buttons();
+    g.carry(&f);
+    g.set_enabled("reset", false);
+    assert_eq!(g.focus, None);
+    g.set_enabled("reset", true);
+    assert_eq!(g.focus, g.index_of("reset"));
 }

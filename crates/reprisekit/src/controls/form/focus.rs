@@ -20,14 +20,30 @@ impl Form {
         self.focus
     }
 
-    /// Whether the focused control can still hold the keyboard: false once it greyed.
-    pub fn focus_live(&self) -> bool {
-        (self.focus.and_then(|i| self.items.get(i))).is_some_and(|i| i.focusable())
+    /// Whether greying parked the focus and the control it left can still take it back.
+    pub fn parked(&self) -> bool {
+        self.focus.is_none() && self.parked.is_some()
+    }
+
+    /// Moves a focus that greying parked ([`Form::set_enabled`]) to the tab stop after the
+    /// control it left, else the one before; false when none was parked or no stop is live.
+    pub fn hand_on_parked(&mut self) -> bool {
+        let Some(from) = (self.parked)
+            .filter(|_| self.focus.is_none())
+            .and_then(|id| self.index_of(id))
+        else {
+            return false;
+        };
+        let next = (from + 1..self.items.len())
+            .find(|&i| self.tab_stop(i))
+            .or_else(|| (0..from).rev().find(|&i| self.tab_stop(i)));
+        next.inspect(|&i| self.focus_by_key(i)).is_some()
     }
 
     /// Move the focus to item `to`, or off the form with `None`, as the keyboard does: a spinner
     /// being left shows its clamped value, one arriving selects its number. `click` goes through here.
     pub fn set_focus(&mut self, to: Option<usize>) {
+        self.parked = None;
         if to == self.focus {
             return;
         }

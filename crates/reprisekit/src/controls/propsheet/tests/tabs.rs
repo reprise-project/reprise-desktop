@@ -386,6 +386,19 @@ fn the_strip_is_a_tab_stop_its_arrows_turn_the_tabs() {
     assert_eq!(s.open().focus(), Some(0));
 }
 
+#[test]
+fn tab_and_shift_tab_from_a_parked_focus_go_to_the_pages_first_and_last_live_stop() {
+    for (back, to) in [(false, "check"), (true, CANCEL)] {
+        let mut s = sheet(&["Volume", "Sounds"], (361, 292));
+        s.pages[0].focus_id(OK);
+        s.pages[0].set_enabled(OK, false);
+        assert!(s.open().parked());
+        s.key(form::Key::Tab { back }, None);
+        assert!(!s.tabs.focused, "back {back}: the strip stays unfocused");
+        assert_eq!(s.open().focus(), s.open().index_of(to), "back {back}");
+    }
+}
+
 fn edit_page() -> Form {
     Form::new(vec![Item::new(
         "field",

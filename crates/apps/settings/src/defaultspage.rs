@@ -687,9 +687,9 @@ pub fn join_command(program: &str, args: &str) -> String {
 pub fn sync_buttons(form: &mut Form, d: &Defaults, row: Option<usize>) {
     let t = row.and_then(|r| d.type_at(r));
     let change = t.is_some();
+    let focused = form.focus().and_then(|f| form.items.get(f)).map(|i| i.id);
     form.set_enabled(CHANGE, change);
     form.set_enabled(RESTORE, t.is_some_and(|t| d.user_set(&t.mime)));
-    let focused = form.focus().and_then(|f| form.items.get(f)).map(|i| i.id);
     let greyed = |id: &str| {
         matches!(
             form.item(id).map(|i| &i.control),

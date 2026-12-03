@@ -911,6 +911,20 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn enter_after_a_keyboard_remove_leaves_the_window_open() {
+        let mut u = Users::new();
+        u.refresh(three(), faces(3));
+        u.list_focus = true;
+        u.list_key(&form::Key::Down, &ControlMetrics::CLASSIC);
+        u.form.focus_id(REMOVE);
+        let press = u.form.key(form::Key::Enter);
+        assert_eq!(u.event(press), Outcome::Remove(1001));
+        u.set_busy(true);
+        let again = u.form.key(form::Key::Enter);
+        assert_eq!(u.event(again), Outcome::None);
+    }
+
+    #[test]
     fn the_selection_follows_its_account_across_a_refresh() {
         let mut u = Users::new();
         u.refresh(three(), faces(3));

@@ -453,7 +453,7 @@ mod tests {
     }
 
     #[test]
-    fn a_second_enter_on_create_during_a_job_keeps_the_focus_and_does_nothing() {
+    fn a_second_enter_on_create_during_a_job_does_nothing_and_create_gets_the_focus_back() {
         let mut d = AddUser::new(Vec::new());
         type_into(&mut d, FULL, "Sam Lee");
         type_into(&mut d, PASSWORD, "pw12345!");
@@ -464,9 +464,19 @@ mod tests {
         d.set_busy(true);
         let ev = d.form.key(form::Key::Enter);
         assert_eq!(d.event(ev), Outcome::None);
-        assert_eq!(d.form.focus(), d.form.index_of(CREATE));
+        assert_eq!(d.form.focus(), None, "no other button holds the focus");
         d.set_busy(false);
         assert_eq!(d.form.focus(), d.form.index_of(CREATE));
+        d.set_busy(true);
+        d.set_busy(false);
+        d.set_taken(vec![d.text(LOGIN).to_string()]);
+        assert_eq!(
+            d.form.focus(),
+            None,
+            "a login the failed job made greys Create again"
+        );
+        let ev = d.form.key(form::Key::Enter);
+        assert_eq!(d.event(ev), Outcome::None, "and Enter cancels nothing");
     }
 
     fn tick(d: &mut AddUser, id: &str) {

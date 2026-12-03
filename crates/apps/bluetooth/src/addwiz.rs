@@ -968,6 +968,19 @@ mod tests {
     }
 
     #[test]
+    fn enter_after_picking_a_device_with_the_keyboard_presses_next() {
+        let t = t();
+        let mut w = at_search(&t);
+        assert_eq!(w.page.form.focus(), None, "greyed Next holds no focus");
+        assert!(w.list_key(&form::Key::Down, &ControlMetrics::CLASSIC));
+        assert!(w.list.selected_row().is_some());
+        let next = w.page.form.index_of(wizard::NEXT);
+        assert_eq!(w.page.form.focus(), next, "lit again, Next has it back");
+        let ev = w.page.form.key(form::Key::Enter);
+        assert!(matches!(w.event(ev, &t.text, &t.forms), Outcome::Pair(_)));
+    }
+
+    #[test]
     fn the_targets_requests_become_the_page_and_others_come_back() {
         let t = t();
         let mut w = at_search(&t);

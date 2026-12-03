@@ -416,7 +416,7 @@ fn a_greyed_focused_button_shows_no_ring_until_it_lights_again() {
         ]);
         f.focus_id("reset");
         let ringed = shot(&f);
-        f.set_enabled("reset", false);
+        grey_in_place(&mut f, "reset");
         let mut unfocused = f.clone();
         unfocused.set_focus(None);
         assert!(
