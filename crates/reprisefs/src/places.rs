@@ -102,6 +102,26 @@ impl UserDirs {
         let home = self.home.as_ref()?;
         Some(parse_user_dir(&self.text, home, key).unwrap_or_else(|| home.join(fallback)))
     }
+
+    /// [`document_dir_paths`] in this read.
+    pub fn document_dirs(&self) -> Vec<(PathBuf, &'static str)> {
+        const DIRS: [(&str, &str, &str); 5] = [
+            ("DOCUMENTS", "Documents", "folder-documents"),
+            ("PICTURES", "Pictures", "folder-pictures"),
+            ("MUSIC", "Music", "folder-music"),
+            ("VIDEOS", "Videos", "folder-videos"),
+            ("DOWNLOAD", "Downloads", "folder-download"),
+        ];
+        (DIRS.iter())
+            .filter_map(|(key, fallback, icon)| Some((self.dir(key, fallback)?, *icon)))
+            .collect()
+    }
+
+    /// [`special_folders`] in this read.
+    pub fn special_folders(&self) -> Vec<(PathBuf, &'static str)> {
+        let home = self.home.clone().map(|h| (h, "user-home"));
+        home.into_iter().chain(self.document_dirs()).collect()
+    }
 }
 
 impl Default for UserDirs {
@@ -160,33 +180,15 @@ pub fn parse_user_dir(text: &str, home: &Path, key: &str) -> Option<PathBuf> {
 }
 
 /// The folders a listing gives their own icon: home (`user-home`) and [`document_dir_paths`].
+/// Reads `user-dirs.dirs`, which blocks on a dead mount, so a host calls it off its loop.
 pub fn special_folders() -> Vec<(PathBuf, &'static str)> {
-    let home = std::env::var_os("HOME").map(|h| (PathBuf::from(h), "user-home"));
-    let mut out: Vec<(PathBuf, &'static str)> = home.into_iter().collect();
-    out.extend(document_dir_paths());
-    out
+    UserDirs::read().special_folders()
 }
 
 /// The user directories with their icon names, whether or not they exist, from one read and no
 /// stat: the Start menus' document folders, and what a listing matches its folders against.
 pub fn document_dir_paths() -> Vec<(PathBuf, &'static str)> {
-    const DIRS: [(&str, &str, &str); 5] = [
-        ("DOCUMENTS", "Documents", "folder-documents"),
-        ("PICTURES", "Pictures", "folder-pictures"),
-        ("MUSIC", "Music", "folder-music"),
-        ("VIDEOS", "Videos", "folder-videos"),
-        ("DOWNLOAD", "Downloads", "folder-download"),
-    ];
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
-        return Vec::new();
-    };
-    let text = std::fs::read_to_string(user_dirs_file()).unwrap_or_default();
-    DIRS.iter()
-        .map(|(key, fallback, icon)| {
-            let dir = parse_user_dir(&text, &home, key).unwrap_or_else(|| home.join(fallback));
-            (dir, *icon)
-        })
-        .collect()
+    UserDirs::read().document_dirs()
 }
 
 /// The name of the recently used files' place, in the places bar as in Start.

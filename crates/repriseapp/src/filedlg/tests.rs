@@ -17,7 +17,8 @@ fn listed(
         icons.scale(),
         reprisekit::icontheme::LISTING_PX,
     );
-    listing(folders, id, r, icons, false).folder
+    let specials = reprisefs::places::special_folders();
+    listing(folders, id, r, icons, false, &specials).folder
 }
 
 fn host_in(t: &Path) -> Host {
@@ -421,6 +422,66 @@ fn a_memory_file_that_does_not_answer_keeps_the_last_read() {
 fn every_host_shares_one_worker_for_the_files_under_home() {
     let (a, b) = (Host::default(), Host::default());
     assert!(std::ptr::eq(a.home_files(), b.home_files()));
+}
+
+/// `user-dirs.dirs` sits on a mount that stopped answering: a folder still lists at once, its
+/// folders' icons matched against the last read of the user folders. Reruns in a child process,
+/// whose test session gives it a home of its own, as the FIFO would block every other test.
+#[test]
+fn a_user_dirs_file_that_does_not_answer_leaves_listing_alone() {
+    use std::time::{Duration, Instant};
+    const CHILD: &str = "REPRISEAPP_DEAD_USER_DIRS_CHILD";
+    const HANG: Duration = Duration::from_secs(30);
+    let name = "filedlg::tests::a_user_dirs_file_that_does_not_answer_leaves_listing_alone";
+    if std::env::var_os(CHILD).is_none() {
+        let out = tempfile::NamedTempFile::new().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--test-threads=1"])
+            .env(CHILD, "1")
+            .stdout(out.reopen().unwrap())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let until = Instant::now() + HANG;
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if Instant::now() > until {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("the listing hung on user-dirs.dirs");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let printed = std::fs::read_to_string(out.path()).unwrap_or_default();
+        assert!(status.success(), "the child failed:\n{printed}");
+        assert!(printed.contains("1 passed"), "the child ran the test");
+        return;
+    }
+    let t = tempfile::tempdir().unwrap();
+    let own = t.path().join("own");
+    std::fs::create_dir_all(own.join("sub")).unwrap();
+    let mut h = host_of(&t.path().join("filedialog.toml"), "test.app");
+    let file = reprisefs::places::user_dirs_file();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&file).status();
+    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    // An earlier open's read went out to the FIFO and never came back.
+    let out = h.home_files().send(UserDirs::read);
+    assert!(out.wait(Duration::ZERO).is_none());
+
+    let start = Instant::now();
+    let mut dlg = h.open_last(at(&own), open_fields(), Theme::default().text);
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let id = h.folder.expect("a folder");
+    h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
+    assert!(
+        start.elapsed() < HANG / 4,
+        "the open waited on user-dirs.dirs"
+    );
+    assert!(has(&dlg, "sub"), "the folder listed");
+    assert_eq!(shown(&h), own);
 }
 
 #[test]
