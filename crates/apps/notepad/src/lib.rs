@@ -152,7 +152,7 @@ struct Notepad {
     /// loop: the recovery dir is under home.
     recovery: Option<reprisexdg::worker::Worker>,
     /// Declined recovery files still on their way to the Recycle Bin: a refusal is told on a wake.
-    recycling: Vec<reprisexdg::worker::Answer<Result<(), String>>>,
+    recycling: Vec<(String, reprisexdg::worker::Answer<std::io::Result<()>>)>,
     /// Takes each file opened or saved.
     recent: Recent,
     /// Kept here because `children(&self)` has no `Ctx`.

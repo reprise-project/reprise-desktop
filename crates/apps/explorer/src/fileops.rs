@@ -28,6 +28,11 @@ use reprisekit::theme::Theme;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
+/// The chooser's "Always use" writes of `mimeapps.list`, run in the order they were chosen, so
+/// the last choice for a type is the one that stays.
+static DEFAULT_WRITES: std::sync::LazyLock<reprisexdg::worker::Worker> =
+    std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("default-app"));
+
 /// The icon size of the Open With and Send To menus' rows: the menu's icon column at the text size.
 pub(crate) fn menu_icon_px(theme: &Theme) -> i32 {
     MenuStyle::context(theme, ContextBitmaps::Icons).icon_px()
@@ -1983,13 +1988,18 @@ impl Explorer {
 
     /// The mime-apps lists and type tree, read on a listing thread for [`Explorer::list_wait`]; past
     /// it (a home on a mount that stopped answering) the last read stands, and until that read
-    /// answers no other starts. A read that answered late is taken by the next ask.
+    /// answers no other starts. A read that answered late is taken by the next ask, and one that
+    /// panicked lets the next ask read again.
     pub(crate) fn defaults(&mut self, ctx: &Ctx) -> std::sync::Arc<reprisefs::props::Defaults> {
         if let Some(out) = &self.defaults_read {
-            if let Some(d) = out.take() {
-                self.defaults = std::sync::Arc::new(d);
-                self.defaults_read = None;
+            match out.try_take() {
+                Ok(d) => self.defaults = std::sync::Arc::new(d),
+                Err(std::sync::mpsc::TryRecvError::Empty) => return self.defaults.clone(),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    log::warn!("explorer: the read of the mime-apps lists panicked");
+                }
             }
+            self.defaults_read = None;
             return self.defaults.clone();
         }
         let read = self.spawn_read(ctx, reprisefs::props::Defaults::read);
@@ -2229,9 +2239,15 @@ impl Explorer {
         };
         if always && let Some(mime) = c.mime.clone() {
             let id = app.id.clone();
+            let shown = id.to_string();
+            let written =
+                DEFAULT_WRITES.send(move || reprisefs::props::set_default_app(&mime, &id));
+            // A close waits for this job, so for the write, CLOSE_WAIT at most.
             self.spawn_job(ctx, move || {
-                if let Err(e) = reprisefs::props::set_default_app(&mime, &id) {
-                    log::warn!("explorer: cannot make {id} the default: {e}");
+                match written.wait(repriseapp::CLOSE_WAIT) {
+                    Some(Ok(())) => {}
+                    Some(Err(e)) => log::warn!("explorer: cannot make {shown} the default: {e}"),
+                    None => log::warn!("explorer: making {shown} the default did not finish"),
                 }
                 Box::new(|_: &mut Explorer, _: &mut Ctx| Reply::none())
             });

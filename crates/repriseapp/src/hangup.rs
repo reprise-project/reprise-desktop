@@ -51,6 +51,18 @@ pub(crate) fn on_signals(socket: BorrowedFd) {
     }
 }
 
+/// How long [`crate::App::emergency`] may wait on a write: inside [`RESCUE_S`] after an ending
+/// signal, longer after a lost connection or a panic, which no alarm ends.
+pub fn rescue_wait() -> std::time::Duration {
+    use std::time::Duration;
+    const MARGIN: Duration = Duration::from_secs(1);
+    const AFTER_LOSS: Duration = Duration::from_secs(30);
+    match PENDING.load(Ordering::Acquire) {
+        0 => AFTER_LOSS,
+        _ => Duration::from_secs(RESCUE_S.into()) - MARGIN,
+    }
+}
+
 /// The pid of the compositor at the other end of the display connection, from the socket's peer
 /// credentials; an error before [`crate::run`] has connected.
 pub fn compositor_pid() -> Result<u32, String> {

@@ -135,7 +135,10 @@ pub use deliver::{TICK_MS, fake_focus_cues, focus_cues};
 pub use dnd::{Accept, Actions, DragAction, DragOut, DropKind, Dropped, Offered, Staged, Uri};
 pub use event::{BTN_LEFT, BTN_RIGHT, Event, FinePoint, KeyInput, Mods, PointerInput};
 pub use fielddrop::{DropForm, FileDrop};
-pub use hangup::compositor_pid;
+pub use hangup::{compositor_pid, rescue_wait};
+
+/// How long a hidden close waits for writes still out before the program quits without them.
+pub const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 pub use input::caps_lock;
 pub use look::{
     caption_fit, dialog_max_w, session_dark, set_session_dark, start_forms, start_px, start_text,

@@ -149,3 +149,71 @@ fn always_use_writes_the_default_off_the_loop() {
         std::thread::yield_now();
     }
 }
+
+/// How many of this process's fds are open on `path`.
+fn opened(path: &Path) -> usize {
+    let entries = std::fs::read_dir("/proc/self/fd").expect("the fd table");
+    (entries.flatten())
+        .filter(|e| std::fs::read_link(e.path()).is_ok_and(|p| p == path))
+        .count()
+}
+
+/// The first write waits on the list's lock, which the test holds; the lock file then moves
+/// away, so a second write that does not queue behind the first takes a fresh lock and lands
+/// before it.
+#[test]
+fn always_use_twice_on_a_slow_home_keeps_the_last_choice() {
+    let Some(_) = dead_home("always_use_twice_on_a_slow_home_keeps_the_last_choice") else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = text_window(dir.path(), &mut ctx);
+    ex.app_index.push(app("Writer", "writer", &["text/plain"]));
+    let ids: Vec<String> = ex.app_index.iter().map(|a| a.id.to_string()).collect();
+    let mut choosers = Vec::new();
+    for _ in &ids {
+        ex.choose_program_for(&dir.path().join("a.txt"), None, &mut ctx);
+        let Some(Dialog::ChooseProgram(mut c)) = ex.take_up() else {
+            panic!("expected the chooser");
+        };
+        c.mime = Some("text/plain".into());
+        choosers.push(c);
+    }
+    let list = reprisefs::props::user_mimeapps().expect("a config home");
+    let lock_at = std::fs::canonicalize(list.parent().expect("a dir"))
+        .expect("the config home")
+        .join(".mimeapps.list.lock");
+    let lock = std::fs::File::create(&lock_at).expect("the lock file");
+    lock.lock().expect("the lock");
+    let mut choosers = choosers.into_iter().zip(&ids);
+    let (c, first) = choosers.next().expect("two choosers");
+    ex.choose_program_ok(*c, first.clone(), true, &mut ctx);
+    let until = Instant::now() + HANG;
+    while opened(&lock_at) < 2 {
+        assert!(
+            Instant::now() < until,
+            "the first write never took the lock"
+        );
+        std::thread::yield_now();
+    }
+    std::fs::rename(&lock_at, lock_at.with_extension("held")).expect("move the lock");
+    let (c, last) = choosers.next().expect("two choosers");
+    ex.choose_program_ok(*c, last.clone(), true, &mut ctx);
+    let chose = |id: &str| {
+        std::fs::read_to_string(&list).is_ok_and(|t| t.contains(&format!("text/plain={id}")))
+    };
+    // A second write beside the first lands now; one queued behind it waits for the lock.
+    let beside = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < beside && !chose(last) {
+        std::thread::yield_now();
+    }
+    drop(lock);
+
+    while ex.jobs_pending > 0 {
+        assert!(Instant::now() < until, "the writes never landed");
+        ex.wake(&mut ctx);
+        std::thread::yield_now();
+    }
+    assert!(chose(last), "the last choice stays");
+}
