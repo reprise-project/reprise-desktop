@@ -1524,8 +1524,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
             if linkhost::start(id) {
                 return;
             }
-            let label = repriseconf::pages::program(id).map_or(id.to_string(), |p| p.label());
-            log::warn!("--page: {label} is not installed");
+            log::warn!("--page: {id} is not installed");
             None
         }
         Some((Entry::Page(p), focus)) => Some((p, focus)),

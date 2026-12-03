@@ -350,11 +350,11 @@ fn advanced_groups_what_has_no_other_page() {
     let p = Page::Advanced;
     assert_eq!(rect(&s, p, "task_manager"), Rect::new(20, 60, 358, 20));
     assert_eq!(rect(&s, p, "restart_notice"), Rect::new(20, 90, 13, 13));
-    assert_eq!(rect(&s, p, "turnoff_group"), Rect::new(20, 112, 358, 93));
-    assert_eq!(rect(&s, p, "standby"), Rect::new(32, 142, 163, 20));
-    assert_eq!(rect(&s, p, "poweroff"), Rect::new(203, 142, 163, 20));
-    assert_eq!(rect(&s, p, "reboot"), Rect::new(32, 179, 163, 20));
-    assert_eq!(rect(&s, p, "hibernate"), Rect::new(203, 179, 163, 20));
+    assert_eq!(rect(&s, p, "turnoff_group"), Rect::new(20, 112, 358, 95));
+    assert_eq!(rect(&s, p, "standby"), Rect::new(32, 144, 163, 20));
+    assert_eq!(rect(&s, p, "poweroff"), Rect::new(203, 144, 163, 20));
+    assert_eq!(rect(&s, p, "reboot"), Rect::new(32, 182, 163, 20));
+    assert_eq!(rect(&s, p, "hibernate"), Rect::new(203, 182, 163, 20));
     let d = Settings::default();
     use reprisekit::interface::Interface;
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -2154,4 +2154,15 @@ fn the_session_exclude_terminal_apps_and_attention_flash_rows_pin_their_pixels()
         ],
         &rows,
     );
+}
+
+/// The Turn Off group, each label 16 px over its half-width field.
+#[test]
+fn the_turn_off_group_pins_its_pixels_in_every_look() {
+    let row = Rect::new(20, 112, 358, 95);
+    let pins = [row_pins(
+        &with(&Settings::default()).pages[Page::Advanced.index()],
+        row,
+    )];
+    check_rows("turnoff_group", &["default"], &pins);
 }

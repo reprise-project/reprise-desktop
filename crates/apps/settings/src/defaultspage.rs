@@ -1189,6 +1189,19 @@ pub(crate) mod tests {
         reprisekit::pins::check_file(&file, &got);
     }
 
+    /// The File types list at the smallest sheet: its header and four rows, Classic at 100%.
+    #[test]
+    fn the_file_types_list_pins_its_pixels() {
+        reprisekit::pins::fonts();
+        let (c, list, _) = drawn(false);
+        let got = [(
+            "Classic".to_string(),
+            reprisekit::pins::fnv(&c.copy_rect(list)),
+        )];
+        let file = reprisekit::crate_dir!().join("tests/pins/file_types_list.txt");
+        reprisekit::pins::check_file(&file, &got);
+    }
+
     #[test]
     fn the_page_draws_the_list_under_a_dropped_combo() {
         let cs = reprisekit::theme::Theme::default().colors;
