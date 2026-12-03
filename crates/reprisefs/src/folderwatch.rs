@@ -24,7 +24,7 @@ const MIN_GAP: Duration = Duration::from_secs(1);
 
 /// How long to wait before waking for an event, given the time since the last wake (`None` before
 /// the first).
-fn settle(since_wake: Option<Duration>) -> Duration {
+pub(crate) fn settle(since_wake: Option<Duration>) -> Duration {
     since_wake.map_or(COALESCE, |t| COALESCE.max(MIN_GAP.saturating_sub(t)))
 }
 

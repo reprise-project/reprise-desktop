@@ -636,6 +636,115 @@ fn a_folder_made_in_the_shown_folder_gives_its_tree_node_a_plus() {
     wake_until(&mut ex, &mut ctx, |ex| plus(ex) == Some(false));
 }
 
+/// A Folders node expanded beside the shown folder follows a subfolder made or removed outside
+/// the window; collapsing it stops its watch.
+#[test]
+fn a_subfolder_made_outside_shows_under_its_expanded_tree_node() {
+    let top = tempfile::Builder::new()
+        .prefix("tree")
+        .tempdir()
+        .expect("a temp dir");
+    let a = top.path().join("a");
+    std::fs::create_dir_all(a.join("old")).expect("mkdir");
+    let mut ctx = test_ctx();
+    let here = Place::Folder(top.path().to_path_buf());
+    let mut ex = test_explorer(here.clone(), &mut ctx);
+    ex.build_tree(&mut ctx);
+    ex.show(here, &mut ctx);
+    let at = ex
+        .tree_path_of(&Place::Folder(a.clone()))
+        .expect("a's node");
+    ex.tree.node_mut(&at).expect("a's node").expanded = true;
+    ex.fill_node(at, &mut ctx);
+    let kids = |ex: &Explorer| -> Vec<String> {
+        (ex.tree_path_of(&Place::Folder(a.clone())))
+            .and_then(|p| ex.tree.node(&p))
+            .map_or_else(Vec::new, |n| {
+                n.children.iter().map(|c| c.label.clone()).collect()
+            })
+    };
+    let wake = |ex: &mut Explorer, ctx: &mut Ctx| {
+        ex.event(MAIN, Event::Wake, ctx);
+    };
+    let woken_until = |ex: &mut Explorer, ctx: &mut Ctx, done: &dyn Fn(&Explorer) -> bool| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !done(ex) {
+            assert!(std::time::Instant::now() < end, "the tree followed");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            wake(ex, ctx);
+        }
+    };
+    let watching =
+        |ex: &Explorer, dir: &Path| ex.tree_watch.as_ref().is_some_and(|w| w.watching(dir));
+    woken_until(&mut ex, &mut ctx, &|ex| {
+        kids(ex) == ["old"] && watching(ex, &a)
+    });
+
+    std::fs::create_dir(a.join("new")).expect("mkdir");
+    woken_until(&mut ex, &mut ctx, &|ex| kids(ex) == ["new", "old"]);
+    std::fs::remove_dir(a.join("old")).expect("rmdir");
+    woken_until(&mut ex, &mut ctx, &|ex| kids(ex) == ["new"]);
+
+    let at = ex
+        .tree_path_of(&Place::Folder(a.clone()))
+        .expect("a's node");
+    ex.tree.node_mut(&at).expect("a's node").expanded = false;
+    wake(&mut ex, &mut ctx);
+    assert!(!watching(&ex, &a), "a collapsed node is not watched");
+}
+
+#[test]
+fn an_expanded_folder_swapped_in_place_is_still_watched() {
+    let top = tempfile::Builder::new()
+        .prefix("tree")
+        .tempdir()
+        .expect("a temp dir");
+    let (a, b) = (top.path().join("a"), top.path().join("a/b"));
+    std::fs::create_dir_all(b.join("x")).expect("mkdir");
+    std::fs::create_dir_all(top.path().join("a/b.new/y")).expect("mkdir");
+    let mut ctx = test_ctx();
+    let here = Place::Folder(top.path().to_path_buf());
+    let mut ex = test_explorer(here.clone(), &mut ctx);
+    ex.build_tree(&mut ctx);
+    ex.show(here, &mut ctx);
+    let kids = |ex: &Explorer, dir: &Path| -> Vec<String> {
+        (ex.tree_path_of(&Place::Folder(dir.to_path_buf())))
+            .and_then(|p| ex.tree.node(&p))
+            .map_or_else(Vec::new, |n| {
+                n.children.iter().map(|c| c.label.clone()).collect()
+            })
+    };
+    let woken_until = |ex: &mut Explorer, ctx: &mut Ctx, done: &dyn Fn(&Explorer) -> bool| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !done(ex) {
+            assert!(std::time::Instant::now() < end, "the tree followed");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            ex.event(MAIN, Event::Wake, ctx);
+        }
+    };
+    let expand = |ex: &mut Explorer, ctx: &mut Ctx, dir: &Path| {
+        let at = (ex.tree_path_of(&Place::Folder(dir.to_path_buf()))).expect("a node");
+        ex.tree.node_mut(&at).expect("a node").expanded = true;
+        ex.fill_node(at, ctx);
+    };
+    let watching =
+        |ex: &Explorer, dir: &Path| ex.tree_watch.as_ref().is_some_and(|w| w.watching(dir));
+    expand(&mut ex, &mut ctx, &a);
+    woken_until(&mut ex, &mut ctx, &|ex| kids(ex, &a) == ["b", "b.new"]);
+    expand(&mut ex, &mut ctx, &b);
+    woken_until(&mut ex, &mut ctx, &|ex| {
+        kids(ex, &b) == ["x"] && watching(ex, &a) && watching(ex, &b)
+    });
+
+    std::fs::rename(&b, a.join("b.old")).expect("mv");
+    std::fs::rename(a.join("b.new"), &b).expect("mv");
+    woken_until(&mut ex, &mut ctx, &|ex| {
+        kids(ex, &a) == ["b", "b.old"] && kids(ex, &b) == ["y"] && watching(ex, &b)
+    });
+    std::fs::create_dir(b.join("z")).expect("mkdir");
+    woken_until(&mut ex, &mut ctx, &|ex| kids(ex, &b) == ["y", "z"]);
+}
+
 #[test]
 fn narrowing_keeps_matching_names_in_any_case_and_the_groups_still_holding_one() {
     let listed = Listed {

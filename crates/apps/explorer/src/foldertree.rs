@@ -606,6 +606,28 @@ pub fn filled(tree: &TreeView, places: &[Place]) -> Vec<(Vec<usize>, Place)> {
     out
 }
 
+/// The folders of the expanded nodes shown, each once: what a watch on the open tree covers. A
+/// node under a collapsed one is not shown, so not watched.
+pub fn expanded_dirs(tree: &TreeView, places: &[Place]) -> Vec<PathBuf> {
+    fn walk(nodes: &[Node], places: &[Place], out: &mut Vec<PathBuf>) {
+        for n in nodes.iter().filter(|n| n.expanded) {
+            let place = places.get(n.id as usize);
+            if let Some(dir) = place
+                .filter(|p| **p != Place::RecycleBin)
+                .and_then(Place::path)
+            {
+                out.push(dir);
+            }
+            walk(&n.children, places, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(&tree.roots, places, &mut out);
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// Every node the tree holds for `place`: Home has one under the Desktop and one under Computer.
 pub fn paths_of(tree: &TreeView, places: &[Place], place: &Place) -> Vec<Vec<usize>> {
     fn walk(
