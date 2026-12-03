@@ -5,9 +5,10 @@
 
 use crate::classic::widgets::draw_label;
 use crate::look::Paint;
+use crate::look::styled;
 use crate::raster::{Canvas, Rect};
 use crate::shape;
-use crate::style::{PANE_AT, PageInks};
+use crate::style::{PANE_AT, PageInks, Part};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
 
@@ -73,8 +74,9 @@ pub fn draw_heading(
     );
 }
 
-/// A section over `group` (a group box's rect): `label` in the window text at `lr`, moved to the
-/// group's left edge, then a rule across to the group's right edge through the label's middle.
+/// A section over `group` (a group box's rect): `label` in the window text at `lr`, or a greyed
+/// group box caption's ink when not `enabled`, moved to the group's left edge, then a rule across to the group's
+/// right edge through the label's middle.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_section(
     c: &mut Canvas,
@@ -84,28 +86,31 @@ pub fn draw_section(
     group: Rect,
     lr: Rect,
     label: &str,
+    enabled: bool,
     px: u32,
 ) {
     let s = p.s;
     let lr = Rect::new(group.x, lr.y, lr.width, lr.height);
     p.fill_back(c, lr);
     let shown = p.label(label);
-    draw_label(
-        c,
-        text,
-        lr,
-        &shown,
-        false,
-        p.cs.window_text,
-        Align::Left,
-        px,
-        s,
-    );
+    let (text, ink) = match enabled {
+        true => (text, p.cs.window_text),
+        false => (text.inked(), greyed_heading_ink(p)),
+    };
+    draw_label(c, text, lr, &shown, false, ink, Align::Left, px, s);
     let from = lr.right() + RULE_GAP * s;
     let y = lr.y + lr.height / 2;
     if from < group.right() {
         c.fill_rect(Rect::new(from, y, group.right() - from, s), inks.rule);
     }
+}
+
+/// A greyed section heading's ink: the group box's Disabled text colour, as a greyed group box
+/// caption takes.
+fn greyed_heading_ink(p: &Paint) -> Color {
+    p.look.style().map_or(p.cs.gray_text, |st| {
+        styled::disabled_ink(st, Part::GroupBox, p)
+    })
 }
 
 /// A link's ink: a task's or a content link's, lighter under the pointer, `gray` when dead; a
@@ -191,6 +196,26 @@ mod tests {
             let untouched = c.get(5, 5) == Color::rgb(1, 2, 3).argb();
             assert_eq!(untouched, !draws, "{i:?}");
         }
+    }
+
+    #[test]
+    fn a_greyed_section_heading_takes_the_group_boxs_disabled_ink() {
+        crate::pins::fonts();
+        let mut theme = theme_for(Interface::Glass);
+        let red = Color::rgb(0xC0, 0, 0);
+        let st = (theme.look.style().unwrap().clone()).with_text_color(
+            Part::GroupBox,
+            crate::style::State::Disabled,
+            red,
+        );
+        theme.look = crate::paint::Look::Styled(std::sync::Arc::new(st));
+        let (p, text) = (theme.paint(), TextRenderer::load(&theme.fonts));
+        let mut c = Canvas::new(120, 30);
+        let (group, lr) = (Rect::new(2, 2, 110, 26), Rect::new(2, 4, 60, 16));
+        let inks = inks(&p).unwrap();
+        draw_section(&mut c, &text, &p, &inks, group, lr, "Off", false, 11);
+        let reddish = |&v: &u32| (v >> 16 & 0xFF) > 0xB0 && (v >> 8 & 0xFF) < 0x20;
+        assert!(c.pixels.iter().any(reddish), "the heading is inked red");
     }
 
     #[test]

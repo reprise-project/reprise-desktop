@@ -824,7 +824,7 @@ mod tests {
         };
         let drawn = text.measure("Choices", false, px);
         let lr = Rect::new(g.x + 10, g.y - 5, drawn, 13);
-        draw_group_box(&mut c, &text, &p, g, lr, "&Choices", px);
+        draw_group_box(&mut c, &text, &p, g, lr, "&Choices", true, px);
         (c, drawn)
     }
 
@@ -984,6 +984,7 @@ mod tests {
             g,
             lr,
             "",
+            true,
             theme.fonts.size_px,
         );
         assert_pixels(
@@ -1084,6 +1085,7 @@ mod tests {
             "",
             false,
             hot == Some(1),
+            true,
             page,
             px,
         );
@@ -1095,6 +1097,7 @@ mod tests {
             "",
             true,
             hot == Some(0),
+            true,
             page,
             px,
         );

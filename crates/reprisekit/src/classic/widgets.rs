@@ -911,6 +911,7 @@ pub fn draw_page(c: &mut Canvas, p: &Paint, page: Rect) {
     );
 }
 
+/// A sheet tab; a greyed one (`!enabled`) etches its label as a greyed static label.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_tab(
     c: &mut Canvas,
@@ -919,6 +920,7 @@ pub fn draw_tab(
     r: Rect,
     label: &str,
     open: bool,
+    enabled: bool,
     page: Rect,
     px: u32,
 ) {
@@ -951,15 +953,13 @@ pub fn draw_tab(
             cs.button_face,
         );
     }
-    text.draw(
-        c,
-        tab_label_rect(r, open, s),
-        label,
-        false,
-        cs.button_text,
-        Align::Center,
-        px,
-    );
+    let lr = tab_label_rect(r, open, s);
+    if enabled {
+        text.draw(c, lr, label, false, cs.button_text, Align::Center, px);
+    } else {
+        let label = crate::text::escape_mnemonic(label);
+        draw_disabled_label(c, text, p, lr, &label, Align::Center, px);
+    }
 }
 
 /// The band a tab's label is centred in, down from its top edge.
@@ -996,6 +996,7 @@ pub fn draw_tree_box(c: &mut Canvas, cs: &ColorScheme, (cx, mid): (i32, i32), g:
     }
 }
 
+#[expect(clippy::too_many_arguments)]
 pub fn draw_group_box(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1003,6 +1004,7 @@ pub fn draw_group_box(
     g: Rect,
     label_r: Rect,
     label: &str,
+    enabled: bool,
     px: u32,
 ) {
     let Paint { cs, s, .. } = *p;
@@ -1014,17 +1016,13 @@ pub fn draw_group_box(
     // wider than the text when the label has a mnemonic.
     let gap = text.measure(label, false, px) + 4 * s;
     p.fill_back(c, Rect::new(label_r.x - 2 * s, g.y, gap, 2 * s));
-    draw_label(
-        c,
-        text,
-        label_r,
-        &p.label(label),
-        false,
-        cs.button_text,
-        Align::Left,
-        px,
-        s,
-    );
+    let label = p.label(label);
+    if enabled {
+        let ink = cs.button_text;
+        draw_label(c, text, label_r, &label, false, ink, Align::Left, px, s);
+    } else {
+        draw_disabled_label(c, text, p, label_r, &label, Align::Left, px);
+    }
 }
 
 /// A single-line edit's `access` part; `first` is the scroll offset the last draw kept. A masked

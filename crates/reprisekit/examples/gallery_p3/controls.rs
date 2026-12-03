@@ -91,7 +91,7 @@ fn draw_group_a(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     }
     let g = Rect::new(r.x + 8, r.y + 66, 240, 38);
     let label = Rect::new(g.x + 10, g.y - 5, text.measure("Direction", false, px), 13);
-    draw_group_box(c, text, &p, g, label, "&Direction", px);
+    draw_group_box(c, text, &p, g, label, "&Direction", false, px);
     draw_checkbox_state_disabled(c, &p, Rect::new(g.x + 10, g.y + 15, 13, 13), CheckState::On);
     reprisekit::look::widgets::draw_disabled_label(
         c,
@@ -106,7 +106,7 @@ fn draw_group_a(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     draw_size_grip(c, &p, Rect::new(g.right() + 16, g.bottom() - 17, 17, 17));
 }
 
-/// The open tab over its page with a closed tab and a hot one beside it;
+/// The open tab over its page with a closed tab, a hot one and a greyed one beside it;
 /// full, half and greyed progress bars at the heights hosts draw; the
 /// calendar's weekday band in use and greyed; a trackbar at rest, under
 /// the pointer, held and greyed; an upright one at rest, under the
@@ -116,19 +116,22 @@ fn draw_group_c(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     let px = theme.fonts.size_px;
     let (x, y) = (r.x + 8, r.y + 6);
 
-    let page = Rect::new(x, y + 20, 300, 70);
+    // The tabs grow with the text, so their captions fit at 200%.
+    let page = Rect::new(x, y + p.text.len(20), 300, 70);
     draw_page(c, &p, page);
     for (i, (label, open, hot)) in [
         ("Open", true, false),
         ("Closed", false, false),
         ("Hot", false, true),
+        ("Off", false, false),
     ]
     .into_iter()
     .enumerate()
     {
-        let (dy, h) = if open { (0, 20) } else { (2, 18) };
-        let tab = Rect::new(x + i as i32 * 62, y + dy, 60, h);
-        draw_tab(c, text, &p, tab, label, open, hot, page, px);
+        let h = p.text.len(if open { 20 } else { 18 });
+        let tab = Rect::new(x + i as i32 * 62, page.y - h, 60, h);
+        let enabled = i < 3;
+        draw_tab(c, text, &p, tab, label, open, hot, enabled, page, px);
     }
 
     let bx = x + 320;

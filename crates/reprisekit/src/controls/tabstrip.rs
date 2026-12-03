@@ -352,6 +352,7 @@ pub fn draw(
                 label,
                 false,
                 hot,
+                true,
                 page.scaled(s),
                 px,
             );
@@ -366,6 +367,7 @@ pub fn draw(
             label,
             true,
             false,
+            true,
             page.scaled(s),
             px,
         );

@@ -1062,7 +1062,10 @@ fn app_items() -> Vec<Item> {
         Item::new(
             APP_GROUP,
             Rect::new(21, y, 320, SOURCE_Y + GROUP_H - y),
-            Control::Group(tr!("program-volume")),
+            Control::Group {
+                title: tr!("program-volume"),
+                enabled: true,
+            },
         ),
         Item::new(
             APP_ICON,
@@ -1196,7 +1199,10 @@ fn row_items(ids: &Row, y: i32, title: &str, icon: Canvas) -> Vec<Item> {
         Item::new(
             ids.group,
             Rect::new(21, y, 320, GROUP_H),
-            Control::Group(title.into()),
+            Control::Group {
+                title: title.into(),
+                enabled: true,
+            },
         ),
         Item::new(
             ids.icon,

@@ -132,7 +132,7 @@ impl Form {
     pub fn set_text(&mut self, id: &str, s: &str) {
         match self.item_mut(id).map(|i| &mut i.control) {
             Some(Control::Label { text, .. }) => *text = s.to_string(),
-            Some(Control::Group(title)) => *title = s.to_string(),
+            Some(Control::Group { title, .. }) => *title = s.to_string(),
             Some(Control::Lines(lines) | Control::GreyedLines(lines)) => *lines = vec![s.into()],
             _ => {}
         }
@@ -301,7 +301,8 @@ impl Form {
             | Some(Control::Radio { enabled, .. })
             | Some(Control::Button { enabled, .. })
             | Some(Control::Link { enabled, .. })
-            | Some(Control::Edit { enabled, .. }) => *enabled = on,
+            | Some(Control::Edit { enabled, .. })
+            | Some(Control::Group { enabled, .. }) => *enabled = on,
             Some(Control::Combo(c)) => c.enabled = on,
             Some(Control::UpDown(u)) => u.enabled = on,
             Some(Control::Color(b)) => b.enabled = on,

@@ -5,6 +5,7 @@
 
 use crate::classic::widgets::draw_label;
 use crate::look::Paint;
+use crate::look::styled::disabled_ink;
 use crate::raster::{Canvas, Rect};
 use crate::style::{GroupLabel, Part, State, Style};
 use crate::text::{Align, TextRenderer, split_mnemonic};
@@ -18,6 +19,7 @@ pub fn draw_group_box(
     g: Rect,
     label_r: Rect,
     label: &str,
+    enabled: bool,
     px: u32,
 ) -> bool {
     if st.part(Part::GroupBox).is_none() {
@@ -49,7 +51,10 @@ pub fn draw_group_box(
         rows * s,
     );
     p.fill_back(c, gap);
-    let ink = crate::look::widgets::group_label_ink(p);
+    let (text, ink) = match enabled {
+        true => (text, crate::look::widgets::group_label_ink(p)),
+        false => (text.inked(), disabled_ink(st, Part::GroupBox, p)),
+    };
     draw_label(c, text, label_r, label, false, ink, Align::Left, px, s);
     true
 }
@@ -74,8 +79,26 @@ mod tests {
         let g = Rect::new(2, 20, 150, 50);
         let label_r = Rect::new(10, 15, 50, 13);
         let (mut a, mut b) = (Canvas::new(160, 80), Canvas::new(160, 80));
-        draw_group_box(&mut a, &text, &theme.paint(), g, label_r, "&Group", px);
-        classic::widgets::draw_group_box(&mut b, &text, &theme.paint(), g, label_r, "&Group", px);
+        draw_group_box(
+            &mut a,
+            &text,
+            &theme.paint(),
+            g,
+            label_r,
+            "&Group",
+            true,
+            px,
+        );
+        classic::widgets::draw_group_box(
+            &mut b,
+            &text,
+            &theme.paint(),
+            g,
+            label_r,
+            "&Group",
+            true,
+            px,
+        );
         assert!(a == b, "a Classic look paints the Classic painter");
     }
 
@@ -147,7 +170,16 @@ mod tests {
         let label_r = Rect::new(10, 15, 50, 13);
         let mut c = Canvas::new(160, 80);
         c.fill_rect(Rect::new(0, 0, 160, 80), cs.button_face);
-        draw_group_box(&mut c, &text, &theme.paint(), g, label_r, "&Group", px);
+        draw_group_box(
+            &mut c,
+            &text,
+            &theme.paint(),
+            g,
+            label_r,
+            "&Group",
+            true,
+            px,
+        );
         let (face, border) = (cs.button_face.argb(), line(Variant::Blue));
         assert_eq!(
             c.get(g.x + 4, g.y),
@@ -197,7 +229,7 @@ mod tests {
             let draw = |label: &str| {
                 let mut c = Canvas::new(400, 330);
                 c.fill_rect(c.bounds(), cs.button_face);
-                draw_group_box(&mut c, &text, &theme.paint(), g, label_r, label, px);
+                draw_group_box(&mut c, &text, &theme.paint(), g, label_r, label, true, px);
                 c
             };
             let (a, b) = (draw(plain), draw(keyed));
@@ -244,6 +276,7 @@ mod tests {
             g,
             label_r,
             "&Screen saver",
+            true,
             px,
         );
         let x = label_r.x;
@@ -274,7 +307,16 @@ mod tests {
         let text = TextRenderer::load(&theme.fonts);
         let (g, label_r) = (Rect::new(2, 20, 150, 50), Rect::new(10, 15, 50, 13));
         let mut canvas2 = Canvas::with_scale(160, 80, 2);
-        draw_group_box(&mut canvas2, &text, &theme.paint(), g, label_r, "", 11);
+        draw_group_box(
+            &mut canvas2,
+            &text,
+            &theme.paint(),
+            g,
+            label_r,
+            "",
+            true,
+            11,
+        );
         theme.scale = 2;
         let mut paint2 = Canvas::new(320, 160);
         let p = theme.paint();
@@ -285,6 +327,7 @@ mod tests {
             g.scaled(2),
             label_r.scaled(2),
             "",
+            true,
             22,
         );
         assert!(canvas2.pixels == paint2.pixels, "both scale-2 paths agree");

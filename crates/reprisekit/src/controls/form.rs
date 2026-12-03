@@ -70,7 +70,11 @@ pub enum Control {
     Lines(Vec<String>),
     /// A note drawn greyed, as [`Item::enabled`] leaves a [`Control::Lines`] it greys.
     GreyedLines(Vec<String>),
-    Group(String),
+    /// A group box with `title` on its top line, greyed when not enabled.
+    Group {
+        title: String,
+        enabled: bool,
+    },
     /// A group box title set on its own, for a title the group's 10 px inset does not place;
     /// drawn over a [`Control::Blank`] break in the group's top line.
     GroupTitle(String),

@@ -462,7 +462,10 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
         Item::new(
             "group",
             Rect::new(545, 230, 172, 64),
-            Control::Group("Screen resolution".into()),
+            Control::Group {
+                title: "Screen resolution".into(),
+                enabled: true,
+            },
         ),
         Item::new(
             "track",

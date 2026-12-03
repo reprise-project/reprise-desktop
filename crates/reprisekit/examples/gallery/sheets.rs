@@ -9,7 +9,7 @@ use reprisekit::controls::{pagelist, tabstrip};
 use reprisekit::interface::Interface;
 use reprisekit::look::Paint;
 use reprisekit::look::widgets::{
-    ICON_BUTTON_W, draw_button, draw_group_box, draw_icon_button, draw_page,
+    ICON_BUTTON_W, draw_button, draw_group_box, draw_icon_button, draw_page, draw_tab,
 };
 use reprisekit::pointer::Interaction;
 use reprisekit::raster::{Canvas, Rect};
@@ -65,7 +65,7 @@ pub fn render_glass_sheet(theme: &Theme) -> Canvas {
     );
     let g = Rect::new(270, 50, 180, 90);
     let lr = Rect::new(g.x + 10, g.y - 5, 60, 13);
-    draw_group_box(&mut c, &text, &p, g, lr, "&Group box", px);
+    draw_group_box(&mut c, &text, &p, g, lr, "&Group box", true, px);
     let mut strip = tabstrip::TabStrip::new(&["First", "Second", "Third"], 0);
     strip.hot = Some(2);
     strip.focused = true;
@@ -81,10 +81,27 @@ pub fn render_glass_sheet(theme: &Theme) -> Canvas {
     );
     draw_page(&mut c, &p, page);
     tabstrip::draw(&mut c, &text, &p, &strip, &tabs, page, true, px);
+    // The greyed demos grow with the text, so their captions fit at 200%.
+    let (w, h) = (p.text.len(52), p.text.len(18));
+    let off = Rect::new(page.right() - 4 - w, page.y - h, w, h);
+    draw_tab(&mut c, &text, &p, off, "Off", false, false, false, page, px);
+    let greyed = Rect::new(g.x + 10, g.y + 25, 160, 55);
+    let lh = p.text.len(13);
+    let lr = Rect::new(greyed.x + 10, greyed.y + 1 - lh / 2, 60, lh);
+    draw_group_box(&mut c, &text, &p, greyed, lr, "&Off", false, px);
     let pg = Rect::new(page.x + 10, page.y + 20, 180, 55);
     let lw = text.measure("On the page", false, px);
     let lr = Rect::new(pg.x + 10, pg.y - 5, lw, 13);
-    draw_group_box(&mut c, &text, &p.on_page(page), pg, lr, "On the page", px);
+    draw_group_box(
+        &mut c,
+        &text,
+        &p.on_page(page),
+        pg,
+        lr,
+        "On the page",
+        true,
+        px,
+    );
     c
 }
 

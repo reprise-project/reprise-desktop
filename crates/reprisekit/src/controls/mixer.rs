@@ -991,7 +991,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, m: &Mixer, lay: 
     }
     for g in &lay.groups {
         let label = text.line_box(g.label, false, px);
-        draw_group_box(c, text, p, g.frame, label, &g.title, px);
+        draw_group_box(c, text, p, g.frame, label, &g.title, true, px);
     }
     for (i, (col, cl)) in m.columns.iter().zip(&lay.columns).enumerate() {
         if let Some(cl) = cl {

@@ -310,7 +310,14 @@ fn build_form(
         purpose.note(),
     ));
     items.extend([
-        Item::new("group", GROUP, Control::Group(tr!("picker-sources"))),
+        Item::new(
+            "group",
+            GROUP,
+            Control::Group {
+                title: tr!("picker-sources"),
+                enabled: true,
+            },
+        ),
         Item::new("tree", TREE, Control::Tree(tree)),
     ]);
     if offer_remember {

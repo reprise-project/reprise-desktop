@@ -71,7 +71,10 @@ fn form() -> Form {
         Item::new(
             "group",
             Rect::new(9, 30, 170, 140),
-            Control::Group("Rows".into()),
+            Control::Group {
+                title: "Rows".into(),
+                enabled: true,
+            },
         ),
         check("first", Rect::new(20, 48, 150, 13), "&First"),
         check("check", CHECK, "&Keep it"),

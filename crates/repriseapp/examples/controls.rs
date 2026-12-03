@@ -43,7 +43,10 @@ fn build_form() -> Form {
         Item::new(
             "grp",
             Rect::new(12, 48, 180, 74),
-            Control::Group("Direction".into()),
+            Control::Group {
+                title: "Direction".into(),
+                enabled: true,
+            },
         ),
         Item::radio("up", 24, 68, "&Up", "dir"),
         Item::radio("down", 24, 90, "&Down", "dir").checked(true),

@@ -1,8 +1,10 @@
-//! The tab strip through [`Part::TabItem`]: a tab's frame (the open one `Checked`) with its label in the part's content rect.
+//! The tab strip through [`Part::TabItem`]: a tab's frame (the open one `Checked`, a greyed one
+//! `Disabled` where the part has it, else never `Hot`) with its label in the part's content rect.
 //! The open tab is 2 px taller and wider each side than a closed one and draws one row further down.
 
 use crate::classic::widgets::{RingInk, draw_focus_ring_screen, ring_origin};
 use crate::look::Paint;
+use crate::look::styled::disabled_ink;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
 use crate::text::{Align, TextRenderer};
@@ -21,6 +23,7 @@ pub fn draw_tab(
     label: &str,
     open: bool,
     hot: bool,
+    enabled: bool,
     page: Rect,
     px: u32,
 ) -> bool {
@@ -35,22 +38,26 @@ pub fn draw_tab(
             r.height
         };
         (State::Checked, Rect::new(r.x, r.y, r.width, h))
-    } else if hot {
+    } else if hot && enabled {
         (State::Hot, r)
     } else {
         (State::Normal, r)
     };
+    let greyed = st
+        .part(Part::TabItem)
+        .is_some_and(|t| t.states.contains(&State::Disabled));
+    let state = if !enabled && greyed {
+        State::Disabled
+    } else {
+        state
+    };
     st.draw(c, frame, Part::TabItem, state, p.s);
     let content = label_rect(st, Part::TabItem, r, open, s);
-    text.draw(
-        c,
-        content,
-        label,
-        false,
-        p.cs.button_text,
-        Align::Center,
-        px,
-    );
+    let (text, ink) = match enabled {
+        true => (text, p.cs.button_text),
+        false => (text.inked(), disabled_ink(st, Part::TabItem, p)),
+    };
+    text.draw(c, content, label, false, ink, Align::Center, px);
     true
 }
 
@@ -141,10 +148,21 @@ mod tests {
             "Tab",
             true,
             false,
+            true,
             page,
             px,
         );
-        classic::widgets::draw_tab(&mut b, &text, &theme.paint(), r, "Tab", true, page, px);
+        classic::widgets::draw_tab(
+            &mut b,
+            &text,
+            &theme.paint(),
+            r,
+            "Tab",
+            true,
+            true,
+            page,
+            px,
+        );
         draw_page(&mut a, &theme.paint(), page);
         classic::widgets::draw_page(&mut b, &theme.paint(), page);
         assert!(a == b, "a Classic look paints the Classic painter");
@@ -160,7 +178,7 @@ mod tests {
             blue(r.right() + 2, r.bottom() + 2, |c, theme| {
                 let text = TextRenderer::load(&theme.fonts);
                 let px = theme.fonts.size_px;
-                draw_tab(c, &text, &theme.paint(), r, "", false, hot, page, px);
+                draw_tab(c, &text, &theme.paint(), r, "", false, hot, true, page, px);
             })
         };
         assert!(
@@ -171,6 +189,20 @@ mod tests {
             strip(false) == tab_frame(r, State::Normal),
             "a closed tab at rest is its Normal frame"
         );
+    }
+
+    #[test]
+    fn a_greyed_blue_closed_tab_stays_its_normal_frame_under_the_pointer() {
+        let r = Rect::new(2, 2, 52, 18);
+        let page = Rect::new(0, r.bottom(), 60, 10);
+        let strip = |hot: bool| {
+            blue(r.right() + 2, r.bottom() + 2, |c, theme| {
+                let text = TextRenderer::load(&theme.fonts);
+                let px = theme.fonts.size_px;
+                draw_tab(c, &text, &theme.paint(), r, "", false, hot, false, page, px);
+            })
+        };
+        assert!(strip(true) == tab_frame(r, State::Normal));
     }
 
     /// The open tab: its lit top over a flat body in the page's own
@@ -184,7 +216,18 @@ mod tests {
             let text = TextRenderer::load(&theme.fonts);
             let p = theme.paint();
             draw_page(c, &p, page);
-            draw_tab(c, &text, &p, r, "", true, false, page, theme.fonts.size_px);
+            draw_tab(
+                c,
+                &text,
+                &p,
+                r,
+                "",
+                true,
+                false,
+                true,
+                page,
+                theme.fonts.size_px,
+            );
         });
         let at = |dx: i32, dy: i32| c.get(r.x + dx, r.y + dy);
         let right = r.width - 1;
@@ -231,7 +274,18 @@ mod tests {
             let text = TextRenderer::load(&theme.fonts);
             let p = theme.paint();
             draw_page(c, &p, page);
-            draw_tab(c, &text, &p, r, "", true, true, page, theme.fonts.size_px);
+            draw_tab(
+                c,
+                &text,
+                &p,
+                r,
+                "",
+                true,
+                true,
+                true,
+                page,
+                theme.fonts.size_px,
+            );
         });
         assert!(hot == c, "the open tab under the pointer draws as at rest");
     }
@@ -258,6 +312,7 @@ mod tests {
                     "Themes",
                     is_open,
                     false,
+                    true,
                     page,
                     theme.fonts.size_px,
                 );
@@ -299,7 +354,18 @@ mod tests {
             let page = Rect::new(1, 22, 60, 40).scaled(s);
             draw_page(&mut c, &p, page);
             let tab = Rect::new(3, 2, 40, 21).scaled(s);
-            draw_tab(&mut c, &text, &p, tab, "", true, false, page, 11 * s as u32);
+            draw_tab(
+                &mut c,
+                &text,
+                &p,
+                tab,
+                "",
+                true,
+                false,
+                true,
+                page,
+                11 * s as u32,
+            );
             c
         };
         let (one, two) = (draw(1), draw(2));

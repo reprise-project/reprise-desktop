@@ -532,7 +532,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: b
         let g = Rect::new(X0, y, 160, 50);
         let lw = text.measure("Group", false, px);
         let label_r = Rect::new(g.x + 10, g.y - 5, lw, 13);
-        draw_group_box(&mut c, text, &bp, g, label_r, "Group", px);
+        draw_group_box(&mut c, text, &bp, g, label_r, "Group", true, px);
         y += 50 + 16;
 
         row_label(&mut c, y, "Scroll Bar");
@@ -682,6 +682,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: b
             "Open",
             true,
             false,
+            true,
             page,
             px,
         );
@@ -693,6 +694,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: b
             "Closed",
             false,
             false,
+            true,
             page,
             px,
         );
@@ -703,6 +705,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: b
             Rect::new(X0 + 124, y + 2, 60, 18),
             "Hot",
             false,
+            true,
             true,
             page,
             px,
