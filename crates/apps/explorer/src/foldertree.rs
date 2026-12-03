@@ -512,15 +512,14 @@ pub fn read_kids(
 
 /// Whether `p`'s node shows a +. A drive's or other mount point's is shown unread: one that never
 /// answers would hold up its siblings, and opening an empty one drops the +. A phone not mounted
-/// stands at its address, which holds nothing until it mounts.
+/// holds nothing until it mounts.
 fn opens(p: &Place, inp: &Inputs) -> bool {
     *p != Place::RecycleBin
-        && !matches!(p, Place::Network(_))
+        && !matches!(p, Place::Network(_) | Place::Device { .. })
         && p.path().is_none_or(|dir| {
-            dir.is_absolute()
-                && (inp.drive_mounts.contains(&dir)
-                    || reprisefs::listing::is_mount_root(&dir)
-                    || has_subfolder(&dir, inp))
+            inp.drive_mounts.contains(&dir)
+                || reprisefs::listing::is_mount_root(&dir)
+                || has_subfolder(&dir, inp)
         })
 }
 

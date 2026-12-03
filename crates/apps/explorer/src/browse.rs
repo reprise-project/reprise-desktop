@@ -148,11 +148,10 @@ pub fn prompt(pick: Pick, items: &[PathBuf]) -> String {
 }
 
 /// A folder the picker can put things in: a place with a directory this process
-/// may create entries in ([`reprisefs::ops::can_write`]). A phone not mounted stands at its
-/// relative address, which is no directory.
+/// may create entries in ([`reprisefs::ops::can_write`]).
 fn writable_dir(place: &Place) -> Option<PathBuf> {
     let dir = (!place.read_only()).then(|| place.path()).flatten()?;
-    (dir.is_absolute() && dir.is_dir() && reprisefs::ops::can_write(&dir)).then_some(dir)
+    (dir.is_dir() && reprisefs::ops::can_write(&dir)).then_some(dir)
 }
 
 pub fn new_folder_ok(place: &Place) -> bool {
