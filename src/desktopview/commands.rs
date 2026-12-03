@@ -882,7 +882,7 @@ impl State {
                     self.ask_allow_launching(path);
                 }
             }
-            Dc::Settings => {
+            Dc::DesktopProperties => {
                 self.spawn_argv_activated(&["reprise-settings", "--page", "background"])
             }
             Dc::RepriseSettings => self.spawn_argv_activated(&["reprise-settings"]),

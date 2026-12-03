@@ -251,7 +251,8 @@ pub enum DesktopCommand {
     NewCompressedFolder,
     /// New > a template: a copy of this file from the Templates folder.
     NewFrom(PathBuf),
-    Settings,
+    /// The desktop menu's Properties: Settings at its Background page.
+    DesktopProperties,
     Open,
     /// Open on a lone disk image: its program, past the Mount default.
     OpenInProgram,
