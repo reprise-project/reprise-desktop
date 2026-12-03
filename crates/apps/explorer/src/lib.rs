@@ -178,6 +178,13 @@ pub(crate) enum Follow {
     NewWindow,
 }
 
+/// What an unmounted drive's Folders node stands for ([`Explorer::unmounted_at`]), which mounts
+/// on opening.
+pub(crate) enum Unmounted {
+    Volume(Box<reprisefs::udisks::Volume>),
+    Device(reprisefs::portable::Device),
+}
+
 /// Starts `argv` as its own process in app `app`'s scope, its window taking the focus.
 pub(crate) fn spawn_in(argv: &[&std::ffi::OsStr], app: &'static str) -> Reply {
     Reply {
@@ -1347,24 +1354,31 @@ impl Explorer {
         }
     }
 
-    /// The unmounted volume whose device `place` is: what an unmounted drive's Folders node
-    /// stands for.
-    pub(crate) fn unmounted_at(&self, place: &Place) -> Option<reprisefs::udisks::Volume> {
+    /// The unmounted volume whose device `place` is, or the phone or camera not mounted whose
+    /// address it is: what such a drive's Folders node stands for.
+    pub(crate) fn unmounted_at(&self, place: &Place) -> Option<Unmounted> {
         let Place::Folder(dir) = place else {
             return None;
         };
-        (self.volumes.unmounted().into_iter())
-            .find(|v| Path::new(&v.device) == dir)
-            .cloned()
+        if let Some(v) =
+            (self.volumes.unmounted().into_iter()).find(|v| Path::new(&v.device) == dir)
+        {
+            return Some(Unmounted::Volume(Box::new(v.clone())));
+        }
+        (reprisefs::portable::with_mounts(&self.portable, &self.shares.shares).into_iter())
+            .find(|d| d.mount.is_none() && Path::new(&d.uri) == dir)
+            .map(Unmounted::Device)
     }
 
     /// Go somewhere new, recorded in the history. Going where we already are
     /// is a refresh: Enter on unchanged address text re-lists the folder. A search under way
     /// or shown there ends instead, back to the folder's listing. An unmounted drive's device
-    /// (its Folders node) mounts, then shows.
+    /// or phone's address (its Folders node) mounts, then shows.
     pub fn go(&mut self, place: Place, ctx: &mut Ctx) -> Reply {
-        if let Some(v) = self.unmounted_at(&place) {
-            return self.mount_and_open(v, ctx);
+        match self.unmounted_at(&place) {
+            Some(Unmounted::Volume(v)) => return self.mount_and_open(*v, ctx),
+            Some(Unmounted::Device(d)) => return self.mount_device_and_open(d, ctx),
+            None => {}
         }
         if place == self.place {
             // Going where the window already is drops another place still being read.
@@ -1800,6 +1814,7 @@ impl Explorer {
                 volumes: &volumes,
                 shares: &shares,
                 drive_mounts: &mounts,
+                portable: &portable,
                 archives: Some(foldertree::Archives {
                     globs: &globs,
                     listings: &archives,

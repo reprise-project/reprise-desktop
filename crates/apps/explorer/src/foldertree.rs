@@ -71,6 +71,8 @@ pub struct Inputs<'a> {
     pub volumes: &'a reprisefs::udisks::Snapshot,
     pub shares: &'a [reprisefs::netshare::Share],
     pub drive_mounts: &'a [PathBuf],
+    /// The phones and cameras plugged in, which Computer lists mounted or not.
+    pub portable: &'a [reprisefs::portable::Device],
     /// What makes compressed folders nodes; `None` lists folders only.
     pub archives: Option<Archives<'a>>,
 }
@@ -102,6 +104,7 @@ pub struct World {
     pub volumes: reprisefs::udisks::Snapshot,
     pub shares: Vec<reprisefs::netshare::Share>,
     pub drive_mounts: Vec<PathBuf>,
+    pub portable: Vec<reprisefs::portable::Device>,
     pub globs: Arc<reprisefs::apps::MimeDb>,
     pub listings: reprisefs::archive::Listings,
     /// The folders the list gives their own icons ([`reprisefs::places::special_folders`]).
@@ -118,6 +121,7 @@ impl World {
             volumes: &self.volumes,
             shares: &self.shares,
             drive_mounts: &self.drive_mounts,
+            portable: &self.portable,
             archives: (!self.targets_only).then_some(Archives {
                 globs: &self.globs,
                 listings: &self.listings,
@@ -466,7 +470,7 @@ pub fn read_kids(
                     drives: inp.drives,
                     volumes: inp.volumes,
                     shares: inp.shares,
-                    portable: &[],
+                    portable: inp.portable,
                 },
             ));
             kids.extend(rows);
@@ -507,14 +511,16 @@ pub fn read_kids(
 }
 
 /// Whether `p`'s node shows a +. A drive's or other mount point's is shown unread: one that never
-/// answers would hold up its siblings, and opening an empty one drops the +.
+/// answers would hold up its siblings, and opening an empty one drops the +. A phone not mounted
+/// stands at its address, which holds nothing until it mounts.
 fn opens(p: &Place, inp: &Inputs) -> bool {
     *p != Place::RecycleBin
         && !matches!(p, Place::Network(_))
         && p.path().is_none_or(|dir| {
-            inp.drive_mounts.contains(&dir)
-                || reprisefs::listing::is_mount_root(&dir)
-                || has_subfolder(&dir, inp)
+            dir.is_absolute()
+                && (inp.drive_mounts.contains(&dir)
+                    || reprisefs::listing::is_mount_root(&dir)
+                    || has_subfolder(&dir, inp))
         })
 }
 
@@ -1039,6 +1045,7 @@ mod tests {
             volumes: &volumes,
             shares: &[],
             drive_mounts: &mounts,
+            portable: &[],
             archives: None,
         };
         assert!(opens(&Place::Folder(drive), &inp), "a drive is not read");
@@ -1117,6 +1124,7 @@ mod tests {
             volumes: &volumes,
             shares: &[],
             drive_mounts: &mounts,
+            portable: &[],
             archives: None,
         };
         let worn: Vec<Vec<String>> = read_kids(&Place::Computer, &inp, &[], (16, 1), &[])
@@ -1155,6 +1163,7 @@ mod tests {
             volumes: &volumes,
             shares: &[],
             drive_mounts: &mounts,
+            portable: &[],
             archives: None,
         };
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
@@ -1217,6 +1226,7 @@ mod tests {
             volumes: &volumes,
             shares: &[],
             drive_mounts: &[],
+            portable: &[],
             archives: None,
         };
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
@@ -1269,6 +1279,7 @@ mod tests {
                 volumes: &volumes,
                 shares: &[],
                 drive_mounts: &[],
+                portable: &[],
                 archives: None,
             };
             let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
@@ -1322,6 +1333,7 @@ mod tests {
             volumes: &volumes,
             shares: &[],
             drive_mounts: &mounts,
+            portable: &[],
             archives: None,
         };
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
@@ -1375,6 +1387,7 @@ mod tests {
             volumes: &volumes,
             shares: &[],
             drive_mounts: &mounts,
+            portable: &[],
             archives: None,
         };
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));

@@ -136,7 +136,7 @@ impl Explorer {
         self.spawn_job(ctx, move || {
             let mounted = portable::mount(&d.uri);
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match mounted {
-                Ok(at) => ex.go(Place::Folder(at), ctx),
+                Ok(at) => ex.open_device_mount(at, ctx),
                 Err(e) => ex.message_box(
                     &tr!(
                         "volumes-mount-device-and-open-could-not-open-name",
@@ -148,6 +148,16 @@ impl Explorer {
             })
         });
         Reply::redraw()
+    }
+
+    /// Goes into a phone's or camera's folder gvfs just mounted at `at`. gvfs lists the mount a
+    /// moment later; till then it counts as a drive's mount already, so the Folders tree walks to
+    /// it under Computer and not through Local Disk's gvfs folder.
+    pub(crate) fn open_device_mount(&mut self, at: std::path::PathBuf, ctx: &mut Ctx) -> Reply {
+        if !self.drive_mounts.contains(&at) {
+            self.drive_mounts.push(at.clone());
+        }
+        self.go(Place::Folder(at), ctx)
     }
 
     /// Eject on a mounted phone or camera: gvfs unmounts it, and Computer shows it unmounted when

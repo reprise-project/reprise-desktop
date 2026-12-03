@@ -321,7 +321,8 @@ fn computer_nodes(ex: &Explorer) -> Vec<Place> {
             let place = ex.tree_places[n.id as usize].clone();
             let mut path = at.clone();
             path.push(i);
-            let device = (place.path()).is_some_and(|p| p.starts_with("/dev"));
+            // An unmounted drive's node is its device, an unmounted phone's its address.
+            let device = (place.path()).is_some_and(|p| p.starts_with("/dev") || !p.is_absolute());
             if place != Place::Home && !device {
                 assert_eq!(
                     ex.tree_path_of(&place),
@@ -332,6 +333,75 @@ fn computer_nodes(ex: &Explorer) -> Vec<Place> {
             place
         })
         .collect()
+}
+
+/// A phone plugged in but not mounted has a node under Computer, named as the view names it.
+/// The node is its address: no folder to copy, delete or pin, and opening it mounts the phone.
+#[test]
+fn a_phone_not_mounted_has_a_node_under_computer_that_mounts_on_opening() {
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    ex.portable = vec![reprisefs::portable::Device {
+        name: "Pixel 7".into(),
+        kind: reprisefs::places::Gadget::Phone,
+        uri: "mtp://Google_Pixel_7_2A0F/".into(),
+        mount: None,
+    }];
+    ex.refresh(&mut ctx);
+    ex.refill_tree_node(&Place::Computer, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
+    let address = Place::Folder(PathBuf::from("mtp://Google_Pixel_7_2A0F/"));
+    let at = ex.tree_path_of(&Place::Computer).expect("a Computer node");
+    let i = (computer_nodes(&ex).iter())
+        .position(|p| *p == address)
+        .expect("the phone's node");
+    let node = ex.tree.node(&at).expect("the Computer node");
+    let labels: Vec<&str> = node.children.iter().map(|n| n.label.as_str()).collect();
+    let rows: Vec<&str> = ex.items.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(labels, rows);
+    assert_eq!(labels[i], "Pixel 7");
+    assert!(
+        !node.children[i].has_children,
+        "nothing to list till it mounts"
+    );
+
+    ex.tree.selected = Some([at.as_slice(), &[i]].concat());
+    assert_eq!(ex.node_folder(), None, "the phone's node is no folder");
+    assert_eq!(ex.node_pin_dir(), None, "nor one to pin");
+    assert!(
+        matches!(ex.unmounted_at(&address), Some(crate::Unmounted::Device(d)) if d.name == "Pixel 7"),
+        "opening it mounts the phone"
+    );
+}
+
+/// A phone gvfs just mounted opens before gvfs lists its mount: the tree waits under Computer
+/// and never walks Local Disk's folders down to the mount.
+#[test]
+fn a_phone_just_mounted_is_not_walked_to_through_local_disk() {
+    let gvfs = tempfile::Builder::new()
+        .prefix("tree")
+        .tempdir()
+        .expect("a temp dir");
+    let at = gvfs.path().join("mtp:host=Google_Pixel_7_2A0F");
+    std::fs::create_dir_all(at.join("Internal shared storage")).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let here = Place::Folder(at.clone());
+    ex.open_device_mount(at.clone(), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| {
+        ex.place == here && ex.filling.is_empty()
+    });
+    let picked = (ex.tree.selected.as_ref()).and_then(|p| ex.place_of(p));
+    assert_eq!(
+        picked,
+        Some(Place::Computer),
+        "the tree waits under Computer"
+    );
+    assert_eq!(
+        ex.tree_path_of(&Place::Folder(gvfs.path().to_path_buf())),
+        None,
+        "the folder holding the mount is not walked to"
+    );
 }
 
 /// UDisks reporting a CD in its drive, not mounted, as `/dev/sr0`.
