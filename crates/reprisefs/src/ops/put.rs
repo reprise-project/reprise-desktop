@@ -804,7 +804,8 @@ fn replace_into(
                 refuse_stuck_original(src)?;
             }
             preflight_merge(src, Some(dest), moving, crossing, 0)?;
-            let left = merge_into(src, dest, moving, (files, Path::new("")), stop)?;
+            let run = &mut Merging::default();
+            let left = merge_into(src, dest, moving, (files, Path::new("")), stop, run)?;
             Ok((Swap::Replaced, left))
         }
         (false, false) => {
@@ -939,13 +940,15 @@ pub(crate) fn merge_clashes(src: &Path, dest: &Path, moving: bool) -> Vec<(PathB
 /// telling which files inside are put over the file of the same name. Links are merged as links.
 /// A file not in `files`, or changed since the prompt, stays, and the one coming in stays where it
 /// was; a moved folder holding one is left behind. Returns what a copy left out, or a move to
-/// another drive left where it was, by path under `src`.
+/// another drive left where it was, by path under `src`. A stop or a Cancel once part has merged,
+/// at any depth, keeps that part and returns the entries not merged as left out ([`stopped_part`]).
 fn merge_into(
     src: &Path,
     dest: &Path,
     moving: bool,
     at: (&BTreeMap<PathBuf, Seen>, &Path),
     stop: &AtomicBool,
+    run: &mut Merging,
 ) -> Result<LeftOut, PutError> {
     let (files, rel) = at;
     if rel.components().count() >= MAX_DEPTH {
@@ -953,14 +956,17 @@ fn merge_into(
     }
     let mut kept = false;
     let mut left = LeftOut::default();
-    let entries = std::fs::read_dir(src)?.collect::<io::Result<Vec<_>>>()?;
-    for entry in entries {
-        go_on(stop)?;
+    let mut entries = std::fs::read_dir(src)?.collect::<io::Result<Vec<_>>>()?;
+    entries.sort_by_key(|e| e.file_name());
+    for (i, entry) in entries.iter().enumerate() {
+        if let Err(e) = run.go_on(stop) {
+            return stopped_part(run, stop, left, &entries[i..], e.into());
+        }
         let (from, to) = (entry.path(), dest.join(entry.file_name()));
         let under = rel.join(entry.file_name());
         let name = Path::new(&entry.file_name()).to_path_buf();
         // What merging the entry left out, and whether it stays at `from`.
-        let one = || -> Result<(LeftOut, bool), PutError> {
+        let one = |run: &mut Merging| -> Result<(LeftOut, bool), PutError> {
             let mut left = LeftOut::default();
             let meta = std::fs::symlink_metadata(&from)?;
             let kind = meta.file_type();
@@ -984,7 +990,7 @@ fn merge_into(
                 }
                 Err(e) => return Err(e.into()),
                 Ok(there) if kind.is_dir() && there.is_dir() => {
-                    left = merge_into(&from, &to, moving, (files, &under), stop)?;
+                    left = merge_into(&from, &to, moving, (files, &under), stop, run)?;
                     kept = moving && from.exists();
                 }
                 Ok(there) if !kind.is_dir() && !there.is_dir() => {
@@ -1010,17 +1016,25 @@ fn merge_into(
         };
         // An entry that fails is asked about, as a folder copy asks about one.
         loop {
-            let e = match one() {
-                Ok((merged, stays)) => {
-                    left.absorb(&name, merged);
+            let e = match one(run) {
+                Ok((out, stays)) => {
+                    left.absorb(&name, out);
                     kept |= stays;
+                    run.merged = true;
                     break;
                 }
                 Err(PutError::Io(e)) if e.kind() != io::ErrorKind::Interrupted => e,
-                Err(e) => return Err(e.in_tree(&name)),
+                Err(e) => return stopped_part(run, stop, left, &entries[i..], e.in_tree(&name)),
             };
+            if run.merged && stop.load(Ordering::Relaxed) {
+                let e = PutError::Io(in_tree(&name, e));
+                return stopped_part(run, stop, left, &entries[i..], e);
+            }
             match crate::progress::entry_failed(&from, e) {
-                Err(e) => return Err(PutError::Io(in_tree(&name, e))),
+                Err(e) => {
+                    let e = PutError::Io(in_tree(&name, e));
+                    return stopped_part(run, stop, left, &entries[i..], e);
+                }
                 Ok(Decision::Retry) => {}
                 Ok(Decision::Skip) => {
                     left.add(name.clone(), Why::Skipped);
@@ -1028,7 +1042,8 @@ fn merge_into(
                     break;
                 }
                 Ok(Decision::Abort | Decision::Pending) => {
-                    return Err(io::Error::new(io::ErrorKind::Interrupted, Declined).into());
+                    run.declined = true;
+                    return stopped_part(run, stop, left, &entries[i..], declined().into());
                 }
             }
         }
@@ -1044,6 +1059,52 @@ fn merge_into(
             "reprisefs: merged {}, but cannot remove it: {e}",
             src.display()
         );
+    }
+    Ok(left)
+}
+
+/// How far a merge got, across its nested folders.
+#[derive(Default)]
+struct Merging {
+    /// An entry merged, at any depth.
+    merged: bool,
+    /// The host answered Cancel about an entry that failed ([`crate::progress::entry_failed`]).
+    declined: bool,
+}
+
+impl Merging {
+    /// [`go_on`], also failing once the host declined an entry.
+    fn go_on(&self, stop: &AtomicBool) -> io::Result<()> {
+        match self.declined {
+            true => Err(declined()),
+            false => go_on(stop),
+        }
+    }
+
+    fn halted(&self, stop: &AtomicBool) -> bool {
+        self.go_on(stop).is_err()
+    }
+}
+
+fn declined() -> io::Error {
+    io::Error::new(io::ErrorKind::Interrupted, Declined)
+}
+
+/// The end of a merge that failed with `e` at the first of `rest`, the entries of a folder not yet
+/// merged. Stopped or declined once anything merged, that stays and the rest is named in `left`
+/// ([`Why::Stopped`]), so the job reports the merge as landed. Otherwise it fails with `e`.
+fn stopped_part(
+    run: &Merging,
+    stop: &AtomicBool,
+    mut left: LeftOut,
+    rest: &[std::fs::DirEntry],
+    e: PutError,
+) -> Result<LeftOut, PutError> {
+    if !run.merged || !run.halted(stop) {
+        return Err(e);
+    }
+    for entry in rest {
+        left.add(PathBuf::from(entry.file_name()), Why::Stopped);
     }
     Ok(left)
 }
@@ -1068,11 +1129,29 @@ pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Res
     }
     preflight_merge(from, Some(into), true, crossing, 0).map_err(as_io)?;
     let before = Unmerged::of(from, &LeftOut::default()).entries;
-    let e = match merge_into(from, into, true, (&BTreeMap::new(), Path::new("")), stop) {
-        Ok(left) => return Ok(Unmerged::of(from, &left)),
+    let run = &mut Merging::default();
+    let merged = merge_into(
+        from,
+        into,
+        true,
+        (&BTreeMap::new(), Path::new("")),
+        stop,
+        run,
+    );
+    #[cfg(test)]
+    crate::testfs::dead::at("merged back", from);
+    let e = match merged {
+        Ok(left) => {
+            let unmerged = Unmerged::of(from, &left);
+            match run.go_on(stop) {
+                Err(e) if !unmerged.is_empty() => e,
+                _ => return Ok(unmerged),
+            }
+        }
         Err(e) => as_io(e),
     };
-    // A cancel keeps the Undo to run again; another error after part went back reports that part.
+    // A cancel, also one after part went back, keeps the Undo to run again; another error after
+    // part went back reports that part.
     let after = Unmerged::of(from, &LeftOut::default());
     if e.kind() == io::ErrorKind::Interrupted || after.entries >= before {
         return Err(e);

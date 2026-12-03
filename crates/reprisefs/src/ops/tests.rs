@@ -1829,6 +1829,30 @@ fn a_merge_back_stopped_part_way_reports_what_went_back() {
 }
 
 #[test]
+fn a_merge_back_stopped_once_everything_went_back_is_done() {
+    use crate::testfs::dead;
+    let t = tempfile::tempdir().unwrap();
+    let (from, into) = (t.path().join("moved"), t.path().join("proj"));
+    fs::create_dir_all(&from).unwrap();
+    fs::create_dir_all(&into).unwrap();
+    fs::write(from.join("a.txt"), "a").unwrap();
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    dead::hold("merged back", &from);
+    let run = {
+        let (from, into, stop) = (from.clone(), into.clone(), stop.clone());
+        std::thread::spawn(move || merge_back(&from, &into, &stop))
+    };
+    let reached = std::panic::catch_unwind(|| dead::reached_soon("merged back", &from));
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    dead::let_go("merged back", &from);
+    let got = run.join().unwrap();
+    reached.expect("the merge back returned");
+    assert!(got.as_ref().is_ok_and(Unmerged::is_empty), "{got:?}");
+    assert_eq!(fs::read_to_string(into.join("a.txt")).unwrap(), "a");
+    assert!(!from.exists());
+}
+
+#[test]
 fn land_part_fails_without_touching_what_took_its_name_meanwhile() {
     let t = tempfile::tempdir().unwrap();
     let to = t.path().join("Photos");

@@ -173,7 +173,8 @@ impl PutJob {
                     m.set_at(index);
                     m.set_current(it.src.file_name().unwrap_or(it.display_name.as_ref()));
                     wrote |= writes(it, &dir);
-                    let ask = entry_ask(it, index, &m, &tx, &wake);
+                    let declined = std::rc::Rc::new(std::cell::Cell::new(false));
+                    let ask = entry_ask(it, index, &m, &tx, &wake, &declined);
                     let r = progress::asking_entries(ask, || {
                         progress::metered(&m, || {
                             ops::put_in_until(
@@ -231,6 +232,10 @@ impl PutJob {
                         return;
                     }
                     (*wake)();
+                    // A merge Cancelled about an entry inside lands what it merged, and ends the job.
+                    if declined.get() {
+                        break;
+                    }
                     if failed {
                         match m.decision() {
                             Decision::Retry => continue,
@@ -359,20 +364,28 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
     m: &Arc<Meter>,
     tx: &mpsc::Sender<PutEvent>,
     wake: &Arc<W>,
+    declined: &std::rc::Rc<std::cell::Cell<bool>>,
 ) -> Option<progress::EntryAsk> {
     if it.op == DropOp::Shortcut || it.is_app || !m.asks() {
         return None;
     }
     let (src, m, tx, wake) = (it.src.clone(), m.clone(), tx.clone(), wake.clone());
+    let declined = declined.clone();
     Some(Box::new(move |from: &Path, e| {
         let under = from.strip_prefix(&src).unwrap_or(from);
         let error = ops::PutError::Io(ops::in_tree(under, e));
         m.ask();
-        if tx.send(PutEvent::Failed { index, error }).is_err() {
-            return Decision::Abort;
+        let d = match tx.send(PutEvent::Failed { index, error }) {
+            Ok(()) => {
+                (*wake)();
+                m.decision()
+            }
+            Err(_) => Decision::Abort,
+        };
+        if matches!(d, Decision::Abort | Decision::Pending) {
+            declined.set(true);
         }
-        (*wake)();
-        m.decision()
+        d
     }))
 }
 
@@ -714,9 +727,10 @@ mod tests {
         let m = Arc::new(Meter::default());
         m.ask_on_failure();
         let wake = Arc::new(|| {});
-        assert!(entry_ask(&item(src.clone(), DropOp::Copy), 0, &m, &tx, &wake).is_some());
-        assert!(entry_ask(&item(src.clone(), DropOp::Move), 0, &m, &tx, &wake).is_some());
-        assert!(entry_ask(&item(src, DropOp::Shortcut), 0, &m, &tx, &wake).is_none());
+        let no = std::rc::Rc::default();
+        assert!(entry_ask(&item(src.clone(), DropOp::Copy), 0, &m, &tx, &wake, &no).is_some());
+        assert!(entry_ask(&item(src.clone(), DropOp::Move), 0, &m, &tx, &wake, &no).is_some());
+        assert!(entry_ask(&item(src, DropOp::Shortcut), 0, &m, &tx, &wake, &no).is_none());
     }
 
     /// A folder `src` on one drive holding `a.txt`, `sub/b.txt` (mode 000), `sub/c.txt` and a link
@@ -768,21 +782,23 @@ mod tests {
         Some((got, src, dest))
     }
 
-    /// A copy of `src` (holding `a.txt`, `sub/b.txt` unreadable and `sub/c.txt`) over `dest/src`,
-    /// which holds `sub/old.txt`, answered Yes to the merge and `answer` about the unreadable file.
+    /// A copy of `src` (holding `files`, `locked` among them unreadable) over `dest/src`, which
+    /// holds `sub/old.txt`, answered Yes to the merge and `answer` about the unreadable file.
     fn merge_with_a_locked_file(
         t: &Path,
+        files: &[&str],
+        locked: &str,
         answer: impl Fn(&PutJob),
     ) -> Option<(Vec<PutEvent>, PathBuf, PathBuf)> {
         use std::os::unix::fs::PermissionsExt;
         let (src, dest) = (t.join("src"), t.join("dest"));
         std::fs::create_dir_all(src.join("sub")).unwrap();
         std::fs::create_dir_all(dest.join("src/sub")).unwrap();
-        for name in ["a.txt", "sub/b.txt", "sub/c.txt"] {
+        for name in files {
             std::fs::write(src.join(name), name).unwrap();
         }
         std::fs::write(dest.join("src/sub/old.txt"), "old").unwrap();
-        let locked = src.join("sub/b.txt");
+        let locked = src.join(locked);
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
         if std::fs::File::open(&locked).is_ok() {
             return None;
@@ -817,7 +833,9 @@ mod tests {
     fn a_skip_in_a_replace_merge_goes_on_with_the_rest_and_names_the_file() {
         let t = tempfile::tempdir().unwrap();
         let decide = |job: &PutJob| job.meter().decide(Decision::Skip);
-        let Some((got, _, merged)) = merge_with_a_locked_file(t.path(), decide) else {
+        let files = ["a.txt", "sub/b.txt", "sub/c.txt"];
+        let Some((got, _, merged)) = merge_with_a_locked_file(t.path(), &files, files[1], decide)
+        else {
             return;
         };
         let [
@@ -842,23 +860,51 @@ mod tests {
         assert_eq!(tree(&merged), ["a.txt", "sub", "sub/c.txt", "sub/old.txt"]);
     }
 
-    #[test]
-    fn a_cancel_in_a_replace_merge_keeps_what_it_merged_and_asks_no_more() {
+    /// A replace merge of `files` cancelled in the box about `locked`: it lands naming `stopped` as
+    /// not merged, and the folder merged into holds `merged_tree`.
+    fn cancel_a_merge_at(files: &[&str], locked: &str, stopped: &[&str], merged_tree: &[&str]) {
         let t = tempfile::tempdir().unwrap();
         let decide = |job: &PutJob| job.meter().decide(Decision::Abort);
-        let Some((got, src, merged)) = merge_with_a_locked_file(t.path(), decide) else {
+        let Some((got, src, merged)) = merge_with_a_locked_file(t.path(), files, locked, decide)
+        else {
             return;
         };
-        assert!(
-            matches!(
-                got.as_slice(),
-                [PutEvent::Failed { index: 0, .. }, PutEvent::Finished]
-            ),
-            "{got:?}"
+        let [
+            PutEvent::Failed { index: 0, .. },
+            PutEvent::Landed { index: 0, left, .. },
+            PutEvent::Finished,
+        ] = got.as_slice()
+        else {
+            panic!("{locked}: one question, then the merge lands: {got:?}");
+        };
+        let named: Vec<_> = (left.named.iter())
+            .map(|l| (l.path.to_string_lossy().into_owned(), l.why.clone()))
+            .collect();
+        let want: Vec<_> = (stopped.iter())
+            .map(|p| (p.to_string(), ops::Why::Stopped))
+            .collect();
+        assert_eq!(named, want, "{locked}");
+        assert_eq!(tree(&merged), merged_tree, "{locked}: what merged stays");
+        let mut whole: Vec<String> = files.iter().map(|f| f.to_string()).collect();
+        whole.push("sub".into());
+        whole.sort();
+        assert_eq!(tree(&src), whole, "{locked}: a copy keeps its source");
+    }
+
+    #[test]
+    fn a_cancel_in_a_replace_merge_keeps_what_it_merged_and_names_the_rest() {
+        cancel_a_merge_at(
+            &["a.txt", "b.txt", "c.txt"],
+            "b.txt",
+            &["b.txt", "c.txt", "sub"],
+            &["a.txt", "sub", "sub/old.txt"],
         );
-        assert!(tree(&merged).contains(&"sub/old.txt".to_string()));
-        assert!(!tree(&merged).contains(&"sub/b.txt".to_string()));
-        assert_eq!(tree(&src), ["a.txt", "sub", "sub/b.txt", "sub/c.txt"]);
+        cancel_a_merge_at(
+            &["sub/a.txt", "sub/b.txt", "z.txt"],
+            "sub/b.txt",
+            &["sub/b.txt", "z.txt"],
+            &["sub", "sub/a.txt", "sub/old.txt"],
+        );
     }
 
     /// The paths under `dir`, sorted, links not followed.
@@ -1522,6 +1568,65 @@ mod tests {
                 left,
                 "{op:?}: their file is not taken into the source"
             );
+        }
+    }
+
+    #[test]
+    fn a_merge_that_gave_up_part_way_lands_late_naming_what_it_did_not_merge() {
+        for op in [DropOp::Copy, DropOp::Move] {
+            let t = tempfile::tempdir().unwrap();
+            let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+            std::fs::create_dir_all(src.join("F")).unwrap();
+            std::fs::create_dir_all(dest.join("F")).unwrap();
+            for n in ["a.txt", "b.txt", "c.txt"] {
+                std::fs::write(src.join("F").join(n), n).unwrap();
+            }
+            let merging = PutItem {
+                replace: crate::replace::Seen::of(&dest.join("F")).map(|seen| {
+                    crate::replace::Replacing {
+                        seen,
+                        files: Default::default(),
+                    }
+                }),
+                ..item(src.join("F"), op)
+            };
+            let mut job = gave_up_at(vec![merging], &dest, "rename", &dest.join("F/b.txt"));
+            let late = job.late();
+            let [
+                PutEvent::Landed {
+                    index: 0,
+                    landed,
+                    left,
+                    ..
+                },
+            ] = late.as_slice()
+            else {
+                panic!("{op:?}: {late:?}");
+            };
+            assert_eq!(landed, "F", "{op:?}");
+            let named: Vec<_> = left
+                .named
+                .iter()
+                .map(|l| (l.path.clone(), l.why.clone()))
+                .collect();
+            assert_eq!(
+                named,
+                [
+                    (PathBuf::from("b.txt"), ops::Why::Stopped),
+                    (PathBuf::from("c.txt"), ops::Why::Stopped)
+                ],
+                "{op:?}"
+            );
+            assert_eq!(
+                names(&dest.join("F")),
+                ["a.txt"],
+                "{op:?}: what merged stays"
+            );
+            let stays: &[&str] = match op {
+                DropOp::Move => &["b.txt", "c.txt"],
+                _ => &["a.txt", "b.txt", "c.txt"],
+            };
+            assert_eq!(names(&src.join("F")), stays, "{op:?}");
         }
     }
 
