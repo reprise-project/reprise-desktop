@@ -233,6 +233,13 @@ fn pidfd(pid: i32, flags: libc::c_uint) -> std::io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(fd as i32) })
 }
 
+/// The name End Program gives the program going by `app_id`: its desktop entry's, else the id.
+fn app_name(index: &[reprisefs::apps::AppEntry], app_id: &str) -> Option<String> {
+    let app = reprisefs::apps::AppId::new(app_id)?;
+    let entry = reprisefs::apps::entry_for_app_id(index, &app, |_| true);
+    Some(entry.map_or_else(|| app_id.to_string(), |e| e.name.clone()))
+}
+
 fn program_name(pid: i32) -> Option<String> {
     reprisefs::multicall::program_of(pid)
         .map(str::to_string)
@@ -766,10 +773,8 @@ impl State {
             return;
         };
         log::info!("window {w:?} ({app_id:?}, pid {pid}) is not responding");
-        let name = self
-            .signalled(pid)
-            .then(|| program_name(pid))
-            .flatten()
+        let name = app_name(&self.app_index, &app_id)
+            .or_else(|| self.signalled(pid).then(|| program_name(pid)).flatten())
             .unwrap_or(title);
         self.open_dialog(Dialog::end_program(&name, pid));
     }
@@ -1877,5 +1882,29 @@ mod tests {
         );
         assert_eq!(exe_name("/usr/bin/foot (deleted)").as_deref(), Some("foot"));
         assert_eq!(exe_name("/"), None);
+    }
+
+    #[test]
+    fn end_program_names_the_desktop_entry_else_the_app_id() {
+        let index = [reprisefs::apps::AppEntry {
+            plain_name: None,
+            name: "Notepad".into(),
+            exec_line: "reprise-notepad".into(),
+            terminal: false,
+            id: "reprise-notepad.desktop".parse().unwrap(),
+            icon: None,
+            startup_wm_class: Some("reprise.notepad".into()),
+            categories: Vec::new(),
+            mime_types: Vec::new(),
+            shown: true,
+            path: None,
+            actions: Vec::new(),
+        }];
+        assert_eq!(
+            app_name(&index, "reprise.notepad").as_deref(),
+            Some("Notepad")
+        );
+        assert_eq!(app_name(&index, "foot").as_deref(), Some("foot"));
+        assert_eq!(app_name(&index, ""), None);
     }
 }

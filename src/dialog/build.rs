@@ -292,7 +292,7 @@ impl Dialog {
     }
 
     /// End Program, over a window whose client did not answer a ping
-    /// after it was asked to close. `program` names the process in the
+    /// after it was asked to close. `program` names the program in the
     /// caption; End Now kills `pid`, Cancel (the default) leaves it running.
     pub fn end_program(program: &str, pid: i32) -> Dialog {
         Dialog {
