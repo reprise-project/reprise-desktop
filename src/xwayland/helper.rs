@@ -59,6 +59,8 @@ pub enum Back {
     Bell(Option<u32>),
     /// A census's verdict, whether the copy or drag it was asked for may go unmarked.
     Census(bool, super::Asked),
+    /// A program asked to change this X window's maximized state by naming one axis.
+    Maximize(u32, StateChange),
 }
 
 pub const IDLE_GRACE: Duration = Duration::from_secs(10);
@@ -74,6 +76,9 @@ const RECOUNT_GAP: Duration = Duration::from_millis(250);
 /// Bells closer together than this after a passed-on one are dropped, so a program ringing in a
 /// loop wakes the compositor five times a second at most.
 const BELL_GAP: Duration = Duration::from_millis(200);
+
+/// A one-axis maximize request this soon after one naming the other axis is the same request.
+const AXIS_PAIR_GAP: Duration = Duration::from_millis(100);
 
 /// The most `_NET_WM_ICON` CARDINALs read (8 MiB): a 1024x1024 image, which `best_icon` skips,
 /// and every size up to `MAX_CLIENT_ICON` after it.
@@ -171,19 +176,24 @@ fn run(
         .is_some();
     if !can_count {
         log::warn!("Xwayland has no X-Resource; it keeps running once started");
-    } else {
-        let events = ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY);
-        conn.change_window_attributes(root, &events)?.check()?;
     }
+    // Destroyed toplevels for the count, and the `_NET_WM_STATE` requests programs send the root.
+    let events = ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY);
+    conn.change_window_attributes(root, &events)?.check()?;
+    let atom = |name: &[u8]| -> Result<u32, Box<dyn std::error::Error>> {
+        Ok(conn.intern_atom(false, name)?.reply()?.atom)
+    };
+    let axes = MaxAtoms {
+        state: atom(b"_NET_WM_STATE")?,
+        vert: atom(b"_NET_WM_STATE_MAXIMIZED_VERT")?,
+        horz: atom(b"_NET_WM_STATE_MAXIMIZED_HORZ")?,
+    };
     {
         let (conn, back) = (conn.clone(), back.clone());
         std::thread::Builder::new()
             .name("x11-events".into())
-            .spawn(move || read_events(&conn, root, &back, &recount))?;
+            .spawn(move || read_events(&conn, root, axes, &back, &recount))?;
     }
-    let atom = |name: &[u8]| -> Result<u32, Box<dyn std::error::Error>> {
-        Ok(conn.intern_atom(false, name)?.reply()?.atom)
-    };
     let wm_protocols = atom(b"WM_PROTOCOLS")?;
     let wm_take_focus = atom(b"WM_TAKE_FOCUS")?;
     let net_wm_icon = atom(b"_NET_WM_ICON")?;
@@ -407,11 +417,18 @@ fn listen_for_bells(conn: &RustConnection) {
 }
 
 /// The connection's events until it closes: each bell goes back as [`Back::Bell`], at most one
-/// per [`BELL_GAP`], and a child of the root destroyed asks a count (`recount`). Errors for
-/// requests nobody waits on (a focus on a window that just unmapped) arrive here too and are
-/// dropped.
-fn read_events(conn: &RustConnection, root: u32, back: &Sender<Back>, recount: &mpsc::Sender<Req>) {
+/// per [`BELL_GAP`], a child of the root destroyed asks a count (`recount`), and a maximize
+/// request naming one axis goes back as [`Back::Maximize`]. Errors for requests nobody waits on
+/// (a focus on a window that just unmapped) arrive here too and are dropped.
+fn read_events(
+    conn: &RustConnection,
+    root: u32,
+    axes: MaxAtoms,
+    back: &Sender<Back>,
+    recount: &mpsc::Sender<Req>,
+) {
     let mut last = None;
+    let mut last_axis = None;
     loop {
         let event = match conn.wait_for_event() {
             Ok(event) => event,
@@ -428,6 +445,16 @@ fn read_events(conn: &RustConnection, root: u32, back: &Sender<Back>, recount: &
                 }
                 continue;
             }
+            Event::ClientMessage(m) if m.type_ == axes.state && m.format == 32 => {
+                let (data, now) = (m.data.as_data32(), Instant::now());
+                let request = one_axis(axes, m.window, data, now, &mut last_axis);
+                if let Some((window, change)) = request
+                    && back.send(Back::Maximize(window, change)).is_err()
+                {
+                    return;
+                }
+                continue;
+            }
             _ => continue,
         };
         if !rings(&mut last, Instant::now()) {
@@ -438,6 +465,55 @@ fn read_events(conn: &RustConnection, root: u32, back: &Sender<Back>, recount: &
             return;
         }
     }
+}
+
+/// `_NET_WM_STATE` and its two maximize axes.
+#[derive(Clone, Copy)]
+struct MaxAtoms {
+    state: u32,
+    vert: u32,
+    horz: u32,
+}
+
+/// What a `_NET_WM_STATE` request does to a property, by its first word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StateChange {
+    Remove,
+    Add,
+    Toggle,
+}
+
+/// The maximize request in a `_NET_WM_STATE` message (`data`, for `window`, at `now`) that names
+/// one axis and nothing else, which Smithay's window manager drops: it acts only on a message
+/// naming both. Tools such as xdotool send one message per axis, so a message naming the other
+/// axis of the same window with the same change within [`AXIS_PAIR_GAP`] of it (`last`) is the
+/// same request and is dropped. A message also naming another state is left to Smithay.
+fn one_axis(
+    axes: MaxAtoms,
+    window: u32,
+    data: [u32; 5],
+    now: Instant,
+    last: &mut Option<(u32, u32, u32, Instant)>,
+) -> Option<(u32, StateChange)> {
+    let is_axis = |a: u32| a == axes.vert || a == axes.horz;
+    let axis = match (data[1], data[2]) {
+        (a, 0) | (0, a) if is_axis(a) => a,
+        _ => return None,
+    };
+    let change = match data[0] {
+        0 => StateChange::Remove,
+        1 => StateChange::Add,
+        2 => StateChange::Toggle,
+        _ => return None,
+    };
+    let pairs = last.is_some_and(|(w, a, c, at)| {
+        w == window
+            && a != axis
+            && c == data[0]
+            && now.saturating_duration_since(at) < AXIS_PAIR_GAP
+    });
+    *last = (!pairs).then_some((window, axis, data[0], now));
+    (!pairs).then_some((window, change))
 }
 
 /// Whether a bell at `now` is passed on, `last` holding the last one that was; records it if so.
@@ -541,6 +617,110 @@ mod tests {
         assert!(
             !rings(&mut last, t + BELL_GAP + BELL_GAP / 2),
             "the gap runs from the last bell passed on"
+        );
+    }
+
+    #[test]
+    fn a_maximize_request_naming_one_axis_is_passed_on_once_per_pair() {
+        let axes = MaxAtoms {
+            state: 10,
+            vert: 11,
+            horz: 12,
+        };
+        let (w, other, fullscreen) = (0x40_0001, 0x40_0002, 13);
+        let t = Instant::now();
+        let mut last = None;
+        let mut ask = |window, data| one_axis(axes, window, data, t, &mut last);
+        assert_eq!(
+            ask(w, [0, 11, 12, 1, 0]),
+            None,
+            "both axes in one message are the window manager's"
+        );
+        assert_eq!(ask(w, [2, 11, 0, 1, 0]), Some((w, StateChange::Toggle)));
+        assert_eq!(
+            ask(w, [2, 12, 0, 1, 0]),
+            None,
+            "the other axis right after is the same request"
+        );
+        assert_eq!(ask(w, [2, 12, 0, 1, 0]), Some((w, StateChange::Toggle)));
+        assert_eq!(
+            ask(other, [2, 11, 0, 1, 0]),
+            Some((other, StateChange::Toggle)),
+            "another window's axis is its own request"
+        );
+        assert_eq!(
+            ask(w, [0, 11, 0, 1, 0]),
+            Some((w, StateChange::Remove)),
+            "a different change is a new request"
+        );
+        assert_eq!(ask(w, [1, fullscreen, 0, 1, 0]), None);
+    }
+
+    #[test]
+    fn a_one_axis_request_with_another_state_is_the_window_managers() {
+        let axes = MaxAtoms {
+            state: 10,
+            vert: 11,
+            horz: 12,
+        };
+        let (w, fullscreen) = (0x40_0001, 13);
+        let mut last = None;
+        let t = Instant::now();
+        assert_eq!(
+            one_axis(axes, w, [1, fullscreen, 12, 1, 0], t, &mut last),
+            None
+        );
+        assert_eq!(
+            one_axis(axes, w, [1, 11, fullscreen, 1, 0], t, &mut last),
+            None
+        );
+    }
+
+    #[test]
+    fn another_state_request_between_the_axes_leaves_them_one_request() {
+        let axes = MaxAtoms {
+            state: 10,
+            vert: 11,
+            horz: 12,
+        };
+        let (w, other, above) = (0x40_0001, 0x40_0002, 14);
+        let t = Instant::now();
+        let mut last = None;
+        let mut ask = |window, data| one_axis(axes, window, data, t, &mut last);
+        assert_eq!(ask(w, [2, 11, 0, 1, 0]), Some((w, StateChange::Toggle)));
+        assert_eq!(ask(other, [1, above, 0, 1, 0]), None);
+        assert_eq!(
+            ask(w, [2, 12, 0, 1, 0]),
+            None,
+            "the other axis is still the same request"
+        );
+    }
+
+    #[test]
+    fn a_one_axis_request_long_after_the_other_axis_is_a_new_request() {
+        let axes = MaxAtoms {
+            state: 10,
+            vert: 11,
+            horz: 12,
+        };
+        let w = 0x40_0001;
+        let t = Instant::now();
+        let mut last = None;
+        let mut ask = |data, at| one_axis(axes, w, data, at, &mut last);
+        assert_eq!(ask([2, 11, 0, 1, 0], t), Some((w, StateChange::Toggle)));
+        assert_eq!(
+            ask([2, 12, 0, 1, 0], t + AXIS_PAIR_GAP / 2),
+            None,
+            "inside the gap: the same request"
+        );
+        assert_eq!(
+            ask([2, 11, 0, 1, 0], t + AXIS_PAIR_GAP),
+            Some((w, StateChange::Toggle))
+        );
+        assert_eq!(
+            ask([2, 12, 0, 1, 0], t + 3 * AXIS_PAIR_GAP),
+            Some((w, StateChange::Toggle)),
+            "past the gap: a request of its own"
         );
     }
 
