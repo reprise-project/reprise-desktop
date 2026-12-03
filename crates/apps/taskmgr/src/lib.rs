@@ -1468,7 +1468,7 @@ impl TaskMgr {
 
     /// End Task on `windows`, whose clients run in no app scope: asks each to close, and offers
     /// End Now (at once, for each client, when the program is not answering) only for clients
-    /// [`TaskMgr::client_of`] names.
+    /// [`TaskMgr::client_of`] names. The compositor's End Program stays the way to end any other.
     fn end_lone(&mut self, windows: Vec<AppWindow>, task: String, hung: bool) -> Reply {
         if hung {
             let process = |t: &Target| match t {
@@ -1490,10 +1490,14 @@ impl TaskMgr {
         }
         let mark = self.read_mapped();
         for w in windows {
-            if let Some(target) = self.client_of(&w) {
-                self.wait_marked(target, task.clone(), mark);
-            }
-            (self.on_window)(w, WindowAct::Close);
+            let act = match self.client_of(&w) {
+                Some(target) => {
+                    self.wait_marked(target, task.clone(), mark);
+                    WindowAct::EndTask
+                }
+                None => WindowAct::Close,
+            };
+            (self.on_window)(w, act);
         }
         Reply::redraw()
     }

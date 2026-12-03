@@ -174,18 +174,23 @@ pub enum TrayEvent {
     ScreenSaverInhibited(bool),
     /// Whether any caller of `org.reprise.Tray.WatchResponding` is still on the bus.
     WatchResponding(bool),
-    /// `org.reprise.Tray.CloseWindows`, answered on `reply`.
+    /// `org.reprise.Tray.CloseWindows` from the bus name `caller`, answered on `reply`.
     WindowsOf {
         pids: Vec<i32>,
+        caller: Option<String>,
         reply: async_channel::Sender<u32>,
     },
-    /// `org.reprise.Tray.CloseWindow`, `ActivateWindow`, `MinimizeWindow` or `MaximizeWindow`,
-    /// answered on `reply`.
+    /// `org.reprise.Tray.CloseWindow`, `EndTaskWindow`, `ActivateWindow`, `MinimizeWindow` or
+    /// `MaximizeWindow`, answered on `reply`.
     OnWindow {
         id: u64,
         act: reprisebus::tray::WindowAct,
+        /// The sender of an `EndTaskWindow`.
+        caller: Option<String>,
         reply: async_channel::Sender<bool>,
     },
+    /// A bus name whose End Task closed windows without End Program left the bus.
+    EndTaskCallerLeft(String),
     /// `org.reprise.Tray.TaskWindows`, answered on `reply`.
     WindowsByApp(async_channel::Sender<Vec<reprisebus::tray::AppWindow>>),
     /// `org.reprise.Tray.ActivationFor` from Explorer's FileManager1 or a single-instance program's
@@ -978,13 +983,26 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             crate::idle::inhibition_changed(state);
             false
         }
-        TrayEvent::WindowsOf { pids, reply } => {
-            let n = state.end_task_windows(&pids);
+        TrayEvent::WindowsOf {
+            pids,
+            caller,
+            reply,
+        } => {
+            let n = state.end_task_windows(&pids, caller.as_deref());
             let _ = reply.try_send(u32::try_from(n).unwrap_or(u32::MAX));
             false
         }
-        TrayEvent::OnWindow { id, act, reply } => {
-            let _ = reply.try_send(state.task_window(id, act));
+        TrayEvent::OnWindow {
+            id,
+            act,
+            caller,
+            reply,
+        } => {
+            let _ = reply.try_send(state.task_window(id, act, caller.as_deref()));
+            false
+        }
+        TrayEvent::EndTaskCallerLeft(name) => {
+            state.end_task_caller_left(&name);
             false
         }
         TrayEvent::WindowsByApp(reply) => {
