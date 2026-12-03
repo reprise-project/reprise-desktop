@@ -601,19 +601,57 @@ fn the_drop_menu_takes_the_keyboard_and_outlives_the_pointer_leaving() {
     assert_eq!(r.answer_drop, Some(None));
 }
 
-/// With the raise refused and no grab, the menu never gets the keyboard: the pointer leaving
-/// closes it and cancels the drop at the source.
+/// With the raise refused and no grab, the menu never gets the keyboard: the pointer staying off
+/// the window and the menu past the grace closes it and cancels the drop at the source.
 #[test]
-fn a_drop_menu_without_the_keyboard_closes_when_the_pointer_leaves() {
+fn a_drop_menu_without_the_keyboard_closes_when_the_pointer_stays_off() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);
     let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
     let paths = vec![dir.path().join("a.txt")];
     ex.event(crate::MAIN, repriseapp::Event::Focus(false), &mut ctx);
     drop_at(&mut ex, &mut ctx, onto, paths, DragAction::Ask);
+    let asked = ex.drop_asked.expect("the menu asked for the keyboard");
+    let r = ex.pointer(PointerInput::Leave, &mut ctx);
+    assert!(r.tick, "the leave waits for the raise");
+    assert_eq!(ex.drop_left_tick(asked), (false, true));
+    assert!(ex.popup.is_some(), "up inside the grace");
+
+    ex.pointer(
+        PointerInput::Motion {
+            x: onto.0,
+            y: onto.1,
+        },
+        &mut ctx,
+    );
+    let past = asked + crate::drag::DROP_MENU_GRACE;
+    assert_eq!(ex.drop_left_tick(past), (false, false));
+    assert!(ex.popup.is_some(), "the pointer came back onto the menu");
+
     ex.pointer(PointerInput::Leave, &mut ctx);
+    assert_eq!(ex.drop_left_tick(past), (true, false));
     assert!(ex.popup.is_none());
     assert_eq!(ex.settle_drop(Reply::none()).answer_drop, Some(None));
+}
+
+/// The pointer reaching the menu before the raise lands leaves the window first: the menu
+/// stays up and takes the keyboard when it comes.
+#[test]
+fn a_drop_menu_outlives_the_pointer_leaving_before_the_raise_lands() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
+    let paths = vec![dir.path().join("a.txt")];
+    ex.event(crate::MAIN, repriseapp::Event::Focus(false), &mut ctx);
+    drop_at(&mut ex, &mut ctx, onto, paths, DragAction::Ask);
+    let asked = ex.drop_asked.expect("the menu asked for the keyboard");
+    ex.pointer(PointerInput::Leave, &mut ctx);
+    assert!(ex.popup.is_some(), "the leave alone closes nothing");
+    ex.event(crate::MAIN, repriseapp::Event::Focus(true), &mut ctx);
+    let past = asked + crate::drag::DROP_MENU_GRACE;
+    assert_eq!(ex.drop_left_tick(past), (false, false));
+    assert!(ex.popup.is_some(), "the raise landed");
+    assert!(ex.settle_drop(Reply::none()).answer_drop.is_none());
 }
 
 /// Cancel, or the menu closing without a row, cancels the drop at the source.
