@@ -66,6 +66,7 @@ impl Explorer {
     }
 
     pub fn new_shortcut_in(&mut self, dir: PathBuf, ctx: &mut Ctx) -> Reply {
+        self.app_index.ready();
         let mut apps: Vec<AppEntry> = (self.app_index.iter())
             .filter(|a| a.shown)
             .cloned()
@@ -206,6 +207,7 @@ impl Explorer {
     /// The launcher Finish asked for, written on a listing thread, then selected and recorded for
     /// Undo as a New. The wizard's last page named it, so no rename begins.
     fn write_shortcut(&mut self, w: ShortcutWizard, ctx: &mut Ctx) -> Reply {
+        self.app_index.ready();
         let name = w.wizard.name().to_string();
         let icon = match &w.target {
             Some(Target::Web(url)) if newshortcut::is_http(url) => {

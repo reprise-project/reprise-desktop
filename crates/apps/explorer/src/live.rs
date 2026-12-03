@@ -240,10 +240,11 @@ impl Explorer {
         (listed || tree || chrome || menu, others, broken)
     }
 
-    /// `Event::Wake`: a put, job, tip walk, late listing or search, drive scan, clash check or Folders node read finished, thumbnails arrived, a
+    /// `Event::Wake`: the programs' scan, a put, job, tip walk, late listing or search, drive scan, clash check or Folders node read finished, thumbnails arrived, a
     /// connection to a server moved on, the watch, UDisks2 or gvfs saw a change or a compressed folder's times landed (which re-lists), the folder
     /// left (which follows it), or icons landed. A closing window quits here once its work is done.
     pub fn wake(&mut self, ctx: &mut Ctx) -> Reply {
+        self.app_index.land();
         let put = self.poll_put(ctx);
         let removed = self.poll_removal(ctx);
         let extracted = self.poll_extract(ctx);

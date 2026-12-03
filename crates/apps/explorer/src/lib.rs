@@ -696,13 +696,82 @@ pub struct Explorer {
     tab_view: Option<(Place, Vec<PathBuf>, (usize, i32))>,
 }
 
-/// The installed programs, scanned the first time something reads them.
-#[derive(Default)]
-pub struct AppIndex(std::cell::OnceCell<Vec<reprisefs::apps::AppEntry>>);
+/// The installed programs, scanned on a listing thread from the window's start, since the scan
+/// reads the applications folder under home. A read that needs them calls [`AppIndex::ready`].
+pub struct AppIndex {
+    apps: Vec<reprisefs::apps::AppEntry>,
+    scan: Option<Job<Vec<reprisefs::apps::AppEntry>>>,
+    waited: bool,
+}
+
+impl AppIndex {
+    /// The programs `scan` finds, run on a listing thread that fires `wake` once it lands.
+    pub(crate) fn scanning(
+        wake: &repriseapp::Waker,
+        scan: impl FnOnce() -> Vec<reprisefs::apps::AppEntry> + Send + 'static,
+    ) -> AppIndex {
+        let scan = Job::spawn(Some(wake), scan);
+        AppIndex {
+            apps: Vec::new(),
+            scan: Some(scan),
+            waited: false,
+        }
+    }
+
+    /// [`AppIndex::land`], waiting [`repriseapp::listjob::WAIT`] for the scan the first time.
+    pub(crate) fn ready(&mut self) {
+        if self.land() || std::mem::replace(&mut self.waited, true) {
+            return;
+        }
+        if let Some(found) = self
+            .scan
+            .as_ref()
+            .and_then(|s| s.wait(repriseapp::listjob::WAIT))
+        {
+            self.merge(found);
+        }
+    }
+
+    /// Takes the scan if it came; whether it did.
+    pub(crate) fn land(&mut self) -> bool {
+        let Some(scan) = &self.scan else {
+            return false;
+        };
+        let found = match scan.try_take() {
+            Ok(found) => found,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                log::warn!("explorer: the scan of the installed programs panicked");
+                Vec::new()
+            }
+        };
+        self.merge(found);
+        true
+    }
+
+    /// Programs added by hand before the scan keep their places, which a menu's rows index, and
+    /// stand over the scan's entry of the same id.
+    fn merge(&mut self, found: Vec<reprisefs::apps::AppEntry>) {
+        self.scan = None;
+        let added: std::collections::HashSet<_> = self.apps.iter().map(|a| a.id.clone()).collect();
+        self.apps
+            .extend(found.into_iter().filter(|a| !added.contains(&a.id)));
+    }
+
+    /// Whether the scan has not landed.
+    #[cfg(test)]
+    pub(crate) fn is_scanning(&self) -> bool {
+        self.scan.is_some()
+    }
+}
 
 impl From<Vec<reprisefs::apps::AppEntry>> for AppIndex {
     fn from(apps: Vec<reprisefs::apps::AppEntry>) -> AppIndex {
-        AppIndex(apps.into())
+        AppIndex {
+            apps,
+            scan: None,
+            waited: true,
+        }
     }
 }
 
@@ -710,15 +779,13 @@ impl std::ops::Deref for AppIndex {
     type Target = Vec<reprisefs::apps::AppEntry>;
 
     fn deref(&self) -> &Self::Target {
-        self.0
-            .get_or_init(|| reprisefs::apps::scan(&reprisefs::apps::default_dirs()))
+        &self.apps
     }
 }
 
 impl std::ops::DerefMut for AppIndex {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        let _ = &**self;
-        self.0.get_mut().expect("scanned by deref")
+        &mut self.apps
     }
 }
 
@@ -726,7 +793,10 @@ impl Explorer {
     fn new(start: Place, ctx: &mut Ctx) -> Explorer {
         let settings = Settings::load();
         let udisks = reprisefs::udisks::Udisks::system();
-        let mut ex = Explorer::unopened(start.clone(), settings, AppIndex::default(), udisks, ctx);
+        let apps = AppIndex::scanning(&ctx.wake, || {
+            reprisefs::apps::scan(&reprisefs::apps::default_dirs())
+        });
+        let mut ex = Explorer::unopened(start.clone(), settings, apps, udisks, ctx);
         ex.follow_volumes(ctx.wake.clone());
         ex.follow_shares(ctx.wake.clone());
         ex.follow_portable(ctx.wake.clone());
@@ -1481,12 +1551,20 @@ impl Explorer {
     /// `is_dir`, or else that it names a folder of a compressed folder ([`archive_place`]) or a
     /// file.
     fn check_place(
-        &self,
+        &mut self,
         place: Place,
         dir: PathBuf,
         is_dir: impl FnOnce(&Path) -> bool + Send + 'static,
         ctx: &Ctx,
     ) -> Job<Found> {
+        // Only an archive on the path asks the programs, whether one opens it instead.
+        let archived = (dir.ancestors().filter_map(|p| p.file_name())).any(|n| {
+            (self.globs.mime_of_name(&n.to_string_lossy()))
+                .is_some_and(|m| reprisefs::extract::is_archive(&m))
+        });
+        if archived {
+            self.app_index.ready();
+        }
         let (globs, apps) = (self.globs.clone(), self.app_index.clone());
         let archives = self.archives.clone();
         Job::spawn(Some(&ctx.wake), move || match is_dir(&dir) {
@@ -2657,6 +2735,7 @@ impl Explorer {
     /// Starts the configured terminal in `dir`, in its program's app scope, once its token is in
     /// ([`Explorer::launch`]).
     pub(crate) fn open_terminal(&mut self, dir: &Path) -> Reply {
+        self.app_index.ready();
         let terminal = repriseconf::current().terminal.clone();
         let app = reprisefs::apps::terminal_app(&terminal, &self.app_index);
         let argv = reprisefs::apps::terminal_argv(&terminal);
@@ -2801,11 +2880,12 @@ impl Explorer {
     /// What opening the file at a path comes to, for a listing thread: [`Explorer::open_file`]'s
     /// reading of it.
     fn opening(
-        &self,
+        &mut self,
         exec: bool,
         open: ScriptOpen,
         how: Confirm,
     ) -> impl FnOnce(PathBuf) -> Opened + Send + 'static {
+        self.app_index.ready();
         let (globs, apps) = (self.globs.clone(), self.app_index.clone());
         let (terminal, end) = (
             repriseconf::current().terminal.clone(),

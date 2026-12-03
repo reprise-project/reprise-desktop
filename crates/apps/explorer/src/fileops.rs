@@ -1960,6 +1960,7 @@ impl Explorer {
         waits: &mut IconWaits,
         ctx: &mut Ctx,
     ) -> Vec<(String, Option<Canvas>)> {
+        self.app_index.ready();
         self.open_with_path = self.items.get(i).map(|it| it.path.clone());
         let mime = self.items.get(i).and_then(|it| {
             let name = || it.path.file_name().map(|n| n.to_string_lossy());
@@ -2092,6 +2093,7 @@ impl Explorer {
     /// The text files at `paths` in the text editor; with none set, the first one's Open With
     /// chooser asks for one.
     fn edit_texts(&mut self, paths: Vec<PathBuf>, ctx: &mut Ctx) -> Reply {
+        self.app_index.ready();
         let defaults = self.defaults(ctx);
         let found = defaults.default_app("text/plain", &self.app_index);
         let Some(app) = found.map(|i| self.app_index[i].clone()) else {
@@ -2179,6 +2181,7 @@ impl Explorer {
         sheet: Option<SheetId>,
         ctx: &mut Ctx,
     ) -> Reply {
+        self.app_index.ready();
         let d = self.defaults(ctx);
         let apps = &self.app_index;
         let default = mime.as_deref().and_then(|m| d.default_app(m, apps));

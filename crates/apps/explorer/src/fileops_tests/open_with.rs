@@ -100,6 +100,73 @@ fn open_with_builds_on_the_last_lists_while_their_read_does_not_answer() {
     drop(next_held);
 }
 
+/// The installed programs' scan has not landed (an applications folder under a home that stopped
+/// answering): Open With and the chooser build at once on none, and the scan lands on a wake.
+#[test]
+fn open_with_builds_while_the_programs_scan_has_not_landed() {
+    use std::time::{Duration, Instant};
+    const HANG: Duration = Duration::from_secs(30);
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, "1").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    for it in &mut ex.items {
+        it.mime = Some("text/plain".into());
+    }
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    ex.app_index = crate::AppIndex::scanning(&ctx.wake, move || {
+        let _ = gate.recv_timeout(HANG);
+        vec![app("Editor", "editor", &["text/plain"])]
+    });
+    let start = Instant::now();
+    let rows = ex
+        .build_open_with(0, &mut Default::default(), &mut ctx)
+        .len();
+    ex.choose_program_for(&file, None, &mut ctx);
+    assert!(start.elapsed() < HANG / 4, "Open With waited on the scan");
+    assert_eq!(rows, 0, "no program yet");
+    assert!(matches!(ex.take_up(), Some(Dialog::ChooseProgram(_))));
+
+    go.send(()).expect("release the scan");
+    let until = Instant::now() + HANG;
+    while ex.app_index.is_scanning() {
+        assert!(Instant::now() < until, "the scan never landed");
+        ex.wake(&mut ctx);
+        std::thread::yield_now();
+    }
+    let rows = ex
+        .build_open_with(0, &mut Default::default(), &mut ctx)
+        .len();
+    assert_eq!(rows, 1, "the scanned program is offered");
+}
+
+/// `--open-with` raises the chooser just after the window starts its scan of the programs: the
+/// chooser waits for the scan and lists them.
+#[test]
+fn open_with_at_the_start_lists_the_installed_programs() {
+    use reprisekit::controls::grouplist::Row;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, "1").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.app_index = crate::AppIndex::scanning(&ctx.wake, || {
+        // A scan parses every desktop file it finds.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        vec![app("Editor", "editor", &["text/plain"])]
+    });
+    ex.choose_program_for(&file, None, &mut ctx);
+    let Some(Dialog::ChooseProgram(c)) = ex.take_up() else {
+        panic!("expected the chooser");
+    };
+    let listed = c.ow.list.rows.iter().any(|r| match r {
+        Row::Item { data, .. } => data.name == "Editor",
+        Row::Group(_) => false,
+    });
+    assert!(listed, "the chooser lists Editor");
+}
+
 /// A read of the mime-apps lists that panicked is let go: the next ask reads them again.
 #[test]
 fn a_read_of_the_lists_that_panicked_lets_the_next_ask_read_again() {
