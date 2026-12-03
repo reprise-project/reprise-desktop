@@ -889,3 +889,40 @@ fn runs_list_on_the_taskbar_opens_eight_rows_over_its_field_past_the_box_and_tak
     let f = h.state.dialogs.views[0].dialog.field.as_ref().unwrap();
     assert_eq!((f.combo.open, f.combo.text()), (None, "cmd1"));
 }
+
+#[test]
+fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
+    use reprisekit::access::{ROOT, accesskit::Role};
+    let boxes = [
+        "end_session",
+        "location_prompt",
+        "confirm_hide",
+        "confirm_delete_icons",
+        "key_aid_prompt",
+        "end_program",
+        "ask_run",
+        "ask_open",
+        "ask_mount",
+        "ask_launcher",
+        "ask_undo_erase",
+        "error",
+        "power_anyway",
+        "run_not_found",
+        "not_utf8_program",
+    ];
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    for (name, d) in every_dialog(&h) {
+        h.state.close_all_dialogs();
+        h.state.open_dialog(d);
+        let id = h.state.dialogs.views.last().expect("the box").id;
+        let tree = h.state.dialog_access(id).expect("its tree");
+        let role = tree.get(ROOT).expect("the window").role();
+        let want = if boxes.contains(&name) {
+            Role::AlertDialog
+        } else {
+            Role::Dialog
+        };
+        assert_eq!(role, want, "{name}");
+    }
+}

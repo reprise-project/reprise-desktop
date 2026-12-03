@@ -457,9 +457,7 @@ impl NoticeBox {
 /// Publishes a message box's `form` in a window that is an alert dialog, so a reader speaks
 /// its text as it opens. Every box a program shows, its own or a [`MsgBox`], goes through here.
 pub fn access_box(form: &Form, tree: &mut Tree, text: &TextRenderer, px: u32) {
-    if let Some(root) = tree.get_mut(reprisekit::access::ROOT) {
-        root.set_role(reprisekit::access::accesskit::Role::AlertDialog);
-    }
+    reprisekit::controls::msgbox::alert(tree);
     access_form(form, tree, text, px);
 }
 

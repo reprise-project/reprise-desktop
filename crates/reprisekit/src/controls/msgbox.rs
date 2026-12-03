@@ -147,6 +147,13 @@ fn button_row_w(ws: &[i32]) -> i32 {
     ws.iter().sum::<i32>() + (ws.len() as i32 - 1).max(0) * BUTTON_GAP
 }
 
+/// Makes the window `tree` describes an alert dialog, as a message box's is.
+pub fn alert(tree: &mut crate::access::Tree) {
+    if let Some(root) = tree.get_mut(crate::access::ROOT) {
+        root.set_role(crate::access::accesskit::Role::AlertDialog);
+    }
+}
+
 /// The client size this box needs at 100%, for text set at `px` that grows by `u`: wide enough
 /// for its widest line's ink ([`TextRenderer::ink_reach`]), its button row and `min_w`, and tall enough for every line of text (one
 /// line keeps `CLIENT_H`; each embedded `\n` or wrap adds one `LINE_H`, and a `min_text_h` box
