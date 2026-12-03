@@ -439,7 +439,11 @@ impl Paint {
                 return Reply::redraw_all();
             }
         };
-        if let Err(e) = repriseconf::wallpaper::set_background(&repriseconf::config_path(), &path) {
+        if let Err(e) = repriseconf::wallpaper::set_background(
+            &repriseconf::config_path(),
+            &path,
+            &Default::default(),
+        ) {
             log::warn!("background {}: {e}", path.display());
             self.error(tr!("background-failed", error = e));
         }

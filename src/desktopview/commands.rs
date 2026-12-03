@@ -707,9 +707,9 @@ impl State {
     pub(crate) fn set_background(&mut self, path: PathBuf) {
         let config = self.config_path.clone();
         let title = tr!("desk-background-failed-title");
-        let action = crate::fsjobs::Action::reads(title.clone());
-        let spawned = self.spawn_fs_action(action, move |_| -> crate::fsjobs::OnLoop {
-            match repriseconf::wallpaper::set_background(&config, &path) {
+        let action = crate::fsjobs::Action::changes(title.clone(), |_| {});
+        let spawned = self.spawn_fs_action(action, move |gate| -> crate::fsjobs::OnLoop {
+            match repriseconf::wallpaper::set_background(&config, &path, gate) {
                 Ok(()) => Box::new(|_| {}),
                 Err(e) => {
                     log::warn!("set {} as the background: {e}", path.display());

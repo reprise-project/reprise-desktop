@@ -344,21 +344,39 @@ impl Explorer {
             && self.selected_local().is_some()
     }
 
-    /// Set as Desktop Background on the picked picture, as Image Viewer's command runs it; a box
-    /// tells why it failed.
+    /// Set as Desktop Background on the picked picture, as Image Viewer's command runs it, off the
+    /// loop as a by-hand action: it may copy the picture out of a compressed folder, and writes the
+    /// config. A box tells why it failed.
     pub(crate) fn set_background(&mut self, ctx: &mut Ctx) -> Reply {
+        self.set_background_in(repriseconf::config_path(), ctx)
+    }
+
+    /// [`Explorer::set_background`] written to the config file `config`.
+    pub(crate) fn set_background_in(&mut self, config: PathBuf, ctx: &mut Ctx) -> Reply {
         let picked = self.selected_local().filter(|items| items.len() == 1);
         let Some(path) = picked.map(|items| items[0].path.clone()) else {
             return Reply::none();
         };
-        match repriseconf::wallpaper::set_background(&repriseconf::config_path(), &path) {
-            Ok(()) => Reply::none(),
-            Err(e) => {
+        let title = tr!("background-failed-title");
+        let work = move |g: &Gate| {
+            let set = repriseconf::wallpaper::set_background(&config, &path, g);
+            if let Err(e) = &set {
                 log::warn!("set {} as the background: {e}", path.display());
-                let text = tr!("background-failed", error = e);
-                self.message_box(&tr!("background-failed-title"), text, ctx)
             }
-        }
+            set
+        };
+        self.act(
+            ctx,
+            Action::changes(&title),
+            work,
+            move |ex, set, ctx| match set {
+                Ok(()) => Reply::none(),
+                Err(error) => {
+                    let text = tr!("background-failed", error = error);
+                    ex.message_box(&title, text, ctx)
+                }
+            },
+        )
     }
 
     /// View as a slide show: the Image Viewer's slideshow walking the folder in this window's sort

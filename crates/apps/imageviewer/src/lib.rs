@@ -467,7 +467,9 @@ impl Viewer {
         let Some(path) = self.folder.current().map(Path::to_path_buf) else {
             return Reply::none();
         };
-        if let Err(e) = repriseconf::wallpaper::set_background(&self.config, &path) {
+        if let Err(e) =
+            repriseconf::wallpaper::set_background(&self.config, &path, &Default::default())
+        {
             log::warn!("set {} as the background: {e}", path.display());
             self.fail(&tr!("background-failed", error = e));
             return Reply::redraw_all();
