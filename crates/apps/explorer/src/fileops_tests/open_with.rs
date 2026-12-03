@@ -297,6 +297,61 @@ fn a_picture_paint_saves_edits_in_paint_and_offers_the_background() {
     assert!(!ex.offers_background(shot), "one picture at a time");
 }
 
+/// Set as Desktop Background writes the picture into the config off the loop; a config it cannot
+/// write raises a box.
+#[test]
+fn set_as_background_writes_the_config_and_a_failure_says_so() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("shot.png"), "x").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.selection.set_only(Some(0));
+    let config = dir.path().join("reprise.toml");
+    ex.set_background_in(config.clone(), &mut ctx);
+    let written = std::fs::read_to_string(&config).expect("the config is written");
+    assert!(written.contains("shot.png"), "{written}");
+    assert!(ex.dialog().is_none());
+    let blocked = dir.path().join("shot.png").join("reprise.toml");
+    ex.set_background_in(blocked, &mut ctx);
+    match ex.dialog() {
+        Some(Dialog::Message { title, .. }) => {
+            assert_eq!(title, "Error Setting Desktop Background")
+        }
+        other => panic!("no box: {:?}", other.is_some()),
+    }
+}
+
+/// A Set as Desktop Background held on the config's lock past its deadline says the change may
+/// still be made, and makes it once the lock is let go.
+#[test]
+fn set_as_background_held_on_the_config_lock_says_it_may_still_change() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("shot.png"), "x").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.action_deadline = std::time::Duration::from_millis(20);
+    ex.held = Some(std::sync::Arc::new(std::sync::RwLock::new(())));
+    ex.sv.selection.set_only(Some(0));
+    let config = dir.path().join("reprise.toml");
+    let lock = std::fs::File::create(dir.path().join(".reprise.toml.lock")).expect("lock file");
+    lock.lock().expect("lock");
+    ex.set_background_in(config.clone(), &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    match ex.dialog() {
+        Some(Dialog::Message { text, .. }) => assert_eq!(
+            text,
+            "The location is not responding. The change may still be made once it answers."
+        ),
+        other => panic!("no box: {:?}", other.is_some()),
+    }
+    lock.unlock().expect("unlock");
+    let end = std::time::Instant::now() + crate::LIST_WAIT;
+    while !std::fs::read_to_string(&config).is_ok_and(|t| t.contains("shot.png")) {
+        assert!(std::time::Instant::now() < end, "the config is written");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 /// Edit opens each picked file in its own editor and leaves out a file with none: a GIF picked
 /// with a PNG and a text file reaches neither Paint nor the text editor.
 #[test]
