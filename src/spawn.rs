@@ -1492,9 +1492,28 @@ pub fn adopt_orphans() {
     reap_children();
 }
 
-/// Reap the children we spawned, when the SIGCHLD signalfd fires. Only our own pids: Xwayland
-/// is reaped through a pidfd, so `waitpid(-1, ..)` would steal its status.
-pub fn reap_children() {
+impl crate::compositor::State {
+    /// Reap the ended children and tell what waits on them. Every reap on the session's loop comes
+    /// here, so no helper's end is missed; the greeter's loop starts no helpers and reaps directly.
+    pub fn children_ended(&mut self) {
+        let ended = reap_children();
+        crate::autostart::helpers_ended(self, &ended);
+        self.file_jobs_ended();
+    }
+}
+
+/// A child [`reap_children`] reaped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ended {
+    pub pid: u32,
+    /// It exited with status 0, as a program that quit on its own does.
+    pub clean: bool,
+}
+
+/// Reap the children we spawned, when the SIGCHLD signalfd fires, and list the ones reaped. Only
+/// our own pids: Xwayland is reaped through a pidfd, so `waitpid(-1, ..)` would steal its status.
+pub fn reap_children() -> Vec<Ended> {
+    let mut ended = Vec::new();
     let mut children = lock(&CHILDREN);
     children.retain(|(pid, what)| {
         let mut status = 0;
@@ -1502,7 +1521,8 @@ pub fn reap_children() {
         match unsafe { libc::waitpid(*pid, &mut status, libc::WNOHANG) } {
             0 => true,
             r if r > 0 => {
-                if libc::WIFEXITED(status) && libc::WEXITSTATUS(status) != 0 {
+                let end = ended_with(*pid, status);
+                if libc::WIFEXITED(status) && !end.clean {
                     log::warn!(
                         "child {pid} ({what:?}) exited with {}",
                         libc::WEXITSTATUS(status)
@@ -1515,12 +1535,40 @@ pub fn reap_children() {
                 } else {
                     log::info!("reaped child {pid}");
                 }
+                ended.push(end);
                 false
             }
-            // ECHILD or similar: nothing left to wait for.
-            _ => false,
+            // ECHILD or similar: nothing left to wait for, and how it ended is not known.
+            _ => {
+                ended.push(Ended {
+                    pid: *pid as u32,
+                    clean: false,
+                });
+                false
+            }
         }
     });
+    ended
+}
+
+/// How child `pid` ended, from its `waitpid` `status`.
+fn ended_with(pid: libc::pid_t, status: libc::c_int) -> Ended {
+    Ended {
+        pid: pid as u32,
+        clean: libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0,
+    }
+}
+
+/// Whether a SIGTERM or SIGINT waits for the loop's signalfd, left pending for it.
+pub fn end_signal_pending() -> bool {
+    // SAFETY: sigpending fills the zeroed set it is given; sigismember only reads it.
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigpending(&mut set) == 0
+            && TERM_SIGNALS
+                .iter()
+                .any(|&sig| libc::sigismember(&set, sig) == 1)
+    }
 }
 
 #[cfg(test)]
@@ -1592,6 +1640,56 @@ mod tests {
         v.iter().map(|s| s.to_string()).collect()
     }
 
+    #[test]
+    fn a_child_that_exits_0_ended_clean_and_one_that_failed_or_was_killed_did_not() {
+        let clean = |mut c: std::process::Command, kill: bool| {
+            let pid = c.spawn().unwrap().id() as libc::pid_t;
+            if kill {
+                // SAFETY: `pid` is a child of this test, not yet waited for.
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+            let mut status = 0;
+            // SAFETY: `status` is a valid out-param; `pid` is a child of this test.
+            assert_eq!(unsafe { libc::waitpid(pid, &mut status, 0) }, pid);
+            ended_with(pid, status).clean
+        };
+        let sh = |code: &str| {
+            let mut c = std::process::Command::new("sh");
+            c.args(["-c", code]);
+            c
+        };
+        assert!(clean(sh("exit 0"), false));
+        assert!(!clean(sh("exit 3"), false));
+        let mut sleep = std::process::Command::new("sleep");
+        sleep.arg("30");
+        assert!(!clean(sleep, true));
+    }
+
+    #[test]
+    fn a_pending_sigint_is_seen_and_left_pending() {
+        // SAFETY: SIGINT is blocked on this thread before it is raised there, then taken and
+        // unblocked; the sets are initialised before use.
+        unsafe {
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            libc::sigaddset(&mut set, libc::SIGINT);
+            let mut old: libc::sigset_t = std::mem::zeroed();
+            libc::pthread_sigmask(libc::SIG_BLOCK, &set, &mut old);
+            assert!(!end_signal_pending());
+            libc::raise(libc::SIGINT);
+            assert!(end_signal_pending());
+            assert!(end_signal_pending(), "still pending");
+            let zero = libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            assert_eq!(
+                libc::sigtimedwait(&set, std::ptr::null_mut(), &zero),
+                libc::SIGINT
+            );
+            libc::pthread_sigmask(libc::SIG_SETMASK, &old, std::ptr::null_mut());
+        }
+    }
     #[test]
     fn a_spawned_program_logs_under_its_entry_id_else_its_file_name() {
         let sound: reprisefs::apps::DesktopId = "reprise-sound.desktop".parse().unwrap();

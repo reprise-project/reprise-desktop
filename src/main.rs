@@ -462,8 +462,7 @@ fn run(
         Generic::new(spawn::sigchld_fd()?, Interest::READ, Mode::Level),
         |_, fd, state| {
             spawn::drain_signalfd(fd);
-            spawn::reap_children();
-            state.file_jobs_ended();
+            state.children_ended();
             Ok(PostAction::Continue)
         },
     )?;

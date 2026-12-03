@@ -335,18 +335,3 @@ fn a_helper_with_a_window_is_a_program_that_end_task_may_close() {
     let sound = &f.programs[0];
     assert!(!sound.background && sound.helper && sound.may_end_task());
 }
-
-/// Every entry Reprise starts at login is a helper, but for those that open a window of their own.
-#[test]
-fn the_helpers_are_the_login_entries_without_a_window_of_their_own() {
-    const OPEN_WINDOWS: [&str; 2] = ["reprise-notes", "reprise-welcome"];
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../data/autostart");
-    let mut ids: Vec<String> = (std::fs::read_dir(dir).unwrap())
-        .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .filter_map(|n| reprisefs::apps::DesktopId::from_file_name(&n))
-        .map(|d| d.stem().to_string())
-        .filter(|id| !OPEN_WINDOWS.contains(&id.as_str()))
-        .collect();
-    ids.sort();
-    assert_eq!(ids, HELPERS);
-}

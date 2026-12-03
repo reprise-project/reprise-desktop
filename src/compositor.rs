@@ -530,6 +530,8 @@ pub struct State {
     /// Log Off, Turn Off or Restart waiting for the programs to close
     /// (`sessionend`).
     pub ending: Option<crate::sessionend::Ending>,
+    /// The helpers autostart started (`autostart`).
+    pub helpers: crate::autostart::Helpers,
     /// The power action running off the loop (`sessionend`); no other starts until it answers.
     pub powering: crate::sessionend::Powering,
     /// What logind offers to restart into (`restartinto`).
@@ -963,6 +965,7 @@ impl State {
             access: crate::access::Access::new(&handle),
             session: crate::session::Session::from_persisted(&persisted),
             ending: None,
+            helpers: Default::default(),
             powering: Default::default(),
             boot_targets: Vec::new(),
             offline: Default::default(),

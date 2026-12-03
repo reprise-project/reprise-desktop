@@ -418,7 +418,7 @@ impl State {
                 });
             Box::new(move |state: &mut State| {
                 // A child that exited before its pid was recorded left a SIGCHLD that found nothing.
-                crate::spawn::reap_children();
+                state.children_ended();
                 if let Err(e) = started {
                     log::warn!("run {}: {e}", path.display());
                     let name = path.file_name().unwrap_or_default().to_string_lossy();

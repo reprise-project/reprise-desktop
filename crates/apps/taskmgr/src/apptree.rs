@@ -48,7 +48,8 @@ pub struct Program {
     pub hung: bool,
     /// An app scope showing no window, while the compositor lists them.
     pub background: bool,
-    /// An app scope of Reprise's own helpers ([`HELPERS`]): End Task only closes its windows.
+    /// An app scope of Reprise's own helpers ([`reprisefs::autostart::HELPERS`]): End Task only closes
+    /// its windows.
     pub helper: bool,
     pub procs: Vec<Proc>,
 }
@@ -59,21 +60,6 @@ impl Program {
         !self.windows.is_empty() || (self.unit.is_some() && !self.helper)
     }
 }
-
-/// The app ids Reprise's own windowless helpers run under: the tray applets and the password and
-/// network agents it starts at login. Ending one would take its tray icon or prompts away.
-pub const HELPERS: [&str; 10] = [
-    "reprise-bluetooth",
-    "reprise-drives",
-    "reprise-netagent",
-    "reprise-network",
-    "reprise-phone",
-    "reprise-polkit",
-    "reprise-power",
-    "reprise-printers",
-    "reprise-sound",
-    "reprise-updates",
-];
 
 /// A process in the tree: its index in the snapshot's processes and its children.
 #[derive(Clone, Debug, PartialEq)]
@@ -142,7 +128,7 @@ pub fn build(s: &Session) -> Forest {
             windows,
             hung,
             background,
-            helper: HELPERS.contains(&sc.app.as_str()),
+            helper: reprisefs::autostart::HELPERS.contains(&sc.app.as_str()),
         });
     }
     let in_program = |w: &AppWindow| {
