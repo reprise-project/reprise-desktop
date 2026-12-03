@@ -20,8 +20,8 @@ use crate::raster::Rect;
 use crate::windowrules::{Position, Want, WindowState};
 
 use super::{
-    DialogTag, Kind, LastFrame, Window, WindowId, anchor_done, anchored_position, beside,
-    cascade_from, cascade_position, centre_on, fit_size, keep_inside, top_right_cascade,
+    CSD_HEADER, DialogTag, Kind, LastFrame, Window, WindowId, anchor_done, anchored_position,
+    beside, cascade_from, cascade_position, centre_on, fit_size, keep_inside, top_right_cascade,
 };
 
 impl State {
@@ -394,12 +394,14 @@ impl State {
                 let frame = self.win(p).map_or(area, Window::frame_rect);
                 match self.win(w).is_some_and(|x| x.tool) {
                     true => {
-                        // The owner's menu bar is its own drawing; skip the taller of the two bars.
+                        // The owner's menu bar is its own drawing; skip the taller of the two
+                        // bars, or the header bar of an owner drawing its own frame.
                         let cm = self.config.theme.controls();
                         let bar = cm.menubar.plain.bar_h.max(cm.menubar.banded.bar_h);
                         let inner = self.win(p).map_or(area, |o| {
                             let c = o.geom.client;
-                            Rect::new(o.x + c.x, o.y + c.y + bar, c.width, c.height - bar)
+                            let top = if o.csd { CSD_HEADER } else { bar };
+                            Rect::new(o.x + c.x, o.y + c.y + top, c.width, c.height - top)
                         });
                         beside(frame, inner, total, area)
                     }

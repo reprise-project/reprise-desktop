@@ -170,10 +170,15 @@ pub fn first_configure_size(
     }
 }
 
+/// Room for the header bar an owner drawing its own frame keeps atop its client area, a GTK
+/// header bar up to 1.5x text scaling: a tool window's fallback corner sits below it, clear of
+/// the owner's buttons.
+pub const CSD_HEADER: i32 = 64;
+
 /// A tool window's frame origin: beside its owner `parent` where it fits wholly in `area`, tried
 /// right, left, above and below in turn, each lined up with the owner's top or left edge; else
-/// in the top right corner of `inner`, the owner's client area below its menu bar, so it never
-/// covers the caption buttons. Pushed inside `area`.
+/// in the top right corner of `inner`, the owner's client area below its menu bar or header bar,
+/// so it never covers the caption buttons. Pushed inside `area`.
 pub fn beside(parent: Rect, inner: Rect, size: (i32, i32), area: Rect) -> (i32, i32) {
     let (w, h) = size;
     [

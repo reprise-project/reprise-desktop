@@ -561,17 +561,49 @@ fn map_tool_window(
 
 #[test]
 fn a_tool_window_of_a_maximized_owner_opens_in_its_client_area_below_the_caption() {
+    for look in ["classic", "blue", "glass"] {
+        let mut config =
+            crate::config::Config::parse(&format!("[appearance]\ninterface = \"{look}\"\n"))
+                .unwrap();
+        config.remember_windows = false;
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let paint = h.map_toplevel(&mut c, "test.app", 400, 300);
+        h.state.set_maximized(paint.id, true);
+        h.roundtrip(&mut c);
+        let (tool, (right, top)) = map_tool_window(&mut h, &mut c, paint, (300, 80));
+        assert_eq!((tool.right(), tool.y), (right, top), "{look}");
+        let caption = h.state.win(paint.id).unwrap().geom.caption;
+        assert!(
+            tool.y >= frame(&h, paint.id).y + caption.bottom(),
+            "{look}: clear of the caption"
+        );
+    }
+}
+
+#[test]
+fn a_tool_window_of_a_maximized_owner_drawing_its_own_frame_opens_below_its_header_bar() {
     let mut h = forgetful();
     let mut c = h.connect();
-    let paint = h.map_toplevel(&mut c, "test.app", 400, 300);
-    h.state.set_maximized(paint.id, true);
+    let owner = h.map_toplevel(&mut c, "test.app", 400, 300);
+    h.state.set_csd(owner.id, true);
+    h.state.set_maximized(owner.id, true);
     h.roundtrip(&mut c);
-    let (tool, (right, top)) = map_tool_window(&mut h, &mut c, paint, (300, 80));
-    assert_eq!((tool.right(), tool.y), (right, top));
-    let caption = h.state.win(paint.id).unwrap().geom.caption;
-    assert!(
-        tool.y >= frame(&h, paint.id).y + caption.bottom(),
-        "clear of the caption"
+    let o = h.state.win(owner.id).unwrap();
+    let (right, top) = (o.x + o.geom.client.right(), o.y + o.geom.client.y);
+    let t = h.map_dialog(
+        &mut c,
+        "test.app",
+        Some(owner),
+        super::TOOL_WINDOW_TAG,
+        (300, 80),
+    );
+    let tool = frame(&h, t.id);
+    assert_eq!(
+        (tool.right(), tool.y),
+        (right, top + 64),
+        "below a header bar at 1.5x text scaling"
     );
 }
 

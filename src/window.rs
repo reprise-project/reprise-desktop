@@ -46,8 +46,8 @@ pub use geometry::SizeLimits;
 use geometry::client_extent;
 pub(crate) use geometry::{client_limits, x11_geometry};
 pub use place::{
-    Carried, ResizeAnchor, anchor_done, anchored_position, area_client, below_top_bar, beside,
-    cascade_from, cascade_position, centre_on, first_configure_size, fit_size, keep_inside,
+    CSD_HEADER, Carried, ResizeAnchor, anchor_done, anchored_position, area_client, below_top_bar,
+    beside, cascade_from, cascade_position, centre_on, first_configure_size, fit_size, keep_inside,
     landing, rect_below_top_bar, top_right_cascade,
 };
 pub use way::Laid;
