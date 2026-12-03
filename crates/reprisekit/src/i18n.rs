@@ -5,9 +5,10 @@
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::types::FluentNumberOptions;
 use fluent_bundle::{FluentArgs, FluentResource};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use unic_langid::LanguageIdentifier;
 
 pub use fluent_bundle::FluentValue as Value;
@@ -105,7 +106,8 @@ impl Strings {
             if self.english_only && env("REPRISE_TEST_LOCALE").is_none_or(|v| v == "0") {
                 Catalog::english(self.en)
             } else {
-                Catalog::load(self.domain, self.en, &requested(env), &locale_dirs())
+                let (dirs, langs) = (locale_dirs(), requested(env));
+                Catalog::load_from(self.domain, self.en, &langs, &dirs, home_wait)
             }
         })
     }
@@ -131,34 +133,41 @@ impl Catalog {
         requested: &[LanguageIdentifier],
         dirs: &[PathBuf],
     ) -> Catalog {
-        let file = format!("{domain}.ftl");
-        let mut found: Vec<(LanguageIdentifier, PathBuf)> = Vec::new();
-        for dir in dirs {
-            let Ok(entries) = std::fs::read_dir(dir) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let path = entry.path().join(&file);
-                let lang = entry.file_name().to_str().and_then(langid);
-                if let Some(lang) = lang.filter(|_| path.is_file()) {
-                    found.push((lang, path));
-                }
+        Catalog::load_from(domain, en, requested, dirs, |_| None)
+    }
+
+    /// [`Catalog::load`], a dir `waited` gives a worker and wait for read on that worker: one that
+    /// has not answered within the wait (a network mount that stopped answering) holds none.
+    fn load_from<'w>(
+        domain: &str,
+        en: &str,
+        requested: &[LanguageIdentifier],
+        dirs: &[PathBuf],
+        waited: impl Fn(&Path) -> Option<(&'w reprisexdg::worker::Worker, Duration)>,
+    ) -> Catalog {
+        let wanted = negotiate(requested, |_| true);
+        let mut found: Vec<(LanguageIdentifier, String)> = Vec::new();
+        for dir in dirs.iter().filter(|_| !wanted.is_empty()) {
+            let (at, file, langs) = (dir.clone(), format!("{domain}.ftl"), wanted.clone());
+            let read = move || domain_files(&at, &file, &langs);
+            match waited(dir) {
+                None => found.extend(read()),
+                Some((worker, wait)) => match worker.ask(wait, read) {
+                    Some(files) => found.extend(files),
+                    None => log::warn!(
+                        "{} is not answering; its {domain} translations are left out",
+                        dir.display()
+                    ),
+                },
             }
         }
-        let default = english();
         let chosen = negotiate(requested, |l| found.iter().any(|(f, _)| f == l));
-        let mut texts = Vec::new();
+        let mut chain: Vec<(LanguageIdentifier, &str)> = Vec::new();
         for lang in &chosen {
-            for (_, path) in found.iter().filter(|(l, _)| l == lang) {
-                match std::fs::read_to_string(path) {
-                    Ok(text) => texts.push((lang.clone(), text)),
-                    Err(e) => log::warn!("{}: {e}", path.display()),
-                }
-            }
+            let texts = found.iter().filter(|(l, _)| l == lang);
+            chain.extend(texts.map(|(l, t)| (l.clone(), t.as_str())));
         }
-        let mut chain: Vec<(LanguageIdentifier, &str)> =
-            texts.iter().map(|(l, t)| (l.clone(), t.as_str())).collect();
-        chain.push((default, en));
+        chain.push((english(), en));
         Catalog::from_texts(&chain)
     }
 
@@ -503,6 +512,44 @@ pub fn ui_locales() -> &'static [String] {
 /// Whether `locale` is `C` or `POSIX`, with or without an encoding or modifier.
 pub fn is_posix(locale: &str) -> bool {
     matches!(locale.split(['.', '@']).next(), Some("C" | "POSIX"))
+}
+
+/// The `<lang>/<file>` files in locale dir `dir` of a language in `wanted`, with their texts.
+fn domain_files(
+    dir: &Path,
+    file: &str,
+    wanted: &[LanguageIdentifier],
+) -> Vec<(LanguageIdentifier, String)> {
+    #[cfg(test)]
+    tests::dead::stall(dir);
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path().join(file);
+        let lang = entry.file_name().to_str().and_then(langid);
+        let Some(lang) = lang.filter(|l| wanted.contains(l) && path.is_file()) else {
+            continue;
+        };
+        match std::fs::read_to_string(&path) {
+            Ok(text) => files.push((lang, text)),
+            Err(e) => log::warn!("{}: {e}", path.display()),
+        }
+    }
+    files
+}
+
+/// For a locale dir under home, which can sit on a network mount that stops answering, the
+/// process's worker for such dirs and [`reprisexdg::worker::WAIT`]; None for a system dir, read
+/// on the caller's thread.
+fn home_wait(dir: &Path) -> Option<(&'static reprisexdg::worker::Worker, Duration)> {
+    static HOME_READS: std::sync::LazyLock<reprisexdg::worker::Worker> =
+        std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("locale"));
+    let home = env("HOME").map(PathBuf::from).filter(|h| h.is_absolute());
+    let homes = home.into_iter().chain(reprisexdg::data_home());
+    let under_home = homes.into_iter().any(|h| dir.starts_with(h));
+    under_home.then(|| (&*HOME_READS, reprisexdg::worker::WAIT))
 }
 
 /// `$REPRISE_LOCALE_DIR`, then `reprise/locale` under `$XDG_DATA_HOME` and each `$XDG_DATA_DIRS`.

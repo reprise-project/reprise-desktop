@@ -225,6 +225,68 @@ fn installed_files_load_for_the_negotiated_language_user_dir_first() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// Stand-ins for locale dirs on a network mount that stopped answering: [`domain_files`] waits
+/// on one until it is let go.
+pub(super) mod dead {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Condvar, Mutex};
+
+    static DEAD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    static ANSWERED: Condvar = Condvar::new();
+
+    pub fn stop(dir: &Path) {
+        DEAD.lock().unwrap().push(dir.to_path_buf());
+    }
+
+    pub fn resume(dir: &Path) {
+        DEAD.lock().unwrap().retain(|d| d != dir);
+        ANSWERED.notify_all();
+    }
+
+    pub fn stall(dir: &Path) {
+        let mut dead = DEAD.lock().unwrap();
+        while dead.iter().any(|d| d == dir) {
+            dead = ANSWERED.wait(dead).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_locale_dir_that_does_not_answer_is_left_out_after_the_wait() {
+    let root = std::env::temp_dir().join(format!("reprise-i18n-dead-{}", std::process::id()));
+    let (user, system) = (root.join("user"), root.join("system"));
+    for (dir, text) in [(&user, "file-menu = &Benutzer\n"), (&system, DE)] {
+        std::fs::create_dir_all(dir.join("de")).unwrap();
+        std::fs::write(dir.join("de/demo.ftl"), text).unwrap();
+    }
+    dead::stop(&user);
+    let dirs = [user.clone(), system];
+    let user_dir = user.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let worker = reprisexdg::worker::Worker::new("test");
+        let waited = |d: &Path| (d == user_dir).then_some((&worker, Duration::from_millis(50)));
+        let c = Catalog::load_from("demo", EN, &[lang("de")], &dirs, waited);
+        tx.send(c.tr_args("file-menu", &[]))
+    });
+    let shown = rx.recv_timeout(Duration::from_secs(30));
+    dead::resume(&user);
+    assert_eq!(
+        shown.as_deref(),
+        Ok("&Datei"),
+        "the system translation loads without the user's"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn only_a_locale_dir_under_home_is_read_against_the_wait() {
+    assert!(home_wait(Path::new("/usr/share/reprise/locale")).is_none());
+    if let Some(data) = reprisexdg::data_home() {
+        assert!(home_wait(&data.join("reprise/locale")).is_some());
+    }
+}
+
 #[test]
 fn a_region_matches_its_own_tag_or_the_bare_language_and_english_stops_the_list() {
     let installed = [
