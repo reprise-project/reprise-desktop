@@ -698,7 +698,10 @@ pub fn paths_of(tree: &TreeView, places: &[Place], place: &Place) -> Vec<Vec<usi
 }
 
 /// The node a read begun at `at` for `place` lands on: `at` while it still stands for `place`,
-/// else the node for `place` sharing the most of `at`'s path (a fill above moved it).
+/// else the node for `place` a fill above moved it to. A fill never moves a node to another
+/// depth, so of two nodes for one place (Home under the Desktop and under Computer) the one at
+/// `at`'s depth wins, then the one sharing the most of `at`'s path, then the one nearest `at`'s
+/// last index.
 pub fn landing(
     tree: &TreeView,
     places: &[Place],
@@ -708,8 +711,10 @@ pub fn landing(
     if place_of(tree, places, at).as_ref() == Some(place) {
         return Some(at.to_vec());
     }
-    let shared = |p: &Vec<usize>| p.iter().zip(at).take_while(|(a, b)| a == b).count();
-    paths_of(tree, places, place).into_iter().max_by_key(shared)
+    let shared = |p: &[usize]| p.iter().zip(at).take_while(|(a, b)| a == b).count();
+    let near = |p: &[usize]| (p.last().zip(at.last())).map_or(usize::MAX, |(a, b)| a.abs_diff(*b));
+    (paths_of(tree, places, place).into_iter())
+        .min_by_key(|p| (p.len() != at.len(), std::cmp::Reverse(shared(p)), near(p)))
 }
 
 /// A node's children still being read off the loop: the node's place and its path when the read
@@ -1040,6 +1045,50 @@ mod tests {
         assert!(!opens(&Place::Folder(folder.clone()), &inp));
         std::fs::create_dir(folder.join("sub")).expect("mkdir sub");
         assert!(opens(&Place::Folder(folder), &inp));
+    }
+
+    /// A late read of Desktop > Home begun at [0, 1] after a Desktop row came in above Home: of
+    /// the Desktop's Home at [0, 2] and Computer's at [0, 1, 0], it lands on the Desktop's, at
+    /// its own depth.
+    #[test]
+    fn a_late_read_lands_on_the_twin_at_its_own_depth() {
+        let node = |id: u64, children: Vec<Node>| Node {
+            id,
+            has_children: true,
+            expanded: !children.is_empty(),
+            children,
+            ..Node::new("", true)
+        };
+        let places = vec![
+            Place::Desktop,
+            Place::Documents,
+            Place::Computer,
+            Place::Home,
+            Place::Folder("/x".into()),
+            Place::Home,
+        ];
+        let desktop = node(
+            0,
+            vec![
+                node(4, Vec::new()),
+                node(2, vec![node(3, Vec::new())]),
+                node(5, Vec::new()),
+            ],
+        );
+        let tree = TreeView::new(vec![desktop], treeview::Style::Explorer);
+        assert_eq!(
+            paths_of(&tree, &places, &Place::Home),
+            [vec![0, 1, 0], vec![0, 2]]
+        );
+        assert_eq!(
+            landing(&tree, &places, &Place::Home, &[0, 1]),
+            Some(vec![0, 2])
+        );
+        assert_eq!(
+            landing(&tree, &places, &Place::Home, &[0, 1, 3]),
+            Some(vec![0, 1, 0]),
+            "Computer's Home, moved up under Computer"
+        );
     }
 
     #[test]

@@ -90,6 +90,44 @@ fn the_pickers_new_folder_is_named_in_place() {
     );
 }
 
+/// Make New Folder and its rename in the picker read the folder's other opened node again (as
+/// Home has one under the Desktop and one under Computer).
+#[test]
+fn the_pickers_new_folder_and_rename_refill_the_folders_other_node() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = browse_fixture(&mut ctx);
+    ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
+    let here = Place::Folder(dir.path().to_path_buf());
+    let twin = {
+        let Some(Dialog::Browse(b)) = ex.dialogs.up_mut() else {
+            panic!("the picker is up");
+        };
+        let at =
+            b.bf.tree
+                .selected
+                .clone()
+                .expect("the picker picks the folder");
+        assert_eq!(foldertree::place_of(&b.bf.tree, &b.places, &at), Some(here));
+        let node = b.bf.tree.node(&at).cloned().expect("the folder's node");
+        b.bf.tree.roots.push(node);
+        vec![b.bf.tree.roots.len() - 1]
+    };
+    let twin_kids = |ex: &Explorer| -> Vec<String> {
+        let Some(Dialog::Browse(b)) = ex.dialog() else {
+            panic!("the picker is up");
+        };
+        let node = b.bf.tree.node(&twin).expect("the twin node");
+        node.children.iter().map(|n| n.label.clone()).collect()
+    };
+    assert_eq!(twin_kids(&ex), ["sub"]);
+
+    click_at(&mut ex, 60, 328, &mut ctx);
+    assert_eq!(twin_kids(&ex), ["New Folder", "sub"]);
+    type_in(&mut ex, "Photos", &mut ctx);
+    ex.dialog_event(Event::Key(key_in(keysym::RETURN)), &mut ctx);
+    assert_eq!(twin_kids(&ex), ["Photos", "sub"]);
+}
+
 fn picker_making(ex: &Explorer) -> bool {
     matches!(ex.dialog(), Some(Dialog::Browse(b)) if b.making.is_some())
 }

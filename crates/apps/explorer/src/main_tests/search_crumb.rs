@@ -132,6 +132,24 @@ fn escape_in_the_search_box_leaves_the_search() {
     assert_eq!(labels(&ex).last(), Some(&"Documents"));
 }
 
+/// Open on the Folders node of the folder searched (Enter in the tree) leaves the search shown.
+#[test]
+fn open_on_the_searched_folders_tree_node_keeps_the_search() {
+    let (_dir, mut ex, mut ctx) = searching_docs();
+    let at = ex.tree.selected.clone().unwrap_or_else(|| {
+        (0..ex.tree.roots.len())
+            .map(|i| vec![i])
+            .find(|p| ex.place_of(p).is_some())
+            .expect("a node standing for a place")
+    });
+    let id = ex.tree.node(&at).expect("a node").id as usize;
+    ex.tree_places[id] = ex.place.clone();
+    ex.tree.selected = Some(at);
+    ex.run(Command::OpenNode, &mut ctx);
+    assert!(ex.search.shown().is_some(), "the search stays");
+    assert_eq!(ex.items.len(), 1, "the hit alone");
+}
+
 #[test]
 fn enter_on_the_unchanged_address_leaves_the_search() {
     let (dir, mut ex, mut ctx) = searching_docs();

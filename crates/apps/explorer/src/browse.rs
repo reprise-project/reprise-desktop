@@ -514,6 +514,7 @@ impl Explorer {
             if let Some(n) = b.bf.tree.node_mut(&p) {
                 n.expanded = n.has_children;
             }
+            self.refill_browse_in(&mut b, under, Some(p.as_slice()), ctx);
             let name = made.file_name().map(|n| n.to_string_lossy().into_owned());
             let row = b.bf.tree.node(&p).and_then(|n| {
                 n.children
@@ -628,6 +629,9 @@ impl Explorer {
                 &inp,
                 &mut ctx.icons,
             );
+            if let Some(holder) = &holder {
+                self.refill_browse_in(b, holder, Some(parent.as_slice()), ctx);
+            }
             let name = to.file_name().map(|n| n.to_string_lossy().into_owned());
             let row = b.bf.tree.node(&parent).and_then(|n| {
                 n.children
@@ -671,14 +675,26 @@ impl Explorer {
         else {
             return false;
         };
-        let filled = self.refill_browse_in(&mut b, place, ctx);
+        let filled = self.refill_browse_in(&mut b, place, None, ctx);
         self.put_back(Dialog::Browse(b));
         filled
     }
 
-    fn refill_browse_in(&self, b: &mut Browse, place: &Place, ctx: &mut Ctx) -> bool {
+    /// [`Explorer::refill_browse_node`] on the picker taken out, leaving out the node at `filled`,
+    /// which the caller filled itself.
+    fn refill_browse_in(
+        &self,
+        b: &mut Browse,
+        place: &Place,
+        filled: Option<&[usize]>,
+        ctx: &mut Ctx,
+    ) -> bool {
+        let skip = filled;
         let mut filled = false;
         for at in foldertree::refill_paths(&b.bf.tree, &b.places, place) {
+            if skip == Some(at.as_slice()) {
+                continue;
+            }
             if let Some(f) = b.filling.iter_mut().find(|f| f.is(place, &at)) {
                 f.again = true;
                 continue;
