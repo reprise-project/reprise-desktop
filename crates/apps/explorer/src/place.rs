@@ -479,11 +479,11 @@ pub fn tree_subfolders(
 }
 
 /// Computer's children in the Folders tree: the rows Computer's view lists, with its names and the
-/// drive kind whose icon each wears. Home is its drive-less row. A phone or camera not mounted has
-/// only an address and no node; an unmounted volume's node is its device, which mounts on opening.
+/// drive kind whose icon each wears. Home is its drive-less row. An unmounted volume's node is its
+/// device and a phone or camera not mounted its address, each of which mounts on opening.
 pub fn computer_tree_children(listed: &Listed) -> Vec<(String, Place, Option<DriveKind>)> {
     (listed.items.iter())
-        .filter(|it| it.path.is_absolute())
+        .filter(|it| it.path.is_absolute() || matches!(it.drive, Some(DriveKind::Portable(_))))
         .map(|it| {
             let place = it
                 .drive
@@ -1896,7 +1896,9 @@ mod tests {
         assert!(
             computer_tree_children(&listed)
                 .iter()
-                .all(|(n, ..)| n != "Pixel 7")
+                .any(|(n, p, _)| n == "Pixel 7"
+                    && *p == Place::Folder(PathBuf::from("mtp://Google_Pixel_7_2A0F/"))),
+            "the tree's node stands at the address"
         );
     }
 

@@ -231,6 +231,7 @@ impl Explorer {
             volumes: self.volumes.clone(),
             shares: self.shares.shares.clone(),
             drive_mounts: self.drive_mounts.clone(),
+            portable: self.portable.clone(),
             globs: self.globs.clone(),
             listings: self.archives.clone(),
             specials: self.specials.clone(),
@@ -255,6 +256,7 @@ impl Explorer {
             volumes: &self.volumes,
             shares: &self.shares.shares,
             drive_mounts: &self.drive_mounts,
+            portable: &self.portable,
             archives: Some(foldertree::Archives {
                 globs: &self.globs,
                 listings: &self.archives,
@@ -376,9 +378,9 @@ impl Explorer {
         let node = self.tree.node(path)?;
         match foldertree::place_of(&self.tree, &self.tree_places, path)? {
             Place::Folder(dir)
-                if !self.drive_mounts.contains(&dir)
-                    && !reprisefs::ops::is_mount_point(&dir)
-                    && self.unmounted_at(&Place::Folder(dir.clone())).is_none() =>
+                if self.unmounted_at(&Place::Folder(dir.clone())).is_none()
+                    && !self.drive_mounts.contains(&dir)
+                    && !reprisefs::ops::is_mount_point(&dir) =>
             {
                 Some((dir, node.label.clone()))
             }
@@ -437,6 +439,7 @@ impl Explorer {
             volumes: &self.volumes,
             shares: &self.shares.shares,
             drive_mounts: &self.drive_mounts,
+            portable: &self.portable,
             archives: Some(foldertree::Archives {
                 globs: &self.globs,
                 listings: &self.archives,
