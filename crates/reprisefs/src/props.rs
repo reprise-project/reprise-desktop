@@ -1415,12 +1415,7 @@ fn long_date(secs: i64, is_12h: bool, seconds: bool) -> String {
     if let Some(day) = named_day {
         date = date.replace("%A", &day.replace('%', "%%"));
     }
-    let clock = match (is_12h, seconds) {
-        (true, true) => "%l:%M:%S %p",
-        (true, false) => "%l:%M %p",
-        (false, true) => "%H:%M:%S",
-        (false, false) => "%H:%M",
-    };
+    let clock = crate::locale::clock_format(is_12h, seconds).to_string_lossy();
     let fmt = std::ffi::CString::new(format!("{date}, {clock}").replace('\0', ""))
         .expect("the format holds no NUL");
     crate::locale::strftime(&then, &fmt).replace(",  ", ", ")
