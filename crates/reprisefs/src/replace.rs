@@ -100,8 +100,20 @@ pub fn clash(
 }
 
 /// [`clash`] for `src` put into `dir`, looking at the disk. A copied link counts
-/// as what it points at; a moved link is a link.
+/// as what it points at; a moved link is a link. In a phone's or camera's folder the name counts
+/// as taken only by the folder's listing ([`crate::trash::name_taken`]).
 pub fn clash_at(src: &Path, dir: &Path, op: DropOp, is_app: bool) -> Option<Found> {
+    clash_among(src, dir, op, is_app, &crate::trash::Names::of(dir))
+}
+
+/// [`clash_at`], telling a name taken by `names`.
+fn clash_among(
+    src: &Path,
+    dir: &Path,
+    op: DropOp,
+    is_app: bool,
+    names: &crate::trash::Names,
+) -> Option<Found> {
     let name = src.file_name()?;
     let src_meta = if op == DropOp::Move {
         std::fs::symlink_metadata(src)
@@ -109,6 +121,9 @@ pub fn clash_at(src: &Path, dir: &Path, op: DropOp, is_app: bool) -> Option<Foun
         std::fs::metadata(src)
     };
     let dest = dir.join(name);
+    if !names.taken(&dest).unwrap_or(true) {
+        return None;
+    }
     let clash = clash(
         op,
         is_app,
@@ -135,11 +150,12 @@ pub fn clashes<'a>(
     dir: &Path,
 ) -> Vec<Option<Found>> {
     let mut seen = std::collections::HashSet::new();
+    let names = crate::trash::Names::of(dir);
     items
         .into_iter()
         .map(|(src, op, is_app)| {
             let first = src.file_name().is_none_or(|n| seen.insert(n.to_owned()));
-            clash_at(src, dir, op, is_app).filter(|_| first)
+            clash_among(src, dir, op, is_app, &names).filter(|_| first)
         })
         .collect()
 }
@@ -446,6 +462,26 @@ mod tests {
         );
         assert_eq!(at("y.txt", &b), None);
         assert_eq!(at("x.txt", &a), None);
+    }
+
+    #[test]
+    fn a_phone_folder_asks_only_about_a_name_its_listing_holds() {
+        use crate::trash::{GADGET_RENAME, UNLISTED};
+        let t = tempfile::tempdir().unwrap();
+        let (a, phone) = (t.path().join("a"), t.path().join("phone"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&phone).unwrap();
+        std::fs::write(a.join("a.txt"), "new").unwrap();
+        std::fs::write(phone.join("a.txt"), "renamed away").unwrap();
+        GADGET_RENAME.set(Some(|_: &Path, _: &Path| None));
+        let asks = || clash_at(&a.join("a.txt"), &phone, DropOp::Copy, false).map(|f| f.clash);
+        let listed = asks();
+        UNLISTED.set(Some("a.txt".into()));
+        let unlisted = asks();
+        UNLISTED.set(None);
+        GADGET_RENAME.set(None);
+        assert_eq!(listed, Some(Clash::File));
+        assert_eq!(unlisted, None, "a lookup that still answers asks nothing");
     }
 
     /// Two items of one batch with the same name: only the first asks,

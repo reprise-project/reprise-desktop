@@ -1256,6 +1256,45 @@ fn gadget_name_taken(from: &Path, to: &Path) -> io::Result<bool> {
     }
 }
 
+/// How a batch putting several names into `dir` tells each taken ([`name_taken`]): in a phone's or
+/// camera's folder by its listing, read once; elsewhere by a lookup per name.
+pub(crate) struct Names(Option<io::Result<std::collections::HashSet<String>>>);
+
+impl Names {
+    pub(crate) fn of(dir: &Path) -> Names {
+        let probe = dir.join("probe");
+        Names(on_gadget(&probe, &probe).map(|(_, at)| listed(at.parent().unwrap_or(dir))))
+    }
+
+    pub(crate) fn taken(&self, path: &Path) -> io::Result<bool> {
+        let name = || {
+            path.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_lowercase()
+        };
+        match &self.0 {
+            None => Ok(std::fs::symlink_metadata(path).is_ok()),
+            Some(Ok(names)) => Ok(names.contains(&name())),
+            Some(Err(e)) => Err(io::Error::new(e.kind(), e.to_string())),
+        }
+    }
+}
+
+/// The names `dir` lists, in lower case.
+fn listed(dir: &Path) -> io::Result<std::collections::HashSet<String>> {
+    let mut names = std::collections::HashSet::new();
+    for entry in std::fs::read_dir(dir)? {
+        let name = entry?.file_name();
+        #[cfg(test)]
+        if UNLISTED.with_borrow(|u| u.as_deref() == Some(name.as_os_str())) {
+            continue;
+        }
+        names.insert(name.to_string_lossy().to_lowercase());
+    }
+    Ok(names)
+}
+
 /// Whether `to`'s folder lists an entry under its name in any case, other than `own`.
 fn listed_in_any_case(to: &Path, own: Option<&std::ffi::OsStr>) -> io::Result<bool> {
     let (Some(dir), Some(name)) = (to.parent(), to.file_name()) else {
@@ -1264,6 +1303,10 @@ fn listed_in_any_case(to: &Path, own: Option<&std::ffi::OsStr>) -> io::Result<bo
     let name = name.to_string_lossy().to_lowercase();
     for entry in std::fs::read_dir(dir)? {
         let other = entry?.file_name();
+        #[cfg(test)]
+        if UNLISTED.with_borrow(|u| u.as_deref() == Some(other.as_os_str())) {
+            continue;
+        }
         if Some(other.as_os_str()) != own && other.to_string_lossy().to_lowercase() == name {
             return Ok(true);
         }
@@ -1358,12 +1401,15 @@ pub(crate) fn name_taken(path: &Path) -> io::Result<bool> {
 }
 
 #[cfg(test)]
-type Rename = fn(&Path, &Path) -> Option<io::Result<()>>;
+pub(crate) type Rename = fn(&Path, &Path) -> Option<io::Result<()>>;
 
 #[cfg(test)]
 thread_local! {
     /// Tests: the stand-in for gio that makes every rename on this thread one on a phone.
-    static GADGET_RENAME: std::cell::Cell<Option<Rename>> = const { std::cell::Cell::new(None) };
+    pub(crate) static GADGET_RENAME: std::cell::Cell<Option<Rename>> = const { std::cell::Cell::new(None) };
+    /// Tests: a name a phone's folder no longer lists, which a lookup still answers for a moment.
+    pub(crate) static UNLISTED: std::cell::RefCell<Option<std::ffi::OsString>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Whether `dir` is inside a phone's or camera's folder of gvfs's FUSE mount at `root`, named
