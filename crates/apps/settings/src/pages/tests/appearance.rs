@@ -980,9 +980,16 @@ fn the_fonts_and_icons_page_geometry() {
 fn fonts_and_icons_name_the_text_size_page_and_both_smoothings() {
     let s = built();
     let p = Page::FontsAndIcons;
+    let id = crate::displaypage::TEXT_SIZE_NOTE;
+    assert_eq!(rect(&s, p, id), Rect::new(GX, 126, 334, 13));
+    let note = s.pages[p.index()].item(id).unwrap();
+    let Control::Link { label, enabled, .. } = &note.control else {
+        panic!("a link, as on Display: {:?}", note.control);
+    };
+    assert!(enabled);
     assert_eq!(
-        lines(&s, p, "fonts_note"),
-        ["Text size on the Text & Keys page enlarges all text."]
+        label,
+        "Text size on the Text & Keys page enlarges all text."
     );
     assert_eq!(lines(&s, p, "reprise_text_label"), ["Reprise text:"]);
     assert_eq!(lines(&s, p, "smoothing_label"), ["&Other programs:"]);

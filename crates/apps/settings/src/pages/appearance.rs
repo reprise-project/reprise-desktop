@@ -67,10 +67,12 @@ pub fn fonts_and_icons(
         20,
         &tr!("units-px"),
     ));
-    items.push(Item::new(
-        "fonts_note",
-        Rect::new(GX, 126, gw, LINE_H),
-        Control::Lines(vec![text_size_note()]),
+    items.push(Item::link_at(
+        crate::displaypage::TEXT_SIZE_NOTE,
+        GX,
+        126,
+        gw,
+        &text_size_note(),
     ));
 
     let cw = a.combo(Area::MIN.gw() - 88);
