@@ -109,11 +109,12 @@ pub fn face_theme(s: &Settings, dark: bool) -> Theme {
     face_at_100(s, dark).with_text_size_own_bar(text_pct(s))
 }
 
-/// The taskbar's height under `s` at its text size. A height left at the look's default grows
-/// as the look's own bar does; one set grows by the text's line.
+/// The taskbar's height under `s` at its text size, as the compositor reads it
+/// ([`repriseconf::config::own_taskbar`]).
 pub fn bar_height(s: &Settings) -> i32 {
     let mut t = face_at_100(s, false);
-    if s.taskbar_height == crate::model::defaults(&s.interface, &s.glass_style).taskbar_height {
+    let look_bar = crate::model::defaults(&s.interface, &s.glass_style).taskbar_height;
+    if repriseconf::config::own_taskbar(Some(s.taskbar_height as i32), look_bar as i32) {
         return t.with_text_size_own_bar(text_pct(s)).metrics.taskbar_height;
     }
     t.metrics.taskbar_height = s.taskbar_height as i32;
@@ -586,6 +587,29 @@ mod tests {
             assert!(
                 big.metrics.caption_height > small.metrics.caption_height,
                 "{i}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_bar_height_is_the_compositors_for_any_written_height() {
+        let glass = theme_for(Interface::Glass).metrics.taskbar_height;
+        for text in [
+            "[appearance]\ninterface = \"blue\"\n[accessibility]\ntext_size = 150\n".to_string(),
+            "[appearance]\ninterface = \"blue\"\n[accessibility]\ntext_size = 150\n\
+             [metrics]\ntaskbar_height = 30\n"
+                .to_string(),
+            format!(
+                "[appearance]\ninterface = \"glass\"\n[accessibility]\ntext_size = 150\n\
+                 [taskbar]\nsmall_icons = true\n[metrics]\ntaskbar_height = {glass}\n"
+            ),
+            "[accessibility]\ntext_size = 150\n[metrics]\ntaskbar_height = 40\n".to_string(),
+        ] {
+            let compositor = repriseconf::config::Config::parse(&text).unwrap();
+            assert_eq!(
+                bar_height(&crate::model::load(&text)),
+                compositor.theme.metrics.taskbar_height,
+                "{text}"
             );
         }
     }

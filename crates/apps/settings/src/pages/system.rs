@@ -44,18 +44,13 @@ pub fn advanced(a: Area) -> Form {
     ));
 
     let half = (gw - 8) / 2;
-    let command = |label_id, id, x, y, text: &str| {
-        [
-            Item::label_at(label_id, x, y, half, text),
-            edit(id, x, y + 14, half),
-        ]
-    };
+    let command = |label_id, id, x, y, text: &str| field(label_id, id, x, y, half, text);
     let right = GX + half + 8;
     items.push(group(
         a,
         "turnoff_group",
         112,
-        93,
+        95,
         &tr!("pages-system-turn-off-computer"),
     ));
     items.extend(command(
@@ -76,14 +71,14 @@ pub fn advanced(a: Area) -> Form {
         "reboot_label",
         "reboot",
         GX,
-        165,
+        166,
         &tr!("pages-system-restart"),
     ));
     items.extend(command(
         "hibernate_label",
         "hibernate",
         right,
-        165,
+        166,
         &tr!("pages-system-hibernate"),
     ));
 

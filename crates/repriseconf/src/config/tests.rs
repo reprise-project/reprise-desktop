@@ -1644,3 +1644,33 @@ fn the_default_glass_bar_keeps_the_clock_on_two_lines_at_every_text_size() {
         "a set height grows one line"
     );
 }
+
+#[test]
+fn a_taskbar_height_set_to_the_looks_own_keeps_the_looks_own_bar() {
+    let bar = |extra: &str| {
+        Config::parse(&format!("[accessibility]\ntext_size = 150\n{extra}"))
+            .unwrap()
+            .theme
+            .metrics
+            .taskbar_height
+    };
+    for i in [Interface::Blue, Interface::Glass] {
+        let own = reprisekit::interfaces::theme_for(i).metrics.taskbar_height;
+        let at = format!("[appearance]\ninterface = \"{}\"\n", i.as_str());
+        assert_eq!(
+            bar(&format!("{at}[metrics]\ntaskbar_height = {own}\n")),
+            bar(&at),
+            "{i:?}: {own} px is the look's own bar"
+        );
+        assert_eq!(
+            bar(&format!(
+                "{at}[taskbar]\nsmall_icons = true\n[metrics]\ntaskbar_height = {own}\n"
+            )),
+            bar(&format!("{at}[taskbar]\nsmall_icons = true\n")),
+            "{i:?}: the look's own height keeps its small bar"
+        );
+    }
+    assert!(super::own_taskbar(None, 30));
+    assert!(super::own_taskbar(Some(30), 30));
+    assert!(!super::own_taskbar(Some(32), 30));
+}

@@ -277,17 +277,14 @@ pub(super) const DURATION_CONTROLS: [&str; 3] =
 /// note while reduce motion greys those rows.
 pub(super) const DESKTOP_MOTION_NOTE: &str = "desktop_animation_note";
 pub(super) const SLIDE_MOTION_NOTE: &str = "taskbar_slide_note";
-/// Under the Taskbar page's note: blank at 100% text, else the height the text size grows the
-/// bar to ([`taskbar_height_note`]).
+/// Under the Taskbar page's note: the height the text size grows the bar to
+/// ([`taskbar_height_note`]).
 pub(super) const TASKBAR_HEIGHT_NOTE: &str = "taskbar_height_note";
 pub(super) fn taskbar_height_note(s: &Settings) -> String {
-    match s.text_size > 100 {
-        true => tr!(
-            "pages-desktop-taskbar-height-at-text-size",
-            height = crate::appearancepage::bar_height(s).to_string()
-        ),
-        false => String::new(),
-    }
+    tr!(
+        "pages-desktop-taskbar-height-at-text-size",
+        height = crate::appearancepage::bar_height(s)
+    )
 }
 pub(super) fn motion_note() -> String {
     tr!("pages-desktop-off-while-reduce-motion-is-on")

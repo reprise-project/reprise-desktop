@@ -64,6 +64,13 @@ impl FontSmoothing {
 
 pub const TOOLKIT_REPRISE: &str = "reprise";
 
+/// Whether `[metrics] taskbar_height` = `height` keeps the look's own bar, `look_bar` px tall:
+/// left out, or set to that height (which Settings leaves out). The own bar keeps Glass's small
+/// bar and grows with the text as [`reprisekit::theme::Theme::with_text_size_own_bar`] says.
+pub fn own_taskbar(height: Option<i32>, look_bar: i32) -> bool {
+    height.is_none_or(|h| h == look_bar)
+}
+
 /// The GTK theme for `configured`: "reprise" is the `generated` slot, "auto" (or
 /// "reprise" with nothing written) is Adwaita or its dark variant; else the named theme.
 pub fn resolve_gtk_theme<'a>(

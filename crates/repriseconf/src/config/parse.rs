@@ -625,8 +625,9 @@ impl Config {
             cfg.dark,
             &cfg.glass,
         );
+        let look_bar = cfg.theme.metrics.taskbar_height;
         // Classic and Blue already run small icons at their usual height. A
-        // `[metrics] taskbar_height` below still wins over the small bar.
+        // `[metrics] taskbar_height` other than the look's own still wins over the small bar.
         if cfg.interface == Interface::Glass && cfg.taskbar.small_icons {
             reprisekit::interfaces::small_bar(&mut cfg.theme, &cfg.glass);
         }
@@ -669,8 +670,11 @@ impl Config {
         (cfg.theme.colors)
             .pin(&picked_over, &pins)
             .map_err(|name| format!("unknown color name {name:?}"))?;
-        let metrics = file.metrics.unwrap_or_default();
-        let own_bar = !metrics.contains_key("taskbar_height");
+        let mut metrics = file.metrics.unwrap_or_default();
+        let own_bar = super::own_taskbar(metrics.get("taskbar_height").copied(), look_bar);
+        if own_bar {
+            metrics.remove("taskbar_height");
+        }
         for (name, value) in metrics {
             if !(0..=METRIC_MAX).contains(&value) {
                 return Err(format!(

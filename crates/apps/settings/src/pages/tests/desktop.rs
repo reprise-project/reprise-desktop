@@ -698,7 +698,10 @@ fn the_taskbar_note_gives_the_height_the_text_size_grows_the_bar_to() {
         s.taskbar_height = taskbar_height.unwrap_or(s.taskbar_height);
         lines(&with(&s), Page::Taskbar, "taskbar_height_note")
     };
-    assert_eq!(note("blue", 100, None), [""]);
+    assert_eq!(
+        note("blue", 100, None),
+        ["At this text size the taskbar is 30 px tall."]
+    );
     assert_eq!(
         note("blue", 150, None),
         ["At this text size the taskbar is 37 px tall."]
@@ -707,6 +710,20 @@ fn the_taskbar_note_gives_the_height_the_text_size_grows_the_bar_to() {
         note("classic", 150, Some(40)),
         ["At this text size the taskbar is 47 px tall."]
     );
+}
+
+/// The Taskbar page's note, the height line under it and the first check box, at 100% and 150% text.
+#[test]
+fn the_taskbar_height_line_pins_its_pixels_in_every_look() {
+    let row = Rect::new(20, 100, 358, 42);
+    let pins = [100, 150].map(|text_size| {
+        let s = Settings {
+            text_size,
+            ..Settings::default()
+        };
+        row_pins(&with(&s).pages[Page::Taskbar.index()], row)
+    });
+    check_rows("taskbar_height_line", &["100%", "150%"], &pins);
 }
 
 #[test]
