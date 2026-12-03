@@ -5,19 +5,27 @@
 use crate::SettingsApp;
 use crate::registry::Page;
 use repriseapp::Reply;
+use repriseconf::keybind;
 use repriseconf::pages::{Hit, links};
 use repriseconf::search::all_words;
 use reprisekit::controls::listview::{self, Rows};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::pagelist::Filter;
+use std::sync::OnceLock;
 
-/// The list's filter for `query` and each page's hit, in `Page::all()` order; `None` for a
-/// blank query.
-pub(crate) fn find(query: &str) -> Option<(Filter, Vec<Option<Hit>>)> {
+/// The list's filter for `query` and each page's hit, in `Page::all()` order, with no hit on the
+/// `absent` pages; `None` for a blank query. A query no other page finds may still name a shortcut
+/// action, which finds Shortcuts.
+pub(crate) fn find(query: &str, absent: &[Page]) -> Option<(Filter, Vec<Option<Hit>>)> {
     if query.trim().is_empty() {
         return None;
     }
-    let hits: Vec<Option<Hit>> = Page::all().map(|p| p.find(query)).collect();
+    let mut hits: Vec<Option<Hit>> = Page::all()
+        .map(|p| p.find(query).filter(|_| !absent.contains(&p)))
+        .collect();
+    if hits.iter().all(Option::is_none) && names_an_action(query) {
+        hits[Page::Shortcuts.index()] = Some(Hit::Keyword(None));
+    }
     let filter = Filter {
         pages: hits.iter().map(Option::is_some).collect(),
         links: links()
@@ -25,6 +33,18 @@ pub(crate) fn find(query: &str) -> Option<(Filter, Vec<Option<Hit>>)> {
             .collect(),
     };
     Some((filter, hits))
+}
+
+/// Whether one shortcut action's plain name holds every word of `query` ("brightness up",
+/// "mute"), as its row's text does, so Enter can land on that row.
+fn names_an_action(query: &str) -> bool {
+    static NAMES: OnceLock<Vec<String>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        (keybind::ACTION_NAMES.iter())
+            .filter_map(|(id, _)| keybind::describe(id).map(|(_, name)| name))
+            .collect()
+    });
+    names.iter().any(|name| all_words(query, &[name]))
 }
 
 /// `filter` with `absent` hidden as well; `None` while it hides nothing.
@@ -48,7 +68,7 @@ impl SettingsApp {
     /// keyboard staying in the field, or with no page found the page the search began on; the
     /// same rows again leave the list where it is scrolled.
     pub(crate) fn search(&mut self, query: &str) -> Reply {
-        let found = find(query);
+        let found = find(query, &self.absent);
         let filter = without(found.as_ref().map(|(f, _)| f.clone()), &self.absent);
         if let Some(list) = self.sheet.list_mut()
             && list.filter() != filter.as_ref()
@@ -124,24 +144,24 @@ mod tests {
 
     #[test]
     fn a_blank_query_filters_nothing() {
-        assert!(find("").is_none());
-        assert!(find("   ").is_none());
+        assert!(find("", &[]).is_none());
+        assert!(find("   ", &[]).is_none());
     }
 
     #[test]
     fn every_query_word_must_match_on_one_page() {
         let shown = |q: &str| -> Vec<Page> {
-            let (f, _) = find(q).unwrap();
+            let (f, _) = find(q, &[]).unwrap();
             Page::all().filter(|p| f.pages[p.index()]).collect()
         };
         assert!(shown("default browser").contains(&Page::DefaultPrograms));
         assert!(shown("mouse speed").contains(&Page::Mouse));
         assert_eq!(shown("browser wallpaper"), [], "the words sit on two pages");
         assert_eq!(
-            find("do not disturb").unwrap().1[Page::Notifications.index()],
+            find("do not disturb", &[]).unwrap().1[Page::Notifications.index()],
             Some(Hit::Keyword(None))
         );
-        let (f, hits) = find("night").unwrap();
+        let (f, hits) = find("night", &[]).unwrap();
         assert_eq!(
             (f.pages.len(), hits.len()),
             (Page::all().count(), Page::all().count())
@@ -149,7 +169,7 @@ mod tests {
         assert_eq!(f.links.len(), links().count());
         assert_eq!(hits[Page::NightLight.index()], Some(Hit::Label));
         let link = |q: &str, id: &str| {
-            let (f, _) = find(q).unwrap();
+            let (f, _) = find(q, &[]).unwrap();
             f.links[links().position(|p| p.id == id).unwrap()]
         };
         assert!(link("wifi", "reprise-network.desktop"));
@@ -160,7 +180,7 @@ mod tests {
     #[test]
     fn a_setting_is_found_on_every_page_that_holds_or_points_at_it() {
         let shown = |q: &str| -> Vec<Page> {
-            let (f, _) = find(q).unwrap();
+            let (f, _) = find(q, &[]).unwrap();
             Page::all().filter(|p| f.pages[p.index()]).collect()
         };
         assert_eq!(shown("brightness"), [Page::Shortcuts]);
@@ -169,11 +189,38 @@ mod tests {
             [Page::FontsAndIcons, Page::Display, Page::TextKeys]
         );
         assert_eq!(shown("shutdown"), [Page::StartMenu, Page::Advanced]);
-        let (f, _) = find("shutdown").unwrap();
+        let (f, _) = find("shutdown", &[]).unwrap();
         let power = links()
             .position(|p| p.id == "reprise-power.desktop")
             .unwrap();
         assert!(f.links[power], "Power Options");
         assert_eq!(shown("qzx"), []);
+    }
+
+    #[test]
+    fn a_shortcut_action_name_finds_the_shortcuts_page() {
+        let hit = |q: &str| find(q, &[]).unwrap().1[Page::Shortcuts.index()];
+        for q in ["brightness up", "volume up", "mute"] {
+            assert_eq!(hit(q), Some(Hit::Keyword(None)), "{q}");
+        }
+        assert_eq!(hit("snap mute"), None, "the words sit in two actions");
+        assert_eq!(hit("shortcut mute"), None, "no row holds both words");
+        assert_eq!(
+            hit("history"),
+            None,
+            "Clipboard history names an action, but Privacy finds the word"
+        );
+
+        let shown = |q: &str, absent: &[Page]| -> Vec<Page> {
+            let (f, _) = find(q, absent).unwrap();
+            Page::all().filter(|p| f.pages[p.index()]).collect()
+        };
+        let others = shown("touchpad", &[]);
+        assert!(!others.is_empty() && !others.contains(&Page::Shortcuts));
+        assert_eq!(
+            shown("touchpad", &others),
+            [Page::Shortcuts],
+            "the pages this machine lacks leave the action to find"
+        );
     }
 }
