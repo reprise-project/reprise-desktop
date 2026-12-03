@@ -815,6 +815,7 @@ impl State {
         if let Some(p) = closest_point(&rects, want)
             && p != (now.x, now.y)
         {
+            crate::shakeview::layout_moved_pointer(self);
             self.repoint(p.into(), InputTime::now());
         }
         self.redraw_switcher();

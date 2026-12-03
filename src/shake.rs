@@ -35,6 +35,13 @@ impl Detector {
         shook
     }
 
+    /// The pointer jumped with no hand moving it (the layout moved it): strokes start again from
+    /// its next position, and a shake already made stays made.
+    pub fn restart_strokes(&mut self) {
+        self.x = Axis::default();
+        self.y = Axis::default();
+    }
+
     /// Whether the drag looks like a shake at `at`: two turns, or a shake,
     /// within `WITHIN`. Snapping and tab drops wait while it does.
     pub fn shaking(&self, at: Instant) -> bool {
@@ -134,6 +141,20 @@ mod tests {
     #[test]
     fn three_quick_turns_of_forty_pixels_shake() {
         assert!(shakes(&[0.0, 50.0, 0.0, 50.0, 0.0], 60));
+    }
+
+    #[test]
+    fn a_jump_the_layout_made_is_no_stroke() {
+        let t0 = Instant::now();
+        let mut d = Detector::default();
+        let at = |i: u64| t0 + Duration::from_millis(i * 50);
+        for (i, x) in [0.0, 50.0, 0.0].into_iter().enumerate() {
+            assert!(!d.feed((x, 100.0), at(i as u64)));
+        }
+        d.restart_strokes();
+        assert!(!d.feed((100.0, 100.0), at(3)), "the jump starts a stroke");
+        assert!(!d.feed((50.0, 100.0), at(4)));
+        assert!(!d.shaking(at(4)), "no turn since the jump");
     }
 
     #[test]

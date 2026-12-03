@@ -2320,3 +2320,52 @@ fn a_window_drawn_out_of_its_snap_and_parked_off_screen_stays_there() {
     assert!(win.snapped.is_none() && !win.maximized);
     assert_eq!(win.frame_rect().x, work.x - 100, "where the drag left it");
 }
+
+/// A title drag on V-2 (right of V-1, both 1920x1080) under `look`, with V-2 going to 200%
+/// mid-drag, let go at `drop`, a point on V-2's 200% box. Whether the drop snapped the window.
+fn scaled_mid_drag(look: &str, drop: impl Fn(Rect) -> (f64, f64)) -> bool {
+    let text = format!("[appearance]\ninterface = \"{look}\"\n[effects]\nreduce_motion = true\n");
+    let cfg = |extra: &str| crate::config::Config::parse(&format!("{text}{extra}")).unwrap();
+    let mut h = crate::harness::Harness::with_config(cfg(""));
+    h.head("V-1", 1920, 1080);
+    h.head("V-2", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    h.state.move_to(t.id, 2300, 400);
+    h.roundtrip(&mut c);
+    let w = h.state.win(t.id).expect("window");
+    let cap = w.geom.caption;
+    let (x, y) = (w.x + cap.x + cap.width / 3, w.y + cap.y + cap.height / 2);
+    h.pointer_to(f64::from(x), f64::from(y));
+    h.button(crate::harness::LEFT, true);
+    for k in 1..=4 {
+        h.pointer_to(f64::from(x - 10 * k), f64::from(y + 10 * k));
+        h.roundtrip(&mut c);
+        h.state.settle_moves();
+    }
+    let scaled = cfg("[[outputs]]\nname = \"V-2\"\nscale = 2\n");
+    crate::configwatch::reload(&mut h.state, scaled);
+    h.until("the scale warm ends", |s| s.scale_warm.is_none());
+    h.roundtrip(&mut c);
+    let v2 = (h.state.scene.outputs().iter())
+        .find(|o| o.name() == "V-2")
+        .cloned()
+        .expect("V-2");
+    let (dx, dy) = drop(h.state.layout_box(Some(&v2)));
+    for (px, py) in [(dx, dy + 200.0), (dx, dy + 40.0), (dx, dy)] {
+        h.pointer_to(px, py);
+        h.roundtrip(&mut c);
+        h.state.settle_moves();
+    }
+    h.button(crate::harness::LEFT, false);
+    h.roundtrip(&mut c);
+    h.state.win(t.id).expect("window").snapped.is_some()
+}
+
+#[test]
+fn a_drag_whose_output_scales_mid_drag_snaps_on_its_side_edge() {
+    for look in ["classic", "glass"] {
+        let side = |b: Rect| (f64::from(b.right() - 1), f64::from(b.y + b.height / 2));
+        assert!(scaled_mid_drag(look, side), "{look}");
+    }
+}
