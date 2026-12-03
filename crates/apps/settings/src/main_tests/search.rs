@@ -137,6 +137,7 @@ fn enter_on_a_found_shortcut_picks_its_row_in_the_shortcut_list() {
             ("Super+F6", "brightness-up"),
             ("Super+F5", "brightness-down"),
             ("Super+F8", "volume-up"),
+            ("Super+F10", "mute"),
         ] {
             a.want
                 .shortcuts
@@ -157,6 +158,18 @@ fn enter_on_a_found_shortcut_picks_its_row_in_the_shortcut_list() {
     press_page_row(&mut a, &mut ctx, Page::Shortcuts);
     assert_eq!(holders(&a), SIDE_LIST);
     assert_eq!(picked(&a).as_deref(), Some("Volume up"));
+
+    for (q, row) in [
+        ("brightness down", "Brightness down"),
+        ("volume up", "Volume up"),
+        ("mute", "Mute"),
+    ] {
+        let (mut a, mut ctx) = (bound("search-shortcut-action"), test_ctx());
+        find(&mut a, &mut ctx, q);
+        plain_key(&mut a, &ctx, keysym::RETURN);
+        assert_eq!(registry::open(&a.sheet), Page::Shortcuts, "{q}");
+        assert_eq!(picked(&a).as_deref(), Some(row), "{q}");
+    }
 
     let (mut a, mut ctx) = (app("search-shortcut-none"), test_ctx());
     find(&mut a, &mut ctx, "brightness");
