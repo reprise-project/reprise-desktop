@@ -445,6 +445,9 @@ fn start_helper(state: &mut State, display: u32) -> Option<helper::Helper> {
                 }
             }
             ChannelEvent::Msg(helper::Back::Bell(window)) => state.x11_bell(window),
+            ChannelEvent::Msg(helper::Back::Maximize(window, change)) => {
+                state.x11_maximize_axis(window, change);
+            }
             ChannelEvent::Msg(helper::Back::Census(clears, asked)) => {
                 state.x11_census_answered(clears, asked);
             }
@@ -825,6 +828,25 @@ impl State {
                     log::debug!("x11 maximized: {e}");
                 }
             }
+        }
+    }
+
+    /// A maximize request naming one axis (`helper::one_axis`): Reprise maximizes both.
+    fn x11_maximize_axis(&mut self, id: X11Window, change: helper::StateChange) {
+        let Some(x) = self
+            .window_for_x11_id(id)
+            .and_then(|w| self.win(w))
+            .and_then(|w| w.x11().cloned())
+        else {
+            return;
+        };
+        let on = match change {
+            helper::StateChange::Add => true,
+            helper::StateChange::Remove => false,
+            helper::StateChange::Toggle => !x.is_maximized(),
+        };
+        if on != x.is_maximized() {
+            self.x11_maximize(&x, on);
         }
     }
 
