@@ -86,9 +86,10 @@ impl Explorer {
         self.rescan_send_drives(ctx);
         if self.send.dirs_read.is_none() {
             let read = self.spawn_read(ctx, || {
+                let user = places::UserDirs::read();
                 Dirs::read(
-                    places::user_dir("DESKTOP", "Desktop"),
-                    places::user_dir("DOCUMENTS", "Documents"),
+                    user.dir("DESKTOP", "Desktop"),
+                    user.dir("DOCUMENTS", "Documents"),
                 )
             });
             self.send.dirs_read = Some(Out::new(read));

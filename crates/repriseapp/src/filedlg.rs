@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::{Event, PointerInput};
 use reprisefs::listing::{Item, Row};
 use reprisefs::pins::{Pin, Pins};
-use reprisefs::places::{ComputerDrives, DialogPlace, LinkKind};
+use reprisefs::places::{ComputerDrives, DialogPlace, LinkKind, UserDirs};
 use reprisefs::search::Query;
 use reprisekit::controls::filedlg::DlgMode;
 use reprisekit::controls::form;
@@ -44,13 +44,13 @@ use reprisekit::pointer::DoubleClick;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::{Metrics, TextUnits, Theme};
 
-fn dialog_places(pins: &[Pin]) -> Vec<DialogPlace> {
-    reprisefs::places::dialog_places_with(repriseconf::current().recent_files, pins)
+fn dialog_places(dirs: &UserDirs, pins: &[Pin]) -> Vec<DialogPlace> {
+    reprisefs::places::dialog_places_with(repriseconf::current().recent_files, dirs, pins)
 }
 
 /// The built-in tiles, without icons or pinned folders.
 pub fn places() -> Vec<Place> {
-    tiles(&dialog_places(&[]), |_| None)
+    tiles(&dialog_places(&UserDirs::read(), &[]), |_| None)
 }
 
 /// The tiles for `places`, each wearing the icon `icon` gives its index.
@@ -255,7 +255,7 @@ impl Icons {
 
     /// The built-in tiles with their icons.
     pub fn places(&self) -> Vec<Place> {
-        self.places_for(&dialog_places(&[]))
+        self.places_for(&dialog_places(&UserDirs::read(), &[]))
     }
 
     fn places_for(&self, places: &[DialogPlace]) -> Vec<Place> {
@@ -265,7 +265,7 @@ impl Icons {
 
     /// The dialog with the built-in tiles.
     pub fn dialog(&self, fields: Fields) -> FileDlg {
-        self.dialog_with(fields, &dialog_places(&[]))
+        self.dialog_with(fields, &dialog_places(&UserDirs::read(), &[]))
     }
 
     fn dialog_with(&self, fields: Fields, places: &[DialogPlace]) -> FileDlg {
@@ -762,6 +762,13 @@ pub struct Host {
     remembered: Remembered,
     /// Where they are stored; None is [`MEMORY`].
     memory: Option<Memory>,
+    /// Reads and stores the files under home the dialog keeps to (its memory, the user folders)
+    /// in order, off the loop; None is the process's own, shared by every Host so that a Host
+    /// made per dialog waits on a dead home once.
+    home_files: Option<&'static reprisexdg::worker::Worker>,
+    /// This app's section of the memory file and the user folders, as last read.
+    kept: String,
+    user_dirs: UserDirs,
     /// The folder read File name's completion asked for.
     completing: crate::pathjob::PathJob,
     /// The pinned folders, read off the loop, or the owner's ([`Host::share_pins`]); the Host's own
@@ -888,14 +895,7 @@ impl Host {
         fields: Fields,
         u: TextUnits,
     ) -> FileDlg {
-        let kept = (self.memory())
-            .map(|m| {
-                repriseconf::filedialog::section(
-                    &repriseconf::filedialog::load_from(&m.file),
-                    &m.app,
-                )
-            })
-            .unwrap_or_default();
+        let kept = self.read_home();
         let dir = match dir {
             Some(dir) => dir.to_path_buf(),
             None => self.last_folder(repriseconf::filedialog::folder(&kept), fallback),
@@ -1001,7 +1001,7 @@ impl Host {
     }
 
     fn tiles(&self) -> Vec<DialogPlace> {
-        dialog_places(&self.shown_pins)
+        dialog_places(&self.user_dirs, &self.shown_pins)
     }
 
     fn place_folders(&mut self, tiles: &[DialogPlace]) -> Vec<Option<FolderId>> {
@@ -1122,16 +1122,46 @@ impl Host {
         self.memory.clone().or_else(|| MEMORY.get().cloned())
     }
 
+    fn home_files(&self) -> &'static reprisexdg::worker::Worker {
+        static HOME_FILES: std::sync::LazyLock<reprisexdg::worker::Worker> =
+            std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("filedialog"));
+        self.home_files.unwrap_or(&HOME_FILES)
+    }
+
+    /// This app's section of the memory file, and the user folders, read for [`LIST_WAIT`]; past
+    /// it the last read.
+    fn read_home(&mut self) -> String {
+        let memory = self.memory();
+        let read = self.home_files().ask(LIST_WAIT, move || {
+            let kept = memory.map(|m| {
+                repriseconf::filedialog::section(
+                    &repriseconf::filedialog::load_from(&m.file),
+                    &m.app,
+                )
+            });
+            (kept.unwrap_or_default(), UserDirs::read())
+        });
+        match read {
+            Some((kept, dirs)) => (self.kept, self.user_dirs) = (kept, dirs),
+            None => log::warn!("file dialog: home is not responding"),
+        }
+        self.kept.clone()
+    }
+
+    /// Writes `lines` into this app's section of the memory file, waiting [`LIST_WAIT`] for it.
     fn store(&self, lines: &str) {
         let Some(m) = self.memory() else {
             return;
         };
-        if let Err(e) = repriseconf::filedialog::save_to(&m.file, &m.app, lines) {
-            log::warn!(
-                "file dialog: could not store {lines:?} in {}: {e}",
-                m.file.display()
-            );
-        }
+        let lines = lines.to_string();
+        self.home_files().run(LIST_WAIT, move || {
+            if let Err(e) = repriseconf::filedialog::save_to(&m.file, &m.app, &lines) {
+                log::warn!(
+                    "file dialog: could not store {lines:?} in {}: {e}",
+                    m.file.display()
+                );
+            }
+        });
     }
 
     /// Stores the dialog's view and sort once they change, for every dialog opened after.
