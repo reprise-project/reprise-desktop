@@ -85,13 +85,15 @@ enum Asking {
     },
     /// Find's search found nothing.
     NotFound,
+    /// A new window did not start.
+    StartFailed,
 }
 
 impl Asking {
     fn pid(&self) -> Option<u32> {
         match *self {
             Asking::Tab(pid) | Asking::Paste { pid, .. } => Some(pid),
-            Asking::Window(_) | Asking::NotFound => None,
+            Asking::Window(_) | Asking::NotFound | Asking::StartFailed => None,
         }
     }
 }
@@ -687,6 +689,22 @@ impl Terminal {
             MsgBox::new(tr!("title"), fields).sounding(repriseapp::sound::Event::Warning),
             what,
         );
+    }
+
+    /// The error box for a window that did not start, over the window at hand.
+    fn start_failed(&mut self, title: String, text: String, ctx: &mut Ctx) -> Reply {
+        let fields = Fields {
+            text,
+            icon: ctx.icons.get("dialog-error", 32),
+            buttons: vec![reprisekit::kit_tr!("ok")],
+            default: 0,
+            min_text_h: None,
+            min_w: 0,
+            max_w: repriseapp::dialog_max_w(),
+        };
+        let shown = MsgBox::new(title, fields).sounding(repriseapp::sound::Event::Error);
+        (self.w.asks).ask(shown, Asking::StartFailed);
+        Reply::redraw()
     }
 
     /// The window whose boxes include box window `win`.
@@ -1306,6 +1324,7 @@ impl Terminal {
             Event::Blink if self.w.focused && self.settings.blink => Reply::redraw(),
             Event::Tick => self.bar_tick().and(self.link_tick()),
             Event::CloseRequest => self.close_window(ctx),
+            Event::StartFailed { title, text } => self.start_failed(title, text, ctx),
             Event::Resized => {
                 if !ctx.maximized && !ctx.at_pick {
                     self.window = Some(ctx.size);

@@ -3,10 +3,13 @@
 use crate::{Accept, DragAction, DragOut, FileClip, WinId};
 use reprisebus::instance::Handoff;
 use reprisefs::apps::AppId;
+use reprisefs::deadline::ACTION_DEADLINE;
 use reprisekit::pointer::Shape;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::Duration;
 
 /// Run `argv` as a process of its own in working directory `dir` (the caller's when `None`; a
 /// `dir` that is gone fails the start), no shell between, reaped in the background, with no
@@ -38,6 +41,79 @@ pub(crate) fn spawn_handing(argv: &[OsString], dir: Option<&Path>, handoff: &Han
     if let Err(e) = spawn_then(argv, dir, None, handoff, |_| {}) {
         log::warn!("spawn {argv:?}: {e}");
     }
+}
+
+/// [`spawn_handing`] in folder `dir` on a thread of its own, since the child's chdir never returns
+/// on a dead mount and the spawn waits for the exec. A failed start hands `report` the error box's
+/// title and text: the folder refusal launchers give when `dir` is gone, else why it did not run.
+/// The box names the entry of the first of `apps` that has one. A start still out after
+/// [`ACTION_DEADLINE`] reports that the location is not responding, and its thread is left behind.
+pub(crate) fn spawn_reported(
+    argv: Vec<OsString>,
+    dir: PathBuf,
+    apps: [Option<AppId>; 2],
+    handoff: Handoff,
+    report: impl FnOnce(String, String) + Send + 'static,
+) {
+    let hung = (
+        program_name(&argv),
+        reprisefs::deadline::not_responding(false, false),
+    );
+    let start = move || {
+        let e = spawn_then(&argv, Some(&dir), None, &handoff, |_| {}).err()?;
+        log::warn!("spawn {argv:?} in {}: {e}", dir.display());
+        let name = started_name(&apps, &argv);
+        let text = match dir.is_dir() {
+            true => reprisefs::program::run_failed_text(&name, &e),
+            false => reprisefs::apps::ExecRefused {
+                name: name.clone(),
+                why: Box::new(reprisefs::apps::Refusal::Folder(dir)),
+            }
+            .to_string(),
+        };
+        Some((name, text))
+    };
+    report_within(ACTION_DEADLINE, start, hung, move |(name, text)| {
+        report(name, text)
+    });
+}
+
+/// Runs `work` on a thread and hands `report` the failure it returns, or `hung` once `deadline`
+/// passes first; a failure after that is dropped.
+pub(crate) fn report_within<F: Send + 'static>(
+    deadline: Duration,
+    work: impl FnOnce() -> Option<F> + Send + 'static,
+    hung: F,
+    report: impl FnOnce(F) + Send + 'static,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(work());
+    });
+    std::thread::spawn(move || match rx.recv_timeout(deadline) {
+        Ok(Some(failed)) => report(failed),
+        Ok(None) | Err(RecvTimeoutError::Disconnected) => {}
+        Err(RecvTimeoutError::Timeout) => {
+            log::warn!("a start gave up after {deadline:?}");
+            report(hung)
+        }
+    });
+}
+
+/// The name of the first of `apps` with a desktop entry, else of the program `argv` runs.
+fn started_name(apps: &[Option<AppId>], argv: &[OsString]) -> String {
+    let entries = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
+    let named = apps.iter().flatten().find_map(|app| {
+        reprisefs::apps::entry_for_app_id(&entries, app, |_| true).map(|e| e.name.clone())
+    });
+    named.unwrap_or_else(|| program_name(argv))
+}
+
+/// The file name of the program `argv` runs, past an app scope's `systemd-run` prefix.
+pub(crate) fn program_name(argv: &[OsString]) -> String {
+    let program = reprisefs::scope::program(argv).map(Path::new);
+    let name = program.and_then(Path::file_name).unwrap_or_default();
+    name.to_string_lossy().into_owned()
 }
 
 /// [`spawn_in`]'s spawn handed `handoff`, running `then` with the child's pid on the reaper thread
@@ -100,11 +176,12 @@ pub struct Reply {
     pub handoffs: usize,
     /// The app `spawn` runs as: each process starts in that app's scope (`reprisefs::scope`).
     pub spawn_app: Option<AppId>,
-    /// The folder `spawn` runs in, a desktop entry's `Path=`; the program's own when None.
+    /// The folder `spawn` runs in, a desktop entry's `Path=`; the program's own when None. A start
+    /// in a folder runs off the loop, and one that fails arrives as `Event::StartFailed`.
     pub spawn_dir: Option<PathBuf>,
-    /// Spawns [`Reply::and`] kept apart because they asked for different folders: each already in
-    /// its app scope, with its own folder.
-    pub spawn_each: Vec<(Vec<OsString>, Option<PathBuf>)>,
+    /// Spawns [`Reply::and`] kept apart because they asked for different folders or apps: each
+    /// already in its app scope, with its own folder and the app a failure box names.
+    pub spawn_each: Vec<(Vec<OsString>, Option<PathBuf>, Option<AppId>)>,
     pub copy_files: Option<FileClip>,
     /// Arrives as `Event::PastedFiles` on the window this reply is for, as `paste` does.
     pub paste_files: bool,
@@ -290,17 +367,12 @@ impl Reply {
         } else if (&self.spawn_app, &self.spawn_dir) == (&spawn_app, &spawn_dir) {
             let both = self.spawn.into_iter().chain(spawn).collect();
             (both, spawn_app, spawn_dir)
-        } else if self.spawn_dir == spawn_dir {
-            let mine = scoped(self.spawn, self.spawn_app);
-            (
-                mine.chain(scoped(spawn, spawn_app)).collect(),
-                None,
-                spawn_dir,
-            )
         } else {
-            let (mine, my_dir) = (scoped(self.spawn, self.spawn_app), self.spawn_dir);
-            spawn_each.extend(mine.map(|argv| (argv, my_dir.clone())));
-            spawn_each.extend(scoped(spawn, spawn_app).map(|argv| (argv, spawn_dir.clone())));
+            let (my_dir, my_app) = (self.spawn_dir, self.spawn_app.clone());
+            let mine = scoped(self.spawn, self.spawn_app);
+            spawn_each.extend(mine.map(|argv| (argv, my_dir.clone(), my_app.clone())));
+            let theirs = scoped(spawn, spawn_app.clone());
+            spawn_each.extend(theirs.map(|argv| (argv, spawn_dir.clone(), spawn_app.clone())));
             (Vec::new(), None, None)
         };
         Reply {

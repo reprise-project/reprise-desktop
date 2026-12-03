@@ -5,14 +5,14 @@ use crate::deliver::{
     stands_beside, takes_blinks, top_modal,
 };
 use crate::draw::{buffer_damage, copy_pixels, next_buffer, surface_damage};
-use crate::reply::spawn_then;
+use crate::reply::{spawn_reported, spawn_then};
 use crate::runloop::turn;
 use crate::sizing::{
     Fit, MAX_SIDE, configured_size, draw_scale, held_size, opening_size, rebounded, regrown,
     sane_side,
 };
 use crate::windows::{
-    Placement, decoration_mode, decorations, flyout_wanted, main_wanted, modality,
+    Placement, decoration_mode, decorations, failure_window, flyout_wanted, main_wanted, modality,
     output_containing, placement, reconcile, reparent_to,
 };
 use reprisefs::pipe::PasteBuf;
@@ -192,6 +192,31 @@ fn a_spawn_runs_in_its_folder_and_one_whose_folder_is_gone_fails() {
 }
 
 #[test]
+fn a_start_in_a_gone_folder_reports_the_folder_and_one_that_cannot_run_why() {
+    let t = tempfile::tempdir().unwrap();
+    let gone = t.path().join("gone");
+    let report = |argv: &str, dir: &std::path::Path| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        spawn_reported(
+            vec![argv.into()],
+            dir.to_path_buf(),
+            [None, None],
+            reprisebus::instance::Handoff::default(),
+            move |title, text| tx.send((title, text)).unwrap(),
+        );
+        rx.recv_timeout(Duration::from_secs(10)).expect("a report")
+    };
+    let (title, text) = report("true", &gone);
+    assert_eq!(title, "true");
+    assert!(
+        text.contains(&format!("{}, isn't", gone.display())),
+        "{text}"
+    );
+    let (_, text) = report("/nonexistent/reprise-program", t.path());
+    assert!(text.starts_with("Cannot run reprise-program"), "{text}");
+}
+
+#[test]
 fn reply_merge_starts_each_spawn_in_the_folder_it_asked_for() {
     let spawn = |argv: &str, dir: &str| Reply {
         spawn: vec![vec![argv.into()]],
@@ -208,7 +233,10 @@ fn reply_merge_starts_each_spawn_in_the_folder_it_asked_for() {
         spawn("a", "/a").and(Reply::default()).spawn_dir,
         Some("/a".into())
     );
-    let at = |argv: &str, dir: &str| (vec![OsString::from(argv)], Some(PathBuf::from(dir)));
+    let at = |argv: &str, dir: &str| {
+        let argv = vec![OsString::from(argv)];
+        (argv, Some(PathBuf::from(dir)), None)
+    };
     let apart = spawn("a", "/a").and(spawn("b", "/b"));
     assert!(apart.spawn.is_empty());
     assert_eq!(apart.spawn_each, [at("a", "/a"), at("b", "/b")]);
@@ -218,6 +246,76 @@ fn reply_merge_starts_each_spawn_in_the_folder_it_asked_for() {
         (more.spawn, more.spawn_dir),
         (vec![at("c", "/c").0], at("c", "/c").1)
     );
+}
+
+#[test]
+fn reply_merge_keeps_the_app_of_each_spawn_a_failure_box_names() {
+    let spawn = |app: &str| Reply {
+        spawn: vec![vec![app.into()]],
+        spawn_app: reprisefs::apps::AppId::new(app),
+        spawn_dir: Some("/a".into()),
+        ..Default::default()
+    };
+    let both = spawn("one").and(spawn("two"));
+    assert!(both.spawn.is_empty());
+    let apps: Vec<_> = both.spawn_each.into_iter().map(|(.., app)| app).collect();
+    assert_eq!(
+        apps,
+        [
+            reprisefs::apps::AppId::new("one"),
+            reprisefs::apps::AppId::new("two")
+        ]
+    );
+}
+
+#[test]
+fn a_start_that_does_not_answer_reports_at_its_deadline_and_drops_its_late_failure() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    let work = move || {
+        gate.recv().ok();
+        Some("late")
+    };
+    crate::reply::report_within(Duration::from_millis(20), work, "hung", move |r| {
+        tx.send(r).unwrap()
+    });
+    assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok("hung"));
+    go.send(()).unwrap();
+    assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
+}
+
+#[test]
+fn a_scoped_start_is_named_after_its_program() {
+    let argv: Vec<OsString> = ["systemd-run", "--user", "--scope", "--", "/usr/bin/notepad"]
+        .map(OsString::from)
+        .into();
+    assert_eq!(crate::reply::program_name(&argv), "notepad");
+}
+
+#[test]
+fn a_failure_whose_window_closed_shows_over_the_last_focused_window() {
+    let (w2, w3, ask) = (
+        WinId::named("two"),
+        WinId::named("three"),
+        WinId::named("box"),
+    );
+    let live = [(w2, None), (w3, None), (ask, Some(w3))];
+    assert_eq!(
+        failure_window(w2, Some(ask), &live),
+        Some(w2),
+        "its own while it lives"
+    );
+    assert_eq!(
+        failure_window(MAIN, Some(ask), &live),
+        Some(w3),
+        "the box's toplevel"
+    );
+    assert_eq!(
+        failure_window(MAIN, None, &live),
+        Some(w2),
+        "the first toplevel"
+    );
+    assert_eq!(failure_window(MAIN, Some(MAIN), &[]), None);
 }
 
 #[test]

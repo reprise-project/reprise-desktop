@@ -398,6 +398,7 @@ impl Notepad {
             | Event::Heads(_)
             | Event::HeadsApplied { .. }
             | Event::Handoff(_)
+            | Event::StartFailed { .. }
             | Event::TrialEnded(_) => Reply::none(),
         }
     }

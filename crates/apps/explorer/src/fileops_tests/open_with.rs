@@ -323,7 +323,7 @@ fn edit_leaves_out_a_picked_file_without_an_editor() {
     assert!(ex.offers_edit(shot));
     let reply = ex.run(Command::Edit, &mut ctx);
     let mut opened: Vec<_> = (reply.spawn.iter())
-        .chain(reply.spawn_each.iter().map(|(argv, _)| argv))
+        .chain(reply.spawn_each.iter().map(|(argv, ..)| argv))
         .filter_map(|argv| argv.last().cloned())
         .collect();
     opened.sort();

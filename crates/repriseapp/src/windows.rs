@@ -1,7 +1,7 @@
 //! Making, syncing and sizing the main window, child windows and the flyout.
 
 use crate::hands::LIFE;
-use crate::reply::spawn_handing;
+use crate::reply::{spawn_handing, spawn_reported};
 use crate::runloop::NoEvents;
 use crate::sizing::{Fit, bounded, opening_size, sane_side, sane_size};
 use crate::wire;
@@ -9,6 +9,7 @@ use crate::{
     Caption, Child, Event, Flyout, Host, MAIN, MIN_SIZE, Scaling, Shell, Slot, WinId, access,
 };
 use reprisebus::instance::Handoff;
+use reprisefs::apps::AppId;
 use reprisekit::cues::Cues;
 use reprisekit::raster::{Canvas, Rect};
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -42,10 +43,19 @@ use wayland_client::{Connection, QueueHandle, protocol::wl_output};
 pub(crate) enum TokenFor {
     /// Present it for this window ([`Host::raise`]).
     Raise(WinId),
-    /// Start this command line with it in this folder ([`Host::start`]); `true` after a key.
-    Start(Vec<OsString>, Option<PathBuf>, bool),
+    Start(Starting),
     /// Give it to the program as the `Event::Handoff` [`Host::hand`] queued under this id.
     Hand(u64),
+}
+
+/// A start [`Host::start`] waits on a token for.
+pub(crate) struct Starting {
+    win: WinId,
+    argv: Vec<OsString>,
+    dir: Option<PathBuf>,
+    app: Option<AppId>,
+    /// Asked for after a key.
+    by_key: bool,
 }
 
 impl Host {
@@ -57,16 +67,53 @@ impl Host {
 
     /// Run `argv` with a token asked for as [`Host::raise`] does for window `win`, so its window
     /// may take the focus; tokenless at once without xdg-activation or while this program quits.
-    pub(crate) fn start(&self, win: WinId, argv: Vec<OsString>, dir: Option<PathBuf>) {
+    /// A start in `dir` that fails comes to `win` as `Event::StartFailed`, naming `app`'s entry.
+    pub(crate) fn start(
+        &self,
+        win: WinId,
+        argv: Vec<OsString>,
+        dir: Option<PathBuf>,
+        app: Option<AppId>,
+    ) {
+        let start = Starting {
+            win,
+            argv,
+            dir,
+            app,
+            by_key: self.key_last,
+        };
         if self.activation.is_some() && self.seat.is_some() && !self.exit {
-            self.request_token(win, TokenFor::Start(argv, dir, self.key_last));
+            self.request_token(win, TokenFor::Start(start));
         } else {
-            let handoff = Handoff {
-                token: None,
-                by_key: self.key_last,
-            };
-            spawn_handing(&argv, dir.as_deref(), &handoff);
+            self.spawn_from(start, None);
         }
+    }
+
+    fn spawn_from(&self, start: Starting, token: Option<String>) {
+        let Starting {
+            win,
+            argv,
+            dir,
+            app,
+            by_key,
+        } = start;
+        let handoff = Handoff { token, by_key };
+        // A quitting program's exit would end the thread before the child starts.
+        let dir = match dir {
+            Some(dir) if !self.exit => dir,
+            dir => return spawn_handing(&argv, dir.as_deref(), &handoff),
+        };
+        let own = AppId::new(&self.app.app_id());
+        let done = self.portal_done.clone();
+        spawn_reported(argv, dir, [app, own], handoff, move |title, text| {
+            let _ = done.send(Box::new(move |host: &mut Host| {
+                let live: Vec<_> = host.slots.iter().map(|s| (s.id, s.parent)).collect();
+                match failure_window(win, host.focus_last, &live) {
+                    Some(win) => host.deliver(win, Event::StartFailed { title, text }),
+                    None => log::warn!("no window left to show {title}: {text}"),
+                }
+            }));
+        });
     }
 
     /// Ask for a token as [`Host::start`] does for window `win`, for the program to hand on: it
@@ -933,12 +980,14 @@ impl ActivationHandler for Host {
                     activation.activate::<Host>(surface, token);
                 }
             }
-            TokenFor::Start(argv, dir, by_key) => {
-                let handoff = Handoff {
-                    token: Some(token),
-                    by_key: *by_key,
+            TokenFor::Start(start) => {
+                let start = Starting {
+                    argv: start.argv.clone(),
+                    dir: start.dir.clone(),
+                    app: start.app.clone(),
+                    ..*start
                 };
-                spawn_handing(argv, dir.as_deref(), &handoff);
+                self.spawn_from(start, Some(token));
             }
             TokenFor::Hand(id) => {
                 self.hands.answer(*id, token);
@@ -1168,6 +1217,27 @@ pub(crate) fn output_containing(outputs: &[(i32, i32, i32, i32)], at: (i32, i32)
     outputs
         .iter()
         .position(|&(x, y, w, h)| Rect::new(x, y, w, h).contains(at.0, at.1))
+}
+
+/// The window a failure that window `win` asked about shows over, of the `live` windows as (id,
+/// xdg parent): `win` while it lives, else the toplevel of the window the keyboard was last on,
+/// else the first toplevel.
+pub(crate) fn failure_window(
+    win: WinId,
+    last_focus: Option<WinId>,
+    live: &[(WinId, Option<WinId>)],
+) -> Option<WinId> {
+    let lives = |w: WinId| live.iter().any(|&(id, _)| id == w);
+    if lives(win) {
+        return Some(win);
+    }
+    let parent = |w: WinId| live.iter().find(|&&(id, _)| id == w).and_then(|&(_, p)| p);
+    let focused = last_focus
+        .filter(|&w| lives(w))
+        .map(|w| crate::deliver::root_of(w, parent));
+    focused
+        .filter(|&w| lives(w))
+        .or_else(|| live.iter().find(|(_, p)| p.is_none()).map(|&(id, _)| id))
 }
 
 pub(crate) fn main_wanted(hidden: bool, have: bool) -> Option<bool> {
