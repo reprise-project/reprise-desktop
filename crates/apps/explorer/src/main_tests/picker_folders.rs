@@ -319,6 +319,21 @@ fn the_pickers_new_folder_has_no_plus_box() {
 }
 
 #[test]
+fn the_pickers_folder_holding_only_a_compressed_folder_has_no_plus_box() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = browse_fixture(&mut ctx);
+    std::fs::write(dir.path().join("sub/pack.zip"), "").expect("write");
+    ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
+    let (_, tree) = browse_state(&ex, &ctx);
+    let here = tree.selected.clone().expect("the folder is the pick");
+    let node = tree.node(&here).expect("its node");
+    let sub = (node.children.iter())
+        .find(|c| c.label == "sub")
+        .expect("sub's node");
+    assert!(!sub.has_children, "the picker lists no compressed folder");
+}
+
+#[test]
 fn the_pickers_buttons_act_on_the_release() {
     use repriseapp::PointerInput;
     let mut ctx = test_ctx();

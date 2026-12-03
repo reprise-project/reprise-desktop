@@ -164,7 +164,7 @@ impl Explorer {
     pub(crate) fn kids_reader_in(
         &self,
         tree: &TreeView,
-        places: &[Place],
+        places: &foldertree::Places,
         path: &[usize],
         place: Place,
     ) -> impl FnOnce() -> Kids + Send + 'static {
@@ -177,7 +177,10 @@ impl Explorer {
                     .collect()
             })
             .unwrap_or_default();
-        let world = self.tree_world();
+        let world = foldertree::World {
+            targets_only: places.targets_only,
+            ..self.tree_world()
+        };
         move || {
             let known: Vec<&Place> = known.iter().collect();
             foldertree::read_kids(
@@ -194,9 +197,13 @@ impl Explorer {
     /// [`foldertree::follow_with`].
     pub(crate) fn chain_reader(
         &self,
+        places: &foldertree::Places,
         chain: Vec<Place>,
     ) -> impl FnOnce() -> foldertree::Chain + Send + 'static {
-        let world = self.tree_world();
+        let world = foldertree::World {
+            targets_only: places.targets_only,
+            ..self.tree_world()
+        };
         move || {
             let inp = world.inputs();
             chain
@@ -224,7 +231,10 @@ impl Explorer {
             volumes: self.volumes.clone(),
             shares: self.shares.shares.clone(),
             drive_mounts: self.drive_mounts.clone(),
+            globs: self.globs.clone(),
+            listings: self.archives.clone(),
             specials: self.specials.clone(),
+            targets_only: false,
         }
     }
 
@@ -245,6 +255,10 @@ impl Explorer {
             volumes: &self.volumes,
             shares: &self.shares.shares,
             drive_mounts: &self.drive_mounts,
+            archives: Some(foldertree::Archives {
+                globs: &self.globs,
+                listings: &self.archives,
+            }),
         };
         let art = foldertree::fill_with(
             &mut self.tree,
@@ -277,7 +291,7 @@ impl Explorer {
         }
         *short = None;
         let target = target.clone();
-        if target == self.place.in_tree() {
+        if target == self.place {
             self.tree_follow(&target, ctx);
         }
     }
@@ -417,13 +431,16 @@ impl Explorer {
     /// [`Explorer::tree_follow`] with the children of some places on the way already read
     /// ([`foldertree::read_kids`]).
     pub fn tree_follow_with(&mut self, place: &Place, read: Vec<(Place, Kids)>, ctx: &mut Ctx) {
-        let place = &place.in_tree();
         let inp = Inputs {
             show_hidden: self.folders.show_hidden,
             drives: &self.drives,
             volumes: &self.volumes,
             shares: &self.shares.shares,
             drive_mounts: &self.drive_mounts,
+            archives: Some(foldertree::Archives {
+                globs: &self.globs,
+                listings: &self.archives,
+            }),
         };
         let filled = foldertree::follow_with(
             &mut self.tree,
@@ -439,7 +456,7 @@ impl Explorer {
         if let Some(tl) = self.tree_layout(ctx) {
             self.tree.follow(&tl);
         }
-        if *place == self.place.in_tree() && self.mount_listed() {
+        if *place == self.place && self.mount_listed() {
             self.refollow = false;
         }
         self.chase(place, ctx);

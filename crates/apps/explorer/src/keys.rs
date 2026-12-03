@@ -411,7 +411,7 @@ impl Explorer {
     /// Whether the Folders tree's selected node stands for another place than the view's folder.
     fn tree_off_view(&self) -> bool {
         let selected = self.tree.selected.as_ref().and_then(|p| self.place_of(p));
-        selected.is_some_and(|p| p != self.place.in_tree())
+        selected.is_some_and(|p| p != self.place)
     }
 
     fn view_key(&mut self, k: KeyInput, ctx: &mut Ctx) -> Reply {

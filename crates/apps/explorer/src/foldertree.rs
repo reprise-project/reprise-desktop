@@ -28,7 +28,7 @@ pub struct Places {
     /// The navigation pane's Favorites heading waits on its icon.
     heading: bool,
     /// A folder picker's tree: it leaves out the places nothing can be put in (Recycle Bin,
-    /// Network).
+    /// Network, compressed folders).
     pub targets_only: bool,
 }
 
@@ -71,6 +71,24 @@ pub struct Inputs<'a> {
     pub volumes: &'a reprisefs::udisks::Snapshot,
     pub shares: &'a [reprisefs::netshare::Share],
     pub drive_mounts: &'a [PathBuf],
+    /// What makes compressed folders nodes; `None` lists folders only.
+    pub archives: Option<Archives<'a>>,
+}
+
+/// The MIME globs that name a compressed folder, and the archive listings its node reads its
+/// folders from ([`reprisefs::archive::Listings::entries_beside`]).
+#[derive(Clone, Copy)]
+pub struct Archives<'a> {
+    pub globs: &'a reprisefs::apps::MimeDb,
+    pub listings: &'a reprisefs::archive::Listings,
+}
+
+impl Archives<'_> {
+    /// Whether a file called `name` opens as a compressed folder, by its name alone.
+    fn opens(&self, name: &str) -> bool {
+        (self.globs.mime_of_name(name))
+            .is_some_and(|m| reprisefs::archive::opens_as_folder(&m, &[]))
+    }
 }
 
 /// [`Inputs`] owned, for a read on a listing thread.
@@ -84,8 +102,12 @@ pub struct World {
     pub volumes: reprisefs::udisks::Snapshot,
     pub shares: Vec<reprisefs::netshare::Share>,
     pub drive_mounts: Vec<PathBuf>,
+    pub globs: Arc<reprisefs::apps::MimeDb>,
+    pub listings: reprisefs::archive::Listings,
     /// The folders the list gives their own icons ([`reprisefs::places::special_folders`]).
     pub specials: Vec<(PathBuf, &'static str)>,
+    /// A folder picker's read ([`Places::targets_only`]): compressed folders are no nodes.
+    pub targets_only: bool,
 }
 
 impl World {
@@ -96,6 +118,10 @@ impl World {
             volumes: &self.volumes,
             shares: &self.shares,
             drive_mounts: &self.drive_mounts,
+            archives: (!self.targets_only).then_some(Archives {
+                globs: &self.globs,
+                listings: &self.listings,
+            }),
         }
     }
 }
@@ -446,6 +472,21 @@ pub fn read_kids(
             kids.extend(rows);
         }
         Place::RecycleBin | Place::Network(_) => {}
+        Place::Archive(file, inner) => {
+            // The listing is in hand, so each folder's + is known without a read.
+            let entries = archive_entries(file, inp).unwrap_or_default();
+            let holders = archive_holders(&entries, inner, inp.show_hidden);
+            let known: HashSet<&Place> = known.iter().copied().collect();
+            return (archive_subfolders(&entries, inner, inp.show_hidden))
+                .map(|(name, inner)| {
+                    let opens = holders.contains(&inner);
+                    let p = Place::Archive(file.clone(), inner);
+                    let opens = (!known.contains(&p)).then_some(opens);
+                    let own = Own::read(&p, inp, art, specials);
+                    (name, p, opens, own)
+                })
+                .collect();
+        }
         _ => kids.extend(
             subfolders(place, inp)
                 .into_iter()
@@ -489,7 +530,12 @@ pub fn fill_with(
 ) -> bool {
     let mut kids = kids;
     if places.targets_only {
-        kids.retain(|(_, p, ..)| !matches!(p, Place::RecycleBin | Place::Network(_)));
+        kids.retain(|(_, p, ..)| {
+            !matches!(
+                p,
+                Place::RecycleBin | Place::Network(_) | Place::Archive(..)
+            )
+        });
     }
     let art = (kids.iter()).any(|(.., own)| matches!(own, Own::File(Some(_)) | Own::Named(_)));
     let mut old: Vec<Option<Node>> = tree
@@ -698,8 +744,16 @@ pub fn place_of(tree: &TreeView, places: &[Place], path: &[usize]) -> Option<Pla
 
 /// A place's subfolders for the tree, through the same [`place::list`] the view reads, so the tree
 /// hides what the view hides, minus any child that is another drive's mount point (it belongs under
-/// Computer). No MIME globs: nothing here needs a file's kind.
+/// Computer), and its compressed folders. A compressed folder's are the folders its archive lists.
 pub(crate) fn subfolders(place: &Place, inp: &Inputs) -> Vec<(String, Place)> {
+    if let Place::Archive(file, inner) = place {
+        let Some(entries) = archive_entries(file, inp) else {
+            return Vec::new();
+        };
+        return archive_subfolders(&entries, inner, inp.show_hidden)
+            .map(|(name, inner)| (name, Place::Archive(file.clone(), inner)))
+            .collect();
+    }
     let listed = list(
         place,
         &reprisefs::apps::MimeDb::empty(),
@@ -711,7 +765,49 @@ pub(crate) fn subfolders(place: &Place, inp: &Inputs) -> Vec<(String, Place)> {
             portable: &[],
         },
     );
-    place::tree_subfolders(&listed, inp.drive_mounts)
+    place::tree_subfolders(&listed, inp.drive_mounts, |it| {
+        inp.archives.is_some_and(|a| a.opens(&it.name))
+    })
+}
+
+fn archive_entries(
+    file: &std::path::Path,
+    inp: &Inputs,
+) -> Option<Arc<Vec<reprisefs::archive::Entry>>> {
+    inp.archives?.listings.entries_beside(file).ok()
+}
+
+/// The folders an archive holds in its folder `inner`, by name and path inside it.
+fn archive_subfolders<'a>(
+    entries: &'a [reprisefs::archive::Entry],
+    inner: &'a std::path::Path,
+    show_hidden: bool,
+) -> impl Iterator<Item = (String, PathBuf)> + 'a {
+    (reprisefs::archive::children(entries, inner).into_iter())
+        .filter(|c| c.kind == reprisefs::archive::Kind::Folder)
+        .map(|c| (c.name.to_string_lossy().into_owned(), inner.join(&c.name)))
+        .filter(move |(name, _)| show_hidden || !name.starts_with('.'))
+}
+
+/// The folders an archive holds in its folder `inner` that hold a folder the tree shows, by path
+/// inside it, from one pass over `entries`.
+fn archive_holders(
+    entries: &[reprisefs::archive::Entry],
+    inner: &std::path::Path,
+    show_hidden: bool,
+) -> HashSet<PathBuf> {
+    use std::path::Component::Normal;
+    (entries.iter())
+        .filter_map(|e| {
+            let mut steps = e.path.strip_prefix(inner).ok()?.components();
+            let (Some(Normal(name)), Some(Normal(sub))) = (steps.next(), steps.next()) else {
+                return None;
+            };
+            let folder = steps.next().is_some() || e.kind == reprisefs::archive::Kind::Folder;
+            let shown = show_hidden || !sub.as_encoded_bytes().starts_with(b".");
+            (folder && shown).then(|| inner.join(name))
+        })
+        .collect()
 }
 
 /// [`subfolders`] each with its own or special-folder icon, read as the tree's nodes are, icon
@@ -728,8 +824,8 @@ pub(crate) fn subfolders_worn(place: &Place, world: &World) -> Vec<(String, Plac
 }
 
 /// Whether `dir` holds a folder the tree would show under it: one the listing keeps (a hidden folder
-/// only with hidden files shown) that is not another drive's mount point. A symlink to a folder is a
-/// shortcut, which the tree leaves out. The read stops at the first.
+/// only with hidden files shown) that is not another drive's mount point, or a compressed folder. A
+/// symlink is a shortcut, which the tree leaves out. The read stops at the first.
 fn has_subfolder(dir: &std::path::Path, inp: &Inputs) -> bool {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return false;
@@ -741,8 +837,13 @@ fn has_subfolder(dir: &std::path::Path, inp: &Inputs) -> bool {
     };
     rd.flatten().any(|e| {
         let shown = inp.show_hidden || !listed.hides(&e.file_name());
-        let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
-        shown && is_dir && !inp.drive_mounts.contains(&e.path())
+        let kind = e.file_type();
+        let is_dir = kind.as_ref().is_ok_and(|t| t.is_dir());
+        let zip = || {
+            kind.as_ref().is_ok_and(|t| t.is_file())
+                && (inp.archives).is_some_and(|a| a.opens(&e.file_name().to_string_lossy()))
+        };
+        shown && (is_dir && !inp.drive_mounts.contains(&e.path()) || zip())
     })
 }
 
@@ -933,6 +1034,7 @@ mod tests {
             volumes: &volumes,
             shares: &[],
             drive_mounts: &mounts,
+            archives: None,
         };
         assert!(opens(&Place::Folder(drive), &inp), "a drive is not read");
         assert!(!opens(&Place::Folder(folder.clone()), &inp));
@@ -966,6 +1068,7 @@ mod tests {
             volumes: &volumes,
             shares: &[],
             drive_mounts: &mounts,
+            archives: None,
         };
         let worn: Vec<Vec<String>> = read_kids(&Place::Computer, &inp, &[], (16, 1), &[])
             .into_iter()
@@ -1003,6 +1106,7 @@ mod tests {
             volumes: &volumes,
             shares: &[],
             drive_mounts: &mounts,
+            archives: None,
         };
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
         let mut tree = TreeView::default();
@@ -1064,6 +1168,7 @@ mod tests {
             volumes: &volumes,
             shares: &[],
             drive_mounts: &[],
+            archives: None,
         };
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
         let mut places: Places = vec![Place::Folder(home.path().to_path_buf())].into();
@@ -1115,6 +1220,7 @@ mod tests {
                 volumes: &volumes,
                 shares: &[],
                 drive_mounts: &[],
+                archives: None,
             };
             let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
             let mut places: Places = vec![Place::Folder(home.path().to_path_buf())].into();
@@ -1167,6 +1273,7 @@ mod tests {
             volumes: &volumes,
             shares: &[],
             drive_mounts: &mounts,
+            archives: None,
         };
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
         let mut tree = TreeView::default();
@@ -1219,6 +1326,7 @@ mod tests {
             volumes: &volumes,
             shares: &[],
             drive_mounts: &mounts,
+            archives: None,
         };
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
         let mut tree = TreeView::default();

@@ -55,6 +55,86 @@ fn a_zip_opens_as_a_read_only_folder_that_up_leaves() {
     );
 }
 
+/// Inside a compressed folder the Folders tree picks the compressed folder's node, and the
+/// folder's node inside it, with the folders it holds under it.
+#[test]
+fn inside_a_compressed_folder_the_tree_picks_its_node() {
+    let (dir, zip) = pack();
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    // `tempdir` names start with a dot, which the tree hides by default.
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.show(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let picked = |ex: &Explorer| (ex.tree.selected.as_ref()).and_then(|p| ex.place_of(p));
+    let kids = |ex: &Explorer| -> Vec<String> {
+        let node = (ex.tree.selected.as_ref()).and_then(|p| ex.tree.node(p));
+        node.map_or_else(Vec::new, |n| {
+            n.children.iter().map(|c| c.label.clone()).collect()
+        })
+    };
+    wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
+    assert_eq!(
+        kids(&ex),
+        ["pack.zip"],
+        "the folder holds the compressed folder's node"
+    );
+
+    ex.select_paths(std::slice::from_ref(&zip));
+    ex.open_selected(&mut ctx);
+    let inside = Place::Archive(zip.clone(), PathBuf::new());
+    wake_until(&mut ex, &mut ctx, |ex| {
+        ex.place == inside && ex.filling.is_empty()
+    });
+    assert_eq!(picked(&ex), Some(inside.clone()));
+    assert_eq!(kids(&ex), ["docs"], "the folders the archive lists");
+    ex.run(Command::OpenNode, &mut ctx);
+    assert_eq!(ex.place, inside, "Open on the view's own node stays there");
+
+    ex.select_paths(&[zip.join("docs")]);
+    ex.open_selected(&mut ctx);
+    let docs = Place::Archive(zip, "docs".into());
+    wake_until(&mut ex, &mut ctx, |ex| {
+        ex.place == docs && ex.filling.is_empty()
+    });
+    assert_eq!(picked(&ex), Some(docs));
+}
+
+#[test]
+fn a_folder_inside_a_compressed_folder_has_a_plus_box_only_when_it_holds_a_folder() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let d = dir.path();
+    std::fs::create_dir_all(d.join("src/docs")).expect("mkdir");
+    std::fs::write(d.join("src/docs/a.txt"), "inside").expect("write");
+    std::fs::create_dir_all(d.join("src/code/lib")).expect("mkdir");
+    std::fs::write(d.join("src/code/lib/x.rs"), "x").expect("write");
+    let made = std::process::Command::new("bsdtar")
+        .current_dir(d.join("src"))
+        .args(["-a", "-cf", "../pack.zip", "docs", "code"])
+        .status()
+        .expect("bsdtar runs");
+    assert!(made.success());
+    std::fs::remove_dir_all(d.join("src")).expect("rm");
+    let zip = d.join("pack.zip");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(d.to_path_buf()), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.show(Place::Folder(d.to_path_buf()), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
+    ex.select_paths(std::slice::from_ref(&zip));
+    ex.open_selected(&mut ctx);
+    let inside = Place::Archive(zip, PathBuf::new());
+    wake_until(&mut ex, &mut ctx, |ex| {
+        ex.place == inside && ex.filling.is_empty()
+    });
+    let node = (ex.tree.selected.as_ref()).and_then(|p| ex.tree.node(p));
+    let kids: Vec<(&str, bool)> = (node.expect("the zip's node").children.iter())
+        .map(|c| (c.label.as_str(), c.has_children))
+        .collect();
+    assert_eq!(kids, [("code", true), ("docs", false)]);
+}
+
 #[test]
 fn a_compressed_folders_status_bar_totals_its_files() {
     let (_dir, zip) = pack();
