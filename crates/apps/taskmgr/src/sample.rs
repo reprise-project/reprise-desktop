@@ -66,6 +66,9 @@ pub struct Snapshot {
     /// The mapped windows ([`reprisebus::tray::windows_by_app`]); None when the
     /// compositor cannot say, which lists every scope.
     pub windows: Option<Vec<AppWindow>>,
+    /// When the compositor was asked for the answer `windows` holds, which a late answer leaves
+    /// samples old; None before any answer.
+    pub listed: Option<Instant>,
     /// The clients of `windows` in no scope that run in a Flatpak or snap sandbox ([`sandboxed`]):
     /// Applications matches their windows to a program by app id.
     pub sandboxed: HashSet<u32>,
@@ -113,10 +116,12 @@ pub struct Sampler {
     /// Asks the compositor for its windows ([`reprisebus::tray::windows_by_app`]); None asks
     /// nothing.
     ask_windows: Option<fn() -> WindowList>,
-    /// The answer to the ask still out.
-    asked: Option<Receiver<WindowList>>,
+    /// The answer to the ask still out, and when it went out.
+    asked: Option<(Instant, Receiver<WindowList>)>,
     /// The compositor's last list; None when it can't give one.
     windows: Option<Vec<AppWindow>>,
+    /// When the ask that gave `windows` went out.
+    listed: Option<Instant>,
     sandboxed: fn(u32) -> bool,
     page_kb: u64,
     /// Read `/proc/<pid>/io` too, for the disk columns.
@@ -147,6 +152,7 @@ impl Sampler {
             ask_windows: None,
             asked: None,
             windows: None,
+            listed: None,
             sandboxed: |_| false,
             page_kb: (page.max(4096) as u64) / 1024,
             disk: false,
@@ -279,7 +285,7 @@ impl Sampler {
             p.gpu_mem = devices.proc_gpu_mem.get(&p.pid).copied();
         }
         let scopes = self.slice.as_deref().map(scopes::read).unwrap_or_default();
-        let windows = self.windows();
+        let (windows, listed) = self.windows();
         let sandboxed = (windows.iter().flatten())
             .map(|w| w.pid)
             .filter(|&pid| {
@@ -295,6 +301,7 @@ impl Sampler {
             mem: procfs::read_meminfo(&self.root),
             scopes,
             windows,
+            listed,
             sandboxed,
             devices,
         }
@@ -304,24 +311,27 @@ impl Sampler {
 impl Sampler {
     /// The compositor's windows, asked on a thread of its own: the last list stands while the
     /// answer is late or timed out, and any other failure gives None, which lists every scope.
-    fn windows(&mut self) -> Option<Vec<AppWindow>> {
-        let ask = self.ask_windows?;
-        let asked = self.asked.get_or_insert_with(|| {
+    /// Returns the list with when it was asked ([`Snapshot::listed`]).
+    fn windows(&mut self) -> (Option<Vec<AppWindow>>, Option<Instant>) {
+        let Some(ask) = self.ask_windows else {
+            return (None, None);
+        };
+        let (at, asked) = self.asked.get_or_insert_with(|| {
             let (tx, rx) = channel();
             std::thread::spawn(move || {
                 let _ = tx.send(ask());
             });
-            rx
+            (Instant::now(), rx)
         });
+        let at = *at;
         match asked.recv_timeout(WINDOWS_WAIT) {
-            Err(RecvTimeoutError::Timeout) => return self.windows.clone(),
-            Err(RecvTimeoutError::Disconnected) => {}
-            Ok(Ok(w)) => self.windows = Some(w),
-            Ok(Err(NoList::Late)) => {}
-            Ok(Err(NoList::Failed)) => self.windows = None,
+            Err(RecvTimeoutError::Timeout) => return (self.windows.clone(), self.listed),
+            Err(RecvTimeoutError::Disconnected) | Ok(Err(NoList::Late)) => {}
+            Ok(Ok(w)) => (self.windows, self.listed) = (Some(w), Some(at)),
+            Ok(Err(NoList::Failed)) => (self.windows, self.listed) = (None, Some(at)),
         }
         self.asked = None;
-        self.windows.clone()
+        (self.windows.clone(), self.listed)
     }
 }
 
@@ -620,18 +630,32 @@ mod tests {
             }),
             ..Sampler::new(root.path(), None, HashMap::new())
         };
-        assert_eq!(s.sample().windows, Some(first.clone()));
+        let first_asked = Instant::now();
+        let got = s.sample();
+        assert_eq!(got.windows, Some(first.clone()));
+        let listed = got.listed.expect("a list says when it was asked");
+        assert!(listed >= first_asked);
         let asked = Instant::now();
+        let got = s.sample();
         assert_eq!(
-            s.sample().windows,
-            Some(first.clone()),
-            "a slow answer leaves the last list"
+            (got.windows, got.listed),
+            (Some(first.clone()), Some(listed)),
+            "a slow answer leaves the last list, asked when it was"
         );
         assert!(
             asked.elapsed() < Duration::from_millis(1500),
             "and does not hold the sample up"
         );
-        while s.sample().windows != Some(next.clone()) {
+        loop {
+            let got = s.sample();
+            if got.windows == Some(next.clone()) {
+                let late = got.listed.expect("the late list says when it was asked");
+                assert!(
+                    late >= asked && late.elapsed() >= Duration::from_secs(2),
+                    "the late list was asked before it came"
+                );
+                break;
+            }
             assert!(
                 asked.elapsed() < Duration::from_secs(10),
                 "the slow answer is taken once it comes"

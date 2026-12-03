@@ -112,6 +112,10 @@ pub(crate) const END_WAIT: Duration = Duration::from_secs(5);
 /// How long a program's box may be gone, with every window it showed still up, before that reads
 /// as Cancel: a Save opens its file chooser a moment after the box closes.
 pub(crate) const SETTLE: Duration = Duration::from_secs(2);
+/// How soon to sample again when End Now is due but the window list is older than the wait.
+const LOOK_AGAIN: Duration = Duration::from_secs(1);
+/// How long past [`END_WAIT`] End Now waits for a window list asked after it.
+const LIST_LATE: Duration = Duration::from_secs(3);
 /// How long the pointer rests on a process before its command line shows.
 const TIP_DELAY: Duration = Duration::from_millis(600);
 
@@ -201,9 +205,25 @@ impl PartialEq for Held {
 
 impl Eq for Held {}
 
-/// An [`Ending::mark`] and the windows mapped before its close went out; None when the compositor
-/// could not say.
-type Mark = (u64, Option<Vec<u64>>);
+/// An [`Ending::mark`] and the windows mapped before its close went out.
+type Mark = (u64, Before);
+
+/// The windows mapped before an ending's close went out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Before {
+    /// As the compositor read them, in order with the close.
+    Read(Vec<u64>),
+    /// The compositor could not say: those of the last sample before the close.
+    Sampled(Vec<u64>),
+}
+
+impl Before {
+    fn ids(&self) -> &[u64] {
+        match self {
+            Before::Read(ids) | Before::Sampled(ids) => ids,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Ending {
@@ -215,19 +235,30 @@ struct Ending {
     /// Names the answer to [`TaskMgr::mapped_windows`] on [`TaskMgr::marks`]; the endings of one
     /// End Task share it.
     mark: u64,
-    /// Every window mapped before the close went out, once the compositor said; a window of the
-    /// program's with no task button that is not among them is its box in answer. While None,
-    /// every such window is.
-    before: Option<Vec<u64>>,
-    /// [`TaskMgr::taken`] when it began: its boxes are read only from a snapshot taken since.
-    taken: u64,
-    /// The program's other windows when its box came up.
+    /// None until [`TaskMgr::mapped_windows`] answers; a window of the program's not among them
+    /// is its box in answer.
+    before: Option<Before>,
+    /// When it began: its boxes are read only from a window list asked since.
+    began: Instant,
+    /// The program's other windows while its box is up.
     shown: Vec<u64>,
     /// It answered with a box, which the user has yet to answer.
     answered: bool,
-    /// When its box went with every window in [`Ending::shown`] still up: Cancel, unless another
-    /// box comes up within [`SETTLE`].
+    /// When the first list showing its box gone, the other windows up, was asked.
     settling: Option<Instant>,
+    /// When the sample it asked for, for a newer window list, is due.
+    look_again: Option<Instant>,
+}
+
+impl Ending {
+    /// A sample `after` from `now`, unless one it asked for is still to come.
+    fn look_again(&mut self, now: Instant, after: Duration) -> Option<Duration> {
+        let due = self.look_again.is_none_or(|at| now >= at);
+        due.then(|| {
+            self.look_again = Some(now + after);
+            after
+        })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -408,8 +439,6 @@ pub struct TaskMgr {
     /// What [`TaskMgr::mapped_windows`] read for each [`Ending::mark`].
     marks: (Sender<Mark>, Receiver<Mark>),
     next_mark: u64,
-    /// How many snapshots [`TaskMgr::take`] took.
-    taken: u64,
     /// New Task...: the Run box ([`worker::new_task`]).
     new_task: fn(),
     /// A pidfd for a process End Process or End Now asks about ([`worker::open_process`]).
@@ -481,7 +510,6 @@ impl TaskMgr {
             mapped_windows: worker::mapped_windows,
             marks: channel(),
             next_mark: 0,
-            taken: 0,
             new_task: worker::new_task,
             open_process: worker::open_process,
             in_service: worker::in_service,
@@ -1087,7 +1115,6 @@ impl TaskMgr {
             }
         }
         self.snap = s;
-        self.taken += 1;
         self.refresh_apps(ctx);
         self.refresh_procs();
         self.check_ending();
@@ -1311,17 +1338,12 @@ impl TaskMgr {
         self.forest.programs.get(l.program?)
     }
 
-    /// Drops what is done ([`waits_on`]) and the questions about it, and offers End Now for each
-    /// that outlived [`END_WAIT`] showing no box in answer, or whose own windows stopped answering
-    /// pings since. A box is a window of its program's, or one they own from another client, with
-    /// no task button that was not up before the close went out; a hung box from another client
-    /// still counts as an answer. One whose box went with every window it showed beside it still
-    /// up, and no other box within [`SETTLE`], was answered Cancel and is no longer waited on; one
-    /// that closed a window too is ending, and is waited on afresh.
+    /// Drops what is done ([`waits_on`]) and offers End Now as docs/programs.md's End Task says:
+    /// a box is a window of the program's, or one they own, not up before the close went out.
     fn check_ending(&mut self) {
         for (mark, before) in self.marks.1.try_iter() {
             for e in self.ending.iter_mut().filter(|e| e.mark == mark) {
-                e.before.clone_from(&before);
+                e.before = Some(before.clone());
             }
         }
         let (starts, snap, entries) = (&self.starts, &self.snap, &self.entries);
@@ -1331,53 +1353,69 @@ impl TaskMgr {
             .withdraw(|a| a.target().is_some_and(|t| !waits(&t)));
         let now = Instant::now();
         let mut cancelled = Vec::new();
-        let mut settle = false;
-        let taken = self.taken;
-        for e in (self.ending.iter_mut()).filter(|e| !e.asked && e.taken < taken) {
+        // The longest wait an ending asked a sample after.
+        let mut look = None;
+        let listed = snap.listed;
+        let asked_since = |t: Instant| listed.is_some_and(|l| l >= t);
+        for e in self.ending.iter_mut().filter(|e| !e.asked) {
             let (own, owned) = windows_of(snap, entries, &e.target);
             let hung = (own.iter())
                 .any(|w| (self.hung.iter()).any(|(a, p)| *a == w.app_id && *p == w.pid));
-            let shows = [own, owned].concat();
-            let before = e.before.as_deref();
-            let boxes: Vec<u64> = (shows.iter())
-                .filter(|w| !w.button && before.is_none_or(|b| !b.contains(&w.id)))
-                .map(|w| w.id)
-                .collect();
-            if !boxes.is_empty() {
-                if !e.answered {
+            let list = listed.filter(|&l| snap.windows.is_some() && l >= e.began);
+            if let (Some(l), Some(before)) = (list, &e.before) {
+                let shows = [own, owned].concat();
+                let boxes: Vec<u64> = (shows.iter())
+                    .filter(|w| !before.ids().contains(&w.id))
+                    .map(|w| w.id)
+                    .collect();
+                if !boxes.is_empty() {
                     e.shown = (shows.iter())
                         .map(|w| w.id)
                         .filter(|id| !boxes.contains(id))
                         .collect();
-                }
-                e.settling = None;
-            } else if e.answered && snap.windows.is_some() {
-                if (e.shown.iter()).all(|id| shows.iter().any(|w| w.id == *id)) {
-                    match e.settling {
-                        Some(at) if now.duration_since(at) >= SETTLE => {
-                            cancelled.push(e.target.clone());
+                    e.settling = None;
+                } else if e.answered {
+                    if (e.shown.iter()).all(|id| shows.iter().any(|w| w.id == *id)) {
+                        match e.settling {
+                            Some(at) if l >= at + SETTLE => cancelled.push(e.target.clone()),
+                            Some(_) => look = look.max(e.look_again(now, LOOK_AGAIN)),
+                            None => {
+                                e.settling = Some(l);
+                                look = look.max(e.look_again(now, SETTLE));
+                            }
                         }
-                        Some(_) => {}
-                        None => {
-                            e.settling = Some(now);
-                            settle = true;
-                        }
+                        continue;
                     }
-                    continue;
+                    e.answered = false;
+                    e.settling = None;
+                    e.since = now;
+                    e.look_again = None;
+                    look = look.max(e.look_again(now, END_WAIT));
                 }
-                e.answered = false;
-                e.settling = None;
-                e.since = now;
+                e.answered |= !boxes.is_empty();
             }
-            e.answered |= !boxes.is_empty();
-            if now.duration_since(e.since) >= END_WAIT && (hung || !e.answered) {
+            let due = now.duration_since(e.since) >= END_WAIT;
+            // With no list asked after the wait (none, or late past LIST_LATE), "no box" is
+            // decided only where the compositor could not list the windows before the close.
+            let fresh = snap.windows.is_some() && asked_since(e.since + END_WAIT);
+            let late =
+                snap.windows.is_none() || now.duration_since(e.since) >= END_WAIT + LIST_LATE;
+            let unanswered = !e.answered
+                && match &e.before {
+                    None => false,
+                    Some(_) if fresh => true,
+                    Some(b) => late && matches!(b, Before::Sampled(_)),
+                };
+            if (due && hung) || (due && unanswered) {
                 e.asked = true;
                 self.asks
                     .ask(end_now_box(&e.name, true), Ask::EndNow(e.target.clone()));
+            } else if due && !e.answered {
+                look = look.max(e.look_again(now, LOOK_AGAIN));
             }
         }
-        if let (true, Some(w)) = (settle, &self.worker) {
-            worker::sample_after(w.tx.clone(), SETTLE);
+        if let (Some(after), Some(w)) = (look, &self.worker) {
+            worker::sample_after(w.tx.clone(), after);
         }
         self.ending.retain(|e| !cancelled.contains(&e.target));
     }
@@ -1484,8 +1522,10 @@ impl TaskMgr {
         let mark = self.next_mark;
         self.next_mark += 1;
         let tx = self.marks.0.clone();
+        let sampled: Vec<u64> = (self.snap.windows.iter().flatten()).map(|w| w.id).collect();
         (self.mapped_windows)(Box::new(move |ids| {
-            let _ = tx.send((mark, ids));
+            let before = ids.map_or(Before::Sampled(sampled), Before::Read);
+            let _ = tx.send((mark, before));
         }));
         mark
     }
@@ -1510,10 +1550,11 @@ impl TaskMgr {
                 asked: false,
                 mark,
                 before: None,
-                taken: self.taken,
+                began: Instant::now(),
                 shown: Vec::new(),
                 answered: false,
                 settling: None,
+                look_again: None,
             },
         };
         self.ending.push(Ending {
