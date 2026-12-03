@@ -6,6 +6,7 @@ use super::{
 };
 use crate::progress::Decision;
 use crate::replace::{Replacing, Seen};
+use crate::trash::Placed;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -530,9 +531,8 @@ fn make_part(dir: &Path, make: impl Fn(&Path) -> io::Result<()>) -> io::Result<P
 /// `make` by [`crate::trash::name_taken`], whose failure leaves it to the rename). A failure
 /// removes the part and nothing else, so what another job put at `to` meanwhile stays.
 ///
-/// `stop` set before the rename removes the part; set while the rename was out (a drive that
-/// stopped answering, after which the job reported that nothing landed) removes what it landed,
-/// through folders opened without following links. Either fails with `Interrupted`.
+/// `stop` set before the rename removes the part; set while it was out, what landed goes only while
+/// `to` still holds it ([`Placed`]), else it stays and the job reports it landed after all.
 pub(crate) fn land_part(
     to: &Path,
     make: impl Fn(&Path) -> io::Result<()>,
@@ -546,9 +546,11 @@ pub(crate) fn land_part(
         ));
     }
     let part = make_part(to.parent().unwrap_or(Path::new(".")), make)?;
+    let mut placed = None;
     ready(&part)
         .and_then(|()| go_on(stop))
         .and_then(|()| {
+            placed = Placed::of_in_folder(&part);
             #[cfg(test)]
             crate::testfs::dead::stall(to);
             crate::trash::rename_free(&part, to)
@@ -556,14 +558,27 @@ pub(crate) fn land_part(
         .inspect_err(|_| {
             let _ = super::remove_tree(&part);
         })?;
-    go_on(stop).inspect_err(|_| {
-        if let Err(e) = super::erase::erase_tree(to, None) {
+    let Err(stopped) = go_on(stop) else {
+        return Ok(());
+    };
+    if !placed.is_some_and(|p| p.at(to)) {
+        log::warn!(
+            "reprisefs: {} landed after its job stopped, and that name holds another entry since",
+            to.display()
+        );
+        return Ok(());
+    }
+    // An entry another writer puts at or inside `to` from the check until the erase goes with it.
+    match super::erase::erase_tree(to, None) {
+        Ok(()) => Err(stopped),
+        Err(e) => {
             log::warn!(
                 "reprisefs: {} landed after its job stopped and stays: {e}",
                 to.display()
             );
+            Ok(())
         }
-    })
+    }
 }
 
 /// The cancelled copy's error.

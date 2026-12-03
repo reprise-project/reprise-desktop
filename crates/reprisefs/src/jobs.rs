@@ -1465,6 +1465,95 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_copy_whose_landing_another_writer_added_to_after_the_give_up_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        std::fs::create_dir_all(src.join("Photos")).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(src.join("Photos/a.jpg"), "jpeg").unwrap();
+        let at = dest.join("Photos");
+        let mut job = gave_up_at_then(
+            vec![item(src.join("Photos"), DropOp::Copy)],
+            &dest,
+            "rename",
+            &at,
+            || {
+                crate::testfs::dead::reached_soon("rename", &at);
+                std::fs::write(at.join("theirs.jpg"), "theirs").unwrap();
+            },
+        );
+        let late = job.late();
+        assert!(
+            matches!(late.as_slice(), [PutEvent::Landed { index: 0, landed, .. }] if landed == "Photos"),
+            "{late:?}"
+        );
+        assert_eq!(names(&at), ["a.jpg", "theirs.jpg"], "their file stays");
+    }
+
+    #[test]
+    fn a_put_whose_name_another_writer_took_after_the_give_up_leaves_theirs_and_lands_late() {
+        for op in [DropOp::Copy, DropOp::Move] {
+            let t = tempfile::tempdir().unwrap();
+            let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::create_dir_all(&dest).unwrap();
+            std::fs::write(src.join("x.txt"), "ours").unwrap();
+            let at = dest.join("x.txt");
+            let mut job = gave_up_at_then(
+                vec![item(src.join("x.txt"), op)],
+                &dest,
+                "rename",
+                &at,
+                || {
+                    let theirs = dest.join("theirs.tmp");
+                    std::fs::write(&theirs, "theirs").unwrap();
+                    std::fs::rename(&theirs, &at).unwrap();
+                },
+            );
+            let late = job.late();
+            assert!(
+                matches!(late.as_slice(), [PutEvent::Landed { index: 0, landed, .. }] if landed == "x.txt"),
+                "{op:?}: {late:?}"
+            );
+            assert_eq!(std::fs::read_to_string(&at).unwrap(), "theirs", "{op:?}");
+            let left: &[&str] = if op == DropOp::Copy { &["x.txt"] } else { &[] };
+            assert_eq!(
+                names(&src),
+                left,
+                "{op:?}: their file is not taken into the source"
+            );
+        }
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_removed_after_the_give_up_lands_late() {
+        use std::os::unix::fs::PermissionsExt;
+        if !crate::testfs::modes_bind() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(src.join("x.txt"), "x").unwrap();
+        let mode = |m| std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(m)).unwrap();
+        let mut job = gave_up_at_then(
+            vec![item(src.join("x.txt"), DropOp::Copy)],
+            &dest,
+            "rename",
+            &dest.join("x.txt"),
+            || mode(0o555),
+        );
+        mode(0o755);
+        let late = job.late();
+        assert!(
+            matches!(late.as_slice(), [PutEvent::Landed { index: 0, landed, .. }] if landed == "x.txt"),
+            "{late:?}"
+        );
+        assert_eq!(std::fs::read_to_string(dest.join("x.txt")).unwrap(), "x");
+    }
+
+    #[test]
     fn an_item_that_landed_before_its_job_gave_up_is_reported_late_and_stays() {
         let t = tempfile::tempdir().unwrap();
         let (src, dest) = (t.path().join("src"), t.path().join("dest"));

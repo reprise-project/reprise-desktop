@@ -225,6 +225,24 @@ pub(crate) mod testfs {
             }
         }
 
+        /// [`reached`], panicking after 10 s: a call that never comes there fails the test.
+        pub fn reached_soon(step: &'static str, path: &Path) {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let mut reached = REACHED.lock().unwrap();
+            while !reached
+                .iter()
+                .any(|(s, p)| (*s, p.as_path()) == (step, path))
+            {
+                let left = until.saturating_duration_since(std::time::Instant::now());
+                assert!(
+                    !left.is_zero(),
+                    "nothing reached {step} on {}",
+                    path.display()
+                );
+                reached = ARRIVED.wait_timeout(reached, left).unwrap().0;
+            }
+        }
+
         fn reaches(path: &Path, dead: &[PathBuf]) -> bool {
             !dead.is_empty()
                 && path.ancestors().any(|at| {

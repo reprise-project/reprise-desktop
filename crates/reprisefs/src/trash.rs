@@ -995,8 +995,9 @@ fn create_dir(dir: &Path) -> io::Result<()> {
 }
 
 fn move_path(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<LeftOut> {
+    let placed = Placed::of(from);
     match std::fs::rename(from, to) {
-        Ok(()) => unless_stopped(from, to, Some(stop)),
+        Ok(()) => unless_stopped(from, to, Some(stop), placed),
         Err(e) if e.raw_os_error() == Some(libc::EXDEV) => copy_then_remove(from, to, stop),
         Err(e) => Err(e),
     }
@@ -1110,6 +1111,7 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<Le
     if let Some(stop) = copy {
         crate::ops::go_on(stop)?;
     }
+    let placed = copy.and_then(|_| Placed::of(from));
     if same_file_other_case(from, to) {
         return rename_case(from, to).map(|()| LeftOut::default());
     }
@@ -1125,7 +1127,7 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<Le
             return Err(taken());
         }
         if let Some(renamed) = gadget_rename(&old, &new) {
-            return renamed.and_then(|()| unless_stopped(from, to, copy));
+            return renamed.and_then(|()| unless_stopped(from, to, copy, placed));
         }
     }
     let (Ok(from_c), Ok(to_c)) = (
@@ -1151,7 +1153,7 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<Le
     if rc == 0 {
         #[cfg(test)]
         crate::testfs::dead::at("rename", to);
-        return unless_stopped(from, to, copy);
+        return unless_stopped(from, to, copy, placed);
     }
     let e = io::Error::last_os_error();
     match e.raw_os_error() {
@@ -1176,7 +1178,7 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<Le
                             .inspect_err(|_| {
                                 let _ = std::fs::remove_file(to);
                             })
-                            .and_then(|()| unless_stopped(from, to, copy));
+                            .and_then(|()| unless_stopped(from, to, copy, placed));
                     }
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(taken()),
                     Err(_) => {}
@@ -1194,13 +1196,26 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<Le
     }
 }
 
-/// A rename of `from` to `to` that returned with `stop` set: the job gave up on it as not
-/// responding and said nothing moved, so it goes back, failing `Interrupted`. One that cannot go
-/// back stays moved, and the job reports it landed after all.
-fn unless_stopped(from: &Path, to: &Path, stop: Option<&AtomicBool>) -> io::Result<LeftOut> {
+/// A rename of `from` to `to` that returned with `stop` set goes back while `to` still holds what
+/// it `placed`, failing `Interrupted`; otherwise it stays, and the job reports it landed after all.
+fn unless_stopped(
+    from: &Path,
+    to: &Path,
+    stop: Option<&AtomicBool>,
+    placed: Option<Placed>,
+) -> io::Result<LeftOut> {
     let Some(Err(stopped)) = stop.map(crate::ops::go_on) else {
         return Ok(LeftOut::default());
     };
+    if !placed.is_some_and(|p| p.at(to)) {
+        log::warn!(
+            "reprisefs: {} moved to {} after its job stopped, and that name holds another entry since",
+            from.display(),
+            to.display()
+        );
+        return Ok(LeftOut::default());
+    }
+    // A save at `to` from the check until this rename returns moves back with it.
     match rename_free(to, from) {
         Ok(()) => Err(stopped),
         Err(e) => {
@@ -1278,6 +1293,59 @@ fn landed(from: &Path, to: &Path) -> bool {
         _ => None,
     };
     listed(to) == Some(true) && listed(from) == Some(false)
+}
+
+/// What a rename put at a name, to tell it from another writer's save there since. sshfs keeps the
+/// inode of a name saved over, so a file's size and time count; gvfs gives an entry renamed on a
+/// phone a new inode, so there only kind and size do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Placed {
+    id: Option<(u64, u64)>,
+    kind: u32,
+    size: Option<u64>,
+    mtime: Option<(i64, i64)>,
+    folder_time: bool,
+}
+
+impl Placed {
+    /// The entry at `path`, a link taken as a link; None when the name is free.
+    pub(crate) fn of(path: &Path) -> Option<Placed> {
+        Placed::read(path, false)
+    }
+
+    /// [`Placed::of`] that also keeps a folder's modification time, which an entry another client
+    /// adds inside changes. For an entry renamed within its folder.
+    pub(crate) fn of_in_folder(path: &Path) -> Option<Placed> {
+        Placed::read(path, true)
+    }
+
+    fn read(path: &Path, folder_time: bool) -> Option<Placed> {
+        let m = std::fs::symlink_metadata(path).ok()?;
+        Some(Placed::from(
+            &m,
+            on_gadget(path, path).is_some(),
+            folder_time,
+        ))
+    }
+
+    fn from(m: &std::fs::Metadata, gadget: bool, folder_time: bool) -> Placed {
+        use std::os::unix::fs::MetadataExt;
+        let file = !m.is_dir();
+        let timed = if file { !gadget } else { folder_time };
+        Placed {
+            id: (!gadget).then(|| (m.dev(), m.ino())),
+            kind: m.mode() & libc::S_IFMT,
+            size: file.then(|| m.size()),
+            mtime: timed.then(|| (m.mtime(), m.mtime_nsec())),
+            folder_time,
+        }
+    }
+
+    /// Whether `path` still holds it.
+    pub(crate) fn at(self, path: &Path) -> bool {
+        std::fs::symlink_metadata(path)
+            .is_ok_and(|m| Placed::from(&m, self.id.is_none(), self.folder_time) == self)
+    }
 }
 
 /// Whether something holds `path`'s name: in a phone's or camera's folder by the folder's listing
