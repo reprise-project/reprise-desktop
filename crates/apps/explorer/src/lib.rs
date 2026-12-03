@@ -1360,20 +1360,24 @@ impl Explorer {
         }
     }
 
-    /// The unmounted volume whose device `place` is, or the phone or camera not mounted whose
-    /// address it is: what such a drive's Folders node stands for.
+    /// The unmounted volume whose device `place` is, or the phone or camera not mounted that
+    /// `place` is: what such a drive's Folders node stands for.
     pub(crate) fn unmounted_at(&self, place: &Place) -> Option<Unmounted> {
-        let Place::Folder(dir) = place else {
-            return None;
-        };
-        if let Some(v) =
-            (self.volumes.unmounted().into_iter()).find(|v| Path::new(&v.device) == dir)
-        {
-            return Some(Unmounted::Volume(Box::new(v.clone())));
+        match place {
+            Place::Folder(dir) => (self.volumes.unmounted().into_iter())
+                .find(|v| Path::new(&v.device) == dir)
+                .map(|v| Unmounted::Volume(Box::new(v.clone()))),
+            Place::Device { uri, .. } => (self.device(uri))
+                .filter(|d| d.mount.is_none())
+                .map(Unmounted::Device),
+            _ => None,
         }
+    }
+
+    /// The phone or camera at gio address `uri`, mounted or not.
+    fn device(&self, uri: &str) -> Option<reprisefs::portable::Device> {
         (reprisefs::portable::with_mounts(&self.portable, &self.shares.shares).into_iter())
-            .find(|d| d.mount.is_none() && Path::new(&d.uri) == dir)
-            .map(Unmounted::Device)
+            .find(|d| d.uri == uri)
     }
 
     /// Go somewhere new, recorded in the history. Going where we already are
@@ -1385,6 +1389,16 @@ impl Explorer {
             Some(Unmounted::Volume(v)) => return self.mount_and_open(*v, ctx),
             Some(Unmounted::Device(d)) => return self.mount_device_and_open(d, ctx),
             None => {}
+        }
+        if let Place::Device { uri, .. } = &place {
+            // Mounted since its node was listed, or unplugged: then its node goes.
+            return match self.device(uri).and_then(|d| d.mount) {
+                Some(at) => self.go(Place::Folder(at), ctx),
+                None => {
+                    self.refill_tree_node(&Place::Computer, ctx);
+                    Reply::redraw()
+                }
+            };
         }
         if place == self.place {
             // Going where the window already is drops another place still being read.

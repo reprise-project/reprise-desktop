@@ -30,6 +30,12 @@ pub enum Place {
     /// by [`reprisefs::archive`]. Its items' paths are the archive's path joined with theirs, so
     /// a file operation a guard misses fails on the archive, a file, as a folder.
     Archive(PathBuf, PathBuf),
+    /// A phone or camera not mounted, by its gio address and the name Computer lists it under: its
+    /// Folders node, which mounts on opening. It has no folder until then.
+    Device {
+        uri: String,
+        name: String,
+    },
 }
 
 fn home() -> Option<PathBuf> {
@@ -124,7 +130,7 @@ impl Place {
             Place::Documents => documents(),
             Place::Home => home(),
             Place::RecycleBin => reprisefs::places::trash_dir(),
-            Place::Computer | Place::Network(_) | Place::Archive(..) => None,
+            Place::Computer | Place::Network(_) | Place::Archive(..) | Place::Device { .. } => None,
         }
     }
 
@@ -145,6 +151,7 @@ impl Place {
             Place::Archive(file, inner) => (inner.file_name().or(file.file_name()))
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default(),
+            Place::Device { name, .. } => name.clone(),
         }
     }
 
@@ -206,6 +213,7 @@ impl Place {
             Place::Network(_) => "network-server",
             Place::Archive(_, inner) if inner.as_os_str().is_empty() => "package-x-generic",
             Place::Archive(..) => "folder",
+            Place::Device { .. } => "phone",
         }
     }
 
@@ -216,7 +224,11 @@ impl Place {
             Place::Computer => Some(ShellPlace::Computer),
             Place::Home => Some(ShellPlace::Home),
             Place::RecycleBin => Some(ShellPlace::RecycleBin),
-            Place::Folder(_) | Place::Desktop | Place::Network(_) | Place::Archive(..) => None,
+            Place::Folder(_)
+            | Place::Desktop
+            | Place::Network(_)
+            | Place::Archive(..)
+            | Place::Device { .. } => None,
         }
     }
 
@@ -234,6 +246,7 @@ impl Place {
                 Some(up) => Some(Place::Archive(file.clone(), up.to_path_buf())),
                 None => file.parent().map(Place::from_path),
             },
+            Place::Device { .. } => Some(Place::Computer),
             Place::Documents
             | Place::Home
             | Place::Computer
@@ -250,7 +263,11 @@ impl Place {
     pub fn read_only(&self) -> bool {
         matches!(
             self,
-            Place::Computer | Place::RecycleBin | Place::Network(_) | Place::Archive(..)
+            Place::Computer
+                | Place::RecycleBin
+                | Place::Network(_)
+                | Place::Archive(..)
+                | Place::Device { .. }
         )
     }
 
@@ -480,14 +497,19 @@ pub fn tree_subfolders(
 
 /// Computer's children in the Folders tree: the rows Computer's view lists, with its names and the
 /// drive kind whose icon each wears. Home is its drive-less row. An unmounted volume's node is its
-/// device and a phone or camera not mounted its address, each of which mounts on opening.
+/// device and a phone or camera not mounted its [`Place::Device`], each of which mounts on opening.
 pub fn computer_tree_children(listed: &Listed) -> Vec<(String, Place, Option<DriveKind>)> {
     (listed.items.iter())
         .filter(|it| it.path.is_absolute() || matches!(it.drive, Some(DriveKind::Portable(_))))
         .map(|it| {
-            let place = it
-                .drive
-                .map_or(Place::Home, |_| Place::Folder(it.path.clone()));
+            let place = match (it.drive, it.path.is_absolute()) {
+                (None, _) => Place::Home,
+                (Some(_), true) => Place::Folder(it.path.clone()),
+                (Some(_), false) => Place::Device {
+                    uri: it.path.to_string_lossy().into_owned(),
+                    name: it.name.clone(),
+                },
+            };
             (it.name.clone(), place, it.drive)
         })
         .collect()
@@ -1897,8 +1919,12 @@ mod tests {
             computer_tree_children(&listed)
                 .iter()
                 .any(|(n, p, _)| n == "Pixel 7"
-                    && *p == Place::Folder(PathBuf::from("mtp://Google_Pixel_7_2A0F/"))),
-            "the tree's node stands at the address"
+                    && *p
+                        == Place::Device {
+                            uri: "mtp://Google_Pixel_7_2A0F/".into(),
+                            name: "Pixel 7".into()
+                        }),
+            "the tree's node is the device at its address"
         );
     }
 
