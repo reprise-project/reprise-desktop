@@ -360,6 +360,69 @@ fn a_last_folder_that_does_not_answer_opens_on_home() {
     assert!(h.last_probe.is_none(), "an open takes the check's answer");
 }
 
+/// The memory file sits on a mount that stopped answering: the dialog opens at once on its last
+/// read, and once the file answers again a store and the next open go through it in order.
+#[test]
+fn a_memory_file_that_does_not_answer_keeps_the_last_read() {
+    use std::time::Duration;
+    let t = tempfile::tempdir().unwrap();
+    let file = t.path().join("filedialog.toml");
+    let (docs, own) = (t.path().join("docs"), t.path().join("own"));
+    std::fs::create_dir_all(&docs).unwrap();
+    std::fs::create_dir_all(&own).unwrap();
+    let u = Theme::default().text;
+    let mut h = host_of(&file, "test.app");
+    let own_worker = Box::new(reprisexdg::worker::Worker::new("test"));
+    h.home_files = Some(Box::leak(own_worker));
+    std::fs::write(&file, "[\"test.app\"]\nview = \"list\"\n").unwrap();
+    let list = h.open_last(at(&own), open_fields(), u).remembered();
+    assert_eq!(list.mode, Mode::List);
+
+    // A FIFO blocks its reader as a file on a stopped network mount does; an earlier open's read
+    // went out to it and never came back.
+    std::fs::remove_file(&file).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&file).status();
+    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    let fifo = file.clone();
+    let out = h
+        .home_files()
+        .send(move || repriseconf::filedialog::load_from(&fifo));
+    assert_eq!(out.wait(Duration::ZERO), None);
+    let (opened, ended) = std::sync::mpsc::channel::<()>();
+    let fifo = file.clone();
+    std::thread::spawn(move || {
+        if ended.recv_timeout(Duration::from_secs(10)).is_err() {
+            std::fs::write(&fifo, "").ok();
+        }
+    });
+    let start = std::time::Instant::now();
+    let dlg = h.open_last(at(&own), open_fields(), u);
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "the open waited on the memory file"
+    );
+    assert_eq!(dlg.remembered(), list, "the last read");
+    assert_eq!(shown(&h), own);
+    opened.send(()).unwrap();
+
+    std::fs::write(&file, "").unwrap();
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    while h.home_files().stuck() {
+        assert!(std::time::Instant::now() < until, "the read never finished");
+        std::thread::yield_now();
+    }
+    std::fs::remove_file(&file).unwrap();
+    h.keep_folder(&docs);
+    h.open_last(at(&own), open_fields(), u);
+    assert_eq!(shown(&h), docs, "the store landed before the read");
+}
+
+#[test]
+fn every_host_shares_one_worker_for_the_files_under_home() {
+    let (a, b) = (Host::default(), Host::default());
+    assert!(std::ptr::eq(a.home_files(), b.home_files()));
+}
+
 #[test]
 fn an_open_with_no_last_folder_looks_up_its_own_fallback() {
     let t = tempfile::tempdir().unwrap();

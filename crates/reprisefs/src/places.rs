@@ -73,23 +73,44 @@ pub fn user_dirs_file() -> PathBuf {
 
 /// `XDG_<key>_DIR` from `$XDG_CONFIG_HOME/user-dirs.dirs`, else `$HOME/<fallback>`; `None` without a home.
 pub fn user_dir(key: &str, fallback: &str) -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    let user_dirs = user_dirs_file();
-    match std::fs::read_to_string(&user_dirs) {
-        Ok(text) => {
-            if let Some(p) = parse_user_dir(&text, &home, key) {
-                return Some(p);
-            }
-            log::debug!(
-                "{}: no absolute XDG_{key}_DIR, falling back to ~/{fallback}",
-                user_dirs.display()
-            );
-        }
-        Err(e) => {
-            log::debug!("{}: {e}, falling back to ~/{fallback}", user_dirs.display());
+    UserDirs::read().dir(key, fallback)
+}
+
+/// `user-dirs.dirs` as read once, so a host can read it off its loop ([`UserDirs::read`]) and
+/// look its folders up on it. The default is the file not read: every folder at its fallback
+/// under home.
+#[derive(Clone, Debug)]
+pub struct UserDirs {
+    home: Option<PathBuf>,
+    text: String,
+}
+
+impl UserDirs {
+    pub fn read() -> UserDirs {
+        let file = user_dirs_file();
+        let text = std::fs::read_to_string(&file)
+            .inspect_err(|e| log::debug!("{}: {e}", file.display()))
+            .unwrap_or_default();
+        UserDirs {
+            text,
+            ..UserDirs::default()
         }
     }
-    Some(home.join(fallback))
+
+    /// [`user_dir`] in this read.
+    pub fn dir(&self, key: &str, fallback: &str) -> Option<PathBuf> {
+        let home = self.home.as_ref()?;
+        Some(parse_user_dir(&self.text, home, key).unwrap_or_else(|| home.join(fallback)))
+    }
+}
+
+impl Default for UserDirs {
+    fn default() -> UserDirs {
+        UserDirs {
+            home: std::env::var_os("HOME").map(PathBuf::from),
+            text: String::new(),
+        }
+    }
 }
 
 /// Where a program's file dialog opens with no folder of its own to start in: [`user_dir`]
@@ -314,12 +335,17 @@ pub const DIALOG_PLACE_ICONS: [&str; 6] = [
 /// Browse. Without `recent` (`[privacy] recent_files = false`) the Recent
 /// Items tile is greyed.
 pub fn dialog_places(recent: bool) -> Vec<DialogPlace> {
+    dialog_places_in(recent, &UserDirs::read())
+}
+
+/// [`dialog_places`] with the user folders `dirs` names.
+pub fn dialog_places_in(recent: bool, dirs: &UserDirs) -> Vec<DialogPlace> {
     let tiles = [
         (recent_label(), recent.then(|| PathBuf::from(RECENT))),
         (home_label(), std::env::var_os("HOME").map(PathBuf::from)),
-        (tr!("places-desktop"), user_dir("DESKTOP", "Desktop")),
-        (tr!("places-documents"), user_dir("DOCUMENTS", "Documents")),
-        (tr!("places-downloads"), user_dir("DOWNLOAD", "Downloads")),
+        (tr!("places-desktop"), dirs.dir("DESKTOP", "Desktop")),
+        (tr!("places-documents"), dirs.dir("DOCUMENTS", "Documents")),
+        (tr!("places-downloads"), dirs.dir("DOWNLOAD", "Downloads")),
         (computer_label(), Some(PathBuf::from("/"))),
     ];
     (tiles.into_iter().zip(DIALOG_PLACE_ICONS))
@@ -332,9 +358,13 @@ pub fn dialog_places(recent: bool) -> Vec<DialogPlace> {
         .collect()
 }
 
-/// [`dialog_places`] and then a tile for each of `pins`, greyed where its folder is not there.
-pub fn dialog_places_with(recent: bool, pins: &[crate::pins::Pin]) -> Vec<DialogPlace> {
-    let mut places = dialog_places(recent);
+/// [`dialog_places_in`] and then a tile for each of `pins`, greyed where its folder is not there.
+pub fn dialog_places_with(
+    recent: bool,
+    dirs: &UserDirs,
+    pins: &[crate::pins::Pin],
+) -> Vec<DialogPlace> {
+    let mut places = dialog_places_in(recent, dirs);
     places.extend(pins.iter().map(|p| DialogPlace {
         label: p.label.clone(),
         icon: "folder",

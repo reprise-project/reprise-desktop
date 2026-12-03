@@ -5740,6 +5740,7 @@ dependencies = [
  "repriseconfine",
  "reprisefs",
  "reprisekit",
+ "reprisexdg",
  "smithay-client-toolkit",
  "subsetter",
  "tempfile",
