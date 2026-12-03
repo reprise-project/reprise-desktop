@@ -379,9 +379,15 @@ impl State {
 
     /// Whether `w` has a task button on its desktop: mapped, not owned by another, and not a
     /// message box or help dialog unless minimized or its program shows no other task button,
-    /// so a program whose only windows are boxes or sheets can still be brought up.
+    /// so a program whose only windows are boxes or sheets can still be brought up. The box of a
+    /// desktop delete job (Confirm File Delete for a drop on the Recycle Bin) asks for the desktop
+    /// and gets none; the job's progress window keeps its button.
     pub fn has_task_button(&self, w: &crate::window::Window) -> bool {
         use smithay::reexports::wayland_server::Resource;
+        let lone_box = w.dialog_tag == crate::window::DialogTag::Fixed;
+        if !w.minimized && lone_box && self.delete_job_window(w.id) {
+            return false;
+        }
         let listed = |x: &crate::window::Window| {
             x.mapped && !x.is_owned() && (x.minimized || !x.skips_taskbar())
         };

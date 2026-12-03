@@ -1352,6 +1352,9 @@ impl State {
             return;
         };
         log::debug!("drag ended");
+        if dropped {
+            crate::tooltip::dropped(self);
+        }
         let own_drop = dropped && d.source.learnt().reprise;
         if dropped && !own_drop {
             let client = d.focus.as_ref().and_then(|f| f.client());

@@ -150,6 +150,19 @@ impl State {
         self.file_job(What::Delete, args, Vec::new(), Vec::new());
     }
 
+    /// Whether window `w` is one of a desktop delete or Empty Recycle Bin job, which asks and
+    /// works for the desktop.
+    pub(crate) fn delete_job_window(&self, w: crate::window::WindowId) -> bool {
+        let mut jobs = (self.filejobs.running())
+            .filter(|j| matches!(j.what, What::Delete | What::Empty))
+            .peekable();
+        if jobs.peek().is_none() {
+            return false;
+        }
+        let pid = self.client_pid(w);
+        jobs.any(|j| Some(j.pid as i32) == pid)
+    }
+
     /// Empty Recycle Bin in Explorer, which asks first. While one runs, its window comes to the
     /// front instead.
     pub fn empty_bin(&mut self) {
@@ -396,6 +409,42 @@ fn selected_names(view: &crate::desktopview::DesktopView) -> BTreeSet<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_desktop_delete_asks_without_a_task_button_and_its_progress_window_has_one() {
+        crate::spawn::record();
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state
+            .delete_files(vec![PathBuf::from("/tmp/a.txt")], false);
+        let mut sleeper = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("sleep");
+        crate::spawn::adopt(sleeper.id() as libc::pid_t, "sleep");
+        h.state.filejobs.jobs[0].pid = sleeper.id();
+        let mut c = h.connect_as(sleeper.id() as i32);
+        let button = |h: &crate::harness::Harness, id| {
+            (h.state.win(id)).is_some_and(|w| h.state.has_task_button(w))
+        };
+
+        let confirm = h.map_dialog(&mut c, "reprise-explorer", None, "fixed-dialog", (300, 120));
+        assert!(
+            !button(&h, confirm.id),
+            "Confirm File Delete asks for the desktop"
+        );
+        c.destroy(confirm);
+        h.roundtrip(&mut c);
+        let progress = h.map_dialog(&mut c, "reprise-explorer", None, "prompt", (400, 160));
+        assert!(
+            button(&h, progress.id),
+            "the progress window keeps its button"
+        );
+
+        let _ = sleeper.kill();
+        let _ = sleeper.wait();
+        crate::spawn::reap_children();
+    }
 
     #[test]
     fn a_put_predicts_the_name_explorer_lands_the_icon_under() {
