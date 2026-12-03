@@ -6,6 +6,22 @@ use std::path::{Path, PathBuf};
 
 use crate::apps::{desktop_entry_kv, escape_value, exec_argv, split_list, strip_field_codes};
 
+/// The app ids Reprise's own windowless helpers run under: the tray applets and the password and
+/// network agents it starts at login. Ending one would take its tray icon or prompts away, so Task
+/// Manager's End Task spares them and the compositor starts one again that ended unasked.
+pub const HELPERS: [&str; 10] = [
+    "reprise-bluetooth",
+    "reprise-drives",
+    "reprise-netagent",
+    "reprise-network",
+    "reprise-phone",
+    "reprise-polkit",
+    "reprise-power",
+    "reprise-printers",
+    "reprise-sound",
+    "reprise-updates",
+];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub id: String,
@@ -336,6 +352,20 @@ fn set_key(text: &str, key: &str, value: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_helpers_are_the_login_entries_without_a_window_of_their_own() {
+        const OPEN_WINDOWS: [&str; 2] = ["reprise-notes", "reprise-welcome"];
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/autostart");
+        let mut ids: Vec<String> = (std::fs::read_dir(dir).unwrap())
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter_map(|n| crate::apps::DesktopId::from_file_name(&n))
+            .map(|d| d.stem().to_string())
+            .filter(|id| !OPEN_WINDOWS.contains(&id.as_str()))
+            .collect();
+        ids.sort();
+        assert_eq!(ids, HELPERS);
+    }
 
     fn write(dir: &Path, name: &str, text: &str) {
         std::fs::create_dir_all(dir).unwrap();

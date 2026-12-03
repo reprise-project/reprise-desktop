@@ -1,9 +1,20 @@
 //! XDG autostart at login: `reprisefs::autostart::scan` finds the entries; this
 //! spawns the ones that apply to this desktop.
+//!
+//! A helper (`reprisefs::autostart::HELPERS`) it started that ends unasked (killed, crashed or
+//! failed) is started again from its entry [`RESTART_DELAY`] later, so End Now in Task Manager
+//! costs no tray icon or password prompt for the rest of the session. The helper is the
+//! compositor's own child (`systemd-run --scope` execs it in place), so its reap is its scope's
+//! end. A helper that exits with status 0 quit on its own (its Exit item) and stays gone, as does
+//! one whose restart falls in the session's end. One that ends more than [`RESTARTS`] times
+//! within [`RESTART_WINDOW`] stays gone with one log line.
 
 use crate::compositor::State;
+use crate::spawn::Ended;
 use reprisefs::autostart::Entry;
-use std::time::Duration;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 /// Autostart entries for what Reprise does itself: geoclue's demo agent
 /// would take the agent's place from the compositor (`location`), and
@@ -48,21 +59,136 @@ pub fn start(state: &mut State, session_begun: std::thread::JoinHandle<()>, afte
     let desktops = reprisefs::autostart::desktop_names(Some(&state.env.desktop));
     let terminal = state.config.terminal.clone();
     let env = state.env.clone();
+    state.helpers.starting = Some(Vec::new());
     state.spawn_job(move || {
         let _ = session_begun.join();
         let run = find(&desktops);
         let session = reprisefs::scope::launch_session();
         let session = session.as_deref();
+        let mut started = Vec::new();
         launch_left(
             &run,
             after_crash,
             session,
             running_scopes,
             DYING_GRACE,
-            |e| launch(e, &terminal, &env),
+            |e| started.extend(launch(e, &terminal, &env).map(|pid| (pid, e.clone()))),
         );
-        Box::new(move |state: &mut State| crate::session::restore(state, &run))
+        Box::new(move |state: &mut State| {
+            let early = state.helpers.started(started);
+            helpers_ended(state, &early);
+            crate::session::restore(state, &run)
+        })
     });
+}
+
+/// How many times a helper is started again within [`RESTART_WINDOW`] before it is left gone.
+const RESTARTS: usize = 3;
+const RESTART_WINDOW: Duration = Duration::from_secs(60);
+/// How long after its end a helper starts again: an end that comes with the session's (a
+/// shutdown from outside reaps the helpers before the compositor reads its SIGTERM) is seen by
+/// then, and a killed applet's bus name is free again.
+const RESTART_DELAY: Duration = Duration::from_secs(1);
+/// The most ends kept while the login's start job runs.
+const EARLY_ENDS: usize = 64;
+
+/// The helpers autostart started, to start again when one ends unasked.
+#[derive(Debug, Default)]
+pub struct Helpers {
+    /// The running ones by pid.
+    running: Vec<(u32, Entry)>,
+    /// When each was started again, within the last [`RESTART_WINDOW`].
+    restarts: HashMap<String, Vec<Instant>>,
+    /// While the login's start job runs: the ends of children not watched yet, which may be
+    /// helpers it started.
+    starting: Option<Vec<Ended>>,
+}
+
+impl Helpers {
+    /// Watch `pid`, started from `e`, when `e` is one of Reprise's helpers.
+    pub fn watch(&mut self, pid: u32, e: Entry) {
+        if reprisefs::autostart::HELPERS.contains(&e.id.as_str()) {
+            self.running.push((pid, e));
+        }
+    }
+
+    /// Watch what the start job `started`; the ends that came before, to go through again.
+    fn started(&mut self, started: Vec<(u32, Entry)>) -> Vec<Ended> {
+        for (pid, e) in started {
+            self.watch(pid, e);
+        }
+        self.starting.take().unwrap_or_default()
+    }
+
+    /// The entry to start again for `ended`, when it is a watched helper that ended unasked
+    /// within the restart limit at `now`.
+    fn ended(&mut self, ended: Ended, now: Instant) -> Option<Entry> {
+        let Some(at) = self.running.iter().position(|(pid, _)| *pid == ended.pid) else {
+            if let Some(early) = &mut self.starting
+                && early.len() < EARLY_ENDS
+            {
+                early.push(ended);
+            }
+            return None;
+        };
+        let (_, e) = self.running.swap_remove(at);
+        if ended.clean {
+            log::info!("autostart: {} quit", e.id);
+            return None;
+        }
+        let times = self.restarts.entry(e.id.clone()).or_default();
+        times.retain(|t| now.duration_since(*t) < RESTART_WINDOW);
+        if times.len() >= RESTARTS {
+            log::warn!(
+                "autostart: {} ended {} times within {RESTART_WINDOW:?}; not starting it again",
+                e.id,
+                RESTARTS + 1
+            );
+            return None;
+        }
+        times.push(now);
+        Some(e)
+    }
+}
+
+/// Start again, [`RESTART_DELAY`] later, each watched helper among `ended` that ended unasked
+/// ([`Helpers`]).
+pub fn helpers_ended(state: &mut State, ended: &[Ended]) {
+    for &end in ended {
+        let Some(e) = state.helpers.ended(end, Instant::now()) else {
+            continue;
+        };
+        if session_ending() {
+            continue;
+        }
+        log::info!("autostart: {} ended unasked; starting it again", e.id);
+        let mut e = Some(e);
+        let timer = Timer::from_duration(RESTART_DELAY);
+        let armed = state.handle.insert_source(timer, move |_, _, state| {
+            if let Some(e) = e.take() {
+                restart(state, e);
+            }
+            TimeoutAction::Drop
+        });
+        if let Err(err) = armed {
+            log::warn!("autostart: no restart timer: {}", err.error);
+        }
+    }
+}
+
+fn restart(state: &mut State, e: Entry) {
+    if session_ending() {
+        log::info!("autostart: {} stays gone, the session ends", e.id);
+        return;
+    }
+    if let Some(pid) = launch(&e, &state.config.terminal, &state.env) {
+        state.helpers.watch(pid, e);
+    }
+}
+
+/// Log Off, Turn Off or Restart went past the point of no return, or a SIGTERM or SIGINT waits.
+fn session_ending() -> bool {
+    crate::crash::is_ending() || crate::spawn::end_signal_pending()
 }
 
 /// The entries to launch on `desktops`. Blocks on the user manager.
@@ -186,11 +312,18 @@ fn output_within(cmd: &mut std::process::Command, limit: Duration) -> Result<Vec
     }
 }
 
-fn launch(e: &Entry, terminal: &str, env: &crate::spawn::SessionEnv) {
+/// Start `e`; its pid, None when it did not start (logged).
+fn launch(e: &Entry, terminal: &str, env: &crate::spawn::SessionEnv) -> Option<u32> {
     log::info!("autostart: {}", e.id);
     let argv = e.argv(terminal);
     let app = reprisefs::apps::AppId::new(&e.id);
-    crate::spawn::spawn_argv_in(&argv, app.as_ref(), e.path.as_deref(), env, None);
+    match crate::spawn::try_spawn_argv_in(&argv, app.as_ref(), e.path.as_deref(), env, None) {
+        Ok(pid) => pid,
+        Err(err) => {
+            log::error!("autostart: {}: {err}", e.id);
+            None
+        }
+    }
 }
 
 #[cfg(test)]
@@ -355,6 +488,100 @@ mod tests {
             ["syncthing", "a"],
             "no scope, no second listing"
         );
+    }
+
+    fn helper(id: &str) -> Entry {
+        reprisefs::autostart::parse(id, "[Desktop Entry]\nExec=reprise-sound --tray\n", false)
+            .unwrap()
+    }
+
+    fn killed(pid: u32) -> Ended {
+        Ended { pid, clean: false }
+    }
+
+    #[test]
+    fn a_helper_that_ends_unasked_starts_again_and_one_that_quits_does_not() {
+        crate::spawn::record();
+        let mut h = crate::harness::Harness::new();
+        h.state.helpers.watch(41, helper("reprise-sound"));
+        h.state
+            .helpers
+            .watch(42, entry("[Desktop Entry]\nExec=a\n"));
+        helpers_ended(&mut h.state, &[killed(41), killed(42)]);
+        assert!(crate::spawn::recorded().is_empty(), "not at once");
+        h.until("the restart", |_| !crate::spawn::recorded().is_empty());
+        assert_eq!(
+            crate::spawn::recorded(),
+            ["reprise-sound"],
+            "only the helper"
+        );
+        // The recorded start's pid is 0.
+        helpers_ended(
+            &mut h.state,
+            &[Ended {
+                pid: 0,
+                clean: true,
+            }],
+        );
+        helpers_ended(&mut h.state, &[killed(0)]);
+        h.run_for(RESTART_DELAY.as_millis() as u64 + 200);
+        assert_eq!(
+            crate::spawn::recorded().len(),
+            1,
+            "it quit, nothing to start"
+        );
+    }
+
+    #[test]
+    fn a_helper_whose_restart_falls_in_the_sessions_end_stays_gone() {
+        crate::spawn::record();
+        let mut h = crate::harness::Harness::new();
+        h.state.helpers.watch(41, helper("reprise-polkit"));
+        helpers_ended(&mut h.state, &[killed(41)]);
+        crate::crash::ending();
+        h.run_for(RESTART_DELAY.as_millis() as u64 + 200);
+        crate::crash::not_ending();
+        assert!(crate::spawn::recorded().is_empty());
+    }
+
+    #[test]
+    fn a_helper_that_ends_before_the_login_job_watches_it_is_still_seen() {
+        let mut helpers = Helpers {
+            starting: Some(Vec::new()),
+            ..Helpers::default()
+        };
+        assert_eq!(helpers.ended(killed(7), Instant::now()), None);
+        let early = helpers.started(vec![(7, helper("reprise-sound"))]);
+        assert_eq!(early, [killed(7)]);
+        assert!(helpers.ended(killed(7), Instant::now()).is_some());
+        assert_eq!(helpers.ended(killed(8), Instant::now()), None);
+        assert_eq!(helpers.starting, None, "kept only while the job runs");
+    }
+
+    #[test]
+    fn a_helper_starts_again_up_to_its_limit_then_stays_gone() {
+        let mut helpers = Helpers::default();
+        let t = Instant::now();
+        let mut end = |pid: u32, at: Duration| {
+            helpers.watch(pid, helper("reprise-sound"));
+            helpers.ended(killed(pid), t + at).is_some()
+        };
+        assert!(end(1, Duration::ZERO));
+        assert!(
+            end(2, Duration::from_secs(1)),
+            "a second end inside the limit"
+        );
+        assert!(end(3, Duration::from_secs(2)));
+        assert!(!end(4, Duration::from_secs(3)), "the end past the limit");
+        let mut helpers = Helpers::default();
+        let mut starts = 0;
+        for n in 0..6 {
+            helpers.watch(n, helper("reprise-sound"));
+            if helpers.ended(killed(n), t + RESTART_WINDOW * n).is_some() {
+                starts += 1;
+            }
+        }
+        assert_eq!(starts, 6, "ends a window apart never reach the limit");
     }
 
     #[test]
