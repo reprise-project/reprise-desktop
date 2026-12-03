@@ -2065,6 +2065,108 @@ fn a_tree_rows_node_carries_its_level_and_whether_it_is_open() {
     assert_eq!(node("Files"), (Some(1), Some(false)));
 }
 
+#[test]
+fn a_branch_row_offers_the_toggle_a_reader_clicks_on_its_expander() {
+    use crate::access::{Act, Published, ROOT, Request, Route, Tree};
+    let lv = tree_sample();
+    let lay = layout(&lv, Rect::new(0, 0, 300, 200), &ControlMetrics::CLASSIC);
+    let mut tree = Tree::window("", (300, 200));
+    lv.access(&lay, &mut tree, ROOT, "list");
+    let row = |name: &str| {
+        (tree.nodes())
+            .find(|(_, n)| n.role() == Role::ListBoxOption && n.label() == Some(name))
+            .map(|(id, n)| (id, n.clone()))
+            .unwrap()
+    };
+    let (terminal, open) = row("Terminal");
+    let (files, closed) = row("Files");
+    let (top, leaf) = row("top");
+    assert!(open.supports_action(accesskit::Action::Collapse));
+    assert!(!open.supports_action(accesskit::Action::Expand));
+    assert!(closed.supports_action(accesskit::Action::Expand));
+    assert!(
+        !leaf.supports_action(accesskit::Action::Expand),
+        "a leaf has nothing to open"
+    );
+    let mut p = Published::default();
+    p.update(tree);
+    let at = |node, act| match p.route(Request { node, act }) {
+        Route::Act(t) => Some(t.at),
+        _ => None,
+    };
+    for (node, act, i) in [(terminal, Act::Collapse, 0), (files, Act::Expand, 5)] {
+        let (x, y) = at(node, act).expect("the toggle lands on the row's expander");
+        assert_eq!(lv.expander_at(&lay, x as i32, y as i32), Some(i));
+    }
+    assert_eq!(
+        at(files, Act::Collapse),
+        None,
+        "a closed row does not collapse"
+    );
+    assert_eq!(at(top, Act::Expand), None);
+    let triangle = Tree::id_of(files, "expander");
+    let (x, y) = at(triangle, Act::Click).expect("a click on the triangle lands");
+    assert_eq!(lv.expander_at(&lay, x as i32, y as i32), Some(5));
+}
+
+#[test]
+fn a_branch_row_whose_column_hides_its_expander_offers_no_toggle() {
+    use crate::access::{ROOT, Tree};
+    let mut lv = tree_sample();
+    lv.columns[0].width = 10;
+    let lay = layout(&lv, Rect::new(0, 0, 300, 200), &ControlMetrics::CLASSIC);
+    let mut tree = Tree::window("", (300, 200));
+    lv.access(&lay, &mut tree, ROOT, "list");
+    let row = |name: &str| tree.find(Role::ListBoxOption, name).unwrap();
+    let node = |id| tree.nodes().find(|(i, _)| *i == id).map(|(_, n)| n.clone());
+    let (terminal, bash) = (node(row("Terminal")).unwrap(), node(row("bash")).unwrap());
+    assert!(
+        terminal.supports_action(accesskit::Action::Collapse),
+        "a sliver of the root's expander shows"
+    );
+    assert_eq!(bash.is_expanded(), Some(true));
+    assert!(
+        !bash.supports_action(accesskit::Action::Collapse),
+        "bash's expander lies past the column's edge"
+    );
+    assert!(node(Tree::id_of(row("bash"), "expander")).is_none());
+}
+
+#[test]
+fn collapse_scrolls_an_expander_scrolled_out_sideways_back_in_and_lands_on_it() {
+    use crate::access::{Act, Published, ROOT, Request, Route};
+    let mut lv = tree_sample();
+    let r = Rect::new(0, 0, 150, 200);
+    let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
+    lv.left = 100;
+    let route = |lv: &ListView<TreeRows>| {
+        let mut tree = crate::access::Tree::window("", (150, 200));
+        lv.access(&lay, &mut tree, ROOT, "list");
+        let terminal = tree.find(Role::ListBoxOption, "Terminal").unwrap();
+        let mut p = Published::default();
+        p.update(tree);
+        p.route(Request {
+            node: terminal,
+            act: Act::Collapse,
+        })
+    };
+    let Route::Reveal { reveal, then: true } = route(&lv) else {
+        panic!("the row shows and its expander doesn't: {:?}", route(&lv));
+    };
+    assert_eq!(reveal.row, 0);
+    assert!(lv.reveal(reveal.row, &lay), "the list scrolls sideways");
+    assert_eq!(
+        lv.left_in(&lay),
+        2,
+        "the expander's left edge meets the body's"
+    );
+    let Route::Act(t) = route(&lv) else {
+        panic!("the expander shows: {:?}", route(&lv));
+    };
+    assert_eq!(lv.expander_at(&lay, t.at.0 as i32, t.at.1 as i32), Some(0));
+    assert!(!lv.reveal(0, &lay), "an expander in view stays put");
+}
+
 /// The tree sample with an icon per row in each look at scale 1 and 2: a branch's cell holds its
 /// expander (Classic's 9 px box with its plus only while closed), a leaf's cell stays clear and a
 /// leaf's icon lines up with its branch siblings'.
