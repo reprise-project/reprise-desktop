@@ -229,7 +229,10 @@ fn a_folders_refill_during_an_older_read_reads_the_node_again() {
 
 /// A tree over a "tree*" folder holding `sub/inner`, with a second node for `sub` (as Home has one
 /// under the Desktop and one under Computer) as the last root: `sub`, its first node and its twin.
-fn twin_nodes(dir: &Path, ctx: &mut repriseapp::Ctx) -> (Explorer, Place, Vec<usize>, Vec<usize>) {
+pub(super) fn twin_nodes(
+    dir: &Path,
+    ctx: &mut repriseapp::Ctx,
+) -> (Explorer, Place, Vec<usize>, Vec<usize>) {
     let sub = dir.join("sub");
     std::fs::create_dir_all(sub.join("inner")).expect("mkdir");
     let mut ex = test_explorer(Place::Folder(dir.to_path_buf()), ctx);
@@ -242,7 +245,7 @@ fn twin_nodes(dir: &Path, ctx: &mut repriseapp::Ctx) -> (Explorer, Place, Vec<us
     (ex, sub, first, twin)
 }
 
-fn kids(ex: &Explorer, path: &[usize]) -> Vec<String> {
+pub(super) fn kids(ex: &Explorer, path: &[usize]) -> Vec<String> {
     let node = ex.tree.node(path).expect("node");
     node.children.iter().map(|n| n.label.clone()).collect()
 }

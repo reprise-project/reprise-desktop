@@ -397,32 +397,32 @@ fn computers_tree_node_lists_home_the_drives_and_an_unmounted_cd_as_the_view_doe
     );
 }
 
-/// A folder's node picked in the tree opens as the view goes there.
+/// A folder's node picked in the tree opens as the view goes there, though the walk to the
+/// folder would reach its other node first.
 #[test]
 fn a_folder_picked_in_the_tree_opens_as_the_view_goes_there() {
     // A temp dir's default name is hidden, and the tree leaves it out.
     let dir = (tempfile::Builder::new().prefix("tree"))
         .tempdir()
         .expect("a temp dir");
-    let top = dir.path().join("top");
-    std::fs::create_dir_all(top.join("a/b")).expect("mkdir a/b");
     let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(top.clone()), &mut ctx);
-    let mut a = ex.tree.selected.clone().expect("the folder's node");
-    let node = ex.tree.node(&a).expect("the folder's node");
-    a.push(
-        node.children
-            .iter()
-            .position(|n| n.label == "a")
-            .expect("a"),
+    let (mut ex, sub, first, twin) = super::listing::twin_nodes(dir.path(), &mut ctx);
+    ex.tree.selected = Some(twin.clone());
+    ex.go(sub, &mut ctx);
+    assert_eq!(
+        ex.tree.selected,
+        Some(twin.clone()),
+        "the picked node stays picked"
     );
-    ex.tree.selected = Some(a.clone());
-    ex.go(Place::Folder(top.join("a")), &mut ctx);
-    assert_eq!(ex.tree.selected, Some(a.clone()));
-    let node = ex.tree.node(&a).expect("a's node");
-    let kids: Vec<&str> = node.children.iter().map(|n| n.label.as_str()).collect();
-    assert!(node.expanded, "a is open");
-    assert_eq!(kids, ["b"]);
+    assert!(
+        ex.tree.node(&twin).is_some_and(|n| n.expanded),
+        "it is open"
+    );
+    assert_eq!(super::listing::kids(&ex, &twin), ["inner"]);
+    assert!(
+        ex.tree.node(&first).is_some_and(|n| !n.expanded),
+        "the walk's node stays shut"
+    );
 }
 
 /// The tree focused on an unmounted drive's node, arrowed onto without opening it: the file keys
@@ -493,6 +493,11 @@ fn enter_in_the_tree_opens_the_selected_node() {
 /// Desktop.
 #[test]
 fn home_picked_under_computer_in_the_tree_stays_picked_there() {
+    let home = std::env::var_os("HOME").expect("the test session's HOME");
+    let sub = tempfile::Builder::new()
+        .prefix("tree")
+        .tempdir_in(home)
+        .expect("a folder in HOME");
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Computer, &mut ctx);
     let mut home = ex.tree_path_of(&Place::Computer).expect("a Computer node");
@@ -503,11 +508,12 @@ fn home_picked_under_computer_in_the_tree_stays_picked_there() {
     assert_eq!(ex.place, Place::Home);
     assert_eq!(ex.tree.selected, Some(home.clone()));
 
-    let mut below = home.clone();
-    below.push(0);
-    let Some(inner) = ex.place_of(&below) else {
-        return;
-    };
+    let inner = Place::Folder(sub.path().to_path_buf());
+    let count = ex.tree.node(&home).expect("Home's node").children.len();
+    let below = (0..count)
+        .map(|i| [home.as_slice(), &[i]].concat())
+        .find(|p| ex.place_of(p).as_ref() == Some(&inner))
+        .expect("the folder's node under Computer's Home");
     ex.tree.selected = Some(below);
     ex.go(inner, &mut ctx);
     ex.run(Command::Back, &mut ctx);

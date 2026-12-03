@@ -567,9 +567,11 @@ impl Explorer {
                 }
                 Reply::redraw()
             }
+            // The view's own node is already open: going there again would re-list it and end a
+            // search.
             Command::OpenNode => match self.tree.selected.clone().and_then(|p| self.place_of(&p)) {
-                Some(place) => self.go(place, ctx),
-                None => Reply::none(),
+                Some(place) if place != self.place => self.go(place, ctx),
+                _ => Reply::none(),
             },
             Command::NodeCut | Command::NodeCopy => match self.node_folder() {
                 Some((path, _)) => self.clipboard_paths(cmd == Command::NodeCut, vec![path], ctx),
