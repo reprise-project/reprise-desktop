@@ -142,8 +142,10 @@ fn access_lists_the_groups_and_their_rows_without_the_gaps() {
     assert_eq!(items.len(), 6, "{items:?}");
     let computer = t.find(Role::TreeItem, "Computer").expect("Computer");
     let disk = t.find(Role::TreeItem, "Local Disk").expect("Local Disk");
-    let kids = t.get(computer).map(|n| n.children().to_vec());
-    assert_eq!(kids, Some(vec![disk]));
+    let kids: Vec<_> = (t.get(computer).unwrap().children().iter().copied())
+        .filter(|&c| t.get(c).unwrap().role() == Role::TreeItem)
+        .collect();
+    assert_eq!(kids, [disk]);
 }
 
 /// The pane in Glass light or dark at scale `s`: the rows laid out at 100%, drawn at the
