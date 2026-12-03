@@ -475,22 +475,18 @@ pub fn tree_subfolders(listed: &Listed, mounts: &[PathBuf]) -> Vec<(String, Plac
         .collect()
 }
 
-/// Computer's children in the Folders tree, with the kind whose icon each wears: the mounted
-/// drives, then the mounted phones and cameras and the network shares. An unmounted volume or
-/// device has no folder yet, and Home hangs off the Desktop ([`Place::chain_in`]), so neither is
-/// a node here. A drive on a network file system is a drive's row, not a share's.
-pub fn computer_tree_children(listed: &Listed) -> Vec<(String, Place, DriveKind)> {
-    let drive = |it: &&Item| listed.drives.iter().any(|d| d.mount == it.path);
-    let shares = (listed.items.iter().filter(|it| !drive(it))).filter_map(|it| match it.drive {
-        Some(k @ DriveKind::Network) => Some((it.name.clone(), Place::Folder(it.path.clone()), k)),
-        Some(k @ DriveKind::Portable(_)) if it.path.is_absolute() => {
-            Some((it.name.clone(), Place::Folder(it.path.clone()), k))
-        }
-        _ => None,
-    });
-    (listed.drives.iter())
-        .map(|d| (d.name(), Place::Folder(d.mount.clone()), d.kind()))
-        .chain(shares)
+/// Computer's children in the Folders tree: the rows Computer's view lists, with its names and the
+/// drive kind whose icon each wears. Home is its drive-less row. A phone or camera not mounted has
+/// only an address and no node; an unmounted volume's node is its device, which mounts on opening.
+pub fn computer_tree_children(listed: &Listed) -> Vec<(String, Place, Option<DriveKind>)> {
+    (listed.items.iter())
+        .filter(|it| it.path.is_absolute())
+        .map(|it| {
+            let place = it
+                .drive
+                .map_or(Place::Home, |_| Place::Folder(it.path.clone()));
+            (it.name.clone(), place, it.drive)
+        })
         .collect()
 }
 
@@ -1392,24 +1388,57 @@ mod tests {
         assert_eq!(
             kids,
             vec![
+                ("u's Home".to_string(), Place::Home, None),
                 (
                     "Local Disk (/)".to_string(),
                     Place::Folder(PathBuf::from("/")),
-                    DriveKind::Local
+                    Some(DriveKind::Local)
                 ),
                 (
                     "CD Drive".to_string(),
                     Place::Folder(PathBuf::from("/run/media/u/DVD")),
-                    DriveKind::Optical
+                    Some(DriveKind::Optical)
                 ),
                 (
                     "public on nas".to_string(),
                     Place::Folder(share().path),
-                    DriveKind::Network
+                    Some(DriveKind::Network)
                 ),
             ],
-            "the drives, named as the view names them, then the shares, and not the Home the view lists"
+            "Home, the drives, then the shares"
         );
+    }
+
+    /// The Folders tree's Computer holds the rows the view lists, in its order and with its names:
+    /// Home, the disks, and an unmounted drive by its device.
+    #[test]
+    fn computers_tree_branch_lists_the_views_rows_with_the_views_names() {
+        let mounts = "/dev/sda2 / ext4 rw 0 0\n/dev/sda1 /boot vfat rw 0 0\n";
+        let drives = reprisefs::places::drives_from(mounts, &|_| false, &|_| None, &|_| {
+            reprisefs::places::Space {
+                total: 1,
+                free: 1,
+                used: 0,
+            }
+        });
+        let home = Some((PathBuf::from("/home/u"), "u's Home".to_string()));
+        let listed = build_computer(drives, &udisks_snapshot(), &[], &[], home);
+        let rows: Vec<&str> = listed.items.iter().map(|it| it.name.as_str()).collect();
+        let kids = computer_tree_children(&listed);
+        let names: Vec<&str> = kids.iter().map(|(n, ..)| n.as_str()).collect();
+        assert_eq!(names, rows);
+        assert_eq!(
+            names,
+            [
+                "u's Home",
+                "Local Disk (/)",
+                "Local Disk (/boot)",
+                "KINGSTON (/dev/sdb1)"
+            ]
+        );
+        assert_eq!(kids[0].1, Place::Home);
+        assert_eq!(kids[3].1, Place::Folder(PathBuf::from("/dev/sdb1")));
+        assert_eq!(kids[3].2, Some(DriveKind::Removable));
     }
 
     /// A machine with `/home` on its own device: everything under it
@@ -1721,12 +1750,6 @@ mod tests {
         assert_eq!(stick.path, PathBuf::from("/dev/sdb1"));
         assert_eq!(stick.drive, Some(DriveKind::Removable));
         assert_eq!(stick.kind, "Removable Disk");
-        assert!(
-            computer_tree_children(&listed)
-                .iter()
-                .all(|(name, ..)| name != "KINGSTON (/dev/sdb1)"),
-            "the Folders tree leaves the unmounted volume out"
-        );
     }
 
     #[test]
@@ -1875,7 +1898,7 @@ mod tests {
             (
                 "Pixel 7".to_string(),
                 Place::Folder(phone_mount().path),
-                DriveKind::Portable(reprisefs::places::Gadget::Phone)
+                Some(DriveKind::Portable(reprisefs::places::Gadget::Phone))
             )
         );
     }

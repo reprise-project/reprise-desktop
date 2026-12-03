@@ -308,6 +308,23 @@ pub fn command_for_key_in(
     cmd
 }
 
+/// A key's `cmd` with the Folders tree focused on a node other than the view's folder (an
+/// unmounted drive arrowed onto): the file keys act on that node, never on the view's selection.
+pub fn on_node(cmd: Command) -> Command {
+    match cmd {
+        Command::Cut => Command::NodeCut,
+        Command::Copy => Command::NodeCopy,
+        Command::Delete { .. } => Command::NodeDelete,
+        Command::Properties => Command::NodeProperties,
+        Command::Rename
+        | Command::CopyAsPath
+        | Command::Paste
+        | Command::PasteShortcut
+        | Command::SelectAll => Command::Nothing,
+        cmd => cmd,
+    }
+}
+
 /// What the Address and Search fields let past them. Everything else it either types
 /// (a letter), edits with (Backspace, Delete, Ctrl+A/X/C/V/Z/Y) or has no
 /// business with while the caret is in it (F2's rename).

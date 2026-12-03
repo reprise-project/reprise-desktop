@@ -1,4 +1,6 @@
 use super::*;
+use std::path::Path;
+use std::sync::{Arc, RwLock};
 
 #[test]
 fn a_refresh_keeps_the_selection_when_its_index_moves() {
@@ -99,7 +101,11 @@ fn a_folders_node_read_late_fills_on_a_later_wake() {
         gate.recv().ok();
         read()
     });
-    ex.filling.push((place.clone(), job, false));
+    ex.filling.push(crate::foldertree::Fill::new(
+        place.clone(),
+        path.clone(),
+        job,
+    ));
 
     ex.fill_node(path.clone(), &mut ctx);
     assert_eq!(ex.filling.len(), 1, "the node is read once");
@@ -200,7 +206,11 @@ fn a_folders_refill_during_an_older_read_reads_the_node_again() {
         kids
     });
     read_done.recv().expect("the older read ran");
-    ex.filling.push((here.clone(), job, false));
+    ex.filling.push(crate::foldertree::Fill::new(
+        here.clone(),
+        path.clone(),
+        job,
+    ));
 
     std::fs::create_dir(dir.path().join("new")).expect("mkdir");
     ex.refill_tree_node(&here, &mut ctx);
@@ -215,6 +225,83 @@ fn a_folders_refill_during_an_older_read_reads_the_node_again() {
         ex.wake(&mut ctx);
     }
     assert_eq!(labels(&ex), ["new", "old"]);
+}
+
+/// A tree over a "tree*" folder holding `sub/inner`, with a second node for `sub` (as Home has one
+/// under the Desktop and one under Computer) as the last root: `sub`, its first node and its twin.
+fn twin_nodes(dir: &Path, ctx: &mut repriseapp::Ctx) -> (Explorer, Place, Vec<usize>, Vec<usize>) {
+    let sub = dir.join("sub");
+    std::fs::create_dir_all(sub.join("inner")).expect("mkdir");
+    let mut ex = test_explorer(Place::Folder(dir.to_path_buf()), ctx);
+    let sub = Place::Folder(sub);
+    let first = ex.tree_path_of(&sub).expect("sub's node");
+    let twin = ex.tree.node(&first).expect("node").clone();
+    ex.tree.roots.push(twin);
+    let twin = vec![ex.tree.roots.len() - 1];
+    assert_eq!(ex.place_of(&twin), Some(sub.clone()));
+    (ex, sub, first, twin)
+}
+
+fn kids(ex: &Explorer, path: &[usize]) -> Vec<String> {
+    let node = ex.tree.node(path).expect("node");
+    node.children.iter().map(|n| n.label.clone()).collect()
+}
+
+#[test]
+fn a_late_read_of_one_of_two_nodes_for_a_folder_fills_the_node_opened() {
+    let dir = tempfile::Builder::new()
+        .prefix("tree")
+        .tempdir()
+        .expect("a temp dir");
+    let mut ctx = test_ctx();
+    let (mut ex, _, first, twin) = twin_nodes(dir.path(), &mut ctx);
+    let gate = Arc::new(RwLock::new(()));
+    let closed = gate.write().expect("lock");
+    ex.held = Some(gate.clone());
+    ex.fill_node(twin.clone(), &mut ctx);
+    assert!(kids(&ex, &twin).is_empty(), "the read is held");
+    ex.fill_node(first.clone(), &mut ctx);
+    assert_eq!(ex.filling.len(), 2, "each node is read");
+
+    drop(closed);
+    ex.held = None;
+    wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
+    assert_eq!(kids(&ex, &twin), ["inner"]);
+    assert_eq!(kids(&ex, &first), ["inner"]);
+
+    let gate = Arc::new(RwLock::new(()));
+    let closed = gate.write().expect("lock");
+    ex.held = Some(gate.clone());
+    std::fs::create_dir(dir.path().join("sub/new")).expect("mkdir");
+    ex.fill_node(twin.clone(), &mut ctx);
+    drop(closed);
+    ex.held = None;
+    wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
+    assert_eq!(kids(&ex, &twin), ["inner", "new"], "the node opened");
+    assert_eq!(
+        kids(&ex, &first),
+        ["inner"],
+        "the other node waits for its own read"
+    );
+}
+
+#[test]
+fn a_new_folder_refills_every_opened_node_of_its_parent() {
+    let dir = tempfile::Builder::new()
+        .prefix("tree")
+        .tempdir()
+        .expect("a temp dir");
+    let mut ctx = test_ctx();
+    let (mut ex, sub, first, twin) = twin_nodes(dir.path(), &mut ctx);
+    ex.fill_node(first.clone(), &mut ctx);
+    ex.fill_node(twin.clone(), &mut ctx);
+    assert_eq!(kids(&ex, &twin), ["inner"]);
+
+    std::fs::create_dir(dir.path().join("sub/new")).expect("mkdir");
+    ex.refill_tree_node(&sub, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
+    assert_eq!(kids(&ex, &first), ["inner", "new"]);
+    assert_eq!(kids(&ex, &twin), ["inner", "new"]);
 }
 
 /// The shown folder's parent renamed away: which folders still exist is asked on a listing

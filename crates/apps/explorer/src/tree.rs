@@ -1,4 +1,4 @@
-use crate::foldertree::{self, Inputs, Kids};
+use crate::foldertree::{self, Fill, Inputs, Kids};
 use crate::place::Place;
 use crate::{Explorer, LIST_WAIT};
 use repriseapp::Ctx;
@@ -59,51 +59,53 @@ impl Explorer {
         let Some(place) = self.place_of(&path) else {
             return;
         };
-        if self.filling.iter().any(|(p, ..)| *p == place) {
+        if self.filling.iter().any(|f| f.is(&place, &path)) {
             return;
         }
         let read = self.kids_reader(&path, place.clone());
-        self.fill_from(place, read, ctx);
+        self.fill_from(place, path, read, ctx);
     }
 
     fn fill_from(
         &mut self,
         place: Place,
+        at: Vec<usize>,
         read: impl FnOnce() -> Kids + Send + 'static,
         ctx: &mut Ctx,
     ) {
         match self.read_job(ctx, read) {
             Ok(kids) => {
-                self.fill_read(&place, kids, ctx);
+                self.fill_read(&place, &at, kids, ctx);
                 self.chase_landed(&place, ctx);
             }
-            Err(job) => self.filling.push((place, job, false)),
+            Err(job) => self.filling.push(Fill::new(place, at, job)),
         }
     }
 
     /// Hidden Items flipped: every Folders node holding children is read again, parents first, so
     /// what is open stays open, hidden folders come or go, and each child's + is worked out again.
     pub fn rescan_tree(&mut self, ctx: &mut Ctx) {
-        for place in foldertree::filled(&self.tree, &self.tree_places) {
-            if self.tree_path_of(&place).is_none() {
+        for (at, place) in foldertree::filled(&self.tree, &self.tree_places) {
+            // A parent read first may have moved or dropped the node.
+            let Some(at) = foldertree::landing(&self.tree, &self.tree_places, &place, &at) else {
                 continue;
-            }
-            if let Some((.., again)) = self.filling.iter_mut().find(|(p, ..)| *p == place) {
-                *again = true;
+            };
+            if let Some(f) = self.filling.iter_mut().find(|f| f.is(&place, &at)) {
+                f.again = true;
                 continue;
             }
             let world = self.tree_world();
-            let at = place.clone();
+            let of = place.clone();
             let read = move || {
                 foldertree::read_kids(
-                    &at,
+                    &of,
                     &world.inputs(),
                     &[],
                     (world.px, world.scale),
                     &world.specials,
                 )
             };
-            self.fill_from(place, read, ctx);
+            self.fill_from(place, at, read, ctx);
         }
     }
 
@@ -225,13 +227,17 @@ impl Explorer {
         }
     }
 
-    /// Fills the node standing for `place` from `kids`, if the tree still holds it. A filled
-    /// Computer that now holds the mount the place is on takes the tree there
-    /// ([`Explorer::refollow`]).
-    fn fill_read(&mut self, place: &Place, kids: Kids, ctx: &mut Ctx) {
-        let Some(path) = self.tree_path_of(place) else {
-            return;
-        };
+    /// Fills the node a read of `place` begun at `at` lands on ([`foldertree::landing`]) from
+    /// `kids`, and gives its path. A filled Computer that now holds the mount the place is on takes
+    /// the tree there ([`Explorer::refollow`]).
+    fn fill_read(
+        &mut self,
+        place: &Place,
+        at: &[usize],
+        kids: Kids,
+        ctx: &mut Ctx,
+    ) -> Option<Vec<usize>> {
+        let path = foldertree::landing(&self.tree, &self.tree_places, place, at)?;
         let inp = Inputs {
             show_hidden: self.folders.show_hidden,
             drives: &self.drives,
@@ -242,7 +248,7 @@ impl Explorer {
         let art = foldertree::fill_with(
             &mut self.tree,
             &mut self.tree_places,
-            path,
+            path.clone(),
             kids,
             &inp,
             &mut ctx.icons,
@@ -256,6 +262,7 @@ impl Explorer {
             let here = self.place.clone();
             self.tree_follow(&here, ctx);
         }
+        Some(path)
     }
 
     /// The node a chase read again ([`Explorer::chasing`]) is filled: the tree follows the place
@@ -277,19 +284,20 @@ impl Explorer {
     /// Fills the nodes whose late reads ([`Explorer::fill_node`]) answered: true when one did.
     pub(crate) fn take_fills(&mut self, ctx: &mut Ctx) -> bool {
         let mut done = Vec::new();
-        self.filling.retain(|(place, job, again)| match job.take() {
+        self.filling.retain(|f| match f.job.take() {
             Some(kids) => {
-                done.push((place.clone(), kids, *again));
+                done.push((f.place.clone(), f.at.clone(), kids, f.again));
                 false
             }
             None => true,
         });
         let filled = !done.is_empty();
-        for (place, kids, again) in done {
-            self.fill_read(&place, kids, ctx);
-            match again {
-                true => self.refill_tree_node(&place, ctx),
-                false => self.chase_landed(&place, ctx),
+        for (place, at, kids, again) in done {
+            let landed = self.fill_read(&place, &at, kids, ctx);
+            match (again, landed) {
+                (true, Some(path)) => self.fill_node(path, ctx),
+                (true, None) => {}
+                (false, _) => self.chase_landed(&place, ctx),
             }
         }
         filled
@@ -299,11 +307,12 @@ impl Explorer {
         foldertree::place_of(&self.tree, &self.tree_places, path)
     }
 
-    /// The folder the tree menu's Pin to Places acts on: any node's but Computer's and the
-    /// Recycle Bin's, which are not folders.
+    /// The folder the tree menu's Pin to Places acts on: any node's but Computer's, the Recycle
+    /// Bin's and an unmounted drive's, which are not folders.
     pub fn node_pin_dir(&self) -> Option<PathBuf> {
         match self.place_of(self.tree.selected.as_ref()?)? {
             Place::Computer | Place::RecycleBin => None,
+            place if self.unmounted_at(&place).is_some() => None,
             place => place.path(),
         }
     }
@@ -329,7 +338,9 @@ impl Explorer {
         let node = self.tree.node(path)?;
         match foldertree::place_of(&self.tree, &self.tree_places, path)? {
             Place::Folder(dir)
-                if !self.drive_mounts.contains(&dir) && !reprisefs::ops::is_mount_point(&dir) =>
+                if !self.drive_mounts.contains(&dir)
+                    && !reprisefs::ops::is_mount_point(&dir)
+                    && self.unmounted_at(&Place::Folder(dir.clone())).is_none() =>
             {
                 Some((dir, node.label.clone()))
             }
@@ -341,26 +352,22 @@ impl Explorer {
         foldertree::path_of(&self.tree, &self.tree_places, place, &self.drive_mounts)
     }
 
-    /// Reads the children of the node standing for `place` again when it was opened, off the loop
-    /// as [`Explorer::fill_node`] reads: [`Explorer::tree_follow`] only fills a node whose children
-    /// are still empty. A read of the node still in flight may predate the change, so the node is
+    /// Reads the children of every opened node standing for `place` again, off the loop as
+    /// [`Explorer::fill_node`] reads: [`Explorer::tree_follow`] only fills a node whose children
+    /// are still empty. A read of a node still in flight may predate the change, so that node is
     /// read again once it lands.
     pub fn refill_tree_node(&mut self, place: &Place, ctx: &mut Ctx) {
-        let Some(path) =
-            foldertree::refill_path(&self.tree, &self.tree_places, place, &self.drive_mounts)
-        else {
-            return;
-        };
-        let at = self.place_of(&path);
-        if let Some((.., again)) = self
-            .filling
-            .iter_mut()
-            .find(|(p, ..)| at.as_ref() == Some(p))
-        {
-            *again = true;
-            return;
+        for at in foldertree::refill_paths(&self.tree, &self.tree_places, place) {
+            // Filling one node can move another ([`Explorer::refollow`]).
+            let Some(path) = foldertree::landing(&self.tree, &self.tree_places, place, &at) else {
+                continue;
+            };
+            if let Some(f) = self.filling.iter_mut().find(|f| f.is(place, &path)) {
+                f.again = true;
+                continue;
+            }
+            self.fill_node(path, ctx);
         }
-        self.fill_node(path, ctx);
     }
 
     /// Reads the children of the nodes whose children wear their own icons again

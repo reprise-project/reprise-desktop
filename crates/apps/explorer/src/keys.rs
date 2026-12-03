@@ -102,6 +102,10 @@ impl Explorer {
             self.focus,
             self.sv.edit.is_some(),
         );
+        let cmd = match self.focus == Focus::Tree && self.tree_off_view() {
+            true => crate::commands::on_node(cmd),
+            false => cmd,
+        };
         if cmd != Command::Nothing {
             if self.bar.is_active() {
                 self.bar.close();
@@ -391,15 +395,23 @@ impl Explorer {
                 }
                 return Reply::redraw();
             }
+            keysym::RETURN | keysym::KP_ENTER => return self.run(Command::OpenNode, ctx),
             _ => return Reply::none(),
         };
         if !moved {
             return Reply::none();
         }
+        // An unmounted drive mounts only on a click or Open, not as the selection passes it.
         match self.tree.selected.clone().and_then(|p| self.place_of(&p)) {
-            Some(p) if p != self.place => self.go(p, ctx),
+            Some(p) if p != self.place && self.unmounted_at(&p).is_none() => self.go(p, ctx),
             _ => Reply::redraw(),
         }
+    }
+
+    /// Whether the Folders tree's selected node stands for another place than the view's folder.
+    fn tree_off_view(&self) -> bool {
+        let selected = self.tree.selected.as_ref().and_then(|p| self.place_of(p));
+        selected.is_some_and(|p| p != self.place.in_tree())
     }
 
     fn view_key(&mut self, k: KeyInput, ctx: &mut Ctx) -> Reply {

@@ -2,7 +2,7 @@
 //! over a folder tree of its own; Accept runs the same move or copy a paste does, or extracts.
 
 use crate::dialogs::{Dialog, dialog_key};
-use crate::foldertree::{self, Inputs, Kids};
+use crate::foldertree::{self, Fill, Inputs, Kids};
 use crate::place::Place;
 use crate::{BTN_LEFT, Explorer};
 use repriseapp::listjob::Job;
@@ -42,9 +42,8 @@ pub struct Browse {
     /// The walk to the items' folder still being read: the picker shows the Desktop until it
     /// lands, and a row picked by then keeps the pick.
     pub walking: Option<(Place, Job<foldertree::Chain>)>,
-    /// Opened nodes whose children are still being read, and whether to read them again once
-    /// that lands ([`Explorer::refill_browse_node`]).
-    pub filling: Vec<(Place, Job<Kids>, bool)>,
+    /// Opened nodes whose children are still being read ([`Explorer::refill_browse_node`]).
+    pub filling: Vec<Fill>,
     /// A Make New Folder or a rename still on disk (a dead mount); another is ignored until it lands.
     pub making: Option<Making>,
     pub clicks: DoubleClick<Option<browsefolder::Hit>>,
@@ -64,9 +63,10 @@ fn make_error_title() -> String {
 
 /// A picker write on a listing thread, with the children of the node it changed read after it.
 pub enum Making {
-    /// Make New Folder under the node standing for `under`.
+    /// Make New Folder under the node at `at`, standing for `under`.
     New {
         under: Place,
+        at: reprisekit::controls::treeview::Path,
         job: Job<Option<Result<Made, String>>>,
     },
     /// The folder at `from`, the node at `path`, renamed. The click that committed it is
@@ -354,35 +354,13 @@ impl Explorer {
             }
             _ => browsefolder::Event::None,
         };
-        let inp = Inputs {
-            show_hidden: self.folders.show_hidden,
-            drives: &self.drives,
-            volumes: &self.volumes,
-            shares: &self.shares.shares,
-            drive_mounts: &self.drive_mounts,
-        };
         let reply = match out {
             browsefolder::Event::None if cued => Reply::redraw(),
             browsefolder::Event::None => Reply::none(),
             browsefolder::Event::Redraw | browsefolder::Event::Selected(_) => Reply::redraw(),
             browsefolder::Event::Expand(p) => {
-                if let Some(place) = foldertree::place_of(&b.bf.tree, &b.places, &p)
-                    && !b.filling.iter().any(|(q, ..)| *q == place)
-                {
-                    let read = self.kids_reader_in(&b.bf.tree, &b.places, &p, place.clone());
-                    match self.read_job(ctx, read) {
-                        Ok(kids) => {
-                            foldertree::fill_with(
-                                &mut b.bf.tree,
-                                &mut b.places,
-                                p,
-                                kids,
-                                &inp,
-                                &mut ctx.icons,
-                            );
-                        }
-                        Err(job) => b.filling.push((place, job, false)),
-                    }
+                if let Some(place) = foldertree::place_of(&b.bf.tree, &b.places, &p) {
+                    self.fill_browse_node(&mut b, place, p, ctx);
                 }
                 Reply::redraw()
             }
@@ -408,9 +386,13 @@ impl Explorer {
                     })
                 };
                 match self.read_job(ctx, make) {
-                    Ok(made) => return self.new_folder_landed(b, &place, made, ctx),
+                    Ok(made) => return self.new_folder_landed(b, &place, &p, made, ctx),
                     Err(job) => {
-                        b.making = Some(Making::New { under: place, job });
+                        b.making = Some(Making::New {
+                            under: place,
+                            at: p,
+                            job,
+                        });
                         Reply::redraw()
                     }
                 }
@@ -488,11 +470,13 @@ impl Explorer {
         self.put_back_picker(b, reply)
     }
 
-    /// Shows the folder Make New Folder made under `under` in its rename box, or the error.
+    /// Shows the folder Make New Folder made under the node at `at`, standing for `under`, in its
+    /// rename box, or the error.
     fn new_folder_landed(
         &mut self,
         mut b: Browse,
         under: &Place,
+        at: &[usize],
         made: Option<Result<Made, String>>,
         ctx: &mut Ctx,
     ) -> Reply {
@@ -516,7 +500,7 @@ impl Explorer {
             shares: &self.shares.shares,
             drive_mounts: &self.drive_mounts,
         };
-        if let Some(p) = foldertree::path_of(&b.bf.tree, &b.places, under, inp.drive_mounts) {
+        if let Some(p) = foldertree::landing(&b.bf.tree, &b.places, under, at) {
             foldertree::fill_with(
                 &mut b.bf.tree,
                 &mut b.places,
@@ -566,12 +550,12 @@ impl Explorer {
         let mut landed = false;
         for making in std::mem::take(&mut self.browse_left) {
             match making {
-                Making::New { under, job } => match job.take() {
+                Making::New { under, at, job } => match job.take() {
                     Some(Some(Ok((made, id, _)))) => self.new_folder_made(&under, made, id, ctx),
                     Some(Some(Err(text))) => log::warn!("explorer: {text}"),
                     Some(None) => {}
                     None => {
-                        self.browse_left.push(Making::New { under, job });
+                        self.browse_left.push(Making::New { under, at, job });
                         continue;
                     }
                 },
@@ -628,10 +612,10 @@ impl Explorer {
             drive_mounts: &self.drive_mounts,
         };
         let holder = to.parent().map(Place::from_path);
-        let parent = holder
-            .as_ref()
-            .and_then(|h| foldertree::path_of(&b.bf.tree, &b.places, h, inp.drive_mounts))
-            .or_else(|| path.split_last().map(|(_, up)| up.to_vec()));
+        let up = path.split_last().map(|(_, up)| up);
+        let parent = (holder.as_ref().zip(up))
+            .and_then(|(h, up)| foldertree::landing(&b.bf.tree, &b.places, h, up))
+            .or_else(|| up.map(<[usize]>::to_vec));
         if let Some(parent) = parent {
             foldertree::fill_with(
                 &mut b.bf.tree,
@@ -690,12 +674,27 @@ impl Explorer {
     }
 
     fn refill_browse_in(&self, b: &mut Browse, place: &Place, ctx: &mut Ctx) -> bool {
-        let Some(path) = foldertree::refill_path(&b.bf.tree, &b.places, place, &self.drive_mounts)
-        else {
-            return false;
-        };
-        if let Some((.., again)) = b.filling.iter_mut().find(|(p, ..)| p == place) {
-            *again = true;
+        let mut filled = false;
+        for at in foldertree::refill_paths(&b.bf.tree, &b.places, place) {
+            if let Some(f) = b.filling.iter_mut().find(|f| f.is(place, &at)) {
+                f.again = true;
+                continue;
+            }
+            filled |= self.fill_browse_node(b, place.clone(), at, ctx);
+        }
+        filled
+    }
+
+    /// Reads the children of the picker's node at `path`, standing for `place`: true when they
+    /// filled it at once, else they land through [`Explorer::take_browse`].
+    fn fill_browse_node(
+        &self,
+        b: &mut Browse,
+        place: Place,
+        path: Vec<usize>,
+        ctx: &mut Ctx,
+    ) -> bool {
+        if b.filling.iter().any(|f| f.is(&place, &path)) {
             return false;
         }
         let read = self.kids_reader_in(&b.bf.tree, &b.places, &path, place.clone());
@@ -719,7 +718,7 @@ impl Explorer {
                 true
             }
             Err(job) => {
-                b.filling.push((place.clone(), job, false));
+                b.filling.push(Fill::new(place, path, job));
                 false
             }
         }
@@ -764,27 +763,26 @@ impl Explorer {
             landed = true;
         }
         let mut done = Vec::new();
-        b.filling.retain(|(place, job, again)| match job.take() {
+        b.filling.retain(|f| match f.job.take() {
             Some(kids) => {
-                done.push((place.clone(), kids, *again));
+                done.push((f.place.clone(), f.at.clone(), kids, f.again));
                 false
             }
             None => true,
         });
-        for (place, kids, again) in done {
-            if let Some(path) = foldertree::path_of(&b.bf.tree, &b.places, &place, inp.drive_mounts)
-            {
+        for (place, at, kids, again) in done {
+            if let Some(path) = foldertree::landing(&b.bf.tree, &b.places, &place, &at) {
                 foldertree::fill_with(
                     &mut b.bf.tree,
                     &mut b.places,
-                    path,
+                    path.clone(),
                     kids,
                     &inp,
                     &mut ctx.icons,
                 );
-            }
-            if again {
-                self.refill_browse_in(&mut b, &place, ctx);
+                if again {
+                    self.fill_browse_node(&mut b, place, path, ctx);
+                }
             }
             landed = true;
         }
@@ -795,12 +793,12 @@ impl Explorer {
             landed = true;
         }
         match b.making.take() {
-            Some(Making::New { under, job }) => match job.take() {
+            Some(Making::New { under, at, job }) => match job.take() {
                 Some(made) => {
-                    self.new_folder_landed(b, &under, made, ctx);
+                    self.new_folder_landed(b, &under, &at, made, ctx);
                     return true;
                 }
-                None => b.making = Some(Making::New { under, job }),
+                None => b.making = Some(Making::New { under, at, job }),
             },
             Some(Making::Rename { from, path, job }) => match job.take() {
                 Some(done) => {
