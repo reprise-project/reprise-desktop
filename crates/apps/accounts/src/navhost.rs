@@ -145,7 +145,7 @@ impl AccountsApp {
                 Reply::redraw()
             }
             nav::Out::Leave => {
-                self.users.form.focus_edge(false);
+                self.users.focus_first();
                 Reply::redraw()
             }
             nav::Out::Search => {

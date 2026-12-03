@@ -349,6 +349,10 @@ impl Users {
         self.failed = Some(why);
         self.loaded = true;
         self.write();
+        if self.list_focus {
+            self.list_focus = false;
+            self.form.focus_edge(false);
+        }
     }
 
     pub fn blank_text(&self) -> Option<String> {
@@ -424,6 +428,41 @@ impl Users {
             return Some(Outcome::Redraw);
         }
         None
+    }
+
+    /// Tab (`back` for Shift+Tab): the list is the stop before the form's first and after its
+    /// last, while the accounts have loaded. Arriving from outside the window's stops, Tab
+    /// takes the first and Shift+Tab the last.
+    pub fn tab(&mut self, back: bool) {
+        if self.list_focus {
+            self.list_focus = false;
+            self.form.focus_edge(back);
+            return;
+        }
+        let moved = match self.form.focus() {
+            Some(_) => self.form.tab_no_wrap(back),
+            None if self.form.parked() => self.form.tab_from_parked(back),
+            None => back && self.form.focus_edge(true),
+        };
+        if moved {
+            return;
+        }
+        match self.blank_text() {
+            None => {
+                self.list_focus = true;
+                self.form.set_focus(None);
+            }
+            Some(_) => {
+                self.form.focus_edge(back);
+            }
+        }
+    }
+
+    /// The keyboard arriving from the nav row: the first stop.
+    pub fn focus_first(&mut self) {
+        self.list_focus = false;
+        self.form.set_focus(None);
+        self.tab(false);
     }
 
     pub fn set_busy(&mut self, busy: bool) {
@@ -908,6 +947,64 @@ pub(crate) mod tests {
             u.event(form::Event::Pressed(PROPS)),
             Outcome::Properties(1001)
         );
+    }
+
+    fn stop(u: &Users) -> &'static str {
+        match u.form.focus() {
+            _ if u.list_focus => "list",
+            Some(i) => u.form.items[i].id,
+            None => "none",
+        }
+    }
+
+    #[test]
+    fn tab_reaches_the_list_before_the_buttons() {
+        let mut u = Users::new();
+        u.refresh(three(), faces(3));
+        u.list_focus = true;
+        u.list_key(&form::Key::Down, &ControlMetrics::CLASSIC);
+        u.list_focus = false;
+        u.form.focus_id(CLOSE);
+        let mut order = Vec::new();
+        for _ in 0..6 {
+            u.tab(false);
+            order.push(stop(&u));
+        }
+        assert_eq!(order, ["list", ADD, REMOVE, PROPS, CLOSE, "list"]);
+        u.tab(true);
+        assert_eq!(stop(&u), CLOSE);
+        u.focus_first();
+        assert_eq!(stop(&u), "list");
+        u.list_focus = false;
+        u.form.set_focus(None);
+        u.tab(true);
+        assert_eq!(
+            stop(&u),
+            CLOSE,
+            "Shift+Tab from outside takes the last stop"
+        );
+
+        u.form.focus_id(REMOVE);
+        u.set_busy(true);
+        assert!(u.form.parked());
+        u.tab(false);
+        assert_eq!(stop(&u), PROPS, "Tab steps on from the greyed Remove");
+        u.set_busy(false);
+        u.form.focus_id(REMOVE);
+        u.set_busy(true);
+        u.tab(true);
+        assert_eq!(stop(&u), ADD, "Shift+Tab steps back from the greyed Remove");
+        u.set_busy(false);
+
+        u.focus_first();
+        u.fail("AccountsService is not running.".into());
+        assert_eq!(
+            stop(&u),
+            CLOSE,
+            "a failed read takes the keyboard off the list"
+        );
+        u.focus_first();
+        assert_eq!(stop(&u), CLOSE, "a list with no accounts is no stop");
     }
 
     #[test]

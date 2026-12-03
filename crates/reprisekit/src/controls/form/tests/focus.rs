@@ -420,6 +420,22 @@ fn tab_and_shift_tab_from_a_parked_focus_go_to_the_first_and_last_live_stop() {
 }
 
 #[test]
+fn tab_from_parked_steps_on_from_the_control_left_without_wrapping() {
+    for (back, to) in [(false, "apply"), (true, "back")] {
+        let mut f = three_buttons();
+        f.focus_id("reset");
+        f.set_enabled("reset", false);
+        assert!(f.tab_from_parked(back), "back {back}");
+        assert_eq!(f.focus, f.index_of(to), "back {back}");
+    }
+    let mut f = three_buttons();
+    f.focus_id("apply");
+    f.set_enabled("apply", false);
+    assert!(!f.tab_from_parked(false), "no stop after the last");
+    assert!(!three_buttons().tab_from_parked(false), "nothing parked");
+}
+
+#[test]
 fn greying_a_row_of_controls_parks_on_the_focused_one_without_passing_the_others() {
     let mut f = Form::new(vec![
         Item::new(
