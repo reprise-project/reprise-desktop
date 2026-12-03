@@ -1077,23 +1077,27 @@ impl State {
             self.put_files(&dir, op, sources, landings);
         }
         if !launchers.is_empty() {
-            self.write_launchers(dir, op, launchers, existing);
+            self.write_launchers(dir, op, move || Some(launchers), existing);
         }
     }
 
     /// Write the launchers of `puts` into `dir` off the loop: a Start menu program's file copied
     /// and allowed to launch, a shortcut to one, or a shortcut to a system icon, which is never
-    /// copied. One with a cell lands there; the first failure stops the rest and says why.
+    /// copied. One with a cell lands there; the first failure stops the rest and says why. `puts`
+    /// runs on the job's thread, so a program's file is looked up there; None writes nothing.
     pub(crate) fn write_launchers(
         &mut self,
         dir: PathBuf,
         op: DropOp,
-        puts: Vec<Put>,
+        puts: impl FnOnce() -> Option<Vec<Put>> + Send + 'static,
         existing: Vec<String>,
     ) {
         let history = self.desktop_history();
         let action = Action::changes(op.failure_title(), State::rescan_desktop);
         self.spawn_fs_action(action, move |gate| {
+            let Some(puts) = puts() else {
+                return Box::new(|_| {});
+            };
             if !gate.change(&dir) {
                 return Box::new(|_| {});
             }

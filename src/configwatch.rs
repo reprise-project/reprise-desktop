@@ -329,9 +329,9 @@ pub fn announce(state: &mut State, notice: Option<Notice>) {
         return;
     };
     if n.edit {
-        let editor = reprisefs::props::default_app_entry("text/plain", &state.app_index);
+        let editor = state.default_program("text/plain");
         let path = std::path::absolute(&state.config_path).unwrap_or(state.config_path.clone());
-        let open = editor.map(|e| reprisefs::props::open_file(&path, e, &state.config.terminal));
+        let open = editor.map(|e| reprisefs::props::open_file(&path, &e, &state.config.terminal));
         match open {
             Some(Ok(open)) => crate::notifyview::notice_opening(
                 state,

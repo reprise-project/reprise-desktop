@@ -120,6 +120,119 @@ pub fn scratch() -> std::path::PathBuf {
     dir()
 }
 
+/// How long a test that [`in_child`] reruns may take before it counts as hung.
+pub const HANG: std::time::Duration = std::time::Duration::from_secs(30);
+
+const CHILD: &str = "REPRISE_TEST_CHILD";
+
+/// In the child, true. In the parent, reruns test `name` in a child process, whose test session
+/// gives it a home of its own; fails it if it runs past [`HANG`], and returns false.
+pub fn in_child(name: &str) -> bool {
+    rerun(name, &[])
+}
+
+/// [`in_child`] with the child in a user and mount namespace of its own, for a
+/// [`StoppedMount`]; false without a child where the host allows none.
+pub fn in_child_with_mounts(name: &str) -> bool {
+    const UNSHARE: [&str; 4] = ["unshare", "--user", "--map-root-user", "--mount"];
+    if std::env::var_os(CHILD).is_none() {
+        let probe = std::process::Command::new(UNSHARE[0])
+            .args(&UNSHARE[1..])
+            .arg("true")
+            .status();
+        if !probe.is_ok_and(|s| s.success()) {
+            eprintln!("skipped: no user and mount namespace here");
+            return false;
+        }
+    }
+    rerun(name, &UNSHARE)
+}
+
+fn rerun(name: &str, wrap: &[&str]) -> bool {
+    if std::env::var_os(CHILD).is_some() {
+        return true;
+    }
+    let out = scratch().join(format!("{name}.out"));
+    let exe = std::env::current_exe().expect("this test");
+    let mut command = match wrap.split_first() {
+        Some((program, args)) => {
+            let mut c = std::process::Command::new(program);
+            c.args(args).arg(exe);
+            c
+        }
+        None => std::process::Command::new(exe),
+    };
+    let mut child = command
+        .args(["--exact", name, "--test-threads=1"])
+        .env(CHILD, "1")
+        .stdout(std::fs::File::create(&out).expect("the child's output"))
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("rerun the test");
+    let until = std::time::Instant::now() + HANG;
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("wait") {
+            break status;
+        }
+        if std::time::Instant::now() > until {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("{name} hung on the stopped home");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let printed = std::fs::read_to_string(&out).unwrap_or_default();
+    assert!(status.success(), "the child failed:\n{printed}");
+    assert!(printed.contains("1 passed"), "the child ran the test");
+    false
+}
+
+/// A FUSE file system mounted over a folder that never answers, as a network mount that stopped
+/// answering: a call under it blocks until the mount is dropped, which unmounts it and lets the
+/// blocked calls fail with `ENOTCONN`.
+pub struct StoppedMount {
+    dir: std::ffi::CString,
+    device: Option<std::fs::File>,
+}
+
+impl StoppedMount {
+    /// Mounts over `dir`, in a mount namespace of the process's own ([`in_child_with_mounts`]);
+    /// None where the host allows no FUSE mount.
+    pub fn over(dir: &std::path::Path) -> Option<StoppedMount> {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::ffi::OsStrExt;
+        let device = (std::fs::OpenOptions::new().read(true).write(true))
+            .open("/dev/fuse")
+            .ok()?;
+        let target = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+        let fd = device.as_raw_fd();
+        let options = format!("fd={fd},rootmode=40000,user_id=0,group_id=0\0");
+        // SAFETY: every pointer is a NUL-terminated string that outlives the call.
+        let mounted = unsafe {
+            libc::mount(
+                c"stopped".as_ptr(),
+                target.as_ptr(),
+                c"fuse".as_ptr(),
+                0,
+                options.as_ptr().cast(),
+            )
+        };
+        (mounted == 0).then(|| StoppedMount {
+            dir: target,
+            device: Some(device),
+        })
+    }
+}
+
+impl Drop for StoppedMount {
+    fn drop(&mut self) {
+        // Closing the last device aborts the connection, failing every call waiting on it.
+        drop(self.device.take());
+        // SAFETY: `dir` is a NUL-terminated path that outlives the call.
+        unsafe { libc::umount2(self.dir.as_ptr(), libc::MNT_DETACH) };
+    }
+}
+
 /// Puts an `xdg-open` that does nothing first on the process's `PATH`, once, so a document
 /// shortcut plans on a machine without xdg-utils.
 pub fn stand_in_xdg_open() {
