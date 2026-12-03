@@ -194,9 +194,9 @@ pub async fn activation_for(conn: &zbus::Connection, caller: &str) -> Option<Str
     Some(token).filter(|t| !t.is_empty())
 }
 
-/// Ask the windows of the processes `pids` (host pids) to close, as their X button does, and
-/// return how many were asked: Task Manager's End Task. Blocks for at most
-/// [`crate::METHOD_TIMEOUT`].
+/// Ask the windows of the processes `pids` (host pids) to close, as their X button does but with
+/// no End Program for one not answering, and return how many were asked: Task Manager's End Task,
+/// which offers End Now itself. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn close_windows(pids: &[i32]) -> zbus::Result<u32> {
     windows_call("CloseWindows", pids)
 }
@@ -209,8 +209,12 @@ pub enum WindowAct {
     Activate,
     Minimize,
     Maximize,
-    /// End Task on one window: ask it to close, as its X button does.
+    /// Ask it to close, as its X button does: one not answering gets the compositor's End
+    /// Program.
     Close,
+    /// End Task on one window whose process Task Manager offers End Now for: [`WindowAct::Close`]
+    /// with no End Program.
+    EndTask,
 }
 
 impl WindowAct {
@@ -221,6 +225,7 @@ impl WindowAct {
             WindowAct::Minimize => "MinimizeWindow",
             WindowAct::Maximize => "MaximizeWindow",
             WindowAct::Close => "CloseWindow",
+            WindowAct::EndTask => "EndTaskWindow",
         }
     }
 }

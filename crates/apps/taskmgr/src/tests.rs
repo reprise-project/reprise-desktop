@@ -1421,9 +1421,14 @@ fn record_open(pid: i32, start: u64) -> std::io::Result<OwnedFd> {
     Err(std::io::Error::from_raw_os_error(libc::ESRCH))
 }
 
-/// End Task on `calculator`, then End Now offered once the wait is up, with the client sampled as
-/// started at `first` and then at `then`.
-fn end_now_on_calculator(t: &mut TaskMgr, ctx: &mut Ctx, first: u64, then: u64) -> Option<Ask> {
+/// End Task on `calculator`, which closes its window with `act`, then End Now offered once the
+/// wait is up, with the client sampled as started at `first` and then at `then`.
+fn end_now_on_calculator(
+    t: &mut TaskMgr,
+    ctx: &mut Ctx,
+    act: WindowAct,
+    (first, then): (u64, u64),
+) -> Option<Ask> {
     t.on_window = record_act;
     t.open_process = record_open;
     t.take(lone_snapshot(first, vec![calculator()]), ctx);
@@ -1432,8 +1437,8 @@ fn end_now_on_calculator(t: &mut TaskMgr, ctx: &mut Ctx, first: u64, then: u64) 
     t.event(MAIN, key(keysym::DELETE), ctx);
     assert_eq!(
         ACTED.take(),
-        [(7, WindowAct::Close)],
-        "its window is asked to close"
+        [(7, act)],
+        "its window is asked to close, with End Program where End Now is not waited for"
     );
     if let Some(e) = t.ending.first_mut() {
         e.since -= END_WAIT;
@@ -1446,7 +1451,8 @@ fn end_now_on_calculator(t: &mut TaskMgr, ctx: &mut Ctx, first: u64, then: u64) 
 fn end_now_on_a_window_in_no_app_scope_signals_the_client_first_seen_through_a_pidfd() {
     let mut ctx = ctx();
     let mut t = mgr();
-    let ask = end_now_on_calculator(&mut t, &mut ctx, 900, 900).expect("End Now after the wait");
+    let ask = end_now_on_calculator(&mut t, &mut ctx, WindowAct::EndTask, (900, 900))
+        .expect("End Now after the wait");
     t.asks.close();
     t.answered(ask, Some(0), &ctx);
     assert_eq!(
@@ -1468,7 +1474,7 @@ fn a_window_whose_client_pid_names_another_process_since_is_not_offered_end_now(
     t.take(lone_snapshot(900, vec![calculator()]), &mut ctx);
     t.take(lone_snapshot(901, vec![calculator()]), &mut ctx);
     assert!(
-        end_now_on_calculator(&mut t, &mut ctx, 901, 901).is_none(),
+        end_now_on_calculator(&mut t, &mut ctx, WindowAct::Close, (901, 901)).is_none(),
         "the pid was first seen as a process started at 900"
     );
 }
@@ -1481,7 +1487,7 @@ fn a_window_whose_client_was_gone_when_first_seen_is_never_offered_end_now() {
     gone.procs.pop();
     t.take(gone, &mut ctx);
     assert!(
-        end_now_on_calculator(&mut t, &mut ctx, 900, 900).is_none(),
+        end_now_on_calculator(&mut t, &mut ctx, WindowAct::Close, (900, 900)).is_none(),
         "a process given the dead client's pid since is not the window's"
     );
 }
@@ -1923,7 +1929,10 @@ fn end_task_on_two_windows_judges_both_against_the_windows_up_before_the_first_c
     select_app(&mut t, &mut ctx, "reprise.calc");
     MAPPED.set(Some(vec![7, 8]));
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    assert_eq!(ACTED.take(), [(7, WindowAct::Close), (8, WindowAct::Close)]);
+    assert_eq!(
+        ACTED.take(),
+        [(7, WindowAct::EndTask), (8, WindowAct::EndTask)]
+    );
     let up = vec![calc(7, true), calc(8, true), calc(9, false)];
     t.take(lone_snapshot(900, up.clone()), &mut ctx);
     for e in &mut t.ending {
@@ -1937,6 +1946,8 @@ fn end_task_on_two_windows_judges_both_against_the_windows_up_before_the_first_c
     );
 }
 
+/// Task Manager offers End Now for the windows it may end, so the compositor opens no End Program
+/// for them; any other is closed as its X button does, leaving End Program to the compositor.
 #[test]
 fn a_window_in_no_app_scope_is_offered_end_now_only_for_the_users_own_process_outside_services() {
     let ask = |pid: u32, uid: u32, service: bool| {
@@ -1950,21 +1961,31 @@ fn a_window_in_no_app_scope_is_offered_end_now_only_for_the_users_own_process_ou
         t.event(MAIN, Event::Resized, &mut ctx);
         select_app(&mut t, &mut ctx, "reprise.calc");
         t.event(MAIN, key(keysym::DELETE), &mut ctx);
-        ACTED.take();
+        let acts = ACTED.take();
         if let Some(e) = t.ending.first_mut() {
             e.since -= END_WAIT;
         }
         s.listed = Some(Instant::now());
         t.take(s, &mut ctx);
-        t.asks.up().is_some()
+        (t.asks.up().is_some(), acts)
     };
-    assert!(ask(LONE_PID, UID, false));
-    assert!(
-        !ask(0, UID, false),
-        "no pid: Reprise itself or an unknown client"
+    assert_eq!(
+        ask(LONE_PID, UID, false),
+        (true, vec![(7, WindowAct::EndTask)]),
+        "End Now offered, so its close opens no End Program"
     );
-    assert!(!ask(LONE_PID, 0, false), "another user's process");
-    assert!(!ask(LONE_PID, UID, true), "a portal or other service");
+    let closed = || (false, vec![(7, WindowAct::Close)]);
+    assert_eq!(
+        ask(0, UID, false),
+        closed(),
+        "no pid: Reprise itself or an unknown client; End Program is left to the desktop"
+    );
+    assert_eq!(ask(LONE_PID, 0, false), closed(), "another user's process");
+    assert_eq!(
+        ask(LONE_PID, UID, true),
+        closed(),
+        "a portal or other service"
+    );
 }
 
 fn titled(id: u64, app_id: &str, pid: u32, title: &str) -> AppWindow {
@@ -2071,7 +2092,10 @@ fn end_task_on_windows_outside_every_scope_asks_each_to_close() {
     t.event(MAIN, Event::Resized, &mut ctx);
     select_app(&mut t, &mut ctx, "reprise.calc");
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    assert_eq!(ACTED.take(), [(7, WindowAct::Close), (8, WindowAct::Close)]);
+    assert_eq!(
+        ACTED.take(),
+        [(7, WindowAct::EndTask), (8, WindowAct::EndTask)]
+    );
     let client = Target::Client {
         window: 7,
         pid: LONE_PID as i32,
@@ -2166,7 +2190,7 @@ fn end_task_on_a_program_listed_for_a_sandboxed_window_closes_it_and_spares_the_
     assert!(ENDED.take().is_empty(), "the scope is never signalled");
     assert_eq!(
         ACTED.take(),
-        [(9999, WindowAct::Close)],
+        [(9999, WindowAct::EndTask)],
         "the sandboxed window is asked to close"
     );
     let client = Target::Client {

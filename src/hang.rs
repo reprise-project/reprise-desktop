@@ -290,6 +290,9 @@ enum Target {
 struct WindowHang {
     liveness: Liveness,
     close_asked: bool,
+    /// The bus name whose End Task closed the window without End Program, which is due again
+    /// once that name leaves ([`State::end_task_caller_left`]).
+    end_task_by: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -345,21 +348,22 @@ impl State {
         self.hang.windows.entry(w).or_default()
     }
 
-    /// Ask window `w`'s client to close it, and ping it: a client that does not answer within
-    /// `PING_TIMEOUT` gets End Program. A ping input sent earlier and still out stands in for the
-    /// close's own, so its timeout comes sooner. A [`dying`] program's client is dropped instead.
-    pub fn ping_on_close(&mut self, w: WindowId) {
+    /// Window `w` was asked to close: ping its client, and with `end_program` a client that does
+    /// not answer within `PING_TIMEOUT` gets End Program. A ping input sent earlier and still out
+    /// stands in for the close's own, so its timeout comes sooner. A [`dying`] program's client is
+    /// dropped instead.
+    pub fn ping_on_close(&mut self, w: WindowId, end_program: bool) {
         if self.drop_exited(w) {
             return;
         }
         let outstanding = self.ping_outstanding(w);
         let h = self.window_hang(w);
-        h.close_asked = true;
+        h.close_asked |= end_program;
         let hung = h.liveness.hung(outstanding);
         if !outstanding {
             self.ping(w);
         }
-        if hung {
+        if hung && end_program {
             self.offer_end(w);
         }
     }
@@ -906,8 +910,9 @@ impl State {
 
     /// Task Manager's End Task: the mapped windows whose client is one of `pids`, each asked to
     /// close as its X button does, the box it answers with taking the keyboard
-    /// ([`State::note_close_asked`]). Returns how many there are.
-    pub fn end_task_windows(&mut self, pids: &[i32]) -> usize {
+    /// ([`State::note_close_asked`]), with no End Program: Task Manager offers End Now for the
+    /// program, the bus name `caller`. Returns how many there are.
+    pub fn end_task_windows(&mut self, pids: &[i32], caller: Option<&str>) -> usize {
         let shown: Vec<WindowId> = (self.windows.iter())
             .filter(|w| w.mapped && !w.override_redirect)
             .filter(|w| self.client_pid(w.id).is_some_and(|p| pids.contains(&p)))
@@ -915,7 +920,8 @@ impl State {
             .collect();
         for &w in &shown {
             self.note_close_asked(w);
-            self.close(w);
+            self.ask_close(w, false);
+            self.window_hang(w).end_task_by = caller.map(String::from);
         }
         shown.len()
     }
@@ -936,8 +942,13 @@ impl State {
 
     /// Task Manager's Switch To, Minimize, Maximize or End Task on one window: `act` on the mapped
     /// window [`State::windows_by_app`] lists as `id`. Maximize restores, raises and activates it too.
-    /// False when there is none.
-    pub fn task_window(&mut self, id: u64, act: reprisebus::tray::WindowAct) -> bool {
+    /// End Task without End Program comes from the bus name `caller`. False when there is none.
+    pub fn task_window(
+        &mut self,
+        id: u64,
+        act: reprisebus::tray::WindowAct,
+        caller: Option<&str>,
+    ) -> bool {
         use reprisebus::tray::WindowAct;
         let shown = (self.windows.iter())
             .find(|w| w.id.raw() == id && w.mapped && !w.override_redirect)
@@ -956,8 +967,25 @@ impl State {
                 self.note_close_asked(w);
                 self.close(w);
             }
+            WindowAct::EndTask => {
+                self.note_close_asked(w);
+                self.ask_close(w, false);
+                self.window_hang(w).end_task_by = caller.map(String::from);
+            }
         }
         true
+    }
+
+    /// The bus name `name` that asked End Task's closes left: each window it closed gets End
+    /// Program again, as from its X button, since nothing else offers End Now for it.
+    pub fn end_task_caller_left(&mut self, name: &str) {
+        for h in self.hang.windows.values_mut() {
+            if h.end_task_by.as_deref() == Some(name) {
+                h.end_task_by = None;
+                h.close_asked = true;
+            }
+        }
+        self.offer_due_ends();
     }
 
     /// SIGKILL `pid` unless it forwards X11 windows ([`signalled`]), then disconnect its windows'
@@ -1506,7 +1534,7 @@ mod tests {
             [PID, PID, OTHER],
             "each window is listed with its pid"
         );
-        assert_eq!(h.state.end_task_windows(&[PID, 1]), 2);
+        assert_eq!(h.state.end_task_windows(&[PID, 1], None), 2);
         h.roundtrip(&mut c);
         h.roundtrip(&mut other);
         assert_eq!(c.side.closes, [0, 1], "each window is asked to close");
@@ -1561,13 +1589,13 @@ mod tests {
             .find(|w| w.pid == OTHER as u32)
             .expect("the twin is listed")
             .id;
-        assert!(h.state.task_window(id, WindowAct::Close));
+        assert!(h.state.task_window(id, WindowAct::Close, None));
         h.roundtrip(&mut first);
         h.roundtrip(&mut twin);
         assert_eq!(twin.side.closes, [0], "the window named is asked to close");
         assert!(first.side.closes.is_empty(), "its twin keeps its window");
         assert!(
-            !h.state.task_window(u64::MAX, WindowAct::Close),
+            !h.state.task_window(u64::MAX, WindowAct::Close, None),
             "no such window"
         );
     }
@@ -1589,8 +1617,8 @@ mod tests {
             |h: &mut crate::harness::Harness, c: &mut crate::harness::TestClient, by_pid: bool| {
                 h.state.focus_window(tm.id);
                 match by_pid {
-                    true => assert_eq!(h.state.end_task_windows(&[EDITOR]), 1),
-                    false => assert!(h.state.task_window(main.id.raw(), WindowAct::Close)),
+                    true => assert_eq!(h.state.end_task_windows(&[EDITOR], None), 1),
+                    false => assert!(h.state.task_window(main.id.raw(), WindowAct::Close, None)),
                 }
                 h.roundtrip(c);
             };
@@ -1638,19 +1666,19 @@ mod tests {
             let x = h.state.win(w).expect("mapped");
             (x.minimized, x.maximized)
         };
-        assert!(h.state.task_window(idb, WindowAct::Minimize));
+        assert!(h.state.task_window(idb, WindowAct::Minimize, None));
         assert_eq!(state(&h, b.id), (true, false), "b is minimized");
         assert_eq!(state(&h, a.id), (false, false), "a stays");
-        assert!(h.state.task_window(ida, WindowAct::Maximize));
+        assert!(h.state.task_window(ida, WindowAct::Maximize, None));
         assert_eq!(state(&h, a.id), (false, true), "a is maximized");
         assert_eq!(state(&h, b.id), (true, false), "b stays minimized");
-        assert!(h.state.task_window(idb, WindowAct::Activate));
+        assert!(h.state.task_window(idb, WindowAct::Activate, None));
         assert_eq!(state(&h, b.id), (false, false), "b is restored");
         assert_eq!(h.state.focused, Some(b.id), "b has the focus");
-        assert!(h.state.task_window(ida, WindowAct::Activate));
+        assert!(h.state.task_window(ida, WindowAct::Activate, None));
         assert_eq!(h.state.focused, Some(a.id), "a has the focus");
-        assert!(h.state.task_window(idb, WindowAct::Minimize));
-        assert!(h.state.task_window(idb, WindowAct::Maximize));
+        assert!(h.state.task_window(idb, WindowAct::Minimize, None));
+        assert!(h.state.task_window(idb, WindowAct::Maximize, None));
         assert_eq!(
             state(&h, b.id),
             (false, true),
@@ -1682,7 +1710,10 @@ mod tests {
             "the later window starts active"
         );
         assert_eq!(window_at(&h), Some(over.id), "and on top");
-        assert!(h.state.task_window(under.id.raw(), WindowAct::Maximize));
+        assert!(
+            h.state
+                .task_window(under.id.raw(), WindowAct::Maximize, None)
+        );
         assert!(h.state.win(under.id).expect("mapped").maximized);
         assert_eq!(
             h.state.focused,
@@ -1749,7 +1780,7 @@ mod tests {
         let mut c = h.connect_as(PID);
         let t = h.map_toplevel(&mut c, "app", 200, 100);
         let target = h.state.ping_target(t.id).expect("ping target");
-        h.state.ping_on_close(t.id);
+        h.state.ping_on_close(t.id, true);
         h.state.ping_timed_out(target);
         let up = |h: &crate::harness::Harness| {
             (h.state.dialogs.views.iter()).any(|v| v.dialog.end_program_pid() == Some(PID))
@@ -1760,6 +1791,69 @@ mod tests {
         assert!(!up(&h), "the panel cleared it");
         h.state.close_dialog_at(0);
         assert!(up(&h), "back once the panel closes");
+    }
+
+    #[test]
+    fn end_tasks_close_of_a_hung_window_opens_no_end_program_and_a_plain_close_still_does() {
+        const BY_ID: i32 = i32::MAX - 820;
+        const BY_PID: i32 = i32::MAX - 821;
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut a = h.connect_as(BY_ID);
+        let mut b = h.connect_as(BY_PID);
+        let ta = h.map_toplevel(&mut a, "app", 200, 100);
+        let tb = h.map_toplevel(&mut b, "app", 200, 100);
+        let up = |h: &crate::harness::Harness, pid: i32| {
+            (h.state.dialogs.views.iter()).any(|v| v.dialog.end_program_pid() == Some(pid))
+        };
+        assert!(h.state.task_window(ta.id.raw(), WindowAct::EndTask, None));
+        assert_eq!(h.state.end_task_windows(&[BY_PID], None), 1);
+        for w in [ta.id, tb.id] {
+            let target = h.state.ping_target(w).expect("ping target");
+            h.state.ping_timed_out(target);
+        }
+        assert!(
+            !up(&h, BY_ID) && !up(&h, BY_PID),
+            "Task Manager offers End Now itself"
+        );
+        assert_eq!(
+            h.state.not_responding().len(),
+            2,
+            "both are reported not responding"
+        );
+        assert!(h.state.task_window(ta.id.raw(), WindowAct::Close, None));
+        assert!(
+            up(&h, BY_ID),
+            "a plain close of a hung window opens End Program"
+        );
+    }
+
+    #[test]
+    fn a_hung_window_gets_end_program_once_the_end_task_that_closed_it_leaves_the_bus() {
+        const LEFT: i32 = i32::MAX - 822;
+        const STAYS: i32 = i32::MAX - 823;
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut a = h.connect_as(LEFT);
+        let mut b = h.connect_as(STAYS);
+        let ta = h.map_toplevel(&mut a, "app", 200, 100);
+        let tb = h.map_toplevel(&mut b, "app", 200, 100);
+        let up = |h: &crate::harness::Harness, pid: i32| {
+            (h.state.dialogs.views.iter()).any(|v| v.dialog.end_program_pid() == Some(pid))
+        };
+        assert!(
+            h.state
+                .task_window(ta.id.raw(), WindowAct::EndTask, Some(":1.7"))
+        );
+        assert_eq!(h.state.end_task_windows(&[STAYS], Some(":1.8")), 1);
+        for w in [ta.id, tb.id] {
+            let target = h.state.ping_target(w).expect("ping target");
+            h.state.ping_timed_out(target);
+        }
+        assert!(!up(&h, LEFT) && !up(&h, STAYS));
+        h.state.end_task_caller_left(":1.7");
+        assert!(up(&h, LEFT), "its End Task is gone, so End Program opens");
+        assert!(!up(&h, STAYS), "the other End Task still offers End Now");
     }
 
     #[test]

@@ -155,6 +155,12 @@ impl State {
     }
 
     pub fn close(&mut self, w: WindowId) {
+        self.ask_close(w, true);
+    }
+
+    /// Asks `w` to close and pings its client; with `end_program`, one not answering gets End
+    /// Program ([`State::ping_on_close`]).
+    pub fn ask_close(&mut self, w: WindowId, end_program: bool) {
         match self.win(w).map(|x| &x.kind) {
             Some(Kind::Xdg(t)) => t.send_close(),
             Some(Kind::X11(x)) => {
@@ -164,7 +170,7 @@ impl State {
             }
             None => return,
         }
-        self.ping_on_close(w);
+        self.ping_on_close(w, end_program);
     }
 
     pub fn handle_commit(&mut self, w: WindowId) {

@@ -89,6 +89,8 @@ struct Shell {
 struct Responding {
     watchers: HashSet<String>,
     hung: Vec<reprisebus::tray::Hung>,
+    /// The bus names whose End Task closed windows without End Program.
+    ending: HashSet<String>,
 }
 
 impl Responding {
@@ -100,6 +102,13 @@ impl Responding {
     /// `name` left the bus: whether it was the last to follow the list.
     fn left(&mut self, name: &str) -> bool {
         self.watchers.remove(name) && self.watchers.is_empty()
+    }
+
+    /// The sender of an End Task close, noted so its leaving is told: its name.
+    fn ending(&mut self, hdr: &Header<'_>) -> Option<String> {
+        let name = hdr.sender()?.to_string();
+        self.ending.insert(name.clone());
+        Some(name)
     }
 }
 
@@ -113,13 +122,18 @@ impl Shell {
     ) -> zbus::fdo::Result<u32> {
         self.host_only.check(conn, hdr).await?;
         let (reply, answer) = async_channel::bounded(1);
-        let ev = TrayEvent::WindowsOf { pids, reply };
+        let caller = lock(&self.responding).ending(hdr);
+        let ev = TrayEvent::WindowsOf {
+            pids,
+            caller,
+            reply,
+        };
         emit(&self.events, self.eventfd, ev);
         Ok(answer.recv().await.unwrap_or(0))
     }
 
-    /// `CloseWindow`, `ActivateWindow`, `MinimizeWindow` and `MaximizeWindow`: `act` on the window
-    /// `TaskWindows` lists as `id`.
+    /// `CloseWindow`, `EndTaskWindow`, `ActivateWindow`, `MinimizeWindow` and `MaximizeWindow`:
+    /// `act` on the window `TaskWindows` lists as `id`.
     async fn on_window(
         &self,
         conn: &Connection,
@@ -129,11 +143,16 @@ impl Shell {
     ) -> zbus::fdo::Result<bool> {
         self.host_only.check(conn, hdr).await?;
         let (reply, answer) = async_channel::bounded(1);
-        emit(
-            &self.events,
-            self.eventfd,
-            TrayEvent::OnWindow { id, act, reply },
-        );
+        let caller = (act == WindowAct::EndTask)
+            .then(|| lock(&self.responding).ending(hdr))
+            .flatten();
+        let ev = TrayEvent::OnWindow {
+            id,
+            act,
+            caller,
+            reply,
+        };
+        emit(&self.events, self.eventfd, ev);
         Ok(answer.recv().await.unwrap_or(false))
     }
 }
@@ -327,6 +346,17 @@ impl Shell {
         id: u64,
     ) -> zbus::fdo::Result<bool> {
         self.on_window(conn, &hdr, id, WindowAct::Close).await
+    }
+
+    /// That window asked to close with no End Program if it does not answer: the caller offers
+    /// End Now itself. False when none is mapped.
+    async fn end_task_window(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+        id: u64,
+    ) -> zbus::fdo::Result<bool> {
+        self.on_window(conn, &hdr, id, WindowAct::EndTask).await
     }
 
     /// That window focused and raised, restored when minimized; false when none is mapped.
@@ -1059,6 +1089,9 @@ impl Loop {
         if lock(&self.responding).left(name) {
             self.emit(TrayEvent::WatchResponding(false));
         }
+        if lock(&self.responding).ending.remove(name) {
+            self.emit(TrayEvent::EndTaskCallerLeft(name.to_string()));
+        }
         let dropped = self.screensaver.update(|h| h.forget(name));
         if dropped > 0 {
             log::info!("screensaver: {name} left the bus; {dropped} cookie(s) dropped");
@@ -1071,7 +1104,10 @@ impl Loop {
         self.identities.clear();
         let mut names: HashSet<String> = self.screensaver.holders().into_iter().collect();
         names.extend(lock(&self.senders).0.values().map(|s| s.0.clone()));
-        names.extend(lock(&self.responding).watchers.iter().cloned());
+        {
+            let r = lock(&self.responding);
+            names.extend(r.watchers.iter().chain(&r.ending).cloned());
+        }
         let dbus = zbus::fdo::DBusProxy::new(&self.conn).await.ok();
         for name in names {
             let gone = match (&dbus, zbus::names::BusName::try_from(name.as_str())) {
