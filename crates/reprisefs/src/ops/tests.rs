@@ -1,8 +1,9 @@
 use super::fileio::write_in_place;
 use super::mounts::mount_under;
 use super::put::{
-    FAIL_KEEP_ASIDE, FAIL_PUT_BACK, FAIL_SWAP_BACK, NO_EXCHANGE, NO_LINK, Swap, preflight_merge,
-    refuse_read_only_folders, refuse_stuck_original, replace_file,
+    FAIL_KEEP_ASIDE, FAIL_PUT_BACK, FAIL_SWAP_BACK, NO_EXCHANGE, NO_LINK, PLAIN_RENAME,
+    PlainRename, Swap, preflight_merge, refuse_read_only_folders, refuse_stuck_original,
+    replace_file,
 };
 use super::*;
 use crate::replace::{Replacing, Seen};
@@ -1214,6 +1215,191 @@ fn a_replaced_file_that_cannot_take_its_name_back_is_kept_under_a_visible_name()
 }
 
 #[test]
+fn a_moved_plain_replace_whose_name_another_writer_took_before_a_failed_put_back_keeps_the_source()
+{
+    use crate::testfs::dead;
+    let t = tempfile::tempdir().unwrap();
+    let (a, b) = (t.path().join("a"), t.path().join("b"));
+    let x = b.join("x.txt");
+    dead::hold("put back", &x);
+    let saver = {
+        let (b, x) = (b.clone(), x.clone());
+        std::thread::spawn(move || {
+            let saved = std::panic::catch_unwind(|| {
+                dead::reached_soon("put back", &x);
+                fs::write(b.join("theirs.tmp"), "theirs").unwrap();
+                fs::rename(b.join("theirs.tmp"), &x).unwrap();
+            });
+            dead::let_go("put back", &x);
+            saved.unwrap();
+        })
+    };
+    let seams = || FAIL_PUT_BACK.set(true);
+    let r = plain_replace_with(t.path(), true, true, true, seams, || {});
+    saver.join().expect("the put back reached its rename");
+    assert!(
+        matches!(&r, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::Interrupted),
+        "{:?}",
+        r.err()
+    );
+    assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "new");
+    assert_eq!(fs::read_to_string(&x).unwrap(), "theirs");
+    assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
+}
+
+#[test]
+fn a_plain_replace_whose_rename_went_through_but_failed_is_reported_landed() {
+    for (moving, stop_it) in [(false, false), (true, false), (false, true), (true, true)] {
+        let t = tempfile::tempdir().unwrap();
+        let seams = || PLAIN_RENAME.set(PlainRename::AnswerLost);
+        let r = plain_replace_with(t.path(), moving, true, stop_it, seams, || {});
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        let case = format!("moving {moving}, stopped {stop_it}");
+        if stop_it {
+            assert!(
+                matches!(&r, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::Interrupted),
+                "{case}: {:?}",
+                r.err()
+            );
+            assert_eq!(
+                fs::read_to_string(b.join("x.txt")).unwrap(),
+                "old",
+                "{case}"
+            );
+            assert_eq!(
+                fs::read_to_string(a.join("x.txt")).unwrap(),
+                "new",
+                "{case}"
+            );
+        } else {
+            assert!(matches!(r, Ok(Swap::Replaced)), "{case}: {:?}", r.err());
+            assert_eq!(
+                fs::read_to_string(b.join("x.txt")).unwrap(),
+                "new",
+                "{case}"
+            );
+            assert_eq!(names_in(&a).is_empty(), moving, "{case}");
+        }
+        assert_eq!(names_in(&b), ["x.txt"], "{case}: no part or link stays");
+    }
+}
+
+#[test]
+fn a_plain_replace_whose_answer_and_next_looks_are_lost_keeps_the_original_under_a_visible_name() {
+    for moving in [false, true] {
+        let t = tempfile::tempdir().unwrap();
+        let seams = || PLAIN_RENAME.set(PlainRename::MountDown);
+        let r = plain_replace_with(t.path(), moving, true, false, seams, || {});
+        let b = t.path().join("b");
+        assert!(
+            matches!(&r, Err(PutError::Io(e)) if e.raw_os_error() == Some(libc::EIO)),
+            "moving {moving}: {r:?}",
+            r = r.as_ref().map(|_| ())
+        );
+        assert_eq!(names_in(&b), ["x (2).txt", "x.txt"], "moving {moving}");
+        assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
+        assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
+    }
+}
+
+#[test]
+fn a_failed_put_back_keeps_the_original_while_the_name_holds_what_looks_like_the_moved_file() {
+    use crate::testfs::dead;
+    let t = tempfile::tempdir().unwrap();
+    let (a, b) = (t.path().join("a"), t.path().join("b"));
+    let x = b.join("x.txt");
+    dead::hold("put back", &x);
+    let saver = {
+        let (b, x) = (b.clone(), x.clone());
+        std::thread::spawn(move || {
+            let saved = std::panic::catch_unwind(|| {
+                dead::reached_soon("put back", &x);
+                let mtime = fs::metadata(&x).unwrap().modified().unwrap();
+                let tmp = b.join("same.tmp");
+                fs::write(&tmp, fs::read(&x).unwrap()).unwrap();
+                fs::File::options()
+                    .write(true)
+                    .open(&tmp)
+                    .unwrap()
+                    .set_modified(mtime)
+                    .unwrap();
+                fs::rename(&tmp, &x).unwrap();
+            });
+            dead::let_go("put back", &x);
+            saved.unwrap();
+        })
+    };
+    let seams = || FAIL_PUT_BACK.set(true);
+    let r = plain_replace_with(t.path(), true, true, true, seams, || {});
+    saver.join().expect("the put back reached its rename");
+    assert!(
+        matches!(&r, Ok(Swap::Displaced(n)) if n == "x (2).txt"),
+        "{r:?}",
+        r = r.as_ref().map(|_| ())
+    );
+    assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
+    assert_eq!(fs::read_to_string(&x).unwrap(), "new");
+    assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "new");
+}
+
+#[test]
+fn a_put_back_onto_a_name_another_client_freed_puts_the_original_there() {
+    use crate::testfs::dead;
+    for moving in [false, true] {
+        let t = tempfile::tempdir().unwrap();
+        let (a, x) = (t.path().join("a"), t.path().join("b/x.txt"));
+        dead::hold("put back", &x);
+        let remover = {
+            let x = x.clone();
+            std::thread::spawn(move || {
+                let removed = std::panic::catch_unwind(|| {
+                    dead::reached_soon("put back", &x);
+                    fs::remove_file(&x).unwrap();
+                });
+                dead::let_go("put back", &x);
+                removed.unwrap();
+            })
+        };
+        let seams = || FAIL_PUT_BACK.set(true);
+        let r = plain_replace_with(t.path(), moving, true, true, seams, || {});
+        remover.join().expect("the put back reached its rename");
+        assert!(
+            matches!(&r, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::Interrupted),
+            "moving {moving}: {r:?}",
+            r = r.as_ref().map(|_| ())
+        );
+        assert_eq!(fs::read_to_string(&x).unwrap(), "old", "moving {moving}");
+        assert_eq!(names_in(&t.path().join("b")), ["x.txt"], "moving {moving}");
+        if moving {
+            assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "new");
+        }
+    }
+}
+
+/// On a phone, where what a rename put is told only by kind and size, a rename that failed is no
+/// lost answer while the name it renames from is still there.
+#[test]
+fn a_failed_plain_replace_on_a_phone_of_a_file_the_same_size_is_reported_failed() {
+    for moving in [false, true] {
+        let t = tempfile::tempdir().unwrap();
+        let seams = || {
+            crate::trash::GADGET_RENAME.set(Some(|_: &Path, _: &Path| None));
+            PLAIN_RENAME.set(PlainRename::Refused);
+        };
+        let r = plain_replace_with(t.path(), moving, false, false, seams, || {});
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        assert!(
+            matches!(&r, Err(PutError::Io(e)) if e.raw_os_error() == Some(libc::EIO)),
+            "moving {moving}: {r:?}",
+            r = r.as_ref().map(|_| ())
+        );
+        assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "old");
+        assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "new");
+        assert_eq!(names_in(&b), ["x.txt"], "moving {moving}: no part stays");
+    }
+}
+
+#[test]
 fn without_hard_links_a_plain_replace_that_returned_after_the_give_up_stays_done() {
     let t = tempfile::tempdir().unwrap();
     let r = plain_replace(t.path(), false, false, true, || {});
@@ -1370,6 +1556,107 @@ fn a_move_whose_rename_crosses_mounts_refuses_a_read_only_folder_before_the_copy
     assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
     assert!(!to.exists(), "nothing is copied");
     assert!(src.join("locked/a.txt").exists());
+}
+
+#[test]
+fn a_replace_merge_by_move_whose_rename_crosses_mounts_refuses_a_read_only_folder_up_front() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let (src, dest) = (t.path().join("proj"), t.path().join("dest"));
+    fs::create_dir_all(src.join("locked")).unwrap();
+    fs::create_dir_all(dest.join("proj")).unwrap();
+    fs::write(src.join("a.txt"), "a").unwrap();
+    fs::write(src.join("locked/b.txt"), "b").unwrap();
+    fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o555)).unwrap();
+    let writable = can_write(&src.join("locked"));
+    crate::trash::CROSS_MOUNTS.set(true);
+    let put = put_in_with(
+        &src,
+        "proj",
+        false,
+        &dest,
+        DropOp::Move,
+        &["proj".into()],
+        &|_| None,
+        yes(Seen::of(&dest.join("proj"))).as_ref(),
+    );
+    crate::trash::CROSS_MOUNTS.set(false);
+    fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
+    if writable {
+        eprintln!("this user writes a mode 555 folder: nothing to refuse");
+        return;
+    }
+    assert!(
+        matches!(&put, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied),
+        "{put:?}"
+    );
+    assert!(names_in(&dest.join("proj")).is_empty(), "nothing is merged");
+    assert_eq!(names_in(&src), ["a.txt", "locked"]);
+}
+
+#[test]
+fn two_mounts_of_one_drive_are_told_apart() {
+    const INSIDE: &str = "REPRISE_CROSSES_MOUNTS_TEST";
+    if std::env::var_os(INSIDE).is_none() {
+        crate::testfs::in_own_namespace(
+            "ops::tests::two_mounts_of_one_drive_are_told_apart",
+            INSIDE,
+        );
+        return;
+    }
+    let t = tempfile::tempdir().unwrap();
+    let (a, bound) = (t.path().join("a"), t.path().join("bound"));
+    fs::create_dir_all(a.join("sub")).unwrap();
+    fs::create_dir(&bound).unwrap();
+    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
+    // SAFETY: NUL-terminated strings that outlive the call; the mount is this namespace's own.
+    let mounted = unsafe {
+        libc::mount(
+            c(&a).as_ptr(),
+            c(&bound).as_ptr(),
+            std::ptr::null(),
+            libc::MS_BIND,
+            std::ptr::null(),
+        )
+    };
+    assert_eq!(mounted, 0, "{}", io::Error::last_os_error());
+    use super::mounts::crosses_mounts;
+    assert!(crosses_mounts(&bound.join("sub"), &a).unwrap());
+    assert!(!crosses_mounts(&a.join("sub"), &a).unwrap());
+}
+
+#[test]
+fn a_file_moved_across_mounts_out_of_a_read_only_folder_is_refused_before_the_copy() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let (locked, dest) = (t.path().join("locked"), t.path().join("dest"));
+    fs::create_dir_all(&locked).unwrap();
+    fs::create_dir_all(&dest).unwrap();
+    fs::write(locked.join("a.txt"), "a").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    let writable = can_write(&locked);
+    crate::trash::CROSS_MOUNTS.set(true);
+    let put = put_in(
+        &locked.join("a.txt"),
+        "a.txt",
+        false,
+        &dest,
+        DropOp::Move,
+        &[],
+        &|_| None,
+    );
+    crate::trash::CROSS_MOUNTS.set(false);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    if writable {
+        eprintln!("this user writes a mode 555 folder: nothing to refuse");
+        return;
+    }
+    assert!(
+        matches!(&put, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied),
+        "{put:?}"
+    );
+    assert!(names_in(&dest).is_empty(), "nothing is copied");
+    assert!(locked.join("a.txt").exists());
 }
 
 #[test]
@@ -1906,6 +2193,33 @@ fn an_entry_a_merge_back_left_past_the_named_ones_is_not_called_a_name_clash() {
             (PathBuf::from("c.txt"), None),
         ]
     );
+}
+
+#[test]
+fn a_merge_back_puts_a_link_back_as_a_link() {
+    for cross in [false, true] {
+        let t = tempfile::tempdir().unwrap();
+        let (from, into) = (t.path().join("moved"), t.path().join("proj"));
+        fs::create_dir_all(from.join("sub")).unwrap();
+        fs::create_dir_all(into.join("sub")).unwrap();
+        fs::write(t.path().join("target.txt"), "t").unwrap();
+        fs::write(from.join("sub/a.txt"), "a").unwrap();
+        std::os::unix::fs::symlink("../target.txt", from.join("ln")).unwrap();
+        crate::trash::CROSS_MOUNTS.set(cross);
+        let got = merge_back(&from, &into, &AtomicBool::new(false));
+        crate::trash::CROSS_MOUNTS.set(false);
+        assert_eq!(got.unwrap(), Unmerged::default(), "crossing mounts {cross}");
+        assert_eq!(
+            fs::read_link(into.join("ln")).unwrap(),
+            Path::new("../target.txt"),
+            "crossing mounts {cross}"
+        );
+        assert_eq!(fs::read_to_string(into.join("sub/a.txt")).unwrap(), "a");
+        assert!(
+            !from.exists(),
+            "crossing mounts {cross}: the moved folder goes"
+        );
+    }
 }
 
 /// A merge back that an error stops after part of it went back reports that part, not a failure;

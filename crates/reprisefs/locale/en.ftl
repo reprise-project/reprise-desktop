@@ -196,6 +196,7 @@ left-out-special = { $path } (only files and folders can be copied)
 left-out-changed = { $path } (it changed while it was moved; the copy holds it as it was before)
 left-out-stuck = { $path } (it was copied but cannot be removed: { $why })
 left-out-stopped = { $path } (the operation stopped before it)
+left-out-failed = { $path }: { $why }
 # A move of one item that only made a copy of it.
 left-out-kept-changed = { $name } changed while it was moved, so it stays where it was. The copy holds it as it was before the change.
 left-out-kept-stuck = { $name } was copied but stays where it was, as it cannot be removed: { $why }

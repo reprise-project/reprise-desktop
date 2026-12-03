@@ -18,6 +18,9 @@ pub enum Why {
     Stuck(String),
     /// The put stopped before it, in a folder merge that keeps what it merged.
     Stopped,
+    /// It failed for this reason, and the host answered Cancel, in a folder merge that keeps what
+    /// it merged.
+    Failed(String),
 }
 
 impl Why {
@@ -29,6 +32,7 @@ impl Why {
             Why::Changed => tr!("left-out-changed", path = path),
             Why::Stuck(why) => tr!("left-out-stuck", path = path, why = why.as_str()),
             Why::Stopped => tr!("left-out-stopped", path = path),
+            Why::Failed(why) => tr!("left-out-failed", path = path, why = why.as_str()),
         }
     }
 }
@@ -108,7 +112,7 @@ impl LeftOut {
                 Why::Stuck(why) => {
                     return tr!("left-out-kept-stuck", name = name, why = why.as_str());
                 }
-                Why::Skipped | Why::Special | Why::Stopped => {}
+                Why::Skipped | Why::Special | Why::Stopped | Why::Failed(_) => {}
             }
         }
         let mut lines: Vec<String> = (self.named.iter())

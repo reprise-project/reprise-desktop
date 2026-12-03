@@ -230,6 +230,10 @@ pub(crate) fn unsupported(e: &io::Error) -> bool {
 /// The device and inode at `path`, its link taken as a link.
 fn id_at(path: &Path) -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
+    #[cfg(test)]
+    if LOOKS_FAIL.get() {
+        return None;
+    }
     std::fs::symlink_metadata(path)
         .ok()
         .map(|m| (m.dev(), m.ino()))
@@ -262,6 +266,49 @@ thread_local! {
     pub(super) static NO_EXCHANGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: a file system without hard links (FAT, gvfs).
     pub(super) static NO_LINK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: how the plain rename in [`swap_in`] answers ([`plain_rename`]).
+    pub(super) static PLAIN_RENAME: std::cell::Cell<PlainRename> = const { std::cell::Cell::new(PlainRename::Answers) };
+    /// Tests: every look at a path in [`id_at`] and [`went_through`] fails, as on a mount that stopped
+    /// answering.
+    static LOOKS_FAIL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Tests: how a plain rename answers.
+#[cfg(test)]
+#[derive(Clone, Copy)]
+pub(super) enum PlainRename {
+    Answers,
+    /// It fails with `EIO` and leaves both names as they were.
+    Refused,
+    /// It goes through but answers `EIO`, as a server whose answer was lost does.
+    AnswerLost,
+    /// [`PlainRename::AnswerLost`], and the mount stays down for the looks after it.
+    MountDown,
+}
+
+/// `rename(new, dest)`, the plain rename of [`swap_in`].
+fn plain_rename(new: &Path, dest: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    match PLAIN_RENAME.get() {
+        PlainRename::Answers => {}
+        PlainRename::Refused => return Err(io::Error::from_raw_os_error(libc::EIO)),
+        lost => {
+            std::fs::rename(new, dest)?;
+            LOOKS_FAIL.set(matches!(lost, PlainRename::MountDown));
+            return Err(io::Error::from_raw_os_error(libc::EIO));
+        }
+    }
+    std::fs::rename(new, dest)
+}
+
+/// Whether a plain rename of `new` (`placed`) to `dest` that answered with an error went through
+/// all the same (an NFS retransmit, an sshfs server that ran it): `dest` holds it and `new` is free.
+fn went_through(placed: Option<Placed>, new: &Path, dest: &Path) -> bool {
+    #[cfg(test)]
+    if LOOKS_FAIL.get() {
+        return false;
+    }
+    placed.is_some_and(|p| p.at(dest)) && crate::trash::name_taken(new).is_ok_and(|t| !t)
 }
 
 /// Swap `new` and `dest` back after a swap found the wrong file.
@@ -407,7 +454,10 @@ fn swap_in(
             go_on(stop)?;
             let placed = Placed::of(new);
             let aside = link_aside(dest, dir);
-            let renamed = go_on(stop).and_then(|()| std::fs::rename(new, dest));
+            let renamed = go_on(stop).and_then(|()| match plain_rename(new, dest) {
+                Err(_) if went_through(placed, new, dest) => Ok(()),
+                renamed => renamed,
+            });
             #[cfg(test)]
             crate::testfs::dead::at("rename", dest);
             let unlink = |aside: &Path| {
@@ -420,8 +470,11 @@ fn swap_in(
                 }
             };
             if let Err(e) = renamed {
-                if let Some(aside) = &aside {
-                    unlink(aside);
+                match &aside {
+                    Some(aside) if id_at(dest) == Some(expect) => unlink(aside),
+                    // It may have gone through after all: the original keeps a visible name.
+                    Some(aside) => drop(keep_beside(aside, dest)),
+                    None => {}
                 }
                 return Err(e.into());
             }
@@ -460,7 +513,8 @@ fn link_aside(dest: &Path, dir: &Path) -> Option<PathBuf> {
 
 /// Undo a plain rename of `new` (`placed`, as it was before) over `dest` that returned with the job
 /// stopped: the replaced file, kept as `aside`, takes back `dest`, and a `moved` source first takes
-/// back its own name through a link. Another writer's save at `dest` since stays.
+/// back its own name through a link. Another writer's save at `dest` since stays. A look at `dest`
+/// that fails removes nothing: the replaced file is kept under a numbered name beside it.
 fn put_back(
     new: &Path,
     dest: &Path,
@@ -469,15 +523,43 @@ fn put_back(
     moved: bool,
     stopped: io::Error,
 ) -> Result<Swap, PutError> {
-    let dir = dest.parent().unwrap_or(Path::new("."));
-    let name = dest.file_name().unwrap_or_default();
     let unlink = |p: &Path| {
         if let Err(e) = std::fs::remove_file(p) {
             log::warn!("reprisefs: {} stays: {e}", p.display());
         }
     };
     let ours = || placed.is_some_and(|p| p.at(dest));
-    let taken = || -> Result<Swap, PutError> {
+    let original = id_at(aside);
+    let keep = || Ok(Swap::Displaced(keep_beside(aside, dest)));
+    // After `ours` said no: a failed look, or `dest` ours after all, keeps everything (a move then
+    // reports landed while `new` still links its file); else the put back ends, or their save wins.
+    let not_ours = |stopped: io::Error| -> Result<Swap, PutError> {
+        match std::fs::symlink_metadata(dest) {
+            Ok(_) if ours() => return keep(),
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return match crate::trash::rename_free(aside, dest) {
+                    Ok(()) => Err(stopped.into()),
+                    Err(_) => keep(),
+                };
+            }
+            Err(_) => return keep(),
+        }
+        if original.is_some() && id_at(dest) == original {
+            return Err(stopped.into());
+        }
+        // The link back holds the save that won, or else the moved file (sshfs gives the link its
+        // own node id, so `Placed` cannot tell).
+        if moved && id_at(new).is_some() && id_at(new) == id_at(dest) {
+            unlink(new);
+        } else if moved && std::fs::symlink_metadata(new).is_ok() {
+            // sshfs may give `dest` a new node id: what looks like the moved file still is.
+            if looks_alike(new, dest) {
+                return keep();
+            }
+            unlink(aside);
+            return Err(stopped.into());
+        }
         log::warn!(
             "reprisefs: replaced {} after its job stopped, and another file holds that name since",
             dest.display()
@@ -486,11 +568,12 @@ fn put_back(
         Ok(Swap::Replaced)
     };
     if !ours() {
-        return taken();
+        return not_ours(stopped);
     }
     if moved {
         #[cfg(test)]
         crate::testfs::dead::at("link back", dest);
+        // A save over `dest` between the check above and this link puts their file at `new`.
         if let Err(e) = std::fs::hard_link(dest, new) {
             log::warn!(
                 "reprisefs: replaced {} after its job stopped, and cannot put it back: {e}",
@@ -500,15 +583,12 @@ fn put_back(
             return Ok(Swap::Replaced);
         }
         if !ours() {
-            if placed.is_some_and(|p| p.at(new)) {
-                unlink(aside);
-                return Err(stopped.into());
-            }
-            unlink(new);
-            return taken();
+            return not_ours(stopped);
         }
     }
     // A save over `dest` from here until the rename returns is replaced by the original.
+    #[cfg(test)]
+    crate::testfs::dead::at("put back", dest);
     #[cfg(test)]
     let back = match FAIL_PUT_BACK.get() {
         true => Err(io::Error::other("the rename back was made to fail")),
@@ -523,28 +603,54 @@ fn put_back(
                 "reprisefs: {} cannot take its name back after its job stopped: {e}",
                 dest.display()
             );
+            if !ours() {
+                return not_ours(stopped);
+            }
             if moved {
+                // A save over `dest` between the check above and this unlink is a window left.
                 unlink(new);
             }
-            // Never left with only the part name, which the next copy into the folder sweeps.
-            let linked = at_free_name(dir, name, |to| std::fs::hard_link(aside, to));
-            let kept = match linked {
-                Ok(kept) => {
-                    unlink(aside);
-                    Some(kept)
-                }
-                Err(_) => keep_aside(aside, dir, name),
-            };
-            Ok(Swap::Displaced(kept.unwrap_or_else(|| {
-                log::error!(
-                    "reprisefs: the file {} replaced is only at {}",
-                    dest.display(),
-                    aside.display()
-                );
-                aside.file_name().unwrap_or_default().to_owned()
-            })))
+            keep()
         }
     }
+}
+
+/// Whether `a` and `b` (links taken as links) are of one kind, size and modification time.
+fn looks_alike(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (std::fs::symlink_metadata(a), std::fs::symlink_metadata(b)) {
+        (Ok(a), Ok(b)) => {
+            a.file_type() == b.file_type()
+                && a.size() == b.size()
+                && (a.mtime(), a.mtime_nsec()) == (b.mtime(), b.mtime_nsec())
+        }
+        _ => false,
+    }
+}
+
+/// Give `aside`, the part name keeping the file a plain rename replaced at `dest`, a numbered name
+/// beside `dest`, and return that name. The part name alone is swept by the next copy into the
+/// folder; it stays only when both the link and the rename fail, which is logged.
+fn keep_beside(aside: &Path, dest: &Path) -> OsString {
+    let dir = dest.parent().unwrap_or(Path::new("."));
+    let name = dest.file_name().unwrap_or_default();
+    let kept = match at_free_name(dir, name, |to| std::fs::hard_link(aside, to)) {
+        Ok(kept) => {
+            if let Err(e) = std::fs::remove_file(aside) {
+                log::warn!("reprisefs: {} stays: {e}", aside.display());
+            }
+            Some(kept)
+        }
+        Err(_) => keep_aside(aside, dir, name),
+    };
+    kept.unwrap_or_else(|| {
+        log::error!(
+            "reprisefs: the file {} replaced is only at {}",
+            dest.display(),
+            aside.display()
+        );
+        aside.file_name().unwrap_or_default().to_owned()
+    })
 }
 
 /// Flush `path` to the disk, and everything under it when it is a folder
@@ -702,7 +808,8 @@ fn make_part(dir: &Path, make: impl Fn(&Path) -> io::Result<()>) -> io::Result<P
 /// removes the part and nothing else, so what another job put at `to` meanwhile stays.
 ///
 /// `stop` set before the rename removes the part; set while it was out, what landed goes only while
-/// `to` still holds it ([`Placed`]), else it stays and the job reports it landed after all.
+/// `to` still holds it and every folder in it is as it landed ([`placed_tree`]), else it stays and
+/// the job reports it landed after all.
 pub(crate) fn land_part(
     to: &Path,
     make: impl Fn(&Path) -> io::Result<()>,
@@ -716,11 +823,12 @@ pub(crate) fn land_part(
         ));
     }
     let part = make_part(to.parent().unwrap_or(Path::new(".")), make)?;
-    let mut placed = None;
+    let mut placed = Vec::new();
     ready(&part)
         .and_then(|()| go_on(stop))
         .and_then(|()| {
-            placed = Placed::of_in_folder(&part);
+            placed = placed_tree(&part);
+            go_on(stop)?;
             #[cfg(test)]
             crate::testfs::dead::stall(to);
             crate::trash::rename_free(&part, to)
@@ -731,14 +839,16 @@ pub(crate) fn land_part(
     let Err(stopped) = go_on(stop) else {
         return Ok(());
     };
-    if !placed.is_some_and(|p| p.at(to)) {
+    let held = |(rel, p): &(PathBuf, Placed)| p.at(&under_root(to, rel));
+    if placed.is_empty() || !placed.iter().all(held) {
         log::warn!(
             "reprisefs: {} landed after its job stopped, and that name holds another entry since",
             to.display()
         );
         return Ok(());
     }
-    // An entry another writer puts at or inside `to` from the check until the erase goes with it.
+    // An entry another writer puts at or inside `to` from the check until the erase goes with it, as
+    // does a file in it another writer edited in place since the landing (folder times miss that).
     match super::erase::erase_tree(to, None) {
         Ok(()) => Err(stopped),
         Err(e) => {
@@ -748,6 +858,45 @@ pub(crate) fn land_part(
             );
             Ok(())
         }
+    }
+}
+
+/// The entry at `root` and every folder under it (links not followed, [`MAX_DEPTH`] deep) by its
+/// path under `root`, each as [`Placed::of_in_folder`] keeps it: an entry another client adds in
+/// any of them changes that folder's time. Empty when a look fails, which keeps the tree.
+fn placed_tree(root: &Path) -> Vec<(PathBuf, Placed)> {
+    let mut out = Vec::new();
+    let mut todo = vec![PathBuf::new()];
+    while let Some(rel) = todo.pop() {
+        let at = under_root(root, &rel);
+        let (Some(placed), Ok(meta)) = (Placed::of_in_folder(&at), std::fs::symlink_metadata(&at))
+        else {
+            return Vec::new();
+        };
+        out.push((rel.clone(), placed));
+        crate::progress::step();
+        if !meta.is_dir() || rel.components().count() >= MAX_DEPTH {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&at).and_then(|d| d.collect::<io::Result<Vec<_>>>())
+        else {
+            return Vec::new();
+        };
+        for entry in entries {
+            if entry.file_type().is_ok_and(|k| k.is_dir()) {
+                todo.push(rel.join(entry.file_name()));
+            }
+        }
+    }
+    out
+}
+
+/// `root` joined with `rel`, `root` itself for an empty `rel` (`join` would add a slash, which
+/// follows a link).
+fn under_root(root: &Path, rel: &Path) -> PathBuf {
+    match rel.as_os_str().is_empty() {
+        true => root.to_path_buf(),
+        false => root.join(rel),
     }
 }
 
@@ -803,7 +952,6 @@ fn replace_into(
     files: &BTreeMap<PathBuf, Seen>,
     stop: &AtomicBool,
 ) -> Result<(Swap, LeftOut), PutError> {
-    use std::os::unix::fs::MetadataExt;
     let from = source_meta(src, moving)?;
     let to = std::fs::symlink_metadata(dest)?;
     if is_itself(src, &from, &to) {
@@ -821,7 +969,7 @@ fn replace_into(
             if moving {
                 refuse_holding_mount(src)?;
             }
-            let crossing = moving && from.dev() != to.dev();
+            let crossing = moving && super::mounts::crosses_mounts(src, dest)?;
             if crossing {
                 refuse_stuck_original(src)?;
             }
@@ -1041,12 +1189,17 @@ fn merge_into(
                     break;
                 }
                 Err(PutError::Io(e)) if e.kind() != io::ErrorKind::Interrupted => e,
-                Err(e) => return stopped_part(run, stop, left, &entries[i..], e.in_tree(&name)),
+                Err(e) => {
+                    // A Cancel about an entry of a folder this entry copies.
+                    run.declined |= matches!(&e, PutError::Io(e) if Declined::of(e));
+                    return stopped_part(run, stop, left, &entries[i..], e.in_tree(&name));
+                }
             };
             if run.merged && stop.load(Ordering::Relaxed) {
                 let e = PutError::Io(in_tree(&name, e));
                 return stopped_part(run, stop, left, &entries[i..], e);
             }
+            let why = e.to_string();
             match crate::progress::entry_failed(&from, e) {
                 Err(e) => {
                     let e = PutError::Io(in_tree(&name, e));
@@ -1060,7 +1213,8 @@ fn merge_into(
                 }
                 Ok(Decision::Abort | Decision::Pending) => {
                     run.declined = true;
-                    return stopped_part(run, stop, left, &entries[i..], declined().into());
+                    left.add(name.clone(), Why::Failed(why));
+                    return stopped_part(run, stop, left, &entries[i + 1..], declined().into());
                 }
             }
         }
@@ -1107,9 +1261,10 @@ fn declined() -> io::Error {
     io::Error::new(io::ErrorKind::Interrupted, Declined)
 }
 
-/// The end of a merge that failed with `e` at the first of `rest`, the entries of a folder not yet
-/// merged. Stopped or declined once anything merged, that stays and the rest is named in `left`
-/// ([`Why::Stopped`]), so the job reports the merge as landed. Otherwise it fails with `e`.
+/// The end of a merge that failed with `e`, `rest` the entries of a folder not yet merged (after a
+/// Cancel about an entry, the ones past it, which `left` names with its error). Stopped or declined
+/// once anything merged, that stays and the rest is named in `left` ([`Why::Stopped`]), so the job
+/// reports the merge as landed. Otherwise it fails with `e`.
 fn stopped_part(
     run: &Merging,
     stop: &AtomicBool,
@@ -1134,13 +1289,11 @@ fn stopped_part(
 /// would put a file onto a folder or the reverse, or an entry could not be removed from `from`
 /// after its copy ([`preflight_merge`]).
 pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Result<Unmerged> {
-    use std::os::unix::fs::MetadataExt;
     let as_io = |e: PutError| match e {
         PutError::Io(e) => e,
         other => io::Error::other(other),
     };
-    let dev = |p: &Path| std::fs::symlink_metadata(p).map(|m| m.dev());
-    let crossing = dev(from)? != dev(into)?;
+    let crossing = super::mounts::crosses_mounts(from, into)?;
     if crossing {
         refuse_stuck_original(from).map_err(as_io)?;
     }
