@@ -148,11 +148,22 @@ struct Notepad {
     rescue_dir: Option<PathBuf>,
     /// The recovery file the open document came from, deleted once it is saved or discarded.
     rescued: Option<PathBuf>,
-    /// Sends declined recovery files to the Recycle Bin and deletes used ones, in order, off the
-    /// loop: the recovery dir is under home.
-    recovery: Option<reprisexdg::worker::Worker>,
+    /// Reads and writes the settings file and the recovery dir, in order, off the loop: both are
+    /// under home ([`Notepad::home`]).
+    home: Option<reprisexdg::worker::Worker>,
+    /// The waker `home` wakes the loop with once the loop starts.
+    home_wake: std::sync::Arc<std::sync::OnceLock<Waker>>,
     /// Declined recovery files still on their way to the Recycle Bin: a refusal is told on a wake.
     recycling: Vec<(String, reprisexdg::worker::Answer<std::io::Result<()>>)>,
+    /// A recovery file Yes opens whose read has not answered: it opens on the wake it lands on.
+    recovering: Option<(PathBuf, reprisexdg::worker::Answer<file::RecoveredRead>)>,
+    /// The last write queued on `home`; a close waits for it, and so for every write before it.
+    writes: Option<reprisexdg::worker::Answer<()>>,
+    /// Quit waits, hidden, for the writes still out on `home`, until this deadline.
+    closing: Option<std::time::Instant>,
+    /// Holds the rescue's write until a test sends, as a recovery dir that does not answer would.
+    #[cfg(test)]
+    rescue_gate: Option<std::sync::mpsc::Receiver<()>>,
     /// Takes each file opened or saved.
     recent: Recent,
     /// Kept here because `children(&self)` has no `Ctx`.
@@ -243,8 +254,14 @@ impl Notepad {
             asks: Asks::new(ASK),
             rescue_dir: recovery_dir(),
             rescued: None,
-            recovery: None,
+            home: None,
+            home_wake: Default::default(),
             recycling: Vec::new(),
+            recovering: None,
+            writes: None,
+            closing: None,
+            #[cfg(test)]
+            rescue_gate: None,
             recent: Recent::at(DESKTOP, None),
             dialog_text: repriseapp::start_text(),
             dialog_px: repriseapp::start_px(),
@@ -355,6 +372,11 @@ impl App for Notepad {
     }
 
     fn start(&mut self, waker: Waker) -> Start {
+        let _ = self.home_wake.set(waker.clone());
+        // A read that landed before the loop ran had no waker to wake.
+        if self.recovering.is_some() {
+            waker.wake();
+        }
         self.waker = Some(waker);
         Start::Continue
     }
@@ -464,7 +486,25 @@ impl App for Notepad {
             self.find_focused = on.then_some(win);
         }
         let printed = win == MAIN && matches!(ev, Event::Wake) && self.printing.wake();
-        let recycled = win == MAIN && matches!(ev, Event::Wake) && self.take_recycled();
+        let woke = win == MAIN && matches!(ev, Event::Wake);
+        let recycled = woke && self.take_recycled();
+        if recycled {
+            self.closing = None;
+        }
+        if woke
+            && self
+                .closing
+                .is_some_and(|by| !self.writing() || std::time::Instant::now() >= by)
+        {
+            if self.writing() {
+                log::error!("notepad: quit with writes still out; home does not answer");
+            }
+            return Reply {
+                quit: true,
+                ..Default::default()
+            };
+        }
+        let recovered = woke.then(|| self.take_recovering()).flatten();
         let saved = match (win, &ev) {
             (MAIN, Event::Wake) => self.zip_save.wake(),
             _ => Woke::Nothing,
@@ -500,6 +540,10 @@ impl App for Notepad {
         let reply = Reply {
             redraw_all: reply.redraw_all || find_focus.is_some() || printed || recycled,
             ..reply
+        };
+        let reply = match recovered {
+            Some(r) => reply.and(r),
+            None => reply,
         };
         self.sync_menus();
         self.unsaved.store(self.dirty(), Ordering::Relaxed);
@@ -591,6 +635,11 @@ impl Extended for Notepad {
 
     fn emergency(&mut self) {
         self.rescue();
+    }
+
+    /// Quit waits, with no window, for the writes still out.
+    fn hidden(&self) -> bool {
+        self.closing.is_some()
     }
 
     fn draw_failed(&mut self, error: &str) -> Reply {
@@ -705,9 +754,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     notepad.forms = repriseapp::start_forms();
     notepad.recent = Recent::new(DESKTOP);
     notepad.settings_path = settings::path();
-    if let Some(path) = notepad.settings_path.clone() {
-        notepad.take_settings(settings::load(&path));
-    }
+    notepad.load_settings();
     if let Some(p) = notepad.path.clone() {
         notepad.recent.record(&p);
     }
