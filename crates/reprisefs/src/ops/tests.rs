@@ -3515,6 +3515,38 @@ fn erasing_what_was_made_goes_on_past_a_folder_it_cannot_write_and_names_it() {
 }
 
 #[test]
+fn erasing_what_was_made_that_stops_part_way_keeps_what_it_named_and_names_the_folder_stuck() {
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("src");
+    fs::create_dir_all(src.join("sub")).unwrap();
+    fs::write(src.join("sub/x"), "x").unwrap();
+    fs::write(src.join("sub/y"), "y").unwrap();
+    let made = build_dir(&src, &t.path().join("copy"), &AtomicBool::new(false)).unwrap();
+    fs::remove_file(src.join("sub/x")).unwrap();
+    fs::create_dir(src.join("sub/x")).unwrap();
+    let id = crate::undo::file_id(&src).unwrap();
+    // The walk enters `sub`, names `sub/x` as changed, then stops before `sub/y`.
+    super::erase::REOPENS_BEFORE_FAIL.set(Some(1));
+    let out = erase_made(&src, &made);
+    super::erase::REOPENS_BEFORE_FAIL.set(None);
+    let out = out.unwrap();
+    assert_eq!(
+        named(&out),
+        [
+            (
+                String::new(),
+                Why::Stuck("a folder in it was replaced while it was removed".into())
+            ),
+            ("sub/x".to_string(), Why::Changed),
+        ]
+    );
+    assert_eq!(out.stayed, Stayed::Part(id));
+    let mut left = walkdir(&src);
+    left.sort();
+    assert_eq!(left, ["sub", "sub/x", "sub/y"]);
+}
+
+#[test]
 fn erasing_what_was_made_never_enters_a_folder_swapped_for_a_link() {
     let t = tempfile::tempdir().unwrap();
     let (src, made) = copied_tree(t.path());

@@ -1648,6 +1648,74 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_copy_whose_landing_another_writer_added_to_within_its_folder_time_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        std::fs::create_dir_all(src.join("Photos/2024")).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(src.join("Photos/2024/a.jpg"), "jpeg").unwrap();
+        let at = dest.join("Photos");
+        let mut job = gave_up_at_then(
+            vec![item(src.join("Photos"), DropOp::Copy)],
+            &dest,
+            "rename",
+            &at,
+            || {
+                crate::testfs::dead::reached_soon("rename", &at);
+                // A drive with whole-second times shows the folder's time unchanged.
+                let folder = at.join("2024");
+                let time = std::fs::metadata(&folder).unwrap().modified().unwrap();
+                std::fs::write(folder.join("theirs.jpg"), "theirs").unwrap();
+                let times = std::fs::FileTimes::new().set_modified(time);
+                std::fs::File::open(&folder)
+                    .unwrap()
+                    .set_times(times)
+                    .unwrap();
+            },
+        );
+        let late = job.late();
+        assert!(
+            matches!(late.as_slice(), [PutEvent::Landed { index: 0, landed, .. }] if landed == "Photos"),
+            "{late:?}"
+        );
+        assert_eq!(
+            names(&at.join("2024")),
+            ["a.jpg", "theirs.jpg"],
+            "their file stays"
+        );
+    }
+
+    #[test]
+    fn a_folder_copy_whose_landed_file_another_writer_edited_in_place_after_the_give_up_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        std::fs::create_dir_all(src.join("Photos")).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(src.join("Photos/a.jpg"), "jpeg").unwrap();
+        let at = dest.join("Photos");
+        let mut job = gave_up_at_then(
+            vec![item(src.join("Photos"), DropOp::Copy)],
+            &dest,
+            "rename",
+            &at,
+            || {
+                crate::testfs::dead::reached_soon("rename", &at);
+                std::fs::write(at.join("a.jpg"), "jpeg, edited").unwrap();
+            },
+        );
+        let late = job.late();
+        assert!(
+            matches!(late.as_slice(), [PutEvent::Landed { index: 0, landed, .. }] if landed == "Photos"),
+            "{late:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(at.join("a.jpg")).unwrap(),
+            "jpeg, edited",
+            "their edit stays"
+        );
+    }
+
+    #[test]
     fn a_put_whose_name_another_writer_took_after_the_give_up_leaves_theirs_and_lands_late() {
         for op in [DropOp::Copy, DropOp::Move] {
             let t = tempfile::tempdir().unwrap();

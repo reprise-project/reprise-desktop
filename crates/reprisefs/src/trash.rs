@@ -1382,7 +1382,7 @@ fn landed(from: &Path, to: &Path) -> bool {
 /// What a rename put at a name, to tell it from another writer's save there since. sshfs keeps the
 /// inode of a name saved over, so a file's size and time count; gvfs gives an entry renamed on a
 /// phone a new inode, so there only kind and size do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Placed {
     id: Option<(u64, u64)>,
     kind: u32,
@@ -1397,10 +1397,15 @@ impl Placed {
         Placed::read(path, false)
     }
 
-    /// [`Placed::of`] that also keeps a folder's modification time, which an entry another client
-    /// adds inside changes. For an entry renamed within its folder.
-    pub(crate) fn of_in_folder(path: &Path) -> Option<Placed> {
-        Placed::read(path, true)
+    /// Whether `path` lies in a phone's or camera's folder, as [`Placed::of_meta`] takes it for the
+    /// entries in and under it.
+    pub(crate) fn gadget_at(path: &Path) -> bool {
+        on_gadget(path, path).is_some()
+    }
+
+    /// [`Placed::of`] from `m`, the entry's `symlink_metadata`, that also keeps a folder's time.
+    pub(crate) fn of_meta(m: &std::fs::Metadata, gadget: bool) -> Placed {
+        Placed::from(m, gadget, true)
     }
 
     fn read(path: &Path, folder_time: bool) -> Option<Placed> {

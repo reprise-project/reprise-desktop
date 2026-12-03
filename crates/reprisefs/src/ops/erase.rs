@@ -35,7 +35,9 @@ pub(crate) fn erase_counted(path: &Path, meter: &Meter) -> io::Result<()> {
 /// remove stays too, and the walk goes on; one already gone counts as removed.
 /// Each entry is a step of this thread's job ([`crate::progress::step`]), not counted on its bar.
 /// Returns the entries changed or stuck, and what of `path` stayed: [`Stayed::Whole`] for a `path`
-/// that is no longer the folder the copy listed. An error stops the walk part way.
+/// that is no longer the folder the copy listed. A walk that stops part way (`path` unreadable, or
+/// a folder more than [`OPEN_LEVELS`] down replaced on the way) names `path` itself as stuck too.
+/// An error is a refusal before the walk.
 pub(crate) fn erase_made(path: &Path, made: &Made) -> io::Result<LeftOut> {
     refuse_mount_point(path)?;
     let meta = match std::fs::symlink_metadata(path) {
@@ -48,12 +50,27 @@ pub(crate) fn erase_made(path: &Path, made: &Made) -> io::Result<LeftOut> {
     refuse_holding_mount(path)?;
     let (parent, name) = parent_and_name(path)?;
     let mut failed = Failures::default();
-    let stayed = remove_tree_at(parent.as_fd(), &name, None, Some(&mut failed), Some(made))?;
-    let mut left = failed.left;
-    if stayed {
-        left.stayed = Stayed::Part(made.id().file_id());
+    let id = made.id().file_id();
+    match remove_tree_at(parent.as_fd(), &name, None, Some(&mut failed), Some(made)) {
+        Ok(false) => Ok(failed.left),
+        Ok(true) => Ok(LeftOut {
+            stayed: Stayed::Part(id),
+            ..failed.left
+        }),
+        Err(e) => {
+            log::warn!(
+                "reprisefs: erasing the original {} stopped part way, and what is left stays: {e}",
+                path.display()
+            );
+            let mut left = LeftOut::default();
+            left.add(PathBuf::new(), Why::Stuck(e.to_string()));
+            left.absorb(Path::new(""), failed.left);
+            if crate::undo::file_id(path) == Some(id) {
+                left.stayed = Stayed::Part(id);
+            }
+            Ok(left)
+        }
     }
-    Ok(left)
 }
 
 /// [`erase`] of `name` in the folder open as `dir`, counted on `meter` as [`erase_counted`] or
@@ -434,6 +451,13 @@ fn os(name: &CStr) -> &std::ffi::OsStr {
     std::ffi::OsStr::from_bytes(name.to_bytes())
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: how many [`reopen`] calls on this thread pass before one fails, stopping the walk.
+    pub(super) static REOPENS_BEFORE_FAIL: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// The open folder of `stack`'s last level, opening again by name the levels [`remove_tree_at`]
 /// closed; one that is no longer the folder it listed fails.
 fn reopen<'a>(
@@ -441,6 +465,15 @@ fn reopen<'a>(
     stack: &'a mut [Level<'_>],
     dev: Mount,
 ) -> io::Result<BorrowedFd<'a>> {
+    #[cfg(test)]
+    if let Some(n) = REOPENS_BEFORE_FAIL.get() {
+        REOPENS_BEFORE_FAIL.set(n.checked_sub(1));
+        if n == 0 {
+            return Err(io::Error::other(
+                "a folder in it was replaced while it was removed",
+            ));
+        }
+    }
     let top = stack.len() - 1;
     let first = stack
         .iter()
