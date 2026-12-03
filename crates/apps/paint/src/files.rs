@@ -44,14 +44,8 @@ fn default_dir() -> PathBuf {
 impl Paint {
     fn dialog_at(&mut self, fields: Fields) -> FileDlg {
         let u = self.forms.text;
-        match self
-            .path
-            .as_deref()
-            .and_then(reprisefs::archivecopy::dialog_folder)
-        {
-            Some(dir) => self.host.open(&dir, fields, u),
-            None => self.host.open_last(default_dir, fields, u),
-        }
+        let start = (self.path.as_deref()).and_then(reprisefs::archivecopy::dialog_folder);
+        (self.host).open_at(start.as_deref(), default_dir, fields, u)
     }
 
     pub(crate) fn open_dialog_files(&mut self) {

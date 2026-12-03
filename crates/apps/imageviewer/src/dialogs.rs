@@ -121,10 +121,7 @@ impl Viewer {
         };
         let units = self.forms.text;
         let dir = self.folder.current().and_then(Path::parent);
-        self.open = Some(match dir {
-            Some(dir) => self.host.open(dir, fields, units),
-            None => self.host.open_last(pictures, fields, units),
-        });
+        self.open = Some(self.host.open_at(dir, pictures, fields, units));
     }
 
     /// A typed folder opens in the dialog; a file shows, with its folder's pictures around it.

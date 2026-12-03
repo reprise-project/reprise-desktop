@@ -611,9 +611,7 @@ impl NetApp {
                 None => return,
             },
         };
-        let start = current
-            .and_then(|p| p.parent().map(PathBuf::from))
-            .filter(|d| d.is_dir());
+        let start = current.and_then(|p| p.parent().map(PathBuf::from));
         self.browse_for = Some(to);
         let fields = Fields {
             title: tr!("network-choose-file-title"),
@@ -622,10 +620,7 @@ impl NetApp {
             multiple: false,
             filters: vec![tr!("network-filter-keys"), tr!("network-filter-all")],
         };
-        self.import = Some(match start {
-            Some(dir) => self.import_host.open(&dir, fields, u),
-            None => self.import_host.open_last(home_dir, fields, u),
-        });
+        self.import = Some((self.import_host).open_at(start.as_deref(), home_dir, fields, u));
     }
 
     fn file_title(&self) -> String {

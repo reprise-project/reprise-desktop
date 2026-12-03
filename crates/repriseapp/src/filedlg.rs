@@ -728,6 +728,9 @@ pub struct Host {
     wake: Option<crate::Waker>,
     /// A folder still being read after [`LIST_WAIT`]; the dialog shows the one before.
     reading: Option<(ReadKey, Job<Read>)>,
+    /// The folder [`Host::open_at`] opened on when its check did not answer: its first listing
+    /// does not wait.
+    unanswered: Option<PathBuf>,
     /// The icon theme the shown listing's icons came from.
     listed_theme: Option<Arc<IconTheme>>,
     /// The shown folder read again for a new icon theme's icons ([`Host::restyle`]).
@@ -833,6 +836,45 @@ impl Host {
         self.open_in(None, fallback, fields, u)
     }
 
+    /// [`Host::open`] on `start`, a document's folder, while it is still a folder, else
+    /// [`Host::open_last`]. The check runs on a listing thread; past [`LIST_WAIT`] the dialog opens
+    /// on `start`, and its first [`Host::list`] goes on without waiting for the read.
+    pub fn open_at(
+        &mut self,
+        start: Option<&Path>,
+        fallback: impl FnOnce() -> PathBuf + Send + 'static,
+        fields: Fields,
+        u: TextUnits,
+    ) -> FileDlg {
+        let Some(start) = start else {
+            return self.open_last(fallback, fields, u);
+        };
+        let dir = start.to_path_buf();
+        let check = Job::spawn(None, move || dir.is_dir());
+        self.open_checked(start, check, LIST_WAIT, fallback, fields, u)
+    }
+
+    /// [`Host::open_at`] on `start`, `check` answering whether it is still a folder within `wait`.
+    fn open_checked(
+        &mut self,
+        start: &Path,
+        check: Job<bool>,
+        wait: std::time::Duration,
+        fallback: impl FnOnce() -> PathBuf + Send + 'static,
+        fields: Fields,
+        u: TextUnits,
+    ) -> FileDlg {
+        match check.wait(wait) {
+            Some(true) => self.open(start, fields, u),
+            Some(false) => self.open_last(fallback, fields, u),
+            None => {
+                let dlg = self.open(start, fields, u);
+                self.unanswered = Some(start.to_path_buf());
+                dlg
+            }
+        }
+    }
+
     /// The look the next dialog opens in, for a host that opens one before its program has
     /// published a look (the portal). Without it the dialog opens in the published look.
     pub fn set_forms(&mut self, forms: Theme) {
@@ -860,6 +902,7 @@ impl Host {
         };
         self.folder = Some(self.folders.id(&dir));
         self.watched = None;
+        self.unanswered = None;
         self.ask.drain();
         self.deleting = None;
         self.searching = None;
@@ -1885,8 +1928,12 @@ impl Host {
             Some((k, job)) if k == key => job,
             _ => start(&path, key.hidden),
         };
+        let wait = match self.unanswered.take() {
+            Some(dead) if dead == path => std::time::Duration::ZERO,
+            _ => LIST_WAIT,
+        };
         self.again = Some((key.clone(), path, Box::new(start)));
-        match job.wait(LIST_WAIT) {
+        match job.wait(wait) {
             Some(r) => self.show_read(dlg, id, r, icons),
             None => self.reading = Some((key, job)),
         }
