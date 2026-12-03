@@ -1,0 +1,260 @@
+//! Reads and writes of files under a home that may lie on a network mount that stopped answering.
+//! A [`Worker`] runs them one at a time, in order, on a thread of its own, so a dead mount holds
+//! that thread and never the caller's loop. The caller waits a deadline for an answer and goes on
+//! with the last good value; while a job it gave up on has not finished, later asks queue nothing
+//! and return at once, so a dead mount costs one thread and one wait.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// How long a program waits on a file under home before it goes on with what it last read.
+pub const WAIT: Duration = Duration::from_secs(1);
+
+type Job = Box<dyn FnOnce() + Send>;
+
+/// A thread running jobs in the order they came, started at the first.
+pub struct Worker {
+    name: &'static str,
+    jobs: Mutex<Option<Sender<Job>>>,
+    state: Arc<State>,
+}
+
+#[derive(Default)]
+struct State {
+    sent: AtomicU64,
+    done: AtomicU64,
+    /// The number of the last job a wait gave up on; the worker is stuck until `done` passes it.
+    given_up: AtomicU64,
+    wake: Option<Box<dyn Fn() + Send + Sync>>,
+}
+
+/// A job's answer, once the worker gets to it.
+pub struct Answer<T> {
+    rx: Receiver<T>,
+    seq: u64,
+    state: Arc<State>,
+}
+
+impl Worker {
+    pub fn new(name: &'static str) -> Worker {
+        Worker::with_state(name, State::default())
+    }
+
+    /// A worker that calls `wake` on its thread after each job, for a loop to take a late answer.
+    pub fn waking(name: &'static str, wake: impl Fn() + Send + Sync + 'static) -> Worker {
+        let state = State {
+            wake: Some(Box::new(wake)),
+            ..State::default()
+        };
+        Worker::with_state(name, state)
+    }
+
+    fn with_state(name: &'static str, state: State) -> Worker {
+        Worker {
+            name,
+            jobs: Mutex::new(None),
+            state: Arc::new(state),
+        }
+    }
+
+    /// Queues `job` behind the jobs before it.
+    pub fn send<T: Send + 'static>(&self, job: impl FnOnce() -> T + Send + 'static) -> Answer<T> {
+        let (tx, rx) = channel();
+        let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        let seq = self.state.sent.fetch_add(1, Ordering::AcqRel) + 1;
+        if jobs.is_none() {
+            *jobs = self.spawn();
+        }
+        let job: Job = Box::new(move || drop(tx.send(job())));
+        if !jobs.as_ref().is_some_and(|s| s.send(job).is_ok()) {
+            // Counted as done, so a wait given up on after it can still end; the next send
+            // starts a thread again.
+            *jobs = None;
+            self.state.done.fetch_add(1, Ordering::AcqRel);
+            log::warn!("{} worker is not running; its job is dropped", self.name);
+        }
+        Answer {
+            rx,
+            seq,
+            state: self.state.clone(),
+        }
+    }
+
+    /// `job`'s answer if it comes within `wait`; None past it, and None at once, queuing nothing,
+    /// while the worker is [`Worker::stuck`].
+    pub fn ask<T: Send + 'static>(
+        &self,
+        wait: Duration,
+        job: impl FnOnce() -> T + Send + 'static,
+    ) -> Option<T> {
+        if self.stuck() {
+            return None;
+        }
+        self.send(job).wait(wait)
+    }
+
+    /// Queues `job`, a write that must happen, and waits up to `wait` for its answer; while the
+    /// worker is [`Worker::stuck`] it waits for nothing and the answer is dropped.
+    pub fn run<T: Send + 'static>(
+        &self,
+        wait: Duration,
+        job: impl FnOnce() -> T + Send + 'static,
+    ) -> Option<T> {
+        let stuck = self.stuck();
+        let answer = self.send(job);
+        if stuck { None } else { answer.wait(wait) }
+    }
+
+    /// Whether a job an [`Answer::wait`] gave up on has not finished.
+    pub fn stuck(&self) -> bool {
+        self.state.done.load(Ordering::Acquire) < self.state.given_up.load(Ordering::Acquire)
+    }
+
+    /// The thread's queue; None if no thread starts. A job that panics is counted as done and the
+    /// thread goes on.
+    fn spawn(&self) -> Option<Sender<Job>> {
+        let (tx, rx) = channel::<Job>();
+        let (name, state) = (self.name, self.state.clone());
+        let started = std::thread::Builder::new()
+            .name(format!("{name}-worker"))
+            .spawn(move || {
+                for job in rx {
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
+                        log::warn!("a {name} job panicked; its answer is dropped");
+                    }
+                    state.done.fetch_add(1, Ordering::AcqRel);
+                    if let Some(wake) = &state.wake {
+                        wake();
+                    }
+                }
+            });
+        match started {
+            Ok(_) => Some(tx),
+            Err(e) => {
+                log::warn!("no {name} worker: {e}");
+                None
+            }
+        }
+    }
+}
+
+impl<T> Answer<T> {
+    /// The answer, if it comes within `wait`; past it the worker counts as stuck until this job
+    /// finishes.
+    pub fn wait(&self, wait: Duration) -> Option<T> {
+        match self.rx.recv_timeout(wait) {
+            Ok(answer) => Some(answer),
+            Err(RecvTimeoutError::Timeout) => {
+                self.state.given_up.fetch_max(self.seq, Ordering::AcqRel);
+                None
+            }
+            Err(RecvTimeoutError::Disconnected) => None,
+        }
+    }
+
+    /// The answer, if it has come.
+    pub fn take(&self) -> Option<T> {
+        self.rx.try_recv().ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    const LONG: Duration = Duration::from_secs(30);
+
+    #[test]
+    fn an_ask_past_its_wait_is_dropped_and_later_asks_wait_for_nothing() {
+        let w = Worker::new("test");
+        let (go, gate) = channel::<()>();
+        let ran = Arc::new(AtomicUsize::new(0));
+        let r = ran.clone();
+        let blocked = w.ask(Duration::from_millis(20), move || {
+            gate.recv().ok();
+            r.fetch_add(1, Ordering::AcqRel);
+            1
+        });
+        assert_eq!(blocked, None);
+        assert!(w.stuck());
+        let r = ran.clone();
+        let start = std::time::Instant::now();
+        assert_eq!(w.ask(LONG, move || r.fetch_add(1, Ordering::AcqRel)), None);
+        assert!(start.elapsed() < LONG / 2, "a stuck worker answers at once");
+
+        go.send(()).unwrap();
+        let until = std::time::Instant::now() + LONG;
+        while w.stuck() {
+            assert!(std::time::Instant::now() < until, "the job never finished");
+            std::thread::yield_now();
+        }
+        assert_eq!(
+            ran.load(Ordering::Acquire),
+            1,
+            "the skipped ask queued nothing"
+        );
+        assert_eq!(
+            w.ask(LONG, || 2),
+            Some(2),
+            "the late answer is not handed on"
+        );
+    }
+
+    #[test]
+    fn a_job_that_panics_leaves_the_worker_running() {
+        let w = Worker::new("test");
+        let (go, gate) = channel::<()>();
+        let panicked = w.send(move || -> u32 {
+            gate.recv().ok();
+            panic!("a job that panics");
+        });
+        assert_eq!(panicked.wait(Duration::from_millis(20)), None);
+        assert!(w.stuck());
+        go.send(()).unwrap();
+        let until = std::time::Instant::now() + LONG;
+        while w.stuck() {
+            assert!(
+                std::time::Instant::now() < until,
+                "the panic left the worker stuck"
+            );
+            std::thread::yield_now();
+        }
+        assert_eq!(w.ask(LONG, || 2), Some(2), "the next job runs");
+    }
+
+    #[test]
+    fn jobs_run_in_order_and_a_write_runs_while_stuck() {
+        let (woke, wakes) = channel::<()>();
+        let woke = Mutex::new(woke);
+        let w = Worker::waking("test", move || {
+            let _ = woke.lock().unwrap().send(());
+        });
+        let (go, gate) = channel::<()>();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let s = seen.clone();
+        let first = w.send(move || {
+            gate.recv().ok();
+            s.lock().unwrap().push(1);
+        });
+        assert_eq!(first.wait(Duration::from_millis(20)), None);
+        assert!(w.stuck());
+        let s = seen.clone();
+        let start = std::time::Instant::now();
+        assert_eq!(w.run(LONG, move || s.lock().unwrap().push(2)), None);
+        assert!(
+            start.elapsed() < LONG / 2,
+            "a run on a stuck worker waits for nothing"
+        );
+        let s = seen.clone();
+        let third = w.send(move || s.lock().unwrap().push(3));
+        go.send(()).unwrap();
+        assert_eq!(third.wait(LONG), Some(()));
+        assert_eq!(first.take(), Some(()), "the late answer is there to take");
+        assert_eq!(*seen.lock().unwrap(), [1, 2, 3]);
+        assert!(!w.stuck());
+        assert!(wakes.recv_timeout(LONG).is_ok(), "each job wakes the loop");
+    }
+}
