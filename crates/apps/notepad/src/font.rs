@@ -55,12 +55,6 @@ impl Notepad {
         self.scroll_to_caret(ctx);
     }
 
-    pub(crate) fn save_settings(&self) {
-        if let Some(path) = &self.settings_path {
-            settings::save(path, &self.settings);
-        }
-    }
-
     pub(crate) fn font_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         let px = self.forms.fonts.size_px;
         match form_event(&mut self.font, &ev, &ctx.text, px, ctx.caret_on) {

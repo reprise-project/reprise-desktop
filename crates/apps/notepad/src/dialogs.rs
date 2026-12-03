@@ -11,8 +11,8 @@ pub(crate) enum Ask {
     Changed,
     /// The file did not decode; Yes shows this lossy copy, of the recovery file when one is named.
     Lossy(String, Option<PathBuf>),
-    /// A recovery file; Yes opens its text.
-    Recovered(PathBuf),
+    /// A recovery file and the name its prompt gave it; Yes opens its text.
+    Recovered(PathBuf, String),
     /// The encoding picked cannot hold the text; Yes saves in UTF-8 to Save As's pick, or with
     /// `None` over the document's file.
     Unheld(Option<PathBuf>),
@@ -275,7 +275,7 @@ impl Notepad {
                 self.confirm_then(PendingAction::Lossy(text, recovered))
             }
             Ask::Lossy(..) => Reply::redraw_all(),
-            Ask::Recovered(file) => self.recovered_answered(file, button),
+            Ask::Recovered(file, name) => self.recovered_answered(file, name, button),
             Ask::Unheld(save_as) => self.unheld_answered(save_as, button),
             Ask::Overwrite(path) if button == Some(0) => self.saveas_write(path),
             Ask::ReadOnly => self.read_only_answered(button),

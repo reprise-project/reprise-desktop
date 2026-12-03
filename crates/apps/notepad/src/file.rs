@@ -413,6 +413,12 @@ impl Notepad {
 
     /// Leaves unsaved text in the recovery dir, in place of the recovery file it was opened from.
     pub(crate) fn rescue(&mut self) {
+        self.rescue_within(repriseapp::rescue_wait());
+    }
+
+    /// [`Notepad::rescue`] written on a thread of its own, so no job held on `home` stands before
+    /// it, waiting up to `wait`.
+    pub(crate) fn rescue_within(&mut self, wait: std::time::Duration) {
         // A file shown a page at a time is all on disk already.
         let held = self.dirty() && self.paged.is_none();
         let Some(dir) = self.rescue_dir.as_deref().filter(|_| held) else {
@@ -424,33 +430,94 @@ impl Notepad {
             .and_then(|p| p.file_stem())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| tr!("untitled"));
-        match write_recovery(
-            dir,
-            std::process::id(),
-            &stem,
-            self.edit.lines(),
-            self.format,
-        ) {
-            Ok(kept) => {
+        let (dir, lines, format) = (dir.to_path_buf(), self.edit.lines().to_vec(), self.format);
+        let at = dir.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        #[cfg(test)]
+        let gate = self.rescue_gate.take();
+        let write = move || {
+            #[cfg(test)]
+            if let Some(gate) = gate {
+                let _ = gate.recv();
+            }
+            let _ = tx.send(write_recovery(
+                &at,
+                std::process::id(),
+                &stem,
+                &lines,
+                format,
+            ));
+        };
+        let spawned = std::thread::Builder::new()
+            .name("notepad-rescue".into())
+            .spawn(write);
+        let kept = match spawned {
+            Ok(_) => rx.recv_timeout(wait).ok(),
+            Err(e) => Some(Err(e)),
+        };
+        match kept {
+            Some(Ok(kept)) => {
                 log::error!("unsaved text kept in {}", kept.display());
                 if self.rescued.as_ref().is_some_and(|old| *old != kept) {
                     self.forget_rescued();
                 }
             }
-            Err(e) => log::error!("cannot keep the unsaved text in {}: {e}", dir.display()),
+            Some(Err(e)) => log::error!("cannot keep the unsaved text in {}: {e}", dir.display()),
+            None => log::error!(
+                "the unsaved text did not reach {}; home does not answer",
+                dir.display()
+            ),
         }
     }
 
-    /// Offers the recovery files left in the recovery dir, one prompt at a time, each naming its
-    /// document and its place in the run.
+    /// Reads the settings file on [`Notepad::home`], waiting [`START_WAIT`]; past it this run keeps
+    /// the defaults and never writes the file, which holds settings it did not read.
+    pub(crate) fn load_settings(&mut self) {
+        let Some(path) = self.settings_path.clone() else {
+            return;
+        };
+        match self.home().ask(START_WAIT, move || settings::load(&path)) {
+            Some(s) => self.take_settings(s),
+            None => {
+                log::warn!("the settings file does not answer; this run keeps the defaults");
+                self.settings_path = None;
+            }
+        }
+    }
+
+    /// Writes the settings on [`Notepad::home`]; a close waits for it.
+    pub(crate) fn save_settings(&mut self) {
+        if let Some(path) = self.settings_path.clone() {
+            let s = self.settings.clone();
+            self.writes = Some(self.home().send(move || settings::save(&path, &s)));
+        }
+    }
+
+    /// Whether a write queued on [`Notepad::home`] has not landed.
+    pub(crate) fn writing(&self) -> bool {
+        use std::sync::mpsc::TryRecvError;
+        !self.recycling.is_empty()
+            || (self.writes.as_ref()).is_some_and(|w| w.try_take() == Err(TryRecvError::Empty))
+    }
+
+    /// Offers the recovery files, one prompt at a time; the dir is listed on [`Notepad::home`]
+    /// for [`START_WAIT`], and past it they are offered at the next start.
     pub(crate) fn offer_recovered(&mut self) {
-        let files = (self.rescue_dir.as_deref())
-            .map(recovered_in)
-            .unwrap_or_default();
+        let Some(dir) = self.rescue_dir.clone() else {
+            return;
+        };
+        let files = self.home().ask(START_WAIT, move || {
+            let files = recovered_in(&dir).into_iter();
+            files.map(|f| (recovered_name(&f), f)).collect::<Vec<_>>()
+        });
+        let files = files.unwrap_or_else(|| {
+            log::warn!("the recovery dir does not answer; its files are offered at the next start");
+            Vec::new()
+        });
         let count = files.len();
-        for (i, file) in files.into_iter().enumerate() {
-            let prompt = self.recovered_box(&recovered_name(&file), i + 1, count);
-            self.ask(prompt, Ask::Recovered(file));
+        for (i, (name, file)) in files.into_iter().enumerate() {
+            let prompt = self.recovered_box(&name, i + 1, count);
+            self.ask(prompt, Ask::Recovered(file, name));
         }
     }
 
@@ -475,10 +542,15 @@ impl Notepad {
     /// sends the file to the Recycle Bin, or says it stays when the bin refuses it, and the next
     /// is offered. Closing the prompt keeps the
     /// files for the next start.
-    pub(crate) fn recovered_answered(&mut self, file: PathBuf, answer: Option<usize>) -> Reply {
+    pub(crate) fn recovered_answered(
+        &mut self,
+        file: PathBuf,
+        name: String,
+        answer: Option<usize>,
+    ) -> Reply {
         match answer {
             Some(0) => {
-                self.asks.withdraw(|ask| matches!(ask, Ask::Recovered(_)));
+                self.asks.withdraw(|ask| matches!(ask, Ask::Recovered(..)));
                 if self.path.is_some() || self.dirty() {
                     return Reply {
                         spawn: vec![recovered_argv(&file)],
@@ -487,30 +559,33 @@ impl Notepad {
                 }
                 self.open_recovered(file);
             }
-            Some(_) => self.recycle(file),
+            Some(_) => self.recycle(file, name),
             None => {
-                self.asks.withdraw(|ask| matches!(ask, Ask::Recovered(_)));
+                self.asks.withdraw(|ask| matches!(ask, Ask::Recovered(..)));
             }
         }
         Reply::redraw_all()
     }
 
-    /// The worker that changes the recovery dir, waking the loop after each change.
-    pub(crate) fn recovery(&mut self) -> &reprisexdg::worker::Worker {
-        let waker = self.waker.clone();
-        self.recovery.get_or_insert_with(|| match waker {
-            Some(w) => reprisexdg::worker::Worker::waking("recovery", move || w.wake()),
-            None => reprisexdg::worker::Worker::new("recovery"),
+    /// The worker that reads and writes Notepad's files under home, waking the loop after each
+    /// job once the loop runs.
+    pub(crate) fn home(&mut self) -> &reprisexdg::worker::Worker {
+        let wake = self.home_wake.clone();
+        self.home.get_or_insert_with(|| {
+            reprisexdg::worker::Worker::waking("notepad-home", move || {
+                if let Some(w) = wake.get() {
+                    w.wake();
+                }
+            })
         })
     }
 
-    /// Sends `file` to the Recycle Bin, waiting [`RECOVERY_WAIT`] for it; a refusal that comes
-    /// later is told on a wake ([`Notepad::take_recycled`]).
-    fn recycle(&mut self, file: PathBuf) {
-        let (name, binned) = (recovered_name(&file), recycled_name(&file));
-        let recovery = self.recovery();
-        let stuck = recovery.stuck();
-        let answer = recovery.send(move || reprisefs::recovery::recycle(&file, &binned));
+    /// Sends `file`, offered as `name`, to the Recycle Bin, waiting [`RECOVERY_WAIT`] for it; a
+    /// refusal that comes later is told on a wake ([`Notepad::take_recycled`]).
+    fn recycle(&mut self, file: PathBuf, name: String) {
+        let home = self.home();
+        let stuck = home.stuck();
+        let answer = home.send(move || reprisefs::recovery::recycle(&file, &recycled_name(&file)));
         match (!stuck).then(|| answer.wait(RECOVERY_WAIT)).flatten() {
             Some(Err(e)) => self.fail(&recycle_failed(&name, &e)),
             Some(Ok(())) => {}
@@ -539,17 +614,51 @@ impl Notepad {
         !refused.is_empty()
     }
 
-    /// Opens the text of recovery file `file` as an unsaved Untitled document. Only a file directly
-    /// in the recovery dir under a recovery name is read, never through a link.
+    /// Opens recovery file `file`, directly in the recovery dir and not a link, as Untitled text,
+    /// read on [`Notepad::home`]; past [`RECOVERY_WAIT`], [`Notepad::take_recovering`] opens it.
     pub(crate) fn open_recovered(&mut self, file: PathBuf) {
-        let ours = (self.rescue_dir.as_deref()).is_some_and(|dir| is_recovery_file(dir, &file));
-        if !ours {
+        let (dir, at) = (self.rescue_dir.clone(), file.clone());
+        let home = self.home();
+        let stuck = home.stuck();
+        let answer = home.send(move || {
+            let ours = dir.as_deref().is_some_and(|dir| is_recovery_file(dir, &at));
+            ours.then(|| read_recovered(&at, MAX_RECOVERED_BYTES))
+        });
+        match (!stuck).then(|| answer.wait(RECOVERY_WAIT)).flatten() {
+            Some(read) => self.recovered_read(file, read),
+            None => self.recovering = Some((file, answer)),
+        }
+    }
+
+    /// A recovery file's read that came after [`RECOVERY_WAIT`]: its text opens over an untouched
+    /// Untitled, else in a Notepad of its own, so the document open stays.
+    pub(crate) fn take_recovering(&mut self) -> Option<Reply> {
+        use std::sync::mpsc::TryRecvError;
+        let read = match self.recovering.as_ref()?.1.try_take() {
+            Ok(read) => read,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => Some(Err(std::io::ErrorKind::Interrupted.into())),
+        };
+        let (file, _) = self.recovering.take()?;
+        if self.path.is_some() || self.dirty() {
+            return Some(Reply {
+                spawn: vec![recovered_argv(&file)],
+                ..Reply::redraw_all()
+            });
+        }
+        self.recovered_read(file, read);
+        Some(Reply::redraw_all())
+    }
+
+    /// Shows what the read of recovery file `file` found; None is a file that is no recovery file.
+    fn recovered_read(&mut self, file: PathBuf, read: RecoveredRead) {
+        let Some(read) = read else {
             log::warn!("recover {}: not a recovery file", file.display());
             let path = file.display().to_string();
             self.fail(&tr!("recovered-refused", path = path));
             return;
-        }
-        match read_recovered(&file, MAX_RECOVERED_BYTES) {
+        };
+        match read {
             Ok((text, format)) => {
                 self.show_document(&text, format, None);
                 self.edit.mark_unsaved();
@@ -564,7 +673,7 @@ impl Notepad {
     fn recovery_failed(&mut self, file: PathBuf, e: &std::io::Error) {
         use std::io::ErrorKind;
         log::warn!("recover {}: {e}", file.display());
-        let name = recovered_name(&file);
+        let name = unread_name(&file);
         if let Some(bad) = e.get_ref().and_then(|e| e.downcast_ref::<Undecodable>()) {
             let text = tr!(
                 "recovered-undecodable",
@@ -596,11 +705,17 @@ impl Notepad {
     /// The recovered document was saved or discarded: its recovery file goes.
     pub(crate) fn forget_rescued(&mut self) {
         if let Some(file) = self.rescued.take() {
-            self.recovery().run(RECOVERY_WAIT, move || {
+            let home = self.home();
+            let stuck = home.stuck();
+            let removed = home.send(move || {
                 if let Err(e) = std::fs::remove_file(&file) {
                     log::warn!("remove {}: {e}", file.display());
                 }
             });
+            if !stuck {
+                removed.wait(RECOVERY_WAIT);
+            }
+            self.writes = Some(removed);
         }
     }
 
@@ -652,6 +767,16 @@ impl Notepad {
 
     pub(crate) fn run_pending(&mut self, action: PendingAction) -> Reply {
         match action {
+            // The window hides and the wake that lands the last write quits, or the one at
+            // CLOSE_WAIT.
+            PendingAction::Quit if self.writing() => {
+                let wait = repriseapp::CLOSE_WAIT;
+                self.closing = Some(std::time::Instant::now() + wait);
+                if let Some(waker) = &self.waker {
+                    waker.wake_after(wait);
+                }
+                Reply::redraw_all()
+            }
             PendingAction::Quit => Reply {
                 quit: true,
                 ..Default::default()
@@ -731,8 +856,8 @@ pub(crate) fn recovered_argv(file: &Path) -> Vec<std::ffi::OsString> {
     vec!["reprise-notepad".into(), RECOVERED.into(), file.into()]
 }
 
-/// How a recovery prompt names the text kept in `file`: its document's name, and for an Untitled
-/// document its first line as well.
+/// How a recovery prompt names `file`: its document's name, and an Untitled one's first line,
+/// read from the file, so only jobs on [`Notepad::home`] call it.
 fn recovered_name(file: &Path) -> String {
     const LINE_CHARS: usize = 40;
     let untitled = tr!("untitled");
@@ -753,6 +878,14 @@ fn recovered_name(file: &Path) -> String {
     tr!("recovered-untitled", line = line)
 }
 
+/// [`recovered_name`] without a read: an Untitled document is named so.
+fn unread_name(file: &Path) -> String {
+    let untitled = tr!("untitled");
+    reprisefs::recovery::stem(file)
+        .unwrap_or(&untitled)
+        .to_string()
+}
+
 fn recycle_failed(name: &str, e: &std::io::Error) -> String {
     tr!("recycle-failed", name = name, error = e.to_string())
 }
@@ -767,6 +900,17 @@ fn is_recovery_file(dir: &Path, file: &Path) -> bool {
             Err(e) => e.kind() == std::io::ErrorKind::NotFound,
         }
 }
+
+/// A recovery file's read: None for a file that is no recovery file.
+pub(crate) type RecoveredRead = Option<std::io::Result<(String, Format)>>;
+
+/// How long the start waits for the settings file and the recovery dir's listing before it goes
+/// on without them. Tests wait as long as it takes.
+const START_WAIT: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_secs(60)
+} else {
+    reprisexdg::worker::WAIT
+};
 
 /// How long a change to the recovery dir is waited for before the loop goes on. Tests wait as
 /// long as it takes.

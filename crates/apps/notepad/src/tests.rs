@@ -2368,6 +2368,7 @@ fn format_font_sets_the_text_in_the_pick_and_keeps_it_for_the_next_start() {
     assert!(np.mono.get().has_face("Tahoma"));
     assert_eq!((np.metrics.font_px, np.metrics.bold), (16, true));
 
+    written(&np);
     let mut next = Notepad::new(None);
     next.take_settings(settings::load(&path));
     next.follow(&ctx);
@@ -2417,6 +2418,7 @@ fn word_wrap_and_the_status_bar_are_kept_for_the_next_start() {
     np.settings_path = Some(path.clone());
     np.command(title::FORMAT, row::WORD_WRAP, &ctx);
     np.command(title::VIEW, row::STATUS_BAR, &ctx);
+    written(&np);
     let mut next = Notepad::new(None);
     next.take_settings(settings::load(&path));
     assert!(next.metrics.wrap && next.status_bar);
@@ -2725,7 +2727,7 @@ fn declining_a_recovered_document_on_a_home_that_does_not_answer_waits_for_nothi
     np.rescue_dir = Some(dir.clone());
     np.offer_recovered();
     let (go, gate) = std::sync::mpsc::channel::<()>();
-    let out = np.recovery().send(move || {
+    let out = np.home().send(move || {
         let _ = gate.recv();
     });
     assert_eq!(
@@ -2764,7 +2766,7 @@ fn a_recycle_that_panicked_is_told_as_a_refusal() {
     use std::time::{Duration, Instant};
     let mut np = Notepad::new(None);
     let panicked = np
-        .recovery()
+        .home()
         .send(|| -> std::io::Result<()> { panic!("a recycle that panics") });
     np.recycling.push(("a.txt".into(), panicked));
     let until = Instant::now() + Duration::from_secs(30);
@@ -2778,6 +2780,13 @@ fn a_recycle_that_panicked_is_told_as_a_refusal() {
     assert!(np.recycling.is_empty());
     assert!((np.asks.iter()).any(|(b, ask)| matches!(ask, Ask::Error)
         && b.fields.text.contains("could not go to the Recycle Bin")));
+}
+
+/// Waits for the writes `np` queued on its home worker.
+fn written(np: &Notepad) {
+    if let Some(w) = &np.writes {
+        w.recv();
+    }
 }
 
 /// A Notepad whose recovery dir is in `tmp`.
@@ -2985,7 +2994,7 @@ fn each_recovery_prompt_names_its_document_and_counts_them() {
     np.rescue_dir = Some(dir.clone());
     np.offer_recovered();
     let texts: Vec<String> = (np.asks.iter())
-        .filter(|(_, ask)| matches!(ask, Ask::Recovered(_)))
+        .filter(|(_, ask)| matches!(ask, Ask::Recovered(..)))
         .map(|(b, _)| b.fields.text.clone())
         .collect();
     assert_eq!(
@@ -3181,7 +3190,7 @@ fn overwriting(np: &Notepad) -> Option<&Path> {
 
 fn recovered_file(np: &Notepad) -> Option<&PathBuf> {
     match np.asks.up() {
-        Some((_, Ask::Recovered(f))) => Some(f),
+        Some((_, Ask::Recovered(f, _))) => Some(f),
         _ => None,
     }
 }
@@ -3458,6 +3467,7 @@ fn page_setup_ok_keeps_the_page_in_the_settings() {
     np.event(win, typed(keysym::DOWN, None, false), &mut ctx);
     np.event(win, enter(), &mut ctx);
     assert!(np.children().is_empty(), "OK closes it");
+    written(&np);
     let kept = settings::load(np.settings_path.as_ref().unwrap());
     assert_eq!(kept.page.as_ref(), Some(&np.printing.setup));
 }
@@ -3888,4 +3898,210 @@ fn every_control_in_the_window_has_a_name() {
     assert_eq!(tree.unnamed(), Vec::<String>::new());
     let edit = tree.get(tree.focus()).unwrap();
     assert_eq!(edit.label(), Some(tr!("edit-name").as_str()));
+}
+
+/// A child process gets a test run here: in the child, true; in the parent, reruns test `name` in
+/// a child, fails it if the child is still running after [`HANG`], and returns false.
+fn in_child(name: &str) -> bool {
+    use std::time::{Duration, Instant};
+    const CHILD: &str = "NOTEPAD_DEAD_HOME_CHILD";
+    const HANG: Duration = Duration::from_secs(30);
+    if std::env::var_os(CHILD).is_some() {
+        return true;
+    }
+    let out = tempfile::NamedTempFile::new().expect("a temp file");
+    let mut child = std::process::Command::new(std::env::current_exe().expect("this test"))
+        .args(["--exact", &format!("tests::{name}")])
+        .env(CHILD, "1")
+        .stdout(out.reopen().expect("reopen"))
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("rerun the test");
+    let until = Instant::now() + HANG;
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("wait") {
+            break status;
+        }
+        if Instant::now() > until {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("{name} hung on the stopped home");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let printed = std::fs::read_to_string(out.path()).unwrap_or_default();
+    assert!(status.success(), "the child failed:\n{printed}");
+    assert!(printed.contains("1 passed"), "the child ran the test");
+    false
+}
+
+/// Holds `np`'s home worker on a job it gave up on, as a home whose mount stopped answering
+/// does; the returned sender lets it go.
+fn stop_home(np: &mut Notepad) -> std::sync::mpsc::Sender<()> {
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    let held = np.home().send(move || {
+        let _ = gate.recv();
+    });
+    assert_eq!(held.wait(std::time::Duration::ZERO), None);
+    go
+}
+
+/// The settings file blocks its reader (a FIFO) and the home worker is stuck: the start reads
+/// nothing on the loop, keeps the defaults and never writes the file it did not read.
+#[test]
+fn a_start_on_a_home_that_does_not_answer_waits_for_nothing() {
+    if !in_child("a_start_on_a_home_that_does_not_answer_waits_for_nothing") {
+        return;
+    }
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("notepad.toml");
+    let made = std::process::Command::new("mkfifo").arg(&path).status();
+    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    let dir = tmp.path().join("recovery");
+    write_recovery(&dir, 1, "a", &["a"], Format::default()).expect("write");
+    let mut np = Notepad::new(None);
+    np.rescue_dir = Some(dir);
+    np.settings_path = Some(path);
+    let _go = stop_home(&mut np);
+    np.load_settings();
+    np.offer_recovered();
+    assert_eq!(np.settings_path, None, "the unread file is never written");
+    assert!(np.asks.is_empty(), "the files wait for the next start");
+}
+
+/// Yes on recovered text while the home does not answer: the text opens on the wake its read
+/// lands on, not before.
+#[test]
+fn yes_on_recovered_text_on_a_home_that_does_not_answer_opens_it_once_read() {
+    use std::time::{Duration, Instant};
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let kept = write_recovery(&dir, 1, "a", &["kept"], Format::default()).expect("write");
+    let mut np = Notepad::new(None);
+    np.rescue_dir = Some(dir);
+    let go = stop_home(&mut np);
+    np.open_recovered(kept.clone());
+    assert_eq!(np.edit.text(), "", "nothing read on the loop");
+    assert!(np.take_recovering().is_none());
+
+    go.send(()).expect("release");
+    let until = Instant::now() + Duration::from_secs(30);
+    while np.take_recovering().is_none() {
+        assert!(Instant::now() < until, "the read never landed");
+        std::thread::yield_now();
+    }
+    assert_eq!(np.edit.text(), "kept");
+    assert_eq!(np.rescued, Some(kept));
+}
+
+/// A dirty Notepad rescuing into `dir`, its write held until the sender sends.
+fn rescuing(dir: &Path) -> (Notepad, std::sync::mpsc::Sender<()>) {
+    let mut np = Notepad::new(None);
+    np.rescue_dir = Some(dir.to_path_buf());
+    np.edit = MultiEdit::new("unsaved");
+    np.edit.mark_unsaved();
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    np.rescue_gate = Some(gate);
+    (np, go)
+}
+
+/// The rescue waits for a recovery dir that answers late, past a job held on the home worker.
+#[test]
+fn a_rescue_waits_for_a_slow_recovery_dir_past_a_held_home_job() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let (mut np, go) = rescuing(&dir);
+    let _held = stop_home(&mut np);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let _ = go.send(());
+    });
+    np.rescue_within(std::time::Duration::from_secs(20));
+    let kept = recovered_in(&dir);
+    assert_eq!(kept.len(), 1, "the text reached the recovery dir");
+    assert_eq!(document::read_text(&kept[0]).expect("read").0, "unsaved");
+}
+
+/// A recovery dir that does not answer holds the dying process no longer than its wait; the
+/// text lands once the dir answers, if the process still runs.
+#[test]
+fn a_rescue_on_a_recovery_dir_that_does_not_answer_ends_within_its_wait() {
+    use std::time::{Duration, Instant};
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let (mut np, go) = rescuing(&dir);
+    let start = Instant::now();
+    np.rescue_within(Duration::from_millis(50));
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "the rescue held the process"
+    );
+    assert!(recovered_in(&dir).is_empty());
+
+    go.send(()).expect("release");
+    let until = Instant::now() + Duration::from_secs(30);
+    while recovered_in(&dir).is_empty() {
+        assert!(Instant::now() < until, "the text never landed");
+        std::thread::yield_now();
+    }
+}
+
+/// Quit while a settings write is out hides the window, and the wake that lands it quits.
+#[test]
+fn quit_waits_hidden_for_a_settings_write_still_out() {
+    use std::time::{Duration, Instant};
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("notepad.toml");
+    let mut np = Notepad::new(None);
+    np.settings_path = Some(path.clone());
+    let go = stop_home(&mut np);
+    np.settings.word_wrap = true;
+    np.save_settings();
+    let reply = np.confirm_then(PendingAction::Quit);
+    assert!(!reply.quit, "a write is out");
+    assert!(np.hidden());
+
+    go.send(()).expect("release");
+    let mut ctx = test_ctx();
+    let until = Instant::now() + Duration::from_secs(30);
+    while !np.event(MAIN, Event::Wake, &mut ctx).quit {
+        assert!(Instant::now() < until, "the close never ended");
+        std::thread::yield_now();
+    }
+    assert!(settings::load(&path).word_wrap, "the write landed");
+}
+
+/// No on an Untitled document's recovered text reads nothing on the loop: the refusal names it by
+/// the first line the prompt quoted, though the file is gone by then. A FIFO cannot stand in for
+/// the stopped home here, as a recovery file is read only when it is a regular file.
+#[test]
+fn no_on_untitled_recovered_text_names_it_without_a_read_on_the_loop() {
+    use std::time::{Duration, Instant};
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let _bin = reprisefs::trash::TempBin::at(tmp.path());
+    let dir = tmp.path().join("recovery");
+    let untitled = tr!("untitled");
+    let kept =
+        write_recovery(&dir, 1, &untitled, &["dear diary"], Format::default()).expect("write");
+    let mut np = Notepad::new(None);
+    np.rescue_dir = Some(dir);
+    np.offer_recovered();
+    std::fs::remove_file(&kept).expect("remove");
+    let go = stop_home(&mut np);
+    let start = Instant::now();
+    np.answer_box(Some(1));
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "No waited on the home"
+    );
+
+    go.send(()).expect("release");
+    let until = Instant::now() + Duration::from_secs(30);
+    while !np.take_recycled() {
+        assert!(Instant::now() < until, "the refusal never came");
+        std::thread::yield_now();
+    }
+    let told = (np.asks.iter())
+        .any(|(b, ask)| matches!(ask, Ask::Error) && b.fields.text.contains("dear diary"));
+    assert!(told, "the refusal quotes the first line");
 }

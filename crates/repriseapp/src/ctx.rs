@@ -128,6 +128,20 @@ impl Waker {
         self.0.ping();
     }
 
+    /// Wakes the loop once `after` has passed, from a thread of its own.
+    pub fn wake_after(&self, after: std::time::Duration) {
+        let waker = self.clone();
+        let slept = std::thread::Builder::new()
+            .name("wake-after".into())
+            .spawn(move || {
+                std::thread::sleep(after);
+                waker.wake();
+            });
+        if let Err(e) = slept {
+            log::warn!("no thread to wake the loop later: {e}");
+        }
+    }
+
     pub fn noop() -> Waker {
         let (ping, _source) = make_ping().expect("ping");
         Waker(Arc::new(ping))
