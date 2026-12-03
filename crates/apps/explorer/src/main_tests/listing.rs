@@ -639,10 +639,10 @@ fn a_folder_made_in_the_shown_folder_gives_its_tree_node_a_plus() {
     wake_until(&mut ex, &mut ctx, |ex| plus(ex) == Some(false));
 }
 
-/// A Folders node expanded beside the shown folder follows a subfolder made or removed outside
-/// the window; collapsing it stops its watch.
+/// A Folders node expanded beside the shown folder follows a subfolder or compressed folder made
+/// or removed outside the window; collapsing it stops its watch.
 #[test]
-fn a_subfolder_made_outside_shows_under_its_expanded_tree_node() {
+fn a_subfolder_or_compressed_folder_made_outside_shows_under_its_expanded_tree_node() {
     let top = tempfile::Builder::new()
         .prefix("tree")
         .tempdir()
@@ -687,6 +687,8 @@ fn a_subfolder_made_outside_shows_under_its_expanded_tree_node() {
     woken_until(&mut ex, &mut ctx, &|ex| kids(ex) == ["new", "old"]);
     std::fs::remove_dir(a.join("old")).expect("rmdir");
     woken_until(&mut ex, &mut ctx, &|ex| kids(ex) == ["new"]);
+    std::fs::write(a.join("pack.zip"), "zip").expect("write");
+    woken_until(&mut ex, &mut ctx, &|ex| kids(ex) == ["new", "pack.zip"]);
 
     let at = ex
         .tree_path_of(&Place::Folder(a.clone()))

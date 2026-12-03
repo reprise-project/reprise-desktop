@@ -1,6 +1,6 @@
 //! The subfolder watch: inotify on a set of folders (a folder tree's open nodes), naming each
-//! folder that gained or lost a subfolder or went away, so the tree follows a folder made by
-//! something else without an F5.
+//! folder that gained or lost a subfolder or a file the caller's test takes, or went away, so the
+//! tree follows a folder made by something else without an F5.
 //!
 //! Like [`crate::folderwatch`], the thread owns the `Inotify` and ends once the
 //! [`SubfolderWatch`] drops, and adding a folder walks its path, which blocks on a dead mount, so
@@ -10,14 +10,14 @@ use crate::folderwatch::settle;
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask, Watches};
 use reprisebus::mutex::lock;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::ffi::OsStr;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 
-/// A subfolder arriving, leaving or renamed either way, and the folder's own move or deletion.
-/// Files come and go unseen.
+/// An entry arriving, leaving or renamed either way, and the folder's own move or deletion.
 fn mask() -> WatchMask {
     WatchMask::CREATE
         | WatchMask::DELETE
@@ -38,18 +38,17 @@ struct Shared {
 }
 
 impl Shared {
-    /// Take in one event; true when it changed a folder.
-    fn note(&mut self, e: &inotify::Event<&std::ffi::OsStr>) -> bool {
+    /// Take in one event, a file's only when `files` takes its name; true when it changed a folder.
+    fn note(&mut self, e: &inotify::Event<&OsStr>, files: &dyn Fn(&OsStr) -> bool) -> bool {
         if e.mask.contains(EventMask::Q_OVERFLOW) {
             let all: Vec<PathBuf> = self.wds.values().flatten().cloned().collect();
             self.changed.extend(all);
             return true;
         }
         let gone = (e.mask).intersects(EventMask::MOVE_SELF | EventMask::DELETE_SELF);
-        let subfolder = e.mask.contains(EventMask::ISDIR)
-            && e.mask.intersects(
-                EventMask::CREATE | EventMask::DELETE | EventMask::MOVED_FROM | EventMask::MOVED_TO,
-            );
+        let entry = e.mask.intersects(
+            EventMask::CREATE | EventMask::DELETE | EventMask::MOVED_FROM | EventMask::MOVED_TO,
+        );
         if e.mask.contains(EventMask::IGNORED) || gone {
             // The kernel dropped the watch, or a moved folder's watch now follows it elsewhere:
             // its paths are no longer watched, and the next set adds them again.
@@ -66,7 +65,9 @@ impl Shared {
             return true;
         }
         match self.wds.get(&e.wd) {
-            Some(paths) if subfolder => {
+            Some(paths)
+                if entry && (e.mask.contains(EventMask::ISDIR) || e.name.is_some_and(files)) =>
+            {
                 self.changed.extend(paths.iter().cloned());
                 true
             }
@@ -75,8 +76,8 @@ impl Shared {
     }
 }
 
-/// Watches the folders it is [`set`](SubfolderWatch::set) to, and names those whose subfolders
-/// changed ([`SubfolderWatch::take_changed`]).
+/// Watches the folders it is [`set`](SubfolderWatch::set) to, and names those whose subfolders or
+/// counted files changed ([`SubfolderWatch::take_changed`]).
 pub struct SubfolderWatch {
     watches: Watches,
     shared: Arc<Mutex<Shared>>,
@@ -86,8 +87,11 @@ pub struct SubfolderWatch {
 
 impl SubfolderWatch {
     /// The inotify instance and the thread that reads it; `wake` runs on that thread once a change
-    /// settles.
-    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> io::Result<SubfolderWatch> {
+    /// settles. A file counts as a subfolder when `files` takes its name.
+    pub fn new(
+        files: impl Fn(&OsStr) -> bool + Send + 'static,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<SubfolderWatch> {
         let mut inotify = Inotify::init()?;
         let watches = inotify.watches();
         let shared: Arc<Mutex<Shared>> = Arc::default();
@@ -107,7 +111,7 @@ impl SubfolderWatch {
                         if e.mask.contains(EventMask::MOVE_SELF) {
                             let _ = drop_watches.remove(e.wd.clone());
                         }
-                        any |= seen.note(&e);
+                        any |= seen.note(&e, &files);
                     }
                     any
                 };
@@ -182,7 +186,8 @@ impl SubfolderWatch {
         }
     }
 
-    /// The folders whose subfolders changed, or that went away, since the last call.
+    /// The folders whose subfolders or counted files changed, or that went away, since the last
+    /// call.
     pub fn take_changed(&mut self) -> Vec<PathBuf> {
         let mut shared = lock(&self.shared);
         std::mem::take(&mut shared.changed).into_iter().collect()
@@ -269,7 +274,8 @@ mod tests {
     use std::time::Duration;
 
     fn watch(dirs: &[&Path]) -> SubfolderWatch {
-        let mut w = SubfolderWatch::new(|| {}).expect("inotify");
+        let mut w = SubfolderWatch::new(|n| n.as_encoded_bytes().ends_with(b".zip"), || {})
+            .expect("inotify");
         let dirs: Vec<PathBuf> = dirs.iter().map(|d| d.to_path_buf()).collect();
         w.set(&dirs).run();
         w
@@ -322,6 +328,21 @@ mod tests {
     }
 
     #[test]
+    fn a_file_the_test_takes_made_renamed_or_removed_names_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let mut w = watch(&[d]);
+        std::fs::write(d.join("a.zip"), "zip").unwrap();
+        assert_eq!(changed_soon(&mut w), vec![d.to_path_buf()], "made");
+        std::fs::rename(d.join("a.zip"), d.join("a.txt")).unwrap();
+        assert_eq!(changed_soon(&mut w), vec![d.to_path_buf()], "renamed away");
+        std::fs::rename(d.join("a.txt"), d.join("b.zip")).unwrap();
+        assert_eq!(changed_soon(&mut w), vec![d.to_path_buf()], "renamed to");
+        std::fs::remove_file(d.join("b.zip")).unwrap();
+        assert_eq!(changed_soon(&mut w), vec![d.to_path_buf()], "removed");
+    }
+
+    #[test]
     fn a_folder_left_out_of_the_set_is_no_longer_watched() {
         let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let mut w = watch(&[a.path(), b.path()]);
@@ -353,7 +374,7 @@ mod tests {
     #[test]
     fn an_add_a_later_set_left_out_watches_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let mut w = SubfolderWatch::new(|| {}).expect("inotify");
+        let mut w = SubfolderWatch::new(|_| false, || {}).expect("inotify");
         let late = w.set(&[dir.path().to_path_buf()]);
         w.set(&[]).run();
         late.run();
