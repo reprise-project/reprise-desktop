@@ -915,7 +915,7 @@ impl Explorer {
     pub fn access_browse_error(&self, tree: &mut reprisekit::access::Tree) {
         if let Some(f) = self.browse_error_form() {
             let px = self.forms.fonts.size_px;
-            repriseapp::oneshot::access_form(&f, tree, &self.dialog_text, px);
+            repriseapp::oneshot::access_box(&f, tree, &self.dialog_text, px);
         }
     }
 

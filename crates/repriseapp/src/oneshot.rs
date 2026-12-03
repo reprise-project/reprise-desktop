@@ -312,14 +312,10 @@ impl MsgBox {
         self.shown.draw(c, theme, text, f);
     }
 
-    /// The box's window is an alert dialog, so a reader speaks its text as it opens.
     pub fn access(&self, tree: &mut Tree, text: &TextRenderer, theme: &Theme) {
-        if let Some(root) = tree.get_mut(reprisekit::access::ROOT) {
-            root.set_role(reprisekit::access::accesskit::Role::AlertDialog);
-        }
         let f = built(&self.fields, self.template, text, theme).1;
         f.drawn_with(&theme.paint());
-        access_form(&f, tree, text, theme.fonts.size_px);
+        access_box(&f, tree, text, theme.fonts.size_px);
     }
 }
 
@@ -456,6 +452,15 @@ impl NoticeBox {
     pub fn access(&self, tree: &mut Tree, text: &TextRenderer, theme: &Theme) {
         self.0.access(tree, text, theme);
     }
+}
+
+/// Publishes a message box's `form` in a window that is an alert dialog, so a reader speaks
+/// its text as it opens. Every box a program shows, its own or a [`MsgBox`], goes through here.
+pub fn access_box(form: &Form, tree: &mut Tree, text: &TextRenderer, px: u32) {
+    if let Some(root) = tree.get_mut(reprisekit::access::ROOT) {
+        root.set_role(reprisekit::access::accesskit::Role::AlertDialog);
+    }
+    access_form(form, tree, text, px);
 }
 
 pub fn access_form(form: &Form, tree: &mut Tree, text: &TextRenderer, px: u32) {

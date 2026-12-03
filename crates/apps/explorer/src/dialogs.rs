@@ -1354,7 +1354,7 @@ impl Explorer {
                 .access(tree, &self.dialog_text, self.forms.fonts.size_px);
             return;
         }
-        let built;
+        let px = self.forms.fonts.size_px;
         let form = match self.dialogs.up() {
             Some(Dialog::AttrConfirm(a)) => &a.form,
             Some(Dialog::Advanced { form, .. }) => form,
@@ -1366,16 +1366,14 @@ impl Explorer {
             Some(Dialog::Organize(o)) => &o.form,
             Some(Dialog::Connect(b)) => &b.form,
             Some(Dialog::Login(b)) => &b.form,
-            Some(_) => match self.box_form(ctx.size) {
-                Some(f) => {
-                    built = f;
-                    &built
+            Some(_) => {
+                if let Some(f) = self.box_form(ctx.size) {
+                    repriseapp::oneshot::access_box(&f, tree, &self.dialog_text, px);
                 }
-                None => return,
-            },
+                return;
+            }
             None => return,
         };
-        let px = self.forms.fonts.size_px;
         repriseapp::oneshot::access_form(form, tree, &self.dialog_text, px);
         if let Some(Dialog::ChooseDetails(p)) = self.dialogs.up() {
             p.access(tree);
