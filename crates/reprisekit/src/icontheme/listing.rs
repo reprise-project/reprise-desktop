@@ -60,13 +60,24 @@ impl ListingIcons {
     }
 
     /// `name` from `cache` at the sizes it is held at: a theme icon at the drawn ones, an icon
-    /// file at all three.
-    fn fetch(&mut self, cache: &mut IconCache, name: &str) -> ListingSizes {
+    /// file at all three. A theme name the theme lacks wears Reprise's own picture
+    /// ([`standin`](crate::art::standin)), unless `own` is false.
+    fn fetch(&mut self, cache: &mut IconCache, name: &str, own: bool) -> ListingSizes {
         let (k, sizes, file) = (self.device.max(1), self.sizes(), name.starts_with('/'));
         let drawn = self.drawn;
+        let own = own && !file;
         std::array::from_fn(|i| {
             (file || drawn.is_none_or(|d| d[i]))
-                .then(|| one(cache, self.unread, &mut self.waiting, name, sizes[i] * k))
+                .then(|| {
+                    one(
+                        cache,
+                        self.unread,
+                        own,
+                        &mut self.waiting,
+                        name,
+                        sizes[i] * k,
+                    )
+                })
                 .flatten()
         })
     }
@@ -95,7 +106,15 @@ impl ListingIcons {
             }
             let mut new = sizes_held.clone();
             for i in (0..3).filter(|&i| wider[i] && !held[i]) {
-                new[i] = one(cache, self.unread, &mut self.waiting, name, sizes[i] * k);
+                let own = !name.starts_with('/');
+                new[i] = one(
+                    cache,
+                    self.unread,
+                    own,
+                    &mut self.waiting,
+                    name,
+                    sizes[i] * k,
+                );
             }
             swaps.push((std::mem::replace(sizes_held, new.clone()), new));
         }
@@ -119,7 +138,7 @@ impl ListingIcons {
         if let Some(held) = self.by_name.get(name) {
             return held.clone();
         }
-        let held = self.fetch(cache, name);
+        let held = self.fetch(cache, name, true);
         self.by_name.insert(name.to_string(), held.clone());
         held
     }
@@ -147,7 +166,7 @@ impl ListingIcons {
                         .map(|c| std::rc::Rc::new(Arc::unwrap_or_clone(c)))
                 })
             } else {
-                self.fetch(cache, &name)
+                self.fetch(cache, &name, true)
             };
             let held = self.by_name.get_mut(&name).expect("a held name");
             swaps.push((std::mem::replace(held, new.clone()), new));
@@ -170,7 +189,8 @@ impl ListingIcons {
         let mut swaps = Vec::new();
         let mut broken = Vec::new();
         for name in std::mem::take(&mut self.waiting) {
-            let new = self.fetch(cache, &name);
+            // A name that landed broken stays empty here, so the host picks the next one.
+            let new = self.fetch(cache, &name, false);
             if self.waiting.contains(&name) && new == self.by_name[&name] {
                 continue;
             }
@@ -206,25 +226,30 @@ impl ListingIcons {
 }
 
 /// `name` at `px` from `cache`; with `unread`, a blank canvas while it is not ready, `name` noted
-/// in `waiting`.
+/// in `waiting`. With `own`, a name the cache has no icon for wears Reprise's own picture.
 fn one(
     cache: &mut IconCache,
     unread: bool,
+    own: bool,
     waiting: &mut HashSet<String>,
     name: &str,
     px: i32,
 ) -> Option<Rc<Canvas>> {
-    if !unread {
-        return cache.get(name, px).map(Rc::new);
-    }
-    match cache.get_unread(name, px) {
-        Some(icon) => icon.map(|c| Rc::new(Arc::unwrap_or_clone(c))),
-        None => {
-            waiting.insert(name.to_string());
-            let s = cache.scale();
-            Some(Rc::new(
-                Canvas::new((px * s) as u32, (px * s) as u32).at_scale(s),
-            ))
+    let got = if !unread {
+        cache.get(name, px)
+    } else {
+        match cache.get_unread(name, px) {
+            Some(icon) => icon.map(Arc::unwrap_or_clone),
+            None => {
+                waiting.insert(name.to_string());
+                let s = cache.scale();
+                return Some(Rc::new(
+                    Canvas::new((px * s) as u32, (px * s) as u32).at_scale(s),
+                ));
+            }
         }
-    }
+    };
+    let s = cache.scale();
+    got.or_else(|| own.then(|| crate::art::standin::draw(&[name], px, s)))
+        .map(Rc::new)
 }

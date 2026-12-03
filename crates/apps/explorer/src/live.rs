@@ -1586,16 +1586,22 @@ pub(crate) mod tests {
         let mut ex = crate::tests::test_explorer(Place::Folder(folder), &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.sv.entries.len() == 1);
         ex.follow_scale(1, &mut ctx);
-        assert!(ex.sv.entries[0].icon48.is_none(), "not installed yet");
+        let installed = |ex: &Explorer| {
+            (ex.sv.entries.first())
+                .and_then(|e| e.icon48.as_ref())
+                .is_some_and(|c| c.pixels.contains(&0xffff_00ff))
+        };
+        assert!(
+            ex.sv.entries[0].icon48.is_some() && !installed(&ex),
+            "not installed yet: Reprise's own picture"
+        );
         let mut c = Canvas::new(16, 16);
         c.pixels.fill(0xffff_00ff);
         let png = reprisekit::raster::to_png(&c);
         std::fs::write(apps.join("reprise-test-app.png"), png).expect("write");
         ctx.icons.reload();
         ex.follow_scale(1, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-            ex.sv.entries.first().is_some_and(|e| e.icon48.is_some())
-        });
+        crate::tests::wake_until(&mut ex, &mut ctx, installed);
     }
 
     /// A folder of cold SVG icons lists before any decode: the list and the Folders pane wear

@@ -1,6 +1,6 @@
 //! Reprise's own picture for a theme icon name, for a host whose lookup found none of its names in
 //! the icon theme or its fallbacks. Names with a drawing of their kind (arrows, folders, the bin,
-//! dialog signs, devices, edit commands) get it; any other gets the program icon.
+//! dialog signs, devices, edit commands, a generic file) get it; any other gets the program icon.
 
 use crate::art::cmdglyph::{self, CmdGlyph};
 use crate::art::goarrow::{self, Arrow};
@@ -33,6 +33,7 @@ fn art(name: &str) -> Option<Art> {
         n if n.starts_with("folder-") => Art::Set(&FOLDER),
         "user-trash" | "user-trash-full" => Art::Set(&TRASH),
         "text-x-generic" | "text-plain" => Art::Set(&TEXT),
+        n if n.ends_with("-x-generic") => Art::Set(&TEXT),
         "computer" | "user-desktop" | "network-server" | "network-workgroup" => Art::Set(&COMPUTER),
         "dialog-error" => Art::One(&icons::ERROR),
         "dialog-warning" | "dialog-question" => Art::One(&icons::WARNING),

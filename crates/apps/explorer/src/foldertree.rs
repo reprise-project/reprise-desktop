@@ -123,18 +123,21 @@ fn tree_node(
     }
 }
 
-/// A node's closed and open icons at `px` and `icons`' scale; Err names one still decoding off the
-/// loop.
+/// A node's closed and open icons at `px` and `icons`' scale, Reprise's own picture where the
+/// theme has none; Err names one still decoding off the loop.
 fn node_icons(place: &Place, icons: &mut IconCache, px: i32) -> Result<Worn, String> {
     let name = place.icon_name();
     let icon = unread(icons, name, px);
+    let own = |icon: Option<Canvas>, icons: &IconCache| {
+        icon.or_else(|| Some(reprisekit::art::standin::draw(&[name], px, icons.scale())))
+    };
     if name != "folder" {
-        let icon = icon?;
+        let icon = own(icon?, icons);
         return Ok((icon.clone(), icon));
     }
     // Both asked for before either answers, so they decode in one batch.
     let open_icon = unread(icons, "folder-open", px);
-    let icon = icon?;
+    let icon = own(icon?, icons);
     Ok((icon.clone(), open_icon?.or(icon)))
 }
 
@@ -1061,8 +1064,8 @@ mod tests {
         fill(&mut tree, &mut places, vec![0], &inp, &mut icons);
         assert_eq!(
             worn(&tree)[0],
-            icons.get("folder", 16).map(|c| c.get(8, 8)),
-            "and the plain folder once it has none"
+            Some(reprisekit::art::standin::draw(&["folder"], 16, 1).get(8, 8)),
+            "and the plain folder once it has none, Reprise's own with no theme"
         );
     }
 
