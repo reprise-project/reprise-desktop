@@ -263,6 +263,7 @@ impl State {
             {
                 h.desktop = n;
                 moved = true;
+                self.shown_desktops.forget(home);
             }
         }
         if !moved {
@@ -303,6 +304,7 @@ impl State {
             w.desktop = w.desktop.min(d.count - 1);
         }
         self.desktops = d;
+        self.shown_desktops.resized(d.count);
         self.workspaces_resized();
         self.desktops_changed();
         self.desktop_wallpaper_switched();

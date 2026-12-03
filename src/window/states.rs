@@ -375,8 +375,8 @@ impl State {
         }
         win.enter(Change::Minimize(on));
         let (tree, mapped) = (win.tree, win.mapped);
-        if !on && (self.shown_desktop.as_ref()).is_some_and(|s| s.minimized(w)) {
-            self.shown_desktop = None;
+        if !on {
+            self.shown_desktops.forget(w);
         }
         let here = self.on_current_desktop(w);
         self.scene.set_enabled(tree, !on && mapped && here);

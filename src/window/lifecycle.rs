@@ -700,6 +700,7 @@ impl State {
             self.hot_frame = None;
         }
         self.keyring_grant.forget(w);
+        self.shown_desktops.forget(w);
         if let Some(win) = self.win_mut(w) {
             win.hot = None;
             win.glow = Default::default();

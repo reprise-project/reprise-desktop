@@ -292,6 +292,99 @@ fn a_window_restored_on_its_own_between_the_presses_makes_the_second_restore_eve
 }
 
 #[test]
+fn a_window_restored_on_its_own_between_the_presses_stays_out_of_the_second() {
+    let (mut h, mut c) = two_outputs();
+    let [notepad, explorer, terminal] =
+        ["notepad", "explorer", "terminal"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
+    h.state.set_minimized(explorer, true);
+    h.state.toggle_show_desktop();
+    h.state.set_minimized(notepad, false);
+    h.state.set_minimized(notepad, true);
+    h.state.toggle_show_desktop();
+    assert!(
+        !minimized(&h, terminal),
+        "the first press minimized Terminal"
+    );
+    assert!(minimized(&h, notepad), "Notepad came back by other means");
+    assert!(minimized(&h, explorer), "Explorer was minimized before");
+}
+
+#[test]
+fn a_press_on_another_desktop_leaves_this_desktops_record() {
+    let (mut h, mut c) = two_outputs();
+    h.state.set_desktop_count(2);
+    let [notepad, explorer] =
+        ["notepad", "explorer"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
+    h.state.set_minimized(explorer, true);
+    h.state.toggle_show_desktop();
+    h.state.switch_desktop(1);
+    h.state.toggle_show_desktop();
+    h.state.switch_desktop(0);
+    h.state.toggle_show_desktop();
+    assert!(!minimized(&h, notepad), "the press here minimized Notepad");
+    assert!(minimized(&h, explorer), "Explorer was minimized before");
+}
+
+#[test]
+fn once_every_window_a_press_minimized_is_closed_or_back_the_next_restores_every_window() {
+    let (mut h, mut c) = two_outputs();
+    let [notepad, explorer, terminal] =
+        ["notepad", "explorer", "terminal"].map(|id| h.map_toplevel(&mut c, id, 300, 200));
+    h.state.set_minimized(explorer.id, true);
+    h.state.toggle_show_desktop();
+    c.destroy(notepad);
+    h.roundtrip(&mut c);
+    h.state.set_minimized(terminal.id, false);
+    h.state.set_minimized(terminal.id, true);
+    h.state.toggle_show_desktop();
+    assert!(
+        !minimized(&h, terminal.id) && !minimized(&h, explorer.id),
+        "no record left: every minimized window comes back"
+    );
+}
+
+#[test]
+fn a_window_moved_to_another_desktop_and_back_leaves_the_record() {
+    let (mut h, mut c) = two_outputs();
+    h.state.set_desktop_count(2);
+    let [notepad, explorer] =
+        ["notepad", "explorer"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
+    h.state.toggle_show_desktop();
+    h.state.move_to_desktop(&[notepad], 1);
+    h.state.move_to_desktop(&[notepad], 0);
+    h.state.toggle_show_desktop();
+    assert!(!minimized(&h, explorer), "the press minimized Explorer");
+    assert!(
+        minimized(&h, notepad),
+        "Notepad left the record when it moved"
+    );
+}
+
+#[test]
+fn a_removed_desktops_record_joins_the_last_ones() {
+    let (mut h, mut c) = two_outputs();
+    h.state.set_desktop_count(2);
+    let [notepad, explorer, terminal, clock] = ["notepad", "explorer", "terminal", "clock"]
+        .map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
+    h.state.move_to_desktop(&[notepad, explorer], 1);
+    h.state.set_minimized(terminal, true);
+    h.state.toggle_show_desktop();
+    h.state.switch_desktop(1);
+    h.state.set_minimized(explorer, true);
+    h.state.toggle_show_desktop();
+    h.state.set_desktop_count(1);
+    h.state.toggle_show_desktop();
+    assert!(
+        !minimized(&h, clock) && !minimized(&h, notepad),
+        "both desktops' presses come back"
+    );
+    assert!(
+        minimized(&h, terminal) && minimized(&h, explorer),
+        "the windows minimized by hand stay"
+    );
+}
+
+#[test]
 fn show_desktop_and_back_without_the_focused_window_focuses_the_last_one_on_the_pointers_output() {
     let (mut h, mut c) = two_outputs();
     let [explorer, notepad, terminal] =

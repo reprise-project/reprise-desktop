@@ -217,9 +217,9 @@ impl State {
     }
 
     /// Show Desktop: with any task window shown, minimise them all; with none, restore the ones
-    /// the first press minimized (every minimized one once that record is gone), where they
-    /// stood. The keyboard goes back to the window that had it, else to the last focused one on
-    /// the pointer's output.
+    /// this desktop's last press minimized (every minimized one when it has no record), where
+    /// they stood. The keyboard goes back to the window that had it, else to the last focused
+    /// one on the pointer's output.
     pub fn toggle_show_desktop(&mut self) {
         crate::peek::leave(self);
         let items = self.task_windows();
@@ -230,11 +230,13 @@ impl State {
         let minimized: Vec<WindowId> = (items.into_iter())
             .filter(|&w| self.win(w).is_some_and(|x| x.minimized))
             .collect();
-        let shown = self.shown_desktop.take().unwrap_or_default();
-        let ours: Vec<WindowId> = (minimized.iter().copied())
-            .filter(|w| shown.minimized.contains(w))
-            .collect();
-        let restore = if ours.is_empty() { minimized } else { ours };
+        let shown = self.shown_desktops.take(self.desktops.current);
+        let restore: Vec<WindowId> = match &shown {
+            Some(s) => (minimized.into_iter())
+                .filter(|w| s.minimized.contains(w))
+                .collect(),
+            None => minimized,
+        };
         if restore.is_empty() {
             return;
         }
@@ -245,7 +247,8 @@ impl State {
         }
         let p = self.pointer_location();
         let here = self.output_at(p.x, p.y);
-        let next = (shown.focus.filter(|&w| self.shown_here(w))).or_else(|| {
+        let focus = shown.and_then(|s| s.focus);
+        let next = (focus.filter(|&w| self.shown_here(w))).or_else(|| {
             (self.focus_order.iter().rev().copied())
                 .find(|&w| self.falls_to(w) && self.window_output(w) == here.as_ref())
         });
@@ -274,7 +277,11 @@ impl State {
         let minimized = (shown.into_iter())
             .filter(|&w| self.win(w).is_some_and(|x| x.minimized))
             .collect();
-        self.shown_desktop = Some(ShownDesktop { focus, minimized });
+        self.shown_desktops.put(ShownDesktop {
+            desktop: self.desktops.current,
+            focus,
+            minimized,
+        });
     }
 
     fn quick_reload(&mut self) {
@@ -345,16 +352,58 @@ impl State {
     }
 }
 
-/// What Show Desktop's first press minimized, and the window that had the keyboard then.
+/// Show Desktop's records, at most one per desktop: what that desktop's last press minimized,
+/// for its next press.
 #[derive(Default)]
-pub struct ShownDesktop {
+pub struct ShownDesktops(Vec<ShownDesktop>);
+
+/// The task windows a press on `desktop` minimized, less those restored by other means, closed
+/// or moved to another desktop since, and the window that had the keyboard then.
+struct ShownDesktop {
+    desktop: usize,
     focus: Option<WindowId>,
     minimized: Vec<WindowId>,
 }
 
-impl ShownDesktop {
-    /// Whether the first press minimized `w`.
-    pub fn minimized(&self, w: WindowId) -> bool {
-        self.minimized.contains(&w)
+impl ShownDesktops {
+    /// Takes desktop `d`'s record.
+    fn take(&mut self, d: usize) -> Option<ShownDesktop> {
+        let i = self.0.iter().position(|r| r.desktop == d)?;
+        Some(self.0.swap_remove(i))
+    }
+
+    /// Records a press on `r.desktop`, replacing that desktop's last.
+    fn put(&mut self, r: ShownDesktop) {
+        self.take(r.desktop);
+        if !r.minimized.is_empty() {
+            self.0.push(r);
+        }
+    }
+
+    /// `w` was restored by other means, closed or moved to another desktop: it leaves every
+    /// record, and a record left empty goes.
+    pub fn forget(&mut self, w: WindowId) {
+        for r in &mut self.0 {
+            r.minimized.retain(|&m| m != w);
+        }
+        self.0.retain(|r| !r.minimized.is_empty());
+    }
+
+    /// Down to `count` desktops: a removed desktop's record joins the last one's, as its windows
+    /// do.
+    pub fn resized(&mut self, count: usize) {
+        let last = count.max(1) - 1;
+        let (gone, mut kept): (Vec<_>, Vec<_>) =
+            (std::mem::take(&mut self.0).into_iter()).partition(|r| r.desktop > last);
+        for r in gone {
+            match kept.iter_mut().find(|k| k.desktop == last) {
+                Some(k) => {
+                    k.minimized.extend(r.minimized);
+                    k.focus = k.focus.or(r.focus);
+                }
+                None => kept.push(ShownDesktop { desktop: last, ..r }),
+            }
+        }
+        self.0 = kept;
     }
 }
