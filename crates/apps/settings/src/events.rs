@@ -374,7 +374,7 @@ impl SettingsApp {
                 self.sheet_took_keyboard();
                 self.sheet_event(ev)
             };
-            self.search_opened();
+            self.search_opened(cm);
             return r;
         }
         if ctrl_tab.is_some() {
@@ -412,7 +412,7 @@ impl SettingsApp {
         let ev = self.sheet.key(key, None);
         self.sheet_took_keyboard();
         if from_field && self.sheet.tabs.focused {
-            self.search_opened();
+            self.search_opened(cm);
         }
         self.sheet_event(ev)
     }
@@ -584,7 +584,7 @@ impl SettingsApp {
                     self.tab_opened();
                 }
                 if page_row {
-                    self.search_opened();
+                    self.search_opened(&ctx.forms().controls());
                 }
                 let r = self.sheet_event(ev);
                 Reply {

@@ -6,6 +6,9 @@ use crate::SettingsApp;
 use crate::registry::Page;
 use repriseapp::Reply;
 use repriseconf::pages::{Hit, links};
+use repriseconf::search::all_words;
+use reprisekit::controls::listview::{self, Rows};
+use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::pagelist::Filter;
 
 /// The list's filter for `query` and each page's hit, in `Page::all()` order; `None` for a
@@ -71,20 +74,47 @@ impl SettingsApp {
     }
 
     /// Call after Enter in the field or a press on a found row opened a page: the control the
-    /// query named takes the keyboard, unless it is missing or greyed and the list keeps it.
-    pub(crate) fn search_opened(&mut self) {
-        let Some(id) = self
+    /// query named takes the keyboard, unless it is missing or greyed and the list keeps it. A
+    /// query naming no control picks the first row of the page's side list whose text holds
+    /// every word of it ("volume" the Volume up shortcut), and the side list takes the keyboard.
+    pub(crate) fn search_opened(&mut self, cm: &ControlMetrics) {
+        let Some(hit) = self
             .search_hits
             .get(self.sheet.tabs.open)
             .copied()
             .flatten()
-            .and_then(Hit::focus)
         else {
             return;
         };
-        if self.sheet.focus_control(id) {
-            self.blur_side_lists();
+        match hit.focus() {
+            Some(id) => {
+                if self.sheet.focus_control(id) {
+                    self.blur_side_lists();
+                }
+            }
+            None => self.pick_found_row(cm),
         }
+    }
+
+    fn pick_found_row(&mut self, cm: &ControlMetrics) {
+        let query = self.sheet.row.search.text().to_owned();
+        let Some((list, rect, _)) = self.side_list() else {
+            return;
+        };
+        let holds = |i: usize| {
+            let cells: Vec<_> = (0..list.columns.len())
+                .map(|c| list.rows.cell(i, c))
+                .collect();
+            let cells: Vec<&str> = cells.iter().map(|c| c.as_ref()).collect();
+            all_words(&query, &cells)
+        };
+        let Some(row) = (0..list.rows.len()).find(|&i| holds(i)) else {
+            return;
+        };
+        let lay = listview::layout(list, rect, cm);
+        list.select(Some(row), &lay);
+        self.focus_side_list(true);
+        self.sync_apply();
     }
 }
 
@@ -133,7 +163,7 @@ mod tests {
             let (f, _) = find(q).unwrap();
             Page::all().filter(|p| f.pages[p.index()]).collect()
         };
-        assert_eq!(shown("brightness"), [Page::Keyboard]);
+        assert_eq!(shown("brightness"), [Page::Shortcuts]);
         assert_eq!(
             shown("text size"),
             [Page::FontsAndIcons, Page::Display, Page::TextKeys]
