@@ -1950,6 +1950,36 @@ mod tests {
         ]
     }
 
+    #[test]
+    fn access_keys_on_descenders_pin_in_every_look_at_1_and_2() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let mut theme = theme_for(interface).scaled(s);
+                theme.access_keys = true;
+                let text = crate::text::TextRenderer::load(&theme.fonts);
+                let (p, px) = (theme.paint(), theme.fonts.size_px);
+                let mut c = Canvas::new(90 * s as u32, 100 * s as u32);
+                c.fill_rect(c.bounds(), theme.colors.button_face);
+                let labels = ["onl&y", "Hei&ght", "&pin", "&jump", "&quit", "Gre&yed"];
+                for (i, label) in labels.into_iter().enumerate() {
+                    let r = Rect::new(4, 4 + 16 * i as i32, 80, 13).scaled(s);
+                    let ink = theme.colors.button_text;
+                    if i == labels.len() - 1 {
+                        draw_disabled_label(&mut c, &text, &p, r, label, Align::Left, px, None);
+                    } else {
+                        draw_label(&mut c, &text, &p, r, label, ink, Align::Left, px);
+                    }
+                    let below = Rect::new(0, r.bottom(), c.width as i32, 3 * s);
+                    c.fill_rect(below, theme.colors.button_face);
+                }
+                got.push((format!("{interface:?} {s}"), fnv(&c)));
+            }
+        }
+        crate::pins::check("look/descender_access_keys", &got);
+    }
+
     /// A group box and a closed and an open tab, their captions live or greyed, on the face.
     fn captions(interface: Interface, s: i32, enabled: bool) -> Canvas {
         let theme = theme_for(interface).scaled(s);

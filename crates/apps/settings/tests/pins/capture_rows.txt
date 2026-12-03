@@ -12,10 +12,10 @@ JPEG XL lossy after a probe x2 Blue a67b5fe8d950b0d3
 JPEG XL lossy after a probe x2 Glass 0e467171cfe22b36
 JPG after a failed probe x1 Classic 501401a3fc9fb843
 JPG after a failed probe x1 Blue 79260ef449687dd9
-JPG after a failed probe x1 Glass c4a364d4a6283562
-JPG after a failed probe x2 Classic b7a7bf9b1dbc6e0f
-JPG after a failed probe x2 Blue ca47b31d0aa59549
-JPG after a failed probe x2 Glass 61732a928b4224a7
+JPG after a failed probe x1 Glass 4eccc2a57b5c9097
+JPG after a failed probe x2 Classic 8dcf1cfaf6e81733
+JPG after a failed probe x2 Blue b7427c62abd24b87
+JPG after a failed probe x2 Glass 878e5b28ae0b2e4a
 JPEG XL lossless while checking x1 Classic d543b849c2df2ec7
 JPEG XL lossless while checking x1 Blue 9727cecc576f1d3d
 JPEG XL lossless while checking x1 Glass 825e125639cee1ea
