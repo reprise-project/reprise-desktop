@@ -15,8 +15,13 @@ pub struct Template {
 /// `XDG_TEMPLATES_DIR`; None without a home, or when it is the home folder, which is how
 /// xdg-user-dirs turns a folder off.
 pub fn dir() -> Option<PathBuf> {
+    dir_in(&crate::places::UserDirs::read())
+}
+
+/// [`dir`] looked up in `dirs`, a read of user-dirs.dirs the caller already holds.
+pub fn dir_in(dirs: &crate::places::UserDirs) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    unless_home(crate::places::user_dir("TEMPLATES", "Templates")?, &home)
+    unless_home(dirs.dir("TEMPLATES", "Templates")?, &home)
 }
 
 fn unless_home(dir: PathBuf, home: &Path) -> Option<PathBuf> {

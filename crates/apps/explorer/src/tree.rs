@@ -30,8 +30,9 @@ impl Explorer {
     /// A bookmark's folder is listed whether or not it is there: nothing here stats a mount.
     pub(crate) fn nav_places(&self) -> (foldertree::Named, foldertree::Named) {
         let named = |p: Place| (self.title_of(&p), p);
-        let downloads =
-            reprisefs::places::user_dir("DOWNLOAD", "Downloads").map(|d| Place::from_path(&d));
+        let downloads = crate::place::user_dirs()
+            .dir("DOWNLOAD", "Downloads")
+            .map(|d| Place::from_path(&d));
         let mut favorites: foldertree::Named = [Some(Place::Desktop), downloads]
             .into_iter()
             .flatten()

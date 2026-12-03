@@ -433,7 +433,7 @@ pub fn fill(
         .iter()
         .map(|n| &places[n.id as usize])
         .collect();
-    let specials = reprisefs::places::special_folders();
+    let specials = crate::place::user_dirs().special_folders();
     let kids = read_kids(
         &places[node.id as usize],
         inp,
