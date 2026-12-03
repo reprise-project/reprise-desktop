@@ -541,6 +541,10 @@ pub struct Explorer {
     pub drag: Option<drag::Drag>,
     pub incoming: Option<drag::Incoming>,
     pub pending_drop: Option<drag::PendingDrop>,
+    /// When the drop menu up opened, asking for the keyboard ([`drag::DROP_MENU_GRACE`]).
+    pub(crate) drop_asked: Option<std::time::Instant>,
+    /// The pointer left the window and its menu while the drop menu had no keyboard.
+    pub(crate) drop_left: bool,
     /// When a drop's put started, until it asks nothing more: a box it raises within
     /// [`dialogs::DROP_RAISE`] asks for the keyboard, which the compositor grants a drop target.
     pub(crate) dropped_at: Option<std::time::Instant>,
@@ -900,6 +904,8 @@ impl Explorer {
             alt_arm: AltArm::default(),
             keyboard: false,
             entered: false,
+            drop_asked: None,
+            drop_left: false,
             key_wait: None,
             keyed: false,
             focus_cue: false,
@@ -3196,11 +3202,13 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
             }
         }
         Event::Tick => {
+            let now = std::time::Instant::now();
             let field = ex.address_tick(ctx);
-            let tip = ex.tip_tick(std::time::Instant::now(), ctx);
+            let tip = ex.tip_tick(now, ctx);
+            let (closed, waits) = ex.drop_left_tick(now);
             Reply {
-                redraw: field.redraw || tip.redraw,
-                tick: field.tick || tip.tick,
+                redraw: field.redraw || tip.redraw || closed,
+                tick: field.tick || tip.tick || waits,
                 ..tip
             }
         }

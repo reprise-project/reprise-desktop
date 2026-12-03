@@ -167,7 +167,10 @@ impl Explorer {
                     None => reply,
                 }
             }
-            PointerInput::Motion { x, y } => self.motion(x, y, ctx),
+            PointerInput::Motion { x, y } => {
+                self.drop_menu_back();
+                self.motion(x, y, ctx)
+            }
             PointerInput::Scroll { x, y, rows } => self.scroll(x, y, rows, ctx),
             PointerInput::ScrollAcross { x, y, cols } => self.scroll_across(x, y, cols, ctx),
             PointerInput::Wheel { .. } => Reply::none(),
@@ -177,11 +180,7 @@ impl Explorer {
                 self.click_open = None;
                 self.cancel_item_drag();
                 shellview::cancel_move(&mut self.sv);
-                // A drop menu that got neither the raise nor its grab has no keyboard: it
-                // closes, and the drop is cancelled at the source.
-                if !self.keyboard {
-                    self.close_drop_menu();
-                }
+                let waits = self.drop_menu_left();
                 self.tab_strip_leave();
                 self.toolbar.hot = None;
                 self.nav_row_leave();
@@ -197,7 +196,10 @@ impl Explorer {
                 if let Some(n) = &mut self.sv.note {
                     n.button.leave();
                 }
-                Reply::redraw()
+                Reply {
+                    tick: waits,
+                    ..Reply::redraw()
+                }
             }
         }
     }

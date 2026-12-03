@@ -51,6 +51,10 @@ pub struct Incoming {
     pub at: (i32, i32),
 }
 
+/// How long a drop menu waits for the keyboard (the raise it asked for, or its grab) before the
+/// pointer staying off the window closes it.
+pub(crate) const DROP_MENU_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingDrop {
     pub paths: Vec<PathBuf>,
@@ -829,6 +833,8 @@ impl Explorer {
                     source,
                 });
                 self.popup = Some(Popup::new((x, y), menu, ctx, false));
+                self.drop_asked = Some(std::time::Instant::now());
+                self.drop_left = false;
                 // A drop from another program left the keyboard there: the window comes
                 // forward so the menu's grab takes it.
                 return Reply {
@@ -905,6 +911,37 @@ impl Explorer {
             return true;
         }
         false
+    }
+
+    /// The pointer left the window or its menu. A drop menu without the keyboard closes, which
+    /// cancels its drop, once [`DROP_MENU_GRACE`] has passed since it asked for the keyboard and
+    /// the pointer stayed off: moving onto the menu leaves the window first. Whether to tick.
+    pub(crate) fn drop_menu_left(&mut self) -> bool {
+        self.drop_left = !self.keyboard && self.drop_menu_up();
+        self.drop_left
+    }
+
+    /// The pointer is back on the window or its menu.
+    pub(crate) fn drop_menu_back(&mut self) {
+        self.drop_left = false;
+    }
+
+    /// A tick at `now` while the pointer is off a drop menu without the keyboard: whether the menu
+    /// closed, and whether to tick again.
+    pub(crate) fn drop_left_tick(&mut self, now: std::time::Instant) -> (bool, bool) {
+        if !self.drop_left {
+            return (false, false);
+        }
+        if self.keyboard || !self.drop_menu_up() {
+            self.drop_left = false;
+            return (false, false);
+        }
+        let asked = self.drop_asked.unwrap_or(now);
+        if now.saturating_duration_since(asked) < DROP_MENU_GRACE {
+            return (false, true);
+        }
+        self.drop_left = false;
+        (self.close_drop_menu(), false)
     }
 
     fn drop_menu_up(&self) -> bool {
