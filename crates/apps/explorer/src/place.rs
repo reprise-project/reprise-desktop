@@ -74,6 +74,36 @@ pub(crate) fn user_dirs_landed() -> bool {
     USER_DIRS.get().is_some()
 }
 
+/// The Templates folder's files, read on a worker of their own so a folder's listing never waits
+/// on them past [`repriseapp::listjob::WAIT`]: past it the listing lands with the last read. While
+/// a read has not answered no other starts, so a Templates folder that stopped answering holds one
+/// thread per process.
+pub(crate) fn templates() -> Vec<reprisefs::templates::Template> {
+    static WORKER: std::sync::LazyLock<reprisexdg::worker::Worker> =
+        std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("templates"));
+    static LAST: std::sync::Mutex<Vec<reprisefs::templates::Template>> =
+        std::sync::Mutex::new(Vec::new());
+    let last = || LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let read = WORKER.ask(repriseapp::listjob::WAIT, move || {
+        let found = read_templates();
+        *last() = found.clone();
+        found
+    });
+    read.unwrap_or_else(|| last().clone())
+}
+
+/// Held by a test to stand for a Templates folder that does not answer.
+#[cfg(test)]
+pub(crate) static TEMPLATES_HELD: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn read_templates() -> Vec<reprisefs::templates::Template> {
+    #[cfg(test)]
+    drop(TEMPLATES_HELD.read());
+    let dir = reprisefs::templates::dir_in(user_dirs());
+    dir.map(|d| reprisefs::templates::list(&d))
+        .unwrap_or_default()
+}
+
 /// The Desktop folder, `XDG_DESKTOP_DIR` else `~/Desktop` ([`user_dirs`]).
 fn desktop() -> Option<PathBuf> {
     user_dirs().dir("DESKTOP", "Desktop")

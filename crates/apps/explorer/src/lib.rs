@@ -1943,15 +1943,13 @@ impl Explorer {
                     (p, kids)
                 })
                 .collect();
-            let templates = reprisefs::templates::dir_in(place::user_dirs())
-                .map(|d| reprisefs::templates::list(&d));
             Read {
                 place,
                 listed,
                 icons,
                 sizes,
                 tree,
-                templates: Some(templates.unwrap_or_default()),
+                templates: Some(place::templates()),
             }
         }
     }

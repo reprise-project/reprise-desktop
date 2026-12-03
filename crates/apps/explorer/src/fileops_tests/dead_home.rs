@@ -247,3 +247,43 @@ fn a_window_opens_and_lists_its_places_while_user_dirs_does_not_answer() {
         std::thread::yield_now();
     }
 }
+
+/// A FIFO cannot stand for a folder, as listing one fails at once, so the test holds the
+/// Templates folder's read instead.
+#[test]
+fn a_folder_lists_while_the_templates_folder_does_not_answer() {
+    let Some(home) = dead_home("a_folder_lists_while_the_templates_folder_does_not_answer") else {
+        return;
+    };
+    std::fs::create_dir_all(home.join("Templates")).expect("mkdir");
+    std::fs::write(home.join("Templates/Letter.txt"), "").expect("write");
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    let held = crate::place::TEMPLATES_HELD
+        .write()
+        .expect("the templates' gate");
+    let mut ctx = test_ctx();
+    let start = Instant::now();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let until = Instant::now() + HANG;
+    while ex.items.is_empty() {
+        assert!(Instant::now() < until, "the folder never listed");
+        ex.wake(&mut ctx);
+        std::thread::yield_now();
+    }
+    quick(start, "Listing a folder");
+    assert!(ex.templates.is_empty(), "no templates read yet");
+
+    drop(held);
+    let until = Instant::now() + HANG;
+    while ex.templates.is_empty() {
+        assert!(
+            Instant::now() < until,
+            "the next listing never took the templates"
+        );
+        ex.refresh(&mut ctx);
+        ex.wake(&mut ctx);
+        std::thread::yield_now();
+    }
+    assert_eq!(ex.templates[0].label, "Letter");
+}
