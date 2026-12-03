@@ -37,6 +37,13 @@ pub fn motion(state: &mut State, w: WindowId, pos: Point<f64, Logical>) {
     shake(state, w, pos);
 }
 
+/// The layout moved the pointer under a drag: the jump is no stroke of a shake.
+pub fn layout_moved_pointer(state: &mut State) {
+    if let Some((_, detector)) = state.wm.shake.drag.as_mut() {
+        detector.restart_strokes();
+    }
+}
+
 /// Whether the drag of `w` is shaking: its snap outline, snap bar and tab
 /// drop stay away meanwhile, so a shake never ends in a snap or a group.
 pub fn shaking(state: &State, w: WindowId) -> bool {
