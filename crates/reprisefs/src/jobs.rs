@@ -1631,6 +1631,42 @@ mod tests {
     }
 
     #[test]
+    fn a_move_to_another_drive_that_kept_a_changed_file_lands_as_a_copy() {
+        use std::os::unix::fs::MetadataExt;
+        let shm = tempfile::tempdir_in("/dev/shm").unwrap();
+        let t = tempfile::tempdir().unwrap();
+        let dev = |p: &Path| std::fs::metadata(p).unwrap().dev();
+        if dev(shm.path()) == dev(t.path()) {
+            return;
+        }
+        let src = t.path().join("x.txt");
+        std::fs::write(&src, "old").unwrap();
+        let at = shm.path().join("x.txt");
+        crate::testfs::dead::hold("rename", &at);
+        let (wtx, woke) = channel();
+        let job = PutJob::start(
+            vec![item(src.clone(), DropOp::Move)],
+            shm.path().into(),
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        crate::testfs::dead::reached_soon("rename", &at);
+        std::fs::write(&src, "newer and longer").unwrap();
+        crate::testfs::dead::let_go("rename", &at);
+        let events = run(job, woke);
+        let [PutEvent::Landed { copied, left, .. }, PutEvent::Finished] = events.as_slice() else {
+            panic!("{events:?}");
+        };
+        assert_eq!(left.stayed, ops::Stayed::Whole);
+        assert!(
+            copied.is_some(),
+            "its Undo removes the copy as a copy's does"
+        );
+        assert_eq!(std::fs::read_to_string(&src).unwrap(), "newer and longer");
+    }
+
+    #[test]
     fn a_copy_that_cannot_be_removed_after_the_give_up_lands_late() {
         use std::os::unix::fs::PermissionsExt;
         if !crate::testfs::modes_bind() {

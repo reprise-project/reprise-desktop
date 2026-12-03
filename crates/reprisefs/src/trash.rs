@@ -994,11 +994,11 @@ fn create_dir(dir: &Path) -> io::Result<()> {
         .create(dir)
 }
 
-fn move_path(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<LeftOut> {
+fn move_path(from: &Path, to: &Path, stop: &AtomicBool, stuck: Stuck) -> io::Result<LeftOut> {
     let placed = Placed::of(from);
     match std::fs::rename(from, to) {
         Ok(()) => unless_stopped(from, to, Some(stop), placed),
-        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => copy_then_remove(from, to, stop),
+        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => copy_then_remove(from, to, stop, stuck),
         Err(e) => Err(e),
     }
 }
@@ -1007,18 +1007,27 @@ fn move_path(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<LeftOut> {
 /// `is_dir`: a link is moved as a link, not by copying whatever tree it
 /// points at and unlinking only the link. A mount point is refused before
 /// the copy, as [`move_to_free`] refuses it before the rename, and so is a
-/// folder holding one: the remove would empty that drive.
+/// folder holding one: the remove would empty that drive. With [`Stuck::Refuse`], so is an original
+/// that could not be removed after the copy ([`crate::ops::refuse_stuck_move`]).
 /// The copy is built and flushed under a hidden part name, then renamed to `to`
 /// ([`crate::ops::land_part`]): `stop` set by then, or a failed flush, removes only
 /// the part and keeps `from`. The original then loses only what was copied as the copy read it
 /// ([`crate::ops::erase_made`]): an entry the host skipped, one changed since, and one that cannot
 /// be removed stay, with the folders holding them. Once the copy has landed the move no longer
 /// fails: what stayed at `from` is in the [`LeftOut`] it returns.
-fn copy_then_remove(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<LeftOut> {
+fn copy_then_remove(
+    from: &Path,
+    to: &Path,
+    stop: &AtomicBool,
+    stuck: Stuck,
+) -> io::Result<LeftOut> {
     refuse_mount_point(from)?;
     let kind = std::fs::symlink_metadata(from)?.file_type();
     if kind.is_dir() {
         refuse_holding_mount(from)?;
+    }
+    if stuck == Stuck::Refuse {
+        crate::ops::refuse_stuck_move(from, stop)?;
     }
     let link = kind
         .is_symlink()
@@ -1095,18 +1104,43 @@ pub fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
 /// [`copy_then_remove`] stops it.
 /// Returns what a copy to another drive left at `from` ([`copy_then_remove`]).
 pub(crate) fn move_to_free_until(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<LeftOut> {
-    move_free(from, to, Some(stop))
+    move_free(from, to, Some(stop), Stuck::Leave)
+}
+
+/// [`move_to_free_until`] refusing before the copy an original it could not remove after it, for a
+/// put or its Undo; a restore from the bin keeps what will not go listed there instead.
+pub(crate) fn move_whole_until(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<LeftOut> {
+    move_free(from, to, Some(stop), Stuck::Refuse)
 }
 
 /// [`move_to_free`] that refuses to cross file systems (`CrossesDevices`).
 pub(crate) fn rename_free(from: &Path, to: &Path) -> io::Result<()> {
-    move_free(from, to, None).map(drop)
+    move_free(from, to, None, Stuck::Leave).map(drop)
+}
+
+/// What a move that copies does about an original it could not remove after the copy.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stuck {
+    Refuse,
+    Leave,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: a move's rename fails as crossing mounts (`EXDEV`), as between two mounts of one
+    /// drive, so it copies.
+    pub(crate) static CROSS_MOUNTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// [`move_to_free`], copying across file systems only with `copy`, stopped by
 /// its flag; without it a move onto another file system fails with
 /// `CrossesDevices`. A rename the flag caught while it was out goes back ([`unless_stopped`]).
-fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<LeftOut> {
+fn move_free(
+    from: &Path,
+    to: &Path,
+    copy: Option<&AtomicBool>,
+    stuck: Stuck,
+) -> io::Result<LeftOut> {
     refuse_mount_point(from)?;
     if let Some(stop) = copy {
         crate::ops::go_on(stop)?;
@@ -1139,6 +1173,13 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<Le
             "path holds a NUL",
         ));
     };
+    #[cfg(test)]
+    if let Some(stop) = copy
+        && CROSS_MOUNTS.get()
+        && std::fs::symlink_metadata(to).is_err()
+    {
+        return copy_then_remove(from, to, stop, stuck);
+    }
     // SAFETY: both are valid NUL-terminated paths; AT_FDCWD resolves them
     // against the working directory, as `rename` would.
     let rc = unsafe {
@@ -1160,7 +1201,7 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<Le
         Some(libc::EEXIST) => Err(taken()),
         Some(libc::EXDEV) if std::fs::symlink_metadata(to).is_ok() => Err(taken()),
         Some(libc::EXDEV) => match copy {
-            Some(stop) => copy_then_remove(from, to, stop),
+            Some(stop) => copy_then_remove(from, to, stop, stuck),
             None => Err(io::Error::new(
                 io::ErrorKind::CrossesDevices,
                 "it is on another drive",
@@ -1188,7 +1229,7 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<Le
                 return Err(taken());
             }
             match copy {
-                Some(stop) => move_path(from, to, stop),
+                Some(stop) => move_path(from, to, stop, stuck),
                 None => std::fs::rename(from, to).map(|()| LeftOut::default()),
             }
         }
@@ -2442,7 +2483,7 @@ mod tests {
         std::fs::create_dir(&to).unwrap();
         std::fs::write(to.join("theirs.txt"), "theirs").unwrap();
 
-        let e = copy_then_remove(&from, &to, &AtomicBool::new(false)).unwrap_err();
+        let e = copy_then_remove(&from, &to, &AtomicBool::new(false), Stuck::Leave).unwrap_err();
 
         assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(
@@ -2472,9 +2513,9 @@ mod tests {
 
         if dev(shm.path()) == dev(t.path()) {
             eprintln!("/dev/shm and the temp dir share a device: calling copy_then_remove");
-            copy_then_remove(&from, &to, &AtomicBool::new(false)).unwrap();
+            copy_then_remove(&from, &to, &AtomicBool::new(false), Stuck::Leave).unwrap();
         } else {
-            move_path(&from, &to, &AtomicBool::new(false)).unwrap();
+            move_path(&from, &to, &AtomicBool::new(false), Stuck::Leave).unwrap();
         }
 
         assert!(!from.exists(), "the original is gone");
@@ -2490,7 +2531,7 @@ mod tests {
         let link = t.path().join("link");
         std::os::unix::fs::symlink(&target, &link).unwrap();
         let to = t.path().join("moved");
-        copy_then_remove(&link, &to, &AtomicBool::new(false)).unwrap();
+        copy_then_remove(&link, &to, &AtomicBool::new(false), Stuck::Leave).unwrap();
         assert!(!link.exists() && std::fs::symlink_metadata(&link).is_err());
         assert!(
             std::fs::symlink_metadata(&to)
@@ -2505,13 +2546,25 @@ mod tests {
         );
         let f = t.path().join("f.txt");
         std::fs::write(&f, "hi").unwrap();
-        copy_then_remove(&f, &t.path().join("g.txt"), &AtomicBool::new(false)).unwrap();
+        copy_then_remove(
+            &f,
+            &t.path().join("g.txt"),
+            &AtomicBool::new(false),
+            Stuck::Leave,
+        )
+        .unwrap();
         assert!(!f.exists());
         assert_eq!(
             std::fs::read_to_string(t.path().join("g.txt")).unwrap(),
             "hi"
         );
-        copy_then_remove(&target, &t.path().join("dir"), &AtomicBool::new(false)).unwrap();
+        copy_then_remove(
+            &target,
+            &t.path().join("dir"),
+            &AtomicBool::new(false),
+            Stuck::Leave,
+        )
+        .unwrap();
         assert!(!target.exists());
         assert!(t.path().join("dir/keep.txt").exists());
     }
@@ -2531,7 +2584,7 @@ mod tests {
                 flag.store(true, std::sync::atomic::Ordering::Relaxed)
             })));
             let to = t.path().join("moved");
-            let e = copy_then_remove(from, &to, &stop).unwrap_err();
+            let e = copy_then_remove(from, &to, &stop, Stuck::Leave).unwrap_err();
             assert_eq!(e.kind(), io::ErrorKind::Interrupted);
             assert!(
                 std::fs::symlink_metadata(from).is_ok(),
@@ -2560,7 +2613,7 @@ mod tests {
         crate::ops::IN_FLUSH.set(Some(Box::new(move || {
             std::fs::write(&path, "draft, saved again").unwrap();
         })));
-        let left = copy_then_remove(&from, &to, &AtomicBool::new(false)).unwrap();
+        let left = copy_then_remove(&from, &to, &AtomicBool::new(false), Stuck::Leave).unwrap();
         assert_eq!(left, LeftOut::whole(Why::Changed));
         assert_eq!(
             std::fs::read_to_string(&from).unwrap(),
@@ -2610,6 +2663,33 @@ mod tests {
     }
 
     #[test]
+    fn a_restore_that_copies_a_folder_holding_a_read_only_folder_is_not_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let src = t.path().join("proj");
+        fs::create_dir_all(src.join("locked")).unwrap();
+        fs::write(src.join("locked/a.txt"), "a").unwrap();
+        fs::write(src.join("b.txt"), "b").unwrap();
+        let item = trash_in(&t.path().join("Trash"), &src).unwrap();
+        let locked = item.files.join("locked");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+        let writable = crate::ops::can_write(&locked);
+        CROSS_MOUNTS.set(true);
+        let restored = restore(&item);
+        CROSS_MOUNTS.set(false);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        if writable {
+            eprintln!("this user writes a mode 555 folder: nothing stays in the bin");
+            return;
+        }
+        let left = restored.expect("a restore that copies is not refused");
+        assert!(!left.is_empty(), "what will not go is named");
+        assert_eq!(fs::read_to_string(src.join("locked/a.txt")).unwrap(), "a");
+        assert_eq!(fs::read_to_string(src.join("b.txt")).unwrap(), "b");
+        assert!(item.info.exists(), "the remainder stays listed");
+    }
+
+    #[test]
     fn a_file_deleted_while_it_was_moved_counts_as_moved() {
         use crate::ops::LeftOut;
         let t = tempfile::tempdir().unwrap();
@@ -2617,7 +2697,7 @@ mod tests {
         std::fs::write(&from, "a").unwrap();
         let path = from.clone();
         crate::ops::IN_FLUSH.set(Some(Box::new(move || std::fs::remove_file(&path).unwrap())));
-        let left = copy_then_remove(&from, &to, &AtomicBool::new(false)).unwrap();
+        let left = copy_then_remove(&from, &to, &AtomicBool::new(false), Stuck::Leave).unwrap();
         assert_eq!(left, LeftOut::default());
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "a");
     }
@@ -2635,7 +2715,7 @@ mod tests {
         crate::ops::IN_FLUSH.set(Some(Box::new(move || {
             std::fs::write(&path, "newer and longer").unwrap();
         })));
-        let left = copy_then_remove(&from, &to, &AtomicBool::new(false)).unwrap();
+        let left = copy_then_remove(&from, &to, &AtomicBool::new(false), Stuck::Leave).unwrap();
         assert_eq!(left.stayed, Stayed::Part(id));
         assert_eq!(
             (left.named.iter())
@@ -2671,7 +2751,7 @@ mod tests {
             std::fs::rename(&notes_from, at.join("notes.txt")).unwrap();
             flag.store(true, std::sync::atomic::Ordering::Relaxed);
         })));
-        let e = copy_then_remove(&from, &to, &stop).unwrap_err();
+        let e = copy_then_remove(&from, &to, &stop, Stuck::Leave).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::Interrupted);
         assert_eq!(
             std::fs::read_to_string(to.join("notes.txt")).unwrap(),
