@@ -312,50 +312,54 @@ impl MsgBox {
         self.shown.draw(c, theme, text, f);
     }
 
+    /// The box's window is an alert dialog, so a reader speaks its text as it opens.
     pub fn access(&self, tree: &mut Tree, text: &TextRenderer, theme: &Theme) {
+        if let Some(root) = tree.get_mut(reprisekit::access::ROOT) {
+            root.set_role(reprisekit::access::accesskit::Role::AlertDialog);
+        }
         let f = built(&self.fields, self.template, text, theme).1;
         f.drawn_with(&theme.paint());
         access_form(&f, tree, text, theme.fonts.size_px);
     }
 }
 
-/// One-OK error boxes in a modal child window: a program's word that something failed, with the
-/// error sound, or with [`ErrorBox::inform_over`] that it went right, without one.
+/// One-OK notice boxes in a modal child window: a program's word that something failed, with the
+/// error sound, or with [`NoticeBox::inform_over`] that it went right, without one.
 ///
-/// Boxes wait their turn ([`crate::asks`]); the program routes the windows [`ErrorBox::owns`]
-/// here. Each box carries the window [`ErrorBox::show_over`] named.
-pub struct ErrorBox(Asks<Option<WinId>>);
+/// Boxes wait their turn ([`crate::asks`]); the program routes the windows [`NoticeBox::owns`]
+/// here. Each box carries the window [`NoticeBox::show_over`] named.
+pub struct NoticeBox(Asks<Option<WinId>>);
 
-impl Default for ErrorBox {
-    fn default() -> ErrorBox {
-        ErrorBox::new(WinId::named("error"))
+impl Default for NoticeBox {
+    fn default() -> NoticeBox {
+        NoticeBox::new(WinId::named("error"))
     }
 }
 
-impl ErrorBox {
+impl NoticeBox {
     /// Boxes in `win` and the id [`Asks::new`] derives from it.
-    pub fn new(win: WinId) -> ErrorBox {
-        ErrorBox(Asks::new(win))
+    pub fn new(win: WinId) -> NoticeBox {
+        NoticeBox(Asks::new(win))
     }
 
     /// The boxes cover `parent` instead of [`crate::MAIN`].
-    pub fn over(self, parent: WinId) -> ErrorBox {
-        ErrorBox(self.0.over(parent))
+    pub fn over(self, parent: WinId) -> NoticeBox {
+        NoticeBox(self.0.over(parent))
     }
 
     /// Shows `text` under `title`, with `icon` beside it, once the boxes before it are answered.
-    /// An error equal in title and text to one up or waiting is shown once.
+    /// A box equal in title and text to one up or waiting is shown once.
     pub fn show(&mut self, title: &str, text: String, icon: Option<Canvas>) {
         self.raise(None, title, text, icon, Some(SoundEvent::Error));
     }
 
-    /// [`ErrorBox::show`] over `parent`, such as the sheet the error is about, in place of the
-    /// boxes' own parent ([`Asks::ask_over`]). [`ErrorBox::withdraw`] takes it when `parent` closes.
+    /// [`NoticeBox::show`] over `parent`, such as the sheet the error is about, in place of the
+    /// boxes' own parent ([`Asks::ask_over`]). [`NoticeBox::withdraw`] takes it when `parent` closes.
     pub fn show_over(&mut self, parent: WinId, title: &str, text: String, icon: Option<Canvas>) {
         self.raise(Some(parent), title, text, icon, Some(SoundEvent::Error));
     }
 
-    /// [`ErrorBox::show_over`] for word that something went right, such as a job sent: no sound.
+    /// [`NoticeBox::show_over`] for word that something went right, such as a job sent: no sound.
     pub fn inform_over(&mut self, parent: WinId, title: &str, text: String, icon: Option<Canvas>) {
         self.raise(Some(parent), title, text, icon, None);
     }
@@ -490,6 +494,23 @@ mod tests {
     }
 
     #[test]
+    fn a_message_box_is_an_alert_dialog_holding_its_text() {
+        use reprisekit::access::accesskit::Role;
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut tree = Tree::window("T", (200, 100));
+        two_buttons().access(&mut tree, &text, &Theme::default());
+        let root = tree.get(reprisekit::access::ROOT).unwrap();
+        assert_eq!(root.role(), Role::AlertDialog);
+        let says = |n: &reprisekit::access::accesskit::Node| {
+            n.label() == Some("Replace?") || n.value() == Some("Replace?")
+        };
+        assert!(
+            tree.nodes().any(|(_, n)| says(n)),
+            "the box's text is in its tree"
+        );
+    }
+
+    #[test]
     fn a_box_plays_its_sound_on_its_first_draw_only() {
         let text = TextRenderer::load(&FontConfig::default());
         let theme = Theme::default();
@@ -505,14 +526,14 @@ mod tests {
 
     #[test]
     fn an_error_box_has_the_error_sound() {
-        let mut e = ErrorBox::default();
+        let mut e = NoticeBox::default();
         e.show("T", "Broken.".into(), None);
         assert_eq!(e.shown().and_then(|b| b.sound), Some(SoundEvent::Error));
     }
 
     #[test]
     fn a_box_that_informs_is_silent() {
-        let mut e = ErrorBox::default();
+        let mut e = NoticeBox::default();
         e.inform_over(crate::MAIN, "T", "Sent.".into(), None);
         assert_eq!(e.shown().map(|b| b.sound), Some(None));
     }
@@ -643,7 +664,7 @@ mod tests {
     fn an_error_box_shows_one_ok_and_closes_on_it() {
         let text = TextRenderer::load(&FontConfig::default());
         let theme = Theme::default();
-        let mut e = ErrorBox::default();
+        let mut e = NoticeBox::default();
         assert_eq!(e.child(&text, &theme), None);
         e.show("Sounds", "The device is gone.".into(), None);
         assert_eq!(
@@ -676,10 +697,10 @@ mod tests {
     fn a_second_error_is_up_after_the_first_ones_ok_with_its_own_text() {
         let text = TextRenderer::load(&FontConfig::default());
         let theme = Theme::default();
-        let mut e = ErrorBox::default();
+        let mut e = NoticeBox::default();
         e.show("Image Viewer", "a.png is read-only.".into(), None);
         e.show("Image Viewer", "b.png is read-only.".into(), None);
-        let text_up = |e: &ErrorBox| e.shown().map(|b| b.fields.text.clone());
+        let text_up = |e: &NoticeBox| e.shown().map(|b| b.fields.text.clone());
         assert_eq!(text_up(&e).as_deref(), Some("a.png is read-only."));
         let first = e.win().unwrap();
         assert!(e.event(first, &enter(), &text, &theme).redraw_all);
@@ -694,7 +715,7 @@ mod tests {
     #[test]
     fn an_error_shown_over_a_window_covers_it_and_leaves_when_it_closes() {
         let (sheet, other) = (crate::window_id(1), crate::window_id(2));
-        let mut e = ErrorBox::default();
+        let mut e = NoticeBox::default();
         e.show_over(sheet, "Printers", "about the sheet".into(), None);
         e.show("Printers", "about the program".into(), None);
         e.show_over(other, "Printers", "about the other".into(), None);
@@ -707,7 +728,7 @@ mod tests {
 
     #[test]
     fn an_error_equal_to_one_up_or_waiting_is_shown_once() {
-        let mut e = ErrorBox::default();
+        let mut e = NoticeBox::default();
         e.show("Sounds", "The device is gone.".into(), None);
         e.show("Sounds", "The mixer is gone.".into(), None);
         e.show("Sounds", "The device is gone.".into(), None);

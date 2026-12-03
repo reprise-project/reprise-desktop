@@ -16,7 +16,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use repriseapp::keys::sheet_input;
-use repriseapp::oneshot::{self, ErrorBox};
+use repriseapp::oneshot::{self, NoticeBox};
 use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisekit::access::Tree;
 use reprisekit::controls::propsheet;
@@ -54,7 +54,7 @@ struct DateTimeApp {
     /// timedated's zone each time it changes.
     zones_moved: Option<Receiver<String>>,
     waker: Option<repriseapp::Waker>,
-    error: ErrorBox,
+    error: NoticeBox,
     /// The renderer and forms theme the box is sized with: `children` has no
     /// `Ctx`, so they are kept from `start` and the last event.
     dialog_text: Option<Rc<TextRenderer>>,

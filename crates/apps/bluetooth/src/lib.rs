@@ -39,7 +39,7 @@ use std::sync::mpsc::Receiver;
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::formscroll;
 use repriseapp::keys::{dialog_key, form_clipboard, form_input, sheet_input};
-use repriseapp::oneshot::{self, ErrorBox, MsgBox};
+use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{App, BTN_LEFT, Child, Ctx, DropForm, Event, PointerInput, Reader, Reply, WinId};
 use reprisebus::airplane::Mode;
 use reprisekit::access::Tree;
@@ -75,7 +75,7 @@ struct BtApp {
     pair_queue: VecDeque<bz::AgentRequest>,
     /// Confirm Device Removal, with the device's path.
     remove: Asks<String>,
-    error: ErrorBox,
+    error: NoticeBox,
     /// The file offer on screen, and the ones that came while it was.
     offer: Option<(bz::Offer, MsgBox)>,
     offer_queue: VecDeque<bz::Offer>,
@@ -118,7 +118,7 @@ impl BtApp {
             pair: None,
             pair_queue: VecDeque::new(),
             remove: Asks::new(REMOVE),
-            error: ErrorBox::default(),
+            error: NoticeBox::default(),
             offer: None,
             offer_queue: VecDeque::new(),
             received: HashMap::new(),

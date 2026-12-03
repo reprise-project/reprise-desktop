@@ -16,7 +16,7 @@ use repriseapp::cmdbar::{self, Bar};
 use repriseapp::ctxmenu::{Popup, Step, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::filedlg::{Driven, Host};
-use repriseapp::oneshot::{ErrorBox, MsgBox};
+use repriseapp::oneshot::{MsgBox, NoticeBox};
 use repriseapp::{
     App, BTN_LEFT, BTN_RIGHT, Ctx, Event, KeyInput, MAIN, PointerInput, Poster, Reply, WinId,
 };
@@ -184,7 +184,7 @@ struct DiskUsage {
     glass: bool,
     popup: Option<Popup<Act>>,
     confirm: Asks<PathBuf>,
-    note: ErrorBox,
+    note: NoticeBox,
     trashed: Option<(Poster<Trashed>, Receiver<Trashed>)>,
     waker: Option<repriseapp::Waker>,
     trash_icon: Option<Canvas>,
@@ -260,7 +260,7 @@ impl DiskUsage {
             glass: false,
             popup: None,
             confirm: Asks::new(CONFIRM),
-            note: ErrorBox::default(),
+            note: NoticeBox::default(),
             trashed: None,
             waker: None,
             trash_icon: None,

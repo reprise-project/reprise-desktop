@@ -42,7 +42,7 @@ use menu::menus;
 use proto::{Ask, Entry};
 use repriseapp::filedlg::Host;
 use repriseapp::keys::AltArm;
-use repriseapp::oneshot::ErrorBox;
+use repriseapp::oneshot::NoticeBox;
 use repriseapp::print::Printing;
 use repriseapp::recent::Recent;
 use repriseapp::{
@@ -159,7 +159,7 @@ struct Viewer {
     /// Wheel rows not yet a whole notch, for the zoom.
     wheel_rows: i32,
     alt_arm: AltArm,
-    error: ErrorBox,
+    error: NoticeBox,
     open: Option<FileDlg>,
     host: Host,
     dialog_text: Rc<TextRenderer>,
@@ -208,7 +208,7 @@ impl Viewer {
             ctrl: false,
             wheel_rows: 0,
             alt_arm: AltArm::default(),
-            error: ErrorBox::default(),
+            error: NoticeBox::default(),
             open: None,
             host: Host::default(),
             dialog_text: repriseapp::start_text(),
