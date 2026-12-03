@@ -134,9 +134,13 @@ impl PutJob {
             settled: settled.clone(),
             wake: wake.clone(),
         };
+        #[cfg(test)]
+        let cross_mounts = crate::trash::CROSS_MOUNTS.get();
         let spawned = std::thread::Builder::new()
             .name("reprisefs-put".into())
             .spawn(move || {
+                #[cfg(test)]
+                crate::trash::CROSS_MOUNTS.set(cross_mounts);
                 let _settle = settle;
                 let stop = &m.cancel;
                 let finish = || {
@@ -795,6 +799,7 @@ mod tests {
         std::fs::create_dir_all(src.join("sub")).unwrap();
         std::fs::create_dir_all(dest.join("src/sub")).unwrap();
         for name in files {
+            std::fs::create_dir_all(src.join(name).parent().unwrap()).unwrap();
             std::fs::write(src.join(name), name).unwrap();
         }
         std::fs::write(dest.join("src/sub/old.txt"), "old").unwrap();
@@ -860,8 +865,34 @@ mod tests {
         assert_eq!(tree(&merged), ["a.txt", "sub", "sub/c.txt", "sub/old.txt"]);
     }
 
-    /// A replace merge of `files` cancelled in the box about `locked`: it lands naming `stopped` as
-    /// not merged, and the folder merged into holds `merged_tree`.
+    #[test]
+    fn a_retry_in_a_replace_merge_merges_the_file_once_it_reads() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let locked = t.path().join("src/sub/b.txt");
+        let decide = move |job: &PutJob| {
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+            job.meter().decide(Decision::Retry);
+        };
+        let files = ["a.txt", "sub/b.txt"];
+        let Some((got, _, merged)) = merge_with_a_locked_file(t.path(), &files, files[1], decide)
+        else {
+            return;
+        };
+        let [
+            PutEvent::Failed { index: 0, .. },
+            PutEvent::Landed { index: 0, left, .. },
+            PutEvent::Finished,
+        ] = got.as_slice()
+        else {
+            panic!("one question, then the merge lands: {got:?}");
+        };
+        assert!(left.is_empty(), "{left:?}");
+        assert_eq!(tree(&merged), ["a.txt", "sub", "sub/b.txt", "sub/old.txt"]);
+    }
+
+    /// A replace merge of `files` cancelled in the box about `locked`: it lands naming `locked` with
+    /// its error and `stopped` as not merged, and the folder merged into holds `merged_tree`.
     fn cancel_a_merge_at(files: &[&str], locked: &str, stopped: &[&str], merged_tree: &[&str]) {
         let t = tempfile::tempdir().unwrap();
         let decide = |job: &PutJob| job.meter().decide(Decision::Abort);
@@ -880,8 +911,9 @@ mod tests {
         let named: Vec<_> = (left.named.iter())
             .map(|l| (l.path.to_string_lossy().into_owned(), l.why.clone()))
             .collect();
-        let want: Vec<_> = (stopped.iter())
-            .map(|p| (p.to_string(), ops::Why::Stopped))
+        let denied = ops::Why::Failed("Permission denied (os error 13)".into());
+        let want: Vec<_> = std::iter::once((locked.to_string(), denied))
+            .chain(stopped.iter().map(|p| (p.to_string(), ops::Why::Stopped)))
             .collect();
         assert_eq!(named, want, "{locked}");
         assert_eq!(tree(&merged), merged_tree, "{locked}: what merged stays");
@@ -896,15 +928,64 @@ mod tests {
         cancel_a_merge_at(
             &["a.txt", "b.txt", "c.txt"],
             "b.txt",
-            &["b.txt", "c.txt", "sub"],
+            &["c.txt", "sub"],
             &["a.txt", "sub", "sub/old.txt"],
         );
         cancel_a_merge_at(
             &["sub/a.txt", "sub/b.txt", "z.txt"],
             "sub/b.txt",
-            &["sub/b.txt", "z.txt"],
+            &["z.txt"],
             &["sub", "sub/a.txt", "sub/old.txt"],
         );
+    }
+
+    #[test]
+    fn a_cancel_in_a_folder_a_merge_copies_keeps_what_it_merged() {
+        let t = tempfile::tempdir().unwrap();
+        let decide = |job: &PutJob| job.meter().decide(Decision::Abort);
+        let files = ["a.txt", "new/b.txt"];
+        let Some((got, _, merged)) = merge_with_a_locked_file(t.path(), &files, files[1], decide)
+        else {
+            return;
+        };
+        let [
+            PutEvent::Failed { index: 0, .. },
+            PutEvent::Landed { index: 0, left, .. },
+            PutEvent::Finished,
+        ] = got.as_slice()
+        else {
+            panic!("one question, then the merge lands: {got:?}");
+        };
+        let named: Vec<_> = (left.named.iter())
+            .map(|l| (l.path.to_string_lossy().into_owned(), l.why.clone()))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("new".to_string(), ops::Why::Stopped),
+                ("sub".to_string(), ops::Why::Stopped)
+            ]
+        );
+        assert_eq!(tree(&merged), ["a.txt", "sub", "sub/old.txt"]);
+    }
+
+    #[test]
+    fn a_cancel_in_a_nested_folder_of_a_merge_that_merged_nothing_ends_without_another_box() {
+        let t = tempfile::tempdir().unwrap();
+        let decide = |job: &PutJob| job.meter().decide(Decision::Abort);
+        let Some((got, _, merged)) =
+            merge_with_a_locked_file(t.path(), &["sub/a.txt"], "sub/a.txt", decide)
+        else {
+            return;
+        };
+        assert!(
+            matches!(
+                got.as_slice(),
+                [PutEvent::Failed { index: 0, .. }, PutEvent::Finished]
+            ),
+            "one question, then the job ends: {got:?}"
+        );
+        assert_eq!(tree(&merged), ["sub", "sub/old.txt"]);
     }
 
     /// The paths under `dir`, sorted, links not followed.
@@ -1511,6 +1592,36 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_copy_whose_landing_another_writer_added_to_deep_inside_after_the_give_up_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        std::fs::create_dir_all(src.join("Photos/2024")).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(src.join("Photos/2024/a.jpg"), "jpeg").unwrap();
+        let at = dest.join("Photos");
+        let mut job = gave_up_at_then(
+            vec![item(src.join("Photos"), DropOp::Copy)],
+            &dest,
+            "rename",
+            &at,
+            || {
+                crate::testfs::dead::reached_soon("rename", &at);
+                std::fs::write(at.join("2024/theirs.jpg"), "theirs").unwrap();
+            },
+        );
+        let late = job.late();
+        assert!(
+            matches!(late.as_slice(), [PutEvent::Landed { index: 0, landed, .. }] if landed == "Photos"),
+            "{late:?}"
+        );
+        assert_eq!(
+            names(&at.join("2024")),
+            ["a.jpg", "theirs.jpg"],
+            "their file stays"
+        );
+    }
+
+    #[test]
     fn a_folder_copy_whose_landing_another_writer_added_to_after_the_give_up_stays() {
         let t = tempfile::tempdir().unwrap();
         let (src, dest) = (t.path().join("src"), t.path().join("dest"));
@@ -1632,25 +1743,21 @@ mod tests {
 
     #[test]
     fn a_move_to_another_drive_that_kept_a_changed_file_lands_as_a_copy() {
-        use std::os::unix::fs::MetadataExt;
-        let shm = tempfile::tempdir_in("/dev/shm").unwrap();
-        let t = tempfile::tempdir().unwrap();
-        let dev = |p: &Path| std::fs::metadata(p).unwrap().dev();
-        if dev(shm.path()) == dev(t.path()) {
-            return;
-        }
+        let (other, t) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let src = t.path().join("x.txt");
         std::fs::write(&src, "old").unwrap();
-        let at = shm.path().join("x.txt");
+        let at = other.path().join("x.txt");
         crate::testfs::dead::hold("rename", &at);
         let (wtx, woke) = channel();
+        crate::trash::CROSS_MOUNTS.set(true);
         let job = PutJob::start(
             vec![item(src.clone(), DropOp::Move)],
-            shm.path().into(),
+            other.path().into(),
             move || {
                 let _ = wtx.send(());
             },
         );
+        crate::trash::CROSS_MOUNTS.set(false);
         crate::testfs::dead::reached_soon("rename", &at);
         std::fs::write(&src, "newer and longer").unwrap();
         crate::testfs::dead::let_go("rename", &at);

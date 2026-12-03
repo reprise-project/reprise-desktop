@@ -1178,3 +1178,24 @@ fn a_start_menu_program_dropped_in_a_folder_lands_as_a_launcher() {
         "expected trusted"
     );
 }
+
+#[test]
+fn a_move_that_left_its_source_whole_is_undone_as_a_copy() {
+    use reprisefs::ops::Stayed;
+    let (src, dest) = (PathBuf::from("/a/x.txt"), PathBuf::from("/b/x.txt"));
+    let undo = landed_undo(
+        &src,
+        DropOp::Move,
+        dest.clone(),
+        false,
+        None,
+        None,
+        Stayed::Whole,
+    );
+    assert!(
+        matches!(&undo, Undoable::Copied(at, None) if *at == dest),
+        "{undo:?}"
+    );
+    let undo = landed_undo(&src, DropOp::Move, dest, false, None, None, Stayed::Nothing);
+    assert!(matches!(undo, Undoable::Move { .. }), "{undo:?}");
+}

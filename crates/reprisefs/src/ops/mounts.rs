@@ -64,6 +64,51 @@ pub fn refuse_holding_mount(root: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Whether a rename from `a` to `b` (links not followed) crosses mounts, so a move copies: their
+/// drives differ, or they are two mounts of one drive (a bind mount), which share a device.
+pub(super) fn crosses_mounts(a: &Path, b: &Path) -> io::Result<bool> {
+    #[cfg(test)]
+    if crate::trash::CROSS_MOUNTS.get() {
+        return Ok(true);
+    }
+    let (a, b) = (mount_of(a)?, mount_of(b)?);
+    Ok(a.0 != b.0 || a.1.zip(b.1).is_some_and(|(a, b)| a != b))
+}
+
+/// The device of `path`, a link taken as a link and an automount point not mounted, and its mount
+/// id where the kernel gives one.
+fn mount_of(path: &Path) -> io::Result<(u64, Option<u64>)> {
+    let c = std::ffi::CString::new(path.as_os_str().as_encoded_bytes())?;
+    let mut stx = std::mem::MaybeUninit::<libc::statx>::zeroed();
+    // SAFETY: `c` is a NUL-terminated path that outlives the call and `stx` a writable statx
+    // buffer.
+    let r = unsafe {
+        libc::statx(
+            libc::AT_FDCWD,
+            c.as_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW | libc::AT_NO_AUTOMOUNT,
+            libc::STATX_BASIC_STATS | libc::STATX_MNT_ID,
+            stx.as_mut_ptr(),
+        )
+    };
+    if r != 0 {
+        let e = io::Error::last_os_error();
+        // A sandbox may refuse statx; the device alone still tells two drives apart.
+        return match e.raw_os_error() {
+            Some(libc::ENOSYS | libc::EPERM) => {
+                use std::os::unix::fs::MetadataExt;
+                Ok((std::fs::symlink_metadata(path)?.dev(), None))
+            }
+            _ => Err(e),
+        };
+    }
+    // SAFETY: statx filled `stx`.
+    let stx = unsafe { stx.assume_init() };
+    let dev = libc::makedev(stx.stx_dev_major, stx.stx_dev_minor);
+    let id = (stx.stx_mask & libc::STATX_MNT_ID != 0).then_some(stx.stx_mnt_id);
+    Ok((dev, id))
+}
+
 /// The device of a path, not followed through a link.
 pub(super) type DevOf<'a> = &'a dyn Fn(&Path) -> io::Result<u64>;
 
