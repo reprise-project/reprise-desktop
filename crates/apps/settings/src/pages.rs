@@ -150,6 +150,17 @@ impl Steps {
 
 const SPEED_STEPS: usize = 21;
 
+/// A pointer speed in tenths as the config writes it, -1.0 to 1.0, as its trackbar's step out
+/// of [`SPEED_STEPS`]: "11 of 21" at 0.0.
+pub(crate) fn speed_text(tenths: i64) -> String {
+    let last = SPEED_STEPS as i64 - 1;
+    tr!(
+        "pages-bind-speed",
+        step = (tenths + last / 2).clamp(0, last) + 1,
+        steps = SPEED_STEPS as i64
+    )
+}
+
 /// The scroll speed trackbars: 0.2 to 4.0 in steps of 0.2 (tenths in `Settings`), slowest on the left.
 const SCROLL_SPEED: Steps = Steps {
     first: 2,

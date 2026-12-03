@@ -155,7 +155,10 @@ fn a_gnome_dump_becomes_reprise_changes() {
         cells(row(&p, "Key repeat delay")),
         ("600 ms", "300 ms", false)
     );
-    assert_eq!(cells(row(&p, "Mouse speed")), ("0.0", "-0.3", false));
+    assert_eq!(
+        cells(row(&p, "Mouse speed")),
+        ("11 of 21", "8 of 21", false)
+    );
     assert_eq!(cells(row(&p, "Mouse acceleration")), ("On", "Off", false));
     assert_eq!(
         cells(row(&p, "Mouse left-handed buttons")),
@@ -441,7 +444,10 @@ fn a_plasma_account_becomes_reprise_changes() {
         cells(row(&p, "Key repeat rate")),
         ("25 a second", "40 a second", false)
     );
-    assert_eq!(cells(row(&p, "Mouse speed")), ("0.0", "0.4", false));
+    assert_eq!(
+        cells(row(&p, "Mouse speed")),
+        ("11 of 21", "15 of 21", false)
+    );
     assert_eq!(cells(row(&p, "Mouse acceleration")), ("On", "Off", false));
     assert_eq!(
         cells(row(&p, "Mouse left-handed buttons")),

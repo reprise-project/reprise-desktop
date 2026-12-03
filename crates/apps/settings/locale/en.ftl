@@ -312,7 +312,8 @@ pages-bind-seconds = { $whole }.{ $tenth } seconds
 pages-bind-key-switches-them = { $keys } switches them.
 pages-bind-system-default = { $name } (system default)
 pages-bind-percent = { $n }%
-pages-bind-speed = { NUMBER($n, minimumFractionDigits: 1, maximumFractionDigits: 1) }
+# A pointer speed slider's position: $step counts from 1 at Slow to $steps at Fast.
+pages-bind-speed = { NUMBER($step, useGrouping: "false") } of { NUMBER($steps, useGrouping: "false") }
 pages-bind-kelvin = { $n } K
 
 ## pages/desktop.rs
@@ -1404,7 +1405,6 @@ import-look-why = Reprise's look sets it
 import-ime-why = set up in the input method
 import-per-second = { $n } a second
 import-ms = { $n } ms
-import-speed = { NUMBER($n, minimumFractionDigits: 1, maximumFractionDigits: 1) }
 import-percent = { $n }%
 import-kelvin = { $n } K
 import-night-range = { $from } to { $to }
