@@ -503,7 +503,7 @@ mod tests {
         p.asks.ask(ok_box("question"), 7);
         let win = p.asks.child(&text, &theme).unwrap().id;
         assert_eq!(p.asks.parent(win), Some(MAIN));
-        let errors = crate::oneshot::ErrorBox::default();
+        let errors = crate::oneshot::NoticeBox::default();
         for w in p.asks.wins {
             assert!(
                 !errors.owns(w) && !crate::filebox::owns(w),

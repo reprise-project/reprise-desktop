@@ -7,7 +7,7 @@ mod store;
 reprisekit::strings!("notes");
 
 use repriseapp::asks::{Answer, Asks};
-use repriseapp::oneshot::{ErrorBox, MsgBox};
+use repriseapp::oneshot::{MsgBox, NoticeBox};
 use repriseapp::{App, Caption, Child, Ctx, Event, Extended, MAIN, Reply, WinId};
 use reprisebus::instance::{self, Claim};
 use reprisekit::access::{ROOT, Tree};
@@ -59,7 +59,7 @@ struct Note {
     /// The delete question, over this note.
     asks: Asks<()>,
     /// Says this note could not be saved.
-    error: ErrorBox,
+    error: NoticeBox,
 }
 
 impl Note {
@@ -156,7 +156,7 @@ impl Notes {
             focused: false,
             save: Autosave::default(),
             asks: Asks::new(win.named_in("confirm")).over(win),
-            error: ErrorBox::new(win.named_in("error")).over(win),
+            error: NoticeBox::new(win.named_in("error")).over(win),
         });
         win
     }

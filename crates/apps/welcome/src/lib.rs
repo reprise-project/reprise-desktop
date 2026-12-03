@@ -8,7 +8,7 @@ reprisekit::strings!("welcome");
 
 use reprise_settings::welcome as settings;
 use repriseapp::keys::form_input;
-use repriseapp::oneshot::ErrorBox;
+use repriseapp::oneshot::NoticeBox;
 use repriseapp::{App, Caption, Child, Ctx, Event, Reply, WinId};
 use reprisefs::apps::AppEntry;
 use reprisekit::access::Tree;
@@ -51,7 +51,7 @@ struct WelcomeApp {
     /// Built at the first event, with the window's text renderer.
     welcome: Option<Welcome>,
     /// The box telling why a pick was not written.
-    error: ErrorBox,
+    error: NoticeBox,
     /// The renderer and forms theme the box is sized with: `children` has no `Ctx`.
     dialog: Option<(Rc<TextRenderer>, Theme)>,
     /// The client size last asked for the main window.
@@ -72,7 +72,7 @@ impl WelcomeApp {
             picks,
             entries,
             welcome: None,
-            error: ErrorBox::default(),
+            error: NoticeBox::default(),
             dialog: None,
             asked: welcome::CLIENT,
             session_dark: repriseapp::session_dark(),

@@ -33,7 +33,7 @@ use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
 use repriseapp::keys::{form_clipboard, form_input, sheet_input};
-use repriseapp::oneshot::{self, ErrorBox, MsgBox};
+use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{
     App, BTN_LEFT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Reply, WinId,
 };
@@ -90,7 +90,7 @@ struct PrintersApp {
     wizard: Option<addwiz::AddWizard>,
     browse: Option<(Host, FileDlg)>,
     confirm: Asks<Ask>,
-    note: ErrorBox,
+    note: NoticeBox,
     warn_icon: Option<Canvas>,
     info_icon: Option<Canvas>,
     /// The folder's rows' icon, at [`listview::icon_px`] for the text size.

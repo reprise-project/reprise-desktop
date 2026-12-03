@@ -23,7 +23,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use repriseapp::keys::{dialog_key, sheet_input};
-use repriseapp::oneshot::{self, ErrorBox};
+use repriseapp::oneshot::{self, NoticeBox};
 use repriseapp::tip::Rest;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, PointerInput, Reply, WinId};
 use repriseaudio as pipewire;
@@ -68,7 +68,7 @@ struct Sound {
     /// `--tray` was given: the sheet starts hidden and the tray item is
     /// the only way to it, so a tray that will not start is fatal.
     tray_only: bool,
-    error: ErrorBox,
+    error: NoticeBox,
     /// The renderer and forms theme the box and window are sized with:
     /// `children` and `initial_size` have no `Ctx`, so they are kept from
     /// `start` and the last event.

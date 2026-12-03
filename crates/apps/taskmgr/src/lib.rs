@@ -37,7 +37,7 @@ use repriseapp::asks::{Answer, Asks};
 use repriseapp::ctxmenu::{self, Popup};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::keys::AltArm;
-use repriseapp::oneshot::{self, ErrorBox, MsgBox};
+use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::tip::Rest;
 use repriseapp::{
     App, BTN_LEFT, BTN_RIGHT, Child, Ctx, Event, KeyInput, PointerInput, Reply, WinId,
@@ -461,7 +461,7 @@ pub struct TaskMgr {
     state: Option<(PathBuf, State)>,
     svc: svcpage::Svc,
     users: userpage::UsersPage,
-    errors: ErrorBox,
+    errors: NoticeBox,
 }
 
 impl TaskMgr {
@@ -549,7 +549,7 @@ impl TaskMgr {
             state: None,
             svc: svcpage::Svc::new(),
             users: userpage::UsersPage::new(uid),
-            errors: ErrorBox::default(),
+            errors: NoticeBox::default(),
         };
         t.show_columns();
         t.apps.view.frame = true;

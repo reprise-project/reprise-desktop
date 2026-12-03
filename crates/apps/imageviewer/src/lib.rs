@@ -27,7 +27,7 @@ use repriseapp::asks::Asks;
 use repriseapp::ctxmenu::Popup;
 use repriseapp::filedlg::Host;
 use repriseapp::keys::AltArm;
-use repriseapp::oneshot::{ErrorBox, MsgBox};
+use repriseapp::oneshot::{MsgBox, NoticeBox};
 use repriseapp::print::Printing;
 use repriseapp::recent::Recent;
 use repriseapp::{
@@ -126,7 +126,7 @@ struct Viewer {
     clicks: DoubleClick<()>,
     /// The delete prompt, with the file it asks about and whether Yes erases it.
     delete: Asks<(PathBuf, bool)>,
-    error: ErrorBox,
+    error: NoticeBox,
     open: Option<FileDlg>,
     saveas: Option<save::SaveAs>,
     /// Save As's last JPEG quality.
@@ -209,7 +209,7 @@ impl Viewer {
             alt_arm: AltArm::default(),
             clicks: DoubleClick::default(),
             delete: Asks::new(DELETE),
-            error: ErrorBox::default(),
+            error: NoticeBox::default(),
             open: None,
             saveas: None,
             quality: repriseapp::saveas::DEFAULT_QUALITY,

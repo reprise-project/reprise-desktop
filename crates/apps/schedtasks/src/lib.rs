@@ -23,7 +23,7 @@ use repriseapp::cmdbar::{self, Bar};
 use repriseapp::ctxmenu::{Popup, Step, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::filedlg::{Driven, Host};
-use repriseapp::oneshot::{self, ErrorBox, MsgBox};
+use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{App, BTN_RIGHT, Child, Ctx, Event, KeyInput, MAIN, PointerInput, Reply, WinId};
 use reprisekit::access::{ROOT as ACCESS_ROOT, Tree};
 use reprisekit::classic::widgets::BUTTON_H;
@@ -163,7 +163,7 @@ struct SchedTasks {
     cmdbar: Bar,
     glass: bool,
     popup: Option<Popup<Act>>,
-    note: ErrorBox,
+    note: NoticeBox,
     props: Option<props::Props>,
     output: Option<output::Output>,
     new_task: Option<newtask::NewTaskBox>,
@@ -246,7 +246,7 @@ impl SchedTasks {
             cmdbar: Bar::default(),
             glass: false,
             popup: None,
-            note: ErrorBox::default(),
+            note: NoticeBox::default(),
             props: None,
             output: None,
             new_task: None,

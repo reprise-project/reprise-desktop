@@ -83,7 +83,7 @@ use permissions::{PermissionAnswer, PermissionList};
 use repriseapp::asks::Asks;
 use repriseapp::decode::Decoded;
 use repriseapp::filedlg::Host;
-use repriseapp::oneshot::ErrorBox;
+use repriseapp::oneshot::NoticeBox;
 use repriseapp::openwith::ChooserInput;
 use reprisebus::instance::{self, Claim};
 use repriseconf::pages::Entry;
@@ -590,7 +590,7 @@ struct SettingsApp {
     add_host: Host,
     add_for: Pick,
 
-    error: ErrorBox,
+    error: NoticeBox,
     asking: Asks<backuphost::Then>,
     dialog_text: Rc<TextRenderer>,
     dialog_px: u32,
@@ -973,7 +973,7 @@ impl SettingsApp {
             add: None,
             add_host: Host::default(),
             add_for: Pick::Autostart,
-            error: ErrorBox::default(),
+            error: NoticeBox::default(),
             asking: Asks::default(),
             dialog_text,
             dialog_px,

@@ -23,7 +23,7 @@ use repriseapp::asks::{self, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
 use repriseapp::keys::{dialog_key, form_clipboard, form_input, sheet_input};
-use repriseapp::oneshot::{self, ErrorBox, MsgBox};
+use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{
     App, BTN_LEFT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Reader, Reply, WinId,
 };
@@ -104,7 +104,7 @@ struct AccountsApp {
     browse: Option<FileDlg>,
     browse_host: Host,
     asking: Asks<Ask>,
-    error: ErrorBox,
+    error: NoticeBox,
     job: Option<(Receiver<Answer>, After)>,
     /// A read of the open sheet's password mode, and the Apply or OK waiting on it.
     mode_read: Option<(
@@ -150,7 +150,7 @@ impl AccountsApp {
             browse: None,
             browse_host: Host::default(),
             asking: Asks::default(),
-            error: ErrorBox::default(),
+            error: NoticeBox::default(),
             job: None,
             mode_read: None,
             modes_moved: None,

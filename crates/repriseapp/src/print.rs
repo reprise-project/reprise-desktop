@@ -14,7 +14,7 @@ pub mod pdf;
 pub use doc::{Doc, PageDrawer, TextFont};
 
 use crate::keys::form_input;
-use crate::oneshot::{self, ErrorBox};
+use crate::oneshot::{self, NoticeBox};
 use crate::{Child, Ctx, DropForm, Event, PointerInput, Poster, Reply, WinId};
 use doc::Laid;
 use reprisekit::access::{ROOT, Tree};
@@ -111,7 +111,7 @@ impl Step {
 pub struct Printing {
     pub setup: PageSetup,
     open: Option<Open>,
-    errors: ErrorBox,
+    errors: NoticeBox,
     /// The program's name, the title of the error boxes.
     title: String,
     /// The title of the document the open Print dialog prints.
@@ -136,7 +136,7 @@ impl Printing {
         Printing {
             setup: locale_setup(),
             open: None,
-            errors: ErrorBox::new(WinId::named("printerror")),
+            errors: NoticeBox::new(WinId::named("printerror")),
             title: title.into(),
             job_title: String::new(),
             warn_icon: None,

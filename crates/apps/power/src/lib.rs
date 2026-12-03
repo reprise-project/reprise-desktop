@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::keys::sheet_input;
 use repriseapp::navrow::{PlaceIcon, panel};
-use repriseapp::oneshot::{self, ErrorBox};
+use repriseapp::oneshot::{self, NoticeBox};
 use repriseapp::{App, Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisebus::charge::{self, ChargeLimit};
 use reprisekit::access::Tree;
@@ -95,7 +95,7 @@ struct PowerApp {
     iconless: bool,
     hidden: bool,
     tray_only: bool,
-    error: ErrorBox,
+    error: NoticeBox,
     /// The renderer and forms theme the box and window are sized with: `children` and
     /// `initial_size` have no `Ctx`, so they are kept from `start` and the last event.
     dialog_text: Option<Rc<TextRenderer>>,
