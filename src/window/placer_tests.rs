@@ -874,6 +874,132 @@ fn a_lone_snapped_window_carried_off_its_zone_stays_on_the_screen_it_went_to() {
     assert!(centred_on(&h, t, "V-2"), "still on V-2: {:?}", frame(&h, t));
 }
 
+/// `lone_left_on_v1` carried with Super+Shift+Right astride V-1's halves, so the carry finds no
+/// zone on V-2.
+fn carried_off_its_zone(h: &mut Harness, c: &mut TestClient) -> Toplevel {
+    let t = lone_left_on_v1(h, c);
+    let area = h.state.usable_area(Some(&output(h, "V-1")));
+    h.state.move_to(t.id, area.x + area.width / 4, area.y + 400);
+    h.roundtrip(c);
+    h.state.move_to_output(t.id, &output(h, "V-2"));
+    h.roundtrip(c);
+    t
+}
+
+#[test]
+fn a_snapped_window_off_its_zone_moves_with_its_screen_when_the_screen_left_of_it_scales() {
+    let (mut h, mut c) = glass_two();
+    let t = carried_off_its_zone(&mut h, &mut c);
+    let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
+    let before = frame(&h, t);
+    reload(&mut h, &mut c, "[[outputs]]\nname = \"V-1\"\nscale = 2\n");
+    let moved = h.state.layout_box(Some(&output(&h, "V-2")));
+    assert_eq!(moved.x, 960, "V-2 moved left");
+    let r = frame(&h, t);
+    assert_eq!(
+        (r.x - moved.x, r.y - moved.y, r.width, r.height),
+        (
+            before.x - v2.x,
+            before.y - v2.y,
+            before.width,
+            before.height
+        ),
+        "the same place on V-2"
+    );
+    assert!(
+        h.state.win(t.id).unwrap().snapped.is_some(),
+        "its snap kept for Super+Down"
+    );
+}
+
+#[test]
+fn a_snapped_window_restored_off_its_zone_moves_with_its_screen_when_the_screen_left_of_it_scales()
+{
+    let (mut h, mut c) = glass_two();
+    let t = lone_left_on_v1(&mut h, &mut c);
+    h.state.key_snap(crate::snap::Dir::Up);
+    h.roundtrip(&mut c);
+    h.state.move_to_output(t.id, &output(&h, "V-2"));
+    h.roundtrip(&mut c);
+    h.state.key_snap(crate::snap::Dir::Down);
+    h.roundtrip(&mut c);
+    assert!(h.state.win(t.id).unwrap().snapped.is_some(), "snapped");
+    let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
+    let before = frame(&h, t);
+    reload(&mut h, &mut c, "[[outputs]]\nname = \"V-1\"\nscale = 2\n");
+    let moved = h.state.layout_box(Some(&output(&h, "V-2")));
+    let r = frame(&h, t);
+    assert_eq!(
+        (r.x - moved.x, r.y - moved.y),
+        (before.x - v2.x, before.y - v2.y),
+        "the same place on V-2"
+    );
+}
+
+#[test]
+fn a_window_snapped_by_keys_carried_maximized_and_restored_stays_when_the_screen_it_left_scales() {
+    // Both placed, so V-1's scale leaves V-2 where it is.
+    let pin = "[[outputs]]\nname = \"V-1\"\nposition = [0, 0]\n\
+               [[outputs]]\nname = \"V-2\"\nposition = [1920, 0]\n";
+    let (mut h, mut c) = glass_two();
+    reload(&mut h, &mut c, pin);
+    let t = open(&mut h, &mut c, 400, 300, (100, 200));
+    h.state.focus_window(t.id);
+    for dir in [crate::snap::Dir::Left, crate::snap::Dir::Up] {
+        h.state.key_snap(dir);
+        h.roundtrip(&mut c);
+    }
+    h.state.move_to_output(t.id, &output(&h, "V-2"));
+    h.roundtrip(&mut c);
+    h.state.key_snap(crate::snap::Dir::Down);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        h.state.wm.snap.group_of(t.id),
+        None,
+        "out of its group on V-1"
+    );
+    let before = frame(&h, t);
+    assert!(centred_on(&h, t, "V-2"), "on V-2: {before:?}");
+    let scaled = pin.replace("position = [0, 0]\n", "position = [0, 0]\nscale = 2\n");
+    reload(&mut h, &mut c, &scaled);
+    assert_eq!(h.state.layout_box(Some(&output(&h, "V-2"))).x, 1920);
+    assert_eq!(frame(&h, t), before, "V-2 did not move, nor did the window");
+}
+
+#[test]
+fn a_window_snapped_by_keys_carried_full_screen_and_restored_stays_when_the_screen_it_left_scales()
+{
+    let pin = "[[outputs]]\nname = \"V-1\"\nposition = [0, 0]\n\
+               [[outputs]]\nname = \"V-2\"\nposition = [1920, 0]\n";
+    let (mut h, mut c) = glass_two();
+    reload(&mut h, &mut c, pin);
+    let t = open(&mut h, &mut c, 400, 300, (100, 200));
+    h.state.focus_window(t.id);
+    h.state.key_snap(crate::snap::Dir::Left);
+    h.roundtrip(&mut c);
+    assert!(
+        h.state.wm.snap.group_of(t.id).is_some(),
+        "in a group on V-1"
+    );
+    h.state.set_fullscreen(t.id, true);
+    h.roundtrip(&mut c);
+    h.state.move_to_output(t.id, &output(&h, "V-2"));
+    h.roundtrip(&mut c);
+    h.state.set_fullscreen(t.id, false);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        h.state.wm.snap.group_of(t.id),
+        None,
+        "out of its group on V-1"
+    );
+    let before = frame(&h, t);
+    assert!(centred_on(&h, t, "V-2"), "on V-2: {before:?}");
+    let scaled = pin.replace("position = [0, 0]\n", "position = [0, 0]\nscale = 2\n");
+    reload(&mut h, &mut c, &scaled);
+    assert_eq!(h.state.layout_box(Some(&output(&h, "V-2"))).x, 1920);
+    assert_eq!(frame(&h, t), before, "V-2 did not move, nor did the window");
+}
+
 #[test]
 fn a_lone_snapped_window_carried_maximized_stays_on_the_screen_it_went_to() {
     let (mut h, mut c) = glass_two();

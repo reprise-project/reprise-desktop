@@ -979,6 +979,8 @@ impl State {
         if win.fullscreen {
             let (saved, normal) = (win.saved.map(carry), win.saved_fullscreen.map(carry));
             let b = self.layout_box(Some(&to));
+            // The group stays on the output it left.
+            self.wm.snap.leave_group(w);
             if let Some(win) = self.win_mut(w) {
                 (win.saved, win.saved_fullscreen, win.fullscreen_from) = (saved, normal, None);
                 (win.x, win.y) = (b.x, b.y);
@@ -988,6 +990,8 @@ impl State {
         }
         if win.maximized {
             let saved = win.saved.map(carry);
+            // Its snap goes along as a restore rect; the group stays on the output it left.
+            self.wm.snap.leave_group(w);
             if let Some(win) = self.win_mut(w) {
                 win.saved = saved;
                 win.snapped = snapped;
