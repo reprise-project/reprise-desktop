@@ -1,8 +1,8 @@
 use super::fileio::write_in_place;
 use super::mounts::mount_under;
 use super::put::{
-    FAIL_KEEP_ASIDE, FAIL_SWAP_BACK, Swap, preflight_merge, refuse_read_only_folders,
-    refuse_stuck_original, replace_file,
+    FAIL_KEEP_ASIDE, FAIL_PUT_BACK, FAIL_SWAP_BACK, NO_EXCHANGE, NO_LINK, Swap, preflight_merge,
+    refuse_read_only_folders, refuse_stuck_original, replace_file,
 };
 use super::*;
 use crate::replace::{Replacing, Seen};
@@ -979,7 +979,7 @@ fn a_swap_back_failure_moves_the_other_file_aside_on_a_second_try() {
     fs::write(b.join("x.txt"), "another job's").unwrap();
     let from = fs::metadata(a.join("x.txt")).unwrap();
     FAIL_SWAP_BACK.with(|f| f.set(true));
-    FAIL_KEEP_ASIDE.with(|f| f.set(true));
+    FAIL_KEEP_ASIDE.set(1);
     let swap = replace_file(
         &a.join("x.txt"),
         &b.join("x.txt"),
@@ -998,6 +998,186 @@ fn a_swap_back_failure_moves_the_other_file_aside_on_a_second_try() {
         fs::read_to_string(b.join("x (2).txt")).unwrap(),
         "another job's"
     );
+}
+
+/// Copies or moves `a/x.txt` ("new") over `b/x.txt` ("old") on a file system without
+/// `RENAME_EXCHANGE`, and with hard links when `link`. The plain rename is held until `meanwhile`
+/// ran, and the job stopped then when `stop_it`.
+fn plain_replace(
+    t: &Path,
+    moving: bool,
+    link: bool,
+    stop_it: bool,
+    meanwhile: impl FnOnce(),
+) -> Result<Swap, PutError> {
+    plain_replace_with(t, moving, link, stop_it, || {}, meanwhile)
+}
+
+/// [`plain_replace`], running `seams` first on the thread that replaces.
+fn plain_replace_with(
+    t: &Path,
+    moving: bool,
+    link: bool,
+    stop_it: bool,
+    seams: impl FnOnce() + Send + 'static,
+    meanwhile: impl FnOnce(),
+) -> Result<Swap, PutError> {
+    use crate::testfs::dead;
+    use std::os::unix::fs::MetadataExt;
+    let (a, b) = (t.join("a"), t.join("b"));
+    fs::create_dir_all(&a).unwrap();
+    fs::create_dir_all(&b).unwrap();
+    fs::write(a.join("x.txt"), "new").unwrap();
+    fs::write(b.join("x.txt"), "old").unwrap();
+    let (src, dest) = (a.join("x.txt"), b.join("x.txt"));
+    let m = fs::metadata(&dest).unwrap();
+    let expect = (m.dev(), m.ino());
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    dead::hold("rename", &dest);
+    let run = {
+        let (src, dest, stop) = (src.clone(), dest.clone(), stop.clone());
+        std::thread::spawn(move || {
+            NO_EXCHANGE.with(|f| f.set(true));
+            NO_LINK.with(|f| f.set(!link));
+            seams();
+            let from = fs::metadata(&src).unwrap();
+            replace_file(&src, &dest, &from, moving, expect, &stop).map(|(swap, _)| swap)
+        })
+    };
+    if !run.is_finished() {
+        let reached = std::panic::catch_unwind(|| dead::reached_soon("rename", &dest));
+        if reached.is_err() {
+            dead::let_go("rename", &dest);
+            panic!(
+                "the plain rename never ran: {:?}",
+                run.join().unwrap().err()
+            );
+        }
+    }
+    meanwhile();
+    stop.store(stop_it, std::sync::atomic::Ordering::Relaxed);
+    dead::let_go("rename", &dest);
+    run.join().unwrap()
+}
+
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<_> = (fs::read_dir(dir).unwrap().flatten())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_plain_replace_that_returned_after_the_give_up_puts_the_original_back() {
+    for moving in [false, true] {
+        let t = tempfile::tempdir().unwrap();
+        let r = plain_replace(t.path(), moving, true, true, || {});
+        assert!(
+            matches!(&r, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::Interrupted),
+            "moving {moving}: {:?}",
+            r.err()
+        );
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "old");
+        assert_eq!(
+            names_in(&b),
+            ["x.txt"],
+            "moving {moving}: no part or link stays"
+        );
+        assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "new");
+    }
+}
+
+#[test]
+fn a_plain_replace_removes_the_link_it_kept_of_the_original() {
+    for moving in [false, true] {
+        let t = tempfile::tempdir().unwrap();
+        let r = plain_replace(t.path(), moving, true, false, || {});
+        assert!(matches!(r, Ok(Swap::Replaced)), "moving {moving}");
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
+        assert_eq!(
+            names_in(&b),
+            ["x.txt"],
+            "moving {moving}: no part or link stays"
+        );
+        assert_eq!(names_in(&a).is_empty(), moving);
+    }
+}
+
+#[test]
+fn a_plain_replace_whose_name_another_writer_took_after_the_give_up_leaves_theirs() {
+    let t = tempfile::tempdir().unwrap();
+    let b = t.path().join("b");
+    let r = plain_replace(t.path(), false, true, true, || {
+        fs::write(b.join("theirs.tmp"), "theirs").unwrap();
+        fs::rename(b.join("theirs.tmp"), b.join("x.txt")).unwrap();
+    });
+    assert!(matches!(r, Ok(Swap::Replaced)), "{:?}", r.err());
+    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "theirs");
+    assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
+}
+
+#[test]
+fn a_moved_plain_replace_whose_name_another_writer_took_while_it_linked_back_leaves_theirs() {
+    use crate::testfs::dead;
+    let t = tempfile::tempdir().unwrap();
+    let (a, b) = (t.path().join("a"), t.path().join("b"));
+    let x = b.join("x.txt");
+    dead::hold("link back", &x);
+    let saver = {
+        let (b, x) = (b.clone(), x.clone());
+        std::thread::spawn(move || {
+            dead::reached_soon("link back", &x);
+            fs::write(b.join("theirs.tmp"), "theirs").unwrap();
+            fs::rename(b.join("theirs.tmp"), &x).unwrap();
+            dead::let_go("link back", &x);
+        })
+    };
+    let r = plain_replace(t.path(), true, true, true, || {});
+    saver.join().expect("the put back reached its link");
+    assert!(matches!(r, Ok(Swap::Replaced)), "{:?}", r.err());
+    assert_eq!(fs::read_to_string(&x).unwrap(), "theirs");
+    assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
+    assert!(
+        names_in(&a).is_empty(),
+        "their file is not linked into the source"
+    );
+}
+
+#[test]
+fn a_replaced_file_that_cannot_take_its_name_back_is_kept_under_a_visible_name() {
+    for moving in [false, true] {
+        let t = tempfile::tempdir().unwrap();
+        let seams = || {
+            FAIL_PUT_BACK.set(true);
+            FAIL_KEEP_ASIDE.set(2);
+        };
+        let r = plain_replace_with(t.path(), moving, true, true, seams, || {});
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        assert!(
+            matches!(&r, Ok(Swap::Displaced(n)) if n == "x (2).txt"),
+            "moving {moving}: {:?}",
+            r.err()
+        );
+        assert_eq!(
+            names_in(&b),
+            ["x (2).txt", "x.txt"],
+            "moving {moving}: no part stays"
+        );
+        assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
+        assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
+        assert_eq!(names_in(&a).is_empty(), moving);
+    }
+}
+
+#[test]
+fn without_hard_links_a_plain_replace_that_returned_after_the_give_up_stays_done() {
+    let t = tempfile::tempdir().unwrap();
+    let r = plain_replace(t.path(), false, false, true, || {});
+    assert!(matches!(r, Ok(Swap::Replaced)), "{:?}", r.err());
+    assert_eq!(fs::read_to_string(t.path().join("b/x.txt")).unwrap(), "new");
 }
 
 /// The file asked about is swapped out and removed, the new one in its

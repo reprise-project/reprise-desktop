@@ -254,8 +254,14 @@ thread_local! {
     /// Tests: make the swap back fail, as a full disk or a vanished
     /// folder would.
     pub(super) static FAIL_SWAP_BACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Tests: make the first try of [`keep_aside`] fail, as a server that dropped the call would.
-    pub(super) static FAIL_KEEP_ASIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: make this many tries of [`keep_aside`] fail, as a server that dropped the call would.
+    pub(super) static FAIL_KEEP_ASIDE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    /// Tests: make the rename of the replaced file back to its name in [`put_back`] fail.
+    pub(super) static FAIL_PUT_BACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: a file system without `RENAME_EXCHANGE` (NFS, sshfs, CIFS).
+    pub(super) static NO_EXCHANGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: a file system without hard links (FAT, gvfs).
+    pub(super) static NO_LINK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Swap `new` and `dest` back after a swap found the wrong file.
@@ -271,15 +277,15 @@ fn swap_back(new: &Path, dest: &Path) -> io::Result<()> {
 /// `dir`, trying twice, and return that name. A rename within one drive, it takes no stop flag: a
 /// job that gave up must not leave the file under a part name the next copy sweeps.
 fn keep_aside(new: &Path, dir: &Path, name: &OsStr) -> Option<OsString> {
-    let put = || at_free_name(dir, name, |to| crate::trash::rename_free(new, to));
-    #[cfg(test)]
-    let first = match FAIL_KEEP_ASIDE.with(|f| f.replace(false)) {
-        true => Err(io::Error::other("the first try was made to fail")),
-        false => put(),
+    let put = || {
+        #[cfg(test)]
+        if FAIL_KEEP_ASIDE.get() > 0 {
+            FAIL_KEEP_ASIDE.set(FAIL_KEEP_ASIDE.get() - 1);
+            return Err(io::Error::other("the try was made to fail"));
+        }
+        at_free_name(dir, name, |to| crate::trash::rename_free(new, to))
     };
-    #[cfg(not(test))]
-    let first = put();
-    match first.or_else(|_| put()) {
+    match put().or_else(|_| put()) {
         Ok(aside) => {
             log::warn!(
                 "reprisefs: the file at {} is kept as {}",
@@ -298,7 +304,7 @@ fn keep_aside(new: &Path, dir: &Path, name: &OsStr) -> Option<OsString> {
     }
 }
 
-/// Put `new` (a file or link in `dest`'s folder, or a moved source on
+/// Put `new` (a file or link in `dest`'s folder, or with `moved` a moved source on
 /// its drive) over `dest`, but only while `dest` is still the file
 /// `expect` names (device and inode). The two are swapped in one
 /// `RENAME_EXCHANGE`; if what came back is not `expect`, they are
@@ -319,17 +325,25 @@ fn keep_aside(new: &Path, dir: &Path, name: &OsStr) -> Option<OsString> {
 ///
 /// A file system without `RENAME_EXCHANGE` checks `dest` just before a
 /// plain rename: a file landing in the moment between the two is the one
-/// window left.
+/// window left. The replaced file keeps a hard link beside it until the rename returns, so a stop
+/// meanwhile can put it back ([`put_back`]).
 fn swap_in(
     new: &Path,
     dest: &Path,
     expect: (u64, u64),
+    moved: bool,
     stop: &AtomicBool,
 ) -> Result<Swap, PutError> {
     let dir = dest.parent().unwrap_or(Path::new("."));
     let name = dest.file_name().unwrap_or_default();
     go_on(stop)?;
     let own = id_at(new);
+    #[cfg(test)]
+    let swapped = match NO_EXCHANGE.with(|f| f.get()) {
+        true => Err(io::Error::from_raw_os_error(libc::EINVAL)),
+        false => rename2(new, dest, libc::RENAME_EXCHANGE),
+    };
+    #[cfg(not(test))]
     let swapped = rename2(new, dest, libc::RENAME_EXCHANGE);
     #[cfg(test)]
     crate::testfs::dead::at("exchange", dest);
@@ -384,15 +398,149 @@ fn swap_in(
             Ok(Swap::Numbered(move_numbered(new, dir, name, stop)?.0))
         }
         Err(e) if unsupported(&e) => {
-            if id_at(dest) == Some(expect) {
-                go_on(stop)?;
-                std::fs::rename(new, dest)?;
-                Ok(Swap::Replaced)
-            } else {
-                Ok(Swap::Numbered(move_numbered(new, dir, name, stop)?.0))
+            if id_at(dest) != Some(expect) {
+                return Ok(Swap::Numbered(move_numbered(new, dir, name, stop)?.0));
+            }
+            go_on(stop)?;
+            let placed = Placed::of(new);
+            let aside = link_aside(dest, dir);
+            let renamed = go_on(stop).and_then(|()| std::fs::rename(new, dest));
+            #[cfg(test)]
+            crate::testfs::dead::at("rename", dest);
+            let unlink = |aside: &Path| {
+                if let Err(e) = std::fs::remove_file(aside) {
+                    log::warn!(
+                        "reprisefs: the file {} replaced stays at {}: {e}",
+                        dest.display(),
+                        aside.display()
+                    );
+                }
+            };
+            if let Err(e) = renamed {
+                if let Some(aside) = &aside {
+                    unlink(aside);
+                }
+                return Err(e.into());
+            }
+            match (go_on(stop), aside) {
+                (Err(stopped), Some(aside)) => put_back(new, dest, &aside, placed, moved, stopped),
+                (Err(_), None) => {
+                    log::warn!(
+                        "reprisefs: replaced {} after its job stopped, and cannot put it back",
+                        dest.display()
+                    );
+                    Ok(Swap::Replaced)
+                }
+                (Ok(()), aside) => {
+                    if let Some(aside) = &aside {
+                        unlink(aside);
+                    }
+                    Ok(Swap::Replaced)
+                }
             }
         }
         Err(e) => Err(e.into()),
+    }
+}
+
+/// A hard link to `dest` under a part name in `dir`, keeping the file a plain rename is about to
+/// replace; None where the file system has no hard links.
+fn link_aside(dest: &Path, dir: &Path) -> Option<PathBuf> {
+    #[cfg(test)]
+    if NO_LINK.with(|f| f.get()) {
+        return None;
+    }
+    make_part(dir, |p| std::fs::hard_link(dest, p))
+        .inspect_err(|e| log::info!("reprisefs: {} cannot be linked: {e}", dest.display()))
+        .ok()
+}
+
+/// Undo a plain rename of `new` (`placed`, as it was before) over `dest` that returned with the job
+/// stopped: the replaced file, kept as `aside`, takes back `dest`, and a `moved` source first takes
+/// back its own name through a link. Another writer's save at `dest` since stays.
+fn put_back(
+    new: &Path,
+    dest: &Path,
+    aside: &Path,
+    placed: Option<Placed>,
+    moved: bool,
+    stopped: io::Error,
+) -> Result<Swap, PutError> {
+    let dir = dest.parent().unwrap_or(Path::new("."));
+    let name = dest.file_name().unwrap_or_default();
+    let unlink = |p: &Path| {
+        if let Err(e) = std::fs::remove_file(p) {
+            log::warn!("reprisefs: {} stays: {e}", p.display());
+        }
+    };
+    let ours = || placed.is_some_and(|p| p.at(dest));
+    let taken = || -> Result<Swap, PutError> {
+        log::warn!(
+            "reprisefs: replaced {} after its job stopped, and another file holds that name since",
+            dest.display()
+        );
+        unlink(aside);
+        Ok(Swap::Replaced)
+    };
+    if !ours() {
+        return taken();
+    }
+    if moved {
+        #[cfg(test)]
+        crate::testfs::dead::at("link back", dest);
+        if let Err(e) = std::fs::hard_link(dest, new) {
+            log::warn!(
+                "reprisefs: replaced {} after its job stopped, and cannot put it back: {e}",
+                dest.display()
+            );
+            unlink(aside);
+            return Ok(Swap::Replaced);
+        }
+        if !ours() {
+            if placed.is_some_and(|p| p.at(new)) {
+                unlink(aside);
+                return Err(stopped.into());
+            }
+            unlink(new);
+            return taken();
+        }
+    }
+    // A save over `dest` from here until the rename returns is replaced by the original.
+    #[cfg(test)]
+    let back = match FAIL_PUT_BACK.get() {
+        true => Err(io::Error::other("the rename back was made to fail")),
+        false => std::fs::rename(aside, dest),
+    };
+    #[cfg(not(test))]
+    let back = std::fs::rename(aside, dest);
+    match back {
+        Ok(()) => Err(stopped.into()),
+        Err(e) => {
+            log::warn!(
+                "reprisefs: {} cannot take its name back after its job stopped: {e}",
+                dest.display()
+            );
+            if moved {
+                unlink(new);
+            }
+            // Never left with only the part name, which the next copy into the folder sweeps.
+            let linked = at_free_name(dir, name, |to| std::fs::hard_link(aside, to));
+            let kept = match linked {
+                Ok(kept) => {
+                    unlink(aside);
+                    Some(kept)
+                }
+                Err(_) => keep_aside(aside, dir, name),
+            };
+            Ok(Swap::Displaced(kept.unwrap_or_else(|| {
+                log::error!(
+                    "reprisefs: the file {} replaced is only at {}",
+                    dest.display(),
+                    aside.display()
+                );
+                aside.file_name().unwrap_or_default().to_owned()
+            })))
+        }
     }
 }
 
@@ -1017,7 +1165,7 @@ pub(super) fn replace_file(
         return Err(PutError::SameFile);
     }
     if moving {
-        match swap_in(src, dest, expect, stop) {
+        match swap_in(src, dest, expect, true, stop) {
             Err(PutError::Io(e)) if e.raw_os_error() == Some(libc::EXDEV) => {}
             done => return done.map(|swap| (swap, LeftOut::default())),
         }
@@ -1040,7 +1188,7 @@ pub(super) fn replace_file(
     }
     // A swap back can bring another writer's file to `part`: only our own copy is removed.
     let own = id_at(&part);
-    let swap = swap_in(&part, dest, expect, stop).inspect_err(|_| {
+    let swap = swap_in(&part, dest, expect, false, stop).inspect_err(|_| {
         if own.is_some() && id_at(&part) == own {
             let _ = std::fs::remove_file(&part);
         }
