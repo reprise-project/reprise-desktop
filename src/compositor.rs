@@ -262,9 +262,8 @@ pub struct State {
     pub focused: Option<WindowId>,
     pub frame_batch: crate::window::FrameBatch,
     pub focus_order: Vec<WindowId>,
-    /// What Show Desktop's first press did, until its second press or a restore of one of the
-    /// windows it minimized.
-    pub shown_desktop: Option<crate::menuview::ShownDesktop>,
+    /// What each desktop's last Show Desktop press minimized, for its next press.
+    pub shown_desktops: crate::menuview::ShownDesktops,
     /// The last window that left with the keyboard, for its program's next window.
     pub focus_handover: Option<crate::mapfocus::Handover>,
     /// The programs Task Manager asked to close a window of, for the box each answers with.
@@ -763,7 +762,7 @@ impl State {
             focused: None,
             frame_batch: Default::default(),
             focus_order: Vec::new(),
-            shown_desktop: None,
+            shown_desktops: Default::default(),
             focus_handover: None,
             close_answers: Vec::new(),
             close_answered: None,
