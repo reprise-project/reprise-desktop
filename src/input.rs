@@ -183,6 +183,9 @@ pub enum Interaction {
         /// A title-bar press on a window that was neither maximized nor
         /// fullscreen started it: the snap bar may show.
         bar: bool,
+        /// A title-bar press started it: a release with no drop keeps the
+        /// title bar in the usable area.
+        caption: bool,
     },
     Resize {
         window: WindowId,

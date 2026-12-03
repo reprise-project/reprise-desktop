@@ -41,6 +41,7 @@ fn drag() -> Interaction {
         armed: false,
         grabbed: None,
         bar: false,
+        caption: false,
     }
 }
 

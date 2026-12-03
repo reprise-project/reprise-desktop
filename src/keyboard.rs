@@ -1469,6 +1469,7 @@ mod tests {
             armed: false,
             grabbed: None,
             bar: false,
+            caption: false,
         };
         let size = |keyboard| Interaction::Resize {
             window: w,

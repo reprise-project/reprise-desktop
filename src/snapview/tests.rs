@@ -1645,6 +1645,25 @@ fn a_plain_drop_above_the_work_area_keeps_the_title_bar_on_screen() {
     );
 }
 
+#[test]
+fn a_maximized_window_dragged_out_above_the_work_area_keeps_its_title_bar_on_screen() {
+    let text = "[window_snapping]\nenabled = false\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let out = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    caption_drag(&mut h, &mut c, t.id, &[(512.0, 300.0), (512.0, 2.0)]);
+    let w = h.state.win(t.id).expect("window");
+    assert!(!w.maximized, "the drag restored it");
+    assert_eq!(
+        w.frame_rect().y,
+        h.state.usable_area(Some(&out)).y,
+        "the title bar's top is the work area's top"
+    );
+}
+
 /// A 600 px tall window with its top 5 px above TEST-1, drag snapping off.
 fn above_the_top() -> (
     crate::harness::Harness,
