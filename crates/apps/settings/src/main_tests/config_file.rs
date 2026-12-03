@@ -152,7 +152,8 @@ fn restore_defaults_takes_only_the_pages_keys_out_of_the_file() {
     assert_eq!(
         apply::restore_question(Page::Sound, &keys),
         "Restore the defaults on the Sound page?\n\
-         These settings are taken out of config.toml:\n    sounds.theme\n    sounds.bell"
+         These settings go back to their defaults:\n    Sound theme\n    \
+         Play a sound when a program rings the bell"
     );
     a.sheet.tabs.open = Page::Sound.index();
     a.ask_restore();
@@ -200,7 +201,7 @@ fn the_start_menu_saves_its_changes_and_restore_defaults_takes_them_out() {
     assert_eq!(
         apply::restore_question(Page::StartMenu, &a.restorable(Page::StartMenu)),
         "Restore the defaults on the Start Menu page?\n\
-         These settings are taken out of config.toml:\n    startmenu_changes"
+         These settings go back to their defaults:\n    Start menu"
     );
     a.restore_defaults(Page::StartMenu);
     assert_eq!(text(), "");

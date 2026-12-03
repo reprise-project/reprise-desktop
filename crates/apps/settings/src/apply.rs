@@ -34,22 +34,24 @@ impl Restorable {
     }
 }
 
-/// The question Restore Defaults asks on page `p` before taking `r` out of `config.toml`; a
-/// monitor's own key reads "outputs.wallpaper (DP-1)".
+/// The question Restore Defaults asks on page `p` before taking `r` out of `config.toml`,
+/// naming each setting by its control's label; a monitor's own picture reads "Pictures (DP-1)".
 pub(crate) fn restore_question(p: Page, r: &Restorable) -> String {
-    let mut text = tr!("apply-restore-question", page = p.label().to_string());
-    text.push('\n');
-    for k in &r.keys {
-        match k.table {
-            "" => text.push_str(&format!("    {}\n", k.name)),
-            t => text.push_str(&format!("    {t}.{}\n", k.name)),
-        }
+    let mut names = pages::key_labels(p, &r.keys);
+    for (monitor, key) in &r.outputs {
+        let label = p.control_label(key.control()).unwrap_or(key.key());
+        names.push(tr!(
+            "apply-restore-monitor-setting",
+            setting = label,
+            monitor = monitor.as_str()
+        ));
     }
-    for (name, key) in &r.outputs {
-        text.push_str(&format!("    outputs.{} ({name})\n", key.key()));
-    }
-    text.pop();
-    text
+    let lines: Vec<String> = names.iter().map(|n| format!("    {n}")).collect();
+    tr!(
+        "apply-restore-question",
+        page = p.label(),
+        settings = lines.join("\n")
+    )
 }
 
 /// The keys the file or the sheet holds off the defaults, against the file's interface's and

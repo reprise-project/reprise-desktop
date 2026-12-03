@@ -1056,9 +1056,13 @@ apply-reprise-settings = Reprise Settings
 apply-run-as-question =
     Turn off Password Prompt?
     From the next log on, programs that need an administrator password (Software Updates, Network Connections, drives) cannot ask for one.
+# $settings is one indented line per setting, named as the page labels it.
 apply-restore-question =
     Restore the defaults on the { $page } page?
-    These settings are taken out of config.toml:
+    These settings go back to their defaults:
+    { $settings }
+# A setting a monitor holds for itself, on its own line of apply-restore-question.
+apply-restore-monitor-setting = { $setting } ({ $monitor })
 
 ## autostart.rs
 autostart-user = User
