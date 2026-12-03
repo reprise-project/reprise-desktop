@@ -310,8 +310,9 @@ fn computer_and_the_folders_tree_gain_and_lose_a_mounted_disk_image() {
     assert!(!ex.drive_mounts.contains(&mount));
 }
 
-/// The places under the Folders tree's Computer node, each checked to be the node the tree walks
-/// to for its place: a child whose chain runs elsewhere can be clicked but never selected.
+/// The places under the Folders tree's Computer node, each but Home (walked to through the
+/// Desktop) and an unmounted drive's device (which mounts instead) checked to be the node the
+/// tree walks to for its place.
 fn computer_nodes(ex: &Explorer) -> Vec<Place> {
     let at = ex.tree_path_of(&Place::Computer).expect("a Computer node");
     let node = ex.tree.node(&at).expect("the Computer node");
@@ -320,23 +321,211 @@ fn computer_nodes(ex: &Explorer) -> Vec<Place> {
             let place = ex.tree_places[n.id as usize].clone();
             let mut path = at.clone();
             path.push(i);
-            assert_eq!(
-                ex.tree_path_of(&place),
-                Some(path),
-                "{place:?} under Computer is where the tree walks to it"
-            );
+            let device = (place.path()).is_some_and(|p| p.starts_with("/dev"));
+            if place != Place::Home && !device {
+                assert_eq!(
+                    ex.tree_path_of(&place),
+                    Some(path),
+                    "{place:?} under Computer is where the tree walks to it"
+                );
+            }
             place
         })
         .collect()
 }
 
+/// UDisks reporting a CD in its drive, not mounted, as `/dev/sr0`.
+fn unmounted_cd() -> reprisefs::udisks::Snapshot {
+    use reprisefs::udisks::{Disk, Snapshot, Volume};
+    Snapshot {
+        filesystems: Vec::new(),
+        disks: vec![Disk {
+            path: "/drives/cd".into(),
+            removable: true,
+            optical: true,
+            ..Default::default()
+        }],
+        volumes: vec![Volume {
+            path: "/block/sr0".into(),
+            device: "/dev/sr0".into(),
+            disk: Some("/drives/cd".into()),
+            label: Some("COS_202608".into()),
+            fs_type: "iso9660".into(),
+            filesystem: true,
+            ..Default::default()
+        }],
+    }
+}
+
+/// The Folders tree's Computer node holds the rows Computer's view lists, with the view's names:
+/// Home, the drives and an unmounted CD, whose node mounts the CD instead of listing its device.
 #[test]
-fn computer_in_the_folders_tree_holds_only_drives_across_an_image_mount_and_eject() {
+fn computers_tree_node_lists_home_the_drives_and_an_unmounted_cd_as_the_view_does() {
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    ex.volumes_changed(unmounted_cd(), &mut ctx);
+    let at = ex.tree_path_of(&Place::Computer).expect("a Computer node");
+    let node = ex.tree.node(&at).expect("the Computer node");
+    let labels: Vec<&str> = node.children.iter().map(|n| n.label.as_str()).collect();
+    let rows: Vec<&str> = ex.items.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(labels, rows);
+    assert!(rows.contains(&"COS_202608 (/dev/sr0)"), "{rows:?}");
+    let sr0 = Place::Folder(PathBuf::from("/dev/sr0"));
+    assert_eq!(computer_nodes(&ex)[0], Place::Home);
+    assert!(computer_nodes(&ex).contains(&sr0));
+
+    let mut cd = at.clone();
+    cd.push(
+        computer_nodes(&ex)
+            .iter()
+            .position(|p| *p == sr0)
+            .expect("the CD's node"),
+    );
+    ex.tree.selected = Some(cd);
+    assert_eq!(
+        ex.node_folder(),
+        None,
+        "the CD's node is no folder to copy or delete"
+    );
+    assert_eq!(ex.node_pin_dir(), None, "nor to pin");
+
+    ex.go(sr0, &mut ctx);
+    assert_eq!(
+        ex.place,
+        Place::Computer,
+        "the device is mounted, never listed"
+    );
+}
+
+/// A folder's node picked in the tree opens as the view goes there.
+#[test]
+fn a_folder_picked_in_the_tree_opens_as_the_view_goes_there() {
+    // A temp dir's default name is hidden, and the tree leaves it out.
+    let dir = (tempfile::Builder::new().prefix("tree"))
+        .tempdir()
+        .expect("a temp dir");
+    let top = dir.path().join("top");
+    std::fs::create_dir_all(top.join("a/b")).expect("mkdir a/b");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(top.clone()), &mut ctx);
+    let mut a = ex.tree.selected.clone().expect("the folder's node");
+    let node = ex.tree.node(&a).expect("the folder's node");
+    a.push(
+        node.children
+            .iter()
+            .position(|n| n.label == "a")
+            .expect("a"),
+    );
+    ex.tree.selected = Some(a.clone());
+    ex.go(Place::Folder(top.join("a")), &mut ctx);
+    assert_eq!(ex.tree.selected, Some(a.clone()));
+    let node = ex.tree.node(&a).expect("a's node");
+    let kids: Vec<&str> = node.children.iter().map(|n| n.label.as_str()).collect();
+    assert!(node.expanded, "a is open");
+    assert_eq!(kids, ["b"]);
+}
+
+/// The tree focused on an unmounted drive's node, arrowed onto without opening it: the file keys
+/// act on that node, which is no folder, and leave the view's selected file alone.
+#[test]
+fn file_keys_on_an_unmounted_drives_node_leave_the_views_selection_alone() {
+    use reprisekit::textedit::keysym;
+    let dir = (tempfile::Builder::new().prefix("tree"))
+        .tempdir()
+        .expect("a temp dir");
+    let a = dir.path().join("a.txt");
+    std::fs::write(&a, "x").expect("write");
+    let mut ctx = test_ctx();
+    let here = Place::Folder(dir.path().to_path_buf());
+    let mut ex = test_explorer(here.clone(), &mut ctx);
+    ex.sv.selection.set_only(Some(0));
+    ex.volumes_changed(unmounted_cd(), &mut ctx);
+    let sr0 = Place::Folder(PathBuf::from("/dev/sr0"));
+    let computer = ex.tree_path_of(&Place::Computer).expect("a Computer node");
+    let cd = (computer_nodes(&ex).iter())
+        .position(|p| *p == sr0)
+        .expect("the CD's node");
+    ex.tree.selected = Some([computer.as_slice(), &[cd]].concat());
+    ex.focus = Focus::Tree;
+    let windows = ex.children().len();
+    let with = |sym, ctrl, alt| {
+        let mut k = key_in(sym);
+        k.mods = repriseapp::Mods {
+            ctrl,
+            shift: false,
+            alt,
+        };
+        k
+    };
+    for k in [
+        key_in(keysym::DELETE),
+        key_in(keysym::F2),
+        with(keysym::RETURN, false, true),
+        with('x' as u32, true, false),
+    ] {
+        ex.key(k, &mut ctx);
+        assert!(ex.dialog().is_none(), "nothing asks");
+        assert!(ex.sv.edit.is_none(), "no rename box");
+        assert_eq!(ex.children().len(), windows, "no Properties");
+    }
+    assert!(a.exists(), "a.txt stays");
+    assert_eq!(ex.place, here);
+}
+
+/// Enter in the tree opens the selected node.
+#[test]
+fn enter_in_the_tree_opens_the_selected_node() {
+    use reprisekit::textedit::keysym;
+    let dir = (tempfile::Builder::new().prefix("tree"))
+        .tempdir()
+        .expect("a temp dir");
+    std::fs::create_dir(dir.path().join("a")).expect("mkdir a");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let a = Place::Folder(dir.path().join("a"));
+    ex.tree.selected = Some(ex.tree_path_of(&a).expect("a's node"));
+    ex.focus = Focus::Tree;
+    ex.key(key_in(keysym::RETURN), &mut ctx);
+    assert_eq!(ex.place, a);
+}
+
+/// Home picked under Computer stays picked there, though the tree walks to Home through the
+/// Desktop.
+#[test]
+fn home_picked_under_computer_in_the_tree_stays_picked_there() {
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let mut home = ex.tree_path_of(&Place::Computer).expect("a Computer node");
+    home.push(0);
+    assert_eq!(ex.place_of(&home), Some(Place::Home));
+    ex.tree.selected = Some(home.clone());
+    ex.go(Place::Home, &mut ctx);
+    assert_eq!(ex.place, Place::Home);
+    assert_eq!(ex.tree.selected, Some(home.clone()));
+
+    let mut below = home.clone();
+    below.push(0);
+    let Some(inner) = ex.place_of(&below) else {
+        return;
+    };
+    ex.tree.selected = Some(below);
+    ex.go(inner, &mut ctx);
+    ex.run(Command::Back, &mut ctx);
+    assert_eq!(ex.place, Place::Home);
+    assert_eq!(
+        ex.tree.selected,
+        Some(home),
+        "Back to Home stays under Computer"
+    );
+}
+
+#[test]
+fn computer_in_the_folders_tree_holds_home_and_the_drives_across_an_image_mount_and_eject() {
     use reprisefs::udisks::{Image, Snapshot, Volume};
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Computer, &mut ctx);
-    let drives: Vec<Place> = (ex.drives.iter())
-        .map(|d| Place::Folder(d.mount.clone()))
+    let drives: Vec<Place> = std::iter::once(Place::Home)
+        .chain((ex.drives.iter()).map(|d| Place::Folder(d.mount.clone())))
         .collect();
     assert_eq!(computer_nodes(&ex), drives);
 
@@ -365,11 +554,15 @@ fn computer_in_the_folders_tree_holds_only_drives_across_an_image_mount_and_ejec
     assert_eq!(computer_nodes(&ex), with_image);
 
     ex.volumes_changed(Snapshot::default(), &mut ctx);
-    assert_eq!(computer_nodes(&ex), drives, "ejected, only the drives stay");
+    assert_eq!(
+        computer_nodes(&ex),
+        drives,
+        "ejected, Home and the drives stay"
+    );
 }
 
 #[test]
-fn computer_in_the_folders_tree_holds_only_drives_across_a_stick_mount_and_removal() {
+fn computer_in_the_folders_tree_holds_home_and_the_drives_across_a_stick_mount_and_removal() {
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Computer, &mut ctx);
     let before = ex.drives.clone();
@@ -388,7 +581,9 @@ fn computer_in_the_folders_tree_holds_only_drives_across_a_stick_mount_and_remov
         twin: false,
     });
     let places = |ds: &[reprisefs::places::Drive]| -> Vec<Place> {
-        ds.iter().map(|d| Place::Folder(d.mount.clone())).collect()
+        std::iter::once(Place::Home)
+            .chain(ds.iter().map(|d| Place::Folder(d.mount.clone())))
+            .collect()
     };
 
     ex.drives_read("plugged".into(), plugged.clone(), &mut ctx);
@@ -398,7 +593,7 @@ fn computer_in_the_folders_tree_holds_only_drives_across_a_stick_mount_and_remov
     assert_eq!(
         computer_nodes(&ex),
         places(&before),
-        "removed, only the drives stay"
+        "removed, Home and the drives stay"
     );
 }
 

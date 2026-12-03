@@ -36,9 +36,9 @@ impl Explorer {
         Some(self.volumes_changed(snap, ctx))
     }
 
-    /// Computer re-lists when `snap` differs from what it shows, the Recycle Bin
-    /// when a volume mounted or unmounted (for the drive's trash); elsewhere the
-    /// drives are re-read if the mounts moved.
+    /// Computer and its Folders node re-list when `snap` differs from what they show, the Recycle
+    /// Bin when a volume mounted or unmounted (for the drive's trash); elsewhere the drives are
+    /// re-read if the mounts moved.
     pub(crate) fn volumes_changed(&mut self, snap: Snapshot, ctx: &mut Ctx) -> Reply {
         if snap == self.volumes {
             return Reply::none();
@@ -54,12 +54,13 @@ impl Explorer {
         let marked = self.mark_volumes();
         if marked {
             _ = self.rewalk(&before);
-            self.refill_tree_node(&Place::Computer, ctx);
             // A disk image's drive comes from the snapshot: one just mounted and shown takes its
             // crumbs and icon now.
             self.build_address(ctx, true);
             self.refresh_chrome(ctx);
         }
+        // Computer's node lists the unmounted drives too, which come and go without a mount.
+        self.refill_tree_node(&Place::Computer, ctx);
         if self.place == Place::Computer || (moved && self.place == Place::RecycleBin) {
             return self.refresh(ctx);
         }

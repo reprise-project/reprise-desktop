@@ -626,9 +626,8 @@ pub struct Explorer {
     /// Reads of places left before they landed, one per key: a visit back joins its read
     /// instead of starting another, so visits to a dead folder hold one listing thread.
     left: Vec<Reading>,
-    /// Folders nodes still being read after [`LIST_WAIT`] ([`Explorer::fill_node`]), each with
-    /// whether a refill asked meanwhile reads it again once it lands.
-    filling: Vec<(Place, Job<foldertree::Kids>, bool)>,
+    /// Folders nodes still being read after [`LIST_WAIT`] ([`Explorer::fill_node`]).
+    filling: Vec<foldertree::Fill>,
     /// Picker writes still on disk when the picker closed, landed for their undo entries.
     browse_left: Vec<crate::browse::Making>,
     /// Holds every [`Explorer::read_job`] read until the test drops its write lock; while set, no
@@ -1342,10 +1341,25 @@ impl Explorer {
         }
     }
 
+    /// The unmounted volume whose device `place` is: what an unmounted drive's Folders node
+    /// stands for.
+    pub(crate) fn unmounted_at(&self, place: &Place) -> Option<reprisefs::udisks::Volume> {
+        let Place::Folder(dir) = place else {
+            return None;
+        };
+        (self.volumes.unmounted().into_iter())
+            .find(|v| Path::new(&v.device) == dir)
+            .cloned()
+    }
+
     /// Go somewhere new, recorded in the history. Going where we already are
     /// is a refresh: Enter on unchanged address text re-lists the folder. A search under way
-    /// or shown there ends instead, back to the folder's listing.
+    /// or shown there ends instead, back to the folder's listing. An unmounted drive's device
+    /// (its Folders node) mounts, then shows.
     pub fn go(&mut self, place: Place, ctx: &mut Ctx) -> Reply {
+        if let Some(v) = self.unmounted_at(&place) {
+            return self.mount_and_open(v, ctx);
+        }
         if place == self.place {
             // Going where the window already is drops another place still being read.
             if let Some(r) = self.reading.take_if(|r| r.key.0 != place) {

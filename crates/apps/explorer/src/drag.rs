@@ -1150,7 +1150,7 @@ impl Explorer {
             .visible()
             .get(i)
             .and_then(|r| self.place_of(&r.path))?;
-        let dir = writable_dir(&place)?;
+        let dir = self.tree_drop_dir(&place)?;
         // A folder cannot be dropped into itself or into its own tree.
         (!covers(paths, &dir)).then_some(Target::TreeRow(i))
     }
@@ -1163,6 +1163,12 @@ impl Explorer {
         }
         let it = self.items.get(i)?;
         (it.is_dir && !it.is_link || self.takes_into_zip(it)).then(|| it.path.clone())
+    }
+
+    /// The folder a drop on the tree node for `place` lands in; an unmounted drive's node, its
+    /// device, takes none.
+    fn tree_drop_dir(&self, place: &Place) -> Option<PathBuf> {
+        writable_dir(place).filter(|_| self.unmounted_at(place).is_none())
     }
 
     /// The breadcrumb segment at (`x`, `y`) while the crumbs show, by its crumb's index.
@@ -1202,8 +1208,7 @@ impl Explorer {
                 .visible()
                 .get(i)
                 .and_then(|r| self.place_of(&r.path))
-                .as_ref()
-                .and_then(writable_dir),
+                .and_then(|p| self.tree_drop_dir(&p)),
             Target::Background => self.drop_dir(),
         }
     }

@@ -4,6 +4,7 @@
 //! the Explorer's tree to `reprisekit::controls::treeview`, and `place` decides what a place is.
 
 use crate::place::{self, Place, list};
+use repriseapp::listjob::Job;
 use reprisefs::places::DriveKind;
 use reprisekit::controls::treeview::{self, Node, TreeView};
 use reprisekit::icontheme::IconCache;
@@ -377,7 +378,7 @@ fn heading_icon(n: &mut Node, places: &mut Places, icons: &mut IconCache) -> boo
 }
 
 /// Read a tree node's children. The Desktop holds the rows its view lists for the shell places
-/// ([`place::desktop_places`]), then its own subfolders; Computer holds its drives. A child that was there before
+/// ([`place::desktop_places`]), then its own subfolders; Computer holds the rows its view lists. A child that was there before
 /// keeps its node (open or not, with what it holds), and a selection below the node follows its child
 /// to the new row, or lands on the node when that child is gone.
 pub fn fill(
@@ -428,7 +429,7 @@ pub fn read_kids(
     let mut kids: Vec<(String, Place, Option<DriveKind>)> = Vec::new();
     match place {
         Place::Computer => {
-            let drives = place::computer_tree_children(&list(
+            let rows = place::computer_tree_children(&list(
                 &Place::Computer,
                 &reprisefs::apps::MimeDb::empty(),
                 inp.show_hidden,
@@ -439,7 +440,7 @@ pub fn read_kids(
                     portable: &[],
                 },
             ));
-            kids.extend(drives.into_iter().map(|(n, p, k)| (n, p, Some(k))));
+            kids.extend(rows);
         }
         Place::RecycleBin | Place::Network(_) => {}
         _ => kids.extend(
@@ -577,17 +578,91 @@ fn compact(tree: &mut TreeView, places: &mut Places) {
     places.waiting.retain(|p, _| live.contains(p));
 }
 
-/// The places of the nodes holding children, each before the nodes under it.
-pub fn filled(tree: &TreeView, places: &[Place]) -> Vec<Place> {
-    fn walk(nodes: &[Node], places: &[Place], out: &mut Vec<Place>) {
-        for n in nodes.iter().filter(|n| !n.children.is_empty()) {
-            out.extend(places.get(n.id as usize).cloned());
-            walk(&n.children, places, out);
+/// The nodes holding children, each path with its place, each before the nodes under it.
+pub fn filled(tree: &TreeView, places: &[Place]) -> Vec<(Vec<usize>, Place)> {
+    fn walk(
+        nodes: &[Node],
+        places: &[Place],
+        path: &mut Vec<usize>,
+        out: &mut Vec<(Vec<usize>, Place)>,
+    ) {
+        for (i, n) in nodes.iter().enumerate() {
+            if n.children.is_empty() {
+                continue;
+            }
+            path.push(i);
+            if let Some(p) = places.get(n.id as usize) {
+                out.push((path.clone(), p.clone()));
+            }
+            walk(&n.children, places, path, out);
+            path.pop();
         }
     }
     let mut out = Vec::new();
-    walk(&tree.roots, places, &mut out);
+    walk(&tree.roots, places, &mut Vec::new(), &mut out);
     out
+}
+
+/// Every node the tree holds for `place`: Home has one under the Desktop and one under Computer.
+pub fn paths_of(tree: &TreeView, places: &[Place], place: &Place) -> Vec<Vec<usize>> {
+    fn walk(
+        nodes: &[Node],
+        places: &[Place],
+        place: &Place,
+        path: &mut Vec<usize>,
+        out: &mut Vec<Vec<usize>>,
+    ) {
+        for (i, n) in nodes.iter().enumerate() {
+            path.push(i);
+            if places.get(n.id as usize) == Some(place) {
+                out.push(path.clone());
+            }
+            walk(&n.children, places, place, path, out);
+            path.pop();
+        }
+    }
+    let mut out = Vec::new();
+    walk(&tree.roots, places, place, &mut Vec::new(), &mut out);
+    out
+}
+
+/// The node a read begun at `at` for `place` lands on: `at` while it still stands for `place`,
+/// else the node for `place` sharing the most of `at`'s path (a fill above moved it).
+pub fn landing(
+    tree: &TreeView,
+    places: &[Place],
+    place: &Place,
+    at: &[usize],
+) -> Option<Vec<usize>> {
+    if place_of(tree, places, at).as_ref() == Some(place) {
+        return Some(at.to_vec());
+    }
+    let shared = |p: &Vec<usize>| p.iter().zip(at).take_while(|(a, b)| a == b).count();
+    paths_of(tree, places, place).into_iter().max_by_key(shared)
+}
+
+/// A node's children still being read off the loop: the node's place and its path when the read
+/// began, and whether a change since reads it again once this lands.
+pub struct Fill {
+    pub place: Place,
+    pub at: Vec<usize>,
+    pub job: Job<Kids>,
+    pub again: bool,
+}
+
+impl Fill {
+    pub fn new(place: Place, at: Vec<usize>, job: Job<Kids>) -> Fill {
+        Fill {
+            place,
+            at,
+            job,
+            again: false,
+        }
+    }
+
+    pub fn is(&self, place: &Place, at: &[usize]) -> bool {
+        self.place == *place && self.at == at
+    }
 }
 
 /// The place of the node at `path`; `None` for a group heading ([`build_nav`]'s Favorites).
@@ -708,18 +783,18 @@ fn child_index(tree: &TreeView, places: &[Place], path: &[usize], want: &Place) 
         .position(|n| places.get(n.id as usize) == Some(want))
 }
 
-/// The path of the node standing for `place` when its children are worth reading again: a folder
-/// renamed, made or deleted in the view changes them. Only an opened node (with children, or read
-/// empty) qualifies; an unopened one fills correctly when opened.
-pub fn refill_path(
-    tree: &TreeView,
-    places: &[Place],
-    place: &Place,
-    mounts: &[PathBuf],
-) -> Option<Vec<usize>> {
-    let path = path_of(tree, places, place, mounts)?;
-    let n = tree.node(&path)?;
-    (!(n.children.is_empty() && n.has_children)).then_some(path)
+/// The nodes standing for `place` whose children are worth reading again: a folder renamed, made
+/// or deleted in the view changes them. Only an opened node (with children, or read empty)
+/// qualifies; an unopened one fills correctly when opened.
+pub fn refill_paths(tree: &TreeView, places: &[Place], place: &Place) -> Vec<Vec<usize>> {
+    let opened = |p: &Vec<usize>| {
+        tree.node(p)
+            .is_some_and(|n| !(n.children.is_empty() && n.has_children))
+    };
+    paths_of(tree, places, place)
+        .into_iter()
+        .filter(opened)
+        .collect()
 }
 
 /// The places whose nodes [`follow_with`] fills on its way to `place`: from the first one not yet
@@ -747,9 +822,10 @@ pub fn to_fill(tree: &TreeView, places: &[Place], place: &Place, mounts: &[PathB
 }
 
 /// Walk the tree down to `place`, expanding and filling what it takes, and select it; with no node
-/// to start from, nothing is selected. The [`chain`] is over the cached mounts, so a folder is
-/// reached through Computer and the drive whose mount owns it. The caller scrolls the selection
-/// into view.
+/// to start from, nothing is selected. A selected node standing for `place`, or its ancestor that
+/// does, is opened and selected instead.
+/// The [`chain`] is over the cached mounts, so a folder is reached through Computer and the drive
+/// whose mount owns it. The caller scrolls the selection into view.
 /// A node whose place `read` holds ([`read_kids`] of it) fills from there; any other is read here.
 /// Gives the places filled, each with [`fill_with`]'s answer.
 pub fn follow_with(
@@ -761,6 +837,38 @@ pub fn follow_with(
     mut read: Chain,
 ) -> Vec<(Place, bool)> {
     let mut filled = Vec::new();
+    let mut open = |tree: &mut TreeView, places: &mut Places, path: &[usize], want: &Place| {
+        let fill_it = match tree.node_mut(path) {
+            Some(n) if n.has_children => {
+                n.expanded = true;
+                n.children.is_empty()
+            }
+            _ => false,
+        };
+        if fill_it {
+            let art = match read.iter().position(|(p, _)| p == want) {
+                Some(k) => {
+                    let kids = read.swap_remove(k).1;
+                    fill_with(tree, places, path.to_vec(), kids, inp, icons)
+                }
+                None => fill(tree, places, path.to_vec(), inp, icons),
+            };
+            filled.push((want.clone(), art));
+        }
+    };
+    // Of two nodes for one place (Home under the Desktop and under Computer), the one picked or
+    // picked below stays; the walk would take the Desktop's.
+    let picked = (tree.selected.clone()).and_then(|sel| {
+        (1..=sel.len())
+            .rev()
+            .find(|&n| place_of(tree, places, &sel[..n]).as_ref() == Some(place))
+            .map(|n| sel[..n].to_vec())
+    });
+    if let Some(path) = picked {
+        open(tree, places, &path, place);
+        tree.selected = Some(path);
+        return filled;
+    }
     let chain = chain(tree, place, inp.drive_mounts);
     let Some((mut path, first)) = start(tree, places, &chain) else {
         tree.selected = None;
@@ -773,26 +881,7 @@ pub fn follow_with(
             };
             path.push(i);
         }
-        let fill_it = match tree.node_mut(&path) {
-            Some(n) if n.has_children => {
-                n.expanded = true;
-                n.children.is_empty()
-            }
-            _ => false,
-        };
-        if fill_it {
-            match read.iter().position(|(p, _)| p == want) {
-                Some(k) => {
-                    let kids = read.swap_remove(k).1;
-                    let art = fill_with(tree, places, path.clone(), kids, inp, icons);
-                    filled.push((want.clone(), art));
-                }
-                None => {
-                    let art = fill(tree, places, path.clone(), inp, icons);
-                    filled.push((want.clone(), art));
-                }
-            }
-        }
+        open(tree, places, &path, want);
     }
     if !path.is_empty() {
         tree.selected = Some(path);
@@ -855,6 +944,7 @@ mod tests {
         };
         let worn: Vec<Vec<String>> = read_kids(&Place::Computer, &inp, &[], (16, 1), &[])
             .into_iter()
+            .filter(|(_, p, ..)| *p != Place::Home)
             .map(|(.., own)| match own {
                 Own::Named(names) => names,
                 _ => Vec::new(),
@@ -898,7 +988,10 @@ mod tests {
 
         std::fs::create_dir(home.path().join("a")).expect("mkdir a");
         let here = Place::Folder(home.path().to_path_buf());
-        let path = refill_path(&tree, &places, &here, &mounts).expect("an opened node");
+        let [path] = &refill_paths(&tree, &places, &here)[..] else {
+            panic!("one opened node");
+        };
+        let path = path.clone();
         fill(&mut tree, &mut places, path, &inp, &mut icons);
 
         let b = Place::Folder(home.path().join("b"));
