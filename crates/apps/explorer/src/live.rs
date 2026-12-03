@@ -275,6 +275,7 @@ impl Explorer {
         let organize_relisted = repinned && self.favorites_changed();
         let mut dirty = repinned
             | landed
+            | self.land_specials()
             | tipped
             | self.take_fills(ctx)
             | self.take_link_status(ctx)

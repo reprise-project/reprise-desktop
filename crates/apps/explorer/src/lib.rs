@@ -349,6 +349,8 @@ pub struct Explorer {
     pub(crate) globs: Arc<reprisefs::apps::MimeDb>,
     /// The home and document folders a listing gives their own icon, read once.
     specials: Vec<(PathBuf, &'static str)>,
+    /// Whether `specials` came from the `user-dirs.dirs` read rather than its fallback.
+    specials_landed: bool,
     /// [`pane::pictures_roots`] of `specials`, resolved once.
     pictures_roots: Vec<PathBuf>,
     pub bar: Bar,
@@ -818,6 +820,18 @@ impl Explorer {
         ex
     }
 
+    /// Takes the special folders again once a `user-dirs.dirs` read that missed its wait lands.
+    pub(crate) fn land_specials(&mut self) -> bool {
+        if self.specials_landed || !place::user_dirs_landed() {
+            return false;
+        }
+        let specials = place::user_dirs().special_folders();
+        self.pictures_roots = pane::pictures_roots(&specials, |p| std::fs::canonicalize(p).ok());
+        self.specials = specials;
+        self.specials_landed = true;
+        true
+    }
+
     /// The window's state before [`Explorer::first_show`] scans the drives and lists `start`.
     fn unopened(
         start: Place,
@@ -828,7 +842,10 @@ impl Explorer {
     ) -> Explorer {
         let (jobs_tx, jobs_rx) = std::sync::mpsc::channel();
         let thumb_setting = repriseconf::current().thumbnail_cache;
-        let specials = reprisefs::places::special_folders();
+        place::wake_on_user_dirs(&ctx.wake);
+        // Asked before the folders are taken, so a read landing between them is taken again.
+        let specials_landed = place::user_dirs_landed();
+        let specials = place::user_dirs().special_folders();
         let sv = ShellView {
             mode: commands::mode_from_name(&settings.mode),
             sort: Some(settings.folder_sort()),
@@ -876,6 +893,7 @@ impl Explorer {
             globs: Arc::new(reprisefs::apps::mime_globs()),
             pictures_roots: pane::pictures_roots(&specials, |p| std::fs::canonicalize(p).ok()),
             specials,
+            specials_landed,
             bar: menus::menu_bar(&MenuState::default()),
             toolbar: ToolBar {
                 items: Vec::new(),
@@ -1925,7 +1943,8 @@ impl Explorer {
                     (p, kids)
                 })
                 .collect();
-            let templates = reprisefs::templates::dir().map(|d| reprisefs::templates::list(&d));
+            let templates = reprisefs::templates::dir_in(place::user_dirs())
+                .map(|d| reprisefs::templates::list(&d));
             Read {
                 place,
                 listed,

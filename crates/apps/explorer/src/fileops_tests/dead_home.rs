@@ -217,3 +217,33 @@ fn always_use_twice_on_a_slow_home_keeps_the_last_choice() {
     }
     assert!(chose(last), "the last choice stays");
 }
+
+#[test]
+fn a_window_opens_and_lists_its_places_while_user_dirs_does_not_answer() {
+    let Some(_) = dead_home("a_window_opens_and_lists_its_places_while_user_dirs_does_not_answer")
+    else {
+        return;
+    };
+    let file = reprisefs::places::user_dirs_file();
+    std::fs::remove_file(&file).expect("remove");
+    let made = std::process::Command::new("mkfifo").arg(&file).status();
+    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let start = Instant::now();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (favorites, _) = ex.nav_places();
+    quick(start, "Opening a window");
+    assert!(favorites.iter().any(|(_, p)| *p == Place::Desktop));
+
+    std::fs::write(&file, "XDG_MUSIC_DIR=\"$HOME/Musik\"\n").expect("answer the read");
+    let until = Instant::now() + HANG;
+    while !ex.specials.iter().any(|(p, _)| p.ends_with("Musik")) {
+        assert!(
+            Instant::now() < until,
+            "the special folders kept the fallback"
+        );
+        ex.wake(&mut ctx);
+        std::thread::yield_now();
+    }
+}

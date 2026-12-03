@@ -42,21 +42,46 @@ fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-/// The Desktop folder, `XDG_DESKTOP_DIR` else `~/Desktop`, read once per process
-/// (`from_path` runs for every folder a tree node lists).
-fn desktop() -> Option<PathBuf> {
-    static DESKTOP: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-    DESKTOP
-        .get_or_init(|| reprisefs::places::user_dir("DESKTOP", "Desktop"))
-        .clone()
+static USER_DIRS: std::sync::OnceLock<reprisefs::places::UserDirs> = std::sync::OnceLock::new();
+/// Woken when a [`user_dirs`] read that missed its wait lands, once a window set it.
+static USER_DIRS_WAKE: std::sync::OnceLock<repriseapp::Waker> = std::sync::OnceLock::new();
+
+/// `user-dirs.dirs`, read once per process on a listing thread, as it lies under home: the first
+/// ask waits [`repriseapp::listjob::WAIT`], and every folder is at its fallback until the read lands.
+pub(crate) fn user_dirs() -> &'static reprisefs::places::UserDirs {
+    use reprisefs::places::UserDirs;
+    static FALLBACK: std::sync::LazyLock<UserDirs> = std::sync::LazyLock::new(UserDirs::default);
+    static ASKED: std::sync::Once = std::sync::Once::new();
+    ASKED.call_once(|| {
+        let job = repriseapp::listjob::Job::spawn(None, || {
+            drop(USER_DIRS.set(UserDirs::read()));
+            if let Some(wake) = USER_DIRS_WAKE.get() {
+                wake.wake();
+            }
+        });
+        job.wait(repriseapp::listjob::WAIT);
+    });
+    USER_DIRS.get().unwrap_or(&FALLBACK)
 }
 
-/// The Documents folder, `XDG_DOCUMENTS_DIR` else `~/Documents`, read once.
+/// Has a [`user_dirs`] read that lands after this call wake the loop through `wake`.
+pub(crate) fn wake_on_user_dirs(wake: &repriseapp::Waker) {
+    let _ = USER_DIRS_WAKE.set(wake.clone());
+}
+
+/// Whether [`user_dirs`] holds the read rather than the fallback.
+pub(crate) fn user_dirs_landed() -> bool {
+    USER_DIRS.get().is_some()
+}
+
+/// The Desktop folder, `XDG_DESKTOP_DIR` else `~/Desktop` ([`user_dirs`]).
+fn desktop() -> Option<PathBuf> {
+    user_dirs().dir("DESKTOP", "Desktop")
+}
+
+/// The Documents folder, `XDG_DOCUMENTS_DIR` else `~/Documents` ([`user_dirs`]).
 fn documents() -> Option<PathBuf> {
-    static DOCUMENTS: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-    DOCUMENTS
-        .get_or_init(|| reprisefs::places::user_dir("DOCUMENTS", "Documents"))
-        .clone()
+    user_dirs().dir("DOCUMENTS", "Documents")
 }
 
 /// `f` over the session's special folders; `None` without `$HOME`.
