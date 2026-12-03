@@ -808,7 +808,7 @@ fn make_part(dir: &Path, make: impl Fn(&Path) -> io::Result<()>) -> io::Result<P
 /// removes the part and nothing else, so what another job put at `to` meanwhile stays.
 ///
 /// `stop` set before the rename removes the part; set while it was out, what landed goes only while
-/// `to` still holds it and every folder in it is as it landed ([`placed_tree`]), else it stays and
+/// `to` still holds it and every entry in it is as it landed ([`landed_print`]), else it stays and
 /// the job reports it landed after all.
 pub(crate) fn land_part(
     to: &Path,
@@ -823,11 +823,12 @@ pub(crate) fn land_part(
         ));
     }
     let part = make_part(to.parent().unwrap_or(Path::new(".")), make)?;
-    let mut placed = Vec::new();
+    let gadget = Placed::gadget_at(&part);
+    let mut placed = None;
     ready(&part)
         .and_then(|()| go_on(stop))
         .and_then(|()| {
-            placed = placed_tree(&part);
+            placed = landed_print(&part, gadget);
             go_on(stop)?;
             #[cfg(test)]
             crate::testfs::dead::stall(to);
@@ -839,16 +840,22 @@ pub(crate) fn land_part(
     let Err(stopped) = go_on(stop) else {
         return Ok(());
     };
-    let held = |(rel, p): &(PathBuf, Placed)| p.at(&under_root(to, rel));
-    if placed.is_empty() || !placed.iter().all(held) {
+    let Some(placed) = placed else {
+        log::warn!(
+            "reprisefs: {} landed after its job stopped and stays: what landed could not be read",
+            to.display()
+        );
+        return Ok(());
+    };
+    if landed_print(to, gadget) != Some(placed) {
         log::warn!(
             "reprisefs: {} landed after its job stopped, and that name holds another entry since",
             to.display()
         );
         return Ok(());
     }
-    // An entry another writer puts at or inside `to` from the check until the erase goes with it, as
-    // does a file in it another writer edited in place since the landing (folder times miss that).
+    // Not seen, so erased: an entry another writer puts at or inside `to` from the check until the
+    // erase, and an in-place edit that keeps a file's size within one time step (any on a phone).
     match super::erase::erase_tree(to, None) {
         Ok(()) => Err(stopped),
         Err(e) => {
@@ -861,34 +868,58 @@ pub(crate) fn land_part(
     }
 }
 
-/// The entry at `root` and every folder under it (links not followed, [`MAX_DEPTH`] deep) by its
-/// path under `root`, each as [`Placed::of_in_folder`] keeps it: an entry another client adds in
-/// any of them changes that folder's time. Empty when a look fails, which keeps the tree.
-fn placed_tree(root: &Path) -> Vec<(PathBuf, Placed)> {
-    let mut out = Vec::new();
-    let mut todo = vec![PathBuf::new()];
-    while let Some(rel) = todo.pop() {
-        let at = under_root(root, &rel);
-        let (Some(placed), Ok(meta)) = (Placed::of_in_folder(&at), std::fs::symlink_metadata(&at))
-        else {
-            return Vec::new();
-        };
-        out.push((rel.clone(), placed));
-        crate::progress::step();
-        if !meta.is_dir() || rel.components().count() >= MAX_DEPTH {
-            continue;
-        }
-        let Ok(entries) = std::fs::read_dir(&at).and_then(|d| d.collect::<io::Result<Vec<_>>>())
-        else {
-            return Vec::new();
-        };
-        for entry in entries {
-            if entry.file_type().is_ok_and(|k| k.is_dir()) {
-                todo.push(rel.join(entry.file_name()));
+/// A fingerprint of the entry at `root` and everything under it (links not followed): each entry's
+/// path under `root` and [`Placed`], and each folder's entry count, which sees an add a folder time
+/// misses within one time step (a second on sshfs, two on FAT). Hashed in name order, so it holds
+/// one listing per level. `gadget` is [`Placed::gadget_at`] of `root`. None when a look fails or
+/// the tree runs past [`MAX_DEPTH`], which keeps the tree.
+fn landed_print(root: &Path, gadget: bool) -> Option<u64> {
+    use std::hash::Hasher;
+    let mut h = std::hash::DefaultHasher::new();
+    // Each folder on the way down, by its path under `root`, with its names still to visit.
+    let mut todo: Vec<(PathBuf, Vec<OsString>)> = Vec::new();
+    print_entry(root, PathBuf::new(), gadget, &mut h, &mut todo)?;
+    while let Some((dir, names)) = todo.last_mut() {
+        match names.pop() {
+            Some(name) => {
+                let rel = dir.join(name);
+                print_entry(root, rel, gadget, &mut h, &mut todo)?;
             }
+            None => drop(todo.pop()),
         }
     }
-    out
+    Some(h.finish())
+}
+
+/// Hashes the entry at `rel` under `root` into `h` from one `lstat`; a folder's names go on `todo`.
+fn print_entry(
+    root: &Path,
+    rel: PathBuf,
+    gadget: bool,
+    h: &mut std::hash::DefaultHasher,
+    todo: &mut Vec<(PathBuf, Vec<OsString>)>,
+) -> Option<()> {
+    use std::hash::Hash;
+    let at = under_root(root, &rel);
+    let meta = std::fs::symlink_metadata(&at).ok()?;
+    crate::progress::step();
+    rel.hash(h);
+    Placed::of_meta(&meta, gadget).hash(h);
+    if !meta.is_dir() {
+        return Some(());
+    }
+    if rel.components().count() >= MAX_DEPTH {
+        return None;
+    }
+    let mut names = (std::fs::read_dir(&at).ok()?)
+        .map(|e| e.map(|e| e.file_name()))
+        .collect::<io::Result<Vec<_>>>()
+        .ok()?;
+    names.len().hash(h);
+    // Popped from the end, so visited in name order.
+    names.sort_unstable_by(|a, b| b.cmp(a));
+    todo.push((rel, names));
+    Some(())
 }
 
 /// `root` joined with `rel`, `root` itself for an empty `rel` (`join` would add a slash, which
