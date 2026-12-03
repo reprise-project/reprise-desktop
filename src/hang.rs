@@ -884,12 +884,24 @@ impl State {
                     pid: pid.unwrap_or(0),
                     title: w.title(),
                     button: self.has_task_button(w),
-                    owner: self.owner(w.id).map_or(0, |o| o.raw()),
+                    owner: self.task_owner(w).map_or(0, |o| o.raw()),
                 }
             })
             .collect();
         out.sort_by_key(|w| w.id);
         out
+    }
+
+    /// `w`'s owner as Task Manager reads it. An X11 window names its owner itself
+    /// (`WM_TRANSIENT_FOR`), so it counts only when X-Resource gives both one process.
+    fn task_owner(&self, w: &crate::window::Window) -> Option<WindowId> {
+        let o = self.owner(w.id)?;
+        let x11_pid =
+            |w: &crate::window::Window| matches!(w.kind, Kind::X11(_)).then_some(w.x11_pid);
+        match x11_pid(w) {
+            None => Some(o),
+            Some(pid) => same_x11_process(pid, self.win(o).and_then(x11_pid)).then_some(o),
+        }
     }
 
     /// Task Manager's End Task: the mapped windows whose client is one of `pids`, each asked to
@@ -1015,6 +1027,12 @@ fn signalled(pid: i32, inner: Option<i32>, claims: impl IntoIterator<Item = Opti
         .into_iter()
         .flatten()
         .all(|c| c == pid || Some(c) == inner)
+}
+
+/// Whether an X11 window of process `w` and its owner, `Some` with the owner's process when it is
+/// an X11 window too, are one known process.
+fn same_x11_process(w: Option<i32>, owner: Option<Option<i32>>) -> bool {
+    w.is_some() && owner == Some(w)
 }
 
 #[cfg(test)]
@@ -1509,6 +1527,23 @@ mod tests {
             .map(|w| (w.id, w.owner))
             .collect();
         assert_eq!(owners, [(main.id.raw(), 0), (save.id.raw(), main.id.raw())]);
+    }
+
+    #[test]
+    fn an_x11_window_counts_its_owner_only_when_both_are_one_known_process() {
+        assert!(same_x11_process(Some(7), Some(Some(7))));
+        assert!(
+            !same_x11_process(Some(7), Some(Some(8))),
+            "another X11 program's window owns nothing it names"
+        );
+        assert!(
+            !same_x11_process(None, Some(None)),
+            "unknown processes are never one"
+        );
+        assert!(
+            !same_x11_process(Some(7), None),
+            "a Wayland window owns no X11 window"
+        );
     }
 
     #[test]
