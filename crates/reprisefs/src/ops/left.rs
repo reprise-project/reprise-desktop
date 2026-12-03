@@ -16,6 +16,8 @@ pub enum Why {
     Changed,
     /// The move copied it but could not remove it, for this reason.
     Stuck(String),
+    /// The put stopped before it, in a folder merge that keeps what it merged.
+    Stopped,
 }
 
 impl Why {
@@ -26,6 +28,7 @@ impl Why {
             Why::Special => tr!("left-out-special", path = path),
             Why::Changed => tr!("left-out-changed", path = path),
             Why::Stuck(why) => tr!("left-out-stuck", path = path, why = why.as_str()),
+            Why::Stopped => tr!("left-out-stopped", path = path),
         }
     }
 }
@@ -104,7 +107,7 @@ impl LeftOut {
                 Why::Stuck(why) => {
                     return tr!("left-out-kept-stuck", name = name, why = why.as_str());
                 }
-                Why::Skipped | Why::Special => {}
+                Why::Skipped | Why::Special | Why::Stopped => {}
             }
         }
         let mut lines: Vec<String> = (self.named.iter())
