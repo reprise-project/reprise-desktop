@@ -246,11 +246,13 @@ impl State {
             let Some(mut way) = win.way.clone() else {
                 continue;
             };
-            if win.snapped.is_some() || self.wm.snap.group_of(w).is_some() {
+            let r = win.unshaded_frame();
+            // A lone snapped window a carry or restore took off its zone goes as a free one.
+            let zoned = win.zone.as_ref().is_some_and(|z| z.at == (r.x, r.y));
+            if (win.snapped.is_some() && zoned) || self.wm.snap.group_of(w).is_some() {
                 // Lock mode's homes put zones without a way, their size maybe still on its way:
                 // then a group goes by its output, a snapped window by its frame's origin.
                 let home = way.home.as_ref().and_then(|s| way::find(&now, s));
-                let r = win.unshaded_frame();
                 let origin_on = (before.iter())
                     .find(|l| l.b.contains(r.x, r.y))
                     .is_some_and(|l| way::find(&now, &l.screen).is_some());
