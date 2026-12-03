@@ -1680,10 +1680,11 @@ impl TaskMgr {
     }
 
     fn answered(&mut self, ask: Ask, button: Option<usize>, ctx: &Ctx) {
+        // Answered either way, End Now ends the wait, and with it the pidfds it holds.
+        if let Ask::EndNow(t) = &ask {
+            self.ending.retain(|e| &e.target != t);
+        }
         if button != Some(0) {
-            if let Ask::EndNow(t) = &ask {
-                self.ending.retain(|e| &e.target != t);
-            }
             return;
         }
         match ask {

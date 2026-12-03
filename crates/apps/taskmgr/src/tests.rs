@@ -2203,6 +2203,42 @@ fn end_task_on_a_sandboxed_program_not_responding_offers_end_now_for_its_client(
 }
 
 #[test]
+fn end_task_on_a_program_of_two_clients_not_responding_offers_end_now_for_each() {
+    let mut ctx = ctx();
+    let mut t = mgr();
+    t.on_window = record_act;
+    let mut s = lone_snapshot(
+        900,
+        vec![
+            calculator(),
+            titled(8, "reprise.calc", LONE_PID + 1, "Calculator"),
+        ],
+    );
+    s.procs.push(ProcRow {
+        start: 901,
+        ..proc(LONE_PID as i32 + 1, "calc", UID, 0.0, 1_024)
+    });
+    t.take(s, &mut ctx);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    select_app(&mut t, &mut ctx, "reprise.calc");
+    t.set_hung(vec![("reprise.calc".into(), LONE_PID)], &mut ctx);
+    t.event(MAIN, key(keysym::DELETE), &mut ctx);
+    let mut offered: Vec<(i32, u64)> = (t.asks.iter())
+        .filter_map(|(_, a)| match a {
+            Ask::EndNow(Target::Client { pid, start, .. }) => Some((*pid, *start)),
+            _ => None,
+        })
+        .collect();
+    offered.sort_unstable();
+    assert_eq!(
+        offered,
+        [(LONE_PID as i32, 900), (LONE_PID as i32 + 1, 901)],
+        "End Now for each client"
+    );
+    assert!(ACTED.take().is_empty(), "no window is asked to close");
+}
+
+#[test]
 fn end_task_on_a_scoped_program_with_a_window_of_no_known_client_offers_end_now_for_the_scope() {
     let mut ctx = ctx();
     let mut t = mgr();
@@ -2260,6 +2296,26 @@ fn end_task_is_done_once_the_program_shows_no_window_though_it_keeps_running() {
     );
     t.take(showing(Vec::new()), &mut ctx);
     assert!(t.asks.is_empty(), "End Now goes once the window does");
+}
+
+#[test]
+fn end_now_lets_go_of_the_processes_it_ended_at_once() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    let fd = Rc::new(OwnedFd::from(std::fs::File::open("/dev/null").unwrap()));
+    let held = Held {
+        pid: 42,
+        start: 0,
+        fd: fd.clone(),
+    };
+    t.wait_for(Target::Processes(vec![held.clone()]), "helper".into());
+    t.answered(Ask::EndNow(Target::Processes(vec![held])), Some(0), &ctx);
+    assert!(t.ending.is_empty(), "nothing waits on it");
+    assert_eq!(
+        Rc::strong_count(&fd),
+        1,
+        "no pidfd is held until a sample shows the processes gone"
+    );
 }
 
 #[test]
