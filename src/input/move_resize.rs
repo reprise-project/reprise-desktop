@@ -44,7 +44,8 @@ impl State {
         } else {
             (cx, cy)
         };
-        let bar = title && free && self.buttons_down > 0;
+        let caption = title && self.buttons_down > 0;
+        let bar = caption && free;
         let grabbed = self.band_drop(press.0, press.1);
         log::debug!(
             target: "reprise::snapbarview",
@@ -65,6 +66,7 @@ impl State {
             armed: false,
             grabbed,
             bar,
+            caption,
         };
         self.wm.snap.begin_move(w);
         crate::shakeview::begin(self, w, title && self.buttons_down > 0);
@@ -221,14 +223,14 @@ impl State {
                 start,
                 was_snapped,
                 press,
-                bar,
+                caption,
                 ..
             } => {
                 let pos = self.pointer_location();
                 let slop = f64::from(crate::desktop::DRAG_PX);
                 let moved = (pos.x - press.0).abs() >= slop || (pos.y - press.1).abs() >= slop;
                 let restore = start.restore_rect(was_snapped);
-                self.end_move(window, snap, restore, bar && moved);
+                self.end_move(window, snap, restore, caption && moved);
                 self.remember_file_dialog(window, true);
                 self.user_placed(window);
             }

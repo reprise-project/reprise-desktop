@@ -309,6 +309,7 @@ fn is_resize_of_only_matches_its_own_window() {
             armed: false,
             grabbed: None,
             bar: false,
+            caption: false,
         }
         .is_resize_of(a)
     );
