@@ -148,6 +148,11 @@ struct Notepad {
     rescue_dir: Option<PathBuf>,
     /// The recovery file the open document came from, deleted once it is saved or discarded.
     rescued: Option<PathBuf>,
+    /// Sends declined recovery files to the Recycle Bin and deletes used ones, in order, off the
+    /// loop: the recovery dir is under home.
+    recovery: Option<reprisexdg::worker::Worker>,
+    /// Declined recovery files still on their way to the Recycle Bin: a refusal is told on a wake.
+    recycling: Vec<reprisexdg::worker::Answer<Result<(), String>>>,
     /// Takes each file opened or saved.
     recent: Recent,
     /// Kept here because `children(&self)` has no `Ctx`.
@@ -238,6 +243,8 @@ impl Notepad {
             asks: Asks::new(ASK),
             rescue_dir: recovery_dir(),
             rescued: None,
+            recovery: None,
+            recycling: Vec::new(),
             recent: Recent::at(DESKTOP, None),
             dialog_text: repriseapp::start_text(),
             dialog_px: repriseapp::start_px(),
@@ -457,6 +464,7 @@ impl App for Notepad {
             self.find_focused = on.then_some(win);
         }
         let printed = win == MAIN && matches!(ev, Event::Wake) && self.printing.wake();
+        let recycled = win == MAIN && matches!(ev, Event::Wake) && self.take_recycled();
         let saved = match (win, &ev) {
             (MAIN, Event::Wake) => self.zip_save.wake(),
             _ => Woke::Nothing,
@@ -490,7 +498,7 @@ impl App for Notepad {
             None => reply,
         };
         let reply = Reply {
-            redraw_all: reply.redraw_all || find_focus.is_some() || printed,
+            redraw_all: reply.redraw_all || find_focus.is_some() || printed || recycled,
             ..reply
         };
         self.sync_menus();

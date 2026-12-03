@@ -2712,6 +2712,52 @@ fn declining_a_recovered_document_sends_it_to_the_recycle_bin_and_offers_the_nex
     assert_eq!(dated.len(), "2026-11-26 14.05".len(), "{dated}");
 }
 
+/// No while the recovery dir sits on a mount that stopped answering waits for nothing; the Recycle
+/// Bin's refusal is told once it comes, on a wake.
+#[test]
+fn declining_a_recovered_document_on_a_home_that_does_not_answer_waits_for_nothing() {
+    use std::time::{Duration, Instant};
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let _bin = reprisefs::trash::TempBin::at(tmp.path());
+    let dir = tmp.path().join("recovery");
+    let kept = write_recovery(&dir, 1, "a", &["a"], Format::default()).expect("write");
+    let mut np = Notepad::new(None);
+    np.rescue_dir = Some(dir.clone());
+    np.offer_recovered();
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    let out = np.recovery().send(move || {
+        let _ = gate.recv();
+    });
+    assert_eq!(
+        out.wait(Duration::ZERO),
+        None,
+        "a change still out to the stopped mount"
+    );
+    std::fs::remove_file(&kept).expect("remove");
+
+    let start = Instant::now();
+    np.answer_box(Some(1));
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "No waited on the recovery dir"
+    );
+    let refused = |np: &Notepad| {
+        (np.asks.iter()).any(|(b, ask)| {
+            matches!(ask, Ask::Error) && b.fields.text.contains("could not go to the Recycle Bin")
+        })
+    };
+    assert!(!refused(&np));
+
+    go.send(()).expect("release");
+    let until = Instant::now() + Duration::from_secs(30);
+    while !np.take_recycled() {
+        assert!(Instant::now() < until, "the refusal never came");
+        std::thread::yield_now();
+    }
+    assert!(refused(&np), "the refusal is told");
+    assert!(np.recycling.is_empty());
+}
+
 /// A Notepad whose recovery dir is in `tmp`.
 fn recovering(tmp: &Path) -> Notepad {
     let mut np = Notepad::new(None);
