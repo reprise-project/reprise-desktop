@@ -160,9 +160,10 @@ impl Icons {
             }
         };
         let place_px = u.len(placesbar::ICON_PX);
-        for (icon, place) in self.places.iter_mut().zip(dialog_places(&[])) {
+        let place_icons = reprisefs::places::DIALOG_PLACE_ICONS;
+        for (icon, name) in self.places.iter_mut().zip(place_icons) {
             if icon.is_none() {
-                *icon = get(icons, place.icon, place_px);
+                *icon = get(icons, name, place_px);
             }
         }
         if self.pinned.is_none() {
@@ -183,9 +184,13 @@ impl Icons {
                 *icon = get(icons, name, px);
             }
         }
-        for (icon, place) in self.pane.iter_mut().zip(dialog_places(&[])) {
+        for (icon, name) in self
+            .pane
+            .iter_mut()
+            .zip(reprisefs::places::DIALOG_PLACE_ICONS)
+        {
             if icon.is_none() {
-                *icon = get(icons, place.icon, px);
+                *icon = get(icons, name, px);
             }
         }
         if self.pane_pinned.is_none() {

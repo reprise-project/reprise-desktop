@@ -298,47 +298,38 @@ pub fn home_label() -> String {
     }
 }
 
+/// The icon names of [`dialog_places`]' tiles, in order, for a caller that needs no folders.
+pub const DIALOG_PLACE_ICONS: [&str; 6] = [
+    "document-open-recent",
+    "user-home",
+    "user-desktop",
+    "folder-documents",
+    "folder-download",
+    "computer",
+];
+
 /// The Open and Save dialogs' places bar, top to bottom: Recent Items,
 /// home ([`home_label`]), Desktop, Documents, Downloads and
 /// Computer (`/`). Shared by every program's dialog and the compositor's
 /// Browse. Without `recent` (`[privacy] recent_files = false`) the Recent
 /// Items tile is greyed.
 pub fn dialog_places(recent: bool) -> Vec<DialogPlace> {
-    let home_label = home_label();
-    let place = |label: &str, icon, dir| DialogPlace {
-        label: label.to_string(),
-        icon,
-        dir,
-        pin: None,
-    };
-    vec![
-        place(
-            &recent_label(),
-            "document-open-recent",
-            recent.then(|| PathBuf::from(RECENT)),
-        ),
-        place(
-            &home_label,
-            "user-home",
-            std::env::var_os("HOME").map(PathBuf::from),
-        ),
-        place(
-            &tr!("places-desktop"),
-            "user-desktop",
-            user_dir("DESKTOP", "Desktop"),
-        ),
-        place(
-            &tr!("places-documents"),
-            "folder-documents",
-            user_dir("DOCUMENTS", "Documents"),
-        ),
-        place(
-            &tr!("places-downloads"),
-            "folder-download",
-            user_dir("DOWNLOAD", "Downloads"),
-        ),
-        place(&computer_label(), "computer", Some(PathBuf::from("/"))),
-    ]
+    let tiles = [
+        (recent_label(), recent.then(|| PathBuf::from(RECENT))),
+        (home_label(), std::env::var_os("HOME").map(PathBuf::from)),
+        (tr!("places-desktop"), user_dir("DESKTOP", "Desktop")),
+        (tr!("places-documents"), user_dir("DOCUMENTS", "Documents")),
+        (tr!("places-downloads"), user_dir("DOWNLOAD", "Downloads")),
+        (computer_label(), Some(PathBuf::from("/"))),
+    ];
+    (tiles.into_iter().zip(DIALOG_PLACE_ICONS))
+        .map(|((label, dir), icon)| DialogPlace {
+            label,
+            icon,
+            dir,
+            pin: None,
+        })
+        .collect()
 }
 
 /// [`dialog_places`] and then a tile for each of `pins`, greyed where its folder is not there.

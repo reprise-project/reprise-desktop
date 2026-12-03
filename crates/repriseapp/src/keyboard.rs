@@ -1,5 +1,7 @@
-//! The wl_keyboard through xkb. The keymap compiles at the first key or held modifier and the
-//! compose table at the first press, so a program used only with the pointer builds neither.
+//! The wl_keyboard through xkb. The keymap compiles at the first key or held modifier. The
+//! compose table loads on a thread from the first keyboard focus, since libxkbcommon reads
+//! `~/.XCompose` and a home folder on a dead mount would hang the loop; keys type uncomposed
+//! until it is there.
 
 use crate::Host;
 use smithay_client_toolkit::{
@@ -10,7 +12,7 @@ use smithay_client_toolkit::{
     },
     seat::keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
 };
-use std::{os::fd::OwnedFd, time::Duration};
+use std::{os::fd::OwnedFd, sync::mpsc, time::Duration};
 use wayland_client::{
     Connection, Proxy, QueueHandle, WEnum,
     protocol::{wl_keyboard, wl_surface},
@@ -26,12 +28,67 @@ pub(crate) struct Xkb {
     /// The compositor's last keymap, until a key needs it.
     keymap: Option<(OwnedFd, usize)>,
     state: Option<xkb::State>,
-    /// None until the first press; then the locale's table, if it has one.
-    compose: Option<Option<xkb::compose::State>>,
+    compose: Compose,
     /// Delay in ms and interval; None while the compositor disables repeat.
     repeat: Option<(u32, Duration)>,
     focus: Option<wl_surface::WlSurface>,
     repeating: Option<Repeating>,
+}
+
+/// The locale's compose state, read off the loop.
+#[derive(Default)]
+enum Compose {
+    #[default]
+    Unloaded,
+    Loading(mpsc::Receiver<Loaded>),
+    /// The locale's state, None when it has no table or the thread failed.
+    Ready(Option<xkb::compose::State>),
+}
+
+struct Loaded(Option<xkb::compose::State>);
+
+// SAFETY: `compose_table` drops its context and table handles before returning, so the state
+// holds the only references to them, and libxkbcommon keeps no thread-local state.
+unsafe impl Send for Loaded {}
+
+impl Compose {
+    fn start(&mut self) {
+        self.start_with(compose_table);
+    }
+
+    fn start_with(&mut self, load: fn() -> Option<xkb::compose::State>) {
+        if !matches!(self, Compose::Unloaded) {
+            return;
+        }
+        let (tx, rx) = mpsc::sync_channel(1);
+        let spawned = std::thread::Builder::new()
+            .name("compose".into())
+            .spawn(move || {
+                let _ = tx.send(Loaded(load()));
+            });
+        *self = match spawned {
+            Ok(_) => Compose::Loading(rx),
+            Err(e) => {
+                log::warn!("compose table thread: {e}");
+                Compose::Ready(None)
+            }
+        };
+    }
+
+    /// The state once loaded; None while the thread still reads.
+    fn state(&mut self) -> Option<&mut xkb::compose::State> {
+        if let Compose::Loading(rx) = self {
+            match rx.try_recv() {
+                Ok(Loaded(state)) => *self = Compose::Ready(state),
+                Err(mpsc::TryRecvError::Empty) => return None,
+                Err(mpsc::TryRecvError::Disconnected) => *self = Compose::Ready(None),
+            }
+        }
+        match self {
+            Compose::Ready(state) => state.as_mut(),
+            _ => None,
+        }
+    }
 }
 
 struct Repeating {
@@ -136,15 +193,10 @@ impl Xkb {
     }
 }
 
-/// The text key `code` types, through the compose table, loaded here the first time.
-fn typed(
-    state: &xkb::State,
-    compose: &mut Option<Option<xkb::compose::State>>,
-    keysym: Keysym,
-    code: u32,
-) -> Option<String> {
-    let compose = compose.get_or_insert_with(compose_table);
-    match compose {
+/// The text key `code` types, through the compose table once it has loaded.
+fn typed(state: &xkb::State, compose: &mut Compose, keysym: Keysym, code: u32) -> Option<String> {
+    compose.start();
+    match compose.state() {
         Some(c) => match c.feed(keysym) {
             xkb::FeedResult::Ignored => None,
             xkb::FeedResult::Accepted => match c.status() {
@@ -248,6 +300,7 @@ impl Dispatch2<wl_keyboard::WlKeyboard, Host> for KeyboardData {
                     .map(|c| u32::from_le_bytes(*c))
                     .collect();
                 host.xkb.focus = Some(surface.clone());
+                host.xkb.compose.start();
                 host.enter(conn, qh, keyboard, &surface, serial, &raw, &[]);
             }
             Event::Leave { serial, surface } => {
@@ -330,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn the_keymap_compiles_at_the_first_key_and_compose_loads_at_the_first_press() {
+    fn the_keymap_compiles_at_the_first_key_and_compose_starts_loading_at_the_first_press() {
         let mut xkb = Xkb::default();
         let (fd, size) = keymap_fd();
         xkb.take_keymap(fd, size);
@@ -341,12 +394,35 @@ mod tests {
         assert_eq!(up.keysym, Keysym::a);
         assert!(xkb.state.is_some());
         assert!(
-            xkb.compose.is_none(),
+            matches!(xkb.compose, Compose::Unloaded),
             "a release types nothing: no compose table"
         );
         let down = xkb.key(2, 30, true).expect("a keymap");
         assert_eq!(down.utf8.as_deref(), Some("a"));
-        assert!(xkb.compose.is_some());
+        assert!(!matches!(xkb.compose, Compose::Unloaded));
+    }
+
+    static COMPOSE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn compose_behind_gate() -> Option<xkb::compose::State> {
+        drop(COMPOSE_GATE.lock());
+        None
+    }
+
+    #[test]
+    fn a_press_types_while_the_compose_table_is_still_loading() {
+        let gate = COMPOSE_GATE.lock().unwrap();
+        let mut xkb = Xkb::default();
+        let (fd, size) = keymap_fd();
+        xkb.take_keymap(fd, size);
+        xkb.compose.start_with(compose_behind_gate);
+        let down = xkb.key(1, 30, true).expect("a keymap");
+        assert_eq!(down.utf8.as_deref(), Some("a"));
+        drop(gate);
+        let Compose::Loading(rx) = std::mem::take(&mut xkb.compose) else {
+            panic!("the table is still loading");
+        };
+        assert!(rx.recv_timeout(Duration::from_secs(10)).is_ok());
     }
 
     #[test]
