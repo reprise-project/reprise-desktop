@@ -387,6 +387,19 @@ impl Dialog {
         }
     }
 
+    /// A message box, whose window is an alert. A dialog with a field, a Welcome panel and the
+    /// tray's page are not; an urgent prompt whose list only names what it waits on is.
+    pub fn is_box(&self) -> bool {
+        match &self.style {
+            Style::Classic { .. } => self.field.is_none(),
+            Style::EndProgram => true,
+            Style::Form(f) => match f.kind {
+                FormKind::EndSession | FormKind::Location(_) | FormKind::Launcher(..) => true,
+            },
+            Style::Welcome(_) | Style::TrayCustomize(_) => false,
+        }
+    }
+
     pub fn form(&self) -> Option<&FormDialog> {
         match &self.style {
             Style::Form(f) => Some(f),

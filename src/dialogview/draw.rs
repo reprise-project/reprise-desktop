@@ -354,6 +354,9 @@ impl State {
         let (w, h) = v.layout.size;
         let rect = Rect::new(v.x, v.y, w, h);
         let mut tree = crate::access::root(Role::Dialog, &v.dialog.title, rect);
+        if v.dialog.is_box() {
+            reprisekit::controls::msgbox::alert(&mut tree);
+        }
         if matches!(v.dialog.style, Style::Welcome(_))
             && let Some(n) = tree.get_mut(ROOT)
         {
