@@ -190,15 +190,15 @@ fn double_click_speed_reads_slow_to_fast() {
 }
 
 #[test]
-fn pointer_speed_reads_the_configured_speed_from_minus_one_to_one() {
+fn pointer_speed_reads_its_step_from_one_at_slow_to_twenty_one_at_fast() {
     let mut s = built();
     for (p, id, value) in [
         (Page::Mouse, "mouse_speed", "mouse_speed_value"),
         (Page::Touchpad, "touchpad_speed", "touchpad_speed_value"),
     ] {
-        assert_eq!(lines(&s, p, value), ["0.0"], "{id}");
+        assert_eq!(lines(&s, p, value), ["11 of 21"], "{id}");
         let mut got = Settings::default();
-        for (pos, shown) in [(0, "-1.0"), (7, "-0.3"), (20, "1.0")] {
+        for (pos, shown) in [(0, "1 of 21"), (7, "8 of 21"), (20, "21 of 21")] {
             s.pages[p.index()].set_track(id, pos);
             read_one(&s, id, &mut got);
             follow(&mut s, &got);

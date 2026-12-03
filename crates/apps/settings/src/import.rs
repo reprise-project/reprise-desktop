@@ -5,6 +5,7 @@ mod gnome;
 mod plasma;
 
 use crate::model::{self, CLICK_METHODS, Choices, HOT_CORNERS, POSITIONS, Settings};
+use crate::pages::speed_text;
 use crate::{quickpage, welcome};
 use reprisefs::apps::{AppEntry, DesktopId};
 use reprisefs::quicklaunch as ql;
@@ -146,10 +147,6 @@ fn layouts_text(layout: &str, variant: &str) -> String {
         })
         .collect();
     parts.join(", ")
-}
-
-fn speed_text(t: i64) -> String {
-    tr!("import-speed", n = t as f64 / 10.0)
 }
 
 fn device(d: Device, mouse: String, pad: String) -> String {
