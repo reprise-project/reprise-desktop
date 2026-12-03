@@ -88,7 +88,7 @@ impl SettingsApp {
         }
     }
 
-    fn focus_side_list(&mut self, on: bool) {
+    pub(crate) fn focus_side_list(&mut self, on: bool) {
         match registry::open(&self.sheet) {
             Page::Startup => self.focus_list(on),
             Page::Shortcuts => self.focus_shortcuts(on),

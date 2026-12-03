@@ -124,6 +124,47 @@ fn a_found_page_clicked_in_the_list_focuses_the_control_it_found() {
     }
 }
 
+/// The brightness and volume keys work unbound, so their rows show once a key is set for them.
+#[test]
+fn enter_on_a_found_shortcut_picks_its_row_in_the_shortcut_list() {
+    let picked = |a: &SettingsApp| {
+        let i = a.shortcuts.selection.picked()?;
+        Some(listview::Rows::cell(&a.shortcuts.rows, i, 1).into_owned())
+    };
+    let bound = |name: &str| {
+        let mut a = app(name);
+        for (keys, action) in [
+            ("Super+F6", "brightness-up"),
+            ("Super+F5", "brightness-down"),
+            ("Super+F8", "volume-up"),
+        ] {
+            a.want
+                .shortcuts
+                .push(model::Shortcut::new(keys, action, ""));
+        }
+        a.fill_shortcuts();
+        a
+    };
+    let (mut a, mut ctx) = (bound("search-shortcut-enter"), test_ctx());
+    find(&mut a, &mut ctx, "brightness");
+    plain_key(&mut a, &ctx, keysym::RETURN);
+    assert_eq!(registry::open(&a.sheet), Page::Shortcuts);
+    assert_eq!(holders(&a), SIDE_LIST);
+    assert_eq!(picked(&a).as_deref(), Some("Brightness up"));
+
+    let (mut a, mut ctx) = (bound("search-shortcut-click"), test_ctx());
+    find(&mut a, &mut ctx, "volume");
+    press_page_row(&mut a, &mut ctx, Page::Shortcuts);
+    assert_eq!(holders(&a), SIDE_LIST);
+    assert_eq!(picked(&a).as_deref(), Some("Volume up"));
+
+    let (mut a, mut ctx) = (app("search-shortcut-none"), test_ctx());
+    find(&mut a, &mut ctx, "brightness");
+    plain_key(&mut a, &ctx, keysym::RETURN);
+    assert_eq!(registry::open(&a.sheet), Page::Shortcuts);
+    assert_eq!(picked(&a), None, "no row holds the word");
+}
+
 #[test]
 fn a_page_handed_over_clears_a_query_that_hides_it() {
     let mut a = app("handoff-hidden");
