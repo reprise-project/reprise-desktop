@@ -487,17 +487,55 @@ impl Notepad {
                 }
                 self.open_recovered(file);
             }
-            Some(_) => {
-                if let Err(e) = reprisefs::recovery::recycle(&file, &recycled_name(&file)) {
-                    let name = recovered_name(&file);
-                    self.fail(&tr!("recycle-failed", name = name, error = e.to_string()));
-                }
-            }
+            Some(_) => self.recycle(file),
             None => {
                 self.asks.withdraw(|ask| matches!(ask, Ask::Recovered(_)));
             }
         }
         Reply::redraw_all()
+    }
+
+    /// The worker that changes the recovery dir, waking the loop after each change.
+    pub(crate) fn recovery(&mut self) -> &reprisexdg::worker::Worker {
+        let waker = self.waker.clone();
+        self.recovery.get_or_insert_with(|| match waker {
+            Some(w) => reprisexdg::worker::Worker::waking("recovery", move || w.wake()),
+            None => reprisexdg::worker::Worker::new("recovery"),
+        })
+    }
+
+    /// Sends `file` to the Recycle Bin, waiting [`RECOVERY_WAIT`] for it; a refusal that comes
+    /// later is told on a wake ([`Notepad::take_recycled`]).
+    fn recycle(&mut self, file: PathBuf) {
+        let (name, binned) = (recovered_name(&file), recycled_name(&file));
+        let recovery = self.recovery();
+        let stuck = recovery.stuck();
+        let answer = recovery.send(move || {
+            reprisefs::recovery::recycle(&file, &binned)
+                .map_err(|e| tr!("recycle-failed", name = name, error = e.to_string()))
+        });
+        match (!stuck).then(|| answer.wait(RECOVERY_WAIT)).flatten() {
+            Some(Err(text)) => self.fail(&text),
+            Some(Ok(())) => {}
+            None => self.recycling.push(answer),
+        }
+    }
+
+    /// Tells each refusal of the Recycle Bin that came since; whether one did.
+    pub(crate) fn take_recycled(&mut self) -> bool {
+        let mut refused = Vec::new();
+        self.recycling.retain(|a| match a.take() {
+            Some(Err(text)) => {
+                refused.push(text);
+                false
+            }
+            Some(Ok(())) => false,
+            None => true,
+        });
+        for text in &refused {
+            self.fail(text);
+        }
+        !refused.is_empty()
     }
 
     /// Opens the text of recovery file `file` as an unsaved Untitled document. Only a file directly
@@ -556,10 +594,12 @@ impl Notepad {
 
     /// The recovered document was saved or discarded: its recovery file goes.
     pub(crate) fn forget_rescued(&mut self) {
-        if let Some(file) = self.rescued.take()
-            && let Err(e) = std::fs::remove_file(&file)
-        {
-            log::warn!("remove {}: {e}", file.display());
+        if let Some(file) = self.rescued.take() {
+            self.recovery().run(RECOVERY_WAIT, move || {
+                if let Err(e) = std::fs::remove_file(&file) {
+                    log::warn!("remove {}: {e}", file.display());
+                }
+            });
         }
     }
 
@@ -722,6 +762,14 @@ fn is_recovery_file(dir: &Path, file: &Path) -> bool {
             Err(e) => e.kind() == std::io::ErrorKind::NotFound,
         }
 }
+
+/// How long a change to the recovery dir is waited for before the loop goes on. Tests wait as
+/// long as it takes.
+const RECOVERY_WAIT: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_secs(60)
+} else {
+    repriseapp::listjob::WAIT
+};
 
 /// The name a declined recovery file takes in the Recycle Bin: its document's, and for an
 /// Untitled one the time its text was kept.
