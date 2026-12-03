@@ -229,11 +229,12 @@ fn password_page(user: &User, remote: Option<&Section>) -> Form {
 /// stands, empty and out of the focus.
 fn follow_mode(page: &mut Form, user: &User) {
     let current = !(user.you && user.password_mode == PasswordMode::Empty);
+    let focused = page.focus() == page.index_of(CURRENT);
     page.set_enabled(CURRENT_L, current);
     page.set_enabled(CURRENT, current);
     if !current {
         wipe(page, CURRENT);
-        if page.focus() == page.index_of(CURRENT) {
+        if focused {
             page.focus_id(NEW);
         }
     }

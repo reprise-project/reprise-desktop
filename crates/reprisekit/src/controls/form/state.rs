@@ -41,6 +41,7 @@ impl Form {
         }
         let focus = old.focus.and_then(|i| self.index_of(old.items.get(i)?.id));
         self.set_focus(focus);
+        self.parked = old.parked.filter(|_| focus.is_none());
         self.carry_pointer(old);
         self.carry_paste(old);
         if old.arm.is_some() {
@@ -293,7 +294,9 @@ impl Form {
     }
 
     /// Enable or grey control `id`; a control with no greyed state (a
-    /// group, a picture, a paragraph) is left alone.
+    /// group, a picture, a paragraph) is left alone. Greying the focused
+    /// control parks the focus on none, and the control takes it back when it
+    /// lights again while no other took it meanwhile.
     pub fn set_enabled(&mut self, id: &str, on: bool) {
         match self.item_mut(id).map(|i| &mut i.control) {
             Some(Control::Label { enabled, .. })
@@ -312,6 +315,15 @@ impl Form {
             Some(Control::HotKey(h)) => h.enabled = on,
             Some(Control::Memo(m)) => m.enabled = on,
             _ => {}
+        }
+        let Some(i) = self.index_of(id) else {
+            return;
+        };
+        if !on && self.focus == Some(i) && !self.items[i].focusable() {
+            self.set_focus(None);
+            self.parked = Some(self.items[i].id);
+        } else if on && self.focus.is_none() && self.parked == Some(self.items[i].id) {
+            self.set_focus(Some(i));
         }
     }
 

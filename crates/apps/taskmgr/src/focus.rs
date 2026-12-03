@@ -117,13 +117,8 @@ impl TaskMgr {
     /// Hands the keyboard on from a stop that went away: a focused control that greyed moves to
     /// the form's next stop, or its previous, and any other gone stop hands it to the list.
     pub(crate) fn follow_stop(&mut self, lay: &pages::Layout) {
-        if self.keys == Stop::Form
-            && self.form.focus().is_some()
-            && !self.form.focus_live()
-            && !self.form.tab_no_wrap(false)
-            && !self.form.tab_no_wrap(true)
-        {
-            self.form.set_focus(None);
+        if self.keys == Stop::Form {
+            self.form.hand_on_parked();
         }
         let at = self.holder(lay);
         if at != self.keys {

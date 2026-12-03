@@ -225,8 +225,8 @@ impl Form {
         if key == Key::Edit(EditKey::Paste) {
             self.ask_paste();
         }
-        // A control greyed while focused keeps the focus but takes no key: a second Enter on a
-        // button greyed by its own press does nothing until the host lights it again.
+        // A control greyed through `item_mut` keeps the focus but takes no key. `set_enabled`
+        // parks the focus instead, and a parked Enter below presses nothing either.
         if self.focus.is_some_and(|i| !self.items[i].focusable()) {
             return match key {
                 Key::Tab { back } => self.move_focus(back),
@@ -322,6 +322,7 @@ impl Form {
             Key::Tab { back } => self.move_focus(back),
             Key::Escape => Event::Cancel,
             Key::Enter => match self.focus {
+                _ if self.parked() => Event::None,
                 _ if self.consent => match self.default_button() {
                     Some(d) => Event::Pressed(self.items[d].id),
                     None => Event::Default,

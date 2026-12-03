@@ -371,13 +371,13 @@ impl Sheet {
     fn write_ntp(&mut self) {
         let can = self.applied.can_ntp || self.applied.ntp;
         let page = &mut self.sheet.pages[TAB_DATE];
+        let focused = page.focus().map(|i| page.items[i].id);
         page.set_enabled("ntp", can);
         let manual = !page.checked("ntp").unwrap_or(false);
         const DATE: [&str; 4] = ["month", "year", "cal", "time"];
         for id in DATE {
             page.set_enabled(id, manual);
         }
-        let focused = page.focus().map(|i| page.items[i].id);
         if !manual && focused.is_some_and(|id| DATE.contains(&id)) {
             if can {
                 page.focus_id("ntp");
@@ -393,6 +393,7 @@ impl Sheet {
     fn write_auto(&mut self) {
         let blocked = self.applied.auto_blocked;
         let page = &mut self.sheet.pages[TAB_ZONE];
+        let on_zone = page.focus().is_some_and(|i| page.items[i].id == "zone");
         let auto = page.checked("auto").unwrap_or(false);
         page.set_enabled("auto", blocked.is_none() || self.applied.auto_zone || auto);
         page.set_text(
@@ -404,7 +405,7 @@ impl Sheet {
             if let Some(i) = self.zones.iter().position(|z| *z == self.applied.zone) {
                 page.set_combo("zone", i);
             }
-            if page.focus().is_some_and(|i| page.items[i].id == "zone") {
+            if on_zone {
                 page.focus_id("auto");
             }
             self.write_zone();

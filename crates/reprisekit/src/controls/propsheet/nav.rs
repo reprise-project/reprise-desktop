@@ -77,7 +77,11 @@ pub(super) fn nav_key(
         // An open list takes Tab to close itself.
         form::Key::Tab { .. } if page.popup_open() => StripKey::Pass,
         form::Key::Tab { back } => {
-            if !page.tab_no_wrap(back) {
+            let moved = match page.parked() {
+                true => page.focus_edge(back),
+                false => page.tab_no_wrap(back),
+            };
+            if !moved {
                 page.set_focus(None);
                 tabs.focused = true;
             }

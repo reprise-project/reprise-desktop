@@ -173,3 +173,10 @@ fn at(f: &Form, x: i32, y: i32) -> Option<Hit> {
 fn blue() -> Theme {
     crate::interfaces::theme_for(crate::interface::Interface::Blue)
 }
+
+/// Greys button `id` through `item_mut`, as a host swapping a control does, leaving the focus.
+fn grey_in_place(f: &mut Form, id: &str) {
+    if let Some(Control::Button { enabled, .. }) = f.item_mut(id).map(|i| &mut i.control) {
+        *enabled = false;
+    }
+}

@@ -585,6 +585,27 @@ fn stop_stops_a_running_task() {
 }
 
 #[test]
+fn while_run_greys_under_the_keyboard_the_reader_stays_off_the_list() {
+    let mut w = window();
+    w.tell(Update::Tasks(Ok(vec![backup()])));
+    w.pick("backup.timer");
+    let reader_focus = |app: &mut SchedTasks| {
+        let mut tree = Tree::window("Scheduled Tasks", CLIENT);
+        repriseapp::Extended::access(app, MAIN, &mut tree, &ctx());
+        tree.focus()
+    };
+    assert_ne!(reader_focus(&mut w.app), ACCESS_ROOT, "the list has it");
+    w.app.form.focus_id(RUN);
+    let running = Task {
+        service_state: "active".into(),
+        ..backup()
+    };
+    w.tell(Update::Tasks(Ok(vec![running])));
+    assert!(w.app.form.parked());
+    assert_eq!(reader_focus(&mut w.app), ACCESS_ROOT);
+}
+
+#[test]
 fn view_output_shows_the_services_journal_read_only() {
     let mut w = window();
     w.tell(Update::Tasks(Ok(vec![backup(), cleanup()])));
