@@ -443,8 +443,8 @@ fn restore_defaults_takes_the_connected_monitors_own_pictures_away() {
     assert_eq!(
         apply::restore_question(bg, &a.restorable(bg)),
         "Restore the defaults on the Background page?\n\
-         These settings are taken out of config.toml:\n    outputs.wallpaper (DP-1)\n    \
-         outputs.wallpaper_position (DP-1)\n    outputs.wallpaper (HDMI-A-1)"
+         These settings go back to their defaults:\n    Pictures (DP-1)\n    \
+         Position (DP-1)\n    Pictures (HDMI-A-1)"
     );
     a.restore_defaults(bg);
     assert_eq!(
@@ -482,7 +482,7 @@ fn restore_defaults_takes_out_the_pages_keys_the_file_sets_at_their_defaults() {
     assert_eq!(
         apply::restore_question(bg, &a.restorable(bg)),
         "Restore the defaults on the Background page?\n\
-         These settings are taken out of config.toml:\n    wallpaper.position"
+         These settings go back to their defaults:\n    Position"
     );
     a.restore_defaults(bg);
     let text = std::fs::read_to_string(&path).unwrap();
@@ -627,5 +627,22 @@ fn fill_picked_for_one_monitor_under_the_default_builtin_fills_it() {
     assert_eq!(
         c.wallpaper.position_for("HDMI-A-1"),
         reprisekit::wallpaper::Position::Fill
+    );
+}
+
+#[test]
+fn restore_defaults_names_each_setting_as_the_page_labels_it() {
+    let r = apply::Restorable {
+        keys: vec![
+            repriseconf::key("", "desktop_icons"),
+            repriseconf::key("", "system_icons"),
+        ],
+        outputs: Vec::new(),
+    };
+    assert_eq!(
+        apply::restore_question(Page::Background, &r),
+        "Restore the defaults on the Background page?\n\
+         These settings go back to their defaults:\n    Show the files in ~/Desktop\n    \
+         Documents\n    Computer\n    Home"
     );
 }

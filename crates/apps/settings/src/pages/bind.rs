@@ -663,6 +663,52 @@ pub fn keys_of(form: &Form) -> Vec<Key> {
     MEMO.with_borrow_mut(|memo| memo.entry(ids).or_insert_with(|| nudged_keys(form)).clone())
 }
 
+/// The labels page `p` shows on the controls that write `keys`, each once, in `keys`' order. A
+/// key no labelled control on `p` writes reads `table.name`.
+pub fn key_labels(p: Page, keys: &[Key]) -> Vec<String> {
+    let base = crate::model::defaults("", "");
+    let moved = |nudge: &dyn Fn(&mut Settings)| {
+        let mut s = base.clone();
+        nudge(&mut s);
+        crate::model::keys_apart(base, &s)
+    };
+    let binds = binds();
+    let writers: Vec<(&'static str, Vec<Key>)> = (binds.iter())
+        .filter(|b| p.control_label(b.id()).is_some())
+        .map(|b| (b.id(), moved(&|s| b.nudge(s))))
+        .chain(
+            (unbound().into_iter())
+                .filter(|(id, _)| p.control_label(id).is_some())
+                .map(|(id, nudge)| (id, moved(&nudge))),
+        )
+        .chain([(
+            crate::menupage::TREE,
+            vec![crate::startmenu::STARTMENU, crate::startmenu::CHANGES],
+        )])
+        .collect();
+    let mut out: Vec<String> = Vec::new();
+    for k in keys {
+        let mut named = (writers.iter())
+            .filter(|(_, written)| written.contains(k))
+            .filter_map(|(id, _)| p.control_label(id))
+            .map(str::to_string)
+            .peekable();
+        let names: Vec<String> = match named.peek() {
+            Some(_) => named.collect(),
+            None => vec![match k.table {
+                "" => k.name.to_string(),
+                t => format!("{t}.{}", k.name),
+            }],
+        };
+        for n in names {
+            if !out.contains(&n) {
+                out.push(n);
+            }
+        }
+    }
+    out
+}
+
 fn nudged_keys(form: &Form) -> Vec<Key> {
     let base = crate::model::defaults("", "");
     let mut moved = base.clone();

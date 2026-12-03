@@ -503,6 +503,14 @@ impl OwnKey {
         }
     }
 
+    /// The page's control that sets it for every monitor.
+    pub fn control(self) -> &'static str {
+        match self {
+            OwnKey::Wallpaper => "wallpaper",
+            OwnKey::Position => "wallpaper_position",
+        }
+    }
+
     /// `o`'s value for it; "" for none.
     pub fn of(self, o: &crate::model::OutputWallpaper) -> &str {
         match self {
