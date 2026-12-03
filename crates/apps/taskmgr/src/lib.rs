@@ -429,9 +429,9 @@ pub struct TaskMgr {
     /// Select Columns, while open.
     pick: Option<selectcols::Pick>,
     ending: Vec<Ending>,
-    /// End Task on a program that answers ([`worker::end_task`]): its scope and the pids whose
-    /// windows to close.
-    end_task: fn(String, Vec<i32>),
+    /// End Task on a program that answers ([`worker::end_task`]): its scope, the pids whose
+    /// windows to close, and whether the scope may be signalled when they show none.
+    end_task: fn(String, Vec<i32>, bool),
     /// Switch To, Minimize, Maximize, and End Task on one window ([`worker::on_window`]).
     on_window: fn(AppWindow, WindowAct),
     /// Reads the mapped windows in order with the window acts ([`worker::mapped_windows`]).
@@ -655,7 +655,8 @@ impl TaskMgr {
     }
 
     /// The selected Applications row's menu: a process's, or for a program, Minimize and
-    /// Maximize grey when it shows no window, Go To Process when its process is not listed.
+    /// Maximize grey when it shows no window, End Task for a helper, Go To Process when its
+    /// process is not listed.
     fn app_menu(&self) -> Option<Vec<(MenuItem, Option<Act>)>> {
         let Some(r) = self.selected_app() else {
             return self.proc_menu();
@@ -670,7 +671,7 @@ impl TaskMgr {
             row(tr!("menu-minimize"), window, Act::Minimize),
             row(tr!("menu-maximize"), window, Act::Maximize),
             (MenuItem::Separator, None),
-            row(tr!("end-task"), window || r.unit.is_some(), Act::EndTask),
+            row(tr!("end-task"), r.may_end_task(), Act::EndTask),
             row(
                 tr!("menu-go-to-process"),
                 self.process_of(r).is_some(),
@@ -1148,8 +1149,7 @@ impl TaskMgr {
     /// The Applications rows again after the tree, a branch or the sort changed; `keep` stays
     /// selected while it shows.
     fn relines(&mut self, keep: Option<NodeKey>, ctx: &mut Ctx) {
-        let (lines, others) =
-            apptree::lines(&self.forest, &self.snap.procs, &self.open, self.app_sort);
+        let (lines, at) = apptree::lines(&self.forest, &self.snap.procs, &self.open, self.app_sort);
         self.lines = lines;
         let rows: Vec<(listview::Row, Branch)> = (0..self.lines.len())
             .map(|i| {
@@ -1170,13 +1170,17 @@ impl TaskMgr {
         let v = &mut self.apps.view;
         v.rows.rows = TreeRows(rows);
         v.groups = [
-            (others > 0).then(|| Group {
+            (at.background > 0).then(|| Group {
                 title: tr!("section-applications"),
                 first: 0,
             }),
-            (others < self.lines.len()).then(|| Group {
+            (at.background < at.others).then(|| Group {
+                title: tr!("section-background"),
+                first: at.background,
+            }),
+            (at.others < self.lines.len()).then(|| Group {
                 title: tr!("section-processes"),
-                first: others,
+                first: at.others,
             }),
         ]
         .into_iter()
@@ -1287,7 +1291,7 @@ impl TaskMgr {
     pub(crate) fn summary(&self) -> String {
         tr!(
             "apps-summary",
-            programs = self.forest.programs.len(),
+            programs = apptree::programs(&self.forest),
             processes = apptree::count(&self.forest)
         )
     }
@@ -1420,12 +1424,12 @@ impl TaskMgr {
         self.ending.retain(|e| !cancelled.contains(&e.target));
     }
 
-    /// End Task on the selected program: one in an app scope ends as [`worker::end_task`] does;
-    /// windows in none, or a program listed for a window outside its scope (a sandbox's), are
-    /// asked to close one by one ([`TaskMgr::end_lone`]), which never signals the scope. One not
-    /// answering offers End Now at once.
+    /// End Task on the selected program, unless a helper: one in an app scope ends as
+    /// [`worker::end_task`] does; windows in none, or a program listed for a window outside its
+    /// scope (a sandbox's), are asked to close one by one ([`TaskMgr::end_lone`]), which never
+    /// signals the scope. One not answering offers End Now at once.
     fn end_task(&mut self) -> Reply {
-        let Some(prog) = self.selected_app().cloned() else {
+        let Some(prog) = self.selected_app().filter(|p| p.may_end_task()).cloned() else {
             return Reply::none();
         };
         let task = prog.name.clone();
@@ -1450,7 +1454,7 @@ impl TaskMgr {
             return Reply::none();
         };
         self.wait_for(Target::Scope(unit.clone()), task);
-        (self.end_task)(unit, pids);
+        (self.end_task)(unit, pids, !prog.helper);
         Reply::redraw()
     }
 

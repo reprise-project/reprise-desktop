@@ -1325,7 +1325,10 @@ pub fn shown(t: &TaskMgr) -> Shown {
                 ("guest", yes_no(l.guest)),
                 ("procs", count_text(s.procs.len() as u64)),
                 ("threads", count_text(s.threads())),
-                ("programs", count_text(s.scopes.len() as u64)),
+                (
+                    "programs",
+                    count_text(crate::apptree::programs(&t.forest) as u64),
+                ),
                 ("uptime", or_dash(live.uptime_secs.map(uptime_text))),
                 ("cpu_temp", or_dash(d.cpu_temp.map(celsius))),
                 (

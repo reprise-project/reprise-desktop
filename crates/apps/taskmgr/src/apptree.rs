@@ -1,7 +1,8 @@
 //! The Applications page's tree. A program is an app scope, or the windows of one app id whose
 //! clients run in no scope; it holds the scope's processes, or those clients and their children.
-//! The user's other processes come after the programs. Within each, a process sits under its
-//! parent when the parent is in the same set.
+//! An app scope showing no window is a background program, listed after the programs. The user's
+//! other processes come last. Within each, a process sits under its parent when the parent is in
+//! the same set.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -45,8 +46,34 @@ pub struct Program {
     pub windows: Vec<AppWindow>,
     /// A window of it stopped answering pings.
     pub hung: bool,
+    /// An app scope showing no window, while the compositor lists them.
+    pub background: bool,
+    /// An app scope of Reprise's own helpers ([`HELPERS`]): End Task only closes its windows.
+    pub helper: bool,
     pub procs: Vec<Proc>,
 }
+
+impl Program {
+    /// Whether End Task is offered: it shows a window, or it is an app scope and no helper.
+    pub fn may_end_task(&self) -> bool {
+        !self.windows.is_empty() || (self.unit.is_some() && !self.helper)
+    }
+}
+
+/// The app ids Reprise's own windowless helpers run under: the tray applets and the password and
+/// network agents it starts at login. Ending one would take its tray icon or prompts away.
+pub const HELPERS: [&str; 10] = [
+    "reprise-bluetooth",
+    "reprise-drives",
+    "reprise-netagent",
+    "reprise-network",
+    "reprise-phone",
+    "reprise-polkit",
+    "reprise-power",
+    "reprise-printers",
+    "reprise-sound",
+    "reprise-updates",
+];
 
 /// A process in the tree: its index in the snapshot's processes and its children.
 #[derive(Clone, Debug, PartialEq)]
@@ -104,6 +131,7 @@ pub fn build(s: &Session) -> Forest {
             .collect();
         pids.extend(outside(&windows, &scoped, &claimed, s.procs));
         claimed.extend(&pids);
+        let background = s.windows.is_some() && windows.is_empty();
         programs.push(Program {
             procs: forest(&pids, &at, s.procs),
             key: ProgramKey::Scope(sc.unit.clone()),
@@ -113,6 +141,8 @@ pub fn build(s: &Session) -> Forest {
             icon: e.and_then(|e| e.icon.clone()),
             windows,
             hung,
+            background,
+            helper: HELPERS.contains(&sc.app.as_str()),
         });
     }
     let in_program = |w: &AppWindow| {
@@ -206,6 +236,8 @@ fn lone_program(
         icon: e.and_then(|e| e.icon.clone()),
         windows,
         hung: false,
+        background: false,
+        helper: false,
         procs: Vec::new(),
     }
 }
@@ -350,15 +382,22 @@ impl Line {
     }
 }
 
-/// The rows as shown: the programs, then the other processes, each level sorted by `sort`
-/// (equal rows by name, then pid, ascending) and a branch's rows under it while it is in `open`. The
-/// second value is where the other processes start.
+/// Where each section of [`lines`] starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sections {
+    pub background: usize,
+    pub others: usize,
+}
+
+/// The rows as shown: the programs, the background programs, then the other processes, each level
+/// sorted by `sort` (equal rows by name, then pid, ascending) and a branch's rows under it while it
+/// is in `open`.
 pub fn lines(
     f: &Forest,
     procs: &[ProcRow],
     open: &HashSet<NodeKey>,
     sort: (Col, bool),
-) -> (Vec<Line>, usize) {
+) -> (Vec<Line>, Sections) {
     let mut out = Vec::new();
     let mut progs: Vec<(usize, Line)> = (f.programs.iter().enumerate())
         .map(|(i, p)| {
@@ -384,8 +423,17 @@ pub fn lines(
             (i, line)
         })
         .collect();
-    progs.sort_by(|a, b| order(&a.1, &b.1, sort));
+    progs.sort_by(|a, b| {
+        let back = |i: usize| f.programs[i].background;
+        back(a.0)
+            .cmp(&back(b.0))
+            .then_with(|| order(&a.1, &b.1, sort))
+    });
+    let mut background = None;
     for (i, line) in progs {
+        if f.programs[i].background && background.is_none() {
+            background = Some(out.len());
+        }
         let shown = line.open == Some(true);
         let icon = line.icon.clone();
         out.push(line);
@@ -394,9 +442,10 @@ pub fn lines(
             push(&mut out, rows, procs, open, sort, 1, Some(i), &icon);
         }
     }
-    let first_other = out.len();
+    let others = out.len();
     push(&mut out, &f.others, procs, open, sort, 0, None, &None);
-    (out, first_other)
+    let background = background.unwrap_or(others);
+    (out, Sections { background, others })
 }
 
 fn total(r: &Proc, procs: &[ProcRow], into: &mut Sums) {
@@ -463,6 +512,11 @@ fn order(a: &Line, b: &Line, (col, ascending): (Col, bool)) -> Ordering {
     };
     let o = if ascending { o } else { o.reverse() };
     o.then(names).then(a.pid.cmp(&b.pid))
+}
+
+/// The number of programs, background ones left out.
+pub fn programs(f: &Forest) -> usize {
+    f.programs.iter().filter(|p| !p.background).count()
 }
 
 /// The number of processes under the programs and among the others.
