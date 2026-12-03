@@ -50,14 +50,13 @@ pub enum Pastable {
     Files,
 }
 
-/// The empty-desktop menu, the Widgets submenu under Arrange Icons By, ending on Reprise
-/// Settings and About Reprise. Paste and Paste Shortcut are greyed unless `paste` offers them
-/// ([`Pastable`]). With `show_files` false, New
-/// and the Paste pair are greyed (what they make would land in ~/Desktop, which
-/// is not shown). Under the Paste pair, Undo names `undo` (the entry the history's head names, its
-/// "Undo New", and whether it can run now), greyed while it cannot, the files are off or there is
-/// nothing to undo. While a
-/// `slideshow` runs, "Next desktop background" follows Refresh, ahead of Open in Terminal.
+/// The empty-desktop menu, the Widgets submenu under Arrange Icons By, ending on Reprise Settings,
+/// About Reprise and Properties. Paste and Paste Shortcut are greyed unless `paste` offers them
+/// ([`Pastable`]). With `show_files` false, New and the Paste pair are greyed (what they make would
+/// land in ~/Desktop, which is not shown). Under the Paste pair, Undo names `undo` (the entry the
+/// history's head names, its "Undo New", and whether it can run now), greyed while it cannot, the
+/// files are off or there is nothing to undo. While a `slideshow` runs, "Next desktop background"
+/// follows Refresh, ahead of Open in Terminal.
 pub fn desktop_menu(
     paste: Pastable,
     show_files: bool,
@@ -102,8 +101,13 @@ pub fn desktop_menu(
         SEP,
         new,
         SEP,
-        (entry(&tr!("desk-menu-reprise-settings")), Some(Settings)),
+        (
+            entry(&tr!("desk-menu-reprise-settings")),
+            Some(RepriseSettings),
+        ),
         (entry(&tr!("desk-menu-about-reprise")), Some(AboutReprise)),
+        SEP,
+        (entry(&tr!("desk-menu-properties")), Some(DesktopProperties)),
     ];
     if slideshow {
         rows.insert(
