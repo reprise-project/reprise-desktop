@@ -1222,7 +1222,7 @@ fn a_tree_item_counts_among_its_siblings_and_reveals_by_its_visible_row() {
     let c = t.get(c10).unwrap();
     assert_eq!(c.label(), Some("c10"));
     assert_eq!((c.position_in_set(), c.size_of_set()), (Some(11), Some(50)));
-    let g20 = c.children()[0];
+    let g20 = *c.children().last().unwrap();
     let g = t.get(g20).unwrap();
     assert_eq!(g.label(), Some("g20"));
     assert_eq!(g.level(), Some(3));
@@ -1574,4 +1574,127 @@ fn icons_grow_with_the_text_and_labels_clear_them() {
     }
     assert_eq!(cut, Vec::new(), "(tree, line)");
     crate::pins::check("controls/treeview_icons_200", &hashes);
+}
+
+#[test]
+fn a_row_with_a_box_offers_the_toggle_a_reader_clicks_on_the_box() {
+    use crate::access::{Act, Published, ROOT, Request, Route, Tree};
+    let mut tv = tree();
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = FontConfig::default().size_px;
+    let lay = layout(
+        &tv,
+        &text,
+        px,
+        Rect::new(0, 0, 200, 300),
+        &ControlMetrics::CLASSIC,
+    );
+    let mut t = Tree::window("", (200, 300));
+    access(&tv, &lay, &text, px, &mut t, ROOT, "tree");
+    let row = |name: &str| {
+        (t.nodes())
+            .find(|(_, n)| n.role() == Role::TreeItem && n.label() == Some(name))
+            .map(|(id, n)| (id, n.clone()))
+            .unwrap()
+    };
+    let (disk, open) = row("Local Disk");
+    let (docs, closed) = row("My Documents");
+    let (bin, leaf) = row("Recycle Bin");
+    assert!(open.supports_action(accesskit::Action::Collapse));
+    assert!(!open.supports_action(accesskit::Action::Expand));
+    assert!(closed.supports_action(accesskit::Action::Expand));
+    assert!(
+        !leaf.supports_action(accesskit::Action::Expand),
+        "a leaf has nothing to open"
+    );
+    let mut p = Published::default();
+    p.update(t);
+    let at = |node, act| match p.route(Request { node, act }) {
+        Route::Act(t) => Some((t.at.0 as i32, t.at.1 as i32)),
+        _ => None,
+    };
+    assert_eq!(
+        at(docs, Act::Collapse),
+        None,
+        "a closed row does not collapse"
+    );
+    assert_eq!(at(bin, Act::Expand), None);
+    let triangle = Tree::id_of(docs, "expander");
+    let click = at(triangle, Act::Click).expect("a click on the triangle lands");
+    for (node, act, i, now) in [
+        (disk, Act::Collapse, 2, false),
+        (docs, Act::Expand, 1, true),
+    ] {
+        let (x, y) = at(node, act).expect("the toggle lands on the row's box");
+        assert_eq!(tv.hit(&lay, x, y), Hit::Expander(i));
+        if i == 1 {
+            assert_eq!((x, y), click);
+        }
+        tv.toggle(i, &lay);
+        let path = tv.visible()[i].path.clone();
+        assert_eq!(tv.node(&path).map(|n| n.expanded), Some(now));
+    }
+}
+
+#[test]
+fn an_explorer_root_without_a_box_offers_no_toggle() {
+    use crate::access::{ROOT, Tree};
+    let mut tv = tree();
+    tv.style = Style::Explorer;
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = FontConfig::default().size_px;
+    let lay = layout(
+        &tv,
+        &text,
+        px,
+        Rect::new(0, 0, 200, 300),
+        &ControlMetrics::CLASSIC,
+    );
+    let mut t = Tree::window("", (200, 300));
+    access(&tv, &lay, &text, px, &mut t, ROOT, "tree");
+    let desktop = (t.nodes())
+        .find(|(_, n)| n.role() == Role::TreeItem && n.label() == Some("Desktop"))
+        .map(|(_, n)| n.clone())
+        .unwrap();
+    assert_eq!(desktop.is_expanded(), Some(true));
+    assert!(!desktop.supports_action(accesskit::Action::Collapse));
+    assert!(
+        !desktop
+            .children()
+            .iter()
+            .any(|c| t.get(*c).unwrap().role() == Role::DisclosureTriangle)
+    );
+}
+
+#[test]
+fn reveal_scrolls_a_box_scrolled_out_sideways_back_in() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = FontConfig::default().size_px;
+    let mut tv = tree();
+    tv.style = Style::Explorer;
+    tv.roots[0].children[1].children[0].label = "a folder with a very, very long name".into();
+    let lay = layout(
+        &tv,
+        &text,
+        px,
+        Rect::new(0, 0, 160, 300),
+        &ControlMetrics::CLASSIC,
+    );
+    tv.hscroll(10_000, &lay);
+    assert!(tv.left_in(&lay) > 0);
+    let y = lay.body.y + 2 * lay.row_h + lay.row_h / 2;
+    assert!(tv.reveal(2, &lay), "the box comes back in");
+    let e = tv.expander(&lay, &tv.visible(), 2).unwrap();
+    assert!(e.x >= lay.body.x && e.right() <= lay.body.right());
+    assert_eq!(tv.hit(&lay, e.x + e.width / 2, y), Hit::Expander(2));
+    assert!(!tv.reveal(2, &lay), "already in view");
+}
+
+#[test]
+fn reveal_on_a_layout_without_text_keeps_the_sideways_scroll() {
+    let mut tv = tree();
+    tv.left = 30;
+    let lay = layout_without_text(&tv, Rect::new(0, 0, 160, 300), &ControlMetrics::CLASSIC);
+    assert!(!tv.reveal(2, &lay));
+    assert_eq!(tv.left, 30);
 }

@@ -429,9 +429,25 @@ impl TreeView {
         self.set_top(top.min(self.max_top(lay)));
     }
 
-    /// Scroll visible row `i` into view without picking it. True when it moved.
+    /// Scroll visible row `i` into view without picking it, and its expander in sideways, where
+    /// a reader's Expand or Collapse clicks. True when it moved.
     pub fn reveal(&mut self, i: usize, lay: &Layout) -> bool {
-        i < self.visible().len() && self.show_row(i, lay)
+        if i >= self.visible().len() {
+            return false;
+        }
+        let moved = self.show_row(i, lay);
+        let left = self.left_in(lay);
+        // A layout built without text knows no width to scroll through: `left` stays as it is.
+        let Some(e) = self
+            .expander(lay, &self.visible(), i)
+            .filter(|_| lay.content_w > 0)
+        else {
+            return moved;
+        };
+        let from = e.x - lay.body.x + left;
+        let want = left.min(from).max(from + e.width - lay.body.width);
+        self.left = scrollbar::held(want, lay.body.width, lay.content_w);
+        moved || self.left_in(lay) != left
     }
 
     /// Scroll row `i` into view, keeping a top past the end ([`lift`](Self::lift)) that still
@@ -486,28 +502,12 @@ impl TreeView {
         let Some(row) = rows.get(i).filter(|r| !r.is_gap()) else {
             return Hit::Nothing;
         };
-        let row_y = lay.body.y + (i - self.top) as i32 * row_h;
         let ix = lay.body.x - self.left_in(lay) + self.icon_x(row.depth, lay.icon);
-        if self.has_box(row.depth) {
-            let k = lay.expander;
-            let expander = match self.style {
-                Style::Nav => {
-                    let (back, w) = EXPANDER_CELL;
-                    Rect::new(ix - (NAV_EXPANDER_BACK + back) * k, row_y, w * k, row_h)
-                }
-                _ => Rect::new(
-                    ix - indent(lay.icon) + box_x(lay.icon, k),
-                    row_y,
-                    k * BOX,
-                    row_h,
-                ),
-            };
-            if expander.contains(x, y) {
-                let node = self.node(&row.path);
-                if node.is_some_and(|n| n.has_children) {
-                    return Hit::Expander(i);
-                }
-            }
+        if self
+            .expander(lay, &rows, i)
+            .is_some_and(|e| e.contains(x, y))
+        {
+            return Hit::Expander(i);
         }
         // A boxing look's row box spans the body 1 px in from either side, as `draw` lays it.
         let boxed = lay.boxed && x > lay.body.x && x < lay.body.right() - 1;
@@ -515,6 +515,30 @@ impl TreeView {
             return Hit::Row(i);
         }
         Hit::Nothing
+    }
+
+    /// Where visible row `i`'s expander answers a click, the row's height tall: None for a leaf
+    /// or a row its style draws no box for.
+    fn expander(&self, lay: &Layout, rows: &[VisibleRow], i: usize) -> Option<Rect> {
+        let row = rows.get(i).filter(|r| !r.is_gap())?;
+        if !self.has_box(row.depth) || !self.node(&row.path)?.has_children {
+            return None;
+        }
+        let row_y = lay.body.y + (i as i32 - self.top as i32) * lay.row_h;
+        let ix = lay.body.x - self.left_in(lay) + self.icon_x(row.depth, lay.icon);
+        let k = lay.expander;
+        Some(match self.style {
+            Style::Nav => {
+                let (back, w) = EXPANDER_CELL;
+                Rect::new(ix - (NAV_EXPANDER_BACK + back) * k, row_y, w * k, lay.row_h)
+            }
+            _ => Rect::new(
+                ix - indent(lay.icon) + box_x(lay.icon, k),
+                row_y,
+                k * BOX,
+                lay.row_h,
+            ),
+        })
     }
 
     /// The row pitch with text grown by `cm.text`: `Style::Plain`'s list is a px taller than the
@@ -1184,7 +1208,8 @@ pub fn draw(
 
 /// The tree view's `access` part: a tree whose items nest as the visible rows
 /// do, expanded or collapsed when they have children, placed in the set among their siblings
-/// and carrying their visible index as the row index.
+/// and carrying their visible index as the row index. A row with an expander box offers Expand
+/// or Collapse and holds the box as a clickable disclosure triangle named after the row.
 /// It holds the rows in view and the selected row, each under its ancestors; rows scrolled
 /// out of view lie above or below the frame. Returns the node that has the focus when the tree
 /// does: the rename box while open, the selected row, else the tree.
@@ -1232,6 +1257,19 @@ pub fn access(
         if node.has_children {
             item.set_expanded(node.expanded);
         }
+        let expander = tv.expander(lay, &rows, i).map(|e| {
+            item.add_action(match node.expanded {
+                true => accesskit::Action::Collapse,
+                false => accesskit::Action::Expand,
+            });
+            let mut t = accesskit::Node::new(Role::DisclosureTriangle);
+            t.set_label(node.label.as_str());
+            t.set_expanded(node.expanded);
+            // AT-SPI offers a reader only Click, so the triangle carries the toggle there.
+            t.add_action(accesskit::Action::Click);
+            t.set_bounds(access::row_bounds(lay.body, e));
+            t
+        });
         let selected = tv.selected.as_ref() == Some(&row.path);
         item.set_selected(selected);
         if node.greyed {
@@ -1256,6 +1294,9 @@ pub fn access(
             .copied()
             .unwrap_or(id);
         let item_id = tree.push(up, &row.path, item);
+        if let Some(t) = expander {
+            tree.push(item_id, "expander", t);
+        }
         at_depth.truncate(row.depth);
         at_depth.push(item_id);
         if selected {
