@@ -81,6 +81,9 @@ const AUDIO_CONTROLS: [&str; 8] = [
 const LABEL_W: i32 = 100;
 const CONTROL_X: i32 = GX + LABEL_W + 4;
 const VALUE_W: i32 = 30;
+/// The Video and Audio groups' drop-downs at [`Area::MIN`], so they end on one edge. Format and
+/// Compression stay narrower to leave JPEG XL's Effort room beside Format.
+const VIDEO_COMBO_W: i32 = 160;
 /// Where a row's second control starts, right of a spin and its unit.
 const RIGHT_X: i32 = X + 224;
 /// The Delay up-down's left, right of the Save check box, its unit ending at the group's inside
@@ -245,7 +248,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
         "codec_label",
         CODEC,
         172,
-        130,
+        VIDEO_COMBO_W,
         &tr!("capturepage-codec"),
         VIDEO_CODECS,
     ));
@@ -254,7 +257,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
         "encoder_label",
         ENCODER,
         196,
-        160,
+        VIDEO_COMBO_W,
         &tr!("capturepage-encoder"),
         ENCODERS,
     ));
@@ -270,7 +273,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
         "rate_label",
         RATE,
         238,
-        160,
+        VIDEO_COMBO_W,
         &tr!("capturepage-rate-control"),
         RATE_MODES,
     ));
@@ -303,7 +306,13 @@ pub fn page(s: &Settings, a: Area) -> Form {
             LABEL_W,
             &tr!("capturepage-frame-rate"),
         ),
-        combo_of(FRAME_RATE, CONTROL_X, 284, a.combo(160), RECORD_FRAME_RATES),
+        combo_of(
+            FRAME_RATE,
+            CONTROL_X,
+            284,
+            a.combo(VIDEO_COMBO_W),
+            RECORD_FRAME_RATES,
+        ),
     ]);
     items.extend(spin(
         "keyframe_label",
@@ -338,7 +347,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
             "audio_codec_label",
             AUDIO_CODEC,
             390,
-            130,
+            VIDEO_COMBO_W,
             &tr!("capturepage-codec-2"),
             AUDIO_CODECS,
         ),

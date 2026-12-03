@@ -1,24 +1,24 @@
-defaults x1 Classic b80dce2dfa110766
-defaults x1 Blue 50bde0f4b8db75e8
-defaults x1 Glass 253b28ec8d103139
-defaults x2 Classic c8f621216850e336
-defaults x2 Blue b7cbd3f842428727
-defaults x2 Glass 069234c68458e4bf
-JPEG XL lossy after a probe x1 Classic 1c92c402889b84c2
-JPEG XL lossy after a probe x1 Blue 5922cf28519041a5
-JPEG XL lossy after a probe x1 Glass 64128142c507e83a
-JPEG XL lossy after a probe x2 Classic 707eccdac563a0e2
-JPEG XL lossy after a probe x2 Blue dbec049b0137ad33
-JPEG XL lossy after a probe x2 Glass aea4d53a4ecb9056
-JPG after a failed probe x1 Classic ded1ea2a1fe62ac3
-JPG after a failed probe x1 Blue 5024b941190879c9
-JPG after a failed probe x1 Glass ad95073c6cf6a7ca
-JPG after a failed probe x2 Classic e9dde9547103a2af
-JPG after a failed probe x2 Blue 9723583d81c60e89
-JPG after a failed probe x2 Glass de4a58d94159d987
-JPEG XL lossless while checking x1 Classic c5e2db49e91d84f7
-JPEG XL lossless while checking x1 Blue 974cba78652f8e1d
-JPEG XL lossless while checking x1 Glass 37735f00949dfd4e
-JPEG XL lossless while checking x2 Classic c3244445e8e43cca
-JPEG XL lossless while checking x2 Blue 784dad6ef35e347a
-JPEG XL lossless while checking x2 Glass 406f70dc43c255ed
+defaults x1 Classic d4844d748316a716
+defaults x1 Blue 0d3200c35fa7ea20
+defaults x1 Glass 245ad68f36be5825
+defaults x2 Classic ee93864b97cdb0d6
+defaults x2 Blue 613140ed431bbf17
+defaults x2 Glass d7180e994907766f
+JPEG XL lossy after a probe x1 Classic 4c162e86afa11d82
+JPEG XL lossy after a probe x1 Blue 5bc24970d3201205
+JPEG XL lossy after a probe x1 Glass fff23c632af27bca
+JPEG XL lossy after a probe x2 Classic 16df02ed87ae3a02
+JPEG XL lossy after a probe x2 Blue a67b5fe8d950b0d3
+JPEG XL lossy after a probe x2 Glass 0e467171cfe22b36
+JPG after a failed probe x1 Classic 501401a3fc9fb843
+JPG after a failed probe x1 Blue 79260ef449687dd9
+JPG after a failed probe x1 Glass c4a364d4a6283562
+JPG after a failed probe x2 Classic b7a7bf9b1dbc6e0f
+JPG after a failed probe x2 Blue ca47b31d0aa59549
+JPG after a failed probe x2 Glass 61732a928b4224a7
+JPEG XL lossless while checking x1 Classic d543b849c2df2ec7
+JPEG XL lossless while checking x1 Blue 9727cecc576f1d3d
+JPEG XL lossless while checking x1 Glass 825e125639cee1ea
+JPEG XL lossless while checking x2 Classic b2c49c9d743892aa
+JPEG XL lossless while checking x2 Blue 47f64998373630ea
+JPEG XL lossless while checking x2 Glass 59ec5899ca1f487d

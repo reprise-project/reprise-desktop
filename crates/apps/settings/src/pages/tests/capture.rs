@@ -76,6 +76,17 @@ fn the_moved_check_boxes_live_on_screen_capture() {
 }
 
 #[test]
+fn the_drop_downs_of_each_group_end_on_one_edge() {
+    let sheet = built();
+    let f = capture(&sheet);
+    let right = |id: &str| f.item(id).unwrap().rect.right();
+    assert_eq!(right(cap::FORMAT), right(cap::PNG_COMPRESSION));
+    for id in [cap::ENCODER, cap::RATE, cap::FRAME_RATE, cap::AUDIO_CODEC] {
+        assert_eq!(right(id), right(cap::CODEC), "{id}");
+    }
+}
+
+#[test]
 fn the_format_rate_and_audio_rows_swap_their_controls() {
     let mut sheet = built();
     let mut got = Settings::default();
