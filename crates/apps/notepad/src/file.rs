@@ -510,27 +510,28 @@ impl Notepad {
         let (name, binned) = (recovered_name(&file), recycled_name(&file));
         let recovery = self.recovery();
         let stuck = recovery.stuck();
-        let answer = recovery.send(move || {
-            reprisefs::recovery::recycle(&file, &binned)
-                .map_err(|e| tr!("recycle-failed", name = name, error = e.to_string()))
-        });
+        let answer = recovery.send(move || reprisefs::recovery::recycle(&file, &binned));
         match (!stuck).then(|| answer.wait(RECOVERY_WAIT)).flatten() {
-            Some(Err(text)) => self.fail(&text),
+            Some(Err(e)) => self.fail(&recycle_failed(&name, &e)),
             Some(Ok(())) => {}
-            None => self.recycling.push(answer),
+            None => self.recycling.push((name, answer)),
         }
     }
 
-    /// Tells each refusal of the Recycle Bin that came since; whether one did.
+    /// Tells each refusal of the Recycle Bin that came since, a recycle that panicked as one;
+    /// whether one did.
     pub(crate) fn take_recycled(&mut self) -> bool {
+        use std::sync::mpsc::TryRecvError;
         let mut refused = Vec::new();
-        self.recycling.retain(|a| match a.take() {
-            Some(Err(text)) => {
-                refused.push(text);
-                false
-            }
-            Some(Ok(())) => false,
-            None => true,
+        self.recycling.retain(|(name, a)| {
+            let error = match a.try_take() {
+                Ok(Ok(())) => return false,
+                Err(TryRecvError::Empty) => return true,
+                Ok(Err(e)) => e,
+                Err(TryRecvError::Disconnected) => std::io::ErrorKind::Interrupted.into(),
+            };
+            refused.push(recycle_failed(name, &error));
+            false
         });
         for text in &refused {
             self.fail(text);
@@ -750,6 +751,10 @@ fn recovered_name(file: &Path) -> String {
         None => line.to_string(),
     };
     tr!("recovered-untitled", line = line)
+}
+
+fn recycle_failed(name: &str, e: &std::io::Error) -> String {
+    tr!("recycle-failed", name = name, error = e.to_string())
 }
 
 /// Whether `file` is a recovery file directly in `dir`, and not a link; a file gone meanwhile

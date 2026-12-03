@@ -100,6 +100,28 @@ fn open_with_builds_on_the_last_lists_while_their_read_does_not_answer() {
     drop(next_held);
 }
 
+/// A read of the mime-apps lists that panicked is let go: the next ask reads them again.
+#[test]
+fn a_read_of_the_lists_that_panicked_lets_the_next_ask_read_again() {
+    use std::time::{Duration, Instant};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let panicked = repriseapp::listjob::Job::spawn(None, || -> reprisefs::props::Defaults {
+        panic!("a read that panics")
+    });
+    ex.defaults_read = Some(panicked);
+    let until = Instant::now() + Duration::from_secs(30);
+    while ex.defaults_read.is_some() {
+        assert!(
+            Instant::now() < until,
+            "the panicked read is still waited for"
+        );
+        ex.defaults(&ctx);
+        std::thread::yield_now();
+    }
+}
+
 /// A chooser opened from the keyboard shows its cues from the start; one opened with the pointer waits for a key.
 #[test]
 fn a_chooser_opened_by_key_shows_its_cues() {

@@ -5,7 +5,7 @@
 //! and return at once, so a dead mount costs one thread and one wait.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -112,8 +112,8 @@ impl Worker {
         self.state.done.load(Ordering::Acquire) < self.state.given_up.load(Ordering::Acquire)
     }
 
-    /// The thread's queue; None if no thread starts. A job that panics is counted as done and the
-    /// thread goes on.
+    /// The thread's queue; None if no thread starts. A job or wake that panics is counted as done
+    /// and the thread goes on.
     fn spawn(&self) -> Option<Sender<Job>> {
         let (tx, rx) = channel::<Job>();
         let (name, state) = (self.name, self.state.clone());
@@ -125,8 +125,10 @@ impl Worker {
                         log::warn!("a {name} job panicked; its answer is dropped");
                     }
                     state.done.fetch_add(1, Ordering::AcqRel);
-                    if let Some(wake) = &state.wake {
-                        wake();
+                    if let Some(wake) = &state.wake
+                        && std::panic::catch_unwind(std::panic::AssertUnwindSafe(wake)).is_err()
+                    {
+                        log::warn!("a {name} worker's wake panicked");
                     }
                 }
             });
@@ -157,6 +159,16 @@ impl<T> Answer<T> {
     /// The answer, if it has come.
     pub fn take(&self) -> Option<T> {
         self.rx.try_recv().ok()
+    }
+
+    /// [`Answer::take`] that tells a job that will never answer (it panicked) by `Disconnected`.
+    pub fn try_take(&self) -> Result<T, TryRecvError> {
+        self.rx.try_recv()
+    }
+
+    /// The answer, however long it takes; None if the job panicked.
+    pub fn recv(&self) -> Option<T> {
+        self.rx.recv().ok()
     }
 }
 
@@ -223,6 +235,30 @@ mod tests {
             std::thread::yield_now();
         }
         assert_eq!(w.ask(LONG, || 2), Some(2), "the next job runs");
+    }
+
+    #[test]
+    fn a_wake_that_panics_leaves_the_jobs_behind_it_running() {
+        let wakes = AtomicUsize::new(0);
+        let w = Worker::waking("test", move || {
+            if wakes.fetch_add(1, Ordering::AcqRel) == 0 {
+                panic!("a wake that panics");
+            }
+        });
+        let (go, gate) = channel::<()>();
+        let first = w.send(move || {
+            gate.recv().ok();
+        });
+        let second = w.send(|| 2);
+        assert_eq!(second.wait(Duration::from_millis(20)), None);
+        go.send(()).unwrap();
+        assert_eq!(first.wait(LONG), Some(()));
+        assert_eq!(second.wait(LONG), Some(2), "the job behind the wake ran");
+        let until = std::time::Instant::now() + LONG;
+        while w.stuck() {
+            assert!(std::time::Instant::now() < until, "the worker stayed stuck");
+            std::thread::yield_now();
+        }
     }
 
     #[test]

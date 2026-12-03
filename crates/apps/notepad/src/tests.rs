@@ -2758,6 +2758,28 @@ fn declining_a_recovered_document_on_a_home_that_does_not_answer_waits_for_nothi
     assert!(np.recycling.is_empty());
 }
 
+/// A recycle that panicked on the recovery worker is told as a refusal, and no longer waited for.
+#[test]
+fn a_recycle_that_panicked_is_told_as_a_refusal() {
+    use std::time::{Duration, Instant};
+    let mut np = Notepad::new(None);
+    let panicked = np
+        .recovery()
+        .send(|| -> std::io::Result<()> { panic!("a recycle that panics") });
+    np.recycling.push(("a.txt".into(), panicked));
+    let until = Instant::now() + Duration::from_secs(30);
+    while !np.take_recycled() {
+        assert!(
+            Instant::now() < until,
+            "the panicked recycle is still waited for"
+        );
+        std::thread::yield_now();
+    }
+    assert!(np.recycling.is_empty());
+    assert!((np.asks.iter()).any(|(b, ask)| matches!(ask, Ask::Error)
+        && b.fields.text.contains("could not go to the Recycle Bin")));
+}
+
 /// A Notepad whose recovery dir is in `tmp`.
 fn recovering(tmp: &Path) -> Notepad {
     let mut np = Notepad::new(None);
