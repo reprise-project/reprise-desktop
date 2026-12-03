@@ -88,6 +88,7 @@ mod loginlink;
 mod logonview;
 mod media;
 mod menuview;
+mod mimelists;
 mod miniview;
 mod mousebind;
 mod mousekeys;

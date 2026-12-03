@@ -192,7 +192,7 @@ impl State {
             MenuKind::Desktop { commands, target } => {
                 let target = target.clone();
                 let command = commands.get(row).cloned().flatten()?;
-                let apps = |s: &Self| {
+                let apps = |s: &mut Self| {
                     target
                         .as_ref()
                         .map(|t| s.open_with_apps(t))
@@ -212,7 +212,7 @@ impl State {
             } => {
                 let (path, facts) = (path.clone(), facts.clone());
                 let command = commands.get(row).cloned().flatten()?;
-                let apps = |s: &Self| s.open_with_apps_for(&path);
+                let apps = |s: &mut Self| s.open_with_apps_for(&path);
                 let (items, commands, waits) =
                     self.desktop_submenu(command, &output, facts.is_dir, apps)?;
                 let kind = MenuKind::File {
@@ -389,7 +389,7 @@ impl State {
         command: DesktopCommand,
         output: &Output,
         folder: bool,
-        open_with: impl FnOnce(&Self) -> Vec<(reprisefs::apps::DesktopId, String)>,
+        open_with: impl FnOnce(&mut Self) -> Vec<(reprisefs::apps::DesktopId, String)>,
     ) -> Option<(Vec<MenuItem>, Vec<Option<DesktopCommand>>, RowIcons)> {
         let px = self.context_icon_px(output);
         let mut waits = RowIcons::default();

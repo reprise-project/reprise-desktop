@@ -237,14 +237,17 @@ impl State {
         if !self.config.recent_files || paths.is_empty() {
             return;
         }
+        let lists = app.is_none().then(|| self.mime_lists.get());
         let opened: Vec<_> = paths
             .into_iter()
             .map(|path| {
                 let mime = (path.file_name())
                     .and_then(|n| self.with_mime(|db| db.mime_of_name(&n.to_string_lossy())));
                 let app = app.clone().or_else(|| {
-                    let m = mime.as_deref()?;
-                    reprisefs::props::default_app_entry(m, &self.app_index).cloned()
+                    let i = lists
+                        .as_ref()?
+                        .default_app(mime.as_deref()?, &self.app_index)?;
+                    Some(self.app_index[i].clone())
                 });
                 (path, app, mime)
             })

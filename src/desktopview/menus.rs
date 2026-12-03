@@ -577,32 +577,30 @@ impl State {
         }
     }
 
-    pub(crate) fn open_with_apps(&self, target: &IconId) -> Vec<(apps::DesktopId, String)> {
+    pub(crate) fn open_with_apps(&mut self, target: &IconId) -> Vec<(apps::DesktopId, String)> {
         let Some(view) = self.desktop.as_ref() else {
             return Vec::new();
         };
         match desktop::find(&view.entries, target) {
-            Some(i) => self.open_with_apps_for(&view.entries[i].path),
+            Some(i) => {
+                let path = view.entries[i].path.clone();
+                self.open_with_apps_for(&path)
+            }
             None => Vec::new(),
         }
     }
 
     /// The programs registered for the type of the file `path` (by its name, with no stat):
     /// desktop-file id and name.
-    pub(crate) fn open_with_apps_for(&self, path: &Path) -> Vec<(apps::DesktopId, String)> {
-        let empty;
-        let mime = match self.desktop.as_ref() {
-            Some(v) => &v.mime,
-            None => {
-                empty = apps::MimeDb::empty();
-                &empty
-            }
+    pub(crate) fn open_with_apps_for(&mut self, path: &Path) -> Vec<(apps::DesktopId, String)> {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let Some(mime) = self.with_mime(|db| db.mime_of_name(&name)) else {
+            return Vec::new();
         };
+        let lists = self.mime_lists.get();
         let index = &self.app_index;
-        (path.file_name())
-            .and_then(|n| mime.mime_of_name(&n.to_string_lossy()))
-            .map(|mime| apps::open_with(index, &mime))
-            .unwrap_or_default()
+        let default = lists.default_app(&mime, index);
+        apps::open_with_in(index, lists.tree(), &mime, default)
             .into_iter()
             .map(|i| (index[i].id.clone(), index[i].name.clone()))
             .collect()

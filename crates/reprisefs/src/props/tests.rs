@@ -345,6 +345,22 @@ fn a_chosen_default_is_only_one_a_default_applications_line_names() {
     );
 }
 
+#[test]
+fn a_list_on_a_broken_mount_fails_the_read_and_a_missing_one_is_skipped() {
+    let paths = [PathBuf::from("/user"), PathBuf::from("/system")];
+    let read = |user: i32| {
+        lists_unless_broken(&paths, move |p| match p.to_str() {
+            Some("/user") => Err(std::io::Error::from_raw_os_error(user)),
+            _ => Ok("system".to_string()),
+        })
+    };
+    assert_eq!(read(libc::ENOENT), Some(vec!["system".to_string()]));
+    assert_eq!(read(libc::EACCES), Some(vec!["system".to_string()]));
+    for broken in [libc::ENOTCONN, libc::EIO, libc::ESTALE, libc::ETIMEDOUT] {
+        assert_eq!(read(broken), None, "errno {broken} fails the read");
+    }
+}
+
 const DOCX: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 #[test]

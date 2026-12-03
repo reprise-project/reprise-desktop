@@ -2797,3 +2797,53 @@ fn a_found_files_row_opens_the_file_menu() {
     assert_eq!(menu_path, &path);
     assert!(commands.contains(&Some(crate::desktopview::DesktopCommand::OpenFileLocation)));
 }
+
+/// Add to Desktop looks the program's file up off the loop: with the user's applications folder
+/// on a mount that stopped answering the click returns at once, and once the folder answers the
+/// program's launcher lands on the desktop.
+#[test]
+fn add_to_desktop_never_waits_on_a_stopped_applications_folder() {
+    if !crate::harness::in_child_with_mounts(
+        "startpanelview::tests::add_to_desktop_never_waits_on_a_stopped_applications_folder",
+    ) {
+        return;
+    }
+    let apps = reprisefs::apps::user_applications_dir().expect("a data home");
+    std::fs::create_dir_all(&apps).expect("mkdir");
+    let text = "[Desktop Entry]\nType=Application\nName=Writer\nExec=x %f\n";
+    std::fs::write(apps.join("writer.desktop"), text).expect("write");
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("a test home"));
+    let desk = home.join("Desktop");
+    std::fs::create_dir_all(&desk).expect("mkdir");
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    crate::fsjobs::setup(&mut h.state);
+    crate::desktopview::create(&mut h.state, desk.clone(), Default::default(), None);
+    let id = "writer.desktop".parse().expect("an id");
+    h.state.app_index = vec![reprisefs::apps::parse_desktop(text, &id).expect("Writer")];
+    let add = || crate::startmenu::StartRow::AddToDesktop("writer.desktop".into());
+
+    let Some(stopped) = crate::harness::StoppedMount::over(&apps) else {
+        eprintln!("skipped: no FUSE mount here");
+        return;
+    };
+    h.state.start_row(add());
+    drop(stopped);
+
+    h.state.start_row(add());
+    let landed = || {
+        std::fs::read_dir(&desk)
+            .expect("the desktop")
+            .flatten()
+            .any(|e| e.path().extension().is_some_and(|x| x == "desktop"))
+    };
+    let until = std::time::Instant::now() + crate::harness::HANG / 2;
+    while !landed() {
+        assert!(
+            std::time::Instant::now() < until,
+            "the launcher never landed"
+        );
+        h.dispatch();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}

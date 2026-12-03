@@ -1092,6 +1092,7 @@ pub struct Defaults {
 }
 
 impl Defaults {
+    /// The lists and tree; a list that cannot be read counts as none.
     pub fn read() -> Defaults {
         let lists = (mimeapps_paths().iter())
             .filter_map(|p| std::fs::read_to_string(p).ok())
@@ -1100,6 +1101,16 @@ impl Defaults {
             lists,
             tree: MimeTree::load(),
         }
+    }
+
+    /// [`Defaults::read`], or None when a list lies on a broken mount, for a host to keep its last
+    /// read in place of one missing the user's choices.
+    pub fn try_read() -> Option<Defaults> {
+        let lists = lists_unless_broken(&mimeapps_paths(), |p| std::fs::read_to_string(p))?;
+        Some(Defaults {
+            lists,
+            tree: MimeTree::load(),
+        })
     }
 
     /// [`default_app`] in these lists and tree.
@@ -1128,6 +1139,31 @@ pub fn mimeapps_paths() -> Vec<PathBuf> {
     dirs.iter()
         .flat_map(|d| names.iter().map(move |n| d.join(n)))
         .collect()
+}
+
+/// The text of each of `paths` that `read` reads, or None when one fails as a broken network mount
+/// does (`ENOTCONN`, `EIO`, `ESTALE`, `ETIMEDOUT`). Any other error counts as no list there.
+fn lists_unless_broken(
+    paths: &[PathBuf],
+    read: impl Fn(&Path) -> std::io::Result<String>,
+) -> Option<Vec<String>> {
+    let mut lists = Vec::new();
+    for p in paths {
+        match read(p) {
+            Ok(text) => lists.push(text),
+            Err(e)
+                if matches!(
+                    e.raw_os_error(),
+                    Some(libc::ENOTCONN | libc::EIO | libc::ESTALE | libc::ETIMEDOUT)
+                ) =>
+            {
+                log::warn!("mime-apps list {}: {e}", p.display());
+                return None;
+            }
+            Err(_) => {}
+        }
+    }
+    Some(lists)
 }
 
 /// The list the user's own choices go in; no other list is ever written.

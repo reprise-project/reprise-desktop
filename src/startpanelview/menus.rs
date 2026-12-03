@@ -7,7 +7,7 @@ use reprisekit::taskbar::Edge;
 
 use crate::compositor::State;
 use crate::config::{Action, PowerAction};
-use crate::dragview::DropOp;
+use crate::dragview::{DragSource, DropOp};
 use crate::lockview::Origin;
 use crate::menuview::{MenuKind, RECENT_LEAST, Skin};
 use crate::raster::Rect;
@@ -450,17 +450,16 @@ impl State {
                 let Some(e) = entry(self, a) else {
                     return;
                 };
-                let (Some(file), Some(dir)) = (
-                    reprisefs::apps::find_file(&e.id),
-                    crate::desktop::desktop_dir(),
-                ) else {
+                let Some(view) = self.desktop.as_ref() else {
                     return;
                 };
-                let taken = (self.desktop.as_ref())
-                    .map(|d| d.entries.iter().map(|e| e.name.clone()).collect())
-                    .unwrap_or_default();
-                let app = crate::dragview::DragSource::App { entry: e, file };
-                self.write_launchers(dir, DropOp::Copy, vec![(app, None, None)], taken);
+                let dir = view.dir.clone();
+                let taken = view.entries.iter().map(|e| e.name.clone()).collect();
+                let app = move || {
+                    let file = reprisefs::apps::find_file(&e.id)?;
+                    Some(vec![(DragSource::App { entry: e, file }, None, None)])
+                };
+                self.write_launchers(dir, DropOp::Copy, app, taken);
             }
             StartRow::Properties(a) => {
                 let Some(e) = entry(self, a) else {

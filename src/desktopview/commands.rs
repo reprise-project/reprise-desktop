@@ -347,8 +347,8 @@ impl State {
     /// set, the Open With chooser.
     pub(crate) fn open_image_in_program(&mut self, path: &Path) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let app = (self.with_mime(|db| db.mime_of_name(&name)))
-            .and_then(|m| reprisefs::props::default_app_entry(&m, &self.app_index).cloned());
+        let app =
+            (self.with_mime(|db| db.mime_of_name(&name))).and_then(|m| self.default_program(&m));
         match app {
             Some(app) => {
                 let how = Confirm::on_open(self.config.confirm_scripts);
@@ -668,7 +668,7 @@ impl State {
     /// default, without one Open With asking for a program; a file with no editor is left out.
     pub(crate) fn print_or_edit(&mut self, paths: Vec<PathBuf>, print: bool) {
         use reprisefs::props::{Editor, Opening};
-        let editor = reprisefs::props::default_app_entry("text/plain", &self.app_index).cloned();
+        let mut text_editor = None;
         for path in paths {
             let open = if print {
                 Opening {
@@ -689,7 +689,8 @@ impl State {
                     Some(Editor::Text) => {}
                     None => continue,
                 }
-                let Some(editor) = &editor else {
+                let editor = text_editor.get_or_insert_with(|| self.default_program("text/plain"));
+                let Some(editor) = editor else {
                     self.choose_program(&path);
                     continue;
                 };

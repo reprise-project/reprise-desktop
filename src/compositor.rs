@@ -373,6 +373,7 @@ pub struct State {
     /// Reloads `icons` when a directory of its theme changes (`iconwatch`).
     pub icon_watch: crate::iconwatch::IconWatch,
     pub app_index: Vec<reprisefs::apps::AppEntry>,
+    pub mime_lists: crate::mimelists::MimeLists,
     /// What each program's menu offers for Uninstall, by id, read with `app_index`.
     pub app_uninstall:
         std::collections::HashMap<reprisefs::apps::DesktopId, crate::startmenu::Uninstall>,
@@ -865,6 +866,7 @@ impl State {
             fading_bars: Vec::new(),
             icons,
             app_index,
+            mime_lists: Default::default(),
             app_uninstall,
             search_providers,
             launches: crate::launches::Launches::from_saved(
