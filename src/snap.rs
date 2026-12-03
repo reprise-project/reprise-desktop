@@ -589,6 +589,13 @@ pub fn zone_of(zones: &[Rect], frame: Rect) -> Option<usize> {
     (overlap > 0 && overlap * 2 >= area(frame)).then_some(best)
 }
 
+/// Whether one of the snapped windows' `frames` lies on a quarter or more of `zone`: snap
+/// assist offers only a zone none does, so a frame a few px past its own zone takes no other.
+pub fn zone_taken(zone: Rect, frames: &[Rect]) -> bool {
+    let area = |r: Rect| i64::from(r.width) * i64::from(r.height);
+    (frames.iter()).any(|f| area(zone) > 0 && area(zone.intersect(f)) * 4 >= area(zone))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyStep {
     Zone(usize),
@@ -1571,6 +1578,49 @@ mod tests {
         );
         let straddle = Rect::new(z[1].x, z[1].bottom() - 450, z[1].width, 1200);
         assert_eq!(zone_of(&z, straddle), None, "under half in each zone");
+    }
+
+    #[test]
+    fn a_zone_is_taken_by_a_snapped_window_on_a_quarter_of_it_or_more() {
+        let q = quarters().zones(WORK);
+        let h = zl("1|1").zones(WORK);
+        let free = |frames: &[Rect]| -> Vec<usize> {
+            (0..q.len())
+                .filter(|&i| !zone_taken(q[i], frames))
+                .collect()
+        };
+        assert_eq!(
+            free(&[q[0], h[1]]),
+            vec![1],
+            "a quarter and a half leave the other quarter"
+        );
+        assert_eq!(free(&[h[0], q[2]]), vec![3], "mirrored");
+        assert_eq!(
+            free(&[q[0], q[1], h[1]]),
+            Vec::<usize>::new(),
+            "two quarters and a half"
+        );
+        assert_eq!(
+            free(&[q[0], q[1], q[2], q[3]]),
+            Vec::<usize>::new(),
+            "all four quarters"
+        );
+        let over = Rect::new(h[0].x, h[0].y, h[0].width + 6, h[0].height);
+        assert_eq!(
+            free(&[over]),
+            vec![2, 3],
+            "a few px past its half takes no right quarter"
+        );
+        assert!(
+            zone_taken(h[1], &[q[2]]),
+            "a quarter lies on half of a half"
+        );
+        let thirds = zl("1|1|1").zones(WORK);
+        assert!(
+            zone_taken(thirds[1], &[h[1]]),
+            "a half on half of the middle third"
+        );
+        assert!(!zone_taken(h[1], &[]), "no window");
     }
 
     #[test]

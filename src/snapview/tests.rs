@@ -2369,3 +2369,73 @@ fn a_drag_whose_output_scales_mid_drag_snaps_on_its_side_edge() {
         assert!(scaled_mid_drag(look, side), "{look}");
     }
 }
+
+#[test]
+fn snap_assist_offers_only_the_quarters_no_snapped_window_lies_on() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "test.a", 300, 200).id;
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    let b = h.map_toplevel(&mut c, "test.b", 300, 200).id;
+    super_arrow(&mut h, &mut c, KEY_RIGHT);
+    let d = h.map_toplevel(&mut c, "test.d", 300, 200).id;
+    h.state.move_to(d, 300, 300);
+    let e = h.map_toplevel(&mut c, "test.e", 300, 200).id;
+    h.state.move_to(e, 600, 600);
+    assert!(!h.state.snap_assist_open(), "the halves leave no zone free");
+
+    caption_drag(&mut h, &mut c, a, &[(300.0, 300.0), (2.0, 2.0)]);
+    assert_eq!(
+        h.state.win(a).expect("window").frame_rect().width,
+        512,
+        "a takes the top-left quarter"
+    );
+    assert_eq!(
+        h.state.assist_zones(),
+        Some(vec![1]),
+        "only the bottom-left quarter, b still fills the right half"
+    );
+    h.state.close_overview();
+
+    h.state.focus_window(d);
+    caption_drag(&mut h, &mut c, d, &[(300.0, 300.0), (2.0, 766.0)]);
+    assert_eq!(
+        h.state.wm.snap.group_of(d),
+        h.state.wm.snap.group_of(a),
+        "d fills the bottom-left quarter beside a"
+    );
+    assert_eq!(
+        h.state.assist_zones(),
+        None,
+        "two quarters and a half: no snap assist"
+    );
+
+    caption_drag(&mut h, &mut c, b, &[(700.0, 300.0), (1022.0, 2.0)]);
+    assert_eq!(
+        h.state.assist_zones(),
+        Some(vec![3]),
+        "b leaves the right half for the top-right quarter: the bottom-right one is free"
+    );
+}
+
+#[test]
+fn snap_assist_offers_only_the_right_quarter_left_free_by_a_left_half() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "test.a", 300, 200).id;
+    super_arrow(&mut h, &mut c, KEY_RIGHT);
+    h.map_toplevel(&mut c, "test.b", 300, 200);
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    let d = h.map_toplevel(&mut c, "test.d", 300, 200).id;
+    h.state.move_to(d, 300, 300);
+    caption_drag(&mut h, &mut c, a, &[(700.0, 300.0), (1022.0, 2.0)]);
+    assert_eq!(
+        h.state.assist_zones(),
+        Some(vec![3]),
+        "only the bottom-right quarter, b still fills the left half"
+    );
+}

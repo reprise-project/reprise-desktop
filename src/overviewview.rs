@@ -259,6 +259,14 @@ impl State {
             .is_some_and(|v| v.assist.is_some())
     }
 
+    /// The zones snap assist offers, or None while it is closed.
+    #[cfg(test)]
+    pub(crate) fn assist_zones(&self) -> Option<Vec<usize>> {
+        let v = self.overview.view.as_ref()?;
+        let (_, zones) = v.assist.as_ref()?;
+        Some(zones.iter().map(|z| z.0).collect())
+    }
+
     /// Snap assist after `snapped` filled a zone from the snap layout
     /// picker: offers the desktop's other snappable windows outside
     /// `snapped`'s group for the first of `zones`.

@@ -762,13 +762,24 @@ impl State {
         self.open_snap_assist(w, free);
     }
 
+    /// The zones of `w`'s group that snap assist offers: held by no member on screen, and with
+    /// no other snapped window on screen lying on them ([`crate::snap::zone_taken`]).
     fn free_zones(&self, w: WindowId, zones: &[Rect]) -> Vec<(usize, Rect)> {
         let live = self.snap_live();
         let free = self
             .wm
             .snap
             .free_zones(w, zones.len(), |m| live.contains(&m));
-        free.into_iter().map(|i| (i, zones[i])).collect()
+        // The group's own members count by zone: a frame just snapped may not have its size yet.
+        let snapped: Vec<Rect> = (self.windows.iter())
+            .filter(|x| x.snapped.is_some() && !x.maximized && !x.fullscreen)
+            .filter(|x| live.contains(&x.id) && !self.wm.snap.shares_group(w, x.id))
+            .map(|x| x.frame_rect())
+            .collect();
+        (free.into_iter())
+            .filter(|&i| !crate::snap::zone_taken(zones[i], &snapped))
+            .map(|i| (i, zones[i]))
+            .collect()
     }
 
     pub(crate) fn snap_live(&self) -> Vec<WindowId> {
