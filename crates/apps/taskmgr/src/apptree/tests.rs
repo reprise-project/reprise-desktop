@@ -144,9 +144,9 @@ fn rows_start_closed_and_an_open_branch_shows_its_children_sorted_under_it() {
     let procs = procs();
     let windows = [window(1, "reprise.notepad", 30), window(2, "foot", 40)];
     let f = forest_of(&procs, Some(&windows));
-    let (lines, others) = lines(&f, &procs, &HashSet::new(), (Col::Name, true));
+    let (lines, at) = lines(&f, &procs, &HashSet::new(), (Col::Name, true));
     assert_eq!(
-        shown(&lines[..others]),
+        shown(&lines[..at.others]),
         ["foot", "reprise.notepad"],
         "programs by name, closed"
     );
@@ -156,7 +156,7 @@ fn rows_start_closed_and_an_open_branch_shows_its_children_sorted_under_it() {
         NodeKey::Process(30, 130),
         NodeKey::Process(12, 112),
     ]);
-    let (lines, others) = super::lines(&f, &procs, &open, (Col::Cpu, false));
+    let (lines, at) = super::lines(&f, &procs, &open, (Col::Cpu, false));
     assert_eq!(
         shown(&lines),
         [
@@ -172,7 +172,13 @@ fn rows_start_closed_and_an_open_branch_shows_its_children_sorted_under_it() {
         ],
         "the busiest first at each level, children kept under their parents"
     );
-    assert_eq!(others, 4);
+    assert_eq!(
+        at,
+        Sections {
+            background: 4,
+            others: 4
+        }
+    );
     assert_eq!(lines[0].sums.cpu, 6.0, "a program sums its processes");
     assert_eq!(lines[0].cell(Col::Pid), "");
     assert_eq!(lines[1].cell(Col::Pid), "30");
@@ -237,4 +243,110 @@ fn a_process_seen_in_two_scopes_counts_once_and_an_empty_program_blanks_its_figu
     for col in [Col::Swap, Col::Disk, Col::Gpu, Col::GpuMemory] {
         assert_eq!(gone.cell(col), "", "{col:?} of a program without processes");
     }
+}
+
+#[test]
+fn a_scope_showing_no_window_is_listed_under_background_and_not_counted_as_a_program() {
+    let mut procs = procs();
+    procs.push(p(50, 10, "reprise-sound", UID, 0.0));
+    procs.push(p(60, 10, "limine-snapper-notify", UID, 0.0));
+    let scopes = [
+        scope("app-reprise-notepad-1.scope", "reprise.notepad", &[30, 31]),
+        scope(
+            "app-reprise-reprise\\x2dsound-1.scope",
+            "reprise-sound",
+            &[50],
+        ),
+        scope("app-reprise-limine-1.scope", "limine-snapper-notify", &[60]),
+    ];
+    let windows = [window(1, "reprise.notepad", 30), window(2, "foot", 40)];
+    let sandboxed = HashSet::new();
+    let session = |windows| Session {
+        procs: &procs,
+        uid: UID,
+        scopes: &scopes,
+        windows,
+        sandboxed: &sandboxed,
+        entries: &[],
+        hung: &[],
+    };
+    let f = build(&session(Some(&windows)));
+    let (lines, at) = lines(&f, &procs, &HashSet::new(), (Col::Name, true));
+    assert_eq!(
+        shown(&lines[..at.others]),
+        [
+            "foot",
+            "reprise.notepad",
+            "limine-snapper-notify",
+            "reprise-sound"
+        ],
+        "the programs showing a window, then the background ones"
+    );
+    assert_eq!(at.background, 2);
+    assert_eq!(programs(&f), 2, "only programs showing a window count");
+    assert_eq!(
+        count(&f),
+        11,
+        "a background program's processes still count"
+    );
+    let by_app = |app: &str| {
+        (f.programs.iter())
+            .find(|p| p.app.as_ref().is_some_and(|a| a.as_str() == app))
+            .unwrap()
+    };
+    let (sound, limine) = (by_app("reprise-sound"), by_app("limine-snapper-notify"));
+    assert!(sound.background && sound.helper && !sound.may_end_task());
+    assert!(limine.background && !limine.helper && limine.may_end_task());
+    assert!(!by_app("reprise.notepad").background);
+
+    let f = build(&session(None));
+    assert!(
+        f.programs.iter().all(|p| !p.background),
+        "without the compositor's windows every scope is a program"
+    );
+    assert_eq!(programs(&f), 3);
+    let ends: Vec<bool> = f.programs.iter().map(Program::may_end_task).collect();
+    assert_eq!(
+        ends,
+        [true, false, true],
+        "a helper is known by its app id alone, so End Task stays greyed for it"
+    );
+}
+
+#[test]
+fn a_helper_with_a_window_is_a_program_that_end_task_may_close() {
+    let mut procs = procs();
+    procs.push(p(50, 10, "reprise-sound", UID, 0.0));
+    let scopes = [scope(
+        "app-reprise-reprise\\x2dsound-1.scope",
+        "reprise-sound",
+        &[50],
+    )];
+    let windows = [window(1, "reprise.sound", 50)];
+    let f = build(&Session {
+        procs: &procs,
+        uid: UID,
+        scopes: &scopes,
+        windows: Some(&windows),
+        sandboxed: &HashSet::new(),
+        entries: &[],
+        hung: &[],
+    });
+    let sound = &f.programs[0];
+    assert!(!sound.background && sound.helper && sound.may_end_task());
+}
+
+/// Every entry Reprise starts at login is a helper, but for those that open a window of their own.
+#[test]
+fn the_helpers_are_the_login_entries_without_a_window_of_their_own() {
+    const OPEN_WINDOWS: [&str; 2] = ["reprise-notes", "reprise-welcome"];
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../data/autostart");
+    let mut ids: Vec<String> = (std::fs::read_dir(dir).unwrap())
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter_map(|n| reprisefs::apps::DesktopId::from_file_name(&n))
+        .map(|d| d.stem().to_string())
+        .filter(|id| !OPEN_WINDOWS.contains(&id.as_str()))
+        .collect();
+    ids.sort();
+    assert_eq!(ids, HELPERS);
 }

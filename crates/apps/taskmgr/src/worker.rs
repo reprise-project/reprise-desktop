@@ -113,8 +113,8 @@ fn in_order(act: impl FnOnce() + Send + 'static) {
 }
 
 /// End Task off the event loop, in order with the other window acts: [`end_gently`] with the
-/// windows of `pids`, the processes of scope `unit`.
-pub fn end_task(unit: String, pids: Vec<i32>) {
+/// windows of `pids`, the processes of scope `unit`, which only a `signal` lets it SIGTERM.
+pub fn end_task(unit: String, pids: Vec<i32>, signal: bool) {
     in_order(move || {
         let close = || {
             reprisebus::tray::close_windows(&pids).unwrap_or_else(|e| {
@@ -123,6 +123,10 @@ pub fn end_task(unit: String, pids: Vec<i32>) {
             })
         };
         let term = || {
+            if !signal {
+                log::info!("End Task {unit}: a helper showing no window is left running");
+                return;
+            }
             if let Err(e) = signal_scope(&unit, libc::SIGTERM) {
                 log::debug!("End Task {unit}: {e}");
             }

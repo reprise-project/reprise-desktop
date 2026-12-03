@@ -14,6 +14,7 @@ column-status = Status
 task-untitled = Untitled window
 program-not-responding = { $name } (Not Responding)
 section-applications = Applications
+section-background = Background
 section-processes = Processes
 apps-summary = { $programs ->
         [one] { $programs } program

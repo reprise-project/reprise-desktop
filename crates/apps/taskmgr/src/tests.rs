@@ -1397,12 +1397,13 @@ fn applications_lists_a_window_whose_client_runs_in_no_app_scope() {
         [
             "Ark",
             "calc",
-            "mystery",
-            "Notepad",
             "reprise.calc",
-            "Untitled window"
+            "Untitled window",
+            "mystery",
+            "Notepad"
         ],
-        "by app id, else by its process's name, else as untitled; a box has no row"
+        "by app id, else by its process's name, else as untitled; a box has no row; the scopes \
+         showing no window last"
     );
     assert_eq!(
         program(&t, "reprise.calc").procs.len(),
@@ -2114,11 +2115,11 @@ fn a_window_is_its_program_by_pid_and_a_sandboxed_one_by_app_id() {
 }
 
 thread_local! {
-    static ENDED: std::cell::RefCell<Vec<(String, Vec<i32>)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static ENDED: std::cell::RefCell<Vec<(String, Vec<i32>, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-fn record_end(unit: String, pids: Vec<i32>) {
-    ENDED.with_borrow_mut(|e| e.push((unit, pids)));
+fn record_end(unit: String, pids: Vec<i32>, signal: bool) {
+    ENDED.with_borrow_mut(|e| e.push((unit, pids, signal)));
 }
 
 #[test]
@@ -2135,7 +2136,7 @@ fn end_task_on_a_program_that_answers_closes_its_windows_and_waits_for_it() {
         .clone();
     assert_eq!(
         ENDED.take(),
-        [(unit.clone(), pids)],
+        [(unit.clone(), pids, true)],
         "the program's processes are asked to close their windows"
     );
     assert!(t.asks.is_empty(), "End Now waits");
@@ -3606,6 +3607,76 @@ fn an_application_menu_offers_what_its_row_supports() {
             Some(Act::GoToProcess)
         ],
         "a program showing no window has nothing to minimize or maximize"
+    );
+}
+
+/// Notepad shows a window; Ark, mystery and the sound applet show none.
+fn with_background() -> Snapshot {
+    let mut s = snapshot();
+    s.procs.push(proc(60, "reprise-sound", UID, 0.0, 4_096));
+    s.scopes.push(Scope {
+        unit: "app-reprise-reprise\\x2dsound-4ax1x0.scope".into(),
+        app: AppId::from_static("reprise-sound"),
+        pids: vec![60],
+    });
+    s.windows = Some(vec![window("reprise.notepad", 40)]);
+    s
+}
+
+#[test]
+fn background_programs_are_listed_apart_and_end_task_greys_for_reprises_helpers() {
+    let mut ctx = ctx();
+    let mut t = mgr();
+    t.end_task = record_end;
+    t.take(with_background(), &mut ctx);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    let groups: Vec<(&str, usize)> = (t.apps.view.groups.iter())
+        .map(|g| (g.title.as_str(), g.first))
+        .collect();
+    assert_eq!(groups, [("Applications", 0), ("Background", 1)]);
+    assert_eq!(
+        app_names(&t),
+        ["Notepad", "Ark", "mystery", "reprise-sound"]
+    );
+    assert_eq!(t.summary(), "1 program and 4 processes running");
+
+    select_app(&mut t, &mut ctx, "reprise-sound");
+    pages::follow_form(&mut t, &ctx);
+    assert!(
+        !enabled(&t, pages::END_TASK),
+        "the sound applet is Reprise's own"
+    );
+    t.event(MAIN, key(keysym::DELETE), &mut ctx);
+    assert!(ENDED.take().is_empty() && t.ending.is_empty());
+    t.event(MAIN, key(keysym::MENU), &mut ctx);
+    assert_eq!(app_live_rows(&t)[3], None, "End Task greys in the menu too");
+    t.popup = None;
+
+    select_app(&mut t, &mut ctx, "Ark");
+    pages::follow_form(&mut t, &ctx);
+    assert!(
+        enabled(&t, pages::END_TASK),
+        "another background program may end"
+    );
+}
+
+#[test]
+fn end_task_on_a_helper_showing_a_window_closes_it_and_never_signals_the_helper() {
+    let mut ctx = ctx();
+    let mut t = mgr();
+    t.end_task = record_end;
+    let mut s = with_background();
+    (s.windows.as_mut().unwrap()).push(window("reprise.sound", 60));
+    t.take(s, &mut ctx);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    select_app(&mut t, &mut ctx, "reprise-sound");
+    pages::follow_form(&mut t, &ctx);
+    assert!(enabled(&t, pages::END_TASK));
+    t.event(MAIN, key(keysym::DELETE), &mut ctx);
+    let ended = ENDED.take();
+    assert!(
+        matches!(&ended[..], [(_, pids, false)] if *pids == [60]),
+        "its window is asked to close, and the scope is not signalled once none shows: {ended:?}"
     );
 }
 
