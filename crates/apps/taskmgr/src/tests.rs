@@ -3628,14 +3628,8 @@ fn an_application_menu_offers_what_its_row_supports() {
     assert!(t.popup.is_some(), "the menu key opens it");
     assert_eq!(
         app_live_rows(&t),
-        [
-            Some(Act::SwitchTo),
-            None,
-            None,
-            Some(Act::EndTask),
-            Some(Act::GoToProcess)
-        ],
-        "a program showing no window has nothing to minimize or maximize"
+        [None, None, None, Some(Act::EndTask), Some(Act::GoToProcess)],
+        "a program showing no window has nothing to switch to, minimize or maximize"
     );
 }
 
@@ -3677,7 +3671,16 @@ fn background_programs_are_listed_apart_and_end_task_greys_for_reprises_helpers(
     );
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     assert!(ENDED.take().is_empty() && t.ending.is_empty());
+    assert!(
+        !enabled(&t, pages::SWITCH_TO),
+        "the sound applet shows no window"
+    );
     t.event(MAIN, key(keysym::MENU), &mut ctx);
+    assert_eq!(
+        app_live_rows(&t)[0],
+        None,
+        "Switch To greys in the menu too"
+    );
     assert_eq!(app_live_rows(&t)[3], None, "End Task greys in the menu too");
     t.popup = None;
 

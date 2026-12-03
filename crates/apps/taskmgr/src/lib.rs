@@ -654,8 +654,8 @@ impl TaskMgr {
         Some(rows)
     }
 
-    /// The selected Applications row's menu: a process's, or for a program, Minimize and
-    /// Maximize grey when it shows no window, End Task for a helper, Go To Process when its
+    /// The selected Applications row's menu: a process's, or for a program, Switch To, Minimize
+    /// and Maximize grey when it shows no window, End Task for a helper, Go To Process when its
     /// process is not listed.
     fn app_menu(&self) -> Option<Vec<(MenuItem, Option<Act>)>> {
         let Some(r) = self.selected_app() else {
@@ -665,7 +665,7 @@ impl TaskMgr {
         let row = |label: String, live: bool, act: Act| {
             (MenuItem::item(&label).enabled(live), live.then_some(act))
         };
-        let (switch, act) = row(tr!("switch-to"), window || r.app.is_some(), Act::SwitchTo);
+        let (switch, act) = row(tr!("switch-to"), r.may_switch_to(), Act::SwitchTo);
         Some(vec![
             (switch.bold(true), act),
             row(tr!("menu-minimize"), window, Act::Minimize),
@@ -1575,7 +1575,7 @@ impl TaskMgr {
     /// A double click or Enter on Applications row `row`: Switch To on a program showing a
     /// window, else the row's branch opens or closes.
     fn activate(&mut self, row: usize, ctx: &mut Ctx) -> Reply {
-        if self.selected_app().is_some_and(|p| !p.windows.is_empty()) {
+        if self.selected_app().is_some_and(Program::may_switch_to) {
             return self.switch_to();
         }
         if self.lines.get(row).is_some_and(|l| l.open.is_some()) {
