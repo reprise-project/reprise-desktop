@@ -792,22 +792,15 @@ pub fn kind_text_in(db: &MimeDb, path: &Path, is_dir: bool, mime: Option<&str>) 
         .unwrap_or_else(|| props::generic_type_name(path))
 }
 
-/// The Date Modified text: the LC_TIME locale's [short date](locale::short_date), then
-/// "H:MM AM/PM" or "H:MM".
+/// The Date Modified text: the LC_TIME locale's [short date](locale::short_date), then the
+/// [clock](locale::clock_text).
 pub fn date_text(secs: i64, is_12h: bool) -> String {
     let tm = locale::localtime(secs);
-    let date = locale::short_date(&tm);
-    if is_12h {
-        let (h12, ampm) = match tm.tm_hour {
-            0 => (12, "AM"),
-            1..=11 => (tm.tm_hour, "AM"),
-            12 => (12, "PM"),
-            h => (h - 12, "PM"),
-        };
-        format!("{date} {h12}:{:02} {ampm}", tm.tm_min)
-    } else {
-        format!("{date} {}:{:02}", tm.tm_hour, tm.tm_min)
-    }
+    format!(
+        "{} {}",
+        locale::short_date(&tm),
+        locale::clock_text(&tm, is_12h)
+    )
 }
 
 #[cfg(test)]
@@ -1565,6 +1558,10 @@ mod tests {
         let date = crate::locale::short_date(&crate::locale::localtime(secs));
         assert_eq!(date_text(secs, true), format!("{date} 8:25 PM"));
         assert_eq!(date_text(secs, false), format!("{date} 20:25"));
+        let early = crate::locale::mktime(2026, 12, 1, 1, 59, 0);
+        let date = crate::locale::short_date(&crate::locale::localtime(early));
+        assert_eq!(date_text(early, true), format!("{date} 1:59 AM"));
+        assert_eq!(date_text(early, false), format!("{date} 01:59"));
     }
 
     #[test]
