@@ -55,6 +55,11 @@ pub struct Program {
 }
 
 impl Program {
+    /// Whether Switch To is offered: it shows a window to raise.
+    pub fn may_switch_to(&self) -> bool {
+        !self.windows.is_empty()
+    }
+
     /// Whether End Task is offered: it shows a window, or it is an app scope and no helper.
     pub fn may_end_task(&self) -> bool {
         !self.windows.is_empty() || (self.unit.is_some() && !self.helper)
