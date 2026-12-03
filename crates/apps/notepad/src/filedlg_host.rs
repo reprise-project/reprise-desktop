@@ -46,16 +46,14 @@ impl Notepad {
     /// Where a fresh dialog starts: the current document's folder, or for a copy out of a
     /// compressed folder the folder holding the archive. None for an Untitled one (or a copy
     /// that does not say), which opens where Notepad's last dialog was confirmed, else in
-    /// `default_dir()`.
+    /// `default_dir()`, as one whose folder is gone does.
     pub(crate) fn start_dir(&self) -> Option<PathBuf> {
         (self.path.as_deref()).and_then(reprisefs::archivecopy::dialog_folder)
     }
 
     fn open_at_start(&mut self, fields: Fields) -> FileDlg {
-        match self.start_dir() {
-            Some(dir) => self.host.open(&dir, fields, self.forms.text),
-            None => self.host.open_last(default_dir, fields, self.forms.text),
-        }
+        let start = self.start_dir();
+        (self.host).open_at(start.as_deref(), default_dir, fields, self.forms.text)
     }
 
     /// Declares the Open dialog open, on `start_dir()`, its Encoding on Auto-Detect. The listing

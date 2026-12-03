@@ -242,6 +242,72 @@ fn a_start_folder_the_caller_names_wins_over_the_last_one() {
     );
 }
 
+#[test]
+fn a_document_folder_since_removed_opens_where_a_fresh_dialog_does() {
+    let t = tempfile::tempdir().unwrap();
+    let file = t.path().join("filedialog.toml");
+    let (doc, last, own) = (
+        t.path().join("doc"),
+        t.path().join("last"),
+        t.path().join("own"),
+    );
+    for d in [&doc, &last, &own] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let u = Theme::default().text;
+    let mut h = host_of(&file, "test.app");
+    h.open_at(Some(&doc), at(&own), open_fields(), u);
+    assert_eq!(shown(&h), doc);
+    std::fs::remove_dir(&doc).unwrap();
+    h.open_at(Some(&doc), at(&own), open_fields(), u);
+    assert_eq!(
+        shown(&h),
+        own,
+        "no last folder: the fallback, not the folder above"
+    );
+    h.keep_folder(&last);
+    h.open_at(Some(&doc), at(&own), open_fields(), u);
+    assert_eq!(shown(&h), last);
+}
+
+/// A document's folder whose check does not answer opens on it, and its first listing goes on
+/// without waiting for a read that hangs as the check did.
+#[test]
+fn a_document_folder_that_does_not_answer_lists_without_waiting_again() {
+    use std::time::{Duration, Instant};
+    let t = tempfile::tempdir().unwrap();
+    let file = t.path().join("filedialog.toml");
+    let doc = t.path().join("doc");
+    std::fs::create_dir_all(&doc).unwrap();
+    let u = Theme::default().text;
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut h = host_of(&file, "test.app");
+    let (_hold_check, check_gate) = std::sync::mpsc::channel::<()>();
+    let check = Job::spawn(None, move || check_gate.recv().is_ok());
+    let wait = Duration::from_millis(20);
+    let mut dlg = h.open_checked(&doc, check, wait, at(t.path()), open_fields(), u);
+    assert_eq!(shown(&h), doc);
+
+    let id = h.folder.expect("a folder");
+    let (_hold_read, read_gate) = std::sync::mpsc::channel::<()>();
+    let listed = doc.clone();
+    let hung = Job::spawn(None, move || {
+        read_gate.recv().ok();
+        read(
+            listed,
+            false,
+            |_: &Item| true,
+            1,
+            reprisekit::icontheme::LISTING_PX,
+        )
+    });
+    h.reading = Some((ReadKey::of(&dlg, id, icons.scale()), hung));
+    let start = Instant::now();
+    h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
+    assert!(start.elapsed() < Duration::from_secs(5), "the list waited");
+    assert!(h.reading.is_some(), "the read goes on");
+}
+
 /// The last folder sits on a mount that stopped answering: the dialog opens on home and keeps
 /// the check, a dialog on a named folder leaves it alone, and the next open takes its answer.
 #[test]
