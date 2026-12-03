@@ -2282,10 +2282,36 @@ fn a_listing_fetches_the_drawn_sizes_and_adds_a_new_views() {
         new[2].as_ref().unwrap(),
         held[2].as_ref().unwrap()
     ));
-    assert_eq!(
-        width(&icons.get(&mut cache, "other-app")),
-        [None, None, None]
+    let other = icons.get(&mut cache, "other-app");
+    assert_eq!(width(&other), [Some(16), None, Some(48)]);
+    assert!(
+        other[2].as_ref().unwrap().pixels
+            == crate::art::standin::draw(&["other-app"], 48, 1).pixels,
+        "a name the theme lacks wears Reprise's own picture"
     );
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// With no theme at all, an unread listing's folder and file wear Reprise's own pictures at the
+/// cache's scale instead of empty slots.
+#[test]
+fn an_unread_listing_without_a_theme_wears_reprises_own_pictures() {
+    let root = fixture("test", INDEX, &[]);
+    let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+    cache.set_scale(2);
+    let mut icons = ListingIcons::default().unread();
+    for name in ["folder", "text-x-generic", "image-x-generic"] {
+        let held = icons.get(&mut cache, name);
+        for (c, px) in held.iter().zip(LISTING_PX) {
+            let c = c.as_ref().expect("a picture");
+            assert_eq!((c.width, c.scale()), (px as u32, 2), "{name} at {px}");
+            assert!(
+                c.pixels == crate::art::standin::draw(&[name], px, 2).pixels,
+                "{name} at {px}"
+            );
+        }
+    }
+    assert!(!icons.waits(), "nothing to wait for");
     fs::remove_dir_all(&root).unwrap();
 }
 

@@ -116,10 +116,20 @@ impl IconSlot {
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
                 first_or_own(waits, icons, &names, px)
             }
-            Pick::File { is_dir: true, .. } => waits.first(icons, &["folder"], px),
-            Pick::File { path, mime, .. } => picked_icon(waits, icons, px, |has| {
-                reprisefs::icons::pick_icon(mime.as_deref(), path, has)
-            }),
+            Pick::File { is_dir: true, .. } => first_or_own(waits, icons, &["folder"], px),
+            Pick::File { path, mime, .. } => {
+                let pick = |has: &dyn Fn(&str) -> bool| {
+                    reprisefs::icons::pick_icon(mime.as_deref(), path, has)
+                };
+                picked_icon(waits, icons, px, pick).or_else(|| {
+                    let generic = pick(&|_| false);
+                    Some(reprisekit::art::standin::draw(
+                        &[&generic],
+                        px,
+                        icons.scale(),
+                    ))
+                })
+            }
         };
     }
 
