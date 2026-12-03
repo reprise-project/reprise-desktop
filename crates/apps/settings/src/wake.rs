@@ -10,6 +10,13 @@ use std::sync::mpsc::{Receiver, channel};
 
 use repriseapp::{App, Reply, Waker};
 
+/// How long a close waits for Default Programs writes still out. Tests wait a moment.
+const CLOSE_WAIT: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_millis(200)
+} else {
+    repriseapp::CLOSE_WAIT
+};
+
 impl SettingsApp {
     /// Run `job` on a thread; `Event::Wake` fires when its result is in or the thread ended without one.
     pub(crate) fn spawn<T: Send + 'static>(
@@ -53,6 +60,7 @@ impl SettingsApp {
         while let Some(req) = self.requests.as_ref().and_then(instance::Requests::next) {
             // A start while the sheet waits to end brings it back, and it stays.
             self.closing = false;
+            self.defaults_close_by = None;
             changed |= self.request(&req);
             activate = Some((repriseapp::MAIN, req.handoff));
         }
@@ -150,6 +158,8 @@ impl SettingsApp {
         changed |= self.login_users_done();
         changed |= self.login_poll_done();
         changed |= self.profiles_done();
+        changed |= self.take_defaults();
+        changed |= self.take_defaults_written();
         let mut quit = false;
         if let Some(close) = self.login_done() {
             changed = true;
@@ -240,19 +250,41 @@ impl SettingsApp {
             self.proxy.quit = true;
         } else if self.language_set.is_some() {
             self.quit_after_language = true;
-        } else if self.region_set.is_some() || self.thunderbolt.job.is_some() {
+        } else if self.region_set.is_some()
+            || self.thunderbolt.job.is_some()
+            || self.defaults_hold()
+        {
+            if self.defaults_hold() && self.defaults_close_by.is_none() {
+                self.defaults_close_by = Some(std::time::Instant::now() + CLOSE_WAIT);
+                if let Some(waker) = &self.waker {
+                    waker.wake_after(CLOSE_WAIT);
+                }
+            }
             self.closing = true;
         } else {
+            if !self.defaults_writes.is_empty() {
+                log::error!("settings: quit with Default Programs writes still out");
+            }
             return false;
         }
         true
     }
 
-    /// A close held for localed or boltd is due: both answered, and no error is left to read.
+    /// Whether Default Programs writes still out hold a close: until [`CLOSE_WAIT`] has passed.
+    fn defaults_hold(&self) -> bool {
+        !self.defaults_writes.is_empty()
+            && self
+                .defaults_close_by
+                .is_none_or(|by| std::time::Instant::now() < by)
+    }
+
+    /// A close held for localed, boltd or a Default Programs write is due: all answered, and no
+    /// error is left to read.
     pub(crate) fn closed(&self) -> bool {
         self.closing
             && self.region_set.is_none()
             && self.thunderbolt.job.is_none()
+            && !self.defaults_hold()
             && !self.error.is_shown()
     }
 

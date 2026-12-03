@@ -16,6 +16,8 @@ mod arguments;
 mod background;
 #[path = "main_tests/config_file.rs"]
 mod config_file;
+#[path = "main_tests/dead_home.rs"]
+mod dead_home;
 #[path = "main_tests/display.rs"]
 mod display;
 #[path = "main_tests/keyboard.rs"]

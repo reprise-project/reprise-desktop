@@ -428,28 +428,6 @@ impl SettingsApp {
         ok
     }
 
-    fn apply_defaults(&mut self) -> bool {
-        let Some(d) = self.defaults.as_mut().filter(|d| d.dirty()) else {
-            return true;
-        };
-        let written = reprisefs::props::edit_defaults(&d.edits).and_then(|()| {
-            let path = reprisefs::props::user_mimeapps()?;
-            std::fs::read_to_string(path)
-        });
-        match written {
-            Ok(now) => {
-                d.applied(now);
-                self.refill_defaults();
-                true
-            }
-            Err(e) => {
-                log::warn!("mimeapps.list: {e}");
-                self.fail(&tr!("apply-the-default-programs-could-not-be"));
-                false
-            }
-        }
-    }
-
     /// Show `reason` in an error box, behind the boxes already up or waiting.
     pub(crate) fn fail(&mut self, reason: &str) {
         // `dialog-error` is the theme's, so it is `None` until the

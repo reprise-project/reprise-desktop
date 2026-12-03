@@ -5,14 +5,143 @@ use repriseapp::{Ctx, Event, Reply};
 use reprisekit::controls::form;
 use reprisekit::controls::openwith::{self, OpenWith, Program};
 use reprisekit::tr;
+use std::sync::mpsc::TryRecvError;
+
+/// How long the loop waits for the mime-apps lists before it goes on without them. Tests wait as
+/// long as it takes.
+const HOME_WAIT: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_secs(60)
+} else {
+    repriseapp::listjob::WAIT
+};
+
+/// The type-to-program changes an Apply writes, in order: a program id, or None to drop the
+/// user's choice.
+type Edits = Vec<(String, Option<String>)>;
+
+/// A Default Programs Apply's write of `mimeapps.list`, and the file as it left it.
+pub(crate) struct DefaultsWrite {
+    edits: Edits,
+    written: reprisexdg::worker::Answer<std::io::Result<String>>,
+}
 
 impl SettingsApp {
+    /// The worker that reads and writes the mime-apps lists, waking the loop after each job.
+    pub(crate) fn home(&mut self) -> &reprisexdg::worker::Worker {
+        let waker = self.waker.clone();
+        self.home.get_or_insert_with(|| match waker {
+            Some(w) => reprisexdg::worker::Worker::waking("settings-home", move || w.wake()),
+            None => reprisexdg::worker::Worker::new("settings-home"),
+        })
+    }
+
+    /// Reads the Default Programs page's programs and lists on [`SettingsApp::home`] once the
+    /// page opens, waiting [`HOME_WAIT`]; past it the page fills on the wake the read lands on.
     pub(crate) fn ensure_defaults(&mut self) {
-        if self.defaults.is_some() || registry::open(&self.sheet) != Page::DefaultPrograms {
+        if registry::open(&self.sheet) != Page::DefaultPrograms {
+            self.defaults_panicked = false;
             return;
         }
-        self.defaults = Some(defaultspage::Defaults::load());
+        if self.defaults.is_some() || self.defaults_read.is_some() || self.defaults_panicked {
+            return;
+        }
+        let home = self.home();
+        let stuck = home.stuck();
+        let read = home.send(defaultspage::Defaults::load);
+        match (!stuck).then(|| read.wait(HOME_WAIT)).flatten() {
+            Some(d) => {
+                self.defaults = Some(d);
+                self.refill_defaults();
+            }
+            None => self.defaults_read = Some(read),
+        }
+    }
+
+    /// Fills the page from a read that landed late; one that panicked lets the page read again
+    /// once it is opened again. Whether the page changed.
+    pub(crate) fn take_defaults(&mut self) -> bool {
+        let Some(read) = &self.defaults_read else {
+            return false;
+        };
+        let d = match read.try_take() {
+            Ok(d) => d,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => {
+                log::warn!("the read of the default programs panicked");
+                self.defaults_read = None;
+                self.defaults_panicked = true;
+                return false;
+            }
+        };
+        self.defaults_read = None;
+        self.defaults = Some(d);
         self.refill_defaults();
+        true
+    }
+
+    /// Writes the page's changes on [`SettingsApp::home`]; false when it failed within
+    /// [`HOME_WAIT`]. Past it a close waits for the write, and a failure is told when it lands.
+    pub(crate) fn apply_defaults(&mut self) -> bool {
+        let Some(d) = self.defaults.as_ref().filter(|d| d.dirty()) else {
+            return true;
+        };
+        let edits = d.edits.clone();
+        if self
+            .defaults_writes
+            .last()
+            .is_some_and(|w| w.edits == edits)
+        {
+            return true;
+        }
+        let sent = edits.clone();
+        let home = self.home();
+        let stuck = home.stuck();
+        let written = home.send(move || {
+            reprisefs::props::edit_defaults(&sent)?;
+            std::fs::read_to_string(reprisefs::props::user_mimeapps()?)
+        });
+        if !stuck && let Some(now) = written.wait(HOME_WAIT) {
+            return self.defaults_written(&edits, now);
+        }
+        self.defaults_writes.push(DefaultsWrite { edits, written });
+        true
+    }
+
+    /// The Default Programs writes that landed since, in order. Whether one did.
+    pub(crate) fn take_defaults_written(&mut self) -> bool {
+        let mut landed = false;
+        while let Some(w) = self.defaults_writes.first() {
+            let now = match w.written.try_take() {
+                Ok(now) => now,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => Err(std::io::ErrorKind::Interrupted.into()),
+            };
+            let w = self.defaults_writes.remove(0);
+            self.defaults_written(&w.edits, now);
+            landed = true;
+        }
+        landed
+    }
+
+    fn defaults_written(&mut self, edits: &Edits, now: std::io::Result<String>) -> bool {
+        match now {
+            Ok(now) => {
+                if let Some(d) = self.defaults.as_mut() {
+                    d.applied(now, edits);
+                }
+                self.refill_defaults();
+                self.sync_apply();
+                true
+            }
+            Err(e) => {
+                log::warn!("mimeapps.list: {e}");
+                // A close held for the write shows the sheet again, with its changes.
+                self.closing = false;
+                self.defaults_close_by = None;
+                self.fail(&tr!("apply-the-default-programs-could-not-be"));
+                false
+            }
+        }
     }
 
     pub(crate) fn refill_defaults(&mut self) {
