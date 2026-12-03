@@ -913,13 +913,13 @@ impl AccountsApp {
             }
             ev => {
                 let from_list = match &ev {
-                    Event::Key(k) if self.users.list_focus => match dialog_key(k) {
-                        Some(form::Key::Tab { .. }) => {
-                            self.users.list_focus = false;
-                            None
+                    Event::Key(k) => match dialog_key(k) {
+                        Some(form::Key::Tab { back }) => {
+                            self.users.tab(back);
+                            Some(users::Outcome::Redraw)
                         }
-                        Some(key) => self.users.list_key(&key, &cm),
-                        None => None,
+                        Some(key) if self.users.list_focus => self.users.list_key(&key, &cm),
+                        _ => None,
                     },
                     Event::Pointer(PointerInput::Press { .. }) => {
                         self.users.list_focus = false;
@@ -1619,6 +1619,32 @@ mod tests {
             );
             assert!(list.is_some(), "the list is named");
         }
+    }
+
+    #[test]
+    fn tab_in_the_window_passes_through_the_account_list() {
+        let mut app = AccountsApp::new();
+        app.users.refresh(
+            vec![user(1000, "jo", true, true), user(1001, "al", false, false)],
+            faces(2),
+        );
+        let mut ctx = test_ctx();
+        ctx.size = app.users.client();
+        let key = |sym| {
+            Event::Key(repriseapp::KeyInput {
+                sym,
+                utf8: None,
+                mods: repriseapp::Mods::default(),
+                edit: None,
+            })
+        };
+        app.users.form.focus_id(users::CLOSE);
+        app.main_event(key(keysym::TAB), &mut ctx);
+        assert!(app.users.list_focus, "Tab from Close reaches the list");
+        app.main_event(key(keysym::ISO_LEFT_TAB), &mut ctx);
+        assert!(!app.users.list_focus);
+        let focused = app.users.form.focus().map(|i| app.users.form.items[i].id);
+        assert_eq!(focused, Some(users::CLOSE));
     }
 
     fn error_text(app: &AccountsApp) -> Option<String> {

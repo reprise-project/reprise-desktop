@@ -151,9 +151,25 @@ impl Form {
     /// Tab without `move_focus`'s wrap: `false` when the focus is already at that end, where a
     /// property sheet takes it onto its own OK / Cancel / Apply.
     pub fn tab_no_wrap(&mut self, back: bool) -> bool {
-        let Some(start) = self.focus else {
-            return false;
-        };
+        match self.focus {
+            Some(start) => self.step_no_wrap(start, back),
+            None => false,
+        }
+    }
+
+    /// [`Form::tab_no_wrap`] from the control a greying parked the focus on, as if it still
+    /// held it: `false` when none was parked or no live stop lies that way.
+    pub fn tab_from_parked(&mut self, back: bool) -> bool {
+        match (self.parked)
+            .filter(|_| self.focus.is_none())
+            .and_then(|id| self.index_of(id))
+        {
+            Some(start) => self.step_no_wrap(start, back),
+            None => false,
+        }
+    }
+
+    fn step_no_wrap(&mut self, start: usize, back: bool) -> bool {
         let next = if back {
             (0..start).rev().find(|&i| self.tab_stop(i))
         } else {
