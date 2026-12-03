@@ -20,6 +20,8 @@ mod closing;
 mod cold_icons;
 #[path = "fileops_tests/creating.rs"]
 mod creating;
+#[path = "fileops_tests/dead_home.rs"]
+mod dead_home;
 #[path = "fileops_tests/delete.rs"]
 mod delete;
 #[path = "fileops_tests/exits.rs"]

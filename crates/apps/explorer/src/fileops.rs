@@ -1887,8 +1887,8 @@ impl Explorer {
         let (dir, op) = match dest {
             SendTo::Zip => return self.compress(ctx),
             SendTo::Mail => return self.mail(paths, ctx),
-            SendTo::DesktopShortcut => match reprisefs::places::user_dir("DESKTOP", "Desktop") {
-                Some(d) => (d, DropOp::Shortcut),
+            SendTo::DesktopShortcut => match self.send.desktop() {
+                Some(d) => (d.to_path_buf(), DropOp::Shortcut),
                 None => return Reply::none(),
             },
             SendTo::Folder(d) => return self.send_to_folder(paths, d, ctx),
@@ -1956,16 +1956,19 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Vec<(String, Option<Canvas>)> {
         self.open_with_path = self.items.get(i).map(|it| it.path.clone());
-        self.open_with_apps = self
-            .items
-            .get(i)
-            .and_then(|it| {
-                let name = || it.path.file_name().map(|n| n.to_string_lossy());
-                // Only files get the submenu, so the name decides without a stat.
-                (it.mime.clone()).or_else(|| self.globs.mime_of_name(&name()?))
-            })
-            .map(|m| reprisefs::apps::open_with(&self.app_index, &m))
-            .unwrap_or_default();
+        let mime = self.items.get(i).and_then(|it| {
+            let name = || it.path.file_name().map(|n| n.to_string_lossy());
+            // Only files get the submenu, so the name decides without a stat.
+            (it.mime.clone()).or_else(|| self.globs.mime_of_name(&name()?))
+        });
+        self.open_with_apps = match mime {
+            Some(m) => {
+                let d = self.defaults(ctx);
+                let default = d.default_app(&m, &self.app_index);
+                reprisefs::apps::open_with_in(&self.app_index, d.tree(), &m, default)
+            }
+            None => Vec::new(),
+        };
         let apps = self.open_with_apps.clone();
         let px = menu_icon_px(&ctx.theme);
         apps.iter()
@@ -1976,6 +1979,28 @@ impl Explorer {
                 (app.name.clone(), icon)
             })
             .collect()
+    }
+
+    /// The mime-apps lists and type tree, read on a listing thread for [`Explorer::list_wait`]; past
+    /// it (a home on a mount that stopped answering) the last read stands, and until that read
+    /// answers no other starts. A read that answered late is taken by the next ask.
+    pub(crate) fn defaults(&mut self, ctx: &Ctx) -> std::sync::Arc<reprisefs::props::Defaults> {
+        if let Some(out) = &self.defaults_read {
+            if let Some(d) = out.take() {
+                self.defaults = std::sync::Arc::new(d);
+                self.defaults_read = None;
+            }
+            return self.defaults.clone();
+        }
+        let read = self.spawn_read(ctx, reprisefs::props::Defaults::read);
+        match read.wait(self.list_wait()) {
+            Some(d) => {
+                self.defaults = std::sync::Arc::new(d);
+                self.defaults_read = None;
+            }
+            None => self.defaults_read = Some(read),
+        }
+        self.defaults.clone()
     }
 
     /// The icon names of the Open With or Send To row that runs `cmd`, the first the theme carries
@@ -2057,8 +2082,9 @@ impl Explorer {
     /// The text files at `paths` in the text editor; with none set, the first one's Open With
     /// chooser asks for one.
     fn edit_texts(&mut self, paths: Vec<PathBuf>, ctx: &mut Ctx) -> Reply {
-        let Some(app) = reprisefs::props::default_app_entry("text/plain", &self.app_index).cloned()
-        else {
+        let defaults = self.defaults(ctx);
+        let found = defaults.default_app("text/plain", &self.app_index);
+        let Some(app) = found.map(|i| self.app_index[i].clone()) else {
             return self.choose_program_for(&paths[0], None, ctx);
         };
         let terminal = repriseconf::current().terminal.clone();
@@ -2143,11 +2169,11 @@ impl Explorer {
         sheet: Option<SheetId>,
         ctx: &mut Ctx,
     ) -> Reply {
+        let d = self.defaults(ctx);
         let apps = &self.app_index;
-        let default = mime
-            .as_deref()
-            .and_then(|m| reprisefs::props::default_app(m, apps));
-        let (recommended, others) = reprisefs::apps::chooser_groups(apps, mime.as_deref(), default);
+        let default = mime.as_deref().and_then(|m| d.default_app(m, apps));
+        let (recommended, others) =
+            reprisefs::apps::chooser_groups_in(apps, d.tree(), mime.as_deref(), default);
         let program = |i: usize| Program {
             id: apps[i].id.to_string(),
             name: apps[i].name.clone(),
@@ -2201,11 +2227,14 @@ impl Explorer {
                 ..Default::default()
             };
         };
-        if always
-            && let Some(mime) = &c.mime
-            && let Err(e) = reprisefs::props::set_default_app(mime, &app.id)
-        {
-            log::warn!("explorer: cannot make {} the default: {e}", app.id);
+        if always && let Some(mime) = c.mime.clone() {
+            let id = app.id.clone();
+            self.spawn_job(ctx, move || {
+                if let Err(e) = reprisefs::props::set_default_app(&mime, &id) {
+                    log::warn!("explorer: cannot make {id} the default: {e}");
+                }
+                Box::new(|_: &mut Explorer, _: &mut Ctx| Reply::none())
+            });
         }
         if let Some(sheet) = c.sheet {
             self.props_set_opens_with(sheet, app.name.clone(), app.icon.clone(), ctx);

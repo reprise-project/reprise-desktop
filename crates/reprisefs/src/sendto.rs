@@ -85,17 +85,23 @@ pub fn rows(desktop: bool, documents: Option<PathBuf>, drives: &[PathBuf]) -> Ve
 /// can sit on a mount that never answers.
 #[derive(Debug, Default)]
 pub struct Dirs {
-    desktop: bool,
+    /// None unless it is a folder.
+    desktop: Option<PathBuf>,
     documents: Option<PathBuf>,
 }
 
 impl Dirs {
     /// Stats `desktop`, which waits for as long as its mount does not answer.
-    pub fn read(desktop: &Path) -> Dirs {
+    pub fn read(desktop: Option<PathBuf>, documents: Option<PathBuf>) -> Dirs {
         Dirs {
-            desktop: desktop.is_dir(),
-            documents: places::user_dir("DOCUMENTS", "Documents"),
+            desktop: desktop.filter(|d| d.is_dir()),
+            documents,
         }
+    }
+
+    /// The desktop folder, a shortcut's destination.
+    pub fn desktop(&self) -> Option<&Path> {
+        self.desktop.as_deref()
     }
 }
 
@@ -182,7 +188,7 @@ impl Drives {
     /// The Send To rows for `dirs` and the found drives, one whose stat is out greyed, and Mail
     /// Recipient greyed for a selection holding a `folder`.
     pub fn send_to_rows(&self, dirs: &Dirs, folder: bool) -> Vec<SendToRow> {
-        let mut rows = self::rows(dirs.desktop, dirs.documents.clone(), &self.found);
+        let mut rows = self::rows(dirs.desktop.is_some(), dirs.documents.clone(), &self.found);
         for r in &mut rows {
             match &r.dest {
                 SendTo::Folder(d) => r.enabled &= !self.stats.contains(d),
@@ -450,9 +456,9 @@ mod tests {
         let desktop = |dirs: &Dirs| drives.send_to_rows(dirs, false)[1].enabled;
         assert!(!desktop(&Dirs::default()), "before the first read");
         let dir = std::env::temp_dir();
-        assert!(desktop(&Dirs::read(&dir)));
+        assert!(desktop(&Dirs::read(Some(dir.clone()), None)));
         let gone = dir.join(format!("reprise-no-desktop-{}", std::process::id()));
-        assert!(!desktop(&Dirs::read(&gone)));
+        assert!(!desktop(&Dirs::read(Some(gone), None)));
     }
 
     #[test]

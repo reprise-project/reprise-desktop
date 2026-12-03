@@ -55,6 +55,51 @@ fn open_with_runs_the_program_as_its_entry_on_the_entry_the_menu_was_built_for()
     }
 }
 
+/// The mime-apps lists sit on a mount that stopped answering: Open With is built at once on the
+/// lists last read, no second read starts while the first is out, and its late answer is taken by
+/// the next menu, which starts no read of its own.
+#[test]
+fn open_with_builds_on_the_last_lists_while_their_read_does_not_answer() {
+    use std::sync::{Arc, RwLock};
+    use std::time::{Duration, Instant};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.app_index = vec![app("Editor", "editor", &["text/plain"])].into();
+    for it in &mut ex.items {
+        it.mime = Some("text/plain".into());
+    }
+    let rows = |ex: &mut crate::Explorer, ctx: &mut Ctx| {
+        ex.build_open_with(0, &mut Default::default(), ctx).len()
+    };
+    assert_eq!(rows(&mut ex, &mut ctx), 1);
+    let first = ex.defaults.clone();
+
+    let gate = Arc::new(RwLock::new(()));
+    let held = gate.write().unwrap();
+    ex.held = Some(gate.clone());
+    let start = Instant::now();
+    assert_eq!(rows(&mut ex, &mut ctx), 1, "the last lists stand");
+    assert!(ex.defaults_read.is_some(), "the read is kept");
+    assert_eq!(rows(&mut ex, &mut ctx), 1);
+    assert!(start.elapsed() < Duration::from_secs(5), "a menu waited");
+    assert!(Arc::ptr_eq(&first, &ex.defaults));
+
+    let next = Arc::new(RwLock::new(()));
+    let next_held = next.write().unwrap();
+    ex.held = Some(next.clone());
+    drop(held);
+    let until = Instant::now() + Duration::from_secs(30);
+    while Arc::ptr_eq(&first, &ex.defaults) {
+        assert!(Instant::now() < until, "the late answer was not taken");
+        rows(&mut ex, &mut ctx);
+        std::thread::yield_now();
+    }
+    assert!(ex.defaults_read.is_none());
+    drop(next_held);
+}
+
 /// A chooser opened from the keyboard shows its cues from the start; one opened with the pointer waits for a key.
 #[test]
 fn a_chooser_opened_by_key_shows_its_cues() {

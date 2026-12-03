@@ -1080,11 +1080,36 @@ pub fn open_in(
 }
 
 pub fn default_app(mime: &str, apps: &[AppEntry]) -> Option<usize> {
-    let lists: Vec<String> = mimeapps_paths()
-        .iter()
-        .filter_map(|p| std::fs::read_to_string(p).ok())
-        .collect();
-    default_in_lists(&lists, &MimeTree::load(), mime, apps)
+    Defaults::read().default_app(mime, apps)
+}
+
+/// What a type's default program is looked up in: the mime-apps lists and the type tree. A host
+/// reads them off its loop, as the user's lie under home, and looks up on it.
+#[derive(Clone, Debug, Default)]
+pub struct Defaults {
+    lists: Vec<String>,
+    tree: MimeTree,
+}
+
+impl Defaults {
+    pub fn read() -> Defaults {
+        let lists = (mimeapps_paths().iter())
+            .filter_map(|p| std::fs::read_to_string(p).ok())
+            .collect();
+        Defaults {
+            lists,
+            tree: MimeTree::load(),
+        }
+    }
+
+    /// [`default_app`] in these lists and tree.
+    pub fn default_app(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
+        default_in_lists(&self.lists, &self.tree, mime, apps)
+    }
+
+    pub fn tree(&self) -> &MimeTree {
+        &self.tree
+    }
 }
 
 /// Every mime-apps list a default is looked up in, in the spec's order, whether it exists or not.

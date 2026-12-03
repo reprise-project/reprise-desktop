@@ -405,7 +405,10 @@ impl State {
             let present = folder_names(&dir);
             let pictures = picture_wants(&entries);
             let art = icon_files(&entries, px);
-            let send_dirs = sendto::Dirs::read(&dir);
+            let send_dirs = sendto::Dirs::read(
+                Some(dir.clone()),
+                places::user_dir("DOCUMENTS", "Documents"),
+            );
             let templates = (templates_dir.as_deref())
                 .map(reprisefs::templates::list)
                 .unwrap_or_default();

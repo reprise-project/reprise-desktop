@@ -71,6 +71,13 @@ impl Default for SendReads {
     }
 }
 
+impl SendReads {
+    /// The desktop folder as the last read of the submenu's folders found it.
+    pub(crate) fn desktop(&self) -> Option<&Path> {
+        self.dirs.desktop()
+    }
+}
+
 impl Explorer {
     /// The Send To rows for a menu about to open: the mount points and folders read again, each
     /// drive stated again, and what answers within the listing wait shown. A drive whose stat is
@@ -78,8 +85,12 @@ impl Explorer {
     pub(crate) fn send_rows(&mut self, ctx: &mut Ctx) -> Vec<SendToRow> {
         self.rescan_send_drives(ctx);
         if self.send.dirs_read.is_none() {
-            let desktop = places::user_dir("DESKTOP", "Desktop").unwrap_or_default();
-            let read = self.spawn_read(ctx, move || Dirs::read(&desktop));
+            let read = self.spawn_read(ctx, || {
+                Dirs::read(
+                    places::user_dir("DESKTOP", "Desktop"),
+                    places::user_dir("DOCUMENTS", "Documents"),
+                )
+            });
             self.send.dirs_read = Some(Out::new(read));
         }
         let until = Instant::now() + self.list_wait();
