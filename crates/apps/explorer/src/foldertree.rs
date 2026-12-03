@@ -86,11 +86,15 @@ pub struct Archives<'a> {
 }
 
 impl Archives<'_> {
-    /// Whether a file called `name` opens as a compressed folder, by its name alone.
     fn opens(&self, name: &str) -> bool {
-        (self.globs.mime_of_name(name))
-            .is_some_and(|m| reprisefs::archive::opens_as_folder(&m, &[]))
+        compressed_name(self.globs, name.as_ref())
     }
+}
+
+/// Whether a file called `name` opens as a compressed folder, by its name alone.
+pub fn compressed_name(globs: &reprisefs::apps::MimeDb, name: &std::ffi::OsStr) -> bool {
+    (name.to_str().and_then(|n| globs.mime_of_name(n)))
+        .is_some_and(|m| reprisefs::archive::opens_as_folder(&m, &[]))
 }
 
 /// [`Inputs`] owned, for a read on a listing thread.

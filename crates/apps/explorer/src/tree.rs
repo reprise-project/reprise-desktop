@@ -320,8 +320,8 @@ impl Explorer {
         filled
     }
 
-    /// Points the tree's watch at the folders of its expanded nodes, so a subfolder made or
-    /// removed outside the window refills their nodes on a wake.
+    /// Points the tree's watch at the folders of its expanded nodes, so a subfolder or compressed
+    /// folder made or removed outside the window refills their nodes on a wake.
     pub(crate) fn sync_tree_watch(&mut self, ctx: &Ctx) {
         let dirs = foldertree::expanded_dirs(&self.tree, &self.tree_places);
         if dirs == self.tree_watched {
@@ -329,7 +329,9 @@ impl Explorer {
         }
         if self.tree_watch.is_none() && !dirs.is_empty() {
             let wake = ctx.wake.clone();
-            match SubfolderWatch::new(move || wake.wake()) {
+            let globs = self.globs.clone();
+            let zips = move |name: &std::ffi::OsStr| foldertree::compressed_name(&globs, name);
+            match SubfolderWatch::new(zips, move || wake.wake()) {
                 Ok(w) => self.tree_watch = Some(w),
                 Err(e) => log::warn!("no Folders tree watch: {e}"),
             }
