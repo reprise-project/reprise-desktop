@@ -358,17 +358,24 @@ impl Published {
     /// scroll view, the row is its child holding the node. A list that is itself out of the list
     /// around it comes in first. None for a row in view, or a node that is not a row of a list.
     pub fn reveal(&self, id: NodeId) -> Option<Reveal> {
+        self.reveal_in(id, id)
+    }
+
+    /// [`Published::reveal`] of node `id`, counted as node `row_of` (`id`, or the row holding it)
+    /// is.
+    fn reveal_in(&self, id: NodeId, row_of: NodeId) -> Option<Reveal> {
         if let Some(outer) = self.list_of(id).and_then(|list| self.reveal(list)) {
             return Some(outer);
         }
         let list = self.scrolled_out(id)?;
-        let node = self.nodes.get(&id)?;
+        let bounds = self.nodes.get(&id)?.bounds()?;
+        let node = self.nodes.get(&row_of)?;
         let at = self.middle(list)?;
         let reveal = |row| {
             Some(Reveal {
                 at,
                 row,
-                node: self.placed(node.bounds()?),
+                node: self.placed(bounds),
                 view: self.nodes.get(&list)?.role() == Role::ScrollView,
             })
         };
@@ -380,7 +387,7 @@ impl Published {
         }
         let children = self.nodes.get(&list)?.children();
         if self.nodes.get(&list)?.role() == Role::ScrollView {
-            let mut child = id;
+            let mut child = row_of;
             while self.parents.get(&child)? != &list {
                 child = *self.parents.get(&child)?;
             }
@@ -390,7 +397,7 @@ impl Published {
         let mut row = 0;
         let mut stack: Vec<NodeId> = children.iter().rev().copied().collect();
         while let Some(at) = stack.pop() {
-            if at == id {
+            if at == row_of {
                 return reveal(row);
             }
             let Some(n) = self.nodes.get(&at) else {
@@ -408,7 +415,9 @@ impl Published {
     /// does any other action, and `then` asks the host to publish again and route `req` again
     /// while that scrolls, so one Focus or Click lands on the row scrolled in. A row in view is
     /// acted on at its [`Target`], or at the first node it controls when it offers no such
-    /// action itself. The root and a scroll view are not acted on.
+    /// action itself. Expand and Collapse act on the node's disclosure triangle, revealed first
+    /// when it is out of view, and only on a node offering them. The root and a scroll view are
+    /// not acted on.
     pub fn route(&self, req: Request) -> Route {
         if let Some(reveal) = self.reveal(req.node) {
             return Route::Reveal {
@@ -420,6 +429,18 @@ impl Published {
             // The window and a scroll view are no control: what lies at their middle is another
             // node's.
             Some(n) if req.node == ROOT || n.role() == Role::ScrollView => return Route::None,
+            Some(n) if matches!(req.act, Act::Expand | Act::Collapse) => {
+                let triangle = (n.children().iter().copied())
+                    .find(|c| self.nodes.get(c).map(Node::role) == Some(Role::DisclosureTriangle));
+                let Some(t) = triangle.filter(|_| Act::offered(req.act, n)) else {
+                    return Route::None;
+                };
+                // Scrolled sideways, the row shows and its triangle doesn't.
+                if let Some(reveal) = self.reveal_in(t, req.node) {
+                    return Route::Reveal { reveal, then: true };
+                }
+                Some(t)
+            }
             Some(n) if !Act::offered(req.act, n) => n.controls().first().copied(),
             _ => None,
         };
@@ -503,6 +524,8 @@ pub enum Act {
     Focus,
     ContextMenu,
     ScrollIntoView,
+    Expand,
+    Collapse,
 }
 
 impl Act {
@@ -513,6 +536,8 @@ impl Act {
             Act::Focus => n.supports_action(Action::Focus),
             Act::ContextMenu => n.supports_action(Action::ShowContextMenu),
             Act::ScrollIntoView => true,
+            Act::Expand => n.supports_action(Action::Expand),
+            Act::Collapse => n.supports_action(Action::Collapse),
         }
     }
 
@@ -522,6 +547,8 @@ impl Act {
             Action::Focus => Act::Focus,
             Action::ShowContextMenu => Act::ContextMenu,
             Action::ScrollIntoView => Act::ScrollIntoView,
+            Action::Expand => Act::Expand,
+            Action::Collapse => Act::Collapse,
             _ => return None,
         })
     }
@@ -563,8 +590,9 @@ pub enum Gesture {
     Focus((f64, f64)),
 }
 
-/// How a host carries out `act` on `target`: a click for Click, a right
-/// click for ContextMenu. Focus is a click where a click does no more
+/// How a host carries out `act` on `target`: a click for Click, Expand and
+/// Collapse (routed to the node's disclosure triangle), a right click for
+/// ContextMenu. Focus is a click where a click does no more
 /// than Tab or the arrows would (a field, a list row, a tab) and a hover
 /// on a menu row; on anything else (a button, a check box) a click would
 /// act, so the host moves the keyboard there instead ([`Gesture::Focus`]).
@@ -573,7 +601,7 @@ pub enum Gesture {
 pub fn gesture(act: Act, target: Target) -> Option<Gesture> {
     let at = target.at;
     match act {
-        Act::Click => Some(Gesture::Click(at)),
+        Act::Click | Act::Expand | Act::Collapse => Some(Gesture::Click(at)),
         Act::ContextMenu => Some(Gesture::RightClick(at)),
         Act::Focus => match target.role {
             Role::TextInput
@@ -1104,6 +1132,7 @@ mod tests {
         h.do_action(req(Action::Click));
         h.do_action(req(Action::ShowContextMenu));
         h.do_action(req(Action::Expand));
+        h.do_action(req(Action::Increment));
         let on = |act| {
             Msg::Act(
                 7,
@@ -1115,8 +1144,8 @@ mod tests {
         };
         assert_eq!(
             rx.try_iter().collect::<Vec<_>>(),
-            [on(Act::Click), on(Act::ContextMenu)],
-            "Expand has no Act and is dropped"
+            [on(Act::Click), on(Act::ContextMenu), on(Act::Expand)],
+            "Increment has no Act and is dropped"
         );
     }
 
@@ -1140,6 +1169,45 @@ mod tests {
             })
         );
         assert_eq!(p.target(NodeId(9)), None, "a node not published");
+    }
+
+    #[test]
+    fn expand_clicks_the_rows_disclosure_triangle_and_only_while_offered() {
+        let mut t = Tree::window("w", (200, 100));
+        let list = t.push(ROOT, "list", node(Role::ListBox, Rect::new(0, 0, 200, 100)));
+        let mut row = node(Role::ListBoxOption, Rect::new(0, 0, 200, 16));
+        row.add_action(Action::Expand);
+        let row = t.push(list, 0, row);
+        t.push(
+            row,
+            "expander",
+            node(Role::DisclosureTriangle, Rect::new(4, 2, 12, 12)),
+        );
+        let mut p = Published::default();
+        p.update(t);
+        let route = |act| p.route(Request { node: row, act });
+        assert_eq!(
+            route(Act::Expand),
+            Route::Act(Target {
+                role: Role::DisclosureTriangle,
+                at: (10.0, 8.0)
+            })
+        );
+        assert_eq!(
+            route(Act::Collapse),
+            Route::None,
+            "a closed row offers no Collapse"
+        );
+        assert_eq!(
+            gesture(
+                Act::Expand,
+                Target {
+                    role: Role::DisclosureTriangle,
+                    at: (10.0, 8.0)
+                }
+            ),
+            Some(Gesture::Click((10.0, 8.0)))
+        );
     }
 
     #[test]

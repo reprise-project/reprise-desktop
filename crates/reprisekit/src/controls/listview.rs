@@ -685,13 +685,18 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         }
     }
 
-    /// Scroll row `i` into view without picking it, for a reader's ScrollIntoView. True when it moved.
+    /// Scroll row `i` into view without picking it, for a reader's ScrollIntoView, and a branch
+    /// row's expander in sideways, where a reader's Expand or Collapse clicks. True when it moved.
     pub fn reveal(&mut self, i: usize, lay: &Layout) -> bool {
-        let top = self.top;
+        let (top, left) = (self.top, self.left_in(lay));
         if i < self.rows.len() {
             self.show(i, lay);
         }
-        self.top != top
+        if let Some((from, to)) = self.expander_span(i, lay) {
+            let want = left.min(from).max(to - lay.body.width);
+            self.left = scrollbar::held(want, lay.body.width, lay.total_w);
+        }
+        self.top != top || self.left_in(lay) != left
     }
 
     fn show(&mut self, i: usize, lay: &Layout) {
@@ -805,14 +810,21 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         let Hit::Row(i) = self.hit(lay, x, y) else {
             return None;
         };
+        let (from, to) = self.expander_span(i, lay)?;
+        let dx = x - (lay.body.x - self.left_in(lay));
+        (dx >= from && dx < to).then_some(i)
+    }
+
+    /// The columns right of the first column's left edge row `row`'s expander takes, cut at that
+    /// column's right edge; None for a leaf, or when the column is too narrow to show any of it.
+    fn expander_span(&self, row: usize, lay: &Layout) -> Option<(i32, i32)> {
         let (ex, ew) = self
-            .tree(i)
+            .tree(row)
             .filter(|b| b.open.is_some())?
             .expander(lay.text);
-        let cx = lay.body.x - self.left_in(lay);
         let cw = self.columns.as_ref().first().map_or(0, |c| lay.col_w(c));
-        let dx = x - cx;
-        (dx >= ex && dx < (ex + ew).min(cw)).then_some(i)
+        let to = (ex + ew).min(cw);
+        (to > ex).then_some((ex, to))
     }
 
     /// Right (`open` true) or Left on `row`: Right opens a closed branch, else goes to its first
@@ -1745,9 +1757,11 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
 
     /// The list view's `access` part: one option per row in view and for the focused row, named by
     /// its first column, described by the others and placed in the set by its index. Selected rows
-    /// are marked, check rows carry their check. The list's bounds are the body, so a row scrolled
-    /// out lies outside them, where a reader can ask to scroll it in. Returns the focused row's
-    /// node when the list has the focus, else the list.
+    /// are marked, check rows carry their check. A tree's branch row whose first column shows its
+    /// expander offers Expand or Collapse, carried out as a click there, and holds the expander as
+    /// a clickable disclosure triangle named after the row. The list's
+    /// bounds are the body, so a row scrolled out lies outside them, where a reader can ask to
+    /// scroll it in. Returns the focused row's node when the list has the focus, else the list.
     pub fn access(
         &self,
         lay: &Layout,
@@ -1866,16 +1880,38 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
             if self.rows.greyed(i) {
                 o.set_disabled();
             }
-            if let Some(b) = self.tree(i) {
-                o.set_level(b.depth + 1);
-                if let Some(open) = b.open {
-                    o.set_expanded(open);
-                }
-            }
             let y = lay.body.y + self.slot_y(i, lay);
+            let open = self.tree(i).and_then(|b| {
+                o.set_level(b.depth + 1);
+                b.open
+            });
+            if let Some(open) = open {
+                o.set_expanded(open);
+            }
+            let expander = self
+                .expander_span(i, lay)
+                .zip(open)
+                .map(|((from, to), open)| {
+                    o.add_action(match open {
+                        true => accesskit::Action::Collapse,
+                        false => accesskit::Action::Expand,
+                    });
+                    let cx = lay.body.x - self.left_in(lay);
+                    let mut t = Node::new(Role::DisclosureTriangle);
+                    t.set_label(self.rows.cell(i, 0).into_owned());
+                    t.set_expanded(open);
+                    // AT-SPI offers a reader only Click, so the triangle carries the toggle there.
+                    t.add_action(accesskit::Action::Click);
+                    let cell = Rect::new(cx + from, y, to - from, lay.row_h());
+                    t.set_bounds(access::row_bounds(lay.body, cell));
+                    t
+                });
             let row = Rect::new(lay.body.x, y, lay.body.width, lay.row_h());
             o.set_bounds(access::row_bounds(lay.body, row));
             let oid = tree.push(id, i, o);
+            if let Some(t) = expander {
+                tree.push(oid, "expander", t);
+            }
             if sel.focus == Some(i) {
                 focus = oid;
             }
