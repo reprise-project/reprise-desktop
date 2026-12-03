@@ -663,6 +663,10 @@ pub struct Explorer {
     /// Terminals [`Explorer::launch`] is starting, which a close waits for.
     starting: Vec<Job<()>>,
     watch: Option<Watch>,
+    /// The watch on the Folders tree's expanded folders, made once one is expanded, and the
+    /// folders it was last set to ([`Explorer::sync_tree_watch`]).
+    tree_watch: Option<reprisefs::subfolderwatch::SubfolderWatch>,
+    tree_watched: Vec<PathBuf>,
     /// The bookmarks: the pinned folders, for the task pane's Pinned group and the item menu, and
     /// Favorites; None in tests that read none.
     pub(crate) pins: Option<reprisefs::pins::Pins>,
@@ -995,6 +999,8 @@ impl Explorer {
                     None
                 }
             },
+            tree_watch: None,
+            tree_watched: Vec::new(),
             relist: {
                 let wake = ctx.wake.clone();
                 reprisefs::listing::Relist::new(move || wake.wake())
@@ -3092,6 +3098,7 @@ impl Explorer {
     /// progress window held still on a box takes a tick once its job moved.
     pub(crate) fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         let mut reply = route(self, win, ev, ctx);
+        self.sync_tree_watch(ctx);
         reply.redraw |= self.sync_search_crumb();
         reply.redraw |= self.sync_view_keyboard();
         // The task pane draws its focus rectangle only while it holds the keyboard.

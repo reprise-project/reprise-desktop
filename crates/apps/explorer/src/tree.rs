@@ -3,6 +3,7 @@ use crate::place::Place;
 use crate::{Explorer, LIST_WAIT};
 use repriseapp::Ctx;
 use repriseapp::listjob::Job;
+use reprisefs::subfolderwatch::SubfolderWatch;
 use reprisekit::controls::treeview::{self, TreeView};
 use std::path::PathBuf;
 
@@ -301,6 +302,29 @@ impl Explorer {
             }
         }
         filled
+    }
+
+    /// Points the tree's watch at the folders of its expanded nodes, so a subfolder made or
+    /// removed outside the window refills their nodes on a wake.
+    pub(crate) fn sync_tree_watch(&mut self, ctx: &Ctx) {
+        let dirs = foldertree::expanded_dirs(&self.tree, &self.tree_places);
+        if dirs == self.tree_watched {
+            return;
+        }
+        if self.tree_watch.is_none() && !dirs.is_empty() {
+            let wake = ctx.wake.clone();
+            match SubfolderWatch::new(move || wake.wake()) {
+                Ok(w) => self.tree_watch = Some(w),
+                Err(e) => log::warn!("no Folders tree watch: {e}"),
+            }
+        }
+        self.tree_watched = dirs;
+        if let Some(w) = self.tree_watch.as_mut() {
+            let add = w.set(&self.tree_watched);
+            if !add.is_empty() {
+                drop(Job::spawn(None, move || add.run()));
+            }
+        }
     }
 
     pub fn place_of(&self, path: &[usize]) -> Option<Place> {

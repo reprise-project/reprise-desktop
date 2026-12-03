@@ -364,8 +364,15 @@ impl Explorer {
         let holders: BTreeSet<PathBuf> = (metadata.iter())
             .filter_map(|f| f.parent().map(Path::to_path_buf))
             .collect();
+        // A subfolder made or removed outside the window under an open Folders node.
+        let regrown = (self.tree_watch.as_mut()).map_or_else(Vec::new, |w| w.take_changed());
+        if !regrown.is_empty() {
+            // A folder moved or deleted lost its watch: the next sync sets the watch again, so
+            // one put back in its place under the same expanded node is watched.
+            self.tree_watched.clear();
+        }
         let mut picker = false;
-        for dir in &holders {
+        for dir in holders.iter().chain(&regrown).collect::<BTreeSet<_>>() {
             let place = Place::from_path(dir);
             self.refill_tree_node(&place, ctx);
             picker |= self.refill_browse_node(&place, ctx);
@@ -374,7 +381,7 @@ impl Explorer {
             true => Some(put.unwrap_or_default().and(Reply::redraw_all())),
             false => put,
         };
-        dirty |= !holders.is_empty();
+        dirty |= !holders.is_empty() || !regrown.is_empty();
         let shown = self.place.path();
         let watched = self.watch.as_mut().is_some_and(|w| w.take_changed());
         let timed = self.archives.take_timed();

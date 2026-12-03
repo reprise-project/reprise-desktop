@@ -77,6 +77,7 @@ pub mod searchproviders;
 pub mod sendto;
 pub mod software;
 pub mod stillfile;
+pub mod subfolderwatch;
 pub mod subprocess;
 pub mod sysinfo;
 pub mod templates;
