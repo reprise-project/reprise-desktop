@@ -30,8 +30,17 @@ pub mod toolbar;
 pub mod tooltip;
 pub mod trackbar;
 
+use crate::look::Paint;
 use crate::pointer::Interaction;
-use crate::style::State;
+use crate::style::{Part, State, Style};
+use crate::theme::Color;
+
+/// A greyed `part`'s text ink: the part's Disabled text colour, or `gray_text` when the style
+/// registers none.
+pub(crate) fn disabled_ink(st: &Style, part: Part, p: &Paint) -> Color {
+    st.text_color(part, State::Disabled)
+        .unwrap_or(p.cs.gray_text)
+}
 
 /// The frame a one-part widget draws: Disabled over whatever the pointer
 /// does, then Pressed, Hot and Normal.

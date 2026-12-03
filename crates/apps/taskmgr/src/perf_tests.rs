@@ -316,7 +316,7 @@ fn a_click_on_a_row_picks_its_device_and_the_arrows_move_down_the_list() {
     assert_eq!(text(&t, "disk_active"), "50%");
     assert_eq!(text(&t, "disk_size"), "1.0 TB");
     let title = match t.form.item("disk_read_history").map(|i| &i.control) {
-        Some(form::Control::Group(title)) => title.clone(),
+        Some(form::Control::Group { title, .. }) => title.clone(),
         other => panic!("{other:?}"),
     };
     assert_eq!(

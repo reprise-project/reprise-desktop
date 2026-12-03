@@ -234,7 +234,14 @@ impl Item {
     }
 
     pub fn group(id: &'static str, rect: Rect, title: &str) -> Item {
-        Item::new(id, rect, Control::Group(title.into()))
+        Item::new(
+            id,
+            rect,
+            Control::Group {
+                title: title.into(),
+                enabled: true,
+            },
+        )
     }
 
     pub fn group_title(id: &'static str, x: i32, y: i32, w: i32, title: &str) -> Item {
@@ -370,7 +377,8 @@ impl Item {
             | Control::Radio { enabled, .. }
             | Control::Edit { enabled, .. }
             | Control::Button { enabled, .. }
-            | Control::Link { enabled, .. } => *enabled = on,
+            | Control::Link { enabled, .. }
+            | Control::Group { enabled, .. } => *enabled = on,
             Control::HotKey(h) => h.enabled = on,
             Control::Memo(m) => m.enabled = on,
             Control::Arrange(a) => a.enabled = on,

@@ -362,7 +362,10 @@ fn a_rewrapped_note_in_a_view_pushes_what_lies_under_it() {
             Item::new(
                 "group",
                 Rect::new(4, 4, w + 12, 4 * LINE_H),
-                Control::Group("G".into()),
+                Control::Group {
+                    title: "G".into(),
+                    enabled: true,
+                },
             ),
             Item::lines("note", Rect::new(10, 20, w, 2 * LINE_H), &lines),
             Item::check("beside", w + 20, 20, "B"),

@@ -574,7 +574,7 @@ mod tests {
                         .items
                         .iter()
                         .map(|it| {
-                            let group = matches!(it.control, Control::Group(_));
+                            let group = matches!(it.control, Control::Group { .. });
                             (it.id, group, extent(it, &cm, &text, px))
                         })
                         .collect();
@@ -619,10 +619,10 @@ mod tests {
                 let at = format!("{}: {} from {r:?} to {n:?}", p.label(), it.id);
                 assert_eq!(it.id, now.id);
                 match &it.control {
-                    Control::Group(_) if r.right() == small.right() => {
+                    Control::Group { .. } if r.right() == small.right() => {
                         assert_eq!(n.right(), large.right(), "{at}")
                     }
-                    Control::Group(_) => assert_eq!(n.width, r.width, "{at}"),
+                    Control::Group { .. } => assert_eq!(n.width, r.width, "{at}"),
                     Control::Edit { .. }
                     | Control::ListBox { .. }
                     | Control::Tree(_)
@@ -707,7 +707,7 @@ mod tests {
                     label = Some(shown(&lines.join(" ")));
                     continue;
                 }
-                C::Group(_) => {
+                C::Group { .. } => {
                     label = None;
                     continue;
                 }
@@ -844,7 +844,9 @@ mod tests {
                 }
             }
             titles.extend(f.items.iter().filter_map(|it| match &it.control {
-                C::Group(t) | C::GroupTitle(t) => Some((p, reprisekit::text::split_mnemonic(t).0)),
+                C::Group { title: t, .. } | C::GroupTitle(t) => {
+                    Some((p, reprisekit::text::split_mnemonic(t).0))
+                }
                 _ => None,
             }));
         }

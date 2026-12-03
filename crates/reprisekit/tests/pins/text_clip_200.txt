@@ -58,7 +58,6 @@ blue-variants-dark.png "Ember dark: tooltip" x1
 blue-variants-dark.png "File and Folder Tasks" x20
 blue-variants-dark.png "Greyed" x10
 blue-variants-dark.png "Help" x20
-blue-variants-dark.png "Hot" x10
 blue-variants-dark.png "List" x10
 blue-variants-dark.png "Match case" x10
 blue-variants-dark.png "Name" x40
@@ -82,7 +81,6 @@ blue-variants-dark.png "Olive Green dark: status bar" x1
 blue-variants-dark.png "Olive Green dark: task pane" x1
 blue-variants-dark.png "Olive Green dark: toolbar" x1
 blue-variants-dark.png "Olive Green dark: tooltip" x1
-blue-variants-dark.png "Open" x10
 blue-variants-dark.png "S  M  T  W  T  F  S" x20
 blue-variants-dark.png "Sapphire dark: common controls" x1
 blue-variants-dark.png "Sapphire dark: explorer bar" x1
@@ -175,7 +173,6 @@ blue-variants.png "Ember: tooltip" x1
 blue-variants.png "File and Folder Tasks" x20
 blue-variants.png "Greyed" x10
 blue-variants.png "Help" x20
-blue-variants.png "Hot" x10
 blue-variants.png "List" x10
 blue-variants.png "Match case" x10
 blue-variants.png "Name" x40
@@ -199,7 +196,6 @@ blue-variants.png "Olive Green: status bar" x1
 blue-variants.png "Olive Green: task pane" x1
 blue-variants.png "Olive Green: toolbar" x1
 blue-variants.png "Olive Green: tooltip" x1
-blue-variants.png "Open" x10
 blue-variants.png "S  M  T  W  T  F  S" x20
 blue-variants.png "Sapphire: common controls" x1
 blue-variants.png "Sapphire: explorer bar" x1

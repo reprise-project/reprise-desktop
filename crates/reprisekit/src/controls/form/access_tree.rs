@@ -107,8 +107,12 @@ impl Form {
                     noted = None;
                     continue;
                 }
-                Control::Group(title) => {
-                    let id = tree.push(up, key, access::named(Role::Group, r, title));
+                Control::Group { title, enabled } => {
+                    let mut n = access::named(Role::Group, r, title);
+                    if !enabled {
+                        n.set_disabled();
+                    }
+                    let id = tree.push(up, key, n);
                     groups.push((r, id));
                     label = None;
                     beside = None;

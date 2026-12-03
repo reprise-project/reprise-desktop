@@ -679,6 +679,7 @@ impl Sheet {
         let selected = self.profiles.available.iter().position(|p| p == shown);
         page.set_combo("profile", selected.unwrap_or(0));
         page.set_enabled("profile", !labels.is_empty());
+        page.set_enabled("schemes_g", !labels.is_empty());
         for (name, id, note) in PLANS {
             let offered = self.profiles.available.iter().any(|p| p == name);
             page.set_check(id, shown == name);
@@ -1283,6 +1284,17 @@ mod tests {
         }
     }
 
+    fn schemes_group_enabled(s: &Sheet) -> bool {
+        match &s.sheet.pages[TAB_SCHEMES]
+            .item("schemes_g")
+            .unwrap()
+            .control
+        {
+            Control::Group { enabled, .. } => *enabled,
+            _ => panic!("the schemes group is a group box"),
+        }
+    }
+
     #[test]
     fn the_profile_combo_lists_the_daemons_profiles() {
         let s = Sheet::new(&Settings::default(), &laptop(), &profiles("balanced"), None);
@@ -1291,12 +1303,14 @@ mod tests {
         assert_eq!(rows, ["Power saver", "Balanced", "Performance"]);
         assert_eq!(c.selected, 1, "the active profile is selected");
         assert!(c.enabled);
+        assert!(schemes_group_enabled(&s));
         assert!(!s.dirty(), "opens clean");
 
         let s = sheet();
         let c = profile_combo(&s);
         assert!(c.items.is_empty(), "no daemon, no rows");
         assert!(!c.enabled, "no daemon, the combo is greyed");
+        assert!(!schemes_group_enabled(&s), "and its group's title with it");
     }
 
     #[test]

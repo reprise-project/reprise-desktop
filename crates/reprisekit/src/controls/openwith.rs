@@ -633,6 +633,7 @@ impl OpenWith {
             lay.group.scaled(s),
             label,
             &cues.label(&group()),
+            true,
             px,
         );
         let shown = match (self.focus == Focus::List && active, dots) {

@@ -211,7 +211,7 @@ impl Form {
                     Control::Button { label, .. } => fit::Kind::Button {
                         need: measure(label) + 2 * fit::BUTTON_PAD,
                     },
-                    Control::Group(_) => fit::Kind::Group,
+                    Control::Group { .. } => fit::Kind::Group,
                     Control::GroupTitle(_)
                     | Control::Blank
                     | Control::Separator

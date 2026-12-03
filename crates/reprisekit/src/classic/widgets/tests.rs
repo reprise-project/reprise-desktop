@@ -102,7 +102,7 @@ fn a_grown_tab_label_keeps_its_descenders() {
         (true, Rect::new(2, 2, 84, tab_h + 2)),
     ] {
         let mut c = Canvas::new(120, 80);
-        draw_tab(&mut c, &text, &p, r, "gyp", open, page, px);
+        draw_tab(&mut c, &text, &p, r, "gyp", open, true, page, px);
         assert_eq!(
             ink_rows(&c),
             want,
@@ -282,6 +282,7 @@ fn group_box_corners_take_the_right_ls_colour() {
         g,
         lr,
         "G",
+        true,
         theme.fonts.size_px,
     );
     let at = |x: i32, y: i32| c.get(g.x + x, g.y + y);
@@ -303,7 +304,16 @@ fn group_box_label_gap_counts_the_access_key() {
     let lr = Rect::new(g.x + 9, g.y - 5, plain, 13);
     let mut c = Canvas::new(400, 160);
     c.fill_rect(Rect::new(0, 0, 400, 160), cs.button_face);
-    draw_group_box(&mut c, &text, &classic_paint(cs, 1), g, lr, "&Programs", px);
+    draw_group_box(
+        &mut c,
+        &text,
+        &classic_paint(cs, 1),
+        g,
+        lr,
+        "&Programs",
+        true,
+        px,
+    );
     let face = cs.button_face.argb();
     let gap: Vec<i32> = (g.x..g.right())
         .filter(|&x| c.get(x, g.y) == face)

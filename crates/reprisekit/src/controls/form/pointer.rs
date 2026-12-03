@@ -453,7 +453,7 @@ impl Form {
                 Control::Label { .. }
                 | Control::Lines(_)
                 | Control::GreyedLines(_)
-                | Control::Group(_)
+                | Control::Group { .. }
                 | Control::GroupTitle(_)
                 | Control::Separator
                 | Control::Rule

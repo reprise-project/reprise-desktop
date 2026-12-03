@@ -211,7 +211,10 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 let ink = group_label_ink(p);
                 draw_label(c, text, r, &p.label(title), false, ink, Align::Left, px, s);
             }
-            Control::Group(label) => {
+            Control::Group {
+                title: label,
+                enabled,
+            } => {
                 // A group box's label is laid out at its ink, 10 px in:
                 // the UI font's pen sits there, the second dialog font's
                 // a column left. The line's break opens 2 px before the
@@ -221,8 +224,8 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 let lr = Rect::new(lx, r.y - grow.len(5) * s, lw, grow.len(LINE_H) * s);
                 let lr = text.ink_box(lr, label, false, px, c.scale());
                 match page::inks(p).filter(|_| form.sections) {
-                    Some(inks) => page::draw_section(c, text, p, &inks, r, lr, label, px),
-                    None => draw_group_box(c, text, p, r, lr, label, px),
+                    Some(inks) => page::draw_section(c, text, p, &inks, r, lr, label, *enabled, px),
+                    None => draw_group_box(c, text, p, r, lr, label, *enabled, px),
                 }
             }
             Control::Separator if form.under_rule(p, placed) => {}

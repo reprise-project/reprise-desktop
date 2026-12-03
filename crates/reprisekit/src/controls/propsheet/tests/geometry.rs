@@ -372,7 +372,10 @@ fn preview_sheet() -> PropSheet {
         Item::new(
             "device_group",
             Rect::new(14, 40, 321, 60),
-            Control::Group("Device volume".into()),
+            Control::Group {
+                title: "Device volume".into(),
+                enabled: true,
+            },
         ),
         Item::new(
             "volume",

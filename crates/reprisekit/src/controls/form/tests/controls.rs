@@ -694,8 +694,8 @@ fn the_calendar_and_time_field_take_clicks_and_keys() {
 
 /// The tree a form gives a screen reader: its group holds the radios
 /// inside it, a field is labelled by the text before it, labels lose
-/// their `&`, a check box carries its state and the focused field is
-/// the focus.
+/// their `&`, a check box carries its state, the focused field is
+/// the focus and a greyed group is disabled.
 #[test]
 fn a_forms_tree_nests_labels_and_reports_state_and_focus() {
     use crate::access::{ROOT, Tree};
@@ -735,6 +735,13 @@ fn a_forms_tree_nests_labels_and_reports_state_and_focus() {
         Some(accesskit::Toggled::True)
     );
     assert!(tree.find(Role::DefaultButton, "OK").is_some());
+    assert!(!tree.get(group).unwrap().is_disabled());
+
+    form.set_enabled("dir", false);
+    let mut tree = Tree::window("Find", (220, 170));
+    form.access(&mut tree, ROOT, &text, 11);
+    let group = tree.find(Role::Group, "Direction").unwrap();
+    assert!(tree.get(group).unwrap().is_disabled(), "a greyed group");
 }
 
 /// A notch over a Change Icon list scrolls it one column, down to the

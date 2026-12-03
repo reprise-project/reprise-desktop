@@ -182,9 +182,7 @@ pub fn draw_disabled_label(
 ) {
     let label = &*p.label(label);
     if let (Some(st), Some(part)) = (p.look.style(), part) {
-        let ink = st
-            .text_color(part, State::Disabled)
-            .unwrap_or(p.cs.gray_text);
+        let ink = styled::disabled_ink(st, part, p);
         classic::widgets::draw_label(c, text.inked(), r, label, false, ink, align, px, p.s);
         return;
     }
@@ -306,6 +304,8 @@ pub fn draw_radio_disabled(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
     classic::widgets::draw_radio_disabled(c, p, b, checked)
 }
 
+/// A group box; a greyed one (`!enabled`) greys its label as a greyed control's.
+#[expect(clippy::too_many_arguments)]
 pub fn draw_group_box(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -313,14 +313,25 @@ pub fn draw_group_box(
     g: Rect,
     label_r: Rect,
     label: &str,
+    enabled: bool,
     px: u32,
 ) {
     if let Some(st) = p.look.style()
-        && styled::groupbox::draw_group_box(st, c, text, p, g, label_r, &p.label(label), px)
+        && styled::groupbox::draw_group_box(
+            st,
+            c,
+            text,
+            p,
+            g,
+            label_r,
+            &p.label(label),
+            enabled,
+            px,
+        )
     {
         return;
     }
-    classic::widgets::draw_group_box(c, text, p, g, label_r, label, px)
+    classic::widgets::draw_group_box(c, text, p, g, label_r, label, enabled, px)
 }
 
 /// A vertical scrollbar; the style draws the part `lit` names in its state.
@@ -839,6 +850,7 @@ pub fn draw_drop_list(c: &mut Canvas, p: &Paint, r: Rect) {
 }
 
 /// One tab of a sheet's strip. `hot` is a closed tab under the pointer, which only the style draws apart.
+/// A greyed tab (`!enabled`) greys its label as a greyed control's.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_tab(
     c: &mut Canvas,
@@ -848,15 +860,16 @@ pub fn draw_tab(
     label: &str,
     open: bool,
     hot: bool,
+    enabled: bool,
     page: Rect,
     px: u32,
 ) {
     if let Some(st) = p.look.style()
-        && styled::tab::draw_tab(st, c, text, p, r, label, open, hot, page, px)
+        && styled::tab::draw_tab(st, c, text, p, r, label, open, hot, enabled, page, px)
     {
         return;
     }
-    classic::widgets::draw_tab(c, text, p, r, label, open, page, px)
+    classic::widgets::draw_tab(c, text, p, r, label, open, enabled, page, px)
 }
 
 /// The focus ring round the open tab of a focused strip, `ring` in device px.
@@ -905,7 +918,7 @@ pub fn draw_doc_tab(
     let band = match p.look.style() {
         Some(st) if glass => styled::doctab::draw_glass_tab(st, c, p, t.r, t.open, t.hot, page),
         _ => {
-            draw_tab(c, text, p, t.r, "", t.open, t.hot, page, px);
+            draw_tab(c, text, p, t.r, "", t.open, t.hot, true, page, px);
             tab_label_rect(p, t.r, t.open)
         }
     };
@@ -958,7 +971,7 @@ pub fn draw_doc_adder(
         Some(st) if glass => {
             styled::doctab::draw_glass_tab(st, c, p, body, false, hot, body);
         }
-        _ => draw_tab(c, text, p, body, "", false, hot, body, px),
+        _ => draw_tab(c, text, p, body, "", false, hot, true, body, px),
     }
     let ink = doc_ink(p, glass, false);
     let well = |r: Rect| Rect::new(r.x + 2 * s, r.y + 3 * s, r.width - 4 * s, r.height - 5 * s);
@@ -1812,6 +1825,7 @@ mod tests {
                 "Tab",
                 false,
                 hot,
+                true,
                 page,
                 px,
             );
@@ -1934,6 +1948,54 @@ mod tests {
             draw(Interaction::Idle, false, false),
             draw(Interaction::Idle, true, true),
         ]
+    }
+
+    /// A group box and a closed and an open tab, their captions live or greyed, on the face.
+    fn captions(interface: Interface, s: i32, enabled: bool) -> Canvas {
+        let theme = theme_for(interface).scaled(s);
+        let text = crate::text::TextRenderer::load(&theme.fonts);
+        let (p, px) = (theme.paint(), theme.fonts.size_px);
+        let mut c = Canvas::new(130 * s as u32, 100 * s as u32);
+        c.fill_rect(c.bounds(), theme.colors.button_face);
+        let g = Rect::new(2, 10, 120, 36).scaled(s);
+        let lr = Rect::new(10, 4, 80, 13).scaled(s);
+        draw_group_box(&mut c, &text, &p, g, lr, "&Power schemes", enabled, px);
+        let page = Rect::new(2, 74, 120, 24).scaled(s);
+        draw_page(&mut c, &p, page);
+        for (x, label, open) in [(6, "Gyp", false), (56, "Joy", true)] {
+            let r = Rect::new(x, 56, 50, 18).scaled(s);
+            draw_tab(&mut c, &text, &p, r, label, open, false, enabled, page, px);
+        }
+        c
+    }
+
+    #[test]
+    fn greyed_group_box_and_tab_captions_pin_in_every_look_at_1_and_2() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let ink = theme_for(interface).colors.button_text.argb();
+            for s in [1, 2] {
+                let (live, grey) = (captions(interface, s, true), captions(interface, s, false));
+                assert!(
+                    live != grey,
+                    "{interface:?} {s}: the greyed captions differ"
+                );
+                let inked = |c: &Canvas| {
+                    (0..c.height as i32)
+                        .flat_map(|y| (0..c.width as i32).map(move |x| (x, y)))
+                        .filter(|&(x, y)| c.get(x, y) == ink)
+                        .count()
+                };
+                assert!(
+                    inked(&live) > 0,
+                    "{interface:?} {s}: live captions ink the text colour"
+                );
+                assert_eq!(inked(&grey), 0, "{interface:?} {s}: greyed captions don't");
+                got.push((format!("{interface:?} {s}"), fnv(&grey)));
+            }
+        }
+        crate::pins::check("look/greyed_captions", &got);
     }
 
     #[test]
