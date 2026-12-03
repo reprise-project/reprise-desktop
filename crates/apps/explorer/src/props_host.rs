@@ -46,6 +46,7 @@ impl Explorer {
     /// selected (the Recycle Bin's is Recycle Bin Properties). A Desktop row alone opens its
     /// place's sheet; among other entries it is left out.
     pub fn properties(&mut self, ctx: &mut Ctx) -> Reply {
+        self.app_index.ready();
         use crate::place::Place;
         self.note_sheet_error_read();
         let picked: Vec<usize> = self.picked().map(|(i, _)| i).collect();
@@ -117,6 +118,7 @@ impl Explorer {
         title: &str,
         ctx: &mut Ctx,
     ) -> Reply {
+        self.app_index.ready();
         self.note_sheet_error_read();
         let (path, name, title) = (path.to_path_buf(), name.to_string(), title.to_string());
         let (apps, globs) = (self.app_index.clone(), self.globs.clone());
@@ -134,6 +136,7 @@ impl Explorer {
     /// `--properties PATH`'s sheet, for a path no listing shows: its name, a launcher's or a
     /// Start menu entry's own included, is read with the rest of the sheet.
     pub(crate) fn open_path_properties(&mut self, path: &Path, ctx: &mut Ctx) -> Reply {
+        self.app_index.ready();
         let path = path.to_path_buf();
         let (apps, globs) = (self.app_index.clone(), self.globs.clone());
         let scale = ctx.icons.scale();
@@ -157,6 +160,7 @@ impl Explorer {
     /// `--properties PATH...`'s sheet: the combined sheet when two or more of `paths` read, else
     /// the first path's own.
     pub(crate) fn open_paths_properties(&mut self, paths: &[PathBuf], ctx: &mut Ctx) -> Reply {
+        self.app_index.ready();
         let [first, ..] = paths else {
             return Reply::none();
         };
@@ -209,6 +213,7 @@ impl Explorer {
     }
 
     fn open_bin_item_properties(&mut self, it: reprisefs::listing::Item, ctx: &mut Ctx) -> Reply {
+        self.app_index.ready();
         let (path, name) = (it.path.clone(), it.label().to_string());
         let (apps, globs) = (self.app_index.clone(), self.globs.clone());
         let scale = ctx.icons.scale();
@@ -538,6 +543,7 @@ impl Explorer {
     }
 
     fn open_set_properties(&mut self, ctx: &mut Ctx) -> Reply {
+        self.app_index.ready();
         use crate::place::Place;
         if matches!(
             self.place,
@@ -663,6 +669,7 @@ impl Explorer {
     }
 
     fn change_icon(&mut self, ctx: &mut Ctx) -> Reply {
+        self.app_index.ready();
         use reprisekit::controls::filesheet::FOLDER_ICON_NAMES;
         let Some(p) = self.props.as_ref() else {
             return Reply::none();
