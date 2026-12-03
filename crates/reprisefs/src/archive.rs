@@ -1161,6 +1161,16 @@ struct ListingsInner {
     /// a visit back does not pay for it again.
     listed: VecDeque<(PathBuf, Stamp, Listed)>,
     running: Option<Arc<Meter>>,
+    /// The last [`KEPT_LISTINGS`] archives [`Listings::entries_beside`] listed, apart from
+    /// `listed` so they never push the view's out.
+    beside: VecDeque<(PathBuf, Stamp, Listed)>,
+    /// The listings beside under way, one per archive, which its other readers join.
+    flights: Vec<(PathBuf, Stamp, Arc<Flight>)>,
+    /// Set by [`Listings::close_beside`]: no listing beside starts again.
+    beside_closed: bool,
+    /// Runs on a listing beside's thread before it lists, for tests to hold one there.
+    #[cfg(test)]
+    before_beside: Option<BeforeBeside>,
     /// The password checks running ([`Listings::check_key`]).
     checking: Vec<Arc<Meter>>,
     /// The passwords [`Listings::keep`] was given, kept while the window lasts and the zip is
@@ -1188,6 +1198,35 @@ impl ListingsInner {
     }
 }
 
+#[cfg(test)]
+type BeforeBeside = Arc<dyn Fn(&Path, &Meter) + Send + Sync>;
+
+/// One listing beside under way, and its outcome once it lands or is cancelled.
+#[derive(Default)]
+struct Flight {
+    meter: Meter,
+    landed: Mutex<Option<Listed>>,
+    cv: std::sync::Condvar,
+}
+
+impl Flight {
+    /// Sets the outcome unless one is set, and wakes the readers waiting on it.
+    fn land(&self, listed: Listed) {
+        let mut landed = self.landed.lock().unwrap_or_else(|e| e.into_inner());
+        landed.get_or_insert(listed);
+        self.cv.notify_all();
+    }
+
+    fn wait(&self) -> Listed {
+        let landed = self.landed.lock().unwrap_or_else(|e| e.into_inner());
+        let landed =
+            (self.cv.wait_while(landed, |l| l.is_none())).unwrap_or_else(|e| e.into_inner());
+        landed
+            .clone()
+            .unwrap_or_else(|| Err(Failure::Cancelled.why()))
+    }
+}
+
 /// A password [`Listings::check_key`] found opens a zip as it was then, for [`Listings::keep`].
 #[derive(Debug)]
 pub struct Opened(PathBuf, Stamp, Key);
@@ -1209,6 +1248,71 @@ impl Listings {
     pub fn entries(&self, archive: &Path) -> Listed {
         self.listing(archive)
             .unwrap_or_else(|| Err(Failure::Cancelled.why()))
+    }
+
+    /// [`Listings::entries`] for a reader beside the view (a folder tree): a listing the view
+    /// keeps is taken, and an archive it does not keep lists without stopping the view's listing,
+    /// kept beside it while unchanged. Readers of one archive share one listing, and other
+    /// archives list at once beside it. [`Listings::close_beside`] stops them.
+    pub fn entries_beside(&self, archive: &Path) -> Listed {
+        let Some(stamp) = Stamp::of(archive) else {
+            return Err(tr!("archive-missing"));
+        };
+        let flight = Arc::new(Flight::default());
+        let key = {
+            let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            let held = (inner.listed.iter().chain(&inner.beside))
+                .find(|(p, s, _)| p == archive && *s == stamp);
+            if let Some((.., listed)) = held {
+                return listed.clone();
+            }
+            if inner.beside_closed {
+                return Err(Failure::Cancelled.why());
+            }
+            let flying = (inner.flights.iter()).find(|(p, s, _)| p == archive && *s == stamp);
+            if let Some((.., other)) = flying {
+                let other = other.clone();
+                drop(inner);
+                return other.wait();
+            }
+            (inner.flights).push((archive.to_path_buf(), stamp, flight.clone()));
+            inner.key(archive, Some(stamp))
+        };
+        #[cfg(test)]
+        let before = self.0.lock().unwrap().before_beside.clone();
+        #[cfg(test)]
+        if let Some(before) = before {
+            before(archive, &flight.meter);
+        }
+        let listed = list_keyed(archive, key.as_ref(), &flight.meter).map(Arc::new);
+        drop(key);
+        let listed = match flight.meter.cancelled() {
+            true => Err(Failure::Cancelled.why()),
+            false => listed,
+        };
+        let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        inner.flights.retain(|(.., f)| !Arc::ptr_eq(f, &flight));
+        if !flight.meter.cancelled() {
+            inner.beside.retain(|(p, ..)| p != archive);
+            if inner.beside.len() >= KEPT_LISTINGS {
+                inner.beside.pop_front();
+            }
+            (inner.beside).push_back((archive.to_path_buf(), stamp, listed.clone()));
+        }
+        drop(inner);
+        flight.land(listed.clone());
+        listed
+    }
+
+    /// Stops the listings beside under way, so their readers return at once, and every later
+    /// one: the window closes.
+    pub fn close_beside(&self) {
+        let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        inner.beside_closed = true;
+        for (.., flight) in &inner.flights {
+            flight.meter.cancel();
+            flight.land(Err(Failure::Cancelled.why()));
+        }
     }
 
     /// [`Listings::entries`], or None when another listing or [`Listings::cancel`] stopped it.
@@ -1363,6 +1467,7 @@ impl Listings {
         let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
         inner.keys.retain(|(p, ..)| *p != archive);
         inner.listed.retain(|(p, ..)| *p != archive);
+        inner.beside.retain(|(p, ..)| *p != archive);
         inner.keys.push((archive, stamp, key));
     }
 
@@ -2282,6 +2387,7 @@ fn copy_tree_within(
 pub(crate) mod tests {
     use super::*;
     use std::process::Command;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
     thread_local! {
         /// The argv of every bsdtar or bsdcat this thread started ([`spawn`]).
@@ -2707,6 +2813,142 @@ pub(crate) mod tests {
         bsdtar(t.path(), &["-rf", "t.tar", "b"]);
         let two = l.entries(&tar).unwrap();
         assert_eq!(two.len(), 2, "a changed archive lists again");
+    }
+
+    #[test]
+    fn a_listing_beside_takes_one_kept_and_leaves_the_running_one_and_the_kept_alone() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join("a"), "a").unwrap();
+        bsdtar(t.path(), &["-cf", "t.tar", "a"]);
+        bsdtar(t.path(), &["-cf", "u.tar", "a"]);
+        let (tar, other) = (t.path().join("t.tar"), t.path().join("u.tar"));
+        let l = Listings::default();
+        let kept = l.entries(&tar).unwrap();
+        assert!(Arc::ptr_eq(&kept, &l.entries_beside(&tar).unwrap()));
+
+        let running = Arc::new(Meter::default());
+        l.0.lock().unwrap().running = Some(running.clone());
+        assert_eq!(l.entries_beside(&other).unwrap().len(), 1);
+        assert!(!running.cancelled(), "the running listing goes on");
+        let inner = l.0.lock().unwrap();
+        assert!(
+            !inner.listed.iter().any(|(p, ..)| *p == other),
+            "a listing beside is not kept with the view's"
+        );
+    }
+
+    #[test]
+    fn a_listing_beside_is_kept_beside_until_the_archive_changes() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join("a"), "a").unwrap();
+        bsdtar(t.path(), &["-cf", "t.tar", "a"]);
+        let tar = t.path().join("t.tar");
+        let l = Listings::default();
+        let one = l.entries_beside(&tar).unwrap();
+        assert!(
+            Arc::ptr_eq(&one, &l.clone().entries_beside(&tar).unwrap()),
+            "listed once"
+        );
+        std::fs::write(t.path().join("b"), "b").unwrap();
+        bsdtar(t.path(), &["-rf", "t.tar", "b"]);
+        assert_eq!(
+            l.entries_beside(&tar).unwrap().len(),
+            2,
+            "a changed archive lists again"
+        );
+    }
+
+    /// Listings whose listing beside of `held` waits until `go` is set or it is cancelled, and
+    /// the number of listings beside started.
+    fn holding(held: &Path, go: &Arc<AtomicBool>) -> (Listings, Arc<AtomicUsize>) {
+        let l = Listings::default();
+        let started = Arc::new(AtomicUsize::new(0));
+        let (held, go, count) = (held.to_path_buf(), go.clone(), started.clone());
+        l.0.lock().unwrap().before_beside = Some(Arc::new(move |archive: &Path, m: &Meter| {
+            count.fetch_add(1, SeqCst);
+            while archive == held && !go.load(SeqCst) && !m.cancelled() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }));
+        (l, started)
+    }
+
+    /// `read` on a thread, answered within ten seconds or not at all.
+    fn read_beside(l: &Listings, archive: &Path) -> std::sync::mpsc::Receiver<Listed> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (l, archive) = (l.clone(), archive.to_path_buf());
+        std::thread::spawn(move || {
+            let _ = tx.send(l.entries_beside(&archive));
+        });
+        rx
+    }
+
+    fn until(done: impl Fn() -> bool) {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !done() {
+            assert!(std::time::Instant::now() < end, "in time");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    const ANSWER: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// Two tars of one file `a`: `t.tar` and `u.tar`.
+    fn two_tars() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join("a"), "a").unwrap();
+        bsdtar(t.path(), &["-cf", "t.tar", "a"]);
+        bsdtar(t.path(), &["-cf", "u.tar", "a"]);
+        let (tar, other) = (t.path().join("t.tar"), t.path().join("u.tar"));
+        (t, tar, other)
+    }
+
+    #[test]
+    fn an_archive_listing_beside_slowly_does_not_hold_another() {
+        let (_t, tar, other) = two_tars();
+        let go = Arc::new(AtomicBool::new(false));
+        let (l, started) = holding(&tar, &go);
+        let slow = read_beside(&l, &tar);
+        until(|| started.load(SeqCst) == 1);
+        let quick = read_beside(&l, &other).recv_timeout(ANSWER);
+        assert_eq!(quick.expect("answered").unwrap().len(), 1);
+        go.store(true, SeqCst);
+        assert_eq!(slow.recv_timeout(ANSWER).unwrap().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn readers_of_one_archive_beside_share_its_listing() {
+        let (_t, tar, _) = two_tars();
+        let go = Arc::new(AtomicBool::new(false));
+        let (l, started) = holding(&tar, &go);
+        let first = read_beside(&l, &tar);
+        until(|| started.load(SeqCst) == 1);
+        let flight = l.0.lock().unwrap().flights[0].2.clone();
+        let second = read_beside(&l, &tar);
+        until(|| Arc::strong_count(&flight) == 4);
+        go.store(true, SeqCst);
+        let (one, two) = (first.recv_timeout(ANSWER), second.recv_timeout(ANSWER));
+        assert!(Arc::ptr_eq(&one.unwrap().unwrap(), &two.unwrap().unwrap()));
+        assert_eq!(started.load(SeqCst), 1, "listed once");
+    }
+
+    #[test]
+    fn closing_stops_a_listing_beside_its_readers_and_later_ones() {
+        let (_t, tar, other) = two_tars();
+        let never = Arc::new(AtomicBool::new(false));
+        let (l, started) = holding(&tar, &never);
+        let first = read_beside(&l, &tar);
+        until(|| started.load(SeqCst) == 1);
+        let flight = l.0.lock().unwrap().flights[0].2.clone();
+        let second = read_beside(&l, &tar);
+        until(|| Arc::strong_count(&flight) == 4);
+        l.close_beside();
+        let cancelled = Err(Failure::Cancelled.why());
+        assert_eq!(first.recv_timeout(ANSWER).unwrap(), cancelled);
+        assert_eq!(second.recv_timeout(ANSWER).unwrap(), cancelled);
+        assert_eq!(l.entries_beside(&other), cancelled, "no later one lists");
+        assert_eq!(started.load(SeqCst), 1);
+        assert!(l.0.lock().unwrap().beside.is_empty());
     }
 
     #[test]

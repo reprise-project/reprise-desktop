@@ -254,15 +254,6 @@ impl Place {
         )
     }
 
-    /// The place the Folders tree selects for `self`: a compressed folder's is the folder
-    /// holding the archive.
-    pub fn in_tree(&self) -> Place {
-        match self {
-            Place::Archive(file, _) => file.parent().map_or(Place::Computer, Place::from_path),
-            _ => self.clone(),
-        }
-    }
-
     /// The archive and the path inside it of an item listed in a compressed folder.
     pub fn archive_entry(&self, item: &Path) -> Option<(&Path, PathBuf)> {
         let Place::Archive(file, _) = self else {
@@ -465,13 +456,25 @@ pub fn drive_mounts(drives: &[Drive], shares: &[Share]) -> Vec<PathBuf> {
 }
 
 /// A tree node's child folders: `listed`'s directories (a Desktop row as its place) minus any
-/// that is a drive's mount point; a drive shows once, under Computer.
-pub fn tree_subfolders(listed: &Listed, mounts: &[PathBuf]) -> Vec<(String, Place)> {
-    listed
-        .items
-        .iter()
-        .filter(|it| it.is_folder() && !mounts.iter().any(|m| m == &it.path))
-        .map(|it| (it.name.clone(), Place::from_path(&it.path)))
+/// that is a drive's mount point (a drive shows once, under Computer), and the files `compressed`
+/// takes for compressed folders.
+pub fn tree_subfolders(
+    listed: &Listed,
+    mounts: &[PathBuf],
+    compressed: impl Fn(&Item) -> bool,
+) -> Vec<(String, Place)> {
+    (listed.items.iter())
+        .filter_map(|it| {
+            let place = match it.is_folder() {
+                true if mounts.contains(&it.path) => return None,
+                true => Place::from_path(&it.path),
+                false if !it.is_dir && !it.is_link && compressed(it) => {
+                    Place::Archive(it.path.clone(), PathBuf::new())
+                }
+                false => return None,
+            };
+            Some((it.name.clone(), place))
+        })
         .collect()
 }
 
@@ -1495,8 +1498,13 @@ mod tests {
             kind: "Shortcut".to_string(),
             ..dir("usr link")
         };
+        let zip = Item {
+            is_dir: false,
+            kind: "Compressed Folder".to_string(),
+            ..dir("a.zip")
+        };
         let listed = Listed {
-            items: vec![dir("home"), dir("usr"), link],
+            items: vec![dir("home"), dir("usr"), link, zip],
             groups: Vec::new(),
             drives: Vec::new(),
             error: None,
@@ -1504,11 +1512,23 @@ mod tests {
             extract_to: None,
         };
         assert_eq!(
-            tree_subfolders(&listed, &mounts),
+            tree_subfolders(&listed, &mounts, |_| false),
             vec![("usr".to_string(), Place::Folder(PathBuf::from("/usr")))]
         );
         // With no second mount both are plain folders.
-        assert_eq!(tree_subfolders(&listed, &[PathBuf::from("/")]).len(), 2);
+        assert_eq!(
+            tree_subfolders(&listed, &[PathBuf::from("/")], |_| false).len(),
+            2
+        );
+        let zips = tree_subfolders(&listed, &mounts, |it| it.name.ends_with(".zip"));
+        assert_eq!(
+            zips.last(),
+            Some(&(
+                "a.zip".to_string(),
+                Place::Archive("/a.zip".into(), PathBuf::new())
+            )),
+            "a compressed folder is a node"
+        );
     }
 
     #[test]
@@ -1950,7 +1970,7 @@ mod tests {
             assert_eq!(it.kind, "System Folder");
             assert_eq!(Some(Place::from_path(&it.path)), Place::of_row(&it.path));
         }
-        let places: Vec<Place> = (tree_subfolders(&listed, &[]).into_iter())
+        let places: Vec<Place> = (tree_subfolders(&listed, &[], |_| false).into_iter())
             .map(|(_, p)| p)
             .collect();
         let mut tree = desktop_places().to_vec();

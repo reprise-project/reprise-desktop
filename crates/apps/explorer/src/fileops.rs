@@ -1266,6 +1266,7 @@ impl Explorer {
         self.flush_settings();
         // A password check is a job the close would wait for.
         self.archives.cancel();
+        self.archives.close_beside();
         self.closing = self
             .dialogs
             .iter()

@@ -217,6 +217,7 @@ impl Explorer {
             volumes: &self.volumes,
             shares: &self.shares.shares,
             drive_mounts: &self.drive_mounts,
+            archives: None,
         };
         let mut tree = TreeView::new(Vec::new(), Style::Picker);
         let mut places = foldertree::Places::default();
@@ -232,7 +233,7 @@ impl Explorer {
         let walk_to = here.clone().unwrap_or(Place::Desktop);
         let mut walking = None;
         let chain = foldertree::to_fill(&tree, &places, &walk_to, inp.drive_mounts);
-        match self.read_job(ctx, self.chain_reader(chain)) {
+        match self.read_job(ctx, self.chain_reader(&places, chain)) {
             Ok(read) => {
                 foldertree::follow_with(
                     &mut tree,
@@ -499,6 +500,7 @@ impl Explorer {
             volumes: &self.volumes,
             shares: &self.shares.shares,
             drive_mounts: &self.drive_mounts,
+            archives: None,
         };
         if let Some(p) = foldertree::landing(&b.bf.tree, &b.places, under, at) {
             foldertree::fill_with(
@@ -610,6 +612,7 @@ impl Explorer {
             volumes: &self.volumes,
             shares: &self.shares.shares,
             drive_mounts: &self.drive_mounts,
+            archives: None,
         };
         let holder = to.parent().map(Place::from_path);
         let up = path.split_last().map(|(_, up)| up);
@@ -706,6 +709,7 @@ impl Explorer {
                     volumes: &self.volumes,
                     shares: &self.shares.shares,
                     drive_mounts: &self.drive_mounts,
+                    archives: None,
                 };
                 foldertree::fill_with(
                     &mut b.bf.tree,
@@ -739,6 +743,7 @@ impl Explorer {
             volumes: &self.volumes,
             shares: &self.shares.shares,
             drive_mounts: &self.drive_mounts,
+            archives: None,
         };
         let mut landed = left;
         if let Some(read) = b.walking.as_ref().and_then(|(_, job)| job.take())

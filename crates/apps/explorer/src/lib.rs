@@ -1606,7 +1606,7 @@ impl Explorer {
     /// history alone: F5, View > Refresh, and Enter on the address already shown. The Folders
     /// tree reads the place's node again.
     pub fn refresh(&mut self, ctx: &mut Ctx) -> Reply {
-        let here = self.place.in_tree();
+        let here = self.place.clone();
         self.refill_tree_node(&here, ctx);
         if let Some(reply) = self.search_again(ctx) {
             return reply;
@@ -1774,7 +1774,7 @@ impl Explorer {
         let shares = self.shares.shares.clone();
         let portable = self.portable.clone();
         let mounts = self.drive_mounts.clone();
-        let to_fill = foldertree::to_fill(&self.tree, &self.tree_places, &place.in_tree(), &mounts);
+        let to_fill = foldertree::to_fill(&self.tree, &self.tree_places, &place, &mounts);
         let scale = ctx.icons.scale();
         let sizes = shellview::listing_px(ctx.theme.text);
         let tree_px = self.tree_places.px;
@@ -1800,6 +1800,10 @@ impl Explorer {
                 volumes: &volumes,
                 shares: &shares,
                 drive_mounts: &mounts,
+                archives: Some(foldertree::Archives {
+                    globs: &globs,
+                    listings: &archives,
+                }),
             };
             let tree = to_fill
                 .into_iter()
