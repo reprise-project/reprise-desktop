@@ -388,6 +388,7 @@ fn listing(
     read: Read,
     icons: &mut IconCache,
     exec_icon: bool,
+    specials: &[(PathBuf, &'static str)],
 ) -> Listing {
     let Read {
         path,
@@ -396,13 +397,12 @@ fn listing(
         sizes,
     } = read;
     read_icons.put(icons);
-    let specials = reprisefs::places::special_folders();
     let names: Vec<String> = rows
         .iter()
         .zip(&read_icons.own)
         .map(|(r, own)| match &r.item {
             it if exec_icon && it.exec && !it.is_dir => "application-x-executable".to_string(),
-            it => reprisefs::icons::item_icon_with(it, own.as_deref(), &specials, &|n| {
+            it => reprisefs::icons::item_icon_with(it, own.as_deref(), specials, &|n| {
                 icons.has_unread(n)
             }),
         })
@@ -474,9 +474,10 @@ fn found_listing(
     read: Read,
     icons: &mut IconCache,
     exec_icon: bool,
+    specials: &[(PathBuf, &'static str)],
 ) -> (Vec<Entry>, Vec<(String, OsString)>, ListingIcons) {
     let paths: Vec<PathBuf> = read.rows.iter().map(|r| r.item.path.clone()).collect();
-    let l = listing(folders, id, read, icons, exec_icon);
+    let l = listing(folders, id, read, icons, exec_icon, specials);
     let mut aliases = Vec::new();
     let entries = (l.folder.entries.into_iter().zip(paths))
         .map(|(mut e, path)| {
@@ -2029,7 +2030,15 @@ impl Host {
     fn show_read(&mut self, dlg: &mut FileDlg, id: FolderId, read: Read, icons: &mut IconCache) {
         let path = read.path.clone();
         let read_path = path.clone();
-        let mut l = listing(&mut self.folders, id, read, icons, self.exec_icon);
+        let specials = self.user_dirs.special_folders();
+        let mut l = listing(
+            &mut self.folders,
+            id,
+            read,
+            icons,
+            self.exec_icon,
+            &specials,
+        );
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let chain = reprisefs::places::dialog_chain(&path, home.as_deref(), self.drives.listed());
         self.chain = chain.iter().map(|link| link.kind).collect();
@@ -2099,7 +2108,15 @@ impl Host {
         if self.folders.path(id) != Some(read.path.as_path()) {
             return;
         }
-        let l = listing(&mut self.folders, id, read, icons, self.exec_icon);
+        let specials = self.user_dirs.special_folders();
+        let l = listing(
+            &mut self.folders,
+            id,
+            read,
+            icons,
+            self.exec_icon,
+            &specials,
+        );
         let fresh: HashMap<&str, &Entry> = l
             .folder
             .entries
@@ -2317,8 +2334,15 @@ impl Host {
         let Some(id) = dlg.folder() else {
             return false;
         };
-        let (entries, aliases, worn) =
-            found_listing(&mut self.folders, id, found.read, icons, self.exec_icon);
+        let specials = self.user_dirs.special_folders();
+        let (entries, aliases, worn) = found_listing(
+            &mut self.folders,
+            id,
+            found.read,
+            icons,
+            self.exec_icon,
+            &specials,
+        );
         if !dlg.set_found(found.serial, entries) {
             return false;
         }
