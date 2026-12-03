@@ -463,7 +463,7 @@ pub fn render_favorites(with_blue: bool) -> Canvas {
 }
 
 /// A form too tall for its client in each look: its buttons kept in the corner, the rest
-/// scrolled to the top, then to the end; its group greyed.
+/// scrolled to the top, then to the end; its note's access key on a descender, its group greyed.
 pub fn render_form_scroll(with_blue: bool) -> Canvas {
     use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
     use reprisekit::controls::form::{Control, Form, Item};
@@ -487,7 +487,11 @@ pub fn render_form_scroll(with_blue: bool) -> Canvas {
             mixed: None,
         };
         Form::new(vec![
-            Item::label("note", Rect::new(11, 11, 184, 13), "Choose one of these."),
+            Item::label(
+                "note",
+                Rect::new(11, 11, 184, 13),
+                "Choose onl&y one of these.",
+            ),
             Item::new(
                 "group",
                 Rect::new(9, 32, 186, 160),

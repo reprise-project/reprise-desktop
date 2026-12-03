@@ -1457,3 +1457,94 @@ fn shown_exact_escapes_what_draws_nothing_and_keeps_the_rest() {
         "a space at the end"
     );
 }
+
+/// The underline under a descender letter sits a clear row below its ink, inside the label's
+/// columns; under a letter without one it stays a row under the baseline.
+#[test]
+fn an_access_key_on_a_descender_underlines_below_its_ink() {
+    crate::pins::fonts();
+    let r = renderer();
+    let (white, black) = (Color::rgb(255, 255, 255), Color::rgb(0, 0, 0));
+    for px in [11u32, 16] {
+        for scale in [1, 2] {
+            for ch in ['g', 'j', 'p', 'q', 'y', 'e'] {
+                let rr = Rect::new(2, 2, 40, 22);
+                let draw = |label: &str| {
+                    let mut c = Canvas::with_scale(50, 30, scale);
+                    c.fill_rect(Rect::new(0, 0, 50, 30), white);
+                    r.draw_marked(&mut c, rr, label, false, black, Align::Left, px, 1);
+                    c
+                };
+                let (marked, plain) = (draw(&format!("&{ch}")), draw(&ch.to_string()));
+                let at = |c: &Canvas, x: i32, y: i32| c.pixels[(y * 50 * scale + x) as usize];
+                // What a blit sets: a smooth glyph's fringes from 1/8 coverage.
+                let dark = |c: &Canvas, y: i32| (0..50 * scale).any(|x| at(c, x, y) & 0xFF < 0xE0);
+                let rows: Vec<i32> = (0..30 * scale)
+                    .filter(|&y| (0..50 * scale).any(|x| at(&marked, x, y) != at(&plain, x, y)))
+                    .collect();
+                let what = format!("{ch} at {px} px, scale {scale}");
+                assert_eq!(
+                    rows.len(),
+                    scale as usize,
+                    "{what}: the underline is a pixel thick"
+                );
+                let ink_end = (0..30 * scale).rev().find(|&y| dark(&plain, y)).unwrap() + 1;
+                let baseline = scale * r.baseline(rr, false, px).unwrap();
+                match ch {
+                    'e' => assert_eq!(
+                        rows[0],
+                        baseline + scale,
+                        "{what}: a row under the baseline"
+                    ),
+                    _ => assert_eq!(
+                        rows[0],
+                        ink_end + scale,
+                        "{what}: a clear row below the ink"
+                    ),
+                }
+            }
+        }
+    }
+}
+
+/// A descender key's underline in a 13 px row at 11 px, where a clear row below the ink would
+/// leave the row, takes the row's last line: nothing lands below or beside the rect, so the next
+/// row filled afterwards leaves it in place.
+#[test]
+fn a_descender_underline_stays_inside_a_tight_rect() {
+    crate::pins::fonts();
+    let r = renderer();
+    let (white, black) = (Color::rgb(255, 255, 255), Color::rgb(0, 0, 0));
+    for scale in [1, 2] {
+        for ch in ['g', 'j', 'p', 'q', 'y'] {
+            let rr = Rect::new(2, 2, 40, 13);
+            let draw = |label: &str| {
+                let mut c = Canvas::with_scale(50, 30, scale);
+                c.fill_rect(Rect::new(0, 0, 50, 30), white);
+                r.draw_marked(&mut c, rr, label, false, black, Align::Left, 11, 1);
+                c
+            };
+            let (marked, plain) = (draw(&format!("&{ch}")), draw(&ch.to_string()));
+            let at = |c: &Canvas, x: i32, y: i32| c.pixels[(y * 50 * scale + x) as usize];
+            let what = format!("{ch} at scale {scale}");
+            let (inside, clear) = (rr.scaled(scale), at(&plain, 0, 0));
+            for y in 0..30 * scale {
+                for x in (0..50 * scale).filter(|&x| !inside.contains(x, y)) {
+                    assert_eq!(
+                        at(&marked, x, y),
+                        clear,
+                        "{what}: ({x}, {y}) is outside the rect"
+                    );
+                }
+            }
+            let rows: Vec<i32> = (0..30 * scale)
+                .filter(|&y| (0..50 * scale).any(|x| at(&marked, x, y) != at(&plain, x, y)))
+                .collect();
+            assert_eq!(
+                rows,
+                (inside.bottom() - scale..inside.bottom()).collect::<Vec<_>>(),
+                "{what}: the underline is the rect's last row"
+            );
+        }
+    }
+}

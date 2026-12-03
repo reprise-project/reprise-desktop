@@ -1734,7 +1734,10 @@ impl TextRenderer {
     }
 
     /// Draw `label` with its access key underlined (`&File` underlines F), the underline `s` px
-    /// under the baseline and `s` px thick, placed as [`TextRenderer::draw`] places it.
+    /// under the baseline and `s` px thick, placed as [`TextRenderer::draw`] places it. Under a
+    /// key whose ink reaches that row (the descender of g, j, p, q, y) the underline drops to `s`
+    /// px below the ink, or to `r`'s last rows when that clear row would leave `r`, so the
+    /// descender doesn't swallow it. Nothing is drawn outside `r`.
     #[expect(clippy::too_many_arguments)]
     pub fn draw_marked(
         &self,
@@ -1767,8 +1770,19 @@ impl TextRenderer {
             Some(g) => g.dx,
             None => cs * (start + total),
         };
-        let ul = Rect::new(x, cs * (baseline + s), cs * w, cs * s);
-        c.in_device_px(|c| c.fill_rect(ul.intersect(&r.scaled(cs)), color));
+        let under = cs * (baseline + s);
+        let ink_end = marked.and_then(|g| {
+            self.with_piece(g.piece, bold, px, cs as u32, |gl| {
+                gl.drawn_rows().map(|(_, b)| cs * baseline - gl.top + b)
+            })?
+        });
+        let clip = r.scaled(cs);
+        let y = match ink_end {
+            Some(end) if end > under => (end + cs * s).min(clip.bottom() - cs * s).max(under),
+            _ => under,
+        };
+        let ul = Rect::new(x, y, cs * w, cs * s);
+        c.in_device_px(|c| c.fill_rect(ul.intersect(&clip), color));
     }
 
     /// How far [`TextRenderer::draw_run`] moves `p` drawn at scale `s` from logical pen x `pen`,
