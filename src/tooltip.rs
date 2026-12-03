@@ -19,6 +19,7 @@ use smithay::reexports::calloop::{
 };
 
 use crate::compositor::State;
+use crate::input::Hit;
 use crate::output::upload_scaled;
 use crate::raster::Rect;
 use crate::taskbar::TaskbarHit;
@@ -251,6 +252,17 @@ fn rest_on(state: &mut State, target: Target, tip: impl FnOnce(&State) -> Option
 
 pub fn press(state: &mut State) {
     state.tooltip.note_press();
+    take_down(state);
+}
+
+/// A drag dropped: the desktop icon or taskbar button under the pointer gets no tip until the
+/// pointer rests on another, so a Recycle Bin dropped on does not tip over the question it raises.
+pub fn dropped(state: &mut State) {
+    state.tooltip.pressed = match state.scene_hit(state.pointer_location()) {
+        Hit::Desktop { index: Some(i) } => Some(Target::Desktop(i)),
+        Hit::Taskbar { bar, hit } => Some(Target::Taskbar { bar, hit }),
+        _ => None,
+    };
     take_down(state);
 }
 
@@ -580,6 +592,48 @@ mod tests {
         );
         assert!(!v.holds_back(icon), "another target gets its tip");
         assert!(!v.holds_back(arrow), "and the pressed one again after that");
+    }
+
+    #[test]
+    fn a_drop_holds_back_only_the_shell_target_under_the_pointer() {
+        use smithay::utils::Point;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let at = (40.0, 754.0);
+        let Hit::Taskbar { bar, hit } = h.state.scene_hit(Point::from(at)) else {
+            panic!("the bar is at {at:?}");
+        };
+        let button = Target::Taskbar { bar, hit };
+        h.pointer_to(at.0, at.1);
+        dropped(&mut h.state);
+        assert!(h.state.tooltip.holds_back(button), "the target dropped on");
+        assert!(
+            h.state.tooltip.holds_back(button),
+            "while the pointer stays"
+        );
+        assert!(
+            !h.state.tooltip.holds_back(Target::Desktop(0)),
+            "not another"
+        );
+        assert!(!h.state.tooltip.holds_back(button), "nor it after that");
+
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let on_window = (0..768)
+            .step_by(8)
+            .flat_map(|y| {
+                (0..1024)
+                    .step_by(8)
+                    .map(move |x| (f64::from(x), f64::from(y)))
+            })
+            .find(|&p| matches!(h.state.scene_hit(Point::from(p)), Hit::Surface { .. }))
+            .expect("the window");
+        h.pointer_to(on_window.0, on_window.1);
+        dropped(&mut h.state);
+        assert!(
+            !h.state.tooltip.holds_back(Target::Desktop(0)),
+            "a drop on a window holds back no later tip"
+        );
     }
 
     #[test]
