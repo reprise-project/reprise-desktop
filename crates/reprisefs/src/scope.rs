@@ -57,6 +57,16 @@ pub fn in_scope<S: AsRef<OsStr>>(argv: &[S], app: Option<&AppId>) -> Vec<OsStrin
         .collect()
 }
 
+/// The program `argv` runs, past an [`in_scope`] prefix.
+pub fn program<S: AsRef<OsStr>>(argv: &[S]) -> Option<&OsStr> {
+    let scoped = argv.first().is_some_and(|a| a.as_ref() == "systemd-run");
+    let skip = match scoped {
+        true => argv.iter().position(|a| a.as_ref() == "--")? + 1,
+        false => 0,
+    };
+    argv.get(skip).map(AsRef::as_ref)
+}
+
 /// How long a held child waits for its scope before it runs unscoped.
 const HOLD_LIMIT: Duration = Duration::from_secs(5);
 
@@ -363,6 +373,21 @@ mod tests {
                 "--",
             ]
         );
+    }
+
+    #[test]
+    fn the_program_of_a_scoped_launch_is_the_one_after_the_prefix() {
+        let scoped = [
+            scope_argv(&id("notepad"), "1a"),
+            vec!["/usr/bin/notepad".into()],
+        ]
+        .concat();
+        assert_eq!(program(&scoped), Some(OsStr::new("/usr/bin/notepad")));
+        assert_eq!(
+            program(&["notepad", "--", "a"]),
+            Some(OsStr::new("notepad"))
+        );
+        assert_eq!(program::<&str>(&[]), None);
     }
 
     #[test]

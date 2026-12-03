@@ -365,6 +365,7 @@ impl KeyboardHandler for Host {
             return;
         }
         self.focus = Some(id);
+        self.focus_last = Some(id);
         if let Some(s) = self.slot_mut(id)
             && let Some(a) = s.access.adapter.as_mut()
         {

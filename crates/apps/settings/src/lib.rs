@@ -1243,6 +1243,10 @@ impl App for SettingsApp {
             }
             Event::Focus(false) if main => self.save_window(),
             Event::Key(_) | Event::Pointer(PointerInput::Press { .. }) => self.pending_focus = None,
+            Event::StartFailed { title, text } => {
+                self.error.show(&title, text, None);
+                return Reply::redraw();
+            }
             _ => {}
         }
         let focused = main && self.take_pending_focus();

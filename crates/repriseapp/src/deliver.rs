@@ -386,10 +386,10 @@ impl Host {
         }
         for argv in reply.spawn {
             let argv = reprisefs::scope::in_scope(&argv, reply.spawn_app.as_ref());
-            self.start(win, argv, reply.spawn_dir.clone());
+            self.start(win, argv, reply.spawn_dir.clone(), reply.spawn_app.clone());
         }
-        for (argv, dir) in reply.spawn_each {
-            self.start(win, argv, dir);
+        for (argv, dir, app) in reply.spawn_each {
+            self.start(win, argv, dir, app);
         }
         for _ in 0..reply.handoffs {
             self.hand(win);

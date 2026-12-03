@@ -291,6 +291,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         output_scale: 1,
         slots: Vec::new(),
         focus: None,
+        focus_last: None,
         keyboard: None,
         xkb: Default::default(),
         keyboard_due: false,

@@ -437,6 +437,8 @@ struct Host {
     /// `MAIN` is first whenever it exists; a hidden main window has no slot.
     slots: Vec<Slot>,
     focus: Option<WinId>,
+    /// The window the keyboard was last on, kept after it leaves.
+    focus_last: Option<WinId>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     xkb: keyboard::Xkb,
     /// The seat has a keyboard `bind_keyboard` has not bound yet.

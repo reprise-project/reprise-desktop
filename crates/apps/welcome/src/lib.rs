@@ -200,6 +200,10 @@ impl App for WelcomeApp {
         if self.error.owns(win) {
             return self.error.event(win, &ev, &ctx.text, &ctx.forms());
         }
+        if let Event::StartFailed { title, text } = ev {
+            self.error.show(&title, text, None);
+            return Reply::redraw();
+        }
         let mut reply = self.dispatch(ev, ctx);
         let size = ctx.forms().text.size(welcome::CLIENT);
         reply.ask_size(&mut self.asked, size);
