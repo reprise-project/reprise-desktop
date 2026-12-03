@@ -153,7 +153,7 @@ fn at_free_name(
 /// a name taken meanwhile (by another job, or by a dangling link) is
 /// passed over rather than retried ([`at_free_name`]). Returns the name it took, and what a move
 /// to another drive left at `src`; that move is stopped by `stop`
-/// ([`crate::trash::move_to_free_until`]).
+/// ([`crate::trash::move_whole_until`]).
 fn move_numbered(
     src: &Path,
     dir: &Path,
@@ -163,7 +163,7 @@ fn move_numbered(
     let mut left = LeftOut::default();
     let name = at_free_name(dir, name, |to| {
         go_on(stop)?;
-        left = crate::trash::move_to_free_until(src, to, stop)?;
+        left = crate::trash::move_whole_until(src, to, stop)?;
         Ok(())
     })?;
     Ok((name, left))
@@ -340,6 +340,9 @@ fn swap_in(
     let own = id_at(new);
     #[cfg(test)]
     let swapped = match NO_EXCHANGE.with(|f| f.get()) {
+        _ if moved && crate::trash::CROSS_MOUNTS.get() => {
+            Err(io::Error::from_raw_os_error(libc::EXDEV))
+        }
         true => Err(io::Error::from_raw_os_error(libc::EINVAL)),
         false => rename2(new, dest, libc::RENAME_EXCHANGE),
     };
@@ -600,10 +603,23 @@ pub(super) fn refuse_stuck_original(src: &Path) -> Result<(), PutError> {
     )))
 }
 
+/// Refuse a move that is about to copy `src` because its rename crossed file systems or mounts
+/// (`EXDEV`, also between two mounts of one file system), when the original could not be removed
+/// after the copy ([`refuse_stuck_original`], [`refuse_read_only_folders`]).
+pub(crate) fn refuse_stuck_move(src: &Path, stop: &AtomicBool) -> io::Result<()> {
+    refuse_stuck_original(src)
+        .and_then(|()| refuse_read_only_folders(src, stop))
+        .map_err(|e| match e {
+            PutError::Io(e) => e,
+            other => io::Error::other(other),
+        })
+}
+
 /// Refuse a move to another drive of folder `src` when a folder in it, or `src` itself, could be
-/// copied but not emptied after: one it may read but not write. A folder it cannot read is passed
-/// over, as the copy asks about it ([`crate::progress::entry_failed`]) and leaves it. Each folder
-/// is a step of this thread's job ([`crate::progress::step`]), and `stop` ends the walk.
+/// copied but not emptied after: one it may read but not write that holds an entry. A folder it
+/// cannot read is passed over, as the copy asks about it ([`crate::progress::entry_failed`]) and
+/// leaves it. Each folder is a step of this thread's job ([`crate::progress::step`]), and `stop`
+/// ends the walk.
 pub(super) fn refuse_read_only_folders(src: &Path, stop: &AtomicBool) -> Result<(), PutError> {
     fn walk(dir: &Path, under: &Path, depth: usize, stop: &AtomicBool) -> Result<(), PutError> {
         go_on(stop)?;
@@ -611,7 +627,7 @@ pub(super) fn refuse_read_only_folders(src: &Path, stop: &AtomicBool) -> Result<
         if depth >= MAX_DEPTH || !can_list(dir) {
             return Ok(());
         }
-        if !can_write(dir) {
+        if !can_write(dir) && holds_any(dir) {
             return Err(read_only(under));
         }
         let Ok(entries) = std::fs::read_dir(dir) else {
@@ -633,6 +649,12 @@ pub(super) fn refuse_read_only_folders(src: &Path, stop: &AtomicBool) -> Result<
         Ok(m) if m.is_dir() => walk(src, Path::new(src.file_name().unwrap_or_default()), 0, stop),
         _ => Ok(()),
     }
+}
+
+/// Whether `dir` holds an entry, which only a writable folder lets go of. An empty read-only folder
+/// is removed from its parent.
+fn holds_any(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_some())
 }
 
 /// Whether this process may list `dir` and open what is in it.
@@ -808,12 +830,7 @@ fn replace_into(
             let left = merge_into(src, dest, moving, (files, Path::new("")), stop, run)?;
             Ok((Swap::Replaced, left))
         }
-        (false, false) => {
-            if moving && from.dev() != to.dev() {
-                refuse_stuck_original(src)?;
-            }
-            Ok(replace_file(src, dest, &from, moving, expect, stop)?)
-        }
+        (false, false) => Ok(replace_file(src, dest, &from, moving, expect, stop)?),
         _ => Err(PutError::Occupied),
     }
 }
@@ -846,7 +863,7 @@ pub(super) fn preflight_merge(
     if depth >= MAX_DEPTH {
         return Err(too_deep().into());
     }
-    if crossing && !can_write(src) {
+    if crossing && !can_write(src) && holds_any(src) {
         return Err(read_only(Path::new(src.file_name().unwrap_or_default())));
     }
     for entry in std::fs::read_dir(src)? {
@@ -978,7 +995,7 @@ fn merge_into(
             match std::fs::symlink_metadata(&to) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
                     if moving {
-                        left = crate::trash::move_to_free_until(&from, &to, stop)?;
+                        left = crate::trash::move_whole_until(&from, &to, stop)?;
                         kept = !left.is_empty();
                     } else if kind.is_dir() {
                         left = copy_dir_until(&from, &to, stop)?;
@@ -1128,7 +1145,7 @@ pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Res
         refuse_stuck_original(from).map_err(as_io)?;
     }
     preflight_merge(from, Some(into), true, crossing, 0).map_err(as_io)?;
-    let before = Unmerged::of(from, &LeftOut::default()).entries;
+    let before = Unmerged::of(from, into, &LeftOut::default()).entries;
     let run = &mut Merging::default();
     let merged = merge_into(
         from,
@@ -1142,7 +1159,7 @@ pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Res
     crate::testfs::dead::at("merged back", from);
     let e = match merged {
         Ok(left) => {
-            let unmerged = Unmerged::of(from, &left);
+            let unmerged = Unmerged::of(from, into, &left);
             match run.go_on(stop) {
                 Err(e) if !unmerged.is_empty() => e,
                 _ => return Ok(unmerged),
@@ -1152,7 +1169,7 @@ pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Res
     };
     // A cancel, also one after part went back, keeps the Undo to run again; another error after
     // part went back reports that part.
-    let after = Unmerged::of(from, &LeftOut::default());
+    let after = Unmerged::of(from, into, &LeftOut::default());
     if e.kind() == io::ErrorKind::Interrupted || after.entries >= before {
         return Err(e);
     }
@@ -1164,8 +1181,8 @@ pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Res
 
 /// What a [`merge_back`] left in the folder it merged from: the first [`LeftOut::NAMED`] files,
 /// links and emptied folders by their paths under it (empty for the folder itself, when it holds
-/// nothing), each with the [`Why`] the merge gave it or None for a name the other folder holds,
-/// and how many more. Empty when the folder went.
+/// nothing), each with the [`Why`] the merge gave it, else None for a name the other folder holds,
+/// else [`Why::Skipped`], which names it alone; and how many more. Empty when the folder went.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Unmerged {
     pub named: Vec<(PathBuf, Option<Why>)>,
@@ -1177,16 +1194,21 @@ pub(crate) struct Unmerged {
 }
 
 impl Unmerged {
-    /// What is in `from`, each entry under one `left` names given that reason.
-    pub(super) fn of(from: &Path, left: &LeftOut) -> Unmerged {
+    /// What is in `from`, each entry under one `left` names given that reason. `left` names only
+    /// its first entries, so one past them is told by whether `into` holds its name.
+    pub(super) fn of(from: &Path, into: &Path, left: &LeftOut) -> Unmerged {
         let mut out = Unmerged::default();
         if std::fs::symlink_metadata(from).is_err() {
             return out;
         }
         let why = |path: &Path| {
-            (left.named.iter())
-                .find(|l| !l.path.as_os_str().is_empty() && path.starts_with(&l.path))
-                .map(|l| l.why.clone())
+            let named = (left.named.iter())
+                .find(|l| !l.path.as_os_str().is_empty() && path.starts_with(&l.path));
+            match named {
+                Some(l) => Some(l.why.clone()),
+                None if std::fs::symlink_metadata(into.join(path)).is_ok() => None,
+                None => Some(Why::Skipped),
+            }
         };
         let mut add = |path: PathBuf| match out.named.len() < LeftOut::NAMED {
             true => out.named.push((path.clone(), why(&path))),
@@ -1229,8 +1251,9 @@ impl Unmerged {
 /// link is written as a link only when `from` is the link's own
 /// metadata. A file that is `dest` itself (another link to it, or a link
 /// pointing at it) is refused, since the replacement would remove it.
-/// A move to another drive flushes the copy to the disk before it
-/// removes the original ([`remove_moved`]), and returns what stayed. `stop` set by the time the
+/// A move to another drive is refused before the copy when the original could not be removed after
+/// it ([`refuse_stuck_original`]), and flushes the copy to the disk before it removes the original
+/// ([`remove_moved`]), returning what stayed. `stop` set by the time the
 /// copy is written (and flushed) removes the copy and changes nothing.
 pub(super) fn replace_file(
     src: &Path,
@@ -1245,7 +1268,10 @@ pub(super) fn replace_file(
     }
     if moving {
         match swap_in(src, dest, expect, true, stop) {
-            Err(PutError::Io(e)) if e.raw_os_error() == Some(libc::EXDEV) => {}
+            // Also between two mounts of one drive, which share a device number.
+            Err(PutError::Io(e)) if e.raw_os_error() == Some(libc::EXDEV) => {
+                refuse_stuck_original(src)?;
+            }
             done => return done.map(|swap| (swap, LeftOut::default())),
         }
     }
@@ -1471,10 +1497,6 @@ pub(crate) fn put_in_until(
                 // would delete whatever shares the name without a word. A
                 // taken name is numbered past instead.
                 go_on(stop)?;
-                if !same_device(src, dir) {
-                    refuse_stuck_original(src)?;
-                    refuse_read_only_folders(src, stop)?;
-                }
                 let (name, left) = move_numbered(src, dir, &file_name, stop)?;
                 ((name, false), left)
             };

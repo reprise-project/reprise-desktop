@@ -236,7 +236,7 @@ impl Undoable {
                     return Ok(());
                 }
                 let unlisted = crate::hidden::is_listed(to) && to.parent() != from.parent();
-                let stayed = crate::trash::move_to_free_until(to, from, stop)?;
+                let stayed = crate::trash::move_whole_until(to, from, stop)?;
                 if !stayed.is_empty() {
                     // The move back crossed drives and left part at `to`: nothing to redo.
                     out.lost = true;
@@ -282,7 +282,10 @@ impl Undoable {
                 }
                 let stayed = trash::restore(&now)?;
                 if !stayed.is_empty() {
+                    // The rest stays listed in the bin: a Redo would bin the restored part beside it.
                     out.unmerged.push(stayed.text(&now.name, true));
+                    out.lost = true;
+                    return Ok(());
                 }
                 (out.inverses).push(Undoable::Copied(t.original.clone(), landed(&t.original)));
                 Ok(())
@@ -1670,6 +1673,28 @@ mod tests {
             out.push(rel.to_string_lossy().into_owned());
         }
         out
+    }
+
+    #[test]
+    fn undo_of_a_delete_that_restores_only_part_leaves_nothing_to_redo() {
+        let t = tempfile::tempdir().unwrap();
+        let src = t.path().join("proj");
+        fs::create_dir(&src).unwrap();
+        fs::write(src.join("notes.txt"), "old").unwrap();
+        fs::write(src.join("other.txt"), "x").unwrap();
+        let item = trash::trash_in(&t.path().join("Trash"), &src).unwrap();
+        let path = item.files.join("notes.txt");
+        crate::ops::IN_FLUSH.set(Some(Box::new(move || {
+            fs::write(&path, "newer and longer").unwrap();
+        })));
+        let mut out = Reversed::default();
+        trash::CROSS_MOUNTS.set(true);
+        let reversed = Undoable::Trash(item).reverse(None, false, false, &mut out);
+        trash::CROSS_MOUNTS.set(false);
+        reversed.unwrap();
+        assert!(t.path().join("proj/other.txt").exists());
+        assert_eq!(out.unmerged.len(), 1, "a box names what stayed");
+        assert!(out.lost && out.inverses.is_empty(), "nothing to redo");
     }
 
     #[test]

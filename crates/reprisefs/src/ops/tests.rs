@@ -1000,6 +1000,47 @@ fn a_swap_back_failure_moves_the_other_file_aside_on_a_second_try() {
     );
 }
 
+#[test]
+fn a_replace_by_move_whose_rename_crosses_mounts_refuses_a_stuck_original_before_the_copy() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let t = tempfile::tempdir().unwrap();
+    let (a, b) = (t.path().join("a"), t.path().join("b"));
+    fs::create_dir_all(&a).unwrap();
+    fs::create_dir_all(&b).unwrap();
+    fs::write(a.join("x.txt"), "new").unwrap();
+    fs::write(b.join("x.txt"), "old").unwrap();
+    let (src, dest) = (a.join("x.txt"), b.join("x.txt"));
+    let m = fs::metadata(&dest).unwrap();
+    fs::set_permissions(&a, fs::Permissions::from_mode(0o555)).unwrap();
+    let writable = can_write(&a);
+    let from = fs::metadata(&src).unwrap();
+    crate::trash::CROSS_MOUNTS.set(true);
+    let replaced = replace_file(
+        &src,
+        &dest,
+        &from,
+        true,
+        (m.dev(), m.ino()),
+        &AtomicBool::new(false),
+    );
+    crate::trash::CROSS_MOUNTS.set(false);
+    fs::set_permissions(&a, fs::Permissions::from_mode(0o755)).unwrap();
+    if writable {
+        eprintln!("this user writes a mode 555 folder: nothing to refuse");
+        return;
+    }
+    let Err(PutError::Io(e)) = replaced else {
+        panic!(
+            "refused before the copy: {:?}",
+            replaced.map(|(_, left)| left)
+        );
+    };
+    assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
+    assert_eq!(fs::read_to_string(&dest).unwrap(), "old");
+    assert_eq!(fs::read_to_string(&src).unwrap(), "new");
+    assert_eq!(names_in(&b), ["x.txt"], "no part stays");
+}
+
 /// Copies or moves `a/x.txt` ("new") over `b/x.txt` ("old") on a file system without
 /// `RENAME_EXCHANGE`, and with hard links when `link`. The plain rename is held until `meanwhile`
 /// ran, and the job stopped then when `stop_it`.
@@ -1302,6 +1343,54 @@ fn a_read_only_folder_inside_refuses_the_move_to_another_drive_before_the_copy()
         assert!(walkdir(shm.path()).is_empty(), "nothing is copied");
         assert!(src.join("sub/locked/a.txt").exists());
     }
+}
+
+/// The check runs wherever a move's rename fails with `EXDEV`, also between two mounts of one file
+/// system (a bind mount), and for each entry of a merge.
+#[test]
+fn a_move_whose_rename_crosses_mounts_refuses_a_read_only_folder_before_the_copy() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("proj");
+    fs::create_dir_all(src.join("locked")).unwrap();
+    fs::create_dir_all(t.path().join("dest")).unwrap();
+    fs::write(src.join("locked/a.txt"), "a").unwrap();
+    fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o555)).unwrap();
+    let writable = can_write(&src.join("locked"));
+    let to = t.path().join("dest/proj");
+    crate::trash::CROSS_MOUNTS.set(true);
+    let moved = crate::trash::move_whole_until(&src, &to, &AtomicBool::new(false));
+    crate::trash::CROSS_MOUNTS.set(false);
+    fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
+    if writable {
+        eprintln!("this user writes a mode 555 folder: nothing to refuse");
+        return;
+    }
+    let e = moved.expect_err("refused");
+    assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
+    assert!(!to.exists(), "nothing is copied");
+    assert!(src.join("locked/a.txt").exists());
+}
+
+#[test]
+fn an_empty_read_only_folder_moves_to_another_drive() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("proj");
+    let dest = t.path().join("dest");
+    fs::create_dir_all(src.join("cache")).unwrap();
+    fs::create_dir_all(&dest).unwrap();
+    fs::write(src.join("a.txt"), "a").unwrap();
+    fs::set_permissions(src.join("cache"), fs::Permissions::from_mode(0o555)).unwrap();
+    crate::trash::CROSS_MOUNTS.set(true);
+    let put = put_in(&src, "proj", false, &dest, DropOp::Move, &[], &|_| None);
+    crate::trash::CROSS_MOUNTS.set(false);
+    for p in [src.join("cache"), dest.join("proj/cache")] {
+        let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o755));
+    }
+    assert_eq!(put.unwrap(), "proj");
+    assert!(dest.join("proj/cache").is_dir());
+    assert!(!src.exists(), "the source is gone whole");
 }
 
 #[test]
@@ -1774,13 +1863,15 @@ fn a_replace_move_to_another_drive_keeps_a_file_changed_during_its_copy() {
 #[test]
 fn what_a_merge_back_left_carries_the_reason_of_each_entry() {
     let t = tempfile::tempdir().unwrap();
-    let from = t.path().join("moved");
+    let (from, into) = (t.path().join("moved"), t.path().join("into"));
     fs::create_dir_all(from.join("sub")).unwrap();
+    fs::create_dir_all(&into).unwrap();
     fs::write(from.join("a.txt"), "a").unwrap();
+    fs::write(into.join("a.txt"), "theirs").unwrap();
     fs::write(from.join("sub/b.txt"), "b").unwrap();
     let mut left = LeftOut::default();
     left.add(PathBuf::from("sub"), Why::Stuck("read-only".into()));
-    let stayed = super::put::Unmerged::of(&from, &left);
+    let stayed = super::put::Unmerged::of(&from, &into, &left);
     assert_eq!(
         stayed.named,
         [
@@ -1789,6 +1880,30 @@ fn what_a_merge_back_left_carries_the_reason_of_each_entry() {
                 PathBuf::from("sub/b.txt"),
                 Some(Why::Stuck("read-only".into()))
             ),
+        ]
+    );
+}
+
+#[test]
+fn an_entry_a_merge_back_left_past_the_named_ones_is_not_called_a_name_clash() {
+    let t = tempfile::tempdir().unwrap();
+    let (from, into) = (t.path().join("moved"), t.path().join("into"));
+    fs::create_dir_all(&from).unwrap();
+    fs::create_dir_all(&into).unwrap();
+    for n in ["a.txt", "b.txt", "c.txt"] {
+        fs::write(from.join(n), "x").unwrap();
+    }
+    fs::write(into.join("c.txt"), "theirs").unwrap();
+    let mut left = LeftOut::default();
+    left.add(PathBuf::from("a.txt"), Why::Changed);
+    left.more = 2;
+    let stayed = super::put::Unmerged::of(&from, &into, &left);
+    assert_eq!(
+        stayed.named,
+        [
+            (PathBuf::from("a.txt"), Some(Why::Changed)),
+            (PathBuf::from("b.txt"), Some(Why::Skipped)),
+            (PathBuf::from("c.txt"), None),
         ]
     );
 }

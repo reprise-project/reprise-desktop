@@ -101,6 +101,7 @@ impl LeftOut {
     pub(crate) fn text(&self, name: &str, moving: bool) -> String {
         if let [Left { path, why }] = &self.named[..]
             && path.as_os_str().is_empty()
+            && self.stayed == Stayed::Whole
         {
             match why {
                 Why::Changed => return tr!("left-out-kept-changed", name = name),
@@ -187,6 +188,21 @@ mod tests {
         let text = LeftOut::whole(Why::Changed).text("report.odt", true);
         assert!(
             text.starts_with("report.odt changed while it was moved"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_folder_part_of_which_was_removed_is_not_said_to_stay_where_it_was() {
+        let mut left = LeftOut::whole(Why::Stuck("gone".into()));
+        left.stayed = Stayed::Part((0, 0));
+        let text = left.text("proj", true);
+        assert!(
+            text.starts_with("These items of proj were not moved and stay where they were:"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("proj was copied but stays where it was"),
             "{text}"
         );
     }
