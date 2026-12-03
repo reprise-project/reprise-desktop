@@ -436,9 +436,10 @@ impl Defaults {
         self.lists.get(self.user).map_or("", String::as_str) != self.loaded
     }
 
-    pub fn applied(&mut self, now: String) {
+    /// The user's list as `written` left it; the edits made since it went out still wait.
+    pub fn applied(&mut self, now: String, written: &[(String, Option<String>)]) {
         self.loaded = now;
-        self.edits.clear();
+        self.edits.retain(|e| !written.contains(e));
         self.rebuild_user();
     }
 
@@ -959,7 +960,11 @@ pub(crate) mod tests {
             "with no default, the first program by name that declares it"
         );
         assert!(d.dirty());
-        d.applied("[Default Applications]\nx-scheme-handler/http=chromium.desktop\n".into());
+        let written = d.edits.clone();
+        d.applied(
+            "[Default Applications]\nx-scheme-handler/http=chromium.desktop\n".into(),
+            &written,
+        );
         assert!(!d.dirty() && d.edits.is_empty());
         assert!(!d.user_set("x-scheme-handler/https"));
     }

@@ -461,6 +461,17 @@ struct SettingsApp {
     links: Vec<Option<reprisefs::apps::AppEntry>>,
 
     defaults: Option<defaultspage::Defaults>,
+    /// Reads and writes the Default Programs page's lists, in order, off the loop: they lie
+    /// under home.
+    home: Option<reprisexdg::worker::Worker>,
+    /// The Default Programs page's read while it has not answered.
+    defaults_read: Option<reprisexdg::worker::Answer<defaultspage::Defaults>>,
+    /// The page's read panicked; it reads again once the page is opened again.
+    defaults_panicked: bool,
+    /// Default Programs' Apply writes still out, in order, each with the edits it carries; a
+    /// close waits for them until `defaults_close_by`.
+    defaults_writes: Vec<defaultshost::DefaultsWrite>,
+    defaults_close_by: Option<std::time::Instant>,
     types: ListView<IconRows>,
     types_focus: bool,
     chooser: Option<Chooser>,
@@ -889,6 +900,11 @@ impl SettingsApp {
             app_dirs: linkhost::dirs(),
             links: Vec::new(),
             defaults: None,
+            home: None,
+            defaults_read: None,
+            defaults_panicked: false,
+            defaults_writes: Vec::new(),
+            defaults_close_by: None,
             pads: Vec::new(),
             pad_picked: 0,
             pads_fresh: false,
