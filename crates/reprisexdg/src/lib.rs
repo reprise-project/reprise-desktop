@@ -1,5 +1,8 @@
 //! The XDG base directories. An empty or relative `*_HOME` counts as unset, and a `*_DIRS` list
-//! keeps its absolute entries, falling back to the spec's default when none is left.
+//! keeps its absolute entries, falling back to the spec's default when none is left. [`worker`]
+//! reads and writes the files under them off a program's loop.
+
+pub mod worker;
 
 use std::ffi::OsString;
 use std::path::PathBuf;

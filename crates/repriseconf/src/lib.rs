@@ -75,9 +75,13 @@ pub fn slideshow_picture(path: &Path) -> Option<PathBuf> {
 /// The config file read as the compositor reads it ([`config::lenient_over`]): a key that fails
 /// keeps its value from this thread's last read, or its default on the first, and a file that
 /// can't be read or isn't TOML keeps the last read whole; an absent file reads as all defaults.
-/// Read again on this thread only once the file's size, time or inode changes.
+/// Read again on this thread only once the file's size, time or inode changes. The file is looked
+/// at on a worker for [`reprisexdg::worker::WAIT`]: past it (a home whose network mount stopped
+/// answering) the last read stands, all defaults before any.
 pub fn current() -> std::rc::Rc<config::Config> {
-    current_at(config_path())
+    static CHECKS: std::sync::LazyLock<reprisexdg::worker::Worker> =
+        std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("config"));
+    current_at(config_path(), &CHECKS, reprisexdg::worker::WAIT)
 }
 
 /// [`current`]'s last read on a thread.
@@ -89,18 +93,24 @@ struct Last {
     table: toml::Table,
 }
 
-fn current_at(path: PathBuf) -> std::rc::Rc<config::Config> {
+fn current_at(
+    path: PathBuf,
+    checks: &reprisexdg::worker::Worker,
+    wait: std::time::Duration,
+) -> std::rc::Rc<config::Config> {
     thread_local! {
         static LAST: std::cell::RefCell<Option<Last>> = const { std::cell::RefCell::new(None) };
     }
-    let stamp = FileStamp::of(&path);
     LAST.with_borrow_mut(|last| {
         let last_here = last.as_ref().filter(|l| l.path == path);
-        if let Some(l) = last_here.filter(|l| l.stamp == stamp) {
-            return l.cfg.clone();
-        }
+        let had = last_here.map(|l| l.stamp);
+        let asked = path.clone();
+        let (stamp, text) = match checks.ask(wait, move || check(&asked, had)) {
+            Some((stamp, Some(text))) => (stamp, text),
+            _ => return last_here.map_or_else(defaults, |l| l.cfg.clone()),
+        };
         let base = last_here.map(|l| (l.cfg.clone(), l.table.clone()));
-        let (cfg, table) = read_file(&path, base);
+        let (cfg, table) = parsed(&path, text, base);
         let next = Last {
             path,
             stamp,
@@ -112,16 +122,34 @@ fn current_at(path: PathBuf) -> std::rc::Rc<config::Config> {
     })
 }
 
-/// `path` read over `last`, the config and table of the last read of it.
-fn read_file(
+/// `path`'s stamp, with its text unless the stamp is `had`, a thread's last read.
+fn check(
     path: &Path,
-    last: Option<(std::rc::Rc<config::Config>, toml::Table)>,
-) -> (std::rc::Rc<config::Config>, toml::Table) {
+    had: Option<Option<FileStamp>>,
+) -> (Option<FileStamp>, Option<Result<String, String>>) {
+    let stamp = FileStamp::of(path);
+    if had == Some(stamp) {
+        return (stamp, None);
+    }
     let text = match std::fs::read_to_string(path) {
         Ok(text) => Ok(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
         Err(e) => Err(e.to_string()),
     };
+    (stamp, Some(text))
+}
+
+fn defaults() -> std::rc::Rc<config::Config> {
+    let (cfg, _) = config::Config::parse_lenient("").expect("an empty file reads");
+    std::rc::Rc::new(cfg)
+}
+
+/// `path`'s `text` read over `last`, the config and table of the last read of it.
+fn parsed(
+    path: &Path,
+    text: Result<String, String>,
+    last: Option<(std::rc::Rc<config::Config>, toml::Table)>,
+) -> (std::rc::Rc<config::Config>, toml::Table) {
     let base = last.as_ref().map(|(_, t)| t.clone()).unwrap_or_default();
     let read = text.and_then(|text| config::lenient_over(&text, &base, config::Config::from_file));
     match (read, last) {
@@ -132,8 +160,7 @@ fn read_file(
         }
         (Err(e), None) => {
             log::warn!("{}: {e}; every key reads at its default", path.display());
-            let (cfg, _) = config::Config::parse_lenient("").expect("an empty file reads");
-            (std::rc::Rc::new(cfg), toml::Table::new())
+            (defaults(), toml::Table::new())
         }
     }
 }
@@ -769,14 +796,14 @@ external_thumbnailers = false
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.toml");
-        let absent = current_at(path.clone());
-        assert!(std::rc::Rc::ptr_eq(&absent, &current_at(path.clone())));
+        let absent = read_at(path.clone());
+        assert!(std::rc::Rc::ptr_eq(&absent, &read_at(path.clone())));
         write_atomic(&path, "terminal = \"foot\"\n").unwrap();
-        let first = current_at(path.clone());
+        let first = read_at(path.clone());
         assert_eq!(first.terminal, "foot");
-        assert!(std::rc::Rc::ptr_eq(&first, &current_at(path.clone())));
+        assert!(std::rc::Rc::ptr_eq(&first, &read_at(path.clone())));
         write_atomic(&path, "terminal = \"st\"\n").unwrap();
-        assert_eq!(current_at(path.clone()).terminal, "st");
+        assert_eq!(read_at(path.clone()).terminal, "st");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -784,7 +811,7 @@ external_thumbnailers = false
     fn a_reread_keeps_what_it_cannot_read_from_the_last_read() {
         let dir = scratch("reread");
         let path = dir.join("config.toml");
-        let read = || current_at(path.clone()).remote_desktop;
+        let read = || read_at(path.clone()).remote_desktop;
         write_atomic(&path, "[remote_desktop]\nport = 4000\nmax_viewers = 2\n").unwrap();
         assert_eq!((read().port, read().max_viewers), (4000, 2));
         write_atomic(&path, "[remote_desktop]\nport = 70000\nmax_viewers = 3\n").unwrap();
@@ -807,7 +834,7 @@ external_thumbnailers = false
         let dir = scratch("first-read");
         let path = dir.join("config.toml");
         write_atomic(&path, "[remote_desktop]\nport = 70000\nmax_viewers = 3\n").unwrap();
-        let rd = current_at(path).remote_desktop;
+        let rd = read_at(path).remote_desktop;
         assert_eq!((rd.port, rd.max_viewers), (3389, 3));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -819,9 +846,61 @@ external_thumbnailers = false
         let dir = scratch(&format!("read-{n}"));
         let path = dir.join("config.toml");
         std::fs::write(&path, text).unwrap();
-        let cfg = current_at(path);
+        let cfg = read_at(path);
         let _ = std::fs::remove_dir_all(&dir);
         cfg
+    }
+
+    /// [`current`]'s read of `path`, its check waited for as long as it takes.
+    fn read_at(path: PathBuf) -> std::rc::Rc<config::Config> {
+        static CHECKS: std::sync::LazyLock<reprisexdg::worker::Worker> =
+            std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("test"));
+        current_at(path, &CHECKS, LONG)
+    }
+
+    const LONG: std::time::Duration = std::time::Duration::from_secs(60);
+
+    #[test]
+    fn a_config_file_that_stops_answering_keeps_the_last_read() {
+        let dir = scratch("dead");
+        let at = dir.join("config.toml");
+        let (done, finished) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let checks = reprisexdg::worker::Worker::new("dead");
+            let terminal = |wait| current_at(at.clone(), &checks, wait).terminal.clone();
+            write_atomic(&at, "terminal = \"foot\"\n").unwrap();
+            assert_eq!(terminal(LONG), "foot");
+            // A FIFO blocks its reader as a file on a stopped network mount does.
+            std::fs::remove_file(&at).unwrap();
+            let made = std::process::Command::new("mkfifo").arg(&at).status();
+            assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+            assert_eq!(terminal(std::time::Duration::from_millis(50)), "foot");
+            assert!(checks.stuck());
+            let start = std::time::Instant::now();
+            assert_eq!(terminal(LONG), "foot", "a stuck check is not waited for");
+            assert!(start.elapsed() < LONG / 2);
+            std::fs::write(&at, "terminal = \"st\"\n").unwrap();
+            let until = std::time::Instant::now() + LONG;
+            while checks.stuck() {
+                assert!(
+                    std::time::Instant::now() < until,
+                    "the check never finished"
+                );
+                std::thread::yield_now();
+            }
+            std::fs::remove_file(&at).unwrap();
+            write_atomic(&at, "terminal = \"xterm\"\n").unwrap();
+            assert_eq!(terminal(LONG), "xterm", "the file answers again");
+            done.send(()).unwrap();
+        });
+        let ended = finished.recv_timeout(std::time::Duration::from_secs(30));
+        assert_ne!(
+            ended,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+            "current waits on a file that does not answer"
+        );
+        reader.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A fresh directory for test `tag`.

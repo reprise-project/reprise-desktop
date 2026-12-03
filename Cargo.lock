@@ -6037,6 +6037,9 @@ dependencies = [
 [[package]]
 name = "reprisexdg"
 version = "0.1.0"
+dependencies = [
+ "log",
+]
 
 [[package]]
 name = "reqwest"
