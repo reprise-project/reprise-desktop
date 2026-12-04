@@ -98,8 +98,8 @@ impl Explorer {
         self.portable_changes = Some(rx);
     }
 
-    /// The latest list `follow_portable` posted, if any arrived: Computer re-lists when it
-    /// differs, and a mounted device's folder takes its name.
+    /// The latest list `follow_portable` posted, if any arrived: Computer and its Folders node
+    /// re-list when it differs, and a mounted device's folder takes its name.
     pub(crate) fn poll_portable(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let devices = self.portable_changes.as_ref()?.try_iter().last()?;
         if devices == self.portable {
@@ -111,10 +111,12 @@ impl Explorer {
         if shares != self.shares {
             return Some(self.shares_changed(shares, ctx));
         }
-        Some(match self.place == Place::Computer {
-            true => self.refresh(ctx),
-            false => Reply::none(),
-        })
+        if self.place == Place::Computer {
+            return Some(self.refresh(ctx));
+        }
+        // Computer's node lists the devices not mounted, which come and go without a mount.
+        self.refill_tree_node(&Place::Computer, ctx);
+        Some(Reply::none())
     }
 
     /// The phone or camera behind Computer's row `it`, with its mount.

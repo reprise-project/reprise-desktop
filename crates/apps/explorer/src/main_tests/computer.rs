@@ -377,7 +377,7 @@ fn a_phone_not_mounted_has_a_node_under_computer_that_mounts_on_opening() {
 }
 
 /// A phone's node opened once the phone is mounted opens its mount; opened once it is unplugged,
-/// the node goes from Computer's.
+/// the node goes from Computer's and the tree picks the folder shown again.
 #[test]
 fn a_phone_node_opened_after_a_mount_opens_it_and_after_an_unplug_goes() {
     let gvfs = tempfile::Builder::new()
@@ -418,11 +418,18 @@ fn a_phone_node_opened_after_a_mount_opens_it_and_after_an_unplug_goes() {
 
     ex.shares.shares.clear();
     ex.portable.clear();
+    // A click picks the node as it opens it.
+    ex.tree.selected = ex.tree_path_of(&node);
     ex.go(node.clone(), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| {
         ex.filling.is_empty() && !computer_nodes(ex).contains(&node)
     });
     assert_eq!(ex.place, mounted, "the view stays");
+    assert_eq!(
+        ex.tree.selected,
+        ex.tree_path_of(&mounted),
+        "the tree picks the folder the view shows"
+    );
 }
 
 /// A phone gvfs just mounted opens before gvfs lists its mount: the tree waits under Computer
@@ -942,6 +949,32 @@ fn a_plugged_phone_lists_in_computer_and_its_mount_takes_its_name_and_eject() {
     );
     assert_eq!(ex.title_of(&Place::Folder(at.clone())), "Test Phone");
     assert!(computer_nodes(&ex).contains(&Place::Folder(at)));
+}
+
+#[test]
+fn a_phone_plugged_and_unplugged_while_a_folder_shows_comes_and_goes_under_computers_node() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (tx, rx) = std::sync::mpsc::channel();
+    ex.portable_changes = Some(rx);
+    let node = Place::Device {
+        uri: "mtp://Reprise_Test_Phone/".into(),
+        name: "Test Phone".into(),
+    };
+    assert!(!computer_nodes(&ex).contains(&node));
+
+    for (plugged, devices) in [(true, vec![test_phone()]), (false, Vec::new())] {
+        tx.send(devices).unwrap();
+        let _ = ex.poll_portable(&mut ctx).expect("a change");
+        wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
+        assert_eq!(computer_nodes(&ex).contains(&node), plugged);
+    }
+    assert_eq!(
+        ex.place,
+        Place::Folder(dir.path().to_path_buf()),
+        "the view stays"
+    );
 }
 
 /// gvfs's folder is its own FUSE mount, which no folder watch sees change, so it is listed again
