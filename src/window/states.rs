@@ -223,6 +223,7 @@ impl State {
     pub fn refit_maximized(&mut self) {
         let was = std::mem::replace(&mut self.placing, true);
         let asked = self.place_all();
+        crate::wake::show_prompts(self);
         let ids: Vec<WindowId> = self.windows.iter().map(|w| w.id).collect();
         for &w in &ids {
             self.set_bounds(w);
