@@ -268,6 +268,8 @@ impl Watch {
             watches: self.watches.clone(),
             shared: self.shared.clone(),
             generation: self.shared().generation,
+            changed: Arc::downgrade(&self.changed),
+            wake: self.wake.clone(),
         }
     }
 
@@ -441,11 +443,30 @@ pub struct AllAdder {
     watches: Watches,
     shared: Arc<Mutex<Shared>>,
     generation: u64,
+    changed: std::sync::Weak<AtomicBool>,
+    wake: Wake,
 }
 
 impl AllAdder {
     /// Watches each of `dirs`, as [`Watch::watch_all`] does, while no later watch or clear began.
     pub fn run(mut self, dirs: &[(PathBuf, Option<OsString>)]) {
+        self.add(dirs);
+    }
+
+    /// [`AllAdder::run`], then one change and a wake once the adds are in, so a write made while
+    /// they were out is read too.
+    pub fn run_then_wake(mut self, dirs: &[(PathBuf, Option<OsString>)]) {
+        self.add(dirs);
+        if lock(&self.shared).generation != self.generation {
+            return;
+        }
+        if let Some(flag) = self.changed.upgrade() {
+            flag.store(true, Ordering::SeqCst);
+            (self.wake)();
+        }
+    }
+
+    fn add(&mut self, dirs: &[(PathBuf, Option<OsString>)]) {
         for (dir, name) in dirs {
             if lock(&self.shared).generation != self.generation {
                 return;
