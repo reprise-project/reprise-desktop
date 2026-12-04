@@ -1531,10 +1531,13 @@ impl Explorer {
             None => {}
         }
         if let Place::Device { uri, .. } = &place {
-            // Mounted since its node was listed, or unplugged: then its node goes.
+            // Mounted since its node was listed, or unplugged: then its node goes, and the tree
+            // picks the place the view shows again.
             return match self.device(uri).and_then(|d| d.mount) {
                 Some(at) => self.go(Place::Folder(at), ctx),
                 None => {
+                    let here = self.place.clone();
+                    self.tree_follow(&here, ctx);
                     self.refill_tree_node(&Place::Computer, ctx);
                     Reply::redraw()
                 }
