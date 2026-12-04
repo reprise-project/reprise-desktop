@@ -1,16 +1,18 @@
 //! Smart card PINs NetworkManager saved in a profile before the card took them
 //! ([`crate::remember::unproven`]), noted until the agent has made them never saved or seen the
-//! card take them. The notes live in `$XDG_STATE_HOME/reprise/netagent-pins`, one line per profile
+//! card take them. The notes live in the state folder ([`statefile`]) as
+//! `netagent-pins-<machine id>`, one line per profile
 //! setting: its uuid, the setting, the note's own tag, the activation the PIN answered with the
 //! NetworkManager run it belongs to, and the PIN keys, never a PIN. An agent that stopped, or
 //! whose change NetworkManager refused, makes them never saved at its next start, unless that
 //! activation is up as the profile's in the same run.
-//! Each session of the user shares the file: a try at a note holds the file's lock and acts only
-//! while its line, tag included, is still there, and a newer note for the setting replaces it.
+//! Each session of the user on this computer shares the file: a try at a note holds the file's
+//! lock and acts only while its line, tag included, is still there, and a newer note for the
+//! setting replaces it.
 
-use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use crate::statefile::{self, Held};
+use crate::statefile::{Folder, Held, StateFile};
 
 /// The PIN keys of `setting` of the profile `uuid` waiting to be made never saved.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,9 +86,9 @@ impl Pending {
     }
 }
 
-/// Where the notes are kept; None without a state directory.
-pub fn path() -> Option<PathBuf> {
-    statefile::path("netagent-pins")
+/// This computer's notes in `folder`, for its id `machine`.
+pub fn file(folder: &Arc<Folder>, machine: &str) -> StateFile {
+    folder.file(&format!("netagent-pins-{machine}"))
 }
 
 /// A uuid, setting or key name as NetworkManager writes them.
@@ -160,18 +162,18 @@ fn render(all: &[Pending]) -> String {
     all.iter().map(line).collect()
 }
 
-/// Rewrites the notes at `path` with `change` ([`statefile::rewrite`]).
-fn rewrite(path: &Path, change: impl FnOnce(&mut Vec<Pending>)) -> std::io::Result<()> {
-    statefile::rewrite(path, |text| {
+/// Rewrites the notes in `file` with `change` ([`StateFile::rewrite`]).
+fn rewrite(file: &StateFile, change: impl FnOnce(&mut Vec<Pending>)) -> std::io::Result<()> {
+    file.rewrite(|text| {
         let mut all = parse(text);
         change(&mut all);
         render(&all)
     })
 }
 
-/// Notes `p` at `path`, in place of an earlier note for its uuid and setting; whether it was
+/// Notes `p` in `file`, in place of an earlier note for its uuid and setting; whether it was
 /// written. A note that can't be written as a line is not noted.
-pub fn note(path: &Path, p: &Pending) -> bool {
+pub fn note(file: &StateFile, p: &Pending) -> bool {
     if parse(&render(std::slice::from_ref(p))) != std::slice::from_ref(p) {
         log::warn!(
             "{} {}: not noted, a name NetworkManager never gives",
@@ -180,26 +182,20 @@ pub fn note(path: &Path, p: &Pending) -> bool {
         );
         return false;
     }
-    let out = rewrite(path, |all| {
+    let out = rewrite(file, |all| {
         all.retain(|q| !q.setting_of(p));
         all.push(p.clone());
     });
     if let Err(e) = &out {
-        log::warn!(
-            "{}: cannot note the PINs waiting to be dropped: {e}",
-            path.display()
-        );
+        log::warn!("{file}: cannot note the PINs waiting to be dropped: {e}");
     }
     out.is_ok()
 }
 
-/// Drops the note `p` at `path`; a later note for its setting stays.
-pub fn clear(path: &Path, p: &Pending) {
-    if let Err(e) = rewrite(path, |all| all.retain(|q| !q.same(p))) {
-        log::warn!(
-            "{}: cannot drop a note of the PINs waiting: {e}",
-            path.display()
-        );
+/// Drops the note `p` in `file`; a later note for its setting stays.
+pub fn clear(file: &StateFile, p: &Pending) {
+    if let Err(e) = rewrite(file, |all| all.retain(|q| !q.same(p))) {
+        log::warn!("{file}: cannot drop a note of the PINs waiting: {e}");
     }
 }
 
@@ -208,46 +204,45 @@ pub fn clear(path: &Path, p: &Pending) {
 pub enum Unheld {
     /// The note was dropped, or a later one replaced it: no try at it is due.
     Superseded,
-    /// The notes couldn't be read or locked within [`statefile::LOCK_WAIT`]: this try is skipped.
+    /// The notes couldn't be read or locked within [`crate::statefile::LOCK_WAIT`]: this try is
+    /// skipped.
     Busy,
 }
 
-/// The notes' lock at `path`, while note `p` is still there.
-pub fn hold(path: &Path, p: &Pending) -> Result<Held, Unheld> {
-    let held = statefile::lock(path).and_then(|held| Ok((statefile::read(path)?, held)));
+/// The notes' lock in `file`, while note `p` is still there.
+pub fn hold(file: &StateFile, p: &Pending) -> Result<Held, Unheld> {
+    let held = file
+        .lock()
+        .and_then(|held| Ok((file.read().known()?, held)));
     match held {
         Ok((text, held)) => match parse(&text).iter().any(|q| q.same(p)) {
             true => Ok(held),
             false => Err(Unheld::Superseded),
         },
         Err(e) => {
-            log::warn!("{}: cannot read the PINs waiting: {e}", path.display());
+            log::warn!("{file}: cannot read the PINs waiting: {e}");
             Err(Unheld::Busy)
         }
     }
 }
 
-/// Every note at `path`, never read through a link; none when it can't be read. Lines that don't
-/// read as a note are skipped.
-pub fn load(path: &Path) -> Vec<Pending> {
-    statefile::read(path)
-        .map(|text| parse(&text))
-        .unwrap_or_default()
+/// Every note in `file`, never read through a link. Lines that don't read as a note are skipped.
+pub fn load(file: &StateFile) -> std::io::Result<Vec<Pending>> {
+    file.read().known().map(|text| parse(&text))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::statefile;
 
     fn pending(uuid: &str, keys: &[&str]) -> Pending {
         let keys = keys.iter().map(|k| (*k).to_owned()).collect();
         Pending::new(uuid, "802-1x", keys)
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("netagent-pins-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir.join("netagent-pins")
+    fn scratch(name: &str) -> StateFile {
+        statefile::scratch(&format!("pins-{name}"), "netagent-pins")
     }
 
     #[test]
@@ -260,19 +255,19 @@ mod tests {
         let again = pending("u-1", &["private-key-password", "client-cert-password"]);
         note(&path, &again);
         assert_eq!(
-            load(&path),
+            load(&path).unwrap(),
             [b.clone(), again.clone()],
             "u-1's second note replaced its first"
         );
         clear(&path, &a);
         assert_eq!(
-            load(&path).len(),
+            load(&path).unwrap().len(),
             2,
             "clearing the first note leaves the second"
         );
         clear(&path, &b);
         clear(&path, &again);
-        assert_eq!(load(&path), []);
+        assert_eq!(load(&path).unwrap(), []);
     }
 
     #[test]
@@ -309,7 +304,7 @@ mod tests {
             noted.recv_timeout(wait).is_err(),
             "the note waits for the try"
         );
-        assert_eq!(load(&path), std::slice::from_ref(&first));
+        assert_eq!(load(&path).unwrap(), std::slice::from_ref(&first));
         drop(held);
         noted.recv_timeout(wait * 10).unwrap();
         assert_eq!(hold(&path, &first).err(), Some(Unheld::Superseded));
@@ -328,38 +323,7 @@ mod tests {
             start.elapsed() < statefile::LOCK_WAIT * 3,
             "each gives up after its wait"
         );
-        assert_eq!(load(&path), [first]);
-    }
-
-    #[test]
-    fn the_notes_are_the_users_alone_and_a_link_there_is_replaced() {
-        use std::os::unix::fs::PermissionsExt;
-        let path = scratch("private");
-        let dir = path.parent().unwrap();
-        let elsewhere = dir.with_extension("elsewhere");
-        std::fs::write(&elsewhere, "u-9 802-1x pin\n").unwrap();
-        std::fs::create_dir_all(dir).unwrap();
-        std::os::unix::fs::symlink(&elsewhere, &path).unwrap();
-        assert_eq!(load(&path), [], "a note is never read through a link");
-        let _ = std::fs::remove_dir_all(dir);
-        note(&path, &pending("u-1", &["pin"]));
-        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(dir), 0o700, "the folder made for the notes");
-        assert_eq!(mode(&path), 0o600);
-        std::os::unix::fs::symlink(&elsewhere, dir.join("link")).unwrap();
-        std::fs::rename(dir.join("link"), &path).unwrap();
-        let u2 = pending("u-2", &["pin"]);
-        note(&path, &u2);
-        let meta = std::fs::symlink_metadata(&path).unwrap();
-        assert!(meta.is_file(), "the link at the notes is replaced");
-        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
-        assert_eq!(load(&path), [u2]);
-        assert_eq!(
-            std::fs::read_to_string(&elsewhere).unwrap(),
-            "u-9 802-1x pin\n",
-            "the link's target is left alone"
-        );
-        let _ = std::fs::remove_file(&elsewhere);
+        assert_eq!(load(&path).unwrap(), [first]);
     }
 
     #[test]
@@ -434,6 +398,10 @@ mod tests {
             !note(&path, &pending("u-1", &["^x"])),
             "a key that reads as a run"
         );
-        assert_eq!(load(&path), [], "a uuid with a space is never noted");
+        assert_eq!(
+            load(&path).unwrap(),
+            [],
+            "a uuid with a space is never noted"
+        );
     }
 }

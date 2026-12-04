@@ -349,6 +349,12 @@ pub struct Expected {
     typed: HashMap<String, (Instant, Vec<String>)>,
     /// The profiles seen shared with another user ([`Expected::shared`]).
     shared: HashSet<String>,
+    /// The profiles NetworkManager hid from this user, by its unique bus name and the profile's
+    /// path ([`Expected::hidden`]).
+    hidden: HashSet<(String, String)>,
+    /// The marks kept on disk aren't read yet, or couldn't be: every profile counts as shared
+    /// ([`Expected::counts_shared`]).
+    pub marks_unknown: bool,
     pub facts: Option<Facts>,
     /// The last read of NetworkManager's active connections failed, so an activation may have
     /// ended unseen.
@@ -508,6 +514,29 @@ impl Expected {
             self.shared.insert(uuid.to_owned());
         }
         self.shared.contains(uuid)
+    }
+
+    /// Whether profile `uuid` counts as shared: marked ([`Expected::shared`]), or any profile
+    /// while the marks are unknown ([`Expected::marks_unknown`]).
+    pub fn counts_shared(&self, uuid: &str) -> bool {
+        self.marks_unknown || self.shared.contains(uuid)
+    }
+
+    /// Notes that NetworkManager, as its unique bus name `nm`, hid the profile at `path` from this
+    /// user: another user may have connected with it, so it counts as shared once it is given to
+    /// this user ([`Expected::was_hidden`]). A restarted NetworkManager numbers its paths anew.
+    pub fn hidden(&mut self, nm: &str, path: &str) {
+        self.hidden.insert((nm.to_owned(), path.to_owned()));
+    }
+
+    /// Whether NetworkManager `nm` hid the profile at `path` from this user ([`Expected::hidden`]).
+    pub fn was_hidden(&self, nm: &str, path: &str) -> bool {
+        self.hidden.contains(&(nm.to_owned(), path.to_owned()))
+    }
+
+    /// Forgets the profile at `path` of NetworkManager `nm`, which removed it.
+    pub fn removed(&mut self, nm: &str, path: &str) {
+        self.hidden.remove(&(nm.to_owned(), path.to_owned()));
     }
 
     /// The profiles marked shared.
