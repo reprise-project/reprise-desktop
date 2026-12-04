@@ -7,6 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask, Watches};
 
@@ -65,16 +66,23 @@ fn follow(
 }
 
 /// One folder at a time under inotify on a thread: a file in it written, moved or removed sets
-/// `changed` and calls `wake`.
+/// `changed` and calls `wake`. A second thread adds each folder's watch, since the folder may lie
+/// on a mount that stopped answering, then sets `changed` once, so a file written before the
+/// watch is seen too.
 pub struct FolderWatch {
-    watches: Watches,
-    watched: Option<(PathBuf, WatchDescriptor)>,
+    folders: Sender<PathBuf>,
+    asked: Option<PathBuf>,
 }
 
 impl FolderWatch {
-    pub fn spawn(changed: Arc<AtomicBool>, wake: impl Fn() + Send + 'static) -> io::Result<Self> {
+    pub fn spawn(
+        changed: Arc<AtomicBool>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
         let mut inotify = Inotify::init()?;
         let watches = inotify.watches();
+        let wake = Arc::new(wake);
+        let (seen, woken) = (changed.clone(), wake.clone());
         std::thread::Builder::new()
             .name("reprise-settings-folder".into())
             .spawn(move || {
@@ -90,34 +98,60 @@ impl FolderWatch {
                         .into_iter()
                         .any(|e| !e.mask.contains(EventMask::IGNORED))
                     {
-                        changed.store(true, Ordering::Release);
-                        wake();
+                        seen.store(true, Ordering::Release);
+                        woken();
                     }
                 }
             })?;
+        let (folders, asked) = channel::<PathBuf>();
+        std::thread::Builder::new()
+            .name("reprise-settings-follow".into())
+            .spawn(move || follow_folders(watches, &asked, &changed, &*wake))?;
         Ok(Self {
-            watches,
-            watched: None,
+            folders,
+            asked: None,
         })
     }
 
     /// Watch `folder` in place of the one watched before.
     pub fn follow(&mut self, folder: &Path) {
-        if self.watched.as_ref().is_some_and(|(f, _)| f == folder) {
+        if self.asked.as_deref() == Some(folder) {
             return;
         }
-        if let Some((_, wd)) = self.watched.take() {
-            let _ = self.watches.remove(wd);
+        self.asked = Some(folder.to_path_buf());
+        if self.folders.send(folder.to_path_buf()).is_err() {
+            log::warn!("{} is not watched: its thread ended", folder.display());
         }
-        let mask = WatchMask::CLOSE_WRITE
-            | WatchMask::MOVED_TO
-            | WatchMask::MOVED_FROM
-            | WatchMask::DELETE
-            | WatchMask::ONLYDIR;
-        match self.watches.add(folder, mask) {
-            Ok(wd) => self.watched = Some((folder.to_path_buf(), wd)),
+    }
+}
+
+/// Moves the watch to each folder `asked` names, the last of those waiting, until the
+/// [`FolderWatch`] goes.
+fn follow_folders(
+    mut watches: Watches,
+    asked: &Receiver<PathBuf>,
+    changed: &AtomicBool,
+    wake: &dyn Fn(),
+) {
+    let mask = WatchMask::CLOSE_WRITE
+        | WatchMask::MOVED_TO
+        | WatchMask::MOVED_FROM
+        | WatchMask::DELETE
+        | WatchMask::ONLYDIR;
+    let mut watched: Option<WatchDescriptor> = None;
+    while let Ok(mut folder) = asked.recv() {
+        while let Ok(next) = asked.try_recv() {
+            folder = next;
+        }
+        if let Some(wd) = watched.take() {
+            let _ = watches.remove(wd);
+        }
+        match watches.add(&folder, mask) {
+            Ok(wd) => watched = Some(wd),
             Err(e) => log::warn!("{} is not watched: {e}", folder.display()),
         }
+        changed.store(true, Ordering::Release);
+        wake();
     }
 }
 
@@ -162,10 +196,12 @@ mod tests {
         let mut watch = FolderWatch::spawn(changed.clone(), || {}).unwrap();
 
         watch.follow(&a);
+        assert!(settles(&changed), "the watch in place reports itself");
         std::fs::write(a.join("one.png"), b"x").unwrap();
         assert!(settles(&changed), "a write in the followed folder");
 
         watch.follow(&b);
+        assert!(settles(&changed), "the moved watch reports itself");
         // The IGNORED for the dropped watch on a reports nothing.
         std::thread::sleep(Duration::from_millis(50));
         changed.store(false, Ordering::Release);
