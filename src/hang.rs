@@ -773,10 +773,49 @@ impl State {
             return;
         };
         log::info!("window {w:?} ({app_id:?}, pid {pid}) is not responding");
-        let name = app_name(&self.app_index, &app_id)
-            .or_else(|| self.signalled(pid).then(|| program_name(pid)).flatten())
-            .unwrap_or(title);
-        self.open_dialog(Dialog::end_program(&name, pid));
+        if let Some(name) = app_name(&self.app_index, &app_id) {
+            self.open_dialog(Dialog::end_program(&name, pid));
+            return;
+        }
+        let d = Dialog::end_program(&title, pid);
+        let titled = d.title.clone();
+        let id = self.open_dialog_id(d);
+        self.name_end_program_off_loop(pid, id, titled);
+    }
+
+    /// Name End Program's box `id` over `pid`, a window without an app id, by its process once
+    /// `/proc` is read on a thread: a hung process can hold that read up. The box keeps the
+    /// window's title for a process that forwards X11 windows ([`signalled`]) or has no name.
+    /// A box held under a Welcome panel (`id` None) is named by its pid and `titled` caption.
+    fn name_end_program_off_loop(&mut self, pid: i32, id: Option<u64>, titled: String) {
+        let claims = self.pid_claims(pid);
+        self.spawn_job(move || {
+            let name = signals(pid, claims).then(|| program_name(pid)).flatten();
+            Box::new(move |state: &mut State| {
+                if let Some(name) = name {
+                    state.rename_end_program(pid, id, &titled, &name);
+                }
+            })
+        });
+    }
+
+    /// Name the program `name` in the caption of End Program's box `id` if it is still up, or in
+    /// a held box over `pid` still `titled`.
+    fn rename_end_program(&mut self, pid: i32, id: Option<u64>, titled: &str, name: &str) {
+        for d in &mut self.dialogs.held {
+            if d.end_program_pid() == Some(pid) && d.title == titled {
+                d.name_end_program(name);
+            }
+        }
+        let index = id.and_then(|id| self.dialog_index(id));
+        // A box this call only raised keeps a name it was given before.
+        let Some(i) = index.filter(|&i| self.dialogs.views[i].dialog.title == titled) else {
+            return;
+        };
+        self.dialogs.views[i].dialog.name_end_program(name);
+        self.refit_dialog(i);
+        self.redraw_dialog(i);
+        self.redraw_taskbars();
     }
 
     /// A window went away: close each End Program and thread watch whose program has no window
@@ -993,35 +1032,47 @@ impl State {
         self.offer_due_ends();
     }
 
-    /// SIGKILL `pid` unless it forwards X11 windows ([`signalled`]), then disconnect its windows'
-    /// clients, which a thread stuck on a dead mount keeps open. Never the compositor or Xwayland.
+    /// Disconnect the clients of `pid`'s windows, which a thread stuck on a dead mount keeps
+    /// open, and end the process from a thread ([`end_now`]): its check reads `/proc`, which the
+    /// hung process can hold up. Never the compositor or Xwayland.
     pub fn end_process(&mut self, pid: i32) {
         if !self.may_end(pid) {
             return;
         }
-        if self.signalled(pid) {
-            // SAFETY: plain syscall on a pid, no pointers.
-            if unsafe { libc::kill(pid, libc::SIGKILL) } != 0 {
-                log::warn!("kill {pid}: {}", std::io::Error::last_os_error());
-            }
-        } else {
-            log::info!("pid {pid} forwards X11 windows: disconnecting them, no signal");
-        }
+        let claims = self.pid_claims(pid);
+        // Before the disconnect, which may end the process and free its pid for another.
+        let fd = process_pidfd(pid);
         self.drop_clients_of(pid);
+        let fd = match fd {
+            Ok(fd) => fd,
+            Err(e) => {
+                log::warn!("pidfd_open {pid}: {e}; disconnected its windows, no signal");
+                return;
+            }
+        };
+        self.spawn_job(move || {
+            match end_now(pid, &fd, claims) {
+                Ended::Killed => {}
+                Ended::Forwards => {
+                    log::info!("pid {pid} forwards X11 windows: disconnected them, no signal")
+                }
+                Ended::Gone => log::info!("pid {pid} ended before End Now signalled it"),
+                Ended::Failed(e) => log::warn!("kill {pid}: {e}"),
+            }
+            Box::new(|_: &mut State| {})
+        });
     }
 
-    /// Whether End Now signals `pid` ([`signalled`]), by the `_NET_WM_PID` its X11 windows set.
-    fn signalled(&self, pid: i32) -> bool {
-        let claims = self
-            .windows
-            .iter()
+    /// The pid each window of client `pid` claims: its own for a Wayland window, the
+    /// `_NET_WM_PID` an X11 window sets.
+    fn pid_claims(&self, pid: i32) -> Vec<Option<i32>> {
+        (self.windows.iter())
             .filter(|w| self.client_pid(w.id) == Some(pid))
             .map(|w| match &w.kind {
                 Kind::Xdg(_) => Some(pid),
                 Kind::X11(_) => w.claimed_pid(),
-            });
-        let inner = crate::streamwindow::read_proc(pid).and_then(|p| p.nspid.last().copied());
-        signalled(pid, inner, claims)
+            })
+            .collect()
     }
 
     /// Disconnects the clients behind `pid`'s windows: each xdg window's Wayland client, and each
@@ -1051,6 +1102,54 @@ impl State {
             self.xwayland.kill_owner(window, pid as u32);
         }
     }
+}
+
+/// What [`end_now`] did.
+#[derive(Debug)]
+enum Ended {
+    Killed,
+    /// It forwards X11 windows ([`signalled`]), so it was left running.
+    Forwards,
+    /// It had exited, so its pid may name another process now.
+    Gone,
+    Failed(std::io::Error),
+}
+
+/// SIGKILL the process `fd` holds, `pid`, unless it forwards X11 windows ([`signals`]) or has
+/// exited. The `/proc` read is trusted only while `fd` shows the process alive after it, and the
+/// signal goes through `fd`, so a pid freed and reused meanwhile is never signalled. Off the loop.
+fn end_now(pid: i32, fd: &OwnedFd, claims: Vec<Option<i32>>) -> Ended {
+    let forwards = !signals(pid, claims);
+    if exited(fd) {
+        return Ended::Gone;
+    }
+    if forwards {
+        return Ended::Forwards;
+    }
+    match crate::screenrecord::signal(fd, libc::SIGKILL) {
+        Ok(()) => Ended::Killed,
+        Err(e) if e.raw_os_error() == Some(libc::ESRCH) => Ended::Gone,
+        Err(e) => Ended::Failed(e),
+    }
+}
+
+/// Whether the process a pidfd holds has exited: the pidfd reads ready then.
+fn exited(fd: &OwnedFd) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut p = libc::pollfd {
+        fd: fd.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one valid pollfd, no wait.
+    unsafe { libc::poll(&mut p, 1, 0) == 1 }
+}
+
+/// [`signalled`] for `pid`, whose windows claim `claims` ([`State::pid_claims`]), with its
+/// innermost pid read from `/proc`: off the loop.
+fn signals(pid: i32, claims: Vec<Option<i32>>) -> bool {
+    let inner = crate::streamwindow::read_proc(pid).and_then(|p| p.nspid.last().copied());
+    signalled(pid, inner, claims)
 }
 
 /// Whether End Now signals `pid` (`inner` in its innermost pid namespace) by its windows' claimed
@@ -1796,6 +1895,98 @@ mod tests {
         assert!(!up(&h), "the panel cleared it");
         h.state.close_dialog_at(0);
         assert!(up(&h), "back once the panel closes");
+    }
+
+    #[test]
+    fn end_program_over_a_window_without_an_app_id_takes_its_title_then_its_process_name() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        let program = program_name(pid).expect("the child has a name");
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        h.output("o", 800, 600);
+        let mut c = h.connect_as(pid);
+        let t = h.map_titled(&mut c, "", "Untitled", (200, 100));
+        let target = h.state.ping_target(t.id).expect("ping target");
+        h.state.ping_on_close(t.id, true);
+        h.state.ping_timed_out(target);
+        let title = |h: &crate::harness::Harness| {
+            (h.state.dialogs.views.iter())
+                .find(|v| v.dialog.end_program_pid() == Some(pid))
+                .map(|v| v.dialog.title.clone())
+        };
+        assert_eq!(
+            title(&h),
+            Some(Dialog::end_program("Untitled", pid).title),
+            "the box opens at once, named by the window's title"
+        );
+        let named = Dialog::end_program(&program, pid).title;
+        h.until("the box names the process", |s| {
+            (s.dialogs.views.iter()).any(|v| v.dialog.title == named)
+        });
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn end_program_held_under_a_welcome_panel_takes_its_process_name_and_keeps_it() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        let program = program_name(pid).expect("the child has a name");
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        h.output("o", 800, 600);
+        let mut c = h.connect_as(pid);
+        let t = h.map_titled(&mut c, "", "Untitled", (200, 100));
+        let power = h.state.config.power.clone();
+        h.state.open_dialog(Dialog::turn_off(&power, false));
+        let target = h.state.ping_target(t.id).expect("ping target");
+        h.state.ping_on_close(t.id, true);
+        h.state.ping_timed_out(target);
+        let named = Dialog::end_program(&program, pid).title;
+        h.until("the held box names the process", |s| {
+            (s.dialogs.held.iter()).any(|d| d.title == named)
+        });
+        h.state.close_dialog_at(0);
+        let shown =
+            (h.state.dialogs.views.iter()).find(|v| v.dialog.end_program_pid() == Some(pid));
+        assert_eq!(
+            shown.map(|v| &v.dialog.title),
+            Some(&named),
+            "it opens named"
+        );
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn end_now_kills_through_its_pidfd_and_never_signals_a_process_that_exited() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        let fd = process_pidfd(pid).unwrap();
+        assert!(matches!(end_now(pid, &fd, vec![Some(pid)]), Ended::Killed));
+        assert!(child.wait().is_ok(), "it ends");
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        let fd = process_pidfd(pid).unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(
+            matches!(end_now(pid, &fd, vec![Some(pid)]), Ended::Gone),
+            "its pid is free for another process, which is left alone"
+        );
     }
 
     #[test]
