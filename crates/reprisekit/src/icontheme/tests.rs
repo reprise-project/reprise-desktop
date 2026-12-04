@@ -3491,3 +3491,55 @@ fn a_tray_lookup_keeps_the_glyph_from_the_theme_and_an_extra_folder() {
     );
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn preferences_other_is_the_chains_own_or_its_preferences_system_else_reprises() {
+    const CATEGORIES_INDEX: &str = "[Icon Theme]\nName=Test\nInherits=hicolor\nDirectories=16x16/categories\n\n[16x16/categories]\nSize=16\nType=Fixed\n";
+    let root = fixture("test", CATEGORIES_INDEX, &[]);
+    let mine = root.join("test/16x16/categories");
+    let breeze = root.join("breeze/16x16/categories");
+    fs::create_dir_all(&mine).unwrap();
+    fs::create_dir_all(&breeze).unwrap();
+    fs::write(root.join("breeze/index.theme"), CATEGORIES_INDEX).unwrap();
+    write_png(
+        &breeze.join("preferences-other.png"),
+        1,
+        1,
+        &[0, 255, 0, 255],
+    );
+    let get = |scale| {
+        let mut c = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+        c.set_scale(scale);
+        c.get("preferences-other", 16)
+    };
+    let solid = |argb: u32| {
+        let mut c = Canvas::new(16, 16);
+        c.pixels.fill(argb);
+        Some(c)
+    };
+
+    assert_eq!(
+        get(1),
+        Some(crate::art::programicon::draw(16)),
+        "breeze's is not taken"
+    );
+    assert_eq!(
+        get(2),
+        Some(crate::art::programicon::draw(32).at_scale(2)),
+        "drawn afresh at scale 2"
+    );
+    write_png(
+        &mine.join("preferences-system.png"),
+        16,
+        16,
+        &[0, 0, 255, 255].repeat(256),
+    );
+    assert_eq!(get(1), solid(0xFF00_00FF), "the chain's preferences-system");
+    write_png(
+        &mine.join("preferences-other.png"),
+        16,
+        16,
+        &[255, 0, 0, 255].repeat(256),
+    );
+    assert_eq!(get(1), solid(0xFFFF_0000), "the chain's own");
+}
