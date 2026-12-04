@@ -1,9 +1,10 @@
 use super::decoders::{Decoders, Limits};
 use super::watcher::MAX_REGISTRATIONS;
-use super::{ITEM_IFACE, Icons, Sizes, sizes_now, uncached_proxy};
+use super::{Apps, ITEM_IFACE, Icons, Sizes, lock, sizes_now, uncached_proxy};
 use crate::tray::{IconFiles, ItemIcon, TrayItem, decode_item_icons, item_pixmaps};
 use reprisebus::bounded;
 use reprisebus::peer::{AppIdentity, Files, Identities};
+use reprisefs::apps::AppEntry;
 use reprisefs::confined::Confined;
 use reprisefs::names::shown_line;
 use reprisekit::controls::tooltip::{TIP_CHARS, TIP_LINES};
@@ -132,10 +133,12 @@ pub(super) async fn fetch_item(
     icons: &Icons,
     sizes: &Sizes,
     identities: &Identities,
+    apps: &Apps,
     bus: &str,
     path: &str,
 ) -> Option<(TrayItem, bool)> {
-    let (mut item, files, sizes) = read_item(conn, sizes, identities, bus, path).await?;
+    let apps = lock(apps).clone();
+    let (mut item, files, sizes) = read_item(conn, sizes, identities, &apps, bus, path).await?;
     let decoded = decode_names(icons, files, &mut item, &sizes).await;
     Some((item, decoded))
 }
@@ -146,6 +149,7 @@ async fn read_item(
     conn: &Connection,
     sizes: &Sizes,
     identities: &Identities,
+    apps: &[AppEntry],
     bus: &str,
     path: &str,
 ) -> Option<(TrayItem, IconFiles, Vec<i32>)> {
@@ -219,11 +223,11 @@ async fn read_item(
         AppIdentity::Host { .. } => {
             let program = pid.and_then(program_name);
             let key = item_key(sni_id.as_deref(), program.as_deref(), title.as_deref(), bus);
-            let title = host_title(title, sni_id.as_deref(), program.as_deref());
+            let title = host_title(title, sni_id.as_deref(), program.as_deref(), apps);
             (key, title, IconFiles::Host, icon_name.clone())
         }
         AppIdentity::Sandboxed { app_id } => {
-            let entry = super::notifications::desktop_entry(app_id);
+            let entry = super::notifications::desktop_entry(apps, app_id);
             let files = match has_names {
                 true => sandbox_files(identities.files(conn, bus).await, app_id),
                 false => IconFiles::Refused,
@@ -256,7 +260,7 @@ async fn read_item(
             .as_deref()
             .is_some_and(|s| s.eq_ignore_ascii_case("Passive")),
         pid,
-        app_id: super::notifications::app_id_of(&identity),
+        app_id: super::notifications::app_id_of(&identity, apps),
         needs_attention: status.is_some_and(|s| s.eq_ignore_ascii_case("NeedsAttention")),
         attention,
         overlay,
@@ -301,6 +305,7 @@ fn host_title(
     title: Option<String>,
     sni_id: Option<&str>,
     program: Option<&str>,
+    apps: &[AppEntry],
 ) -> Option<String> {
     if given(title.as_deref()).is_some() {
         return title;
@@ -308,7 +313,7 @@ fn host_title(
     [sni_id, program]
         .into_iter()
         .filter_map(given)
-        .find_map(super::notifications::desktop_entry)
+        .find_map(|hint| super::notifications::desktop_entry(apps, hint))
         .map(|e| e.name)
         .or(title)
 }

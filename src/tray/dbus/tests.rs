@@ -1,7 +1,7 @@
 use super::item::{Pixmaps, ToolTip, decode_names, icon_ref, item_key, item_texts};
 use super::menu::{LABEL_CHARS, MENU_ROWS, parse_layout};
 use super::notifications::{
-    CAPABILITIES, action_icons, app_id_with, as_sent_by, desktop_entry_in, notification_icons,
+    CAPABILITIES, action_icons, app_id_with, as_sent_by, desktop_entry, notification_icons,
     picture_file,
 };
 use super::watcher::{
@@ -399,20 +399,32 @@ fn a_terminal_scope_names_no_app() {
 }
 
 #[test]
-fn a_hidden_desktop_entry_still_names_its_program() {
-    let dir = std::env::temp_dir().join(format!("reprise-tray-hidden-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("reprise-drives.desktop"),
-        "[Desktop Entry]\nType=Application\nName=Safely Remove Hardware\nExec=reprise-drives\nNoDisplay=true\n",
-    )
-    .unwrap();
-    let entry = desktop_entry_in(std::slice::from_ref(&dir), "reprise-drives");
+fn a_hint_names_its_app_index_entry_hidden_or_not() {
+    let entry = |id: &str, name: &str, shown: bool| reprisefs::apps::AppEntry {
+        plain_name: None,
+        name: name.into(),
+        exec_line: id.into(),
+        terminal: false,
+        id: format!("{id}.desktop").parse().unwrap(),
+        icon: None,
+        startup_wm_class: None,
+        categories: Vec::new(),
+        mime_types: Vec::new(),
+        shown,
+        path: None,
+        actions: Vec::new(),
+    };
+    let apps = [
+        entry("org.example.Mail", "Mail", true),
+        entry("reprise-drives", "Safely Remove Hardware", false),
+    ];
+    let named = |hint: &str| desktop_entry(&apps, hint).map(|e| e.name);
     assert_eq!(
-        entry.map(|e| e.name).as_deref(),
+        named("reprise-drives").as_deref(),
         Some("Safely Remove Hardware")
     );
-    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(named("org.example.Mail.desktop").as_deref(), Some("Mail"));
+    assert_eq!(named("org.example.Other"), None);
 }
 
 #[test]
@@ -628,6 +640,7 @@ fn notification_signals(cmd: TrayCommand) -> Vec<(String, Option<String>)> {
             programs: Arc::default(),
             icons: hicolor(),
             identities: Arc::default(),
+            apps: Arc::new(Mutex::new(Arc::from([]))),
         };
         reprisebus::testbus::serve_to(&ours, &theirs, NOTIFY_PATH, notes).await;
         lock(&lp.senders)
@@ -719,6 +732,7 @@ fn test_loop(conn: Connection, events: Sender<TrayEvent>, eventfd: RawFd) -> Loo
         senders: Arc::default(),
         responding: Arc::default(),
         identities: Arc::default(),
+        apps: Arc::new(Mutex::new(Arc::from([]))),
         taken: HashMap::new(),
     }
 }
@@ -1199,7 +1213,8 @@ fn an_items_overlay_pixmap_is_read_with_its_other_properties() {
         let sizes: Sizes = Arc::new(Mutex::new(vec![16]));
         let identities = Identities::default();
         let fetch = async {
-            let read = fetch_item(&ours, &icons, &sizes, &identities, ":1.1", "/item").await;
+            let apps: Apps = Arc::new(Mutex::new(Arc::from([])));
+            let read = fetch_item(&ours, &icons, &sizes, &identities, &apps, ":1.1", "/item").await;
             read.map(|r| r.0)
         };
         futures_lite::future::or(fetch, serve).await
@@ -1728,6 +1743,7 @@ fn notified(
             programs: Arc::default(),
             icons: hicolor(),
             identities: Arc::new(identities),
+            apps: Arc::new(Mutex::new(Arc::from([]))),
         };
         let serving = connect().serve_at(NOTIFY_PATH, notes);
         let server = serving.build().await.unwrap();
@@ -1775,6 +1791,29 @@ fn a_host_senders_notification_keeps_the_app_it_names() {
     assert_eq!(n.key, "org.example.Chat");
 }
 
+/// A notification naming its desktop entry shows while the applications folder is on a mount
+/// that stopped answering.
+#[test]
+fn a_notifications_desktop_entry_never_waits_on_a_stopped_applications_folder() {
+    use crate::harness::{StoppedMount, in_child_with_mounts};
+    if !in_child_with_mounts(
+        "tray::dbus::tests::a_notifications_desktop_entry_never_waits_on_a_stopped_applications_folder",
+    ) {
+        return;
+    }
+    let Some(bus) = reprisebus::testbus::bus() else {
+        return;
+    };
+    let apps = reprisexdg::data_home()
+        .expect("a data home")
+        .join("applications");
+    std::fs::create_dir_all(&apps).expect("mkdir");
+    let stopped = StoppedMount::over(&apps);
+    let n = notified(&bus, None, "Mail", "org.example.Mail");
+    assert_eq!(n.key, "org.example.Mail");
+    drop(stopped);
+}
+
 /// A tray item claiming to be another app's.
 struct Spoofing;
 
@@ -1817,7 +1856,8 @@ fn served_item(
         let icons: Icons = Arc::new(Mutex::new(IconCache::new(IconTheme::load("hicolor", &[]))));
         let sizes: Sizes = Arc::new(Mutex::new(vec![16]));
         let owner = theirs.unique_name().unwrap().to_string();
-        let read = fetch_item(&ours, &icons, &sizes, &identities, &owner, "/item").await;
+        let apps: Apps = Arc::new(Mutex::new(Arc::from([])));
+        let read = fetch_item(&ours, &icons, &sizes, &identities, &apps, &owner, "/item").await;
         read.map(|r| r.0)
     })
     .expect("the item is read")
@@ -2609,6 +2649,7 @@ impl Relayed {
             programs: Arc::default(),
             responding: Arc::default(),
             identities: Arc::default(),
+            apps: Arc::new(Mutex::new(Arc::from([]))),
             screensaver: screensaver::Shared::new(events, -1),
             view: view::unseen(),
             view_name: None,

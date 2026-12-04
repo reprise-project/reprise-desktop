@@ -536,6 +536,10 @@ async fn uncached_proxy(
 
 type Icons = Arc<Mutex<IconCache>>;
 
+/// The app index as [`TrayCommand::Apps`] last sent it: desktop entries are looked up there,
+/// never read on this thread.
+type Apps = Arc<Mutex<Arc<[reprisefs::apps::AppEntry]>>>;
+
 /// The px item icons are drawn at, which [`TrayCommand::IconSizes`] sets.
 type Sizes = Arc<Mutex<Vec<i32>>>;
 
@@ -644,6 +648,7 @@ struct Loop {
     senders: Arc<Mutex<Senders>>,
     responding: Arc<Mutex<Responding>>,
     identities: Arc<Identities>,
+    apps: Apps,
     /// Our names another connection took: the connection, by name.
     taken: HashMap<String, String>,
 }
@@ -746,13 +751,13 @@ impl Loop {
             },
         );
         let (conn, icons, sizes) = (self.conn.clone(), self.icons.clone(), self.sizes.clone());
-        let identities = self.identities.clone();
+        let (identities, apps) = (self.identities.clone(), self.apps.clone());
         let read = async move {
             if !settle.is_zero() {
                 async_io::Timer::after(settle).await;
             }
             reading.store(true, Ordering::Relaxed);
-            let read = fetch_item(&conn, &icons, &sizes, &identities, &bus, &path).await;
+            let read = fetch_item(&conn, &icons, &sizes, &identities, &apps, &bus, &path).await;
             let decoded = read.as_ref().is_none_or(|r| r.1);
             let item = read.map(|r| Box::new(r.0));
             Wake::Fetched {
@@ -1008,6 +1013,7 @@ impl Loop {
             }
             TrayCommand::Appearance(a) => settings::update(&self.conn, &self.appearance, a).await,
             TrayCommand::IconTheme(theme) => self.retheme(theme),
+            TrayCommand::Apps(apps) => *lock(&self.apps) = apps,
             TrayCommand::IconSizes(sizes) => self.resize_icons(sizes),
             TrayCommand::RetakeNames => self.retake_names().await,
             TrayCommand::Shutdown => return false,
@@ -1319,6 +1325,7 @@ struct Kept {
     programs: Arc<Mutex<Programs>>,
     responding: Arc<Mutex<Responding>>,
     identities: Arc<Identities>,
+    apps: Apps,
     screensaver: screensaver::Shared,
     view: view::Shared,
     /// The session's [`reprisebus::view::name`]; None outside a session of our own.
@@ -1396,6 +1403,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
                 programs: kept.programs.clone(),
                 icons: icons.clone(),
                 identities: identities.clone(),
+                apps: kept.apps.clone(),
             },
         )
         .await
@@ -1521,6 +1529,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         senders,
         responding,
         identities,
+        apps: kept.apps.clone(),
         taken: HashMap::new(),
     })
 }
@@ -1601,6 +1610,7 @@ pub fn start(
                 programs: Arc::default(),
                 responding: Arc::default(),
                 identities: Arc::default(),
+                apps: Arc::new(Mutex::new(Arc::from([]))),
                 screensaver: screensaver::Shared::new(events, fd),
                 view: view::unseen(),
                 view_name: names.view,
