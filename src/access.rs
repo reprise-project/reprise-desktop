@@ -101,6 +101,8 @@ pub struct Access {
     /// The accessibility bus answered ([`reprisebus::a11y::when_bus_ready`]): no adapter is
     /// made before.
     bus: bool,
+    /// The wait for the bus, until the host starts it ([`BusWait::start`]).
+    pub bus_wait: Option<BusWait>,
     queued: bool,
     keys: Option<KeyEcho>,
     /// The surface a popup took the seat's keyboard from (see
@@ -155,25 +157,35 @@ impl Access {
                 touch(state);
             }
         });
-        match joined {
-            Ok(_) => reprisebus::a11y::when_bus_ready(move || {
-                let _ = ready.send(true);
-                reprisebus::a11y::on_bus_restart(move || {
-                    let _ = ready.send(false);
-                });
-            }),
-            Err(e) => {
-                log::warn!(
-                    "access: {}; screen readers get no compositor trees",
-                    e.error
-                );
-                return Access::default();
-            }
+        if let Err(e) = joined {
+            log::warn!(
+                "access: {}; screen readers get no compositor trees",
+                e.error
+            );
+            return Access::default();
         }
         Access {
             tx: Some(tx),
+            bus_wait: Some(BusWait(ready)),
             ..Access::default()
         }
+    }
+}
+
+/// The wait for the accessibility bus that lets the first adapters be made. A session starts it
+/// once its begin commands ran: they stop `graphical-session.target`, which takes down a bus the
+/// wait had started, and a first adapter that met that bus going away never hears it again.
+pub struct BusWait(channel::Sender<bool>);
+
+impl BusWait {
+    pub fn start(self) {
+        let ready = self.0;
+        reprisebus::a11y::when_bus_ready(move || {
+            let _ = ready.send(true);
+            reprisebus::a11y::on_bus_restart(move || {
+                let _ = ready.send(false);
+            });
+        });
     }
 }
 

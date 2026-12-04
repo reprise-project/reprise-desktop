@@ -46,6 +46,9 @@ pub fn main(socket: bool) -> i32 {
 fn run(link: GreeterLink, greeting: Greeting, socket: bool) -> Result<bool, Box<dyn Error>> {
     let mut event_loop: EventLoop<'static, State> = EventLoop::try_new()?;
     let mut state = display(config_from(&greeting), &event_loop, socket)?;
+    if let Some(w) = state.access.bus_wait.take() {
+        w.start();
+    }
     state.keyboard_setup();
     crate::backend::init(&mut state)?;
     crate::idle::setup(&mut state);

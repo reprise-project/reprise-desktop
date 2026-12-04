@@ -497,7 +497,13 @@ fn run(
         state.socket().to_string_lossy()
     );
     let begun = takeback::setup(&mut state);
-    let session_begun = spawn::begin_session(&state.env, move || begun.done());
+    let bus_wait = state.access.bus_wait.take();
+    let session_begun = spawn::begin_session(&state.env, move || {
+        begun.done();
+        if let Some(w) = bus_wait {
+            w.start();
+        }
+    });
     spawn::theme_portal_gtk(
         &state.env,
         tray::settings::Appearance::live(&state).gtk_theme(),
