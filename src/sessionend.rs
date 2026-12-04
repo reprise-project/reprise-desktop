@@ -90,8 +90,9 @@ pub struct Ending {
     /// When the open box last listed a name more than it had, or a process it had not: End Now
     /// waits [`CONSENT_ARM`] after it, Cancel does not. A reworded or reordered row starts nothing.
     rows_added: Option<Instant>,
-    /// The portal's holds in the last report that asked it: while it can't be asked, they give
-    /// their programs' rows a reason and hold nothing.
+    /// The portal's holds with a pid in the last report that asked it: while it can't be asked,
+    /// they give their processes' rows a reason and hold nothing. One without a pid would match
+    /// any instance of its app.
     reasons: Vec<Holder>,
     stop: Option<async_channel::Sender<()>>,
     timer: Option<RegistrationToken>,
@@ -493,7 +494,7 @@ fn hear_report(state: &mut State, r: Report) {
     };
     if !r.unchecked {
         e.reasons = (r.holders.iter())
-            .filter(|h| !h.shutdown_only)
+            .filter(|h| !h.shutdown_only && h.pid.is_some())
             .cloned()
             .collect();
     }
@@ -5116,6 +5117,31 @@ mod tests {
         let e = h.state.ending.as_ref().unwrap();
         let ended = holder_pids(&programs(&h.state), &holding_now(e));
         assert!(ended.is_empty(), "End Now ends no process: {ended:?}");
+    }
+
+    #[test]
+    fn a_reason_the_portal_gave_without_a_pid_is_not_kept_once_it_cannot_be_asked() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        asking(&mut h, Goal::LogOff);
+        let unsaved = Holder {
+            who: "reprise.notepad".into(),
+            why: "The text has unsaved changes".into(),
+            shutdown_only: false,
+            pid: None,
+        };
+        hear(&mut h.state, vec![unsaved]);
+        unchecked(&mut h);
+        let row = Row {
+            name: "notes.txt - Notepad".into(),
+            reason: tr!("pow-unchecked"),
+        };
+        assert!(
+            listed(&mut h, &[row]),
+            "the row takes the unchecked wording, as another instance of the app may have held"
+        );
     }
 
     #[test]
