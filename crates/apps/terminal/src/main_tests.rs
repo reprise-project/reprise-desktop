@@ -72,6 +72,21 @@ fn a_terminal_opens_in_its_working_directory_and_reopens_in_its_tab_s_folder() {
     });
 }
 
+/// Whether `reply` quits, or the wakes after it do once home has done the jobs a quit waits on:
+/// the worker counts a job done just after its answer goes out.
+fn quits(t: &mut Terminal, reply: Reply) -> bool {
+    if reply.quit || !t.closing {
+        return reply.quit;
+    }
+    let mut ctx = test_ctx();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !t.event(MAIN, Event::Wake, &mut ctx).quit {
+        assert!(std::time::Instant::now() < until, "it never quit");
+        std::thread::yield_now();
+    }
+    true
+}
+
 fn test_ctx() -> Ctx {
     Ctx {
         theme: Theme::default(),
@@ -207,7 +222,8 @@ fn exit_at_once_closes() {
         !reaped.is_empty()
     });
     assert_eq!(reaped, [("false".to_string(), 1)]);
-    assert!(t.event(MAIN, Event::Wake, &mut ctx).quit);
+    let reply = t.event(MAIN, Event::Wake, &mut ctx);
+    assert!(quits(&mut t, reply));
 }
 
 #[test]
@@ -364,10 +380,8 @@ fn shortcuts_switch_close_and_zoom() {
     assert!(t.event(MAIN, Event::Pasted("x".into()), &mut ctx).redraw);
     assert!(!t.event(MAIN, key(0x57, true, true), &mut ctx).quit);
     assert_eq!(t.w.tabs.list.len(), 1);
-    assert!(
-        t.event(MAIN, key(0x57, true, true), &mut ctx).quit,
-        "the last tab closes the window"
-    );
+    let reply = t.event(MAIN, key(0x57, true, true), &mut ctx);
+    assert!(quits(&mut t, reply), "the last tab closes the window");
 }
 
 #[test]
@@ -700,10 +714,8 @@ fn window_size_in_state() {
     let mut ctx = themed_ctx(Theme::default());
     ctx.size = (900, 500);
     t.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-    assert!(
-        t.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx)
-            .quit
-    );
+    let reply = t.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
+    assert!(quits(&mut t, reply));
     let next = in_dir(dir.path(), Settings::default());
     assert_eq!(next.initial_size(), (900, 500));
 }
@@ -872,6 +884,42 @@ fn a_settings_read_that_lands_after_an_apply_leaves_the_applied_settings() {
     let mut ctx = themed_ctx(Theme::default());
     t.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(t.settings, applied);
+}
+
+#[test]
+fn a_close_while_home_holds_a_write_hides_the_windows_and_quits_once_it_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut t = in_dir(dir.path(), Settings::default());
+    t.cmd = Some(argv(&["sleep", "5"]));
+    t.start(repriseapp::Waker::noop());
+    let mut ctx = themed_ctx(Theme::default());
+    ctx.size = (900, 500);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    let go = t.home.stop();
+    let applied = Settings {
+        scrollback: 20,
+        ..Settings::default()
+    };
+    t.apply(applied.clone());
+    t.open_options();
+    let reply = t.event(MAIN, Event::CloseRequest, &mut ctx);
+    assert!(!reply.quit, "the settings are still out");
+    assert!(t.children().is_empty(), "the Options sheet is hidden");
+    assert!(repriseapp::Extended::hidden(&t), "the window is hidden");
+    assert!(
+        t.w.tabs.list.is_empty(),
+        "the tabs' programs are hung up on"
+    );
+    let config = dir.path().join("config.toml");
+    go.send(()).unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !t.event(MAIN, Event::Wake, &mut ctx).quit {
+        assert!(std::time::Instant::now() < until, "it never quit");
+        std::thread::yield_now();
+    }
+    assert_eq!(settings::load(&config), applied);
+    let next = in_dir(dir.path(), Settings::default());
+    assert_eq!(next.initial_size(), (900, 500), "the window's size is kept");
 }
 
 #[test]
@@ -1840,10 +1888,8 @@ fn the_program_quits_with_its_last_window() {
     assert!(t.hidden(), "the first window closes");
     assert_eq!(t.order, [second], "the second stays");
     assert!(t.children().iter().any(|c| c.id == second));
-    assert!(
-        t.event(second, keys(CLOSE_TAB), &mut ctx).quit,
-        "the last window closing quits"
-    );
+    let reply = t.event(second, keys(CLOSE_TAB), &mut ctx);
+    assert!(quits(&mut t, reply), "the last window closing quits");
 }
 
 #[test]
