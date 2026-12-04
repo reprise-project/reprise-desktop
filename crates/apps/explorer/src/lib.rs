@@ -237,6 +237,14 @@ pub(crate) const LIST_WAIT: std::time::Duration = if cfg!(test) {
     repriseapp::listjob::WAIT
 };
 
+/// How long a listing waits for each Folders node on its way once the folder is read
+/// ([`Explorer::reader`]). Tests wait as long as it takes.
+pub(crate) const TREE_WAIT: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_secs(60)
+} else {
+    repriseapp::listjob::STUCK
+};
+
 /// A listing read still in flight. A relist with the same key waits on it instead of starting
 /// another, so relists of a folder on a dead mount hold one listing thread.
 pub(crate) struct Reading {
@@ -285,6 +293,9 @@ pub(crate) struct Read {
     /// The sizes the icon files were decoded at ([`shellview::listing_px`]).
     sizes: [i32; 3],
     tree: Vec<(Place, foldertree::Kids)>,
+    /// The first node on the way the listing did not wait for, still read on its thread: the
+    /// tree's fill of that node ([`Explorer::tree_follow_with`]).
+    late: Option<(Place, Job<foldertree::Kids>)>,
     /// The Templates folder's files, read with a folder's listing; None for search results.
     templates: Option<Vec<reprisefs::templates::Template>>,
 }
@@ -654,6 +665,10 @@ pub struct Explorer {
     /// [`Explorer::held`] for the listing reads of the place shown ([`Explorer::spawn_listing`]).
     #[cfg(test)]
     pub(crate) held_listings: Option<Arc<std::sync::RwLock<()>>>,
+    /// [`Explorer::held`] for the Folders nodes a listing reads on its way ([`Explorer::reader`]);
+    /// while set, the listing waits for none of them.
+    #[cfg(test)]
+    pub(crate) held_trees: Option<Arc<std::sync::RwLock<()>>>,
     /// Image sizes by path, from the thumbnail worker or a header read
     /// ([`Explorer::read_dims`]). They survive a sort and a refresh and feed the
     /// Tiles detail line, the infotip and the Details pane.
@@ -1108,6 +1123,8 @@ impl Explorer {
             held: None,
             #[cfg(test)]
             held_listings: None,
+            #[cfg(test)]
+            held_trees: None,
             image_dims: HashMap::new(),
             pictures: HashMap::new(),
             picture_folders: HashMap::new(),
@@ -1952,20 +1969,55 @@ impl Explorer {
         Job::spawn(Some(&ctx.wake), read)
     }
 
-    /// The read of `place` for a listing's thread.
+    /// The read of `place` for a listing's thread. The Folders nodes on the way are read beside
+    /// it on a thread of their own and taken while each comes within [`Explorer::tree_wait`]: a
+    /// node that does not answer (a Desktop on a home that stopped answering) and those after it
+    /// are left to [`Explorer::tree_follow_with`]. A node whose fill is out ([`Explorer::fill_node`])
+    /// and those after it are not read again, so relists on a dead home hold one thread.
     pub(crate) fn reader(&self, place: Place, ctx: &Ctx) -> impl FnOnce() -> Read + Send + 'static {
         let (globs, show_hidden) = (self.globs.clone(), self.folders.show_hidden);
         let (drives, volumes) = (self.drives.clone(), self.volumes.clone());
         let shares = self.shares.shares.clone();
         let portable = self.portable.clone();
         let mounts = self.drive_mounts.clone();
-        let to_fill = foldertree::to_fill(&self.tree, &self.tree_places, &place, &mounts);
+        let mut to_fill = foldertree::to_fill(&self.tree, &self.tree_places, &place, &mounts);
+        let out = |p: &Place| self.filling.iter().any(|f| f.place == *p);
+        if let Some(k) = to_fill.iter().position(out) {
+            to_fill.truncate(k);
+        }
         let scale = ctx.icons.scale();
         let sizes = shellview::listing_px(ctx.theme.text);
-        let tree_px = self.tree_places.px;
-        let specials = self.specials.clone();
         let archives = self.archives.clone();
+        let world = foldertree::World {
+            scale,
+            ..self.tree_world()
+        };
+        let tree_wait = self.tree_wait();
+        let wake = ctx.wake.clone();
+        #[cfg(test)]
+        let held_trees = self.held_trees.clone();
         move || {
+            let (sends, jobs): (Vec<_>, Vec<_>) = (to_fill.into_iter())
+                .map(|p| {
+                    let (tx, job) = Job::pair();
+                    ((p.clone(), tx), (p, job))
+                })
+                .unzip();
+            if !sends.is_empty() {
+                drop(Job::spawn(None, move || {
+                    #[cfg(test)]
+                    let _held = held_trees.as_ref().map(|gate| gate.read());
+                    let inp = world.inputs();
+                    for (p, tx) in sends {
+                        let at = (world.px, world.scale);
+                        let read = foldertree::read_kids(&p, &inp, &[], at, &world.specials);
+                        if tx.send(read).is_err() {
+                            break;
+                        }
+                        wake.wake();
+                    }
+                }));
+            }
             let devices = place::Devices {
                 drives: &drives,
                 volumes: &volumes,
@@ -1979,31 +2031,23 @@ impl Explorer {
                 _ => list(&place, &globs, show_hidden, devices),
             };
             let icons = ReadIcons::read(&listed.items, sizes, scale);
-            let inp = foldertree::Inputs {
-                show_hidden,
-                drives: &drives,
-                volumes: &volumes,
-                shares: &shares,
-                drive_mounts: &mounts,
-                portable: &portable,
-                archives: Some(foldertree::Archives {
-                    globs: &globs,
-                    listings: &archives,
-                }),
-            };
-            let tree = to_fill
-                .into_iter()
-                .map(|p| {
-                    let kids = foldertree::read_kids(&p, &inp, &[], (tree_px, scale), &specials);
-                    (p, kids)
-                })
-                .collect();
+            let (mut tree, mut late) = (Vec::new(), None);
+            for (p, job) in jobs {
+                match job.wait(tree_wait) {
+                    Some(kids) => tree.push((p, kids)),
+                    None => {
+                        late = Some((p, job));
+                        break;
+                    }
+                }
+            }
             Read {
                 place,
                 listed,
                 icons,
                 sizes,
                 tree,
+                late,
                 templates: Some(place::templates()),
             }
         }
@@ -2069,6 +2113,7 @@ impl Explorer {
             icons: read_icons,
             sizes,
             tree,
+            late,
             templates,
         } = read;
         if let Some(templates) = templates {
@@ -2117,7 +2162,7 @@ impl Explorer {
             ctx.theme.text,
         );
         self.reset_address(&place.address_in(&self.shares.shares), icon);
-        self.tree_follow_with(&place, tree, ctx);
+        self.tree_follow_with(&place, tree, late, ctx);
         // The listing is new: every earlier thumbnail request is stale.
         self.generation += 1;
         self.thumbs.cancel_all(self.generation);
@@ -2174,6 +2219,7 @@ impl Explorer {
             icons,
             sizes: read.sizes,
             tree: std::mem::take(&mut read.tree),
+            late: read.late.take(),
             templates: read.templates.take(),
         };
         self.whole = Some(read);
@@ -2236,6 +2282,7 @@ impl Explorer {
             icons: self.looks.keeping(&vec![true; self.items.len()]),
             sizes: shellview::listing_px(ctx.theme.text),
             tree: Vec::new(),
+            late: None,
             templates: None,
         }
     }

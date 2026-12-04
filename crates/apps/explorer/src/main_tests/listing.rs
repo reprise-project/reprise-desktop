@@ -143,6 +143,76 @@ fn building_the_tree_reads_the_desktop_off_the_loop() {
     assert!(!ex.tree.roots[0].children.is_empty());
 }
 
+/// A Folders node on the way to the folder shown that does not answer (a Desktop on a home that
+/// stopped answering) holds neither the listing nor the loop: the folder lists, and the node fills
+/// once its own read lands.
+#[test]
+fn a_listing_lands_while_a_folders_node_on_its_way_does_not_answer() {
+    let dir = tempfile::Builder::new()
+        .prefix("tree")
+        .tempdir()
+        .expect("a temp dir shown in the tree");
+    let sub = dir.path().join("sub");
+    std::fs::create_dir_all(sub.join("inner")).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let place = Place::Folder(sub);
+    let path = ex.tree_path_of(&place).expect("sub's node");
+    let gate = Arc::new(RwLock::new(()));
+    let closed = gate.write().expect("lock");
+    (ex.held, ex.held_trees) = (Some(gate.clone()), Some(gate.clone()));
+    ex.run(Command::GoTo(place.clone()), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+    assert_eq!(shown(&ex), ["inner"], "the folder lists");
+    assert!(ex.tree.node(&path).expect("node").children.is_empty());
+    assert_eq!(ex.filling.len(), 1, "its node is read on its own");
+
+    drop(closed);
+    (ex.held, ex.held_trees) = (None, None);
+    wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
+    let node = ex.tree.node(&path).expect("node");
+    assert!(node.expanded, "the tree follows the folder");
+    let labels: Vec<&str> = node.children.iter().map(|n| n.label.as_str()).collect();
+    assert_eq!(labels, ["inner"]);
+    assert_eq!(ex.tree.selected, Some(path));
+}
+
+/// Relists past the listing pool's thread cap while a Folders node on the way does not answer
+/// hold one read of that node, so a listing of another folder still lands.
+#[test]
+fn relists_past_a_node_that_does_not_answer_hold_one_read_of_it() {
+    let dir = tempfile::Builder::new()
+        .prefix("tree")
+        .tempdir()
+        .expect("a temp dir shown in the tree");
+    let sub = dir.path().join("sub");
+    std::fs::create_dir_all(sub.join("inner")).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let place = Place::Folder(sub);
+    let gate = Arc::new(RwLock::new(()));
+    let closed = gate.write().expect("lock");
+    ex.held_trees = Some(gate.clone());
+    ex.run(Command::GoTo(place.clone()), &mut ctx);
+    for _ in 0..=repriseapp::listjob::MAX_ALL_THREADS {
+        ex.run(Command::Refresh, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+    }
+    assert_eq!(shown(&ex), ["inner"], "the folder lists");
+    assert_eq!(ex.filling.len(), 1, "the node's read is the tree's fill");
+    assert_eq!(Arc::strong_count(&gate), 3, "one read of the node is out");
+
+    ex.run(
+        Command::GoTo(Place::Folder(dir.path().to_path_buf())),
+        &mut ctx,
+    );
+    wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+    assert_eq!(shown(&ex), ["sub"], "a listing of another folder lands");
+    drop(closed);
+    ex.held_trees = None;
+    wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
+}
+
 /// A Folders node read again after a file operation (a folder made in it) reads on a listing
 /// thread: one that does not answer (a dead mount) leaves the node as it was and fills on a wake.
 #[test]
@@ -770,6 +840,7 @@ fn narrowing_keeps_matching_names_in_any_case_and_the_groups_still_holding_one()
         icons: Default::default(),
         sizes: [16, 32, 48],
         tree: Vec::new(),
+        late: None,
         templates: None,
     };
     let (kept, _) = narrow.view(&whole, None);

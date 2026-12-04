@@ -1,6 +1,6 @@
 use crate::foldertree::{self, Fill, Inputs, Kids};
 use crate::place::Place;
-use crate::{Explorer, LIST_WAIT};
+use crate::{Explorer, LIST_WAIT, TREE_WAIT};
 use repriseapp::Ctx;
 use repriseapp::listjob::Job;
 use reprisefs::subfolderwatch::SubfolderWatch;
@@ -118,6 +118,16 @@ impl Explorer {
             return std::time::Duration::ZERO;
         }
         LIST_WAIT
+    }
+
+    /// How long a listing waits on each Folders node on its way: [`TREE_WAIT`], or not at all while
+    /// a test holds those reads.
+    pub(crate) fn tree_wait(&self) -> std::time::Duration {
+        #[cfg(test)]
+        if self.held_trees.is_some() {
+            return std::time::Duration::ZERO;
+        }
+        TREE_WAIT
     }
 
     /// Runs `read` on a listing thread and waits [`LIST_WAIT`] for it; a later answer (a dead
@@ -429,13 +439,63 @@ impl Explorer {
         }
     }
 
+    /// Walks the tree to `place`. A node on the way still unread is read on a listing thread
+    /// within [`LIST_WAIT`]; past it the node fills on a later wake ([`Explorer::take_fills`]) and
+    /// the tree follows once it lands ([`Explorer::chasing`]).
     pub fn tree_follow(&mut self, place: &Place, ctx: &mut Ctx) {
-        self.tree_follow_with(place, Vec::new(), ctx);
+        self.tree_follow_with(place, Vec::new(), None, ctx);
     }
 
-    /// [`Explorer::tree_follow`] with the children of some places on the way already read
-    /// ([`foldertree::read_kids`]).
-    pub fn tree_follow_with(&mut self, place: &Place, read: Vec<(Place, Kids)>, ctx: &mut Ctx) {
+    /// [`Explorer::tree_follow`] with the children of the places on the way a listing read
+    /// ([`foldertree::read_kids`]), and the read of the first one it did not wait for (`late`),
+    /// which stands as that node's fill.
+    pub(crate) fn tree_follow_with(
+        &mut self,
+        place: &Place,
+        mut read: Vec<(Place, Kids)>,
+        late: Option<(Place, Job<Kids>)>,
+        ctx: &mut Ctx,
+    ) {
+        let mut late = late.filter(|(p, _)| !self.filling.iter().any(|f| f.place == *p));
+        if let Some(kids) = late.as_ref().and_then(|(_, job)| job.take()) {
+            read.extend(late.take().map(|(p, _)| (p, kids)));
+        }
+        // A node read within the wait fills here and the walk goes on, each node once.
+        let mut tried = Vec::new();
+        while let Some(path) = self.walk_to(place, std::mem::take(&mut read), ctx) {
+            let Some(at) = self.place_of(&path).filter(|_| !tried.contains(&path)) else {
+                break;
+            };
+            tried.push(path.clone());
+            let late = late.take().filter(|(p, _)| *p == at);
+            let job = if self.filling.iter().any(|f| f.is(&at, &path)) {
+                None
+            } else if let Some((_, job)) = late {
+                Some(job)
+            } else {
+                match self.read_job(ctx, self.kids_reader(&path, at.clone())) {
+                    Ok(kids) => match self.fill_read(&at, &path, kids, ctx) {
+                        Some(_) => continue,
+                        None => break,
+                    },
+                    Err(job) => Some(job),
+                }
+            };
+            self.chasing = Some((place.clone(), Some(at.clone())));
+            self.filling.extend(job.map(|job| Fill::new(at, path, job)));
+            break;
+        }
+        self.chase(place, ctx);
+    }
+
+    /// One walk of [`foldertree::follow_read`] to `place`: the path of the node it stopped at
+    /// unread.
+    fn walk_to(
+        &mut self,
+        place: &Place,
+        read: Vec<(Place, Kids)>,
+        ctx: &mut Ctx,
+    ) -> Option<Vec<usize>> {
         let inp = Inputs {
             show_hidden: self.folders.show_hidden,
             drives: &self.drives,
@@ -448,14 +508,8 @@ impl Explorer {
                 listings: &self.archives,
             }),
         };
-        let filled = foldertree::follow_with(
-            &mut self.tree,
-            &mut self.tree_places,
-            place,
-            &inp,
-            &mut ctx.icons,
-            read,
-        );
+        let (tree, places, icons) = (&mut self.tree, &mut self.tree_places, &mut ctx.icons);
+        let (filled, unread) = foldertree::follow_read(tree, places, place, &inp, icons, read);
         for (p, art) in filled {
             self.note_art(&p, art);
         }
@@ -465,7 +519,7 @@ impl Explorer {
         if *place == self.place && self.mount_listed() {
             self.refollow = false;
         }
-        self.chase(place, ctx);
+        unread
     }
 
     /// The walk to `place` stopped short at a folder read before the next one on the way was
