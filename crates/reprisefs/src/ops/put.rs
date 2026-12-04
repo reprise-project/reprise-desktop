@@ -520,6 +520,8 @@ fn link_aside(dest: &Path, dir: &Path) -> Option<PathBuf> {
 /// `moved` source already linked back keeps that link and is reported as staying
 /// ([`Why::LinkedBack`]). A moved file another client removed from `dest` before the link back
 /// leaves its source empty: the replaced file takes back `dest`, and the move is reported landed.
+/// A link back that fails with `dest` still the moved file keeps the replaced file beside it.
+/// Nothing here removes the replaced file unless another writer's save holds `dest`.
 fn put_back(
     new: &Path,
     dest: &Path,
@@ -545,16 +547,30 @@ fn put_back(
         Ok((Swap::Displaced(keep_beside(aside, dest)), left))
     };
     // After `ours` said no: a failed look, or `dest` ours after all, keeps everything. Else the put
-    // back ends; their save wins; or, with `dest` gone before the link back, the move landed and
-    // another client removed it.
+    // back ends; their save wins (a copy stops); or, with `dest` gone before the link back, the
+    // move landed and another client removed it. With `dest` gone and taken again before the original takes it
+    // back, the original goes beside it, and a copy or a moved file linked back stops.
     let not_ours = |stopped: io::Error| -> Result<(Swap, LeftOut), PutError> {
         match std::fs::symlink_metadata(dest) {
             Ok(_) if ours() => return keep(),
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                #[cfg(test)]
+                crate::testfs::dead::at("take back", dest);
                 return match crate::trash::rename_free(aside, dest) {
                     Ok(()) if moved && !linked.get() => nothing_left(Swap::Replaced),
                     Ok(()) => Err(stopped.into()),
+                    // Another file took `dest` since, and the source holds what was put.
+                    Err(_) if linked.get() || !moved => {
+                        let kept = keep_beside(aside, dest);
+                        log::warn!(
+                            "reprisefs: {} holds another file since its job stopped; the file it \
+                             replaced is kept as {}",
+                            dest.display(),
+                            kept.to_string_lossy()
+                        );
+                        Err(stopped.into())
+                    }
                     Err(_) => keep(),
                 };
             }
@@ -580,7 +596,11 @@ fn put_back(
             dest.display()
         );
         unlink(aside);
-        nothing_left(Swap::Replaced)
+        // A copy, or a move to another drive, still has its source, which a landing would remove.
+        match moved {
+            true => nothing_left(Swap::Replaced),
+            false => Err(stopped.into()),
+        }
     };
     if !ours() {
         return not_ours(stopped);
@@ -590,12 +610,15 @@ fn put_back(
         crate::testfs::dead::at("link back", dest);
         // A save over `dest` between the check above and this link puts their file at `new`.
         if let Err(e) = std::fs::hard_link(dest, new) {
+            if !ours() {
+                return not_ours(stopped);
+            }
             log::warn!(
-                "reprisefs: replaced {} after its job stopped, and cannot put it back: {e}",
+                "reprisefs: replaced {} after its job stopped, and cannot link it back to its \
+                 source: {e}",
                 dest.display()
             );
-            unlink(aside);
-            return nothing_left(Swap::Replaced);
+            return keep();
         }
         linked.set(true);
         if !ours() {
