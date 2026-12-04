@@ -887,12 +887,23 @@ pub(crate) fn land_part(
         );
         return Ok(());
     };
-    if landed_print(to, gadget) != Some(placed) {
-        log::warn!(
-            "reprisefs: {} landed after its job stopped, and that name holds another entry since",
-            to.display()
-        );
-        return Ok(());
+    match landed_print(to, gadget) {
+        Some(now) if now == placed => {}
+        Some(_) => {
+            log::warn!(
+                "reprisefs: {} landed after its job stopped, and that name holds another entry \
+                 since",
+                to.display()
+            );
+            return Ok(());
+        }
+        None => {
+            log::warn!(
+                "reprisefs: {} landed after its job stopped and stays: it could not be read again",
+                to.display()
+            );
+            return Ok(());
+        }
     }
     // Not seen, so erased: an entry another writer puts at or inside `to` from the check until the
     // erase, and an in-place edit that keeps a file's size within one time step (any on a phone).
@@ -943,7 +954,8 @@ fn print_entry(
     let at = under_root(root, &rel);
     let meta = std::fs::symlink_metadata(&at).ok()?;
     crate::progress::step();
-    rel.hash(h);
+    // `Path`'s own hash skips its separators.
+    rel.as_os_str().hash(h);
     Placed::of_meta(&meta, gadget).hash(h);
     if !meta.is_dir() {
         return Some(());
