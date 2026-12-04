@@ -11,8 +11,8 @@ description = "Document Viewer: a PDF's pages scrolled, zoomed and printed, read
 [lints]
 workspace = true
 
-# Document Viewer on its own, so tests/spawned.rs starts the renderer as the viewer does; the
-# packages run it through reprise-apps.
+# The renderer on its own, so tests/spawned.rs starts it as the viewer does; the packages run it
+# through reprise-apps.
 [[bin]]
 name = "reprise-docview-render"
 path = "src/bin/render.rs"
