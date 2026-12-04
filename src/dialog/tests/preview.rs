@@ -54,8 +54,10 @@ fn dialogs_preview(theme: &Theme, file: &str) {
     use crate::icontheme::{IconCache, IconTheme};
     let theme = theme.clone();
     let text = TextRenderer::load(&FontConfig::default());
-    let name = std::env::var("REPRISE_PREVIEW_ICONS").unwrap_or_else(|_| "breeze".into());
-    let mut icons = IconCache::new(IconTheme::load(&name, &IconTheme::default_roots()));
+    let mut icons = IconCache::new(IconTheme::load(
+        reprisebus::testsession::ICONS,
+        &IconTheme::default_roots(),
+    ));
     let run = Dialog::run(&history());
     let mut open = Dialog::run(&history());
     open.key(Key::Drop);
