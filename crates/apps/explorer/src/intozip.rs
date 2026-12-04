@@ -19,6 +19,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+const ZIP: &str = "application/zip";
+
 /// What the check of a drop onto a zip read off the loop.
 pub(crate) struct ZipChecked {
     entries: Arc<Vec<Entry>>,
@@ -32,14 +34,17 @@ pub(crate) struct ZipChecked {
 impl Explorer {
     /// Whether the listed `it` is a zip that files dropped or pasted onto go into: a zip of the
     /// user's that takes writes and opens as a compressed folder, in a folder that takes writes.
-    /// A drop onto any other zip is refused.
+    /// A drop onto any other zip is refused. The user's default programs are the last read
+    /// ([`Explorer::defaults`]), which a drag entering the window and the item menu read again;
+    /// until one lands, every zip is refused.
     pub(crate) fn takes_into_zip(&self, it: &Item) -> bool {
         !it.is_dir
             && !it.is_link
             && it.takes_writes
-            && it.mime.as_deref() == Some("application/zip")
+            && it.mime.as_deref() == Some(ZIP)
             && !self.place.read_only()
-            && archive::opens_as_folder("application/zip", &self.app_index)
+            && self.defaults_landed
+            && archive::opens_as_folder_in(ZIP, &self.app_index, &self.defaults)
     }
 
     /// The zip and its folder shown, when the place is a compressed folder of a zip that takes

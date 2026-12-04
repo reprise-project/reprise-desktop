@@ -1,8 +1,20 @@
 use super::*;
 
+/// [`unread_zip_beside`] once the window read the mime-apps lists, as a menu or a drag entering
+/// it does.
+pub(super) fn zip_beside(
+    in_zip: &[(&str, &str)],
+    outside: &[(&str, &str)],
+    ctx: &mut repriseapp::Ctx,
+) -> (tempfile::TempDir, PathBuf, Explorer) {
+    let (t, zip, mut ex) = unread_zip_beside(in_zip, outside, ctx);
+    let _ = ex.defaults(ctx);
+    (t, zip, ex)
+}
+
 /// A folder holding `a.zip` (made by bsdtar from `in_zip`, name and contents) and the files
 /// `outside` beside it, with Explorer showing it.
-pub(super) fn zip_beside(
+fn unread_zip_beside(
     in_zip: &[(&str, &str)],
     outside: &[(&str, &str)],
     ctx: &mut repriseapp::Ctx,
@@ -66,6 +78,27 @@ fn new_compressed_folder_writes_an_empty_zip_and_starts_a_rename() {
     let i = ex.index_of(&made).expect("the zip is listed");
     assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
     assert!(zip_holds(&made).is_empty());
+}
+
+#[test]
+fn a_zip_takes_no_drop_until_the_mime_apps_lists_are_read() {
+    use std::sync::{Arc, RwLock};
+    let mut ctx = test_ctx();
+    let (_t, zip, mut ex) = unread_zip_beside(&[("a.txt", "1")], &[], &mut ctx);
+    let i = ex.index_of(&zip).expect("the zip is listed");
+    let gate = Arc::new(RwLock::new(()));
+    let held = gate.write().unwrap();
+    ex.held = Some(gate.clone());
+    let _ = ex.item_menu_state(i, &mut Default::default(), &mut ctx);
+    assert_eq!(ex.entry_dir(i), None, "no read has landed");
+    drop(held);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while ex.entry_dir(i).is_none() {
+        assert!(std::time::Instant::now() < until, "the menu's read landed");
+        let _ = ex.item_menu_state(i, &mut Default::default(), &mut ctx);
+        std::thread::yield_now();
+    }
+    assert_eq!(ex.entry_dir(i), Some(zip), "the zip takes a drop");
 }
 
 #[test]
@@ -149,7 +182,8 @@ fn no_on_the_prompt_adds_nothing_and_leaves_the_zip_as_it_was() {
 #[test]
 fn a_zips_item_menu_pastes_into_it() {
     let mut ctx = test_ctx();
-    let (_t, zip, mut ex) = zip_beside(&[("a.txt", "a")], &[], &mut ctx);
+    // The menu reads the mime-apps lists before it picks its Paste.
+    let (_t, zip, mut ex) = unread_zip_beside(&[("a.txt", "a")], &[], &mut ctx);
     let i = ex.index_of(&zip).expect("listed");
     ex.sv.selection.set_only(Some(i));
     ex.entry_menu_at(i, (0, 0), &mut ctx, false);

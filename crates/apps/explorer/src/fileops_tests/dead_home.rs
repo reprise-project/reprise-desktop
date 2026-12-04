@@ -354,3 +354,39 @@ fn a_window_lists_while_the_users_mime_globs_do_not_answer() {
         std::thread::yield_now();
     }
 }
+
+#[test]
+fn a_zips_menu_and_a_drop_onto_it_wait_on_no_mime_apps_list() {
+    let Some(_) = dead_home("a_zips_menu_and_a_drop_onto_it_wait_on_no_mime_apps_list") else {
+        return;
+    };
+    let mut ctx = test_ctx();
+    let (_t, zip, mut ex) = super::into_zip::zip_beside(&[("a.txt", "1")], &[], &mut ctx);
+    let i = (ex.items.iter().position(|it| it.path == zip)).expect("the zip listed");
+    stop(&mut ex);
+    let start = Instant::now();
+    let _ = ex.item_menu_state(i, &mut Default::default(), &mut ctx);
+    assert_eq!(ex.entry_dir(i), Some(zip), "the zip takes a drop");
+    quick(start, "The zip's menu and a drop onto it");
+}
+
+#[test]
+fn a_folder_holding_a_zip_lists_while_the_mime_apps_list_does_not_answer() {
+    let Some(_) =
+        dead_home("a_folder_holding_a_zip_lists_while_the_mime_apps_list_does_not_answer")
+    else {
+        return;
+    };
+    let mut ctx = test_ctx();
+    let mimeapps = reprisefs::props::user_mimeapps().expect("a config home");
+    std::fs::create_dir_all(mimeapps.parent().expect("a config dir")).expect("mkdir");
+    let _ = std::fs::remove_file(&mimeapps);
+    let made = std::process::Command::new("mkfifo").arg(&mimeapps).status();
+    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.zip"), "").expect("write");
+    let start = Instant::now();
+    let ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    quick(start, "Listing a folder holding a zip");
+    assert_eq!(ex.items.len(), 1, "the folder lists");
+}
