@@ -262,6 +262,9 @@ thread_local! {
     pub(super) static FAIL_KEEP_ASIDE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
     /// Tests: make the rename of the replaced file back to its name in [`put_back`] fail.
     pub(super) static FAIL_PUT_BACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: make the look at `dest` in [`put_back`], once it is not the file placed, fail with
+    /// `EIO`.
+    pub(super) static FAIL_LOOK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: a file system without `RENAME_EXCHANGE` (NFS, sshfs, CIFS).
     pub(super) static NO_EXCHANGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: a file system without hard links (FAT, gvfs).
@@ -515,11 +518,13 @@ fn link_aside(dest: &Path, dir: &Path) -> Option<PathBuf> {
 
 /// Undo a plain rename of `new` (`placed`, as it was before) over `dest` that returned with the job
 /// stopped: the replaced file, kept as `aside`, takes back `dest`, and a `moved` source first takes
-/// back its own name through a link. Another writer's save at `dest` since stays. A look at `dest`
-/// that fails removes nothing: the replaced file is kept under a numbered name beside it, and a
-/// `moved` source already linked back keeps that link and is reported as staying
-/// ([`Why::LinkedBack`]). A moved file another client removed from `dest` before the link back
-/// leaves its source empty: the replaced file takes back `dest`, and the move is reported landed.
+/// back its own name through a link. Another writer's save at `dest` since stays, and a copy or a
+/// move to another drive stops. A look at `dest` that fails removes nothing: the replaced file is
+/// kept under a numbered name beside it, a copy or a move to another drive stops, its file perhaps
+/// left at `dest`, and a `moved` source already linked back keeps that link and is reported as
+/// staying ([`Why::LinkedBack`]). A moved file another client removed from `dest` before the link
+/// back leaves its source empty: the replaced file takes back `dest`, and the move is reported
+/// landed.
 /// A link back that fails with `dest` still the moved file keeps the replaced file beside it.
 /// Nothing here removes the replaced file unless another writer's save holds `dest`.
 fn put_back(
@@ -546,12 +551,20 @@ fn put_back(
         };
         Ok((Swap::Displaced(keep_beside(aside, dest)), left))
     };
-    // After `ours` said no: a failed look, or `dest` ours after all, keeps everything. Else the put
-    // back ends; their save wins (a copy stops); or, with `dest` gone before the link back, the
-    // move landed and another client removed it. With `dest` gone and taken again before the original takes it
-    // back, the original goes beside it, and a copy or a moved file linked back stops.
+    // After `ours` said no: `dest` ours after all keeps everything. A failed look keeps everything
+    // too, and a copy or a move to another drive stops. Else the put back ends; their save wins (a
+    // copy, or a move to another drive, stops); or, with `dest` gone before the link back, the move
+    // landed and another client removed it. With `dest` gone and taken again before the original
+    // takes it back, the original goes beside it, and a copy or a moved file linked back stops.
     let not_ours = |stopped: io::Error| -> Result<(Swap, LeftOut), PutError> {
-        match std::fs::symlink_metadata(dest) {
+        #[cfg(test)]
+        let look = match FAIL_LOOK.get() {
+            true => Err(io::Error::from_raw_os_error(libc::EIO)),
+            false => std::fs::symlink_metadata(dest),
+        };
+        #[cfg(not(test))]
+        let look = std::fs::symlink_metadata(dest);
+        match look {
             Ok(_) if ours() => return keep(),
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -573,6 +586,17 @@ fn put_back(
                     }
                     Err(_) => keep(),
                 };
+            }
+            // `dest` may hold another writer's save, so the source stays.
+            Err(e) if !moved => {
+                let kept = keep_beside(aside, dest);
+                log::warn!(
+                    "reprisefs: {} cannot be looked at after its job stopped ({e}); the file it \
+                     replaced is kept as {}",
+                    dest.display(),
+                    kept.to_string_lossy()
+                );
+                return Err(stopped.into());
             }
             Err(_) => return keep(),
         }
