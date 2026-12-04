@@ -117,6 +117,17 @@ pub fn opens_as_folder(mime: &str, apps: &[crate::apps::AppEntry]) -> bool {
         && crate::search::which("bsdtar").is_some()
 }
 
+/// [`opens_as_folder`] with the user's choices looked up in `defaults`, a read the caller holds.
+pub fn opens_as_folder_in(
+    mime: &str,
+    apps: &[crate::apps::AppEntry],
+    defaults: &crate::props::Defaults,
+) -> bool {
+    extract::is_archive(mime)
+        && defaults.chosen_default(mime, apps).is_none()
+        && crate::search::which("bsdtar").is_some()
+}
+
 /// Writes the first file named `entry` to stdout.
 pub fn open_argv(archive: &Path, entry: &Path) -> Vec<OsString> {
     members_argv(archive, [entry])

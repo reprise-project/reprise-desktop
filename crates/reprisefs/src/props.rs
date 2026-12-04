@@ -1118,6 +1118,11 @@ impl Defaults {
         default_in_lists(&self.lists, &self.tree, mime, apps)
     }
 
+    /// [`chosen_default`] in these lists and tree.
+    pub fn chosen_default(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
+        chosen_in_lists(&self.lists, &self.tree, mime, apps)
+    }
+
     pub fn tree(&self) -> &MimeTree {
         &self.tree
     }
@@ -1255,6 +1260,10 @@ pub fn own_default_in_lists(
 /// The program a mimeapps.list `[Default Applications]` line names for `mime` or an alias: a
 /// default the user chose, where [`default_app`] also takes any program declaring the type.
 pub fn chosen_default(mime: &str, apps: &[AppEntry]) -> Option<usize> {
+    // None can be named, and the lists lie under home.
+    if apps.is_empty() {
+        return None;
+    }
     let lists: Vec<String> = mimeapps_paths()
         .iter()
         .filter_map(|p| std::fs::read_to_string(p).ok())

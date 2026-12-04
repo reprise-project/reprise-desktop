@@ -2002,7 +2002,7 @@ impl Explorer {
     pub(crate) fn defaults(&mut self, ctx: &Ctx) -> std::sync::Arc<reprisefs::props::Defaults> {
         if let Some(out) = &self.defaults_read {
             match out.try_take() {
-                Ok(d) => self.defaults = std::sync::Arc::new(d),
+                Ok(d) => (self.defaults, self.defaults_landed) = (std::sync::Arc::new(d), true),
                 Err(std::sync::mpsc::TryRecvError::Empty) => return self.defaults.clone(),
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     log::warn!("explorer: the read of the mime-apps lists panicked");
@@ -2014,7 +2014,7 @@ impl Explorer {
         let read = self.spawn_read(ctx, reprisefs::props::Defaults::read);
         match read.wait(self.list_wait()) {
             Some(d) => {
-                self.defaults = std::sync::Arc::new(d);
+                (self.defaults, self.defaults_landed) = (std::sync::Arc::new(d), true);
                 self.defaults_read = None;
             }
             None => self.defaults_read = Some(read),

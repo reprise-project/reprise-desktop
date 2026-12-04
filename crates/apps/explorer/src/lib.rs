@@ -463,9 +463,10 @@ pub struct Explorer {
     /// Indices into `app_index`, parallel to the Open With and Send To rows.
     pub open_with_apps: Vec<usize>,
     pub open_with_path: Option<PathBuf>,
-    /// The mime-apps lists and type tree as last read ([`Explorer::defaults`]), and a read of them
-    /// that has not answered.
+    /// The mime-apps lists and type tree as last read ([`Explorer::defaults`]), whether a read
+    /// landed, and a read of them that has not answered.
     defaults: Arc<reprisefs::props::Defaults>,
+    defaults_landed: bool,
     defaults_read: Option<repriseapp::listjob::Job<reprisefs::props::Defaults>>,
     pub send_to: Vec<reprisefs::sendto::SendToRow>,
     /// What the Send To rows are read from, off the loop.
@@ -1000,6 +1001,7 @@ impl Explorer {
             open_with_apps: Vec::new(),
             open_with_path: None,
             defaults: Default::default(),
+            defaults_landed: false,
             defaults_read: None,
             send_to: Vec::new(),
             send: sendreads::SendReads::default(),

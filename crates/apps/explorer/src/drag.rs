@@ -594,6 +594,13 @@ impl Explorer {
         use crate::fileops::PasteTo;
         use crate::menus::ItemKind;
         use reprisefs::program::Program;
+        if self
+            .items
+            .get(i)
+            .is_some_and(|it| it.mime.as_deref() == Some("application/zip"))
+        {
+            self.defaults(ctx);
+        }
         let item = self.items.get(i);
         self.menu_paste = item.and_then(|it| match it.shortcut.as_deref() {
             _ if it.is_dir => Some(PasteTo::Folder(it.path.clone())),
@@ -658,6 +665,14 @@ impl Explorer {
         own: bool,
         ctx: &Ctx,
     ) -> Reply {
+        // For a zip under the pointer ([`Explorer::takes_into_zip`]).
+        if self
+            .items
+            .iter()
+            .any(|it| it.mime.as_deref() == Some("application/zip"))
+        {
+            self.defaults(ctx);
+        }
         let paths = self
             .drag
             .as_ref()

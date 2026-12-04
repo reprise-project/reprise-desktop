@@ -877,6 +877,8 @@ fn rekeying(zip: &std::path::Path, rekey: Rekey, ctx: &mut Ctx) -> Explorer {
     let dir = zip.parent().expect("a folder").to_path_buf();
     let mut ex = test_explorer(Place::Folder(dir), ctx);
     ex.select_paths(&[zip.to_path_buf()]);
+    // The menu that offers the command read the mime-apps lists.
+    let _ = ex.defaults(ctx);
     ex.run(Command::Password(rekey), ctx);
     ex
 }
