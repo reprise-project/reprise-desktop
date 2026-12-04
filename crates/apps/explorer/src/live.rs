@@ -104,6 +104,14 @@ impl Explorer {
         for path in wanted {
             self.thumbs.request(path, r#gen, scale);
         }
+        self.thumbs.follow_thumbnailers();
+    }
+
+    /// Asks again for the thumbnails the view got none for, once home's thumbnailers came late.
+    fn land_thumbnailers(&mut self, ctx: &Ctx) {
+        if self.thumbs.take_thumbnailers_landed() {
+            self.request_thumbs(ctx.icons.scale());
+        }
     }
 
     /// The main window draws at `scale`, `ctx.icons`' scale: the chrome and the entries wear
@@ -245,6 +253,7 @@ impl Explorer {
     /// left (which follows it), or icons landed. A closing window quits here once its work is done.
     pub fn wake(&mut self, ctx: &mut Ctx) -> Reply {
         self.app_index.land();
+        self.land_thumbnailers(ctx);
         let put = self.poll_put(ctx);
         let removed = self.poll_removal(ctx);
         let extracted = self.poll_extract(ctx);
