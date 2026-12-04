@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::COMPOSE_KEY;
+use crate::model::{COMPOSE_KEY, CURSOR_SIZES};
 
 #[test]
 fn the_text_and_keys_page_geometry() {
@@ -959,10 +959,25 @@ fn a_cursor_theme_and_size_the_lists_lack_still_show() {
         cursor_size: 40,
         ..Settings::default()
     };
-    let sheet = with(&want);
+    let mut sheet = with(&want);
     let mut got = Settings::default();
     read_all(&sheet, &mut got);
     assert_eq!((got.cursor_theme.as_str(), got.cursor_size), ("gone", 40));
+    let page = &mut sheet.pages[Page::Cursor.index()];
+    let item = page.item_mut("cursor_size").expect("the size combo");
+    let field = item.rect;
+    let Control::Combo(c) = &mut item.control else {
+        panic!("the size combo")
+    };
+    assert_eq!(c.items.len(), CURSOR_SIZES.len() + 1);
+    c.toggle();
+    let cm = reprisekit::controls::metrics::ControlMetrics::CLASSIC;
+    let lay = reprisekit::controls::combo::layout(c, field, &cm);
+    assert_eq!(
+        (lay.list.height, lay.scrollbar),
+        ((CURSOR_SIZES.len() as i32 + 1) * lay.row_h + 2, None),
+        "the dropped list shows every size and 40 with no scrollbar"
+    );
 }
 
 #[test]
