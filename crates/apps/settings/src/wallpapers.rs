@@ -1,6 +1,7 @@
 //! The pictures the Background page offers, scanned on a thread at startup, and the file a
 //! configured `[wallpaper] image` names.
 
+use reprisefs::places::UserDirs;
 use std::path::{Path, PathBuf};
 
 use reprisekit::names::natural_key;
@@ -25,11 +26,24 @@ pub fn refusal(path: &Path) -> Option<String> {
     })
 }
 
+/// `user-dirs.dirs` as the start's picture scan read it, off the loop, as it lies under home.
+static USER_DIRS: std::sync::OnceLock<UserDirs> = std::sync::OnceLock::new();
+
+/// The folders the start's scan looks through; reads `user-dirs.dirs` for [`pictures`]. Off the
+/// loop.
 pub fn dirs() -> Vec<PathBuf> {
+    let read = USER_DIRS.get_or_init(UserDirs::read);
     dirs_for(
-        reprisefs::places::user_dir("PICTURES", &tr!("wallpapers-pictures")),
+        read.dir("PICTURES", &tr!("wallpapers-pictures")),
         std::env::var_os("HOME").map(PathBuf::from),
     )
+}
+
+/// The Pictures folder, `fallback` under home when `user-dirs.dirs` names none or its read has
+/// not landed; never reads on the loop.
+pub fn pictures(fallback: &str) -> Option<PathBuf> {
+    static UNREAD: std::sync::LazyLock<UserDirs> = std::sync::LazyLock::new(UserDirs::default);
+    USER_DIRS.get().unwrap_or(&UNREAD).dir("PICTURES", fallback)
 }
 
 /// [`dirs`] for a Pictures folder `pictures` and a home `home`. Pictures
@@ -118,7 +132,7 @@ pub fn place(list: &mut Vec<PathBuf>, p: &Path) {
 }
 
 pub fn start_dir() -> PathBuf {
-    reprisefs::places::user_dir("PICTURES", &tr!("wallpapers-pictures"))
+    pictures(&tr!("wallpapers-pictures"))
         .filter(|p| is_folder(p.clone()) == Some(true))
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("/"))

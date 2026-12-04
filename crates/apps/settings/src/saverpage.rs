@@ -307,7 +307,7 @@ impl Preview {
     /// The folder holds no pictures: the monitor says so, naming it as full screen does.
     pub fn no_photos(&mut self, text: &TextRenderer) {
         let dir = crate::wallpapers::expand(&self.folder)
-            .or_else(|| reprisefs::places::user_dir("PICTURES", "Pictures"));
+            .or_else(|| crate::wallpapers::pictures("Pictures"));
         let folder = dir.map(|d| d.display().to_string());
         self.saver.no_photos(text, folder.as_deref());
     }
