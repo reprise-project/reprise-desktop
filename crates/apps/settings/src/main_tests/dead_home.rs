@@ -12,12 +12,22 @@ const HANG: Duration = Duration::from_secs(30);
 /// In the child, its `mimeapps.list`, made a FIFO; in the parent, runs test `name` in a child,
 /// checks it passed in time, and returns None.
 fn dead_home(name: &str) -> Option<PathBuf> {
+    in_child(name)?;
+    let list = reprisefs::props::user_mimeapps().expect("a config home");
+    fifo(&list);
+    Some(list)
+}
+
+/// Some in the child; in the parent, runs test `name` in a child, checks it passed in time, and
+/// returns None.
+fn in_child(name: &str) -> Option<()> {
+    in_child_with(name, &[])
+}
+
+/// [`in_child`] with `env` set in the child too.
+fn in_child_with(name: &str, env: &[(&str, &str)]) -> Option<()> {
     if std::env::var_os(CHILD).is_some() {
-        let list = reprisefs::props::user_mimeapps().expect("a config home");
-        std::fs::create_dir_all(list.parent().expect("a config dir")).expect("mkdir");
-        let made = std::process::Command::new("mkfifo").arg(&list).status();
-        assert!(made.is_ok_and(|s| s.success()), "mkfifo");
-        return Some(list);
+        return Some(());
     }
     let home = tempfile::tempdir().expect("a temp dir");
     let out = tempfile::NamedTempFile::new().expect("a temp file");
@@ -26,6 +36,7 @@ fn dead_home(name: &str) -> Option<PathBuf> {
         .env(CHILD, "1")
         .env("XDG_CONFIG_HOME", home.path().join("config"))
         .env("XDG_DATA_HOME", home.path().join("data"))
+        .envs(env.iter().copied())
         .stdout(out.reopen().expect("reopen"))
         .stderr(std::process::Stdio::null())
         .spawn()
@@ -48,6 +59,14 @@ fn dead_home(name: &str) -> Option<PathBuf> {
     None
 }
 
+/// Makes `path` a FIFO in place of any file there.
+fn fifo(path: &Path) {
+    std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+    let _ = std::fs::remove_file(path);
+    let made = std::process::Command::new("mkfifo").arg(path).status();
+    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+}
+
 /// Holds the home worker on a job it gave up on; the returned sender lets it go.
 fn stop_home(a: &mut SettingsApp) -> std::sync::mpsc::Sender<()> {
     let (go, gate) = std::sync::mpsc::channel::<()>();
@@ -56,6 +75,12 @@ fn stop_home(a: &mut SettingsApp) -> std::sync::mpsc::Sender<()> {
     });
     assert_eq!(held.wait(Duration::ZERO), None);
     go
+}
+
+/// Lets a reader blocked on the FIFO `file` go: it reads `text`.
+fn answer_with(file: &Path, text: &str) {
+    let mut w = (std::fs::OpenOptions::new().write(true).open(file)).expect("open the FIFO");
+    std::io::Write::write_all(&mut w, text.as_bytes()).expect("answer");
 }
 
 /// Lets a reader blocked on the FIFO `list` go: it reads it empty.
@@ -175,4 +200,32 @@ fn a_close_held_for_a_write_quits_once_its_wait_passed() {
         std::thread::yield_now();
     }
     assert!(!a.defaults_writes.is_empty(), "the write is still out");
+}
+
+/// The Pictures folder is looked up in the start scan's read of `user-dirs.dirs`, never read on
+/// the loop: home's Pictures until that read lands, then the folder it names.
+#[test]
+fn the_pictures_folder_is_never_read_on_the_loop() {
+    if in_child("the_pictures_folder_is_never_read_on_the_loop").is_none() {
+        return;
+    }
+    let file = reprisefs::places::user_dirs_file();
+    fifo(&file);
+    let home = PathBuf::from(std::env::var_os("HOME").expect("a home"));
+    let start = Instant::now();
+    assert_eq!(
+        wallpapers::pictures("Pictures"),
+        Some(home.join("Pictures"))
+    );
+    wallpapers::start_dir();
+    assert!(
+        start.elapsed() < HANG / 4,
+        "the loop waited on user-dirs.dirs"
+    );
+
+    let scan = std::thread::spawn(wallpapers::dirs);
+    answer_with(&file, "XDG_PICTURES_DIR=\"$HOME/Pics\"\n");
+    let dirs = scan.join().expect("the scan");
+    assert!(dirs.contains(&home.join("Pics")), "{dirs:?}");
+    assert_eq!(wallpapers::pictures("Pictures"), Some(home.join("Pics")));
 }
