@@ -31,11 +31,28 @@ pub enum Place {
     /// a file operation a guard misses fails on the archive, a file, as a folder.
     Archive(PathBuf, PathBuf),
     /// A phone or camera not mounted, by its gio address and the name Computer lists it under: its
-    /// Folders node, which mounts on opening. It has no folder until then.
+    /// Folders node, which mounts on opening. It has no folder until then. It is equal and hashes
+    /// by its address alone, so a renamed device keeps its node.
     Device {
         uri: String,
-        name: String,
+        name: DeviceName,
     },
+}
+
+/// A [`Place::Device`]'s name, which equality and hashing pass over.
+#[derive(Clone, Debug)]
+pub struct DeviceName(pub String);
+
+impl PartialEq for DeviceName {
+    fn eq(&self, _: &DeviceName) -> bool {
+        true
+    }
+}
+
+impl Eq for DeviceName {}
+
+impl std::hash::Hash for DeviceName {
+    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
 }
 
 fn home() -> Option<PathBuf> {
@@ -270,7 +287,7 @@ impl Place {
             Place::Archive(file, inner) => (inner.file_name().or(file.file_name()))
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default(),
-            Place::Device { name, .. } => name.clone(),
+            Place::Device { name, .. } => name.0.clone(),
         }
     }
 
@@ -654,7 +671,7 @@ pub fn computer_tree_children(listed: &Listed) -> Vec<(String, Place, Option<Dri
                 (Some(_), true) => Place::Folder(it.path.clone()),
                 (Some(_), false) => Place::Device {
                     uri: it.path.to_string_lossy().into_owned(),
-                    name: it.name.clone(),
+                    name: DeviceName(it.name.clone()),
                 },
             };
             (it.name.clone(), place, it.drive)
@@ -2107,7 +2124,7 @@ mod tests {
                     && *p
                         == Place::Device {
                             uri: "mtp://Google_Pixel_7_2A0F/".into(),
-                            name: "Pixel 7".into()
+                            name: DeviceName("Pixel 7".into())
                         }),
             "the tree's node is the device at its address"
         );
