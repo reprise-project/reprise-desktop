@@ -362,6 +362,34 @@ fn cursor_rows(a: &SettingsApp) -> usize {
 }
 
 #[test]
+fn themes_that_land_late_fill_the_lists_and_leave_the_focus_and_an_open_list() {
+    let mut a = app("dead-home-themes-in-place");
+    let cursor = Page::Cursor.index();
+    let page = &mut a.sheet.pages[cursor];
+    page.focus_id("cursor_theme");
+    if let Some(form::Control::Combo(c)) = page.item_mut("cursor_theme").map(|i| &mut i.control) {
+        assert!(c.toggle(), "the list opens");
+    }
+    let themes = homeread::Themes {
+        cursors: vec!["Alpha".into(), "Beta".into(), "Gamma".into()],
+        ..Default::default()
+    };
+    a.themes_read(&themes);
+    let page = &a.sheet.pages[cursor];
+    assert_eq!(cursor_rows(&a), 4, "the default row and three themes");
+    assert_eq!(
+        page.focus().map(|i| page.items[i].id),
+        Some("cursor_theme"),
+        "the focus stays"
+    );
+    let open = match page.item("cursor_theme").map(|i| &i.control) {
+        Some(form::Control::Combo(c)) => c.open,
+        _ => None,
+    };
+    assert_eq!(open, Some(0), "the list stays open on the default row");
+}
+
+#[test]
 fn a_start_on_a_home_that_does_not_answer_shows_the_defaults_until_config_and_themes_land() {
     let path = tmp("dead-home-start").join("config.toml");
     std::fs::write(&path, "[taskbar]\nauto_hide = true\n").expect("write");

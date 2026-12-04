@@ -217,7 +217,8 @@ impl SettingsApp {
         changed
     }
 
-    /// Builds the pages offering installed themes again from `themes`, with the values the sheet
+    /// Fills the theme lists of the pages offering installed themes from `themes`, in place, so
+    /// the focus, a caret, an open list and the page's scroll stay, with the values the sheet
     /// holds.
     pub(crate) fn themes_read(&mut self, themes: &Themes) {
         let a = self.area();
@@ -230,8 +231,9 @@ impl SettingsApp {
             (Page::Sound, crate::pages::sound(a, &themes.sounds)),
         ];
         for (p, page) in pages {
-            self.sheet.set_page(p.index(), page);
-            crate::pages::write_form(&mut self.sheet.pages[p.index()], &self.want);
+            let shown = &mut self.sheet.pages[p.index()];
+            shown.refill_lists(&page);
+            crate::pages::write_form(shown, &self.want);
         }
         crate::pages::follow(&mut self.sheet, &self.want);
         self.preview_for = None;

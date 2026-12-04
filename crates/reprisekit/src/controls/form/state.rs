@@ -49,6 +49,19 @@ impl Form {
         }
     }
 
+    /// Take the rows of `from`'s combos into this form's combos with the same ids
+    /// ([`Combo::refill`](crate::controls::combo::Combo::refill)), when the host built the form
+    /// again only for new lists: the focus, a caret, an open list and the rest stay as they are.
+    pub fn refill_lists(&mut self, from: &Form) {
+        for it in &mut self.items {
+            if let Control::Combo(c) = &mut it.control
+                && let Some(Control::Combo(new)) = from.item(it.id).map(|i| &i.control)
+            {
+                c.refill(new);
+            }
+        }
+    }
+
     /// Take over the field `old`'s paste was asked in ([`Form::ask_paste`]), matched by id; none
     /// when this form has no item with that id.
     pub(crate) fn carry_paste(&mut self, old: &Form) {

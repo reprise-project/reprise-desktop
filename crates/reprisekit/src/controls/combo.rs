@@ -204,6 +204,38 @@ impl Combo {
         self.elide = elide;
     }
 
+    /// Takes `from`'s listed rows, without a row it added for a value, and its drop length. The
+    /// pick, an open list's highlight and its first row stay on the rows standing for the same
+    /// values; a pick the rows lack is added as [`Combo::select_value`] adds it.
+    pub fn refill(&mut self, from: &Combo) {
+        let value = |c: &Combo, i: usize| c.items.get(i).map(|it| it.stands_for().to_string());
+        let (picked, lit, top) = (
+            value(self, self.selected),
+            self.open.and_then(|i| value(self, i)),
+            value(self, self.top),
+        );
+        let listed = from.added_at.unwrap_or(from.items.len());
+        self.items = from.items[..listed].to_vec();
+        self.rows = from.rows;
+        self.added_at = None;
+        let find = |c: &Combo, v: Option<String>| {
+            v.and_then(|v| c.items.iter().position(|it| it.stands_for() == v))
+        };
+        match picked {
+            Some(p) => self.select_value(&p),
+            None => self.selected = 0,
+        }
+        self.top = find(self, top).unwrap_or(0);
+        self.top = self
+            .top
+            .min(self.items.len().saturating_sub(self.visible()));
+        if self.open.is_some() {
+            let at = find(self, lit).unwrap_or(self.selected);
+            self.open = Some(at);
+            self.keep_in_view(at);
+        }
+    }
+
     /// Selects the row showing `want`, adding it after the listed rows when they lack it. A row
     /// added for an earlier value goes first.
     pub fn select_text(&mut self, want: &str) {

@@ -1305,3 +1305,38 @@ fn a_grown_open_lists_text_starts_under_the_fields() {
     }
     crate::pins::check("combo/grown_list_text", &got);
 }
+
+#[test]
+fn a_refill_keeps_the_pick_the_open_lists_highlight_and_its_first_row_on_their_values() {
+    let mut c = Combo::new(&["Default"], 0, 8);
+    c.select_value("Theme 05");
+    assert_eq!(c.added_at, Some(1), "the kept value shows as an added row");
+    assert!(c.toggle());
+    let rows: Vec<String> = std::iter::once("Default".to_string())
+        .chain((0..20).map(|i| format!("Theme {i:02}")))
+        .collect();
+    let from = Combo::new(&rows.iter().map(String::as_str).collect::<Vec<_>>(), 0, 8);
+    c.refill(&from);
+    assert_eq!(c.items.len(), 21, "no row is added twice");
+    assert_eq!(c.added_at, None);
+    assert_eq!(c.value(), "Theme 05");
+    assert_eq!(c.open, Some(6), "the highlight stays on the picked row");
+    assert!(c.top <= 6 && 6 < c.top + 8, "the highlighted row shows");
+
+    c.open = Some(15);
+    c.top = 10;
+    let mut fewer = from.clone();
+    fewer.items.remove(3);
+    c.refill(&fewer);
+    assert_eq!((c.open, c.top), (Some(14), 9), "both follow their rows");
+    c.open = None;
+    let mut added = Combo::new(&["Default"], 0, 8);
+    added.select_value("Theme 09");
+    c.refill(&added);
+    assert!(
+        c.items.iter().all(|i| i.text != "Theme 09"),
+        "not from's added row"
+    );
+    assert_eq!(c.value(), "Theme 05", "a pick the rows lack is added");
+    assert_eq!((c.items.len(), c.open, c.top), (2, None, 0));
+}
