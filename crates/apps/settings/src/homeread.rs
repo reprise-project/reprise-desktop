@@ -30,11 +30,13 @@ type Late<T> = Arc<Mutex<Option<T>>>;
 /// The reads [`SettingsApp::ask_home`] left to land on a wake.
 #[derive(Default)]
 pub(crate) struct LateReads {
-    /// config.toml as read after [`LateReads::config_writes`] writes.
+    /// config.toml as read once [`LateReads::writes_sent`] write jobs were sent.
     pub(crate) config: Late<(u64, std::io::Result<String>)>,
-    /// The sheet's own writes of config.toml so far: a late read from before the last one is
-    /// older than what the sheet holds.
-    pub(crate) config_writes: u64,
+    /// The write jobs sent to home so far, which stamp each config.toml read.
+    pub(crate) writes_sent: u64,
+    /// The number of the last write job taken in: a read stamped before it ran before that
+    /// write on the worker and is older than what the sheet holds.
+    pub(crate) written: u64,
     pub(crate) entries: Late<Vec<reprisefs::autostart::Entry>>,
     pub(crate) pointers: Late<(Pointers, Vec<Option<Canvas>>)>,
     pub(crate) themes: Late<Themes>,
@@ -305,8 +307,8 @@ impl SettingsApp {
     /// On a wake: takes in the reads that landed late. Whether the sheet changed.
     pub(crate) fn take_late_reads(&mut self) -> bool {
         let mut changed = false;
-        if let Some((writes, text)) = take(&self.late.config)
-            && writes == self.late.config_writes
+        if let Some((sent, text)) = take(&self.late.config)
+            && sent >= self.late.written
         {
             changed |= self.config_read(text);
         }

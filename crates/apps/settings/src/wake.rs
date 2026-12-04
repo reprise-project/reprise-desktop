@@ -48,6 +48,8 @@ impl SettingsApp {
     pub(crate) fn wake(&mut self) -> Reply {
         let mut changed = false;
         let mut activate = None;
+        // Before a reread, so the reread finds the sheet's own write taken in.
+        changed |= self.take_late_writes();
         if self.config_touched.swap(false, Ordering::AcqRel) {
             changed |= self.config_changed();
         }
@@ -256,8 +258,21 @@ impl SettingsApp {
             }
             self.closing = true;
         } else {
+            if self.writes_late() && !self.late_told {
+                // Past the close wait an Apply still landing brings the sheet back once, with a
+                // box; a second close quits.
+                log::warn!("settings: an Apply's writes are still landing past the close wait");
+                self.late_told = true;
+                self.closing = false;
+                self.close_by = None;
+                self.fail(&reprisekit::tr!("apply-home-still-saving-at-close"));
+                return true;
+            }
             if !self.defaults_writes.is_empty() {
                 log::error!("settings: quit with Default Programs writes still out");
+            }
+            if self.writes_late() {
+                log::error!("settings: quit with an Apply's writes still landing");
             }
             if self.writes.pending() {
                 log::error!(
@@ -282,7 +297,9 @@ impl SettingsApp {
 
     /// Whether writes on home still out hold a close: until [`CLOSE_WAIT`] has passed.
     fn writes_hold(&self) -> bool {
-        (!self.defaults_writes.is_empty() || self.writes.pending())
+        (!self.defaults_writes.is_empty()
+            || self.writes.pending()
+            || (self.writes_late() && !self.late_told))
             && self
                 .close_by
                 .is_none_or(|by| std::time::Instant::now() < by)

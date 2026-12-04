@@ -1,6 +1,7 @@
 //! OK, Apply and Cancel: writing `config.toml`, the autostart files, the proxy and the machine
 //! settings, and rereading them.
 
+use crate::applyjob::{Autostart, Pressed, Sent, Writes};
 use crate::backgroundpage::{self, OwnKey};
 use crate::backuphost::Then;
 use crate::registry::{self, Page};
@@ -322,6 +323,9 @@ impl SettingsApp {
     /// Take page `p`'s keys out of `config.toml` the way Apply writes a default, and show the
     /// defaults on the page; the other pages' unapplied changes stay unapplied.
     pub(crate) fn restore_defaults(&mut self, p: Page) {
+        if !self.press_ready() {
+            return;
+        }
         let mode = self.want.mode.clone();
         let Restorable { keys, outputs } = self.restorable(p);
         let def = self.defaults_for(&keys);
@@ -333,22 +337,16 @@ impl SettingsApp {
             }
         };
         own(&mut next);
-        let saved = repriseconf::edit(&self.path, |text| {
-            model::save(text, &next, &self.loaded).and_then(|t| model::without_keys(&t, &keys))
-        });
-        match saved {
-            Ok(Ok(text)) => self.wrote_config(text),
-            Ok(Err(e)) => {
-                log::warn!(
-                    "{} does not parse, refusing to rewrite it: {e}",
-                    self.path.display()
-                );
-                return self.fail(&tr!("apply-config-toml-does-not-parse-nothing"));
-            }
-            Err(e) => {
-                log::warn!("write {}: {e}", self.path.display());
-                return self.fail(&tr!("apply-config-toml-could-not-be-written"));
-            }
+        let (loaded, taken) = (self.loaded.clone(), keys.clone());
+        let edit = move |text: &str| {
+            model::save(text, &next, &loaded).and_then(|t| model::without_keys(&t, &taken))
+        };
+        let writes = Writes {
+            config: Some((self.path.clone(), Box::new(edit))),
+            ..Writes::default()
+        };
+        if self.write_home(writes, Sent::default()) != Pressed::Done(true) {
+            return;
         }
         model::copy_keys(&keys, def, &mut self.want);
         own(&mut self.want);
@@ -368,77 +366,71 @@ impl SettingsApp {
         self.sync_apply();
     }
 
-    /// Write `config.toml` and the autostart files whose check moved. False when a write failed; the sheet stays dirty.
+    /// Write `config.toml`, the autostart files whose check moved, the proxy file and the
+    /// language on [`SettingsApp::home`] ([`SettingsApp::write_home`]), then the default
+    /// programs and the login screen. False when a write failed or home did not answer; the sheet
+    /// stays dirty. Writes still landing past their wait count as made.
     pub(crate) fn apply(&mut self) -> bool {
+        if !self.press_ready() {
+            return false;
+        }
         if let Err(reason) = model::validate(&self.want, &self.loaded) {
             self.fail(&reason);
             return false;
         }
         let mut ok = true;
+        let mut writes = Writes::default();
+        let mut sent = Sent::default();
         if self.want != self.loaded {
-            // Re-read under the lock: the user's editor or reprise-power may
-            // have written since the sheet opened.
-            let saved = repriseconf::edit(&self.path, |text| {
-                model::save(text, &self.want, &self.loaded)
-            });
-            match saved {
-                // A file that stopped parsing is not ours to rewrite: it holds keys the sheet does not know.
-                Ok(Err(e)) => {
-                    log::warn!(
-                        "{} does not parse, refusing to rewrite it: {e}",
-                        self.path.display()
-                    );
-                    self.fail(&tr!("apply-config-toml-does-not-parse-nothing"));
-                    ok = false;
-                }
-                Ok(Ok(text)) => {
-                    self.loaded = self.want.clone();
-                    self.wrote_config(text);
-                }
-                Err(e) => {
-                    log::warn!("write {}: {e}", self.path.display());
-                    self.fail(&tr!("apply-config-toml-could-not-be-written"));
-                    ok = false;
-                }
-            }
+            // `model::save` rereads the file under the lock: the user's editor or reprise-power
+            // may have written since the sheet opened.
+            let (want, loaded) = (self.want.clone(), self.loaded.clone());
+            let edit = move |text: &str| model::save(text, &want, &loaded);
+            writes.config = Some((self.path.clone(), Box::new(edit)));
+            sent.want = Some(self.want.clone());
         }
-        let dir = self.user_autostart();
-        let config_dirs = reprisexdg::config_dirs();
         let checks = self.checks();
-        let mut changed = false;
-        let mut failed_autostart = false;
-        for (i, e) in self.entries.iter().enumerate() {
-            let (Some(&want), Some(&have)) = (checks.get(i), self.applied_checks.get(i)) else {
-                continue;
-            };
-            if want == have {
-                continue;
-            }
-            match autostart::set_enabled(&dir, e, want, &self.desktops, &config_dirs) {
-                Ok(()) => changed = true,
-                Err(err) => {
-                    log::warn!("autostart {}: {err}", e.id);
-                    failed_autostart = true;
-                    ok = false;
-                }
-            }
+        let moved: Vec<_> = (self.entries.iter().zip(&checks).zip(&self.applied_checks))
+            .filter(|((_, want), have)| want != have)
+            .map(|((e, &want), _)| (e.clone(), want))
+            .collect();
+        if !moved.is_empty() {
+            writes.autostart = Some(Autostart {
+                dir: self.user_autostart(),
+                desktops: self.desktops.clone(),
+                config_dirs: reprisexdg::config_dirs(),
+                moved,
+            });
         }
-        if failed_autostart {
-            self.fail(&tr!("apply-the-autostart-entry-could-not-be"));
+        match self.proxy_write() {
+            Some(Ok(vars)) => {
+                let named = vars.iter().map(|(k, v)| (k.to_string(), v.clone()));
+                sent.proxy = Some((self.proxy.want.clone(), named.collect()));
+                writes.proxy = Some((self.proxy.file.clone(), vars));
+            }
+            Some(Err(why)) => {
+                self.fail(&why);
+                ok = false;
+            }
+            None => {}
         }
-        if changed {
-            self.rescan();
+        if let Some(r) = self.region.as_ref().filter(|r| r.dirty()) {
+            writes.region = Some((self.region_conf.clone(), r.want.clone()));
+            sent.region = Some(r.want.clone());
+        }
+        match self.write_home(writes, sent) {
+            Pressed::Done(written) => ok &= written,
+            // Taken in when it lands; a close waits for it.
+            Pressed::Landing => {}
+            Pressed::Unanswered => {
+                self.sync_apply();
+                return false;
+            }
         }
         if !self.apply_defaults() {
             ok = false;
         }
         if !self.apply_login() {
-            ok = false;
-        }
-        if !self.apply_proxy() {
-            ok = false;
-        }
-        if !self.apply_region() {
             ok = false;
         }
         self.sync_apply();
@@ -469,7 +461,7 @@ impl SettingsApp {
     /// when the file is unreadable, does not parse, or reads as the sheet already had it and sets
     /// the same keys. It is read on [`SettingsApp::home`]; a read past its wait is taken on a wake.
     pub(crate) fn config_changed(&mut self) -> bool {
-        let (path, writes) = (self.path.clone(), self.late.config_writes);
+        let (path, writes) = (self.path.clone(), self.late.writes_sent);
         match self.ask_home(
             "config",
             |l| &l.config,
@@ -548,8 +540,7 @@ impl SettingsApp {
         self.sync_apply();
     }
 
-    fn wrote_config(&mut self, text: String) {
-        self.late.config_writes += 1;
+    pub(crate) fn wrote_config(&mut self, text: String) {
         self.in_file = model::keys_in(&text);
         self.config_text = text;
     }

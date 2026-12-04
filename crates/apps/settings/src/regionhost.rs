@@ -294,19 +294,18 @@ impl SettingsApp {
         self.show_region(false);
     }
 
-    /// Write the account's locale.conf and tell AccountsService. False when the file could not be
-    /// written; the page stays dirty.
-    pub(crate) fn apply_region(&mut self) -> bool {
-        let Some(r) = self.region.as_mut().filter(|r| r.dirty()) else {
-            return true;
-        };
-        if let Err(e) = region::save(&self.region_conf, &r.want) {
+    /// locale.conf's write of `choice` ended with `r`: on success hand the language to
+    /// AccountsService. Whether it was written.
+    pub(crate) fn region_written(&mut self, r: std::io::Result<()>, choice: Choice) -> bool {
+        if let Err(e) = r {
             log::warn!("{}: {e}", self.region_conf.display());
             self.fail(&tr!("regionhost-the-language-could-not-be-saved"));
             return false;
         }
-        r.loaded = r.want.clone();
-        let language = r.want.language.clone();
+        let language = choice.language.clone();
+        if let Some(r) = &mut self.region {
+            r.loaded = choice;
+        }
         self.start_set_language(move || set_language(language));
         true
     }

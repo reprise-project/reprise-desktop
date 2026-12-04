@@ -145,28 +145,30 @@ impl SettingsApp {
         }
     }
 
-    /// Write the file and start setting the manager's variables. False when a field is wrong or
-    /// the write failed; a field left wrong keeps the sheet dirty.
-    pub(crate) fn apply_proxy(&mut self) -> bool {
+    /// The variables an Apply writes to the proxy file: None when the rows have not moved,
+    /// the box's text when a field is wrong, which keeps the sheet dirty.
+    pub(crate) fn proxy_write(&self) -> Option<Result<Vec<(&'static str, String)>, String>> {
         if !self.proxy_dirty() {
-            return true;
+            return None;
         }
-        let vars = match self.proxy.want.vars() {
-            Ok(v) => v,
-            Err(why) => {
-                self.fail(&why);
-                return false;
-            }
-        };
-        if let Err(e) = proxy::write(&self.proxy.file, &vars) {
+        Some(self.proxy.want.vars())
+    }
+
+    /// The proxy file's write for `want` as `vars` ended with `r`: on success start setting the
+    /// manager's variables. Whether it was written.
+    pub(crate) fn proxy_written(
+        &mut self,
+        r: std::io::Result<()>,
+        want: proxy::Proxy,
+        vars: Vec<(String, String)>,
+    ) -> bool {
+        if let Err(e) = r {
             log::warn!("write {}: {e}", self.proxy.file.display());
             self.fail(&tr!("proxyhost-the-proxy-settings-could-not-be"));
             return false;
         }
-        self.proxy.vars = (vars.into_iter())
-            .map(|(k, v)| (k.to_string(), v))
-            .collect();
-        self.proxy.loaded = self.proxy.want.clone();
+        self.proxy.vars = vars;
+        self.proxy.loaded = want;
         self.publish_proxy();
         true
     }
