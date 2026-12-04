@@ -1064,6 +1064,18 @@ fn plain_replace_with(
     seams: impl FnOnce() + Send + 'static,
     meanwhile: impl FnOnce(),
 ) -> Result<Swap, PutError> {
+    plain_replace_left(t, moving, link, stop_it, seams, meanwhile).map(|(swap, _)| swap)
+}
+
+/// [`plain_replace_with`], with what the move left at its source.
+fn plain_replace_left(
+    t: &Path,
+    moving: bool,
+    link: bool,
+    stop_it: bool,
+    seams: impl FnOnce() + Send + 'static,
+    meanwhile: impl FnOnce(),
+) -> Result<(Swap, LeftOut), PutError> {
     use crate::testfs::dead;
     use std::os::unix::fs::MetadataExt;
     let (a, b) = (t.join("a"), t.join("b"));
@@ -1083,7 +1095,7 @@ fn plain_replace_with(
             NO_LINK.with(|f| f.set(!link));
             seams();
             let from = fs::metadata(&src).unwrap();
-            replace_file(&src, &dest, &from, moving, expect, &stop).map(|(swap, _)| swap)
+            replace_file(&src, &dest, &from, moving, expect, &stop)
         })
     };
     if !run.is_finished() {
@@ -1196,13 +1208,12 @@ fn a_replaced_file_that_cannot_take_its_name_back_is_kept_under_a_visible_name()
             FAIL_PUT_BACK.set(true);
             FAIL_KEEP_ASIDE.set(2);
         };
-        let r = plain_replace_with(t.path(), moving, true, true, seams, || {});
+        let r = plain_replace_left(t.path(), moving, true, true, seams, || {});
         let (a, b) = (t.path().join("a"), t.path().join("b"));
-        assert!(
-            matches!(&r, Ok(Swap::Displaced(n)) if n == "x (2).txt"),
-            "moving {moving}: {:?}",
-            r.err()
-        );
+        let Ok((Swap::Displaced(n), left)) = r else {
+            panic!("moving {moving}: {:?}", r.err());
+        };
+        assert_eq!(n, "x (2).txt", "moving {moving}");
         assert_eq!(
             names_in(&b),
             ["x (2).txt", "x.txt"],
@@ -1210,7 +1221,24 @@ fn a_replaced_file_that_cannot_take_its_name_back_is_kept_under_a_visible_name()
         );
         assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
         assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
-        assert_eq!(names_in(&a).is_empty(), moving);
+        assert_eq!(
+            fs::read_to_string(a.join("x.txt")).unwrap(),
+            "new",
+            "moving {moving}: the source keeps its name"
+        );
+        let stayed = match moving {
+            true => Stayed::Whole,
+            false => Stayed::Nothing,
+        };
+        assert_eq!(left.stayed, stayed, "moving {moving}");
+        if moving {
+            assert_eq!(left.named[0].why, Why::LinkedBack);
+            assert_eq!(
+                left.text("x.txt", true),
+                "x.txt was moved, but it also stays where it was. Both are the same file, so a \
+                 change to one shows in the other."
+            );
+        }
     }
 }
 
@@ -1330,13 +1358,14 @@ fn a_failed_put_back_keeps_the_original_while_the_name_holds_what_looks_like_the
         })
     };
     let seams = || FAIL_PUT_BACK.set(true);
-    let r = plain_replace_with(t.path(), true, true, true, seams, || {});
+    let r = plain_replace_left(t.path(), true, true, true, seams, || {});
     saver.join().expect("the put back reached its rename");
-    assert!(
-        matches!(&r, Ok(Swap::Displaced(n)) if n == "x (2).txt"),
-        "{r:?}",
-        r = r.as_ref().map(|_| ())
-    );
+    let Ok((Swap::Displaced(n), left)) = r else {
+        panic!("{:?}", r.err());
+    };
+    assert_eq!(n, "x (2).txt");
+    assert_eq!(left.stayed, Stayed::Whole, "the source is reported staying");
+    assert_eq!(left.named[0].why, Why::LinkedBack);
     assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
     assert_eq!(fs::read_to_string(&x).unwrap(), "new");
     assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "new");
@@ -1374,6 +1403,45 @@ fn a_put_back_onto_a_name_another_client_freed_puts_the_original_there() {
             assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "new");
         }
     }
+}
+
+#[test]
+fn a_moved_plain_replace_whose_landing_another_client_removed_before_the_give_up_is_reported_landed()
+ {
+    let t = tempfile::tempdir().unwrap();
+    let (a, b) = (t.path().join("a"), t.path().join("b"));
+    let r = plain_replace(t.path(), true, true, true, || {
+        fs::remove_file(b.join("x.txt")).unwrap();
+    });
+    assert!(matches!(r, Ok(Swap::Replaced)), "{:?}", r.err());
+    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "old");
+    assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
+    assert!(names_in(&a).is_empty(), "the source name stays empty");
+}
+
+#[test]
+fn a_moved_plain_replace_whose_source_name_another_file_took_before_the_link_back_is_reported_landed()
+ {
+    let t = tempfile::tempdir().unwrap();
+    let (a, b) = (t.path().join("a"), t.path().join("b"));
+    let r = plain_replace_left(
+        t.path(),
+        true,
+        true,
+        true,
+        || {},
+        || {
+            fs::remove_file(b.join("x.txt")).unwrap();
+            fs::write(a.join("x.txt"), "theirs").unwrap();
+        },
+    );
+    let Ok((Swap::Replaced, left)) = r else {
+        panic!("{:?}", r.err());
+    };
+    assert_eq!(left.stayed, Stayed::Nothing, "their file is no link back");
+    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "old");
+    assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "theirs");
+    assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
 }
 
 /// On a phone, where what a rename put is told only by kind and size, a rename that failed is no

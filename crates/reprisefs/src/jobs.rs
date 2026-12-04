@@ -29,7 +29,7 @@ pub struct PutItem {
 #[derive(Debug)]
 pub enum PutEvent {
     /// `id` is the landed item's [`crate::undo::file_id`], and `copied` a copy's
-    /// [`crate::undo::landed`], or a move's that only made a copy ([`ops::Stayed::Whole`]). `left`
+    /// [`crate::undo::landed`], or a move's whose source stayed whole ([`ops::Stayed::Whole`]). `left`
     /// is what a copy left out or a move left where it was.
     Landed {
         index: usize,

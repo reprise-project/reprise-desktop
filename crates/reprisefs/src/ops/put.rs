@@ -380,7 +380,7 @@ fn swap_in(
     expect: (u64, u64),
     moved: bool,
     stop: &AtomicBool,
-) -> Result<Swap, PutError> {
+) -> Result<(Swap, LeftOut), PutError> {
     let dir = dest.parent().unwrap_or(Path::new("."));
     let name = dest.file_name().unwrap_or_default();
     go_on(stop)?;
@@ -414,9 +414,10 @@ fn swap_in(
                         if crate::trash::rename_free(new, dest).is_ok() {
                             return Err(stopped.into());
                         }
-                        return Ok(Swap::Displaced(keep_aside(new, dir, name).unwrap_or_else(
-                            || new.file_name().unwrap_or_default().to_owned(),
-                        )));
+                        return nothing_left(Swap::Displaced(
+                            keep_aside(new, dir, name)
+                                .unwrap_or_else(|| new.file_name().unwrap_or_default().to_owned()),
+                        ));
                     }
                 }
             }
@@ -427,10 +428,10 @@ fn swap_in(
                     new.display()
                 );
             }
-            Ok(Swap::Replaced)
+            nothing_left(Swap::Replaced)
         }
         Ok(()) => match swap_back(new, dest) {
-            Ok(()) => Ok(Swap::Numbered(move_numbered(new, dir, name, stop)?.0)),
+            Ok(()) => nothing_left(Swap::Numbered(move_numbered(new, dir, name, stop)?.0)),
             Err(e) => {
                 // `new` now holds another job's file, and ours holds the
                 // name: keep both.
@@ -439,17 +440,18 @@ fn swap_in(
                      ({e}); moving it aside",
                     dest.display()
                 );
-                Ok(Swap::Displaced(keep_aside(new, dir, name).unwrap_or_else(
-                    || new.file_name().unwrap_or_default().to_owned(),
-                )))
+                nothing_left(Swap::Displaced(
+                    keep_aside(new, dir, name)
+                        .unwrap_or_else(|| new.file_name().unwrap_or_default().to_owned()),
+                ))
             }
         },
         Err(e) if e.kind() == io::ErrorKind::NotFound && std::fs::symlink_metadata(new).is_ok() => {
-            Ok(Swap::Numbered(move_numbered(new, dir, name, stop)?.0))
+            nothing_left(Swap::Numbered(move_numbered(new, dir, name, stop)?.0))
         }
         Err(e) if unsupported(&e) => {
             if id_at(dest) != Some(expect) {
-                return Ok(Swap::Numbered(move_numbered(new, dir, name, stop)?.0));
+                return nothing_left(Swap::Numbered(move_numbered(new, dir, name, stop)?.0));
             }
             go_on(stop)?;
             let placed = Placed::of(new);
@@ -485,13 +487,13 @@ fn swap_in(
                         "reprisefs: replaced {} after its job stopped, and cannot put it back",
                         dest.display()
                     );
-                    Ok(Swap::Replaced)
+                    nothing_left(Swap::Replaced)
                 }
                 (Ok(()), aside) => {
                     if let Some(aside) = &aside {
                         unlink(aside);
                     }
-                    Ok(Swap::Replaced)
+                    nothing_left(Swap::Replaced)
                 }
             }
         }
@@ -514,7 +516,10 @@ fn link_aside(dest: &Path, dir: &Path) -> Option<PathBuf> {
 /// Undo a plain rename of `new` (`placed`, as it was before) over `dest` that returned with the job
 /// stopped: the replaced file, kept as `aside`, takes back `dest`, and a `moved` source first takes
 /// back its own name through a link. Another writer's save at `dest` since stays. A look at `dest`
-/// that fails removes nothing: the replaced file is kept under a numbered name beside it.
+/// that fails removes nothing: the replaced file is kept under a numbered name beside it, and a
+/// `moved` source already linked back keeps that link and is reported as staying
+/// ([`Why::LinkedBack`]). A moved file another client removed from `dest` before the link back
+/// leaves its source empty: the replaced file takes back `dest`, and the move is reported landed.
 fn put_back(
     new: &Path,
     dest: &Path,
@@ -522,7 +527,7 @@ fn put_back(
     placed: Option<Placed>,
     moved: bool,
     stopped: io::Error,
-) -> Result<Swap, PutError> {
+) -> Result<(Swap, LeftOut), PutError> {
     let unlink = |p: &Path| {
         if let Err(e) = std::fs::remove_file(p) {
             log::warn!("reprisefs: {} stays: {e}", p.display());
@@ -530,15 +535,25 @@ fn put_back(
     };
     let ours = || placed.is_some_and(|p| p.at(dest));
     let original = id_at(aside);
-    let keep = || Ok(Swap::Displaced(keep_beside(aside, dest)));
-    // After `ours` said no: a failed look, or `dest` ours after all, keeps everything (a move then
-    // reports landed while `new` still links its file); else the put back ends, or their save wins.
-    let not_ours = |stopped: io::Error| -> Result<Swap, PutError> {
+    // The moved file holds `new` again through a link back.
+    let linked = std::cell::Cell::new(false);
+    let keep = || {
+        let left = match linked.get() {
+            true => LeftOut::whole(Why::LinkedBack),
+            false => LeftOut::default(),
+        };
+        Ok((Swap::Displaced(keep_beside(aside, dest)), left))
+    };
+    // After `ours` said no: a failed look, or `dest` ours after all, keeps everything. Else the put
+    // back ends; their save wins; or, with `dest` gone before the link back, the move landed and
+    // another client removed it.
+    let not_ours = |stopped: io::Error| -> Result<(Swap, LeftOut), PutError> {
         match std::fs::symlink_metadata(dest) {
             Ok(_) if ours() => return keep(),
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 return match crate::trash::rename_free(aside, dest) {
+                    Ok(()) if moved && !linked.get() => nothing_left(Swap::Replaced),
                     Ok(()) => Err(stopped.into()),
                     Err(_) => keep(),
                 };
@@ -550,9 +565,9 @@ fn put_back(
         }
         // The link back holds the save that won, or else the moved file (sshfs gives the link its
         // own node id, so `Placed` cannot tell).
-        if moved && id_at(new).is_some() && id_at(new) == id_at(dest) {
+        if linked.get() && id_at(new).is_some() && id_at(new) == id_at(dest) {
             unlink(new);
-        } else if moved && std::fs::symlink_metadata(new).is_ok() {
+        } else if linked.get() && std::fs::symlink_metadata(new).is_ok() {
             // sshfs may give `dest` a new node id: what looks like the moved file still is.
             if looks_alike(new, dest) {
                 return keep();
@@ -565,7 +580,7 @@ fn put_back(
             dest.display()
         );
         unlink(aside);
-        Ok(Swap::Replaced)
+        nothing_left(Swap::Replaced)
     };
     if !ours() {
         return not_ours(stopped);
@@ -580,8 +595,9 @@ fn put_back(
                 dest.display()
             );
             unlink(aside);
-            return Ok(Swap::Replaced);
+            return nothing_left(Swap::Replaced);
         }
+        linked.set(true);
         if !ours() {
             return not_ours(stopped);
         }
@@ -606,13 +622,14 @@ fn put_back(
             if !ours() {
                 return not_ours(stopped);
             }
-            if moved {
-                // A save over `dest` between the check above and this unlink is a window left.
-                unlink(new);
-            }
             keep()
         }
     }
+}
+
+/// A [`Swap`] that left nothing at the source.
+fn nothing_left(swap: Swap) -> Result<(Swap, LeftOut), PutError> {
+    Ok((swap, LeftOut::default()))
 }
 
 /// Whether `a` and `b` (links taken as links) are of one kind, size and modification time.
@@ -1456,7 +1473,7 @@ pub(super) fn replace_file(
             Err(PutError::Io(e)) if e.raw_os_error() == Some(libc::EXDEV) => {
                 refuse_stuck_original(src)?;
             }
-            done => return done.map(|swap| (swap, LeftOut::default())),
+            done => return done,
         }
     }
     let dir = dest.parent().unwrap_or(Path::new("."));
@@ -1477,7 +1494,7 @@ pub(super) fn replace_file(
     }
     // A swap back can bring another writer's file to `part`: only our own copy is removed.
     let own = id_at(&part);
-    let swap = swap_in(&part, dest, expect, false, stop).inspect_err(|_| {
+    let (swap, _) = swap_in(&part, dest, expect, false, stop).inspect_err(|_| {
         if own.is_some() && id_at(&part) == own {
             let _ = std::fs::remove_file(&part);
         }
