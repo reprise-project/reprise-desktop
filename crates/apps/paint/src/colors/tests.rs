@@ -148,3 +148,40 @@ fn cancel_changes_nothing() {
     assert_eq!(p.doc.primary, 0xFF00_0000);
     assert_eq!(p.wells[0], Color::rgb(0, 0, 0));
 }
+
+#[test]
+fn custom_colours_that_land_while_the_dialog_is_open_are_kept_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("paint.toml");
+    let red = Color::rgb(0xFF, 0, 0);
+    std::fs::write(&path, "custom_colors = [\"#ff0000\"]\n").unwrap();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    let go = state::tests::stop_home(&mut p);
+    p.load_custom(path.clone());
+    p.command(menu::title::COLORS, menu::row::EDIT_COLORS, &ctx);
+    shown(&mut p, &ctx);
+    go.send(()).unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while p.custom_late.lock().unwrap().is_none() {
+        assert!(std::time::Instant::now() < until, "the read never landed");
+        std::thread::yield_now();
+    }
+    p.event(MAIN, Event::Wake, &mut ctx);
+    p.event(COLORS, key(keysym::TAB, false), &mut ctx);
+    p.event(COLORS, key(keysym::ESCAPE, false), &mut ctx);
+    assert!(p.edit_colors.is_none());
+    assert_eq!(
+        p.custom[0], red,
+        "the file's colours are taken once it closes"
+    );
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while p
+        .home()
+        .ask(std::time::Duration::from_secs(1), || ())
+        .is_none()
+    {
+        assert!(std::time::Instant::now() < until, "home never answered");
+    }
+    assert_eq!(state::custom_colors(&path)[0], red, "paint.toml keeps red");
+}

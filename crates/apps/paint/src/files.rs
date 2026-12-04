@@ -486,11 +486,23 @@ impl Paint {
     }
 
     /// Offers the recovery files left in the recovery folder, one question at a time, each naming
-    /// its picture and its place in the run.
+    /// its picture and its place in the run. The folder is listed on [`Paint::home`] for
+    /// [`state::START_WAIT`]; past it, or while the custom colours' read holds the worker, its
+    /// files are offered at the next start.
     pub(crate) fn offer_recovered(&mut self) {
-        let files = (self.rescue_dir.as_deref())
-            .map(|dir| reprisefs::recovery::found(dir, RECOVERY.extension()))
-            .unwrap_or_default();
+        let Some(dir) = self.rescue_dir.clone() else {
+            return;
+        };
+        let found = move || reprisefs::recovery::found(&dir, RECOVERY.extension());
+        let files = self
+            .home()
+            .ask(state::START_WAIT, found)
+            .unwrap_or_else(|| {
+                log::warn!(
+                    "the recovery dir does not answer; its files are offered at the next start"
+                );
+                Vec::new()
+            });
         let count = files.len();
         for (i, file) in files.into_iter().enumerate() {
             let (name, index) = (recovered_name(&file), i + 1);

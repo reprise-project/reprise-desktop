@@ -146,9 +146,17 @@ struct Paint {
     /// The colour box's wells, which Edit Colors can change.
     wells: Vec<reprisekit::theme::Color>,
     /// The Color dialog's custom colours.
-    custom: [reprisekit::theme::Color; reprisekit::controls::colordlg::CUSTOM],
+    custom: state::Custom,
     /// Where the custom colours are kept; `None` keeps them for this run only.
     state_path: Option<PathBuf>,
+    /// The custom colours read past the start's wait, once they land.
+    custom_late: Arc<std::sync::Mutex<Option<state::Custom>>>,
+    /// The Color dialog changed the custom colours this run: a late read leaves them.
+    custom_set: bool,
+    /// Reads and writes the files Paint keeps under home, in order, off the loop.
+    home: Option<reprisexdg::worker::Worker>,
+    /// The loop's waker for `home`'s jobs, once the loop runs.
+    home_wake: Arc<std::sync::OnceLock<Waker>>,
     /// Where `emergency` leaves an unsaved picture and the next start finds it; `None` keeps none.
     rescue_dir: Option<PathBuf>,
     /// The recovery file the picture came from, deleted once it is saved or let go.
@@ -235,6 +243,10 @@ impl Paint {
             custom: [reprisekit::theme::Color::rgb(0xFF, 0xFF, 0xFF);
                 reprisekit::controls::colordlg::CUSTOM],
             state_path: None,
+            custom_late: Arc::default(),
+            custom_set: false,
+            home: None,
+            home_wake: Arc::default(),
             rescue_dir: None,
             recent: Recent::at(DESKTOP, None),
             unsaved: Arc::default(),
@@ -347,6 +359,11 @@ impl App for Paint {
     }
 
     fn start(&mut self, waker: Waker) -> Start {
+        let _ = self.home_wake.set(waker.clone());
+        if self.home.is_some() {
+            // For a read on home that landed before the loop ran.
+            waker.wake();
+        }
         self.waker = Some(waker);
         Start::Continue
     }
@@ -420,6 +437,9 @@ impl App for Paint {
         }
         if win != MAIN {
             self.alt_arm.interrupt();
+        }
+        if win == MAIN && matches!(ev, Event::Wake) {
+            self.take_custom();
         }
         let printed = win == MAIN && matches!(ev, Event::Wake) && self.printing.wake();
         let saved = match (win, &ev) {
@@ -654,9 +674,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     let path = args.into_iter().next().map(PathBuf::from);
     let mut paint = Paint::new(path);
     paint.forms = repriseapp::start_forms();
-    let state = state::path();
-    paint.custom = state::custom_colors(&state);
-    paint.state_path = Some(state);
+    paint.load_custom(state::path());
     paint.rescue_dir = reprisefs::recovery::dir("paint");
     paint.recent = Recent::new(DESKTOP);
     if let Some(p) = paint.path.clone() {
