@@ -474,6 +474,7 @@ impl Paint {
         };
         let hint = match (&self.encoding, self.fx.applying) {
             (Some(_), _) => tr!("status-saving"),
+            (None, true) if self.fx.stretching() => tr!("status-resizing"),
             (None, true) => tr!("status-applying"),
             (None, false) => tool_hint(self.tool),
         };

@@ -102,6 +102,7 @@ status-position = { $x },{ $y }
 status-size = { $w }x{ $h }
 status-saving = Saving the picture...
 status-applying = Applying the effect...
+status-resizing = Resizing the picture...
 
 ## Attributes
 title-attributes = Attributes
@@ -218,4 +219,5 @@ bad-size = Please enter a whole number from 1 to { $max }.
 bad-number = Please enter a whole number from { $lo } to { $hi }.
 too-large = The picture would be more than { $max } pixels wide or high.
 resize-too-large = The picture is too large to resize with this filter.
+resize-failed = The resize stopped before it was done.
 draw-failed = Paint could not draw this window. { $error }

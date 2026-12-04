@@ -336,6 +336,8 @@ pub fn effect_form(fx: Fx) -> Form {
 enum Change {
     Picture(Bitmap),
     Effect(Effect),
+    /// Worked out on the effects worker, as an effect is.
+    Stretch(effects::Work),
 }
 
 /// A whole number in `lo..=hi`, else the message asking for one.
@@ -527,7 +529,8 @@ impl Paint {
 
     /// The dialog's OK: the picture changed as one step, with a paste that landed while the
     /// dialog was up laid down first. False when a field is out of range, the result would pass
-    /// [`MAX_SIDE`] or memory, or an effect keeps the dialog up until its worker lands.
+    /// [`MAX_SIDE`] or memory, or an effect or a resize keeps the dialog up until its worker
+    /// lands.
     fn apply(&mut self, kind: Kind) -> bool {
         if !matches!(kind, Kind::Effect(_)) {
             self.doc.finish();
@@ -570,16 +573,24 @@ impl Paint {
                         let filter = Filter::ALL[f.combo_selected(FILTER).unwrap_or(0)];
                         let (grown_w, grown_h) = skewed_size(w, h, sh, sv);
                         let sides = |w: i32, h: i32| (w as u32, h as u32);
-                        let bytes = resize_bytes(sides(img.w, img.h), sides(w, h), filter);
+                        let px = |w: i64, h: i64| w as u64 * h as u64;
+                        // Beside the resize's own: the worker's copy and RGBA of the picture,
+                        // the resized picture and the skewed one.
+                        let bytes = resize_bytes(sides(img.w, img.h), sides(w, h), filter)
+                            + 8 * px(img.w.into(), img.h.into())
+                            + 4 * px(w.into(), h.into())
+                            + 4 * px(grown_w, grown_h);
                         if grown_w > MAX_SIDE.into() || grown_h > MAX_SIDE.into() {
                             Err(tr!("too-large", max = MAX_SIDE))
                         } else if bytes > effects::MEMORY_CAP {
                             Err(tr!("resize-too-large"))
-                        } else if (sh, sv) == (0, 0) {
-                            Ok(Change::Picture(img.resized(w, h, filter)))
                         } else {
-                            let out = img.resized(w, h, filter);
-                            Ok(Change::Picture(out.skewed(sh, sv, self.doc.secondary)))
+                            Ok(Change::Stretch(effects::Work::Stretch {
+                                size: (w, h),
+                                filter,
+                                skew: (sh, sv),
+                                bg: self.doc.secondary,
+                            }))
                         }
                     }
                     _ => Err(bad_size(most)),
@@ -604,6 +615,10 @@ impl Paint {
             }
             Ok(Change::Effect(e)) => {
                 self.keep_effect(e);
+                false
+            }
+            Ok(Change::Stretch(work)) => {
+                self.keep_stretch(work);
                 false
             }
             Err(text) => {

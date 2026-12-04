@@ -79,8 +79,8 @@ impl Effect {
     /// The memory the effect works in beyond its input, for a picture of `pixels`.
     pub fn bytes(self, pixels: u64) -> u64 {
         let per_pixel = match self {
-            Effect::Blur { .. } => BLUR_BYTES,
-            Effect::Sharpen { .. } => BLUR_BYTES + 4,
+            Effect::Blur { radius } => blur_bytes(radius),
+            Effect::Sharpen { radius, .. } => blur_bytes(radius) + 4,
             _ => 4,
         };
         pixels.saturating_mul(per_pixel)
@@ -105,8 +105,18 @@ impl Effect {
 /// Radii above this blur through three box passes, whose cost does not grow with the radius.
 const BOX_FROM: u32 = 5;
 
-/// Premultiplied f32 copy, the blur's f32 transient and output, and the straight result.
+/// Premultiplied f32 copy, the Gaussian's f32 transient and output, and the straight result.
 const BLUR_BYTES: u64 = 16 + 32 + 16 + 4;
+
+/// Premultiplied f32 copy, the box passes' two f32 buffers, and the straight result.
+const BOX_BYTES: u64 = 16 + 16 + 16 + 4;
+
+fn blur_bytes(radius: u32) -> u64 {
+    match radius > BOX_FROM {
+        true => BOX_BYTES,
+        false => BLUR_BYTES,
+    }
+}
 
 fn blur_taps(radius: u32) -> u64 {
     match radius {
@@ -271,8 +281,8 @@ fn box_blurred(img: &Rgba32FImage, sigma: f32) -> Rgba32FImage {
     let mut a = img.as_raw().clone();
     let mut b = vec![0.0; a.len()];
     for r in box_radii(sigma) {
-        box_pass(&a, &mut b, w, h, (4, 4 * w), r);
-        box_pass(&b, &mut a, h, w, (4 * w, 4), r);
+        box_rows(&a, &mut b, w, r);
+        box_columns(&b, &mut a, w, h, r);
     }
     Rgba32FImage::from_raw(img.width(), img.height(), a).unwrap_or_else(|| img.clone())
 }
@@ -293,30 +303,38 @@ fn box_radii(sigma: f32) -> [usize; 3] {
     })
 }
 
-/// A box of radius `r` along each of `lines` lines of `len` pixels; `(along, across)` are the
-/// strides between neighbours on a line and between lines.
-fn box_pass(
-    src: &[f32],
-    dst: &mut [f32],
-    len: usize,
-    lines: usize,
-    step: (usize, usize),
-    r: usize,
-) {
-    let (along, across) = step;
-    let last = len - 1;
+/// A box of radius `r` along each row of a `w` pixels wide RGBA picture.
+fn box_rows(src: &[f32], dst: &mut [f32], w: usize, r: usize) {
     let norm = 1.0 / (2 * r + 1) as f32;
-    for line in 0..lines {
-        let at = |i: usize, c: usize| line * across + i.min(last) * along + c;
+    for (src, dst) in src.chunks_exact(4 * w).zip(dst.chunks_exact_mut(4 * w)) {
+        let at = |i: usize, c: usize| 4 * i.min(w - 1) + c;
         for c in 0..4 {
             let mut sum = src[at(0, c)] * r as f32;
             for i in 0..=r {
                 sum += src[at(i, c)];
             }
-            for i in 0..len {
+            for i in 0..w {
                 dst[at(i, c)] = sum * norm;
                 sum += src[at(i + r + 1, c)] - src[at(i.saturating_sub(r), c)];
             }
+        }
+    }
+}
+
+/// A box of radius `r` down each column of a `w` x `h` RGBA picture, swept a row at a time with
+/// a running sum per column so each step reads whole rows.
+fn box_columns(src: &[f32], dst: &mut [f32], w: usize, h: usize, r: usize) {
+    let norm = 1.0 / (2 * r + 1) as f32;
+    let row = |y: usize| &src[4 * w * y.min(h - 1)..][..4 * w];
+    let mut sum: Vec<f32> = row(0).iter().map(|v| v * r as f32).collect();
+    for y in 0..=r {
+        sum.iter_mut().zip(row(y)).for_each(|(s, v)| *s += v);
+    }
+    for (y, out) in dst.chunks_exact_mut(4 * w).enumerate() {
+        let (add, sub) = (row(y + r + 1), row(y.saturating_sub(r)));
+        for (((o, s), a), d) in out.iter_mut().zip(&mut sum).zip(add).zip(sub) {
+            *o = *s * norm;
+            *s += a - d;
         }
     }
 }
@@ -586,7 +604,7 @@ mod tests {
             .flat_map(|(a, b)| (0..4).map(move |i| a[i].abs_diff(b[i])))
             .max();
         assert!(
-            worst.is_some_and(|d| d <= 16),
+            worst.is_some_and(|d| d <= 8),
             "worst channel difference {worst:?}"
         );
         let flat = pic(3, &[[40, 80, 120, 200]; 9]);
