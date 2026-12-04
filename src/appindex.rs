@@ -22,6 +22,24 @@ pub struct AppIndexWatch {
     scanning: bool,
     /// A scan was asked for while a sync or scan was out.
     scan_again: bool,
+    /// The scan at start gave up and no scan has landed since.
+    unindexed: bool,
+}
+
+impl AppIndexWatch {
+    /// A watch whose first sync is followed by a scan when `scan_owed`: the scan at start gave up.
+    pub(crate) fn new(scan_owed: bool) -> AppIndexWatch {
+        AppIndexWatch {
+            scan_again: scan_owed,
+            unindexed: scan_owed,
+            ..AppIndexWatch::default()
+        }
+    }
+
+    /// Whether the app index holds a scan: false while the one owed since start is out.
+    pub(crate) fn indexed(&self) -> bool {
+        !self.unindexed
+    }
 }
 
 /// What to watch for `dirs`: each existing directory and every folder below it that the scan reads (inotify is not recursive) for any change to its entries, and for each missing one its nearest existing ancestor.
@@ -73,18 +91,23 @@ fn next_missing(dir: &Path) -> Option<(PathBuf, OsString)> {
 }
 
 pub fn setup(state: &mut State) {
-    let watch = match DirWatch::new() {
-        Ok(w) => w,
+    match watch(state) {
+        Ok(()) => sync(state),
         Err(e) => {
-            log::warn!("app index: inotify unavailable: {e}");
-            return;
+            log::warn!("app index: {e}");
+            // Without the watch's first sync, the scan owed since start runs here.
+            if std::mem::take(&mut state.apps_watch.scan_again) {
+                rescan(state);
+            }
         }
-    };
+    }
+}
+
+fn watch(state: &mut State) -> Result<(), String> {
+    let watch = DirWatch::new().map_err(|e| format!("inotify unavailable: {e}"))?;
     // SAFETY: the fd is the watch's inotify fd, open for this call.
-    let fd = match unsafe { BorrowedFd::borrow_raw(watch.fd()) }.try_clone_to_owned() {
-        Ok(fd) => fd,
-        Err(e) => return log::warn!("app index: no watch fd: {e}"),
-    };
+    let fd = (unsafe { BorrowedFd::borrow_raw(watch.fd()) }.try_clone_to_owned())
+        .map_err(|e| format!("no watch fd: {e}"))?;
     let source = Generic::new(fd, Interest::READ, Mode::Level);
     let added = state.handle.insert_source(source, |_, _, state| {
         if state.apps_watch.watch.drain() {
@@ -94,11 +117,9 @@ pub fn setup(state: &mut State) {
         }
         Ok(PostAction::Continue)
     });
-    if let Err(e) = added {
-        return log::warn!("app index: {}", e.error);
-    }
+    added.map_err(|e| e.error.to_string())?;
     state.apps_watch.watch.watch = Some(watch);
-    sync(state);
+    Ok(())
 }
 
 impl State {
@@ -168,14 +189,10 @@ fn rescan(state: &mut State) {
             reprisefs::searchproviders::scan(&reprisefs::searchproviders::default_dirs());
         Box::new(move |state: &mut State| {
             log::info!("app index rescanned ({} entries)", apps.len());
-            state.app_index = apps;
             state.app_files = files;
-            state.session.owe();
             state.app_uninstall = uninstall;
             state.search_providers = providers;
-            state.launcher_index_changed();
-            state.start_panel_index_changed();
-            state.redraw_taskbars();
+            indexed(state, apps);
             let w = &mut state.apps_watch;
             w.scanning = false;
             if std::mem::take(&mut w.scan_again) {
@@ -185,9 +202,41 @@ fn rescan(state: &mut State) {
     });
 }
 
+/// A scan's `apps` landed: show them, and start the session restore that waited for them.
+pub(crate) fn indexed(state: &mut State, apps: Vec<reprisefs::apps::AppEntry>) {
+    state.app_index = apps;
+    state.session.owe();
+    state.launcher_index_changed();
+    state.start_panel_index_changed();
+    state.redraw_taskbars();
+    state.apps_watch.unindexed = false;
+    crate::session::index_landed(state);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A session starts with the user's applications folder on a mount that stopped answering,
+    /// with no programs indexed and a scan owed.
+    #[test]
+    fn a_session_starts_with_its_applications_folder_on_a_stopped_mount() {
+        if !crate::harness::in_child_with_mounts(
+            "appindex::tests::a_session_starts_with_its_applications_folder_on_a_stopped_mount",
+        ) {
+            return;
+        }
+        let apps = reprisexdg::data_home()
+            .expect("a data home")
+            .join("applications");
+        std::fs::create_dir_all(&apps).expect("mkdir");
+        let stopped = crate::harness::StoppedMount::over(&apps);
+        let config = crate::config::Config::default();
+        let h = crate::harness::Harness::with_host(config, crate::compositor::Host::Session);
+        assert!(h.state.app_index.is_empty());
+        assert!(h.state.apps_watch.scan_again, "a scan is owed");
+        drop(stopped);
+    }
 
     #[test]
     fn an_applications_directory_made_later_is_watched() {
