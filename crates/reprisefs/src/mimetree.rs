@@ -42,13 +42,16 @@ impl MimeTree {
             return tree;
         }
         let asking = ASKING.lock().unwrap_or_else(|e| e.into_inner());
-        if TREE.get().is_none() && !OUT.swap(true, Ordering::AcqRel) {
+        if !OUT.swap(true, Ordering::AcqRel) {
             let ends = Ends;
-            let read = READS.send(move || {
-                let _ends = ends;
-                drop(TREE.set(MimeTree::load()));
-            });
-            read.wait(WAIT);
+            // Checked after the swap, which sees the tree of a read that ended just before it.
+            if TREE.get().is_none() {
+                let read = READS.send(move || {
+                    let _ends = ends;
+                    drop(TREE.set(MimeTree::load()));
+                });
+                read.wait(WAIT);
+            }
         }
         drop(asking);
         TREE.get().unwrap_or_else(|| {
