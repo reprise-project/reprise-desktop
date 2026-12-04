@@ -168,7 +168,9 @@ pub fn apply_choices(state: &mut State, picked: Choices) {
     let mut choices = tray.choices.clone();
     remember(&mut choices, &picked.behaviours, &current);
     if choices != tray.choices {
-        crate::state::save_tray_icons(&choices);
+        if let Some(read) = crate::state::Read::of(state.persisted.as_ref()) {
+            crate::state::save_tray_icons(read, &choices);
+        }
         tray.choices = choices;
     }
     replace_all(state);

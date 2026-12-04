@@ -129,16 +129,22 @@ impl DialogKey {
     }
 }
 
-/// Load what the dialogs keep from the state file; runs once after `State::new`. Recycle Bin settings
-/// an older state file held move into `config.toml`'s `[recycle_bin]` unless already set there.
+/// Take what the dialogs keep from the state file read at start; runs once after `State::new`.
 pub fn setup(state: &mut State) {
-    let persisted = crate::state::load();
-    state.dialogs.run_history = persisted.run_history;
-    if let Some(old) = persisted.bin {
+    if let Some(p) = state.persisted.clone() {
+        take_saved(state, &p);
+    }
+    state.dialogs.pins = Some(reprisefs::pins::Pins::start(|| {}));
+}
+
+/// The Run history from the state file. Recycle Bin settings an older state file held move into
+/// `config.toml`'s `[recycle_bin]` unless already set there.
+pub fn take_saved(state: &mut State, p: &crate::state::Persisted) {
+    state.dialogs.run_history = p.run_history.clone();
+    if let Some(old) = p.bin {
         crate::configwrite::save_recycle_bin(&state.config_path, old.policy());
         crate::state::drop_key("bin");
     }
-    state.dialogs.pins = Some(reprisefs::pins::Pins::start(|| {}));
 }
 
 /// Hide the underlines of every dialog but the one at stack index `keyboard`, which has the keyboard.

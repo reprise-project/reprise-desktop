@@ -88,7 +88,9 @@ pub fn starts_locked(after_crash: bool, was_locked: bool) -> bool {
 /// restart was passed `--locked`; `active`: the seat's state at start, for `loginlink::born`.
 /// Runs after `spawn::stop_stale_scopes`, which would stop a locker the lock starts.
 pub fn on_start(state: &mut State, after_crash: bool, locked: bool, active: bool) {
-    if starts_locked(after_crash, locked || state.session.was_locked) {
+    // A state file still unread may say the crashed session was locked.
+    let unread = state.state_read().is_none();
+    if starts_locked(after_crash, locked || state.session.was_locked || unread) {
         crate::lockview::lock(state);
     } else if state.session.was_locked {
         crate::state::save_screen_locked(false);

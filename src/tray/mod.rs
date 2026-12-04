@@ -724,7 +724,7 @@ fn install(
             return;
         }
     };
-    let saved = crate::state::load();
+    let saved = state.persisted.clone().unwrap_or_default();
     state.tray = Some(Tray {
         items: Vec::new(),
         hidden: Vec::new(),
@@ -744,6 +744,29 @@ fn install(
         locked: None,
         view: None,
     });
+}
+
+/// The Customize choices and the cell order from a state file read after the start, with the
+/// items registered since noted in it.
+pub(crate) fn take_saved(state: &mut State, p: &crate::state::Persisted) {
+    let Some(tray) = state.tray.as_mut() else {
+        return;
+    };
+    tray.choices = customize::trusted_icons(p.tray_icons.clone());
+    let mut order = Order::new(p.tray_order.clone());
+    let keys: Vec<String> = (tray.items.iter())
+        .chain(&tray.hidden)
+        .map(|i| i.key.clone())
+        .collect();
+    let mut noted = false;
+    for key in &keys {
+        noted |= order.note(key, |k| keys.iter().any(|r| r == k));
+    }
+    if let Some(read) = crate::state::Read::of(state.persisted.as_ref()).filter(|_| noted) {
+        crate::state::save_tray_order(read, order.keys());
+    }
+    tray.order = order;
+    place::replace_all(state);
 }
 
 pub fn shutdown(state: &mut State) {
@@ -814,8 +837,9 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             let id = item.id.clone();
             let items = (tray.items.iter()).chain(&tray.hidden);
             let registered = |k: &str| items.clone().any(|i| i.key == k);
-            if tray.order.note(&item.key, registered) {
-                crate::state::save_tray_order(tray.order.keys());
+            let noted = tray.order.note(&item.key, registered);
+            if let Some(read) = crate::state::Read::of(state.persisted.as_ref()).filter(|_| noted) {
+                crate::state::save_tray_order(read, tray.order.keys());
             }
             let place = placement(&item, behaviour_of(&tray.choices, &item), overflow);
             let change = merge_item(&mut tray.items, &mut tray.hidden, &tray.order, item, place);

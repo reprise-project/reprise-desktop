@@ -234,6 +234,7 @@ mod stall;
 mod standby;
 mod startmenu;
 mod startpanelview;
+mod startread;
 mod state;
 mod switchanim;
 mod taskbar;
@@ -357,7 +358,7 @@ fn main() {
     // Absolute, since children get it as REPRISE_CONFIG and may start in another directory.
     let config_path = std::path::absolute(&config_path).unwrap_or(config_path);
     reprisefs::configfile::set_path(Some(config_path.clone()));
-    migrate::run(&config_path, &state::path());
+    startread::migrate(&config_path);
     if cli.after_crash.is_none() {
         repriseconf::welcome::mark_first_login(&config_path, &state::path());
     }
@@ -420,7 +421,6 @@ fn run(
     if state.env.defers_user_units {
         log::info!("another Reprise session of this user runs; its user manager setup stays");
     }
-    state.setup_widgets();
     fsjobs::setup(&mut state);
     desktopview::setup(&mut state);
     desktopview::relist_on_loop(&mut state);
@@ -433,6 +433,7 @@ fn run(
     // bus names alone.
     toolkits::refresh(&mut state);
     tray::setup(&mut state);
+    startread::read_late(&mut state);
     loginlink::setup(&mut state);
     lockview::find_listed(&mut state);
     lockback::read(&mut state);

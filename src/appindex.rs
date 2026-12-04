@@ -211,7 +211,7 @@ pub(crate) fn indexed(state: &mut State, apps: Vec<reprisefs::apps::AppEntry>) {
     state.start_panel_index_changed();
     state.redraw_taskbars();
     state.apps_watch.unindexed = false;
-    crate::session::index_landed(state);
+    crate::session::wait_ended(state);
 }
 
 #[cfg(test)]

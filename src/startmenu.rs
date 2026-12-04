@@ -661,7 +661,9 @@ impl State {
     /// the launch for the Glass Start menu's frequently used list.
     pub fn launch_app(&mut self, entry: &AppEntry) {
         self.launches.record(&entry.id);
-        crate::state::save_start(&self.launches);
+        if let Some(read) = self.state_read() {
+            crate::state::save_start(read, &self.launches);
+        }
         self.launch_entry(entry);
     }
 }

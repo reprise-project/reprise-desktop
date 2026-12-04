@@ -401,6 +401,10 @@ pub struct State {
     pub start_text: TextRenderer,
     pub start_panel_text: TextRenderer,
     pub quicklaunch: Vec<QuickItem>,
+    /// The state file as read at start; None while that read waits on home (`startread`).
+    pub persisted: Option<crate::state::Persisted>,
+    /// The read [`State::persisted`] waits on, until `startread::read_late` takes it.
+    pub start_owed: Option<crate::startread::Owed>,
     pub menus: Vec<Menu>,
     /// Icons decoding off the loop, landed, and the surfaces waiting on them.
     pub icon_jobs: crate::icon::IconJobs,
@@ -549,6 +553,12 @@ pub struct State {
 }
 
 impl State {
+    /// What a save of what the state file holds takes: None while the read at start waits on
+    /// home, as the save would write the defaults over the file (`startread`).
+    pub fn state_read(&self) -> Option<crate::state::Read> {
+        crate::state::Read::of(self.persisted.as_ref())
+    }
+
     /// Disconnect `client` and free its objects, its windows with them, at once.
     pub fn drop_client(&mut self, client: ClientId) {
         self.dh
@@ -694,16 +704,20 @@ impl State {
             config.icons.theme,
             app_index.len()
         );
-        let quicklaunch = if session {
-            crate::taskbarview::load_quicklaunch(&config)
-        } else {
-            Vec::new()
+        let paths = crate::startread::Paths::now();
+        let (start, owed) = match session.then(|| crate::startread::at_start(&config)) {
+            Some(Ok(s)) => (s, None),
+            Some(Err(owed)) => (crate::startread::Saved::empty(&paths), Some(owed)),
+            None => (crate::startread::Saved::empty(&paths), None),
         };
-        let persisted = if session {
-            crate::state::load()
-        } else {
-            Default::default()
-        };
+        let crate::startread::Saved {
+            persisted: saved,
+            kept,
+            file_dialog,
+            widgets,
+            quicklaunch,
+        } = start;
+        let persisted = owed.is_none().then(|| saved.clone());
 
         let ime = crate::textinput::Ime::new(&dh, &seat);
         let tabs_global = crate::tabsproto::advertise(&dh, config.window_tabs, None);
@@ -874,7 +888,7 @@ impl State {
             slideshow: None,
             wallpaper_jobs: Default::default(),
             bars: Vec::new(),
-            bar_shared: crate::taskbarview::BarShared::from_persisted(&persisted),
+            bar_shared: crate::taskbarview::BarShared::from_persisted(&saved),
             clock_timer: None,
             fading_bars: Vec::new(),
             icons,
@@ -883,11 +897,8 @@ impl State {
             app_files,
             app_uninstall,
             search_providers,
-            launches: crate::launches::Launches::from_saved(
-                &persisted.start_pins,
-                &persisted.launches,
-            ),
-            jump_pins: crate::jumppins::JumpPins::from_saved(&persisted.jump_pins),
+            launches: crate::launches::Launches::from_saved(&saved.start_pins, &saved.launches),
+            jump_pins: crate::jumppins::JumpPins::from_saved(&saved.jump_pins),
             jump_list_at: None,
             apps_watch: crate::appindex::AppIndexWatch::new(scan_owed),
             config_watch: Default::default(),
@@ -912,7 +923,7 @@ impl State {
             water: crate::waterview::WaterCtx::new(),
             reblur: None,
             owed_reblur: None,
-            wm: crate::placement::Wm::new(session),
+            wm: crate::placement::Wm::new(kept, file_dialog),
             tabs: Default::default(),
             dialogs: Default::default(),
             caret: Default::default(),
@@ -979,7 +990,9 @@ impl State {
             notify: Default::default(),
             tooltip: Default::default(),
             access: crate::access::Access::new(&handle),
-            session: crate::session::Session::from_persisted(&persisted),
+            session: crate::session::Session::from_persisted(&saved),
+            persisted,
+            start_owed: owed,
             ending: None,
             helpers: Default::default(),
             powering: Default::default(),
@@ -987,7 +1000,7 @@ impl State {
             offline: Default::default(),
             session_fade: crate::sessionfade::SessionFade::new(config.effects.session_fade_ms().0),
             calendar: Default::default(),
-            widgets: Default::default(),
+            widgets: crate::deskwidgets::DeskWidgets::new(widgets),
             displays_view: Default::default(),
             config,
             config_path,

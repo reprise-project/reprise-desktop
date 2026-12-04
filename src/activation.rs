@@ -403,7 +403,9 @@ impl State {
         }
         self.close_dialog_at(i);
         crate::dialog::remember(&mut self.dialogs.run_history, cmd);
-        crate::state::save_dialogs(&self.dialogs.run_history);
+        if let Some(read) = self.state_read() {
+            crate::state::save_dialogs(read, &self.dialogs.run_history);
+        }
         match line {
             RunLine::Folder(dir) => {
                 self.spawn_argv_activated(&reprisefs::apps::open_folder_argv(&dir))
