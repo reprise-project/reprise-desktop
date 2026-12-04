@@ -480,13 +480,23 @@ impl Place {
 
     /// [`Place::crumb_chain_in`] against explicit folders.
     pub fn crumb_chain_with(&self, mounts: &[PathBuf], at: &Specials) -> Vec<Place> {
+        self.chain_by(|c| c.crumb_parent_with(mounts, at))
+    }
+
+    /// Where Up and Backspace go: the crumb before `self` ([`Place::crumb_chain_in`]).
+    pub fn up_in(&self, mounts: &[PathBuf]) -> Option<Place> {
+        with_specials(|at| self.crumb_parent_with(mounts, at))
+            .unwrap_or_else(|| self.parent_in(mounts))
+    }
+
+    fn crumb_parent_with(&self, mounts: &[PathBuf], at: &Specials) -> Option<Place> {
         let up = |p: &Path| p.parent().map(|q| Place::from_path_in(q, at));
-        let holder = at.documents.filter(|d| *d != at.home).and_then(up);
-        self.chain_by(|c| match c {
-            Place::Documents if holder.is_some() => holder.clone(),
+        match self {
+            Place::Documents => (at.documents.filter(|d| *d != at.home).and_then(up))
+                .or_else(|| self.parent_in(mounts)),
             Place::Folder(p) if !(p == Path::new("/") || mounts.contains(p)) => up(p),
-            _ => c.parent_in(mounts),
-        })
+            _ => self.parent_in(mounts),
+        }
     }
 
     /// [`Place::chain_in`] for the navigation pane, whose roots are Home, Computer, the Network
@@ -1318,6 +1328,44 @@ mod tests {
         for p in [Place::Documents, Place::Desktop] {
             assert_eq!(p.nav_chain_with(&mounts, &at), [Place::Home], "set to Home");
         }
+    }
+
+    #[test]
+    fn up_goes_to_the_crumb_before_the_place() {
+        let (h, docs, desk) = (home(), home().join("Documents"), home().join("Desktop"));
+        let at = Specials {
+            home: &h,
+            documents: Some(&docs),
+            desktop: Some(&desk),
+            trash: None,
+        };
+        let mounts = [PathBuf::from("/"), PathBuf::from("/mnt/usb")];
+        let folder = |p: &Path| Place::Folder(p.to_path_buf());
+        for place in [
+            Place::Documents,
+            folder(&docs.join("h7")),
+            folder(&docs.join("h7/sub")),
+            Place::Home,
+            Place::Computer,
+            folder(Path::new("/mnt/usb/photos")),
+        ] {
+            let crumbs = place.crumb_chain_with(&mounts, &at);
+            let before = crumbs.len().checked_sub(2).map(|i| crumbs[i].clone());
+            assert_eq!(place.crumb_parent_with(&mounts, &at), before, "{place:?}");
+        }
+        assert_eq!(
+            Place::Documents.crumb_parent_with(&mounts, &at),
+            Some(Place::Home)
+        );
+        let at = Specials {
+            documents: Some(&h),
+            ..at
+        };
+        assert_eq!(
+            Place::Documents.crumb_parent_with(&mounts, &at),
+            Some(Place::Desktop),
+            "Documents set to Home"
+        );
     }
 
     #[test]
