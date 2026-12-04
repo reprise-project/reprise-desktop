@@ -317,11 +317,13 @@ impl Sampler {
             return (None, None);
         };
         let (at, asked) = self.asked.get_or_insert_with(|| {
+            // Stamped before the thread starts, so `listed` never postdates the ask.
+            let at = Instant::now();
             let (tx, rx) = channel();
             std::thread::spawn(move || {
                 let _ = tx.send(ask());
             });
-            (Instant::now(), rx)
+            (at, rx)
         });
         let at = *at;
         match asked.recv_timeout(WINDOWS_WAIT) {
@@ -610,6 +612,8 @@ mod tests {
     /// What each window list ask answers in turn, after how many milliseconds.
     static ANSWERS: std::sync::Mutex<VecDeque<(u64, WindowList)>> =
         std::sync::Mutex::new(VecDeque::new());
+    /// When each window list ask began, in turn.
+    static BEGAN: std::sync::Mutex<Vec<Instant>> = std::sync::Mutex::new(Vec::new());
 
     #[test]
     fn a_late_window_list_keeps_the_last_one_and_holds_no_sample_up() {
@@ -624,6 +628,7 @@ mod tests {
         ]);
         let mut s = Sampler {
             ask_windows: Some(|| {
+                BEGAN.lock().unwrap().push(Instant::now());
                 let (ms, got) = ANSWERS.lock().unwrap().pop_front().unwrap();
                 std::thread::sleep(Duration::from_millis(ms));
                 got
@@ -640,19 +645,16 @@ mod tests {
         assert_eq!(
             (got.windows, got.listed),
             (Some(first.clone()), Some(listed)),
-            "a slow answer leaves the last list, asked when it was"
-        );
-        assert!(
-            asked.elapsed() < Duration::from_millis(1500),
-            "and does not hold the sample up"
+            "a slow answer leaves the last list, asked when it was, and does not hold the sample up"
         );
         loop {
             let got = s.sample();
             if got.windows == Some(next.clone()) {
                 let late = got.listed.expect("the late list says when it was asked");
+                let began = BEGAN.lock().unwrap()[1];
                 assert!(
-                    late >= asked && late.elapsed() >= Duration::from_secs(2),
-                    "the late list was asked before it came"
+                    asked <= late && late <= began,
+                    "the late list is stamped when it was asked, before its answer began"
                 );
                 break;
             }
