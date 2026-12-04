@@ -3,7 +3,7 @@
 //!
 //! Each dialog is one tree in `layers.menu`: `content` (the client area, the only part the glass
 //! backdrop sees), the frame's `Backdrop`, then the buffer. A Welcome panel stands over a still of
-//! every output (`output_still`) that fades to grey.
+//! every output (`show_grey_still`) that fades to grey.
 
 mod browse;
 mod complete;

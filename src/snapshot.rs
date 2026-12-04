@@ -1,7 +1,11 @@
-use reprisescene::View;
-use smithay::backend::renderer::gles::GlesTexture;
+use reprisekit::colorfilter::Matrix;
+use reprisescene::{BufferId, View};
+use smithay::backend::renderer::element::texture::TextureRenderElement;
+use smithay::backend::renderer::element::{Id, Kind};
+use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
+use smithay::backend::renderer::{Renderer, Texture};
 use smithay::output::Output;
-use smithay::utils::Rectangle;
+use smithay::utils::{Rectangle, Transform};
 
 use crate::compositor::State;
 use crate::offscreen::{Target, physical_size};
@@ -65,6 +69,35 @@ impl State {
             .ok()
     }
 
+    /// Show `output` in grey on scene buffer `node`, rendered and greyed on the GPU.
+    pub fn show_grey_still(&mut self, output: &Output, node: BufferId) -> bool {
+        let area = self.layout_box(Some(output));
+        let scale = output.current_scale().fractional_scale();
+        let Some(still) = self.render_area(area, scale) else {
+            return false;
+        };
+        let State {
+            backend,
+            magnifier,
+            scene,
+            ..
+        } = self;
+        let Some(renderer) = backend.as_mut().map(|b| &mut b.renderer) else {
+            return false;
+        };
+        let Some(fx) = magnifier.color_fx(renderer) else {
+            return false;
+        };
+        match grey(renderer, &fx, still.texture()) {
+            Ok(t) => scene.buffer_set_texture(node, renderer, t),
+            Err(e) => {
+                log::warn!("snapshot: could not grey the still: {e}");
+                return false;
+            }
+        }
+        true
+    }
+
     pub fn render_region(
         &mut self,
         at: (i32, i32),
@@ -77,25 +110,89 @@ impl State {
     }
 }
 
-pub fn greyscale(c: &mut Canvas) {
-    for p in &mut c.pixels {
-        let (r, g, b) = ((*p >> 16) & 0xff, (*p >> 8) & 0xff, *p & 0xff);
-        let y = (r * 299 + g * 587 + b * 114) / 1000;
-        *p = 0xff00_0000 | (y << 16) | (y << 8) | y;
-    }
+/// Rec. 601 luma into every channel.
+const GREY: Matrix = Matrix {
+    rows: [[0.299, 0.587, 0.114, 0.0]; 3],
+    linear: false,
+};
+
+/// `still` drawn through [`GREY`] into a new texture of its size, on the GPU.
+fn grey(
+    renderer: &mut GlesRenderer,
+    fx: &reprisefx::ColorFx,
+    still: &GlesTexture,
+) -> Result<GlesTexture, String> {
+    let size = still.size();
+    let element = TextureRenderElement::from_static_texture(
+        Id::new(),
+        renderer.context_id(),
+        (0.0, 0.0),
+        still.clone(),
+        1,
+        Transform::Normal,
+        None,
+        None,
+        None,
+        None,
+        Kind::Unspecified,
+    );
+    let element = fx.element(element, still.clone(), &GREY);
+    let mut target = Target::new(renderer, (size.w, size.h).into(), 1.0)?;
+    target.render(renderer, &[element])?;
+    Ok(target.into_texture())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smithay::backend::renderer::element::solid::SolidColorRenderElement;
+    use smithay::backend::renderer::utils::CommitCounter;
 
     #[test]
-    fn greyscale_takes_the_luma_and_makes_pixels_opaque() {
-        let mut c = Canvas::new(2, 1);
-        c.pixels[0] = 0xff3a_6ea5;
-        c.pixels[1] = 0x00ff_0000;
-        greyscale(&mut c);
-        assert_eq!(c.pixels[0], 0xff64_6464, "luma 100");
-        assert_eq!(c.pixels[1], 0xff4c_4c4c);
+    fn grey_takes_the_luma_of_each_pixel() {
+        let mut r = match reprisefx::headless::renderer() {
+            Ok(r) => r,
+            Err(e) => return reprisekit::pins::skipped(&e),
+        };
+        let solid = |x: i32, colour: [f32; 4]| {
+            SolidColorRenderElement::new(
+                Id::new(),
+                Rectangle::new((x, 0).into(), (1, 1).into()),
+                CommitCounter::default(),
+                colour,
+                Kind::Unspecified,
+            )
+        };
+        let mut still = Target::new(&mut r, (2, 1).into(), 1.0).unwrap();
+        let blue = [
+            0x3a as f32 / 255.0,
+            0x6e as f32 / 255.0,
+            0xa5 as f32 / 255.0,
+            1.0,
+        ];
+        (still.render(&mut r, &[solid(0, blue), solid(1, [1.0, 0.0, 0.0, 1.0])])).unwrap();
+        let fx = reprisefx::ColorFx::new(&mut r).unwrap();
+        let grey = grey(&mut r, &fx, still.texture()).unwrap();
+        let mut back = Target::new(&mut r, (2, 1).into(), 1.0).unwrap();
+        let element = TextureRenderElement::from_static_texture(
+            Id::new(),
+            r.context_id(),
+            (0.0, 0.0),
+            grey,
+            1,
+            Transform::Normal,
+            None,
+            None,
+            None,
+            None,
+            Kind::Unspecified,
+        );
+        back.render(&mut r, &[element]).unwrap();
+        let px = back.read(&mut r).unwrap().pixels;
+        for (got, want) in px.into_iter().zip([0xff64_6464u32, 0xff4c_4c4c]) {
+            let ch = |v: u32, s: u32| ((v >> s) & 0xff) as i32;
+            let off = [24, 16, 8, 0].map(|s| (ch(got, s) - ch(want, s)).abs());
+            assert!(off.iter().all(|&o| o <= 1), "{got:08x} is {want:08x}");
+        }
     }
 }

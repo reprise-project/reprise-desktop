@@ -279,7 +279,7 @@ fn track(
 #[derive(Default)]
 pub struct Magnifier {
     outputs: Vec<OutputZoom>,
-    /// The colour map program, compiled on the first filtered frame; Some(None) if it failed.
+    /// The colour map program (also greys a Welcome panel's stills), compiled on first use; Some(None) if it failed.
     color: Option<Option<reprisefx::ColorFx>>,
     /// The filter `color-filter` turns back on.
     last_filter: Option<Filter>,
@@ -333,7 +333,7 @@ impl Magnifier {
         self.outputs.retain(|z| outputs.contains(&z.output));
     }
 
-    fn color_fx(&mut self, renderer: &mut GlesRenderer) -> Option<reprisefx::ColorFx> {
+    pub(crate) fn color_fx(&mut self, renderer: &mut GlesRenderer) -> Option<reprisefx::ColorFx> {
         self.color
             .get_or_insert_with(|| {
                 let fx = reprisefx::ColorFx::new(renderer)

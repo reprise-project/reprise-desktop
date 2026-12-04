@@ -208,7 +208,7 @@ impl State {
         self.redraw_dialogs();
         self.sync_dialog_tasks(false);
         if welcome {
-            self.grey_the_screens_under(id, State::output_still);
+            self.grey_the_screens_under(id, State::show_grey_still);
         }
         self.flip_hide_dialog(tree);
         self.flip_join();
@@ -235,12 +235,13 @@ impl State {
     }
 
     /// Freeze every output behind Welcome panel `id` and fade each to grey, as the panel's choice
-    /// ends the whole session. `still` pictures an output; it runs once the panel has the
-    /// keyboard, so windows and task buttons show inactive, with the panel's tree off.
+    /// ends the whole session. `still` shows an output in grey on a new buffer, false for none; it
+    /// runs once the panel has the keyboard, so windows and task buttons show inactive, with the
+    /// panel's tree off.
     pub(super) fn grey_the_screens_under(
         &mut self,
         id: u64,
-        mut still: impl FnMut(&mut State, &Output) -> Option<Canvas>,
+        mut still: impl FnMut(&mut State, &Output, reprisescene::BufferId) -> bool,
     ) {
         let Some(v) = self.dialogs.views.iter().find(|v| v.id == id) else {
             return;
@@ -248,26 +249,25 @@ impl State {
         let (tree, x, y) = (v.tree, v.x, v.y);
         let outputs = self.scene.outputs().to_vec();
         self.scene.set_enabled(tree, false);
-        let stills: Vec<(Output, Canvas)> = self.without_debug_panels(false, |s| {
-            (outputs.into_iter())
-                .filter_map(|o| Some((o.clone(), still(s, &o)?)))
+        let nodes: Vec<_> = self.without_debug_panels(false, |s| {
+            (outputs.iter())
+                .filter_map(|o| {
+                    let node = s.scene.buffer_create(tree);
+                    if !still(s, o, node) {
+                        s.scene.destroy(node);
+                        return None;
+                    }
+                    let b = s.layout_box(Some(o));
+                    s.scene.lower_to_bottom(node);
+                    crate::glass::leave_out(&mut s.scene, node);
+                    s.scene.set_position(node, b.x - x, b.y - y);
+                    s.scene
+                        .buffer_set_dest_size(node, Some((b.width, b.height).into()));
+                    Some(node)
+                })
                 .collect()
         });
         self.scene.set_enabled(tree, true);
-        let mut nodes = Vec::new();
-        for (out, mut c) in stills {
-            crate::snapshot::greyscale(&mut c);
-            let b = self.layout_box(Some(&out));
-            let node = self.scene.buffer_create(tree);
-            self.scene.lower_to_bottom(node);
-            crate::glass::leave_out(&mut self.scene, node);
-            self.scene.set_position(node, b.x - x, b.y - y);
-            self.scene
-                .buffer_set_canvas(node, &c.pixels, c.width as i32, c.height as i32);
-            self.scene
-                .buffer_set_dest_size(node, Some((b.width, b.height).into()));
-            nodes.push(node);
-        }
         self.fade_in_stills(id, nodes);
     }
 
