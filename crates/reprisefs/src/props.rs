@@ -1142,7 +1142,8 @@ pub fn mimeapps_paths() -> Vec<PathBuf> {
 }
 
 /// The text of each of `paths` that `read` reads, or None when one fails as a broken network mount
-/// does (`ENOTCONN`, `EIO`, `ESTALE`, `ETIMEDOUT`). Any other error counts as no list there.
+/// does (`ENOTCONN`, `EIO`, `ESTALE`, `ETIMEDOUT`, and CIFS's `EHOSTDOWN` and `ECONNABORTED`). Any
+/// other error counts as no list there.
 fn lists_unless_broken(
     paths: &[PathBuf],
     read: impl Fn(&Path) -> std::io::Result<String>,
@@ -1154,7 +1155,14 @@ fn lists_unless_broken(
             Err(e)
                 if matches!(
                     e.raw_os_error(),
-                    Some(libc::ENOTCONN | libc::EIO | libc::ESTALE | libc::ETIMEDOUT)
+                    Some(
+                        libc::ENOTCONN
+                            | libc::EIO
+                            | libc::ESTALE
+                            | libc::ETIMEDOUT
+                            | libc::EHOSTDOWN
+                            | libc::ECONNABORTED
+                    )
                 ) =>
             {
                 log::warn!("mime-apps list {}: {e}", p.display());
