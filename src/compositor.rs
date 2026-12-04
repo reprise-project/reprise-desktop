@@ -671,14 +671,24 @@ impl State {
             Vec::new()
         };
         let icons = IconCache::new(IconTheme::load(&config.icons.theme, &roots));
-        let ((app_index, app_files), search_providers) = if session {
-            let apps = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
-            let dirs = reprisefs::searchproviders::default_dirs();
-            (apps, reprisefs::searchproviders::scan(&dirs))
-        } else {
-            Default::default()
-        };
-        let app_uninstall = crate::startmenu::uninstall_offers(&app_files);
+        // Home may not answer: past the wait no programs are indexed until the app index watch
+        // rescans.
+        let scanned = session.then(|| {
+            let scans = reprisexdg::worker::Worker::new("app index");
+            scans.ask(reprisexdg::worker::WAIT, || {
+                let apps = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
+                let dirs = reprisefs::searchproviders::default_dirs();
+                let providers = reprisefs::searchproviders::scan(&dirs);
+                let uninstall = crate::startmenu::uninstall_offers(&apps.1);
+                (apps, providers, uninstall)
+            })
+        });
+        let scan_owed = matches!(scanned, Some(None));
+        if scan_owed {
+            log::warn!("app index: home does not answer; no programs indexed yet");
+        }
+        let ((app_index, app_files), search_providers, app_uninstall) =
+            scanned.flatten().unwrap_or_default();
         log::info!(
             "icon theme {} ({} entries indexed)",
             config.icons.theme,
@@ -879,7 +889,7 @@ impl State {
             ),
             jump_pins: crate::jumppins::JumpPins::from_saved(&persisted.jump_pins),
             jump_list_at: None,
-            apps_watch: Default::default(),
+            apps_watch: crate::appindex::AppIndexWatch::new(scan_owed),
             config_watch: Default::default(),
             config_notice: None,
             config_file: toml::Table::new(),

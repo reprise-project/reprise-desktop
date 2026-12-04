@@ -928,6 +928,8 @@ pub struct Session {
     pub restore_marked: bool,
     /// `restore` ran, so the save timer may take the list.
     pub started: bool,
+    /// What autostart started, while `restore` waits for the app index's first scan.
+    pub held: Option<Vec<Entry>>,
     /// The save `settle` armed.
     pub save_timer: Option<RegistrationToken>,
     /// Something the list is taken from changed since the last save.
@@ -1065,7 +1067,8 @@ pub fn save(state: &mut State) {
 
 /// Keep the session for the next login: the open windows' places and apps,
 /// on disk before anything can stop the compositor. Once kept, the loop's
-/// stop keeps nothing more.
+/// stop keeps nothing more. A restore still waiting for the app index keeps
+/// the saved list.
 pub fn end(state: &mut State) {
     if state.session.kept {
         return;
@@ -1075,7 +1078,9 @@ pub fn end(state: &mut State) {
         crate::state::save_session_restoring(false);
     }
     state.remember_open_windows();
-    save(state);
+    if state.session.held.is_none() {
+        save(state);
+    }
     crate::state::flush();
 }
 
@@ -1131,11 +1136,24 @@ pub fn restore_changed(state: &mut State) {
 }
 
 /// Start the apps the last session ended with, after autostart (which started `autostarted`),
-/// then keep the list fresh (`settle`).
+/// then keep the list fresh (`settle`). While the app index's first scan is owed, the restore
+/// waits for it ([`index_landed`]) and the saved list stays as it is.
 pub fn restore(state: &mut State, autostarted: &[Entry]) {
+    if !state.apps_watch.indexed() {
+        log::info!("session: the restore waits for the app index");
+        state.session.held = Some(autostarted.to_vec());
+        return;
+    }
     restore_now(state, autostarted);
     state.session.started = true;
     state.session.owe();
+}
+
+/// The app index's first scan landed: run a restore that waited for it.
+pub fn index_landed(state: &mut State) {
+    if let Some(autostarted) = state.session.held.take() {
+        restore(state, &autostarted);
+    }
 }
 
 fn restore_now(state: &mut State, autostarted: &[Entry]) {
@@ -2450,6 +2468,35 @@ mod tests {
         let passes = h.state.session.passes;
         h.run_for(200);
         assert_eq!(h.state.session.passes, passes, "idle again after the save");
+    }
+
+    #[test]
+    fn a_restore_before_the_owed_app_index_waits_for_it_and_keeps_the_saved_list() {
+        let mut h = crate::harness::Harness::new();
+        h.state.apps_watch = crate::appindex::AppIndexWatch::new(true);
+        h.state.session.apps = vec![saved("foot", "foot.desktop", 0)];
+        crate::spawn::record();
+        restore(&mut h.state, &[]);
+        assert!(crate::spawn::recorded().is_empty(), "nothing starts yet");
+        assert!(!h.state.session.started, "the save timer takes nothing");
+        end(&mut h.state);
+        assert_eq!(h.state.session.apps.len(), 1, "a log off keeps the list");
+        crate::appindex::indexed(&mut h.state, vec![app("foot", "foot", None)]);
+        assert_eq!(crate::spawn::recorded().len(), 1, "foot starts");
+        assert!(h.state.session.started);
+    }
+
+    #[test]
+    fn a_restore_after_the_owed_app_index_landed_runs_at_once() {
+        let mut h = crate::harness::Harness::new();
+        h.state.apps_watch = crate::appindex::AppIndexWatch::new(true);
+        h.state.session.apps = vec![saved("foot", "foot.desktop", 0)];
+        crate::spawn::record();
+        crate::appindex::indexed(&mut h.state, vec![app("foot", "foot", None)]);
+        assert!(crate::spawn::recorded().is_empty());
+        restore(&mut h.state, &[]);
+        assert_eq!(crate::spawn::recorded().len(), 1, "foot starts");
+        assert!(h.state.session.started);
     }
 
     #[test]
