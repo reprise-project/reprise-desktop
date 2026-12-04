@@ -370,6 +370,7 @@ impl State {
                 }),
             handed,
             note: self.win(w).is_some_and(crate::window::Window::is_note),
+            parented: self.win(w).is_some_and(|x| x.parent_handle().is_some()),
         };
         let takes = mapfocus::takes_focus(&new, holder)
             || holder
@@ -884,6 +885,70 @@ mod tests {
             Some(second.id),
             "the keyboard goes back to it"
         );
+    }
+
+    #[test]
+    fn a_note_read_late_maps_behind_the_note_being_typed_and_its_plus_takes_the_keyboard() {
+        use crate::mapfocus::NOTE_APP_ID;
+        const NOTES: i32 = i32::MAX - 704;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut notes = h.connect_as(NOTES);
+        let typing = h.map_toplevel(&mut notes, NOTE_APP_ID, 200, 180);
+        h.state.focus_window(typing.id);
+        h.roundtrip(&mut notes);
+        let w = h.state.win(typing.id).expect("the note");
+        let (x, y) = (w.x + w.geom.client.x + 10, w.y + w.geom.client.y + 10);
+        h.click(f64::from(x), f64::from(y));
+        h.roundtrip(&mut notes);
+        let click = notes.side.button_serial;
+
+        let late = h.map_toplevel(&mut notes, NOTE_APP_ID, 200, 180);
+        assert_eq!(
+            h.state.focused,
+            Some(typing.id),
+            "the note being typed keeps it"
+        );
+        assert!(
+            h.state.win(late.id).is_some_and(|x| !x.minimized),
+            "the late note shows"
+        );
+        let order = h.state.scene.children(h.state.layers.windows);
+        let at = |id| {
+            let tree = h.state.win(id).map(|w| w.tree.node());
+            order.iter().position(|&t| Some(t) == tree)
+        };
+        assert!(at(late.id) < at(typing.id), "behind the note being typed");
+
+        let raised = h.map_toplevel(&mut notes, NOTE_APP_ID, 200, 180);
+        assert_eq!(h.state.focused, Some(typing.id), "behind until its token");
+        notes.token_on(click, typing);
+        h.roundtrip(&mut notes);
+        let token = notes.side.tokens.last().expect("a token").clone();
+        notes.activate(&token, raised);
+        h.roundtrip(&mut notes);
+        assert_eq!(
+            h.state.focused,
+            Some(raised.id),
+            "a + whose token comes after its map"
+        );
+
+        let plus = h.map_toplevel_after(&mut notes, NOTE_APP_ID, 200, 180, |h, c, t| {
+            c.token_on(click, typing);
+            h.roundtrip(c);
+            let token = c.side.tokens.last().expect("a token").clone();
+            c.activate(&token, t);
+            h.roundtrip(c);
+        });
+        assert_eq!(h.state.focused, Some(plus.id), "its + takes the keyboard");
+        let confirm = h.map_dialog(
+            &mut notes,
+            NOTE_APP_ID,
+            Some(plus),
+            crate::window::FIXED_DIALOG_TAG,
+            (120, 80),
+        );
+        assert_eq!(h.state.focused, Some(confirm.id), "a box over the note");
     }
 
     #[test]

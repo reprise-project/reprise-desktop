@@ -1,4 +1,4 @@
-//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's, and the key box of a network the user is joining, included), is the prompter's first window while reprise-netagent's grant is armed (5 s at most, ended with its prompt), whichever program asked the prompter for it, and the network program or its agent holds the keyboard ([`KeyringGrant::map`]), or nothing has focus. A sticky note is the exception: it takes the keyboard only with a token or from the focused program, so one restored at login never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
+//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's, and the key box of a network the user is joining, included), is the prompter's first window while reprise-netagent's grant is armed (5 s at most, ended with its prompt), whichever program asked the prompter for it, and the network program or its agent holds the keyboard ([`KeyringGrant::map`]), or nothing has focus. A sticky note is the exception: it takes the keyboard only with a token, so one restored at login or read late never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
 
 use crate::mutex::lock;
 use crate::window::WindowId;
@@ -114,6 +114,8 @@ pub struct Arrival<'a> {
     pub handed: bool,
     /// A sticky note ([`NOTE_APP_ID`]): a launch alone does not focus it.
     pub note: bool,
+    /// It has a parent toplevel: a box of its program's.
+    pub parented: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -132,8 +134,9 @@ pub struct Holder {
 /// descends from it or sits in the session it leads (a dialog, a second
 /// window, a program it started). A
 /// window the focused one owns takes it too, whichever program draws it. A sticky note takes it
-/// only by the user's act: a token, or a start from the focused program (its own note's +); an
-/// autostart restoring it, or nothing having focus, leaves the keyboard alone.
+/// only by the user's act: a token (its own note's + asks one on the click); a note its program
+/// shows unasked (an autostart restoring it, kept notes read late) maps behind. A box of a note
+/// takes it from the focused program.
 pub fn takes_focus(new: &Arrival, focused: Option<Holder>) -> bool {
     let by_hand = new.activated || new.handed;
     let Some(f) = focused else {
@@ -141,8 +144,8 @@ pub fn takes_focus(new: &Arrival, focused: Option<Holder>) -> bool {
     };
     let same_client = new.client.is_some() && new.client == f.client;
     let descends = holds_focus(new.lineage, new.session, Some(f));
-    let from_focused = same_client || descends || f.owns;
-    by_hand || from_focused || !new.note && (new.launched || new.prompt)
+    let from_program = (same_client || descends) && (!new.note || new.parented);
+    by_hand || from_program || f.owns || !new.note && (new.launched || new.prompt)
 }
 
 /// Whether the process `lineage` and `session` describe is the program `focused` holds the
@@ -891,7 +894,7 @@ mod tests {
     }
 
     #[test]
-    fn a_note_takes_focus_only_with_a_token_or_from_its_focused_program() {
+    fn a_note_takes_focus_only_with_a_token_and_its_box_from_its_focused_program() {
         let note = |n: Arrival<'static>| Arrival {
             client: Some(OTHER),
             lineage: STRANGER,
@@ -916,10 +919,22 @@ mod tests {
             client: Some(OTHER),
             ..Holder::default()
         });
-        let plus = note(Arrival::default());
-        assert!(takes_focus(&plus, notes_focused), "its focused note's +");
         assert!(
-            !takes_focus(&plus, editor_focused()),
+            takes_focus(&activated, notes_focused),
+            "its focused note's +"
+        );
+        let late = note(Arrival::default());
+        assert!(
+            !takes_focus(&late, notes_focused),
+            "a kept note read late, behind the note being typed"
+        );
+        let confirm = note(Arrival {
+            parented: true,
+            ..Arrival::default()
+        });
+        assert!(takes_focus(&confirm, notes_focused), "a box of its program");
+        assert!(
+            !takes_focus(&confirm, editor_focused()),
             "behind another program"
         );
     }

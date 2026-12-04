@@ -121,6 +121,9 @@ struct Notes {
     /// The last save failed: a note's error box shows once until a save goes through.
     failing: bool,
     requests: Option<instance::Requests>,
+    /// The colours of notes the user made whose token has not come: each shows on its
+    /// `Event::Handoff`.
+    asked: std::collections::VecDeque<Colour>,
     /// Started by autostart: with no notes kept, end at once.
     restoring: bool,
     /// The theme and font message boxes size their windows with, as of the last event.
@@ -182,6 +185,7 @@ impl Notes {
             menu_win: MAIN,
             failing: false,
             requests: None,
+            asked: Default::default(),
             restoring,
             forms: Theme::default(),
             dialog_text: Rc::new(TextRenderer::load(&Default::default())),
@@ -311,6 +315,28 @@ impl Notes {
 
     fn note_mut(&mut self, win: WinId) -> Option<&mut Note> {
         self.notes.iter_mut().find(|n| n.win == win)
+    }
+
+    /// [`Notes::new_note`] at the user's act (its +, Ctrl+N or New): asks for a token on that
+    /// input first, as a note maps with the keyboard only with one ([`Notes::handed`]).
+    fn new_note_raised(&mut self, colour: Colour) -> Reply {
+        self.asked.push_back(colour);
+        Reply {
+            handoffs: 1,
+            ..Reply::none()
+        }
+    }
+
+    /// The token for the oldest note asked for came: the note shows with it.
+    fn handed(&mut self, handoff: instance::Handoff) -> Reply {
+        let Some(colour) = self.asked.pop_front() else {
+            return Reply::none();
+        };
+        let win = self.new_note(colour);
+        Reply {
+            activate: Some((win, handoff)),
+            ..Reply::redraw_all()
+        }
     }
 
     /// A new empty note in `colour`, written at once so it is kept even if nothing is typed.
@@ -700,6 +726,7 @@ impl App for Notes {
                     ..asked.and(late)
                 }
             }
+            (_, Event::Handoff(handoff)) => self.handed(handoff),
             (w, ev) if self.asking(w).is_some() => self.ask_event(w, ev),
             (MAIN, Event::CloseRequest) => Reply::redraw(),
             (_, Event::CloseRequest) => {

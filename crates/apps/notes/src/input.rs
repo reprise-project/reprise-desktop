@@ -93,8 +93,7 @@ impl Notes {
         }
         if k.mods.ctrl && !k.mods.alt && matches!(k.sym, 0x6e | 0x4e) {
             let colour = self.note(win).map_or(Colour::default(), |n| n.colour);
-            self.new_note(colour);
-            return Reply::redraw_all();
+            return self.new_note_raised(colour);
         }
         let Some(n) = self.note(win) else {
             return Reply::none();
@@ -178,8 +177,7 @@ impl Notes {
             editmenu::Step::Run(cmd) => self.edit_command(win, cmd, ctx),
             editmenu::Step::Extra(MENU_NEW) => {
                 let colour = self.note(win).map_or(Colour::default(), |n| n.colour);
-                self.new_note(colour);
-                Reply::redraw_all()
+                self.new_note_raised(colour)
             }
             editmenu::Step::Extra(MENU_DELETE) => self.ask_delete(win),
             editmenu::Step::Extra(i) => match Colour::ALL.get(i) {
@@ -293,8 +291,7 @@ impl Notes {
                 match clicked {
                     Some(Part::New) => {
                         let colour = n.colour;
-                        self.new_note(colour);
-                        Reply::redraw_all()
+                        self.new_note_raised(colour)
                     }
                     Some(Part::Delete) => self.ask_delete(win),
                     None => Reply::redraw(),
