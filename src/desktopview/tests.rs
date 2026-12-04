@@ -4413,3 +4413,32 @@ fn a_lone_picture_sets_the_background_and_edits_in_paint() {
         "{config}"
     );
 }
+
+/// The desktop sets up, and the type tree loads, with the user's config folder and type database
+/// on mounts that stopped answering.
+#[test]
+fn the_desktop_and_the_type_tree_never_wait_on_a_stopped_home() {
+    if !crate::harness::in_child_with_mounts(
+        "desktopview::tests::the_desktop_and_the_type_tree_never_wait_on_a_stopped_home",
+    ) {
+        return;
+    }
+    let mut h = crate::harness::Harness::new();
+    crate::fsjobs::setup(&mut h.state);
+    let mime = reprisexdg::data_home().expect("a data home").join("mime");
+    let config = reprisexdg::config_home().expect("a config home");
+    std::fs::create_dir_all(&mime).expect("mkdir");
+    std::fs::create_dir_all(&config).expect("mkdir");
+    let stopped = [
+        crate::harness::StoppedMount::over(&mime),
+        crate::harness::StoppedMount::over(&config),
+    ];
+    super::setup(&mut h.state);
+    let tree = reprisefs::mimetree::MimeTree::shared();
+    assert!(
+        tree.is_a("text/x-csrc", "text/plain"),
+        "the implied rules hold"
+    );
+    h.dispatch();
+    drop(stopped);
+}
