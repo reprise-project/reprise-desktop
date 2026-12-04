@@ -781,6 +781,28 @@ pub fn clear_app(state: &mut State, key: &str) {
     dismiss_cleared(state, ids);
 }
 
+/// Programs the app index named after their notifications came, as (key, name): the history, the
+/// held notices, the queue and the balloons take the name.
+pub fn rename(state: &mut State, names: &[(String, String)]) {
+    let v = &mut state.notify;
+    for (key, app) in names {
+        let notes = (v.log.entries.iter_mut().map(|e| &mut e.n)).chain(v.log.held.iter_mut());
+        for n in notes.filter(|n| n.key == *key) {
+            n.app = app.clone();
+        }
+        for b in v.stack.iter_mut().chain(v.leaving.iter_mut()) {
+            if b.item.rename(key, app) {
+                b.painted = None;
+            }
+        }
+        for item in &mut v.queue {
+            item.rename(key, app);
+        }
+    }
+    paint(state);
+    changed(state);
+}
+
 /// `ids` just left the history: their balloons go and those still open are dismissed.
 fn dismiss_cleared(state: &mut State, ids: Vec<u32>) {
     for id in ids {

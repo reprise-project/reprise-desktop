@@ -10,7 +10,7 @@ use reprisebus::peer::{AppIdentity, Identities};
 use reprisefs::apps::AppEntry;
 use reprisefs::names::shown_line;
 use reprisekit::icon::IconSource;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::fd::RawFd;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -80,9 +80,10 @@ impl Senders {
 }
 
 /// The programs that sent notifications this session as (key, name), in the order they first
-/// came; Settings lists them beside `[notifications] no_balloons` and `no_sounds`.
+/// came; Settings lists them beside `[notifications] no_balloons` and `no_sounds`. Then the keys
+/// whose `desktop-entry` hint came before the first app index, for [`Programs::named`].
 #[derive(Default)]
-pub(super) struct Programs(pub(super) Vec<(String, String)>);
+pub(super) struct Programs(pub(super) Vec<(String, String)>, HashSet<String>);
 
 impl Programs {
     const MAX: usize = 200;
@@ -97,6 +98,27 @@ impl Programs {
             None if !full => self.0.push((key.to_string(), name.to_string())),
             None => {}
         }
+    }
+
+    /// `key`, a `desktop-entry` hint, came while the app index was still empty.
+    pub(super) fn owe(&mut self, key: &str) {
+        if self.0.iter().any(|(k, _)| k == key) {
+            self.1.insert(key.to_string());
+        }
+    }
+
+    /// The owed keys `apps` names, as (key, name), each renamed here; none is owed after.
+    pub(super) fn named(&mut self, apps: &[AppEntry]) -> Vec<(String, String)> {
+        let mut named = Vec::new();
+        for key in std::mem::take(&mut self.1) {
+            let Some(entry) = desktop_entry(apps, &key) else {
+                continue;
+            };
+            let name = shown_line(&entry.name, APP_CHARS);
+            self.saw(&key, &name);
+            named.push((key, name));
+        }
+        named
     }
 }
 
@@ -178,8 +200,6 @@ impl Notifications {
             notify::program_key(hints.desktop_entry.as_deref(), &app_name),
             notify::KEY_CHARS,
         );
-        let app = shown_line(&entry.map_or(app_name, |e| e.name), APP_CHARS);
-        lock(&self.programs).saw(&key, &app);
         let actions = notify::actions(&actions.0);
         let action_icons = if hints.action_icons {
             action_icons(&self.icons, &actions)
@@ -201,6 +221,17 @@ impl Notifications {
                     ),
                 })
             });
+        // Held until the notice is sent, so a first index landing meanwhile renames it after.
+        let mut programs = lock(&self.programs);
+        let hinted = hints.desktop_entry.as_deref() == Some(key.as_str());
+        let index =
+            (entry.is_none() && apps.is_empty() && hinted).then(|| lock(&self.apps).clone());
+        let entry = entry.or_else(|| desktop_entry(index.as_deref()?, &key));
+        let app = shown_line(&entry.map_or(app_name, |e| e.name), APP_CHARS);
+        programs.saw(&key, &app);
+        if index.is_some_and(|apps| apps.is_empty()) {
+            programs.owe(&key);
+        }
         emit(
             &self.events,
             self.eventfd,
@@ -226,6 +257,7 @@ impl Notifications {
                 sound,
             }),
         );
+        drop(programs);
         id
     }
 

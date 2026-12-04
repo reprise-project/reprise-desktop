@@ -2483,3 +2483,24 @@ fn an_own_notice_of_a_replacing_kind_takes_the_last_ones_entry() {
         .count();
     assert_eq!(own, 2, "the config error once and the screenshot");
 }
+
+#[test]
+fn a_program_named_late_is_renamed_in_the_history_and_its_balloon() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    show(&mut h.state, note(1, "reprise-updates"));
+    show(&mut h.state, note(2, "Mail"));
+    let names = [("reprise-updates".into(), "Software Updates".into())];
+    rename(&mut h.state, &names);
+    let apps: Vec<&str> = (h.state.notify.log.entries.iter())
+        .map(|e| e.n.app.as_str())
+        .collect();
+    assert!(apps.contains(&"Software Updates") && apps.contains(&"Mail"));
+    assert!(!apps.contains(&"reprise-updates"));
+    let shown = h.state.notify.stack.iter().filter_map(|b| b.item.note());
+    let shown: Vec<&str> = shown.map(|n| n.app.as_str()).collect();
+    assert!(
+        shown.contains(&"Software Updates"),
+        "the balloon: {shown:?}"
+    );
+}

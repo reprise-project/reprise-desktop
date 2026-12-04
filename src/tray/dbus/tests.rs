@@ -730,6 +730,7 @@ fn test_loop(conn: Connection, events: Sender<TrayEvent>, eventfd: RawFd) -> Loo
         icons: Arc::new(Mutex::new(IconCache::new(IconTheme::load("hicolor", &[])))),
         sizes: Arc::new(Mutex::new(vec![16])),
         senders: Arc::default(),
+        programs: Arc::default(),
         responding: Arc::default(),
         identities: Arc::default(),
         apps: Arc::new(Mutex::new(Arc::from([]))),
@@ -1272,6 +1273,49 @@ fn the_session_programs_keep_first_order_and_take_the_latest_name() {
             ("org.example.Mail".to_string(), "Mail 2".to_string()),
             ("chat".to_string(), "Chat".to_string()),
         ]
+    );
+}
+
+#[test]
+fn a_notification_hint_that_came_before_the_first_app_index_is_named_with_it() {
+    let entry = reprisefs::apps::AppEntry {
+        plain_name: None,
+        name: "Software Updates".into(),
+        exec_line: "reprise-updates".into(),
+        terminal: false,
+        id: "reprise-updates.desktop".parse().unwrap(),
+        icon: None,
+        startup_wm_class: None,
+        categories: Vec::new(),
+        mime_types: Vec::new(),
+        shown: true,
+        path: None,
+        actions: Vec::new(),
+    };
+    let apps: Arc<[reprisefs::apps::AppEntry]> = Arc::new([entry]);
+    let (tx, events) = std::sync::mpsc::channel();
+    let named = zbus::block_on(async {
+        let (ours, _theirs) = peers(Duration::from_secs(10)).await;
+        let mut lp = test_loop(ours, tx, -1);
+        {
+            let mut programs = lock(&lp.programs);
+            programs.saw("reprise-updates", "reprise-updates");
+            programs.owe("reprise-updates");
+            programs.saw("chat", "chat");
+        }
+        lp.take_apps(apps.clone());
+        lp.take_apps(apps.clone());
+        lock(&lp.programs).0.clone()
+    });
+    let renamed = (
+        "reprise-updates".to_string(),
+        "Software Updates".to_string(),
+    );
+    assert_eq!(named, [renamed.clone(), ("chat".into(), "chat".into())]);
+    let sent: Vec<_> = events.try_iter().collect();
+    assert!(
+        matches!(&sent[..], [TrayEvent::NotifyNames(n)] if *n == [renamed]),
+        "one rename, for the first index: {sent:?}"
     );
 }
 
