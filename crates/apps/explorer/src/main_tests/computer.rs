@@ -966,9 +966,32 @@ fn a_phone_plugged_and_unplugged_while_a_folder_shows_comes_and_goes_under_compu
 
     for (plugged, devices) in [(true, vec![test_phone()]), (false, Vec::new())] {
         tx.send(devices).unwrap();
-        let _ = ex.poll_portable(&mut ctx).expect("a change");
+        let reply = ex.poll_portable(&mut ctx).expect("a change");
+        assert!(reply.redraw, "the tree is drawn again");
         wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
         assert_eq!(computer_nodes(&ex).contains(&node), plugged);
+    }
+    assert_eq!(
+        ex.place,
+        Place::Folder(dir.path().to_path_buf()),
+        "the view stays"
+    );
+}
+
+#[test]
+fn a_drive_plugged_and_pulled_while_a_folder_shows_redraws_computers_tree_node() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let sr0 = Place::Folder(PathBuf::from("/dev/sr0"));
+    assert!(!computer_nodes(&ex).contains(&sr0));
+
+    let pulled = reprisefs::udisks::Snapshot::default();
+    for (plugged, snap) in [(true, unmounted_cd()), (false, pulled)] {
+        let reply = ex.volumes_changed(snap, &mut ctx);
+        assert!(reply.redraw, "the tree is drawn again");
+        wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
+        assert_eq!(computer_nodes(&ex).contains(&sr0), plugged);
     }
     assert_eq!(
         ex.place,
