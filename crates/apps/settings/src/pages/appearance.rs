@@ -126,7 +126,7 @@ pub fn fonts_and_icons(
         254,
         a.combo(Area::MIN.gw() - 60),
         &names,
-        icon_themes.len().clamp(1, 8),
+        8,
     );
     if let Control::Combo(c) = &mut icon_combo.control {
         for (row, theme) in c.items.iter_mut().zip(icon_themes) {
@@ -191,14 +191,7 @@ pub fn fonts_and_icons(
         84,
         &tr!("pages-appearance-gtk-theme"),
     ));
-    items.push(combo(
-        "gtk_theme",
-        GX + 88,
-        362,
-        cw,
-        &gtk,
-        gtk.len().clamp(1, 8),
-    ));
+    items.push(combo("gtk_theme", GX + 88, 362, cw, &gtk, 8));
     items.push(Item::label_at(
         "qt_label",
         GX,
