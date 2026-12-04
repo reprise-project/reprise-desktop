@@ -63,11 +63,12 @@ fn on_path(program: &str) -> bool {
 pub fn start(state: &mut State, session_begun: std::thread::JoinHandle<()>, after_crash: bool) {
     let desktops = reprisefs::autostart::desktop_names(Some(&state.env.desktop));
     let terminal = state.config.terminal.clone();
-    let env = state.env.clone();
+    let mut env = state.env.clone();
     state.helpers.starting = Some(Vec::new());
     state.spawn_job(move || {
         let _ = session_begun.join();
         let run = find(&desktops);
+        crate::proxywatch::read_owed(&mut env);
         let session = reprisefs::scope::launch_session();
         let session = session.as_deref();
         let mut started = Vec::new();

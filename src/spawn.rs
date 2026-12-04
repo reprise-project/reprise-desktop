@@ -174,6 +174,8 @@ pub struct SessionEnv {
     /// The proxy variables an earlier read of the file set and the last one did not: taken out
     /// of every child, as Settings took them out of the user manager.
     pub proxy_gone: Vec<String>,
+    /// The start's read of the proxy file went past its wait, and no read has landed since.
+    pub proxy_owed: bool,
 }
 
 /// How programs reach the X11 display: `DISPLAY` and the `XAUTHORITY` file with its cookie.
@@ -193,7 +195,7 @@ const FORWARDED: [&str; 4] = [
 ];
 
 impl SessionEnv {
-    /// Read at startup, before any worker thread exists.
+    /// Read at startup; the proxy file only within its wait ([`crate::proxywatch::at_start`]).
     pub fn new(
         wayland_display: String,
         colors: &reprisekit::theme::ColorScheme,
@@ -210,6 +212,7 @@ impl SessionEnv {
     ) -> SessionEnv {
         let get = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         let parent = parent_session(get);
+        let proxy = crate::proxywatch::at_start();
         SessionEnv {
             locale: match parent.is_empty() {
                 true => session_locale(get),
@@ -247,13 +250,15 @@ impl SessionEnv {
             refuses_programs: false,
             session_id: reprisefs::scope::launch_session(),
             defers_user_units: false,
-            proxy: reprisefs::proxy::read(&reprisefs::proxy::path()),
+            proxy_owed: proxy.is_none(),
+            proxy: proxy.unwrap_or_default(),
             proxy_gone: Vec::new(),
         }
     }
 
     /// Take the proxy file's variables as read now. Returns whether they changed.
     pub fn set_proxy(&mut self, vars: Vec<(String, String)>) -> bool {
+        self.proxy_owed = false;
         if vars == self.proxy {
             return false;
         }
@@ -1665,6 +1670,7 @@ mod tests {
             defers_user_units: false,
             proxy: Vec::new(),
             proxy_gone: Vec::new(),
+            proxy_owed: false,
         }
     }
 
