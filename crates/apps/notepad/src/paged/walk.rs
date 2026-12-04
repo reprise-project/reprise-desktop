@@ -3,6 +3,7 @@
 //! the walk made, and a change to the file it saw, when it ends.
 
 use super::{Page, Paged};
+use crate::Stamp;
 use reprisekit::controls::multiedit::{self, FindOpts, MultiEdit, Pos};
 use std::io;
 use std::path::PathBuf;
@@ -29,7 +30,8 @@ pub(crate) enum Task {
         opts: FindOpts,
         shown: usize,
     },
-    /// Copy the file's bytes, up to its size when opened, to the file at `to`.
+    /// Copy the file's bytes, up to its size when opened, to the file at `to`, unless `to` is
+    /// that file, and open the copy as the view goes on from it.
     Copy(PathBuf),
 }
 
@@ -49,7 +51,8 @@ pub(crate) enum Outcome {
     /// The page and line of a Go To; `None` past the last line.
     Located(Option<(usize, usize)>),
     Found(Found),
-    Copied,
+    /// The copy, opened, and its stamp.
+    Copied(Box<io::Result<(Paged, Option<Stamp>)>>),
     Cancelled,
     Failed(io::Error),
 }
@@ -239,7 +242,7 @@ fn lost() -> Outcome {
 /// on past the Cancel, but for a copy that finished, whose target is written.
 pub(super) fn ended_as(ran: io::Result<Outcome>, cancelled: bool) -> Outcome {
     match ran {
-        Ok(Outcome::Copied) => Outcome::Copied,
+        Ok(Outcome::Copied(c)) => Outcome::Copied(c),
         Ok(_) | Err(_) if cancelled => Outcome::Cancelled,
         Ok(o) => o,
         Err(e) => Outcome::Failed(e),
@@ -286,8 +289,12 @@ fn run(p: &mut Paged, task: Task, ctl: &Ctl) -> io::Result<Outcome> {
         },
         Task::Find { query, opts, shown } => find(p, &query, &opts, shown, ctl).map(Outcome::Found),
         Task::Copy(to) => {
-            reprisefs::ops::write_document_with(&to, |out| copy(p, out, ctl))?;
-            Ok(Outcome::Copied)
+            if !p.is(&to) {
+                reprisefs::ops::write_document_with(&to, |out| copy(p, out, ctl))?;
+            }
+            let opened = Paged::open(&to, Some(p.encoding()), p.page_bytes())
+                .map(|copy| (copy, Stamp::of(&to)));
+            Ok(Outcome::Copied(Box::new(opened)))
         }
     }
 }

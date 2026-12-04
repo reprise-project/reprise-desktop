@@ -205,7 +205,11 @@ fn a_copy_walk_writes_the_bytes_up_to_the_size_at_open() {
     append(&path, b"grown\n");
     let copy = tmp.path().join("copy.log");
     let mut walk = Walk::start(&p, Task::Copy(copy.clone()), || {}).expect("start");
-    assert!(matches!(walk.wait().1, Outcome::Copied));
+    let Outcome::Copied(opened) = walk.wait().1 else {
+        panic!("the copy walk copies");
+    };
+    let (copy_view, stamp) = (*opened).expect("the copy opens");
+    assert!(copy_view.is(&copy) && stamp.is_some());
     assert_eq!(std::fs::read(&copy).expect("read"), text.as_bytes());
     assert!(p.is(&path) && !p.is(&copy));
 }
@@ -225,8 +229,13 @@ fn a_cancelled_count_stops_and_keeps_what_it_counted() {
 #[test]
 fn a_cancelled_walk_ends_cancelled_unless_its_copy_finished() {
     assert!(matches!(
-        ended_as(Ok(Outcome::Copied), true),
-        Outcome::Copied
+        ended_as(
+            Ok(Outcome::Copied(Box::new(Err(
+                io::ErrorKind::NotFound.into()
+            )))),
+            true
+        ),
+        Outcome::Copied(_)
     ));
     assert!(matches!(
         ended_as(Ok(Outcome::Located(Some((1, 2)))), true),
@@ -475,6 +484,24 @@ fn save_as_keeps_the_caret_when_the_copy_shows_after_the_wait() {
     np.finish_walk();
     assert_eq!(np.paged.as_ref().map(|p| p.page), Some(3));
     assert_eq!(np.bar_text(), bar);
+}
+
+/// The look at whether the name is the file shown, and the copy's reopen, run on the walk.
+#[test]
+fn save_as_onto_the_file_shown_looks_at_it_on_the_walk() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut np = paged_np(tmp.path());
+    let own = tmp.path().join("big.log");
+    np.saveas_dialog();
+    let (release, gate) = std::sync::mpsc::channel();
+    np.walk_gate = Some(gate);
+    np.saveas_write(own.clone());
+    assert!(np.walking(), "the name is looked at on the walk");
+    release.send(()).expect("the walk waits");
+    np.finish_walk();
+    assert!(np.asks.is_empty());
+    assert_eq!(np.title(), "big.log (Read-only) - Notepad");
+    assert_eq!(std::fs::read(&own).expect("read"), numbered(60).as_bytes());
 }
 
 #[test]
@@ -748,7 +775,9 @@ fn a_cr_file_pages_by_its_cr_breaks() {
 fn a_copy_the_view_cannot_follow_keeps_the_original_and_says_so() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let mut np = paged_np(tmp.path());
-    np.adopt_copy(&tmp.path().join("gone.log"));
+    let gone = tmp.path().join("gone.log");
+    let opened = Paged::open(&gone, None, PAGE_BYTES).map(|p| (p, None));
+    np.adopt_copy(&gone, opened);
     assert_eq!(np.title(), "big.log (Read-only) - Notepad");
     assert!(
         np.paged

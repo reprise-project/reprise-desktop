@@ -388,13 +388,10 @@ impl Notepad {
     }
 
     /// Save As of a file shown a page at a time: a walk copying its bytes as they are on disk,
-    /// up to its size when opened; nothing when `path` is that very file. A file that changed
-    /// since it opened raises the note when the copy ends.
+    /// up to its size when opened, and opening the copy; no copy when `path` is that very file.
+    /// A file that changed since it opened raises the note when the copy ends.
     pub(crate) fn saveas_paged(&mut self, path: PathBuf) -> Option<Reply> {
-        let p = self.paged.as_ref()?;
-        if p.is(&path) {
-            return Some(self.copied(path));
-        }
+        self.paged.as_ref()?;
         let doing = tr!(
             "paged-copying",
             name = self.paged_name(),
@@ -404,14 +401,14 @@ impl Notepad {
         Some(Reply::redraw_all())
     }
 
-    /// The copy at `path` landed: the view goes on from it, on the same page. A recovery file
-    /// goes only once its text is in another file.
-    fn copied(&mut self, path: PathBuf) -> Reply {
+    /// The copy at `path` landed, `opened` as the walk opened it: the view goes on from it, on
+    /// the same page. A recovery file goes only once its text is in another file.
+    fn copied(&mut self, path: PathBuf, opened: io::Result<(Paged, Option<Stamp>)>) -> Reply {
         self.recent.record(&path);
         if !self.rescued_is(&path) {
             self.forget_rescued();
         }
-        self.adopt_copy(&path);
+        self.adopt_copy(&path, opened);
         self.close_saveas();
         match self.pending.saved(true) {
             Some(action) => self.run_pending(action),
@@ -419,17 +416,17 @@ impl Notepad {
         }
     }
 
-    pub(super) fn adopt_copy(&mut self, path: &Path) {
+    pub(super) fn adopt_copy(&mut self, path: &Path, opened: io::Result<(Paged, Option<Stamp>)>) {
         let Some(old) = self.paged.take() else {
             return;
         };
         let (k, caret) = (old.page, self.edit.caret());
-        match Paged::open(path, Some(old.encoding()), old.page_bytes()) {
-            Ok(mut p) => {
+        match opened {
+            Ok((mut p, stamp)) => {
                 p.take_counts(&old);
                 self.paged = Some(p);
                 self.path = Some(path.to_path_buf());
-                self.stamp = Stamp::of(path);
+                self.stamp = stamp;
                 self.turn_to(k, At::Pos(caret));
             }
             Err(e) => {
@@ -610,8 +607,8 @@ impl Notepad {
                     self.find_around(&query, &opts);
                 }
             },
-            (Then::Copy(path), Outcome::Copied) => {
-                self.copied(path);
+            (Then::Copy(path), Outcome::Copied(opened)) => {
+                self.copied(path, *opened);
             }
             (Then::Copy(path), Outcome::Failed(e)) => {
                 log::warn!("copy to {}: {e}", path.display());
