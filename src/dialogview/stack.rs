@@ -188,6 +188,10 @@ impl State {
             keyed: false,
             cues: Cues::opened(self.key_input.last_key_input),
             fade: None,
+            screens: match welcome {
+                true => self.screen_layout(),
+                false => Vec::new(),
+            },
         };
         self.dialogs.views.push(view);
         if let Some(sound) = sound {
@@ -200,7 +204,7 @@ impl State {
         self.redraw_dialogs();
         self.sync_dialog_tasks(false);
         if welcome {
-            self.grey_the_screen_under(id);
+            self.grey_the_screens_under(id, State::output_still);
         }
         self.flip_hide_dialog(tree);
         self.flip_join();
@@ -214,42 +218,68 @@ impl State {
         Some(id)
     }
 
-    /// Freeze the screen behind Welcome panel `id` and fade it to grey. Taken once the panel has the
+    /// Every output's box and scale, which a Welcome panel's stills were taken at.
+    fn screen_layout(&self) -> Vec<(Rect, f64)> {
+        (self.scene.outputs().iter())
+            .map(|o| {
+                (
+                    self.layout_box(Some(o)),
+                    o.current_scale().fractional_scale(),
+                )
+            })
+            .collect()
+    }
+
+    /// Freeze every output behind Welcome panel `id` and fade each to grey, as the panel's choice
+    /// ends the whole session. `still` pictures an output; it runs once the panel has the
     /// keyboard, so windows and task buttons show inactive, with the panel's tree off.
-    fn grey_the_screen_under(&mut self, id: u64) {
+    pub(super) fn grey_the_screens_under(
+        &mut self,
+        id: u64,
+        mut still: impl FnMut(&mut State, &Output) -> Option<Canvas>,
+    ) {
         let Some(v) = self.dialogs.views.iter().find(|v| v.id == id) else {
             return;
         };
-        let (tree, out, x, y) = (v.tree, v.output.clone(), v.x, v.y);
+        let (tree, x, y) = (v.tree, v.x, v.y);
+        let outputs = self.scene.outputs().to_vec();
         self.scene.set_enabled(tree, false);
-        let still = self.without_debug_panels(false, |s| s.output_still(&out));
+        let stills: Vec<(Output, Canvas)> = self.without_debug_panels(false, |s| {
+            (outputs.into_iter())
+                .filter_map(|o| Some((o.clone(), still(s, &o)?)))
+                .collect()
+        });
         self.scene.set_enabled(tree, true);
-        let Some(mut c) = still else {
-            return;
-        };
-        crate::snapshot::greyscale(&mut c);
-        let b = self.layout_box(Some(&out));
-        let node = self.scene.buffer_create(tree);
-        self.scene.lower_to_bottom(node);
-        crate::glass::leave_out(&mut self.scene, node);
-        self.scene.set_position(node, b.x - x, b.y - y);
-        self.scene
-            .buffer_set_canvas(node, &c.pixels, c.width as i32, c.height as i32);
-        self.scene
-            .buffer_set_dest_size(node, Some((b.width, b.height).into()));
-        self.fade_in_still(id, node);
+        let mut nodes = Vec::new();
+        for (out, mut c) in stills {
+            crate::snapshot::greyscale(&mut c);
+            let b = self.layout_box(Some(&out));
+            let node = self.scene.buffer_create(tree);
+            self.scene.lower_to_bottom(node);
+            crate::glass::leave_out(&mut self.scene, node);
+            self.scene.set_position(node, b.x - x, b.y - y);
+            self.scene
+                .buffer_set_canvas(node, &c.pixels, c.width as i32, c.height as i32);
+            self.scene
+                .buffer_set_dest_size(node, Some((b.width, b.height).into()));
+            nodes.push(node);
+        }
+        self.fade_in_stills(id, nodes);
     }
 
-    /// Fade dialog `id`'s still `node` in over [`FADE`], or show it at once under reduce motion.
-    pub(super) fn fade_in_still(&mut self, id: u64, node: reprisescene::BufferId) {
-        if self.config.effects.reduce_motion {
+    /// Fade dialog `id`'s still `nodes` in over [`FADE`], or show them at once under reduce motion.
+    pub(super) fn fade_in_stills(&mut self, id: u64, nodes: Vec<reprisescene::BufferId>) {
+        if self.config.effects.reduce_motion || nodes.is_empty() {
             return;
         }
         if let Some(v) = self.dialogs.views.iter_mut().find(|v| v.id == id) {
-            self.scene.set_opacity(node, 0.0);
-            v.fade = Some((node, std::time::Instant::now()));
+            for &node in &nodes {
+                self.scene.set_opacity(node, 0.0);
+            }
+            let shown: Vec<_> = nodes.iter().map(|&n| n.into()).collect();
+            v.fade = Some((nodes, std::time::Instant::now()));
             self.animate(crate::animclock::Anim::DialogFade);
-            self.redraw_nodes(Vec::new(), &[node.into()]);
+            self.redraw_nodes(Vec::new(), &shown);
         }
     }
 
@@ -498,22 +528,28 @@ impl State {
     /// One frame of every still fading in; whether one still fades.
     pub(crate) fn dialog_fade_step(&mut self, now: std::time::Instant) -> bool {
         let mut fading = false;
-        let (mut shown, mut on) = (Vec::new(), Vec::new());
+        let mut shown = Vec::new();
         for v in &mut self.dialogs.views {
-            let Some((node, at)) = v.fade else {
+            let Some((nodes, at)) = &v.fade else {
                 continue;
             };
-            let t = (now.saturating_duration_since(at).as_secs_f32() / FADE.as_secs_f32()).min(1.0);
-            self.scene.set_opacity(node, t);
-            shown.push(node.into());
-            // A still faded to nothing yet shows on no output.
-            on.push(v.output.clone());
+            let t =
+                (now.saturating_duration_since(*at).as_secs_f32() / FADE.as_secs_f32()).min(1.0);
+            for &node in nodes {
+                self.scene.set_opacity(node, t);
+                shown.push(node.into());
+            }
             if t < 1.0 {
                 fading = true;
             } else {
                 v.fade = None;
             }
         }
+        // A still faded to nothing yet shows on no output, so every output is asked.
+        let on = match shown.is_empty() {
+            true => Vec::new(),
+            false => self.scene.outputs().to_vec(),
+        };
         self.redraw_nodes(on, &shown);
         fading
     }
@@ -594,18 +630,21 @@ impl State {
     }
 
     /// Move each dialog whose output left the layout onto the pointer's output, or the first, so
-    /// a question or a job's progress stays up. A Welcome panel, frozen over the output it left,
-    /// closes, as does every dialog once no output is left.
+    /// a question or a job's progress stays up. A Welcome panel, frozen over every output as it
+    /// opened, closes once any output comes, goes, moves or rescales, as does every dialog once no
+    /// output is left.
     pub fn move_dialogs_off_scene(&mut self) {
         let onto = self.new_dialog_output();
+        let screens = self.screen_layout();
         let (mut i, mut removed, mut on_taskbar) = (0, false, false);
         while i < self.dialogs.views.len() {
             let v = &self.dialogs.views[i];
-            if self.scene.outputs().contains(&v.output) {
+            let welcome = matches!(v.dialog.style, Style::Welcome(_));
+            let stale = welcome && v.screens != screens;
+            if self.scene.outputs().contains(&v.output) && !stale {
                 i += 1;
                 continue;
             }
-            let welcome = matches!(v.dialog.style, Style::Welcome(_));
             match onto.clone().filter(|_| !welcome) {
                 Some(o) => {
                     self.dialogs.views[i].output = o;

@@ -3,7 +3,7 @@
 //!
 //! Each dialog is one tree in `layers.menu`: `content` (the client area, the only part the glass
 //! backdrop sees), the frame's `Backdrop`, then the buffer. A Welcome panel stands over a still of
-//! its output (`output_still`) that fades to grey.
+//! every output (`output_still`) that fades to grey.
 
 mod browse;
 mod complete;
@@ -89,8 +89,11 @@ pub struct DialogView {
     pub(crate) keyed: bool,
     /// Keyboard cues: a pointer-opened dialog starts without them ([`Cues::key`]), a key-opened one has them.
     pub cues: Cues,
-    /// A Welcome panel's still fading in, and when the fade began.
-    fade: Option<(BufferId, std::time::Instant)>,
+    /// A Welcome panel's stills, one per output, fading in, and when the fade began.
+    fade: Option<(Vec<BufferId>, std::time::Instant)>,
+    /// A Welcome panel's outputs as it opened ([`State::move_dialogs_off_scene`]); empty for
+    /// any other dialog.
+    screens: Vec<(Rect, f64)>,
 }
 
 impl DialogView {
