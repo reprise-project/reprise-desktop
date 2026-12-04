@@ -384,8 +384,10 @@ fn a_welcome_panels_still_fades_in_on_its_outputs_frames_over_its_time() {
     let node = h.state.scene.buffer_create(tree);
     let still = crate::raster::Canvas::new(64, 64);
     (h.state.scene).buffer_set_canvas(node, &still.pixels, 64, 64);
-    h.state.fade_in_still(id, node);
-    let start = h.state.dialogs.views[0].fade.expect("the still fades").1;
+    h.state.fade_in_stills(id, vec![node]);
+    let start = (h.state.dialogs.views[0].fade.as_ref())
+        .expect("the still fades")
+        .1;
     crate::animclock::step(&mut h.state, start + super::FADE / 2);
     assert_eq!(
         h.state.scene.opacity(node),
@@ -404,6 +406,81 @@ fn a_welcome_panels_still_fades_in_on_its_outputs_frames_over_its_time() {
         Some(1.0),
         "shown whole at its end"
     );
+}
+
+#[test]
+fn a_welcome_panel_greys_every_output_behind_it() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.output("TEST-2", 800, 600);
+    for open in [
+        Dialog::turn_off(&h.state.config.power, false),
+        Dialog::log_off(reprisekit::powerpanel::Leave::SwitchUser { live: true }),
+    ] {
+        h.state.open_dialog(open);
+        let v = &h.state.dialogs.views[0];
+        let (id, tree, at) = (v.id, v.tree, (v.x, v.y));
+        h.state.grey_the_screens_under(id, |s, o| {
+            let b = s.layout_box(Some(o));
+            Some(crate::raster::Canvas::new(b.width as u32, b.height as u32))
+        });
+        let stills = (h.state.dialogs.views[0].fade.as_ref())
+            .expect("the stills fade")
+            .0
+            .clone();
+        let outputs = h.state.scene.outputs().to_vec();
+        assert_eq!(stills.len(), outputs.len(), "one still per output");
+        for (o, node) in outputs.iter().zip(stills) {
+            let b = h.state.layout_box(Some(o));
+            let p = h
+                .state
+                .scene
+                .position(node)
+                .expect("the still is on the scene");
+            assert_eq!(
+                (p.x + at.0, p.y + at.1),
+                (b.x, b.y),
+                "{}'s still lies on it",
+                o.name()
+            );
+            assert_eq!(h.state.scene.parent(node), Some(tree), "under the panel");
+            assert!(
+                h.state.scene.outputs_of(node).contains(o),
+                "{} shows its still",
+                o.name()
+            );
+        }
+        h.state.close_all_dialogs();
+    }
+}
+
+#[test]
+fn a_welcome_panel_closes_when_any_output_comes_goes_or_rescales() {
+    let mut h = crate::harness::Harness::new();
+    h.add_output("TEST-1", 1024, 768, Some((0, 0)));
+    let two = h.add_output("TEST-2", 800, 600, Some((1024, 0)));
+    h.dispatch();
+    h.pointer_to(10.0, 10.0);
+    let up = |h: &crate::harness::Harness| !h.state.dialogs.views.is_empty();
+    let power = h.state.config.power.clone();
+    h.state.open_dialog(Dialog::turn_off(&power, false));
+    h.state.update_layout();
+    assert!(up(&h), "a layout pass that changes no output keeps it");
+    let scale = smithay::output::Scale::Fractional(1.5);
+    two.change_current_state(None, None, Some(scale), None);
+    h.state.update_layout();
+    assert!(!up(&h), "the other output rescaled");
+    h.state.open_dialog(Dialog::turn_off(&power, false));
+    h.add_output("TEST-3", 640, 480, Some((0, 768)));
+    h.dispatch();
+    assert!(!up(&h), "an output came");
+    h.state
+        .open_dialog(Dialog::log_off(reprisekit::powerpanel::Leave::SwitchUser {
+            live: true,
+        }));
+    h.state.scene.remove_output(&two);
+    h.state.update_layout();
+    assert!(!up(&h), "an output went");
 }
 
 /// One box from each constructor in `dialog/build.rs`, named after it.
