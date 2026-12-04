@@ -10,7 +10,7 @@
 mod view;
 pub(crate) mod walk;
 
-pub(crate) use view::{At, Walking};
+pub(crate) use view::{At, Opened, Walking, page_recovered};
 
 use crate::document::{Encoding, Format, LineEnd, bom_of, decode_lossy};
 use std::fs::File;

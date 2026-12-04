@@ -622,7 +622,7 @@ impl Notepad {
         let stuck = home.stuck();
         let answer = home.send(move || {
             let ours = dir.as_deref().is_some_and(|dir| is_recovery_file(dir, &at));
-            ours.then(|| read_recovered(&at, MAX_RECOVERED_BYTES))
+            ours.then(|| read_or_page_recovered(&at))
         });
         match (!stuck).then(|| answer.wait(RECOVERY_WAIT)).flatten() {
             Some(read) => self.recovered_read(file, read),
@@ -659,17 +659,21 @@ impl Notepad {
             return;
         };
         match read {
-            Ok((text, format)) => {
+            Ok(Recovered::Whole(text, format)) => {
                 self.show_document(&text, format, None);
                 self.edit.mark_unsaved();
                 self.rescued = Some(file);
+            }
+            Ok(Recovered::Paged(opened)) => {
+                let name = unread_name(&file);
+                self.open_paged_recovered(file, &name, *opened);
             }
             Err(e) => self.recovery_failed(file, &e),
         }
     }
 
-    /// A damaged file offers its lossy copy and one too large opens a page at a time; any other
-    /// failure leaves the file for the next start.
+    /// A damaged file offers its lossy copy; any other failure leaves the file for the next
+    /// start.
     fn recovery_failed(&mut self, file: PathBuf, e: &std::io::Error) {
         use std::io::ErrorKind;
         log::warn!("recover {}: {e}", file.display());
@@ -688,7 +692,6 @@ impl Notepad {
         }
         match e.kind() {
             ErrorKind::NotFound => self.fail(&tr!("recovered-gone", name = name)),
-            ErrorKind::FileTooLarge => self.open_paged_recovered(file, &name),
             _ => self.fail(&tr!("recovered-unread", name = name, error = e.to_string())),
         }
     }
@@ -902,7 +905,24 @@ fn is_recovery_file(dir: &Path, file: &Path) -> bool {
 }
 
 /// A recovery file's read: None for a file that is no recovery file.
-pub(crate) type RecoveredRead = Option<std::io::Result<(String, Format)>>;
+pub(crate) type RecoveredRead = Option<std::io::Result<Recovered>>;
+
+/// A recovery file's text, or one too large to read whole opened a page at a time.
+pub(crate) enum Recovered {
+    Whole(String, Format),
+    Paged(Box<crate::paged::Opened>),
+}
+
+/// Reads recovery file `file` whole, or opens it a page at a time when it is too large to.
+fn read_or_page_recovered(file: &Path) -> std::io::Result<Recovered> {
+    match read_recovered(file, MAX_RECOVERED_BYTES) {
+        Ok((text, format)) => Ok(Recovered::Whole(text, format)),
+        Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => Ok(Recovered::Paged(Box::new(
+            crate::paged::page_recovered(file),
+        ))),
+        Err(e) => Err(e),
+    }
+}
 
 /// How long the start waits for the settings file and the recovery dir's listing before it goes
 /// on without them. Tests wait as long as it takes.

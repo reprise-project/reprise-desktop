@@ -42,6 +42,22 @@ enum Then {
     Copy(PathBuf),
 }
 
+/// A recovery file opened a page at a time, with its first page read.
+pub(crate) type Opened = io::Result<(Paged, io::Result<Page>)>;
+
+/// Opens recovery file `file` a page at a time and reads its first page, never through a link.
+/// Off the loop: the file lies under home.
+pub(crate) fn page_recovered(file: &Path) -> Opened {
+    let mut p = Paged::from_file(
+        reprisefs::ops::open_regular_nofollow(file)?,
+        file,
+        None,
+        PAGE_BYTES,
+    )?;
+    let first = p.read(0);
+    Ok((p, first))
+}
+
 impl Notepad {
     /// Opens `path`, a file over the open limit, read-only a page at a time. A file whose size
     /// says it is within the limit, though it read past it, has no pages to show.
@@ -59,14 +75,13 @@ impl Notepad {
     }
 
     /// Opens recovery file `file`, too large to read whole, read-only a page at a time as an
-    /// Untitled document it owns: its Save As copies the text out and then lets the file go.
-    /// Never through a link; a failure leaves the file for the next start.
-    pub(crate) fn open_paged_recovered(&mut self, file: PathBuf, name: &str) {
-        let opened = reprisefs::ops::open_regular_nofollow(&file)
-            .and_then(|f| Paged::from_file(f, &file, None, PAGE_BYTES));
+    /// Untitled document it owns, from its first page as [`page_recovered`] read it: its Save As
+    /// copies the text out and then lets the file go. A failure leaves the file for the next
+    /// start.
+    pub(crate) fn open_paged_recovered(&mut self, file: PathBuf, name: &str, opened: Opened) {
         match opened {
-            Ok(p) => {
-                if self.show_paged(p, None) {
+            Ok((p, first)) => {
+                if self.show_paged_from(p, first, None) {
                     self.rescued = Some(file);
                 }
             }
@@ -97,7 +112,18 @@ impl Notepad {
     /// Shows the first page of `paged`, the file `path` (`None` for Untitled). Whether it did; a
     /// failed read says why.
     fn show_paged(&mut self, mut paged: Paged, path: Option<&Path>) -> bool {
-        let page = match paged.read(0) {
+        let first = paged.read(0);
+        self.show_paged_from(paged, first, path)
+    }
+
+    /// [`Notepad::show_paged`] with its first page read as `first`.
+    fn show_paged_from(
+        &mut self,
+        paged: Paged,
+        first: io::Result<Page>,
+        path: Option<&Path>,
+    ) -> bool {
+        let page = match first {
             Ok(page) => page,
             Err(e) => {
                 self.paged_failed(&e);
