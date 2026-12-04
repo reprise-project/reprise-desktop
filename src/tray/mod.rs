@@ -411,6 +411,8 @@ pub enum TrayCommand {
     Appearance(settings::Appearance),
     /// The theme the compositor looks names up in now, read once for both.
     IconTheme(std::sync::Arc<crate::icontheme::IconTheme>),
+    /// The app index now, where a notification's or item's desktop entry is looked up.
+    Apps(std::sync::Arc<[reprisefs::apps::AppEntry]>),
     /// The px item icons are drawn at now ([`icons::icon_sizes`]): every item is read again and its
     /// icon decoded at them.
     IconSizes(Vec<i32>),
@@ -668,6 +670,13 @@ pub fn setup(state: &mut State) {
         return;
     };
     install(state, eventfd, rx, commands, Some(thread));
+    send_apps(state);
+}
+
+/// Hands the tray thread the app index, after each scan lands.
+pub(crate) fn send_apps(state: &mut State) {
+    let apps = state.app_index.as_slice().into();
+    send(state, TrayCommand::Apps(apps));
 }
 
 /// The tray of a test, with no D-Bus thread: what is sent on the returned channel arrives

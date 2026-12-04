@@ -1,12 +1,13 @@
 use super::decoders::Decoders;
 use super::item::{DECODERS, icon_ref, owner_pid};
-use super::{Icons, emit, lock};
+use super::{Apps, Icons, emit, lock};
 use crate::tray::{
     ACTION_ICON_SIZES, APP_CHARS, BODY_CHARS, NOTIFY_SIZES, Notification, Reply, SUMMARY_CHARS,
     TrayEvent, clip, decode_named_at, notify, reply_send, shorten,
 };
 use repriseaudio::sounds::Sound;
 use reprisebus::peer::{AppIdentity, Identities};
+use reprisefs::apps::AppEntry;
 use reprisefs::names::shown_line;
 use reprisekit::icon::IconSource;
 use std::collections::HashMap;
@@ -118,6 +119,7 @@ pub(super) struct Notifications {
     pub(super) programs: Arc<Mutex<Programs>>,
     pub(super) icons: Icons,
     pub(super) identities: Arc<Identities>,
+    pub(super) apps: Apps,
 }
 
 pub(super) const CAPABILITIES: [&str; 7] = [
@@ -149,7 +151,8 @@ impl Notifications {
         let sender = hdr.sender().map_or("", |s| s.as_str()).to_string();
         let mut hints = notify::hints(hints.0);
         let identity = self.identities.of(conn, &sender).await;
-        let app_id = app_id_of(&identity);
+        let apps = lock(&self.apps).clone();
+        let app_id = app_id_of(&identity, &apps);
         let (app_name, app_icon) = as_sent_by(&identity, &mut hints, app_name, app_icon);
         let pid = owner_pid(conn, &sender).await;
         let other = lock(&self.senders).other_sender(replaces_id, &sender, pid, &app_name);
@@ -161,7 +164,7 @@ impl Notifications {
             self.next_id.fetch_add(1, Ordering::Relaxed)
         });
         let sound = hints.balloon_sound();
-        let entry = hints.desktop_entry.as_deref().and_then(desktop_entry);
+        let entry = (hints.desktop_entry.as_deref()).and_then(|h| desktop_entry(&apps, h));
         let (app_icon, image) = notification_icons(
             &self.icons,
             &DECODERS,
@@ -315,14 +318,14 @@ pub(super) fn as_sent_by(
 }
 
 /// The app `identity` runs as: a sandboxed app's id, else the Reprise app scope's desktop id.
-pub(super) fn app_id_of(identity: &AppIdentity) -> Option<String> {
-    app_id_with(identity, desktop_entry)
+pub(super) fn app_id_of(identity: &AppIdentity, apps: &[AppEntry]) -> Option<String> {
+    app_id_with(identity, |hint| desktop_entry(apps, hint))
 }
 
 /// [`app_id_of`], reading desktop entries with `entry`.
 pub(super) fn app_id_with(
     identity: &AppIdentity,
-    entry: impl Fn(&str) -> Option<reprisefs::apps::AppEntry>,
+    entry: impl Fn(&str) -> Option<AppEntry>,
 ) -> Option<String> {
     match identity {
         AppIdentity::Sandboxed { app_id } => Some(app_id.clone()),
@@ -334,21 +337,11 @@ pub(super) fn app_id_with(
     }
 }
 
-pub(super) fn desktop_entry(hint: &str) -> Option<reprisefs::apps::AppEntry> {
-    desktop_entry_in(&reprisefs::apps::default_dirs(), hint)
-}
-
-/// [`desktop_entry`] over `dirs`. A `NoDisplay` entry counts: it still names its program, as
-/// Reprise's own tray services' entries do.
-pub(super) fn desktop_entry_in(
-    dirs: &[std::path::PathBuf],
-    hint: &str,
-) -> Option<reprisefs::apps::AppEntry> {
+/// The entry `hint` names in the app index, which holds `NoDisplay` entries too: they still name
+/// their program, as Reprise's own tray services' entries do.
+pub(super) fn desktop_entry(apps: &[AppEntry], hint: &str) -> Option<AppEntry> {
     let app = reprisefs::apps::AppId::new(hint)?;
-    let (path, id) = (app.desktop_ids().into_iter())
-        .find_map(|id| Some((reprisefs::apps::find_file_in(dirs, &id)?, id)))?;
-    let text = reprisefs::apps::read_desktop_file(&path).ok()?;
-    reprisefs::apps::parse_desktop_any(&text, &id)
+    (app.desktop_ids().iter()).find_map(|id| apps.iter().find(|e| e.id == *id).cloned())
 }
 
 /// How long a notification's files get to be read and decoded; past it the notification shows
