@@ -529,13 +529,20 @@ fn an_untrusted_launcher_is_the_plain_file_it_lists_as() {
     let listed = |p: &Path| crate::listing::item_at(p, &db).kind;
     for mode in [0o644, 0o755] {
         std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(mode)).unwrap();
-        let f = glance_in(&plain, "plain.desktop", &[], &db).unwrap();
+        let f = glance_in(
+            &plain,
+            "plain.desktop",
+            &[],
+            &db,
+            Some(&Defaults::default()),
+        )
+        .unwrap();
         assert!(!f.is_shortcut, "mode {mode:o}");
         assert_eq!((f.launcher, f.description), (None, None));
         assert_eq!(f.type_name, listed(&plain));
         assert_ne!(f.type_name, crate::listing::shortcut_text());
     }
-    let f = glance_in(&trusted, "Terminal", &[], &db).unwrap();
+    let f = glance_in(&trusted, "Terminal", &[], &db, Some(&Defaults::default())).unwrap();
     assert!(f.is_shortcut && f.launcher.is_some());
     assert_eq!(f.type_name, listed(&trusted));
 }
@@ -628,7 +635,7 @@ fn glance_in_types_the_file_from_the_given_tables() {
         path: None,
         actions: Vec::new(),
     };
-    let f = glance_in(&file, "song", &[player], &db).unwrap();
+    let f = glance_in(&file, "song", &[player], &db, Some(&Defaults::default())).unwrap();
     assert_eq!(f.opens_with.as_deref(), Some("Player"));
     assert_eq!(f.type_name, "RTEST File");
 }
@@ -640,7 +647,7 @@ fn a_type_no_program_opens_keeps_its_opens_with_line_and_an_unknown_type_has_non
     let file = |name: &str| {
         let p = dir.path().join(name);
         std::fs::write(&p, "x").unwrap();
-        glance_in(&p, name, &[], &db).unwrap()
+        glance_in(&p, name, &[], &db, Some(&Defaults::default())).unwrap()
     };
     let typed = file("song.rtest");
     assert_eq!(typed.opens_with.as_deref(), Some("No program chosen"));
@@ -650,6 +657,63 @@ fn a_type_no_program_opens_keeps_its_opens_with_line_and_an_unknown_type_has_non
         None,
         "no type to pick a program for"
     );
+}
+
+#[test]
+fn a_typed_files_opens_with_is_blank_until_the_hosts_lists_are_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.rtest");
+    std::fs::write(&file, "x").unwrap();
+    let db = apps::MimeDb::parse(["50:application/x-reprise-test:*.rtest\n"]);
+    let player = [app("player.desktop", &["application/x-reprise-test"])];
+    let unread = glance_in(&file, "song", &player, &db, None).unwrap();
+    assert_eq!(unread.opens_with.as_deref(), Some(""));
+    assert_eq!(unread.opens_with_icon, None);
+    let read = glance_in(&file, "song", &player, &db, Some(&Defaults::default())).unwrap();
+    assert_eq!(read.opens_with.as_deref(), Some("player.desktop"));
+}
+
+#[test]
+fn a_local_files_glance_reads_nothing_under_a_home_that_does_not_answer() {
+    const INSIDE: &str = "REPRISE_PROPS_STOPPED_HOME_TEST";
+    if std::env::var_os(INSIDE).is_none() {
+        crate::testfs::in_own_namespace(
+            "props::tests::a_local_files_glance_reads_nothing_under_a_home_that_does_not_answer",
+            INSIDE,
+        );
+        return;
+    }
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    // SAFETY: the child runs this one test, and no other thread reads the environment.
+    unsafe {
+        std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_CONFIG_HOME", home.join(".config"));
+        std::env::set_var("XDG_DATA_HOME", home.join(".local/share"));
+    }
+    let system = t.path().join("system");
+    let described = system.join("mime/application/x-reprise-test.xml");
+    std::fs::create_dir_all(described.parent().unwrap()).unwrap();
+    let xml = "<mime-type type=\"application/x-reprise-test\">\n<comment>RTEST File</comment>\n";
+    std::fs::write(&described, xml).unwrap();
+    // SAFETY: as above.
+    unsafe { std::env::set_var("XDG_DATA_DIRS", &system) };
+    let local = t.path().join("local");
+    std::fs::create_dir_all(&local).unwrap();
+    let file = local.join("song.rtest");
+    std::fs::write(&file, "x").unwrap();
+    let Some(stopped) = crate::testfs::StoppedMount::over(&home) else {
+        return;
+    };
+    let db = apps::MimeDb::parse(["50:application/x-reprise-test:*.rtest\n"]);
+    let player = vec![app("player.desktop", &["application/x-reprise-test"])];
+    let read = crate::testfs::within(move || {
+        let d = Defaults::default();
+        glance_in(&file, "song", &player, &db, Some(&d)).map(|f| f.opens_with)
+    });
+    assert_eq!(read.unwrap().as_deref(), Some("player.desktop"));
+    drop(stopped);
 }
 
 #[test]
@@ -673,7 +737,7 @@ fn a_symlink_to_a_document_shows_what_opens_its_target() {
         path: None,
         actions: Vec::new(),
     };
-    let f = glance_in(&link, "Song", &[player], &db).unwrap();
+    let f = glance_in(&link, "Song", &[player], &db, Some(&Defaults::default())).unwrap();
     assert_eq!(f.type_name, "Shortcut");
     assert_eq!(f.opens_with.as_deref(), Some("Player"));
     assert_eq!(f.opens_with_icon.as_deref(), Some("audio-player"));
@@ -681,7 +745,7 @@ fn a_symlink_to_a_document_shows_what_opens_its_target() {
     let l = f.launcher.expect("a symlink's keys");
     assert_eq!(l.kind, crate::launcher::Kind::Symlink);
     assert_eq!(l.target_type, "RTEST File");
-    let bare = glance_in(&link, "Song", &[], &db).unwrap();
+    let bare = glance_in(&link, "Song", &[], &db, Some(&Defaults::default())).unwrap();
     assert_eq!(bare.opens_with, None);
     assert_eq!(bare.description.as_deref(), Some("song.rtest"));
 }
@@ -711,11 +775,11 @@ fn an_executable_script_opens_with_nothing_and_is_described_by_its_name() {
     };
     let apps = [editor];
     std::fs::set_permissions(&f, PermissionsExt::from_mode(0o644)).unwrap();
-    let plain = glance_in(&f, "hi", &apps, &db).unwrap();
+    let plain = glance_in(&f, "hi", &apps, &db, Some(&Defaults::default())).unwrap();
     assert_eq!(plain.opens_with.as_deref(), Some("Editor"));
     assert_eq!(plain.description, None);
     std::fs::set_permissions(&f, PermissionsExt::from_mode(0o755)).unwrap();
-    let program = glance_in(&f, "hi", &apps, &db).unwrap();
+    let program = glance_in(&f, "hi", &apps, &db, Some(&Defaults::default())).unwrap();
     assert_eq!(program.opens_with, None);
     assert_eq!(program.opens_with_icon, None);
     assert_eq!(program.description.as_deref(), Some("hi"));

@@ -429,3 +429,66 @@ fn a_folder_lists_its_types_while_the_users_mime_database_does_not_answer() {
     assert_eq!(ex.items.len(), 1, "the folder lists");
     assert_eq!(ex.items[0].kind, "Plain Words", "the system's description");
 }
+
+/// The sheet `ex` opens for its picked entry, past its read: its Opens with line.
+fn sheet_opens_with(ex: &mut Explorer, ctx: &mut Ctx) -> Option<String> {
+    ex.props = None;
+    let start = Instant::now();
+    ex.properties(ctx);
+    while ex.props.is_none() {
+        assert!(ex.dialog().is_none(), "the sheet opens, not a box");
+        assert!(Instant::now() < start + HANG, "the sheet never opened");
+        ex.wake(ctx);
+        std::thread::yield_now();
+    }
+    quick(start, "Properties");
+    ex.props.as_ref().and_then(|p| p.info.opens_with.clone())
+}
+
+#[test]
+fn properties_of_a_local_file_open_while_the_mime_apps_list_does_not_answer() {
+    let Some(_) =
+        dead_home("properties_of_a_local_file_open_while_the_mime_apps_list_does_not_answer")
+    else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = text_window(dir.path(), &mut ctx);
+    ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse(["50:text/plain:*.txt\n"]));
+    let until = Instant::now() + HANG;
+    while !ex.defaults_landed {
+        assert!(Instant::now() < until, "the lists were never read");
+        ex.defaults(&ctx);
+        std::thread::yield_now();
+    }
+    stop(&mut ex);
+    assert_eq!(
+        sheet_opens_with(&mut ex, &mut ctx).as_deref(),
+        Some("Editor"),
+        "the last read of the lists"
+    );
+
+    let (hold, held) = std::sync::mpsc::channel::<()>();
+    ex.defaults_read = Some(repriseapp::listjob::Job::spawn(None, move || {
+        let _ = held.recv();
+        reprisefs::props::Defaults::default()
+    }));
+    ex.defaults_landed = false;
+    assert_eq!(
+        sheet_opens_with(&mut ex, &mut ctx).as_deref(),
+        Some(""),
+        "blank before any read lands"
+    );
+    drop(hold);
+    let named = |ex: &Explorer| ex.props.as_ref().and_then(|p| p.info.opens_with.clone());
+    let until = Instant::now() + HANG;
+    while named(&ex).as_deref() != Some("Editor") {
+        assert!(
+            Instant::now() < until,
+            "the open sheet never named the program"
+        );
+        ex.wake(&mut ctx);
+        std::thread::yield_now();
+    }
+}

@@ -178,14 +178,23 @@ pub fn inspect(path: &Path, name: &str, apps: &[AppEntry]) -> std::io::Result<Fi
 
 /// `inspect` without the folder walk: a folder's sizes read 0 and its `contains` stays `None` until [`FileInfo::add_totals`].
 pub fn glance(path: &Path, name: &str, apps: &[AppEntry]) -> std::io::Result<FileInfo> {
-    glance_in(path, name, apps, &apps::mime_globs())
+    glance_in(
+        path,
+        name,
+        apps,
+        &apps::mime_globs(),
+        Some(&Defaults::read()),
+    )
 }
 
+/// [`glance`] with the types in `db` and the default programs in `defaults`; with no `defaults`
+/// (a host whose read of the user's lists has not answered) a typed file's Opens with is blank.
 pub fn glance_in(
     path: &Path,
     name: &str,
     apps: &[AppEntry],
     db: &MimeDb,
+    defaults: Option<&Defaults>,
 ) -> std::io::Result<FileInfo> {
     use crate::launcher::{Kind, Launcher};
     use std::os::unix::fs::MetadataExt;
@@ -217,16 +226,16 @@ pub fn glance_in(
     let program = !is_dir && crate::program::is_program(path, &meta);
     // A type no program opens still gets its row, so Change... can pick one.
     let typed = !is_dir && !program && mime.is_some();
-    let opens_with_entry = if is_dir || program {
-        None
-    } else {
-        mime.or(target_mime)
-            .as_deref()
-            .and_then(|m| default_app_entry(m, apps))
+    let opens_with_entry = match defaults {
+        Some(d) if !is_dir && !program => (mime.or(target_mime).as_deref())
+            .and_then(|m| d.default_app(m, apps))
+            .map(|i| &apps[i]),
+        _ => None,
     };
-    let opens_with = match opens_with_entry {
-        Some(a) => Some(a.name.clone()),
-        None => typed.then(|| tr!("props-no-program")),
+    let opens_with = match (opens_with_entry, defaults) {
+        (Some(a), _) => Some(a.name.clone()),
+        (None, Some(_)) => typed.then(|| tr!("props-no-program")),
+        (None, None) => typed.then(String::new),
     };
     let opens_with_icon = opens_with_entry.and_then(|a| a.icon.clone());
     let description = match &launcher {
