@@ -12,7 +12,7 @@ use crate::props_dialog::{
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::{Child, Ctx, Event, Reply};
 use reprisefs::deadline::Gate;
-use reprisefs::props::{AttrMoves, FileInfo, SetInfo};
+use reprisefs::props::{AttrMoves, Defaults, FileInfo, SetInfo};
 use reprisekit::controls::form::{self, Control};
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::{filesheet, iconview};
@@ -72,10 +72,15 @@ impl Explorer {
         };
         let shares = self.shares.shares.clone();
         let (apps, globs) = (self.app_index.clone(), self.globs.clone());
+        let defaults = self.sheet_defaults(ctx);
         let scale = ctx.icons.scale();
         let work = move |_: &Gate| {
             let (path, name, title) = place_sheet_of(&place, &shares)?;
-            Some((glance(&path, &name, &apps, &globs, scale), name, title))
+            Some((
+                glance(&path, &name, &apps, &globs, defaults.as_deref(), scale),
+                name,
+                title,
+            ))
         };
         self.act(
             ctx,
@@ -102,6 +107,37 @@ impl Explorer {
         }
     }
 
+    /// The default programs a sheet's Opens with names: [`Explorer::defaults`] once a read of the
+    /// lists has landed, else None, which leaves the row blank.
+    fn sheet_defaults(&mut self, ctx: &Ctx) -> Option<Arc<Defaults>> {
+        let read = self.defaults(ctx);
+        self.defaults_landed.then_some(read)
+    }
+
+    /// Names the open sheet's blank Opens with once the first read of the lists lands.
+    pub(crate) fn land_sheet_defaults(&mut self, ctx: &mut Ctx) {
+        let blank = (self.props.as_ref())
+            .filter(|p| self.defaults_read.is_some() && p.info.opens_with.as_deref() == Some(""))
+            .map(|p| (p.id(), p.info.path.clone()));
+        let Some((sheet, path)) = blank else {
+            return;
+        };
+        self.defaults(ctx);
+        if !self.defaults_landed {
+            return;
+        }
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+        let mime = name.and_then(|n| self.globs.mime_of_name(&n));
+        let app = mime.and_then(|m| self.defaults.default_app(&m, &self.app_index));
+        let Some(app) = app.map(|i| self.app_index[i].clone()) else {
+            return;
+        };
+        if let Some(p) = self.props.as_mut() {
+            p.info.opens_with = Some(app.name.clone());
+        }
+        self.props_set_opens_with(sheet, app.name, app.icon, ctx);
+    }
+
     /// The path, the sheet field's name and the caption's name for the current place's own sheet,
     /// or `None` where there is no sheet ([`place_sheet_of`]).
     #[cfg(test)]
@@ -122,9 +158,10 @@ impl Explorer {
         self.note_sheet_error_read();
         let (path, name, title) = (path.to_path_buf(), name.to_string(), title.to_string());
         let (apps, globs) = (self.app_index.clone(), self.globs.clone());
+        let defaults = self.sheet_defaults(ctx);
         let read = name.clone();
         let scale = ctx.icons.scale();
-        let work = move |_: &Gate| glance(&path, &read, &apps, &globs, scale);
+        let work = move |_: &Gate| glance(&path, &read, &apps, &globs, defaults.as_deref(), scale);
         self.act(
             ctx,
             Action::reads(tr!("props-open-properties-properties")),
@@ -139,6 +176,7 @@ impl Explorer {
         self.app_index.ready();
         let path = path.to_path_buf();
         let (apps, globs) = (self.app_index.clone(), self.globs.clone());
+        let defaults = self.sheet_defaults(ctx);
         let scale = ctx.icons.scale();
         let work = move |_: &Gate| {
             let name = match menu_entry(&path, &apps) {
@@ -147,7 +185,10 @@ impl Explorer {
                     .label()
                     .to_string(),
             };
-            (glance(&path, &name, &apps, &globs, scale), name)
+            (
+                glance(&path, &name, &apps, &globs, defaults.as_deref(), scale),
+                name,
+            )
         };
         self.act(
             ctx,
@@ -168,7 +209,7 @@ impl Explorer {
             return self.open_path_properties(first, ctx);
         }
         let (paths, globs) = (paths.to_vec(), self.globs.clone());
-        let apps = self.app_index.clone();
+        let (apps, defaults) = (self.app_index.clone(), self.sheet_defaults(ctx));
         let work = move |_: &Gate| {
             let chosen: Vec<(PathBuf, String)> = (paths.iter())
                 .map(|p| {
@@ -176,7 +217,10 @@ impl Explorer {
                     (p.clone(), label)
                 })
                 .collect();
-            (glance_set_items(&chosen, &apps, &globs), paths)
+            (
+                glance_set_items(&chosen, &apps, &globs, defaults.as_deref()),
+                paths,
+            )
         };
         self.act(
             ctx,
@@ -216,8 +260,9 @@ impl Explorer {
         self.app_index.ready();
         let (path, name) = (it.path.clone(), it.label().to_string());
         let (apps, globs) = (self.app_index.clone(), self.globs.clone());
+        let defaults = self.sheet_defaults(ctx);
         let scale = ctx.icons.scale();
-        let work = move |_: &Gate| glance(&path, &name, &apps, &globs, scale);
+        let work = move |_: &Gate| glance(&path, &name, &apps, &globs, defaults.as_deref(), scale);
         self.act(
             ctx,
             Action::reads(tr!("props-open-bin-item-properties-properties")),
@@ -562,7 +607,8 @@ impl Explorer {
             .map(|it| (it.path.clone(), it.label().to_string()))
             .collect();
         let (apps, globs) = (self.app_index.clone(), self.globs.clone());
-        let work = move |_: &Gate| glance_set_items(&chosen, &apps, &globs);
+        let defaults = self.sheet_defaults(ctx);
+        let work = move |_: &Gate| glance_set_items(&chosen, &apps, &globs, defaults.as_deref());
         self.act(
             ctx,
             Action::reads(tr!("props-open-set-properties-properties")),
@@ -1169,7 +1215,9 @@ impl Explorer {
                     })
                     .collect();
                 let (apps, globs) = (self.app_index.clone(), self.globs.clone());
-                let work = move |_: &Gate| glance_set_items(&chosen, &apps, &globs);
+                let defaults = self.sheet_defaults(ctx);
+                let work =
+                    move |_: &Gate| glance_set_items(&chosen, &apps, &globs, defaults.as_deref());
                 let was = was.to_vec();
                 self.act(
                     ctx,
@@ -1351,13 +1399,17 @@ impl Explorer {
             self.app_index.clone(),
             self.globs.clone(),
         );
+        let defaults = self.sheet_defaults(ctx);
         let scale = ctx.icons.scale();
         let work = move |_: &Gate| {
             let name = name.unwrap_or_else(|| {
                 let it = reprisefs::listing::item_at(&path, &globs);
                 it.label().to_string()
             });
-            (glance(&path, &name, &apps, &globs, scale), name)
+            (
+                glance(&path, &name, &apps, &globs, defaults.as_deref(), scale),
+                name,
+            )
         };
         let was = vec![was.to_path_buf()];
         let sheet = self.act(
@@ -1553,9 +1605,10 @@ fn glance(
     name: &str,
     apps: &[reprisefs::apps::AppEntry],
     globs: &reprisefs::apps::MimeDb,
+    defaults: Option<&Defaults>,
     scale: i32,
 ) -> std::io::Result<Glanced> {
-    let info = reprisefs::props::glance_in(path, name, apps, globs)?;
+    let info = reprisefs::props::glance_in(path, name, apps, globs, defaults)?;
     let icon = if info.path.is_dir() {
         SheetIcon::Folder(reprisefs::meta::folder_icon(&info.path))
     } else if let Some(sc) = std::fs::metadata(&info.path)
@@ -1633,9 +1686,10 @@ fn glance_set_items(
     chosen: &[(PathBuf, String)],
     apps: &[reprisefs::apps::AppEntry],
     globs: &reprisefs::apps::MimeDb,
+    defaults: Option<&Defaults>,
 ) -> Vec<FileInfo> {
     let glance = |(path, label): &(PathBuf, String)| {
-        reprisefs::props::glance_in(path, label, apps, globs)
+        reprisefs::props::glance_in(path, label, apps, globs, defaults)
             .inspect_err(|e| log::warn!("properties: {}: {e}", path.display()))
             .ok()
     };
