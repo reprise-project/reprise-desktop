@@ -482,3 +482,52 @@ fn the_jail_shares_only_the_system_the_input_and_the_scratch_folder() {
         .find(|w| w[0] == "--setenv" && w[1] == "HOME");
     assert_eq!(home.map(|w| w[2]), Some(scratch));
 }
+
+#[test]
+fn a_stopped_home_leaves_the_system_thumbnailers_until_it_answers() {
+    const INSIDE: &str = "REPRISE_THUMBNAILERS_HOME_TEST";
+    if std::env::var_os(INSIDE).is_none() {
+        crate::testfs::in_own_namespace(
+            "thumbnailers::tests::a_stopped_home_leaves_the_system_thumbnailers_until_it_answers",
+            INSIDE,
+        );
+        return;
+    }
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    // SAFETY: the child runs this one test, and no other thread reads the environment.
+    unsafe {
+        std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_DATA_HOME", home.join("data"));
+        std::env::set_var("XDG_DATA_DIRS", t.path().join("system"));
+    }
+    let [mine, system] = &dirs()[..] else {
+        panic!("a data home and a system data folder");
+    };
+    std::fs::create_dir_all(mine).unwrap();
+    std::fs::create_dir_all(system).unwrap();
+    let theirs = entry("/bin/sh %i %o", "image/x-system");
+    std::fs::write(system.join("system.thumbnailer"), theirs).unwrap();
+    let Some(stopped) = crate::testfs::StoppedMount::over(mine) else {
+        return;
+    };
+    let list = crate::testfs::within(installed);
+    assert!(
+        list.for_mime("image/x-system").is_some(),
+        "the system's thumbnailer"
+    );
+    drop(stopped);
+    std::fs::write(
+        mine.join("mine.thumbnailer"),
+        entry("/bin/sh", "image/x-mine"),
+    )
+    .unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    while installed().for_mime("image/x-mine").is_none() {
+        assert!(
+            Instant::now() < until,
+            "the user's thumbnailer once home answers"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}

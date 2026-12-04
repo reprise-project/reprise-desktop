@@ -116,13 +116,13 @@ pub(crate) mod testfs {
     }
 
     /// Runs the test `name` again with `env` set, in a process of its own in a new user and mount
-    /// namespace (as root there); skipped where the host allows none.
+    /// namespace (as root there); [`skipped`] where the host allows none.
     pub fn in_own_namespace(name: &str, env: &str) {
         let probe = std::process::Command::new("unshare")
             .args(["--user", "--map-root-user", "--mount", "true"])
             .status();
         if !probe.is_ok_and(|s| s.success()) {
-            eprintln!("skipped: no user and mount namespace here");
+            skipped("no user and mount namespace here");
             return;
         }
         let status = std::process::Command::new("unshare")
@@ -133,6 +133,70 @@ pub(crate) mod testfs {
             .status()
             .unwrap();
         assert!(status.success(), "{name} passes in its own namespace");
+    }
+
+    /// Set (to anything but 0) where the host allows an unprivileged user namespace and FUSE: a
+    /// test that needs them fails there instead of skipping.
+    const REQUIRE_MOUNTS: &str = "REPRISE_TEST_MOUNTS";
+
+    /// Reports that a test could not run here: fails it under [`REQUIRE_MOUNTS`].
+    pub fn skipped(why: &str) {
+        let required = std::env::var_os(REQUIRE_MOUNTS).is_some_and(|v| v != "0");
+        assert!(!required, "{why}, and {REQUIRE_MOUNTS} is set");
+        use std::io::Write;
+        // Written past libtest's capture, so a passing run's log shows it.
+        let _ = writeln!(std::io::stderr(), "skipped: {why}");
+    }
+
+    /// A FUSE file system mounted over a folder that never answers, as a network mount that
+    /// stopped answering: a call under it blocks until the mount is dropped, which unmounts it
+    /// and lets the blocked calls fail with `ENOTCONN`.
+    pub struct StoppedMount {
+        dir: std::ffi::CString,
+        device: Option<std::fs::File>,
+    }
+
+    impl StoppedMount {
+        /// Mounts over `dir`, in the child of [`in_own_namespace`]; None, [`skipped`], where the
+        /// host allows no FUSE mount.
+        pub fn over(dir: &Path) -> Option<StoppedMount> {
+            use std::os::fd::AsRawFd;
+            use std::os::unix::ffi::OsStrExt;
+            let device = (std::fs::OpenOptions::new().read(true).write(true))
+                .open("/dev/fuse")
+                .ok();
+            let target = std::ffi::CString::new(dir.as_os_str().as_bytes()).unwrap();
+            let mounted = device.filter(|d| {
+                let options = format!("fd={},rootmode=40000,user_id=0,group_id=0\0", d.as_raw_fd());
+                // SAFETY: every pointer is a NUL-terminated string that outlives the call.
+                let done = unsafe {
+                    libc::mount(
+                        c"stopped".as_ptr(),
+                        target.as_ptr(),
+                        c"fuse".as_ptr(),
+                        0,
+                        options.as_ptr().cast(),
+                    )
+                };
+                done == 0
+            });
+            if mounted.is_none() {
+                skipped("no FUSE mount here");
+            }
+            Some(StoppedMount {
+                dir: target,
+                device: Some(mounted?),
+            })
+        }
+    }
+
+    impl Drop for StoppedMount {
+        fn drop(&mut self) {
+            // Closing the last device aborts the connection, failing every call waiting on it.
+            drop(self.device.take());
+            // SAFETY: `dir` is a NUL-terminated path that outlives the call.
+            unsafe { libc::umount2(self.dir.as_ptr(), libc::MNT_DETACH) };
+        }
     }
 
     /// `f`'s answer, run on a thread of its own; panics when it takes over five seconds, as a read blocked on a FIFO does.
