@@ -1048,6 +1048,10 @@ airplanehost-failed-off =
 ## apply.rs
 apply-config-toml-does-not-parse-nothing = config.toml does not parse; nothing was written.
 apply-config-toml-could-not-be-written = config.toml could not be written.
+apply-earlier-changes-still-saving = Your earlier changes are still being saved. Try again in a moment.
+apply-home-still-saving-at-close = Your home folder does not answer, so the changes may not be saved. Close again to quit anyway.
+apply-the-changes-could-not-be-saved = The changes could not be saved.
+apply-home-does-not-answer = Your home folder does not answer. The changes were not saved; try again once it does.
 apply-the-autostart-entry-could-not-be = The autostart entry could not be written.
 apply-the-default-programs-could-not-be = The default programs could not be written to mimeapps.list.
 apply-reprise-settings = Reprise Settings

@@ -734,3 +734,286 @@ fn a_close_held_for_a_state_write_quits_without_it_once_its_wait_passed() {
     assert!(a.writes.pending(), "the write is still out");
     assert!(!state.exists());
 }
+
+/// Holds the home worker on a job no wait gave up on; the returned sender lets it go.
+fn busy_home(a: &mut SettingsApp) -> std::sync::mpsc::Sender<()> {
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    drop(a.home().send(move || {
+        let _ = gate.recv();
+    }));
+    go
+}
+
+fn says_home_does_not_answer(a: &SettingsApp) -> bool {
+    let text = reprisekit::tr!("apply-home-does-not-answer");
+    a.error.boxes().any(|b| b.fields.text == text)
+}
+
+#[test]
+fn apply_past_its_wait_says_home_does_not_answer_and_a_later_apply_writes_once() {
+    let path = tmp("dead-home-apply-config").join("config.toml");
+    std::fs::write(&path, "").expect("write");
+    let mut a = SettingsApp::open(path.clone(), "us".into());
+    a.want.slow_keys = true;
+    let go = busy_home(&mut a);
+    let start = Instant::now();
+    assert!(!a.apply());
+    let waited = start.elapsed();
+    assert!(
+        waited >= crate::applyjob::WRITE_WAIT && waited < HANG / 4,
+        "Apply waits its bound: {waited:?}"
+    );
+    assert!(says_home_does_not_answer(&a));
+    assert!(
+        a.dirty() && !a.loaded.slow_keys,
+        "the change stays unapplied"
+    );
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the write never answered", home_idle);
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("read"),
+        "",
+        "nothing is written once Apply gave up"
+    );
+    assert!(a.dirty() && !a.loaded.slow_keys);
+    let sent = a.late.writes_sent;
+    assert!(a.apply());
+    assert_eq!(a.late.writes_sent, sent + 1, "written once");
+    let text = std::fs::read_to_string(&path).expect("read");
+    assert!(text.contains("slow_keys = true"), "{text}");
+}
+
+fn home_idle(a: &SettingsApp) -> bool {
+    a.home.as_ref().is_none_or(|h| h.idle())
+}
+
+#[test]
+fn ok_while_home_is_stuck_keeps_the_sheet_open_and_the_given_up_writes_leave_the_newer_values() {
+    let path = tmp("dead-home-apply-stale").join("config.toml");
+    std::fs::write(&path, "").expect("write");
+    let mut a = SettingsApp::open(path.clone(), "us".into());
+    a.want.slow_keys = true;
+    let go = busy_home(&mut a);
+    assert!(!a.apply());
+    a.want.slow_keys = false;
+    a.want.mouse_keys = true;
+    let start = Instant::now();
+    a.sheet_event(propsheet::Event::Ok);
+    assert!(start.elapsed() < HANG / 4, "OK waits its bound only");
+    assert!(a.display.pending.is_none(), "the sheet stays open");
+    assert!(says_home_does_not_answer(&a));
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the writes never answered", home_idle);
+    assert!(
+        !a.loaded.slow_keys && !a.loaded.mouse_keys,
+        "the given-up writes applied nothing"
+    );
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "");
+    assert!(
+        a.want.mouse_keys && !a.want.slow_keys,
+        "the newer values stay"
+    );
+    assert!(a.apply());
+    let text = std::fs::read_to_string(&path).expect("read");
+    assert!(
+        text.contains("mouse_keys = true") && !text.contains("slow_keys"),
+        "{text}"
+    );
+}
+
+/// config.toml's edit, holding after the job committed until the returned sender lets it go.
+fn held_edit(
+    edit: impl FnOnce(&str) -> Result<String, String> + Send + 'static,
+) -> (std::sync::mpsc::Sender<()>, crate::applyjob::ConfigEdit) {
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    let held = move |text: &str| {
+        let _ = gate.recv();
+        edit(text)
+    };
+    (go, Box::new(held))
+}
+
+#[test]
+fn a_press_committed_before_its_bound_lands_every_part_and_holds_the_close_until_then() {
+    use crate::applyjob::{Pressed, Sent, Writes};
+    let dir = tmp("dead-home-commit");
+    let path = dir.join("config.toml");
+    std::fs::write(&path, "").expect("write");
+    let mut a = SettingsApp::open(path.clone(), "us".into());
+    a.want.slow_keys = true;
+    let (want, loaded) = (a.want.clone(), a.loaded.clone());
+    let (go, edit) = held_edit(move |text| model::save(text, &want, &loaded));
+    let conf = dir.join("locale.conf");
+    let choice = reprisefs::region::Choice {
+        language: "de_DE.UTF-8".into(),
+        formats: None,
+    };
+    let writes = Writes {
+        config: Some((path.clone(), edit)),
+        region: Some((conf.clone(), choice.clone())),
+        ..Writes::default()
+    };
+    let sent = Sent {
+        want: Some(a.want.clone()),
+        region: Some(choice),
+        ..Sent::default()
+    };
+    assert_eq!(a.write_home(writes, sent), Pressed::Landing);
+    assert!(
+        !says_home_does_not_answer(&a),
+        "no box for writes under way"
+    );
+    assert!(!a.quit_now(true), "the close waits for the writes");
+
+    go.send(()).expect("release");
+    let until = Instant::now() + HANG;
+    while !a.wake().quit {
+        assert!(Instant::now() < until, "the close never ended");
+        std::thread::yield_now();
+    }
+    assert!(
+        a.loaded.slow_keys && !a.dirty(),
+        "the sheet shows it applied"
+    );
+    let text = std::fs::read_to_string(&path).expect("read");
+    assert!(text.contains("slow_keys = true"), "{text}");
+    let locale = std::fs::read_to_string(&conf).expect("the later part landed too");
+    assert!(locale.contains("de_DE.UTF-8"), "{locale}");
+}
+
+#[test]
+fn a_restore_landing_after_its_reread_was_dropped_shows_the_defaults() {
+    use crate::applyjob::{Pressed, Sent, Writes};
+    let path = tmp("dead-home-restore-late").join("config.toml");
+    std::fs::write(&path, "[accessibility]\nslow_keys = true\n").expect("write");
+    let mut a = SettingsApp::open(path.clone(), "us".into());
+    assert!(a.want.slow_keys);
+    let (go, edit) = held_edit(|_| Ok(String::new()));
+    let writes = Writes {
+        config: Some((path.clone(), edit)),
+        ..Writes::default()
+    };
+    assert_eq!(a.write_home(writes, Sent::default()), Pressed::Landing);
+    assert!(!a.config_changed(), "the reread is left behind the write");
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the writes never landed", |a| {
+        !a.writes_late() && home_idle(a)
+    });
+    a.wake();
+    assert!(!a.want.slow_keys && !a.loaded.slow_keys);
+    let page = &a.sheet.pages[Page::TextKeys.index()];
+    assert_eq!(
+        page.checked("slow_keys"),
+        Some(false),
+        "the page shows the default"
+    );
+}
+
+#[test]
+fn a_startup_change_alone_on_a_home_that_does_not_answer_says_so_and_writes_nothing_late() {
+    use crate::applyjob::{Autostart, Pressed, Sent, Writes};
+    use std::os::unix::fs::FileTypeExt;
+    let dir = tmp("dead-home-startup-only");
+    let entry = dir.join("app.desktop");
+    fifo(&entry);
+    let mut a = app("dead-home-startup-only-app");
+    let e = reprisefs::autostart::Entry {
+        id: "app".into(),
+        name: "App".into(),
+        exec: "app".into(),
+        exec_line: "app".into(),
+        hidden: false,
+        only_show_in: Vec::new(),
+        not_show_in: Vec::new(),
+        try_exec: None,
+        path: None,
+        terminal: false,
+        under_systemd: false,
+        user: true,
+        stand_in: false,
+    };
+    let writes = Writes {
+        autostart: Some(Autostart {
+            dir: dir.clone(),
+            desktops: Vec::new(),
+            config_dirs: Vec::new(),
+            moved: vec![(e, false)],
+        }),
+        ..Writes::default()
+    };
+    assert_eq!(a.write_home(writes, Sent::default()), Pressed::Unanswered);
+    assert!(says_home_does_not_answer(&a));
+
+    answer_with(&entry, "[Desktop Entry]\nExec=app\n");
+    wake_until(&mut a, "the job never ended", home_idle);
+    let kept = std::fs::metadata(&entry).expect("the entry");
+    assert!(
+        kept.file_type().is_fifo(),
+        "nothing is written once Apply gave up"
+    );
+}
+
+#[test]
+fn an_import_made_while_an_apply_is_landing_reaches_the_sheet() {
+    use crate::applyjob::{Pressed, Sent, Writes};
+    let path = tmp("dead-home-import-late").join("config.toml");
+    std::fs::write(&path, "").expect("write");
+    let mut a = SettingsApp::open(path.clone(), "us".into());
+    a.want.slow_keys = true;
+    let (want, loaded) = (a.want.clone(), a.loaded.clone());
+    let (go, edit) = held_edit(move |text| model::save(text, &want, &loaded));
+    let writes = Writes {
+        config: Some((path.clone(), edit)),
+        ..Writes::default()
+    };
+    let sent = Sent {
+        want: Some(a.want.clone()),
+        ..Sent::default()
+    };
+    assert_eq!(a.write_home(writes, sent), Pressed::Landing);
+    go.send(()).expect("release");
+    let until = Instant::now() + HANG;
+    while !home_idle(&a) {
+        assert!(Instant::now() < until, "the job never ended");
+        std::thread::yield_now();
+    }
+
+    // The Import lands after the job's write and before its answer is taken in.
+    std::fs::write(&path, "[accessibility]\nmouse_keys = true\n").expect("import");
+    let held = stop_home(&mut a);
+    assert!(!a.config_changed(), "the reread is left behind");
+    held.send(()).expect("release");
+    wake_until(&mut a, "the reread never landed", |a| {
+        !a.writes_late() && home_idle(a)
+    });
+    a.wake();
+    assert!(a.loaded.mouse_keys && a.want.mouse_keys, "the Import shows");
+}
+
+#[test]
+fn a_close_past_its_wait_on_an_apply_still_landing_shows_the_sheet_and_a_second_close_quits() {
+    use crate::applyjob::{Pressed, Sent, Writes};
+    let path = tmp("dead-home-close-landing").join("config.toml");
+    std::fs::write(&path, "").expect("write");
+    let mut a = SettingsApp::open(path.clone(), "us".into());
+    a.want.slow_keys = true;
+    let (want, loaded) = (a.want.clone(), a.loaded.clone());
+    let (go, edit) = held_edit(move |text| model::save(text, &want, &loaded));
+    let writes = Writes {
+        config: Some((path.clone(), edit)),
+        ..Writes::default()
+    };
+    assert_eq!(a.write_home(writes, Sent::default()), Pressed::Landing);
+    assert!(!a.quit_now(true), "the close waits for the writes");
+    let told = reprisekit::tr!("apply-home-still-saving-at-close");
+    wake_until(&mut a, "the close never said so", |a| {
+        a.error.boxes().any(|b| b.fields.text == told)
+    });
+    assert!(!a.closing, "the sheet shows again");
+    a.error.close();
+    assert!(a.quit_now(true), "a second close quits");
+    drop(go);
+}

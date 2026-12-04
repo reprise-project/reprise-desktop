@@ -11,6 +11,7 @@ mod additem;
 mod airplanehost;
 mod appearancepage;
 mod apply;
+mod applyjob;
 mod autostart;
 mod backgroundhost;
 mod backgroundpage;
@@ -499,6 +500,10 @@ struct SettingsApp {
     defaults_writes: Vec<defaultshost::DefaultsWrite>,
     /// Writes on `home` nothing waits for; a close waits for them until `close_by`.
     writes: homeread::HomeWrites,
+    /// A press's writes under home that missed their wait, until they land.
+    late_writes: Option<applyjob::Late>,
+    /// A close outlasted the wait for `late_writes` and said so; the next close quits.
+    late_told: bool,
     close_by: Option<std::time::Instant>,
     types: ListView<IconRows>,
     types_focus: bool,
@@ -986,6 +991,8 @@ impl SettingsApp {
             defaults_panicked: false,
             defaults_writes: Vec::new(),
             writes: homeread::HomeWrites::default(),
+            late_writes: None,
+            late_told: false,
             close_by: None,
             pads: Vec::new(),
             pad_picked: 0,
@@ -1501,7 +1508,7 @@ impl repriseapp::Extended for SettingsApp {
 
     /// Ended from outside (SIGTERM, a lost connection): the window's size and page are kept as a
     /// close keeps them, waiting for the writes on home nothing waited for as long as the rescue
-    /// allows. Unapplied changes are not written.
+    /// allows. Unapplied changes are not written, and an Apply still landing is not waited for.
     fn emergency(&mut self) {
         self.save_window();
         self.flush_writes(std::time::Instant::now() + repriseapp::rescue_wait());
