@@ -339,6 +339,10 @@ fn main() {
     if cli.remote_desktop_failed {
         std::process::exit(reprisebus::remote::tell_failed());
     }
+    // The session alone: the greeter and the conversation helpers keep the PATH they got.
+    if let Some(path) = spawn::take_user_bin() {
+        log::info!("PATH with the user's bin folder: {path:?}");
+    }
     crash::install(cli.after_crash);
     if let Err(e) = fdlimit::raise() {
         log::warn!("open-file limit not raised: {e}");
