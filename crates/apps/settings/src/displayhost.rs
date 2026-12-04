@@ -57,8 +57,9 @@ pub struct DisplayHost {
     /// The times the sheet set `model.layouts_saved` itself: a read of the layouts asked before
     /// the last one is older than what the sheet knows.
     pub layouts_marks: u64,
-    /// Use My Display Settings waits for the saved layouts' read to land.
-    pub login_due: bool,
+    /// Use My Display Settings waits for the saved layouts' read asked at these
+    /// `layouts_marks` to land.
+    pub login_due: Option<u64>,
     pub flow: Flow,
     /// The button pressed; the flow starts once the event is back in
     /// `App::event`, which has the `Ctx`.

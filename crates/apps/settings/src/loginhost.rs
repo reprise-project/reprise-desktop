@@ -469,7 +469,7 @@ impl SettingsApp {
     /// Use My Display Settings: the login screen is to run each output as the session runs it now.
     pub(crate) fn login_use_displays(&mut self) {
         if !self.reread_layouts() {
-            self.display.login_due = true;
+            self.display.login_due = Some(self.display.layouts_marks);
             return;
         }
         let primary = self.session_primary(&self.display.connected);

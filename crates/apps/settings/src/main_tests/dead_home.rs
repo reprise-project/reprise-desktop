@@ -459,6 +459,54 @@ fn a_layouts_read_that_lands_after_the_sheet_saved_them_leaves_them_saved() {
     assert!(a.display.model.layouts_saved, "the older read is dropped");
 }
 
+/// Waits until the late layouts read landed in its slot.
+fn layouts_landed(a: &SettingsApp) {
+    let until = Instant::now() + HANG;
+    while a.late.layouts.lock().expect("the slot").is_none() {
+        assert!(Instant::now() < until, "the read never landed");
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn use_my_display_settings_waiting_on_a_layouts_read_the_sheet_made_stale_is_dropped() {
+    let mut a = app("dead-home-login-due");
+    a.display.layouts = tmp("dead-home-login-due-file").join("displays.toml");
+    let go = stop_home(&mut a);
+    a.login_use_displays();
+    assert_eq!(a.display.login_due, Some(0), "it waits for the layouts");
+    a.mark_layouts(true);
+    go.send(()).expect("release");
+    layouts_landed(&a);
+    a.wake();
+    assert_eq!(a.display.login_due, None, "a later read does not run it");
+    assert!(!a.error.is_shown(), "it did not run");
+}
+
+#[test]
+fn use_my_display_settings_outlasts_a_layouts_read_asked_before_it() {
+    let mut a = app("dead-home-login-older");
+    a.display.layouts = tmp("dead-home-login-older-file").join("displays.toml");
+    let go = stop_home(&mut a);
+    a.mark_layouts(true);
+    a.login_use_displays();
+    assert_eq!(a.display.login_due, Some(1));
+    // A read asked before the mark, landing first.
+    *a.late.layouts.lock().expect("the slot") = Some((0, (false, String::new())));
+    a.wake();
+    assert_eq!(
+        a.display.login_due,
+        Some(1),
+        "an older read leaves it waiting"
+    );
+    go.send(()).expect("release");
+    layouts_landed(&a);
+    a.wake();
+    assert_eq!(a.display.login_due, None);
+    // With no screens listed, running it says so.
+    assert!(a.error.is_shown(), "the read it waited on ran it");
+}
+
 #[test]
 fn a_custom_colour_edited_before_the_state_file_lands_goes_onto_its_palette() {
     use reprisekit::theme::Color;
