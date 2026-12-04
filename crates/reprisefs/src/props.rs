@@ -1113,6 +1113,12 @@ impl Defaults {
         default_in_lists(&self.lists, self.tree(), mime, apps)
     }
 
+    /// [`Defaults::default_app`] for `mime` itself, never a parent type's: a type with no program
+    /// of its own (say text/calendar) gets none rather than the text editor.
+    pub fn own_default_app(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
+        own_default_in_lists(&self.lists, self.tree(), mime, apps)
+    }
+
     /// [`chosen_default`] in these lists and tree.
     pub fn chosen_default(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
         chosen_in_lists(&self.lists, self.tree(), mime, apps)
@@ -1232,17 +1238,7 @@ fn default_of_names(lists: &[String], names: &[String], apps: &[AppEntry]) -> Op
         .or_else(declared)
 }
 
-/// [`default_app`] for `mime` itself, never a parent type's: a type with no program of its own
-/// (say text/calendar) gets none rather than the text editor.
-pub fn own_default_app(mime: &str, apps: &[AppEntry]) -> Option<usize> {
-    let lists: Vec<String> = mimeapps_paths()
-        .iter()
-        .filter_map(|p| std::fs::read_to_string(p).ok())
-        .collect();
-    own_default_in_lists(&lists, MimeTree::shared(), mime, apps)
-}
-
-/// [`own_default_app`] over `lists`, as [`default_in_lists`] is to [`default_app`].
+/// [`Defaults::own_default_app`] over `lists`, as [`default_in_lists`] is to [`default_app`].
 pub fn own_default_in_lists(
     lists: &[String],
     tree: &MimeTree,
