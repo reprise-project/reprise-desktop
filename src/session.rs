@@ -939,6 +939,9 @@ pub struct Session {
     pub started: bool,
     /// What autostart started, while `restore` waits for the app index's first scan.
     pub held: Option<Vec<Entry>>,
+    /// The restore's hold ran out: until a list holding windows is saved, an empty one keeps the
+    /// last session's.
+    pub gave_up: bool,
     /// The save `settle` armed.
     pub save_timer: Option<RegistrationToken>,
     /// Something the list is taken from changed since the last save.
@@ -982,8 +985,9 @@ impl Session {
 /// Take the open windows' apps and tab groups as the session to restore at
 /// the next login (empty when `[session] restore` is off) and queue the
 /// state file's write. Lock mode keeps the last one: its places are on Remote outputs, and so
-/// does a session whose app index holds no scan yet or whose state file is unread. A helper's
-/// windows are left out ([`saves`]).
+/// does a session whose app index holds no scan yet or whose state file is unread, or whose
+/// restore gave up ([`hold_ran_out`]) while no window is saved yet. A helper's windows are left
+/// out ([`saves`]).
 pub fn save(state: &mut State) {
     state.session.owed = false;
     #[cfg(test)]
@@ -1070,6 +1074,11 @@ pub fn save(state: &mut State) {
                 })
             })
             .collect();
+        // The last session's apps never started: an empty list would drop them at the next login.
+        if state.session.gave_up && saved.is_empty() {
+            return;
+        }
+        state.session.gave_up = false;
         let tabs = pick_tabs(&groups, &saved);
         let snaps = crate::sessionsnap::pick_snaps(&state.snap_arrangements(), &saved);
         (saved, tabs, snaps)
@@ -1212,6 +1221,7 @@ pub(crate) fn hold_ran_out(state: &mut State) {
     if std::mem::take(&mut state.session.restore_unfinished) {
         crate::state::save_session_restoring(false);
     }
+    state.session.gave_up = true;
     state.session.started = true;
     state.session.owe();
 }
@@ -2601,6 +2611,38 @@ mod tests {
             .map(|a| a.app_id.as_str())
             .collect();
         assert_eq!(ids, ["calc"], "a log off saves the window open then");
+    }
+
+    #[test]
+    fn a_restore_that_gave_up_keeps_the_saved_list_until_a_window_is_saved() {
+        let mut h = crate::harness::Harness::new();
+        h.state.apps_watch = crate::appindex::AppIndexWatch::new(true);
+        h.output("TEST-1", 1024, 768);
+        h.state.session.apps = vec![saved("foot", "foot.desktop", 0)];
+        crate::spawn::record();
+        restore(&mut h.state, &[]);
+        h.run_for(RESTORE_HOLD.as_millis() as u64 + 200);
+        let apps = vec![app("foot", "foot", None), app("calc", "calc", None)];
+        crate::appindex::indexed(&mut h.state, apps);
+        h.run_for(200);
+        end(&mut h.state);
+        let ids = |h: &crate::harness::Harness| -> Vec<String> {
+            (h.state.session.apps.iter())
+                .map(|a| a.app_id.clone())
+                .collect()
+        };
+        assert_eq!(ids(&h), ["foot"], "no window open keeps the last list");
+        let mut c = h.connect();
+        let calc = h.map_toplevel(&mut c, "calc", 300, 200);
+        end(&mut h.state);
+        assert_eq!(ids(&h), ["calc"], "the window open then replaces it");
+        c.destroy(calc);
+        h.roundtrip(&mut c);
+        end(&mut h.state);
+        assert!(
+            ids(&h).is_empty(),
+            "once a window was saved, none open saves none"
+        );
     }
 
     #[test]
