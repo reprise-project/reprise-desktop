@@ -1897,14 +1897,29 @@ mod tests {
         assert!(up(&h), "back once the panel closes");
     }
 
-    #[test]
-    fn end_program_over_a_window_without_an_app_id_takes_its_title_then_its_process_name() {
-        let mut child = std::process::Command::new("sleep")
-            .arg("30")
+    /// A `cat` past its exec, with its pid and name: right after `spawn`, `/proc/<pid>/exe` can
+    /// still name this test binary.
+    fn running_child() -> (std::process::Child, i32, String) {
+        use std::io::{BufRead, Write};
+        let mut child = std::process::Command::new("cat")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
+        child.stdin.as_mut().unwrap().write_all(b"up\n").unwrap();
+        let mut line = String::new();
+        let mut out = std::io::BufReader::new(child.stdout.as_mut().unwrap());
+        out.read_line(&mut line).unwrap();
+        assert_eq!(line, "up\n", "cat echoes once it runs");
         let pid = child.id() as i32;
         let program = program_name(pid).expect("the child has a name");
+        assert_eq!(program, "cat", "the child's own name");
+        (child, pid, program)
+    }
+
+    #[test]
+    fn end_program_over_a_window_without_an_app_id_takes_its_title_then_its_process_name() {
+        let (mut child, pid, program) = running_child();
         let mut h = crate::harness::Harness::new();
         crate::fsjobs::setup(&mut h.state);
         h.output("o", 800, 600);
@@ -1933,12 +1948,7 @@ mod tests {
 
     #[test]
     fn end_program_held_under_a_welcome_panel_takes_its_process_name_and_keeps_it() {
-        let mut child = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
-        let pid = child.id() as i32;
-        let program = program_name(pid).expect("the child has a name");
+        let (mut child, pid, program) = running_child();
         let mut h = crate::harness::Harness::new();
         crate::fsjobs::setup(&mut h.state);
         h.output("o", 800, 600);
