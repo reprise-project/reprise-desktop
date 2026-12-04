@@ -278,7 +278,7 @@ impl Explorer {
         let (back, fwd, up) = (
             self.can_back(),
             self.history.can_forward(),
-            self.place.parent_in(&self.drive_mounts).is_some(),
+            self.place.up_in(&self.drive_mounts).is_some(),
         );
         for (i, on) in [(0, back), (1, fwd), (2, up)] {
             match &mut self.toolbar.items[i] {

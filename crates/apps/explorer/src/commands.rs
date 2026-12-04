@@ -428,7 +428,7 @@ impl Explorer {
                 Some(p) => self.show(p, ctx),
                 None => Reply::none(),
             },
-            Command::Up => match self.place.parent_in(&self.drive_mounts) {
+            Command::Up => match self.place.up_in(&self.drive_mounts) {
                 Some(p) => self.return_to(p, ctx, Self::go),
                 None => Reply::none(),
             },

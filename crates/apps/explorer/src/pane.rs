@@ -427,7 +427,7 @@ impl Explorer {
             self.read_dims(i, ctx);
         }
         let sel = self.pane_selection();
-        let parent = self.place.parent_in(&self.drive_mounts);
+        let parent = self.place.up_in(&self.drive_mounts);
         let icon_px = reprisekit::controls::taskpane::icon_px(ctx.theme.text);
         let pictures = self.pane_pictures();
         let key = (
@@ -726,8 +726,8 @@ mod tests {
         );
         assert!(s.rows.iter().all(|r| r.enabled));
 
-        let s = other_places(&Place::Documents, Some(Place::Desktop), &[]);
-        assert_eq!(texts(&s), ["Desktop", home.as_str(), "Computer"]);
+        let s = other_places(&Place::Documents, Some(Place::Home), &[]);
+        assert_eq!(texts(&s), [home.as_str(), "Desktop", "Computer"]);
         let s = other_places(
             &Place::Folder(PathBuf::from("/home/u/Reports")),
             Some(Place::Home),
