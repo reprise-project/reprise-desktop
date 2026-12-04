@@ -733,6 +733,8 @@ pub struct Fill {
     pub at: Vec<usize>,
     pub job: Job<Kids>,
     pub again: bool,
+    /// A listing's read of the node on its way: moot once that listing lands with the node read.
+    pub listing: bool,
 }
 
 impl Fill {
@@ -742,6 +744,7 @@ impl Fill {
             at,
             job,
             again: false,
+            listing: false,
         }
     }
 

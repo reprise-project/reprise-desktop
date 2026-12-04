@@ -213,6 +213,42 @@ fn relists_past_a_node_that_does_not_answer_hold_one_read_of_it() {
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
 }
 
+/// Navigating back and forth faster than the listings land, while the Folders nodes on the way do
+/// not answer, holds one read of each node.
+#[test]
+fn quick_navigation_past_nodes_that_do_not_answer_holds_one_read_of_each() {
+    let dir = tempfile::Builder::new()
+        .prefix("tree")
+        .tempdir()
+        .expect("a temp dir shown in the tree");
+    let places = ["a", "b"].map(|name| {
+        let at = dir.path().join(name);
+        std::fs::create_dir_all(at.join("inner")).expect("mkdir");
+        Place::Folder(at)
+    });
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let trees = Arc::new(RwLock::new(()));
+    let closed = trees.write().expect("lock");
+    ex.held_trees = Some(trees.clone());
+    ex.held_listings = Some(Arc::new(RwLock::new(())));
+    for i in 0..40 {
+        ex.run(Command::GoTo(places[i % 2].clone()), &mut ctx);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+    // The listings left behind end on their own threads.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while Arc::strong_count(&trees) > 4 && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(Arc::strong_count(&trees), 4, "one read of each node is out");
+    assert_eq!(ex.filling.len(), 2, "each node's read is its fill");
+    drop(closed);
+    (ex.held_trees, ex.held_listings) = (None, None);
+    wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
+}
+
 /// A Folders node read again after a file operation (a folder made in it) reads on a listing
 /// thread: one that does not answer (a dead mount) leaves the node as it was and fills on a wake.
 #[test]
@@ -962,7 +998,7 @@ fn typing_while_the_folder_read_hangs_starts_no_other_read() {
     let mut ctx = test_ctx();
     let place = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(place.clone(), &mut ctx);
-    let read = ex.reader(place.clone(), &ctx);
+    let read = ex.reader(place.clone(), &ctx).0;
     let (answer, gate) = std::sync::mpsc::channel::<()>();
     ex.reading = Some(crate::Reading {
         key: (place, ex.folders.show_hidden, ctx.icons.scale()),

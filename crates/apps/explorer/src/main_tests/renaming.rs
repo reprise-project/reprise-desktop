@@ -36,7 +36,7 @@ fn a_rename_whose_relist_lands_late_keeps_the_renamed_item_selected() {
     let place = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(place.clone(), &mut ctx);
     ex.sv.selection.set_only(Some(0));
-    let before = ex.reader(place.clone(), &ctx)();
+    let before = (ex.reader(place.clone(), &ctx).0)();
     let (answer, gate) = std::sync::mpsc::channel::<()>();
     ex.reading = Some(crate::Reading {
         key: (place, ex.folders.show_hidden, ctx.icons.scale()),
