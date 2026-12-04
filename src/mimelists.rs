@@ -28,7 +28,7 @@ pub struct MimeLists {
     late: Option<Answer<Option<Defaults>>>,
     /// [`WAIT`], for a test to shorten.
     #[cfg(test)]
-    wait: Duration,
+    pub(crate) wait: Duration,
 }
 
 impl Default for MimeLists {

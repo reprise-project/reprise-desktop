@@ -78,7 +78,7 @@ struct CalendarView {
     model: Calendar,
     /// The bar whose clock opened it, to stand against when it grows.
     bar: TreeId,
-    /// What a click on an event opens, read with the first day's events.
+    /// What a click on an event opens, picked as the popup opens.
     program: Option<reprisefs::apps::AppEntry>,
     /// In `layers.menu`, tagged `SceneOwner::Calendar`: the glass tree,
     /// then the buffer.
@@ -230,8 +230,13 @@ fn open(state: &mut State, bar: TreeId) {
     model.time = ticks.then(time_line);
     model.date = date_line();
     let events = state.config.taskbar.calendar_events && agenda_fits(state, bar);
+    let program = match events {
+        true => calendar_program(&state.mime_lists.get(), &state.app_index).cloned(),
+        false => None,
+    };
+    let opens = program.is_some();
     model.agenda =
-        (events && state.calendar.eds == Some(true)).then(|| Agenda::new((y, m, d), false));
+        (events && state.calendar.eds == Some(true)).then(|| Agenda::new((y, m, d), opens));
     let size = calendar::popup_size(&state.config.theme.controls(), model.agenda.is_some());
     let Some((output, (x, top))) = place(state, bar, size) else {
         return;
@@ -248,7 +253,7 @@ fn open(state: &mut State, bar: TreeId) {
     state.calendar.view = Some(CalendarView {
         model,
         bar,
-        program: None,
+        program,
         tree,
         glass_tree,
         glass: Backdrop::new(&state.glass),
@@ -265,7 +270,6 @@ fn open(state: &mut State, bar: TreeId) {
     }
     redraw(state);
     if events {
-        pick_program(state);
         read_day(state, (y, m, d));
         arm_refresh(state);
     }
@@ -319,25 +323,6 @@ pub fn setup(state: &mut State) {
     });
 }
 
-/// Picks what a click on an event of the popup just opened starts, on a file job since it reads
-/// the mime-apps lists.
-fn pick_program(state: &mut State) {
-    let apps = state.app_index.clone();
-    state.spawn_fs_job(move || {
-        let program = calendar_program(&apps).cloned();
-        Box::new(move |state: &mut State| {
-            let Some(v) = state.calendar.view.as_mut() else {
-                return;
-            };
-            v.program = program;
-            if let Some(a) = v.model.agenda.as_mut() {
-                a.opens = v.program.is_some();
-            }
-            redraw(state);
-        })
-    });
-}
-
 /// Reads day `day`'s events off the loop for the open popup.
 fn read_day(state: &mut State, day: (i32, u32, u32)) {
     state.calendar.asked += 1;
@@ -364,11 +349,15 @@ fn read_events(_day: (i32, u32, u32)) -> Result<Option<reprisebus::eds::Day>, St
     }))
 }
 
-/// The program a click on an event opens: the default for calendar files, else for webcal links,
-/// else GNOME Calendar.
-fn calendar_program(apps: &[reprisefs::apps::AppEntry]) -> Option<&reprisefs::apps::AppEntry> {
-    reprisefs::props::own_default_app("text/calendar", apps)
-        .or_else(|| reprisefs::props::default_app("x-scheme-handler/webcal", apps))
+/// The program a click on an event opens: the default in `lists` for calendar files, else for
+/// webcal links, else GNOME Calendar.
+fn calendar_program<'a>(
+    lists: &reprisefs::props::Defaults,
+    apps: &'a [reprisefs::apps::AppEntry],
+) -> Option<&'a reprisefs::apps::AppEntry> {
+    lists
+        .own_default_app("text/calendar", apps)
+        .or_else(|| lists.default_app("x-scheme-handler/webcal", apps))
         .map(|i| &apps[i])
         .or_else(|| apps.iter().find(|a| a.id == GNOME_CALENDAR))
 }
@@ -1000,6 +989,51 @@ mod tests {
             .unwrap()
             .opens;
         assert!(opens, "its events open the program");
+    }
+
+    /// `~/.config` lies on a mount that stopped answering: each open picks the program that
+    /// declares calendar files at once, and leaves the file jobs' threads free.
+    #[test]
+    fn the_popup_opens_at_once_on_a_stopped_config_home_and_holds_no_file_job() {
+        if !crate::harness::in_child_with_mounts(
+            "calendarview::tests::the_popup_opens_at_once_on_a_stopped_config_home_and_holds_no_file_job",
+        ) {
+            return;
+        }
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Instant;
+        let conf = reprisexdg::config_home().expect("a config home");
+        std::fs::create_dir_all(&conf).expect("mkdir");
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        crate::fsjobs::setup(&mut h.state);
+        h.state.calendar.eds = Some(true);
+        h.state.mime_lists.wait = Duration::from_millis(50);
+        let text = "[Desktop Entry]\nType=Application\nName=Planner\nExec=planner\nMimeType=text/calendar;\n";
+        let id = "planner.desktop".parse().expect("an id");
+        h.state.app_index = vec![reprisefs::apps::parse_desktop(text, &id).expect("Planner")];
+        let bar = h.state.bars[0].tree;
+        let stopped = crate::harness::StoppedMount::over(&conf);
+        for _ in 0..=crate::fsjobs::MAX_THREADS {
+            let start = Instant::now();
+            open(&mut h.state, bar);
+            assert!(
+                start.elapsed() < crate::harness::HANG / 4,
+                "the popup waited on the lists"
+            );
+            let view = h.state.calendar.view.as_ref().expect("the popup");
+            let program = view.program.as_ref().map(|a| a.id.to_string());
+            assert_eq!(program.as_deref(), Some("planner.desktop"));
+        }
+        let landed = Arc::new(AtomicBool::new(false));
+        let lands = landed.clone();
+        h.state.spawn_fs_job(move || {
+            lands.store(true, Ordering::Release);
+            Box::new(|_| {})
+        });
+        h.until("a file job lands", |_| landed.load(Ordering::Acquire));
+        drop(stopped);
     }
 
     #[test]
