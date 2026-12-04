@@ -622,6 +622,9 @@ impl State {
             if surface.is_none() {
                 self.keyboard_turn.left();
                 crate::wake::entered(self, None);
+                if keyboard.current_focus().is_some() {
+                    self.ime.vk.im_deactivated();
+                }
             }
             keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
         }

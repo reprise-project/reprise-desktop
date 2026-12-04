@@ -368,7 +368,6 @@ impl ObjectData<State> for ImTap {
                     .delete_surrounding(before as u32, after as u32);
             }
             zwp_input_method_v2::REQ_COMMIT_OPCODE => {
-                data.ime.vk.im_committed();
                 committed = serving;
                 if let Some(Argument::Uint(serial)) = msg.args.first_mut() {
                     *serial = data.ime.field.smithay_serial(*serial);
@@ -474,6 +473,9 @@ impl State {
         let events = self.ime.field.sync(want);
         if events.is_empty() && caret == self.ime.field.caret() {
             return;
+        }
+        if events.contains(&ImEvent::Deactivate) {
+            self.ime.vk.im_deactivated();
         }
         if let Some(im) = &im {
             for e in events {
