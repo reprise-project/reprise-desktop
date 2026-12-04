@@ -291,6 +291,39 @@ fn the_startup_list_read_while_home_is_stuck_lands_on_a_wake() {
 }
 
 #[test]
+fn the_cursor_preview_is_blank_until_its_pointers_land() {
+    let mut a = app("dead-home-cursor");
+    let ground = (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0));
+    let go = stop_home(&mut a);
+    let start = Instant::now();
+    a.refresh_preview(ground, 1);
+    assert!(start.elapsed() < HANG / 4, "the loop waited on the theme");
+    assert!(a.pointers.is_none() && a.preview_for.is_some());
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the pointers never landed", |a| {
+        a.pointers.is_some()
+    });
+    assert!(a.preview_for.is_none(), "the preview draws again");
+    a.refresh_preview(ground, 1);
+    assert!(a.preview_for.is_some());
+}
+
+#[test]
+fn a_config_reread_and_the_pointer_load_left_while_home_is_stuck_both_land() {
+    let mut a = app("dead-home-two-reads");
+    std::fs::write(&a.path, "[taskbar]\nauto_hide = true\n").expect("write");
+    let ground = (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0));
+    let go = stop_home(&mut a);
+    assert!(!a.config_changed());
+    a.refresh_preview(ground, 1);
+    go.send(()).expect("release");
+    wake_until(&mut a, "a read left behind never landed", |a| {
+        a.loaded.taskbar_auto_hide && a.pointers.is_some()
+    });
+}
+
+#[test]
 fn forget_layouts_while_home_is_stuck_shows_them_gone_and_removes_them_once_it_answers() {
     let mut a = app("dead-home-forget");
     a.display.layouts = tmp("dead-home-forget").join("displays.toml");

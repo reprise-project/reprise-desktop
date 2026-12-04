@@ -1,7 +1,10 @@
 //! Settings' worker for the files under home, which may lie on a network mount that stopped
-//! answering, and the reads it hands the loop late: config.toml and the autostart folders.
+//! answering, and the reads it hands the loop late: config.toml, the autostart folders and the
+//! Cursor page's pointers.
 
 use crate::SettingsApp;
+use crate::cursors::Pointers;
+use reprisekit::raster::Canvas;
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// How long the loop waits for a read under home before it goes on without it. Tests wait as
@@ -24,6 +27,7 @@ pub(crate) struct LateReads {
     /// older than what the sheet holds.
     pub(crate) config_writes: u64,
     pub(crate) entries: Late<Vec<reprisefs::autostart::Entry>>,
+    pub(crate) pointers: Late<(Pointers, Vec<Option<Canvas>>)>,
 }
 
 fn take<T>(late: &Late<T>) -> Option<T> {
@@ -74,6 +78,11 @@ impl SettingsApp {
         }
         if let Some(entries) = take(&self.late.entries) {
             self.scanned(entries);
+            changed = true;
+        }
+        if let Some(pointers) = take(&self.late.pointers) {
+            self.pointers = Some(pointers);
+            self.preview_for = None;
             changed = true;
         }
         changed

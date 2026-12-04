@@ -622,6 +622,8 @@ struct SettingsApp {
     err_icon: Option<Canvas>,
     open_error: Option<String>,
     preview_for: Option<PreviewKey>,
+    /// The Cursor preview's pointers as last read on `home`.
+    pointers: Option<(cursors::Pointers, Vec<Option<Canvas>>)>,
     /// A Light or Dark preview radio was picked since the mode last moved: the Appearance sample
     /// keeps that face while a schedule turns.
     face_picked: bool,
@@ -1013,6 +1015,7 @@ impl SettingsApp {
             err_icon: None,
             open_error,
             preview_for: None,
+            pointers: None,
             face_picked: false,
             display: displayhost::DisplayHost {
                 layouts: layouts_file(),
@@ -1085,7 +1088,20 @@ impl SettingsApp {
             return;
         }
         let size = pages::preview_size(self.area(), self.units);
-        let pic = cursors::preview(&key.0, key.1, size, ground, scale);
+        let want = cursors::Pointers::of(&key.0, key.1, size, scale);
+        let read = match &self.pointers {
+            Some((have, read)) if *have == want => Some(read.clone()),
+            _ => {
+                let p = want.clone();
+                let read = self.ask_home(
+                    "cursor-pointers",
+                    |l| &l.pointers,
+                    move || (p.clone(), p.load()),
+                );
+                read.map(|(p, read)| self.pointers.insert((p, read)).1.clone())
+            }
+        };
+        let pic = want.draw(read.as_deref().unwrap_or_default(), size, ground);
         self.sheet.pages[Page::Cursor.index()].set_picture(pages::CURSOR_PREVIEW, pic);
         self.preview_for = Some(key);
     }
