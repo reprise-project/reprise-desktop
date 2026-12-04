@@ -41,8 +41,10 @@ pub fn apply(state: &mut State, theme: IconTheme) {
     state.invalidate_desktop();
     state.invalidate_dialogs();
     crate::tray::invalidate_icons(state);
-    let name = state.config.icons.theme.clone();
-    crate::tray::send(state, crate::tray::TrayCommand::IconTheme(name));
+    crate::tray::send(
+        state,
+        crate::tray::TrayCommand::IconTheme(state.icons.theme()),
+    );
     relook(state);
     watch(state);
 }

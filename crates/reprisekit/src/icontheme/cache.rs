@@ -81,8 +81,13 @@ impl Kind {
 
 impl IconCache {
     pub fn new(theme: IconTheme) -> IconCache {
+        IconCache::sharing(Arc::new(theme))
+    }
+
+    /// An empty cache looking names up in `theme`, which another cache may use too.
+    pub fn sharing(theme: Arc<IconTheme>) -> IconCache {
         IconCache {
-            theme: Arc::new(theme),
+            theme,
             cache: HashMap::new(),
             scale: 1,
             known: RefCell::new(HashMap::new()),
