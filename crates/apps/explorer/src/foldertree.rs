@@ -572,6 +572,8 @@ pub fn fill_with(
             |((label, p, opened, own), was)| match was.and_then(|i| old[i].take()) {
                 Some(n) => {
                     let (icon, open_icon) = wear(places, &p, &own, icons);
+                    // An equal place may carry a new name (a renamed device).
+                    places[n.id as usize] = p;
                     let has_children = match opened {
                         Some(opens) if n.children.is_empty() => opens,
                         _ => n.has_children,

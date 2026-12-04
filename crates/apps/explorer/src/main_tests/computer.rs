@@ -1,4 +1,5 @@
 use super::*;
+use crate::place::DeviceName;
 
 /// Computer's view and its tree node read the drives scanned at the
 /// last `/proc/mounts` change: neither stats the mounts again.
@@ -351,7 +352,7 @@ fn a_phone_not_mounted_has_a_node_under_computer_that_mounts_on_opening() {
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
     let address = Place::Device {
         uri: "mtp://Google_Pixel_7_2A0F/".into(),
-        name: "Pixel 7".into(),
+        name: DeviceName("Pixel 7".into()),
     };
     let at = ex.tree_path_of(&Place::Computer).expect("a Computer node");
     let i = (computer_nodes(&ex).iter())
@@ -399,7 +400,7 @@ fn a_phone_node_opened_after_a_mount_opens_it_and_after_an_unplug_goes() {
     wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
     let node = Place::Device {
         uri: "mtp://Google_Pixel_7_2A0F/".into(),
-        name: "Pixel 7".into(),
+        name: DeviceName("Pixel 7".into()),
     };
     assert!(computer_nodes(&ex).contains(&node));
 
@@ -960,7 +961,7 @@ fn a_phone_plugged_and_unplugged_while_a_folder_shows_comes_and_goes_under_compu
     ex.portable_changes = Some(rx);
     let node = Place::Device {
         uri: "mtp://Reprise_Test_Phone/".into(),
-        name: "Test Phone".into(),
+        name: DeviceName("Test Phone".into()),
     };
     assert!(!computer_nodes(&ex).contains(&node));
 
@@ -975,6 +976,40 @@ fn a_phone_plugged_and_unplugged_while_a_folder_shows_comes_and_goes_under_compu
         ex.place,
         Place::Folder(dir.path().to_path_buf()),
         "the view stays"
+    );
+}
+
+#[test]
+fn a_renamed_phone_keeps_its_node_under_computer_with_the_new_name() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let (tx, rx) = std::sync::mpsc::channel();
+    ex.portable_changes = Some(rx);
+    let mut plug = |ex: &mut Explorer, device: reprisefs::portable::Device| {
+        tx.send(vec![device]).unwrap();
+        ex.poll_portable(&mut ctx).expect("a change");
+        wake_until(ex, &mut ctx, |ex| ex.filling.is_empty());
+    };
+    plug(&mut ex, test_phone());
+    let node = Place::Device {
+        uri: "mtp://Reprise_Test_Phone/".into(),
+        name: DeviceName("Test Phone".into()),
+    };
+    let at = ex.tree_path_of(&node).expect("the phone's node");
+    ex.tree.selected = Some(at.clone());
+
+    let renamed = reprisefs::portable::Device {
+        name: "Work Phone".into(),
+        ..test_phone()
+    };
+    plug(&mut ex, renamed);
+    assert_eq!(ex.tree.selected, Some(at.clone()), "the node stays picked");
+    let n = ex.tree.node(&at).expect("the phone's node");
+    assert_eq!(n.label, "Work Phone");
+    assert!(
+        matches!(&ex.tree_places[n.id as usize], Place::Device { name, .. } if name.0 == "Work Phone"),
+        "the node's place carries the new name"
     );
 }
 
