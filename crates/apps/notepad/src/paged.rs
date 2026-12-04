@@ -12,7 +12,7 @@ pub(crate) mod walk;
 
 pub(crate) use view::{At, Opened, Walking, page_recovered};
 
-use crate::document::{Encoding, Format, LineEnd, bom_of, decode_lossy};
+use crate::document::{Encoding, Format, LineEnd, bom_of, decode_lossy, sniff};
 use std::fs::File;
 use std::io;
 use std::os::unix::fs::{FileExt, MetadataExt};
@@ -111,10 +111,7 @@ impl Paged {
         let mut head = vec![0; page_bytes.min(opened.len) as usize];
         let got = read_full_at(&file, &mut head, 0)?;
         head.truncate(got);
-        let sniffed = [Encoding::Utf8, Encoding::Utf16Le, Encoding::Utf16Be]
-            .into_iter()
-            .find(|&e| head.starts_with(bom_of(e)));
-        let encoding = match read_as.or(sniffed) {
+        let encoding = match read_as.or(sniff(&head)) {
             Some(e) => e,
             None => match std::str::from_utf8(&head) {
                 Ok(_) => Encoding::Utf8,
