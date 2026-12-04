@@ -1825,6 +1825,66 @@ fn a_jxl_copy_out_of_a_zip_encodes_on_the_worker_then_updates_the_zip() {
 }
 
 #[test]
+fn a_close_pressed_during_a_jxl_save_into_a_zip_quits_once_the_zip_holds_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let pic = dir.path().join("dunes.jxl");
+    std::fs::write(&pic, b"old").unwrap();
+    let zip = zip_of(dir.path(), "dunes.jxl");
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.encoder = |_, _| Ok(b"new".to_vec());
+    p.path = Some(pic.clone());
+    p.zip_entry = Some((zip, "dunes.jxl".into(), true));
+    p.doc.dirty = true;
+    p.save();
+    p.event(MAIN, Event::CloseRequest, &mut ctx);
+    let reply = land_encode(&mut p, &mut ctx);
+    assert!(!reply.quit && p.zip_save.running());
+    assert!(
+        prompt_up(&p).is_none(),
+        "no question while the zip job runs"
+    );
+    assert!(finish_zip_save(&mut p).quit, "the quit follows the zip job");
+}
+
+#[test]
+fn a_second_save_while_a_jxl_encodes_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.encoder = |_, _| Ok(b"jxl".to_vec());
+    p.doc.dirty = true;
+    let (first, second) = (dir.path().join("a.jxl"), dir.path().join("b.jxl"));
+    p.path = Some(first.clone());
+    p.save();
+    p.path = Some(second.clone());
+    p.save();
+    land_encode(&mut p, &mut ctx);
+    assert!(first.exists() && !second.exists());
+}
+
+#[test]
+fn save_as_keeps_its_jpeg_quality_only_once_the_file_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let jpg = dir.path().join("cat.jpg");
+    std::fs::write(&jpg, b"old").unwrap();
+    let mut p = Paint::new(None);
+    p.doc.dirty = true;
+    let fifty = 3;
+    for (answer, quality) in [(1, repriseapp::saveas::DEFAULT_QUALITY), (0, 50)] {
+        p.saveas_dialog();
+        let dlg = p.saveas.as_mut().unwrap();
+        dlg.set_filter(1);
+        dlg.extra_mut().unwrap().set_combo("quality", fifty);
+        p.saveas_driven(Driven::Picked(jpg.clone()));
+        let (what, _) = prompt_up(&p).expect("the overwrite box");
+        p.prompt.close();
+        p.answered(what, Some(answer));
+        assert_eq!(p.quality, quality, "after answer {answer}");
+    }
+}
+
+#[test]
 fn closing_a_changed_gif_out_of_a_zip_asks_the_plain_question_as_yes_opens_save_as() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = Paint::new(None);

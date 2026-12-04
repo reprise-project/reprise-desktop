@@ -373,12 +373,16 @@ impl Paint {
     }
 
     /// On `Event::Wake`: a worker's encode that ended goes where it was headed, and a close box
-    /// pressed meanwhile is acted on.
+    /// pressed meanwhile is acted on, after the zip job when the bytes started one.
     pub(crate) fn encode_woke(&mut self) -> Option<Reply> {
         let bytes = self.encoding.as_ref()?.job.ended()?;
         let Encoding { to, close, .. } = self.encoding.take()?;
+        let to = match to {
+            Dest::Zip(_) if close => Dest::Zip(Some(Then::Quit)),
+            to => to,
+        };
         let landed = self.encoded(bytes, to);
-        Some(match close {
+        Some(match close && !self.zip_save.running() {
             true => landed.and(self.confirm(Then::Quit)),
             false => landed,
         })
