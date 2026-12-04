@@ -358,10 +358,7 @@ fn main() {
     // Absolute, since children get it as REPRISE_CONFIG and may start in another directory.
     let config_path = std::path::absolute(&config_path).unwrap_or(config_path);
     reprisefs::configfile::set_path(Some(config_path.clone()));
-    startread::migrate(&config_path);
-    if cli.after_crash.is_none() {
-        repriseconf::welcome::mark_first_login(&config_path, &state::path());
-    }
+    startread::migrate(&config_path, cli.after_crash.is_none());
     let config_stamp = configwatch::stamp(&config_path);
     let (config, config_notice, config_file) = config::Config::load(cli.config.as_deref());
     config.warn_retired();

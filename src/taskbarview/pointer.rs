@@ -643,8 +643,8 @@ impl State {
     /// move of ours, on the state writer's thread since it fsyncs; the
     /// order file is otherwise left to whoever wrote it last.
     pub fn quick_store_order(&mut self) {
-        // The order is built from the buttons, which are owed with the state file.
-        if !std::mem::take(&mut self.bar_shared.quick_moved) || self.state_read().is_none() {
+        // The order is built from the buttons, which are owed until the folder is read.
+        if !std::mem::take(&mut self.bar_shared.quick_moved) || !self.quick_read {
             return;
         }
         let Some(dir) = reprisefs::quicklaunch::dir() else {

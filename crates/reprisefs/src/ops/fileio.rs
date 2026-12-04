@@ -221,6 +221,11 @@ pub fn locked_edit<E>(
     reset: bool,
     edit: impl FnOnce(&str) -> Result<String, E>,
 ) -> io::Result<Result<String, E>> {
+    locked_with(path, || edited(path, reset, edit))?
+}
+
+/// Runs `f` under the `flock` [`locked_edit`] takes for `path`, so no editor writes `path` meanwhile.
+pub fn locked_with<T>(path: &Path, f: impl FnOnce() -> T) -> io::Result<T> {
     let dir = match path.parent() {
         Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
         _ => PathBuf::from("."),
@@ -236,6 +241,14 @@ pub fn locked_edit<E>(
         return Err(io::Error::last_os_error());
     }
     let _lock = crate::flock::Locked::new(lock);
+    Ok(f())
+}
+
+fn edited<E>(
+    path: &Path,
+    reset: bool,
+    edit: impl FnOnce(&str) -> Result<String, E>,
+) -> io::Result<Result<String, E>> {
     let mut stale = false;
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
