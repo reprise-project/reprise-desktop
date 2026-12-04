@@ -7,13 +7,18 @@
 //! compositor's own child (`systemd-run --scope` execs it in place), so its reap is its scope's
 //! end. A helper that exits with status 0 quit on its own (its Exit item) and stays gone, as does
 //! one whose restart falls in the session's end. One that ends more than [`RESTARTS`] times
-//! within [`RESTART_WINDOW`] stays gone with one log line.
+//! within [`RESTART_WINDOW`] stays gone with one log line. A restart reads the entries again, so
+//! an entry removed or hidden since login stays gone. The crash restart re-execs in place, so a
+//! helper that outlived the crash is still a child: one still alive after the grace, in an app
+//! scope of its entry and running its command, is watched unless its entry was started again.
 
 use crate::compositor::State;
 use crate::spawn::Ended;
 use reprisefs::autostart::Entry;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use std::collections::HashMap;
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStrExt;
 use std::time::{Duration, Instant};
 
 /// Autostart entries for what Reprise does itself: geoclue's demo agent
@@ -74,6 +79,11 @@ pub fn start(state: &mut State, session_begun: std::thread::JoinHandle<()>, afte
             DYING_GRACE,
             |e| started.extend(launch(e, &terminal, &env).map(|pid| (pid, e.clone()))),
         );
+        // After the grace, so a helper the crash ended is gone or a zombie by then.
+        if after_crash {
+            let kept = surviving(&run, &live_children(), &started, &terminal);
+            started.extend(kept);
+        }
         Box::new(move |state: &mut State| {
             let early = state.helpers.started(started);
             helpers_ended(state, &early);
@@ -93,7 +103,7 @@ const RESTART_DELAY: Duration = Duration::from_secs(1);
 const EARLY_ENDS: usize = 64;
 
 /// The helpers autostart started, to start again when one ends unasked.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Helpers {
     /// The running ones by pid.
     running: Vec<(u32, Entry)>,
@@ -102,6 +112,19 @@ pub struct Helpers {
     /// While the login's start job runs: the ends of children not watched yet, which may be
     /// helpers it started.
     starting: Option<Vec<Ended>>,
+    /// Reads the entries again for a restart, on a job thread ([`find`]).
+    reread: fn(&[String]) -> Vec<Entry>,
+}
+
+impl Default for Helpers {
+    fn default() -> Helpers {
+        Helpers {
+            running: Vec::new(),
+            restarts: HashMap::new(),
+            starting: None,
+            reread: find,
+        }
+    }
 }
 
 impl Helpers {
@@ -176,14 +199,27 @@ pub fn helpers_ended(state: &mut State, ended: &[Ended]) {
     }
 }
 
+/// Read the entries again on a job thread (the scan may wait on the home folder and the user
+/// manager), then start the one with `e`'s id on the loop; none left there leaves it gone.
 fn restart(state: &mut State, e: Entry) {
-    if session_ending() {
-        log::info!("autostart: {} stays gone, the session ends", e.id);
-        return;
-    }
-    if let Some(pid) = launch(&e, &state.config.terminal, &state.env) {
-        state.helpers.watch(pid, e);
-    }
+    let desktops = reprisefs::autostart::desktop_names(Some(&state.env.desktop));
+    let reread = state.helpers.reread;
+    state.spawn_job(move || {
+        let fresh = reread(&desktops).into_iter().find(|f| f.id == e.id);
+        Box::new(move |state: &mut State| {
+            let Some(e) = fresh else {
+                log::info!("autostart: {} no longer starts here; it stays gone", e.id);
+                return;
+            };
+            if session_ending() {
+                log::info!("autostart: {} stays gone, the session ends", e.id);
+                return;
+            }
+            if let Some(pid) = launch(&e, &state.config.terminal, &state.env) {
+                state.helpers.watch(pid, e);
+            }
+        })
+    });
 }
 
 /// Log Off, Turn Off or Restart went past the point of no return, or a SIGTERM or SIGINT waits.
@@ -226,6 +262,81 @@ fn to_launch<'a>(run: &'a [Entry], running: &[String], session: Option<&str>) ->
                 log::info!("autostart: {} still runs from before the crash", e.id);
             }
             !left
+        })
+        .collect()
+}
+
+/// A child of this process: its pid, the unit its cgroup ends in and its command line.
+#[derive(Debug)]
+struct Child {
+    pid: u32,
+    unit: String,
+    argv: Vec<OsString>,
+}
+
+/// The entries of `run` that `launched` did not start again, each with the child in an app scope
+/// of its id that runs its command: helpers started before a crash, which the re-exec kept as
+/// children. A window of the same id (Sounds, Network Connections) runs another command.
+fn surviving(
+    run: &[Entry],
+    children: &[Child],
+    launched: &[(u32, Entry)],
+    terminal: &str,
+) -> Vec<(u32, Entry)> {
+    run.iter()
+        .filter(|e| !launched.iter().any(|(_, l)| l.id == e.id))
+        .filter_map(|e| {
+            let app = reprisefs::apps::AppId::new(&e.id)?;
+            let exec = e.argv(terminal);
+            let child = children.iter().find(|c| {
+                reprisefs::scope::is_app_scope(&c.unit, &app) && same_command(&c.argv, &exec)
+            })?;
+            Some((child.pid, e.clone()))
+        })
+        .collect()
+}
+
+/// Whether `running`, a process's command line, runs `exec`: the same program name and arguments.
+fn same_command(running: &[OsString], exec: &[OsString]) -> bool {
+    let name = |a: &OsString| std::path::Path::new(a).file_name().map(OsString::from);
+    match (running.split_first(), exec.split_first()) {
+        (Some((r, rargs)), Some((e, eargs))) => name(r) == name(e) && rargs == eargs,
+        _ => false,
+    }
+}
+
+/// This process's children that are not zombies.
+fn live_children() -> Vec<Child> {
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
+        return Vec::new();
+    };
+    let mut pids: Vec<u32> = Vec::new();
+    for task in tasks.flatten() {
+        let path = task.path().join("children");
+        match std::fs::read_to_string(&path) {
+            Ok(c) => pids.extend(c.split_whitespace().filter_map(|p| p.parse::<u32>().ok())),
+            Err(e) => log::debug!("autostart: {}: {e}", path.display()),
+        }
+    }
+    pids.into_iter()
+        .filter_map(|pid| {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+            let state = stat.rsplit_once(") ")?.1.chars().next()?;
+            if state == 'Z' {
+                return None;
+            }
+            let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+            let unit = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
+            let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+            let argv = (cmdline.split(|b| *b == 0))
+                .filter(|a| !a.is_empty())
+                .map(|a| std::ffi::OsStr::from_bytes(a).to_os_string())
+                .collect();
+            Some(Child {
+                pid,
+                unit: unit.rsplit('/').next()?.to_string(),
+                argv,
+            })
         })
         .collect()
 }
@@ -490,6 +601,60 @@ mod tests {
         );
     }
 
+    fn child(pid: u32, unit: &str, argv: &[&str]) -> Child {
+        Child {
+            pid,
+            unit: unit.into(),
+            argv: argv.iter().map(OsString::from).collect(),
+        }
+    }
+
+    const SOUND_SCOPE: &str = "app-reprise-reprise\\x2dsound-s3x1ax2x0.scope";
+
+    #[test]
+    fn after_a_crash_the_helper_is_the_child_running_its_command_not_a_window_of_its_id() {
+        let run = [helper("reprise-sound")];
+        let children = [
+            child(40, "app-reprise-foot-s3x1x2x0.scope", &["foot"]),
+            child(41, SOUND_SCOPE, &["/usr/local/bin/reprise-sound"]),
+            child(43, SOUND_SCOPE, &["/usr/local/bin/reprise-sound", "--tray"]),
+        ];
+        let got: Vec<(u32, String)> = surviving(&run, &children, &[], "foot")
+            .into_iter()
+            .map(|(pid, e)| (pid, e.id))
+            .collect();
+        assert_eq!(
+            got,
+            [(43, "reprise-sound".to_string())],
+            "the tray, not Sounds"
+        );
+        assert!(
+            surviving(&run, &children[..2], &[], "foot").is_empty(),
+            "the Sounds window alone is no helper"
+        );
+    }
+
+    #[test]
+    fn after_a_crash_a_helper_started_again_is_watched_only_as_its_new_pid() {
+        let run = [helper("reprise-sound"), helper("reprise-polkit")];
+        let tray = ["reprise-sound", "--tray"];
+        let children = [
+            child(41, SOUND_SCOPE, &tray),
+            child(50, "app-reprise-reprise\\x2dsound-s3x9x2x0.scope", &tray),
+            child(42, "app-reprise-reprise\\x2dpolkit-s3x1ax2x0.scope", &tray),
+        ];
+        let launched = [(50, run[0].clone())];
+        let got: Vec<(u32, String)> = surviving(&run, &children, &launched, "foot")
+            .into_iter()
+            .map(|(pid, e)| (pid, e.id))
+            .collect();
+        assert_eq!(
+            got,
+            [(42, "reprise-polkit".to_string())],
+            "the relaunched sound tray is watched through its launch alone"
+        );
+    }
+
     fn helper(id: &str) -> Entry {
         reprisefs::autostart::parse(id, "[Desktop Entry]\nExec=reprise-sound --tray\n", false)
             .unwrap()
@@ -503,6 +668,7 @@ mod tests {
     fn a_helper_that_ends_unasked_starts_again_and_one_that_quits_does_not() {
         crate::spawn::record();
         let mut h = crate::harness::Harness::new();
+        h.state.helpers.reread = |_| vec![helper("reprise-sound")];
         h.state.helpers.watch(41, helper("reprise-sound"));
         h.state
             .helpers
@@ -536,12 +702,39 @@ mod tests {
     fn a_helper_whose_restart_falls_in_the_sessions_end_stays_gone() {
         crate::spawn::record();
         let mut h = crate::harness::Harness::new();
+        h.state.helpers.reread = |_| vec![helper("reprise-polkit")];
         h.state.helpers.watch(41, helper("reprise-polkit"));
         helpers_ended(&mut h.state, &[killed(41)]);
         crate::crash::ending();
         h.run_for(RESTART_DELAY.as_millis() as u64 + 200);
         crate::crash::not_ending();
         assert!(crate::spawn::recorded().is_empty());
+    }
+
+    fn polkit() -> Entry {
+        reprisefs::autostart::parse(
+            "reprise-polkit",
+            "[Desktop Entry]\nExec=reprise-polkit\n",
+            false,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_helper_whose_entry_is_gone_by_its_restart_stays_gone() {
+        crate::spawn::record();
+        let mut h = crate::harness::Harness::new();
+        h.state.helpers.reread = |_| vec![polkit()];
+        h.state.helpers.watch(41, helper("reprise-sound"));
+        h.state.helpers.watch(42, polkit());
+        helpers_ended(&mut h.state, &[killed(41), killed(42)]);
+        h.until("the restart", |_| !crate::spawn::recorded().is_empty());
+        h.run_for(200);
+        assert_eq!(
+            crate::spawn::recorded(),
+            ["reprise-polkit"],
+            "only the helper whose entry is still there"
+        );
     }
 
     #[test]
