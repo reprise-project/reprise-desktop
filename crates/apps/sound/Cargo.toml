@@ -17,6 +17,7 @@ reprisefs = { path = "../../reprisefs" }
 repriseaudio = { path = "../../repriseaudio" }
 repriseconf = { path = "../../repriseconf" }
 reprisekit = { path = "../../reprisekit" }
+reprisexdg = { path = "../../reprisexdg" }
 reprisetray = { path = "../../reprisetray" }
 serde_json.workspace = true
 zbus.workspace = true

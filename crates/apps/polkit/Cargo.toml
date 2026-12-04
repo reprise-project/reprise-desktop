@@ -17,6 +17,7 @@ reprisebus = { path = "../../reprisebus" }
 reprisefs = { path = "../../reprisefs" }
 repriseconf = { path = "../../repriseconf" }
 reprisekit = { path = "../../reprisekit" }
+reprisexdg = { path = "../../reprisexdg" }
 repriselogin = { path = "../../repriselogin" }
 zbus.workspace = true
 zbus_polkit = "7"

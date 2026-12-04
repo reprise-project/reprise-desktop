@@ -22,7 +22,7 @@ mod window;
 mod worker;
 
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, Sender, channel};
 
 use repriseapp::keys::{dialog_key, form_input};
 use repriseapp::{App, BTN_LEFT, Ctx, Event, PointerInput, Reply, WinId};
@@ -60,6 +60,11 @@ struct UpdatesApp {
     /// The once-a-boot mark of the restart balloon, and this boot's id.
     mark: PathBuf,
     boot: String,
+    /// Reads and writes the mark, which may lie on a home that stopped answering.
+    marks: reprisexdg::worker::Worker,
+    /// The balloons a mark's read past its wait owes, once it lands.
+    late_balloons: (Sender<restart::Due>, Receiver<restart::Due>),
+    waker: Option<repriseapp::Waker>,
     /// Asks the compositor to restart; a test puts a stand-in here.
     restarter: fn() -> zbus::Result<()>,
 
@@ -92,6 +97,9 @@ impl UpdatesApp {
             config: None,
             mark: restart::mark_path(),
             boot: restart::boot_id(),
+            marks: reprisexdg::worker::Worker::new("restart-mark"),
+            late_balloons: channel(),
+            waker: None,
             restarter: reprisebus::tray::restart,
             window: window::Window::new(None),
             units: TextUnits::ONE,
@@ -156,7 +164,7 @@ impl UpdatesApp {
                 return;
             }
             Phase::Installed(Restart::System) => {
-                restart::first_this_boot(&self.mark, &self.boot);
+                self.mark_boot(None);
                 return;
             }
             Phase::Installed(_) => self.phase = Phase::Installed(Restart::System),
@@ -164,9 +172,34 @@ impl UpdatesApp {
                 self.phase = Phase::RestartDue(due)
             }
         }
-        if restart::first_this_boot(&self.mark, &self.boot)
-            && let Some(t) = &self.tray
+        self.mark_boot(Some(due));
+    }
+
+    /// Marks this boot as having had the restart balloon, on [`UpdatesApp::marks`], and shows
+    /// `balloon` when it had not. Past the worker's wait the balloon goes up on the wake the
+    /// mark lands on.
+    fn mark_boot(&mut self, balloon: Option<restart::Due>) {
+        let (mark, boot) = (self.mark.clone(), self.boot.clone());
+        let first = move || restart::first_this_boot(&mark, &boot);
+        let (owed, waker) = (self.late_balloons.0.clone(), self.waker.clone());
+        let late = move |first: bool| {
+            if let (true, Some(due)) = (first, balloon)
+                && owed.send(due).is_ok()
+                && let Some(w) = waker
+            {
+                w.wake();
+            }
+        };
+        let wait = reprisexdg::worker::WAIT;
+        if self.marks.ask_or_leave("mark", wait, first, late) == Some(true)
+            && let Some(due) = balloon
         {
+            self.restart_balloon(due);
+        }
+    }
+
+    fn restart_balloon(&self, due: restart::Due) {
+        if let Some(t) = &self.tray {
             let (summary, body) = model::restart_balloon(due);
             t.notify_buttons(
                 &summary,
@@ -317,6 +350,11 @@ impl UpdatesApp {
         while let Some(m) = self.worker.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.worker_msg(m);
         }
+        while let Ok(due) = self.late_balloons.1.try_recv() {
+            if self.restart_due.is_some() && self.notice_on {
+                self.restart_balloon(due);
+            }
+        }
         let msgs: Vec<tray::TrayMsg> = self
             .msgs
             .as_ref()
@@ -416,6 +454,7 @@ impl App for UpdatesApp {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
+        self.waker = Some(waker.clone());
         // The tray goes first: it takes the `reprise.updates` bus name, and a second instance
         // exits here once it has raised the first.
         let first = model::tray_look(&self.phase, &self.updates);
@@ -895,6 +934,37 @@ mod tests {
         app.worker_msg(worker::Msg::Installed(Ok(Restart::None)));
         assert_eq!(app.phase, Phase::Installed(Restart::System));
         assert!(marked(&app), "the install's balloon said it");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_mark_that_does_not_answer_owes_the_balloon_until_it_lands() {
+        let (mut app, dir) = restart_app("late-mark", true);
+        let (go, gate) = channel::<()>();
+        let held = app.marks.send(move || {
+            let _ = gate.recv();
+        });
+        assert_eq!(held.wait(std::time::Duration::ZERO), None);
+        let start = std::time::Instant::now();
+        app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::System)));
+        assert!(
+            start.elapsed() < reprisexdg::worker::WAIT,
+            "the loop waited on the mark"
+        );
+        assert_eq!(app.phase, Phase::RestartDue(restart::Due::System));
+        assert!(!marked(&app));
+
+        go.send(()).unwrap();
+        let owed = app
+            .late_balloons
+            .1
+            .recv_timeout(std::time::Duration::from_secs(30));
+        assert_eq!(
+            owed,
+            Ok(restart::Due::System),
+            "the balloon is owed once marked"
+        );
+        assert!(marked(&app));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
