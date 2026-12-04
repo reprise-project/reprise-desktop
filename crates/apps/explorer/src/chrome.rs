@@ -490,11 +490,11 @@ impl Explorer {
 }
 
 /// The places a breadcrumb walks down to `place`, given the mount points Computer lists, from the
-/// nearest named root: Home for a folder under it, the Desktop or Documents folder for one under
-/// them, else Computer and then the drive or share. A place with no path is its one shell place,
-/// a server under Network. Nothing is read from disk.
+/// nearest named root: Home for a folder under it (Documents too), the Desktop folder for one
+/// under it, else Computer and then the drive or share. A place with no path is its one shell
+/// place, a server under Network. Nothing is read from disk.
 pub(crate) fn crumb_places(place: &Place, mounts: &[PathBuf]) -> Vec<Place> {
-    let mut chain = place.chain_in(mounts);
+    let mut chain = place.crumb_chain_in(mounts);
     if chain.len() > 1 && chain[0] == Place::Desktop {
         chain.remove(0);
     }
