@@ -442,6 +442,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
                 host.decode_wanted_icons();
                 // Everything that dirties a slot is a source here, so nothing needs polling.
                 turn(&mut event_loop, host, &conn)?;
+                host.fonts_landed();
                 host.settle_pastes();
                 if host.icons_deferred && !host.slots.is_empty() {
                     host.watch_icons();

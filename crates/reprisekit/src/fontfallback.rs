@@ -80,6 +80,7 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
         open: impl FnOnce(&K) -> Option<F>,
     ) -> Option<&F> {
         let find = |ch, bold| Ok(find(ch, bold));
+        let open = |key: &K| Ok(open(key));
         self.pick_keyed(ch, bold, has, find, open).map(|(_, f)| f)
     }
 
@@ -87,14 +88,14 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
     /// it was opened from: one its block already used when `has` says it
     /// has `ch`, else what `find` names for it, opened by `open` unless an
     /// earlier find opened the same. `None` when no face has it, or `find`
-    /// had [`NoAnswer`], which is not remembered: the next pick asks again.
+    /// or `open` had [`NoAnswer`], which is not remembered: the next pick asks again.
     pub fn pick_keyed(
         &mut self,
         ch: char,
         bold: bool,
         has: impl Fn(&F, char) -> bool,
         find: impl FnOnce(char, bool) -> Result<Option<K>, NoAnswer>,
-        open: impl FnOnce(&K) -> Option<F>,
+        open: impl FnOnce(&K) -> Result<Option<F>, NoAnswer>,
     ) -> Option<(&K, &F)> {
         let expiry = self.expiry;
         if self
@@ -125,7 +126,7 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
             let i = match self.faces.iter().position(|(k, _)| *k == key) {
                 Some(i) => i,
                 None => {
-                    let Some(face) = open(&key) else {
+                    let Some(face) = open(&key)? else {
                         return Ok(None);
                     };
                     self.faces.push((key, face));
@@ -462,7 +463,7 @@ mod tests {
             Err(NoAnswer)
         };
         for ch in ['中', '中', '丁', '丂'] {
-            assert!(c.pick_keyed(ch, false, has, late, |_| None).is_none());
+            assert!(c.pick_keyed(ch, false, has, late, |_| Ok(None)).is_none());
         }
         assert_eq!(asked.get(), 4, "each pick asks again");
         let got = c.pick('中', false, has, |_, _| Some(1), |_| Some("中丁"));
@@ -471,6 +472,16 @@ mod tests {
             Some(&"中丁"),
             "the answer once it comes draws the char"
         );
+    }
+
+    #[test]
+    fn a_face_whose_file_has_not_read_yet_is_opened_at_the_next_pick() {
+        let mut c = FallbackCache::<u32, Fake>::default();
+        let found = |_: char, _: bool| Ok(Some(1));
+        let waiting = c.pick_keyed('中', false, has, found, |_| Err(NoAnswer));
+        assert!(waiting.is_none());
+        let got = c.pick_keyed('中', false, has, found, |_| Ok(Some("中丁")));
+        assert_eq!(got.map(|(_, f)| f), Some(&"中丁"));
     }
 
     #[test]

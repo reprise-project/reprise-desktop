@@ -400,6 +400,8 @@ pub struct State {
     pub proxy_watch: crate::dirwatch::JobWatch,
     pub start_text: TextRenderer,
     pub start_panel_text: TextRenderer,
+    /// `reprisekit::text::fonts_landed` when the fonts were last loaded (`configwatch::fonts_landed`).
+    pub fonts_landed: u64,
     pub quicklaunch: Vec<QuickItem>,
     /// Whether the Quick Launch folder was read: its order is saved only then (`startread`).
     pub quick_read: bool,
@@ -676,6 +678,7 @@ impl State {
         let cursors = Cursors::new(config.cursor.effective());
         let mut scene = DeskScene::new();
         let layers = Layers::new(&mut scene);
+        let fonts_landed = reprisekit::text::fonts_landed();
         let text = TextRenderer::load(&config.theme.fonts);
         let caption_text = caption_text(&config.theme);
         let start_text = start_text(&config.theme);
@@ -915,6 +918,7 @@ impl State {
             icon_watch: Default::default(),
             start_text,
             start_panel_text,
+            fonts_landed,
             quicklaunch,
             quick_read,
             quick_key_asked: false,
@@ -1028,6 +1032,7 @@ impl State {
     /// What every turn of the event loop ends with, after its sources ran.
     pub fn turn_end(&mut self) {
         crate::console::homes::land_held(self);
+        crate::configwatch::fonts_landed(self);
         self.popups.cleanup();
         self.refresh_toplevels();
         self.refresh_workspaces();

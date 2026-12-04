@@ -3,9 +3,12 @@
 //! `full_hinting` fits stems across as well as down.
 
 use crate::emoji::EmojiFont;
+use crate::fontcache::Unread;
+pub use crate::fontcache::{drop_unclaimed as drop_unclaimed_fonts, landed as fonts_landed};
 pub use crate::fontfallback::{FaceFile, FaceQuery, system_face};
 use crate::fontfallback::{
-    FallbackCache, FallbackDraw, fallback_draw, fallback_strike, fontconfig_face_for, no_fallback,
+    FallbackCache, FallbackDraw, NoAnswer, fallback_draw, fallback_strike, fontconfig_face_for,
+    no_fallback,
 };
 use crate::raster::{Canvas, Rect};
 use crate::theme::{Color, FontConfig};
@@ -112,6 +115,7 @@ mod wrap;
 
 pub use fonts::families;
 pub(crate) use fonts::hide_tahoma;
+pub(crate) use fonts::read_whole as read_whole_font;
 pub(crate) use fonts::stray_note;
 pub(crate) use fonts::system_fonts;
 pub(crate) use fonts::test_fonts;
@@ -656,8 +660,8 @@ pub struct TextRenderer {
     for_output: std::cell::OnceCell<Box<TextRenderer>>,
     /// Every glyph from this face, a char it lacks as its notdef: a font file's own sample.
     own_glyphs: bool,
-    /// The colour emoji face emoji draw from, found on first use.
-    emoji: OnceCell<Option<Rc<EmojiFont>>>,
+    /// The colour emoji face emoji draw from, once found.
+    emoji: OnceCell<Rc<EmojiFont>>,
     /// Colour glyphs draw as their coverage in the text's ink ([`TextRenderer::inked`]).
     ink_emoji: bool,
     pass: Pass,
@@ -806,13 +810,7 @@ impl TextRenderer {
     /// when FreeType cannot open it.
     pub fn from_file(path: &std::path::Path, index: u32) -> Option<TextRenderer> {
         let lib = Library::init().ok()?;
-        let face = match lib.new_face(path.as_os_str(), index as isize) {
-            Ok(f) => f,
-            Err(e) => {
-                log::warn!("FreeType could not open {}: {e}", path.display());
-                return None;
-            }
-        };
+        let face = fonts::open_face(&lib, path, index).ok()?;
         let loaded = LoadedFace {
             family: face.family_name().unwrap_or_default(),
             file: (path.to_path_buf(), index),
@@ -1187,9 +1185,11 @@ impl TextRenderer {
         if self.own_glyphs {
             return None;
         }
-        self.emoji
-            .get_or_init(|| EmojiFont::shared().filter(|f| f.has_colour()))
-            .as_deref()
+        if let Some(font) = self.emoji.get() {
+            return Some(font);
+        }
+        let found = EmojiFont::shared().filter(|f| f.has_colour())?;
+        Some(self.emoji.get_or_init(|| found))
     }
 
     /// The emoji face's glyph for `ch` when `ch` shows as emoji by default.
@@ -1276,22 +1276,21 @@ impl TextRenderer {
             .fallback_lib
             .get_or_init(|| Library::init().ok())
             .as_ref()?;
-        let open = |(path, index): &FaceFile| match lib.new_face(path, *index as isize) {
-            Ok(face) => {
-                log::info!("fallback font for U+{:04X}: {}", ch as u32, path.display());
-                let family = face.family_name().unwrap_or_default();
-                if let Some(stray) = fonts::stray_note(path, &family, || {
-                    let ui = self.loaded(bold).map_or("", |l| &l.family);
-                    format!("U+{:04X}, which {ui} lacks", ch as u32)
-                }) {
-                    crate::pins::stray(&stray);
-                }
-                Some(face)
+        let open = |(path, index): &FaceFile| {
+            let face = match fonts::open_face(lib, path, *index) {
+                Ok(face) => face,
+                Err(Unread::Waiting) => return Err(NoAnswer),
+                Err(Unread::Failed) => return Ok(None),
+            };
+            log::info!("fallback font for U+{:04X}: {}", ch as u32, path.display());
+            let family = face.family_name().unwrap_or_default();
+            if let Some(stray) = fonts::stray_note(path, &family, || {
+                let ui = self.loaded(bold).map_or("", |l| &l.family);
+                format!("U+{:04X}, which {ui} lacks", ch as u32)
+            }) {
+                crate::pins::stray(&stray);
             }
-            Err(e) => {
-                log::warn!("FreeType could not open {}: {e}", path.display());
-                None
-            }
+            Ok(Some(face))
         };
         let has = |f: &Face, c: char| f.get_char_index(c as usize).is_some();
         let cache = if bitmap {

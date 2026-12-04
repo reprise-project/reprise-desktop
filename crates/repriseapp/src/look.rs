@@ -301,17 +301,21 @@ pub fn start_theme() -> Theme {
 }
 
 thread_local! {
-    pub(crate) static TEXT: RefCell<Option<(reprisekit::theme::FontConfig, Rc<TextRenderer>)>> =
+    /// The renderer loaded last, with its fonts and the [`reprisekit::text::fonts_landed`] count
+    /// it was loaded at.
+    pub(crate) static TEXT: RefCell<Option<(reprisekit::theme::FontConfig, u64, Rc<TextRenderer>)>> =
         const { RefCell::new(None) };
 }
 
-/// A renderer for `fonts`, the one loaded last when the fonts are the same.
+/// A renderer for `fonts`, the one loaded last when the fonts are the same and no font read under
+/// home landed since.
 pub(crate) fn text_for(fonts: &reprisekit::theme::FontConfig) -> Rc<TextRenderer> {
+    let landed = reprisekit::text::fonts_landed();
     TEXT.with_borrow_mut(|held| match held {
-        Some((f, text)) if f == fonts => text.clone(),
+        Some((f, at, text)) if f == fonts && *at == landed => text.clone(),
         _ => {
             let text = Rc::new(TextRenderer::load(fonts));
-            *held = Some((fonts.clone(), text.clone()));
+            *held = Some((fonts.clone(), landed, text.clone()));
             text
         }
     })
@@ -395,6 +399,19 @@ impl Host {
             s.dirty = true;
         }
         self.watch_icons();
+    }
+
+    /// Loads the UI font again once a font read under home landed past its wait, and redraws.
+    pub(crate) fn fonts_landed(&mut self) {
+        let landed = reprisekit::text::fonts_landed();
+        if TEXT.with_borrow(|held| held.as_ref().is_none_or(|(_, at, _)| *at == landed)) {
+            return;
+        }
+        self.ctx.text = text_for(&self.look.theme().fonts);
+        reprisekit::text::drop_unclaimed_fonts();
+        for s in self.slots.iter_mut() {
+            s.dirty = true;
+        }
     }
 
     pub(crate) fn relook(&mut self, key: &str, value: String) {

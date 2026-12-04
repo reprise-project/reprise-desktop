@@ -11,7 +11,7 @@ use crate::theme::Color;
 use fontdb::{Family, Query};
 use freetype::face::LoadFlag;
 use freetype::{Face, Library};
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -72,7 +72,8 @@ pub(crate) struct TextGlyph {
 }
 
 thread_local! {
-    static SHARED: OnceCell<Option<Rc<EmojiFont>>> = const { OnceCell::new() };
+    /// This thread's font, or a miss with the [`crate::text::fonts_landed`] count it was made at.
+    static SHARED: RefCell<Option<(u64, Option<Rc<EmojiFont>>)>> = const { RefCell::new(None) };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,9 +132,21 @@ pub struct EmojiFont {
 }
 
 impl EmojiFont {
-    /// This thread's font, loaded on first use.
+    /// This thread's font, loaded on first use; a miss is looked up again once a font read under
+    /// home lands.
     pub fn shared() -> Option<Rc<EmojiFont>> {
-        SHARED.with(|f| f.get_or_init(|| EmojiFont::load().map(Rc::new)).clone())
+        let landed = crate::text::fonts_landed();
+        let kept = SHARED.with_borrow(|f| match f {
+            Some((_, Some(font))) => Some(Some(font.clone())),
+            Some((at, None)) if *at == landed => Some(None),
+            _ => None,
+        });
+        if let Some(kept) = kept {
+            return kept;
+        }
+        let font = EmojiFont::load().map(Rc::new);
+        SHARED.set(Some((landed, font.clone())));
+        font
     }
 
     pub fn load() -> Option<EmojiFont> {
@@ -154,7 +167,11 @@ impl EmojiFont {
                 fontdb::Source::File(p) | fontdb::Source::SharedFile(p, _) => p,
                 fontdb::Source::Binary(_) => return None,
             };
-            let data: Arc<[u8]> = std::fs::read(path).ok()?.into();
+            let data: Arc<[u8]> = match crate::text::read_whole_font(path) {
+                true => crate::fontcache::read_home_font(path).ok()?,
+                false => std::fs::read(path).ok()?,
+            }
+            .into();
             let ft = match lib.new_memory_face2(data.clone(), face.index as isize) {
                 Ok(f) => f,
                 Err(e) => {
