@@ -37,7 +37,7 @@ pub struct Thumbnailer {
 impl Thumbnailer {
     /// The `[Thumbnailer Entry]` of `text`; None without an `Exec` or a `MimeType`.
     pub fn parse(text: &str, id: &str) -> Option<Thumbnailer> {
-        let kv = crate::apps::group_kv(text, "[Thumbnailer Entry]");
+        let kv = reprisexdg::keyfile::group(text, "[Thumbnailer Entry]");
         let exec = kv.get("Exec")?.trim().to_string();
         let mimes: Vec<String> = kv
             .get("MimeType")?

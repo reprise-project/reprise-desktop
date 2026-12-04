@@ -47,6 +47,21 @@ fn fixture(theme: &str, index: &str, files: &[&str]) -> PathBuf {
 
 const INDEX: &str = "[Icon Theme]\nName=Test\nInherits=hicolor\nDirectories=16x16/apps,32x32/apps,scalable/apps\n\n[16x16/apps]\nSize=16\nType=Fixed\nContext=Applications\n\n[32x32/apps]\nSize=32\nType=Fixed\n\n[scalable/apps]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\n";
 
+/// A theme whose index carries a byte outside UTF-8 (a Latin-1 comment) still serves its icons.
+#[test]
+fn an_index_with_a_latin1_byte_still_lists_its_directories() {
+    let root = fixture("test", "", &["16x16/apps/present.png"]);
+    let mut index = b"[Icon Theme]\nComment=Th\xe8me\n".to_vec();
+    index.extend_from_slice(INDEX.as_bytes());
+    fs::write(root.join("test/index.theme"), index).unwrap();
+    let t = IconTheme::load("test", std::slice::from_ref(&root));
+    assert_eq!(
+        t.lookup("present", 16, 1),
+        Some(root.join("test/16x16/apps/present.png"))
+    );
+    fs::remove_dir_all(&root).unwrap();
+}
+
 /// A lookup lists each directory once and probes the listing after: a file that appears
 /// later is not seen until reload (the cache remembers misses anyway).
 #[test]

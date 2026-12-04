@@ -132,16 +132,13 @@ pub fn browser_icon(apps: &[AppEntry]) -> Option<String> {
         .filter(|icon| !icon.contains(char::is_control))
 }
 
-/// Shells and launchers whose command line names no program of their own.
-const WRAPPERS: [&str; 5] = ["sh", "bash", "flatpak", "snap", "gtk-launch"];
-
 /// The icon of the program command line `cmd` starts ([`crate::recent::program_of`]: past `env`,
 /// the app of `flatpak run`): that of the entry in `apps` named after it (`foot.desktop` for
-/// `foot -e htop`), else of the first whose `Exec=` starts the same program. None for a shell or
-/// launcher.
+/// `foot -e htop`), else of the first whose `Exec=` starts the same program. None for one of
+/// [`apps::wraps`].
 pub fn command_icon(cmd: &str, apps: &[AppEntry]) -> Option<String> {
     let program = |line: &str| crate::recent::program_of(&apps::exec_argv(line));
-    let want = program(cmd).filter(|p| !WRAPPERS.contains(&p.as_str()))?;
+    let want = program(cmd).filter(|p| !apps::wraps(p))?;
     let runs =
         (apps.iter()).filter(|a| a.icon.is_some() && program(&a.exec_line) == Some(want.clone()));
     let named = |a: &&AppEntry| a.id.stem().to_lowercase() == want;
@@ -566,6 +563,11 @@ mod tests {
         );
         assert_eq!(icon("flatpak run org.example.Other"), None);
         assert_eq!(icon("sh -c 'echo bye'"), None, "a shell names no program");
+        assert_eq!(
+            icon("wine other.exe"),
+            None,
+            "not the icon of another wine entry"
+        );
         let text = Target::Command("foot -e htop".into())
             .launcher("foot", icon("foot -e htop").as_deref())
             .unwrap();

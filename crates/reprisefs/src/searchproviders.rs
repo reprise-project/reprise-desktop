@@ -30,7 +30,7 @@ pub struct Provider {
 
 /// The provider `text` describes; None for another version or a file missing a key.
 pub fn parse(text: &str) -> Option<Provider> {
-    let kv = crate::apps::group_kv(text, GROUP);
+    let kv = reprisexdg::keyfile::group(text, GROUP);
     let get = |k: &str| kv.get(k).map(|v| v.trim()).filter(|v| !v.is_empty());
     if get("Version")? != VERSION {
         return None;

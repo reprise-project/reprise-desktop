@@ -168,7 +168,7 @@ fn icon_themes_in(roots: &[PathBuf]) -> Vec<registry::ThemeRow> {
     for t in &mut out {
         if names.iter().filter(|n| **n == t.name).count() > 1 {
             t.name = tr!(
-                "icon-theme-row-with-folder",
+                "lib-icon-theme-row-with-folder",
                 name = t.name.as_str(),
                 folder = t.id.as_str()
             );

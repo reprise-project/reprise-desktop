@@ -407,7 +407,7 @@ fn desktop_actions(text: &str, list: Option<&str>, locales: &[String]) -> Vec<De
     ids.retain(|id| seen.insert(id.clone()));
     ids.into_iter()
         .filter_map(|id| {
-            let kv = group_kv(text, &format!("[Desktop Action {id}]"));
+            let kv = reprisexdg::keyfile::group(text, &format!("[Desktop Action {id}]"));
             let name = localized(&kv, "Name", locales).filter(|n| !n.is_empty())?;
             let name = name.to_string();
             let exec_line = kv.get("Exec")?.trim().to_string();
@@ -476,60 +476,22 @@ fn parse_desktop_on(
     })
 }
 
+/// Shells and launchers that start the program named further down their command line. A command
+/// through one takes no app id of its own.
+pub const LAUNCHERS: &[&str] = &["env", "sh", "bash", "flatpak", "snap", "gtk-launch"];
+
+/// Whether a command through `program` says nothing of the app it runs, for picking that app's
+/// icon: one of [`LAUNCHERS`], another shell, an opener or an interpreter.
+pub fn wraps(program: &str) -> bool {
+    LAUNCHERS.contains(&program)
+        || [
+            "dash", "zsh", "xdg-open", "gio", "pkexec", "wine", "python3", "python",
+        ]
+        .contains(&program)
+}
+
 pub fn desktop_entry_kv(text: &str) -> HashMap<&str, Cow<'_, str>> {
-    group_kv(text, "[Desktop Entry]")
-}
-
-/// The keys of `text`'s `group` (its header line, brackets included), values unescaped; the first
-/// of a repeated key wins.
-pub(crate) fn group_kv<'a>(text: &'a str, group: &str) -> HashMap<&'a str, Cow<'a, str>> {
-    let mut in_entry = false;
-    let mut kv: HashMap<&str, Cow<'_, str>> = HashMap::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            in_entry = line == group;
-            continue;
-        }
-        if !in_entry || line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if let Some((k, v)) = line.split_once('=') {
-            kv.entry(k.trim())
-                .or_insert_with(|| unescape_value(v.trim()));
-        }
-    }
-    kv
-}
-
-/// A string value with the spec's escapes decoded: `\s`, `\n`, `\t`,
-/// `\r` and `\\`. Any other backslash pair stays as written: `\;` is
-/// the list syntax's, and older files put a lone `\"` in `Exec`.
-fn unescape_value(v: &str) -> Cow<'_, str> {
-    if !v.contains('\\') {
-        return Cow::Borrowed(v);
-    }
-    let mut out = String::with_capacity(v.len());
-    let mut chars = v.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            out.push(c);
-            continue;
-        }
-        match chars.next() {
-            Some('s') => out.push(' '),
-            Some('n') => out.push('\n'),
-            Some('t') => out.push('\t'),
-            Some('r') => out.push('\r'),
-            Some('\\') => out.push('\\'),
-            Some(n) => {
-                out.push('\\');
-                out.push(n);
-            }
-            None => out.push('\\'),
-        }
-    }
-    Cow::Owned(out)
+    reprisexdg::keyfile::group(text, "[Desktop Entry]")
 }
 
 pub fn escape_value(v: &str) -> String {

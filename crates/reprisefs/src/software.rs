@@ -160,7 +160,7 @@ pub struct FlatpakRef {
 
 /// The `[Flatpak Ref]` group of `text`; None without a `Name`.
 pub fn flatpak_ref(text: &str) -> Option<FlatpakRef> {
-    let kv = crate::apps::group_kv(text, "[Flatpak Ref]");
+    let kv = reprisexdg::keyfile::group(text, "[Flatpak Ref]");
     let get = |k: &str| kv.get(k).map(|v| v.trim().to_string()).unwrap_or_default();
     let id = get("Name");
     if id.is_empty() {

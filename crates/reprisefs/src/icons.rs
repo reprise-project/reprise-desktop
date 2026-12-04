@@ -189,7 +189,7 @@ pub fn can_wear(name: &str, has: &dyn Fn(&str) -> bool) -> bool {
 /// `ScaledDirectories`, as the icon loader reads them. None for one listing neither, such as a
 /// cursor theme's.
 pub fn icon_theme_name(index: &str, id: &str, locales: &[String]) -> Option<String> {
-    let kv = crate::apps::group_kv(index, "[Icon Theme]");
+    let kv = reprisexdg::keyfile::group(index, "[Icon Theme]");
     let lists = |k: &str| {
         kv.get(k)
             .is_some_and(|v| v.split(',').any(|d| !d.trim().is_empty()))

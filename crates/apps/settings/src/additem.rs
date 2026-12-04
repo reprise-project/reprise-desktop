@@ -63,22 +63,6 @@ fn launch_args(app: &AppEntry, terminal: &str) -> Vec<String> {
         .collect()
 }
 
-/// Programs that run the command after them (or open what follows): a command of one of these
-/// alone says nothing of the program it runs. The terminals [`apps::command_form`] knows count too.
-const LAUNCHERS: &[&str] = &[
-    "flatpak",
-    "snap",
-    "env",
-    "sh",
-    "bash",
-    "dash",
-    "zsh",
-    "gtk-launch",
-    "xdg-open",
-    "gio",
-    "pkexec",
-];
-
 /// `arg` without its folder.
 fn base(arg: &str) -> &str {
     arg.rsplit('/').next().unwrap_or_default()
@@ -121,13 +105,13 @@ fn row_labels(apps: &[AppEntry]) -> Vec<String> {
 
 /// The listed program `command` runs, for its icon. The program whose command line (field
 /// codes dropped, or as its terminal runs it) starts the most of `command`'s arguments wins;
-/// a launcher alone ([`LAUNCHERS`], a terminal) matches only itself. With none, the one program
+/// a launcher alone ([`apps::wraps`], a terminal) matches only itself. With none, the one program
 /// starting the same executable, unless that is a launcher. A tie matches none.
 fn program_for<'a>(apps: &'a [AppEntry], command: &str, terminal: &str) -> Option<&'a AppEntry> {
     let typed = apps::exec_argv(command);
     let first = base(typed.first()?);
     let launcher = |name: &str| {
-        LAUNCHERS.contains(&name)
+        apps::wraps(name)
             || apps::command_form(name).is_some()
             || apps::terminal_argv(terminal)
                 .first()
