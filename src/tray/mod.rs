@@ -409,7 +409,8 @@ pub enum TrayCommand {
         token: Option<String>,
     },
     Appearance(settings::Appearance),
-    IconTheme(String),
+    /// The theme the compositor looks names up in now, read once for both.
+    IconTheme(std::sync::Arc<crate::icontheme::IconTheme>),
     /// The px item icons are drawn at now ([`icons::icon_sizes`]): every item is read again and its
     /// icon decoded at them.
     IconSizes(Vec<i32>),
@@ -654,7 +655,7 @@ pub fn setup(state: &mut State) {
     };
     let (tx, rx) = std::sync::mpsc::channel::<TrayEvent>();
     let appearance = settings::Appearance::live(state);
-    let icon_theme = state.config.icons.theme.clone();
+    let icon_theme = state.icons.theme();
     let pads = state.devices.pads.shared();
     let sizes = drawn_sizes(state);
     let names = dbus::Names {

@@ -70,6 +70,14 @@ pub struct IconTheme {
     without_home: Option<WithoutHome>,
 }
 
+impl std::fmt::Debug for IconTheme {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (f.debug_struct("IconTheme"))
+            .field("chain", &self.chain)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The roots a theme read without home's was asked for, and the read of them all that went on.
 struct WithoutHome {
     roots: Vec<PathBuf>,

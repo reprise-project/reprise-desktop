@@ -1007,7 +1007,7 @@ impl Loop {
                 }
             }
             TrayCommand::Appearance(a) => settings::update(&self.conn, &self.appearance, a).await,
-            TrayCommand::IconTheme(name) => self.retheme(&name),
+            TrayCommand::IconTheme(theme) => self.retheme(theme),
             TrayCommand::IconSizes(sizes) => self.resize_icons(sizes),
             TrayCommand::RetakeNames => self.retake_names().await,
             TrayCommand::Shutdown => return false,
@@ -1071,8 +1071,8 @@ impl Loop {
     }
 
     /// Reads every item again, for named icons from the new theme.
-    fn retheme(&mut self, name: &str) {
-        *lock(&self.icons) = load_icons(name);
+    fn retheme(&mut self, theme: Arc<IconTheme>) {
+        *lock(&self.icons) = IconCache::sharing(theme);
         let keys: Vec<String> = self.items.keys().cloned().collect();
         for key in keys {
             self.refresh_item(&key);
@@ -1232,10 +1232,6 @@ fn pumped<T: Send + 'static>(
         Some((item, (rx, drain)))
     })
     .boxed()
-}
-
-fn load_icons(theme: &str) -> IconCache {
-    IconCache::new(IconTheme::load(theme, &IconTheme::default_roots()))
 }
 
 /// The well-known names the tray asks for.
@@ -1581,7 +1577,7 @@ pub fn start(
     events: Sender<TrayEvent>,
     eventfd: OwnedFd,
     appearance: Appearance,
-    icon_theme: String,
+    icon_theme: Arc<IconTheme>,
     pads: crate::tabletpad::Shared,
     icon_sizes: Vec<i32>,
     names: Names,
@@ -1598,7 +1594,7 @@ pub fn start(
                 eventfd: fd,
                 commands: rx,
                 appearance: Arc::new(Mutex::new(appearance)),
-                icons: Arc::new(Mutex::new(load_icons(&icon_theme))),
+                icons: Arc::new(Mutex::new(IconCache::sharing(icon_theme))),
                 sizes: Arc::new(Mutex::new(icon_sizes)),
                 pads,
                 senders: Arc::default(),
