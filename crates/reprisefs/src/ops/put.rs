@@ -12,6 +12,7 @@ use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::SystemTime;
 
 /// Why [`put_in`] failed. `Display` is the sentence a host puts after
 /// "Cannot move x: " in its error box ([`DropOp::failure`]).
@@ -265,6 +266,11 @@ thread_local! {
     /// Tests: make the look at `dest` in [`put_back`], once it is not the file placed, fail with
     /// `EIO`.
     pub(super) static FAIL_LOOK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: the file system type [`inodes_follow_files`] reads in place of `statfs`.
+    pub(super) static FS_TYPE: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    /// Tests: the birth time [`swap_in`] reads before its plain rename is another file's, as when a
+    /// file made anew took the freed inode number of the one put.
+    pub(super) static REBORN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: a file system without `RENAME_EXCHANGE` (NFS, sshfs, CIFS).
     pub(super) static NO_EXCHANGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: a file system without hard links (FAT, gvfs).
@@ -458,6 +464,12 @@ fn swap_in(
             }
             go_on(stop)?;
             let placed = Placed::of(new);
+            let born = born_at(new);
+            #[cfg(test)]
+            let born = match REBORN.get() {
+                true => Some(std::time::UNIX_EPOCH),
+                false => born,
+            };
             let aside = link_aside(dest, dir);
             let renamed = go_on(stop).and_then(|()| match plain_rename(new, dest) {
                 Err(_) if went_through(placed, new, dest) => Ok(()),
@@ -484,7 +496,9 @@ fn swap_in(
                 return Err(e.into());
             }
             match (go_on(stop), aside) {
-                (Err(stopped), Some(aside)) => put_back(new, dest, &aside, placed, moved, stopped),
+                (Err(stopped), Some(aside)) => {
+                    put_back(new, dest, &aside, placed, born, moved, stopped)
+                }
                 (Err(_), None) => {
                     log::warn!(
                         "reprisefs: replaced {} after its job stopped, and cannot put it back",
@@ -519,19 +533,22 @@ fn link_aside(dest: &Path, dir: &Path) -> Option<PathBuf> {
 /// Undo a plain rename of `new` (`placed`, as it was before) over `dest` that returned with the job
 /// stopped: the replaced file, kept as `aside`, takes back `dest`, and a `moved` source first takes
 /// back its own name through a link. Another writer's save at `dest` since stays, and a copy or a
-/// move to another drive stops. A look at `dest` that fails removes nothing: the replaced file is
-/// kept under a numbered name beside it, a copy or a move to another drive stops, its file perhaps
-/// left at `dest`, and a `moved` source already linked back keeps that link and is reported as
-/// staying ([`Why::LinkedBack`]). A moved file another client removed from `dest` before the link
-/// back leaves its source empty: the replaced file takes back `dest`, and the move is reported
-/// landed.
+/// move to another drive stops; the landed file, written in place since, stays and the put is
+/// reported landed ([`still_placed`], `born` its birth time). A look at `dest` that fails removes
+/// nothing: the replaced file is kept under a numbered name beside it, a copy or a move to another
+/// drive stops, its file perhaps left at `dest`, and a `moved` source already linked back keeps
+/// that link and is reported as staying ([`Why::LinkedBack`]). A moved file another client removed
+/// from `dest` before the link back leaves its source empty: the replaced file takes back `dest`,
+/// and the move is reported landed.
 /// A link back that fails with `dest` still the moved file keeps the replaced file beside it.
-/// Nothing here removes the replaced file unless another writer's save holds `dest`.
+/// Nothing here removes the replaced file unless another writer's save, or the landed file written
+/// in place since, holds `dest`.
 fn put_back(
     new: &Path,
     dest: &Path,
     aside: &Path,
     placed: Option<Placed>,
+    born: Option<SystemTime>,
     moved: bool,
     stopped: io::Error,
 ) -> Result<(Swap, LeftOut), PutError> {
@@ -615,13 +632,22 @@ fn put_back(
             unlink(aside);
             return Err(stopped.into());
         }
-        log::warn!(
-            "reprisefs: replaced {} after its job stopped, and another file holds that name since",
-            dest.display()
-        );
+        let written = still_placed(placed, born, dest);
+        match written {
+            true => log::warn!(
+                "reprisefs: replaced {} after its job stopped, and it was written since",
+                dest.display()
+            ),
+            false => log::warn!(
+                "reprisefs: replaced {} after its job stopped, and another file holds that name \
+                 since",
+                dest.display()
+            ),
+        }
         unlink(aside);
-        // A copy, or a move to another drive, still has its source, which a landing would remove.
-        match moved {
+        // A copy, or a move to another drive, still has its source, which a landing would remove
+        // while another writer's save holds `dest`.
+        match moved || written {
             true => nothing_left(Swap::Replaced),
             false => Err(stopped.into()),
         }
@@ -690,6 +716,54 @@ fn looks_alike(a: &Path, b: &Path) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether `dest` is still the file `placed`, though perhaps written in place since: its device
+/// and inode, on a file system whose inodes follow files ([`inodes_follow_files`]), and its birth
+/// time `born` where the file system keeps one. Where it keeps none, a file made anew at `dest`
+/// that took the freed inode number of the one put passes too.
+fn still_placed(placed: Option<Placed>, born: Option<SystemTime>, dest: &Path) -> bool {
+    placed
+        .and_then(Placed::id)
+        .is_some_and(|id| id_at(dest) == Some(id))
+        && born.is_none_or(|b| born_at(dest) == Some(b))
+        && dest.parent().is_some_and(inodes_follow_files)
+}
+
+/// When the entry at `path`, a link taken as a link, was made; None where its file system keeps no
+/// birth time.
+fn born_at(path: &Path) -> Option<SystemTime> {
+    std::fs::symlink_metadata(path)
+        .and_then(|m| m.created())
+        .ok()
+}
+
+/// Whether the file system holding `dir` keeps an inode number with its file, so a save over a
+/// name gives that name a new one. Only file systems a put back reaches (hard links, no
+/// `RENAME_EXCHANGE`) are listed. FUSE (sshfs), CIFS without `serverino`, and a file system
+/// `statfs` cannot read may keep a name's number across another client's save.
+fn inodes_follow_files(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    const FOLLOW: [u64; 4] = [
+        0x6969,      // NFS
+        0x0102_1997, // 9p
+        0x7366_746e, // ntfs3
+        0xef53,      // ext2, ext3 and ext4
+    ];
+    #[cfg(test)]
+    if let Some(t) = FS_TYPE.get() {
+        return FOLLOW.contains(&t);
+    }
+    let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: `c` is NUL-terminated and `fs` points at room for a statfs.
+    if unsafe { libc::statfs(c.as_ptr(), fs.as_mut_ptr()) } != 0 {
+        return false;
+    }
+    // SAFETY: statfs returned 0, so it filled `fs`.
+    FOLLOW.contains(&(unsafe { fs.assume_init() }.f_type as u64))
 }
 
 /// Give `aside`, the part name keeping the file a plain rename replaced at `dest`, a numbered name
