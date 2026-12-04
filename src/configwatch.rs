@@ -371,6 +371,36 @@ pub(crate) fn closes_start(old: StartMenuStyle, new: StartMenuStyle) -> bool {
     old != new
 }
 
+fn load_fonts(state: &mut State) {
+    state.fonts_landed = reprisekit::text::fonts_landed();
+    state.text = crate::text::TextRenderer::load(&state.config.theme.fonts);
+    state.caption_text = crate::compositor::caption_text(&state.config.theme);
+    state.start_text = crate::compositor::start_text(&state.config.theme);
+    state.start_panel_text = reprisekit::interfaces::start_panel_text(&state.config.theme);
+    state.invalidate_desktop();
+}
+
+/// Loads the fonts again after a font read under home ended past its wait
+/// (`reprisekit::text::fonts_landed`), so a face that opens now replaces the one taken without it.
+pub fn fonts_landed(state: &mut State) {
+    if state.fonts_landed == reprisekit::text::fonts_landed() {
+        return;
+    }
+    log::info!("fonts: a read under home landed; the fonts are loaded again");
+    load_fonts(state);
+    reprisekit::text::drop_unclaimed_fonts();
+    let windows: Vec<_> = (state.windows.iter())
+        .filter(|w| w.mapped)
+        .map(|w| w.id)
+        .collect();
+    for w in windows {
+        state.redraw_frame(w);
+    }
+    state.redraw_taskbars();
+    state.relayout_desktop();
+    crate::tray::invalidate_icons(state);
+}
+
 pub fn reload(state: &mut State, cfg: Config) {
     let redraw = redraw(&state.config, &cfg);
     if redraw == Redraw::Nothing {
@@ -459,11 +489,7 @@ pub fn reload(state: &mut State, cfg: Config) {
         state.clear_history();
     }
     if changes.fonts {
-        state.text = crate::text::TextRenderer::load(&state.config.theme.fonts);
-        state.caption_text = crate::compositor::caption_text(&state.config.theme);
-        state.start_text = crate::compositor::start_text(&state.config.theme);
-        state.start_panel_text = reprisekit::interfaces::start_panel_text(&state.config.theme);
-        state.invalidate_desktop();
+        load_fonts(state);
     }
     if changes.icons {
         let roots = reprisekit::icontheme::IconTheme::default_roots();
@@ -630,6 +656,41 @@ pub fn redraw_for_scale(state: &mut State) {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    /// A font folder under home on a mount that stopped at the start: its font is passed over, and
+    /// once the mount answers the session loads its fonts again and the font opens.
+    #[test]
+    fn a_font_under_a_home_that_answers_late_is_loaded_once_it_does() {
+        use crate::harness::{Harness, StoppedMount, in_child_with_mounts};
+        if !in_child_with_mounts(
+            "configwatch::tests::a_font_under_a_home_that_answers_late_is_loaded_once_it_does",
+        ) {
+            return;
+        }
+        let fonts = reprisexdg::data_home().expect("a data home").join("fonts");
+        std::fs::create_dir_all(&fonts).expect("mkdir");
+        let font = fonts.join("late.ttf");
+        std::fs::copy(reprisekit::pins::fonts().join("tahoma.ttf"), &font).expect("copy");
+        let stopped = StoppedMount::over(&fonts);
+        let mut h = Harness::new();
+        let started = Instant::now();
+        let missed = reprisekit::text::TextRenderer::from_file(&font, 0);
+        assert!(
+            missed.is_none(),
+            "the font is passed over while home does not answer"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "within the wait"
+        );
+        let loaded = h.state.text.face_stamp();
+        drop(stopped);
+        h.until("the fonts are loaded again", |s| {
+            s.text.face_stamp() != loaded
+        });
+        let opens = |_: &State| reprisekit::text::TextRenderer::from_file(&font, 0).is_some();
+        h.until("the font opens", opens);
+    }
 
     /// The config directory's lookups stand in for a stat on a mount that stopped answering:
     /// the loop turns while they hang, and the read after them reloads once they answer.

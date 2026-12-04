@@ -300,17 +300,19 @@ pub fn caption_text(style: &Style) -> Rc<TextRenderer> {
     loaded(style.caption_text.font())
 }
 
-/// A renderer for `font`, loaded once per thread while the font stays the same.
+/// A renderer for `font`, loaded once per thread while the font stays the same and no font read
+/// under home lands ([`crate::text::fonts_landed`]).
 fn loaded(font: FontConfig) -> Rc<TextRenderer> {
     thread_local! {
-        static LOADED: RefCell<Option<(FontConfig, Rc<TextRenderer>)>> =
+        static LOADED: RefCell<Option<(FontConfig, u64, Rc<TextRenderer>)>> =
             const { RefCell::new(None) };
     }
+    let landed = crate::text::fonts_landed();
     LOADED.with_borrow_mut(|slot| match slot {
-        Some((f, t)) if *f == font => t.clone(),
+        Some((f, at, t)) if *f == font && *at == landed => t.clone(),
         _ => {
             let t = Rc::new(TextRenderer::load(&font));
-            *slot = Some((font, t.clone()));
+            *slot = Some((font, landed, t.clone()));
             t
         }
     })
@@ -520,6 +522,21 @@ mod tests {
     use crate::interfaces::theme_for;
     use crate::taskbar::TaskbarShape;
     use crate::theme::Theme;
+
+    #[test]
+    fn the_caption_renderer_is_loaded_again_once_a_font_under_home_lands() {
+        let font = FontConfig::default;
+        let (at, first) = (crate::text::fonts_landed(), loaded(font()));
+        let again = loaded(font());
+        if crate::text::fonts_landed() == at {
+            assert!(Rc::ptr_eq(&first, &again), "kept while nothing lands");
+        }
+        crate::fontcache::land();
+        assert!(
+            !Rc::ptr_eq(&again, &loaded(font())),
+            "loaded again after a landing"
+        );
+    }
 
     /// `title`'s caption fit in `i` leaves it exactly its room, `dialog` and `prompt` px wide in
     /// the caption's own face.

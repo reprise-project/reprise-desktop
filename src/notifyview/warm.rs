@@ -156,13 +156,14 @@ pub(super) fn paint_warm_jobs(
     build: impl Fn(WarmJob, &TextRenderer) -> WarmLayers,
     done: impl Fn(u64, u64, Option<WarmLayers>) -> bool,
 ) {
-    let mut text: Option<(reprisekit::theme::FontConfig, TextRenderer)> = None;
+    let mut text: Option<(reprisekit::theme::FontConfig, u64, TextRenderer)> = None;
     for (serial, generation, job) in jobs {
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if text.as_ref().is_none_or(|(fonts, _)| fonts != job.fonts()) {
-                text = Some((job.fonts().clone(), TextRenderer::load(job.fonts())));
+            let landed = reprisekit::text::fonts_landed();
+            if (text.as_ref()).is_none_or(|(fonts, at, _)| fonts != job.fonts() || *at != landed) {
+                text = Some((job.fonts().clone(), landed, TextRenderer::load(job.fonts())));
             }
-            let Some((_, text)) = &text else {
+            let Some((_, _, text)) = &text else {
                 unreachable!("loaded above");
             };
             build(job, text)
