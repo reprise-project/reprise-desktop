@@ -14,6 +14,7 @@ mod cwd;
 mod drop;
 mod escapes;
 mod find;
+mod home;
 mod keys;
 mod links;
 mod newtab;
@@ -188,7 +189,14 @@ struct Terminal {
     config: PathBuf,
     /// The settings file's mtime when last loaded or written.
     loaded: Option<std::time::SystemTime>,
+    /// Reads and writes the settings and state files off the loop.
+    home: home::Home,
+    /// While the start's settings read has not landed: what Apply changed since, written onto
+    /// the file's settings once it does.
+    unread: Option<Held>,
     state_path: PathBuf,
+    /// The state file did not answer at start, so quit leaves it as it is.
+    state_unread: bool,
     /// The client size of the window as the user last sized it.
     window: Option<(i32, i32)>,
     /// When the bell last rang ([`tab::rings`]).
@@ -277,16 +285,73 @@ fn interface(theme: &Theme) -> Interface {
     }
 }
 
+/// What Apply changed before the start's settings read landed.
+#[derive(Default)]
+struct Held {
+    /// The settings file's keys Apply changed.
+    keys: std::collections::BTreeSet<String>,
+    /// The settings last applied.
+    want: Settings,
+}
+
 impl Terminal {
-    fn new(settings: Settings, cmd: Option<Vec<OsString>>, dir: Option<PathBuf>) -> Terminal {
-        let text_size = repriseapp::start_text_size();
-        Terminal {
-            dir,
-            ..Terminal::with_state(settings, cmd, settings::state_path(), text_size)
-        }
+    /// The terminal at start, on the settings file as read within [`home::WAIT`]; past it on the
+    /// defaults, taking the file's once the read lands.
+    fn new(cmd: Option<Vec<OsString>>, dir: Option<PathBuf>) -> Terminal {
+        let state = settings::state_path();
+        Terminal::open(home::Home::new(), settings::path(), state, cmd, dir)
     }
 
+    /// [`Terminal::new`] on the settings file `config` and the state file `state`, read on `home`.
+    fn open(
+        home: home::Home,
+        config: PathBuf,
+        state: PathBuf,
+        cmd: Option<Vec<OsString>>,
+        dir: Option<PathBuf>,
+    ) -> Terminal {
+        let read = home.read_settings(&config, None);
+        let loaded = read.as_ref().and_then(|r| r.mtime);
+        let settings = match &read {
+            Some(home::Read {
+                settings: Some(Err(e)),
+                ..
+            }) => {
+                log::warn!("{}: {e}; running on the defaults", config.display());
+                Settings::default()
+            }
+            Some(r) => r.settings.clone().and_then(Result::ok).unwrap_or_default(),
+            None => {
+                log::warn!(
+                    "{} does not answer; running on the defaults until it does",
+                    config.display()
+                );
+                Settings::default()
+            }
+        };
+        let text_size = repriseapp::start_text_size();
+        let mut t = Terminal::with_home(home, settings, cmd, state, text_size);
+        t.dir = dir;
+        t.config = config;
+        t.loaded = loaded;
+        if read.is_none() {
+            t.unread = Some(Held::default());
+        }
+        t
+    }
+
+    #[cfg(test)]
     fn with_state(
+        settings: Settings,
+        cmd: Option<Vec<OsString>>,
+        state_path: PathBuf,
+        text_size: u32,
+    ) -> Terminal {
+        Terminal::with_home(home::Home::new(), settings, cmd, state_path, text_size)
+    }
+
+    fn with_home(
+        home: home::Home,
         settings: Settings,
         cmd: Option<Vec<OsString>>,
         state_path: PathBuf,
@@ -297,6 +362,7 @@ impl Terminal {
         let px = settings.size_px;
         let font_px = text_px(px, text_size);
         let metrics = termgrid::metrics(&font, font_px, 1);
+        let kept = home.state(&state_path);
         Terminal {
             settings,
             cmd,
@@ -319,8 +385,11 @@ impl Terminal {
             last_find: find::Query::default(),
             config: settings::path(),
             loaded: None,
-            window: State::load(&state_path).window,
+            window: kept.as_ref().and_then(|s| s.window),
+            home,
+            unread: None,
             state_path,
+            state_unread: kept.is_none(),
             last_bell: None,
             primary: None,
         }
@@ -328,11 +397,11 @@ impl Terminal {
 
     /// Leave the program, keeping the window's size for the next run.
     fn quit(&self) -> Reply {
-        if self.window.is_some() {
-            State {
+        if self.window.is_some() && !self.state_unread {
+            let state = State {
                 window: self.window,
-            }
-            .save(&self.state_path);
+            };
+            self.home.save_state(&self.state_path, state);
         }
         Reply {
             quit: true,
@@ -358,30 +427,41 @@ impl Terminal {
         Reply::redraw_all()
     }
 
-    /// Take `s` for every open tab and the window, and keep it in the settings file.
+    /// Take `s` for every open tab and the window, and keep it in the settings file. Before the
+    /// start's read lands nothing is written: the fields `s` changed are written onto the file's
+    /// settings once it does, or onto the defaults when the file does not load.
     fn apply(&mut self, s: Settings) {
-        if let Err(e) = settings::try_load(&self.config) {
-            log::warn!(
-                "{}: replacing a file that did not load ({e})",
-                self.config.display()
-            );
+        if let Some(held) = &mut self.unread {
+            held.keys.extend(settings::differing(&self.settings, &s));
+            held.want = s.clone();
+        } else {
+            self.loaded = (self.home).write_settings(self.config.clone(), s.clone());
         }
-        if let Err(e) = settings::save(&self.config, &s) {
-            log::warn!("{}: {e}", self.config.display());
-        }
-        self.loaded = mtime(&self.config);
         self.take(s);
     }
 
     /// Another process may have saved the settings: take the file's when its mtime moved and it
-    /// parses. True when settings were taken.
+    /// parses. True when settings were taken. Past [`home::WAIT`] the read is taken on a wake.
     fn reload(&mut self) -> bool {
-        let now = mtime(&self.config);
-        if now.is_none() || now == self.loaded {
+        match self.home.read_settings(&self.config, self.loaded) {
+            Some(read) => self.reloaded(read),
+            None => false,
+        }
+    }
+
+    /// Takes the settings `read` found; true when settings were taken.
+    fn reloaded(&mut self, read: home::Read) -> bool {
+        if let Some(held) = self.unread.take() {
+            return self.first_read(read, held);
+        }
+        let Some(settings) = read.settings else {
+            return false;
+        };
+        if read.mtime == self.loaded {
             return false;
         }
-        self.loaded = now;
-        match settings::try_load(&self.config) {
+        self.loaded = read.mtime;
+        match settings {
             Ok(s) => {
                 self.take(s);
                 true
@@ -394,6 +474,29 @@ impl Terminal {
                 false
             }
         }
+    }
+
+    /// The start's settings read landed: the file's settings, with what Apply changed since
+    /// written onto them.
+    fn first_read(&mut self, read: home::Read, held: Held) -> bool {
+        self.loaded = read.mtime;
+        let file = match read.settings {
+            Some(Ok(s)) => Some(s),
+            Some(Err(e)) => {
+                log::warn!("{}: {e}", self.config.display());
+                None
+            }
+            None => Some(Settings::default()),
+        };
+        match (file, held.keys.is_empty()) {
+            (Some(s), true) => self.take(s),
+            (None, true) => return false,
+            (file, false) => {
+                let onto = file.unwrap_or_default();
+                self.apply(settings::overlay(&onto, &held.want, &held.keys));
+            }
+        }
+        true
     }
 
     fn take(&mut self, s: Settings) {
@@ -1144,6 +1247,7 @@ impl App for Terminal {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
+        self.home.start(&waker);
         self.waker = Some(waker);
         self.tab_groups = repriseapp::tab_groups();
         self.w.caption = self.caption_mode();
@@ -1160,7 +1264,11 @@ impl App for Terminal {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        let reloaded = matches!(ev, Event::Focus(true)) && self.reload();
+        let reloaded = match ev {
+            Event::Focus(true) => self.reload(),
+            Event::Wake => (self.home.take_late()).is_some_and(|read| self.reloaded(read)),
+            _ => false,
+        };
         let mut reply = self.route(win, ev, ctx);
         reply.copy_primary = reply.copy_primary.or(self.primary.take());
         match reloaded {
@@ -1445,19 +1553,14 @@ fn pane_title(p: Option<&Pane>) -> String {
         .map_or_else(|| tr!("title"), |t| t.title().to_owned())
 }
 
-fn mtime(path: &std::path::Path) -> Option<std::time::SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
-}
-
 /// Runs the program; `args` are the command line after the program's name.
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    let settings = settings::load(&settings::path());
     let dir = working_directory(&args);
     let cmd = command(args.into_iter());
     let running = tr!("logout-running");
     reprisebus::inhibit::on_query_end(move || tab::any_busy().then(|| running.clone()));
-    repriseapp::run(Box::new(Terminal::new(settings, cmd, dir))).unwrap_or_else(|e| e.exit());
+    repriseapp::run(Box::new(Terminal::new(cmd, dir))).unwrap_or_else(|e| e.exit());
 }
 
 #[cfg(test)]

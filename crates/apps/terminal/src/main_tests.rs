@@ -601,7 +601,7 @@ fn themed_ctx(theme: Theme) -> Ctx {
 fn in_dir(dir: &std::path::Path, settings: Settings) -> Terminal {
     let mut t = Terminal::with_state(settings, None, dir.join("state.toml"), 100);
     t.config = dir.join("config.toml");
-    t.loaded = mtime(&t.config);
+    t.loaded = home::mtime(&t.config);
     t
 }
 
@@ -765,6 +765,113 @@ fn focus_reloads_changed_settings() {
     write(500, 2_000_000);
     t.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
     assert_eq!(t.settings.scrollback, 500);
+}
+
+/// Waits for the home worker's late settings read to land and be taken on a wake.
+fn wake_until(t: &mut Terminal, what: &str, done: impl Fn(&Terminal) -> bool) {
+    let mut ctx = themed_ctx(Theme::default());
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !done(t) {
+        assert!(std::time::Instant::now() < until, "{what}");
+        t.event(MAIN, Event::Wake, &mut ctx);
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn a_start_on_a_home_that_does_not_answer_runs_on_the_defaults_until_the_file_lands() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("terminal.toml");
+    let s = Settings {
+        scrollback: 300,
+        ..Settings::default()
+    };
+    settings::save(&config, &s).unwrap();
+    let home = home::Home::new();
+    let go = home.stop();
+    let start = std::time::Instant::now();
+    let cmd = Some(argv(&["sleep", "5"]));
+    let state = dir.path().join("state.toml");
+    let mut t = Terminal::open(home, config, state, cmd, None);
+    t.start(repriseapp::Waker::noop());
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(5),
+        "the start waited on home"
+    );
+    assert_eq!(t.settings, Settings::default());
+    go.send(()).unwrap();
+    wake_until(&mut t, "the settings never landed", |t| {
+        t.settings.scrollback == 300
+    });
+    t.window = Some((500, 400));
+    t.quit();
+    assert!(
+        !dir.path().join("state.toml").exists(),
+        "a state file that did not answer at start is left as it was"
+    );
+}
+
+#[test]
+fn an_apply_before_the_start_read_lands_writes_only_its_fields_onto_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("terminal.toml");
+    let kept = Settings {
+        scheme: "light".into(),
+        scrollback: 300,
+        ..Settings::default()
+    };
+    settings::save(&config, &kept).unwrap();
+    let home = home::Home::new();
+    let go = home.stop();
+    let state = dir.path().join("state.toml");
+    let cmd = Some(argv(&["sleep", "5"]));
+    let mut t = Terminal::open(home, config.clone(), state, cmd, None);
+    t.start(repriseapp::Waker::noop());
+    t.apply(Settings {
+        size_px: 20,
+        ..t.settings.clone()
+    });
+    assert_eq!(t.settings.size_px, 20);
+    assert_eq!(
+        settings::load(&config),
+        kept,
+        "nothing is written before the read"
+    );
+    go.send(()).unwrap();
+    let want = Settings {
+        size_px: 20,
+        ..kept
+    };
+    wake_until(&mut t, "the settings never landed", |t| t.settings == want);
+    assert_eq!(settings::load(&config), want);
+}
+
+#[test]
+fn a_settings_read_that_lands_after_an_apply_leaves_the_applied_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut t = in_dir(dir.path(), Settings::default());
+    let config = dir.path().join("config.toml");
+    let s = Settings {
+        scrollback: 300,
+        ..Settings::default()
+    };
+    settings::save(&config, &s).unwrap();
+    let go = t.home.stop();
+    assert!(!t.reload(), "nothing is taken before the read lands");
+    let applied = Settings {
+        scrollback: 20,
+        ..Settings::default()
+    };
+    t.apply(applied.clone());
+    go.send(()).unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while settings::load(&config) != applied {
+        assert!(std::time::Instant::now() < until, "the write never landed");
+        std::thread::yield_now();
+    }
+    let mut ctx = themed_ctx(Theme::default());
+    t.event(MAIN, Event::Wake, &mut ctx);
+    assert_eq!(t.settings, applied);
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! `$XDG_CONFIG_HOME/reprise/terminal.toml`: what the Options sheet sets.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -99,6 +100,7 @@ pub fn try_load(path: &Path) -> Result<Settings, String> {
 }
 
 /// [`try_load`], with the defaults for a file that cannot be read.
+#[cfg(test)]
 pub fn load(path: &Path) -> Settings {
     try_load(path).unwrap_or_else(|e| {
         log::warn!("{}: {e}; running on the defaults", path.display());
@@ -109,6 +111,32 @@ pub fn load(path: &Path) -> Settings {
 pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
     let text = toml::to_string(s).map_err(io::Error::other)?;
     repriseconf::write_atomic(path, &text)
+}
+
+/// The fields `a` and `b` differ in, by their key in the settings file.
+pub fn differing(a: &Settings, b: &Settings) -> BTreeSet<String> {
+    let (a, b) = (table(a), table(b));
+    let keys = a.keys().chain(b.keys());
+    keys.filter(|k| a.get(*k) != b.get(*k)).cloned().collect()
+}
+
+/// `onto` with the fields named in `keys` taken from `from`.
+pub fn overlay(onto: &Settings, from: &Settings, keys: &BTreeSet<String>) -> Settings {
+    let (mut out, given) = (table(onto), table(from));
+    for k in keys {
+        match given.get(k) {
+            Some(v) => out.insert(k.clone(), v.clone()),
+            None => out.remove(k),
+        };
+    }
+    toml::Value::Table(out).try_into().unwrap_or_else(|e| {
+        log::warn!("settings do not merge ({e}); keeping the ones given");
+        from.clone()
+    })
+}
+
+fn table(s: &Settings) -> toml::Table {
+    toml::Table::try_from(s).unwrap_or_default()
 }
 
 /// What the window keeps between runs, in `$XDG_STATE_HOME/reprise/terminal.toml`.
@@ -253,6 +281,30 @@ mod tests {
             State::load(&p).window,
             Some(repriseapp::MIN_SIZE),
             "a size below the floor is lifted to it"
+        );
+    }
+
+    #[test]
+    fn an_overlay_takes_only_the_named_fields() {
+        let base = Settings::default();
+        let want = Settings {
+            size_px: 20,
+            ..Settings::default()
+        };
+        let keys = differing(&base, &want);
+        assert_eq!(keys, BTreeSet::from(["size_px".to_string()]));
+        let file = Settings {
+            scheme: "light".into(),
+            scrollback: 300,
+            ..Settings::default()
+        };
+        let merged = overlay(&file, &want, &keys);
+        assert_eq!(
+            merged,
+            Settings {
+                size_px: 20,
+                ..file
+            }
         );
     }
 }
