@@ -306,7 +306,7 @@ fn a_link_row_starts_its_program_in_its_app_scope_and_settings_stays() {
     let bt = links()
         .position(|p| p.id == "reprise-bluetooth.desktop")
         .unwrap();
-    a.links = links()
+    a.links.rows = links()
         .map(|p| {
             (p.id == "reprise-network.desktop").then(|| {
                 reprisefs::apps::parse_desktop(
@@ -362,7 +362,7 @@ fn audio_devices_greys_without_a_shown_sounds_entry() {
     )
     .unwrap();
     a.app_dirs = vec![dir];
-    a.show_links();
+    a.find_links();
     assert!(enabled(&a), "lit once the entry is shown");
 }
 

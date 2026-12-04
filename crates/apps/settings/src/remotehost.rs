@@ -212,6 +212,8 @@ impl SettingsApp {
             self.sheet.set_page(at, page);
             pages::write_form(&mut self.sheet.pages[at], &self.want);
             pages::follow(&mut self.sheet, &self.want);
+            // User Accounts... greys without a shown entry.
+            self.show_links();
         }
         let r = &self.remote;
         pages::show_remote(

@@ -462,3 +462,141 @@ fn a_custom_colour_edited_before_the_state_file_lands_goes_onto_its_palette() {
     assert_eq!(a.custom_colors, want);
     assert_eq!(crate::winstate::read_all(&state).custom_colors, want);
 }
+
+/// Whether control `id` on `page` takes input.
+fn lit(a: &SettingsApp, page: Page, id: &str) -> bool {
+    match a.sheet.pages[page.index()].item(id).map(|i| &i.control) {
+        Some(form::Control::Radio { enabled, .. } | form::Control::Button { enabled, .. }) => {
+            *enabled
+        }
+        other => panic!("{id} is a radio or button: {other:?}"),
+    }
+}
+
+#[test]
+fn the_proxy_rows_stay_greyed_until_the_proxy_file_lands() {
+    let mut a = app("dead-home-proxy");
+    a.proxy.file = tmp("dead-home-proxy-file").join(reprisefs::proxy::FILE);
+    std::fs::write(&a.proxy.file, "http_proxy=http://proxy.lan:3128\n").expect("write");
+    let go = stop_home(&mut a);
+    let start = Instant::now();
+    a.read_proxy();
+    assert!(
+        start.elapsed() < HANG / 4,
+        "the loop waited on the proxy file"
+    );
+    let radios = [pages::PROXY_NONE, pages::PROXY_MANUAL, pages::PROXY_AUTO];
+    let checked = |a: &SettingsApp, id| a.sheet.pages[Page::Network.index()].checked(id);
+    for id in radios {
+        assert!(!lit(&a, Page::Network, id), "{id} greyed until read");
+        assert_eq!(checked(&a, id), Some(false), "{id} unchecked until read");
+    }
+    a.revert();
+    for id in radios {
+        assert!(!lit(&a, Page::Network, id), "{id} greyed after Cancel");
+    }
+    assert!(a.apply());
+    assert_eq!(
+        std::fs::read_to_string(&a.proxy.file).expect("the file"),
+        "http_proxy=http://proxy.lan:3128\n",
+        "Apply leaves the unread file alone"
+    );
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the proxy file never landed", |a| {
+        lit(a, Page::Network, pages::PROXY_MANUAL)
+    });
+    assert_eq!(a.proxy.loaded.mode, reprisefs::proxy::Mode::Manual);
+    assert!(!a.proxy_dirty());
+}
+
+#[test]
+fn quick_launch_add_stays_greyed_until_the_folder_lands() {
+    let mut a = app("dead-home-quick");
+    let dir = tmp("dead-home-quick-dir");
+    std::fs::write(
+        dir.join("notes.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Notes\nExec=reprise-notes\n",
+    )
+    .expect("write");
+    a.quick_dir = Some(dir);
+    let go = stop_home(&mut a);
+    let start = Instant::now();
+    a.quick_reload(None);
+    assert!(start.elapsed() < HANG / 4, "the loop waited on the folder");
+    assert!(
+        !lit(&a, Page::StartMenu, quickpage::ADD),
+        "greyed until listed"
+    );
+    assert!(a.quick.is_empty());
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the folder never landed", |a| {
+        lit(a, Page::StartMenu, quickpage::ADD)
+    });
+    let names: Vec<_> = a.quick.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["Notes"]);
+}
+
+#[test]
+fn a_program_button_stays_greyed_until_its_entry_lands() {
+    let mut a = app("dead-home-links");
+    let dir = tmp("dead-home-links-apps");
+    std::fs::write(
+        dir.join("reprise-sound.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Sounds\nExec=reprise-sound\n",
+    )
+    .expect("write");
+    a.app_dirs = vec![dir];
+    let go = stop_home(&mut a);
+    let start = Instant::now();
+    a.find_links();
+    assert!(start.elapsed() < HANG / 4, "the loop waited on the entries");
+    assert!(!lit(&a, Page::Sound, pages::AUDIO_DEVICES));
+    a.themes_read(&homeread::Themes::default());
+    assert!(
+        !lit(&a, Page::Sound, pages::AUDIO_DEVICES),
+        "a rebuilt Sound page keeps it greyed"
+    );
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the entries never landed", |a| {
+        lit(a, Page::Sound, pages::AUDIO_DEVICES)
+    });
+}
+
+#[test]
+fn a_programs_name_shows_once_its_entry_lands() {
+    if in_child("a_programs_name_shows_once_its_entry_lands").is_none() {
+        return;
+    }
+    let data = reprisexdg::data_home().expect("a data home");
+    let apps = data.join("applications");
+    std::fs::create_dir_all(&apps).expect("mkdir");
+    std::fs::write(
+        apps.join("org.example.Talk.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Talk\nExec=talk\n",
+    )
+    .expect("write");
+    let dir = tmp("dead-home-names");
+    std::fs::write(
+        dir.join("config.toml"),
+        "[[global_shortcuts]]\napp = \"org.example.Talk\"\nid = \"talk\"\n\
+         description = \"Hold to talk\"\nkeys = \"Pause\"\n",
+    )
+    .expect("write");
+    let mut a = SettingsApp::open(dir.join("config.toml"), "us".into());
+    a.app_names.clear();
+    let go = stop_home(&mut a);
+    let start = Instant::now();
+    a.read_app_names();
+    assert!(start.elapsed() < HANG / 4, "the loop waited on the entries");
+    assert!(a.app_names.is_empty());
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the names never landed", |a| {
+        a.app_names.get("org.example.Talk").map(String::as_str) == Some("Talk")
+    });
+    let n = a.want.shortcuts.len();
+    assert_eq!(a.shortcuts.rows[n].cells[1], "Talk: Hold to talk");
+}

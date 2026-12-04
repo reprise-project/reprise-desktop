@@ -1,14 +1,17 @@
 //! Settings' worker for the files under home, which may lie on a network mount that stopped
 //! answering, and the reads it hands the loop late: config.toml, the theme folders, the autostart
-//! folders and the Cursor page's pointers.
+//! folders, the Cursor page's pointers, the proxy file, the Quick Launch folder and the programs'
+//! desktop entries.
 
 use crate::SettingsApp;
 use crate::cursors::Pointers;
+use crate::linkhost::Links;
 use crate::registry::{Page, ThemeRow};
-use crate::winstate;
+use crate::{quickpage, winstate};
 use repriseapp::Waker;
 use reprisekit::raster::Canvas;
 use reprisexdg::worker::Worker;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// How long the loop waits for a read under home before it goes on without it. Tests wait as
@@ -40,6 +43,13 @@ pub(crate) struct LateReads {
     pub(crate) layouts: Late<(u64, (bool, String))>,
     /// The sheet's state file and the compositor's slideshow picture, read at start.
     pub(crate) state: Late<(winstate::Saved, Option<std::path::PathBuf>)>,
+    /// The proxy file's variables.
+    pub(crate) proxy: Late<Vec<(String, String)>>,
+    /// The Quick Launch folder's buttons, and the file whose button to pick.
+    pub(crate) quick: Late<(Option<String>, Vec<quickpage::Launcher>)>,
+    pub(crate) links: Late<Links>,
+    /// The names of the programs the sheet binds, by app id.
+    pub(crate) app_names: Late<HashMap<String, String>>,
 }
 
 /// What the sheet changed in its state file before the start's read of it landed.
@@ -214,6 +224,24 @@ impl SettingsApp {
             self.preview_for = None;
             changed = true;
         }
+        if let Some(vars) = take(&self.late.proxy) {
+            self.proxy_read(vars);
+            changed = true;
+        }
+        if let Some((file, quick)) = take(&self.late.quick) {
+            self.quick_listed(file.as_deref(), quick);
+            changed = true;
+        }
+        if let Some(links) = take(&self.late.links) {
+            self.links = links;
+            self.show_links();
+            changed = true;
+        }
+        if let Some(names) = take(&self.late.app_names) {
+            self.app_names = names;
+            self.fill_shortcuts();
+            changed = true;
+        }
         changed
     }
 
@@ -234,6 +262,8 @@ impl SettingsApp {
             crate::pages::write_form(&mut self.sheet.pages[p.index()], &self.want);
         }
         crate::pages::follow(&mut self.sheet, &self.want);
+        // The Sound page's Audio Devices... greys without a shown entry.
+        self.show_links();
         self.preview_for = None;
     }
 }

@@ -219,16 +219,22 @@ fn gtk_themes() -> Vec<String> {
     out
 }
 
-/// Names of `s`'s programs by app id, from their `.desktop` files; a program without one shows as its app id.
-fn app_names(s: &model::Settings) -> HashMap<String, String> {
-    let ids: Vec<&String> = (s.programs.iter().map(|p| &p.app))
+/// The app ids of `s`'s programs.
+fn program_ids(s: &model::Settings) -> Vec<String> {
+    (s.programs.iter().map(|p| &p.app))
         .chain(&s.denied)
-        .collect();
+        .cloned()
+        .collect()
+}
+
+/// Names of the programs `ids` name, from their `.desktop` files, which may lie under home; a
+/// program without one shows as its app id.
+fn app_names(ids: &[String]) -> HashMap<String, String> {
     if ids.is_empty() {
         return HashMap::new();
     }
     let entries = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
-    ids.into_iter()
+    ids.iter()
         .filter_map(|id| {
             let e = reprisefs::apps::AppId::new(id)
                 .and_then(|a| reprisefs::apps::entry_for_app_id(&entries, &a, |_| true))?;
@@ -471,8 +477,8 @@ struct SettingsApp {
     app_names: HashMap<String, String>,
     /// Where desktop entries are looked up ([`linkhost::dirs`]).
     app_dirs: Vec<PathBuf>,
-    /// Each link row's shown entry, in `repriseconf::pages::links()` order.
-    links: Vec<Option<reprisefs::apps::AppEntry>>,
+    /// The link rows' and page buttons' entries.
+    links: linkhost::Links,
 
     defaults: Option<defaultspage::Defaults>,
     /// Reads and writes files under home, in order, off the loop ([`homeread`]).
@@ -969,7 +975,7 @@ impl SettingsApp {
             shortcut_target: None,
             app_names: HashMap::new(),
             app_dirs: linkhost::dirs(),
-            links: Vec::new(),
+            links: linkhost::Links::default(),
             defaults: None,
             home: Some(home),
             home_wake,
@@ -1112,17 +1118,30 @@ impl SettingsApp {
             nav: navhost::NavHost::default(),
         };
         app.saved_display_from_config();
-        pages::show_proxy(&mut app.sheet.pages[Page::Network.index()], &app.proxy.want);
+        app.read_proxy();
         app.rescan();
-        app.app_names = app_names(&app.want);
+        app.read_app_names();
         app.fill_shortcuts();
         app.sync_restore();
         app.quick_reload(None);
         app.show_monitor();
         app.find_links();
-        app.show_links();
         app.search("");
         app
+    }
+
+    /// Looks up the names of the programs the sheet binds on the home worker. Past
+    /// [`homeread::HOME_WAIT`] they show as their app ids until the names land.
+    fn read_app_names(&mut self) {
+        let ids = program_ids(&self.want);
+        if ids.is_empty() {
+            self.app_names.clear();
+            return;
+        }
+        let read = move || app_names(&ids);
+        if let Some(names) = self.ask_home("app-names", |l| &l.app_names, read) {
+            self.app_names = names;
+        }
     }
 
     fn refresh_preview(&mut self, ground: (Color, Color), scale: i32) {
