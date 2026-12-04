@@ -4,8 +4,9 @@
 //! `k * page`, else at a character boundary there, so a page holds at most `2 * page` bytes and
 //! no line runs across two pages unless it is longer than a page. Only the page shown is held,
 //! with the start, line breaks before and line's characters before each page counted so far:
-//! every read is bounded however large the file. A walk across many pages (a count, Go To, Find,
-//! a copy) runs on a thread of its own ([`walk`]), so the window never waits on one.
+//! every read is bounded however large the file. Every read past the first page (a page turn, a
+//! count, Go To, Find, a copy) runs on a walk on a thread of its own ([`walk`]), so a disk that
+//! stops answering never holds the window.
 
 mod view;
 pub(crate) mod walk;
@@ -82,6 +83,8 @@ pub(crate) struct Paged {
     pub(crate) page: usize,
     /// The change note was raised; it is raised once.
     noted: bool,
+    /// A change a walk saw, for the window to note.
+    change: Option<Change>,
 }
 
 impl Paged {
@@ -144,6 +147,7 @@ impl Paged {
             probed: None,
             page: 0,
             noted: false,
+            change: None,
         };
         paged.count = paged.page_count()?;
         Ok(paged)
@@ -177,6 +181,8 @@ impl Paged {
         if other.probed.is_some() {
             self.probed = other.probed;
         }
+        self.noted |= other.noted;
+        self.change = self.change.or(other.change);
         true
     }
 
@@ -405,16 +411,21 @@ impl Paged {
         Some((*self.breaks_before.get(k)?, *self.cols_before.get(k)?))
     }
 
-    /// The page holding 0-based line `line` and the line's index on it, `Some(None)` past the
-    /// last line; `None` while that takes another page counted.
-    pub(crate) fn locate(&mut self, line: u64) -> io::Result<Option<Option<(usize, usize)>>> {
-        let counted = self.starts.len();
+    /// The page that may hold 0-based line `line` once the pages are counted that far; `None`
+    /// while that takes another page counted.
+    pub(crate) fn counted_page_of(&self, line: u64) -> Option<usize> {
         let k = (self.breaks_before)
             .partition_point(|&b| b <= line)
             .saturating_sub(1);
-        if k + 1 < self.count && k + 1 >= counted {
+        (k + 1 >= self.count || k + 1 < self.starts.len()).then_some(k)
+    }
+
+    /// The page holding 0-based line `line` and the line's index on it, `Some(None)` past the
+    /// last line; `None` while that takes another page counted.
+    pub(crate) fn locate(&mut self, line: u64) -> io::Result<Option<Option<(usize, usize)>>> {
+        let Some(k) = self.counted_page_of(line) else {
             return Ok(None);
-        }
+        };
         if k + 1 == self.count {
             let page = self.read(k)?;
             let lines = page.text.bytes().filter(|&b| b == b'\n').count() as u64;
@@ -447,6 +458,18 @@ impl Paged {
         };
         self.noted = true;
         Some(change)
+    }
+
+    /// Keeps the first change [`Paged::changed`] sees for [`Paged::take_change`].
+    pub(crate) fn look_for_change(&mut self) {
+        if let Some(change) = self.changed() {
+            self.change = Some(change);
+        }
+    }
+
+    /// The change a walk saw, once.
+    pub(crate) fn take_change(&mut self) -> Option<Change> {
+        self.change.take()
     }
 
     /// Whether `path` names the file this view holds.

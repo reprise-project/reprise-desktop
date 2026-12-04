@@ -185,6 +185,10 @@ struct Notepad {
     paged: Option<paged::Paged>,
     /// The walk across the pages of `paged` under way: its windows take no input meanwhile.
     walking: Option<paged::Walking>,
+    /// Holds the next walk before its work until a test sends, as a disk that does not answer
+    /// would.
+    #[cfg(test)]
+    walk_gate: Option<std::sync::mpsc::Receiver<()>>,
     /// [`Notepad::dirty`] after the last event, read by the log off question off the main thread.
     unsaved: Arc<AtomicBool>,
 }
@@ -274,6 +278,8 @@ impl Notepad {
             printing: Printing::new(&tr!("name")).with_headers(),
             paged: None,
             walking: None,
+            #[cfg(test)]
+            walk_gate: None,
             unsaved: Arc::default(),
         };
         if let Some((p, e)) = failed {
