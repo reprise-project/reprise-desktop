@@ -141,6 +141,9 @@ impl Store {
         let text = self.render();
         let path = path();
         crate::state::run_in_order(move || {
+            if crate::state::held(&path) {
+                return;
+            }
             if let Err(e) =
                 repriseconf::edit_or_reset(&path, |_| Ok::<_, std::convert::Infallible>(text))
             {

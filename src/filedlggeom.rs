@@ -49,6 +49,9 @@ impl Kept {
     fn write(&self, app: String, lines: String) {
         let path = self.path.clone();
         crate::state::run_in_order(move || {
+            if crate::state::held(&path) {
+                return;
+            }
             if let Err(e) = repriseconf::filedialog::save_to(&path, &app, &lines) {
                 log::warn!(
                     "file dialog: could not store {app:?}'s in {}: {e}",

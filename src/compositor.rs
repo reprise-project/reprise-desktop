@@ -403,6 +403,8 @@ pub struct State {
     pub quicklaunch: Vec<QuickItem>,
     /// Whether the Quick Launch folder was read: its order is saved only then (`startread`).
     pub quick_read: bool,
+    /// A read of the trust key for the Quick Launch bar is out (`startread::quick_unkeyed`).
+    pub quick_key_asked: bool,
     /// The state file as read at start; None while that read waits on home (`startread`).
     pub persisted: Option<crate::state::Persisted>,
     /// The reads [`State::persisted`] and [`State::quick_read`] wait on, until
@@ -915,6 +917,7 @@ impl State {
             start_panel_text,
             quicklaunch,
             quick_read,
+            quick_key_asked: false,
             menus: Vec::new(),
             icon_jobs: Default::default(),
             menu_pending: None,

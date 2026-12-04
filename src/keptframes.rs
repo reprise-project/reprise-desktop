@@ -142,6 +142,9 @@ impl KeptFrames {
     pub fn save(&self, _: crate::state::Read) {
         let (path, text) = (self.path.clone(), self.text());
         crate::state::run_in_order(move || {
+            if crate::state::held(&path) {
+                return;
+            }
             if let Some(dir) = path.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }

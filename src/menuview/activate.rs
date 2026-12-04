@@ -289,8 +289,12 @@ impl State {
         });
     }
 
-    /// Shows `items`, a file job's scan of the Quick Launch folder, in the buttons' order.
-    fn quick_scanned(&mut self, mut items: Vec<crate::quicklaunch::QuickItem>) {
+    /// Shows `scan`, a file job's scan of the Quick Launch folder, in the buttons' order.
+    pub(crate) fn quick_scanned(&mut self, scan: crate::quicklaunch::Scan) {
+        if scan.unkeyed {
+            crate::startread::quick_unkeyed(self);
+        }
+        let mut items = scan.items;
         let order: Vec<String> = self.quicklaunch.iter().map(|q| q.file.clone()).collect();
         reprisefs::quicklaunch::apply_order(&mut items, &order, |q| &q.file);
         self.quicklaunch = items;
@@ -322,7 +326,7 @@ impl State {
 
     fn quick_added(
         &mut self,
-        items: Vec<crate::quicklaunch::QuickItem>,
+        items: crate::quicklaunch::Scan,
         files: &[Option<String>],
         slot: Option<usize>,
         anchored: Vec<crate::taskbarview::Anchored>,

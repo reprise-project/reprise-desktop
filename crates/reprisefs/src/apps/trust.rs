@@ -113,8 +113,10 @@ fn key_path() -> Option<PathBuf> {
 }
 
 #[cfg(not(test))]
+static KEY: std::sync::OnceLock<Key> = std::sync::OnceLock::new();
+
+#[cfg(not(test))]
 fn key() -> io::Result<Key> {
-    static KEY: std::sync::OnceLock<Key> = std::sync::OnceLock::new();
     if let Some(k) = KEY.get() {
         return Ok(*k);
     }
@@ -123,9 +125,40 @@ fn key() -> io::Result<Key> {
     Ok(*KEY.get_or_init(|| k))
 }
 
+#[cfg(not(test))]
+fn cached_key() -> Option<Key> {
+    KEY.get().copied()
+}
+
 #[cfg(test)]
 fn key() -> io::Result<Key> {
     Ok([7; KEY_LEN])
+}
+
+#[cfg(test)]
+fn cached_key() -> Option<Key> {
+    key().ok()
+}
+
+/// Reads the per-user key, which lives under home, into memory for [`read_trusted_cached`];
+/// false when it does not read. Run it where a wait on home holds nothing back.
+pub fn warm_key() -> bool {
+    key().is_ok()
+}
+
+/// Whether [`warm_key`] has read the key.
+pub fn key_cached() -> bool {
+    cached_key().is_some()
+}
+
+/// The key was not read yet ([`warm_key`]).
+#[derive(Debug, PartialEq, Eq)]
+pub struct NoKey;
+
+/// [`read_trusted`] with the key only once [`warm_key`] read it: Err before then, without a
+/// read of the key under home.
+pub fn read_trusted_cached(path: &Path) -> Result<Option<String>, NoKey> {
+    Ok(read_trusted_with(&cached_key().ok_or(NoKey)?, path))
 }
 
 /// The key at `path`, made with fresh random bytes (mode 0600) when there is none. A key

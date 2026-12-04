@@ -6,8 +6,8 @@ use toml_edit::{DocumentMut, Item, value};
 
 const KEY: &str = "welcome_pending";
 
-/// Set the flag when neither `config` nor any state exists yet, logging which rule decided. Runs
-/// at the compositor's start before it writes state, so an upgrading user is never flagged.
+/// Set the flag when neither `config` nor any state exists yet, logging which rule decided, so an
+/// upgrading user is never flagged. The compositor runs it on its state folder's worker.
 pub fn mark_first_login(config: &Path, state: &Path) -> bool {
     if config.exists() {
         log::info!("not a first login, {} exists", config.display());

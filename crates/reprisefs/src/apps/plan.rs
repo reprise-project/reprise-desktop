@@ -50,6 +50,8 @@ pub enum Refusal {
     /// A copy that looks allowed to launch (a marker or the execute bit) but whose marker doesn't
     /// hold: moved, restored or changed since it was allowed.
     Unmarked,
+    /// One that looks allowed, read before the key its marker is checked with.
+    Unchecked,
 }
 
 impl Refusal {
@@ -68,6 +70,7 @@ impl Refusal {
             Refusal::BuiltIn => ("builtin", String::new()),
             Refusal::Equals => ("equals", String::new()),
             Refusal::Unmarked => ("unmarked", String::new()),
+            Refusal::Unchecked => ("unchecked", String::new()),
         };
         tr!("launch-refused-why", why = why, value = &*value)
     }

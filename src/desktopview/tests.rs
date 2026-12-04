@@ -4169,7 +4169,7 @@ fn quick_launcher(
         eprintln!("SKIPPED: {} takes no user xattrs", quick.display());
         return None;
     }
-    let items = crate::quicklaunch::scan(quick, "foot");
+    let items = crate::quicklaunch::scan(quick, "foot").items;
     let file = format!("{name}.desktop");
     Some(items.into_iter().find(|i| i.file == file).unwrap().entry)
 }
@@ -4330,7 +4330,7 @@ fn a_quick_launch_copy_that_lost_its_marker_is_refused_and_says_why() {
     )
     .unwrap();
 
-    let items = crate::quicklaunch::scan(&quick, "foot");
+    let items = crate::quicklaunch::scan(&quick, "foot").items;
     let item = |file: &str| items.iter().find(|i| i.file == file).unwrap();
     for (file, name) in [
         ("Edited.desktop", "Edited"),
