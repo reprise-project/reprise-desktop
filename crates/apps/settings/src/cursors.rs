@@ -110,29 +110,65 @@ fn shown_size(size: u32, (w, h): (u32, u32)) -> u32 {
     size.min(most).max(1)
 }
 
-/// The preview bitmap, `w` x `h` at `scale`: `theme`'s pointers at `size` px (0 for 24) in equal
-/// cells, every one of them, smaller only where the preview holds them no other way
-/// ([`shown_size`]), on `window` or, where the pointers read better on it, `text`. An empty
-/// `theme` is `default`; a missing pointer leaves its cell blank.
+/// The pointers a preview shows: `theme`'s (empty is `default`) at the px they show at, read at
+/// `scale`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pointers {
+    theme: String,
+    size: u32,
+    scale: i32,
+}
+
+impl Pointers {
+    /// The pointers of a `w` x `h` preview of `theme` at `size` px (0 for 24): their own size,
+    /// smaller only where the preview holds every one of them no other way ([`shown_size`]).
+    pub fn of(theme: &str, size: i64, (w, h): (u32, u32), scale: i32) -> Pointers {
+        let theme = if theme.is_empty() { "default" } else { theme };
+        let size = match size {
+            s if s > 0 => s.min(i64::from(u16::MAX)) as u32,
+            _ => 24,
+        };
+        Pointers {
+            theme: theme.to_string(),
+            size: shown_size(size, (w, h)),
+            scale,
+        }
+    }
+
+    /// Reads them, one per role, from the theme's folders, which may lie under home: a missing
+    /// one is None.
+    pub fn load(&self) -> Vec<Option<Canvas>> {
+        let theme = xcursor::CursorTheme::load(&self.theme);
+        let px = self.size * self.scale.max(1) as u32;
+        (ROLES.iter())
+            .map(|names| load(&theme, names, px, self.scale))
+            .collect()
+    }
+
+    /// The preview bitmap, `w` x `h`: `pointers` as [`Pointers::load`] read them in equal cells,
+    /// on `window` or, where they read better on it, `text`. A missing pointer leaves its cell
+    /// blank, and no pointers a blank preview.
+    pub fn draw(
+        &self,
+        pointers: &[Option<Canvas>],
+        (w, h): (u32, u32),
+        ground: (Color, Color),
+    ) -> Canvas {
+        cells(pointers, self.size, (w, h), ground, self.scale)
+    }
+}
+
+/// The preview of `theme`'s pointers at `size`, read and drawn at once.
+#[cfg(test)]
 pub fn preview(
     theme: &str,
     size: i64,
     (w, h): (u32, u32),
-    (window, text): (Color, Color),
+    ground: (Color, Color),
     scale: i32,
 ) -> Canvas {
-    let name = if theme.is_empty() { "default" } else { theme };
-    let size = match size {
-        s if s > 0 => s.min(i64::from(u16::MAX)) as u32,
-        _ => 24,
-    };
-    let size = shown_size(size, (w, h));
-    let theme = xcursor::CursorTheme::load(name);
-    let pointers: Vec<Option<Canvas>> = ROLES
-        .iter()
-        .map(|names| load(&theme, names, size * scale.max(1) as u32, scale))
-        .collect();
-    cells(&pointers, size, (w, h), (window, text), scale)
+    let p = Pointers::of(theme, size, (w, h), scale);
+    p.draw(&p.load(), (w, h), ground)
 }
 
 /// The cells of a `w` x `h` preview of `size` px pointers: their side, how many make a row and
@@ -144,7 +180,7 @@ fn grid(size: u32, (w, h): (u32, u32)) -> (i32, i32, i32) {
     (cell, per_row, rows)
 }
 
-/// [`preview`]'s bitmap of `pointers`, one per role, each clipped to its cell of [`grid`]'s for
+/// [`Pointers::draw`]'s bitmap of `pointers`, one per role, each clipped to its cell of [`grid`]'s for
 /// `size` px.
 fn cells(
     pointers: &[Option<Canvas>],
