@@ -38,19 +38,19 @@ impl Paint {
         let out = d.event(&ev, ctx);
         if d.dlg.custom != self.custom {
             self.custom = d.dlg.custom;
-            if let Some(path) = &self.state_path {
-                state::save_custom_colors(path, &self.custom);
-            }
+            self.save_custom();
         }
         match out {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),
             Outcome::Cancel => {
                 self.edit_colors = None;
+                self.take_custom();
                 Reply::redraw_all()
             }
             Outcome::Ok(c) => {
                 self.edit_colors = None;
+                self.take_custom();
                 self.set_color(c, target);
                 Reply::redraw_all()
             }
