@@ -382,6 +382,7 @@ fn open_program_starts_a_shown_entry_and_nothing_for_a_missing_one() {
     )
     .unwrap();
     a.app_dirs = vec![dir];
+    a.find_links();
     let r = a.open_program("reprise-sound.desktop", &[]);
     assert_eq!(r.spawn, [vec![OsString::from("reprise-sound")]]);
     assert_eq!(
