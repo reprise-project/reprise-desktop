@@ -174,21 +174,49 @@ pub(crate) fn bom_of(e: Encoding) -> &'static [u8] {
     }
 }
 
-/// A file's text and format, read as `read_as`, or with `None` as its UTF-8 or UTF-16 BOM says,
-/// else as UTF-8 when it is valid UTF-8, else as CP1252. A BOM of the encoding read is not part
-/// of the text. CP1252 gives every byte a character, so a file read as it always decodes.
+/// How many leading bytes [`sniff`] weighs for UTF-16 without a BOM.
+const SNIFF_BYTES: usize = 4096;
+
+/// The encoding `bytes` start with a BOM of, else UTF-16 LE or BE when most of the first
+/// [`SNIFF_BYTES`] hold a 00 in the high byte of each unit and few in the low one, and at most
+/// one unit in 20 is a control other than TAB, LF and CR, so 16-bit binary stays out.
+pub(crate) fn sniff(bytes: &[u8]) -> Option<Encoding> {
+    let bom = [Encoding::Utf8, Encoding::Utf16Le, Encoding::Utf16Be]
+        .into_iter()
+        .find(|&e| bytes.starts_with(bom_of(e)));
+    bom.or_else(|| {
+        let units = bytes[..bytes.len().min(SNIFF_BYTES)].as_chunks::<2>().0;
+        let zeros = |i: usize| units.iter().filter(|u| u[i] == 0).count();
+        let (mostly, few) = (
+            |z: usize| z * 2 > units.len(),
+            |z: usize| z * 10 < units.len(),
+        );
+        let (guess, unit): (_, fn([u8; 2]) -> u16) = match (zeros(0), zeros(1)) {
+            _ if units.len() < 2 => return None,
+            (even, odd) if mostly(odd) && few(even) => (Encoding::Utf16Le, u16::from_le_bytes),
+            (even, odd) if mostly(even) && few(odd) => (Encoding::Utf16Be, u16::from_be_bytes),
+            _ => return None,
+        };
+        let control = |&u: &[u8; 2]| matches!(unit(u), 0..0x09 | 0x0B | 0x0C | 0x0E..0x20);
+        let controls = units.iter().filter(|u| control(u)).count();
+        (controls * 20 <= units.len()).then_some(guess)
+    })
+}
+
+/// A file's text and format, read as `read_as`, or with `None` as [`sniff`] guesses, else as
+/// UTF-8 when it is valid UTF-8, else as CP1252. A UTF-16 guess without a BOM that doesn't
+/// decode falls back to those two. A BOM of the encoding read is not part of the text. CP1252
+/// gives every byte a character, so a file read as it always decodes.
 pub(crate) fn decode(
     bytes: &[u8],
     read_as: Option<Encoding>,
 ) -> Result<(String, Format), Undecodable> {
-    let sniffed = [Encoding::Utf8, Encoding::Utf16Le, Encoding::Utf16Be]
-        .into_iter()
-        .find(|&e| bytes.starts_with(bom_of(e)));
-    let encoding = match read_as.or(sniffed) {
-        Some(e) => e,
-        None if std::str::from_utf8(bytes).is_ok() => Encoding::Utf8,
-        None => Encoding::Cp1252,
+    let sniffed = sniff(bytes);
+    let plain = || match std::str::from_utf8(bytes) {
+        Ok(_) => Encoding::Utf8,
+        Err(_) => Encoding::Cp1252,
     };
+    let encoding = read_as.or(sniffed).unwrap_or_else(plain);
     let bom = bom_of(encoding);
     let has_bom = !bom.is_empty() && bytes.starts_with(bom);
     let body = &bytes[if has_bom { bom.len() } else { 0 }..];
@@ -210,8 +238,12 @@ pub(crate) fn decode(
             }
         }
         Encoding::Cp1252 => Ok(body.iter().map(|&b| cp1252::char(b)).collect()),
+    };
+    let guessed = read_as.is_none() && !has_bom && sniffed.is_some();
+    if guessed && text.is_err() {
+        return decode(bytes, Some(plain()));
     }
-    .map_err(|lossy| Undecodable { encoding, lossy })?;
+    let text = text.map_err(|lossy| Undecodable { encoding, lossy })?;
     let format = Format {
         encoding,
         bom: has_bom || matches!(encoding, Encoding::Utf16Le | Encoding::Utf16Be),
@@ -444,6 +476,38 @@ mod tests {
             line_end: LineEnd::Crlf,
         };
         assert_eq!(format, cp1252);
+    }
+
+    #[test]
+    fn without_a_bom_text_whose_high_bytes_are_mostly_00_reads_as_utf16() {
+        let text = "Gr\u{fc}\u{df}e, caf\u{e9} \u{2013} na\u{ef}ve \u{bd} \u{20ac}\nline two\n";
+        let le: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let be: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        for (bytes, encoding) in [(le, Encoding::Utf16Le), (be, Encoding::Utf16Be)] {
+            let (read, format) = auto(&bytes).unwrap();
+            assert_eq!((read.as_str(), format.encoding), (text, encoding));
+            assert!(format.bom, "a UTF-16 save writes a BOM");
+        }
+        let lone = b"a\0b\0c\0\x01\xD8";
+        let (read, format) = auto(lone).unwrap();
+        assert_eq!(
+            (read.chars().count(), format.encoding),
+            (lone.len(), Encoding::Cp1252),
+            "a guess that doesn't decode falls back"
+        );
+        assert_eq!(auto(b"a\0").unwrap().1.encoding, Encoding::Utf8);
+        let some_nuls = b"ab\0dabcd";
+        assert_eq!(auto(some_nuls).unwrap().1.encoding, Encoding::Utf8);
+        let table: Vec<u8> = (1..=40u16)
+            .chain([0xFF])
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let (read, format) = auto(&table).unwrap();
+        assert_eq!(
+            (read.chars().count(), format.encoding),
+            (table.len(), Encoding::Cp1252),
+            "small 16-bit values are binary, not text"
+        );
     }
 
     #[test]
