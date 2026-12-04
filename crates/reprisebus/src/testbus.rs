@@ -24,6 +24,37 @@ pub fn until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
+/// Gets a message once the bus at `address` tells a peer that a name it asked about has no owner
+/// (`NameHasNoOwner`): a peer's lookup started after this call has then been answered so.
+pub fn told_no_owner(address: &str) -> std::sync::mpsc::Receiver<()> {
+    use futures_util::StreamExt;
+    let (conn, mut seen) = zbus::block_on(async {
+        let conn = connect(address).await;
+        let seen = zbus::MessageStream::from(&conn);
+        let errors = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Error)
+            .build()
+            .unwrap();
+        let monitoring = zbus::fdo::MonitoringProxy::new(&conn).await.unwrap();
+        monitoring.become_monitor(&[errors], 0).await.unwrap();
+        (conn, seen)
+    });
+    let (tx, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _conn = conn;
+        zbus::block_on(async {
+            while let Some(Ok(m)) = seen.next().await {
+                let name = m.header().error_name().map(|n| n.to_string());
+                if name.as_deref() == Some("org.freedesktop.DBus.Error.NameHasNoOwner") {
+                    let _ = tx.send(());
+                    return;
+                }
+            }
+        });
+    });
+    told
+}
+
 /// How long a call on a [`connect`] connection waits for its reply, so a call nobody answers
 /// fails the test in seconds.
 pub const REPLY: Duration = Duration::from_secs(10);

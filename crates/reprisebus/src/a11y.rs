@@ -465,39 +465,9 @@ mod tests {
             .unwrap()
     }
 
-    /// Gets a message once the bus at `session` tells a peer that nothing owns `org.a11y.Bus`: a
-    /// wait started after this call has then made its first read and found no launcher.
-    fn told_no_launcher(session: &str) -> Receiver<()> {
-        let (conn, mut seen) = zbus::block_on(async {
-            let conn = connect(session).await;
-            let seen = zbus::MessageStream::from(&conn);
-            let errors = zbus::MatchRule::builder()
-                .msg_type(zbus::message::Type::Error)
-                .build()
-                .unwrap();
-            let monitoring = zbus::fdo::MonitoringProxy::new(&conn).await.unwrap();
-            monitoring.become_monitor(&[errors], 0).await.unwrap();
-            (conn, seen)
-        });
-        let (tx, told) = channel();
-        std::thread::spawn(move || {
-            let _conn = conn;
-            zbus::block_on(async {
-                while let Some(Ok(m)) = seen.next().await {
-                    let name = m.header().error_name().map(|n| n.to_string());
-                    if name.as_deref() == Some("org.freedesktop.DBus.Error.NameHasNoOwner") {
-                        let _ = tx.send(());
-                        return;
-                    }
-                }
-            });
-        });
-        told
-    }
-
     /// [`start_wait`] once its first read has found no launcher.
     fn start_wait_past_first_read(session: &str) -> Waiting {
-        let told = told_no_launcher(session);
+        let told = crate::testbus::told_no_owner(session);
         let wait = start_wait(session);
         told.recv_timeout(CEILING)
             .expect("the wait's first read finds no launcher");
