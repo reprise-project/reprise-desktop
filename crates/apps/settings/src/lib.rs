@@ -32,6 +32,7 @@ mod draw;
 mod events;
 mod eventshost;
 mod filepick;
+mod homeread;
 pub mod import;
 mod keyboardhost;
 mod layoutdlg;
@@ -238,9 +239,8 @@ fn app_names(s: &model::Settings) -> HashMap<String, String> {
 
 /// `config.toml`'s text, and the error message when it is unreadable or does not parse; a missing file is the defaults.
 fn read_config(path: &Path) -> (String, Option<String>) {
-    let text = match std::fs::read_to_string(path) {
+    let text = match config_text(path) {
         Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => {
             log::warn!("read {}: {e}", path.display());
             return (
@@ -267,6 +267,14 @@ fn read_config(path: &Path) -> (String, Option<String>) {
         )
     });
     (text, err)
+}
+
+/// `config.toml`'s text; a missing file is empty.
+fn config_text(path: &Path) -> std::io::Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        read => read,
+    }
 }
 
 /// `--page <name>` and `--focus <control id>`, in either order and with or without `=`. A name
@@ -425,6 +433,9 @@ struct SettingsApp {
     /// The keys `config.toml` sets as last read or written ([`model::keys_in`]), at any value:
     /// Restore Defaults takes a page's out even where they hold its defaults.
     in_file: Vec<repriseconf::Key>,
+    /// `config.toml` as last read or written, for the keys it sets when the Interface or Style
+    /// combo moves.
+    config_text: String,
     want: model::Settings,
     sheet: PropSheet,
     /// Each page's hit for the search field's query (`searchhost`); empty while the field is.
@@ -461,9 +472,12 @@ struct SettingsApp {
     links: Vec<Option<reprisefs::apps::AppEntry>>,
 
     defaults: Option<defaultspage::Defaults>,
-    /// Reads and writes the Default Programs page's lists, in order, off the loop: they lie
-    /// under home.
+    /// Reads and writes files under home, in order, off the loop ([`homeread`]).
     home: Option<reprisexdg::worker::Worker>,
+    /// The loop's waker for [`SettingsApp::home`]'s jobs, once the loop runs.
+    home_wake: Arc<std::sync::OnceLock<Waker>>,
+    /// Reads on `home` that missed their wait, for the wake they land on.
+    late: homeread::LateReads,
     /// The Default Programs page's read while it has not answered.
     defaults_read: Option<reprisexdg::worker::Answer<defaultspage::Defaults>>,
     /// The page's read panicked; it reads again once the page is opened again.
@@ -876,6 +890,7 @@ impl SettingsApp {
             want: loaded.clone(),
             loaded,
             in_file,
+            config_text: text.clone(),
             sheet,
             search_hits: Vec::new(),
             click_test: pages::ClickTest::default(),
@@ -901,6 +916,8 @@ impl SettingsApp {
             links: Vec::new(),
             defaults: None,
             home: None,
+            home_wake: Arc::default(),
+            late: homeread::LateReads::default(),
             defaults_read: None,
             defaults_panicked: false,
             defaults_writes: Vec::new(),
@@ -1354,6 +1371,11 @@ impl App for SettingsApp {
         match configwatch::FolderWatch::spawn(self.slides_touched.clone(), move || w.wake()) {
             Ok(watch) => self.folder_watch = Some(watch),
             Err(e) => log::warn!("the slideshow folder is not watched: {e}"),
+        }
+        let _ = self.home_wake.set(waker.clone());
+        if self.home.is_some() {
+            // For a read on home that landed before the loop ran.
+            waker.wake();
         }
         self.waker = Some(waker);
         self.units_reading = Some(self.spawn(reprisebus::units::session_programs));

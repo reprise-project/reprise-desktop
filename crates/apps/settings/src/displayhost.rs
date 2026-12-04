@@ -10,6 +10,7 @@ use reprisekit::raster::Canvas;
 
 use crate::displayflow::{Effect, Flow};
 use crate::displaypage::{self, Display};
+use crate::homeread::HOME_WAIT;
 use crate::monitordlg::{self, Outcome};
 use crate::registry::{self, Page};
 use crate::{SettingsApp, outputwrite, take};
@@ -212,18 +213,29 @@ impl SettingsApp {
     }
 
     /// Forget saved layouts: the compositor places the next set of monitors from `[[outputs]]`.
+    /// Removes the saved layouts on [`SettingsApp::home`]; past its wait the page shows them gone,
+    /// and the file goes once home answers.
     pub(crate) fn forget_layouts(&mut self) -> Reply {
-        match std::fs::remove_file(&self.display.layouts) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => {
-                log::warn!("{}: {e}", self.display.layouts.display());
+        let path = self.display.layouts.clone();
+        let removed = self
+            .home()
+            .run(HOME_WAIT, move || match std::fs::remove_file(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                removed => removed,
+            });
+        let path = self.display.layouts.display().to_string();
+        match removed {
+            Some(Ok(())) => {}
+            Some(Err(e)) => {
+                log::warn!("{path}: {e}");
                 self.fail(&tr!("displayhost-layouts-not-forgotten"));
                 return Reply::redraw();
             }
+            None => log::warn!("{path}: home does not answer; the layouts go once it does"),
         }
         self.display.model.layouts_saved = false;
-        self.display.model.homes = self.display_homes(&self.display.connected);
+        let heads = &self.display.connected;
+        self.display.model.homes = outputwrite::homes(heads, "", &self.config_text);
         self.display_changed()
     }
 

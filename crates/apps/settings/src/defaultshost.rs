@@ -1,3 +1,4 @@
+use crate::homeread::HOME_WAIT;
 use crate::registry::Page;
 use crate::{Chooser, SettingsApp, defaultspage, filepick::Pick, pages, registry, sidelists};
 use repriseapp::openwith::ChooserInput;
@@ -6,14 +7,6 @@ use reprisekit::controls::form;
 use reprisekit::controls::openwith::{self, OpenWith, Program};
 use reprisekit::tr;
 use std::sync::mpsc::TryRecvError;
-
-/// How long the loop waits for the mime-apps lists before it goes on without them. Tests wait as
-/// long as it takes.
-const HOME_WAIT: std::time::Duration = if cfg!(test) {
-    std::time::Duration::from_secs(60)
-} else {
-    repriseapp::listjob::WAIT
-};
 
 /// The type-to-program changes an Apply writes, in order: a program id, or None to drop the
 /// user's choice.
@@ -26,15 +19,6 @@ pub(crate) struct DefaultsWrite {
 }
 
 impl SettingsApp {
-    /// The worker that reads and writes the mime-apps lists, waking the loop after each job.
-    pub(crate) fn home(&mut self) -> &reprisexdg::worker::Worker {
-        let waker = self.waker.clone();
-        self.home.get_or_insert_with(|| match waker {
-            Some(w) => reprisexdg::worker::Worker::waking("settings-home", move || w.wake()),
-            None => reprisexdg::worker::Worker::new("settings-home"),
-        })
-    }
-
     /// Reads the Default Programs page's programs and lists on [`SettingsApp::home`] once the
     /// page opens, waiting [`HOME_WAIT`]; past it the page fills on the wake the read lands on.
     pub(crate) fn ensure_defaults(&mut self) {
