@@ -833,6 +833,9 @@ impl OutputPowerHandler for State {
             crate::wake::client_off(self, output);
         }
         set_output_powered(self, output, on);
+        if !on && was == Some(true) {
+            crate::wake::show_prompts(self);
+        }
         if on && was == Some(false) {
             crate::wake::client_on(self, output);
         }

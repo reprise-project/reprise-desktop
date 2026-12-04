@@ -769,6 +769,7 @@ impl State {
         crate::layer::outputs_changed(self);
         self.move_dialogs_off_scene();
         self.keep_dialogs_inside();
+        self.show_consent_forms();
         crate::tray::forget_output(self);
         crate::tray::sync_icon_sizes(self);
         crate::popups::Popup::close_off_scene(self);

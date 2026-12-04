@@ -43,17 +43,49 @@ impl State {
             }),
             KeyRoute::Dialog => {
                 self.consent_dialog_mut().is_some()
-                    && (waits || crate::wake::unseen(self, &self.keyboard_dialog_outputs()))
+                    && (waits || crate::wake::unseen(self, self.keyboard_dialog_node()))
             }
             _ => false,
         }
     }
 
+    /// The scene node of the dialog with the keyboard.
+    fn keyboard_dialog_node(&self) -> Option<reprisescene::NodeId> {
+        let holder = self.active_dialog_id();
+        let view = (self.dialogs.views.iter()).find(|v| Some(v.id) == holder);
+        view.map(|v| v.tree.into())
+    }
+
     /// The outputs showing the dialog with the keyboard.
     fn keyboard_dialog_outputs(&self) -> Vec<smithay::output::Output> {
-        let holder = self.active_dialog_id();
-        let tree = (self.dialogs.views.iter()).find(|v| Some(v.id) == holder);
-        tree.map_or_else(Vec::new, |v| self.scene.outputs_of(v.tree))
+        (self.keyboard_dialog_node()).map_or_else(Vec::new, |n| self.scene.outputs_of(n))
+    }
+
+    /// The outputs showing the prompt with the keyboard, the one a re-arm restarts; None when no
+    /// prompt has it.
+    pub(crate) fn keyboard_prompt_outputs(&mut self) -> Option<Vec<smithay::output::Output>> {
+        if self.consent_dialog_mut().is_some() {
+            return Some(self.keyboard_dialog_outputs());
+        }
+        let w = self.focused.filter(|&w| self.prompt_window(w))?;
+        Some(crate::wake::window_outputs(self, w))
+    }
+
+    /// Moves each consent form [`crate::wake::unseen`] where it is to an output that is on, where a
+    /// short off waits until it was in sight for its arm.
+    pub(crate) fn show_consent_forms(&mut self) {
+        for i in 0..self.dialogs.views.len() {
+            let v = &self.dialogs.views[i];
+            let consent = v.dialog.form().is_some_and(|f| f.open_page().is_consent());
+            if consent
+                && crate::wake::unseen(self, Some(v.tree.into()))
+                && let Some(o) = crate::wake::lit_output(self)
+            {
+                self.move_dialog_to_output(i, o);
+                let outputs = self.scene.outputs_of(self.dialogs.views[i].tree);
+                crate::wake::prompt_changed(self, outputs, crate::wake::Change::Keyboard);
+            }
+        }
     }
 
     /// The arm of the keyring prompt a grant focused, while it holds the keyboard.
@@ -145,10 +177,7 @@ impl State {
                     .filter(|f| f.is_consent());
                 // A press that gives the prompt the keyboard is a focus gain, refused as one.
                 let gains = view.map(|v| v.id) != self.active_dialog_id();
-                let unseen = || {
-                    let outputs = view.map_or_else(Vec::new, |v| self.scene.outputs_of(v.tree));
-                    crate::wake::unseen(self, &outputs)
-                };
+                let unseen = || crate::wake::unseen(self, view.map(|v| v.tree.into()));
                 form.is_some_and(|f| {
                     self.app_input()
                         || gains
@@ -269,7 +298,7 @@ impl State {
         crate::wake::keyboard_moved(self);
         if let Some(f) = self.consent_dialog_mut() {
             f.consent_focused(Instant::now());
-            if crate::wake::unseen(self, &self.keyboard_dialog_outputs())
+            if crate::wake::unseen(self, self.keyboard_dialog_node())
                 && let Some(o) = crate::wake::lit_output(self)
                 && let Some(i) = holder.and_then(|id| self.dialog_index(id))
             {
