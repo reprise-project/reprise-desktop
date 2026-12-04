@@ -30,13 +30,15 @@ pub struct PutItem {
 pub enum PutEvent {
     /// `id` is the landed item's [`crate::undo::file_id`], and `copied` a copy's
     /// [`crate::undo::landed`], or a move's whose source stayed whole ([`ops::Stayed::Whole`]). `left`
-    /// is what a copy left out or a move left where it was.
+    /// is what a copy left out or a move left where it was. A landing that `replaced` a file, or a
+    /// move `overtaken` since (another client removed or saved over it), has nothing to undo.
     Landed {
         index: usize,
         landed: OsString,
         id: Option<crate::undo::FileId>,
         copied: Option<crate::undo::Landed>,
         replaced: bool,
+        overtaken: bool,
         unlisted: bool,
         left: ops::LeftOut,
     },
@@ -200,6 +202,7 @@ impl PutJob {
                         Ok(ops::Landing {
                             name: landed,
                             replaced,
+                            overtaken,
                             unlisted,
                             left,
                         }) => {
@@ -219,6 +222,7 @@ impl PutJob {
                                     .flatten(),
                                 landed,
                                 replaced,
+                                overtaken,
                                 unlisted,
                                 left,
                             }
@@ -1496,6 +1500,7 @@ mod tests {
                 id: None,
                 copied: None,
                 replaced: false,
+                overtaken: false,
                 unlisted: false,
                 left: Default::default(),
             };

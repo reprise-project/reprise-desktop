@@ -65,7 +65,8 @@ pub(crate) struct Put {
     pub(crate) dir: PathBuf,
     pub(crate) ops: Vec<ItemOp>,
     batch: Vec<Undoable>,
-    landed: Vec<PathBuf>,
+    /// Each item that landed ([`Put::note_landed`]): its path to select, or None.
+    landed: Vec<Option<PathBuf>>,
     /// A folder landed, so the Folders tree refills.
     landed_folder: bool,
     select_landed: bool,
@@ -75,6 +76,14 @@ pub(crate) struct Put {
     /// its title and each item's text.
     left_out: Option<(String, Vec<String>)>,
     pub(crate) progress: crate::copydlg::Progress,
+}
+
+impl Put {
+    /// Counts an item landed at `dest`, kept to select unless another client removed or saved over
+    /// the moved file since (`overtaken`): `dest` then holds another file.
+    pub(crate) fn note_landed(&mut self, dest: PathBuf, overtaken: bool) {
+        self.landed.push((!overtaken).then_some(dest));
+    }
 }
 
 /// A put that finished with its stuck call still out, with what it was putting, so an item that
@@ -941,6 +950,7 @@ impl Explorer {
                     id,
                     copied,
                     replaced,
+                    overtaken,
                     unlisted,
                     left,
                 } = ev
@@ -964,7 +974,7 @@ impl Explorer {
                         }
                     }
                 }
-                if !replaced {
+                if !replaced && !overtaken {
                     batch.push(landed_undo(
                         src,
                         *op,
@@ -1007,18 +1017,19 @@ impl Explorer {
                     id,
                     copied,
                     replaced,
+                    overtaken,
                     unlisted,
                     left,
                 } => {
-                    let (src, op, name, folder) = &put.ops[index];
                     let dest = put.dir.join(&landed);
-                    put.landed.push(dest.clone());
+                    put.note_landed(dest.clone(), overtaken);
+                    let (src, op, name, folder) = &put.ops[index];
                     put.landed_folder |= folder;
                     if !left.is_empty() {
                         let (title, text) = op.left_out(name, &left);
                         put.left_out.get_or_insert((title, Vec::new())).1.push(text);
                     }
-                    if replaced {
+                    if replaced || overtaken {
                         continue;
                     }
                     put.batch.push(landed_undo(
@@ -1081,11 +1092,12 @@ impl Explorer {
             }
         }
         let mut reply = self.refresh(ctx);
+        let landed: Vec<PathBuf> = put.landed.into_iter().flatten().collect();
         if put.select_landed
             && self.place.path().as_deref() == Some(&*put.dir)
-            && !put.landed.is_empty()
+            && !landed.is_empty()
         {
-            self.select_once_listed(self.place.clone(), put.landed, ctx);
+            self.select_once_listed(self.place.clone(), landed, ctx);
         }
         let left_out = (put.left_out.take())
             .map(|(title, texts)| (title, reprisefs::ops::LeftOut::join_texts(&texts)));

@@ -95,6 +95,30 @@ fn a_paste_selects_what_it_landed_in_place_of_the_source() {
     );
 }
 
+#[test]
+fn a_put_selects_no_landing_another_client_overtook() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    std::fs::write(dir.path().join("theirs.txt"), "theirs").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.run(Command::Paste, &mut ctx);
+    let clip = FileClip {
+        cut: false,
+        paths: vec![dir.path().join("a.txt")],
+    };
+    ex.pasted(clip, &mut ctx);
+    let put = ex.put.as_mut().expect("the paste runs on a job");
+    put.note_landed(dir.path().join("theirs.txt"), true);
+    ex.finish_puts(&mut ctx);
+
+    assert_eq!(
+        ex.selected_paths(),
+        [dir.path().join("Copy of a.txt")],
+        "the copy is selected, the overtaken landing's name is not"
+    );
+}
+
 /// Cut puts the selection on the clipboard as a cut and fades its entries; Copy does neither.
 #[test]
 fn cut_marks_its_entries_and_copy_does_not() {
