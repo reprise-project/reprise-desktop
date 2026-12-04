@@ -2296,7 +2296,7 @@ pub(crate) fn warning_icon(state: &mut State, scale: i32) -> Option<crate::raste
     crate::icon::unread_first(&mut state.icons, names, px).map(Arc::unwrap_or_clone)
 }
 
-/// Icons landed while the prompt showed a stand-in for its picture: it looks it up again.
+/// Icons landed while the prompt's picture was decoding: it looks it up again.
 pub(crate) fn icons_landed(state: &mut State) {
     if let Some(i) = prompt_index(state)
         && state.fit_prompt_icon(i)
@@ -2550,6 +2550,12 @@ mod tests {
     /// A harness with icons from `root` and the session-end prompt open.
     fn prompted(root: &std::path::Path) -> crate::harness::Harness {
         let mut h = crate::icon::two_outputs("classic", root);
+        prompt(&mut h);
+        h
+    }
+
+    /// Opens the session-end prompt.
+    fn prompt(h: &mut crate::harness::Harness) {
         h.state.ending = Some(Ending {
             goal: Goal::LogOff,
             cmd: None,
@@ -2569,7 +2575,6 @@ mod tests {
             unasked: Vec::new(),
         });
         sync_prompt(&mut h.state);
-        h
     }
 
     /// The open prompt's picture.
@@ -3760,6 +3765,39 @@ mod tests {
         assert_eq!(width(&h), Some(32), "at 100%");
         rescale(&mut h, Scale::Fractional(1.25));
         assert_eq!(width(&h), Some(64), "at 125%");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_refit_to_a_cold_scale_shows_the_warning_icon_at_the_new_size_until_it_lands() {
+        use smithay::output::Scale;
+        let root = crate::icon::svg_theme(&["dialog-warning"], &[]);
+        let mut h = crate::icon::two_outputs("classic", &root);
+        let one = (h.state.scene.outputs().iter())
+            .find(|o| o.name() == "TEST-1")
+            .cloned()
+            .unwrap();
+        let rescale = |h: &mut crate::harness::Harness, s| {
+            one.change_current_state(None, None, Some(Scale::Integer(s)), None);
+            h.state.update_layout();
+        };
+        let red_at = |h: &crate::harness::Harness, px| {
+            picture(h).is_some_and(|c| c.width == px && crate::icon::red(&c))
+        };
+        h.pointer_to(100.0, 100.0);
+        rescale(&mut h, 2);
+        prompt(&mut h);
+        crate::icon::land(&mut h);
+        assert!(red_at(&h, 64), "opened at 2");
+        for (scale, px) in [(1, 32), (3, 96)] {
+            rescale(&mut h, scale);
+            assert!(
+                red_at(&h, px),
+                "at {scale} the icon shown before stands in at {px} px"
+            );
+            crate::icon::land(&mut h);
+            assert!(red_at(&h, px), "and the icon at {scale} once it lands");
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 
