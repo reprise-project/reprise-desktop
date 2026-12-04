@@ -1,14 +1,15 @@
 //! Printing: the document's pages handed to the shared print path ([`Doc::Pages`]), each drawn
 //! at 300 dpi of the place Page Setup gives it. A renderer dies with the thread that started
 //! it, and Print Preview and Print draw on threads of their own, so each thread that draws
-//! starts its own renderer; a renderer lost mid-job is started again for the page, once.
+//! starts its own renderer. A renderer lost to its CPU time over its life is started again for
+//! the page, once; one the page itself brought down is not.
 
 use std::sync::{Arc, Mutex};
 use std::thread::ThreadId;
 
 use repriseapp::print::{Doc, PageDrawer};
 
-use crate::client::{Deadlines, Program, Session};
+use crate::client::{Deadlines, PageError, Program, Session};
 use crate::proto::{self, Ask, MAX_AREA, MAX_SIDE};
 
 /// The document of `bytes`, its pages `sizes` points, to print.
@@ -38,22 +39,22 @@ pub fn doc(
                 }
             }
             let (_, session) = s.as_mut()?;
-            match session.render(&ask) {
+            let e = match session.render(&ask) {
                 Ok(pixels) => {
                     return Some(crate::view::canvas((ask.rect[2], ask.rect[3]), pixels));
                 }
-                Err(e) => {
-                    log::warn!(
-                        "print: page {} not drawn, try {}: {e:?}",
-                        i + 1,
-                        attempt + 1
-                    );
-                    if session.is_lost() {
-                        *s = None;
-                    } else {
-                        return None;
-                    }
-                }
+                Err(e) => e,
+            };
+            log::warn!(
+                "print: page {} not drawn, try {}: {e:?}",
+                i + 1,
+                attempt + 1
+            );
+            if session.is_lost() {
+                *s = None;
+            }
+            if !matches!(e, PageError::Spent(_)) {
+                return None;
             }
         }
         None

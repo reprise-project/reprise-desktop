@@ -103,6 +103,18 @@ impl Session {
         file: &[u8],
         deadlines: Deadlines,
     ) -> Result<Session, OpenError> {
+        Session::open_unless(program, args, file, deadlines, &AtomicBool::new(false))
+    }
+
+    /// [`Session::open`], the renderer killed and the open [`OpenError::Lost`] once `stop` is
+    /// set.
+    pub fn open_unless(
+        program: &Program,
+        args: &Args,
+        file: &[u8],
+        deadlines: Deadlines,
+        stop: &AtomicBool,
+    ) -> Result<Session, OpenError> {
         let end = Instant::now() + deadlines.open;
         let mut c = helper::command(&program.path);
         c.arg0(&program.arg0)
@@ -137,8 +149,8 @@ impl Session {
         let mut hello = Vec::new();
         let sent = proto::write_hello(&mut hello, file.len() as u64)
             .and_then(|()| nonblocking(s.input.as_raw_fd()))
-            .and_then(|()| write_until(&mut s.input, &hello, end))
-            .and_then(|()| write_until(&mut s.input, file, end));
+            .and_then(|()| write_until(&mut s.input, &hello, end, stop))
+            .and_then(|()| write_until(&mut s.input, file, end, stop));
         if let Err(e) = &sent
             && e.kind() == io::ErrorKind::TimedOut
         {
@@ -148,8 +160,12 @@ impl Session {
         let read = proto::read_opened(&mut Timed {
             out: &mut s.output,
             end,
-            stop: None,
+            stop: Some(stop),
         });
+        if stop.load(Ordering::Relaxed) && !matches!(read, Ok(Ok(_))) {
+            s.stopped();
+            return Err(OpenError::Lost("stopped".into()));
+        }
         match (sent, read) {
             (_, Ok(Ok(doc))) => {
                 s.doc = doc;
@@ -173,7 +189,7 @@ impl Session {
             return Err(PageError::Lost("the renderer is gone".into()));
         }
         let end = Instant::now() + self.page_deadline;
-        let read = write_until(&mut self.input, &ask.to_bytes(), end)
+        let read = write_until(&mut self.input, &ask.to_bytes(), end, stop)
             .map_err(Bad::Io)
             .and_then(|()| {
                 let mut timed = Timed {
@@ -187,7 +203,7 @@ impl Session {
             Ok(Ok(px)) => Ok(px),
             Ok(Err(why)) => Err(PageError::Failed(why)),
             Err(_) if stop.load(Ordering::Relaxed) => {
-                self.end(&Bad::Io(io::Error::other("stopped")));
+                self.stopped();
                 Err(PageError::Stopped)
             }
             Err(bad) => {
@@ -203,6 +219,14 @@ impl Session {
     /// Whether the renderer is gone and the session over.
     pub fn is_lost(&self) -> bool {
         self.lost
+    }
+
+    /// Kills the renderer on a stop, and logs how it ended when a signal of its own came first.
+    fn stopped(&mut self) {
+        let why = self.end(&Bad::Io(io::Error::other("stopped")));
+        if !why.starts_with(BAD_REPLY) {
+            log::warn!("stopped, but {why}");
+        }
     }
 
     /// Kills the renderer after `bad`, logs the end of its stderr, and says how it ended.
@@ -232,7 +256,7 @@ impl Session {
         };
         match ended {
             Some(how) => format!("the renderer was {how}"),
-            None => format!("the renderer's reply was bad: {bad}"),
+            None => format!("{BAD_REPLY}{bad}"),
         }
     }
 }
@@ -254,14 +278,21 @@ fn nonblocking(fd: RawFd) -> io::Result<()> {
     Ok(())
 }
 
-/// Writes all of `bytes` to the renderer's non-blocking stdin before `end`.
-fn write_until(input: &mut ChildStdin, mut bytes: &[u8], end: Instant) -> io::Result<()> {
+const BAD_REPLY: &str = "the renderer's reply was bad: ";
+
+/// Writes all of `bytes` to the renderer's non-blocking stdin before `end`, unless `stop`.
+fn write_until(
+    input: &mut ChildStdin,
+    mut bytes: &[u8],
+    end: Instant,
+    stop: &AtomicBool,
+) -> io::Result<()> {
     while !bytes.is_empty() {
         match input.write(bytes) {
             Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
             Ok(n) => bytes = &bytes[n..],
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                ready(input.as_raw_fd(), libc::POLLOUT, end, None)?;
+                ready(input.as_raw_fd(), libc::POLLOUT, end, Some(stop))?;
             }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) => return Err(e),

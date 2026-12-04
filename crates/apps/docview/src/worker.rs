@@ -274,8 +274,11 @@ fn draw_once(
 ) -> Result<Vec<u32>, PageError> {
     if session.is_none() {
         let b = bytes.ok_or_else(|| PageError::Lost("no document".into()))?;
-        let s = Session::open(&r.program, &args(b.len() as u64), b, r.deadlines)
-            .map_err(|e| PageError::Spent(format!("the renderer did not start again: {e:?}")))?;
+        let s = Session::open_unless(&r.program, &args(b.len() as u64), b, r.deadlines, stop)
+            .map_err(|e| match stop.load(Ordering::Relaxed) {
+                true => PageError::Stopped,
+                false => PageError::Spent(format!("the renderer did not start again: {e:?}")),
+            })?;
         *session = Some(s);
     }
     let s = session.as_mut().expect("a session");

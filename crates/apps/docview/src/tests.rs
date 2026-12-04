@@ -1,6 +1,7 @@
 //! The viewer's side of the renderer against stand-ins that misbehave.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
@@ -178,6 +179,62 @@ fn print_preview_then_print_on_another_thread_draws_every_page() {
     let printed = std::thread::spawn(move || [0, 1].map(|i| draw(i, (2, 1)).is_some()));
     assert_eq!(printed.join().unwrap(), [true, true], "the printed pages");
     assert_eq!(starts(&dir), 2, "a renderer for each thread");
+}
+
+#[test]
+fn a_stop_ends_an_open_under_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let slow = Deadlines {
+        open: Duration::from_secs(30),
+        ..QUICK
+    };
+    let stop = Arc::new(AtomicBool::new(false));
+    let later = stop.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        later.store(true, Ordering::Relaxed);
+    });
+    let started = Instant::now();
+    let got = Session::open_unless(&replying(b"", &dir), &args(), b"%PDF", slow, &stop);
+    let Err(OpenError::Lost(why)) = got else {
+        panic!("lost")
+    };
+    assert_eq!(why, "stopped");
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+/// A two-page print job of [`ASK`]-sized pages on `program`; whether page 1 printed.
+fn prints_first_page(program: Program) -> bool {
+    use repriseapp::print::Doc;
+    let Doc::Pages { draw, .. } =
+        crate::print::doc(program, QUICK, Arc::new(vec![0; 4]), vec![(2.0, 1.0); 2])
+    else {
+        panic!("pages")
+    };
+    draw(0, (2, 1)).is_some()
+}
+
+#[test]
+fn print_starts_a_spent_renderer_again_and_not_one_its_page_brought_down() {
+    let dir = tempfile::tempdir().unwrap();
+    let exits_on_ask = "head -c 14 >/dev/null; exit 0";
+    assert!(!prints_first_page(scripted(
+        &[&opened_of(2)],
+        exits_on_ask,
+        &dir
+    )));
+    assert_eq!(starts(&dir), 1, "the page's own crash is not retried");
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut reply = opened_of(2);
+    reply.extend(picture());
+    let spent = "[ $n = 1 ] && prlimit --core=1 --pid $$ && kill -XCPU $$; exec sleep 30";
+    assert!(prints_first_page(scripted(
+        &[&opened_of(2), &reply],
+        spent,
+        &dir
+    )));
+    assert_eq!(starts(&dir), 2);
 }
 
 /// A worker on a stand-in renderer, `doc.pdf` opened as document 1.
