@@ -264,8 +264,6 @@ pages-appearance-smooth-the-edges = S&mooth the edges
 pages-appearance-other-programs = &Other programs:
 pages-appearance-icons = Icons
 pages-appearance-theme = &Theme:
-# An icon theme whose name another installed theme shares, told apart by its folder.
-icon-theme-row-with-folder = { $name } ({ $folder })
 pages-appearance-window-frames = Window Frames
 pages-appearance-frame-width = Frame &width:
 pages-appearance-caption-height = Caption &height:
@@ -1353,6 +1351,8 @@ lib-usage =
     --focus CONTROL puts the keyboard on a control of that page.
     --export FILE writes the settings to FILE, and --import FILE reads them back, without a window.
 lib-unknown-option = Unknown option { $option }.
+# An icon theme whose name another installed theme shares, told apart by its folder.
+lib-icon-theme-row-with-folder = { $name } ({ $folder })
 
 ## menuhost.rs
 menuhost-button-not-written = The Quick Launch button could not be written.

@@ -1756,6 +1756,12 @@ mod tests {
         );
         assert_eq!(app("sh -c 'foot; foot'"), None);
         assert_eq!(
+            app("wine game.exe").as_deref(),
+            Some("wine"),
+            "an interpreter scopes as itself"
+        );
+        assert_eq!(app("python3 tool.py").as_deref(), Some("python3"));
+        assert_eq!(
             app("gtk-launch org.deskflow.deskflow").as_deref(),
             Some("org.deskflow.deskflow")
         );

@@ -305,15 +305,13 @@ pub fn pick_tabs(groups: &[SavedTabs], saved: &[SavedApp]) -> Vec<SavedTabs> {
         .collect()
 }
 
-/// Programs that start another program named further down their command line.
-const LAUNCHERS: &[&str] = &["env", "sh", "bash", "flatpak", "snap", "gtk-launch"];
-
-/// The program an `Exec` line runs, without its directory; None for a `LAUNCHERS` one.
+/// The program an `Exec` line runs, without its directory; None for one of
+/// [`reprisefs::apps::LAUNCHERS`].
 pub(crate) fn program(exec: &str) -> Option<String> {
     let argv = reprisefs::apps::exec_argv(exec);
     let first = argv.first()?;
     let name = first.rsplit('/').next().unwrap_or(first);
-    (!LAUNCHERS.contains(&name)).then(|| name.to_string())
+    (!reprisefs::apps::LAUNCHERS.contains(&name)).then(|| name.to_string())
 }
 
 /// The saved apps to start, each with its entry: those still installed and

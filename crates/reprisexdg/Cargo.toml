@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
-description = "The XDG base directories, read the same way by every crate, and a worker for file jobs under them"
+description = "The XDG base directories and key files, read the same way by every crate, and a worker for file jobs under them"
 
 [dependencies]
 log.workspace = true
