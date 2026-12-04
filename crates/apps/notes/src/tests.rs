@@ -311,9 +311,13 @@ fn plus_opens_a_note_in_the_same_colour_and_ctrl_n_too() {
     let mut n = started(dir.path());
     let win = n.notes[0].win;
     n.notes[0].colour = Colour::Pink;
-    click(&mut n, win, (8, 8), &mut ctx);
+    let asked = click(&mut n, win, (8, 8), &mut ctx);
+    assert_eq!(asked.handoffs, 1, "a token on the click");
+    assert_eq!(n.notes.len(), 1, "the note waits for it");
+    let handed = n.event(MAIN, Event::Handoff(instance::Handoff::default()), &mut ctx);
     assert_eq!(n.notes.len(), 2);
     assert_eq!(n.notes[1].colour, Colour::Pink);
+    assert_eq!(handed.activate.map(|(w, _)| w), Some(n.notes[1].win));
     n.event(
         win,
         Event::Key(KeyInput {
@@ -327,6 +331,7 @@ fn plus_opens_a_note_in_the_same_colour_and_ctrl_n_too() {
         }),
         &mut ctx,
     );
+    n.event(MAIN, Event::Handoff(instance::Handoff::default()), &mut ctx);
     assert_eq!(n.notes.len(), 3);
     assert_eq!(kept(dir.path()).len(), 3);
     let ids: std::collections::BTreeSet<_> = n.notes.iter().map(|n| n.id.clone()).collect();
