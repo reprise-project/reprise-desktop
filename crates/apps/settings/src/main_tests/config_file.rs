@@ -74,14 +74,20 @@ fn a_save_that_fails_shows_why_and_does_not_quit() {
 #[test]
 fn a_missing_config_opens_on_the_defaults_without_an_error() {
     let dir = tmp("missing");
-    assert_eq!(read_config(&dir.join("config.toml")), (String::new(), None));
+    assert_eq!(
+        read_config(
+            &dir.join("config.toml"),
+            config_text(&dir.join("config.toml"))
+        ),
+        (String::new(), None)
+    );
 }
 
 #[test]
 fn a_config_that_does_not_parse_names_its_line() {
     let path = tmp("broken").join("config.toml");
     std::fs::write(&path, "[general]\nx = \n").expect("write");
-    let (text, err) = read_config(&path);
+    let (text, err) = read_config(&path, config_text(&path));
     assert_eq!(text, "[general]\nx = \n");
     let err = err.expect("a parse error for the box");
     assert!(
@@ -95,7 +101,7 @@ fn an_unreadable_config_is_reported() {
     // A directory where the file should be fails the read with EISDIR.
     let path = tmp("unreadable").join("config.toml");
     std::fs::create_dir_all(&path).expect("mkdir");
-    let (text, err) = read_config(&path);
+    let (text, err) = read_config(&path, config_text(&path));
     assert_eq!(text, "");
     let err = err.expect("a read error for the box");
     assert!(

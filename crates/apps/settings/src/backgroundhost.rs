@@ -185,10 +185,22 @@ impl SettingsApp {
         backgroundpage::live_slide(&self.loaded, &self.want, self.slide_now.as_deref())
     }
 
-    /// The compositor's state file changed: reread the picture its slideshow shows and, when it
-    /// moved, put it on the monitor.
+    /// The compositor's state file changed: reread the picture its slideshow shows on
+    /// [`SettingsApp::home`] and, when it moved, put it on the monitor. A read past its wait is
+    /// taken on a wake.
     pub(crate) fn follow_slide(&mut self) -> bool {
-        let now = (self.compositor_state.as_deref()).and_then(repriseconf::slideshow_picture);
+        let Some(path) = self.compositor_state.clone() else {
+            return false;
+        };
+        let read = move || repriseconf::slideshow_picture(&path);
+        match self.ask_home("slide", |l| &l.slide, read) {
+            Some(now) => self.slide_read(now),
+            None => false,
+        }
+    }
+
+    /// Takes the slideshow's picture as [`SettingsApp::follow_slide`] read it; whether it moved.
+    pub(crate) fn slide_read(&mut self, now: Option<PathBuf>) -> bool {
         if now == self.slide_now {
             return false;
         }
@@ -237,6 +249,9 @@ impl SettingsApp {
                     .unwrap_or_else(|| wallpapers::start_dir().to_string_lossy().into_owned());
         } else {
             self.last_slideshow = std::mem::take(&mut self.want.slideshow);
+            if let Some(edits) = &mut self.state_unread {
+                edits.slideshow = true;
+            }
             if let Some(path) = &self.state_path {
                 winstate::save_slideshow(path, &self.last_slideshow);
             }

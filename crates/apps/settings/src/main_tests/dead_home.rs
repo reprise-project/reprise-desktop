@@ -342,3 +342,81 @@ fn forget_layouts_while_home_is_stuck_shows_them_gone_and_removes_them_once_it_a
         std::thread::yield_now();
     }
 }
+
+/// Holds `home` on a job it gave up on; the returned sender lets it go.
+fn hold(home: &reprisexdg::worker::Worker) -> std::sync::mpsc::Sender<()> {
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    let held = home.send(move || {
+        let _ = gate.recv();
+    });
+    assert_eq!(held.wait(Duration::ZERO), None);
+    go
+}
+
+fn cursor_rows(a: &SettingsApp) -> usize {
+    let page = &a.sheet.pages[Page::Cursor.index()];
+    match page.item("cursor_theme").map(|i| &i.control) {
+        Some(form::Control::Combo(c)) => c.items.len(),
+        _ => panic!("the Cursor page has its theme combo"),
+    }
+}
+
+#[test]
+fn a_start_on_a_home_that_does_not_answer_shows_the_defaults_until_config_and_themes_land() {
+    let path = tmp("dead-home-start").join("config.toml");
+    std::fs::write(&path, "[taskbar]\nauto_hide = true\n").expect("write");
+    let wake = Arc::default();
+    let home = homeread::worker(&wake);
+    let go = hold(&home);
+    let start = Instant::now();
+    let mut a = SettingsApp::open_on(home, wake, path, "us".into());
+    assert!(start.elapsed() < HANG / 4, "the start waited on home");
+    assert!(
+        !a.loaded.taskbar_auto_hide,
+        "the defaults until config.toml lands"
+    );
+    assert_eq!(
+        cursor_rows(&a),
+        1,
+        "only the default row until the themes land"
+    );
+    go.send(()).expect("release");
+    let themes = homeread::Themes::read();
+    wake_until(&mut a, "config.toml and the themes never landed", |a| {
+        a.loaded.taskbar_auto_hide && cursor_rows(a) == 1 + themes.cursors.len()
+    });
+    assert!(!a.config_unread);
+    assert!(a.config_text.contains("auto_hide"), "{}", a.config_text);
+}
+
+#[test]
+fn a_custom_colour_edited_before_the_state_file_lands_goes_onto_its_palette() {
+    use reprisekit::theme::Color;
+    let dir = tmp("dead-home-colours-state");
+    let state = dir.join("settings.toml");
+    let mut kept = [Color::rgb(0x10, 0x20, 0x30); reprisekit::controls::colordlg::CUSTOM];
+    kept[3] = Color::rgb(0x40, 0x50, 0x60);
+    crate::winstate::save_custom_colors(&state, &kept);
+    let mut a = app("dead-home-colours");
+    a.state_path = Some(state.clone());
+    let go = stop_home(&mut a);
+    let (saved, _) = a.read_state(state.clone(), dir.join("compositor.toml"));
+    a.custom_colors = saved.custom_colors;
+    assert!(a.state_unread.is_some());
+    let mut edited = a.custom_colors;
+    edited[0] = Color::rgb(0xFF, 0, 0);
+    a.set_custom_colors(edited);
+    assert_eq!(
+        crate::winstate::read_all(&state).custom_colors,
+        kept,
+        "nothing is written before the read lands"
+    );
+    go.send(()).expect("release");
+    wake_until(&mut a, "the state file never landed", |a| {
+        a.state_unread.is_none()
+    });
+    let mut want = kept;
+    want[0] = Color::rgb(0xFF, 0, 0);
+    assert_eq!(a.custom_colors, want);
+    assert_eq!(crate::winstate::read_all(&state).custom_colors, want);
+}

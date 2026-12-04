@@ -11,15 +11,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask, Watches};
 
 /// Watch `path` on a thread named `name`: each write or rename onto it sets `changed` and calls
-/// `wake`. The watch is in place when this returns; a missing folder is made first.
+/// `wake`. The folder is made and watched on that thread, then `changed` is set once, so a write
+/// made before the watch is read too.
 pub fn spawn(name: &str, path: &Path, changed: Arc<AtomicBool>, wake: impl Fn() + Send + 'static) {
-    let (inotify, file) = match watch(path) {
-        Ok(Some(w)) => w,
-        Ok(None) => return,
-        Err(e) => return log::warn!("{} is not watched: {e}", path.display()),
-    };
     let path = path.to_path_buf();
     let run = move || {
+        let (inotify, file) = match watch(&path) {
+            Ok(Some(w)) => w,
+            Ok(None) => return,
+            Err(e) => return log::warn!("{} is not watched: {e}", path.display()),
+        };
+        changed.store(true, Ordering::Release);
+        wake();
         if let Err(e) = follow(inotify, &file, &changed, &wake) {
             log::warn!("{} is not watched: {e}", path.display());
         }
@@ -140,6 +143,8 @@ mod tests {
         let path = dir.join("state").join("state.toml");
         let changed = Arc::new(AtomicBool::new(false));
         spawn("test-watch", &path, changed.clone(), || {});
+        assert!(settles(&changed), "the watch in place reports itself");
+        changed.store(false, Ordering::Release);
         std::fs::write(dir.join("state").join("other.toml"), b"x").unwrap();
         assert!(!settles(&changed), "another file in the folder");
         std::fs::write(&path, b"x").unwrap();

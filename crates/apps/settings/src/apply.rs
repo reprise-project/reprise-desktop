@@ -494,6 +494,9 @@ impl SettingsApp {
         self.in_file = in_file;
         let fresh = model::load(&text);
         self.config_text = text;
+        if std::mem::take(&mut self.config_unread) {
+            self.saved_display_from_config();
+        }
         if fresh == self.loaded {
             if keys_moved {
                 self.sync_restore();
