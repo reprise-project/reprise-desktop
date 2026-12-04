@@ -216,7 +216,14 @@ fn check(
     }
     let spawned = state.spawn_job(move || {
         let answer = zbus::block_on(async {
-            allowed(connect(true).await.as_ref(), verb, aim, reads, installs).await
+            allowed(
+                connect(true, &mut false).await.as_ref(),
+                verb,
+                aim,
+                reads,
+                installs,
+            )
+            .await
         });
         Box::new(move |state: &mut State| match answer {
             Ok(_) if joins && state.ending.is_none() => {
@@ -2325,8 +2332,9 @@ fn spawn_poll(tx: channel::Sender<Report>, ask_portal: bool) -> Option<async_cha
 }
 
 /// A bus connection whose calls, and its handshake, give up after [`CALL_TIMEOUT`]: zbus times
-/// out only method calls, and a stalled handshake would hold the poll.
-async fn connect(system: bool) -> Option<zbus::Connection> {
+/// out only method calls, and a stalled handshake would hold the poll. Only the first of a run of
+/// failures logs a warning; `failing` says the last connect failed.
+async fn connect(system: bool, failing: &mut bool) -> Option<zbus::Connection> {
     let b = if system {
         zbus::connection::Builder::system()
     } else {
@@ -2337,25 +2345,30 @@ async fn connect(system: bool) -> Option<zbus::Connection> {
         async_io::Timer::after(CALL_TIMEOUT).await;
         Ok(None)
     };
-    match futures_lite::future::or(built, late).await {
-        Ok(Some(c)) => Some(c),
-        Ok(None) => {
-            log::warn!("session end: bus: no answer in {CALL_TIMEOUT:?}");
-            None
+    let why = match futures_lite::future::or(built, late).await {
+        Ok(Some(c)) => {
+            *failing = false;
+            return Some(c);
         }
-        Err(e) => {
-            log::warn!("session end: bus: {e}");
-            None
-        }
+        Ok(None) => format!("no answer in {CALL_TIMEOUT:?}"),
+        Err(e) => e.to_string(),
+    };
+    if std::mem::replace(failing, true) {
+        log::debug!("session end: bus: {why}");
+    } else {
+        log::warn!("session end: bus: {why}");
     }
+    None
 }
 
 async fn poll(tx: channel::Sender<Report>, stop: async_channel::Receiver<()>, ask_portal: bool) {
     let mut system = None;
-    let mut asker = ask_portal.then(|| PortalAsker::new(|| connect(false)));
+    let (mut system_failing, mut session_failing) = (false, false);
+    let mut asker = ask_portal
+        .then(|| PortalAsker::new(async move || connect(false, &mut session_failing).await));
     loop {
         if system.is_none() {
-            system = connect(true).await;
+            system = connect(true, &mut system_failing).await;
         }
         // An end that does not ask the portal heeds no hold made through it.
         let portal = match &mut asker {
@@ -2398,8 +2411,9 @@ async fn poll(tx: channel::Sender<Report>, stop: async_channel::Receiver<()>, as
 }
 
 /// Asks the portal on each poll of one session end over the session bus `connect` gives, trying
-/// it again on each poll until it does, and starts a gone frontend on the first ask only: a
-/// broken one is not started again every poll.
+/// it again on each poll until it does and once that connection closes (a bus restart), and
+/// starts a gone frontend on a connection's first ask only: a broken one is not started again
+/// every poll, and a restarted bus has lost it.
 struct PortalAsker<C> {
     connect: C,
     conn: Option<zbus::Connection>,
@@ -2417,6 +2431,10 @@ impl<C: AsyncFnMut() -> Option<zbus::Connection>> PortalAsker<C> {
 
     /// None while the portal can't be asked, the session bus included.
     async fn holders(&mut self) -> Option<Vec<Holder>> {
+        if self.conn.as_ref().is_some_and(zbus::Connection::is_closed) {
+            self.conn = None;
+            self.may_start = true;
+        }
         if self.conn.is_none() {
             self.conn = (self.connect)().await;
         }
@@ -5108,6 +5126,45 @@ mod tests {
             assert!(asker.conn.is_some(), "connected on the second ask");
         });
         assert_eq!(tries.get(), 2, "and not again once connected");
+    }
+
+    #[test]
+    fn a_session_bus_connection_that_closes_is_made_again_and_may_start_the_frontend_again() {
+        let services = crate::harness::scratch().join("frontend-restarts");
+        std::fs::create_dir_all(&services).unwrap();
+        let starts = services.join("starts");
+        let service = format!(
+            "[D-BUS Service]\nName={FRONTEND}\nExec=/bin/sh -c 'echo >>{}; exit 1'\n",
+            starts.display()
+        );
+        std::fs::write(services.join("portal.service"), service).unwrap();
+        let Some(failing) = reprisebus::testbus::bus_with_services_in(&services) else {
+            return;
+        };
+        let tries = std::cell::Cell::new(0);
+        zbus::block_on(async {
+            let mut asker = PortalAsker::new(async || {
+                tries.set(tries.get() + 1);
+                Some(reprisebus::testbus::connect(&failing.1).await)
+            });
+            asker.holders().await;
+            asker.holders().await;
+            let first = asker.conn.clone().expect("connected on the first ask");
+            first.close().await.unwrap();
+            asker.holders().await;
+            asker.holders().await;
+            assert!(
+                asker.conn.as_ref().is_some_and(|c| !c.is_closed()),
+                "an open connection after the next ask"
+            );
+        });
+        assert_eq!(tries.get(), 2, "connected again once");
+        let started = std::fs::read_to_string(&starts).unwrap_or_default();
+        assert_eq!(
+            started.lines().count(),
+            2,
+            "the frontend is started once on each connection"
+        );
     }
 
     #[test]
