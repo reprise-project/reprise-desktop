@@ -215,7 +215,7 @@ fn a_cancelled_count_stops_and_keeps_what_it_counted() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = file(tmp.path(), "a.log", numbered(200_000).as_bytes());
     let p = Paged::open(&path, None, 16).expect("open");
-    let mut walk = Walk::start(&p, Task::Count(p.count() - 1), || {}).expect("start");
+    let mut walk = Walk::start(&p, Task::Turn(p.count() - 1), || {}).expect("start");
     walk.cancel();
     let (counted, outcome) = walk.wait();
     assert!(matches!(outcome, Outcome::Cancelled));
@@ -223,10 +223,18 @@ fn a_cancelled_count_stops_and_keeps_what_it_counted() {
 }
 
 #[test]
-fn a_walk_that_finished_before_its_cancel_reports_what_it_did() {
+fn a_cancelled_walk_ends_cancelled_unless_its_copy_finished() {
     assert!(matches!(
         ended_as(Ok(Outcome::Copied), true),
         Outcome::Copied
+    ));
+    assert!(matches!(
+        ended_as(Ok(Outcome::Located(Some((1, 2)))), true),
+        Outcome::Cancelled
+    ));
+    assert!(matches!(
+        ended_as(Ok(Outcome::Located(None)), false),
+        Outcome::Located(None)
     ));
     let stopped = io::Error::from(io::ErrorKind::Interrupted);
     assert!(matches!(ended_as(Err(stopped), true), Outcome::Cancelled));
@@ -401,6 +409,72 @@ fn ctrl_end_and_ctrl_home_show_the_files_last_and_first_page() {
     assert_eq!(np.bar_text(), "Ln 61, Col 1", "after the last break");
     np.event(MAIN, ctrl(keysym::HOME), &mut ctx);
     assert_eq!(np.paged.as_ref().map(|p| p.page), Some(0));
+}
+
+#[test]
+fn a_page_turn_that_does_not_read_in_time_keeps_the_page_and_shows_it_once_read() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut np = paged_np(tmp.path());
+    let first = np.edit.text();
+    let (release, gate) = std::sync::mpsc::channel();
+    np.walk_gate = Some(gate);
+    let mut ctx = test_ctx();
+    np.event(MAIN, key(keysym::PAGE_DOWN), &mut ctx);
+    np.event(MAIN, key(keysym::PAGE_DOWN), &mut ctx);
+    assert!(np.walking(), "the read goes on past the wait");
+    assert_eq!(np.paged.as_ref().map(|p| p.page), Some(0));
+    assert_eq!(np.edit.text(), first, "the page shown stays");
+    release.send(()).expect("the walk waits");
+    np.finish_walk();
+    assert_eq!(np.paged.as_ref().map(|p| p.page), Some(1));
+    assert!(np.edit.text().starts_with("line 008"), "{}", np.edit.text());
+}
+
+#[test]
+fn a_page_turn_notes_a_file_grown_since_it_opened_once() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut np = paged_np(tmp.path());
+    append(&tmp.path().join("big.log"), b"grown\n");
+    np.turn_to(1, At::Top);
+    let text = np.asks.up().map(|(b, _)| b.fields.text.clone());
+    assert!(text.is_some_and(|t| t.contains("has grown")));
+    np.asks.withdraw(|_| true);
+    np.turn_to(2, At::Top);
+    np.finish_walk();
+    assert!(np.asks.is_empty(), "the note is raised once");
+}
+
+#[test]
+fn save_as_notes_a_file_grown_since_it_opened() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut np = paged_np(tmp.path());
+    append(&tmp.path().join("big.log"), b"grown\n");
+    np.saveas_dialog();
+    let copy = tmp.path().join("copy.log");
+    np.saveas_write(copy.clone());
+    np.finish_walk();
+    let text = np.asks.up().map(|(b, _)| b.fields.text.clone());
+    assert!(text.is_some_and(|t| t.contains("has grown")));
+    assert_eq!(std::fs::read(&copy).expect("read"), numbered(60).as_bytes());
+}
+
+#[test]
+fn save_as_keeps_the_caret_when_the_copy_shows_after_the_wait() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut np = paged_np(tmp.path());
+    np.turn_to(3, At::Line(2));
+    np.finish_walk();
+    let bar = np.bar_text();
+    np.saveas_dialog();
+    np.saveas_write(tmp.path().join("copy.log"));
+    let (release, gate) = std::sync::mpsc::channel();
+    np.walk_gate = Some(gate);
+    np.finish_walk();
+    assert!(np.walking(), "the copy's page is read past the wait");
+    release.send(()).expect("the walk waits");
+    np.finish_walk();
+    assert_eq!(np.paged.as_ref().map(|p| p.page), Some(3));
+    assert_eq!(np.bar_text(), bar);
 }
 
 #[test]
@@ -727,7 +801,7 @@ fn a_cancelled_walk_stuck_in_a_read_says_so_and_lets_the_window_close() {
         1,
         move |_, _| {
             let _ = blocked.recv();
-            Ok(Outcome::Counted)
+            Ok(Outcome::Cancelled)
         },
         move || {
             let _ = gone.send(());

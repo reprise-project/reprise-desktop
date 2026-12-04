@@ -8,6 +8,7 @@ use crate::{Ask, Notepad, Stamp, ok_box};
 use repriseapp::Reply;
 use reprisekit::controls::multiedit::{self, FindOpts, MultiEdit, MultiKey, Pos, View};
 use reprisekit::tr;
+use reprisexdg::worker::WAIT;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -23,6 +24,8 @@ pub(crate) enum At {
     Bottom,
     End,
     Line(usize),
+    /// `Pos` on the page, or as near as the page has.
+    Pos(Pos),
 }
 
 /// A walk under way and what its end does.
@@ -35,8 +38,13 @@ pub(crate) struct Walking {
 }
 
 enum Then {
-    /// Show page `k` with the caret `at`, and select a found match.
-    Turn(usize, At, Option<(Pos, Pos)>),
+    /// Show page `k` with the caret `at`, select a found match, and with `goto` close Go To.
+    Turn {
+        k: usize,
+        at: At,
+        select: Option<(Pos, Pos)>,
+        goto: bool,
+    },
     GoTo,
     Find(String, FindOpts),
     Copy(PathBuf),
@@ -159,6 +167,13 @@ impl Notepad {
                 line: line.min(last),
                 col: 0,
             },
+            At::Pos(pos) => {
+                let line = pos.line.min(last);
+                Pos {
+                    line,
+                    col: pos.col.min(lines[line].len()),
+                }
+            }
         };
         let select = select.map(|(s, e)| {
             let end = lines.get(e.line).map_or(e.col, String::len);
@@ -177,36 +192,63 @@ impl Notepad {
         self.sync_menus();
     }
 
-    /// Shows page `k` with the caret `at` once the pages before it are counted, counting them
-    /// first on a walk when they are not. Whether it shows the page or counts toward it; a
-    /// failed read keeps the page shown and says why.
+    /// Shows page `k` with the caret `at`, read on a walk that first counts the pages before it
+    /// when they are not counted. A counted page is waited for up to [`WAIT`], so a turn on a
+    /// disk that answers shows at once. Whether it shows the page or reads toward it; a failed
+    /// read keeps the page shown and says why.
     pub(crate) fn turn_to(&mut self, k: usize, at: At) -> bool {
         self.turn_selecting(k, at, None)
     }
 
     fn turn_selecting(&mut self, k: usize, at: At, select: Option<(Pos, Pos)>) -> bool {
-        let Some(p) = self.paged.as_mut() else {
+        self.turn(k, at, select, false, Instant::now() + WAIT)
+    }
+
+    /// [`Notepad::turn_selecting`] waiting for a counted page until `until`, closing Go To once
+    /// the page shows with `goto`.
+    fn turn(
+        &mut self,
+        k: usize,
+        at: At,
+        select: Option<(Pos, Pos)>,
+        goto: bool,
+        until: Instant,
+    ) -> bool {
+        let Some(p) = self.paged.as_ref() else {
             return false;
         };
         let k = k.min(p.count() - 1);
-        if p.first_line(k).is_none() {
-            let doing = tr!("paged-counting", name = self.paged_name());
-            return self.walk(Task::Count(k), Then::Turn(k, at, select), doing);
-        }
-        let read = p.read(k);
-        let shown = match read {
-            Ok(page) => {
-                p.page = k;
-                self.show_page(page, at, select);
-                true
-            }
-            Err(e) => {
-                self.paged_failed(&e);
-                false
-            }
+        let counted = p.first_line(k).is_some();
+        let doing = self.walk_doing(counted);
+        let then = Then::Turn {
+            k,
+            at,
+            select,
+            goto,
         };
-        self.note_change();
-        shown
+        let started = self.walk(Task::Turn(k), then, doing);
+        if started && counted {
+            self.settle_walk(until);
+        }
+        started
+    }
+
+    /// The walk box's text for a read of a page, `counted` or not.
+    fn walk_doing(&self, counted: bool) -> String {
+        match counted {
+            true => tr!("paged-reading", name = self.paged_name()),
+            false => tr!("paged-counting", name = self.paged_name()),
+        }
+    }
+
+    /// Gives the walk under way until `until` to end, and takes its end if it did. A walk
+    /// started by that end shares the same wait.
+    fn settle_walk(&mut self, until: Instant) {
+        let wait = until.saturating_duration_since(Instant::now());
+        let ended = (self.walking.as_mut()).and_then(|w| w.walk.wait_for(wait));
+        if let Some((counted, outcome)) = ended {
+            self.walk_ended(counted, outcome, Some(until));
+        }
     }
 
     /// Ctrl+Home and Ctrl+End over a file shown a page at a time show its first and last page.
@@ -259,9 +301,9 @@ impl Notepad {
         self.fail(&text);
     }
 
-    /// Raises the note the first time the file is seen changed.
+    /// Raises the note the first time a walk saw the file changed.
     fn note_change(&mut self) {
-        let Some(change) = self.paged.as_mut().and_then(Paged::changed) else {
+        let Some(change) = self.paged.as_mut().and_then(Paged::take_change) else {
             return;
         };
         let how = match change {
@@ -315,26 +357,15 @@ impl Notepad {
     }
 
     /// Go To over a file shown a page at a time: `line` (1-based) counts from the file's start.
-    /// Whether the line is shown now; one on a page not counted yet is shown when the walk
-    /// counting toward it ends, and closes Go To then.
+    /// The line is found on a walk, waited for up to [`WAIT`] when its page is counted, and the
+    /// walk's end closes Go To once the line shows. Whether Go To closed now.
     pub(crate) fn go_to_paged(&mut self, line: u64) -> Option<bool> {
-        let p = self.paged.as_mut()?;
-        match p.locate(line - 1) {
-            Ok(Some(Some((k, at)))) => Some(self.turn_to(k, At::Line(at))),
-            Ok(Some(None)) => {
-                self.line_past_end();
-                Some(false)
-            }
-            Ok(None) => {
-                let doing = tr!("paged-counting", name = self.paged_name());
-                self.walk(Task::GoTo(line - 1), Then::GoTo, doing);
-                Some(false)
-            }
-            Err(e) => {
-                self.paged_failed(&e);
-                Some(false)
-            }
+        let counted = self.paged.as_ref()?.counted_page_of(line - 1).is_some();
+        let doing = self.walk_doing(counted);
+        if self.walk(Task::GoTo(line - 1), Then::GoTo, doing) && counted {
+            self.settle_walk(Instant::now() + WAIT);
         }
+        Some(self.goto.is_none())
     }
 
     /// The caret's 0-based line in the whole file.
@@ -358,13 +389,12 @@ impl Notepad {
 
     /// Save As of a file shown a page at a time: a walk copying its bytes as they are on disk,
     /// up to its size when opened; nothing when `path` is that very file. A file that changed
-    /// since it opened raises the note first.
+    /// since it opened raises the note when the copy ends.
     pub(crate) fn saveas_paged(&mut self, path: PathBuf) -> Option<Reply> {
         let p = self.paged.as_ref()?;
         if p.is(&path) {
             return Some(self.copied(path));
         }
-        self.note_change();
         let doing = tr!(
             "paged-copying",
             name = self.paged_name(),
@@ -400,9 +430,7 @@ impl Notepad {
                 self.paged = Some(p);
                 self.path = Some(path.to_path_buf());
                 self.stamp = Stamp::of(path);
-                if self.turn_to(k, At::Top) {
-                    self.edit.place(caret, false);
-                }
+                self.turn_to(k, At::Pos(caret));
             }
             Err(e) => {
                 log::warn!("reopen {}: {e}", path.display());
@@ -430,7 +458,14 @@ impl Notepad {
                 w.wake();
             }
         };
-        match Walk::start(p, task, wake) {
+        #[cfg(test)]
+        let started = match self.walk_gate.take() {
+            Some(gate) => Walk::gated(p, task, gate, wake),
+            None => Walk::start(p, task, wake),
+        };
+        #[cfg(not(test))]
+        let started = Walk::start(p, task, wake);
+        match started {
             Ok(walk) => {
                 self.walking = Some(Walking {
                     walk,
@@ -474,7 +509,7 @@ impl Notepad {
             return false;
         };
         if let Some((counted, outcome)) = w.walk.poll() {
-            self.walk_ended(counted, outcome);
+            self.walk_ended(counted, outcome, None);
             return true;
         }
         if let Some(at) = w.cancelled_at {
@@ -514,7 +549,9 @@ impl Notepad {
         }
     }
 
-    fn walk_ended(&mut self, counted: Option<Paged>, outcome: Outcome) {
+    /// Takes the end of the walk under way. `settling` is the wait a page turn it starts shares:
+    /// the one its end was waited for, else a [`WAIT`] of its own.
+    fn walk_ended(&mut self, counted: Option<Paged>, outcome: Outcome, settling: Option<Instant>) {
         let Some(w) = self.walking.take() else {
             return;
         };
@@ -528,15 +565,29 @@ impl Notepad {
             log::warn!("a walk ended over a document it was not started on");
             return;
         }
+        self.note_change();
         match (w.then, outcome) {
             (_, Outcome::Cancelled) => {}
-            (Then::Turn(k, at, select), Outcome::Counted) => {
-                self.turn_selecting(k, at, select);
-            }
-            (Then::GoTo, Outcome::Located(Some((k, line)))) => {
-                if self.turn_to(k, At::Line(line)) {
+            (
+                Then::Turn {
+                    k,
+                    at,
+                    select,
+                    goto,
+                },
+                Outcome::Page(page),
+            ) => {
+                if let Some(p) = self.paged.as_mut() {
+                    p.page = k;
+                }
+                self.show_page(page, at, select);
+                if goto {
                     self.goto = None;
                 }
+            }
+            (Then::GoTo, Outcome::Located(Some((k, line)))) => {
+                let until = settling.unwrap_or_else(|| Instant::now() + WAIT);
+                self.turn(k, At::Line(line), None, true, until);
             }
             (Then::Find(query, opts), Outcome::Found(found)) => match found {
                 Found::Hit(k, hit) => {
@@ -578,7 +629,6 @@ impl Notepad {
             (Then::GoTo, Outcome::Located(None)) => self.line_past_end(),
             (_, _) => log::warn!("a walk ended with what another asks for"),
         }
-        self.note_change();
     }
 
     /// Runs `walk` as the walk under way, one that counts toward nothing.
@@ -597,7 +647,7 @@ impl Notepad {
     pub(crate) fn finish_walk(&mut self) {
         if let Some(w) = self.walking.as_mut() {
             let (counted, outcome) = w.walk.wait();
-            self.walk_ended(counted, outcome);
+            self.walk_ended(counted, outcome, None);
         }
     }
 }

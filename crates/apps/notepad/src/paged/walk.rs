@@ -1,8 +1,8 @@
-//! A walk across many pages of a [`Paged`] file (a count, Go To, Find, a copy) on a thread of its
+//! A walk over a [`Paged`] file (a page turn, a count, Go To, Find, a copy) on a thread of its
 //! own, through its own fd, with how far it got and a cancel. The window takes back the counts
-//! the walk made when it ends.
+//! the walk made, and a change to the file it saw, when it ends.
 
-use super::Paged;
+use super::{Page, Paged};
 use reprisekit::controls::multiedit::{self, FindOpts, MultiEdit, Pos};
 use std::io;
 use std::path::PathBuf;
@@ -19,8 +19,8 @@ const QUIT_WAIT: Duration = Duration::from_secs(3);
 const COPY_STEP: u64 = 16 << 20;
 
 pub(crate) enum Task {
-    /// Count the pages up to page `k`.
-    Count(usize),
+    /// Count the pages up to page `k` and read it.
+    Turn(usize),
     /// Find the page of 0-based line `line`.
     GoTo(u64),
     /// Find `query` in every page but `shown`, in the search's order from it.
@@ -44,7 +44,8 @@ pub(crate) enum Found {
 }
 
 pub(crate) enum Outcome {
-    Counted,
+    /// The page a turn read.
+    Page(Page),
     /// The page and line of a Go To; `None` past the last line.
     Located(Option<(usize, usize)>),
     Found(Found),
@@ -78,12 +79,26 @@ impl Walk {
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Walk> {
         let p = paged.try_clone()?;
-        let total = match &task {
-            Task::Count(k) => (*k as u64 + 1).saturating_sub(p.counted() as u64),
-            Task::GoTo(_) | Task::Find { .. } => p.count() as u64,
-            Task::Copy(_) => p.len(),
-        };
+        let total = total(&p, &task);
         Walk::spawn(p, total, move |p, ctl| run(p, task, ctl), wake)
+    }
+
+    /// [`Walk::start`] whose work waits for a send on `gate` first, as a disk that does not
+    /// answer would.
+    #[cfg(test)]
+    pub(crate) fn gated(
+        paged: &Paged,
+        task: Task,
+        gate: std::sync::mpsc::Receiver<()>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Walk> {
+        let p = paged.try_clone()?;
+        let total = total(&p, &task);
+        let work = move |p: &mut Paged, ctl: &Ctl| {
+            let _ = gate.recv();
+            run(p, task, ctl)
+        };
+        Walk::spawn(p, total, work, wake)
     }
 
     /// Runs `work` over `p` on a thread of its own, `total` steps long, and wakes the window
@@ -119,6 +134,9 @@ impl Walk {
             .name("notepad-walk".into())
             .spawn(move || {
                 let outcome = ended_as(work(&mut p, &ctl), ctl.cancelled());
+                if !ctl.cancelled() {
+                    p.look_for_change();
+                }
                 walking.over.store(true, Ordering::Relaxed);
                 let _ = tx.send((p, outcome));
                 wake();
@@ -143,6 +161,15 @@ impl Walk {
             Ok((p, outcome)) => Some((Some(p), outcome)),
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => Some((None, lost())),
+        }
+    }
+
+    /// The walk's end if it comes within `wait`, as [`Walk::poll`] gives it.
+    pub(crate) fn wait_for(&mut self, wait: Duration) -> Option<(Option<Paged>, Outcome)> {
+        match self.ended.recv_timeout(wait) {
+            Ok((p, outcome)) => Some((Some(p), outcome)),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => Some((None, lost())),
         }
     }
 
@@ -195,16 +222,26 @@ impl Drop for Walk {
     }
 }
 
+/// How many steps `task` takes over `p`.
+fn total(p: &Paged, task: &Task) -> u64 {
+    match task {
+        Task::Turn(k) => (*k as u64 + 2).saturating_sub(p.counted() as u64),
+        Task::GoTo(_) | Task::Find { .. } => p.count() as u64,
+        Task::Copy(_) => p.len(),
+    }
+}
+
 fn lost() -> Outcome {
     Outcome::Failed(io::Error::other("the walk stopped"))
 }
 
-/// How a walk whose work gave `ran` ended: a walk that finished did what it was for even when
-/// the Cancel came after, a copy's target written; one cancelled midway was cancelled.
+/// How a walk whose work gave `ran` ended: a cancelled walk was cancelled, even one that read
+/// on past the Cancel, but for a copy that finished, whose target is written.
 pub(super) fn ended_as(ran: io::Result<Outcome>, cancelled: bool) -> Outcome {
     match ran {
+        Ok(Outcome::Copied) => Outcome::Copied,
+        Ok(_) | Err(_) if cancelled => Outcome::Cancelled,
         Ok(o) => o,
-        Err(_) if cancelled => Outcome::Cancelled,
         Err(e) => Outcome::Failed(e),
     }
 }
@@ -231,13 +268,14 @@ impl Ctl {
 
 fn run(p: &mut Paged, task: Task, ctl: &Ctl) -> io::Result<Outcome> {
     match task {
-        Task::Count(k) => {
+        Task::Turn(k) => {
             let from = p.counted();
             while p.counted() <= k.min(p.count() - 1) {
                 ctl.step((p.counted() - from) as u64)?;
                 p.count_next()?;
             }
-            Ok(Outcome::Counted)
+            ctl.step((p.counted() - from) as u64)?;
+            p.read(k).map(Outcome::Page)
         }
         Task::GoTo(line) => loop {
             ctl.step(p.counted() as u64)?;
