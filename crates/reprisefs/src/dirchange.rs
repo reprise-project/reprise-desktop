@@ -147,7 +147,7 @@ impl Watches {
 /// [`Stop`] drops. A missing directory is awaited through the closest one above it, which wakes
 /// the wait only for the name on the way down. Err when nothing could be watched.
 pub fn wait(dirs: &[PathBuf], settle: Duration, stopped: &Stopped) -> io::Result<Woke> {
-    match watch(dirs, settle, &[stopped], true)? {
+    match watch(dirs, settle, &[stopped], true, |_| true)? {
         None => Ok(Woke::Changed),
         Some(_) => Ok(Woke::Stopped),
     }
@@ -155,32 +155,34 @@ pub fn wait(dirs: &[PathBuf], settle: Duration, stopped: &Stopped) -> io::Result
 
 /// [`wait`] while a read runs elsewhere, given as the [`Stopped`] whose [`Stop`] drops when the
 /// read ends and whether it found anything: one that did ends the wait as
-/// [`Woke::Changed`], and after one that found nothing the wait goes on for `dirs` alone. While
-/// the read runs, nothing to watch is no error.
+/// [`Woke::Changed`], and after one that found nothing the wait goes on for `dirs` alone, with a
+/// change already settling kept. While the read runs, nothing to watch is no error.
 pub fn wait_or_read(
     dirs: &[PathBuf],
     settle: Duration,
     stopped: &Stopped,
     read: Option<(Stopped, impl FnOnce() -> bool)>,
 ) -> io::Result<Woke> {
-    if let Some((ended, found)) = read {
-        match watch(dirs, settle, &[stopped, &ended], false)? {
-            None => return Ok(Woke::Changed),
-            Some(0) => return Ok(Woke::Stopped),
-            Some(_) if found() => return Ok(Woke::Changed),
-            Some(_) => {}
-        }
+    let Some((ended, found)) = read else {
+        return wait(dirs, settle, stopped);
+    };
+    let mut found = Some(found);
+    let ends = |i: usize| i == 0 || found.take().is_some_and(|f| f());
+    match watch(dirs, settle, &[stopped, &ended], false, ends)? {
+        Some(0) => Ok(Woke::Stopped),
+        _ => Ok(Woke::Changed),
     }
-    wait(dirs, settle, stopped)
 }
 
-/// None once `dirs` changed and settled, else the index of the first of `stops` that hung up.
-/// Err when nothing could be watched and `need_dirs`.
+/// None once `dirs` changed and settled, else the index of the first of `stops` that hung up and
+/// `ends`; one that does not end the wait stops being polled. Err when nothing could be watched
+/// and `need_dirs`, or no stop is left to wait for.
 fn watch(
     dirs: &[PathBuf],
     settle: Duration,
     stops: &[&Stopped],
     need_dirs: bool,
+    mut ends: impl FnMut(usize) -> bool,
 ) -> io::Result<Option<usize>> {
     // SAFETY: a plain system call; the fd it returns is owned below.
     let raw = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
@@ -207,9 +209,10 @@ fn watch(
     let settle = settle.as_millis().min(i32::MAX as u128) as i32;
     let mut timeout = -1;
     let mut buf = [0u8; 4096];
+    let mut live: Vec<usize> = (0..stops.len()).collect();
     loop {
-        let fds =
-            std::iter::once(watches.fd.as_raw_fd()).chain(stops.iter().map(|s| s.0.as_raw_fd()));
+        let fds = std::iter::once(watches.fd.as_raw_fd())
+            .chain(live.iter().map(|&i| stops[i].0.as_raw_fd()));
         let mut polls: Vec<libc::pollfd> = (fds.map(|fd| libc::pollfd {
             fd,
             events: libc::POLLIN,
@@ -227,8 +230,15 @@ fn watch(
                 continue;
             }
             _ => {
-                if let Some(i) = polls[1..].iter().position(|p| p.revents != 0) {
-                    return Ok(Some(i));
+                if let Some(k) = polls[1..].iter().position(|p| p.revents != 0) {
+                    let i = live.remove(k);
+                    if ends(i) {
+                        return Ok(Some(i));
+                    }
+                    if watched == 0 {
+                        return Err(io::Error::new(ErrorKind::NotFound, "no directory to watch"));
+                    }
+                    continue;
                 }
             }
         }
@@ -328,6 +338,24 @@ mod tests {
         );
         drop(stop);
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok(Woke::Stopped));
+    }
+
+    #[test]
+    fn a_change_settling_when_a_read_ends_with_nothing_still_ends_the_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = vec![dir.path().to_path_buf()];
+        let (read, ended) = stop().unwrap();
+        let (_stop, stopped) = stop().unwrap();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let read = Some((ended, || false));
+            tx.send(wait_or_read(&dirs, Duration::from_millis(300), &stopped, read).unwrap())
+        });
+        // Give the thread time to watch.
+        std::thread::sleep(Duration::from_millis(200));
+        std::fs::write(dir.path().join("a.png"), b"").unwrap();
+        drop(read);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Woke::Changed));
     }
 
     #[test]
