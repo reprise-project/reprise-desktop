@@ -334,10 +334,32 @@ impl DesktopCommand {
     }
 }
 
-/// Create the desktop's tree and watch, then list the icons. Runs once at
-/// startup, before the outputs come; does nothing without a home directory.
+/// Create the desktop's tree and watch, then list the icons; does nothing
+/// without a home directory. Runs once at startup. The desktop folder's name,
+/// the type globs and the saved positions are read on a file job, since home
+/// can sit on a mount that stopped answering, so the outputs and the desk
+/// widgets may come first.
 pub fn setup(state: &mut State) {
-    let Some(dir) = desktop::desktop_dir() else {
+    state.spawn_fs_job(|| {
+        let read = (
+            desktop::desktop_dir(),
+            apps::mime_globs(),
+            crate::state::load(),
+        );
+        Box::new(move |state: &mut State| {
+            let (dir, mime, persisted) = read;
+            set_up(state, dir, mime, persisted);
+        })
+    });
+}
+
+fn set_up(
+    state: &mut State,
+    dir: Option<PathBuf>,
+    mime: apps::MimeDb,
+    persisted: crate::state::Persisted,
+) {
+    let Some(dir) = dir else {
         log::info!("desktop icons: no home directory; disabled");
         return;
     };
@@ -356,21 +378,42 @@ pub fn setup(state: &mut State) {
         }
     };
     reprisefs::sendto::follow_phones();
-    create(state, dir, crate::state::load(), watch);
+    create_with(state, dir, persisted, watch, mime);
     state.rescan_desktop();
     state.scan_drives();
 }
 
-/// The desktop's tree and view of `dir`, with no icons listed yet.
+/// [`create_with`] the type globs read here.
+#[cfg(test)]
 pub(crate) fn create(
+    state: &mut State,
+    dir: PathBuf,
+    persisted: crate::state::Persisted,
+    watch: Option<DirWatch>,
+) {
+    create_with(state, dir, persisted, watch, apps::mime_globs());
+}
+
+/// The desktop's tree and view of `dir`, with no icons listed yet.
+fn create_with(
     state: &mut State,
     dir: PathBuf,
     mut persisted: crate::state::Persisted,
     watch: Option<DirWatch>,
+    mime: apps::MimeDb,
 ) {
     let (positions, unconverted) = persisted.desktop_cells_or_old();
     let tree = state.scene.tree_create(state.layers.background);
     state.scene.set_data(tree, Some(SceneOwner::Desktop));
+    let widget = (state
+        .scene
+        .children(state.layers.background)
+        .iter()
+        .copied())
+    .find(|&n| matches!(state.scene.data(n), Some(SceneOwner::DeskWidget(_))));
+    if let Some(widget) = widget {
+        state.scene.place_below(tree, widget);
+    }
     let band_nodes = std::array::from_fn(|_| {
         let n = state.scene.buffer_create(tree);
         state.scene.set_input(n, Input::Passthrough);
@@ -417,7 +460,7 @@ pub(crate) fn create(
         auto_arrange: persisted.auto_arrange,
         sort: persisted.desktop_sort,
         system_names: persisted.system_icon_names,
-        mime: std::sync::Arc::new(apps::mime_globs()),
+        mime: std::sync::Arc::new(mime),
         scanning: false,
         rescan_again: false,
         renaming: 0,

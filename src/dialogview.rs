@@ -138,7 +138,6 @@ pub fn setup(state: &mut State) {
         crate::configwrite::save_recycle_bin(&state.config_path, old.policy());
         crate::state::drop_key("bin");
     }
-    crate::fsjobs::setup(state);
     state.dialogs.pins = Some(reprisefs::pins::Pins::start(|| {}));
 }
 
