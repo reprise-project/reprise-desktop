@@ -339,8 +339,10 @@ fn children() -> Vec<Child> {
 
 /// `launch` each of `run`. After a crash, an entry whose app scope of `session` is in `list()`
 /// starts only if that scope is gone after `grace`, so a program still exiting doesn't block it.
-/// Returns `scan()` taken after the grace and before the second `list()`: a child that ends
-/// after the scan either loses its scope by that `list()` and starts again, or is in the scan.
+/// Returns `scan()`, taken before the first `list()`: a child that ends after it either loses its
+/// scope by the second `list()` and starts again, or is in the scan. A zombie is kept only when
+/// that `list()` still has its scope, so one whose scope went is not taken for what keeps an entry
+/// from starting.
 fn launch_left(
     run: &[Entry],
     after_crash: bool,
@@ -354,6 +356,7 @@ fn launch_left(
         run.iter().for_each(launch);
         return Vec::new();
     }
+    let mut children = scan();
     let first = to_launch(run, &list(), session);
     let waiting: Vec<Entry> = run
         .iter()
@@ -365,10 +368,11 @@ fn launch_left(
         return Vec::new();
     }
     std::thread::sleep(grace);
-    let children = scan();
-    to_launch(&waiting, &list(), session)
+    let listed = list();
+    to_launch(&waiting, &listed, session)
         .into_iter()
         .for_each(launch);
+    children.retain(|c| !c.argv.is_empty() || listed.contains(&c.unit));
     children
 }
 
@@ -592,18 +596,55 @@ mod tests {
         );
         assert_eq!(
             launched(true, vec![vec![scope.clone()], vec![]]),
-            ["(list)", "a", "(scan)", "(list)", "syncthing"],
-            "the scope went during the grace; the children are read before it is looked at again"
+            ["(scan)", "(list)", "a", "(list)", "syncthing"],
+            "the scope went during the grace; the children are read before it is first looked at"
         );
         assert_eq!(
             launched(true, vec![vec![scope.clone()], vec![scope]]),
-            ["(list)", "a", "(scan)", "(list)"],
+            ["(scan)", "(list)", "a", "(list)"],
             "the scope still runs"
         );
         assert_eq!(
             launched(true, vec![vec![]]),
-            ["(list)", "syncthing", "a"],
+            ["(scan)", "(list)", "syncthing", "a"],
             "no scope, no second listing"
+        );
+    }
+
+    #[test]
+    fn after_a_crash_a_zombie_stands_in_for_the_helper_only_while_its_scope_is_listed() {
+        let run = [helper("reprise-sound")];
+        let window = "app-reprise-reprise\\x2dsound-s3x7x2x0.scope";
+        let watched = |children: Vec<Child>, second: &[&str]| -> Vec<u32> {
+            let listings = std::cell::RefCell::new(
+                [
+                    vec![SOUND_SCOPE.to_string()],
+                    (second.iter()).map(|u| u.to_string()).collect(),
+                ]
+                .into_iter(),
+            );
+            let list = || listings.borrow_mut().next().unwrap();
+            let kept = launch_left(
+                &run,
+                true,
+                None,
+                list,
+                || children,
+                Duration::ZERO,
+                |e| panic!("{} started again", e.id),
+            );
+            (surviving(&run, &kept, &[], "foot").into_iter())
+                .map(|(pid, _)| pid)
+                .collect()
+        };
+        let zombie = child(44, SOUND_SCOPE, &[]);
+        assert_eq!(watched(vec![zombie], &[SOUND_SCOPE]), [44]);
+        let old_tray = child(43, SOUND_SCOPE, &["reprise-sound", "--old-tray"]);
+        let window_zombie = child(45, window, &[]);
+        assert_eq!(
+            watched(vec![old_tray, window_zombie], &[SOUND_SCOPE]),
+            [0u32; 0],
+            "a window's zombie whose scope went is no helper"
         );
     }
 
