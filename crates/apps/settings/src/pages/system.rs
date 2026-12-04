@@ -412,7 +412,7 @@ pub fn sound(a: Area, sound_themes: &[String]) -> Form {
             102 + dy,
             a.combo(200),
             sound_themes,
-            sound_themes.len().clamp(1, 8),
+            8,
         ),
         group(
             a,

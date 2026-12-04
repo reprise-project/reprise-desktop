@@ -573,7 +573,7 @@ pub fn cursor(a: Area, cursor_themes: &[String]) -> Form {
             62,
             a.combo(Area::MIN.gw() - 60),
             &themes,
-            themes.len().clamp(1, 8),
+            8,
         ),
         Item::label_at("cursor_size_label", GX, 96, 56, &tr!("pages-input-size")),
         combo_of("cursor_size", GX + 60, 92, 110, CURSOR_SIZES),

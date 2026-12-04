@@ -1374,10 +1374,25 @@ fn an_unlisted_icon_theme_still_shows() {
         icon_theme: "gone".into(),
         ..Settings::default()
     };
-    let sheet = with(&want);
+    let mut sheet = with(&want);
     let mut got = Settings::default();
     read_all(&sheet, &mut got);
     assert_eq!(got.icon_theme, "gone");
+    let page = &mut sheet.pages[Page::FontsAndIcons.index()];
+    let item = page.item_mut("icon_theme").expect("the theme combo");
+    let field = item.rect;
+    let Control::Combo(c) = &mut item.control else {
+        panic!("the theme combo")
+    };
+    assert_eq!(c.items.len(), 3, "both themes and the unlisted one");
+    c.toggle();
+    let cm = reprisekit::controls::metrics::ControlMetrics::CLASSIC;
+    let lay = reprisekit::controls::combo::layout(c, field, &cm);
+    assert_eq!(
+        (lay.list.height, lay.scrollbar),
+        (3 * lay.row_h + 2, None),
+        "the dropped list shows all three rows and no scrollbar"
+    );
 }
 
 #[test]
