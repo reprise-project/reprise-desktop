@@ -420,9 +420,11 @@ fn a_welcome_panel_greys_every_output_behind_it() {
         h.state.open_dialog(open);
         let v = &h.state.dialogs.views[0];
         let (id, tree, at) = (v.id, v.tree, (v.x, v.y));
-        h.state.grey_the_screens_under(id, |s, o| {
+        h.state.grey_the_screens_under(id, |s, o, node| {
             let b = s.layout_box(Some(o));
-            Some(crate::raster::Canvas::new(b.width as u32, b.height as u32))
+            let pixels = vec![0xff80_8080; (b.width * b.height) as usize];
+            s.scene.buffer_set_canvas(node, &pixels, b.width, b.height);
+            true
         });
         let stills = (h.state.dialogs.views[0].fade.as_ref())
             .expect("the stills fade")
