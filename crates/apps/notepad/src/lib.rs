@@ -10,6 +10,7 @@ mod find;
 mod font;
 mod input;
 mod menu;
+mod opening;
 mod paged;
 mod pending;
 mod print;
@@ -21,8 +22,8 @@ reprisekit::strings!("notepad");
 use dialogs::{Ask, FormStep, form_event, goto_form, ok_box};
 use document::{
     ENCODINGS, Encoding, Format, MAX_RECOVERED_BYTES, READ_AS, Stamp, Undecodable, encode,
-    encoding_name, load, open_failed_text, read_recovered, read_text_as, recovered_in,
-    recovery_dir, unheld, write_recovery,
+    encoding_name, open_failed_text, read_recovered, recovered_in, recovery_dir, unheld,
+    write_recovery,
 };
 use drop::Hover;
 use menu::menus;
@@ -151,12 +152,20 @@ struct Notepad {
     /// Reads and writes the settings file and the recovery dir, in order, off the loop: both are
     /// under home ([`Notepad::home`]).
     home: Option<reprisexdg::worker::Worker>,
-    /// The waker `home` wakes the loop with once the loop starts.
+    /// The waker `home` and an open's job wake the loop with once the loop starts.
     home_wake: std::sync::Arc<std::sync::OnceLock<Waker>>,
     /// Declined recovery files still on their way to the Recycle Bin: a refusal is told on a wake.
     recycling: Vec<(String, reprisexdg::worker::Answer<std::io::Result<()>>)>,
     /// A recovery file Yes opens whose read has not answered: it opens on the wake it lands on.
     recovering: Option<(PathBuf, reprisexdg::worker::Answer<file::RecoveredRead>)>,
+    /// The open of a file whose read has not answered: its box holds the windows' input back.
+    opening: Option<opening::Opening>,
+    /// No on Save changes before the open about to start: its text goes once that open ends,
+    /// unless it is cancelled.
+    discarding: bool,
+    /// Holds the next open's read until a test sends, as a disk that does not answer would.
+    #[cfg(test)]
+    open_gate: Option<std::sync::mpsc::Receiver<()>>,
     /// The last write queued on `home`; a close waits for it, and so for every write before it.
     writes: Option<reprisexdg::worker::Answer<()>>,
     /// Quit waits, hidden, for the writes still out on `home`, until this deadline.
@@ -205,36 +214,25 @@ impl Notepad {
     }
 
     fn new(path: Option<PathBuf>) -> Notepad {
-        let mut failed = None;
-        let ((text, format), path) = match path {
-            None => (Default::default(), None),
-            Some(p) => match load(&p) {
-                Ok(read) => (read, Some(p)),
-                Err(e) => {
-                    failed = Some((p, e));
-                    (Default::default(), None)
-                }
-            },
-        };
         let settings = Settings::default();
         let mono = edit_font(&settings);
         let bar = Bar::with_trees(menus());
         let mut np = Notepad {
-            edit: MultiEdit::new(&format.line_end.to_edit(&text)),
-            format,
+            edit: MultiEdit::new(""),
+            format: Format::default(),
             view: View::default(),
             metrics: Metrics::default(),
             mono,
             settings,
             settings_path: None,
             bar,
-            stamp: path.as_deref().and_then(Stamp::of),
+            stamp: None,
             zip_entry: None,
             locked_zip: None,
-            origin_read: read_origin(path.as_deref()),
+            origin_read: None,
             zip_save: JobBox::default(),
             waker: None,
-            path,
+            path: None,
             dragging: None,
             thumb: ThumbDrag::default(),
             text_clicks: DoubleClick::default(),
@@ -262,6 +260,10 @@ impl Notepad {
             home_wake: Default::default(),
             recycling: Vec::new(),
             recovering: None,
+            opening: None,
+            discarding: false,
+            #[cfg(test)]
+            open_gate: None,
             writes: None,
             closing: None,
             #[cfg(test)]
@@ -282,8 +284,8 @@ impl Notepad {
             walk_gate: None,
             unsaved: Arc::default(),
         };
-        if let Some((p, e)) = failed {
-            np.read_failed(&p, &e, None);
+        if let Some(p) = path {
+            np.open_file(p, None, opening::Missing::New);
         }
         np.sync_menus();
         np
@@ -357,7 +359,7 @@ impl Notepad {
         for (b, ask) in self.asks.iter_mut() {
             if b.fields.icon.is_none() {
                 b.fields.icon = match ask {
-                    Ask::NotFound => self.info_icon.clone(),
+                    Ask::NotFound | Ask::Opening => self.info_icon.clone(),
                     _ => self.warn_icon.clone(),
                 };
             }
@@ -380,7 +382,7 @@ impl App for Notepad {
     fn start(&mut self, waker: Waker) -> Start {
         let _ = self.home_wake.set(waker.clone());
         // A read that landed before the loop ran had no waker to wake.
-        if self.recovering.is_some() {
+        if self.recovering.is_some() || self.opening() {
             waker.wake();
         }
         self.waker = Some(waker);
@@ -470,6 +472,10 @@ impl App for Notepad {
         if self.walk_holds(&ev) && !self.asks.owns(win) && repriseapp::jobbox::is_input(&ev) {
             return Reply::none();
         }
+        // An open replaces the document when it lands: no window changes it meanwhile.
+        if self.opening() && !self.asks.owns(win) && repriseapp::jobbox::is_input(&ev) {
+            return Reply::none();
+        }
         // The keyboard is in a dialog, so a held Alt will be released there.
         if win != MAIN {
             self.alt_arm.interrupt();
@@ -511,6 +517,7 @@ impl App for Notepad {
             };
         }
         let recovered = woke.then(|| self.take_recovering()).flatten();
+        let opened = woke.then(|| self.take_opening()).flatten();
         let saved = match (win, &ev) {
             (MAIN, Event::Wake) => self.zip_save.wake(),
             _ => Woke::Nothing,
@@ -547,10 +554,10 @@ impl App for Notepad {
             redraw_all: reply.redraw_all || find_focus.is_some() || printed || recycled,
             ..reply
         };
-        let reply = match recovered {
-            Some(r) => reply.and(r),
-            None => reply,
-        };
+        let reply = [recovered, opened]
+            .into_iter()
+            .flatten()
+            .fold(reply, Reply::and);
         self.sync_menus();
         self.unsaved.store(self.dirty(), Ordering::Relaxed);
         reply

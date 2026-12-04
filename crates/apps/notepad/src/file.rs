@@ -352,20 +352,6 @@ impl Notepad {
         self.fail(&tr!("save-failed", path = path.display().to_string()));
     }
 
-    /// `path` was not read whole: one over the open limit opens a page at a time, read as
-    /// `read_as`; any other failure raises its box.
-    pub(crate) fn read_failed(
-        &mut self,
-        path: &Path,
-        e: &std::io::Error,
-        read_as: Option<Encoding>,
-    ) {
-        match e.kind() {
-            std::io::ErrorKind::FileTooLarge => self.open_paged(path, read_as),
-            _ => self.open_failed(path, e),
-        }
-    }
-
     pub(crate) fn open_failed(&mut self, path: &Path, e: &std::io::Error) {
         log::warn!("open {}: {e}", path.display());
         if let Some(bad) = e
@@ -408,7 +394,7 @@ impl Notepad {
             line_end,
             ..Format::default()
         };
-        self.show_document(text, format, None);
+        self.show_document(text, format, None, None);
     }
 
     /// Leaves unsaved text in the recovery dir, in place of the recovery file it was opened from.
@@ -551,7 +537,7 @@ impl Notepad {
         match answer {
             Some(0) => {
                 self.asks.withdraw(|ask| matches!(ask, Ask::Recovered(..)));
-                if self.path.is_some() || self.dirty() {
+                if self.path.is_some() || self.dirty() || self.opening() {
                     return Reply {
                         spawn: vec![recovered_argv(&file)],
                         ..Reply::redraw_all()
@@ -631,7 +617,7 @@ impl Notepad {
     }
 
     /// A recovery file's read that came after [`RECOVERY_WAIT`]: its text opens over an untouched
-    /// Untitled, else in a Notepad of its own, so the document open stays.
+    /// Untitled with no open out, else in a Notepad of its own, so the document open stays.
     pub(crate) fn take_recovering(&mut self) -> Option<Reply> {
         use std::sync::mpsc::TryRecvError;
         let read = match self.recovering.as_ref()?.1.try_take() {
@@ -640,7 +626,7 @@ impl Notepad {
             Err(TryRecvError::Disconnected) => Some(Err(std::io::ErrorKind::Interrupted.into())),
         };
         let (file, _) = self.recovering.take()?;
-        if self.path.is_some() || self.dirty() {
+        if self.path.is_some() || self.dirty() || self.opening() {
             return Some(Reply {
                 spawn: vec![recovered_argv(&file)],
                 ..Reply::redraw_all()
@@ -660,7 +646,7 @@ impl Notepad {
         };
         match read {
             Ok(Recovered::Whole(text, format)) => {
-                self.show_document(&text, format, None);
+                self.show_document(&text, format, None, None);
                 self.edit.mark_unsaved();
                 self.rescued = Some(file);
             }
@@ -798,13 +784,10 @@ impl Notepad {
                 Reply::redraw_all()
             }
             PendingAction::OpenFile(path) => {
-                match load(&path) {
-                    Ok((text, format)) => self.show_document(&text, format, Some(path)),
-                    Err(e) => self.read_failed(&path, &e, None),
-                }
+                self.open_file(path, None, crate::opening::Missing::New);
                 Reply::redraw_all()
             }
-            PendingAction::Pick(path, read_as) => self.open_picked(&path, read_as),
+            PendingAction::Pick(path, read_as) => self.open_picked(path, read_as),
             PendingAction::Lossy(text, recovered) => {
                 self.show_lossy(&text);
                 if let Some(file) = recovered {
@@ -839,9 +822,18 @@ impl Notepad {
         match button {
             Some(0) => self.savechanges_yes(),
             Some(1) => {
-                self.edit.mark_saved();
-                self.forget_rescued();
-                match self.pending.discarded() {
+                let action = self.pending.discarded();
+                // An open discards the text once it lands or fails: its Cancel keeps it.
+                match &action {
+                    Some(PendingAction::OpenFile(_) | PendingAction::Pick(..)) => {
+                        self.discarding = true;
+                    }
+                    _ => {
+                        self.edit.mark_saved();
+                        self.forget_rescued();
+                    }
+                }
+                match action {
                     Some(action) => self.run_pending(action),
                     None => Reply::redraw_all(),
                 }

@@ -175,7 +175,7 @@ fn the_view_holds_one_fd_until_another_document_takes_its_place() {
         np.turn_to(k, At::Top);
     }
     assert_eq!(held(&path), 1, "pages read through the one fd");
-    np.show_document("", Format::default(), None);
+    np.show_document("", Format::default(), None, None);
     assert_eq!(held(&path), 0);
 }
 
@@ -720,7 +720,11 @@ fn a_file_that_reads_past_the_limit_but_says_it_is_small_gets_the_too_large_box(
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = file(tmp.path(), "small.log", b"abc\n");
     let mut np = Notepad::new(None);
-    np.open_paged(&path, None);
+    np.land(
+        path.clone(),
+        (crate::opening::page(&path, None), None),
+        false,
+    );
     assert!(np.paged.is_none());
     let text = np.asks.up().map(|(b, _)| b.fields.text.clone());
     assert!(text.is_some_and(|t| t.contains("too large for Notepad")));

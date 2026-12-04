@@ -2574,7 +2574,10 @@ fn write_recovery_round_trips_into_a_private_dir() {
     let kept = write_recovery(&dir, 42, "notes", &["one", "two"], crlf).expect("write");
     assert_eq!(kept, dir.join("recovery-42-notes.txt"));
     assert_eq!(recovered_in(&dir), std::slice::from_ref(&kept));
-    assert_eq!(document::read_text(&kept).expect("read").0, "one\r\ntwo");
+    assert_eq!(
+        document::read_text_as(&kept, None).expect("read").0,
+        "one\r\ntwo"
+    );
     let mode = std::fs::metadata(&dir).expect("dir").permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
 }
@@ -3879,7 +3882,8 @@ fn after_one_yes_to_updating_the_zip_later_saves_update_it_without_asking() {
     assert!(np.zip_save.running(), "it updates the zip");
     finish_zip_save(&mut np);
     assert_eq!(held(&zip), b"two");
-    np.show_document("other", Format::default(), Some(path));
+    let stamp = Stamp::of(&path);
+    np.show_document("other", Format::default(), Some(path), stamp);
     np.zip_entry = Some((zip, "notes.txt".into(), false));
     np.edit.mark_unsaved();
     np.save();
@@ -3900,18 +3904,36 @@ fn every_control_in_the_window_has_a_name() {
     assert_eq!(edit.label(), Some(tr!("edit-name").as_str()));
 }
 
+/// Set in the child [`rerun`] runs a test in.
+pub(crate) const CHILD: &str = "NOTEPAD_DEAD_HOME_CHILD";
+
 /// A child process gets a test run here: in the child, true; in the parent, reruns test `name` in
 /// a child, fails it if the child is still running after [`HANG`], and returns false.
 fn in_child(name: &str) -> bool {
+    rerun(&format!("tests::{name}"), &[])
+}
+
+/// [`in_child`] for the test at `test`, its path in the crate, with the child's command line
+/// after `wrap`.
+pub(crate) fn rerun(test: &str, wrap: &[&str]) -> bool {
+    use std::io::Write;
     use std::time::{Duration, Instant};
-    const CHILD: &str = "NOTEPAD_DEAD_HOME_CHILD";
     const HANG: Duration = Duration::from_secs(30);
     if std::env::var_os(CHILD).is_some() {
         return true;
     }
     let out = tempfile::NamedTempFile::new().expect("a temp file");
-    let mut child = std::process::Command::new(std::env::current_exe().expect("this test"))
-        .args(["--exact", &format!("tests::{name}")])
+    let exe = std::env::current_exe().expect("this test");
+    let mut command = match wrap.split_first() {
+        Some((program, args)) => {
+            let mut c = std::process::Command::new(program);
+            c.args(args).arg(exe);
+            c
+        }
+        None => std::process::Command::new(exe),
+    };
+    let mut child = command
+        .args(["--exact", test])
         .env(CHILD, "1")
         .stdout(out.reopen().expect("reopen"))
         .stderr(std::process::Stdio::null())
@@ -3925,19 +3947,23 @@ fn in_child(name: &str) -> bool {
         if Instant::now() > until {
             let _ = child.kill();
             let _ = child.wait();
-            panic!("{name} hung on the stopped home");
+            panic!("{test} hung on the stopped home");
         }
         std::thread::sleep(Duration::from_millis(20));
     };
     let printed = std::fs::read_to_string(out.path()).unwrap_or_default();
     assert!(status.success(), "the child failed:\n{printed}");
     assert!(printed.contains("1 passed"), "the child ran the test");
+    // Past libtest's capture, so a passing run's log shows a skip in the child.
+    for skip in printed.lines().filter(|l| l.starts_with("skipped: ")) {
+        let _ = writeln!(std::io::stderr(), "{skip}");
+    }
     false
 }
 
 /// Holds `np`'s home worker on a job it gave up on, as a home whose mount stopped answering
 /// does; the returned sender lets it go.
-fn stop_home(np: &mut Notepad) -> std::sync::mpsc::Sender<()> {
+pub(crate) fn stop_home(np: &mut Notepad) -> std::sync::mpsc::Sender<()> {
     let (go, gate) = std::sync::mpsc::channel::<()>();
     let held = np.home().send(move || {
         let _ = gate.recv();
@@ -4054,7 +4080,10 @@ fn a_rescue_waits_for_a_slow_recovery_dir_past_a_held_home_job() {
     np.rescue_within(std::time::Duration::from_secs(20));
     let kept = recovered_in(&dir);
     assert_eq!(kept.len(), 1, "the text reached the recovery dir");
-    assert_eq!(document::read_text(&kept[0]).expect("read").0, "unsaved");
+    assert_eq!(
+        document::read_text_as(&kept[0], None).expect("read").0,
+        "unsaved"
+    );
 }
 
 /// A recovery dir that does not answer holds the dying process no longer than its wait; the

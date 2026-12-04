@@ -346,11 +346,6 @@ pub(crate) const MAX_OPEN_BYTES: u64 = 32 << 20;
 /// Largest recovery file Notepad reads back: editing can grow a document past [`MAX_OPEN_BYTES`].
 pub(crate) const MAX_RECOVERED_BYTES: u64 = 256 << 20;
 
-/// [`read_text_as`] detecting the encoding.
-pub(crate) fn read_text(path: &Path) -> std::io::Result<(String, Format)> {
-    read_text_as(path, None)
-}
-
 /// Only a regular file up to `MAX_OPEN_BYTES` that `decode` reads, which an [`Undecodable`] inside
 /// the error says otherwise; a FIFO or device fails without blocking.
 pub(crate) fn read_text_as(
@@ -366,14 +361,6 @@ pub(crate) fn read_text_as(
 pub(crate) fn read_recovered(path: &Path, max: u64) -> std::io::Result<(String, Format)> {
     let bytes = reprisefs::ops::read_regular_nofollow(path, max)?;
     decode(&bytes, None).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
-}
-
-/// Command-line open: a missing file is a new one at that path; other failures must not adopt the path, or a save would overwrite the original.
-pub(crate) fn load(path: &Path) -> std::io::Result<(String, Format)> {
-    match read_text(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
-        r => r,
-    }
 }
 
 pub(crate) fn open_failed_text(path: &Path, e: &std::io::Error) -> String {
