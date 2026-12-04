@@ -497,11 +497,11 @@ fn run(
         state.socket().to_string_lossy()
     );
     let begun = takeback::setup(&mut state);
-    let bus_wait = state.access.bus_wait.take();
+    let bus_wait = (state.access.bus_wait.take()).map(|w| w.start_by(access::BUS_WAIT_AT_MOST));
     let session_begun = spawn::begin_session(&state.env, move || {
         begun.done();
-        if let Some(w) = bus_wait {
-            w.start();
+        if let Some(start) = bus_wait {
+            start();
         }
     });
     spawn::theme_portal_gtk(

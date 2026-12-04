@@ -177,7 +177,16 @@ impl Access {
 /// wait had started, and a first adapter that met that bus going away never hears it again.
 pub struct BusWait(channel::Sender<bool>);
 
+/// How long [`BusWait::start_by`] waits for the begin commands: a unit that hangs on stop holds
+/// them for up to 90 s, a wedged user manager for good.
+pub const BUS_WAIT_AT_MOST: std::time::Duration = std::time::Duration::from_secs(5);
+
 impl BusWait {
+    /// Start the wait when the returned trigger runs or drops, or after `at_most`.
+    pub fn start_by(self, at_most: std::time::Duration) -> impl FnOnce() + Send + 'static {
+        first_of(at_most, move || self.start())
+    }
+
     pub fn start(self) {
         let ready = self.0;
         reprisebus::a11y::when_bus_ready(move || {
@@ -1004,6 +1013,20 @@ fn key_note(state: &mut State, code: Keycode, k: &KeyPress, time: u32) -> Option
         text: Zeroizing::new(text),
         is_text: typed.is_some(),
     })
+}
+
+/// Run `f` once, on a thread of its own: when the returned trigger runs or drops, or after
+/// `at_most`.
+fn first_of(
+    at_most: std::time::Duration,
+    f: impl FnOnce() + Send + 'static,
+) -> impl FnOnce() + Send + 'static {
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let _ = rx.recv_timeout(at_most);
+        f();
+    });
+    move || drop(tx)
 }
 
 #[cfg(test)]
@@ -2139,5 +2162,28 @@ mod tests {
             waited < std::time::Duration::from_secs(1),
             "the poll returned at once, not after its 3 s timeout"
         );
+    }
+
+    #[test]
+    fn the_bus_wait_starts_when_the_begin_commands_end() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let end = first_of(std::time::Duration::from_secs(3600), move || {
+            tx.send(()).unwrap()
+        });
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(50))
+                .is_err()
+        );
+        end();
+        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    }
+
+    #[test]
+    fn the_bus_wait_starts_after_its_bound_while_the_begin_commands_hang() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _end = first_of(std::time::Duration::from_millis(20), move || {
+            tx.send(()).unwrap()
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
     }
 }
