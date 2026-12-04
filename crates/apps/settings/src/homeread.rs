@@ -1,7 +1,8 @@
 //! Settings' worker for the files under home, which may lie on a network mount that stopped
-//! answering, and the reads it hands the loop late: config.toml, the theme folders, the autostart
+//! answering, the reads it hands the loop late (config.toml, the theme folders, the autostart
 //! folders, the Cursor page's pointers, the proxy file, the Quick Launch folder and the programs'
-//! desktop entries.
+//! desktop entries), and the writes nothing waits for (the state file, Forget's removal), which
+//! a close holds for up to its wait.
 
 use crate::SettingsApp;
 use crate::cursors::Pointers;
@@ -10,8 +11,9 @@ use crate::registry::{Page, ThemeRow};
 use crate::{quickpage, winstate};
 use repriseapp::Waker;
 use reprisekit::raster::Canvas;
-use reprisexdg::worker::Worker;
+use reprisexdg::worker::{Answer, Worker};
 use std::collections::HashMap;
+use std::sync::mpsc::TryRecvError;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// How long the loop waits for a read under home before it goes on without it. Tests wait as
@@ -50,6 +52,46 @@ pub(crate) struct LateReads {
     pub(crate) links: Late<Links>,
     /// The names of the programs the sheet binds, by app id.
     pub(crate) app_names: Late<HashMap<String, String>>,
+}
+
+/// Writes on home the loop did not wait for, until they land.
+#[derive(Default)]
+pub(crate) struct HomeWrites {
+    out: Vec<Out>,
+    /// State file keys set while its write was out; they go in the next one, so one write of it
+    /// at a time queues behind a home that does not answer.
+    state_due: winstate::Edits,
+}
+
+struct Out {
+    /// What it writes, for the log.
+    what: String,
+    state: bool,
+    answer: Answer<std::io::Result<()>>,
+}
+
+impl HomeWrites {
+    /// Whether a write has not landed or not been sent.
+    pub(crate) fn pending(&self) -> bool {
+        !self.out.is_empty() || !self.state_due.is_empty()
+    }
+
+    /// What the writes not landed would have written, for the log.
+    pub(crate) fn pending_names(&self) -> String {
+        let mut names: Vec<String> = self.out.iter().map(|o| o.what.clone()).collect();
+        if !self.state_due.is_empty() {
+            names.push(state_names(&self.state_due));
+        }
+        names.join("; ")
+    }
+
+    fn state_out(&self) -> bool {
+        self.out.iter().any(|o| o.state)
+    }
+}
+
+fn state_names(edits: &winstate::Edits) -> String {
+    format!("the state file's {}", edits.keys())
 }
 
 /// What the sheet changed in its state file before the start's read of it landed.
@@ -156,13 +198,86 @@ impl SettingsApp {
         if let Some((d, ..)) = &mut self.color_dlg {
             d.dlg.custom = colors;
         }
-        if edits.colors.contains(&true)
-            && let Some(path) = &self.state_path
-        {
-            winstate::save_custom_colors(path, &colors);
+        if edits.colors.contains(&true) {
+            self.keep_state(|e| e.custom_colors(&colors));
         }
         if !edits.slideshow {
             self.last_slideshow = saved.slideshow;
+        }
+    }
+
+    /// Sets keys in the state file on [`SettingsApp::home`] without waiting. While a write of it
+    /// is out they wait for it and go in the next one.
+    pub(crate) fn keep_state(&mut self, edit: impl FnOnce(&mut winstate::Edits)) {
+        edit(&mut self.writes.state_due);
+        self.write_state();
+    }
+
+    fn write_state(&mut self) {
+        if self.writes.state_out() || self.writes.state_due.is_empty() {
+            return;
+        }
+        let edits = std::mem::take(&mut self.writes.state_due);
+        let Some(path) = self.state_path.clone() else {
+            return;
+        };
+        let what = state_names(&edits);
+        let answer = self.home().send(move || winstate::write(&path, &edits));
+        let state = true;
+        self.writes.out.push(Out {
+            what,
+            state,
+            answer,
+        });
+    }
+
+    /// Holds `answer`, a write on [`SettingsApp::home`] that missed its wait, until it lands;
+    /// `what` names it for the log.
+    pub(crate) fn write_landing(&mut self, what: String, answer: Answer<std::io::Result<()>>) {
+        let state = false;
+        self.writes.out.push(Out {
+            what,
+            state,
+            answer,
+        });
+    }
+
+    /// On a wake: logs the writes that landed failed, and sends the state file's next write.
+    /// Whether one landed.
+    pub(crate) fn take_writes(&mut self) -> bool {
+        let before = self.writes.out.len();
+        self.writes.out.retain(|o| match o.answer.try_take() {
+            Ok(Ok(())) | Err(TryRecvError::Disconnected) => false,
+            Ok(Err(e)) => {
+                log::warn!("{} not written: {e}", o.what);
+                false
+            }
+            Err(TryRecvError::Empty) => true,
+        });
+        self.write_state();
+        self.writes.out.len() < before
+    }
+
+    /// For a quit with no loop left to wake: waits for the writes out until `by`, and logs the
+    /// ones it drops.
+    pub(crate) fn flush_writes(&mut self, by: std::time::Instant) {
+        self.take_writes();
+        while let Some(o) = self.writes.out.first() {
+            let left = by.saturating_duration_since(std::time::Instant::now());
+            match o.answer.wait(left) {
+                Some(Err(e)) => log::warn!("{} not written: {e}", o.what),
+                Some(Ok(())) => {}
+                // A job that panicked is taken as landed; past `by` the rest are dropped.
+                None if self.take_writes() => continue,
+                None => break,
+            }
+            self.take_writes();
+        }
+        if self.writes.pending() {
+            log::error!(
+                "settings: quit with writes home did not answer: {}",
+                self.writes.pending_names()
+            );
         }
     }
 

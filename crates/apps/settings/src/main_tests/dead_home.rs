@@ -334,6 +334,7 @@ fn forget_layouts_while_home_is_stuck_shows_them_gone_and_removes_them_once_it_a
     a.forget_layouts();
     assert!(start.elapsed() < HANG / 4, "the loop waited on the removal");
     assert!(!a.display.model.layouts_saved);
+    assert!(a.writes.pending(), "a close waits for the removal");
 
     go.send(()).expect("release");
     let until = Instant::now() + HANG;
@@ -536,6 +537,7 @@ fn a_custom_colour_edited_before_the_state_file_lands_goes_onto_its_palette() {
     let mut want = kept;
     want[0] = Color::rgb(0xFF, 0, 0);
     assert_eq!(a.custom_colors, want);
+    writes_landed(&mut a);
     assert_eq!(crate::winstate::read_all(&state).custom_colors, want);
 }
 
@@ -675,4 +677,60 @@ fn a_programs_name_shows_once_its_entry_lands() {
     });
     let n = a.want.shortcuts.len();
     assert_eq!(a.shortcuts.rows[n].cells[1], "Talk: Hold to talk");
+}
+
+#[test]
+fn the_page_kept_at_a_focus_out_while_home_is_stuck_lands_once_it_answers() {
+    let mut a = app("dead-home-page");
+    let state = tmp("dead-home-page-state").join("settings.toml");
+    a.state_path = Some(state.clone());
+    let mut ctx = test_ctx();
+    let go = stop_home(&mut a);
+    let start = Instant::now();
+    a.open_page(Page::TextKeys, None);
+    a.event(MAIN, Event::Focus(false), &mut ctx);
+    a.open_page(Page::Mouse, None);
+    a.event(MAIN, Event::Focus(false), &mut ctx);
+    assert!(
+        start.elapsed() < HANG / 4,
+        "the loop waited on the state file"
+    );
+    assert!(!state.exists(), "nothing is written while home is stuck");
+
+    go.send(()).expect("release");
+    writes_landed(&mut a);
+    assert_eq!(crate::winstate::page(&state), Some(Page::Mouse));
+}
+
+#[test]
+fn a_close_waits_for_the_state_write_out_and_quits_once_it_lands() {
+    let mut a = app("dead-home-close-state");
+    let state = tmp("dead-home-close-state-file").join("settings.toml");
+    a.state_path = Some(state.clone());
+    let go = stop_home(&mut a);
+    a.open_page(Page::Mouse, None);
+    assert!(!a.quit_now(true), "the close waits for the write");
+    assert!(!a.closed());
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the close never ended", |a| a.closed());
+    assert!(a.quit_now(true));
+    assert_eq!(crate::winstate::page(&state), Some(Page::Mouse));
+}
+
+#[test]
+fn a_close_held_for_a_state_write_quits_without_it_once_its_wait_passed() {
+    let mut a = app("dead-home-close-state-late");
+    let state = tmp("dead-home-close-state-late-file").join("settings.toml");
+    a.state_path = Some(state.clone());
+    let _held = stop_home(&mut a);
+    a.open_page(Page::Mouse, None);
+    assert!(!a.quit_now(true), "the close waits for the write");
+    let until = Instant::now() + HANG;
+    while !a.wake().quit {
+        assert!(Instant::now() < until, "the close never ended");
+        std::thread::yield_now();
+    }
+    assert!(a.writes.pending(), "the write is still out");
+    assert!(!state.exists());
 }

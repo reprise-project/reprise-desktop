@@ -40,8 +40,8 @@ impl SettingsApp {
             for (edited, (new, old)) in slots {
                 *edited |= new != old;
             }
-        } else if let Some(path) = &self.state_path {
-            crate::winstate::save_custom_colors(path, &custom);
+        } else {
+            self.keep_state(|e| e.custom_colors(&custom));
         }
         self.custom_colors = custom;
     }
