@@ -866,6 +866,23 @@ impl Loop {
         }
     }
 
+    /// Items read before the first index named no program: they are read again with it.
+    fn take_apps(&mut self, apps: Arc<[reprisefs::apps::AppEntry]>) {
+        let first = !apps.is_empty() && lock(&self.apps).is_empty();
+        *lock(&self.apps) = apps;
+        if !first {
+            return;
+        }
+        let keys: Vec<String> = (self.items.keys().chain(self.fetching.keys()))
+            .filter(|key| !self.muted.contains(*key))
+            .cloned()
+            .collect();
+        for key in keys {
+            let (bus, path) = split_service(&key);
+            self.fetch(bus, path, Duration::ZERO, false);
+        }
+    }
+
     fn refresh_item(&mut self, key: &str) {
         if self.items.contains_key(key) || self.fetching.contains_key(key) {
             let (bus, path) = split_service(key);
@@ -1013,7 +1030,7 @@ impl Loop {
             }
             TrayCommand::Appearance(a) => settings::update(&self.conn, &self.appearance, a).await,
             TrayCommand::IconTheme(theme) => self.retheme(theme),
-            TrayCommand::Apps(apps) => *lock(&self.apps) = apps,
+            TrayCommand::Apps(apps) => self.take_apps(apps),
             TrayCommand::IconSizes(sizes) => self.resize_icons(sizes),
             TrayCommand::RetakeNames => self.retake_names().await,
             TrayCommand::Shutdown => return false,
