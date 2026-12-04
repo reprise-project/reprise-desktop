@@ -154,6 +154,48 @@ pub use runloop::{RunError, applet_main, run};
 pub use sizing::MIN_SIZE;
 pub use windows::tab_groups;
 
+/// A toplevel draws as active while the compositor has it activated and the keyboard has not
+/// left it since: Reprise's switcher or a menu took the keys.
+#[derive(Clone, Copy, Debug)]
+struct Activation {
+    activated: bool,
+    keys_away: bool,
+}
+
+impl Activation {
+    /// A new toplevel counts as active until a configure after its first buffer says otherwise:
+    /// focus is decided after that buffer.
+    const NEW: Self = Self {
+        activated: true,
+        keys_away: false,
+    };
+
+    fn configured(&mut self, activated: bool) {
+        if activated != self.activated {
+            *self = Self {
+                activated,
+                keys_away: false,
+            };
+        }
+    }
+
+    /// The keyboard left; true when that turns it inactive.
+    fn left(&mut self) -> bool {
+        let shown = self.shows();
+        self.keys_away |= self.activated;
+        shown
+    }
+
+    /// The keyboard came back; true when that turns it active again.
+    fn entered(&mut self) -> bool {
+        std::mem::take(&mut self.keys_away)
+    }
+
+    fn shows(&self) -> bool {
+        self.activated && !self.keys_away
+    }
+}
+
 ///
 /// Field order is drop order: the surface (`window`) goes before the
 /// `wl_buffer`s it still has attached, and `pool` after both. The layer,
@@ -199,10 +241,8 @@ struct Slot {
     stated: bool,
     /// The min and max size last told the compositor (`declare_limits`).
     declared: Option<windows::Limits>,
-    /// The compositor has the toplevel activated; a flyout goes by the
-    /// keyboard. A new toplevel counts as active until a configure after its
-    /// first buffer says otherwise: focus is decided after that buffer.
-    activated: bool,
+    /// Whether the toplevel draws as active; a flyout goes by the keyboard.
+    activation: Activation,
     /// The compositor marked the toplevel suspended (minimized): nothing of it is shown.
     suspended: bool,
     configured: bool,

@@ -264,7 +264,7 @@ impl Host {
             held: (true, true),
             stated: false,
             declared: None,
-            activated: true,
+            activation: crate::Activation::NEW,
             suspended: false,
             configured: false,
             dirty: true,
@@ -928,7 +928,7 @@ impl WindowHandler for Host {
             ..fit
         });
         if s.mapped {
-            s.activated = configure.is_activated();
+            s.activation.configured(configure.is_activated());
         }
         let suspended = configure.state.contains(WindowState::SUSPENDED);
         let suspend_changed = std::mem::replace(&mut s.suspended, suspended) != suspended;

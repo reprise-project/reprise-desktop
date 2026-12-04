@@ -190,6 +190,9 @@ impl Host {
                 a.update_window_focus_state(false);
             }
             s.dirty |= s.cues.blur();
+            if matches!(s.window, Shell::Toplevel(_)) {
+                s.dirty |= s.activation.left();
+            }
         }
         self.redraw_if_active_shows(id);
         self.send(id, Event::Focus(false));
@@ -210,7 +213,7 @@ impl Host {
 
     /// Redraw flyout `id`, which just gained or lost the keyboard, so its
     /// default button follows. A toplevel redraws on the configure that
-    /// changes its `activated`.
+    /// changes its `activated`, or as the keyboard leaves or enters it (`Activation`).
     fn redraw_if_active_shows(&mut self, id: WinId) {
         let flyout = self
             .slots
@@ -366,10 +369,11 @@ impl KeyboardHandler for Host {
         }
         self.focus = Some(id);
         self.focus_last = Some(id);
-        if let Some(s) = self.slot_mut(id)
-            && let Some(a) = s.access.adapter.as_mut()
-        {
-            a.update_window_focus_state(true);
+        if let Some(s) = self.slot_mut(id) {
+            if let Some(a) = s.access.adapter.as_mut() {
+                a.update_window_focus_state(true);
+            }
+            s.dirty |= s.activation.entered();
         }
         self.redraw_if_active_shows(id);
         self.send(id, Event::Focus(true));

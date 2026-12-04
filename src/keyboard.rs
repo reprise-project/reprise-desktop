@@ -171,6 +171,8 @@ impl State {
         let aided = from_seat && !crate::console::remote_side(self);
         self.settle_pointer();
         self.follow_field_keyboard();
+        // A key the client takes finds it entered.
+        self.follow_client_keyboard();
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
@@ -1045,6 +1047,8 @@ impl State {
     /// input method's keyboard grab hears none of them: it would forward them later, under
     /// whatever mask the seat has by then.
     pub fn tap_past_ime(&mut self, codes: impl IntoIterator<Item = u32>) {
+        // A picker that took the keys has just closed, and its restoring idle has not run yet.
+        self.follow_client_keyboard();
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };

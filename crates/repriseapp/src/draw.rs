@@ -160,9 +160,9 @@ impl Host {
         self.ctx.origin = self.slots[i].origin;
         // Only the active window draws as active (a dialog's default
         // button): a toplevel as the compositor
-        // says, a flyout while it has the keyboard.
+        // says while the keys reach it, a flyout while it has the keyboard.
         self.ctx.theme.active = match self.slots[i].window {
-            Shell::Toplevel(_) => self.slots[i].activated,
+            Shell::Toplevel(_) => self.slots[i].activation.shows(),
             Shell::Layer(_) => self.focus == Some(id),
         };
         self.ctx.theme.access_keys = self.slots[i].cues.keys;

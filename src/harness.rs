@@ -1653,7 +1653,7 @@ impl TestClient {
         source
     }
 
-    fn seat(&self) -> &wl_seat::WlSeat {
+    pub fn seat(&self) -> &wl_seat::WlSeat {
         self.side.seat.as_ref().expect("wl_seat")
     }
 

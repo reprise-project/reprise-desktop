@@ -1,6 +1,8 @@
 //! The compositor's own edit fields: which one has the keyboard, and its
 //! caret. One timer toggles the caret every 530 ms; any edit or click
-//! restarts it with the caret shown.
+//! restarts it with the caret shown. A client's surface holding the seat's
+//! keyboard is withheld from it while Reprise takes the keys, so its field
+//! unlights too.
 
 use std::time::Duration;
 
@@ -8,8 +10,10 @@ use smithay::reexports::calloop::{
     RegistrationToken,
     timer::{TimeoutAction, Timer},
 };
+use smithay::utils::SERIAL_COUNTER;
 
 use crate::compositor::State;
+use crate::keyroute::{KeyRoute, Modes};
 
 pub const BLINK: Duration = Duration::from_millis(530);
 
@@ -75,17 +79,22 @@ impl State {
 
     /// Where a plain letter would go, as an edit field reads it to light: its own edit menu and
     /// a drag act on its selection, so they leave the letter where it was.
-    pub(crate) fn field_letter_route(&self) -> crate::keyroute::KeyRoute {
+    pub(crate) fn field_letter_route(&self) -> KeyRoute {
+        crate::keyroute::letter_route(&self.field_letter_modes())
+    }
+
+    fn field_letter_modes(&self) -> Modes {
         let mut modes = self.key_modes();
         modes.menus_open &= !self.edit_menu_open();
         modes.dragging = false;
-        crate::keyroute::letter_route(&modes)
+        modes
     }
 
-    /// Redraws a waiting rename box, the desktop's marks, the top dialog or a balloon's reply
-    /// field once typing has moved to or from it. Called where the keyboard or what takes the keys may change: the seat's
-    /// focus, the caret's restart and stop, every key and button, and the switcher's close.
+    /// Redraws the rename box, desktop marks, top dialog or balloon reply that typing moved to or
+    /// from, and queues `follow_client_keyboard`; called wherever what takes the keys may change.
     pub(crate) fn follow_field_keyboard(&mut self) {
+        // Once the event calling this is done: it may open a switcher or a menu only after this.
+        self.handle.insert_idle(|s| s.follow_client_keyboard());
         let desktop_marks = self.desktop.as_ref().is_some_and(|d| d.keyed.is_some());
         if !self.is_renaming()
             && !desktop_marks
@@ -107,6 +116,37 @@ impl State {
             }
             crate::notifyview::follow_keyboard(s);
         });
+    }
+
+    /// Withholds the seat's keyboard from its client surface while a letter would not reach it
+    /// (`field_letter_route`), and gives it back after.
+    pub(crate) fn follow_client_keyboard(&mut self) {
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return;
+        };
+        let mut modes = self.field_letter_modes();
+        // `captured` follows the source of the input being handled; remote keys reach the client.
+        modes.captured = false;
+        // A locker hears keys through the seat; the login screen has no client to withhold from.
+        let withhold = !matches!(
+            crate::keyroute::letter_route(&modes),
+            KeyRoute::Client | KeyRoute::Lock | KeyRoute::Greeter
+        );
+        if withhold == keyboard.is_withheld() {
+            return;
+        }
+        self.flush_motion();
+        let serial = SERIAL_COUNTER.next_serial();
+        if withhold {
+            // Smithay deactivates the input method on the leave, as on any.
+            if keyboard.current_focus().is_some() {
+                self.ime.vk.im_deactivated();
+            }
+            keyboard.withhold(self, serial);
+        } else {
+            // The enter reaches `focus_changed`, as any enter does.
+            keyboard.restore(self, serial);
+        }
     }
 
     pub fn restart_caret(&mut self) {
@@ -151,3 +191,6 @@ impl State {
         TimeoutAction::ToDuration(BLINK)
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1949,3 +1949,29 @@ fn a_fixed_window_cut_by_its_bounds_regrows_when_they_grow() {
         (600, 400)
     );
 }
+
+#[test]
+fn a_toplevel_the_keyboard_left_draws_inactive_until_the_keyboard_or_a_new_activation_comes() {
+    let mut a = Activation::NEW;
+    assert!(a.left(), "a leave while activated turns it inactive");
+    assert!(!a.shows());
+    assert!(!a.left(), "a second leave changes nothing");
+    assert!(a.entered(), "the enter turns it active");
+    assert!(a.shows());
+
+    a.left();
+    a.configured(true);
+    assert!(
+        !a.shows(),
+        "a configure keeping it activated keeps it inactive"
+    );
+    a.configured(false);
+    a.configured(true);
+    assert!(a.shows(), "a new activation turns it active");
+
+    a.configured(false);
+    assert!(!a.left(), "a leave while not activated changes nothing");
+    assert!(!a.entered());
+    a.configured(true);
+    assert!(a.shows());
+}
