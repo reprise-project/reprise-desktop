@@ -25,9 +25,11 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
+use reprisexdg::worker::Worker;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Instant;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 use store::{Autosave, Saved};
 
 const BUS_NAME: &str = "org.reprise.Notes";
@@ -36,6 +38,13 @@ const RESTORE_ACTION: &str = "restore";
 /// A new note's client size, logical px.
 const NOTE_SIZE: (i32, i32) = (200, 180);
 const MIN_NOTE: (i32, i32) = (120, 80);
+/// How long the loop waits on the notes folder, which may lie on a network mount that stopped
+/// answering, before it goes on without it. Tests wait as long as it takes.
+const HOME_WAIT: Duration = if cfg!(test) {
+    Duration::from_secs(60)
+} else {
+    reprisexdg::worker::WAIT
+};
 /// The note text's px at 100% text size.
 const TEXT_PX: u32 = 13;
 /// The most of a note's first line its window title shows.
@@ -109,11 +118,46 @@ struct Notes {
     forms: Theme,
     dialog_text: Rc<TextRenderer>,
     warn_icon: Option<Canvas>,
+    /// Reads and writes the notes folder, in order, off the loop.
+    home: Worker,
+    /// The loop's waker for `home`'s jobs, once the loop runs.
+    home_wake: Arc<OnceLock<repriseapp::Waker>>,
+    /// What `home` answered past its wait, taken on a wake.
+    late: Arc<Mutex<Late>>,
+    /// The start's read of the notes folder has not landed.
+    loading: bool,
+    /// Quit came while writes were still out: the notes are hidden and the program ends once
+    /// `home` wrote them.
+    closing: bool,
+}
+
+/// What the notes folder answered past the loop's wait.
+#[derive(Default)]
+struct Late {
+    /// The kept notes, once the start's read of the folder lands.
+    loaded: Option<Vec<Saved>>,
+    /// The notes written past the wait, by id, with why for a write that failed.
+    written: Vec<(String, Result<(), String>)>,
 }
 
 impl Notes {
+    /// The program over the notes kept in `dir`, read for [`HOME_WAIT`]; past it they come on
+    /// the wake the read lands on.
     fn new(dir: Option<PathBuf>, restoring: bool) -> Notes {
-        let mut n = Notes {
+        let mut n = Notes::bare(dir, restoring);
+        n.load();
+        n
+    }
+
+    fn bare(dir: Option<PathBuf>, restoring: bool) -> Notes {
+        let home_wake: Arc<OnceLock<repriseapp::Waker>> = Arc::default();
+        let wake = home_wake.clone();
+        let home = Worker::waking("notes-home", move || {
+            if let Some(w) = wake.get() {
+                w.wake();
+            }
+        });
+        Notes {
             notes: Vec::new(),
             next_win: 0,
             metrics: Metrics {
@@ -131,12 +175,71 @@ impl Notes {
             dialog_text: Rc::new(TextRenderer::load(&Default::default())),
             warn_icon: None,
             dir,
-        };
-        let saved = n.dir.as_deref().map(store::load).unwrap_or_default();
-        for s in saved {
-            n.add(s);
+            home,
+            home_wake,
+            late: Arc::default(),
+            loading: false,
+            closing: false,
         }
-        n
+    }
+
+    fn late(&self) -> std::sync::MutexGuard<'_, Late> {
+        self.late.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Reads the kept notes on `home`; past [`HOME_WAIT`] they come through [`Notes::take_late`].
+    fn load(&mut self) {
+        let Some(dir) = self.dir.clone() else {
+            return;
+        };
+        let late = self.late.clone();
+        let land = move |saved| {
+            late.lock().unwrap_or_else(PoisonError::into_inner).loaded = Some(saved);
+        };
+        match (self.home).ask_or_leave("load", HOME_WAIT, move || store::load(&dir), land) {
+            Some(saved) => _ = self.loaded(saved),
+            None => {
+                log::warn!("the notes folder does not answer; its notes show once it does");
+                self.loading = true;
+            }
+        }
+    }
+
+    /// Adds the kept notes `saved` that are not shown yet; with none to show, a login start ends.
+    fn loaded(&mut self, saved: Vec<Saved>) -> Reply {
+        for s in saved {
+            if !self.notes.iter().any(|n| n.id == s.id) {
+                self.add(s);
+            }
+        }
+        Reply {
+            quit: self.restoring && self.notes.is_empty(),
+            ..Reply::redraw_all()
+        }
+    }
+
+    /// On a wake: the notes read and the writes done past the loop's wait.
+    fn take_late(&mut self) -> Reply {
+        let (loaded, written) = {
+            let mut late = self.late();
+            (late.loaded.take(), std::mem::take(&mut late.written))
+        };
+        let mut reply = Reply::none();
+        if let Some(saved) = loaded {
+            self.loading = false;
+            reply = self.loaded(saved);
+        }
+        for (id, written) in written {
+            let Err(why) = written else {
+                self.failing = false;
+                continue;
+            };
+            if let Some(win) = self.notes.iter().find(|n| n.id == id).map(|n| n.win) {
+                self.write_failed(win, &why);
+                reply.redraw_all = true;
+            }
+        }
+        reply
     }
 
     fn add(&mut self, s: Saved) -> WinId {
@@ -179,13 +282,8 @@ impl Notes {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
-        let taken = |id: &str| {
-            self.notes.iter().any(|n| n.id == id)
-                || self
-                    .dir
-                    .as_ref()
-                    .is_some_and(|d| d.join(format!("{id}.txt")).exists())
-        };
+        // An id is the clock's milliseconds, so one kept but not shown is older than `now`.
+        let taken = |id: &str| self.notes.iter().any(|n| n.id == id);
         let id = store::new_id(now, taken);
         let win = self.add(Saved {
             id,
@@ -197,26 +295,46 @@ impl Notes {
         win
     }
 
-    /// Saves note `win`. A failed save stays pending, so it is tried again after the next pause,
-    /// and the first failure since a save went through shows the error box.
+    /// Saves note `win` on `home`. A failed save stays pending, so it is tried again after the
+    /// next pause, and the first failure since a save went through shows the error box. A save
+    /// past [`HOME_WAIT`] tells its failure on a wake; while home is stuck only the note's last
+    /// save waits behind it.
     fn write(&mut self, win: WinId) {
-        let (Some(dir), Some(n)) = (&self.dir, self.note(win)) else {
+        let (Some(dir), Some(n)) = (self.dir.clone(), self.note(win)) else {
             return;
         };
-        match store::write(dir, &n.saved()) {
-            Ok(()) => self.failing = false,
-            Err(e) => {
-                log::warn!("note {}: could not save: {e}", n.id);
-                if let Some(n) = self.note_mut(win) {
-                    n.save.changed(Instant::now());
-                }
-                if !std::mem::replace(&mut self.failing, true) {
-                    let text = tr!("save-failed", error = e.to_string());
-                    let icon = self.warn_icon.clone();
-                    if let Some(n) = self.note_mut(win) {
-                        n.error.show(&tr!("name"), text, icon);
-                    }
-                }
+        let (saved, id) = (n.saved(), n.id.clone());
+        let late = self.late.clone();
+        let landed = id.clone();
+        let land = move |written: std::io::Result<()>| {
+            let mut late = late.lock().unwrap_or_else(PoisonError::into_inner);
+            late.written
+                .push((landed, written.map_err(|e| e.to_string())));
+        };
+        let key = format!("note-{id}");
+        let write = move || store::write(&dir, &saved);
+        match self.home.ask_or_leave(&key, HOME_WAIT, write, land) {
+            Some(Ok(())) => self.failing = false,
+            Some(Err(e)) => self.write_failed(win, &e.to_string()),
+            None => {
+                log::warn!("note {id}: the notes folder does not answer; it is saved once it does")
+            }
+        }
+    }
+
+    /// Note `win`'s save failed for `why`: it stays pending, and the first failure since a save
+    /// went through shows the error box.
+    fn write_failed(&mut self, win: WinId, why: &str) {
+        let Some(n) = self.note_mut(win) else {
+            return;
+        };
+        log::warn!("note {}: could not save: {why}", n.id);
+        n.save.changed(Instant::now());
+        if !std::mem::replace(&mut self.failing, true) {
+            let text = tr!("save-failed", error = why);
+            let icon = self.warn_icon.clone();
+            if let Some(n) = self.note_mut(win) {
+                n.error.show(&tr!("name"), text, icon);
             }
         }
     }
@@ -289,16 +407,32 @@ impl Notes {
             return Reply::none();
         };
         let n = self.notes.remove(i);
-        if let Some(dir) = &self.dir {
-            store::remove(dir, &n.id);
+        if let Some(dir) = self.dir.clone() {
+            // In the note's place, so a save of it left behind a stuck job does not bring it back.
+            let key = format!("note-{}", n.id);
+            let remove = move || store::remove(&dir, &n.id);
+            self.home.ask_or_leave(&key, HOME_WAIT, remove, |()| {});
         }
         if self.menu_on(win) {
             self.menu = None;
         }
-        Reply {
-            quit: self.notes.is_empty(),
-            ..Reply::redraw_all()
+        if self.notes.is_empty() {
+            return self.end();
         }
+        Reply::redraw_all()
+    }
+
+    /// Quits once `home` wrote what is still out; until then the notes are hidden.
+    fn end(&mut self) -> Reply {
+        if self.home.idle() {
+            return Reply {
+                quit: true,
+                ..Reply::none()
+            };
+        }
+        log::warn!("the notes folder does not answer; Notes ends once its notes are written");
+        self.closing = true;
+        Reply::redraw_all()
     }
 
     /// Another start asked for a window: a new note, raised with its token. An autostart's
@@ -446,6 +580,9 @@ impl App for Notes {
     }
 
     fn children(&self) -> Vec<Child> {
+        if self.closing {
+            return Vec::new();
+        }
         let mut kids: Vec<Child> = (self.notes.iter())
             .map(|n| Child {
                 id: n.win,
@@ -463,16 +600,22 @@ impl App for Notes {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
+        let _ = self.home_wake.set(waker.clone());
+        let landed = self.late().loaded.is_some();
+        if landed {
+            waker.wake();
+        }
         if let Some(r) = &self.requests {
             let w = waker.clone();
             r.wake_with(move || w.wake());
             waker.wake();
         }
         if self.notes.is_empty() {
-            if self.restoring {
+            if !self.restoring {
+                self.new_note(Colour::default());
+            } else if !self.loading {
                 return repriseapp::Start::Exit(0);
             }
-            self.new_note(Colour::default());
         }
         repriseapp::Start::Continue
     }
@@ -483,15 +626,26 @@ impl App for Notes {
             self.warn_icon = ctx.icons.get("dialog-warning", 32);
         }
         let reply = match (win, ev) {
-            (_, Event::Wake) => self.requests(),
+            (_, Event::Wake) => {
+                let late = self.take_late();
+                let asked = self.requests();
+                if asked.activate.is_some() {
+                    self.closing = false;
+                }
+                let quit = late.quit && asked.activate.is_none();
+                if self.closing && self.home.idle() {
+                    return self.end();
+                }
+                Reply {
+                    quit,
+                    ..asked.and(late)
+                }
+            }
             (w, ev) if self.asking(w).is_some() => self.ask_event(w, ev),
             (MAIN, Event::CloseRequest) => Reply::redraw(),
             (_, Event::CloseRequest) => {
                 self.save_all();
-                Reply {
-                    quit: true,
-                    ..Reply::none()
-                }
+                self.end()
             }
             (w, ev) if self.note(w).is_some() => self.note_event(w, ev, ctx),
             _ => Reply::none(),

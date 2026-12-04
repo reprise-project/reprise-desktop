@@ -564,3 +564,154 @@ fn a_wrapped_note_pins_in_every_interface_at_scale_1_and_2() {
     let file = reprisekit::crate_dir!().join("tests/pins/wrapped_note.txt");
     reprisekit::pins::check_file(&file, &got);
 }
+
+/// Holds `n`'s home worker on a job it gave up on, as a notes folder on a mount that stopped
+/// answering; the returned sender lets it go.
+fn stop_home(n: &Notes) -> std::sync::mpsc::Sender<()> {
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    let held = n.home.send(move || {
+        let _ = gate.recv();
+    });
+    assert_eq!(held.wait(Duration::ZERO), None);
+    go
+}
+
+/// Wakes `n` until `done`; the last wake's reply.
+fn wake_until(n: &mut Notes, what: &str, done: impl Fn(&Notes, &Reply) -> bool) -> Reply {
+    let mut ctx = test_ctx();
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let reply = n.event(MAIN, Event::Wake, &mut ctx);
+        if done(n, &reply) {
+            return reply;
+        }
+        assert!(Instant::now() < until, "{what}");
+        std::thread::yield_now();
+    }
+}
+
+fn keep(dir: &Path, id: &str, text: &str) {
+    let saved = Saved {
+        id: id.into(),
+        text: text.into(),
+        colour: Colour::Green,
+        size: None,
+    };
+    store::write(dir, &saved).unwrap();
+}
+
+#[test]
+fn a_start_on_a_folder_that_does_not_answer_opens_a_note_and_adds_the_kept_ones_when_they_land() {
+    let dir = tempfile::tempdir().unwrap();
+    keep(dir.path(), "1", "kept");
+    let mut n = Notes::bare(Some(dir.path().to_path_buf()), false);
+    let go = stop_home(&n);
+    let start = Instant::now();
+    n.load();
+    assert_eq!(
+        n.start(repriseapp::Waker::noop()),
+        repriseapp::Start::Continue
+    );
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "the start waited on the folder"
+    );
+    assert_eq!(n.notes.len(), 1, "a new note shows at once");
+    go.send(()).unwrap();
+    let reply = wake_until(&mut n, "the kept note never landed", |n, _| {
+        n.notes.len() == 2
+    });
+    assert!(reply.redraw_all && !reply.quit);
+    assert!(n.notes.iter().any(|n| n.edit.text() == "kept"));
+    wake_until(&mut n, "the new note was never written", |_, _| {
+        kept(dir.path()).len() == 2
+    });
+}
+
+#[test]
+fn a_login_start_on_a_folder_that_does_not_answer_ends_once_it_reads_no_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut n = Notes::bare(Some(dir.path().to_path_buf()), true);
+    let go = stop_home(&n);
+    n.load();
+    assert_eq!(
+        n.start(repriseapp::Waker::noop()),
+        repriseapp::Start::Continue,
+        "it waits for the read"
+    );
+    assert!(n.notes.is_empty());
+    go.send(()).unwrap();
+    wake_until(&mut n, "the program never ended", |_, r| r.quit);
+    assert!(kept(dir.path()).is_empty(), "no note made");
+}
+
+#[test]
+fn a_note_deleted_while_its_save_waits_on_the_folder_stays_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut n = started(dir.path());
+    let win = n.notes[0].win;
+    n.event(win, typed("Buy milk"), &mut ctx);
+    let go = stop_home(&n);
+    let start = Instant::now();
+    assert!(!n.save_due(later()), "the save is out");
+    n.delete(win);
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "the loop waited on the folder"
+    );
+    go.send(()).unwrap();
+    let synced = n.home.send(|| ());
+    synced
+        .wait(Duration::from_secs(30))
+        .expect("the worker ran");
+    assert!(
+        kept(dir.path()).is_empty(),
+        "the save left behind did not bring it back"
+    );
+}
+
+#[test]
+fn a_save_that_fails_past_the_wait_is_told_on_a_wake() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut n = started(dir.path());
+    let win = n.notes[0].win;
+    n.event(win, typed("Buy milk"), &mut ctx);
+    let go = stop_home(&n);
+    assert!(!n.save_due(later()), "the save is out");
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+    // Root writes into any folder, so there is nothing to check.
+    if std::fs::File::create(dir.path().join("probe")).is_err() {
+        go.send(()).unwrap();
+        wake_until(&mut n, "the failure was never told", |n, _| {
+            n.notes[0].error.is_shown()
+        });
+        assert!(n.notes[0].save.pending(), "the save is tried again");
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let go = stop_home(&n);
+        assert!(!n.save_due(later()), "the retry is out");
+        go.send(()).unwrap();
+        wake_until(&mut n, "the late save never cleared the failure", |n, _| {
+            !n.failing
+        });
+    }
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_close_while_a_save_waits_on_the_folder_hides_the_notes_and_quits_once_it_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut n = started(dir.path());
+    let win = n.notes[0].win;
+    n.event(win, typed("Buy milk"), &mut ctx);
+    let go = stop_home(&n);
+    let reply = n.event(win, Event::CloseRequest, &mut ctx);
+    assert!(!reply.quit, "the save is still out");
+    assert!(n.children().is_empty(), "the notes are hidden");
+    go.send(()).unwrap();
+    wake_until(&mut n, "it never quit", |_, r| r.quit);
+    assert_eq!(kept(dir.path())[0].text, "Buy milk");
+}
