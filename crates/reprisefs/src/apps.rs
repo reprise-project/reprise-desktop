@@ -1027,6 +1027,42 @@ pub fn mime_globs() -> MimeDb {
     read_globs(&globs2_paths())
 }
 
+/// [`mime_globs`] without those under home (`split_home`), for a caller that reads those off its
+/// loop.
+pub fn system_mime_globs() -> MimeDb {
+    let (outside, _) = mime_dirs_split();
+    let paths: Vec<PathBuf> = outside.iter().map(|d| d.join("globs2")).collect();
+    read_globs(&paths)
+}
+
+fn mime_dirs_split() -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    split_home(
+        reprisexdg::data_home(),
+        reprisexdg::data_dirs(),
+        home.as_deref(),
+    )
+}
+
+/// The mime folders of `data_dirs` outside home, then the data home's and those of `data_dirs`
+/// under `home` or the data home (flatpak's exports folder leads `XDG_DATA_DIRS`).
+fn split_home(
+    data_home: Option<PathBuf>,
+    data_dirs: Vec<PathBuf>,
+    home: Option<&Path>,
+) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let homes: Vec<&Path> = home.into_iter().chain(data_home.as_deref()).collect();
+    let (under, outside): (Vec<PathBuf>, Vec<PathBuf>) = data_dirs
+        .into_iter()
+        .partition(|d| homes.iter().any(|h| d.starts_with(h)));
+    let under = data_home.iter().cloned().chain(under);
+    let mime = |d: PathBuf| d.join("mime");
+    (
+        outside.into_iter().map(mime).collect(),
+        under.map(mime).collect(),
+    )
+}
+
 fn globs2_paths() -> Vec<PathBuf> {
     mime_dirs().into_iter().map(|d| d.join("globs2")).collect()
 }

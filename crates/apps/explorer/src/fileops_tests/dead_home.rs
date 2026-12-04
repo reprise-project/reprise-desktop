@@ -319,3 +319,38 @@ fn a_window_reads_and_writes_its_settings_off_the_loop_while_the_state_file_does
         "the close still waits for the write"
     );
 }
+
+#[test]
+fn a_window_lists_while_the_users_mime_globs_do_not_answer() {
+    let Some(_) = dead_home("a_window_lists_while_the_users_mime_globs_do_not_answer") else {
+        return;
+    };
+    // The test session points the data home at a folder of its own.
+    let mut ctx = test_ctx();
+    let globs2 = reprisexdg::data_home()
+        .expect("a data home")
+        .join("mime/globs2");
+    std::fs::create_dir_all(globs2.parent().expect("a mime dir")).expect("mkdir");
+    let made = std::process::Command::new("mkfifo").arg(&globs2).status();
+    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.rpt"), "1").expect("write");
+    let start = Instant::now();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    quick(start, "Opening a window");
+    assert_eq!(ex.items.len(), 1, "the folder lists");
+
+    std::fs::write(&globs2, "50:application/x-reprise-test:*.rpt\n").expect("answer the read");
+    let typed = |ex: &Explorer| {
+        ex.items.first().and_then(|it| it.mime.as_deref()) == Some("application/x-reprise-test")
+    };
+    let until = Instant::now() + HANG;
+    while !typed(&ex) {
+        assert!(
+            Instant::now() < until,
+            "the items kept the fallback's types"
+        );
+        ex.wake(&mut ctx);
+        std::thread::yield_now();
+    }
+}

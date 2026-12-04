@@ -345,13 +345,15 @@ pub struct Explorer {
     pub(crate) connection: Option<shares::Connection>,
     /// The address last typed into Connect to Server, offered again.
     pub(crate) last_server: String,
-    /// Read once: they change on a package install, not between listings.
+    /// Read once ([`place::globs`]): they change on a package install, not between listings.
     pub(crate) globs: Arc<reprisefs::apps::MimeDb>,
+    /// Whether `globs` came from the read rather than its fallback.
+    globs_landed: bool,
     /// The home and document folders a listing gives their own icon, read once.
     specials: Vec<(PathBuf, &'static str)>,
     /// Whether `specials` came from the `user-dirs.dirs` read rather than its fallback.
     specials_landed: bool,
-    /// [`pane::pictures_roots`] of `specials`, resolved once.
+    /// [`place::pictures_roots`], taken with `specials`.
     pictures_roots: Vec<PathBuf>,
     pub bar: Bar,
     pub toolbar: ToolBar,
@@ -826,10 +828,35 @@ impl Explorer {
         if self.specials_landed || !place::user_dirs_landed() {
             return false;
         }
-        let specials = place::user_dirs().special_folders();
-        self.pictures_roots = pane::pictures_roots(&specials, |p| std::fs::canonicalize(p).ok());
-        self.specials = specials;
+        self.specials = place::user_dirs().special_folders();
+        self.pictures_roots = place::pictures_roots();
         self.specials_landed = true;
+        true
+    }
+
+    /// Takes the mime globs once a read that missed its wait lands, and lists the place again
+    /// to type its items by them: a read in flight is read once more as it lands, and a search
+    /// or a closing window is left as it is.
+    pub(crate) fn land_globs(&mut self, ctx: &mut Ctx) -> bool {
+        if self.globs_landed || !place::globs_landed() {
+            return false;
+        }
+        self.globs_landed = true;
+        let read = place::globs();
+        if std::sync::Arc::ptr_eq(&read, &self.globs) {
+            return false;
+        }
+        self.globs = read;
+        if self.closing || self.search.asked().is_some() {
+            return false;
+        }
+        match &mut self.reading {
+            Some(r) => r.again = true,
+            None => {
+                let here = self.place.clone();
+                let _ = self.keeping_view(ctx, |ex, ctx| ex.show(here, ctx));
+            }
+        }
         true
     }
 
@@ -843,9 +870,9 @@ impl Explorer {
     ) -> Explorer {
         let (jobs_tx, jobs_rx) = std::sync::mpsc::channel();
         let thumb_setting = repriseconf::current().thumbnail_cache;
-        place::wake_on_user_dirs(&ctx.wake);
-        // Asked before the folders are taken, so a read landing between them is taken again.
-        let specials_landed = place::user_dirs_landed();
+        place::wake_on_home_reads(&ctx.wake);
+        // Asked before the reads are taken, so a read landing between them is taken again.
+        let (specials_landed, globs_landed) = (place::user_dirs_landed(), place::globs_landed());
         let specials = place::user_dirs().special_folders();
         let sv = ShellView {
             mode: commands::mode_from_name(&settings.mode),
@@ -891,8 +918,9 @@ impl Explorer {
             udisks,
             relabeling: None,
             rename_balloon: None,
-            globs: Arc::new(reprisefs::apps::mime_globs()),
-            pictures_roots: pane::pictures_roots(&specials, |p| std::fs::canonicalize(p).ok()),
+            globs: place::globs(),
+            globs_landed,
+            pictures_roots: place::pictures_roots(),
             specials,
             specials_landed,
             bar: menus::menu_bar(&MenuState::default()),

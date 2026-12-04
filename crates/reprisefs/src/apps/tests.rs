@@ -987,6 +987,32 @@ fn mime_globs_pick_the_heaviest_longest_match() {
 }
 
 #[test]
+fn mime_folders_under_home_come_last_in_their_order() {
+    let p = |s: &str| PathBuf::from(s);
+    let dirs = vec![
+        p("/home/u/.local/share/flatpak/exports/share"),
+        p("/usr/local/share"),
+        p("/data/u/extra"),
+        p("/usr/share"),
+    ];
+    let (outside, under) = split_home(Some(p("/data/u")), dirs, Some(Path::new("/home/u")));
+    assert_eq!(
+        outside,
+        [p("/usr/local/share/mime"), p("/usr/share/mime")],
+        "the system folders, in XDG order"
+    );
+    assert_eq!(
+        under,
+        [
+            p("/data/u/mime"),
+            p("/home/u/.local/share/flatpak/exports/share/mime"),
+            p("/data/u/extra/mime"),
+        ],
+        "the data home, then the XDG folders under home or the data home"
+    );
+}
+
+#[test]
 fn mime_globs_match_dotless_suffixes_and_break_ties_by_line_order() {
     let globs = "50:application/x-trash:*~\n50:text/x-suffix:*a.b\n\
                  50:text/x-literal:a.b\n50:text/x-upper:*.C:cs\n";
