@@ -3700,6 +3700,40 @@ fn two_pastes_landing_in_one_scan_select_both_and_a_changed_selection_stays() {
 }
 
 #[test]
+fn a_pasted_launcher_beside_its_source_is_selected_once_the_desktop_lists_it() {
+    use crate::dragview::{DropOp, DropTarget};
+    crate::spawn::record();
+    let (mut h, desk) = desktop_in("desktop-paste-launcher", &[]);
+    let src = desk.join("editor.desktop");
+    std::fs::write(
+        &src,
+        "[Desktop Entry]\nType=Application\nName=Text Editor\nExec=true\n",
+    )
+    .unwrap();
+    h.state.rescan_desktop();
+    let i = icon(&h, "editor.desktop");
+    h.state
+        .desktop
+        .as_mut()
+        .unwrap()
+        .selection
+        .set_only(Some(i));
+    let view = h.state.desktop.as_ref().unwrap();
+    let sources = crate::iconedit::clip_sources(&view.entries, std::slice::from_ref(&src));
+    let here = HashSet::from([src.clone()]);
+    h.state
+        .put_all(&sources, &DropTarget::Desktop((0, 3)), DropOp::Copy, &here);
+    std::fs::copy(&src, desk.join("Copy of editor.desktop")).unwrap();
+    h.state.rescan_desktop();
+    let copy = icon(&h, "Copy of editor.desktop");
+    assert_eq!(
+        h.state.desktop.as_ref().unwrap().selection.set,
+        BTreeSet::from([copy]),
+        "the launcher's copy is selected in place of its source"
+    );
+}
+
+#[test]
 fn a_cut_file_leaves_the_clipboard_once_its_move_has_ended_and_only_if_it_moved() {
     use crate::clipboard::{FileClip, file_offers};
     use crate::dragview::{DragSource, DropOp, DropTarget};
