@@ -1015,6 +1015,41 @@ fn new_icon_sizes_read_every_item_again() {
 }
 
 #[test]
+fn the_first_app_index_reads_every_item_again_and_a_later_one_does_not() {
+    let index = |id: &str| -> Arc<[reprisefs::apps::AppEntry]> {
+        Arc::new([reprisefs::apps::AppEntry {
+            plain_name: None,
+            name: id.into(),
+            exec_line: id.into(),
+            terminal: false,
+            id: format!("{id}.desktop").parse().unwrap(),
+            icon: None,
+            startup_wm_class: None,
+            categories: Vec::new(),
+            mime_types: Vec::new(),
+            shown: true,
+            path: None,
+            actions: Vec::new(),
+        }])
+    };
+    let reads = drive(async |h| {
+        register(&h.wakes, "/answering").await;
+        let added = next_event(&h.events, CEILING).await;
+        assert!(
+            matches!(added, Some(TrayEvent::Added(_))),
+            "the item is added"
+        );
+        let apps = TrayCommand::Apps(index("mailer"));
+        h.wakes.send(Wake::Command(apps)).await.unwrap();
+        let first = reads_after(h, 2).await;
+        let apps = TrayCommand::Apps(index("viewer"));
+        h.wakes.send(Wake::Command(apps)).await.unwrap();
+        (first, reads_after(h, first).await)
+    });
+    assert_eq!(reads, (2, 2), "one more Title read, for the first index");
+}
+
+#[test]
 fn every_change_signal_reads_the_item_again() {
     let reads = drive(async |h| {
         register(&h.wakes, "/answering").await;
