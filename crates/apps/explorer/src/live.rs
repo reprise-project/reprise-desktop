@@ -276,6 +276,7 @@ impl Explorer {
         let mut dirty = repinned
             | landed
             | self.land_specials()
+            | self.land_globs(ctx)
             | tipped
             | self.take_fills(ctx)
             | self.take_link_status(ctx)

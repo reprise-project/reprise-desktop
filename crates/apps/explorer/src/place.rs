@@ -42,36 +42,100 @@ fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-static USER_DIRS: std::sync::OnceLock<reprisefs::places::UserDirs> = std::sync::OnceLock::new();
-/// Woken when a [`user_dirs`] read that missed its wait lands, once a window set it.
-static USER_DIRS_WAKE: std::sync::OnceLock<repriseapp::Waker> = std::sync::OnceLock::new();
+/// Woken when a [`HomeRead`] that missed its wait lands, once a window set it.
+static HOME_WAKE: std::sync::OnceLock<repriseapp::Waker> = std::sync::OnceLock::new();
 
-/// `user-dirs.dirs`, read once per process on a listing thread, as it lies under home: the first
-/// ask waits [`repriseapp::listjob::WAIT`], and every folder is at its fallback until the read lands.
-pub(crate) fn user_dirs() -> &'static reprisefs::places::UserDirs {
-    use reprisefs::places::UserDirs;
-    static FALLBACK: std::sync::LazyLock<UserDirs> = std::sync::LazyLock::new(UserDirs::default);
-    static ASKED: std::sync::Once = std::sync::Once::new();
-    ASKED.call_once(|| {
-        let job = repriseapp::listjob::Job::spawn(None, || {
-            drop(USER_DIRS.set(UserDirs::read()));
-            if let Some(wake) = USER_DIRS_WAKE.get() {
-                wake.wake();
-            }
-        });
-        job.wait(repriseapp::listjob::WAIT);
-    });
-    USER_DIRS.get().unwrap_or(&FALLBACK)
+/// Files under home read once per process on a listing thread: the first ask waits
+/// [`repriseapp::listjob::WAIT`], and each ask gets None until the read lands.
+struct HomeRead<T> {
+    value: std::sync::OnceLock<T>,
+    asked: std::sync::Once,
 }
 
-/// Has a [`user_dirs`] read that lands after this call wake the loop through `wake`.
-pub(crate) fn wake_on_user_dirs(wake: &repriseapp::Waker) {
-    let _ = USER_DIRS_WAKE.set(wake.clone());
+impl<T: Send + Sync + 'static> HomeRead<T> {
+    const fn new() -> HomeRead<T> {
+        HomeRead {
+            value: std::sync::OnceLock::new(),
+            asked: std::sync::Once::new(),
+        }
+    }
+
+    fn get(&'static self, read: fn() -> T) -> Option<&'static T> {
+        self.asked.call_once(|| {
+            let job = repriseapp::listjob::Job::spawn(None, move || {
+                match std::panic::catch_unwind(read) {
+                    Ok(value) => drop(self.value.set(value)),
+                    Err(_) => {
+                        log::warn!("explorer: a read under home panicked; its fallback stays")
+                    }
+                }
+                if let Some(wake) = HOME_WAKE.get() {
+                    wake.wake();
+                }
+            });
+            job.wait(repriseapp::listjob::WAIT);
+        });
+        self.value.get()
+    }
+
+    fn landed(&self) -> bool {
+        self.value.get().is_some()
+    }
+}
+
+/// `user-dirs.dirs` with the [`crate::pane::pictures_roots`] it names, resolved.
+static USER_DIRS: HomeRead<(reprisefs::places::UserDirs, Vec<PathBuf>)> = HomeRead::new();
+
+fn read_user_dirs() -> (reprisefs::places::UserDirs, Vec<PathBuf>) {
+    let dirs = reprisefs::places::UserDirs::read();
+    let roots =
+        crate::pane::pictures_roots(&dirs.special_folders(), |p| std::fs::canonicalize(p).ok());
+    (dirs, roots)
+}
+
+static FALLBACK_DIRS: std::sync::LazyLock<reprisefs::places::UserDirs> =
+    std::sync::LazyLock::new(reprisefs::places::UserDirs::default);
+
+/// `user-dirs.dirs` ([`HomeRead`]); every folder is at its fallback until the read lands.
+pub(crate) fn user_dirs() -> &'static reprisefs::places::UserDirs {
+    USER_DIRS
+        .get(read_user_dirs)
+        .map_or(&FALLBACK_DIRS, |(d, _)| d)
+}
+
+/// The Pictures folder as listed and as resolved ([`crate::pane::pictures_roots`]), read with
+/// [`user_dirs`]; until that read lands, the fallback's, unresolved.
+pub(crate) fn pictures_roots() -> Vec<PathBuf> {
+    match USER_DIRS.get(read_user_dirs) {
+        Some((_, roots)) => roots.clone(),
+        None => crate::pane::pictures_roots(&FALLBACK_DIRS.special_folders(), |_| None),
+    }
+}
+
+/// Has a [`HomeRead`] that lands after this call wake the loop through `wake`.
+pub(crate) fn wake_on_home_reads(wake: &repriseapp::Waker) {
+    let _ = HOME_WAKE.set(wake.clone());
 }
 
 /// Whether [`user_dirs`] holds the read rather than the fallback.
 pub(crate) fn user_dirs_landed() -> bool {
-    USER_DIRS.get().is_some()
+    USER_DIRS.landed()
+}
+
+static GLOBS: HomeRead<std::sync::Arc<reprisefs::apps::MimeDb>> = HomeRead::new();
+
+/// The shared-mime-info globs ([`HomeRead`]); until the read lands, those outside home.
+pub(crate) fn globs() -> std::sync::Arc<reprisefs::apps::MimeDb> {
+    use reprisefs::apps::MimeDb;
+    static OUTSIDE: std::sync::LazyLock<std::sync::Arc<MimeDb>> =
+        std::sync::LazyLock::new(|| std::sync::Arc::new(reprisefs::apps::system_mime_globs()));
+    let read = GLOBS.get(|| std::sync::Arc::new(reprisefs::apps::mime_globs()));
+    read.cloned().unwrap_or_else(|| OUTSIDE.clone())
+}
+
+/// Whether [`globs`] holds the read rather than the fallback.
+pub(crate) fn globs_landed() -> bool {
+    GLOBS.landed()
 }
 
 /// The Templates folder's files, read on a worker of their own so a folder's listing never waits
