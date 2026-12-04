@@ -3607,9 +3607,8 @@ fn home_read_ends(theme: &IconTheme) -> bool {
     read.found()
 }
 
-/// A home that does not answer in time is left out, and later loads while its read hangs wait for
-/// nothing, the latest replacing the one before; once the read ends, a reload takes the whole
-/// theme it found.
+/// A home that does not answer in time is left out, and later loads of the theme while its read
+/// hangs wait for nothing and share that read; once it ends, each reload takes the whole theme.
 #[test]
 fn a_home_root_past_the_wait_is_left_out_until_its_read_lands() {
     let (system, home) = system_and_home();
@@ -3633,18 +3632,34 @@ fn a_home_root_past_the_wait_is_left_out_until_its_read_lands() {
     let third = IconTheme::load_at("t", &roots, &reads, long, named_home);
     assert!(start.elapsed() < long / 2, "a stuck read is not waited on");
     assert!(third.lookup("mine", 16, 1).is_none());
-    assert!(
-        !home_read_ends(&second),
-        "the replaced read ends with nothing"
-    );
     drop(go);
-    for theme in [&first, &third] {
+    for theme in [&first, &second, &third] {
         assert!(home_read_ends(theme), "the read finds the theme");
         let whole = theme.reload();
         assert!(whole.lookup("mine", 16, 1).is_some(), "home's icons land");
         assert!(whole.lookup("sys", 16, 1).is_some());
         assert!(whole.home_read().is_none());
     }
+    fs::remove_dir_all(&system).unwrap();
+    fs::remove_dir_all(home.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn stuck_loads_of_other_themes_or_roots_each_keep_their_read() {
+    let (system, home) = system_and_home();
+    let reads = Worker::new("test");
+    let roots = [home.clone(), system.clone()];
+    let go = hold(&reads);
+    let short = Duration::from_millis(50);
+    let first = IconTheme::load_at("t", &roots, &reads, short, named_home);
+    let roots_only_home =
+        IconTheme::load_at("t", std::slice::from_ref(&home), &reads, short, named_home);
+    let other_theme = IconTheme::load_at("u", &roots, &reads, short, named_home);
+    drop(go);
+    for t in [&first, &roots_only_home, &other_theme] {
+        assert!(home_read_ends(t), "each read finds its theme");
+    }
+    assert!(roots_only_home.reload().lookup("mine", 16, 1).is_some());
     fs::remove_dir_all(&system).unwrap();
     fs::remove_dir_all(home.parent().unwrap()).unwrap();
 }

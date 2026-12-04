@@ -28,7 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 /// Env var carrying the icon theme name from the compositor; clients without it load `hicolor`.
@@ -42,6 +42,11 @@ const EXTENSION_FLAGS: [u16; 3] = [themecache::PNG, themecache::SVG, themecache:
 
 /// Reads the roots under home, which may sit on a network mount that stopped answering.
 static HOME_READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("icon theme"));
+
+/// The read of home that went on past its wait, per theme name and roots: while the worker is
+/// stuck, every load of that theme shares it, so each takes the whole theme once it lands.
+static HOME_PENDING: LazyLock<Mutex<HashMap<String, Weak<HomeRead>>>> =
+    LazyLock::new(Mutex::default);
 
 pub struct IconTheme {
     /// Theme names in lookup order: configured, its inherits, `hicolor`, then breeze and
@@ -314,6 +319,12 @@ impl IconTheme {
         if away.len() == roots.len() {
             return IconTheme::read(name, roots);
         }
+        let key = format!("{name} {roots:?}");
+        let out = lock(&HOME_PENDING).get(&key).and_then(Weak::upgrade);
+        let out = out.filter(|r| reads.stuck() && !lock(&r.landed).ended);
+        if let Some(read) = out {
+            return IconTheme::read_without_home(name, roots, &away, read);
+        }
         let read = Arc::new(HomeRead::default());
         let ends = Ends(read.clone());
         let (theme, all) = (name.to_string(), roots.to_vec());
@@ -323,14 +334,30 @@ impl IconTheme {
             drop(landed);
             drop(ends);
         };
-        if let Some(whole) = reads.ask_or_leave(wait, move || IconTheme::read(&theme, &all), late) {
+        if let Some(whole) =
+            reads.ask_or_leave(&key, wait, move || IconTheme::read(&theme, &all), late)
+        {
             return whole;
         }
         // A read that ended already panicked or never ran, which the worker logged.
         if !lock(&read.landed).ended {
             log::warn!("icon theme {name}: home does not answer; its icons are left out");
         }
-        let mut theme = IconTheme::read(name, &away);
+        let mut pending = lock(&HOME_PENDING);
+        pending.retain(|_, r| r.strong_count() > 0);
+        pending.insert(key, Arc::downgrade(&read));
+        drop(pending);
+        IconTheme::read_without_home(name, roots, &away, read)
+    }
+
+    /// `name` read from the roots `away` from home, taking the whole theme from `read`.
+    fn read_without_home(
+        name: &str,
+        roots: &[PathBuf],
+        away: &[PathBuf],
+        read: Arc<HomeRead>,
+    ) -> IconTheme {
+        let mut theme = IconTheme::read(name, away);
         theme.without_home = Some(WithoutHome {
             roots: roots.to_vec(),
             read,
@@ -449,8 +476,11 @@ impl IconTheme {
     /// that read found, else reads every root again.
     pub fn reload(&self) -> IconTheme {
         match &self.without_home {
-            Some(w) => (lock(&w.read.landed).theme.take())
-                .unwrap_or_else(|| IconTheme::load(&self.chain[0], &w.roots)),
+            Some(w) => {
+                // Taken first: a load locks the read again when it shares it.
+                let landed = lock(&w.read.landed).theme.take();
+                landed.unwrap_or_else(|| IconTheme::load(&self.chain[0], &w.roots))
+            }
             None => IconTheme::load(&self.chain[0], &self.roots),
         }
     }

@@ -2,9 +2,10 @@
 //! A [`Worker`] runs them one at a time, in order, on a thread of its own, so a dead mount holds
 //! that thread and never the caller's loop. The caller waits a deadline for an answer and goes on
 //! with the last good value; while a job it gave up on has not finished, later asks return at once
-//! and queue nothing but the latest [`Worker::ask_or_leave`], so a dead mount costs one thread, one
-//! wait and one job behind it.
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+//! and queue nothing but the latest [`Worker::ask_or_leave`] per key, so a dead mount costs one
+//! thread, one wait and one job per key behind it.
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -27,8 +28,8 @@ struct State {
     done: AtomicU64,
     /// The number of the last job a wait gave up on; the worker is stuck until `done` passes it.
     given_up: AtomicU64,
-    /// The one [`Worker::ask_or_leave`] job left behind a stuck job.
-    next: Mutex<Option<Job>>,
+    /// The [`Worker::ask_or_leave`] jobs left behind a stuck job, one per key.
+    next: Mutex<BTreeMap<String, Job>>,
     wake: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
@@ -111,10 +112,11 @@ impl Worker {
 
     /// `job`'s answer if it comes within `wait`; past it None, and the worker hands the answer to
     /// `late` when the job ends. A job that panics answers neither. While the worker is
-    /// [`Worker::stuck`] nothing waits, and the job takes the one place behind the stuck one: a
-    /// later ask_or_leave replaces it, dropping it and its `late` unrun.
+    /// [`Worker::stuck`] nothing waits, and the job takes `key`'s place behind the stuck one: a
+    /// later ask_or_leave with that key replaces it, dropping it and its `late` unrun.
     pub fn ask_or_leave<T: Send + 'static>(
         &self,
+        key: &str,
         wait: Duration,
         job: impl FnOnce() -> T + Send + 'static,
         late: impl FnOnce(T) + Send + 'static,
@@ -123,7 +125,7 @@ impl Worker {
         const ANSWERED: u8 = 1;
         const GAVE_UP: u8 = 2;
         if self.stuck() {
-            self.leave_behind(Box::new(move || late(job())));
+            self.leave_behind(key, Box::new(move || late(job())));
             return None;
         }
         let take = |turn: &AtomicU8, to: u8| {
@@ -147,23 +149,35 @@ impl Worker {
         }
     }
 
-    /// Puts `job` in the place behind the stuck job, dropping the one there.
-    fn leave_behind(&self, job: Job) {
-        let replaced = lock(&self.state.next).replace(job);
-        if replaced.is_some() {
-            // The job that takes the place is queued already.
+    /// Puts `job` in `key`'s place behind the stuck job, dropping the one there.
+    fn leave_behind(&self, key: &str, job: Job) {
+        let mut next = lock(&self.state.next);
+        let queued = !next.is_empty();
+        let replaced = next.insert(key.to_string(), job);
+        drop(next);
+        drop(replaced);
+        if queued {
+            // The job that takes every place is queued already.
             return;
         }
         let state = self.state.clone();
+        let ran = Arc::new(AtomicBool::new(false));
+        let taker_ran = ran.clone();
         let taker = self.send(move || {
-            let next = lock(&state.next).take();
-            if let Some(next) = next {
-                next();
+            taker_ran.store(true, Ordering::Release);
+            let next = std::mem::take(&mut *lock(&state.next));
+            for job in next.into_values() {
+                // One job's panic must not drop the other keys' jobs unrun.
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
+                    log::warn!("a job left behind a stuck one panicked; its answer is dropped");
+                }
             }
         });
-        if let Err(TryRecvError::Disconnected) = taker.try_take() {
+        if let Err(TryRecvError::Disconnected) = taker.try_take()
+            && !ran.load(Ordering::Acquire)
+        {
             // No thread runs it.
-            let dropped = lock(&self.state.next).take();
+            let dropped = std::mem::take(&mut *lock(&self.state.next));
             drop(dropped);
         }
     }
@@ -286,11 +300,12 @@ mod tests {
         let (landed, late) = channel::<u32>();
         let l = landed.clone();
         assert_eq!(
-            w.ask_or_leave(LONG, || 1, move |n| l.send(n).unwrap()),
+            w.ask_or_leave("a", LONG, || 1, move |n| l.send(n).unwrap()),
             Some(1)
         );
         let (go, gate) = channel::<()>();
         let held = w.ask_or_leave(
+            "a",
             Duration::from_millis(20),
             move || {
                 gate.recv().ok();
@@ -301,7 +316,7 @@ mod tests {
         assert_eq!(held, None);
         assert!(w.stuck());
         let start = std::time::Instant::now();
-        assert_eq!(w.ask_or_leave(LONG, || 3, |_| {}), None);
+        assert_eq!(w.ask_or_leave("a", LONG, || 3, |_| {}), None);
         assert!(
             start.elapsed() < LONG / 2,
             "a stuck worker is not waited on"
@@ -319,7 +334,12 @@ mod tests {
     fn while_stuck_only_the_latest_ask_or_leave_waits_behind() {
         let w = Worker::new("test");
         let (go, gate) = channel::<()>();
-        let held = w.ask_or_leave(Duration::from_millis(20), move || gate.recv().ok(), |_| {});
+        let held = w.ask_or_leave(
+            "a",
+            Duration::from_millis(20),
+            move || gate.recv().ok(),
+            |_| {},
+        );
         assert_eq!(held, None);
         assert!(w.stuck());
         let (first_late, first) = channel::<u32>();
@@ -334,8 +354,8 @@ mod tests {
             }
         };
         let late = |tx: Sender<u32>| move |n| tx.send(n).unwrap();
-        assert_eq!(w.ask_or_leave(LONG, job(1), late(first_late)), None);
-        assert_eq!(w.ask_or_leave(LONG, job(2), late(second_late)), None);
+        assert_eq!(w.ask_or_leave("a", LONG, job(1), late(first_late)), None);
+        assert_eq!(w.ask_or_leave("a", LONG, job(2), late(second_late)), None);
         assert_eq!(
             first.recv_timeout(LONG),
             Err(RecvTimeoutError::Disconnected),
@@ -344,6 +364,57 @@ mod tests {
         go.send(()).unwrap();
         assert_eq!(second.recv_timeout(LONG), Ok(2), "the latest one runs");
         assert_eq!(ran.load(Ordering::Acquire), 1);
+    }
+
+    #[test]
+    fn while_stuck_an_ask_or_leave_under_another_key_does_not_replace_one() {
+        let w = Worker::new("test");
+        let (go, gate) = channel::<()>();
+        let held = w.ask_or_leave(
+            "a",
+            Duration::from_millis(20),
+            move || gate.recv().ok(),
+            |_| {},
+        );
+        assert_eq!(held, None);
+        assert!(w.stuck());
+        let (landed, late) = channel::<u32>();
+        let to = |n: u32| {
+            let landed = landed.clone();
+            move |_: ()| landed.send(n).unwrap()
+        };
+        assert_eq!(w.ask_or_leave("theme", LONG, || (), to(1)), None);
+        assert_eq!(w.ask_or_leave("prompt", LONG, || (), to(2)), None);
+        go.send(()).unwrap();
+        let mut got = [late.recv_timeout(LONG), late.recv_timeout(LONG)].map(Result::ok);
+        got.sort();
+        assert_eq!(got, [Some(1), Some(2)], "both keys' jobs run");
+    }
+
+    #[test]
+    fn a_left_behind_job_that_panics_leaves_the_other_keys_jobs_running() {
+        let w = Worker::new("test");
+        let (go, gate) = channel::<()>();
+        let held = w.ask_or_leave(
+            "a",
+            Duration::from_millis(20),
+            move || gate.recv().ok(),
+            |_| {},
+        );
+        assert_eq!(held, None);
+        let panics = || -> u32 { panic!("a left-behind job that panics") };
+        assert_eq!(w.ask_or_leave("a", LONG, panics, |_| {}), None);
+        let (landed, late) = channel::<u32>();
+        assert_eq!(
+            w.ask_or_leave("b", LONG, || 2, move |n| landed.send(n).unwrap()),
+            None
+        );
+        go.send(()).unwrap();
+        assert_eq!(
+            late.recv_timeout(LONG),
+            Ok(2),
+            "the job after the panic runs"
+        );
     }
 
     #[test]

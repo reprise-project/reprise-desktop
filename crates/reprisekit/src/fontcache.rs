@@ -60,6 +60,7 @@ fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
     let (cache, env, read, landed) = (home.cache.clone(), env_key(), home.read, late.clone());
     let job_cache = cache.clone();
     let found = home.reads.ask_or_leave(
+        "fonts",
         home.wait,
         move || read(job_cache.as_deref(), env),
         move |found| {
