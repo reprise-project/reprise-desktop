@@ -182,6 +182,11 @@ impl Worker {
         }
     }
 
+    /// Whether every job sent, and every job left behind a stuck one, has finished.
+    pub fn idle(&self) -> bool {
+        self.state.done.load(Ordering::Acquire) >= self.state.sent.load(Ordering::Acquire)
+    }
+
     /// Whether a job an [`Answer::wait`] gave up on has not finished.
     pub fn stuck(&self) -> bool {
         self.state.done.load(Ordering::Acquire) < self.state.given_up.load(Ordering::Acquire)
@@ -494,5 +499,33 @@ mod tests {
         assert_eq!(*seen.lock().unwrap(), [1, 2, 3]);
         assert!(!w.stuck());
         assert!(wakes.recv_timeout(LONG).is_ok(), "each job wakes the loop");
+    }
+
+    #[test]
+    fn a_worker_is_idle_once_the_jobs_left_behind_a_stuck_one_ran() {
+        let w = Worker::new("test");
+        assert!(w.idle());
+        let (go, gate) = channel::<()>();
+        let held = w.send(move || {
+            let _ = gate.recv();
+        });
+        assert_eq!(held.wait(Duration::ZERO), None);
+        let (ran, done) = channel::<()>();
+        w.ask_or_leave(
+            "k",
+            LONG,
+            || (),
+            move |()| {
+                let _ = ran.send(());
+            },
+        );
+        assert!(!w.idle());
+        go.send(()).unwrap();
+        done.recv_timeout(LONG).unwrap();
+        let until = std::time::Instant::now() + LONG;
+        while !w.idle() {
+            assert!(std::time::Instant::now() < until, "never idle");
+            std::thread::yield_now();
+        }
     }
 }
