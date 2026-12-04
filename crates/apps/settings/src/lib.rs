@@ -237,9 +237,10 @@ fn app_names(s: &model::Settings) -> HashMap<String, String> {
         .collect()
 }
 
-/// `config.toml`'s text, and the error message when it is unreadable or does not parse; a missing file is the defaults.
-fn read_config(path: &Path) -> (String, Option<String>) {
-    let text = match config_text(path) {
+/// `config.toml`'s text as read from `path`, and the error message when it is unreadable or does
+/// not parse; a missing file is the defaults.
+fn read_config(path: &Path, text: std::io::Result<String>) -> (String, Option<String>) {
+    let text = match text {
         Ok(t) => t,
         Err(e) => {
             log::warn!("read {}: {e}", path.display());
@@ -464,6 +465,8 @@ struct SettingsApp {
     color_dlg: Option<(repriseapp::colordlg::ColorDialog, usize, &'static str)>,
     /// The Color dialog's custom colours.
     custom_colors: [reprisekit::theme::Color; reprisekit::controls::colordlg::CUSTOM],
+    /// The state file had not answered at start: what the sheet changed in it since.
+    state_unread: Option<homeread::StateEdits>,
     shortcut_target: Option<model::Row>,
     app_names: HashMap<String, String>,
     /// Where desktop entries are looked up ([`linkhost::dirs`]).
@@ -476,6 +479,9 @@ struct SettingsApp {
     home: Option<reprisexdg::worker::Worker>,
     /// The loop's waker for [`SettingsApp::home`]'s jobs, once the loop runs.
     home_wake: Arc<std::sync::OnceLock<Waker>>,
+    /// config.toml did not answer at the start and has not been read since: the sheet shows the
+    /// defaults.
+    config_unread: bool,
     /// Reads on `home` that missed their wait, for the wake they land on.
     late: homeread::LateReads,
     /// The Default Programs page's read while it has not answered.
@@ -687,7 +693,9 @@ impl SettingsApp {
         let system = pages::system_layout(std::env::var("XKB_DEFAULT_LAYOUT").ok().as_deref());
         let mut app = SettingsApp::open(repriseconf::config_path(), system);
         let state = winstate::path();
-        app.saved_page = winstate::page(&state);
+        let compositor = repriseconf::state_path();
+        let (saved, slide_now) = app.read_state(state.clone(), compositor.clone());
+        app.saved_page = saved.page;
         match (page, app.saved_page) {
             (Some((p, focus)), _) => _ = app.open_page(p, focus.as_deref()),
             (None, Some(p)) => _ = app.open_page(p, None),
@@ -699,15 +707,24 @@ impl SettingsApp {
         app.requests = requests;
         app.text_size = repriseconf::current().accessibility.text_size;
         app.units = Theme::default().with_form_text(app.text_size).text;
-        app.kept = winstate::kept(&state);
+        app.kept = saved.kept;
         app.window = app.initial_size();
-        app.last_slideshow = winstate::slideshow(&state);
-        app.custom_colors = winstate::custom_colors(&state);
+        app.last_slideshow = saved.slideshow;
+        app.custom_colors = saved.custom_colors;
         app.state_path = Some(state);
-        let compositor = repriseconf::state_path();
-        app.slide_now = repriseconf::slideshow_picture(&compositor);
+        app.slide_now = slide_now;
         app.compositor_state = Some(compositor);
         app
+    }
+
+    /// The display profiles and variable refresh config.toml keeps, as last read.
+    fn saved_display_from_config(&mut self) {
+        let text = &self.config_text;
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        (self.display.model).set_profiles_saved(outputwrite::read_profiles(text, home.as_deref()));
+        self.display
+            .model
+            .set_vrr_saved(outputwrite::read_vrr(text));
     }
 
     /// The area the pages fill at the sheet's size now.
@@ -857,18 +874,54 @@ impl SettingsApp {
 
     /// The app on the config at `path`; `system_layout` is what an empty `[keyboard] layout` gives.
     fn open(path: PathBuf, system_layout: String) -> SettingsApp {
-        let (text, open_error) = read_config(&path);
+        let home_wake = Arc::default();
+        SettingsApp::open_on(homeread::worker(&home_wake), home_wake, path, system_layout)
+    }
+
+    /// [`SettingsApp::open`] reading the files under home on `home`, which wakes the loop
+    /// through `home_wake`. config.toml and the theme folders are read within
+    /// [`homeread::HOME_WAIT`]; past it the sheet opens on the defaults and no themes, and takes
+    /// them in on the wake their read lands on.
+    fn open_on(
+        home: reprisexdg::worker::Worker,
+        home_wake: Arc<std::sync::OnceLock<Waker>>,
+        path: PathBuf,
+        system_layout: String,
+    ) -> SettingsApp {
+        let late = homeread::LateReads::default();
+        let config = {
+            let path = path.clone();
+            homeread::ask(&home, "config", &late.config, move || {
+                (0, config_text(&path))
+            })
+        };
+        let config_unread = config.is_none();
+        let (text, open_error) = match config {
+            Some((_, text)) => read_config(&path, text),
+            None => {
+                log::warn!(
+                    "{} does not answer; the sheet shows the defaults until it does",
+                    path.display()
+                );
+                (String::new(), None)
+            }
+        };
+        let themes = homeread::ask(&home, "themes", &late.themes, homeread::Themes::read)
+            .unwrap_or_else(|| {
+                log::warn!("the theme folders do not answer; their themes show once they do");
+                homeread::Themes::default()
+            });
         let loaded = model::load(&text);
         let in_file = model::keys_in(&text);
         let xkb = reprisefs::xkb::load("");
         let mut sheet = registry::sheet(
             &loaded,
             &registry::Sources {
-                icon_themes: &icon_themes(),
-                gtk_themes: &gtk_themes(),
-                qt_tools: qt_tools(),
-                cursor_themes: &cursors::themes(),
-                sound_themes: &repriseaudio::sounds::themes(&repriseaudio::sounds::sound_dirs()),
+                icon_themes: &themes.icons,
+                gtk_themes: &themes.gtk,
+                qt_tools: themes.qt_tools,
+                cursor_themes: &themes.cursors,
+                sound_themes: &themes.sounds,
                 layouts: &xkb,
                 system_layout: &system_layout,
                 heads: &[],
@@ -912,14 +965,16 @@ impl SettingsApp {
             color_dlg: None,
             custom_colors: [reprisekit::theme::Color::rgb(0xFF, 0xFF, 0xFF);
                 reprisekit::controls::colordlg::CUSTOM],
+            state_unread: None,
             shortcut_target: None,
             app_names: HashMap::new(),
             app_dirs: linkhost::dirs(),
             links: Vec::new(),
             defaults: None,
-            home: None,
-            home_wake: Arc::default(),
-            late: homeread::LateReads::default(),
+            home: Some(home),
+            home_wake,
+            late,
+            config_unread,
             defaults_read: None,
             defaults_panicked: false,
             defaults_writes: Vec::new(),
@@ -1056,13 +1111,7 @@ impl SettingsApp {
             pending_focus: None,
             nav: navhost::NavHost::default(),
         };
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-        app.display
-            .model
-            .set_profiles_saved(outputwrite::read_profiles(&text, home.as_deref()));
-        app.display
-            .model
-            .set_vrr_saved(outputwrite::read_vrr(&text));
+        app.saved_display_from_config();
         pages::show_proxy(&mut app.sheet.pages[Page::Network.index()], &app.proxy.want);
         app.rescan();
         app.app_names = app_names(&app.want);
@@ -1379,9 +1428,6 @@ impl App for SettingsApp {
             let w = waker.clone();
             let moved = self.slide_moved.clone();
             configwatch::spawn("reprise-settings-state", path, moved, move || w.wake());
-            // A pick written since `open` read the file; the `want_preview` below shows it once
-            // the waker and folder watch are in place.
-            self.slide_now = repriseconf::slideshow_picture(path);
         }
         let w = waker.clone();
         match configwatch::FolderWatch::spawn(self.slides_touched.clone(), move || w.wake()) {

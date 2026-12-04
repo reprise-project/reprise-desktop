@@ -46,20 +46,53 @@ impl Kept {
     }
 }
 
+/// What the file keeps, read at once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Saved {
+    pub page: Option<repriseconf::pages::Page>,
+    pub kept: Kept,
+    pub slideshow: String,
+    pub custom_colors: [Color; CUSTOM],
+}
+
+impl Default for Saved {
+    /// What a missing file keeps.
+    fn default() -> Saved {
+        Saved::of(None)
+    }
+}
+
+impl Saved {
+    fn of(doc: Option<&DocumentMut>) -> Saved {
+        Saved {
+            page: page_in(doc),
+            kept: kept_in(doc),
+            slideshow: slideshow_in(doc),
+            custom_colors: custom_colors_in(doc),
+        }
+    }
+}
+
+/// What the file at `path` keeps.
+pub fn read_all(path: &Path) -> Saved {
+    Saved::of(read(path).as_ref())
+}
+
 /// The window size the file at `path` keeps; [`DEFAULT`] when there is none.
+#[cfg(test)]
 pub fn kept(path: &Path) -> Kept {
-    let doc = read(path);
+    kept_in(read(path).as_ref())
+}
+
+fn kept_in(doc: Option<&DocumentMut>) -> Kept {
     let size = doc
-        .as_ref()
         .and_then(|doc| {
             let a = doc.get("window")?.as_array()?;
             let side = |i: usize| i32::try_from(a.get(i)?.as_integer()?).ok();
             Some((side(0)?, side(1)?))
         })
         .unwrap_or(DEFAULT);
-    let text_size = doc
-        .as_ref()
-        .and_then(|doc| u32::try_from(doc.get("text_size")?.as_integer()?).ok());
+    let text_size = doc.and_then(|doc| u32::try_from(doc.get("text_size")?.as_integer()?).ok());
     Kept { size, text_size }
 }
 
@@ -79,9 +112,13 @@ pub fn save(path: &Path, size: (i32, i32), text_size: u32) {
 }
 
 /// The page the file at `path` keeps, by its slug; None for none or one no longer known.
+#[cfg(test)]
 pub fn page(path: &Path) -> Option<repriseconf::pages::Page> {
-    let doc = read(path)?;
-    repriseconf::pages::Page::named(doc.get("page")?.as_str()?)
+    page_in(read(path).as_ref())
+}
+
+fn page_in(doc: Option<&DocumentMut>) -> Option<repriseconf::pages::Page> {
+    repriseconf::pages::Page::named(doc?.get("page")?.as_str()?)
 }
 
 pub fn save_page(path: &Path, page: repriseconf::pages::Page) {
@@ -89,9 +126,13 @@ pub fn save_page(path: &Path, page: repriseconf::pages::Page) {
 }
 
 /// The slideshow folder kept at `path`, as the config spells it; empty for none.
+#[cfg(test)]
 pub fn slideshow(path: &Path) -> String {
-    read(path)
-        .and_then(|doc| Some(doc.get("slideshow")?.as_str()?.to_string()))
+    slideshow_in(read(path).as_ref())
+}
+
+fn slideshow_in(doc: Option<&DocumentMut>) -> String {
+    doc.and_then(|doc| Some(doc.get("slideshow")?.as_str()?.to_string()))
         .unwrap_or_default()
 }
 
@@ -105,9 +146,14 @@ fn read(path: &Path) -> Option<DocumentMut> {
 
 /// The custom colours kept at `path` as `custom_colors = ["#rrggbb", ...]`: white where it keeps
 /// none or one does not read.
+#[cfg(test)]
 pub fn custom_colors(path: &Path) -> [Color; CUSTOM] {
+    custom_colors_in(read(path).as_ref())
+}
+
+fn custom_colors_in(doc: Option<&DocumentMut>) -> [Color; CUSTOM] {
     let mut out = [Color::rgb(0xFF, 0xFF, 0xFF); CUSTOM];
-    let kept = read(path).and_then(|d| d.get("custom_colors")?.as_array().cloned());
+    let kept = doc.and_then(|d| d.get("custom_colors")?.as_array().cloned());
     for (slot, v) in out.iter_mut().zip(kept.iter().flatten()) {
         if let Some(c) = v.as_str().and_then(Color::parse) {
             *slot = c;
@@ -122,9 +168,19 @@ pub fn save_custom_colors(path: &Path, colors: &[Color; CUSTOM]) {
 }
 
 /// Write `key` into the file at `path`, keeping whatever else it holds; a failure is logged, not
-/// fatal.
+/// fatal. A file that is there but does not read is left as it is.
 fn set(path: &Path, key: &str, item: toml_edit::Item) {
-    let mut doc = read(path).unwrap_or_default();
+    let mut doc = match std::fs::read_to_string(path) {
+        Ok(text) => text.parse().unwrap_or_default(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => DocumentMut::new(),
+        Err(e) => {
+            log::warn!(
+                "settings state: {} not written, it does not read: {e}",
+                path.display()
+            );
+            return;
+        }
+    };
     doc[key] = item;
     if let Err(e) = repriseconf::write_atomic(path, &doc.to_string()) {
         log::warn!("settings state: could not write {}: {e}", path.display());
@@ -233,6 +289,29 @@ mod tests {
             (1000, 900),
             "no text size kept: as it is"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_state_file_that_does_not_read_is_left_as_it_is() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("reprise-winstate-eacces-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.toml");
+        std::fs::write(&path, "page = \"display\"\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads any file, so there is nothing to check.
+        let unreadable = std::fs::read(&path).is_err();
+        save_slideshow(&path, "/tmp/pictures");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        if unreadable {
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                "page = \"display\"\n"
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

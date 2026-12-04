@@ -4,9 +4,10 @@
 use crate::SettingsApp;
 use repriseapp::colordlg::ColorDialog;
 use repriseapp::{Ctx, Event, Reply};
-use reprisekit::controls::colordlg::Outcome;
+use reprisekit::controls::colordlg::{CUSTOM, Outcome};
 use reprisekit::controls::form::{self, Control};
 use reprisekit::controls::propsheet;
+use reprisekit::theme::Color;
 
 impl SettingsApp {
     /// Whether item `id` of page `p` is a colour button.
@@ -25,18 +26,34 @@ impl SettingsApp {
         self.color_dlg = Some((ColorDialog::new(b.color, self.custom_colors), p, id));
     }
 
+    /// Keeps the Color dialog's custom colours `custom`. Before the start's read of the state
+    /// file lands they are not written: the slots edited go onto its palette once it does.
+    pub(crate) fn set_custom_colors(&mut self, custom: [Color; CUSTOM]) {
+        if custom == self.custom_colors {
+            return;
+        }
+        if let Some(edits) = &mut self.state_unread {
+            let slots = edits
+                .colors
+                .iter_mut()
+                .zip(custom.iter().zip(&self.custom_colors));
+            for (edited, (new, old)) in slots {
+                *edited |= new != old;
+            }
+        } else if let Some(path) = &self.state_path {
+            crate::winstate::save_custom_colors(path, &custom);
+        }
+        self.custom_colors = custom;
+    }
+
     pub(crate) fn color_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         let Some((d, p, id)) = &mut self.color_dlg else {
             return Reply::none();
         };
         let (p, id) = (*p, *id);
         let out = d.event(&ev, ctx);
-        if d.dlg.custom != self.custom_colors {
-            self.custom_colors = d.dlg.custom;
-            if let Some(path) = &self.state_path {
-                crate::winstate::save_custom_colors(path, &self.custom_colors);
-            }
-        }
+        let custom = d.dlg.custom;
+        self.set_custom_colors(custom);
         match out {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),
