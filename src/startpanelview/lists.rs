@@ -57,12 +57,6 @@ pub(super) fn frequent_rows(
     (rows, n)
 }
 
-/// The grey line under a pinned row's name in the Blue menu ([`reprisefs::apps::subtitle`]).
-fn subtitle(a: &AppEntry) -> Option<String> {
-    let file = reprisefs::apps::find_file(&a.id)?;
-    reprisefs::apps::subtitle(&reprisefs::apps::read_desktop_file(&file).ok()?)
-}
-
 /// An app's icon for a panel row, its file never read on the loop ([`crate::icon::unread`]).
 pub(super) fn app_icon(
     icons: &mut crate::icontheme::IconCache,
@@ -268,6 +262,7 @@ impl State {
             start_panel,
             launches,
             app_index,
+            app_files,
             icons,
             config,
             recent,
@@ -314,7 +309,9 @@ impl State {
                     icon: app_icon(icons, a, px),
                     jump: has_jump(v.model.shape, a, &jumps.0),
                     new_pin: pin && v.new_pins.contains(&a.id),
-                    detail: (subtitled && pin).then(|| subtitle(a)).flatten(),
+                    detail: (subtitled && pin)
+                        .then(|| app_files.get(&a.id)?.subtitle.clone())
+                        .flatten(),
                 }
             });
         v.model.pinned = rows.by_ref().take(pinned.len()).collect();

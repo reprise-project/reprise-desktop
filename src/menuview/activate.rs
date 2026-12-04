@@ -12,6 +12,11 @@ use super::*;
 /// What the taskbar menu's Task Manager row and the task-manager bind start without a `task_manager` key.
 const TASK_MANAGER: &str = "reprise-taskmgr";
 
+/// Pin and Unpin's file work and the Quick Launch scans after it, run one at a time in the order
+/// asked, so a scan never lands after a newer one.
+pub(super) static QUICK_JOBS: std::sync::LazyLock<reprisexdg::worker::Worker> =
+    std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("quick-launch"));
+
 impl State {
     pub fn menu_activate(&mut self, depth: usize, idx: usize) {
         if self.is_tray_menu(depth) {
@@ -284,12 +289,9 @@ impl State {
         });
     }
 
-    fn quick_reload(&mut self) {
-        let Some(dir) = reprisefs::quicklaunch::dir() else {
-            return;
-        };
+    /// Shows `items`, a file job's scan of the Quick Launch folder, in the buttons' order.
+    fn quick_scanned(&mut self, mut items: Vec<crate::quicklaunch::QuickItem>) {
         let order: Vec<String> = self.quicklaunch.iter().map(|q| q.file.clone()).collect();
-        let mut items = crate::quicklaunch::scan(&dir, &self.config.terminal);
         reprisefs::quicklaunch::apply_order(&mut items, &order, |q| &q.file);
         self.quicklaunch = items;
         self.redraw_taskbars();
@@ -307,17 +309,20 @@ impl State {
         let Some(dir) = reprisefs::quicklaunch::dir() else {
             return;
         };
-        self.spawn_fs_job(move || {
+        let terminal = self.config.terminal.clone();
+        self.spawn_quick_job(move || {
             let files: Vec<Option<String>> = srcs
                 .iter()
                 .map(|src| crate::quicklaunch::add(&dir, src))
                 .collect();
-            Box::new(move |state: &mut State| state.quick_added(&files, slot, anchored))
+            let items = crate::quicklaunch::scan(&dir, &terminal);
+            Box::new(move |state: &mut State| state.quick_added(items, &files, slot, anchored))
         });
     }
 
     fn quick_added(
         &mut self,
+        items: Vec<crate::quicklaunch::QuickItem>,
         files: &[Option<String>],
         slot: Option<usize>,
         anchored: Vec<crate::taskbarview::Anchored>,
@@ -325,7 +330,7 @@ impl State {
         if files.iter().any(Option::is_some) {
             self.anchor_units(anchored);
         }
-        self.quick_reload();
+        self.quick_scanned(items);
         for (n, file) in files.iter().enumerate() {
             let Some(file) = file else {
                 continue;
@@ -347,8 +352,21 @@ impl State {
         if !self.quicklaunch.iter().any(|q| q.file == file) {
             return;
         }
-        crate::quicklaunch::remove(&dir, file);
-        self.quick_reload();
+        let (file, terminal) = (file.to_string(), self.config.terminal.clone());
+        self.spawn_quick_job(move || {
+            crate::quicklaunch::remove(&dir, &file);
+            let items = crate::quicklaunch::scan(&dir, &terminal);
+            Box::new(move |state: &mut State| state.quick_scanned(items))
+        });
+    }
+
+    /// Runs `work` on [`QUICK_JOBS`] and what it returns on the loop; inline without the file
+    /// jobs' channel.
+    fn spawn_quick_job(&mut self, work: impl FnOnce() -> crate::fsjobs::OnLoop + Send + 'static) {
+        let Some(tx) = self.fsjobs.sender() else {
+            return work()(self);
+        };
+        drop(QUICK_JOBS.send(move || drop(tx.send(work()))));
     }
 }
 

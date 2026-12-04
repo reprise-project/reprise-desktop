@@ -59,9 +59,7 @@ impl State {
         };
         let source = match pin {
             Some(_) => None,
-            None => entry
-                .as_ref()
-                .and_then(|e| reprisefs::apps::find_file(&e.id)),
+            None => entry.as_ref().and_then(|e| self.app_file(&e.id)),
         };
         Some(JumpTarget {
             name,
