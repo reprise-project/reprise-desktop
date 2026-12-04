@@ -53,8 +53,10 @@ struct Sound {
     msgs: Option<std::sync::mpsc::Receiver<reprisetray::Msg>>,
     snapshots: Option<pipewire::Watch>,
     snapshot: pipewire::Snapshot,
-    /// What the tray item last showed: icon name, tip and mute.
-    tray_state: Option<(Option<&'static str>, String, bool)>,
+    /// What the tray item last showed: icon name, tip, mute and [`Sound::speaker_missing`].
+    tray_state: Option<(Option<&'static str>, String, bool, bool)>,
+    /// The icon theme has no [`tray::NO_DEVICE_BASE`], so the no-device icon is Reprise's speaker.
+    speaker_missing: bool,
     /// A snapshot has arrived; until then the tray keeps its start state.
     snapped: bool,
     no_device: tray::NoDeviceHold,
@@ -274,7 +276,12 @@ impl Sound {
             }
         };
         let mute = level.is_some_and(|(_, mute)| mute);
-        let next = (tray::icon_name(level), tray::tooltip_text(level), mute);
+        let next = (
+            tray::icon_name(level),
+            tray::tooltip_text(level),
+            mute,
+            self.speaker_missing,
+        );
         // `pw-dump -m` reports every property change, most of which move
         // neither the icon nor the tooltip; re-sending would emit a
         // NewIcon / NewToolTip the tray then redraws for nothing.
@@ -284,7 +291,7 @@ impl Sound {
         if let Some(tray) = &self.tray {
             let icon = match next.0 {
                 Some(name) => reprisetray::Icon::Name(name.to_string()),
-                None => tray::no_device_icon(),
+                None => tray::no_device_icon(self.speaker_missing),
             };
             tray.set_state(tray::shown(icon, next.1.clone(), mute, level.is_some()));
         }
@@ -311,6 +318,7 @@ impl Sound {
         let small = list_icon_px(ctx);
         self.icons = self.app_icons.icons(&self.snapshot.apps, &ctx.icons, small);
         self.speaker = ctx.icons.get(SPEAKER, 32);
+        self.speaker_missing = !ctx.icons.has(tray::NO_DEVICE_BASE);
         if let Some(s) = &mut self.sheet {
             s.set_app_icons(self.icons.clone());
         }
