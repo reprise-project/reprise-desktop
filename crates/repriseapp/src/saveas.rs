@@ -254,20 +254,27 @@ mod tests {
     }
 
     #[test]
-    fn a_panicking_worker_ends_as_a_failure() {
-        let w = Worker::<()>::spawn("test-encode", Waker::noop(), || panic!("the codec broke"))
-            .unwrap();
+    fn a_panicking_worker_wakes_the_loop_and_ends_as_a_failure() {
+        use smithay_client_toolkit::reexports::calloop::{EventLoop, ping::make_ping};
+        let (ping, source) = make_ping().unwrap();
+        let mut events: EventLoop<bool> = EventLoop::try_new().unwrap();
+        let woken = |_: (), _: &mut (), woke: &mut bool| *woke = true;
+        events.handle().insert_source(source, woken).unwrap();
+        let waker = Waker(std::sync::Arc::new(ping));
+        let w = Worker::<()>::spawn("test-encode", waker, || panic!("the codec broke")).unwrap();
+        let mut woke = false;
         let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        let ended = loop {
-            if let Some(e) = w.ended() {
-                break e;
-            }
-            assert!(std::time::Instant::now() < until, "the worker ends");
-            std::thread::yield_now();
-        };
+        while !woke && std::time::Instant::now() < until {
+            events
+                .dispatch(Some(std::time::Duration::from_secs(1)), &mut woke)
+                .unwrap();
+        }
+        assert!(woke, "the worker's end wakes the loop");
         assert_eq!(
-            ended,
-            Err("The picture stopped encoding before it was done.".into())
+            w.ended(),
+            Some(Err(
+                "The picture stopped encoding before it was done.".into()
+            ))
         );
     }
 }
