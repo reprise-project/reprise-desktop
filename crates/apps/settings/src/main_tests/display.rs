@@ -67,6 +67,7 @@ fn rereading_the_display_files_takes_their_layouts_and_profiles() {
     assert!(!app.display.model.layouts_saved);
     let config = "[[outputs]]\nname = \"DP-1\"\nicc_profile = \"/p/a.icc\"\n";
     std::fs::write(&app.path, config).unwrap();
+    app.config_changed();
     std::fs::write(&app.display.layouts, "").unwrap();
     app.reread_display_files();
     assert!(app.display.model.layouts_saved);
@@ -441,6 +442,7 @@ fn the_page_takes_the_primary_from_the_saved_layout_over_config() {
     let mut ctx = test_ctx();
     let config = "[[outputs]]\nname = \"DP-1\"\nprimary = true\n";
     std::fs::write(&app.path, config).unwrap();
+    app.config_changed();
     let mut off = displaypage::test_head("DP-1");
     off.enabled = false;
     off.current = None;
@@ -494,6 +496,7 @@ fn extend_from_a_copy_runs_each_display_in_its_outputs_mode() {
     let mut ctx = test_ctx();
     let config = "[[outputs]]\nname = \"HDMI-A-1\"\nmode = \"1920x1080@75\"\n";
     std::fs::write(&app.path, config).unwrap();
+    app.config_changed();
     app.display.layouts = app.path.with_file_name("displays.toml");
     let copying = |name| {
         let mut h = displaypage::test_head(name);
