@@ -52,6 +52,13 @@ pub struct DisplayHost {
     pub connected: Vec<Head>,
     /// `repriseconf::displays::path()`; a scratch file in tests.
     pub layouts: std::path::PathBuf,
+    /// The saved layouts' text as last read; empty for none.
+    pub layouts_text: String,
+    /// The times the sheet set `model.layouts_saved` itself: a read of the layouts asked before
+    /// the last one is older than what the sheet knows.
+    pub layouts_marks: u64,
+    /// Use My Display Settings waits for the saved layouts' read to land.
+    pub login_due: bool,
     pub flow: Flow,
     /// The button pressed; the flow starts once the event is back in
     /// `App::event`, which has the `Ctx`.
@@ -74,45 +81,80 @@ pub struct DisplayHost {
     pub primary_answer: Option<std::sync::mpsc::Sender<Result<(), String>>>,
 }
 
+/// Whether the saved layouts file at `path` is there, and its text; empty when it does not read.
+fn read_layouts(path: &std::path::Path) -> (bool, String) {
+    match std::fs::read_to_string(path) {
+        Ok(text) => (true, text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (false, String::new()),
+        Err(e) => {
+            log::warn!("{}: {e}", path.display());
+            (true, String::new())
+        }
+    }
+}
+
 impl SettingsApp {
-    /// The primary the session runs with `heads` connected, read from the saved layouts and
-    /// config.
-    fn session_primary(&self, heads: &[Head]) -> Option<String> {
-        let read = |p: &std::path::Path| std::fs::read_to_string(p).unwrap_or_default();
-        let (layouts, config) = (read(&self.display.layouts), read(&self.path));
-        outputwrite::session_primary(heads, &layouts, &config)
+    /// The primary the session runs with `heads` connected, from the saved layouts and config
+    /// as last read.
+    pub(crate) fn session_primary(&self, heads: &[Head]) -> Option<String> {
+        outputwrite::session_primary(heads, &self.display.layouts_text, &self.config_text)
     }
 
-    /// Each of `heads`' home, read from the saved layouts and config.
+    /// Each of `heads`' home, from the saved layouts and config as last read.
     fn display_homes(&self, heads: &[Head]) -> Vec<(String, repriseconf::projection::Home)> {
-        let read = |p: &std::path::Path| std::fs::read_to_string(p).unwrap_or_default();
-        let (layouts, config) = (read(&self.display.layouts), read(&self.path));
-        outputwrite::homes(heads, &layouts, &config)
+        outputwrite::homes(heads, &self.display.layouts_text, &self.config_text)
     }
 
-    /// Take the saved layouts, primary and profiles afresh from displays.toml and config.toml,
-    /// after an Import replaced them.
-    pub(crate) fn reread_display_files(&mut self) {
-        let text = std::fs::read_to_string(&self.path).unwrap_or_default();
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-        (self.display.model).set_profiles_saved(outputwrite::read_profiles(&text, home.as_deref()));
-        self.display
-            .model
-            .set_vrr_saved(outputwrite::read_vrr(&text));
-        self.display.model.layouts_saved = self.display.layouts.exists();
-        let primary = self.session_primary(&self.display.connected);
+    /// Reads the saved layouts on [`SettingsApp::home`]; whether they were taken within the
+    /// wait. A read past it is taken on a wake ([`SettingsApp::layouts_landed`]).
+    pub(crate) fn reread_layouts(&mut self) -> bool {
+        let (path, marks) = (self.display.layouts.clone(), self.display.layouts_marks);
+        let read = move || (marks, read_layouts(&path));
+        let answer = self.ask_home("layouts", |l| &l.layouts, read);
+        answer.is_some_and(|read| self.layouts_read(read))
+    }
+
+    /// Takes in the saved layouts as [`SettingsApp::reread_layouts`] read them, unless the
+    /// sheet set whether they are saved since it asked. Whether it took them.
+    pub(crate) fn layouts_read(&mut self, (marks, (saved, text)): (u64, (bool, String))) -> bool {
+        if marks != self.display.layouts_marks {
+            return false;
+        }
+        self.display.model.layouts_saved = saved;
+        self.display.layouts_text = text;
+        true
+    }
+
+    /// The saved layouts landed past their wait: the primary and homes follow them.
+    pub(crate) fn layouts_landed(&mut self) {
+        let heads = &self.display.connected;
+        let primary = self.session_primary(heads);
         self.display.model.set_primary_saved(primary);
         self.display.model.homes = self.display_homes(&self.display.connected);
         displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
     }
 
+    /// The sheet knows whether layouts are saved: `saved`.
+    pub(crate) fn mark_layouts(&mut self, saved: bool) {
+        self.display.model.layouts_saved = saved;
+        self.display.layouts_marks += 1;
+    }
+
+    /// Take the saved layouts, primary and profiles afresh from displays.toml and config.toml,
+    /// after an Import replaced them.
+    pub(crate) fn reread_display_files(&mut self) {
+        self.saved_display_from_config();
+        self.reread_layouts();
+        self.layouts_landed();
+    }
+
     pub(crate) fn heads_changed(&mut self, heads: Vec<Head>, req: &mut HeadRequests) -> Reply {
+        self.reread_layouts();
         let primary = self.session_primary(&heads);
         self.display.model.set_primary_saved(primary);
         self.display.model.homes = self.display_homes(&heads);
         self.display.connected = heads.clone();
         self.display.model.set_heads(heads);
-        self.display.model.layouts_saved = self.display.layouts.exists();
         displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
         self.fill_wallpapers();
         self.want_preview();
@@ -233,9 +275,9 @@ impl SettingsApp {
             }
             None => log::warn!("{path}: home does not answer; the layouts go once it does"),
         }
-        self.display.model.layouts_saved = false;
-        let heads = &self.display.connected;
-        self.display.model.homes = outputwrite::homes(heads, "", &self.config_text);
+        self.mark_layouts(false);
+        self.display.layouts_text.clear();
+        self.display.model.homes = self.display_homes(&self.display.connected);
         self.display_changed()
     }
 
@@ -355,7 +397,7 @@ impl SettingsApp {
         let quit = std::mem::take(&mut self.display.quit_after_primary);
         let close = match done {
             Ok(()) => {
-                self.display.model.layouts_saved = true;
+                self.mark_layouts(true);
                 displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
                 quit
             }
@@ -402,7 +444,7 @@ impl SettingsApp {
             self.display.quit_after_primary = true;
         }
         if saved && !self.display.model.layouts_saved {
-            self.display.model.layouts_saved = true;
+            self.mark_layouts(true);
             displaypage::refresh(&mut self.sheet, &self.display.model, &self.want);
             r.redraw = true;
         }

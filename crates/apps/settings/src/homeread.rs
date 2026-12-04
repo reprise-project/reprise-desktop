@@ -35,6 +35,9 @@ pub(crate) struct LateReads {
     pub(crate) themes: Late<Themes>,
     /// The picture the compositor's state file says its slideshow shows.
     pub(crate) slide: Late<Option<std::path::PathBuf>>,
+    /// displays.toml: whether it is there and its text, read after `DisplayHost::layouts_marks`
+    /// marks.
+    pub(crate) layouts: Late<(u64, (bool, String))>,
     /// The sheet's state file and the compositor's slideshow picture, read at start.
     pub(crate) state: Late<(winstate::Saved, Option<std::path::PathBuf>)>,
 }
@@ -192,6 +195,15 @@ impl SettingsApp {
         }
         if let Some(themes) = take(&self.late.themes) {
             self.themes_read(&themes);
+            changed = true;
+        }
+        if let Some(read) = take(&self.late.layouts)
+            && self.layouts_read(read)
+        {
+            self.layouts_landed();
+            if std::mem::take(&mut self.display.login_due) {
+                self.login_use_displays();
+            }
             changed = true;
         }
         if let Some(now) = take(&self.late.slide) {

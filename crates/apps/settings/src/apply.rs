@@ -493,15 +493,19 @@ impl SettingsApp {
         let keys_moved = in_file != self.in_file;
         self.in_file = in_file;
         let fresh = model::load(&text);
+        let text_moved = text != self.config_text;
         self.config_text = text;
-        if std::mem::take(&mut self.config_unread) {
+        // The saved primary and homes come from config.toml's outputs as well as displays.toml.
+        let display = std::mem::take(&mut self.config_unread) || text_moved;
+        if display {
             self.saved_display_from_config();
+            self.layouts_landed();
         }
         if fresh == self.loaded {
             if keys_moved {
                 self.sync_restore();
             }
-            return keys_moved;
+            return keys_moved || display;
         }
         let mode = self.want.mode.clone();
         model::rebase(&mut self.want, &self.loaded, &fresh);

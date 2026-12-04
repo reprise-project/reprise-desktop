@@ -390,6 +390,48 @@ fn a_start_on_a_home_that_does_not_answer_shows_the_defaults_until_config_and_th
 }
 
 #[test]
+fn the_saved_layouts_read_at_an_output_change_while_home_is_stuck_land_on_a_wake() {
+    let mut a = app("dead-home-layouts");
+    a.display.layouts = tmp("dead-home-layouts-file").join("displays.toml");
+    std::fs::write(&a.display.layouts, "[[layouts]]\n").expect("write");
+    let go = stop_home(&mut a);
+    let start = Instant::now();
+    let dp = repriseapp::heads::Head {
+        name: "DP-1".into(),
+        enabled: true,
+        ..Default::default()
+    };
+    a.heads_changed(vec![dp], &mut Default::default());
+    assert!(start.elapsed() < HANG / 4, "the loop waited on the layouts");
+    assert!(
+        !a.display.model.layouts_saved,
+        "not known until the read lands"
+    );
+    go.send(()).expect("release");
+    wake_until(&mut a, "the layouts never landed", |a| {
+        a.display.model.layouts_saved
+    });
+    assert_eq!(a.display.layouts_text, "[[layouts]]\n");
+}
+
+#[test]
+fn a_layouts_read_that_lands_after_the_sheet_saved_them_leaves_them_saved() {
+    let mut a = app("dead-home-layouts-mark");
+    a.display.layouts = tmp("dead-home-layouts-mark-file").join("displays.toml");
+    let go = stop_home(&mut a);
+    a.reread_layouts();
+    a.mark_layouts(true);
+    go.send(()).expect("release");
+    let until = Instant::now() + HANG;
+    while a.late.layouts.lock().expect("the slot").is_none() {
+        assert!(Instant::now() < until, "the read never landed");
+        std::thread::yield_now();
+    }
+    a.wake();
+    assert!(a.display.model.layouts_saved, "the older read is dropped");
+}
+
+#[test]
 fn a_custom_colour_edited_before_the_state_file_lands_goes_onto_its_palette() {
     use reprisekit::theme::Color;
     let dir = tmp("dead-home-colours-state");

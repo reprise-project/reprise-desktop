@@ -468,10 +468,11 @@ impl SettingsApp {
 
     /// Use My Display Settings: the login screen is to run each output as the session runs it now.
     pub(crate) fn login_use_displays(&mut self) {
-        let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
-        let (layouts, config) = (read(&self.display.layouts), read(&self.path));
-        let primary =
-            crate::outputwrite::session_primary(&self.display.connected, &layouts, &config);
+        if !self.reread_layouts() {
+            self.display.login_due = true;
+            return;
+        }
+        let primary = self.session_primary(&self.display.connected);
         let outputs = login_outputs(self.display.model.heads(), primary.as_deref());
         if outputs.is_empty() {
             return self.fail(&tr!("loginhost-no-screens-are-listed-so-there"));
