@@ -28,6 +28,9 @@ pub struct SavedLayouts {
     refused: Vec<String>,
     /// Where layouts are saved (displays.toml).
     pub path: std::path::PathBuf,
+    /// The file did not answer when the connected set was last looked up: the lookup runs again
+    /// once the state folder lands, unless a layout was saved meanwhile.
+    pub(crate) owed: bool,
 }
 
 impl Default for SavedLayouts {
@@ -39,6 +42,7 @@ impl Default for SavedLayouts {
             seen: None,
             refused: Vec::new(),
             path: file(),
+            owed: false,
         }
     }
 }
@@ -133,6 +137,7 @@ impl State {
             .get_or_insert_with(|| displays::outputs_fingerprint(&self.config.outputs))
             .clone();
         let text = crate::startread::file_within(self.saved_layouts.path.clone());
+        self.saved_layouts.owed = text.is_none();
         let layouts = Layouts::parse(&text.unwrap_or_default());
         let connectors: Vec<String> = heads.iter().map(|h| h.output.name()).collect();
         let active = (layouts.find(&ids, &seen)).map(|l| by_connector(&connectors, &ids, l));
@@ -172,6 +177,19 @@ impl State {
         self.update_layout();
         crate::autorotate::outputs_changed(self);
         true
+    }
+
+    /// The state folder answered: the connected set's saved layout, skipped while it did not,
+    /// runs now. A display change on trial is left alone: its end saves a layout, which settles
+    /// the owed one.
+    pub fn layouts_landed(&mut self) {
+        if self.outputs_mgmt.trial.on_trial() {
+            return;
+        }
+        if std::mem::take(&mut self.saved_layouts.owed) {
+            self.saved_layouts.set.clear();
+            self.monitors_changed();
+        }
     }
 
     /// Each of `heads`' home for the display switcher (`projection::homes`): its place in the
@@ -243,6 +261,7 @@ impl State {
     }
 
     fn drop_set_layout(&mut self) {
+        self.saved_layouts.owed = false;
         let mut set = ids_of(&crate::backend::heads(self));
         set.sort();
         let now = displays::outputs_fingerprint(&self.config.outputs);
@@ -371,6 +390,7 @@ impl State {
         let now = displays::outputs_fingerprint(&self.config.outputs);
         self.saved_layouts.seen = Some(now.clone());
         self.saved_layouts.active = Some(by_connector(&connectors, &ids, &layout));
+        self.saved_layouts.owed = false;
         self.saved_layouts.set = {
             let mut s = ids;
             s.sort();
@@ -631,6 +651,39 @@ mod tests {
             !saved_under_outputs(&h),
             "no layout under the new [[outputs]]"
         );
+    }
+
+    #[test]
+    fn a_layout_skipped_while_the_state_folder_did_not_answer_runs_once_it_lands() {
+        let (mut h, out) = one_head();
+        h.state.saved_layouts.owed = true;
+        let ids = ids_of(&crate::backend::heads(&h.state));
+        let start = displays::outputs_fingerprint(&[]);
+        let mut layouts = Layouts::parse("");
+        layouts.put(
+            Layout::new(vec![(ids[0].clone(), saved("1280x800@60", 0))]),
+            &start,
+            &start,
+        );
+        std::fs::write(&h.state.saved_layouts.path, layouts.render()).unwrap();
+        h.state.layouts_landed();
+        assert_eq!(
+            h.state.saved_layout_of(&out).map(|m| m.transform),
+            Some(T::Rotate90),
+            "the saved layout is in force"
+        );
+        assert!(!h.state.saved_layouts.owed);
+    }
+
+    #[test]
+    fn a_layouts_file_that_does_not_read_owes_its_replay() {
+        let (mut h, _) = one_head();
+        let dir = crate::harness::scratch().join("displays-folder");
+        std::fs::create_dir_all(&dir).unwrap();
+        h.state.saved_layouts.path = dir;
+        h.state.saved_layouts.set.clear();
+        assert!(!h.state.monitors_changed());
+        assert!(h.state.saved_layouts.owed);
     }
 
     #[test]

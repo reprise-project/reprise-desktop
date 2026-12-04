@@ -253,11 +253,12 @@ fn to_next_minute() -> Duration {
 }
 
 /// The Quick Launch buttons, seeding the folder on a first login; an order file the folder lacks
-/// is written from the seed or the state file's older `legacy` order. Err when the folder or its
+/// is written from the seed or the state file's older `legacy` order, read only then (None when
+/// the state file was not read or holds none, which writes nothing). Err when the folder or its
 /// order file is there and does not read.
 pub fn load_quicklaunch(
     config: &crate::config::Config,
-    legacy: &[String],
+    legacy: impl FnOnce() -> Option<Vec<String>>,
 ) -> std::io::Result<Vec<QuickItem>> {
     use std::io::ErrorKind::NotFound;
     let Some(dir) = reprisefs::quicklaunch::dir() else {
@@ -268,13 +269,16 @@ pub fn load_quicklaunch(
         found => found.map(|_| None)?,
     };
     let stored = crate::quicklaunch::try_read_order(&dir)?;
-    let order = (seeded.or(stored.clone())).unwrap_or_else(|| legacy.to_vec());
+    let order = seeded.or(stored.clone()).or_else(legacy);
     let mut items = match crate::quicklaunch::try_scan(&dir, &config.terminal) {
         Err(e) if e.kind() == NotFound => Vec::new(),
         scanned => scanned?,
     };
+    let unknown = order.is_none();
+    let order = order.unwrap_or_default();
     reprisefs::quicklaunch::apply_order(&mut items, &order, |q| &q.file);
     if stored.is_none()
+        && !unknown
         && let Err(e) = reprisefs::quicklaunch::write_order(&dir, &order)
     {
         log::warn!("quicklaunch: could not write the order: {e}");

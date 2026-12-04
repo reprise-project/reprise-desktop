@@ -18,7 +18,7 @@ pub(crate) use erase::{
     Failures, entries_at, erase_all_at, erase_at, erase_counted, erase_made, unlink_at,
 };
 pub use fileio::{
-    copy_xattrs, create_temp_beside, is_read_only, locked_edit, open_regular,
+    copy_xattrs, create_temp_beside, is_read_only, locked_edit, locked_with, open_regular,
     open_regular_nofollow, read_regular, read_regular_nofollow, real_path, write_atomic,
     write_document, write_document_with, write_private,
 };

@@ -487,6 +487,25 @@ mod tests {
     }
 
     #[test]
+    fn a_state_folder_landing_on_trial_leaves_the_trial_to_its_keep() {
+        let (mut h, a, _, mut c) = two_heads();
+        h.state.save_layout();
+        assert!(saved(&mut h).contains("1920x1080"), "a layout to replay");
+        let t = on_trial(&mut h, &mut c, &a);
+        h.state.saved_layouts.owed = true;
+        h.state.layouts_landed();
+        assert_eq!(width(&a), 1280, "the trial stays applied");
+        t.object.keep();
+        h.roundtrip(&mut c);
+        assert!(saved(&mut h).contains("1280x720"), "the kept mode is saved");
+        assert!(
+            !h.state.saved_layouts.owed,
+            "the save settles the owed layout"
+        );
+        assert_eq!(width(&a), 1280);
+    }
+
+    #[test]
     fn a_reverted_trial_puts_the_mode_back_and_saves_nothing() {
         let (mut h, a, _, mut c) = two_heads();
         let t = on_trial(&mut h, &mut c, &a);

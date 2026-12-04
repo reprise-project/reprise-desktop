@@ -101,8 +101,8 @@ pub fn path() -> PathBuf {
     repriseconf::state_path()
 }
 
-/// Read the file. A key that does not parse falls back to its default and the file is copied to
-/// `state.toml.bad`.
+/// Read the file. A key that does not parse, or a file that is not UTF-8, falls back to its default
+/// and the file is copied to `state.toml.bad`.
 pub fn load() -> Persisted {
     load_from(&path())
 }
@@ -163,8 +163,11 @@ impl Persisted {
 }
 
 fn read_from(path: &Path) -> std::io::Result<Persisted> {
-    let text = text_of(path)?;
-    let (p, dropped) = match parse_lenient(&text) {
+    let parsed = match std::fs::read(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Persisted::default()),
+        read => String::from_utf8(read?).map_err(|_| "not UTF-8".to_string()),
+    };
+    let (p, dropped) = match parsed.and_then(|text| parse_lenient(&text)) {
         Ok((p, dropped)) if dropped.is_empty() => return Ok(p),
         Ok((p, dropped)) => (p, dropped),
         Err(e) => (Persisted::default(), vec![("the file".to_string(), e)]),
@@ -614,6 +617,18 @@ mod tests {
             std::fs::read_to_string(dir.join("state.toml.bad")).unwrap(),
             text
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_state_file_that_is_not_utf8_loads_as_the_defaults_and_is_kept_as_bad() {
+        let dir = scratch("not-utf8");
+        let path = dir.join("state.toml");
+        let bytes = b"auto_arrange = true\n\xff\xfe\n";
+        std::fs::write(&path, bytes).unwrap();
+        let p = load_from(&path);
+        assert!(!p.auto_arrange);
+        assert_eq!(std::fs::read(dir.join("state.toml.bad")).unwrap(), bytes);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

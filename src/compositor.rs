@@ -401,9 +401,12 @@ pub struct State {
     pub start_text: TextRenderer,
     pub start_panel_text: TextRenderer,
     pub quicklaunch: Vec<QuickItem>,
+    /// Whether the Quick Launch folder was read: its order is saved only then (`startread`).
+    pub quick_read: bool,
     /// The state file as read at start; None while that read waits on home (`startread`).
     pub persisted: Option<crate::state::Persisted>,
-    /// The read [`State::persisted`] waits on, until `startread::read_late` takes it.
+    /// The reads [`State::persisted`] and [`State::quick_read`] wait on, until
+    /// `startread::read_late` takes them.
     pub start_owed: Option<crate::startread::Owed>,
     pub menus: Vec<Menu>,
     /// Icons decoding off the loop, landed, and the surfaces waiting on them.
@@ -705,19 +708,20 @@ impl State {
             app_index.len()
         );
         let paths = crate::startread::Paths::now();
-        let (start, owed) = match session.then(|| crate::startread::at_start(&config)) {
-            Some(Ok(s)) => (s, None),
-            Some(Err(owed)) => (crate::startread::Saved::empty(&paths), Some(owed)),
-            None => (crate::startread::Saved::empty(&paths), None),
+        let start = match session {
+            true => crate::startread::at_start(&config),
+            false => crate::startread::Start::empty(&paths),
         };
         let crate::startread::Saved {
             persisted: saved,
             kept,
             file_dialog,
             widgets,
-            quicklaunch,
-        } = start;
-        let persisted = owed.is_none().then(|| saved.clone());
+        } = start.saved;
+        let persisted = start.owed.saved.is_none().then(|| saved.clone());
+        let quick_read = start.quicklaunch.is_some();
+        let quicklaunch = start.quicklaunch.unwrap_or_default();
+        let owed = start.owed;
 
         let ime = crate::textinput::Ime::new(&dh, &seat);
         let tabs_global = crate::tabsproto::advertise(&dh, config.window_tabs, None);
@@ -910,6 +914,7 @@ impl State {
             start_text,
             start_panel_text,
             quicklaunch,
+            quick_read,
             menus: Vec::new(),
             icon_jobs: Default::default(),
             menu_pending: None,
@@ -992,7 +997,7 @@ impl State {
             access: crate::access::Access::new(&handle),
             session: crate::session::Session::from_persisted(&saved),
             persisted,
-            start_owed: owed,
+            start_owed: Some(owed),
             ending: None,
             helpers: Default::default(),
             powering: Default::default(),
