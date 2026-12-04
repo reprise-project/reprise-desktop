@@ -220,7 +220,7 @@ impl State {
         }
     }
 
-    /// The 3D switcher's cards came up or went: while up, frames on its output draw inactive and
+    /// The 3D switcher's cards came up or went: while up, every frame draws inactive and
     /// their shadows hide (`carded`).
     pub(crate) fn cards_changed(&mut self) {
         let ids: Vec<(WindowId, bool)> = (self.windows.iter())

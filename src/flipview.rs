@@ -55,11 +55,18 @@ pub struct Stack {
     pub mods: u32,
     pub output: Output,
     pub area: Rect,
+    /// Every output's box as the stack opened: the windows are hidden and
+    /// dimmed on all of them, as the stack holds the windows of all.
+    screens: Vec<Rect>,
+    /// The bounding box of `screens`, which the cards' node covers: a card
+    /// flies between the stack and where its window lies on any output.
+    /// Cards and `flats` are laid out from its corner.
+    whole: Rect,
     /// In `layers.overlay` at the output's corner, tagged
-    /// `SceneOwner::Switcher`: the dim, which takes the pointer for the
-    /// whole output while the stack is open, then the cards' node.
+    /// `SceneOwner::Switcher`: the dims, one per screen, which take the
+    /// pointer everywhere while the stack is open, then the cards' node.
     tree: TreeId,
-    dim: RectId,
+    dims: Vec<RectId>,
     /// By entry: the card's size, logical (a window's frame, a dialog,
     /// the output for the desktop).
     sizes: Vec<(i32, i32)>,
@@ -103,6 +110,12 @@ struct Pic {
 }
 
 impl Stack {
+    /// `area` in the cards' coordinates, from `whole`'s corner.
+    fn local(&self) -> Rect {
+        let (a, w) = (self.area, self.whole);
+        Rect::new(a.x - w.x, a.y - w.y, a.width, a.height)
+    }
+
     pub fn revealed(&self) -> bool {
         self.reveal.is_none()
     }
@@ -134,8 +147,8 @@ struct Draw {
     alpha: f32,
 }
 
-/// Every drawn card on the scene: at the stack tree's origin, covering
-/// the output, taking no pointer (the dim under it does).
+/// Every drawn card on the scene: covering every output (`Stack::whole`),
+/// taking no pointer (the dims under it do).
 struct CardsNode {
     ctx: Rc<GlassCtx>,
     draws: Rc<RefCell<Vec<Draw>>>,
@@ -193,13 +206,9 @@ impl State {
     }
 
     /// Whether `w` draws as a card (inactive, no shadow): a stack is up or
-    /// flying back on an output its frame meets.
+    /// flying back, which hides the windows of every output.
     pub(crate) fn carded(&self, w: WindowId) -> bool {
-        let sw = &self.switcher;
-        let Some(frame) = self.win(w).filter(|_| sw.cards).map(|x| x.frame_rect()) else {
-            return false;
-        };
-        (sw.stack.iter().chain(&sw.leaving)).any(|st| frame.intersects(st.area))
+        self.switcher.cards && self.win(w).is_some()
     }
 
     fn flip_entries(&self) -> Vec<Entry> {
@@ -231,26 +240,34 @@ impl State {
         // without its release.
         self.cancel_interaction();
         let area = self.layout_box(Some(&output));
+        let screens = self.output_boxes();
+        let whole = screens.iter().fold(area, |a, s| a.union(s));
         let tree = self.scene.tree_create(self.layers.overlay);
         self.scene.set_data(tree, Some(SceneOwner::Switcher));
         crate::glass::leave_out(&mut self.scene, tree);
         self.scene.set_position(tree, area.x, area.y);
-        let dim = self
-            .scene
-            .rect_create(tree, (area.width, area.height), [0.0, 0.0, 0.0, DIM]);
-        self.scene.set_opacity(dim, 0.0);
+        let dims = (screens.iter())
+            .map(|s| {
+                let dim = (self.scene).rect_create(tree, (s.width, s.height), [0.0, 0.0, 0.0, DIM]);
+                self.scene.set_position(dim, s.x - area.x, s.y - area.y);
+                self.scene.set_opacity(dim, 0.0);
+                dim
+            })
+            .collect();
         let draws = Rc::new(RefCell::new(Vec::new()));
         let node = self.scene.custom_create(
             tree,
             Box::new(CardsNode {
                 ctx: self.glass.clone(),
                 draws: draws.clone(),
-                extent: Size::from((area.width, area.height)),
+                extent: Size::from((whole.width, whole.height)),
             }),
         );
+        self.scene
+            .set_position(node, whole.x - area.x, whole.y - area.y);
         self.scene.set_input(node, Input::Passthrough);
         let sizes = entries.iter().map(|&e| self.entry_size(e, area)).collect();
-        let flats = self.flip_flats(&entries, area);
+        let flats = self.flip_flats(&entries, whole);
         let pics = entries.iter().map(|_| Pic::new()).collect();
         let reveal = self.handle.insert_source(
             Timer::from_duration(Duration::from_millis(OPEN_DELAY_MS)),
@@ -272,8 +289,10 @@ impl State {
             mods,
             output,
             area,
+            screens,
+            whole,
             tree,
-            dim,
+            dims,
             sizes,
             flats,
             top: 0,
@@ -329,8 +348,8 @@ impl State {
             Ease::Linear,
         );
         st.stepping = true;
-        let area = st.area;
-        let hidden = self.hide_for_flip(area);
+        let whole = st.whole;
+        let hidden = self.hide_for_flip(whole);
         if let Some(st) = self.switcher.stack.as_mut() {
             st.hidden = hidden;
         }
@@ -343,10 +362,17 @@ impl State {
         self.overview_drop_held();
     }
 
-    /// Turn the windows off on the stack's output, `area`: their layers,
-    /// and every dialog's tree, which it returns. Other outputs keep theirs.
-    fn hide_for_flip(&mut self, area: Rect) -> Vec<TreeId> {
-        let area = Some(logical(area));
+    /// Every output's box, in the scene's order.
+    fn output_boxes(&self) -> Vec<Rect> {
+        (self.scene.outputs().iter())
+            .map(|o| self.layout_box(Some(o)))
+            .collect()
+    }
+
+    /// Turn the windows off on every output, all inside `whole`: their
+    /// layers, and every dialog's tree, which it returns.
+    fn hide_for_flip(&mut self, whole: Rect) -> Vec<TreeId> {
+        let area = Some(logical(whole));
         for layer in self.flip_layers() {
             self.scene.set_hidden_in(layer, area);
         }
@@ -381,11 +407,11 @@ impl State {
             return;
         };
         st.hidden.push(tree);
-        let area = Some(logical(st.area));
+        let area = Some(logical(st.whole));
         self.scene.set_hidden_in(tree, area);
     }
 
-    /// Where each of `entries` lies on the desktop, relative to `area`: a
+    /// Where each of `entries` lies on the desktop, relative to `area`'s corner: a
     /// shown window's frame, a dialog; None for a minimized window and the
     /// desktop.
     fn flip_flats(&self, entries: &[Entry], area: Rect) -> Vec<Option<Rect>> {
@@ -507,8 +533,9 @@ impl State {
 
     pub fn flip_hit(&self, lx: f64, ly: f64) -> Option<usize> {
         let st = self.switcher.stack.as_ref()?;
-        let (x, y) = (lx - f64::from(st.area.x), ly - f64::from(st.area.y));
-        flip::hit(&st.cards, x, y)
+        let inside = st.area.contains(lx.floor() as i32, ly.floor() as i32);
+        let (x, y) = (lx - f64::from(st.whole.x), ly - f64::from(st.whole.y));
+        inside.then(|| flip::hit(&st.cards, x, y)).flatten()
     }
 
     /// The open stack's selection or list changed, or it began to move:
@@ -555,12 +582,18 @@ impl State {
             self.flip_desktop_tick(leaving);
             if moving {
                 crate::backend::schedule(self, output);
+                // The other outputs' dims fade with this one's, and cards cross them.
+                let others: Vec<Output> = (self.scene.outputs().iter())
+                    .filter(|o| *o != output)
+                    .cloned()
+                    .collect();
+                crate::backend::schedule_on(self, &others, crate::backend::Ask::Content);
             }
         }
     }
 
     /// Lay the open stack, or the leaving one, out for `now` and update
-    /// its node and the dim: the drawn entries get their pictures, the
+    /// its node and the dims: the drawn entries get their pictures, the
     /// rest drop their live ones.
     fn flip_draw(&mut self, leaving: bool, now: Instant) {
         let sw = &mut self.switcher;
@@ -575,7 +608,7 @@ impl State {
         if !st.revealed() {
             return;
         }
-        let local = Rect::new(0, 0, st.area.width, st.area.height);
+        let local = st.local();
         let out = st.out.value(now);
         st.stepping = st.moving(now);
         let cards = flip::fly(
@@ -588,9 +621,11 @@ impl State {
             &GEOMETRY,
         );
         let scale = st.output.current_scale().fractional_scale();
-        let (entries, sizes, dim) = (st.entries.clone(), st.sizes.clone(), st.dim);
+        let (entries, sizes, dims) = (st.entries.clone(), st.sizes.clone(), st.dims.clone());
         let shade = st.shade.value(now) as f32;
-        self.scene.set_opacity(dim, shade);
+        for dim in dims {
+            self.scene.set_opacity(dim, shade);
+        }
         for (k, (&e, &size)) in entries.iter().zip(&sizes).enumerate() {
             let drawn = cards.iter().any(|c| c.entry == k);
             let px = (
@@ -825,14 +860,14 @@ impl State {
         st.as_mut()?.pics.get_mut(k)
     }
 
-    /// Close the open stack: its cards fly back to the desktop as the dim
+    /// Close the open stack: its cards fly back to the desktop as the dims
     /// fades. `picked` is the entry a commit switched to, which lands on top;
     /// None for a cancel.
     pub(crate) fn flip_leave(&mut self, mut st: Stack, picked: Option<usize>) {
         st.sizes = (st.entries.iter())
             .map(|&e| self.entry_size(e, st.area))
             .collect();
-        st.flats = self.flip_flats(&st.entries, st.area);
+        st.flats = self.flip_flats(&st.entries, st.whole);
         if let Some(k) = picked {
             st.top = k;
         }
@@ -847,14 +882,15 @@ impl State {
         st.shade
             .retarget(0.0, now, self.config.effects.motion_ms(CLOSE_MS));
         st.pick = false;
-        self.scene.set_input(st.dim, Input::Passthrough);
-        let output = st.output.clone();
+        for &dim in &st.dims {
+            self.scene.set_input(dim, Input::Passthrough);
+        }
         // The one it replaces goes with this one in place, so the frames
         // stay drawn for the cards.
         if let Some(old) = self.switcher.leaving.replace(st) {
             self.destroy_flip(old);
         }
-        crate::backend::schedule(self, &output);
+        crate::backend::schedule_all(self, crate::backend::Ask::Content);
         crate::access::touch(self);
     }
 
@@ -912,13 +948,15 @@ impl State {
         true
     }
 
-    /// Whether the open or leaving stack's output went or its box changed since the stack was laid
-    /// out on it; any other layout pass (a config reload) keeps the stack.
+    /// Whether the open or leaving stack's output went, or any output came, went or moved, since
+    /// the stack was laid out; any other layout pass (a config reload) keeps the stack.
     pub(crate) fn flip_misplaced(&self) -> bool {
         let sw = &self.switcher;
+        let screens = self.output_boxes();
         [&sw.stack, &sw.leaving].into_iter().flatten().any(|st| {
             !self.scene.outputs().contains(&st.output)
                 || self.layout_box(Some(&st.output)) != st.area
+                || screens != st.screens
         })
     }
 
@@ -929,7 +967,7 @@ impl State {
         let Some(st) = self.switcher.stack.as_ref() else {
             return;
         };
-        let area = st.area;
+        let (area, whole) = (st.area, st.whole);
         let fresh: Vec<Entry> = (self.flip_entries().into_iter())
             .filter(|e| !st.entries.contains(e))
             .collect();
@@ -940,7 +978,7 @@ impl State {
         let roll_ms = self.config.effects.motion_ms(ROLL_MS);
         for e in fresh {
             let size = self.entry_size(e, area);
-            let flat = self.flip_flats(&[e], area)[0];
+            let flat = self.flip_flats(&[e], whole)[0];
             let Some(st) = self.switcher.stack.as_mut() else {
                 return;
             };
@@ -957,14 +995,14 @@ impl State {
         for leaving in [false, true] {
             let sw = &self.switcher;
             let st = if leaving { &sw.leaving } else { &sw.stack };
-            let Some((k, area)) = st
-                .as_ref()
-                .and_then(|st| Some((st.entries.iter().position(|&x| x == e)?, st.area)))
-            else {
+            let Some((k, area, whole)) = st.as_ref().and_then(|st| {
+                let k = st.entries.iter().position(|&x| x == e)?;
+                Some((k, st.area, st.whole))
+            }) else {
                 continue;
             };
             let size = self.entry_size(e, area);
-            let flat = self.flip_flats(&[e], area)[0];
+            let flat = self.flip_flats(&[e], whole)[0];
             let sw = &mut self.switcher;
             let Some(st) = (if leaving {
                 &mut sw.leaving
@@ -998,9 +1036,8 @@ impl State {
         use reprisekit::access::{ROOT, accesskit::Role};
         let st = self.switcher.stack.as_ref()?;
         let titles: Vec<String> = st.entries.iter().map(|&e| self.entry_title(e)).collect();
-        let mut tree = crate::access::root(Role::Window, &tr!("bar-switcher-name"), st.area);
-        let local = Rect::new(0, 0, st.area.width, st.area.height);
-        let focus = flip::access(&titles, st.selected, &st.cards, local, &mut tree, ROOT);
+        let mut tree = crate::access::root(Role::Window, &tr!("bar-switcher-name"), st.whole);
+        let focus = flip::access(&titles, st.selected, &st.cards, st.local(), &mut tree, ROOT);
         tree.set_focus(focus);
         Some(tree)
     }
@@ -1362,6 +1399,122 @@ mod tests {
         assert!(
             after.contains(&Entry::Window(away)),
             "its card joins: {after:?}"
+        );
+    }
+
+    #[test]
+    fn the_stack_dims_every_output_and_hides_the_windows_of_each() {
+        let mut h = glass();
+        let two = h.output("TEST-2", 800, 600);
+        let mut c = h.connect();
+        let here = h.map_toplevel(&mut c, "here", 300, 200).id;
+        let there = h.map_toplevel(&mut c, "there", 300, 200).id;
+        h.state.move_to_output(there, &two);
+        h.pointer_to(10.0, 10.0);
+        h.state.open_flip(crate::keys::MOD_LOGO);
+        h.state.flip_reveal();
+        let end = Instant::now() + std::time::Duration::from_millis(u64::from(super::OPEN_MS));
+        h.state.flip_draw(false, end);
+        let st = h.state.switcher.stack.as_ref().expect("the stack is up");
+        assert!(
+            st.entries.contains(&Entry::Window(there)),
+            "it holds both windows"
+        );
+        let screens: Vec<crate::raster::Rect> = (h.state.scene.outputs().iter())
+            .map(|o| h.state.layout_box(Some(o)))
+            .collect();
+        assert_eq!(screens.len(), 2);
+        for (k, &dim) in st.dims.iter().enumerate() {
+            let at = h
+                .state
+                .scene
+                .position(dim)
+                .expect("the dim is on the scene");
+            let s = screens[k];
+            assert_eq!(
+                (at.x + st.area.x, at.y + st.area.y),
+                (s.x, s.y),
+                "dim {k} lies on its output"
+            );
+            assert_eq!(h.state.scene.opacity(dim), Some(1.0), "dim {k} is in full");
+        }
+        assert_eq!(st.dims.len(), 2, "one dim per output");
+        for w in [here, there] {
+            let tree = h.state.win(w).unwrap().tree;
+            assert!(
+                h.state.scene.outputs_of(tree).is_empty(),
+                "{w:?} draws live on no output while its card is up"
+            );
+            assert!(h.state.carded(w), "{w:?} draws as a card");
+        }
+    }
+
+    #[test]
+    fn a_card_flies_out_of_and_back_onto_its_window_on_another_output() {
+        let mut h = glass();
+        let two = h.output("TEST-2", 800, 600);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "here", 300, 200);
+        let there = h.map_toplevel(&mut c, "there", 300, 200).id;
+        h.state.move_to_output(there, &two);
+        let on_two = h.state.layout_box(Some(&two));
+        let frame = h.state.win(there).unwrap().frame_rect();
+        // Where the card of `there` lies on the layout, by its centre.
+        let centre = |h: &Harness, leaving: bool| {
+            let sw = &h.state.switcher;
+            let st = if leaving { &sw.leaving } else { &sw.stack };
+            let st = st.as_ref().expect("a stack");
+            let k = st.entries.iter().position(|&e| e == Entry::Window(there));
+            let c = st
+                .cards
+                .iter()
+                .find(|c| Some(c.entry) == k)
+                .expect("its card");
+            let b = c.bounds;
+            (
+                st.whole.x + b.x + b.width / 2,
+                st.whole.y + b.y + b.height / 2,
+            )
+        };
+        let opened = |h: &mut Harness| {
+            h.pointer_to(10.0, 10.0);
+            h.state.open_flip(crate::keys::MOD_LOGO);
+            h.state.flip_reveal();
+            h.state.flip_draw(false, Instant::now());
+        };
+        let open = std::time::Duration::from_millis(u64::from(super::OPEN_MS));
+        let close = std::time::Duration::from_millis(u64::from(super::CLOSE_MS));
+        opened(&mut h);
+        let (x, y) = centre(&h, false);
+        assert!(
+            frame.contains(x, y) && on_two.contains(x, y),
+            "at reveal the card lies on its window: ({x}, {y}) in {frame:?}"
+        );
+        h.state.flip_draw(false, Instant::now() + open);
+        let st = h.state.switcher.stack.as_ref().unwrap();
+        assert!(
+            st.area.contains(centre(&h, false).0, centre(&h, false).1),
+            "then in the stack"
+        );
+        h.state.switcher_escape();
+        h.state.flip_draw(true, Instant::now() + close);
+        let (x, y) = centre(&h, true);
+        assert!(
+            frame.contains(x, y),
+            "a cancel lands it back on its window: ({x}, {y})"
+        );
+        opened(&mut h);
+        h.state.flip_draw(false, Instant::now() + open);
+        let k = (h.state.switcher.stack.as_ref().unwrap().entries.iter())
+            .position(|&e| e == Entry::Window(there))
+            .unwrap();
+        h.state.flip_select(k);
+        h.state.switcher_commit();
+        h.state.flip_draw(true, Instant::now() + close);
+        let (x, y) = centre(&h, true);
+        assert!(
+            frame.contains(x, y),
+            "a pick lands it on its window: ({x}, {y})"
         );
     }
 }
