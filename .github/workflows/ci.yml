@@ -94,11 +94,23 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
+      # FUSE in a user namespace: SYS_ADMIN opens seccomp to unshare and mount, docker-default AppArmor
+      # denies mount, MAC_ADMIN and a writable /proc/sys let the first step lift Ubuntu's userns limit.
+      options: >-
+        --device /dev/fuse
+        --cap-add SYS_ADMIN --cap-add MAC_ADMIN
+        --security-opt apparmor=unconfined --security-opt systempaths=unconfined
     env:
       CARGO_HOME: /home/builder/.cargo
       # A font-gated test fails instead of skipping; see CONTRIBUTING.md.
       REPRISE_TEST_STRICT: 1
+      # So does a stopped-mount test.
+      REPRISE_TEST_MOUNTS: 1
     steps:
+      # Ubuntu's kernel gives an unprivileged user namespace no capabilities, so no mount.
+      - run: |
+          f=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          if [ -e "$f" ]; then echo 0 >"$f"; fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
