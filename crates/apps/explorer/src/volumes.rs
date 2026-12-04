@@ -65,10 +65,7 @@ impl Explorer {
             return self.refresh(ctx);
         }
         self.sync_drives(ctx);
-        match marked {
-            true => Reply::redraw(),
-            false => Reply::none(),
-        }
+        Reply::redraw()
     }
 
     pub(crate) fn selected_unmounted(&self) -> Option<Volume> {
@@ -116,7 +113,7 @@ impl Explorer {
         }
         // Computer's node lists the devices not mounted, which come and go without a mount.
         self.refill_tree_node(&Place::Computer, ctx);
-        Some(Reply::none())
+        Some(Reply::redraw())
     }
 
     /// The phone or camera behind Computer's row `it`, with its mount.
