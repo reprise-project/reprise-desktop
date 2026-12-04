@@ -69,7 +69,8 @@ impl State {
             .ok()
     }
 
-    /// Show `output` in grey on scene buffer `node`, rendered and greyed on the GPU.
+    /// Show `output` in grey on scene buffer `node`, rendered and greyed on the GPU. Without the
+    /// colour program the still shows as drawn, so the screen still freezes.
     pub fn show_grey_still(&mut self, output: &Output, node: BufferId) -> bool {
         let area = self.layout_box(Some(output));
         let scale = output.current_scale().fractional_scale();
@@ -85,16 +86,9 @@ impl State {
         let Some(renderer) = backend.as_mut().map(|b| &mut b.renderer) else {
             return false;
         };
-        let Some(fx) = magnifier.color_fx(renderer) else {
-            return false;
-        };
-        match grey(renderer, &fx, still.texture()) {
-            Ok(t) => scene.buffer_set_texture(node, renderer, t),
-            Err(e) => {
-                log::warn!("snapshot: could not grey the still: {e}");
-                return false;
-            }
-        }
+        let fx = magnifier.color_fx(renderer);
+        let shown = grey_or_as_drawn(renderer, fx.as_ref(), still);
+        scene.buffer_set_texture(node, renderer, shown);
         true
     }
 
@@ -115,6 +109,21 @@ const GREY: Matrix = Matrix {
     rows: [[0.299, 0.587, 0.114, 0.0]; 3],
     linear: false,
 };
+
+/// `still` greyed through `fx`, or as drawn when there is no `fx` or the grey pass fails.
+fn grey_or_as_drawn(
+    renderer: &mut GlesRenderer,
+    fx: Option<&reprisefx::ColorFx>,
+    still: Target,
+) -> GlesTexture {
+    if let Some(fx) = fx {
+        match grey(renderer, fx, still.texture()) {
+            Ok(t) => return t,
+            Err(e) => log::warn!("snapshot: could not grey the still: {e}"),
+        }
+    }
+    still.into_texture()
+}
 
 /// `still` drawn through [`GREY`] into a new texture of its size, on the GPU.
 fn grey(
@@ -148,12 +157,15 @@ mod tests {
     use smithay::backend::renderer::element::solid::SolidColorRenderElement;
     use smithay::backend::renderer::utils::CommitCounter;
 
-    #[test]
-    fn grey_takes_the_luma_of_each_pixel() {
-        let mut r = match reprisefx::headless::renderer() {
-            Ok(r) => r,
-            Err(e) => return reprisekit::pins::skipped(&e),
-        };
+    const BLUE: [f32; 4] = [
+        0x3a as f32 / 255.0,
+        0x6e as f32 / 255.0,
+        0xa5 as f32 / 255.0,
+        1.0,
+    ];
+
+    /// A 2x1 still: a blue pixel, then a red one.
+    fn still(r: &mut GlesRenderer) -> Target {
         let solid = |x: i32, colour: [f32; 4]| {
             SolidColorRenderElement::new(
                 Id::new(),
@@ -163,22 +175,18 @@ mod tests {
                 Kind::Unspecified,
             )
         };
-        let mut still = Target::new(&mut r, (2, 1).into(), 1.0).unwrap();
-        let blue = [
-            0x3a as f32 / 255.0,
-            0x6e as f32 / 255.0,
-            0xa5 as f32 / 255.0,
-            1.0,
-        ];
-        (still.render(&mut r, &[solid(0, blue), solid(1, [1.0, 0.0, 0.0, 1.0])])).unwrap();
-        let fx = reprisefx::ColorFx::new(&mut r).unwrap();
-        let grey = grey(&mut r, &fx, still.texture()).unwrap();
-        let mut back = Target::new(&mut r, (2, 1).into(), 1.0).unwrap();
+        let mut still = Target::new(r, (2, 1).into(), 1.0).unwrap();
+        (still.render(r, &[solid(0, BLUE), solid(1, [1.0, 0.0, 0.0, 1.0])])).unwrap();
+        still
+    }
+
+    fn assert_pixels(r: &mut GlesRenderer, texture: GlesTexture, want: [u32; 2]) {
+        let mut back = Target::new(r, (2, 1).into(), 1.0).unwrap();
         let element = TextureRenderElement::from_static_texture(
             Id::new(),
             r.context_id(),
             (0.0, 0.0),
-            grey,
+            texture,
             1,
             Transform::Normal,
             None,
@@ -187,12 +195,35 @@ mod tests {
             None,
             Kind::Unspecified,
         );
-        back.render(&mut r, &[element]).unwrap();
-        let px = back.read(&mut r).unwrap().pixels;
-        for (got, want) in px.into_iter().zip([0xff64_6464u32, 0xff4c_4c4c]) {
+        back.render(r, &[element]).unwrap();
+        let px = back.read(r).unwrap().pixels;
+        for (got, want) in px.into_iter().zip(want) {
             let ch = |v: u32, s: u32| ((v >> s) & 0xff) as i32;
             let off = [24, 16, 8, 0].map(|s| (ch(got, s) - ch(want, s)).abs());
             assert!(off.iter().all(|&o| o <= 1), "{got:08x} is {want:08x}");
         }
+    }
+
+    #[test]
+    fn grey_takes_the_luma_of_each_pixel() {
+        let mut r = match reprisefx::headless::renderer() {
+            Ok(r) => r,
+            Err(e) => return reprisekit::pins::skipped(&e),
+        };
+        let still = still(&mut r);
+        let fx = reprisefx::ColorFx::new(&mut r).unwrap();
+        let grey = grey_or_as_drawn(&mut r, Some(&fx), still);
+        assert_pixels(&mut r, grey, [0xff64_6464, 0xff4c_4c4c]);
+    }
+
+    #[test]
+    fn without_the_colour_program_the_still_shows_as_drawn() {
+        let mut r = match reprisefx::headless::renderer() {
+            Ok(r) => r,
+            Err(e) => return reprisekit::pins::skipped(&e),
+        };
+        let still = still(&mut r);
+        let shown = grey_or_as_drawn(&mut r, None, still);
+        assert_pixels(&mut r, shown, [0xff3a_6ea5, 0xffff_0000]);
     }
 }

@@ -279,7 +279,8 @@ fn track(
 #[derive(Default)]
 pub struct Magnifier {
     outputs: Vec<OutputZoom>,
-    /// The colour map program (also greys a Welcome panel's stills), compiled on first use; Some(None) if it failed.
+    /// The colour map program (also greys a Welcome panel's stills), compiled on first use;
+    /// Some(None) if it failed.
     color: Option<Option<reprisefx::ColorFx>>,
     /// The filter `color-filter` turns back on.
     last_filter: Option<Filter>,
