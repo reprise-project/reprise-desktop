@@ -1182,7 +1182,8 @@ fn a_plain_replace_whose_name_another_writer_took_after_the_give_up_leaves_their
 }
 
 #[test]
-fn a_moved_plain_replace_whose_name_another_writer_took_while_it_linked_back_leaves_theirs() {
+fn a_moved_plain_replace_whose_name_another_writer_took_while_it_linked_back_leaves_theirs_overtaken()
+ {
     use crate::testfs::dead;
     let t = tempfile::tempdir().unwrap();
     let (a, b) = (t.path().join("a"), t.path().join("b"));
@@ -1199,7 +1200,7 @@ fn a_moved_plain_replace_whose_name_another_writer_took_while_it_linked_back_lea
     };
     let r = plain_replace(t.path(), true, true, true, || {});
     saver.join().expect("the put back reached its link");
-    assert!(matches!(r, Ok(Swap::Replaced)), "{:?}", r.err());
+    assert!(matches!(r, Ok(Swap::Overtaken)), "{:?}", r.err());
     assert_eq!(fs::read_to_string(&x).unwrap(), "theirs");
     assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
     assert!(
@@ -1414,21 +1415,21 @@ fn a_put_back_onto_a_name_another_client_freed_puts_the_original_there() {
 }
 
 #[test]
-fn a_moved_plain_replace_whose_landing_another_client_removed_before_the_give_up_is_reported_landed()
+fn a_moved_plain_replace_whose_landing_another_client_removed_before_the_give_up_is_reported_overtaken()
  {
     let t = tempfile::tempdir().unwrap();
     let (a, b) = (t.path().join("a"), t.path().join("b"));
     let r = plain_replace(t.path(), true, true, true, || {
         fs::remove_file(b.join("x.txt")).unwrap();
     });
-    assert!(matches!(r, Ok(Swap::Replaced)), "{:?}", r.err());
+    assert!(matches!(r, Ok(Swap::Overtaken)), "{:?}", r.err());
     assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "old");
     assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
     assert!(names_in(&a).is_empty(), "the source name stays empty");
 }
 
 #[test]
-fn a_moved_plain_replace_whose_source_name_another_file_took_before_the_link_back_is_reported_landed()
+fn a_moved_plain_replace_whose_source_name_another_file_took_before_the_link_back_is_reported_overtaken()
  {
     let t = tempfile::tempdir().unwrap();
     let (a, b) = (t.path().join("a"), t.path().join("b"));
@@ -1443,7 +1444,7 @@ fn a_moved_plain_replace_whose_source_name_another_file_took_before_the_link_bac
             fs::write(a.join("x.txt"), "theirs").unwrap();
         },
     );
-    let Ok((Swap::Replaced, left)) = r else {
+    let Ok((Swap::Overtaken, left)) = r else {
         panic!("{:?}", r.err());
     };
     assert_eq!(left.stayed, Stayed::Nothing, "their file is no link back");
@@ -1515,10 +1516,11 @@ fn every_name(t: &Path) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// How a put was reported: "stopped", "replaced" or "displaced to NAME".
+/// How a put was reported: "stopped", "replaced", "overtaken" or "displaced to NAME".
 fn told(r: &Result<(Swap, LeftOut), PutError>) -> String {
     match r {
         Ok((Swap::Replaced, _)) => "replaced".into(),
+        Ok((Swap::Overtaken, _)) => "overtaken".into(),
         Ok((Swap::Displaced(n) | Swap::Numbered(n), _)) => {
             format!("displaced to {}", n.to_string_lossy())
         }
@@ -1534,11 +1536,58 @@ fn a_moved_plain_replace_whose_landing_another_client_removed_while_it_linked_ba
     let other = other_client(t.path(), &[("link back", Other::Removes)]);
     let r = plain_replace(t.path(), true, true, true, || {});
     other.join().expect("the put back reached its link");
-    assert!(matches!(r, Ok(Swap::Replaced)), "{:?}", r.err());
+    assert!(matches!(r, Ok(Swap::Overtaken)), "{:?}", r.err());
     let (a, b) = (t.path().join("a"), t.path().join("b"));
     assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "old");
     assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
     assert!(names_in(&a).is_empty(), "the source name stays empty");
+}
+
+#[test]
+fn a_replacing_move_another_client_removed_before_the_link_back_lands_overtaken() {
+    use crate::testfs::dead;
+    let t = tempfile::tempdir().unwrap();
+    let (a, b) = (t.path().join("a"), t.path().join("b"));
+    fs::create_dir_all(&a).unwrap();
+    fs::create_dir_all(&b).unwrap();
+    fs::write(a.join("x.txt"), "new").unwrap();
+    fs::write(b.join("x.txt"), "old").unwrap();
+    let dest = b.join("x.txt");
+    let replacing = yes(Seen::of(&dest));
+    let other = other_client(t.path(), &[("link back", Other::Removes)]);
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    dead::hold("rename", &dest);
+    let run = {
+        let (a, b, stop) = (a.clone(), b.clone(), stop.clone());
+        std::thread::spawn(move || {
+            NO_EXCHANGE.with(|f| f.set(true));
+            let sc = |_: &str| None;
+            let landing = put_in_until(
+                &a.join("x.txt"),
+                "x.txt",
+                false,
+                &b,
+                DropOp::Move,
+                &[],
+                &sc,
+                replacing.as_ref(),
+                &stop,
+            );
+            landing.map(|l| (l.name, l.replaced, l.overtaken))
+        })
+    };
+    dead::reached_soon("rename", &dest);
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    dead::let_go("rename", &dest);
+    let landed = run.join().unwrap();
+    other.join().expect("the put back reached its link");
+    assert_eq!(
+        landed.as_ref().ok(),
+        Some(&("x.txt".into(), false, true)),
+        "landed as x.txt, overtaken: {:?}",
+        landed.as_ref().err()
+    );
+    assert_eq!(fs::read_to_string(&dest).unwrap(), "old");
 }
 
 #[test]
@@ -1648,27 +1697,26 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
                 ("b/x.txt", "new"),
             ],
         ),
-        // A landing reported on a name that no longer holds the moved file, so its Undo would act on
-        // another file. No file is lost.
+        // `dest` no longer holds the moved file, so the move is reported with nothing to undo.
         (
             Move,
             &[],
             &[("link back", Removes)],
-            "replaced",
+            "overtaken",
             &[("b/x.txt", "old")],
         ),
         (
             Move,
             &[],
             &[("link back", Saves)],
-            "replaced",
+            "overtaken",
             &[("b/x.txt", "theirs")],
         ),
         (
             Move,
             &[],
             &[("link back", Removes), ("take back", Saves)],
-            "displaced to x (2).txt",
+            "overtaken",
             &[("b/x (2).txt", "old"), ("b/x.txt", "theirs")],
         ),
         (
@@ -1752,7 +1800,7 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
     ];
     for drive in unsure {
         rows.extend::<[Row; 3]>([
-            (Move, drive, &[("put back", Edits)], "replaced", EDITED),
+            (Move, drive, &[("put back", Edits)], "overtaken", EDITED),
             (Copy, drive, &[("put back", Edits)], "stopped", EDITED_COPY),
             (Far, drive, &[("put back", Edits)], "stopped", EDITED_COPY),
         ]);

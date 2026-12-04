@@ -252,6 +252,9 @@ pub(super) enum Swap {
     /// failed: it holds the name, and the file that held it was moved aside to this name (or kept
     /// under the temporary one, which is logged). Nothing was removed.
     Displaced(OsString),
+    /// A move landed, and another client removed it or saved over it since: the move is reported,
+    /// with nothing to undo.
+    Overtaken,
 }
 
 #[cfg(test)]
@@ -532,14 +535,15 @@ fn link_aside(dest: &Path, dir: &Path) -> Option<PathBuf> {
 
 /// Undo a plain rename of `new` (`placed`, as it was before) over `dest` that returned with the job
 /// stopped: the replaced file, kept as `aside`, takes back `dest`, and a `moved` source first takes
-/// back its own name through a link. Another writer's save at `dest` since stays, and a copy or a
-/// move to another drive stops; the landed file, written in place since, stays and the put is
-/// reported landed ([`still_placed`], `born` its birth time). A look at `dest` that fails removes
-/// nothing: the replaced file is kept under a numbered name beside it, a copy or a move to another
-/// drive stops, its file perhaps left at `dest`, and a `moved` source already linked back keeps
-/// that link and is reported as staying ([`Why::LinkedBack`]). A moved file another client removed
-/// from `dest` before the link back leaves its source empty: the replaced file takes back `dest`,
-/// and the move is reported landed.
+/// back its own name through a link. Another writer's save at `dest` since stays: a copy or a
+/// move to another drive stops, and a move on one drive is reported [`Swap::Overtaken`]. The landed
+/// file, written in place since, stays and the put is reported landed ([`still_placed`], `born` its
+/// birth time). A look at `dest` that fails removes nothing: the replaced file is kept under a
+/// numbered name beside it, a copy or a move to another drive stops, its file perhaps left at
+/// `dest`, and a `moved` source already linked back keeps that link and is reported as staying
+/// ([`Why::LinkedBack`]). A moved file another client removed from `dest` before the link back
+/// leaves its source empty: the replaced file takes back `dest`, or the name beside it when
+/// another file took `dest` since, and the move is reported [`Swap::Overtaken`].
 /// A link back that fails with `dest` still the moved file keeps the replaced file beside it.
 /// Nothing here removes the replaced file unless another writer's save, or the landed file written
 /// in place since, holds `dest`.
@@ -573,6 +577,8 @@ fn put_back(
     // copy, or a move to another drive, stops); or, with `dest` gone before the link back, the move
     // landed and another client removed it. With `dest` gone and taken again before the original
     // takes it back, the original goes beside it, and a copy or a moved file linked back stops.
+    // A move overtaken by another client is reported with nothing to undo: Undo would act on
+    // whatever file holds `dest` now.
     let not_ours = |stopped: io::Error| -> Result<(Swap, LeftOut), PutError> {
         #[cfg(test)]
         let look = match FAIL_LOOK.get() {
@@ -588,7 +594,7 @@ fn put_back(
                 #[cfg(test)]
                 crate::testfs::dead::at("take back", dest);
                 return match crate::trash::rename_free(aside, dest) {
-                    Ok(()) if moved && !linked.get() => nothing_left(Swap::Replaced),
+                    Ok(()) if moved && !linked.get() => nothing_left(Swap::Overtaken),
                     Ok(()) => Err(stopped.into()),
                     // Another file took `dest` since, and the source holds what was put.
                     Err(_) if linked.get() || !moved => {
@@ -601,7 +607,16 @@ fn put_back(
                         );
                         Err(stopped.into())
                     }
-                    Err(_) => keep(),
+                    Err(_) => {
+                        let kept = keep_beside(aside, dest);
+                        log::warn!(
+                            "reprisefs: {} holds another file since it was moved there; the file \
+                             it replaced is kept as {}",
+                            dest.display(),
+                            kept.to_string_lossy()
+                        );
+                        nothing_left(Swap::Overtaken)
+                    }
                 };
             }
             // `dest` may hold another writer's save, so the source stays.
@@ -647,9 +662,10 @@ fn put_back(
         unlink(aside);
         // A copy, or a move to another drive, still has its source, which a landing would remove
         // while another writer's save holds `dest`.
-        match moved || written {
-            true => nothing_left(Swap::Replaced),
-            false => Err(stopped.into()),
+        match (written, moved) {
+            (true, _) => nothing_left(Swap::Replaced),
+            (false, true) => nothing_left(Swap::Overtaken),
+            (false, false) => Err(stopped.into()),
         }
     };
     if !ours() {
@@ -1751,6 +1767,9 @@ pub(crate) struct Landing {
     /// It took the place of what held that name, rather than landing
     /// beside it.
     pub replaced: bool,
+    /// A move another client removed or saved over since it landed ([`Swap::Overtaken`]): there is
+    /// nothing to undo.
+    pub overtaken: bool,
     /// A move whose old folder's `.hidden` listed it: the line went
     /// with the move ([`crate::hidden::carry`]).
     pub unlisted: bool,
@@ -1763,6 +1782,7 @@ impl Landing {
         Landing {
             name,
             replaced,
+            overtaken: false,
             unlisted: false,
             left: LeftOut::default(),
         }
@@ -1792,7 +1812,11 @@ pub(crate) fn put_in_until(
         replace.filter(|r| r.seen.still(dest) && same_kind(src, dest, moving))
     };
     let landing = |swap: Swap, name: OsString| match swap {
-        Swap::Replaced => (name, true),
+        Swap::Replaced => Landing::new((name, true)),
+        Swap::Overtaken => Landing {
+            overtaken: true,
+            ..Landing::new((name, false))
+        },
         Swap::Numbered(other) => {
             log::info!(
                 "reprisefs: {} changed after the prompt; {} landed as {} instead",
@@ -1800,7 +1824,7 @@ pub(crate) fn put_in_until(
                 src.display(),
                 other.to_string_lossy()
             );
-            (other, false)
+            Landing::new((other, false))
         }
         Swap::Displaced(aside) => {
             log::info!(
@@ -1808,7 +1832,7 @@ pub(crate) fn put_in_until(
                 dir.join(&name).display(),
                 aside.to_string_lossy()
             );
-            (name, false)
+            Landing::new((name, false))
         }
     };
     let file_name = src
@@ -1823,18 +1847,17 @@ pub(crate) fn put_in_until(
         DropOp::Move if !is_app && same_dir => Err(PutError::SameFolder),
         DropOp::Move if !is_app => {
             let dest = dir.join(&file_name);
-            let (landed, left) = if let Some(r) = over(&dest, true) {
+            let mut landed = if let Some(r) = over(&dest, true) {
                 let (swap, left) = replace_into(src, &dest, true, r.seen.id(), &r.files, stop)?;
-                (landing(swap, file_name), left)
+                landing(swap, file_name).leaving(left)
             } else {
                 // Never `fs::rename` straight over the destination: that
                 // would delete whatever shares the name without a word. A
                 // taken name is numbered past instead.
                 go_on(stop)?;
                 let (name, left) = move_numbered(src, dir, &file_name, stop)?;
-                ((name, false), left)
+                Landing::new((name, false)).leaving(left)
             };
-            let mut landed = Landing::new(landed).leaving(left);
             // The old folder's list lets go of the name, unless entries skipped on the move keep
             // the original; the new one gains nothing.
             let gone = std::fs::symlink_metadata(src).is_err();
@@ -1863,7 +1886,7 @@ pub(crate) fn put_in_until(
             {
                 let dest = dir.join(&name);
                 let (swap, left) = replace_into(src, &dest, false, r.seen.id(), &r.files, stop)?;
-                return Ok(Landing::new(landing(swap, name)).leaving(left));
+                return Ok(landing(swap, name).leaving(left));
             }
             if is_app {
                 let text = crate::apps::read_desktop_file(src)?;
