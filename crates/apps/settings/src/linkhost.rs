@@ -4,7 +4,7 @@
 use crate::SettingsApp;
 use crate::pages::PROGRAM_BUTTONS;
 use repriseapp::Reply;
-use repriseconf::pages::links;
+use repriseconf::pages::{PROGRAMS, links};
 use reprisefs::apps::{
     AppEntry, DesktopId, find_file_in, launch_argv, parse_desktop, read_desktop_file,
 };
@@ -65,23 +65,41 @@ pub(crate) fn dirs() -> Vec<PathBuf> {
     }
 }
 
-/// Each link row's shown entry, in [`links`] order, and whether each of [`PROGRAM_BUTTONS`]'
-/// programs has one.
+/// Each link row's shown entry, in [`links`] order, whether each of [`PROGRAM_BUTTONS`]'
+/// programs has one, and the shown entry of every program a row, button or search opens.
 #[derive(Default)]
 pub(crate) struct Links {
     pub(crate) rows: Vec<Option<AppEntry>>,
     pub(crate) buttons: Vec<bool>,
+    programs: Vec<(&'static str, AppEntry)>,
 }
 
 impl Links {
     /// Blocks on the files in `dirs`, which may lie under home.
     fn read(dirs: &[PathBuf]) -> Links {
+        let mut ids: Vec<&'static str> = (PROGRAMS.iter().map(|p| p.id))
+            .chain(PROGRAM_BUTTONS.iter().map(|(_, program, _)| *program))
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let programs: Vec<_> = (ids.into_iter())
+            .filter_map(|id| Some((id, find(id, dirs)?)))
+            .collect();
+        let entry = |id: &str| programs.iter().find(|(i, _)| *i == id).map(|(_, e)| e);
         Links {
-            rows: links().map(|p| find(p.id, dirs)).collect(),
+            rows: links().map(|p| entry(p.id).cloned()).collect(),
             buttons: (PROGRAM_BUTTONS.iter())
-                .map(|(_, program, _)| find(program, dirs).is_some())
+                .map(|(_, program, _)| entry(program).is_some())
                 .collect(),
+            programs,
         }
+    }
+
+    /// Program `desktop_id`'s shown entry, once the read landed.
+    fn program(&self, desktop_id: &str) -> Option<&AppEntry> {
+        (self.programs.iter())
+            .find(|(id, _)| *id == desktop_id)
+            .map(|(_, e)| e)
     }
 }
 
@@ -120,14 +138,13 @@ impl SettingsApp {
         }
     }
 
-    /// Start the program whose desktop entry id is `desktop_id`; nothing when it has no shown
-    /// entry.
-    /// Start `desktop_id`'s shown entry with `args` after its command line.
+    /// Start `desktop_id`'s shown entry with `args` after its command line; nothing when it has
+    /// none, or before [`SettingsApp::find_links`]' read landed.
     pub(crate) fn open_program(&mut self, desktop_id: &str, args: &[&str]) -> Reply {
-        let Some(e) = find(desktop_id, &self.app_dirs) else {
+        let Some(e) = self.links.program(desktop_id) else {
             return Reply::none();
         };
-        let mut reply = launch(&e, &self.loaded.terminal);
+        let mut reply = launch(e, &self.loaded.terminal);
         if let Some(argv) = reply.spawn.first_mut() {
             argv.extend(args.iter().map(|a| (*a).into()));
         }

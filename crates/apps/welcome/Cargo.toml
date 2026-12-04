@@ -18,4 +18,5 @@ reprisebus = { path = "../../reprisebus" }
 repriseconf = { path = "../../repriseconf" }
 reprisefs = { path = "../../reprisefs" }
 reprise-settings = { path = "../settings" }
+reprisexdg = { path = "../../reprisexdg" }
 log.workspace = true

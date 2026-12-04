@@ -1,5 +1,8 @@
 //! Welcome: [`reprisekit::controls::welcome`]'s pages, each pick written through Settings' model.
 //! `--first-login` (its autostart entry) shows them only while `repriseconf::welcome` says so.
+//! The state file and the links' desktop entries lie under home, which may be a network mount
+//! that stopped answering: they are read on a worker. Past its wait a first-login start stays
+//! hidden until the flag's read lands, and the links start nothing until the entries land.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -9,7 +12,7 @@ reprisekit::strings!("welcome");
 use reprise_settings::welcome as settings;
 use repriseapp::keys::form_input;
 use repriseapp::oneshot::NoticeBox;
-use repriseapp::{App, Caption, Child, Ctx, Event, Reply, WinId};
+use repriseapp::{App, Caption, Child, Ctx, Event, Reply, Start, Waker, WinId};
 use reprisefs::apps::AppEntry;
 use reprisekit::access::Tree;
 
@@ -18,9 +21,34 @@ use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
+use reprisexdg::worker::Worker;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
+
+/// How long the loop waits on a file under home before it goes on without it. Tests wait as long
+/// as it takes.
+const HOME_WAIT: Duration = if cfg!(test) {
+    Duration::from_secs(60)
+} else {
+    reprisexdg::worker::WAIT
+};
+
+/// Each link with an installed and shown desktop entry, by link id.
+type Entries = Vec<(&'static str, AppEntry)>;
+
+/// Whether the first login's flag was set, once its read lands.
+type Flag = Arc<Mutex<Option<bool>>>;
+
+/// What a `--first-login` start found of the flag.
+enum Login {
+    Show,
+    Skip,
+    /// Not read within [`HOME_WAIT`]: Welcome waits hidden for it.
+    Waiting(Flag),
+}
 
 /// The last page's buttons and the desktop entries they start; a button shows only while its
 /// entry is installed and shown.
@@ -47,7 +75,8 @@ struct WelcomeApp {
     config: PathBuf,
     /// The picks the config file has; the pages' own run ahead of them until a write lands.
     picks: Picks,
-    entries: Vec<(Link, AppEntry)>,
+    /// None until the read lands; until then every link shows and starts nothing.
+    entries: Option<Entries>,
     /// Built at the first event, with the window's text renderer.
     welcome: Option<Welcome>,
     /// The box telling why a pick was not written.
@@ -58,6 +87,34 @@ struct WelcomeApp {
     asked: (i32, i32),
     /// [`repriseapp::session_dark`] as the picks were last read: a schedule turning changes them.
     session_dark: bool,
+    /// Clears the first login's flag and reads the links' entries, in order, off the loop.
+    home: Worker,
+    /// The loop's waker for `home`'s jobs, once the loop runs.
+    home_wake: Arc<OnceLock<Waker>>,
+    /// The entries read past the loop's wait, taken on a wake.
+    late: Arc<Mutex<Option<Entries>>>,
+    /// Close came while `home` was still out: the window is hidden and Welcome ends once it is
+    /// done.
+    closing: bool,
+    /// While the first login's flag is not read: the window is hidden, shows once the flag
+    /// lands set, and Welcome ends if it lands unset.
+    login: Option<Flag>,
+}
+
+/// A worker for the files under home, with the cell it takes the loop's waker from.
+fn home() -> (Worker, Arc<OnceLock<Waker>>) {
+    let wake: Arc<OnceLock<Waker>> = Arc::default();
+    let waker = wake.clone();
+    let worker = Worker::waking("welcome-home", move || {
+        if let Some(w) = waker.get() {
+            w.wake();
+        }
+    });
+    (worker, wake)
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn read(path: &std::path::Path) -> String {
@@ -65,18 +122,98 @@ fn read(path: &std::path::Path) -> String {
 }
 
 impl WelcomeApp {
-    fn new(config: PathBuf, entries: Vec<(Link, AppEntry)>) -> Self {
+    fn new(config: PathBuf, (home, home_wake): (Worker, Arc<OnceLock<Waker>>)) -> Self {
         let picks = settings::read(&read(&config));
         WelcomeApp {
             config,
             picks,
-            entries,
+            entries: None,
             welcome: None,
             error: NoticeBox::default(),
             dialog: None,
             asked: welcome::CLIENT,
             session_dark: repriseapp::session_dark(),
+            home,
+            home_wake,
+            late: Arc::default(),
+            closing: false,
+            login: None,
         }
+    }
+
+    /// Looks up the links' desktop entries with `find` on `home`; past [`HOME_WAIT`] they land
+    /// on a wake.
+    fn find_entries(&mut self, find: fn(&str) -> Option<AppEntry>) {
+        let ids: Vec<_> = (links().into_iter())
+            .map(|(link, desktop)| (link.id, desktop))
+            .collect();
+        let read = move || -> Entries {
+            (ids.into_iter())
+                .filter_map(|(id, desktop)| Some((id, find(desktop)?)))
+                .collect()
+        };
+        let late = self.late.clone();
+        let land = move |found| *lock(&late) = Some(found);
+        match self.home.ask_or_leave("entries", HOME_WAIT, read, land) {
+            Some(found) => self.entries = Some(found),
+            None => log::warn!("the desktop entries do not answer; the links start once they do"),
+        }
+    }
+
+    /// The last page's buttons: every link until the entries land, then those with an entry.
+    fn shown_links(&self) -> Vec<Link> {
+        let has = |id: &str| {
+            (self.entries.as_ref()).is_none_or(|e| e.iter().any(|(found, _)| *found == id))
+        };
+        (links().into_iter())
+            .map(|(link, _)| link)
+            .filter(|link| has(link.id))
+            .collect()
+    }
+
+    /// On a wake: the flag and the entries that landed past the wait; a closing Welcome ends
+    /// once `home` is done.
+    fn woke(&mut self, ctx: &Ctx) -> Reply {
+        if self.closing {
+            return self.close();
+        }
+        let shown = match self.login.as_ref().map(|flag| lock(flag).take()) {
+            Some(Some(true)) => self.login.take().is_some(),
+            Some(Some(false)) => {
+                return Reply {
+                    quit: true,
+                    ..Reply::none()
+                };
+            }
+            Some(None) | None => false,
+        };
+        let Some(found) = lock(&self.late).take() else {
+            return if shown {
+                Reply::redraw()
+            } else {
+                Reply::none()
+            };
+        };
+        self.entries = Some(found);
+        let links = self.shown_links();
+        if let Some(w) = &mut self.welcome {
+            w.set_links(links, &ctx.text, &ctx.forms());
+        }
+        Reply::redraw()
+    }
+
+    /// Quits once `home` is done; until then the window is hidden.
+    fn close(&mut self) -> Reply {
+        if self.home.idle() {
+            return Reply {
+                quit: true,
+                ..Reply::none()
+            };
+        }
+        if !std::mem::replace(&mut self.closing, true) {
+            log::warn!("home does not answer; Welcome ends once it does");
+        }
+        Reply::none()
     }
 
     /// The pages, laid out again first when the text size moved or a schedule turned the session.
@@ -92,9 +229,9 @@ impl WelcomeApp {
                 w.go(w.page, &ctx.text, &forms);
             }
         }
+        let links = self.shown_links();
         let w = self.welcome.get_or_insert_with(|| {
             let sample = settings::sample(&read(&self.config), &self.picks);
-            let links = self.entries.iter().map(|(l, _)| l.clone()).collect();
             let mut w = Welcome::new(self.picks, sample, links, &ctx.text, &forms);
             w.keys = settings::ready_keys(&read(&self.config));
             w
@@ -126,10 +263,7 @@ impl WelcomeApp {
                 Reply::redraw()
             }
             Outcome::Open(id) => self.open(id),
-            Outcome::Close => Reply {
-                quit: true,
-                ..Reply::none()
-            },
+            Outcome::Close => self.close(),
         }
     }
 
@@ -156,8 +290,9 @@ impl WelcomeApp {
         self.error.show(&reprisekit::tr!("title"), text, None);
     }
 
+    /// Starts link `id`'s program; nothing before the entries land.
     fn open(&self, id: &str) -> Reply {
-        let Some((_, e)) = self.entries.iter().find(|(l, _)| l.id == id) else {
+        let Some((_, e)) = self.entries.iter().flatten().find(|(l, _)| *l == id) else {
             return Reply::none();
         };
         match reprisefs::apps::launch_argv(e, &repriseconf::current().terminal) {
@@ -189,13 +324,28 @@ impl App for WelcomeApp {
     }
 
     fn children(&self) -> Vec<Child> {
-        (self.dialog.as_ref())
+        (self.dialog.as_ref().filter(|_| !self.closing))
             .and_then(|(text, forms)| self.error.child(text, forms))
             .into_iter()
             .collect()
     }
 
+    fn start(&mut self, waker: Waker) -> Start {
+        let _ = self.home_wake.set(waker.clone());
+        let flag = (self.login.as_ref()).is_some_and(|flag| lock(flag).is_some());
+        if flag || lock(&self.late).is_some() {
+            waker.wake();
+        }
+        Start::Continue
+    }
+
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        if ev == Event::Wake {
+            return self.woke(ctx);
+        }
+        if self.closing {
+            return Reply::none();
+        }
         self.dialog = Some((ctx.text.clone(), ctx.forms()));
         if self.error.owns(win) {
             return self.error.event(win, &ev, &ctx.text, &ctx.forms());
@@ -230,6 +380,10 @@ impl repriseapp::Extended for WelcomeApp {
         true
     }
 
+    fn hidden(&self) -> bool {
+        self.closing || self.login.is_some()
+    }
+
     fn caption(&self, _win: WinId) -> Caption {
         Caption::Fixed
     }
@@ -254,19 +408,33 @@ impl repriseapp::Extended for WelcomeApp {
     }
 }
 
-/// Whether a `--first-login` start has anything to show: the flag is set, and is cleared here so
-/// Welcome runs once.
-fn first_login() -> bool {
-    let state = repriseconf::state_path();
-    match repriseconf::welcome::take(&state) {
-        Ok(true) => true,
-        Ok(false) => {
-            log::info!("not a first login, nothing to show");
-            false
+/// Whether a `--first-login` start has anything to show: the flag in `state` is set, and is
+/// cleared on `home` so Welcome runs once. A flag that cannot be cleared shows nothing.
+fn first_login(home: &Worker, state: PathBuf) -> Login {
+    let shown = state.display().to_string();
+    let named = shown.clone();
+    let flag = Flag::default();
+    let landed = flag.clone();
+    let take = move || repriseconf::welcome::take(&state);
+    let late = move |taken: Result<bool, String>| {
+        if let Err(e) = &taken {
+            log::warn!("{named}: {e}");
         }
-        Err(e) => {
-            log::warn!("{}: {e}", state.display());
-            false
+        *lock(&landed) = Some(taken == Ok(true));
+    };
+    match home.ask_or_leave("first-login", HOME_WAIT, take, late) {
+        Some(Ok(true)) => Login::Show,
+        Some(Ok(false)) => {
+            log::info!("not a first login, nothing to show");
+            Login::Skip
+        }
+        Some(Err(e)) => {
+            log::warn!("{shown}: {e}");
+            Login::Skip
+        }
+        None => {
+            log::warn!("{shown} does not answer; Welcome shows once it says this is a first login");
+            Login::Waiting(flag)
         }
     }
 }
@@ -274,14 +442,19 @@ fn first_login() -> bool {
 /// Runs the program; `args` are the command line after the program's name.
 pub fn main(args: Vec<OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    if args.iter().any(|a| a == "--first-login") && !first_login() {
-        return;
-    }
-    let entries = links()
-        .into_iter()
-        .filter_map(|(l, id)| Some((l, settings::entry(id)?)))
-        .collect();
-    let app = WelcomeApp::new(repriseconf::config_path(), entries);
+    let home = home();
+    let login = match args.iter().any(|a| a == "--first-login") {
+        true => first_login(&home.0, repriseconf::state_path()),
+        false => Login::Show,
+    };
+    let waiting = match login {
+        Login::Show => None,
+        Login::Skip => return,
+        Login::Waiting(flag) => Some(flag),
+    };
+    let mut app = WelcomeApp::new(repriseconf::config_path(), home);
+    app.login = waiting;
+    app.find_entries(settings::entry);
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
 }
 
@@ -329,7 +502,7 @@ mod tests {
     fn a_pick_lands_in_the_config_file_and_keeps_its_comments() {
         let config = scratch("pick").join("config.toml");
         std::fs::write(&config, "# mine\nterminal = \"foot\"\n").unwrap();
-        let mut app = WelcomeApp::new(config.clone(), Vec::new());
+        let mut app = WelcomeApp::new(config.clone(), home());
         let ctx = test_ctx(100);
         app.welcome(&ctx).picks.interface = Interface::Glass;
         app.picked(&ctx);
@@ -350,7 +523,7 @@ mod tests {
         )
         .unwrap();
         repriseapp::set_session_dark(false);
-        let mut app = WelcomeApp::new(config, Vec::new());
+        let mut app = WelcomeApp::new(config, home());
         let ctx = test_ctx(100);
         let sample_dark = |w: &Welcome| match &w.wizard.form.item("sample").unwrap().control {
             reprisekit::controls::form::Control::Sample { theme, .. } => theme.colors.is_dark(),
@@ -371,7 +544,7 @@ mod tests {
         let blocker = dir.join("reprise");
         std::fs::write(&blocker, "").unwrap();
         let config = blocker.join("config.toml");
-        let mut app = WelcomeApp::new(config.clone(), Vec::new());
+        let mut app = WelcomeApp::new(config.clone(), home());
         let ctx = test_ctx(100);
         app.welcome(&ctx).picks.interface = Interface::Glass;
         app.picked(&ctx);
@@ -392,8 +565,8 @@ mod tests {
     fn two_welcomes_on_one_file_keep_each_others_picks() {
         let config = scratch("two").join("config.toml");
         let (mut a, mut b) = (
-            WelcomeApp::new(config.clone(), Vec::new()),
-            WelcomeApp::new(config.clone(), Vec::new()),
+            WelcomeApp::new(config.clone(), home()),
+            WelcomeApp::new(config.clone(), home()),
         );
         let ctx = test_ctx(100);
         a.welcome(&ctx).picks.interface = Interface::Glass;
@@ -407,7 +580,7 @@ mod tests {
 
     #[test]
     fn the_window_follows_the_text_size() {
-        let mut app = WelcomeApp::new(scratch("size").join("config.toml"), Vec::new());
+        let mut app = WelcomeApp::new(scratch("size").join("config.toml"), home());
         let mut ctx = test_ctx(100);
         ctx.size = ctx.forms().text.size(welcome::CLIENT);
         let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
@@ -421,6 +594,129 @@ mod tests {
         assert_eq!(
             reply.size, None,
             "a window held at its old size is not asked again"
+        );
+    }
+
+    /// Holds `home` on a job it gave up on, as a home that stopped answering; the returned sender
+    /// lets it go.
+    fn stop(home: &Worker) -> std::sync::mpsc::Sender<()> {
+        let (go, gate) = std::sync::mpsc::channel::<()>();
+        let held = home.send(move || {
+            let _ = gate.recv();
+        });
+        assert_eq!(held.wait(Duration::ZERO), None);
+        go
+    }
+
+    fn settings_entry(desktop: &str) -> Option<AppEntry> {
+        let id = reprisefs::apps::DesktopId::from_file_name(desktop)?;
+        let text = "[Desktop Entry]\nType=Application\nName=Settings\nExec=reprise-settings\n";
+        (desktop == "reprise-settings.desktop")
+            .then(|| reprisefs::apps::parse_desktop(text, &id))
+            .flatten()
+    }
+
+    /// Wakes `app` until `done` says so; the reply of that wake.
+    fn wake_until(app: &mut WelcomeApp, what: &str, done: impl Fn(&WelcomeApp, &Reply) -> bool) {
+        let mut ctx = test_ctx(100);
+        let until = std::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            let reply = app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+            if done(app, &reply) {
+                return;
+            }
+            assert!(std::time::Instant::now() < until, "{what}");
+            std::thread::yield_now();
+        }
+    }
+
+    /// A Welcome started by `--first-login` on a state file whose read is held past the wait,
+    /// with the flag `set`; the sender lets the read go.
+    fn first_login_held(
+        tag: &str,
+        set: bool,
+    ) -> (WelcomeApp, PathBuf, std::sync::mpsc::Sender<()>) {
+        let dir = scratch(tag);
+        let state = dir.join("state.toml");
+        repriseconf::welcome::set(&state, set).unwrap();
+        let mut app = WelcomeApp::new(dir.join("config.toml"), home());
+        let go = stop(&app.home);
+        let Login::Waiting(flag) = first_login(&app.home, state.clone()) else {
+            panic!("the read is held past the wait");
+        };
+        app.login = Some(flag);
+        app.start(Waker::noop());
+        assert!(repriseapp::Extended::hidden(&app), "hidden until it lands");
+        (app, state, go)
+    }
+
+    #[test]
+    fn a_first_login_whose_flag_lands_set_past_the_wait_shows_then_and_clears_it() {
+        let (mut app, state, go) = first_login_held("late-set", true);
+        go.send(()).unwrap();
+        wake_until(&mut app, "it never showed", |app, reply| {
+            assert!(!reply.quit, "a first login does not end");
+            !repriseapp::Extended::hidden(app)
+        });
+        assert!(
+            !repriseconf::welcome::pending(&state),
+            "the flag is cleared"
+        );
+    }
+
+    #[test]
+    fn a_login_whose_flag_lands_unset_past_the_wait_ends_without_showing() {
+        let (mut app, _, go) = first_login_held("late-unset", false);
+        go.send(()).unwrap();
+        wake_until(&mut app, "it never ended", |app, reply| {
+            assert!(repriseapp::Extended::hidden(app), "it never shows");
+            reply.quit
+        });
+    }
+
+    #[test]
+    fn a_close_while_the_entries_are_out_hides_welcome_and_ends_once_they_land() {
+        let mut app = WelcomeApp::new(scratch("close").join("config.toml"), home());
+        let go = stop(&app.home);
+        app.find_entries(settings_entry);
+        let mut ctx = test_ctx(100);
+        let reply = app.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
+        assert!(!reply.quit, "the entries are still out");
+        assert!(repriseapp::Extended::hidden(&app), "the window is hidden");
+        go.send(()).unwrap();
+        wake_until(&mut app, "it never quit", |_, reply| reply.quit);
+    }
+
+    #[test]
+    fn a_link_starts_nothing_until_the_entries_land_and_one_without_an_entry_goes() {
+        let mut app = WelcomeApp::new(scratch("entries").join("config.toml"), home());
+        let go = stop(&app.home);
+        app.find_entries(settings_entry);
+        let ids = |app: &WelcomeApp| app.shown_links().iter().map(|l| l.id).collect::<Vec<_>>();
+        assert_eq!(
+            ids(&app),
+            ["settings", "import"],
+            "every link until they land"
+        );
+        assert!(
+            app.open("settings").spawn.is_empty(),
+            "inert until it lands"
+        );
+        go.send(()).unwrap();
+        let mut ctx = test_ctx(100);
+        let until = std::time::Instant::now() + Duration::from_secs(30);
+        while app.entries.is_none() {
+            assert!(
+                std::time::Instant::now() < until,
+                "the entries never landed"
+            );
+            app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+            std::thread::yield_now();
+        }
+        assert_eq!(ids(&app), ["settings"]);
+        assert_eq!(
+            app.open("settings").spawn,
+            [vec![OsString::from("reprise-settings")]]
         );
     }
 }
