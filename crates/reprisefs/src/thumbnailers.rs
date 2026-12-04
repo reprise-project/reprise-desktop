@@ -229,20 +229,24 @@ pub fn installed() -> Arc<Thumbnailers> {
 }
 
 /// The thumbnailers in the [`dirs`] outside home, whose programs are on the `PATH` folders
-/// outside home: what [`installed`] has while home does not answer.
+/// outside home: what [`installed`] has while home does not answer. Read on a worker for [`WAIT`]
+/// too, as `under_home` goes by the paths' text and a folder can still reach home; none past it.
 fn system() -> Arc<Thumbnailers> {
     static SYSTEM: OnceLock<Arc<Thumbnailers>> = OnceLock::new();
-    SYSTEM
-        .get_or_init(|| {
-            log::warn!("thumbnailers: home does not answer; its thumbnailers are left out");
-            let dirs: Vec<PathBuf> = dirs().into_iter().filter(|d| !under_home(d)).collect();
-            let path = std::env::var_os("PATH").map(|p| {
-                let outside = std::env::split_paths(&p).filter(|d| !under_home(d));
-                std::env::join_paths(outside).unwrap_or_default()
-            });
-            Arc::new(Thumbnailers::load_on(&dirs, path.as_deref()))
-        })
-        .clone()
+    static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("system thumbnailers"));
+    let read = || {
+        log::warn!("thumbnailers: home does not answer; its thumbnailers are left out");
+        let dirs: Vec<PathBuf> = dirs().into_iter().filter(|d| !under_home(d)).collect();
+        let path = std::env::var_os("PATH").map(|p| {
+            let outside = std::env::split_paths(&p).filter(|d| !under_home(d));
+            std::env::join_paths(outside).unwrap_or_default()
+        });
+        Arc::new(Thumbnailers::load_on(&dirs, path.as_deref()))
+    };
+    if let Some(list) = SYSTEM.get() {
+        return list.clone();
+    }
+    (READS.ask(WAIT, move || SYSTEM.get_or_init(read).clone())).unwrap_or_default()
 }
 
 #[derive(Debug, PartialEq, Eq)]

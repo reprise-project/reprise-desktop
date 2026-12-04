@@ -1957,8 +1957,9 @@ impl Explorer {
 
     /// Starts the read of `place` on a listing thread that wakes the window once it answers.
     /// While a test holds listings, it waits for the test's write lock to drop first.
-    fn spawn_listing(&self, place: Place, ctx: &Ctx) -> Job<Read> {
-        let read = self.reader(place, ctx);
+    fn spawn_listing(&mut self, place: Place, ctx: &Ctx) -> Job<Read> {
+        let (read, fill) = self.reader(place, ctx);
+        self.filling.extend(fill);
         #[cfg(test)]
         if let Some(gate) = self.held_listings.clone() {
             return Job::spawn(Some(&ctx.wake), move || {
@@ -1973,8 +1974,17 @@ impl Explorer {
     /// it on a thread of their own and taken while each comes within [`Explorer::tree_wait`]: a
     /// node that does not answer (a Desktop on a home that stopped answering) and those after it
     /// are left to [`Explorer::tree_follow_with`]. A node whose fill is out ([`Explorer::fill_node`])
-    /// and those after it are not read again, so relists on a dead home hold one thread.
-    pub(crate) fn reader(&self, place: Place, ctx: &Ctx) -> impl FnOnce() -> Read + Send + 'static {
+    /// and those after it are not read again, so relists on a dead home hold one thread. The first
+    /// node read is that node's fill from the start, returned for `filling`: a listing left before
+    /// it lands, or overtaken by another, holds no read of its own.
+    pub(crate) fn reader(
+        &self,
+        place: Place,
+        ctx: &Ctx,
+    ) -> (
+        impl FnOnce() -> Read + Send + 'static,
+        Option<foldertree::Fill>,
+    ) {
         let (globs, show_hidden) = (self.globs.clone(), self.folders.show_hidden);
         let (drives, volumes) = (self.drives.clone(), self.volumes.clone());
         let shares = self.shares.shares.clone();
@@ -1985,6 +1995,20 @@ impl Explorer {
         if let Some(k) = to_fill.iter().position(out) {
             to_fill.truncate(k);
         }
+        let first = to_fill
+            .first()
+            .and_then(|p| Some((p.clone(), self.tree_path_of(p)?)));
+        let (mut fill_tx, fill) = match first {
+            Some((p, at)) => {
+                let (tx, job) = Job::pair();
+                let fill = foldertree::Fill {
+                    listing: true,
+                    ..foldertree::Fill::new(p, at, job)
+                };
+                (Some(tx), Some(fill))
+            }
+            None => (None, None),
+        };
         let scale = ctx.icons.scale();
         let sizes = shellview::listing_px(ctx.theme.text);
         let archives = self.archives.clone();
@@ -1996,7 +2020,7 @@ impl Explorer {
         let wake = ctx.wake.clone();
         #[cfg(test)]
         let held_trees = self.held_trees.clone();
-        move || {
+        let read = move || {
             let (sends, jobs): (Vec<_>, Vec<_>) = (to_fill.into_iter())
                 .map(|p| {
                     let (tx, job) = Job::pair();
@@ -2011,10 +2035,14 @@ impl Explorer {
                     for (p, tx) in sends {
                         let at = (world.px, world.scale);
                         let read = foldertree::read_kids(&p, &inp, &[], at, &world.specials);
-                        if tx.send(read).is_err() {
+                        if let Some(fill) = fill_tx.take() {
+                            let _ = fill.send(read.clone());
+                        }
+                        let listed = tx.send(read).is_ok();
+                        wake.wake();
+                        if !listed {
                             break;
                         }
-                        wake.wake();
                     }
                 }));
             }
@@ -2050,7 +2078,8 @@ impl Explorer {
                 late,
                 templates: Some(place::templates()),
             }
-        }
+        };
+        (read, fill)
     }
 
     /// Shows a place read late ([`Explorer::show`]), keeping the view when it is the one shown.

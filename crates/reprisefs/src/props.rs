@@ -1086,7 +1086,7 @@ pub fn default_app(mime: &str, apps: &[AppEntry]) -> Option<usize> {
 
 /// What a type's default program is looked up in: the mime-apps lists, and at lookup the type
 /// tree ([`MimeTree::shared`]). A host reads the lists off its loop, as the user's lie under home,
-/// and looks up on it.
+/// and looks up on it; the read starts the tree's own, so a lookup does not wait on it.
 #[derive(Clone, Debug, Default)]
 pub struct Defaults {
     lists: Vec<String>,
@@ -1095,6 +1095,7 @@ pub struct Defaults {
 impl Defaults {
     /// The lists; a list that cannot be read counts as none.
     pub fn read() -> Defaults {
+        MimeTree::shared();
         let lists = (mimeapps_paths().iter())
             .filter_map(|p| std::fs::read_to_string(p).ok())
             .collect();
@@ -1104,6 +1105,7 @@ impl Defaults {
     /// [`Defaults::read`], or None when a list lies on a broken mount, for a host to keep its last
     /// read in place of one missing the user's choices.
     pub fn try_read() -> Option<Defaults> {
+        MimeTree::shared();
         let lists = lists_unless_broken(&mimeapps_paths(), |p| std::fs::read_to_string(p))?;
         Some(Defaults { lists })
     }

@@ -460,6 +460,8 @@ impl Explorer {
         if let Some(kids) = late.as_ref().and_then(|(_, job)| job.take()) {
             read.extend(late.take().map(|(p, _)| (p, kids)));
         }
+        // A listing that read a node itself makes the fills listings started for it moot.
+        (self.filling).retain(|f| !(f.listing && read.iter().any(|(p, _)| *p == f.place)));
         // A node read within the wait fills here and the walk goes on, each node once.
         let mut tried = Vec::new();
         while let Some(path) = self.walk_to(place, std::mem::take(&mut read), ctx) {
