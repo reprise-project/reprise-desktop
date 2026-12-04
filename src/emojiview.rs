@@ -299,6 +299,8 @@ impl State {
     /// Type `text` to the keyboard's client through a keymap made for it. Nothing is sent when no
     /// client has the keyboard, or to a keyring prompt whose arm is shut.
     pub(crate) fn type_text(&mut self, text: &str) {
+        // Before the keyring check and the keymap: the enter may rearm the keyring prompt.
+        self.follow_client_keyboard();
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };

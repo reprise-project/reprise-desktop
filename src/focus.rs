@@ -575,7 +575,7 @@ impl State {
     }
 
     /// Move the seat's keyboard to `w`. An exclusive layer surface keeps it
-    /// instead: the window still draws as active.
+    /// instead: the window's frame still draws as active.
     pub fn claim_keyboard(&mut self, w: WindowId) {
         if self.desktop_locked() || crate::layer::holds_keyboard(self) {
             return;
@@ -629,6 +629,8 @@ impl State {
             }
             keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
         }
+        // A surface taking the keyboard while Reprise holds the keys waits for them.
+        self.follow_client_keyboard();
         self.follow_field_keyboard();
         // Which tree has the focus follows the keyboard (`access::focus_of`).
         crate::access::touch(self);

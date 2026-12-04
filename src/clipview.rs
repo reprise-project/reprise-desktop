@@ -296,6 +296,8 @@ impl State {
     /// is sent when no client has the keyboard, or the keyring prompt's arm
     /// holds off text.
     pub(crate) fn send_paste(&mut self) {
+        // Before the keyring check and the mask: the enter may rearm the keyring prompt.
+        self.follow_client_keyboard();
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };

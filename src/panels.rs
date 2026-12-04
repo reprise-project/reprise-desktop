@@ -302,10 +302,11 @@ mod tests {
         }
     }
 
-    /// An input method that binds while the picker waits keeps the client's text input entered
-    /// once the wait ends, so the text input it activated on stays the one it types into.
+    /// An input method that binds while the picker waits loses the client's text input with the
+    /// keyboard while the picker is up, and is active on it again once the picker closes.
     #[test]
-    fn an_input_method_bound_during_the_wait_keeps_the_text_input_entered() {
+    fn an_input_method_bound_during_the_wait_types_into_the_text_input_once_the_picker_closes() {
+        const KEY_ESC: u32 = 1;
         let (mut h, mut c, ti) = window_with_text_input();
         h.state.toggle_emoji();
         h.roundtrip(&mut c);
@@ -321,9 +322,26 @@ mod tests {
         h.until("the picker opens", |s| s.panels.emojiview.is_some());
         h.roundtrip(&mut c);
         assert!(!reports_caret(&h), "the compositor stops reporting");
+        assert!(!c.side.text_input_entered[ti], "left with the keyboard");
+
+        h.roundtrip(&mut m);
+        m.side.ims[0].events.clear();
+        h.key(KEY_ESC, true);
+        h.key(KEY_ESC, false);
+        h.roundtrip(&mut c);
         assert!(
             c.side.text_input_entered[ti],
-            "the text input stays entered under the input method"
+            "entered again with the keyboard"
+        );
+        let text_input = &c.side.text_inputs[ti];
+        text_input.enable();
+        text_input.commit();
+        h.roundtrip(&mut c);
+        h.roundtrip(&mut m);
+        assert!(
+            (m.side.ims[0].events).contains(&crate::harness::ImHeard::Activate),
+            "the input method is active on it: {:?}",
+            m.side.ims[0].events
         );
     }
 
