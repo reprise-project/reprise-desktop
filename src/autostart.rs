@@ -71,19 +71,17 @@ pub fn start(state: &mut State, session_begun: std::thread::JoinHandle<()>, afte
         let session = reprisefs::scope::launch_session();
         let session = session.as_deref();
         let mut started = Vec::new();
-        launch_left(
+        let children = launch_left(
             &run,
             after_crash,
             session,
             running_scopes,
+            children,
             DYING_GRACE,
             |e| started.extend(launch(e, &terminal, &env).map(|pid| (pid, e.clone()))),
         );
-        // After the grace, so a helper the crash ended is gone or a zombie by then.
-        if after_crash {
-            let kept = surviving(&run, &live_children(), &started, &terminal);
-            started.extend(kept);
-        }
+        let kept = surviving(&run, &children, &started, &terminal);
+        started.extend(kept);
         Box::new(move |state: &mut State| {
             let early = state.helpers.started(started);
             helpers_ended(state, &early);
@@ -276,7 +274,9 @@ struct Child {
 
 /// The entries of `run` that `launched` did not start again, each with the child in an app scope
 /// of its id that runs its command: helpers started before a crash, which the re-exec kept as
-/// children. A window of the same id (Sounds, Network Connections) runs another command.
+/// children. A window of the same id (Sounds, Network Connections) runs another command. A zombie
+/// has no command left; one in the scope stands in when no child runs the command, so its
+/// pending end restarts the helper.
 fn surviving(
     run: &[Entry],
     children: &[Child],
@@ -288,9 +288,10 @@ fn surviving(
         .filter_map(|e| {
             let app = reprisefs::apps::AppId::new(&e.id)?;
             let exec = e.argv(terminal);
-            let child = children.iter().find(|c| {
-                reprisefs::scope::is_app_scope(&c.unit, &app) && same_command(&c.argv, &exec)
-            })?;
+            let in_scope = |c: &&Child| reprisefs::scope::is_app_scope(&c.unit, &app);
+            let child = (children.iter().filter(in_scope))
+                .find(|c| same_command(&c.argv, &exec))
+                .or_else(|| children.iter().filter(in_scope).find(|c| c.argv.is_empty()))?;
             Some((child.pid, e.clone()))
         })
         .collect()
@@ -305,8 +306,8 @@ fn same_command(running: &[OsString], exec: &[OsString]) -> bool {
     }
 }
 
-/// This process's children that are not zombies.
-fn live_children() -> Vec<Child> {
+/// This process's children, zombies (no command line) included.
+fn children() -> Vec<Child> {
     let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
         return Vec::new();
     };
@@ -320,11 +321,6 @@ fn live_children() -> Vec<Child> {
     }
     pids.into_iter()
         .filter_map(|pid| {
-            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-            let state = stat.rsplit_once(") ")?.1.chars().next()?;
-            if state == 'Z' {
-                return None;
-            }
             let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
             let unit = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
             let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
@@ -343,17 +339,20 @@ fn live_children() -> Vec<Child> {
 
 /// `launch` each of `run`. After a crash, an entry whose app scope of `session` is in `list()`
 /// starts only if that scope is gone after `grace`, so a program still exiting doesn't block it.
+/// Returns `scan()` taken after the grace and before the second `list()`: a child that ends
+/// after the scan either loses its scope by that `list()` and starts again, or is in the scan.
 fn launch_left(
     run: &[Entry],
     after_crash: bool,
     session: Option<&str>,
     list: impl Fn() -> Vec<String>,
+    scan: impl FnOnce() -> Vec<Child>,
     grace: Duration,
     mut launch: impl FnMut(&Entry),
-) {
+) -> Vec<Child> {
     if !after_crash {
         run.iter().for_each(launch);
-        return;
+        return Vec::new();
     }
     let first = to_launch(run, &list(), session);
     let waiting: Vec<Entry> = run
@@ -363,12 +362,14 @@ fn launch_left(
         .collect();
     first.into_iter().for_each(&mut launch);
     if waiting.is_empty() {
-        return;
+        return Vec::new();
     }
     std::thread::sleep(grace);
+    let children = scan();
     to_launch(&waiting, &list(), session)
         .into_iter()
         .for_each(launch);
+    children
 }
 
 /// The user manager's app scopes that still have a process; none when it does not answer within
@@ -567,17 +568,22 @@ mod tests {
         let scope = "app-reprise-syncthing-1ax2.scope".to_string();
         let launched = |after_crash: bool, listings: Vec<Vec<String>>| {
             let listings = std::cell::RefCell::new(listings.into_iter());
-            let mut got = Vec::new();
+            let got = std::cell::RefCell::new(Vec::new());
             let list = || {
+                got.borrow_mut().push("(list)".to_string());
                 listings
                     .borrow_mut()
                     .next()
                     .expect("one listing more than expected")
             };
-            launch_left(&run, after_crash, None, list, Duration::ZERO, |e| {
-                got.push(e.id.clone())
+            let scan = || {
+                got.borrow_mut().push("(scan)".to_string());
+                Vec::new()
+            };
+            launch_left(&run, after_crash, None, list, scan, Duration::ZERO, |e| {
+                got.borrow_mut().push(e.id.clone())
             });
-            got
+            got.into_inner()
         };
         assert_eq!(
             launched(false, vec![]),
@@ -586,17 +592,17 @@ mod tests {
         );
         assert_eq!(
             launched(true, vec![vec![scope.clone()], vec![]]),
-            ["a", "syncthing"],
-            "the scope went during the grace"
+            ["(list)", "a", "(scan)", "(list)", "syncthing"],
+            "the scope went during the grace; the children are read before it is looked at again"
         );
         assert_eq!(
             launched(true, vec![vec![scope.clone()], vec![scope]]),
-            ["a"],
+            ["(list)", "a", "(scan)", "(list)"],
             "the scope still runs"
         );
         assert_eq!(
             launched(true, vec![vec![]]),
-            ["syncthing", "a"],
+            ["(list)", "syncthing", "a"],
             "no scope, no second listing"
         );
     }
@@ -632,6 +638,22 @@ mod tests {
             surviving(&run, &children[..2], &[], "foot").is_empty(),
             "the Sounds window alone is no helper"
         );
+    }
+
+    #[test]
+    fn after_a_crash_a_zombie_in_the_helpers_scope_is_watched_when_no_child_runs_its_command() {
+        let run = [helper("reprise-sound")];
+        let zombie = child(44, SOUND_SCOPE, &[]);
+        let tray = child(43, SOUND_SCOPE, &["reprise-sound", "--tray"]);
+        let pids = |children: &[Child]| -> Vec<u32> {
+            (surviving(&run, children, &[], "foot").into_iter())
+                .map(|(pid, _)| pid)
+                .collect()
+        };
+        assert_eq!(pids(&[zombie, tray]), [43], "the tray before a zombie");
+        let zombie = child(44, SOUND_SCOPE, &[]);
+        let foot = child(45, "app-reprise-foot-s3x1x2x0.scope", &[]);
+        assert_eq!(pids(&[foot, zombie]), [44], "the zombie in its scope");
     }
 
     #[test]
