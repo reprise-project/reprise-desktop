@@ -32,11 +32,16 @@ impl State {
     /// `held` while one is up, and otherwise opened under the 3D switcher joins its stack
     /// (`flip_join`) and stays hidden until its cards land (`flip_hide_dialog`).
     pub fn open_dialog(&mut self, d: Dialog) {
+        self.open_dialog_id(d);
+    }
+
+    /// [`State::open_dialog`], returning the id of the dialog shown or raised; None while it is
+    /// held.
+    pub(crate) fn open_dialog_id(&mut self, d: Dialog) -> Option<u64> {
         if matches!(d.style, Style::Welcome(_)) {
             self.switcher_cancel();
             self.close_all_dialogs();
-            self.open_view(d, None);
-            return;
+            return self.open_view(d, None);
         }
         if self.dialog_is_modal() {
             let held = &mut self.dialogs.held;
@@ -44,7 +49,7 @@ impl State {
                 Some(i) => held[i] = d,
                 None => held.push(d),
             }
-            return;
+            return None;
         }
         let same = self
             .dialogs
@@ -60,10 +65,9 @@ impl State {
                 if shown && let Some(j) = self.dialog_index(id) {
                     self.redraw_dialog(j);
                 }
+                Some(id)
             }
-            None => {
-                self.open_view(d, None);
-            }
+            None => self.open_view(d, None),
         }
     }
 

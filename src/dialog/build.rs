@@ -314,6 +314,11 @@ impl Dialog {
         }
     }
 
+    /// Name `program` in End Program's caption, once its process name is read.
+    pub fn name_end_program(&mut self, program: &str) {
+        self.title = tr!("dlg-end-program-title", program = program);
+    }
+
     /// The question before the `program` file at `path` runs (`confirm_scripts`); Run remembers
     /// the pick and runs a script as `open` says.
     pub fn ask_run(
