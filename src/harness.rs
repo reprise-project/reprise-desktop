@@ -125,6 +125,22 @@ pub const HANG: std::time::Duration = std::time::Duration::from_secs(30);
 
 const CHILD: &str = "REPRISE_TEST_CHILD";
 
+/// Set (to anything but 0) where the host allows an unprivileged user namespace and FUSE: a
+/// [`StoppedMount`] test fails there instead of skipping.
+const REQUIRE_MOUNTS: &str = "REPRISE_TEST_MOUNTS";
+
+/// A child's exit status when it found no FUSE mount (automake's "skipped").
+const SKIPPED: i32 = 77;
+
+/// Reports that test `name` could not run here: fails it under [`REQUIRE_MOUNTS`].
+fn skipped(name: &str, why: &str) {
+    use std::io::Write;
+    let required = std::env::var_os(REQUIRE_MOUNTS).is_some_and(|v| v != "0");
+    assert!(!required, "{name}: {why}, and {REQUIRE_MOUNTS} is set");
+    // Written past libtest's capture, so a passing run's log shows it.
+    let _ = writeln!(std::io::stderr(), "{name} skipped: {why}");
+}
+
 /// In the child, true. In the parent, reruns test `name` in a child process, whose test session
 /// gives it a home of its own; fails it if it runs past [`HANG`], and returns false.
 pub fn in_child(name: &str) -> bool {
@@ -132,7 +148,8 @@ pub fn in_child(name: &str) -> bool {
 }
 
 /// [`in_child`] with the child in a user and mount namespace of its own, for a
-/// [`StoppedMount`]; false without a child where the host allows none.
+/// [`StoppedMount`]; false without a child where the host allows none, or after a child that
+/// found no FUSE mount, each reported as [`skipped`].
 pub fn in_child_with_mounts(name: &str) -> bool {
     const UNSHARE: [&str; 4] = ["unshare", "--user", "--map-root-user", "--mount"];
     if std::env::var_os(CHILD).is_none() {
@@ -141,7 +158,7 @@ pub fn in_child_with_mounts(name: &str) -> bool {
             .arg("true")
             .status();
         if !probe.is_ok_and(|s| s.success()) {
-            eprintln!("skipped: no user and mount namespace here");
+            skipped(name, "no user and mount namespace here");
             return false;
         }
     }
@@ -181,6 +198,10 @@ fn rerun(name: &str, wrap: &[&str]) -> bool {
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
+    if status.code() == Some(SKIPPED) {
+        skipped(name, "no FUSE mount here");
+        return false;
+    }
     let printed = std::fs::read_to_string(&out).unwrap_or_default();
     assert!(status.success(), "the child failed:\n{printed}");
     assert!(printed.contains("1 passed"), "the child ran the test");
@@ -196,9 +217,17 @@ pub struct StoppedMount {
 }
 
 impl StoppedMount {
-    /// Mounts over `dir`, in a mount namespace of the process's own ([`in_child_with_mounts`]);
-    /// None where the host allows no FUSE mount.
-    pub fn over(dir: &std::path::Path) -> Option<StoppedMount> {
+    /// Mounts over `dir`, in the child of [`in_child_with_mounts`]. Where the host allows no FUSE
+    /// mount the child ends with [`SKIPPED`].
+    pub fn over(dir: &std::path::Path) -> StoppedMount {
+        assert!(
+            std::env::var_os(CHILD).is_some(),
+            "a stopped mount is made in the child of in_child_with_mounts"
+        );
+        StoppedMount::try_over(dir).unwrap_or_else(|| std::process::exit(SKIPPED))
+    }
+
+    fn try_over(dir: &std::path::Path) -> Option<StoppedMount> {
         use std::os::fd::AsRawFd;
         use std::os::unix::ffi::OsStrExt;
         let device = (std::fs::OpenOptions::new().read(true).write(true))

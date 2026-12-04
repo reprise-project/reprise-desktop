@@ -2823,10 +2823,7 @@ fn add_to_desktop_never_waits_on_a_stopped_applications_folder() {
     h.state.app_index = vec![reprisefs::apps::parse_desktop(text, &id).expect("Writer")];
     let add = || crate::startmenu::StartRow::AddToDesktop("writer.desktop".into());
 
-    let Some(stopped) = crate::harness::StoppedMount::over(&apps) else {
-        eprintln!("skipped: no FUSE mount here");
-        return;
-    };
+    let stopped = crate::harness::StoppedMount::over(&apps);
     h.state.start_row(add());
     drop(stopped);
 

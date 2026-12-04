@@ -356,7 +356,14 @@ fn a_list_on_a_broken_mount_fails_the_read_and_a_missing_one_is_skipped() {
     };
     assert_eq!(read(libc::ENOENT), Some(vec!["system".to_string()]));
     assert_eq!(read(libc::EACCES), Some(vec!["system".to_string()]));
-    for broken in [libc::ENOTCONN, libc::EIO, libc::ESTALE, libc::ETIMEDOUT] {
+    for broken in [
+        libc::ENOTCONN,
+        libc::EIO,
+        libc::ESTALE,
+        libc::ETIMEDOUT,
+        libc::EHOSTDOWN,
+        libc::ECONNABORTED,
+    ] {
         assert_eq!(read(broken), None, "errno {broken} fails the read");
     }
 }
