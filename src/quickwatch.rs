@@ -60,7 +60,7 @@ fn sync(state: &mut State, dir: PathBuf) {
                 sync(state, dir.clone());
             }
             if hit {
-                state.quick_reread(&dir);
+                crate::startread::reread_quick(state);
             }
         })
     });

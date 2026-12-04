@@ -1859,7 +1859,8 @@ pub use desktopid::DesktopId;
 pub use plan::{LaunchPlan, PlannedAction, PlannedCommand, Refusal, launch_plan, shown_value};
 pub use terminal::{CommandForm, command_form, in_terminal, terminal_argv};
 pub use trust::{
-    Allowed, allow_failed_why, allow_shown, allow_written, looks_allowed, read_trusted,
+    Allowed, NoKey, allow_failed_why, allow_shown, allow_written, key_cached, looks_allowed,
+    read_trusted, read_trusted_cached, warm_key,
 };
 pub(crate) use trust::{TRUST_XATTR, carry_trust, mark_written};
 #[cfg(test)]

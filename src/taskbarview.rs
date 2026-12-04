@@ -259,10 +259,10 @@ fn to_next_minute() -> Duration {
 pub fn load_quicklaunch(
     config: &crate::config::Config,
     legacy: impl FnOnce() -> Option<Vec<String>>,
-) -> std::io::Result<Vec<QuickItem>> {
+) -> std::io::Result<crate::quicklaunch::Scan> {
     use std::io::ErrorKind::NotFound;
     let Some(dir) = reprisefs::quicklaunch::dir() else {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     };
     let seeded = match std::fs::metadata(&dir) {
         Err(e) if e.kind() == NotFound => crate::quicklaunch::seed(&dir, &config.quicklaunch),
@@ -270,20 +270,20 @@ pub fn load_quicklaunch(
     };
     let stored = crate::quicklaunch::try_read_order(&dir)?;
     let order = seeded.or(stored.clone()).or_else(legacy);
-    let mut items = match crate::quicklaunch::try_scan(&dir, &config.terminal) {
-        Err(e) if e.kind() == NotFound => Vec::new(),
+    let mut scan = match crate::quicklaunch::try_scan(&dir, &config.terminal) {
+        Err(e) if e.kind() == NotFound => Default::default(),
         scanned => scanned?,
     };
     let unknown = order.is_none();
     let order = order.unwrap_or_default();
-    reprisefs::quicklaunch::apply_order(&mut items, &order, |q| &q.file);
+    reprisefs::quicklaunch::apply_order(&mut scan.items, &order, |q| &q.file);
     if stored.is_none()
         && !unknown
         && let Err(e) = reprisefs::quicklaunch::write_order(&dir, &order)
     {
         log::warn!("quicklaunch: could not write the order: {e}");
     }
-    Ok(items)
+    Ok(scan)
 }
 
 pub(crate) fn app_icon(

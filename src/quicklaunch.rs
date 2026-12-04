@@ -48,8 +48,17 @@ pub fn seed(dir: &Path, entries: &[QuickLaunchEntry]) -> Option<Vec<String>> {
     Some(files)
 }
 
+/// A scan of the folder's buttons.
+#[derive(Debug, Default)]
+pub struct Scan {
+    pub items: Vec<QuickItem>,
+    /// A button that looks allowed to launch was read before the trust key, and shows refused
+    /// until a scan with the key (`startread::quick_unkeyed`).
+    pub unkeyed: bool,
+}
+
 /// The buttons in `dir`, sorted by file name; `terminal` wraps entries that want one, as the Programs menu does.
-pub fn scan(dir: &Path, terminal: &str) -> Vec<QuickItem> {
+pub fn scan(dir: &Path, terminal: &str) -> Scan {
     try_scan(dir, terminal).unwrap_or_default()
 }
 
@@ -66,8 +75,9 @@ pub fn try_read_order(dir: &Path) -> std::io::Result<Option<Vec<String>>> {
 }
 
 /// [`scan`], Err when the folder does not list.
-pub fn try_scan(dir: &Path, terminal: &str) -> std::io::Result<Vec<QuickItem>> {
+pub fn try_scan(dir: &Path, terminal: &str) -> std::io::Result<Scan> {
     let rd = std::fs::read_dir(dir)?;
+    let mut unkeyed = false;
     let mut items: Vec<QuickItem> = rd
         .flatten()
         .filter_map(|d| {
@@ -75,8 +85,14 @@ pub fn try_scan(dir: &Path, terminal: &str) -> std::io::Result<Vec<QuickItem>> {
             let file = path.file_name()?.to_str()?.to_string();
             let id = apps::DesktopId::from_file_name(&file)?;
             let (text, trust) = read(&path)?;
-            if trust == Trust::Lost {
-                return lost(&text, &id).map(|entry| QuickItem {
+            let refused = match trust {
+                Trust::Lost => Some(apps::Refusal::Unmarked),
+                Trust::Unkeyed => Some(apps::Refusal::Unchecked),
+                Trust::Launcher | Trust::Plain => None,
+            };
+            if let Some(why) = refused {
+                unkeyed |= trust == Trust::Unkeyed;
+                return lost(&text, &id, why).map(|entry| QuickItem {
                     file,
                     entry,
                     app: None,
@@ -88,21 +104,44 @@ pub fn try_scan(dir: &Path, terminal: &str) -> std::io::Result<Vec<QuickItem>> {
         })
         .collect();
     items.sort_by(|a, b| a.file.cmp(&b.file));
-    Ok(items)
+    Ok(Scan { items, unkeyed })
 }
 
-/// The buttons after `dir` changed: its files in the order file's order. A move of the compositor's
-/// own not yet written (`moved`) keeps the order `shown` has instead. Nothing is written: the order
-/// file is the truth, and one another program just wrote stands.
-pub fn reread(dir: &Path, terminal: &str, shown: &[QuickItem], moved: bool) -> Vec<QuickItem> {
-    let order = if moved {
-        shown.iter().map(|q| q.file.clone()).collect()
-    } else {
-        reprisefs::quicklaunch::read_order(dir).unwrap_or_default()
+/// The folder read again after it changed: its buttons and its order file.
+#[derive(Debug)]
+pub struct Reread {
+    scan: Scan,
+    order: Vec<String>,
+}
+
+/// Reads `dir` again; a folder that is gone has no buttons. Err when it does not list or its order
+/// file does not read.
+pub fn reread(dir: &Path, terminal: &str) -> std::io::Result<Reread> {
+    let order = try_read_order(dir)?.unwrap_or_default();
+    let scan = match try_scan(dir, terminal) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Scan::default(),
+        scan => scan?,
     };
-    let mut items = scan(dir, terminal);
-    reprisefs::quicklaunch::apply_order(&mut items, &order, |q| &q.file);
-    items
+    Ok(Reread { scan, order })
+}
+
+impl Reread {
+    pub fn unkeyed(&self) -> bool {
+        self.scan.unkeyed
+    }
+
+    /// The buttons in the order file's order; a move of the compositor's own not yet written
+    /// (`moved`) keeps the order `shown` has instead. Nothing is written: the order file is the
+    /// truth, and one another program just wrote stands.
+    pub fn buttons(self, shown: &[QuickItem], moved: bool) -> Vec<QuickItem> {
+        let order = match moved {
+            true => shown.iter().map(|q| q.file.clone()).collect(),
+            false => self.order,
+        };
+        let mut items = self.scan.items;
+        reprisefs::quicklaunch::apply_order(&mut items, &order, |q| &q.file);
+        items
+    }
 }
 
 /// How far a Quick Launch file is trusted.
@@ -116,27 +155,32 @@ enum Trust {
     Plain,
     /// A launcher copy whose marker no longer holds ([`apps::looks_allowed`]).
     Lost,
+    /// One that looks allowed, read before the trust key: refused until then, as not checked yet.
+    Unkeyed,
 }
 
-/// The text of the Quick Launch file at `path`, and how far it is trusted.
+/// The text of the Quick Launch file at `path`, and how far it is trusted. The trust key lives in
+/// the state folder, so a scan takes it only once read (`apps::warm_key`).
 fn read(path: &Path) -> Option<(String, Trust)> {
-    if let Some(text) = apps::read_trusted(path) {
+    let keyed = apps::read_trusted_cached(path);
+    if let Ok(Some(text)) = keyed {
         return Some((text, Trust::Launcher));
     }
     let text = apps::read_desktop_file(path).ok()?;
-    match apps::looks_allowed(path) {
-        true => Some((text, Trust::Lost)),
-        false => Some((text, Trust::Plain)),
+    match (apps::looks_allowed(path), keyed) {
+        (true, Ok(_)) => Some((text, Trust::Lost)),
+        (true, Err(apps::NoKey)) => Some((text, Trust::Unkeyed)),
+        (false, _) => Some((text, Trust::Plain)),
     }
 }
 
-/// The button of a launcher copy that lost its marker: it shows, and a click raises the error box
+/// The button of a launcher copy refused for `why`: it shows, and a click raises the error box
 /// saying so. Nothing of it runs, its actions included.
-fn lost(text: &str, id: &apps::DesktopId) -> Option<QuickLaunchEntry> {
+fn lost(text: &str, id: &apps::DesktopId, why: apps::Refusal) -> Option<QuickLaunchEntry> {
     let entry = parse(text, id, "", false)?;
     let refused = apps::ExecRefused {
         name: entry.label.clone(),
-        why: Box::new(apps::Refusal::Unmarked),
+        why: Box::new(why),
     };
     Some(QuickLaunchEntry {
         action: Action::Exec {
@@ -316,10 +360,11 @@ mod tests {
         let order = |v: &[&str]| v.iter().map(|f| format!("{f}.desktop")).collect::<Vec<_>>();
         let files = |items: &[QuickItem]| items.iter().map(|q| q.file.clone()).collect::<Vec<_>>();
         reprisefs::quicklaunch::write_order(&dir, &order(&["a", "b"])).unwrap();
-        let shown = reread(&dir, "foot", &[], false);
+        let again = || reread(&dir, "foot").expect("the folder reads");
+        let shown = again().buttons(&[], false);
         assert_eq!(files(&shown), order(&["a", "b", "x"]));
         reprisefs::quicklaunch::write_order(&dir, &order(&["a", "x", "b"])).unwrap();
-        let shown = reread(&dir, "foot", &shown, false);
+        let shown = again().buttons(&shown, false);
         assert_eq!(files(&shown), order(&["a", "x", "b"]));
         assert_eq!(
             reprisefs::quicklaunch::read_order(&dir),
@@ -328,7 +373,7 @@ mod tests {
         );
         let mut moved = shown.clone();
         moved.swap(0, 2);
-        let kept = reread(&dir, "foot", &moved, true);
+        let kept = again().buttons(&moved, true);
         assert_eq!(files(&kept), order(&["b", "x", "a"]));
     }
 
@@ -382,7 +427,7 @@ mod tests {
         let files = seed(&dir, &entries).unwrap();
         assert_eq!(files, ["show-desktop.desktop", "terminal.desktop"]);
         assert_eq!(seed(&dir, &entries), None);
-        let items = scan(&dir, "foot");
+        let items = scan(&dir, "foot").items;
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].file, "show-desktop.desktop");
         assert_eq!(items[0].entry.action, Action::ShowDesktop);
@@ -392,7 +437,7 @@ mod tests {
         assert_eq!(added, "notes-txt.desktop");
         let again = add(&dir, &doc).unwrap();
         assert_eq!(again, "notes-txt (2).desktop");
-        let items = scan(&dir, "foot");
+        let items = scan(&dir, "foot").items;
         let notes = items.iter().find(|i| i.file == added).unwrap();
         assert_eq!(notes.entry.label, "Notes.txt");
         assert_eq!(notes.entry.icon.as_deref(), Some("text-x-generic"));
@@ -404,7 +449,7 @@ mod tests {
         std::fs::create_dir(&sub).unwrap();
         let added_dir = add(&dir, &sub).unwrap();
         assert_eq!(added_dir, "reports.desktop");
-        let items = scan(&dir, "foot");
+        let items = scan(&dir, "foot").items;
         let reports = items.iter().find(|i| i.file == added_dir).unwrap();
         assert_eq!(reports.entry.icon.as_deref(), Some("folder"));
         assert_eq!(
@@ -417,7 +462,7 @@ mod tests {
         assert_eq!(copied, "terminal (2).desktop");
         remove(&dir, &copied);
         remove(&dir, &again);
-        assert_eq!(scan(&dir, "foot").len(), 3);
+        assert_eq!(scan(&dir, "foot").items.len(), 3);
     }
 
     /// Pinning copies the app's `.desktop` file from an application folder into Quick Launch's,
@@ -438,13 +483,13 @@ mod tests {
         let _c2 = Cleanup(dir.clone());
         let file = add_from(&dir, &app, std::slice::from_ref(&src)).unwrap();
         assert_eq!(file, "vscode.desktop");
-        let items = scan(&dir, "foot");
+        let items = scan(&dir, "foot").items;
         assert_eq!(items.len(), 1);
         let pinned = items[0].app.as_ref().expect("an application entry");
         assert_eq!(pinned.startup_wm_class.as_deref(), Some("Code"));
         assert_eq!(crate::taskbar::pin_for(&items, "code", None), Some(0));
         remove(&dir, &file);
-        assert!(scan(&dir, "foot").is_empty());
+        assert!(scan(&dir, "foot").items.is_empty());
         assert!(app.exists(), "the source stays");
     }
 
@@ -464,7 +509,7 @@ mod tests {
         let apps_dir = fixture("loose-apps");
         let file = add_from(&dir, &invoice, std::slice::from_ref(&apps_dir)).unwrap();
         assert_eq!(file, "invoice-desktop.desktop");
-        let items = scan(&dir, "foot");
+        let items = scan(&dir, "foot").items;
         assert_eq!(
             items[0].entry.action,
             exec(&["xdg-open", &invoice.to_string_lossy()], &file),
@@ -478,7 +523,7 @@ mod tests {
             apps::read_trusted(&dir.join(&file)).is_some(),
             "with its marker"
         );
-        let copied = scan(&dir, "foot");
+        let copied = scan(&dir, "foot").items;
         let copied = copied.iter().find(|i| i.file == file).unwrap();
         let entry = copied.app.clone().expect("an application entry");
         assert_eq!(entry.exec_line, "sh -c true");
@@ -514,7 +559,7 @@ mod tests {
             let file = src.file_name().unwrap().to_string_lossy();
             assert!(apps::read_trusted(&dir.join(&*file)).is_none(), "no marker");
         }
-        let items = scan(&dir, "kitty");
+        let items = scan(&dir, "kitty").items;
         let action = |file: &str| &items.iter().find(|i| i.file == file).unwrap().entry.action;
         assert_eq!(
             *action("htop.desktop"),
@@ -581,10 +626,10 @@ mod tests {
         let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         // SAFETY: `c` is a NUL-terminated path that outlives the call.
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
-        assert_eq!(scan(&dir, "foot"), []);
+        assert_eq!(scan(&dir, "foot").items, []);
         let other = fixture("fifo-dst");
         let _c2 = Cleanup(other.clone());
         assert_eq!(add_from(&other, &fifo, std::slice::from_ref(&dir)), None);
-        assert_eq!(scan(&other, "foot"), []);
+        assert_eq!(scan(&other, "foot").items, []);
     }
 }

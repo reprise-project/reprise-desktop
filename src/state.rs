@@ -6,9 +6,9 @@ use crate::taskbar::Bands;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Recycle Bin settings from the state file, before `[recycle_bin]`: read once and moved into
@@ -320,6 +320,9 @@ pub fn drop_key(name: &'static str) {
 /// Take `name` out of the file at `path`; a file without it, or one that does not parse, is left
 /// alone.
 fn unpatch(path: &Path, name: &str) {
+    if held(path) {
+        return;
+    }
     let edited = repriseconf::edit(path, |text| {
         let mut table = toml::from_str::<toml::Table>(text).map_err(|_| ())?;
         if table.remove(name).is_none() {
@@ -487,9 +490,35 @@ fn taskbar_keys(locked: bool, bands: Bands, quick_shown: bool) -> toml::Table {
     ])
 }
 
+/// The saved files the start could neither read nor move aside (`startread::or_lasting`).
+static HELD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Keeps every later save off `path` until [`unhold`].
+pub fn hold(path: &Path) {
+    let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    if !held.iter().any(|p| p == path) {
+        held.push(path.to_path_buf());
+    }
+}
+
+/// Lets saves onto `path` again, once it read.
+pub fn unhold(path: &Path) {
+    let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    held.retain(|p| p != path);
+}
+
+/// Whether [`hold`] keeps saves off `path`: its writers check on the writer thread and skip it.
+pub fn held(path: &Path) -> bool {
+    let held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    held.iter().any(|p| p == path)
+}
+
 /// Set `keys` in `path` under [`repriseconf::edit`]'s lock, which Welcome's flag takes too. A file
 /// that is not TOML is replaced, as the next load would read it as the defaults.
 fn patch(path: &Path, keys: toml::Table) {
+    if held(path) {
+        return;
+    }
     let edited = repriseconf::edit_or_reset(path, |text| {
         let mut table: toml::Table = toml::from_str(text).unwrap_or_default();
         table.extend(keys);

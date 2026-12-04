@@ -618,16 +618,15 @@ impl State {
         }
     }
 
-    /// The folder changed under us (`quickwatch`): take the buttons and
-    /// the order file as they are now (`quicklaunch::reread`), keeping a
-    /// move of our own not yet written.
-    pub fn quick_reread(&mut self, dir: &std::path::Path) {
-        let items = crate::quicklaunch::reread(
-            dir,
-            &self.config.terminal,
-            &self.quicklaunch,
-            self.bar_shared.quick_moved,
-        );
+    /// The folder read again after it changed (`startread::reread_quick`): take the buttons and
+    /// the order file as they are now, keeping a move of our own not yet written. The folder is
+    /// read from here on, so the order's saves open.
+    pub fn quick_reread(&mut self, reread: crate::quicklaunch::Reread) {
+        if reread.unkeyed() {
+            crate::startread::quick_unkeyed(self);
+        }
+        let items = reread.buttons(&self.quicklaunch, self.bar_shared.quick_moved);
+        self.quick_read = true;
         if items == self.quicklaunch {
             return;
         }

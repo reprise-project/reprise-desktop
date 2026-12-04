@@ -11,11 +11,13 @@
 //! waits on each read, tries again from [`RETRY`] up to [`RETRY_MOST`] apart, and lands it as a
 //! start that read it in time would have; what changed in between is dropped. An error that lasts
 //! (a folder in a file's place, a file in a folder's, a file this user cannot read) gives the
-//! defaults at once ([`or_lasting`]).
+//! defaults at once ([`or_lasting`]). A file whose mode keeps this user out is set aside to a
+//! `.bad` name; when its folder refuses that too, it is held (`state::hold`) and no save goes over
+//! it until it reads. Any other error, a refusal the mode does not explain included, may clear.
 use crate::compositor::State;
 use crate::config::Config;
 use crate::keptframes::KeptFrames;
-use crate::quicklaunch::QuickItem;
+use crate::quicklaunch::Scan;
 use crate::state::Persisted;
 use reprisexdg::worker::{Answer, WAIT, Worker};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -42,7 +44,11 @@ pub struct Saved {
 
 /// The Quick Launch buttons; None when the folder's error lasts, which leaves the bar empty and
 /// its order unsaved.
-pub struct Quick(Option<Vec<QuickItem>>);
+pub struct Quick(Option<Scan>);
+
+/// The Quick Launch folder read again after it changed ([`reread_quick`]); None when its error
+/// lasts.
+struct QuickChanged(Option<crate::quicklaunch::Reread>);
 
 /// The files beside the state file, taken on the loop: a test's state file is its own.
 pub struct Paths {
@@ -95,13 +101,13 @@ impl Saved {
     }
 }
 
-/// `read` of the file at `path`, or its defaults when the error lasts and no save can go over
-/// what is there: a folder in its place, a file in place of a folder above it, or a file whose
-/// mode and owner keep this user from reading it, once [`set_aside`]. Any other error, a refusal
-/// the mode does not explain included, may clear and stays an error.
+/// `read` of the file at `path`, or its defaults when its error lasts (see the module header).
 fn or_lasting<T: Default>(path: &Path, read: io::Result<T>) -> io::Result<T> {
     let e = match read {
-        Ok(read) => return Ok(read),
+        Ok(read) => {
+            crate::state::unhold(path);
+            return Ok(read);
+        }
         Err(e) => e,
     };
     if !lasts(&e) {
@@ -109,40 +115,57 @@ fn or_lasting<T: Default>(path: &Path, read: io::Result<T>) -> io::Result<T> {
     }
     let shown = path.display();
     if e.kind() == io::ErrorKind::PermissionDenied {
-        let set = reprisefs::ops::locked_with(path, || set_aside(path));
-        let Ok(Some(bad)) = set else {
-            return Err(e);
-        };
-        log::warn!(
-            "{shown}: {e}; moved to {} and the session starts with its defaults",
-            bad.display()
-        );
+        match reprisefs::ops::locked_with(path, || set_aside(path)).and_then(|set| set) {
+            Ok(Some(bad)) => log::warn!(
+                "{shown}: {e}; moved to {} and the session starts with its defaults",
+                bad.display()
+            ),
+            Ok(None) => return Err(e),
+            Err(set) if !refuses(&set) => return Err(e),
+            Err(set) => {
+                crate::state::hold(path);
+                log::warn!(
+                    "{shown}: {e}, and it cannot be moved aside: {set}; the session starts with \
+                     its defaults and saves nothing over it"
+                );
+            }
+        }
     } else {
         log::warn!("{shown}: {e}; the session starts with its defaults");
     }
     Ok(T::default())
 }
 
+fn refuses(e: &io::Error) -> bool {
+    use io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
+    matches!(e.kind(), PermissionDenied | ReadOnlyFilesystem)
+}
+
 /// Moves `path` to the first free `.bad` name beside it (`.bad`, `.bad.1`, ...) when its mode and
-/// owner keep this user from reading it; None when they do not, or the move fails. Runs under the
-/// file's editing lock, so it never moves a file a save just wrote.
-fn set_aside(path: &Path) -> Option<PathBuf> {
+/// owner keep this user from reading it; None when they do not, or when it is gone. Err when the
+/// file or its folder refuses the move. Runs under the file's editing lock, so it never moves a
+/// file a save just wrote.
+fn set_aside(path: &Path) -> io::Result<Option<PathBuf>> {
     use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::metadata(path).ok()?;
+    let meta = match std::fs::metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        meta => meta?,
+    };
     // SAFETY: geteuid has no preconditions and cannot fail.
     let mine = meta.uid() == unsafe { libc::geteuid() };
     let read_bit = if mine { 0o400 } else { 0o004 };
     if meta.mode() & read_bit != 0 {
-        return None;
+        return Ok(None);
     }
     let bad = (0..100)
         .map(|n| match n {
             0 => path.with_extension("toml.bad"),
             n => path.with_extension(format!("toml.bad.{n}")),
         })
-        .find(|p| std::fs::symlink_metadata(p).is_err())?;
-    std::fs::rename(path, &bad).ok()?;
-    Some(bad)
+        .find(|p| std::fs::symlink_metadata(p).is_err())
+        .ok_or_else(|| io::Error::other("no free .bad name"))?;
+    std::fs::rename(path, &bad)?;
+    Ok(Some(bad))
 }
 
 /// A read under home that the start waits on for [`WAIT`] and [`read_late`] lands later.
@@ -184,7 +207,7 @@ impl Late for Quick {
         move || {
             let legacy = || legacy_order(&state);
             match crate::taskbarview::load_quicklaunch(&config, legacy) {
-                Ok(items) => Ok(Quick(Some(items))),
+                Ok(scan) => Ok(Quick(Some(scan))),
                 Err(e) if lasts(&e) => {
                     log::warn!("quick launch: {e}; the bar stays empty");
                     Ok(Quick(None))
@@ -195,14 +218,79 @@ impl Late for Quick {
     }
 
     fn land(self, state: &mut State) {
-        let Quick(Some(items)) = self else {
+        let Quick(Some(scan)) = self else {
             return;
         };
         log::info!("quick launch: home answered; the bar takes it");
-        state.quicklaunch = items;
+        state.quicklaunch = scan.items;
         state.quick_read = true;
         state.redraw_taskbars();
+        if scan.unkeyed {
+            quick_unkeyed(state);
+        }
     }
+}
+
+impl Late for QuickChanged {
+    const WHAT: &'static str = "quick launch";
+
+    fn worker() -> &'static Worker {
+        &QUICK
+    }
+
+    fn read(config: &Config) -> impl FnOnce() -> io::Result<QuickChanged> + Send + 'static {
+        let (dir, terminal) = (reprisefs::quicklaunch::dir(), config.terminal.clone());
+        move || {
+            let Some(dir) = dir else {
+                return Ok(QuickChanged(None));
+            };
+            match crate::quicklaunch::reread(&dir, &terminal) {
+                Ok(reread) => Ok(QuickChanged(Some(reread))),
+                Err(e) if lasts(&e) => {
+                    log::warn!("quick launch: {e}; the bar stays as it is");
+                    Ok(QuickChanged(None))
+                }
+                Err(e) => Err(e),
+            }
+        }
+    }
+
+    fn land(self, state: &mut State) {
+        if let QuickChanged(Some(reread)) = self {
+            state.quick_reread(reread);
+        }
+    }
+}
+
+/// Reads the Quick Launch folder again on its worker, behind the start's read, and lands it on
+/// the bar (`State::quick_reread`), which opens the order's saves.
+pub fn reread_quick(state: &mut State) {
+    let answer = QUICK.send(QuickChanged::read(&state.config));
+    wait_on(state, answer, RETRY);
+}
+
+/// After a Quick Launch scan that read a button before the trust key ([`Scan::unkeyed`]): reads
+/// the key on the state folder's worker, as it lives there, then the folder again.
+pub fn quick_unkeyed(state: &mut State) {
+    if reprisefs::apps::key_cached() {
+        return reread_quick(state);
+    }
+    if std::mem::replace(&mut state.quick_key_asked, true) {
+        return;
+    }
+    let answer = READS.send(reprisefs::apps::warm_key);
+    state.spawn_fs_job(move || {
+        let warmed = answer.recv() == Some(true);
+        Box::new(move |state: &mut State| {
+            state.quick_key_asked = false;
+            match warmed {
+                true => reread_quick(state),
+                false => {
+                    log::warn!("quick launch: the trust key does not read; launchers stay refused")
+                }
+            }
+        })
+    });
 }
 
 /// The state file's older Quick Launch order; None unless the file was read and holds one.
@@ -248,6 +336,8 @@ pub struct Due<T>(Option<Answer<io::Result<T>>>);
 pub struct Owed {
     pub saved: Option<Due<Saved>>,
     pub quick: Option<Due<Quick>>,
+    /// The start's Quick Launch scan read a button before the trust key.
+    pub quick_key: bool,
 }
 
 /// What the session starts from: each read that answered within [`WAIT`], else its defaults and
@@ -255,7 +345,7 @@ pub struct Owed {
 pub struct Start {
     pub saved: Saved,
     /// None while the Quick Launch folder is unread.
-    pub quicklaunch: Option<Vec<QuickItem>>,
+    pub quicklaunch: Option<Vec<crate::quicklaunch::QuickItem>>,
     pub owed: Owed,
 }
 
@@ -270,26 +360,40 @@ impl Start {
     }
 }
 
-/// Reads both folders at once, waiting on them for [`WAIT`] in all.
+/// Reads both folders at once, waiting on them for [`WAIT`] in all. The trust key is read first on
+/// the state folder's worker; the Quick Launch scan waits on it up to half that, and past it shows
+/// its launchers refused until the key is read ([`quick_unkeyed`]).
 pub fn at_start(config: &Config) -> Start {
     let until = Instant::now() + WAIT;
+    let (key_stuck, key) = (READS.stuck(), READS.send(reprisefs::apps::warm_key));
     let saved = send::<Saved>(config);
-    let quick = send::<Quick>(config);
+    let scan = Quick::read(config);
+    let quick = (
+        QUICK.stuck(),
+        QUICK.send(move || {
+            if !key_stuck {
+                let _ = key.wait(WAIT / 2);
+            }
+            scan()
+        }),
+    );
     let paths = Paths::now();
     let (saved, saved_owed) = match settle(saved, until) {
         Ok(saved) => (saved, None),
         Err(due) => (Saved::empty(&paths), Some(due)),
     };
-    let (quicklaunch, quick_owed) = match settle(quick, until) {
-        Ok(Quick(items)) => (items, None),
+    let (quick, quick_owed) = match settle(quick, until) {
+        Ok(Quick(scan)) => (scan, None),
         Err(due) => (None, Some(due)),
     };
+    let quick_key = quick.as_ref().is_some_and(|q| q.unkeyed);
     Start {
         saved,
-        quicklaunch,
+        quicklaunch: quick.map(|q| q.items),
         owed: Owed {
             saved: saved_owed,
             quick: quick_owed,
+            quick_key,
         },
     }
 }
@@ -350,6 +454,9 @@ pub fn read_late(state: &mut State) {
     }
     if let Some(due) = owed.quick {
         owe(state, due);
+    }
+    if owed.quick_key {
+        quick_unkeyed(state);
     }
 }
 
@@ -493,6 +600,114 @@ mod tests {
         drop(stopped);
     }
 
+    /// Fills the child's Quick Launch folder with a plain button and one whose execute bit says a
+    /// launcher was allowed.
+    fn fill_quick_launch() {
+        use std::os::unix::fs::PermissionsExt;
+        let quick = reprisefs::quicklaunch::dir().expect("a Quick Launch folder");
+        std::fs::create_dir_all(&quick).expect("mkdir");
+        for (name, mode) in [("a", 0o644), ("b", 0o755)] {
+            let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={name}\n");
+            let path = quick.join(format!("{name}.desktop"));
+            std::fs::write(&path, text).expect("write");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).expect("chmod");
+        }
+    }
+
+    fn files(state: &State) -> Vec<&str> {
+        state.quicklaunch.iter().map(|q| q.file.as_str()).collect()
+    }
+
+    /// The trust key lives in the state folder: with that folder stopped, the bar still fills at
+    /// the start, the launcher refused as not checked yet until the key is read.
+    #[test]
+    fn a_state_folder_that_does_not_answer_leaves_the_quick_launch_bar_filled() {
+        if !in_child_with_mounts(
+            "startread::tests::a_state_folder_that_does_not_answer_leaves_the_quick_launch_bar_filled",
+        ) {
+            return;
+        }
+        fill_quick_launch();
+        let folder = reprisexdg::state_home()
+            .expect("a state home")
+            .join("reprise");
+        std::fs::create_dir_all(&folder).expect("mkdir");
+        let stopped = StoppedMount::over(&folder);
+        let h = Harness::with_host(crate::config::Config::default(), Host::Session);
+        assert!(h.state.quick_read, "the Quick Launch folder is read");
+        assert_eq!(files(&h.state), ["a.desktop", "b.desktop"]);
+        let owed = h.state.start_owed.as_ref().expect("the start's reads");
+        assert!(owed.quick_key, "the bar is read again once the key is");
+        let crate::config::Action::Exec {
+            argv: Err(refused), ..
+        } = &h.state.quicklaunch[1].entry.action
+        else {
+            panic!("the launcher is refused until the key is read");
+        };
+        assert_eq!(
+            *refused.why,
+            reprisefs::apps::Refusal::Unchecked,
+            "it is not called moved or changed"
+        );
+        drop(stopped);
+    }
+
+    /// A scan that read a launcher before the trust key reads the folder again once the key is
+    /// there, and the launcher's button launches it.
+    #[test]
+    fn a_quick_launch_scan_without_the_trust_key_is_read_again_with_it() {
+        if !crate::harness::in_child(
+            "startread::tests::a_quick_launch_scan_without_the_trust_key_is_read_again_with_it",
+        ) {
+            return;
+        }
+        fill_quick_launch();
+        let quick = reprisefs::quicklaunch::dir().expect("a Quick Launch folder");
+        crate::harness::trust_launcher(&quick.join("b.desktop"));
+        if reprisefs::apps::read_trusted(&quick.join("b.desktop")).is_none() {
+            eprintln!("SKIPPED: {} takes no user xattrs", quick.display());
+            return;
+        }
+        let mut h = Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        let unkeyed = crate::quicklaunch::Scan {
+            items: Vec::new(),
+            unkeyed: true,
+        };
+        h.state.quick_scanned(unkeyed);
+        h.until("the folder is read again", |s| s.quicklaunch.len() == 2);
+        assert!(matches!(
+            h.state.quicklaunch[1].entry.action,
+            crate::config::Action::LaunchFile(_)
+        ));
+    }
+
+    /// A start whose Quick Launch folder did not read keeps the order unsaved until the folder
+    /// watch reads it again; a move then is saved.
+    #[test]
+    fn a_quick_launch_folder_read_again_after_the_start_saves_its_order() {
+        if !crate::harness::in_child(
+            "startread::tests::a_quick_launch_folder_read_again_after_the_start_saves_its_order",
+        ) {
+            return;
+        }
+        fill_quick_launch();
+        let quick = reprisefs::quicklaunch::dir().expect("a Quick Launch folder");
+        let mut h = Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        h.state.quick_read = false;
+        reread_quick(&mut h.state);
+        h.until("the folder is read again", |s| s.quick_read);
+        assert_eq!(files(&h.state), ["a.desktop", "b.desktop"]);
+        h.state.quicklaunch.swap(0, 1);
+        h.state.quick_order_changed();
+        crate::state::flush();
+        assert_eq!(
+            reprisefs::quicklaunch::read_order(&quick),
+            Some(vec!["b.desktop".to_string(), "a.desktop".to_string()])
+        );
+    }
+
     fn unread() -> Harness {
         let mut h = Harness::new();
         h.state.persisted = None;
@@ -564,6 +779,49 @@ mod tests {
         let bad = path.with_extension("toml.bad.1");
         std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o600)).expect("chmod");
         assert_eq!(std::fs::read_to_string(&bad).expect("the .bad copy"), text);
+    }
+
+    #[test]
+    fn a_state_file_in_a_folder_this_user_cannot_write_is_held_until_it_reads() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = own_state("state-root-folder", Some("run_history = [\"calc\"]\n"));
+        let dir = path.parent().expect("its folder").to_path_buf();
+        let mode = |p: &Path, m| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m));
+        mode(&path, 0o000).expect("chmod");
+        mode(&dir, 0o500).expect("chmod");
+        if std::fs::read(&path).is_ok() {
+            mode(&dir, 0o700).expect("chmod");
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr(),
+                "skipped: a file of mode 000 reads (root)"
+            );
+            return;
+        }
+        let saved = Saved::read(&Paths::now());
+        mode(&dir, 0o700).expect("chmod");
+        mode(&path, 0o600).expect("chmod");
+        let saved = saved.expect("the defaults");
+        assert!(saved.persisted.run_history.is_empty());
+        assert!(crate::state::held(&path), "no save goes over the file");
+        assert!(!path.with_extension("toml.bad").exists());
+        let again = Saved::read(&Paths::now()).expect("the file once it reads");
+        assert_eq!(again.persisted.run_history, ["calc"]);
+        assert!(
+            !crate::state::held(&path),
+            "saves go to the file once it reads"
+        );
+    }
+
+    #[test]
+    fn no_save_goes_over_a_held_state_file() {
+        let text = "run_history = [\"calc\"]\n";
+        let path = own_state("state-held", Some(text));
+        crate::state::hold(&path);
+        crate::state::save_screen_locked(true);
+        crate::state::drop_key("run_history");
+        crate::state::flush();
+        assert_eq!(std::fs::read_to_string(&path).expect("the file"), text);
     }
 
     #[test]
