@@ -180,11 +180,11 @@ undo-move-stopped =
 undo-kept-taken = { $path } (an item of that name is there already)
 
 ## What a copy left out, or a move left where it was
-left-out-move-title = Some Items Were Not Moved
+left-out-move-title = Some Items Stay Where They Were
 left-out-copy-title = Some Items Were Not Copied
 # $items is one line per item, from the left-out-* messages below.
 left-out-move =
-    These items of { $name } were not moved and stay where they were:
+    These items of { $name } stay where they were:
 
     { $items }
 left-out-copy =

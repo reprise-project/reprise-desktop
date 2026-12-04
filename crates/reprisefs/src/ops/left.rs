@@ -208,7 +208,7 @@ mod tests {
         left.stayed = Stayed::Part((0, 0));
         let text = left.text("proj", true);
         assert!(
-            text.starts_with("These items of proj were not moved and stay where they were:"),
+            text.starts_with("These items of proj stay where they were:"),
             "{text}"
         );
         assert!(
