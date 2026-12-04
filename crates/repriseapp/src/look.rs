@@ -345,7 +345,8 @@ pub fn start_forms() -> Theme {
 
 impl Host {
     /// Warms the icon theme off the loop, then reloads it once a directory it reads changes, so
-    /// an icon installed or removed while the program runs shows.
+    /// an icon installed or removed while the program runs shows, or once home answers for a
+    /// theme read without it.
     pub(crate) fn watch_icons(&mut self) {
         self.icons_deferred = false;
         self.icon_watch = None;
@@ -364,9 +365,15 @@ impl Host {
             .spawn(move || {
                 theme.warm();
                 let dirs = theme.watch_dirs();
+                // A theme read without home's takes the whole theme once that read found one.
+                let read = theme.home_read().and_then(|read| {
+                    let (stop, ended) = reprisefs::dirchange::stop().ok()?;
+                    read.on_end(stop);
+                    Some((ended, move || read.found()))
+                });
                 let watched = Arc::downgrade(&theme);
                 drop(theme);
-                let woke = reprisefs::dirchange::wait(&dirs, ICONS_SETTLE, &stopped);
+                let woke = reprisefs::dirchange::wait_or_read(&dirs, ICONS_SETTLE, &stopped, read);
                 if let Ok(reprisefs::dirchange::Woke::Changed) = woke {
                     let _ = tx.send(Box::new(move |host: &mut Host| {
                         host.icons_changed(&watched)

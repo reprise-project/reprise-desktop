@@ -42,6 +42,17 @@ pub fn config_dirs() -> Vec<PathBuf> {
     dirs_from(std::env::var_os("XDG_CONFIG_DIRS"), &["/etc/xdg"])
 }
 
+/// Whether `path` lies under `$HOME` or an XDG home folder, which may sit on a network mount that
+/// stopped answering.
+pub fn under_home(path: &std::path::Path) -> bool {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    (home.into_iter())
+        .chain(data_home())
+        .chain(config_home())
+        .chain(cache_home())
+        .any(|h| h.is_absolute() && path.starts_with(h))
+}
+
 fn home(var: &str, fallback: &str) -> Option<PathBuf> {
     home_from(std::env::var_os(var), std::env::var_os("HOME"), fallback)
 }
