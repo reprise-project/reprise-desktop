@@ -279,6 +279,23 @@ impl Welcome {
         }
     }
 
+    /// Replaces the last page's buttons, laying that page out again while it shows; the focus
+    /// stays on a control that is still there.
+    pub fn set_links(&mut self, links: Vec<Link>, text: &TextRenderer, forms: &Theme) {
+        if links == self.links {
+            return;
+        }
+        self.links = links;
+        if self.page == Page::Ready {
+            let form = &self.wizard.form;
+            let focused = form.focus().map(|i| form.items[i].id);
+            self.go(Page::Ready, text, forms);
+            if let Some(id) = focused.filter(|id| self.wizard.form.item(id).is_some()) {
+                self.wizard.form.focus_id(id);
+            }
+        }
+    }
+
     /// Lay the page out again when `forms`' text size is not the one it was built for.
     pub fn follow(&mut self, text: &TextRenderer, forms: &Theme) {
         if self.wizard.form.units() != forms.text {
@@ -420,6 +437,20 @@ mod tests {
         assert!(all.starts_with("Press Super for the Start menu. "), "{all}");
         assert!(all.contains("Ctrl+Alt+L opens the launcher"), "{all}");
         assert!(!all.contains("copied"), "{all}");
+    }
+
+    #[test]
+    fn links_set_on_the_last_page_lay_its_buttons_out_again_and_keep_the_focus() {
+        let theme = Theme::default();
+        let (mut w, text) = welcome(&theme);
+        w.go(Page::Ready, &text, &theme);
+        assert!(w.wizard.form.item("import").is_some());
+        w.wizard.form.focus_id("settings");
+        w.set_links(links()[..1].to_vec(), &text, &theme);
+        assert!(w.wizard.form.item("settings").is_some());
+        assert!(w.wizard.form.item("import").is_none(), "its button is gone");
+        let focused = w.wizard.form.focus().map(|i| w.wizard.form.items[i].id);
+        assert_eq!(focused, Some("settings"), "the focus stays on its link");
     }
 
     #[test]

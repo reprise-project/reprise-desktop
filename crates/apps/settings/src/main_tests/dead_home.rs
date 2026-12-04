@@ -644,6 +644,35 @@ fn a_program_button_stays_greyed_until_its_entry_lands() {
 }
 
 #[test]
+fn a_program_button_starts_the_entry_read_off_the_loop_and_nothing_before_it_lands() {
+    let mut a = app("dead-home-open");
+    let dir = tmp("dead-home-open-apps");
+    let entry = dir.join("reprise-sound.desktop");
+    std::fs::write(
+        &entry,
+        "[Desktop Entry]\nType=Application\nName=Sounds\nExec=reprise-sound\n",
+    )
+    .expect("write");
+    a.app_dirs = vec![dir];
+    let go = stop_home(&mut a);
+    a.find_links();
+    let r = a.open_program("reprise-sound.desktop", &[]);
+    assert!(r.spawn.is_empty(), "nothing starts before the entry lands");
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the entries never landed", |a| {
+        lit(a, Page::Sound, pages::AUDIO_DEVICES)
+    });
+    std::fs::remove_file(&entry).expect("remove");
+    let r = a.open_program("reprise-sound.desktop", &[]);
+    assert_eq!(
+        r.spawn,
+        [vec![std::ffi::OsString::from("reprise-sound")]],
+        "the entry read off the loop starts it"
+    );
+}
+
+#[test]
 fn a_programs_name_shows_once_its_entry_lands() {
     if in_child("a_programs_name_shows_once_its_entry_lands").is_none() {
         return;

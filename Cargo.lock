@@ -5722,6 +5722,7 @@ dependencies = [
  "repriseconf",
  "reprisefs",
  "reprisekit",
+ "reprisexdg",
 ]
 
 [[package]]
