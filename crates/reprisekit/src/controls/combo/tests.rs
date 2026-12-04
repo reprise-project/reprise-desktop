@@ -54,6 +54,41 @@ fn a_value_the_list_lacks_shows_as_one_added_row() {
 }
 
 #[test]
+fn a_list_sized_to_its_rows_drops_whole_with_an_added_row() {
+    let field = Rect::new(0, 0, 120, COMBO_H);
+    let cm = ControlMetrics::CLASSIC;
+    let mut c = Combo::new(&["Installed"], 0, 1);
+    c.select_text("Gone");
+    assert!(c.toggle());
+    let l = layout(&c, field, &cm);
+    assert_eq!(
+        (l.list.height, l.scrollbar),
+        (2 * l.row_h + 2, None),
+        "both rows and no scrollbar"
+    );
+    c.select_text("Installed");
+    c.select_text("Gone");
+    assert_eq!((c.items.len(), c.rows), (2, 2), "the row is added once");
+
+    let mut set = Combo::new(&[], 0, 1);
+    set.set_rows(&["a".into(), "b".into(), "c".into()], 0, 12);
+    set.select_text("d");
+    assert!(
+        layout(&set, field, &cm).scrollbar.is_none(),
+        "set_rows keeps its 12 rows"
+    );
+
+    let mut full = Combo::new(&["a"; 8], 0, 8);
+    full.select_or_add(None, "b");
+    assert_eq!(
+        (full.items.len(), full.rows),
+        (9, 8),
+        "a list of eight scrolls to the added row"
+    );
+    assert!(layout(&full, field, &cm).scrollbar.is_some());
+}
+
+#[test]
 fn a_row_standing_for_a_value_is_picked_by_it_and_shows_its_text() {
     let mut c = combo();
     c.items[1].value = Some("slate-id".into());

@@ -126,12 +126,16 @@ fn items_row_h(items: &[ListItem], cm: &ControlMetrics) -> i32 {
     }
 }
 
+/// The most rows a list that dropped whole grows to for a row [`Combo::select_or_add`] adds.
+const MOST_ROWS: usize = 8;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Combo {
     pub items: Vec<ListItem>,
     pub selected: usize,
     pub open: Option<usize>,
     pub top: usize,
+    /// The most rows the open list shows before it scrolls.
     pub rows: usize,
     pub enabled: bool,
     /// Set: the field is an edit the user types into, not a label showing
@@ -148,7 +152,7 @@ pub struct Combo {
     pub list_at: Option<(i32, i32)>,
     /// A host shows the open list on a popup: its owner's draw leaves it out.
     pub hosted: bool,
-    /// The first row [`Combo::select_text`] added for a value the list lacked.
+    /// The first row [`Combo::select_or_add`] added for a value the list lacked.
     pub added_at: Option<usize>,
     /// A value wider than the field ends in an ellipsis instead of widening it in a form's fit:
     /// for rows that are names from outside, of any length.
@@ -195,7 +199,7 @@ impl Combo {
     pub fn set_rows(&mut self, rows: &[String], selected: usize, drop: usize) {
         let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
         let (enabled, elide) = (self.enabled, self.elide);
-        *self = Combo::new(&refs, selected, rows.len().clamp(1, drop));
+        *self = Combo::new(&refs, selected, drop);
         self.enabled = enabled;
         self.elide = elide;
     }
@@ -212,15 +216,35 @@ impl Combo {
         self.select_by(want, |i| i.stands_for() == want);
     }
 
+    /// Selects listed row `at`, or with `None` a row showing `shown` added after the listed rows
+    /// as [`Combo::select_text`] adds one.
+    pub fn select_or_add(&mut self, at: Option<usize>, shown: &str) {
+        self.drop_added();
+        self.selected = match at {
+            Some(i) => i,
+            None => {
+                let n = self.items.len();
+                // A list that dropped whole keeps doing so with the added row.
+                if self.rows == n && n < MOST_ROWS {
+                    self.rows += 1;
+                }
+                self.added_at = Some(n);
+                self.items.push(ListItem::new(shown));
+                n
+            }
+        };
+    }
+
     fn select_by(&mut self, want: &str, is: impl Fn(&ListItem) -> bool) {
+        self.drop_added();
+        let at = self.items.iter().position(is);
+        self.select_or_add(at, want);
+    }
+
+    fn drop_added(&mut self) {
         if let Some(n) = self.added_at.take() {
             self.items.truncate(n);
         }
-        if !self.items.iter().any(&is) {
-            self.added_at = Some(self.items.len());
-            self.items.push(ListItem::new(want));
-        }
-        self.selected = self.items.iter().position(is).unwrap_or(0);
     }
 
     fn matching(&self) -> Option<usize> {

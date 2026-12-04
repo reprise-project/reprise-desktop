@@ -488,14 +488,7 @@ fn percent(tenths: i64) -> String {
 /// Select the row of `pick` that `options` holds; an id of its family it lacks shows as itself after its rows.
 fn show_xkb_option(c: &mut combo::Combo, pick: &XkbPick, options: &str) {
     let want = pick.get(options);
-    c.items.truncate(pick.rows.len());
-    c.selected = match pick.rows.iter().position(|(v, _)| *v == want) {
-        Some(i) => i,
-        None => {
-            c.items.push(combo::ListItem::new(want.to_string()));
-            pick.rows.len()
-        }
-    };
+    c.select_or_add(pick.rows.iter().position(|(v, _)| *v == want), want);
 }
 
 fn kelvin_pos(k: i64) -> usize {
@@ -779,26 +772,13 @@ pub fn write_form(form: &mut Form, s: &Settings) {
             }
             (Bind::NamedNum(_, at, choices), Control::Combo(c)) => {
                 let want = *at.get(s);
-                c.items.truncate(choices.len());
-                c.selected = match choices.iter().position(|(v, _)| *v == want) {
-                    Some(i) => i,
-                    None => {
-                        c.items.push(combo::ListItem::new(want.to_string()));
-                        choices.len()
-                    }
-                };
+                let i = choices.iter().position(|(v, _)| *v == want);
+                c.select_or_add(i, &want.to_string());
             }
             (Bind::Named(_, at, choices), Control::Combo(c)) => {
                 let want = at.get(s);
                 // A value the config does not know shows as itself after the known ones.
-                c.items.truncate(choices.len());
-                c.selected = match choices.iter().position(|(v, _)| v == want) {
-                    Some(i) => i,
-                    None => {
-                        c.items.push(combo::ListItem::new(want.clone()));
-                        choices.len()
-                    }
-                };
+                c.select_or_add(choices.iter().position(|(v, _)| v == want), want);
             }
             (Bind::XkbOption(_, at, pick), Control::Combo(c)) => {
                 show_xkb_option(c, pick, at.get(s))
