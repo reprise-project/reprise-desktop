@@ -902,7 +902,7 @@ fn world_in(keyring: Option<State>, plugins: vpn::plugin::Plugins) -> Option<Wor
 }
 
 /// [`world_with`], noting the PINs waiting to be made never saved at `notes`.
-fn world_noting(keyring: Option<State>, notes: std::path::PathBuf) -> Option<World> {
+fn world_noting(keyring: Option<State>, notes: StateFile) -> Option<World> {
     let plugins = vpn::plugin::Plugins {
         dirs: Vec::new(),
         ..Default::default()
@@ -916,7 +916,7 @@ fn world_judged(
     keyring: Option<State>,
     plugins: vpn::plugin::Plugins,
     host_only: HostOnly,
-    notes: Option<std::path::PathBuf>,
+    notes: Option<StateFile>,
 ) -> Option<World> {
     let bus = bus_with_no_services()?;
     let keyring = keyring.map(|state| fakesecrets::start(&bus.1, state));
@@ -946,7 +946,7 @@ fn world_judged(
             answered: Answered::default(),
             plugins,
             balloons,
-            unproven: notes,
+            unproven: Arc::new(notes.map(OnceLock::from).unwrap_or_default()),
             seen_shared: None,
         };
         serve(&agent, PATH, iface).await;
@@ -2067,10 +2067,8 @@ fn a_card_pin_the_profile_keeps_leaves_it_when_its_activation_fails() {
 }
 
 /// A notes file in a fresh scratch folder.
-fn notes(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("netagent-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir.join("netagent-pins")
+fn notes(name: &str) -> StateFile {
+    statefile::scratch(name, "netagent-pins")
 }
 
 #[test]
@@ -2086,7 +2084,7 @@ fn a_card_pin_the_profile_keeps_stays_noted_until_it_is_made_never_saved() {
     let nm = saved(&w, card_in_profile(), refused);
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     type_card_pin(&w, &rx, "1111", true);
-    let noted = unproven::load(&at);
+    let noted = unproven::load(&at).unwrap();
     assert_eq!(noted.len(), 1, "noted as the reply went back");
     assert_eq!(
         (noted[0].uuid.as_str(), noted[0].setting.as_str()),
@@ -2102,7 +2100,7 @@ fn a_card_pin_the_profile_keeps_stays_noted_until_it_is_made_never_saved() {
     assert_eq!(eap_flags(&nm.update()), [rules::NOT_SAVED; 2]);
     nm.no_update();
     assert_eq!(
-        unproven::load(&at),
+        unproven::load(&at).unwrap(),
         noted,
         "a refused change leaves the note for a later try"
     );
@@ -2124,7 +2122,7 @@ fn a_card_pin_typed_while_two_activations_wait_is_never_proven() {
     let other = nm.activate(ACTIVE_2, ACTIVATING);
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     type_card_pin(&w, &rx, "1111", true);
-    let noted = unproven::load(&at);
+    let noted = unproven::load(&at).unwrap();
     assert_eq!(noted.len(), 1);
     assert_eq!(noted[0].proof, None);
     nm.set(ACTIVATED);
@@ -2170,7 +2168,7 @@ fn a_card_pin_typed_while_proc_hides_networkmanager_is_never_proven() {
     let nm = saved(&w, card_in_profile(), refused_now());
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     type_card_pin(&w, &rx, "1111", true);
-    let noted = unproven::load(&at);
+    let noted = unproven::load(&at).unwrap();
     assert_eq!(noted.len(), 1);
     assert_eq!(noted[0].proof, None);
     nm.set(ACTIVATED);
@@ -2192,7 +2190,7 @@ fn a_card_pin_typed_past_64_active_connections_is_never_proven() {
     assert_eq!(nm.actives.lock().unwrap().len(), 65);
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     type_card_pin(&w, &rx, "1111", true);
-    let noted = unproven::load(&at);
+    let noted = unproven::load(&at).unwrap();
     assert_eq!(noted.len(), 1);
     assert_eq!(noted[0].proof, None);
     nm.set(ACTIVATED);
@@ -2214,10 +2212,12 @@ fn a_card_pin_made_never_saved_or_taken_by_the_card_is_no_longer_noted() {
         let nm = saved(&w, card_in_profile(), Fake::default());
         let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
         type_card_pin(&w, &rx, "1111", true);
-        assert_eq!(unproven::load(&at).len(), 1);
+        assert_eq!(unproven::load(&at).unwrap().len(), 1);
         nm.set(state);
         assert_eq!(eap_flags(&nm.update()), [flags; 2]);
-        reprisebus::testbus::until("the note is dropped", || unproven::load(&at).is_empty());
+        reprisebus::testbus::until("the note is dropped", || {
+            unproven::load(&at).unwrap().is_empty()
+        });
     }
 }
 
@@ -2238,7 +2238,7 @@ fn a_box_with_a_kept_password_notes_only_the_card_pin_until_it_is_never_saved() 
     let nm = saved(&w, mixed.clone(), refused);
     let rx = get_setting(&w, &w.nm, mixed, EAP, &[], USER_ASKS);
     type_card_pin(&w, &rx, "1111", true);
-    let keys = unproven::load(&at).remove(0).keys;
+    let keys = unproven::load(&at).unwrap().remove(0).keys;
     assert_eq!(keys, ["client-cert-password"]);
     nm.set(DEACTIVATED);
     nm.update();
@@ -2285,7 +2285,7 @@ impl ByUuid {
     }
 }
 
-fn note_pin(at: &std::path::Path, uuid: &str, setting: &str, key: &str) -> unproven::Pending {
+fn note_pin(at: &StateFile, uuid: &str, setting: &str, key: &str) -> unproven::Pending {
     let p = unproven::Pending::new(uuid, setting, vec![key.into()]);
     assert!(unproven::note(at, &p));
     p
@@ -2293,13 +2293,8 @@ fn note_pin(at: &std::path::Path, uuid: &str, setting: &str, key: &str) -> unpro
 
 /// [`resume_unproven`] as `user` over the notes at `at`, trying after each of `waits`; the notes
 /// left waiting.
-fn resume(
-    w: &World,
-    at: &std::path::Path,
-    user: &str,
-    waits: &[Duration],
-) -> Vec<unproven::Pending> {
-    let notes = unproven::load(at);
+fn resume(w: &World, at: &StateFile, user: &str, waits: &[Duration]) -> Vec<unproven::Pending> {
+    let notes = unproven::load(at).unwrap();
     zbus::block_on(resume_unproven(&w._agent, at, Some(user), notes, waits))
 }
 
@@ -2320,11 +2315,19 @@ fn a_note_for_anything_but_this_users_card_pins_is_dropped_untouched() {
     let at = notes("resume");
     note_pin(&at, "u-1", WIFI, "psk");
     resume(&w, &at, "ann", &[Duration::ZERO]);
-    assert_eq!(unproven::load(&at), [], "a Wi-Fi key is never noted");
+    assert_eq!(
+        unproven::load(&at).unwrap(),
+        [],
+        "a Wi-Fi key is never noted"
+    );
     nm.no_update();
     note_pin(&at, "u-1", EAP, "client-cert-password");
     resume(&w, &at, "bob", &[Duration::ZERO]);
-    assert_eq!(unproven::load(&at), [], "ann's profile is not bob's");
+    assert_eq!(
+        unproven::load(&at).unwrap(),
+        [],
+        "ann's profile is not bob's"
+    );
     nm.no_update();
     note_pin(&at, "u-1", EAP, "client-cert-password");
     resume(&w, &at, "ann", &[Duration::ZERO]);
@@ -2333,7 +2336,7 @@ fn a_note_for_anything_but_this_users_card_pins_is_dropped_untouched() {
         [0, rules::NOT_SAVED],
         "the noted PIN is made never saved"
     );
-    assert_eq!(unproven::load(&at), []);
+    assert_eq!(unproven::load(&at).unwrap(), []);
 }
 
 #[test]
@@ -2345,17 +2348,21 @@ fn a_note_for_a_profile_gone_or_up_is_dropped_untouched() {
     let at = notes("gone-or-up");
     note_pin(&at, "u-2", EAP, "client-cert-password");
     assert_eq!(resume(&w, &at, "ann", &[Duration::ZERO]), []);
-    assert_eq!(unproven::load(&at), [], "no profile has uuid u-2");
+    assert_eq!(unproven::load(&at).unwrap(), [], "no profile has uuid u-2");
     nm.set(ACTIVATED);
     note_proven(&w, &at, ACTIVE, None);
     assert_eq!(resume(&w, &at, "ann", &[Duration::ZERO]), []);
-    assert_eq!(unproven::load(&at), [], "the card took the saved PIN");
+    assert_eq!(
+        unproven::load(&at).unwrap(),
+        [],
+        "the card took the saved PIN"
+    );
     nm.no_update();
 }
 
 /// A note of `u-1`'s card PIN at `at` naming activation `active` of NetworkManager's run `run`,
 /// else of the run `w` has now.
-fn note_proven(w: &World, at: &std::path::Path, active: &str, run: Option<&str>) {
+fn note_proven(w: &World, at: &StateFile, active: &str, run: Option<&str>) {
     let run = match run {
         Some(run) => run.to_owned(),
         None => zbus::block_on(nm_run(&w._agent)).expect("the run is read"),
@@ -2384,7 +2391,7 @@ fn a_note_at_start_is_proven_only_by_the_activation_its_pin_answered_in_this_run
     let flipped = |what: &str| {
         assert_eq!(resume(&w, &at, "ann", &[Duration::ZERO]), [], "{what}");
         assert_eq!(eap_flags(&nm.update()), [0, rules::NOT_SAVED], "{what}");
-        assert_eq!(unproven::load(&at), [], "{what}");
+        assert_eq!(unproven::load(&at).unwrap(), [], "{what}");
         *nm.settings.lock().unwrap() = card_in_profile();
     };
     note_proven(&w, &at, ACTIVE_2, None);
@@ -2414,13 +2421,13 @@ fn a_refused_try_at_start_keeps_the_note_and_a_later_try_lands() {
         "the refused note waits"
     );
     nm.update();
-    assert_eq!(unproven::load(&at), [p]);
+    assert_eq!(unproven::load(&at).unwrap(), [p]);
     assert_eq!(
         resume(&w, &at, "ann", &[Duration::ZERO, Duration::ZERO]),
         []
     );
     assert_eq!(eap_flags(&nm.update()), [0, rules::NOT_SAVED]);
-    assert_eq!(unproven::load(&at), []);
+    assert_eq!(unproven::load(&at).unwrap(), []);
 }
 
 #[test]
@@ -2442,7 +2449,11 @@ fn a_try_at_a_note_a_later_answer_replaced_changes_nothing() {
     ));
     assert_eq!(left.len(), 1, "the try stops before the profile changes");
     nm.no_update();
-    assert_eq!(unproven::load(&at), [later], "the later note stays");
+    assert_eq!(
+        unproven::load(&at).unwrap(),
+        [later],
+        "the later note stays"
+    );
 }
 
 #[test]
@@ -3187,10 +3198,23 @@ fn a_save_that_makes_a_shared_profile_this_users_keeps_no_merged_key() {
     assert_eq!(keys(&w), [("psk".into(), "anns-key".into())]);
 }
 
-fn scratch_marks(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("netagent-marks-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir.join("netagent-shared")
+fn scratch_marks(name: &str) -> seen_shared::Writer {
+    seen_shared::Writer::new(statefile::scratch(
+        &format!("marks-{name}"),
+        "netagent-shared",
+    ))
+}
+
+/// The folder of [`scratch_marks`] `name`.
+fn marks_dir(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("netagent-{}-marks-{name}", std::process::id()))
+}
+
+/// Marks in memory every uuid in `marks`.
+fn load_shared(expected: &Shared, marks: &seen_shared::Writer) {
+    for uuid in seen_shared::load(&marks.file()).unwrap() {
+        lock(expected).shared(&uuid, true);
+    }
 }
 
 /// The profile turned this user's after the agent saw it shared, and the agent restarted.
@@ -3203,30 +3227,237 @@ fn a_profile_seen_shared_before_a_restart_keeps_no_merged_key_after_it() {
         };
         let _nm = saved(&w, owned(None), Fake::default());
         zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
-        zbus::block_on(scan_shared(&w._agent, (&w.expected, Some(&at)), "ann"));
-        reprisebus::testbus::until("the mark is kept", || seen_shared::load(&at) == ["u-1"]);
+        let written = zbus::block_on(scan_shared(&w._agent, (&w.expected, Some(&at)), "ann"));
+        let _ = written.unwrap().recv_blocking();
+        assert_eq!(
+            seen_shared::load(&at.file()).unwrap(),
+            ["u-1"],
+            "the mark is kept"
+        );
     }
     let Some(w) = world_with(Some(State::default())) else {
         return;
     };
-    load_shared(&w.expected, Some(&at));
+    load_shared(&w.expected, &at);
     save_on(&w, anns(owned(Some("as-key"))));
     assert_eq!(keys(&w), [], "the other user's key isn't kept");
 }
 
-/// The first write of a mark fails; the next look at the profile, now this user's alone, writes
-/// it.
+/// The marks' file is locked past every try: the reply waits for the write only so long, and the
+/// write lands once the lock is let go.
 #[test]
-fn a_mark_whose_write_failed_is_written_at_the_next_look() {
-    let at = scratch_marks("rewrite");
-    let dir = at.parent().unwrap();
-    std::fs::write(dir, "").unwrap();
+fn a_mark_write_that_stalls_does_not_hold_the_reply() {
+    let at = scratch_marks("stalled-reply");
+    let held = at.file().lock().unwrap();
     let expected = Shared::default();
+    let start = Instant::now();
     assert!(zbus::block_on(mark(&expected, Some(&at), "u-1", true)));
-    std::fs::remove_file(dir).unwrap();
-    assert_eq!(seen_shared::load(&at), [] as [String; 0]);
-    assert!(zbus::block_on(mark(&expected, Some(&at), "u-1", false)));
-    assert_eq!(seen_shared::load(&at), ["u-1"]);
+    let took = start.elapsed();
+    assert!(took < HOME_WAIT + Duration::from_secs(1), "{took:?}");
+    assert_eq!(lock(&expected).shared_marks(), ["u-1"], "kept in memory");
+    drop(held);
+    reprisebus::testbus::until("the stalled write lands", || {
+        seen_shared::load(&at.file()).unwrap() == ["u-1"]
+    });
+}
+
+/// The state folder answers only after the start stopped waiting: until then every profile counts
+/// as shared, and the marks seen meanwhile are written beside the ones read.
+#[test]
+fn a_state_folder_read_late_counts_every_profile_shared_until_it_lands() {
+    let home = marks_dir("late-home");
+    let _ = std::fs::remove_dir_all(&home);
+    let dir = statefile::dir(&home);
+    std::fs::create_dir_all(&dir).unwrap();
+    let machine = "c".repeat(32);
+    std::fs::write(dir.join(format!("netagent-shared-{machine}")), "u-old\n").unwrap();
+    let kept = Kept::new(Shared::default());
+    let (answer, answered) = std::sync::mpsc::channel::<()>();
+    let (at, id) = (home.clone(), machine.clone());
+    let read = move || {
+        let _ = answered.recv();
+        open_state(Some(at), Some(id))
+    };
+    let Err(late) = kept.read(read, Duration::from_millis(50)) else {
+        panic!("the read lands only once answered");
+    };
+    assert!(
+        lock(&kept.expected).counts_shared("u-any"),
+        "fail closed meanwhile"
+    );
+    lock(&kept.expected).shared("u-new", true);
+    let written = kept.marks.queue(["u-new".to_owned()]);
+    answer.send(()).unwrap();
+    assert!(kept.apply(late.recv_blocking().unwrap()).is_some());
+    assert!(!lock(&kept.expected).counts_shared("u-any"));
+    let mut marked = lock(&kept.expected).shared_marks();
+    marked.sort();
+    assert_eq!(marked, ["u-new", "u-old"]);
+    let _ = written.recv_blocking();
+    let file = std::fs::read_to_string(dir.join(format!("netagent-shared-{machine}"))).unwrap();
+    assert_eq!(file, "u-old\nu-new\n", "merged, not replaced");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// While the marks are unknown, a save keeps only values typed for it.
+#[test]
+fn a_save_while_the_marks_are_unknown_keeps_no_merged_key() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    lock(&w.expected).marks_unknown = true;
+    save_on(&w, anns(owned(Some("as-key"))));
+    assert_eq!(keys(&w), [], "a key NetworkManager carried isn't kept");
+    lock(&w.expected).marks_unknown = false;
+    save_on(&w, anns(owned(Some("as-key"))));
+    assert_eq!(keys(&w).len(), 1, "kept once the marks are known");
+}
+
+/// Another user planted the state folder as a link to theirs: the agent keeps no marks and no
+/// notes rather than reading or writing through it.
+#[test]
+fn a_linked_state_folder_keeps_no_marks_or_notes() {
+    let home = marks_dir("linked-home");
+    let _ = std::fs::remove_dir_all(&home);
+    let theirs = home.join("theirs");
+    std::fs::create_dir_all(&theirs).unwrap();
+    let machine = "0123456789abcdef0123456789abcdef";
+    std::fs::write(
+        theirs.join(format!("netagent-pins-{machine}")),
+        "u-1 802-1x pin\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&theirs, statefile::dir(&home)).unwrap();
+    let state = open_state(Some(home.clone()), Some(machine.into()));
+    assert!(state.marks.is_none() && state.notes.is_none(), "unknown");
+    let kept = Kept::new(Shared::default());
+    assert!(kept.apply(state).is_none());
+    assert!(lock(&kept.expected).counts_shared("u-any"), "fails closed");
+    let left: Vec<_> = (std::fs::read_dir(&theirs).unwrap())
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(
+        left.len(),
+        1,
+        "nothing is written through the link: {left:?}"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// The marks written before they were kept per computer count, and another computer's files are
+/// read by no one here.
+#[test]
+fn the_state_read_at_start_is_this_computers_and_the_marks_from_before() {
+    let home = marks_dir("start-home");
+    let _ = std::fs::remove_dir_all(&home);
+    let dir = statefile::dir(&home);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (here, there) = ("a".repeat(32), "b".repeat(32));
+    std::fs::write(dir.join("netagent-shared"), "u-old\nu-1\n").unwrap();
+    std::fs::write(dir.join(format!("netagent-shared-{here}")), "u-1\n").unwrap();
+    std::fs::write(dir.join(format!("netagent-shared-{there}")), "u-there\n").unwrap();
+    std::fs::write(
+        dir.join(format!("netagent-pins-{here}")),
+        "u-1 802-1x pin\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join(format!("netagent-pins-{there}")),
+        "u-2 802-1x pin\n",
+    )
+    .unwrap();
+    let state = open_state(Some(home.clone()), Some(here));
+    assert_eq!(state.marks.unwrap().1, ["u-1", "u-old"]);
+    let noted = state.notes.unwrap().1;
+    let noted: Vec<_> = noted.iter().map(|p| p.uuid.as_str()).collect();
+    assert_eq!(noted, ["u-1"]);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// Each kind of state that isn't known or empty keeps every profile shared and writes no mark:
+/// an error opening the folder, a lock that isn't this user's file, a marks file that can't be
+/// read. A fresh folder is empty, and clears it.
+#[test]
+fn an_unknown_state_keeps_every_profile_shared_and_writes_no_mark() {
+    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    let machine = "d".repeat(32);
+    let unknown = |home: &std::path::Path| {
+        let kept = Kept::new(Shared::default());
+        kept.apply(open_state(Some(home.to_owned()), Some(machine.clone())));
+        let marked = lock(&kept.expected).counts_shared("u-any");
+        let _ = kept.marks.queue(["u-1".to_owned()]);
+        marked && !kept.marks.has_file()
+    };
+    let home = marks_dir("unknown-home");
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::write(&home, "").unwrap();
+    assert!(
+        unknown(&home),
+        "the state home is a file: the folder can't be opened"
+    );
+    std::fs::remove_file(&home).unwrap();
+    assert!(!unknown(&home), "a fresh folder is empty");
+    let dir = statefile::dir(&home);
+    let lock_at = dir.join(format!(".netagent-shared-{machine}.lock"));
+    std::fs::remove_file(&lock_at).unwrap();
+    let c = std::ffi::CString::new(lock_at.as_os_str().as_encoded_bytes()).unwrap();
+    // SAFETY: a NUL-terminated path.
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    assert!(unknown(&home), "a lock that isn't this user's regular file");
+    assert!(
+        std::fs::symlink_metadata(&lock_at)
+            .unwrap()
+            .file_type()
+            .is_fifo(),
+        "left alone"
+    );
+    std::fs::remove_file(&lock_at).unwrap();
+    let marks_at = dir.join(format!("netagent-shared-{machine}"));
+    std::fs::write(&marks_at, "u-old\n").unwrap();
+    std::fs::set_permissions(&marks_at, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    if unsafe { libc::geteuid() } != 0 {
+        assert!(unknown(&home), "a marks file that can't be read");
+    }
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// A profile NetworkManager hid from this user is given to them: another user may have connected
+/// with it, so its save keeps no key NetworkManager carried.
+#[test]
+fn a_profile_hidden_from_this_user_and_then_given_to_them_is_marked() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    zbus::block_on(serve(&w.nm, CONNECTION, HiddenProfile));
+    zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
+    zbus::block_on(scan_shared(&w._agent, (&w.expected, None), "ann"));
+    assert_eq!(lock(&w.expected).shared_marks(), [] as [String; 0]);
+    let removed = w.nm.object_server().remove::<HiddenProfile, _>(CONNECTION);
+    assert!(zbus::block_on(removed).unwrap());
+    let _nm = saved(&w, anns(owned(None)), Fake::default());
+    let fresh = Shared::default();
+    let nm = w.nm.unique_name().unwrap().to_string();
+    lock(&fresh).hidden(&nm, CONNECTION);
+    let marked = zbus::block_on(mark_shared(&w._agent, &fresh, "ann", CONNECTION));
+    assert_eq!(
+        marked.as_deref(),
+        Some("u-1"),
+        "marked once it reads as ann's"
+    );
+    save_on(&w, anns(owned(Some("bs-key"))));
+    assert_eq!(keys(&w), [], "the key another user gave isn't kept");
+    assert_eq!(lock(&w.expected).shared_marks(), ["u-1"]);
+}
+
+/// A profile NetworkManager hides from this user.
+struct HiddenProfile;
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
+impl HiddenProfile {
+    fn get_settings(&self) -> Result<Dict, SettingsError> {
+        Err(SettingsError::PermissionDenied("not visible".into()))
+    }
 }
 
 #[test]
@@ -3236,11 +3467,11 @@ fn only_the_marks_of_profiles_networkmanager_no_longer_has_are_dropped() {
     };
     zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
     let at = scratch_marks("prune");
-    for uuid in ["u-1", "u-2", "u-hidden"] {
-        seen_shared::add(&at, uuid);
-    }
-    load_shared(&w.expected, Some(&at));
-    zbus::block_on(prune_shared(&w._agent, (&w.expected, Some(&at))));
+    let all = ["u-1", "u-2", "u-hidden"].map(String::from);
+    seen_shared::write(&at.file(), &all, &[]).unwrap();
+    load_shared(&w.expected, &at);
+    let pruned = zbus::block_on(prune_shared(&w._agent, (&w.expected, Some(&at))));
+    let _ = pruned.unwrap().recv_blocking();
     let mut marked = lock(&w.expected).shared_marks();
     marked.sort();
     assert_eq!(
@@ -3248,7 +3479,7 @@ fn only_the_marks_of_profiles_networkmanager_no_longer_has_are_dropped() {
         ["u-1", "u-hidden"],
         "a profile hidden from this user stays marked"
     );
-    assert_eq!(seen_shared::load(&at), ["u-1", "u-hidden"]);
+    assert_eq!(seen_shared::load(&at.file()).unwrap(), ["u-1", "u-hidden"]);
 }
 
 #[test]
@@ -3288,6 +3519,67 @@ fn a_profile_shared_while_the_agent_runs_is_marked_from_its_update() {
     reprisebus::testbus::until("the shared profile is marked", || {
         lock(&w.expected).shared_marks() == ["u-1"]
     });
+}
+
+/// A second profile, at [`SECOND`], whose `GetSettings` gives what the test puts there.
+struct Plain(Arc<Mutex<Dict>>);
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
+impl Plain {
+    fn get_settings(&self) -> Dict {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+const SECOND: &str = "/org/freedesktop/NetworkManager/Settings/4";
+
+/// `d` as the profile with uuid `uuid`.
+fn with_uuid(mut d: Dict, uuid: &str) -> Dict {
+    let v = OwnedVariant::try_from(Variant::from(uuid)).unwrap();
+    d.get_mut("connection").unwrap().insert("uuid".into(), v);
+    d
+}
+
+/// The marks' file stays locked, so their writes stall: the profile signals are still read as
+/// they come, and a profile shared after the first one is marked too.
+#[test]
+fn a_stalled_mark_write_does_not_hold_back_the_next_profile_signal() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let nm = saved(&w, anns(owned(None)), Fake::default());
+    let second = Arc::new(Mutex::new(with_uuid(anns(owned(None)), "u-4")));
+    zbus::block_on(serve(&w.nm, SECOND, Plain(second.clone())));
+    zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
+    let at = scratch_marks("stalled-signals");
+    let held = at.file().lock().unwrap();
+    let (conn, shared, marks) = (w._agent.clone(), w.expected.clone(), at.clone());
+    let (scanned, first_scan) = async_channel::bounded::<()>(1);
+    std::thread::spawn(move || {
+        zbus::block_on(follow_shared(
+            &conn,
+            (&shared, Some(&marks)),
+            "ann",
+            scanned,
+        ));
+    });
+    let _ = first_scan.recv_blocking();
+    *nm.settings.lock().unwrap() = owned(None);
+    *second.lock().unwrap() = with_uuid(owned(None), "u-4");
+    let iface = "org.freedesktop.NetworkManager.Settings.Connection";
+    let start = Instant::now();
+    for path in [CONNECTION, SECOND] {
+        zbus::block_on(w.nm.emit_signal(None::<()>, path, iface, "Updated", &())).unwrap();
+    }
+    reprisebus::testbus::until("both profiles are marked", || {
+        lock(&w.expected).shared_marks().len() == 2
+    });
+    let took = start.elapsed();
+    assert!(
+        took < statefile::LOCK_WAIT,
+        "the second waited for the first's write: {took:?}"
+    );
+    drop(held);
 }
 
 #[test]

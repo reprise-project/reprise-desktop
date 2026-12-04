@@ -42,7 +42,6 @@
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
@@ -68,6 +67,7 @@ use crate::model::{self, Answer, Ask, Expected, Facts, Id, Key, Refusal, View};
 use crate::need;
 use crate::remember;
 use crate::seen_shared;
+use crate::statefile::{self, StateFile};
 use crate::unproven;
 use crate::vpn;
 use crate::wireguard;
@@ -968,46 +968,101 @@ async fn follow_expected(
     futures_lite::future::or(drain, read).await;
 }
 
-/// Marks profile `uuid` when it is shared now (`shared_now`, [`Expected::shared`]); whether it is
-/// marked. A mark is kept at `at` ([`seen_shared`]) before this returns, written at each call so
-/// a write that failed is made again.
-async fn mark(expected: &Shared, at: Option<&Path>, uuid: &str, shared_now: bool) -> bool {
-    let marked = lock(expected).shared(uuid, shared_now);
-    if let (true, Some(at)) = (marked, at) {
-        let (at, uuid) = (at.to_owned(), uuid.to_owned());
-        blocking::unblock(move || seen_shared::add(&at, &uuid)).await;
-    }
-    marked
+/// How long a reply, or the following of NetworkManager's profiles, waits for a write to the
+/// state folder: a home that stopped answering (a hung NFS server) holds only the write's thread.
+const HOME_WAIT: Duration = Duration::from_secs(5);
+
+/// `work` on a thread of its own, or None once `limit` passes; the thread finishes on its own.
+async fn off_thread<T: Send + 'static>(
+    limit: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let late = async {
+        async_io::Timer::after(limit).await;
+        None
+    };
+    futures_lite::future::or(async { Some(blocking::unblock(work).await) }, late).await
 }
 
-/// Marks the profiles kept at `at` ([`seen_shared`]).
-fn load_shared(expected: &Shared, at: Option<&Path>) {
-    for uuid in at.map(seen_shared::load).unwrap_or_default() {
-        lock(expected).shared(&uuid, true);
-    }
+/// Waits up to [`HOME_WAIT`] for marks queued on a [`seen_shared::Writer`]; a write that takes
+/// longer keeps them in memory, and the next look at their profiles queues them again.
+async fn written(done: async_channel::Receiver<()>) {
+    let late = async {
+        async_io::Timer::after(HOME_WAIT).await;
+        log::warn!("the shared-profile marks are not written yet; the reply goes on");
+    };
+    futures_lite::future::or(async { _ = done.recv().await }, late).await
 }
 
-/// Marks the profile at `path` when NetworkManager shows it shared with someone other than `me`
-/// ([`mark`]); a profile this user can't read is left alone.
+/// Marks profile `uuid` when it is shared now (`shared_now`, [`Expected::shared`]); whether it
+/// counts as shared ([`Expected::counts_shared`]). A mark is written to `marks` ([`seen_shared`])
+/// before this returns, within [`HOME_WAIT`], at each call so a write that failed is made again.
+async fn mark(
+    expected: &Shared,
+    marks: Option<&seen_shared::Writer>,
+    uuid: &str,
+    shared_now: bool,
+) -> bool {
+    let (marked, counts) = {
+        let mut e = lock(expected);
+        (e.shared(uuid, shared_now), e.counts_shared(uuid))
+    };
+    if let (true, Some(marks)) = (marked, marks) {
+        let done = marks.queue([uuid.to_owned()]);
+        // A writer with no file yet would hold every reply the whole wait.
+        if marks.has_file() {
+            written(done).await;
+        }
+    }
+    counts
+}
+
+/// NetworkManager's answer to a read of a profile this user may not see.
+const HIDDEN: &str = "org.freedesktop.NetworkManager.Settings.PermissionDenied";
+
+/// Marks in memory the profile at `path` when NetworkManager shows it shared with someone other
+/// than `me`, or hid it from this user before ([`Expected::was_hidden`]); its uuid when marked. A
+/// profile NetworkManager hides now is noted as hidden.
 async fn mark_shared(
     conn: &zbus::Connection,
-    (expected, at): (&Shared, Option<&Path>),
+    expected: &Shared,
     me: &str,
     path: &str,
-) {
+) -> Option<String> {
     let get = conn.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
-    let Ok(Decoded(Ok(s))) = get.await.and_then(|m| m.body().deserialize::<Decoded>()) else {
-        return;
+    let reply = get.await;
+    let from = match &reply {
+        Ok(m) | Err(zbus::Error::MethodError(_, _, m)) => {
+            m.header().sender().map(|n| n.to_string())
+        }
+        Err(_) => None,
+    };
+    let nm = from.unwrap_or_default();
+    let s = match reply.and_then(|m| m.body().deserialize::<Decoded>()) {
+        Ok(Decoded(Ok(s))) => s,
+        Err(e) if reprisebus::error::name(&e).is_some_and(|n| n.as_str() == HIDDEN) => {
+            lock(expected).hidden(&nm, path);
+            return None;
+        }
+        _ => return None,
     };
     let uuid = s.text("connection", "uuid");
-    if uuid.len() <= model::UUID_MAX {
-        let shared = !remember::owned_by(s.list("connection", "permissions"), me);
-        mark(expected, at, uuid, shared).await;
+    if uuid.len() > model::UUID_MAX {
+        return None;
     }
+    let mut e = lock(expected);
+    let owned = remember::owned_by(s.list("connection", "permissions"), me);
+    let shared = !owned || e.was_hidden(&nm, path);
+    e.shared(uuid, shared).then(|| uuid.to_owned())
 }
 
-/// Marks every profile NetworkManager lists now that is shared with someone other than `me`.
-async fn scan_shared(conn: &zbus::Connection, marks: (&Shared, Option<&Path>), me: &str) {
+/// Marks every profile NetworkManager lists now that is shared with someone other than `me`, and
+/// queues the marks to be written in one go; a receiver that closes once they are.
+async fn scan_shared(
+    conn: &zbus::Connection,
+    (expected, marks): Marks<'_>,
+    me: &str,
+) -> Option<async_channel::Receiver<()>> {
     let listed: Option<Vec<OwnedObjectPath>> = call(
         conn,
         NM,
@@ -1017,17 +1072,26 @@ async fn scan_shared(conn: &zbus::Connection, marks: (&Shared, Option<&Path>), m
         &(),
     )
     .await;
+    let mut marked = Vec::new();
     for path in listed.unwrap_or_default() {
-        mark_shared(conn, marks, me, path.as_str()).await;
+        marked.extend(mark_shared(conn, expected, me, path.as_str()).await);
     }
+    marks.map(|marks| marks.queue(marked))
 }
+
+/// The marks of the profiles seen shared: in memory, and where they are written, if anywhere.
+type Marks<'a> = (&'a Shared, Option<&'a seen_shared::Writer>);
 
 /// NetworkManager's answer when it has no profile of a uuid; a profile this user may not see
 /// answers PermissionDenied instead.
 const NO_PROFILE: &str = "org.freedesktop.NetworkManager.Settings.InvalidConnection";
 
-/// Drops the marks, here and at `at`, of the profiles NetworkManager says it no longer has.
-async fn prune_shared(conn: &zbus::Connection, (expected, at): (&Shared, Option<&Path>)) {
+/// Drops the marks of the profiles NetworkManager says it no longer has, in memory, and queues
+/// their removal from the written ones; a receiver that closes once that is written.
+async fn prune_shared(
+    conn: &zbus::Connection,
+    (expected, marks): Marks<'_>,
+) -> Option<async_channel::Receiver<()>> {
     let marked = lock(expected).shared_marks();
     let mut gone = Vec::new();
     for uuid in marked {
@@ -1046,13 +1110,10 @@ async fn prune_shared(conn: &zbus::Connection, (expected, at): (&Shared, Option<
         }
     }
     if gone.is_empty() {
-        return;
+        return None;
     }
     lock(expected).unshare(&gone);
-    if let Some(at) = at {
-        let at = at.to_owned();
-        blocking::unblock(move || seen_shared::remove(&at, &gone)).await;
-    }
+    marks.map(|marks| marks.remove(&gone))
 }
 
 /// Marks the profiles shared with someone other than `me` ([`mark_shared`]): those listed at the
@@ -1061,7 +1122,7 @@ async fn prune_shared(conn: &zbus::Connection, (expected, at): (&Shared, Option<
 /// signal only prompts a read, so a forged one changes nothing.
 async fn follow_shared(
     conn: &zbus::Connection,
-    marks: (&Shared, Option<&Path>),
+    marks: Marks<'_>,
     me: &str,
     scanned: async_channel::Sender<()>,
 ) {
@@ -1099,14 +1160,27 @@ async fn follow_shared(
             let Ok(m) = m else {
                 return;
             };
+            // Nothing here waits for a write: a stalled home would hold back the reads of later
+            // profiles until after they changed again.
             let header = m.header();
             let path = match header.member().map(|n| n.as_str()) {
-                Some("ConnectionRemoved") => return prune_shared(conn, marks).await,
+                Some("ConnectionRemoved") => {
+                    if let (Some(nm), Ok(gone)) =
+                        (header.sender(), m.body().deserialize::<OwnedObjectPath>())
+                    {
+                        lock(marks.0).removed(nm.as_str(), gone.as_str());
+                    }
+                    prune_shared(conn, marks).await;
+                    return;
+                }
                 Some("NewConnection") => m.body().deserialize::<OwnedObjectPath>().ok(),
                 _ => header.path().map(|p| p.to_owned().into()),
             };
-            if let Some(path) = path {
-                mark_shared(conn, marks, me, path.as_str()).await;
+            if let Some(path) = path
+                && let Some(uuid) = mark_shared(conn, marks.0, me, path.as_str()).await
+                && let Some(w) = marks.1
+            {
+                w.queue([uuid]);
             }
         })
         .await;
@@ -1132,10 +1206,10 @@ struct Agent {
     answered: Answered,
     plugins: vpn::plugin::Plugins,
     balloons: balloon::Offers,
-    /// Where the PINs waiting to be made never saved are noted ([`unproven`]); None for no notes.
-    unproven: Option<std::path::PathBuf>,
-    /// Where the profiles seen shared are kept ([`seen_shared`]); None to keep them in memory.
-    seen_shared: Option<std::path::PathBuf>,
+    /// Where the PINs waiting to be made never saved are noted ([`unproven`]); unset for no notes.
+    unproven: Arc<OnceLock<StateFile>>,
+    /// Where the profiles seen shared are written ([`seen_shared`]); None to keep them in memory.
+    seen_shared: Option<seen_shared::Writer>,
 }
 
 /// The reply for `setting`: each of its keys `names` with its value from the keyring (`found`,
@@ -1619,13 +1693,19 @@ impl Agent {
             note = note.proven_by(unproven::Proof { run, active });
         }
         // Noted before the reply goes back, as NetworkManager saves the PIN when it gets it; off
-        // the bus's thread, as the write syncs and waits for the notes' lock.
-        let noted = match (typed.unproven).then(|| self.unproven.clone()).flatten() {
+        // the bus's thread, as the write syncs and waits for the notes' lock. A note still being
+        // written after HOME_WAIT counts as not noted; if it lands, the next start tries it.
+        let noted = match (typed.unproven)
+            .then(|| self.unproven.get().cloned())
+            .flatten()
+        {
             Some(at) => {
                 let (to, p) = (at.clone(), note.clone());
-                blocking::unblock(move || unproven::note(&to, &p))
-                    .await
-                    .then_some(at)
+                let done = off_thread(HOME_WAIT, move || unproven::note(&to, &p)).await;
+                if done.is_none() {
+                    log::warn!("{at}: the PIN note is not written yet; the reply goes on");
+                }
+                done.unwrap_or(false).then_some(at)
             }
             None => None,
         };
@@ -2390,6 +2470,155 @@ fn start_time(stat: &str) -> Option<u64> {
 const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
 const SETTINGS_MANAGER: &str = "org.freedesktop.NetworkManager.Settings";
 
+/// What the state folder holds for this computer ([`open_state`]); a part that is unknown
+/// ([`statefile`]) is None.
+struct State {
+    /// The marks file, and the uuids marked in it and in the unkeyed one
+    /// ([`seen_shared::unkeyed`]).
+    marks: Option<(StateFile, Vec<String>)>,
+    notes: Option<Resumable>,
+}
+
+impl State {
+    const UNKNOWN: State = State {
+        marks: None,
+        notes: None,
+    };
+
+    fn files(&self) -> Vec<StateFile> {
+        let marks = self.marks.iter().map(|(f, _)| f.clone());
+        marks
+            .chain(self.notes.iter().map(|(f, _)| f.clone()))
+            .collect()
+    }
+}
+
+/// The PIN notes to try at start ([`resume_at_start`]), and their file.
+type Resumable = (StateFile, Vec<unproven::Pending>);
+
+/// This computer's marks and PIN notes in the state folder under `state_home`, for its id
+/// `machine`. Without either, or when the folder, a file or its lock is unknown
+/// ([`statefile`]), that part is unknown.
+fn open_state(state_home: Option<std::path::PathBuf>, machine: Option<String>) -> State {
+    let (Some(home), Some(machine)) = (state_home, machine) else {
+        log::warn!(
+            "no state folder or machine id; every profile counts as shared, no PIN is noted"
+        );
+        return State::UNKNOWN;
+    };
+    let dir = statefile::dir(&home);
+    let folder = match statefile::Folder::open(&dir).known() {
+        Ok(folder) => folder,
+        Err(e) => {
+            log::warn!(
+                "{}: the state folder is unknown ({e}); every profile counts as shared, no PIN \
+                 is noted",
+                dir.display()
+            );
+            return State::UNKNOWN;
+        }
+    };
+    let marks = seen_shared::file(&folder, &machine);
+    let marked = (|| {
+        marks.check_lock()?;
+        let mut marked = seen_shared::load(&marks)?;
+        for uuid in seen_shared::load(&seen_shared::unkeyed(&folder))? {
+            if !marked.contains(&uuid) {
+                marked.push(uuid);
+            }
+        }
+        std::io::Result::Ok(marked)
+    })();
+    let marks = marked
+        .inspect_err(|e| {
+            log::warn!("{marks}: the marks are unknown ({e}); every profile counts as shared")
+        })
+        .ok()
+        .map(|marked| (marks, marked));
+    let notes = unproven::file(&folder, &machine);
+    let noted = notes.check_lock().and_then(|()| unproven::load(&notes));
+    let notes = noted
+        .inspect_err(|e| log::warn!("{notes}: the PIN notes are unknown ({e}); no PIN is noted"))
+        .ok()
+        .map(|noted| (notes, noted));
+    State { marks, notes }
+}
+
+/// Where the marks and PIN notes go once the state folder is read at start ([`open_state`]);
+/// until then every profile counts as shared ([`Expected::marks_unknown`]), and the marks seen
+/// meanwhile wait to be written with the ones read.
+#[derive(Clone)]
+struct Kept {
+    expected: Shared,
+    marks: seen_shared::Writer,
+    notes: Arc<OnceLock<StateFile>>,
+}
+
+impl Kept {
+    fn new(expected: Shared) -> Kept {
+        lock(&expected).marks_unknown = true;
+        Kept {
+            expected,
+            marks: seen_shared::Writer::pending(),
+            notes: Arc::default(),
+        }
+    }
+
+    /// Takes in the state read at start: known marks clear [`Expected::marks_unknown`], unknown
+    /// ones leave it set and write none. The notes to try ([`resume_at_start`]).
+    fn apply(&self, state: State) -> Option<Resumable> {
+        match state.marks {
+            Some((file, marked)) => {
+                {
+                    let mut e = lock(&self.expected);
+                    for uuid in &marked {
+                        e.shared(uuid, true);
+                    }
+                    e.marks_unknown = false;
+                }
+                self.marks.open(Some(file));
+            }
+            None => self.marks.open(None),
+        }
+        let (file, noted) = state.notes?;
+        let _ = self.notes.set(file.clone());
+        Some((file, noted))
+    }
+
+    /// Reads the state with `read` on a thread of its own and takes it in ([`Kept::apply`]) when
+    /// it lands within `wait`; else the read, still running, to take in when it lands. The same
+    /// thread then sweeps the files' stray temp files ([`StateFile::sweep`]).
+    fn read(
+        &self,
+        read: impl FnOnce() -> State + Send + 'static,
+        wait: Duration,
+    ) -> Result<Option<Resumable>, async_channel::Receiver<State>> {
+        let (tx, rx) = async_channel::bounded(1);
+        blocking::unblock(move || {
+            let state = read();
+            let files = state.files();
+            let _ = tx.try_send(state);
+            for file in files {
+                if let Err(e) = file.sweep() {
+                    log::info!("{file}: its stray temp files stay ({e})");
+                }
+            }
+        })
+        .detach();
+        let late = async {
+            async_io::Timer::after(wait).await;
+            None
+        };
+        match reprisebus::wait(futures_lite::future::or(
+            async { rx.recv().await.ok() },
+            late,
+        )) {
+            Some(state) => Ok(self.apply(state)),
+            None => Err(rx),
+        }
+    }
+}
+
 /// How long a start waits for its first try at the noted PINs ([`resume_unproven`]) before it
 /// registers with NetworkManager, whose autoconnect could otherwise try a saved PIN first.
 const RESUME_FIRST: Duration = Duration::from_secs(5);
@@ -2406,7 +2635,7 @@ const SCAN_FIRST: Duration = Duration::from_secs(5);
 /// ([`unproven::hold`]). The notes still waiting after the last try.
 async fn resume_unproven(
     system: &zbus::Connection,
-    at: &std::path::Path,
+    at: &StateFile,
     user: Option<&str>,
     notes: Vec<unproven::Pending>,
     waits: &[Duration],
@@ -2482,36 +2711,36 @@ async fn resume_unproven(
     left
 }
 
-/// Tries the PINs noted at `at` once, within [`RESUME_FIRST`], then again over
-/// [`NEVER_SAVE_RETRY`] on a thread of their own ([`resume_unproven`]).
-fn resume_at_start(system: &zbus::Connection, at: std::path::PathBuf, user: Option<String>) {
-    let notes = unproven::load(&at);
+/// Tries the PINs `notes` noted in `at` once, then again over [`NEVER_SAVE_RETRY`], on a thread
+/// of their own ([`resume_unproven`]), waiting up to [`RESUME_FIRST`] for the first try.
+fn resume_at_start(
+    system: &zbus::Connection,
+    at: StateFile,
+    notes: Vec<unproven::Pending>,
+    user: Option<String>,
+) {
     if notes.is_empty() {
         return;
     }
-    let first = resume_unproven(
-        system,
-        &at,
-        user.as_deref(),
-        notes.clone(),
-        &[Duration::ZERO],
-    );
-    let (left, waits) =
-        match reprisebus::wait(reprisebus::within(RESUME_FIRST, async { Ok(first.await) })) {
-            Ok(left) => (left, NEVER_SAVE_RETRY.to_vec()),
-            Err(_) => {
-                log::info!("the noted PINs are tried again after registering");
-                (notes, [&[Duration::ZERO][..], &NEVER_SAVE_RETRY].concat())
-            }
-        };
-    if left.is_empty() {
-        return;
-    }
+    let (tried, first) = async_channel::bounded::<()>(1);
     let system = system.clone();
     let task = async move {
-        resume_unproven(&system, &at, user.as_deref(), left, &waits).await;
+        let user = user.as_deref();
+        let left = resume_unproven(&system, &at, user, notes, &[Duration::ZERO]).await;
+        drop(tried);
+        if !left.is_empty() {
+            resume_unproven(&system, &at, user, left, &NEVER_SAVE_RETRY).await;
+        }
     };
     blocking::unblock(move || zbus::block_on(task)).detach();
+    let late = async {
+        async_io::Timer::after(RESUME_FIRST).await;
+        log::info!("the noted PINs are tried again after registering");
+    };
+    reprisebus::wait(futures_lite::future::or(
+        async { _ = first.recv().await },
+        late,
+    ));
 }
 
 impl Agent {
@@ -2540,6 +2769,14 @@ impl Agent {
     fn owns(&self, s: &dict::Settings) -> bool {
         (self.user.as_deref())
             .is_some_and(|me| remember::owned_by(s.list("connection", "permissions"), me))
+    }
+
+    /// Whether the profile `s` at `path` counts as shared with another user now: it isn't this
+    /// user's alone, or NetworkManager, which sent `hdr`, hid it from this user before
+    /// ([`Expected::was_hidden`]).
+    fn shared_now(&self, s: &dict::Settings, hdr: &Header<'_>, path: &str) -> bool {
+        let nm = hdr.sender().map(|n| n.as_str()).unwrap_or_default();
+        !self.owns(s) || lock(&self.expected).was_hidden(nm, path)
     }
 
     /// Whether another session's agent expects `uuid`: each is asked within [`ASK_OTHERS`], at
@@ -2648,13 +2885,8 @@ impl Agent {
             ));
         }
         let uuid = settings.text("connection", "uuid").to_owned();
-        mark(
-            &self.expected,
-            self.seen_shared.as_deref(),
-            &uuid,
-            !self.owns(&settings),
-        )
-        .await;
+        let shared = self.shared_now(&settings, &hdr, &connection_path);
+        mark(&self.expected, self.seen_shared.as_ref(), &uuid, shared).await;
         let key = Key {
             path: connection_path.to_string(),
             setting: setting_name,
@@ -2694,7 +2926,7 @@ impl Agent {
     async fn save_secrets(
         &self,
         connection: Decoded,
-        _connection_path: OwnedObjectPath,
+        connection_path: OwnedObjectPath,
         #[zbus(header)] hdr: Header<'_>,
     ) -> Result<(), Error> {
         self.owner.check(&hdr)?;
@@ -2715,7 +2947,8 @@ impl Agent {
         let watch = self.owner.watch(&hdr, None);
         turn.wait().await;
         let owned = self.owns(&settings);
-        let marked = mark(&self.expected, self.seen_shared.as_deref(), &uuid, !owned).await;
+        let shared = self.shared_now(&settings, &hdr, &connection_path);
+        let marked = mark(&self.expected, self.seen_shared.as_ref(), &uuid, shared).await;
         let typed = marked.then(|| {
             let carried = keyring::written_digests(&settings);
             lock(&self.expected).take_typed(&uuid, &carried, Instant::now())
@@ -2979,16 +3212,15 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
             }
         };
     let expected = Shared::default();
-    let seen_shared_at = seen_shared::path();
-    if let Some(at) = &seen_shared_at
-        && let Err(e) = crate::statefile::keep_private(at)
-    {
+    let kept = Kept::new(expected.clone());
+    let home = reprisexdg::state_home();
+    let state = kept.read(move || open_state(home, statefile::machine_id()), HOME_WAIT);
+    if state.is_err() {
         log::warn!(
-            "{}: cannot keep the state folder private: {e}",
-            at.display()
+            "the state folder is still being read; every profile counts as shared until then"
         );
     }
-    load_shared(&expected, seen_shared_at.as_deref());
+    let marks = kept.marks.clone();
     let followed_bus = bus.clone();
     let (kick, kicked) = async_channel::bounded(1);
     let expectations = Expectations {
@@ -3039,16 +3271,37 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         host_only: HostOnly::default(),
         user: user.clone(),
         balloons,
-        unproven: unproven::path(),
-        seen_shared: seen_shared_at.clone(),
+        unproven: kept.notes.clone(),
+        seen_shared: Some(marks.clone()),
     };
     if let Err(e) = reprisebus::wait(system.object_server().at(PATH, agent)) {
         log::warn!("cannot serve the secret agent: {e}");
         return None;
     }
     // Before registering, so NetworkManager's autoconnect finds the noted PINs never saved.
-    if let Some(at) = unproven::path() {
-        resume_at_start(&system, at, user.clone());
+    match state {
+        Ok(Some((at, noted))) => resume_at_start(&system, at, noted, user.clone()),
+        Ok(None) => {}
+        Err(late) => {
+            let (system, user) = (system.clone(), user.clone());
+            let apply = move || {
+                let Ok(state) = late.recv_blocking() else {
+                    return;
+                };
+                log::info!("the state folder answered");
+                if let Some((at, noted)) = kept.apply(state) {
+                    resume_at_start(&system, at, noted, user);
+                }
+            };
+            let spawned = (std::thread::Builder::new())
+                .name("reprise-netagent-state".into())
+                .spawn(apply);
+            if let Err(e) = spawned {
+                log::warn!(
+                    "cannot wait for the state folder ({e}); every profile counts as shared"
+                );
+            }
+        }
     }
     let conn = system.clone();
     let _ = SYSTEM.set(system);
@@ -3098,8 +3351,7 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
             let follow = futures_lite::future::or(follow, async {
                 match &user {
                     Some(me) => {
-                        let marks = (&shared, seen_shared_at.as_deref());
-                        follow_shared(&conn, marks, me, scanned).await;
+                        follow_shared(&conn, (&shared, Some(&marks)), me, scanned).await;
                     }
                     None => drop(scanned),
                 }
