@@ -1268,7 +1268,15 @@ impl Explorer {
     /// on a failed item, and every replace prompt answers No, so the rest of its paste is put.
     /// The sheets and the preview go with the window.
     pub fn close(&mut self, ctx: &mut Ctx) -> Reply {
-        self.flush_settings();
+        self.flush_settings(ctx);
+        if crate::settings::writes_stuck() {
+            // Writes run in order, so this holds the close until the newest is written.
+            let written = crate::settings::queued_done();
+            self.spawn_job(ctx, move || {
+                let _ = written.wait(repriseapp::CLOSE_WAIT);
+                Box::new(|_: &mut Explorer, _: &mut Ctx| Reply::none())
+            });
+        }
         // A password check is a job the close would wait for.
         self.archives.cancel();
         self.archives.close_beside();

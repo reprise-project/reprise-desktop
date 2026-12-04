@@ -419,6 +419,7 @@ pub struct Explorer {
     /// `settings` as this process last read or wrote the file; a write takes only the keys that
     /// differ from it, so other folder windows keep theirs.
     settings_saved: Settings,
+    settings_unsaved: settings::Unsaved,
     /// When the changes in `settings` are written ([`Explorer::save_settings_due`]).
     settings_due: Option<std::time::Instant>,
     /// The main window's client size at its last unmaximized resize when the user sized it, kept
@@ -942,6 +943,7 @@ impl Explorer {
                 grip: true,
             },
             settings_saved: settings.clone(),
+            settings_unsaved: Default::default(),
             settings,
             settings_dirty: false,
             settings_due: None,
@@ -1380,7 +1382,7 @@ impl Explorer {
     pub(crate) fn save_settings_due(&mut self, now: std::time::Instant, ctx: &Ctx) {
         match self.settings_due {
             _ if !self.settings_dirty => self.settings_due = None,
-            Some(due) if now >= due => self.flush_settings(),
+            Some(due) if now >= due => self.flush_settings(ctx),
             Some(_) => {}
             None => {
                 self.settings_due = Some(now + SETTINGS_SAVE_AFTER);
@@ -1393,15 +1395,35 @@ impl Explorer {
         }
     }
 
-    pub(crate) fn flush_settings(&mut self) {
+    /// Queues the write of the changed settings ([`Settings::save`]) and waits for it off the loop,
+    /// 30 s at most, which holds a close. While an earlier write is out past its wait it waits for
+    /// none, and [`Explorer::close`] waits on the newest. A write that failed leaves its keys for
+    /// the next write to carry.
+    pub(crate) fn flush_settings(&mut self, ctx: &Ctx) {
         self.settings_due = None;
         if std::mem::take(&mut self.settings_dirty) {
             if let Some(px) = self.window_px.take() {
                 self.settings.keep_window(px, self.forms.text);
             }
-            if self.settings.save(&self.settings_saved) {
-                self.settings_saved = self.settings.clone();
-            }
+            let written = self
+                .settings
+                .save(&self.settings_saved, &self.settings_unsaved);
+            let base = std::mem::replace(&mut self.settings_saved, self.settings.clone());
+            let unsaved = self.settings_unsaved.clone();
+            let wait = match settings::writes_stuck() {
+                true => std::time::Duration::ZERO,
+                false => repriseapp::CLOSE_WAIT,
+            };
+            self.spawn_job(ctx, move || {
+                if written.wait(wait).is_none() {
+                    use std::sync::mpsc::TryRecvError::Disconnected;
+                    if matches!(written.try_take(), Err(Disconnected)) {
+                        log::warn!("explorer: the settings write did not run");
+                        settings::unwritten(base, &unsaved);
+                    }
+                }
+                Box::new(|_: &mut Explorer, _: &mut Ctx| Reply::none())
+            });
         }
     }
 
@@ -3376,7 +3398,7 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
             ex.bar.close();
             let closed = ex.close_drop_menu();
             let tipped = ex.hide_tip();
-            ex.flush_settings();
+            ex.flush_settings(ctx);
             Reply {
                 redraw: lit
                     || closed

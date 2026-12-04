@@ -86,7 +86,7 @@ fn settings_changes_defer_the_write() {
         Command::ToggleStatusBar,
         Command::ToggleToolbar(0),
     ] {
-        ex.flush_settings();
+        ex.flush_settings(&ctx);
         let _ = ex.run(cmd.clone(), &mut ctx);
         assert!(ex.settings_dirty, "{cmd:?} marks the settings");
     }
@@ -140,28 +140,28 @@ fn the_window_opens_at_the_text_size_and_keeps_its_size_in_100_units() {
         inner: Some(ex),
         units: TextUnits::ONE,
     };
-    let mut resized = |app: &mut Lazy, text_size: u32, size: (i32, i32)| {
+    let resized = |app: &mut Lazy, ctx: &mut Ctx, text_size: u32, size: (i32, i32)| {
         ctx.text_size = text_size;
         ctx.size = size;
-        let _ = app.event(MAIN, Event::Resized, &mut ctx);
+        let _ = app.event(MAIN, Event::Resized, ctx);
     };
-    let saved = |app: &mut Lazy| {
+    let saved = |app: &mut Lazy, ctx: &Ctx| {
         let ex = app.inner.as_mut().expect("the window");
-        ex.flush_settings();
+        ex.flush_settings(ctx);
         ex.settings.window
     };
-    resized(&mut app, 100, (792, 573));
-    assert_eq!(saved(&mut app), (792, 573));
-    resized(&mut app, 200, (792, 573));
+    resized(&mut app, &mut ctx, 100, (792, 573));
+    assert_eq!(saved(&mut app, &ctx), (792, 573));
+    resized(&mut app, &mut ctx, 200, (792, 573));
     assert_eq!(app.initial_size(), (1584, 1146), "a picked size regrows");
-    resized(&mut app, 200, (1584, 1146));
-    assert_eq!(saved(&mut app), (792, 573));
-    resized(&mut app, 200, (1000, 700));
-    assert_eq!(saved(&mut app), (500, 350));
+    resized(&mut app, &mut ctx, 200, (1584, 1146));
+    assert_eq!(saved(&mut app, &ctx), (792, 573));
+    resized(&mut app, &mut ctx, 200, (1000, 700));
+    assert_eq!(saved(&mut app, &ctx), (500, 350));
     assert_eq!(app.initial_size(), (1000, 700));
-    resized(&mut app, 100, (1000, 700));
+    resized(&mut app, &mut ctx, 100, (1000, 700));
     assert_eq!(
-        saved(&mut app),
+        saved(&mut app, &ctx),
         (1000, 700),
         "a size the user kept across the change is its 100% size"
     );
@@ -186,24 +186,24 @@ fn a_maximized_size_is_not_saved() {
         inner: Some(ex),
         units: TextUnits::ONE,
     };
-    let mut resized = |app: &mut Lazy, size: (i32, i32), maximized: bool| {
+    let resized = |app: &mut Lazy, ctx: &mut Ctx, size: (i32, i32), maximized: bool| {
         ctx.size = size;
         ctx.maximized = maximized;
-        let _ = app.event(MAIN, Event::Resized, &mut ctx);
+        let _ = app.event(MAIN, Event::Resized, ctx);
     };
-    let saved = |app: &mut Lazy| {
+    let saved = |app: &mut Lazy, ctx: &Ctx| {
         let ex = app.inner.as_mut().expect("the window");
-        ex.flush_settings();
+        ex.flush_settings(ctx);
         ex.settings.window
     };
-    resized(&mut app, (900, 600), false);
-    resized(&mut app, (1920, 1000), true);
-    assert_eq!(saved(&mut app), (900, 600), "the pending hand size");
-    resized(&mut app, (1920, 1000), true);
-    assert_eq!(saved(&mut app), (900, 600), "not the screen's");
-    resized(&mut app, (900, 600), false);
-    resized(&mut app, (700, 500), false);
-    assert_eq!(saved(&mut app), (700, 500));
+    resized(&mut app, &mut ctx, (900, 600), false);
+    resized(&mut app, &mut ctx, (1920, 1000), true);
+    assert_eq!(saved(&mut app, &ctx), (900, 600), "the pending hand size");
+    resized(&mut app, &mut ctx, (1920, 1000), true);
+    assert_eq!(saved(&mut app, &ctx), (900, 600), "not the screen's");
+    resized(&mut app, &mut ctx, (900, 600), false);
+    resized(&mut app, &mut ctx, (700, 500), false);
+    assert_eq!(saved(&mut app, &ctx), (700, 500));
 }
 
 /// A size the window takes at its pick, held inside a 1080-line work area at 200% or not, keeps
@@ -226,48 +226,53 @@ fn a_held_opening_size_keeps_the_saved_size_and_a_users_size_is_saved() {
         inner: Some(ex),
         units: TextUnits::ONE,
     };
-    let mut resized = |app: &mut Lazy, text_size: u32, size: (i32, i32), at_pick: bool| {
-        ctx.text_size = text_size;
-        ctx.size = size;
-        ctx.at_pick = at_pick;
-        let _ = app.event(MAIN, Event::Resized, &mut ctx);
-    };
-    let saved = |app: &mut Lazy| {
+    let resized =
+        |app: &mut Lazy, ctx: &mut Ctx, text_size: u32, size: (i32, i32), at_pick: bool| {
+            ctx.text_size = text_size;
+            ctx.size = size;
+            ctx.at_pick = at_pick;
+            let _ = app.event(MAIN, Event::Resized, ctx);
+        };
+    let saved = |app: &mut Lazy, ctx: &Ctx| {
         let ex = app.inner.as_mut().expect("the window");
-        ex.flush_settings();
+        ex.flush_settings(ctx);
         ex.settings.window
     };
     let held = (1584, 1000);
 
-    resized(&mut app, 200, (792, 573), true);
+    resized(&mut app, &mut ctx, 200, (792, 573), true);
     assert_eq!(app.initial_size(), (1584, 1146));
-    resized(&mut app, 200, held, true);
-    assert_eq!(saved(&mut app), (792, 573), "a held pick keeps the default");
-    resized(&mut app, 100, held, true);
-    resized(&mut app, 100, (792, 573), true);
-    assert_eq!(app.initial_size(), (792, 573));
-    assert_eq!(saved(&mut app), (792, 573));
-
-    resized(&mut app, 100, (900, 600), false);
+    resized(&mut app, &mut ctx, 200, held, true);
     assert_eq!(
-        saved(&mut app),
+        saved(&mut app, &ctx),
+        (792, 573),
+        "a held pick keeps the default"
+    );
+    resized(&mut app, &mut ctx, 100, held, true);
+    resized(&mut app, &mut ctx, 100, (792, 573), true);
+    assert_eq!(app.initial_size(), (792, 573));
+    assert_eq!(saved(&mut app, &ctx), (792, 573));
+
+    resized(&mut app, &mut ctx, 100, (900, 600), false);
+    assert_eq!(
+        saved(&mut app, &ctx),
         (900, 600),
         "a size the user gives is saved"
     );
-    resized(&mut app, 200, (1800, 1000), true);
+    resized(&mut app, &mut ctx, 200, (1800, 1000), true);
     assert_eq!(app.initial_size(), (1800, 1200));
     assert_eq!(
-        saved(&mut app),
+        saved(&mut app, &ctx),
         (900, 600),
         "a held pick keeps the user's size"
     );
-    resized(&mut app, 200, (1400, 900), false);
+    resized(&mut app, &mut ctx, 200, (1400, 900), false);
     assert_eq!(
-        saved(&mut app),
+        saved(&mut app, &ctx),
         (700, 450),
         "a size the user gives at 200% is saved"
     );
-    resized(&mut app, 100, (1400, 900), false);
+    resized(&mut app, &mut ctx, 100, (1400, 900), false);
     assert_eq!(app.initial_size(), (700, 450));
 }
 
