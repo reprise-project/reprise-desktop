@@ -715,3 +715,63 @@ fn a_close_while_a_save_waits_on_the_folder_hides_the_notes_and_quits_once_it_is
     wake_until(&mut n, "it never quit", |_, r| r.quit);
     assert_eq!(kept(dir.path())[0].text, "Buy milk");
 }
+
+#[test]
+fn a_new_note_with_a_kept_notes_id_takes_a_fresh_one_and_leaves_the_kept_note_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut n = Notes::bare(Some(dir.path().to_path_buf()), false);
+    let go = stop_home(&n);
+    n.load();
+    n.start(repriseapp::Waker::noop());
+    let (win, id) = (n.notes[0].win, n.notes[0].id.clone());
+    n.event(win, typed("new"), &mut ctx);
+    n.save_all();
+    // Kept from before the clock stepped back to the new note's millisecond.
+    keep(dir.path(), &id, "kept");
+    go.send(()).unwrap();
+    wake_until(&mut n, "the kept note never landed", |n, _| {
+        n.notes.len() == 2
+    });
+    let new = n.note(win).unwrap();
+    assert_ne!(new.id, id, "the new note took a fresh id");
+    assert!(
+        n.notes
+            .iter()
+            .any(|k| k.id == id && k.edit.text() == "kept")
+    );
+    wake_until(&mut n, "the new note was never written", |_, _| {
+        kept(dir.path()).len() == 2
+    });
+    let on_disk = kept(dir.path());
+    let text_of = |id: &str| on_disk.iter().find(|s| s.id == id).map(|s| s.text.clone());
+    assert_eq!(text_of(&id).as_deref(), Some("kept"));
+    assert_eq!(text_of(&n.note(win).unwrap().id).as_deref(), Some("new"));
+}
+
+#[test]
+fn a_new_note_with_an_unreadable_notes_id_leaves_that_file_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut n = Notes::bare(Some(dir.path().to_path_buf()), false);
+    let go = stop_home(&n);
+    n.load();
+    n.start(repriseapp::Waker::noop());
+    let (win, id) = (n.notes[0].win, n.notes[0].id.clone());
+    n.event(win, typed("new"), &mut ctx);
+    n.save_all();
+    let file = dir.path().join(format!("{id}.txt"));
+    let bytes = [0xFF, 0xFE, b'x'];
+    std::fs::write(&file, bytes).unwrap();
+    go.send(()).unwrap();
+    wake_until(&mut n, "the new note was never written", |n, _| {
+        kept(dir.path()).len() == 1 && !n.loading
+    });
+    assert_ne!(n.note(win).unwrap().id, id, "the new note took a fresh id");
+    assert_eq!(kept(dir.path())[0].text, "new");
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        bytes,
+        "the unreadable note is whole"
+    );
+}

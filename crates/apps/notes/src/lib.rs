@@ -26,6 +26,7 @@ use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
 use reprisexdg::worker::Worker;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -69,6 +70,14 @@ struct Note {
     asks: Asks<()>,
     /// Says this note could not be saved.
     error: NoticeBox,
+    /// Made before the kept notes were read: its id may be a kept note's, so its writes leave a
+    /// file the read found alone.
+    unchecked: bool,
+}
+
+/// Whether the start's read found note `id`.
+fn is_kept(kept_ids: &Mutex<HashSet<String>>, id: &str) -> bool {
+    (kept_ids.lock().unwrap_or_else(PoisonError::into_inner)).contains(id)
 }
 
 impl Note {
@@ -126,6 +135,9 @@ struct Notes {
     late: Arc<Mutex<Late>>,
     /// The start's read of the notes folder has not landed.
     loading: bool,
+    /// The ids of the note files the start's read found, readable or not, set on `home` before
+    /// any later job runs there.
+    kept_ids: Arc<Mutex<HashSet<String>>>,
     /// Quit came while writes were still out: the notes are hidden and the program ends once
     /// `home` wrote them.
     closing: bool,
@@ -179,6 +191,7 @@ impl Notes {
             home_wake,
             late: Arc::default(),
             loading: false,
+            kept_ids: Arc::default(),
             closing: false,
         }
     }
@@ -196,7 +209,12 @@ impl Notes {
         let land = move |saved| {
             late.lock().unwrap_or_else(PoisonError::into_inner).loaded = Some(saved);
         };
-        match (self.home).ask_or_leave("load", HOME_WAIT, move || store::load(&dir), land) {
+        let kept_ids = self.kept_ids.clone();
+        let read = move || {
+            *kept_ids.lock().unwrap_or_else(PoisonError::into_inner) = store::ids(&dir);
+            store::load(&dir)
+        };
+        match (self.home).ask_or_leave("load", HOME_WAIT, read, land) {
             Some(saved) => _ = self.loaded(saved),
             None => {
                 log::warn!("the notes folder does not answer; its notes show once it does");
@@ -205,12 +223,29 @@ impl Notes {
         }
     }
 
-    /// Adds the kept notes `saved` that are not shown yet; with none to show, a login start ends.
+    /// Adds the kept notes `saved`; with none to show, a login start ends. A note made before
+    /// the read whose id a note file has, readable or not (the clock stepped back), takes a
+    /// fresh id and is written under it.
     fn loaded(&mut self, saved: Vec<Saved>) -> Reply {
-        for s in saved {
-            if !self.notes.iter().any(|n| n.id == s.id) {
-                self.add(s);
+        let mut kept = (self.kept_ids.lock().unwrap_or_else(PoisonError::into_inner)).clone();
+        kept.extend(saved.iter().map(|s| s.id.clone()));
+        let clashing: Vec<WinId> = (self.notes.iter())
+            .filter(|n| kept.contains(&n.id))
+            .map(|n| n.win)
+            .collect();
+        for n in &mut self.notes {
+            n.unchecked = false;
+        }
+        for win in clashing {
+            let id = self.fresh_id(|id| kept.contains(id));
+            if let Some(n) = self.note_mut(win) {
+                log::warn!("note {} is a kept note's id; it is kept as {id}", n.id);
+                n.id = id;
             }
+            self.write(win);
+        }
+        for s in saved {
+            self.add(s);
         }
         Reply {
             quit: self.restoring && self.notes.is_empty(),
@@ -260,6 +295,7 @@ impl Notes {
             save: Autosave::default(),
             asks: Asks::new(win.named_in("confirm")).over(win),
             error: NoticeBox::new(win.named_in("error")).over(win),
+            unchecked: false,
         });
         win
     }
@@ -279,20 +315,29 @@ impl Notes {
 
     /// A new empty note in `colour`, written at once so it is kept even if nothing is typed.
     fn new_note(&mut self, colour: Colour) -> WinId {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis());
-        // An id is the clock's milliseconds, so one kept but not shown is older than `now`.
-        let taken = |id: &str| self.notes.iter().any(|n| n.id == id);
-        let id = store::new_id(now, taken);
+        // An id is the clock's milliseconds, so one kept but not shown is older than now, unless
+        // the clock stepped back while the kept notes are unread.
+        let id = self.fresh_id(|_| false);
         let win = self.add(Saved {
             id,
             text: String::new(),
             colour,
             size: None,
         });
+        let unchecked = self.loading;
+        if let Some(n) = self.note_mut(win) {
+            n.unchecked = unchecked;
+        }
         self.write(win);
         win
+    }
+
+    /// An id from the clock that no shown note has and `taken` refuses.
+    fn fresh_id(&self, taken: impl Fn(&str) -> bool) -> String {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        store::new_id(now, |id| taken(id) || self.notes.iter().any(|n| n.id == id))
     }
 
     /// Saves note `win` on `home`. A failed save stays pending, so it is tried again after the
@@ -303,19 +348,28 @@ impl Notes {
         let (Some(dir), Some(n)) = (self.dir.clone(), self.note(win)) else {
             return;
         };
-        let (saved, id) = (n.saved(), n.id.clone());
+        let (saved, id, unchecked) = (n.saved(), n.id.clone(), n.unchecked);
         let late = self.late.clone();
         let landed = id.clone();
-        let land = move |written: std::io::Result<()>| {
+        let land = move |written: Option<std::io::Result<()>>| {
+            let Some(written) = written else {
+                return;
+            };
             let mut late = late.lock().unwrap_or_else(PoisonError::into_inner);
             late.written
                 .push((landed, written.map_err(|e| e.to_string())));
         };
         let key = format!("note-{id}");
-        let write = move || store::write(&dir, &saved);
+        let kept_ids = self.kept_ids.clone();
+        // None: the id is a kept note's, and `loaded` writes the note under a fresh one.
+        let write = move || {
+            let clash = unchecked && is_kept(&kept_ids, &saved.id);
+            (!clash).then(|| store::write(&dir, &saved))
+        };
         match self.home.ask_or_leave(&key, HOME_WAIT, write, land) {
-            Some(Ok(())) => self.failing = false,
-            Some(Err(e)) => self.write_failed(win, &e.to_string()),
+            Some(None) => {}
+            Some(Some(Ok(()))) => self.failing = false,
+            Some(Some(Err(e))) => self.write_failed(win, &e.to_string()),
             None => {
                 log::warn!("note {id}: the notes folder does not answer; it is saved once it does")
             }
@@ -410,7 +464,12 @@ impl Notes {
         if let Some(dir) = self.dir.clone() {
             // In the note's place, so a save of it left behind a stuck job does not bring it back.
             let key = format!("note-{}", n.id);
-            let remove = move || store::remove(&dir, &n.id);
+            let kept_ids = self.kept_ids.clone();
+            let remove = move || {
+                if !(n.unchecked && is_kept(&kept_ids, &n.id)) {
+                    store::remove(&dir, &n.id);
+                }
+            };
             self.home.ask_or_leave(&key, HOME_WAIT, remove, |()| {});
         }
         if self.menu_on(win) {
