@@ -1,6 +1,6 @@
-//! The Network page's proxy: read from its `environment.d` file when Settings opens; Apply writes
-//! the file and, off the loop, hands the variables to the systemd user manager, so programs
-//! started afterwards use them.
+//! The Network page's proxy: read from its `environment.d` file on the home worker when Settings
+//! opens; Apply writes the file and, off the loop, hands the variables to the systemd user
+//! manager, so programs started afterwards use them.
 
 use crate::registry::Page;
 use crate::{SettingsApp, pages, take};
@@ -30,11 +30,13 @@ pub(crate) struct Proxy {
     pub(crate) again: bool,
     /// The sheet closes once the call ends.
     pub(crate) quit: bool,
+    /// The file's read missed its wait: the rows stay greyed until it lands.
+    pub(crate) unread: bool,
 }
 
 impl Proxy {
-    pub(crate) fn open(file: PathBuf, publish: Publish) -> Proxy {
-        let vars = proxy::read(&file);
+    /// The proxy `vars` set, as `file` holds them.
+    pub(crate) fn with(file: PathBuf, publish: Publish, vars: Vec<(String, String)>) -> Proxy {
         let loaded = proxy::Proxy::from_vars(&vars);
         Proxy {
             file,
@@ -47,16 +49,25 @@ impl Proxy {
             job: None,
             again: false,
             quit: false,
+            unread: false,
         }
     }
 
-    /// The user's file and manager; tests get a file that is never there and a manager that
-    /// takes nothing.
+    /// The proxy `file` holds, read on the caller's thread.
+    #[cfg(test)]
+    pub(crate) fn open(file: PathBuf, publish: Publish) -> Proxy {
+        let vars = proxy::read(&file);
+        Proxy::with(file, publish, vars)
+    }
+
+    /// The user's file and manager, before the file is read; tests get a file that is never
+    /// there and a manager that takes nothing.
     pub(crate) fn session() -> Proxy {
         if cfg!(test) {
-            Proxy::open(PathBuf::from("/nonexistent/reprise-proxy.conf"), |_| Ok(()))
+            let file = PathBuf::from("/nonexistent/reprise-proxy.conf");
+            Proxy::with(file, |_| Ok(()), Vec::new())
         } else {
-            Proxy::open(proxy::path(), manager)
+            Proxy::with(proxy::path(), manager, Vec::new())
         }
     }
 }
@@ -76,6 +87,36 @@ pub(crate) fn refused(c: &proxy::Change, why: &str) -> String {
 }
 
 impl SettingsApp {
+    /// Reads the proxy file on the home worker. Past [`crate::homeread::HOME_WAIT`] every proxy
+    /// row stays greyed until the read lands in [`SettingsApp::proxy_read`], so Apply never
+    /// writes a proxy built from the defaults over the file.
+    pub(crate) fn read_proxy(&mut self) {
+        let file = self.proxy.file.clone();
+        match self.ask_home("proxy", |l| &l.proxy, move || proxy::read(&file)) {
+            Some(vars) => self.proxy_read(vars),
+            None => {
+                log::warn!("{} does not answer", self.proxy.file.display());
+                self.proxy.unread = true;
+                pages::grey_proxy(&mut self.sheet.pages[Page::Network.index()]);
+            }
+        }
+    }
+
+    /// Takes `vars`, the proxy file as read, as what the file holds and the manager has, and
+    /// shows it. The rows were greyed until now, so no edit is lost.
+    pub(crate) fn proxy_read(&mut self, vars: Vec<(String, String)>) {
+        self.proxy.unread = false;
+        let read = Proxy::with(self.proxy.file.clone(), self.proxy.publish, vars);
+        self.proxy.loaded = read.loaded;
+        self.proxy.want = read.want;
+        self.proxy.sent = read.sent;
+        self.proxy.vars = read.vars;
+        pages::show_proxy(
+            &mut self.sheet.pages[Page::Network.index()],
+            &self.proxy.want,
+        );
+    }
+
     /// Take `p` as the proxy the file holds and show it.
     #[cfg(test)]
     pub(crate) fn take_proxy(&mut self, p: Proxy) {
@@ -99,6 +140,9 @@ impl SettingsApp {
         self.proxy.want = self.proxy.loaded.clone();
         let page = &mut self.sheet.pages[Page::Network.index()];
         pages::show_proxy(page, &self.proxy.want);
+        if self.proxy.unread {
+            pages::grey_proxy(page);
+        }
     }
 
     /// Write the file and start setting the manager's variables. False when a field is wrong or

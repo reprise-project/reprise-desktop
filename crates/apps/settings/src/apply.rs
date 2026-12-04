@@ -515,6 +515,7 @@ impl SettingsApp {
             self.show_mode_face();
         }
         self.menu_icons_due = true;
+        self.read_app_names();
         self.fill_shortcuts();
         self.fill_wallpapers();
         self.want_preview();

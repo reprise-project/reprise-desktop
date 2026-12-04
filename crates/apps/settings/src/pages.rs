@@ -54,7 +54,7 @@ pub use login::{
     Picture as LoginPicture, Prints, follow_login, login_manager, read_login,
     read_login_background, show_login,
 };
-pub use network::{AIRPLANE, is_proxy, network, read_proxy, show_airplane, show_proxy};
+pub use network::{AIRPLANE, grey_proxy, is_proxy, network, read_proxy, show_airplane, show_proxy};
 #[cfg(test)]
 pub use network::{
     PROXY_AUTO, PROXY_HOSTS, PROXY_IGNORE, PROXY_MANUAL, PROXY_NONE, PROXY_PAC, PROXY_PORTS,

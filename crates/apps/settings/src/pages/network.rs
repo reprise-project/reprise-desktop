@@ -185,6 +185,7 @@ pub fn show_proxy(page: &mut Form, p: &Proxy) {
         (PROXY_AUTO, Mode::Auto),
     ] {
         page.set_check(id, p.mode == mode);
+        page.set_enabled(id, true);
     }
     for (i, s) in p.servers.iter().enumerate() {
         page.show_edit_text(PROXY_HOSTS[i], &s.host);
@@ -195,6 +196,15 @@ pub fn show_proxy(page: &mut Form, p: &Proxy) {
     page.show_edit_text(PROXY_IGNORE, &p.ignore);
     page.show_edit_text(PROXY_PAC, &p.pac);
     follow_proxy(page, p.mode);
+}
+
+/// Grey every proxy row and radio, none checked, while the proxy file has not been read.
+pub fn grey_proxy(page: &mut Form) {
+    for id in [PROXY_NONE, PROXY_MANUAL, PROXY_AUTO] {
+        page.set_check(id, false);
+        page.set_enabled(id, false);
+    }
+    follow_proxy(page, Mode::None);
 }
 
 /// Grey the rows of the modes other than `mode`.

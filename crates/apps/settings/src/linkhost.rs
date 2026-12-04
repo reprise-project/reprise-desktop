@@ -65,16 +65,41 @@ pub(crate) fn dirs() -> Vec<PathBuf> {
     }
 }
 
+/// Each link row's shown entry, in [`links`] order, and whether each of [`PROGRAM_BUTTONS`]'
+/// programs has one.
+#[derive(Default)]
+pub(crate) struct Links {
+    pub(crate) rows: Vec<Option<AppEntry>>,
+    pub(crate) buttons: Vec<bool>,
+}
+
+impl Links {
+    /// Blocks on the files in `dirs`, which may lie under home.
+    fn read(dirs: &[PathBuf]) -> Links {
+        Links {
+            rows: links().map(|p| find(p.id, dirs)).collect(),
+            buttons: (PROGRAM_BUTTONS.iter())
+                .map(|(_, program, _)| find(program, dirs).is_some())
+                .collect(),
+        }
+    }
+}
+
 impl SettingsApp {
-    /// Each link row's entry, `None` for a program without a shown one.
+    /// Looks up the link rows' and page buttons' entries on the home worker. Past
+    /// [`crate::homeread::HOME_WAIT`] they stay greyed until the read lands.
     pub(crate) fn find_links(&mut self) {
-        self.links = links().map(|p| find(p.id, &self.app_dirs)).collect();
+        let dirs = self.app_dirs.clone();
+        if let Some(found) = self.ask_home("links", |l| &l.links, move || Links::read(&dirs)) {
+            self.links = found;
+        }
+        self.show_links();
     }
 
     /// Grey each link row and page button whose program has no shown entry.
     pub(crate) fn show_links(&mut self) {
-        for (button, program, _) in PROGRAM_BUTTONS {
-            let shown = find(program, &self.app_dirs).is_some();
+        for (i, (button, ..)) in PROGRAM_BUTTONS.iter().enumerate() {
+            let shown = self.links.buttons.get(i).copied().unwrap_or(false);
             for page in &mut self.sheet.pages {
                 page.set_enabled(button, shown);
             }
@@ -82,14 +107,14 @@ impl SettingsApp {
         let Some(list) = self.sheet.list_mut() else {
             return;
         };
-        for (i, e) in self.links.iter().enumerate() {
-            list.set_link_enabled(i, e.is_some());
+        for i in 0..links().count() {
+            list.set_link_enabled(i, matches!(self.links.rows.get(i), Some(Some(_))));
         }
     }
 
     /// Start link row `i`'s program; nothing for a greyed row.
     pub(crate) fn open_link(&mut self, i: usize) -> Reply {
-        match self.links.get(i) {
+        match self.links.rows.get(i) {
             Some(Some(e)) => launch(e, &self.loaded.terminal),
             _ => Reply::none(),
         }
