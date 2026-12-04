@@ -1,5 +1,6 @@
-//! What a folder copy left out, and what a move to another drive left at its source, for the host
-//! to name once the item lands ([`super::DropOp::left_out`]).
+//! What a folder copy left out, and what a move left at its source (one to another drive, or one
+//! whose stop kept its old name), for the host to name once the item lands
+//! ([`super::DropOp::left_out`]).
 
 use crate::undo::FileId;
 use reprisekit::tr;
@@ -21,6 +22,9 @@ pub enum Why {
     /// It failed for this reason, and the host answered Cancel, in a folder merge that keeps what
     /// it merged.
     Failed(String),
+    /// The move landed as the job stopped, and putting it back kept the source's name as a second
+    /// link to the moved file.
+    LinkedBack,
 }
 
 impl Why {
@@ -33,6 +37,7 @@ impl Why {
             Why::Stuck(why) => tr!("left-out-stuck", path = path, why = why.as_str()),
             Why::Stopped => tr!("left-out-stopped", path = path),
             Why::Failed(why) => tr!("left-out-failed", path = path, why = why.as_str()),
+            Why::LinkedBack => tr!("left-out-linked", path = path),
         }
     }
 }
@@ -52,7 +57,7 @@ pub enum Stayed {
     Nothing,
     /// The source folder, with this [`FileId`], holding what the move left in it.
     Part(FileId),
-    /// The whole source: the move only made a copy.
+    /// The whole source: the move only made a copy, or kept the source's name as a second link.
     Whole,
 }
 
@@ -112,6 +117,7 @@ impl LeftOut {
                 Why::Stuck(why) => {
                     return tr!("left-out-kept-stuck", name = name, why = why.as_str());
                 }
+                Why::LinkedBack => return tr!("left-out-kept-linked", name = name),
                 Why::Skipped | Why::Special | Why::Stopped | Why::Failed(_) => {}
             }
         }
