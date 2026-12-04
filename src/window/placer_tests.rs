@@ -65,6 +65,30 @@ fn assert_settled(h: &mut Harness, c: &mut TestClient) {
     );
 }
 
+/// `o` unplugged and the pass that follows run, then settled.
+fn unplug(h: &mut Harness, c: &mut TestClient, o: &smithay::output::Output) {
+    h.state.scene.remove_output(o);
+    h.state.output_removed(o);
+    h.roundtrip(c);
+    assert_settled(h, c);
+}
+
+/// A `size` monitor named `name` plugged in at `at` (next to the others for None), and the pass
+/// that follows run, then settled.
+fn plug(
+    h: &mut Harness,
+    c: &mut TestClient,
+    name: &str,
+    (w, hh): (i32, i32),
+    at: Option<(i32, i32)>,
+) {
+    h.add_output(name, w, hh, at);
+    h.dispatch();
+    h.state.refit_maximized();
+    h.roundtrip(c);
+    assert_settled(h, c);
+}
+
 fn v2_scale(scale: &str) -> String {
     format!("[[outputs]]\nname = \"V-2\"\nscale = {scale}\n")
 }
@@ -338,10 +362,7 @@ fn windows_of_an_unplugged_screen_stay_where_the_pointer_was_when_it_went() {
     let mut c = h.connect();
     let t = open(&mut h, &mut c, 400, 300, (4200, 300));
     h.pointer_to(500.0, 500.0);
-    h.state.scene.remove_output(&c3);
-    h.state.output_removed(&c3);
-    h.roundtrip(&mut c);
-    assert_settled(&mut h, &mut c);
+    unplug(&mut h, &mut c, &c3);
     let on_a = frame(&h, t);
     let b = h.state.layout_box(Some(&a));
     assert!(
@@ -380,6 +401,145 @@ fn a_maximized_window_restores_inside_its_screen_after_the_screen_left_of_it_sca
         "restored where it was on V-2"
     );
     assert_settled(&mut h, &mut c);
+}
+
+#[test]
+fn a_maximized_window_at_its_largest_size_restores_with_its_buttons_on_a_screen_after_theirs_left()
+{
+    let (mut h, mut c) = glass_two();
+    let t = h.open_toplevel(&mut c, "test.app", |t| t.set_max_size(600, 400));
+    h.roundtrip(&mut c);
+    h.resize_self(&mut c, t, 600, 400);
+    h.state.move_to(t.id, 1920 - 400, 200);
+    h.roundtrip(&mut c);
+    let was = frame(&h, t);
+    assert!(buttons(&h, t).0 > 1920, "its buttons hang on V-2");
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    // Its largest size stays, as a client that keeps to its maximum answers.
+    h.resize_self(&mut c, t, 600, 400);
+    h.pointer_to(500.0, 500.0);
+    let v2 = output(&h, "V-2");
+    unplug(&mut h, &mut c, &v2);
+    h.state.set_maximized(t.id, false);
+    h.roundtrip(&mut c);
+    let v1 = h.state.layout_box(Some(&output(&h, "V-1")));
+    let (x, y) = buttons(&h, t);
+    assert!(
+        v1.contains(x, y),
+        "its buttons ({x}, {y}) are on V-1 {v1:?}"
+    );
+    assert_eq!(frame(&h, t).y, was.y, "restored at its own height");
+    assert_settled(&mut h, &mut c);
+    replug_v2(&mut h, &mut c);
+    assert_eq!(frame(&h, t), was, "back at its place once V-2 returns");
+    assert_eq!(h.state.win(t.id).unwrap().way, None, "its way goes");
+    assert_settled(&mut h, &mut c);
+}
+
+/// V-2 plugged in again right of V-1, after a test took it out.
+fn replug_v2(h: &mut Harness, c: &mut TestClient) {
+    plug(h, c, "V-2", (1440, 900), None);
+    assert_eq!(
+        h.state.layout_box(Some(&output(h, "V-2"))),
+        Rect::new(1920, 0, 1440, 900)
+    );
+}
+
+#[test]
+fn a_window_pulled_in_for_its_buttons_goes_back_to_its_place_when_their_screen_returns() {
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 600, 400, (1920 - 400, 200));
+    let was = frame(&h, t);
+    assert!(buttons(&h, t).0 > 1920, "its buttons hang on V-2");
+    h.pointer_to(500.0, 500.0);
+    let v2 = output(&h, "V-2");
+    unplug(&mut h, &mut c, &v2);
+    let v1 = h.state.layout_box(Some(&output(&h, "V-1")));
+    let (x, y) = buttons(&h, t);
+    assert!(
+        v1.contains(x, y),
+        "its buttons ({x}, {y}) are on V-1 {v1:?}"
+    );
+    replug_v2(&mut h, &mut c);
+    assert_eq!(frame(&h, t), was, "back at its place once V-2 returns");
+    assert_eq!(h.state.win(t.id).unwrap().way, None, "its way goes");
+    assert_settled(&mut h, &mut c);
+}
+
+#[test]
+fn a_window_whose_buttons_hang_on_a_short_screen_stays_on_its_spot_rather_than_step_them_off_it() {
+    let mut h = Harness::with_config(crate::config::Config::parse(GLASS).unwrap());
+    h.head("V-1", 1920, 1080);
+    h.head("V-2", 1440, 100);
+    let mut c = h.connect();
+    let step = h.state.config.theme.metrics.cascade_step;
+    let a = open(&mut h, &mut c, 600, 60, (1500, 0));
+    let user = frame(&h, a);
+    let (bx, by) = buttons(&h, a);
+    assert!(bx > 1920, "its buttons hang on V-2");
+    // A top panel holds it down to where one step more takes its buttons below V-2.
+    let zone = 100 - by - step / 2;
+    let b = open(&mut h, &mut c, 400, 20, (0, 0));
+    let width = frame(&h, b).width;
+    h.state.move_to(b.id, user.right() - width, zone);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        buttons(&h, b),
+        (bx, by + zone),
+        "the other window's buttons hold that spot"
+    );
+    h.pointer_to(500.0, 500.0);
+    h.map_reserving_panel(&mut c, zone);
+    h.roundtrip(&mut c);
+    let r = frame(&h, a);
+    assert_ne!((r.x, r.y), (user.x, user.y), "the panel displaced it");
+    let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
+    let (x, y) = buttons(&h, a);
+    assert!(
+        v2.contains(x, y),
+        "its buttons ({x}, {y}) stay on V-2 {v2:?}"
+    );
+    assert_settled(&mut h, &mut c);
+}
+
+#[test]
+fn a_window_stepped_down_whose_buttons_a_shrinking_neighbour_leaves_is_spaced_again_at_once() {
+    let (mut h, mut c) = glass_two();
+    let step = h.state.config.theme.metrics.cascade_step;
+    let a = open(&mut h, &mut c, 600, 60, (1500, 0));
+    let user = frame(&h, a);
+    let (bx, by) = buttons(&h, a);
+    assert!(bx > 1920, "its buttons hang on V-2");
+    // A top panel holds it down to where its buttons stay on V-2 at 150% (600 tall), and the
+    // step spacing then takes does not.
+    let zone = 600 - by - step / 2;
+    let b = open(&mut h, &mut c, 400, 20, (0, 0));
+    let width = frame(&h, b).width;
+    h.state.move_to(b.id, user.right() - width, zone);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        buttons(&h, b),
+        (bx, by + zone),
+        "the other window's buttons hold that spot"
+    );
+    h.pointer_to(500.0, 500.0);
+    h.map_reserving_panel(&mut c, zone);
+    h.roundtrip(&mut c);
+    assert_settled(&mut h, &mut c);
+    assert_eq!(
+        frame(&h, a),
+        Rect::new(user.x, zone + step, user.width, user.height),
+        "spacing stepped it down, clear of the other window's buttons"
+    );
+    reload(&mut h, &mut c, &v2_scale("1.5"));
+    let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
+    assert_eq!(v2.height, 600);
+    let (x, y) = buttons(&h, a);
+    assert!(
+        (h.state.scene.outputs().iter()).any(|o| h.state.layout_box(Some(o)).contains(x, y)),
+        "its buttons ({x}, {y}) are on a screen"
+    );
 }
 
 #[test]
@@ -1055,14 +1215,33 @@ fn windows_too_wide_to_step_right_lodged_on_one_screen_step_apart_uncut() {
         open(&mut h, &mut c, 1900, 600, (1930, 200)),
     ];
     h.pointer_to(500.0, 500.0);
-    h.state.scene.remove_output(&b);
-    h.state.output_removed(&b);
-    h.roundtrip(&mut c);
-    assert_settled(&mut h, &mut c);
+    unplug(&mut h, &mut c, &b);
     assert_apart(&h, &ts);
     for t in ts {
         assert_eq!(c.side.shells[t.shell].size, (1900, 600), "moved, not cut");
     }
+}
+
+#[test]
+fn windows_spaced_past_the_left_edge_come_back_when_a_screen_is_plugged_in_there() {
+    let mut h = Harness::new();
+    let a = h.output("A-1", 1920, 1080);
+    let b = h.output("B-1", 1920, 1080);
+    let mut c = h.connect();
+    let ts = [
+        open(&mut h, &mut c, 1900, 600, (1930, 100)),
+        open(&mut h, &mut c, 1900, 600, (1930, 200)),
+    ];
+    h.pointer_to(500.0, 500.0);
+    unplug(&mut h, &mut c, &b);
+    let past = |h: &Harness| ts.iter().filter(|&&t| frame(h, t).x < 0).count();
+    assert_eq!(past(&h), 1, "one window is spaced past A-1's left edge");
+    let area = h.state.usable_area(Some(&a));
+    plug(&mut h, &mut c, "Z-1", (1920, 1080), Some((-1920, 0)));
+    assert_eq!(h.state.usable_area(Some(&a)), area, "A-1's work area stays");
+    assert_eq!(past(&h), 0, "no window hangs onto Z-1");
+    assert_apart(&h, &ts);
+    assert_settled(&mut h, &mut c);
 }
 
 #[test]
@@ -1103,9 +1282,7 @@ fn a_lodged_window_that_resizes_itself_keeps_its_spot() {
     let mut c = h.connect();
     let t = open(&mut h, &mut c, 400, 300, (2200, 300));
     h.pointer_to(500.0, 500.0);
-    h.state.scene.remove_output(&b);
-    h.state.output_removed(&b);
-    h.roundtrip(&mut c);
+    unplug(&mut h, &mut c, &b);
     let lodged = frame(&h, t);
     assert!(lodged.right() <= 1920, "lodged on A-1: {lodged:?}");
     h.resize_self(&mut c, t, 600, 400);
@@ -1142,8 +1319,9 @@ fn a_frame_on_a_taken_spot_steps_away_from_the_room_edges_until_its_buttons_are_
     let area = Rect::new(0, 0, 720, 410);
     let alone = Bounds {
         room: area,
+        screens: Vec::new(),
         output: Rect::new(0, -40, 720, 450),
-        left_taken: false,
+        left: Vec::new(),
     };
     let corner = |r: Rect| (r.right() - 8, r.y + 8);
     let frame = Rect::new(420, 210, 300, 200);
@@ -1176,8 +1354,8 @@ fn a_frame_on_a_taken_spot_steps_away_from_the_room_edges_until_its_buttons_are_
         "a frame larger than the room moves left and down, whole"
     );
     let beside = Bounds {
-        left_taken: true,
-        ..alone
+        left: vec![Rect::new(-720, -40, 720, 450)],
+        ..alone.clone()
     };
     assert_eq!(
         space(large, (true, true), &beside),
@@ -1191,12 +1369,46 @@ fn a_frame_on_a_taken_spot_steps_away_from_the_room_edges_until_its_buttons_are_
     );
     let narrow = Bounds {
         output: Rect::new(300, -40, 420, 450),
-        ..alone
+        ..alone.clone()
     };
     assert_eq!(
         space(large, (true, true), &narrow),
         Rect::new(-80, 24, 800, 500),
         "a frame whose centre can't go left steps down"
+    );
+    let above = Bounds {
+        left: vec![Rect::new(-720, -40, 720, 240)],
+        ..alone.clone()
+    };
+    assert_eq!(
+        space(wide, (true, true), &alone),
+        Rect::new(-24, 186, 720, 200),
+        "with no screen to the left it steps up and left"
+    );
+    assert_eq!(
+        space(wide, (true, true), &above),
+        Rect::new(-24, 210, 720, 200),
+        "past the left edge it stays below a screen there that ends above it"
+    );
+}
+
+#[test]
+fn a_frame_whose_buttons_hang_on_a_shorter_screen_steps_only_where_they_stay_on_one() {
+    use super::way::{Bounds, spaced};
+    let (home, right) = (Rect::new(0, 0, 1920, 1080), Rect::new(1920, 0, 1280, 720));
+    let bounds = Bounds {
+        room: Rect::new(0, 0, 2100, 1080),
+        screens: vec![home, right],
+        output: home,
+        left: Vec::new(),
+    };
+    let corner = |r: Rect| (r.right() - 15, r.y + 15);
+    let frame = Rect::new(1750, 690, 200, 100);
+    assert!(right.contains(corner(frame).0, corner(frame).1));
+    assert_eq!(
+        spaced(frame, (false, true), &bounds, 24, &[corner(frame)], corner),
+        Rect::new(1750, 378, 200, 100),
+        "no step down takes its buttons below the right screen: it steps up"
     );
 }
 
@@ -1229,10 +1441,7 @@ fn always_open_here_on_a_lodged_window_names_the_screen_it_is_on() {
     let mut c = h.connect();
     let t = open(&mut h, &mut c, 400, 300, (2200, 300));
     h.pointer_to(500.0, 500.0);
-    h.state.scene.remove_output(&b);
-    h.state.output_removed(&b);
-    h.roundtrip(&mut c);
-    assert_settled(&mut h, &mut c);
+    unplug(&mut h, &mut c, &b);
     h.state.toggle_open_here(t.id);
     let rule = (h.state.config.window_rules.iter())
         .find(|r| r.app_id == "test.app")
