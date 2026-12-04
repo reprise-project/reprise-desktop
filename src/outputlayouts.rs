@@ -132,8 +132,8 @@ impl State {
         let seen = (self.saved_layouts.seen)
             .get_or_insert_with(|| displays::outputs_fingerprint(&self.config.outputs))
             .clone();
-        let layouts =
-            Layouts::parse(&std::fs::read_to_string(&self.saved_layouts.path).unwrap_or_default());
+        let text = crate::startread::file_within(self.saved_layouts.path.clone());
+        let layouts = Layouts::parse(&text.unwrap_or_default());
         let connectors: Vec<String> = heads.iter().map(|h| h.output.name()).collect();
         let active = (layouts.find(&ids, &seen)).map(|l| by_connector(&connectors, &ids, l));
         self.saved_layouts.active = active.clone();
@@ -181,8 +181,8 @@ impl State {
         let connectors: Vec<String> = heads.iter().map(|h| h.output.name()).collect();
         let seen = (self.saved_layouts.seen.clone())
             .unwrap_or_else(|| displays::outputs_fingerprint(&self.config.outputs));
-        let layouts =
-            Layouts::parse(&std::fs::read_to_string(&self.saved_layouts.path).unwrap_or_default());
+        let text = crate::startread::file_within(self.saved_layouts.path.clone());
+        let layouts = Layouts::parse(&text.unwrap_or_default());
         let extended = (layouts.find(&ids, &seen))
             .and_then(Layout::extended)
             .unwrap_or_default();

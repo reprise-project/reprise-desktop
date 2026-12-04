@@ -477,8 +477,11 @@ impl State {
     }
 
     pub fn save_taskbar_state(&self) {
+        let Some(read) = self.state_read() else {
+            return;
+        };
         let s = &self.bar_shared;
-        crate::state::save_taskbar(s.locked, s.bands, s.quick_shown);
+        crate::state::save_taskbar(read, s.locked, s.bands, s.quick_shown);
     }
 
     pub fn toggle_taskbar_lock(&mut self) {
@@ -640,7 +643,8 @@ impl State {
     /// move of ours, on the state writer's thread since it fsyncs; the
     /// order file is otherwise left to whoever wrote it last.
     pub fn quick_store_order(&mut self) {
-        if !std::mem::take(&mut self.bar_shared.quick_moved) {
+        // The order is built from the buttons, which are owed with the state file.
+        if !std::mem::take(&mut self.bar_shared.quick_moved) || self.state_read().is_none() {
             return;
         }
         let Some(dir) = reprisefs::quicklaunch::dir() else {

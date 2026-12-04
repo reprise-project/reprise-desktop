@@ -62,10 +62,10 @@ pub struct BarShared {
 
 impl BarShared {
     pub fn from_persisted(p: &crate::state::Persisted) -> BarShared {
-        BarShared {
-            locked: p.taskbar_locked.unwrap_or(true),
-            bands: p.bands,
-            quick_shown: p.quicklaunch_shown.unwrap_or(true),
+        let mut shared = BarShared {
+            locked: true,
+            bands: Bands::default(),
+            quick_shown: true,
             quick_moved: false,
             quick_ghost: None,
             outline: None,
@@ -77,7 +77,16 @@ impl BarShared {
             held: 0,
             owed: false,
             builtin_icons: Vec::new(),
-        }
+        };
+        shared.take_saved(p);
+        shared
+    }
+
+    /// The bar's keys of the state file: locked, the bands and whether Quick Launch shows.
+    pub fn take_saved(&mut self, p: &crate::state::Persisted) {
+        self.locked = p.taskbar_locked.unwrap_or(true);
+        self.bands = p.bands;
+        self.quick_shown = p.quicklaunch_shown.unwrap_or(true);
     }
 }
 
@@ -243,23 +252,34 @@ fn to_next_minute() -> Duration {
     Duration::from_millis(((60 - tm.tm_sec.clamp(0, 60)) * 1000 + 100) as u64)
 }
 
-pub fn load_quicklaunch(config: &crate::config::Config) -> Vec<QuickItem> {
+/// The Quick Launch buttons, seeding the folder on a first login; an order file the folder lacks
+/// is written from the seed or the state file's older `legacy` order. Err when the folder or its
+/// order file is there and does not read.
+pub fn load_quicklaunch(
+    config: &crate::config::Config,
+    legacy: &[String],
+) -> std::io::Result<Vec<QuickItem>> {
+    use std::io::ErrorKind::NotFound;
     let Some(dir) = reprisefs::quicklaunch::dir() else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    let seeded = crate::quicklaunch::seed(&dir, &config.quicklaunch);
-    let stored = reprisefs::quicklaunch::read_order(&dir);
-    let order = seeded
-        .or(stored.clone())
-        .unwrap_or_else(|| crate::state::load().quicklaunch);
-    let mut items = crate::quicklaunch::scan(&dir, &config.terminal);
+    let seeded = match std::fs::metadata(&dir) {
+        Err(e) if e.kind() == NotFound => crate::quicklaunch::seed(&dir, &config.quicklaunch),
+        found => found.map(|_| None)?,
+    };
+    let stored = crate::quicklaunch::try_read_order(&dir)?;
+    let order = (seeded.or(stored.clone())).unwrap_or_else(|| legacy.to_vec());
+    let mut items = match crate::quicklaunch::try_scan(&dir, &config.terminal) {
+        Err(e) if e.kind() == NotFound => Vec::new(),
+        scanned => scanned?,
+    };
     reprisefs::quicklaunch::apply_order(&mut items, &order, |q| &q.file);
     if stored.is_none()
         && let Err(e) = reprisefs::quicklaunch::write_order(&dir, &order)
     {
         log::warn!("quicklaunch: could not write the order: {e}");
     }
-    items
+    Ok(items)
 }
 
 pub(crate) fn app_icon(

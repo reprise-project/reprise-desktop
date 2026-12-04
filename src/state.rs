@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 use std::sync::mpsc::{Sender, channel};
 
 /// Recycle Bin settings from the state file, before `[recycle_bin]`: read once and moved into
-/// `config.toml` (`dialogview::setup`).
+/// `config.toml` (`dialogview::take_saved`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct OldBinSettings {
@@ -62,7 +62,7 @@ pub struct Persisted {
     /// default label.
     pub system_icon_names: BTreeMap<String, String>,
     /// Recycle Bin Properties as an older session kept it here: moved once into `[recycle_bin]` in
-    /// `config.toml`, then dropped (`dialogview::setup`).
+    /// `config.toml`, then dropped (`dialogview::take_saved`).
     pub bin: Option<OldBinSettings>,
     /// The apps open when the last session ended, started again at login.
     pub session: Vec<crate::session::SavedApp>,
@@ -108,9 +108,34 @@ pub fn load() -> Persisted {
 }
 
 pub fn load_from(path: &Path) -> Persisted {
-    let mut p = read_from(path);
+    try_load_from(path).unwrap_or_default()
+}
+
+/// [`load_from`], Err when the file is there and does not read: a mount that stopped answering.
+pub fn try_load_from(path: &Path) -> std::io::Result<Persisted> {
+    let mut p = read_from(path)?;
     p.rename_system_icons();
-    p
+    Ok(p)
+}
+
+/// `path`'s text; empty when there is none, or when it is not UTF-8 (no parse would take it).
+pub fn text_of(path: &Path) -> std::io::Result<String> {
+    use std::io::ErrorKind::{InvalidData, NotFound};
+    match std::fs::read_to_string(path) {
+        Err(e) if matches!(e.kind(), NotFound | InvalidData) => Ok(String::new()),
+        read => read,
+    }
+}
+
+/// A state file this session read. A save of what the file holds takes one, so none goes out over
+/// a file not read yet (`startread`); `State::state_read` gives it.
+#[derive(Clone, Copy)]
+pub struct Read(());
+
+impl Read {
+    pub fn of(persisted: Option<&Persisted>) -> Option<Read> {
+        persisted.map(|_| Read(()))
+    }
 }
 
 impl Persisted {
@@ -137,12 +162,10 @@ impl Persisted {
     }
 }
 
-fn read_from(path: &Path) -> Persisted {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Persisted::default();
-    };
+fn read_from(path: &Path) -> std::io::Result<Persisted> {
+    let text = text_of(path)?;
     let (p, dropped) = match parse_lenient(&text) {
-        Ok((p, dropped)) if dropped.is_empty() => return p,
+        Ok((p, dropped)) if dropped.is_empty() => return Ok(p),
         Ok((p, dropped)) => (p, dropped),
         Err(e) => (Persisted::default(), vec![("the file".to_string(), e)]),
     };
@@ -154,7 +177,7 @@ fn read_from(path: &Path) -> Persisted {
     if let Err(e) = std::fs::copy(path, &bad) {
         log::warn!("state: could not keep {}: {e}", bad.display());
     }
-    p
+    Ok(p)
 }
 
 /// Every key that fails on its own (top-level, or one inside a table) is left at its default and
@@ -204,6 +227,7 @@ pub fn save_desktop(
 /// Queue a write of the apps, tab groups and snap groups the session ended with (`session`,
 /// `session_tabs`, `session_snaps`), leaving every other key as it is.
 pub fn save_session(
+    _: Read,
     apps: &[crate::session::SavedApp],
     tabs: &[crate::session::SavedTabs],
     snaps: &[crate::sessionsnap::SavedSnap],
@@ -274,7 +298,7 @@ fn session_keys(
 
 /// Queue a write of the dialogs' key (`run_history`) into the file, leaving every other key as it
 /// is.
-pub fn save_dialogs(run_history: &[String]) {
+pub fn save_dialogs(_: Read, run_history: &[String]) {
     let path = path();
     let history = toml::Value::Array(run_history.iter().map(|c| c.as_str().into()).collect());
     let keys = toml::Table::from_iter([("run_history".to_string(), history)]);
@@ -305,7 +329,7 @@ fn unpatch(path: &Path, name: &str) {
 
 /// Queue a write of the Glass Start menu's pins and launch history, leaving every other key as it
 /// is.
-pub fn save_start(l: &crate::launches::Launches) {
+pub fn save_start(_: Read, l: &crate::launches::Launches) {
     let path = path();
     let keys = start_keys(l);
     run_in_order(move || patch(&path, keys));
@@ -322,7 +346,7 @@ fn start_keys(l: &crate::launches::Launches) -> toml::Table {
 }
 
 /// Queue a write of the jump lists' pinned files (`jump_pins`), leaving every other key as it is.
-pub fn save_jump_pins(pins: &crate::jumppins::JumpPins) {
+pub fn save_jump_pins(_: Read, pins: &crate::jumppins::JumpPins) {
     let path = path();
     let keys = jump_pins_keys(pins);
     run_in_order(move || patch(&path, keys));
@@ -337,7 +361,7 @@ fn jump_pins_keys(pins: &crate::jumppins::JumpPins) -> toml::Table {
 }
 
 /// Queue a write of the tray's choices (`tray_icons`), leaving every other key as it is.
-pub fn save_tray_icons(choices: &BTreeMap<String, crate::tray::Remembered>) {
+pub fn save_tray_icons(_: Read, choices: &BTreeMap<String, crate::tray::Remembered>) {
     let path = path();
     let keys = tray_icons_keys(choices);
     run_in_order(move || patch(&path, keys));
@@ -354,7 +378,7 @@ fn tray_icons_keys(choices: &BTreeMap<String, crate::tray::Remembered>) -> toml:
 }
 
 /// Queue a write of `tray_order`, leaving every other key as it is.
-pub fn save_tray_order(keys: &[String]) {
+pub fn save_tray_order(_: Read, keys: &[String]) {
     let path = path();
     let keys = tray_order_keys(keys);
     run_in_order(move || patch(&path, keys));
@@ -440,7 +464,7 @@ fn sort_key(sort: crate::desktop::ArrangeBy) -> toml::Value {
 
 /// Queue a write of the taskbar's keys (`taskbar_locked`, `bands`, `quicklaunch_shown`) into the
 /// file, leaving every other key as it is.
-pub fn save_taskbar(locked: bool, bands: Bands, quick_shown: bool) {
+pub fn save_taskbar(_: Read, locked: bool, bands: Bands, quick_shown: bool) {
     let path = path();
     let keys = taskbar_keys(locked, bands, quick_shown);
     run_in_order(move || patch(&path, keys));

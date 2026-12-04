@@ -45,14 +45,14 @@ pub fn run(config_path: &Path, state_path: &Path) {
         return;
     };
     let config = std::fs::read_to_string(config_path).unwrap_or_default();
-    let rest = match display_to_config(&config, &state) {
+    match display_to_config(&config, &state) {
         Ok(None) => return,
-        Ok(Some((_, rest))) => rest,
+        Ok(Some(_)) => {}
         Err(e) => {
             log::error!("migrating [display] to {}: {e}", config_path.display());
             return;
         }
-    };
+    }
     // Config first: a crash between the two writes leaves [display] in the
     // state. The next start copies the same values over the same keys,
     // which changes nothing, and then drops the table.
@@ -67,8 +67,17 @@ pub fn run(config_path: &Path, state_path: &Path) {
         Ok(Err(e)) => return log::error!("migrating [display] to {}: {e}", config_path.display()),
         Err(e) => return log::error!("migrating [display] to {}: {e}", config_path.display()),
     }
-    if let Err(e) = repriseconf::write_atomic(state_path, &rest) {
-        log::error!("writing {}: {e}", state_path.display());
+    // Under the lock the state file's saves take, from the text as it stands then.
+    let dropped = repriseconf::edit(state_path, |text| {
+        Ok::<_, String>(match display_to_config("", text)? {
+            Some((_, rest)) => rest,
+            None => text.to_string(),
+        })
+    });
+    match dropped {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => log::error!("dropping [display] from {}: {e}", state_path.display()),
+        Err(e) => log::error!("writing {}: {e}", state_path.display()),
     }
 }
 
@@ -148,6 +157,21 @@ mod tests {
     fn text_that_is_not_toml_is_an_error() {
         assert!(display_to_config("= nope", STATE).is_err());
         assert!(display_to_config("", "[display\n").is_err());
+    }
+
+    #[test]
+    fn a_run_moves_display_into_the_config_and_keeps_the_state_files_other_keys() {
+        let dir = crate::harness::scratch().join("migrate-run");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let (config, state) = (dir.join("config.toml"), dir.join("state.toml"));
+        std::fs::write(&config, "terminal = \"foot\"\n").expect("write");
+        std::fs::write(&state, STATE).expect("write");
+        run(&config, &state);
+        let state = std::fs::read_to_string(&state).expect("read");
+        assert!(!state.contains("[display]"));
+        assert!(state.contains("run_history"));
+        let config = std::fs::read_to_string(&config).expect("read");
+        assert!(config.contains("/w/a.jpg"));
     }
 
     #[test]

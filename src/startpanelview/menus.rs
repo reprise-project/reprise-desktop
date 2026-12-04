@@ -356,8 +356,10 @@ impl State {
                     JumpFileRow::Pin => self.jump_pins.pin(app, path),
                     _ => self.jump_pins.unpin(app, path),
                 };
+                if let Some(read) = self.state_read().filter(|_| changed) {
+                    crate::state::save_jump_pins(read, &self.jump_pins);
+                }
                 if changed {
-                    crate::state::save_jump_pins(&self.jump_pins);
                     self.relist_start_jumps();
                 }
             }
@@ -411,7 +413,9 @@ impl State {
                     }
                     _ => self.launches.forget(&self.app_index, &e.id),
                 }
-                crate::state::save_start(&self.launches);
+                if let Some(read) = self.state_read() {
+                    crate::state::save_start(read, &self.launches);
+                }
                 self.list_start_programs();
                 self.redraw_start_panel();
             }

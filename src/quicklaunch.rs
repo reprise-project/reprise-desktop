@@ -50,9 +50,24 @@ pub fn seed(dir: &Path, entries: &[QuickLaunchEntry]) -> Option<Vec<String>> {
 
 /// The buttons in `dir`, sorted by file name; `terminal` wraps entries that want one, as the Programs menu does.
 pub fn scan(dir: &Path, terminal: &str) -> Vec<QuickItem> {
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return Vec::new();
+    try_scan(dir, terminal).unwrap_or_default()
+}
+
+/// The folder's order file ([`reprisefs::quicklaunch::read_order`]); Err when it is there and does
+/// not read.
+pub fn try_read_order(dir: &Path) -> std::io::Result<Option<Vec<String>>> {
+    use std::io::ErrorKind::{InvalidData, NotFound};
+    let text = match std::fs::read_to_string(dir.join(reprisefs::quicklaunch::ORDER)) {
+        Err(e) if matches!(e.kind(), NotFound | InvalidData) => return Ok(None),
+        read => read?,
     };
+    let names = text.lines().map(str::trim).filter(|l| !l.is_empty());
+    Ok(Some(names.map(str::to_string).collect()))
+}
+
+/// [`scan`], Err when the folder does not list.
+pub fn try_scan(dir: &Path, terminal: &str) -> std::io::Result<Vec<QuickItem>> {
+    let rd = std::fs::read_dir(dir)?;
     let mut items: Vec<QuickItem> = rd
         .flatten()
         .filter_map(|d| {
@@ -73,7 +88,7 @@ pub fn scan(dir: &Path, terminal: &str) -> Vec<QuickItem> {
         })
         .collect();
     items.sort_by(|a, b| a.file.cmp(&b.file));
-    items
+    Ok(items)
 }
 
 /// The buttons after `dir` changed: its files in the order file's order. A move of the compositor's

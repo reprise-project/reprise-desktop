@@ -130,20 +130,14 @@ impl Store {
         toml::to_string(&file).unwrap_or_default()
     }
 
-    /// The file as it stands, or the defaults when there is none or it cannot be read.
-    pub fn load() -> Store {
-        match std::fs::read_to_string(path()) {
-            Ok(text) => Store::parse(&text),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Store::default(),
-            Err(e) => {
-                log::warn!("widgets.toml: {e}; widgets start over");
-                Store::default()
-            }
-        }
+    /// The file at `path` as it stands, the defaults when there is none; Err when it is there and
+    /// does not read.
+    pub fn load_from(path: &std::path::Path) -> std::io::Result<Store> {
+        Ok(Store::parse(&crate::state::text_of(path)?))
     }
 
     /// Write the store on the state writer thread.
-    pub fn save(&self) {
+    pub fn save(&self, _: crate::state::Read) {
         let text = self.render();
         let path = path();
         crate::state::run_in_order(move || {

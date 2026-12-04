@@ -431,9 +431,8 @@ impl State {
         let a = &mut self.config.accessibility;
         let next = if a.color_filter == Filter::None {
             *self.magnifier.last_filter.get_or_insert_with(|| {
-                crate::state::load()
-                    .color_filter_last
-                    .as_deref()
+                (self.persisted.as_ref())
+                    .and_then(|p| p.color_filter_last.as_deref())
                     .and_then(Filter::parse)
                     .filter(|f| *f != Filter::None)
                     .unwrap_or(Filter::Grayscale)

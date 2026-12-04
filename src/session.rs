@@ -22,8 +22,9 @@
 //! Snap groups come back as well (`sessionsnap`).
 //! A start whose last restore never finished (`session_restoring` still set) restores nothing, so
 //! an app that brings Reprise down is not started into it again.
-//! A restore waiting for the app index's first scan runs when it lands, less the windows already
-//! open; past `RESTORE_HOLD` it starts nothing, and the running session's list is taken instead.
+//! A restore waiting for the app index's first scan or the state file (`startread`) runs when
+//! both landed, less the windows already open; past `RESTORE_HOLD` it starts nothing, and the
+//! running session's list is taken instead.
 
 use crate::compositor::State;
 use crate::sessionsnap::{PendingSnaps, SavedSnap};
@@ -963,12 +964,26 @@ impl Session {
             ..Session::default()
         }
     }
+
+    /// The last session's lists from a state file read after the start. Once the restore's hold
+    /// ran out, this session restored nothing, so a mark the file holds is cleared.
+    pub fn take_saved(&mut self, p: &crate::state::Persisted) {
+        self.apps = p.session.clone();
+        self.tabs = p.session_tabs.clone();
+        self.snaps = p.session_snaps.clone();
+        if !self.started {
+            self.restore_unfinished = p.session_restoring;
+        } else if p.session_restoring {
+            crate::state::save_session_restoring(false);
+        }
+    }
 }
 
 /// Take the open windows' apps and tab groups as the session to restore at
 /// the next login (empty when `[session] restore` is off) and queue the
 /// state file's write. Lock mode keeps the last one: its places are on Remote outputs, and so
-/// does a session whose app index holds no scan yet. A helper's windows are left out ([`saves`]).
+/// does a session whose app index holds no scan yet or whose state file is unread. A helper's
+/// windows are left out ([`saves`]).
 pub fn save(state: &mut State) {
     state.session.owed = false;
     #[cfg(test)]
@@ -978,6 +993,10 @@ pub fn save(state: &mut State) {
     if crate::console::remote_side(state) {
         return;
     }
+    // Without the state file a held restore's list would be written over.
+    let Some(read) = state.state_read() else {
+        return;
+    };
     // Without a scan no window finds its entry, and the list would come out empty.
     if state.config.session.restore && !state.apps_watch.indexed() {
         return;
@@ -1070,7 +1089,7 @@ pub fn save(state: &mut State) {
                     .collect::<Vec<_>>())
                 .collect::<Vec<_>>()
         );
-        crate::state::save_session(&saved, &tabs, &snaps);
+        crate::state::save_session(read, &saved, &tabs, &snaps);
         state.session.apps = saved;
         state.session.tabs = tabs;
         state.session.snaps = snaps;
@@ -1145,12 +1164,12 @@ pub fn restore_changed(state: &mut State) {
 }
 
 /// Start the apps the last session ended with, after autostart (which started `autostarted`),
-/// then keep the list fresh (`settle`). While the app index's first scan is owed, the restore
-/// waits for it ([`index_landed`]) up to `RESTORE_HOLD` ([`hold_ran_out`]) and the saved list
-/// stays as it is.
+/// then keep the list fresh (`settle`). While the app index's first scan or the state file is
+/// owed, the restore waits for them ([`wait_ended`]) up to `RESTORE_HOLD` ([`hold_ran_out`]) and
+/// the saved list stays as it is.
 pub fn restore(state: &mut State, autostarted: &[Entry]) {
-    if !state.apps_watch.indexed() {
-        log::info!("session: the restore waits for the app index");
+    if !ready(state) {
+        log::info!("session: the restore waits for the app index and the state file");
         state.session.held = Some(autostarted.to_vec());
         let timer = Timer::from_duration(RESTORE_HOLD);
         let armed = state.handle.insert_source(timer, |_, _, state| {
@@ -1167,21 +1186,28 @@ pub fn restore(state: &mut State, autostarted: &[Entry]) {
     state.session.owe();
 }
 
-/// The app index's first scan landed: run a restore that waited for it.
-pub fn index_landed(state: &mut State) {
-    if let Some(autostarted) = state.session.held.take() {
+/// Whether the restore has what it reads: the app index's first scan and the state file.
+fn ready(state: &State) -> bool {
+    state.apps_watch.indexed() && state.persisted.is_some()
+}
+
+/// The app index's first scan or the state file landed: run a restore that waited for both.
+pub fn wait_ended(state: &mut State) {
+    if ready(state)
+        && let Some(autostarted) = state.session.held.take()
+    {
         restore(state, &autostarted);
     }
 }
 
-/// `RESTORE_HOLD` passed: a restore still waiting for the app index starts nothing, and the
-/// running session's list is taken from now on.
-fn hold_ran_out(state: &mut State) {
+/// `RESTORE_HOLD` passed: a restore still waiting for the app index or the state file starts
+/// nothing, and the running session's list is taken from now on.
+pub(crate) fn hold_ran_out(state: &mut State) {
     if state.session.held.take().is_none() {
         return;
     }
     log::warn!(
-        "session: the app index did not land within {RESTORE_HOLD:?}; starting none of the last session's apps"
+        "session: the app index or the state file did not land within {RESTORE_HOLD:?}; starting none of the last session's apps"
     );
     if std::mem::take(&mut state.session.restore_unfinished) {
         crate::state::save_session_restoring(false);

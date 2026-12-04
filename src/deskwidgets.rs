@@ -1,7 +1,7 @@
 //! The desktop widgets on the scene: a tree each in `layers.background`, on its output's icon
 //! grid, placed and kept in `store`, redrawn by one timer when what they show changes.
 
-mod store;
+pub mod store;
 #[cfg(test)]
 mod tests;
 
@@ -209,11 +209,35 @@ pub fn arrange(
     out
 }
 
+impl DeskWidgets {
+    /// The widgets as `store` keeps them; they come with the first layout.
+    pub fn new(store: Store) -> DeskWidgets {
+        DeskWidgets {
+            meter: Meter::new(store.meter),
+            store,
+            ..DeskWidgets::default()
+        }
+    }
+}
+
 impl State {
-    /// Read the store; the widgets come with the first layout.
+    /// Read the store again; the widgets come with the next layout.
+    #[cfg(test)]
     pub fn setup_widgets(&mut self) {
-        self.widgets.store = Store::load();
-        self.widgets.meter = Meter::new(self.widgets.store.meter);
+        self.take_widgets(Store::load_from(&store::path()).unwrap_or_default());
+    }
+
+    /// The widgets as `store` keeps them, from the next layout on.
+    pub fn take_widgets(&mut self, store: Store) {
+        self.widgets.meter = Meter::new(store.meter);
+        self.widgets.store = store;
+    }
+
+    /// Queue the store's write, unless the store was not read yet (`State::state_read`).
+    fn save_widgets(&self) {
+        if let Some(read) = self.state_read() {
+            self.widgets.store.save(read);
+        }
     }
 
     /// [`State::monitors`] with the ids as the store keeps them.
@@ -299,7 +323,7 @@ impl State {
             }
         }
         if saved_any {
-            self.widgets.store.save();
+            self.save_widgets();
         }
         let glass = crate::glass::wanted(&self.config);
         let drawn = self.widgets.drawn_theme.as_ref();
@@ -530,7 +554,7 @@ impl State {
             });
             if let Some(id) = under {
                 self.widgets.store.homes.insert(kind, id);
-                self.widgets.store.save();
+                self.save_widgets();
             }
         }
         let names: toml_edit::Array = (self.config.desktop_widgets.iter())
@@ -553,7 +577,7 @@ impl State {
             DesktopCommand::MeterLook(m) => store.meter = m,
             _ => return,
         }
-        store.save();
+        self.save_widgets();
         self.relayout_desktop();
     }
 
@@ -662,7 +686,7 @@ impl State {
             .entry(held.kind)
             .or_default()
             .insert(id, desktop::to_saved(grid, cell));
-        store.save();
+        self.save_widgets();
         // Back where it stood, so `stand_widget` sees the move and redraws both places.
         if let Some(s) = self.widgets.shown.iter_mut().find(|s| s.kind == held.kind) {
             s.panel = Rect::default();

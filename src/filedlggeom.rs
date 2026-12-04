@@ -25,11 +25,6 @@ pub struct Kept {
 }
 
 impl Kept {
-    pub fn load() -> Kept {
-        let path = repriseconf::filedialog::path();
-        Kept::parse(path.clone(), &repriseconf::filedialog::load_from(&path))
-    }
-
     /// What `text`, the file at `path`, keeps.
     pub fn parse(path: PathBuf, text: &str) -> Kept {
         let sections = repriseconf::filedialog::sections(text);

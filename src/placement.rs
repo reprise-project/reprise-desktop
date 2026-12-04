@@ -23,32 +23,22 @@ pub struct Wm {
     pub file_dialog: crate::filedlggeom::Kept,
     /// Armed while `kept` has changes not yet queued for its file.
     save: Option<RegistrationToken>,
+    /// A forget asked for while `kept` was unread, done once it lands ([`State::take_kept`]).
+    forget_owed: bool,
 }
 
 /// How long changes to the kept frames gather before they are written.
 const SAVE_DELAY: Duration = Duration::from_secs(3);
 
 impl Wm {
-    /// The kept frames and the file dialogs' kept place are read only for a `session`.
-    pub fn new(session: bool) -> Wm {
-        let file_dialog = if session {
-            crate::filedlggeom::Kept::load()
-        } else {
-            crate::filedlggeom::Kept::parse(
-                crate::state::path().with_file_name("filedialog.toml"),
-                "",
-            )
-        };
+    pub fn new(kept: crate::keptframes::KeptFrames, file_dialog: crate::filedlggeom::Kept) -> Wm {
         Wm {
-            kept: if session {
-                crate::keptframes::KeptFrames::load()
-            } else {
-                crate::keptframes::KeptFrames::empty(crate::keptframes::path())
-            },
+            kept,
             snap: Default::default(),
             shake: Default::default(),
             file_dialog,
             save: None,
+            forget_owed: false,
         }
     }
 }
@@ -613,18 +603,22 @@ impl State {
     }
 
     fn save_remembered_soon(&mut self) {
+        // The whole file is written: not over one not read yet.
+        let Some(read) = self.state_read() else {
+            return;
+        };
         if self.wm.save.is_some() {
             return;
         }
         let timer = Timer::from_duration(SAVE_DELAY);
-        let armed = self.handle.insert_source(timer, |_, _, state| {
+        let armed = self.handle.insert_source(timer, move |_, _, state| {
             state.wm.save = None;
-            state.wm.kept.save();
+            state.wm.kept.save(read);
             TimeoutAction::Drop
         });
         match armed {
             Ok(t) => self.wm.save = Some(t),
-            Err(_) => self.wm.kept.save(),
+            Err(_) => self.wm.kept.save(read),
         }
     }
 
@@ -632,18 +626,32 @@ impl State {
     pub fn save_remembered(&mut self) {
         if let Some(t) = self.wm.save.take() {
             self.handle.remove(t);
-            self.wm.kept.save();
+            if let Some(read) = self.state_read() {
+                self.wm.kept.save(read);
+            }
         }
     }
 
-    /// Drops every kept frame, for every set of screens, and writes the empty file.
+    /// Drops every kept frame, for every set of screens, and writes the empty file; while the
+    /// file is unread, once it lands ([`State::take_kept`]).
     pub fn forget_window_frames(&mut self) {
         if let Some(t) = self.wm.save.take() {
             self.handle.remove(t);
         }
         self.wm.kept.clear();
-        self.wm.kept.save();
+        match self.state_read() {
+            Some(read) => self.wm.kept.save(read),
+            None => self.wm.forget_owed = true,
+        }
         log::info!("window frames forgotten");
+    }
+
+    /// The kept frames read past the start, less a forget asked for before they landed.
+    pub fn take_kept(&mut self, kept: crate::keptframes::KeptFrames) {
+        self.wm.kept = kept;
+        if std::mem::take(&mut self.wm.forget_owed) {
+            self.forget_window_frames();
+        }
     }
 
     /// Rereads the kept frames and the file dialogs' kept place from their files, dropping a

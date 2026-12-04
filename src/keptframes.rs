@@ -38,12 +38,6 @@ impl KeptFrames {
         }
     }
 
-    pub fn load() -> KeptFrames {
-        let path = path();
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        KeptFrames::parse(path, &text)
-    }
-
     /// What `text` keeps; an entry that does not read or is under [`MIN_SIZE`] is dropped, the
     /// rest stay.
     pub fn parse(path: PathBuf, text: &str) -> KeptFrames {
@@ -145,7 +139,7 @@ impl KeptFrames {
     }
 
     /// Writes the file on the state writer thread.
-    pub fn save(&self) {
+    pub fn save(&self, _: crate::state::Read) {
         let (path, text) = (self.path.clone(), self.text());
         crate::state::run_in_order(move || {
             if let Some(dir) = path.parent() {
