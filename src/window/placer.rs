@@ -26,6 +26,10 @@ struct Plan {
     lodged: bool,
     /// It starts from the spot an earlier pass gave it, or it was displaced: it keeps that spot.
     spot: bool,
+    /// The frame derived from the user's place, and whether an output lies past the room's left
+    /// edge at its rows ([`way::Spot`]).
+    from: Rect,
+    left: bool,
     /// It lands off where it started, so it is spaced from other windows along these axes.
     displaced: Option<(bool, bool)>,
     /// The frame's chrome.
@@ -402,39 +406,63 @@ impl State {
                 on.area.y + (on.area.height - size.1) / 2,
             ),
         };
-        // A spot is kept at the size it was put at; a lodged frame resized since is held from
-        // it, a home frame starts again from the user's place.
-        let fresh = way.put.is_some_and(|(p, _)| (p.width, p.height) == size);
-        let kept = way.spot.filter(|_| same_room && (fresh || home.is_none()));
-        let start = kept.unwrap_or(base);
-        // Spacing may have left it past the room's left or bottom edge.
-        let mut at = match kept.is_some() && fresh {
-            true => start,
-            false => way::held(start, size, room),
-        };
         let on_screen = |p: (i32, i32)| now.iter().any(|l| l.b.contains(p.0, p.1));
         let frame = |at: (i32, i32), size: (i32, i32)| Rect::new(at.0, at.1, size.0, size.1);
+        // The frame derived from the user's place.
+        let mut at = way::held(base, size, room);
         if home.is_some() && way.reach && !on_screen(self.buttons(win, frame(at, size))) {
             room = way::room(on.area, [over[0], 0, 0, over[3]]);
             (size, ask) = sized(room);
-            at = way::held(start, size, room);
+            at = way::held(base, size, room);
+        }
+        let from = frame(at, size);
+        let bounds = way::Bounds {
+            room,
+            screens: match home.is_some() && way.reach {
+                true => now.iter().map(|l| l.b).collect(),
+                false => Vec::new(),
+            },
+            output: on.b,
+            left: way::left_of(now, &on.screen, room.x),
+        };
+        let left = bounds.left_at(from);
+        // A spot is kept at the size it was put at; a lodged frame resized since is held from
+        // it, its centre where it was.
+        let fresh = way.put.is_some_and(|(p, _)| (p.width, p.height) == size);
+        let derived = |s: &way::Spot| match home {
+            Some(_) => fresh && s.from == from,
+            None => {
+                let (w, h) = (s.from.width, s.from.height);
+                let a = on.area;
+                (s.from.x, s.from.y) == (a.x + (a.width - w) / 2, a.y + (a.height - h) / 2)
+            }
+        };
+        let kept = (way.spot.as_ref())
+            .filter(|s| derived(s) && s.left == left)
+            .map(|s| match fresh {
+                true => s.at,
+                false => way::held(s.at, size, room),
+            })
+            .filter(|&s| {
+                let r = frame(s, size);
+                r == from || bounds.takes(r, from, self.buttons(win, r))
+            });
+        if let Some(s) = kept {
+            at = s;
         }
         let lodged = home.is_none();
-        let displaced = Some((at.0 != start.0, at.1 != start.1))
-            .filter(|a| a.0 || a.1)
-            .or((lodged && kept.is_none()).then_some((true, true)));
-        let f = frame(at, size);
-        let left_taken = (now.iter())
-            .filter(|l| l.screen != on.screen)
-            .any(|l| l.b.x < room.x && l.b.y < f.bottom() && l.b.bottom() > f.y);
+        let displaced = match kept {
+            Some(_) => None,
+            None => Some((at.0 != base.0, at.1 != base.1))
+                .filter(|a| a.0 || a.1)
+                .or(lodged.then_some((true, true))),
+        };
         Some(Plan {
-            frame: f,
+            frame: frame(at, size),
             area: on.area,
-            bounds: way::Bounds {
-                room,
-                output: on.b,
-                left_taken,
-            },
+            bounds,
+            from,
+            left,
             base,
             lodged,
             spot: kept.is_some(),
@@ -458,7 +486,11 @@ impl State {
         let origin = (plan.frame.x, plan.frame.y);
         way.put = Some((plan.frame, plan.area));
         way.under = Some((plan.area, plan.chrome));
-        way.spot = (plan.lodged || plan.spot).then_some(origin);
+        way.spot = (plan.lodged || plan.spot).then_some(way::Spot {
+            at: origin,
+            from: plan.from,
+            left: plan.left,
+        });
         let back = !plan.lodged && !way.cut && origin == plan.base;
         if let Some(win) = self.win_mut(w) {
             win.way = (!back || way.spanned).then_some(way);
@@ -560,7 +592,8 @@ impl State {
         }
     }
 
-    /// Place `w`'s restore rects as frames (no spacing, no asks), from their own ways.
+    /// Place `w`'s restore rects as frames (no spacing, no asks), from their own ways. A restore
+    /// at the size the window has asks nothing, so no commit's `place_one` moves it afterwards.
     fn place_restores(
         &mut self,
         w: WindowId,
@@ -605,15 +638,24 @@ impl State {
                 }
                 continue;
             };
-            let to = match home {
-                Some(h) => {
+            let start = home.map(|h| (h.b.x + way.at.0, h.b.y + way.at.1));
+            let to = match (home, start) {
+                (Some(h), Some(start)) => {
                     way.home_box = h.b;
-                    let room = way::room(h.area, way.over);
-                    let size = way::fitted(way.size, room, true);
-                    let at = way::held((h.b.x + way.at.0, h.b.y + way.at.1), size, room);
-                    Rect::new(at.0, at.1, size.0, size.1)
+                    let put = |over| {
+                        let room = way::room(h.area, over);
+                        let size = way::fitted(way.size, room, true);
+                        let at = way::held(start, size, room);
+                        Rect::new(at.0, at.1, size.0, size.1)
+                    };
+                    let to = put(way.over);
+                    let (bx, by) = self.buttons(win, to);
+                    match way.reach && !now.iter().any(|l| l.b.contains(bx, by)) {
+                        true => put([way.over[0], 0, 0, way.over[3]]),
+                        false => to,
+                    }
                 }
-                None => {
+                _ => {
                     let (fw, fh) = way::fitted(way.size, on.area, true);
                     let a = on.area;
                     Rect::new(a.x + (a.width - fw) / 2, a.y + (a.height - fh) / 2, fw, fh)
@@ -623,7 +665,15 @@ impl State {
             way.cut = to.width < way.size.0 || to.height < way.size.1;
             let chrome = (way.size.0 - way.client.0, way.size.1 - way.client.1);
             way.under = Some((on.area, chrome));
-            way.spot = home.is_none().then_some((to.x, to.y));
+            // Recorded as a pass records a derived frame, so the first pass after the restore
+            // keeps it.
+            let room_x = on.area.x - if home.is_some() { way.over[0] } else { 0 };
+            let left = way::at_rows(&way::left_of(now, &on.screen, room_x), to);
+            way.spot = (start != Some((to.x, to.y))).then_some(way::Spot {
+                at: (to.x, to.y),
+                from: to,
+                left,
+            });
             let back = home.is_some() && to == way.user_frame();
             if let Some(win) = self.win_mut(w) {
                 *win.restore_rect(i) = Some(to);

@@ -13,8 +13,11 @@
 //!   cuts it to the room, and gives the size back once there is room, at the text size it was
 //!   taken at. A window displaced onto a spot another's caption buttons hold steps a cascade step
 //!   at a time until they are clear, moved whole and never cut ([`spaced`]).
-//! - A frame lodged, held against an edge or stepped clear keeps that spot while its room and its
-//!   size stay, so a pass over an unchanged layout leaves every window as it is.
+//! - Each pass derives the frame from the user's place (held, then pulled for its caption
+//!   buttons, or centred when lodged). It keeps the spot an earlier pass stepped it to only while
+//!   that derived frame is the one the spot came from and the spot still passes the checks a new
+//!   step must pass ([`Bounds::takes`]); otherwise it spaces the frame again from the derived one.
+//!   So a second pass over any layout changes nothing.
 //!
 //! Restore rects (`saved`, `saved_fullscreen`, `snapped`) follow the same rule without spacing.
 //! The way goes once the window is back at the user's place and size, or the user moves or
@@ -62,9 +65,8 @@ pub struct Way {
     /// The work area and the frame chrome (frame size less client size) it was last laid out
     /// under; a pass cuts or regrows it only when these changed.
     pub under: Option<(Rect, (i32, i32))>,
-    /// The origin a pass gave it off the user's place (lodged, held against an edge, stepped
-    /// clear): later passes keep it while `under` stays and the frame keeps `put`'s size.
-    pub spot: Option<(i32, i32)>,
+    /// Where a pass put it off the user's place (lodged, held against an edge, stepped clear).
+    pub spot: Option<Spot>,
     /// A pass asked it for a client size smaller than `client`.
     pub cut: bool,
     /// A pass met it under the user's hand (`State::user_placed` settles it).
@@ -72,6 +74,16 @@ pub struct Way {
     /// Reprise asked it for another size while a pass met it under the user's hand
     /// (`State::request_size`): the user sized it.
     pub sized: bool,
+}
+
+/// A frame origin a pass chose off the user's place, and what it chose it from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spot {
+    pub at: (i32, i32),
+    /// The frame the pass derived from the user's place, which spacing stepped from.
+    pub from: Rect,
+    /// An output lay past the room's left edge at `from`'s rows ([`Bounds::left_at`]).
+    pub left: bool,
 }
 
 impl Way {
@@ -182,24 +194,59 @@ pub fn fitted(size: (i32, i32), room: Rect, cut: bool) -> (i32, i32) {
 }
 
 /// Where spacing may move a frame.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Bounds {
     /// The room the frame was held in: its caption buttons stay inside.
     pub room: Rect,
+    /// The output boxes one of which keeps its caption buttons, when the room reaches past its
+    /// output; empty when anywhere in the room will do.
+    pub screens: Vec<Rect>,
     /// The box of the output it is placed on: its centre stays inside.
     pub output: Rect,
-    /// Another output lies past the room's left edge at the frame's rows: steps go down before
-    /// they take the frame further past that edge.
-    pub left_taken: bool,
+    /// The boxes of the other outputs past the room's left edge: a step takes the frame further
+    /// past that edge only at rows none of them holds, unless none is free elsewhere.
+    pub left: Vec<Rect>,
+}
+
+/// The boxes of the outputs in `laid` but `on` that start left of `x`.
+pub fn left_of(laid: &[Laid], on: &Screen, x: i32) -> Vec<Rect> {
+    (laid.iter())
+        .filter(|l| l.screen != *on && l.b.x < x)
+        .map(|l| l.b)
+        .collect()
+}
+
+impl Bounds {
+    /// Whether an output in `left` lies at `r`'s rows.
+    pub fn left_at(&self, r: Rect) -> bool {
+        at_rows(&self.left, r)
+    }
+
+    /// Whether spacing may put frame `r`, stepped from `from`, with its caption buttons at
+    /// `buttons`: they lie in the room and on `screens`, its centre on the output, and further past
+    /// the left edge than `from` it goes only at rows no output in `left` holds, unless one holds
+    /// `from`'s rows.
+    pub fn takes(&self, r: Rect, from: Rect, (bx, by): (i32, i32)) -> bool {
+        let further_left = r.x < from.x.min(self.room.x);
+        self.room.contains(bx, by)
+            && (self.screens.is_empty() || self.screens.iter().any(|s| s.contains(bx, by)))
+            && self.output.contains(r.x + r.width / 2, r.y + r.height / 2)
+            && !(further_left && self.left_at(r) && !self.left_at(from))
+    }
+}
+
+/// Whether one of `boxes` lies at `r`'s rows.
+pub fn at_rows(boxes: &[Rect], r: Rect) -> bool {
+    boxes.iter().any(|b| b.y < r.bottom() && b.bottom() > r.y)
 }
 
 /// `frame` stepped by cascade `step` along `axes` until its caption-button point (`buttons`)
 /// lies a step or more from each of `held`, in runs of ten that start a step further on; `frame`
 /// itself when no spot is free. The frame moves whole, right or down while it stays in the room,
-/// else left or up. A spot inside the room comes first; then one further past its bottom, and
-/// past its left edge unless `left_taken`; then one a step straight down; then, with
-/// `left_taken`, one past the left edge. A step never takes the frame past the room's right or
-/// top edge, its buttons out of the room or its centre off the output.
+/// else left or up, to spots `bounds` takes. A spot inside the room comes first; then one further
+/// past its bottom or its left edge; then one a step straight down; then, when an output in
+/// `left` holds the frame's rows, one past the left edge onto it. A step never takes the frame
+/// past the room's right or top edge.
 pub fn spaced(
     frame: Rect,
     axes: (bool, bool),
@@ -216,15 +263,8 @@ pub fn spaced(
     if step <= 0 || axes == (false, false) || free(frame) {
         return frame;
     }
-    let Bounds {
-        room,
-        output,
-        left_taken,
-    } = *bounds;
-    let inside = |r: Rect| {
-        let (bx, by) = buttons(r);
-        room.contains(bx, by) && output.contains(r.x + r.width / 2, r.y + r.height / 2)
-    };
+    let room = bounds.room;
+    let left_taken = bounds.left_at(frame);
     // (axes, may it go further past the room's left edge, past its bottom edge)
     let mut runs = vec![(axes, false, false), (axes, !left_taken, true)];
     if axes.0 {
@@ -248,7 +288,7 @@ pub fn spaced(
             {
                 continue;
             }
-            if inside(r) && free(r) {
+            if bounds.takes(r, frame, buttons(r)) && free(r) {
                 return r;
             }
         }
