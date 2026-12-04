@@ -114,7 +114,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let crash = script(
             dir.path(),
-            "#!/bin/sh\necho 'video h264 software'\nkill -SEGV $$\n",
+            "#!/bin/sh\necho 'video h264 software'\nprlimit --core=1 --pid $$\nkill -SEGV $$\n",
         );
         assert_eq!(
             run_probe(crash.as_os_str(), Duration::from_secs(5)),
