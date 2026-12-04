@@ -138,10 +138,7 @@ impl Paint {
                 Reply::redraw_all()
             }
             Then::Pick(path) => self.open_picked(path),
-            Then::Quit => Reply {
-                quit: true,
-                ..Reply::none()
-            },
+            Then::Quit => self.quit(),
             Then::Background => self.set_background(),
         }
     }

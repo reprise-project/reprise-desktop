@@ -133,6 +133,11 @@ impl Home {
         self.worker.run(WAIT, move || state.save(&path));
     }
 
+    /// Whether every job asked of home, read or write, has been done.
+    pub(crate) fn idle(&self) -> bool {
+        self.worker.idle()
+    }
+
     /// Holds the worker on a job it gave up on, as a home that stopped answering; the returned
     /// sender lets it go.
     #[cfg(test)]

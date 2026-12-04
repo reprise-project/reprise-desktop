@@ -875,6 +875,42 @@ fn a_settings_read_that_lands_after_an_apply_leaves_the_applied_settings() {
 }
 
 #[test]
+fn a_close_while_home_holds_a_write_hides_the_windows_and_quits_once_it_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut t = in_dir(dir.path(), Settings::default());
+    t.cmd = Some(argv(&["sleep", "5"]));
+    t.start(repriseapp::Waker::noop());
+    let mut ctx = themed_ctx(Theme::default());
+    ctx.size = (900, 500);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    let go = t.home.stop();
+    let applied = Settings {
+        scrollback: 20,
+        ..Settings::default()
+    };
+    t.apply(applied.clone());
+    t.open_options();
+    let reply = t.event(MAIN, Event::CloseRequest, &mut ctx);
+    assert!(!reply.quit, "the settings are still out");
+    assert!(t.children().is_empty(), "the Options sheet is hidden");
+    assert!(repriseapp::Extended::hidden(&t), "the window is hidden");
+    assert!(
+        t.w.tabs.list.is_empty(),
+        "the tabs' programs are hung up on"
+    );
+    let config = dir.path().join("config.toml");
+    go.send(()).unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !t.event(MAIN, Event::Wake, &mut ctx).quit {
+        assert!(std::time::Instant::now() < until, "it never quit");
+        std::thread::yield_now();
+    }
+    assert_eq!(settings::load(&config), applied);
+    let next = in_dir(dir.path(), Settings::default());
+    assert_eq!(next.initial_size(), (900, 500), "the window's size is kept");
+}
+
+#[test]
 fn apply_draws_every_row_again() {
     let ctx = test_ctx();
     let mut t = terminal(&["cat"]);
