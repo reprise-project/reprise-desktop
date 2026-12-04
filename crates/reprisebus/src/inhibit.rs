@@ -415,7 +415,7 @@ impl Drop for Hold<'_> {
 mod tests {
     use super::*;
     use crate::portal::PORTAL_PATH;
-    use crate::testbus::{Bus, bus, connect, until};
+    use crate::testbus::{Bus, CEILING, bus, bus_with_no_services, connect, told_no_owner, until};
     use std::collections::HashMap;
     use std::sync::Arc;
     use zbus::zvariant::OwnedVariant;
@@ -423,6 +423,8 @@ mod tests {
     type Heard = Arc<Mutex<Vec<String>>>;
     /// The request handles the frontend gave out, in turn.
     type Handles = Arc<Mutex<Vec<String>>>;
+    /// While set, a monitor session's Close waits before it answers.
+    type Gate = Arc<std::sync::atomic::AtomicBool>;
 
     /// When the frontend's Response comes: ahead of its method reply, or once the test serves the
     /// Request the way a backend does after a slow Inhibit.
@@ -438,7 +440,7 @@ mod tests {
 
     /// The frontend's Inhibit. Its Request objects stand in for the backend's: a Close that
     /// reaches one before it is served gets UnknownObject, as xdg-desktop-portal passes on.
-    struct FakeInhibit(Heard, Answer, Handles);
+    struct FakeInhibit(Heard, Answer, Handles, Gate);
 
     #[zbus::interface(name = "org.freedesktop.portal.Inhibit")]
     impl FakeInhibit {
@@ -481,7 +483,8 @@ mod tests {
             let sender = hdr.sender().unwrap();
             let handle = portal::request_path(sender, &opt("handle_token"));
             let session = portal::session_path(sender, &opt("session_handle_token"));
-            crate::testbus::serve(conn, session.as_str(), FakeSession(self.0.clone())).await;
+            let fake = FakeSession(self.0.clone(), self.3.clone());
+            crate::testbus::serve(conn, session.as_str(), fake).await;
             lock(&self.2).push(session);
             lock(&self.0).push("monitor".into());
             let results: HashMap<&str, Variant<'_>> = HashMap::new();
@@ -520,11 +523,14 @@ mod tests {
             .unwrap();
     }
 
-    struct FakeSession(Heard);
+    struct FakeSession(Heard, Gate);
 
     #[zbus::interface(name = "org.freedesktop.portal.Session")]
     impl FakeSession {
-        fn close(&self) {
+        async fn close(&self) {
+            while self.1.load(std::sync::atomic::Ordering::SeqCst) {
+                async_io::Timer::after(Duration::from_millis(10)).await;
+            }
             lock(&self.0).push("close session".into());
         }
     }
@@ -541,16 +547,22 @@ mod tests {
     /// A frontend on a bus of its own answering as `answer` says, and a client connection to it.
     fn frontend(answer: Answer, heard: &Heard, handles: &Handles) -> (Bus, Connection, Connection) {
         let bus = bus().expect("a dbus-daemon");
-        let portal = serve_frontend(&bus, answer, heard, handles);
+        let portal = serve_frontend(&bus, answer, heard, handles, &Gate::default());
         let client = zbus::block_on(connect(&bus.1));
         (bus, portal, client)
     }
 
     /// A frontend on `bus` answering as `answer` says, owning the portal's name.
-    fn serve_frontend(bus: &Bus, answer: Answer, heard: &Heard, handles: &Handles) -> Connection {
+    fn serve_frontend(
+        bus: &Bus,
+        answer: Answer,
+        heard: &Heard,
+        handles: &Handles,
+        gate: &Gate,
+    ) -> Connection {
         zbus::block_on(async {
             let c = connect(&bus.1).await;
-            let fake = FakeInhibit(heard.clone(), answer, handles.clone());
+            let fake = FakeInhibit(heard.clone(), answer, handles.clone(), gate.clone());
             crate::testbus::serve(&c, PORTAL_PATH, fake).await;
             c.request_name(PORTAL).await.unwrap();
             c
@@ -749,7 +761,13 @@ mod tests {
         let refused = "refused Copying files";
         says(&heard, &[refused]);
         zbus::block_on(down.release_name(PORTAL)).unwrap();
-        let _up = serve_frontend(&bus, Answer::BeforeReply, &heard, &handles);
+        let _up = serve_frontend(
+            &bus,
+            Answer::BeforeReply,
+            &heard,
+            &handles,
+            &Gate::default(),
+        );
         tx.send(Want::Again).unwrap();
         let held = "inhibit \"\" 1 Copying files";
         says(&heard, &[refused, held]);
@@ -802,5 +820,120 @@ mod tests {
                 "answered",
             ],
         );
+    }
+
+    /// Sends `portal`'s query-end to the monitor session at `handles[n]`.
+    fn query_end(portal: &Connection, handles: &Handles, n: usize) {
+        let session = OwnedObjectPath::try_from(lock(handles)[n].as_str()).unwrap();
+        let body = (
+            &session,
+            HashMap::from([("session-state", Variant::from(SESSION_QUERY_END))]),
+        );
+        zbus::block_on(portal.emit_signal(
+            None::<&str>,
+            PORTAL_PATH,
+            INHIBIT,
+            "StateChanged",
+            &body,
+        ))
+        .unwrap();
+    }
+
+    #[test]
+    fn restarts_heard_while_the_old_monitor_closes_make_one_new_monitor() {
+        use std::sync::atomic::Ordering;
+        let Some(bus) = bus() else {
+            return;
+        };
+        let (heard, handles, gate) = (Heard::default(), Handles::default(), Gate::default());
+        let portal = serve_frontend(&bus, Answer::BeforeReply, &heard, &handles, &gate);
+        let client = zbus::block_on(connect(&bus.1));
+        let backend = || {
+            zbus::block_on(async {
+                let c = connect(&bus.1).await;
+                c.request_name(portal::BACKEND).await.unwrap();
+                c
+            })
+        };
+        // Released before the next takes it, so the bus orders each owner change before the next.
+        let leave = |c: Connection| {
+            zbus::block_on(c.release_name(portal::BACKEND)).unwrap();
+        };
+        let first = backend();
+        std::thread::spawn(move || follow_query_end(&client, || Some("Unsaved text".into())));
+        says(&heard, &["monitor"]);
+        gate.store(true, Ordering::SeqCst);
+        leave(first);
+        let second = backend();
+        leave(second);
+        let _third = backend();
+        gate.store(false, Ordering::SeqCst);
+        says(&heard, &["monitor", "close session", "monitor"]);
+        query_end(&portal, &handles, 1);
+        says(
+            &heard,
+            &[
+                "monitor",
+                "close session",
+                "monitor",
+                "inhibit \"\" 1 Unsaved text",
+                "answered",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_restarted_frontend_gets_a_new_monitor_that_holds_at_query_end() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        let (heard, handles, gate) = (Heard::default(), Handles::default(), Gate::default());
+        let old = serve_frontend(&bus, Answer::BeforeReply, &heard, &handles, &gate);
+        let client = zbus::block_on(connect(&bus.1));
+        std::thread::spawn(move || follow_query_end(&client, || Some("Unsaved text".into())));
+        says(&heard, &["monitor"]);
+        zbus::block_on(old.release_name(PORTAL)).unwrap();
+        let new = serve_frontend(&bus, Answer::BeforeReply, &heard, &handles, &gate);
+        // The old session's Close reaches the new frontend, which never had it.
+        says(&heard, &["monitor", "monitor"]);
+        query_end(&old, &handles, 1);
+        query_end(&new, &handles, 1);
+        says(
+            &heard,
+            &[
+                "monitor",
+                "monitor",
+                "inhibit \"\" 1 Unsaved text",
+                "answered",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_portal_that_starts_after_the_program_gets_a_monitor_that_holds_at_query_end() {
+        let Some(bus) = bus_with_no_services() else {
+            return;
+        };
+        let (heard, handles) = (Heard::default(), Handles::default());
+        let client = zbus::block_on(connect(&bus.1));
+        let told = told_no_owner(&bus.1);
+        std::thread::spawn(move || follow_query_end(&client, || Some("Unsaved text".into())));
+        told.recv_timeout(CEILING)
+            .expect("the first ask finds no portal");
+        let portal = serve_frontend(
+            &bus,
+            Answer::BeforeReply,
+            &heard,
+            &handles,
+            &Gate::default(),
+        );
+        until("a monitor holds at query-end", || {
+            let made = lock(&handles).len();
+            if made > 0 {
+                query_end(&portal, &handles, made - 1);
+            }
+            lock(&heard).iter().any(|h| h == "answered")
+        });
+        assert!(lock(&heard).contains(&"inhibit \"\" 1 Unsaved text".to_string()));
     }
 }
