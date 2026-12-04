@@ -390,3 +390,42 @@ fn a_folder_holding_a_zip_lists_while_the_mime_apps_list_does_not_answer() {
     quick(start, "Listing a folder holding a zip");
     assert_eq!(ex.items.len(), 1, "the folder lists");
 }
+
+#[test]
+fn a_folder_lists_its_types_while_the_users_mime_database_does_not_answer() {
+    let Some(home) =
+        dead_home("a_folder_lists_its_types_while_the_users_mime_database_does_not_answer")
+    else {
+        return;
+    };
+    let system = tempfile::tempdir().expect("a temp dir");
+    let mime = system.path().join("mime");
+    std::fs::create_dir_all(mime.join("text")).expect("mkdir");
+    std::fs::write(mime.join("globs2"), "50:text/plain:*.txt\n").expect("write");
+    let xml = "<mime-type type=\"text/plain\">\n<comment>Plain Words</comment>\n</mime-type>\n";
+    std::fs::write(mime.join("text/plain.xml"), xml).expect("write");
+    let exports = home.join(".local/share/flatpak/exports/share");
+    // SAFETY: the child runs this one test, so nothing else reads the environment.
+    unsafe {
+        std::env::set_var(
+            "XDG_DATA_DIRS",
+            format!("{}:{}", exports.display(), system.path().display()),
+        )
+    };
+    // The test session points the data home at a folder of its own.
+    let mut ctx = test_ctx();
+    let data_home = reprisexdg::data_home().expect("a data home");
+    for at in [data_home, exports] {
+        let fifo = at.join("mime/text/plain.xml");
+        std::fs::create_dir_all(fifo.parent().expect("a type dir")).expect("mkdir");
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+        assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    }
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    let start = Instant::now();
+    let ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    quick(start, "Listing a text file");
+    assert_eq!(ex.items.len(), 1, "the folder lists");
+    assert_eq!(ex.items[0].kind, "Plain Words", "the system's description");
+}
