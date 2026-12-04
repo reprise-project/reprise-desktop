@@ -1,5 +1,6 @@
-//! The test binary's own empty HOME, XDG folders and TMPDIR, set before `main` so no test reads
-//! the user's fonts, icons or caches and whatever a test leaves in the temp folder goes with the
+//! The test binary's own empty HOME, XDG folders (the system ones too, else they fall back to
+//! `/etc/xdg` and `/usr/share`) and TMPDIR, set before `main` so no test reads the user's or the
+//! machine's fonts, icons or caches and whatever a test leaves in the temp folder goes with the
 //! session folder. Other crates' tests take `reprisebus::test_session!`, which this mirrors.
 
 use std::path::{Path, PathBuf};
@@ -12,6 +13,9 @@ const HOMES: [(&str, &str); 4] = [
     ("XDG_CACHE_HOME", ".cache"),
     ("XDG_STATE_HOME", ".local/state"),
 ];
+
+/// The XDG system folder lists and the session folder each names.
+const SYSTEM: [(&str, &str); 2] = [("XDG_CONFIG_DIRS", "etc-xdg"), ("XDG_DATA_DIRS", "share")];
 
 /// The process's session folder, `reprise-tests/<pid>` in the temp folder the process started
 /// with: removed as the process exits, or by a later test process once that one is gone.
@@ -83,6 +87,9 @@ extern "C" fn enter() {
     for (_, rel) in HOMES {
         let _ = std::fs::create_dir_all(home.join(rel));
     }
+    for (_, rel) in SYSTEM {
+        let _ = std::fs::create_dir_all(dir().join(rel));
+    }
     let _ = std::fs::create_dir_all(&tmp);
     // SAFETY: `.init_array` runs `enter` before `main`, so no other thread reads the environment,
     // and `remove` touches nothing torn down before exit handlers.
@@ -93,8 +100,9 @@ extern "C" fn enter() {
             std::env::set_var(var, home.join(rel));
         }
         std::env::set_var("TMPDIR", &tmp);
-        std::env::remove_var("XDG_CONFIG_DIRS");
-        std::env::remove_var("XDG_DATA_DIRS");
+        for (var, rel) in SYSTEM {
+            std::env::set_var(var, dir().join(rel));
+        }
     }
 }
 

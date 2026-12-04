@@ -1,7 +1,9 @@
 //! A test binary's own session: `#[cfg(test)] reprisebus::test_session!();` at its crate root
-//! points HOME, the XDG folders, the runtime folder and TMPDIR at empty folders of the process's
-//! own and drops the buses and displays, before `main`, so no test reads or writes the user's
-//! session, and whatever a test leaves in the temp folder goes with the session folder.
+//! points HOME, the XDG folders (the system ones too, else they fall back to `/etc/xdg` and
+//! `/usr/share`), the runtime folder and TMPDIR at empty folders of the process's own and drops
+//! the buses and displays, before `main`, so no test reads or writes the user's session or reads
+//! the machine's, and whatever a test leaves in the temp folder goes with the session folder.
+//! The one machine folder a test sees is [`MIME`], which the system data folder links to.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -29,11 +31,15 @@ const HOMES: [(&str, &str); 4] = [
     ("XDG_STATE_HOME", ".local/state"),
 ];
 
+/// The XDG system folder lists and the session folder each names.
+const SYSTEM: [(&str, &str); 2] = [("XDG_CONFIG_DIRS", "etc-xdg"), ("XDG_DATA_DIRS", "share")];
+
+/// Where CI's shared-mime-info package installs the database the file type tests read.
+const MIME: &str = "/usr/share/mime";
+
 /// Variables that lead to the user's own files, buses or displays.
-const DROPPED: [&str; 9] = [
+const DROPPED: [&str; 7] = [
     "REPRISE_CONFIG",
-    "XDG_CONFIG_DIRS",
-    "XDG_DATA_DIRS",
     "DBUS_SESSION_BUS_ADDRESS",
     "AT_SPI_BUS_ADDRESS",
     "WAYLAND_DISPLAY",
@@ -111,6 +117,12 @@ pub fn enter() {
     for (_, rel) in HOMES {
         let _ = std::fs::create_dir_all(home.join(rel));
     }
+    for (_, rel) in SYSTEM {
+        let _ = std::fs::create_dir_all(dir().join(rel));
+    }
+    if Path::new(MIME).join("globs2").is_file() {
+        let _ = std::os::unix::fs::symlink(MIME, dir().join("share/mime"));
+    }
     let _ = std::fs::create_dir_all(&runtime);
     let _ = std::fs::create_dir_all(&tmp);
     // SAFETY: `.init_array` runs `enter` before `main`, so no other thread reads the environment,
@@ -120,6 +132,9 @@ pub fn enter() {
         std::env::set_var("HOME", &home);
         for (var, rel) in HOMES {
             std::env::set_var(var, home.join(rel));
+        }
+        for (var, rel) in SYSTEM {
+            std::env::set_var(var, dir().join(rel));
         }
         std::env::set_var("XDG_RUNTIME_DIR", &runtime);
         std::env::set_var("TMPDIR", &tmp);
@@ -139,7 +154,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_test_binary_runs_in_empty_folders_of_its_own_with_no_bus_or_display() {
+    fn a_test_binary_runs_in_empty_folders_of_its_own_with_no_system_folder_bus_or_display() {
         let home = dir().join("home");
         assert_eq!(std::env::var_os("HOME"), Some(home.clone().into()));
         assert_eq!(
@@ -151,6 +166,21 @@ mod tests {
             Some(dir().join("runtime").into())
         );
         assert_eq!(std::env::temp_dir(), dir().join("tmp"));
+        assert_eq!(reprisexdg::config_dirs(), [dir().join("etc-xdg")]);
+        assert_eq!(reprisexdg::data_dirs(), [dir().join("share")]);
+        let shared: Vec<_> = std::fs::read_dir(dir().join("share"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(
+            shared.iter().all(|n| n == "mime"),
+            "the system data folder holds the mime database alone: {shared:?}"
+        );
+        assert_eq!(
+            dir().join("share/mime/globs2").is_file(),
+            Path::new(MIME).join("globs2").is_file(),
+            "the mime link reaches the machine's database"
+        );
         for var in DROPPED {
             assert_eq!(std::env::var_os(var), None, "{var} is unset");
         }
