@@ -23,11 +23,13 @@ pub use listing::{LISTING_PX, ListingIcons, ListingSizes};
 use crate::mutex::lock;
 use crate::themecache::{self, ThemeCache};
 use index::parse_index;
+use reprisexdg::worker::{WAIT, Worker};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::time::Duration;
 
 /// Env var carrying the icon theme name from the compositor; clients without it load `hicolor`.
 pub const ENV: &str = "REPRISE_ICONS";
@@ -37,6 +39,9 @@ const WARM_THREADS: usize = 4;
 
 const EXTENSIONS: [&str; 3] = ["png", "svg", "xpm"];
 const EXTENSION_FLAGS: [u16; 3] = [themecache::PNG, themecache::SVG, themecache::XPM];
+
+/// Reads the roots under home, which may sit on a network mount that stopped answering.
+static HOME_READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("icon theme"));
 
 pub struct IconTheme {
     /// Theme names in lookup order: configured, its inherits, `hicolor`, then breeze and
@@ -61,6 +66,64 @@ pub struct IconTheme {
     listings: Vec<OnceLock<Listing>>,
     /// The `dirs` indices `find_with_extra` visits per (size, scale), groups in chain order.
     orders: Mutex<HashMap<(i32, i32), DirOrder>>,
+    /// Set when the roots under home did not answer in time and this theme was read without them.
+    without_home: Option<WithoutHome>,
+}
+
+/// The roots a theme read without home's was asked for, and the read of them all that went on.
+struct WithoutHome {
+    roots: Vec<PathBuf>,
+    read: Arc<HomeRead>,
+}
+
+/// The whole theme a read past its wait found, once it ends.
+#[derive(Default)]
+struct HomeRead {
+    landed: Mutex<Landed>,
+}
+
+#[derive(Default)]
+struct Landed {
+    ended: bool,
+    found: bool,
+    theme: Option<IconTheme>,
+    /// What [`HomeReadWait::on_end`] holds until the read ends.
+    on_end: Vec<Box<dyn Send>>,
+}
+
+/// Ends its [`HomeRead`] when dropped: after the read lands, or when its job panicked, never ran
+/// or was replaced by a later one.
+struct Ends(Arc<HomeRead>);
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        let on_end = {
+            let mut landed = lock(&self.0.landed);
+            landed.ended = true;
+            std::mem::take(&mut landed.on_end)
+        };
+        drop(on_end);
+    }
+}
+
+/// The read of a theme's roots under home that went on past its wait; see
+/// [`IconTheme::home_read`].
+pub struct HomeReadWait(Arc<HomeRead>);
+
+impl HomeReadWait {
+    /// Drops `token` when the read ends, or now if it has: a host hands it the stop of the wait
+    /// it ends.
+    pub fn on_end(&self, token: impl Send + 'static) {
+        let mut landed = lock(&self.0.landed);
+        if !landed.ended {
+            landed.on_end.push(Box::new(token));
+        }
+    }
+
+    /// Whether the read ended with a theme.
+    pub fn found(&self) -> bool {
+        lock(&self.0.landed).found
+    }
 }
 
 type DirOrder = Arc<[usize]>;
@@ -226,8 +289,48 @@ impl IconTheme {
 
     /// Load `name`, its inherits (depth first, de-duplicated), then `hicolor`, breeze and
     /// Adwaita. Directories merge across roots, so a user override still sees the system copy's
-    /// dirs.
+    /// dirs. Roots under home are read on a worker for [`WAIT`]; past it the theme is read from
+    /// the other roots, and [`IconTheme::reload`] takes the whole theme once the read ends.
     pub fn load(name: &str, roots: &[PathBuf]) -> IconTheme {
+        IconTheme::load_at(name, roots, &HOME_READS, WAIT, reprisexdg::under_home)
+    }
+
+    fn load_at(
+        name: &str,
+        roots: &[PathBuf],
+        reads: &Worker,
+        wait: Duration,
+        under_home: fn(&Path) -> bool,
+    ) -> IconTheme {
+        let away: Vec<PathBuf> = (roots.iter().filter(|r| !under_home(r)).cloned()).collect();
+        if away.len() == roots.len() {
+            return IconTheme::read(name, roots);
+        }
+        let read = Arc::new(HomeRead::default());
+        let ends = Ends(read.clone());
+        let (theme, all) = (name.to_string(), roots.to_vec());
+        let late = move |whole| {
+            let mut landed = lock(&ends.0.landed);
+            (landed.theme, landed.found) = (Some(whole), true);
+            drop(landed);
+            drop(ends);
+        };
+        if let Some(whole) = reads.ask_or_leave(wait, move || IconTheme::read(&theme, &all), late) {
+            return whole;
+        }
+        // A read that ended already panicked or never ran, which the worker logged.
+        if !lock(&read.landed).ended {
+            log::warn!("icon theme {name}: home does not answer; its icons are left out");
+        }
+        let mut theme = IconTheme::read(name, &away);
+        theme.without_home = Some(WithoutHome {
+            roots: roots.to_vec(),
+            read,
+        });
+        theme
+    }
+
+    fn read(name: &str, roots: &[PathBuf]) -> IconTheme {
         let mut theme = IconTheme {
             chain: Vec::new(),
             dirs: Vec::new(),
@@ -239,6 +342,7 @@ impl IconTheme {
             dir_home: Vec::new(),
             listings: Vec::new(),
             orders: Mutex::default(),
+            without_home: None,
         };
         theme.walk(name);
         theme.mine = (theme.chain.iter().zip(&theme.groups))
@@ -332,9 +436,21 @@ impl IconTheme {
     }
 
     /// The same theme read afresh: what an install or removal since this one read its
-    /// directories changed shows. Hosts call it when a [`IconTheme::watch_dirs`] entry changes.
+    /// directories changed shows. Hosts call it when a [`IconTheme::watch_dirs`] entry changes,
+    /// and when [`IconTheme::home_read`] ends. A theme read without home's takes the whole theme
+    /// that read found, else reads every root again.
     pub fn reload(&self) -> IconTheme {
-        IconTheme::load(&self.chain[0], &self.roots)
+        match &self.without_home {
+            Some(w) => (lock(&w.read.landed).theme.take())
+                .unwrap_or_else(|| IconTheme::load(&self.chain[0], &w.roots)),
+            None => IconTheme::load(&self.chain[0], &self.roots),
+        }
+    }
+
+    /// For a theme read without the roots under home, the read of them that went on. Hosts wait
+    /// for it on the thread watching the theme, and [`IconTheme::reload`] once it found a theme.
+    pub fn home_read(&self) -> Option<HomeReadWait> {
+        (self.without_home.as_ref()).map(|w| HomeReadWait(w.read.clone()))
     }
 
     /// Reads every cache and checks or lists every directory now, so later lookups touch the

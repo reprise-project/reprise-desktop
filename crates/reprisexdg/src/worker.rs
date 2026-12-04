@@ -1,12 +1,12 @@
 //! Reads and writes of files under a home that may lie on a network mount that stopped answering.
 //! A [`Worker`] runs them one at a time, in order, on a thread of its own, so a dead mount holds
 //! that thread and never the caller's loop. The caller waits a deadline for an answer and goes on
-//! with the last good value; while a job it gave up on has not finished, later asks queue nothing
-//! and return at once, so a dead mount costs one thread and one wait.
-
-use std::sync::atomic::{AtomicU64, Ordering};
+//! with the last good value; while a job it gave up on has not finished, later asks return at once
+//! and queue nothing but the latest [`Worker::ask_or_leave`], so a dead mount costs one thread, one
+//! wait and one job behind it.
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 /// How long a program waits on a file under home before it goes on with what it last read.
@@ -27,6 +27,8 @@ struct State {
     done: AtomicU64,
     /// The number of the last job a wait gave up on; the worker is stuck until `done` passes it.
     given_up: AtomicU64,
+    /// The one [`Worker::ask_or_leave`] job left behind a stuck job.
+    next: Mutex<Option<Job>>,
     wake: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
@@ -62,7 +64,7 @@ impl Worker {
     /// Queues `job` behind the jobs before it.
     pub fn send<T: Send + 'static>(&self, job: impl FnOnce() -> T + Send + 'static) -> Answer<T> {
         let (tx, rx) = channel();
-        let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        let mut jobs = lock(&self.jobs);
         let seq = self.state.sent.fetch_add(1, Ordering::AcqRel) + 1;
         if jobs.is_none() {
             *jobs = self.spawn();
@@ -107,6 +109,65 @@ impl Worker {
         if stuck { None } else { answer.wait(wait) }
     }
 
+    /// `job`'s answer if it comes within `wait`; past it None, and the worker hands the answer to
+    /// `late` when the job ends. A job that panics answers neither. While the worker is
+    /// [`Worker::stuck`] nothing waits, and the job takes the one place behind the stuck one: a
+    /// later ask_or_leave replaces it, dropping it and its `late` unrun.
+    pub fn ask_or_leave<T: Send + 'static>(
+        &self,
+        wait: Duration,
+        job: impl FnOnce() -> T + Send + 'static,
+        late: impl FnOnce(T) + Send + 'static,
+    ) -> Option<T> {
+        const WAITING: u8 = 0;
+        const ANSWERED: u8 = 1;
+        const GAVE_UP: u8 = 2;
+        if self.stuck() {
+            self.leave_behind(Box::new(move || late(job())));
+            return None;
+        }
+        let take = |turn: &AtomicU8, to: u8| {
+            (turn.compare_exchange(WAITING, to, Ordering::AcqRel, Ordering::Acquire)).is_ok()
+        };
+        let turn = Arc::new(AtomicU8::new(WAITING));
+        let job_turn = turn.clone();
+        let answer = self.send(move || {
+            let found = job();
+            if take(&job_turn, ANSWERED) {
+                return Some(found);
+            }
+            late(found);
+            None
+        });
+        match answer.wait(wait) {
+            Some(found) => found,
+            None if take(&turn, GAVE_UP) => None,
+            // The answer came in as the wait ran out.
+            None => answer.recv().flatten(),
+        }
+    }
+
+    /// Puts `job` in the place behind the stuck job, dropping the one there.
+    fn leave_behind(&self, job: Job) {
+        let replaced = lock(&self.state.next).replace(job);
+        if replaced.is_some() {
+            // The job that takes the place is queued already.
+            return;
+        }
+        let state = self.state.clone();
+        let taker = self.send(move || {
+            let next = lock(&state.next).take();
+            if let Some(next) = next {
+                next();
+            }
+        });
+        if let Err(TryRecvError::Disconnected) = taker.try_take() {
+            // No thread runs it.
+            let dropped = lock(&self.state.next).take();
+            drop(dropped);
+        }
+    }
+
     /// Whether a job an [`Answer::wait`] gave up on has not finished.
     pub fn stuck(&self) -> bool {
         self.state.done.load(Ordering::Acquire) < self.state.given_up.load(Ordering::Acquire)
@@ -140,6 +201,10 @@ impl Worker {
             }
         }
     }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl<T> Answer<T> {
@@ -213,6 +278,72 @@ mod tests {
             Some(2),
             "the late answer is not handed on"
         );
+    }
+
+    #[test]
+    fn an_answer_past_its_wait_goes_to_late_and_one_in_time_does_not() {
+        let w = Worker::new("test");
+        let (landed, late) = channel::<u32>();
+        let l = landed.clone();
+        assert_eq!(
+            w.ask_or_leave(LONG, || 1, move |n| l.send(n).unwrap()),
+            Some(1)
+        );
+        let (go, gate) = channel::<()>();
+        let held = w.ask_or_leave(
+            Duration::from_millis(20),
+            move || {
+                gate.recv().ok();
+                2
+            },
+            move |n| landed.send(n).unwrap(),
+        );
+        assert_eq!(held, None);
+        assert!(w.stuck());
+        let start = std::time::Instant::now();
+        assert_eq!(w.ask_or_leave(LONG, || 3, |_| {}), None);
+        assert!(
+            start.elapsed() < LONG / 2,
+            "a stuck worker is not waited on"
+        );
+        go.send(()).unwrap();
+        assert_eq!(
+            late.recv_timeout(LONG),
+            Ok(2),
+            "the late answer is handed on"
+        );
+        assert!(late.recv_timeout(Duration::from_millis(20)).is_err());
+    }
+
+    #[test]
+    fn while_stuck_only_the_latest_ask_or_leave_waits_behind() {
+        let w = Worker::new("test");
+        let (go, gate) = channel::<()>();
+        let held = w.ask_or_leave(Duration::from_millis(20), move || gate.recv().ok(), |_| {});
+        assert_eq!(held, None);
+        assert!(w.stuck());
+        let (first_late, first) = channel::<u32>();
+        let (second_late, second) = channel::<u32>();
+        let ran = Arc::new(AtomicUsize::new(0));
+        let r = ran.clone();
+        let job = move |n| {
+            let r = r.clone();
+            move || {
+                r.fetch_add(1, Ordering::AcqRel);
+                n
+            }
+        };
+        let late = |tx: Sender<u32>| move |n| tx.send(n).unwrap();
+        assert_eq!(w.ask_or_leave(LONG, job(1), late(first_late)), None);
+        assert_eq!(w.ask_or_leave(LONG, job(2), late(second_late)), None);
+        assert_eq!(
+            first.recv_timeout(LONG),
+            Err(RecvTimeoutError::Disconnected),
+            "the replaced job is dropped with its late"
+        );
+        go.send(()).unwrap();
+        assert_eq!(second.recv_timeout(LONG), Ok(2), "the latest one runs");
+        assert_eq!(ran.load(Ordering::Acquire), 1);
     }
 
     #[test]

@@ -546,10 +546,7 @@ fn domain_files(
 fn home_wait(dir: &Path) -> Option<(&'static reprisexdg::worker::Worker, Duration)> {
     static HOME_READS: std::sync::LazyLock<reprisexdg::worker::Worker> =
         std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("locale"));
-    let home = env("HOME").map(PathBuf::from).filter(|h| h.is_absolute());
-    let homes = home.into_iter().chain(reprisexdg::data_home());
-    let under_home = homes.into_iter().any(|h| dir.starts_with(h));
-    under_home.then(|| (&*HOME_READS, reprisexdg::worker::WAIT))
+    reprisexdg::under_home(dir).then(|| (&*HOME_READS, reprisexdg::worker::WAIT))
 }
 
 /// `$REPRISE_LOCALE_DIR`, then `reprise/locale` under `$XDG_DATA_HOME` and each `$XDG_DATA_DIRS`.

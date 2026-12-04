@@ -3543,3 +3543,93 @@ fn preferences_other_is_the_chains_own_or_its_preferences_system_else_reprises()
     );
     assert_eq!(get(1), solid(0xFFFF_0000), "the chain's own");
 }
+
+/// Roots named `home` count as under home in the tests below.
+fn named_home(root: &Path) -> bool {
+    root.ends_with("home")
+}
+
+/// A system root with `sys` and a home root with `mine`, both in theme `t`.
+fn system_and_home() -> (PathBuf, PathBuf) {
+    let system = fixture("t", INDEX, &["16x16/apps/sys.png"]);
+    let home = scratch().join("home");
+    fs::create_dir_all(home.join("t/16x16/apps")).unwrap();
+    fs::write(home.join("t/index.theme"), INDEX).unwrap();
+    fs::write(home.join("t/16x16/apps/mine.png"), b"").unwrap();
+    (system, home)
+}
+
+/// A job on `reads` that holds it until the sender is used or dropped.
+fn hold(reads: &Worker) -> std::sync::mpsc::Sender<()> {
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    drop(reads.send(move || gate.recv().is_ok()));
+    go
+}
+
+#[test]
+fn a_home_root_that_answers_in_time_is_read_with_the_rest() {
+    let (system, home) = system_and_home();
+    let reads = Worker::new("test");
+    let roots = [home.clone(), system.clone()];
+    let theme = IconTheme::load_at("t", &roots, &reads, Duration::from_secs(30), named_home);
+    assert!(theme.lookup("mine", 16, 1).is_some());
+    assert!(theme.lookup("sys", 16, 1).is_some());
+    assert!(theme.home_read().is_none(), "nothing is left to read");
+    fs::remove_dir_all(&system).unwrap();
+    fs::remove_dir_all(home.parent().unwrap()).unwrap();
+}
+
+/// Blocks until `theme`'s read of home ends; whether it found a theme.
+fn home_read_ends(theme: &IconTheme) -> bool {
+    let read = theme.home_read().expect("a read went on");
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    read.on_end(tx);
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(30)),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected),
+        "the read ends"
+    );
+    read.found()
+}
+
+/// A home that does not answer in time is left out, and later loads while its read hangs wait for
+/// nothing, the latest replacing the one before; once the read ends, a reload takes the whole
+/// theme it found.
+#[test]
+fn a_home_root_past_the_wait_is_left_out_until_its_read_lands() {
+    let (system, home) = system_and_home();
+    let reads = Worker::new("test");
+    let roots = [home.clone(), system.clone()];
+    let go = hold(&reads);
+    let short = Duration::from_millis(50);
+    let first = IconTheme::load_at("t", &roots, &reads, short, named_home);
+    assert!(
+        first.lookup("sys", 16, 1).is_some(),
+        "the system root is read"
+    );
+    assert!(first.lookup("mine", 16, 1).is_none(), "home is left out");
+    assert!(
+        first.watch_dirs().iter().all(|d| !d.starts_with(&home)),
+        "home is not watched"
+    );
+    let start = std::time::Instant::now();
+    let long = Duration::from_secs(30);
+    let second = IconTheme::load_at("t", &roots, &reads, long, named_home);
+    let third = IconTheme::load_at("t", &roots, &reads, long, named_home);
+    assert!(start.elapsed() < long / 2, "a stuck read is not waited on");
+    assert!(third.lookup("mine", 16, 1).is_none());
+    assert!(
+        !home_read_ends(&second),
+        "the replaced read ends with nothing"
+    );
+    drop(go);
+    for theme in [&first, &third] {
+        assert!(home_read_ends(theme), "the read finds the theme");
+        let whole = theme.reload();
+        assert!(whole.lookup("mine", 16, 1).is_some(), "home's icons land");
+        assert!(whole.lookup("sys", 16, 1).is_some());
+        assert!(whole.home_read().is_none());
+    }
+    fs::remove_dir_all(&system).unwrap();
+    fs::remove_dir_all(home.parent().unwrap()).unwrap();
+}
