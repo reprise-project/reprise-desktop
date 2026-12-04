@@ -1,10 +1,11 @@
 //! Effects worked out on a worker thread, one job at a time. Each request bumps a generation, so
 //! a newer request supersedes the running one, whose pixels are dropped when they land. A
 //! dialog's preview waits until its fields hold still; OK and the menu rows keep their effect as
-//! one step and hold Paint's input (and a close) until it lands.
+//! one step and hold Paint's input (and a close) until it lands. Resize/Skew's OK runs on the
+//! same worker and holds input the same way.
 
 use super::*;
-use repriseapp::picture::Effect;
+use repriseapp::picture::{Effect, Filter};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -36,9 +37,45 @@ pub(crate) struct Effects {
     pub(crate) close: bool,
 }
 
+/// What a job works out from its source pixels.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Work {
+    /// On the selection, or the whole picture with none selected.
+    Effect(Effect),
+    /// The whole picture resized to `size` through `filter`, then skewed by `skew` degrees with
+    /// `bg` in the corners it opens.
+    Stretch {
+        size: (i32, i32),
+        filter: Filter,
+        skew: (i32, i32),
+        bg: u32,
+    },
+}
+
+/// What a worker runs a job with; tests put their own in.
+pub(crate) type Run = fn(&Bitmap, Work) -> Bitmap;
+
+pub(crate) fn run(src: &Bitmap, work: Work) -> Bitmap {
+    match work {
+        Work::Effect(e) => src.with_effect(e),
+        Work::Stretch {
+            size: (w, h),
+            filter,
+            skew: (sh, sv),
+            bg,
+        } => {
+            let out = src.resized(w, h, filter);
+            match (sh, sv) {
+                (0, 0) => out,
+                _ => out.skewed(sh, sv, bg),
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Want {
-    effect: Effect,
+    work: Work,
     keep: bool,
 }
 
@@ -53,9 +90,15 @@ impl Effects {
     pub(crate) fn busy(&self) -> bool {
         self.running.is_some() || self.queued.is_some()
     }
+
+    /// Whether the job being kept is a resize.
+    pub(crate) fn stretching(&self) -> bool {
+        let want = self.queued.or(self.running.as_ref().map(|j| j.want));
+        want.is_some_and(|w| w.keep && matches!(w.work, Work::Stretch { .. }))
+    }
 }
 
-fn fits(e: Effect, px: u64) -> bool {
+pub(crate) fn fits(e: Effect, px: u64) -> bool {
     e.bytes(px).saturating_add(px.saturating_mul(PAINT_BYTES)) <= MEMORY_CAP
 }
 
@@ -85,15 +128,22 @@ impl Paint {
         if let Some(job) = &mut self.fx.running
             && job.generation == self.fx.generation
             && self.fx.queued.is_none()
-            && job.want.effect == e
+            && job.want.work == Work::Effect(e)
         {
             job.want.keep = true;
             return;
         }
         self.request(Want {
-            effect: e,
+            work: Work::Effect(e),
             keep: true,
         });
+    }
+
+    /// The whole picture resized and skewed as `work` says, kept as one step once its worker
+    /// lands.
+    pub(crate) fn keep_stretch(&mut self, work: Work) {
+        self.fx.applying = true;
+        self.request(Want { work, keep: true });
     }
 
     /// A dialog's fields changed to `e` (`None` while one does not hold a value): the preview
@@ -127,7 +177,7 @@ impl Paint {
     pub(crate) fn preview_effect(&mut self, e: Effect) {
         self.fx.due = None;
         self.request(Want {
-            effect: e,
+            work: Work::Effect(e),
             keep: false,
         });
     }
@@ -156,29 +206,34 @@ impl Paint {
         self.doc.take_back();
     }
 
+    /// Runs or queues `want`. Called on input, so no close is held yet.
     fn request(&mut self, want: Want) {
         self.fx.generation += 1;
         if self.fx.running.is_some() {
             self.fx.queued = Some(want);
         } else {
-            self.start(want);
+            let _ = self.start(want);
         }
     }
 
-    fn start(&mut self, want: Want) {
-        let (rect, src) = self.doc.effect_source();
+    /// Starts `want`'s job; the reply of a held close when no worker starts.
+    fn start(&mut self, want: Want) -> Option<Reply> {
+        let (rect, src) = match want.work {
+            Work::Effect(_) => self.doc.effect_source(),
+            Work::Stretch { .. } => (self.doc.img.bounds(), self.doc.img.clone()),
+        };
+        let run = self.effect_run;
         let waker = self.waker.clone().unwrap_or_else(Waker::noop);
         let (poster, answer) = repriseapp::Poster::channel(waker);
         let worker = std::thread::Builder::new()
             .name("paint-effect".into())
             .spawn(move || {
-                let run = std::panic::AssertUnwindSafe(|| src.with_effect(want.effect));
-                poster.post(std::panic::catch_unwind(run).ok());
+                let job = std::panic::AssertUnwindSafe(|| run(&src, want.work));
+                poster.post(std::panic::catch_unwind(job).ok());
             });
         if let Err(e) = worker {
             log::warn!("effect worker: {e}");
-            self.effect_failed(want);
-            return;
+            return self.effect_failed(want);
         }
         self.fx.running = Some(Job {
             generation: self.fx.generation,
@@ -186,14 +241,22 @@ impl Paint {
             rect,
             answer,
         });
+        None
     }
 
-    fn effect_failed(&mut self, want: Want) {
-        if want.keep {
-            self.fx.applying = false;
-            self.take_back_effect();
-            self.error(tr!("effect-failed"));
+    /// A job gave no picture. A kept effect is taken back with a message, and a close pressed
+    /// while it ran goes ahead: its reply.
+    fn effect_failed(&mut self, want: Want) -> Option<Reply> {
+        if !want.keep {
+            return None;
         }
+        self.fx.applying = false;
+        self.take_back_effect();
+        self.error(match want.work {
+            Work::Effect(_) => tr!("effect-failed"),
+            Work::Stretch { .. } => tr!("resize-failed"),
+        });
+        std::mem::take(&mut self.fx.close).then(|| self.confirm(Then::Quit))
     }
 
     /// On `Event::Wake`: a job that landed lays its pixels down if it is still the latest, then
@@ -207,19 +270,29 @@ impl Paint {
         let job = self.fx.running.take()?;
         let mut reply = Reply::redraw_all();
         if job.generation == self.fx.generation {
-            match got {
-                Some(out) => {
+            match (got, job.want.work) {
+                (Some(out), Work::Effect(e)) => {
                     self.doc.lay(job.rect, &out);
-                    self.fx.shown = Some(job.want.effect);
+                    self.fx.shown = Some(e);
                     if job.want.keep {
                         reply = self.effect_kept();
                     }
                 }
-                None => self.effect_failed(job.want),
+                (Some(out), Work::Stretch { .. }) => {
+                    self.doc.replace(out);
+                    reply = self.effect_kept();
+                }
+                (None, _) => {
+                    if let Some(r) = self.effect_failed(job.want) {
+                        reply = r;
+                    }
+                }
             }
         }
-        if let Some(want) = self.fx.queued.take() {
-            self.start(want);
+        if let Some(want) = self.fx.queued.take()
+            && let Some(r) = self.start(want)
+        {
+            reply = r;
         }
         Some(reply)
     }
@@ -228,7 +301,7 @@ impl Paint {
         self.doc.commit();
         self.fx.shown = None;
         self.fx.applying = false;
-        if let Some((dialogs::Kind::Effect(_), _)) = &self.dialog {
+        if let Some((dialogs::Kind::Effect(_) | dialogs::Kind::Stretch, _)) = &self.dialog {
             self.dialog = None;
         }
         match std::mem::take(&mut self.fx.close) {

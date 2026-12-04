@@ -603,6 +603,7 @@ fn resize_and_flip_change_the_whole_picture() {
     p.open_dialog(dialogs::Kind::Stretch);
     set_edit(&mut p.dialog.as_mut().unwrap().1, "resize-h", "200");
     p.event(DIALOG, key(0xff0d, false), &mut ctx);
+    land_effects(&mut p, &mut ctx);
     assert_eq!((p.doc.img.w, p.doc.img.h), (20, 4));
     p.open_dialog(dialogs::Kind::Flip);
     p.event(DIALOG, key(0xff0d, false), &mut ctx);
@@ -656,6 +657,7 @@ fn resize_keeps_the_proportions_and_takes_pixels() {
     retype(&mut p, &mut ctx, "100");
     assert_eq!(field(&p, "resize-v"), "60", "unticked, Vertical stays");
     p.event(DIALOG, key(0xff0d, false), &mut ctx);
+    land_effects(&mut p, &mut ctx);
     assert_eq!((p.doc.img.w, p.doc.img.h), (100, 60));
 }
 
@@ -684,6 +686,7 @@ fn resize_fields_stay_in_range_and_round_as_they_preview() {
     p.event(DIALOG, alt('h'), &mut ctx);
     retype(&mut p, &mut ctx, "150");
     p.event(DIALOG, key(0xff0d, false), &mut ctx);
+    land_effects(&mut p, &mut ctx);
     assert_eq!((p.doc.img.w, p.doc.img.h), (5, 5), "150% of 3 rounds to 5");
 }
 
@@ -2107,23 +2110,81 @@ fn a_field_without_a_value_shows_the_picture_as_it_was() {
 }
 
 #[test]
-fn a_newer_preview_supersedes_one_still_running() {
+fn a_preview_closed_while_it_runs_never_lands() {
     let mut ctx = test_ctx();
     let mut p = red_with_selection(Rect::new(0, 0, 2, 2));
     p.open_dialog(dialogs::Kind::Effect(dialogs::Fx::Hue));
-    for hue in ["60", "120"] {
-        set_edit(&mut p.dialog.as_mut().unwrap().1, "hue", hue);
-        let e = p.dialog_effect();
-        p.effect_tick(e, std::time::Instant::now());
-        p.effect_changed(e, std::time::Instant::now());
-        p.effect_tick(e, std::time::Instant::now() + effects::SETTLE);
-    }
+    land_effects(&mut p, &mut ctx);
+    set_edit(&mut p.dialog.as_mut().unwrap().1, "hue", "120");
+    let e = p.dialog_effect();
+    p.effect_tick(e, std::time::Instant::now());
+    p.effect_changed(e, std::time::Instant::now());
+    p.effect_tick(e, std::time::Instant::now() + effects::SETTLE);
+    assert!(p.fx.busy(), "the hue 120 preview runs");
+    p.event(DIALOG, Event::CloseRequest, &mut ctx);
     land_effects(&mut p, &mut ctx);
     assert_eq!(
         p.doc.img.get(0, 0),
-        Some(0xFF00_FF00),
-        "only the latest lands"
+        Some(RED),
+        "the closed preview is dropped"
     );
+}
+
+#[test]
+fn a_close_pressed_while_a_kept_effect_fails_goes_ahead_then() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(8, 6, RED);
+    p.effect_run = |_, _| panic!("the effect broke");
+    p.command(menu::title::IMAGE, menu::row::SEPIA, &ctx);
+    p.event(MAIN, Event::CloseRequest, &mut ctx);
+    let mut quit = false;
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while p.fx.busy() {
+        quit |= p.event(MAIN, Event::Wake, &mut ctx).quit;
+        assert!(std::time::Instant::now() < until, "the effect lands");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(quit, "nothing changed, so the close quits");
+    assert!(!p.fx.close && !p.fx.applying);
+}
+
+#[test]
+fn resize_runs_on_the_worker_and_holds_input_until_it_lands() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(10, 4, WHITE);
+    p.open_dialog(dialogs::Kind::Stretch);
+    set_edit(&mut p.dialog.as_mut().unwrap().1, "resize-h", "200");
+    p.event(DIALOG, key(0xff0d, false), &mut ctx);
+    assert!(p.fx.applying && p.dialog.is_some(), "the dialog waits");
+    let (bar, _) = p.status(&p.lay(&ctx), &ctx).unwrap();
+    assert_eq!(bar.panels[0].text, "Resizing the picture...");
+    land_effects(&mut p, &mut ctx);
+    assert_eq!((p.doc.img.w, p.doc.img.h), (20, 4));
+    assert!(p.dialog.is_none() && !p.fx.applying && p.doc.hist.can_undo());
+
+    p.effect_run = |_, _| panic!("the resize broke");
+    p.open_dialog(dialogs::Kind::Stretch);
+    set_edit(&mut p.dialog.as_mut().unwrap().1, "resize-h", "50");
+    p.event(DIALOG, key(0xff0d, false), &mut ctx);
+    land_effects(&mut p, &mut ctx);
+    assert_eq!(
+        (p.doc.img.w, p.doc.img.h),
+        (20, 4),
+        "a failed resize changes nothing"
+    );
+    assert_eq!(
+        prompt_text(&p).as_deref(),
+        Some("The resize stopped before it was done.")
+    );
+}
+
+#[test]
+fn a_whole_50_mpx_photo_takes_a_large_blur() {
+    use repriseapp::picture::Effect;
+    assert!(effects::fits(Effect::Blur { radius: 20 }, 50_000_000));
+    assert!(!effects::fits(Effect::Blur { radius: 20 }, 60_000_000));
 }
 
 #[test]
@@ -2242,6 +2303,7 @@ fn resize_draws_through_the_chosen_filter() {
         f.set_combo("filter", filter);
         set_edit(f, "resize-h", "300");
         p.event(DIALOG, key(0xff0d, false), &mut ctx);
+        land_effects(&mut p, &mut ctx);
         assert_eq!((p.doc.img.w, p.doc.img.h), (12, 4));
         assert_eq!(grey(&p), smooth, "filter {filter} draws greys: {smooth}");
     }

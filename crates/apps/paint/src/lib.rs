@@ -110,6 +110,8 @@ struct Paint {
     encoding: Option<files::Encoding>,
     /// What a JPEG XL's worker encodes with; tests put their own in.
     encoder: files::Encoder,
+    /// What an effect's or a resize's worker runs; tests put their own in.
+    effect_run: effects::Run,
     /// Effects working on their worker.
     fx: effects::Effects,
     waker: Option<Waker>,
@@ -208,6 +210,7 @@ impl Paint {
             zip_then: None,
             encoding: None,
             encoder: file::encode,
+            effect_run: effects::run,
             fx: effects::Effects::default(),
             waker: None,
             path,
