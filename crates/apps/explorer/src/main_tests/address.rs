@@ -568,6 +568,47 @@ fn crumbs_for_a_home_subfolder_start_at_home() {
 }
 
 #[test]
+fn crumbs_for_a_documents_subfolder_run_through_the_folder_holding_documents() {
+    use crate::place::Specials;
+    use std::path::Path;
+    let chain = |documents: &str, place: &str| {
+        let at = Specials {
+            home: Path::new("/h"),
+            documents: Some(Path::new(documents)),
+            desktop: Some(Path::new("/h/Desktop")),
+            trash: None,
+        };
+        Place::Folder(PathBuf::from(place)).crumb_chain_with(&[PathBuf::from("/")], &at)
+    };
+    let folder = |p: &str| Place::Folder(PathBuf::from(p));
+    assert_eq!(
+        chain("/h/Documents", "/h/Documents/h7"),
+        [
+            Place::Desktop,
+            Place::Home,
+            Place::Documents,
+            folder("/h/Documents/h7")
+        ]
+    );
+    assert_eq!(
+        chain("/data/Docs", "/data/Docs/h7"),
+        [
+            Place::Desktop,
+            Place::Computer,
+            folder("/"),
+            folder("/data"),
+            Place::Documents,
+            folder("/data/Docs/h7"),
+        ]
+    );
+    assert_eq!(
+        chain("/h", "/h/Music"),
+        [Place::Desktop, Place::Home, folder("/h/Music")],
+        "Documents set to Home itself"
+    );
+}
+
+#[test]
 fn crumbs_for_a_path_outside_home_start_at_computer_and_name_the_drive() {
     use crate::chrome::crumb_places;
     let places = crumb_places(

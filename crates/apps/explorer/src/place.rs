@@ -471,6 +471,24 @@ impl Place {
         self.chain_by(|c| c.parent_in(mounts))
     }
 
+    /// [`Place::chain_in`] for the address crumbs: Documents hangs off the folder holding it, unless
+    /// that is Home itself.
+    pub fn crumb_chain_in(&self, mounts: &[PathBuf]) -> Vec<Place> {
+        with_specials(|at| self.crumb_chain_with(mounts, at))
+            .unwrap_or_else(|| self.chain_in(mounts))
+    }
+
+    /// [`Place::crumb_chain_in`] against explicit folders.
+    pub fn crumb_chain_with(&self, mounts: &[PathBuf], at: &Specials) -> Vec<Place> {
+        let up = |p: &Path| p.parent().map(|q| Place::from_path_in(q, at));
+        let holder = at.documents.filter(|d| *d != at.home).and_then(up);
+        self.chain_by(|c| match c {
+            Place::Documents if holder.is_some() => holder.clone(),
+            Place::Folder(p) if !(p == Path::new("/") || mounts.contains(p)) => up(p),
+            _ => c.parent_in(mounts),
+        })
+    }
+
     /// [`Place::chain_in`] for the navigation pane, whose roots are Home, Computer, the Network
     /// and the Recycle Bin: Documents and the Desktop hang off the folder holding them, and no
     /// chain runs up to the Desktop.
