@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -195,6 +195,9 @@ pub struct Store {
     /// changed entries but never a deleted one (a deletion arrives as `"metadata": []`), so only
     /// a fresh read of the object ([`Store::reread`]) says which entries are left.
     stale: BTreeSet<u32>,
+    /// How many arrays [`Store::apply`] has taken: a one-shot dump read while it moved may be
+    /// older than the store.
+    applied: u64,
 }
 
 impl Store {
@@ -208,6 +211,7 @@ impl Store {
         let Some(items) = array.as_array() else {
             return;
         };
+        self.applied += 1;
         for item in items {
             let Some(id) = item.get("id").and_then(Value::as_u64) else {
                 continue;
@@ -253,6 +257,27 @@ impl Store {
                 self.objects.insert(id as u32, item.clone());
             }
         }
+    }
+
+    /// Takes a one-shot `pw-dump`'s arrays as the whole graph, so an object the stream never
+    /// reported comes in and one whose removal it never reported goes. False, leaving the store as
+    /// it was, when they list no object (the run failed).
+    fn resync(&mut self, arrays: &[Value]) -> bool {
+        let mut fresh = Store::new();
+        for array in arrays {
+            fresh.apply(array);
+        }
+        if fresh.objects.is_empty() {
+            return false;
+        }
+        self.objects = fresh.objects;
+        let objects = &self.objects;
+        self.heard.retain(|id, _| objects.contains_key(id));
+        let ids: Vec<u32> = self.objects.keys().copied().collect();
+        for id in ids {
+            self.note_heard(id);
+        }
+        true
     }
 
     /// PipeWire drops a removed object's metadata without `pw-dump` listing it, so an id reused
@@ -710,6 +735,8 @@ struct Pump {
     child: Mutex<Option<Child>>,
     stopped: AtomicBool,
     runs: AtomicU32,
+    /// How long into a run its store is replaced by a one-shot dump ([`Store::resync`]).
+    resync_after: Duration,
 }
 
 pub struct Watch {
@@ -754,25 +781,36 @@ pub fn snapshot_now() -> Snapshot {
 const CHILD_DEADLINE: Duration = Duration::from_secs(5);
 
 fn snapshot_of(program: &str, within: Duration) -> Snapshot {
-    let mut cmd = Command::new(program);
-    cmd.stdout(Stdio::piped()).stderr(Stdio::null());
-    let out = match subprocess::run(&mut cmd, within) {
-        Ok(ran) => ran.stdout,
-        Err(subprocess::Error::Spawn(_)) => return Snapshot::default(),
-        Err(e) => {
-            warn!("{program}: {e}");
-            return Snapshot::default();
-        }
-    };
     let mut store = Store::new();
-    for array in serde_json::Deserializer::from_slice(out.as_bytes())
-        .into_iter::<Value>()
-        .map_while(Result::ok)
-    {
+    for array in dump_once(program, within) {
         store.apply(&array);
     }
     store.snapshot()
 }
+
+/// The arrays one `program` run prints; none when it fails.
+fn dump_once(program: &str, within: Duration) -> Vec<Value> {
+    let mut cmd = Command::new(program);
+    cmd.stdout(Stdio::piped()).stderr(Stdio::null());
+    let out = match subprocess::run(&mut cmd, within) {
+        Ok(ran) => ran.stdout,
+        Err(subprocess::Error::Spawn(_)) => return Vec::new(),
+        Err(e) => {
+            warn!("{program}: {e}");
+            return Vec::new();
+        }
+    };
+    serde_json::Deserializer::from_slice(out.as_bytes())
+        .into_iter::<Value>()
+        .map_while(Result::ok)
+        .collect()
+}
+
+/// How long into a `pw-dump -m` run the graph is read again in full: a stream that missed a node
+/// at start-up would otherwise not show it until the node next changes.
+const RESYNC_AFTER: Duration = Duration::from_secs(3);
+/// How many one-shot reads a resync tries while the stream keeps changing the store under them.
+const RESYNC_TRIES: usize = 3;
 
 /// Run `pw-dump -m` on a thread, applying every array it prints and sending a fresh [`Snapshot`] down
 /// the channel, then waking the event loop.
@@ -781,13 +819,22 @@ fn snapshot_of(program: &str, within: Duration) -> Snapshot {
 /// minute while runs die without output, reset once one delivers. A missing `pw-dump` ends the thread
 /// after one empty snapshot (PipeWire is optional). The thread also ends when the receiver is dropped or
 /// [`Watch::stop`] runs (which dropping the [`Watch`] does); a `pw-dump` orphaned by thread death gets SIGKILL.
+/// A run that prints nothing (PipeWire down) sends an empty snapshot; [`RESYNC_AFTER`] into each run
+/// the store is replaced by a one-shot `pw-dump`.
 pub fn watch(waker: impl Fn() + Send + 'static) -> Watch {
-    watch_program("pw-dump", waker)
+    watch_program("pw-dump", RESYNC_AFTER, waker)
 }
 
-fn watch_program(program: &'static str, waker: impl Fn() + Send + 'static) -> Watch {
+fn watch_program(
+    program: &'static str,
+    resync_after: Duration,
+    waker: impl Fn() + Send + 'static,
+) -> Watch {
     let (tx, rx) = mpsc::channel();
-    let pump_state = Arc::new(Pump::default());
+    let pump_state = Arc::new(Pump {
+        resync_after,
+        ..Pump::default()
+    });
     let shared = pump_state.clone();
     follow::follow("reprise-pw-dump", tx, waker, move |feed| {
         match shared.stopped.load(Ordering::SeqCst) {
@@ -844,39 +891,76 @@ fn pump(program: &str, feed: &mut Feed<Snapshot>, shared: &Pump) -> Run {
         let _ = c.kill();
     }
 
-    let mut store = Store::new();
+    let store = Mutex::new(Store::new());
+    let feed = Mutex::new(feed);
     let mut run = Run::Ended { delivered: false };
-    for array in
-        serde_json::Deserializer::from_reader(std::io::BufReader::new(stdout)).into_iter::<Value>()
-    {
-        match array {
-            Ok(array) => {
-                store.apply(&array);
-                for id in store.take_stale() {
-                    if let Some(fresh) = read_object(program, id) {
-                        store.reread(&fresh);
+    let resynced = AtomicBool::new(false);
+    let (ended, ending) = mpsc::channel::<()>();
+    std::thread::scope(|scope| {
+        let (store, feed, resynced) = (&store, &feed, &resynced);
+        scope.spawn(move || {
+            if ending.recv_timeout(shared.resync_after) != Err(RecvTimeoutError::Timeout) {
+                return;
+            }
+            for _ in 0..RESYNC_TRIES {
+                let before = store.lock().unwrap().applied;
+                let arrays = dump_once(program, CHILD_DEADLINE);
+                if matches!(ending.try_recv(), Err(TryRecvError::Disconnected)) {
+                    return;
+                }
+                let mut store = store.lock().unwrap();
+                // The stream applied a change while the one-shot ran, which the dump may predate.
+                if store.applied != before {
+                    continue;
+                }
+                if store.resync(&arrays) {
+                    resynced.store(true, Ordering::SeqCst);
+                    feed.lock().unwrap().send(store.snapshot());
+                }
+                return;
+            }
+        });
+        for array in serde_json::Deserializer::from_reader(std::io::BufReader::new(stdout))
+            .into_iter::<Value>()
+        {
+            match array {
+                Ok(array) => {
+                    let mut store = store.lock().unwrap();
+                    store.apply(&array);
+                    for id in store.take_stale() {
+                        if let Some(fresh) = read_object(program, id) {
+                            store.reread(&fresh);
+                        }
+                    }
+                    run = Run::Ended { delivered: true };
+                    // Most changes touch objects the snapshot never shows; the feed wakes the
+                    // window only when what it shows moved.
+                    if !feed.lock().unwrap().send(store.snapshot()) {
+                        run = Run::Closed;
+                        break;
                     }
                 }
-                run = Run::Ended { delivered: true };
-                // Most changes touch objects the snapshot never shows; the feed wakes the window
-                // only when what it shows moved.
-                if !feed.send(store.snapshot()) {
-                    run = Run::Closed;
+                Err(err) => {
+                    warn!("{program} output did not parse: {err}");
                     break;
                 }
             }
-            Err(err) => {
-                warn!("{program} output did not parse: {err}");
-                break;
-            }
         }
-    }
+        drop(ended);
+    });
+    let feed = feed.into_inner().unwrap();
 
     if let Some(mut child) = shared.child.lock().unwrap().take() {
         let _ = child.kill();
         let _ = child.wait();
     }
-    run
+    match run {
+        Run::Ended { delivered: false } if resynced.into_inner() => Run::Ended { delivered: true },
+        Run::Ended { delivered: false } if !shared.stopped.load(Ordering::SeqCst) => {
+            feed.unavailable()
+        }
+        run => run,
+    }
 }
 
 /// Object `id` as a one-shot `program ID` dumps it; `None` when the run fails.
@@ -1198,6 +1282,94 @@ mod tests {
             pump("true", &mut feed, &shared),
             Run::Ended { delivered: false }
         );
+        let (tx, rx) = mpsc::channel();
+        let mut feed = Feed::new(tx, || {});
+        assert_eq!(
+            pump("true", &mut feed, &shared),
+            Run::Ended { delivered: false }
+        );
+        assert_eq!(
+            rx.try_iter().collect::<Vec<_>>(),
+            [Snapshot::default()],
+            "a run that prints nothing (PipeWire down) says there are no devices"
+        );
+    }
+
+    /// A sink the stream never reported shows once the run reads the whole graph again.
+    #[test]
+    fn a_run_reads_the_graph_again_after_it_starts() {
+        let full = json(DUMP);
+        let partial: Vec<&Value> = (full.as_array().unwrap().iter())
+            .filter(|o| o["info"]["props"]["media.class"] != "Audio/Sink")
+            .collect();
+        let partial_path =
+            std::env::temp_dir().join(format!("repriseaudio-partial-{}.json", std::process::id()));
+        std::fs::write(&partial_path, serde_json::to_string(&partial).unwrap()).unwrap();
+        let full_path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pw-dump.json");
+        let script = script(
+            "resync",
+            &format!(
+                r#"if [ "$1" = -m ]; then cat {}; exec sleep 30; fi; cat {full_path}"#,
+                partial_path.display()
+            ),
+        );
+        let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
+        let w = watch_program(path, Duration::from_millis(300), || {});
+        let streamed = w.rx.recv_timeout(Duration::from_secs(5));
+        let resynced = w.rx.recv_timeout(Duration::from_secs(5));
+        let _ = std::fs::remove_file(&script);
+        let _ = std::fs::remove_file(&partial_path);
+        assert!(
+            streamed.expect("the stream's dump").sinks.is_empty(),
+            "the stream lacks the sinks"
+        );
+        let sinks = loaded().snapshot().sinks;
+        assert!(!sinks.is_empty());
+        assert_eq!(resynced.expect("the full read").sinks, sinks);
+    }
+
+    /// A change the stream applies while a one-shot read runs makes that read stale: it is read
+    /// again rather than put over the change.
+    #[test]
+    fn a_resync_whose_read_a_stream_change_overtook_reads_again() {
+        let renamed = |v: &mut Value| {
+            let sink = (v.as_array_mut().unwrap().iter_mut())
+                .find(|o| o["id"] == 51)
+                .unwrap();
+            sink["info"]["props"]["node.description"] = "Renamed Output".into();
+        };
+        let mut fresh = json(DUMP);
+        renamed(&mut fresh);
+        let tmp = |name: &str| {
+            std::env::temp_dir().join(format!("repriseaudio-{name}-{}", std::process::id()))
+        };
+        let (fresh_path, mark) = (tmp("renamed.json"), tmp("renamed.mark"));
+        std::fs::write(&fresh_path, fresh.to_string()).unwrap();
+        let _ = std::fs::remove_file(&mark);
+        let dump = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pw-dump.json");
+        let change = r#"[{"id":51,"type":"PipeWire:Interface:Node","info":{"change-mask":["props"],"props":{"node.description":"Renamed Output"}}}]"#;
+        let (fresh_path_s, mark_s) = (fresh_path.display(), mark.display());
+        let script = script(
+            "overtaken",
+            &format!(
+                "if [ \"$1\" = -m ]; then cat {dump}; sleep 0.4; echo '{change}'; touch {mark_s}; exec sleep 30; fi\n\
+                 if [ -e {mark_s} ]; then cat {fresh_path_s}; else sleep 0.6; cat {dump}; fi"
+            ),
+        );
+        let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
+        let w = watch_program(path, Duration::from_millis(100), || {});
+        let mut labels = Vec::new();
+        while let Ok(snap) = w.rx.recv_timeout(Duration::from_secs(2)) {
+            labels.push(snap.sinks.first().map(|d| d.label.clone()));
+        }
+        let _ = std::fs::remove_file(&script);
+        let _ = std::fs::remove_file(&fresh_path);
+        let _ = std::fs::remove_file(&mark);
+        assert_eq!(
+            labels.last(),
+            Some(&Some("Renamed Output".to_string())),
+            "the stream's rename stands, of {labels:?}"
+        );
     }
 
     /// `stop` ends a child that would otherwise run on: the pump reaps it and starts no other.
@@ -1205,7 +1377,7 @@ mod tests {
     fn stop_kills_the_running_child() {
         let script = script("dump", "exec sleep 30");
         let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
-        let w = watch_program(path, || {});
+        let w = watch_program(path, RESYNC_AFTER, || {});
         let started = std::time::Instant::now();
         while w.pump.child.lock().unwrap().is_none() {
             assert!(
@@ -1352,7 +1524,7 @@ mod tests {
             ),
         );
         let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
-        let w = watch_program(path, || {});
+        let w = watch_program(path, RESYNC_AFTER, || {});
         let mut seen = Vec::new();
         while let Ok(snap) = w.rx.recv_timeout(Duration::from_secs(2)) {
             seen.push((snap.configured_sink.clone(), snap.configured_source.clone()));
@@ -1380,7 +1552,7 @@ mod tests {
     fn dropping_the_watch_kills_the_child() {
         let script = script("dropped", "exec sleep 30");
         let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
-        let w = watch_program(path, || {});
+        let w = watch_program(path, RESYNC_AFTER, || {});
         let started = std::time::Instant::now();
         let pid = loop {
             if let Some(c) = w.pump.child.lock().unwrap().as_ref() {
