@@ -1084,48 +1084,42 @@ pub fn default_app(mime: &str, apps: &[AppEntry]) -> Option<usize> {
     Defaults::read().default_app(mime, apps)
 }
 
-/// What a type's default program is looked up in: the mime-apps lists and the type tree. A host
-/// reads them off its loop, as the user's lie under home, and looks up on it.
+/// What a type's default program is looked up in: the mime-apps lists, and at lookup the type
+/// tree ([`MimeTree::shared`]). A host reads the lists off its loop, as the user's lie under home,
+/// and looks up on it.
 #[derive(Clone, Debug, Default)]
 pub struct Defaults {
     lists: Vec<String>,
-    tree: MimeTree,
 }
 
 impl Defaults {
-    /// The lists and tree; a list that cannot be read counts as none.
+    /// The lists; a list that cannot be read counts as none.
     pub fn read() -> Defaults {
         let lists = (mimeapps_paths().iter())
             .filter_map(|p| std::fs::read_to_string(p).ok())
             .collect();
-        Defaults {
-            lists,
-            tree: MimeTree::load(),
-        }
+        Defaults { lists }
     }
 
     /// [`Defaults::read`], or None when a list lies on a broken mount, for a host to keep its last
     /// read in place of one missing the user's choices.
     pub fn try_read() -> Option<Defaults> {
         let lists = lists_unless_broken(&mimeapps_paths(), |p| std::fs::read_to_string(p))?;
-        Some(Defaults {
-            lists,
-            tree: MimeTree::load(),
-        })
+        Some(Defaults { lists })
     }
 
     /// [`default_app`] in these lists and tree.
     pub fn default_app(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
-        default_in_lists(&self.lists, &self.tree, mime, apps)
+        default_in_lists(&self.lists, self.tree(), mime, apps)
     }
 
     /// [`chosen_default`] in these lists and tree.
     pub fn chosen_default(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
-        chosen_in_lists(&self.lists, &self.tree, mime, apps)
+        chosen_in_lists(&self.lists, self.tree(), mime, apps)
     }
 
-    pub fn tree(&self) -> &MimeTree {
-        &self.tree
+    pub fn tree(&self) -> &'static MimeTree {
+        MimeTree::shared()
     }
 }
 
@@ -1245,7 +1239,7 @@ pub fn own_default_app(mime: &str, apps: &[AppEntry]) -> Option<usize> {
         .iter()
         .filter_map(|p| std::fs::read_to_string(p).ok())
         .collect();
-    own_default_in_lists(&lists, &MimeTree::load(), mime, apps)
+    own_default_in_lists(&lists, MimeTree::shared(), mime, apps)
 }
 
 /// [`own_default_app`] over `lists`, as [`default_in_lists`] is to [`default_app`].
@@ -1269,7 +1263,7 @@ pub fn chosen_default(mime: &str, apps: &[AppEntry]) -> Option<usize> {
         .iter()
         .filter_map(|p| std::fs::read_to_string(p).ok())
         .collect();
-    chosen_in_lists(&lists, &MimeTree::load(), mime, apps)
+    chosen_in_lists(&lists, MimeTree::shared(), mime, apps)
 }
 
 /// [`chosen_default`] over `lists`, as [`default_in_lists`] is to [`default_app`].
