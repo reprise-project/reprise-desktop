@@ -390,8 +390,11 @@ impl Sheet {
         self.sheet.set_open(i);
     }
 
-    /// The window shown again on `tab`: its history and search start afresh.
+    /// The window shown again on `tab`: its pages are built afresh, so the focus starts where a
+    /// fresh window's does, and its history, search and address start over.
     pub fn show_again(&mut self, tab: usize) {
+        self.sheet.blur();
+        self.rebuild();
         self.open_tab(tab);
         self.sheet.forget_history();
         self.sheet.set_search("");
@@ -1499,6 +1502,38 @@ mod tests {
         assert!(s.sheet.list_mut().unwrap().filter().is_none());
         assert_eq!(s.sheet.tabs.open, TAB_METER);
         assert_eq!(s.sheet.history_step(-1), propsheet::Event::None);
+    }
+
+    #[test]
+    fn a_window_shown_again_starts_on_its_first_control() {
+        let profiles = Profiles {
+            available: vec!["balanced".into(), "performance".into()],
+            active: "balanced".into(),
+            ..Profiles::default()
+        };
+        let fresh = || Sheet::new(&Settings::default(), &laptop(), &profiles, None);
+        let mut s = fresh();
+        let first = s.sheet.open().focus();
+        assert_eq!(first.map(|i| s.sheet.open().items[i].id), Some("profile"));
+        assert!(s.sheet.focus_control(propsheet::CANCEL));
+        s.show_again(TAB_SCHEMES);
+        assert_eq!(s.sheet.open().focus(), first);
+        assert!(!s.sheet.tabs.focused);
+
+        let mut s = fresh();
+        s.restyle(true);
+        s.sheet
+            .set_row(true, &reprisekit::theme::Theme::default().controls());
+        let first = s.sheet.open().focus();
+        s.sheet.focus_search();
+        s.show_again(TAB_SCHEMES);
+        assert_eq!(s.sheet.row_focus(), None, "the search lets go");
+        assert_eq!(s.sheet.open().focus(), first);
+        s.sheet.row.crumbs.start_edit();
+        assert!(s.sheet.editing_address());
+        s.show_again(TAB_SCHEMES);
+        assert_eq!(s.sheet.row_focus(), None, "the address ends its edit");
+        assert_eq!(s.sheet.open().focus(), first);
     }
 
     #[test]
