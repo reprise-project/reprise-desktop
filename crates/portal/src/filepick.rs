@@ -85,7 +85,6 @@ struct Pick {
     forms: Theme,
     msg: Option<(MsgBox, Option<PathBuf>)>,
     out: Arc<Mutex<Output>>,
-    mime_tree: Arc<MimeTree>,
     /// The app opens the dialog when it likes, and it takes the keyboard: typing meant for
     /// another window must not name or save a file.
     arm: Arm,
@@ -94,10 +93,9 @@ struct Pick {
 impl Pick {
     fn keep_owned(&self) -> impl Fn(&reprisefs::listing::Item) -> bool + Clone + Send + 'static {
         let f = self.input.filters.get(self.dlg.filter()).cloned();
-        let tree = self.mime_tree.clone();
+        let tree = MimeTree::shared();
         move |i: &reprisefs::listing::Item| {
-            f.as_ref()
-                .is_none_or(|f| crate::filters::keeps(f, i, &tree))
+            f.as_ref().is_none_or(|f| crate::filters::keeps(f, i, tree))
         }
     }
 
@@ -437,7 +435,6 @@ pub fn run_dialog() {
         forms: dialog::start_forms(),
         msg: None,
         out: out.clone(),
-        mime_tree: Arc::new(MimeTree::load()),
         arm: Arm::default(),
     }))
     .unwrap_or_else(|e| e.exit());
@@ -508,7 +505,6 @@ mod tests {
             forms,
             msg: None,
             out: Arc::new(Mutex::new(Output::default())),
-            mime_tree: Arc::new(MimeTree::load()),
             arm: Arm::default(),
         };
         let mut ctx = crate::dialog::test_ctx(100);
@@ -552,7 +548,6 @@ mod tests {
             forms,
             msg: None,
             out: Arc::new(Mutex::new(Output::default())),
-            mime_tree: Arc::new(MimeTree::load()),
             arm: Arm::default(),
         };
         let paste = Event::Key(KeyInput {
