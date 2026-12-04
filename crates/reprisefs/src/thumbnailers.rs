@@ -2,12 +2,14 @@
 //! a [`Jail`], its process group killed past [`DEADLINE`].
 
 use crate::flock::Locked;
+use reprisexdg::under_home;
+use reprisexdg::worker::{WAIT, Worker};
 use std::ffi::OsString;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Thumbnailers running at once, counted across every Reprise process.
@@ -76,13 +78,13 @@ impl Thumbnailer {
     }
 
     /// The program runs: its `TryExec`, else its first argument, is an executable file (by
-    /// absolute path or on `PATH`).
-    fn runnable(&self) -> bool {
+    /// absolute path or on `path`).
+    fn runnable(&self, path: Option<&std::ffi::OsStr>) -> bool {
         let program = self
             .try_exec
             .clone()
             .or_else(|| crate::apps::exec_argv(&self.exec).into_iter().next());
-        program.is_some_and(|p| executable(&p))
+        program.is_some_and(|p| resolve(&p, path).is_some())
     }
 
     /// The command line for a thumbnail of `input` fitted inside `size` px, written to `output`:
@@ -97,10 +99,6 @@ impl Thumbnailer {
             _ => Vec::new(),
         })
     }
-}
-
-fn executable(program: &str) -> bool {
-    resolve(program, std::env::var_os("PATH").as_deref()).is_some()
 }
 
 /// The executable file `program` names: itself when absolute, else the first on `path`.
@@ -130,6 +128,11 @@ impl Thumbnailers {
     /// Every `*.thumbnailer` in `dirs`, in name order within a folder; a name already seen in an
     /// earlier folder is skipped, and so is one whose program is not installed.
     pub fn load(dirs: &[PathBuf]) -> Thumbnailers {
+        Thumbnailers::load_on(dirs, std::env::var_os("PATH").as_deref())
+    }
+
+    /// [`Thumbnailers::load`] with programs looked up on `bins`.
+    fn load_on(dirs: &[PathBuf], bins: Option<&std::ffi::OsStr>) -> Thumbnailers {
         let mut seen = std::collections::HashSet::new();
         let mut list = Vec::new();
         for dir in dirs {
@@ -152,7 +155,7 @@ impl Thumbnailers {
                 let parsed = crate::apps::read_desktop_file(&path)
                     .ok()
                     .and_then(|text| Thumbnailer::parse(&text, id));
-                list.extend(parsed.filter(Thumbnailer::runnable));
+                list.extend(parsed.filter(|t| t.runnable(bins)));
             }
         }
         Thumbnailers { list }
@@ -186,28 +189,60 @@ struct Installed {
     list: Arc<Thumbnailers>,
 }
 
-/// The thumbnailers in [`dirs`], read again when a folder appears, goes or changes.
+/// The thumbnailers in [`dirs`], read again when a folder appears, goes or changes. The folders
+/// are read on a worker for [`WAIT`], since the user's can sit on a network mount that stopped
+/// answering; past it the last list stands, or before any [`system`].
 pub fn installed() -> Arc<Thumbnailers> {
     static INSTALLED: Mutex<Option<Installed>> = Mutex::new(None);
+    static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("thumbnailers"));
     let mut held = reprisebus::mutex::lock(&INSTALLED);
     if let Some(i) = held.as_ref().filter(|i| i.checked.elapsed() < RESTAT) {
         return i.list.clone();
     }
-    let dirs = dirs();
-    let stamps: Vec<_> = (dirs.iter())
-        .map(|d| std::fs::metadata(d).and_then(|m| m.modified()).ok())
-        .collect();
-    match held.as_mut() {
-        Some(i) if i.stamps == stamps => i.checked = Instant::now(),
-        _ => {
+    let last = held.as_ref().map(|i| (i.stamps.clone(), i.list.clone()));
+    let read = READS.ask(WAIT, move || {
+        let dirs = dirs();
+        let stamps: Vec<_> = (dirs.iter())
+            .map(|d| std::fs::metadata(d).and_then(|m| m.modified()).ok())
+            .collect();
+        let list = match last {
+            Some((was, list)) if was == stamps => list,
+            _ => Arc::new(Thumbnailers::load(&dirs)),
+        };
+        (stamps, list)
+    });
+    match (read, held.as_mut()) {
+        (Some((stamps, list)), _) => {
             *held = Some(Installed {
                 stamps,
                 checked: Instant::now(),
-                list: Arc::new(Thumbnailers::load(&dirs)),
+                list: list.clone(),
             });
+            list
         }
+        (None, Some(i)) => {
+            i.checked = Instant::now();
+            i.list.clone()
+        }
+        (None, None) => system(),
     }
-    held.as_ref().map(|i| i.list.clone()).unwrap_or_default()
+}
+
+/// The thumbnailers in the [`dirs`] outside home, whose programs are on the `PATH` folders
+/// outside home: what [`installed`] has while home does not answer.
+fn system() -> Arc<Thumbnailers> {
+    static SYSTEM: OnceLock<Arc<Thumbnailers>> = OnceLock::new();
+    SYSTEM
+        .get_or_init(|| {
+            log::warn!("thumbnailers: home does not answer; its thumbnailers are left out");
+            let dirs: Vec<PathBuf> = dirs().into_iter().filter(|d| !under_home(d)).collect();
+            let path = std::env::var_os("PATH").map(|p| {
+                let outside = std::env::split_paths(&p).filter(|d| !under_home(d));
+                std::env::join_paths(outside).unwrap_or_default()
+            });
+            Arc::new(Thumbnailers::load_on(&dirs, path.as_deref()))
+        })
+        .clone()
 }
 
 #[derive(Debug, PartialEq, Eq)]
