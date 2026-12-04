@@ -3,6 +3,7 @@
 //! folder lists the notes in the order they were made.
 
 use reprisekit::controls::stickynote::Colour;
+use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -48,6 +49,19 @@ pub fn load(dir: &Path) -> Vec<Saved> {
         .collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
+}
+
+/// The id of every note text in `dir`, readable or not.
+pub fn ids(dir: &Path) -> HashSet<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return HashSet::new();
+    };
+    (entries.flatten())
+        .filter_map(|e| {
+            let path = e.path();
+            (path.extension()? == "txt").then_some(path.file_stem()?.to_str()?.to_string())
+        })
+        .collect()
 }
 
 /// Writes `note`'s two files, each replaced whole.
