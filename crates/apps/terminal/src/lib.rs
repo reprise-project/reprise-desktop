@@ -197,6 +197,9 @@ struct Terminal {
     state_path: PathBuf,
     /// The state file did not answer at start, so quit leaves it as it is.
     state_unread: bool,
+    /// Quit came while `home` still held a write: the windows are hidden and the program ends
+    /// on the wake that finds it written.
+    closing: bool,
     /// The client size of the window as the user last sized it.
     window: Option<(i32, i32)>,
     /// When the bell last rang ([`tab::rings`]).
@@ -390,23 +393,33 @@ impl Terminal {
             unread: None,
             state_path,
             state_unread: kept.is_none(),
+            closing: false,
             last_bell: None,
             primary: None,
         }
     }
 
-    /// Leave the program, keeping the window's size for the next run.
-    fn quit(&self) -> Reply {
-        if self.window.is_some() && !self.state_unread {
+    /// Leave the program, keeping the window's size for the next run. While `home` holds a
+    /// write the windows are hidden, and the program ends on the wake that finds it written.
+    fn quit(&mut self) -> Reply {
+        if self.window.is_some() && !self.state_unread && !self.closing {
             let state = State {
                 window: self.window,
             };
             self.home.save_state(&self.state_path, state);
         }
-        Reply {
-            quit: true,
-            ..Default::default()
+        if self.home.idle() {
+            return Reply {
+                quit: true,
+                ..Default::default()
+            };
         }
+        if !std::mem::replace(&mut self.closing, true) {
+            log::warn!("home does not answer; Terminal ends once its files are written");
+            // Hangs up on the programs, as the exit would.
+            self.w.tabs.list.clear();
+        }
+        Reply::redraw_all()
     }
 
     /// The opacity of the grid's background: see-through only where the frame is glass.
@@ -1194,7 +1207,7 @@ impl App for Terminal {
     }
 
     fn children(&self) -> Vec<Child> {
-        let Some((text, forms)) = &self.forms else {
+        let Some((text, forms)) = self.forms.as_ref().filter(|_| !self.closing) else {
             return Vec::new();
         };
         let u = &forms.text;
@@ -1264,6 +1277,12 @@ impl App for Terminal {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        if self.closing {
+            return match ev {
+                Event::Wake => self.quit(),
+                _ => Reply::none(),
+            };
+        }
         let reloaded = match ev {
             Event::Focus(true) => self.reload(),
             Event::Wake => (self.home.take_late()).is_some_and(|read| self.reloaded(read)),

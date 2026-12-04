@@ -157,6 +157,9 @@ struct Paint {
     home: Option<reprisexdg::worker::Worker>,
     /// The loop's waker for `home`'s jobs, once the loop runs.
     home_wake: Arc<std::sync::OnceLock<Waker>>,
+    /// Quit came while `home` still held a write: the windows are hidden and Paint ends on the
+    /// wake that finds it written.
+    closing: bool,
     /// Where `emergency` leaves an unsaved picture and the next start finds it; `None` keeps none.
     rescue_dir: Option<PathBuf>,
     /// The recovery file the picture came from, deleted once it is saved or let go.
@@ -247,6 +250,7 @@ impl Paint {
             custom_set: false,
             home: None,
             home_wake: Arc::default(),
+            closing: false,
             rescue_dir: None,
             recent: Recent::at(DESKTOP, None),
             unsaved: Arc::default(),
@@ -370,6 +374,9 @@ impl App for Paint {
 
     fn children(&self) -> Vec<Child> {
         let mut kids = Vec::new();
+        if self.closing {
+            return kids;
+        }
         if self.fonts.is_some() {
             kids.push(Child {
                 id: FONTS,
@@ -423,6 +430,12 @@ impl App for Paint {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.dialog_text = ctx.text.clone();
         self.prime(ctx);
+        if self.closing {
+            return match (win, ev) {
+                (MAIN, Event::Wake) => self.quit(),
+                _ => Reply::none(),
+            };
+        }
         // A save into a zip or a JPEG XL save writes the picture as it was, and an effect being
         // kept changes it: no window edits or saves meanwhile.
         let busy = self.zip_save.running() || self.encoding.is_some() || self.fx.applying;
@@ -531,6 +544,10 @@ impl App for Paint {
 }
 
 impl Extended for Paint {
+    fn hidden(&self) -> bool {
+        self.closing
+    }
+
     fn follow_scale(&mut self, win: WinId, scale: i32, _ctx: &mut Ctx) {
         if win == MAIN {
             let before = self.d();

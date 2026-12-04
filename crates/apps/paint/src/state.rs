@@ -3,6 +3,7 @@
 //! and writes it on [`Paint::home`].
 
 use crate::Paint;
+use repriseapp::Reply;
 use reprisekit::controls::colordlg::{self, CUSTOM};
 use reprisekit::theme::Color;
 use reprisexdg::worker::{WAIT, Worker};
@@ -126,6 +127,20 @@ impl Paint {
         self.home()
             .run(WAIT, move || save_custom_colors(&path, &colors));
     }
+
+    /// Quits once [`Paint::home`] wrote what is still out; until then the windows are hidden.
+    pub(crate) fn quit(&mut self) -> Reply {
+        if self.home.as_ref().is_none_or(Worker::idle) {
+            return Reply {
+                quit: true,
+                ..Reply::none()
+            };
+        }
+        if !std::mem::replace(&mut self.closing, true) {
+            log::warn!("home does not answer; Paint ends once its files are written");
+        }
+        Reply::redraw_all()
+    }
 }
 
 #[cfg(test)]
@@ -205,5 +220,31 @@ pub(crate) mod tests {
         }
         set.take_custom();
         assert_eq!(set.custom[0], WHITE, "the dialog's colours stay");
+    }
+
+    #[test]
+    fn a_close_while_a_colour_write_waits_on_home_hides_paint_and_quits_once_it_is_written() {
+        use repriseapp::{App, Event, Extended, MAIN};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("paint.toml");
+        let red = Color::rgb(0xFF, 0, 0);
+        let mut ctx = crate::tests::test_ctx();
+        let mut p = Paint::new(None);
+        p.load_custom(path.clone());
+        let go = stop_home(&mut p);
+        p.custom[0] = red;
+        p.save_custom();
+        p.about = true;
+        let reply = p.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert!(!reply.quit, "the colours are still out");
+        assert!(p.hidden(), "the window is hidden");
+        assert!(p.children().is_empty(), "the About box is hidden");
+        go.send(()).unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !p.event(MAIN, Event::Wake, &mut ctx).quit {
+            assert!(std::time::Instant::now() < until, "it never quit");
+            std::thread::yield_now();
+        }
+        assert_eq!(custom_colors(&path)[0], red);
     }
 }
