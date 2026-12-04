@@ -1,7 +1,7 @@
 use super::fileio::write_in_place;
 use super::mounts::mount_under;
 use super::put::{
-    FAIL_KEEP_ASIDE, FAIL_PUT_BACK, FAIL_SWAP_BACK, NO_EXCHANGE, NO_LINK, PLAIN_RENAME,
+    FAIL_KEEP_ASIDE, FAIL_LOOK, FAIL_PUT_BACK, FAIL_SWAP_BACK, NO_EXCHANGE, NO_LINK, PLAIN_RENAME,
     PlainRename, Swap, preflight_merge, refuse_read_only_folders, refuse_stuck_original,
     replace_file,
 };
@@ -1591,6 +1591,16 @@ enum Put {
     Far,
 }
 
+/// How the drive answers in a row of
+/// [`every_way_through_a_put_back_is_told_and_leaves_each_file_a_name`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Seam {
+    /// The rename of the replaced file back to its name fails.
+    RenameBackFails,
+    /// The look at `dest` once it is no longer the file placed fails with `EIO`.
+    LookFails,
+}
+
 /// Each way through a put back, by its report and every name left. The replaced file goes only
 /// when another client's save holds its name; any other file goes only when another client removed
 /// or saved over the one name that held it. A file left under a part name, which the next copy
@@ -1599,9 +1609,10 @@ enum Put {
 fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
     use Other::*;
     use Put::*;
+    use Seam::*;
     type Row = (
         Put,
-        bool,
+        &'static [Seam],
         &'static [(&'static str, Other)],
         &'static str,
         &'static [(&'static str, &'static str)],
@@ -1612,12 +1623,12 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
         ("b/x (2).txt", "old"),
         ("b/x.txt", "theirs"),
     ];
-    // The put, whether the rename back fails, what another client does at which step, the report,
-    // and every name left.
+    // The put, how the drive answers, what another client does at which step, the report, and
+    // every name left.
     let mut rows: Vec<Row> = vec![
         (
             Move,
-            false,
+            &[],
             &[("link back", TakesSource)],
             "displaced to x (2).txt",
             &[
@@ -1630,28 +1641,28 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
         // another file. No file is lost.
         (
             Move,
-            false,
+            &[],
             &[("link back", Removes)],
             "replaced",
             &[("b/x.txt", "old")],
         ),
         (
             Move,
-            false,
+            &[],
             &[("link back", Saves)],
             "replaced",
             &[("b/x.txt", "theirs")],
         ),
         (
             Move,
-            false,
+            &[],
             &[("link back", Removes), ("take back", Saves)],
             "displaced to x (2).txt",
             &[("b/x (2).txt", "old"), ("b/x.txt", "theirs")],
         ),
         (
             Copy,
-            true,
+            &[RenameBackFails],
             &[],
             "displaced to x (2).txt",
             &[
@@ -1662,7 +1673,7 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
         ),
         (
             Move,
-            true,
+            &[RenameBackFails],
             &[],
             "displaced to x (2).txt",
             &[
@@ -1673,45 +1684,73 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
         ),
         (
             Far,
-            true,
+            &[RenameBackFails],
             &[],
             "displaced to x (2).txt",
             &[("b/x (2).txt", "old"), ("b/x.txt", "new")],
         ),
+        (
+            Move,
+            &[RenameBackFails, LookFails],
+            &[("put back", Saves)],
+            "displaced to x (2).txt",
+            BESIDE,
+        ),
+        (
+            Copy,
+            &[RenameBackFails, LookFails],
+            &[("put back", Saves)],
+            "stopped",
+            BESIDE,
+        ),
+        (
+            Far,
+            &[RenameBackFails, LookFails],
+            &[("put back", Saves)],
+            "stopped",
+            BESIDE,
+        ),
     ];
     for put in [Copy, Move, Far] {
         rows.extend::<[Row; 6]>([
-            (put, false, &[], "stopped", BACK),
+            (put, &[], &[], "stopped", BACK),
             // The window `put_back` names: a save while the original is renamed back is replaced.
-            (put, false, &[("put back", Saves)], "stopped", BACK),
-            (put, false, &[("put back", Removes)], "stopped", BACK),
-            (put, true, &[("put back", Removes)], "stopped", BACK),
+            (put, &[], &[("put back", Saves)], "stopped", BACK),
+            (put, &[], &[("put back", Removes)], "stopped", BACK),
             (
                 put,
-                true,
+                &[RenameBackFails],
+                &[("put back", Removes)],
+                "stopped",
+                BACK,
+            ),
+            (
+                put,
+                &[RenameBackFails],
                 &[("put back", Saves)],
                 "stopped",
                 &[("a/x.txt", "new"), ("b/x.txt", "theirs")],
             ),
             (
                 put,
-                true,
+                &[RenameBackFails],
                 &[("put back", Removes), ("take back", Saves)],
                 "stopped",
                 BESIDE,
             ),
         ]);
     }
-    for (put, fail, steps, report, names) in rows {
+    for (put, drive, steps, report, names) in rows {
         let t = tempfile::tempdir().unwrap();
         let other = other_client(t.path(), steps);
         let seams = move || {
-            FAIL_PUT_BACK.set(fail);
+            FAIL_PUT_BACK.set(drive.contains(&RenameBackFails));
+            FAIL_LOOK.set(drive.contains(&LookFails));
             crate::trash::CROSS_MOUNTS.set(matches!(put, Far));
         };
         let moving = !matches!(put, Copy);
         let r = plain_replace_left(t.path(), moving, true, true, seams, || {});
-        let case = format!("{put:?}, rename back fails {fail}, {steps:?}");
+        let case = format!("{put:?}, {drive:?}, {steps:?}");
         other
             .join()
             .unwrap_or_else(|_| panic!("{case}: a step was not reached"));
