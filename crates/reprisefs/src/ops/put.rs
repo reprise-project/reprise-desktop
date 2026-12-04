@@ -1035,57 +1035,52 @@ pub(crate) fn land_part(
 
 /// A fingerprint of the entry at `root` and everything under it (links not followed): each entry's
 /// path under `root` and [`Placed`], and each folder's entry count, which sees an add a folder time
-/// misses within one time step (a second on sshfs, two on FAT). Hashed in name order, so it holds
-/// one listing per level. `gadget` is [`Placed::gadget_at`] of `root`. None when a look fails or
-/// the tree runs past [`MAX_DEPTH`], which keeps the tree.
-fn landed_print(root: &Path, gadget: bool) -> Option<u64> {
-    use std::hash::Hasher;
-    let mut h = std::hash::DefaultHasher::new();
-    // Each folder on the way down, by its path under `root`, with its names still to visit.
-    let mut todo: Vec<(PathBuf, Vec<OsString>)> = Vec::new();
-    print_entry(root, PathBuf::new(), gadget, &mut h, &mut todo)?;
-    while let Some((dir, names)) = todo.last_mut() {
-        match names.pop() {
-            Some(name) => {
-                let rel = dir.join(name);
-                print_entry(root, rel, gadget, &mut h, &mut todo)?;
-            }
-            None => drop(todo.pop()),
+/// misses within one time step (a second on sshfs, two on FAT). Each part is hashed alone and the
+/// hashes summed, so listing order does not count and a listing is read as it streams: a folder's
+/// files are not held, only the paths of its subfolders until they are visited. `gadget` is
+/// [`Placed::gadget_at`] of `root`. None when a look fails or the tree runs past [`MAX_DEPTH`],
+/// which keeps the tree.
+pub(super) fn landed_print(root: &Path, gadget: bool) -> Option<u64> {
+    let meta = std::fs::symlink_metadata(root).ok()?;
+    crate::progress::step();
+    let mut print = print_part(&(
+        0u8,
+        std::ffi::OsStr::new(""),
+        Placed::of_meta(&meta, gadget),
+    ));
+    // The folders still to list, by their paths under `root`.
+    let mut todo = match meta.is_dir() {
+        true => vec![PathBuf::new()],
+        false => Vec::new(),
+    };
+    while let Some(rel) = todo.pop() {
+        if rel.components().count() >= MAX_DEPTH {
+            return None;
         }
+        let mut count = 0usize;
+        for entry in std::fs::read_dir(under_root(root, &rel)).ok()? {
+            let entry = entry.ok()?;
+            // A `DirEntry`'s metadata is an `lstat`.
+            let meta = entry.metadata().ok()?;
+            crate::progress::step();
+            let at = rel.join(entry.file_name());
+            // `Path`'s own hash skips its separators.
+            let part = (0u8, at.as_os_str(), Placed::of_meta(&meta, gadget));
+            print = print.wrapping_add(print_part(&part));
+            count += 1;
+            if meta.is_dir() {
+                todo.push(at);
+            }
+        }
+        print = print.wrapping_add(print_part(&(1u8, rel.as_os_str(), count)));
     }
-    Some(h.finish())
+    Some(print)
 }
 
-/// Hashes the entry at `rel` under `root` into `h` from one `lstat`; a folder's names go on `todo`.
-fn print_entry(
-    root: &Path,
-    rel: PathBuf,
-    gadget: bool,
-    h: &mut std::hash::DefaultHasher,
-    todo: &mut Vec<(PathBuf, Vec<OsString>)>,
-) -> Option<()> {
-    use std::hash::Hash;
-    let at = under_root(root, &rel);
-    let meta = std::fs::symlink_metadata(&at).ok()?;
-    crate::progress::step();
-    // `Path`'s own hash skips its separators.
-    rel.as_os_str().hash(h);
-    Placed::of_meta(&meta, gadget).hash(h);
-    if !meta.is_dir() {
-        return Some(());
-    }
-    if rel.components().count() >= MAX_DEPTH {
-        return None;
-    }
-    let mut names = (std::fs::read_dir(&at).ok()?)
-        .map(|e| e.map(|e| e.file_name()))
-        .collect::<io::Result<Vec<_>>>()
-        .ok()?;
-    names.len().hash(h);
-    // Popped from the end, so visited in name order.
-    names.sort_unstable_by(|a, b| b.cmp(a));
-    todo.push((rel, names));
-    Some(())
+/// One part of [`landed_print`], hashed alone.
+fn print_part(part: &impl std::hash::Hash) -> u64 {
+    use std::hash::{BuildHasher, BuildHasherDefault};
+    BuildHasherDefault::<std::hash::DefaultHasher>::default().hash_one(part)
 }
 
 /// `root` joined with `rel`, `root` itself for an empty `rel` (`join` would add a slash, which
