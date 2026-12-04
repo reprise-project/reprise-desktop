@@ -1,9 +1,8 @@
-//! The window over a [`Paged`] file: opening it, turning pages, Find, Go To and Save As, and the
+//! The window over a [`Paged`] file: showing it, turning pages, Find, Go To and Save As, and the
 //! box a long walk shows with its Cancel.
 
 use super::walk::{Found, Outcome, Task, Walk};
 use super::{Change, PAGE_BYTES, Page, Paged};
-use crate::document::{Encoding, MAX_OPEN_BYTES};
 use crate::{Ask, Notepad, Stamp, ok_box};
 use repriseapp::Reply;
 use reprisekit::controls::multiedit::{self, FindOpts, MultiEdit, MultiKey, Pos, View};
@@ -67,21 +66,6 @@ pub(crate) fn page_recovered(file: &Path) -> Opened {
 }
 
 impl Notepad {
-    /// Opens `path`, a file over the open limit, read-only a page at a time. A file whose size
-    /// says it is within the limit, though it read past it, has no pages to show.
-    pub(crate) fn open_paged(&mut self, path: &Path, read_as: Option<Encoding>) {
-        let opened = Paged::open(path, read_as, PAGE_BYTES).and_then(|p| match p.len() {
-            0..=MAX_OPEN_BYTES => Err(io::ErrorKind::FileTooLarge.into()),
-            _ => Ok(p),
-        });
-        match opened {
-            Ok(p) => {
-                self.show_paged(p, Some(path));
-            }
-            Err(e) => self.open_failed(path, &e),
-        }
-    }
-
     /// Opens recovery file `file`, too large to read whole, read-only a page at a time as an
     /// Untitled document it owns, from its first page as [`page_recovered`] read it: its Save As
     /// copies the text out and then lets the file go. A failure leaves the file for the next
@@ -89,7 +73,7 @@ impl Notepad {
     pub(crate) fn open_paged_recovered(&mut self, file: PathBuf, name: &str, opened: Opened) {
         match opened {
             Ok((p, first)) => {
-                if self.show_paged_from(p, first, None) {
+                if self.show_paged_from(p, first, None, None) {
                     self.rescued = Some(file);
                 }
             }
@@ -101,35 +85,32 @@ impl Notepad {
         }
     }
 
-    /// [`Notepad::open_paged`] with pages of `page_bytes`, a multiple of 4, and no size check.
+    /// Opens `path` read-only a page at a time on the loop, with pages of `page_bytes`, a
+    /// multiple of 4, and no size check.
     #[cfg(test)]
     pub(crate) fn open_paged_with(
         &mut self,
         path: &Path,
-        read_as: Option<Encoding>,
+        read_as: Option<crate::document::Encoding>,
         page_bytes: u64,
     ) {
         match Paged::open(path, read_as, page_bytes) {
-            Ok(p) => {
-                self.show_paged(p, Some(path));
+            Ok(mut p) => {
+                let first = p.read(0);
+                self.show_paged_from(p, first, Some(path), Stamp::of(path));
             }
             Err(e) => self.open_failed(path, &e),
         }
     }
 
-    /// Shows the first page of `paged`, the file `path` (`None` for Untitled). Whether it did; a
-    /// failed read says why.
-    fn show_paged(&mut self, mut paged: Paged, path: Option<&Path>) -> bool {
-        let first = paged.read(0);
-        self.show_paged_from(paged, first, path)
-    }
-
-    /// [`Notepad::show_paged`] with its first page read as `first`.
-    fn show_paged_from(
+    /// Shows `paged`, the file `path` (`None` for Untitled) with `stamp`, from its first page
+    /// read as `first`. Whether it did; a failed read says why.
+    pub(crate) fn show_paged_from(
         &mut self,
         paged: Paged,
         first: io::Result<Page>,
         path: Option<&Path>,
+        stamp: Option<Stamp>,
     ) -> bool {
         let page = match first {
             Ok(page) => page,
@@ -142,7 +123,7 @@ impl Notepad {
             self.recent.record(p);
         }
         self.format = paged.format();
-        self.stamp = path.and_then(Stamp::of);
+        self.stamp = stamp;
         self.adopt_origin(None);
         self.path = path.map(Path::to_path_buf);
         self.open = None;

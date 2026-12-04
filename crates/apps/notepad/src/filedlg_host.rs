@@ -2,6 +2,7 @@
 //! and what Accept and Cancel do to the document. The dialog itself is `reprisekit::controls::filedlg`; nothing here draws.
 
 use super::*;
+use crate::opening::Missing;
 use reprisekit::controls::combo::{self, Combo};
 use reprisekit::controls::filedlg;
 
@@ -138,16 +139,20 @@ impl Notepad {
         self.confirm_then(PendingAction::Pick(path, read_as))
     }
 
-    pub(crate) fn open_picked(&mut self, path: &Path, read_as: Option<Encoding>) -> Reply {
-        match read_text_as(path, read_as) {
-            Ok((text, format)) => self.show_document(&text, format, Some(path.to_path_buf())),
-            Err(e) => self.read_failed(path, &e, read_as),
-        }
+    pub(crate) fn open_picked(&mut self, path: PathBuf, read_as: Option<Encoding>) -> Reply {
+        self.open_file(path, read_as, Missing::Fails);
         Reply::redraw_all()
     }
 
-    /// Replace the buffer with `text`, saved as `path` (`None` is Untitled), and close the Open dialog if it is up.
-    pub(crate) fn show_document(&mut self, text: &str, format: Format, path: Option<PathBuf>) {
+    /// Replace the buffer with `text`, saved as `path` (`None` is Untitled) with `stamp`, and
+    /// close the Open dialog if it is up.
+    pub(crate) fn show_document(
+        &mut self,
+        text: &str,
+        format: Format,
+        path: Option<PathBuf>,
+        stamp: Option<Stamp>,
+    ) {
         if let Some(p) = &path {
             self.recent.record(p);
         }
@@ -155,7 +160,7 @@ impl Notepad {
         self.paged = None;
         self.format = format;
         self.view = View::default();
-        self.stamp = path.as_deref().and_then(Stamp::of);
+        self.stamp = stamp;
         self.adopt_origin(path.as_deref());
         self.path = path;
         self.open = None;

@@ -28,6 +28,8 @@ pub(crate) enum Ask {
     Error,
     /// A walk across the pages of a large file; its Cancel stops it.
     Walk,
+    /// An open whose read has not answered; its Cancel drops it.
+    Opening,
 }
 
 const GOTO_LINE: &str = "line";
@@ -282,6 +284,10 @@ impl Notepad {
             Ask::Update => self.update_answered(button),
             Ask::Walk => {
                 self.walk_cancelled();
+                Reply::redraw_all()
+            }
+            Ask::Opening => {
+                self.opening_cancelled();
                 Reply::redraw_all()
             }
             Ask::Overwrite(_) | Ask::NotFound | Ask::Error => Reply::redraw_all(),
