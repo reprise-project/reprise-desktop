@@ -397,6 +397,11 @@ pub fn entered(state: &mut State, w: Option<WindowId>) {
     }
 }
 
+/// Whether a re-arm is moving the keyboard ([`rearming`]).
+pub fn is_rearming(state: &State) -> bool {
+    state.wake.rearming
+}
+
 /// Runs `f`, a re-arm's keyboard leave and enter, as no prompt change.
 pub fn rearming(state: &mut State, f: impl FnOnce(&mut State)) {
     let was = std::mem::replace(&mut state.wake.rearming, true);

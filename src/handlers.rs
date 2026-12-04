@@ -207,6 +207,11 @@ impl SeatHandler for State {
         set_primary_focus(&self.dh, seat, client);
         self.refresh_inhibitors(focused);
         self.ime_focus_changed(focused);
+        // Smithay deactivates the input method on every keyboard enter; a re-arm's leave and enter
+        // keep the app's turn.
+        if !crate::wake::is_rearming(self) {
+            self.ime.vk.im_deactivated();
+        }
         self.follow_keyring_keyboard(focused);
         crate::wake::keyboard_moved(self);
         let window = focused.and_then(|s| self.window_for_surface(s));

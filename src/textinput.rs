@@ -134,12 +134,11 @@ pub struct VkKeymap {
     app_keys: HashMap<Keycode, AppKey>,
     /// The input method client the app's keys went to; only its virtual keyboards echo them.
     app_im: Option<ClientId>,
-    /// The last press into the grab was an app's: until another source's press goes in, or a
-    /// commit applies text `app_im` sent meanwhile, any key or text from `app_im` answers the
-    /// app's key and is the app's input.
+    /// The last press into the grab was an app's: until another source's press goes in, or the
+    /// input method is deactivated after answering, keys and text from `app_im` are the app's.
     app_turn: bool,
-    /// Text that answers the turn waits for the commit that applies it.
-    app_text: bool,
+    /// `app_im` sent a key or text during the turn.
+    app_answered: bool,
     mods: HashMap<VirtualKeyboardDevice, VkMods>,
 }
 
@@ -155,6 +154,10 @@ enum AppKey {
 impl VkKeymap {
     pub(crate) fn refused_echoes(&self) -> usize {
         self.refused.len()
+    }
+
+    pub(crate) fn app_turn(&self) -> bool {
+        self.app_turn
     }
 }
 
@@ -202,13 +205,14 @@ impl VkKeymap {
     /// ([`VkKeymap::app_turn`]).
     pub fn text_answers_app(&mut self, client: &ClientId) -> bool {
         let answers = self.app_turn && self.app_im.as_ref() == Some(client);
-        self.app_text |= answers;
+        self.app_answered |= answers;
         answers
     }
 
-    /// The input method committed: text answering the app's key ends the turn.
-    pub fn im_committed(&mut self) {
-        if std::mem::take(&mut self.app_text) {
+    /// The input method was deactivated (Smithay or Reprise's field sent `deactivate` and
+    /// `done`): a turn it answered ends.
+    pub fn im_deactivated(&mut self) {
+        if std::mem::take(&mut self.app_answered) {
             self.app_turn = false;
         }
     }
@@ -223,6 +227,10 @@ impl TextInputActivation for State {
             .seat
             .get_keyboard()
             .is_some_and(|k| k.current_focus().is_none());
+        // With no client focused, any client's text input going deactivates it.
+        if !unfocused {
+            self.ime.vk.im_deactivated();
+        }
         if unfocused && self.ime.field.active() {
             self.ime.field.forget();
         }
@@ -273,6 +281,7 @@ impl VirtualKeyboardHandler for State {
                 };
                 self.ime.vk_key = true;
                 let as_app = app.is_some() || from_im && self.ime.vk.app_turn;
+                self.ime.vk.app_answered |= from_im && self.ime.vk.app_turn;
                 if echoed {
                     let pressed = key_state == KeyState::Pressed;
                     let route = crate::keyroute::KeyRoute::Client;
@@ -919,7 +928,7 @@ impl KeyboardGrab<State> for SplitGrab {
             }
             if pressed {
                 data.ime.vk.app_turn = app;
-                data.ime.vk.app_text = false;
+                data.ime.vk.app_answered = false;
             }
             self.im
                 .input(data, handle, keycode, key_state, modifiers, serial, time);

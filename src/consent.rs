@@ -956,13 +956,13 @@ pub(crate) mod tests {
         );
     }
 
-    #[test]
-    fn an_input_methods_text_for_an_apps_key_never_reaches_a_consent_prompt() {
-        let mut h = Harness::new();
-        let (mut ime, _) = under_input_method(&mut h);
-        app_key(&mut h, true);
-        app_key(&mut h, false);
-        let mut p = consent_prompt(&mut h);
+    /// An app's key went into the input method's grab, then a consent prompt opened whose field
+    /// has the input method. The input method and the prompt's client and text input.
+    fn prompt_field_after_an_apps_key(h: &mut Harness) -> (TestClient, TestClient, usize) {
+        let (mut ime, _) = under_input_method(h);
+        app_key(h, true);
+        app_key(h, false);
+        let mut p = consent_prompt(h);
         let ti = p.text_input();
         h.roundtrip(&mut p);
         p.side.text_inputs[ti].enable();
@@ -973,18 +973,75 @@ pub(crate) mod tests {
             ime.side.ims[0].active(),
             "the prompt's field has the input method"
         );
-        let text = |h: &mut Harness, ime: &mut TestClient, p: &mut TestClient, t: &str| {
-            ime.im_commit_string(0, t);
-            h.roundtrip(ime);
-            h.roundtrip(p);
-        };
-        text(&mut h, &mut ime, &mut p, "x");
+        (ime, p, ti)
+    }
+
+    fn im_text(h: &mut Harness, ime: &mut TestClient, p: &mut TestClient, t: &str) {
+        ime.im_commit_string(0, t);
+        h.roundtrip(ime);
+        h.roundtrip(p);
+    }
+
+    #[test]
+    fn an_input_methods_text_for_an_apps_key_never_reaches_a_consent_prompt() {
+        let mut h = Harness::new();
+        let (mut ime, mut p, _) = prompt_field_after_an_apps_key(&mut h);
+        im_text(&mut h, &mut ime, &mut p, "x");
+        im_text(&mut h, &mut ime, &mut p, "y");
         assert!(
             p.side.text_commits.is_empty(),
-            "the answer to the app's key"
+            "the answer to the app's key, in two commits"
         );
-        text(&mut h, &mut ime, &mut p, "y");
-        assert_eq!(p.side.text_commits, ["y"], "text after the answer");
+        h.key(KEY_A, true);
+        h.key(KEY_A, false);
+        im_text(&mut h, &mut ime, &mut p, "z");
+        assert_eq!(p.side.text_commits, ["z"], "the answer to the person's key");
+    }
+
+    #[test]
+    fn an_apps_answered_turn_outlives_another_clients_text_input_going_while_a_consent_form_holds_the_keyboard()
+     {
+        let mut h = Harness::new();
+        let (mut ime, _) = under_input_method(&mut h);
+        app_key(&mut h, true);
+        app_key(&mut h, false);
+        open_location_prompt(&mut h);
+        ime.im_commit_string(0, "x");
+        h.roundtrip(&mut ime);
+        assert!(h.state.ime.vk.app_turn());
+        let mut other = h.connect();
+        let ti = other.text_input();
+        h.roundtrip(&mut other);
+        other.side.text_inputs[ti].destroy();
+        h.roundtrip(&mut other);
+        assert!(h.state.ime.vk.app_turn());
+    }
+
+    #[test]
+    fn an_apps_answered_turn_outlives_a_rearm_of_the_prompt_window() {
+        let mut h = Harness::new();
+        let (mut ime, mut p, _) = prompt_field_after_an_apps_key(&mut h);
+        im_text(&mut h, &mut ime, &mut p, "x");
+        h.state.rearm_consent();
+        h.roundtrip(&mut p);
+        assert!(h.state.ime.vk.app_turn());
+    }
+
+    #[test]
+    fn an_input_methods_text_after_it_answered_an_apps_key_and_was_deactivated_reaches_a_consent_prompt()
+     {
+        let mut h = Harness::new();
+        let (mut ime, mut p, ti) = prompt_field_after_an_apps_key(&mut h);
+        im_text(&mut h, &mut ime, &mut p, "x");
+        assert!(p.side.text_commits.is_empty());
+        p.side.text_inputs[ti].disable();
+        p.side.text_inputs[ti].commit();
+        p.side.text_inputs[ti].enable();
+        p.side.text_inputs[ti].commit();
+        h.roundtrip(&mut p);
+        h.roundtrip(&mut ime);
+        im_text(&mut h, &mut ime, &mut p, "y");
+        assert_eq!(p.side.text_commits, ["y"]);
     }
 
     /// The app lets go after the grab ended, and the input method's keys arrive before the
