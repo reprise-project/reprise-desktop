@@ -117,12 +117,13 @@ pub(crate) fn system_fonts(families: &[String]) -> Arc<Database> {
 fn installed_fonts(families: &[String]) -> Arc<Database> {
     static FONTS: Mutex<Option<(Arc<Database>, Stamp)>> = Mutex::new(None);
     let mut fonts = lock(&FONTS);
-    if let Some((db, stamp)) = fonts.as_ref()
-        && (!needs_scan(db, families) || stamp.current())
-    {
-        return db.clone();
-    }
-    let (mut db, stamp) = crate::fontcache::system_database();
+    let (mut db, stamp) = match fonts.as_ref() {
+        None => crate::fontcache::system_database(),
+        Some((db, stamp)) => match stamp.renewed(needs_scan(db, families)) {
+            Some(fresh) => fresh,
+            None => return db.clone(),
+        },
+    };
     if let Some(dir) = test_fonts_dir() {
         load_test_fonts(&mut db, &dir);
     }

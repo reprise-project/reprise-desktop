@@ -1,30 +1,293 @@
 //! The system font scan kept in `$XDG_CACHE_HOME/reprise/fonts`, read instead of every font
 //! file until a font directory, a fontconfig file or the environment naming them changes.
+//!
+//! Home can sit on a network mount that stopped answering, so everything read under it (the
+//! cache, the fontconfig config, the stamp's folders and the fonts in its own font folders) is
+//! read on a [`Worker`] for [`WAIT`]. Past it a program goes on with the fonts the system's own
+//! fontconfig files name and writes no cache from them; the worker finishes the scan, writes the
+//! cache and hands the program the fonts at its next lookup, so a home that is only slow costs
+//! one wait.
 
+use crate::mutex::lock;
 use fontdb::{Database, FaceInfo, Family, Language, Source, Stretch, Style, Weight};
+use reprisexdg::worker::{WAIT, Worker};
 use std::collections::HashSet;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
 
 const MAGIC: &[u8; 4] = b"RPF1";
+
+/// fontdb's font folders outside home, for a system config that names none.
+const SYSTEM_DIRS: [&str; 2] = ["/usr/share/fonts", "/usr/local/share/fonts"];
+
+static HOME_READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("fonts"));
 
 /// The system fonts as `Database::load_system_fonts` finds them, through the cache, with the
 /// stamp they were scanned at.
 pub(crate) fn system_database() -> (Database, Stamp) {
-    let path = cache_path();
-    if let Some(found) = path.as_deref().and_then(|p| load(p, &env_key())) {
-        return found;
+    system_database_at(&Home::session(), true)
+}
+
+/// Where a scan reads home: the cache at `cache`, read by `read` on `reads` within `wait`.
+struct Home<'a> {
+    cache: Option<PathBuf>,
+    reads: &'a Worker,
+    wait: Duration,
+    read: fn(Option<&Path>, String) -> HomeRead,
+}
+
+impl Home<'static> {
+    fn session() -> Home<'static> {
+        Home {
+            cache: cache_path(),
+            reads: &HOME_READS,
+            wait: WAIT,
+            read: read_home,
+        }
     }
+}
+
+/// Who builds a scan's database: the caller while it waits, else the worker.
+const WAITING: u8 = 0;
+const ANSWERED: u8 = 1;
+const GAVE_UP: u8 = 2;
+
+/// [`system_database`] read from `home`; past the wait a fallback that reads again once
+/// ([`Stamp::renewed`]) when `retry`.
+fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
+    let late: Late = Arc::default();
+    if home.reads.stuck() {
+        return without_home(late, retry);
+    }
+    let turn = Arc::new(AtomicU8::new(WAITING));
+    let (cache, env, job_turn) = (home.cache.clone(), env_key(), turn.clone());
+    let (read, landed) = (home.read, late.clone());
+    let answer = home.reads.send(move || {
+        let found = read(cache.as_deref(), env);
+        if take_turn(&job_turn, ANSWERED) {
+            return Some(found);
+        }
+        let fonts = match found {
+            HomeRead::Cached(db, stamp) => (db, stamp),
+            HomeRead::Scan(scan) => {
+                let db = build(&scan.generic, &scan.roots);
+                if let Some(cache) = cache
+                    && let Err(e) = write_cache(&cache, &encode(&scan.stamp, &db))
+                {
+                    log::warn!("font cache {}: {e}", cache.display());
+                }
+                (db, scan.stamp)
+            }
+        };
+        *lock(&landed) = Some(fonts);
+        None
+    });
+    let found = match answer.wait(home.wait) {
+        Some(found) => found,
+        None if take_turn(&turn, GAVE_UP) => return without_home(late, retry),
+        // The read came in as the wait ran out.
+        None => answer.recv().flatten(),
+    };
+    let scan = match found {
+        None => return without_home(late, retry),
+        Some(HomeRead::Cached(db, stamp)) => return (db, stamp),
+        Some(HomeRead::Scan(scan)) => scan,
+    };
+    let db = build(&scan.generic, &scan.roots);
+    if let Some(path) = home.cache.clone() {
+        let bytes = encode(&scan.stamp, &db);
+        drop(home.reads.send(move || {
+            if let Err(e) = write_cache(&path, &bytes) {
+                log::warn!("font cache {}: {e}", path.display());
+            }
+        }));
+    }
+    (db, scan.stamp)
+}
+
+/// Whether `turn` was still [`WAITING`], setting it to `to`.
+fn take_turn(turn: &AtomicU8, to: u8) -> bool {
+    turn.compare_exchange(WAITING, to, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
+}
+
+/// What [`read_home`] found under home.
+enum HomeRead {
+    Cached(Database, Stamp),
+    Scan(Scan),
+}
+
+/// A scan's plan, as `Database::load_system_fonts` reads fontconfig, with the folders under home
+/// already read.
+struct Scan {
+    generic: Vec<(String, String)>,
+    roots: Vec<Root>,
+    stamp: Stamp,
+}
+
+/// A font folder, in the config's order.
+enum Root {
+    System(PathBuf),
+    /// A folder under home, with the faces read from it.
+    Home(Vec<FaceInfo>),
+}
+
+/// The cache at `cache` when its stamp holds under `env`, else the plan of a scan.
+fn read_home(cache: Option<&Path>, env: String) -> HomeRead {
+    if let Some((db, stamp)) = cache.and_then(|p| load(p, &env)) {
+        return HomeRead::Cached(db, stamp);
+    }
+    let config = fontconfig();
+    let watched = watched(&config);
     // Stamped before the scan: a font installed meanwhile makes the next start scan again.
-    let stamp = Stamp::new(env_key(), &watched(&fontconfig()));
+    let stamp = Stamp::new(env, &watched);
+    let mut seen = HashSet::new();
+    let roots = (watched.roots.into_iter())
+        .filter(|r| seen.insert(std::fs::canonicalize(r).unwrap_or_else(|_| r.clone())))
+        .map(|root| match under_home(&root) {
+            false => Root::System(root),
+            true => {
+                let mut db = Database::new();
+                db.load_fonts_dir(&root);
+                Root::Home(db.faces().cloned().collect())
+            }
+        })
+        .collect();
+    HomeRead::Scan(Scan {
+        generic: generic(&config.aliases),
+        roots,
+        stamp,
+    })
+}
+
+/// Each generic family `aliases` names, lowercase, with the family it prefers.
+fn generic(aliases: &[fontconfig_parser::Alias]) -> Vec<(String, String)> {
+    (aliases.iter())
+        .filter_map(|a| {
+            let name = (a.prefer.first())
+                .or_else(|| a.accept.first())
+                .or_else(|| a.default.first())?;
+            Some((a.alias.to_lowercase(), name.clone()))
+        })
+        .collect()
+}
+
+/// The database of `roots`, a face read twice kept once, with `generic`'s families set as
+/// `load_system_fonts` sets them (the last alias of a family wins).
+fn build(generic: &[(String, String)], roots: &[Root]) -> Database {
     let mut db = Database::new();
-    db.load_system_fonts();
-    if let Some(path) = path
-        && let Err(e) = store(&path, &stamp, &db)
-    {
-        log::warn!("font cache {}: {e}", path.display());
+    for (family, name) in generic {
+        match family.as_str() {
+            "serif" => db.set_serif_family(name),
+            "sans-serif" | "sans serif" => db.set_sans_serif_family(name),
+            "monospace" => db.set_monospace_family(name),
+            "cursive" => db.set_cursive_family(name),
+            "fantasy" => db.set_fantasy_family(name),
+            _ => {}
+        }
     }
-    (db, stamp)
+    let mut seen = HashSet::new();
+    for root in roots {
+        let read;
+        let faces = match root {
+            Root::System(dir) => {
+                let mut one = Database::new();
+                one.load_fonts_dir(dir);
+                read = one.faces().cloned().collect::<Vec<_>>();
+                &read
+            }
+            Root::Home(faces) => faces,
+        };
+        for face in faces {
+            let file = match &face.source {
+                Source::File(p) | Source::SharedFile(p, _) => Some(p.clone()),
+                Source::Binary(_) => None,
+            };
+            if seen.insert((file, face.index)) {
+                db.push_face_info(face.clone());
+            }
+        }
+    }
+    db
+}
+
+/// Whether `path` lies under `$HOME` or an XDG home folder.
+fn under_home(path: &Path) -> bool {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    (home.into_iter())
+        .chain(reprisexdg::data_home())
+        .chain(reprisexdg::config_home())
+        .chain(reprisexdg::cache_home())
+        .any(|h| h.is_absolute() && path.starts_with(h))
+}
+
+/// The fonts the fontconfig files outside home name, for a home that does not answer, with a
+/// fallback stamp whose home read lands its fonts in `late`.
+fn without_home(late: Late, retry: bool) -> (Database, Stamp) {
+    log::warn!("font cache: home does not answer; its fonts are left out");
+    let (generic, dirs) = system_fontconfig();
+    let roots: Vec<Root> = match dirs.is_empty() {
+        true => SYSTEM_DIRS.map(|d| Root::System(d.into())).into(),
+        false => dirs.into_iter().map(Root::System).collect(),
+    };
+    (build(&generic, &roots), Stamp::fallback(late, retry))
+}
+
+/// The generic families and font folders of `$FONTCONFIG_FILE` or `/etc/fonts/fonts.conf`,
+/// passing over every file, include and folder under home.
+fn system_fontconfig() -> (Vec<(String, String)>, Vec<PathBuf>) {
+    let file = (std::env::var_os("FONTCONFIG_FILE").map(PathBuf::from))
+        .filter(|f| !under_home(f))
+        .unwrap_or_else(|| "/etc/fonts/fonts.conf".into());
+    let (mut aliases, mut dirs) = (Vec::new(), Vec::new());
+    merge_system(&file, &mut aliases, &mut dirs, &mut HashSet::new());
+    (generic(&aliases), dirs)
+}
+
+fn merge_system(
+    file: &Path,
+    aliases: &mut Vec<fontconfig_parser::Alias>,
+    dirs: &mut Vec<PathBuf>,
+    seen: &mut HashSet<PathBuf>,
+) {
+    use fontconfig_parser::ConfigPart;
+    if under_home(file) || !seen.insert(file.to_path_buf()) {
+        return;
+    }
+    if file.is_dir() {
+        let Ok(entries) = std::fs::read_dir(file) else {
+            return;
+        };
+        // fontconfig reads a folder's files in name order.
+        let mut files: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        files.sort();
+        for f in files.iter().filter(|f| f.is_file()) {
+            merge_system(f, aliases, dirs, seen);
+        }
+        return;
+    }
+    let Some(parts) = (std::fs::read_to_string(file).ok())
+        .and_then(|text| fontconfig_parser::parse_config_parts(&text).ok())
+    else {
+        return;
+    };
+    for part in parts {
+        match part {
+            ConfigPart::Alias(a) => aliases.push(a),
+            ConfigPart::Dir(d) => {
+                let dir = d.calculate_path(file);
+                if !under_home(&dir) {
+                    dirs.push(dir);
+                }
+            }
+            ConfigPart::ResetDirs => dirs.clear(),
+            ConfigPart::Include(i) => merge_system(&i.calculate_path(file), aliases, dirs, seen),
+            _ => {}
+        }
+    }
 }
 
 fn cache_path() -> Option<PathBuf> {
@@ -69,9 +332,7 @@ fn watched(config: &fontconfig_parser::FontConfig) -> Watched {
         })
         .collect();
     if roots.is_empty() {
-        roots = ["/usr/share/fonts", "/usr/local/share/fonts"]
-            .map(PathBuf::from)
-            .into();
+        roots = SYSTEM_DIRS.map(PathBuf::from).into();
         roots.extend(
             home.iter()
                 .flat_map(|h| [h.join(".fonts"), h.join(".local/share/fonts")]),
@@ -109,10 +370,37 @@ fn mtime(path: &Path) -> Mtime {
 }
 
 /// The modification times a scan was made at; a missing path is stamped as missing.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Stamp {
     env: String,
     paths: Vec<(PathBuf, Mtime)>,
+    /// Made by [`without_home`].
+    fallback: Option<Fallback>,
+}
+
+/// Where a home read that ran past its wait leaves the fonts it found.
+type Late = Arc<Mutex<Option<(Database, Stamp)>>>;
+
+/// The home read a fallback gave up on.
+#[derive(Clone)]
+struct Fallback {
+    late: Late,
+    /// Whether a read that ended without fonts is tried once more.
+    retry: bool,
+}
+
+impl PartialEq for Fallback {
+    fn eq(&self, other: &Fallback) -> bool {
+        Arc::ptr_eq(&self.late, &other.late) && self.retry == other.retry
+    }
+}
+
+impl std::fmt::Debug for Fallback {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (f.debug_struct("Fallback"))
+            .field("retry", &self.retry)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Stamp {
@@ -130,17 +418,45 @@ impl Stamp {
                 paths.push((p.clone(), mtime(p)));
             }
         }
-        Stamp { env, paths }
+        Stamp {
+            env,
+            paths,
+            fallback: None,
+        }
+    }
+
+    fn fallback(late: Late, retry: bool) -> Stamp {
+        Stamp {
+            env: String::new(),
+            paths: Vec::new(),
+            fallback: Some(Fallback { late, retry }),
+        }
     }
 
     fn holds(&self, env: &str) -> bool {
         self.env == env && self.paths.iter().all(|(p, t)| mtime(p) == *t)
     }
 
-    /// Whether a scan now would find what this one did: no font directory, fontconfig file or
-    /// environment naming them changed.
-    pub(crate) fn current(&self) -> bool {
-        self.holds(&env_key())
+    /// The fonts to take in place of those read at this stamp, None to keep them. Fonts that
+    /// `missing` the family asked for are scanned again when a font folder, fontconfig file or the
+    /// environment naming them changed. Fonts read without home's take what their home read
+    /// found once it ends, or read again once when it found nothing.
+    pub(crate) fn renewed(&self, missing: bool) -> Option<(Database, Stamp)> {
+        self.renewed_at(missing, &Home::session())
+    }
+
+    fn renewed_at(&self, missing: bool, home: &Home) -> Option<(Database, Stamp)> {
+        let Some(fallback) = &self.fallback else {
+            let (stamp, env) = (self.clone(), env_key());
+            let current = || (home.reads.ask(home.wait, move || stamp.holds(&env))).unwrap_or(true);
+            return (missing && !current()).then(|| system_database_at(home, true));
+        };
+        // The read leaves its fonts in `late` before it ends.
+        if home.reads.stuck() {
+            return None;
+        }
+        let late = lock(&fallback.late).take();
+        late.or_else(|| fallback.retry.then(|| system_database_at(home, false)))
     }
 }
 
@@ -195,6 +511,7 @@ fn load(path: &Path, env: &str) -> Option<(Database, Stamp)> {
     let stamp = Stamp {
         env: env_was,
         paths,
+        fallback: None,
     };
     if !stamp.holds(env) {
         return None;
@@ -254,7 +571,13 @@ fn stretch(n: u16) -> Option<Stretch> {
 }
 
 /// Writes `db`'s file faces under `stamp`; family languages are not kept.
+#[cfg(test)]
 fn store(path: &Path, stamp: &Stamp, db: &Database) -> std::io::Result<()> {
+    write_cache(path, &encode(stamp, db))
+}
+
+/// [`store`]'s bytes.
+fn encode(stamp: &Stamp, db: &Database) -> Vec<u8> {
     let mut w = Vec::with_capacity(128 << 10);
     w.extend_from_slice(MAGIC);
     put_str(&mut w, &stamp.env);
@@ -298,10 +621,14 @@ fn store(path: &Path, stamp: &Stamp, db: &Database) -> std::io::Result<()> {
         w.extend_from_slice(&f.stretch.to_number().to_le_bytes());
         w.push(f.monospaced.into());
     }
+    w
+}
+
+fn write_cache(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
     let tmp = dir.join(format!(".fonts-{}", std::process::id()));
-    std::fs::write(&tmp, &w)?;
+    std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
@@ -345,6 +672,9 @@ impl Reader<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
+
+    const LONG: Duration = Duration::from_secs(30);
 
     fn scratch(name: &str) -> PathBuf {
         let dir =
@@ -425,6 +755,203 @@ mod tests {
             reprisexdg::config_home().is_some_and(|p| p.starts_with(&session)),
             "fontconfig reads its config under the test session's folder"
         );
+    }
+
+    /// Home read from `cache` on `reads`, waited on for `wait`.
+    fn home(cache: Option<PathBuf>, reads: &Worker, wait: Duration) -> Home<'_> {
+        Home {
+            cache,
+            reads,
+            wait,
+            read: read_home,
+        }
+    }
+
+    #[test]
+    fn a_cache_that_does_not_answer_is_passed_over_and_not_written() {
+        let dir = scratch("dead");
+        let fifo = dir.join("fonts.cache");
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        // SAFETY: `c` is a NUL-terminated path that outlives the call.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let reads = std::sync::Arc::new(Worker::new("test"));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (path, r) = (fifo.clone(), reads.clone());
+        std::thread::spawn(move || {
+            let short = home(Some(path), &r, Duration::from_millis(50));
+            let (_, stamp) = system_database_at(&short, true);
+            tx.send(stamp).unwrap();
+        });
+        let stamp = rx.recv_timeout(Duration::from_secs(30));
+        let still_fifo = std::fs::symlink_metadata(&fifo).map(|m| m.file_type().is_fifo());
+        let long = home(Some(fifo.clone()), &reads, LONG);
+        let stuck_kept = stamp
+            .as_ref()
+            .ok()
+            .map(|s| s.renewed_at(false, &long).is_none());
+        // An open for writing lets the read blocked on the FIFO end.
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&fifo);
+        let stamp = stamp.expect("the scan went on without the cache");
+        assert!(still_fifo.unwrap(), "no cache is written back");
+        assert_eq!(
+            stuck_kept,
+            Some(true),
+            "a check while home is stuck keeps the fonts"
+        );
+        assert!(stamp.fallback.is_some());
+        until_answered(&reads);
+        let landed = stamp.renewed_at(false, &long).map(|(_, s)| s);
+        assert!(
+            landed.is_some_and(|s| s.fallback.is_none()),
+            "once the read ends, the fonts it found are taken"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn until_answered(reads: &Worker) {
+        let until = std::time::Instant::now() + LONG;
+        while reads.stuck() {
+            assert!(std::time::Instant::now() < until, "the read never ended");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A job on `reads` that holds it until the sender is used or dropped.
+    fn hold(reads: &Worker) -> std::sync::mpsc::Sender<()> {
+        let (go, gate) = std::sync::mpsc::channel::<()>();
+        drop(reads.send(move || gate.recv().is_ok()));
+        go
+    }
+
+    /// A home read that outlasts the wait still lands: the worker finishes the scan and writes the
+    /// cache, so only the first start goes without home's fonts.
+    #[test]
+    fn a_scan_past_the_wait_is_finished_and_cached_by_the_worker() {
+        let dir = scratch("slow");
+        let cache = dir.join("cache/fonts");
+        let reads = Worker::new("test");
+        let go = hold(&reads);
+        let short = home(Some(cache.clone()), &reads, Duration::from_millis(50));
+        let (_, stamp) = system_database_at(&short, true);
+        assert!(stamp.fallback.is_some(), "the wait ran out");
+        drop(go);
+        until_answered(&reads);
+        let stored = load(&cache, &env_key()).map(|(_, s)| s);
+        assert!(stored.is_some(), "the worker wrote the scan");
+        let (_, again) = system_database_at(&home(Some(cache.clone()), &reads, LONG), true);
+        assert_eq!(Some(again), stored, "the next start reads the cache");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A read that ran past its wait hands over what it found: the next lookup reads nothing, so a
+    /// home slow at every read costs one wait.
+    #[test]
+    fn two_slow_home_reads_in_a_row_cost_one_wait() {
+        let dir = scratch("slow-twice");
+        let reads = Worker::new("test");
+        let short = home(
+            Some(dir.join("cache/fonts")),
+            &reads,
+            Duration::from_millis(50),
+        );
+        let go = hold(&reads);
+        let (_, stamp) = system_database_at(&short, true);
+        assert!(stamp.fallback.is_some(), "the first read ran past the wait");
+        drop(go);
+        until_answered(&reads);
+        let go = hold(&reads);
+        let started = std::time::Instant::now();
+        let renewed = stamp.renewed_at(false, &short);
+        let waited = started.elapsed();
+        drop(go);
+        let (_, landed) = renewed.expect("the late read's fonts are taken");
+        assert!(landed.fallback.is_none(), "they are home's fonts");
+        assert!(waited < short.wait, "no second read was waited on");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    static FAILED_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    fn failing_read(_: Option<&Path>, _: String) -> HomeRead {
+        FAILED_READS.fetch_add(1, Ordering::AcqRel);
+        panic!("the home read fails");
+    }
+
+    /// A home read that ends with nothing, as one that panics or never starts, is tried once
+    /// more; after that the fallback stays, and later lookups read nothing.
+    #[test]
+    fn a_failing_home_read_is_tried_once_more_and_no_more() {
+        let reads = Worker::new("test");
+        let failing = Home {
+            cache: None,
+            reads: &reads,
+            wait: LONG,
+            read: failing_read,
+        };
+        let (_, first) = system_database_at(&failing, true);
+        assert!(first.fallback.is_some());
+        let (_, second) = (first.renewed_at(false, &failing)).expect("read once more");
+        assert!(second.fallback.is_some());
+        assert!(second.renewed_at(false, &failing).is_none());
+        assert!(second.renewed_at(false, &failing).is_none());
+        assert_eq!(FAILED_READS.load(Ordering::Acquire), 2, "two reads in all");
+    }
+
+    /// Fonts read without home's are read again once home answers, even when every family a
+    /// renderer asks for is there: the compositor that fell back at login gets home's fonts.
+    #[test]
+    fn fonts_read_without_home_are_read_again_once_home_answers() {
+        let reads = Worker::new("test");
+        let stamp = Stamp::fallback(Late::default(), true);
+        let renewed = stamp.renewed_at(false, &home(None, &reads, LONG));
+        let (_, read) = renewed.expect("read again with no family missing");
+        assert!(read.fallback.is_none());
+    }
+
+    #[test]
+    fn the_fallback_keeps_the_system_configs_families_and_folders() {
+        let dir = scratch("system-conf");
+        let conf = dir.join("fonts.conf");
+        let text = format!(
+            "<fontconfig><dir>{}</dir><alias><family>sans-serif</family>\
+             <prefer><family>Test Sans</family></prefer></alias></fontconfig>",
+            dir.join("fonts").display()
+        );
+        std::fs::write(&conf, text).unwrap();
+        let (mut aliases, mut dirs) = (Vec::new(), Vec::new());
+        merge_system(&conf, &mut aliases, &mut dirs, &mut HashSet::new());
+        assert_eq!(dirs, [dir.join("fonts")]);
+        assert_eq!(
+            generic(&aliases),
+            [("sans-serif".to_string(), "Test Sans".to_string())]
+        );
+        let home = reprisexdg::config_home().expect("a test config home");
+        let mut aliases = Vec::new();
+        merge_system(
+            &home.join("fontconfig/fonts.conf"),
+            &mut aliases,
+            &mut dirs,
+            &mut HashSet::new(),
+        );
+        assert!(aliases.is_empty(), "a config under home is passed over");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_face_in_two_folders_is_kept_once_in_the_folders_order() {
+        let a = face("/srv/a.ttf", 0, &["Alpha"], Style::Normal, 400);
+        let b = face("/srv/b.ttf", 0, &["Beta"], Style::Normal, 400);
+        let roots = [
+            Root::Home(vec![b.clone()]),
+            Root::Home(vec![a.clone(), b.clone()]),
+        ];
+        let db = build(&[("monospace".into(), "Beta".into())], &roots);
+        let names: Vec<&str> = db.faces().map(|f| f.families[0].0.as_str()).collect();
+        assert_eq!(names, ["Beta", "Alpha"]);
+        assert_eq!(db.family_name(&Family::Monospace), "Beta");
     }
 
     #[test]

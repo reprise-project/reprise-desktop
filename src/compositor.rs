@@ -1717,4 +1717,37 @@ mod tests {
             "a cursor surface not in use shows nowhere"
         );
     }
+
+    /// The session starts with the user's font folder on a mount that stopped answering: the
+    /// font scan leaves that folder out and writes no cache.
+    #[test]
+    fn a_session_starts_with_its_font_folder_on_a_stopped_mount() {
+        if !crate::harness::in_child_with_mounts(
+            "compositor::tests::a_session_starts_with_its_font_folder_on_a_stopped_mount",
+        ) {
+            return;
+        }
+        let fonts = reprisexdg::data_home().expect("a data home").join("fonts");
+        std::fs::create_dir_all(&fonts).expect("mkdir");
+        // Read directly, or through the system config's include of the user's.
+        let conf = reprisexdg::config_home()
+            .expect("a config home")
+            .join("fontconfig");
+        std::fs::create_dir_all(&conf).expect("mkdir");
+        let text = format!("<fontconfig><dir>{}</dir></fontconfig>\n", fonts.display());
+        std::fs::write(conf.join("fonts.conf"), text).expect("write");
+        let stopped = crate::harness::StoppedMount::over(&fonts);
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        assert!(
+            !reprisekit::text::families().is_empty(),
+            "the system's fonts"
+        );
+        let cache = reprisexdg::cache_home().expect("a cache home");
+        assert!(
+            !cache.join("reprise/fonts").exists(),
+            "no font cache is written"
+        );
+        drop(stopped);
+    }
 }
