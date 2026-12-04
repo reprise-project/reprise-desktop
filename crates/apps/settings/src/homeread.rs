@@ -197,14 +197,22 @@ impl SettingsApp {
             self.themes_read(&themes);
             changed = true;
         }
-        if let Some(read) = take(&self.late.layouts)
-            && self.layouts_read(read)
-        {
-            self.layouts_landed();
-            if std::mem::take(&mut self.display.login_due) {
-                self.login_use_displays();
+        if let Some(read) = take(&self.late.layouts) {
+            // A waiting Use My Display Settings outlasts reads asked before it; the read it waits
+            // on, or a later one, runs it, unless the sheet's own Save or Forget made it stale.
+            let login_due = (self.display.login_due).filter(|&due| read.0 >= due);
+            if login_due.is_some() {
+                self.display.login_due = None;
             }
-            changed = true;
+            if self.layouts_read(read) {
+                self.layouts_landed();
+                if login_due.is_some() {
+                    self.login_use_displays();
+                }
+                changed = true;
+            } else if login_due.is_some() {
+                log::info!("Use My Display Settings is dropped: the saved layouts changed");
+            }
         }
         if let Some(now) = take(&self.late.slide) {
             changed |= self.slide_read(now);
