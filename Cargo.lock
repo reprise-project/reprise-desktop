@@ -5438,6 +5438,7 @@ dependencies = [
  "reprisefs",
  "reprisekit",
  "repriselogin",
+ "reprisexdg",
  "serde",
  "toml",
  "zbus 6.5.0",
@@ -5636,6 +5637,7 @@ dependencies = [
  "reprisefs",
  "reprisekit",
  "reprisetray",
+ "reprisexdg",
  "serde_json",
  "zbus 6.5.0",
 ]

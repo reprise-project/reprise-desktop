@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use reprisebus::tray::WindowIcon;
@@ -10,6 +10,7 @@ use reprisekit::controls::openwith::PROGRAM_ICON;
 use reprisekit::icon::IconSource;
 use reprisekit::icontheme::{IconCache, IconTheme};
 use reprisekit::raster::Canvas;
+use reprisexdg::worker::{WAIT, Worker};
 
 use crate::pipewire::App;
 
@@ -52,6 +53,10 @@ pub struct Resolver {
     landed: (Sender<Landed>, Receiver<Landed>),
     waker: Option<repriseapp::Waker>,
     scan: Option<Scan>,
+    /// Scans the desktop entries, which may lie on a home that stopped answering.
+    entries: Worker,
+    /// A scan that missed its [`WAIT`], once it lands.
+    late_entries: Arc<Mutex<Option<Vec<AppEntry>>>>,
     apps_dirs: Vec<PathBuf>,
     icon_roots: Vec<PathBuf>,
     /// The small icons' size, logical px.
@@ -90,6 +95,8 @@ impl Resolver {
             landed: mpsc::channel(),
             waker: None,
             scan: None,
+            entries: Worker::new("sound-entries"),
+            late_entries: Arc::default(),
             apps_dirs,
             icon_roots,
             small: reprisekit::icon::ICON_SIZE,
@@ -101,13 +108,44 @@ impl Resolver {
         self.waker = Some(waker);
     }
 
-    /// Takes the window icons the compositor answered with; true when one may change an icon.
+    /// Takes the window icons the compositor answered with and a scan of the desktop entries
+    /// that landed late; true when one may change an icon.
     pub fn take_landed(&mut self) -> bool {
         let mut changed = false;
         while let Ok((key, icon)) = self.landed.1.try_recv() {
             changed |= self.land(key, icon);
         }
+        let late = self
+            .late_entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let (Some(entries), Some(scan)) = (late, &mut self.scan) {
+            scan.entries = entries;
+            changed = true;
+        }
         changed
+    }
+
+    /// The desktop entries, scanned on [`Resolver::entries`]; past [`WAIT`] `before`, and the
+    /// scan lands for [`Resolver::take_landed`] on a wake.
+    fn scan_entries(&mut self, before: Vec<AppEntry>) -> Vec<AppEntry> {
+        let dirs = self.apps_dirs.clone();
+        let (slot, waker) = (self.late_entries.clone(), self.waker.clone());
+        let late = move |entries| {
+            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(entries);
+            if let Some(w) = waker {
+                w.wake();
+            }
+        };
+        let scan = move || apps::scan(&dirs);
+        match self.entries.ask_or_leave("scan", WAIT, scan, late) {
+            Some(entries) => entries,
+            None => {
+                log::warn!("sound: the desktop entries do not answer; programs show without them");
+                before
+            }
+        }
     }
 
     fn land(&mut self, key: String, icon: Option<WindowIcon>) -> bool {
@@ -190,8 +228,9 @@ impl Resolver {
         if unknown && old {
             let mut icons = IconCache::new(IconTheme::load(&theme, &self.icon_roots));
             icons.set_scale(scale);
+            let before = self.scan.take().map(|s| s.entries).unwrap_or_default();
             self.scan = Some(Scan {
-                entries: apps::scan(&self.apps_dirs),
+                entries: self.scan_entries(before),
                 icons,
                 at: Instant::now(),
             });
@@ -740,5 +779,41 @@ mod tests {
             2,
             "the window asked for again"
         );
+    }
+
+    #[test]
+    fn a_scan_of_the_entries_past_its_wait_lands_on_a_wake() {
+        let d = dirs("late-scan");
+        let icons = d.0.join("icons/hicolor/scalable/apps");
+        std::fs::create_dir_all(&icons).unwrap();
+        std::fs::write(
+            icons.join("red-note.svg"),
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>"#,
+        )
+        .unwrap();
+        std::fs::write(
+            d.0.join("applications/late-app.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Late\nExec=late-app\nIcon=red-note\n",
+        )
+        .unwrap();
+        let like = IconCache::new(IconTheme::load("hicolor", &[]));
+        let mut r = resolver(&d, Arc::new(|_: &[u32], _: &str| None));
+        let (go, gate) = mpsc::channel::<()>();
+        let held = r.entries.send(move || {
+            let _ = gate.recv();
+        });
+        assert_eq!(held.wait(Duration::ZERO), None);
+        let list = [app(&["late-app"], None)];
+        let start = Instant::now();
+        assert_eq!(centre(&r.icons(&list, &like, 16)["k"].small), None);
+        assert!(start.elapsed() < WAIT * 2, "the loop waited on the scan");
+
+        go.send(()).unwrap();
+        let until = Instant::now() + Duration::from_secs(30);
+        while !r.take_landed() {
+            assert!(Instant::now() < until, "the scan never landed");
+            std::thread::yield_now();
+        }
+        assert_eq!(centre(&r.icons(&list, &like, 16)["k"].small), Some(RED));
     }
 }
