@@ -1,17 +1,50 @@
 //! Named pointer images from the `[cursor]` xcursor theme, loaded once per
 //! name and scale and kept as render buffers. A name the theme lacks falls
-//! back to "default", and a theme with neither to a drawn arrow.
+//! back to "default", and a theme with neither to a drawn arrow. The theme's
+//! folders and files under home are read on a worker for [`WAIT`]: past it the
+//! theme is read from the other roots, and the whole theme is taken when its
+//! read lands. A file under home past the wait is read once, and its late bytes
+//! are drawn after the worker wakes the loop ([`wake_on_loop`]).
+
+mod theme;
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
 
+use reprisexdg::worker::{WAIT, Worker};
 use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
+    reexports::calloop::ping::{Ping, make_ping},
     utils::{Logical, Point, Transform},
 };
-use xcursor::{
-    CursorTheme,
-    parser::{Image, parse_xcursor},
-};
+use theme::Theme;
+use xcursor::parser::{Image, parse_xcursor};
+
+/// Reads the cursor theme's roots and files under home, which may sit on a network mount that
+/// stopped answering.
+static HOME_READS: LazyLock<Worker> = LazyLock::new(|| {
+    Worker::waking("cursor theme", || {
+        if let Some(ping) = lock(&WAKE).as_ref() {
+            ping.ping();
+        }
+    })
+});
+
+static WAKE: Mutex<Option<Ping>> = Mutex::new(None);
+
+/// Redraws the cursor after each read of home's, so one that landed late is drawn.
+pub fn wake_on_loop(state: &mut crate::compositor::State) {
+    let (ping, source) = match make_ping() {
+        Ok(p) => p,
+        Err(e) => return log::warn!("cursor theme: no wake for late reads: {e}"),
+    };
+    match (state.handle).insert_source(source, |_, _, state| state.redraw_cursor()) {
+        Ok(_) => *lock(&WAKE) = Some(ping),
+        Err(e) => log::warn!("cursor theme: no wake for late reads: {}", e.error),
+    }
+}
 
 #[derive(Clone)]
 pub struct CursorImage {
@@ -20,58 +53,193 @@ pub struct CursorImage {
 }
 
 pub struct Cursors {
-    theme: CursorTheme,
+    theme: Theme,
+    /// Where the read of the whole theme leaves it, when it went past its wait.
+    landing: Option<Arc<Mutex<Option<Theme>>>>,
     size: u32,
-    loaded: HashMap<(String, i32), CursorImage>,
-    known: HashMap<&'static str, bool>,
+    /// Each image, and None when every file it looked at answered, else [`Late::landed`] then.
+    loaded: HashMap<(String, i32), (CursorImage, Option<u64>)>,
+    late: Arc<Mutex<Late>>,
+    reads: &'static Worker,
+    wait: Duration,
+    under_home: fn(&Path) -> bool,
     /// The image a running drag shows in place of the named cursor
     /// (`dnd`): drag cursors have xcursor names no `CursorIcon` has.
     pub drag: Option<&'static str>,
 }
 
+/// A file under home that did not answer in time.
+struct Away;
+
+/// The files under home read past the wait.
+#[derive(Default)]
+struct Late {
+    files: HashMap<PathBuf, LateFile>,
+    /// How many have landed: an image drawn without one is loaded again after the next.
+    landed: u64,
+}
+
+enum LateFile {
+    Reading,
+    Read(Option<Vec<u8>>),
+}
+
 impl Cursors {
     pub fn new(theme_size: (String, u32)) -> Cursors {
-        let (theme, size) = theme_size;
+        let roots = theme::roots();
+        Cursors::load_at(
+            theme_size,
+            &roots,
+            &HOME_READS,
+            WAIT,
+            reprisexdg::under_home,
+        )
+    }
+
+    fn load_at(
+        (name, size): (String, u32),
+        roots: &[PathBuf],
+        reads: &'static Worker,
+        wait: Duration,
+        under_home: fn(&Path) -> bool,
+    ) -> Cursors {
+        let away: Vec<PathBuf> = (roots.iter().filter(|r| !under_home(r)).cloned()).collect();
+        let mut landing = None;
+        let theme = if away.len() == roots.len() {
+            Theme::read(&name, roots)
+        } else {
+            let slot = Arc::new(Mutex::new(None));
+            let late = slot.clone();
+            let (theme, all) = (name.clone(), roots.to_vec());
+            // One theme shows at a time: a later load's read replaces one left behind.
+            let whole = reads.ask_or_leave(
+                "theme",
+                wait,
+                move || Theme::read(&theme, &all),
+                move |whole| *lock(&late) = Some(whole),
+            );
+            whole.unwrap_or_else(|| {
+                log::warn!("cursor theme {name}: home does not answer; its cursors are left out");
+                landing = Some(slot);
+                Theme::read(&name, &away)
+            })
+        };
         Cursors {
-            theme: CursorTheme::load(&theme),
+            theme,
+            landing,
             size,
             loaded: HashMap::new(),
-            known: HashMap::new(),
+            late: Default::default(),
+            reads,
+            wait,
+            under_home,
             drag: None,
         }
     }
 
     pub fn has(&mut self, name: &'static str) -> bool {
-        let theme = &self.theme;
-        *self
-            .known
-            .entry(name)
-            .or_insert_with(|| theme.load_icon(name).is_some())
+        self.take_landed();
+        !self.theme.files(name).is_empty()
     }
 
     pub fn get(&mut self, name: &str, scale: i32) -> &CursorImage {
+        self.take_landed();
         let key = (name.to_string(), scale);
-        if !self.loaded.contains_key(&key) {
+        let landed = lock(&self.late).landed;
+        let fresh = (self.loaded.get(&key)).is_some_and(|(_, at)| at.is_none_or(|at| at == landed));
+        if !fresh {
             let pixel_size = self.size * scale.max(1) as u32;
+            let mut whole = true;
             let image = [name, "default", "left_ptr"]
                 .into_iter()
-                .find_map(|n| self.load(n, pixel_size))
+                .find_map(|n| {
+                    let (image, answered) = self.load(n, pixel_size);
+                    whole &= answered;
+                    image
+                })
                 .unwrap_or_else(|| {
                     log::warn!("cursor: no {name:?} or default in the theme; drawing an arrow");
                     arrow(pixel_size)
                 });
+            let at = (!whole).then_some(landed);
             self.loaded
-                .insert(key.clone(), to_cursor(&image, self.size));
+                .insert(key.clone(), (to_cursor(&image, self.size), at));
         }
-        &self.loaded[&key]
+        &self.loaded[&key].0
     }
 
-    fn load(&self, name: &str, size: u32) -> Option<Image> {
-        let path = self.theme.load_icon(name)?;
-        let data = std::fs::read(path).ok()?;
-        let images = parse_xcursor(&data)?;
-        nearest(&images, size).cloned()
+    /// `name`'s image nearest `size` from the first of its files that reads, and whether no file
+    /// under home before it was left out for not answering.
+    fn load(&self, name: &str, size: u32) -> (Option<Image>, bool) {
+        let mut answered = true;
+        for path in self.theme.files(name) {
+            match self.read(path) {
+                Ok(Some(image)) => return (nearest(&image, size).cloned(), answered),
+                Ok(None) => {}
+                Err(Away) => answered = false,
+            }
+        }
+        (None, answered)
     }
+
+    /// Takes the whole theme once its read landed; what was drawn from the roots outside home is
+    /// loaded again.
+    fn take_landed(&mut self) {
+        let Some(landing) = &self.landing else {
+            return;
+        };
+        let Some(theme) = lock(landing).take() else {
+            return;
+        };
+        log::info!("cursor theme: home answered; its cursors are loaded");
+        self.theme = theme;
+        self.landing = None;
+        self.loaded.clear();
+    }
+
+    /// `path`'s images; a file under home is read on the worker, and is [`Away`] past the wait.
+    fn read(&self, path: &Path) -> Result<Option<Vec<Image>>, Away> {
+        let data = if (self.under_home)(path) {
+            self.read_home(path)?
+        } else {
+            std::fs::read(path).ok()
+        };
+        Ok(data.and_then(|d| parse_xcursor(&d)))
+    }
+
+    /// A file under home, asked of the worker once: past the wait its bytes land in [`Late`], and
+    /// the file is [`Away`] until a load takes them.
+    fn read_home(&self, path: &Path) -> Result<Option<Vec<u8>>, Away> {
+        let mut late = lock(&self.late);
+        match late.files.remove(path) {
+            Some(LateFile::Read(data)) => return Ok(data),
+            Some(reading) => {
+                late.files.insert(path.to_path_buf(), reading);
+                return Err(Away);
+            }
+            None => late.files.insert(path.to_path_buf(), LateFile::Reading),
+        };
+        drop(late);
+        let (file, key, landing) = (path.to_path_buf(), path.to_path_buf(), self.late.clone());
+        let data = self.reads.ask_or_leave(
+            &path.to_string_lossy(),
+            self.wait,
+            move || std::fs::read(file).ok(),
+            move |data| {
+                let mut late = lock(&landing);
+                late.files.insert(key, LateFile::Read(data));
+                late.landed += 1;
+            },
+        );
+        if data.is_some() {
+            lock(&self.late).files.remove(path);
+        }
+        data.ok_or(Away)
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn nearest(images: &[Image], size: u32) -> Option<&Image> {
@@ -173,6 +341,109 @@ mod tests {
 
     fn f_magic(put: &mut impl FnMut(u32)) {
         put(u32::from_le_bytes(*b"Xcur"));
+    }
+
+    /// Holds `reads` until the sender is dropped or sent to.
+    fn hold(reads: &Worker) -> std::sync::mpsc::Sender<()> {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        drop(reads.send(move || {
+            let _ = held.recv();
+        }));
+        release
+    }
+
+    fn in_home(path: &Path) -> bool {
+        path.components().any(|c| c.as_os_str() == "cursor-home")
+    }
+
+    fn put(root: &Path, cursor: &str) {
+        let dir = root.join("mine/cursors");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let file = xcursor_file(1, 1, &[0xff00_0000]);
+        std::fs::write(dir.join(cursor), file).expect("write");
+    }
+
+    #[test]
+    fn a_home_root_past_the_wait_is_left_out_until_its_read_lands() {
+        static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("cursor test"));
+        let tmp = crate::harness::scratch().join("cursor-landing");
+        let (home, system) = (tmp.join("cursor-home"), tmp.join("system"));
+        put(&home, "text");
+        put(&system, "default");
+        let release = hold(&READS);
+        let wait = Duration::from_millis(20);
+        let roots = [home, system];
+        let mut cursors = Cursors::load_at(("mine".into(), 1), &roots, &READS, wait, in_home);
+        assert!(
+            READS.stuck(),
+            "the read of home's root waits behind the held job"
+        );
+        assert!(!cursors.has("text"), "home's cursor is left out");
+        assert!(cursors.has("default"), "the system root's is read");
+        cursors.get("text", 1);
+        drop(release);
+        READS.send(|| ()).recv();
+        assert!(cursors.has("text"), "the landed read brings home's cursor");
+        assert!(cursors.landing.is_none());
+        assert!(
+            cursors.loaded.is_empty(),
+            "what was drawn without it is loaded again"
+        );
+    }
+
+    #[test]
+    fn a_cursor_file_under_home_past_the_wait_is_drawn_from_its_late_read_without_asking_again() {
+        static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("cursor test"));
+        let tmp = crate::harness::scratch().join("cursor-file");
+        let (home, system) = (tmp.join("cursor-home"), tmp.join("system"));
+        put(&home, "text");
+        put(&system, "text");
+        let wait = Duration::from_millis(20);
+        let roots = [home, system];
+        let mut cursors = Cursors::load_at(("mine".into(), 1), &roots, &READS, wait, in_home);
+        assert!(cursors.landing.is_none(), "home answered in time");
+        let release = hold(&READS);
+        cursors.get("text", 1);
+        let key = ("text".to_string(), 1);
+        assert!(
+            cursors.loaded[&key].1.is_some(),
+            "drawn from the system's copy"
+        );
+        cursors.get("text", 1);
+        drop(release);
+        READS.send(|| ()).recv();
+        let release = hold(&READS);
+        cursors.get("text", 1);
+        assert_eq!(
+            cursors.loaded[&key].1, None,
+            "home's copy, from its late read"
+        );
+        assert!(!READS.stuck(), "nothing waited on the held worker");
+        drop(release);
+    }
+
+    /// The session starts and draws a cursor with the user's icon folder on a mount that stopped
+    /// answering.
+    #[test]
+    fn cursors_never_wait_on_a_stopped_icon_folder() {
+        use crate::compositor::Host;
+        use crate::harness::{Harness, StoppedMount, in_child_with_mounts};
+        if !in_child_with_mounts("cursor::tests::cursors_never_wait_on_a_stopped_icon_folder") {
+            return;
+        }
+        let icons = reprisexdg::data_home().expect("a data home").join("icons");
+        std::fs::create_dir_all(&icons).expect("mkdir");
+        let stopped = StoppedMount::over(&icons);
+        let mut h = Harness::with_host(crate::config::Config::default(), Host::Session);
+        h.output("TEST-1", 1024, 768);
+        assert!(
+            h.state.cursors.landing.is_some(),
+            "home's roots are left out"
+        );
+        h.state.cursors.get("text", 1);
+        h.state.cursors = Cursors::new(("Adwaita".into(), 24));
+        h.state.cursors.get("text", 1);
+        drop(stopped);
     }
 
     #[test]
