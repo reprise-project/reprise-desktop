@@ -402,9 +402,31 @@ impl Window {
         (self.xdg()).and_then(|t| t.with_cached_state(|s| s.last_acked.as_ref().map(|c| c.serial)))
     }
 
-    /// Whether a size the compositor asked for still waits for the client's ack.
+    /// Whether a size the compositor asked for still waits for the client's answer: an xdg ack,
+    /// or for X11, which acks nothing, a commit at the size its window was last configured to.
     pub fn size_pending(&self) -> bool {
-        place::size_unacked(self.size_serial, self.acked_serial())
+        match &self.kind {
+            Kind::Xdg(_) => place::size_unacked(self.size_serial, self.acked_serial()),
+            Kind::X11(_) => self.x11_configured().is_some(),
+        }
+    }
+
+    /// The client size a pending ask holds ([`Window::size_pending`]); None when there is none
+    /// or the xdg client picks its own.
+    pub fn pending_size(&self) -> Option<(i32, i32)> {
+        match &self.kind {
+            Kind::Xdg(t) if self.size_pending() => {
+                t.with_pending_state(|s| s.size).map(|s| (s.w, s.h))
+            }
+            Kind::Xdg(_) => None,
+            Kind::X11(_) => self.x11_configured(),
+        }
+    }
+
+    /// The size an X11 window was last configured to, while its committed size differs.
+    fn x11_configured(&self) -> Option<(i32, i32)> {
+        let s = self.x11()?.last_configure().size;
+        Some((s.w, s.h)).filter(|&c| s.w > 0 && s.h > 0 && c != (self.client_w, self.client_h))
     }
 
     pub fn x11(&self) -> Option<&X11Surface> {
