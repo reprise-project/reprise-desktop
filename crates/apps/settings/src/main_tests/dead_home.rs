@@ -229,3 +229,83 @@ fn the_pictures_folder_is_never_read_on_the_loop() {
     assert!(dirs.contains(&home.join("Pics")), "{dirs:?}");
     assert_eq!(wallpapers::pictures("Pictures"), Some(home.join("Pics")));
 }
+
+#[test]
+fn a_config_change_read_while_home_is_stuck_lands_on_a_wake() {
+    let mut a = app("dead-home-config");
+    std::fs::write(&a.path, "[taskbar]\nauto_hide = true\n").expect("write");
+    let go = stop_home(&mut a);
+    let start = Instant::now();
+    assert!(!a.config_changed(), "nothing changes before the read lands");
+    assert!(start.elapsed() < HANG / 4, "the loop waited on config.toml");
+    assert!(!a.loaded.taskbar_auto_hide);
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the late read never landed", |a| {
+        a.loaded.taskbar_auto_hide
+    });
+    assert!(a.config_text.contains("auto_hide"), "{}", a.config_text);
+}
+
+#[test]
+fn a_config_read_that_lands_after_an_apply_leaves_the_applied_values() {
+    let mut a = app("dead-home-config-apply");
+    std::fs::write(&a.path, "").expect("write");
+    let go = stop_home(&mut a);
+    assert!(!a.config_changed());
+    go.send(()).expect("release");
+    let until = Instant::now() + HANG;
+    while a.late.config.lock().expect("the slot").is_none() {
+        assert!(Instant::now() < until, "the read never landed");
+        std::thread::yield_now();
+    }
+    a.want.slow_keys = true;
+    assert!(a.apply());
+    a.wake();
+    assert!(a.loaded.slow_keys && a.want.slow_keys);
+}
+
+#[test]
+fn the_startup_list_read_while_home_is_stuck_lands_on_a_wake() {
+    if in_child("the_startup_list_read_while_home_is_stuck_lands_on_a_wake").is_none() {
+        return;
+    }
+    let mut a = app("dead-home-startup");
+    let dir = a.user_autostart();
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("late.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Late\nExec=true\n",
+    )
+    .expect("write");
+    let go = stop_home(&mut a);
+    let start = Instant::now();
+    a.rescan();
+    assert!(start.elapsed() < HANG / 4, "the loop waited on the scan");
+    assert!(!a.entries.iter().any(|e| e.id == "late"));
+
+    go.send(()).expect("release");
+    wake_until(&mut a, "the late scan never landed", |a| {
+        a.entries.iter().any(|e| e.id == "late")
+    });
+}
+
+#[test]
+fn forget_layouts_while_home_is_stuck_shows_them_gone_and_removes_them_once_it_answers() {
+    let mut a = app("dead-home-forget");
+    a.display.layouts = tmp("dead-home-forget").join("displays.toml");
+    std::fs::write(&a.display.layouts, "[[layouts]]\n").expect("write");
+    a.display.model.layouts_saved = true;
+    let go = stop_home(&mut a);
+    let start = Instant::now();
+    a.forget_layouts();
+    assert!(start.elapsed() < HANG / 4, "the loop waited on the removal");
+    assert!(!a.display.model.layouts_saved);
+
+    go.send(()).expect("release");
+    let until = Instant::now() + HANG;
+    while a.display.layouts.exists() {
+        assert!(Instant::now() < until, "the layouts were never removed");
+        std::thread::yield_now();
+    }
+}

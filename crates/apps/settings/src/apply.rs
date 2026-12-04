@@ -5,8 +5,8 @@ use crate::backgroundpage::{self, OwnKey};
 use crate::backuphost::Then;
 use crate::registry::{self, Page};
 use crate::{
-    SettingsApp, autostart, defaultspage, displaypage, menupage, model, pages, quickpage,
-    read_config, startmenu, take,
+    SettingsApp, autostart, config_text, defaultspage, displaypage, menupage, model, pages,
+    quickpage, startmenu, take,
 };
 use repriseconf::Key;
 use reprisekit::controls::propsheet;
@@ -64,18 +64,35 @@ impl SettingsApp {
         autostart::user_dir(&reprisexdg::config_home().unwrap_or_default())
     }
 
-    /// Re-read the autostart directories; an unapplied check stays on its entry.
+    /// Re-reads the autostart directories on [`SettingsApp::home`], listed when the read lands;
+    /// an unapplied check stays on its entry.
     pub(crate) fn rescan(&mut self) {
+        let units = self.session_units.clone();
+        let scan = move || {
+            let mut entries = reprisefs::autostart::scan(
+                &reprisexdg::config_dirs(),
+                &reprisexdg::config_home().unwrap_or_default(),
+            );
+            // An entry a unit of the session starts is not listed: its check could not stop the
+            // unit.
+            entries.retain(|e| {
+                !reprisefs::autostart::left_to_systemd(
+                    e,
+                    &units,
+                    reprisefs::autostart::find_program,
+                )
+            });
+            entries
+        };
+        if let Some(entries) = self.ask_home("autostart", |l| &l.entries, scan) {
+            self.scanned(entries);
+        }
+    }
+
+    /// Lists `entries`, as [`SettingsApp::rescan`] read them.
+    pub(crate) fn scanned(&mut self, entries: Vec<reprisefs::autostart::Entry>) {
         let pending = self.pending_checks();
-        self.entries = reprisefs::autostart::scan(
-            &reprisexdg::config_dirs(),
-            &reprisexdg::config_home().unwrap_or_default(),
-        );
-        // An entry a unit of the session starts is not listed: its check could not stop the unit.
-        let units = &self.session_units;
-        self.entries.retain(|e| {
-            !reprisefs::autostart::left_to_systemd(e, units, reprisefs::autostart::find_program)
-        });
+        self.entries = entries;
         // Checked means it starts here: a system entry fenced off by
         // `OnlyShowIn` is listed unchecked, the way the compositor skips it.
         self.applied_checks = self
@@ -320,7 +337,7 @@ impl SettingsApp {
             model::save(text, &next, &self.loaded).and_then(|t| model::without_keys(&t, &keys))
         });
         match saved {
-            Ok(Ok(text)) => self.in_file = model::keys_in(&text),
+            Ok(Ok(text)) => self.wrote_config(text),
             Ok(Err(e)) => {
                 log::warn!(
                     "{} does not parse, refusing to rewrite it: {e}",
@@ -376,7 +393,7 @@ impl SettingsApp {
                 }
                 Ok(Ok(text)) => {
                     self.loaded = self.want.clone();
-                    self.in_file = model::keys_in(&text);
+                    self.wrote_config(text);
                 }
                 Err(e) => {
                     log::warn!("write {}: {e}", self.path.display());
@@ -450,16 +467,33 @@ impl SettingsApp {
     /// Reread `config.toml` after a write from elsewhere: the controls the user has not moved show
     /// the file's values, moved ones keep theirs, and Apply still writes only the moved ones. False
     /// when the file is unreadable, does not parse, or reads as the sheet already had it and sets
-    /// the same keys.
+    /// the same keys. It is read on [`SettingsApp::home`]; a read past its wait is taken on a wake.
     pub(crate) fn config_changed(&mut self) -> bool {
-        let (text, err) = read_config(&self.path);
-        if err.is_some() || text.parse::<toml_edit::DocumentMut>().is_err() {
+        let (path, writes) = (self.path.clone(), self.late.config_writes);
+        match self.ask_home(
+            "config",
+            |l| &l.config,
+            move || (writes, config_text(&path)),
+        ) {
+            Some((_, text)) => self.config_read(text),
+            None => false,
+        }
+    }
+
+    /// Takes in `config.toml` as [`SettingsApp::config_changed`] read it; one that is unreadable
+    /// or does not parse changes nothing.
+    pub(crate) fn config_read(&mut self, text: std::io::Result<String>) -> bool {
+        let Ok(text) = text else {
+            return false;
+        };
+        if text.parse::<toml_edit::DocumentMut>().is_err() {
             return false;
         }
         let in_file = model::keys_in(&text);
         let keys_moved = in_file != self.in_file;
         self.in_file = in_file;
         let fresh = model::load(&text);
+        self.config_text = text;
         if fresh == self.loaded {
             if keys_moved {
                 self.sync_restore();
@@ -506,18 +540,22 @@ impl SettingsApp {
         self.sync_apply();
     }
 
+    fn wrote_config(&mut self, text: String) {
+        self.late.config_writes += 1;
+        self.in_file = model::keys_in(&text);
+        self.config_text = text;
+    }
+
     /// The Interface combo moved off `from`: the scheme and the unset defaults follow the new interface ([`model::switch_interface`]); picking back the loaded one restores the loaded scheme and glass colour.
     pub(crate) fn interface_moved(&mut self, from: &str) {
-        let text = std::fs::read_to_string(&self.path).unwrap_or_default();
-        model::switch_interface(&mut self.want, from, &text, &self.loaded);
+        model::switch_interface(&mut self.want, from, &self.config_text, &self.loaded);
         pages::write_forms(&mut self.sheet, &self.want);
     }
 
     /// The Style combo moved off `from`: the unset defaults follow the new style
     /// ([`model::switch_style`]).
     pub(crate) fn style_moved(&mut self, from: &str) {
-        let text = std::fs::read_to_string(&self.path).unwrap_or_default();
-        model::switch_style(&mut self.want, from, &text);
+        model::switch_style(&mut self.want, from, &self.config_text);
         pages::write_forms(&mut self.sheet, &self.want);
     }
 }

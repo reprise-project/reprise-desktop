@@ -51,6 +51,7 @@ impl SettingsApp {
         if self.config_touched.swap(false, Ordering::AcqRel) {
             changed |= self.config_changed();
         }
+        changed |= self.take_late_reads();
         if self.slides_touched.load(Ordering::Acquire) {
             self.want_preview();
         }
