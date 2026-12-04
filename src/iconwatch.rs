@@ -1,5 +1,6 @@
 //! Keeps `State::icons` current: a thread warms the icon theme off the loop, then waits for a
-//! directory it reads to change, and the loop reloads the theme and redraws what shows icons.
+//! directory it reads to change, or, for a theme read without its roots under home, for the read
+//! of them to find the whole theme; the loop reloads the theme and redraws what shows icons.
 use crate::compositor::State;
 use reprisefs::dirchange::{Stop, Woke};
 use reprisekit::icontheme::IconTheme;
@@ -84,16 +85,29 @@ fn watch(state: &mut State) {
         .name("icon-watch".into())
         .spawn(move || {
             theme.warm();
-            let dirs = theme.watch_dirs();
+            let (dirs, read) = (theme.watch_dirs(), home_read(&theme));
             let watched = Arc::downgrade(&theme);
             drop(theme);
-            if let Ok(Woke::Changed) = reprisefs::dirchange::wait(&dirs, SETTLE, &stopped) {
+            if let Ok(Woke::Changed) =
+                reprisefs::dirchange::wait_or_read(&dirs, SETTLE, &stopped, read)
+            {
                 let _ = tx.send(watched);
             }
         });
     if let Err(e) = spawned {
         log::warn!("icon theme watch: {e}");
     }
+}
+
+/// For a theme read without home's roots, the end of that read, which takes the whole theme
+/// once it found one.
+fn home_read(
+    theme: &IconTheme,
+) -> Option<(reprisefs::dirchange::Stopped, impl FnOnce() -> bool + use<>)> {
+    let read = theme.home_read()?;
+    let (stop, ended) = reprisefs::dirchange::stop().ok()?;
+    read.on_end(stop);
+    Some((ended, move || read.found()))
 }
 
 /// A directory of `watched` changed: read the theme again unless another replaced it since.
@@ -105,4 +119,34 @@ fn changed(state: &mut State, watched: &Weak<IconTheme>) {
     log::info!("icon theme changed on disk, reloading");
     apply(state, current.reload());
     crate::configwatch::redraw_for_scale(state);
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::compositor::Host;
+    use crate::harness::{Harness, StoppedMount, in_child_with_mounts};
+
+    /// The session starts with the user's icon folder on a mount that stopped answering, and a
+    /// reload after a change on disk or a theme change in the settings waits for nothing.
+    #[test]
+    fn icon_theme_loads_never_wait_on_a_stopped_icon_folder() {
+        if !in_child_with_mounts(
+            "iconwatch::tests::icon_theme_loads_never_wait_on_a_stopped_icon_folder",
+        ) {
+            return;
+        }
+        let icons = reprisexdg::data_home().expect("a data home").join("icons");
+        std::fs::create_dir_all(&icons).expect("mkdir");
+        let stopped = StoppedMount::over(&icons);
+        let mut h = Harness::with_host(crate::config::Config::default(), Host::Session);
+        h.output("TEST-1", 1024, 768);
+        let current = h.state.icons.theme();
+        assert!(current.home_read().is_some(), "home's roots are left out");
+        super::changed(&mut h.state, &std::sync::Arc::downgrade(&current));
+        let roots = reprisekit::icontheme::IconTheme::default_roots();
+        let other = reprisekit::icontheme::IconTheme::load("Adwaita", &roots);
+        super::apply(&mut h.state, other);
+        h.dispatch();
+        drop(stopped);
+    }
 }

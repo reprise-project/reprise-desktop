@@ -10,11 +10,11 @@
 
 use crate::mutex::lock;
 use fontdb::{Database, FaceInfo, Family, Language, Source, Stretch, Style, Weight};
+use reprisexdg::under_home;
 use reprisexdg::worker::{WAIT, Worker};
 use std::collections::HashSet;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
@@ -50,11 +50,6 @@ impl Home<'static> {
     }
 }
 
-/// Who builds a scan's database: the caller while it waits, else the worker.
-const WAITING: u8 = 0;
-const ANSWERED: u8 = 1;
-const GAVE_UP: u8 = 2;
-
 /// [`system_database`] read from `home`; past the wait a fallback that reads again once
 /// ([`Stamp::renewed`]) when `retry`.
 fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
@@ -62,35 +57,27 @@ fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
     if home.reads.stuck() {
         return without_home(late, retry);
     }
-    let turn = Arc::new(AtomicU8::new(WAITING));
-    let (cache, env, job_turn) = (home.cache.clone(), env_key(), turn.clone());
-    let (read, landed) = (home.read, late.clone());
-    let answer = home.reads.send(move || {
-        let found = read(cache.as_deref(), env);
-        if take_turn(&job_turn, ANSWERED) {
-            return Some(found);
-        }
-        let fonts = match found {
-            HomeRead::Cached(db, stamp) => (db, stamp),
-            HomeRead::Scan(scan) => {
-                let db = build(&scan.generic, &scan.roots);
-                if let Some(cache) = cache
-                    && let Err(e) = write_cache(&cache, &encode(&scan.stamp, &db))
-                {
-                    log::warn!("font cache {}: {e}", cache.display());
+    let (cache, env, read, landed) = (home.cache.clone(), env_key(), home.read, late.clone());
+    let job_cache = cache.clone();
+    let found = home.reads.ask_or_leave(
+        home.wait,
+        move || read(job_cache.as_deref(), env),
+        move |found| {
+            let fonts = match found {
+                HomeRead::Cached(db, stamp) => (db, stamp),
+                HomeRead::Scan(scan) => {
+                    let db = build(&scan.generic, &scan.roots);
+                    if let Some(cache) = cache
+                        && let Err(e) = write_cache(&cache, &encode(&scan.stamp, &db))
+                    {
+                        log::warn!("font cache {}: {e}", cache.display());
+                    }
+                    (db, scan.stamp)
                 }
-                (db, scan.stamp)
-            }
-        };
-        *lock(&landed) = Some(fonts);
-        None
-    });
-    let found = match answer.wait(home.wait) {
-        Some(found) => found,
-        None if take_turn(&turn, GAVE_UP) => return without_home(late, retry),
-        // The read came in as the wait ran out.
-        None => answer.recv().flatten(),
-    };
+            };
+            *lock(&landed) = Some(fonts);
+        },
+    );
     let scan = match found {
         None => return without_home(late, retry),
         Some(HomeRead::Cached(db, stamp)) => return (db, stamp),
@@ -106,12 +93,6 @@ fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
         }));
     }
     (db, scan.stamp)
-}
-
-/// Whether `turn` was still [`WAITING`], setting it to `to`.
-fn take_turn(turn: &AtomicU8, to: u8) -> bool {
-    turn.compare_exchange(WAITING, to, Ordering::AcqRel, Ordering::Acquire)
-        .is_ok()
 }
 
 /// What [`read_home`] found under home.
@@ -212,16 +193,6 @@ fn build(generic: &[(String, String)], roots: &[Root]) -> Database {
         }
     }
     db
-}
-
-/// Whether `path` lies under `$HOME` or an XDG home folder.
-fn under_home(path: &Path) -> bool {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    (home.into_iter())
-        .chain(reprisexdg::data_home())
-        .chain(reprisexdg::config_home())
-        .chain(reprisexdg::cache_home())
-        .any(|h| h.is_absolute() && path.starts_with(h))
 }
 
 /// The fonts the fontconfig files outside home name, for a home that does not answer, with a
@@ -673,6 +644,7 @@ impl Reader<'_> {
 mod tests {
     use super::*;
     use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
+    use std::sync::atomic::Ordering;
 
     const LONG: Duration = Duration::from_secs(30);
 
