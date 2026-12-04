@@ -1,7 +1,7 @@
 //! Theme names Reprise draws itself, by three rules.
 //!
 //! [`Own`]: the configured theme, its inherits and `hicolor` keep their own picture for such a
-//! name (or its legacy alias); where none of them has one, or theirs is the same file as the
+//! name (or an alias); where none of them has one, or theirs is the same file as the
 //! generic icon beside it, Reprise's own drawing stands in. The fallback themes never supply one.
 //!
 //! [`Sharp`]: the best file a lookup finds keeps its place unless it is a PNG at most three
@@ -26,7 +26,7 @@ static TEXT: [&Icon; 3] = [&TEXT_16, &TEXT_32, &TEXT_48];
 static PRINTER: [&Icon; 2] = [&PRINTER_16, &PRINTER_32];
 
 pub(super) struct Own {
-    /// Other spellings a theme may carry the picture under, tried after the name.
+    /// Other names a theme may carry the picture under, tried after the name.
     pub(super) aliases: &'static [&'static str],
     /// The generic name a theme may give this one's file.
     generic: Option<&'static str>,
@@ -45,6 +45,8 @@ impl Own {
             "printer" => (&["gnome-dev-printer"][..], None, |dpx| {
                 icons::sized(&PRINTER, dpx)
             }),
+            // Control Panel's row: breeze's "other" is a placeholder-like circle of dots.
+            "preferences-other" => (&["preferences-system"][..], None, programicon::draw),
             _ => return None,
         };
         Some(Own {
@@ -169,6 +171,7 @@ mod tests {
             "text-plain",
             "printer",
             "printer-error",
+            "preferences-other",
             "go-previous",
             "go-next",
             "go-up",
