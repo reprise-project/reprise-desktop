@@ -1430,6 +1430,11 @@ impl Placed {
         }
     }
 
+    /// Its device and inode; None in a phone's or camera's folder.
+    pub(crate) fn id(self) -> Option<(u64, u64)> {
+        self.id
+    }
+
     /// Whether `path` still holds it.
     pub(crate) fn at(self, path: &Path) -> bool {
         std::fs::symlink_metadata(path)

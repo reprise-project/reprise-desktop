@@ -1,9 +1,9 @@
 use super::fileio::write_in_place;
 use super::mounts::mount_under;
 use super::put::{
-    FAIL_KEEP_ASIDE, FAIL_LOOK, FAIL_PUT_BACK, FAIL_SWAP_BACK, NO_EXCHANGE, NO_LINK, PLAIN_RENAME,
-    PlainRename, Swap, preflight_merge, refuse_read_only_folders, refuse_stuck_original,
-    replace_file,
+    FAIL_KEEP_ASIDE, FAIL_LOOK, FAIL_PUT_BACK, FAIL_SWAP_BACK, FS_TYPE, NO_EXCHANGE, NO_LINK,
+    PLAIN_RENAME, PlainRename, REBORN, Swap, preflight_merge, refuse_read_only_folders,
+    refuse_stuck_original, replace_file,
 };
 use super::*;
 use crate::replace::{Replacing, Seen};
@@ -1462,6 +1462,8 @@ enum Other {
     Saves,
     /// Puts its own file at the source name, `a/x.txt`.
     TakesSource,
+    /// Writes `b/x.txt` in place, keeping its inode.
+    Edits,
 }
 
 impl Other {
@@ -1474,6 +1476,7 @@ impl Other {
                 fs::rename(b.join("theirs.tmp"), b.join("x.txt")).unwrap();
             }
             Other::TakesSource => fs::write(t.join("a/x.txt"), "theirs").unwrap(),
+            Other::Edits => fs::write(b.join("x.txt"), "edited").unwrap(),
         }
     }
 }
@@ -1599,6 +1602,12 @@ enum Seam {
     RenameBackFails,
     /// The look at `dest` once it is no longer the file placed fails with `EIO`.
     LookFails,
+    /// The drive is a FUSE mount, whose inodes may stay with a name.
+    Fuse,
+    /// The drive is a CIFS share, whose inodes may stay with a name.
+    Cifs,
+    /// A file made anew under the freed inode number of the one put holds the name.
+    Reborn,
 }
 
 /// Each way through a put back, by its report and every name left. The replaced file goes only
@@ -1623,6 +1632,8 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
         ("b/x (2).txt", "old"),
         ("b/x.txt", "theirs"),
     ];
+    const EDITED: &[(&str, &str)] = &[("b/x.txt", "edited")];
+    const EDITED_COPY: &[(&str, &str)] = &[("a/x.txt", "new"), ("b/x.txt", "edited")];
     // The put, how the drive answers, what another client does at which step, the report, and
     // every name left.
     let mut rows: Vec<Row> = vec![
@@ -1710,7 +1721,42 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
             "stopped",
             BESIDE,
         ),
+        (
+            Move,
+            &[RenameBackFails],
+            &[("put back", Edits)],
+            "replaced",
+            EDITED,
+        ),
+        (
+            Copy,
+            &[RenameBackFails],
+            &[("put back", Edits)],
+            "replaced",
+            EDITED_COPY,
+        ),
+        (
+            Far,
+            &[RenameBackFails],
+            &[("put back", Edits)],
+            "replaced",
+            EDITED,
+        ),
     ];
+    // Where the inode cannot tell an edit from another client's save over the name, or from a file
+    // made anew under its freed number, a copy or a move to another drive stops.
+    let unsure: [&[Seam]; 3] = [
+        &[RenameBackFails, Fuse],
+        &[RenameBackFails, Cifs],
+        &[RenameBackFails, Reborn],
+    ];
+    for drive in unsure {
+        rows.extend::<[Row; 3]>([
+            (Move, drive, &[("put back", Edits)], "replaced", EDITED),
+            (Copy, drive, &[("put back", Edits)], "stopped", EDITED_COPY),
+            (Far, drive, &[("put back", Edits)], "stopped", EDITED_COPY),
+        ]);
+    }
     for put in [Copy, Move, Far] {
         rows.extend::<[Row; 6]>([
             (put, &[], &[], "stopped", BACK),
@@ -1746,6 +1792,15 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
         let seams = move || {
             FAIL_PUT_BACK.set(drive.contains(&RenameBackFails));
             FAIL_LOOK.set(drive.contains(&LookFails));
+            let fs = if drive.contains(&Fuse) {
+                0x6573_5546
+            } else if drive.contains(&Cifs) {
+                0xff53_4d42
+            } else {
+                0x6969
+            };
+            FS_TYPE.set(Some(fs));
+            REBORN.set(drive.contains(&Reborn));
             crate::trash::CROSS_MOUNTS.set(matches!(put, Far));
         };
         let moving = !matches!(put, Copy);
