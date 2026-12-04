@@ -1035,6 +1035,13 @@ pub fn system_mime_globs() -> MimeDb {
     read_globs(&paths)
 }
 
+/// [`mime_dirs`] with those under home moved last, each part in its order: a lookup that finds
+/// its answer in the system's database then never waits on a home that stopped answering.
+pub(crate) fn mime_dirs_home_last() -> Vec<PathBuf> {
+    let (outside, under) = mime_dirs_split();
+    outside.into_iter().chain(under).collect()
+}
+
 fn mime_dirs_split() -> (Vec<PathBuf>, Vec<PathBuf>) {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     split_home(
