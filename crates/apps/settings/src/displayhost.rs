@@ -260,21 +260,24 @@ impl SettingsApp {
     /// and the file goes once home answers.
     pub(crate) fn forget_layouts(&mut self) -> Reply {
         let path = self.display.layouts.clone();
-        let removed = self
-            .home()
-            .run(HOME_WAIT, move || match std::fs::remove_file(&path) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                removed => removed,
-            });
+        let home = self.home();
+        let stuck = home.stuck();
+        let removed = home.send(move || match std::fs::remove_file(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            removed => removed,
+        });
         let path = self.display.layouts.display().to_string();
-        match removed {
+        match (!stuck).then(|| removed.wait(HOME_WAIT)).flatten() {
             Some(Ok(())) => {}
             Some(Err(e)) => {
                 log::warn!("{path}: {e}");
                 self.fail(&tr!("displayhost-layouts-not-forgotten"));
                 return Reply::redraw();
             }
-            None => log::warn!("{path}: home does not answer; the layouts go once it does"),
+            None => {
+                log::warn!("{path}: home does not answer; the layouts go once it does");
+                self.write_landing(format!("the removal of {path}"), removed);
+            }
         }
         self.mark_layouts(false);
         self.display.layouts_text.clear();

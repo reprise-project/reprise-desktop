@@ -34,6 +34,7 @@ fn the_window_resizes_and_its_size_is_kept() {
     );
     assert_eq!(app.sheet.pages[windows].checked("window_tabs"), Some(tabs));
     app.event(MAIN, Event::Focus(false), &mut ctx);
+    writes_landed(&mut app);
     assert_eq!(winstate::load(&state, min, 100), (900, 700), "kept");
 
     ctx.size = (1900, 1000);
@@ -41,6 +42,7 @@ fn the_window_resizes_and_its_size_is_kept() {
     app.event(MAIN, Event::Resized, &mut ctx);
     assert_eq!(app.sheet.size, (1900, 1000));
     app.event(MAIN, Event::Focus(false), &mut ctx);
+    writes_landed(&mut app);
     assert_eq!(
         winstate::load(&state, min, 100),
         (900, 700),
@@ -115,12 +117,14 @@ fn a_held_opening_size_is_not_kept() {
     ctx.at_pick = true;
     app.event(MAIN, Event::Resized, &mut ctx);
     app.event(MAIN, Event::Focus(false), &mut ctx);
+    writes_landed(&mut app);
     assert_eq!(winstate::load(&state, min, 100), (900, 700));
 
     ctx.size = (1200, 1000);
     ctx.at_pick = false;
     app.event(MAIN, Event::Resized, &mut ctx);
     app.event(MAIN, Event::Focus(false), &mut ctx);
+    writes_landed(&mut app);
     assert_eq!(
         winstate::kept(&state),
         winstate::Kept {
@@ -586,9 +590,11 @@ fn the_page_left_open_is_kept_for_the_next_run() {
     let mut ctx = test_ctx();
     app.open_page(Page::TextKeys, None);
     app.event(MAIN, Event::Focus(false), &mut ctx);
+    writes_landed(&mut app);
     assert_eq!(winstate::page(&state), Some(Page::TextKeys));
     app.open_page(Page::Mouse, None);
     app.event(MAIN, Event::Focus(false), &mut ctx);
+    writes_landed(&mut app);
     assert_eq!(winstate::page(&state), Some(Page::Mouse));
 }
 

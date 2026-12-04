@@ -1,6 +1,6 @@
 use crate::backgroundpage::{OwnKey, Target};
 use crate::registry::Page;
-use crate::{SettingsApp, appearancepage, backgroundpage, pages, wallpapers, winstate};
+use crate::{SettingsApp, appearancepage, backgroundpage, pages, wallpapers};
 use repriseapp::Ctx;
 use repriseapp::decode::{Decoded, Decoders};
 use std::borrow::Cow;
@@ -252,9 +252,8 @@ impl SettingsApp {
             if let Some(edits) = &mut self.state_unread {
                 edits.slideshow = true;
             }
-            if let Some(path) = &self.state_path {
-                winstate::save_slideshow(path, &self.last_slideshow);
-            }
+            let folder = self.last_slideshow.clone();
+            self.keep_state(|e| e.slideshow(&folder));
         }
         self.fill_wallpapers();
     }

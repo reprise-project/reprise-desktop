@@ -495,9 +495,11 @@ struct SettingsApp {
     /// The page's read panicked; it reads again once the page is opened again.
     defaults_panicked: bool,
     /// Default Programs' Apply writes still out, in order, each with the edits it carries; a
-    /// close waits for them until `defaults_close_by`.
+    /// close waits for them until `close_by`.
     defaults_writes: Vec<defaultshost::DefaultsWrite>,
-    defaults_close_by: Option<std::time::Instant>,
+    /// Writes on `home` nothing waits for; a close waits for them until `close_by`.
+    writes: homeread::HomeWrites,
+    close_by: Option<std::time::Instant>,
     types: ListView<IconRows>,
     types_focus: bool,
     chooser: Option<Chooser>,
@@ -860,22 +862,21 @@ impl SettingsApp {
             .chain(open.into_iter().filter(|&(up, _)| up).map(|(_, w)| w))
     }
 
-    /// Keep the window's size and the page it shows for the next run.
+    /// Keep the window's size and the page it shows for the next run, off the loop.
     fn save_window(&mut self) {
         let page = Page::all().nth(self.sheet.tabs.open);
         if page != self.saved_page
-            && let (Some(page), Some(path)) = (page, &self.state_path)
+            && let Some(page) = page
         {
-            winstate::save_page(path, page);
+            self.keep_state(|e| e.page(page));
             self.saved_page = Some(page);
         }
         if !self.window_dirty {
             return;
         }
         self.window_dirty = false;
-        if let Some(path) = &self.state_path {
-            winstate::save(path, self.window, self.text_size);
-        }
+        let (window, text_size) = (self.window, self.text_size);
+        self.keep_state(|e| e.window(window, text_size));
     }
 
     /// The app on the config at `path`; `system_layout` is what an empty `[keyboard] layout` gives.
@@ -984,7 +985,8 @@ impl SettingsApp {
             defaults_read: None,
             defaults_panicked: false,
             defaults_writes: Vec::new(),
-            defaults_close_by: None,
+            writes: homeread::HomeWrites::default(),
+            close_by: None,
             pads: Vec::new(),
             pad_picked: 0,
             pads_fresh: false,
@@ -1407,13 +1409,7 @@ impl App for SettingsApp {
         reply.redraw |= self.ensure_providers();
         reply.redraw |= self.ensure_away_devices();
         self.prime_icons(ctx);
-        reply.quit |= self.closed();
-        if reply.quit && self.hold_quit() {
-            reply.quit = false;
-        }
-        if reply.quit {
-            self.save_window();
-        }
+        reply.quit = self.quit_now(reply.quit || self.closed());
         reply
     }
 
@@ -1504,9 +1500,11 @@ impl repriseapp::Extended for SettingsApp {
     }
 
     /// Ended from outside (SIGTERM, a lost connection): the window's size and page are kept as a
-    /// close keeps them; unapplied changes are not written.
+    /// close keeps them, waiting for the writes on home nothing waited for as long as the rescue
+    /// allows. Unapplied changes are not written.
     fn emergency(&mut self) {
         self.save_window();
+        self.flush_writes(std::time::Instant::now() + repriseapp::rescue_wait());
     }
 
     /// Browse... covers the chooser or the screen saver settings it came from. An error covers the dialog that was up when

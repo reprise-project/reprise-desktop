@@ -53,6 +53,16 @@ fn app(tag: &str) -> SettingsApp {
     SettingsApp::open(tmp(tag).join("config.toml"), "us".into())
 }
 
+/// Takes the writes on home the loop left out until all have landed.
+pub(super) fn writes_landed(a: &mut SettingsApp) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while a.writes.pending() {
+        assert!(std::time::Instant::now() < until, "the writes never landed");
+        a.take_writes();
+        std::thread::yield_now();
+    }
+}
+
 /// Two Startup entries and no keyboard layout registry, whatever the machine has installed.
 fn sample_startup(app: &mut SettingsApp) {
     app.xkb.clear();

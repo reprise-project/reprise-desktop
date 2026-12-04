@@ -2,6 +2,7 @@
 //! client size with the text size it was left at, the page it was left on, the slideshow folder
 //! last picked and the Color dialog's custom colours.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use reprisekit::controls::colordlg::{self, CUSTOM};
@@ -102,13 +103,49 @@ pub fn load(path: &Path, min: (i32, i32), text_size: u32) -> (i32, i32) {
     kept(path).at(text_size, min)
 }
 
+/// Keys to set in the file, written together by [`write`]; a key set twice keeps its last value.
+#[derive(Clone, Debug, Default)]
+pub struct Edits(BTreeMap<&'static str, toml_edit::Item>);
+
+impl Edits {
+    /// `size`, left at `text_size` percent, as the window size.
+    pub fn window(&mut self, size: (i32, i32), text_size: u32) {
+        let mut a = Array::new();
+        a.push(i64::from(size.0));
+        a.push(i64::from(size.1));
+        self.0.insert("window", value(a));
+        self.0.insert("text_size", value(i64::from(text_size)));
+    }
+
+    pub fn page(&mut self, page: repriseconf::pages::Page) {
+        self.0.insert("page", value(page.slug()));
+    }
+
+    pub fn slideshow(&mut self, folder: &str) {
+        self.0.insert("slideshow", value(folder));
+    }
+
+    pub fn custom_colors(&mut self, colors: &[Color; CUSTOM]) {
+        let a: Array = colors.iter().map(|&c| colordlg::hex(c)).collect();
+        self.0.insert("custom_colors", value(a));
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The keys set, for a log.
+    pub fn keys(&self) -> String {
+        self.0.keys().copied().collect::<Vec<_>>().join(", ")
+    }
+}
+
 /// Write `size`, left at `text_size` percent, as the window size into the file at `path`.
+#[cfg(test)]
 pub fn save(path: &Path, size: (i32, i32), text_size: u32) {
-    let mut a = Array::new();
-    a.push(i64::from(size.0));
-    a.push(i64::from(size.1));
-    set(path, "window", value(a));
-    set(path, "text_size", value(i64::from(text_size)));
+    let mut e = Edits::default();
+    e.window(size, text_size);
+    write(path, &e).expect("write the state file");
 }
 
 /// The page the file at `path` keeps, by its slug; None for none or one no longer known.
@@ -121,8 +158,11 @@ fn page_in(doc: Option<&DocumentMut>) -> Option<repriseconf::pages::Page> {
     repriseconf::pages::Page::named(doc?.get("page")?.as_str()?)
 }
 
+#[cfg(test)]
 pub fn save_page(path: &Path, page: repriseconf::pages::Page) {
-    set(path, "page", value(page.slug()));
+    let mut e = Edits::default();
+    e.page(page);
+    write(path, &e).expect("write the state file");
 }
 
 /// The slideshow folder kept at `path`, as the config spells it; empty for none.
@@ -136,8 +176,11 @@ fn slideshow_in(doc: Option<&DocumentMut>) -> String {
         .unwrap_or_default()
 }
 
-pub fn save_slideshow(path: &Path, folder: &str) {
-    set(path, "slideshow", value(folder));
+#[cfg(test)]
+pub fn save_slideshow(path: &Path, folder: &str) -> std::io::Result<()> {
+    let mut e = Edits::default();
+    e.slideshow(folder);
+    write(path, &e)
 }
 
 fn read(path: &Path) -> Option<DocumentMut> {
@@ -162,29 +205,25 @@ fn custom_colors_in(doc: Option<&DocumentMut>) -> [Color; CUSTOM] {
     out
 }
 
+#[cfg(test)]
 pub fn save_custom_colors(path: &Path, colors: &[Color; CUSTOM]) {
-    let a: Array = colors.iter().map(|&c| colordlg::hex(c)).collect();
-    set(path, "custom_colors", value(a));
+    let mut e = Edits::default();
+    e.custom_colors(colors);
+    write(path, &e).expect("write the state file");
 }
 
-/// Write `key` into the file at `path`, keeping whatever else it holds; a failure is logged, not
-/// fatal. A file that is there but does not read is left as it is.
-fn set(path: &Path, key: &str, item: toml_edit::Item) {
+/// Write `edits` into the file at `path`, keeping whatever else it holds. A file that is there
+/// but does not read is left as it is.
+pub fn write(path: &Path, edits: &Edits) -> std::io::Result<()> {
     let mut doc = match std::fs::read_to_string(path) {
         Ok(text) => text.parse().unwrap_or_default(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => DocumentMut::new(),
-        Err(e) => {
-            log::warn!(
-                "settings state: {} not written, it does not read: {e}",
-                path.display()
-            );
-            return;
-        }
+        Err(e) => return Err(e),
     };
-    doc[key] = item;
-    if let Err(e) = repriseconf::write_atomic(path, &doc.to_string()) {
-        log::warn!("settings state: could not write {}: {e}", path.display());
+    for (key, item) in &edits.0 {
+        doc[*key] = item.clone();
     }
+    repriseconf::write_atomic(path, &doc.to_string())
 }
 
 #[cfg(test)]
@@ -220,7 +259,7 @@ mod tests {
         let path = dir.join("settings.toml");
         assert_eq!(slideshow(&path), "", "no file yet");
         save(&path, (900, 700), 100);
-        save_slideshow(&path, "~/Pictures/Trips");
+        save_slideshow(&path, "~/Pictures/Trips").expect("write");
         assert_eq!(slideshow(&path), "~/Pictures/Trips");
         assert_eq!(load(&path, (544, 528), 100), (900, 700), "the size stays");
         let _ = std::fs::remove_dir_all(&dir);
@@ -304,9 +343,10 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
         // Root reads any file, so there is nothing to check.
         let unreadable = std::fs::read(&path).is_err();
-        save_slideshow(&path, "/tmp/pictures");
+        let written = save_slideshow(&path, "/tmp/pictures");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
         if unreadable {
+            assert!(written.is_err(), "the write says it did not happen");
             assert_eq!(
                 std::fs::read_to_string(&path).unwrap(),
                 "page = \"display\"\n"

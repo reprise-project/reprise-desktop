@@ -10,7 +10,7 @@ use std::sync::mpsc::{Receiver, channel};
 
 use repriseapp::{App, Reply, Waker};
 
-/// How long a close waits for Default Programs writes still out. Tests wait a moment.
+/// How long a close waits for writes on home still out. Tests wait a moment.
 const CLOSE_WAIT: std::time::Duration = if cfg!(test) {
     std::time::Duration::from_millis(200)
 } else {
@@ -61,7 +61,7 @@ impl SettingsApp {
         while let Some(req) = self.requests.as_ref().and_then(instance::Requests::next) {
             // A start while the sheet waits to end brings it back, and it stays.
             self.closing = false;
-            self.defaults_close_by = None;
+            self.close_by = None;
             changed |= self.request(&req);
             activate = Some((repriseapp::MAIN, req.handoff));
         }
@@ -161,6 +161,7 @@ impl SettingsApp {
         changed |= self.profiles_done();
         changed |= self.take_defaults();
         changed |= self.take_defaults_written();
+        self.take_writes();
         let mut quit = false;
         if let Some(close) = self.login_done() {
             changed = true;
@@ -178,13 +179,7 @@ impl SettingsApp {
             changed = true;
             quit |= close;
         }
-        quit |= self.closed();
-        if quit && self.hold_quit() {
-            quit = false;
-        }
-        if quit {
-            self.save_window();
-        }
+        let quit = self.quit_now(quit || self.closed());
         let cleared = match &self.clearing {
             Some(rx) => match take(rx) {
                 Ok(c) => c.map(pages::Clearing::Done),
@@ -242,8 +237,8 @@ impl SettingsApp {
     }
 
     /// Hand a quit to the first job the sheet waits on before it closes: a login save, the
-    /// proxy's or the language's call, or localed or boltd, which hide the sheet meanwhile.
-    /// False when none runs.
+    /// proxy's or the language's call, or localed, boltd or a write on home, which hide the sheet
+    /// meanwhile. False when none runs.
     pub(crate) fn hold_quit(&mut self) -> bool {
         if let Some(s) = &mut self.login_job {
             s.quit = true;
@@ -251,12 +246,10 @@ impl SettingsApp {
             self.proxy.quit = true;
         } else if self.language_set.is_some() {
             self.quit_after_language = true;
-        } else if self.region_set.is_some()
-            || self.thunderbolt.job.is_some()
-            || self.defaults_hold()
+        } else if self.region_set.is_some() || self.thunderbolt.job.is_some() || self.writes_hold()
         {
-            if self.defaults_hold() && self.defaults_close_by.is_none() {
-                self.defaults_close_by = Some(std::time::Instant::now() + CLOSE_WAIT);
+            if self.writes_hold() && self.close_by.is_none() {
+                self.close_by = Some(std::time::Instant::now() + CLOSE_WAIT);
                 if let Some(waker) = &self.waker {
                     waker.wake_after(CLOSE_WAIT);
                 }
@@ -266,26 +259,42 @@ impl SettingsApp {
             if !self.defaults_writes.is_empty() {
                 log::error!("settings: quit with Default Programs writes still out");
             }
+            if self.writes.pending() {
+                log::error!(
+                    "settings: quit with writes home did not answer: {}",
+                    self.writes.pending_names()
+                );
+            }
             return false;
         }
         true
     }
 
-    /// Whether Default Programs writes still out hold a close: until [`CLOSE_WAIT`] has passed.
-    fn defaults_hold(&self) -> bool {
-        !self.defaults_writes.is_empty()
+    /// A quit asked for (`quit`) keeps the window's size and page, then goes unless something
+    /// holds it ([`SettingsApp::hold_quit`]). Whether it goes now.
+    pub(crate) fn quit_now(&mut self, quit: bool) -> bool {
+        if !quit {
+            return false;
+        }
+        self.save_window();
+        !self.hold_quit()
+    }
+
+    /// Whether writes on home still out hold a close: until [`CLOSE_WAIT`] has passed.
+    fn writes_hold(&self) -> bool {
+        (!self.defaults_writes.is_empty() || self.writes.pending())
             && self
-                .defaults_close_by
+                .close_by
                 .is_none_or(|by| std::time::Instant::now() < by)
     }
 
-    /// A close held for localed, boltd or a Default Programs write is due: all answered, and no
-    /// error is left to read.
+    /// A close held for localed, boltd or a write on home is due: all answered, and no error is
+    /// left to read.
     pub(crate) fn closed(&self) -> bool {
         self.closing
             && self.region_set.is_none()
             && self.thunderbolt.job.is_none()
-            && !self.defaults_hold()
+            && !self.writes_hold()
             && !self.error.is_shown()
     }
 

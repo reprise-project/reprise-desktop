@@ -149,6 +149,7 @@ fn a_slideshow_folder_survives_a_switch_to_picture_and_its_first_picture_reaches
 
     mode(&mut a, 0);
     assert_eq!(a.want.slideshow, "");
+    writes_landed(&mut a);
     assert_eq!(winstate::slideshow(&state), name(&trips));
     mode(&mut a, 1);
     assert_eq!(a.want.slideshow, name(&trips), "the folder picked before");
