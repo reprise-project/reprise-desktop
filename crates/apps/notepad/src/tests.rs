@@ -2863,7 +2863,7 @@ fn a_recovery_file_is_paged_only_by_its_own_name_never_through_a_link() {
     let target = tmp.path().join("elsewhere.txt");
     std::fs::rename(&kept, &target).expect("move");
     std::os::unix::fs::symlink(&target, &kept).expect("link");
-    np.open_paged_recovered(kept.clone(), "huge");
+    np.open_paged_recovered(kept.clone(), "huge", crate::paged::page_recovered(&kept));
     assert!(np.paged.is_none());
     assert_eq!(np.rescued, None);
     assert!(box_text(&np).is_some_and(|t| t.contains("Notepad offers it again")));
@@ -3991,6 +3991,41 @@ fn yes_on_recovered_text_on_a_home_that_does_not_answer_opens_it_once_read() {
         std::thread::yield_now();
     }
     assert_eq!(np.edit.text(), "kept");
+    assert_eq!(np.rescued, Some(kept));
+}
+
+/// A recovery file too large to read whole is opened and its first page read in the job that
+/// read it, never on the loop: one gone once the job ended still opens.
+#[test]
+fn yes_on_a_recovery_file_too_large_to_read_whole_pages_it_off_the_loop() {
+    use std::time::{Duration, Instant};
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let kept =
+        write_recovery(&dir, 1, "huge", &["first", "second"], Format::default()).expect("write");
+    let sparse = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&kept)
+        .expect("open");
+    sparse.set_len(MAX_RECOVERED_BYTES + 1).expect("grow");
+    let mut np = Notepad::new(None);
+    np.rescue_dir = Some(dir);
+    let go = stop_home(&mut np);
+    np.open_recovered(kept.clone());
+    assert!(np.take_recovering().is_none());
+
+    go.send(()).expect("release");
+    let behind = np.home().send(|| ());
+    assert_eq!(behind.recv(), Some(()), "the read job ended");
+    std::fs::remove_file(&kept).expect("remove");
+    let until = Instant::now() + Duration::from_secs(30);
+    while np.take_recovering().is_none() {
+        assert!(Instant::now() < until, "the read never landed");
+        std::thread::yield_now();
+    }
+    assert_eq!(box_text(&np), None);
+    assert!(np.edit.is_read_only());
+    assert_eq!(np.edit.lines()[0], "first");
     assert_eq!(np.rescued, Some(kept));
 }
 
