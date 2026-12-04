@@ -1728,6 +1728,30 @@ mod tests {
         );
     }
 
+    /// A char no loaded face has asks fontconfig, which reads the user's config: with that on a
+    /// mount that stopped answering, the text measures without a fallback face.
+    #[test]
+    fn a_fallback_char_never_waits_on_a_stopped_fontconfig_folder() {
+        if !crate::harness::in_child_with_mounts(
+            "compositor::tests::a_fallback_char_never_waits_on_a_stopped_fontconfig_folder",
+        ) {
+            return;
+        }
+        let conf = reprisexdg::config_home()
+            .expect("a config home")
+            .join("fontconfig");
+        std::fs::create_dir_all(&conf).expect("mkdir");
+        // SAFETY: set before fontconfig starts, in a child running this test alone.
+        unsafe { std::env::set_var("FONTCONFIG_FILE", conf.join("fonts.conf")) };
+        let stopped = crate::harness::StoppedMount::over(&conf);
+        let text = reprisekit::text::TextRenderer::load(&Default::default());
+        assert!(
+            text.measure("\u{4E2D}", false, 11) > 0,
+            "the char takes a box"
+        );
+        drop(stopped);
+    }
+
     /// The session starts with the user's font folder on a mount that stopped answering: the
     /// font scan leaves that folder out and writes no cache.
     #[test]

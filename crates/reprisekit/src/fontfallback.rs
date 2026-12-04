@@ -1,9 +1,11 @@
 //! The faces UI text falls back to for a char its own face lacks (e.g.
 //! CJK), found through fontconfig and kept per block of code points.
 
+use reprisexdg::worker::{WAIT, Worker};
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
@@ -67,7 +69,7 @@ impl<K: PartialEq, F> Default for FallbackCache<K, F> {
 }
 
 impl<K: PartialEq, F> FallbackCache<K, F> {
-    /// [`FallbackCache::pick_keyed`]'s face alone.
+    /// [`FallbackCache::pick_keyed`]'s face alone, with a `find` that always answers.
     #[cfg(test)]
     pub fn pick(
         &mut self,
@@ -77,19 +79,21 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
         find: impl FnOnce(char, bool) -> Option<K>,
         open: impl FnOnce(&K) -> Option<F>,
     ) -> Option<&F> {
+        let find = |ch, bold| Ok(find(ch, bold));
         self.pick_keyed(ch, bold, has, find, open).map(|(_, f)| f)
     }
 
     /// The face that draws `ch` (in the bold face when `bold`) and the key
     /// it was opened from: one its block already used when `has` says it
     /// has `ch`, else what `find` names for it, opened by `open` unless an
-    /// earlier find opened the same. `None` when no face has it.
+    /// earlier find opened the same. `None` when no face has it, or `find`
+    /// had [`NoAnswer`], which is not remembered: the next pick asks again.
     pub fn pick_keyed(
         &mut self,
         ch: char,
         bold: bool,
         has: impl Fn(&F, char) -> bool,
-        find: impl FnOnce(char, bool) -> Option<K>,
+        find: impl FnOnce(char, bool) -> Result<Option<K>, NoAnswer>,
         open: impl FnOnce(&K) -> Option<F>,
     ) -> Option<(&K, &F)> {
         let expiry = self.expiry;
@@ -105,23 +109,25 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
             .blocks
             .get(&block)
             .and_then(|used| used.iter().copied().find(|&i| has(&self.faces[i].1, ch)));
-        let found = known.or_else(|| {
+        let found = known.map(|i| Ok(Some(i))).unwrap_or_else(|| {
             let probes = self.block_probes.entry(block).or_default();
             if !probes.hit && probes.given_up.is_some_and(|at| at.elapsed() < expiry) {
-                return None;
+                return Ok(None);
             }
-            let Some(key) = find(ch, bold) else {
+            let Some(key) = find(ch, bold)? else {
                 probes.misses = probes.misses.saturating_add(1);
                 if !probes.hit && probes.misses >= BLOCK_MISSES {
                     probes.given_up = Some(Instant::now());
                 }
-                return None;
+                return Ok(None);
             };
             probes.hit = true;
             let i = match self.faces.iter().position(|(k, _)| *k == key) {
                 Some(i) => i,
                 None => {
-                    let face = open(&key)?;
+                    let Some(face) = open(&key) else {
+                        return Ok(None);
+                    };
                     self.faces.push((key, face));
                     self.faces.len() - 1
                 }
@@ -130,11 +136,12 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
             if !used.contains(&i) {
                 used.push(i);
             }
-            Some(i)
+            Ok(Some(i))
         });
         match found {
-            Some(i) => Some((&self.faces[i].0, &self.faces[i].1)),
-            None => {
+            Ok(Some(i)) => Some((&self.faces[i].0, &self.faces[i].1)),
+            Err(NoAnswer) => None,
+            Ok(None) => {
                 if self.missing.len() >= MISSING_CAP {
                     self.missing.clear();
                 }
@@ -151,6 +158,10 @@ thread_local! {
     pub(crate) static FONTCONFIG_ASKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// fontconfig did not answer in time, so nothing is known about the char.
+#[derive(Debug, PartialEq)]
+pub(crate) struct NoAnswer;
+
 /// A face of a font file: the file and the face's index in it.
 pub type FaceFile = (PathBuf, u32);
 
@@ -159,18 +170,29 @@ pub type FaceFile = (PathBuf, u32);
 /// order them. Outline faces, or with `bitmap` bitmap faces (fixed
 /// strikes: a bitmap CJK font for mono text); never a colour face (an
 /// emoji font). `None` when no such face has it, or fontconfig cannot
-/// start.
-pub(crate) fn fontconfig_face_for(ch: char, bold: bool, bitmap: bool) -> Option<FaceFile> {
+/// start. fontconfig reads the user's config and cache under home, so it
+/// is asked on a worker for [`WAIT`]: past it, or while an ask it gave up
+/// on hangs, [`NoAnswer`].
+pub(crate) fn fontconfig_face_for(
+    ch: char,
+    bold: bool,
+    bitmap: bool,
+) -> Result<Option<FaceFile>, NoAnswer> {
+    static ASKS: LazyLock<Worker> = LazyLock::new(|| Worker::new("fontconfig"));
     #[cfg(test)]
     FONTCONFIG_ASKS.set(FONTCONFIG_ASKS.get() + 1);
-    let q = FaceQuery {
+    let q = move || FaceQuery {
         family: c"sans-serif",
         lang: None,
         ch,
         bold,
         italic: None,
     };
-    sorted_face(&q, bitmap)
+    ASKS.ask(WAIT, move || sorted_face(&q(), bitmap))
+        .ok_or_else(|| {
+            log::debug!("fontconfig does not answer; no fallback face for {ch:?} yet");
+            NoAnswer
+        })
 }
 
 /// What [`system_face`] looks for: a face of fontconfig family `family` (a generic name such
@@ -432,6 +454,26 @@ mod tests {
     }
 
     #[test]
+    fn a_char_fontconfig_did_not_answer_for_is_asked_about_again_and_gives_up_no_block() {
+        let mut c = FallbackCache::<u32, Fake>::default();
+        let asked = Cell::new(0);
+        let late = |_: char, _: bool| {
+            asked.set(asked.get() + 1);
+            Err(NoAnswer)
+        };
+        for ch in ['中', '中', '丁', '丂'] {
+            assert!(c.pick_keyed(ch, false, has, late, |_| None).is_none());
+        }
+        assert_eq!(asked.get(), 4, "each pick asks again");
+        let got = c.pick('中', false, has, |_, _| Some(1), |_| Some("中丁"));
+        assert_eq!(
+            got,
+            Some(&"中丁"),
+            "the answer once it comes draws the char"
+        );
+    }
+
+    #[test]
     fn a_block_fontconfig_named_a_face_for_is_asked_about_after_any_misses() {
         let mut c = FallbackCache::<u32, Fake>::default();
         let asked = Cell::new(0);
@@ -547,13 +589,13 @@ mod tests {
     #[test]
     fn fontconfig_names_a_cjk_face_for_han_when_one_is_installed() {
         // Machines without a CJK font have nothing to name.
-        let Some((path, _)) = fontconfig_face_for('中', false, false) else {
+        let Ok(Some((path, _))) = fontconfig_face_for('中', false, false) else {
             return;
         };
         assert!(path.exists(), "{path:?}");
         assert_eq!(
             fontconfig_face_for('\u{10FFFD}', false, false),
-            None,
+            Ok(None),
             "no face has it"
         );
     }

@@ -538,7 +538,10 @@ fn a_char_the_ui_face_lacks_draws_from_a_fallback_face() {
     });
     let face = r.face(false).expect("a face");
     if face.get_char_index('中' as usize).is_some()
-        || crate::fontfallback::fontconfig_face_for('中', false, false).is_none()
+        || !matches!(
+            crate::fontfallback::fontconfig_face_for('中', false, false),
+            Ok(Some(_))
+        )
     {
         return;
     }
@@ -573,7 +576,10 @@ fn mono_text_draws_a_fallback_char_from_a_bitmap_face_at_scale_1_only() {
     });
     let face = r.face(false).expect("a face");
     if face.get_char_index('中' as usize).is_some()
-        || crate::fontfallback::fontconfig_face_for('中', false, false).is_none()
+        || !matches!(
+            crate::fontfallback::fontconfig_face_for('中', false, false),
+            Ok(Some(_))
+        )
     {
         return;
     }
@@ -683,7 +689,7 @@ fn a_bitmap_strike_at_the_device_size_draws_only_for_an_output_at_scale_1() {
         "the glyph inks at output scale 2"
     );
     assert_ne!(lit(&two), 22 * 22, "no strike block at output scale 2");
-    if crate::fontfallback::fontconfig_face_for('中', false, false).is_some() {
+    if let Ok(Some(_)) = crate::fontfallback::fontconfig_face_for('中', false, false) {
         assert!(
             two.pixels.iter().any(|&p| p != 0 && p != 0xFFFF_FFFF),
             "smoothed outline at output scale 2"
