@@ -277,3 +277,26 @@ fn a_covered_desktop_ticks_each_minute_and_a_relayout_keeps_the_timer() {
     h.state.relayout_desktop();
     assert!(h.state.widgets.timer.is_none(), "no widget, no timer");
 }
+
+#[test]
+fn a_desktop_made_after_the_widgets_stand_lies_under_them() {
+    store::OWN_PATH.set(Some(crate::harness::scratch().join("widgets-under.toml")));
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.setup_widgets();
+    h.state.config.desktop_widgets = vec![Kind::Clock];
+    h.state.relayout_desktop();
+    assert_eq!(h.state.widgets.shown.len(), 1);
+    let desk = std::env::temp_dir().join(format!("reprise-desk-under-{}", std::process::id()));
+    crate::desktopview::create(&mut h.state, desk, Default::default(), None);
+    let kids = h.state.scene.children(h.state.layers.background);
+    let at = |want: fn(&SceneOwner) -> bool| {
+        (kids.iter()).position(|&n| h.state.scene.data(n).is_some_and(want))
+    };
+    let desktop = at(|o| matches!(o, SceneOwner::Desktop)).expect("the desktop's tree");
+    let widget = at(|o| matches!(o, SceneOwner::DeskWidget(_))).expect("the clock's tree");
+    assert!(
+        desktop < widget,
+        "the desktop's tree lies under the clock's"
+    );
+}

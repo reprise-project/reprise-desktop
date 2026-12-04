@@ -2,9 +2,12 @@
 //! files, plus the implied rules: each `text/*` is a `text/plain`, and each
 //! type but `inode/*` is an `application/octet-stream`.
 
+use reprisexdg::under_home;
+use reprisexdg::worker::{WAIT, Worker};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, Mutex, OnceLock};
 
 #[derive(Clone, Debug, Default)]
 pub struct MimeTree {
@@ -18,10 +21,48 @@ impl MimeTree {
         MimeTree::load_from(&crate::apps::mime_dirs())
     }
 
-    /// [`MimeTree::load`], read once per process.
+    /// [`MimeTree::load`], read once per process on a worker for [`WAIT`]: the user's folder can
+    /// sit on a network mount that stopped answering. Past the wait the system's folders stand in
+    /// until that read lands; a read that ends without a tree is asked again by the next call.
     pub fn shared() -> &'static MimeTree {
         static TREE: OnceLock<MimeTree> = OnceLock::new();
-        TREE.get_or_init(MimeTree::load)
+        static SYSTEM: OnceLock<MimeTree> = OnceLock::new();
+        static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("mime tree"));
+        /// A read is out, from its ask until its job ends or is dropped.
+        static OUT: AtomicBool = AtomicBool::new(false);
+        /// Taken by the caller that asks, so a second waits for that ask.
+        static ASKING: Mutex<()> = Mutex::new(());
+        struct Ends;
+        impl Drop for Ends {
+            fn drop(&mut self) {
+                OUT.store(false, Ordering::Release);
+            }
+        }
+        if let Some(tree) = TREE.get() {
+            return tree;
+        }
+        let asking = ASKING.lock().unwrap_or_else(|e| e.into_inner());
+        if TREE.get().is_none() && !OUT.swap(true, Ordering::AcqRel) {
+            let ends = Ends;
+            let read = READS.send(move || {
+                let _ends = ends;
+                drop(TREE.set(MimeTree::load()));
+            });
+            read.wait(WAIT);
+        }
+        drop(asking);
+        TREE.get().unwrap_or_else(|| {
+            SYSTEM.get_or_init(|| {
+                log::warn!("mime types: home does not answer; its types are left out");
+                let dirs = crate::apps::mime_dirs();
+                MimeTree::load_from(
+                    &dirs
+                        .into_iter()
+                        .filter(|d| !under_home(d))
+                        .collect::<Vec<_>>(),
+                )
+            })
+        })
     }
 
     pub fn load_from(dirs: &[PathBuf]) -> MimeTree {
