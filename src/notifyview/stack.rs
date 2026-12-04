@@ -79,6 +79,17 @@ impl Burst {
 }
 
 impl Item {
+    /// Calls program `key` `app`, as a notice and as a burst; whether it is that program's.
+    pub(super) fn rename(&mut self, key: &str, app: &str) -> bool {
+        let named = match self {
+            Item::Note(n) if n.key == key => &mut n.app,
+            Item::Burst(b) if b.key == key => &mut b.app,
+            _ => return false,
+        };
+        *named = app.to_string();
+        true
+    }
+
     pub(super) fn note(&self) -> Option<&Notification> {
         match self {
             Item::Note(n) => Some(n),

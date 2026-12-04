@@ -646,6 +646,7 @@ struct Loop {
     icons: Icons,
     sizes: Sizes,
     senders: Arc<Mutex<Senders>>,
+    programs: Arc<Mutex<Programs>>,
     responding: Arc<Mutex<Responding>>,
     identities: Arc<Identities>,
     apps: Apps,
@@ -867,11 +868,16 @@ impl Loop {
     }
 
     /// Items read before the first index named no program: they are read again with it.
+    /// Notifications whose `desktop-entry` hint came before it are named with it.
     fn take_apps(&mut self, apps: Arc<[reprisefs::apps::AppEntry]>) {
         let first = !apps.is_empty() && lock(&self.apps).is_empty();
-        *lock(&self.apps) = apps;
+        *lock(&self.apps) = apps.clone();
         if !first {
             return;
+        }
+        let named = lock(&self.programs).named(&apps);
+        if !named.is_empty() {
+            self.emit(TrayEvent::NotifyNames(named));
         }
         let keys: Vec<String> = (self.items.keys().chain(self.fetching.keys()))
             .filter(|key| !self.muted.contains(*key))
@@ -1544,6 +1550,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         icons,
         sizes: kept.sizes.clone(),
         senders,
+        programs: kept.programs.clone(),
         responding,
         identities,
         apps: kept.apps.clone(),

@@ -128,6 +128,8 @@ pub enum TrayEvent {
     },
     Unavailable(String),
     Notify(Notification),
+    /// Programs whose notifications came before the first app index named them: (key, name).
+    NotifyNames(Vec<(String, String)>),
     CloseRequest(u32),
     /// A notification's sender left the bus (its unique name): its actions
     /// have nobody to run them.
@@ -890,6 +892,10 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             } else {
                 crate::notifyview::show(state, n);
             }
+            false
+        }
+        TrayEvent::NotifyNames(names) => {
+            crate::notifyview::rename(state, &names);
             false
         }
         TrayEvent::Customize => {
