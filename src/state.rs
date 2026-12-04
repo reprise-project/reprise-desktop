@@ -7,7 +7,9 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::sync::mpsc::{Sender, channel};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::time::{Duration, Instant};
 
 /// Recycle Bin settings from the state file, before `[recycle_bin]`: read once and moved into
 /// `config.toml` (`dialogview::take_saved`).
@@ -500,16 +502,34 @@ fn patch(path: &Path, keys: toml::Table) {
 
 enum Job {
     Run(Box<dyn FnOnce() + Send>),
-    Flush(Sender<()>),
+    /// A flush's number and its answer.
+    Flush(u64, Sender<()>),
 }
 
 static WRITER: OnceLock<Option<Sender<Job>>> = OnceLock::new();
+/// The writes queued and not finished.
+static PENDING: AtomicUsize = AtomicUsize::new(0);
+/// The jobs the writer finished, flushes included: a flush waits on while this moves.
+static DONE: AtomicU64 = AtomicU64::new(0);
+/// The flushes queued, and the last one the writer reached.
+static FLUSHES: AtomicU64 = AtomicU64::new(0);
+static FLUSHED: AtomicU64 = AtomicU64::new(0);
+/// The last flush a wait gave up on, and [`DONE`] then. The writer thread is never joined: one
+/// stuck in the kernel on a dead mount would hold the exit.
+static GIVEN_UP: AtomicU64 = AtomicU64::new(0);
+static DONE_AT_GIVE_UP: AtomicU64 = AtomicU64::new(0);
+
+/// How long a flush waits with no write finishing before it gives up on the writer.
+pub const FLUSH_WAIT: Duration = Duration::from_secs(3);
+/// How long a flush waits on a writer that keeps finishing writes.
+pub const FLUSH_MOST: Duration = Duration::from_secs(20);
 
 /// Run `work` (a small file write that fsyncs) on the writer thread, after the work queued before
 /// it, so it does not stall the event loop.
 pub fn run_in_order(work: impl FnOnce() + Send + 'static) {
     #[cfg(test)]
     QUEUED.with(|n| n.set(n.get() + 1));
+    PENDING.fetch_add(1, Ordering::AcqRel);
     queue(Job::Run(Box::new(work)));
 }
 
@@ -525,18 +545,62 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-/// Block until every write queued so far is on disk: before the compositor exits.
+/// Waits until every write queued so far is on disk, while the writer finishes one at least every
+/// [`FLUSH_WAIT`] and for [`FLUSH_MOST`] in all.
 pub fn flush() {
-    let (tx, rx) = channel();
-    queue(Job::Flush(tx));
-    let _ = rx.recv();
+    wait_flushed(FLUSH_WAIT, FLUSH_MOST);
 }
 
-/// `flush`, waiting at most `limit`: from the panic hook, which must not hang on a stuck write.
-pub fn flush_within(limit: std::time::Duration) {
+/// `flush` waiting at most `limit` in all: from the panic hook.
+pub fn flush_within(limit: Duration) {
+    wait_flushed(limit, limit);
+}
+
+/// Gives up after `idle` with no job finished or `most` in all, and waits on nothing while a
+/// flush given up on is still unreached and the writer has finished nothing since.
+fn wait_flushed(idle: Duration, most: Duration) {
+    let pending = || PENDING.load(Ordering::Acquire);
+    if stuck() {
+        let n = pending();
+        return log::warn!("state: home still does not answer; {n} queued writes wait on it");
+    }
     let (tx, rx) = channel();
-    queue(Job::Flush(tx));
-    let _ = rx.recv_timeout(limit);
+    let seq = FLUSHES.fetch_add(1, Ordering::AcqRel) + 1;
+    queue(Job::Flush(seq, tx));
+    let until = Instant::now() + most;
+    loop {
+        let done = DONE.load(Ordering::Acquire);
+        let left = until.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(idle.min(left)) {
+            Ok(()) => return,
+            Err(RecvTimeoutError::Disconnected) => {
+                let n = pending();
+                return log::warn!("state: the writer ended; {n} queued writes are lost");
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                let moved = DONE.load(Ordering::Acquire) != done;
+                if moved && Instant::now() < until {
+                    continue;
+                }
+                DONE_AT_GIVE_UP.store(DONE.load(Ordering::Acquire), Ordering::Release);
+                GIVEN_UP.fetch_max(seq, Ordering::AcqRel);
+                let n = pending();
+                match moved {
+                    true => log::warn!("state: writes still going after {most:?}; {n} left"),
+                    false => log::warn!(
+                        "state: home did not answer within {idle:?}; {n} queued writes wait on it"
+                    ),
+                }
+                return;
+            }
+        }
+    }
+}
+
+/// A flush gave up on the writer, which has neither reached that flush nor finished a job since.
+fn stuck() -> bool {
+    FLUSHED.load(Ordering::Acquire) < GIVEN_UP.load(Ordering::Acquire)
+        && DONE.load(Ordering::Acquire) == DONE_AT_GIVE_UP.load(Ordering::Acquire)
 }
 
 fn queue(job: Job) {
@@ -564,10 +628,25 @@ fn queue(job: Job) {
     }
 }
 
+/// Counts a write finished as it ends, a panicking one included.
+struct Finished;
+
+impl Drop for Finished {
+    fn drop(&mut self) {
+        PENDING.fetch_sub(1, Ordering::AcqRel);
+        DONE.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
 fn run(job: Job) {
     match job {
-        Job::Run(work) => work(),
-        Job::Flush(done) => {
+        Job::Run(work) => {
+            let _finished = Finished;
+            work();
+        }
+        Job::Flush(seq, done) => {
+            FLUSHED.fetch_max(seq, Ordering::AcqRel);
+            DONE.fetch_add(1, Ordering::AcqRel);
             let _ = done.send(());
         }
     }
@@ -591,6 +670,65 @@ mod tests {
             OldBinSettings::default().policy(),
             reprisefs::bincap::Policy::default()
         );
+    }
+
+    #[test]
+    fn a_flush_gives_up_on_a_writer_that_finishes_nothing_for_its_wait() {
+        use crate::harness::{StoppedMount, in_child_with_mounts};
+        if !in_child_with_mounts(
+            "state::tests::a_flush_gives_up_on_a_writer_that_finishes_nothing_for_its_wait",
+        ) {
+            return;
+        }
+        let dir = scratch("stuck-writer");
+        let stopped = StoppedMount::over(&dir);
+        OWN_PATH.set(Some(dir.join("state.toml")));
+        save_screen_locked(true);
+        let started = Instant::now();
+        flush();
+        let took = started.elapsed();
+        assert!(
+            took >= FLUSH_WAIT && took < FLUSH_WAIT + Duration::from_secs(1),
+            "the flush gives up after FLUSH_WAIT, took {took:?}"
+        );
+        assert_eq!(PENDING.load(Ordering::Acquire), 1, "the write still waits");
+        let again = Instant::now();
+        flush();
+        assert!(
+            again.elapsed() < Duration::from_millis(100),
+            "a later flush waits on nothing"
+        );
+        drop(stopped);
+        let until = Instant::now() + Duration::from_secs(5);
+        while stuck() {
+            assert!(
+                Instant::now() < until,
+                "the writer goes on once the mount is gone"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn a_flush_waits_on_a_slow_writer_while_it_finishes_writes() {
+        use std::sync::Arc;
+        if !crate::harness::in_child(
+            "state::tests::a_flush_waits_on_a_slow_writer_while_it_finishes_writes",
+        ) {
+            return;
+        }
+        let (idle, step) = (Duration::from_millis(300), Duration::from_millis(200));
+        let finished = Arc::new(AtomicUsize::new(0));
+        for _ in 0..5 {
+            let finished = finished.clone();
+            run_in_order(move || {
+                std::thread::sleep(step);
+                finished.fetch_add(1, Ordering::AcqRel);
+            });
+        }
+        wait_flushed(idle, Duration::from_secs(10));
+        assert_eq!(finished.load(Ordering::Acquire), 5, "every write landed");
+        assert!(!stuck(), "the writer is not given up");
     }
 
     fn scratch(name: &str) -> PathBuf {
