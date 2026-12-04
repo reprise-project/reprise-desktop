@@ -1161,16 +1161,24 @@ fn a_plain_replace_removes_the_link_it_kept_of_the_original() {
 }
 
 #[test]
-fn a_plain_replace_whose_name_another_writer_took_after_the_give_up_leaves_theirs() {
-    let t = tempfile::tempdir().unwrap();
-    let b = t.path().join("b");
-    let r = plain_replace(t.path(), false, true, true, || {
-        fs::write(b.join("theirs.tmp"), "theirs").unwrap();
-        fs::rename(b.join("theirs.tmp"), b.join("x.txt")).unwrap();
-    });
-    assert!(matches!(r, Ok(Swap::Replaced)), "{:?}", r.err());
-    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "theirs");
-    assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
+fn a_plain_replace_whose_name_another_writer_took_after_the_give_up_leaves_theirs_and_the_source() {
+    for far in [false, true] {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        let seams = move || crate::trash::CROSS_MOUNTS.set(far);
+        let r = plain_replace_with(t.path(), far, true, true, seams, || {
+            fs::write(b.join("theirs.tmp"), "theirs").unwrap();
+            fs::rename(b.join("theirs.tmp"), b.join("x.txt")).unwrap();
+        });
+        assert!(
+            matches!(&r, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::Interrupted),
+            "moving to another drive {far}: {r:?}",
+            r = r.as_ref().map(|_| ())
+        );
+        assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "theirs");
+        assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
+        assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "new");
+    }
 }
 
 #[test]
@@ -1442,6 +1450,277 @@ fn a_moved_plain_replace_whose_source_name_another_file_took_before_the_link_bac
     assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "old");
     assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "theirs");
     assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
+}
+
+/// What another client does to the put back's names under a test folder (`b/x.txt` landed from
+/// `a/x.txt`) while [`other_client`] holds it at a step.
+#[derive(Clone, Copy, Debug)]
+enum Other {
+    /// Removes `b/x.txt`.
+    Removes,
+    /// Saves its own file over `b/x.txt` by a rename.
+    Saves,
+    /// Puts its own file at the source name, `a/x.txt`.
+    TakesSource,
+}
+
+impl Other {
+    fn act(self, t: &Path) {
+        let b = t.join("b");
+        match self {
+            Other::Removes => fs::remove_file(b.join("x.txt")).unwrap(),
+            Other::Saves => {
+                fs::write(b.join("theirs.tmp"), "theirs").unwrap();
+                fs::rename(b.join("theirs.tmp"), b.join("x.txt")).unwrap();
+            }
+            Other::TakesSource => fs::write(t.join("a/x.txt"), "theirs").unwrap(),
+        }
+    }
+}
+
+/// Holds the put back onto `t`'s `b/x.txt` at each of `steps` in turn while another client acts.
+fn other_client(t: &Path, steps: &[(&'static str, Other)]) -> std::thread::JoinHandle<()> {
+    use crate::testfs::dead;
+    let (t, x, steps) = (t.to_path_buf(), t.join("b/x.txt"), steps.to_vec());
+    for (step, _) in &steps {
+        dead::hold(step, &x);
+    }
+    std::thread::spawn(move || {
+        let acted = std::panic::catch_unwind(|| {
+            for (step, other) in &steps {
+                dead::reached_soon(step, &x);
+                other.act(&t);
+                dead::let_go(step, &x);
+            }
+        });
+        for (step, _) in &steps {
+            dead::let_go(step, &x);
+        }
+        acted.unwrap();
+    })
+}
+
+/// Every name in `t`'s `a` and `b` (as `a/x.txt`) with its contents.
+fn every_name(t: &Path) -> BTreeMap<String, String> {
+    (["a", "b"].iter())
+        .flat_map(|d| {
+            names_in(&t.join(d))
+                .into_iter()
+                .map(move |n| format!("{d}/{n}"))
+        })
+        .map(|n| (n.clone(), fs::read_to_string(t.join(&n)).unwrap()))
+        .collect()
+}
+
+/// How a put was reported: "stopped", "replaced" or "displaced to NAME".
+fn told(r: &Result<(Swap, LeftOut), PutError>) -> String {
+    match r {
+        Ok((Swap::Replaced, _)) => "replaced".into(),
+        Ok((Swap::Displaced(n) | Swap::Numbered(n), _)) => {
+            format!("displaced to {}", n.to_string_lossy())
+        }
+        Err(PutError::Io(e)) if e.kind() == io::ErrorKind::Interrupted => "stopped".into(),
+        Err(e) => format!("failed: {e:?}"),
+    }
+}
+
+#[test]
+fn a_moved_plain_replace_whose_landing_another_client_removed_while_it_linked_back_puts_the_original_back()
+ {
+    let t = tempfile::tempdir().unwrap();
+    let other = other_client(t.path(), &[("link back", Other::Removes)]);
+    let r = plain_replace(t.path(), true, true, true, || {});
+    other.join().expect("the put back reached its link");
+    assert!(matches!(r, Ok(Swap::Replaced)), "{:?}", r.err());
+    let (a, b) = (t.path().join("a"), t.path().join("b"));
+    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "old");
+    assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
+    assert!(names_in(&a).is_empty(), "the source name stays empty");
+}
+
+#[test]
+fn a_moved_plain_replace_that_cannot_link_back_keeps_the_original_beside_its_landing() {
+    let t = tempfile::tempdir().unwrap();
+    let other = other_client(t.path(), &[("link back", Other::TakesSource)]);
+    let r = plain_replace_left(t.path(), true, true, true, || {}, || {});
+    other.join().expect("the put back reached its link");
+    let Ok((Swap::Displaced(n), left)) = r else {
+        panic!("{:?}", r.err());
+    };
+    assert_eq!(n, "x (2).txt");
+    assert_eq!(left.stayed, Stayed::Nothing, "their file is no link back");
+    let (a, b) = (t.path().join("a"), t.path().join("b"));
+    assert_eq!(names_in(&b), ["x (2).txt", "x.txt"], "no part stays");
+    assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
+    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
+    assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "theirs");
+}
+
+#[test]
+fn a_plain_replace_whose_landing_another_client_replaced_before_the_put_back_stops_with_the_original_beside_it()
+ {
+    for moving in [false, true] {
+        let t = tempfile::tempdir().unwrap();
+        let steps = [("put back", Other::Removes), ("take back", Other::Saves)];
+        let other = other_client(t.path(), &steps);
+        let seams = || FAIL_PUT_BACK.set(true);
+        let r = plain_replace_with(t.path(), moving, true, true, seams, || {});
+        other
+            .join()
+            .expect("the put back reached its rename and its take back");
+        assert!(
+            matches!(&r, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::Interrupted),
+            "moving {moving}: {r:?}",
+            r = r.as_ref().map(|_| ())
+        );
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "new");
+        assert_eq!(names_in(&b), ["x (2).txt", "x.txt"], "moving {moving}");
+        assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "theirs");
+        assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
+    }
+}
+
+/// Which put a row of [`every_way_through_a_put_back_is_told_and_leaves_each_file_a_name`] drives.
+#[derive(Clone, Copy, Debug)]
+enum Put {
+    Copy,
+    /// A move on one drive, which links the moved file back to its source.
+    Move,
+    /// A move to another drive, which copies and removes the source once the put is not stopped.
+    Far,
+}
+
+/// Each way through a put back, by its report and every name left. The replaced file goes only
+/// when another client's save holds its name; any other file goes only when another client removed
+/// or saved over the one name that held it. A file left under a part name, which the next copy
+/// sweeps, is a name no row lists.
+#[test]
+fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
+    use Other::*;
+    use Put::*;
+    type Row = (
+        Put,
+        bool,
+        &'static [(&'static str, Other)],
+        &'static str,
+        &'static [(&'static str, &'static str)],
+    );
+    const BACK: &[(&str, &str)] = &[("a/x.txt", "new"), ("b/x.txt", "old")];
+    const BESIDE: &[(&str, &str)] = &[
+        ("a/x.txt", "new"),
+        ("b/x (2).txt", "old"),
+        ("b/x.txt", "theirs"),
+    ];
+    // The put, whether the rename back fails, what another client does at which step, the report,
+    // and every name left.
+    let mut rows: Vec<Row> = vec![
+        (
+            Move,
+            false,
+            &[("link back", TakesSource)],
+            "displaced to x (2).txt",
+            &[
+                ("a/x.txt", "theirs"),
+                ("b/x (2).txt", "old"),
+                ("b/x.txt", "new"),
+            ],
+        ),
+        // A landing reported on a name that no longer holds the moved file, so its Undo would act on
+        // another file. No file is lost.
+        (
+            Move,
+            false,
+            &[("link back", Removes)],
+            "replaced",
+            &[("b/x.txt", "old")],
+        ),
+        (
+            Move,
+            false,
+            &[("link back", Saves)],
+            "replaced",
+            &[("b/x.txt", "theirs")],
+        ),
+        (
+            Move,
+            false,
+            &[("link back", Removes), ("take back", Saves)],
+            "displaced to x (2).txt",
+            &[("b/x (2).txt", "old"), ("b/x.txt", "theirs")],
+        ),
+        (
+            Copy,
+            true,
+            &[],
+            "displaced to x (2).txt",
+            &[
+                ("a/x.txt", "new"),
+                ("b/x (2).txt", "old"),
+                ("b/x.txt", "new"),
+            ],
+        ),
+        (
+            Move,
+            true,
+            &[],
+            "displaced to x (2).txt",
+            &[
+                ("a/x.txt", "new"),
+                ("b/x (2).txt", "old"),
+                ("b/x.txt", "new"),
+            ],
+        ),
+        (
+            Far,
+            true,
+            &[],
+            "displaced to x (2).txt",
+            &[("b/x (2).txt", "old"), ("b/x.txt", "new")],
+        ),
+    ];
+    for put in [Copy, Move, Far] {
+        rows.extend::<[Row; 6]>([
+            (put, false, &[], "stopped", BACK),
+            // The window `put_back` names: a save while the original is renamed back is replaced.
+            (put, false, &[("put back", Saves)], "stopped", BACK),
+            (put, false, &[("put back", Removes)], "stopped", BACK),
+            (put, true, &[("put back", Removes)], "stopped", BACK),
+            (
+                put,
+                true,
+                &[("put back", Saves)],
+                "stopped",
+                &[("a/x.txt", "new"), ("b/x.txt", "theirs")],
+            ),
+            (
+                put,
+                true,
+                &[("put back", Removes), ("take back", Saves)],
+                "stopped",
+                BESIDE,
+            ),
+        ]);
+    }
+    for (put, fail, steps, report, names) in rows {
+        let t = tempfile::tempdir().unwrap();
+        let other = other_client(t.path(), steps);
+        let seams = move || {
+            FAIL_PUT_BACK.set(fail);
+            crate::trash::CROSS_MOUNTS.set(matches!(put, Far));
+        };
+        let moving = !matches!(put, Copy);
+        let r = plain_replace_left(t.path(), moving, true, true, seams, || {});
+        let case = format!("{put:?}, rename back fails {fail}, {steps:?}");
+        other
+            .join()
+            .unwrap_or_else(|_| panic!("{case}: a step was not reached"));
+        assert_eq!(told(&r), report, "{case}");
+        let names: BTreeMap<String, String> = (names.iter())
+            .map(|(n, c)| (n.to_string(), c.to_string()))
+            .collect();
+        assert_eq!(every_name(t.path()), names, "{case}");
+    }
 }
 
 /// On a phone, where what a rename put is told only by kind and size, a rename that failed is no
