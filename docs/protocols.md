@@ -65,3 +65,5 @@ Reprise exports its environment to the systemd user manager and D-Bus activation
 A login-manager session owns the shared user manager, portals and D-Bus names. If you start a second Reprise session from a TTY while another Reprise session runs, the second session leaves those shared services with the primary session until the primary session exits.
 
 XDG autostart honours `OnlyShowIn`, `NotShowIn`, `Hidden` and `TryExec`, and skips entries marked `X-systemd-skip=true` or `X-GNOME-HiddenUnderSystemd=true` when a systemd user unit under `reprise-session.target` runs the program. The Start menu and Open With honour `OnlyShowIn`, `NotShowIn` and `TryExec` against `XDG_CURRENT_DESKTOP`.
+
+The session puts `~/.local/bin` first on `PATH` when the folder exists and `PATH` lacks it, so programs installed there for one user (pipx, a launcher's `Exec=`) start from the Start menu, Run and autostart.

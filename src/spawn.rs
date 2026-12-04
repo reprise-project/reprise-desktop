@@ -609,6 +609,38 @@ pub fn take_user_locale() -> Vec<(&'static str, Option<String>)> {
     env
 }
 
+/// Put `~/.local/bin` first on this process's `PATH`, which every program it starts inherits,
+/// when the folder exists and `PATH` lacks it: pipx and other per-user installs put programs
+/// there. Runs in `main` before any other thread exists, for the session only. Returns the new
+/// `PATH`, for the log.
+pub fn take_user_bin() -> Option<std::ffi::OsString> {
+    let bin = std::path::Path::new(&std::env::var_os("HOME")?).join(".local/bin");
+    let path = with_user_bin(std::env::var_os("PATH"), &bin, bin.is_dir())?;
+    // SAFETY: called before any other thread exists, so nothing reads the environment while it
+    // changes.
+    unsafe { std::env::set_var("PATH", &path) };
+    Some(path)
+}
+
+/// systemd's default `PATH`, which an unset or empty one stands for.
+const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/bin";
+
+/// `path` with `bin` in front, when `bin` exists and is not on `path` yet.
+fn with_user_bin(
+    path: Option<std::ffi::OsString>,
+    bin: &std::path::Path,
+    exists: bool,
+) -> Option<std::ffi::OsString> {
+    let path = path
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| DEFAULT_PATH.into());
+    let dirs: Vec<std::path::PathBuf> = std::env::split_paths(&path).collect();
+    if !exists || !bin.is_absolute() || dirs.iter().any(|d| d == bin) {
+        return None;
+    }
+    std::env::join_paths(std::iter::once(bin.to_path_buf()).chain(dirs)).ok()
+}
+
 /// The published variables `get` has, when it describes a nested session (one with a display of
 /// its own); empty otherwise.
 fn parent_session(get: impl Fn(&str) -> Option<String>) -> Vec<(&'static str, String)> {
@@ -1873,6 +1905,41 @@ mod tests {
         assert!(
             session_locale(get(&[("LC_TIME", "C.UTF-8")])).is_empty(),
             "no LANG publishes nothing"
+        );
+    }
+
+    #[test]
+    fn user_bin_goes_first_on_path_once() {
+        let bin = std::path::Path::new("/home/u/.local/bin");
+        let path = |s: &str| Some(std::ffi::OsString::from(s));
+        assert_eq!(
+            with_user_bin(path("/usr/local/bin:/usr/bin"), bin, true),
+            path("/home/u/.local/bin:/usr/local/bin:/usr/bin")
+        );
+        assert_eq!(
+            with_user_bin(None, bin, true),
+            path("/home/u/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin"),
+            "an unset PATH gets the default after the folder"
+        );
+        assert_eq!(
+            with_user_bin(path(""), bin, true),
+            path("/home/u/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin"),
+            "an empty one too, not the current directory"
+        );
+        assert_eq!(
+            with_user_bin(path("/usr/bin:/home/u/.local/bin/"), bin, true),
+            None,
+            "already on PATH"
+        );
+        assert_eq!(
+            with_user_bin(path("/usr/bin"), bin, false),
+            None,
+            "no folder"
+        );
+        assert_eq!(
+            with_user_bin(path("/usr/bin"), std::path::Path::new(".local/bin"), true),
+            None,
+            "a relative HOME adds nothing"
         );
     }
 
