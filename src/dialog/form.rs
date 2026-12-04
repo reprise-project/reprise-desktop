@@ -159,6 +159,15 @@ impl FormDialog {
         &mut self.form
     }
 
+    /// The form's "icon" picture.
+    pub fn icon(&self) -> Option<&crate::raster::Canvas> {
+        use reprisekit::controls::form::Control;
+        match self.form.item("icon").map(|i| &i.control) {
+            Some(Control::Picture { canvas, .. }) => canvas.as_ref(),
+            _ => None,
+        }
+    }
+
     /// Puts `icon` in the form's "icon" picture, for an icon that landed after the form was
     /// built. True when the picture changed.
     pub fn set_icon(&mut self, icon: crate::raster::Canvas) -> bool {

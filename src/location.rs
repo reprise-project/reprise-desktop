@@ -259,7 +259,7 @@ pub(crate) fn prompt_icon(
     crate::icon::unread_first(&mut state.icons, names, px).map(Arc::unwrap_or_clone)
 }
 
-/// Icons landed while a prompt showed a stand-in: each open prompt looks its picture up again.
+/// Icons landed while a prompt's picture was decoding: each open prompt looks it up again.
 pub(crate) fn icons_landed(state: &mut State) {
     for (i, _) in prompts(state) {
         if state.fit_prompt_icon(i) {

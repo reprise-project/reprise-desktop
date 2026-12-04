@@ -82,7 +82,8 @@ impl State {
     }
 
     /// Look the picture of dialog `index` up again at its output's draw scale, when it is the
-    /// session end's or a location prompt; true when the picture changed.
+    /// session end's or a location prompt; true when the picture changed. A theme icon still
+    /// decoding shows the picture shown before, at the new size, until it lands.
     pub(crate) fn fit_prompt_icon(&mut self, index: usize) -> bool {
         let Some(v) = self.dialogs.views.get(index) else {
             return false;
@@ -105,11 +106,19 @@ impl State {
                 crate::icon::IconWaiter::Location,
             ),
         };
+        let waited = self.icons.waits() != waits;
         self.note_icon_waits(waits, waiter);
-        match (self.dialogs.views[index].dialog.form_mut(), icon) {
-            (Some(f), Some(icon)) => f.set_icon(icon),
-            _ => false,
+        let (Some(f), Some(mut icon)) = (self.dialogs.views[index].dialog.form_mut(), icon) else {
+            return false;
+        };
+        // A theme icon's stand-in is blank and lands within frames; a file's is a picture.
+        if waited
+            && icon.pixels.iter().all(|&p| p == 0)
+            && let Some(shown) = f.icon()
+        {
+            icon = shown.resample_box(icon.width, icon.height);
         }
+        f.set_icon(icon)
     }
 
     pub fn invalidate_dialogs(&mut self) {
