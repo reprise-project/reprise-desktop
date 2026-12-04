@@ -68,6 +68,18 @@ pub struct Thumbs {
     generation: u64,
     worker: Option<JoinHandle<()>>,
     done_tx: Sender<Done>,
+    wake: Waker,
+    /// The read of home's thumbnailers [`Thumbs::follow_thumbnailers`] waits for.
+    thumbnailers: Option<reprisefs::thumbnailers::HomeReadWait>,
+}
+
+/// Wakes the loop when dropped: handed to a read under home that ends late.
+struct WakeOnDrop(Waker);
+
+impl Drop for WakeOnDrop {
+    fn drop(&mut self) {
+        self.0.wake();
+    }
 }
 
 impl Thumbs {
@@ -81,9 +93,10 @@ impl Thumbs {
         let (tx, req_rx) = channel::<Request>();
         let (done_tx, rx) = channel::<Done>();
         let test_tx = done_tx.clone();
+        let waker = wake.clone();
         let worker = std::thread::Builder::new()
             .name("thumbs".to_string())
-            .spawn(move || work(decoders, external, cache, req_rx, done_tx, wake));
+            .spawn(move || work(decoders, external, cache, req_rx, done_tx, waker));
         let worker = match worker {
             Ok(h) => Some(h),
             Err(e) => {
@@ -98,7 +111,33 @@ impl Thumbs {
             generation: 0,
             worker,
             done_tx: test_tx,
+            wake,
+            thumbnailers: None,
         }
+    }
+
+    /// Wakes the loop once the [`reprisefs::thumbnailers::home_read`] out now ends; called after
+    /// each pass of requests.
+    pub fn follow_thumbnailers(&mut self) {
+        if self.thumbnailers.is_some() {
+            return;
+        }
+        let Some(read) = reprisefs::thumbnailers::home_read() else {
+            return;
+        };
+        read.on_end(WakeOnDrop(self.wake.clone()));
+        self.thumbnailers = Some(read);
+    }
+
+    /// Whether the read [`Thumbs::follow_thumbnailers`] waits for has landed. Every request that
+    /// got no thumbnail is then forgotten, for the host to ask again.
+    pub fn take_thumbnailers_landed(&mut self) -> bool {
+        if !self.thumbnailers.as_ref().is_some_and(|r| r.ended()) {
+            return false;
+        }
+        self.thumbnailers = None;
+        self.pending.clear();
+        true
     }
 
     /// Hands `done` in as the worker would: tests deliver thumbnails without decoding.
@@ -763,6 +802,8 @@ mod tests {
                 generation: 0,
                 worker: None,
                 done_tx: keep,
+                wake: Waker::noop(),
+                thumbnailers: None,
             },
         )
     }

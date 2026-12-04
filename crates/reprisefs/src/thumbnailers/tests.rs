@@ -516,7 +516,21 @@ fn a_stopped_home_leaves_the_system_thumbnailers_until_it_answers() {
         list.for_mime("image/x-system").is_some(),
         "the system's thumbnailer"
     );
+    let read = home_read().expect("the read of home's folder is out");
+    let (told, ended) = std::sync::mpsc::channel::<()>();
+    read.on_end(told);
+    assert!(
+        crate::testfs::within(|| installed().for_mime("image/x-system").is_some()),
+        "a second ask waits on nothing while the read is out"
+    );
     drop(stopped);
+    assert_eq!(
+        ended.recv_timeout(Duration::from_secs(10)),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected),
+        "the host is told once the read ends"
+    );
+    assert!(read.ended());
+    assert!(home_read().is_none());
     std::fs::write(
         mine.join("mine.thumbnailer"),
         entry("/bin/sh", "image/x-mine"),
