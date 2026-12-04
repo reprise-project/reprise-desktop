@@ -98,9 +98,13 @@ impl Settings {
         self.window = (units.within(px.0), units.within(px.1));
     }
 
+    /// The state file, read on [`IO`] for [`reprisexdg::worker::WAIT`] at most; past it (a home
+    /// that stopped answering) the defaults.
     pub fn load() -> Settings {
-        repriseconf::statefile::load::<Settings>(&repriseconf::statefile::path("explorer"))
-            .clamped()
+        let read = IO.ask(reprisexdg::worker::WAIT, || {
+            repriseconf::statefile::load::<Settings>(&repriseconf::statefile::path("explorer"))
+        });
+        read.unwrap_or_default().clamped()
     }
 
     pub(crate) fn clamped(mut self) -> Settings {
@@ -250,12 +254,62 @@ impl Settings {
         }
     }
 
-    /// Writes the keys changed since `base` over the file's, so other folder windows keep theirs;
-    /// false when the write failed.
-    pub fn save(&self, base: &Settings) -> bool {
-        repriseconf::statefile::save_changes(&repriseconf::statefile::path("explorer"), base, self)
+    /// Queues on [`IO`] a write of the keys changed since `base` over the file's, so other folder
+    /// windows keep theirs; the answer is false when the write failed ([`Unsaved`]).
+    pub fn save(&self, base: &Settings, unsaved: &Unsaved) -> reprisexdg::worker::Answer<bool> {
+        let (now, base, unsaved) = (self.clone(), base.clone(), unsaved.clone());
+        IO.send(move || {
+            save_at(
+                &repriseconf::statefile::path("explorer"),
+                base,
+                &now,
+                &unsaved,
+            )
+        })
     }
 }
+
+/// The base of a window's earliest write that failed since one last landed: the next write takes
+/// the keys changed since it, so the keys of every failed write are written with it.
+pub(crate) type Unsaved = std::sync::Arc<std::sync::Mutex<Option<Settings>>>;
+
+fn save_at(path: &std::path::Path, base: Settings, now: &Settings, unsaved: &Unsaved) -> bool {
+    let earlier = lock(unsaved).clone();
+    let base = earlier.unwrap_or(base);
+    let written = repriseconf::statefile::save_changes(path, &base, now);
+    let mut slot = lock(unsaved);
+    match written {
+        true => *slot = None,
+        false => drop(slot.get_or_insert(base)),
+    }
+    written
+}
+
+/// Keeps `base` in `unsaved` for a write that never ran, in order with the writes.
+pub(crate) fn unwritten(base: Settings, unsaved: &Unsaved) {
+    let unsaved = unsaved.clone();
+    drop(IO.send(move || {
+        lock(&unsaved).get_or_insert(base);
+    }));
+}
+
+/// Answers once every settings read and write queued before it has run.
+pub(crate) fn queued_done() -> reprisexdg::worker::Answer<()> {
+    IO.send(|| ())
+}
+
+/// Whether a settings write is still out past its wait.
+pub(crate) fn writes_stuck() -> bool {
+    IO.stuck()
+}
+
+fn lock(unsaved: &Unsaved) -> std::sync::MutexGuard<'_, Option<Settings>> {
+    unsaved.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The state file's reads and writes, in order, off the loop, as it lies under home.
+static IO: std::sync::LazyLock<reprisexdg::worker::Worker> =
+    std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("explorer-settings"));
 
 /// `sort` as a field key, or as a file's older column index in the built-in order.
 fn sort_by_key<'de, D: Deserializer<'de>>(d: D) -> Result<(String, bool), D::Error> {
@@ -379,6 +433,40 @@ impl Folders {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_write_after_two_failed_ones_carries_the_keys_of_both() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        std::fs::write(dir.path().join("file"), "").expect("write");
+        let (broken, file) = (
+            dir.path().join("file/explorer"),
+            dir.path().join("explorer"),
+        );
+        let s0 = Settings::default();
+        assert!(save_at(&file, s0.clone(), &s0, &Unsaved::default()));
+        let unsaved = Unsaved::default();
+        let s1 = Settings {
+            mode: "details".into(),
+            ..s0.clone()
+        };
+        let s2 = Settings {
+            status_bar: !s0.status_bar,
+            ..s1.clone()
+        };
+        let s3 = Settings {
+            bar_width: s0.bar_width + 40,
+            ..s2.clone()
+        };
+        assert!(!save_at(&broken, s0.clone(), &s1, &unsaved));
+        assert!(!save_at(&broken, s1, &s2, &unsaved));
+        assert!(save_at(&file, s2, &s3, &unsaved));
+        let read = repriseconf::statefile::load::<Settings>(&file);
+        assert_eq!(
+            read, s3,
+            "the view, the status bar and the width are written"
+        );
+        assert_eq!(*lock(&unsaved), None, "nothing is left unsaved");
+    }
 
     #[test]
     fn load_raises_zero_and_negative_sizes_to_their_minimums() {

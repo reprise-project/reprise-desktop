@@ -287,3 +287,35 @@ fn a_folder_lists_while_the_templates_folder_does_not_answer() {
     }
     assert_eq!(ex.templates[0].label, "Letter");
 }
+
+#[test]
+fn a_window_reads_and_writes_its_settings_off_the_loop_while_the_state_file_does_not_answer() {
+    let Some(_) = dead_home(
+        "a_window_reads_and_writes_its_settings_off_the_loop_while_the_state_file_does_not_answer",
+    ) else {
+        return;
+    };
+    let file = repriseconf::statefile::path("explorer");
+    std::fs::create_dir_all(file.parent().expect("a state dir")).expect("mkdir");
+    let made = std::process::Command::new("mkfifo").arg(&file).status();
+    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    let start = Instant::now();
+    let settings = crate::settings::Settings::load();
+    quick(start, "Reading the settings");
+    assert_eq!(settings, crate::settings::Settings::default().clamped());
+
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let _ = ex.run(Command::ToggleStatusBar, &mut ctx);
+    let start = Instant::now();
+    let closed = ex.close(&mut ctx);
+    quick(start, "Closing with a settings change");
+    assert!(!closed.quit, "the close waits for the write");
+    // The read gave up on the file, so the write's own job waits for nothing.
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        !ex.wake(&mut ctx).quit,
+        "the close still waits for the write"
+    );
+}
