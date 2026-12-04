@@ -3,14 +3,17 @@
 //! not yet folded into it. Files under `$HOME` live in the `home` tree, files on a drive udev
 //! names in its `uuid-...` or `label-...` tree, the rest in `root`. Numbers in both files are
 //! big-endian. Writes go through gvfsd-metadata on the session bus, which owns the files.
+//! Lookups run on a [`Worker`] for [`WAIT`], since the database lies under home; past it a
+//! lookup finds nothing, and its folder is handed to the [`Changes`] once the read lands.
 
 use crate::places::mount_points;
 use reprisebus::mutex::lock;
+use reprisexdg::worker::{WAIT, Worker};
 use std::collections::{BTreeSet, HashMap};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 const TREE_MAGIC: &[u8] = b"\xda\x1ameta";
@@ -28,7 +31,10 @@ const FRESH: Duration = Duration::from_secs(1);
 /// Folder `dir`'s icon as Nautilus sets it: `metadata::custom-icon` (a `file://` URI) as a path,
 /// else `metadata::custom-icon-name` as a theme icon name.
 pub fn custom_icon(dir: &Path) -> Option<String> {
-    custom_icon_in(dir, &db_dir()?, home().as_deref(), &drive_tree)
+    let at = dir.to_path_buf();
+    asked(dir, move || {
+        custom_icon_in(&at, &db_dir()?, home().as_deref(), &drive_tree)
+    })
 }
 
 pub(crate) const ICON_KEYS: [&str; 2] = ["custom-icon", "custom-icon-name"];
@@ -39,17 +45,28 @@ pub const PICTURE_KEY: &str = "reprise-folder-picture";
 
 /// Folder `dir`'s picture as `gio set DIR metadata::reprise-folder-picture URI` set it.
 pub fn custom_picture(dir: &Path) -> Option<PathBuf> {
-    lookup_in(dir, PICTURE_KEY, &db_dir()?, home().as_deref(), &drive_tree)
-        .as_deref()
-        .and_then(file_path)
-        .map(PathBuf::from)
+    let at = dir.to_path_buf();
+    asked(dir, move || {
+        lookup_in(&at, PICTURE_KEY, &db_dir()?, home().as_deref(), &drive_tree)
+    })
+    .as_deref()
+    .and_then(file_path)
+    .map(PathBuf::from)
 }
 
 /// Clears `keys` of `dir` through gvfsd-metadata. Nothing is asked of the bus when none is set.
-pub fn unset(dir: &Path, keys: &[&str]) -> zbus::Result<()> {
-    let Some((tree, path, set)) =
-        db_dir().and_then(|db| set_keys_in(dir, keys, &db, home().as_deref(), &drive_tree))
-    else {
+pub fn unset(dir: &Path, keys: &[&'static str]) -> zbus::Result<()> {
+    let (at, asked_keys) = (dir.to_path_buf(), keys.to_vec());
+    let found = looked_up(dir, move || {
+        let db = db_dir()?;
+        set_keys_in(&at, &asked_keys, &db, home().as_deref(), &drive_tree)
+    });
+    let Some(found) = found else {
+        return Err(zbus::Error::Failure(
+            "the gvfs metadata database did not answer".into(),
+        ));
+    };
+    let Some((tree, path, set)) = found else {
         return Ok(());
     };
     // An unset is a byte 0, as GIO sends `gio set -t unset`; both paths are NUL-terminated.
@@ -69,6 +86,61 @@ pub fn unset(dir: &Path, keys: &[&str]) -> zbus::Result<()> {
     ))?;
     forget(&tree);
     Ok(())
+}
+
+static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("gvfs metadata"));
+
+/// Folders whose lookup missed its wait, handed to the [`Changes`] once a read lands.
+static MISSED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// The most folders [`MISSED`] holds: one browsing a big tree through the outage drops the rest.
+const MISSED_MAX: usize = 1024;
+
+/// `look`, a lookup of `dir`, on [`READS`]; None past [`WAIT`].
+fn asked<T: Send + 'static>(
+    dir: &Path,
+    look: impl FnOnce() -> Option<T> + Send + 'static,
+) -> Option<T> {
+    looked_up(dir, look).flatten()
+}
+
+/// [`asked`] that tells a lookup past [`WAIT`] (None) from one that found nothing.
+fn looked_up<T: Send + 'static>(
+    dir: &Path,
+    look: impl FnOnce() -> Option<T> + Send + 'static,
+) -> Option<Option<T>> {
+    // Noted before the ask, so a read that lands as the wait runs out still hands `dir` back.
+    let noted = {
+        let mut missed = lock(&MISSED);
+        missed.len() < MISSED_MAX && missed.insert(dir.to_path_buf())
+    };
+    // One place behind a stuck read: any lookup's hand-off returns every missed folder.
+    let found = READS.ask_or_leave("lookup", WAIT, look, |_| flush_missed());
+    if found.is_some() && noted {
+        lock(&MISSED).remove(dir);
+    }
+    found
+}
+
+/// Hands the folders in [`MISSED`] to the [`Changes`].
+fn flush_missed() {
+    let files = std::mem::take(&mut *lock(&MISSED));
+    changed(files);
+}
+
+/// Hands `files` to every live [`Changes`].
+fn changed(files: BTreeSet<PathBuf>) {
+    if files.is_empty() {
+        return;
+    }
+    let live: Vec<Arc<Listener>> = (lock(&LISTENERS))
+        .iter()
+        .filter_map(std::sync::Weak::upgrade)
+        .collect();
+    for l in live {
+        lock(&l.changed).extend(files.iter().cloned());
+        (l.wake)();
+    }
 }
 
 const METADATA: &str = "org.gtk.vfs.Metadata";
@@ -192,16 +264,7 @@ fn listen() -> zbus::Result<()> {
         let Some(file) = file_of(&tree, &path, home().as_deref(), &drive_mount) else {
             continue;
         };
-        let live: Vec<Arc<Listener>> = (lock(&LISTENERS))
-            .iter()
-            .filter_map(std::sync::Weak::upgrade)
-            .collect();
-        for l in live {
-            let mut changed = lock(&l.changed);
-            changed.insert(file.clone());
-            drop(changed);
-            (l.wake)();
-        }
+        changed(BTreeSet::from([file]));
     }
     Ok(())
 }
@@ -840,5 +903,43 @@ mod tests {
         );
         assert_eq!(file_path("https://example.org/a.png"), None);
         assert_eq!(file_path("file:///%ff.png"), None, "not UTF-8");
+    }
+
+    #[test]
+    fn a_lookup_finds_nothing_while_the_database_does_not_answer_and_its_folder_comes_back() {
+        const INSIDE: &str = "REPRISE_GVFSMETA_HOME_TEST";
+        if std::env::var_os(INSIDE).is_none() {
+            crate::testfs::in_own_namespace(
+                "gvfsmeta::tests::\
+                 a_lookup_finds_nothing_while_the_database_does_not_answer_and_its_folder_comes_back",
+                INSIDE,
+            );
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        // SAFETY: the child runs this one test, and no other thread reads the environment.
+        unsafe { std::env::set_var("XDG_DATA_HOME", t.path().join("data")) };
+        let db = db_dir().expect("a data home");
+        std::fs::create_dir_all(&db).unwrap();
+        let Some(stopped) = crate::testfs::StoppedMount::over(&db) else {
+            return;
+        };
+        let (woken, wakes) = std::sync::mpsc::channel();
+        let changes = Changes::new(move || {
+            let _ = woken.send(());
+        });
+        let folder = t.path().to_path_buf();
+        let asked = folder.clone();
+        assert_eq!(crate::testfs::within(move || custom_icon(&asked)), None);
+        assert!(changes.take().is_empty(), "nothing landed yet");
+        drop(stopped);
+        let until = Instant::now() + Duration::from_secs(10);
+        while !changes.take().contains(&folder) {
+            let left = until.saturating_duration_since(Instant::now());
+            assert!(
+                wakes.recv_timeout(left).is_ok(),
+                "the folder is handed back"
+            );
+        }
     }
 }

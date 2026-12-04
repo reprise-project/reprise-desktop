@@ -186,6 +186,7 @@ pub(crate) fn rows_over(dir: &Path, ctx: &mut Ctx) -> Explorer {
         icons,
         sizes,
         tree: Vec::new(),
+        late: None,
         templates: None,
     };
     ex.show_read(read, ctx);

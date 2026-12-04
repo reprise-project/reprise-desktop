@@ -974,27 +974,58 @@ pub fn follow_with(
     place: &Place,
     inp: &Inputs,
     icons: &mut IconCache,
-    mut read: Chain,
+    read: Chain,
 ) -> Vec<(Place, bool)> {
+    walk(tree, places, place, inp, icons, read, true).0
+}
+
+/// [`follow_with`] that reads nothing here: the walk stops at the first node to fill that `read`
+/// does not hold, selects it unfilled, and gives its path beside the places filled.
+pub fn follow_read(
+    tree: &mut TreeView,
+    places: &mut Places,
+    place: &Place,
+    inp: &Inputs,
+    icons: &mut IconCache,
+    read: Chain,
+) -> (Vec<(Place, bool)>, Option<Vec<usize>>) {
+    walk(tree, places, place, inp, icons, read, false)
+}
+
+fn walk(
+    tree: &mut TreeView,
+    places: &mut Places,
+    place: &Place,
+    inp: &Inputs,
+    icons: &mut IconCache,
+    mut read: Chain,
+    read_here: bool,
+) -> (Vec<(Place, bool)>, Option<Vec<usize>>) {
     let mut filled = Vec::new();
+    let mut unread = None;
+    // False when the walk stops at `path`, unread.
     let mut open = |tree: &mut TreeView, places: &mut Places, path: &[usize], want: &Place| {
-        let fill_it = match tree.node_mut(path) {
-            Some(n) if n.has_children => {
-                n.expanded = true;
-                n.children.is_empty()
-            }
-            _ => false,
-        };
-        if fill_it {
-            let art = match read.iter().position(|(p, _)| p == want) {
-                Some(k) => {
-                    let kids = read.swap_remove(k).1;
-                    fill_with(tree, places, path.to_vec(), kids, inp, icons)
-                }
+        let empty = tree
+            .node(path)
+            .is_some_and(|n| n.has_children && n.children.is_empty());
+        let kids = (read.iter().position(|(p, _)| p == want))
+            .filter(|_| empty)
+            .map(|k| read.swap_remove(k).1);
+        if empty && kids.is_none() && !read_here {
+            unread = Some(path.to_vec());
+            return false;
+        }
+        if let Some(n) = tree.node_mut(path).filter(|n| n.has_children) {
+            n.expanded = true;
+        }
+        if empty {
+            let art = match kids {
+                Some(kids) => fill_with(tree, places, path.to_vec(), kids, inp, icons),
                 None => fill(tree, places, path.to_vec(), inp, icons),
             };
             filled.push((want.clone(), art));
         }
+        true
     };
     // Of two nodes for one place (Home under the Desktop and under Computer), the one picked or
     // picked below stays; the walk would take the Desktop's.
@@ -1007,12 +1038,12 @@ pub fn follow_with(
     if let Some(path) = picked {
         open(tree, places, &path, place);
         tree.selected = Some(path);
-        return filled;
+        return (filled, unread);
     }
     let chain = chain(tree, place, inp.drive_mounts);
     let Some((mut path, first)) = start(tree, places, &chain) else {
         tree.selected = None;
-        return filled;
+        return (filled, unread);
     };
     for (k, want) in chain.iter().enumerate().skip(first) {
         if k > first {
@@ -1021,12 +1052,14 @@ pub fn follow_with(
             };
             path.push(i);
         }
-        open(tree, places, &path, want);
+        if !open(tree, places, &path, want) {
+            break;
+        }
     }
     if !path.is_empty() {
         tree.selected = Some(path);
     }
-    filled
+    (filled, unread)
 }
 
 #[cfg(test)]

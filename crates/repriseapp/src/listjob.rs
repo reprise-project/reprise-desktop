@@ -1,7 +1,7 @@
 //! A folder listing read on a thread, so a mount that stopped answering hangs the read and never
 //! the program's loop. The loop waits a moment for it, else takes it once the thread wakes it.
 
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Duration;
 
 use crate::Waker;
@@ -38,6 +38,13 @@ impl<T: Send + 'static> Job<T> {
             }
         }));
         Job(rx)
+    }
+
+    /// A job a thread of the caller's answers through the sender. It wakes no one: that thread
+    /// fires the waker once it sends.
+    pub fn pair() -> (Sender<T>, Job<T>) {
+        let (tx, rx) = channel();
+        (tx, Job(rx))
     }
 
     /// The answer, if it comes within `wait`.
