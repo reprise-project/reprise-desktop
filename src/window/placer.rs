@@ -367,10 +367,7 @@ impl State {
         let over = if home.is_some() { way.over } else { [0; 4] };
         let cur = win.unshaded_frame();
         let own = (win.client_w, win.client_h);
-        let pending = (win.xdg())
-            .filter(|_| win.size_pending())
-            .and_then(|t| t.with_pending_state(|s| s.size))
-            .map_or(own, |s| (s.w, s.h));
+        let pending = win.pending_size().unwrap_or(own);
         let chrome = (cur.width - own.0, cur.height - own.1);
         let now_size = (pending.0 + chrome.0, pending.1 + chrome.1);
         let same_room = way.under == Some((on.area, chrome));
