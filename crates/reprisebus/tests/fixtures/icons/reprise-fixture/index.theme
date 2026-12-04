@@ -1,0 +1,12 @@
+[Icon Theme]
+Name=Reprise Test Fixture
+Comment=The icons and pointers the preview tests draw
+Directories=16x16/apps,32x32/apps
+
+[16x16/apps]
+Size=16
+Type=Fixed
+
+[32x32/apps]
+Size=32
+Type=Fixed

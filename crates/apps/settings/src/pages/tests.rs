@@ -708,7 +708,7 @@ fn render_the_pages() {
     fill_layouts(&mut sheet, &two, &reg(), "us", Some(1));
     let ground = (theme.colors.window, theme.colors.window_text);
     let pic = crate::cursors::preview(
-        "Adwaita",
+        reprisebus::testsession::ICONS,
         32,
         preview_size(Area::MIN, reprisekit::theme::TextUnits::ONE),
         ground,

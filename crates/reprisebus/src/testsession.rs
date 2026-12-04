@@ -3,7 +3,10 @@
 //! `/usr/share`), the runtime folder and TMPDIR at empty folders of the process's own and drops
 //! the buses and displays, before `main`, so no test reads or writes the user's session or reads
 //! the machine's, and whatever a test leaves in the temp folder goes with the session folder.
-//! The one machine folder a test sees is [`MIME`], which the system data folder links to.
+//! The system data folder holds a link to the machine's [`MIME`], the one machine folder a test
+//! sees, and the [`ICONS`] theme: links to the tree's fixture icons and pointers drawn afresh.
+
+mod cursors;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -37,9 +40,39 @@ const SYSTEM: [(&str, &str); 2] = [("XDG_CONFIG_DIRS", "etc-xdg"), ("XDG_DATA_DI
 /// Where CI's shared-mime-info package installs the database the file type tests read.
 const MIME: &str = "/usr/share/mime";
 
+/// The icon and cursor theme the session's data folder holds, for preview tests to draw.
+pub const ICONS: &str = "reprise-fixture";
+
+/// Where the [`ICONS`] theme's index and icons, links to reprisekit's art, lie in the tree.
+const FIXTURE: &str = "crates/reprisebus/tests/fixtures/icons/reprise-fixture";
+
+/// The checkout's [`FIXTURE`]: above the crate cargo names to the running test, as cargo reuses
+/// a unit compiled in another checkout and nextest runs an archive moved to another, else the
+/// one reprisebus was compiled in.
+fn fixture() -> Option<PathBuf> {
+    let running = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
+    let compiled = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    (running.iter().flat_map(|d| d.ancestors()))
+        .chain([compiled.as_path()])
+        .map(|d| d.join(FIXTURE))
+        .find(|d| d.is_dir())
+}
+
+/// Builds the [`ICONS`] theme in `theme`: a link to each of the fixture's entries, and the
+/// pointers.
+fn fixture_theme(theme: &Path) {
+    let _ = std::fs::create_dir_all(theme);
+    let entries = fixture().and_then(|d| std::fs::read_dir(d).ok());
+    for entry in entries.into_iter().flatten().flatten() {
+        let _ = std::os::unix::fs::symlink(entry.path(), theme.join(entry.file_name()));
+    }
+    cursors::write(&theme.join("cursors"));
+}
+
 /// Variables that lead to the user's own files, buses or displays.
-const DROPPED: [&str; 7] = [
+const DROPPED: [&str; 8] = [
     "REPRISE_CONFIG",
+    "XCURSOR_PATH",
     "DBUS_SESSION_BUS_ADDRESS",
     "AT_SPI_BUS_ADDRESS",
     "WAYLAND_DISPLAY",
@@ -123,6 +156,7 @@ pub fn enter() {
     if Path::new(MIME).join("globs2").is_file() {
         let _ = std::os::unix::fs::symlink(MIME, dir().join("share/mime"));
     }
+    fixture_theme(&dir().join("share/icons").join(ICONS));
     let _ = std::fs::create_dir_all(&runtime);
     let _ = std::fs::create_dir_all(&tmp);
     // SAFETY: `.init_array` runs `enter` before `main`, so no other thread reads the environment,
@@ -173,8 +207,24 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert!(
-            shared.iter().all(|n| n == "mime"),
-            "the system data folder holds the mime database alone: {shared:?}"
+            shared.iter().all(|n| n == "mime" || n == "icons"),
+            "the system data folder holds the mime database and the fixture icons alone: {shared:?}"
+        );
+        let fixture = dir().join("share/icons").join(ICONS);
+        assert!(
+            fixture.join("index.theme").is_file(),
+            "the fixture theme is there"
+        );
+        assert!(
+            fixture.join("32x32/apps/system-run.png").is_file(),
+            "the fixture icons reach reprisekit's art"
+        );
+        let pointers = std::fs::read_dir(fixture.join("cursors")).unwrap().count();
+        let default = std::fs::read(fixture.join("cursors/default")).unwrap();
+        assert_eq!(
+            (pointers, &default[..4], default.len()),
+            (13, &b"Xcur"[..], 16 + 12 + 36 + 32 * 32 * 4),
+            "one 32 px XCursor pointer per preview role"
         );
         assert_eq!(
             dir().join("share/mime/globs2").is_file(),

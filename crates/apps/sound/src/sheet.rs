@@ -2243,7 +2243,7 @@ mod tests {
             .push(app("mystery-player", "Mystery Player", &[93], 0.3, false));
         let mut s = sheet(&snap);
         let cache = IconCache::new(IconTheme::load(
-            &std::env::var(reprisekit::icontheme::ENV).unwrap_or_else(|_| "hicolor".into()),
+            reprisebus::testsession::ICONS,
             &IconTheme::default_roots(),
         ));
         let icons = crate::appicons::Resolver::default().icons(&snap.apps, &cache, 16);
