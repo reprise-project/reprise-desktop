@@ -424,6 +424,7 @@ fn run(
     fsjobs::setup(&mut state);
     desktopview::setup(&mut state);
     desktopview::relist_on_loop(&mut state);
+    cursor::wake_on_loop(&mut state);
     dialogview::setup(&mut state);
     state.refresh_recent();
     state.keyboard_setup();
