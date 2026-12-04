@@ -101,6 +101,13 @@ pub fn setup(state: &mut State) {
     sync(state);
 }
 
+impl State {
+    /// The desktop file of indexed program `id`, where the last scan found it.
+    pub(crate) fn app_file(&self, id: &reprisefs::apps::DesktopId) -> Option<PathBuf> {
+        self.app_files.get(id).map(|f| f.path.clone())
+    }
+}
+
 fn sync(state: &mut State) {
     sync_with(state, || wants(&reprisefs::apps::default_dirs()));
 }
@@ -155,13 +162,14 @@ fn rescan(state: &mut State) {
     }
     w.scanning = true;
     state.spawn_fs_job(|| {
-        let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
-        let uninstall = crate::startmenu::uninstall_offers(&apps);
+        let (apps, files) = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
+        let uninstall = crate::startmenu::uninstall_offers(&files);
         let providers =
             reprisefs::searchproviders::scan(&reprisefs::searchproviders::default_dirs());
         Box::new(move |state: &mut State| {
             log::info!("app index rescanned ({} entries)", apps.len());
             state.app_index = apps;
+            state.app_files = files;
             state.session.owe();
             state.app_uninstall = uninstall;
             state.search_providers = providers;

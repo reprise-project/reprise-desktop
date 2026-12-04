@@ -1660,7 +1660,25 @@ fn walk(dir: &Path) -> Vec<Folder> {
 /// its subfolders'; result sorted by name, case-insensitive. An excluded entry in an earlier
 /// directory still shadows the same id in later directories, per the desktop-entry spec.
 pub fn scan(dirs: &[PathBuf]) -> Vec<AppEntry> {
-    let mut seen: HashMap<DesktopId, Option<AppEntry>> = HashMap::new();
+    scan_files(dirs).0
+}
+
+/// What a list shows of an indexed entry besides its [`AppEntry`], read with it by [`scan_files`]
+/// so a click or hover never reads the file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntryFile {
+    /// The file [`find_file_in`] finds for the entry's id.
+    pub path: PathBuf,
+    /// [`subtitle`]'s line.
+    pub subtitle: Option<String>,
+    /// `Comment` in the session's language ([`localized`]); empty without one.
+    pub comment: String,
+}
+
+/// [`scan`], with each entry's [`EntryFile`] by id.
+pub fn scan_files(dirs: &[PathBuf]) -> (Vec<AppEntry>, HashMap<DesktopId, EntryFile>) {
+    let locales = reprisekit::i18n::ui_locales();
+    let mut seen: HashMap<DesktopId, Option<(AppEntry, EntryFile)>> = HashMap::new();
     for folder in dirs.iter().flat_map(|d| walk(d)) {
         for (id, path) in folder.files {
             if seen.contains_key(&id) {
@@ -1669,15 +1687,31 @@ pub fn scan(dirs: &[PathBuf]) -> Vec<AppEntry> {
             let Ok(text) = read_desktop_file(&path) else {
                 continue;
             };
-            let app = parse_desktop_any(&text, &id);
+            let app = parse_desktop_any_in(&text, &id, locales).map(|app| {
+                let kv = desktop_entry_kv(&text);
+                let comment = localized(&kv, "Comment", locales).unwrap_or_default();
+                let file = EntryFile {
+                    subtitle: subtitle_in(&text, locales),
+                    comment: comment.to_string(),
+                    path,
+                };
+                (app, file)
+            });
             seen.insert(id, app);
         }
     }
-    let mut list: Vec<AppEntry> = seen.into_values().flatten().collect();
+    let (mut list, files): (Vec<AppEntry>, HashMap<DesktopId, EntryFile>) = seen
+        .into_values()
+        .flatten()
+        .map(|(app, file)| {
+            let id = app.id.clone();
+            (app, (id, file))
+        })
+        .unzip();
     // Apps sharing a name break on their id: HashMap order changes from
     // run to run.
     list.sort_by_cached_key(|a| (a.name.to_lowercase(), a.id.clone()));
-    list
+    (list, files)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

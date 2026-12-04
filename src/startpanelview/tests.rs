@@ -2798,8 +2798,8 @@ fn a_found_files_row_opens_the_file_menu() {
     assert!(commands.contains(&Some(crate::desktopview::DesktopCommand::OpenFileLocation)));
 }
 
-/// Add to Desktop looks the program's file up off the loop: with the user's applications folder
-/// on a mount that stopped answering the click returns at once, and once the folder answers the
+/// Add to Desktop copies the program's file off the loop: with the user's applications folder on
+/// a mount that stopped answering the click returns at once, and once the folder answers the
 /// program's launcher lands on the desktop.
 #[test]
 fn add_to_desktop_never_waits_on_a_stopped_applications_folder() {
@@ -2819,8 +2819,8 @@ fn add_to_desktop_never_waits_on_a_stopped_applications_folder() {
     h.output("TEST-1", 1024, 768);
     crate::fsjobs::setup(&mut h.state);
     crate::desktopview::create(&mut h.state, desk.clone(), Default::default(), None);
-    let id = "writer.desktop".parse().expect("an id");
-    h.state.app_index = vec![reprisefs::apps::parse_desktop(text, &id).expect("Writer")];
+    (h.state.app_index, h.state.app_files) =
+        reprisefs::apps::scan_files(std::slice::from_ref(&apps));
     let add = || crate::startmenu::StartRow::AddToDesktop("writer.desktop".into());
 
     let stopped = crate::harness::StoppedMount::over(&apps);
@@ -2843,4 +2843,92 @@ fn add_to_desktop_never_waits_on_a_stopped_applications_folder() {
         h.dispatch();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+}
+
+/// A program's rows take its file, subtitle and comment from the app index's scan: with the
+/// user's applications folder on a mount that stopped answering, opening the panel, the row's
+/// tooltip, the program's menu with its on-desktop check, and its Properties, Open File Location
+/// and Uninstall rows all return at once.
+#[test]
+fn program_rows_never_wait_on_a_stopped_applications_folder() {
+    if !crate::harness::in_child_with_mounts(
+        "startpanelview::tests::program_rows_never_wait_on_a_stopped_applications_folder",
+    ) {
+        return;
+    }
+    let apps = reprisefs::apps::user_applications_dir().expect("a data home");
+    std::fs::create_dir_all(&apps).expect("mkdir");
+    let text = "[Desktop Entry]\nType=Application\nName=Writer\nGenericName=Word Processor\n\
+                Comment=Write letters\nExec=x %f\n";
+    std::fs::write(apps.join("writer.desktop"), text).expect("write");
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("a test home"));
+    let desk = home.join("Desktop");
+    std::fs::create_dir_all(&desk).expect("mkdir");
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    crate::desktopview::create(&mut h.state, desk, Default::default(), None);
+    (h.state.app_index, h.state.app_files) =
+        reprisefs::apps::scan_files(std::slice::from_ref(&apps));
+    let id: reprisefs::apps::DesktopId = "writer.desktop".parse().expect("an id");
+    h.state.launches.pin(&id);
+    let row = || "writer.desktop".to_string();
+
+    let stopped = crate::harness::StoppedMount::over(&apps);
+    h.state.toggle_start(h.state.bars[0].tree);
+    let v = h.state.start_panel.as_ref().expect("Start opened");
+    assert_eq!(
+        v.model.pinned[0].detail.as_deref(),
+        Some("Word Processor"),
+        "the pinned row's second line"
+    );
+    assert_eq!(
+        h.state.start_panel_tip(Spot::Program(0)).as_deref(),
+        Some("Write letters")
+    );
+    assert!(h.state.program_menu_of(0, false).is_some());
+    crate::spawn::record();
+    h.state
+        .start_row(crate::startmenu::StartRow::Properties(row()));
+    h.state
+        .start_row(crate::startmenu::StartRow::OpenFileLocation(row()));
+    h.state
+        .start_row(crate::startmenu::StartRow::Uninstall(row()));
+    assert_eq!(
+        crate::spawn::recorded().len(),
+        3,
+        "each row found the program's file"
+    );
+    drop(stopped);
+}
+
+/// Unpin from Taskbar removes the button's file and reads the Quick Launch folder on a file job:
+/// with that folder on a mount that stopped answering, the row returns at once.
+#[test]
+fn unpin_from_taskbar_never_waits_on_a_stopped_quick_launch_folder() {
+    if !crate::harness::in_child_with_mounts(
+        "startpanelview::tests::unpin_from_taskbar_never_waits_on_a_stopped_quick_launch_folder",
+    ) {
+        return;
+    }
+    let apps = reprisefs::apps::user_applications_dir().expect("a data home");
+    std::fs::create_dir_all(&apps).expect("mkdir");
+    let text = "[Desktop Entry]\nType=Application\nName=Writer\nExec=x %f\n";
+    std::fs::write(apps.join("writer.desktop"), text).expect("write");
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    (h.state.app_index, h.state.app_files) =
+        reprisefs::apps::scan_files(std::slice::from_ref(&apps));
+    let id: reprisefs::apps::DesktopId = "writer.desktop".parse().expect("an id");
+    let row = || "writer.desktop".to_string();
+    h.state
+        .start_row(crate::startmenu::StartRow::PinTaskbar(row()));
+    assert!(h.state.quick_file_of(&id).is_some(), "pinned");
+    let quick = reprisefs::quicklaunch::dir().expect("a config home");
+
+    crate::fsjobs::setup(&mut h.state);
+    let stopped = crate::harness::StoppedMount::over(&quick);
+    h.state
+        .start_row(crate::startmenu::StartRow::UnpinTaskbar(row()));
+    drop(stopped);
 }

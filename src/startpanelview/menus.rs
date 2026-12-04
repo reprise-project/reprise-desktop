@@ -383,7 +383,7 @@ impl State {
                 }
             }
             StartRow::PinTaskbar(a) => {
-                if let Some(src) = entry(self, a).and_then(|e| reprisefs::apps::find_file(&e.id)) {
+                if let Some(src) = entry(self, a).and_then(|e| self.app_file(&e.id)) {
                     self.quick_add(vec![src], None, Vec::new());
                 }
             }
@@ -416,7 +416,7 @@ impl State {
                 self.redraw_start_panel();
             }
             StartRow::Uninstall(a) => {
-                let file = entry(self, a).and_then(|e| reprisefs::apps::find_file(&e.id));
+                let file = entry(self, a).and_then(|e| self.app_file(&e.id));
                 self.close_start_panel();
                 if let Some(file) = file {
                     let program = [OsStr::new("reprise-updates"), OsStr::new("--uninstall")];
@@ -440,14 +440,16 @@ impl State {
                 RecentFileRow::Remove => self.remove_recent(path.clone()),
             },
             StartRow::OpenFileLocation(a) => {
-                let file = entry(self, a).and_then(|e| reprisefs::apps::find_file(&e.id));
+                let file = entry(self, a).and_then(|e| self.app_file(&e.id));
                 self.close_start_panel();
                 if let Some(file) = file {
                     self.open_file_location(&file);
                 }
             }
             StartRow::AddToDesktop(a) => {
-                let Some(e) = entry(self, a) else {
+                let Some((file, entry)) =
+                    entry(self, a).and_then(|e| Some((self.app_file(&e.id)?, e)))
+                else {
                     return;
                 };
                 let Some(view) = self.desktop.as_ref() else {
@@ -455,10 +457,7 @@ impl State {
                 };
                 let dir = view.dir.clone();
                 let taken = view.entries.iter().map(|e| e.name.clone()).collect();
-                let app = move || {
-                    let file = reprisefs::apps::find_file(&e.id)?;
-                    Some(vec![(DragSource::App { entry: e, file }, None, None)])
-                };
+                let app = move || Some(vec![(DragSource::App { entry, file }, None, None)]);
                 self.write_launchers(dir, DropOp::Copy, app, taken);
             }
             StartRow::Properties(a) => {
@@ -466,7 +465,7 @@ impl State {
                     return;
                 };
                 self.close_start_panel();
-                if let Some(file) = reprisefs::apps::find_file(&e.id) {
+                if let Some(file) = self.app_file(&e.id) {
                     self.show_properties(&[file]);
                 }
             }

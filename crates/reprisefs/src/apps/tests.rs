@@ -683,6 +683,34 @@ fn a_nested_entry_takes_its_dash_joined_id_and_earlier_dirs_shadow_it() {
         find_file_in(&dirs, &"wine-Programs-Gone.desktop".parse().unwrap()),
         None
     );
+    let (apps, files) = scan_files(&dirs);
+    assert_eq!(files.len(), apps.len());
+    for a in &apps {
+        assert_eq!(
+            Some(&files[&a.id].path),
+            find_file_in(&dirs, &a.id).as_ref(),
+            "the scan keeps {} where find_file_in finds it",
+            a.id
+        );
+    }
+}
+
+#[test]
+fn a_scanned_entry_keeps_its_subtitle_and_comment() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "[Desktop Entry]\nType=Application\nName=Writer\nGenericName=Word Processor\n\
+                Comment=Write letters\nExec=writer\n";
+    std::fs::write(dir.path().join("writer.desktop"), text).unwrap();
+    write_entry(&dir.path().join("plain.desktop"), "plain");
+    let (_, files) = scan_files(&[dir.path().to_path_buf()]);
+    let writer = &files[&"writer.desktop".parse().unwrap()];
+    assert_eq!(writer.subtitle.as_deref(), Some("Word Processor"));
+    assert_eq!(writer.comment, "Write letters");
+    let plain = &files[&"plain.desktop".parse().unwrap()];
+    assert_eq!(
+        (plain.subtitle.as_deref(), plain.comment.as_str()),
+        (None, "")
+    );
 }
 
 #[test]

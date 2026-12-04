@@ -1295,3 +1295,49 @@ fn a_click_on_a_folder_whose_submenu_the_hover_opened_keeps_it_open_and_gives_it
     h.click(x, y);
     assert_eq!(h.state.menus.len(), 3, "a click opens a closed folder");
 }
+
+/// Pin and Unpin run their file work and Quick Launch scans in the order asked: an Unpin waits
+/// for the Pin before it, so the Pin's scan never lands last and brings the unpinned button back.
+#[test]
+fn quick_launch_pins_and_unpins_land_in_the_order_asked() {
+    if !crate::harness::in_child(
+        "menuview::tests::quick_launch_pins_and_unpins_land_in_the_order_asked",
+    ) {
+        return;
+    }
+    let apps = reprisefs::apps::user_applications_dir().expect("a data home");
+    std::fs::create_dir_all(&apps).expect("mkdir");
+    for name in ["Writer", "Paint"] {
+        let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec=x %f\n");
+        std::fs::write(apps.join(format!("{}.desktop", name.to_lowercase())), text).expect("write");
+    }
+    let id = |s: &str| -> reprisefs::apps::DesktopId { s.parse().expect("an id") };
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state
+        .quick_add(vec![apps.join("paint.desktop")], None, Vec::new());
+    let paint = h.state.quick_file_of(&id("paint.desktop")).expect("pinned");
+    let paint_file = reprisefs::quicklaunch::dir()
+        .expect("a config home")
+        .join(&paint);
+
+    crate::fsjobs::setup(&mut h.state);
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    drop(super::activate::QUICK_JOBS.send(move || gate.recv().is_ok()));
+    h.state
+        .quick_add(vec![apps.join("writer.desktop")], None, Vec::new());
+    h.state.quick_remove(&paint);
+    h.run_for(200);
+    assert!(
+        paint_file.exists(),
+        "the Unpin waits for the Quick Launch work asked before it"
+    );
+    drop(go);
+    h.until("the Unpin lands", |s| {
+        s.quick_file_of(&id("paint.desktop")).is_none()
+    });
+    assert!(
+        h.state.quick_file_of(&id("writer.desktop")).is_some(),
+        "the Pin landed first"
+    );
+}

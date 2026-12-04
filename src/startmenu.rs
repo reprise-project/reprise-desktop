@@ -59,7 +59,7 @@ impl State {
         let pinned_taskbar = self.quick_file_of(&entry.id).is_some();
         let uninstall = (self.app_uninstall.get(&entry.id).copied()).unwrap_or(Uninstall::Absent);
         let on_desktop = (self.desktop.as_ref()).is_some_and(|d| {
-            let name = copied_name(&entry.id, &reprisefs::apps::default_dirs());
+            let name = copied_name(&entry.id, self.app_file(&entry.id).as_deref());
             d.entries.iter().any(|e| e.name == name)
         });
         Some(program_menu(
@@ -419,11 +419,10 @@ pub enum Uninstall {
     Absent,
 }
 
-/// The name Add to desktop copies `id`'s file under: its file name in `dirs` (`kde-foo.desktop`
-/// stored as `kde/foo.desktop` is `foo.desktop`), else the id.
-fn copied_name(id: &reprisefs::apps::DesktopId, dirs: &[std::path::PathBuf]) -> String {
-    (reprisefs::apps::find_file_in(dirs, id).as_deref())
-        .and_then(std::path::Path::file_name)
+/// The name Add to desktop copies `id`'s `file` under: its file name (`kde-foo.desktop` stored as
+/// `kde/foo.desktop` is `foo.desktop`), else the id.
+fn copied_name(id: &reprisefs::apps::DesktopId, file: Option<&std::path::Path>) -> String {
+    (file.and_then(std::path::Path::file_name))
         .map_or_else(|| id.as_str().into(), |n| n.to_string_lossy().into_owned())
 }
 
@@ -436,39 +435,34 @@ pub(crate) fn no_packagekit_tip() -> String {
 }
 
 impl Uninstall {
-    /// What the menu of a program `remover` removes offers (None: no desktop file): a Flatpak
-    /// app (only with `flatpak`), a system package (greyed without `packagekit`) or a launcher an
-    /// app installed is uninstalled; the user's own entry is not.
-    pub fn of(
-        remover: Option<reprisefs::software::Remover>,
-        packagekit: bool,
-        flatpak: bool,
-    ) -> Uninstall {
+    /// What the menu of a program `remover` removes offers: a Flatpak app (only with
+    /// `flatpak`), a system package (greyed without `packagekit`) or a launcher an app installed
+    /// is uninstalled; the user's own entry is not.
+    pub fn of(remover: reprisefs::software::Remover, packagekit: bool, flatpak: bool) -> Uninstall {
         use reprisefs::software::Remover;
         match remover {
-            Some(Remover::Flatpak(_)) if flatpak => Uninstall::Offered,
-            Some(Remover::Flatpak(_)) => Uninstall::Absent,
-            Some(Remover::Launcher) => Uninstall::Offered,
-            Some(Remover::Package) if packagekit => Uninstall::Offered,
-            Some(Remover::Package) => Uninstall::Greyed,
-            Some(Remover::None) | None => Uninstall::Absent,
+            Remover::Flatpak(_) if flatpak => Uninstall::Offered,
+            Remover::Flatpak(_) => Uninstall::Absent,
+            Remover::Launcher => Uninstall::Offered,
+            Remover::Package if packagekit => Uninstall::Offered,
+            Remover::Package => Uninstall::Greyed,
+            Remover::None => Uninstall::Absent,
         }
     }
 }
 
-/// What each of `apps`' menus offers for Uninstall, by id, from where its desktop file is.
-/// Reads the file system: runs with the app index's scan, never from a click.
+/// What the menu of each program in `files` offers for Uninstall, by id, from where its desktop
+/// file is. Reads the file system: runs with the app index's scan, never from a click.
 pub fn uninstall_offers(
-    apps: &[reprisefs::apps::AppEntry],
+    files: &std::collections::HashMap<reprisefs::apps::DesktopId, reprisefs::apps::EntryFile>,
 ) -> std::collections::HashMap<reprisefs::apps::DesktopId, Uninstall> {
     use reprisefs::software::{flatpak_present, packagekit_present, remover_among};
     let installs = reprisefs::flatpak::installations();
     let (packagekit, flatpak) = (packagekit_present(), flatpak_present());
-    (apps.iter())
-        .map(|a| {
-            let file = reprisefs::apps::find_file(&a.id);
-            let remover = file.map(|f| remover_among(&f, &installs));
-            (a.id.clone(), Uninstall::of(remover, packagekit, flatpak))
+    (files.iter())
+        .map(|(id, f)| {
+            let remover = remover_among(&f.path, &installs);
+            (id.clone(), Uninstall::of(remover, packagekit, flatpak))
         })
         .collect()
 }
@@ -819,7 +813,7 @@ mod tests {
     #[test]
     fn uninstall_follows_what_removes_the_program() {
         use reprisefs::software::{Installation, Remover};
-        let flatpak = Some(Remover::Flatpak(Installation::User));
+        let flatpak = Remover::Flatpak(Installation::User);
         assert_eq!(Uninstall::of(flatpak, false, true), Uninstall::Offered);
         assert_eq!(
             Uninstall::of(flatpak, true, false),
@@ -827,26 +821,18 @@ mod tests {
             "a Flatpak app without the flatpak program"
         );
         assert_eq!(
-            Uninstall::of(Some(Remover::Launcher), false, false),
+            Uninstall::of(Remover::Launcher, false, false),
             Uninstall::Offered
         );
         assert_eq!(
-            Uninstall::of(Some(Remover::Package), true, false),
+            Uninstall::of(Remover::Package, true, false),
             Uninstall::Offered
         );
         assert_eq!(
-            Uninstall::of(Some(Remover::Package), false, true),
+            Uninstall::of(Remover::Package, false, true),
             Uninstall::Greyed
         );
-        assert_eq!(
-            Uninstall::of(Some(Remover::None), true, true),
-            Uninstall::Absent
-        );
-        assert_eq!(
-            Uninstall::of(None, true, true),
-            Uninstall::Absent,
-            "no desktop file"
-        );
+        assert_eq!(Uninstall::of(Remover::None, true, true), Uninstall::Absent);
     }
 
     #[test]
@@ -985,20 +971,16 @@ mod tests {
 
     #[test]
     fn a_program_from_a_subfolder_is_copied_under_its_file_name() {
-        let apps = std::env::temp_dir().join(format!("reprise-copied-{}", std::process::id()));
-        std::fs::create_dir_all(apps.join("kde")).unwrap();
-        std::fs::write(apps.join("kde/foo.desktop"), "").unwrap();
-        let dirs = [apps.clone()];
+        let file = std::path::Path::new("/apps/kde/foo.desktop");
         assert_eq!(
-            copied_name(&"kde-foo.desktop".parse().unwrap(), &dirs),
+            copied_name(&"kde-foo.desktop".parse().unwrap(), Some(file)),
             "foo.desktop"
         );
         assert_eq!(
-            copied_name(&"gone.desktop".parse().unwrap(), &dirs),
+            copied_name(&"gone.desktop".parse().unwrap(), None),
             "gone.desktop",
             "the id while no file holds it"
         );
-        std::fs::remove_dir_all(&apps).unwrap();
     }
 
     #[test]

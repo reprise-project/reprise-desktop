@@ -189,7 +189,7 @@ impl State {
             .then(|| self.start_spot_app(spot))
             .flatten()
             .and_then(|(a, _)| self.app_index.get(a).cloned())
-            .and_then(|e| Some((reprisefs::apps::find_file(&e.id)?, e)));
+            .and_then(|e| Some((self.app_file(&e.id)?, e)));
         match program {
             Some((file, entry)) => self.start_panel_row_press(spot, entry, file),
             None => self.start_panel_event(|m| m.press(spot, b)),
@@ -282,9 +282,8 @@ impl State {
             _ => {}
         }
         let (app, _) = self.start_spot_app(s)?;
-        let file = reprisefs::apps::find_file(&self.app_index.get(app)?.id)?;
-        let comment = reprisefs::launcher::Launcher::read(&file)?.comment;
-        (!comment.trim().is_empty()).then_some(comment)
+        let comment = &self.app_files.get(&self.app_index.get(app)?.id)?.comment;
+        (!comment.trim().is_empty()).then(|| comment.clone())
     }
 
     fn start_panel_activate(&mut self, s: Spot) {

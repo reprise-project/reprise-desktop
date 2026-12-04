@@ -380,7 +380,7 @@ impl State {
             Some(MenuKind::Programs(apps)) => apps.get(row).cloned(),
             _ => None,
         };
-        let file = app.as_ref().and_then(|a| reprisefs::apps::find_file(&a.id));
+        let file = app.as_ref().and_then(|a| self.app_file(&a.id));
         match (app, file) {
             (Some(entry), Some(file)) => self.arm_drag(
                 vec![DragSource::App { entry, file }],
@@ -1477,18 +1477,15 @@ mod tests {
     #[test]
     fn a_seat_drag_from_a_menu_leaves_it_open_on_escape_and_on_a_drop_back_on_it() {
         const KEY_ESC: u32 = 1;
-        // A row press arms a drag only for a program whose desktop file is found, so the test
-        // writes one into its own data folder under an id no system installs.
+        // A row press arms a drag only for a program the app index holds a file for.
         let id = "reprise-seat-drag-test.desktop";
-        let dir = reprisefs::apps::user_applications_dir().expect("the test HOME");
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join(id);
-        std::fs::write(
-            &file,
-            "[Desktop Entry]\nType=Application\nName=Notepad\nExec=reprise-notepad\n",
-        )
-        .unwrap();
         let mut h = crate::menuview::tests::accessories_cascade_with(id);
+        let file = reprisefs::apps::EntryFile {
+            path: format!("/usr/share/applications/{id}").into(),
+            subtitle: None,
+            comment: String::new(),
+        };
+        h.state.app_files.insert(id.parse().unwrap(), file);
         let m = &h.state.menus[2];
         let (x, y) = (f64::from(m.x + 20), f64::from(m.y + 8));
         let m = &h.state.menus[1];
@@ -1523,7 +1520,6 @@ mod tests {
         h.pointer_to(900.0, 300.0);
         h.button(BTN_LEFT, false);
         assert!(h.state.menus.is_empty(), "let go off them, they close");
-        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]

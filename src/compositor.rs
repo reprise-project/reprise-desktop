@@ -373,6 +373,9 @@ pub struct State {
     /// Reloads `icons` when a directory of its theme changes (`iconwatch`).
     pub icon_watch: crate::iconwatch::IconWatch,
     pub app_index: Vec<reprisefs::apps::AppEntry>,
+    /// Each indexed program's file and the lines its rows show, by id, read with `app_index`.
+    pub app_files:
+        std::collections::HashMap<reprisefs::apps::DesktopId, reprisefs::apps::EntryFile>,
     pub mime_lists: crate::mimelists::MimeLists,
     /// What each program's menu offers for Uninstall, by id, read with `app_index`.
     pub app_uninstall:
@@ -668,14 +671,14 @@ impl State {
             Vec::new()
         };
         let icons = IconCache::new(IconTheme::load(&config.icons.theme, &roots));
-        let (app_index, search_providers) = if session {
-            let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
+        let ((app_index, app_files), search_providers) = if session {
+            let apps = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
             let dirs = reprisefs::searchproviders::default_dirs();
             (apps, reprisefs::searchproviders::scan(&dirs))
         } else {
-            (Vec::new(), Vec::new())
+            Default::default()
         };
-        let app_uninstall = crate::startmenu::uninstall_offers(&app_index);
+        let app_uninstall = crate::startmenu::uninstall_offers(&app_files);
         log::info!(
             "icon theme {} ({} entries indexed)",
             config.icons.theme,
@@ -867,6 +870,7 @@ impl State {
             icons,
             app_index,
             mime_lists: Default::default(),
+            app_files,
             app_uninstall,
             search_providers,
             launches: crate::launches::Launches::from_saved(
