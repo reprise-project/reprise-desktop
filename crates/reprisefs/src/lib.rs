@@ -115,8 +115,12 @@ pub(crate) mod testfs {
         binds
     }
 
+    /// How long the child of [`in_own_namespace`] may run before it counts as hung.
+    const HANG: std::time::Duration = std::time::Duration::from_secs(30);
+
     /// Runs the test `name` again with `env` set, in a process of its own in a new user and mount
-    /// namespace (as root there); [`skipped`] where the host allows none.
+    /// namespace (as root there); [`skipped`] where the host allows none. Kills the child and
+    /// fails after [`HANG`].
     pub fn in_own_namespace(name: &str, env: &str) {
         let probe = std::process::Command::new("unshare")
             .args(["--user", "--map-root-user", "--mount", "true"])
@@ -125,13 +129,26 @@ pub(crate) mod testfs {
             skipped("no user and mount namespace here");
             return;
         }
-        let status = std::process::Command::new("unshare")
+        // Without `--fork`, unshare execs the test, so killing the child's pid kills the test.
+        let mut child = std::process::Command::new("unshare")
             .args(["--user", "--map-root-user", "--mount"])
             .arg(std::env::current_exe().unwrap())
-            .args(["--exact", name, "--quiet"])
+            .args(["--exact", name, "--quiet", "--nocapture"])
             .env(env, "1")
-            .status()
+            .spawn()
             .unwrap();
+        let until = std::time::Instant::now() + HANG;
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if std::time::Instant::now() > until {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("{name} hung in its own namespace, as on a stopped mount");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
         assert!(status.success(), "{name} passes in its own namespace");
     }
 
