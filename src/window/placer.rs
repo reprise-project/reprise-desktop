@@ -1,5 +1,7 @@
 //! The one owner of a normal window's place and size across layout changes ([`super::way`]).
 
+use std::borrow::Cow;
+
 use reprisekit::classic::frame::FrameGeometry;
 use smithay::output::Output;
 
@@ -128,21 +130,21 @@ impl State {
             .map(|l| l.screen.clone())
     }
 
-    /// The output `w`'s way puts it on, when it has a way and that output is laid out. Read
-    /// against the last pass's layout, as this runs on every move of the frame and each change of
-    /// outputs runs a pass.
+    /// The layout of the last pass (each change of outputs or work areas runs one); before the
+    /// first pass, the one now. Read by what runs on every move or resizing commit of a frame.
+    fn laid_last(&self) -> Cow<'_, [Laid]> {
+        match self.laid.is_empty() {
+            true => Cow::Owned(self.laid_now()),
+            false => Cow::Borrowed(&self.laid),
+        }
+    }
+
+    /// The output `w`'s way puts it on, when it has a way and that output is laid out.
     pub(crate) fn way_output(&self, w: WindowId) -> Option<Output> {
         let way = self.win(w)?.way.as_ref()?;
-        let fresh;
-        let now = match self.laid.is_empty() {
-            true => {
-                fresh = self.laid_now();
-                &fresh
-            }
-            false => &self.laid,
-        };
-        let on = (way.home.as_ref().and_then(|s| way::find(now, s)))
-            .or_else(|| way.lodged.as_ref().and_then(|s| way::find(now, s)))?;
+        let now = self.laid_last();
+        let on = (way.home.as_ref().and_then(|s| way::find(&now, s)))
+            .or_else(|| way.lodged.as_ref().and_then(|s| way::find(&now, s)))?;
         let name = &on.screen.connector;
         self.scene
             .outputs()
@@ -505,8 +507,10 @@ impl State {
     /// One window placed outside a pass: spaced clear of the others' caption buttons, then
     /// [`State::apply_now`].
     fn place_now(&mut self, w: WindowId, way: Way, mut plan: Plan) {
-        let held = self.held_buttons(&[w]);
-        self.space(w, &mut plan, &held);
+        if plan.displaced.is_some() {
+            let held = self.held_buttons(&[w]);
+            self.space(w, &mut plan, &held);
+        }
         self.apply_now(w, way, &plan);
     }
 
@@ -708,7 +712,8 @@ impl State {
         if user {
             return;
         }
-        let now = self.laid_now();
+        let now = self.laid_last();
+        debug_assert_eq!(*now, self.laid_now(), "a layout change ran no pass");
         let at = |k: &&Way| k.put.is_none_or(|(p, _)| (p.x, p.y) == (was.x, was.y));
         let text = self.config.accessibility.text_size;
         let own = (win.client_w, win.client_h);
