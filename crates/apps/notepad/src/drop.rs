@@ -384,6 +384,19 @@ mod tests {
     }
 
     #[test]
+    fn a_paste_under_save_changes_for_a_dropped_file_survives_no_and_the_open_waits() {
+        let mut np = crate::tests::unsaved_mine();
+        let p = temp_file("drop-paste.txt", "theirs");
+        let ev = drop(Dropped::Files(vec![p.clone()]), DragAction::Copy);
+        np.event(MAIN, ev, &mut test_ctx());
+        crate::tests::paste_under_savechanges_then_no(&mut np);
+        assert_eq!(np.path, None, "the dropped file waits for the answer");
+        np.answer_box(Some(1));
+        assert_eq!(np.edit.text(), "theirs", "the second No opens it");
+        let _ = std::fs::remove_file(p);
+    }
+
+    #[test]
     fn a_file_dropped_on_unsaved_changes_asks_first() {
         let (mut np, mut ctx) = (Notepad::new(None), test_ctx());
         np.edit = reprisekit::controls::multiedit::MultiEdit::new("mine");
@@ -395,7 +408,7 @@ mod tests {
             &mut ctx,
         );
         assert!(
-            matches!(np.asks.up(), Some((_, Ask::SaveChanges))),
+            matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))),
             "the save prompt is up"
         );
         assert_eq!(np.edit.text(), "mine");

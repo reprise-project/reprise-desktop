@@ -19,8 +19,8 @@ pub enum PendingAction {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Pending(Option<PendingAction>);
 
-/// The text a No on Save changes gave up for an open: the No stands only while the text is
-/// unchanged, so anything that lands after it asks again.
+/// The text a Save changes box was asked over, and that its No gives up: the No stands only
+/// while the text is unchanged, so anything that lands under the box or after it asks again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Discard(Vec<String>);
 
