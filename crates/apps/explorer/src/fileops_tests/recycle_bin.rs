@@ -576,6 +576,11 @@ fn a_numbered_duplicate_is_typed_by_its_original_name() {
     let (one, two) = (home.path().join("one"), home.path().join("two"));
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    // `notes.2` has a type no database describes: its sheet still keeps the listing's type.
+    ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse([
+        "50:application/x-reprise-two:*.2\n",
+    ]));
+    ex.globs_landed = true;
     for d in [&one, &two] {
         std::fs::create_dir(d).expect("mkdir");
         std::fs::write(d.join("notes"), "x").expect("write");
@@ -603,7 +608,17 @@ fn a_numbered_duplicate_is_typed_by_its_original_name() {
     );
 
     ex.run(Command::Properties, &mut ctx);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while ex.type_read.is_some() {
+        assert!(
+            std::time::Instant::now() < until,
+            "the type read never landed"
+        );
+        ex.wake(&mut ctx);
+        std::thread::yield_now();
+    }
     let p = ex.props.as_ref().expect("the sheet");
+    assert_eq!(p.info.type_name, "File");
     assert!(matches!(
         p.sheet.open().item("v_type").map(|i| &i.control),
         Some(form::Control::Lines(lines)) if lines == &["File"]

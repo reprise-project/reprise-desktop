@@ -99,6 +99,17 @@ impl Launcher {
     /// `link` is no symlink. A target that is not there types as a file
     /// named so would.
     pub fn symlink(link: &Path, db: &crate::apps::MimeDb) -> Option<Launcher> {
+        Launcher::symlink_typed(link, db, |to, is_dir, mime| {
+            crate::listing::kind_text_in(db, to, is_dir, mime)
+        })
+    }
+
+    /// [`Launcher::symlink`] with the target's type text from `kind` (path, is a folder, type).
+    fn symlink_typed(
+        link: &Path,
+        db: &crate::apps::MimeDb,
+        kind: impl FnOnce(&Path, bool, Option<&str>) -> String,
+    ) -> Option<Launcher> {
         use std::os::unix::fs::PermissionsExt;
         let target = std::fs::read_link(link).ok()?;
         let to = resolve(link, &target);
@@ -110,7 +121,7 @@ impl Launcher {
         Some(Launcher {
             kind: Kind::Symlink,
             target: target.to_string_lossy().into_owned(),
-            target_type: crate::listing::kind_text_in(db, &to, is_dir, mime.as_deref()),
+            target_type: kind(&to, is_dir, mime.as_deref()),
             location: folder_name(&to),
             runs: meta.is_some_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0),
             ..Launcher::default()
@@ -135,12 +146,23 @@ impl Launcher {
 
     /// The trusted launcher (by the text the trust check read) or symlink at `path`.
     pub fn at(path: &Path, db: &crate::apps::MimeDb) -> Option<Launcher> {
+        Launcher::at_typed(path, db, |to, is_dir, mime| {
+            crate::listing::kind_text_in(db, to, is_dir, mime)
+        })
+    }
+
+    /// [`Launcher::at`] with a symlink's target type text from `kind` (path, is a folder, type).
+    pub fn at_typed(
+        path: &Path,
+        db: &crate::apps::MimeDb,
+        kind: impl FnOnce(&Path, bool, Option<&str>) -> String,
+    ) -> Option<Launcher> {
         let listed = std::fs::metadata(path)
             .ok()
             .and_then(|m| crate::apps::shortcut_text(path, &m));
         listed
             .and_then(|(_, text)| Launcher::from_text(&text))
-            .or_else(|| Launcher::symlink(path, db))
+            .or_else(|| Launcher::symlink_typed(path, db, kind))
     }
 
     pub fn program(&self) -> Option<PathBuf> {

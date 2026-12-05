@@ -457,6 +457,14 @@ pub fn item_at(path: &Path, globs: &MimeDb) -> Item {
     item_with(path, is_link(path), target_of(path), &listed, globs)
 }
 
+/// [`item_at`]'s label without typing the item: a shortcut's name, else the file name.
+pub fn label_at(path: &Path) -> String {
+    match target_of(path).shortcut {
+        Some(s) => s.name().to_string(),
+        None => (path.file_name()).map_or(String::new(), |n| n.to_string_lossy().into_owned()),
+    }
+}
+
 /// [`item_at`] of each of `paths`, in order, with the symlinks followed as a listing follows
 /// them ([`follow_links`], up to `halt`), so a link into a dead mount reads unfollowed instead of
 /// waiting.
@@ -790,6 +798,24 @@ pub fn kind_text_in(db: &MimeDb, path: &Path, is_dir: bool, mime: Option<&str>) 
     }
     mime.and_then(|m| db.description(m))
         .unwrap_or_else(|| props::generic_type_name(path))
+}
+
+/// [`kind_text_in`] with no read under home: None while only the user's mime database could
+/// describe `mime` ([`MimeDb::description_outside_home`]).
+pub fn kind_text_outside_home(
+    db: &MimeDb,
+    path: &Path,
+    is_dir: bool,
+    mime: Option<&str>,
+) -> Option<String> {
+    if is_dir {
+        return Some(tr!("type-folder"));
+    }
+    let described = match mime {
+        Some(m) => db.description_outside_home(m)?,
+        None => None,
+    };
+    Some(described.unwrap_or_else(|| props::generic_type_name(path)))
 }
 
 /// The Date Modified text: the LC_TIME locale's [short date](locale::short_date), then the

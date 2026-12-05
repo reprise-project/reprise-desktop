@@ -492,3 +492,144 @@ fn properties_of_a_local_file_open_while_the_mime_apps_list_does_not_answer() {
         std::thread::yield_now();
     }
 }
+
+/// A window over a folder holding `a.rpt`, `b.rpt` and `link` to `a.rpt`, typed by globs it
+/// keeps, whose type only a FIFO under the data home describes; the FIFO's path.
+fn home_typed_window(dir: &Path, ctx: &mut Ctx) -> (Explorer, PathBuf) {
+    let system = dir.join("system");
+    std::fs::create_dir(&system).expect("mkdir");
+    // SAFETY: the child runs this one test, so nothing else reads the environment.
+    unsafe { std::env::set_var("XDG_DATA_DIRS", &system) };
+    // The test session points the data home at a folder of its own.
+    let data_home = reprisexdg::data_home().expect("a data home");
+    let described = data_home.join("mime/application/x-reprise-test.xml");
+    std::fs::create_dir_all(described.parent().expect("a type dir")).expect("mkdir");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&described)
+        .status();
+    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+    let files = dir.join("files");
+    std::fs::create_dir(&files).expect("mkdir");
+    for name in ["a.rpt", "b.rpt"] {
+        std::fs::write(files.join(name), "1").expect("write");
+    }
+    std::os::unix::fs::symlink("a.rpt", files.join("link")).expect("symlink");
+    let mut ex = crate::tests::test_explorer(Place::Folder(files), ctx);
+    // The window keeps these globs: a landing read would replace them.
+    ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse([
+        "50:application/x-reprise-test:*.rpt\n",
+    ]));
+    ex.globs_landed = true;
+    (ex, described)
+}
+
+/// Waits for the sheet `open` puts up, without a box and without waiting on the home.
+fn sheet_of(ex: &mut Explorer, ctx: &mut Ctx, open: impl FnOnce(&mut Explorer, &mut Ctx)) {
+    ex.props = None;
+    let start = Instant::now();
+    open(ex, ctx);
+    while ex.props.is_none() {
+        assert!(ex.dialog().is_none(), "the sheet opens, not a box");
+        assert!(Instant::now() < start + HANG, "the sheet never opened");
+        ex.wake(ctx);
+        std::thread::yield_now();
+    }
+    quick(start, "Properties");
+}
+
+/// The text of label `id` on any of the open sheet's pages.
+fn sheet_label(ex: &Explorer, id: &str) -> String {
+    let p = ex.props.as_ref().expect("the sheet");
+    let found = p.sheet.pages.iter().find_map(|f| f.item(id));
+    match &found.expect("the label").control {
+        reprisekit::controls::form::Control::Label { text, .. } => text.clone(),
+        other => panic!("{id} is a label, not {other:?}"),
+    }
+}
+
+fn answer(described: &Path) {
+    let xml = "<mime-type type=\"application/x-reprise-test\">\n<comment>R&D Report</comment>\n";
+    std::fs::write(described, xml).expect("answer the read");
+}
+
+#[test]
+fn properties_of_a_file_only_the_users_mime_database_types_open_while_it_does_not_answer() {
+    let Some(_) = dead_home(
+        "properties_of_a_file_only_the_users_mime_database_types_open_while_it_does_not_answer",
+    ) else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let (mut ex, described) = home_typed_window(dir.path(), &mut ctx);
+    let a = (ex.items.iter().position(|it| it.name == "a.rpt")).expect("a.rpt listed");
+    ex.sv.selection.set_only(Some(a));
+    sheet_of(&mut ex, &mut ctx, |ex, ctx| drop(ex.properties(ctx)));
+    assert_eq!(sheet_label(&ex, "v_type"), "", "blank before home answers");
+    for _ in 0..3 {
+        ex.wake(&mut ctx);
+    }
+    assert!(ex.type_read.is_some(), "a read is still out");
+    assert_eq!(sheet_label(&ex, "v_type"), "", "still blank");
+
+    answer(&described);
+    let until = Instant::now() + HANG;
+    while sheet_label(&ex, "v_type") != "R&&D Report" {
+        assert!(
+            Instant::now() < until,
+            "the open sheet never named the type"
+        );
+        ex.wake(&mut ctx);
+        std::thread::yield_now();
+    }
+    let p = ex.props.as_ref().expect("the sheet");
+    assert_eq!(p.info.type_name, "R&D Report");
+}
+
+#[test]
+fn properties_of_paths_and_a_symlink_open_while_home_alone_types_them() {
+    let Some(_) = dead_home("properties_of_paths_and_a_symlink_open_while_home_alone_types_them")
+    else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let (mut ex, described) = home_typed_window(dir.path(), &mut ctx);
+    let files = dir.path().join("files");
+    let both = [files.join("a.rpt"), files.join("b.rpt")];
+    sheet_of(&mut ex, &mut ctx, |ex, ctx| {
+        drop(ex.open_paths_properties(&both, ctx))
+    });
+    let set = ex
+        .props
+        .as_ref()
+        .and_then(|p| p.set.clone())
+        .expect("a set");
+    assert_eq!(set.type_text(), "All of type RPT File", "the generic type");
+
+    sheet_of(&mut ex, &mut ctx, |ex, ctx| {
+        drop(ex.open_path_properties(&files.join("a.rpt"), ctx))
+    });
+    assert_eq!(sheet_label(&ex, "v_type"), "", "blank before home answers");
+
+    sheet_of(&mut ex, &mut ctx, |ex, ctx| {
+        drop(ex.open_path_properties(&files.join("link"), ctx))
+    });
+    assert_eq!(sheet_label(&ex, "v_type"), "Shortcut");
+    assert_eq!(
+        sheet_label(&ex, "sc_type"),
+        "",
+        "the target's type is blank"
+    );
+
+    answer(&described);
+    let until = Instant::now() + HANG;
+    while sheet_label(&ex, "sc_type") != "R&&D Report" {
+        assert!(
+            Instant::now() < until,
+            "the open sheet never named the target's type"
+        );
+        ex.wake(&mut ctx);
+        std::thread::yield_now();
+    }
+}

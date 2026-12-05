@@ -135,7 +135,7 @@ fn type_names_and_defaults_come_from_mime_data() {
         Some("Plain text document")
     );
     assert_eq!(
-        mime_description("application/zip").as_deref(),
+        mime_description("application/zip").unwrap().as_deref(),
         Some("Compressed (zipped) Folder")
     );
     assert_eq!(generic_type_name(Path::new("/x/a.tar.gz")), "GZ File");
@@ -635,6 +635,8 @@ fn glance_in_types_the_file_from_the_given_tables() {
         path: None,
         actions: Vec::new(),
     };
+    // glance_in types from the memo; read the description first, as a host does.
+    assert_eq!(db.description("application/x-reprise-test"), None);
     let f = glance_in(&file, "song", &[player], &db, Some(&Defaults::default())).unwrap();
     assert_eq!(f.opens_with.as_deref(), Some("Player"));
     assert_eq!(f.type_name, "RTEST File");
@@ -717,6 +719,72 @@ fn a_local_files_glance_reads_nothing_under_a_home_that_does_not_answer() {
 }
 
 #[test]
+fn a_type_only_homes_database_describes_is_blank_until_it_is_read() {
+    const INSIDE: &str = "REPRISE_PROPS_HOME_TYPE_TEST";
+    if std::env::var_os(INSIDE).is_none() {
+        crate::testfs::in_own_namespace(
+            "props::tests::a_type_only_homes_database_describes_is_blank_until_it_is_read",
+            INSIDE,
+        );
+        return;
+    }
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    // SAFETY: the child runs this one test, and no other thread reads the environment.
+    unsafe {
+        std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_DATA_HOME", home.join(".local/share"));
+        std::env::set_var("XDG_DATA_DIRS", t.path().join("system"));
+    }
+    let local = t.path().join("local");
+    std::fs::create_dir_all(&local).unwrap();
+    let file = local.join("notes.rhome");
+    std::fs::write(&file, "x").unwrap();
+    let link = local.join("link");
+    std::os::unix::fs::symlink("notes.rhome", &link).unwrap();
+    let db = std::sync::Arc::new(apps::MimeDb::parse([
+        "50:application/x-reprise-home:*.rhome\n",
+    ]));
+    let mime = "application/x-reprise-home";
+    let glance = |db: &apps::MimeDb, file: &Path| {
+        let f = glance_in(file, "notes", &[], db, Some(&Defaults::default())).unwrap();
+        let target = f.launcher.map(|l| l.target_type);
+        (f.type_name, target, f.describing)
+    };
+    let Some(stopped) = crate::testfs::StoppedMount::over(&home) else {
+        return;
+    };
+    let unread = {
+        let (db, file, link) = (db.clone(), file.clone(), link.clone());
+        crate::testfs::within(move || [glance(&db, &file), glance(&db, &link)])
+    };
+    let pending = Some(mime.to_string());
+    assert_eq!(
+        unread[0],
+        (String::new(), None, pending.clone()),
+        "a blank Type"
+    );
+    let shortcut = crate::listing::shortcut_text();
+    let blank_target = (shortcut.clone(), Some(String::new()), pending);
+    assert_eq!(unread[1], blank_target, "a blank Target type");
+    drop(stopped);
+
+    let described = home.join(".local/share/mime/application/x-reprise-home.xml");
+    std::fs::create_dir_all(described.parent().unwrap()).unwrap();
+    let xml = "<mime-type type=\"application/x-reprise-home\">\n<comment>Home Notes</comment>\n";
+    std::fs::write(&described, xml).unwrap();
+    assert_eq!(db.description(mime).as_deref(), Some("Home Notes"));
+    let notes = "Home Notes".to_string();
+    assert_eq!(
+        glance(&db, &file),
+        (notes.clone(), None, None),
+        "the read is kept"
+    );
+    assert_eq!(glance(&db, &link), (shortcut, Some(notes), None));
+}
+
+#[test]
 fn a_symlink_to_a_document_shows_what_opens_its_target() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("song.rtest"), "x").unwrap();
@@ -737,6 +805,8 @@ fn a_symlink_to_a_document_shows_what_opens_its_target() {
         path: None,
         actions: Vec::new(),
     };
+    // glance_in types from the memo; read the description first, as a host does.
+    assert_eq!(db.description("application/x-reprise-test"), None);
     let f = glance_in(&link, "Song", &[player], &db, Some(&Defaults::default())).unwrap();
     assert_eq!(f.type_name, "Shortcut");
     assert_eq!(f.opens_with.as_deref(), Some("Player"));

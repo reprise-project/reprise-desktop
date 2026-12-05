@@ -64,6 +64,7 @@ fn info(is_dir: bool) -> FileInfo {
         own_picture: None,
         launcher: None,
         description: None,
+        describing: None,
     }
 }
 

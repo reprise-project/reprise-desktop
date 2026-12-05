@@ -479,6 +479,8 @@ pub struct Explorer {
     defaults: Arc<reprisefs::props::Defaults>,
     defaults_landed: bool,
     defaults_read: Option<repriseapp::listjob::Job<reprisefs::props::Defaults>>,
+    /// The read of a type's description for the sheet's blank Type ([`Explorer::land_sheet_type`]).
+    type_read: Option<repriseapp::listjob::Job<(String, Option<String>)>>,
     pub send_to: Vec<reprisefs::sendto::SendToRow>,
     /// What the Send To rows are read from, off the loop.
     pub(crate) send: sendreads::SendReads,
@@ -1018,6 +1020,7 @@ impl Explorer {
             defaults: Default::default(),
             defaults_landed: false,
             defaults_read: None,
+            type_read: None,
             send_to: Vec::new(),
             send: sendreads::SendReads::default(),
             dialogs: Default::default(),

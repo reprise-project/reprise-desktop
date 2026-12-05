@@ -47,6 +47,9 @@ pub struct FileInfo {
     pub launcher: Option<crate::launcher::Launcher>,
     /// A shortcut's "Description": its name, or what a symlink points at; a symlink to a file some program opens shows that program instead.
     pub description: Option<String>,
+    /// The type only home's mime database could describe: the Type line, or a symlink's Target
+    /// type, is blank until the host reads it ([`MimeDb::description`]).
+    pub describing: Option<String>,
 }
 
 /// Entries a folder walk visits before giving up on an exact count.
@@ -178,17 +181,15 @@ pub fn inspect(path: &Path, name: &str, apps: &[AppEntry]) -> std::io::Result<Fi
 
 /// `inspect` without the folder walk: a folder's sizes read 0 and its `contains` stays `None` until [`FileInfo::add_totals`].
 pub fn glance(path: &Path, name: &str, apps: &[AppEntry]) -> std::io::Result<FileInfo> {
-    glance_in(
-        path,
-        name,
-        apps,
-        &apps::mime_globs(),
-        Some(&Defaults::read()),
-    )
+    let db = apps::mime_globs();
+    if let Some(mime) = apps::mime_of_in(&db, path) {
+        db.description(&mime);
+    }
+    glance_in(path, name, apps, &db, Some(&Defaults::read()))
 }
 
-/// [`glance`] with the types in `db` and the default programs in `defaults`; with no `defaults`
-/// (a host whose read of the user's lists has not answered) a typed file's Opens with is blank.
+/// [`glance`] with the types in `db` and the default programs in `defaults`, which when None (not
+/// read yet) leave a typed file's Opens with blank. Reads no description under home: see `describing`.
 pub fn glance_in(
     path: &Path,
     name: &str,
@@ -204,7 +205,15 @@ pub fn glance_in(
     let is_dir = meta.is_dir() && !symlink;
     // A `.desktop` file is a shortcut where it lists as one: an untrusted
     // one is a plain file here as in a listing and on the desktop.
-    let launcher = Launcher::at(path, db);
+    let mut describing = None;
+    let mut outside_home = |to: &Path, is_dir: bool, mime: Option<&str>| {
+        let text = crate::listing::kind_text_outside_home(db, to, is_dir, mime);
+        if text.is_none() {
+            describing = mime.map(str::to_string);
+        }
+        text.unwrap_or_default()
+    };
+    let launcher = Launcher::at_typed(path, db, &mut outside_home);
     let is_shortcut = symlink || launcher.is_some();
     let mime = if is_shortcut {
         None
@@ -214,7 +223,7 @@ pub fn glance_in(
     let type_name = match &launcher {
         Some(l) if l.kind == Kind::Web => crate::listing::web_shortcut_text(),
         _ if is_shortcut => crate::listing::shortcut_text(),
-        _ => crate::listing::kind_text_in(db, path, is_dir, mime.as_deref()),
+        _ => outside_home(path, is_dir, mime.as_deref()),
     };
     let target_mime = match &launcher {
         Some(l) if l.kind == Kind::Symlink && meta.is_file() => std::fs::canonicalize(path)
@@ -312,6 +321,7 @@ pub fn glance_in(
         own_picture,
         launcher,
         description,
+        describing,
     })
 }
 
@@ -1005,14 +1015,36 @@ pub fn folder_totals_unless(dir: &Path, stop: &AtomicBool) -> Option<FolderTotal
 /// The MIME type's description from shared-mime-info (the untranslated `<comment>`), from the
 /// first database folder ([`crate::apps::mime_dirs_home_last`]) that has it: a listing asks for
 /// each type it shows. A zip is a compressed folder.
-pub(crate) fn mime_description(mime: &str) -> Option<String> {
+pub(crate) fn mime_description(mime: &str) -> std::io::Result<Option<String>> {
+    mime_description_in(mime, &crate::apps::mime_dirs_home_last())
+}
+
+/// [`mime_description`] from the database folders `dirs`; a folder on a mount that failed the
+/// read is the error when no folder has the description.
+pub(crate) fn mime_description_in(mime: &str, dirs: &[PathBuf]) -> std::io::Result<Option<String>> {
     if mime == "application/zip" {
-        return Some(tr!("compressed-folder"));
+        return Ok(Some(tr!("compressed-folder")));
     }
-    crate::apps::mime_dirs_home_last().iter().find_map(|r| {
-        let text = std::fs::read_to_string(r.join(format!("{mime}.xml"))).ok()?;
-        comment_of(&text)
-    })
+    let mut failed = None;
+    for dir in dirs {
+        match std::fs::read_to_string(dir.join(format!("{mime}.xml"))) {
+            Ok(text) => {
+                if let Some(c) = comment_of(&text) {
+                    return Ok(Some(c));
+                }
+            }
+            // A mount that dropped or stopped answering fails the read for now; any other error
+            // is the folder lacking the description, as a missing file is.
+            Err(e) if is_mount_failure(&e) => failed = Some(e),
+            Err(_) => {}
+        }
+    }
+    failed.map_or(Ok(None), Err)
+}
+
+fn is_mount_failure(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{NotConnected, TimedOut};
+    matches!(e.kind(), NotConnected | TimedOut) || e.raw_os_error() == Some(libc::EIO)
 }
 
 pub fn comment_of(xml: &str) -> Option<String> {

@@ -138,6 +138,39 @@ impl Explorer {
         self.props_set_opens_with(sheet, app.name, app.icon, ctx);
     }
 
+    /// Fills in the open sheet's blank Type or Target type once a listing thread has read its
+    /// description, one read at a time. True when it filled one in.
+    pub(crate) fn land_sheet_type(&mut self, ctx: &Ctx) -> bool {
+        let read = match self.type_read.as_ref().map(|j| j.try_take()) {
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => None,
+            Some(landed) => {
+                self.type_read = None;
+                landed.ok()
+            }
+        };
+        let sheet = self.props.as_ref().filter(|p| p.set.is_none());
+        let Some(mime) = sheet.and_then(|p| p.info.describing.clone()) else {
+            return false;
+        };
+        let described = match read {
+            Some((read, d)) if read == mime => d,
+            _ => match self.globs.memoised(&mime) {
+                Some(d) => d,
+                None if self.type_read.is_some() => return false,
+                None => {
+                    let globs = self.globs.clone();
+                    let read = move || {
+                        let d = globs.description(&mime);
+                        (mime, d)
+                    };
+                    self.type_read = Some(self.spawn_read(ctx, read));
+                    return false;
+                }
+            },
+        };
+        self.props.as_mut().is_some_and(|p| fill_type(p, described))
+    }
+
     /// The path, the sheet field's name and the caption's name for the current place's own sheet,
     /// or `None` where there is no sheet ([`place_sheet_of`]).
     #[cfg(test)]
@@ -181,9 +214,7 @@ impl Explorer {
         let work = move |_: &Gate| {
             let name = match menu_entry(&path, &apps) {
                 Some(e) => e.name.clone(),
-                None => reprisefs::listing::item_at(&path, &globs)
-                    .label()
-                    .to_string(),
+                None => reprisefs::listing::label_at(&path),
             };
             (
                 glance(&path, &name, &apps, &globs, defaults.as_deref(), scale),
@@ -213,7 +244,7 @@ impl Explorer {
         let work = move |_: &Gate| {
             let chosen: Vec<(PathBuf, String)> = (paths.iter())
                 .map(|p| {
-                    let label = reprisefs::listing::item_at(p, &globs).label().to_string();
+                    let label = reprisefs::listing::label_at(p);
                     (p.clone(), label)
                 })
                 .collect();
@@ -384,6 +415,7 @@ impl Explorer {
             p.sheet.tabs.open = i;
         }
         self.props = props;
+        self.land_sheet_type(ctx);
         match (&read, self.props.as_ref().and_then(|p| p.set.clone())) {
             (SheetRead::Set(..), Some(set)) => self.walk_set_for_props(set, ctx),
             (SheetRead::One(g, _) | SheetRead::Bin(g, _), _) if g.drive.is_none() => {
@@ -407,7 +439,7 @@ impl Explorer {
         waits: &mut IconWaits,
         ctx: &mut Ctx,
     ) -> Props {
-        let info = g.info.clone();
+        let mut info = g.info.clone();
         let is_12h = reprisefs::locale::is_12h();
         let mut facts = bin_facts(&info, it.trashed.as_deref(), is_12h, &self.shares.shares);
         // A bin file takes the type its listing read off its original name (`listing::read_bin`).
@@ -421,6 +453,9 @@ impl Explorer {
             }
             icon => icon,
         };
+        if by_record {
+            (info.type_name, info.describing) = (facts.type_name.clone(), None);
+        }
         let icon = props_icon(sheet_icon, &info.path, waits, ctx);
         let page = bin_page(&facts, it.label(), icon);
         let sheet = PropSheet::new(
@@ -1402,10 +1437,7 @@ impl Explorer {
         let defaults = self.sheet_defaults(ctx);
         let scale = ctx.icons.scale();
         let work = move |_: &Gate| {
-            let name = name.unwrap_or_else(|| {
-                let it = reprisefs::listing::item_at(&path, &globs);
-                it.label().to_string()
-            });
+            let name = name.unwrap_or_else(|| reprisefs::listing::label_at(&path));
             (
                 glance(&path, &name, &apps, &globs, defaults.as_deref(), scale),
                 name,
@@ -1681,6 +1713,33 @@ pub(crate) fn menu_entry_in<'a>(
         .find(|e| reprisefs::apps::find_file_in(dirs, &e.id).as_deref() == Some(path))
 }
 
+/// Puts the description a read landed (None: the generic type) into the sheet's blank Type line
+/// or, for a symlink, its Target type.
+fn fill_type(p: &mut Props, described: Option<String>) -> bool {
+    use reprisefs::launcher::Kind;
+    use reprisekit::text::escape_mnemonic;
+    let generic = reprisefs::props::generic_type_name;
+    p.info.describing = None;
+    let target = (p.info.launcher.as_mut()).filter(|l| l.kind == Kind::Symlink);
+    if let Some(l) = target {
+        l.target_type = described.unwrap_or_else(|| generic(Path::new(&l.target)));
+        let shown = escape_mnemonic(&l.target_type);
+        for page in &mut p.sheet.pages {
+            page.set_text("sc_type", &shown);
+        }
+        return true;
+    }
+    let text = described.unwrap_or_else(|| generic(&p.info.path));
+    // The Recycle Bin item's page shows its Type as plain lines, the General page as a label.
+    let shown = match p.restore {
+        Some(_) => text.clone(),
+        None => escape_mnemonic(&text),
+    };
+    p.general_mut().set_text("v_type", &shown);
+    p.info.type_name = text;
+    true
+}
+
 /// Each of `chosen` (path and label) that answers, for the combined sheet.
 fn glance_set_items(
     chosen: &[(PathBuf, String)],
@@ -1688,10 +1747,16 @@ fn glance_set_items(
     globs: &reprisefs::apps::MimeDb,
     defaults: Option<&Defaults>,
 ) -> Vec<FileInfo> {
+    // A set's Type line does not fill in later, so a type only home's database describes
+    // reads as the generic one.
     let glance = |(path, label): &(PathBuf, String)| {
-        reprisefs::props::glance_in(path, label, apps, globs, defaults)
+        let mut info = reprisefs::props::glance_in(path, label, apps, globs, defaults)
             .inspect_err(|e| log::warn!("properties: {}: {e}", path.display()))
-            .ok()
+            .ok()?;
+        if info.type_name.is_empty() {
+            info.type_name = reprisefs::props::generic_type_name(path);
+        }
+        Some(info)
     };
     chosen.iter().filter_map(glance).collect()
 }
