@@ -9,8 +9,8 @@ use reprisekit::controls::propsheet;
 use reprisekit::raster::Canvas;
 
 use super::lists::Took;
-use super::{Outcome, Sheet};
-use crate::sample::ProcRow;
+use super::{Outcome, Sheet, Tab};
+use crate::sample::{ProcRow, Watch};
 use crate::{Page, TaskMgr, worker};
 
 impl TaskMgr {
@@ -52,13 +52,16 @@ impl TaskMgr {
         Reply::redraw_all()
     }
 
-    /// Tells the sampler which processes the open sheets show.
+    /// Tells the sampler which processes the open sheets show, and which show their sockets.
     fn watch_details(&self) {
-        let keys = (self.details.iter())
+        let watch = (self.details.iter())
             .filter(|s| !s.ended)
-            .map(|s| s.key)
+            .map(|s| Watch {
+                key: s.key,
+                sockets: s.list_tab() == Some(Tab::Files),
+            })
             .collect();
-        self.send(worker::Cmd::Watch(keys));
+        self.send(worker::Cmd::Watch(watch));
         self.want_readings();
     }
 
@@ -106,6 +109,8 @@ impl TaskMgr {
             return Reply::none();
         };
         let s = &mut self.details[i];
+        let files = |s: &Sheet| s.list_tab() == Some(Tab::Files);
+        let had_files = files(s);
         let out = match ev {
             Event::CloseRequest => Outcome::Close,
             ev => match s.list_input(&ev, ctx) {
@@ -122,6 +127,12 @@ impl TaskMgr {
             },
         };
         s.sync_lists();
+        if files(s) != had_files && !s.ended {
+            self.watch_details();
+            if !had_files {
+                self.send(worker::Cmd::Now);
+            }
+        }
         match out {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),

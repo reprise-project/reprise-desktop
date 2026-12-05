@@ -18,7 +18,7 @@ use crate::procfs::{self, CpuTimes, MemInfo};
 use crate::roles::Role;
 use crate::scopes::{self, Scope};
 use crate::sockets;
-use watch::{Tick, Watcher};
+use watch::{Sockets, Tick, Watcher};
 
 /// A process's storage reads and writes: bytes per second since the last reading, and bytes
 /// since it started.
@@ -122,7 +122,7 @@ pub fn share(prev_ticks: u64, now_ticks: u64, machine_ticks: u64) -> f64 {
 fn watcher(root: &Path, reader: Reader) -> Watcher {
     let root = root.to_path_buf();
     Watcher::new(std::sync::Arc::new(move |(pid, start), tick: Tick| {
-        reader.read(&root, pid, start, tick.uptime)
+        reader.read(&root, pid, start, tick.uptime, tick.sockets.as_deref())
     }))
 }
 
@@ -136,6 +136,14 @@ fn uptime(root: &Path) -> u64 {
 
 /// A process the pid alone does not name once the pid is reused: pid and start time.
 pub type Key = (i32, u64);
+
+/// A process whose details sheet is open, and whether the sheet shows its Files and network
+/// tab, which names its sockets from the socket list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Watch {
+    pub key: Key,
+    pub sockets: bool,
+}
 
 /// The samples after a process's first that read its command line again, until it changes once:
 /// a child caught before its exec, or a zygote's child before it retitles itself, reads as its
@@ -183,8 +191,10 @@ pub struct Sampler {
     /// Disks, adapters, GPUs and sensors; None reads only processes, CPU and memory.
     pub devices: Option<devices::Sampler>,
     /// The processes whose details sheets are open, read by [`Self::watcher`].
-    pub watch: Vec<Key>,
+    pub watch: Vec<Watch>,
     pub watcher: Watcher,
+    /// Lists the sockets for the sheets ([`sockets::list`]).
+    list_sockets: fn() -> std::io::Result<Vec<sockets::Socket>>,
     /// Read the sockets too, for the Networking page and the socket columns.
     pub net: bool,
     sockets: sockets::Reader,
@@ -225,6 +235,7 @@ impl Sampler {
                     ..Reader::system()
                 },
             ),
+            list_sockets: || Ok(Vec::new()),
             net: false,
             sockets: sockets::Reader::new(root, None, || Ok(Vec::new())),
         }
@@ -252,6 +263,7 @@ impl Sampler {
             sandboxed,
             watcher: watcher(Path::new("/proc"), Reader::system()),
             sockets: sockets::Reader::new(Path::new("/proc"), readable_uid(), sockets::list),
+            list_sockets: sockets::list,
             ..Sampler::new(Path::new("/proc"), slice, HashMap::new())
         }
     }
@@ -263,14 +275,21 @@ impl Sampler {
     /// [`Self::sample`] taken at `now`, which times the disk rates.
     pub fn sample_at(&mut self, now: Instant) -> Snapshot {
         let until = Instant::now() + watch::WAIT;
-        let tick = Tick {
-            uptime: if self.watch.is_empty() {
-                0
-            } else {
-                uptime(&self.root)
-            },
+        let uptime = if self.watch.is_empty() {
+            0
+        } else {
+            uptime(&self.root)
         };
-        let asked = self.watcher.ask(&self.watch, tick);
+        let sockets = (self.watch.iter())
+            .any(|w| w.sockets)
+            .then(|| std::sync::Arc::new(Sockets::new(self.list_sockets)));
+        let asks = (self.watch.iter())
+            .map(|w| {
+                let sockets = sockets.as_ref().filter(|_| w.sockets).cloned();
+                (w.key, Tick { uptime, sockets })
+            })
+            .collect();
+        let asked = self.watcher.ask(asks);
         let lookup = self.lookup;
         let secs = (self.at)
             .map(|t| now.saturating_duration_since(t).as_secs_f64())
@@ -724,6 +743,40 @@ mod tests {
     }
 
     #[test]
+    fn the_socket_list_is_read_once_a_sample_for_the_sheets_showing_sockets() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        static LISTS: AtomicUsize = AtomicUsize::new(0);
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path();
+        let procs = [(10, stat(10, "a", 0, 5)), (11, stat(11, "b", 0, 6))];
+        write(r, "cpu 0 0 0 1000 0 0 0 0\n", &procs);
+        for pid in [10, 11] {
+            let fd = r.join(pid.to_string()).join("fd");
+            std::fs::create_dir(&fd).unwrap();
+            std::os::unix::fs::symlink(format!("socket:[{}]", 100 + pid), fd.join("3")).unwrap();
+        }
+        let mut s = Sampler::new(r, None, HashMap::new());
+        s.list_sockets = || {
+            LISTS.fetch_add(1, SeqCst);
+            Ok(Vec::new())
+        };
+        let watch = |sockets| {
+            [(10, 5), (11, 6)]
+                .map(|key| Watch { key, sockets })
+                .to_vec()
+        };
+        s.watch = watch(false);
+        s.sample();
+        assert_eq!(LISTS.load(SeqCst), 0, "no sheet shows its sockets");
+        s.watch = watch(true);
+        let snap = s.sample();
+        assert_eq!(snap.details.len(), 2);
+        assert_eq!(LISTS.load(SeqCst), 1, "one list for both sheets");
+        s.sample();
+        assert_eq!(LISTS.load(SeqCst), 2, "a list a sample");
+    }
+
+    #[test]
     fn a_stuck_details_read_holds_up_neither_the_list_nor_the_other_sheets() {
         let root = tempfile::tempdir().unwrap();
         let r = root.path();
@@ -739,7 +792,11 @@ mod tests {
             Some(Reading::default())
         }));
         let (stuck, fine) = ((10, 5), (11, 6));
-        s.watch = vec![stuck, fine];
+        let watch = |key| Watch {
+            key,
+            sockets: false,
+        };
+        s.watch = vec![watch(stuck), watch(fine)];
         let mut fine_read = 0;
         for _ in 0..3 {
             let at = Instant::now();
@@ -754,9 +811,9 @@ mod tests {
             "the other sheet keeps updating: {fine_read} of 3"
         );
 
-        s.watch = vec![fine];
+        s.watch = vec![watch(fine)];
         s.sample();
-        s.watch = vec![stuck, fine];
+        s.watch = vec![watch(stuck), watch(fine)];
         s.sample();
         assert_eq!(
             s.watcher.threads(),

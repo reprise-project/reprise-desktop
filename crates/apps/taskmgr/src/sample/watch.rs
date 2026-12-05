@@ -7,15 +7,20 @@
 //! stays, so at most [`MAX_THREADS`] threads live at once, stuck ones included: a process past
 //! that is read once one ends, and a process watched again while its old thread is stuck waits
 //! for that thread rather than starting another.
+//!
+//! The machine's socket list, which a sheet's Files and network tab names sockets from, is read
+//! on these threads too: once per sample by the first that needs it, for every sheet asking.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::io;
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::Key;
 use crate::details::read::Reading;
+use crate::sockets::Socket;
 
 /// How long a sample waits for the readings it asked for.
 pub const WAIT: Duration = Duration::from_millis(200);
@@ -23,10 +28,44 @@ pub const WAIT: Duration = Duration::from_millis(200);
 pub const MAX_THREADS: usize = 16;
 
 /// What a sample hands each thread with its ask.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Tick {
     /// Seconds since boot.
     pub uptime: u64,
+    /// The sample's socket list, for a sheet showing its Files and network tab.
+    pub sockets: Option<Arc<Sockets>>,
+}
+
+/// One sample's sockets by inode, listed when first asked for.
+#[derive(Debug)]
+pub struct Sockets {
+    list: fn() -> io::Result<Vec<Socket>>,
+    by_inode: OnceLock<HashMap<u64, Socket>>,
+}
+
+impl Sockets {
+    pub fn new(list: fn() -> io::Result<Vec<Socket>>) -> Sockets {
+        Sockets {
+            list,
+            by_inode: OnceLock::new(),
+        }
+    }
+
+    /// The listed socket with inode `inode`; the first call lists them, and a call made while
+    /// another thread lists them waits for that list.
+    pub fn get(&self, inode: u64) -> Option<&Socket> {
+        let by_inode = self.by_inode.get_or_init(|| match (self.list)() {
+            Ok(list) => (list.into_iter())
+                .filter(|s| s.inode != 0)
+                .map(|s| (s.inode, s))
+                .collect(),
+            Err(e) => {
+                log::debug!("no socket list for the details sheets: {e}");
+                HashMap::new()
+            }
+        });
+        by_inode.get(&inode)
+    }
 }
 
 /// Reads one process; None once it has ended.
@@ -58,18 +97,18 @@ impl Watcher {
         }
     }
 
-    /// Asks the threads of `keys` for a reading, starting those missing; the keys asked, which
-    /// [`Self::collect`] waits for.
-    pub fn ask(&mut self, keys: &[Key], tick: Tick) -> Vec<Key> {
+    /// Asks the threads of the processes in `asks` for a reading, each with its tick, starting
+    /// those missing; the keys asked, which [`Self::collect`] waits for.
+    pub fn ask(&mut self, asks: Vec<(Key, Tick)>) -> Vec<Key> {
         self.threads.retain(|_, t| !t.handle.is_finished());
+        self.watched = asks.iter().map(|(k, _)| *k).collect();
         for (key, t) in &mut self.threads {
-            if !keys.contains(key) {
+            if !self.watched.contains(key) {
                 t.ask = None;
             }
         }
-        self.watched = keys.to_vec();
         let mut asked = Vec::new();
-        for &key in keys {
+        for (key, tick) in asks {
             if !self.threads.contains_key(&key) && self.threads.len() < MAX_THREADS {
                 let t = self.spawn(key);
                 self.threads.insert(key, t);
