@@ -1255,7 +1255,7 @@ fn khz_text(khz: u64) -> String {
 }
 
 /// Seconds as days, hours, minutes and seconds: "3:04:05:06".
-fn uptime_text(secs: u64) -> String {
+pub(crate) fn uptime_text(secs: u64) -> String {
     let (d, h, m, s) = (secs / 86400, secs / 3600 % 24, secs / 60 % 60, secs % 60);
     tr!(
         "uptime",

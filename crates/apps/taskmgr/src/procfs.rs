@@ -19,6 +19,14 @@ pub struct Stat {
     /// When it started, in clock ticks after boot: with the pid, it names one process.
     pub start: u64,
     pub rss_pages: u64,
+    /// User and system time apart, in clock ticks.
+    pub utime: u64,
+    pub stime: u64,
+    pub priority: i64,
+    pub nice: i64,
+    /// Page faults served from memory and those that read from storage.
+    pub minflt: u64,
+    pub majflt: u64,
 }
 
 /// `/proc/<pid>/stat`. The name sits in parentheses and may hold spaces and parentheses
@@ -30,6 +38,7 @@ pub fn parse_stat(s: &str) -> Option<Stat> {
     let comm = s.get(open + 1..close)?.to_string();
     let f: Vec<&str> = s[close + 1..].split_whitespace().collect();
     let num = |i: usize| f.get(i).and_then(|v| v.parse::<u64>().ok());
+    let signed = |i: usize| f.get(i).and_then(|v| v.parse::<i64>().ok());
     Some(Stat {
         pid,
         comm,
@@ -39,6 +48,12 @@ pub fn parse_stat(s: &str) -> Option<Stat> {
         threads: num(17)? as u32,
         start: num(19)?,
         rss_pages: num(21)?,
+        utime: num(11)?,
+        stime: num(12)?,
+        priority: signed(15)?,
+        nice: signed(16)?,
+        minflt: num(7)?,
+        majflt: num(9)?,
     })
 }
 
@@ -269,6 +284,9 @@ mod tests {
         assert_eq!(s.threads, 7);
         assert_eq!(s.start, 98765);
         assert_eq!(s.rss_pages, 3000);
+        assert_eq!((s.utime, s.stime), (250, 50));
+        assert_eq!((s.priority, s.nice), (20, 0));
+        assert_eq!((s.minflt, s.majflt), (100, 0));
         assert_eq!(parse_stat("12 (cut"), None);
     }
 

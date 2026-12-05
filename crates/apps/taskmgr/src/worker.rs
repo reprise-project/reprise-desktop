@@ -20,6 +20,8 @@ pub enum Cmd {
     Gpu(bool),
     /// Read the user's processes' swap, for the Applications page.
     Programs(bool),
+    /// Read these processes for their details sheets.
+    Watch(Vec<crate::sample::Key>),
 }
 
 pub struct Handle {
@@ -52,6 +54,10 @@ pub fn spawn(mut sampler: Sampler, wake: impl Fn() + Send + 'static) -> Handle {
                 }
                 Ok(Cmd::Programs(on)) => {
                     sampler.programs = on;
+                    continue;
+                }
+                Ok(Cmd::Watch(keys)) => {
+                    sampler.watch = keys;
                     continue;
                 }
                 Ok(Cmd::Gpu(on)) => {
