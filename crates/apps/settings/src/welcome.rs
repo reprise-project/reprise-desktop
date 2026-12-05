@@ -80,32 +80,52 @@ pub fn ready_keys(text: &str) -> ReadyKeys {
     }
 }
 
-/// `to`'s picks that differ from `from`, laid over the picks `text` holds now. A new interface
-/// takes `to`'s dark wish too, since the file reads light under Blue.
-fn moved(text: &str, from: &Picks, to: &Picks) -> Picks {
-    let mut p = read(text);
-    if from.interface != to.interface {
-        p.interface = to.interface;
-        p.dark = to.dark;
-    }
-    if from.dark != to.dark {
-        p.dark = to.dark;
-    }
-    if from.text_size != to.text_size {
-        p.text_size = to.text_size;
-    }
-    p
+/// A set of Welcome's picks, such as those the user changed since it opened.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Touched {
+    pub interface: bool,
+    pub dark: bool,
+    pub text_size: bool,
 }
 
-/// Write the picks that moved from `from` to `to` into the config file at `path` as Apply would,
-/// leaving the rest as the file has them now (another Welcome or Settings may have written it).
-pub fn write(path: &Path, from: &Picks, to: &Picks) -> Result<(), String> {
+impl Touched {
+    /// `self` and the picks that differ between `a` and `b`.
+    pub fn and_moved(self, a: &Picks, b: &Picks) -> Touched {
+        Touched {
+            interface: self.interface || a.interface != b.interface,
+            dark: self.dark || a.dark != b.dark,
+            text_size: self.text_size || a.text_size != b.text_size,
+        }
+    }
+
+    /// `file` with the touched picks taken from `wanted`. A touched interface takes `wanted`'s
+    /// dark wish too, since the file reads light under Blue.
+    pub fn over(self, file: Picks, wanted: &Picks) -> Picks {
+        let mut p = file;
+        if self.interface {
+            p.interface = wanted.interface;
+            p.dark = wanted.dark;
+        }
+        if self.dark {
+            p.dark = wanted.dark;
+        }
+        if self.text_size {
+            p.text_size = wanted.text_size;
+        }
+        p
+    }
+}
+
+/// Write the `touched` picks of `wanted` into the config file at `path` as Apply would, merged
+/// into the file as it is when written (another Welcome or Settings may have written it). The
+/// file's text once written.
+pub fn write(path: &Path, wanted: &Picks, touched: Touched) -> Result<String, String> {
     let written = repriseconf::edit(path, |text| {
-        let (base, want) = with(text, &moved(text, from, to));
+        let (base, want) = with(text, &touched.over(read(text), wanted));
         model::save(text, &want, &base)
     });
     match written {
-        Ok(r) => r.map(|_| ()),
+        Ok(r) => r,
         Err(e) => Err(e.to_string()),
     }
 }
@@ -171,10 +191,13 @@ mod tests {
     }
 
     #[test]
-    fn a_write_moves_only_the_picks_that_moved() {
+    fn a_write_takes_only_the_touched_picks() {
         let file = "[appearance]\ninterface = \"glass\"\n";
-        let seen = picks(Interface::Classic, false, 100);
-        let p = moved(file, &seen, &picks(Interface::Classic, false, 150));
+        let touched = Touched {
+            text_size: true,
+            ..Touched::default()
+        };
+        let p = touched.over(read(file), &picks(Interface::Classic, false, 150));
         assert_eq!(p, picks(Interface::Glass, false, 150), "Glass stays");
     }
 
@@ -216,7 +239,8 @@ mod tests {
         let dark = picks(Interface::Classic, true, 100);
         let classic = written("", dark);
         let blue_picks = picks(Interface::Blue, true, 100);
-        let blue = written(&classic, moved(&classic, &dark, &blue_picks));
+        let touched = Touched::default().and_moved(&dark, &blue_picks);
+        let blue = written(&classic, touched.over(read(&classic), &blue_picks));
         assert_eq!(read(&blue), blue_picks, "{blue}");
     }
 
