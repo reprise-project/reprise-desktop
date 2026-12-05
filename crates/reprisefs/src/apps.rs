@@ -1251,6 +1251,8 @@ pub struct MimeDb {
     /// hit answers, as the spec's per-directory precedence says.
     tables: Vec<GlobTable>,
     descriptions: std::sync::Mutex<HashMap<String, Option<String>>>,
+    /// Types the system's folders do not describe, while home's folders still could.
+    home_only: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 impl MimeDb {
@@ -1263,6 +1265,7 @@ impl MimeDb {
         MimeDb {
             tables: texts.into_iter().map(GlobTable::parse).collect(),
             descriptions: Default::default(),
+            home_only: Default::default(),
         }
     }
 
@@ -1313,9 +1316,16 @@ impl MimeDb {
         if let Some(d) = self.memoised(mime) {
             return Some(d);
         }
+        if lock(&self.home_only).contains(mime) {
+            return None;
+        }
         let (outside, under) = mime_dirs_split();
         let settled = match crate::props::mime_description_in(mime, &outside) {
             Ok(Some(d)) => Some(d),
+            Ok(None) if !under.is_empty() => {
+                lock(&self.home_only).insert(mime.to_string());
+                return None;
+            }
             _ if !under.is_empty() => return None,
             Ok(None) => None,
             Err(_) => return Some(None),

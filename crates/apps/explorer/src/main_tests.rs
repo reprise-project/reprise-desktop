@@ -229,6 +229,7 @@ fn item(name: &str, is_dir: bool, size: u64, kind: &str, modified: Option<i64>) 
         modified,
         mime: None,
         kind: kind.to_string(),
+        describing: None,
         drive: None,
         mount_root: false,
         takes_writes: false,

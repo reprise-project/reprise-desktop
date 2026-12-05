@@ -118,6 +118,7 @@ mod tests {
             modified: None,
             mime: mime.map(str::to_string),
             kind: String::new(),
+            describing: None,
             drive: None,
             mount_root: false,
             takes_writes: false,

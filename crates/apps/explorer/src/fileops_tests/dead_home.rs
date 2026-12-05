@@ -4,6 +4,7 @@
 //! stopped mount does. A child still running after [`HANG`] is killed and fails its test.
 
 use super::*;
+use reprisekit::controls::shellview::Field;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -543,6 +544,7 @@ fn sheet_label(ex: &Explorer, id: &str) -> String {
     let found = p.sheet.pages.iter().find_map(|f| f.item(id));
     match &found.expect("the label").control {
         reprisekit::controls::form::Control::Label { text, .. } => text.clone(),
+        reprisekit::controls::form::Control::Lines(lines) => lines.join("\n"),
         other => panic!("{id} is a label, not {other:?}"),
     }
 }
@@ -632,4 +634,196 @@ fn properties_of_paths_and_a_symlink_open_while_home_alone_types_them() {
         ex.wake(&mut ctx);
         std::thread::yield_now();
     }
+}
+
+/// The Type column's text of the entry named `name`, and its item's.
+fn listed_type(ex: &Explorer, name: &str) -> (String, String) {
+    let i = (ex.items.iter().position(|it| it.name == name)).expect(name);
+    (ex.items[i].kind.clone(), ex.sv.entries[i].kind.clone())
+}
+
+fn pair(text: &str) -> (String, String) {
+    (text.to_string(), text.to_string())
+}
+
+#[test]
+fn a_folder_lists_at_once_while_home_alone_types_its_files_and_fills_the_type_in_later() {
+    let Some(_) = dead_home(
+        "a_folder_lists_at_once_while_home_alone_types_its_files_and_fills_the_type_in_later",
+    ) else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let (mut ex, described) = home_typed_window(dir.path(), &mut ctx);
+    std::fs::write(dir.path().join("files/x.rbz"), "1").expect("write");
+    let start = Instant::now();
+    drop(ex.refresh(&mut ctx));
+    quick(start, "Listing a folder home alone types");
+    assert_eq!(
+        listed_type(&ex, "a.rpt"),
+        pair("RPT File"),
+        "the generic type"
+    );
+    assert_eq!(listed_type(&ex, "b.rpt"), pair("RPT File"));
+    assert_eq!(listed_type(&ex, "link"), pair("Shortcut"));
+    for _ in 0..3 {
+        ex.wake(&mut ctx);
+    }
+    assert!(ex.type_read.is_some(), "one read is out for both files");
+    assert_eq!(listed_type(&ex, "a.rpt"), pair("RPT File"), "still generic");
+
+    let files = dir.path().join("files");
+    let link = (ex.items.iter().position(|it| it.name == "link")).expect("link");
+    ex.sv.selection.set_only(Some(link));
+    let start = Instant::now();
+    ex.refresh_chrome(&mut ctx);
+    quick(start, "The link's status");
+    let want = format!("Location: {}", files.display());
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.status.panels[0].text == want);
+
+    let by_type = ex.sv.fields.iter().position(|f| *f == Field::Kind);
+    ex.sv.sort = Some((by_type.expect("a Type column"), true));
+    ex.resort();
+    let b = (ex.items.iter().position(|it| it.name == "b.rpt")).expect("b.rpt");
+    ex.sv.selection.set_only(Some(b));
+    assert_eq!(
+        names(&ex),
+        ["x.rbz", "a.rpt", "b.rpt", "link"],
+        "RBZ File first"
+    );
+
+    answer(&described);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+        listed_type(ex, "b.rpt") == pair("R&D Report")
+    });
+    assert_eq!(listed_type(&ex, "a.rpt"), pair("R&D Report"));
+    assert!(ex.items.iter().all(|it| it.describing.is_none()));
+    assert_eq!(
+        names(&ex),
+        ["a.rpt", "b.rpt", "x.rbz", "link"],
+        "sorted again"
+    );
+    let b = files.join("b.rpt");
+    assert_eq!(
+        ex.selection_paths(),
+        std::slice::from_ref(&b),
+        "the pick stays on b.rpt"
+    );
+    assert_eq!(ex.focused_path(), Some(b));
+}
+
+/// The names of the items and of their rows, which must agree.
+fn names(ex: &Explorer) -> Vec<String> {
+    let items: Vec<String> = ex.items.iter().map(|it| it.name.clone()).collect();
+    let rows: Vec<String> = ex.sv.entries.iter().map(|e| e.name.clone()).collect();
+    assert_eq!(items, rows, "each row shows its item");
+    items
+}
+
+/// Types `text` into the Search field and lets it hold still.
+fn narrow_to(ex: &mut Explorer, text: &str, ctx: &mut Ctx) {
+    ex.search_focus();
+    ex.navrow.search.clear();
+    ex.navrow
+        .search
+        .key(reprisekit::textedit::EditKey::Insert(text.into()));
+    let t0 = Instant::now();
+    ex.follow_search_text(t0, ctx);
+    drop(ex.follow_search_text(t0 + crate::search::NARROW_AFTER, ctx));
+}
+
+#[test]
+fn a_row_the_search_field_hides_takes_its_type_once_home_answers() {
+    let Some(_) = dead_home("a_row_the_search_field_hides_takes_its_type_once_home_answers") else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let (mut ex, described) = home_typed_window(dir.path(), &mut ctx);
+    drop(ex.refresh(&mut ctx));
+    narrow_to(&mut ex, "a", &mut ctx);
+    assert_eq!(names(&ex), ["a.rpt"]);
+
+    answer(&described);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+        listed_type(ex, "a.rpt") == pair("R&D Report")
+    });
+    let whole = &ex.whole.as_ref().expect("the whole listing").listed.items;
+    let b = whole.iter().find(|it| it.name == "b.rpt").expect("b.rpt");
+    assert_eq!(
+        (b.kind.as_str(), b.describing.as_deref()),
+        ("R&D Report", None)
+    );
+
+    narrow_to(&mut ex, "", &mut ctx);
+    assert_eq!(listed_type(&ex, "b.rpt"), pair("R&D Report"));
+    assert!(ex.type_read.is_none(), "no second read");
+}
+
+#[test]
+fn a_recycle_bin_row_and_its_sheet_take_their_type_once_home_answers() {
+    let Some(_) = dead_home("a_recycle_bin_row_and_its_sheet_take_their_type_once_home_answers")
+    else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let (mut ex, described) = home_typed_window(dir.path(), &mut ctx);
+    ex.delete_now(&[dir.path().join("files/a.rpt")], &[], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    drop(ex.run(Command::GoTo(Place::RecycleBin), &mut ctx));
+    assert_eq!(
+        listed_type(&ex, "a.rpt"),
+        pair("RPT File"),
+        "the generic type"
+    );
+    let a = (ex.items.iter().position(|it| it.name == "a.rpt")).expect("a.rpt");
+    ex.sv.selection.set_only(Some(a));
+    sheet_of(&mut ex, &mut ctx, |ex, ctx| {
+        drop(ex.run(Command::Properties, ctx))
+    });
+    assert_eq!(
+        sheet_label(&ex, "v_type"),
+        "RPT File",
+        "the sheet waits too"
+    );
+
+    answer(&described);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+        sheet_label(ex, "v_type") == "R&D Report"
+    });
+    assert_eq!(listed_type(&ex, "a.rpt"), pair("R&D Report"));
+}
+
+#[test]
+fn a_compressed_folder_lists_at_once_while_home_alone_types_its_files() {
+    let Some(_) = dead_home("a_compressed_folder_lists_at_once_while_home_alone_types_its_files")
+    else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let (mut ex, described) = home_typed_window(dir.path(), &mut ctx);
+    let files = dir.path().join("files");
+    let made = std::process::Command::new("bsdtar")
+        .current_dir(&files)
+        .args(["-a", "-cf", "../pack.zip", "a.rpt"])
+        .status()
+        .expect("bsdtar runs");
+    assert!(made.success());
+    let zip = dir.path().join("pack.zip");
+    let start = Instant::now();
+    drop(ex.show(Place::Archive(zip, PathBuf::new()), &mut ctx));
+    quick(start, "Listing a compressed folder home alone types");
+    assert_eq!(
+        listed_type(&ex, "a.rpt"),
+        pair("RPT File"),
+        "the generic type"
+    );
+
+    answer(&described);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+        listed_type(ex, "a.rpt") == pair("R&D Report")
+    });
 }

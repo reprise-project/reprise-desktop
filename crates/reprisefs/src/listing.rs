@@ -35,9 +35,11 @@ pub struct Item {
     pub modified: Option<i64>,
     pub mime: Option<String>,
     /// The Type column: [`shortcut_text`] or [`web_shortcut_text`] for a shortcut
-    /// or a symlink, as its Properties sheet reads, else
-    /// [`kind_text_in`]'s.
+    /// or a symlink, as its Properties sheet reads, else [`kind_outside_home`]'s.
     pub kind: String,
+    /// The type only home's mime database could describe: `kind` is the generic type until the
+    /// host reads the description ([`Item::describe`]).
+    pub describing: Option<String>,
     pub drive: Option<crate::places::DriveKind>,
     /// A file system is mounted here. It may never answer, so the listing gives its cached
     /// attributes and reads nothing inside it.
@@ -61,6 +63,14 @@ pub struct Item {
 }
 
 impl Item {
+    /// Types the item by the description [`Item::describing`] names, which may wait on home's
+    /// mime database.
+    pub fn describe(&mut self, db: &MimeDb) {
+        if let Some(d) = self.describing.take().and_then(|m| db.description(&m)) {
+            self.kind = d;
+        }
+    }
+
     /// The name it is shown under: a shortcut's own, a Recycle Bin item's original
     /// ([`crate::trash::Trashed::name`]), else its file name.
     pub fn label(&self) -> &str {
@@ -128,7 +138,8 @@ pub fn read_bin(dir: &Path, globs: &MimeDb) -> Vec<Item> {
             it.mime = (!globs.is_empty())
                 .then(|| globs.mime_of_name(&t.name))
                 .flatten();
-            it.kind = kind_text_in(globs, Path::new(&t.name), false, it.mime.as_deref());
+            (it.kind, it.describing) =
+                kind_outside_home(globs, Path::new(&t.name), false, it.mime.as_deref());
         }
     }
     items
@@ -599,7 +610,7 @@ fn item_with(
         && mime.as_deref() == Some("application/zip")
         && crate::archive::zip_flags_encryption(p);
     let shortcut = shortcut.map(Box::new);
-    let kind = type_text(
+    let (kind, describing) = type_text_outside_home(
         globs,
         p,
         (is_dir, is_link),
@@ -618,6 +629,7 @@ fn item_with(
         modified,
         mime,
         kind,
+        describing,
         drive: None,
         mount_root: mount.is_some(),
         takes_writes,
@@ -790,6 +802,22 @@ pub fn type_text(
     }
 }
 
+/// [`type_text`] and [`Item::describing`], typed by [`kind_outside_home`].
+fn type_text_outside_home(
+    globs: &MimeDb,
+    p: &Path,
+    (is_dir, is_link): (bool, bool),
+    shortcut: Option<&crate::apps::Shortcut>,
+    mime: Option<&str>,
+) -> (String, Option<String>) {
+    match shortcut {
+        Some(crate::apps::Shortcut::Link(_)) => (web_shortcut_text(), None),
+        Some(crate::apps::Shortcut::App(_)) => (shortcut_text(), None),
+        None if is_link => (shortcut_text(), None),
+        None => kind_outside_home(globs, p, is_dir, mime),
+    }
+}
+
 /// A folder's type, the MIME comment (`props::comment_of`) when
 /// shared-mime-info has one, else "TXT File" / "File".
 pub fn kind_text_in(db: &MimeDb, path: &Path, is_dir: bool, mime: Option<&str>) -> String {
@@ -818,6 +846,20 @@ pub fn kind_text_outside_home(
     Some(described.unwrap_or_else(|| props::generic_type_name(path)))
 }
 
+/// A listing's type text and [`Item::describing`]: [`kind_text_outside_home`]'s, or the generic
+/// type and `mime` while only home's mime database could describe it.
+pub fn kind_outside_home(
+    db: &MimeDb,
+    path: &Path,
+    is_dir: bool,
+    mime: Option<&str>,
+) -> (String, Option<String>) {
+    match kind_text_outside_home(db, path, is_dir, mime) {
+        Some(text) => (text, None),
+        None => (props::generic_type_name(path), mime.map(str::to_string)),
+    }
+}
+
 /// The Date Modified text: the LC_TIME locale's [short date](locale::short_date), then the
 /// [clock](locale::clock_text).
 pub fn date_text(secs: i64, is_12h: bool) -> String {
@@ -832,6 +874,77 @@ pub fn date_text(secs: i64, is_12h: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_type_only_homes_database_describes_lists_as_the_generic_type_until_it_is_read() {
+        const INSIDE: &str = "REPRISE_LISTING_HOME_TYPE_TEST";
+        if std::env::var_os(INSIDE).is_none() {
+            crate::testfs::in_own_namespace(
+                "listing::tests::a_type_only_homes_database_describes_lists_as_the_generic_type_until_it_is_read",
+                INSIDE,
+            );
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        // SAFETY: the child runs this one test, and no other thread reads the environment.
+        unsafe {
+            std::env::set_var("HOME", &home);
+            std::env::set_var("XDG_DATA_HOME", home.join(".local/share"));
+            std::env::set_var("XDG_DATA_DIRS", t.path().join("system"));
+        }
+        let local = t.path().join("local");
+        std::fs::create_dir_all(&local).unwrap();
+        std::fs::write(local.join("notes.rhome"), "x").unwrap();
+        std::os::unix::fs::symlink("notes.rhome", local.join("link")).unwrap();
+        let db = Arc::new(MimeDb::parse(["50:application/x-reprise-home:*.rhome\n"]));
+        let kinds = |items: &[Item]| -> Vec<(String, Option<String>)> {
+            (items
+                .iter()
+                .map(|it| (it.kind.clone(), it.describing.clone())))
+            .collect()
+        };
+        let Some(stopped) = crate::testfs::StoppedMount::over(&home) else {
+            return;
+        };
+        let mut listed = {
+            let (db, local) = (db.clone(), local.clone());
+            crate::testfs::within(move || read_dir(&local, &db))
+        };
+        let pending = Some("application/x-reprise-home".to_string());
+        assert_eq!(
+            kinds(&listed),
+            [(shortcut_text(), None), ("RHOME File".to_string(), pending)],
+            "the link, then the file by its generic type"
+        );
+        let system = t.path().join("system/mime/application/x-reprise-home.xml");
+        std::fs::create_dir_all(system.parent().unwrap()).unwrap();
+        let xml =
+            "<mime-type type=\"application/x-reprise-home\">\n<comment>System Notes</comment>\n";
+        std::fs::write(&system, xml).unwrap();
+        let again = {
+            let (db, local) = (db.clone(), local.clone());
+            crate::testfs::within(move || read_dir(&local, &db))
+        };
+        assert_eq!(
+            kinds(&again),
+            kinds(&listed),
+            "the system's folders are read once per type"
+        );
+        std::fs::remove_file(&system).unwrap();
+        drop(stopped);
+
+        let described = home.join(".local/share/mime/application/x-reprise-home.xml");
+        std::fs::create_dir_all(described.parent().unwrap()).unwrap();
+        let xml =
+            "<mime-type type=\"application/x-reprise-home\">\n<comment>Home Notes</comment>\n";
+        std::fs::write(&described, xml).unwrap();
+        listed.iter_mut().for_each(|it| it.describe(&db));
+        let read = [(shortcut_text(), None), ("Home Notes".to_string(), None)];
+        assert_eq!(kinds(&listed), read);
+        assert_eq!(kinds(&read_dir(&local, &db)), read, "the read is kept");
+    }
+
     #[test]
     fn try_read_dir_tells_an_unreadable_folder_from_an_empty_one() {
         let t = tempfile::tempdir().unwrap();
