@@ -287,7 +287,7 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
         app.is_some_and(crate::apptree::Program::may_end_task),
         app.is_some_and(crate::apptree::Program::may_switch_to),
     );
-    let own = t.selected_proc().is_some_and(|p| p.uid == t.uid);
+    let own = t.selected_proc().is_some_and(|p| t.may_end(p));
     let summary = t.summary();
     let all = t.all_users;
     let svc = t.selected_service();

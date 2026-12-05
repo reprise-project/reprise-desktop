@@ -25,6 +25,8 @@ pub enum Cmd {
     /// Read the sockets, for the Networking page and the socket columns; turning it on samples
     /// at once, also while paused.
     Net(bool),
+    /// Read through this details helper, or (None) let the running one go.
+    Helper(Option<crate::elevated::Helper>),
 }
 
 pub struct Handle {
@@ -69,6 +71,10 @@ pub fn spawn(mut sampler: Sampler, wake: impl Fn() + Send + 'static) -> Handle {
                     if !started {
                         continue;
                     }
+                }
+                Ok(Cmd::Helper(h)) => {
+                    sampler.elevated.set_helper(h);
+                    continue;
                 }
                 Ok(Cmd::Gpu(on)) => {
                     if let Some(d) = sampler.devices.as_mut() {

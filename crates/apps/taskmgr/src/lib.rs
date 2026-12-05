@@ -12,6 +12,7 @@ mod apptree;
 mod columns;
 mod details;
 mod devices;
+mod elevated;
 mod netpage;
 mod pages;
 mod percents;
@@ -380,7 +381,20 @@ enum Act {
     OpenLog,
     /// The header menu's rows, on the open page's list.
     Header(HeaderAct<PickCol>),
+    /// File > Show details for all processes, turned on or off.
+    AllDetails(bool),
 }
+
+/// The details helper behind File > Show details for all processes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AllDetails {
+    Off,
+    /// Its password prompt is up.
+    Starting,
+    On,
+}
+
+type Started = Result<elevated::Helper, elevated::Failure>;
 
 /// The pointer resting on a process row, by pid; `shown` once its command line is up. `pointer`
 /// is where the pointer is now, so a re-sort or scroll that puts another process under it
@@ -496,6 +510,17 @@ pub struct TaskMgr {
     /// The details sheets open, and how many windows have been numbered for them.
     details: Vec<details::Sheet>,
     windows_opened: usize,
+    /// Whether the user is an administrator to polkit ([`elevated::is_admin`]), who is offered
+    /// the details helper and End Process on other users' processes.
+    admin: bool,
+    all_details: AllDetails,
+    /// Starts the details helper off the event loop and sends what came of it.
+    start_details: fn(Sender<Started>, repriseapp::Waker),
+    started: (Sender<Started>, Receiver<Started>),
+    /// Signals other users' processes, each a pid and start time, through the helper
+    /// ([`elevated::end_all`]).
+    end_elevated: fn(Vec<(i32, u64)>, i32),
+    waker: repriseapp::Waker,
 }
 
 impl TaskMgr {
@@ -580,6 +605,17 @@ impl TaskMgr {
             errors: NoticeBox::default(),
             details: Vec::new(),
             windows_opened: 0,
+            admin: false,
+            all_details: AllDetails::Off,
+            start_details: |tx, wake| {
+                std::thread::spawn(move || {
+                    let _ = tx.send(elevated::Helper::start(elevated::Run::Inspect));
+                    wake.wake();
+                });
+            },
+            started: channel(),
+            end_elevated: elevated::end_all,
+            waker: repriseapp::Waker::noop(),
         };
         t.show_columns();
         t.show_app_columns();
@@ -603,6 +639,10 @@ impl TaskMgr {
         }
         let mut file = MenuTree::new();
         file.push(MenuItem::item(&tr!("menu-new-task")));
+        if self.admin {
+            let on = self.all_details != AllDetails::Off;
+            file.push(MenuItem::item(&tr!("menu-all-details")).checked(on));
+        }
         file.push(MenuItem::Separator);
         file.push(MenuItem::item(&tr!("menu-exit")));
         let mut options = MenuTree::new();
@@ -676,7 +716,7 @@ impl TaskMgr {
         let mut rows = vec![
             row(tr!("menu-open-location"), file, Act::OpenLocation),
             (MenuItem::Separator, None),
-            row(tr!("menu-end-process"), own, Act::EndProcess),
+            row(tr!("menu-end-process"), self.may_end(p), Act::EndProcess),
         ];
         if self.page() == Page::Applications {
             rows.push(row(tr!("menu-end-process-tree"), own, Act::EndProcessTree));
@@ -830,7 +870,8 @@ impl TaskMgr {
     fn menu_act(&self, title: usize, path: &[usize]) -> Option<Act> {
         Some(match (title, path) {
             (0, [0]) => Act::NewTask,
-            (0, [2]) => Act::Quit,
+            (0, [1]) if self.admin => Act::AllDetails(self.all_details == AllDetails::Off),
+            (0, [i]) if *i == 2 + usize::from(self.admin) => Act::Quit,
             (1, [0]) => Act::OnTop(!self.on_top),
             (2, [0]) => Act::Refresh,
             (2, [1, i]) => Act::Speed(*Speed::ALL.get(*i)?),
@@ -858,6 +899,14 @@ impl TaskMgr {
             }
             Act::PerCore(on) => self.per_core = on,
             Act::OnTop(on) => self.on_top = on,
+            Act::AllDetails(true) => {
+                self.all_details = AllDetails::Starting;
+                (self.start_details)(self.started.0.clone(), self.waker.clone());
+            }
+            Act::AllDetails(false) => {
+                self.all_details = AllDetails::Off;
+                self.send(worker::Cmd::Helper(None));
+            }
             Act::SelectColumns => return self.open_pick(),
             Act::OpenLocation => return self.proc_file(reprisefs::apps::open_location_argv),
             Act::Properties => return self.proc_file(reprisefs::apps::properties_argv),
@@ -1150,8 +1199,40 @@ impl TaskMgr {
             .clone()
     }
 
+    /// What came of starting the details helper: a helper started after the item was turned
+    /// off is let go at once, off the event loop.
+    fn details_started(&mut self, started: Started, ctx: &mut Ctx) {
+        match (self.all_details, started) {
+            (AllDetails::Starting, Ok(h)) => {
+                self.send(worker::Cmd::Helper(Some(h)));
+                self.all_details = AllDetails::On;
+            }
+            (AllDetails::Starting, Err(e)) => {
+                self.all_details = AllDetails::Off;
+                match e {
+                    elevated::Failure::Dismissed => {}
+                    elevated::Failure::NotAllowed => {
+                        let icon = ctx.icons.get("dialog-error", 32);
+                        let text = reprisekit::kit_tr!("polkit-not-allowed");
+                        self.errors.show(&tr!("title"), text, icon);
+                    }
+                    elevated::Failure::Other(why) => log::warn!("no details helper: {why}"),
+                }
+            }
+            (_, Ok(h)) => {
+                std::thread::spawn(move || drop(h));
+            }
+            (_, Err(_)) => {}
+        }
+        self.set_menus();
+    }
+
     /// Takes in a new snapshot: the rows, the histories and what End Task waits on.
     fn take(&mut self, s: Snapshot, ctx: &mut Ctx) {
+        if s.helper_lost && self.all_details == AllDetails::On {
+            self.all_details = AllDetails::Off;
+            self.set_menus();
+        }
         self.perf.take(&s);
         if let Some(cpu) = s.cpu {
             self.cpu.push(cpu);
@@ -1672,11 +1753,18 @@ impl TaskMgr {
         Reply::none()
     }
 
+    /// Whether End Process may end `p`: the user's own, or for an administrator any but PID 1
+    /// and the kernel's threads, through the helper.
+    fn may_end(&self, p: &ProcRow) -> bool {
+        let kernel = p.pid == 2 || p.ppid == 2;
+        p.uid == self.uid || (self.admin && p.pid != 1 && !kernel)
+    }
+
     fn ask_end_process(&mut self, ctx: &mut Ctx) -> Reply {
         let Some(p) = self.selected_proc().cloned() else {
             return Reply::none();
         };
-        if p.uid != self.uid {
+        if !self.may_end(&p) {
             return Reply::none();
         }
         let held = match (self.open_process)(p.pid, p.start) {
@@ -1773,20 +1861,21 @@ impl TaskMgr {
             Ask::EndProcess { name, procs } => {
                 // Signal 0 only checks; SIGTERM goes after the window read, so a box it raises
                 // is never among the windows up before.
-                let fds: Vec<(i32, OwnedFd)> = (procs.iter())
-                    .filter_map(|h| {
-                        match worker::signal(&h.fd, 0).and_then(|()| h.fd.try_clone()) {
-                            Ok(fd) => Some((h.pid, fd)),
-                            Err(e) => {
-                                log::info!("end process {}: {e}", h.pid);
-                                None
-                            }
-                        }
-                    })
-                    .collect();
-                if !fds.is_empty() {
+                let mut fds: Vec<(i32, OwnedFd)> = Vec::new();
+                let mut others = Vec::new();
+                for h in &procs {
+                    match worker::signal(&h.fd, 0).and_then(|()| h.fd.try_clone()) {
+                        Ok(fd) => fds.push((h.pid, fd)),
+                        Err(e) if self.denied(&e) => others.push((h.pid, h.start)),
+                        Err(e) => log::info!("end process {}: {e}", h.pid),
+                    }
+                }
+                if !fds.is_empty() || !others.is_empty() {
                     self.wait_for(Target::Processes(procs), name);
                     worker::signal_in_order(fds, SIGTERM);
+                }
+                if !others.is_empty() {
+                    (self.end_elevated)(others, SIGTERM);
                 }
             }
             Ask::EndNow(Target::Client { window, pid, start }) => {
@@ -1797,18 +1886,29 @@ impl TaskMgr {
             }
             Ask::EndNow(Target::Scope(unit)) => worker::kill_scope(unit, SIGKILL),
             Ask::EndNow(Target::Processes(procs)) => {
+                let mut others = Vec::new();
                 for h in &procs {
                     match worker::signal(&h.fd, SIGKILL) {
+                        Err(e) if self.denied(&e) => others.push((h.pid, h.start)),
                         Err(e) if e.raw_os_error() != Some(libc::ESRCH) => {
                             log::warn!("end process {} now: {e}", h.pid);
                         }
                         _ => {}
                     }
                 }
+                if !others.is_empty() {
+                    (self.end_elevated)(others, SIGKILL);
+                }
             }
             Ask::StopService(job) => self.run_service_job(job, ctx),
             Ask::LogOff(job) => self.run_user_job(job, ctx),
         }
+    }
+
+    /// Whether `e` refused a signal to another user's process, which an administrator sends
+    /// through the helper instead.
+    fn denied(&self, e: &std::io::Error) -> bool {
+        self.admin && e.raw_os_error() == Some(libc::EPERM)
     }
 
     fn ask_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
@@ -2240,6 +2340,10 @@ impl TaskMgr {
         }
         match ev {
             Event::Wake => {
+                let started: Vec<Started> = self.started.1.try_iter().collect();
+                for s in started {
+                    self.details_started(s, ctx);
+                }
                 let got: Vec<Snapshot> = match &self.worker {
                     Some(w) => w.rx.try_iter().collect(),
                     None => Vec::new(),
@@ -2577,6 +2681,7 @@ impl App for TaskMgr {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
+        self.waker = waker.clone();
         if let Some(r) = &self.requests {
             let w = waker.clone();
             r.wake_with(move || w.wake());
@@ -2757,6 +2862,8 @@ pub fn main(_args: Vec<std::ffi::OsString>) {
     // SAFETY: getuid has no failure case and touches no memory.
     let uid = unsafe { libc::getuid() };
     let mut app = TaskMgr::new(Some(sample::Sampler::system()), entries, uid);
+    app.admin = elevated::is_admin();
+    app.set_menus();
     app.restore(repriseconf::statefile::path("taskmgr"));
     app.requests = requests;
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
