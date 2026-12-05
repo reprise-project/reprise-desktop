@@ -760,13 +760,18 @@ fn set_proc_columns(t: &mut TaskMgr, ctx: &mut Ctx, cols: Vec<ProcColumn>) {
 
 /// Ticks `keys` in Select Columns and presses OK.
 pub(crate) fn pick_columns(t: &mut TaskMgr, ctx: &mut Ctx, keys: &[&str]) {
+    let cols: Vec<PickCol> = (keys.iter())
+        .map(|k| PickCol::Proc(columns::by_key(k).expect("a column key")))
+        .collect();
+    tick_columns(t, ctx, &cols);
+}
+
+/// Ticks `cols` in Select Columns for the open page and presses OK.
+pub(crate) fn tick_columns(t: &mut TaskMgr, ctx: &mut Ctx, cols: &[PickCol]) {
     t.act(t.menu_act(2, &[4]).expect("Select Columns..."));
     let p = t.pick.as_mut().expect("Select Columns opens");
-    for k in keys {
-        p.tick(
-            PickCol::Proc(columns::by_key(k).expect("a column key")),
-            true,
-        );
+    for &c in cols {
+        p.tick(c, true);
     }
     t.event(PICK, key(keysym::RETURN), ctx);
     assert!(t.pick.is_none(), "OK closes it");

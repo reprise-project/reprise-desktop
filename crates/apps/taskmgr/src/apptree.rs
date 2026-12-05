@@ -11,8 +11,10 @@ use reprisebus::tray::{AppWindow, Hung};
 use reprisefs::apps::{AppEntry, AppId};
 use reprisekit::tr;
 
+use crate::columns::rate_text;
 use crate::sample::ProcRow;
 use crate::scopes::Scope;
+use crate::sockets::ProcNet;
 use crate::{is_client_of, is_program_window};
 
 /// What names a program across samples.
@@ -275,6 +277,7 @@ pub struct Sums {
     pub disk: Option<u64>,
     pub gpu: Option<f64>,
     pub gpu_mem: Option<u64>,
+    pub net: Option<ProcNet>,
 }
 
 impl Sums {
@@ -286,6 +289,7 @@ impl Sums {
             disk: p.disk,
             gpu: p.gpu,
             gpu_mem: p.gpu_mem,
+            net: p.net,
         }
     }
 
@@ -302,6 +306,14 @@ impl Sums {
         self.disk = plus(self.disk, o.disk);
         self.gpu = plus(self.gpu, o.gpu).map(|g| g.min(1.0));
         self.gpu_mem = plus(self.gpu_mem, o.gpu_mem);
+        self.net = match (self.net, o.net) {
+            (Some(a), Some(b)) => Some(ProcNet {
+                sockets: a.sockets + b.sockets,
+                tcp_in: a.tcp_in + b.tcp_in,
+                tcp_out: a.tcp_out + b.tcp_out,
+            }),
+            (a, b) => a.or(b),
+        };
     }
 }
 
@@ -315,12 +327,15 @@ pub enum Col {
     Disk,
     Gpu,
     GpuMemory,
+    Connections,
+    TcpIn,
+    TcpOut,
     CommandLine,
 }
 
 impl Col {
     /// In table order, the ones shown by default first.
-    pub const ALL: [Col; 9] = [
+    pub const ALL: [Col; 12] = [
         Col::Name,
         Col::Pid,
         Col::Cpu,
@@ -329,6 +344,9 @@ impl Col {
         Col::Disk,
         Col::Gpu,
         Col::GpuMemory,
+        Col::Connections,
+        Col::TcpIn,
+        Col::TcpOut,
         Col::CommandLine,
     ];
 
@@ -348,6 +366,9 @@ impl Col {
             Col::Disk => "disk",
             Col::Gpu => "gpu",
             Col::GpuMemory => "gpu_memory",
+            Col::Connections => "connections",
+            Col::TcpIn => "tcp_in",
+            Col::TcpOut => "tcp_out",
             Col::CommandLine => "command_line",
         }
     }
@@ -359,8 +380,13 @@ impl Col {
     pub fn defaults() -> Vec<Col> {
         Col::ALL
             .into_iter()
-            .filter(|&c| c != Col::CommandLine)
+            .filter(|&c| c != Col::CommandLine && !c.reads_net())
             .collect()
+    }
+
+    /// Its value needs the socket reading.
+    pub fn reads_net(self) -> bool {
+        matches!(self, Col::Connections | Col::TcpIn | Col::TcpOut)
     }
 
     /// `picked` in its order, each column once, Name first whether picked or not.
@@ -396,7 +422,7 @@ impl Line {
             Col::Memory => crate::kb_text(s.mem_kb),
             Col::Swap => s.swap_kb.map(crate::kb_text).unwrap_or_default(),
             Col::Disk => match s.disk {
-                Some(rate) => crate::columns::rate_text(rate),
+                Some(rate) => rate_text(rate),
                 None if self.pid.is_none() && self.open.is_none() => String::new(),
                 None => tr!("value-unreadable"),
             },
@@ -405,6 +431,11 @@ impl Line {
                 .gpu_mem
                 .map(|b| crate::kb_text(b / 1024))
                 .unwrap_or_default(),
+            Col::Connections => (s.net)
+                .map(|n| tr!("count", n = n.sockets))
+                .unwrap_or_default(),
+            Col::TcpIn => s.net.map(|n| rate_text(n.tcp_in)).unwrap_or_default(),
+            Col::TcpOut => s.net.map(|n| rate_text(n.tcp_out)).unwrap_or_default(),
             Col::CommandLine => self.command.clone(),
         }
     }
@@ -602,6 +633,9 @@ fn order(a: &Line, b: &Line, (col, ascending): (Col, bool)) -> Ordering {
         Col::Disk => x.disk.cmp(&y.disk),
         Col::Gpu => (x.gpu.unwrap_or(-1.0)).total_cmp(&y.gpu.unwrap_or(-1.0)),
         Col::GpuMemory => x.gpu_mem.cmp(&y.gpu_mem),
+        Col::Connections => x.net.map(|n| n.sockets).cmp(&y.net.map(|n| n.sockets)),
+        Col::TcpIn => x.net.map(|n| n.tcp_in).cmp(&y.net.map(|n| n.tcp_in)),
+        Col::TcpOut => x.net.map(|n| n.tcp_out).cmp(&y.net.map(|n| n.tcp_out)),
         Col::CommandLine => a.command.cmp(&b.command),
     };
     let o = if ascending { o } else { o.reverse() };

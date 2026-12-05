@@ -3,9 +3,11 @@ use std::collections::HashMap;
 use repriseapp::{App as _, MAIN};
 
 use super::*;
+use crate::apptree::Col as TreeCol;
 use crate::sample::Snapshot;
+use crate::selectcols::PickCol;
 use crate::sockets::{ProcNet, Socket, TcpInfo};
-use crate::tests::{alt, click_row, ctx, loaded, open, pick_columns};
+use crate::tests::{alt, click_row, ctx, loaded, open, pick_columns, tick_columns};
 use crate::{Page, columns, worker};
 
 fn conn(owner: Option<Key>, proto: Proto, local: &str, remote: &str, state: State) -> Conn {
@@ -405,5 +407,36 @@ fn the_socket_columns_show_each_own_process_s_sockets_and_tcp_rates() {
         columns::text(columns::Column::Connections, root),
         "",
         "an unreadable process shows blank"
+    );
+}
+
+#[test]
+fn the_applications_socket_columns_add_up_a_program_s_processes() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    let (tx, rx) = std::sync::mpsc::channel();
+    t.worker = Some(worker::Handle {
+        tx,
+        rx: std::sync::mpsc::channel().1,
+    });
+    let cols = [TreeCol::Connections, TreeCol::TcpIn, TreeCol::TcpOut];
+    tick_columns(&mut t, &mut ctx, &cols.map(PickCol::App));
+    let net = rx.try_iter().filter_map(|c| match c {
+        worker::Cmd::Net(on) => Some(on),
+        _ => None,
+    });
+    assert_eq!(net.last(), Some(true), "a socket column reads them");
+    t.take(with_net(crate::tests::snapshot()), &mut ctx);
+    let ark = t.lines.iter().find(|l| l.name == "Ark").unwrap();
+    assert_eq!(
+        cols.map(|c| ark.cell(c)),
+        ["2", "64 KB/s", "2 KB/s"],
+        "Ark's own socket and its helper's"
+    );
+    let mystery = t.lines.iter().find(|l| l.name == "mystery").unwrap();
+    assert_eq!(
+        mystery.cell(TreeCol::Connections),
+        "",
+        "a program with no process read shows blank"
     );
 }

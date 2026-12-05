@@ -320,7 +320,9 @@ pub fn text(col: Column, p: &ProcRow) -> String {
             .map(|g| format!("{:02}", (g * 100.0).round() as u64))
             .unwrap_or_default(),
         Column::GpuMemory => (p.gpu_mem).map(|b| kb_text(b / 1024)).unwrap_or_default(),
-        Column::Connections => (p.net).map(|n| n.sockets.to_string()).unwrap_or_default(),
+        Column::Connections => (p.net)
+            .map(|n| tr!("count", n = n.sockets))
+            .unwrap_or_default(),
         Column::TcpIn => (p.net).map(|n| rate_text(n.tcp_in)).unwrap_or_default(),
         Column::TcpOut => (p.net).map(|n| rate_text(n.tcp_out)).unwrap_or_default(),
         Column::CommandLine => command_line(p),
