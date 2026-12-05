@@ -481,9 +481,7 @@ impl Notepad {
 
     /// Whether a write queued on [`Notepad::home`] has not landed.
     pub(crate) fn writing(&self) -> bool {
-        use std::sync::mpsc::TryRecvError;
-        !self.recycling.is_empty()
-            || (self.writes.as_ref()).is_some_and(|w| w.try_take() == Err(TryRecvError::Empty))
+        !self.recycling.is_empty() || (self.writes.as_ref()).is_some_and(|w| !w.finished())
     }
 
     /// Offers the recovery files, one prompt at a time; the dir is listed on [`Notepad::home`]
