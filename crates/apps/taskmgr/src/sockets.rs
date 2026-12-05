@@ -378,8 +378,9 @@ pub type Key = (i32, u64);
 ///
 /// Each process's `fd` folder is read when the process is first seen. While a socket of a uid
 /// whose processes we may read has no process found holding it, each reading reads at most
-/// `budget` folders: a quarter go to the likeliest holders (most sockets first, then the newest),
-/// so a known process's new connection is named at once, and the rest to a round over every
+/// `budget` folders: a quarter go to the likeliest holders (most sockets first, then the newest,
+/// taking turns with the newest of those holding none), so a known process's new connection is
+/// named at once, and the rest to a round over every
 /// known process that resumes where the last reading stopped, so none waits forever. A socket
 /// the round has passed every process without finding is given up and looked for again after
 /// `retry` readings, twice as long each time it is given up again, up to 16 times `retry`.
@@ -418,8 +419,15 @@ impl Owners {
         }
     }
 
-    /// The process among `procs` holding each of `sockets` (inode and uid), by inode.
-    pub fn read(&mut self, procs: &[Key], sockets: &[(u64, u32)]) -> HashMap<u64, Key> {
+    /// The process among `procs` holding each of `sockets` (inode and uid), by inode. A socket
+    /// in `accepted`, by the inode of the listener it came from, is first looked for in the
+    /// listener's process.
+    pub fn read(
+        &mut self,
+        procs: &[Key],
+        sockets: &[(u64, u32)],
+        accepted: &HashMap<u64, u64>,
+    ) -> HashMap<u64, Key> {
         self.readings += 1;
         let now = self.readings;
         let live: HashSet<Key> = procs.iter().copied().collect();
@@ -449,7 +457,21 @@ impl Owners {
         if self.wanted.is_empty() {
             return owners;
         }
-        let likely = self.likely(&fresh);
+        let mut likely: Vec<Key> = Vec::new();
+        for i in self.wanted.keys() {
+            let Some(k) = accepted.get(i).and_then(|l| owners.get(l)) else {
+                continue;
+            };
+            if !likely.contains(k) {
+                likely.push(*k);
+            }
+        }
+        let hinted = likely.clone();
+        likely.extend(
+            self.likely(&fresh)
+                .into_iter()
+                .filter(|k| !hinted.contains(k)),
+        );
         let mut read = 0;
         for k in likely.into_iter().take((self.budget / 4).max(1)) {
             self.read_fds(k, &mut owners);
@@ -506,14 +528,31 @@ impl Owners {
         self.held.insert(k, got);
     }
 
-    /// The readable known processes, those holding most sockets first, then the newest.
+    /// The readable known processes: those holding most sockets first, then the newest, taking
+    /// turns with those holding none, newest first, so a process opening its first socket is
+    /// found as soon as one opening another.
     fn likely(&self, fresh: &HashSet<Key>) -> Vec<Key> {
-        let mut q: Vec<(usize, Key)> = (self.held.iter())
-            .filter(|(k, _)| !fresh.contains(k))
-            .filter_map(|(k, h)| Some((h.as_ref()?.len(), *k)))
-            .collect();
-        q.sort_unstable_by_key(|&(n, (pid, start))| std::cmp::Reverse((n, start, pid)));
-        q.into_iter().map(|(_, k)| k).collect()
+        let mut holders: Vec<(usize, Key)> = Vec::new();
+        let mut idle: Vec<Key> = Vec::new();
+        for (k, h) in &self.held {
+            match h {
+                _ if fresh.contains(k) => {}
+                Some(h) if h.is_empty() => idle.push(*k),
+                Some(h) => holders.push((h.len(), *k)),
+                None => {}
+            }
+        }
+        holders.sort_unstable_by_key(|&(n, (pid, start))| std::cmp::Reverse((n, start, pid)));
+        idle.sort_unstable_by_key(|&(pid, start)| std::cmp::Reverse((start, pid)));
+        let (mut holders, mut idle) = (holders.into_iter().map(|(_, k)| k), idle.into_iter());
+        let mut q = Vec::new();
+        loop {
+            let (a, b) = (holders.next(), idle.next());
+            if a.is_none() && b.is_none() {
+                return q;
+            }
+            q.extend(a.into_iter().chain(b));
+        }
     }
 
     fn owners(&self) -> HashMap<u64, Key> {
@@ -530,6 +569,31 @@ impl Owners {
     pub fn readable(&self, k: Key) -> bool {
         self.held.get(&k).is_some_and(Option::is_some)
     }
+}
+
+/// Each TCP connection's listener, by inode: the listener on its local port and address, or on
+/// its port and the unspecified address, IPv4's or a dual-stack IPv6 one.
+fn accepted(sockets: &[Socket]) -> HashMap<u64, u64> {
+    let listeners: HashMap<SocketAddr, u64> = (sockets.iter())
+        .filter(|s| s.proto == Proto::Tcp && s.state == State::Listen && s.inode != 0)
+        .map(|s| (s.local, s.inode))
+        .collect();
+    (sockets.iter())
+        .filter(|s| s.proto == Proto::Tcp && s.state != State::Listen && s.inode != 0)
+        .filter_map(|s| {
+            let port = s.local.port();
+            let any6 = SocketAddr::from((Ipv6Addr::UNSPECIFIED, port));
+            // An IPv4 connection to a dual-stack listener is listed with its mapped address
+            // made plain IPv4, while the listener stays on [::].
+            let any = match s.local {
+                SocketAddr::V4(_) => [SocketAddr::from((Ipv4Addr::UNSPECIFIED, port)), any6],
+                SocketAddr::V6(_) => [any6, any6],
+            };
+            let l =
+                (listeners.get(&s.local)).or_else(|| any.iter().find_map(|a| listeners.get(a)))?;
+            Some((s.inode, *l))
+        })
+        .collect()
 }
 
 /// A socket several processes hold (pre-fork workers sharing a listener) goes to the lowest
@@ -602,7 +666,7 @@ impl Reader {
             Vec::new()
         });
         let ids: Vec<(u64, u32)> = sockets.iter().map(|s| (s.inode, s.uid)).collect();
-        let owners = self.owners.read(procs, &ids);
+        let owners = self.owners.read(procs, &ids, &accepted(&sockets));
         let secs = (self.at)
             .map(|t| now.saturating_duration_since(t).as_secs_f64())
             .filter(|s| *s > 0.0);
