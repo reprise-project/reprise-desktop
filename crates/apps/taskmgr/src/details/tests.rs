@@ -1,8 +1,9 @@
-use super::read::{Rollup, Status};
+use super::lists::Took;
+use super::read::{FdKind, OpenFile, Rollup, Status, Thread};
 use super::*;
 use crate::tests::{Sent, click_row, ctx, fnv, loaded, open, pins, proc, sent, themed_ctx};
 use crate::{Page, worker};
-use repriseapp::{App, Event, KeyInput, MAIN, Mods};
+use repriseapp::{App, Event, KeyInput, MAIN, Mods, PointerInput};
 use reprisekit::interface::Interface;
 use reprisekit::raster::Canvas;
 use reprisekit::textedit::keysym;
@@ -42,7 +43,52 @@ fn reading() -> Reading {
             write: 1 << 20,
         }),
         oom_score: Some(667),
+        threads: Got::Value(vec![
+            thread(40, "notepad", 'S', 1000),
+            thread(41, "gmain", 'S', 200),
+            thread(43, "Render Thread", 'R', 5000),
+        ]),
+        files: Got::Value(vec![
+            file(0, FdKind::Device, "/dev/null"),
+            file(5, FdKind::Socket, "socket:[48211]"),
+            file(3, FdKind::File, "/home/u/notes.txt"),
+            file(9, FdKind::Other, "anon_inode:[eventfd]"),
+        ]),
+        cpu_total: 10_000,
     }
+}
+
+fn thread(tid: i32, name: &str, state: char, ticks: u64) -> Thread {
+    Thread {
+        tid,
+        name: name.into(),
+        state,
+        ticks,
+    }
+}
+
+fn file(fd: i32, kind: FdKind, target: &str) -> OpenFile {
+    OpenFile {
+        fd,
+        kind,
+        target: target.into(),
+    }
+}
+
+/// Opens tab `tab`, as a click on it does.
+fn open_tab(s: &mut Sheet, tab: Tab) {
+    s.sheet
+        .set_open(Tab::ALL.iter().position(|t| *t == tab).unwrap());
+    s.sync_lists();
+}
+
+/// Column `col` of every row of tab `tab`'s list, in the order it shows them.
+fn column(s: &Sheet, tab: Tab, col: usize) -> Vec<String> {
+    let rows = match tab {
+        Tab::Threads => &s.lists.threads.list.view.rows,
+        _ => &s.lists.files.list.view.rows,
+    };
+    rows.iter().map(|r| r.cells[col].clone()).collect()
 }
 
 /// What row `id` of tab `tab` shows: a label's or link's text, a field's or memo's.
@@ -377,6 +423,7 @@ fn the_details_sheet_is_pinned_in_every_interface_at_1_and_2() {
         let size = ctx.forms().text.size(CLIENT);
         for (k, tab) in Tab::ALL.iter().enumerate() {
             t.details[0].sheet.tabs.open = k;
+            t.details[0].sync_lists();
             for d in [1, 2] {
                 let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
                 ctx.at_scale(d, |ctx| t.draw(win, &mut c, ctx));
@@ -385,4 +432,275 @@ fn the_details_sheet_is_pinned_in_every_interface_at_1_and_2() {
         }
     }
     pins("details", &got);
+}
+
+#[test]
+fn threads_show_their_share_of_the_machine_since_the_last_reading() {
+    let mut s = notepad();
+    open_tab(&mut s, Tab::Threads);
+    let now = Instant::now();
+    s.show(now, &reading());
+    assert_eq!(column(&s, Tab::Threads, 1), ["40", "41", "43"], "by TID");
+    assert_eq!(
+        column(&s, Tab::Threads, 2),
+        ["0%", "0%", "0%"],
+        "no share before a second reading"
+    );
+    assert_eq!(column(&s, Tab::Threads, 0)[2], "Render Thread");
+    assert_eq!(
+        column(&s, Tab::Threads, 3),
+        ["Sleeping", "Sleeping", "Running"]
+    );
+
+    let mut later = reading();
+    later.threads = Got::Value(vec![
+        thread(40, "notepad", 'S', 1040),
+        thread(43, "Render Thread", 'R', 5100),
+        thread(44, "pool", 'S', 10),
+    ]);
+    later.cpu_total = 10_400;
+    s.show(now + Duration::from_secs(1), &later);
+    assert_eq!(
+        column(&s, Tab::Threads, 1),
+        ["40", "43", "44"],
+        "41 ended, 44 began"
+    );
+    assert_eq!(
+        column(&s, Tab::Threads, 2),
+        ["10%", "25%", "0%"],
+        "40 and 100 of the machine's 400 ticks"
+    );
+}
+
+#[test]
+fn a_title_click_sorts_a_list_and_the_selected_row_stays_selected() {
+    let mut s = notepad();
+    open_tab(&mut s, Tab::Threads);
+    s.show(Instant::now(), &reading());
+    s.lists.threads.list.view.selection.set_only(Some(0));
+    s.lists.sort_by(Tab::Threads, 2);
+    assert_eq!(s.lists.threads.list.view.sort, Some((2, true)));
+    assert_eq!(
+        column(&s, Tab::Threads, 1),
+        ["40", "41", "43"],
+        "CPU ties: by TID"
+    );
+    s.lists.sort_by(Tab::Threads, 0);
+    s.lists.sort_by(Tab::Threads, 0);
+    assert_eq!(
+        s.lists.threads.list.view.sort,
+        Some((0, false)),
+        "a second click turns it"
+    );
+    assert_eq!(
+        column(&s, Tab::Threads, 0),
+        ["Render Thread", "notepad", "gmain"]
+    );
+    assert_eq!(
+        s.lists.threads.list.selected(),
+        Some(1),
+        "notepad (40) stays picked where it moved"
+    );
+    s.show(Instant::now(), &reading());
+    assert_eq!(
+        s.lists.threads.list.selected(),
+        Some(1),
+        "through a reading"
+    );
+}
+
+#[test]
+fn open_files_list_by_number_with_their_kind_and_sockets_by_inode() {
+    let mut s = notepad();
+    open_tab(&mut s, Tab::Files);
+    s.show(Instant::now(), &reading());
+    assert_eq!(column(&s, Tab::Files, 0), ["0", "3", "5", "9"]);
+    assert_eq!(
+        column(&s, Tab::Files, 1),
+        ["Device", "File", "Socket", "Other"]
+    );
+    assert_eq!(
+        column(&s, Tab::Files, 2),
+        [
+            "/dev/null",
+            "/home/u/notes.txt",
+            "socket:[48211]",
+            "anon_inode:[eventfd]"
+        ]
+    );
+}
+
+#[test]
+fn descriptors_proc_refuses_read_access_denied_in_the_empty_list() {
+    let mut s = notepad();
+    let denied = Reading {
+        files: Got::Denied,
+        ..reading()
+    };
+    open_tab(&mut s, Tab::Files);
+    s.show(Instant::now(), &denied);
+    let files = &s.lists.files.list.view;
+    assert!(files.rows.is_empty());
+    assert_eq!(files.note.as_deref(), Some("Access denied"));
+    open_tab(&mut s, Tab::Threads);
+    assert_eq!(s.lists.threads.list.view.note, None);
+    open_tab(&mut s, Tab::Files);
+    s.show(Instant::now(), &reading());
+    assert_eq!(s.lists.files.list.view.note, None);
+}
+
+fn key(sym: u32, shift: bool) -> Event {
+    Event::Key(KeyInput {
+        sym,
+        utf8: None,
+        mods: Mods {
+            shift,
+            ..Mods::default()
+        },
+        edit: None,
+    })
+}
+
+#[test]
+fn the_list_is_the_tab_stop_between_the_strip_and_close_and_takes_the_arrows() {
+    let ctx = ctx();
+    let mut s = notepad();
+    open_tab(&mut s, Tab::Threads);
+    s.show(Instant::now(), &reading());
+    s.sheet.blur();
+    s.sheet.tabs.focused = true;
+    let taken = Took::Taken { redraw: true };
+    assert_eq!(s.list_input(&key(keysym::TAB, false), &ctx), taken);
+    assert!(s.lists.focused && !s.sheet.tabs.focused);
+    s.show(Instant::now(), &reading());
+    assert_eq!(
+        s.lists.threads.list.view.selection.focus,
+        Some(0),
+        "a reading keeps the caret with nothing picked"
+    );
+    s.list_input(&key(keysym::DOWN, false), &ctx);
+    assert_eq!(
+        s.lists.threads.list.selected(),
+        Some(1),
+        "Down from the first row"
+    );
+    assert_eq!(s.list_input(&key(keysym::TAB, false), &ctx), taken);
+    assert!(!s.lists.focused);
+    assert_eq!(
+        s.sheet.open().focus(),
+        s.sheet.open().index_of(propsheet::OK),
+        "Close"
+    );
+    assert_eq!(
+        s.list_input(&key(keysym::TAB, true), &ctx),
+        taken,
+        "Shift+Tab back"
+    );
+    assert!(s.lists.focused);
+    s.list_input(&key(keysym::TAB, true), &ctx);
+    assert!(s.sheet.tabs.focused && !s.lists.focused, "on to the strip");
+}
+
+#[test]
+fn a_press_in_the_list_picks_a_row_and_a_title_release_sorts() {
+    let ctx = ctx();
+    let mut s = notepad();
+    open_tab(&mut s, Tab::Files);
+    s.show(Instant::now(), &reading());
+    let lay = s
+        .lists
+        .files
+        .list
+        .layout(s.sheet.on_page(lists::LIST), &ctx);
+    let row = lay.body;
+    let (x, y) = (row.x + 10, row.y + lay.row_h() + 2);
+    let press = |x, y| {
+        Event::Pointer(PointerInput::Press {
+            x,
+            y,
+            button: repriseapp::BTN_LEFT,
+            time: 0,
+            mods: Mods::default(),
+        })
+    };
+    let release = |x, y| {
+        Event::Pointer(PointerInput::Release {
+            x,
+            y,
+            button: repriseapp::BTN_LEFT,
+            mods: Mods::default(),
+        })
+    };
+    s.list_input(&press(x, y), &ctx);
+    assert_eq!(s.lists.files.list.selected(), Some(1), "fd 3");
+    assert!(s.lists.focused);
+    s.list_input(&release(x, y), &ctx);
+    let (hx, hy) = (lay.header.x + 5, lay.header.y + 3);
+    s.list_input(&press(hx, hy), &ctx);
+    s.list_input(&release(hx, hy), &ctx);
+    assert_eq!(
+        s.lists.files.list.view.sort,
+        Some((0, false)),
+        "FD the other way"
+    );
+    assert_eq!(column(&s, Tab::Files, 0), ["9", "5", "3", "0"]);
+    assert_eq!(s.lists.files.list.selected(), Some(2), "fd 3 kept");
+}
+
+#[test]
+fn every_list_title_fits_its_header_with_the_sort_arrow() {
+    let over = reprisekit::interfaces::overflows(|_, theme, text| {
+        let p = reprisekit::look::Paint {
+            s: 1,
+            ..theme.paint()
+        };
+        let lists = lists::Lists::new();
+        let mut over = Vec::new();
+        for list in [&lists.threads.list, &lists.files.list] {
+            for col in 0..list.view.columns.len() {
+                let mut view = list.view.clone();
+                view.sort = Some((col, true));
+                let r = reprisekit::raster::Rect::new(0, 0, 331, 364);
+                let lay = reprisekit::controls::listview::layout(&view, r, &theme.controls());
+                let px = theme.fonts.size_px;
+                for (ci, by) in
+                    reprisekit::controls::listview::header_overflows(&view, &lay, text, &p, px)
+                {
+                    over.push((view.columns[ci].title.clone(), "header", by));
+                }
+            }
+        }
+        over
+    });
+    assert!(over.is_empty(), "{}", over.join("\n"));
+}
+
+#[test]
+fn a_reused_descriptor_number_drops_the_pick_and_the_caret_stays_on_its_row() {
+    let mut s = notepad();
+    open_tab(&mut s, Tab::Files);
+    s.show(Instant::now(), &reading());
+    s.lists.files.list.view.selection.set_only(Some(1));
+    let mut later = reading();
+    later.files = Got::Value(vec![
+        file(0, FdKind::Device, "/dev/null"),
+        file(3, FdKind::File, "/home/u/other.txt"),
+    ]);
+    s.show(Instant::now(), &later);
+    let sel = &s.lists.files.list.view.selection;
+    assert_eq!(
+        s.lists.files.list.selected(),
+        None,
+        "fd 3 is another file now"
+    );
+    assert_eq!(sel.focus, Some(1), "the caret stays on fd 3's row");
+}
+
+#[test]
+fn a_hidden_list_is_filled_when_its_tab_opens() {
+    let mut s = notepad();
+    s.show(Instant::now(), &reading());
+    assert!(s.lists.threads.list.view.rows.is_empty());
+    open_tab(&mut s, Tab::Threads);
+    assert_eq!(column(&s, Tab::Threads, 1), ["40", "41", "43"]);
 }

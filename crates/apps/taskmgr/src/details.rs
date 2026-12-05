@@ -4,6 +4,7 @@
 //! row. Either way it keeps the last values.
 
 mod host;
+mod lists;
 pub mod read;
 
 use std::time::Instant;
@@ -46,15 +47,19 @@ const CMDLINE: &str = "cmdline";
 pub enum Tab {
     General,
     Performance,
+    Threads,
+    Files,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 2] = [Tab::General, Tab::Performance];
+    pub const ALL: [Tab; 4] = [Tab::General, Tab::Performance, Tab::Threads, Tab::Files];
 
     fn label(self) -> String {
         match self {
             Tab::General => tr!("details-tab-general"),
             Tab::Performance => tr!("details-tab-performance"),
+            Tab::Threads => tr!("details-tab-threads"),
+            Tab::Files => tr!("details-tab-files"),
         }
     }
 
@@ -62,6 +67,8 @@ impl Tab {
         match self {
             Tab::General => general_page(),
             Tab::Performance => performance_page(),
+            // The page's list is drawn over it ([`lists`]).
+            Tab::Threads | Tab::Files => Form::new(Vec::new()),
         }
     }
 }
@@ -88,6 +95,7 @@ pub struct Sheet {
     parent: Option<Key>,
     /// The storage bytes at the last reading and when, for the rates.
     io: Option<(Instant, IoBytes)>,
+    lists: lists::Lists,
 }
 
 impl Sheet {
@@ -105,6 +113,7 @@ impl Sheet {
             had_memory: false,
             parent: None,
             io: None,
+            lists: lists::Lists::new(),
         };
         for page in &mut s.sheet.pages {
             page.focus_id(propsheet::OK);
@@ -262,6 +271,8 @@ impl Sheet {
         p.set_text("disk_write", &io(|io| io.write, write_rate));
         let oom = r.oom_score.map(|s| crate::count_text(u64::from(s)));
         p.set_text("oom", &oom.unwrap_or_default());
+        let open = self.list_tab();
+        (self.lists).put(&r.threads, &r.files, r.cpu_total, open);
     }
 
     /// The process ended: the State row and the title say so; the rest keeps its last values.

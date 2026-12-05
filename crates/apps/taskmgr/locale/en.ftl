@@ -160,6 +160,24 @@ details-io-value = { $total } ({ $rate })
 details-gpu = GPU:
 details-gpu-memory = GPU memory:
 details-oom = OOM score:
+details-tab-threads = Threads
+details-tab-files = Files and network
+details-col-name = Name
+details-col-tid = TID
+details-col-cpu = CPU
+details-col-state = State
+details-col-fd = FD
+details-col-kind = Kind
+details-col-path = Path
+# What an open file descriptor refers to; "other" is a kernel object such as an event or timer.
+details-fd-kind = { $kind ->
+        [file] File
+        [folder] Folder
+        [device] Device
+        [pipe] Pipe
+        [socket] Socket
+       *[other] Other
+    }
 
 ## Processes columns
 col-name = Image Name

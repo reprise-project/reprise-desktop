@@ -8,6 +8,7 @@ use reprisekit::access::Tree;
 use reprisekit::controls::propsheet;
 use reprisekit::raster::Canvas;
 
+use super::lists::Took;
 use super::{Outcome, Sheet};
 use crate::sample::ProcRow;
 use crate::{Page, TaskMgr, worker};
@@ -107,11 +108,20 @@ impl TaskMgr {
         let s = &mut self.details[i];
         let out = match ev {
             Event::CloseRequest => Outcome::Close,
-            ev => match repriseapp::keys::sheet_input(&mut s.sheet, &ev, ctx) {
-                Some(ev) => s.event(ev),
-                None => return Reply::none(),
+            ev => match s.list_input(&ev, ctx) {
+                Took::Taken { redraw: true } => Outcome::Redraw,
+                Took::Taken { redraw: false } => Outcome::None,
+                Took::Pass { redraw } => {
+                    match repriseapp::keys::sheet_input(&mut s.sheet, &ev, ctx).map(|e| s.event(e))
+                    {
+                        Some(Outcome::None) | None if redraw => Outcome::Redraw,
+                        Some(out) => out,
+                        None => return Reply::none(),
+                    }
+                }
             },
         };
+        s.sync_lists();
         match out {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),
@@ -142,6 +152,7 @@ impl TaskMgr {
             ..forms.paint()
         };
         propsheet::draw(c, &ctx.text, &p, &s.sheet, true, forms.fonts.size_px);
+        s.draw_list(c, ctx, &p, forms.fonts.size_px);
         true
     }
 
@@ -151,7 +162,8 @@ impl TaskMgr {
             return false;
         };
         let px = ctx.forms().fonts.size_px;
-        repriseapp::oneshot::access_sheet(&s.sheet, tree, &ctx.text, px);
+        let panel = repriseapp::oneshot::access_sheet(&s.sheet, tree, &ctx.text, px);
+        s.access_list(tree, panel, ctx);
         true
     }
 }

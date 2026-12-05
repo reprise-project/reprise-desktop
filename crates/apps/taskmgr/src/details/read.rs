@@ -207,6 +207,130 @@ impl Dir {
     }
 }
 
+/// One thread, from `/proc/<pid>/task/<tid>/stat`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Thread {
+    pub tid: i32,
+    pub name: String,
+    pub state: char,
+    /// User and system time, in clock ticks.
+    pub ticks: u64,
+}
+
+/// The threads under a process's `task` folder; one that ends while it is read is left out.
+pub fn read_threads(dir: &Path) -> Got<Vec<Thread>> {
+    let entries = match std::fs::read_dir(dir.join("task")) {
+        Ok(e) => e,
+        Err(e) => return Got::of(Err(e)),
+    };
+    let threads = (entries.flatten())
+        .filter_map(|e| {
+            // The kernel cuts a name at 15 bytes, which can split a character.
+            let stat = std::fs::read(e.path().join("stat")).ok()?;
+            let s = procfs::parse_stat(&String::from_utf8_lossy(&stat))?;
+            Some(Thread {
+                tid: s.pid,
+                name: printable(&s.comm),
+                state: s.state,
+                ticks: s.ticks,
+            })
+        })
+        .collect();
+    Got::Value(threads)
+}
+
+/// What an open file descriptor refers to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FdKind {
+    File,
+    Folder,
+    Device,
+    Pipe,
+    Socket,
+    /// An `anon_inode:` object: an event, timer or signal descriptor, an epoll set.
+    Other,
+}
+
+/// The kind of descriptor whose `fd/<n>` link reads `target`; `file_type` is the `S_IFMT` bits
+/// of what the link leads to, asked only for a path.
+pub fn fd_kind(target: &str, file_type: impl FnOnce() -> Option<u32>) -> FdKind {
+    if target.starts_with('/') {
+        return match file_type() {
+            Some(libc::S_IFDIR) => FdKind::Folder,
+            Some(libc::S_IFCHR | libc::S_IFBLK) => FdKind::Device,
+            Some(libc::S_IFIFO) => FdKind::Pipe,
+            Some(libc::S_IFSOCK) => FdKind::Socket,
+            _ => FdKind::File,
+        };
+    }
+    if target.starts_with("socket:") {
+        FdKind::Socket
+    } else if target.starts_with("pipe:") {
+        FdKind::Pipe
+    } else {
+        FdKind::Other
+    }
+}
+
+/// One open file descriptor: its number, kind and what its link reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenFile {
+    pub fd: i32,
+    pub kind: FdKind,
+    pub target: String,
+}
+
+/// The descriptors under a process's `fd` folder; one closed while it is read is left out.
+pub fn read_files(dir: &Path) -> Got<Vec<OpenFile>> {
+    let entries = match std::fs::read_dir(dir.join("fd")) {
+        Ok(e) => e,
+        Err(e) => return Got::of(Err(e)),
+    };
+    let files = (entries.flatten())
+        .filter_map(|e| {
+            let fd = e.file_name().to_str()?.parse().ok()?;
+            let path = e.path();
+            let target = std::fs::read_link(&path).ok()?;
+            let target = target.to_string_lossy();
+            let kind = fd_kind(&target, || cached_type(&path));
+            let target = printable(&target);
+            Some(OpenFile { fd, kind, target })
+        })
+        .collect();
+    Got::Value(files)
+}
+
+/// The `S_IFMT` bits of what `path` leads to, from the kernel's cache: a stopped network or FUSE
+/// mount is never asked. A file's type never changes, so the cached one is right.
+fn cached_type(path: &Path) -> Option<u32> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    // SAFETY: an all-zero statx is a valid value for statx to fill.
+    let mut st: libc::statx = unsafe { std::mem::zeroed() };
+    // SAFETY: statx takes a nul-terminated path and a statx to fill.
+    let r = unsafe {
+        libc::statx(
+            libc::AT_FDCWD,
+            path.as_ptr(),
+            libc::AT_STATX_DONT_SYNC,
+            libc::STATX_TYPE,
+            &mut st,
+        )
+    };
+    (r == 0 && st.stx_mask & libc::STATX_TYPE != 0).then_some(u32::from(st.stx_mode) & libc::S_IFMT)
+}
+
+/// `s` with each control and invisible format character (a newline, a bidi override) as U+FFFD,
+/// so a name shows on one line in the order it is stored.
+pub fn printable(s: &str) -> String {
+    (s.chars())
+        .map(|c| match c.is_control() || reprisefs::names::invisible(c) {
+            true => char::REPLACEMENT_CHARACTER,
+            false => c,
+        })
+        .collect()
+}
+
 /// One process, as its sheet shows it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reading {
@@ -232,6 +356,11 @@ pub struct Reading {
     pub rollup: Got<Rollup>,
     pub io: Got<IoBytes>,
     pub oom_score: Option<u32>,
+    pub threads: Got<Vec<Thread>>,
+    pub files: Got<Vec<OpenFile>>,
+    /// Every core's clock ticks since boot, read next to the threads, which a thread's ticks are
+    /// a share of between two readings.
+    pub cpu_total: u64,
 }
 
 /// How [`Reader::read`] reads: the clock tick rate, the boot time, and where a process runs
@@ -300,6 +429,9 @@ impl Reader {
         let rollup = Got::of(text(c"smaps_rollup")).and_then(|s| parse_rollup(&s));
         let io = Got::of(text(c"io")).and_then(|s| procfs::parse_io(&s));
         let oom_score = text(c"oom_score").ok().and_then(|s| parse_oom_score(&s));
+        let cpu_total = procfs::read_cpu(root).map_or(0, |(t, _)| t.total);
+        let threads = read_threads(&dir);
+        let files = read_files(&dir);
         // Read last, so the state and times are those the other files were read in, and a
         // process reaped meanwhile reads as ended.
         let stat = stat()?;
@@ -323,6 +455,9 @@ impl Reader {
             rollup,
             io,
             oom_score,
+            threads,
+            files,
+            cpu_total,
         })
     }
 }
@@ -457,7 +592,16 @@ mod tests {
         std::fs::write(dir.join("oom_score"), "667\n").unwrap();
         std::fs::write(dir.join("io"), "read_bytes: 4096\nwrite_bytes: 8192\n").unwrap();
         std::os::unix::fs::symlink("/usr/bin/foot", dir.join("exe")).unwrap();
+        std::fs::write(root.path().join("stat"), "cpu  100 5 50 800 20 3 2 0 0 0\n").unwrap();
         let r = reader().read(root.path(), 4242, 98765, 1500).unwrap();
+        assert_eq!(
+            r.cpu_total,
+            procfs::parse_cpu("cpu  100 5 50 800 20 3 2 0 0 0\n")
+                .unwrap()
+                .0
+                .total,
+            "every core's ticks, read with the threads"
+        );
         assert_eq!((r.ppid, r.state, r.priority, r.nice), (1, 'S', 20, 0));
         assert_eq!(
             (r.user_secs, r.system_secs),
@@ -511,6 +655,135 @@ mod tests {
         assert_eq!(r.cwd, Got::Denied);
         assert_eq!(r.io, Got::Denied);
         assert_eq!(r.rollup, Got::Denied);
+        assert_eq!(r.files, Got::Denied);
+        assert!(
+            matches!(r.threads, Got::Value(ref t) if !t.is_empty()),
+            "the threads stay readable"
+        );
         assert!(r.status.rss.is_some(), "status stays readable");
+    }
+
+    #[test]
+    fn a_descriptor_kind_comes_from_its_link_or_what_a_path_leads_to() {
+        let none = || None;
+        assert_eq!(fd_kind("socket:[48211]", none), FdKind::Socket);
+        assert_eq!(fd_kind("pipe:[9912]", none), FdKind::Pipe);
+        assert_eq!(fd_kind("anon_inode:[eventfd]", none), FdKind::Other);
+        assert_eq!(
+            fd_kind("/tmp/gone (deleted)", none),
+            FdKind::File,
+            "a path nothing is read of"
+        );
+        let of = |p: &str| cached_type(Path::new(p));
+        assert_eq!(fd_kind("/dev/null", || of("/dev/null")), FdKind::Device);
+        assert_eq!(fd_kind("/", || of("/")), FdKind::Folder);
+        let kind = |mode| fd_kind("/x", || Some(mode));
+        assert_eq!(kind(libc::S_IFREG), FdKind::File);
+        assert_eq!(kind(libc::S_IFBLK), FdKind::Device);
+        assert_eq!(kind(libc::S_IFIFO), FdKind::Pipe);
+        assert_eq!(kind(libc::S_IFSOCK), FdKind::Socket);
+        assert_eq!(kind(libc::S_IFLNK), FdKind::File);
+    }
+
+    #[test]
+    fn control_and_bidi_characters_show_as_replacement_characters() {
+        assert_eq!(
+            printable("/home/u/a\nb\u{202e}hs.gpj"),
+            "/home/u/a\u{fffd}b\u{fffd}hs.gpj"
+        );
+        assert_eq!(printable("Render Thread"), "Render Thread");
+    }
+
+    #[test]
+    fn threads_and_descriptors_read_from_the_task_and_fd_folders() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("4242");
+        for tid in ["4242", "4250"] {
+            std::fs::create_dir_all(dir.join("task").join(tid)).unwrap();
+        }
+        let stat = |tid: &str, name: &str, state: char, utime: u64| {
+            format!(
+                "{tid} ({name}) {state} 1 4242 4242 0 -1 4194560 700 0 12 0 {utime} 50 0 0 20 0 3 0 \
+                 98765 123456789 12800 18446744073709551615 1 1 0 0 0 0 0 4096 0 0 0 0 17 3"
+            )
+        };
+        let task = dir.join("task");
+        std::fs::write(task.join("4242/stat"), stat("4242", "foot", 'S', 250)).unwrap();
+        std::fs::write(
+            task.join("4250/stat"),
+            stat("4250", "Render Thread", 'R', 70),
+        )
+        .unwrap();
+        std::fs::create_dir(task.join("4251")).unwrap();
+        let mut cut = stat("4251", "Grafikverarbei\u{f6}", 'S', 0).into_bytes();
+        let at = cut
+            .windows(2)
+            .position(|w| w == "\u{f6}".as_bytes())
+            .unwrap()
+            + 1;
+        cut.remove(at);
+        std::fs::write(task.join("4251/stat"), cut).unwrap();
+        let mut threads = match read_threads(&dir) {
+            Got::Value(t) => t,
+            other => panic!("{other:?}"),
+        };
+        threads.sort_by_key(|t| t.tid);
+        assert_eq!(
+            threads,
+            [
+                Thread {
+                    tid: 4242,
+                    name: "foot".into(),
+                    state: 'S',
+                    ticks: 300,
+                },
+                Thread {
+                    tid: 4250,
+                    name: "Render Thread".into(),
+                    state: 'R',
+                    ticks: 120,
+                },
+                Thread {
+                    tid: 4251,
+                    name: "Grafikverarbei\u{fffd}".into(),
+                    state: 'S',
+                    ticks: 50,
+                },
+            ],
+            "a name the kernel cut mid-character is kept"
+        );
+
+        let fd = dir.join("fd");
+        std::fs::create_dir(&fd).unwrap();
+        let file = root.path().join("notes.txt");
+        std::fs::write(&file, "x").unwrap();
+        let link = |n: &str, to: &Path| std::os::unix::fs::symlink(to, fd.join(n)).unwrap();
+        link("0", Path::new("/dev/null"));
+        link("3", &file);
+        link("4", root.path());
+        link("7", Path::new("socket:[48211]"));
+        link("9", Path::new("anon_inode:[eventfd]"));
+        let mut files = match read_files(&dir) {
+            Got::Value(f) => f,
+            other => panic!("{other:?}"),
+        };
+        files.sort_by_key(|f| f.fd);
+        let got: Vec<(i32, FdKind)> = files.iter().map(|f| (f.fd, f.kind)).collect();
+        assert_eq!(
+            got,
+            [
+                (0, FdKind::Device),
+                (3, FdKind::File),
+                (4, FdKind::Folder),
+                (7, FdKind::Socket),
+                (9, FdKind::Other),
+            ]
+        );
+        assert_eq!(files[3].target, "socket:[48211]");
+        assert_eq!(
+            read_files(&root.path().join("99")),
+            Got::Absent,
+            "an ended process"
+        );
     }
 }
