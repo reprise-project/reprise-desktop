@@ -564,6 +564,30 @@ fn resizing_the_remote_screen_keeps_a_rolled_up_window_resting_on_the_taskbar_wh
 }
 
 #[test]
+fn a_window_moved_in_lock_mode_goes_back_to_its_place_from_before_the_session() {
+    let mut h = Harness::new();
+    let edp = h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 500, 400);
+    place(&mut h, &mut c, t, &edp, (0.4, 0.45));
+    let home = frame(&h, t.id);
+    let s = begin(&mut h, &[(0, 0, 2560, 1440, 100)]);
+    let r = remotes(&h)[0].clone();
+    place(&mut h, &mut c, t, &r, (0.05, 0.05));
+    near(
+        rel(frame(&h, t.id), area(&h, &r)),
+        (0.05, 0.05),
+        area(&h, &r),
+    );
+    end(&mut h, s, &mut c);
+    assert_eq!(
+        frame(&h, t.id),
+        home,
+        "back at its place from before the session"
+    );
+}
+
+#[test]
 fn new_windows_in_lock_mode_open_on_a_remote_screen() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
