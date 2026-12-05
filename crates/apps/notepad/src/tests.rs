@@ -1218,7 +1218,7 @@ fn new_on_a_dirty_document_prompts() {
     np.confirm_then(PendingAction::New);
     assert_eq!(np.children().len(), kids_before + 1);
     box_win(&np);
-    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges))));
+    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
 }
 
 #[test]
@@ -1664,11 +1664,88 @@ fn a_paste_landing_under_the_open_dialog_asks_to_save_before_the_pick_replaces_i
 
     np.open_accept("picked.txt", &mut test_icons());
     assert_eq!(np.edit.text(), "pasted", "the pick leaves the pasted text");
-    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges))));
+    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
 
-    np.savechanges_answered(Some(1));
+    np.answer_box(Some(1));
     assert_eq!(np.edit.text(), "picked", "Don't Save opens the pick");
     assert_eq!(np.path.as_deref(), Some(picked.as_path()));
+}
+
+/// Unsaved "mine" with Save changes up: a paste lands under the box and No is answered. The No
+/// covers only the text the box was asked over, so the pasted text stays unsaved and the box asks
+/// again. Returns the No's reply.
+pub(crate) fn paste_under_savechanges_then_no(np: &mut Notepad) -> Reply {
+    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
+    np.event(MAIN, Event::Pasted("pasted".into()), &mut test_ctx());
+    let reply = np.answer_box(Some(1));
+    assert!(np.edit.text().contains("pasted"), "the paste stays");
+    assert!(np.edit.text().contains("mine"));
+    assert!(np.dirty(), "the text stays unsaved");
+    assert!(
+        matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))),
+        "Save changes asks again"
+    );
+    reply
+}
+
+/// A Notepad holding "mine", not saved.
+pub(crate) fn unsaved_mine() -> Notepad {
+    let mut np = Notepad::new(None);
+    np.edit = MultiEdit::new("mine");
+    np.edit.mark_unsaved();
+    np
+}
+
+#[test]
+fn a_paste_under_save_changes_for_new_survives_no_and_the_next_no_clears_it() {
+    let mut np = unsaved_mine();
+    np.command(title::FILE, row::NEW, &test_ctx());
+    paste_under_savechanges_then_no(&mut np);
+    np.answer_box(Some(1));
+    assert_eq!(np.edit.text(), "", "the second No starts the new text");
+    assert!(!np.dirty());
+}
+
+#[test]
+fn a_paste_under_save_changes_for_open_survives_no_and_open_waits() {
+    let mut np = unsaved_mine();
+    np.command(title::FILE, row::OPEN, &test_ctx());
+    paste_under_savechanges_then_no(&mut np);
+    assert!(np.open.is_none(), "Open waits for the answer");
+    np.answer_box(Some(1));
+    assert!(np.open.is_some(), "the second No opens it");
+}
+
+#[test]
+fn a_paste_under_save_changes_for_exit_survives_no_and_exit_waits() {
+    let mut np = unsaved_mine();
+    np.command(title::FILE, row::EXIT, &test_ctx());
+    assert!(!paste_under_savechanges_then_no(&mut np).quit, "Exit waits");
+    assert!(np.answer_box(Some(1)).quit, "the second No exits");
+}
+
+/// A session end closes the window, and the text a No leaves unsaved is what a kill rescues.
+#[test]
+fn a_paste_under_save_changes_at_a_session_end_survives_no_into_the_recovery_file() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let mut np = unsaved_mine();
+    np.rescue_dir = Some(dir.clone());
+    np.event(MAIN, Event::CloseRequest, &mut test_ctx());
+    assert!(
+        !paste_under_savechanges_then_no(&mut np).quit,
+        "the close waits"
+    );
+    np.event(MAIN, Event::Resized, &mut test_ctx());
+    assert!(
+        np.unsaved.load(Ordering::Relaxed),
+        "the log off asks to save"
+    );
+    np.rescue();
+    let kept = recovered_in(&dir);
+    assert_eq!(kept.len(), 1, "a kill leaves a recovery file");
+    let text = std::fs::read_to_string(&kept[0]).expect("read");
+    assert!(text.contains("pasted"), "it holds the paste: {text:?}");
 }
 
 /// A Notepad showing "old", recovered into `dir/recovery` and not saved.
@@ -1687,7 +1764,7 @@ fn recovered_old(dir: &Path) -> (Notepad, PathBuf) {
 fn no_then_open(dir: &Path) -> (Notepad, PathBuf) {
     let (mut np, kept) = recovered_old(dir);
     np.confirm_then(PendingAction::Open);
-    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges))));
+    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
     np.answer_box(Some(1));
     assert!(np.open.is_some(), "No opens the Open dialog");
     np.host.folder = Some(np.host.folders.id(dir));
@@ -1711,7 +1788,7 @@ fn cancel_in_open_after_no_keeps_the_text_unsaved_and_a_close_asks_again() {
     kept_unsaved(&np, &kept);
     let reply = np.event(MAIN, Event::CloseRequest, &mut test_ctx());
     assert!(!reply.quit, "the close asks first");
-    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges))));
+    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
 }
 
 #[test]
@@ -1728,7 +1805,7 @@ fn a_pick_in_open_after_no_opens_without_asking_unless_a_paste_came_after() {
     let (mut np, _) = no_then_open(tmp.path());
     np.event(MAIN, Event::Pasted("pasted".into()), &mut test_ctx());
     np.open_accept("picked.txt", &mut test_icons());
-    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges))));
+    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
     assert!(np.edit.text().contains("pasted"));
 }
 
@@ -1867,10 +1944,10 @@ fn a_paste_landing_under_the_untitled_copy_question_asks_to_save_before_yes_repl
     };
     np.event(win, Event::Key(enter), &mut ctx);
     assert_eq!(np.edit.text(), "pasted", "Yes leaves the pasted text");
-    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges))));
+    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
     assert!(np.open.is_none(), "Open is not left up beside the prompt");
 
-    np.savechanges_answered(Some(1));
+    np.answer_box(Some(1));
     assert_eq!(np.edit.text(), "caf\u{fffd}", "Don't Save shows the copy");
     assert_eq!(np.path, None);
 }
@@ -2281,7 +2358,7 @@ fn cancelling_save_as_abandons_the_pending_quit() {
     np.edit.mark_unsaved();
     np.confirm_then(PendingAction::Quit);
     assert!(
-        matches!(np.asks.up(), Some((_, Ask::SaveChanges))),
+        matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))),
         "the save prompt opened first"
     );
     let reply = np.answer_box(Some(0));
@@ -3013,8 +3090,8 @@ fn a_recovery_file_too_large_to_open_opens_a_page_at_a_time_and_closing_asks_fir
     assert!(np.dirty(), "closing asks before the text is lost");
     let mut ctx = test_ctx();
     np.event(MAIN, Event::CloseRequest, &mut ctx);
-    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges))));
-    np.answered(Ask::SaveChanges, Some(2));
+    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))));
+    np.answer_box(Some(2));
     np.rescue();
     assert_eq!(
         recovered_in(&dir),
@@ -3022,7 +3099,7 @@ fn a_recovery_file_too_large_to_open_opens_a_page_at_a_time_and_closing_asks_fir
         "an emergency writes no page over it"
     );
     np.event(MAIN, Event::CloseRequest, &mut ctx);
-    np.answered(Ask::SaveChanges, Some(1));
+    np.answer_box(Some(1));
     assert_eq!(np.rescued, None);
     assert!(
         recovered_in(&dir).is_empty(),
@@ -3393,7 +3470,7 @@ fn save_changes_with_an_error_raised_behind_it_keeps_the_pending_action_and_yes_
     assert_eq!(np.asks.len(), 1, "Save changes is asked once");
     np.draw_failed("Too many open files");
     assert!(
-        matches!(np.asks.up(), Some((_, Ask::SaveChanges))),
+        matches!(np.asks.up(), Some((_, Ask::SaveChanges(_)))),
         "the error waits behind Save changes"
     );
     let mut ctx = test_ctx();
@@ -3867,7 +3944,7 @@ fn a_zip_read_after_save_changes_went_up_asks_to_update_it_after_yes() {
     np.edit.mark_unsaved();
     np.confirm_then(PendingAction::Quit);
     let (b, ask) = np.asks.up().expect("Save changes");
-    assert!(matches!(ask, Ask::SaveChanges));
+    assert!(matches!(ask, Ask::SaveChanges(_)));
     assert_eq!(
         b.fields.text,
         "The text in the notes.txt file has changed.\nDo you want to save the changes?"
@@ -3894,7 +3971,7 @@ fn closing_a_copy_out_of_a_locked_zip_says_once_it_cannot_update_it_and_opens_sa
     np.edit.mark_unsaved();
     np.confirm_then(PendingAction::Quit);
     let (b, ask) = np.asks.up().expect("Save changes");
-    assert!(matches!(ask, Ask::SaveChanges));
+    assert!(matches!(ask, Ask::SaveChanges(_)));
     assert_eq!(
         b.fields.text,
         "The text in the notes.txt file has changed.\nDo you want to save the changes?"
@@ -4008,7 +4085,7 @@ fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_saves_into_the_zip_then
     np.edit.mark_unsaved();
     np.confirm_then(PendingAction::Quit);
     let (b, ask) = np.asks.up().expect("a box");
-    assert!(matches!(ask, Ask::SaveChanges));
+    assert!(matches!(ask, Ask::SaveChanges(_)));
     assert_eq!(
         b.fields.text,
         "The text in the notes.txt file has changed.\n\

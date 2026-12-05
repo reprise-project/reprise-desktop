@@ -767,14 +767,19 @@ impl Notepad {
         let Some(action) = self.pending.ask(action, self.dirty()) else {
             self.open = None;
             self.discarding = None;
-            if !(self.asks.iter()).any(|(_, ask)| matches!(ask, Ask::SaveChanges)) {
-                self.origin_known();
-                let b = self.savechanges_box();
-                self.ask(b, Ask::SaveChanges);
+            if !(self.asks.iter()).any(|(_, ask)| matches!(ask, Ask::SaveChanges(_))) {
+                self.ask_savechanges();
             }
             return Reply::redraw_all();
         };
         self.run_pending(action)
+    }
+
+    /// Raises Save changes over the text as it is now: its No discards only that text.
+    fn ask_savechanges(&mut self) {
+        self.origin_known();
+        let b = self.savechanges_box();
+        self.ask(b, Ask::SaveChanges(Discard::of(self.edit.lines())));
     }
 
     pub(crate) fn run_pending(&mut self, action: PendingAction) -> Reply {
@@ -837,10 +842,15 @@ impl Notepad {
     }
 
     /// Yes saves, No discards the changes, and either runs the action waiting; Cancel, Escape and
-    /// the close box drop it.
-    pub(crate) fn savechanges_answered(&mut self, button: Option<usize>) -> Reply {
+    /// the close box drop it. A No after the text changed under the box (`asked`), such as by a
+    /// late paste, asks again rather than discard what was never asked about.
+    pub(crate) fn savechanges_answered(&mut self, asked: Discard, button: Option<usize>) -> Reply {
         match button {
             Some(0) => self.savechanges_yes(),
+            Some(1) if !asked.covers(self.edit.lines()) => {
+                self.ask_savechanges();
+                Reply::redraw_all()
+            }
             Some(1) => {
                 let action = self.pending.discarded();
                 // An open discards the text once a file opens: a Cancel or a failure keeps it.
@@ -848,7 +858,7 @@ impl Notepad {
                     Some(
                         PendingAction::Open | PendingAction::OpenFile(_) | PendingAction::Pick(..),
                     ) => {
-                        self.discarding = Some(Discard::of(self.edit.lines()));
+                        self.discarding = Some(asked);
                     }
                     _ => {
                         self.edit.mark_saved();

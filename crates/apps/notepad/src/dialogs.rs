@@ -5,8 +5,9 @@ use super::*;
 
 /// What a box in `Notepad::asks` asks, and what its answer acts on.
 pub(crate) enum Ask {
-    /// Save changes; the action waiting on it is `Notepad::pending`.
-    SaveChanges,
+    /// Save changes over the text as the box opened on it; the action waiting on it is
+    /// `Notepad::pending`.
+    SaveChanges(crate::pending::Discard),
     /// The file changed on disk since it was opened or saved; Yes writes over it.
     Changed,
     /// The file did not decode; Yes shows this lossy copy, of the recovery file when one is named,
@@ -274,7 +275,7 @@ impl Notepad {
     /// `ask` closed on `button`, `None` for Escape and the close box.
     pub(crate) fn answered(&mut self, ask: Ask, button: Option<usize>) -> Reply {
         match ask {
-            Ask::SaveChanges => self.savechanges_answered(button),
+            Ask::SaveChanges(asked) => self.savechanges_answered(asked, button),
             Ask::Changed => self.changed_answered(button),
             Ask::Lossy(text, recovered, no) if button == Some(0) => {
                 let lossy = PendingAction::Lossy(text, recovered);
