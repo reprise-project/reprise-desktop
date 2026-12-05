@@ -1,5 +1,6 @@
-//! The columns of the Applications, Processes and Services lists on [`TaskMgr`]: what each
-//! shows, the header menu, a dragged title and Select Columns. A column shown again goes last.
+//! The columns of the Applications, Processes, Services and Networking lists on [`TaskMgr`]:
+//! what each shows, the header menu, a dragged title and Select Columns. A column shown again
+//! goes last.
 
 use repriseapp::headermenu::{self, HeaderAct};
 use repriseapp::{Ctx, Reply};
@@ -7,6 +8,7 @@ use reprisekit::controls::listview::Column;
 use reprisekit::raster::Rect;
 
 use crate::apptree::Col as TreeCol;
+use crate::netpage::Col as NetCol;
 use crate::selectcols::{self, PickCol};
 use crate::svcpage::SvcCol;
 use crate::{Act, Page, TaskMgr, columns};
@@ -18,7 +20,8 @@ impl TaskMgr {
             Page::Applications => self.app_cols.iter().map(|&c| PickCol::App(c)).collect(),
             Page::Processes => self.columns.iter().map(|&c| PickCol::Proc(c)).collect(),
             Page::Services => self.svc.cols.iter().map(|&c| PickCol::Svc(c)).collect(),
-            Page::Performance | Page::Users | Page::Networking => return None,
+            Page::Networking => self.net.cols.iter().map(|&c| PickCol::Net(c)).collect(),
+            Page::Performance | Page::Users => return None,
         })
     }
 
@@ -27,7 +30,8 @@ impl TaskMgr {
             Page::Applications => Some(&mut self.apps.view.columns),
             Page::Processes => Some(&mut self.procs.view.columns),
             Page::Services => Some(&mut self.svc.list.view.columns),
-            Page::Performance | Page::Users | Page::Networking => None,
+            Page::Networking => Some(&mut self.net.list.view.columns),
+            Page::Performance | Page::Users => None,
         }
     }
 
@@ -65,7 +69,15 @@ impl TaskMgr {
                 self.show_svc_columns();
                 self.refit = true;
             }
-            Page::Performance | Page::Users | Page::Networking => return,
+            Page::Networking => {
+                let picked = cols.into_iter().filter_map(PickCol::net);
+                self.net.cols = selectcols::first_then(NetCol::Process, picked);
+                self.net.show_columns();
+                self.refresh_net();
+                self.follow_hosts();
+                self.refit = true;
+            }
+            Page::Performance | Page::Users => return,
         }
         let now = self.shown_cols(page).unwrap_or_default();
         if let Some(list) = self.list_columns(page) {

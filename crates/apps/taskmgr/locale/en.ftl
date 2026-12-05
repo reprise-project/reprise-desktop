@@ -3,11 +3,13 @@
 ## Window
 title = Task Manager
 warning-title = Task Manager Warning
-# $list is applications, processes or services: the page whose list the box picks for.
+# $list is applications, processes, services or networking: the page whose list the box picks
+# for.
 select-columns-title =
     { $list ->
         [applications] Select Columns: Applications
         [services] Select Columns: Services
+        [networking] Select Columns: Networking
        *[processes] Select Columns: Processes
     }
 
@@ -221,6 +223,7 @@ intro =
     { $list ->
         [applications] Pick the columns the Applications page shows.
         [services] Pick the columns the Services page shows.
+        [networking] Pick the columns the Networking page shows.
        *[processes] Pick the columns the Processes page shows.
     }
 pick-name = Image Name
@@ -620,11 +623,18 @@ col-net-process = Process
 col-net-protocol = Protocol
 col-net-local = Local Address
 col-net-remote = Remote Address
+col-net-remote-host = Remote Host
 col-net-state = State
 col-net-sent-rate = Sent/s
 col-net-received-rate = Received/s
 col-net-sent = Sent
 col-net-received = Received
+col-net-rtt = Round Trip
+col-net-retransmits = Retransmits
+col-net-send-queue = Send Queue
+col-net-receive-queue = Receive Queue
+# A connection's smoothed round-trip time.
+net-rtt = { NUMBER($ms, minimumFractionDigits: 1, maximumFractionDigits: 1) } ms
 net-unknown-process = Unknown
 # The group heading of closed connections (TIME_WAIT) no process holds any more.
 net-no-process = No process

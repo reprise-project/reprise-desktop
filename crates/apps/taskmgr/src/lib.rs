@@ -17,6 +17,7 @@ mod pages;
 mod percents;
 mod perf;
 mod procfs;
+mod resolve;
 mod roles;
 mod sample;
 mod scopes;
@@ -896,6 +897,12 @@ impl TaskMgr {
             self.svc.cols = selectcols::first_then(SvcCol::Name, picked);
             self.show_svc_columns();
         }
+        if let Some(keys) = &s.net_columns {
+            let picked = keys.iter().filter_map(|k| netpage::Col::by_key(k));
+            self.net.cols = selectcols::first_then(netpage::Col::Process, picked);
+            self.net.show_columns();
+        }
+        self.net.options = s.net_options;
         self.widths = (s.widths.iter())
             .filter_map(|(k, &w)| Some((columns::by_key(k)?, w)))
             .filter(|&(c, _)| c != ProcColumn::Name)
@@ -918,6 +925,9 @@ impl TaskMgr {
                 .then(|| self.app_cols.iter().map(|c| c.key().to_string()).collect()),
             svc_columns: (self.svc.cols != SvcCol::ALL)
                 .then(|| self.svc.cols.iter().map(|c| c.key().to_string()).collect()),
+            net_columns: (self.net.cols != netpage::Col::defaults())
+                .then(|| self.net.cols.iter().map(|c| c.key().to_string()).collect()),
+            net_options: self.net.options,
         }
     }
 
@@ -1112,6 +1122,7 @@ impl TaskMgr {
         if self.page() == Page::Networking {
             self.refresh_net();
         }
+        self.follow_hosts();
     }
 
     /// Reads what the open page shows: the Applications columns, or the Processes columns
@@ -2263,6 +2274,7 @@ impl TaskMgr {
                 }
                 self.service_msgs(ctx);
                 self.user_msgs(ctx);
+                self.host_msgs();
                 if sampled && self.page() == Page::Services {
                     self.read_services(false);
                 }
@@ -2333,6 +2345,7 @@ impl TaskMgr {
                     (Page::Applications, apps.moved),
                     (Page::Processes, held[0].moved),
                     (Page::Services, held[2].moved),
+                    (Page::Networking, held[4].moved),
                 ];
                 for (page, (from, to)) in moved.into_iter().filter_map(|(p, m)| Some((p, m?))) {
                     self.move_list_column(page, from, to, ctx);
@@ -2612,6 +2625,7 @@ impl App for TaskMgr {
         self.users.own = own_session();
         self.users.reader = Some(users::spawn(post.clone()));
         self.users.post = Some(post);
+        self.net.hosts.wake = Some(waker.clone());
         if let Some(mut s) = self.sampler.take() {
             let apps = self.page() == Page::Applications;
             s.disk = apps || self.columns.iter().any(|c| c.reads_disk());

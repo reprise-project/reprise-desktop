@@ -141,13 +141,25 @@ fn names() -> impl Fn(Key) -> Option<String> {
     }
 }
 
+fn no_hosts(_: std::net::IpAddr) -> Option<String> {
+    None
+}
+
 fn cells(rows: &[Row], col: Col) -> Vec<String> {
     rows.iter().map(|r| r.text(col)).collect()
 }
 
 #[test]
 fn a_socket_row_reads_its_process_addresses_state_and_traffic() {
-    let (rows, groups) = rows(&net(), names(), Options::default(), (Col::Process, true));
+    let host =
+        |ip: std::net::IpAddr| (ip.to_string() == "198.51.100.7").then(|| "cdn.example.net".into());
+    let (rows, groups) = rows(
+        &net(),
+        names(),
+        host,
+        Options::default(),
+        (Col::Process, true),
+    );
     assert!(groups.is_empty());
     let ark = &rows[0];
     let got: Vec<String> = Col::ALL.iter().map(|&c| ark.text(c)).collect();
@@ -159,11 +171,16 @@ fn a_socket_row_reads_its_process_addresses_state_and_traffic() {
             "TCP",
             "192.0.2.20:51522",
             "198.51.100.7:443",
+            "cdn.example.net",
             "Established",
             "2 KB/s",
             "64 KB/s",
             "12 K",
-            "3,072 K"
+            "3,072 K",
+            "24.0 ms",
+            "2",
+            "0",
+            "0"
         ]
     );
     let udp = rows
@@ -176,6 +193,15 @@ fn a_socket_row_reads_its_process_addresses_state_and_traffic() {
         "a listening socket has no remote end"
     );
     assert_eq!(udp.text(Col::State), "", "UDP has no state");
+    assert_eq!(udp.text(Col::Rtt), "", "nor a round trip");
+    let listener = (rows.iter())
+        .find(|r| r.conn.socket.state == State::Listen)
+        .unwrap();
+    assert_eq!(
+        [Col::Rtt, Col::SendQueue].map(|c| listener.text(c)),
+        ["", ""],
+        "a TCP listener has no peer and queues no bytes"
+    );
     assert_eq!(udp.text(Col::SentRate), "", "UDP keeps no byte counts");
     assert_eq!(
         cells(&rows, Col::Process)[3..],
@@ -191,6 +217,8 @@ fn a_socket_row_reads_its_process_addresses_state_and_traffic() {
             State::TimeWait,
         ),
         name: None,
+        host: None,
+        host_key: None,
     };
     assert_eq!(
         gone.text(Col::Process),
@@ -205,7 +233,7 @@ fn hide_listening_and_hide_loopback_leave_those_sockets_out() {
         hide_listening: true,
         ..Options::default()
     };
-    let (shown, _) = rows(&net(), names(), opt, (Col::Local, true));
+    let (shown, _) = rows(&net(), names(), no_hosts, opt, (Col::Local, true));
     assert_eq!(
         cells(&shown, Col::Local),
         ["127.0.0.1:631", "192.0.2.20:22", "192.0.2.20:51522"]
@@ -214,7 +242,7 @@ fn hide_listening_and_hide_loopback_leave_those_sockets_out() {
         hide_loopback: true,
         ..Options::default()
     };
-    let (shown, _) = rows(&net(), names(), opt, (Col::Local, true));
+    let (shown, _) = rows(&net(), names(), no_hosts, opt, (Col::Local, true));
     assert!(!shown.iter().any(|r| r.text(Col::Local) == "127.0.0.1:631"));
     assert_eq!(
         shown.len(),
@@ -229,7 +257,7 @@ fn grouped_rows_sit_under_their_process_sorted_within_it() {
         group: true,
         ..Options::default()
     };
-    let (rows, groups) = rows(&net(), names(), opt, (Col::Local, false));
+    let (rows, groups) = rows(&net(), names(), no_hosts, opt, (Col::Local, false));
     let titles: Vec<(&str, usize)> = groups.iter().map(|g| (g.title.as_str(), g.first)).collect();
     assert_eq!(
         titles,
@@ -261,7 +289,7 @@ fn closed_connections_group_after_the_unknown_process() {
         group: true,
         ..Options::default()
     };
-    let (_, groups) = rows(&n, names(), opt, (Col::Local, true));
+    let (_, groups) = rows(&n, names(), no_hosts, opt, (Col::Local, true));
     let titles: Vec<(&str, usize)> = groups.iter().map(|g| (g.title.as_str(), g.first)).collect();
     assert_eq!(titles[3..], [("Unknown", 3), ("No process", 5)]);
 }
@@ -295,11 +323,48 @@ fn a_figure_title_sorts_largest_first() {
     let mut t = loaded(&mut ctx);
     t.take(with_net(crate::tests::snapshot()), &mut ctx);
     open(&mut t, &mut ctx, Page::Networking);
-    let i = Col::ALL.iter().position(|&c| c == Col::Received).unwrap();
+    let i = t.net.cols.iter().position(|&c| c == Col::Received).unwrap();
     t.sort_net(i);
     assert_eq!(t.net.rows[0].text(Col::Received), "3,072 K");
     t.sort_net(i);
     assert_eq!(t.net.rows.last().unwrap().text(Col::Received), "3,072 K");
+}
+
+#[test]
+fn a_listener_s_backlog_sorts_with_the_blanks_and_named_hosts_come_first() {
+    let mut n = net();
+    for c in &mut n.conns {
+        c.socket.send_queue = match c.socket.state {
+            State::Listen => 4096,
+            _ if c.owner == Some(ARK) => 100,
+            _ => 0,
+        };
+    }
+    let (by_queue, _) = rows(
+        &n,
+        names(),
+        no_hosts,
+        Options::default(),
+        (Col::SendQueue, false),
+    );
+    assert_eq!(
+        by_queue[0].text(Col::SendQueue),
+        "100",
+        "not a listener's 4,096"
+    );
+    let host = |ip: std::net::IpAddr| (ip.to_string() == "192.0.2.5").then(|| "Desk".into());
+    let (rows, _) = rows(
+        &n,
+        names(),
+        host,
+        Options::default(),
+        (Col::RemoteHost, true),
+    );
+    assert_eq!(
+        rows[0].text(Col::RemoteHost),
+        "Desk",
+        "blanks after the names"
+    );
 }
 
 #[test]

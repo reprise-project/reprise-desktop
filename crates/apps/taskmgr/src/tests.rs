@@ -134,6 +134,7 @@ pub(crate) fn mgr() -> TaskMgr {
     ];
     let mut t = TaskMgr::new(None, entries, UID);
     t.mapped_windows = |got| got(MAPPED.with_borrow(Clone::clone));
+    t.net.hosts = crate::resolve::Hosts::new(|_| None);
     t
 }
 
@@ -2629,6 +2630,54 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
             got.push((format!("{i:?} Service log @{d}"), fnv(&c)));
         }
         ctx.size = main;
+        t.take(crate::netpage::tests::with_net(snapshot()), &mut ctx);
+        open(&mut t, &mut ctx, Page::Applications);
+        let app_net = [
+            TreeCol::Name,
+            TreeCol::Connections,
+            TreeCol::TcpIn,
+            TreeCol::TcpOut,
+        ];
+        t.set_cols(
+            Page::Applications,
+            app_net.map(PickCol::App).into(),
+            &mut ctx,
+        );
+        t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
+        for d in [1, 2] {
+            t.follow_scale(MAIN, d, &mut ctx);
+            let (w, h) = ctx.size;
+            let mut c = Canvas::with_scale(w as u32, h as u32, d);
+            ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
+            got.push((format!("{i:?} Applications socket columns @{d}"), fnv(&c)));
+        }
+        let now = Instant::now();
+        let cdn = "198.51.100.7".parse().unwrap();
+        t.net.hosts.know(cdn, "cdn.example.net", now);
+        open(&mut t, &mut ctx, Page::Networking);
+        use crate::netpage::Col as NetCol;
+        let optional = [
+            NetCol::Process,
+            NetCol::Remote,
+            NetCol::RemoteHost,
+            NetCol::Rtt,
+            NetCol::Retransmits,
+            NetCol::SendQueue,
+            NetCol::RecvQueue,
+        ];
+        t.set_cols(
+            Page::Networking,
+            optional.map(PickCol::Net).into(),
+            &mut ctx,
+        );
+        t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
+        for d in [1, 2] {
+            t.follow_scale(MAIN, d, &mut ctx);
+            let (w, h) = ctx.size;
+            let mut c = Canvas::with_scale(w as u32, h as u32, d);
+            ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
+            got.push((format!("{i:?} Networking optional columns @{d}"), fnv(&c)));
+        }
     }
     pins("pages", &got);
 }
