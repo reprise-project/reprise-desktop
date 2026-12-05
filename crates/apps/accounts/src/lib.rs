@@ -1424,7 +1424,8 @@ impl repriseapp::Extended for AccountsApp {
                 }
             }
             ADD => {
-                if let Some(d) = &self.add {
+                if let Some(d) = &mut self.add {
+                    formscroll::follow(&mut d.fit, &mut d.form, ctx);
                     let root = reprisekit::access::ROOT;
                     if let Some(f) = d.fit.access(&d.form, tree, root, &ctx.text, px) {
                         tree.set_focus(f);

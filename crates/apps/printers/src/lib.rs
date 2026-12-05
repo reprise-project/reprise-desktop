@@ -981,10 +981,16 @@ impl PrintersApp {
     }
 }
 
-/// Lays the wizard's page out for its window ([`formscroll::follow`]); a page fitted afresh
-/// shows its error.
+/// Lays the wizard's page out for its window ([`formscroll::follow`]). A page on its first fit
+/// and an error with new text show the error; any other refit keeps the scroll.
 fn follow_wizard(w: &mut addwiz::AddWizard, ctx: &Ctx) {
-    if formscroll::follow(&mut w.page.fit, &mut w.page.form, ctx) {
+    let first = !w.page.fit.fitted();
+    let refit = formscroll::follow(&mut w.page.fit, &mut w.page.form, ctx);
+    let moved = std::mem::take(&mut w.error_moved);
+    if moved && !refit {
+        formscroll::refit(&mut w.page.fit, &mut w.page.form, ctx);
+    }
+    if (refit && first) || moved {
         w.show_error();
     }
 }
@@ -1206,7 +1212,8 @@ impl repriseapp::Extended for PrintersApp {
                 oneshot::access_sheet(&p.sheet, tree, &ctx.text, px);
             }
             WIZARD => {
-                if let Some(w) = &self.wizard {
+                if let Some(w) = &mut self.wizard {
+                    follow_wizard(w, ctx);
                     w.access(tree, &ctx.text, px);
                 }
             }
@@ -1364,6 +1371,96 @@ mod tests {
         let page = &mut app.wizard.as_mut().unwrap().page;
         let again = formscroll::follow(&mut page.fit, &mut page.form, &ctx);
         assert!(!again, "a draw leaves the fit as it was");
+    }
+
+    #[test]
+    fn a_refit_keeps_the_scroll_and_only_a_first_fit_shows_the_cupsd_error() {
+        let mut app = PrintersApp::default();
+        app.open_wizard();
+        let w = app.wizard.as_mut().unwrap();
+        w.add_failed("The printer refused the queue.", &app.snapshot);
+        let mut ctx = Ctx {
+            text_size: 200,
+            ..test_ctx((994, 464))
+        };
+        app.event(WIZARD, Event::Blink, &mut ctx);
+        let page = &mut app.wizard.as_mut().unwrap().page;
+        assert!(page.fit.offset().1 > 0, "the first fit shows the error");
+        page.fit.wheel(&mut page.form, -1000);
+        assert_eq!(page.fit.offset().1, 0);
+        ctx.size = (994, 470);
+        app.event(WIZARD, Event::Blink, &mut ctx);
+        let page = &app.wizard.as_ref().unwrap().page;
+        assert_eq!(page.fit.client(), (994, 470), "the resize refit the page");
+        assert_eq!(
+            page.fit.offset().1,
+            0,
+            "the refit keeps the body at its top"
+        );
+
+        let w = app.wizard.as_mut().unwrap();
+        w.say("A printer named Office_Jet already exists.".into());
+        app.event(WIZARD, Event::Blink, &mut ctx);
+        let page = &app.wizard.as_ref().unwrap().page;
+        assert!(page.fit.offset().1 > 0, "a new error scrolls into view");
+    }
+
+    #[test]
+    fn enter_in_the_name_field_keeps_a_taken_name_error_in_view() {
+        let mut app = PrintersApp {
+            snapshot: Snapshot {
+                running: true,
+                printers: vec![cups::Printer {
+                    name: "Office_Jet".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        app.open_wizard();
+        let w = app.wizard.as_mut().unwrap();
+        let s = &app.snapshot;
+        let edit = |w: &mut addwiz::AddWizard, id, t: &str| {
+            if let Some(form::Control::Edit { edit, .. }) =
+                w.page.form.item_mut(id).map(|i| &mut i.control)
+            {
+                *edit = reprisekit::textedit::TextEdit::new(t, false);
+            }
+            w.event(form::Event::Changed(id), s);
+        };
+        w.devices_in(Ok(Vec::new()));
+        edit(w, addwiz::ADDRESS, "printer.lan");
+        w.event(form::Event::Pressed(wizard::NEXT), s);
+        edit(w, addwiz::NAME, "Office_Jet");
+        let mut ctx = Ctx {
+            text_size: 200,
+            ..test_ctx((994, 464))
+        };
+        app.event(WIZARD, Event::Blink, &mut ctx);
+        let page = &app.wizard.as_ref().unwrap().page;
+        let focused = page.form.focus().map(|i| page.form.items[i].id);
+        assert_eq!(focused, Some(addwiz::NAME));
+        assert_eq!(page.fit.offset().1, 0);
+        let enter = Event::Key(repriseapp::KeyInput {
+            sym: reprisekit::textedit::keysym::RETURN,
+            utf8: None,
+            mods: repriseapp::Mods::default(),
+            edit: None,
+        });
+        app.event(WIZARD, enter, &mut ctx);
+        let page = &app.wizard.as_ref().unwrap().page;
+        let form = &page.form;
+        let at = |id| form.units().rect(form.flowed(form.item(id).unwrap()));
+        let (name, r, clip) = (at(addwiz::NAME), at(addwiz::ERROR), page.fit.clip(form));
+        assert!(
+            r.bottom() - name.y > clip.height,
+            "the name and the error never both show"
+        );
+        assert!(
+            clip.intersect(&r).height > 0,
+            "the error {r:?} shows in {clip:?}"
+        );
     }
 
     #[test]

@@ -275,7 +275,7 @@ impl Wizard {
                     EXT_TITLE_AT.0,
                     EXT_TITLE_AT.1,
                     cw - EXT_TITLE_AT.0 - 8,
-                    self.rule_y() - EXT_TITLE_AT.1,
+                    EXTERIOR_BODY.y - EXT_TITLE_AT.1,
                 ));
                 let mut n = access::label(r, title, true);
                 n.set_role(Role::Heading);
@@ -518,6 +518,28 @@ mod tests {
             w.form.item(CHECKS[0]).unwrap().rect.y,
             HEADER_H + 2,
             "a control the keyboard moves to shows under the header"
+        );
+    }
+
+    #[test]
+    fn the_exterior_title_names_the_band_above_the_body() {
+        use crate::access::{Tree, accesskit::Role};
+        let theme = Theme::default();
+        let client = short_client();
+        let w = fitted_as(&theme, client, true);
+        let t = theme.with_form_text(150);
+        let mut tree = Tree::window("wizard", client);
+        let text = TextRenderer::load(&t.fonts);
+        w.access(&mut tree, crate::access::ROOT, &text, t.fonts.size_px);
+        let (_, title) = (tree.nodes())
+            .find(|(_, n)| n.role() == Role::Heading)
+            .expect("the title");
+        let b = title.bounds().unwrap();
+        let body = t.text.len(EXTERIOR_BODY.y);
+        assert_eq!(
+            b.y1,
+            f64::from(body),
+            "the title ends where the body starts"
         );
     }
 

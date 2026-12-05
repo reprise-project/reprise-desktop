@@ -118,7 +118,7 @@ use dialogs::{
     render_file_dialog_glass, render_folder_sheet, render_font_dialog, render_form_scroll,
     render_import_sheet, render_install_sheet, render_label_ellipsis, render_location_prompt,
     render_monitors, render_print_dialogs, render_print_preview, render_stats_panel,
-    render_windowed_dialog,
+    render_windowed_dialog, render_wizard_cut_short,
 };
 use glass::{
     render_glass, render_glass_dark, render_glass_dialogs, render_glass_navrow, render_glass_scale2,
@@ -700,6 +700,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
     write_preview(
         || render_form_scroll(with_blue),
         "reprisekit-gallery-form-scroll.png",
+    );
+    write_preview(
+        || render_wizard_cut_short(with_blue),
+        "reprisekit-gallery-wizard-cut-short.png",
     );
     write_preview(
         || render_install_sheet(with_blue),

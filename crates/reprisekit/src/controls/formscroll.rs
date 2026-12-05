@@ -10,10 +10,12 @@ use std::time::Instant;
 
 use crate::access::{Tree, accesskit::NodeId};
 use crate::controls::form::{Form, View};
+use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollview::{self, Frame, Moved, ScrollView};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
+use crate::theme::TextUnits;
 
 /// The gap at 100% between the scrolled part's bottom and the buttons' row.
 const BAND_GAP: i32 = 7;
@@ -35,6 +37,10 @@ pub struct FormScroll {
     pinned: (i32, i32),
     /// The client in px at the form's text size.
     client: (i32, i32),
+    /// The text size and control sizes the form was last fitted at.
+    fitted: Option<(TextUnits, ControlMetrics)>,
+    /// A press moved the keyboard's focus part: its release scrolls the part into view.
+    reveal_on_release: bool,
     scroll: ScrollView,
 }
 
@@ -48,6 +54,8 @@ impl FormScroll {
             gap: BAND_GAP,
             pinned: (0, 0),
             client: (0, 0),
+            fitted: None,
+            reveal_on_release: false,
             scroll: ScrollView::default(),
         }
     }
@@ -78,6 +86,8 @@ impl FormScroll {
         self.scroll.across.top = 0;
         self.scroll.down.top = 0;
         self.client = client;
+        self.fitted = Some((form.units(), form.controls()));
+        self.reveal_on_release = false;
         let u = form.units();
         let room = (u.within(client.0), u.within(client.1));
         self.lay_in(form, room, false);
@@ -166,6 +176,17 @@ impl FormScroll {
     /// The client in px the form was last fitted to, (0, 0) before the first fit.
     pub fn client(&self) -> (i32, i32) {
         self.client
+    }
+
+    /// Whether the form was ever fitted.
+    pub fn fitted(&self) -> bool {
+        self.fitted.is_some()
+    }
+
+    /// Whether the form was last fitted to `client` px at `p`'s text size and look.
+    pub fn fitted_for(&self, client: (i32, i32), p: &Paint) -> bool {
+        let controls = p.look.controls_at_100().grown(p.text);
+        self.client == client && self.fitted == Some((p.text, controls))
     }
 
     /// How far the form is scrolled across and up, at 100%.
@@ -332,6 +353,18 @@ impl FormScroll {
             moved |= self.moved(form, by);
         }
         moved
+    }
+
+    /// A left press that `moved` the focused control or its part shows the part on its release,
+    /// so a held button never moves from under the pointer.
+    pub fn pressed(&mut self, moved: bool) {
+        self.reveal_on_release = moved;
+    }
+
+    /// The left button let go after [`FormScroll::pressed`]: the part the press focused scrolls
+    /// into view ([`FormScroll::reveal_focus`]). True when the form moved.
+    pub fn released(&mut self, form: &mut Form) -> bool {
+        std::mem::take(&mut self.reveal_on_release) && self.reveal_focus(form)
     }
 
     /// Scrolls the form as little as it takes for `r`, px at the form's text size, to show
