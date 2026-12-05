@@ -308,8 +308,11 @@ fn got<T>(v: &Got<T>, text: impl FnOnce(&T) -> String) -> String {
     }
 }
 
+/// A path through [`read::printable`]: a file's name may hold newlines or bidi marks.
 fn got_path(v: &Got<std::path::PathBuf>) -> String {
-    got(v, |p: &std::path::PathBuf| p.display().to_string())
+    got(v, |p: &std::path::PathBuf| {
+        read::printable(&p.to_string_lossy())
+    })
 }
 
 /// A share in percent, rounded: "12%".

@@ -34,6 +34,8 @@ pub struct Tick {
     pub uptime: u64,
     /// The sample's socket list, for a sheet showing its Files and network tab.
     pub sockets: Option<Arc<Sockets>>,
+    /// The details helper, while one runs, for the fields `/proc` denies.
+    pub helper: Option<Arc<crate::elevated::Link>>,
 }
 
 /// One sample's sockets by inode, listed when first asked for.

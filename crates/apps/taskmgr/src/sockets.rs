@@ -598,7 +598,7 @@ fn accepted(sockets: &[Socket]) -> HashMap<u64, u64> {
 
 /// A socket several processes hold (pre-fork workers sharing a listener) goes to the lowest
 /// pid, so its owner stays put across readings.
-fn claim(owners: &mut HashMap<u64, Key>, inode: u64, k: Key) {
+pub(crate) fn claim(owners: &mut HashMap<u64, Key>, inode: u64, k: Key) {
     (owners.entry(inode))
         .and_modify(|o| *o = (*o).min(k))
         .or_insert(k);
@@ -659,14 +659,27 @@ impl Reader {
         self.at = None;
     }
 
-    /// The sockets at `now`, with the process among `procs` holding each.
-    pub fn read(&mut self, now: Instant, procs: &[Key]) -> Net {
+    /// The sockets at `now`, with the process among `procs` holding each. `more` names, by
+    /// inode, the holders it can of the sockets no readable process holds.
+    pub fn read(
+        &mut self,
+        now: Instant,
+        procs: &[Key],
+        more: impl FnOnce(&[u64]) -> HashMap<u64, Key>,
+    ) -> Net {
         let sockets = (self.list)().unwrap_or_else(|e| {
             log::debug!("no socket list: {e}");
             Vec::new()
         });
         let ids: Vec<(u64, u32)> = sockets.iter().map(|s| (s.inode, s.uid)).collect();
-        let owners = self.owners.read(procs, &ids, &accepted(&sockets));
+        let mut owners = self.owners.read(procs, &ids, &accepted(&sockets));
+        let unnamed: Vec<u64> = (sockets.iter())
+            .map(|s| s.inode)
+            .filter(|i| *i != 0 && !owners.contains_key(i))
+            .collect();
+        if !unnamed.is_empty() {
+            owners.extend(more(&unnamed));
+        }
         let secs = (self.at)
             .map(|t| now.saturating_duration_since(t).as_secs_f64())
             .filter(|s| *s > 0.0);

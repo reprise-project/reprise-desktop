@@ -705,11 +705,16 @@ impl TaskMgr {
         Reply::redraw()
     }
 
+    /// The program file process `p` runs: from `/proc`, else as the details helper read it.
+    fn file_of(&self, p: &ProcRow) -> Option<PathBuf> {
+        (self.exe_of)(p.pid).or_else(|| p.exe.clone())
+    }
+
     /// The selected process's menu; the file rows grey when its program file cannot be read
-    /// (another user's process, or one whose file is gone).
+    /// (another user's process without the details helper, or one whose file is gone).
     fn proc_menu(&self) -> Option<Vec<(MenuItem, Option<Act>)>> {
         let p = self.selected_proc()?;
-        let file = (self.exe_of)(p.pid).is_some();
+        let file = self.file_of(p).is_some();
         let own = p.uid == self.uid;
         let row = |label: String, live: bool, act: Act| {
             (MenuItem::item(&label).enabled(live), live.then_some(act))
@@ -807,7 +812,7 @@ impl TaskMgr {
 
     /// The selected process's program file, to open its folder or its Properties.
     fn proc_file(&self, argv: fn(&std::path::Path) -> Vec<std::ffi::OsString>) -> Reply {
-        match self.selected_proc().and_then(|p| (self.exe_of)(p.pid)) {
+        match self.selected_proc().and_then(|p| self.file_of(p)) {
             Some(exe) => Reply {
                 spawn: vec![argv(&exe)],
                 ..Reply::none()

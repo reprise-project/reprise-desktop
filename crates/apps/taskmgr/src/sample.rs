@@ -66,6 +66,8 @@ pub struct ProcRow {
     /// Its sockets and TCP rates; None while no socket column or the Networking page shows, or
     /// where its `fd` folder is unreadable.
     pub net: Option<sockets::ProcNet>,
+    /// Its program file as the details helper read it, where `/proc` hides it from the user.
+    pub exe: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -121,12 +123,20 @@ pub fn share(prev_ticks: u64, now_ticks: u64, machine_ticks: u64) -> f64 {
     (used / machine_ticks as f64 * 100.0).min(100.0)
 }
 
-/// A [`Watcher`] reading processes under `root` (`/proc`) with `reader`.
+/// A [`Watcher`] reading processes under `root` (`/proc`) with `reader`, and through the helper
+/// where `/proc` denies a field.
 fn watcher(root: &Path, reader: Reader) -> Watcher {
     let root = root.to_path_buf();
-    Watcher::new(std::sync::Arc::new(move |(pid, start), tick: Tick| {
-        reader.read(&root, pid, start, tick.uptime, tick.sockets.as_deref())
-    }))
+    Watcher::new(std::sync::Arc::new(
+        move |key @ (pid, start), tick: Tick| {
+            let sockets = tick.sockets.as_deref();
+            let mut r = reader.read(&root, pid, start, tick.uptime, sockets)?;
+            if let Some(link) = &tick.helper {
+                elevated::fill(link, &root, key, &mut r, sockets);
+            }
+            Some(r)
+        },
+    ))
 }
 
 /// `root`'s (`/proc`'s) `uptime`, in whole seconds.
@@ -292,10 +302,20 @@ impl Sampler {
         let sockets = (self.watch.iter())
             .any(|w| w.sockets)
             .then(|| std::sync::Arc::new(Sockets::new(self.list_sockets)));
+        self.elevated.begin();
+        let helper = self.elevated.link();
         let asks = (self.watch.iter())
             .map(|w| {
                 let sockets = sockets.as_ref().filter(|_| w.sockets).cloned();
-                (w.key, Tick { uptime, sockets })
+                let helper = helper.clone();
+                (
+                    w.key,
+                    Tick {
+                        uptime,
+                        sockets,
+                        helper,
+                    },
+                )
             })
             .collect();
         let asked = self.watcher.ask(asks);
@@ -412,9 +432,11 @@ impl Sampler {
                     .flatten(),
                 gpu_mem: None,
                 net: None,
+                exe: self.elevated.exe(key, &p.stat.comm, p.stat.arg_start),
             });
         }
         self.cmdlines.retain(|k, _| ticks.contains_key(k));
+        self.elevated.keep_exes(|k| ticks.contains_key(k));
         self.ticks = ticks;
         self.io = io;
         self.at = Some(now);
@@ -428,7 +450,12 @@ impl Sampler {
         if !self.net {
             self.sockets.forget_rates();
         }
-        let net = self.net.then(|| self.sockets.read(now, &keys));
+        let elevated = &mut self.elevated;
+        let net = (self.net).then(|| {
+            (self.sockets).read(now, &keys, |unnamed| {
+                elevated.socket_owners(now, unnamed, &keys)
+            })
+        });
         for p in &mut procs {
             p.gpu = devices.proc_gpu.get(&p.pid).copied();
             p.gpu_mem = devices.proc_gpu_mem.get(&p.pid).copied();
@@ -446,6 +473,7 @@ impl Sampler {
             })
             .filter(|&pid| (self.sandboxed)(pid))
             .collect();
+        self.elevated.end();
         let details = self.watcher.collect(&asked, until);
         Snapshot {
             procs,

@@ -1,20 +1,32 @@
 //! Task Manager's side of reprise-taskmgr-helper, the root helper behind File > Show details for
 //! all processes and End Process on another user's process. [`Reader`] is the one place a page
 //! asks for what `/proc` hides from the user: it reads `/proc` itself first, and asks the helper
-//! where that is denied while the helper runs.
+//! where that is denied while the helper runs: disk counters, a details sheet's denied fields,
+//! the program file Open File Location and Properties take, and the holders of sockets no
+//! process of the user's holds.
 
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 pub use reprise_taskmgr_helper::privs::Run;
 use reprise_taskmgr_helper::privs::Target;
-use reprise_taskmgr_helper::proto::{self, Ended, FactsReply, Fields, GREETING, Request, Signal};
+use reprise_taskmgr_helper::proto::{
+    self, Ended, FactsReply, Fields, GREETING, Request, Signal, SocketOwner,
+};
 
+use crate::details::read::{Got, OpenFile, Reading, Rollup, fd_kind, printable};
 use crate::procfs::{self, IoBytes};
+use crate::sample::Key;
+use crate::sample::watch::Sockets;
+use crate::sockets::socket_inode;
 
 const PKEXEC: &str = "/usr/bin/pkexec";
 
@@ -129,6 +141,10 @@ impl Helper {
         FactsReply::decode(&self.ask(Request::Facts { pid, fields })?)
     }
 
+    pub fn sockets(&mut self) -> io::Result<Vec<SocketOwner>> {
+        proto::decode_sockets(&self.ask(Request::Sockets)?)
+    }
+
     /// The one reply of a helper started for `--end-process`.
     pub fn ended(&mut self) -> io::Result<Ended> {
         Ended::decode(&proto::read_reply(&mut &self.conn)?)
@@ -169,25 +185,195 @@ fn exits_within(child: &Child, wait: Duration) -> bool {
     }
 }
 
+/// How often the helper is asked for every process's sockets at most, while a socket no process
+/// of the user's holds is new since the last ask.
+const SOCKETS_EVERY: Duration = Duration::from_secs(2);
+/// How often it is asked again while a socket it named no holder for is still listed: the holder
+/// may have started after the list, or past the list's bound.
+const SOCKETS_AGAIN: Duration = Duration::from_secs(30);
+
+/// The program file of a process `/proc` hides it for, as the helper read it under the comm and
+/// argument address it had then: an exec changes either and reads it again.
+struct Exe {
+    comm: String,
+    arg_start: u64,
+    path: Option<PathBuf>,
+}
+
+/// The last ask for every process's sockets: when, the sockets it was asked for, and their owners.
+#[derive(Default)]
+struct SocketAsk {
+    at: Option<Instant>,
+    looked_for: HashSet<u64>,
+    owners: HashMap<u64, Key>,
+}
+
+/// The running helper, shared by the sampler and the details sheets' reading threads. No side
+/// holds the lock across an ask: it takes the helper out, asks, and puts it back. The sampler
+/// takes it only while it is in, so a sheet's ask stuck in the kernel never holds up the process
+/// list; a sheet's thread waits while the helper is out.
+pub struct Link {
+    slot: Mutex<Slot>,
+    back: Condvar,
+    /// The helper's socket, which a stop shuts to end an ask stuck while the helper is out.
+    conn: UnixStream,
+}
+
+impl std::fmt::Debug for Link {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Link")
+    }
+}
+
+enum Slot {
+    In(Helper),
+    Out,
+    /// Stopped, or failed while out (`lost`).
+    Off {
+        lost: bool,
+    },
+}
+
+impl Link {
+    fn new(h: Helper) -> io::Result<Arc<Link>> {
+        Ok(Arc::new(Link {
+            conn: h.conn.try_clone()?,
+            slot: Mutex::new(Slot::In(h)),
+            back: Condvar::new(),
+        }))
+    }
+
+    fn slot(&self) -> MutexGuard<'_, Slot> {
+        self.slot.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The helper, taken out; None once stopped, or while it is out unless `wait`.
+    fn take(&self, wait: bool) -> Option<Helper> {
+        let mut slot = self.slot();
+        loop {
+            match &*slot {
+                Slot::In(_) => {
+                    let Slot::In(h) = std::mem::replace(&mut *slot, Slot::Out) else {
+                        unreachable!()
+                    };
+                    return Some(h);
+                }
+                Slot::Out if wait => {
+                    slot = self.back.wait(slot).unwrap_or_else(PoisonError::into_inner);
+                }
+                Slot::Out | Slot::Off { .. } => return None,
+            }
+        }
+    }
+
+    /// Puts `h` back after an ask; it ends here if the helper was stopped meanwhile.
+    fn give_back(&self, h: Helper) {
+        let mut slot = self.slot();
+        if matches!(*slot, Slot::Out) {
+            *slot = Slot::In(h);
+            self.back.notify_all();
+            return;
+        }
+        drop(slot);
+        drop(h);
+    }
+
+    /// Ends `h`, which failed with `e` while out.
+    fn fail(&self, mut h: Helper, e: io::Error) {
+        log::warn!("the details helper failed: {e}");
+        let mut slot = self.slot();
+        if matches!(*slot, Slot::Out) {
+            *slot = Slot::Off { lost: true };
+        }
+        self.back.notify_all();
+        drop(slot);
+        h.stop(Duration::ZERO);
+    }
+
+    /// Whether the helper failed while out.
+    fn lost(&self) -> bool {
+        matches!(*self.slot(), Slot::Off { lost: true })
+    }
+
+    /// Stops the helper: at once while in, else by ending the ask it is out on.
+    fn stop(&self) {
+        let was = std::mem::replace(&mut *self.slot(), Slot::Off { lost: false });
+        self.back.notify_all();
+        match was {
+            Slot::In(h) => drop(h),
+            Slot::Out => {
+                let _ = self.conn.shutdown(std::net::Shutdown::Both);
+            }
+            Slot::Off { .. } => {}
+        }
+    }
+}
+
 /// Reads process facts from `/proc`, and through the helper while one runs.
 pub struct Reader {
     root: PathBuf,
+    link: Option<Arc<Link>>,
+    /// The helper while the sampler holds it, between [`Reader::begin`] and [`Reader::end`].
     helper: Option<Helper>,
     /// The helper failed since [`Reader::take_lost`] was last asked.
     lost: bool,
+    exes: HashMap<Key, Exe>,
+    sockets: SocketAsk,
 }
 
 impl Reader {
     pub fn new(root: &Path) -> Reader {
         Reader {
             root: root.to_path_buf(),
+            link: None,
             helper: None,
             lost: false,
+            exes: HashMap::new(),
+            sockets: SocketAsk::default(),
         }
     }
 
     pub fn set_helper(&mut self, h: Option<Helper>) {
-        self.helper = h;
+        self.end();
+        if let Some(l) = self.link.take() {
+            l.stop();
+        }
+        self.link = h.and_then(|h| {
+            Link::new(h)
+                .inspect_err(|e| log::warn!("the details helper's socket: {e}"))
+                .ok()
+        });
+        self.forget();
+    }
+
+    /// The helper for the details sheets' reading threads ([`fill`]).
+    pub fn link(&self) -> Option<Arc<Link>> {
+        self.link.clone()
+    }
+
+    /// Takes the helper for a sample's asks, unless a sheet's ask has it out; notes a helper
+    /// that failed on a sheet's ask as lost.
+    pub fn begin(&mut self) {
+        let Some(l) = &self.link else { return };
+        if l.lost() {
+            self.link = None;
+            self.forget();
+            self.lost = true;
+            return;
+        }
+        self.helper = l.take(false);
+    }
+
+    /// Puts the helper back for the sheets once the sample's own asks are done.
+    pub fn end(&mut self) {
+        if let (Some(l), Some(h)) = (&self.link, self.helper.take()) {
+            l.give_back(h);
+        }
+    }
+
+    fn forget(&mut self) {
+        self.exes.clear();
+        self.sockets = SocketAsk::default();
     }
 
     /// Whether the helper failed, and was let go, since the last ask.
@@ -201,11 +387,31 @@ impl Reader {
             Ok(FactsReply::Found(f)) => Some(*f),
             Ok(FactsReply::Gone) => None,
             Err(e) => {
-                log::warn!("the details helper failed: {e}");
-                if let Some(mut h) = self.helper.take() {
-                    h.stop(Duration::ZERO);
-                }
-                self.lost = true;
+                self.let_go(e);
+                None
+            }
+        }
+    }
+
+    fn let_go(&mut self, e: io::Error) {
+        log::warn!("the details helper failed: {e}");
+        if let Some(mut h) = self.helper.take() {
+            h.stop(Duration::ZERO);
+        }
+        if let Some(l) = self.link.take() {
+            l.stop();
+        }
+        self.forget();
+        self.lost = true;
+    }
+
+    /// [`facts_of`] through the helper the sampler holds.
+    fn facts_of(&mut self, key: Key, fields: Fields) -> Option<proto::Facts> {
+        let h = self.helper.as_mut()?;
+        match facts_of(h, &self.root, key, fields) {
+            Ok(f) => f,
+            Err(e) => {
+                self.let_go(e);
                 None
             }
         }
@@ -220,6 +426,192 @@ impl Reader {
                 write: io.write_bytes,
             })
         })
+    }
+
+    /// The program file of process `key`, running with `comm` and its arguments at `arg_start`,
+    /// read through the helper where `/proc` does not give it: None without a helper, for a
+    /// process whose file the user may read, one with none (a kernel thread), or one deleted
+    /// ([`procfs::program_file`]).
+    pub fn exe(&mut self, key: Key, comm: &str, arg_start: u64) -> Option<PathBuf> {
+        self.link.as_ref()?;
+        if let Some(e) = self.exes.get(&key)
+            && e.comm == comm
+            && e.arg_start == arg_start
+        {
+            return e.path.clone();
+        }
+        self.helper.as_ref()?;
+        let link = self.root.join(key.0.to_string()).join("exe");
+        let path = (std::fs::read_link(link).is_err())
+            .then(|| self.facts_of(key, Fields::EXE)?.exe)
+            .flatten()
+            .and_then(|b| procfs::program_file(PathBuf::from(OsString::from_vec(b))));
+        self.exes.insert(
+            key,
+            Exe {
+                comm: comm.to_string(),
+                arg_start,
+                path: path.clone(),
+            },
+        );
+        path
+    }
+
+    /// Forgets the program files of processes no longer running.
+    pub fn keep_exes(&mut self, live: impl Fn(&Key) -> bool) {
+        self.exes.retain(|k, _| live(k));
+    }
+
+    /// The process among `procs` holding each of `unnamed`, sockets no process of the user's
+    /// holds, by inode, from the helper's list of every process's sockets. The list is asked again
+    /// at most every [`SOCKETS_EVERY`] when a socket is new since the last ask, else every
+    /// [`SOCKETS_AGAIN`] while one is left without a holder.
+    pub fn socket_owners(
+        &mut self,
+        now: Instant,
+        unnamed: &[u64],
+        procs: &[Key],
+    ) -> HashMap<u64, Key> {
+        if self.link.is_none() || unnamed.is_empty() {
+            return HashMap::new();
+        }
+        let new = unnamed.iter().any(|i| !self.sockets.looked_for.contains(i));
+        let missed = unnamed.iter().any(|i| !self.sockets.owners.contains_key(i));
+        let due = match self.sockets.at.map(|t| now.saturating_duration_since(t)) {
+            None => true,
+            Some(since) => (new && since >= SOCKETS_EVERY) || (missed && since >= SOCKETS_AGAIN),
+        };
+        if due {
+            let listed = self.helper.as_mut().map(Helper::sockets);
+            match listed {
+                Some(Ok(owners)) => {
+                    let keys: HashMap<i32, Key> = procs.iter().map(|k| (k.0, *k)).collect();
+                    let mut by_inode = HashMap::new();
+                    for o in owners {
+                        let Some(k) = i32::try_from(o.pid).ok().and_then(|p| keys.get(&p)) else {
+                            continue;
+                        };
+                        crate::sockets::claim(&mut by_inode, o.inode, *k);
+                    }
+                    self.sockets = SocketAsk {
+                        at: Some(now),
+                        looked_for: unnamed.iter().copied().collect(),
+                        owners: by_inode,
+                    };
+                }
+                Some(Err(e)) => {
+                    self.let_go(e);
+                    return HashMap::new();
+                }
+                None => {}
+            }
+        }
+        (unnamed.iter())
+            .filter_map(|i| Some((*i, *self.sockets.owners.get(i)?)))
+            .filter(|(_, k)| procs.contains(k))
+            .collect()
+    }
+}
+
+/// Fills each field `/proc` denied in `r`, process `key`'s reading under `root` (`/proc`), that
+/// the helper behind `link` can read. It runs on the sheet's reading thread, which waits while
+/// the helper is out on another ask. A socket among its files is looked up in `sockets` when
+/// given.
+pub fn fill(link: &Link, root: &Path, key: Key, r: &mut Reading, sockets: Option<&Sockets>) {
+    let denied = [
+        (matches!(r.exe, Got::Denied), Fields::EXE),
+        (matches!(r.cwd, Got::Denied), Fields::CWD),
+        (matches!(r.io, Got::Denied), Fields::IO),
+        (matches!(r.rollup, Got::Denied), Fields::MEMORY),
+        (matches!(r.files, Got::Denied), Fields::FILES),
+    ];
+    let Some(fields) = (denied.into_iter())
+        .filter_map(|(d, f)| d.then_some(f))
+        .reduce(Fields::with)
+    else {
+        return;
+    };
+    let Some(mut h) = link.take(true) else {
+        return;
+    };
+    match facts_of(&mut h, root, key, fields) {
+        Ok(f) => {
+            link.give_back(h);
+            if let Some(f) = f {
+                with_facts(r, f, sockets);
+            }
+        }
+        Err(e) => link.fail(h, e),
+    }
+}
+
+/// The helper's facts of process `key` while its pid names it: its folder under `root` is held
+/// open around the ask, and its stat, read through the folder before and after, gives its start.
+/// A process reaped meanwhile reads nothing through the folder, so a reused pid gives None.
+fn facts_of(
+    h: &mut Helper,
+    root: &Path,
+    (pid, start): Key,
+    fields: Fields,
+) -> io::Result<Option<proto::Facts>> {
+    let Ok(dir) = std::fs::File::open(root.join(pid.to_string())) else {
+        return Ok(None);
+    };
+    let stat = PathBuf::from(format!("/proc/self/fd/{}/stat", dir.as_raw_fd()));
+    let started = || {
+        let s = std::fs::read_to_string(&stat).ok();
+        s.and_then(|s| procfs::parse_stat(&s))
+            .is_some_and(|s| s.start == start)
+    };
+    if !started() {
+        return Ok(None);
+    }
+    let FactsReply::Found(f) = h.facts(pid, fields)? else {
+        return Ok(None);
+    };
+    Ok(started().then_some(*f))
+}
+
+/// `r` with each field `/proc` denied that `f` holds. A path stays the kernel's bytes, at most
+/// [`proto::MAX_PATH`] of them, until the sheet draws it through [`printable`]; a file's link
+/// is made printable here, as the sheet's own reads are.
+pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
+    let path = |b: Vec<u8>| PathBuf::from(OsString::from_vec(b));
+    if let (Got::Denied, Some(exe)) = (&r.exe, f.exe) {
+        r.exe = Got::Value(path(exe));
+    }
+    if let (Got::Denied, Some(cwd)) = (&r.cwd, f.cwd) {
+        r.cwd = Got::Value(path(cwd));
+    }
+    if let (Got::Denied, Some(io)) = (&r.io, f.io) {
+        r.io = Got::Value(IoBytes {
+            read: io.read_bytes,
+            write: io.write_bytes,
+        });
+    }
+    if let (Got::Denied, Some(m)) = (&r.rollup, f.memory) {
+        r.rollup = Got::Value(Rollup {
+            rss: m.rss,
+            pss: m.pss,
+            private: m.private_clean.saturating_add(m.private_dirty),
+            shared: m.shared_clean.saturating_add(m.shared_dirty),
+        });
+    }
+    if let (Got::Denied, Some(files)) = (&r.files, f.files) {
+        let files = (files.into_iter())
+            .filter_map(|o| {
+                let target = String::from_utf8_lossy(&o.target);
+                let socket = (sockets.zip(socket_inode(&o.target)))
+                    .and_then(|(s, inode)| s.get(inode).cloned());
+                Some(OpenFile {
+                    fd: i32::try_from(o.fd).ok()?,
+                    kind: fd_kind(&target, || (o.file_type != 0).then_some(o.file_type)),
+                    target: printable(&target),
+                    socket,
+                })
+            })
+            .collect();
+        r.files = Got::Value(files);
     }
 }
 
@@ -288,19 +680,279 @@ fn group_id(name: &str) -> Option<libc::gid_t> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::time::Instant;
+    use crate::details::read::FdKind;
+    use std::os::unix::fs::symlink;
+
+    /// A `/proc` in a new folder holding `procs`, each a pid and start time, with a stat and an
+    /// empty `fd` folder.
+    fn proc_dirs(procs: &[Key]) -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        for &(pid, start) in procs {
+            let d = root.path().join(pid.to_string());
+            std::fs::create_dir_all(d.join("fd")).unwrap();
+            let stat =
+                format!("{pid} (sshd) S 1 1 1 0 -1 0 0 0 0 0 5 0 0 0 20 0 3 0 {start} 1000 250 0");
+            std::fs::write(d.join("stat"), stat).unwrap();
+        }
+        root
+    }
+
+    #[test]
+    fn a_sheets_fields_proc_denied_come_from_the_helper_while_its_pid_names_it() {
+        let ours = proc_dirs(&[(9, 77)]);
+        let roots = proc_dirs(&[(9, 77)]);
+        let d = roots.path().join("9");
+        std::fs::write(d.join("io"), "read_bytes: 4096\nwrite_bytes: 8192\n").unwrap();
+        let rollup = "Rss: 300 kB\nPss: 200 kB\nShared_Clean: 10 kB\nShared_Dirty: 5 kB\n\
+                      Private_Clean: 20 kB\nPrivate_Dirty: 100 kB\n";
+        std::fs::write(d.join("smaps_rollup"), rollup).unwrap();
+        symlink("/usr/sbin/sshd", d.join("exe")).unwrap();
+        symlink("/", d.join("cwd")).unwrap();
+        symlink("/dev/null", d.join("fd/0")).unwrap();
+        symlink("socket:[555]", d.join("fd/3")).unwrap();
+        let denied = || Reading {
+            exe: Got::Denied,
+            cwd: Got::Denied,
+            io: Got::Denied,
+            rollup: Got::Denied,
+            files: Got::Denied,
+            ..Reading::default()
+        };
+        let mut r = Reader::new(ours.path());
+        assert!(r.link().is_none(), "no helper, nothing filled");
+        r.set_helper(Some(served(roots.path())));
+        let link = r.link().unwrap();
+        let fill = |key, got: &mut Reading| fill(&link, ours.path(), key, got, None);
+        let mut got = denied();
+        fill((9, 77), &mut got);
+        assert_eq!(got.exe, Got::Value("/usr/sbin/sshd".into()));
+        assert_eq!(got.cwd, Got::Value("/".into()));
+        assert_eq!(
+            got.io,
+            Got::Value(IoBytes {
+                read: 4096,
+                write: 8192
+            })
+        );
+        let split = Rollup {
+            rss: 300,
+            pss: 200,
+            private: 120,
+            shared: 15,
+        };
+        assert_eq!(got.rollup, Got::Value(split));
+        let Got::Value(files) = &got.files else {
+            panic!("the helper lists its files");
+        };
+        let kinds: Vec<(i32, FdKind)> = files.iter().map(|f| (f.fd, f.kind)).collect();
+        assert_eq!(kinds, [(0, FdKind::Device), (3, FdKind::Socket)]);
+        let mut reused = denied();
+        fill((9, 78), &mut reused);
+        assert_eq!(reused, denied(), "pid 9 is another process now");
+        let mut own = Reading {
+            exe: Got::Value("/usr/bin/foot".into()),
+            ..Reading::default()
+        };
+        fill((9, 77), &mut own);
+        assert_eq!(
+            own.exe,
+            Got::Value("/usr/bin/foot".into()),
+            "what /proc gave stays"
+        );
+        assert!(!r.take_lost());
+    }
+
+    #[test]
+    fn a_program_file_proc_hides_comes_from_the_helper_once_per_exec() {
+        let ours = proc_dirs(&[(9, 77), (10, 80)]);
+        symlink("/usr/bin/true", ours.path().join("10/exe")).unwrap();
+        let roots = proc_dirs(&[(9, 77)]);
+        let real = std::env::current_exe().unwrap();
+        symlink(&real, roots.path().join("9/exe")).unwrap();
+        let mut r = Reader::new(ours.path());
+        assert_eq!(r.exe((9, 77), "sshd", 1), None, "no helper");
+        r.set_helper(Some(served(roots.path())));
+        r.begin();
+        assert_eq!(r.exe((9, 77), "sshd", 1), Some(real.clone()));
+        assert_eq!(r.exe((10, 80), "foot", 1), None, "the user reads its own");
+        std::fs::remove_file(roots.path().join("9/exe")).unwrap();
+        symlink("/nonexistent/sshd", roots.path().join("9/exe")).unwrap();
+        assert_eq!(
+            r.exe((9, 77), "sshd", 1),
+            Some(real),
+            "read once while it runs the same program"
+        );
+        assert_eq!(
+            r.exe((9, 77), "sshd", 2),
+            Some("/nonexistent/sshd".into()),
+            "an exec reads it again, and the path is never looked up"
+        );
+        std::fs::remove_file(roots.path().join("9/exe")).unwrap();
+        symlink("/usr/sbin/sshd (deleted)", roots.path().join("9/exe")).unwrap();
+        assert_eq!(r.exe((9, 77), "sshd", 3), None, "a deleted file gives none");
+    }
+
+    #[test]
+    fn sockets_no_process_of_the_users_holds_are_named_from_the_helpers_list() {
+        let ours = proc_dirs(&[]);
+        let roots = proc_dirs(&[(9, 77), (12, 90)]);
+        symlink("socket:[555]", roots.path().join("9/fd/3")).unwrap();
+        symlink("socket:[556]", roots.path().join("12/fd/3")).unwrap();
+        let mut r = Reader::new(ours.path());
+        let t0 = Instant::now();
+        let procs = [(9, 77), (12, 90)];
+        assert!(r.socket_owners(t0, &[555], &procs).is_empty(), "no helper");
+        r.set_helper(Some(served(roots.path())));
+        r.begin();
+        assert_eq!(
+            r.socket_owners(t0, &[555, 556], &[(9, 77)]),
+            HashMap::from([(555, (9, 77))]),
+            "a holder not listed names nothing"
+        );
+        symlink("socket:[557]", roots.path().join("9/fd/4")).unwrap();
+        assert_eq!(
+            r.socket_owners(t0 + Duration::from_secs(1), &[555, 557], &procs),
+            HashMap::from([(555, (9, 77))]),
+            "a new socket waits for the next ask"
+        );
+        let t1 = t0 + SOCKETS_EVERY;
+        assert_eq!(
+            r.socket_owners(t1, &[555, 557], &procs),
+            HashMap::from([(555, (9, 77)), (557, (9, 77))])
+        );
+        assert_eq!(
+            r.socket_owners(t1, &[555, 558], &procs),
+            HashMap::from([(555, (9, 77))]),
+            "asked again for a socket new since, not before SOCKETS_EVERY"
+        );
+        symlink("socket:[558]", roots.path().join("12/fd/4")).unwrap();
+        let t2 = t1 + SOCKETS_EVERY;
+        assert_eq!(
+            r.socket_owners(t2, &[555, 558], &procs).get(&558),
+            Some(&(12, 90))
+        );
+        symlink("socket:[559]", roots.path().join("12/fd/5")).unwrap();
+        let mut owners = r.socket_owners(t2 + SOCKETS_EVERY, &[559, 560], &procs);
+        assert_eq!(owners.remove(&559), Some((12, 90)));
+        symlink("socket:[560]", roots.path().join("12/fd/6")).unwrap();
+        let t3 = t2 + SOCKETS_EVERY;
+        assert!(
+            !r.socket_owners(t3 + SOCKETS_EVERY, &[559, 560], &procs)
+                .contains_key(&560),
+            "a socket left without a holder is not looked for at every sample"
+        );
+        assert_eq!(
+            r.socket_owners(t3 + SOCKETS_AGAIN, &[559, 560], &procs)
+                .get(&560),
+            Some(&(12, 90)),
+            "but again after SOCKETS_AGAIN"
+        );
+    }
 
     /// A helper served on a thread from a `/proc` at `root`, as the real one serves.
     pub(crate) fn served(root: &Path) -> Helper {
+        served_with(root, |_| Ok(()))
+    }
+
+    /// [`served`], running `watch` as the helper's watchdog runs: `true` once a request is in.
+    fn served_with(
+        root: &Path,
+        mut watch: impl FnMut(bool) -> io::Result<()> + Send + 'static,
+    ) -> Helper {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let root = root.to_path_buf();
         std::thread::spawn(move || {
             let mut out = theirs.try_clone().unwrap();
             out.write_all(&GREETING).unwrap();
             let mut input = theirs;
-            let _ = reprise_taskmgr_helper::serve::serve(&root, &mut input, &mut out, |_| Ok(()));
+            let _ = reprise_taskmgr_helper::serve::serve(&root, &mut input, &mut out, &mut watch);
         });
         Helper::over(ours).unwrap()
+    }
+
+    #[test]
+    fn a_pid_reused_while_the_helper_reads_it_fills_nothing() {
+        let ours = proc_dirs(&[(9, 77)]);
+        let roots = proc_dirs(&[(9, 77)]);
+        symlink("/usr/sbin/sshd", roots.path().join("9/exe")).unwrap();
+        let stat = ours.path().join("9/stat");
+        let reused = std::fs::read_to_string(&stat)
+            .unwrap()
+            .replace(" 77 ", " 78 ");
+        let h = served_with(roots.path(), move |asked| match asked {
+            true => std::fs::write(&stat, &reused),
+            false => Ok(()),
+        });
+        let mut r = Reader::new(ours.path());
+        r.set_helper(Some(h));
+        let mut got = Reading {
+            exe: Got::Denied,
+            ..Reading::default()
+        };
+        fill(&r.link().unwrap(), ours.path(), (9, 77), &mut got, None);
+        assert_eq!(
+            got.exe,
+            Got::Denied,
+            "pid 9 started again while it was read"
+        );
+    }
+
+    /// A helper that greets and never answers, and its other end, which keeps it from ending.
+    fn silent() -> (Helper, UnixStream) {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        theirs.write_all(&GREETING).unwrap();
+        (Helper::over(ours).unwrap(), theirs)
+    }
+
+    #[test]
+    fn a_sheets_ask_stuck_in_the_helper_holds_up_no_sample() {
+        let ours = proc_dirs(&[(9, 77)]);
+        let (h, _theirs) = silent();
+        let mut r = Reader::new(ours.path());
+        r.set_helper(Some(h));
+        let link = r.link().unwrap();
+        let root = ours.path().to_path_buf();
+        let sheet = {
+            let link = Arc::clone(&link);
+            std::thread::spawn(move || {
+                let mut got = Reading {
+                    io: Got::Denied,
+                    ..Reading::default()
+                };
+                fill(&link, &root, (9, 77), &mut got, None);
+                got.io
+            })
+        };
+        while !matches!(*link.slot(), Slot::Out) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let t = Instant::now();
+        r.begin();
+        assert!(r.helper.is_none(), "the sheet has it out");
+        assert_eq!(r.io(9), None);
+        r.end();
+        assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
+        r.set_helper(None);
+        assert_eq!(sheet.join().unwrap(), Got::Denied);
+        assert!(
+            t.elapsed() < REPLY_WAIT,
+            "turning the helper off ends the stuck ask"
+        );
+        assert!(!r.take_lost(), "a helper turned off is not lost");
+        let (h, theirs) = silent();
+        drop(theirs);
+        r.set_helper(Some(h));
+        let mut got = Reading {
+            io: Got::Denied,
+            ..Reading::default()
+        };
+        fill(&r.link().unwrap(), ours.path(), (9, 77), &mut got, None);
+        r.begin();
+        assert!(
+            r.take_lost(),
+            "a helper that failed on a sheet's ask is lost"
+        );
+        assert!(r.link().is_none());
     }
 
     #[test]
@@ -317,6 +969,7 @@ pub(crate) mod tests {
         let mut r = Reader::new(ours.path());
         assert_eq!(r.io(9), None, "no helper, no root's process");
         r.set_helper(Some(served(roots.path())));
+        r.begin();
         assert_eq!(r.io(5), Some(IoBytes { read: 1, write: 2 }));
         let root = Some(IoBytes {
             read: 4096,
@@ -329,6 +982,7 @@ pub(crate) mod tests {
         hello.write_all(&GREETING).unwrap();
         drop((hello, theirs));
         r.set_helper(Some(Helper::over(ours_end).unwrap()));
+        r.begin();
         assert_eq!(r.io(9), None);
         assert!(r.take_lost(), "a helper that went away is reported once");
         assert!(!r.take_lost());
@@ -350,6 +1004,7 @@ pub(crate) mod tests {
         };
         let mut r = Reader::new(empty.path());
         r.set_helper(Some(h));
+        r.begin();
         let t = Instant::now();
         assert_eq!(r.io(9), None);
         assert!(t.elapsed() < STOP_WAIT, "{:?}", t.elapsed());

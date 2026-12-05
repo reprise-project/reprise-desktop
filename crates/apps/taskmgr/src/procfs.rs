@@ -1,8 +1,9 @@
 //! What `/proc` says of the processes, the CPU time counters and memory. The parsers take the
 //! files' text; [`read_process`] and friends read them from a root, `/proc` outside tests.
 
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::roles::{self, Role};
 
@@ -272,6 +273,14 @@ pub fn read_swap(root: &Path, pid: i32) -> Option<u64> {
     parse_swap(&std::fs::read_to_string(root.join(pid.to_string()).join("status")).ok()?)
 }
 
+/// The program file `/proc/<pid>/exe` names in `link`, kept when it is an absolute path and not
+/// a deleted file's. The path is never looked up, since it may lead through a stopped network
+/// mount or an automount: Explorer reports a file that is not there.
+pub fn program_file(link: PathBuf) -> Option<PathBuf> {
+    let deleted = link.as_os_str().as_bytes().ends_with(b" (deleted)");
+    (link.is_absolute() && !deleted).then_some(link)
+}
+
 pub fn read_cpu(root: &Path) -> Option<(CpuTimes, Vec<CpuTimes>)> {
     parse_cpu(&std::fs::read_to_string(root.join("stat")).ok()?)
 }
@@ -289,6 +298,15 @@ mod tests {
     pub(crate) const STAT: &str = "4242 (Web Content (x)) S 1 4242 4242 0 -1 4194560 \
         100 0 0 0 250 50 0 0 20 0 7 0 98765 123456789 3000 18446744073709551615 1 1 0 0 0 0 0 \
         4096 0 0 0 0 17 3 0 0 0 0 0";
+
+    #[test]
+    fn a_program_file_is_kept_unlooked_while_absolute_and_not_deleted() {
+        let kept = |p: &str| program_file(PathBuf::from(p)).is_some();
+        assert!(kept("/nonexistent/mnt/nas/sshd"), "never looked up");
+        assert!(!kept("/usr/bin/sshd (deleted)"));
+        assert!(!kept("--select"));
+        assert!(!kept("bin/sshd"));
+    }
 
     #[test]
     fn a_stat_line_reads_past_a_name_with_spaces_and_parentheses() {
