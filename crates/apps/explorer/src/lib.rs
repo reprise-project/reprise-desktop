@@ -2638,8 +2638,8 @@ impl Explorer {
 
     /// The header menu's rows: a folder's every column in its order, each but Name showing or
     /// hiding; any other listing's columns, fixed.
-    pub(crate) fn header_rows(&self) -> Vec<crate::menus::HeaderRow> {
-        let row = |title: String, shown, toggles| crate::menus::HeaderRow {
+    pub(crate) fn header_rows(&self) -> Vec<repriseapp::headermenu::HeaderRow<Field>> {
+        let row = |title: String, shown, toggles| repriseapp::headermenu::HeaderRow {
             title,
             shown,
             toggles,

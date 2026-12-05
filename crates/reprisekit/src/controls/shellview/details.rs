@@ -48,17 +48,12 @@ pub fn fit_column(
     px: u32,
     u: TextUnits,
 ) -> bool {
-    let cells = listview::cells_width(&DetailsRows(&sv.entries, &sv.fields), col, text, px, u);
+    let rows = DetailsRows(&sv.entries, &sv.fields);
     let sorted = sv.sort.is_some_and(|(i, _)| i == col);
     let Some(c) = sv.columns.get_mut(col) else {
         return false;
     };
-    let title = if sorted {
-        listview::sorted_title_width(c, text, p, px, u)
-    } else {
-        listview::title_width(&c.title, text, p, px, u)
-    };
-    let width = cells.max(title).max(listview::MIN_COL_W);
+    let width = listview::fit_width(&rows, col, c, sorted, text, p, px, u);
     std::mem::replace(&mut c.width, width) != width
 }
 

@@ -31,6 +31,7 @@ pub mod formscroll;
 mod grip;
 mod hands;
 mod hangup;
+pub mod headermenu;
 pub mod heads;
 pub mod iconjobs;
 mod input;
