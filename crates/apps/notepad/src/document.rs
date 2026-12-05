@@ -74,6 +74,13 @@ impl LineEnd {
     }
 }
 
+/// Whether `a` and `b` name one file, through a link or not; false when either is missing.
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let id = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+    id(a).is_some_and(|a| Some(a) == id(b))
+}
+
 /// How a document's bytes sit on disk, which a save writes back.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Format {

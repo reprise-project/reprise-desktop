@@ -30,6 +30,8 @@ pub(crate) enum Ask {
     Walk,
     /// An open whose read has not answered; its Cancel drops it.
     Opening,
+    /// A save whose job has not answered; its Cancel drops the action waiting on it.
+    Saving,
 }
 
 const GOTO_LINE: &str = "line";
@@ -288,6 +290,10 @@ impl Notepad {
             }
             Ask::Opening => {
                 self.opening_cancelled();
+                Reply::redraw_all()
+            }
+            Ask::Saving => {
+                self.saving_cancelled();
                 Reply::redraw_all()
             }
             Ask::Overwrite(_) | Ask::NotFound | Ask::Error => Reply::redraw_all(),

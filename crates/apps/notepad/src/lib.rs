@@ -14,6 +14,7 @@ mod opening;
 mod paged;
 mod pending;
 mod print;
+mod saving;
 mod settings;
 mod window;
 
@@ -22,14 +23,13 @@ reprisekit::strings!("notepad");
 use dialogs::{Ask, FormStep, form_event, goto_form, ok_box};
 use document::{
     ENCODINGS, Encoding, Format, MAX_RECOVERED_BYTES, READ_AS, Stamp, Undecodable, encode,
-    encoding_name, open_failed_text, read_recovered, recovered_in, recovery_dir, unheld,
-    write_recovery,
+    encoding_name, open_failed_text, read_recovered, recovered_in, recovery_dir, write_recovery,
 };
 use drop::Hover;
 use menu::menus;
 use pending::{Pending, PendingAction};
 use repriseapp::asks::{Answer, Asks};
-use repriseapp::filedlg::{Driven, Host, taken};
+use repriseapp::filedlg::{Driven, Host};
 use repriseapp::jobbox::{JobBox, Woke};
 use repriseapp::keys::AltArm;
 use repriseapp::keys::{dialog_key, form_clipboard};
@@ -152,7 +152,7 @@ struct Notepad {
     /// Reads and writes the settings file and the recovery dir, in order, off the loop: both are
     /// under home ([`Notepad::home`]).
     home: Option<reprisexdg::worker::Worker>,
-    /// The waker `home` and an open's job wake the loop with once the loop starts.
+    /// The waker `home`, `saves` and an open's job wake the loop with once the loop starts.
     home_wake: std::sync::Arc<std::sync::OnceLock<Waker>>,
     /// Declined recovery files still on their way to the Recycle Bin: a refusal is told on a wake.
     recycling: Vec<(String, reprisexdg::worker::Answer<std::io::Result<()>>)>,
@@ -166,6 +166,17 @@ struct Notepad {
     /// Holds the next open's read until a test sends, as a disk that does not answer would.
     #[cfg(test)]
     open_gate: Option<std::sync::mpsc::Receiver<()>>,
+    /// Looks at and writes the files saves name, in order, off the loop ([`saving`]).
+    saves: Option<reprisexdg::worker::Worker>,
+    /// The save whose job has not answered: its box holds the windows' input back.
+    saving: Option<saving::Saving>,
+    wrote: saving::Wrote,
+    /// The step and file of a save whose write was under way when Cancel came
+    /// ([`Notepad::still_writing`]).
+    unstopped: Option<(saving::Step, PathBuf)>,
+    /// Holds the next save's job until a test sends, as a disk that does not answer would.
+    #[cfg(test)]
+    save_gate: Option<std::sync::mpsc::Receiver<()>>,
     /// The last write queued on `home`; a close waits for it, and so for every write before it.
     writes: Option<reprisexdg::worker::Answer<()>>,
     /// Quit waits, hidden, for the writes still out on `home`, until this deadline.
@@ -264,6 +275,12 @@ impl Notepad {
             discarding: false,
             #[cfg(test)]
             open_gate: None,
+            saves: None,
+            saving: None,
+            wrote: Default::default(),
+            unstopped: None,
+            #[cfg(test)]
+            save_gate: None,
             writes: None,
             closing: None,
             #[cfg(test)]
@@ -359,7 +376,7 @@ impl Notepad {
         for (b, ask) in self.asks.iter_mut() {
             if b.fields.icon.is_none() {
                 b.fields.icon = match ask {
-                    Ask::NotFound | Ask::Opening => self.info_icon.clone(),
+                    Ask::NotFound | Ask::Opening | Ask::Saving => self.info_icon.clone(),
                     _ => self.warn_icon.clone(),
                 };
             }
@@ -382,7 +399,7 @@ impl App for Notepad {
     fn start(&mut self, waker: Waker) -> Start {
         let _ = self.home_wake.set(waker.clone());
         // A read that landed before the loop ran had no waker to wake.
-        if self.recovering.is_some() || self.opening() {
+        if self.recovering.is_some() || self.opening() || self.saving() {
             waker.wake();
         }
         self.waker = Some(waker);
@@ -476,6 +493,10 @@ impl App for Notepad {
         if self.opening() && !self.asks.owns(win) && repriseapp::jobbox::is_input(&ev) {
             return Reply::none();
         }
+        // A save marks the text it wrote saved when it lands: no window changes it meanwhile.
+        if self.saving() && !self.asks.owns(win) && repriseapp::jobbox::is_input(&ev) {
+            return Reply::none();
+        }
         // The keyboard is in a dialog, so a held Alt will be released there.
         if win != MAIN {
             self.alt_arm.interrupt();
@@ -504,9 +525,11 @@ impl App for Notepad {
             self.closing = None;
         }
         if woke
-            && self
-                .closing
-                .is_some_and(|by| !self.writing() || std::time::Instant::now() >= by)
+            && self.closing.is_some_and(|by| {
+                // A document write ends whatever the wait: a quit mid-write could leave the
+                // file half written.
+                !self.still_writing() && (!self.writing() || std::time::Instant::now() >= by)
+            })
         {
             if self.writing() {
                 log::error!("notepad: quit with writes still out; home does not answer");
@@ -518,6 +541,7 @@ impl App for Notepad {
         }
         let recovered = woke.then(|| self.take_recovering()).flatten();
         let opened = woke.then(|| self.take_opening()).flatten();
+        let written = woke.then(|| self.take_saving()).flatten();
         let saved = match (win, &ev) {
             (MAIN, Event::Wake) => self.zip_save.wake(),
             _ => Woke::Nothing,
@@ -554,7 +578,7 @@ impl App for Notepad {
             redraw_all: reply.redraw_all || find_focus.is_some() || printed || recycled,
             ..reply
         };
-        let reply = [recovered, opened]
+        let reply = [recovered, opened, written]
             .into_iter()
             .flatten()
             .fold(reply, Reply::and);

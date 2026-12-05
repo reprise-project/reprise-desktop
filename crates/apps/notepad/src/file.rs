@@ -3,24 +3,11 @@
 use super::*;
 
 impl Notepad {
-    /// The edit keeps LF, so a CRLF or CR file gets its breaks back here.
-    pub(crate) fn write_to(&self, path: &Path, format: Format) -> std::io::Result<()> {
-        let bytes = encode(self.edit.lines(), format).ok_or_else(|| unheld(format))?;
-        reprisefs::ops::write_document(path, &bytes)
-    }
-
-    /// False when there is nowhere to write yet (the caller opens Save As), when the write failed,
-    /// or when the file changed on disk and a box now asks whether to write anyway.
+    /// Writes the document over its file, on the save job; a file another program wrote since it
+    /// was opened or saved asks first. False when there is nowhere to write yet (the caller opens
+    /// Save As), when it did not write, or while the write is out.
     pub(crate) fn save(&mut self) -> bool {
-        let Some(p) = self.path.clone() else {
-            return false;
-        };
-        if Stamp::of(&p) != self.stamp {
-            let b = self.changed_box(&p);
-            self.ask(b, Ask::Changed);
-            return false;
-        }
-        self.save_anyway()
+        self.save_in(self.format, true)
     }
 
     fn changed_box(&self, path: &Path) -> MsgBox {
@@ -50,7 +37,13 @@ impl Notepad {
             self.pending.cancelled();
             return Reply::redraw_all();
         }
-        let ok = self.save_anyway();
+        let ok = self.save_in(self.format, false);
+        self.after_save(ok)
+    }
+
+    /// What follows a save that `ok` says wrote or not: nothing while a box or job it raised
+    /// waits; else the action waiting on it runs, or is dropped when it did not write.
+    pub(crate) fn after_save(&mut self, ok: bool) -> Reply {
         if self.save_waits() {
             return Reply::redraw_all();
         }
@@ -60,13 +53,10 @@ impl Notepad {
         }
     }
 
-    fn save_anyway(&mut self) -> bool {
-        self.save_in(self.format)
-    }
-
-    /// Writes the document over its file in `format` and adopts it; a format that cannot hold
-    /// the text writes nothing and asks whether to save in UTF-8.
-    fn save_in(&mut self, format: Format) -> bool {
+    /// Writes the document over its file in `format` and adopts it; with `look_changed` a file
+    /// another program wrote since asks first. A format that cannot hold the text writes nothing
+    /// and asks whether to save in UTF-8.
+    fn save_in(&mut self, format: Format, look_changed: bool) -> bool {
         let Some(p) = self.path.clone() else {
             return false;
         };
@@ -75,21 +65,70 @@ impl Notepad {
             return false;
         }
         self.origin_known();
-        if let Some((zip, _)) = &self.origin_read {
-            let b = self.still_reading_box(&p, zip);
-            self.ask(b, Ask::ReadOnly);
-            return false;
+        let plain = self.origin_read.is_none() && self.zip_entry.is_none();
+        let bytes = match plain && format.holds(self.edit.lines()) {
+            true => encode(self.edit.lines(), format),
+            false => None,
+        };
+        let look = saving::Look {
+            path: p.clone(),
+            unchanged: look_changed.then_some(self.stamp),
+            rescued: None,
+            read_only: plain,
+            taken: false,
+            bytes,
+        };
+        match self.start_save(saving::Kind::Save(format), look, self.event_win) {
+            Some(found) => self.save_found(p, format, found),
+            None => false,
         }
-        if self.zip_entry.is_none() && reprisefs::ops::is_read_only(&p) {
-            let b = match &self.locked_zip {
-                Some(zip) => self.locked_box(&p, zip),
-                None => self.read_only_box(&p),
-            };
+    }
+
+    /// What a save's job found at `p`: a box, the loop's own checks, or the write adopted.
+    pub(crate) fn save_found(&mut self, p: PathBuf, format: Format, found: saving::Found) -> bool {
+        use saving::Found;
+        match found {
+            Found::Changed => {
+                let b = self.changed_box(&p);
+                self.ask(b, Ask::Changed);
+                false
+            }
+            Found::ReadOnly => {
+                let b = match &self.locked_zip {
+                    Some(zip) => self.locked_box(&p, zip),
+                    None => self.read_only_box(&p),
+                };
+                self.ask(b, Ask::ReadOnly);
+                false
+            }
+            Found::Recovery | Found::Taken | Found::Cancelled => false,
+            Found::Clear => self.save_held(&p, format),
+            Found::Written(Ok(()), stamp) => {
+                self.format = format;
+                self.recent.record(&p);
+                self.stamp = stamp;
+                self.edit.mark_saved();
+                self.forget_rescued();
+                true
+            }
+            Found::Written(Err(e), _) => {
+                self.save_failed(&p, &e);
+                false
+            }
+        }
+    }
+
+    /// The loop's checks that held a save's write: the zip the copy came out of is still read,
+    /// `format` cannot hold the text, or the copy goes back into its zip.
+    fn save_held(&mut self, p: &Path, format: Format) -> bool {
+        self.origin_known();
+        if let Some((zip, _)) = &self.origin_read {
+            let b = self.still_reading_box(p, zip);
             self.ask(b, Ask::ReadOnly);
             return false;
         }
         if !format.holds(self.edit.lines()) {
-            let b = self.unheld_box(&p, format);
+            let b = self.unheld_box(p, format);
             self.ask(b, Ask::Unheld(None));
             return false;
         }
@@ -98,31 +137,20 @@ impl Notepad {
             if self.zip_entry.as_ref().is_some_and(|z| z.2) {
                 self.update_zip();
             } else {
-                let b = self.update_box(&p);
+                let b = self.update_box(p);
                 self.ask(b, Ask::Update);
             }
             return false;
         }
-        match self.write_to(&p, format) {
-            Ok(()) => {
-                self.format = format;
-                self.recent.record(&p);
-                self.stamp = Stamp::of(&p);
-                self.edit.mark_saved();
-                self.forget_rescued();
-                true
-            }
-            Err(e) => {
-                self.save_failed(&p, &e);
-                false
-            }
-        }
+        // The zip's read ended as no zip while the job looked: the write is still to do.
+        self.save_in(format, false)
     }
 
     /// Whether a save is waiting on a box (the file changed on disk, takes no writes, or its
-    /// encoding cannot hold the text) or on its write into a zip.
+    /// encoding cannot hold the text), on its job, or on its write into a zip.
     fn save_waits(&self) -> bool {
-        self.zip_save.running()
+        self.saving()
+            || self.zip_save.running()
             || (self.asks.iter()).any(|(_, ask)| {
                 matches!(
                     ask,
@@ -330,14 +358,8 @@ impl Notepad {
         match (save_as, answer) {
             (Some(path), Some(0)) => self.saveas_write_in(path, utf8),
             (None, Some(0)) => {
-                let ok = self.save_in(utf8);
-                if self.save_waits() {
-                    return Reply::redraw_all();
-                }
-                match self.pending.saved(ok) {
-                    Some(action) => self.run_pending(action),
-                    None => Reply::redraw_all(),
-                }
+                let ok = self.save_in(utf8, false);
+                self.after_save(ok)
             }
             (Some(_), _) => Reply::redraw_all(),
             (None, _) => {
@@ -682,11 +704,7 @@ impl Notepad {
 
     /// Whether `path` names the recovery file of the document shown, through a link or not.
     pub(crate) fn rescued_is(&self, path: &Path) -> bool {
-        use std::os::unix::fs::MetadataExt;
-        let id = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
-        self.rescued
-            .as_deref()
-            .is_some_and(|r| id(r).is_some() && id(r) == id(path))
+        (self.rescued.as_deref()).is_some_and(|r| document::same_file(r, path))
     }
 
     /// The recovered document was saved or discarded: its recovery file goes.
@@ -756,7 +774,10 @@ impl Notepad {
         match action {
             // The window hides and the wake that lands the last write quits, or the one at
             // CLOSE_WAIT.
-            PendingAction::Quit if self.writing() => {
+            PendingAction::Quit if self.writing() || self.still_writing() => {
+                if let Some(path) = self.still_writing_to() {
+                    log::warn!("notepad: quit waits for the write to {}", path.display());
+                }
                 let wait = repriseapp::CLOSE_WAIT;
                 self.closing = Some(std::time::Instant::now() + wait);
                 if let Some(waker) = &self.waker {
@@ -805,13 +826,7 @@ impl Notepad {
         }
         self.agree_to_zip();
         let ok = self.save();
-        if self.save_waits() {
-            return Reply::redraw_all();
-        }
-        match self.pending.saved(ok) {
-            Some(action) => self.run_pending(action),
-            None => Reply::redraw_all(),
-        }
+        self.after_save(ok)
     }
 
     /// Yes saves, No discards the changes, and either runs the action waiting; Cancel, Escape and

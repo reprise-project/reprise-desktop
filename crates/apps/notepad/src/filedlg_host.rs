@@ -190,34 +190,10 @@ impl Notepad {
                 return Reply::redraw_all();
             }
         };
-        if self.refused_over_saveas(&path) {
-            return Reply::redraw_all();
-        }
-        // Ask before writing over another file; the document's own path is what Save As opened on, so it is not "another".
-        if taken(&path) && self.path.as_deref() != Some(&path) {
-            let b = self.overwrite_box(&path);
-            self.asks.ask_over(SAVEAS, b, Ask::Overwrite(path));
-            return Reply::redraw_all();
-        }
-        self.saveas_write(path)
-    }
-
-    /// Whether `path` takes no writes, or holds the recovered text being saved, in which case a
-    /// box over Save As says so.
-    fn refused_over_saveas(&mut self, path: &Path) -> bool {
-        if self.rescued_is(path) {
-            let text = tr!("saveas-recovery-file", path = path.display().to_string());
-            let b =
-                ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning);
-            self.asks.ask_over(SAVEAS, b, Ask::Error);
-            return true;
-        }
-        if !reprisefs::ops::is_read_only(path) {
-            return false;
-        }
-        let b = self.read_only_box(path);
-        self.asks.ask_over(SAVEAS, b, Ask::Error);
-        true
+        // The document's own path is what Save As opened on, so it is not "another" file.
+        let taken = self.path.as_deref() != Some(&path);
+        let format = self.saveas_format();
+        self.saveas_look(path, format, taken)
     }
 
     /// Save As goes, and the overwrite question it raised with it.
@@ -226,57 +202,96 @@ impl Notepad {
         self.asks.withdraw(|ask| matches!(ask, Ask::Overwrite(_)));
     }
 
-    /// Write the document to `path` in the encoding picked in Save As and adopt both: Save As's
-    /// accept once nothing stands in its way.
-    pub(crate) fn saveas_write(&mut self, path: PathBuf) -> Reply {
+    /// The format picked in Save As's Encoding combo.
+    fn saveas_format(&self) -> Format {
         let picked = (self.saveas.as_ref())
             .and_then(FileDlg::extra)
             .and_then(|f| f.combo_selected(ENCODING));
-        let format = picked.map_or(self.format, |row| self.format.with_encoding_row(row));
+        picked.map_or(self.format, |row| self.format.with_encoding_row(row))
+    }
+
+    /// Write the document to `path` in the encoding picked in Save As and adopt both: Save As's
+    /// accept once nothing stands in its way.
+    pub(crate) fn saveas_write(&mut self, path: PathBuf) -> Reply {
+        let format = self.saveas_format();
         self.saveas_write_in(path, format)
     }
 
     /// Save As's write in `format`; one that cannot hold the text asks over Save As first.
     pub(crate) fn saveas_write_in(&mut self, path: PathBuf, format: Format) -> Reply {
-        if self.paged.is_some() {
-            return self.saveas_copy(path);
+        self.saveas_look(path, format, false)
+    }
+
+    /// Save As's look at `path` on the save job, then its write in `format` of a document shown
+    /// whole whose text `format` holds; with `taken` another file having the name asks first.
+    fn saveas_look(&mut self, path: PathBuf, format: Format, taken: bool) -> Reply {
+        let bytes = match self.paged.is_none() && format.holds(self.edit.lines()) {
+            true => encode(self.edit.lines(), format),
+            false => None,
+        };
+        let look = crate::saving::Look {
+            path: path.clone(),
+            unchanged: None,
+            rescued: self.rescued.clone(),
+            read_only: true,
+            taken,
+            bytes,
+        };
+        match self.start_save(crate::saving::Kind::SaveAs(format), look, SAVEAS) {
+            Some(found) => self.saveas_found(path, format, found),
+            None => Reply::redraw_all(),
         }
-        if !format.holds(self.edit.lines()) {
-            let b = self.unheld_box(&path, format);
-            self.asks.ask_over(SAVEAS, b, Ask::Unheld(Some(path)));
-            return Reply::redraw_all();
-        }
-        if self.refused_over_saveas(&path) {
-            return Reply::redraw_all();
-        }
-        match self.write_to(&path, format) {
-            Ok(()) => {
+    }
+
+    /// What Save As's job found at `path`: a box over Save As, the copy of a file shown a page at
+    /// a time, or the write adopted and the action waiting on it run.
+    pub(crate) fn saveas_found(
+        &mut self,
+        path: PathBuf,
+        format: Format,
+        found: crate::saving::Found,
+    ) -> Reply {
+        use crate::saving::Found;
+        match found {
+            Found::Recovery => {
+                let text = tr!("saveas-recovery-file", path = path.display().to_string());
+                let b = ok_box(text, self.warn_icon.clone())
+                    .sounding(repriseapp::sound::Event::Warning);
+                self.asks.ask_over(SAVEAS, b, Ask::Error);
+            }
+            Found::ReadOnly => {
+                let b = self.read_only_box(&path);
+                self.asks.ask_over(SAVEAS, b, Ask::Error);
+            }
+            Found::Taken => {
+                let b = self.overwrite_box(&path);
+                self.asks.ask_over(SAVEAS, b, Ask::Overwrite(path));
+            }
+            Found::Changed | Found::Cancelled => {}
+            Found::Clear if self.paged.is_some() => {
+                return self.saveas_paged(path).unwrap_or_else(Reply::redraw_all);
+            }
+            Found::Clear => {
+                let b = self.unheld_box(&path, format);
+                self.asks.ask_over(SAVEAS, b, Ask::Unheld(Some(path)));
+            }
+            Found::Written(Ok(()), stamp) => {
                 self.recent.record(&path);
                 self.format = format;
-                self.stamp = Stamp::of(&path);
+                self.stamp = stamp;
                 self.adopt_origin(None);
                 self.path = Some(path);
                 self.edit.mark_saved();
                 self.forget_rescued();
                 self.close_saveas();
-                match self.pending.saved(true) {
+                return match self.pending.saved(true) {
                     Some(action) => self.run_pending(action),
                     None => Reply::redraw_all(),
-                }
+                };
             }
-            Err(e) => {
-                self.save_failed(&path, &e);
-                Reply::redraw_all()
-            }
+            Found::Written(Err(e), _) => self.save_failed(&path, &e),
         }
-    }
-
-    /// Save As of a file shown a page at a time: a walk copying its bytes.
-    fn saveas_copy(&mut self, path: PathBuf) -> Reply {
-        if self.refused_over_saveas(&path) {
-            return Reply::redraw_all();
-        }
-        self.saveas_paged(path).unwrap_or_else(Reply::redraw_all)
+        Reply::redraw_all()
     }
 
     /// The "already exists" prompt: warning triangle, full path, Yes / No with No the default.
