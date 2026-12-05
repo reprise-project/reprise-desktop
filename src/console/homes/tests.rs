@@ -233,20 +233,30 @@ fn resizing_the_remote_screen_keeps_windows_in_their_relative_place() {
     to(&mut h, &mut c, max, &r[1], (0.25, 0.25));
     h.state.set_maximized(max.id, true);
     h.roundtrip(&mut c);
+    let rels = |h: &Harness| {
+        let areas = [0, 1].map(|i| area(h, &r[i]));
+        (
+            rel(frame(h, a.id), areas[0]),
+            rel(frame(h, b.id), areas[1]),
+            areas,
+        )
+    };
     for (w0, h0, w1, h1) in [
         (2560, 1440, 1920, 1080),
         (1280, 720, 1920, 1080),
         (2560, 1440, 2560, 1440),
         (1920, 1080, 1280, 1024),
     ] {
+        let (ra, rb, _) = rels(&h);
         s.lock
             .set_layout(&[(0, 0, w0, h0, 100), (w0, 0, w1, h1, 100)]);
         h.roundtrip(&mut s.portal);
         h.roundtrip(&mut c);
         let boxes = [0, 1].map(|i| h.state.layout_box(Some(&r[i])));
         assert_eq!(boxes[0].width, w0, "the remote screen took the new size");
-        assert_eq!(rel(frame(&h, a.id), boxes[0]), (0.25, 0.25), "{w0}x{h0}");
-        assert_eq!(rel(frame(&h, b.id), boxes[1]), (0.5, 0.125), "{w1}x{h1}");
+        let (a1, b1, areas) = rels(&h);
+        near(a1, ra, areas[0]);
+        near(b1, rb, areas[1]);
         assert_eq!(
             frame(&h, max.id),
             area(&h, &r[1]),
@@ -294,7 +304,7 @@ fn a_remote_screen_going_away_keeps_its_maximized_window_on_the_remote_side_and_
     h.roundtrip(&mut c);
     let r = remotes(&h);
     assert_eq!(frame(&h, max.id), area(&h, &r[1]), "maximized on REMOTE-2");
-    let on_second = rel(frame(&h, normal.id), h.state.layout_box(Some(&r[1])));
+    let on_second = rel(frame(&h, normal.id), area(&h, &r[1]));
     s.lock.set_layout(&[(0, 0, 1920, 1080, 100)]);
     h.roundtrip(&mut s.portal);
     h.roundtrip(&mut c);
@@ -308,7 +318,7 @@ fn a_remote_screen_going_away_keeps_its_maximized_window_on_the_remote_side_and_
         win.maximized && win.home.is_some(),
         "still maximized, its home kept"
     );
-    let first = h.state.layout_box(Some(&r[0]));
+    let first = area(&h, &r[0]);
     near(rel(frame(&h, normal.id), first), on_second, first);
     end(&mut h, s, &mut c);
     assert_eq!(frame(&h, max.id), area(&h, &dp), "maximized on DP-2 again");
@@ -368,6 +378,189 @@ fn a_window_on_a_remote_screen_moves_below_a_taskbar_moved_to_the_top() {
     let a = area(&h, &r[0]);
     assert!(a.y > b.y, "the remote screen's bar went to the top: {a:?}");
     assert_eq!(frame(&h, t.id).y, a.y, "the window moved below it");
+}
+
+#[test]
+fn a_window_on_a_remote_screen_moves_below_a_panel_that_reserves_its_top() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let _s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(&h);
+    let b = h.state.layout_box(Some(&r[0]));
+    h.state.move_to(t.id, b.x + 100, b.y);
+    h.roundtrip(&mut c);
+    h.remote_pointer_to(f64::from(b.x + 960), f64::from(b.y + 540));
+    h.map_reserving_panel(&mut c, 40);
+    h.roundtrip(&mut c);
+    let a = area(&h, &r[0]);
+    assert_eq!(
+        a.y,
+        b.y + 40,
+        "the panel reserves the remote screen's top 40 px"
+    );
+    assert_eq!(frame(&h, t.id).y, a.y, "the window moved below it");
+}
+
+#[test]
+fn resizing_the_remote_screen_keeps_a_window_resting_on_the_taskbar_above_it() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(&h)[0].clone();
+    let a = area(&h, &r);
+    assert!(
+        a.bottom() < h.state.layout_box(Some(&r)).bottom(),
+        "a bottom taskbar"
+    );
+    let f = frame(&h, t.id);
+    h.state.move_to(t.id, a.x + 600, a.bottom() - f.height);
+    h.roundtrip(&mut c);
+    s.lock.set_layout(&[(0, 0, 1280, 720, 100)]);
+    h.roundtrip(&mut s.portal);
+    h.roundtrip(&mut c);
+    let a = area(&h, &r);
+    assert_eq!(a.width, 1280, "the remote screen took the new size");
+    assert_eq!(
+        frame(&h, t.id).bottom(),
+        a.bottom(),
+        "the window still rests on the taskbar"
+    );
+}
+
+#[test]
+fn a_window_a_remote_panel_pushed_down_goes_back_up_when_the_panel_goes_after_a_resize() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(&h)[0].clone();
+    let b = h.state.layout_box(Some(&r));
+    h.state.move_to(t.id, b.x + 600, b.y);
+    h.roundtrip(&mut c);
+    h.remote_pointer_to(f64::from(b.x + 960), f64::from(b.y + 540));
+    let mut bar = h.connect();
+    h.map_reserving_panel(&mut bar, 40);
+    h.roundtrip(&mut c);
+    assert_eq!(frame(&h, t.id).y, b.y + 40, "below the panel");
+    s.lock.set_layout(&[(0, 0, 1280, 720, 100)]);
+    h.roundtrip(&mut s.portal);
+    h.roundtrip(&mut c);
+    let b = h.state.layout_box(Some(&r));
+    assert_eq!(b.width, 1280, "the remote screen took the new size");
+    assert_eq!(frame(&h, t.id).y, b.y + 40, "still below the panel");
+    drop(bar);
+    h.dispatch();
+    h.roundtrip(&mut c);
+    assert_eq!(area(&h, &r).y, b.y, "the panel went");
+    let f = frame(&h, t.id);
+    assert_eq!(
+        (f.x, f.y),
+        (b.x + 400, b.y),
+        "back at the top, at its place relative to the screen"
+    );
+}
+
+/// Lock mode on one 1920x1080 Remote output with a 40 px top panel, and `t` put by hand just
+/// below the panel.
+fn below_a_panel(
+    h: &mut Harness,
+    c: &mut TestClient,
+    t: Toplevel,
+) -> (Session, Output, TestClient) {
+    let s = begin(h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(h)[0].clone();
+    let b = h.state.layout_box(Some(&r));
+    h.remote_pointer_to(f64::from(b.x + 960), f64::from(b.y + 540));
+    let mut bar = h.connect();
+    h.map_reserving_panel(&mut bar, 40);
+    h.roundtrip(c);
+    let a = area(h, &r);
+    assert_eq!(a.y, b.y + 40, "the panel reserves the top 40 px");
+    h.state.move_to(t.id, a.x + 600, a.y);
+    h.roundtrip(c);
+    (s, r, bar)
+}
+
+#[test]
+fn resizing_the_remote_screen_keeps_a_window_put_below_its_panel_below_it() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut s, r, _bar) = below_a_panel(&mut h, &mut c, t);
+    s.lock.set_layout(&[(0, 0, 1280, 720, 100)]);
+    h.roundtrip(&mut s.portal);
+    h.roundtrip(&mut c);
+    let b = h.state.layout_box(Some(&r));
+    assert_eq!(b.width, 1280, "the remote screen took the new size");
+    assert_eq!(area(&h, &r).y, b.y + 40, "the panel still reserves 40 px");
+    assert_eq!(frame(&h, t.id).y, b.y + 40, "still just below the panel");
+}
+
+#[test]
+fn a_local_screen_plugged_in_in_lock_mode_moves_remote_windows_with_their_screen() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let u = h.map_toplevel(&mut c, "b", 400, 300);
+    let (_s, r, _bar) = below_a_panel(&mut h, &mut c, t);
+    let b = h.state.layout_box(Some(&r));
+    h.state.move_to(u.id, b.x + 900, b.y + 540);
+    h.roundtrip(&mut c);
+    let offsets = |h: &Harness, b: Rect| {
+        [t, u].map(|w| {
+            let f = frame(h, w.id);
+            (f.x - b.x, f.y - b.y)
+        })
+    };
+    let before = offsets(&h, b);
+    h.output("DP-2", 1280, 1024);
+    h.roundtrip(&mut c);
+    let moved = h.state.layout_box(Some(&r));
+    assert_ne!(
+        moved.x, b.x,
+        "the remote screen moved right of the new screen"
+    );
+    assert_eq!((moved.width, moved.height), (b.width, b.height));
+    assert_eq!(
+        offsets(&h, moved),
+        before,
+        "each window kept its place on its screen"
+    );
+}
+
+#[test]
+fn resizing_the_remote_screen_keeps_a_rolled_up_window_resting_on_the_taskbar_when_rolled_down() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(&h)[0].clone();
+    let a = area(&h, &r);
+    let f = frame(&h, t.id);
+    h.state.move_to(t.id, a.x + 600, a.bottom() - f.height);
+    h.roundtrip(&mut c);
+    h.state.set_shaded(t.id, true);
+    h.roundtrip(&mut c);
+    s.lock.set_layout(&[(0, 0, 1280, 720, 100)]);
+    h.roundtrip(&mut s.portal);
+    h.roundtrip(&mut c);
+    let a = area(&h, &r);
+    assert_eq!(a.width, 1280, "the remote screen took the new size");
+    h.state.set_shaded(t.id, false);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        frame(&h, t.id).bottom(),
+        a.bottom(),
+        "rolled down, it rests on the taskbar"
+    );
 }
 
 #[test]
