@@ -1,8 +1,10 @@
 //! Welcome: [`reprisekit::controls::welcome`]'s pages, each pick written through Settings' model.
 //! `--first-login` (its autostart entry) shows them only while `repriseconf::welcome` says so.
-//! The state file and the links' desktop entries lie under home, which may be a network mount
-//! that stopped answering: they are read on a worker. Past its wait a first-login start stays
-//! hidden until the flag's read lands, and the links start nothing until the entries land.
+//! config.toml, the state file and the links' desktop entries lie under home, which may be a
+//! network mount that stopped answering: they are read and written on a worker. Past its wait a
+//! first-login start stays hidden until the flag's read lands, the pages open on the default
+//! picks until config.toml's read lands, a pick shows on the pages and is written once home
+//! answers, and the links start nothing until the entries land.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -39,6 +41,23 @@ const HOME_WAIT: Duration = if cfg!(test) {
 /// Each link with an installed and shown desktop entry, by link id.
 type Entries = Vec<(&'static str, AppEntry)>;
 
+/// A pick's number and what writing it into config.toml gave: the file's text, or why it failed.
+type Written = (u64, Result<String, String>);
+
+/// What `home` answered past the loop's wait, taken on a wake.
+#[derive(Default)]
+struct Landed {
+    config: Option<String>,
+    pick: Option<Written>,
+    entries: Option<Entries>,
+}
+
+impl Landed {
+    fn any(&self) -> bool {
+        self.config.is_some() || self.pick.is_some() || self.entries.is_some()
+    }
+}
+
 /// Whether the first login's flag was set, once its read lands.
 type Flag = Arc<Mutex<Option<bool>>>;
 
@@ -73,8 +92,24 @@ fn links() -> [(Link, &'static str); 2] {
 
 struct WelcomeApp {
     config: PathBuf,
-    /// The picks the config file has; the pages' own run ahead of them until a write lands.
-    picks: Picks,
+    /// The config file's text as last read or written; empty, the defaults, until a read lands.
+    /// The sample and the keys are drawn from it.
+    text: String,
+    /// What the pages show: the user's picks, and the file's for the picks not touched.
+    wanted: Picks,
+    /// The picks the user changed since Welcome opened; a late read and a schedule turn leave
+    /// them.
+    touched: settings::Touched,
+    /// The picks changed since the last pick whose write was taken in; only these are written, so
+    /// a field another program wrote since keeps its value.
+    unwritten: settings::Touched,
+    /// The number of the last pick sent to `home`.
+    sent: u64,
+    /// The number of the newest pick whose write was taken in; an older one's answer is stale.
+    applied: u64,
+    /// Holds the next pick's write until a test sends, as a home that does not answer would.
+    #[cfg(test)]
+    pick_gate: Option<std::sync::mpsc::Receiver<()>>,
     /// None until the read lands; until then every link shows and starts nothing.
     entries: Option<Entries>,
     /// Built at the first event, with the window's text renderer.
@@ -87,12 +122,12 @@ struct WelcomeApp {
     asked: (i32, i32),
     /// [`repriseapp::session_dark`] as the picks were last read: a schedule turning changes them.
     session_dark: bool,
-    /// Clears the first login's flag and reads the links' entries, in order, off the loop.
+    /// Clears the first login's flag, reads the links' entries and reads and writes the config
+    /// file, in order, off the loop.
     home: Worker,
     /// The loop's waker for `home`'s jobs, once the loop runs.
     home_wake: Arc<OnceLock<Waker>>,
-    /// The entries read past the loop's wait, taken on a wake.
-    late: Arc<Mutex<Option<Entries>>>,
+    late: Arc<Mutex<Landed>>,
     /// Close came while `home` was still out: the window is hidden and Welcome ends once it is
     /// done.
     closing: bool,
@@ -117,16 +152,32 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn read(path: &std::path::Path) -> String {
-    std::fs::read_to_string(path).unwrap_or_default()
+/// `path`'s text, empty when it is missing; None when it cannot be read.
+fn read_text(path: &std::path::Path) -> Option<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(String::new()),
+        Err(e) => {
+            log::warn!("{}: {e}", path.display());
+            None
+        }
+    }
 }
 
 impl WelcomeApp {
+    /// Reads the picks in `config` on `home`; past [`HOME_WAIT`] the pages open on the defaults
+    /// and take the file's picks on the wake its read lands on.
     fn new(config: PathBuf, (home, home_wake): (Worker, Arc<OnceLock<Waker>>)) -> Self {
-        let picks = settings::read(&read(&config));
-        WelcomeApp {
+        let mut app = WelcomeApp {
             config,
-            picks,
+            text: String::new(),
+            wanted: settings::read(""),
+            touched: settings::Touched::default(),
+            unwritten: settings::Touched::default(),
+            sent: 0,
+            applied: 0,
+            #[cfg(test)]
+            pick_gate: None,
             entries: None,
             welcome: None,
             error: NoticeBox::default(),
@@ -138,6 +189,32 @@ impl WelcomeApp {
             late: Arc::default(),
             closing: false,
             login: None,
+        };
+        let path = app.config.clone();
+        let late = app.late.clone();
+        let land = move |text: Option<String>| lock(&late).config = text;
+        let read = move || read_text(&path);
+        match app.home.ask_or_leave("config", HOME_WAIT, read, land) {
+            Some(Some(text)) => {
+                app.wanted = settings::read(&text);
+                app.text = text;
+            }
+            Some(None) => {}
+            None => log::warn!("the config file does not answer; Welcome opens on the defaults"),
+        }
+        app
+    }
+
+    /// The config file's text, read past the wait: the pages take the file's value of each pick
+    /// the user has not touched.
+    fn took_config(&mut self, text: String, ctx: &Ctx) {
+        self.wanted = settings::Touched::over(self.touched, settings::read(&text), &self.wanted);
+        self.text = text;
+        if let Some(w) = &mut self.welcome {
+            w.picks = self.wanted;
+            w.set_sample(settings::sample(&self.text, &w.picks));
+            w.keys = settings::ready_keys(&self.text);
+            w.go(w.page, &ctx.text, &ctx.forms());
         }
     }
 
@@ -153,7 +230,7 @@ impl WelcomeApp {
                 .collect()
         };
         let late = self.late.clone();
-        let land = move |found| *lock(&late) = Some(found);
+        let land = move |found| lock(&late).entries = Some(found);
         match self.home.ask_or_leave("entries", HOME_WAIT, read, land) {
             Some(found) => self.entries = Some(found),
             None => log::warn!("the desktop entries do not answer; the links start once they do"),
@@ -171,11 +248,24 @@ impl WelcomeApp {
             .collect()
     }
 
-    /// On a wake: the flag and the entries that landed past the wait; a closing Welcome ends
-    /// once `home` is done.
+    /// On a wake: the flag, the config file, a pick's write and the entries that landed past the
+    /// wait; a closing Welcome ends once `home` is done.
     fn woke(&mut self, ctx: &Ctx) -> Reply {
+        // Asked first: a job lands its answer before it counts as done, so an idle `home` has
+        // nothing left to land after the take.
+        let idle = self.home.idle();
+        let landed = std::mem::take(&mut *lock(&self.late));
         if self.closing {
-            return self.close();
+            // A pick that failed after Close shows Welcome again with the reason.
+            let failed = (landed.pick.as_ref())
+                .is_some_and(|(n, written)| *n > self.applied && written.is_err());
+            if !failed {
+                return Reply {
+                    quit: idle,
+                    ..Reply::none()
+                };
+            }
+            self.closing = false;
         }
         let shown = match self.login.as_ref().map(|flag| lock(flag).take()) {
             Some(Some(true)) => self.login.take().is_some(),
@@ -187,17 +277,21 @@ impl WelcomeApp {
             }
             Some(None) | None => false,
         };
-        let Some(found) = lock(&self.late).take() else {
-            return if shown {
-                Reply::redraw()
-            } else {
-                Reply::none()
-            };
-        };
-        self.entries = Some(found);
-        let links = self.shown_links();
-        if let Some(w) = &mut self.welcome {
-            w.set_links(links, &ctx.text, &ctx.forms());
+        if !shown && !landed.any() {
+            return Reply::none();
+        }
+        if let Some(text) = landed.config {
+            self.took_config(text, ctx);
+        }
+        if let Some(written) = landed.pick {
+            self.took_pick(written, ctx);
+        }
+        if let Some(found) = landed.entries {
+            self.entries = Some(found);
+            let links = self.shown_links();
+            if let Some(w) = &mut self.welcome {
+                w.set_links(links, &ctx.text, &ctx.forms());
+            }
         }
         Reply::redraw()
     }
@@ -222,18 +316,21 @@ impl WelcomeApp {
         let dark = repriseapp::session_dark();
         if dark != self.session_dark {
             self.session_dark = dark;
-            self.picks.dark = settings::read(&read(&self.config)).dark;
+            // A Dark the user picked stays, written or not.
+            if !self.touched.dark {
+                self.wanted.dark = settings::read(&self.text).dark;
+            }
             if let Some(w) = &mut self.welcome {
-                w.picks.dark = self.picks.dark;
-                w.set_sample(settings::sample(&read(&self.config), &w.picks));
+                w.picks.dark = self.wanted.dark;
+                w.set_sample(settings::sample(&self.text, &w.picks));
                 w.go(w.page, &ctx.text, &forms);
             }
         }
         let links = self.shown_links();
         let w = self.welcome.get_or_insert_with(|| {
-            let sample = settings::sample(&read(&self.config), &self.picks);
-            let mut w = Welcome::new(self.picks, sample, links, &ctx.text, &forms);
-            w.keys = settings::ready_keys(&read(&self.config));
+            let sample = settings::sample(&self.text, &self.wanted);
+            let mut w = Welcome::new(self.wanted, sample, links, &ctx.text, &forms);
+            w.keys = settings::ready_keys(&self.text);
             w
         });
         w.follow(&ctx.text, &forms);
@@ -267,22 +364,75 @@ impl WelcomeApp {
         }
     }
 
-    /// Write the pages' picks into the config file and show the sample of what it now says. A
-    /// failed write says why, and the next pick writes what it missed.
+    /// Write the pages' unwritten picks into the config file on `home` and show the sample of
+    /// what it now says. Past [`HOME_WAIT`] the sample shows the picks and the write's answer
+    /// lands on a wake; behind a write still out only the last pick waits, and it carries every
+    /// unwritten pick.
     fn picked(&mut self, ctx: &Ctx) {
         let picks = self.welcome(ctx).picks;
-        match settings::write(&self.config, &self.picks, &picks) {
-            Ok(()) => self.picks = picks,
+        self.touched = self.touched.and_moved(&self.wanted, &picks);
+        self.unwritten = self.unwritten.and_moved(&self.wanted, &picks);
+        self.wanted = picks;
+        self.sent += 1;
+        let (n, path, unwritten) = (self.sent, self.config.clone(), self.unwritten);
+        // The session's dark is per thread, and only the loop follows a schedule turning.
+        let dark = repriseapp::session_dark();
+        #[cfg(test)]
+        let gate = self.pick_gate.take();
+        // A held write is past the wait at once.
+        #[cfg(test)]
+        let wait = if gate.is_some() {
+            Duration::ZERO
+        } else {
+            HOME_WAIT
+        };
+        #[cfg(not(test))]
+        let wait = HOME_WAIT;
+        let write = move || {
+            #[cfg(test)]
+            if let Some(gate) = &gate {
+                let _ = gate.recv();
+            }
+            repriseapp::set_session_dark(dark);
+            (n, settings::write(&path, &picks, unwritten))
+        };
+        let late = self.late.clone();
+        let land = move |written| lock(&late).pick = Some(written);
+        match self.home.ask_or_leave("pick", wait, write, land) {
+            Some(written) => self.took_pick(written, ctx),
+            None => {
+                log::warn!("the config file does not answer; the pick is written once it does");
+                let sample = settings::sample(&self.text, &picks);
+                self.welcome(ctx).set_sample(sample);
+            }
+        }
+    }
+
+    /// Pick `n`'s write: the file's new text, or the box says why it failed, and the next pick
+    /// writes what it missed. An answer older than one taken in already is dropped.
+    fn took_pick(&mut self, (n, written): Written, ctx: &Ctx) {
+        if n <= self.applied {
+            return;
+        }
+        self.applied = n;
+        match written {
+            Ok(text) => {
+                if n == self.sent {
+                    self.unwritten = settings::Touched::default();
+                }
+                self.text = text;
+            }
             Err(e) => {
                 log::warn!("{}: {e}", self.config.display());
                 self.failed(reprisekit::tr!(
                     "write-failed",
                     path = self.config.display().to_string(),
-                    error = e.to_string()
+                    error = e
                 ));
             }
         }
-        let sample = settings::sample(&read(&self.config), &picks);
+        let picks = self.welcome(ctx).picks;
+        let sample = settings::sample(&self.text, &picks);
         self.welcome(ctx).set_sample(sample);
     }
 
@@ -333,7 +483,7 @@ impl App for WelcomeApp {
     fn start(&mut self, waker: Waker) -> Start {
         let _ = self.home_wake.set(waker.clone());
         let flag = (self.login.as_ref()).is_some_and(|flag| lock(flag).is_some());
-        if flag || lock(&self.late).is_some() {
+        if flag || lock(&self.late).any() {
             waker.wake();
         }
         Start::Continue
@@ -462,6 +612,7 @@ pub fn main(args: Vec<OsString>) {
 mod tests {
     use super::*;
     use reprisekit::interface::Interface;
+    use std::sync::mpsc::Receiver;
 
     fn test_ctx(text_size: u32) -> Ctx {
         Ctx {
@@ -506,10 +657,10 @@ mod tests {
         let ctx = test_ctx(100);
         app.welcome(&ctx).picks.interface = Interface::Glass;
         app.picked(&ctx);
-        let text = read(&config);
+        let text = std::fs::read_to_string(&config).unwrap();
         assert!(text.starts_with("# mine\nterminal = \"foot\"\n"), "{text}");
         assert!(text.contains("interface = \"glass\""), "{text}");
-        assert_eq!(app.picks.interface, Interface::Glass);
+        assert_eq!(settings::read(&app.text).interface, Interface::Glass);
     }
 
     /// A schedule turns with no event Welcome hears, so the pages follow the session at the next
@@ -535,7 +686,7 @@ mod tests {
         let w = app.welcome(&ctx);
         assert!(w.picks.dark, "Dark ticks once the session is dark");
         assert!(sample_dark(w), "and the sample turns dark");
-        assert!(app.picks.dark, "the file's picks read dark too");
+        assert!(app.wanted.dark, "the picks read dark too");
     }
 
     #[test]
@@ -549,16 +700,31 @@ mod tests {
         app.welcome(&ctx).picks.interface = Interface::Glass;
         app.picked(&ctx);
         assert!(app.error.is_shown(), "the box says why");
-        assert_eq!(app.picks.interface, Interface::Classic, "the file's picks");
         app.error.close();
         std::fs::remove_file(&blocker).unwrap();
         app.welcome(&ctx).picks.text_size = 150;
         app.picked(&ctx);
         assert!(!app.error.is_shown());
-        let text = read(&config);
+        let text = std::fs::read_to_string(&config).unwrap();
         assert!(text.contains("interface = \"glass\""), "{text}");
         assert!(text.contains("text_size = 150"), "{text}");
-        assert_eq!(app.picks.interface, Interface::Glass);
+        assert_eq!(settings::read(&app.text).interface, Interface::Glass);
+    }
+
+    #[test]
+    fn a_pick_after_settings_wrote_the_file_keeps_what_settings_wrote() {
+        let config = scratch("settings-between").join("config.toml");
+        let mut app = WelcomeApp::new(config.clone(), home());
+        let ctx = test_ctx(100);
+        app.welcome(&ctx).picks.interface = Interface::Glass;
+        app.picked(&ctx);
+        std::fs::write(&config, "[appearance]\ninterface = \"blue\"\n").unwrap();
+        app.welcome(&ctx).picks.text_size = 125;
+        app.picked(&ctx);
+        let text = std::fs::read_to_string(&config).unwrap();
+        let file = settings::read(&text);
+        assert_eq!(file.interface, Interface::Blue, "{text}");
+        assert_eq!(file.text_size, 125, "{text}");
     }
 
     #[test]
@@ -573,7 +739,7 @@ mod tests {
         a.picked(&ctx);
         b.welcome(&ctx).picks.text_size = 150;
         b.picked(&ctx);
-        let text = read(&config);
+        let text = std::fs::read_to_string(&config).unwrap();
         assert!(text.contains("interface = \"glass\""), "{text}");
         assert!(text.contains("text_size = 150"), "{text}");
     }
@@ -608,6 +774,15 @@ mod tests {
         go
     }
 
+    /// [`home`] whose worker also signals the returned receiver after each job.
+    fn signalled() -> ((Worker, Arc<OnceLock<Waker>>), Receiver<()>) {
+        let (tx, woke) = std::sync::mpsc::channel();
+        let worker = Worker::waking("welcome-home", move || {
+            let _ = tx.send(());
+        });
+        ((worker, Arc::default()), woke)
+    }
+
     fn settings_entry(desktop: &str) -> Option<AppEntry> {
         let id = reprisefs::apps::DesktopId::from_file_name(desktop)?;
         let text = "[Desktop Entry]\nType=Application\nName=Settings\nExec=reprise-settings\n";
@@ -616,17 +791,20 @@ mod tests {
             .flatten()
     }
 
-    /// Wakes `app` until `done` says so; the reply of that wake.
-    fn wake_until(app: &mut WelcomeApp, what: &str, done: impl Fn(&WelcomeApp, &Reply) -> bool) {
+    /// Wakes `app` after each job `woke` signals until `done` says so.
+    fn wake_until(
+        app: &mut WelcomeApp,
+        woke: &Receiver<()>,
+        what: &str,
+        done: impl Fn(&WelcomeApp, &Reply) -> bool,
+    ) {
         let mut ctx = test_ctx(100);
-        let until = std::time::Instant::now() + Duration::from_secs(30);
         loop {
             let reply = app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
             if done(app, &reply) {
                 return;
             }
-            assert!(std::time::Instant::now() < until, "{what}");
-            std::thread::yield_now();
+            woke.recv_timeout(Duration::from_secs(30)).expect(what);
         }
     }
 
@@ -635,11 +813,17 @@ mod tests {
     fn first_login_held(
         tag: &str,
         set: bool,
-    ) -> (WelcomeApp, PathBuf, std::sync::mpsc::Sender<()>) {
+    ) -> (
+        WelcomeApp,
+        PathBuf,
+        std::sync::mpsc::Sender<()>,
+        Receiver<()>,
+    ) {
         let dir = scratch(tag);
         let state = dir.join("state.toml");
         repriseconf::welcome::set(&state, set).unwrap();
-        let mut app = WelcomeApp::new(dir.join("config.toml"), home());
+        let (home, woke) = signalled();
+        let mut app = WelcomeApp::new(dir.join("config.toml"), home);
         let go = stop(&app.home);
         let Login::Waiting(flag) = first_login(&app.home, state.clone()) else {
             panic!("the read is held past the wait");
@@ -647,14 +831,14 @@ mod tests {
         app.login = Some(flag);
         app.start(Waker::noop());
         assert!(repriseapp::Extended::hidden(&app), "hidden until it lands");
-        (app, state, go)
+        (app, state, go, woke)
     }
 
     #[test]
     fn a_first_login_whose_flag_lands_set_past_the_wait_shows_then_and_clears_it() {
-        let (mut app, state, go) = first_login_held("late-set", true);
+        let (mut app, state, go, woke) = first_login_held("late-set", true);
         go.send(()).unwrap();
-        wake_until(&mut app, "it never showed", |app, reply| {
+        wake_until(&mut app, &woke, "it never showed", |app, reply| {
             assert!(!reply.quit, "a first login does not end");
             !repriseapp::Extended::hidden(app)
         });
@@ -666,17 +850,204 @@ mod tests {
 
     #[test]
     fn a_login_whose_flag_lands_unset_past_the_wait_ends_without_showing() {
-        let (mut app, _, go) = first_login_held("late-unset", false);
+        let (mut app, _, go, woke) = first_login_held("late-unset", false);
         go.send(()).unwrap();
-        wake_until(&mut app, "it never ended", |app, reply| {
+        wake_until(&mut app, &woke, "it never ended", |app, reply| {
             assert!(repriseapp::Extended::hidden(app), "it never shows");
             reply.quit
         });
     }
 
     #[test]
+    fn a_config_read_past_the_wait_opens_on_the_defaults_and_takes_the_files_picks_once_it_lands() {
+        let config = scratch("late-config").join("config.toml");
+        std::fs::write(&config, "[appearance]\ninterface = \"glass\"\n").unwrap();
+        let (home, woke) = signalled();
+        let go = stop(&home.0);
+        let mut app = WelcomeApp::new(config, home);
+        let ctx = test_ctx(100);
+        assert_eq!(app.welcome(&ctx).picks.interface, Interface::Classic);
+        go.send(()).unwrap();
+        wake_until(&mut app, &woke, "the read never landed", |app, _| {
+            app.wanted.interface == Interface::Glass
+        });
+        assert_eq!(app.welcome(&ctx).picks.interface, Interface::Glass);
+    }
+
+    #[test]
+    fn a_pick_before_the_late_config_read_keeps_the_files_other_picks() {
+        let config = scratch("pick-before-read").join("config.toml");
+        let file = "[appearance]\ninterface = \"glass\"\n\n[accessibility]\ntext_size = 125\n";
+        std::fs::write(&config, file).unwrap();
+        let (home, woke) = signalled();
+        let go = stop(&home.0);
+        let mut app = WelcomeApp::new(config.clone(), home);
+        let ctx = test_ctx(100);
+        app.welcome(&ctx).picks.dark = true;
+        app.picked(&ctx);
+        go.send(()).unwrap();
+        wake_until(
+            &mut app,
+            &woke,
+            "the read and the pick never landed",
+            |app, _| app.applied == 1 && app.wanted.interface == Interface::Glass,
+        );
+        let shown = Picks {
+            interface: Interface::Glass,
+            dark: true,
+            text_size: 125,
+        };
+        assert_eq!(app.welcome(&ctx).picks, shown, "the pages");
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert_eq!(settings::read(&text), shown, "{text}");
+    }
+
+    #[test]
+    fn a_pick_past_the_wait_stays_on_the_pages_and_is_written_once_home_answers() {
+        let config = scratch("late-pick").join("config.toml");
+        let (home, woke) = signalled();
+        let mut app = WelcomeApp::new(config.clone(), home);
+        let go = stop(&app.home);
+        let ctx = test_ctx(100);
+        app.welcome(&ctx).picks.interface = Interface::Glass;
+        app.picked(&ctx);
+        app.welcome(&ctx).picks.text_size = 150;
+        app.picked(&ctx);
+        assert!(!config.exists(), "not written yet");
+        go.send(()).unwrap();
+        wake_until(&mut app, &woke, "the write never landed", |app, _| {
+            app.applied == 2
+        });
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert!(text.contains("interface = \"glass\""), "{text}");
+        assert!(text.contains("text_size = 150"), "{text}");
+        assert_eq!(app.welcome(&ctx).picks.interface, Interface::Glass);
+        assert!(!app.error.is_shown());
+    }
+
+    #[test]
+    fn a_pick_undoing_one_still_being_written_is_written_after_it() {
+        let config = scratch("undo-pick").join("config.toml");
+        let (home, woke) = signalled();
+        let mut app = WelcomeApp::new(config.clone(), home);
+        let ctx = test_ctx(100);
+        let (go, gate) = std::sync::mpsc::channel();
+        app.pick_gate = Some(gate);
+        app.welcome(&ctx).picks.interface = Interface::Glass;
+        app.picked(&ctx);
+        app.welcome(&ctx).picks.interface = Interface::Classic;
+        app.picked(&ctx);
+        go.send(()).unwrap();
+        wake_until(&mut app, &woke, "the writes never landed", |app, _| {
+            app.applied == 2
+        });
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert_eq!(
+            settings::read(&text).interface,
+            Interface::Classic,
+            "{text}"
+        );
+        assert_eq!(app.welcome(&ctx).picks.interface, Interface::Classic);
+    }
+
+    #[test]
+    fn a_slow_writes_answer_after_a_newer_one_is_dropped() {
+        let config = scratch("slow-pick").join("config.toml");
+        let (home, woke) = signalled();
+        let mut app = WelcomeApp::new(config.clone(), home);
+        let ctx = test_ctx(100);
+        while woke.try_recv().is_ok() {}
+        let (go, gate) = std::sync::mpsc::channel();
+        app.pick_gate = Some(gate);
+        app.welcome(&ctx).picks.interface = Interface::Glass;
+        app.picked(&ctx);
+        go.send(()).unwrap();
+        while app.home.stuck() {
+            (woke.recv_timeout(Duration::from_secs(30))).expect("the slow write never ended");
+        }
+        app.welcome(&ctx).picks.text_size = 150;
+        app.picked(&ctx);
+        assert_eq!(app.applied, 2, "the newer write answered in time");
+        let mut ctx = test_ctx(100);
+        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        assert_eq!(app.applied, 2);
+        assert!(app.text.contains("text_size = 150"), "{}", app.text);
+    }
+
+    #[test]
+    fn a_pick_failing_after_close_shows_welcome_again_with_the_reason() {
+        let dir = scratch("fail-after-close");
+        let blocker = dir.join("reprise");
+        std::fs::write(&blocker, "").unwrap();
+        let (home, woke) = signalled();
+        let mut app = WelcomeApp::new(blocker.join("config.toml"), home);
+        let mut ctx = test_ctx(100);
+        let (go, gate) = std::sync::mpsc::channel();
+        app.pick_gate = Some(gate);
+        app.welcome(&ctx).picks.interface = Interface::Glass;
+        app.picked(&ctx);
+        let reply = app.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
+        assert!(!reply.quit, "the write is still out");
+        assert!(repriseapp::Extended::hidden(&app));
+        go.send(()).unwrap();
+        wake_until(&mut app, &woke, "Welcome never came back", |app, reply| {
+            assert!(!reply.quit, "a failed pick does not end Welcome");
+            !repriseapp::Extended::hidden(app)
+        });
+        assert!(app.error.is_shown(), "the box says why");
+    }
+
+    #[test]
+    fn a_schedule_turning_while_a_dark_pick_is_out_keeps_the_pick() {
+        let config = scratch("turn-under-pick").join("config.toml");
+        std::fs::write(
+            &config,
+            "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n",
+        )
+        .unwrap();
+        repriseapp::set_session_dark(false);
+        let (home, woke) = signalled();
+        let mut app = WelcomeApp::new(config, home);
+        let ctx = test_ctx(100);
+        let (go, gate) = std::sync::mpsc::channel();
+        app.pick_gate = Some(gate);
+        app.welcome(&ctx).picks.dark = true;
+        app.picked(&ctx);
+        repriseapp::set_session_dark(true);
+        app.welcome(&ctx);
+        repriseapp::set_session_dark(false);
+        assert!(app.welcome(&ctx).picks.dark, "Dark stays ticked");
+        go.send(()).unwrap();
+        wake_until(&mut app, &woke, "the write never landed", |app, _| {
+            app.applied == 1
+        });
+        assert!(app.welcome(&ctx).picks.dark);
+    }
+
+    #[test]
+    fn an_untick_after_a_schedule_turned_dark_drops_the_schedule() {
+        let config = scratch("untick-after-turn").join("config.toml");
+        std::fs::write(
+            &config,
+            "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n",
+        )
+        .unwrap();
+        repriseapp::set_session_dark(false);
+        let mut app = WelcomeApp::new(config.clone(), home());
+        let ctx = test_ctx(100);
+        repriseapp::set_session_dark(true);
+        assert!(app.welcome(&ctx).picks.dark, "the turn ticks Dark");
+        app.welcome(&ctx).picks.dark = false;
+        app.picked(&ctx);
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert!(!text.contains("mode = \"hours\""), "{text}");
+        assert!(!settings::read(&text).dark, "{text}");
+    }
+
+    #[test]
     fn a_close_while_the_entries_are_out_hides_welcome_and_ends_once_they_land() {
-        let mut app = WelcomeApp::new(scratch("close").join("config.toml"), home());
+        let (home, woke) = signalled();
+        let mut app = WelcomeApp::new(scratch("close").join("config.toml"), home);
         let go = stop(&app.home);
         app.find_entries(settings_entry);
         let mut ctx = test_ctx(100);
@@ -684,12 +1055,13 @@ mod tests {
         assert!(!reply.quit, "the entries are still out");
         assert!(repriseapp::Extended::hidden(&app), "the window is hidden");
         go.send(()).unwrap();
-        wake_until(&mut app, "it never quit", |_, reply| reply.quit);
+        wake_until(&mut app, &woke, "it never quit", |_, reply| reply.quit);
     }
 
     #[test]
     fn a_link_starts_nothing_until_the_entries_land_and_one_without_an_entry_goes() {
-        let mut app = WelcomeApp::new(scratch("entries").join("config.toml"), home());
+        let (home, woke) = signalled();
+        let mut app = WelcomeApp::new(scratch("entries").join("config.toml"), home);
         let go = stop(&app.home);
         app.find_entries(settings_entry);
         let ids = |app: &WelcomeApp| app.shown_links().iter().map(|l| l.id).collect::<Vec<_>>();
@@ -703,16 +1075,9 @@ mod tests {
             "inert until it lands"
         );
         go.send(()).unwrap();
-        let mut ctx = test_ctx(100);
-        let until = std::time::Instant::now() + Duration::from_secs(30);
-        while app.entries.is_none() {
-            assert!(
-                std::time::Instant::now() < until,
-                "the entries never landed"
-            );
-            app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
-            std::thread::yield_now();
-        }
+        wake_until(&mut app, &woke, "the entries never landed", |app, _| {
+            app.entries.is_some()
+        });
         assert_eq!(ids(&app), ["settings"]);
         assert_eq!(
             app.open("settings").spawn,
