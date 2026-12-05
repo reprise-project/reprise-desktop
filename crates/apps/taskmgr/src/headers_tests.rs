@@ -1,0 +1,297 @@
+use super::*;
+use crate::pages;
+use crate::tests::{ctx, key, loaded, open, services_mgr};
+use repriseapp::{App, BTN_LEFT, BTN_RIGHT, Event, MAIN, Mods, PointerInput};
+use reprisekit::controls::listview;
+use reprisekit::controls::menu::MenuItem;
+use reprisekit::textedit::keysym;
+
+const LISTS: [Page; 3] = [Page::Applications, Page::Processes, Page::Services];
+
+fn titles(t: &TaskMgr) -> Vec<String> {
+    let cols = match t.page() {
+        Page::Applications => &t.apps.view.columns,
+        Page::Services => &t.svc.list.view.columns,
+        _ => &t.procs.view.columns,
+    };
+    cols.iter().map(|c| c.title.clone()).collect()
+}
+
+/// The open page's list as a draw lays it out.
+fn list_layout(t: &mut TaskMgr, ctx: &Ctx) -> listview::Layout {
+    pages::follow_form(t, ctx);
+    let r = pages::layout(t, ctx).list.unwrap();
+    match t.page() {
+        Page::Applications => t.apps.layout(r, ctx),
+        Page::Services => t.svc.list.layout(r, ctx),
+        _ => t.procs.layout(r, ctx),
+    }
+}
+
+/// The right edge of each column of the open page's list, and the header's middle row.
+fn edges(t: &mut TaskMgr, ctx: &Ctx) -> (Vec<i32>, i32) {
+    let l = list_layout(t, ctx);
+    let cols = match t.page() {
+        Page::Applications => &t.apps.view.columns,
+        Page::Services => &t.svc.list.view.columns,
+        _ => &t.procs.view.columns,
+    };
+    let mut x = l.header.x;
+    let edges = (cols.iter())
+        .map(|c| {
+            x += l.col_w(c);
+            x
+        })
+        .collect();
+    (edges, l.header.y + l.header.height / 2)
+}
+
+fn pointer(t: &mut TaskMgr, ctx: &mut Ctx, p: PointerInput) {
+    t.event(MAIN, Event::Pointer(p), ctx);
+}
+
+fn press(t: &mut TaskMgr, ctx: &mut Ctx, (x, y): (i32, i32), button: u32) {
+    let mods = Mods::default();
+    let time = 0;
+    pointer(
+        t,
+        ctx,
+        PointerInput::Press {
+            x,
+            y,
+            button,
+            time,
+            mods,
+        },
+    );
+}
+
+/// Drags title `from` of the open page's list to the right edge of column `edge`, dropping it
+/// there when `drop`.
+fn drag_title(t: &mut TaskMgr, ctx: &mut Ctx, from: usize, edge: usize, drop: bool) {
+    let (edges, y) = edges(t, ctx);
+    press(t, ctx, (edges[from] - 10, y), BTN_LEFT);
+    for x in [edges[from] - 20, edges[edge]] {
+        pointer(t, ctx, PointerInput::Motion { x, y });
+    }
+    if drop {
+        let (x, mods) = (edges[edge], Mods::default());
+        let button = BTN_LEFT;
+        pointer(t, ctx, PointerInput::Release { x, y, button, mods });
+    }
+}
+
+#[test]
+fn a_header_menu_row_hides_its_column_on_every_list_and_the_pick_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("taskmgr.toml");
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    t.restore(path.clone());
+    for page in LISTS {
+        open(&mut t, &mut ctx, page);
+        let before = titles(&t);
+        let (edges, y) = edges(&mut t, &ctx);
+        press(&mut t, &mut ctx, (edges[1] - 10, y), BTN_RIGHT);
+        assert!(
+            t.popup.is_some(),
+            "{page:?}: a right click on a title opens it"
+        );
+        // The first row, the list's first column, greys; Down lands on the second.
+        for k in [keysym::DOWN, keysym::RETURN] {
+            t.event(MAIN, key(k), &mut ctx);
+        }
+        assert!(t.popup.is_none());
+        let mut want = before.clone();
+        want.remove(1);
+        assert_eq!(titles(&t), want, "{page:?}: the second column hides");
+        let shown = t.shown_cols(page).unwrap();
+        let rows = selectcols::header_rows(page, &shown);
+        assert!(rows[0].shown && rows[0].toggles.is_none());
+        assert!(rows[..shown.len()].iter().all(|r| r.shown));
+        assert!(
+            rows[shown.len()..]
+                .iter()
+                .all(|r| !r.shown && r.toggles.is_some())
+        );
+    }
+    let mut again = services_mgr(&mut ctx);
+    again.restore(path);
+    for page in LISTS {
+        open(&mut t, &mut ctx, page);
+        open(&mut again, &mut ctx, page);
+        assert_eq!(
+            titles(&again),
+            titles(&t),
+            "{page:?}: a restart keeps the pick"
+        );
+    }
+}
+
+#[test]
+fn a_hidden_column_shown_again_from_the_header_menu_goes_last() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    t.header_act(
+        HeaderAct::Toggle(PickCol::Svc(SvcCol::Description)),
+        &mut ctx,
+    );
+    t.header_act(
+        HeaderAct::Toggle(PickCol::Svc(SvcCol::Description)),
+        &mut ctx,
+    );
+    assert_eq!(
+        t.svc.cols,
+        [
+            SvcCol::Name,
+            SvcCol::Status,
+            SvcCol::Startup,
+            SvcCol::Group,
+            SvcCol::Description
+        ]
+    );
+    let cells = &t.svc.list.view.rows[0].cells;
+    assert_eq!(cells[4], "pipewire.service described", "the cells follow");
+}
+
+#[test]
+fn more_opens_select_columns_for_the_list_it_was_opened_on() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    t.header_act(HeaderAct::More, &mut ctx);
+    assert_eq!(t.pick_for, Page::Services);
+    let rows = t.pick.as_mut().expect("Select Columns opens").rows();
+    assert_eq!(rows.len(), SvcCol::ALL.len());
+    assert_eq!(rows[0], (PickCol::Svc(SvcCol::Name), true, None));
+}
+
+#[test]
+fn a_title_dragged_on_applications_or_services_moves_its_column_and_esc_cancels_a_drag() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("taskmgr.toml");
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    t.restore(path.clone());
+    for page in [Page::Applications, Page::Services] {
+        open(&mut t, &mut ctx, page);
+        let mut want = titles(&t);
+        let moved = want.remove(3);
+        want.insert(1, moved);
+        drag_title(&mut t, &mut ctx, 3, 0, true);
+        assert_eq!(titles(&t), want, "{page:?}: the fourth title goes second");
+
+        drag_title(&mut t, &mut ctx, 2, 0, false);
+        t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
+        let x = 0;
+        let (y, button, mods) = (0, BTN_LEFT, Mods::default());
+        pointer(
+            &mut t,
+            &mut ctx,
+            PointerInput::Release { x, y, button, mods },
+        );
+        assert_eq!(titles(&t), want, "{page:?}: Esc moved nothing");
+    }
+    let mut again = services_mgr(&mut ctx);
+    again.restore(path);
+    for page in [Page::Applications, Page::Services] {
+        open(&mut t, &mut ctx, page);
+        open(&mut again, &mut ctx, page);
+        assert_eq!(
+            titles(&again),
+            titles(&t),
+            "{page:?}: a restart keeps the order"
+        );
+    }
+}
+
+#[test]
+fn select_columns_names_its_list_and_greys_on_pages_without_one() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    let want = [
+        (Page::Applications, Some("Select Columns: Applications")),
+        (Page::Processes, Some("Select Columns: Processes")),
+        (Page::Performance, None),
+        (Page::Services, Some("Select Columns: Services")),
+        (Page::Users, None),
+    ];
+    for (page, title) in want {
+        open(&mut t, &mut ctx, page);
+        let item = t.bar.menus[2].items()[4].clone();
+        let enabled = matches!(item, MenuItem::Entry { enabled: true, .. });
+        assert_eq!(enabled, title.is_some(), "{page:?}");
+        t.act(Act::SelectColumns);
+        let kid = t.children().into_iter().find(|k| k.id == crate::PICK);
+        assert_eq!(kid.map(|k| k.title).as_deref(), title, "{page:?}");
+        t.event(crate::PICK, key(keysym::ESCAPE), &mut ctx);
+    }
+}
+
+#[test]
+fn a_column_keeps_its_width_through_a_move_and_a_toggle_and_the_services_fill_column_takes_its_own()
+{
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    let width = |t: &TaskMgr, c: SvcCol| {
+        let i = t.svc.cols.iter().position(|&k| k == c).unwrap();
+        t.svc.list.view.columns[i].width
+    };
+    t.svc.list.view.columns[2].width = 111;
+    t.move_list_column(Page::Services, 4, 1, &mut ctx);
+    assert_eq!(
+        t.svc.cols,
+        [
+            SvcCol::Name,
+            SvcCol::Group,
+            SvcCol::Description,
+            SvcCol::Status,
+            SvcCol::Startup
+        ]
+    );
+    assert_eq!(width(&t, SvcCol::Status), 111, "a move keeps Status' width");
+    assert_eq!(
+        width(&t, SvcCol::Group),
+        SvcCol::Group.width(),
+        "Group no longer fills the list"
+    );
+    t.header_act(
+        HeaderAct::Toggle(PickCol::Svc(SvcCol::Description)),
+        &mut ctx,
+    );
+    assert_eq!(width(&t, SvcCol::Status), 111, "a toggle keeps it too");
+}
+
+#[test]
+fn size_column_to_fit_on_processes_keeps_the_width_across_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("taskmgr.toml");
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    t.restore(path.clone());
+    open(&mut t, &mut ctx, Page::Processes);
+    t.procs.view.columns[1].width = 140;
+    t.header_act(HeaderAct::Fit(1), &mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    let fitted = t.procs.view.columns[1].width;
+    assert!(fitted < 140, "PID narrows to its title and cells: {fitted}");
+    assert_eq!(t.widths.get(&columns::Column::Pid), Some(&fitted));
+    let mut again = loaded(&mut ctx);
+    again.restore(path);
+    open(&mut again, &mut ctx, Page::Processes);
+    pages::follow_form(&mut again, &ctx);
+    assert_eq!(again.procs.view.columns[1].width, fitted);
+}
+
+#[test]
+fn a_kept_services_column_list_drops_unknown_keys_and_puts_name_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("taskmgr.toml");
+    std::fs::write(&path, "svc_columns = [\"status\", \"bogus\"]\n").unwrap();
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    t.restore(path);
+    assert_eq!(t.svc.cols, [SvcCol::Name, SvcCol::Status]);
+    assert_eq!(titles(&t), ["Name", "Status"]);
+    assert_eq!(t.svc.list.view.rows[0].cells, ["pipewire", "Running"]);
+}

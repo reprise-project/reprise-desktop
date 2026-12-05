@@ -26,8 +26,10 @@ pub struct Svc {
     /// The filter field's text and Show only failed ([`services::shows`]).
     pub filter: String,
     pub failed_only: bool,
+    /// The columns shown, in order.
+    pub cols: Vec<SvcCol>,
     /// The column sorted by, and whether ascending.
-    pub sort: (usize, bool),
+    pub sort: (SvcCol, bool),
     /// Show system services.
     pub system: bool,
     /// polkit may let this user start, stop and restart system services.
@@ -52,23 +54,18 @@ pub struct Svc {
 impl Svc {
     pub fn new() -> Svc {
         let (tx, rx) = channel();
-        let mut list = List::new(vec![
-            Column::new(&tr!("col-svc-name"), 150),
-            Column::new(&tr!("col-svc-description"), 190),
-            Column::new(&tr!("column-status"), 70),
-            Column::new(&tr!("col-svc-startup"), 75),
-            Column::new(&tr!("col-svc-group"), 60),
-        ]);
+        let mut list = List::new(Vec::new());
         list.view.frame = true;
-        list.view.sort = Some((0, true));
         list.view.sorts = true;
-        Svc {
+        list.view.reorder = true;
+        let mut svc = Svc {
             list,
             rows: Vec::new(),
             shown: Vec::new(),
             filter: String::new(),
             failed_only: false,
-            sort: (0, true),
+            cols: SvcCol::ALL.to_vec(),
+            sort: (SvcCol::Name, true),
             system: false,
             manage_system: true,
             busy: HashSet::new(),
@@ -81,17 +78,94 @@ impl Svc {
             post: None,
             following: false,
             log: None,
+        };
+        svc.show_columns();
+        svc
+    }
+
+    fn cells(&self, s: &Service) -> Vec<String> {
+        self.cols.iter().map(|c| c.text(s)).collect()
+    }
+
+    /// The list's columns from [`Svc::cols`]; the sort falls back to Name when its column goes.
+    /// The rows take their cells at the next [`TaskMgr::show_services`].
+    pub fn show_columns(&mut self) {
+        if !self.cols.contains(&self.sort.0) {
+            self.sort = (SvcCol::Name, true);
+        }
+        let v = &mut self.list.view;
+        v.columns = (self.cols.iter())
+            .map(|c| Column::new(&c.title(), c.width()))
+            .collect();
+        let at = self.cols.iter().position(|&c| c == self.sort.0);
+        v.sort = at.map(|i| (i, self.sort.1));
+    }
+}
+
+/// A Services column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SvcCol {
+    Name,
+    Description,
+    Status,
+    Startup,
+    Group,
+}
+
+impl SvcCol {
+    /// In table order, every one shown by default.
+    pub const ALL: [SvcCol; 5] = [
+        SvcCol::Name,
+        SvcCol::Description,
+        SvcCol::Status,
+        SvcCol::Startup,
+        SvcCol::Group,
+    ];
+
+    /// Its name in the state file.
+    pub fn key(self) -> &'static str {
+        match self {
+            SvcCol::Name => "name",
+            SvcCol::Description => "description",
+            SvcCol::Status => "status",
+            SvcCol::Startup => "startup",
+            SvcCol::Group => "group",
         }
     }
 
-    fn cells(s: &Service) -> Vec<String> {
-        vec![
-            s.shown_name(),
-            s.description.clone(),
-            s.status.text(),
-            s.startup.text(),
-            s.group(),
-        ]
+    pub fn by_key(key: &str) -> Option<SvcCol> {
+        SvcCol::ALL.into_iter().find(|c| c.key() == key)
+    }
+
+    pub fn title(self) -> String {
+        match self {
+            SvcCol::Name => tr!("col-svc-name"),
+            SvcCol::Description => tr!("col-svc-description"),
+            SvcCol::Status => tr!("column-status"),
+            SvcCol::Startup => tr!("col-svc-startup"),
+            SvcCol::Group => tr!("col-svc-group"),
+        }
+    }
+
+    /// 100% px; the last shown column fills what the others leave.
+    pub(crate) fn width(self) -> i32 {
+        match self {
+            SvcCol::Name => 150,
+            SvcCol::Description => 190,
+            SvcCol::Status => 70,
+            SvcCol::Startup => 75,
+            SvcCol::Group => 60,
+        }
+    }
+
+    fn text(self, s: &Service) -> String {
+        match self {
+            SvcCol::Name => s.shown_name(),
+            SvcCol::Description => s.description.clone(),
+            SvcCol::Status => s.status.text(),
+            SvcCol::Startup => s.startup.text(),
+            SvcCol::Group => s.group(),
+        }
     }
 }
 
@@ -140,7 +214,7 @@ impl TaskMgr {
     /// Sorts the rows and puts those the filter lets through in the list, `keep` selected.
     fn show_services(&mut self, keep: Option<(Manager, String)>) {
         let (col, ascending) = self.svc.sort;
-        let text = |s: &Service| Svc::cells(s).swap_remove(col).to_lowercase();
+        let text = |s: &Service| col.text(s).to_lowercase();
         let rows = &mut self.svc.rows;
         if ascending {
             rows.sort_by_cached_key(|s| (text(s), s.name.clone(), s.manager));
@@ -155,7 +229,7 @@ impl TaskMgr {
         self.svc.list.view.rows = shown()
             .map(|s| listview::Row {
                 icon: None,
-                cells: Svc::cells(s),
+                cells: self.svc.cells(s),
             })
             .collect();
         let at = keep.and_then(|(m, n)| shown().position(|s| s.key() == (m, &n)));
@@ -165,12 +239,22 @@ impl TaskMgr {
     }
 
     pub(crate) fn sort_services(&mut self, col: usize) {
+        let Some(&c) = self.svc.cols.get(col) else {
+            return;
+        };
         let ascending = match self.svc.sort {
-            (old, asc) if old == col => !asc,
+            (old, asc) if old == c => !asc,
             _ => true,
         };
-        self.svc.sort = (col, ascending);
+        self.svc.sort = (c, ascending);
         self.svc.list.view.sort = Some((col, ascending));
+        let keep = self.selected_key();
+        self.show_services(keep);
+    }
+
+    /// The Services columns after [`Svc::cols`] changed: the list's columns, then the rows' cells.
+    pub(crate) fn show_svc_columns(&mut self) {
+        self.svc.show_columns();
         let keep = self.selected_key();
         self.show_services(keep);
     }
