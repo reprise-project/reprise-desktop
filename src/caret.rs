@@ -10,6 +10,7 @@ use smithay::reexports::calloop::{
     RegistrationToken,
     timer::{TimeoutAction, Timer},
 };
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::SERIAL_COUNTER;
 
 use crate::compositor::State;
@@ -31,6 +32,8 @@ pub enum Editor {
 pub struct Caret {
     timer: Option<RegistrationToken>,
     pub on: bool,
+    /// A popup that takes every key held the keys at the last `follow_client_keyboard`.
+    closing: bool,
 }
 
 impl Default for Caret {
@@ -38,6 +41,7 @@ impl Default for Caret {
         Caret {
             timer: None,
             on: true,
+            closing: false,
         }
     }
 }
@@ -93,8 +97,8 @@ impl State {
     /// Redraws the rename box, desktop marks, top dialog or balloon reply that typing moved to or
     /// from, and queues `follow_client_keyboard`; called wherever what takes the keys may change.
     pub(crate) fn follow_field_keyboard(&mut self) {
-        // Once the event calling this is done: it may open a switcher or a menu only after this.
-        self.handle.insert_idle(|s| s.follow_client_keyboard());
+        // Once the event is done: it may open a switcher or a menu only after this.
+        self.handle.insert_idle(|s| s.follow_after_event());
         let desktop_marks = self.desktop.as_ref().is_some_and(|d| d.keyed.is_some());
         if !self.is_renaming()
             && !desktop_marks
@@ -118,34 +122,81 @@ impl State {
         });
     }
 
+    fn client_letter_modes(&self) -> Modes {
+        let mut modes = self.field_letter_modes();
+        // `captured` follows the source of the input being handled; remote keys reach the client.
+        modes.captured = false;
+        modes
+    }
+
+    /// Whether the seat's keyboard should be withheld from its client surface now.
+    pub(crate) fn withholds_client(&self) -> bool {
+        withholds(&self.client_letter_modes())
+    }
+
+    /// `follow_client_keyboard` once an event is done; a give-back waits for a queued reader
+    /// sync, so the closed popup's tree loses the focus before the window takes it back.
+    pub(crate) fn follow_after_event(&mut self) {
+        if self.withholds_client() || !crate::access::sync_queued(self) {
+            self.follow_client_keyboard();
+        }
+    }
+
+    /// The client surface hearing the seat's keys: its keyboard focus, unless withheld.
+    pub(crate) fn client_hearing_keys(&self) -> Option<WlSurface> {
+        let keyboard = self.seat.get_keyboard()?;
+        keyboard.current_focus().filter(|_| !keyboard.is_withheld())
+    }
+
     /// Withholds the seat's keyboard from its client surface while a letter would not reach it
-    /// (`field_letter_route`), and gives it back after.
+    /// (`field_letter_route`), and gives it back after; see `closes_client_popups`.
     pub(crate) fn follow_client_keyboard(&mut self) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
-        let mut modes = self.field_letter_modes();
-        // `captured` follows the source of the input being handled; remote keys reach the client.
-        modes.captured = false;
-        // A locker hears keys through the seat; the login screen has no client to withhold from.
-        let withhold = !matches!(
-            crate::keyroute::letter_route(&modes),
-            KeyRoute::Client | KeyRoute::Lock | KeyRoute::Greeter
-        );
-        if withhold == keyboard.is_withheld() {
+        let modes = self.client_letter_modes();
+        let withhold = withholds(&modes);
+        let closes = withhold && closes_client_popups(&modes);
+        let was_closing = std::mem::replace(&mut self.caret.closing, closes);
+        if closes && !was_closing && keyboard.current_focus().is_some() {
+            self.handle.insert_idle(crate::xwayland::menus::dismiss);
+        }
+        if withhold != keyboard.is_withheld() {
+            self.flush_motion();
+            let serial = SERIAL_COUNTER.next_serial();
+            if withhold {
+                // Smithay deactivates the input method on the leave, as on any.
+                if keyboard.current_focus().is_some() {
+                    self.ime.vk.im_deactivated();
+                }
+                keyboard.withhold(self, serial);
+            } else {
+                // The enter reaches `focus_changed`, as any enter does.
+                keyboard.restore(self, serial);
+            }
+        }
+        // After the withhold, so the keyboard going back to the popup's parent only records it.
+        if closes && crate::popupgrab::open(self) {
+            crate::popupgrab::dismiss(self);
+            self.refocus_window_over_keyless_layer();
+        }
+    }
+
+    /// A layer surface that takes no keys (a bar whose menu just closed) gets none back: the
+    /// active window does, as Escape closes the popup that took the keys.
+    fn refocus_window_over_keyless_layer(&mut self) {
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return;
+        };
+        if !(keyboard.current_focus()).is_some_and(|f| crate::layer::takes_no_keys(self, &f)) {
             return;
         }
-        self.flush_motion();
-        let serial = SERIAL_COUNTER.next_serial();
-        if withhold {
-            // Smithay deactivates the input method on the leave, as on any.
-            if keyboard.current_focus().is_some() {
-                self.ime.vk.im_deactivated();
-            }
-            keyboard.withhold(self, serial);
-        } else {
-            // The enter reaches `focus_changed`, as any enter does.
-            keyboard.restore(self, serial);
+        let window = self
+            .focused
+            .and_then(|w| self.win(w))
+            .map(|w| w.wl_surface().clone());
+        if let Some(window) = window {
+            keyboard.set_focus(self, Some(window), SERIAL_COUNTER.next_serial());
         }
     }
 
@@ -190,6 +241,27 @@ impl State {
         }
         TimeoutAction::ToDuration(BLINK)
     }
+}
+
+/// Whether `modes` withhold the client's keyboard: a letter would not reach it.
+fn withholds(modes: &Modes) -> bool {
+    // A locker hears keys through the seat; the login screen has no client to withhold from.
+    !matches!(
+        crate::keyroute::letter_route(modes),
+        KeyRoute::Client | KeyRoute::Lock | KeyRoute::Greeter
+    )
+}
+
+/// The popups that take every key close a client's open popups, as a press outside them would.
+fn closes_client_popups(m: &Modes) -> bool {
+    !m.locked
+        && !m.greeter
+        && (m.menus_open
+            || m.start_panel_open
+            || m.launcher_open
+            || m.overview_open
+            || m.calendar_open
+            || m.notify_reply_focused)
 }
 
 #[cfg(test)]

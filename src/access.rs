@@ -2,7 +2,7 @@
 //! `accesskit_unix` runs its D-Bus side on its own thread and calls the handlers (`reprisekit::access::Handler`) there; they post a `Msg` to a calloop channel, so the loop never waits on the bus. Trees are built on the loop, in an idle pass [`touch`] queues, only for adapters a reader holds.
 //! Bounds are layout coordinates: a tree's root carries its surface's place as a transform and its controls lay out surface-local. A tree claims the focus only while its surface has the keyboard (see [`focus_of`]). Under the desktop's lock only the lock screen and its power menu publish a tree; there and at the login screen no key is echoed ([`key_note`]).
 //! A reader's action on a node runs as the click a user would give it ([`click`], `reprisekit::access::gesture`) through the pointer's press and release paths, a client's flyout over the node closed first; focusing a taskbar item gives the bar the keyboard (`barkeys`), a switcher, overview or launcher row takes the selection, a dialog's button or a Start panel spot takes it unpressed, and a click on a desktop icon opens it as a double click would; ScrollIntoView on a row out of view scrolls its list ([`reveal`]); any other action there scrolls it in, then acts on it.
-//! The same idle pass moves the seat's keyboard for the menus, Glass Start menu, launcher and overview, reader or not: they take it from the window while open and give it back on close ([`move_keyboard`]).
+//! The same idle pass withholds the window's keyboard before publishing and gives it back after (`State::follow_client_keyboard`), so a reader hears the popup's tree lose the focus before the window regains it.
 
 use reprisebus::a11y::{KeyEcho, KeyNote};
 use reprisekit::access::accesskit::{Affine, Role};
@@ -11,8 +11,6 @@ use reprisescene::TreeId;
 use smithay::input::keyboard::Keycode;
 use smithay::reexports::calloop::LoopHandle;
 use smithay::reexports::calloop::channel::{self, Event, Sender};
-use smithay::reexports::wayland_server::Resource;
-use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point};
 use zeroize::Zeroizing;
 
@@ -105,9 +103,6 @@ pub struct Access {
     pub bus_wait: Option<BusWait>,
     queued: bool,
     keys: Option<KeyEcho>,
-    /// The surface a popup took the seat's keyboard from (see
-    /// [`move_keyboard`]); it goes back when the popup lets it go.
-    lent: Option<WlSurface>,
     /// Where a click the compositor makes itself ([`click`]) lands, while
     /// it runs: `State::pointer_location` reads this instead of the
     /// pointer.
@@ -494,147 +489,27 @@ fn tree(state: &State, surface: Surface) -> Option<Tree> {
     }
 }
 
-/// Whether `s` takes the seat's keyboard from the focused window: the
-/// menus, the Glass Start menu, the launcher, the overview and the clock's
-/// popup, which take every key while open and give the window back when
-/// they close without acting. The clipboard history and the emoji picker type into the
-/// window, so it keeps the keyboard; a dialog takes it on its own, the
-/// taskbar too (`barkeys`), and the switcher ends on a window.
-fn takes_keyboard(s: Surface) -> bool {
-    matches!(
-        s,
-        Surface::Menus
-            | Surface::StartPanel
-            | Surface::Launcher
-            | Surface::Overview
-            | Surface::Calendar
-    )
+/// Whether a sync is queued ([`touch`]).
+pub fn sync_queued(state: &State) -> bool {
+    state.access.queued
 }
 
-/// Whether the seat's keyboard leaves the focused window: `focus` takes
-/// it ([`takes_keyboard`]), or a balloon's reply field has the keys
-/// (`reply`), so an input method serves the field instead of the window.
-fn takes_keys(focus: Option<Surface>, reply: bool) -> bool {
-    reply || focus.is_some_and(takes_keyboard)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum HandOff {
-    /// A popup that takes every key opened while a client's popup (a
-    /// menu, a popover) holds the keyboard under its grab: close the
-    /// client's popup, then take the keyboard from its window.
-    Dismiss,
-    /// A popup that takes every key opened over a window holding the
-    /// keyboard: take it.
-    Take,
-    /// The popup is gone, no tree has the focus and nobody took the
-    /// keyboard meanwhile: give it back to the window.
-    GiveBack,
-    /// The popup is gone but the keyboard went elsewhere (another
-    /// window, a dialog, the taskbar, the lock): forget the loan.
-    Forget,
-    Keep,
-}
-
-/// [`HandOff`] for a pass where `popup` is whether a [`takes_keyboard`]
-/// surface has the focus, `grabbed` whether a client popup's grab holds
-/// the seat, `lent` whether one took the keyboard already, `held` whether
-/// a client surface holds the seat's keyboard, `window` whether a window
-/// is the active one, and `tree` whether any of the compositor's trees
-/// has the focus.
-fn hand_off(
-    popup: bool,
-    grabbed: bool,
-    lent: bool,
-    held: bool,
-    window: bool,
-    tree: bool,
-) -> HandOff {
-    match (popup, lent) {
-        (true, _) if grabbed => HandOff::Dismiss,
-        (true, false) if held && window => HandOff::Take,
-        (false, true) if !held && window && !tree => HandOff::GiveBack,
-        (false, true) if held || !window => HandOff::Forget,
-        _ => HandOff::Keep,
-    }
-}
-
-/// Move the seat's keyboard for open popups: a popup that takes every key ([`takes_keyboard`]) takes it from the window before its tree claims the focus and hands it back, as a fresh enter, when it lets go. A client's open popup closes first: its grab would keep the keyboard on it.
-fn move_keyboard(state: &mut State, focus: Option<Surface>) {
-    let held = state.seat.get_keyboard().and_then(|k| k.current_focus());
-    let grabbed = crate::popupgrab::open(state);
-    let reply = crate::notifyview::reply_focused(state);
-    let step = hand_off(
-        takes_keys(focus, reply),
-        grabbed,
-        state.access.lent.is_some(),
-        held.is_some(),
-        state.focused.is_some(),
-        focus.is_some() || reply,
-    );
-    match step {
-        // The keyboard is back on the popup's parent: take it from there,
-        // or take it again when ours already holds the loan.
-        HandOff::Dismiss => {
-            if !crate::popupgrab::dismiss(state) {
-                return;
-            }
-            if state.access.lent.is_some() {
-                state.enter_keyboard(None);
-            } else {
-                move_keyboard(state, focus);
-            }
-        }
-        HandOff::Take => {
-            state.enter_keyboard(None);
-            let now = state.seat.get_keyboard().and_then(|k| k.current_focus());
-            if now.is_none() {
-                state.access.lent = held;
-            }
-        }
-        HandOff::GiveBack => {
-            let lent = state.access.lent.take();
-            let Some(w) = state.focused else { return };
-            let own = state.win(w).map(|x| x.wl_surface().clone());
-            // The window's own surface, or one of its client's it held (a
-            // popup of it) that is still there.
-            let same = |s: &WlSurface| {
-                s.is_alive() && own.as_ref().is_some_and(|o| o.client() == s.client())
-            };
-            match lent.filter(same) {
-                Some(s) if !state.desktop_locked() => state.enter_keyboard(Some(s)),
-                _ => state.claim_keyboard(w),
-            }
-        }
-        HandOff::Forget => state.access.lent = None,
-        HandOff::Keep => {}
-    }
-}
-
-/// Move the seat's keyboard now rather than at the next sync: the clock's popup gives a window its
-/// keyboard back as it closes, before the bind that closed it opens a panel at the window's caret,
-/// and Clipboard History and the emoji picker before they type into the window.
-pub fn settle_keyboard(state: &mut State) {
-    let focus = focus_of(&keyboard(state));
-    move_keyboard(state, focus);
-}
-
-/// Match the adapters to the open surfaces, send each held tree what changed, then move the keyboard focus: away from the surface losing it before onto the one gaining it, so a reader hears them in order. The seat's keyboard moves around that ([`move_keyboard`]), so the window's adapter hears it lose and regain the focus around a popup.
+/// Match the adapters to the open surfaces, send each held tree what changed, then move the keyboard focus: away from the surface losing it before onto the one gaining it, so a reader hears them in order. The client's keyboard is withheld before and given back after that (`State::follow_client_keyboard`), so the window's adapter hears it lose and regain the focus around a popup.
 fn sync(state: &mut State) {
     #[cfg(test)]
     {
         state.access.syncs += 1;
     }
     let focus = focus_of(&keyboard(state));
-    let popup = takes_keys(focus, crate::notifyview::reply_focused(state));
-    if popup {
-        move_keyboard(state, focus);
+    let away = state.withholds_client();
+    if away {
+        state.follow_client_keyboard();
     }
     if let Some(tx) = state.access.tx.clone().filter(|_| state.access.bus) {
         publish(state, &tx, focus);
     }
-    if !popup {
-        move_keyboard(state, focus);
+    if !away {
+        state.follow_client_keyboard();
     }
 }
 
@@ -1821,103 +1696,6 @@ mod tests {
     }
 
     #[test]
-    fn only_popups_that_take_every_key_take_the_keyboard_from_the_window() {
-        assert!(takes_keyboard(Surface::Menus));
-        assert!(takes_keyboard(Surface::StartPanel));
-        assert!(takes_keyboard(Surface::Calendar));
-        assert!(
-            !takes_keyboard(Surface::EmojiView),
-            "the emoji picker types into the window"
-        );
-        assert!(!takes_keyboard(Surface::ClipView));
-        assert!(!takes_keyboard(Surface::Dialog(1)));
-    }
-
-    #[test]
-    fn a_focused_reply_field_takes_the_keyboard_from_the_window() {
-        assert!(takes_keys(None, true), "a reply field over a window");
-        assert!(
-            takes_keys(Some(Surface::ClipView), true),
-            "the reply field has the keys under a panel that does not take them"
-        );
-        assert!(!takes_keys(None, false), "no reply field, no popup");
-        assert!(!takes_keys(Some(Surface::ClipView), false));
-        assert!(takes_keys(Some(Surface::Menus), false));
-    }
-
-    #[test]
-    fn a_popup_takes_the_keyboard_from_the_window_and_gives_it_back() {
-        assert_eq!(
-            hand_off(true, false, false, true, true, true),
-            HandOff::Take,
-            "a menu opens over a window holding the keyboard"
-        );
-        assert_eq!(
-            hand_off(true, false, false, false, true, true),
-            HandOff::Keep,
-            "nothing to take when no surface holds the keyboard"
-        );
-        assert_eq!(
-            hand_off(true, false, false, true, false, true),
-            HandOff::Keep,
-            "a layer surface holding the keyboard keeps it"
-        );
-        assert_eq!(
-            hand_off(true, false, true, false, true, true),
-            HandOff::Keep,
-            "a submenu keeps the loan"
-        );
-        assert_eq!(
-            hand_off(false, false, true, false, true, false),
-            HandOff::GiveBack,
-            "the menu closed without acting"
-        );
-        assert_eq!(
-            hand_off(false, false, true, false, true, true),
-            HandOff::Keep,
-            "a menu the taskbar opened closes back to the bar, which holds the loan"
-        );
-        assert_eq!(
-            hand_off(false, false, true, true, true, false),
-            HandOff::Forget,
-            "a window took the keyboard meanwhile"
-        );
-        assert_eq!(
-            hand_off(false, false, true, false, false, false),
-            HandOff::Forget,
-            "the window closed"
-        );
-        assert_eq!(
-            hand_off(false, false, false, true, true, false),
-            HandOff::Keep
-        );
-    }
-
-    #[test]
-    fn a_popup_that_takes_every_key_closes_a_clients_open_menu() {
-        assert_eq!(
-            hand_off(true, true, false, true, true, true),
-            HandOff::Dismiss,
-            "Start opens over an app's menu"
-        );
-        assert_eq!(
-            hand_off(true, true, true, false, true, true),
-            HandOff::Dismiss,
-            "a client popup grabbed while a menu has the keyboard closes too"
-        );
-        assert_eq!(
-            hand_off(true, true, false, true, false, true),
-            HandOff::Dismiss,
-            "a layer surface's popup closes as well"
-        );
-        assert_eq!(
-            hand_off(false, true, false, true, true, false),
-            HandOff::Keep,
-            "an app's menu with none of ours open stays"
-        );
-    }
-
-    #[test]
     fn a_focused_reply_field_has_the_focus_over_the_history() {
         let center = Keyboard {
             notify_center: true,
@@ -1992,18 +1770,20 @@ mod tests {
         h.run_for(20);
     }
 
-    fn seat_keyboard_held(h: &crate::harness::Harness) -> bool {
-        let k = h.state.seat.get_keyboard().unwrap();
-        k.current_focus().is_some()
+    fn window_hears_keys(h: &crate::harness::Harness) -> bool {
+        h.state.client_hearing_keys().is_some()
     }
 
     #[test]
     fn the_open_calendar_takes_the_keyboard_and_the_focus_from_a_focused_window() {
-        let (mut h, mut c, _) = calendar_over_notepad();
+        let (mut h, mut c, t) = calendar_over_notepad();
         assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::Calendar));
-        assert!(
-            !seat_keyboard_held(&h),
-            "the window lost the seat's keyboard"
+        assert!(!window_hears_keys(&h), "the window's keyboard is withheld");
+        let held = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
+        assert_eq!(
+            held.as_ref(),
+            h.state.win(t.id).map(|w| w.wl_surface()),
+            "the seat's focus stays on the window"
         );
         let day = |h: &crate::harness::Harness| {
             let t = tree(&h.state, Surface::Calendar).expect("the calendar's tree");
@@ -2039,7 +1819,7 @@ mod tests {
                 None,
                 "the window's own tree has the focus (click {click})"
             );
-            assert!(seat_keyboard_held(&h), "click {click}");
+            assert!(window_hears_keys(&h), "click {click}");
             h.roundtrip(&mut c);
             c.side.keys.clear();
             tap(&mut h, KEY_A);
@@ -2066,10 +1846,7 @@ mod tests {
         );
         assert!(h.state.panels.clipview.is_some(), "and opened the history");
         assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::ClipView));
-        assert!(
-            seat_keyboard_held(&h),
-            "the window has its keyboard back, so the history finds its caret"
-        );
+        assert!(!window_hears_keys(&h), "the history takes the keys");
         tap(&mut h, KEY_DOWN);
         h.roundtrip(&mut c);
         assert!(!crate::calendarview::is_open(&h.state));
@@ -2091,30 +1868,66 @@ mod tests {
     }
 
     #[test]
-    fn the_emoji_picker_opened_over_a_menu_gives_the_window_its_keyboard_back_as_it_closes() {
+    fn closing_start_leaves_the_windows_keyboard_to_the_readers_sync() {
+        for style in ["classic", "glass"] {
+            let toml = format!("startmenu_style = \"{style}\"\n");
+            let config = crate::config::Config::parse(&toml).unwrap();
+            let mut h = crate::harness::Harness::with_config(config);
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            h.map_toplevel(&mut c, "notepad", 300, 200);
+            tap(&mut h, KEY_LEFTMETA);
+            assert!(!window_hears_keys(&h), "{style}: Start takes the keys");
+            // Not `h.key`, which runs the loop's idles after the key.
+            let esc = |s: &mut State| s.handle_key((KEY_ESC + 8).into(), true, InputTime::now());
+            h.state
+                .with_source(crate::inputproto::InputSource::Physical, esc);
+            assert!(!h.state.withholds_client(), "{style}: Escape closed Start");
+            assert!(sync_queued(&h.state), "{style}: and queued a sync");
+            h.state.follow_after_event();
+            assert!(
+                !window_hears_keys(&h),
+                "{style}: the key's idle leaves the give-back to the sync"
+            );
+            sync(&mut h.state);
+            assert!(
+                window_hears_keys(&h),
+                "{style}: the sync gives it back after publishing"
+            );
+            h.key(KEY_ESC, false);
+        }
+    }
+
+    #[test]
+    fn an_emoji_picked_from_over_a_menu_reaches_the_window_with_super_up() {
         const KEY_DOT: u32 = 52;
+        const KEY_ENTER: u32 = 28;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "notepad", 300, 200);
         h.state.open_window_menu_below(t.id, false);
         h.run_for(20);
-        assert!(!seat_keyboard_held(&h), "the menu took the keyboard");
+        assert!(!window_hears_keys(&h), "the menu takes the keys");
         h.key(KEY_LEFTMETA, true);
         tap(&mut h, KEY_DOT);
         h.key(KEY_LEFTMETA, false);
         h.run_for(20);
         assert!(h.state.menus.is_empty(), "the bind closed the menu");
         assert!(h.state.panels.emojiview.is_some());
-        assert!(
-            !seat_keyboard_held(&h),
-            "the loan holds while the picker is up"
-        );
-        h.state.close_emoji();
-        assert!(
-            seat_keyboard_held(&h),
-            "given back as it closes, before the picker types"
-        );
+        assert!(!window_hears_keys(&h), "the picker takes the keys");
+        h.roundtrip(&mut c);
+        c.side.keys.clear();
+        c.side.key_log.clear();
+        tap(&mut h, KEY_ENTER);
+        h.roundtrip(&mut c);
+        assert!(window_hears_keys(&h));
+        assert_eq!(c.side.keys, [(1, true), (1, false)], "the pick is typed");
+        let mods = (c.side.key_log.iter().rev()).find_map(|k| match *k {
+            crate::harness::KeyHeard::Mods(m) => Some(m),
+            crate::harness::KeyHeard::Key(..) => None,
+        });
+        assert_eq!(mods, Some(0), "Super is up");
     }
 
     #[test]

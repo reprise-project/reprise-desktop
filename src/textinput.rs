@@ -219,15 +219,12 @@ impl VkKeymap {
 }
 
 impl TextInputActivation for State {
-    /// With no keyboard focus Smithay deactivates the input method when any
-    /// client's last text input goes, under Reprise's own field too: the
+    /// With no client hearing the keys Smithay deactivates the input method when
+    /// any client's last text input goes, under Reprise's own field too: the
     /// field activates again on the next turn.
     fn deactivated(&mut self) {
-        let unfocused = self
-            .seat
-            .get_keyboard()
-            .is_some_and(|k| k.current_focus().is_none());
-        // With no client focused, any client's text input going deactivates it.
+        let unfocused = self.client_hearing_keys().is_none();
+        // With no client hearing the keys, any client's text input going deactivates it.
         if !unfocused {
             self.ime.vk.im_deactivated();
         }

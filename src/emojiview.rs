@@ -183,7 +183,6 @@ impl State {
         };
         self.destroy_redrawn(v.tree);
         self.end_panel_caret();
-        crate::access::settle_keyboard(self);
         crate::access::touch(self);
     }
 
@@ -304,7 +303,7 @@ impl State {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
-        if keyboard.current_focus().is_none() || self.keyring_refuses_text() {
+        if self.client_hearing_keys().is_none() || self.keyring_refuses_text() {
             return;
         }
         let Some((mask, _)) = self.xkb_mask() else {

@@ -54,6 +54,8 @@ impl State {
     /// With no input method running, a client reports its caret only once its text input is
     /// entered: enter it and open on the report, or at the pointer after [`CARET_WAIT`].
     pub fn open_at_caret(&mut self, picker: Picker) {
+        // A bind that closed a menu or the clock's popup gives the window its text input back.
+        self.follow_client_keyboard();
         if let Some((waiting, _)) = self.panels.caret_wait {
             self.end_caret_wait(waiting);
         }
@@ -250,20 +252,32 @@ mod tests {
     }
 
     #[test]
-    fn a_bind_over_the_clocks_popup_opens_each_picker_at_the_windows_caret() {
+    fn a_bind_over_the_clocks_popup_or_a_window_menu_opens_each_picker_at_the_windows_caret() {
         const KEY_LEFTMETA: u32 = 125;
-        for (picker, key) in [(Picker::Clip, 47), (Picker::Emoji, 52)] {
+        let opens: [fn(&mut Harness); 2] = [
+            |h| {
+                let bar = h.state.bars[0].tree;
+                crate::calendarview::clock_press(&mut h.state, bar, (0, 0), 0, false);
+            },
+            |h| {
+                let w = h.state.windows[0].id;
+                h.state.open_window_menu_below(w, false);
+            },
+        ];
+        for (open, (picker, key)) in opens
+            .into_iter()
+            .flat_map(|o| [(o, (Picker::Clip, 47)), (o, (Picker::Emoji, 52))])
+        {
             let (mut h, mut c, ti) = window_with_text_input();
             h.state.config.clipboard.history = true;
-            let bar = h.state.bars[0].tree;
-            crate::calendarview::clock_press(&mut h.state, bar, (0, 0), 0, false);
+            open(&mut h);
             h.run_for(20);
             h.key(KEY_LEFTMETA, true);
             h.key(key, true);
             h.key(key, false);
             h.key(KEY_LEFTMETA, false);
             assert!(
-                !crate::calendarview::is_open(&h.state),
+                !crate::calendarview::is_open(&h.state) && h.state.menus.is_empty(),
                 "{picker:?}'s bind closed it"
             );
             assert_eq!(origin(&h, picker), None, "{picker:?} waits for the caret");

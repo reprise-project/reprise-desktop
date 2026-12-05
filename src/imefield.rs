@@ -457,10 +457,7 @@ impl State {
         if im.is_none() && !self.ime.field.active() {
             return;
         }
-        let client_focus = self
-            .seat
-            .get_keyboard()
-            .is_some_and(|k| k.current_focus().is_some());
+        let client_focus = self.client_hearing_keys().is_some();
         let editor = self.editor();
         let want = field_want(
             im.is_some(),
@@ -889,6 +886,110 @@ mod harness_tests {
             m.side.ims[0].active(),
             "the Run box activated it again: {events:?}"
         );
+    }
+
+    #[test]
+    fn the_run_box_over_a_window_takes_the_input_method_and_escape_gives_it_back_to_the_window() {
+        const KEY_ESC: u32 = 1;
+        let (mut h, mut m) = with_input_method();
+        let mut c = h.connect();
+        let ti = c.text_input();
+        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let enable = |h: &mut Harness, c: &mut TestClient, m: &mut TestClient| {
+            c.side.text_inputs[ti].enable();
+            c.side.text_inputs[ti].commit();
+            h.roundtrip(c);
+            h.roundtrip(m);
+        };
+        enable(&mut h, &mut c, &mut m);
+        assert!(m.side.ims[0].active(), "the window's text input has it");
+
+        h.state.toggle_launcher();
+        h.run_for(20);
+        h.roundtrip(&mut c);
+        h.roundtrip(&mut m);
+        assert!(
+            !c.side.text_input_entered[ti],
+            "the window's text input is left"
+        );
+        assert!(h.state.ime.field.active(), "the Run box's field has it");
+        assert!(m.side.ims[0].active());
+
+        h.key(KEY_ESC, true);
+        h.key(KEY_ESC, false);
+        h.run_for(20);
+        h.roundtrip(&mut c);
+        assert!(c.side.text_input_entered[ti], "entered again");
+        enable(&mut h, &mut c, &mut m);
+        assert!(!h.state.ime.field.active());
+        assert!(
+            m.side.ims[0].active(),
+            "the window's text input has it back"
+        );
+    }
+
+    #[test]
+    fn a_pick_through_the_input_methods_grab_reaches_the_window_and_leaves_it_the_input_method() {
+        const KEY_ENTER: u32 = 28;
+        for clip in [false, true] {
+            let (mut h, mut m) = with_input_method();
+            let mut c = h.connect();
+            let ti = c.text_input();
+            h.map_toplevel(&mut c, "test.app", 300, 200);
+            let enable = |h: &mut Harness, c: &mut TestClient, m: &mut TestClient| {
+                c.side.text_inputs[ti].enable();
+                c.side.text_inputs[ti].commit();
+                h.roundtrip(c);
+                h.roundtrip(m);
+            };
+            enable(&mut h, &mut c, &mut m);
+            m.grab_keyboard(0);
+            let vk = m.virtual_keyboard();
+            h.roundtrip(&mut m);
+            if clip {
+                h.state.config.clipboard.history = true;
+                let text: std::sync::Arc<[u8]> = std::sync::Arc::from(&b"x"[..]);
+                let offers = vec![("text/plain;charset=utf-8".to_string(), text.clone())];
+                let kind = crate::cliphistory::Kind::Text("x".into());
+                (h.state.panels.history.history).push(kind, text, offers, false);
+                h.state.toggle_clipview();
+            } else {
+                h.state.toggle_emoji();
+            }
+            h.run_for(20);
+            h.roundtrip(&mut c);
+            h.roundtrip(&mut m);
+            assert!(
+                h.state.ime_takes_field_keys(),
+                "clip {clip}: the field has it"
+            );
+
+            c.side.keys.clear();
+            h.key(KEY_ENTER, true);
+            h.key(KEY_ENTER, false);
+            h.roundtrip(&mut m);
+            m.vk_key(vk, KEY_ENTER, true);
+            m.vk_key(vk, KEY_ENTER, false);
+            h.roundtrip(&mut m);
+            h.run_for(20);
+            h.roundtrip(&mut c);
+            let open = h.state.panels.clipview.is_some() || h.state.panels.emojiview.is_some();
+            assert!(!open, "clip {clip}: Enter picked");
+            let want = if clip {
+                [(47, true), (47, false)]
+            } else {
+                [(1, true), (1, false)]
+            };
+            assert_eq!(c.side.keys, want, "clip {clip}: the window hears the pick");
+            assert!(c.side.text_input_entered[ti], "clip {clip}");
+            m.side.ims[0].events.clear();
+            enable(&mut h, &mut c, &mut m);
+            assert!(
+                m.side.ims[0].active(),
+                "clip {clip}: the window's text input has it: {:?}",
+                m.side.ims[0].events
+            );
+        }
     }
 
     #[test]
