@@ -107,7 +107,7 @@ impl Sheet {
         let mut s = Sheet {
             win,
             key: (row.pid, row.start),
-            name: row.name.clone(),
+            name: String::new(),
             sheet: propsheet::close_only(&labels, pages, CLIENT),
             ended: false,
             had_memory: false,
@@ -139,14 +139,19 @@ impl Sheet {
     /// The process's row in the last sample, and its parent's when listed: name, user, CPU and
     /// GPU.
     pub fn show_row(&mut self, row: &ProcRow, parent: Option<&ProcRow>) {
-        self.name = row.name.clone();
+        self.name = crate::apptree::role_name(row);
         self.parent = parent.map(|p| (p.pid, p.start));
+        let name = escape_mnemonic(&self.name);
         let g = self.page(Tab::General);
-        g.set_text("name", &escape_mnemonic(&row.name));
+        g.set_text("name", &name);
         g.set_text("pid", &row.pid.to_string());
         g.set_text("user", &escape_mnemonic(&row.user));
         let link = match parent {
-            Some(p) => tr!("details-parent", name = p.name.clone(), pid = p.pid),
+            Some(p) => tr!(
+                "details-parent",
+                name = crate::apptree::role_name(p),
+                pid = p.pid
+            ),
             None if row.ppid == 0 => tr!("details-parent-none"),
             None => tr!("details-parent-pid", pid = row.ppid),
         };

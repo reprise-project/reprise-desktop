@@ -543,12 +543,24 @@ impl Walk<'_> {
     }
 }
 
+/// `p`'s name with `role` after it: "brave: renderer".
+fn with_role(p: &ProcRow, role: &str) -> String {
+    tr!("process-role", name = p.name.as_str(), role = role)
+}
+
+/// `p`'s name with its role after it where its arguments name one, as the tree shows a child.
+pub(crate) fn role_name(p: &ProcRow) -> String {
+    match &p.role {
+        Some(role) => with_role(p, &role.text()),
+        None => p.name.clone(),
+    }
+}
+
 /// The names sibling `rows` show: each process's name with its role after it, or with its
 /// [`crate::roles::hint`] where siblings without a role share its name and differ in their
 /// hints. A process that showed its hint is added to `hinted` and keeps it while it runs, so a
 /// row neither renames nor moves when its twin ends.
 fn shown_names(rows: &[Proc], procs: &[ProcRow], hinted: &mut HashSet<NodeKey>) -> Vec<String> {
-    let with = |p: &ProcRow, role: &str| tr!("process-role", name = p.name.as_str(), role = role);
     let procs = || rows.iter().map(|r| &procs[r.at]);
     // By name, the first hint and whether another differs from it.
     let mut twins: HashMap<&str, (&Option<String>, bool)> = HashMap::new();
@@ -559,12 +571,12 @@ fn shown_names(rows: &[Proc], procs: &[ProcRow], hinted: &mut HashSet<NodeKey>) 
     }
     procs()
         .map(|p| match (&p.role, &p.hint) {
-            (Some(role), _) => with(p, &role.text()),
+            (Some(_), _) => role_name(p),
             (None, Some(h)) => {
                 let key = NodeKey::Process(p.pid, p.start);
                 if twins[p.name.as_str()].1 || hinted.contains(&key) {
                     hinted.insert(key);
-                    with(p, h)
+                    with_role(p, h)
                 } else {
                     p.name.clone()
                 }
