@@ -27,7 +27,14 @@ pub struct Stat {
     /// Page faults served from memory and those that read from storage.
     pub minflt: u64,
     pub majflt: u64,
+    /// A kernel thread (`PF_KTHREAD`), which never execs.
+    pub kernel: bool,
+    /// Where its argv sits; an exec maps a new stack and moves it. 0 without ptrace access.
+    pub arg_start: u64,
 }
+
+/// `PF_KTHREAD` in stat's flags field.
+const PF_KTHREAD: u64 = 0x0020_0000;
 
 /// `/proc/<pid>/stat`. The name sits in parentheses and may hold spaces and parentheses
 /// itself, so the fields count from its last `)`.
@@ -54,6 +61,8 @@ pub fn parse_stat(s: &str) -> Option<Stat> {
         nice: signed(16)?,
         minflt: num(7)?,
         majflt: num(9)?,
+        kernel: num(6).is_some_and(|f| f & PF_KTHREAD != 0),
+        arg_start: num(45).unwrap_or(0),
     })
 }
 

@@ -139,16 +139,25 @@ pub type Key = (i32, u64);
 
 /// The samples after a process's first that read its command line again, until it changes once:
 /// a child caught before its exec, or a zygote's child before it retitles itself, reads as its
-/// parent at first, and exec and retitling keep the pid and start time.
+/// parent at first, and exec and retitling keep the pid and start time. An exec seen later (a
+/// changed comm or argv address) starts the rereads over.
 const REREADS: u8 = 2;
+
+/// A process's command line as last read, the comm and argv address it was read under, and how
+/// many more samples read it again ([`REREADS`]).
+struct Seen {
+    cmdline: procfs::Cmdline,
+    comm: String,
+    arg_start: u64,
+    rereads: u8,
+}
 
 pub struct Sampler {
     root: PathBuf,
     slice: Option<PathBuf>,
     cpu: Option<(CpuTimes, Vec<CpuTimes>)>,
     ticks: HashMap<Key, u64>,
-    /// Each process's command line and how many more samples read it again ([`REREADS`]).
-    cmdlines: HashMap<Key, (procfs::Cmdline, u8)>,
+    cmdlines: HashMap<Key, Seen>,
     /// The user names seen so far, by uid; a uid missing here is looked up through `lookup`.
     users: HashMap<u32, String>,
     lookup: fn(u32) -> Option<String>,
@@ -288,17 +297,41 @@ impl Sampler {
             let root = &self.root;
             let read = || procfs::read_cmdline(root, pid, &p.stat.comm);
             let cmdline = match self.cmdlines.get_mut(&key) {
-                Some((c, left)) if *left > 0 => {
-                    let now = read();
-                    *left = if now == *c { *left - 1 } else { 0 };
-                    *c = now;
-                    c.clone()
+                Some(seen)
+                    if !p.stat.kernel
+                        && (seen.comm != p.stat.comm || seen.arg_start != p.stat.arg_start) =>
+                {
+                    *seen = Seen {
+                        cmdline: read(),
+                        comm: p.stat.comm.clone(),
+                        arg_start: p.stat.arg_start,
+                        rereads: REREADS,
+                    };
+                    seen.cmdline.clone()
                 }
-                Some((c, _)) => c.clone(),
+                Some(seen) if seen.rereads > 0 => {
+                    let now = read();
+                    seen.rereads = if now == seen.cmdline {
+                        seen.rereads - 1
+                    } else {
+                        0
+                    };
+                    seen.cmdline = now;
+                    seen.cmdline.clone()
+                }
+                Some(seen) => seen.cmdline.clone(),
                 None => {
-                    let c = read();
-                    self.cmdlines.insert(key, (c.clone(), REREADS));
-                    c
+                    let cmdline = read();
+                    self.cmdlines.insert(
+                        key,
+                        Seen {
+                            cmdline: cmdline.clone(),
+                            comm: p.stat.comm.clone(),
+                            arg_start: p.stat.arg_start,
+                            rereads: REREADS,
+                        },
+                    );
+                    cmdline
                 }
             };
             let read = (self.disk).then(|| procfs::read_io(root, pid)).flatten();
@@ -568,6 +601,77 @@ mod tests {
             Some(Role::Renderer),
             "a command line that changed once is kept"
         );
+    }
+
+    #[test]
+    fn a_process_that_execs_after_its_rereads_reads_its_new_name_and_command_line() {
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path();
+        let cpu = "cpu 100 0 0 900 0 0 0 0\ncpu0 100 0 0 900 0 0 0 0\n";
+        let helper = "/usr/lib/reprise/reprise-taskmgr-helper";
+        write(r, cpu, &[(30, stat(30, "pkexec", 1, 5))]);
+        let cmdline = r.join("30").join("cmdline");
+        std::fs::write(&cmdline, format!("pkexec\0{helper}\0")).unwrap();
+        let mut s = Sampler::new(r, None, HashMap::new());
+        for _ in 0..=REREADS {
+            s.sample();
+        }
+        write(r, cpu, &[(30, stat(30, "reprise-taskmgr", 1, 5))]);
+        std::fs::write(&cmdline, format!("{helper}\0--serve\0")).unwrap();
+        let snap = s.sample();
+        let p = snap.procs.iter().find(|p| p.pid == 30).unwrap();
+        assert_eq!(p.name, "reprise-taskmgr-helper");
+        assert_eq!(p.cmdline, format!("{helper} --serve"));
+    }
+
+    /// A whole stat line with stat's `flags` and `arg_start`.
+    fn stat_exec(pid: i32, comm: &str, flags: u64, arg_start: u64) -> String {
+        let zeros = vec!["0"; 23].join(" ");
+        format!(
+            "{pid} ({comm}) S 2 0 0 0 -1 {flags} 0 0 0 0 1 0 0 0 20 0 1 0 5 0 0 {zeros} {arg_start}"
+        )
+    }
+
+    #[test]
+    fn an_exec_that_keeps_the_comm_is_seen_by_its_moved_argv() {
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path();
+        let cpu = "cpu 100 0 0 900 0 0 0 0\ncpu0 100 0 0 900 0 0 0 0\n";
+        let cmdline = r.join("30").join("cmdline");
+        let run = |arg_start: u64, script: &str| {
+            write(r, cpu, &[(30, stat_exec(30, "python3", 0, arg_start))]);
+            std::fs::write(&cmdline, format!("python3\0{script}\0")).unwrap();
+        };
+        run(0x7ffd_0000, "a.py");
+        let mut s = Sampler::new(r, None, HashMap::new());
+        for _ in 0..=REREADS {
+            s.sample();
+        }
+        run(0x7ffe_0000, "b.py");
+        let snap = s.sample();
+        let p = snap.procs.iter().find(|p| p.pid == 30).unwrap();
+        assert_eq!(p.cmdline, "python3 b.py");
+    }
+
+    #[test]
+    fn a_kernel_thread_whose_comm_changes_is_not_read_again() {
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path();
+        let cpu = "cpu 100 0 0 900 0 0 0 0\ncpu0 100 0 0 900 0 0 0 0\n";
+        let kworker = |queue: &str| {
+            let comm = format!("kworker/u16:3-{queue}");
+            write(r, cpu, &[(40, stat_exec(40, &comm, 0x0020_0040, 0))]);
+        };
+        kworker("events_unbound");
+        let mut s = Sampler::new(r, None, HashMap::new());
+        for _ in 0..=REREADS {
+            s.sample();
+        }
+        kworker("kcryptd");
+        std::fs::write(r.join("40").join("cmdline"), "reread").unwrap();
+        let snap = s.sample();
+        let p = snap.procs.iter().find(|p| p.pid == 40).unwrap();
+        assert_eq!(p.cmdline, "prog40 -x", "the command line read first");
     }
 
     #[test]
