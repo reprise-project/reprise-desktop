@@ -264,6 +264,7 @@ impl Explorer {
         let connected = self.poll_connection(ctx);
         let acted = self.take_acting(ctx);
         self.land_sheet_defaults(ctx);
+        let typed = self.land_sheet_type(ctx);
         let sent = self.take_send_reads(ctx);
         let opened = self.take_opened(ctx);
         self.starting.retain(|j| j.take().is_none());
@@ -355,6 +356,7 @@ impl Explorer {
             self.take_checksums(),
             self.take_reads(ctx),
             self.take_favorites_failed(ctx),
+            typed.then(Reply::redraw_all),
         ]
         .into_iter()
         .flatten()

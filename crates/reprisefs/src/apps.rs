@@ -1295,10 +1295,33 @@ impl MimeDb {
         if let Some(d) = memo().get(mime) {
             return d.clone();
         }
-        // Read unlocked: two threads missing the same type both read it.
-        let d = crate::props::mime_description(mime);
+        // Read unlocked: two threads missing the same type both read it. A failed read (a mount
+        // that dropped) is not memoised.
+        let d = crate::props::mime_description(mime).ok()?;
         memo().insert(mime.to_string(), d.clone());
         d
+    }
+
+    /// The memoised description of `mime`; None while no read has settled it.
+    pub fn memoised(&self, mime: &str) -> Option<Option<String>> {
+        lock(&self.descriptions).get(mime).cloned()
+    }
+
+    /// [`MimeDb::description`] from the memo or the system's folders only; None while only home's
+    /// folders could describe `mime`.
+    pub fn description_outside_home(&self, mime: &str) -> Option<Option<String>> {
+        if let Some(d) = self.memoised(mime) {
+            return Some(d);
+        }
+        let (outside, under) = mime_dirs_split();
+        let settled = match crate::props::mime_description_in(mime, &outside) {
+            Ok(Some(d)) => Some(d),
+            _ if !under.is_empty() => return None,
+            Ok(None) => None,
+            Err(_) => return Some(None),
+        };
+        lock(&self.descriptions).insert(mime.to_string(), settled.clone());
+        Some(settled)
     }
 
     /// Each type's extension, as a file list names it (`.txt`): its
