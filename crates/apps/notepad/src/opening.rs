@@ -5,6 +5,7 @@
 
 use crate::document::{Encoding, Format, MAX_OPEN_BYTES, Stamp, read_text_as};
 use crate::paged::{PAGE_BYTES, Page, Paged};
+use crate::pending::Discard;
 use crate::{Ask, Notepad, WinId, ok_box};
 use reprisekit::controls::copyprogress::SHOW_AFTER;
 use reprisekit::tr;
@@ -45,8 +46,8 @@ pub(crate) struct Opening {
     path: PathBuf,
     /// The window the open's boxes cover.
     over: WinId,
-    /// The document shown was discarded for it ([`Notepad::land`]).
-    discarding: bool,
+    /// The No that discarded the document shown for it ([`Notepad::land`]).
+    discarding: Option<Discard>,
     ended: Receiver<Landed>,
 }
 
@@ -91,7 +92,7 @@ impl Notepad {
         missing: Missing,
         wait: Duration,
     ) {
-        let discarding = std::mem::take(&mut self.discarding);
+        let discarding = self.discarding.take();
         let (tx, ended) = std::sync::mpsc::channel();
         let (at, wake) = (path.clone(), self.home_wake.clone());
         #[cfg(test)]
@@ -155,7 +156,17 @@ impl Notepad {
     /// The open's box closed: Cancel, Escape or its close box. Its job's read is never shown,
     /// and a document discarded for it stays as it was.
     pub(crate) fn opening_cancelled(&mut self) {
-        self.opening = None;
+        if let Some(o) = self.opening.take() {
+            self.keep_discarding(o.discarding);
+        }
+    }
+
+    /// An open after `no` ended without a file shown: the Open dialog, while up, keeps the No
+    /// for its next pick.
+    pub(crate) fn keep_discarding(&mut self, no: Option<Discard>) {
+        if no.is_some() && self.open.is_some() {
+            self.discarding = no;
+        }
     }
 
     /// Whether an open is out: its box holds the windows' input back.
@@ -164,18 +175,28 @@ impl Notepad {
     }
 
     /// Shows what the open of `path` read, or says why it could not; with `discarding` the
-    /// document shown before goes either way, its recovery file with it.
-    pub(crate) fn land(&mut self, path: PathBuf, (read, stamp): Landed, discarding: bool) {
-        if discarding {
-            self.edit.mark_saved();
-            self.forget_rescued();
-        }
-        match read {
-            Ok(Read::Whole(text, format)) => self.show_document(&text, format, Some(path), stamp),
-            Ok(Read::Paged(p, first)) => {
-                self.show_paged_from(*p, first, Some(&path), stamp);
+    /// document shown before goes once the file shows, its recovery file with it unless that is
+    /// the file shown.
+    pub(crate) fn land(
+        &mut self,
+        path: PathBuf,
+        (read, stamp): Landed,
+        discarding: Option<Discard>,
+    ) {
+        let shown = match read {
+            Ok(Read::Whole(text, format)) => {
+                self.show_document(&text, format, Some(path.clone()), stamp);
+                true
             }
-            Err(e) => self.open_failed(&path, &e),
+            Ok(Read::Paged(p, first)) => self.show_paged_from(*p, first, Some(&path), stamp),
+            Err(e) => return self.open_failed(&path, &e, discarding),
+        };
+        if !shown {
+            self.keep_discarding(discarding);
+        } else if discarding.is_some() && self.rescued_is(&path) {
+            self.rescued = None;
+        } else if discarding.is_some() {
+            self.forget_rescued();
         }
     }
 }

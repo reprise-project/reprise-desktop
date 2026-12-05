@@ -723,7 +723,7 @@ fn a_file_that_reads_past_the_limit_but_says_it_is_small_gets_the_too_large_box(
     np.land(
         path.clone(),
         (crate::opening::page(&path, None), None),
-        false,
+        None,
     );
     assert!(np.paged.is_none());
     let text = np.asks.up().map(|(b, _)| b.fields.text.clone());

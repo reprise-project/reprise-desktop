@@ -9,8 +9,9 @@ pub(crate) enum Ask {
     SaveChanges,
     /// The file changed on disk since it was opened or saved; Yes writes over it.
     Changed,
-    /// The file did not decode; Yes shows this lossy copy, of the recovery file when one is named.
-    Lossy(String, Option<PathBuf>),
+    /// The file did not decode; Yes shows this lossy copy, of the recovery file when one is named,
+    /// and asks nothing more while the No answered before the open stands.
+    Lossy(String, Option<PathBuf>, Option<crate::pending::Discard>),
     /// A recovery file and the name its prompt gave it; Yes opens its text.
     Recovered(PathBuf, String),
     /// The encoding picked cannot hold the text; Yes saves in UTF-8 to Save As's pick, or with
@@ -275,10 +276,18 @@ impl Notepad {
         match ask {
             Ask::SaveChanges => self.savechanges_answered(button),
             Ask::Changed => self.changed_answered(button),
-            Ask::Lossy(text, recovered) if button == Some(0) => {
-                self.confirm_then(PendingAction::Lossy(text, recovered))
+            Ask::Lossy(text, recovered, no) if button == Some(0) => {
+                let lossy = PendingAction::Lossy(text, recovered);
+                if no.is_some_and(|no| no.covers(self.edit.lines())) {
+                    self.forget_rescued();
+                    return self.run_pending(lossy);
+                }
+                self.confirm_then(lossy)
             }
-            Ask::Lossy(..) => Reply::redraw_all(),
+            Ask::Lossy(.., no) => {
+                self.keep_discarding(no);
+                Reply::redraw_all()
+            }
             Ask::Recovered(file, name) => self.recovered_answered(file, name, button),
             Ask::Unheld(save_as) => self.unheld_answered(save_as, button),
             Ask::Overwrite(path) if button == Some(0) => self.saveas_write(path),

@@ -1671,6 +1671,180 @@ fn a_paste_landing_under_the_open_dialog_asks_to_save_before_the_pick_replaces_i
     assert_eq!(np.path.as_deref(), Some(picked.as_path()));
 }
 
+/// A Notepad showing "old", recovered into `dir/recovery` and not saved.
+fn recovered_old(dir: &Path) -> (Notepad, PathBuf) {
+    let kept =
+        write_recovery(&dir.join("recovery"), 1, "a", &["old"], Format::default()).expect("write");
+    let mut np = Notepad::new(None);
+    np.rescue_dir = Some(dir.join("recovery"));
+    np.edit = MultiEdit::new("old");
+    np.edit.mark_unsaved();
+    np.rescued = Some(kept.clone());
+    (np, kept)
+}
+
+/// [`recovered_old`] with Open asked for and No answered: the Open dialog is up on `dir`.
+fn no_then_open(dir: &Path) -> (Notepad, PathBuf) {
+    let (mut np, kept) = recovered_old(dir);
+    np.confirm_then(PendingAction::Open);
+    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges))));
+    np.answer_box(Some(1));
+    assert!(np.open.is_some(), "No opens the Open dialog");
+    np.host.folder = Some(np.host.folders.id(dir));
+    (np, kept)
+}
+
+/// The text No gave up for Open is still unsaved, with its recovery file.
+fn kept_unsaved(np: &Notepad, kept: &Path) {
+    assert_eq!(np.edit.text(), "old");
+    assert!(np.dirty(), "the text stays unsaved");
+    assert_eq!(np.rescued.as_deref(), Some(kept));
+    assert!(kept.exists(), "its recovery file stays");
+}
+
+#[test]
+fn cancel_in_open_after_no_keeps_the_text_unsaved_and_a_close_asks_again() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (mut np, kept) = no_then_open(tmp.path());
+    np.open_outcome(FileEvent::Cancel, &mut test_icons());
+    assert!(np.open.is_none());
+    kept_unsaved(&np, &kept);
+    let reply = np.event(MAIN, Event::CloseRequest, &mut test_ctx());
+    assert!(!reply.quit, "the close asks first");
+    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges))));
+}
+
+#[test]
+fn a_pick_in_open_after_no_opens_without_asking_unless_a_paste_came_after() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    std::fs::write(tmp.path().join("picked.txt"), "picked").expect("write");
+    let (mut np, kept) = no_then_open(tmp.path());
+    np.open_accept("picked.txt", &mut test_icons());
+    assert!(np.asks.is_empty(), "nothing asks again");
+    assert_eq!(np.edit.text(), "picked");
+    assert!(!np.dirty());
+    assert!(!kept.exists(), "the discarded text's recovery file goes");
+
+    let (mut np, _) = no_then_open(tmp.path());
+    np.event(MAIN, Event::Pasted("pasted".into()), &mut test_ctx());
+    np.open_accept("picked.txt", &mut test_icons());
+    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges))));
+    assert!(np.edit.text().contains("pasted"));
+}
+
+/// A pick that fails leaves Open up with the No still standing for the next pick.
+#[test]
+fn a_pick_after_no_that_fails_keeps_the_text_and_the_next_pick_asks_nothing() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    std::fs::write(tmp.path().join("bad.txt"), b"\xEF\xBB\xBFcaf\xe9").expect("write");
+    std::fs::write(tmp.path().join("picked.txt"), "picked").expect("write");
+    let (mut np, kept) = no_then_open(tmp.path());
+    np.open_accept("bad.txt", &mut test_icons());
+    assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(..)))));
+    kept_unsaved(&np, &kept);
+    np.answer_box(Some(1));
+    assert!(np.open.is_some(), "Open stays up for another pick");
+    kept_unsaved(&np, &kept);
+
+    np.open_accept("picked.txt", &mut test_icons());
+    assert!(np.asks.is_empty(), "nothing asks again");
+    assert_eq!(np.edit.text(), "picked");
+    assert!(!kept.exists());
+
+    let (mut np, kept) = no_then_open(tmp.path());
+    np.open_accept("bad.txt", &mut test_icons());
+    np.answer_box(Some(0));
+    assert!(np.asks.is_empty(), "Yes to the copy asks nothing again");
+    assert_eq!(np.edit.text(), "caf\u{fffd}");
+    assert!(!kept.exists());
+}
+
+#[test]
+fn a_dropped_file_that_fails_after_no_keeps_the_text_and_yes_to_its_copy_asks_nothing() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (mut np, kept) = recovered_old(tmp.path());
+    np.confirm_then(PendingAction::OpenFile(tmp.path().to_path_buf()));
+    np.answer_box(Some(1));
+    assert!(
+        matches!(np.asks.up(), Some((_, Ask::Error))),
+        "the open failed"
+    );
+    kept_unsaved(&np, &kept);
+
+    let bad = tmp.path().join("bad.txt");
+    std::fs::write(&bad, b"\xEF\xBB\xBFcaf\xe9").expect("write");
+    np.answer_box(Some(0));
+    np.confirm_then(PendingAction::OpenFile(bad));
+    np.answer_box(Some(1));
+    assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(..)))));
+    kept_unsaved(&np, &kept);
+    np.answer_box(Some(0));
+    assert!(np.asks.is_empty(), "Yes to the copy asks nothing again");
+    assert_eq!(np.edit.text(), "caf\u{fffd}");
+    assert!(!kept.exists());
+}
+
+/// The recovery file stays out of the way of an open after No until a file shows, so it can be
+/// the file picked.
+#[test]
+fn picking_the_recovery_file_after_no_keeps_it_on_disk() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (mut np, kept) = no_then_open(tmp.path());
+    np.host.folder = Some(np.host.folders.id(kept.parent().expect("dir")));
+    let name = kept
+        .file_name()
+        .expect("name")
+        .to_string_lossy()
+        .into_owned();
+    np.open_accept(&name, &mut test_icons());
+    assert_eq!(np.path.as_deref(), Some(kept.as_path()));
+    assert_eq!(np.edit.text(), "old");
+    assert_eq!(np.rescued, None);
+    assert!(kept.exists(), "the file shown stays");
+}
+
+#[test]
+fn cancel_on_the_opening_box_after_no_keeps_the_text_and_the_next_pick_asks_nothing() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    std::fs::write(tmp.path().join("picked.txt"), "picked").expect("write");
+    let (mut np, kept) = no_then_open(tmp.path());
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    np.open_gate = Some(gate);
+    np.open_accept("picked.txt", &mut test_icons());
+    assert!(matches!(np.asks.up(), Some((_, Ask::Opening))));
+    np.answer_box(Some(0));
+    drop(go);
+    assert!(np.open.is_some(), "Open stays up for another pick");
+    kept_unsaved(&np, &kept);
+
+    np.open_accept("picked.txt", &mut test_icons());
+    assert!(np.asks.is_empty(), "nothing asks again");
+    assert_eq!(np.edit.text(), "picked");
+    assert!(!kept.exists());
+}
+
+#[test]
+fn a_large_file_whose_first_page_fails_after_no_keeps_the_text() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let big = tmp.path().join("big.log");
+    let f = std::fs::File::create(&big).expect("create");
+    f.set_len(crate::document::MAX_OPEN_BYTES + 1)
+        .expect("grow");
+    let (mut np, kept) = no_then_open(tmp.path());
+    let no = np.discarding.take();
+    assert!(no.is_some(), "No stands while Open is up");
+    let p = crate::paged::Paged::open(&big, None, crate::paged::PAGE_BYTES).expect("paged");
+    let first = Err(std::io::Error::other("the disk went away"));
+    let read = crate::opening::Read::Paged(Box::new(p), first);
+    np.land(big, (Ok(read), None), no);
+    assert!(np.paged.is_none());
+    kept_unsaved(&np, &kept);
+    assert!(
+        np.discarding.is_some(),
+        "Open keeps the No for its next pick"
+    );
+}
+
 #[test]
 fn a_paste_landing_under_the_untitled_copy_question_asks_to_save_before_yes_replaces_it() {
     let tmp = tempfile::tempdir().expect("tempdir");

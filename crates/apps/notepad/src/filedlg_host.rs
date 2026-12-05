@@ -123,19 +123,25 @@ impl Notepad {
         self.open_driven(driven)
     }
 
-    /// A picked file is read into the buffer, after the save prompt when the text changed while
-    /// Open was up (a paste answered late). Cancel leaves `pending` alone: any action has run by
-    /// the time Open is up.
+    /// A picked file is read into the buffer, after the save prompt when the text is unsaved and
+    /// no No stands for it (a paste that lands after the No ends it). Cancel leaves `pending`
+    /// alone (any action has run by the time Open is up) and keeps the text No would have
+    /// discarded.
     pub(crate) fn open_driven(&mut self, driven: Driven) -> Reply {
         let path = match driven {
             Driven::Reply(r) => return *r,
             Driven::Picked(path) => path,
             Driven::Cancelled => {
                 self.open = None;
+                self.discarding = None;
                 return Reply::redraw_all();
             }
         };
         let read_as = self.read_as();
+        let no = self.discarding.as_ref();
+        if no.is_some_and(|no| no.covers(self.edit.lines())) {
+            return self.open_picked(path, read_as);
+        }
         self.confirm_then(PendingAction::Pick(path, read_as))
     }
 
