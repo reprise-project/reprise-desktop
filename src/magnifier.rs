@@ -1113,4 +1113,44 @@ mod tests {
             "2x at scale 1.5: a 960x540 view from 400,200"
         );
     }
+
+    #[test]
+    fn an_input_method_bound_under_a_zoom_following_the_caret_keeps_the_text_input_after_it() {
+        use smithay::wayland::text_input::TextInputSeat;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let ti = c.text_input();
+        h.map_toplevel(&mut c, "test.app", 300, 200);
+        h.pointer_to(500.0, 400.0);
+        assert!(h.state.config.accessibility.magnifier_follow.focus());
+        h.state.zoom(ZoomStep::In);
+        h.roundtrip(&mut c);
+        assert!(h.state.seat.text_input().compositor_input_method());
+        assert!(c.side.text_input_entered[ti], "entered for the caret");
+
+        let mut m = h.connect();
+        m.input_method();
+        h.roundtrip(&mut m);
+        h.state.zoom(ZoomStep::Reset);
+        h.roundtrip(&mut c);
+        assert!(!h.state.seat.text_input().compositor_input_method());
+        assert!(
+            c.side.text_input_entered[ti],
+            "entered for the input method"
+        );
+
+        h.roundtrip(&mut m);
+        m.side.ims[0].events.clear();
+        let text_input = &c.side.text_inputs[ti];
+        text_input.enable();
+        text_input.commit();
+        h.roundtrip(&mut c);
+        h.roundtrip(&mut m);
+        assert!(
+            (m.side.ims[0].events).contains(&crate::harness::ImHeard::Activate),
+            "the input method is active on it: {:?}",
+            m.side.ims[0].events
+        );
+    }
 }
