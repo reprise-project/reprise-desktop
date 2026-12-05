@@ -67,6 +67,7 @@ pub(crate) fn proc(pid: i32, name: &str, uid: u32, cpu: f64, mem_kb: u64) -> Pro
         ppid: 1,
         swap_kb: None,
         gpu_mem: None,
+        net: None,
     }
 }
 
@@ -122,6 +123,7 @@ pub(crate) fn snapshot() -> Snapshot {
         sandboxed: HashSet::new(),
         devices: Default::default(),
         details: Default::default(),
+        net: None,
     }
 }
 
@@ -216,6 +218,7 @@ fn row_point(t: &TaskMgr, ctx: &Ctx, i: usize) -> (i32, i32) {
     let hit = |x: i32, y: i32| match t.page() {
         Page::Applications => t.apps.view.hit(&t.apps.layout(r, ctx), x, y),
         Page::Services => t.svc.list.view.hit(&t.svc.list.layout(r, ctx), x, y),
+        Page::Networking => t.net.list.view.hit(&t.net.list.layout(r, ctx), x, y),
         _ => t.procs.view.hit(&t.procs.layout(r, ctx), x, y),
     };
     let l = t.procs.layout(r, ctx);
@@ -610,6 +613,8 @@ fn delete_and_the_menu_key_leave_the_page_alone_while_the_tab_strip_has_the_keyb
     t.event(MAIN, key(keysym::UP), &mut ctx);
     assert_eq!(t.page(), Page::Services, "Up turns back a page");
     t.event(MAIN, key(keysym::UP), &mut ctx);
+    assert_eq!(t.page(), Page::Networking);
+    t.event(MAIN, key(keysym::UP), &mut ctx);
     assert_eq!(t.page(), Page::Performance);
     t.event(MAIN, key(keysym::MENU), &mut ctx);
     assert!(t.popup.is_none(), "nor the graph's");
@@ -658,13 +663,16 @@ pub(crate) enum Sent {
 
 pub(crate) fn sent(rx: &std::sync::mpsc::Receiver<worker::Cmd>) -> Vec<Sent> {
     rx.try_iter()
-        .map(|c| match c {
-            worker::Cmd::Every(d) => Sent::Every(d),
-            worker::Cmd::Now => Sent::Now,
-            worker::Cmd::Disk(on) => Sent::Disk(on),
-            worker::Cmd::Gpu(on) => Sent::Gpu(on),
-            worker::Cmd::Programs(on) => Sent::Programs(on),
-            worker::Cmd::Watch(keys) => Sent::Watch(keys),
+        .filter_map(|c| {
+            Some(match c {
+                worker::Cmd::Every(d) => Sent::Every(d),
+                worker::Cmd::Now => Sent::Now,
+                worker::Cmd::Disk(on) => Sent::Disk(on),
+                worker::Cmd::Gpu(on) => Sent::Gpu(on),
+                worker::Cmd::Programs(on) => Sent::Programs(on),
+                worker::Cmd::Watch(keys) => Sent::Watch(keys),
+                worker::Cmd::Net(_) => return None,
+            })
         })
         .collect()
 }
@@ -751,7 +759,7 @@ fn set_proc_columns(t: &mut TaskMgr, ctx: &mut Ctx, cols: Vec<ProcColumn>) {
 }
 
 /// Ticks `keys` in Select Columns and presses OK.
-fn pick_columns(t: &mut TaskMgr, ctx: &mut Ctx, keys: &[&str]) {
+pub(crate) fn pick_columns(t: &mut TaskMgr, ctx: &mut Ctx, keys: &[&str]) {
     t.act(t.menu_act(2, &[4]).expect("Select Columns..."));
     let p = t.pick.as_mut().expect("Select Columns opens");
     for k in keys {
@@ -2495,6 +2503,10 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
                 crate::userpage::tests::list_users(&mut t, &mut ctx, true);
                 click_row(&mut t, &mut ctx, 0);
             }
+            if page == Page::Networking {
+                t.take(crate::netpage::tests::with_net(snapshot()), &mut ctx);
+                click_row(&mut t, &mut ctx, 0);
+            }
             t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
             for d in [1, 2] {
                 t.follow_scale(MAIN, d, &mut ctx);
@@ -2503,6 +2515,17 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
                 ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
                 got.push((format!("{i:?} {page:?} @{d}"), fnv(&c)));
             }
+        }
+        open(&mut t, &mut ctx, Page::Networking);
+        t.event(MAIN, alt('l'), &mut ctx);
+        t.event(MAIN, alt('g'), &mut ctx);
+        t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
+        for d in [1, 2] {
+            t.follow_scale(MAIN, d, &mut ctx);
+            let (w, h) = ctx.size;
+            let mut c = Canvas::with_scale(w as u32, h as u32, d);
+            ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
+            got.push((format!("{i:?} Networking grouped @{d}"), fnv(&c)));
         }
         open(&mut t, &mut ctx, Page::Services);
         let mut rows = service_rows();
@@ -2622,6 +2645,9 @@ fn render_pages() {
             open(&mut t, &mut ctx, page);
             if page == Page::Services {
                 list_services(&mut t, &mut ctx, service_rows(), true);
+            }
+            if page == Page::Networking {
+                t.take(crate::netpage::tests::with_net(snapshot()), &mut ctx);
             }
             if page == Page::Users {
                 t.users.own = Some("2".into());
@@ -3529,7 +3555,7 @@ pub(crate) fn typed(ch: char) -> Event {
     })
 }
 
-fn alt(ch: char) -> Event {
+pub(crate) fn alt(ch: char) -> Event {
     Event::Key(KeyInput {
         sym: ch as u32,
         utf8: Some(ch.to_string()),

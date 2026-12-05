@@ -86,7 +86,7 @@ fn table(page: Page) -> Vec<PickCol> {
         Page::Applications => TreeCol::ALL.into_iter().map(PickCol::App).collect(),
         Page::Processes => SPECS.iter().map(|s| PickCol::Proc(s.col)).collect(),
         Page::Services => SvcCol::ALL.into_iter().map(PickCol::Svc).collect(),
-        Page::Performance | Page::Users => Vec::new(),
+        Page::Performance | Page::Users | Page::Networking => Vec::new(),
     }
 }
 

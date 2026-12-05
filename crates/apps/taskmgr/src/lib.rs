@@ -1,6 +1,7 @@
 //! Task Manager: the running programs by app scope, every process with its CPU and memory, the
-//! CPU and memory history, sampled by [`worker`] while the window shows, the systemd
-//! services ([`services`]) and the users' sessions ([`users`]).
+//! CPU and memory history, sampled by [`worker`] while the window shows, the TCP and UDP
+//! sockets ([`sockets`]), the systemd services ([`services`]) and the users' sessions
+//! ([`users`]).
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -11,6 +12,7 @@ mod apptree;
 mod columns;
 mod details;
 mod devices;
+mod netpage;
 mod pages;
 mod percents;
 mod perf;
@@ -21,6 +23,7 @@ mod scopes;
 mod selectcols;
 mod servicelog;
 mod services;
+mod sockets;
 mod state;
 mod svcpage;
 mod userpage;
@@ -91,6 +94,10 @@ macro_rules! on_list {
             }),
             Page::Users => Some({
                 let $l = &mut $t.users.list;
+                $body
+            }),
+            Page::Networking => Some({
+                let $l = &mut $t.net.list;
                 $body
             }),
             Page::Performance => None,
@@ -165,15 +172,17 @@ pub enum Page {
     Applications,
     Processes,
     Performance,
+    Networking,
     Services,
     Users,
 }
 
 impl Page {
-    const ALL: [Page; 5] = [
+    const ALL: [Page; 6] = [
         Page::Applications,
         Page::Processes,
         Page::Performance,
+        Page::Networking,
         Page::Services,
         Page::Users,
     ];
@@ -482,6 +491,7 @@ pub struct TaskMgr {
     state: Option<(PathBuf, State)>,
     svc: svcpage::Svc,
     users: userpage::UsersPage,
+    net: netpage::NetPage,
     errors: NoticeBox,
     /// The details sheets open, and how many windows have been numbered for them.
     details: Vec<details::Sheet>,
@@ -501,6 +511,7 @@ impl TaskMgr {
                     &tr!("tab-applications"),
                     &tr!("tab-processes"),
                     &tr!("tab-performance"),
+                    &tr!("tab-networking"),
                     &tr!("tab-services"),
                     &tr!("tab-users"),
                 ],
@@ -565,6 +576,7 @@ impl TaskMgr {
             state: None,
             svc: svcpage::Svc::new(),
             users: userpage::UsersPage::new(uid),
+            net: netpage::NetPage::new(),
             errors: NoticeBox::default(),
             details: Vec::new(),
             windows_opened: 0,
@@ -722,7 +734,11 @@ impl TaskMgr {
 
     /// Go To Process: the Processes page, with the selected row's process selected and shown.
     fn go_to_process(&mut self, ctx: &Ctx) -> Reply {
-        let Some(pid) = self.selected_app().and_then(|r| self.process_of(r)) else {
+        let pid = match self.page() {
+            Page::Networking => self.conn_process().map(|p| p.pid),
+            _ => self.selected_app().and_then(|r| self.process_of(r)),
+        };
+        let Some(pid) = pid else {
             return Reply::none();
         };
         self.tabs.open = Page::ALL
@@ -997,14 +1013,15 @@ impl TaskMgr {
             | self.procs.let_go()
             | self.svc.list.let_go()
             | self.users.list.let_go()
+            | self.net.list.let_go()
             | self.perf.sensors.let_go();
         let tiles = self.perf.list.release();
         self.note_widths();
         (lit && styled) || tiles
     }
 
-    /// Fits each list's filling column (Name, Image Name, the Services list's last) to what the
-    /// others leave of `ctx`'s list area.
+    /// Fits each list's filling column (Name, Image Name, Process, the Services list's last) to
+    /// what the others leave of `ctx`'s list area.
     fn fit_lists(&mut self, ctx: &Ctx) {
         let lay = pages::layout(self, ctx);
         let r = lay.list_area;
@@ -1015,6 +1032,9 @@ impl TaskMgr {
         }
         self.svc.list.fit_last(lay.svc_list, ctx);
         self.users.list.fit_last(r, ctx);
+        self.net.list.view.fill_beside_bar(0, r, &cm);
+        let process = &mut self.net.list.view.columns[0];
+        process.width = process.width.max(netpage::Col::Process.width());
         // A Processes column keeps the width a drag gave it, else its own width but at least its
         // title (with the arrow while sorted). Image Name then fills beside the bar, the list
         // nearly always scrolls; past the floors the list scrolls sideways.
@@ -1042,6 +1062,7 @@ impl TaskMgr {
         self.procs.follow(r, ctx);
         self.svc.list.follow(lay.svc_list, ctx);
         self.users.list.follow(r, ctx);
+        self.net.list.follow(r, ctx);
         self.refit = false;
     }
 
@@ -1087,6 +1108,9 @@ impl TaskMgr {
         self.want_readings();
         self.services_shown();
         self.users_shown();
+        if self.page() == Page::Networking {
+            self.refresh_net();
+        }
     }
 
     /// Reads what the open page shows: the Applications columns, or the Processes columns
@@ -1099,6 +1123,8 @@ impl TaskMgr {
         let sheets = self.details.iter().any(|s| !s.ended);
         self.send(worker::Cmd::Gpu(apps || drm || sheets));
         self.send(worker::Cmd::Programs(apps));
+        let net = self.columns.iter().any(|c| c.reads_net());
+        self.send(worker::Cmd::Net(net || self.page() == Page::Networking));
     }
 
     fn send(&self, cmd: worker::Cmd) {
@@ -1159,6 +1185,9 @@ impl TaskMgr {
         self.feed_details(Instant::now());
         self.refresh_apps(ctx);
         self.refresh_procs();
+        if self.page() == Page::Networking {
+            self.refresh_net();
+        }
         self.check_ending();
     }
 
@@ -1834,6 +1863,15 @@ impl TaskMgr {
             form::Event::Pressed(pages::DISCONNECT) => {
                 self.session_verb(users::Verb::Disconnect, ctx)
             }
+            form::Event::Changed(pages::HIDE_LISTENING | pages::HIDE_LOOPBACK | pages::GROUP) => {
+                let on = |id| self.form.checked(id).unwrap_or(false);
+                self.set_net_options(netpage::Options {
+                    hide_listening: on(pages::HIDE_LISTENING),
+                    hide_loopback: on(pages::HIDE_LOOPBACK),
+                    group: on(pages::GROUP),
+                });
+                Reply::redraw()
+            }
             form::Event::Changed(pages::SYSTEM) => {
                 let on = self.form.checked(pages::SYSTEM).unwrap_or(false);
                 self.set_system_services(on);
@@ -1907,6 +1945,9 @@ impl TaskMgr {
                 }
                 Press::Row(_) if page == Page::Services && button == BTN_RIGHT => {
                     self.open_service_menu(x, y, ctx, false)
+                }
+                Press::Row(_) if page == Page::Networking && button == BTN_RIGHT => {
+                    self.open_net_menu(x, y, ctx, false)
                 }
                 Press::Activate(_) if page == Page::Services => self.open_log(ctx),
                 Press::None => Reply::none(),
@@ -2085,6 +2126,7 @@ impl TaskMgr {
                 Page::Applications => self.open_app_menu(l.body.x + 20, y, ctx, true),
                 Page::Services => self.open_service_menu(l.body.x + 20, y, ctx, true),
                 Page::Users => Reply::none(),
+                Page::Networking => self.open_net_menu(l.body.x + 20, y, ctx, true),
                 _ => self.open_proc_menu(l.body.x + 20, y, ctx, true),
             };
         }
@@ -2266,6 +2308,7 @@ impl TaskMgr {
                     self.perf.sensors.release(ctx),
                     self.svc.list.release(ctx),
                     self.users.list.release(ctx),
+                    self.net.list.release(ctx),
                 ];
                 if let Some(c) = apps.column {
                     self.sort_apps(c, ctx);
@@ -2286,6 +2329,9 @@ impl TaskMgr {
                 }
                 if let Some(c) = held[3].column {
                     self.sort_users(c);
+                }
+                if let Some(c) = held[4].column {
+                    self.sort_net(c);
                 }
                 let list = self.let_go_lists(ctx.styled())
                     | apps.redraw
