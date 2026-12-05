@@ -9,6 +9,8 @@ use reprisefs::apps::{
     AppEntry, DesktopId, find_file_in, launch_argv, parse_desktop, read_desktop_file,
 };
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The entry `id` names: the first of `dirs` holding the file decides; `None` when that one is
 /// not shown (`NoDisplay`, `Hidden`, `OnlyShowIn`, `NotShowIn`) or does not parse.
@@ -34,26 +36,67 @@ pub(crate) fn launch(entry: &AppEntry, terminal: &str) -> Reply {
     }
 }
 
-/// Start program `id`'s shown entry in its app scope, from a process with no Settings window,
-/// handed this process's own token; false when it has none or the start fails.
-pub(crate) fn start(id: &str) -> bool {
-    start_in(id, &dirs(), &reprisebus::instance::Handoff::from_env())
+/// How [`start`] went.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Start {
+    Started,
+    /// The program has no shown entry, or its start failed.
+    Failed,
+    /// The entry was not read, or the program not started, within [`reprisexdg::worker::WAIT`].
+    Unread,
 }
 
-fn start_in(id: &str, dirs: &[PathBuf], handoff: &reprisebus::instance::Handoff) -> bool {
-    let Some(e) = find(id, dirs) else {
-        return false;
-    };
-    let Ok(argv) = launch_argv(&e, &repriseconf::current().terminal) else {
-        return false;
-    };
-    match repriseapp::spawn_handed(&argv, e.path.as_deref(), Some(&e.id.app_id()), handoff) {
-        Ok(()) => true,
-        Err(err) => {
-            log::warn!("start {id}: {err}");
-            false
+/// Start program `id`'s shown entry in its app scope, from a process with no Settings window,
+/// handed this process's own token.
+pub(crate) fn start(id: &str) -> Start {
+    let handoff = reprisebus::instance::Handoff::from_env();
+    let (job_id, dirs) = (id.to_string(), dirs());
+    let read = move || find(&job_id, &dirs);
+    let terminal = repriseconf::current().terminal.clone();
+    start_in(id, read, terminal, handoff, reprisexdg::worker::WAIT)
+}
+
+/// Reads the entry with `read` and starts it, both on a worker: the read and a look at the
+/// entry's `Path=` folder may block on files under home. Past `wait` the worker is left on them
+/// and the program is not started.
+fn start_in(
+    id: &str,
+    read: impl FnOnce() -> Option<AppEntry> + Send + 'static,
+    terminal: String,
+    handoff: reprisebus::instance::Handoff,
+    wait: std::time::Duration,
+) -> Start {
+    let id = id.to_string();
+    let gave_up = Arc::new(AtomicBool::new(false));
+    let late = gave_up.clone();
+    let job = move || {
+        let Some(e) = read() else {
+            return Start::Failed;
+        };
+        let Ok(argv) = launch_argv(&e, &terminal) else {
+            return Start::Failed;
+        };
+        // The forked child enters `Path=` and would outlive Settings if that blocked, so a stall
+        // there is taken on this thread.
+        if let Some(dir) = &e.path {
+            let _ = std::fs::metadata(dir);
         }
-    }
+        if late.load(Ordering::Acquire) {
+            return Start::Unread;
+        }
+        match repriseapp::spawn_handed(&argv, e.path.as_deref(), Some(&e.id.app_id()), &handoff) {
+            Ok(()) => Start::Started,
+            Err(err) => {
+                log::warn!("start {id}: {err}");
+                Start::Failed
+            }
+        }
+    };
+    let worker = reprisexdg::worker::Worker::new("settings-entry");
+    worker.ask(wait, job).unwrap_or_else(|| {
+        gave_up.store(true, Ordering::Release);
+        Start::Unread
+    })
 }
 
 /// Where Settings looks for desktop entries; none under test.
@@ -224,11 +267,13 @@ mod tests {
             token: Some("t1".into()),
             by_key: false,
         };
-        assert!(start_in(
-            "reprise-test-token.desktop",
-            std::slice::from_ref(&d),
-            &handoff
-        ));
+        let dirs = vec![d.clone()];
+        let read = move || find("reprise-test-token.desktop", &dirs);
+        let wait = std::time::Duration::from_secs(60);
+        assert_eq!(
+            start_in("t", read, String::new(), handoff, wait),
+            Start::Started
+        );
         let token = d.join("token");
         let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !token.exists() {
@@ -236,6 +281,22 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert_eq!(std::fs::read_to_string(token).unwrap(), "t1");
+    }
+
+    #[test]
+    fn a_start_whose_entry_is_unread_within_the_wait_starts_nothing() {
+        let (go, gate) = std::sync::mpsc::channel::<()>();
+        let read = move || {
+            let _ = gate.recv();
+            None
+        };
+        let handoff = reprisebus::instance::Handoff::default();
+        let wait = std::time::Duration::from_millis(20);
+        assert_eq!(
+            start_in("a.desktop", read, String::new(), handoff, wait),
+            Start::Unread
+        );
+        drop(go);
     }
 
     #[test]
