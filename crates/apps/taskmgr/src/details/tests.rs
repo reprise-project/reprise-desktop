@@ -292,6 +292,23 @@ fn a_command_line_argument_is_quoted_where_a_shell_would_split_it() {
 }
 
 #[test]
+fn a_role_shows_after_the_name_in_the_name_row_title_and_parent_link() {
+    let row = crate::sample::ProcRow {
+        role: Some(crate::roles::Role::Renderer),
+        ..proc(40, "brave", 1000, 3.0, 40_960)
+    };
+    let mut s = Sheet::new(repriseapp::window_id(1), &row);
+    assert_eq!(text(&s, Tab::General, "name"), "brave: renderer");
+    assert_eq!(s.title(), "brave: renderer (40) Details");
+    let zygote = crate::sample::ProcRow {
+        role: Some(crate::roles::Role::Zygote),
+        ..proc(30, "brave", 1000, 0.0, 9_000)
+    };
+    s.show_row(&row, Some(&zygote));
+    assert_eq!(text(&s, Tab::General, "parent"), "brave: zygote (30)");
+}
+
+#[test]
 fn an_ended_process_keeps_its_last_values_and_says_so() {
     let mut s = notepad();
     s.show(Instant::now(), &reading());
