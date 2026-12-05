@@ -156,7 +156,7 @@ fn each_socket_is_named_by_the_readable_process_holding_it() {
     let root = proc_root(&[(10, Some(&[100, 101])), (11, None), (12, Some(&[]))]);
     let mut o = Owners::new(root.path(), Some(UID));
     let procs = [(10, 5), (11, 6), (12, 7)];
-    let got = o.read(&procs, &own(&[100, 101, 200]));
+    let got = o.read(&procs, &own(&[100, 101, 200]), &HashMap::new());
     assert_eq!(got.get(&100), Some(&(10, 5)));
     assert_eq!(got.get(&101), Some(&(10, 5)));
     assert_eq!(got.get(&200), None, "another user's socket has no process");
@@ -168,16 +168,16 @@ fn a_process_is_read_again_only_when_a_socket_is_new() {
     let root = proc_root(&[(10, Some(&[100])), (12, Some(&[]))]);
     let mut o = Owners::new(root.path(), Some(UID));
     let procs = [(10, 5), (12, 7)];
-    o.read(&procs, &own(&[100]));
+    o.read(&procs, &own(&[100]), &HashMap::new());
     set_fds(&root.path().join("12"), &[300]);
     std::fs::remove_dir_all(root.path().join("10").join("fd")).unwrap();
-    let got = o.read(&procs, &own(&[100]));
+    let got = o.read(&procs, &own(&[100]), &HashMap::new());
     assert_eq!(
         got.get(&100),
         Some(&(10, 5)),
         "no new socket: nothing is read again"
     );
-    let got = o.read(&procs, &own(&[100, 300]));
+    let got = o.read(&procs, &own(&[100, 300]), &HashMap::new());
     assert_eq!(
         got.get(&300),
         Some(&(12, 7)),
@@ -189,9 +189,9 @@ fn a_process_is_read_again_only_when_a_socket_is_new() {
 fn a_reused_pid_is_a_new_process() {
     let root = proc_root(&[(10, Some(&[100]))]);
     let mut o = Owners::new(root.path(), Some(UID));
-    o.read(&[(10, 5)], &own(&[100]));
+    o.read(&[(10, 5)], &own(&[100]), &HashMap::new());
     set_fds(&root.path().join("10"), &[400]);
-    let got = o.read(&[(10, 9)], &own(&[400]));
+    let got = o.read(&[(10, 9)], &own(&[400]), &HashMap::new());
     assert_eq!(got.get(&400), Some(&(10, 9)));
     assert_eq!(got.get(&100), None);
 }
@@ -294,11 +294,11 @@ fn another_user_s_socket_reads_no_process_again() {
     let root = proc_root(&[(10, Some(&[])), (11, Some(&[]))]);
     let mut o = Owners::new(root.path(), Some(UID));
     let procs = [(10, 5), (11, 6)];
-    o.read(&procs, &[]);
+    o.read(&procs, &[], &HashMap::new());
     set_fds(&root.path().join("11"), &[300]);
-    let got = o.read(&procs, &[(300, 0)]);
+    let got = o.read(&procs, &[(300, 0)], &HashMap::new());
     assert_eq!(got.get(&300), None, "root's socket starts no pass");
-    let got = o.read(&procs, &[(300, 0), (301, UID)]);
+    let got = o.read(&procs, &[(300, 0), (301, UID)], &HashMap::new());
     assert_eq!(got.get(&300), Some(&(11, 6)), "our own socket does");
 }
 
@@ -312,7 +312,7 @@ fn ten(root: &tempfile::TempDir) -> (Owners, Vec<Key>) {
     }
     let mut o = Owners::new(root.path(), Some(UID));
     o.budget = 4;
-    o.read(&procs, &[]);
+    o.read(&procs, &[], &HashMap::new());
     (o, procs)
 }
 
@@ -322,7 +322,11 @@ fn a_round_reads_its_share_of_the_budget_per_reading_and_resumes_there() {
     let (mut o, procs) = ten(&root);
     set_fds(&root.path().join("5"), &[500]);
     let found: Vec<Option<Key>> = (0..2)
-        .map(|_| o.read(&procs, &own(&[500])).get(&500).copied())
+        .map(|_| {
+            o.read(&procs, &own(&[500]), &HashMap::new())
+                .get(&500)
+                .copied()
+        })
         .collect();
     assert_eq!(found, [None, Some((5, 5))], "1 to 3, then 4 and 5");
 }
@@ -331,10 +335,10 @@ fn a_round_reads_its_share_of_the_budget_per_reading_and_resumes_there() {
 fn a_known_process_s_new_socket_is_found_at_once_mid_round() {
     let root = tempfile::tempdir().unwrap();
     let (mut o, procs) = ten(&root);
-    o.read(&procs, &own(&[900]));
+    o.read(&procs, &own(&[900]), &HashMap::new());
     assert!(!o.round.is_empty(), "a round is under way");
     set_fds(&root.path().join("10"), &[500]);
-    let got = o.read(&procs, &own(&[900, 500]));
+    let got = o.read(&procs, &own(&[900, 500]), &HashMap::new());
     assert_eq!(
         got.get(&500),
         Some(&(10, 10)),
@@ -343,20 +347,98 @@ fn a_known_process_s_new_socket_is_found_at_once_mid_round() {
 }
 
 #[test]
+fn a_process_s_first_socket_is_found_at_once_beside_busier_ones() {
+    let root = tempfile::tempdir().unwrap();
+    let procs: Vec<Key> = (1..=8).map(|pid| (pid, pid as u64)).collect();
+    for &(pid, _) in &procs {
+        let p = root.path().join(pid.to_string());
+        std::fs::create_dir(&p).unwrap();
+        let socks: &[u64] = if pid <= 6 { &[100 + pid as u64] } else { &[] };
+        set_fds(&p, socks);
+    }
+    let mut o = Owners::new(root.path(), Some(UID));
+    o.budget = 8;
+    o.read(
+        &procs,
+        &own(&[101, 102, 103, 104, 105, 106]),
+        &HashMap::new(),
+    );
+    set_fds(&root.path().join("8"), &[500]);
+    let got = o.read(
+        &procs,
+        &own(&[101, 102, 103, 104, 105, 106, 500]),
+        &HashMap::new(),
+    );
+    assert_eq!(
+        got.get(&500),
+        Some(&(8, 8)),
+        "the newest process with no socket shares the likeliest reads"
+    );
+}
+
+#[test]
+fn a_connection_s_listener_is_found_by_its_local_address_or_port() {
+    let listener = |inode, local: &str| Socket {
+        local: addr(local),
+        remote: addr("0.0.0.0:0"),
+        state: State::Listen,
+        ..tcp(inode, 0, 0)
+    };
+    let conn = |inode, local: &str| Socket {
+        local: addr(local),
+        ..tcp(inode, 0, 0)
+    };
+    let got = accepted(&[
+        listener(1, "0.0.0.0:8765"),
+        listener(2, "127.0.0.1:631"),
+        listener(3, "[::]:8000"),
+        conn(10, "127.0.0.1:8765"),
+        conn(11, "127.0.0.1:631"),
+        conn(12, "10.0.0.2:631"),
+        conn(13, "127.0.0.1:8000"),
+        conn(0, "127.0.0.1:8765"),
+    ]);
+    assert_eq!(got, HashMap::from([(10, 1), (11, 2), (13, 3)]));
+}
+
+#[test]
+fn an_accepted_connection_is_looked_for_first_in_its_listener_s_process() {
+    let root = tempfile::tempdir().unwrap();
+    let procs: Vec<Key> = (1..=8).map(|pid| (pid, 1)).collect();
+    for &(pid, _) in &procs {
+        let p = root.path().join(pid.to_string());
+        std::fs::create_dir(&p).unwrap();
+        let socks: Vec<u64> = (0..10).map(|i| u64::from(pid as u32) * 100 + i).collect();
+        set_fds(&p, if pid == 8 { &[800] } else { &socks });
+    }
+    let mut o = Owners::new(root.path(), Some(UID));
+    o.budget = 4;
+    let none = HashMap::new();
+    o.read(&procs, &own(&[800]), &none);
+    set_fds(&root.path().join("8"), &[800, 900]);
+    let got = o.read(&procs, &own(&[800, 900]), &HashMap::from([(900, 800)]));
+    assert_eq!(
+        got.get(&900),
+        Some(&(8, 1)),
+        "the listener's process, though it holds the fewest sockets"
+    );
+}
+
+#[test]
 fn a_socket_is_given_up_only_once_a_whole_round_has_read_every_process() {
     let root = tempfile::tempdir().unwrap();
     let (mut o, mut procs) = ten(&root);
     set_fds(&root.path().join("9"), &[801, 802, 803]);
-    o.read(&procs, &own(&[801, 802, 803]));
-    o.read(&procs, &own(&[801, 802, 803, 900]));
+    o.read(&procs, &own(&[801, 802, 803]), &HashMap::new());
+    o.read(&procs, &own(&[801, 802, 803, 900]), &HashMap::new());
     std::fs::create_dir(root.path().join("11")).unwrap();
     set_fds(&root.path().join("11"), &[]);
     // An old start, so only the round reads it: the likeliest share goes to 9.
     procs.push((11, 0));
-    o.read(&procs, &own(&[801, 802, 803, 900]));
+    o.read(&procs, &own(&[801, 802, 803, 900]), &HashMap::new());
     set_fds(&root.path().join("11"), &[500]);
     let found = (0..8).find(|_| {
-        o.read(&procs, &own(&[801, 802, 803, 900, 500]))
+        o.read(&procs, &own(&[801, 802, 803, 900, 500]), &HashMap::new())
             .contains_key(&500)
     });
     assert!(found.is_some(), "never given up before process 11 was read");
@@ -369,7 +451,7 @@ fn a_socket_no_readable_process_holds_is_looked_for_less_and_less_often() {
     o.retry = 2;
     let waits: Vec<u64> = (0..40)
         .filter_map(|_| {
-            o.read(&[(10, 5)], &own(&[600]));
+            o.read(&[(10, 5)], &own(&[600]), &HashMap::new());
             o.given_up.get(&600).map(|&(_, w)| w)
         })
         .collect::<Vec<_>>()
@@ -393,11 +475,18 @@ fn an_unfound_socket_and_an_unreadable_process_are_tried_again_later() {
     let mut o = Owners::new(root.path(), Some(UID));
     o.retry = 3;
     let procs = [(10, 5), (11, 6)];
-    o.read(&procs, &[]);
-    assert_eq!(o.read(&procs, &own(&[600])).get(&600), None);
+    o.read(&procs, &[], &HashMap::new());
+    assert_eq!(
+        o.read(&procs, &own(&[600]), &HashMap::new()).get(&600),
+        None
+    );
     set_fds(&root.path().join("11"), &[600]);
     let found: Vec<Option<Key>> = (0..3)
-        .map(|_| o.read(&procs, &own(&[600])).get(&600).copied())
+        .map(|_| {
+            o.read(&procs, &own(&[600]), &HashMap::new())
+                .get(&600)
+                .copied()
+        })
         .collect();
     assert_eq!(found, [None, None, Some((11, 6))]);
     assert!(o.readable((11, 6)));
@@ -407,7 +496,7 @@ fn an_unfound_socket_and_an_unreadable_process_are_tried_again_later() {
 fn a_shared_socket_belongs_to_the_lowest_pid() {
     let root = proc_root(&[(30, Some(&[700])), (20, Some(&[700])), (40, Some(&[700]))]);
     let mut o = Owners::new(root.path(), Some(UID));
-    let got = o.read(&[(30, 1), (20, 1), (40, 1)], &own(&[700]));
+    let got = o.read(&[(30, 1), (20, 1), (40, 1)], &own(&[700]), &HashMap::new());
     assert_eq!(got.get(&700), Some(&(20, 1)));
 }
 
