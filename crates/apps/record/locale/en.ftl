@@ -11,6 +11,10 @@ no-audio-encoder = No { $codec } encoder works here.
 ## While recording
 no-picture = No picture of the screen came.
 capture-ended = PipeWire ended the capture.
+no-sound-output = No sound output was found.
+sound-output-lost = The sound output went away.
+no-microphone = No microphone was found.
+microphone-lost = The microphone was disconnected; the rest of the recording has only what played.
 microphone-stopped = The microphone stopped working; the rest of the recording has only what played.
 screen-changed = The screen changed size or format.
 encoder-exhausted = No { $codec } encoder could code the screen.

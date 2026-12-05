@@ -30,15 +30,15 @@ pub fn on_pipewire(
 }
 
 /// [`on_pipewire`], logging an error on an object other than the core at `object_errors`.
-fn connect(
+fn connect<E: From<String>>(
     stopped: pipewire::channel::Receiver<()>,
     object_errors: log::Level,
     body: impl FnOnce(
         &pipewire::main_loop::MainLoopRc,
         &pipewire::core::CoreRc,
         &Cell<bool>,
-    ) -> Result<(), String>,
-) -> Result<(), String> {
+    ) -> Result<(), E>,
+) -> Result<(), E> {
     let main_loop = pipewire::main_loop::MainLoopRc::new(None).map_err(|e| e.to_string())?;
     let context = pipewire::context::ContextRc::new(&main_loop, None).map_err(|e| e.to_string())?;
     let core = context.connect_rc(None).map_err(|e| e.to_string())?;
@@ -83,17 +83,51 @@ pub enum Tap<'a> {
     Microphone,
 }
 
-/// How long the microphone's stream may stay unlinked after it streamed before its capture ends:
-/// WirePlumber moves it to a new default source well within that.
+/// How long a stream following the default may stay unlinked after it streamed before its capture
+/// ends.
 const UNLINKED_FOR: Duration = Duration::from_secs(2);
+/// How long the default sink's monitor may have no sink left before its capture ends: a headset
+/// that is the only sink is re-created when its profile switches.
+const NO_SINK_FOR: Duration = Duration::from_secs(5);
+
+/// Why a capture ended by itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ended {
+    /// The microphone's stream failed before it streamed, as WirePlumber fails it with no source.
+    NoMicrophone,
+    /// The microphone's source went away after it streamed, with none to follow.
+    MicrophoneLost,
+    /// The default sink's monitor failed before it streamed.
+    NoSink,
+    /// The default sink went away after the monitor streamed, with no sink left to follow.
+    SinkLost,
+    /// PipeWire's error, as it came.
+    Failed(String),
+}
+
+impl From<String> for Ended {
+    fn from(e: String) -> Ended {
+        Ended::Failed(e)
+    }
+}
+
+impl std::fmt::Display for Ended {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            Ended::NoMicrophone => "no microphone",
+            Ended::MicrophoneLost => "the microphone's source went away",
+            Ended::NoSink => "no sink",
+            Ended::SinkLost => "the default sink went away",
+            Ended::Failed(e) => e,
+        })
+    }
+}
 
 /// Capture `tap` into `samples`: S16LE stereo at `rate`, in the chunks PipeWire hands over, each
 /// with the time of the cycle that queued it, so chunks the thread takes late in a burst keep
-/// their own times. Runs until a stop from `stopped`, a core error, for a named sink the sink
-/// going or, for the microphone, its source going with none to follow; a stream error is the Err,
-/// for the microphone [`NO_MICROPHONE`] before it streamed and [`MICROPHONE_LOST`] for its source
-/// going after.
-/// The stream is called `name` for program `app`.
+/// their own times. Runs until a stop from `stopped`, a core error, a stream error, for a named
+/// sink the sink going or, for the default sink and the microphone, it going with none to follow
+/// ([`Ended`]). The stream is called `name` for program `app`.
 pub fn capture(
     tap: Tap,
     app: &str,
@@ -101,7 +135,7 @@ pub fn capture(
     rate: u32,
     samples: Samples,
     stopped: pipewire::channel::Receiver<()>,
-) -> Result<(), String> {
+) -> Result<(), Ended> {
     pipewire::init();
     connect(stopped, log::Level::Debug, |main_loop, core, _| {
         let mut props = properties! {
@@ -120,18 +154,26 @@ pub fn capture(
         let stream = StreamRc::new(core.clone(), name, props).map_err(|e| e.to_string())?;
         let weak = main_loop.downgrade();
         let failed = Rc::new(RefCell::new(None));
-        let unlinked = Rc::new(Cell::new(Unlinked::default()));
-        let microphone = tap == Tap::Microphone;
+        let unlinked = Rc::new(Cell::new(Unlinked {
+            waits_for_sinks: tap == Tap::Monitor(None),
+            ..Unlinked::default()
+        }));
+        let _sinks = match tap {
+            Tap::Monitor(None) => Some(follow_sinks(core, unlinked.clone())?),
+            _ => None,
+        };
+        let defaults = follows(tap);
         let _listener = stream
             .add_local_listener_with_user_data(samples)
             .state_changed({
                 let (failed, unlinked) = (failed.clone(), unlinked.clone());
+                let defaults = defaults.clone();
                 move |_, _, old, new| {
                     let mut u = unlinked.get();
                     u.changed(&old, &new, Instant::now());
                     unlinked.set(u);
                     if let StreamState::Error(e) = new {
-                        *failed.borrow_mut() = Some(if microphone { u.why(e) } else { e });
+                        *failed.borrow_mut() = Some(u.ended(e, defaults.clone()));
                         if let Some(l) = weak.upgrade() {
                             l.quit();
                         }
@@ -161,7 +203,7 @@ pub fn capture(
             .register()
             .map_err(|e| e.to_string())?;
         let param = format_param(rate)?;
-        let pod = Pod::from_bytes(&param).ok_or("bad format pod")?;
+        let pod = Pod::from_bytes(&param).ok_or_else(|| "bad format pod".to_string())?;
         stream
             .connect(
                 spa::utils::Direction::Input,
@@ -170,12 +212,12 @@ pub fn capture(
                 &mut [pod],
             )
             .map_err(|e| e.to_string())?;
-        let _gone = microphone.then(|| {
+        let _gone = defaults.map(|(_, lost)| {
             let (failed, weak) = (failed.clone(), main_loop.downgrade());
             let timer = main_loop.loop_().add_timer(move |_| {
                 if unlinked.get().gone(Instant::now()) {
-                    log::info!("sound: the microphone's source went away");
-                    *failed.borrow_mut() = Some(MICROPHONE_LOST.to_string());
+                    log::info!("sound: {lost}");
+                    *failed.borrow_mut() = Some(lost.clone());
                     if let Some(l) = weak.upgrade() {
                         l.quit();
                     }
@@ -183,7 +225,7 @@ pub fn capture(
             });
             let every = UNLINKED_FOR / 4;
             if let Err(e) = timer.update_timer(Some(every), Some(every)).into_result() {
-                log::warn!("sound: a lost microphone goes unnoticed: {e}");
+                log::warn!("sound: losing {tap:?}'s default goes unnoticed: {e}");
             }
             timer
         });
@@ -194,22 +236,61 @@ pub fn capture(
     })
 }
 
-/// The microphone's capture error when its stream failed before it ever streamed, as WirePlumber
-/// fails it when no source is there.
-pub const NO_MICROPHONE: &str = "No microphone was found.";
+/// What a tap following the default ends with when its stream fails before it streamed, and
+/// when its default goes with none to follow; None for a named sink.
+fn follows(tap: Tap) -> Option<(Ended, Ended)> {
+    match tap {
+        Tap::Microphone => Some((Ended::NoMicrophone, Ended::MicrophoneLost)),
+        Tap::Monitor(None) => Some((Ended::NoSink, Ended::SinkLost)),
+        Tap::Monitor(Some(_)) => None,
+    }
+}
 
-/// The microphone's capture error when its source went away after it streamed.
-pub const MICROPHONE_LOST: &str =
-    "The microphone was disconnected; the rest of the recording has only what played.";
+/// Keeps `unlinked` told how many sinks there are to follow, from `core`'s registry, while the
+/// returned registry and listener live.
+fn follow_sinks(
+    core: &pipewire::core::CoreRc,
+    unlinked: Rc<Cell<Unlinked>>,
+) -> Result<(pipewire::registry::RegistryRc, pipewire::registry::Listener), String> {
+    let registry = core.get_registry_rc().map_err(|e| e.to_string())?;
+    let sinks = Rc::new(RefCell::new(std::collections::HashSet::new()));
+    let tell = move |sinks: &std::collections::HashSet<u32>| {
+        let mut u = unlinked.get();
+        u.sinks(sinks.len(), Instant::now());
+        unlinked.set(u);
+    };
+    let tell = Rc::new(tell);
+    let (added, removed) = (sinks.clone(), sinks);
+    let (tell_added, tell_removed) = (tell.clone(), tell);
+    let listener = registry
+        .add_listener_local()
+        .global(move |g| {
+            let class = g.props.as_ref().and_then(|p| p.get("media.class"));
+            if g.type_ == pipewire::types::ObjectType::Node && class == Some("Audio/Sink") {
+                added.borrow_mut().insert(g.id);
+                tell_added(&added.borrow());
+            }
+        })
+        .global_remove(move |id| {
+            if removed.borrow_mut().remove(&id) {
+                tell_removed(&removed.borrow());
+            }
+        })
+        .register();
+    Ok((registry, listener))
+}
 
 /// WirePlumber's stream error when the stream's source went away with none to follow.
 const NO_TARGET: &str = "no target node available";
 
-/// Whether a stream has streamed, and since when it has been unlinked from its source after.
+/// Whether a stream has streamed, since when it has been unlinked from its source after, and for
+/// the default sink's monitor since when no sink has been left to follow.
 #[derive(Clone, Copy, Debug, Default)]
 struct Unlinked {
     streamed: bool,
     since: Option<Instant>,
+    waits_for_sinks: bool,
+    no_sink: Option<Instant>,
 }
 
 impl Unlinked {
@@ -224,22 +305,33 @@ impl Unlinked {
         }
     }
 
-    /// The microphone's capture Err for the stream error `e`, which goes to the log as it came.
-    fn why(&self, e: String) -> String {
-        if !self.streamed {
-            log::info!("sound: the microphone did not open: {e}");
-            return NO_MICROPHONE.to_string();
-        }
-        log::info!("sound: the microphone stopped: {e}");
-        match e.as_str() {
-            NO_TARGET => MICROPHONE_LOST.to_string(),
-            _ => e,
+    /// `left` sinks are there to follow.
+    fn sinks(&mut self, left: usize, now: Instant) {
+        match left {
+            0 => _ = self.no_sink.get_or_insert(now),
+            _ => self.no_sink = None,
         }
     }
 
+    /// What a capture ends with for the stream error `e`, which goes to the log as it came, given
+    /// its tap's [`follows`].
+    fn ended(&self, e: String, defaults: Option<(Ended, Ended)>) -> Ended {
+        let Some((missing, lost)) = defaults else {
+            return Ended::Failed(e);
+        };
+        log::info!("sound: the stream following the default failed: {e}");
+        match (self.streamed, e.as_str()) {
+            (false, _) => missing,
+            (true, NO_TARGET) => lost,
+            _ => Ended::Failed(e),
+        }
+    }
+
+    /// Unlinked for [`UNLINKED_FOR`], and for the default sink's monitor no sink left for
+    /// [`NO_SINK_FOR`].
     fn gone(&self, now: Instant) -> bool {
-        self.since
-            .is_some_and(|t| now.saturating_duration_since(t) >= UNLINKED_FOR)
+        let long = |t: Option<Instant>, d| t.is_some_and(|t| now.saturating_duration_since(t) >= d);
+        long(self.since, UNLINKED_FOR) && (!self.waits_for_sinks || long(self.no_sink, NO_SINK_FOR))
     }
 }
 
@@ -316,15 +408,52 @@ mod tests {
     }
 
     #[test]
-    fn a_microphone_failing_before_it_streamed_was_not_found_and_after_was_disconnected() {
+    fn the_default_sinks_monitor_waits_while_a_sink_is_left_to_follow() {
+        use StreamState::{Paused, Streaming};
+        let t = Instant::now();
+        let w = UNLINKED_FOR;
+        let mut u = Unlinked {
+            waits_for_sinks: true,
+            ..Unlinked::default()
+        };
+        u.sinks(1, t);
+        u.changed(&Paused, &Streaming, t);
+        u.changed(&Streaming, &Paused, t);
+        u.sinks(0, t);
+        u.sinks(1, t + w / 2);
+        assert!(
+            !u.gone(t + 3 * w),
+            "a re-created sink is followed however long the relink takes"
+        );
+        u.sinks(0, t + 3 * w);
+        assert!(
+            !u.gone(t + 3 * w + NO_SINK_FOR - w / 2),
+            "a sink may take a while to come back"
+        );
+        assert!(u.gone(t + 3 * w + NO_SINK_FOR), "no sink is left");
+    }
+
+    #[test]
+    fn a_default_failing_before_it_streamed_was_not_found_and_after_was_lost() {
         use StreamState::{Connecting, Paused, Streaming};
         let unplugged = || "no target node available".to_string();
-        let mut u = Unlinked::default();
-        u.changed(&Connecting, &Paused, Instant::now());
-        assert_eq!(u.why(unplugged()), NO_MICROPHONE);
-        u.changed(&Paused, &Streaming, Instant::now());
-        assert_eq!(u.why(unplugged()), MICROPHONE_LOST);
-        let other = "error alloc buffers: Invalid argument";
-        assert_eq!(u.why(other.into()), other, "the recorder words any other");
+        let other = || "error alloc buffers: Invalid argument".to_string();
+        for (tap, missing, lost) in [
+            (Tap::Microphone, Ended::NoMicrophone, Ended::MicrophoneLost),
+            (Tap::Monitor(None), Ended::NoSink, Ended::SinkLost),
+        ] {
+            let mut u = Unlinked::default();
+            u.changed(&Connecting, &Paused, Instant::now());
+            assert_eq!(u.ended(unplugged(), follows(tap)), missing);
+            u.changed(&Paused, &Streaming, Instant::now());
+            assert_eq!(u.ended(unplugged(), follows(tap)), lost);
+            assert_eq!(u.ended(other(), follows(tap)), Ended::Failed(other()));
+        }
+        let named = Unlinked::default().ended(unplugged(), follows(Tap::Monitor(Some("rdp"))));
+        assert_eq!(
+            named,
+            Ended::Failed(unplugged()),
+            "a named sink is not followed"
+        );
     }
 }
