@@ -44,7 +44,7 @@ fn entry(id: &str, name: &str, wm_class: Option<&str>) -> AppEntry {
         .expect("an entry")
 }
 
-fn proc(pid: i32, name: &str, uid: u32, cpu: f64, mem_kb: u64) -> ProcRow {
+pub(crate) fn proc(pid: i32, name: &str, uid: u32, cpu: f64, mem_kb: u64) -> ProcRow {
     ProcRow {
         pid,
         start: 100 + pid as u64,
@@ -121,6 +121,7 @@ pub(crate) fn snapshot() -> Snapshot {
         listed: Some(Instant::now()),
         sandboxed: HashSet::new(),
         devices: Default::default(),
+        details: Default::default(),
     }
 }
 
@@ -246,7 +247,7 @@ fn program<'a>(t: &'a TaskMgr, name: &str) -> &'a apptree::Program {
         .expect("a program of that name")
 }
 
-fn click_row(t: &mut TaskMgr, ctx: &mut Ctx, i: usize) {
+pub(crate) fn click_row(t: &mut TaskMgr, ctx: &mut Ctx, i: usize) {
     let at = row_point(t, ctx, i);
     click(t, ctx, at);
 }
@@ -646,15 +647,16 @@ fn a_focused_button_that_greys_hands_the_keyboard_on() {
 }
 
 #[derive(Debug, PartialEq)]
-enum Sent {
+pub(crate) enum Sent {
     Every(Option<Duration>),
     Now,
     Disk(bool),
     Gpu(bool),
     Programs(bool),
+    Watch(Vec<crate::sample::Key>),
 }
 
-fn sent(rx: &std::sync::mpsc::Receiver<worker::Cmd>) -> Vec<Sent> {
+pub(crate) fn sent(rx: &std::sync::mpsc::Receiver<worker::Cmd>) -> Vec<Sent> {
     rx.try_iter()
         .map(|c| match c {
             worker::Cmd::Every(d) => Sent::Every(d),
@@ -662,6 +664,7 @@ fn sent(rx: &std::sync::mpsc::Receiver<worker::Cmd>) -> Vec<Sent> {
             worker::Cmd::Disk(on) => Sent::Disk(on),
             worker::Cmd::Gpu(on) => Sent::Gpu(on),
             worker::Cmd::Programs(on) => Sent::Programs(on),
+            worker::Cmd::Watch(keys) => Sent::Watch(keys),
         })
         .collect()
 }
@@ -2786,6 +2789,7 @@ fn a_process_menu_opens_its_files_folder_or_its_properties_and_ends_it() {
         [
             Some(Act::OpenLocation),
             Some(Act::EndProcess),
+            Some(Act::Details),
             Some(Act::Properties)
         ]
     );
@@ -2818,8 +2822,8 @@ fn a_process_menu_opens_its_files_folder_or_its_properties_and_ends_it() {
     click_row(&mut t, &mut ctx, 1);
     assert_eq!(
         live_rows(&t),
-        [None, Some(Act::EndProcess), None],
-        "a process whose file cannot be read has only End Process"
+        [None, Some(Act::EndProcess), Some(Act::Details), None],
+        "a process whose file cannot be read has only End Process and Details"
     );
 }
 
@@ -3863,7 +3867,13 @@ fn end_process_tree_asks_once_for_the_process_and_those_under_it() {
     open_ark(&mut t, &mut ctx);
     assert_eq!(
         app_live_rows(&t),
-        [None, Some(Act::EndProcess), Some(Act::EndProcessTree), None],
+        [
+            None,
+            Some(Act::EndProcess),
+            Some(Act::EndProcessTree),
+            Some(Act::Details),
+            None
+        ],
         "a process row's menu, its file rows grey"
     );
     t.popup = None;

@@ -79,7 +79,81 @@ menu-go-to-process = &Go To Process
 ## Process menu
 menu-open-location = Open File &Location
 menu-end-process = &End Process
+menu-details = &Details...
 menu-properties = P&roperties
+
+## Details sheet
+details-title = { $ended ->
+        [yes] { $name } ({ NUMBER($pid, useGrouping: "false") }) Details (Ended)
+       *[no] { $name } ({ NUMBER($pid, useGrouping: "false") }) Details
+    }
+details-tab-general = General
+details-tab-performance = Performance
+details-name = Name:
+details-pid = PID:
+details-parent-label = Parent:
+# The parent process's link: its name and PID.
+details-parent = { $name } ({ NUMBER($pid, useGrouping: "false") })
+# A parent no longer listed, shown by its PID alone.
+details-parent-pid = { NUMBER($pid, useGrouping: "false") }
+# A process with no parent: the first process, or one whose parent is outside its namespace.
+details-parent-none = None
+details-user = User:
+details-started = Started:
+details-run-time = Run time:
+details-state-label = State:
+details-priority = Priority:
+details-program-file = Program file:
+details-working-folder = Working folder:
+details-command-line = Command line:
+details-unit = Unit:
+details-sandbox-label = Sandbox:
+details-state = { $state ->
+        [running] Running
+        [sleeping] Sleeping
+        [disk] Waiting on the disk
+        [stopped] Stopped
+        [traced] Stopped by a debugger
+        [zombie] Ended, waiting for its parent
+        [idle] Idle
+       *[other] Unknown
+    }
+details-state-ended = Ended
+details-priority-value = { $priority } (nice { $nice })
+# A value /proc does not show for another user's process.
+details-denied = Access denied
+details-percent = { $percent }%
+details-date-time = { $date } { $time }
+details-sandbox = { $kind ->
+        [flatpak] Flatpak
+        [flatpak-app] Flatpak ({ $app })
+        [snap] Snap
+        [snap-app] Snap ({ $app })
+        [container] Container
+        [namespace] Own process namespace
+       *[none] None
+    }
+details-group-cpu = CPU
+details-cpu-usage = Usage:
+details-user-time = User time:
+details-system-time = System time:
+details-group-memory = Memory
+details-resident = Resident:
+details-private = Private:
+details-proportional = Proportional:
+details-shared = Shared:
+details-swap = Swap:
+details-peak = Peak resident:
+details-group-activity = Activity
+details-faults = Page faults:
+details-faults-value = { NUMBER($minor) } minor, { NUMBER($major) } major
+details-disk-read = Disk read:
+details-disk-write = Disk written:
+# A disk total and its rate now: "1,024 K (12 KB/s)".
+details-io-value = { $total } ({ $rate })
+details-gpu = GPU:
+details-gpu-memory = GPU memory:
+details-oom = OOM score:
 
 ## Processes columns
 col-name = Image Name

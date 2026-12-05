@@ -9,6 +9,7 @@ reprisekit::strings!("taskmgr");
 
 mod apptree;
 mod columns;
+mod details;
 mod devices;
 mod pages;
 mod percents;
@@ -360,6 +361,7 @@ enum Act {
     OpenLocation,
     EndProcess,
     EndProcessTree,
+    Details,
     Properties,
     /// The service menu's rows, on the selected service.
     Service(Verb),
@@ -476,6 +478,9 @@ pub struct TaskMgr {
     svc: svcpage::Svc,
     users: userpage::UsersPage,
     errors: NoticeBox,
+    /// The details sheets open, and how many windows have been numbered for them.
+    details: Vec<details::Sheet>,
+    windows_opened: usize,
 }
 
 impl TaskMgr {
@@ -556,6 +561,8 @@ impl TaskMgr {
             svc: svcpage::Svc::new(),
             users: userpage::UsersPage::new(uid),
             errors: NoticeBox::default(),
+            details: Vec::new(),
+            windows_opened: 0,
         };
         t.show_columns();
         t.show_app_columns();
@@ -657,6 +664,7 @@ impl TaskMgr {
             rows.push(row(tr!("menu-end-process-tree"), own, Act::EndProcessTree));
         }
         rows.push((MenuItem::Separator, None));
+        rows.push(row(tr!("menu-details"), true, Act::Details));
         rows.push(row(tr!("menu-properties"), file, Act::Properties));
         Some(rows)
     }
@@ -837,6 +845,7 @@ impl TaskMgr {
             }
             Act::OpenLocation => return self.proc_file(reprisefs::apps::open_location_argv),
             Act::Properties => return self.proc_file(reprisefs::apps::properties_argv),
+            Act::Details => return self.open_details(),
             Act::EndProcess
             | Act::EndProcessTree
             | Act::Service(_)
@@ -1108,7 +1117,8 @@ impl TaskMgr {
         let disk = self.columns.iter().any(|c| c.reads_disk());
         self.send(worker::Cmd::Disk(apps || disk));
         let drm = self.columns.iter().any(|c| c.reads_drm());
-        self.send(worker::Cmd::Gpu(apps || drm));
+        let sheets = self.details.iter().any(|s| !s.ended);
+        self.send(worker::Cmd::Gpu(apps || drm || sheets));
         self.send(worker::Cmd::Programs(apps));
     }
 
@@ -1167,6 +1177,7 @@ impl TaskMgr {
             }
         }
         self.snap = s;
+        self.feed_details(Instant::now());
         self.refresh_apps(ctx);
         self.refresh_procs();
         self.check_ending();
@@ -1990,6 +2001,12 @@ impl TaskMgr {
         }
         self.alt_arm.interrupt();
         self.tip = None;
+        if k.mods.alt
+            && matches!(k.sym, keysym::RETURN | keysym::KP_ENTER)
+            && matches!(self.page(), Page::Applications | Page::Processes)
+        {
+            return self.open_details();
+        }
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt);
         if let Some(bk) = bar_key {
             let lay = pages::layout(self, ctx);
@@ -2515,6 +2532,7 @@ impl App for TaskMgr {
                     modal: false,
                 });
             }
+            kids.extend(self.details_children(theme));
             kids.extend(self.asks.child(text, theme));
             kids.extend(self.errors.child(text, theme));
         }
@@ -2572,6 +2590,7 @@ impl App for TaskMgr {
             }
             PICK => self.pick_event(ev, ctx),
             LOG => self.log_event(ev, ctx),
+            w if self.owns_details(w) => self.details_event(w, ev, ctx),
             _ => {
                 let reply = self.main_event(ev, ctx);
                 repriseapp::keys::note_tip(self.form.tip_waiting());
@@ -2587,6 +2606,9 @@ impl App for TaskMgr {
         }
         if self.errors.owns(win) {
             self.errors.draw(c, &ctx.forms(), &ctx.text);
+            return;
+        }
+        if self.draw_details(win, c, ctx) {
             return;
         }
         if win == LOG {
@@ -2663,6 +2685,9 @@ impl repriseapp::Extended for TaskMgr {
         }
         if self.errors.owns(win) {
             self.errors.access(tree, &ctx.text, &ctx.forms());
+            return;
+        }
+        if self.access_details(win, tree, ctx) {
             return;
         }
         if win == LOG {

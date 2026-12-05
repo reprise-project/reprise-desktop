@@ -8,12 +8,16 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
+pub mod watch;
+
 use reprisebus::tray::AppWindow;
 
+use crate::details::read::{Reader, Reading};
 use crate::devices;
 use crate::procfs::{self, CpuTimes, MemInfo};
 use crate::roles::Role;
 use crate::scopes::{self, Scope};
+use watch::{Tick, Watcher};
 
 /// A process's storage reads and writes: bytes per second since the last reading, and bytes
 /// since it started.
@@ -77,6 +81,9 @@ pub struct Snapshot {
     /// Applications matches their windows to a program by app id.
     pub sandboxed: HashSet<u32>,
     pub devices: devices::Readings,
+    /// The processes [`Sampler::watch`] names whose reading came in for this sample, each for
+    /// its details sheet; None once it has ended. One whose read is stuck is left out.
+    pub details: HashMap<Key, Option<Reading>>,
 }
 
 impl Snapshot {
@@ -105,8 +112,24 @@ pub fn share(prev_ticks: u64, now_ticks: u64, machine_ticks: u64) -> f64 {
     (used / machine_ticks as f64 * 100.0).min(100.0)
 }
 
+/// A [`Watcher`] reading processes under `root` (`/proc`) with `reader`.
+fn watcher(root: &Path, reader: Reader) -> Watcher {
+    let root = root.to_path_buf();
+    Watcher::new(std::sync::Arc::new(move |(pid, start), tick: Tick| {
+        reader.read(&root, pid, start, tick.uptime)
+    }))
+}
+
+/// `root`'s (`/proc`'s) `uptime`, in whole seconds.
+fn uptime(root: &Path) -> u64 {
+    std::fs::read_to_string(root.join("uptime"))
+        .ok()
+        .and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok())
+        .map_or(0, |s| s as u64)
+}
+
 /// A process the pid alone does not name once the pid is reused: pid and start time.
-type Key = (i32, u64);
+pub type Key = (i32, u64);
 
 /// The samples after a process's first that read its command line again, until it changes once:
 /// a child caught before its exec, or a zygote's child before it retitles itself, reads as its
@@ -144,6 +167,9 @@ pub struct Sampler {
     at: Option<Instant>,
     /// Disks, adapters, GPUs and sensors; None reads only processes, CPU and memory.
     pub devices: Option<devices::Sampler>,
+    /// The processes whose details sheets are open, read by [`Self::watcher`].
+    pub watch: Vec<Key>,
+    pub watcher: Watcher,
 }
 
 impl Sampler {
@@ -172,6 +198,15 @@ impl Sampler {
             io: HashMap::new(),
             at: None,
             devices: None,
+            watch: Vec::new(),
+            watcher: watcher(
+                root,
+                Reader {
+                    boot: Reader::boot_at(root),
+                    placement: |_| reprisebus::peer::Placement::Unknown,
+                    ..Reader::system()
+                },
+            ),
         }
     }
 
@@ -195,6 +230,7 @@ impl Sampler {
                 })
             }),
             sandboxed,
+            watcher: watcher(Path::new("/proc"), Reader::system()),
             ..Sampler::new(Path::new("/proc"), slice, HashMap::new())
         }
     }
@@ -205,6 +241,15 @@ impl Sampler {
 
     /// [`Self::sample`] taken at `now`, which times the disk rates.
     pub fn sample_at(&mut self, now: Instant) -> Snapshot {
+        let until = Instant::now() + watch::WAIT;
+        let tick = Tick {
+            uptime: if self.watch.is_empty() {
+                0
+            } else {
+                uptime(&self.root)
+            },
+        };
+        let asked = self.watcher.ask(&self.watch, tick);
         let lookup = self.lookup;
         let secs = (self.at)
             .map(|t| now.saturating_duration_since(t).as_secs_f64())
@@ -316,8 +361,10 @@ impl Sampler {
             })
             .filter(|&pid| (self.sandboxed)(pid))
             .collect();
+        let details = self.watcher.collect(&asked, until);
         Snapshot {
             procs,
+            details,
             cpu: load,
             cores,
             mem: procfs::read_meminfo(&self.root),
@@ -542,6 +589,51 @@ mod tests {
             p.uid.to_string(),
             "an unknown uid reads as its number"
         );
+    }
+
+    #[test]
+    fn a_stuck_details_read_holds_up_neither_the_list_nor_the_other_sheets() {
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path();
+        let procs = [(10, stat(10, "stuck", 0, 5)), (11, stat(11, "fine", 0, 6))];
+        write(r, "cpu 0 0 0 1000 0 0 0 0\n", &procs);
+        let mut s = Sampler::new(r, None, HashMap::new());
+        let (release, gate) = channel::<()>();
+        let gate = std::sync::Mutex::new(gate);
+        s.watcher = Watcher::new(std::sync::Arc::new(move |key: Key, _| {
+            if key.0 == 10 {
+                let _ = gate.lock().unwrap().recv();
+            }
+            Some(Reading::default())
+        }));
+        let (stuck, fine) = ((10, 5), (11, 6));
+        s.watch = vec![stuck, fine];
+        let mut fine_read = 0;
+        for _ in 0..3 {
+            let at = Instant::now();
+            let snap = s.sample();
+            assert!(at.elapsed() < Duration::from_secs(1), "{:?}", at.elapsed());
+            assert_eq!(snap.procs.len(), 2, "the list keeps updating");
+            assert!(!snap.details.contains_key(&stuck));
+            fine_read += usize::from(snap.details.contains_key(&fine));
+        }
+        assert!(
+            fine_read >= 2,
+            "the other sheet keeps updating: {fine_read} of 3"
+        );
+
+        s.watch = vec![fine];
+        s.sample();
+        s.watch = vec![stuck, fine];
+        s.sample();
+        assert_eq!(
+            s.watcher.threads(),
+            2,
+            "a sheet closed and opened again on a stuck process waits for its thread"
+        );
+        drop(release);
+        let read = (0..20).any(|_| s.sample().details.contains_key(&stuck));
+        assert!(read, "read again once the stuck read returns");
     }
 
     #[test]
