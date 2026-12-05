@@ -38,6 +38,7 @@ use std::time::{Duration, Instant};
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::ctxmenu::{self, Popup};
 use repriseapp::detailslist::{List, Press};
+use repriseapp::headermenu::HeaderAct;
 use repriseapp::keys::AltArm;
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::tip::Rest;
@@ -70,6 +71,7 @@ use sample::{ProcRow, Snapshot};
 use scopes::Scope;
 use selectcols::PickCol;
 use state::State;
+use svcpage::SvcCol;
 
 /// `$body` on the open page's list as `$l`, whichever rows it holds; None on Performance.
 macro_rules! on_list {
@@ -97,6 +99,7 @@ macro_rules! on_list {
 }
 
 mod focus;
+mod headers;
 
 const BUS_NAME: &str = "org.reprise.TaskManager";
 /// How long a later start waits, once this copy has admitted it, for this copy to take its
@@ -366,6 +369,8 @@ enum Act {
     /// The service menu's rows, on the selected service.
     Service(Verb),
     OpenLog,
+    /// The header menu's rows, on the open page's list.
+    Header(HeaderAct<PickCol>),
 }
 
 /// The pointer resting on a process row, by pid; `shown` once its command line is up. `pointer`
@@ -571,6 +576,7 @@ impl TaskMgr {
         t.apps.view.sorts = true;
         t.procs.view.sorts = true;
         t.procs.view.reorder = true;
+        t.apps.view.reorder = true;
         t.set_menus();
         t
     }
@@ -608,7 +614,7 @@ impl TaskMgr {
         view.push_sub(MenuItem::item(&tr!("menu-cpu-history")), history);
         view.push(
             MenuItem::item(&tr!("menu-select-columns"))
-                .enabled(matches!(self.page(), Page::Processes | Page::Applications)),
+                .enabled(self.shown_cols(self.page()).is_some()),
         );
         let keep = (self.bar.active, self.bar.underline, self.bar.hot);
         self.bar = Bar::with_trees(vec![
@@ -788,6 +794,7 @@ impl TaskMgr {
                     Some(Act::GoToProcess) => self.go_to_process(ctx),
                     Some(Act::Service(verb)) => self.service_verb(verb, ctx),
                     Some(Act::OpenLog) => self.open_log(ctx),
+                    Some(Act::Header(h)) => self.header_act(h, ctx),
                     Some(a) => Reply {
                         redraw: true,
                         ..self.act(a)
@@ -835,14 +842,7 @@ impl TaskMgr {
             }
             Act::PerCore(on) => self.per_core = on,
             Act::OnTop(on) => self.on_top = on,
-            Act::SelectColumns => {
-                self.pick_for = self.page();
-                self.pick = Some(match self.page() {
-                    Page::Applications => selectcols::pick_apps(&self.app_cols),
-                    _ => selectcols::pick(&self.columns),
-                });
-                return Reply::redraw_all();
-            }
+            Act::SelectColumns => return self.open_pick(),
             Act::OpenLocation => return self.proc_file(reprisefs::apps::open_location_argv),
             Act::Properties => return self.proc_file(reprisefs::apps::properties_argv),
             Act::Details => return self.open_details(),
@@ -854,7 +854,8 @@ impl TaskMgr {
             | Act::Minimize
             | Act::Maximize
             | Act::EndTask
-            | Act::GoToProcess => return Reply::none(),
+            | Act::GoToProcess
+            | Act::Header(_) => return Reply::none(),
         }
         self.set_menus();
         self.persist();
@@ -873,6 +874,11 @@ impl TaskMgr {
         if let Some(keys) = &s.app_columns {
             self.app_cols = TreeCol::shown(keys.iter().filter_map(|k| TreeCol::by_key(k)));
             self.show_app_columns();
+        }
+        if let Some(keys) = &s.svc_columns {
+            let picked = keys.iter().filter_map(|k| SvcCol::by_key(k));
+            self.svc.cols = selectcols::first_then(SvcCol::Name, picked);
+            self.show_svc_columns();
         }
         self.widths = (s.widths.iter())
             .filter_map(|(k, &w)| Some((columns::by_key(k)?, w)))
@@ -894,6 +900,8 @@ impl TaskMgr {
             widths: self.widths.iter().map(|(c, &w)| (key(c), w)).collect(),
             app_columns: (self.app_cols != TreeCol::defaults())
                 .then(|| self.app_cols.iter().map(|c| c.key().to_string()).collect()),
+            svc_columns: (self.svc.cols != SvcCol::ALL)
+                .then(|| self.svc.cols.iter().map(|c| c.key().to_string()).collect()),
         }
     }
 
@@ -936,26 +944,6 @@ impl TaskMgr {
         self.want_readings();
         self.refresh_procs();
         self.refit = true;
-    }
-
-    /// A Processes title dragged from column `from` to `to`: the widths a drag gave are kept first,
-    /// as the columns are rebuilt in the new order.
-    fn move_column(&mut self, from: usize, to: usize) {
-        let n = self.columns.len();
-        if from == 0 || to == 0 || from >= n || to >= n {
-            return;
-        }
-        self.note_widths();
-        let c = self.columns.remove(from);
-        self.columns.insert(to, c);
-        self.show_columns();
-        self.persist();
-    }
-
-    fn set_columns(&mut self, picked: Vec<ProcColumn>) {
-        self.columns = columns::shown(picked);
-        self.show_columns();
-        self.persist();
     }
 
     /// The Applications list's columns from [`Self::app_cols`], its rows' cells with them; the
@@ -1071,18 +1059,9 @@ impl TaskMgr {
                 Reply::redraw_all()
             }
             Some(form::Event::Default | form::Event::Pressed(selectcols::OK)) => {
-                let picked = p.picked().into_iter();
+                let picked = p.picked();
                 self.pick = None;
-                match self.pick_for {
-                    Page::Applications => {
-                        self.app_cols = TreeCol::shown(picked.filter_map(PickCol::app));
-                        self.show_app_columns();
-                        let keep = self.selected_line().map(|l| l.key.clone());
-                        self.relines(keep, ctx);
-                        self.persist();
-                    }
-                    _ => self.set_columns(picked.filter_map(PickCol::proc).collect()),
-                }
+                self.set_cols(self.pick_for, picked, ctx);
                 Reply::redraw_all()
             }
             Some(form::Event::Pressed(id @ (selectcols::UP | selectcols::DOWN))) => {
@@ -1912,6 +1891,11 @@ impl TaskMgr {
                     return Reply::redraw();
                 }
             }
+            if button == BTN_RIGHT
+                && let Some(reply) = self.open_header_menu(x, y, r, ctx)
+            {
+                return reply;
+            }
             let press = on_list!(self, |l| l.press(at, button, r, ctx)).unwrap_or(Press::None);
             return match press {
                 Press::Activate(i) if page == Page::Applications => self.activate(i, ctx),
@@ -1987,6 +1971,8 @@ impl TaskMgr {
     fn key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Reply {
         if k.sym == keysym::ESCAPE
             && (self.procs.view.cancel_move()
+                | self.apps.view.cancel_move()
+                | self.svc.list.view.cancel_move()
                 | self.procs.cancel_resize()
                 | self.apps.cancel_resize()
                 | self.svc.list.cancel_resize()
@@ -2287,8 +2273,13 @@ impl TaskMgr {
                 if let Some(c) = held[0].column {
                     self.sort_by(c);
                 }
-                if let Some((from, to)) = held[0].moved {
-                    self.move_column(from, to);
+                let moved = [
+                    (Page::Applications, apps.moved),
+                    (Page::Processes, held[0].moved),
+                    (Page::Services, held[2].moved),
+                ];
+                for (page, (from, to)) in moved.into_iter().filter_map(|(p, m)| Some((p, m?))) {
+                    self.move_list_column(page, from, to, ctx);
                 }
                 if let Some(c) = held[2].column {
                     self.sort_services(c);
@@ -2515,7 +2506,7 @@ impl App for TaskMgr {
         if self.pick.is_some() {
             kids.push(Child {
                 id: PICK,
-                title: tr!("select-columns-title"),
+                title: selectcols::title(self.pick_for),
                 size: (self.forms.as_ref())
                     .map_or(selectcols::CLIENT, |t| t.text.size(selectcols::CLIENT)),
                 fixed: true,

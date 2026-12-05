@@ -1,81 +1,135 @@
-//! View > Select Columns...: the open page's columns, Processes or Applications, in a
-//! [`ColumnPick`], the shown ones first in their order and the rest after them in table order.
-//! Image Name (Name) stays ticked and first, and the list opens on it.
+//! View > Select Columns... and the header menu: the open page's columns, Applications,
+//! Processes or Services, the shown ones first in their order and the rest after them in table
+//! order. The first column (Name, Image Name) stays ticked and first, and the list opens on it.
 
+use repriseapp::headermenu::HeaderRow;
 use reprisekit::controls::columnpick::{self, ColumnPick, Row};
 use reprisekit::tr;
 
+use crate::Page;
 use crate::apptree::Col as TreeCol;
 use crate::columns::{Column, SPECS};
+use crate::svcpage::SvcCol;
 
 pub use reprisekit::controls::columnpick::{CANCEL, DOWN, LIST, OK, UP};
 
 pub const CLIENT: (i32, i32) = columnpick::client(false);
 
-/// A row of either page's list.
+/// A column of any page's list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PickCol {
     Proc(Column),
     App(TreeCol),
+    Svc(SvcCol),
 }
 
 impl PickCol {
     pub fn proc(self) -> Option<Column> {
         match self {
             PickCol::Proc(c) => Some(c),
-            PickCol::App(_) => None,
+            _ => None,
         }
     }
 
     pub fn app(self) -> Option<TreeCol> {
         match self {
             PickCol::App(c) => Some(c),
-            PickCol::Proc(_) => None,
+            _ => None,
+        }
+    }
+
+    pub fn svc(self) -> Option<SvcCol> {
+        match self {
+            PickCol::Svc(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    fn label(self) -> String {
+        match self {
+            PickCol::Proc(c) => (crate::columns::spec(c).label)(),
+            PickCol::App(c) => match c {
+                TreeCol::Name => tr!("col-program-name"),
+                TreeCol::Pid => tr!("pick-pid"),
+                TreeCol::Cpu => tr!("pick-cpu"),
+                TreeCol::Memory => tr!("pick-memory"),
+                TreeCol::Swap => tr!("col-swap"),
+                TreeCol::Disk => tr!("pick-disk"),
+                TreeCol::Gpu => tr!("pick-gpu"),
+                TreeCol::GpuMemory => tr!("pick-gpu-memory"),
+                TreeCol::CommandLine => tr!("pick-cmdline"),
+            },
+            PickCol::Svc(c) => c.title(),
         }
     }
 }
 
 pub type Pick = ColumnPick<PickCol>;
 
-/// The Processes columns: `shown` ticked in its order, then the hidden columns in table order.
-pub fn pick(shown: &[Column]) -> Pick {
-    let all = SPECS.iter().map(|s| s.col);
-    rows(shown, all, PickCol::Proc, |c| {
-        (crate::columns::spec(c).label)()
-    })
+/// The selector naming `page`'s list in Select Columns' title and intro.
+fn list_key(page: Page) -> &'static str {
+    match page {
+        Page::Applications => "applications",
+        Page::Services => "services",
+        _ => "processes",
+    }
 }
 
-/// The Applications columns, as [`pick`] lists the Processes ones.
-pub fn pick_apps(shown: &[TreeCol]) -> Pick {
-    rows(shown, TreeCol::ALL.into_iter(), PickCol::App, |c| match c {
-        TreeCol::Name => tr!("col-program-name"),
-        TreeCol::Pid => tr!("pick-pid"),
-        TreeCol::Cpu => tr!("pick-cpu"),
-        TreeCol::Memory => tr!("pick-memory"),
-        TreeCol::Swap => tr!("col-swap"),
-        TreeCol::Disk => tr!("pick-disk"),
-        TreeCol::Gpu => tr!("pick-gpu"),
-        TreeCol::GpuMemory => tr!("pick-gpu-memory"),
-        TreeCol::CommandLine => tr!("pick-cmdline"),
-    })
+/// Select Columns' title for `page`'s list.
+pub fn title(page: Page) -> String {
+    tr!("select-columns-title", list = list_key(page))
 }
 
-fn rows<T: Copy + PartialEq>(
-    shown: &[T],
-    all: impl Iterator<Item = T>,
-    id: fn(T) -> PickCol,
-    label: impl Fn(T) -> String,
-) -> Pick {
-    let rows = (shown.iter().copied())
-        .chain(all.filter(|c| !shown.contains(c)))
+/// Every column of `page`'s list in table order; none on a page whose columns are fixed.
+fn table(page: Page) -> Vec<PickCol> {
+    match page {
+        Page::Applications => TreeCol::ALL.into_iter().map(PickCol::App).collect(),
+        Page::Processes => SPECS.iter().map(|s| PickCol::Proc(s.col)).collect(),
+        Page::Services => SvcCol::ALL.into_iter().map(PickCol::Svc).collect(),
+        Page::Performance | Page::Users => Vec::new(),
+    }
+}
+
+/// `page`'s columns: `shown` ticked in its order, then the hidden ones in table order.
+fn rows(page: Page, shown: &[PickCol]) -> Vec<Row<PickCol>> {
+    (shown.iter().copied())
+        .chain(table(page).into_iter().filter(|c| !shown.contains(c)))
         .map(|c| Row {
-            id: id(c),
-            label: label(c),
+            id: c,
+            label: c.label(),
             shown: shown.contains(&c),
             width: None,
         })
-        .collect();
-    ColumnPick::new(&tr!("intro"), rows)
+        .collect()
+}
+
+/// Select Columns for `page`'s list, which shows `shown`.
+pub fn pick(page: Page, shown: &[PickCol]) -> Pick {
+    let intro = tr!("intro", list = list_key(page));
+    ColumnPick::new(&intro, rows(page, shown))
+}
+
+/// The header menu's column rows for `page`'s list, as Select Columns lists them; the first
+/// column greys.
+pub fn header_rows(page: Page, shown: &[PickCol]) -> Vec<HeaderRow<PickCol>> {
+    (rows(page, shown).into_iter().enumerate())
+        .map(|(i, r)| HeaderRow {
+            title: r.label,
+            shown: r.shown,
+            toggles: (i > 0).then_some(r.id),
+        })
+        .collect()
+}
+
+/// `picked` in its order, each column once, `first` first whether picked or not.
+pub fn first_then<T: Copy + PartialEq>(first: T, picked: impl IntoIterator<Item = T>) -> Vec<T> {
+    let mut shown = vec![first];
+    for c in picked {
+        if !shown.contains(&c) {
+            shown.push(c);
+        }
+    }
+    shown
 }
 
 #[cfg(test)]
@@ -84,7 +138,8 @@ mod tests {
 
     #[test]
     fn the_shown_columns_come_first_in_their_order_then_the_rest_in_table_order() {
-        let mut p = pick(&[Column::Name, Column::Memory, Column::Pid]);
+        let shown = [Column::Name, Column::Memory, Column::Pid].map(PickCol::Proc);
+        let mut p = pick(Page::Processes, &shown);
         let rows = p.rows();
         assert_eq!(
             rows[..4],

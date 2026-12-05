@@ -3,7 +3,13 @@
 ## Window
 title = Task Manager
 warning-title = Task Manager Warning
-select-columns-title = Select Columns
+# $list is applications, processes or services: the page whose list the box picks for.
+select-columns-title =
+    { $list ->
+        [applications] Select Columns: Applications
+        [services] Select Columns: Services
+       *[processes] Select Columns: Processes
+    }
 
 ## Tabs and columns
 tab-applications = Applications
@@ -179,7 +185,13 @@ cell-percent = { NUMBER($n, useGrouping: "false") }%
 value-unreadable = -
 
 ## Select Columns dialog
-intro = Pick the columns the Processes page shows.
+# $list as in select-columns-title.
+intro =
+    { $list ->
+        [applications] Pick the columns the Applications page shows.
+        [services] Pick the columns the Services page shows.
+       *[processes] Pick the columns the Processes page shows.
+    }
 pick-name = Image Name
 pick-pid = PID (Process Identifier)
 pick-user = User Name

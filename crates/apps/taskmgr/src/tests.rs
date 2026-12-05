@@ -742,6 +742,14 @@ fn titles(t: &TaskMgr) -> Vec<String> {
         .collect()
 }
 
+fn set_proc_columns(t: &mut TaskMgr, ctx: &mut Ctx, cols: Vec<ProcColumn>) {
+    t.set_cols(
+        Page::Processes,
+        cols.into_iter().map(PickCol::Proc).collect(),
+        ctx,
+    );
+}
+
 /// Ticks `keys` in Select Columns and presses OK.
 fn pick_columns(t: &mut TaskMgr, ctx: &mut Ctx, keys: &[&str]) {
     t.act(t.menu_act(2, &[4]).expect("Select Columns..."));
@@ -770,7 +778,7 @@ fn select_columns_opens_on_the_processes_and_applications_pages() {
     t.act(Act::SelectColumns);
     let kids = t.children();
     assert_eq!(kids.len(), 1);
-    assert!(kids[0].modal && kids[0].title == "Select Columns");
+    assert!(kids[0].modal && kids[0].title == "Select Columns: Processes");
     let rows = t.pick.as_mut().unwrap().rows();
     assert_eq!(rows[0], (PickCol::Proc(ProcColumn::Name), true, None));
     assert!(rows.contains(&(PickCol::Proc(ProcColumn::CommandLine), false, None)));
@@ -861,7 +869,7 @@ fn the_disk_column_turns_the_io_reading_on_and_off() {
     t.take(s, &mut ctx);
     assert_eq!(t.procs.view.rows[0].cells[5], "2 KB/s");
     assert_eq!(t.procs.view.rows[1].cells[5], "", "blank where unreadable");
-    t.set_columns(columns::defaults());
+    set_proc_columns(&mut t, &mut ctx, columns::defaults());
     assert_eq!(
         sent(&cmds),
         [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]
@@ -893,7 +901,7 @@ fn the_gpu_column_turns_the_gpu_client_reading_on_and_off() {
     assert_eq!(t.procs.view.columns[5].title, "GPU");
     assert_eq!(t.procs.view.rows[0].cells[5], "25");
     assert_eq!(t.procs.view.rows[1].cells[5], "", "blank without a client");
-    t.set_columns(columns::defaults());
+    set_proc_columns(&mut t, &mut ctx, columns::defaults());
     assert_eq!(
         sent(&cmds),
         [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]
@@ -948,7 +956,7 @@ fn a_split_disk_column_turns_the_io_reading_on_and_shows_each_direction() {
     assert_eq!(titles(&t)[5..], ["Disk Write/s", "Disk Read Total"]);
     assert_eq!(t.procs.view.rows[0].cells[5..], ["3 KB/s", "5,120 K"]);
     assert_eq!(t.procs.view.rows[1].cells[5], "", "blank where unreadable");
-    t.set_columns(columns::defaults());
+    set_proc_columns(&mut t, &mut ctx, columns::defaults());
     assert_eq!(
         sent(&cmds),
         [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]
@@ -1067,7 +1075,7 @@ fn a_cpu_figure_reads_with_its_unit_and_draws_as_two_digits() {
 fn hiding_the_sorted_column_sorts_by_image_name() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
-    t.set_columns(vec![ProcColumn::Pid]);
+    set_proc_columns(&mut t, &mut ctx, vec![ProcColumn::Pid]);
     assert_eq!(titles(&t), ["Image Name", "PID"]);
     assert_eq!(t.procs.view.sort, Some((0, true)));
 }
@@ -3096,7 +3104,7 @@ thread_local! {
     static LOGS: std::cell::RefCell<Vec<(Manager, String)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-fn services_mgr(ctx: &mut Ctx) -> TaskMgr {
+pub(crate) fn services_mgr(ctx: &mut Ctx) -> TaskMgr {
     let mut t = loaded(ctx);
     t.svc.run_job = |job, _| JOBS.with_borrow_mut(|j| j.push(job));
     t.svc.read_log = |m, name, _| LOGS.with_borrow_mut(|l| l.push((m, name)));

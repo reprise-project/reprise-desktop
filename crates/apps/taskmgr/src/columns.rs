@@ -223,13 +223,7 @@ pub fn defaults() -> Vec<Column> {
 
 /// `picked` in its order, each column once, Image Name first whether picked or not.
 pub fn shown(picked: impl IntoIterator<Item = Column>) -> Vec<Column> {
-    let mut shown = vec![Column::Name];
-    for c in picked {
-        if !shown.contains(&c) {
-            shown.push(c);
-        }
-    }
-    shown
+    crate::selectcols::first_then(Column::Name, picked)
 }
 
 /// What a process with no arguments (a kernel thread, a zombie) shows for its command line: its

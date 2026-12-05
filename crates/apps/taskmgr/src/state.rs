@@ -1,5 +1,5 @@
 //! Task Manager's state in `$XDG_STATE_HOME/reprise/taskmgr.toml`: the Options and View menus'
-//! picks and the Processes and Applications columns.
+//! picks and the Applications, Processes and Services columns.
 
 use std::collections::BTreeMap;
 
@@ -21,6 +21,9 @@ pub struct State {
     /// The Applications columns shown, in their order, by [`crate::apptree::Col::key`]; None
     /// shows the defaults.
     pub app_columns: Option<Vec<String>>,
+    /// The Services columns shown, in their order, by [`crate::svcpage::SvcCol::key`]; None
+    /// shows them all.
+    pub svc_columns: Option<Vec<String>>,
 }
 
 #[cfg(test)]
@@ -43,6 +46,7 @@ mod tests {
             columns: Some(vec!["name".into(), "command_line".into()]),
             widths: BTreeMap::from([("name".into(), 150)]),
             app_columns: Some(vec!["name".into(), "command_line".into()]),
+            svc_columns: Some(vec!["name".into(), "status".into()]),
         };
         repriseconf::statefile::save(&path, &s);
         assert_eq!(repriseconf::statefile::load::<State>(&path), s);
