@@ -984,6 +984,7 @@ impl TaskMgr {
         for ((row, _), l) in v.rows.rows.0.iter_mut().zip(&self.lines) {
             row.cells = self.app_cols.iter().map(|&c| l.cell(c)).collect();
         }
+        self.want_readings();
         self.refit = true;
     }
 
@@ -1123,8 +1124,15 @@ impl TaskMgr {
         let sheets = self.details.iter().any(|s| !s.ended);
         self.send(worker::Cmd::Gpu(apps || drm || sheets));
         self.send(worker::Cmd::Programs(apps));
-        let net = self.columns.iter().any(|c| c.reads_net());
-        self.send(worker::Cmd::Net(net || self.page() == Page::Networking));
+        self.send(worker::Cmd::Net(self.wants_net()));
+    }
+
+    /// The open page or a picked column shows sockets.
+    fn wants_net(&self) -> bool {
+        let apps = self.page() == Page::Applications;
+        self.page() == Page::Networking
+            || self.columns.iter().any(|c| c.reads_net())
+            || (apps && self.app_cols.iter().any(|c| c.reads_net()))
     }
 
     fn send(&self, cmd: worker::Cmd) {
@@ -1280,7 +1288,12 @@ impl TaskMgr {
             .fold((0, 0), |(u, t), (a, b)| (u + a, t + b));
         let busiest = |v: &mut dyn Iterator<Item = f64>| v.reduce(f64::max);
         let total = |c: TreeCol| match c {
-            TreeCol::Name | TreeCol::Pid | TreeCol::CommandLine => None,
+            TreeCol::Name
+            | TreeCol::Pid
+            | TreeCol::CommandLine
+            | TreeCol::Connections
+            | TreeCol::TcpIn
+            | TreeCol::TcpOut => None,
             TreeCol::Cpu => s.cpu,
             TreeCol::Memory => pct(s.mem.used(), s.mem.total),
             TreeCol::Swap => pct(s.mem.swap_used(), s.mem.swap_total),
@@ -2468,6 +2481,7 @@ fn tree_width(c: TreeCol) -> i32 {
         TreeCol::Pid => 42,
         TreeCol::Cpu | TreeCol::Gpu => 44,
         TreeCol::Memory | TreeCol::GpuMemory => 72,
+        TreeCol::Connections | TreeCol::TcpIn | TreeCol::TcpOut => 72,
         TreeCol::Swap => 56,
         TreeCol::Disk => 60,
         TreeCol::CommandLine => 200,
@@ -2487,6 +2501,9 @@ fn tree_title(c: TreeCol) -> String {
         TreeCol::Disk => tr!("col-disk"),
         TreeCol::Gpu => tr!("col-gpu"),
         TreeCol::GpuMemory => tr!("col-gpu-memory"),
+        TreeCol::Connections => tr!("col-connections"),
+        TreeCol::TcpIn => tr!("col-tcp-in"),
+        TreeCol::TcpOut => tr!("col-tcp-out"),
         TreeCol::CommandLine => tr!("col-cmdline"),
     }
 }
@@ -2599,6 +2616,7 @@ impl App for TaskMgr {
             let apps = self.page() == Page::Applications;
             s.disk = apps || self.columns.iter().any(|c| c.reads_disk());
             s.programs = apps;
+            s.net = self.wants_net();
             if let Some(d) = s.devices.as_mut() {
                 d.proc_gpu = apps || self.columns.iter().any(|c| c.reads_drm());
             }
