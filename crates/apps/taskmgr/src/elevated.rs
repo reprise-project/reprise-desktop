@@ -13,6 +13,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -615,30 +616,71 @@ pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
     }
 }
 
+/// A process End Process gave the helper, and whether the helper signalled it.
+pub type Signalled = (Key, bool);
+
 /// Sends `sig` to each of `procs` (a pid and its start time) off the event loop, one helper and
-/// one password prompt per process, one after another. A dismissed prompt ends the rest.
-pub fn end_all(procs: Vec<(i32, u64)>, sig: i32) {
-    let Some(signal) = Signal::of(sig) else {
-        return;
-    };
-    std::thread::spawn(move || {
-        for (pid, start) in procs {
-            let Some(pid) = u32::try_from(pid).ok().filter(|&p| p > 1) else {
-                continue;
+/// one password prompt per process, one after another, and tells `told` of each whether it was
+/// signalled, waking `wake`. A dismissed prompt ends the rest unsignalled.
+pub fn end_all(procs: Vec<Key>, sig: i32, told: Sender<Signalled>, wake: repriseapp::Waker) {
+    end_all_with(procs, sig, told, wake, end_one);
+}
+
+/// [`end_all`] ending each process with `end_one`.
+fn end_all_with(
+    procs: Vec<Key>,
+    sig: i32,
+    told: Sender<Signalled>,
+    wake: repriseapp::Waker,
+    end_one: fn(Target) -> Option<bool>,
+) -> Option<std::thread::JoinHandle<()>> {
+    let signal = Signal::of(sig)?;
+    Some(std::thread::spawn(move || {
+        let mut left = procs.into_iter();
+        while let Some(key @ (pid, start)) = left.next() {
+            let signalled = match u32::try_from(pid).ok().filter(|&p| p > 1) {
+                Some(pid) => end_one(Target { pid, start, signal }),
+                None => Some(false),
             };
-            let run = Run::End(Target { pid, start, signal });
-            match Helper::start(run).map(|mut h| h.ended()) {
-                Ok(Ok(Ended::Sent)) => log::info!("End Process {pid}: sent {}", signal.arg()),
-                Ok(Ok(e)) => log::info!("End Process {pid}: {e:?}"),
-                Ok(Err(e)) => log::warn!("End Process {pid}: {e}"),
-                Err(Failure::Dismissed) => {
-                    log::info!("End Process {pid}: the prompt was dismissed; the rest are left");
-                    return;
+            let Some(signalled) = signalled else {
+                for k in std::iter::once(key).chain(left) {
+                    let _ = told.send((k, false));
                 }
-                Err(e) => log::info!("End Process {pid}: no helper: {e:?}"),
-            }
+                wake.wake();
+                return;
+            };
+            let _ = told.send((key, signalled));
+            wake.wake();
         }
-    });
+    }))
+}
+
+/// Ends `target` through a helper of its own: whether it was signalled, or None when its prompt
+/// was dismissed.
+fn end_one(target: Target) -> Option<bool> {
+    let (pid, signal) = (target.pid, target.signal);
+    match Helper::start(Run::End(target)).map(|mut h| h.ended()) {
+        Ok(Ok(Ended::Sent)) => {
+            log::info!("End Process {pid}: sent {}", signal.arg());
+            Some(true)
+        }
+        Ok(Ok(e)) => {
+            log::info!("End Process {pid}: {e:?}");
+            Some(false)
+        }
+        Ok(Err(e)) => {
+            log::warn!("End Process {pid}: {e}");
+            Some(false)
+        }
+        Err(Failure::Dismissed) => {
+            log::info!("End Process {pid}: the prompt was dismissed; the rest are left");
+            None
+        }
+        Err(e) => {
+            log::info!("End Process {pid}: no helper: {e:?}");
+            Some(false)
+        }
+    }
 }
 
 /// Whether the user is an administrator to polkit, which offers them the helper.
@@ -953,6 +995,41 @@ pub(crate) mod tests {
             "a helper that failed on a sheet's ask is lost"
         );
         assert!(r.link().is_none());
+    }
+
+    static ENDED: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+    #[test]
+    fn a_dismissed_prompt_reports_it_and_the_rest_unsignalled() {
+        let (told, reports) = std::sync::mpsc::channel();
+        let procs = vec![(5, 50), (1, 10), (6, 60), (7, 70)];
+        let end_one = |t: Target| {
+            ENDED.lock().unwrap().push(t.pid);
+            (t.pid != 6).then_some(true)
+        };
+        let thread = end_all_with(
+            procs,
+            libc::SIGTERM,
+            told,
+            repriseapp::Waker::noop(),
+            end_one,
+        );
+        thread.unwrap().join().unwrap();
+        let got: Vec<Signalled> = reports.try_iter().collect();
+        assert_eq!(
+            got,
+            [
+                ((5, 50), true),
+                ((1, 10), false),
+                ((6, 60), false),
+                ((7, 70), false)
+            ]
+        );
+        assert_eq!(
+            *ENDED.lock().unwrap(),
+            [5, 6],
+            "never pid 1, nothing after the dismissal"
+        );
     }
 
     #[test]
