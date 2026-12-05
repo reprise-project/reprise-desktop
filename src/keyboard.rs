@@ -369,8 +369,9 @@ impl State {
         );
         let forward = intercepted.is_none();
         if pressed {
-            let to = (keyboard.current_focus())
-                .filter(|_| forward)
+            // A key the input method takes for Reprise's own field is no input to a client.
+            let to = (self.client_hearing_keys())
+                .filter(|_| forward && !to_ime)
                 .and_then(|f| f.client())
                 .map(|c| c.id());
             self.last_press.input_to(to.as_ref());

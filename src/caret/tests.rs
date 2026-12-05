@@ -262,6 +262,10 @@ fn a_client_menu_holding_the_keyboard_hears_a_leave_under_start_and_its_window_t
     settle(&mut h, &mut c);
     assert!(h.state.key_modes().menus_open, "Start is open");
     assert_eq!(c.side.keyboard_focus, None, "the client hears a leave");
+    assert!(
+        !crate::popupgrab::open(&h.state),
+        "the client's menu closed"
+    );
 
     keys(&mut h, &[(ESC, true), (ESC, false)]);
     settle(&mut h, &mut c);
@@ -269,6 +273,121 @@ fn a_client_menu_holding_the_keyboard_hears_a_leave_under_start_and_its_window_t
         c.side.keyboard_focus.is_some(),
         "the client has the keyboard back"
     );
+    c.side.key_log.clear();
+    keys(&mut h, &[(A, true), (A, false)]);
+    settle(&mut h, &mut c);
+    assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
+}
+
+/// Start, a window menu, the launcher, the overview and the clock's popup over a focused window.
+#[test]
+fn a_popup_that_takes_every_key_withholds_the_window_and_escape_gives_one_enter() {
+    type Open = fn(&mut Harness, crate::window::WindowId);
+    let openers: [(&str, &str, Open); 6] = [
+        ("Classic Start", "classic", |h, _| {
+            h.state.toggle_start_from_keys()
+        }),
+        ("Glass Start", "glass", |h, _| {
+            h.state.toggle_start_from_keys()
+        }),
+        ("a window menu", "classic", |h, w| {
+            h.state.open_window_menu_below(w, false)
+        }),
+        ("the launcher", "classic", |h, _| h.state.toggle_launcher()),
+        ("the overview", "classic", |h, _| h.state.open_overview()),
+        ("the calendar", "classic", |h, _| {
+            let bar = h.state.bars[0].tree;
+            crate::calendarview::clock_press(&mut h.state, bar, (0, 0), 0, false);
+        }),
+    ];
+    for (name, style, open) in openers {
+        let toml = format!("startmenu_style = \"{style}\"\n");
+        let mut h = Harness::with_config(crate::config::Config::parse(&toml).unwrap());
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let window = c.side.shells[t.shell].surface.clone();
+        settle(&mut h, &mut c);
+        let (held, enters, leaves) = (seat_focus(&h), c.side.enters, c.side.leaves);
+
+        open(&mut h, t.id);
+        settle(&mut h, &mut c);
+        let keyboard = h.state.seat.get_keyboard().unwrap();
+        assert!(keyboard.is_withheld(), "{name}: withheld");
+        assert_eq!(seat_focus(&h), held, "{name}: the seat's focus stays");
+        assert_eq!(h.state.focused, Some(t.id), "{name}");
+        assert_eq!(
+            c.side.shells[t.shell].activated.last(),
+            Some(&true),
+            "{name}: the toplevel stays activated"
+        );
+        assert_eq!(c.side.keyboard_focus, None, "{name}");
+        assert_eq!(c.side.leaves, leaves + 1, "{name}: one leave");
+        c.side.key_log.clear();
+        keys(&mut h, &[(A, true), (A, false)]);
+        settle(&mut h, &mut c);
+        assert_eq!(keys_heard(&c), [], "{name}: the window hears no key");
+
+        // A search field takes the first Escape to clear what was typed.
+        for _ in 0..2 {
+            keys(&mut h, &[(ESC, true), (ESC, false)]);
+            settle(&mut h, &mut c);
+        }
+        assert!(!keyboard.is_withheld(), "{name}: Escape closes it");
+        assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window), "{name}");
+        assert_eq!(c.side.enters, enters + 1, "{name}: one enter");
+        c.side.key_log.clear();
+        keys(&mut h, &[(A, true), (A, false)]);
+        settle(&mut h, &mut c);
+        assert_eq!(
+            keys_heard(&c),
+            [(A, true), (A, false)],
+            "{name}: typing reaches it"
+        );
+    }
+}
+
+#[test]
+fn start_from_the_keys_closes_x11_menus() {
+    use crate::xwayland::menus::DISMISSES;
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    h.map_toplevel(&mut c, "test.app", 300, 200);
+    settle(&mut h, &mut c);
+
+    DISMISSES.set(0);
+    keys(&mut h, &[(SUPER, true), (SUPER, false)]);
+    settle(&mut h, &mut c);
+    assert!(h.state.key_modes().menus_open, "Start is open");
+    assert_eq!(DISMISSES.get(), 1);
+}
+
+#[test]
+fn escape_from_start_over_a_bars_closed_menu_gives_the_window_the_keyboard() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let window = c.side.shells[t.shell].surface.clone();
+    let mut bar = h.connect();
+    let panel = h.map_panel(&mut bar);
+    h.click(20.0, 10.0);
+    h.panel_popup(&mut bar, &panel, 120, 90, true);
+    settle(&mut h, &mut c);
+    assert!(
+        crate::popupgrab::open(&h.state),
+        "the bar's menu holds the grab"
+    );
+    assert_eq!(h.state.focused, Some(t.id));
+
+    keys(&mut h, &[(SUPER, true), (SUPER, false)]);
+    settle(&mut h, &mut c);
+    assert!(h.state.key_modes().menus_open, "Start is open");
+    assert!(!crate::popupgrab::open(&h.state), "the bar's menu closed");
+    keys(&mut h, &[(ESC, true), (ESC, false)]);
+    settle(&mut h, &mut c);
+    assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window));
     c.side.key_log.clear();
     keys(&mut h, &[(A, true), (A, false)]);
     settle(&mut h, &mut c);

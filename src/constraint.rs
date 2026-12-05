@@ -129,8 +129,8 @@ impl State {
     }
 
     fn wanted_constraint(&self) -> Option<WlSurface> {
-        // Menus, the switcher, the launcher, panels and dialogs take the keyboard without moving
-        // the seat's focus off the window, so they are checked on their own.
+        // Menus, the switcher, the launcher and panels take the keys an idle before the window's
+        // keyboard is withheld; a dialog with the keyboard leaves no client one.
         if self.desktop_locked()
             || self.interaction != Interaction::Idle
             || !self.menus.is_empty()
@@ -148,7 +148,7 @@ impl State {
         let pointer = self.seat.get_pointer()?;
         let surface = pointer.current_focus()?.surface()?.clone();
         let origin = self.focus_origin(&surface)?;
-        let keyboard = self.seat.get_keyboard()?.current_focus()?;
+        let keyboard = self.client_hearing_keys()?;
         if root_of(&surface) != root_of(&keyboard) {
             return None;
         }
@@ -379,5 +379,44 @@ mod tests {
             waited < std::time::Duration::from_secs(1),
             "the poll returned at once, not after its 3 s timeout"
         );
+    }
+
+    #[test]
+    fn a_confined_pointer_goes_free_under_the_calendar_and_the_overview() {
+        const KEY_ESC: u32 = 1;
+        let opens: [fn(&mut crate::harness::Harness); 2] = [
+            |h| {
+                let bar = h.state.bars[0].tree;
+                crate::calendarview::clock_press(&mut h.state, bar, (0, 0), 0, false);
+            },
+            |h| h.state.open_overview(),
+        ];
+        for open in opens {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+            let (x, y) = h.state.win(t.id).unwrap().surface_origin();
+            h.pointer_to(f64::from(x + 50), f64::from(y + 50));
+            h.confine_pointer(&mut c, t);
+            h.state.refresh_constraint();
+            let main = h.state.win(t.id).unwrap().wl_surface().clone();
+            assert_eq!(h.state.pointers.constrained.as_ref(), Some(&main));
+
+            open(&mut h);
+            h.run_for(20);
+            h.state.refresh_constraint();
+            assert_eq!(h.state.pointers.constrained, None, "free while it is open");
+
+            h.key(KEY_ESC, true);
+            h.key(KEY_ESC, false);
+            h.run_for(20);
+            h.state.refresh_constraint();
+            assert_eq!(
+                h.state.pointers.constrained.as_ref(),
+                Some(&main),
+                "confined again"
+            );
+        }
     }
 }

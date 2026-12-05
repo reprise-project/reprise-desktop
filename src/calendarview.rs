@@ -6,9 +6,9 @@
 //! there closes it. Its arrows step the month.
 //!
 //! While open it owns the keyboard and the reader's focus over a window, a
-//! dialog or the taskbar (`keyroute::route`, `access::focus_of`), and takes
+//! dialog or the taskbar (`keyroute::route`, `access::focus_of`), and withholds
 //! the seat's keyboard from a focused window as a menu does
-//! (`access::takes_keyboard`), giving it back as it closes. The arrow keys
+//! (`State::follow_client_keyboard`), giving it back as it closes. The arrow keys
 //! move a focused day, PageUp and PageDown step the month, Home or
 //! a click on the date line goes back to today, and Escape closes it; it
 //! swallows every other press. A bind, a global shortcut or the Super tap
@@ -466,8 +466,6 @@ pub fn close(state: &mut State) {
     }
     state.destroy_redrawn(v.tree);
     reprisekit::interfaces::forget_clock_faces();
-    // Now, not at the next sync: a bind that closed it may open a panel at the window's caret.
-    crate::access::settle_keyboard(state);
     crate::access::touch(state);
     crate::autohideview::poke(state);
 }

@@ -1116,7 +1116,8 @@ impl Harness {
     }
 
     /// A `w`x`h` xdg popup on `panel` below its top edge, mapped with its first buffer; with
-    /// `grab`, it asks for the seat's grab under the last keyboard enter's serial, as a menu does.
+    /// `grab`, it asks for the seat's grab under the client's last enter or press serial, as a
+    /// menu does.
     pub fn panel_popup(
         &mut self,
         c: &mut TestClient,
@@ -1138,7 +1139,8 @@ impl Harness {
         panel.get_popup(&popup);
         positioner.destroy();
         if grab {
-            popup.grab(c.side.seat.as_ref().expect("wl_seat"), c.side.enter_serial);
+            let serial = c.side.enter_serial.max(c.side.button_serial);
+            popup.grab(c.side.seat.as_ref().expect("wl_seat"), serial);
         }
         surface.commit();
         self.roundtrip(c);
@@ -1512,6 +1514,7 @@ impl TestClient {
             configures: 0,
             floor: (0, 0),
             suspended: Vec::new(),
+            activated: Vec::new(),
             wm_caps: None,
         });
         i
@@ -1858,6 +1861,8 @@ pub struct Shell {
     pub floor: (i32, i32),
     /// Whether each toplevel configure carried the suspended state, oldest first.
     pub suspended: Vec<bool>,
+    /// Whether each toplevel configure carried the activated state, oldest first.
+    pub activated: Vec<bool>,
     /// The capabilities the last `wm_capabilities` event offered; None before any.
     pub wm_caps: Option<Vec<xdg_toplevel::WmCapabilities>>,
 }
@@ -2102,10 +2107,15 @@ impl wc::Dispatch<xdg_toplevel::XdgToplevel, usize> for ClientSide {
                 states,
             } => {
                 st.shells[i].pending = (width, height);
-                let suspended = xdg_toplevel::State::Suspended as u32;
-                (st.shells[i].suspended).push(
-                    (states.as_chunks::<4>().0.iter()).any(|&b| u32::from_ne_bytes(b) == suspended),
-                );
+                let has = |s: xdg_toplevel::State| {
+                    (states.as_chunks::<4>().0.iter()).any(|&b| u32::from_ne_bytes(b) == s as u32)
+                };
+                st.shells[i]
+                    .suspended
+                    .push(has(xdg_toplevel::State::Suspended));
+                st.shells[i]
+                    .activated
+                    .push(has(xdg_toplevel::State::Activated));
             }
             xdg_toplevel::Event::ConfigureBounds { width, height } => {
                 st.shells[i].bounds = (width, height);

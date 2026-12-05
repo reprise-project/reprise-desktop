@@ -628,6 +628,12 @@ pub fn focus_layer(state: &mut State, wl: &WlSurface) {
     state.enter_keyboard(Some(wl.clone()));
 }
 
+/// Whether `surface` is a layer surface that asked for no keyboard.
+pub(crate) fn takes_no_keys(state: &State, surface: &WlSurface) -> bool {
+    (state.layer_of(surface).and_then(|l| l.seen))
+        .is_some_and(|w| w.keyboard == KeyboardInteractivity::None)
+}
+
 pub fn press(state: &mut State, surface: &WlSurface) {
     let root = popup_root(state, surface).unwrap_or_else(|| surface.clone());
     if state
