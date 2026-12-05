@@ -1396,6 +1396,48 @@ fn a_surface_that_takes_the_point_keeps_it_from_a_subsurface_below() {
 }
 
 #[test]
+fn at_a_fractional_scale_a_subsurface_at_a_negative_device_origin_draws_its_buffer_whole() {
+    let mut w = World::new();
+    let (parent_c, parent) = w.sized((41, 31), None);
+    let (_, child) = w.sized((11, 9), Some((&parent_c, (7, 5), false)));
+    let (left, right) = (w.left.clone(), w.right.clone());
+    let half = smithay::output::Scale::Fractional(1.5);
+    left.change_current_state(None, None, Some(half), None);
+    right.change_current_state(None, None, Some(half), Some((67, 0).into()));
+    let mut scene = Scene::<DummyRenderer>::new();
+    scene.add_output(&left);
+    scene.add_output(&right);
+    let root = scene.root();
+    scene.rect_create(root, (400, 400), [0.0, 0.0, 0.0, 1.0]);
+    let s = scene.surface_create(root, parent.clone());
+    let (l, r) = (View::of(&left).unwrap(), View::of(&right).unwrap());
+    assert_eq!(r.area.loc.x, 67, "side by side");
+    let check = |scene: &Scene<DummyRenderer>, view: &View, at: (i32, i32)| {
+        let p = geometry_of(scene, view, &parent);
+        let c = geometry_of(scene, view, &child);
+        assert!(c.loc.x < 0, "at {at:?} the child starts left of the output");
+        assert_eq!(
+            (c.loc - p.loc, c.size, p.size),
+            ((11, 8).into(), (17, 14).into(), (62, 47).into()),
+            "at {at:?}: the child sits round(10.5, 7.5) from its parent, 11 x 9 draws 17 x 14 \
+             and 41 x 31 draws 62 x 47, the buffer sizes a client rounds to at 150%"
+        );
+    };
+    for x in -13..=-8 {
+        scene.set_position(s, x, x);
+        assert!(
+            geometry_of(&scene, &l, &child).loc.y < 0,
+            "above the output"
+        );
+        check(&scene, &l, (x, x));
+    }
+    for x in 50..=59 {
+        scene.set_position(s, x, 3);
+        check(&scene, &r, (x, 3));
+    }
+}
+
+#[test]
 fn a_subsurface_rounding_onto_an_output_its_box_misses_is_neither_drawn_nor_hit_there() {
     let mut w = World::new();
     let (parent_c, parent) = w.sized((20, 10), None);
