@@ -4329,7 +4329,7 @@ fn end_process_on_another_users_process_goes_through_the_helper_for_an_administr
     click_row(&mut t, &mut ctx, i);
     // Init's pidfd: the test may not signal it, as it may not signal root's sshd.
     t.open_process = |_, _| reprisebus::pidfd::open(1);
-    t.end_elevated = |procs, sig| END_ELEVATED.with_borrow_mut(|e| e.push((procs, sig)));
+    t.end_elevated = |procs, sig, _, _| END_ELEVATED.with_borrow_mut(|e| e.push((procs, sig)));
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     let Some((_, ask)) = t.asks.up() else {
         panic!("End Process asks first");
@@ -4338,9 +4338,53 @@ fn end_process_on_another_users_process_goes_through_the_helper_for_an_administr
     t.asks.close();
     t.answered(ask, Some(0), &ctx);
     assert_eq!(END_ELEVATED.take(), [(vec![(300, 400)], libc::SIGTERM)]);
+    assert!(
+        t.ending.is_empty(),
+        "nothing is waited on until the prompt is answered"
+    );
+    t.signalled.0.send(((300, 400), true)).unwrap();
+    t.take_signalled();
     assert_eq!(
         t.ending.len(),
         1,
-        "End Now is offered if it outlives the wait"
+        "once signalled, End Now is offered if it outlives the wait"
     );
+}
+
+#[test]
+fn a_dismissed_prompt_for_another_users_process_ends_its_end_process_quietly() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    let mut s = snapshot();
+    s.procs.push(proc(300, "sshd", 0, 0.0, 4_096));
+    t.take(s.clone(), &mut ctx);
+    open(&mut t, &mut ctx, Page::Processes);
+    t.all_users = true;
+    t.admin = true;
+    t.take(s.clone(), &mut ctx);
+    let i = t.proc_rows.iter().position(|p| p.pid == 300).unwrap();
+    click_row(&mut t, &mut ctx, i);
+    t.open_process = |_, _| reprisebus::pidfd::open(1);
+    t.end_elevated = |_, _, _, _| {};
+    t.event(MAIN, key(keysym::DELETE), &mut ctx);
+    let Some((_, ask)) = t.asks.up() else {
+        panic!("End Process asks first");
+    };
+    let ask = ask.clone();
+    t.asks.close();
+    t.answered(ask, Some(0), &ctx);
+    // The password prompt stays up past the wait.
+    for e in &mut t.ending {
+        e.since -= END_WAIT;
+    }
+    t.take(s.clone(), &mut ctx);
+    assert!(
+        !end_now_up(&t),
+        "no End Now while the password prompt is up"
+    );
+    t.signalled.0.send(((300, 400), false)).unwrap();
+    t.take_signalled();
+    assert!(t.ending.is_empty() && t.ending_elevated.is_empty());
+    t.take(s, &mut ctx);
+    assert!(!end_now_up(&t), "no End Now for a process left running");
 }

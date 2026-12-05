@@ -397,6 +397,10 @@ enum AllDetails {
 
 type Started = Result<elevated::Helper, elevated::Failure>;
 
+/// Signals other users' processes, each a pid and start time, through the helper
+/// ([`elevated::end_all`]), and tells of each whether it was signalled.
+type EndElevated = fn(Vec<(i32, u64)>, i32, Sender<elevated::Signalled>, repriseapp::Waker);
+
 /// The pointer resting on a process row, by pid; `shown` once its command line is up. `pointer`
 /// is where the pointer is now, so a re-sort or scroll that puts another process under it
 /// closes the tip ([`pages::draw`]).
@@ -518,9 +522,11 @@ pub struct TaskMgr {
     /// Starts the details helper off the event loop and sends what came of it.
     start_details: fn(Sender<Started>, repriseapp::Waker),
     started: (Sender<Started>, Receiver<Started>),
-    /// Signals other users' processes, each a pid and start time, through the helper
-    /// ([`elevated::end_all`]).
-    end_elevated: fn(Vec<(i32, u64)>, i32),
+    end_elevated: EndElevated,
+    signalled: (Sender<elevated::Signalled>, Receiver<elevated::Signalled>),
+    /// The processes End Process asked the helper to end, with the name to wait on them under,
+    /// until it tells whether its prompt was answered: only one signalled is waited on.
+    ending_elevated: Vec<(String, Held)>,
     waker: repriseapp::Waker,
 }
 
@@ -616,6 +622,8 @@ impl TaskMgr {
             },
             started: channel(),
             end_elevated: elevated::end_all,
+            signalled: channel(),
+            ending_elevated: Vec::new(),
             waker: repriseapp::Waker::noop(),
         };
         t.show_columns();
@@ -1891,20 +1899,25 @@ impl TaskMgr {
                 // Signal 0 only checks; SIGTERM goes after the window read, so a box it raises
                 // is never among the windows up before.
                 let mut fds: Vec<(i32, OwnedFd)> = Vec::new();
-                let mut others = Vec::new();
-                for h in &procs {
+                let (mut own, mut others) = (Vec::new(), Vec::new());
+                for h in procs {
                     match worker::signal(&h.fd, 0).and_then(|()| h.fd.try_clone()) {
-                        Ok(fd) => fds.push((h.pid, fd)),
-                        Err(e) if self.denied(&e) => others.push((h.pid, h.start)),
+                        Ok(fd) => {
+                            fds.push((h.pid, fd));
+                            own.push(h);
+                        }
+                        Err(e) if self.denied(&e) => others.push(h),
                         Err(e) => log::info!("end process {}: {e}", h.pid),
                     }
                 }
-                if !fds.is_empty() || !others.is_empty() {
-                    self.wait_for(Target::Processes(procs), name);
+                if !own.is_empty() {
+                    self.wait_for(Target::Processes(own), name.clone());
                     worker::signal_in_order(fds, SIGTERM);
                 }
                 if !others.is_empty() {
-                    (self.end_elevated)(others, SIGTERM);
+                    let keys = others.iter().map(|h| (h.pid, h.start)).collect();
+                    (self.ending_elevated).extend(others.into_iter().map(|h| (name.clone(), h)));
+                    self.signal_elevated(keys, SIGTERM);
                 }
             }
             Ask::EndNow(Target::Client { window, pid, start }) => {
@@ -1926,11 +1939,33 @@ impl TaskMgr {
                     }
                 }
                 if !others.is_empty() {
-                    (self.end_elevated)(others, SIGKILL);
+                    self.signal_elevated(others, SIGKILL);
                 }
             }
             Ask::StopService(job) => self.run_service_job(job, ctx),
             Ask::LogOff(job) => self.run_user_job(job, ctx),
+        }
+    }
+
+    fn signal_elevated(&self, procs: Vec<(i32, u64)>, sig: i32) {
+        (self.end_elevated)(procs, sig, self.signalled.0.clone(), self.waker.clone());
+    }
+
+    /// Takes in what the helper did with the processes End Process gave it: one signalled is
+    /// waited on, so End Now is offered if it outlives the wait; one whose prompt was dismissed
+    /// or that it could not end is let go without a word.
+    fn take_signalled(&mut self) {
+        let told: Vec<elevated::Signalled> = self.signalled.1.try_iter().collect();
+        for ((pid, start), signalled) in told {
+            let Some(i) =
+                (self.ending_elevated.iter()).position(|(_, h)| (h.pid, h.start) == (pid, start))
+            else {
+                continue;
+            };
+            let (name, held) = self.ending_elevated.remove(i);
+            if signalled {
+                self.wait_for(Target::Processes(vec![held]), name);
+            }
         }
     }
 
@@ -2373,6 +2408,7 @@ impl TaskMgr {
                 for s in started {
                     self.details_started(s, ctx);
                 }
+                self.take_signalled();
                 let got: Vec<Snapshot> = match &self.worker {
                     Some(w) => w.rx.try_iter().collect(),
                     None => Vec::new(),
