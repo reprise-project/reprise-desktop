@@ -224,6 +224,7 @@ mod tests {
                 "Text Document"
             }
             .into(),
+            describing: None,
             drive: None,
             mount_root: false,
             trashed: None,

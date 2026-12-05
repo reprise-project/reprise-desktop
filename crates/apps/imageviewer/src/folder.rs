@@ -141,7 +141,8 @@ pub fn list(dir: &Path, (field, asc): Order) -> Vec<PathBuf> {
     let mut out: Vec<(SortBy, reprisekit::names::NaturalKey, PathBuf)> = (items.into_iter())
         .filter(|it| !hidden(&it.path))
         .filter(|it| repriseapp::decode::is_image(&it.path) && it.path.is_file())
-        .map(|it| {
+        .map(|mut it| {
+            it.describe(&globs);
             let by = SortBy::file(field, false, it.size, &it.kind, it.modified);
             (by, reprisekit::names::natural_key(&it.name), it.path)
         })

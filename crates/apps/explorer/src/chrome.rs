@@ -467,7 +467,8 @@ impl Explorer {
         }
         let (at, globs) = (path.clone(), self.globs.clone());
         let read = self.read_job(ctx, move || {
-            let l = reprisefs::launcher::Launcher::at(&at, &globs)?;
+            // The status names where a link points, not its target's type.
+            let l = reprisefs::launcher::Launcher::at_typed(&at, &globs, |_, _, _| String::new())?;
             window::shortcut_status_text(&l, &at)
         });
         let text = read.as_ref().ok().cloned().flatten();

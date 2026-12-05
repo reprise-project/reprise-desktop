@@ -138,39 +138,6 @@ impl Explorer {
         self.props_set_opens_with(sheet, app.name, app.icon, ctx);
     }
 
-    /// Fills in the open sheet's blank Type or Target type once a listing thread has read its
-    /// description, one read at a time. True when it filled one in.
-    pub(crate) fn land_sheet_type(&mut self, ctx: &Ctx) -> bool {
-        let read = match self.type_read.as_ref().map(|j| j.try_take()) {
-            Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => None,
-            Some(landed) => {
-                self.type_read = None;
-                landed.ok()
-            }
-        };
-        let sheet = self.props.as_ref().filter(|p| p.set.is_none());
-        let Some(mime) = sheet.and_then(|p| p.info.describing.clone()) else {
-            return false;
-        };
-        let described = match read {
-            Some((read, d)) if read == mime => d,
-            _ => match self.globs.memoised(&mime) {
-                Some(d) => d,
-                None if self.type_read.is_some() => return false,
-                None => {
-                    let globs = self.globs.clone();
-                    let read = move || {
-                        let d = globs.description(&mime);
-                        (mime, d)
-                    };
-                    self.type_read = Some(self.spawn_read(ctx, read));
-                    return false;
-                }
-            },
-        };
-        self.props.as_mut().is_some_and(|p| fill_type(p, described))
-    }
-
     /// The path, the sheet field's name and the caption's name for the current place's own sheet,
     /// or `None` where there is no sheet ([`place_sheet_of`]).
     #[cfg(test)]
@@ -415,7 +382,7 @@ impl Explorer {
             p.sheet.tabs.open = i;
         }
         self.props = props;
-        self.land_sheet_type(ctx);
+        self.land_type_reads(ctx);
         match (&read, self.props.as_ref().and_then(|p| p.set.clone())) {
             (SheetRead::Set(..), Some(set)) => self.walk_set_for_props(set, ctx),
             (SheetRead::One(g, _) | SheetRead::Bin(g, _), _) if g.drive.is_none() => {
@@ -454,7 +421,7 @@ impl Explorer {
             icon => icon,
         };
         if by_record {
-            (info.type_name, info.describing) = (facts.type_name.clone(), None);
+            (info.type_name, info.describing) = (facts.type_name.clone(), it.describing.clone());
         }
         let icon = props_icon(sheet_icon, &info.path, waits, ctx);
         let page = bin_page(&facts, it.label(), icon);
@@ -1715,7 +1682,7 @@ pub(crate) fn menu_entry_in<'a>(
 
 /// Puts the description a read landed (None: the generic type) into the sheet's blank Type line
 /// or, for a symlink, its Target type.
-fn fill_type(p: &mut Props, described: Option<String>) -> bool {
+pub(crate) fn fill_type(p: &mut Props, described: Option<String>) -> bool {
     use reprisefs::launcher::Kind;
     use reprisekit::text::escape_mnemonic;
     let generic = reprisefs::props::generic_type_name;
@@ -1729,7 +1696,12 @@ fn fill_type(p: &mut Props, described: Option<String>) -> bool {
         }
         return true;
     }
-    let text = described.unwrap_or_else(|| generic(&p.info.path));
+    let text = match (described, &p.restore) {
+        (Some(d), _) => d,
+        // A Recycle Bin item keeps the generic type of its original name.
+        (None, Some(_)) => return false,
+        (None, None) => generic(&p.info.path),
+    };
     // The Recycle Bin item's page shows its Type as plain lines, the General page as a label.
     let shown = match p.restore {
         Some(_) => text.clone(),

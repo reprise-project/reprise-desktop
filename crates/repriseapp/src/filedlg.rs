@@ -324,7 +324,10 @@ fn read(
     sizes: [i32; 3],
 ) -> Read {
     let globs = reprisefs::apps::mime_globs();
-    let rows = reprisefs::listing::dialog_rows(&path, &globs, hidden, keep);
+    let mut rows = reprisefs::listing::dialog_rows(&path, &globs, hidden, keep);
+    for r in &mut rows {
+        r.item.describe(&globs);
+    }
     let icons = ReadIcons::read(rows.iter().map(|r| &r.item), sizes, scale);
     Read {
         path,

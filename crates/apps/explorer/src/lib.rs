@@ -479,7 +479,8 @@ pub struct Explorer {
     defaults: Arc<reprisefs::props::Defaults>,
     defaults_landed: bool,
     defaults_read: Option<repriseapp::listjob::Job<reprisefs::props::Defaults>>,
-    /// The read of a type's description for the sheet's blank Type ([`Explorer::land_sheet_type`]).
+    /// The read of a type's description for the sheet's blank Type or the listing's generic one
+    /// ([`Explorer::land_type_reads`]).
     type_read: Option<repriseapp::listjob::Job<(String, Option<String>)>>,
     pub send_to: Vec<reprisefs::sendto::SendToRow>,
     /// What the Send To rows are read from, off the loop.
@@ -876,6 +877,91 @@ impl Explorer {
             }
         }
         true
+    }
+
+    /// Fills what waits on a description, the open sheet first, then the listed rows
+    /// ([`Item::describing`]); one read at a time. True when something filled.
+    pub(crate) fn land_type_reads(&mut self, ctx: &mut Ctx) -> bool {
+        let mut filled = false;
+        match self.type_read.as_ref().map(|j| j.try_take()) {
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => {}
+            Some(landed) => {
+                self.type_read = None;
+                if let Ok((mime, d)) = landed {
+                    filled |= self.fill_described(&mime, d, ctx);
+                }
+            }
+        }
+        while let Some(mime) = self.next_to_describe() {
+            match self.globs.memoised(&mime) {
+                Some(d) => filled |= self.fill_described(&mime, d, ctx),
+                None if self.type_read.is_some() => break,
+                None => {
+                    let globs = self.globs.clone();
+                    let read = move || {
+                        let d = globs.description(&mime);
+                        (mime, d)
+                    };
+                    self.type_read = Some(self.spawn_read(ctx, read));
+                    break;
+                }
+            }
+        }
+        filled
+    }
+
+    fn next_to_describe(&self) -> Option<String> {
+        let sheet = self.props.as_ref().filter(|p| p.set.is_none());
+        (sheet.and_then(|p| p.info.describing.clone()))
+            .or_else(|| self.items.iter().find_map(|it| it.describing.clone()))
+    }
+
+    /// Puts `mime`'s description (None: the generic type, which a listed item already shows)
+    /// wherever it waits, and sorts again by a Type column. Clears every wait on `mime`.
+    fn fill_described(&mut self, mime: &str, described: Option<String>, ctx: &mut Ctx) -> bool {
+        let waits = |describing: &Option<String>| describing.as_deref() == Some(mime);
+        let sheet = (self.props.as_mut()).filter(|p| p.set.is_none() && waits(&p.info.describing));
+        let filled = sheet.is_some_and(|p| props_host::fill_type(p, described.clone()));
+        let whole = self.whole.as_mut().map(|w| &mut w.listed.items);
+        for it in whole
+            .into_iter()
+            .flatten()
+            .filter(|it| waits(&it.describing))
+        {
+            it.describing = None;
+            if let Some(d) = &described {
+                it.kind = d.clone();
+            }
+        }
+        let mut listed = false;
+        for (i, it) in self.items.iter_mut().enumerate() {
+            if !waits(&it.describing) {
+                continue;
+            }
+            it.describing = None;
+            listed = true;
+            let Some(d) = &described else {
+                continue;
+            };
+            it.kind = d.clone();
+            let Some(e) = self.sv.entries.get_mut(i) else {
+                continue;
+            };
+            e.kind = d.clone();
+            e.detail = match self.image_dims.get(&it.path) {
+                Some(&dims) => shellview::image_detail(dims, d),
+                None => shellview::tile_detail(e),
+            };
+        }
+        if listed {
+            let by_type = (self.sv.sort)
+                .is_some_and(|(col, _)| self.sv.fields.get(col) == Some(&Field::Kind));
+            if by_type {
+                self.resort();
+            }
+            self.refresh_chrome(ctx);
+        }
+        filled || listed
     }
 
     /// The window's state before [`Explorer::first_show`] scans the drives and lists `start`.
@@ -2201,6 +2287,7 @@ impl Explorer {
         self.refresh_chrome(ctx);
         self.hide_tip();
         self.request_thumbs(ctx.icons.scale());
+        self.land_type_reads(ctx);
         if matches!(
             (&place, &error),
             (Place::Archive(..), Some(place::Unread::Locked))
@@ -2293,6 +2380,7 @@ impl Explorer {
             ex.generation += 1;
             ex.thumbs.cancel_all(ex.generation);
             ex.request_thumbs(ctx.icons.scale());
+            ex.land_type_reads(ctx);
             Reply::redraw()
         })
     }
