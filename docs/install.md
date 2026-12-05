@@ -201,7 +201,7 @@ Missing packages disable only their feature.
 
 **Security**
 
-- **polkit:** Admin prompts, Settings > Login Manager (`pkexec`), Region & Language (`localed`), password expiry (`pkexec chage`), and background-session rules. `50-reprise-timezone.rules` lets local admins (`wheel`, `sudo`, or `admin`) set the time zone without a password.
+- **polkit:** Admin prompts, Settings > Login Manager (`pkexec`), Task Manager's File > Show details for all processes and End Process on other users' processes (`pkexec reprise-taskmgr-helper`), Region & Language (`localed`), password expiry (`pkexec chage`), and background-session rules. `50-reprise-timezone.rules` lets local admins (`wheel`, `sudo`, or `admin`) set the time zone without a password.
 - **gnome-keyring** (or another Secret Service): Saved passwords, Secret portal, share passwords, and remembered network keys and passwords. Password logins and the lock screen unlock it. Under autologin, create the keyring once with `gnome-keyring-daemon --unlock` (type password, press Ctrl+D) or one password login. A Wi-Fi network whose key is in the keyring connects once the keyring unlocks; one joined while the keyring is locked keeps its key in its root-only profile.
 - **kwallet-pam:** KWallet unlock at login via `pam_kwallet5` and `pam_kwallet_init`. Name the wallet `kdewallet`, use the login password, and use Blowfish encryption.
 - **fprintd:** Lock screen fingerprints via `reprise-fingerprint` (User Accounts > Fingerprints). Add `pam_fprintd` to `/etc/pam.d/polkit-1` for admin prompts.
