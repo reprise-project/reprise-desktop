@@ -53,6 +53,23 @@ impl State {
             s => State::Other(s),
         }
     }
+
+    /// The `net-state` key that words it.
+    pub fn key(self) -> &'static str {
+        match self {
+            State::Established => "established",
+            State::SynSent => "syn-sent",
+            State::SynRecv => "syn-received",
+            State::FinWait1 | State::FinWait2 => "fin-wait",
+            State::TimeWait => "time-wait",
+            State::Close => "closed",
+            State::CloseWait => "close-wait",
+            State::LastAck => "last-ack",
+            State::Listen => "listening",
+            State::Closing => "closing",
+            State::Other(_) => "other",
+        }
+    }
 }
 
 /// A TCP socket's `tcp_info` figures. The byte counts run from when the connection opened.

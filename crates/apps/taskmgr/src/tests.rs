@@ -658,7 +658,7 @@ pub(crate) enum Sent {
     Disk(bool),
     Gpu(bool),
     Programs(bool),
-    Watch(Vec<crate::sample::Key>),
+    Watch(Vec<crate::sample::Watch>),
 }
 
 pub(crate) fn sent(rx: &std::sync::mpsc::Receiver<worker::Cmd>) -> Vec<Sent> {

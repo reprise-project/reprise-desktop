@@ -1,6 +1,8 @@
 use super::lists::Took;
 use super::read::{FdKind, OpenFile, Rollup, Status, Thread};
 use super::*;
+use crate::sample::Watch;
+use crate::sockets::{Proto, Socket, State};
 use crate::tests::{Sent, click_row, ctx, fnv, loaded, open, pins, proc, sent, themed_ctx};
 use crate::{Page, worker};
 use repriseapp::{App, Event, KeyInput, MAIN, Mods, PointerInput};
@@ -50,7 +52,14 @@ fn reading() -> Reading {
         ]),
         files: Got::Value(vec![
             file(0, FdKind::Device, "/dev/null"),
-            file(5, FdKind::Socket, "socket:[48211]"),
+            OpenFile {
+                socket: Some(socket(
+                    Proto::Tcp,
+                    "192.168.1.20:43210",
+                    "93.184.216.34:443",
+                )),
+                ..file(5, FdKind::Socket, "socket:[48211]")
+            },
             file(3, FdKind::File, "/home/u/notes.txt"),
             file(9, FdKind::Other, "anon_inode:[eventfd]"),
         ]),
@@ -67,11 +76,27 @@ fn thread(tid: i32, name: &str, state: char, ticks: u64) -> Thread {
     }
 }
 
+/// An established socket with inode 48211.
+fn socket(proto: Proto, local: &str, remote: &str) -> Socket {
+    Socket {
+        proto,
+        local: local.parse().unwrap(),
+        remote: remote.parse().unwrap(),
+        state: State::Established,
+        inode: 48211,
+        uid: 1000,
+        recv_queue: 0,
+        send_queue: 0,
+        tcp: None,
+    }
+}
+
 fn file(fd: i32, kind: FdKind, target: &str) -> OpenFile {
     OpenFile {
         fd,
         kind,
         target: target.into(),
+        socket: None,
     }
 }
 
@@ -374,7 +399,10 @@ fn details_opens_once_per_process_and_reads_it_until_it_ends() {
     let win = t.details[0].win;
     let got = sent(&cmds);
     assert!(
-        got.contains(&Sent::Watch(vec![(p.pid, p.start)])),
+        got.contains(&Sent::Watch(vec![Watch {
+            key: (p.pid, p.start),
+            sockets: false
+        }])),
         "{got:?}"
     );
     assert!(
@@ -393,6 +421,30 @@ fn details_opens_once_per_process_and_reads_it_until_it_ends() {
         (1, Some(win)),
         "raised, not opened twice"
     );
+    sent(&cmds);
+
+    let ctrl_shift_tab = Event::Key(KeyInput {
+        sym: keysym::TAB,
+        utf8: None,
+        mods: Mods {
+            ctrl: true,
+            shift: true,
+            ..Mods::default()
+        },
+        edit: None,
+    });
+    t.event(win, ctrl_shift_tab, &mut ctx);
+    assert_eq!(t.details[0].list_tab(), Some(Tab::Files));
+    let got = sent(&cmds);
+    let sockets = Sent::Watch(vec![Watch {
+        key: (p.pid, p.start),
+        sockets: true,
+    }]);
+    assert!(
+        got.contains(&sockets),
+        "sockets read for Files and network: {got:?}"
+    );
+    assert!(got.contains(&Sent::Now), "read at once");
 
     let mut snap = crate::tests::snapshot();
     snap.details.insert((p.pid, p.start), Some(reading()));
@@ -527,7 +579,7 @@ fn a_title_click_sorts_a_list_and_the_selected_row_stays_selected() {
 }
 
 #[test]
-fn open_files_list_by_number_with_their_kind_and_sockets_by_inode() {
+fn open_files_list_by_number_with_their_kind_and_what_they_refer_to() {
     let mut s = notepad();
     open_tab(&mut s, Tab::Files);
     s.show(Instant::now(), &reading());
@@ -541,9 +593,78 @@ fn open_files_list_by_number_with_their_kind_and_sockets_by_inode() {
         [
             "/dev/null",
             "/home/u/notes.txt",
-            "socket:[48211]",
+            "TCP 192.168.1.20:43210->93.184.216.34:443 (Established)",
             "anon_inode:[eventfd]"
         ]
+    );
+}
+
+#[test]
+fn a_reading_without_the_socket_list_keeps_the_sockets_last_shown() {
+    let mut s = notepad();
+    open_tab(&mut s, Tab::Files);
+    let now = Instant::now();
+    s.show(now, &reading());
+    open_tab(&mut s, Tab::General);
+    let mut hidden = reading();
+    if let Got::Value(files) = &mut hidden.files {
+        files.iter_mut().for_each(|f| f.socket = None);
+    }
+    s.show(now, &hidden);
+    s.show(now, &hidden);
+    open_tab(&mut s, Tab::Files);
+    assert_eq!(
+        column(&s, Tab::Files, 2)[2],
+        "TCP 192.168.1.20:43210->93.184.216.34:443 (Established)"
+    );
+}
+
+#[test]
+fn a_socket_reads_as_its_protocol_addresses_and_state_and_another_as_its_inode() {
+    let text = |s: Option<Socket>, target: &str| {
+        lists::file_text(&OpenFile {
+            socket: s,
+            ..file(5, FdKind::Socket, target)
+        })
+    };
+    let listening = Socket {
+        state: State::Listen,
+        ..socket(Proto::Tcp, "0.0.0.0:8000", "0.0.0.0:0")
+    };
+    assert_eq!(
+        text(Some(listening), "socket:[48211]"),
+        "TCP 0.0.0.0:8000 (Listening)"
+    );
+    assert_eq!(
+        text(
+            Some(socket(Proto::Tcp, "[::1]:8000", "[::1]:51000")),
+            "socket:[48211]"
+        ),
+        "TCP [::1]:8000->[::1]:51000 (Established)"
+    );
+    assert_eq!(
+        text(
+            Some(socket(Proto::Udp, "0.0.0.0:5353", "0.0.0.0:0")),
+            "socket:[48211]"
+        ),
+        "UDP 0.0.0.0:5353"
+    );
+    assert_eq!(
+        text(
+            Some(socket(Proto::Udp, "10.0.0.2:40000", "1.1.1.1:53")),
+            "socket:[48211]"
+        ),
+        "UDP 10.0.0.2:40000->1.1.1.1:53"
+    );
+    assert_eq!(
+        text(None, "socket:[48212]"),
+        "Socket 48212",
+        "a local socket"
+    );
+    assert_eq!(
+        text(None, "/run/user/1000/bus"),
+        "/run/user/1000/bus",
+        "a socket file opened by path"
     );
 }
 

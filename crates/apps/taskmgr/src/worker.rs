@@ -21,7 +21,7 @@ pub enum Cmd {
     /// Read the user's processes' swap, for the Applications page.
     Programs(bool),
     /// Read these processes for their details sheets.
-    Watch(Vec<crate::sample::Key>),
+    Watch(Vec<crate::sample::Watch>),
     /// Read the sockets, for the Networking page and the socket columns; turning it on samples
     /// at once, also while paused.
     Net(bool),

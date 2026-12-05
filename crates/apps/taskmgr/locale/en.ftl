@@ -178,6 +178,16 @@ details-fd-kind = { $kind ->
         [socket] Socket
        *[other] Other
     }
+# A socket on the Files and network tab: its protocol, local address and port, the address and
+# port it is connected to, and its state (a net-state word).
+details-socket-tcp = TCP { $local }->{ $remote } ({ $state })
+# A TCP socket connected to no peer, such as a listener.
+details-socket-tcp-unconnected = TCP { $local } ({ $state })
+details-socket-udp = UDP { $local }->{ $remote }
+details-socket-udp-unconnected = UDP { $local }
+# A socket that is not a TCP or UDP socket Task Manager can list (a local socket, one in another
+# network namespace, or one that closed meanwhile), by its inode number.
+details-socket-other = Socket { NUMBER($inode, useGrouping: "false") }
 
 ## Processes columns
 col-name = Image Name

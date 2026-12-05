@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use reprisebus::peer::Placement;
 
 use crate::procfs::{self, IoBytes};
+use crate::sample::watch::Sockets;
+use crate::sockets::{Socket, socket_inode};
 
 /// What a file gave for one field.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -278,10 +280,13 @@ pub struct OpenFile {
     pub fd: i32,
     pub kind: FdKind,
     pub target: String,
+    /// The TCP or UDP socket it is, when the socket list was read and holds it.
+    pub socket: Option<Socket>,
 }
 
-/// The descriptors under a process's `fd` folder; one closed while it is read is left out.
-pub fn read_files(dir: &Path) -> Got<Vec<OpenFile>> {
+/// The descriptors under a process's `fd` folder; one closed while it is read is left out. A
+/// socket is looked up in `sockets` when given.
+pub fn read_files(dir: &Path, sockets: Option<&Sockets>) -> Got<Vec<OpenFile>> {
     let entries = match std::fs::read_dir(dir.join("fd")) {
         Ok(e) => e,
         Err(e) => return Got::of(Err(e)),
@@ -293,8 +298,15 @@ pub fn read_files(dir: &Path) -> Got<Vec<OpenFile>> {
             let target = std::fs::read_link(&path).ok()?;
             let target = target.to_string_lossy();
             let kind = fd_kind(&target, || cached_type(&path));
+            let socket = (sockets.zip(socket_inode(target.as_bytes())))
+                .and_then(|(s, inode)| s.get(inode).cloned());
             let target = printable(&target);
-            Some(OpenFile { fd, kind, target })
+            Some(OpenFile {
+                fd,
+                kind,
+                target,
+                socket,
+            })
         })
         .collect();
     Got::Value(files)
@@ -398,8 +410,16 @@ impl Reader {
     }
 
     /// Process `pid` under `root` (`/proc`), while it is the one that started at `start` clock
-    /// ticks after boot, with the machine up `uptime` seconds; None once it has ended.
-    pub fn read(&self, root: &Path, pid: i32, start: u64, uptime: u64) -> Option<Reading> {
+    /// ticks after boot, with the machine up `uptime` seconds; None once it has ended. Its
+    /// sockets are looked up in `sockets` when given.
+    pub fn read(
+        &self,
+        root: &Path,
+        pid: i32,
+        start: u64,
+        uptime: u64,
+        sockets: Option<&Sockets>,
+    ) -> Option<Reading> {
         let dir = root.join(pid.to_string());
         let fd = Dir::open(&dir).ok()?;
         let stat = || {
@@ -431,7 +451,7 @@ impl Reader {
         let oom_score = text(c"oom_score").ok().and_then(|s| parse_oom_score(&s));
         let cpu_total = procfs::read_cpu(root).map_or(0, |(t, _)| t.total);
         let threads = read_threads(&dir);
-        let files = read_files(&dir);
+        let files = read_files(&dir, sockets);
         // Read last, so the state and times are those the other files were read in, and a
         // process reaped meanwhile reads as ended.
         let stat = stat()?;
@@ -593,7 +613,7 @@ mod tests {
         std::fs::write(dir.join("io"), "read_bytes: 4096\nwrite_bytes: 8192\n").unwrap();
         std::os::unix::fs::symlink("/usr/bin/foot", dir.join("exe")).unwrap();
         std::fs::write(root.path().join("stat"), "cpu  100 5 50 800 20 3 2 0 0 0\n").unwrap();
-        let r = reader().read(root.path(), 4242, 98765, 1500).unwrap();
+        let r = reader().read(root.path(), 4242, 98765, 1500, None).unwrap();
         assert_eq!(
             r.cpu_total,
             procfs::parse_cpu("cpu  100 5 50 800 20 3 2 0 0 0\n")
@@ -631,11 +651,11 @@ mod tests {
         );
         assert_eq!(r.oom_score, Some(667));
         assert_eq!(
-            reader().read(root.path(), 4242, 1, 1500),
+            reader().read(root.path(), 4242, 1, 1500, None),
             None,
             "another start is another process"
         );
-        assert_eq!(reader().read(root.path(), 99, 0, 1500), None);
+        assert_eq!(reader().read(root.path(), 99, 0, 1500, None), None);
     }
 
     #[test]
@@ -650,7 +670,9 @@ mod tests {
         if me == 0 || me == owner {
             return;
         }
-        let r = reader().read(Path::new("/proc"), 1, start, 0).unwrap();
+        let r = reader()
+            .read(Path::new("/proc"), 1, start, 0, None)
+            .unwrap();
         assert_eq!(r.exe, Got::Denied);
         assert_eq!(r.cwd, Got::Denied);
         assert_eq!(r.io, Got::Denied);
@@ -763,7 +785,7 @@ mod tests {
         link("4", root.path());
         link("7", Path::new("socket:[48211]"));
         link("9", Path::new("anon_inode:[eventfd]"));
-        let mut files = match read_files(&dir) {
+        let mut files = match read_files(&dir, None) {
             Got::Value(f) => f,
             other => panic!("{other:?}"),
         };
@@ -780,8 +802,34 @@ mod tests {
             ]
         );
         assert_eq!(files[3].target, "socket:[48211]");
+        assert_eq!(files[3].socket, None, "no socket list asked for");
+        let listed = Sockets::new(|| {
+            Ok(vec![Socket {
+                proto: crate::sockets::Proto::Tcp,
+                local: "127.0.0.1:8000".parse().unwrap(),
+                remote: "127.0.0.1:51000".parse().unwrap(),
+                state: crate::sockets::State::Established,
+                inode: 48211,
+                uid: 1000,
+                recv_queue: 0,
+                send_queue: 0,
+                tcp: None,
+            }])
+        });
+        let Got::Value(files) = read_files(&dir, Some(&listed)) else {
+            panic!("no descriptors");
+        };
+        let socket = files
+            .iter()
+            .find(|f| f.fd == 7)
+            .and_then(|f| f.socket.as_ref());
         assert_eq!(
-            read_files(&root.path().join("99")),
+            socket.map(|s| s.local.port()),
+            Some(8000),
+            "found by its inode"
+        );
+        assert_eq!(
+            read_files(&root.path().join("99"), None),
             Got::Absent,
             "an ended process"
         );

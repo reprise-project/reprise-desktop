@@ -17,9 +17,10 @@ use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::tr;
 
-use super::read::{FdKind, Got, OpenFile, Thread};
+use super::read::{FdKind, Got, OpenFile, Thread, printable};
 use super::{Sheet, Tab, percent, state_text};
 use crate::sample::share;
+use crate::sockets::{Proto, socket_inode};
 
 /// Where a list sits on its page, in the page's 100% coordinates.
 pub(super) const LIST: Rect = Rect::new(15, 40, 331, 364);
@@ -118,28 +119,64 @@ impl Line for ThreadLine {
     }
 }
 
-impl Line for OpenFile {
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileLine {
+    pub file: OpenFile,
+    /// What the third column says of it ([`file_text`]).
+    pub text: String,
+}
+
+/// What the Files and network tab says a descriptor refers to: a TCP or UDP socket's protocol,
+/// local and remote address and state, another socket's inode, else its link.
+pub fn file_text(f: &OpenFile) -> String {
+    let Some(s) = &f.socket else {
+        return match socket_inode(f.target.as_bytes()) {
+            Some(inode) => tr!("details-socket-other", inode = inode),
+            None => f.target.clone(),
+        };
+    };
+    let local = printable(&s.local.to_string());
+    let remote = printable(&s.remote.to_string());
+    let state = || tr!("net-state", state = s.state.key());
+    match (s.proto, s.remote.port() != 0) {
+        (Proto::Tcp, true) => tr!(
+            "details-socket-tcp",
+            local = local,
+            remote = remote,
+            state = state()
+        ),
+        (Proto::Tcp, false) => tr!(
+            "details-socket-tcp-unconnected",
+            local = local,
+            state = state()
+        ),
+        (Proto::Udp, true) => tr!("details-socket-udp", local = local, remote = remote),
+        (Proto::Udp, false) => tr!("details-socket-udp-unconnected", local = local),
+    }
+}
+
+impl Line for FileLine {
     fn id(&self) -> i32 {
-        self.fd
+        self.file.fd
     }
 
     fn same(&self, other: &Self) -> bool {
-        self.fd == other.fd && self.target == other.target
+        self.file.fd == other.file.fd && self.file.target == other.file.target
     }
 
     fn cells(&self, words: &Words) -> Vec<String> {
         vec![
-            self.fd.to_string(),
-            words.kind(self.kind),
-            self.target.clone(),
+            self.file.fd.to_string(),
+            words.kind(self.file.kind),
+            self.text.clone(),
         ]
     }
 
     fn order(&self, other: &Self, col: usize) -> Ordering {
         match col {
-            1 => self.kind.cmp(&other.kind),
-            2 => self.target.cmp(&other.target),
-            _ => self.fd.cmp(&other.fd),
+            1 => self.file.kind.cmp(&other.file.kind),
+            2 => self.text.cmp(&other.text),
+            _ => self.file.fd.cmp(&other.file.fd),
         }
     }
 }
@@ -239,7 +276,7 @@ impl<T: Line> Table<T> {
 /// The list tabs' state on a sheet.
 pub struct Lists {
     pub threads: Table<ThreadLine>,
-    pub files: Table<OpenFile>,
+    pub files: Table<FileLine>,
     /// Whether the open page's list holds the keyboard.
     pub focused: bool,
     /// Each thread's clock ticks and every core's at the last reading, for its CPU share.
@@ -316,7 +353,33 @@ impl Lists {
             _ => HashMap::new(),
         };
         self.threads.put(lines);
-        self.files.put(files.clone());
+        // A reading taken while the tab was hidden has no sockets: keep the last ones known.
+        let before = match &self.files.pending {
+            Some(Got::Value(lines)) => lines.as_slice(),
+            _ => self.files.rows.as_slice(),
+        };
+        let lines = match files {
+            Got::Value(fs) => Got::Value(
+                (fs.iter())
+                    .map(|f| {
+                        let mut file = f.clone();
+                        if file.socket.is_none() {
+                            let kept = before
+                                .iter()
+                                .find(|l| l.file.fd == f.fd && l.file.target == f.target);
+                            file.socket = kept.and_then(|l| l.file.socket.clone());
+                        }
+                        FileLine {
+                            text: file_text(&file),
+                            file,
+                        }
+                    })
+                    .collect(),
+            ),
+            Got::Denied => Got::Denied,
+            Got::Absent => Got::Absent,
+        };
+        self.files.put(lines);
         self.show(open);
     }
 
