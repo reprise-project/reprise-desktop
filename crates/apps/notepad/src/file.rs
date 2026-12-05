@@ -374,7 +374,9 @@ impl Notepad {
         self.fail(&tr!("save-failed", path = path.display().to_string()));
     }
 
-    pub(crate) fn open_failed(&mut self, path: &Path, e: &std::io::Error) {
+    /// Says why the open of `path` failed. `no` is the No answered before it, which the
+    /// undecodable file's question and the Open dialog carry on.
+    pub(crate) fn open_failed(&mut self, path: &Path, e: &std::io::Error, no: Option<Discard>) {
         log::warn!("open {}: {e}", path.display());
         if let Some(bad) = e
             .get_ref()
@@ -385,9 +387,13 @@ impl Notepad {
                 path = path.display().to_string(),
                 encoding = encoding_name(bad.encoding)
             );
-            self.ask(self.lossy_box(text), Ask::Lossy(bad.lossy.clone(), None));
+            self.ask(
+                self.lossy_box(text),
+                Ask::Lossy(bad.lossy.clone(), None, no),
+            );
             return;
         }
+        self.keep_discarding(no);
         self.fail(&open_failed_text(path, e));
     }
 
@@ -692,7 +698,7 @@ impl Notepad {
             );
             self.ask(
                 self.lossy_box(text),
-                Ask::Lossy(bad.lossy.clone(), Some(file)),
+                Ask::Lossy(bad.lossy.clone(), Some(file), None),
             );
             return;
         }
@@ -760,6 +766,7 @@ impl Notepad {
     pub(crate) fn confirm_then(&mut self, action: PendingAction) -> Reply {
         let Some(action) = self.pending.ask(action, self.dirty()) else {
             self.open = None;
+            self.discarding = None;
             if !(self.asks.iter()).any(|(_, ask)| matches!(ask, Ask::SaveChanges)) {
                 self.origin_known();
                 let b = self.savechanges_box();
@@ -836,10 +843,12 @@ impl Notepad {
             Some(0) => self.savechanges_yes(),
             Some(1) => {
                 let action = self.pending.discarded();
-                // An open discards the text once it lands or fails: its Cancel keeps it.
+                // An open discards the text once a file opens: a Cancel or a failure keeps it.
                 match &action {
-                    Some(PendingAction::OpenFile(_) | PendingAction::Pick(..)) => {
-                        self.discarding = true;
+                    Some(
+                        PendingAction::Open | PendingAction::OpenFile(_) | PendingAction::Pick(..),
+                    ) => {
+                        self.discarding = Some(Discard::of(self.edit.lines()));
                     }
                     _ => {
                         self.edit.mark_saved();

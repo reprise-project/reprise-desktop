@@ -27,7 +27,7 @@ use document::{
 };
 use drop::Hover;
 use menu::menus;
-use pending::{Pending, PendingAction};
+use pending::{Discard, Pending, PendingAction};
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::jobbox::{JobBox, Woke};
@@ -160,9 +160,9 @@ struct Notepad {
     recovering: Option<(PathBuf, reprisexdg::worker::Answer<file::RecoveredRead>)>,
     /// The open of a file whose read has not answered: its box holds the windows' input back.
     opening: Option<opening::Opening>,
-    /// No on Save changes before the open about to start: its text goes once that open ends,
-    /// unless it is cancelled.
-    discarding: bool,
+    /// No on Save changes before an open, held while the Open dialog it opened is up: the text
+    /// goes once a file shows, and stays through a Cancel or a failure.
+    discarding: Option<Discard>,
     /// Holds the next open's read until a test sends, as a disk that does not answer would.
     #[cfg(test)]
     open_gate: Option<std::sync::mpsc::Receiver<()>>,
@@ -272,7 +272,7 @@ impl Notepad {
             recycling: Vec::new(),
             recovering: None,
             opening: None,
-            discarding: false,
+            discarding: None,
             #[cfg(test)]
             open_gate: None,
             saves: None,
