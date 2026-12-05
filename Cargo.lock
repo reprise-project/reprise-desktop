@@ -5659,6 +5659,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "reprise-taskmgr-helper"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "repriseconfine",
+ "tempfile",
+]
+
+[[package]]
 name = "reprise-terminal"
 version = "0.1.0"
 dependencies = [

@@ -17,7 +17,7 @@ const ARCH_AT: u32 = 4;
 pub const fn arg(n: u32) -> u32 {
     16 + 8 * n
 }
-const fn arg_high(n: u32) -> u32 {
+pub const fn arg_high(n: u32) -> u32 {
     arg(n) + 4
 }
 
@@ -181,6 +181,31 @@ pub fn allow_first_is(call: u32, value: u32) -> [libc::sock_filter; 7] {
     ]
 }
 
+/// Lets `call` through when each `(offset, values)` holds: the 32-bit word at `offset` ([`arg`]
+/// or [`arg_high`]) is one of `values`. Kills the process otherwise.
+pub fn allow_words(call: u32, words: &[(u32, &[u32])]) -> Vec<libc::sock_filter> {
+    let len = words.iter().map(|(_, v)| 1 + v.len()).sum::<usize>() + 2;
+    let kill_at = len - 1;
+    let mut f = vec![jump(libc::BPF_JEQ, call, 0, skip(len))];
+    let mut body = Vec::with_capacity(len);
+    for &(offset, values) in words {
+        assert!(!values.is_empty(), "a word with no allowed value");
+        body.push(load(offset));
+        for (i, &v) in values.iter().enumerate() {
+            let last = i + 1 == values.len();
+            let jf = if last {
+                skip(kill_at - body.len() - 1)
+            } else {
+                0
+            };
+            body.push(jump(libc::BPF_JEQ, v, skip(values.len() - 1 - i), jf));
+        }
+    }
+    body.extend([ret_allow(), kill()]);
+    f.extend(body);
+    f
+}
+
 /// A jump over `n` instructions, which a BPF jump holds up to 255 of.
 fn skip(n: usize) -> u8 {
     u8::try_from(n).expect("a seccomp block of at most 255 instructions")
@@ -306,6 +331,25 @@ mod tests {
         f.extend_from_slice(block);
         f.push(refuse(libc::EPERM));
         f
+    }
+
+    #[test]
+    fn a_words_check_wants_every_word_in_its_values() {
+        let f = filter(&allow_words(
+            7,
+            &[(arg(1), &[9, 15]), (arg(2), &[0]), (arg_high(2), &[0])],
+        ));
+        let call = |a1: u64, a2: u64| decide(&f, 7, [3, a1, a2, 0, 0, 0]);
+        assert_eq!(call(9, 0), libc::SECCOMP_RET_ALLOW);
+        assert_eq!(call(15, 0), libc::SECCOMP_RET_ALLOW);
+        assert_eq!(call(19, 0), libc::SECCOMP_RET_KILL_PROCESS);
+        assert_eq!(call(9, 1), libc::SECCOMP_RET_KILL_PROCESS);
+        assert_eq!(call(9, 1 << 32), libc::SECCOMP_RET_KILL_PROCESS);
+        assert_eq!(
+            decide(&f, 8, [3, 19, 1, 0, 0, 0]),
+            libc::SECCOMP_RET_ERRNO | libc::EPERM as u32,
+            "another call goes on to the next block"
+        );
     }
 
     #[test]

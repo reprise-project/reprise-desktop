@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Reprise</vendor>
+  <vendor_url>https://github.com/reprise-project/reprise-desktop</vendor_url>
+  <action id="org.reprise.taskmgr.inspect">
+    <description>Show details for all processes in Task Manager</description>
+    <message>Authentication is required to show details for every user's processes</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/reprise/reprise-taskmgr-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">--inspect</annotate>
+  </action>
+  <action id="org.reprise.taskmgr.end-process">
+    <description>End another user's process from Task Manager</description>
+    <message>Authentication is required to run `$(command_line)', which ends a process that belongs to another user</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/reprise/reprise-taskmgr-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">--end-process</annotate>
+  </action>
+</policyconfig>

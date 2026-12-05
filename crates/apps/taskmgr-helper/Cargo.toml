@@ -1,0 +1,23 @@
+[package]
+name = "reprise-taskmgr-helper"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "Task Manager's root helper: process facts /proc keeps from other users, read over a pipe under pkexec, and End Process by pidfd"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "reprise-taskmgr-helper"
+path = "src/main.rs"
+
+[dependencies]
+libc.workspace = true
+repriseconfine = { path = "../../repriseconfine" }
+
+[dev-dependencies]
+tempfile.workspace = true
