@@ -240,6 +240,37 @@ fn the_focused_control_scrolls_into_view() {
 }
 
 #[test]
+fn a_press_that_moved_the_focus_shows_it_once_released() {
+    let (mut f, mut fs) = fitted(&classic(), 100, (200, 141), as_built);
+    f.focus_id("check");
+    fs.pressed(false);
+    assert!(
+        !fs.released(&mut f),
+        "a press that left the focus scrolls nothing"
+    );
+    fs.pressed(true);
+    assert!(fs.released(&mut f));
+    assert_eq!(rect(&f, "check").bottom(), f.view.unwrap().rect.bottom());
+    f.focus_id("first");
+    assert!(!fs.released(&mut f), "one release per press");
+}
+
+#[test]
+fn fitted_for_names_the_client_text_size_and_look_of_the_last_fit() {
+    let theme = classic();
+    let (at150, at125) = (theme.with_form_text(150), theme.with_form_text(125));
+    let glass = crate::interfaces::theme_for(Interface::Glass).with_form_text(150);
+    let p = at150.paint();
+    let never = FormScroll::new(KEEP, as_built);
+    assert!(!never.fitted() && !never.fitted_for((200, 141), &p));
+    let (_, fs) = fitted(&theme, 150, (200, 141), as_built);
+    assert!(fs.fitted() && fs.fitted_for((200, 141), &p));
+    assert!(!fs.fitted_for((200, 141), &glass.paint()), "another look");
+    assert!(!fs.fitted_for((200, 142), &p));
+    assert!(!fs.fitted_for((200, 141), &at125.paint()));
+}
+
+#[test]
 fn a_fit_shows_the_focused_control() {
     let mut f = form();
     f.focus_id("check");

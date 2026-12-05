@@ -1312,7 +1312,8 @@ impl repriseapp::Extended for BtApp {
         let px = forms.fonts.size_px;
         match win {
             WIZARD => {
-                if let Some(w) = &self.wizard {
+                if let Some(w) = &mut self.wizard {
+                    formscroll::follow(&mut w.page.fit, &mut w.page.form, ctx);
                     w.access(tree, ctx);
                 }
             }

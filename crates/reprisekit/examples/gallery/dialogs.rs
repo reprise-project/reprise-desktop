@@ -541,6 +541,66 @@ pub fn render_form_scroll(with_blue: bool) -> Canvas {
     c
 }
 
+/// A wizard in a client cut short at 150% text in each look, an interior then an exterior page:
+/// the buttons kept in the client, the body scrolling between the header and the rule.
+pub fn render_wizard_cut_short(with_blue: bool) -> Canvas {
+    use reprisekit::controls::form::Item;
+    use reprisekit::controls::wizard::{self, EXTERIOR_BODY, INTERIOR_BODY, Style, Wizard};
+    let mut themes = vec![cued(interfaces::classic())];
+    if with_blue {
+        themes.push(cued(interfaces::theme_for(Interface::Blue)));
+        themes.push(cued(interfaces::theme_for(Interface::Glass)));
+    }
+    let page = |exterior: bool| {
+        let body = if exterior {
+            EXTERIOR_BODY
+        } else {
+            INTERIOR_BODY
+        };
+        let items = (["a", "b", "c", "d", "e", "f", "g", "h"]
+            .into_iter()
+            .zip(0..))
+        .map(|(id, i)| Item::check(id, body.x, body.y + 28 * i, "&Share this printer"))
+        .collect();
+        let style = match exterior {
+            true => Style::Exterior {
+                title: "Welcome to the Add Printer Wizard".into(),
+            },
+            false => Style::Interior {
+                title: "Printer Sharing".into(),
+                subtitle: "Pick who can print to this printer.".into(),
+                icon: None,
+            },
+        };
+        Wizard::new(style, items, false, false)
+    };
+    let first = themes[0].with_form_text(150);
+    let client = (first.text.len(wizard::CLIENT.0), 464);
+    let mut c = Canvas::new(
+        (2 * (client.0 + 10) + 10) as u32,
+        (themes.len() as i32 * (client.1 + 10) + 10) as u32,
+    );
+    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    for (row, theme) in themes.iter().enumerate() {
+        let t = theme.with_form_text(150);
+        let text = TextRenderer::load(&t.fonts);
+        let p = look::Paint { s: 1, ..t.paint() };
+        for (col, exterior) in [false, true].into_iter().enumerate() {
+            let mut w = page(exterior);
+            w.form.drawn_with(&p);
+            w.fit.fit(&mut w.form, client, &text, t.fonts.size_px);
+            let mut box_c = Canvas::new(client.0 as u32, client.1 as u32);
+            wizard::draw(&mut box_c, &text, &p, &w, true, t.fonts.size_px);
+            let at = (
+                10 + col as i32 * (client.0 + 10),
+                10 + row as i32 * (client.1 + 10),
+            );
+            c.blit_canvas(at.0, at.1, &box_c);
+        }
+    }
+    c
+}
+
 /// The copy progress dialog in each look at `scale`: Classic preparing, copying and finishing a
 /// move; Blue, Olive and Silver copying; Glass light and dark with the details, and with fewer.
 pub fn render_copy_progress(with_blue: bool, scale: i32) -> Canvas {

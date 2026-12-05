@@ -610,7 +610,7 @@ impl Form {
     }
 
     /// The look's control sizes at the text size of the last draw.
-    pub fn controls(&self) -> ControlMetrics {
+    pub(crate) fn controls(&self) -> ControlMetrics {
         self.rendered.controls.get()
     }
 

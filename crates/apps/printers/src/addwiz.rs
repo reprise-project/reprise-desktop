@@ -21,15 +21,15 @@ const DEVICES: &str = "devices";
 const STATUS: &str = "status";
 const AGAIN: &str = "again";
 const TYPED: &str = "typed";
-const ADDRESS: &str = "address";
+pub(crate) const ADDRESS: &str = "address";
 const SEARCH: &str = "search";
 const DRIVERS: &str = "drivers";
 const DISK: &str = "disk";
-const NAME: &str = "name";
+pub(crate) const NAME: &str = "name";
 const LOCATION: &str = "location";
 const DEFAULT: &str = "default";
 const TEST: &str = "test";
-const ERROR: &str = "error";
+pub(crate) const ERROR: &str = "error";
 
 const MAX_DRIVERS: usize = 400;
 
@@ -103,6 +103,8 @@ pub struct AddWizard {
     test_page: bool,
     pub adding: bool,
     error: String,
+    /// The Name page's error took new text on the page as it is: the next fit rewraps and shows it.
+    pub error_moved: bool,
 }
 
 fn para(id: &'static str, y: i32, s: &str) -> Item {
@@ -189,6 +191,7 @@ impl AddWizard {
             test_page: false,
             adding: false,
             error: String::new(),
+            error_moved: false,
         };
         w.go(Step::Choose, s);
         w
@@ -625,6 +628,13 @@ impl AddWizard {
         self.go(Step::Name, s);
     }
 
+    /// The Name page's error reads `why`, shown once the page is fitted again.
+    pub fn say(&mut self, why: String) {
+        self.error = why;
+        self.page.form.set_text(ERROR, &self.error);
+        self.error_moved = true;
+    }
+
     /// Scrolls the body to the Name page's error from cupsd while it shows one.
     pub fn show_error(&mut self) -> bool {
         let form = &self.page.form;
@@ -705,14 +715,12 @@ impl AddWizard {
             Ok(Some(n)) => n,
             Ok(None) => return Outcome::None,
             Err(why) => {
-                self.error = why;
-                self.page.form.set_text(ERROR, &self.error);
+                self.say(why);
                 return Outcome::Redraw;
             }
         };
         self.adding = true;
-        self.error = tr!("wizard-adding");
-        self.page.form.set_text(ERROR, &self.error);
+        self.say(tr!("wizard-adding"));
         self.sync_next();
         let info = match self.chosen_device() {
             Some(d) if !d.info.is_empty() => d.info.clone(),
