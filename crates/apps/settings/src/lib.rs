@@ -1648,13 +1648,19 @@ pub fn main(args: Vec<std::ffi::OsString>) {
         std::process::exit(run_backup(verb));
     }
     let page = match page_arg(args.into_iter()) {
-        Some((Entry::Program(id), _)) => {
-            if linkhost::start(id) {
+        Some((Entry::Program(id), _)) => match linkhost::start(id) {
+            linkhost::Start::Started => return,
+            linkhost::Start::Unread => {
+                log::warn!(
+                    "--page: {id}'s desktop entry or folder did not answer in time; not started"
+                );
                 return;
             }
-            log::warn!("--page: {id} is not installed");
-            None
-        }
+            linkhost::Start::Failed => {
+                log::warn!("--page: {id} is not installed");
+                None
+            }
+        },
         Some((Entry::Page(p), focus)) => Some((p, focus)),
         None => None,
     };
