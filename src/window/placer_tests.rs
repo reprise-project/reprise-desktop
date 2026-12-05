@@ -889,6 +889,43 @@ fn a_program_that_grew_past_the_work_area_is_not_cut_by_another_setting() {
     );
 }
 
+/// V-2 above V-1, its box at negative y.
+const STACKED: &str = "[[outputs]]\nname = \"V-1\"\nposition = [0, 0]\n\
+                       [[outputs]]\nname = \"V-2\"\nposition = [240, -900]\n";
+
+#[test]
+fn a_window_on_a_screen_stacked_above_keeps_its_place_through_its_scale_and_an_unplug() {
+    let (mut h, mut c) = glass_two();
+    reload(&mut h, &mut c, STACKED);
+    let v2 = output(&h, "V-2");
+    assert_eq!(
+        h.state.layout_box(Some(&v2)),
+        Rect::new(240, -900, 1440, 900)
+    );
+    let t = open(&mut h, &mut c, 600, 400, (1000, -700));
+    let user = frame(&h, t);
+    h.pointer_to(500.0, 500.0);
+    reload(
+        &mut h,
+        &mut c,
+        &STACKED.replace("-900]\n", "-900]\nscale = 2\n"),
+    );
+    let b = h.state.layout_box(Some(&v2));
+    let (x, y) = buttons(&h, t);
+    assert!(
+        centred_on(&h, t, "V-2") && b.contains(x, y),
+        "{:?} and its buttons stay on V-2 {b:?} at 200%",
+        frame(&h, t)
+    );
+    reload(&mut h, &mut c, STACKED);
+    assert_eq!(frame(&h, t), user, "back at its place at 100%");
+    unplug(&mut h, &mut c, &v2);
+    assert!(centred_on(&h, t, "V-1"), "lodged on V-1");
+    plug(&mut h, &mut c, "V-2", (1440, 900), Some((240, -900)));
+    assert_eq!(frame(&h, t), user, "back at its place once V-2 returns");
+    assert_eq!(h.state.win(t.id).unwrap().way, None, "its way goes");
+}
+
 #[test]
 fn a_maximized_window_whose_restore_a_larger_scale_cut_regrows_once_unmaximized() {
     let (mut h, mut c) = glass_two();
