@@ -22,6 +22,9 @@ pub enum Cmd {
     Programs(bool),
     /// Read these processes for their details sheets.
     Watch(Vec<crate::sample::Key>),
+    /// Read the sockets, for the Networking page and the socket columns; turning it on samples
+    /// at once, also while paused.
+    Net(bool),
 }
 
 pub struct Handle {
@@ -59,6 +62,13 @@ pub fn spawn(mut sampler: Sampler, wake: impl Fn() + Send + 'static) -> Handle {
                 Ok(Cmd::Watch(keys)) => {
                     sampler.watch = keys;
                     continue;
+                }
+                Ok(Cmd::Net(on)) => {
+                    let started = on && !sampler.net;
+                    sampler.net = on;
+                    if !started {
+                        continue;
+                    }
                 }
                 Ok(Cmd::Gpu(on)) => {
                     if let Some(d) = sampler.devices.as_mut() {
@@ -321,6 +331,22 @@ mod tests {
         assert!(
             !gently(2),
             "windows asked to close: the program is left running, as a tray program stays"
+        );
+    }
+
+    #[test]
+    fn turning_the_socket_reading_on_samples_at_once_while_paused() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("stat"), "cpu 1 0 0 1 0 0 0 0\n").unwrap();
+        let h = spawn(Sampler::new(root.path(), None, HashMap::new()), || {});
+        h.tx.send(Cmd::Net(true)).unwrap();
+        let got = h.rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(got.net.is_some());
+        h.tx.send(Cmd::Net(true)).unwrap();
+        h.tx.send(Cmd::Net(false)).unwrap();
+        assert!(
+            h.rx.recv_timeout(Duration::from_millis(100)).is_err(),
+            "only a reading turning on samples"
         );
     }
 

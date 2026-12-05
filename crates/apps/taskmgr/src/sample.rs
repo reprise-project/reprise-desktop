@@ -17,6 +17,7 @@ use crate::devices;
 use crate::procfs::{self, CpuTimes, MemInfo};
 use crate::roles::Role;
 use crate::scopes::{self, Scope};
+use crate::sockets;
 use watch::{Tick, Watcher};
 
 /// A process's storage reads and writes: bytes per second since the last reading, and bytes
@@ -61,6 +62,9 @@ pub struct ProcRow {
     /// neither the Applications page nor a GPU column is read, or where it holds none we can
     /// read.
     pub gpu_mem: Option<u64>,
+    /// Its sockets and TCP rates; None while no socket column or the Networking page shows, or
+    /// where its `fd` folder is unreadable.
+    pub net: Option<sockets::ProcNet>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -84,6 +88,8 @@ pub struct Snapshot {
     /// The processes [`Sampler::watch`] names whose reading came in for this sample, each for
     /// its details sheet; None once it has ended. One whose read is stuck is left out.
     pub details: HashMap<Key, Option<Reading>>,
+    /// Every socket; None while neither the Networking page nor a socket column shows.
+    pub net: Option<sockets::Net>,
 }
 
 impl Snapshot {
@@ -170,6 +176,9 @@ pub struct Sampler {
     /// The processes whose details sheets are open, read by [`Self::watcher`].
     pub watch: Vec<Key>,
     pub watcher: Watcher,
+    /// Read the sockets too, for the Networking page and the socket columns.
+    pub net: bool,
+    sockets: sockets::Reader,
 }
 
 impl Sampler {
@@ -207,6 +216,8 @@ impl Sampler {
                     ..Reader::system()
                 },
             ),
+            net: false,
+            sockets: sockets::Reader::new(root, None, || Ok(Vec::new())),
         }
     }
 
@@ -231,6 +242,7 @@ impl Sampler {
             }),
             sandboxed,
             watcher: watcher(Path::new("/proc"), Reader::system()),
+            sockets: sockets::Reader::new(Path::new("/proc"), readable_uid(), sockets::list),
             ..Sampler::new(Path::new("/proc"), slice, HashMap::new())
         }
     }
@@ -334,6 +346,7 @@ impl Sampler {
                     .then(|| procfs::read_swap(root, pid))
                     .flatten(),
                 gpu_mem: None,
+                net: None,
             });
         }
         self.cmdlines.retain(|k, _| ticks.contains_key(k));
@@ -347,9 +360,16 @@ impl Sampler {
         let devices = (self.devices.as_mut())
             .map(|d| d.sample(now, &keys))
             .unwrap_or_default();
+        if !self.net {
+            self.sockets.forget_rates();
+        }
+        let net = self.net.then(|| self.sockets.read(now, &keys));
         for p in &mut procs {
             p.gpu = devices.proc_gpu.get(&p.pid).copied();
             p.gpu_mem = devices.proc_gpu_mem.get(&p.pid).copied();
+            p.net = net
+                .as_ref()
+                .and_then(|n| n.procs.get(&(p.pid, p.start)).copied());
         }
         let scopes = self.slice.as_deref().map(scopes::read).unwrap_or_default();
         let (windows, listed) = self.windows();
@@ -373,6 +393,7 @@ impl Sampler {
             listed,
             sandboxed,
             devices,
+            net,
         }
     }
 }
@@ -431,6 +452,13 @@ fn sandboxed(pid: u32) -> bool {
         reprisebus::peer::placement(fd.as_fd(), p, Path::new("/proc")),
         reprisebus::peer::Placement::Host { .. }
     )
+}
+
+/// The socket uid whose processes' `fd` folders we may read: our own, or any as root.
+fn readable_uid() -> Option<u32> {
+    // SAFETY: geteuid has no failure case and touches no memory.
+    let uid = unsafe { libc::geteuid() };
+    (uid != 0).then_some(uid)
 }
 
 #[cfg(test)]

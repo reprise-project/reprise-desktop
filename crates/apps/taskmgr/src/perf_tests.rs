@@ -356,7 +356,7 @@ fn tab_leaves_the_sidebar_for_the_pane_and_the_tab_strip_and_shift_tab_comes_bac
         (Role::Tab, Some("Performance".into()))
     );
     t.event(MAIN, key(keysym::RIGHT), &mut ctx);
-    assert_eq!(t.page(), Page::Services, "Right turns the page");
+    assert_eq!(t.page(), Page::Networking, "Right turns the page");
     t.event(MAIN, key(keysym::LEFT), &mut ctx);
     assert_eq!(t.page(), Page::Performance);
     assert!(t.tabs.focused, "the strip keeps the keyboard");

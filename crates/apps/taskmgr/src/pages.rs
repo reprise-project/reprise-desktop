@@ -1,4 +1,4 @@
-//! The main window's layout, drawing and access tree: the menu bar, the five pages on a tab
+//! The main window's layout, drawing and access tree: the menu bar, the six pages on a tab
 //! strip, and the status bar.
 
 use repriseapp::Ctx;
@@ -35,6 +35,9 @@ pub const FAILED: &str = "failed_only";
 pub const SUMMARY: &str = "summary";
 pub const DISCONNECT: &str = "disconnect";
 pub const LOG_OFF: &str = "log_off";
+pub const HIDE_LISTENING: &str = "hide_listening";
+pub const HIDE_LOOPBACK: &str = "hide_loopback";
+pub const GROUP: &str = "group_by_process";
 
 /// The window edge to the sheet, and the sheet's edge to what it holds.
 const MARGIN: i32 = 6;
@@ -45,6 +48,8 @@ const GAP: i32 = 6;
 const FILTER_H: i32 = 21;
 const FILTER_LABEL_W: i32 = 40;
 const FILTER_W: i32 = 200;
+/// Where the Networking page's check boxes start along its bottom row.
+const NET_CHECKS: [i32; 3] = [0, 130, 260];
 
 pub struct Layout {
     pub bar: menubar::Layout,
@@ -117,7 +122,7 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
     let list = match t.page() {
         Page::Performance => None,
         Page::Services | Page::Applications => Some(under_row),
-        Page::Processes | Page::Users => Some(list_area),
+        Page::Processes | Page::Users | Page::Networking => Some(list_area),
     };
     let perf = (t.page() == Page::Performance).then(|| perf::measured(t, ctx, inner));
     Layout {
@@ -218,6 +223,16 @@ fn build_form(t: &TaskMgr, lay: &Layout) -> Form {
                 button(RESTART, 2, &tr!("restart")),
             ]
         }
+        Page::Networking => {
+            let labels = [
+                (HIDE_LISTENING, tr!("net-hide-listening")),
+                (HIDE_LOOPBACK, tr!("net-hide-loopback")),
+                (GROUP, tr!("net-group-by-process")),
+            ];
+            (labels.iter().zip(NET_CHECKS))
+                .map(|((id, label), x)| Item::check(id, inner.x + x, by + 5, label))
+                .collect()
+        }
         Page::Users => vec![
             Item::button_at(
                 DISCONNECT,
@@ -284,6 +299,7 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
     );
     let (system, failed) = (t.svc.system, t.svc.failed_only);
     let session = t.session_allowed();
+    let net = t.net.options;
     let f = &mut t.form;
     match key.0 {
         Page::Applications => {
@@ -307,6 +323,11 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
             f.set_enabled(START, start);
             f.set_enabled(STOP, stop);
             f.set_enabled(RESTART, restart);
+        }
+        Page::Networking => {
+            f.set_check(HIDE_LISTENING, net.hide_listening);
+            f.set_check(HIDE_LOOPBACK, net.hide_loopback);
+            f.set_check(GROUP, net.group);
         }
         Page::Users => {
             f.set_enabled(DISCONNECT, session.disconnect);
@@ -370,6 +391,7 @@ pub fn draw(t: &mut TaskMgr, c: &mut Canvas, ctx: &Ctx) {
             Page::Applications => t.apps.draw(c, r, ctx),
             Page::Services => t.svc.list.draw(c, r, ctx),
             Page::Users => t.users.list.draw(c, r, ctx),
+            Page::Networking => t.net.list.draw(c, r, ctx),
             _ => t.procs.draw(c, r, ctx),
         }
     }
@@ -427,6 +449,9 @@ pub fn access(t: &mut TaskMgr, tree: &mut Tree, ctx: &Ctx) {
             }
             Page::Users => {
                 (t.users.list.view).access(&t.users.list.layout(r, ctx), tree, ROOT, "users")
+            }
+            Page::Networking => {
+                (t.net.list.view).access(&t.net.list.layout(r, ctx), tree, ROOT, "connections")
             }
             _ => (t.procs.view).access(&t.procs.layout(r, ctx), tree, ROOT, "processes"),
         });

@@ -10,11 +10,18 @@ use reprisekit::raster::Canvas;
 
 use super::{Outcome, Sheet};
 use crate::sample::ProcRow;
-use crate::{TaskMgr, worker};
+use crate::{Page, TaskMgr, worker};
 
 impl TaskMgr {
-    /// Details... on the selected process, or on the selected program's first.
+    /// Details... on the selected process, the selected program's first, or the process
+    /// holding the selected socket.
     pub(crate) fn open_details(&mut self) -> Reply {
+        if self.page() == Page::Networking {
+            return match self.conn_process().cloned() {
+                Some(row) => self.open_details_of(&row),
+                None => Reply::none(),
+            };
+        }
         let first = || {
             let at = self.selected_app()?.procs.first()?.at;
             self.snap.procs.get(at)

@@ -1,4 +1,4 @@
-# Task Manager: the five pages, the Performance panes and their dialogs.
+# Task Manager: the six pages, the Performance panes and their dialogs.
 
 ## Window
 title = Task Manager
@@ -179,6 +179,9 @@ col-program-name = Name
 col-program-memory = Memory
 col-swap = Swap
 col-gpu-memory = GPU Mem
+col-connections = Connections
+col-tcp-in = TCP In
+col-tcp-out = TCP Out
 column-total = { $percent }%
 # A CPU or GPU cell as a screen reader reads it; the cell draws the figure as two digits.
 cell-percent = { NUMBER($n, useGrouping: "false") }%
@@ -205,6 +208,9 @@ pick-disk-read-total = Disk Read Total
 pick-disk-write-total = Disk Write Total
 pick-gpu = GPU Usage
 pick-gpu-memory = GPU Memory
+pick-connections = Connections
+pick-tcp-in = TCP Received per Second
+pick-tcp-out = TCP Sent per Second
 pick-cmdline = Command Line
 
 ## End Process and End Program boxes
@@ -579,3 +585,39 @@ own-session-refused =
         [log-off] The desktop is locked.
        *[disconnect] The desktop is locked, or there is no login screen to go to.
     }
+
+## Networking page
+tab-networking = Networking
+col-net-process = Process
+col-net-protocol = Protocol
+col-net-local = Local Address
+col-net-remote = Remote Address
+col-net-state = State
+col-net-sent-rate = Sent/s
+col-net-received-rate = Received/s
+col-net-sent = Sent
+col-net-received = Received
+net-unknown-process = Unknown
+# The group heading of closed connections (TIME_WAIT) no process holds any more.
+net-no-process = No process
+net-group = { $name } (PID { NUMBER($pid, useGrouping: "false") })
+net-protocol = { $protocol ->
+        [tcp] TCP
+       *[udp] UDP
+    }
+net-state = { $state ->
+        [established] Established
+        [syn-sent] Connecting
+        [syn-received] Accepting
+        [fin-wait] Closing
+        [time-wait] Time wait
+        [closed] Closed
+        [close-wait] Close wait
+        [last-ack] Last ack
+        [listening] Listening
+        [closing] Closing
+       *[other] Other
+    }
+net-hide-listening = Hide &listening
+net-hide-loopback = Hide loop&back
+net-group-by-process = &Group by process

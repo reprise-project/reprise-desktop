@@ -24,6 +24,9 @@ pub enum Column {
     DiskWriteTotal,
     Gpu,
     GpuMemory,
+    Connections,
+    TcpIn,
+    TcpOut,
     CommandLine,
 }
 
@@ -31,6 +34,11 @@ impl Column {
     /// Its value needs the per-process GPU reading.
     pub fn reads_drm(self) -> bool {
         matches!(self, Column::Gpu | Column::GpuMemory)
+    }
+
+    /// Its value needs the socket reading.
+    pub fn reads_net(self) -> bool {
+        matches!(self, Column::Connections | Column::TcpIn | Column::TcpOut)
     }
 
     /// Its value comes from `/proc/<pid>/io`.
@@ -63,7 +71,7 @@ pub struct Spec {
 
 /// Every column in the order they show by default and Select Columns lists the hidden ones in.
 /// Image Name always shows, first.
-pub const SPECS: [Spec; 14] = [
+pub const SPECS: [Spec; 17] = [
     Spec {
         col: Column::Name,
         key: "name",
@@ -195,6 +203,36 @@ pub const SPECS: [Spec; 14] = [
         ascending: false,
     },
     Spec {
+        col: Column::Connections,
+        key: "connections",
+        title: || tr!("col-connections"),
+        label: || tr!("pick-connections"),
+        width: 72,
+        right: true,
+        shown: false,
+        ascending: false,
+    },
+    Spec {
+        col: Column::TcpIn,
+        key: "tcp_in",
+        title: || tr!("col-tcp-in"),
+        label: || tr!("pick-tcp-in"),
+        width: 72,
+        right: true,
+        shown: false,
+        ascending: false,
+    },
+    Spec {
+        col: Column::TcpOut,
+        key: "tcp_out",
+        title: || tr!("col-tcp-out"),
+        label: || tr!("pick-tcp-out"),
+        width: 72,
+        right: true,
+        shown: false,
+        ascending: false,
+    },
+    Spec {
         col: Column::CommandLine,
         key: "command_line",
         title: || tr!("col-cmdline"),
@@ -257,6 +295,9 @@ fn io_figure(col: Column, io: Io) -> u64 {
         | Column::Disk
         | Column::Gpu
         | Column::GpuMemory
+        | Column::Connections
+        | Column::TcpIn
+        | Column::TcpOut
         | Column::CommandLine => unreachable!("{col:?} is not a split disk column"),
     }
 }
@@ -279,6 +320,9 @@ pub fn text(col: Column, p: &ProcRow) -> String {
             .map(|g| format!("{:02}", (g * 100.0).round() as u64))
             .unwrap_or_default(),
         Column::GpuMemory => (p.gpu_mem).map(|b| kb_text(b / 1024)).unwrap_or_default(),
+        Column::Connections => (p.net).map(|n| n.sockets.to_string()).unwrap_or_default(),
+        Column::TcpIn => (p.net).map(|n| rate_text(n.tcp_in)).unwrap_or_default(),
+        Column::TcpOut => (p.net).map(|n| rate_text(n.tcp_out)).unwrap_or_default(),
         Column::CommandLine => command_line(p),
     }
 }
@@ -298,6 +342,16 @@ fn order(col: Column, a: &ProcRow, b: &ProcRow) -> Ordering {
         }
         Column::Gpu => (a.gpu.unwrap_or(-1.0)).total_cmp(&b.gpu.unwrap_or(-1.0)),
         Column::GpuMemory => a.gpu_mem.cmp(&b.gpu_mem),
+        Column::Connections | Column::TcpIn | Column::TcpOut => {
+            let figure = |p: &ProcRow| {
+                p.net.map(|n| match col {
+                    Column::Connections => u64::from(n.sockets),
+                    Column::TcpIn => n.tcp_in,
+                    _ => n.tcp_out,
+                })
+            };
+            figure(a).cmp(&figure(b))
+        }
         Column::CommandLine => command_line(a).cmp(&command_line(b)),
     }
 }

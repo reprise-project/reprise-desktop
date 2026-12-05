@@ -18,7 +18,7 @@ impl TaskMgr {
             Page::Applications => self.app_cols.iter().map(|&c| PickCol::App(c)).collect(),
             Page::Processes => self.columns.iter().map(|&c| PickCol::Proc(c)).collect(),
             Page::Services => self.svc.cols.iter().map(|&c| PickCol::Svc(c)).collect(),
-            Page::Performance | Page::Users => return None,
+            Page::Performance | Page::Users | Page::Networking => return None,
         })
     }
 
@@ -27,7 +27,7 @@ impl TaskMgr {
             Page::Applications => Some(&mut self.apps.view.columns),
             Page::Processes => Some(&mut self.procs.view.columns),
             Page::Services => Some(&mut self.svc.list.view.columns),
-            Page::Performance | Page::Users => None,
+            Page::Performance | Page::Users | Page::Networking => None,
         }
     }
 
@@ -65,7 +65,7 @@ impl TaskMgr {
                 self.show_svc_columns();
                 self.refit = true;
             }
-            Page::Performance | Page::Users => return,
+            Page::Performance | Page::Users | Page::Networking => return,
         }
         let now = self.shown_cols(page).unwrap_or_default();
         if let Some(list) = self.list_columns(page) {
