@@ -36,7 +36,7 @@ use reprisekit::tr;
 use reprisevideo::encode::probe::{self, Backend};
 use reprisevideo::encode::rate::RateControl;
 use reprisevideo::encode::{Codec, choice};
-use reprisevideo::monitor::{MICROPHONE_LOST, NO_MICROPHONE, Tap};
+use reprisevideo::monitor::{Ended, Tap};
 use reprisevideo::stream::{self, Frame, FrameBuffer};
 use sound::{Sound, Source};
 use std::os::fd::RawFd;
@@ -282,20 +282,10 @@ fn outcome(
         (true, true, Err(e), Ok(())) => Ok(Outcome::EndedEarly(e)),
         (true, true, Ok(_), Ok(())) => Ok(match lost {
             (Some(why), _) => Outcome::SoundStopped(why),
-            (None, Some(why)) => Outcome::MicrophoneStopped(microphone_line(why)),
+            (None, Some(why)) => Outcome::MicrophoneStopped(why),
             (None, None) => Outcome::Saved,
         }),
     }
-}
-
-/// The saved notice's line for the microphone's capture error `why`: the capture's own line, or a
-/// plain one in place of PipeWire's text, which goes to the log.
-fn microphone_line(why: String) -> String {
-    if why == NO_MICROPHONE || why == MICROPHONE_LOST {
-        return why;
-    }
-    log::warn!("the microphone stopped: {why}");
-    tr!("microphone-stopped")
 }
 
 /// The path FFmpeg opens to write the movie into `fd`, an inherited regular file. Through
@@ -477,12 +467,29 @@ fn capture_sound(tx: mpsc::Sender<Event>, source: Source) -> Result<Capture, Str
         let captured =
             reprisevideo::monitor::capture(tap, APP, name, sound::RATE, samples, stopped);
         // After a stop from the recorder nothing reads this, or `File::run` passes it over.
-        let why = captured.err().unwrap_or_else(|| tr!("capture-ended"));
+        let why = capture_why(source, captured);
         let _ = tx.send(match source {
             Source::Played => Event::SoundStopped(why),
             Source::Microphone => Event::MicrophoneStopped(why),
         });
     })
+}
+
+/// The saved notice's line for why `source`'s capture ended. PipeWire's own error stands as it
+/// came for what plays; for the microphone a plain line stands in and the error goes to the log.
+fn capture_why(source: Source, captured: Result<(), Ended>) -> String {
+    match (captured, source) {
+        (Err(Ended::NoMicrophone), _) => tr!("no-microphone"),
+        (Err(Ended::MicrophoneLost), _) => tr!("microphone-lost"),
+        (Err(Ended::NoSink), _) => tr!("no-sound-output"),
+        (Err(Ended::SinkLost), _) => tr!("sound-output-lost"),
+        (Err(Ended::Failed(e)), Source::Played) => e,
+        (Ok(()), Source::Played) => tr!("capture-ended"),
+        (end, Source::Microphone) => {
+            log::warn!("the microphone stopped: {end:?}");
+            tr!("microphone-stopped")
+        }
+    }
 }
 
 /// The movie being written: its encoders open and its header written on the first frame.
@@ -633,7 +640,7 @@ impl<'a> File<'a> {
                     self.captures.clear();
                 }
                 Event::MicrophoneStopped(why) if self.hears(Source::Microphone) => {
-                    log::info!("recording the microphone: {why}; recording on without it");
+                    log::info!("recording on without the microphone: {why}");
                     self.microphone_stopped.get_or_insert(why);
                 }
                 Event::MicrophoneStopped(_) => {}
@@ -654,7 +661,7 @@ impl<'a> File<'a> {
             Ok(capture) => self.captures.push((Source::Microphone, capture)),
             Err(e) => {
                 log::warn!("recording the microphone: {e}");
-                self.microphone_stopped = Some(e);
+                self.microphone_stopped = Some(tr!("microphone-stopped"));
             }
         }
     }
@@ -1413,62 +1420,24 @@ mod tests {
             outcome(true, true, stop(), (Some(gone.into()), None), Ok(())),
             Ok(Outcome::SoundStopped(gone.into()))
         );
+        let mic = "No microphone was found.";
         assert_eq!(
-            outcome(
-                true,
-                true,
-                stop(),
-                (None, Some(MICROPHONE_LOST.into())),
-                Ok(())
-            ),
-            Ok(Outcome::MicrophoneStopped(MICROPHONE_LOST.into()))
-        );
-        for raw in [
-            "error alloc buffers: Invalid argument",
-            "PipeWire ended the capture.",
-        ] {
-            assert_eq!(
-                outcome(true, true, stop(), (None, Some(raw.into())), Ok(())),
-                Ok(Outcome::MicrophoneStopped(
-                    "The microphone stopped working; the rest of the recording has only what \
-                     played."
-                        .into()
-                )),
-                "{raw}"
-            );
-        }
-        assert_eq!(
-            outcome(
-                true,
-                true,
-                stop(),
-                (None, Some(NO_MICROPHONE.into())),
-                Ok(())
-            ),
-            Ok(Outcome::MicrophoneStopped(
-                "No microphone was found.".into()
-            )),
-            "never opened"
+            outcome(true, true, stop(), (None, Some(mic.into())), Ok(())),
+            Ok(Outcome::MicrophoneStopped(mic.into()))
         );
         assert_eq!(
             outcome(
                 true,
                 true,
                 ended(),
-                (Some(gone.into()), Some(MICROPHONE_LOST.into())),
+                (Some(gone.into()), Some(mic.into())),
                 Ok(())
             ),
             Ok(Outcome::SoundStopped(gone.into())),
             "what plays outranks the microphone"
         );
         assert_eq!(
-            outcome(
-                true,
-                true,
-                e(changed),
-                (None, Some(MICROPHONE_LOST.into())),
-                Ok(())
-            ),
+            outcome(true, true, e(changed), (None, Some(mic.into())), Ok(())),
             Ok(Outcome::EndedEarly(changed.into()))
         );
         assert_eq!(
@@ -1660,6 +1629,38 @@ mod tests {
     }
 
     #[test]
+    fn each_capture_end_is_worded_and_what_plays_keeps_pipewires_own_error() {
+        use Source::{Microphone, Played};
+        let raw = || {
+            Err(Ended::Failed(
+                "error alloc buffers: Invalid argument".into(),
+            ))
+        };
+        let stopped =
+            "The microphone stopped working; the rest of the recording has only what played.";
+        for (source, end, line) in [
+            (Played, Err(Ended::SinkLost), "The sound output went away."),
+            (Played, Err(Ended::NoSink), "No sound output was found."),
+            (Played, raw(), "error alloc buffers: Invalid argument"),
+            (Played, Ok(()), "PipeWire ended the capture."),
+            (
+                Microphone,
+                Err(Ended::NoMicrophone),
+                "No microphone was found.",
+            ),
+            (
+                Microphone,
+                Err(Ended::MicrophoneLost),
+                "The microphone was disconnected; the rest of the recording has only what played.",
+            ),
+            (Microphone, raw(), stopped),
+            (Microphone, Ok(()), stopped),
+        ] {
+            assert_eq!(capture_why(source, end.clone()), line, "{source:?} {end:?}");
+        }
+    }
+
+    #[test]
     fn the_first_reason_the_sound_stopped_is_kept_and_the_recording_runs_on() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.mp4");
@@ -1810,6 +1811,23 @@ mod tests {
             assert_eq!(opens_seen.try_iter().count(), usize::from(opens));
             assert_eq!(file.hears(Source::Microphone), opens);
         }
+    }
+
+    #[test]
+    fn a_microphone_that_cannot_open_says_so_in_plain_words() {
+        ffmpeg::init().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp4");
+        let node = PathBuf::from(probe::RENDER_NODE);
+        let mut file = File::new(&path, &node, software(), None, (64, 64), h264());
+        file.listen = Some(Box::new(|| {
+            Err("Resource temporarily unavailable (os error 11)".into())
+        }));
+        let (tx, rx) = mpsc::channel();
+        assert!(tx.send(Event::Frame(grey(0x10), Instant::now())).is_ok());
+        drop(tx);
+        let _ = file.run(&rx);
+        assert_eq!(file.microphone_stopped, Some(tr!("microphone-stopped")));
     }
 
     #[test]
