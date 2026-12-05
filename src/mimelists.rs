@@ -5,6 +5,7 @@
 //! ([`Defaults::try_read`]) leaves the last one standing too.
 
 use std::sync::Arc;
+use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
 use reprisefs::apps::AppEntry;
@@ -76,12 +77,12 @@ impl MimeLists {
         let Some(late) = &self.late else {
             return;
         };
-        // A read sends its answer before it ends, so one that ended has its answer in.
-        let ended = !self.worker.stuck();
-        match late.take() {
-            Some(d) => self.keep(d),
-            None if ended => log::warn!("mime-apps lists: a read ended without an answer"),
-            None => return,
+        match late.try_take() {
+            Ok(d) => self.keep(d),
+            Err(TryRecvError::Disconnected) => {
+                log::warn!("mime-apps lists: a read ended without an answer")
+            }
+            Err(TryRecvError::Empty) => return,
         }
         self.late = None;
     }
@@ -149,7 +150,8 @@ mod tests {
         lists.get_from(fails_late);
         assert!(lists.late.is_some(), "the loop stopped waiting");
         let until = Instant::now() + HANG;
-        while lists.worker.stuck() {
+        let late = || lists.late.as_ref().map(Answer::try_take);
+        while !matches!(late(), Some(Err(TryRecvError::Disconnected))) {
             assert!(Instant::now() < until, "the read never ended");
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -159,6 +161,32 @@ mod tests {
         assert!(
             !Arc::ptr_eq(&lists.get_from(answers), &read),
             "the next lookup reads again"
+        );
+    }
+
+    /// A late read whose answer has not come is kept, even while its worker is not stuck: the
+    /// worker counts a job done before it sends the answer.
+    #[test]
+    fn a_late_read_is_kept_until_its_answer_comes() {
+        let mut lists = MimeLists::default();
+        let (go, gate) = std::sync::mpsc::channel::<()>();
+        lists.late = Some(lists.worker.send(move || {
+            gate.recv().ok();
+            Some(Defaults::default())
+        }));
+        let before = lists.get_from(|| None);
+        assert!(!lists.worker.stuck());
+        assert!(lists.late.is_some(), "a read with no answer yet is kept");
+        go.send(()).unwrap();
+        let until = Instant::now() + HANG;
+        while lists.late.is_some() {
+            assert!(Instant::now() < until, "the answer never came");
+            lists.get_from(|| None);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            !Arc::ptr_eq(&lists.get_from(|| None), &before),
+            "the late answer is taken"
         );
     }
 

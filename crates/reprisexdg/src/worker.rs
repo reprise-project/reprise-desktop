@@ -70,7 +70,16 @@ impl Worker {
         if jobs.is_none() {
             *jobs = self.spawn();
         }
-        let job: Job = Box::new(move || drop(tx.send(job())));
+        let (name, state) = (self.name, self.state.clone());
+        let job: Job = Box::new(move || {
+            let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+            // Counted before the answer goes out, so whoever takes it finds the job done.
+            state.done.fetch_add(1, Ordering::AcqRel);
+            match answer {
+                Ok(answer) => drop(tx.send(answer)),
+                Err(_) => log::warn!("a {name} job panicked; its answer is dropped"),
+            }
+        });
         if !jobs.as_ref().is_some_and(|s| s.send(job).is_ok()) {
             // Counted as done, so a wait given up on after it can still end; the next send
             // starts a thread again.
@@ -192,8 +201,8 @@ impl Worker {
         self.state.done.load(Ordering::Acquire) < self.state.given_up.load(Ordering::Acquire)
     }
 
-    /// The thread's queue; None if no thread starts. A job or wake that panics is counted as done
-    /// and the thread goes on.
+    /// The thread's queue; None if no thread starts. [`Worker::send`] catches a job's panic; one
+    /// while its answer is sent or dropped, or in a wake, leaves the thread going too.
     fn spawn(&self) -> Option<Sender<Job>> {
         let (tx, rx) = channel::<Job>();
         let (name, state) = (self.name, self.state.clone());
@@ -202,9 +211,8 @@ impl Worker {
             .spawn(move || {
                 for job in rx {
                     if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
-                        log::warn!("a {name} job panicked; its answer is dropped");
+                        log::warn!("a {name} job's answer panicked as it went out");
                     }
-                    state.done.fetch_add(1, Ordering::AcqRel);
                     if let Some(wake) = &state.wake
                         && std::panic::catch_unwind(std::panic::AssertUnwindSafe(wake)).is_err()
                     {
@@ -238,6 +246,12 @@ impl<T> Answer<T> {
             }
             Err(RecvTimeoutError::Disconnected) => None,
         }
+    }
+
+    /// Whether the job has finished, or was dropped unrun. Unlike [`Answer::take`] it can be
+    /// asked again after the answer was taken.
+    pub fn finished(&self) -> bool {
+        self.state.done.load(Ordering::Acquire) >= self.seq
     }
 
     /// The answer, if it has come.
@@ -499,6 +513,41 @@ mod tests {
         assert_eq!(*seen.lock().unwrap(), [1, 2, 3]);
         assert!(!w.stuck());
         assert!(wakes.recv_timeout(LONG).is_ok(), "each job wakes the loop");
+    }
+
+    #[test]
+    fn a_job_is_finished_and_the_worker_idle_once_its_answer_is_taken() {
+        let w = Worker::new("test");
+        let (go, gate) = channel::<()>();
+        let held = w.send(move || gate.recv().ok());
+        assert!(!held.finished() && !w.idle());
+        go.send(()).unwrap();
+        assert_eq!(held.wait(LONG), Some(Some(())));
+        assert!(held.finished(), "still finished after its answer was taken");
+        assert!(w.idle());
+        for n in 0..100 {
+            assert_eq!(w.ask(LONG, move || n), Some(n));
+            assert!(w.idle(), "idle once answer {n} is taken");
+        }
+    }
+
+    #[test]
+    fn an_answer_that_panics_as_it_is_dropped_leaves_the_worker_running() {
+        struct PanicsOnDrop;
+        impl Drop for PanicsOnDrop {
+            fn drop(&mut self) {
+                panic!("an answer that panics as it is dropped");
+            }
+        }
+        let w = Worker::new("test");
+        let (go, gate) = channel::<()>();
+        drop(w.send(move || {
+            gate.recv().ok();
+            PanicsOnDrop
+        }));
+        go.send(()).unwrap();
+        assert_eq!(w.ask(LONG, || 2), Some(2), "the next job runs");
+        assert!(w.idle());
     }
 
     #[test]

@@ -72,8 +72,7 @@ fn a_terminal_opens_in_its_working_directory_and_reopens_in_its_tab_s_folder() {
     });
 }
 
-/// Whether `reply` quits, or the wakes after it do once home has done the jobs a quit waits on:
-/// the worker counts a job done just after its answer goes out.
+/// Whether `reply` quits, or the wakes after it do once home has done the jobs a quit waits on.
 fn quits(t: &mut Terminal, reply: Reply) -> bool {
     if reply.quit || !t.closing {
         return reply.quit;
