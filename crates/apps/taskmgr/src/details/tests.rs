@@ -221,6 +221,39 @@ fn files_proc_refuses_read_access_denied_and_absent_ones_stay_blank() {
 }
 
 #[test]
+fn paths_the_helper_read_show_on_one_line_with_controls_and_bidi_marks_replaced() {
+    let mut s = notepad();
+    let mut r = Reading {
+        exe: Got::Denied,
+        cwd: Got::Denied,
+        files: Got::Denied,
+        ..reading()
+    };
+    let facts = reprise_taskmgr_helper::proto::Facts {
+        exe: Some(b"/usr/bin/evil\n\xe2\x80\xaeexe.txt".to_vec()),
+        cwd: Some(b"/srv/\x1b[31mred".to_vec()),
+        files: Some(vec![reprise_taskmgr_helper::proto::Open {
+            fd: 4,
+            target: b"/var/log/a\xe2\x80\xa8b".to_vec(),
+            file_type: libc::S_IFREG,
+        }]),
+        ..Default::default()
+    };
+    crate::elevated::with_facts(&mut r, facts, None);
+    s.show(Instant::now(), &r);
+    assert_eq!(
+        text(&s, Tab::General, "exe"),
+        "/usr/bin/evil\u{fffd}\u{fffd}exe.txt"
+    );
+    assert_eq!(text(&s, Tab::General, "cwd"), "/srv/\u{fffd}[31mred");
+    let Got::Value(files) = &r.files else {
+        panic!("the helper's files fill the denied list");
+    };
+    assert_eq!(files[0].target, "/var/log/a\u{fffd}b");
+    assert_eq!(files[0].kind, FdKind::File);
+}
+
+#[test]
 fn resident_is_the_rollups_where_it_is_readable_else_the_status() {
     let mut s = notepad();
     let r = Reading {

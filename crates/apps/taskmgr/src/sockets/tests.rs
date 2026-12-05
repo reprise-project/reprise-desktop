@@ -231,11 +231,11 @@ fn rates_come_from_the_byte_counts_between_readings_and_sum_per_process() {
     };
     LISTED.set(vec![tcp(100, 1000, 5000), tcp(101, 0, 0), udp.clone()]);
     let t0 = Instant::now();
-    let first = r.read(t0, &[(10, 1)]);
+    let first = r.read(t0, &[(10, 1)], |_| HashMap::new());
     assert_eq!(first.conns[0].sent_rate, None, "no rate on a first reading");
     assert_eq!(first.procs[&(10, 1)].sockets, 3);
     LISTED.set(vec![tcp(100, 3000, 9000), tcp(101, 200, 0), udp]);
-    let second = r.read(t0 + Duration::from_secs(2), &[(10, 1)]);
+    let second = r.read(t0 + Duration::from_secs(2), &[(10, 1)], |_| HashMap::new());
     let c = &second.conns[0];
     assert_eq!((c.sent_rate, c.recv_rate), (Some(1000), Some(2000)));
     assert_eq!(c.owner, Some((10, 1)));
@@ -247,6 +247,31 @@ fn rates_come_from_the_byte_counts_between_readings_and_sum_per_process() {
             tcp_in: 2000,
             tcp_out: 1100
         }
+    );
+}
+
+#[test]
+fn sockets_no_readable_process_holds_are_named_by_the_helper() {
+    let root = proc_root(&[(10, Some(&[100]))]);
+    let mut r = Reader::new(root.path(), Some(UID), || {
+        Ok(LISTED.with_borrow(Clone::clone))
+    });
+    let roots = Socket {
+        uid: 0,
+        ..tcp(200, 0, 0)
+    };
+    LISTED.set(vec![tcp(100, 0, 0), roots, tcp(0, 0, 0)]);
+    let mut asked = Vec::new();
+    let net = r.read(Instant::now(), &[(10, 1), (20, 2)], |unnamed| {
+        asked = unnamed.to_vec();
+        HashMap::from([(200, (20, 2))])
+    });
+    assert_eq!(asked, [200], "only the socket no readable process holds");
+    let owners: Vec<Option<Key>> = net.conns.iter().map(|c| c.owner).collect();
+    assert_eq!(owners, [Some((10, 1)), Some((20, 2)), None]);
+    assert!(
+        !net.procs.contains_key(&(20, 2)),
+        "a process the user cannot read has no socket totals"
     );
 }
 
@@ -508,9 +533,9 @@ fn a_reading_turned_back_on_starts_without_rates() {
     });
     LISTED.set(vec![tcp(100, 0, 0)]);
     let t0 = Instant::now();
-    r.read(t0, &[]);
+    r.read(t0, &[], |_| HashMap::new());
     r.forget_rates();
     LISTED.set(vec![tcp(100, 6000, 6000)]);
-    let later = r.read(t0 + Duration::from_secs(600), &[]);
+    let later = r.read(t0 + Duration::from_secs(600), &[], |_| HashMap::new());
     assert_eq!(later.conns[0].sent_rate, None);
 }

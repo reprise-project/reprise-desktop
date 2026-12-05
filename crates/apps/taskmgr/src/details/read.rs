@@ -312,8 +312,10 @@ pub fn read_files(dir: &Path, sockets: Option<&Sockets>) -> Got<Vec<OpenFile>> {
     Got::Value(files)
 }
 
-/// The `S_IFMT` bits of what `path` leads to, from the kernel's cache: a stopped network or FUSE
-/// mount is never asked. A file's type never changes, so the cached one is right.
+/// The `S_IFMT` bits of what magic link `path` (`/proc/<pid>/fd/<n>`) leads to, from the
+/// kernel's cache: a stopped network or FUSE mount is never asked. A file's type never changes,
+/// so the cached one is right. A plain path is walked component by component, so it never comes
+/// here.
 fn cached_type(path: &Path) -> Option<u32> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;

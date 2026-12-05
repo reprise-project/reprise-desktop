@@ -226,12 +226,10 @@ pub fn in_service(pid: i32) -> bool {
         .is_ok_and(|cg| crate::scopes::is_service(&cg))
 }
 
-/// The program file process `pid` runs, while it is there to show: None for another user's
-/// process, one whose file was replaced or deleted, or a sandbox's own file.
+/// The program file process `pid` runs ([`crate::procfs::program_file`]): None for another user's
+/// process or one whose file was deleted.
 pub fn exe_of(pid: i32) -> Option<std::path::PathBuf> {
-    std::fs::read_link(format!("/proc/{pid}/exe"))
-        .ok()
-        .filter(|p| p.is_file())
+    crate::procfs::program_file(std::fs::read_link(format!("/proc/{pid}/exe")).ok()?)
 }
 
 /// Sends `sig` to each of `procs` (a pid and its pidfd) off the event loop, after every window act
@@ -269,6 +267,13 @@ pub fn signal(fd: &OwnedFd, sig: i32) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn a_processs_program_file_comes_from_its_exe_link() {
+        let me = i32::try_from(std::process::id()).unwrap();
+        assert_eq!(exe_of(me), Some(std::env::current_exe().unwrap()));
+        assert_eq!(exe_of(0), None);
+    }
 
     /// Runs [`end_gently`] with `closed` windows asked; whether it signalled.
     fn gently(closed: u32) -> bool {

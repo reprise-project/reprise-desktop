@@ -68,6 +68,7 @@ pub(crate) fn proc(pid: i32, name: &str, uid: u32, cpu: f64, mem_kb: u64) -> Pro
         swap_kb: None,
         gpu_mem: None,
         net: None,
+        exe: None,
     }
 }
 
