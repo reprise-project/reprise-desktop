@@ -191,8 +191,8 @@ fn land(state: &mut State, outs: Vec<Output>) {
 type Placed = (Output, Rect);
 
 /// The Remote outputs went from `before` to `after` and `console.gone` left: a window keeps its
-/// relative place in the work area, or goes to the remote primary when its output left; a group
-/// refits its zones.
+/// relative place in the work area ([`carried`]), or goes to the remote primary when its output
+/// left; a group refits its zones.
 pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
     let gone = std::mem::take(&mut state.console.gone);
     let primary = (state.first_output()).map(|o| (o.clone(), state.layout_box(Some(&o))));
@@ -216,7 +216,7 @@ pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
             continue;
         };
         for slot in [&mut win.saved, &mut win.saved_fullscreen, &mut win.snapped] {
-            *slot = slot.map(|r| carried(r, old, new));
+            *slot = slot.map(|r| carried(r, zone_area.0, zone_area.1));
         }
         let frame = win.unshaded_frame();
         match fit {
@@ -230,9 +230,18 @@ pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
                 state.snap_commit(w, zone);
             }
             Fit::Normal => {
-                let r = carried(frame, zone_area.0, zone_area.1);
+                let at = relative_origin(frame, zone_area.0, zone_area.1);
+                let size = (frame.width, frame.height);
+                let (x, y) = keep_inside(at, size, zone_area.1);
+                let r = Rect::new(x, y, size.0, size.1);
                 if from == to {
-                    carry_way(state, w, &to.name(), (old, new), (r, zone_area.1));
+                    // A frame the carry presses against an edge, or that no longer fits, keeps
+                    // its place as a way: the placing pass holds and cuts it, a grow gives it back.
+                    let fits = size.0 <= zone_area.1.width && size.1 <= zone_area.1.height;
+                    if at != (x, y) || !fits {
+                        state.note_way(w);
+                    }
+                    carry_way(state, w, &to.name(), (old, new), zone_area, r);
                 }
                 state.move_to(w, r.x, r.y);
             }
@@ -240,14 +249,15 @@ pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
     }
 }
 
-/// Moves `w`'s way with Remote output `on`'s box from `old` to `new` and records `to` in `area` as
-/// where the last pass put it, so the next pass keeps the way.
+/// Carries `w`'s way from Remote output `on`'s box and work area (`old`, `from`) to the new ones
+/// (`new`, `area`), and records `to` as the last pass's place, so the next pass keeps the way.
 fn carry_way(
     state: &mut State,
     w: WindowId,
     on: &str,
     (old, new): (Rect, Rect),
-    (to, area): (Rect, Rect),
+    (from, area): (Rect, Rect),
+    to: Rect,
 ) {
     let Some(win) = state.win_mut(w) else {
         return;
@@ -259,9 +269,11 @@ fn carry_way(
     else {
         return;
     };
-    let user = RelRect::of(k.user_frame(), old).at(new);
+    let user = k.user_frame();
+    let scaled = RelRect::of(user, old).at(new);
+    let (x, y) = edges_kept(user, (scaled.x, scaled.y), from, area);
     k.home_box = new;
-    k.at = (user.x - new.x, user.y - new.y);
+    k.at = (x - new.x, y - new.y);
     // A way under the hand keeps no `put`: its release settles it.
     k.put = k
         .put
@@ -341,11 +353,46 @@ fn home_of(
     })
 }
 
-/// `r` at the same relative place in `to` as in `from`, its size kept, inside `to`.
+/// `r` at its [`relative_origin`] in `to`, its size kept, inside `to`.
 fn carried(r: Rect, from: Rect, to: Rect) -> Rect {
-    let at = RelRect::of(r, from).at(to);
-    let (x, y) = keep_inside((at.x, at.y), (r.width, r.height), to);
+    let (x, y) = keep_inside(relative_origin(r, from, to), (r.width, r.height), to);
     Rect::new(x, y, r.width, r.height)
+}
+
+/// `r`'s origin at the same relative place in `to` as in `from`, but for [`edges_kept`].
+fn relative_origin(r: Rect, from: Rect, to: Rect) -> (i32, i32) {
+    let at = RelRect::of(r, from).at(to);
+    edges_kept(r, (at.x, at.y), from, to)
+}
+
+/// `at`, a new origin for `r`, except on an axis where an edge of `r` lies on that edge of `from`:
+/// there it lies on that edge of `to`.
+fn edges_kept(r: Rect, at: (i32, i32), from: Rect, to: Rect) -> (i32, i32) {
+    let axis = |v: i32, len: i32, at: i32, (lo, end): (i32, i32), (to_lo, to_end): (i32, i32)| {
+        if v == lo {
+            to_lo
+        } else if v + len == end {
+            to_end - len
+        } else {
+            at
+        }
+    };
+    (
+        axis(
+            r.x,
+            r.width,
+            at.0,
+            (from.x, from.right()),
+            (to.x, to.right()),
+        ),
+        axis(
+            r.y,
+            r.height,
+            at.1,
+            (from.y, from.bottom()),
+            (to.y, to.bottom()),
+        ),
+    )
 }
 
 /// `w` from the work area `from` to `to`'s: each rect where `home` has it, else at the same

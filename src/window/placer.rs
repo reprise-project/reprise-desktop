@@ -200,18 +200,29 @@ impl State {
         Some(Way::of(r, client, text, laid, self.buttons(win, r)))
     }
 
+    /// Give `w` a way against the layout of the last pass, as [`State::note_ways`] does.
+    pub(crate) fn note_way(&mut self, w: WindowId) {
+        let (laid, text) = self.laid_before();
+        self.note_way_on(w, &laid, text);
+    }
+
     /// Give each placeable window a way against the layout of the last pass, before a change
     /// moves or grows its frame (a look or text size change relayouts them first).
     pub(crate) fn note_ways(&mut self) {
         let (laid, text) = self.laid_before();
         for w in self.placeable() {
-            if self.tabs.groups.is_hidden(w) {
-                continue;
-            }
-            let way = self.kept_way(w, &laid, text);
-            if let Some(win) = self.win_mut(w) {
-                win.way = way;
-            }
+            self.note_way_on(w, &laid, text);
+        }
+    }
+
+    /// `w`'s way against `laid`; a hidden tab, which no pass places, keeps the one it has.
+    fn note_way_on(&mut self, w: WindowId, laid: &[Laid], text: u32) {
+        if self.tabs.groups.is_hidden(w) {
+            return;
+        }
+        let way = self.kept_way(w, laid, text);
+        if let Some(win) = self.win_mut(w) {
+            win.way = way;
         }
     }
 
