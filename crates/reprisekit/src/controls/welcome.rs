@@ -56,7 +56,7 @@ pub enum Page {
 pub struct Picks {
     pub interface: Interface,
     pub dark: bool,
-    /// One of [`TEXT_SIZES`].
+    /// One of [`TEXT_SIZES`], or the config's size off them, which the Look page lists too.
     pub text_size: u32,
 }
 
@@ -105,6 +105,8 @@ pub struct Welcome {
     pub keys: ReadyKeys,
     sample: Theme,
     links: Vec<Link>,
+    /// The Look page's text size rows: [`TEXT_SIZES`] and the picked size off them.
+    sizes: Vec<u32>,
 }
 
 impl Welcome {
@@ -131,14 +133,26 @@ impl Welcome {
             keys: ReadyKeys::default(),
             sample,
             links,
+            sizes: TEXT_SIZES.to_vec(),
         };
         w.go(Page::Interface, text, forms);
         w
     }
 
+    /// The text size the session draws for the picked one, held to the steps' range.
+    fn shown_size(&self) -> u32 {
+        let (lo, hi) = (TEXT_SIZES[0], TEXT_SIZES[TEXT_SIZES.len() - 1]);
+        self.picks.text_size.clamp(lo, hi)
+    }
+
     /// Show page `page`, its controls laid out for `forms`' text size.
     pub fn go(&mut self, page: Page, text: &TextRenderer, forms: &Theme) {
         self.page = page;
+        self.sizes = TEXT_SIZES.to_vec();
+        if !self.sizes.contains(&self.shown_size()) {
+            self.sizes.push(self.shown_size());
+            self.sizes.sort_unstable();
+        }
         let sample = || {
             Item::new(
                 SAMPLE,
@@ -169,7 +183,7 @@ impl Welcome {
             }
             Page::Look => {
                 let dark = self.picks.dark;
-                let sizes: Vec<String> = TEXT_SIZES.iter().map(|p| format!("{p}%")).collect();
+                let sizes: Vec<String> = self.sizes.iter().map(|p| format!("{p}%")).collect();
                 let refs: Vec<&str> = sizes.iter().map(String::as_str).collect();
                 let combo_x = SAMPLE_RECT.right() - TEXT_SIZE_W;
                 let items = vec![
@@ -214,7 +228,7 @@ impl Welcome {
             *label = tr!("welcome-skip");
         }
         wizard.set_cancel_enabled(page != Page::Ready);
-        let size = TEXT_SIZES.iter().position(|&p| p == self.picks.text_size);
+        let size = self.sizes.iter().position(|&p| p == self.shown_size());
         wizard.form.set_combo(TEXT_SIZE, size.unwrap_or(0));
         if page == Page::Interface {
             let picked = INTERFACES.iter().find(|i| i.1 == self.picks.interface);
@@ -342,7 +356,7 @@ impl Welcome {
                     picks.dark = form.checked(DARK).unwrap_or(false);
                 } else if id == TEXT_SIZE {
                     let at = form.combo_selected(TEXT_SIZE).unwrap_or(0);
-                    picks.text_size = TEXT_SIZES[at.min(TEXT_SIZES.len() - 1)];
+                    picks.text_size = self.sizes[at.min(self.sizes.len() - 1)];
                 }
                 if picks == self.picks {
                     return Outcome::Redraw;
@@ -488,6 +502,33 @@ mod tests {
         w.wizard.form.set_combo(TEXT_SIZE, 2);
         w.event(form::Event::Changed(TEXT_SIZE), &text, &theme);
         assert_eq!(w.picks.text_size, 150);
+    }
+
+    #[test]
+    fn a_size_off_the_steps_gets_its_own_row_and_stays_until_a_step_is_picked() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        for (size, shown, rows) in [(110, 1, 6), (140, 2, 6), (300, 4, 5), (0, 0, 5)] {
+            let at = Picks {
+                text_size: size,
+                ..picks()
+            };
+            let mut w = Welcome::new(at, theme.clone(), links(), &text, &theme);
+            w.go(Page::Look, &text, &theme);
+            assert_eq!(
+                w.wizard.form.combo_selected(TEXT_SIZE),
+                Some(shown),
+                "{size}%"
+            );
+            assert_eq!(w.sizes.len(), rows, "{size}%");
+            w.wizard.form.set_check(LIGHT, false);
+            w.wizard.form.set_check(DARK, true);
+            w.event(form::Event::Changed(DARK), &text, &theme);
+            assert_eq!(w.picks.text_size, size, "Dark leaves {size}%");
+            w.wizard.form.set_combo(TEXT_SIZE, 0);
+            w.event(form::Event::Changed(TEXT_SIZE), &text, &theme);
+            assert_eq!(w.picks.text_size, 100, "100% is a pick of its own");
+        }
     }
 
     #[test]

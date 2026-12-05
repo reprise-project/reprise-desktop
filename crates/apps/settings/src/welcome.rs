@@ -4,7 +4,7 @@
 use crate::appearancepage;
 use crate::model::{self, Settings};
 use reprisefs::apps::AppEntry;
-use reprisekit::controls::welcome::{Picks, ReadyKeys, TEXT_SIZES};
+use reprisekit::controls::welcome::{Picks, ReadyKeys};
 use reprisekit::interface::Interface;
 use reprisekit::schemes;
 use reprisekit::theme::Theme;
@@ -17,18 +17,14 @@ pub(crate) fn dark(s: &Settings) -> bool {
             && schemes::scheme(&s.color_scheme).is_some_and(|c| c.is_dark())
 }
 
-/// The picks `text` holds; a text size off the steps reads as 100%.
+/// The picks `text` holds. A text size off Welcome's steps reads as it is, so a write that
+/// leaves the size alone keeps it.
 pub fn read(text: &str) -> Picks {
     let s = model::load(text);
-    let size = u32::try_from(s.text_size).unwrap_or(100);
     Picks {
         interface: appearancepage::interface(&s),
         dark: dark(&s),
-        text_size: if TEXT_SIZES.contains(&size) {
-            size
-        } else {
-            100
-        },
+        text_size: u32::try_from(s.text_size).unwrap_or(100),
     }
 }
 
@@ -199,6 +195,20 @@ mod tests {
         };
         let p = touched.over(read(file), &picks(Interface::Classic, false, 150));
         assert_eq!(p, picks(Interface::Glass, false, 150), "Glass stays");
+    }
+
+    #[test]
+    fn a_pick_that_leaves_the_text_size_keeps_one_off_the_steps() {
+        let file = "[accessibility]\ntext_size = 110\n";
+        assert_eq!(read(file).text_size, 110);
+        let touched = Touched {
+            interface: true,
+            ..Touched::default()
+        };
+        let p = touched.over(read(file), &picks(Interface::Glass, false, 100));
+        let out = written(file, p);
+        assert_eq!(read(&out), picks(Interface::Glass, false, 110), "{out}");
+        assert!(out.contains("text_size = 110"), "{out}");
     }
 
     #[test]
