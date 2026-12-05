@@ -315,10 +315,12 @@ pub enum Col {
     Disk,
     Gpu,
     GpuMemory,
+    CommandLine,
 }
 
 impl Col {
-    pub const ALL: [Col; 8] = [
+    /// In table order, the ones shown by default first.
+    pub const ALL: [Col; 9] = [
         Col::Name,
         Col::Pid,
         Col::Cpu,
@@ -327,11 +329,49 @@ impl Col {
         Col::Disk,
         Col::Gpu,
         Col::GpuMemory,
+        Col::CommandLine,
     ];
 
     /// A first click on its title sorts it ascending.
     pub fn ascending(self) -> bool {
-        matches!(self, Col::Name | Col::Pid)
+        matches!(self, Col::Name | Col::Pid | Col::CommandLine)
+    }
+
+    /// Its name in the state file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Col::Name => "name",
+            Col::Pid => "pid",
+            Col::Cpu => "cpu",
+            Col::Memory => "memory",
+            Col::Swap => "swap",
+            Col::Disk => "disk",
+            Col::Gpu => "gpu",
+            Col::GpuMemory => "gpu_memory",
+            Col::CommandLine => "command_line",
+        }
+    }
+
+    pub fn by_key(key: &str) -> Option<Col> {
+        Col::ALL.into_iter().find(|c| c.key() == key)
+    }
+
+    pub fn defaults() -> Vec<Col> {
+        Col::ALL
+            .into_iter()
+            .filter(|&c| c != Col::CommandLine)
+            .collect()
+    }
+
+    /// `picked` in its order, each column once, Name first whether picked or not.
+    pub fn shown(picked: impl IntoIterator<Item = Col>) -> Vec<Col> {
+        let mut shown = vec![Col::Name];
+        for c in picked {
+            if !shown.contains(&c) {
+                shown.push(c);
+            }
+        }
+        shown
     }
 }
 
@@ -343,6 +383,8 @@ pub struct Line {
     pub open: Option<bool>,
     pub name: String,
     pub pid: Option<i32>,
+    /// A process's command line; empty for a program.
+    pub command: String,
     pub icon: Option<String>,
     pub sums: Sums,
     /// The program it is or is in.
@@ -369,6 +411,7 @@ impl Line {
                 .gpu_mem
                 .map(|b| crate::kb_text(b / 1024))
                 .unwrap_or_default(),
+            Col::CommandLine => self.command.clone(),
         }
     }
 }
@@ -382,14 +425,28 @@ pub struct Sections {
 
 /// The rows as shown: the programs, the background programs, then the other processes, each level
 /// sorted by `sort` (equal rows by name, then pid, ascending) and a branch's rows under it while it
-/// is in `open`.
+/// is in `open`. A process's command line is filled in only with `commands`. `hinted` holds the
+/// processes that showed a hint, which keep it while they run ([`shown_names`]).
 pub fn lines(
     f: &Forest,
     procs: &[ProcRow],
     open: &HashSet<NodeKey>,
     sort: (Col, bool),
+    commands: bool,
+    hinted: &mut HashSet<NodeKey>,
 ) -> (Vec<Line>, Sections) {
-    let mut out = Vec::new();
+    let live: HashSet<NodeKey> = (procs.iter())
+        .map(|p| NodeKey::Process(p.pid, p.start))
+        .collect();
+    hinted.retain(|k| live.contains(k));
+    let mut w = Walk {
+        procs,
+        open,
+        sort,
+        commands,
+        hinted,
+        out: Vec::new(),
+    };
     let mut progs: Vec<(usize, Line)> = (f.programs.iter().enumerate())
         .map(|(i, p)| {
             let key = NodeKey::Program(p.key.clone());
@@ -407,6 +464,7 @@ pub fn lines(
                 depth: 0,
                 name,
                 pid: None,
+                command: String::new(),
                 icon: p.icon.clone(),
                 sums,
                 program: Some(i),
@@ -423,20 +481,19 @@ pub fn lines(
     let mut background = None;
     for (i, line) in progs {
         if f.programs[i].background && background.is_none() {
-            background = Some(out.len());
+            background = Some(w.out.len());
         }
         let shown = line.open == Some(true);
         let icon = line.icon.clone();
-        out.push(line);
+        w.out.push(line);
         if shown {
-            let rows = &f.programs[i].procs;
-            push(&mut out, rows, procs, open, sort, 1, Some(i), &icon);
+            w.push(&f.programs[i].procs, 1, Some(i), &icon);
         }
     }
-    let others = out.len();
-    push(&mut out, &f.others, procs, open, sort, 0, None, &None);
+    let others = w.out.len();
+    w.push(&f.others, 0, None, &None);
     let background = background.unwrap_or(others);
-    (out, Sections { background, others })
+    (w.out, Sections { background, others })
 }
 
 fn total(r: &Proc, procs: &[ProcRow], into: &mut Sums) {
@@ -446,42 +503,81 @@ fn total(r: &Proc, procs: &[ProcRow], into: &mut Sums) {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn push(
-    out: &mut Vec<Line>,
-    rows: &[Proc],
-    procs: &[ProcRow],
-    open: &HashSet<NodeKey>,
+/// What [`lines`] carries down the tree.
+struct Walk<'a> {
+    procs: &'a [ProcRow],
+    open: &'a HashSet<NodeKey>,
     sort: (Col, bool),
-    depth: usize,
-    program: Option<usize>,
-    icon: &Option<String>,
-) {
-    let mut lines: Vec<(&Proc, Line)> = (rows.iter())
-        .map(|r| {
-            let p = &procs[r.at];
-            let key = NodeKey::Process(p.pid, p.start);
-            let line = Line {
-                open: (!r.kids.is_empty()).then(|| open.contains(&key)),
-                key,
-                depth,
-                name: p.name.clone(),
-                pid: Some(p.pid),
-                icon: icon.clone(),
-                sums: Sums::of(p),
-                program,
-            };
-            (r, line)
-        })
-        .collect();
-    lines.sort_by(|a, b| order(&a.1, &b.1, sort));
-    for (r, line) in lines {
-        let shown = line.open == Some(true);
-        out.push(line);
-        if shown {
-            push(out, &r.kids, procs, open, sort, depth + 1, program, icon);
+    commands: bool,
+    hinted: &'a mut HashSet<NodeKey>,
+    out: Vec<Line>,
+}
+
+impl Walk<'_> {
+    fn push(&mut self, rows: &[Proc], depth: usize, program: Option<usize>, icon: &Option<String>) {
+        let procs = self.procs;
+        let names = shown_names(rows, procs, self.hinted);
+        let mut lines: Vec<(&Proc, Line)> = (rows.iter().zip(names))
+            .map(|(r, name)| {
+                let p = &procs[r.at];
+                let key = NodeKey::Process(p.pid, p.start);
+                let line = Line {
+                    open: (!r.kids.is_empty()).then(|| self.open.contains(&key)),
+                    key,
+                    depth,
+                    name,
+                    pid: Some(p.pid),
+                    command: match self.commands {
+                        true => crate::columns::command_line(p),
+                        false => String::new(),
+                    },
+                    icon: icon.clone(),
+                    sums: Sums::of(p),
+                    program,
+                };
+                (r, line)
+            })
+            .collect();
+        lines.sort_by(|a, b| order(&a.1, &b.1, self.sort));
+        for (r, line) in lines {
+            let shown = line.open == Some(true);
+            self.out.push(line);
+            if shown {
+                self.push(&r.kids, depth + 1, program, icon);
+            }
         }
     }
+}
+
+/// The names sibling `rows` show: each process's name with its role after it, or with its
+/// [`crate::roles::hint`] where siblings without a role share its name and differ in their
+/// hints. A process that showed its hint is added to `hinted` and keeps it while it runs, so a
+/// row neither renames nor moves when its twin ends.
+fn shown_names(rows: &[Proc], procs: &[ProcRow], hinted: &mut HashSet<NodeKey>) -> Vec<String> {
+    let with = |p: &ProcRow, role: &str| tr!("process-role", name = p.name.as_str(), role = role);
+    let procs = || rows.iter().map(|r| &procs[r.at]);
+    // By name, the first hint and whether another differs from it.
+    let mut twins: HashMap<&str, (&Option<String>, bool)> = HashMap::new();
+    for p in procs().filter(|p| p.role.is_none()) {
+        (twins.entry(&p.name))
+            .and_modify(|(first, differ)| *differ |= **first != p.hint)
+            .or_insert((&p.hint, false));
+    }
+    procs()
+        .map(|p| match (&p.role, &p.hint) {
+            (Some(role), _) => with(p, &role.text()),
+            (None, Some(h)) => {
+                let key = NodeKey::Process(p.pid, p.start);
+                if twins[p.name.as_str()].1 || hinted.contains(&key) {
+                    hinted.insert(key);
+                    with(p, h)
+                } else {
+                    p.name.clone()
+                }
+            }
+            (None, None) => p.name.clone(),
+        })
+        .collect()
 }
 
 fn order(a: &Line, b: &Line, (col, ascending): (Col, bool)) -> Ordering {
@@ -500,6 +596,7 @@ fn order(a: &Line, b: &Line, (col, ascending): (Col, bool)) -> Ordering {
         Col::Disk => x.disk.cmp(&y.disk),
         Col::Gpu => (x.gpu.unwrap_or(-1.0)).total_cmp(&y.gpu.unwrap_or(-1.0)),
         Col::GpuMemory => x.gpu_mem.cmp(&y.gpu_mem),
+        Col::CommandLine => a.command.cmp(&b.command),
     };
     let o = if ascending { o } else { o.reverse() };
     o.then(names).then(a.pid.cmp(&b.pid))

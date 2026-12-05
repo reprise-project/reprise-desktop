@@ -4,6 +4,8 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
+use crate::roles::{self, Role};
+
 /// One process's `stat` line, the fields a task manager shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stat {
@@ -120,19 +122,35 @@ pub fn parse_meminfo(s: &str) -> MemInfo {
     m
 }
 
-/// `/proc/<pid>/cmdline`: the arguments joined by spaces, and the first alone.
+/// `/proc/<pid>/cmdline`: the arguments joined by spaces, the first alone, and what they say of
+/// the process ([`crate::roles`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Cmdline {
     pub line: String,
     pub argv0: String,
+    pub role: Option<Role>,
+    pub hint: Option<String>,
 }
 
-pub fn parse_cmdline(b: &[u8]) -> Cmdline {
+/// The command line of a process named `comm`. One that retitled itself as Chromium's children
+/// do leaves its arguments as one string joined by spaces: that string is split again when it
+/// holds `--type=` or begins with the program `comm` names, while titles such as sshd's or
+/// nginx's stay whole.
+pub fn parse_cmdline(b: &[u8], comm: &str) -> Cmdline {
     let s = String::from_utf8_lossy(b);
-    let args: Vec<&str> = s.split('\0').filter(|a| !a.is_empty()).collect();
+    let mut args: Vec<&str> = s.split('\0').filter(|a| !a.is_empty()).collect();
+    let line = args.join(" ");
+    if let [one] = args[..]
+        && let Some((first, _)) = one.split_once(' ')
+        && (one.contains(" --type=") || names(comm, first))
+    {
+        args = one.split(' ').filter(|a| !a.is_empty()).collect();
+    }
     Cmdline {
-        line: args.join(" "),
+        line,
         argv0: args.first().map_or_else(String::new, |a| a.to_string()),
+        role: roles::role(&args),
+        hint: roles::hint(&args),
     }
 }
 
@@ -148,6 +166,12 @@ pub fn image_name(comm: &str, argv0: &str) -> String {
     } else {
         comm.to_string()
     }
+}
+
+/// Whether `comm` is the program `path` names, whole or as the kernel cut it short.
+fn names(comm: &str, path: &str) -> bool {
+    let file = path.rsplit('/').next().unwrap_or_default();
+    !comm.is_empty() && (file == comm || (comm.len() == COMM_MAX && file.starts_with(comm)))
 }
 
 /// A process as read: its stat line and its owner.
@@ -174,9 +198,9 @@ pub fn read_process(root: &Path, pid: i32) -> Option<Process> {
     Some(Process { stat, uid })
 }
 
-pub fn read_cmdline(root: &Path, pid: i32) -> Cmdline {
+pub fn read_cmdline(root: &Path, pid: i32, comm: &str) -> Cmdline {
     std::fs::read(root.join(pid.to_string()).join("cmdline"))
-        .map(|b| parse_cmdline(&b))
+        .map(|b| parse_cmdline(&b, comm))
         .unwrap_or_default()
 }
 
@@ -282,10 +306,52 @@ mod tests {
 
     #[test]
     fn a_command_line_joins_its_arguments() {
-        let c = parse_cmdline(b"/usr/bin/foo\0--bar\0x y\0");
-        assert_eq!(c.line, "/usr/bin/foo --bar x y");
+        let c = parse_cmdline(b"/usr/bin/foo\0x y\0--bar\0", "foo");
+        assert_eq!(c.line, "/usr/bin/foo x y --bar");
         assert_eq!(c.argv0, "/usr/bin/foo");
-        assert_eq!(parse_cmdline(b""), Cmdline::default());
+        assert_eq!(
+            c.hint.as_deref(),
+            Some("x y"),
+            "an argument keeps its spaces"
+        );
+        assert_eq!(parse_cmdline(b"", "foo"), Cmdline::default());
+    }
+
+    #[test]
+    fn a_chromium_childs_title_is_split_and_other_titles_stay_whole() {
+        let line = "/usr/lib/chromium/chromium --type=renderer --lang=en-US \
+                    --field-trial-handle=3,i,1,2,262144";
+        let c = parse_cmdline(format!("{line}\0").as_bytes(), "chromium");
+        assert_eq!(c.line, line, "the column keeps the title as it is");
+        assert_eq!(c.argv0, "/usr/lib/chromium/chromium");
+        assert_eq!(c.role, Some(Role::Renderer));
+        let c = parse_cmdline(
+            b"/opt/Mattermost/mattermost-desktop --no-sandbox\0",
+            "mattermost-desk",
+        );
+        assert_eq!(
+            image_name("mattermost-desk", &c.argv0),
+            "mattermost-desktop",
+            "a long name cut short is taken whole from the split title"
+        );
+        for (title, comm) in [
+            (
+                r"C:\Program Files (x86)\Steam\steam.exe -silent",
+                "steam.exe",
+            ),
+            (
+                "sshd: /usr/bin/sshd -D [listener] 0 of 10-100 startups",
+                "sshd",
+            ),
+            (
+                "nginx: master process /usr/bin/nginx -g daemon on;",
+                "nginx",
+            ),
+        ] {
+            let c = parse_cmdline(format!("{title}\0").as_bytes(), comm);
+            assert_eq!(c.argv0, title, "{comm}'s title stays one argument");
+            assert_eq!((c.role, c.hint), (None, None), "{comm}");
+        }
     }
 
     #[test]
@@ -343,7 +409,10 @@ mod tests {
         assert_eq!(pids(root.path()), [4242]);
         let p = read_process(root.path(), 4242).unwrap();
         assert_eq!(p.stat.comm, "Web Content (x)");
-        assert_eq!(read_cmdline(root.path(), 4242).line, "firefox -contentproc");
+        assert_eq!(
+            read_cmdline(root.path(), 4242, "Web Content (x)").line,
+            "firefox -contentproc"
+        );
         assert_eq!(read_process(root.path(), 1), None);
     }
 }
