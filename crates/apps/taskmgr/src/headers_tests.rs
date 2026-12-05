@@ -6,12 +6,18 @@ use reprisekit::controls::listview;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::textedit::keysym;
 
-const LISTS: [Page; 3] = [Page::Applications, Page::Processes, Page::Services];
+const LISTS: [Page; 4] = [
+    Page::Applications,
+    Page::Processes,
+    Page::Services,
+    Page::Networking,
+];
 
 fn titles(t: &TaskMgr) -> Vec<String> {
     let cols = match t.page() {
         Page::Applications => &t.apps.view.columns,
         Page::Services => &t.svc.list.view.columns,
+        Page::Networking => &t.net.list.view.columns,
         _ => &t.procs.view.columns,
     };
     cols.iter().map(|c| c.title.clone()).collect()
@@ -24,6 +30,7 @@ fn list_layout(t: &mut TaskMgr, ctx: &Ctx) -> listview::Layout {
     match t.page() {
         Page::Applications => t.apps.layout(r, ctx),
         Page::Services => t.svc.list.layout(r, ctx),
+        Page::Networking => t.net.list.layout(r, ctx),
         _ => t.procs.layout(r, ctx),
     }
 }
@@ -34,6 +41,7 @@ fn edges(t: &mut TaskMgr, ctx: &Ctx) -> (Vec<i32>, i32) {
     let cols = match t.page() {
         Page::Applications => &t.apps.view.columns,
         Page::Services => &t.svc.list.view.columns,
+        Page::Networking => &t.net.list.view.columns,
         _ => &t.procs.view.columns,
     };
     let mut x = l.header.x;
@@ -166,13 +174,14 @@ fn more_opens_select_columns_for_the_list_it_was_opened_on() {
 }
 
 #[test]
-fn a_title_dragged_on_applications_or_services_moves_its_column_and_esc_cancels_a_drag() {
+fn a_title_dragged_on_applications_services_or_networking_moves_its_column_and_esc_cancels_a_drag()
+{
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
     t.restore(path.clone());
-    for page in [Page::Applications, Page::Services] {
+    for page in [Page::Applications, Page::Services, Page::Networking] {
         open(&mut t, &mut ctx, page);
         let mut want = titles(&t);
         let moved = want.remove(3);
@@ -193,7 +202,7 @@ fn a_title_dragged_on_applications_or_services_moves_its_column_and_esc_cancels_
     }
     let mut again = services_mgr(&mut ctx);
     again.restore(path);
-    for page in [Page::Applications, Page::Services] {
+    for page in [Page::Applications, Page::Services, Page::Networking] {
         open(&mut t, &mut ctx, page);
         open(&mut again, &mut ctx, page);
         assert_eq!(
@@ -214,6 +223,7 @@ fn select_columns_names_its_list_and_greys_on_pages_without_one() {
         (Page::Performance, None),
         (Page::Services, Some("Select Columns: Services")),
         (Page::Users, None),
+        (Page::Networking, Some("Select Columns: Networking")),
     ];
     for (page, title) in want {
         open(&mut t, &mut ctx, page);
@@ -294,4 +304,38 @@ fn a_kept_services_column_list_drops_unknown_keys_and_puts_name_first() {
     assert_eq!(t.svc.cols, [SvcCol::Name, SvcCol::Status]);
     assert_eq!(titles(&t), ["Name", "Status"]);
     assert_eq!(t.svc.list.view.rows[0].cells, ["pipewire", "Running"]);
+}
+
+#[test]
+fn networking_s_optional_columns_and_check_boxes_are_kept_and_an_old_file_loads_the_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("taskmgr.toml");
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    t.restore(path.clone());
+    t.take(
+        crate::netpage::tests::with_net(crate::tests::snapshot()),
+        &mut ctx,
+    );
+    open(&mut t, &mut ctx, Page::Networking);
+    for c in [NetCol::Rtt, NetCol::RemoteHost] {
+        t.header_act(HeaderAct::Toggle(PickCol::Net(c)), &mut ctx);
+    }
+    assert_eq!(titles(&t)[10..], ["Round Trip", "Remote Host"]);
+    assert_eq!(
+        t.net.list.view.rows[0].cells[10], "24.0 ms",
+        "the cells follow"
+    );
+    t.event(MAIN, crate::tests::alt('l'), &mut ctx);
+    t.event(MAIN, crate::tests::alt('g'), &mut ctx);
+    let mut again = loaded(&mut ctx);
+    again.restore(path.clone());
+    assert_eq!(again.net.cols, t.net.cols, "a restart keeps the columns");
+    assert_eq!(again.net.options, t.net.options, "and the check boxes");
+    assert!(again.net.options.hide_listening && again.net.options.group);
+    std::fs::write(&path, "speed = \"low\"\n").unwrap();
+    let mut old = loaded(&mut ctx);
+    old.restore(path);
+    assert_eq!(old.net.cols, NetCol::defaults());
+    assert_eq!(old.net.options, crate::netpage::Options::default());
 }

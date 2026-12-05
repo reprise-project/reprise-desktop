@@ -1,6 +1,7 @@
 //! View > Select Columns... and the header menu: the open page's columns, Applications,
-//! Processes or Services, the shown ones first in their order and the rest after them in table
-//! order. The first column (Name, Image Name) stays ticked and first, and the list opens on it.
+//! Processes, Services or Networking, the shown ones first in their order and the rest after
+//! them in table order. The first column (Name, Image Name, Process) stays ticked and first, and
+//! the list opens on it.
 
 use repriseapp::headermenu::HeaderRow;
 use reprisekit::controls::columnpick::{self, ColumnPick, Row};
@@ -9,6 +10,7 @@ use reprisekit::tr;
 use crate::Page;
 use crate::apptree::Col as TreeCol;
 use crate::columns::{Column, SPECS};
+use crate::netpage::Col as NetCol;
 use crate::svcpage::SvcCol;
 
 pub use reprisekit::controls::columnpick::{CANCEL, DOWN, LIST, OK, UP};
@@ -21,6 +23,7 @@ pub enum PickCol {
     Proc(Column),
     App(TreeCol),
     Svc(SvcCol),
+    Net(NetCol),
 }
 
 impl PickCol {
@@ -45,6 +48,13 @@ impl PickCol {
         }
     }
 
+    pub fn net(self) -> Option<NetCol> {
+        match self {
+            PickCol::Net(c) => Some(c),
+            _ => None,
+        }
+    }
+
     fn label(self) -> String {
         match self {
             PickCol::Proc(c) => (crate::columns::spec(c).label)(),
@@ -63,6 +73,7 @@ impl PickCol {
                 TreeCol::CommandLine => tr!("pick-cmdline"),
             },
             PickCol::Svc(c) => c.title(),
+            PickCol::Net(c) => c.title(),
         }
     }
 }
@@ -74,6 +85,7 @@ fn list_key(page: Page) -> &'static str {
     match page {
         Page::Applications => "applications",
         Page::Services => "services",
+        Page::Networking => "networking",
         _ => "processes",
     }
 }
@@ -89,7 +101,8 @@ fn table(page: Page) -> Vec<PickCol> {
         Page::Applications => TreeCol::ALL.into_iter().map(PickCol::App).collect(),
         Page::Processes => SPECS.iter().map(|s| PickCol::Proc(s.col)).collect(),
         Page::Services => SvcCol::ALL.into_iter().map(PickCol::Svc).collect(),
-        Page::Performance | Page::Users | Page::Networking => Vec::new(),
+        Page::Networking => NetCol::ALL.into_iter().map(PickCol::Net).collect(),
+        Page::Performance | Page::Users => Vec::new(),
     }
 }
 

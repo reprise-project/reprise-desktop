@@ -1,5 +1,6 @@
 //! Task Manager's state in `$XDG_STATE_HOME/reprise/taskmgr.toml`: the Options and View menus'
-//! picks and the Applications, Processes and Services columns.
+//! picks, the Applications, Processes, Services and Networking columns, and the Networking
+//! check boxes.
 
 use std::collections::BTreeMap;
 
@@ -24,6 +25,10 @@ pub struct State {
     /// The Services columns shown, in their order, by [`crate::svcpage::SvcCol::key`]; None
     /// shows them all.
     pub svc_columns: Option<Vec<String>>,
+    /// The Networking columns shown, in their order, by [`crate::netpage::Col::key`]; None
+    /// shows the defaults.
+    pub net_columns: Option<Vec<String>>,
+    pub net_options: crate::netpage::Options,
 }
 
 #[cfg(test)]
@@ -47,6 +52,12 @@ mod tests {
             widths: BTreeMap::from([("name".into(), 150)]),
             app_columns: Some(vec!["name".into(), "command_line".into()]),
             svc_columns: Some(vec!["name".into(), "status".into()]),
+            net_columns: Some(vec!["process".into(), "rtt".into()]),
+            net_options: crate::netpage::Options {
+                hide_listening: true,
+                hide_loopback: false,
+                group: true,
+            },
         };
         repriseconf::statefile::save(&path, &s);
         assert_eq!(repriseconf::statefile::load::<State>(&path), s);
