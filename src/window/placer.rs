@@ -217,10 +217,14 @@ impl State {
     /// [`super::way`]). Returns the xdg windows asked for a size, whose configure the caller
     /// sends with their bounds.
     pub(crate) fn place_all(&mut self) -> Vec<WindowId> {
+        fn boxes(l: &[Laid]) -> impl Iterator<Item = (&Screen, Rect)> {
+            l.iter().map(|l| (&l.screen, l.b))
+        }
         let now = self.laid_now();
         let lock = crate::console::remote_side(self);
-        if lock {
-            // Homes already put windows into this layout: their ways read them against it.
+        if lock && !boxes(&self.laid).eq(boxes(&now)) {
+            // Homes moved windows into the new boxes: their ways are read against them. A work
+            // area change alone is fitted as outside lock mode.
             self.laid.clear();
         }
         self.note_ways();

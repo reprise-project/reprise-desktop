@@ -509,6 +509,32 @@ pub fn arrange(state: &mut State, output: &Output) {
     });
 }
 
+/// `output`'s surfaces in the order `configure` places them and stacks their zones. One with no
+/// initial commit yet cannot be configured and is left out.
+fn in_order<'a>(
+    shell: &'a LayerShell,
+    output: &'a Output,
+) -> impl Iterator<Item = (&'a LayerSurface, Wants)> + 'a {
+    [Layer::Overlay, Layer::Top, Layer::Bottom, Layer::Background]
+        .into_iter()
+        .flat_map(|layer| [(layer, true), (layer, false)])
+        .flat_map(move |(layer, exclusive)| {
+            shell.surfaces.iter().filter_map(move |l| {
+                let w = l.seen?;
+                (l.output == *output && w.layer == layer && (w.placement.zone > 0) == exclusive)
+                    .then_some((l, w))
+            })
+        })
+}
+
+/// `usable` less the zones `output`'s mapped layer surfaces reserve in box `full`, as `configure`
+/// would record it, without configuring any.
+pub fn reserved(state: &State, output: &Output, full: Rect, usable: Rect) -> Rect {
+    in_order(&state.layers_shell, output)
+        .filter(|(l, _)| l.mapped)
+        .fold(usable, |u, (_, w)| reserve(&w.placement.clamped(full), u))
+}
+
 /// Configure every layer surface on `output` and record what is left of the
 /// output for ordinary windows. Returns whether that area changed.
 fn configure(state: &mut State, output: &Output) -> bool {
@@ -517,36 +543,24 @@ fn configure(state: &mut State, output: &Output) -> bool {
         return false;
     }
     let mut usable = crate::barplace::usable(full, &state.bar_placement(output));
-    for layer in [Layer::Overlay, Layer::Top, Layer::Bottom, Layer::Background] {
-        for exclusive in [true, false] {
-            for l in state.layers_shell.surfaces.iter() {
-                // A surface that has not had its initial commit yet cannot
-                // be configured.
-                let Some(w) = l.seen else {
-                    continue;
-                };
-                if l.output != *output || w.layer != layer || (w.placement.zone > 0) != exclusive {
-                    continue;
-                }
-                let placement = w.placement.clamped(full);
-                let b = place(&placement, full, usable);
-                state.scene.set_position(l.tree, b.x, b.y);
-                l.surface
-                    .with_pending_state(|s| s.size = Some((b.width, b.height).into()));
-                let initial_sent = with_states(l.wl(), |s| {
-                    s.data_map
-                        .get::<LayerSurfaceData>()
-                        .is_some_and(|d| d.lock().is_ok_and(|d| d.initial_configure_sent))
-                });
-                if initial_sent {
-                    l.surface.send_pending_configure();
-                } else {
-                    l.surface.send_configure();
-                }
-                if l.mapped {
-                    usable = reserve(&placement, usable);
-                }
-            }
+    for (l, w) in in_order(&state.layers_shell, output) {
+        let placement = w.placement.clamped(full);
+        let b = place(&placement, full, usable);
+        state.scene.set_position(l.tree, b.x, b.y);
+        l.surface
+            .with_pending_state(|s| s.size = Some((b.width, b.height).into()));
+        let initial_sent = with_states(l.wl(), |s| {
+            s.data_map
+                .get::<LayerSurfaceData>()
+                .is_some_and(|d| d.lock().is_ok_and(|d| d.initial_configure_sent))
+        });
+        if initial_sent {
+            l.surface.send_pending_configure();
+        } else {
+            l.surface.send_configure();
+        }
+        if l.mapped {
+            usable = reserve(&placement, usable);
         }
     }
     log::debug!("arrange {full:?} -> usable {usable:?}");

@@ -191,7 +191,8 @@ fn land(state: &mut State, outs: Vec<Output>) {
 type Placed = (Output, Rect);
 
 /// The Remote outputs went from `before` to `after` and `console.gone` left: a window keeps its
-/// relative place, or goes to the remote primary when its output left; a group refits its zones.
+/// relative place in the work area, or goes to the remote primary when its output left; a group
+/// refits its zones.
 pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
     let gone = std::mem::take(&mut state.console.gone);
     let primary = (state.first_output()).map(|o| (o.clone(), state.layout_box(Some(&o))));
@@ -217,7 +218,7 @@ pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
         for slot in [&mut win.saved, &mut win.saved_fullscreen, &mut win.snapped] {
             *slot = slot.map(|r| carried(r, old, new));
         }
-        let frame = win.frame_rect();
+        let frame = win.unshaded_frame();
         match fit {
             Fit::Maximized | Fit::Fullscreen => centre(state, w, new),
             Fit::Grouped if from != to && state.wm.snap.group_output(w) == Some(&from.name()) => {
@@ -229,11 +230,42 @@ pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
                 state.snap_commit(w, zone);
             }
             Fit::Normal => {
-                let r = carried(frame, old, new);
+                let r = carried(frame, zone_area.0, zone_area.1);
+                if from == to {
+                    carry_way(state, w, &to.name(), (old, new), (r, zone_area.1));
+                }
                 state.move_to(w, r.x, r.y);
             }
         }
     }
+}
+
+/// Moves `w`'s way with Remote output `on`'s box from `old` to `new` and records `to` in `area` as
+/// where the last pass put it, so the next pass keeps the way.
+fn carry_way(
+    state: &mut State,
+    w: WindowId,
+    on: &str,
+    (old, new): (Rect, Rect),
+    (to, area): (Rect, Rect),
+) {
+    let Some(win) = state.win_mut(w) else {
+        return;
+    };
+    let frame = win.unshaded_frame();
+    let Some(k) = (win.way.as_mut())
+        .filter(|k| k.home.as_ref().is_some_and(|s| s.connector == on))
+        .filter(|k| k.put.is_none_or(|(p, _)| (p.x, p.y) == (frame.x, frame.y)))
+    else {
+        return;
+    };
+    let user = RelRect::of(k.user_frame(), old).at(new);
+    k.home_box = new;
+    k.at = (user.x - new.x, user.y - new.y);
+    // A way under the hand keeps no `put`: its release settles it.
+    k.put = k
+        .put
+        .map(|_| (Rect::new(to.x, to.y, frame.width, frame.height), area));
 }
 
 /// The computer's own outputs in the layout: the console primary first, then left to right.
