@@ -256,8 +256,9 @@ impl SettingsApp {
             }
             Err(TryRecvError::Empty) => true,
         });
+        let landed = self.writes.out.len() < before;
         self.write_state();
-        self.writes.out.len() < before
+        landed
     }
 
     /// For a quit with no loop left to wake: waits for the writes out until `by`, and logs the
@@ -267,8 +268,12 @@ impl SettingsApp {
         while let Some(o) = self.writes.out.first() {
             let left = by.saturating_duration_since(std::time::Instant::now());
             match o.answer.wait(left) {
-                Some(Err(e)) => log::warn!("{} not written: {e}", o.what),
-                Some(Ok(())) => {}
+                Some(written) => {
+                    let o = self.writes.out.remove(0);
+                    if let Err(e) = written {
+                        log::warn!("{} not written: {e}", o.what);
+                    }
+                }
                 // A job that panicked is taken as landed; past `by` the rest are dropped.
                 None if self.take_writes() => continue,
                 None => break,
