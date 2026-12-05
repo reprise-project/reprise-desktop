@@ -1,6 +1,7 @@
 use super::*;
 use crate::procfs::MemInfo;
 use crate::scopes::Scope;
+use crate::selectcols::PickCol;
 use repriseapp::{Extended, MAIN, Mods};
 use reprisebus::services::{Failed, Manager, Reread};
 use reprisekit::interface::Interface;
@@ -58,6 +59,8 @@ fn proc(pid: i32, name: &str, uid: u32, cpu: f64, mem_kb: u64) -> ProcRow {
         mem_kb,
         threads: 2,
         cmdline: format!("/usr/bin/{name} --flag"),
+        role: None,
+        hint: None,
         disk: None,
         io: None,
         gpu: None,
@@ -741,7 +744,10 @@ fn pick_columns(t: &mut TaskMgr, ctx: &mut Ctx, keys: &[&str]) {
     t.act(t.menu_act(2, &[4]).expect("Select Columns..."));
     let p = t.pick.as_mut().expect("Select Columns opens");
     for k in keys {
-        p.tick(columns::by_key(k).expect("a column key"), true);
+        p.tick(
+            PickCol::Proc(columns::by_key(k).expect("a column key")),
+            true,
+        );
     }
     t.event(PICK, key(keysym::RETURN), ctx);
     assert!(t.pick.is_none(), "OK closes it");
@@ -749,10 +755,12 @@ fn pick_columns(t: &mut TaskMgr, ctx: &mut Ctx, keys: &[&str]) {
 }
 
 #[test]
-fn select_columns_opens_from_the_processes_page_only() {
+fn select_columns_opens_on_the_processes_and_applications_pages() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
     let item = |t: &TaskMgr| t.bar.menus[2].items()[4].clone();
+    assert!(matches!(item(&t), MenuItem::Entry { enabled: true, .. }));
+    open(&mut t, &mut ctx, Page::Performance);
     assert!(matches!(item(&t), MenuItem::Entry { enabled: false, .. }));
     open(&mut t, &mut ctx, Page::Processes);
     assert!(matches!(item(&t), MenuItem::Entry { enabled: true, .. }));
@@ -761,8 +769,8 @@ fn select_columns_opens_from_the_processes_page_only() {
     assert_eq!(kids.len(), 1);
     assert!(kids[0].modal && kids[0].title == "Select Columns");
     let rows = t.pick.as_mut().unwrap().rows();
-    assert_eq!(rows[0], (ProcColumn::Name, true, None));
-    assert!(rows.contains(&(ProcColumn::CommandLine, false, None)));
+    assert_eq!(rows[0], (PickCol::Proc(ProcColumn::Name), true, None));
+    assert!(rows.contains(&(PickCol::Proc(ProcColumn::CommandLine), false, None)));
     let mut tree = Tree::window("Select Columns", selectcols::CLIENT);
     Extended::access(&mut t, PICK, &mut tree, &ctx);
     let option = reprisekit::access::accesskit::Role::ListBoxOption;
@@ -1226,10 +1234,11 @@ fn a_dragged_processes_title_moves_its_column_and_the_order_is_kept() {
     let mem = columns::text(ProcColumn::Memory, &t.proc_rows[0]);
     assert_eq!(t.procs.view.rows[0].cells[2], mem, "cells follow the order");
     t.act(Act::SelectColumns);
-    let shown: Vec<ProcColumn> = (t.pick.as_mut().unwrap().rows().into_iter())
+    let shown: Vec<PickCol> = (t.pick.as_mut().unwrap().rows().into_iter())
         .take_while(|r| r.1)
         .map(|r| r.0)
         .collect();
+    let shown: Vec<ProcColumn> = shown.into_iter().filter_map(PickCol::proc).collect();
     assert_eq!(shown, t.columns, "Select Columns lists the dragged order");
     t.event(PICK, key(keysym::ESCAPE), &mut ctx);
     let mut again = loaded(&mut ctx);
@@ -1254,11 +1263,11 @@ fn select_columns_move_up_and_down_set_the_order_ok_applies() {
     open(&mut t, &mut ctx, Page::Processes);
     t.act(Act::SelectColumns);
     let p = t.pick.as_mut().unwrap();
-    p.select(ProcColumn::Cpu);
+    p.select(PickCol::Proc(ProcColumn::Cpu));
     t.event(PICK, Event::Key(alt_key('u')), &mut ctx);
     t.event(PICK, Event::Key(alt_key('u')), &mut ctx);
     let p = t.pick.as_mut().unwrap();
-    p.select(ProcColumn::Pid);
+    p.select(PickCol::Proc(ProcColumn::Pid));
     t.event(PICK, Event::Key(alt_key('d')), &mut ctx);
     t.pick.as_mut().unwrap().form.focus_id(selectcols::LIST);
     t.event(PICK, key(keysym::RETURN), &mut ctx);
@@ -3939,4 +3948,189 @@ fn end_process_tree_waits_for_a_child_that_ignores_sigterm_and_end_now_kills_it(
     t.asks.close();
     t.answered(ask, Some(0), &ctx);
     assert_eq!(stub.wait().unwrap().signal(), Some(libc::SIGKILL));
+}
+
+#[test]
+fn select_columns_on_applications_adds_the_command_line_and_a_restart_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("taskmgr.toml");
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    t.restore(path.clone());
+    assert_eq!(t.page(), Page::Applications);
+    t.act(t.menu_act(2, &[4]).expect("Select Columns..."));
+    let p = t
+        .pick
+        .as_mut()
+        .expect("Select Columns opens on Applications");
+    let rows = p.rows();
+    assert_eq!(rows[0], (PickCol::App(TreeCol::Name), true, None));
+    assert_eq!(
+        rows.last(),
+        Some(&(PickCol::App(TreeCol::CommandLine), false, None)),
+        "Command Line starts hidden"
+    );
+    p.tick(PickCol::App(TreeCol::CommandLine), true);
+    p.tick(PickCol::App(TreeCol::Swap), false);
+    t.event(PICK, key(keysym::RETURN), &mut ctx);
+    assert!(t.pick.is_none(), "OK closes it");
+    let titles = |t: &TaskMgr| -> Vec<String> {
+        (t.apps.view.columns.iter())
+            .map(|c| c.title.clone())
+            .collect()
+    };
+    let want = [
+        "Name",
+        "PID",
+        "CPU",
+        "Memory",
+        "Disk",
+        "GPU",
+        "GPU Mem",
+        "Command Line",
+    ];
+    assert_eq!(titles(&t), want);
+    open_ark(&mut t, &mut ctx);
+    let row = &t.apps.view.rows[t.apps.selected().unwrap()].0;
+    assert_eq!(row.cells.last().unwrap(), "/usr/bin/ark --flag");
+    assert_eq!(t.apps.view.rows[0].0.cells.last().unwrap(), "");
+    let kept = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        kept.contains("command_line") && !kept.contains("swap"),
+        "{kept}"
+    );
+    let mut again = loaded(&mut ctx);
+    again.restore(path);
+    assert_eq!(titles(&again), want, "a restart keeps them");
+}
+
+fn key_up(sym: u32) -> Event {
+    let Event::Key(k) = key(sym) else {
+        unreachable!()
+    };
+    Event::KeyUp(k)
+}
+
+/// Esc pressed and released on the main window; true when that closed it.
+fn esc(t: &mut TaskMgr, ctx: &mut Ctx) -> bool {
+    let down = t.event(MAIN, key(keysym::ESCAPE), ctx).quit;
+    assert!(!down, "Esc closes on its release");
+    t.event(MAIN, key_up(keysym::ESCAPE), ctx).quit
+}
+
+#[test]
+fn escape_closes_the_window_once_nothing_else_takes_it() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    t.event(MAIN, alt('i'), &mut ctx);
+    assert!(t.filter_focused());
+    let k = KeyInput {
+        sym: keysym::ESCAPE,
+        utf8: None,
+        mods: Mods {
+            alt: true,
+            ..Mods::default()
+        },
+        edit: None,
+    };
+    assert!(!t.event(MAIN, Event::Key(k.clone()), &mut ctx).quit);
+    assert!(
+        !t.event(MAIN, Event::KeyUp(k), &mut ctx).quit,
+        "Alt+Esc never closes it"
+    );
+    t.event(MAIN, alt('i'), &mut ctx);
+    assert!(t.filter_focused());
+    assert!(!esc(&mut t, &mut ctx), "the filter field takes it");
+    assert!(!t.filter_focused(), "and hands the keyboard to the list");
+    t.event(MAIN, key(keysym::F10), &mut ctx);
+    while t.bar.active.is_some() {
+        assert!(!esc(&mut t, &mut ctx), "the menu bar takes it");
+    }
+    t.open_history_menu(10, 10, &ctx, true);
+    assert!(!esc(&mut t, &mut ctx), "a popup menu takes it");
+    assert!(t.popup.is_none());
+    open(&mut t, &mut ctx, Page::Processes);
+    drag_title(&mut t, &mut ctx, 3, 0, false);
+    assert!(!esc(&mut t, &mut ctx), "a column drag takes it");
+    click_release(&mut t, &mut ctx, (0, 0));
+    pages::follow_form(&mut t, &ctx);
+    let r = pages::layout(&t, &ctx).list.unwrap();
+    let l = t.procs.layout(r, &ctx);
+    let (edge, y) = (edges(&t, &l)[2], l.header.y + 4);
+    let width = t.procs.view.columns[2].width;
+    press_at(&mut t, &mut ctx, (edge, y));
+    t.event(
+        MAIN,
+        Event::Pointer(PointerInput::Motion { x: edge + 30, y }),
+        &mut ctx,
+    );
+    assert_ne!(t.procs.view.columns[2].width, width);
+    assert!(!esc(&mut t, &mut ctx), "a divider drag takes it");
+    assert_eq!(
+        t.procs.view.columns[2].width, width,
+        "and the column takes its width back"
+    );
+    click_release(&mut t, &mut ctx, (edge + 30, y));
+    t.focus(focus::Stop::List);
+    assert!(esc(&mut t, &mut ctx), "on the list it closes the window");
+    t.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert_eq!(t.keys, focus::Stop::Form);
+    assert!(esc(&mut t, &mut ctx), "on a page button too");
+}
+
+#[test]
+fn a_held_esc_that_closed_a_menu_or_a_box_never_closes_the_window() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    t.event(MAIN, key(keysym::F10), &mut ctx);
+    assert!(t.bar.active.is_some());
+    for _ in 0..4 {
+        assert!(
+            !t.event(MAIN, key(keysym::ESCAPE), &mut ctx).quit,
+            "its repeats"
+        );
+    }
+    assert!(t.bar.active.is_none());
+    assert!(!t.event(MAIN, key_up(keysym::ESCAPE), &mut ctx).quit);
+    t.open_process = |_, _| reprisebus::pidfd::open(std::process::id());
+    open(&mut t, &mut ctx, Page::Processes);
+    click_row(&mut t, &mut ctx, 2);
+    t.event(MAIN, key(keysym::DELETE), &mut ctx);
+    assert!(t.asks.up().is_some());
+    t.event(ASK, key(keysym::ESCAPE), &mut ctx);
+    assert!(t.asks.is_empty(), "Esc closes the box");
+    assert!(
+        !t.event(MAIN, key_up(keysym::ESCAPE), &mut ctx).quit,
+        "its release on the window closes nothing"
+    );
+    assert!(esc(&mut t, &mut ctx), "the next Esc does");
+}
+
+#[test]
+fn esc_closes_the_window_after_a_box_a_menu_opened_mid_press() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    t.open_process = |_, _| reprisebus::pidfd::open(std::process::id());
+    open(&mut t, &mut ctx, Page::Processes);
+    click_row(&mut t, &mut ctx, 2);
+    let at = row_point(&t, &ctx, 2);
+    right_click(&mut t, &mut ctx, at);
+    assert!(t.popup.is_some());
+    for k in [keysym::DOWN, keysym::RETURN] {
+        t.event(MAIN, key(k), &mut ctx);
+    }
+    assert!(
+        matches!(t.asks.up(), Some((_, Ask::EndProcess { .. }))),
+        "End Process asks"
+    );
+    // The host hands the box the pointer: the window never sees the right button's release.
+    t.cancel_pointer(MAIN);
+    t.event(ASK, key(keysym::ESCAPE), &mut ctx);
+    t.event(ASK, key_up(keysym::ESCAPE), &mut ctx);
+    assert!(t.asks.is_empty(), "Esc closes the box");
+    t.focus(focus::Stop::List);
+    assert!(
+        esc(&mut t, &mut ctx),
+        "Esc on the list then closes the window"
+    );
 }

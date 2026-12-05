@@ -14,6 +14,7 @@ mod pages;
 mod percents;
 mod perf;
 mod procfs;
+mod roles;
 mod sample;
 mod scopes;
 mod selectcols;
@@ -66,6 +67,7 @@ use columns::Column as ProcColumn;
 use percents::Percents;
 use sample::{ProcRow, Snapshot};
 use scopes::Scope;
+use selectcols::PickCol;
 use state::State;
 
 /// `$body` on the open page's list as `$l`, whichever rows it holds; None on Performance.
@@ -389,6 +391,10 @@ pub struct TaskMgr {
     /// The Applications branches open.
     open: std::collections::HashSet<NodeKey>,
     app_sort: (TreeCol, bool),
+    /// The Applications columns shown, in order.
+    app_cols: Vec<TreeCol>,
+    /// The processes that showed a hint after their name ([`apptree::lines`]).
+    hinted: HashSet<NodeKey>,
     /// The windows not answering pings, as the compositor reports them.
     hung: Vec<Hung>,
     hung_rx: Option<Receiver<Vec<Hung>>>,
@@ -426,8 +432,16 @@ pub struct TaskMgr {
     /// The Performance layout the form was built on.
     form_perf: Option<perf::Layout>,
     asks: Asks<Ask>,
-    /// Select Columns, while open.
+    /// Select Columns, while open, and the page it is for.
     pick: Option<selectcols::Pick>,
+    pick_for: Page,
+    /// While Esc is down after its press reached the main window: whether nothing took it, so its
+    /// release closes the window ([`TaskMgr::key_up`]).
+    esc_down: Option<bool>,
+    /// The Esc being handled is its key's first press, no repeat.
+    esc_first: bool,
+    /// A pointer button is down on the main window.
+    pressed: bool,
     ending: Vec<Ending>,
     /// End Task on a program that answers ([`worker::end_task`]): its scope, the pids whose
     /// windows to close, and whether the scope may be signalled when they show none.
@@ -483,25 +497,13 @@ impl TaskMgr {
                 0,
             ),
             keys: focus::Stop::List,
-            apps: {
-                let mut l: List<Percents<TreeRows>> = List::new(
-                    (TreeCol::ALL.iter())
-                        .map(|&c| Column {
-                            right: c != TreeCol::Name,
-                            ..Column::new(&tree_title(c), tree_width(c))
-                        })
-                        .collect(),
-                );
-                l.view.rows.cols = (TreeCol::ALL.iter().enumerate())
-                    .filter(|&(_, &c)| matches!(c, TreeCol::Cpu | TreeCol::Gpu))
-                    .map(|(i, _)| i)
-                    .collect();
-                l
-            },
+            apps: List::new(Vec::new()),
             forest: apptree::Forest::default(),
             lines: Vec::new(),
             open: Default::default(),
             app_sort: (TreeCol::Name, true),
+            app_cols: TreeCol::defaults(),
+            hinted: HashSet::new(),
             hung: Vec::new(),
             hung_rx: None,
             requests: None,
@@ -539,6 +541,10 @@ impl TaskMgr {
             form_perf: None,
             asks: Asks::new(ASK),
             pick: None,
+            pick_for: Page::Processes,
+            esc_down: None,
+            esc_first: false,
+            pressed: false,
             ending: Vec::new(),
             entries: Arc::new(entries),
             icons: HashMap::new(),
@@ -552,8 +558,8 @@ impl TaskMgr {
             errors: NoticeBox::default(),
         };
         t.show_columns();
+        t.show_app_columns();
         t.apps.view.frame = true;
-        t.apps.view.sort = Some((0, true));
         t.procs.view.frame = true;
         t.apps.view.sorts = true;
         t.procs.view.sorts = true;
@@ -594,7 +600,8 @@ impl TaskMgr {
         view.push(MenuItem::Separator);
         view.push_sub(MenuItem::item(&tr!("menu-cpu-history")), history);
         view.push(
-            MenuItem::item(&tr!("menu-select-columns")).enabled(self.page() == Page::Processes),
+            MenuItem::item(&tr!("menu-select-columns"))
+                .enabled(matches!(self.page(), Page::Processes | Page::Applications)),
         );
         let keep = (self.bar.active, self.bar.underline, self.bar.hot);
         self.bar = Bar::with_trees(vec![
@@ -821,7 +828,11 @@ impl TaskMgr {
             Act::PerCore(on) => self.per_core = on,
             Act::OnTop(on) => self.on_top = on,
             Act::SelectColumns => {
-                self.pick = Some(selectcols::pick(&self.columns));
+                self.pick_for = self.page();
+                self.pick = Some(match self.page() {
+                    Page::Applications => selectcols::pick_apps(&self.app_cols),
+                    _ => selectcols::pick(&self.columns),
+                });
                 return Reply::redraw_all();
             }
             Act::OpenLocation => return self.proc_file(reprisefs::apps::open_location_argv),
@@ -841,7 +852,7 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    /// Takes the state kept at `path`: the Options and View menus' picks and the Processes columns.
+    /// Takes the state kept at `path`: the Options and View menus' picks and the columns.
     pub fn restore(&mut self, path: PathBuf) {
         let s: State = repriseconf::statefile::load(&path);
         self.on_top = s.on_top;
@@ -849,6 +860,10 @@ impl TaskMgr {
         self.per_core = s.per_core;
         if let Some(keys) = &s.columns {
             self.columns = columns::shown(keys.iter().filter_map(|k| columns::by_key(k)));
+        }
+        if let Some(keys) = &s.app_columns {
+            self.app_cols = TreeCol::shown(keys.iter().filter_map(|k| TreeCol::by_key(k)));
+            self.show_app_columns();
         }
         self.widths = (s.widths.iter())
             .filter_map(|(k, &w)| Some((columns::by_key(k)?, w)))
@@ -868,6 +883,8 @@ impl TaskMgr {
             columns: (self.columns != columns::defaults())
                 .then(|| self.columns.iter().map(key).collect()),
             widths: self.widths.iter().map(|(c, &w)| (key(c), w)).collect(),
+            app_columns: (self.app_cols != TreeCol::defaults())
+                .then(|| self.app_cols.iter().map(|c| c.key().to_string()).collect()),
         }
     }
 
@@ -930,6 +947,31 @@ impl TaskMgr {
         self.columns = columns::shown(picked);
         self.show_columns();
         self.persist();
+    }
+
+    /// The Applications list's columns from [`Self::app_cols`], its rows' cells with them; the
+    /// sort falls back to Name when its column goes.
+    fn show_app_columns(&mut self) {
+        if !self.app_cols.contains(&self.app_sort.0) {
+            self.app_sort = (TreeCol::Name, true);
+        }
+        let v = &mut self.apps.view;
+        v.columns = (self.app_cols.iter())
+            .map(|&c| Column {
+                right: !matches!(c, TreeCol::Name | TreeCol::CommandLine),
+                ..Column::new(&tree_title(c), tree_width(c))
+            })
+            .collect();
+        v.rows.cols = (self.app_cols.iter().enumerate())
+            .filter(|&(_, &c)| matches!(c, TreeCol::Cpu | TreeCol::Gpu))
+            .map(|(i, _)| i)
+            .collect();
+        let at = self.app_cols.iter().position(|&c| c == self.app_sort.0);
+        v.sort = at.map(|i| (i, self.app_sort.1));
+        for ((row, _), l) in v.rows.rows.0.iter_mut().zip(&self.lines) {
+            row.cells = self.app_cols.iter().map(|&c| l.cell(c)).collect();
+        }
+        self.refit = true;
     }
 
     /// Keeps the widths a divider drag left on the Processes columns, all but Image Name, which
@@ -1020,9 +1062,18 @@ impl TaskMgr {
                 Reply::redraw_all()
             }
             Some(form::Event::Default | form::Event::Pressed(selectcols::OK)) => {
-                let picked = p.picked();
+                let picked = p.picked().into_iter();
                 self.pick = None;
-                self.set_columns(picked);
+                match self.pick_for {
+                    Page::Applications => {
+                        self.app_cols = TreeCol::shown(picked.filter_map(PickCol::app));
+                        self.show_app_columns();
+                        let keep = self.selected_line().map(|l| l.key.clone());
+                        self.relines(keep, ctx);
+                        self.persist();
+                    }
+                    _ => self.set_columns(picked.filter_map(PickCol::proc).collect()),
+                }
                 Reply::redraw_all()
             }
             Some(form::Event::Pressed(id @ (selectcols::UP | selectcols::DOWN))) => {
@@ -1149,7 +1200,15 @@ impl TaskMgr {
     /// The Applications rows again after the tree, a branch or the sort changed; `keep` stays
     /// selected while it shows.
     fn relines(&mut self, keep: Option<NodeKey>, ctx: &mut Ctx) {
-        let (lines, at) = apptree::lines(&self.forest, &self.snap.procs, &self.open, self.app_sort);
+        let commands = self.app_cols.contains(&TreeCol::CommandLine);
+        let (lines, at) = apptree::lines(
+            &self.forest,
+            &self.snap.procs,
+            &self.open,
+            self.app_sort,
+            commands,
+            &mut self.hinted,
+        );
         self.lines = lines;
         let rows: Vec<(listview::Row, Branch)> = (0..self.lines.len())
             .map(|i| {
@@ -1159,7 +1218,7 @@ impl TaskMgr {
                     depth: l.depth,
                     open: l.open,
                 };
-                let cells = TreeCol::ALL.iter().map(|&c| l.cell(c)).collect();
+                let cells = self.app_cols.iter().map(|&c| l.cell(c)).collect();
                 let row = listview::Row {
                     icon: icon.and_then(|n| self.icon(&n, ctx)),
                     cells,
@@ -1201,28 +1260,24 @@ impl TaskMgr {
             .filter_map(|g| g.vram)
             .fold((0, 0), |(u, t), (a, b)| (u + a, t + b));
         let busiest = |v: &mut dyn Iterator<Item = f64>| v.reduce(f64::max);
-        let totals = [
-            None,
-            None,
-            s.cpu,
-            pct(s.mem.used(), s.mem.total),
-            pct(s.mem.swap_used(), s.mem.swap_total),
-            busiest(
+        let total = |c: TreeCol| match c {
+            TreeCol::Name | TreeCol::Pid | TreeCol::CommandLine => None,
+            TreeCol::Cpu => s.cpu,
+            TreeCol::Memory => pct(s.mem.used(), s.mem.total),
+            TreeCol::Swap => pct(s.mem.swap_used(), s.mem.swap_total),
+            TreeCol::Disk => busiest(
                 &mut s
                     .devices
                     .disks
                     .iter()
                     .filter_map(|d| d.rates.map(|r| r.active)),
             ),
-            busiest(&mut s.devices.gpus.iter().filter_map(|g| g.busy)),
-            pct(vram_used, vram_total),
-        ];
-        for ((col, c), total) in (self.apps.view.columns.iter_mut())
-            .zip(TreeCol::ALL)
-            .zip(totals)
-        {
+            TreeCol::Gpu => busiest(&mut s.devices.gpus.iter().filter_map(|g| g.busy)),
+            TreeCol::GpuMemory => pct(vram_used, vram_total),
+        };
+        for (col, &c) in self.apps.view.columns.iter_mut().zip(&self.app_cols) {
             col.title = tree_title(c);
-            col.figure = total.map(|f| {
+            col.figure = total(c).map(|f| {
                 tr!(
                     "column-total",
                     percent = ((f * 100.0).round() as u64).to_string()
@@ -1237,7 +1292,7 @@ impl TaskMgr {
 
     /// Sorts the Applications rows by column `col`, the same column again the other way.
     fn sort_apps(&mut self, col: usize, ctx: &mut Ctx) {
-        let Some(&c) = TreeCol::ALL.get(col) else {
+        let Some(&c) = self.app_cols.get(col) else {
             return;
         };
         let ascending = match self.app_sort {
@@ -1919,7 +1974,14 @@ impl TaskMgr {
     }
 
     fn key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Reply {
-        if k.sym == keysym::ESCAPE && self.procs.view.cancel_move() {
+        if k.sym == keysym::ESCAPE
+            && (self.procs.view.cancel_move()
+                | self.procs.cancel_resize()
+                | self.apps.cancel_resize()
+                | self.svc.list.cancel_resize()
+                | self.users.list.cancel_resize()
+                | self.perf.sensors.cancel_resize())
+        {
             return Reply::redraw();
         }
         if k.sym == keysym::ALT_L || k.sym == keysym::ALT_R {
@@ -1973,7 +2035,7 @@ impl TaskMgr {
         if holder == focus::Stop::Form
             && let Some(ev) =
                 repriseapp::keys::form_input(&mut self.form, &Event::Key(k.clone()), ctx)
-            && ev != form::Event::None
+            && !matches!(ev, form::Event::None | form::Event::Cancel)
         {
             return self.form_event(ev, ctx);
         }
@@ -1985,6 +2047,7 @@ impl TaskMgr {
         if holder != focus::Stop::List {
             return match k.sym {
                 keysym::F5 => self.act(Act::Refresh),
+                keysym::ESCAPE => self.esc_free(k),
                 _ => Reply::none(),
             };
         }
@@ -2025,10 +2088,12 @@ impl TaskMgr {
         self.page_key(k, ctx)
     }
 
-    /// A key no part of the page took: F5, and Delete and Enter on the selected row.
+    /// A key no part of the page took: F5, Esc ([`Self::esc_free`]), and Delete and Enter on the
+    /// selected row.
     fn page_key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Reply {
         match (k.sym, self.page()) {
             (keysym::F5, _) => self.act(Act::Refresh),
+            (keysym::ESCAPE, _) => self.esc_free(k),
             (keysym::DELETE | keysym::KP_DELETE, Page::Applications) => match self.selected_app() {
                 Some(_) => self.end_task(),
                 None => self.ask_end_process(ctx),
@@ -2066,7 +2131,21 @@ impl TaskMgr {
         }
     }
 
+    /// An Esc nothing took: a plain one with no pointer button down closes the window on its
+    /// release, so a held Esc whose press closed a menu, or one pressed in a box that then
+    /// closed, never does.
+    fn esc_free(&mut self, k: &KeyInput) -> Reply {
+        let plain = !(k.mods.ctrl || k.mods.shift || k.mods.alt);
+        if plain && !self.pressed && self.esc_first {
+            self.esc_down = Some(true);
+        }
+        Reply::none()
+    }
+
     fn key_up(&mut self, k: &KeyInput, ctx: &Ctx) -> Reply {
+        if k.sym == keysym::ESCAPE && self.esc_down.take() == Some(true) {
+            return quit();
+        }
         if k.sym != keysym::ALT_L && k.sym != keysym::ALT_R {
             self.alt_arm.interrupt();
             return Reply::none();
@@ -2100,6 +2179,17 @@ impl TaskMgr {
 
     fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         pages::follow_form(self, ctx);
+        match &ev {
+            // A held Esc repeats: only its first press may close the window.
+            Event::Key(k) if k.sym == keysym::ESCAPE => {
+                self.esc_first = self.esc_down.is_none();
+                self.esc_down.get_or_insert(false);
+            }
+            Event::Focus(_) => self.esc_down = None,
+            Event::Pointer(PointerInput::Press { .. }) => self.pressed = true,
+            Event::Pointer(PointerInput::Release { .. }) => self.pressed = false,
+            _ => {}
+        }
         if let Some(r) = self.popup_event(&ev, ctx) {
             return r;
         }
@@ -2326,6 +2416,7 @@ fn tree_width(c: TreeCol) -> i32 {
         TreeCol::Memory | TreeCol::GpuMemory => 72,
         TreeCol::Swap => 56,
         TreeCol::Disk => 60,
+        TreeCol::CommandLine => 200,
     }
 }
 
@@ -2342,6 +2433,7 @@ fn tree_title(c: TreeCol) -> String {
         TreeCol::Disk => tr!("col-disk"),
         TreeCol::Gpu => tr!("col-gpu"),
         TreeCol::GpuMemory => tr!("col-gpu-memory"),
+        TreeCol::CommandLine => tr!("col-cmdline"),
     }
 }
 
@@ -2541,6 +2633,9 @@ impl repriseapp::Extended for TaskMgr {
         if win == repriseapp::MAIN {
             self.let_go_lists(false);
             self.form.cancel_pointer();
+            // A box opened on a press keeps the release, and may keep Esc's.
+            self.pressed = false;
+            self.esc_down = None;
         }
     }
 

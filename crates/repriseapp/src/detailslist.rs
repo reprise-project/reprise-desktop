@@ -205,6 +205,15 @@ impl<R: Rows + Default> List<R> {
         self.view.bars.release_bar() || column || moving
     }
 
+    /// Esc during a divider drag: the column takes back the width it had. True when one was held.
+    pub fn cancel_resize(&mut self) -> bool {
+        let Some((i, _, width)) = self.resizing.take() else {
+            return false;
+        };
+        self.view.resize_column(i, width);
+        true
+    }
+
     /// The pointer left the window: lit parts and the row go cold and a moving title goes back.
     pub fn leave(&mut self, ctx: &Ctx) -> bool {
         let moving = self.view.cancel_move();

@@ -12,6 +12,7 @@ use reprisebus::tray::AppWindow;
 
 use crate::devices;
 use crate::procfs::{self, CpuTimes, MemInfo};
+use crate::roles::Role;
 use crate::scopes::{self, Scope};
 
 /// A process's storage reads and writes: bytes per second since the last reading, and bytes
@@ -39,6 +40,9 @@ pub struct ProcRow {
     pub mem_kb: u64,
     pub threads: u32,
     pub cmdline: String,
+    /// What its arguments say it is for ([`crate::roles`]).
+    pub role: Option<Role>,
+    pub hint: Option<String>,
     /// Bytes per second read from and written to storage since the last reading; None while no
     /// disk column is shown or where `/proc/<pid>/io` is unreadable.
     pub disk: Option<u64>,
@@ -104,12 +108,18 @@ pub fn share(prev_ticks: u64, now_ticks: u64, machine_ticks: u64) -> f64 {
 /// A process the pid alone does not name once the pid is reused: pid and start time.
 type Key = (i32, u64);
 
+/// The samples after a process's first that read its command line again, until it changes once:
+/// a child caught before its exec, or a zygote's child before it retitles itself, reads as its
+/// parent at first, and exec and retitling keep the pid and start time.
+const REREADS: u8 = 2;
+
 pub struct Sampler {
     root: PathBuf,
     slice: Option<PathBuf>,
     cpu: Option<(CpuTimes, Vec<CpuTimes>)>,
     ticks: HashMap<Key, u64>,
-    cmdlines: HashMap<Key, procfs::Cmdline>,
+    /// Each process's command line and how many more samples read it again ([`REREADS`]).
+    cmdlines: HashMap<Key, (procfs::Cmdline, u8)>,
     /// The user names seen so far, by uid; a uid missing here is looked up through `lookup`.
     users: HashMap<u32, String>,
     lookup: fn(u32) -> Option<String>,
@@ -219,11 +229,21 @@ impl Sampler {
             let prev = self.ticks.get(&key).copied();
             ticks.insert(key, p.stat.ticks);
             let root = &self.root;
-            let cmdline = self
-                .cmdlines
-                .entry(key)
-                .or_insert_with(|| procfs::read_cmdline(root, pid))
-                .clone();
+            let read = || procfs::read_cmdline(root, pid, &p.stat.comm);
+            let cmdline = match self.cmdlines.get_mut(&key) {
+                Some((c, left)) if *left > 0 => {
+                    let now = read();
+                    *left = if now == *c { *left - 1 } else { 0 };
+                    *c = now;
+                    c.clone()
+                }
+                Some((c, _)) => c.clone(),
+                None => {
+                    let c = read();
+                    self.cmdlines.insert(key, (c.clone(), REREADS));
+                    c
+                }
+            };
             let read = (self.disk).then(|| procfs::read_io(root, pid)).flatten();
             let rates = read.map(|bytes| {
                 io.insert(key, bytes);
@@ -260,6 +280,8 @@ impl Sampler {
                 mem_kb: p.stat.rss_pages * self.page_kb,
                 threads: p.stat.threads,
                 cmdline: cmdline.line,
+                role: cmdline.role,
+                hint: cmdline.hint,
                 disk,
                 io: io_row,
                 gpu: None,
@@ -413,6 +435,64 @@ mod tests {
             std::fs::write(d.join("stat"), s).unwrap();
             std::fs::write(d.join("cmdline"), format!("prog{pid}\0-x\0")).unwrap();
         }
+    }
+
+    #[test]
+    fn a_new_process_reads_its_command_line_again_until_it_changes_once() {
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path();
+        let cpu = "cpu 100 0 0 900 0 0 0 0\ncpu0 100 0 0 900 0 0 0 0\n";
+        write(
+            r,
+            cpu,
+            &[
+                (20, stat(20, "chromium", 1, 5)),
+                (21, stat(21, "chromium", 1, 6)),
+            ],
+        );
+        let set = |pid: i32, line: &str| {
+            std::fs::write(r.join(pid.to_string()).join("cmdline"), line).unwrap();
+        };
+        let marks = "--crashpad-handler-pid=9 --field-trial-handle=3,i,1,2,262144";
+        // A zygote's child before it retitles itself, and a child forked before its exec.
+        set(
+            20,
+            &format!("/usr/lib/chromium/chromium --type=zygote {marks}\0"),
+        );
+        set(21, "/usr/lib/chromium/chromium\0https://example.org/\0");
+        let mut s = Sampler::new(r, None, HashMap::new());
+        let role = |snap: &Snapshot, pid: i32| {
+            (snap.procs.iter().find(|p| p.pid == pid))
+                .map(|p| (p.role.clone(), p.hint.clone()))
+                .unwrap()
+        };
+        let first = s.sample();
+        assert_eq!(role(&first, 20).0, Some(Role::Zygote));
+        assert_eq!(role(&first, 21), (None, Some("example.org".into())));
+        set(
+            20,
+            &format!("/usr/lib/chromium/chromium --type=renderer {marks}\0"),
+        );
+        set(
+            21,
+            &format!("/usr/lib/chromium/chromium\0--type=gpu-process\0{marks}\0"),
+        );
+        let next = s.sample();
+        assert_eq!(
+            role(&next, 20).0,
+            Some(Role::Renderer),
+            "the retitle is read"
+        );
+        assert_eq!(role(&next, 21), (Some(Role::Gpu), None), "the exec is read");
+        set(
+            20,
+            &format!("/usr/lib/chromium/chromium --type=zygote {marks}\0"),
+        );
+        assert_eq!(
+            role(&s.sample(), 20).0,
+            Some(Role::Renderer),
+            "a command line that changed once is kept"
+        );
     }
 
     #[test]
