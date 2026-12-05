@@ -24,7 +24,10 @@
 //!
 //! A request runs under a watchdog: after [`serve::REQUEST_LIMIT`], SIGALRM ends a helper whose
 //! `/proc` read is stalled in a killable wait on a lock its target holds (the `io` and
-//! `smaps_rollup` locks are). A read stalled in a wait that is not killable outlives it.
+//! `smaps_rollup` locks are). A read stalled in a wait that is not killable outlives it. The
+//! socket list and a process's open files read `fd` links up to a budget each link is charged
+//! against by its length (`procread::ALL_WORK`), so no process's descriptors can run a request
+//! into the watchdog and turn the helper off.
 //!
 //! That reach holds only while stdin and stdout are one end of a socket pair, as Task Manager
 //! gives them: anyone who can open `/proc/<pid>/fd` of the starting process can reopen a pipe

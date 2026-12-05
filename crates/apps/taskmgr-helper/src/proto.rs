@@ -11,7 +11,7 @@ use std::io::{self, Read, Write};
 
 /// The helper's first words, with the protocol's version, which both sides agree on when they
 /// come from one build.
-pub const GREETING: [u8; 8] = *b"RTMH\x02\0\0\0";
+pub const GREETING: [u8; 8] = *b"RTMH\x03\0\0\0";
 pub const REQUEST_LEN: usize = 16;
 pub const MAX_REPLY: usize = 32 << 20;
 /// The longest link target a reply carries, the kernel's `PATH_MAX`.
@@ -156,11 +156,14 @@ pub struct Memory {
 
 /// One open file: its descriptor and its `/proc/<pid>/fd` link's target, a path or a kind and
 /// inode such as `socket:[1234]`. A path is raw bytes its file's owner chose (newlines, bidi
-/// marks, a false ` (deleted)`), so it is drawn through `repriseconfine::helper::printable`.
+/// marks, a false ` (deleted)`), so it is drawn through a printable filter.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Open {
     pub fd: u32,
     pub target: Vec<u8>,
+    /// The `S_IFMT` bits of what a path target leads to; 0 for any other target, or where the
+    /// kernel's cache does not say.
+    pub file_type: u32,
 }
 
 /// What a facts request was given; None where the process has none or it was not asked.
@@ -408,6 +411,7 @@ impl FactsReply {
             for o in files {
                 b.u32(o.fd);
                 b.bytes(&o.target);
+                b.u32(o.file_type);
             }
         });
         b.0
@@ -434,6 +438,9 @@ impl FactsReply {
                         Ok(Open {
                             fd: p.u32()?,
                             target: p.bytes(MAX_PATH)?,
+                            file_type: p.u32().and_then(|t| {
+                                (t & !libc::S_IFMT == 0).then_some(t).ok_or_else(bad)
+                            })?,
                         })
                     })
                     .collect()
@@ -607,10 +614,12 @@ mod tests {
                 Open {
                     fd: 0,
                     target: b"/dev/null".to_vec(),
+                    file_type: libc::S_IFCHR,
                 },
                 Open {
                     fd: 3,
                     target: b"socket:[1234]".to_vec(),
+                    file_type: 0,
                 },
             ]),
         }
@@ -652,6 +661,13 @@ mod tests {
         }
         let long = [&body[..], &[0]].concat();
         assert!(FactsReply::decode(&long).is_err());
+        let mut f = facts();
+        f.files.as_mut().unwrap()[0].file_type = libc::S_IFCHR | 0o644;
+        let moded = FactsReply::Found(Box::new(f)).encode();
+        assert!(
+            FactsReply::decode(&moded).is_err(),
+            "a file type carries no permission bits"
+        );
         assert!(
             Ended::decode(&[4, 0, 0, 0, 0]).is_err(),
             "a failure with no errno"

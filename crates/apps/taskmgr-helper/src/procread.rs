@@ -1,6 +1,7 @@
 //! What the helper reads from `/proc`: the files it opens are [`IO`] and [`MEMORY`], the links
-//! it reads are [`EXE`], [`CWD`] and the entries of [`FD`], and of each file it keeps only the
-//! fields [`proto::Io`] and [`proto::Memory`] name. Nothing else under `/proc/<pid>` is touched,
+//! it reads are [`EXE`], [`CWD`] and the entries of [`FD`] (with the type of what a path among
+//! them leads to), and of each file it keeps only the fields [`proto::Io`] and [`proto::Memory`]
+//! name. Nothing else under `/proc/<pid>` is touched,
 //! so no environment, memory, command output or file contents can reach a reply.
 
 use std::fs::File;
@@ -23,6 +24,10 @@ pub const FD: &str = "fd";
 /// More than `io` or `smaps_rollup` ever hold.
 const MAX_FILE: u64 = 64 << 10;
 
+/// The most one process's open files may cost to read ([`cost`]): [`MAX_FILES`] links of up to
+/// 192 bytes.
+const FILES_WORK: usize = 4 * MAX_FILES;
+
 fn dir(root: &Path, pid: u32) -> PathBuf {
     root.join(pid.to_string())
 }
@@ -39,9 +44,45 @@ pub(crate) fn small_file(path: &Path) -> Option<String> {
 }
 
 fn link(path: &Path) -> Option<Vec<u8>> {
-    let target = std::fs::read_link(path).ok()?;
-    let bytes = target.as_os_str().as_bytes();
-    (bytes.len() <= MAX_PATH).then(|| bytes.to_vec())
+    costed_link(path).0
+}
+
+/// What reading a link costs a bounded walk: the kernel builds the target one path component at
+/// a time, so a deep path costs more than `socket:[N]`. A failed read is charged as the longest.
+fn cost(target: Option<&[u8]>) -> usize {
+    1 + target.map_or(libc::PATH_MAX as usize, <[u8]>::len) / 64
+}
+
+/// [`link`], and what reading it cost.
+fn costed_link(path: &Path) -> (Option<Vec<u8>>, usize) {
+    let target = std::fs::read_link(path).ok();
+    let bytes = target.as_ref().map(|t| t.as_os_str().as_bytes());
+    let kept = bytes.filter(|b| b.len() <= MAX_PATH).map(<[u8]>::to_vec);
+    (kept, cost(bytes))
+}
+
+/// The `S_IFMT` bits of what link `path` leads to, from the kernel's cache, so a stopped network
+/// or FUSE mount is never asked; 0 where it does not say.
+fn file_type(path: &Path) -> u32 {
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return 0;
+    };
+    // SAFETY: an all-zero statx is a valid value for statx to fill.
+    let mut st: libc::statx = unsafe { std::mem::zeroed() };
+    // SAFETY: statx takes a nul-terminated path and a statx to fill.
+    let r = unsafe {
+        libc::statx(
+            libc::AT_FDCWD,
+            path.as_ptr(),
+            libc::AT_STATX_DONT_SYNC,
+            libc::STATX_TYPE,
+            &mut st,
+        )
+    };
+    if r != 0 || st.stx_mask & libc::STATX_TYPE == 0 {
+        return 0;
+    }
+    u32::from(st.stx_mode) & libc::S_IFMT
 }
 
 #[cfg(test)]
@@ -80,18 +121,45 @@ impl Pinned {
         link(&self.path.join(name))
     }
 
-    /// The open descriptors and their links' targets, up to [`MAX_FILES`].
+    /// The type of what link `name` leads to ([`file_type`]).
+    fn file_type(&self, name: &str) -> u32 {
+        self.note(name);
+        file_type(&self.path.join(name))
+    }
+
+    /// The open descriptors and their links' targets, up to [`MAX_FILES`] of them and
+    /// [`FILES_WORK`] of reading.
     fn files(&self) -> Option<Vec<Open>> {
+        self.files_within(FILES_WORK)
+    }
+
+    /// [`Self::files`] reading links until they cost `budget` ([`cost`]).
+    fn files_within(&self, budget: usize) -> Option<Vec<Open>> {
         self.note(FD);
-        let mut open: Vec<Open> = std::fs::read_dir(self.path.join(FD))
-            .ok()?
-            .filter_map(|e| {
-                let fd: u32 = e.ok()?.file_name().to_str()?.parse().ok()?;
-                let target = self.link(&format!("{FD}/{fd}"))?;
-                Some(Open { fd, target })
-            })
-            .take(MAX_FILES)
-            .collect();
+        let mut work = 0;
+        let mut open = Vec::new();
+        for e in std::fs::read_dir(self.path.join(FD)).ok()?.flatten() {
+            if work >= budget || open.len() == MAX_FILES {
+                break;
+            }
+            let Some(fd) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else {
+                continue;
+            };
+            let name = format!("{FD}/{fd}");
+            self.note(&name);
+            let (target, spent) = costed_link(&self.path.join(&name));
+            work += spent;
+            let Some(target) = target else { continue };
+            let file_type = match target.first() {
+                Some(b'/') => self.file_type(&name),
+                _ => 0,
+            };
+            open.push(Open {
+                fd,
+                target,
+                file_type,
+            });
+        }
         open.sort_by_key(|o| o.fd);
         Some(open)
     }
@@ -169,7 +237,9 @@ pub fn facts(root: &Path, pid: u32, fields: Fields) -> FactsReply {
         memory: (fields.has(Fields::MEMORY))
             .then(|| parse_memory(&d.file(MEMORY)?))
             .flatten(),
-        exe: (fields.has(Fields::EXE)).then(|| d.link(EXE)).flatten(),
+        exe: (fields.has(Fields::EXE))
+            .then(|| d.link(EXE).filter(|t| t.first() == Some(&b'/')))
+            .flatten(),
         cwd: (fields.has(Fields::CWD)).then(|| d.link(CWD)).flatten(),
         files: (fields.has(Fields::FILES)).then(|| d.files()).flatten(),
     };
@@ -185,19 +255,61 @@ pub fn socket_inode(target: &[u8]) -> Option<u64> {
     std::str::from_utf8(n).ok()?.parse().ok()
 }
 
-/// Every process's sockets under `root`, up to [`MAX_SOCKETS`].
+/// The most one socket list spends reading one process's links ([`cost`]).
+pub const PROCESS_WORK: usize = 1 << 16;
+/// The most one socket list spends in all, a folder costing one, which keeps it well inside
+/// [`crate::serve::REQUEST_LIMIT`] whatever descriptors the processes hold.
+pub const ALL_WORK: usize = 1 << 18;
+
+/// Every process's sockets under `root`, up to [`MAX_SOCKETS`], [`PROCESS_WORK`] and
+/// [`ALL_WORK`].
 pub fn sockets(root: &Path) -> Vec<SocketOwner> {
+    sockets_within(root, PROCESS_WORK, ALL_WORK, fd_count)
+}
+
+/// The descriptors an `fd` folder holds, which its `stat` gives as its size since Linux 6.2;
+/// 0 before.
+fn fd_count(fd: &Path) -> u64 {
+    std::fs::metadata(fd).map_or(0, |m| m.size())
+}
+
+/// [`sockets`] spending at most `per_process` in a process and `all` in all, processes whose
+/// `fd` folder holds the fewest descriptors (`count`) first, then lowest pids: a process holding
+/// millions of them is cut, rather than running the request into its watchdog or hiding every
+/// process after it.
+fn sockets_within(
+    root: &Path,
+    per_process: usize,
+    all: usize,
+    count: impl Fn(&Path) -> u64,
+) -> Vec<SocketOwner> {
     let Ok(procs) = std::fs::read_dir(root) else {
         return Vec::new();
     };
-    let pids = procs.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<u32>().ok());
+    let mut pids: Vec<(u64, u32)> = procs
+        .filter_map(|e| e.ok()?.file_name().to_str()?.parse::<u32>().ok())
+        .map(|pid| (count(&dir(root, pid).join(FD)), pid))
+        .collect();
+    pids.sort_unstable();
     let mut owners = Vec::new();
-    for pid in pids {
+    let mut work = 0;
+    for (_, pid) in pids {
+        if work >= all {
+            break;
+        }
+        work += 1;
         let Ok(fds) = std::fs::read_dir(dir(root, pid).join(FD)) else {
             continue;
         };
+        let mut spent = 0;
         for e in fds.flatten() {
-            let Some(inode) = link(&e.path()).and_then(|t| socket_inode(&t)) else {
+            if spent >= per_process || work >= all {
+                break;
+            }
+            let (target, cost) = costed_link(&e.path());
+            spent += cost;
+            work += cost;
+            let Some(inode) = target.and_then(|t| socket_inode(&t)) else {
                 continue;
             };
             if owners.len() == MAX_SOCKETS {
@@ -255,6 +367,11 @@ mod tests {
             panic!("process 42 is there");
         };
         let read = READ.with(|r| r.take());
+        assert_eq!(
+            read.iter().filter(|n| *n == "fd/0").count(),
+            2,
+            "fd 0's link and its file's type are both read through the folder held"
+        );
         let fd_entry = |n: &str| {
             n.strip_prefix("fd/")
                 .is_some_and(|fd| fd.parse::<u32>().is_ok())
@@ -277,15 +394,15 @@ mod tests {
         assert_eq!((m.rss, m.pss, m.pss_anon, m.swap), (2048, 1024, 512, 64));
         assert_eq!(f.exe.as_deref(), Some(&b"/usr/bin/sshd"[..]));
         assert_eq!(f.cwd.as_deref(), Some(&b"/var/lib/sshd"[..]));
-        let fds: Vec<(u32, &[u8])> = (f.files.iter().flatten())
-            .map(|o| (o.fd, &o.target[..]))
+        let fds: Vec<(u32, &[u8], u32)> = (f.files.iter().flatten())
+            .map(|o| (o.fd, &o.target[..], o.file_type))
             .collect();
         assert_eq!(
             fds,
             [
-                (0, &b"/dev/null"[..]),
-                (3, b"socket:[777]"),
-                (4, b"pipe:[778]")
+                (0, &b"/dev/null"[..], libc::S_IFCHR),
+                (3, b"socket:[777]", 0),
+                (4, b"pipe:[778]", 0)
             ]
         );
         let wire = FactsReply::Found(f).encode();
@@ -356,5 +473,112 @@ mod tests {
         for t in [&b"pipe:[12]"[..], b"socket:[x]", b"/run/socket:[1]"] {
             assert_eq!(socket_inode(t), None);
         }
+    }
+
+    /// The `fd` count a kernel since Linux 6.2 gives as the folder's size.
+    fn entries(fd: &Path) -> u64 {
+        std::fs::read_dir(fd).map_or(0, |d| d.count() as u64)
+    }
+
+    #[test]
+    fn the_socket_list_reads_the_fewest_descriptors_first_and_stops_at_its_work() {
+        let root = tempfile::tempdir().unwrap();
+        for (pid, n) in [(10, 6), (20, 2)] {
+            let fd = root.path().join(format!("{pid}/fd"));
+            std::fs::create_dir_all(&fd).unwrap();
+            for i in 0..n {
+                symlink(
+                    format!("socket:[{}]", pid * 100 + i),
+                    fd.join(i.to_string()),
+                )
+                .unwrap();
+            }
+        }
+        let count = |per_process, all, sizes: fn(&Path) -> u64| {
+            let got = sockets_within(root.path(), per_process, all, sizes);
+            let of = |pid| got.iter().filter(|o| o.pid == pid).count();
+            (of(10), of(20))
+        };
+        assert_eq!(count(100, 100, entries), (6, 2));
+        assert_eq!(count(4, 100, entries), (4, 2), "four links a process");
+        assert_eq!(
+            count(100, 5, entries),
+            (1, 2),
+            "five in all: process 20's folder and two links, then process 10's folder and a link"
+        );
+        assert_eq!(
+            count(100, 5, |_| 0),
+            (4, 0),
+            "with no counts, lowest pids first"
+        );
+    }
+
+    #[test]
+    fn a_long_or_failed_link_costs_the_socket_list_by_its_length() {
+        let root = tempfile::tempdir().unwrap();
+        let fd = |pid: u32| root.path().join(format!("{pid}/fd"));
+        for pid in [10, 20] {
+            std::fs::create_dir_all(fd(pid)).unwrap();
+        }
+        symlink("socket:[2000]", fd(20).join("0")).unwrap();
+        let long = format!("/{}", "d/".repeat(1999));
+        assert_eq!(cost(Some(long.as_bytes())), 63);
+        symlink(&long, fd(10).join("0")).unwrap();
+        let reaches_20 = |all| !sockets_within(root.path(), all, all, |_| 0).is_empty();
+        assert!(
+            !reaches_20(64),
+            "process 10's folder and its long link spend 64"
+        );
+        assert!(reaches_20(66));
+        std::fs::remove_file(fd(10).join("0")).unwrap();
+        std::fs::write(fd(10).join("0"), SECRET).unwrap();
+        assert_eq!(cost(None), 65);
+        assert!(
+            !reaches_20(66),
+            "a link that fails to read costs as much as the longest"
+        );
+        assert!(reaches_20(68));
+    }
+
+    #[test]
+    fn a_processs_open_files_stop_at_their_work() {
+        let root = root();
+        let fd = root.path().join("42/fd");
+        std::fs::remove_dir_all(&fd).unwrap();
+        std::fs::create_dir(&fd).unwrap();
+        let long = format!("/{}", "d/".repeat(1999));
+        for i in 0..3 {
+            symlink(&long, fd.join(i.to_string())).unwrap();
+        }
+        let d = Pinned::open(root.path(), 42).unwrap();
+        assert_eq!(
+            d.files_within(100).unwrap().len(),
+            2,
+            "63 each, read while under 100"
+        );
+        assert_eq!(d.files_within(FILES_WORK).unwrap().len(), 3);
+        for i in 0..3 {
+            std::fs::remove_file(fd.join(i.to_string())).unwrap();
+            std::fs::write(fd.join(i.to_string()), SECRET).unwrap();
+        }
+        READ.with(|r| r.borrow_mut().clear());
+        assert_eq!(d.files_within(100), Some(Vec::new()));
+        let tried = READ
+            .with(|r| r.take())
+            .iter()
+            .filter(|n| n.starts_with("fd/"))
+            .count();
+        assert_eq!(tried, 2, "a failed read counts, at 65");
+    }
+
+    #[test]
+    fn a_program_file_that_is_no_absolute_path_is_left_out() {
+        let root = root();
+        std::fs::remove_file(root.path().join("42/exe")).unwrap();
+        symlink("--select", root.path().join("42/exe")).unwrap();
+        let FactsReply::Found(f) = facts(root.path(), 42, Fields::EXE) else {
+            panic!("process 42 is there");
+        };
+        assert_eq!(f.exe, None);
     }
 }
