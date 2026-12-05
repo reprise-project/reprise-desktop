@@ -1134,6 +1134,24 @@ impl<R: Rows> ListView<R> {
         }
     }
 
+    /// Size Column to Fit on column `i` ([`fit_width`]). True when its width changed.
+    pub fn fit_column(
+        &mut self,
+        i: usize,
+        text: &TextRenderer,
+        p: &Paint,
+        px: u32,
+        u: TextUnits,
+    ) -> bool {
+        let sorted = self.sort.is_some_and(|(s, _)| s == i);
+        let Some(col) = self.columns.get(i) else {
+            return false;
+        };
+        let width = fit_width(&self.rows, i, col, sorted, text, p, px, u);
+        let col = &mut self.columns[i];
+        std::mem::replace(&mut col.width, width) != width
+    }
+
     /// Widens column `i` of a list without check boxes to its widest cell in `text` at `px`, up
     /// to `max` 100% px, so its rows show whole where the list has the room. Columns grown by
     /// `u`; a host calls it before [`Self::fill_column`] fills another column.
@@ -1211,6 +1229,27 @@ pub fn cells_width<R: Rows>(rows: &R, i: usize, text: &TextRenderer, px: u32, u:
         .max()
         .unwrap_or(0);
     u.design(widest + inset)
+}
+
+/// The 100% width that shows column `i`'s title `col` (with the arrow while `sorted`) and every
+/// cell of `rows` whole, at least [`MIN_COL_W`], narrower or wider than it was: Size Column to Fit.
+#[allow(clippy::too_many_arguments)]
+pub fn fit_width<R: Rows>(
+    rows: &R,
+    i: usize,
+    col: &Column,
+    sorted: bool,
+    text: &TextRenderer,
+    p: &Paint,
+    px: u32,
+    u: TextUnits,
+) -> i32 {
+    let title = if sorted {
+        sorted_title_width(col, text, p, px, u)
+    } else {
+        title_width(&col.header_text(), text, p, px, u)
+    };
+    cells_width(rows, i, text, px, u).max(title).max(MIN_COL_W)
 }
 
 /// The header strip, clipped to itself so a scrolled column does not spill over the frame; a

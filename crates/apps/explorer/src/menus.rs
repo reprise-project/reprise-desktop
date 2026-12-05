@@ -9,6 +9,7 @@
 use crate::commands::{Command, LayoutPart, Menu};
 use crate::favorites::RowIcon;
 use crate::place::Place;
+use repriseapp::headermenu::{self, HeaderAct, HeaderRow};
 use reprisefs::itemmenu::{self, Verb};
 use reprisefs::ops::DropOp;
 use reprisefs::program::ScriptOpen;
@@ -1076,37 +1077,20 @@ fn bin_item_menu() -> Menu {
     m
 }
 
-/// A row of the Details header menu: a column, ticked when shown. A column it can show or hide
-/// has its field; Name and a fixed set's columns have none and grey.
-pub struct HeaderRow {
-    pub title: String,
-    pub shown: bool,
-    pub toggles: Option<Field>,
-}
-
-/// A Details column title's menu: `rows`, then sizing column `col` or every column to fit, then
-/// More..., live with `choose` (a folder's columns).
-pub fn header_menu(rows: &[HeaderRow], col: usize, choose: bool) -> Menu {
+/// A Details column title's menu ([`headermenu::header_menu`]), More... live with `choose` (a
+/// folder's columns).
+pub fn header_menu(rows: &[HeaderRow<Field>], col: usize, choose: bool) -> Menu {
     let mut m = Menu::default();
-    for r in rows {
-        m.row(
-            MenuItem::entry(r.title.clone())
-                .checked(r.shown)
-                .enabled(r.toggles.is_some()),
-            r.toggles.map_or(Command::Nothing, Command::ToggleColumn),
-        );
+    for (item, act) in headermenu::header_menu(rows, col, choose) {
+        let cmd = match act {
+            Some(HeaderAct::Toggle(f)) => Command::ToggleColumn(f),
+            Some(HeaderAct::Fit(c)) => Command::FitColumn(c),
+            Some(HeaderAct::FitAll) => Command::FitAllColumns,
+            Some(HeaderAct::More) => Command::ChooseDetails,
+            None => Command::Nothing,
+        };
+        m.row(item, cmd);
     }
-    m.sep();
-    m.row(
-        row(tr!("menu-header-size-column-to-fit"), true),
-        Command::FitColumn(col),
-    );
-    m.row(
-        row(tr!("menu-header-size-all-columns-to-fit"), true),
-        Command::FitAllColumns,
-    );
-    m.sep();
-    m.row(row(tr!("menu-header-more"), choose), Command::ChooseDetails);
     m
 }
 

@@ -275,6 +275,24 @@ impl<R: Rows + Default> List<R> {
         Some(self.view.step(step, &lay, Mods::default()))
     }
 
+    /// The column whose title or right divider is at `(x, y)` inside `r`: where a right click
+    /// opens the header menu.
+    pub fn header_at(&self, x: i32, y: i32, r: Rect, ctx: &Ctx) -> Option<usize> {
+        if !r.contains(x, y) {
+            return None;
+        }
+        match self.view.hit(&self.layout(r, ctx), x, y) {
+            listview::Hit::Header(i) | listview::Hit::Divider(i) => Some(i),
+            _ => None,
+        }
+    }
+
+    /// Size Column to Fit on column `i`. True when its width changed.
+    pub fn fit_column(&mut self, i: usize, ctx: &Ctx) -> bool {
+        let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+        (self.view).fit_column(i, &ctx.text, &p, px, ctx.theme.controls().text)
+    }
+
     /// Give the last column what the body has left, so the columns fill it.
     pub fn fit_last(&mut self, r: Rect, ctx: &Ctx) {
         let lay = self.layout(r, ctx);
