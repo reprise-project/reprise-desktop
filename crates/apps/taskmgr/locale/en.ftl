@@ -49,6 +49,7 @@ menu-file = &File
 menu-options = &Options
 menu-view = &View
 menu-new-task = &New Task (Run...)
+menu-all-details = Show &details for all processes
 menu-exit = E&xit Task Manager
 menu-always-on-top = &Always On Top
 menu-refresh = &Refresh Now

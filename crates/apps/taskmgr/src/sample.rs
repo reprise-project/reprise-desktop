@@ -14,6 +14,7 @@ use reprisebus::tray::AppWindow;
 
 use crate::details::read::{Reader, Reading};
 use crate::devices;
+use crate::elevated;
 use crate::procfs::{self, CpuTimes, MemInfo};
 use crate::roles::Role;
 use crate::scopes::{self, Scope};
@@ -49,7 +50,7 @@ pub struct ProcRow {
     pub role: Option<Role>,
     pub hint: Option<String>,
     /// Bytes per second read from and written to storage since the last reading; None while no
-    /// disk column is shown or where `/proc/<pid>/io` is unreadable.
+    /// disk column is shown, or where `/proc/<pid>/io` is unreadable and no details helper runs.
     pub disk: Option<u64>,
     /// The reads and writes apart, read along with [`Self::disk`].
     pub io: Option<Io>,
@@ -90,6 +91,8 @@ pub struct Snapshot {
     pub details: HashMap<Key, Option<Reading>>,
     /// Every socket; None while neither the Networking page nor a socket column shows.
     pub net: Option<sockets::Net>,
+    /// The details helper failed during this reading and was let go.
+    pub helper_lost: bool,
 }
 
 impl Snapshot {
@@ -187,6 +190,8 @@ pub struct Sampler {
     uid: u32,
     /// Each process's storage bytes at the last reading, and when that was.
     io: HashMap<Key, procfs::IoBytes>,
+    /// Reads what `/proc` hides from the user through the details helper while one runs.
+    pub elevated: elevated::Reader,
     at: Option<Instant>,
     /// Disks, adapters, GPUs and sensors; None reads only processes, CPU and memory.
     pub devices: Option<devices::Sampler>,
@@ -224,6 +229,7 @@ impl Sampler {
             // SAFETY: getuid has no failure case and touches no memory.
             uid: unsafe { libc::getuid() },
             io: HashMap::new(),
+            elevated: elevated::Reader::new(root),
             at: None,
             devices: None,
             watch: Vec::new(),
@@ -353,7 +359,11 @@ impl Sampler {
                     cmdline
                 }
             };
-            let read = (self.disk).then(|| procfs::read_io(root, pid)).flatten();
+            let read = if self.disk {
+                self.elevated.io(pid)
+            } else {
+                None
+            };
             let rates = read.map(|bytes| {
                 io.insert(key, bytes);
                 let rate =
@@ -446,6 +456,7 @@ impl Sampler {
             sandboxed,
             devices,
             net,
+            helper_lost: self.elevated.take_lost(),
         }
     }
 }

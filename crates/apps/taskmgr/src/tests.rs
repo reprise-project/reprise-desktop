@@ -124,6 +124,7 @@ pub(crate) fn snapshot() -> Snapshot {
         devices: Default::default(),
         details: Default::default(),
         net: None,
+        helper_lost: false,
     }
 }
 
@@ -660,6 +661,7 @@ pub(crate) enum Sent {
     Gpu(bool),
     Programs(bool),
     Watch(Vec<crate::sample::Watch>),
+    Helper(bool),
 }
 
 pub(crate) fn sent(rx: &std::sync::mpsc::Receiver<worker::Cmd>) -> Vec<Sent> {
@@ -672,6 +674,7 @@ pub(crate) fn sent(rx: &std::sync::mpsc::Receiver<worker::Cmd>) -> Vec<Sent> {
                 worker::Cmd::Gpu(on) => Sent::Gpu(on),
                 worker::Cmd::Programs(on) => Sent::Programs(on),
                 worker::Cmd::Watch(keys) => Sent::Watch(keys),
+                worker::Cmd::Helper(h) => Sent::Helper(h.is_some()),
                 worker::Cmd::Net(_) => return None,
             })
         })
@@ -4230,5 +4233,113 @@ fn esc_closes_the_window_after_a_box_a_menu_opened_mid_press() {
     assert!(
         esc(&mut t, &mut ctx),
         "Esc on the list then closes the window"
+    );
+}
+
+#[test]
+fn show_details_for_all_processes_is_offered_to_an_administrator_only() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    assert_eq!(t.menu_act(0, &[1]), None, "the separator follows New Task");
+    assert_eq!(t.menu_act(0, &[2]), Some(Act::Quit));
+    t.admin = true;
+    t.set_menus();
+    assert_eq!(t.menu_act(0, &[1]), Some(Act::AllDetails(true)));
+    assert_eq!(t.menu_act(0, &[3]), Some(Act::Quit), "Exit stays last");
+}
+
+#[test]
+fn show_details_checks_while_the_helper_runs_and_unchecks_when_it_is_refused_or_lost() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    t.admin = true;
+    t.start_details = |tx, _| {
+        let _ = tx.send(Err(elevated::Failure::Dismissed));
+    };
+    t.act(Act::AllDetails(true));
+    assert_eq!(
+        t.all_details,
+        AllDetails::Starting,
+        "checked while the prompt is up"
+    );
+    t.event(MAIN, Event::Wake, &mut ctx);
+    assert_eq!(
+        t.all_details,
+        AllDetails::Off,
+        "a dismissed prompt unchecks it"
+    );
+    assert!(t.errors.shown().is_none(), "and says nothing");
+    t.start_details = |tx, _| {
+        let _ = tx.send(Ok(elevated::tests::served(std::path::Path::new("/proc"))));
+    };
+    t.act(Act::AllDetails(true));
+    t.event(MAIN, Event::Wake, &mut ctx);
+    assert_eq!(t.all_details, AllDetails::On);
+    assert_eq!(t.menu_act(0, &[1]), Some(Act::AllDetails(false)));
+    t.take(snapshot(), &mut ctx);
+    assert_eq!(t.all_details, AllDetails::On);
+    let mut s = snapshot();
+    s.helper_lost = true;
+    t.take(s, &mut ctx);
+    assert_eq!(
+        t.all_details,
+        AllDetails::Off,
+        "a helper that ended unchecks it"
+    );
+    t.start_details = |tx, _| {
+        let _ = tx.send(Err(elevated::Failure::NotAllowed));
+    };
+    t.act(Act::AllDetails(true));
+    t.event(MAIN, Event::Wake, &mut ctx);
+    assert_eq!(t.all_details, AllDetails::Off);
+    assert!(t.errors.shown().is_some(), "a refusal is said");
+}
+
+/// The processes, each a pid and start time, and the signal sent through the helper.
+type Elevated = Vec<(Vec<(i32, u64)>, i32)>;
+
+thread_local! {
+    static END_ELEVATED: std::cell::RefCell<Elevated> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[test]
+fn end_process_on_another_users_process_goes_through_the_helper_for_an_administrator() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    let mut s = snapshot();
+    s.procs.push(proc(300, "sshd", 0, 0.0, 4_096));
+    t.take(s, &mut ctx);
+    open(&mut t, &mut ctx, Page::Processes);
+    t.all_users = true;
+    t.take(t.snap.clone(), &mut ctx);
+    let row = |t: &TaskMgr, pid| t.proc_rows.iter().position(|p| p.pid == pid).unwrap();
+    let i = row(&t, 300);
+    click_row(&mut t, &mut ctx, i);
+    pages::follow_form(&mut t, &ctx);
+    assert!(!enabled(&t, pages::END_PROCESS), "not for a user");
+    t.admin = true;
+    pages::follow_form(&mut t, &ctx);
+    assert!(enabled(&t, pages::END_PROCESS));
+    let i = row(&t, 1);
+    click_row(&mut t, &mut ctx, i);
+    pages::follow_form(&mut t, &ctx);
+    assert!(!enabled(&t, pages::END_PROCESS), "never PID 1");
+    let i = row(&t, 300);
+    click_row(&mut t, &mut ctx, i);
+    // Init's pidfd: the test may not signal it, as it may not signal root's sshd.
+    t.open_process = |_, _| reprisebus::pidfd::open(1);
+    t.end_elevated = |procs, sig| END_ELEVATED.with_borrow_mut(|e| e.push((procs, sig)));
+    t.event(MAIN, key(keysym::DELETE), &mut ctx);
+    let Some((_, ask)) = t.asks.up() else {
+        panic!("End Process asks first");
+    };
+    let ask = ask.clone();
+    t.asks.close();
+    t.answered(ask, Some(0), &ctx);
+    assert_eq!(END_ELEVATED.take(), [(vec![(300, 400)], libc::SIGTERM)]);
+    assert_eq!(
+        t.ending.len(),
+        1,
+        "End Now is offered if it outlives the wait"
     );
 }

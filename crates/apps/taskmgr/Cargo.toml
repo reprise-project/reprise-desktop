@@ -18,6 +18,7 @@ reprisefs = { path = "../../reprisefs" }
 reprisebus = { path = "../../reprisebus" }
 repriselogin = { path = "../../repriselogin" }
 repriseconf = { path = "../../repriseconf" }
+reprise-taskmgr-helper = { path = "../taskmgr-helper" }
 serde = { workspace = true, features = ["derive"] }
 libc.workspace = true
 log.workspace = true
