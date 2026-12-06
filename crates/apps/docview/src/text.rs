@@ -2,19 +2,21 @@
 //!
 //! Lines are grouped in the order the page draws its glyphs. A glyph across the page joins the
 //! line so far when its middle falls inside the line's height and it does not step back left
-//! past the line's last glyph, or steps left right next to it where either is right-to-left
-//! (text drawn in reading order). A glyph that writes down the page joins the column so far
-//! when its middle falls inside the column's width and it does not step back up. A gap wider
-//! than [`WORD_GAP`] ems between two glyphs of a line is a space.
+//! past the line's last glyph, or steps left right next to the line's left edge or its last
+//! glyph where either is right-to-left (text drawn in reading order); a glyph starting a
+//! left-to-right run there steps by the run's right end. A glyph that writes down the page joins
+//! the column so far when its middle falls inside the column's width and it does not step back
+//! up. A gap wider than [`WORD_GAP`] ems between two glyphs of a line is a space.
 //!
 //! The text is kept in reading order. A line holding right-to-left letters drawn left to right
 //! (visual order) is turned around. A right-to-left line, one whose letters at both ends read
 //! right to left (or, when the ends differ, most of its letters), reads from its right end,
 //! left-to-right runs in it (Latin words, numbers) from their left, numbers with no Latin
-//! letter among them each on their own unless one separator (`-`, `,`, `.`, ...) joins them; any
-//! other line reads from its left, each right-to-left run from its right. Columns that
-//! follow one another over the same height read right to left. Mirrored brackets and runs nested
-//! deeper than one level stay in the order this gives.
+//! letter among them, each on its own unless one separator (`-`, `,`, `.`, ...) joins them,
+//! with the signs next to it (`%`, `$`, `°`, ...) unless it is Arabic (Arabic-Indic digits, or
+//! after an Arabic letter); any other line reads from its left, each right-to-left run from
+//! its right. Columns that follow one another over the same height read right to left.
+//! Mirrored brackets and runs nested deeper than one level stay in the order this gives.
 //!
 //! The layer maps a point on the page to a caret between glyphs or to the word or line under it,
 //! the glyphs between two carets to their text and their boxes, and finds a query in the text.
@@ -35,6 +37,9 @@ const WORD_GAP: f32 = 0.15;
 /// How far left of the line's last glyph a right-to-left glyph drawn in reading order may
 /// start, ems.
 const RTL_STEP: f32 = 3.0;
+/// How far left of a right-to-left line a left-to-right run in it (a number, a Latin word)
+/// may end, ems: about a word space, where a column beside the line sits a gutter away.
+const RUN_GAP: f32 = 1.5;
 
 /// The bytes of text layers a viewer holds, past the pages it still wants.
 pub const TEXT_BYTES: usize = 64 << 20;
@@ -116,9 +121,19 @@ fn group(glyphs: &[Glyph]) -> Vec<Drawn> {
                 let em = (l[3] - l[1]).max(r[3] - r[1]).max(f32::EPSILON);
                 let mid = (r[1] + r[3]) / 2.0;
                 let rtl = dir(&g.text) == Dir::Rtl || dir(&glyphs[prev].text) == Dir::Rtl;
-                let back = last[0] - r[2];
                 let forward = r[0] >= last[0] - em / 2.0;
-                let reading = rtl && (-em / 2.0..=RTL_STEP * em).contains(&back);
+                let run = rtl && !forward && dir(&g.text) != Dir::Rtl;
+                let (end, step) = match run {
+                    true => (run_end(&glyphs[i..], l, em), RUN_GAP),
+                    false => (r[2], RTL_STEP),
+                };
+                let window = -em / 2.0..=step * em;
+                let (from_line, from_last) = (l[0] - end, last[0] - end);
+                let back = match rtl && window.contains(&from_line) {
+                    true => from_line,
+                    false => from_last,
+                };
+                let reading = rtl && window.contains(&back);
                 let on = (l[1]..=l[3]).contains(&mid) && (forward || reading);
                 (on, (r[0] - last[2]).max(back), em)
             };
@@ -157,6 +172,29 @@ fn group(glyphs: &[Glyph]) -> Vec<Drawn> {
     lines
 }
 
+/// The right end of the glyphs from `glyphs[0]` on that are not right-to-left and step on
+/// rightwards inside the height of line `l`, less than [`RTL_STEP`] ems apart: a number or
+/// Latin word drawn left to right.
+fn run_end(glyphs: &[Glyph], l: [f32; 4], em: f32) -> f32 {
+    let mut last = glyphs[0].rect;
+    let mut end = last[2];
+    for g in &glyphs[1..] {
+        let r = g.rect;
+        let mid = (r[1] + r[3]) / 2.0;
+        if g.vertical
+            || dir(&g.text) == Dir::Rtl
+            || !(l[1]..=l[3]).contains(&mid)
+            || r[0] < last[0] - em / 2.0
+            || r[0] - last[2] > RTL_STEP * em
+        {
+            break;
+        }
+        end = end.max(r[2]);
+        last = r;
+    }
+    end
+}
+
 /// One place on a line: a glyph, or a space its gap reads as.
 #[derive(Clone, Copy)]
 enum Item {
@@ -167,15 +205,14 @@ enum Item {
 /// The glyphs of `line`, a line across the page, in reading order, each with whether a space
 /// comes before it (see the module doc).
 fn reading_order(glyphs: &[Glyph], line: &Drawn) -> Vec<(usize, bool)> {
-    let dir_of = |item: &Item| match item {
-        Item::Glyph(i) => dir(&glyphs[*i].text),
-        Item::Space => Dir::Neutral,
-    };
     let text_of = |item: &Item| match item {
         Item::Glyph(i) => glyphs[*i].text.as_str(),
         Item::Space => " ",
     };
-    let number = |item: &Item| text_of(item).starts_with(char::is_numeric);
+    let sign = |item: &Item| {
+        let t = text_of(item);
+        !t.is_empty() && t.chars().all(number_sign)
+    };
     let separator = |item: &Item| {
         matches!(
             text_of(item),
@@ -202,12 +239,14 @@ fn reading_order(glyphs: &[Glyph], line: &Drawn) -> Vec<(usize, bool)> {
         (Some(a), Some(b)) if a == b => *a == Dir::Rtl,
         _ => 2 * rtl > letters.len(),
     };
-    let mut items = Vec::new();
+    // Each place with its way and whether it is part of a number.
+    let mut items: Vec<(Item, Dir, bool)> = Vec::new();
     for &(i, spaced) in &line.glyphs {
         if spaced {
-            items.push(Item::Space);
+            items.push((Item::Space, Dir::Neutral, false));
         }
-        items.push(Item::Glyph(i));
+        let t = &glyphs[i].text;
+        items.push((Item::Glyph(i), dir(t), t.starts_with(char::is_numeric)));
     }
     let keep = match rtl_line {
         true => {
@@ -216,31 +255,59 @@ fn reading_order(glyphs: &[Glyph], line: &Drawn) -> Vec<(usize, bool)> {
         }
         false => Dir::Rtl,
     };
+    // Signs next to a European number join it, as the number reads left to right; after an
+    // Arabic letter, or with Arabic-Indic digits, the number is Arabic and its signs stay apart.
+    let mut k = 0;
+    while k < items.len() {
+        if !sign(&items[k].0) {
+            k += 1;
+            continue;
+        }
+        let mut e = k;
+        while e + 1 < items.len() && sign(&items[e + 1].0) {
+            e += 1;
+        }
+        let numbers =
+            [k.checked_sub(1), Some(e + 1)].map(|j| j.and_then(|j| items.get(j)).filter(|n| n.2));
+        let letter = (items[..k].iter().rev())
+            .find(|n| n.1 != Dir::Neutral && !n.2)
+            .map(|n| text_of(&n.0));
+        let european = numbers
+            .iter()
+            .flatten()
+            .all(|n| !text_of(&n.0).chars().any(arabic_digit));
+        if numbers.iter().any(Option::is_some) && european && !letter.is_some_and(arabic) {
+            for item in &mut items[k..=e] {
+                (item.1, item.2) = (Dir::Ltr, true);
+            }
+        }
+        k = e + 1;
+    }
     let mut i = 0;
     while i < items.len() {
-        if dir_of(&items[i]) != keep {
+        if items[i].1 != keep {
             i += 1;
             continue;
         }
         let mut end = i;
         for (j, item) in items.iter().enumerate().skip(i + 1) {
-            match dir_of(item) {
+            match item.1 {
                 Dir::Neutral => {}
                 d if d == keep => end = j,
                 _ => break,
             }
         }
-        let letters = (items[i..=end].iter()).any(|item| dir_of(item) == Dir::Ltr && !number(item));
+        let letters = (items[i..=end].iter()).any(|&(_, d, number)| d == Dir::Ltr && !number);
         if keep == Dir::Ltr && !letters {
             let mut a = i;
             while a <= end {
                 let mut b = a;
                 loop {
-                    if b < end && dir_of(&items[b + 1]) == Dir::Ltr {
+                    if b < end && items[b + 1].1 == Dir::Ltr {
                         b += 1;
                     } else if b + 1 < end
-                        && separator(&items[b + 1])
-                        && dir_of(&items[b + 2]) == Dir::Ltr
+                        && separator(&items[b + 1].0)
+                        && items[b + 2].1 == Dir::Ltr
                     {
                         b += 2;
                     } else {
@@ -249,7 +316,7 @@ fn reading_order(glyphs: &[Glyph], line: &Drawn) -> Vec<(usize, bool)> {
                 }
                 items[a..=b].reverse();
                 a = b + 1;
-                while a <= end && dir_of(&items[a]) != Dir::Ltr {
+                while a <= end && items[a].1 != Dir::Ltr {
                     a += 1;
                 }
             }
@@ -260,7 +327,7 @@ fn reading_order(glyphs: &[Glyph], line: &Drawn) -> Vec<(usize, bool)> {
     }
     let mut out = Vec::with_capacity(line.glyphs.len());
     let mut spaced = false;
-    for item in items {
+    for (item, ..) in items {
         match item {
             Item::Space => spaced = !out.is_empty(),
             Item::Glyph(g) => {
@@ -270,6 +337,43 @@ fn reading_order(glyphs: &[Glyph], line: &Drawn) -> Vec<(usize, bool)> {
         }
     }
     out
+}
+
+/// A sign that is part of a European number next to it: the common signs of Unicode's bidi
+/// class ET (`%`, `$`, `°`, ...).
+fn number_sign(c: char) -> bool {
+    matches!(
+        c,
+        '#' | '$'
+            | '%'
+            | '\u{a2}'..='\u{a5}'
+            | '\u{b0}'
+            | '\u{b1}'
+            | '\u{2030}'..='\u{2034}'
+            | '\u{20a0}'..='\u{20cf}'
+            | '\u{2213}'
+            | '\u{fe5f}'
+            | '\u{fe69}'
+            | '\u{fe6a}'
+            | '\u{ff03}'..='\u{ff05}'
+            | '\u{ffe0}'
+            | '\u{ffe1}'
+            | '\u{ffe5}'
+            | '\u{ffe6}'
+    )
+}
+
+/// Whether `s` holds an Arabic letter: a number after one is an Arabic number.
+fn arabic(s: &str) -> bool {
+    s.chars().any(|c| {
+        matches!(c, '\u{600}'..='\u{7bf}' | '\u{860}'..='\u{8ff}' | '\u{fb50}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}')
+            && !c.is_numeric()
+    })
+}
+
+/// An Arabic-Indic digit, which always reads as an Arabic number.
+fn arabic_digit(c: char) -> bool {
+    matches!(c, '\u{660}'..='\u{669}')
 }
 
 /// How far `v` lies outside `lo..=hi`.
@@ -1018,6 +1122,93 @@ mod tests {
         let t = PageText::new(glyphs);
         assert_eq!(t.text(0..t.len()), "\u{5e9}\u{5dc}\u{5d5}\u{5dd} 123");
         assert_eq!(t.line_texts().count(), 1, "one line");
+    }
+
+    #[test]
+    fn a_number_wider_than_the_reading_step_stays_on_its_right_to_left_line() {
+        let g = |c: char, x: f32| Glyph {
+            text: c.to_string(),
+            rect: [x, 0.0, x + 6.0, 10.0],
+            vertical: false,
+        };
+        let leftwards = |s: &str, from: f32| {
+            (s.chars().enumerate())
+                .map(|(k, c)| g(c, from - 6.0 * k as f32))
+                .collect::<Vec<_>>()
+        };
+        let (peace, world, phone) = (
+            "\u{5e9}\u{5dc}\u{5d5}\u{5dd}",
+            "\u{5e2}\u{5d5}\u{5dc}\u{5dd}",
+            "0501234567",
+        );
+        // A word, the 60 pt number left of it drawn left to right, a word left of that.
+        let mut glyphs = leftwards(peace, 194.0);
+        glyphs.extend((phone.chars().enumerate()).map(|(k, c)| g(c, 110.0 + 6.0 * k as f32)));
+        glyphs.extend(leftwards(world, 98.0));
+        let t = PageText::new(glyphs);
+        assert_eq!(t.line_texts().count(), 1, "one line");
+        assert_eq!(t.text(0..t.len()), format!("{peace} {phone} {world}"));
+    }
+
+    #[test]
+    fn a_left_column_line_beside_a_right_to_left_line_stays_its_own_line() {
+        let g = |c: char, x: f32| Glyph {
+            text: c.to_string(),
+            rect: [x, 0.0, x + 6.0, 10.0],
+            vertical: false,
+        };
+        let peace = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
+        // The right column's line drawn leftwards from x 118, then the left column's line
+        // ending at x 82, an 18 pt gutter left of it.
+        let mut glyphs: Vec<Glyph> = (peace.chars().enumerate())
+            .map(|(k, c)| g(c, 118.0 - 6.0 * k as f32))
+            .collect();
+        glyphs.extend(("Hello".chars().enumerate()).map(|(k, c)| g(c, 52.0 + 6.0 * k as f32)));
+        let t = PageText::new(glyphs);
+        assert_eq!(t.line_texts().count(), 2, "{:?}", t.all());
+    }
+
+    #[test]
+    fn a_sign_next_to_a_number_in_a_right_to_left_line_reads_with_it() {
+        let read = |visual: &str| {
+            let t = PageText::new(drawn(visual, false));
+            t.text(0..t.len()).to_string()
+        };
+        let peace = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
+        for number in ["50%", "$5", "20\u{b0}", "\u{20ac}1,000", "#3"] {
+            assert_eq!(
+                read(&format!("{number} {}", reversed(peace))),
+                format!("{peace} {number}")
+            );
+        }
+        assert_eq!(
+            read(&format!("% 50 {}", reversed(peace))),
+            format!("{peace} 50 %"),
+            "a sign a space away is not part of the number"
+        );
+    }
+
+    #[test]
+    fn a_sign_next_to_an_arabic_number_reads_on_its_own() {
+        let read = |visual: &str| {
+            let t = PageText::new(drawn(visual, false));
+            t.text(0..t.len()).to_string()
+        };
+        let word = "\u{643}\u{644}\u{645}\u{629}";
+        assert_eq!(
+            read(&format!("%50 {}", reversed(word))),
+            format!("{word} 50%"),
+            "European digits after an Arabic letter"
+        );
+        assert_eq!(
+            read(&format!("\u{66a}\u{665}\u{660} {}", reversed(word))),
+            format!("{word} \u{665}\u{660}\u{66a}"),
+            "Arabic-Indic digits"
+        );
+        assert_eq!(
+            read(&format!("%\u{665}\u{660} {}", reversed(word))),
+            format!("{word} \u{665}\u{660}%"),
+        );
     }
 
     #[test]
