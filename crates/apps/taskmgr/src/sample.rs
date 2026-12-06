@@ -838,9 +838,11 @@ mod tests {
         let mut s = Sampler::new(r, None, HashMap::new());
         let (release, gate) = channel::<()>();
         let gate = std::sync::Mutex::new(gate);
+        let (returned, stuck_returned) = channel::<()>();
         s.watcher = Watcher::new(std::sync::Arc::new(move |key: Key, _| {
             if key.0 == 10 {
                 let _ = gate.lock().unwrap().recv();
+                let _ = returned.send(());
             }
             Some(Reading::default())
         }));
@@ -874,7 +876,12 @@ mod tests {
             "a sheet closed and opened again on a stuck process waits for its thread"
         );
         drop(release);
-        let read = (0..20).any(|_| s.sample().details.contains_key(&stuck));
+        let until = Instant::now() + Duration::from_secs(5);
+        (stuck_returned.recv_timeout(Duration::from_secs(5))).expect("the stuck read returns");
+        let mut read = false;
+        while !read && Instant::now() < until {
+            read = s.sample().details.contains_key(&stuck);
+        }
         assert!(read, "read again once the stuck read returns");
     }
 
