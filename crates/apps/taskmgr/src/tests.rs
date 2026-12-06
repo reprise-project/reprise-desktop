@@ -3713,7 +3713,8 @@ fn an_application_menu_offers_what_its_row_supports() {
             Some(Act::Minimize),
             Some(Act::Maximize),
             Some(Act::EndTask),
-            Some(Act::GoToProcess)
+            Some(Act::GoToProcess),
+            Some(Act::Details)
         ]
     );
     t.popup = None;
@@ -3723,7 +3724,14 @@ fn an_application_menu_offers_what_its_row_supports() {
     assert!(t.popup.is_some(), "the menu key opens it");
     assert_eq!(
         app_live_rows(&t),
-        [None, None, None, Some(Act::EndTask), Some(Act::GoToProcess)],
+        [
+            None,
+            None,
+            None,
+            Some(Act::EndTask),
+            Some(Act::GoToProcess),
+            Some(Act::Details)
+        ],
         "a program showing no window has nothing to switch to, minimize or maximize"
     );
 }
@@ -3821,7 +3829,7 @@ fn go_to_process_selects_the_window_client_on_processes() {
     t.event(MAIN, Event::Resized, &mut ctx);
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::MENU), &mut ctx);
-    for k in [keysym::UP, keysym::RETURN] {
+    for k in [keysym::UP, keysym::UP, keysym::RETURN] {
         t.event(MAIN, key(k), &mut ctx);
     }
     assert_eq!(t.page(), Page::Processes);

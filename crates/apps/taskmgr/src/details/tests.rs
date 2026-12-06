@@ -4,7 +4,7 @@ use super::*;
 use crate::sample::Watch;
 use crate::sockets::{Proto, Socket, State};
 use crate::tests::{Sent, click_row, ctx, fnv, loaded, open, pins, proc, sent, themed_ctx};
-use crate::{Page, worker};
+use crate::{Act, Page, TaskMgr, worker};
 use repriseapp::{App, Event, KeyInput, MAIN, Mods, PointerInput};
 use reprisekit::interface::Interface;
 use reprisekit::raster::Canvas;
@@ -566,7 +566,7 @@ fn a_sheet_whose_process_exited_keeps_its_name_when_a_reading_misses() {
 }
 
 #[test]
-fn alt_enter_on_a_program_opens_its_first_process() {
+fn alt_enter_on_a_program_opens_its_process() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
     open(&mut t, &mut ctx, Page::Applications);
@@ -963,4 +963,47 @@ fn every_control_on_every_tab_of_the_sheet_has_a_name() {
         found.extend(tree.unnamed().into_iter().map(|n| format!("{tab:?}: {n}")));
     }
     assert_eq!(found, Vec::<String>::new());
+}
+
+#[test]
+fn a_program_menu_opens_details_on_its_process_and_greys_without_one() {
+    use reprisekit::controls::menu::MenuItem;
+    let details_live = |t: &TaskMgr| {
+        let rows = t.app_menu().expect("a menu");
+        let (item, act) = rows.last().expect("rows").clone();
+        let label = match item {
+            MenuItem::Entry { label, .. } => label,
+            _ => String::new(),
+        };
+        (label, act)
+    };
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    open(&mut t, &mut ctx, Page::Applications);
+    click_row(&mut t, &mut ctx, 0);
+    let pid = {
+        let r = t.selected_app().expect("a program row");
+        t.process_of(r).expect("a listed process")
+    };
+    assert_eq!(details_live(&t), ("Details...".into(), Some(Act::Details)));
+    t.act(Act::Details);
+    assert_eq!(t.details.len(), 1);
+    assert_eq!(t.details[0].key.0, pid);
+
+    t.details.clear();
+    for i in 0..4 {
+        click_row(&mut t, &mut ctx, i);
+        if (t.selected_app())
+            .is_some_and(|r| r.unit.as_deref().is_some_and(|u| u.contains("mystery")))
+        {
+            break;
+        }
+    }
+    assert_eq!(
+        details_live(&t),
+        ("Details...".into(), None),
+        "its process is not listed"
+    );
+    t.act(Act::Details);
+    assert!(t.details.is_empty());
 }

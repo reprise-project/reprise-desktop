@@ -14,8 +14,8 @@ use crate::sample::{ProcRow, Watch};
 use crate::{Page, TaskMgr, worker};
 
 impl TaskMgr {
-    /// Details... on the selected process, the selected program's first, or the process
-    /// holding the selected socket.
+    /// Details... on the selected process, the selected program's process (the one Go To Process
+    /// selects), or the process holding the selected socket.
     pub(crate) fn open_details(&mut self) -> Reply {
         if self.page() == Page::Networking {
             return match self.conn_process().cloned() {
@@ -23,11 +23,11 @@ impl TaskMgr {
                 None => Reply::none(),
             };
         }
-        let first = || {
-            let at = self.selected_app()?.procs.first()?.at;
-            self.snap.procs.get(at)
+        let program = || {
+            let pid = self.process_of(self.selected_app()?)?;
+            self.proc_rows.iter().find(|p| p.pid == pid)
         };
-        match self.selected_proc().or_else(first).cloned() {
+        match self.selected_proc().or_else(program).cloned() {
             Some(row) => self.open_details_of(&row),
             None => Reply::none(),
         }
