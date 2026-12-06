@@ -135,7 +135,8 @@ pub fn connection(uri: &str) -> String {
 fn general(icon: Option<Canvas>) -> Form {
     let mut items = vec![
         Item::picture("icon", Rect::new(LABEL_X, 44, 32, 32), icon),
-        Item::edit(NAME, Rect::new(70, 50, CLIENT.0 - 70 - 26, 21), "", true),
+        Item::edit(NAME, Rect::new(70, 50, CLIENT.0 - 70 - 26, 21), "", true)
+            .named(tr!("props-name")),
         Item::new(
             "sep1",
             Rect::new(LABEL_X, 90, FULL_W, 2),
@@ -612,6 +613,37 @@ mod tests {
             pages
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    #[test]
+    fn every_control_on_every_page_has_a_name_read_filled_and_failed() {
+        use reprisekit::text::TextRenderer;
+        use reprisekit::theme::Theme;
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let px = theme.fonts.size_px;
+        let mut reading = PropsSheet::new(&laser(), None);
+        let mut filled = PropsSheet::new(&laser(), None);
+        filled.set_options(options(), &laser());
+        let mut failed = PropsSheet::new(&laser(), None);
+        failed.options_failed("The printer did not answer.");
+        let mut found = Vec::new();
+        for (state, p) in [
+            ("reading", &mut reading),
+            ("filled", &mut filled),
+            ("failed", &mut failed),
+        ] {
+            for page in &p.sheet.pages {
+                page.drawn_with(&theme.paint());
+            }
+            found.extend(
+                p.sheet
+                    .unnamed(&text, px)
+                    .into_iter()
+                    .map(|n| format!("{state} {n}")),
+            );
+        }
+        assert_eq!(found, Vec::<String>::new());
     }
 
     #[test]

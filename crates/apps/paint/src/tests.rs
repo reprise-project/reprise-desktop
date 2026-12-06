@@ -3085,3 +3085,48 @@ fn at_150_percent_a_corner_drag_of_one_picture_px_grows_the_picture_by_one() {
     fine(&mut p, &mut ctx, to, let_go_at);
     assert_eq!((p.doc.img.w, p.doc.img.h), (41, 31));
 }
+
+#[test]
+fn every_control_in_every_window_has_a_name() {
+    use crate::dialogs::{Fx, Kind};
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    let mut found = Vec::new();
+    let mut check = |p: &mut Paint, what: &str, win: WinId, ctx: &Ctx| {
+        let mut tree = Tree::window("Paint", ctx.size);
+        Extended::access(p, win, &mut tree, ctx);
+        assert!(tree.pushed() > 1, "{what} pushes its controls");
+        found.extend(tree.unnamed().into_iter().map(|n| format!("{what}: {n}")));
+    };
+    check(&mut p, "main", MAIN, &ctx);
+    pick(&mut p, &mut ctx, Tool::Text);
+    check(&mut p, "main with the text tool", MAIN, &ctx);
+    check(&mut p, "fonts", FONTS, &ctx);
+    let kinds = [
+        Kind::Attributes,
+        Kind::Stretch,
+        Kind::Flip,
+        Kind::Effect(Fx::Brightness),
+        Kind::Effect(Fx::Blur),
+        Kind::Effect(Fx::Sharpen),
+        Kind::Effect(Fx::Hue),
+    ];
+    for kind in kinds {
+        p.open_dialog(kind);
+        check(&mut p, &format!("{kind:?}"), DIALOG, &ctx);
+    }
+    p.open_colors(false, None);
+    check(&mut p, "colors", COLORS, &ctx);
+    check(&mut p, "about", ABOUT, &ctx);
+    p.open_dialog_files();
+    check(&mut p, "open", OPEN, &ctx);
+    p.saveas_dialog();
+    check(&mut p, "save as", SAVEAS, &ctx);
+    p.open_print(&ctx);
+    let printing = p.printing.children();
+    assert!(!printing.is_empty(), "the Print dialog is open");
+    for c in printing {
+        check(&mut p, "printing", c.id, &ctx);
+    }
+    assert_eq!(found, Vec::<String>::new());
+}

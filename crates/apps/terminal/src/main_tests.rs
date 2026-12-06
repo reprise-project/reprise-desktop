@@ -2490,3 +2490,18 @@ fn a_linked_line_pins_plain_and_hovered_in_every_interface() {
     let file = reprisekit::crate_dir!().join("tests/pins/linked_line.txt");
     reprisekit::pins::check_file(&file, &got);
 }
+
+#[test]
+fn every_control_in_the_window_and_the_find_box_has_a_name() {
+    let ctx = test_ctx();
+    let mut t = terminal(&["cat"]);
+    let mut found = Vec::new();
+    let mut tree = Tree::window("Terminal", ctx.size);
+    t.access(MAIN, &mut tree, &ctx);
+    found.extend(tree.unnamed().into_iter().map(|n| format!("main: {n}")));
+    t.open_find();
+    let mut tree = Tree::window("Find", ctx.size);
+    t.access(FIND, &mut tree, &ctx);
+    found.extend(tree.unnamed().into_iter().map(|n| format!("find: {n}")));
+    assert_eq!(found, Vec::<String>::new());
+}

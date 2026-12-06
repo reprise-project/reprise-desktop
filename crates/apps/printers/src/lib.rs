@@ -1655,6 +1655,31 @@ mod tests {
     }
 
     #[test]
+    fn every_control_in_the_folder_and_a_queue_has_a_name_under_every_interface() {
+        use reprisekit::interface::Interface;
+        let mut app = two_printers();
+        let mut ctx = test_ctx(folder::CLIENT);
+        app.folder_outcome(folder::Outcome::Open("Laser".into()), &mut ctx);
+        let mut found = Vec::new();
+        let children: Vec<_> = app.children().into_iter().map(|c| c.id).collect();
+        assert!(!children.is_empty(), "Laser's queue is open");
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            ctx.theme = reprisekit::interfaces::theme_for(i);
+            for &win in std::iter::once(&MAIN).chain(&children) {
+                let mut tree = Tree::window("Printers", ctx.size);
+                Extended::access(&mut app, win, &mut tree, &ctx);
+                assert!(tree.pushed() > 1, "{i:?} {win:?} pushes its controls");
+                found.extend(
+                    tree.unnamed()
+                        .into_iter()
+                        .map(|n| format!("{i:?} {win:?}: {n}")),
+                );
+            }
+        }
+        assert_eq!(found, Vec::<String>::new());
+    }
+
+    #[test]
     fn two_printers_show_two_queues_and_two_property_sheets() {
         let mut app = two_printers();
         let mut ctx = test_ctx(folder::CLIENT);

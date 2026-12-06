@@ -1410,6 +1410,22 @@ mod tests {
     }
 
     #[test]
+    fn every_control_in_the_folder_and_on_every_properties_page_has_a_name() {
+        let ctx = test_ctx();
+        let mut a = app();
+        a.snapshot_in(snap(true), 0);
+        let mut found = Vec::new();
+        let mut tree = Tree::window("Bluetooth", ctx.size);
+        a.access(repriseapp::MAIN, &mut tree, &ctx);
+        found.extend(tree.unnamed().into_iter().map(|n| format!("folder: {n}")));
+        a.open_props("/a/cans");
+        let px = ctx.forms().fonts.size_px;
+        let p = a.props.as_mut().expect("the sheet");
+        found.extend(p.sheet.unnamed(&ctx.text, px));
+        assert_eq!(found, Vec::<String>::new());
+    }
+
+    #[test]
     fn adapter_loss_closes_props_and_the_pairing_box_and_fails_the_wizard() {
         let mut a = app();
         a.snapshot_in(snap(true), 0);

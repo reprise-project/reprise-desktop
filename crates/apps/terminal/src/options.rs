@@ -461,6 +461,24 @@ mod tests {
         );
     }
 
+    #[test]
+    fn every_control_in_the_profile_editor_has_a_name() {
+        let mut o = Options::new(&Settings::default());
+        pressed(&mut o, "add");
+        let theme = reprisekit::theme::Theme::default();
+        let text = reprisekit::text::TextRenderer::load(&theme.fonts);
+        let form = &o.editing.as_ref().expect("the editor").form;
+        form.drawn_with(&theme.paint());
+        let mut tree = reprisekit::access::Tree::window("Profile", (400, 300));
+        form.access(
+            &mut tree,
+            reprisekit::access::ROOT,
+            &text,
+            theme.fonts.size_px,
+        );
+        assert_eq!(tree.unnamed(), Vec::<String>::new());
+    }
+
     fn pick(o: &mut Options, i: usize) {
         if let Some(Control::ListBox { list, .. }) = o.sheet.pages[PROFILES]
             .item_mut("profiles")
