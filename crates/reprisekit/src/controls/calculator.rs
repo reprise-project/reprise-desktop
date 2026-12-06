@@ -318,8 +318,10 @@ impl Calc {
             },
             Mode::Scientific => shown(&self.expr),
         };
+        let implied = self.mode == Mode::Scientific && self.number_after_group();
         match &self.applied {
             Some(f) if so_far.is_empty() => f.clone(),
+            Some(f) if implied => format!("{so_far} {} {f}", op_symbol('*')),
             Some(f) => format!("{so_far} {f}"),
             None => so_far,
         }
@@ -658,7 +660,7 @@ impl Calc {
         let (a, op, b) = match (self.acc, self.pending, self.repeat) {
             (Some(a), Some(op), _) => (a, op, if self.entered { v } else { a }),
             (_, None, Some((op, b))) => (v, op, b),
-            _ => return,
+            _ => return self.answer_applied(),
         };
         // A function's text stands for the entry: the right operand, or the left of a repeat.
         let entry = self.applied.take().filter(|_| self.entered);
@@ -675,6 +677,19 @@ impl Calc {
             }
             Err(e) => self.fail(e),
         }
+    }
+
+    /// `=` with nothing to work: a function just applied stands as its own line, `5! = 120`.
+    fn answer_applied(&mut self) {
+        if let Some(f) = self.applied.take().filter(|_| self.entered) {
+            let v = self.value();
+            self.answer(f, v);
+        }
+    }
+
+    /// Whether a number was typed after a closed group, which it multiplies.
+    fn number_after_group(&self) -> bool {
+        self.entered && matches!(self.expr.last(), Some(Term::Close))
     }
 
     /// Ends the expression with the shown value; a closed group is the operand unless a number
@@ -765,7 +780,7 @@ impl Calc {
 
     fn scientific_equals(&mut self) {
         if self.expr.is_empty() {
-            return;
+            return self.answer_applied();
         }
         self.push_operand();
         for _ in 0..self.depth() {
