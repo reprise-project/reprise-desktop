@@ -75,8 +75,8 @@ pub(super) const GLASS: Palette = Palette {
 
 const ONYX_LINE: Color = Color::rgb(0x9D, 0xB4, 0xC2);
 
-/// Onyx: a pale blue-grey band, a hot tab in the item boxes' pale cyan, glyphs a slate grey
-/// lighter than the labels.
+/// Onyx: a pale blue-grey band, a hot tab in the item boxes' pale cyan (in dark mode a slate
+/// blue between the closed and open tabs' lightness), glyphs a slate grey lighter than the labels.
 pub(super) const ONYX: Palette = Palette {
     band: [Color::rgb(0xE9, 0xF0, 0xF4), Color::rgb(0xD5, 0xE2, 0xEA)],
     lip_line: ONYX_LINE,
@@ -90,8 +90,8 @@ pub(super) const ONYX: Palette = Palette {
     hot: Inks {
         outline: Color::rgb(0x8C, 0xC6, 0xE3),
         inner: Color::rgb(0xFA, 0xFD, 0xFE),
-        top: Color::rgb(0xEE, 0xF8, 0xFC),
-        foot: Color::rgb(0xD2, 0xEB, 0xF8),
+        top: Color::rgb(0xE4, 0xF4, 0xFC),
+        foot: Color::rgb(0xC4, 0xE5, 0xF7),
     },
     open: Inks {
         outline: ONYX_LINE,
@@ -101,9 +101,9 @@ pub(super) const ONYX: Palette = Palette {
     },
     dark_hot: Inks {
         outline: Color::rgb(0x4F, 0x8F, 0xB8),
-        inner: Color::rgb(0x4A, 0x6A, 0x80),
-        top: Color::rgb(0x3E, 0x5A, 0x6E),
-        foot: Color::rgb(0x2F, 0x4B, 0x60),
+        inner: Color::rgb(0x3A, 0x52, 0x62),
+        top: Color::rgb(0x21, 0x34, 0x41),
+        foot: Color::rgb(0x1E, 0x30, 0x3C),
     },
 };
 
@@ -271,38 +271,73 @@ mod tests {
         (299 * ch(16) + 587 * ch(8) + 114 * ch(0)) / 1000
     }
 
-    /// How much lighter a hot tab's body is than a closed one's in dark mode, and how far a
-    /// channel of its outline moves in light mode, where the tab turns blue at about the same
-    /// lightness.
-    const DARK_HOT_LIFT: i32 = 24;
+    /// A style's hover strength at the tab's body: how much lighter than a closed tab a hot one
+    /// is in dark mode, whether it stays darker than the open tab there, and how far a channel of
+    /// its body moves in light mode. Onyx's dark closed and open tabs sit 12 luma apart.
+    struct Hover {
+        dark_lift: i32,
+        under_open: bool,
+        light_body: i32,
+    }
+
+    fn hover(look: Style) -> Hover {
+        match look {
+            Style::Onyx => Hover {
+                dark_lift: 5,
+                under_open: true,
+                light_body: 14,
+            },
+            _ => Hover {
+                dark_lift: 24,
+                under_open: false,
+                light_body: 0,
+            },
+        }
+    }
+
+    /// How far a channel of a hot tab's outline moves in light mode, where the tab turns blue at
+    /// about the same lightness.
     const LIGHT_HOT_SHIFT: i32 = 24;
+
+    fn shift(a: u32, b: u32) -> i32 {
+        [16, 8, 0]
+            .map(|sh| (((a >> sh) & 0xFF) as i32 - ((b >> sh) & 0xFF) as i32).abs())
+            .into_iter()
+            .max()
+            .unwrap_or(0)
+    }
 
     #[test]
     fn a_hot_tab_reads_clearly_against_a_closed_one_in_either_mode() {
         for (look, _) in STYLES {
+            let want = hover(look);
             for d in [1, 2] {
                 let at = |mode, state, x| frame(look, mode, Part::DocTab, state, d).get(x, 10 * d);
                 let body = |mode, state| at(mode, state, 5 * d);
-                let (n, h) = (
-                    body(Mode::Dark, State::Normal),
-                    body(Mode::Dark, State::Hot),
+                let [n, h, o] = doctab::STATES.map(|s| body(Mode::Dark, s));
+                assert!(
+                    luma(h) - luma(n) >= want.dark_lift,
+                    "{look:?} dark at {d}: hot {h:08X} over closed {n:08X}"
                 );
                 assert!(
-                    luma(h) - luma(n) >= DARK_HOT_LIFT,
-                    "{look:?} dark at {d}: hot {h:08X} over closed {n:08X}"
+                    !want.under_open || luma(h) < luma(o),
+                    "{look:?} dark at {d}: hot {h:08X} under open {o:08X}"
                 );
                 let (n, h) = (
                     at(Mode::Light, State::Normal, 0),
                     at(Mode::Light, State::Hot, 0),
                 );
-                let shift = [16, 8, 0]
-                    .map(|sh| (((h >> sh) & 0xFF) as i32 - ((n >> sh) & 0xFF) as i32).abs())
-                    .into_iter()
-                    .max()
-                    .unwrap_or(0);
                 assert!(
-                    shift >= LIGHT_HOT_SHIFT,
-                    "{look:?} light at {d}: hot {h:08X} against closed {n:08X}"
+                    shift(h, n) >= LIGHT_HOT_SHIFT,
+                    "{look:?} light at {d}: hot outline {h:08X} against closed {n:08X}"
+                );
+                let (n, h) = (
+                    body(Mode::Light, State::Normal),
+                    body(Mode::Light, State::Hot),
+                );
+                assert!(
+                    shift(h, n) >= want.light_body,
+                    "{look:?} light at {d}: hot body {h:08X} against closed {n:08X}"
                 );
             }
         }
