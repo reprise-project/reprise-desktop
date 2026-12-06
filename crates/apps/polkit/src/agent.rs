@@ -308,9 +308,17 @@ impl Agent {
                 "the program belongs to session {other}, not to this screen's session"
             )));
         }
+        let (action, policy_message) = (action_id.to_string(), message.to_string());
+        let caller: Option<u32> = details
+            .get("polkit.caller-pid")
+            .and_then(|p| p.parse().ok());
         // NSS can block on the network (LDAP, SSSD); off the executor, so
         // the connection keeps serving CancelAuthentication meanwhile.
-        let (users, me) = blocking::unblock(move || (users_of(&identities), current_user())).await;
+        let (users, me, shown) = blocking::unblock(move || {
+            let shown = crate::taskmgr::message(&action, &policy_message, caller, pid);
+            (users_of(&identities), current_user(), shown)
+        })
+        .await;
         log::info!("authentication for {action_id} as one of {users:?}");
         if users.is_empty() {
             return Err(Error::Failed("no unix-user identity to offer".into()));
@@ -320,7 +328,7 @@ impl Agent {
         let (done, wait) = async_channel::bounded(1);
         let request = Request {
             cookie: cookie.to_string(),
-            message: message.to_string(),
+            message: shown.unwrap_or_else(|| message.to_string()),
             purpose,
             users,
             selected,
