@@ -35,6 +35,7 @@ menu-rotate-cw = Rotate &Clockwise
 menu-rotate-ccw = Rotate C&ounterclockwise
 menu-flip-horizontal = Flip &Horizontal
 menu-flip-vertical = Flip &Vertical
+menu-resize = Re&size...
 
 ## The command bar
 command-file = File
@@ -64,6 +65,16 @@ replace-shown =
        *[other] { $name } is the picture shown. Saving over it keeps 8 bits a channel and drops its color profile and details such as Exif.
     }
     Do you want to replace it?
+
+## Image > Resize, before its Save As
+title-resize = Resize
+# Resize's error when the save needs more memory than it may use: "filter" when Nearest
+# Neighbor would fit, else "size".
+resize-too-large =
+    { $fix ->
+        [filter] The picture is too large to resize with this filter.
+       *[size] The picture is too large to resize to this size.
+    }
 
 ## The picture area and the status bar
 no-picture = No picture is open.

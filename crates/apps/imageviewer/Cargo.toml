@@ -17,9 +17,9 @@ reprisekit = { path = "../../reprisekit" }
 reprisefs = { path = "../../reprisefs" }
 repriseconf = { path = "../../repriseconf" }
 reprisebus = { path = "../../reprisebus" }
+image.workspace = true
 log.workspace = true
 
 [dev-dependencies]
-image.workspace = true
 png.workspace = true
 tempfile.workspace = true

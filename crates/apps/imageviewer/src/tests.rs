@@ -2194,3 +2194,178 @@ fn a_window_reopens_on_the_picture_it_shows() {
     v.go(Step::Next);
     assert_eq!(v.reopen(MAIN), at("b.bmp"), "Next moves it along");
 }
+
+mod resizing {
+    use super::*;
+    use crate::menu::{row, title};
+    use crate::resize::RESIZE;
+    use repriseapp::resizeform;
+
+    fn alt(v: &mut Viewer, ch: char, ctx: &mut Ctx) {
+        let ev = Event::Key(KeyInput {
+            sym: ch as u32,
+            utf8: Some(ch.to_string()),
+            mods: Mods {
+                alt: true,
+                ..Mods::default()
+            },
+            edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
+        });
+        v.event(RESIZE, ev, ctx);
+    }
+
+    /// Types `s` over the whole of the dialog's focused field.
+    fn retype(v: &mut Viewer, s: &str, ctx: &mut Ctx) {
+        for k in [
+            reprisekit::textedit::EditKey::SelectAll,
+            reprisekit::textedit::EditKey::Insert(s.into()),
+        ] {
+            let ev = Event::Key(KeyInput {
+                sym: 0,
+                utf8: None,
+                mods: Mods::default(),
+                edit: Some(k),
+            });
+            v.event(RESIZE, ev, ctx);
+        }
+    }
+
+    fn field(v: &Viewer, id: &str) -> String {
+        v.resize
+            .as_ref()
+            .expect("Resize is up")
+            .form
+            .edit_text(id)
+            .into()
+    }
+
+    /// The picture's size and its pixel bytes' count, as Save As's encoder got them.
+    fn sizing_encoder(
+        px: reprisefs::stillfile::Pixels<'_>,
+        w: u32,
+        h: u32,
+        _: &reprisefs::stillfile::Still,
+    ) -> Result<Vec<u8>, String> {
+        let (reprisefs::stillfile::Pixels::Rgb(bytes) | reprisefs::stillfile::Pixels::Rgba(bytes)) =
+            px;
+        Ok(format!("{w}x{h} {}", bytes.len()).into_bytes())
+    }
+
+    #[test]
+    fn resize_takes_the_turned_size_and_saves_the_picture_at_the_size_asked() {
+        let dir = folder(&[("a.bmp", 6, 2)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        v.encoder = sizing_encoder;
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.command(title::IMAGE, row::RESIZE, &ctx);
+        alt(&mut v, 'i', &mut ctx);
+        assert_eq!(
+            (field(&v, resizeform::H), field(&v, resizeform::V)),
+            ("2".into(), "6".into()),
+            "Pixels shows the picture as it is turned"
+        );
+        alt(&mut v, 'h', &mut ctx);
+        retype(&mut v, "4", &mut ctx);
+        assert_eq!(field(&v, resizeform::V), "12", "Vertical keeps the ratio");
+        v.event(RESIZE, key(keysym::RETURN, Mods::default()), &mut ctx);
+        assert!(v.resize.is_none(), "OK closes Resize");
+        assert!(v.saveas.is_some(), "and opens Save As");
+        let to = dir.path().join("small.bmp");
+        v.saveas_picked(to.clone());
+        land(&mut v, &mut ctx);
+        assert_eq!(
+            std::fs::read(&to).unwrap(),
+            b"4x12 144",
+            "4 x 12 RGB pixels"
+        );
+        assert_eq!(name(&v), "small.bmp", "the resized copy shows");
+    }
+
+    #[test]
+    fn a_size_out_of_range_says_so_over_resize_and_keeps_it_up() {
+        let dir = folder(&[("a.bmp", 6, 2)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        v.command(title::IMAGE, row::RESIZE, &ctx);
+        alt(&mut v, 'h', &mut ctx);
+        retype(&mut v, "501", &mut ctx);
+        v.event(RESIZE, key(keysym::RETURN, Mods::default()), &mut ctx);
+        assert!(v.resize.is_some(), "Resize stays up");
+        assert!(v.saveas.is_none());
+        assert_eq!(
+            v.error.shown().map(|b| b.fields.text.as_str()),
+            Some("Please enter a whole number from 1 to 500.")
+        );
+        let win = v.error.win().expect("the error box");
+        assert_eq!(v.parent(win), Some(RESIZE), "over Resize");
+    }
+
+    #[test]
+    fn closing_resize_withdraws_its_error_box() {
+        let dir = folder(&[("a.bmp", 6, 2)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        v.command(title::IMAGE, row::RESIZE, &ctx);
+        alt(&mut v, 'h', &mut ctx);
+        retype(&mut v, "0", &mut ctx);
+        v.event(RESIZE, key(keysym::RETURN, Mods::default()), &mut ctx);
+        assert!(v.error.is_shown());
+        v.event(RESIZE, Event::CloseRequest, &mut ctx);
+        assert!(v.resize.is_none());
+        assert!(!v.error.is_shown(), "the box over Resize goes with it");
+    }
+
+    #[test]
+    fn resize_keeps_the_picture_it_opened_on_while_the_next_one_loads() {
+        let dir = folder(&[("a.bmp", 6, 2)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        v.encoder = sizing_encoder;
+        v.command(title::IMAGE, row::RESIZE, &ctx);
+        v.picture = None;
+        v.event(RESIZE, key(keysym::RETURN, Mods::default()), &mut ctx);
+        assert!(v.saveas.is_some(), "OK goes on to Save As");
+        let to = dir.path().join("same.bmp");
+        v.saveas_picked(to.clone());
+        land(&mut v, &mut ctx);
+        assert_eq!(std::fs::read(&to).unwrap(), b"6x2 36");
+    }
+
+    #[test]
+    fn resize_greys_without_a_picture() {
+        let dir = folder(&[]);
+        let mut v = opened(dir.path().join("notes.txt"));
+        v.sync_menus();
+        assert!(!matches!(
+            v.bar.menus[title::IMAGE][row::RESIZE],
+            MenuItem::Entry { enabled: true, .. }
+        ));
+    }
+
+    #[test]
+    fn the_resize_dialog_is_pinned_per_interface_and_scale() {
+        reprisekit::pins::fonts();
+        let dir = folder(&[("a.bmp", 6, 2)]);
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let mut ctx = test_ctx();
+            ctx.theme = reprisekit::interfaces::theme_for(i);
+            let mut v = opened(dir.path().join("a.bmp"));
+            v.prime(&mut ctx);
+            v.command(title::IMAGE, row::RESIZE, &ctx);
+            let size = (v.children().into_iter())
+                .find(|c| c.id == RESIZE)
+                .expect("its window")
+                .size;
+            ctx.size = size;
+            for s in [1, 2] {
+                let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
+                ctx.at_scale(s, |ctx| v.draw(RESIZE, &mut c, ctx));
+                got.push((format!("{i:?} x{s}"), fnv(&c)));
+            }
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/resize.txt");
+        reprisekit::pins::check_file(&file, &got);
+    }
+}

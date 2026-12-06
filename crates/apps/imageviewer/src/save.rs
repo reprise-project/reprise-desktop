@@ -1,10 +1,13 @@
-//! File > Save As, and Rotate and Flip written to a JPEG's orientation (docs/programs.md has
-//! what each type gets). Each write runs on a worker while the windows take no input, and acts
-//! on the picture as it was when it was asked for. A file that changed since it opened is read
-//! again: Save As writes it as it is now, and a turn writes nothing and shows it as it is now.
+//! File > Save As, Resize's Save As, and Rotate and Flip written to a JPEG's orientation
+//! (docs/programs.md has what each type gets). Each write runs on a worker while the windows
+//! take no input, and acts on the picture as it was when it was asked for. A file that changed
+//! since it opened is read again: Save As writes it as it is now, and a turn writes nothing and
+//! shows it as it is now.
 
 use super::*;
 use crate::orient::{self, Orient};
+use crate::resize::Resize;
+use image::RgbaImage;
 use repriseapp::Waker;
 use repriseapp::asks::Answer;
 use repriseapp::decode::{Budget, Decoders};
@@ -91,6 +94,22 @@ pub(crate) struct Shown {
     animated: bool,
     /// The view's turns.
     by: Orient,
+    /// The size and filter Save As writes it at, after Image > Resize.
+    resize: Option<Resize>,
+}
+
+impl Shown {
+    /// The frame's size as it faces on screen.
+    pub(crate) fn faced_size(&self) -> (u32, u32) {
+        faced_size(&self.frame, self.by)
+    }
+
+    pub(crate) fn resized(self, r: Resize) -> Shown {
+        Shown {
+            resize: Some(r),
+            ..self
+        }
+    }
 }
 
 /// Where the viewer goes from a picture turned on screen only, once asked whether to save it.
@@ -137,23 +156,35 @@ pub(crate) enum Saved {
     Changed,
 }
 
+fn faced_size(c: &Canvas, by: Orient) -> (u32, u32) {
+    by.size((c.width, c.height))
+}
+
 fn faced(c: &Canvas, by: Orient) -> Canvas {
     let (w, h) = by.size((c.width, c.height));
     Canvas::from_pixels(w, h, by.apply(&c.pixels, (c.width, c.height)))
 }
 
-/// `c` encoded `how`: as straight RGBA, or RGB when every pixel is opaque.
-fn encode_canvas(c: &Canvas, how: &Still, encode: Encoder) -> Result<Vec<u8>, String> {
-    let argb = c.to_argb_be();
-    let opaque = c.pixels.iter().all(|p| p >> 24 == 0xff);
-    let px: Vec<u8> = (argb.as_chunks::<4>().0.iter())
-        .flat_map(|&[a, r, g, b]| [r, g, b, a].into_iter().take(if opaque { 3 } else { 4 }))
+/// `c` as straight RGBA.
+fn rgba(c: &Canvas) -> RgbaImage {
+    let mut px = c.to_argb_be();
+    px.as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .for_each(|p| p.rotate_left(1));
+    RgbaImage::from_raw(c.width, c.height, px).expect("4 bytes a pixel")
+}
+
+/// `img` encoded `how`: as RGBA, or RGB when every pixel is opaque.
+fn encode_rgba(img: &RgbaImage, how: &Still, encode: Encoder) -> Result<Vec<u8>, String> {
+    let (w, h) = img.dimensions();
+    if img.pixels().any(|p| p[3] != 0xff) {
+        return encode(Pixels::Rgba(img.as_raw()), w, h, how);
+    }
+    let rgb: Vec<u8> = (img.as_raw().as_chunks::<4>().0.iter())
+        .flat_map(|&[r, g, b, _]| [r, g, b])
         .collect();
-    let px = match opaque {
-        true => Pixels::Rgb(&px),
-        false => Pixels::Rgba(&px),
-    };
-    encode(px, c.width, c.height, how)
+    encode(Pixels::Rgb(&rgb), w, h, how)
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, String> {
@@ -178,8 +209,8 @@ pub(crate) fn write_failed(to: &Path, e: &std::io::Error) -> String {
     reprisekit::ioerr::write_why(e, &folder.display().to_string(), read_only)
 }
 
-/// Writes `from`'s picture, turned as shown, to `to` encoded `how`. When the file changed after
-/// it opened, its picture as it is now is written.
+/// Writes `from`'s picture, turned as shown and resized as asked, to `to` encoded `how`. When the
+/// file changed after it opened, its picture as it is now is written.
 fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Saved, String> {
     let fresh = match read(&from.path) {
         Ok(bytes) if fingerprint(&bytes) != from.fingerprint => Some(
@@ -196,7 +227,15 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
         _ => None,
     };
     let picture = fresh.as_ref().unwrap_or(&from.frame);
-    let bytes = encode_canvas(&faced(picture, from.by), how, encode)?;
+    let resize = match from.resize {
+        Some(r) => Some(r.rescaled(from.faced_size(), faced_size(picture, from.by))?),
+        None => None,
+    };
+    let mut img = rgba(&faced(picture, from.by));
+    if let Some(r) = resize {
+        img = repriseapp::picture::resize(&img, r.size.0, r.size.1, r.filter);
+    }
+    let bytes = encode_rgba(&img, how, encode)?;
     write(to, &bytes)?;
     Ok(Saved::As)
 }
@@ -219,7 +258,7 @@ fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
 
 impl Viewer {
     /// The picture shown and the frame on screen, as a write would act on it.
-    fn shown(&self) -> Option<Shown> {
+    pub(crate) fn shown(&self) -> Option<Shown> {
         let p = self.picture.as_ref()?;
         Some(Shown {
             path: self.folder.current()?.to_path_buf(),
@@ -227,15 +266,20 @@ impl Viewer {
             fingerprint: p.fingerprint,
             animated: p.animated_file,
             by: Orient::turns(self.view.turns),
+            resize: None,
         })
     }
 
     /// File > Save As, in the shown picture's folder on its name: its own type when Save As
     /// writes it, else a PNG.
     pub(crate) fn saveas_dialog(&mut self) {
-        let Some(from) = self.shown() else {
-            return;
-        };
+        if let Some(from) = self.shown() {
+            self.saveas_of(from);
+        }
+    }
+
+    /// [`Viewer::saveas_dialog`] writing `from`.
+    pub(crate) fn saveas_of(&mut self, from: Shown) {
         let path = &from.path;
         let fields = Fields {
             title: tr!("title-save-as"),
@@ -462,6 +506,7 @@ impl Viewer {
     pub(crate) fn asking(&self) -> bool {
         self.open.is_some()
             || self.saveas.is_some()
+            || self.resize.is_some()
             || self.saving.is_some()
             || !self.questions.is_empty()
             || !self.delete.is_empty()

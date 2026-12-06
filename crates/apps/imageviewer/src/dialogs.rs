@@ -32,6 +32,13 @@ impl Viewer {
         self.error.show(&tr!("name"), text.into(), icon);
     }
 
+    /// [`Viewer::fail`] over the dialog `parent`.
+    pub(crate) fn fail_over(&mut self, parent: WinId, text: &str) {
+        let icon = self.warn_icon.clone();
+        self.error
+            .show_over(parent, &tr!("name"), text.into(), icon);
+    }
+
     /// Delete, or Shift+Delete (`erase`): the drive and the Recycle Bin settings say whether it
     /// asks first and whether the file can be recycled, read on the worker.
     pub(crate) fn ask_delete(&mut self, erase: bool) -> Reply {

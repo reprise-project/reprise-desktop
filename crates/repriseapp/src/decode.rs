@@ -111,10 +111,7 @@ impl Budget {
     /// A picture opened to be looked at or edited: [`VIEWER_MAX_BYTES`], or an eighth of the
     /// machine's memory when that is less, but never below [`Budget::THUMBNAIL`].
     pub fn viewer() -> Budget {
-        let total = std::fs::read_to_string("/proc/meminfo")
-            .ok()
-            .and_then(|m| reprisefs::sysinfo::mem_total_kb(&m));
-        Budget::viewer_for(total.map(|kb| kb * 1024))
+        Budget::viewer_for(mem_total())
     }
 
     /// The decoded picture and its full-size RGBA copy then take under a third of `mem_total`.
@@ -127,6 +124,12 @@ impl Budget {
             pixels,
         }
     }
+}
+
+/// The machine's memory in bytes, from `/proc/meminfo`.
+pub fn mem_total() -> Option<u64> {
+    let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
+    reprisefs::sysinfo::mem_total_kb(&meminfo).map(|kb| kb * 1024)
 }
 
 /// Bytes a file may hold before it is skipped rather than decoded; the

@@ -59,6 +59,7 @@ pub mod print;
 pub mod recent;
 mod reopen;
 mod reply;
+pub mod resizeform;
 mod runloop;
 pub mod saveas;
 mod sizing;

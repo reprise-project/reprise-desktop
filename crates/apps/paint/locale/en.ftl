@@ -113,24 +113,10 @@ attr-height = &Height:
 
 ## Resize and Skew
 title-stretch = Resize and Skew
-stretch-resize = Resize
 stretch-skew = Skew
-stretch-horizontal = &Horizontal:
-stretch-vertical = &Vertical:
 stretch-skew-horizontal = H&orizontal:
 stretch-skew-vertical = V&ertical:
-stretch-percent = %
-stretch-pixels = pixels
-stretch-by = By:
-stretch-by-percentage = &Percentage
-stretch-by-pixels = P&ixels
-stretch-keep-ratio = &Maintain aspect ratio
 stretch-degrees = Degrees
-stretch-filter = &Filter:
-filter-nearest = Nearest neighbor
-filter-bilinear = Bilinear
-filter-bicubic = Bicubic
-filter-lanczos = Lanczos
 
 ## The effects that ask for settings
 title-brightness = Brightness/Contrast
