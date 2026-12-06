@@ -42,7 +42,8 @@ pub(super) struct Palette {
 }
 
 /// Glass: pale blues shading down from the command bar, the bar's foot line under the tabs, a
-/// hot tab in the selection's blue.
+/// hot tab in the selection's blue (in dark mode a deep blue between the closed and open tabs'
+/// lightness).
 pub(super) const GLASS: Palette = Palette {
     band: [Color::rgb(0xF3, 0xF7, 0xFC), Color::rgb(0xDC, 0xE6, 0xF2)],
     lip_line: commandbar::FOOT_LINE,
@@ -55,9 +56,9 @@ pub(super) const GLASS: Palette = Palette {
     },
     hot: Inks {
         outline: Color::rgb(0x8D, 0xB2, 0xE3),
-        inner: Color::rgb(0xFC, 0xFD, 0xFE),
-        top: Color::rgb(0xF1, 0xF6, 0xFE),
-        foot: Color::rgb(0xDC, 0xEA, 0xFC),
+        inner: Color::rgb(0xFA, 0xFC, 0xFE),
+        top: Color::rgb(0xE6, 0xEF, 0xFD),
+        foot: Color::rgb(0xCA, 0xDD, 0xF8),
     },
     open: Inks {
         outline: commandbar::FOOT_LINE,
@@ -67,9 +68,9 @@ pub(super) const GLASS: Palette = Palette {
     },
     dark_hot: Inks {
         outline: Color::rgb(0x5A, 0x86, 0xC0),
-        inner: Color::rgb(0x52, 0x6C, 0x8C),
-        top: Color::rgb(0x46, 0x5E, 0x7C),
-        foot: Color::rgb(0x36, 0x4C, 0x68),
+        inner: Color::rgb(0x3A, 0x52, 0x70),
+        top: Color::rgb(0x22, 0x35, 0x4C),
+        foot: Color::rgb(0x1E, 0x30, 0x46),
     },
 };
 
@@ -271,29 +272,11 @@ mod tests {
         (299 * ch(16) + 587 * ch(8) + 114 * ch(0)) / 1000
     }
 
-    /// A style's hover strength at the tab's body: how much lighter than a closed tab a hot one
-    /// is in dark mode, whether it stays darker than the open tab there, and how far a channel of
-    /// its body moves in light mode. Onyx's dark closed and open tabs sit 12 luma apart.
-    struct Hover {
-        dark_lift: i32,
-        under_open: bool,
-        light_body: i32,
-    }
-
-    fn hover(look: Style) -> Hover {
-        match look {
-            Style::Onyx => Hover {
-                dark_lift: 5,
-                under_open: true,
-                light_body: 14,
-            },
-            _ => Hover {
-                dark_lift: 24,
-                under_open: false,
-                light_body: 0,
-            },
-        }
-    }
+    /// A hot tab's body in dark mode: at least this much lighter than a closed tab, and darker
+    /// than the open one, which sits 12 luma over the closed tab in both styles.
+    const DARK_HOT_LIFT: i32 = 5;
+    /// How far a channel of a hot tab's body moves from a closed one's in light mode.
+    const LIGHT_HOT_BODY: i32 = 14;
 
     /// How far a channel of a hot tab's outline moves in light mode, where the tab turns blue at
     /// about the same lightness.
@@ -310,17 +293,16 @@ mod tests {
     #[test]
     fn a_hot_tab_reads_clearly_against_a_closed_one_in_either_mode() {
         for (look, _) in STYLES {
-            let want = hover(look);
             for d in [1, 2] {
                 let at = |mode, state, x| frame(look, mode, Part::DocTab, state, d).get(x, 10 * d);
                 let body = |mode, state| at(mode, state, 5 * d);
                 let [n, h, o] = doctab::STATES.map(|s| body(Mode::Dark, s));
                 assert!(
-                    luma(h) - luma(n) >= want.dark_lift,
+                    luma(h) - luma(n) >= DARK_HOT_LIFT,
                     "{look:?} dark at {d}: hot {h:08X} over closed {n:08X}"
                 );
                 assert!(
-                    !want.under_open || luma(h) < luma(o),
+                    luma(h) < luma(o),
                     "{look:?} dark at {d}: hot {h:08X} under open {o:08X}"
                 );
                 let (n, h) = (
@@ -336,7 +318,7 @@ mod tests {
                     body(Mode::Light, State::Hot),
                 );
                 assert!(
-                    shift(h, n) >= want.light_body,
+                    shift(h, n) >= LIGHT_HOT_BODY,
                     "{look:?} light at {d}: hot body {h:08X} against closed {n:08X}"
                 );
             }

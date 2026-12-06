@@ -1,16 +1,16 @@
 Light strip 1 4c08f41e4d517d7e
 Light tab Normal 1 d2f7934660f34f13
-Light tab Hot 1 886c23e05c6b96fe
+Light tab Hot 1 6c6311cad10fcda3
 Light tab Checked 1 cc30bb498c210a12
 Light strip 2 02f9ca526fa82eb2
 Light tab Normal 2 57c42dc6c46a1272
-Light tab Hot 2 a317b0ec80457d76
+Light tab Hot 2 770a5e954126ac2a
 Light tab Checked 2 c401e6db54d6b3aa
 Dark strip 1 3fd513c735dea514
 Dark tab Normal 1 c32cddea90292343
-Dark tab Hot 1 b0d0b11e19a1521f
+Dark tab Hot 1 60e0bc207ae090b3
 Dark tab Checked 1 8eddcc61f372769d
 Dark strip 2 465306991da9d2b6
 Dark tab Normal 2 4e1a1dd4c4dd8c76
-Dark tab Hot 2 d796538603f02132
+Dark tab Hot 2 b6c19380fb618752
 Dark tab Checked 2 83d93e5224513006
