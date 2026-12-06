@@ -1,5 +1,8 @@
 //! Path completion for a single-line edit: the matches' common prefix inline, its tail selected,
 //! and a drop list of the matches. The host routes the edit's keys here and lists each [`Want`].
+//! Under [`Scope::Shell`] a line with no path lists the program names the host set
+//! ([`PathComplete::set_names`]) it starts, without case, in the list only: Enter runs the line as
+//! typed.
 
 use crate::access::{self, Tree, accesskit};
 use crate::completion::Inline;
@@ -99,6 +102,10 @@ pub struct PathComplete {
     pub list_at: Option<(i32, i32)>,
     /// A host shows the list on a popup: the owner's draw leaves it out.
     pub hosted: bool,
+    /// Program names a [`Scope::Shell`] line with no path completes to.
+    names: Vec<String>,
+    /// The rows are [`PathComplete::names`]: taking one replaces the whole line.
+    naming: bool,
 }
 
 impl PathComplete {
@@ -119,7 +126,14 @@ impl PathComplete {
             shut: false,
             list_at: None,
             hosted: false,
+            names: Vec::new(),
+            naming: false,
         }
+    }
+
+    /// The program names a [`Scope::Shell`] line with no path lists, in the order they show.
+    pub fn set_names(&mut self, names: Vec<String>) {
+        self.names = names;
     }
 
     pub fn is_open(&self) -> bool {
@@ -147,6 +161,7 @@ impl PathComplete {
         self.first = 0;
         self.follow = true;
         self.list_at = None;
+        self.naming = false;
     }
 
     /// The host's folder changed: listings of relative folder parts are stale.
@@ -261,11 +276,15 @@ impl PathComplete {
             return;
         };
         self.inline.drop_tail(edit);
-        let Some((_, stem)) = split(&edit.text, self.scope) else {
-            return;
-        };
-        edit.text.truncate(stem);
-        edit.text.push_str(&self.written(&label));
+        if self.naming {
+            edit.text = label;
+        } else {
+            let Some((_, stem)) = split(&edit.text, self.scope) else {
+                return;
+            };
+            edit.text.truncate(stem);
+            edit.text.push_str(&self.written(&label));
+        }
         let end = edit.text.len();
         edit.set_selection(end, end);
         self.typed = false;
@@ -331,6 +350,9 @@ impl PathComplete {
         };
         let Some((dir_at, stem_at)) = split(&query, self.scope).filter(|_| at_end) else {
             self.inline.drop_tail(edit);
+            if at_end && self.scope == Scope::Shell {
+                self.fill_names(&query);
+            }
             return;
         };
         let (dir, stem) = match self.scope {
@@ -384,6 +406,24 @@ impl PathComplete {
             return;
         }
         self.rows = labels.into_iter().take(MAX_ROWS).collect();
+    }
+
+    /// Lists the names that start with `query`, both [`crate::completion::folded`], unless
+    /// `query` is all of them.
+    fn fill_names(&mut self, query: &str) {
+        let folded = crate::completion::folded;
+        let query = folded(query);
+        if query.is_empty() {
+            return;
+        }
+        let labels: Vec<&String> = (self.names.iter())
+            .filter(|n| folded(n).starts_with(&query))
+            .collect();
+        if labels.iter().all(|n| folded(n) == query) {
+            return;
+        }
+        self.rows = labels.into_iter().take(MAX_ROWS).cloned().collect();
+        self.naming = !self.rows.is_empty();
     }
 }
 

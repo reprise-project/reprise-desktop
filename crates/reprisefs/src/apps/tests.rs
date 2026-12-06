@@ -797,6 +797,49 @@ fn entries_of_one_name_list_once_reprise_s_own_first_then_by_the_lower_id() {
     );
 }
 
+#[test]
+fn run_finds_the_start_menus_pick_by_its_whole_name_without_case() {
+    let apps = [
+        typed_entry("org.gnome.Calculator.desktop", "Calculator", &[]),
+        typed_entry("reprise-calc.desktop", "Calculator", &[]),
+        typed_entry("z-paint.desktop", "Paint", &[]),
+        typed_entry("a-paint.desktop", "Paint", &[]),
+        typed_entry("a-taskmgr.desktop", "task manager", &[]),
+        typed_entry("reprise-taskmgr.desktop", "Task Manager", &[]),
+        AppEntry {
+            shown: false,
+            ..typed_entry("hidden.desktop", "Hidden", &[])
+        },
+    ];
+    assert_eq!(named(&apps, "calculator"), Some(1), "Reprise's own first");
+    assert_eq!(named(&apps, "PAINT"), Some(3), "then the lower id");
+    assert_eq!(
+        named(&apps, " task   MANAGER "),
+        Some(5),
+        "of names alike but for case, Reprise's own"
+    );
+    assert_eq!(named(&apps, "task"), None, "the whole name only");
+    assert_eq!(named(&apps, "hidden"), None, "a listed entry only");
+    assert_eq!(named(&apps, ""), None);
+}
+
+#[test]
+fn run_matches_a_translated_name_before_a_name_as_written() {
+    let apps = [
+        AppEntry {
+            plain_name: Some("Editor".into()),
+            ..typed_entry("other-editor.desktop", "Bearbeiter", &[])
+        },
+        AppEntry {
+            plain_name: Some("Notepad".into()),
+            ..typed_entry("reprise-notepad.desktop", "Editor", &[])
+        },
+    ];
+    assert_eq!(named(&apps, "editor"), Some(1));
+    assert_eq!(named(&apps, "notepad"), Some(1));
+    assert_eq!(named(&apps, "bearbeiter"), Some(0));
+}
+
 /// The stems of the Control Panel's rows of `apps`.
 fn control_panel_stems(apps: &[AppEntry]) -> Vec<&str> {
     (control_panel(apps).into_iter())

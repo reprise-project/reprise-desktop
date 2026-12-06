@@ -230,6 +230,40 @@ fn down_and_enter_take_a_row_and_a_folder_lists_its_contents_next() {
 }
 
 #[test]
+fn a_shell_line_with_no_path_lists_program_names_without_case_and_completes_none_inline() {
+    let mut pc = PathComplete::new(Scope::Shell);
+    pc.set_names(
+        ["Paint", "Task Manager", "Terminal"]
+            .map(String::from)
+            .to_vec(),
+    );
+    let mut edit = TextEdit::new("", false);
+    typed(&mut pc, &mut edit, "t");
+    assert_eq!(pc.rows(), ["Task Manager", "Terminal"]);
+    assert_eq!(shown(&edit), ("t", ""), "names complete in the list only");
+    assert_eq!(pc.take_want(), None, "no folder is listed");
+    typed(&mut pc, &mut edit, "ask  m");
+    assert_eq!(
+        pc.rows(),
+        ["Task Manager"],
+        "spaces fold as Run's lookup folds them"
+    );
+    assert!(pc.nav(&mut edit, Key::Down));
+    assert!(pc.nav(&mut edit, Key::Enter));
+    assert_eq!(edit.text, "Task Manager", "the row replaces the whole line");
+    assert!(!pc.is_open(), "a whole name lists nothing");
+    let mut edit = TextEdit::new("", false);
+    typed(&mut pc, &mut edit, "paint");
+    assert!(!pc.is_open(), "a whole name lists nothing");
+    typed(&mut pc, &mut edit, " ~/D");
+    assert_eq!(
+        pc.take_want().map(|w| w.dir),
+        Some("~/".into()),
+        "a path still completes"
+    );
+}
+
+#[test]
 fn enter_with_nothing_highlighted_closes_and_goes_on_to_the_owner() {
     let mut pc = PathComplete::new(Scope::Rooted);
     let mut edit = TextEdit::new("", false);

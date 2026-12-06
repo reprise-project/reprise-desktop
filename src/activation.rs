@@ -318,10 +318,10 @@ impl State {
     /// The line typed in Run box `from`: one that names a folder opens it in Explorer, a document
     /// opens as its icon does ([`State::open_document`]), anything else runs as
     /// [`State::spawn_command_activated`]. Each closes the box. A line whose program is not there
-    /// keeps the box open under a notice, and a name typed from habit runs the Reprise program
-    /// instead ([`program_line`]). The paths are
-    /// checked off the loop on a [`State::spawn_job`], so a mount that does not answer stalls
-    /// neither the loop nor the launch.
+    /// keeps the box open under a notice, a name typed from habit runs the Reprise program
+    /// instead, and a line that is a Start menu name starts that entry ([`program_line`]). The
+    /// paths are checked off the loop on a [`State::spawn_job`], so a mount that does not answer
+    /// stalls neither the loop nor the launch.
     /// The box takes no second OK while its line is checked, and a check that lands after the box
     /// closed runs nothing.
     pub fn run_line_activated(&mut self, cmd: &str, from: u64) {
@@ -341,6 +341,7 @@ impl State {
             true => Vec::new(),
             false => self.app_index.clone(),
         };
+        let named = reprisefs::apps::named(&self.app_index, cmd).map(|i| self.app_index[i].clone());
         let cmd = cmd.to_string();
         let terminal = self.config.terminal.clone();
         self.dialogs.checking.push(from);
@@ -369,15 +370,28 @@ impl State {
                     Err(_) => RunLine::Command,
                 },
                 (None, Some((word, p))) => {
-                    program_line(&cmd, word, p.missing(path.as_deref()), &terminal)
+                    program_line(&cmd, word, p.missing(path.as_deref()), &terminal, named)
                 }
-                (None, None) => shell_line(&cmd, &terminal),
+                (None, None) => shell_line(&cmd, &terminal, named),
             };
             Box::new(move |state: &mut State| state.run_line_checked(&cmd, from, line))
         });
         if !started {
             self.dialogs.checking.retain(|&id| id != from);
         }
+    }
+
+    /// Open Run box `d` (Run, or Task Manager's New Task) with the Start menu names its
+    /// completion lists.
+    pub fn open_run_box(&mut self, mut d: crate::dialog::Dialog) {
+        if let Some(f) = d.field.as_mut() {
+            let listed = reprisefs::apps::one_per_name(&self.app_index);
+            let names = (self.app_index.iter().zip(listed))
+                .filter(|(_, l)| *l)
+                .map(|(a, _)| a.name.clone());
+            f.complete.set_names(names.collect());
+        }
+        self.open_dialog(d);
     }
 
     /// The steps of `path`, itself included, whose names give them an archive's type, with it:
@@ -417,6 +431,7 @@ impl State {
             RunLine::Habit(line) => {
                 self.spawn_command_activated(&line);
             }
+            RunLine::Named(app) => self.launch_entry(&app),
             RunLine::Command | RunLine::Missing(_) => {
                 self.spawn_command_activated(cmd);
             }
@@ -579,29 +594,47 @@ enum RunLine {
     Missing(String),
     /// The line with its program swapped for the Reprise one.
     Habit(String),
+    /// The Start menu entry the whole line names ([`reprisefs::apps::named`]).
+    Named(Box<reprisefs::apps::AppEntry>),
     /// Anything else, for `sh`.
     Command,
 }
 
 /// What Run line `cmd` with program `word` does, `missing` saying whether `word` is on `PATH`. A
 /// habit name starts its Reprise program, with any arguments, even when `PATH` has one of that
-/// name (Wine puts a `notepad` there).
-fn program_line(cmd: &str, word: String, missing: bool, terminal: &str) -> RunLine {
-    match crate::spawn::habit_line(cmd, &word, terminal) {
-        Some(line) => RunLine::Habit(line),
-        None if missing => RunLine::Missing(word),
-        None => RunLine::Command,
+/// name (Wine puts a `notepad` there). Next a line that is `named`'s Start menu name starts that
+/// entry, a one-word line only when no program of the name is on `PATH`: a longer one
+/// (`LibreOffice Writer`) would run its first word with the rest as arguments.
+fn program_line(
+    cmd: &str,
+    word: String,
+    missing: bool,
+    terminal: &str,
+    named: Option<reprisefs::apps::AppEntry>,
+) -> RunLine {
+    match (crate::spawn::habit_line(cmd, &word, terminal), named) {
+        (Some(line), _) => RunLine::Habit(line),
+        (None, Some(app)) if missing || cmd.split_whitespace().nth(1).is_some() => {
+            RunLine::Named(Box::new(app))
+        }
+        (None, _) if missing => RunLine::Missing(word),
+        (None, _) => RunLine::Command,
     }
 }
 
 /// What a Run line `sh` reads as more than a program and its arguments does: one that starts
-/// with a habit name and a space (`notepad "my notes.txt"`) starts the Reprise program.
-fn shell_line(cmd: &str, terminal: &str) -> RunLine {
+/// with a habit name and a space (`notepad "my notes.txt"`) starts the Reprise program, and one
+/// that is `named`'s Start menu name (`Ken's Game`) starts that entry.
+fn shell_line(cmd: &str, terminal: &str, named: Option<reprisefs::apps::AppEntry>) -> RunLine {
     let habit = cmd
         .split_whitespace()
         .next()
         .and_then(|word| crate::spawn::habit_line(cmd, word, terminal));
-    habit.map_or(RunLine::Command, RunLine::Habit)
+    match (habit, named) {
+        (Some(line), _) => RunLine::Habit(line),
+        (None, Some(app)) => RunLine::Named(Box::new(app)),
+        (None, None) => RunLine::Command,
+    }
 }
 
 /// Whether `path`, which is not there, reaches into one of `archives` (each with its type) that
@@ -1391,7 +1424,7 @@ pub(crate) mod tests {
     fn a_habit_name_beats_a_program_of_that_name_on_path() {
         let line = |cmd: &str, missing| {
             let word = cmd.split_whitespace().next().unwrap().to_string();
-            program_line(cmd, word, missing, "foot")
+            program_line(cmd, word, missing, "foot", None)
         };
         let habit = |l: &str| RunLine::Habit(l.into());
         assert_eq!(line("Notepad", false), habit("reprise-notepad"));
@@ -1406,13 +1439,90 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_start_menu_name_runs_after_habits_and_path_and_before_cannot_find() {
+        let paint = reprisefs::apps::AppEntry {
+            plain_name: None,
+            name: "Paint".into(),
+            exec_line: "other-paint".into(),
+            terminal: false,
+            id: "other-paint.desktop".parse().unwrap(),
+            icon: None,
+            startup_wm_class: None,
+            categories: Vec::new(),
+            mime_types: Vec::new(),
+            shown: true,
+            path: None,
+            actions: Vec::new(),
+        };
+        let line = |cmd: &str, missing| {
+            let word = cmd.split_whitespace().next().unwrap().to_string();
+            program_line(cmd, word, missing, "foot", Some(paint.clone()))
+        };
+        let named = RunLine::Named(Box::new(paint.clone()));
+        assert_eq!(
+            line("mspaint", true),
+            RunLine::Habit("reprise-paint".into())
+        );
+        assert_eq!(line("paint", false), RunLine::Command, "a program on PATH");
+        assert_eq!(line("paint", true), named);
+        assert_eq!(
+            line("Paint Shop", false),
+            named,
+            "a longer name before its first word on PATH"
+        );
+        let kens = reprisefs::apps::AppEntry {
+            name: "Ken's Paint".into(),
+            ..paint.clone()
+        };
+        assert_eq!(
+            shell_line("Ken's Paint", "foot", Some(kens.clone())),
+            RunLine::Named(Box::new(kens))
+        );
+        let notepad = reprisefs::apps::AppEntry {
+            name: "notepad \"x\"".into(),
+            ..paint.clone()
+        };
+        assert_eq!(
+            shell_line("notepad \"x\"", "foot", Some(notepad)),
+            RunLine::Habit("reprise-notepad \"x\"".into()),
+            "a habit name before a Start menu name"
+        );
+    }
+
+    #[test]
+    fn a_start_menu_name_typed_in_run_starts_its_entry() {
+        let mut h = run_box("Reprise Test  thing");
+        h.state.app_index = vec![reprisefs::apps::AppEntry {
+            plain_name: None,
+            name: "Reprise Test Thing".into(),
+            exec_line: "reprise-test-thing-program".into(),
+            terminal: false,
+            id: "reprise-test-thing.desktop".parse().unwrap(),
+            icon: None,
+            startup_wm_class: None,
+            categories: Vec::new(),
+            mime_types: Vec::new(),
+            shown: true,
+            path: None,
+            actions: Vec::new(),
+        }];
+        tap(&mut h, ENTER);
+        h.until("the line is checked", |s| s.dialogs.checking.is_empty());
+        assert_eq!(crate::spawn::recorded(), ["reprise-test-thing-program"]);
+        assert!(h.state.dialogs.views.is_empty(), "Run closes");
+    }
+
+    #[test]
     fn a_habit_name_before_shell_syntax_runs_its_reprise_program() {
         assert_eq!(
-            shell_line("notepad \"my notes.txt\"", "foot"),
+            shell_line("notepad \"my notes.txt\"", "foot", None),
             RunLine::Habit("reprise-notepad \"my notes.txt\"".into())
         );
-        assert_eq!(shell_line("notepad;true", "foot"), RunLine::Command);
-        assert_eq!(shell_line("echo \"notepad\"", "foot"), RunLine::Command);
+        assert_eq!(shell_line("notepad;true", "foot", None), RunLine::Command);
+        assert_eq!(
+            shell_line("echo \"notepad\"", "foot", None),
+            RunLine::Command
+        );
     }
 
     #[test]

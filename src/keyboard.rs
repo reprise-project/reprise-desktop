@@ -868,7 +868,7 @@ impl State {
             Action::Lock => crate::lockview::lock_desktop(self),
             Action::Run => {
                 let d = crate::dialog::Dialog::run(&self.dialogs.run_history);
-                self.open_dialog(d);
+                self.open_run_box(d);
             }
             Action::LogOff => {
                 let d = crate::dialog::Dialog::log_off(crate::console::leave_offered(self));
