@@ -5,13 +5,16 @@
 //! hayro hands every glyph in a glyph space of 1000 units to the em, its font's matrix already
 //! applied. A box spans the glyph's advance and, up the page, the descent and ascent the font
 //! program gives, else [`BELOW`] to [`ABOVE`]. A Type3 font's em says nothing of its glyphs'
-//! size, so a Type3 run's boxes span the ink its glyphs draw, from the baseline up or down.
+//! size, so a Type3 run's boxes span the ink its glyphs draw, from the baseline up or down,
+//! leaving out a glyph's ink taller than [`STRAY_INK`] advances; a run with no ink left (spaces)
+//! takes the band of the last Type3 run that had some. A glyph written down the page fills its
+//! cell in the column ([`DOWN_WIDTH`], [`DOWN_BELOW`], [`DOWN_ABOVE`]).
 
 use std::collections::HashMap;
 
 use hayro::hayro_interpret::font::Glyph as Shape;
 use hayro::hayro_interpret::font::{GlyphRun, Type3Glyph};
-use hayro::hayro_interpret::hayro_cmap::BfString;
+use hayro::hayro_interpret::hayro_cmap::{BfString, WritingMode};
 use hayro::hayro_interpret::hayro_syntax::page::Page;
 use hayro::hayro_interpret::kurbo::{Affine, Shape as _};
 use hayro::hayro_interpret::kurbo::{BezPath, Point, Rect};
@@ -29,6 +32,12 @@ use crate::proto::{Glyph, MAX_GLYPH_TEXT, MAX_GLYPHS};
 /// descent and ascent.
 const BELOW: f64 = -200.0;
 const ABOVE: f64 = 800.0;
+/// A glyph's box in a font written down the page, glyph space units: the cell of the default
+/// vertical metrics, one em wide about the pen and one em tall below it, so each glyph's box
+/// ends where the next one's starts. hayro gives such a glyph no horizontal advance.
+const DOWN_BELOW: f64 = -120.0;
+const DOWN_ABOVE: f64 = 880.0;
+const DOWN_WIDTH: f64 = 1000.0;
 /// The advance of a glyph whose font gives none, glyph space units.
 const ADVANCE: f64 = 500.0;
 /// A Type3 glyph's ink taller than this many of its run's widest advance is no letter's (a
@@ -100,7 +109,11 @@ impl Collect {
     }
 
     fn take<'a>(&mut self, run: &GlyphRun<'_, 'a>, props: &DrawProps<'a>) {
-        let (below, above) = self.band(run, &props.paint);
+        let vertical = matches!(run.writing_mode(), WritingMode::Vertical);
+        let (below, above) = match vertical {
+            true => (DOWN_BELOW, DOWN_ABOVE),
+            false => self.band(run, &props.paint),
+        };
         for g in run.glyphs() {
             if self.glyphs.len() >= MAX_GLYPHS {
                 return;
@@ -109,7 +122,10 @@ impl Collect {
                 Shape::Outline(o) => o.advance_width().map(f64::from),
                 Shape::Type3(t) => t.advance_width().map(f64::from),
             };
-            let advance = advance.filter(|a| a.is_finite()).unwrap_or(ADVANCE);
+            let advance = match vertical {
+                true => DOWN_WIDTH,
+                false => advance.filter(|a| a.is_finite()).unwrap_or(ADVANCE),
+            };
             let to_page = props.transform * g.transform();
             let corners = [
                 (0.0, below),
@@ -133,6 +149,7 @@ impl Collect {
             self.glyphs.push(Glyph {
                 text: text_of(g.as_unicode()),
                 rect,
+                vertical,
             });
         }
     }
@@ -268,7 +285,7 @@ mod tests {
     fn a_glyph_box_spans_the_ascent_and_descent_its_font_program_gives() {
         let noto = std::fs::read(reprisekit::pins::fonts().join("NotoSans-Regular.ttf")).unwrap();
         let content = "BT /F2 24 Tf 30 732 Td (Ag) Tj ET";
-        let pdf = Pdf::new(fixture::truetype(&noto, content)).unwrap();
+        let pdf = Pdf::new(fixture::truetype(&noto, false, content)).unwrap();
         let g = glyphs(&pdf.pages()[0], &InterpreterSettings::default());
         assert_eq!(g.len(), 2);
         // Noto Sans rises 1.069 em and falls 0.293 em; the baseline is 60 pt down.
@@ -276,6 +293,25 @@ mod tests {
             assert!((g.rect[1] - (60.0 - 1.069 * 24.0)).abs() < 0.01, "{g:?}");
             assert!((g.rect[3] - (60.0 + 0.293 * 24.0)).abs() < 0.01, "{g:?}");
         }
+    }
+
+    #[test]
+    fn a_font_written_down_the_page_marks_its_glyphs_vertical_each_below_the_last() {
+        let noto = std::fs::read(reprisekit::pins::fonts().join("NotoSans-Regular.ttf")).unwrap();
+        let content = "BT /F2 20 Tf 300 700 Td <00240025> Tj ET";
+        let pdf = Pdf::new(fixture::truetype(&noto, true, content)).unwrap();
+        let g = glyphs(&pdf.pages()[0], &InterpreterSettings::default());
+        assert_eq!(g.len(), 2);
+        assert!(g.iter().all(|g| g.vertical), "{g:?}");
+        assert!(
+            g[1].rect[1] >= g[0].rect[3] - 0.01,
+            "the second below the first: {g:?}"
+        );
+        let across = |g: &Glyph| (g.rect[0] + g.rect[2]) / 2.0;
+        assert!(
+            (across(&g[0]) - 300.0).abs() < 0.01,
+            "centred on the pen: {g:?}"
+        );
     }
 
     #[test]

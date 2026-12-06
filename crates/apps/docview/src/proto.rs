@@ -10,7 +10,7 @@
 use std::io::{self, Read, Write};
 
 /// The first byte the viewer writes; a renderer of another build refuses it.
-pub const PROTOCOL: u8 = 2;
+pub const PROTOCOL: u8 = 3;
 
 /// The most pages a document may have.
 pub const MAX_PAGES: u32 = 100_000;
@@ -71,12 +71,14 @@ pub enum NotOpened {
     Unreadable(String),
 }
 
-/// One glyph of a page's text: what it stands for (empty when its font does not say) and its
-/// box, left, top, right and bottom in points on the page as it shows.
-#[derive(Clone, Debug, PartialEq)]
+/// One glyph of a page's text: what it stands for (empty when its font does not say), its box,
+/// left, top, right and bottom in points on the page as it shows, and whether its font writes
+/// down the page.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Glyph {
     pub text: String,
     pub rect: [f32; 4],
+    pub vertical: bool,
 }
 
 /// What the viewer asks of an open document.
@@ -336,6 +338,7 @@ pub fn write_glyphs(out: &mut impl Write, glyphs: &[Glyph]) -> io::Result<()> {
         for v in g.rect {
             b.extend(v.to_le_bytes());
         }
+        b.push(u8::from(g.vertical));
         let text = cut(&g.text, MAX_GLYPH_TEXT);
         b.push(text.len() as u8);
         b.extend(text.as_bytes());
@@ -367,6 +370,7 @@ pub fn read_glyphs(r: &mut impl Read, size: (f32, f32)) -> Result<Result<Vec<Gly
             return Err(Bad::Cap("a glyph's box"));
         }
         let [x0, y0, x1, y1] = rect;
+        let vertical = byte(r)? != 0;
         let len = usize::from(byte(r)?);
         if len > MAX_GLYPH_TEXT {
             return Err(Bad::Cap("a glyph's text"));
@@ -384,6 +388,7 @@ pub fn read_glyphs(r: &mut impl Read, size: (f32, f32)) -> Result<Result<Vec<Gly
                 held(x0.max(x1), size.0),
                 held(y0.max(y1), size.1),
             ],
+            vertical,
         });
     }
     Ok(Ok(glyphs))
@@ -640,10 +645,12 @@ mod tests {
             Glyph {
                 text: "fi".into(),
                 rect: [10.0, 20.0, 18.0, 32.0],
+                vertical: true,
             },
             Glyph {
                 text: "a\u{7}\u{202e}\u{200b}\u{200d}".into(),
                 rect: [-5.0, 700.0, 700.0, 10.0],
+                vertical: false,
             },
         ];
         let mut b = Vec::new();
@@ -660,7 +667,7 @@ mod tests {
         );
         let mut long = vec![REPLY_GLYPHS];
         long.extend(1u32.to_le_bytes());
-        long.extend([0u8; 16]);
+        long.extend([0u8; 17]);
         long.push(MAX_GLYPH_TEXT as u8 + 1);
         long.extend(vec![b'a'; MAX_GLYPH_TEXT + 1]);
         assert!(matches!(
@@ -677,6 +684,7 @@ mod tests {
         let bad = Glyph {
             text: String::new(),
             rect: [f32::NAN, 0.0, 1.0, 1.0],
+            vertical: false,
         };
         write_glyphs(&mut nan, &[bad]).unwrap();
         assert!(matches!(
