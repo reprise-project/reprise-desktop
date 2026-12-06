@@ -134,6 +134,33 @@ pub fn preset_quality(ppd: &[u8], color: Option<&str>, quality: &str) -> Option<
         .map(|(q, _)| q)
 }
 
+/// The print-color-mode [`with_defaults`] marks for a colour mode and quality: what the grey
+/// switch choice of the preset it picks sets, which is colour when a grey pair falls back to a
+/// colour preset. `None` when that preset leaves the grey switch alone.
+pub fn preset_color(
+    ppd: &[u8],
+    color: Option<&str>,
+    quality: Option<&str>,
+) -> Option<&'static str> {
+    let p = Parsed::new(ppd);
+    let (option, gray) = GRAY.into_iter().find(|(o, g)| p.find(o, g).is_some())?;
+    let (_, choice) = p.preset(color, quality).iter().find(|(o, _)| o == option)?;
+    let choice = p.find(option, choice)?;
+    Some(if choice.eq_ignore_ascii_case(gray) || grey_word(choice) {
+        "monochrome"
+    } else {
+        "color"
+    })
+}
+
+/// Whether a choice of a grey switch reads as grey (`Black`, `KGray`, `Mono`).
+fn grey_word(choice: &str) -> bool {
+    let c = choice.to_ascii_lowercase();
+    ["gray", "grey", "mono", "black"]
+        .iter()
+        .any(|w| c.contains(w))
+}
+
 fn mark<'a>(marks: &mut Vec<(&'a str, &'a str)>, m: (&'a str, &'a str)) {
     marks.retain(|(k, _)| *k != m.0);
     marks.push(m);
@@ -310,12 +337,6 @@ impl Parsed {
         let choice = match mode {
             "monochrome" => gray,
             "color" => {
-                let grey_word = |c: &str| {
-                    let c = c.to_ascii_lowercase();
-                    ["gray", "grey", "mono", "black"]
-                        .iter()
-                        .any(|w| c.contains(w))
-                };
                 let others = || self.choices_of(option).filter(|c| *c != gray);
                 others()
                     .find(|c| !grey_word(c))
