@@ -710,10 +710,21 @@ fn hiding_hidden_folders_scrolls_the_folders_pane_back_to_rows_it_still_holds() 
     ex.rescan_tree(&mut ctx);
     drop(closed);
     ex.held = None;
-    wake_until(&mut ex, &mut ctx, |ex| ex.tree.visible().len() < rows);
+    wake_until(&mut ex, &mut ctx, |ex| ex.filling.is_empty());
+    let shown = ex.tree.visible();
+    assert!(shown.len() < rows, "the hidden folders went");
     let tl = lay(&ex, &ctx);
-    let max_top = ex.tree.visible().len().saturating_sub(tl.rows);
-    assert_eq!(ex.tree.top, max_top, "the view ends at the last row");
+    let max_top = shown.len().saturating_sub(tl.rows);
+    let pick = (shown.iter())
+        .position(|r| ex.tree.selected.as_ref() == Some(&r.path))
+        .expect("the pick's row");
+    // The temp folder's siblings belong to tests running beside this one: a folder one of them
+    // makes may add a row, or the sideways bar, under a view already pulled back.
+    assert!(
+        ex.tree.top <= max_top,
+        "the view ends at or before the last row"
+    );
+    assert!(pick < ex.tree.top, "the view stays past the pick");
 }
 
 #[test]
