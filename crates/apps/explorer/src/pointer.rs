@@ -22,6 +22,7 @@ use reprisekit::controls::treeview;
 use reprisekit::look::widgets::item;
 use reprisekit::pointer::{COLUMN_PX, Nav, Shape};
 use reprisekit::raster::Rect;
+use reprisekit::textedit::TextEdit;
 
 type BarPart = (Axis, ScrollHit);
 
@@ -131,7 +132,11 @@ impl Explorer {
             {
                 Reply::none()
             }
-            PointerInput::Release { x, y, .. } => {
+            PointerInput::Release { x, y, button, .. } => {
+                if button == BTN_LEFT {
+                    let pick = self.text_field_mut().and_then(TextEdit::settle_pick);
+                    repriseapp::keys::note_pick(pick);
+                }
                 if let Some(reply) = self.nav_row_release(x, y, ctx) {
                     self.let_go();
                     return reply;

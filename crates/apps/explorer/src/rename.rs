@@ -9,11 +9,12 @@ use reprisefs::names::{Verdict, failed_text, verdict};
 use reprisefs::undo::{FileId, Undoable, file_id};
 use reprisekit::controls::batchrename as renamebox;
 use reprisekit::controls::form::{self, Form};
+use reprisekit::controls::{addressbar, navrow, searchfield, shellview};
 use reprisekit::textedit::{EditKey, TextEdit, keysym};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
-/// The text field a Ctrl+V asked the clipboard for. A rename box and an Address edit carry
+/// The text field a Ctrl+V or a middle press asked the clipboard for. A rename box and an Address edit carry
 /// [`Explorer::renames`] and [`Explorer::address_resets`] at the ask, so the answer reaches only
 /// that box or edit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +50,8 @@ impl Explorer {
     }
 
     /// The text field with the keyboard: the rename box, else the Address or Search field while
-    /// it has the focus. Its clipboard keys go there; a paste goes where its Ctrl+V was pressed.
+    /// it has the focus. Its clipboard keys go there; a paste goes where its Ctrl+V or middle
+    /// press asked for it.
     pub(crate) fn text_field(&self) -> Option<&TextEdit> {
         if let Some((_, e)) = &self.sv.edit {
             return Some(e);
@@ -61,7 +63,7 @@ impl Explorer {
         }
     }
 
-    /// Notes the field a Ctrl+V asks the clipboard for: [`Explorer::text_field`]'s.
+    /// Notes the field a Ctrl+V or a middle press asks the clipboard for: [`Explorer::text_field`]'s.
     pub(crate) fn ask_paste(&mut self) {
         self.paste_field = match (&self.sv.edit, self.focus) {
             (Some(_), _) => Some(PasteField::Rename(self.renames)),
@@ -71,8 +73,97 @@ impl Explorer {
         };
     }
 
-    /// The clipboard's text into the field its Ctrl+V was pressed in, while that rename box is
-    /// still up or the Address still holds that edit; a name takes no `/`.
+    /// The text field with the keyboard ([`Explorer::text_field`]), to edit.
+    pub(crate) fn text_field_mut(&mut self) -> Option<&mut TextEdit> {
+        if let Some((_, e)) = &mut self.sv.edit {
+            return Some(e);
+        }
+        match self.focus {
+            Focus::Address => self.address.combo.edit.as_mut(),
+            Focus::Search => Some(&mut self.navrow.search.edit),
+            _ => None,
+        }
+    }
+
+    /// A middle press on the rename box, or with none up on the Address or Search field: the
+    /// field takes the keyboard and asks for the primary selection's text at the press, which
+    /// [`Explorer::paste_text`] puts there. None off them.
+    pub(crate) fn field_middle_press(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
+        let took = if self.sv.edit.is_some() {
+            self.rename_middle_press(x, y, ctx)
+        } else {
+            let to = match self.shell_layout(ctx) {
+                Some(sl) => self.nav_row_middle_press(&sl.navrow(), x, y, ctx),
+                None => self.toolbar_middle_press(x, y, ctx),
+            };
+            if let Some(f) = to {
+                self.focus = f;
+            }
+            to.is_some()
+        };
+        if !took {
+            return None;
+        }
+        self.ask_paste();
+        repriseapp::keys::note_paste_primary();
+        Some(Reply::redraw())
+    }
+
+    fn rename_middle_press(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
+        let px = ctx.theme.fonts.size_px;
+        let Some((i, _)) = self.sv.edit else {
+            return false;
+        };
+        let sl = self.view_layout(self.layout(ctx).view, ctx);
+        let on = shellview::rename_rect(&self.sv, &sl, i, &ctx.text, px)
+            .is_some_and(|r| r.contains(x, y));
+        let at = on
+            .then(|| shellview::edit_index_at(&self.sv, &sl, x, y, &ctx.text, px))
+            .flatten();
+        match (at, &mut self.sv.edit) {
+            (Some(at), Some((_, ed))) => ed.press_middle(at),
+            _ => false,
+        }
+    }
+
+    /// A shell window's nav row: the Address while it edits, and the Search field.
+    fn nav_row_middle_press(
+        &mut self,
+        row: &navrow::Layout,
+        x: i32,
+        y: i32,
+        ctx: &Ctx,
+    ) -> Option<Focus> {
+        let (text, px, cm) = (&ctx.text, ctx.theme.fonts.size_px, ctx.theme.controls());
+        let field = (self.focus == Focus::Address).then_some(&self.address);
+        let hit = navrow::hit(&self.navrow, row, field, text, px, &cm, x, y)?;
+        let (search, address) = (&mut self.navrow.search, &mut self.address);
+        match navrow::press_middle(search, address, hit, x, row, text, px, &cm)? {
+            navrow::Focus::Address => Some(Focus::Address),
+            navrow::Focus::Search => Some(Focus::Search),
+        }
+    }
+
+    /// The classic toolbar's Address and Search fields.
+    fn toolbar_middle_press(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Focus> {
+        let px = ctx.theme.fonts.size_px;
+        if let Some(al) = self.address_layout(ctx) {
+            let hit = addressbar::hit(&self.address, &al, x, y);
+            if self.address.press_middle(hit, x, &al, &ctx.text, px, 1) {
+                return Some(Focus::Address);
+            }
+        }
+        let f = crate::window::search_field(self, ctx).filter(|&f| searchfield::hit(f, x, y))?;
+        let at = self.navrow.search.caret_at(f, x, &ctx.text, px, 1);
+        self.navrow
+            .search
+            .edit
+            .press_middle(at)
+            .then_some(Focus::Search)
+    }
+
+    /// The clipboard's text into the field its Ctrl+V or middle press asked for, while that
+    /// rename box is still up or the Address still holds that edit; a name takes no `/`.
     pub(crate) fn paste_text(&mut self, text: &str) -> Reply {
         let field = match self.paste_field {
             Some(PasteField::Rename(n)) if n == self.renames => {

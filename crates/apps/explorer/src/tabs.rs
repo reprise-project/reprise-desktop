@@ -434,6 +434,9 @@ impl Explorer {
     /// A middle press: on a tab it closes it, on a folder in the view it opens it behind.
     pub(crate) fn middle_press(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
         self.popup = None;
+        if let Some(reply) = self.field_middle_press(x, y, ctx) {
+            return reply;
+        }
         if let Some(reply) = self.tab_strip_press(x, y, BTN_MIDDLE, ctx) {
             return reply;
         }
