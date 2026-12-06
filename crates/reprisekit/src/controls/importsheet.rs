@@ -122,6 +122,7 @@ impl Sheet {
                     .zip(COLUMN_WIDTHS)
                     .map(|(t, w)| Column::new(t, w))
                     .collect(),
+                note: Some(tr!("importsheet-nothing-found")),
                 ..ListView::default()
             },
             list_focus: true,
@@ -175,15 +176,12 @@ impl Sheet {
         };
         match &self.stage {
             Stage::Done(line) => line.clone(),
-            Stage::Asking if src.lines.iter().any(|l| !l.greyed) => format!(
-                "Reprise found these {} settings. Check the ones to bring over; nothing changes \
-                 until you click Import.",
-                src.name
-            ),
-            Stage::Asking => format!(
-                "Reprise found these {} settings. Each one is already set here or has no \
-                 Reprise setting.",
-                src.name
+            Stage::Asking if src.lines.iter().any(|l| !l.greyed) => {
+                tr!("importsheet-found-these", source = src.name.as_str())
+            }
+            Stage::Asking => tr!(
+                "importsheet-found-these-all-set",
+                source = src.name.as_str()
             ),
         }
     }
