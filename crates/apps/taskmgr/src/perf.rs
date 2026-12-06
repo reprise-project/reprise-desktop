@@ -16,6 +16,7 @@ use reprisekit::controls::listview::{self, Column, Group};
 use reprisekit::controls::perfgraph::{self, History};
 use reprisekit::controls::scrollview::{self, Frame, ScrollView};
 use reprisekit::controls::tilelist::{self, Tile, TileList};
+use reprisekit::controls::usagelist::{self, Row, RowAt};
 use reprisekit::look::{Paint, widgets};
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
@@ -799,21 +800,6 @@ pub struct FigureAt {
     pub wrapped: bool,
 }
 
-/// A partition's rects: its name's line with its file system right of it, its mount points'
-/// lines with its share in use right of the first, its bar, and its used size's line with the
-/// whole size right of it. The file system and the whole size drop to a line of their own when
-/// they don't fit beside.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PartAt {
-    pub name: Rect,
-    pub fs: Rect,
-    pub mounts: Vec<(Rect, String)>,
-    pub share: Rect,
-    pub bar: Rect,
-    pub sizes: Rect,
-    pub total: Rect,
-}
-
 /// A figure group placed: its index in the pane's figures (one past them is the partitions
 /// group), its box and its figures.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -844,7 +830,7 @@ pub struct Layout {
     /// The column stands right of the graphs.
     pub beside: bool,
     /// The partitions, in the last group on the Disk pane.
-    pub parts: Vec<PartAt>,
+    pub parts: Vec<RowAt>,
     pub note: Option<Rect>,
     /// The sensors list, on the Sensors pane.
     pub sensors: Option<Rect>,
@@ -854,7 +840,7 @@ pub struct Layout {
 /// them at `px`, and the scroll bar's width in px.
 pub struct Content<'a> {
     pub values: Vec<(&'static str, String)>,
-    pub parts: Vec<PartLines>,
+    pub parts: Vec<Row>,
     pub text: &'a TextRenderer,
     pub px: u32,
     pub bar: i32,
@@ -949,7 +935,7 @@ pub fn measured(t: &TaskMgr, ctx: &Ctx, inner: Rect) -> Layout {
 /// The pane's figure groups stacked down a column, and how tall they are.
 struct Stack {
     groups: Vec<Placed>,
-    parts: Vec<PartAt>,
+    parts: Vec<RowAt>,
     height: i32,
 }
 
@@ -1003,38 +989,15 @@ fn stack(pane: Pane, c: &Content, (x, y): (i32, i32), w: i32, u: TextUnits) -> S
         close(&mut s, index, bottom, rows, &mut gy);
     }
     if pane == Pane::Disk && !c.parts.is_empty() {
-        let mut py = gy + u.len(GROUP_TOP);
-        let mut bottom = py;
-        let beside = |first: &str, second: &str, y: i32| {
-            let line = Rect::new(ix, y, iw, line_h);
-            match c.width(first) + gap + c.width(second) <= iw {
-                true => (line, line),
-                false => (line, Rect::new(ix, y + step, iw, line_h)),
-            }
+        let py = gy + u.len(GROUP_TOP);
+        let spacing = usagelist::Spacing {
+            line: line_h,
+            step,
+            gap,
+            between: lead + PAD,
         };
-        for l in &c.parts {
-            let (name, fs) = beside(&l.name, &l.fs, py);
-            let share_w = c.width(&l.share);
-            let mw = if share_w > 0 { iw - share_w - gap } else { iw };
-            let my = fs.bottom() + lead;
-            let mounts: Vec<(Rect, String)> = (c.lines(&l.mounts, mw).into_iter().enumerate())
-                .map(|(k, m)| (Rect::new(ix, my + k as i32 * step, mw.max(1), line_h), m))
-                .collect();
-            let under = my + mounts.len() as i32 * step;
-            let (sizes, total) = beside(&l.used, &l.total, under + step);
-            let at = PartAt {
-                name,
-                fs,
-                share: Rect::new(ix + iw - share_w, my, share_w, line_h),
-                mounts,
-                bar: Rect::new(ix, under + 1, iw, line_h - 2),
-                sizes,
-                total,
-            };
-            bottom = at.total.bottom();
-            py = bottom + lead + PAD;
-            s.parts.push(at);
-        }
+        s.parts = usagelist::layout(&c.parts, c.text, c.px, (ix, py), iw, spacing);
+        let bottom = s.parts.last().map_or(py, |at| at.total.bottom());
         close(&mut s, sp.figures.len(), bottom, Vec::new(), &mut gy);
     }
     s
@@ -1643,20 +1606,9 @@ fn spark(t: &TaskMgr, i: usize, p: &Paint, scale: i32) -> Canvas {
     c
 }
 
-/// A partition's lines: its name and file system, its mount points and share in use, and its
-/// used and whole sizes over the bar that `fill` fills.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PartLines {
-    name: String,
-    fs: String,
-    mounts: String,
-    share: String,
-    used: String,
-    total: String,
-    fill: Option<f64>,
-}
-
-fn parts_shown(t: &TaskMgr) -> Vec<PartLines> {
+/// The picked disk's partitions as usage rows: the name and file system, the mount points and
+/// share in use, and the used and whole sizes.
+fn parts_shown(t: &TaskMgr) -> Vec<Row> {
     match t.perf.selected() {
         Key::Disk(name) => (t.snap.devices.disks.iter())
             .find(|d| &d.disk.name == name)
@@ -1665,50 +1617,21 @@ fn parts_shown(t: &TaskMgr) -> Vec<PartLines> {
     }
 }
 
-fn part_lines(r: &PartReading) -> PartLines {
+fn part_lines(r: &PartReading) -> Row {
     let p = &r.part;
     let mounts = match p.mounts.as_slice() {
         [] => tr!("part-not-mounted"),
         m => m.join(", "),
     };
     let fill = r.usage.map(|(u, t)| u as f64 / t as f64);
-    PartLines {
+    Row {
         name: format!("/dev/{}", p.name),
-        fs: p.fs.clone().unwrap_or_default(),
-        mounts,
+        aside: p.fs.clone().unwrap_or_default(),
+        lines: mounts,
         share: fill.map_or_else(String::new, pct),
         used: r.usage.map_or_else(String::new, |(u, _)| bytes_text(u)),
         total: bytes_text(r.usage.map_or(p.bytes, |(_, t)| t)),
         fill,
-    }
-}
-
-fn draw_parts(c: &mut Canvas, ctx: &Ctx, p: &Paint, lay: &Layout, parts: &[PartLines]) {
-    let px = ctx.theme.fonts.size_px;
-    let ink = p.cs.button_text;
-    let text = &ctx.text;
-    let put = |c: &mut Canvas, r: Rect, s: &str, align: Align| {
-        let s = text.ellipsize(s, r.width, false, px);
-        text.draw(
-            c,
-            text.ink_box(r, &s, false, px, c.scale()),
-            &s,
-            false,
-            ink,
-            align,
-            px,
-        );
-    };
-    for (l, at) in parts.iter().zip(&lay.parts) {
-        put(c, at.name, &l.name, Align::Left);
-        put(c, at.fs, &l.fs, Align::Right);
-        for (r, m) in &at.mounts {
-            put(c, *r, m, Align::Left);
-        }
-        put(c, at.share, &l.share, Align::Right);
-        widgets::draw_progress(c, p, at.bar, l.fill.unwrap_or(0.0), l.fill.is_some());
-        put(c, at.sizes, &l.used, Align::Left);
-        put(c, at.total, &l.total, Align::Right);
     }
 }
 
@@ -1757,7 +1680,9 @@ pub fn draw(t: &TaskMgr, c: &mut Canvas, ctx: &Ctx, lay: &Layout, p: &Paint) {
     }
     if let Some(col) = &lay.column {
         let parts = parts_shown(t);
-        c.with_clip(col.view.clip, |c| draw_parts(c, ctx, p, lay, &parts));
+        c.with_clip(col.view.clip, |c| {
+            usagelist::draw(c, &ctx.text, p, &parts, &lay.parts, px);
+        });
         t.perf.figs.draw(c, p, &col.frame, &col.view);
         if t.keys == Stop::Pane && t.pane_part(lay) == Some(PanePart::Figures(*col)) {
             widgets::draw_focus_ring(c, p, col.view.clip, ctx.theme.colors.window_text);
@@ -1834,8 +1759,9 @@ pub fn access(
         }
     }
     let from = tree.pushed();
-    for (l, at) in parts_shown(t).into_iter().zip(&lay.parts) {
-        let usage = match l.fill {
+    let names = parts_shown(t).into_iter().map(|l| usagelist::Names {
+        title: tr!("part-access-name", name = l.name, fs = l.aside),
+        sizes: match l.fill {
             Some(_) => tr!(
                 "part-access-usage",
                 used = l.used,
@@ -1843,20 +1769,10 @@ pub fn access(
                 share = l.share
             ),
             None => tr!("part-access-size", total = l.total),
-        };
-        let mounts = (at.mounts.iter()).fold(at.share, |r, (m, _)| r.union(m));
-        let lines = [
-            (
-                at.name.union(&at.fs),
-                tr!("part-access-name", name = l.name, fs = l.fs),
-            ),
-            (mounts, l.mounts),
-            (at.sizes.union(&at.total), usage),
-        ];
-        for (r, s) in lines {
-            tree.push(parent, ("partition", r.y), access::static_text(r, &s, true));
-        }
-    }
+        },
+        lines: l.lines,
+    });
+    usagelist::access(tree, parent, "partition", &lay.parts, names);
     if let Some(col) = &lay.column {
         tree.clip(from, col.view.clip);
     }

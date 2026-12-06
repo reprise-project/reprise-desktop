@@ -736,8 +736,8 @@ fn no_figure_cut_in(ctx: Ctx) {
                 assert_eq!(lay.parts.len(), 4, "{size:?}: every partition");
                 for (l, at) in parts.iter().zip(&lay.parts) {
                     for ((a, ra), (b, rb)) in [
-                        ((&l.name, at.name), (&l.fs, at.fs)),
-                        ((&l.used, at.sizes), (&l.total, at.total)),
+                        ((&l.name, at.name), (&l.aside, at.aside)),
+                        ((&l.used, at.used), (&l.total, at.total)),
                     ] {
                         let room = match ra.y == rb.y {
                             true => w(a) + w(b) < ra.width,
@@ -747,9 +747,9 @@ fn no_figure_cut_in(ctx: Ctx) {
                     }
                     assert!(w(&l.share) <= at.share.width, "{size:?}: {}", l.share);
                     let bare = |s: &str| s.split_whitespace().collect::<String>();
-                    let shown: String = at.mounts.iter().map(|(_, m)| bare(m)).collect();
-                    assert_eq!(shown, bare(&l.mounts), "{size:?}: every mount point");
-                    for (r, m) in &at.mounts {
+                    let shown: String = at.lines.iter().map(|(_, m)| bare(m)).collect();
+                    assert_eq!(shown, bare(&l.lines), "{size:?}: every mount point");
+                    for (r, m) in &at.lines {
                         assert!(w(m) <= r.width, "{size:?}: {m} whole");
                         assert!(r.right() <= at.share.x, "{size:?}: {m} clear of the share");
                     }

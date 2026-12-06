@@ -397,6 +397,10 @@ fn write_scale(n: i32) {
         &format!("reprisekit-gallery-perf@{}.png", n.max(1)),
     );
     write_preview(
+        || gallery_perf::usage_list(n.max(1)),
+        &format!("reprisekit-gallery-usage-list@{}.png", n.max(1)),
+    );
+    write_preview(
         || render_copy_progress(true, n.max(1)),
         &format!("reprisekit-gallery-copy-progress@{}.png", n.max(1)),
     );
@@ -867,6 +871,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
         "reprisekit-gallery-glass-sheet-clock@1.png",
     );
     write_preview(|| gallery_perf::render(1), "reprisekit-gallery-perf@1.png");
+    write_preview(
+        || gallery_perf::usage_list(1),
+        "reprisekit-gallery-usage-list@1.png",
+    );
     if with_blue {
         write_preview(
             || gallery_keys::launcher_windows(1),
