@@ -289,6 +289,21 @@ fn equals_adds_a_history_line_to_reuse() {
         "12",
         "a number after ) multiplies"
     );
+    let lines =
+        |mode, keys| -> Vec<String> { after(mode, keys).history.iter().map(Line::text).collect() };
+    assert_eq!(lines(Mode::Scientific, "5!="), ["5! = 120"]);
+    assert_eq!(lines(Mode::Scientific, "(1+2)q="), ["(1 + 2)² = 9"]);
+    assert_eq!(lines(Mode::Standard, "9@="), ["√(9) = 3"]);
+    assert_eq!(
+        lines(Mode::Standard, "9@=="),
+        ["√(9) = 3"],
+        "a second = adds none"
+    );
+    assert_eq!(
+        lines(Mode::Standard, "9="),
+        Vec::<String>::new(),
+        "a bare number adds none"
+    );
     let mut long = Calc::new(Mode::Standard);
     for _ in 0..HISTORY + 5 {
         typed(&mut long, "1+1=");
@@ -313,6 +328,11 @@ fn the_expression_line_writes_a_function_around_its_operand() {
     assert_eq!(line(Mode::Scientific, "16@@"), "√(√(16))");
     assert_eq!(line(Mode::Scientific, "4@!"), "(√(4))!");
     assert_eq!(line(Mode::Scientific, "(1+2)q"), "(1 + 2)²");
+    assert_eq!(
+        line(Mode::Scientific, "(1+2)4@"),
+        "( 1 + 2 ) × √(4)",
+        "a number after ) multiplies"
+    );
     assert_eq!(line(Mode::Scientific, "2+9@"), "2 + √(9)");
     assert_eq!(line(Mode::Scientific, "2+9@*"), "2 + √(9) ×");
     assert_eq!(line(Mode::Scientific, "2+9@=1"), "", "typing starts afresh");
