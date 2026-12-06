@@ -149,3 +149,20 @@ quality-high = High (90)
 quality-good = Good (75)
 quality-small = Small (50)
 encode-stopped = The picture stopped encoding before it was done.
+
+## A picture's Resize group: By, the two sides with their unit, Maintain aspect ratio and the filter
+resize-group = Resize
+resize-by = By:
+resize-by-percentage = &Percentage
+resize-by-pixels = P&ixels
+resize-horizontal = &Horizontal:
+resize-vertical = &Vertical:
+resize-percent = %
+resize-pixels = pixels
+resize-keep-ratio = &Maintain aspect ratio
+resize-filter = &Filter:
+resize-nearest = Nearest neighbor
+resize-bilinear = Bilinear
+resize-bicubic = Bicubic
+resize-lanczos = Lanczos
+resize-bad-size = Please enter a whole number from 1 to { $max }.

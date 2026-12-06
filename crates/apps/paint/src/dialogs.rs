@@ -4,7 +4,8 @@
 use super::*;
 use crate::bitmap::skewed_size;
 use repriseapp::asks::Answer;
-use repriseapp::picture::{Effect, Filter, resize_bytes};
+use repriseapp::picture::{Effect, resize_bytes};
+use repriseapp::resizeform::{self, number};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo::Combo;
 use reprisekit::controls::form::{CHECK, Control, Item};
@@ -12,24 +13,14 @@ use reprisekit::controls::msgbox;
 use std::time::Instant;
 
 /// The largest side a picture may be given, in pixels.
-pub const MAX_SIDE: i32 = 16384;
+pub const MAX_SIDE: i32 = resizeform::MAX_SIDE;
 
 const OK: &str = "ok";
 const CANCEL: &str = "cancel";
 const WIDTH: &str = "width";
 const HEIGHT: &str = "height";
-const RESIZE_H: &str = "resize-h";
-const RESIZE_V: &str = "resize-v";
 const SKEW_H: &str = "skew-h";
 const SKEW_V: &str = "skew-v";
-const RESIZE_H_UNIT: &str = "resize-h-unit";
-const RESIZE_V_UNIT: &str = "resize-v-unit";
-const BY_PERCENT: &str = "by-percent";
-const BY_PIXELS: &str = "by-pixels";
-const KEEP_RATIO: &str = "keep-ratio";
-const FILTER: &str = "filter";
-/// The filter Resize and Skew starts on: smooth, for photos.
-const FIRST_FILTER: Filter = Filter::Bicubic;
 const BRIGHTNESS: &str = "brightness";
 const CONTRAST: &str = "contrast";
 const RADIUS: &str = "radius";
@@ -151,63 +142,13 @@ pub fn attributes_form(w: i32, h: i32) -> Form {
 }
 
 pub fn stretch_form() -> Form {
-    let rows = |y: i32, ids: [&'static str; 6], labels: [String; 2], value: &str, unit: &str| {
-        [
-            Item::label_at(ids[2], 22, y + 3, 84, &labels[0]),
-            edit(ids[0], 110, y, 50, value),
-            Item::label_at(ids[4], 166, y + 3, 80, unit),
-            Item::label_at(ids[3], 22, y + 31, 84, &labels[1]),
-            edit(ids[1], 110, y + 28, 50, value),
-            Item::label_at(ids[5], 166, y + 31, 80, unit),
-        ]
-    };
-    let mut items = vec![
-        Item::group("resize", Rect::new(8, 6, 254, 152), &tr!("stretch-resize")),
-        Item::label_at("by-label", 22, 27, 40, &tr!("stretch-by")),
-        Item::radio(BY_PERCENT, 64, 26, &tr!("stretch-by-percentage"), "by").checked(true),
-        Item::radio(BY_PIXELS, 164, 26, &tr!("stretch-by-pixels"), "by"),
-    ];
-    items.extend(rows(
-        50,
-        [
-            RESIZE_H,
-            RESIZE_V,
-            "resize-h-label",
-            "resize-v-label",
-            RESIZE_H_UNIT,
-            RESIZE_V_UNIT,
-        ],
-        [tr!("stretch-horizontal"), tr!("stretch-vertical")],
-        "100",
-        &tr!("stretch-percent"),
-    ));
-    items.push(Item::check(KEEP_RATIO, 22, 106, &tr!("stretch-keep-ratio")).checked(true));
-    let filters = Filter::ALL.map(|f| match f {
-        Filter::Nearest => tr!("filter-nearest"),
-        Filter::Bilinear => tr!("filter-bilinear"),
-        Filter::Bicubic => tr!("filter-bicubic"),
-        Filter::Lanczos3 => tr!("filter-lanczos"),
-    });
-    let filters = filters.each_ref().map(String::as_str);
-    items.push(Item::label_at(
-        "filter-label",
-        22,
-        131,
-        84,
-        &tr!("stretch-filter"),
-    ));
-    let first = Filter::ALL.iter().position(|f| *f == FIRST_FILTER);
-    items.push(Item::new(
-        FILTER,
-        Rect::new(110, 128, 136, reprisekit::controls::combo::COMBO_H),
-        Control::Combo(Combo::new(&filters, first.unwrap_or(0), filters.len())),
-    ));
+    let mut items = resizeform::items();
     items.push(Item::group(
         "skew",
         Rect::new(8, 166, 254, 80),
         &tr!("stretch-skew"),
     ));
-    items.extend(rows(
+    items.extend(resizeform::rows(
         186,
         [SKEW_H, SKEW_V, "skew-h-label", "skew-v-label", "", ""],
         [tr!("stretch-skew-horizontal"), tr!("stretch-skew-vertical")],
@@ -216,61 +157,6 @@ pub fn stretch_form() -> Form {
     ));
     items.extend(buttons(Kind::Stretch.client(), false));
     Form::new(items)
-}
-
-/// `side` scaled by `num / den`, rounded, at least 1.
-/// The largest percentage Resize takes.
-const MOST_PERCENT: i32 = 500;
-/// The largest number a Resize field is read as, so [`scaled`] cannot overflow.
-const MOST_TYPED: i64 = MAX_SIDE as i64 * MOST_PERCENT as i64;
-
-fn scaled(side: i64, num: i64, den: i64) -> i64 {
-    ((side * num + den / 2) / den.max(1)).max(1)
-}
-
-/// Resize's fields after field `id` changed, for a `w` x `h` picture. By converts both fields to
-/// its unit; with Maintain aspect ratio on, the side not typed follows the one typed (Vertical
-/// follows Horizontal when the box is ticked).
-pub(crate) fn stretch_follow(f: &mut Form, id: &str, (w, h): (i32, i32)) {
-    let (w, h) = (i64::from(w.max(1)), i64::from(h.max(1)));
-    let pixels = f.checked(BY_PIXELS) == Some(true);
-    let value = |f: &Form, id: &str| {
-        let n = f.edit_text(id).trim().parse::<i64>().ok();
-        n.filter(|&n| n > 0).map(|n| n.min(MOST_TYPED))
-    };
-    match id {
-        BY_PERCENT | BY_PIXELS => {
-            for (field, side) in [(RESIZE_H, w), (RESIZE_V, h)] {
-                let now = match (pixels, value(f, field)) {
-                    (true, Some(pct)) => scaled(side, pct, 100),
-                    (false, Some(px)) => scaled(px, 100, side).min(MOST_PERCENT.into()),
-                    (true, None) => side,
-                    (false, None) => 100,
-                };
-                f.show_edit_text(field, &now.to_string());
-            }
-            let unit = match pixels {
-                true => tr!("stretch-pixels"),
-                false => tr!("stretch-percent"),
-            };
-            f.set_text(RESIZE_H_UNIT, &unit);
-            f.set_text(RESIZE_V_UNIT, &unit);
-        }
-        KEEP_RATIO | RESIZE_H | RESIZE_V if f.checked(KEEP_RATIO) == Some(true) => {
-            let (from, to, (a, b)) = match id {
-                RESIZE_V => (RESIZE_V, RESIZE_H, (w, h)),
-                _ => (RESIZE_H, RESIZE_V, (h, w)),
-            };
-            if let Some(n) = value(f, from) {
-                let follows = match pixels {
-                    true => scaled(n, a, b),
-                    false => n,
-                };
-                f.show_edit_text(to, &follows.to_string());
-            }
-        }
-        _ => {}
-    }
 }
 
 pub fn flip_form() -> Form {
@@ -298,6 +184,7 @@ const PERCENT: (i32, i32) = (-100, 100);
 const RADIUS_RANGE: (i32, i32) = (1, 100);
 const AMOUNT_RANGE: (i32, i32) = (0, 500);
 const DEGREES: (i32, i32) = (-360, 360);
+const SKEW_RANGE: (i32, i32) = (-89, 89);
 
 /// An effect field: its id, label, first value, unit and range.
 type Field = (&'static str, String, i32, &'static str, (i32, i32));
@@ -389,15 +276,6 @@ pub fn fonts_form(families: &[String], font: &textbox::Font) -> Form {
         Item::check(ITALIC, 280, 10, &tr!("fonts-italic")).checked(font.italic),
         Item::check(UNDERLINE, 334, 10, &tr!("fonts-underline")).checked(font.underline),
     ])
-}
-
-/// A whole number in `lo..=hi`.
-fn number(f: &Form, id: &str, lo: i32, hi: i32) -> Option<i32> {
-    f.edit_text(id)
-        .trim()
-        .parse::<i32>()
-        .ok()
-        .filter(|n| (lo..=hi).contains(n))
 }
 
 impl Paint {
@@ -513,7 +391,7 @@ impl Paint {
             }
             Some(form::Event::None) | None => Reply::none(),
             Some(form::Event::Changed(id)) if kind == Kind::Stretch => {
-                stretch_follow(f, id, (self.doc.img.w, self.doc.img.h));
+                resizeform::follow(f, id, (self.doc.img.w, self.doc.img.h), MAX_SIDE);
                 Reply::redraw()
             }
             Some(form::Event::Changed(_)) if matches!(kind, Kind::Effect(_)) => {
@@ -539,7 +417,6 @@ impl Paint {
             return false;
         };
         let img = &self.doc.img;
-        let bad_size = |max: i32| tr!("bad-size", max = max);
         let out = match kind {
             Kind::Attributes => {
                 match (
@@ -549,28 +426,14 @@ impl Paint {
                     (Some(w), Some(h)) => {
                         Ok(Change::Picture(img.with_size(w, h, self.doc.secondary)))
                     }
-                    _ => Err(bad_size(MAX_SIDE)),
+                    _ => Err(tr!("bad-size", max = MAX_SIDE)),
                 }
             }
             Kind::Stretch => {
-                let pixels = f.checked(BY_PIXELS) == Some(true);
-                let most = if pixels { MAX_SIDE } else { MOST_PERCENT };
-                let fields = (
-                    number(f, RESIZE_H, 1, most),
-                    number(f, RESIZE_V, 1, most),
-                    number(f, SKEW_H, -89, 89),
-                    number(f, SKEW_V, -89, 89),
-                );
-                match fields {
-                    (Some(rh), Some(rv), Some(sh), Some(sv)) => {
-                        let side = |n: i32, typed: i32| match pixels {
-                            true => typed,
-                            false => {
-                                scaled(n.into(), typed.into(), 100).min(MAX_SIDE.into()) as i32
-                            }
-                        };
-                        let (w, h) = (side(img.w, rh), side(img.h, rv));
-                        let filter = Filter::ALL[f.combo_selected(FILTER).unwrap_or(0)];
+                let skew = (ranged(f, SKEW_H, SKEW_RANGE), ranged(f, SKEW_V, SKEW_RANGE));
+                match (resizeform::size(f, (img.w, img.h), MAX_SIDE), skew) {
+                    (Ok((w, h)), (Ok(sh), Ok(sv))) => {
+                        let filter = resizeform::filter(f);
                         let (grown_w, grown_h) = skewed_size(w, h, sh, sv);
                         let sides = |w: i32, h: i32| (w as u32, h as u32);
                         let px = |w: i64, h: i64| w as u64 * h as u64;
@@ -593,7 +456,7 @@ impl Paint {
                             }))
                         }
                     }
-                    _ => Err(bad_size(most)),
+                    (Err(e), _) | (_, (Err(e), _) | (_, Err(e))) => Err(e),
                 }
             }
             Kind::Flip => {

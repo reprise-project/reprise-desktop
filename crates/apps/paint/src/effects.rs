@@ -17,7 +17,7 @@ pub(crate) const SETTLE: Duration = Duration::from_millis(150);
 const PREVIEW_COST: u64 = 64_000_000;
 
 /// The most memory an effect or a resize may work in, beyond the picture and its undo copy.
-pub(crate) const MEMORY_CAP: u64 = 3 << 30;
+pub(crate) const MEMORY_CAP: u64 = repriseapp::picture::WORK_CAP;
 
 /// Paint's own copies around a job: the source pixels, the worker's RGBA and the result.
 const PAINT_BYTES: u64 = 12;

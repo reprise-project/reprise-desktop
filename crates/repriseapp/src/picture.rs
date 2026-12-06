@@ -1,5 +1,5 @@
 //! Picture operations on straight-alpha RGBA: resizing with a choice of filter and the colour
-//! and focus effects. Pure functions with no I/O, for Paint.
+//! and focus effects. Pure functions with no I/O, for Paint and the Image Viewer.
 //!
 //! Resampling and blur work on premultiplied colour, so a transparent pixel's hidden colour
 //! never bleeds into its neighbours; the colour effects and sharpen leave alpha as it is.
@@ -138,6 +138,14 @@ pub fn resize(img: &RgbaImage, w: u32, h: u32, filter: Filter) -> RgbaImage {
         return RgbaImage::from_fn(w, h, |x, y| *img.get_pixel(at(x, w, sw), at(y, h, sh)));
     }
     straight(&imageops::resize(&premultiplied(img), w, h, filter.kind()))
+}
+
+/// The most memory a resize or effect works in, beside the picture it starts from.
+pub const WORK_CAP: u64 = 3 << 30;
+
+/// [`WORK_CAP`], or half of `mem_total` bytes when that is less.
+pub fn work_cap(mem_total: Option<u64>) -> u64 {
+    mem_total.map_or(WORK_CAP, |m| (m / 2).min(WORK_CAP))
 }
 
 /// The memory [`resize`] works in, for a `from` picture stretched to `to`.

@@ -14,6 +14,7 @@ mod load;
 mod menu;
 mod orient;
 mod print;
+mod resize;
 mod save;
 mod strip;
 mod toolbar;
@@ -129,6 +130,8 @@ struct Viewer {
     error: NoticeBox,
     open: Option<FileDlg>,
     saveas: Option<save::SaveAs>,
+    /// Image > Resize's dialog.
+    resize: Option<resize::Dialog>,
     /// Save As's last JPEG quality.
     quality: u8,
     /// Save As's question whether to replace a file, and the type to write it as.
@@ -212,6 +215,7 @@ impl Viewer {
             error: NoticeBox::default(),
             open: None,
             saveas: None,
+            resize: None,
             quality: repriseapp::saveas::DEFAULT_QUALITY,
             questions: Asks::new(save::QUESTION),
             saving: None,
@@ -561,6 +565,15 @@ impl App for Viewer {
                 });
             }
         }
+        if self.resize.is_some() {
+            kids.push(Child {
+                id: resize::RESIZE,
+                title: tr!("title-resize"),
+                size: self.forms.text.size(resize::CLIENT),
+                fixed: true,
+                modal: true,
+            });
+        }
         kids.extend(self.questions.child(&self.dialog_text, &self.forms));
         kids
     }
@@ -589,6 +602,7 @@ impl App for Viewer {
             w if self.questions.owns(w) => self.question_event(w, ev),
             OPEN => self.open_event(ev, ctx),
             save::SAVE_AS => self.saveas_event(ev, ctx),
+            resize::RESIZE => self.resize_event(ev, ctx),
             _ => {
                 let reply = self.main_event(ev, ctx);
                 Reply {
@@ -633,6 +647,17 @@ impl App for Viewer {
                         Rect::new(0, 0, w, h),
                         self.forms.fonts.size_px,
                     );
+                }
+            }
+            resize::RESIZE => {
+                c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
+                if let Some(f) = self.resize.as_ref().map(|d| &d.form) {
+                    let paint = Paint {
+                        s: 1,
+                        ..self.forms.paint()
+                    };
+                    let px = self.forms.fonts.size_px;
+                    reprisekit::controls::form::draw(c, &self.dialog_text, &paint, f, true, px);
                 }
             }
             _ => self.draw_main(c, ctx),
@@ -684,10 +709,19 @@ impl Extended for Viewer {
         if self.printing.owns(win) {
             return self.printing.parent(win);
         }
-        self.questions.parent(win).or(Some(MAIN))
+        (self.questions.parent(win))
+            .or_else(|| self.error.parent(win))
+            .or(Some(MAIN))
     }
 
     fn drop_form(&mut self, win: WinId) -> Option<DropForm<'_>> {
+        if win == resize::RESIZE {
+            let px = Some(self.forms.fonts.size_px);
+            return Some(DropForm {
+                form: &mut self.resize.as_mut()?.form,
+                px,
+            });
+        }
         self.printing.drop_form(win)
     }
 
@@ -730,6 +764,11 @@ impl Extended for Viewer {
                 if let Some(d) = self.file_dlg(win) {
                     let (w, h) = d.client();
                     d.access(tree, Rect::new(0, 0, w, h), dt, forms.fonts.size_px);
+                }
+            }
+            resize::RESIZE => {
+                if let Some(d) = &self.resize {
+                    repriseapp::oneshot::access_form(&d.form, tree, dt, forms.fonts.size_px);
                 }
             }
             _ => self.access_main(tree, ctx),

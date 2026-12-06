@@ -44,6 +44,7 @@ pub(crate) mod row {
     pub const ROTATE_CCW: usize = 1;
     pub const FLIP_H: usize = 3;
     pub const FLIP_V: usize = 4;
+    pub const RESIZE: usize = 6;
     pub const MENU_BAR: usize = 0;
 }
 
@@ -100,6 +101,8 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 MenuItem::Separator,
                 mi(&tr!("menu-flip-horizontal"), None),
                 mi(&tr!("menu-flip-vertical"), None),
+                MenuItem::Separator,
+                mi(&tr!("menu-resize"), None),
             ],
         ),
     ]
@@ -156,6 +159,7 @@ impl Viewer {
             (title::IMAGE, row::ROTATE_CCW) => return self.turn(Orient::CCW),
             (title::IMAGE, row::FLIP_H) => return self.turn(Orient::FLIP_H),
             (title::IMAGE, row::FLIP_V) => return self.turn(Orient::FLIP_V),
+            (title::IMAGE, row::RESIZE) => self.resize_dialog(),
             _ => {}
         }
         Reply::redraw()
@@ -233,6 +237,7 @@ impl Viewer {
             (title::IMAGE, row::ROTATE_CCW, shown),
             (title::IMAGE, row::FLIP_H, flips),
             (title::IMAGE, row::FLIP_V, flips),
+            (title::IMAGE, row::RESIZE, file && shown),
         ];
         for (t, r, on) in live {
             if let MenuItem::Entry { enabled, .. } = &mut self.bar.menus[t][r] {
