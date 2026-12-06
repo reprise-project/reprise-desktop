@@ -519,6 +519,56 @@ fn a_colour_and_quality_without_a_preset_save_the_quality_their_fallback_prints(
 }
 
 #[test]
+fn a_grey_choice_whose_fallback_preset_prints_colour_saves_colour() {
+    let ppd = "*PPD-Adobe: \"4.3\"
+*DefaultcupsPrintQuality: Normal
+*cupsPrintQuality Normal/Normal: \"\"
+*cupsPrintQuality High/High: \"\"
+*DefaultColorModel: RGB
+*ColorModel Gray/Grayscale: \"\"
+*ColorModel RGB/Color: \"\"
+*APPrinterPreset Gray_High/Best Black and White: \"*cupsPrintQuality High *ColorModel Gray
+  com.apple.print.preset.quality high com.apple.print.preset.output-mode monochrome\"
+*End
+*APPrinterPreset Color/Color: \"*cupsPrintQuality Normal *ColorModel RGB
+  com.apple.print.preset.quality mid com.apple.print.preset.output-mode color\"
+*End
+";
+    let settled = |ppd: &str, color: &str, quality: i32| {
+        Change {
+            defaults: vec![
+                ("print-color-mode-default".into(), Value::keyword(color)),
+                ("print-quality-default".into(), Value::Enum(quality)),
+            ],
+            ..Change::default()
+        }
+        .settled(ppd.as_bytes())
+        .defaults
+    };
+    assert_eq!(
+        settled(ppd, "monochrome", 4),
+        [
+            ("print-color-mode-default".into(), Value::keyword("color")),
+            ("print-quality-default".into(), Value::Enum(4)),
+        ],
+        "a grey normal-quality pair falls back to the colour preset"
+    );
+    assert_eq!(
+        settled(ppd, "monochrome", 5)[0].1,
+        Value::keyword("monochrome")
+    );
+    let black = ppd.replace("Gray\n  com", "Black\n  com").replace(
+        "*ColorModel RGB/",
+        "*ColorModel Black/Black Only: \"\"\n*ColorModel RGB/",
+    );
+    assert_eq!(
+        settled(&black, "monochrome", 5)[0].1,
+        Value::keyword("monochrome"),
+        "a grey preset that picks Black prints grey"
+    );
+}
+
+#[test]
 fn a_default_reported_twice_reads_as_the_ppds_and_the_next_change_deletes_the_queue_option() {
     let g = group(vec![
         ("media-default", vec![Value::keyword("iso_a5_148x210mm")]),

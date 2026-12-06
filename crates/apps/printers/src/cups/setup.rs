@@ -53,22 +53,27 @@ impl Change {
             && self.defaults.is_empty()
     }
 
-    /// It with its print-quality default the one the queue's `ppd` prints its colour and
-    /// quality at: a pair with no preset of its own marks the preset it falls back to, so the
-    /// queue's default names that preset's quality.
+    /// It with its print-color-mode and print-quality defaults the ones the queue's `ppd` prints
+    /// its colour and quality at: a pair with no preset of its own marks the preset it falls back
+    /// to, so the queue's defaults name that preset's colour and quality.
     pub(super) fn settled(mut self, ppd: &[u8]) -> Change {
         let text = |key: &str| {
             let (_, v) = self.defaults.iter().find(|(k, _)| k == key)?;
             value_text(v)
         };
         let color = text("print-color-mode-default");
-        let picked = text("print-quality-default")
-            .and_then(|q| ppd::preset_quality(ppd, color.as_deref(), &q));
-        if let Some(q) = picked {
-            for (k, v) in &mut self.defaults {
-                if k == "print-quality-default" {
-                    *v = Value::Enum(q);
-                }
+        let quality = text("print-quality-default");
+        let picked_quality = quality
+            .as_deref()
+            .and_then(|q| ppd::preset_quality(ppd, color.as_deref(), q));
+        let picked_color = color
+            .as_deref()
+            .and_then(|c| ppd::preset_color(ppd, Some(c), quality.as_deref()));
+        for (k, v) in &mut self.defaults {
+            match (k.as_str(), picked_color, picked_quality) {
+                ("print-color-mode-default", Some(c), _) => *v = Value::keyword(c),
+                ("print-quality-default", _, Some(q)) => *v = Value::Enum(q),
+                _ => {}
             }
         }
         self
