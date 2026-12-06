@@ -685,6 +685,8 @@ filesheet-drive-file-system = File system:
 filesheet-drive-used-space = Used space:
 filesheet-drive-free-space = Free space:
 filesheet-drive-capacity = Capacity:
+filesheet-drive-device = Device:
+filesheet-drive-eject = &Eject
 
 ## filesheet-checksums
 filesheet-checksums-copy = &Copy

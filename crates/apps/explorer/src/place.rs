@@ -703,8 +703,13 @@ pub fn row_device<'a>(devices: &'a [Device], it: &Item) -> Option<&'a Device> {
 /// unmounted with its device as the path.
 pub fn row_volume<'a>(volumes: &'a Snapshot, it: &Item) -> Option<&'a Volume> {
     it.drive?;
+    volume_at(volumes, &it.path)
+}
+
+/// The volume mounted at `path`, or the unmounted one whose device `path` is.
+pub fn volume_at<'a>(volumes: &'a Snapshot, path: &Path) -> Option<&'a Volume> {
     volumes.volumes.iter().find(|v| {
-        v.mounts.contains(&it.path) || (v.mounts.is_empty() && Path::new(&v.device) == it.path)
+        v.mounts.iter().any(|m| m == path) || (v.mounts.is_empty() && Path::new(&v.device) == path)
     })
 }
 
@@ -718,7 +723,16 @@ pub fn eject_target<'a>(
     volumes: &'a Snapshot,
     it: &Item,
 ) -> Option<(&'a Volume, Option<&'a Disk>)> {
-    let v = row_volume(volumes, it).filter(|v| volumes.removable(v))?;
+    it.drive?;
+    eject_target_at(volumes, &it.path)
+}
+
+/// [`eject_target`] for the volume at `path` ([`volume_at`]).
+pub fn eject_target_at<'a>(
+    volumes: &'a Snapshot,
+    path: &Path,
+) -> Option<(&'a Volume, Option<&'a Disk>)> {
+    let v = volume_at(volumes, path).filter(|v| volumes.removable(v))?;
     match (volumes.disk_of(v), &v.image) {
         (None, None) => None,
         (disk, _) => Some((v, disk)),
@@ -2052,6 +2066,12 @@ mod tests {
             eject_target(&snap, &folder).is_none(),
             "a plain folder has no Eject"
         );
+        assert_eq!(
+            eject_target_at(&snap, Path::new("/run/media/u/CARD")).map(|(v, _)| v.device.as_str()),
+            Some("/dev/sdc1"),
+            "a drive's sheet ejects by its mount"
+        );
+        assert!(eject_target_at(&snap, Path::new("/")).is_none());
         assert!(unmounted_volume(&snap, &stick).is_some());
         assert!(
             unmounted_volume(&snap, &card).is_none(),

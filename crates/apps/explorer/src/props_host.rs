@@ -434,6 +434,7 @@ impl Explorer {
             opened_read_only: filesheet::read_only(&sheet.pages[0]),
             opened_name: String::new(),
             caption: it.label().to_string(),
+            drive: None,
             restore: Some(crate::fileops::BinItem {
                 path: it.path.clone(),
                 record: it.trashed.as_deref().cloned(),
@@ -466,7 +467,10 @@ impl Explorer {
         let names = [d.kind().icon(), "drive-harddisk"];
         let icon = waits.first(&mut ctx.icons, &names, ICON_PX);
         let name = d.name();
-        let facts = crate::props_dialog::drive_facts(d);
+        let facts = filesheet::DriveFacts {
+            eject: crate::place::eject_target_at(&self.volumes, &d.mount).is_some(),
+            ..crate::props_dialog::drive_facts(d)
+        };
         let page = filesheet::drive_page(&facts, &name, icon);
         let sheet = PropSheet::new(
             &[&tr!("props-drive-general")],
@@ -478,6 +482,7 @@ impl Explorer {
             opened_name: String::new(),
             caption: name,
             restore: None,
+            drive: Some(d.mount.clone()),
             info: g.info.clone(),
             set: None,
             robots: None,
@@ -566,6 +571,7 @@ impl Explorer {
             opened_name: shown,
             caption: title,
             restore: None,
+            drive: None,
             set: None,
             robots: filesheet::robots_states(info.robots.map(|r| r.map(Some))),
             adv: None,
@@ -685,6 +691,7 @@ impl Explorer {
             opened_name: String::new(),
             caption,
             restore: None,
+            drive: None,
             info,
             robots: filesheet::robots_states(set.robots),
             adv: None,
@@ -877,6 +884,12 @@ impl Explorer {
                         (self.props.as_ref()).map(|p| (p.info.path.clone(), p.id()))
                 {
                     return self.change_default(&path, sheet, ctx);
+                }
+                if let form::Event::Pressed(filesheet::EJECT) = ev
+                    && let Some(mount) = self.props.as_ref().and_then(|p| p.drive.clone())
+                {
+                    let closed = self.close_props(ctx);
+                    return closed.and(self.eject_at(&mount, ctx));
                 }
                 if let form::Event::Pressed(RESTORE) = ev
                     && let Some(item) = self.props.as_ref().and_then(|p| p.restore.clone())

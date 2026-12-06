@@ -958,14 +958,16 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: b
         let band_y = if with_blue { 14229 } else { 13151 };
         c.fill_rect(Rect::new(0, band_y, 950, 440), cs.background);
         let facts = filesheet::DriveFacts {
-            type_name: "Local Disk".into(),
-            file_system: "ext4".into(),
+            type_name: "USB Drive".into(),
+            file_system: "vfat".into(),
             used: "12.3 GB (13,207,024,435 bytes)".into(),
             free: "47.6 GB (51,110,054,707 bytes)".into(),
             capacity: "59.9 GB (64,317,079,142 bytes)".into(),
             space: (13_207_024_435, 64_317_079_142),
+            device: "/dev/sdb1".into(),
+            eject: true,
         };
-        let page = filesheet::drive_page(&facts, "Local Disk (/)", None);
+        let page = filesheet::drive_page(&facts, "USB Drive", None);
         let sheet = PropSheet::new(
             &["General"],
             vec![page],
