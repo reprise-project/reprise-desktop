@@ -184,3 +184,16 @@ fn spawned_the_confined_renderer_cannot_open_a_socket_or_start_a_thread() {
     let status = confined(|| std::thread::spawn(|| ()).join().is_ok());
     assert_eq!(status.signal(), Some(libc::SIGSYS), "{status}");
 }
+
+#[test]
+fn spawned_a_thumbnail_is_the_first_page_fitted_in_its_square() {
+    let file = fixture::pages(&[(200, 100), (100, 400)]);
+    let c = reprise_docview::thumbnail::first_page(&program(), &args(), &file, 64).unwrap();
+    assert_eq!(
+        (c.width, c.height),
+        (64, 32),
+        "the first page, 200 x 100 points"
+    );
+    assert_eq!(c.pixels[(32 - 10) * 64 + 16], 0xFF00_00FF, "inside the box");
+    assert_eq!(c.pixels[3 * 64 + 48], 0xFFFF_FFFF, "the page's white");
+}

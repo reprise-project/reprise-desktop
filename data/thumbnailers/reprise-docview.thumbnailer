@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=reprise-docview
+Exec=reprise-docview --thumbnail %s %i %o
+MimeType=application/pdf;application/x-pdf;

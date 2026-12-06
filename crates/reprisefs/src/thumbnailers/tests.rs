@@ -102,6 +102,16 @@ fn an_exact_type_beats_a_wildcard_and_an_earlier_folder_wins() {
         "b.thumbnailer",
         entry("mine %i %o", "application/pdf;"),
     );
+    w(
+        sys.path(),
+        "reprise-docview.thumbnailer",
+        entry("ours %i %o", "application/pdf;application/x-ours;"),
+    );
+    w(
+        sys.path(),
+        "papers.thumbnailer",
+        entry("papers %i %o", "application/x-ours;"),
+    );
     w(home.path(), "gone.thumbnailer", {
         "[Thumbnailer Entry]\nTryExec=/nonexistent/x\nExec=x %i\nMimeType=image/x-xcf;\n".into()
     });
@@ -112,6 +122,11 @@ fn an_exact_type_beats_a_wildcard_and_an_earlier_folder_wins() {
             .map(|t| crate::apps::exec_argv(&t.exec)[0].clone())
     };
     assert_eq!(program("application/pdf").as_deref(), Some("mine"));
+    assert_eq!(
+        program("application/x-ours").as_deref(),
+        Some("ours"),
+        "Reprise's own comes first in its folder"
+    );
     assert_eq!(program("video/mp4").as_deref(), Some("mp4"));
     assert_eq!(program("VIDEO/WEBM").as_deref(), Some("vid"));
     assert_eq!(program("font/otf").as_deref(), Some("myfont"));

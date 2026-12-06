@@ -545,6 +545,7 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
             ("dp_music", "defaultspage-music"),
             ("dp_video", "defaultspage-video"),
             ("dp_photos", "defaultspage-photos"),
+            ("dp_documents", "defaultspage-documents"),
             ("dp_editor", "defaultspage-text-editor"),
             ("dp_files", "defaultspage-file-manager"),
             ("dp_terminal", "defaultspage-terminal"),

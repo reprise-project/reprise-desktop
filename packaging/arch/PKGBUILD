@@ -11,7 +11,7 @@ makedepends=('rust' 'clang' 'nasm' 'git' 'pkgconf' 'python')
 optdepends=('ttf-tahoma: Wine'\''s Tahoma, the UI font the layouts are tuned for' 'ttf-dejavu: fallback font' 'noto-fonts: Noto Sans, the face Glass sets its text in without Segoe UI or Selawik' 'noto-fonts-cjk: Chinese, Japanese and Korean text' 'wqy-bitmapfont: crisp Chinese text in Reprise'\''s own text with antialias = false' 'noto-fonts-emoji: colour emoji in text and the Super+. picker' 'xdg-utils: the Start menu Internet and Help rows, the Edit File... button in Reprise Settings, a network'\''s sign-in page, Send To > Mail Recipient, and email attachments for mail programs other than Thunderbird and Evolution'
             'shared-mime-info: file kinds and icons on the desktop, in Explorer and on Properties'
             'bubblewrap: the jail the thumbnailers and the font preview run in; without it only pictures get thumbnails'
-            'papers: PDF, PostScript, DjVu and comic book thumbnails in Explorer and the file dialogs (evince-thumbnailer from evince works too)'
+            'papers: PostScript, DjVu and comic book thumbnails in Explorer and the file dialogs (evince-thumbnailer from evince works too); Document Viewer draws PDF ones'
             'ffmpegthumbnailer: video thumbnails in Explorer and the file dialogs'
             'mpv: a player for music and videos, recommended in Open With for them'
             'gnome-font-viewer: font thumbnails in Explorer and the file dialogs'
@@ -171,6 +171,7 @@ package() {
   install -Dm644 data/reprise-mimeapps.list "$pkgdir/usr/share/applications/reprise-mimeapps.list"
   install -Dm644 data/apps/reprise-install.desktop "$pkgdir/usr/share/applications/reprise-install.desktop"
   install -Dm644 data/mime/reprise.xml "$pkgdir/usr/share/mime/packages/reprise.xml"
+  install -Dm644 data/thumbnailers/reprise-docview.thumbnailer "$pkgdir/usr/share/thumbnailers/reprise-docview.thumbnailer"
   install -Dm644 config.example.toml "$pkgdir/usr/share/doc/reprise/config.example.toml"
   install -Dm644 "$srcdir/THIRD-PARTY-NOTICES" "$pkgdir/usr/share/licenses/reprise/THIRD-PARTY-NOTICES"
   for ftl in data/locale/*/*.ftl; do

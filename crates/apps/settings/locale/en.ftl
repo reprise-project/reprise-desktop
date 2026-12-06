@@ -795,6 +795,7 @@ defaultspage-mail = &Mail:
 defaultspage-music = M&usic:
 defaultspage-video = &Video:
 defaultspage-photos = P&hotos:
+defaultspage-documents = Docum&ents:
 defaultspage-text-editor = Te&xt editor:
 defaultspage-file-manager = &File manager:
 defaultspage-type = Type

@@ -125,8 +125,9 @@ pub struct Thumbnailers {
 }
 
 impl Thumbnailers {
-    /// Every `*.thumbnailer` in `dirs`, in name order within a folder; a name already seen in an
-    /// earlier folder is skipped, and so is one whose program is not installed.
+    /// Every `*.thumbnailer` in `dirs`, Reprise's own (`reprise-*`) first within a folder, then
+    /// in name order; a name already seen in an earlier folder is skipped, and so is one whose
+    /// program is not installed.
     pub fn load(dirs: &[PathBuf]) -> Thumbnailers {
         Thumbnailers::load_on(dirs, std::env::var_os("PATH").as_deref())
     }
@@ -144,7 +145,10 @@ impl Thumbnailers {
                 .map(|e| e.path())
                 .filter(|p| p.extension().is_some_and(|x| x == "thumbnailer"))
                 .collect();
-            files.sort();
+            files.sort_by_cached_key(|p| {
+                let name = p.file_name().unwrap_or_default().to_owned();
+                (!name.as_encoded_bytes().starts_with(b"reprise-"), name)
+            });
             for path in files {
                 let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
                     continue;

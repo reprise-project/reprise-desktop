@@ -229,6 +229,6 @@ Missing packages disable only their feature.
 - **plocate or fd:** File search in the launcher and Explorer. With both, `fd` adds files changed since the last `updatedb`.
 - **localsearch:** Full-text search in the launcher and Start menu (enable in Settings > Search).
 - **evolution-data-server:** Calendar events under the clock from GNOME Calendar, Evolution, or GNOME Online Accounts.
-- **Freedesktop thumbnailers:** Extra thumbnails (`[thumbnail_cache] external_thumbnailers`): `papers` or `evince` (PDF, PostScript, DjVu, comics), `ffmpegthumbnailer` (videos), `gnome-font-viewer` (fonts), `libgsf` (OpenDocument and Office). Requires `bubblewrap`.
+- **Freedesktop thumbnailers:** Extra thumbnails (`[thumbnail_cache] external_thumbnailers`): Document Viewer's own (PDF), `papers` or `evince` (PostScript, DjVu, comics), `ffmpegthumbnailer` (videos), `gnome-font-viewer` (fonts), `libgsf` (OpenDocument and Office). Requires `bubblewrap`.
 - **A media player (`mpv` recommended):** Plays music and videos, including screen recordings. Open With recommends an installed player for the audio and video types its desktop entry declares.
 - **bubblewrap:** Sandboxes freedesktop thumbnailers, JPEG XL thumbnails, and Explorer Space previews for fonts and JPEG XL.
