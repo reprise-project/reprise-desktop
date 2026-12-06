@@ -1916,31 +1916,16 @@ pub fn control_panel(apps: &[AppEntry]) -> Vec<usize> {
         .collect()
 }
 
-/// The folder `app` is filed in: the first of [`GROUPS`] its `Categories` mention, except that
-/// Reprise's own programs go by the order of their own `Categories`.
-fn folder_of(app: &AppEntry) -> &'static str {
-    let by_priority = || GROUPS.iter().find(|(cat, _)| app.in_category(cat));
-    let own_first = || {
-        let cat = app
-            .categories
-            .iter()
-            .find(|c| GROUPS.iter().any(|(m, _)| m == c))?;
-        GROUPS.iter().find(|(m, _)| m == cat)
-    };
-    let found = if is_own(app) {
-        own_first().or_else(by_priority)
-    } else {
-        by_priority()
-    };
-    found.map(|(_, name)| *name).unwrap_or(OTHER)
-}
-
 /// The program folders of the menus, each with the entries [`one_per_name`] lists in it.
 pub fn group(apps: &[AppEntry]) -> Vec<Group> {
     let listed = one_per_name(apps);
     let mut folders: Vec<Group> = Vec::new();
     for (i, app) in apps.iter().enumerate().filter(|&(i, _)| listed[i]) {
-        let name = folder_of(app);
+        let name = GROUPS
+            .iter()
+            .find(|(cat, _)| app.in_category(cat))
+            .map(|(_, name)| *name)
+            .unwrap_or(OTHER);
         match folders.iter_mut().find(|g| g.name == name) {
             Some(g) => g.apps.push(i),
             None => folders.push(Group {
