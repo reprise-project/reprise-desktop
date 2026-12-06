@@ -69,8 +69,16 @@ pub struct MenuStyle {
 }
 
 impl MenuStyle {
-    /// A Start submenu: its icon column grows with the text size ([`MenuStyle::grown`]).
+    /// A Start submenu; under a look whose menus have a gutter, that look's context menu with icons.
     pub fn submenu(theme: &Theme) -> MenuStyle {
+        if theme
+            .look
+            .style()
+            .and_then(|st| st.menu)
+            .is_some_and(|ml| ml.gutter > 0)
+        {
+            return Self::context(theme, ContextBitmaps::Icons);
+        }
         let sm = theme.look.controls_at_100().start_menu;
         MenuStyle {
             inset: sm.sub,
