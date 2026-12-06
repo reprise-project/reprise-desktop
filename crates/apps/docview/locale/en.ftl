@@ -54,6 +54,15 @@ copy-lost =
        *[other] The text of { $count } pages could not be read and was left out of the copy.
     }
 
+## Find
+
+# A Find Next found no match but passed over pages whose text could not be read.
+find-not-found-lost =
+    { $count ->
+        [one] Cannot find "{ $text }". The text of one page could not be read and was not searched.
+       *[other] Cannot find "{ $text }". The text of { $count } pages could not be read and was not searched.
+    }
+
 ## The Open dialog
 title-open = Open
 open-button = &Open

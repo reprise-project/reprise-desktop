@@ -537,6 +537,46 @@ fn a_copy_leaves_out_a_page_that_could_not_be_read_and_says_so() {
 }
 
 #[test]
+fn a_find_miss_names_the_pages_it_could_not_read_after_reading_each_once_more() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let lose = |v: &mut Viewer| {
+        v.handle(Msg::Drawn {
+            generation: v.generation,
+            seq: v.seen + 1,
+            key: Job::Text(1),
+            got: Err(PageError::Lost("crashed".into())),
+        })
+    };
+    lose(&mut v);
+    v.last_find.text = "nowhere".into();
+    key(&mut v, keysym::F3, false, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert!(
+        v.texts.get(1).is_some_and(|t| !t.lost),
+        "the page read again"
+    );
+    let said = |v: &Viewer| v.error.shown().map(|b| b.fields.text.clone());
+    assert_eq!(
+        said(&v),
+        Some(reprisekit::kit_tr!("find-not-found", text = "nowhere"))
+    );
+    v.error.close();
+    lose(&mut v);
+    key(&mut v, keysym::F3, false, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert!(
+        v.texts.get(1).is_some_and(|t| t.lost),
+        "read again only once"
+    );
+    assert_eq!(
+        said(&v),
+        Some(tr!("find-not-found-lost", text = "nowhere", count = 1))
+    );
+}
+
+#[test]
 fn the_pages_node_holds_their_read_text_and_the_selection() {
     let mut v = opened(fixture::pages(&[(200, 100); 2]));
     let mut ctx = test_ctx();

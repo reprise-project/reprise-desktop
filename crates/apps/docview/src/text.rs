@@ -717,6 +717,20 @@ impl Texts {
         self.bytes = 0;
     }
 
+    /// The pages held whose text could not be read.
+    pub fn lost(&self) -> Vec<u32> {
+        (self.pages.iter())
+            .filter(|(_, (t, _))| t.lost)
+            .map(|(&p, _)| p)
+            .collect()
+    }
+
+    pub fn remove(&mut self, page: u32) {
+        if let Some((t, _)) = self.pages.remove(&page) {
+            self.bytes -= t.bytes();
+        }
+    }
+
     /// Takes `t` as page `page`'s text, then drops the least recently read pages past the
     /// cap, but for `page` and the pages in `keep`.
     pub fn insert(&mut self, page: u32, t: PageText, keep: &[u32]) {
