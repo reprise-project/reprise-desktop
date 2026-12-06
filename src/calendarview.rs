@@ -758,7 +758,7 @@ mod tests {
     }
 
     /// A font landing loads the fonts again on the loop, and the open popup is drawn in them in
-    /// that turn, before its end drops the late bytes no draw took.
+    /// that turn.
     #[test]
     fn a_font_landing_draws_the_open_popup_again_in_the_fonts_loaded_again() {
         let mut h = crate::harness::Harness::new();

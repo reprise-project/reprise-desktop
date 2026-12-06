@@ -643,8 +643,7 @@ pub fn retheme(state: &mut State) {
 
 /// Draws again everything drawn in the fonts but the window frames: the bars, open menus (laid
 /// out again), the desktop, the switcher, balloons, a shown tip, `redraw_panels`' and
-/// `redraw_for_scale`'s surfaces. A look or fonts change and a font landing all come here, and
-/// a landing's late bytes are dropped once this turn ends.
+/// `redraw_for_scale`'s surfaces. A look or fonts change and a font landing all come here.
 fn redraw_text(state: &mut State) {
     state.redraw_taskbars();
     state.refit_menus();

@@ -14,12 +14,15 @@ use crate::fontfallback::{
 };
 use crate::raster::{Canvas, Rect};
 use crate::theme::{Color, FontConfig};
+use freetype::Library;
 use freetype::face::LoadFlag;
-use freetype::{Face, Library};
 use rustc_hash::FxHashMap;
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
+
+/// A FreeType face; one under home holds its file's bytes ([`crate::fontcache`]).
+pub(crate) type Face = freetype::Face<std::sync::Arc<[u8]>>;
 
 /// Fewest characters (grapheme clusters) of a cut label [`TextRenderer::ellipsize_showing`] keeps.
 pub const LEAST_SHOWN: usize = 2;
@@ -305,7 +308,7 @@ impl Glyph {
     }
 }
 
-pub(crate) fn fixed_sizes<B>(f: &Face<B>) -> &[freetype::ffi::FT_Bitmap_Size] {
+pub(crate) fn fixed_sizes<B>(f: &freetype::Face<B>) -> &[freetype::ffi::FT_Bitmap_Size] {
     let raw = f.raw();
     if raw.available_sizes.is_null() {
         return &[];

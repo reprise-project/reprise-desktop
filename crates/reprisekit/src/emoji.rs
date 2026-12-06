@@ -169,9 +169,8 @@ impl EmojiFont {
             };
             let data: Arc<[u8]> = match crate::text::read_whole_font(path) {
                 true => crate::fontcache::read_home_font(path).ok()?,
-                false => std::fs::read(path).ok()?,
-            }
-            .into();
+                false => std::fs::read(path).ok()?.into(),
+            };
             let ft = match lib.new_memory_face2(data.clone(), face.index as isize) {
                 Ok(f) => f,
                 Err(e) => {

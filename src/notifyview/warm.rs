@@ -85,7 +85,13 @@ fn warm_one(
     };
     let b = &mut state.notify.stack[i];
     b.warm_gen += 1;
-    if tx.send((b.serial, b.warm_gen, job)).is_err() {
+    let send = WarmSend {
+        serial: b.serial,
+        generation: b.warm_gen,
+        fonts_landed: state.fonts_landed,
+        job,
+    };
+    if tx.send(send).is_err() {
         opening.forget_job();
         lose_warmer(&mut state.notify);
     }
@@ -101,7 +107,7 @@ fn lose_warmer(v: &mut NotifyView) {
 
 /// The sender to the thread that paints opening layers, started on first use; its results land
 /// through [`land_warm`].
-fn warmer(state: &mut State) -> Option<std::sync::mpsc::Sender<(u64, u64, WarmJob)>> {
+fn warmer(state: &mut State) -> Option<std::sync::mpsc::Sender<WarmSend>> {
     if let Some(tx) = &state.notify.warmer {
         return Some(tx.clone());
     }
@@ -127,7 +133,7 @@ fn warmer(state: &mut State) -> Option<std::sync::mpsc::Sender<(u64, u64, WarmJo
             return None;
         }
     }
-    let (tx, jobs) = std::sync::mpsc::channel::<(u64, u64, WarmJob)>();
+    let (tx, jobs) = std::sync::mpsc::channel::<WarmSend>();
     let spawned = std::thread::Builder::new()
         .name("notify-warm".into())
         .spawn(move || {
@@ -149,19 +155,33 @@ fn warmer(state: &mut State) -> Option<std::sync::mpsc::Sender<(u64, u64, WarmJo
 
 const WARM_SPAWNS: u32 = 3;
 
+/// A job for the painter thread.
+pub(super) struct WarmSend {
+    pub(super) serial: u64,
+    pub(super) generation: u64,
+    /// The loop's [`State::fonts_landed`] when the job was sent.
+    pub(super) fonts_landed: u64,
+    pub(super) job: WarmJob,
+}
+
 /// The painter thread's loop: paints each job with `build` and hands `done` its layers, `None`
 /// for a job that panicked, until `done` returns false.
 pub(super) fn paint_warm_jobs(
-    jobs: std::sync::mpsc::Receiver<(u64, u64, WarmJob)>,
+    jobs: std::sync::mpsc::Receiver<WarmSend>,
     build: impl Fn(WarmJob, &TextRenderer) -> WarmLayers,
     done: impl Fn(u64, u64, Option<WarmLayers>) -> bool,
 ) {
     let mut text: Option<(reprisekit::theme::FontConfig, u64, TextRenderer)> = None;
-    for (serial, generation, job) in jobs {
+    for WarmSend {
+        serial,
+        generation,
+        fonts_landed: landed,
+        job,
+    } in jobs
+    {
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let landed = reprisekit::text::fonts_landed();
-            // A face under home is read again here, where a wait on home holds up only this
-            // thread: a landing's bytes went to the loop's renderer or were dropped at its turn's end.
+            // Loaded again after the loop's reload, which holds the faces that landed: this
+            // thread opens them from the loop's bytes instead of reading home.
             if (text.as_ref()).is_none_or(|(fonts, at, _)| fonts != job.fonts() || *at != landed) {
                 text = Some((job.fonts().clone(), landed, TextRenderer::load(job.fonts())));
             }

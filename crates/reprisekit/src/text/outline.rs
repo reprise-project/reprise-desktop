@@ -108,7 +108,7 @@ impl TextRenderer {
 
 /// Whether FreeType draws glyph `gid` of `face` at `px` from a bitmap strike the outline font
 /// carries.
-fn from_strike(face: &Face, gid: u32, px: u32) -> bool {
+fn from_strike(face: &super::Face, gid: u32, px: u32) -> bool {
     face.has_fixed_sizes()
         && super::strike_ppems(face).any(|p| p == px)
         && face.set_pixel_sizes(0, px).is_ok()
