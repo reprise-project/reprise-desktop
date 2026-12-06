@@ -138,17 +138,26 @@ const FALLOFF: f64 = 0.35;
 /// The gain a saturated colour at a high intensity approaches and never reaches, so every
 /// intensity up to 100 draws its own orbs.
 const MAX_GAIN: f64 = 1.5;
+/// The most a glass colour lighter than the default lifts the orbs toward white, so the arrow
+/// keeps its contrast.
+const MAX_LIFT: f64 = 0.5;
+/// How much a lift deepens the orbs' colour, per unit of lift, so a lifted ink stays saturated.
+const LIFT_CHROMA: f64 = 2.0;
 
 /// The orbs', pill's and drop's inks for a glass colour and intensity. The inks are drawn for the
 /// default glass colour and intensity; another turns their hue by the colour's against the
 /// default's and scales their colour by its saturation and by how much colour the intensity
 /// shows ([`balance`]), so grey or black at intensity 0 draws them grey. The saturation counts up
-/// to [`MAX_SAT_GAIN`] and the scale stays under [`MAX_GAIN`].
+/// to [`MAX_SAT_GAIN`] and the scale stays under [`MAX_GAIN`]. A colour lighter than the default
+/// also lifts the orbs (and only them) toward white by its lightness over the default's, up to
+/// [`MAX_LIFT`], so yellow glass draws yellow orbs rather than olive ones.
 #[derive(Clone, Copy)]
 pub(super) struct Tint {
     /// Radians in the colour-difference plane.
     turn: f64,
     gain: f64,
+    /// The share of the way to white each orb ink's luma rises.
+    lift: f64,
 }
 
 impl Tint {
@@ -163,13 +172,17 @@ impl Tint {
         } else {
             KNEE + (MAX_GAIN - KNEE) * (1.0 - (-(gain - KNEE) / FALLOFF).exp())
         };
+        let ycc = |c: Color| ycc([c.r, c.g, c.b].map(f64::from));
         let angle = |c: Color| {
-            let [_, cb, cr] = ycc([c.r, c.g, c.b].map(f64::from));
+            let [_, cb, cr] = ycc(c);
             cr.atan2(cb)
         };
+        let (y, base_y) = (ycc(s.color)[0], ycc(base.color)[0]);
+        let lighter = ((y - base_y) / (255.0 - base_y)).clamp(0.0, MAX_LIFT);
         Tint {
             turn: angle(s.color) - angle(base.color),
             gain,
+            lift: lighter * gain.min(1.0),
         }
     }
 
@@ -179,16 +192,24 @@ impl Tint {
         Tint {
             turn: if self.gain == 0.0 { 0.0 } else { self.turn },
             gain: self.gain.max(gain),
+            lift: self.lift,
         }
     }
 
     pub(super) fn ink(self, v: u32) -> u32 {
+        self.lifted(v, 0.0)
+    }
+
+    fn orb_ink(self, v: u32) -> u32 {
+        self.lifted(v, self.lift)
+    }
+
+    fn lifted(self, v: u32, lift: f64) -> u32 {
         let [y, cb, cr] = ycc([16, 8, 0].map(|s| f64::from((v >> s) & 0xFF)));
         let (sin, cos) = self.turn.sin_cos();
-        let (cb, cr) = (
-            (cb * cos - cr * sin) * self.gain,
-            (cb * sin + cr * cos) * self.gain,
-        );
+        let gain = self.gain * (1.0 + LIFT_CHROMA * lift);
+        let (cb, cr) = ((cb * cos - cr * sin) * gain, (cb * sin + cr * cos) * gain);
+        let y = y + lift * (255.0 - y);
         let ch = |k: f64| k.round().clamp(0.0, 255.0) as u32;
         let [r, g, b] = from_ycc([y, cb, cr]).map(ch);
         r << 16 | g << 8 | b
@@ -214,11 +235,11 @@ fn from_ycc([y, cb, cr]: [f64; 3]) -> [f64; 3] {
 impl Orb {
     fn tinted(&self, t: Tint) -> Orb {
         Orb {
-            ring: self.ring.map(|v| t.ink(v)),
-            upper: self.upper.map(|(at, v)| (at, t.ink(v))),
-            lower: self.lower.map(|(at, v)| (at, t.ink(v))),
-            rim: self.rim.map(|v| t.ink(v)),
-            arrow: (t.ink(self.arrow.0), self.arrow.1),
+            ring: self.ring.map(|v| t.orb_ink(v)),
+            upper: self.upper.map(|(at, v)| (at, t.orb_ink(v))),
+            lower: self.lower.map(|(at, v)| (at, t.orb_ink(v))),
+            rim: self.rim.map(|v| t.orb_ink(v)),
+            arrow: (t.orb_ink(self.arrow.0), self.arrow.1),
         }
     }
 }
@@ -604,11 +625,13 @@ mod tests {
     }
 
     #[test]
-    fn the_orbs_pin_per_state_and_scale_in_black_and_red_glass() {
+    fn the_orbs_pin_per_state_and_scale_in_black_red_yellow_and_sun_glass() {
         let mut got = Vec::new();
         for (name, s) in [
             ("Black 0", glass([0, 0, 0], 0)),
             ("Red 75", glass([201, 24, 15], 75)),
+            ("Yellow 75", yellow()),
+            ("Sun 30", sun()),
         ] {
             for part in TINTED {
                 for &state in states(part) {
@@ -641,8 +664,15 @@ mod tests {
             RECENT_FILL,
             RECENT_LINE,
         ];
-        for v in inks.chain(other).chain(RECENT_GREYED) {
+        for v in inks.clone().chain(other).chain(RECENT_GREYED) {
             assert_eq!(t.ink(v), v, "{v:06X} in the default glass colour");
+        }
+        for v in inks {
+            assert_eq!(
+                t.orb_ink(v),
+                v,
+                "orb ink {v:06X} in the default glass colour"
+            );
         }
     }
 
@@ -682,6 +712,43 @@ mod tests {
             0xFF_FFFF,
             "the arrow stays white"
         );
+    }
+
+    fn yellow() -> Settings {
+        glass([255, 255, 0], 75)
+    }
+
+    fn sun() -> Settings {
+        glass([250, 226, 9], 30)
+    }
+
+    #[test]
+    fn yellow_and_sun_glass_draw_yellow_orbs_with_a_clear_arrow() {
+        let luma = |p: u32| ycc([16, 8, 0].map(|s| f64::from((p >> s) & 0xFF)))[0];
+        for (name, s) in [("yellow", yellow()), ("sun", sun())] {
+            for part in [Part::NavBack, Part::SlideShow] {
+                let c = frame_in(&s, part, State::Normal, 1);
+                let body = c.get(3, 13);
+                let (hue, sat) = super::super::orb::hue_of(rgb(body));
+                let y = luma(body);
+                assert!(
+                    (40.0..75.0).contains(&hue) && sat > 0.5 && y >= 110.0,
+                    "{name} {part:?} body {body:08X} is a light yellow: hue {hue:.0}, \
+                     saturation {sat:.2}, luma {y:.0}"
+                );
+            }
+            let back = frame_in(&s, Part::NavBack, State::Normal, 1);
+            let beside = luma(back.get(3, 13));
+            assert!(
+                beside < 190.0,
+                "{name}: the body beside the white arrow stays darker than it, luma {beside:.0}"
+            );
+            assert_eq!(
+                back.get(15, 12) & 0xFF_FFFF,
+                0xFF_FFFF,
+                "{name}: the arrow stays white"
+            );
+        }
     }
 
     #[test]
