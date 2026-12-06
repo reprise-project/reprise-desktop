@@ -1,28 +1,28 @@
-Light Personalize @1 0ed8f8b7cc108b63
-Light Personalize @2 8fa9f1e52cc1e963
-Light Taskbar & Windows @1 6f845141673fd450
-Light Taskbar & Windows @2 21b8cd0522d5edde
-Light Display & Sound @1 e03a65bec54d2104
-Light Display & Sound @2 33627d7b3ca5be9d
-Light Devices @1 68cc4c79d3de1e7a
-Light Devices @2 1fde03d8a4d6efb9
-Light Accessibility @1 c23351a7326b9254
-Light Accessibility @2 e28eb37b164ae865
-Light Network @1 4b9624b202d6716c
-Light Network @2 f61452f436c689e1
-Light System @1 930382a04c053e9f
-Light System @2 9e3065189d177f4f
-Dark Personalize @1 f9f33d3805542171
-Dark Personalize @2 667667d5c9ce402e
-Dark Taskbar & Windows @1 9ea5661df17108b5
-Dark Taskbar & Windows @2 9652ef350136fea4
-Dark Display & Sound @1 cdae574573adba03
-Dark Display & Sound @2 fdafcdfb60562d3e
-Dark Devices @1 4aa96aea30ce1e83
-Dark Devices @2 f654361430470a05
-Dark Accessibility @1 d3dee91794f618d5
-Dark Accessibility @2 b28d2380ca94cdf1
-Dark Network @1 ea659dca536fe6a2
-Dark Network @2 166dd73d73631191
-Dark System @1 8f08b1595a9818e6
-Dark System @2 9d45219899652bf3
+Light Personalize @1 b912a1e058174fb4
+Light Personalize @2 81b368c1fc7c48f5
+Light Taskbar & Windows @1 c4a149b90dc16001
+Light Taskbar & Windows @2 8dde5319b42cefcb
+Light Display & Sound @1 dc56675cbe3cb4e8
+Light Display & Sound @2 a1f7ff44b3189844
+Light Devices @1 8bdb6fe3d26bc1bc
+Light Devices @2 a2bce05d15f29136
+Light Accessibility @1 369fea2be1d100b5
+Light Accessibility @2 e84622ddec67318b
+Light Network @1 e14a0eaebf2d3c0d
+Light Network @2 332207e3af1c914d
+Light System @1 7cfca3164f856435
+Light System @2 9d9e862e8053ea8a
+Dark Personalize @1 7d5a6d3fa288af1a
+Dark Personalize @2 2effd41f6873679c
+Dark Taskbar & Windows @1 7ca36e653531e368
+Dark Taskbar & Windows @2 ca034e584e215651
+Dark Display & Sound @1 aad4a0f54e8d249f
+Dark Display & Sound @2 48309364151f8f3f
+Dark Devices @1 4bef9b4de0128d59
+Dark Devices @2 ce90c878318d7e4e
+Dark Accessibility @1 e42744f97ad3a1b0
+Dark Accessibility @2 92915b733cf750cf
+Dark Network @1 2bf7fe431d64d7d3
+Dark Network @2 529d9392d8b239a9
+Dark System @1 3db8fb96079f0fa8
+Dark System @2 0553e01d376cf5ba

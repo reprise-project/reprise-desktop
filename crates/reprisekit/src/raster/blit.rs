@@ -181,7 +181,9 @@ impl Canvas {
 
     /// Blend a coverage mask in `color` at device pixel (x, y); `clip` is
     /// logical. `mask` is row-major and must hold `w * h` bytes (panics
-    /// otherwise). With `antialias` false the mask is thresholded.
+    /// otherwise). With `antialias` false the mask is thresholded. Each
+    /// premultiplied channel, alpha included, moves toward the opaque ink by
+    /// the coverage, so a clear or translucent pixel takes partial ink.
     #[expect(clippy::too_many_arguments)]
     pub fn blit_mask(
         &mut self,
@@ -217,7 +219,8 @@ impl Canvas {
             let r = lerp((dst >> 16) & 0xFF, color.r);
             let g = lerp((dst >> 8) & 0xFF, color.g);
             let b = lerp(dst & 0xFF, color.b);
-            *d = 0xFF00_0000 | r << 16 | g << 8 | b;
+            let a = lerp(dst >> 24, 0xFF);
+            *d = a << 24 | r << 16 | g << 8 | b;
         });
     }
 
@@ -230,9 +233,9 @@ impl Canvas {
         self.blit_mask(x, y, w as usize, h as usize, &mask, color, true, clip);
     }
 
-    /// [`Canvas::blit_mask`] for a translucent canvas: `color` at each
-    /// pixel's coverage laid over the premultiplied pixel beneath, alpha
-    /// included.
+    /// [`Canvas::blit_mask`] rounded to the nearest value and never
+    /// thresholded: `color` at each pixel's coverage laid over the
+    /// premultiplied pixel beneath, alpha included.
     #[expect(clippy::too_many_arguments)]
     pub fn blit_mask_over(
         &mut self,
