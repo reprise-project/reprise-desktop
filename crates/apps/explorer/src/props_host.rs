@@ -60,6 +60,9 @@ impl Explorer {
                 None => self.open_bin_props(ctx),
             };
         }
+        if let Some(v) = self.selected_unmounted() {
+            return self.open_volume_properties(v, ctx);
+        }
         if let Some(it) = chosen {
             let (path, name) = (it.path.clone(), it.label().to_string());
             return self.open_properties(&path, &name, &name, ctx);
@@ -167,6 +170,25 @@ impl Explorer {
             Action::reads(tr!("props-open-properties-properties")),
             work,
             move |ex, glanced, ctx| ex.glanced(glanced, &name, &title, ctx),
+        )
+    }
+
+    /// The sheet of Computer's unmounted volume `v`, its device file read as a file's would be.
+    fn open_volume_properties(&mut self, v: reprisefs::udisks::Volume, ctx: &mut Ctx) -> Reply {
+        let path = PathBuf::from(&v.device);
+        let name = crate::place::volume_item(&self.volumes, &v).name;
+        let (apps, globs) = (self.app_index.clone(), self.globs.clone());
+        let scale = ctx.icons.scale();
+        let read = name.clone();
+        let work = move |_: &Gate| glance(&path, &read, &apps, &globs, None, scale);
+        self.act(
+            ctx,
+            Action::reads(tr!("props-open-properties-properties")),
+            work,
+            move |ex, glanced, ctx| match glanced {
+                Ok(g) => ex.open_sheet(SheetRead::Volume(g, v), ctx),
+                Err(e) => ex.glanced(Err(e), &name, &name, ctx),
+            },
         )
     }
 
@@ -325,7 +347,7 @@ impl Explorer {
     }
 
     fn due_sheet(&mut self, read: SheetRead, refresh: Option<u64>, ctx: &mut Ctx) -> Reply {
-        if let SheetRead::One(g, _) | SheetRead::Bin(g, _) = &read {
+        if let SheetRead::One(g, _) | SheetRead::Bin(g, _) | SheetRead::Volume(g, _) = &read {
             ctx.icons.put_files_at(g.files.clone(), g.scale);
         }
         self.props_due = Some((read, IconWaits::default(), refresh));
@@ -347,6 +369,7 @@ impl Explorer {
                 None => self.build_props(g, title.clone(), &mut waits, ctx),
             }),
             SheetRead::Bin(g, it) => Some(self.build_bin_props(g, it, &mut waits, ctx)),
+            SheetRead::Volume(g, v) => Some(self.build_volume_props(g, v, &mut waits, ctx)),
             SheetRead::Set(items, caption) => {
                 self.build_set_props(items, caption.clone(), &mut waits, ctx)
             }
@@ -493,6 +516,63 @@ impl Explorer {
             drive: Some(d.clone()),
             relabel,
             volume,
+            labelling: false,
+            info: g.info.clone(),
+            set: None,
+            robots: None,
+            adv: None,
+            summary: None,
+            own_icon: None,
+            icon_chosen: None,
+            picture_chosen: None,
+            picks: Default::default(),
+            checksums: Default::default(),
+            walk: Default::default(),
+            opened: 0,
+            sheet,
+        }
+    }
+
+    /// An unmounted volume's sheet: [`filesheet::drive_page`] from what UDisks2 knows of it,
+    /// named as its row in Computer, with no space to show and so no pie.
+    fn build_volume_props(
+        &self,
+        g: &Glanced,
+        v: &reprisefs::udisks::Volume,
+        waits: &mut IconWaits,
+        ctx: &mut Ctx,
+    ) -> Props {
+        let row = crate::place::volume_item(&self.volumes, v);
+        let kind = row.drive.unwrap_or(reprisefs::places::DriveKind::Removable);
+        let icon = waits.first(&mut ctx.icons, &[kind.icon(), "drive-harddisk"], ICON_PX);
+        let relabel = Some(v.clone()).filter(|v| self.labelable(v));
+        let label = relabel.as_ref().map(crate::volumes::label_text);
+        let facts = filesheet::DriveFacts {
+            type_name: kind.label(),
+            file_system: reprisefs::places::fs_name(&v.fs_type).to_string(),
+            capacity: match v.size {
+                0 => String::new(),
+                n => reprisefs::props::format_size(n),
+            },
+            device: v.device.clone(),
+            eject: crate::place::eject_target_of(&self.volumes, v).is_some(),
+            label: label.clone(),
+            ..Default::default()
+        };
+        let page = filesheet::drive_page(&facts, &row.name, icon);
+        let sheet = PropSheet::new(
+            &[&tr!("props-drive-general")],
+            vec![page],
+            (SHEET_W, filesheet::DRIVE_SHEET_H),
+        );
+        Props {
+            opened_read_only: filesheet::read_only(&sheet.pages[0]),
+            opened_name: label.unwrap_or_default(),
+            caption: row.name,
+            restore: None,
+            drive: None,
+            relabel,
+            volume: Some(v.clone()),
             labelling: false,
             info: g.info.clone(),
             set: None,
@@ -1626,6 +1706,8 @@ pub(crate) enum SheetRead {
     Bin(Glanced, reprisefs::listing::Item),
     /// The combined sheet over several items, and its caption.
     Set(Vec<FileInfo>, String),
+    /// Computer's unmounted volume's, its device file glanced.
+    Volume(Glanced, reprisefs::udisks::Volume),
 }
 
 enum SheetIcon {

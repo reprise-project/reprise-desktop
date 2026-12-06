@@ -422,14 +422,14 @@ impl Explorer {
     }
 
     /// The open drive sheet's volume as UDisks2 shows it now, while it is the volume the sheet
-    /// opened on and, for a mounted drive's sheet, still mounted where the sheet's drive is.
+    /// opened on, still mounted where the sheet's drive is, or still unmounted for an unmounted one.
     pub(crate) fn sheet_volume(&self) -> Option<&Volume> {
         let p = self.props.as_ref()?;
         let opened = p.volume.as_ref()?;
         let now = (self.volumes.volume(&opened.path)).filter(|v| same_volume(v, opened))?;
         match &p.drive {
             Some(d) => now.mounts.contains(&d.mount).then_some(now),
-            None => Some(now),
+            None => now.mounts.is_empty().then_some(now),
         }
     }
 
@@ -624,6 +624,7 @@ impl Explorer {
             return self.close_props(ctx);
         }
         let named = wrote.and_then(|label| self.drive_labelled(label));
+        let unmounted = wrote.and_then(|label| self.volume_labelled(label));
         if let Some(p) = self.props.as_mut() {
             p.labelling = false;
             if let Some(label) = wrote {
@@ -632,6 +633,8 @@ impl Explorer {
             if let Some(d) = named {
                 p.caption = d.name();
                 p.drive = Some(d);
+            } else if let Some(caption) = unmounted {
+                p.caption = caption;
             }
             let on = p.dirty();
             p.sheet.set_apply_enabled(on);
@@ -652,6 +655,15 @@ impl Explorer {
         all.push(d);
         reprisefs::places::mark_twins(&mut all);
         all.pop()
+    }
+
+    /// The caption of the open sheet over an unmounted volume once its label is `label`: its
+    /// row's name in Computer.
+    fn volume_labelled(&self, label: &str) -> Option<String> {
+        let p = self.props.as_ref().filter(|p| p.drive.is_none())?;
+        let mut v = p.volume.clone()?;
+        v.label = (!label.is_empty()).then(|| label.to_string());
+        Some(place::volume_item(&self.volumes, &v).name)
     }
 
     /// Computer's refresh scans the drives again; elsewhere only the scan runs.
