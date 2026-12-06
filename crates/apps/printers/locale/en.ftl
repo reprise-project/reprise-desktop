@@ -143,6 +143,8 @@ wizard-address-hint = A host name, an IP address or a URI (socket://host:9100)
 # What a screen reader calls the list under the first choice and the field under the second.
 wizard-found-list = Printers found
 wizard-address = Printer address
+# What a screen reader calls the driver list on the driver page.
+wizard-driver-list = Drivers
 wizard-choose-title = Choose a printer
 wizard-choose-subtitle = Pick a printer Reprise found, or type its address.
 wizard-driver-file = Driver file: { $file }
