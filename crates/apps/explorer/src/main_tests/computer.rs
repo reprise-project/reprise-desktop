@@ -1855,6 +1855,195 @@ fn a_drive_sheet_closes_once_its_volume_leaves_its_mount() {
     assert!(ex.props.is_none(), "an unmount closes it");
 }
 
+/// A fake UDisks2 holding one removable drive with one unmounted file system, `block`, whose
+/// drive and uuid `StickState` says; PowerOff on a drive is logged.
+struct Stick(std::sync::Arc<std::sync::Mutex<StickState>>);
+
+struct StickState {
+    drive: &'static str,
+    uuid: &'static str,
+    powered_off: Vec<&'static str>,
+}
+
+struct StickDrive(std::sync::Arc<std::sync::Mutex<StickState>>, &'static str);
+
+const STICK_BLOCK: &str = "/org/freedesktop/UDisks2/block_devices/sdz1";
+const STICK_DRIVES: &str = "/org/freedesktop/UDisks2/drives";
+
+#[zbus::interface(name = "org.freedesktop.DBus.ObjectManager")]
+impl Stick {
+    fn get_managed_objects(&self) -> reprisefs::udisks::Objects {
+        use reprisefs::udisks::{BLOCK_IFACE, DRIVE_IFACE, FILESYSTEM_IFACE, Props};
+        use zbus::{ObjectPath, OwnedObjectPath, Variant as Value};
+        let st = self.0.lock().unwrap();
+        let var = |v: Value<'_>| zbus::OwnedVariant::try_from(v).unwrap();
+        let text = |t: &str| var(Value::from(t));
+        let flag = |f: bool| var(Value::from(f));
+        let object = |p: &str| var(Value::from(ObjectPath::try_from(p.to_string()).unwrap()));
+        let bytes = |t: &str| {
+            let mut b = t.as_bytes().to_vec();
+            b.push(0);
+            var(Value::from(b))
+        };
+        let props = |pairs: Vec<(&str, zbus::OwnedVariant)>| -> Props {
+            pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+        };
+        let mut all = reprisefs::udisks::Objects::new();
+        for drive in ["Stick", "Other"] {
+            all.insert(
+                OwnedObjectPath::try_from(format!("{STICK_DRIVES}/{drive}")).unwrap(),
+                [(
+                    DRIVE_IFACE.to_string(),
+                    props(vec![
+                        ("Vendor", text("Vendor")),
+                        ("Model", text(drive)),
+                        ("Removable", flag(true)),
+                        ("MediaRemovable", flag(true)),
+                        ("Ejectable", flag(false)),
+                        ("CanPowerOff", flag(true)),
+                        ("Optical", flag(false)),
+                        ("ConnectionBus", text("usb")),
+                    ]),
+                )]
+                .into(),
+            );
+        }
+        let block = props(vec![
+            ("Device", bytes("/dev/sdz1")),
+            ("Drive", object(&format!("{STICK_DRIVES}/{}", st.drive))),
+            ("IdLabel", text("STICK")),
+            ("IdType", text("vfat")),
+            ("IdUUID", text(st.uuid)),
+            ("HintIgnore", flag(false)),
+            ("HintSystem", flag(false)),
+            ("HintAuto", flag(true)),
+            ("CryptoBackingDevice", object("/")),
+            ("Size", var(Value::from(8u64 << 30))),
+        ]);
+        all.insert(
+            OwnedObjectPath::try_from(STICK_BLOCK.to_string()).unwrap(),
+            [
+                (BLOCK_IFACE.to_string(), block),
+                (
+                    FILESYSTEM_IFACE.to_string(),
+                    props(vec![(
+                        "MountPoints",
+                        var(Value::from(Vec::<Vec<u8>>::new())),
+                    )]),
+                ),
+            ]
+            .into(),
+        );
+        all
+    }
+}
+
+#[zbus::interface(name = "org.freedesktop.UDisks2.Drive")]
+impl StickDrive {
+    fn power_off(&self, _options: std::collections::HashMap<String, zbus::OwnedVariant>) {
+        self.0.lock().unwrap().powered_off.push(self.1);
+    }
+}
+
+/// Eject on the sheet of an unmounted volume powers off the drive of the volume the sheet opened
+/// on, and nothing once another stick sits at the same device path.
+#[test]
+fn eject_on_an_unmounted_volumes_sheet_acts_on_the_volume_it_opened_on() {
+    use crate::props_dialog::tests::drive_sheet;
+    use reprisefs::udisks::{Disk, Snapshot, Udisks, Volume};
+    use reprisekit::controls::{filesheet, form, propsheet};
+    let Some(bus) = reprisebus::testbus::bus() else {
+        return;
+    };
+    let state = std::sync::Arc::new(std::sync::Mutex::new(StickState {
+        drive: "Stick",
+        uuid: "uuid-stick",
+        powered_off: Vec::new(),
+    }));
+    let (_service, client) = zbus::block_on(async {
+        let mut service = zbus::connection::Builder::address(bus.1.as_str())
+            .name("org.freedesktop.UDisks2")
+            .serve_at("/org/freedesktop/UDisks2", Stick(state.clone()));
+        for drive in ["Stick", "Other"] {
+            service = service.serve_at(
+                format!("{STICK_DRIVES}/{drive}"),
+                StickDrive(state.clone(), drive),
+            );
+        }
+        let service = service.build().await.expect("the service");
+        let client = zbus::connection::Builder::address(bus.1.as_str())
+            .build()
+            .await
+            .expect("the client");
+        (service, client)
+    });
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = Explorer::with_settings(
+        Place::Folder(dir.path().to_path_buf()),
+        Settings::default(),
+        Vec::new().into(),
+        Some(Udisks::on(client)),
+        &mut ctx,
+    );
+    let volume = |drive: &str, uuid: &str| Volume {
+        path: STICK_BLOCK.into(),
+        device: "/dev/sdz1".into(),
+        disk: Some(format!("{STICK_DRIVES}/{drive}")),
+        label: Some("STICK".into()),
+        full_label: "STICK".into(),
+        fs_type: "vfat".into(),
+        uuid: uuid.into(),
+        size: 8 << 30,
+        filesystem: true,
+        ..Default::default()
+    };
+    let snapshot = |drive: &str, uuid: &str| Snapshot {
+        disks: vec![Disk {
+            path: format!("{STICK_DRIVES}/{drive}"),
+            removable: true,
+            can_power_off: true,
+            ..Default::default()
+        }],
+        volumes: vec![volume(drive, uuid)],
+        ..Default::default()
+    };
+    let eject = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx| {
+        ex.props_outcome(
+            propsheet::Event::Page(0, form::Event::Pressed(filesheet::EJECT)),
+            ctx,
+        );
+        wake_until(ex, ctx, |ex| ex.jobs_pending == 0);
+    };
+    let open_sheet = |ex: &mut Explorer| {
+        let mut sheet = drive_sheet(volume("Stick", "uuid-stick"), "STICK");
+        sheet.drive = None;
+        ex.props = Some(sheet);
+    };
+
+    ex.volumes = snapshot("Stick", "uuid-stick");
+    open_sheet(&mut ex);
+    eject(&mut ex, &mut ctx);
+    assert_eq!(
+        state.lock().unwrap().powered_off,
+        ["Stick"],
+        "the drive of the volume the sheet opened on is powered off"
+    );
+    assert!(ex.props.is_none(), "the sheet closes with Eject");
+
+    state.lock().unwrap().powered_off.clear();
+    state.lock().unwrap().drive = "Other";
+    state.lock().unwrap().uuid = "uuid-other";
+    ex.volumes = snapshot("Other", "uuid-other");
+    open_sheet(&mut ex);
+    eject(&mut ex, &mut ctx);
+    assert_eq!(
+        state.lock().unwrap().powered_off,
+        Vec::<&str>::new(),
+        "another stick at the sheet's device path is left alone"
+    );
+}
+
 #[test]
 fn a_relabel_refusal_reads_in_words() {
     use reprisefs::udisks::{Error, ErrorKind};
