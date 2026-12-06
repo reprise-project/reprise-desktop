@@ -1071,7 +1071,10 @@ impl State {
     }
 
     pub fn now(&self) -> Duration {
-        self.clock.now().into()
+        let now: Duration = self.clock.now().into();
+        #[cfg(test)]
+        let now = now + crate::harness::clock::ahead();
+        now
     }
 
     /// Where the pointer is, or where a click the compositor makes for

@@ -896,9 +896,9 @@ mod tests {
             h.roundtrip(&mut c);
             assert!(!h.state.clip_has_files(), "{mimes:?} greys Paste");
             h.state.paste_on_desktop(None, false);
-            h.run_for(100);
+            h.wait_out(100);
             h.roundtrip(&mut c);
-            h.run_for(100);
+            h.wait_out(100);
             assert!(host.exists(), "{mimes:?} leaves the host file where it is");
             assert_eq!(std::fs::read_dir(&desk).unwrap().count(), 0, "{mimes:?}");
         }
@@ -974,9 +974,9 @@ mod tests {
             let sink = got.clone();
             h.state
                 .clip_files(move |_, clip| *sink.borrow_mut() = Some(clip.paths));
-            h.run_for(100);
+            h.wait_out(100);
             h.roundtrip(&mut c);
-            h.run_for(100);
+            h.wait_out(100);
             let expected = taken.then(|| vec![exported.clone()]);
             assert_eq!(*got.borrow(), expected, "{what}");
         }

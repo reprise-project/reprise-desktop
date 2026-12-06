@@ -1996,7 +1996,7 @@ mod tests {
         turn_until(&mut h, "the retries give up", |l| {
             l.finger_lost >= FINGER_LOST_MAX
         });
-        h.run_for(200);
+        h.wait_out(200);
         assert_eq!(STARTS.load(Ordering::SeqCst), FINGER_LOST_MAX);
         let l = h.state.lock.console.as_ref().unwrap();
         assert!(l.finger.is_none() && l.finger_retry.is_none());

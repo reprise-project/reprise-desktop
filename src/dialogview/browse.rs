@@ -368,7 +368,7 @@ mod tests {
         h.key(ENTER, true);
         h.key(ENTER, false);
         click_button(&mut h, 0);
-        h.run_for(200);
+        h.wait_out(200);
         assert!(h.state.dialogs.checking.is_empty(), "no line is checked");
         assert_eq!(
             crate::spawn::recorded(),

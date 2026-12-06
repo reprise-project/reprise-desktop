@@ -1502,7 +1502,7 @@ fn quick_launch_pins_and_unpins_land_in_the_order_asked() {
     h.state
         .quick_add(vec![apps.join("writer.desktop")], None, Vec::new());
     h.state.quick_remove(&paint);
-    h.run_for(200);
+    h.wait_out(200);
     assert!(
         paint_file.exists(),
         "the Unpin waits for the Quick Launch work asked before it"
