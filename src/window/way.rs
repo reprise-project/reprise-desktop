@@ -88,6 +88,9 @@ pub struct Taken {
     pub user: Rect,
     pub home_box: Rect,
     pub area: Rect,
+    /// The place scales by the work area, as a window no carry pressed keeps its relative place;
+    /// else by the box, since a place a panel keeps the window from lies outside the work area.
+    pub by_area: bool,
 }
 
 /// A frame origin a pass chose off the user's place, and what it chose it from.
