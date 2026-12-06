@@ -2,6 +2,7 @@ Classic page blank 1 fcaaa950e2ce1778
 Classic page picture 1 f3f089d87b8e4578
 Classic page message 1 b524430a1f25b169
 Classic page highlight 1 101690c215673191
+Classic page hits 1 79e83ba788c4ccf4
 Classic page stand-in 1 e5fc8b9912ec6e78
 Classic thumb plain 1 3d2ef3103b7738f8
 Classic thumb selected 1 31b7a40da9d29328
@@ -11,6 +12,7 @@ Classic page blank 2 a5109c3649ad5d9c
 Classic page picture 2 296c63983118871c
 Classic page message 2 4917215d2420ab14
 Classic page highlight 2 d5475f149d74ab1c
+Classic page hits 2 82193ce616510da4
 Classic page stand-in 2 2b1b153c06c6939c
 Classic thumb plain 2 3774e9c55cfb42cc
 Classic thumb selected 2 51c47e90fcd8d089
@@ -20,6 +22,7 @@ Blue page blank 1 1630fe464850d814
 Blue page picture 1 303b6fd9eb9a8a14
 Blue page message 1 f44cddf146abae3d
 Blue page highlight 1 8354bc254456d7e5
+Blue page hits 1 d8443b2877d13800
 Blue page stand-in 1 ef9207cebbf2de14
 Blue thumb plain 1 ff5b990a3dc07cb4
 Blue thumb selected 1 6278884c24e6c1ac
@@ -29,6 +32,7 @@ Blue page blank 2 aa1b4f63a0110c9c
 Blue page picture 2 7f3766107fc1341c
 Blue page message 2 0ab72754e29a5eac
 Blue page highlight 2 6acb8cc07d16aadc
+Blue page hits 2 51509b5970673944
 Blue page stand-in 2 6625464de33c169c
 Blue thumb plain 2 d12e42b7bcce19e9
 Blue thumb selected 2 3f1a5c687382dc0b
@@ -38,6 +42,7 @@ Glass page blank 1 3a9a3d0c851e6e1c
 Glass page picture 1 1b37fcac11a39c1c
 Glass page message 1 82102ca8eb1dbb96
 Glass page highlight 1 4dc0d358d061e839
+Glass page hits 1 b9b96a981f443dc8
 Glass page stand-in 1 3810a93ff058871c
 Glass thumb plain 1 73c4655845c81635
 Glass thumb selected 1 94297b504203ab49
@@ -47,6 +52,7 @@ Glass page blank 2 feddf68be799369c
 Glass page picture 2 319b7129c68c441c
 Glass page message 2 2fa45162aff7b237
 Glass page highlight 2 4c3c85d299ecc59c
+Glass page hits 2 d1bd43141bd559e4
 Glass page stand-in 2 504ed6b33fd4849c
 Glass thumb plain 2 73cc61186545044d
 Glass thumb selected 2 1d2833a3e7355ff2

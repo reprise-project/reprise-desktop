@@ -8,6 +8,9 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use icu_normalizer::DecomposingNormalizerBorrowed;
+use icu_normalizer::properties::CanonicalCombiningClassMapBorrowed;
+
 use crate::proto::Glyph;
 
 /// The gap between two glyphs of a line that reads as a space, in ems of the line's height.
@@ -122,8 +125,14 @@ impl PageText {
 
     /// The boxes the glyphs `range` covers fill, one per line.
     pub fn boxes(&self, range: Range<usize>) -> Vec<[f32; 4]> {
+        let first = self
+            .lines
+            .partition_point(|(line, _)| line.end <= range.start);
         let mut out = Vec::new();
-        for (line, r) in &self.lines {
+        for (line, r) in &self.lines[first..] {
+            if line.start >= range.end {
+                break;
+            }
             let (a, b) = (line.start.max(range.start), line.end.min(range.end));
             if a >= b {
                 continue;
@@ -135,8 +144,7 @@ impl PageText {
     }
 
     /// The first match of `query` whose glyphs start at or after `from` (`down`), or the last
-    /// that ends at or before it, as the glyphs it covers. A line break matches a space, and the
-    /// zero-width joiner and non-joiner are passed over.
+    /// that ends at or before it, as the glyphs it covers ([`PageText::hits`]).
     pub fn find(
         &self,
         query: &str,
@@ -144,46 +152,90 @@ impl PageText {
         from: usize,
         down: bool,
     ) -> Option<Range<usize>> {
-        let fold = |c: char| match (c == '\n', match_case) {
-            (true, _) => ' ',
-            (false, true) => c,
-            (false, false) => c.to_lowercase().next().unwrap_or(c),
-        };
-        let joiner = |c: &char| matches!(c, '\u{200c}' | '\u{200d}');
-        let needle: Vec<char> = query.chars().filter(|c| !joiner(c)).map(fold).collect();
-        if needle.is_empty() {
-            return None;
-        }
-        let hay: Vec<(usize, char)> = (self.text.char_indices())
-            .filter(|(_, c)| !joiner(c))
-            .map(|(i, c)| (i, fold(c)))
-            .collect();
-        let glyphs = |bytes: Range<usize>| {
-            let starts = &self.at[..self.len()];
-            let inside = (starts.partition_point(|&o| o <= bytes.start).checked_sub(1))
-                .filter(|&i| bytes.start < starts[i] + usize::from(self.lens[i]));
-            let first = inside.unwrap_or_else(|| starts.partition_point(|&o| o < bytes.start));
-            first..starts.partition_point(|&o| o < bytes.end)
-        };
-        let mut hits = (0..hay.len().saturating_sub(needle.len() - 1))
-            .filter(|&s| {
-                hay[s..s + needle.len()]
-                    .iter()
-                    .map(|(_, c)| *c)
-                    .eq(needle.iter().copied())
-            })
-            .map(|s| {
-                let end = hay
-                    .get(s + needle.len())
-                    .map_or(self.text.len(), |(i, _)| *i);
-                glyphs(hay[s].0..end)
-            })
-            .filter(|g| !g.is_empty());
+        let mut hits = self.hits(query, match_case).into_iter();
         match down {
             true => hits.find(|g| g.start >= from),
             false => hits.rfind(|g| g.end <= from),
         }
     }
+
+    /// Every match of `query` in the text, in order, as the glyphs each covers. Text and query
+    /// are compared as [`folded`] leaves them.
+    pub fn hits(&self, query: &str, match_case: bool) -> Vec<Range<usize>> {
+        let needle: Vec<char> = (folded(query, match_case).into_iter())
+            .map(|(_, c)| c)
+            .collect();
+        let n = needle.len();
+        if n == 0 {
+            return Vec::new();
+        }
+        let hay = folded(&self.text, match_case);
+        let marks = CanonicalCombiningClassMapBorrowed::new();
+        let marked = |at: usize| hay.get(at).is_some_and(|(_, c)| marks.get_u8(*c) != 0);
+        (0..hay.len().saturating_sub(n - 1))
+            .filter(|&s| {
+                hay[s..s + n]
+                    .iter()
+                    .map(|(_, c)| *c)
+                    .eq(needle.iter().copied())
+                    && !marked(s + n)
+            })
+            .map(|s| self.glyphs(hay[s].0.start..hay[s + n - 1].0.end))
+            .filter(|g| !g.is_empty())
+            .collect()
+    }
+
+    /// The glyphs whose text the bytes `bytes` of the text touch; a range that starts on an
+    /// inserted space or line break starts at the glyph after it.
+    fn glyphs(&self, bytes: Range<usize>) -> Range<usize> {
+        let starts = &self.at[..self.len()];
+        let inside = (starts.partition_point(|&o| o <= bytes.start).checked_sub(1))
+            .filter(|&i| bytes.start < starts[i] + usize::from(self.lens[i]));
+        let first = inside.unwrap_or_else(|| starts.partition_point(|&o| o < bytes.start));
+        first..starts.partition_point(|&o| o < bytes.end)
+    }
+}
+
+/// `s` as Find compares it, each char with the bytes of `s` it came from: its compatibility
+/// decomposition (a ligature its letters, a no-break space a space, an accented letter the
+/// letter and its marks). Unless `match_case`, lower-cased and without its [`accent`]s, so an
+/// accented letter matches its bare letter; a match that a mark it keeps follows is none
+/// ([`PageText::hits`]). A line break is a space, and the zero-width joiner and non-joiner
+/// are passed over.
+fn folded(s: &str, match_case: bool) -> Vec<(Range<usize>, char)> {
+    let nfkd = DecomposingNormalizerBorrowed::new_nfkd();
+    let mut out = Vec::with_capacity(s.len());
+    let mut buf = [0; 4];
+    for (i, c) in s.char_indices() {
+        let from = i..i + c.len_utf8();
+        match c {
+            '\u{200c}' | '\u{200d}' => {}
+            '\n' => out.push((from, ' ')),
+            _ => {
+                for d in nfkd.normalize(c.encode_utf8(&mut buf)).chars() {
+                    match match_case {
+                        true => out.push((from.clone(), d)),
+                        false if accent(d) => {}
+                        false => out.extend(d.to_lowercase().map(|l| (from.clone(), l))),
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether `c` is in a Combining Diacritical Marks block: the accents a search without Match
+/// case drops. Other scripts' marks (a virama, a Thai tone mark) stay, as they change the word.
+fn accent(c: char) -> bool {
+    matches!(
+        c,
+        '\u{300}'..='\u{36f}'
+            | '\u{1ab0}'..='\u{1aff}'
+            | '\u{1dc0}'..='\u{1dff}'
+            | '\u{20d0}'..='\u{20ff}'
+            | '\u{fe20}'..='\u{fe2f}'
+    )
 }
 
 /// Pages' text layers by page, at most `cap` bytes of them: past it the least recently read
@@ -382,6 +434,56 @@ mod tests {
         let t = PageText::new(vec![g("a\u{200c}", 0.0), g("b", 6.0)]);
         assert_eq!(t.text, "a\u{200c}b");
         assert_eq!(t.find("ab", false, 0, true), Some(0..2));
+    }
+
+    #[test]
+    fn find_matches_ligatures_accents_and_no_break_spaces_by_their_letters() {
+        let g = |text: &str, x: f32| Glyph {
+            text: text.into(),
+            rect: [x, 0.0, x + 6.0, 10.0],
+        };
+        let t = PageText::new(vec![
+            g("\u{fb01}", 0.0),
+            g("e", 6.0),
+            g("\u{301}", 12.0),
+            g("\u{a0}", 18.0),
+            g("X", 24.0),
+        ]);
+        assert_eq!(t.find("fi", false, 0, true), Some(0..1), "a ligature");
+        assert_eq!(t.find("f", false, 0, true), Some(0..1), "half a ligature");
+        assert_eq!(
+            t.find("\u{e9}", true, 0, true),
+            Some(1..3),
+            "a composed accent"
+        );
+        assert_eq!(t.find("\u{e9}", false, 0, true), Some(1..2), "its letter");
+        assert_eq!(
+            t.find("\u{e9} x", false, 0, true),
+            Some(1..5),
+            "a no-break space"
+        );
+        assert_eq!(t.find("\u{fb01}", true, 0, true), Some(0..1));
+        assert_eq!(t.find(" x", true, 0, true), None, "the case kept");
+    }
+
+    #[test]
+    fn match_case_keeps_accents_apart_and_without_it_they_fold_to_their_letters() {
+        let t = page(&["r\u{e9}sum\u{e9} resume"]);
+        assert_eq!(t.hits("resume", false), [0..6, 6..12]);
+        assert_eq!(t.hits("R\u{c9}SUM\u{c9}", false), [0..6, 6..12]);
+        assert_eq!(t.hits("resume", true), vec![6..12]);
+        assert_eq!(t.hits("r\u{e9}sum\u{e9}", true), vec![0..6]);
+        assert_eq!(t.hits("re", true), vec![6..8], "the e of an \u{e9} is no e");
+        let t = page(&["\u{915}\u{94d} \u{915}"]);
+        assert_eq!(t.hits("\u{915}", false), vec![2..3], "a virama stays");
+        assert_eq!(t.hits("\u{915}\u{94d}", false), vec![0..2]);
+    }
+
+    #[test]
+    fn hits_are_every_match_in_order() {
+        let t = page(&["one two one", "one"]);
+        assert_eq!(t.hits("ONE", false), [0..3, 6..9, 9..12]);
+        assert!(t.hits("", false).is_empty());
     }
 
     #[test]

@@ -66,11 +66,18 @@ macro_rules! tr {
 pub static STRINGS: Strings =
     Strings::new("reprisekit", include_str!("../locale/en.ftl"), cfg!(test));
 
-/// reprisekit's string `id` (the common buttons: `ok`, `cancel`, `yes`...) from any crate.
+/// reprisekit's string `id` (the common buttons: `ok`, `cancel`, `yes`...) from any crate, with
+/// Fluent variables as [`tr!`](crate::tr) takes them.
 #[macro_export]
 macro_rules! kit_tr {
     ($id:literal) => {
         $crate::i18n::STRINGS.tr($id)
+    };
+    ($id:literal, $($name:ident = $value:expr),+ $(,)?) => {
+        $crate::i18n::STRINGS.tr_args(
+            $id,
+            &[$((stringify!($name), $crate::i18n::Value::from($value))),+],
+        )
     };
 }
 

@@ -106,6 +106,7 @@ mod textlog;
 pub mod theme;
 mod themecache;
 pub mod toolkit;
+pub mod toolplace;
 pub mod trackbar;
 pub mod trayflyout;
 pub mod units;

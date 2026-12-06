@@ -202,6 +202,10 @@ fn the_main_window_is_pinned_per_interface_and_scale() {
             v.failed.insert(1);
             let c = settle(&mut v, &mut ctx, s);
             got.push((format!("{i:?}@{s} bookmarks"), fnv(&c)));
+            v.last_find.text = "page".into();
+            v.find_next();
+            let c = settle(&mut v, &mut ctx, s);
+            got.push((format!("{i:?}@{s} hits"), fnv(&c)));
             let mut v = unopened();
             let c = settle(&mut v, &mut ctx, s);
             got.push((format!("{i:?}@{s} unreadable"), fnv(&c)));
@@ -253,6 +257,86 @@ fn find_next_picks_each_match_down_the_pages_round_to_the_first_then_says_none_i
     key(&mut v, keysym::F3, false, &mut ctx);
     assert!(v.error.is_shown(), "no lower-case match says so");
     assert_eq!(v.picked(), at(2), "and leaves the selection");
+}
+
+#[test]
+fn find_lights_every_hit_in_view_but_the_current_one_until_the_pick_changes() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    ctx.size = (560, 1000);
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(v.shown, 0..3);
+    v.last_find.text = "PAGE".into();
+    key(&mut v, keysym::F3, false, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    let lit = |v: &Viewer| -> Vec<usize> { (0..3).map(|p| v.hit_boxes(p).len()).collect() };
+    assert_eq!(v.picked(), Some(((0, 0), (0, 4))));
+    assert_eq!(lit(&v), [0, 1, 1], "the hits in view but the current one");
+    key(&mut v, keysym::F3, false, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(
+        lit(&v),
+        [1, 0, 1],
+        "the last hit is lit once the next is current"
+    );
+    key(&mut v, 0x61, true, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(lit(&v), [0, 0, 0], "another pick puts them out");
+}
+
+#[test]
+fn a_match_under_the_find_dialogs_corner_scrolls_clear_of_it() {
+    let mut v = opened(fixture::pages(&[(200, 100); 6]));
+    let mut ctx = test_ctx();
+    ctx.size = (420, 400);
+    settle(&mut v, &mut ctx, 1);
+    v.go_to(2, &ctx);
+    v.open_find();
+    v.last_find.text = "Page 3".into();
+    ctx.output_size = Some((1920, 1080));
+    assert_eq!(
+        v.find_cover(&ctx),
+        None,
+        "room beside the viewer wherever it sits"
+    );
+    ctx.maximized = true;
+    let cover = v.find_cover(&ctx).unwrap();
+    let under = |v: &mut Viewer, ctx: &Ctx| {
+        let (x, y) = on_page(v, ctx, 2, (40.0, 42.0));
+        cover.contains(x, y)
+    };
+    settle(&mut v, &mut ctx, 1);
+    assert!(
+        under(&mut v, &ctx),
+        "the match's top starts under the corner"
+    );
+    v.find_next();
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(v.picked().map(|(a, _)| a.0), Some(2));
+    assert!(!under(&mut v, &ctx), "and is scrolled clear of it");
+    let (_, y) = on_page(&mut v, &ctx, 2, (40.0, 42.0));
+    assert!(y >= cover.bottom(), "{y} under {cover:?}");
+}
+
+#[test]
+fn a_viewer_too_wide_for_room_beside_it_wherever_it_sits_takes_the_find_dialog_to_its_corner() {
+    let mut v = opened(fixture::pages(&[(200, 100); 6]));
+    let mut ctx = test_ctx();
+    ctx.size = (1300, 900);
+    settle(&mut v, &mut ctx, 1);
+    v.open_find();
+    ctx.maximized = true;
+    let corner = v.find_cover(&ctx).unwrap();
+    assert_eq!(corner.right(), 1300, "{corner:?}");
+    ctx.maximized = false;
+    ctx.output_size = Some((1920, 1080));
+    assert_eq!(
+        v.find_cover(&ctx),
+        Some(corner),
+        "centred on 1920 px, a viewer 1300 px wide leaves too little room on either side"
+    );
+    ctx.output_size = None;
+    assert_eq!(v.find_cover(&ctx), Some(corner), "no output known");
 }
 
 #[test]

@@ -229,7 +229,7 @@ impl Terminal {
             .is_some_and(|t| t.find(&q.text, q.match_case, !q.up));
         if !found && !self.w.asks.iter().any(|(_, k)| *k == Asking::NotFound) {
             let fields = Fields {
-                text: tr!("not-found", text = q.text.as_str()),
+                text: reprisekit::kit_tr!("find-not-found", text = q.text.as_str()),
                 icon: ctx.icons.get("dialog-information", 32),
                 buttons: vec![reprisekit::kit_tr!("ok")],
                 default: 0,

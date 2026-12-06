@@ -40,10 +40,6 @@ page-count = of { $count }
 side-thumbnails = Thumbnails
 side-bookmarks = Bookmarks
 
-## The Find dialog
-title-find = Find
-not-found = Cannot find "{ $text }"
-
 ## Edit > Copy
 # size is in megabytes; lost is how many pages before the cut could not be read and were left out.
 copy-cut =

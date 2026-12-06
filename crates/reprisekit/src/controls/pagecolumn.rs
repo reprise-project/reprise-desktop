@@ -27,6 +27,8 @@ const LABEL_TOP: i32 = 5;
 const LABEL_SIDE: i32 = 2;
 /// Logical px a label's line holds over its font size.
 const LABEL_LEADING: i32 = 3;
+/// The alpha of the highlight tint over a Find hit that is not the current one.
+const HIT_ALPHA: u8 = 0x60;
 
 /// A soft-edged look's page edge: a translucent black frame, and a black shadow `drop` px down
 /// whose alpha falls from `edge` at the frame to nothing `reach` px out, as the square of the
@@ -334,42 +336,59 @@ pub fn draw_page(
 pub fn draw_highlight(c: &mut Canvas, r: Rect, boxes: &[Rect]) {
     c.in_device_px(|c| {
         let area = r.intersect(&c.bounds());
-        let mut boxes: Vec<Rect> = (boxes.iter())
-            .map(|b| b.intersect(&area))
-            .filter(|b| !b.is_empty())
-            .collect();
-        boxes.sort_unstable_by_key(|b| b.y);
-        let mut edges: Vec<i32> = boxes.iter().flat_map(|b| [b.y, b.bottom()]).collect();
-        edges.sort_unstable();
-        edges.dedup();
-        let (mut next, mut live) = (0, Vec::new());
-        let mut spans: Vec<(i32, i32)> = Vec::new();
-        for band in edges.windows(2) {
-            let (y, bottom) = (band[0], band[1]);
-            live.retain(|b: &Rect| b.bottom() > y);
-            while let Some(b) = boxes.get(next).filter(|b| b.y <= y) {
-                live.push(*b);
-                next += 1;
-            }
-            spans.clear();
-            spans.extend(live.iter().map(|b| (b.x, b.right())));
-            spans.sort_unstable();
-            let mut run: Option<(i32, i32)> = None;
-            for &(a, b) in &spans {
-                match &mut run {
-                    Some((_, end)) if a <= *end => *end = (*end).max(b),
-                    _ => {
-                        if let Some((x0, x1)) = run.replace((a, b)) {
-                            c.invert_rect(Rect::new(x0, y, x1 - x0, bottom - y));
-                        }
+        covered(area, boxes, |run| c.invert_rect(run));
+    });
+}
+
+/// Find's other hits on a page at `r` (device px on `c`, which may be at scale 1 or 2):
+/// `boxes` (device px) tinted with the look's highlight at [`HIT_ALPHA`] inside `r`, a pixel
+/// under two boxes tinted once. The current hit is picked text ([`draw_highlight`]).
+pub fn draw_hits(c: &mut Canvas, p: &Paint, r: Rect, boxes: &[Rect]) {
+    let ink = shape::pack(shape::premul(p.cs.hilight, HIT_ALPHA));
+    c.in_device_px(|c| {
+        let area = r.intersect(&c.bounds());
+        covered(area, boxes, |run| c.compose_device(run, |_, _| ink));
+    });
+}
+
+/// The union of `boxes` inside `area` as rects that do not overlap, handed to `f`. The rows
+/// between two box edges cover the same spans, so each such band is swept once.
+fn covered(area: Rect, boxes: &[Rect], mut f: impl FnMut(Rect)) {
+    let mut boxes: Vec<Rect> = (boxes.iter())
+        .map(|b| b.intersect(&area))
+        .filter(|b| !b.is_empty())
+        .collect();
+    boxes.sort_unstable_by_key(|b| b.y);
+    let mut edges: Vec<i32> = boxes.iter().flat_map(|b| [b.y, b.bottom()]).collect();
+    edges.sort_unstable();
+    edges.dedup();
+    let (mut next, mut live) = (0, Vec::new());
+    let mut spans: Vec<(i32, i32)> = Vec::new();
+    for band in edges.windows(2) {
+        let (y, h) = (band[0], band[1] - band[0]);
+        live.retain(|b: &Rect| b.bottom() > y);
+        while let Some(b) = boxes.get(next).filter(|b| b.y <= y) {
+            live.push(*b);
+            next += 1;
+        }
+        spans.clear();
+        spans.extend(live.iter().map(|b| (b.x, b.right())));
+        spans.sort_unstable();
+        let mut run: Option<(i32, i32)> = None;
+        for &(a, b) in &spans {
+            match &mut run {
+                Some((_, end)) if a <= *end => *end = (*end).max(b),
+                _ => {
+                    if let Some((x0, x1)) = run.replace((a, b)) {
+                        f(Rect::new(x0, y, x1 - x0, h));
                     }
                 }
             }
-            if let Some((x0, x1)) = run {
-                c.invert_rect(Rect::new(x0, y, x1 - x0, bottom - y));
-            }
         }
-    });
+        if let Some((x0, x1)) = run {
+            f(Rect::new(x0, y, x1 - x0, h));
+        }
+    }
 }
 
 /// The rows a thumbnail's label takes under its picture at font size `px` (device px) and `s`

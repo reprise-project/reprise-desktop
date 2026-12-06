@@ -27,6 +27,8 @@ reprisebus = { path = "../../reprisebus" }
 repriseconfine = { path = "../../repriseconfine" }
 # hayro changes its API with each minor release; the renderer is written against this one.
 hayro = "=0.9.0"
+# The features url's idna enables, so one unit serves both.
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 libc.workspace = true
 log.workspace = true
 

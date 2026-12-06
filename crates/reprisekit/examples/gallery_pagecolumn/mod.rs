@@ -1,7 +1,8 @@
 //! Page columns in Classic, Blue and Glass light and dark: three pages (the first a stand-in
-//! stretched from a picture half its size, one landscape, one that could not be shown) on the
-//! look's ground, beside them a thumbnail column with the second entry selected and focused, and
-//! an outline tree, written to `target/reprisekit-gallery-page-column@<scale>.png`.
+//! stretched from a picture half its size, one landscape with two Find hits tinted and the
+//! current one picked, one that could not be shown) on the look's ground, beside them a
+//! thumbnail column with the second entry selected and focused, and an outline tree, written to
+//! `target/reprisekit-gallery-page-column@<scale>.png`.
 
 use crate::interfaces;
 use reprisekit::controls::pagecolumn;
@@ -89,7 +90,14 @@ pub fn render(scale: i32) -> Canvas {
                     let half = Rect::new(0, 0, r.width / 2, r.height / 2);
                     pagecolumn::draw_page(&mut c, &p, r, Some((&picture(half, s), r)), None)
                 }
-                _ => pagecolumn::draw_page(&mut c, &p, r, Some((&picture(r, s), r)), None),
+                _ => {
+                    pagecolumn::draw_page(&mut c, &p, r, Some((&picture(r, s), r)), None);
+                    let line = |row: i32, x: i32, w: i32| {
+                        Rect::new(r.x + x * s, r.y + (16 + 4 * row) * s, w * s, 4 * s)
+                    };
+                    pagecolumn::draw_hits(&mut c, &p, r, &[line(1, 30, 24), line(4, 70, 24)]);
+                    pagecolumn::draw_highlight(&mut c, r, &[line(2, 12, 24)]);
+                }
             }
         }
         let label_h = pagecolumn::label_height(px, s);

@@ -141,7 +141,10 @@ impl Notepad {
     }
 
     pub(crate) fn notfound_box(&self, query: &str) -> MsgBox {
-        ok_box(tr!("not-found", query = query), self.info_icon.clone())
+        ok_box(
+            reprisekit::kit_tr!("find-not-found", text = query),
+            self.info_icon.clone(),
+        )
     }
 
     pub(crate) fn find_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
