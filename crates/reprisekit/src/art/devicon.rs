@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_devicons() {
         let mut c = Canvas::new(9 * 40, 80);
         c.fill_rect(c.bounds(), Color::rgb(212, 208, 200));

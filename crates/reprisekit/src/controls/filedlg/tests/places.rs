@@ -326,7 +326,7 @@ fn the_pinned_folders_are_drawn_as_pinned_in_every_interface() {
 /// Writes target/filedlg-pinned-preview.png: [`bookmarked`] with Look in open under Classic and
 /// Blue, and in the navigation pane under Glass.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_pinned_folders() {
     use crate::interface::Interface;
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];

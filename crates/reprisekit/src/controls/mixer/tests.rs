@@ -768,7 +768,7 @@ fn speakers_face_out_from_the_balance_ends_and_fade_with_it() {
 /// greyed; then the playback lines in Blue and in Glass; then the
 /// programs with their output combos in each look, the first's list open.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_mixer() {
     let mut four = vec![
         line("Master Volume", 22, Some(10), Check::MuteAll),

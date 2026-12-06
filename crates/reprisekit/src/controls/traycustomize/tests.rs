@@ -1229,7 +1229,7 @@ fn a_scrolled_page_draws_its_parts_above_the_band() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn preview() {
     let text = text();
     for (name, theme, w) in [

@@ -614,7 +614,7 @@ mod tests {
 
     /// Prints how long a paint takes at 2 over a fresh dial and over a kept one.
     #[test]
-    #[ignore]
+    #[ignore = "timing tool, run by hand"]
     fn bench_glass_clock() {
         let time = |f: &dyn Fn()| {
             let start = std::time::Instant::now();
@@ -636,7 +636,7 @@ mod tests {
 
     /// Writes target/glass-clock-preview.png: light and dark at 10:09:30, at 1x and 2x.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_glass_clock() {
         let mut out = Canvas::new(3 * SIDE as u32 * 2, 2 * SIDE as u32);
         for (i, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {

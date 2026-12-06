@@ -1469,7 +1469,7 @@ mod tests {
 
     /// Writes target/copyprogress-*.png for a visual check.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_copyprogress() {
         let text = TextRenderer::load(&FontConfig::default());
         for (name, theme) in [

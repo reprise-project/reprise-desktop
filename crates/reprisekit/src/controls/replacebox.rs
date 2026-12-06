@@ -661,7 +661,7 @@ mod tests {
     /// Writes target/replacebox-file-preview.png and
     /// target/replacebox-folder-preview.png for a visual check.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_replacebox() {
         let (text, px) = rend();
         let theme = Theme {

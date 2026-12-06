@@ -443,7 +443,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_pictures() {
         let mut out = Canvas::new(8 * 100, 100);
         for (i, p) in ALL.iter().enumerate() {

@@ -681,7 +681,7 @@ fn the_crumbs_and_the_commands_fit_at_every_text_size() {
 
 /// Writes `target/network-glass-*.png` for eyeballing; run with `--ignored`.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_glass_folder_preview() {
     for (name, c) in states() {
         let name = name.to_lowercase().replace(' ', "-");

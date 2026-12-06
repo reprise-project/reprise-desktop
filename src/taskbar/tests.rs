@@ -61,7 +61,7 @@ fn spot_redraw_waits_for_the_tick() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_taskbar_menu() {
     use crate::raster::Canvas;
     use crate::startmenu::{MenuLayout, MenuStyle, draw_menu};
@@ -80,7 +80,7 @@ fn render_taskbar_menu() {
 
 /// Writes target/windowlist-preview.png for a visual check.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_window_list() {
     use crate::raster::Canvas;
     use crate::startmenu::{MenuLayout, MenuStyle, draw_menu};

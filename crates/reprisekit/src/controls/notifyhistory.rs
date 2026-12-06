@@ -2003,7 +2003,7 @@ mod tests {
 
     /// Writes target/notifyhistory-preview.png for a visual check.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_notify_history() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());

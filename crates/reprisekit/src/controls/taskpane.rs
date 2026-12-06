@@ -1335,7 +1335,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_taskpane_blue() {
         for v in crate::blue::Variant::ALL {
             crate::raster::write_preview(
@@ -1354,7 +1354,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_taskpane() {
         let (theme, text) = renderer();
         let mut tp = pane();

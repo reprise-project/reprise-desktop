@@ -98,7 +98,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn preview_the_bar() {
         let theme = Theme::default();
         let cs = &theme.colors;

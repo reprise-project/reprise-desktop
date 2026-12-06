@@ -213,7 +213,7 @@ fn a_halo_canvas_is_its_layout_with_the_icon_in_the_well() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_halo_sheets() {
     let t = text();
     for dark in [false, true] {

@@ -1471,7 +1471,7 @@ fn a_header_at_the_top_pushes_its_own_rows_down() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_listview() {
     let (c, ..) = render(&sample(), Rect::new(0, 0, 320, 130));
     crate::raster::write_preview(&c, "listview-preview.png");

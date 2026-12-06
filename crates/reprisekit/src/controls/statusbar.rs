@@ -593,7 +593,7 @@ mod tests {
 
     /// Writes target/statusbar-preview.png for a visual check.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_statusbar() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());

@@ -790,7 +790,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_picker() {
         use reprisekit::theme::{FontConfig, Theme};
         let theme = Theme {

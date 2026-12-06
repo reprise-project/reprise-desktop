@@ -825,7 +825,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_props() {
         use reprisekit::look::Paint;
         use reprisekit::text::TextRenderer;

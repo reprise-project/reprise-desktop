@@ -778,7 +778,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_updates() {
         let mut env = Env::new();
         env.theme.access_keys = true;

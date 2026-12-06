@@ -1546,7 +1546,7 @@ fn access_lists_the_choosers_and_each_column() {
 
 /// Writes target/volumepopup-preview.png: Classic, Blue and Glass states.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_volumepopup() {
     let (w, h) = (480, 420);
     let mut c = Canvas::new(4 * w as u32, 2 * h as u32);

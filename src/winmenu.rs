@@ -892,7 +892,7 @@ mod tests {
 
     /// Writes target/winmenu-preview.png for a visual check.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_window_menu() {
         use crate::startmenu::{MenuLayout, MenuStyle, draw_menu};
         use crate::text::TextRenderer;

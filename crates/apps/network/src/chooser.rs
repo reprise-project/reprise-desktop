@@ -2166,7 +2166,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_chooser() {
         let mut ctx = ctx();
         ctx.theme.access_keys = true;

@@ -1182,7 +1182,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_access() {
         use reprisekit::controls::form;
         use reprisekit::theme::Theme;

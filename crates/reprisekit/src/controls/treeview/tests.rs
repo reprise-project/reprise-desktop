@@ -1384,7 +1384,7 @@ fn a_scrolled_classic_tree_keeps_its_ancestors_lines() {
 
 /// Writes target/treeview-preview.png: `Style::Explorer` left, `Style::Classic` right.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_treeview() {
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());

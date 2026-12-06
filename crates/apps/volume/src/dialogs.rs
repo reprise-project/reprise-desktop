@@ -373,7 +373,7 @@ mod tests {
     /// Writes target/volume-properties.png: Properties on Playback with
     /// its two lines, then Advanced Controls beside it.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_the_dialogs() {
         use reprisekit::controls::form;
         use reprisekit::text::TextRenderer;

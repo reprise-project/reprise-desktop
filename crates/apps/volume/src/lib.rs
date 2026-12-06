@@ -1379,7 +1379,7 @@ mod tests {
 
     /// Writes target/volume-window.png for a visual check.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_the_window() {
         let snap = Snapshot {
             sinks: vec![device(40, "Intel(r) Integrated Audio")],

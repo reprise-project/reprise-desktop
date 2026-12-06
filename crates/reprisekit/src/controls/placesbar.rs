@@ -631,7 +631,7 @@ mod tests {
     /// Writes target/placesbar-blue-preview.png: the five places, no
     /// icons, 338 px tall.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_placesbar_blue() {
         let theme = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
         let text = TextRenderer::load(&theme.fonts);
@@ -650,7 +650,7 @@ mod tests {
     /// Writes target/placesbar-glass-preview.png: the five places with icons, the first lit,
     /// the third selected and the fourth held.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_placesbar_glass() {
         let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
         icon.fill_rect(
@@ -864,7 +864,7 @@ mod tests {
     /// Writes target/placesbar-pinned-preview.png: nine tiles with labels under Classic, Blue
     /// and Glass, scrolled one tile down, a pinned tile selected and the last one greyed.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_placesbar_pinned() {
         use crate::interface::Interface;
         let mut out = Canvas::new((3 * WIDTH + 20) as u32, 403);

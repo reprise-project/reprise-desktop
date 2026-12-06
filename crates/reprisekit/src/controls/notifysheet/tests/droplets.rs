@@ -751,7 +751,7 @@ fn the_bead_sits_on_the_drips_bead_then_at_its_tray_side_end() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_beads() {
     for dark in [false, true] {
         for s in [1, 2] {
@@ -766,7 +766,7 @@ fn render_beads() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_droplets() {
     let t = text();
     for dark in [false, true] {
@@ -784,7 +784,7 @@ fn render_droplets() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_sheets() {
     let t = text();
     for dark in [false, true] {

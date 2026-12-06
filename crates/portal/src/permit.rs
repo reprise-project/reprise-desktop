@@ -986,7 +986,7 @@ mod tests {
 
     /// Writes target/permit-wallpaper-<state>.png for a visual check.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_wallpaper() {
         use reprisekit::controls::form;
         use reprisekit::text::TextRenderer;
@@ -1010,7 +1010,7 @@ mod tests {
 
     /// Writes target/permit-shortcuts.png for a visual check.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_shortcuts() {
         use reprisekit::controls::form;
         use reprisekit::text::TextRenderer;

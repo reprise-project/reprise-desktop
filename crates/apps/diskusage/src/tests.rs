@@ -922,7 +922,7 @@ fn the_glass_command_bar_sits_on_its_pixels_per_state() {
 /// Writes `target/diskusage-{classic,blue,glass}.png` and `cleanup-*.png` for eyeballing; run
 /// with `--ignored`.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_diskusage_preview() {
     for (i, c, b) in drawn() {
         let name = format!("{i:?}").to_lowercase();

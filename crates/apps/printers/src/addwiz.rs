@@ -1423,7 +1423,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_wizard() {
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::{FontConfig, Theme};

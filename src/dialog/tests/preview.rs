@@ -3,7 +3,7 @@ use super::*;
 /// Renders the key aid prompts to `target/key-aid-preview.png`. Run
 /// with `cargo test key_aid_preview -- --ignored`.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_key_aid_preview() {
     use crate::keyfilter::Aid;
     let theme = Theme::default();
@@ -40,7 +40,7 @@ fn render_key_aid_preview() {
 /// to `target/dialogs-blue-preview.png`, for eyeballing. Run with
 /// `cargo test preview -- --ignored`.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_dialogs_preview() {
     for (theme, name) in [
         (Theme::default(), "dialogs-preview.png"),

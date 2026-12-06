@@ -585,7 +585,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_new_shortcut_pages() {
         let theme = Theme::default();
         let text = TextRenderer::load(&theme.fonts);

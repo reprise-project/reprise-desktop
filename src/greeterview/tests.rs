@@ -1055,7 +1055,7 @@ fn glass_tiles_picked_and_left_with_keys_typed_through_repaint_in_part() {
 /// the scene compared and damaged for the screen shown in part, and the outputs it asks for a
 /// frame; and the time of a whole redraw. Run with `--ignored --nocapture`.
 #[test]
-#[ignore]
+#[ignore = "timing tool, run by hand"]
 fn typing_cost() {
     const N: u32 = 40;
     /// The CPU time this thread has used, which a busy machine inflates less than the wall clock.
@@ -1249,7 +1249,7 @@ fn typing_cost() {
 /// Renders each greeter at rest and after a wrong password, at scales 1 and 2, to
 /// `target/greeter-preview/` and prints a redraw's cost. Run with `--ignored --nocapture`.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_greeter_preview() {
     let dir = reprisekit::crate_dir!().join("target/greeter-preview");
     std::fs::create_dir_all(&dir).unwrap();

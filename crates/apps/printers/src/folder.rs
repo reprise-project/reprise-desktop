@@ -1135,7 +1135,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_folder() {
         let ctx = ctx();
         let mut icon = Canvas::new(16, 16);
