@@ -465,6 +465,7 @@ impl State {
                 }
                 let speed = crate::pointers::scroll_speed(&self.config, source);
                 let mut frame = AxisFrame::new(Event::time(&event)).source(source);
+                let mut scaled = [None; 2];
                 for (i, axis) in [Axis::Horizontal, Axis::Vertical].into_iter().enumerate() {
                     let v120 = event.amount_v120(axis).map(|v| v * speed);
                     let amount = event
@@ -474,19 +475,26 @@ impl State {
                     if amount != 0.0 {
                         frame = frame.value(axis, amount);
                         if let Some(v120) = v120 {
-                            frame = frame.v120(axis, self.pointers.v120.take(source, i, v120));
+                            scaled[i] = Some(v120);
+                            frame = frame.v120(axis, self.pointers.v120.peek(source, i, v120));
                         }
                     } else if source == AxisSource::Finger {
                         frame = frame.stop(axis);
                     }
                 }
+                // The carry advances only for 120ths sent on: to an input capture or a client,
+                // never for a notch a wheel bind took.
                 if self.capture_axis(&frame) {
+                    self.pointers.v120.commit(source, scaled);
                     return;
                 }
                 let turn = [Axis::Horizontal, Axis::Vertical]
                     .map(|axis| event.amount_v120(axis).unwrap_or(0.0));
                 let device = Some(Event::device(&event).id());
                 if let Some(frame) = self.wheel_binds(device, frame, turn) {
+                    let sent = [frame.axis.0 != 0.0, frame.axis.1 != 0.0];
+                    let scaled = [0, 1].map(|i| scaled[i].filter(|_| sent[i]));
+                    self.pointers.v120.commit(source, scaled);
                     self.handle_axis(frame);
                 }
             }
