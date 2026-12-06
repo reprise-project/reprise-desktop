@@ -71,6 +71,13 @@ pub fn pages(sizes: &[(u32, u32)]) -> Vec<u8> {
     file(&document(sizes, ""), 1, "")
 }
 
+/// One letter page that draws `content`, its font /F1 Helvetica.
+pub fn drawing(content: &str) -> Vec<u8> {
+    let mut o = document(&[(612, 792)], "");
+    o[4] = stream(content);
+    file(&o, 1, "")
+}
+
 /// Three letter pages and an outline: by reference, by number, by name in `/Dests`, by name in
 /// the `/Names` tree, UTF-16 and PDFDocEncoding titles, a `/GoTo` action and a link that goes
 /// nowhere in the document.

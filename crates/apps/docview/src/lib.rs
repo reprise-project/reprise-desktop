@@ -148,6 +148,8 @@ struct Viewer {
     selecting: Option<(i32, i32)>,
     /// Edit > Copy waits for the text of a page the selection covers.
     copying: Option<Copying>,
+    /// The most text a copy takes, bytes: [`select::COPY_BYTES`], less in tests.
+    copy_bytes: usize,
     /// The Find dialog, open beside the main window.
     find: Option<Form>,
     last_find: Query,
@@ -219,6 +221,7 @@ impl Viewer {
             selection: None,
             selecting: None,
             copying: None,
+            copy_bytes: select::COPY_BYTES,
             find: None,
             last_find: Query::default(),
             seek: None,

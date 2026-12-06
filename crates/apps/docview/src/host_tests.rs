@@ -451,8 +451,71 @@ fn an_empty_pick_leaves_the_clipboard_alone() {
     };
     pointer(&mut v, press, &mut ctx);
     pointer(&mut v, PointerInput::Motion { x: x + 2, y }, &mut ctx);
+    assert!(
+        v.row_live(title::EDIT, row::COPY),
+        "live while the page's text is not read"
+    );
     settle(&mut v, &mut ctx, 1);
     assert_eq!(key(&mut v, 0x63, true, &mut ctx).copy, None);
+    assert!(
+        !v.row_live(title::EDIT, row::COPY),
+        "greyed once the pick is known to hold nothing"
+    );
+}
+
+#[test]
+fn f3_that_only_opens_find_keeps_a_waiting_copy() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, 0x61, true, &mut ctx);
+    key(&mut v, 0x63, true, &mut ctx);
+    key(&mut v, keysym::F3, false, &mut ctx);
+    assert!(v.find.is_some());
+    assert_eq!(
+        wake(&mut v, &mut ctx).copy.as_deref(),
+        Some("Page 1\nPage 2\nPage 3")
+    );
+}
+
+#[test]
+fn a_cut_copy_also_names_the_pages_it_left_out() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    v.copy_bytes = 4;
+    key(&mut v, 0x61, true, &mut ctx);
+    v.handle(Msg::Drawn {
+        generation: v.generation,
+        seq: v.seen + 1,
+        key: Job::Text(0),
+        got: Err(PageError::Lost("crashed".into())),
+    });
+    key(&mut v, 0x63, true, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert!(v.copied().copy.is_some_and(|t| t.len() <= 4), "cut");
+    let said = &v.error.shown().unwrap().fields.text;
+    assert!(
+        said.ends_with("and the text of one page in it could not be read and was left out."),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_selection_over_many_pages_in_view_reads_their_text_within_the_budget() {
+    let mut v = opened(fixture::pages(&[(600, 10); 60]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let shown = v.shown.clone();
+    assert!(shown.len() > 10, "{shown:?}");
+    key(&mut v, 0x61, true, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    let one = v.texts.bytes_of(shown.start + 1);
+    v.texts = Texts::new(3 * one);
+    settle(&mut v, &mut ctx, 1);
+    let held = shown.clone().filter(|&p| v.texts.contains(p)).count();
+    assert!(held < shown.len(), "{held} of {shown:?}");
+    assert!(v.texts.bytes() <= 7 * one, "{}", v.texts.bytes());
 }
 
 #[test]
