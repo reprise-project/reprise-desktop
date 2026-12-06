@@ -5908,6 +5908,7 @@ name = "reprisekit"
 version = "0.1.0"
 dependencies = [
  "accesskit",
+ "accesskit_consumer",
  "data-url",
  "emojis",
  "fluent-bundle",

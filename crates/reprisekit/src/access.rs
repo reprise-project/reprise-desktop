@@ -887,9 +887,10 @@ pub fn text_runs(
 }
 
 /// A line of text whose characters are already placed: `places` holds the position and width
-/// of each of its characters (grapheme clusters) along `line.rect` from its left, px, in any
-/// order. With `down` they are from its top: the line is a column and its run reads top to
-/// bottom. Its run goes under `parent`.
+/// of each of its characters (grapheme clusters) along `line.rect` from its left, px, in reading
+/// order, stepping right or left; a line whose places turn gets a run per way. With `down` they
+/// are from its top: the line is a column and its run reads top to bottom. Its runs go under
+/// `parent`.
 #[derive(Clone, Debug)]
 pub struct Placed<'a> {
     pub parent: NodeId,
@@ -925,7 +926,12 @@ pub fn placed_runs(tree: &mut Tree, root: NodeId, lines: &[Placed], anchor: usiz
         let mut words = Vec::new();
         let mut prev_space = true;
         let mut end = 0.0f32;
+        // Split by turns, a run's places step one way; one stepping left counts from its right.
+        let left =
+            !placed.down && (placed.places.windows(2)).any(|w| leftwards(w[0], w[1]) == Some(true));
+        let width = line.rect.width as f32;
         for (i, (ch, &(x, w))) in characters(line.text).zip(&placed.places).enumerate() {
+            let x = if left { width - x - w } else { x };
             lengths.push(ch.len() as u8);
             positions.push(x);
             widths.push(w);
@@ -950,9 +956,12 @@ pub fn placed_runs(tree: &mut Tree, root: NodeId, lines: &[Placed], anchor: usiz
         if let Some(p) = prev {
             n.set_previous_on_line(p);
         }
-        if placed.down {
-            n.set_text_direction(TextDirection::TopToBottom);
-        }
+        // A run without a direction gets no character boxes or hit tests over AT-SPI.
+        n.set_text_direction(match (placed.down, left) {
+            (true, _) => TextDirection::TopToBottom,
+            (false, true) => TextDirection::RightToLeft,
+            (false, false) => TextDirection::LeftToRight,
+        });
         let id = tree.push(placed.parent, k, n);
         if let Some(p) = prev
             && let Some(pn) = tree.get_mut(p)
@@ -982,15 +991,39 @@ pub fn placed_runs(tree: &mut Tree, root: NodeId, lines: &[Placed], anchor: usiz
 /// Most characters a run holds: word starts are `u8` character indices.
 const RUN_CHARS: usize = u8::MAX as usize;
 
-/// Push `line` onto `out` as runs of at most [`RUN_CHARS`] characters, each cut after its last
-/// space when it has one. The pieces join by soft wraps; only the last keeps the line's break.
-/// Each piece spans its characters' places along the line; the piece holding the line's first
-/// (last) place reaches to the line's start (end).
+/// Push `line` onto `out` as runs that each step one way ([`turns`]), of at most [`RUN_CHARS`]
+/// characters, a longer one cut after its last space when it has one. The pieces join by soft
+/// wraps; only the last keeps the line's break. Each piece spans its characters' places along
+/// the line; the piece holding the line's first (last) place reaches to the line's start (end).
 fn split_run<'a>(line: &Placed<'a>, out: &mut Vec<Placed<'a>>) {
-    let Some(cut) = character_starts(line.line.text).nth(RUN_CHARS) else {
+    let text = line.line.text;
+    let starts: Vec<usize> = character_starts(text).collect();
+    let n = starts.len().min(line.places.len());
+    let space = |i: usize| {
+        characters(&text[starts[i]..])
+            .next()
+            .is_some_and(|c| c.chars().all(char::is_whitespace))
+    };
+    let mut bounds = vec![0];
+    let turned = match line.down {
+        true => Vec::new(),
+        false => turns(&line.places[..n]),
+    };
+    for end in turned.into_iter().chain([n]) {
+        let mut a = bounds[bounds.len() - 1];
+        while end - a > RUN_CHARS {
+            a = (a..a + RUN_CHARS)
+                .rev()
+                .find(|&i| space(i))
+                .map_or(a + RUN_CHARS, |i| i + 1);
+            bounds.push(a);
+        }
+        bounds.push(end);
+    }
+    if bounds.len() <= 2 {
         out.push(line.clone());
         return;
-    };
+    }
     let (r, down) = (line.line.rect, line.down);
     let (origin, length) = match down {
         true => (r.y, r.height),
@@ -1002,23 +1035,12 @@ fn split_run<'a>(line: &Placed<'a>, out: &mut Vec<Placed<'a>>) {
                 (lo.min(x), hi.max(x + w))
             })
     };
-    let (first, last) = ends(&line.places);
-    let mut text = line.line.text;
-    let mut start = line.line.start;
-    let mut places = &line.places[..];
-    let mut cut = Some(cut);
-    loop {
-        let (at, n) = match cut {
-            Some(cut) => {
-                let head = &text[..cut];
-                (character_starts(head).zip(characters(head)).enumerate())
-                    .filter(|(_, (_, c))| c.chars().all(char::is_whitespace))
-                    .last()
-                    .map_or((cut, RUN_CHARS), |(k, (i, c))| (i + c.len(), k + 1))
-            }
-            None => (text.len(), places.len()),
-        };
-        let piece = &places[..n.min(places.len())];
+    let (first, last) = ends(&line.places[..n]);
+    let byte = |i: usize| starts.get(i).copied().unwrap_or(text.len());
+    for (k, w) in bounds.windows(2).enumerate() {
+        let (a, b) = (w[0], w[1]);
+        let tail = k + 2 == bounds.len();
+        let piece = &line.places[a..b];
         let (lo, hi) = match piece.is_empty() {
             true => (0.0, 0.0),
             false => ends(piece),
@@ -1042,23 +1064,54 @@ fn split_run<'a>(line: &Placed<'a>, out: &mut Vec<Placed<'a>>) {
                 ..r
             },
         };
+        let to = if tail { text.len() } else { byte(b) };
         out.push(Placed {
             parent: line.parent,
             line: Line {
-                text: &text[..at],
-                start,
+                text: &text[byte(a)..to],
+                start: line.line.start + byte(a),
                 rect,
-                hard_break: cut.is_none() && line.line.hard_break,
+                hard_break: tail && line.line.hard_break,
             },
             places: piece.iter().map(|&(x, w)| (x - lo, w)).collect(),
             down,
         });
-        if cut.is_none() {
-            return;
-        }
-        (text, start, places) = (&text[at..], start + at, &places[n.min(places.len())..]);
-        cut = character_starts(text).nth(RUN_CHARS);
     }
+}
+
+/// Whether the place after `a` lies left of it, by their middles; None when they share one.
+fn leftwards(a: (f32, f32), b: (f32, f32)) -> Option<bool> {
+    let (ma, mb) = (a.0 + a.1 / 2.0, b.0 + b.1 / 2.0);
+    (ma != mb).then_some(mb < ma)
+}
+
+/// The characters of a line across the page where its places turn from stepping one way to the
+/// other (a number in a right-to-left line): each starts a run. A character between two ways
+/// goes with the neighbour it touches; a step between shared middles keeps the way before it.
+fn turns(places: &[(f32, f32)]) -> Vec<usize> {
+    let mut left = Vec::with_capacity(places.len());
+    for w in places.windows(2) {
+        let way = leftwards(w[0], w[1]).unwrap_or(left.last().copied().unwrap_or(false));
+        left.push(way);
+    }
+    let touches = |i: usize| {
+        let (a, b) = (places[i], places[i + 1]);
+        let gap = match left[i] {
+            true => a.0 - (b.0 + b.1),
+            false => b.0 - (a.0 + a.1),
+        };
+        gap.abs() <= (a.1.max(b.1) / 4.0).max(1.0)
+    };
+    let mut cuts: Vec<usize> = Vec::new();
+    for i in 1..left.len() {
+        if left[i - 1] != left[i] {
+            let cut = if touches(i - 1) { i + 1 } else { i };
+            if cuts.last() != Some(&cut) {
+                cuts.push(cut);
+            }
+        }
+    }
+    cuts
 }
 
 pub fn value_run(
@@ -1969,6 +2022,28 @@ mod tests {
     }
 
     #[test]
+    fn an_offset_in_lines_left_out_is_the_start_of_the_run_after_them() {
+        let line = |text, start| Line {
+            text,
+            start,
+            rect: Rect::new(0, 0, 20, 13),
+            hard_break: true,
+        };
+        // "ab\n", then bytes 3..9 in rows with no run, then "cd\n".
+        let lines = [line("ab", 0), line("cd", 9)];
+        let ids = [NodeId(10), NodeId(11)];
+        let at = |b| {
+            let p = position(&lines, &ids, b);
+            (p.node, p.character_index)
+        };
+        assert_eq!(at(2), (ids[0], 2), "the first line's break");
+        for b in 3..=9 {
+            assert_eq!(at(b), (ids[1], 0), "byte {b}");
+        }
+        assert_eq!(at(20), (ids[1], 2), "past every line, the end of the last");
+    }
+
+    #[test]
     fn runs_carry_their_characters_and_the_selection() {
         let text = TextRenderer::load(&crate::theme::FontConfig::default());
         let mut t = Tree::window("T", (100, 100));
@@ -2002,6 +2077,67 @@ mod tests {
         assert_eq!(sel.anchor.node, runs[0]);
         assert_eq!(sel.focus.node, runs[1]);
         assert_eq!(sel.focus.character_index, 0);
+    }
+
+    #[test]
+    fn a_readers_adapter_gets_each_characters_box_and_hits_it() {
+        let mut t = Tree::window("T", (200, 100));
+        let edit = t.push(
+            ROOT,
+            "e",
+            node(Role::MultilineTextInput, Rect::new(0, 0, 200, 100)),
+        );
+        let line = |text, start, y, places| Placed {
+            parent: edit,
+            line: Line {
+                text,
+                start,
+                rect: Rect::new(10, y, 100, 12),
+                hard_break: true,
+            },
+            places,
+            down: false,
+        };
+        let six = |xs: &[f32]| xs.iter().map(|&x| (x, 6.0)).collect::<Vec<_>>();
+        let lines = [
+            line("ab", 0, 0, vec![(0.0, 6.0), (6.0, 8.0)]),
+            line("wxyz", 3, 20, six(&[18.0, 12.0, 6.0, 0.0])),
+            // Right to left with a number in it: "AB " leftwards, then "12" left of it.
+            line("AB 12", 8, 40, six(&[30.0, 24.0, 18.0, 6.0, 12.0])),
+        ];
+        placed_runs(&mut t, edit, &lines, 0, 0);
+        let reader = accesskit_consumer::Tree::new(Published::default().update(t), true);
+        let edit = (reader.state().root().children())
+            .find(|n| n.locate().0 == edit)
+            .unwrap();
+        let range_box = |from: usize, to: usize| {
+            let at = |i| edit.text_position_from_global_usv_index(i).unwrap();
+            let mut range = at(from).to_degenerate_range();
+            range.set_end(at(to));
+            let boxes = range.bounding_boxes();
+            assert_eq!(boxes.len(), 1, "{from}..{to}: {boxes:?}");
+            (boxes[0].x0, boxes[0].y0, boxes[0].x1, boxes[0].y1)
+        };
+        assert_eq!(range_box(1, 2), (16.0, 0.0, 24.0, 12.0));
+        assert_eq!(
+            range_box(3, 4),
+            (28.0, 20.0, 34.0, 32.0),
+            "a right-to-left line's first character at its right"
+        );
+        assert_eq!(range_box(4, 6), (16.0, 20.0, 28.0, 32.0), "x and y");
+        assert_eq!(
+            range_box(7, 8),
+            (10.0, 20.0, 10.0, 32.0),
+            "the line break at the line's left end"
+        );
+        assert_eq!(range_box(8, 10), (34.0, 40.0, 46.0, 52.0), "A and B");
+        assert_eq!(range_box(11, 13), (16.0, 40.0, 28.0, 52.0), "1 and 2");
+        let hit =
+            |x, y| (edit.text_position_at_point(accesskit::Point::new(x, y))).to_global_usv_index();
+        assert_eq!(hit(20.0, 5.0), 1);
+        assert_eq!(hit(12.0, 25.0), 6);
+        assert_eq!(hit(18.0, 45.0), 11);
+        assert_eq!(hit(43.0, 45.0), 8);
     }
 
     /// An emoji sequence draws one glyph on one advance: the run reports it as one character
@@ -2124,8 +2260,16 @@ mod tests {
             (10.0, 100.0),
             "the rest left of them"
         );
-        assert_eq!(rtl[0].character_positions().unwrap()[0], 508.0);
-        assert_eq!(rtl[1].character_positions().unwrap()[44], 0.0);
+        assert_eq!(
+            rtl[0].character_positions().unwrap()[0],
+            0.0,
+            "the first character at the first run's right"
+        );
+        assert_eq!(rtl[1].character_positions().unwrap()[44], 88.0);
+        assert!(
+            (rtl.iter()).all(|n| n.text_direction() == Some(TextDirection::RightToLeft)),
+            "a line stepping left reads right to left"
+        );
         let downwards = (0..300).map(|i| (i as f32 * 2.0, 2.0)).collect();
         let column = runs(downwards, Rect::new(5, 20, 12, 600), true);
         let bounds: Vec<_> = column.iter().map(|n| n.bounds().unwrap()).collect();
