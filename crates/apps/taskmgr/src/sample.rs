@@ -251,7 +251,10 @@ impl Sampler {
     pub fn system() -> Sampler {
         let slice = scopes::own_slice();
         if slice.is_none() {
-            log::info!("no user manager cgroup: the Applications page stays empty");
+            log::info!(
+                "no user manager app.slice: Applications lists programs by their windows only, \
+                 with no Background section"
+            );
         }
         Sampler {
             devices: Some(devices::Sampler::new(Path::new("/"))),
