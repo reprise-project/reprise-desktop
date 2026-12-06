@@ -59,9 +59,9 @@ pub fn read(slice: &Path) -> Vec<Scope> {
     out
 }
 
-/// The `app.slice` of the user manager of the user this process runs as, under the cgroup2
-/// mount, wherever this process itself runs.
-pub fn own_slice() -> Option<PathBuf> {
+/// The `app.slice` this process reads its app scopes from, through [`user_slice`] with its own
+/// cgroup and uid under the cgroup2 mount.
+pub fn own_slice() -> PathBuf {
     let cgroup = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
     // SAFETY: getuid has no failure case and touches no memory.
     let uid = unsafe { libc::getuid() };
@@ -70,13 +70,12 @@ pub fn own_slice() -> Option<PathBuf> {
 
 /// The `app.slice` a process with `cgroup` running as `uid` reads its app scopes from under
 /// `root`: its own user manager's, else, for a process in a login session's scope or outside
-/// the user's tree, the one logind starts for `uid`, when it is there.
-pub fn user_slice(cgroup: &str, uid: u32, root: &Path) -> Option<PathBuf> {
-    app_slice(cgroup, root).or_else(|| {
-        let slice = root.join(format!(
+/// the user's tree, the one logind starts for `uid`, which may come only with a later login.
+pub fn user_slice(cgroup: &str, uid: u32, root: &Path) -> PathBuf {
+    app_slice(cgroup, root).unwrap_or_else(|| {
+        root.join(format!(
             "user.slice/user-{uid}.slice/user@{uid}.service/app.slice"
-        ));
-        slice.is_dir().then_some(slice)
+        ))
     })
 }
 
@@ -143,24 +142,17 @@ mod tests {
             .join("user.slice/user-1000.slice/user@1000.service/app.slice");
         std::fs::create_dir_all(&slice).unwrap();
         let session = "0::/user.slice/user-1000.slice/session-55.scope\n";
-        assert_eq!(user_slice(session, 1000, root.path()), Some(slice.clone()));
-        assert_eq!(
-            user_slice("", 1000, root.path()),
-            Some(slice.clone()),
-            "no cgroup read"
-        );
+        assert_eq!(user_slice(session, 1000, root.path()), slice);
+        assert_eq!(user_slice("", 1000, root.path()), slice, "no cgroup read");
         assert_eq!(
             user_slice(session, 1001, root.path()),
-            None,
-            "another user runs no manager"
+            root.path()
+                .join("user.slice/user-1001.slice/user@1001.service/app.slice"),
+            "a manager that starts with a later login"
         );
         let own =
             "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-reprise-x-1.scope\n";
-        assert_eq!(
-            user_slice(own, 1001, root.path()),
-            Some(slice),
-            "its own first"
-        );
+        assert_eq!(user_slice(own, 1001, root.path()), slice, "its own first");
     }
 
     #[test]

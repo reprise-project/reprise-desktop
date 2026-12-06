@@ -260,10 +260,11 @@ impl Sampler {
     /// The machine's processes, users and scopes as they are.
     pub fn system() -> Sampler {
         let slice = scopes::own_slice();
-        if slice.is_none() {
+        if !slice.is_dir() {
             log::info!(
-                "no user manager app.slice: Applications lists programs by their windows only, \
-                 with no Background section"
+                "no user manager app.slice at {}: until one starts, Applications lists programs \
+                 by their windows only, with no Background section",
+                slice.display()
             );
         }
         Sampler {
@@ -283,7 +284,7 @@ impl Sampler {
             watcher: watcher(Path::new("/proc"), Reader::system()),
             sockets: sockets::Reader::new(Path::new("/proc"), readable_uid(), sockets::list),
             list_sockets: sockets::list,
-            ..Sampler::new(Path::new("/proc"), slice, HashMap::new())
+            ..Sampler::new(Path::new("/proc"), Some(slice), HashMap::new())
         }
     }
 

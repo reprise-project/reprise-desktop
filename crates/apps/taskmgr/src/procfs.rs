@@ -175,16 +175,48 @@ pub fn parse_cmdline(b: &[u8], comm: &str) -> Cmdline {
 /// The arguments in `cmdline`, a process named `comm`'s NUL-separated `/proc/<pid>/cmdline`. One
 /// that retitled itself as Chromium's children do leaves its arguments as one string joined by
 /// spaces: that string is split again when it holds `--type=` or begins with the program `comm`
-/// names, while titles such as sshd's or nginx's stay whole.
+/// names, while titles such as sshd's or nginx's stay whole. An empty argument is kept.
 pub fn args<'a>(cmdline: &'a str, comm: &str) -> Vec<&'a str> {
-    let args: Vec<&str> = cmdline.split('\0').filter(|a| !a.is_empty()).collect();
+    let cmdline = cmdline.trim_end_matches('\0');
+    if cmdline.is_empty() {
+        return Vec::new();
+    }
+    let args: Vec<&str> = cmdline.split('\0').collect();
     if let [one] = args[..]
         && let Some((first, _)) = one.split_once(' ')
         && (one.contains(" --type=") || names(comm, first))
     {
-        return one.split(' ').filter(|a| !a.is_empty()).collect();
+        return split_title(one);
     }
     args
+}
+
+/// A retitled command line's words. A word not starting with `-` stays on the `--key=value`
+/// before it, so a `--user-data-dir=` path with a space in it is one argument.
+fn split_title(title: &str) -> Vec<&str> {
+    let mut words: Vec<(usize, usize)> = Vec::new();
+    let mut at = 0;
+    for word in title.split(' ') {
+        let (start, end) = (at, at + word.len());
+        at = end + 1;
+        if word.is_empty() {
+            continue;
+        }
+        match words.last_mut() {
+            Some((from, to))
+                if !word.starts_with('-')
+                    && title[*from..*to].starts_with("--")
+                    && title[*from..*to].contains('=') =>
+            {
+                *to = end;
+            }
+            _ => words.push((start, end)),
+        }
+    }
+    words
+        .into_iter()
+        .map(|(from, to)| &title[from..to])
+        .collect()
 }
 
 /// The bytes of a `comm` the kernel keeps (`TASK_COMM_LEN` less its NUL).
@@ -368,6 +400,28 @@ mod tests {
             "an argument keeps its spaces"
         );
         assert_eq!(parse_cmdline(b"", "foo"), Cmdline::default());
+    }
+
+    #[test]
+    fn an_empty_argument_is_kept_and_trailing_nuls_end_the_list() {
+        assert_eq!(args("foo\0\0bar\0", "foo"), ["foo", "", "bar"]);
+        assert_eq!(args("sshd: u@pts/0\0\0\0", "sshd"), ["sshd: u@pts/0"]);
+        assert!(args("\0\0", "foo").is_empty());
+    }
+
+    #[test]
+    fn a_retitled_path_with_a_space_stays_on_its_option() {
+        let title = "/opt/chromium/chromium --type=renderer \
+                     --user-data-dir=/home/u/.config/Some App --lang=en-US";
+        assert_eq!(
+            args(title, "chromium"),
+            [
+                "/opt/chromium/chromium",
+                "--type=renderer",
+                "--user-data-dir=/home/u/.config/Some App",
+                "--lang=en-US"
+            ]
+        );
     }
 
     #[test]
