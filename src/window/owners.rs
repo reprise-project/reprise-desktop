@@ -137,24 +137,70 @@ impl State {
     }
 
     /// The window that takes the focus in `w`'s place: the dialog covering `w`, then the one
-    /// covering that, until none does; `w` when none does.
+    /// covering that, until none does; `w` when none does. Past the first step each dialog is
+    /// over the last in [`State::family_cmp`]'s order, so the walk ends; `seen` only guards it.
     pub fn modal_target(&self, w: WindowId) -> WindowId {
+        let mut seen = std::collections::HashSet::from([w]);
         let mut at = w;
-        for _ in 0..self.windows.len() {
-            match self.covering(at) {
-                Some(d) => at = d,
-                None => break,
+        while let Some(d) = self.covering(at) {
+            if !seen.insert(d) {
+                break;
             }
+            at = d;
         }
         at
     }
 
-    /// The last-mapped modal dialog of `w`'s family (the windows under its [`State::home`]) that
-    /// covers it. A dialog covers its family, siblings included, as programs gate their input, but
-    /// never an owner of its own. A modal `w` is covered only by a dialog mapped after it or owned
-    /// by it, so of two modal siblings the later is on top; a consent prompt covers it whenever
-    /// mapped. A consent prompt and a prompt that is not modal (a job's progress box) stand beside
-    /// the rest: only a dialog they own covers them.
+    /// The order of `a` and `b` in their family, top last: an owned window over its owner; else,
+    /// under the owner they share, a branch holding a consent prompt over one without, then the
+    /// branch with the newest [`State::branch_seq`] on top.
+    fn family_cmp(&self, a: WindowId, b: WindowId) -> std::cmp::Ordering {
+        let chain = |w| {
+            let mut v = vec![w];
+            while let Some(p) = self.parent_window(*v.last().expect("w"))
+                && !v.contains(&p)
+            {
+                v.push(p);
+            }
+            v
+        };
+        let (ca, cb) = (chain(a), chain(b));
+        if ca.contains(&b) {
+            return std::cmp::Ordering::Greater;
+        }
+        if cb.contains(&a) {
+            return std::cmp::Ordering::Less;
+        }
+        let branch = |c: &[WindowId], other: &[WindowId]| {
+            let top = c[c.iter().rposition(|x| !other.contains(x)).unwrap_or(0)];
+            (self.holds_consent(top), self.branch_seq(top))
+        };
+        let seq = |w| self.win(w).map_or(0, |x| x.map_seq);
+        (branch(&ca, &cb), seq(a), a.0).cmp(&(branch(&cb, &ca), seq(b), b.0))
+    }
+
+    /// Whether `w` is a consent prompt or owns a mapped one, directly or not.
+    fn holds_consent(&self, w: WindowId) -> bool {
+        (self.windows.iter())
+            .any(|x| x.consent && (x.id == w || (x.mapped && self.is_owner_of(w, x.id))))
+    }
+
+    /// The newest map of `w` and the mapped modal boxes it owns, directly or not.
+    fn branch_seq(&self, w: WindowId) -> u64 {
+        (self.windows.iter())
+            .filter(|x| x.id == w || (x.mapped && x.is_modal() && self.is_owner_of(w, x.id)))
+            .map(|x| x.map_seq)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// The topmost modal dialog of `w`'s family (the windows under its [`State::home`],
+    /// ordered by [`State::family_cmp`]) that covers it. A dialog covers its family, siblings
+    /// included, as programs gate their input, but never an owner of its own. A modal `w` is
+    /// covered only by a dialog over it, so of two modal siblings the later mapped, with the boxes
+    /// each owns, is on top, and a consent prompt is over the app's own dialogs. A consent prompt
+    /// and a prompt that is not modal (a job's progress box) stand beside the rest: only a dialog
+    /// they own covers them.
     fn covering(&self, w: WindowId) -> Option<WindowId> {
         let me = self.win(w)?;
         let home = self.home(w);
@@ -167,14 +213,11 @@ impl State {
                 false => {
                     self.home(d.id) == home
                         && !self.is_owner_of(d.id, w)
-                        && (!modal
-                            || d.consent
-                            || d.map_seq > me.map_seq
-                            || self.is_owner_of(w, d.id))
+                        && (!modal || self.family_cmp(d.id, w).is_gt())
                 }
             })
-            .max_by_key(|d| d.map_seq)
             .map(|d| d.id)
+            .max_by(|&a, &b| self.family_cmp(a, b))
     }
 
     /// A mapped `w` given an owner stands as if it had mapped over that owner: its family is

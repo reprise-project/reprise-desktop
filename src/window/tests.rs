@@ -2993,6 +2993,31 @@ fn a_modal_dialog_remapped_over_its_own_modal_box_leaves_the_box_on_top() {
     }
 }
 
+#[test]
+fn a_modal_dialog_remapped_over_a_sibling_brings_its_own_box_up_over_both() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let main = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let options = h.map_modal(&mut c, "test.app", main, (300, 200));
+    let confirm = h.map_modal(&mut c, "test.app", options, (120, 60));
+    unmap_self(&mut h, &mut c, options);
+    let find = h.map_modal(&mut c, "test.app", main, (200, 150));
+    set_parent(&mut h, &mut c, options, main);
+    h.resize_self(&mut c, options, 300, 200);
+    for w in [main.id, find.id, options.id, confirm.id] {
+        assert_eq!(h.state.modal_target(w), confirm.id, "the box covers {w:?}");
+    }
+    for w in [main.id, find.id, options.id] {
+        click_in(&mut h, w);
+        assert_eq!(h.state.focused, Some(confirm.id), "a click under the box");
+        assert!(above(&h, confirm.id, options.id), "the box over its owner");
+        assert!(
+            above(&h, options.id, find.id),
+            "shown last, over its sibling"
+        );
+    }
+}
+
 /// A consent prompt from the prompter's client `p`, modal and parented to `parent` of another
 /// client, as an xdg-foreign import parents it.
 fn map_consent_over(
@@ -3069,6 +3094,22 @@ fn a_consent_prompt_takes_the_keyboard_from_its_apps_modal_box() {
     let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
     let prompt = map_consent_over(&mut h, &mut p, app);
     answerable(&mut h, &mut p, prompt);
+}
+
+#[test]
+fn two_consent_prompts_with_a_box_each_send_every_window_to_the_newest_box() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let app = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let mut p1 = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+    let prompt1 = map_consent_over(&mut h, &mut p1, app);
+    let box1 = h.map_modal(&mut p1, "test.prompter", prompt1, (120, 60));
+    let mut p2 = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+    let prompt2 = map_consent_over(&mut h, &mut p2, app);
+    let box2 = h.map_modal(&mut p2, "test.prompter", prompt2, (120, 60));
+    for w in [app, prompt1, box1, prompt2, box2] {
+        assert_eq!(h.state.modal_target(w.id), box2.id, "from {:?}", w.id);
+    }
 }
 
 #[test]
