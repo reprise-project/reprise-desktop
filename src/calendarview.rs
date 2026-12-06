@@ -605,7 +605,7 @@ pub fn hover(state: &mut State, hit: Option<PopupHit>) {
     }
 }
 
-fn redraw(state: &mut State) {
+pub(crate) fn redraw(state: &mut State) {
     let Some(v) = state.calendar.view.as_ref() else {
         return;
     };
@@ -755,6 +755,40 @@ mod tests {
         let mut spoof = o(4600, 4600, false);
         spoof.summary = "Pay\u{202e}gpj.exe".into();
         assert_eq!(row(spoof).summary, "Paygpj.exe", "no bidi controls");
+    }
+
+    /// A font landing loads the fonts again on the loop, and the open popup is drawn in them in
+    /// that turn, before its end drops the late bytes no draw took.
+    #[test]
+    fn a_font_landing_draws_the_open_popup_again_in_the_fonts_loaded_again() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let bar = h.state.bars[0].tree;
+        open(&mut h.state, bar);
+        let drawn = |s: &State| {
+            let v = s.calendar.view.as_ref().expect("the popup");
+            v.drawn.as_ref().expect("drawn").base.pixels.clone()
+        };
+        let v = h.state.calendar.view.as_mut().expect("the popup");
+        v.drawn.as_mut().expect("drawn").base.pixels.fill(0);
+        let loaded = h.state.text.face_stamp();
+        h.state.fonts_landed = h.state.fonts_landed.wrapping_sub(1);
+        h.until("the popup is drawn again", |s| {
+            drawn(s).iter().any(|&p| p != 0)
+        });
+        assert!(
+            h.state.text.face_stamp() != loaded,
+            "the fonts were loaded again"
+        );
+        let v = h.state.calendar.view.as_ref().expect("the popup");
+        let scale = v.drawn.as_ref().expect("drawn").scale;
+        let theme = h.state.config.theme.scaled(scale);
+        let want =
+            calendar::draw_popup_base(&theme, h.state.text.for_output(scale), &v.model, v.hot);
+        assert!(
+            drawn(&h.state) == want.pixels,
+            "the popup as a full draw in the fonts loaded again gives it"
+        );
     }
 
     /// The harness has no job threads: each read lands as it is asked.

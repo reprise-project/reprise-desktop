@@ -218,7 +218,7 @@ impl State {
         }
     }
 
-    fn redraw_region(&mut self) {
+    pub(crate) fn redraw_region(&mut self) {
         let Some(v) = self.panels.region.as_ref() else {
             return;
         };

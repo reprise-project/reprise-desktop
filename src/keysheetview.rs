@@ -336,6 +336,13 @@ impl State {
         crate::access::touch(self);
     }
 
+    /// Draw the shown sheet again, as the fonts changed.
+    pub(crate) fn redraw_key_sheet(&mut self) {
+        if self.key_sheet.panel.is_some() {
+            self.show_key_sheet();
+        }
+    }
+
     /// Take the sheet down and stop waiting for it, as the lock does.
     pub fn hide_key_sheet(&mut self) {
         self.stop_key_sheet_timer();

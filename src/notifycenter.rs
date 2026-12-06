@@ -197,7 +197,7 @@ fn row_text(summary: &str, body: &str) -> (String, String) {
     )
 }
 
-fn redraw(state: &mut State) {
+pub(crate) fn redraw(state: &mut State) {
     let Some(v) = state.notify.center.as_ref() else {
         return;
     };

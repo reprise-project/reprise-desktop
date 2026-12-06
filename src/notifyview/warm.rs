@@ -160,6 +160,8 @@ pub(super) fn paint_warm_jobs(
     for (serial, generation, job) in jobs {
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let landed = reprisekit::text::fonts_landed();
+            // A face under home is read again here, where a wait on home holds up only this
+            // thread: a landing's bytes went to the loop's renderer or were dropped at its turn's end.
             if (text.as_ref()).is_none_or(|(fonts, at, _)| fonts != job.fonts() || *at != landed) {
                 text = Some((job.fonts().clone(), landed, TextRenderer::load(job.fonts())));
             }

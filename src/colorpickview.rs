@@ -300,7 +300,7 @@ impl State {
         }
     }
 
-    fn redraw_color_pick(&mut self) {
+    pub(crate) fn redraw_color_pick(&mut self) {
         crate::access::touch(self);
         let Some(v) = self.panels.colorpick.as_ref() else {
             return;

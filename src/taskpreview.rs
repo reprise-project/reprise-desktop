@@ -860,6 +860,14 @@ pub(crate) fn icons_landed(state: &mut State) {
     redraw(state);
 }
 
+/// The fonts changed: the open preview and its title tip draw again.
+pub(crate) fn refont(state: &mut State) {
+    redraw(state);
+    if (state.task_preview.shown.as_ref()).is_some_and(|p| p.tip.is_some()) {
+        draw_title_tip(state);
+    }
+}
+
 fn redraw(state: &mut State) {
     let Some(p) = state.task_preview.shown.as_ref() else {
         return;
