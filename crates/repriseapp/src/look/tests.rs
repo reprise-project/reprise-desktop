@@ -391,3 +391,18 @@ fn an_opaque_maximized_change_through_the_portal_relooks() {
     ));
     assert_ne!(look.theme().look, before);
 }
+
+#[test]
+fn a_font_landing_s_ping_runs_the_reload_on_the_loop() {
+    use smithay_client_toolkit::reexports::calloop::EventLoop;
+    let mut lp: EventLoop<'static, u32> = EventLoop::try_new().expect("event loop");
+    let ping = landing_ping(&lp.handle(), |reloads: &mut u32| *reloads += 1).expect("a ping");
+    let mut reloads = 0;
+    lp.dispatch(Some(Duration::ZERO), &mut reloads)
+        .expect("dispatch");
+    assert_eq!(reloads, 0, "nothing reloads before the wake");
+    ping.ping();
+    lp.dispatch(Some(Duration::from_secs(5)), &mut reloads)
+        .expect("dispatch");
+    assert_eq!(reloads, 1, "the wake reloads once");
+}

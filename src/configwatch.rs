@@ -8,6 +8,7 @@ use std::time::SystemTime;
 
 use inotify::WatchMask;
 use reprisekit::tr;
+use smithay::reexports::calloop::ping::{Ping, make_ping};
 use smithay::reexports::calloop::{Interest, Mode, PostAction, generic::Generic};
 
 use crate::compositor::State;
@@ -378,17 +379,45 @@ fn load_fonts(state: &mut State) {
     state.start_text = crate::compositor::start_text(&state.config.theme);
     state.start_panel_text = reprisekit::interfaces::start_panel_text(&state.config.theme);
     state.invalidate_desktop();
+    state.widgets.redraw_all();
+    for bar in &mut state.bars {
+        bar.drawn = None;
+    }
+}
+
+/// Loads the fonts again from the loop as soon as a font read under home lands.
+pub fn wake_on_landing(state: &mut State) {
+    if let Some(ping) = landing_ping(state) {
+        reprisekit::text::wake_on_font_landing(move || ping.ping());
+    }
+}
+
+/// A ping that runs [`fonts_landed`] on the loop.
+fn landing_ping(state: &mut State) -> Option<Ping> {
+    let (ping, source) = make_ping()
+        .map_err(|e| log::warn!("fonts: no wake for late reads: {e}"))
+        .ok()?;
+    match (state.handle).insert_source(source, |_, _, state| fonts_landed(state)) {
+        Ok(_) => Some(ping),
+        Err(e) => {
+            log::warn!("fonts: no wake for late reads: {}", e.error);
+            None
+        }
+    }
 }
 
 /// Loads the fonts again after a font read under home ended past its wait
-/// (`reprisekit::text::fonts_landed`), so a face that opens now replaces the one taken without it.
+/// (`reprisekit::text::fonts_landed`), so a face that opens now replaces the one taken without it,
+/// and draws everything in them again.
 pub fn fonts_landed(state: &mut State) {
-    if state.fonts_landed == reprisekit::text::fonts_landed() {
+    let before = state.fonts_landed;
+    if before == reprisekit::text::fonts_landed() {
         return;
     }
     log::info!("fonts: a read under home landed; the fonts are loaded again");
+    reprisekit::text::drop_unclaimed_fonts(before);
     load_fonts(state);
-    reprisekit::text::drop_unclaimed_fonts();
+    crate::tray::invalidate_icons(state);
     let windows: Vec<_> = (state.windows.iter())
         .filter(|w| w.mapped)
         .map(|w| w.id)
@@ -396,9 +425,7 @@ pub fn fonts_landed(state: &mut State) {
     for w in windows {
         state.redraw_frame(w);
     }
-    state.redraw_taskbars();
-    state.relayout_desktop();
-    crate::tray::invalidate_icons(state);
+    redraw_text(state);
 }
 
 pub fn reload(state: &mut State, cfg: Config) {
@@ -599,12 +626,23 @@ pub fn retheme(state: &mut State) {
     // A look switch can change the taskbar's height and the frame's metrics. The layer
     // surfaces take the new work area first: the placing pass fits windows to it.
     crate::layer::outputs_changed(state);
+    state.refit_wallpaper();
+    redraw_text(state);
+}
+
+/// Draws again everything drawn in the fonts but the window frames: the bars, open menus, the
+/// desktop, the switcher, balloons and `redraw_for_scale`'s surfaces. A look or fonts change
+/// and a font landing all come here.
+fn redraw_text(state: &mut State) {
     state.redraw_taskbars();
     for depth in 0..state.menus.len() {
         state.redraw_menu(depth);
     }
-    state.refit_wallpaper();
     state.relayout_desktop();
+    if state.switcher.panel.is_some() {
+        state.redraw_switcher();
+    }
+    crate::notifyview::redraw_balloons(state);
     redraw_for_scale(state);
 }
 
@@ -690,6 +728,32 @@ mod tests {
         });
         let opens = |_: &State| reprisekit::text::TextRenderer::from_file(&font, 0).is_some();
         h.until("the font opens", opens);
+    }
+
+    /// The landing's wake reloads from the loop itself, with no turn's end to catch the count.
+    #[test]
+    fn a_font_landing_s_ping_loads_the_fonts_again_on_the_loop() {
+        let mut h = crate::harness::Harness::new();
+        let ping = landing_ping(&mut h.state).expect("a ping");
+        h.state.fonts_landed = h.state.fonts_landed.wrapping_sub(1);
+        let turn = |h: &mut crate::harness::Harness| {
+            (h.event_loop)
+                .dispatch(Some(Duration::ZERO), &mut h.state)
+                .expect("dispatch")
+        };
+        turn(&mut h);
+        assert_ne!(
+            h.state.fonts_landed,
+            reprisekit::text::fonts_landed(),
+            "nothing loads before the wake"
+        );
+        ping.ping();
+        turn(&mut h);
+        assert_eq!(
+            h.state.fonts_landed,
+            reprisekit::text::fonts_landed(),
+            "the wake loaded the fonts"
+        );
     }
 
     /// The config directory's lookups stand in for a stat on a mount that stopped answering:

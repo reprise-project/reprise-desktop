@@ -4,6 +4,8 @@ use crate::{App, Event, Host, WinId};
 use reprisekit::icontheme::{IconCache, IconTheme};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
+use smithay_client_toolkit::reexports::calloop::LoopHandle;
+use smithay_client_toolkit::reexports::calloop::ping::{Ping, make_ping};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -321,6 +323,23 @@ pub(crate) fn text_for(fonts: &reprisekit::theme::FontConfig) -> Rc<TextRenderer
     })
 }
 
+/// A ping that runs `reload` on `handle`'s loop, for the font landing wake.
+pub(crate) fn landing_ping<D: 'static>(
+    handle: &LoopHandle<'static, D>,
+    reload: fn(&mut D),
+) -> Option<Ping> {
+    let (ping, source) = make_ping()
+        .map_err(|e| log::warn!("fonts: no wake for late reads: {e}"))
+        .ok()?;
+    match handle.insert_source(source, move |(), &mut (), data| reload(data)) {
+        Ok(_) => Some(ping),
+        Err(e) => {
+            log::warn!("fonts: no wake for late reads: {}", e.error);
+            None
+        }
+    }
+}
+
 /// [`Ctx::text`](crate::Ctx::text) as `run` starts, for a renderer a program needs before its first
 /// event.
 pub fn start_text() -> Rc<TextRenderer> {
@@ -401,17 +420,20 @@ impl Host {
         self.watch_icons();
     }
 
-    /// Loads the UI font again once a font read under home landed past its wait, and redraws.
+    /// Loads the UI font again once a font read under home landed past its wait, and redraws
+    /// every window and open menu.
     pub(crate) fn fonts_landed(&mut self) {
-        let landed = reprisekit::text::fonts_landed();
-        if TEXT.with_borrow(|held| held.as_ref().is_none_or(|(_, at, _)| *at == landed)) {
+        let (before, landed) = (self.fonts_landed, reprisekit::text::fonts_landed());
+        if before == landed {
             return;
         }
+        reprisekit::text::drop_unclaimed_fonts(before);
+        self.fonts_landed = landed;
         self.ctx.text = text_for(&self.look.theme().fonts);
-        reprisekit::text::drop_unclaimed_fonts();
         for s in self.slots.iter_mut() {
             s.dirty = true;
         }
+        self.menu_relooked();
     }
 
     pub(crate) fn relook(&mut self, key: &str, value: String) {

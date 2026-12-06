@@ -300,3 +300,24 @@ fn a_desktop_made_after_the_widgets_stand_lies_under_them() {
         "the desktop's tree lies under the clock's"
     );
 }
+
+#[test]
+fn a_font_landing_draws_the_widgets_again() {
+    store::OWN_PATH.set(Some(crate::harness::scratch().join("widgets-fonts.toml")));
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.config.desktop_widgets = vec![Kind::Calendar];
+    h.state.relayout_desktop();
+    let buffer = h.state.widgets.shown[0].buffer;
+    assert!(
+        h.state.scene.buffer_has_pixels(buffer),
+        "drawn at the start"
+    );
+    h.state.scene.buffer_clear(buffer);
+    h.state.fonts_landed = h.state.fonts_landed.wrapping_add(1);
+    crate::configwatch::fonts_landed(&mut h.state);
+    assert!(
+        h.state.scene.buffer_has_pixels(buffer),
+        "drawn again after the landing"
+    );
+}

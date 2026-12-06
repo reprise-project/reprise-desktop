@@ -164,6 +164,8 @@ struct Terminal {
     dir: Option<PathBuf>,
     waker: Option<repriseapp::Waker>,
     font: TextRenderer,
+    /// [`reprisekit::text::fonts_landed`] when `font` was loaded.
+    fonts_landed: u64,
     /// The font size at 100% text, zoomed, px.
     px: u32,
     /// `[accessibility] text_size` in percent as last fitted: the cells grow by it.
@@ -361,6 +363,7 @@ impl Terminal {
         text_size: u32,
     ) -> Terminal {
         let settings = in_range(settings);
+        let fonts_landed = reprisekit::text::fonts_landed();
         let font = load_font(&settings);
         let px = settings.size_px;
         let font_px = text_px(px, text_size);
@@ -372,6 +375,7 @@ impl Terminal {
             dir: None,
             waker: None,
             font,
+            fonts_landed,
             px,
             text_size,
             metrics: ((1, font_px), metrics),
@@ -543,6 +547,21 @@ impl Terminal {
     /// The cells' font size: the zoomed size at the text size, px.
     fn font_px(&self) -> u32 {
         text_px(self.px, self.text_size)
+    }
+
+    /// Loads the cell font again once a font read under home landed, and draws every window
+    /// whole: the chrome takes the host's new UI font.
+    fn take_font_landing(&mut self) {
+        let landed = reprisekit::text::fonts_landed();
+        if self.fonts_landed == landed {
+            return;
+        }
+        self.fonts_landed = landed;
+        self.font = load_font(&self.settings);
+        self.metrics.0 = (0, 0);
+        for p in panes_mut(&mut self.w, &mut self.parked) {
+            p.full = true;
+        }
     }
 
     fn metrics(&mut self, scale: i32) -> Metrics {
@@ -1068,6 +1087,7 @@ impl Terminal {
         let scale = c.scale();
         self.w.scale = scale;
         self.w.size = ctx.size;
+        self.take_font_landing();
         self.fit(ctx);
         let m = self.metrics(scale);
         let lay = self.chrome_layout(ctx);
