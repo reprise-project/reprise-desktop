@@ -263,9 +263,23 @@ use smithay::backend::session::Session as _;
 use smithay::reexports::calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic};
 use std::path::PathBuf;
 
+/// `reprise --version`'s line: the package version, then the build a package compiles in
+/// (`REPRISE_BUILD`, which its PKGBUILD exports as the commit); none in a plain cargo build.
+fn version_line(version: &str, build: Option<&str>) -> String {
+    match build.filter(|b| !b.is_empty()) {
+        Some(b) => format!("{version} ({b})"),
+        None => version.to_string(),
+    }
+}
+
+fn version() -> &'static str {
+    static LINE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    LINE.get_or_init(|| version_line(env!("CARGO_PKG_VERSION"), option_env!("REPRISE_BUILD")))
+}
+
 /// Reprise: a Wayland desktop with a classic retro look
 #[derive(Parser)]
-#[command(name = "reprise", version)]
+#[command(name = "reprise", version = version())]
 struct Cli {
     /// Config file (default: $XDG_CONFIG_HOME/reprise/config.toml)
     #[arg(long)]
@@ -555,7 +569,7 @@ mod cli_tests {
     use clap::Parser as _;
 
     #[test]
-    fn version_flags_print_the_package_version() {
+    fn version_flags_print_the_package_version_and_build() {
         for flag in ["--version", "-V"] {
             let shown = super::Cli::try_parse_from(["reprise", flag]).err().unwrap();
             assert_eq!(
@@ -563,10 +577,21 @@ mod cli_tests {
                 clap::error::ErrorKind::DisplayVersion,
                 "{flag}"
             );
-            assert_eq!(
-                shown.to_string(),
-                concat!("reprise ", env!("CARGO_PKG_VERSION"), "\n")
-            );
+            assert_eq!(shown.to_string(), format!("reprise {}\n", super::version()));
         }
+    }
+
+    #[test]
+    fn the_version_names_the_build_a_package_compiles_in() {
+        assert_eq!(
+            super::version_line("0.1.0", Some("c46251825")),
+            "0.1.0 (c46251825)"
+        );
+        assert_eq!(
+            super::version_line("0.1.0", None),
+            "0.1.0",
+            "a plain cargo build"
+        );
+        assert_eq!(super::version_line("0.1.0", Some("")), "0.1.0");
     }
 }
