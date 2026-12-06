@@ -475,6 +475,7 @@ browsefolder-hint = { $expander ->
         [arrow] Click a folder to see the folders inside.
        *[box] Click a plus sign to see the folders inside.
     }
+browsefolder-tree = Folders
 browsefolder-new-folder-label = &Make New Folder
 
 ## fingerprints
@@ -817,6 +818,7 @@ folderopts-default-programs = Default &Programs...
 
 ## importsheet
 importsheet-changes = Changes
+importsheet-list = Settings found
 importsheet-found-but-reprise-has-no-setting = Found, but Reprise has no setting for it
 importsheet-reprise-found-no-gnome-or-plasma = Reprise found no GNOME or Plasma settings in this account.
 importsheet-import-from = Import &from:

@@ -578,10 +578,8 @@ impl AddWizard {
                 tree,
                 view.unwrap_or(ROOT),
                 "found",
+                &tr!("wizard-found-list"),
             ));
-            if let Some(n) = tree.get_mut(Tree::id_of(view.unwrap_or(ROOT), "found")) {
-                n.set_label(tr!("wizard-found-list"));
-            }
             if let Some(clip) = self.list_clip() {
                 tree.clip(from, clip);
             }

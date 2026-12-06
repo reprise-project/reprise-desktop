@@ -692,6 +692,30 @@ fn the_calendar_and_time_field_take_clicks_and_keys() {
     assert_eq!(f.click(hit), Event::None, "a greyed calendar picks nothing");
 }
 
+/// A tree in a form is named by its caption's labelled-by, not by a label of its own.
+#[test]
+fn a_forms_tree_takes_its_caption_as_its_name() {
+    use crate::access::{ROOT, Tree};
+    use crate::controls::treeview::{self, Node, TreeView};
+    let mut root = Node::new("root", false);
+    root.expanded = true;
+    let tv = TreeView::new(vec![root], treeview::Style::Classic);
+    let form = Form::new(vec![
+        Item::label_at("caption", 10, 10, 80, "&Folders:"),
+        Item::new("tree", Rect::new(10, 26, 120, 80), Control::Tree(tv)),
+    ]);
+    let text = tr();
+    let mut tree = Tree::window("Pick", (160, 120));
+    form.access(&mut tree, ROOT, &text, 11);
+    let (_, node) = tree
+        .nodes()
+        .find(|(_, n)| n.role() == Role::Tree)
+        .expect("the tree");
+    assert_eq!(node.label(), None, "no label of its own");
+    let caption = node.labelled_by()[0];
+    assert_eq!(tree.get(caption).unwrap().value(), Some("Folders:"));
+}
+
 /// The tree a form gives a screen reader: its group holds the radios
 /// inside it, a field is labelled by the text before it, labels lose
 /// their `&`, a check box carries its state, the focused field is

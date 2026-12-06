@@ -169,7 +169,7 @@ fn a_reader_scrolls_a_row_out_of_view_in_without_picking_it() {
     let r = Rect::new(0, 0, 200, 4 + HEADER_H + 6 * ROW_H);
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
     let mut tree = Tree::window("", (200, 200));
-    lv.access(&lay, &mut tree, ROOT, "list");
+    lv.access(&lay, &mut tree, ROOT, "list", "List");
     let row = |i| {
         tree.find(Role::ListBoxOption, &format!("file{i}.txt"))
             .unwrap()
@@ -208,12 +208,17 @@ fn a_long_list_publishes_the_rows_in_view_and_the_focused_row() {
     let n = lay.rows;
     assert!((28..=30).contains(&n));
     let mut tree = Tree::window("", (200, r.height));
-    lv.access(&lay, &mut tree, ROOT, "list");
+    lv.access(&lay, &mut tree, ROOT, "list", "List");
     let list = tree.get(ROOT).unwrap().children()[1];
     assert_eq!(
         tree.get(list).unwrap().role(),
         Role::ListBox,
         "after the header"
+    );
+    assert_eq!(
+        tree.find(Role::ListBox, "List"),
+        Some(list),
+        "the list's name"
     );
     let node = tree.get(list).unwrap();
     let rows = node.children();
@@ -244,12 +249,12 @@ fn an_open_name_edit_is_a_text_input_under_its_row_and_takes_the_focus() {
     lv.edit = Some((2, TextEdit::new("file2.txt", true)));
     let lay = layout(&lv, Rect::new(0, 0, 200, 120), &ControlMetrics::CLASSIC);
     let mut tree = Tree::window("", (200, 120));
-    let focus = lv.access_editing(&lay, &text, 11, &mut tree, ROOT, "list");
+    let focus = lv.access_editing(&lay, &text, 11, &mut tree, ROOT, "list", "List");
     let row = tree.find(Role::ListBoxOption, "file2.txt").unwrap();
     assert_eq!(tree.get(focus).unwrap().role(), Role::TextInput);
     assert!(tree.get(row).unwrap().children().contains(&focus));
     let mut plain = Tree::window("", (200, 120));
-    let focus = lv.access(&lay, &mut plain, ROOT, "list");
+    let focus = lv.access(&lay, &mut plain, ROOT, "list", "List");
     assert_eq!(plain.get(focus).unwrap().role(), Role::ListBoxOption);
 }
 
@@ -1971,7 +1976,7 @@ fn a_list_without_rows_draws_its_note_atop_the_body_and_rows_hide_it() {
         "a row hides the note"
     );
     let mut tree = Tree::window("Network Connections", (300, 120));
-    lv.access(&lay, &mut tree, access::ROOT, "list");
+    lv.access(&lay, &mut tree, access::ROOT, "list", "List");
     let said = tree
         .nodes()
         .any(|(_, n)| n.role() == Role::Label && n.value() == Some(msg));
@@ -2052,7 +2057,7 @@ fn a_tree_rows_node_carries_its_level_and_whether_it_is_open() {
     let lv = tree_sample();
     let lay = layout(&lv, Rect::new(0, 0, 300, 200), &ControlMetrics::CLASSIC);
     let mut tree = Tree::window("", (300, 200));
-    lv.access(&lay, &mut tree, ROOT, "list");
+    lv.access(&lay, &mut tree, ROOT, "list", "List");
     let node = |name: &str| {
         let (_, n) = (tree.nodes())
             .find(|(_, n)| n.role() == Role::ListBoxOption && n.label() == Some(name))
@@ -2071,7 +2076,7 @@ fn a_branch_row_offers_the_toggle_a_reader_clicks_on_its_expander() {
     let lv = tree_sample();
     let lay = layout(&lv, Rect::new(0, 0, 300, 200), &ControlMetrics::CLASSIC);
     let mut tree = Tree::window("", (300, 200));
-    lv.access(&lay, &mut tree, ROOT, "list");
+    lv.access(&lay, &mut tree, ROOT, "list", "List");
     let row = |name: &str| {
         (tree.nodes())
             .find(|(_, n)| n.role() == Role::ListBoxOption && n.label() == Some(name))
@@ -2116,7 +2121,7 @@ fn a_branch_row_whose_column_hides_its_expander_offers_no_toggle() {
     lv.columns[0].width = 10;
     let lay = layout(&lv, Rect::new(0, 0, 300, 200), &ControlMetrics::CLASSIC);
     let mut tree = Tree::window("", (300, 200));
-    lv.access(&lay, &mut tree, ROOT, "list");
+    lv.access(&lay, &mut tree, ROOT, "list", "List");
     let row = |name: &str| tree.find(Role::ListBoxOption, name).unwrap();
     let node = |id| tree.nodes().find(|(i, _)| *i == id).map(|(_, n)| n.clone());
     let (terminal, bash) = (node(row("Terminal")).unwrap(), node(row("bash")).unwrap());
@@ -2141,7 +2146,7 @@ fn collapse_scrolls_an_expander_scrolled_out_sideways_back_in_and_lands_on_it() 
     lv.left = 100;
     let route = |lv: &ListView<TreeRows>| {
         let mut tree = crate::access::Tree::window("", (150, 200));
-        lv.access(&lay, &mut tree, ROOT, "list");
+        lv.access(&lay, &mut tree, ROOT, "list", "List");
         let terminal = tree.find(Role::ListBoxOption, "Terminal").unwrap();
         let mut p = Published::default();
         p.update(tree);
@@ -2549,7 +2554,7 @@ fn a_columns_figure_shows_after_its_title_and_reads_as_the_headers_description()
     lv.rows[0].cells[1] = "4 KB".into();
     let lay = layout(&lv, MOVE_R, &ControlMetrics::CLASSIC);
     let mut t = Tree::window("list", (220, 80));
-    lv.access(&lay, &mut t, crate::access::ROOT, "list");
+    lv.access(&lay, &mut t, crate::access::ROOT, "list", "List");
     let size = t
         .find(Role::ColumnHeader, "Size")
         .expect("named by its title");
@@ -2573,7 +2578,7 @@ fn the_header_is_a_group_of_column_headers_in_their_order() {
     let lay = layout(&lv, MOVE_R, &ControlMetrics::CLASSIC);
     let headers = |lv: &ListView| {
         let mut t = Tree::window("list", (220, 80));
-        lv.access(&lay, &mut t, crate::access::ROOT, "list");
+        lv.access(&lay, &mut t, crate::access::ROOT, "list", "List");
         let group = t
             .nodes()
             .find(|(_, n)| n.role() == Role::Group)

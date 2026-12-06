@@ -255,7 +255,7 @@ impl Form {
                 }
                 Control::Tree(tv) => {
                     let lay = treeview::layout_without_text(tv, r, &self.rendered.controls.get());
-                    let target = treeview::access(tv, &lay, text, px, tree, up, key);
+                    let target = treeview::access_unlabelled(tv, &lay, text, px, tree, up, key);
                     (target, Some(Tree::id_of(up, key)))
                 }
                 Control::UpDown(u) => {

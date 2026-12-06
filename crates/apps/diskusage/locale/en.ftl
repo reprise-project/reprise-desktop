@@ -2,6 +2,9 @@
 
 name = Disk Usage
 
+# The spoken name of the list of the folder's entries.
+list = Contents
+
 ## The column headers
 column-name = Name
 column-size = Size

@@ -2,6 +2,9 @@
 
 name = Scheduled Tasks
 
+# The spoken name of the task list.
+list = Tasks
+
 ## The column headers
 column-name = Name
 column-schedule = Schedule

@@ -1181,7 +1181,10 @@ impl repriseapp::Extended for DiskUsage {
                     .form
                     .access(tree, ACCESS_ROOT, &ctx.text, forms.fonts.size_px);
                 let lay = self.list.layout(self.list_rect(ctx), ctx);
-                let list = self.list.view.access(&lay, tree, ACCESS_ROOT, "usage");
+                let list = self
+                    .list
+                    .view
+                    .access(&lay, tree, ACCESS_ROOT, "usage", &tr!("list"));
                 tree.set_focus(bar.or(focus).unwrap_or(list));
             }
         }

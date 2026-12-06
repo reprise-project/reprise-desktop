@@ -421,7 +421,9 @@ impl Sheet {
         let focus = self.form.access(tree, ROOT, text, forms.fonts.size_px);
         let cm = forms.controls();
         let lay = listview::layout(&self.list, self.list_rect(&cm), &cm);
-        let row = self.list.access(&lay, tree, ROOT, "settings");
+        let row = self
+            .list
+            .access(&lay, tree, ROOT, "settings", &tr!("importsheet-list"));
         if self.list_focus { Some(row) } else { focus }
     }
 

@@ -1212,7 +1212,9 @@ pub fn draw(
 /// or Collapse and holds the box as a clickable disclosure triangle named after the row.
 /// It holds the rows in view and the selected row, each under its ancestors; rows scrolled
 /// out of view lie above or below the frame. Returns the node that has the focus when the tree
-/// does: the rename box while open, the selected row, else the tree.
+/// does: the rename box while open, the selected row, else the tree. `name` is the tree's spoken
+/// name.
+#[expect(clippy::too_many_arguments)]
 pub fn access(
     tv: &TreeView,
     lay: &Layout,
@@ -1221,11 +1223,42 @@ pub fn access(
     tree: &mut access::Tree,
     parent: NodeId,
     key: impl Hash,
+    name: &str,
+) -> NodeId {
+    push_access(tv, lay, text, px, tree, parent, key, Some(name))
+}
+
+/// [`access`] for a tree in a form, which names it by its caption or [`Item::named`](super::form::Item::named).
+pub(crate) fn access_unlabelled(
+    tv: &TreeView,
+    lay: &Layout,
+    text: &TextRenderer,
+    px: u32,
+    tree: &mut access::Tree,
+    parent: NodeId,
+    key: impl Hash,
+) -> NodeId {
+    push_access(tv, lay, text, px, tree, parent, key, None)
+}
+
+#[expect(clippy::too_many_arguments)]
+fn push_access(
+    tv: &TreeView,
+    lay: &Layout,
+    text: &TextRenderer,
+    px: u32,
+    tree: &mut access::Tree,
+    parent: NodeId,
+    key: impl Hash,
+    name: Option<&str>,
 ) -> NodeId {
     let rows = tv.visible();
     let count = rows.len();
     let rh = lay.row_h;
     let mut n = access::node(Role::Tree, lay.frame);
+    if let Some(name) = name {
+        n.set_label(name);
+    }
     access::focusable(&mut n, true);
     n.set_scroll_y(f64::from(rh) * tv.top as f64);
     n.set_scroll_y_min(0.0);

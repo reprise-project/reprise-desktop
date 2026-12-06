@@ -514,10 +514,8 @@ impl Users {
             tree,
             root,
             "accounts",
+            &tr!("accounts-list"),
         );
-        if let Some(n) = tree.get_mut(Tree::id_of(root, "accounts")) {
-            n.set_label(tr!("accounts-list"));
-        }
         if self.list_focus {
             tree.set_focus(row);
         }

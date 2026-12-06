@@ -1185,7 +1185,10 @@ impl repriseapp::Extended for SchedTasks {
                     .form
                     .access(tree, ACCESS_ROOT, &ctx.text, forms.fonts.size_px);
                 let lay = self.list.layout(self.list_rect(ctx), ctx);
-                let list = self.list.view.access(&lay, tree, ACCESS_ROOT, "tasks");
+                let list = self
+                    .list
+                    .view
+                    .access(&lay, tree, ACCESS_ROOT, "tasks", &tr!("list"));
                 // The list takes no key while the focus is parked: the reader stays on the window.
                 let rest = if self.form.parked() {
                     ACCESS_ROOT

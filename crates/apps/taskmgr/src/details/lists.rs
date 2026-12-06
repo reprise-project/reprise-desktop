@@ -576,10 +576,7 @@ impl Sheet {
         let r = self.list_rect();
         let lay = list.layout(r, ctx);
         let up = tree.group_holding(panel, r);
-        let row = list.view.access(&lay, tree, up, "list");
-        if let Some(n) = tree.get_mut(Tree::id_of(up, "list")) {
-            n.set_label(tab.label());
-        }
+        let row = list.view.access(&lay, tree, up, "list", &tab.label());
         if self.lists.focused {
             tree.set_focus(row);
         }

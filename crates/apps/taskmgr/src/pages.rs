@@ -448,19 +448,20 @@ pub fn access(t: &mut TaskMgr, tree: &mut Tree, ctx: &Ctx) {
             _ => ("processes", tr!("list-processes")),
         };
         focus = Some(match t.page() {
-            Page::Applications => (t.apps.view).access(&t.apps.layout(r, ctx), tree, ROOT, key),
-            Page::Services => (t.svc.list.view).access(&t.svc.list.layout(r, ctx), tree, ROOT, key),
+            Page::Applications => {
+                (t.apps.view).access(&t.apps.layout(r, ctx), tree, ROOT, key, &name)
+            }
+            Page::Services => {
+                (t.svc.list.view).access(&t.svc.list.layout(r, ctx), tree, ROOT, key, &name)
+            }
             Page::Users => {
-                (t.users.list.view).access(&t.users.list.layout(r, ctx), tree, ROOT, key)
+                (t.users.list.view).access(&t.users.list.layout(r, ctx), tree, ROOT, key, &name)
             }
             Page::Networking => {
-                (t.net.list.view).access(&t.net.list.layout(r, ctx), tree, ROOT, key)
+                (t.net.list.view).access(&t.net.list.layout(r, ctx), tree, ROOT, key, &name)
             }
-            _ => (t.procs.view).access(&t.procs.layout(r, ctx), tree, ROOT, key),
+            _ => (t.procs.view).access(&t.procs.layout(r, ctx), tree, ROOT, key, &name),
         });
-        if let Some(n) = tree.get_mut(Tree::id_of(ROOT, key)) {
-            n.set_label(name);
-        }
     }
     let view = (lay.perf.as_ref()).and_then(|perf| perf::column_access(t, tree, perf));
     let form_focus = t.form.access_in(tree, ROOT, view, &ctx.text, px);
