@@ -436,6 +436,7 @@ impl Explorer {
             caption: it.label().to_string(),
             drive: None,
             relabel: None,
+            volume: None,
             labelling: false,
             restore: Some(crate::fileops::BinItem {
                 path: it.path.clone(),
@@ -469,12 +470,12 @@ impl Explorer {
         let names = [d.kind().icon(), "drive-harddisk"];
         let icon = waits.first(&mut ctx.icons, &names, ICON_PX);
         let name = d.name();
-        let relabel = crate::place::volume_at(&self.volumes, &d.mount)
-            .filter(|v| self.labelable(v))
-            .cloned();
+        let volume = crate::place::volume_at(&self.volumes, &d.mount).cloned();
+        let relabel = volume.clone().filter(|v| self.labelable(v));
         let label = relabel.as_ref().map(crate::volumes::label_text);
         let facts = filesheet::DriveFacts {
-            eject: crate::place::eject_target_at(&self.volumes, &d.mount).is_some(),
+            eject: (volume.as_ref())
+                .is_some_and(|v| crate::place::eject_target_of(&self.volumes, v).is_some()),
             label: label.clone(),
             ..crate::props_dialog::drive_facts(d)
         };
@@ -491,6 +492,7 @@ impl Explorer {
             restore: None,
             drive: Some(d.clone()),
             relabel,
+            volume,
             labelling: false,
             info: g.info.clone(),
             set: None,
@@ -582,6 +584,7 @@ impl Explorer {
             restore: None,
             drive: None,
             relabel: None,
+            volume: None,
             labelling: false,
             set: None,
             robots: filesheet::robots_states(info.robots.map(|r| r.map(Some))),
@@ -704,6 +707,7 @@ impl Explorer {
             restore: None,
             drive: None,
             relabel: None,
+            volume: None,
             labelling: false,
             info,
             robots: filesheet::robots_states(set.robots),
@@ -898,12 +902,13 @@ impl Explorer {
                 {
                     return self.change_default(&path, sheet, ctx);
                 }
-                if let form::Event::Pressed(filesheet::EJECT) = ev
-                    && let Some(mount) =
-                        (self.props.as_ref()).and_then(|p| Some(p.drive.as_ref()?.mount.clone()))
-                {
+                if let form::Event::Pressed(filesheet::EJECT) = ev {
+                    let volume = self.sheet_volume().cloned();
                     let closed = self.close_props(ctx);
-                    return closed.and(self.eject_at(&mount, ctx));
+                    return match volume {
+                        Some(v) => closed.and(self.eject_volume(&v, ctx)),
+                        None => closed,
+                    };
                 }
                 if let form::Event::Pressed(RESTORE) = ev
                     && let Some(item) = self.props.as_ref().and_then(|p| p.restore.clone())

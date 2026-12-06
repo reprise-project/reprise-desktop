@@ -184,6 +184,7 @@ fn props(info: FileInfo) -> Props {
         restore: None,
         drive: None,
         relabel: None,
+        volume: None,
         labelling: false,
         set: None,
         robots: None,
@@ -2617,6 +2618,7 @@ pub(crate) fn drive_sheet(volume: reprisefs::udisks::Volume, label: &str) -> Pro
     };
     p.caption = drive.name();
     p.drive = Some(drive);
+    p.volume = Some(volume.clone());
     p.relabel = Some(volume);
     p.opened_name = label.into();
     p.opened_read_only = reprisekit::controls::filesheet::read_only(p.general());

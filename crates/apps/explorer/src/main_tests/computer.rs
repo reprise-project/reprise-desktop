@@ -1754,6 +1754,31 @@ fn rename_sets_a_drives_label_through_udisks() {
         "the title follows the set label"
     );
 
+    // Each set label rescans this machine's drives; the sheet names its drive among these.
+    ex.drives = vec![
+        space_drive("/run/media/u/DATA", "/dev/sdy1", true),
+        space_drive("/run/media/u/STICK", "/dev/sdz1", true),
+    ];
+    apply(&mut ex, &mut ctx, "");
+    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+    assert_eq!(labels.lock().unwrap().last().map(String::as_str), Some(""));
+    assert_eq!(
+        title(&ex),
+        "Removable Disk (STICK) Properties",
+        "DATA has no label either, so the cleared drive adds its folder"
+    );
+    ex.drives = vec![
+        space_drive("/run/media/u/DATA", "/dev/sdy1", true),
+        space_drive("/run/media/u/STICK", "/dev/sdz1", true),
+    ];
+    apply(&mut ex, &mut ctx, "SUN");
+    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+    assert_eq!(
+        title(&ex),
+        "SUN Properties",
+        "a name of its own drops the folder"
+    );
+
     if let Some(p) = ex.props.as_mut() {
         type_name(p, "MOON");
     }
@@ -1765,6 +1790,56 @@ fn rename_sets_a_drives_label_through_udisks() {
         Some("MOON")
     );
     assert!(ex.props.is_none(), "OK closes once the label is set");
+}
+
+#[test]
+fn a_drive_sheet_closes_once_its_volume_leaves_its_mount() {
+    use crate::props_dialog::tests::drive_sheet;
+    use reprisefs::udisks::{Snapshot, Volume};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let stick = Volume {
+        path: "/block/sdz1".into(),
+        device: "/dev/sdz1".into(),
+        label: Some("STICK".into()),
+        fs_type: "vfat".into(),
+        uuid: "uuid-stick".into(),
+        size: 8 << 30,
+        filesystem: true,
+        mounts: vec!["/run/media/u/STICK".into()],
+        ..Default::default()
+    };
+    let snap = |v: Volume| Snapshot {
+        volumes: vec![v],
+        ..Default::default()
+    };
+    ex.volumes = snap(stick.clone());
+    ex.props = Some(drive_sheet(stick.clone(), "STICK"));
+    assert_eq!(ex.sheet_volume(), Some(&stick));
+
+    let relabelled = Volume {
+        label: Some("SUN".into()),
+        ..stick.clone()
+    };
+    ex.volumes_changed(snap(relabelled), &mut ctx);
+    assert!(ex.props.is_some(), "a new label keeps the sheet");
+
+    let other = Volume {
+        uuid: "uuid-other".into(),
+        ..stick.clone()
+    };
+    ex.volumes_changed(snap(other), &mut ctx);
+    assert!(ex.props.is_none(), "another stick where it was closes it");
+
+    ex.volumes = snap(stick.clone());
+    ex.props = Some(drive_sheet(stick.clone(), "STICK"));
+    let unmounted = Volume {
+        mounts: Vec::new(),
+        ..stick
+    };
+    ex.volumes_changed(snap(unmounted), &mut ctx);
+    assert!(ex.props.is_none(), "an unmount closes it");
 }
 
 #[test]
