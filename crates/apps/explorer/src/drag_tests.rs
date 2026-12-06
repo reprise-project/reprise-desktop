@@ -1405,8 +1405,8 @@ fn tab_centre(ex: &Explorer, ctx: &Ctx, i: usize) -> (i32, i32) {
 fn a_drop_on_a_closed_tab_lands_in_its_folder() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);
-    ex.open_in_new_tab(Place::Folder(dir.path().join("Box")));
-    ex.open_in_new_tab(Place::Computer);
+    ex.open_in_new_tab(Place::Folder(dir.path().join("Box")), &mut ctx);
+    ex.open_in_new_tab(Place::Computer, &mut ctx);
     start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
     let paths = ex.drag.as_ref().expect("dragging").paths.clone();
 
@@ -1438,7 +1438,7 @@ fn a_drag_resting_on_a_closed_tab_opens_it() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);
     let boxed = dir.path().join("Box");
-    ex.open_in_new_tab(Place::Folder(boxed.clone()));
+    ex.open_in_new_tab(Place::Folder(boxed.clone()), &mut ctx);
     start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
 
     let open = tab_centre(&ex, &ctx, 0);
@@ -1479,7 +1479,7 @@ fn a_drag_resting_on_a_closed_tab_opens_it() {
 fn a_drag_moving_off_a_tab_stops_its_wait() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);
-    ex.open_in_new_tab(Place::Folder(dir.path().join("Box")));
+    ex.open_in_new_tab(Place::Folder(dir.path().join("Box")), &mut ctx);
     let at = tab_centre(&ex, &ctx, 1);
     ex.drag_enter(at.0, at.1, FILES, false, &ctx);
     let (_, since) = ex.drop_tab.expect("resting on tab 1");
@@ -1500,8 +1500,8 @@ fn a_drag_resting_on_a_tab_opens_that_tab_after_another_closes() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);
     let crate_dir = dir.path().join("Crate");
-    ex.open_in_new_tab(Place::Folder(dir.path().join("Box")));
-    ex.open_in_new_tab(Place::Folder(crate_dir.clone()));
+    ex.open_in_new_tab(Place::Folder(dir.path().join("Box")), &mut ctx);
+    ex.open_in_new_tab(Place::Folder(crate_dir.clone()), &mut ctx);
     let at = tab_centre(&ex, &ctx, 2);
     ex.drag_enter(at.0, at.1, FILES, false, &ctx);
     let (_, since) = ex.drop_tab.expect("resting on tab 2");
@@ -1520,7 +1520,7 @@ fn a_drag_resting_on_a_tab_opens_that_tab_after_another_closes() {
 fn a_closed_tab_whose_folder_is_gone_takes_no_drop() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);
-    ex.open_in_new_tab(Place::Folder(dir.path().join("Gone")));
+    ex.open_in_new_tab(Place::Folder(dir.path().join("Gone")), &mut ctx);
     start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
     let paths = ex.drag.as_ref().expect("dragging").paths.clone();
 
@@ -1538,7 +1538,7 @@ fn a_closed_tab_whose_folder_is_gone_takes_no_drop() {
 fn a_drag_keeps_its_image_when_another_tab_opens_under_it() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);
-    ex.open_in_new_tab(Place::Folder(dir.path().join("Box")));
+    ex.open_in_new_tab(Place::Folder(dir.path().join("Box")), &mut ctx);
     start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
     let (image, grab) = ex.drag_image(&mut ctx, 1).expect("an image");
 

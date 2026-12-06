@@ -150,6 +150,24 @@ impl Explorer {
         tabstrip::doc_draw(c, &ctx.text, &paint, &self.tabs.strip, &l, on_glass, px);
     }
 
+    /// Each tab wears its place's icon ([`crate::icons::chrome_icon_unread`]).
+    pub(crate) fn wear_tab_icons(&mut self, ctx: &mut Ctx) {
+        let open = self.tabs.strip.open;
+        let names: Vec<Vec<String>> = (self.tabs.list.iter().enumerate())
+            .map(|(i, t)| match i == open {
+                true => self.place_icon_names(&self.place),
+                false => self.place_icon_names(&t.place),
+            })
+            .collect();
+        let px = ctx.theme.text.icon(tabstrip::DOC_ICON);
+        self.tabs.strip.icons = (names.iter())
+            .map(|names| {
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                crate::icons::chrome_icon_unread(&mut self.chrome_waits, &mut ctx.icons, &names, px)
+            })
+            .collect();
+    }
+
     pub(crate) fn access_tabs(&self, tree: &mut Tree, ctx: &Ctx) {
         if let Some(l) = self.tab_layout(ctx) {
             tabstrip::doc_access(&self.tabs.strip, &l, tree, reprisekit::access::ROOT, "tabs");
@@ -179,6 +197,7 @@ impl Explorer {
         tabs.select(r.open);
         let mode = tabs.list[r.open].mode;
         self.tabs = tabs;
+        self.wear_tab_icons(ctx);
         if mode != self.sv.mode {
             self.show_mode(mode, ctx);
         }
@@ -263,6 +282,7 @@ impl Explorer {
     pub(crate) fn new_tab(&mut self, ctx: &mut Ctx) -> Reply {
         let t = TabState::at(self.place.clone(), self.sv.mode, self.sv.sort);
         self.tabs.push(t, self.title_of(&self.place));
+        self.wear_tab_icons(ctx);
         self.switch_tab(self.tabs.list.len() - 1, ctx)
     }
 
@@ -282,10 +302,11 @@ impl Explorer {
     }
 
     /// Middle-click on a folder and its menu's Open in New Tab: a tab behind the open one.
-    pub(crate) fn open_in_new_tab(&mut self, place: Place) -> Reply {
+    pub(crate) fn open_in_new_tab(&mut self, place: Place, ctx: &mut Ctx) -> Reply {
         let label = self.title_of(&place);
         let t = TabState::at(place, self.sv.mode, self.sv.sort);
         self.tabs.push(t, label);
+        self.wear_tab_icons(ctx);
         Reply::redraw_all()
     }
 
@@ -606,11 +627,36 @@ mod tests {
     }
 
     #[test]
+    fn each_tab_wears_its_places_icon() {
+        let (_dir, [one, _, _]) = folders();
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder(one), &mut ctx);
+        ex.open_in_new_tab(Place::Computer, &mut ctx);
+        let sizes: Vec<_> = (ex.tabs.strip.icons.iter())
+            .map(|i| i.as_ref().map(|i| (i.width, i.height)))
+            .collect();
+        assert_eq!(sizes, [Some((16, 16)); 2], "a 16 px icon per tab");
+        let icons = &ex.tabs.strip.icons;
+        assert_ne!(
+            icons[0], icons[1],
+            "the folder and Computer wear their own icons"
+        );
+        let computer = icons[1].clone();
+        ex.switch_tab(1, &mut ctx);
+        ex.close_tab(0, &mut ctx);
+        assert_eq!(
+            ex.tabs.strip.icons,
+            [computer],
+            "a closed tab's icon goes with it"
+        );
+    }
+
+    #[test]
     fn a_tab_dragged_past_its_neighbour_takes_its_place() {
         let (_dir, [one, two, _]) = folders();
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::Folder(one), &mut ctx);
-        ex.open_in_new_tab(Place::Folder(two));
+        ex.open_in_new_tab(Place::Folder(two), &mut ctx);
         let l = ex.tab_layout(&ctx).expect("the strip");
         let (a, b) = (l.tabs[0], l.tabs[1]);
         let y = a.y + 5;

@@ -284,9 +284,13 @@ impl Explorer {
             self.refresh_chrome(ctx);
         }
         let organize_relisted = repinned && self.favorites_changed();
+        let specials = self.land_specials();
+        if specials {
+            self.wear_tab_icons(ctx);
+        }
         let mut dirty = repinned
             | landed
-            | self.land_specials()
+            | specials
             | self.land_globs(ctx)
             | tipped
             | self.take_fills(ctx)

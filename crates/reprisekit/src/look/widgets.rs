@@ -919,11 +919,16 @@ pub fn draw_tab_focus(c: &mut Canvas, p: &Paint, ring: Rect) {
 pub struct DocTab<'a> {
     pub r: Rect,
     pub label: &'a str,
+    /// Drawn before the label, centred down the label's band.
+    pub icon: Option<&'a Canvas>,
     pub open: bool,
     pub hot: bool,
     pub close: Rect,
     pub close_ptr: Interaction,
 }
+
+/// The gap between a document tab's icon and its label, design px.
+const DOC_ICON_GAP: i32 = 4;
 
 /// Whether a document strip lying `on_glass` draws glass tabs: only in a look that has them.
 pub fn glass_tabs(p: &Paint, on_glass: bool) -> bool {
@@ -935,7 +940,7 @@ pub fn glass_tabs(p: &Paint, on_glass: bool) -> bool {
 
 /// A document tab: with `glass` the style's glass tab, else the style's own document tab or the
 /// look's sheet tab (the open one run down into `page`: the strip's lip, or a DocStrip's line
-/// row), its label cut short of its close box, and the close box.
+/// row), its icon, its label cut short of its close box, and the close box.
 pub fn draw_doc_tab(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -959,6 +964,11 @@ pub fn draw_doc_tab(
     let glyph_ink = doc_glyph_ink(p, glass, ink);
     draw_lit(c, p, t.close, t.close_ptr, glyph_ink);
     let left = t.r.x + if t.open { 8 * s } else { 6 * s };
+    let icon = t.icon.map(|icon| {
+        let (w, h) = (icon.width as i32, icon.height as i32);
+        (icon, Rect::new(left, band.y + (band.height - h) / 2, w, h))
+    });
+    let left = icon.map_or(left, |(_, r)| r.right() + DOC_ICON_GAP * s);
     let room = Rect::new(left, band.y, (t.close.x - 2 * s - left).max(0), band.height);
     let label = text.ellipsize(t.label, room.width, false, px);
     let held = if t.close_ptr == Interaction::Pressed && p.look.style().is_none() {
@@ -972,10 +982,14 @@ pub fn draw_doc_tab(
         t.close.width,
         t.close.height,
     );
-    let ink_area = room.union(&cross);
+    let ink_area = icon.map_or(room, |(_, r)| r.union(&room)).union(&cross);
     let glow = glass && !t.open;
     inked(c, p, glow, ink_area, |c, o| {
         let at = |r: Rect| Rect::new(r.x - o.0, r.y - o.1, r.width, r.height);
+        if let Some((icon, r)) = icon {
+            let r = at(r);
+            c.blit_over(r.x, r.y, icon);
+        }
         if glow {
             text.draw_over(c, at(room), &label, false, ink, Align::Left, px);
         } else {

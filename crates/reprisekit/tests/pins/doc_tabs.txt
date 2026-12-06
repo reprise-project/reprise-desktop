@@ -14,6 +14,8 @@ Classic dragged 1 6b8cdc56ac45b8dd
 Classic dragged 2 8e96fbbad730f0ee
 Classic plain adder 1 34d20ce79d2a2c59
 Classic plain adder 2 976bfe2af37641de
+Classic icons 1 df046595cf201748
+Classic icons 2 1da140d2f1f701ce
 Classic plain adder hot 1 8ea7c255c2be98e9
 Classic plain adder hot 2 d40d31b824bdbf3e
 Blue Blue open and closed 1 571de9db4244e42b
@@ -32,6 +34,8 @@ Blue Blue dragged 1 977b86ffc20b7ede
 Blue Blue dragged 2 234de8790826aa05
 Blue Blue plain adder 1 e678e4521d2ef3b2
 Blue Blue plain adder 2 08428a3db643e9f3
+Blue Blue icons 1 96a24dcf3e43da4b
+Blue Blue icons 2 31f5e8c1bce0dfcb
 Blue Blue plain adder hot 1 f23f6d2421ba5e5e
 Blue Blue plain adder hot 2 a18e5bdd06738b15
 Blue Olive open and closed 1 2b0d152aad2ebe3d
@@ -50,6 +54,8 @@ Blue Olive dragged 1 bc98bd80b1e33978
 Blue Olive dragged 2 45ebef45dcc53bcb
 Blue Olive plain adder 1 bec1f719cd46006c
 Blue Olive plain adder 2 21458867d6aeadde
+Blue Olive icons 1 b1860a0d4ea0491d
+Blue Olive icons 2 9ca8cc33f554c436
 Blue Olive plain adder hot 1 a6d0603bd89962d1
 Blue Olive plain adder hot 2 e8d649186b4cbdb8
 Blue Silver open and closed 1 8a2cb71d27688b87
@@ -68,6 +74,8 @@ Blue Silver dragged 1 82e6ca19272cec64
 Blue Silver dragged 2 e5996ca0ba84f992
 Blue Silver plain adder 1 6e9bd6b75c923a01
 Blue Silver plain adder 2 817ab764d6e727d2
+Blue Silver icons 1 1af3a086eb09c757
+Blue Silver icons 2 e19f95e314f7f849
 Blue Silver plain adder hot 1 0ecd8fb743c85ba5
 Blue Silver plain adder hot 2 9555fe50dd0fac0a
 Blue Slate open and closed 1 fece8b1c247e9058
@@ -86,6 +94,8 @@ Blue Slate dragged 1 4404c6a21f1e7dbd
 Blue Slate dragged 2 607ef9435bfb70f4
 Blue Slate plain adder 1 f056bd5b9837c77c
 Blue Slate plain adder 2 4511f09850844b20
+Blue Slate icons 1 7ed0eb68327b2ab8
+Blue Slate icons 2 03e696b9d9ed3338
 Blue Slate plain adder hot 1 fbe4fb818dab6b4b
 Blue Slate plain adder hot 2 63af4ba533e7ea88
 Blue Sapphire open and closed 1 152796727256fdf3
@@ -104,6 +114,8 @@ Blue Sapphire dragged 1 fb779698db7a9e27
 Blue Sapphire dragged 2 c8be31cf4baf04e8
 Blue Sapphire plain adder 1 227e16b504846a1c
 Blue Sapphire plain adder 2 7cff65ae8c459a60
+Blue Sapphire icons 1 69bcd2665dd2dc33
+Blue Sapphire icons 2 6b7c68eb370ee8c3
 Blue Sapphire plain adder hot 1 b05333bce4bc2f0c
 Blue Sapphire plain adder hot 2 67abeadcbc80284c
 Blue Obsidian open and closed 1 152796727256fdf3
@@ -122,6 +134,8 @@ Blue Obsidian dragged 1 fb779698db7a9e27
 Blue Obsidian dragged 2 c8be31cf4baf04e8
 Blue Obsidian plain adder 1 227e16b504846a1c
 Blue Obsidian plain adder 2 7cff65ae8c459a60
+Blue Obsidian icons 1 69bcd2665dd2dc33
+Blue Obsidian icons 2 6b7c68eb370ee8c3
 Blue Obsidian plain adder hot 1 b05333bce4bc2f0c
 Blue Obsidian plain adder hot 2 67abeadcbc80284c
 Blue Ember open and closed 1 a76737deeee8154f
@@ -140,6 +154,8 @@ Blue Ember dragged 1 d765a3bb1f4bfcbe
 Blue Ember dragged 2 306a9c943aab46be
 Blue Ember plain adder 1 0aede92dd17dfb5f
 Blue Ember plain adder 2 9f58f93a01dcaf0f
+Blue Ember icons 1 4f1d4104e61f84af
+Blue Ember icons 2 15e243c08eb9f287
 Blue Ember plain adder hot 1 538aa32679a23dd8
 Blue Ember plain adder hot 2 7ef07692d4e0741f
 Blue Cobalt open and closed 1 152796727256fdf3
@@ -158,6 +174,8 @@ Blue Cobalt dragged 1 fb779698db7a9e27
 Blue Cobalt dragged 2 c8be31cf4baf04e8
 Blue Cobalt plain adder 1 227e16b504846a1c
 Blue Cobalt plain adder 2 7cff65ae8c459a60
+Blue Cobalt icons 1 69bcd2665dd2dc33
+Blue Cobalt icons 2 6b7c68eb370ee8c3
 Blue Cobalt plain adder hot 1 b05333bce4bc2f0c
 Blue Cobalt plain adder hot 2 67abeadcbc80284c
 Blue Carbon open and closed 1 152796727256fdf3
@@ -176,6 +194,8 @@ Blue Carbon dragged 1 fb779698db7a9e27
 Blue Carbon dragged 2 c8be31cf4baf04e8
 Blue Carbon plain adder 1 227e16b504846a1c
 Blue Carbon plain adder 2 7cff65ae8c459a60
+Blue Carbon icons 1 69bcd2665dd2dc33
+Blue Carbon icons 2 6b7c68eb370ee8c3
 Blue Carbon plain adder hot 1 b05333bce4bc2f0c
 Blue Carbon plain adder hot 2 67abeadcbc80284c
 Blue Steel open and closed 1 a882c121e5db7afb
@@ -194,6 +214,8 @@ Blue Steel dragged 1 f5ef6e0d2c2eb2e8
 Blue Steel dragged 2 8608dd834b6b2d72
 Blue Steel plain adder 1 0354e70ed79f39c4
 Blue Steel plain adder 2 ab34ebd8b2d3d87a
+Blue Steel icons 1 18fcd50e0542c4eb
+Blue Steel icons 2 97f18ebc085541fc
 Blue Steel plain adder hot 1 0c1d0e6d6be01ce7
 Blue Steel plain adder hot 2 572d860cb2f71b56
 Glass Light on glass open and closed 1 b2640128968d1a2d
@@ -212,6 +234,8 @@ Glass Light on glass dragged 1 7b634eb4aa7a9b30
 Glass Light on glass dragged 2 e11605df3038111c
 Glass Light on glass plain adder 1 e888a464a3bfe4c6
 Glass Light on glass plain adder 2 4de2200ecde91bb4
+Glass Light on glass icons 1 2328a53ecae18105
+Glass Light on glass icons 2 3ca9c8309fcf0eee
 Glass Light on glass plain adder hot 1 abee0176a2f1203a
 Glass Light on glass plain adder hot 2 9251b561d4f4be84
 Glass Light on face open and closed 1 ee471b15d8821fed
@@ -230,6 +254,8 @@ Glass Light on face dragged 1 85edb5bc52d2a05e
 Glass Light on face dragged 2 99c3528c9fff3aab
 Glass Light on face plain adder 1 91448d76fd261063
 Glass Light on face plain adder 2 33215c4a950e823e
+Glass Light on face icons 1 182d1a71c29e7bad
+Glass Light on face icons 2 a51bee38573e1323
 Glass Light on face plain adder hot 1 48d6b9b4e1930e6b
 Glass Light on face plain adder hot 2 f827c60ca04011d2
 Onyx Light on face open and closed 1 2503197a4ad2dd14
@@ -248,6 +274,8 @@ Onyx Light on face dragged 1 a26669f14661a71f
 Onyx Light on face dragged 2 001028f00cdece73
 Onyx Light on face plain adder 1 4b4f4540fee1600b
 Onyx Light on face plain adder 2 0c62b14e8c28b490
+Onyx Light on face icons 1 ad9796d09f56b0bc
+Onyx Light on face icons 2 382b17da097bd538
 Onyx Light on face plain adder hot 1 a8eff0e128caa397
 Onyx Light on face plain adder hot 2 39e47dccc5e4d7dc
 Glass Dark on glass open and closed 1 f507e8cebe8011f6
@@ -266,6 +294,8 @@ Glass Dark on glass dragged 1 d6f8cecf850e3648
 Glass Dark on glass dragged 2 969f29c8dd97c04b
 Glass Dark on glass plain adder 1 beda0d49a09b7c22
 Glass Dark on glass plain adder 2 cd4ba32e898159b8
+Glass Dark on glass icons 1 6d42d739c39cc23e
+Glass Dark on glass icons 2 cd7911b989b6b9ec
 Glass Dark on glass plain adder hot 1 1a14d8c66c149242
 Glass Dark on glass plain adder hot 2 3c7233bd58e488e4
 Glass Dark on face open and closed 1 005e33e621d4ee64
@@ -284,6 +314,8 @@ Glass Dark on face dragged 1 118e7f316049b4e5
 Glass Dark on face dragged 2 b96fa20cc99af9d2
 Glass Dark on face plain adder 1 655feb96131040aa
 Glass Dark on face plain adder 2 50ab817c97b38e8a
+Glass Dark on face icons 1 309a8a669ff90604
+Glass Dark on face icons 2 8b99abd927b3a222
 Glass Dark on face plain adder hot 1 c74fc5ce3e8712da
 Glass Dark on face plain adder hot 2 4d1ea7d8d03a3dd6
 Onyx Dark on face open and closed 1 a17a9fe0475fd9f0
@@ -302,5 +334,7 @@ Onyx Dark on face dragged 1 4a97fc844c30030b
 Onyx Dark on face dragged 2 e116247989af0b29
 Onyx Dark on face plain adder 1 74586f3a1dfade44
 Onyx Dark on face plain adder 2 2010ed091a11c9dd
+Onyx Dark on face icons 1 77c54cddf5df26a0
+Onyx Dark on face icons 2 d874f7d35278bc6b
 Onyx Dark on face plain adder hot 1 8556da13aaf76cf4
 Onyx Dark on face plain adder hot 2 eef4d872375d34e1

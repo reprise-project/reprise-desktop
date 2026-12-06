@@ -38,6 +38,8 @@ pub const DOC_MAX: i32 = 180;
 /// The page edge under a document strip's tabs, which the open tab runs into.
 pub const DOC_LIP: i32 = 2;
 const CLOSE: i32 = 13;
+/// A document tab's icon at 100% text.
+pub const DOC_ICON: i32 = 16;
 const ADD_W: i32 = 22;
 const MENU_W: i32 = 14;
 
@@ -76,6 +78,8 @@ pub struct Drag {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TabStrip {
     pub labels: Vec<String>,
+    /// A document tab's icon before its label, by index; a tab past the end wears none.
+    pub icons: Vec<Option<Canvas>>,
     pub open: usize,
     pub hot: Option<usize>,
     /// Holds the keyboard focus: Left/Right turn tabs, the open tab wears the ring.
@@ -107,6 +111,7 @@ impl TabStrip {
         TabStrip {
             open: open.min(labels.len().saturating_sub(1)),
             labels,
+            icons: Vec::new(),
             hot: None,
             focused: false,
             mode,
@@ -126,6 +131,11 @@ impl TabStrip {
         }
         let label = self.labels.remove(from);
         self.labels.insert(to, label);
+        if !self.icons.is_empty() {
+            self.icons.resize(n, None);
+            let icon = self.icons.remove(from);
+            self.icons.insert(to, icon);
+        }
         self.open = if self.open == from {
             to
         } else if from < self.open && self.open <= to {
@@ -554,6 +564,7 @@ pub fn doc_draw(
         let t = DocTab {
             r: shift(l.tabs[i]),
             label: &strip.labels[i],
+            icon: strip.icons.get(i).and_then(Option::as_ref),
             open: i == strip.open,
             hot: strip.hot == Some(i),
             close: shift(l.closes[i]),
@@ -643,7 +654,7 @@ mod tests {
     use crate::interfaces;
     use crate::look::classic_paint;
     use crate::text::Align;
-    use crate::theme::{FontConfig, Theme};
+    use crate::theme::{Color, FontConfig, Theme};
 
     #[test]
     fn tabs_abut_and_the_open_one_grows() {
@@ -1242,6 +1253,7 @@ mod tests {
                 }),
             ),
             ("plain adder", with(&|s| s.adder_menu = false)),
+            ("icons", with(&|s| s.icons = vec![Some(scene_icon(1)); 3])),
             (
                 "plain adder hot",
                 with(&|s| {
@@ -1252,7 +1264,21 @@ mod tests {
         ]
     }
 
+    /// A 16 px icon at scale `s`: a red square inset 2 px, its top-left quarter blue.
+    fn scene_icon(s: i32) -> Canvas {
+        let mut icon = Canvas::new((DOC_ICON * s) as u32, (DOC_ICON * s) as u32);
+        icon.fill_rect(Rect::new(2, 2, 12, 12).scaled(s), Color::rgb(0xC0, 0, 0));
+        icon.fill_rect(Rect::new(2, 2, 6, 6).scaled(s), Color::rgb(0, 0, 0xC0));
+        icon
+    }
+
+    /// `strip` drawn in `theme` at scale `s`, a scene's icons redrawn at `s`.
     fn doc_strip_in(theme: &Theme, strip: &TabStrip, s: i32, on_glass: bool) -> Canvas {
+        let mut strip = strip.clone();
+        for icon in strip.icons.iter_mut().flatten() {
+            *icon = scene_icon(s);
+        }
+        let strip = &strip;
         let one = TextRenderer::load(&theme.fonts);
         let area = Rect::new(2, 2, 300, doc_height(TextUnits::ONE));
         let l = doc_layout(&one, theme.fonts.size_px, strip, area, TextUnits::ONE);
@@ -1308,6 +1334,55 @@ mod tests {
             }
         }
         crate::pins::check("doc_tabs", &got);
+    }
+
+    #[test]
+    fn a_doc_tabs_icon_sits_before_its_label_and_the_label_follows_it() {
+        crate::pins::fonts();
+        let red = Color::rgb(0xC0, 0, 0).argb();
+        for (name, theme, on_glass) in doc_looks() {
+            for s in [1, 2] {
+                let mut strip = TabStrip::document(vec!["tab".into(); 2], 0);
+                let plain = doc_strip_in(&theme, &strip, s, on_glass);
+                strip.icons = vec![None, Some(scene_icon(1))];
+                let c = doc_strip_in(&theme, &strip, s, on_glass);
+                let one = TextRenderer::load(&theme.fonts);
+                let area = Rect::new(2, 2, 300, doc_height(TextUnits::ONE));
+                let l = doc_layout(&one, theme.fonts.size_px, &strip, area, TextUnits::ONE);
+                let (open, closed) = (l.tabs[0].scaled(s), l.tabs[1].scaled(s));
+                let what = format!("{name} at {s}");
+                let reds = |r: Rect| {
+                    (r.x..r.right())
+                        .flat_map(|x| (r.y..r.bottom()).map(move |y| (x, y)))
+                        .filter(|&(x, y)| c.get(x, y) == red)
+                        .count()
+                };
+                assert_eq!(reds(open), 0, "{what}: the open tab wears no icon");
+                assert_eq!(
+                    reds(closed),
+                    108 * (s * s) as usize,
+                    "{what}: the icon whole"
+                );
+                let first_red = (closed.x..closed.right())
+                    .find(|&x| (closed.y..closed.bottom()).any(|y| c.get(x, y) == red))
+                    .unwrap();
+                assert_eq!(first_red, closed.x + 8 * s, "{what}: the icon's left edge");
+                let changed =
+                    |x: i32| (closed.y..closed.bottom()).any(|y| c.get(x, y) != plain.get(x, y));
+                let last = (closed.x..closed.right())
+                    .rev()
+                    .find(|&x| changed(x))
+                    .unwrap();
+                let scaled = theme.scaled(s);
+                let text = TextRenderer::load(&scaled.fonts);
+                let w = text.measure("tab", false, scaled.fonts.size_px);
+                let label_end = closed.x + (6 + DOC_ICON + 4) * s + w;
+                assert!(
+                    last >= label_end - 2 * s,
+                    "{what}: the label moves past the icon"
+                );
+            }
+        }
     }
 
     fn glass_label_looks() -> Vec<(String, Theme)> {
