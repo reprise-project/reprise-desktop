@@ -1,6 +1,7 @@
 //! The Font dialog: a family, a style and a size, each typed into its field or picked from the
 //! list under it, and a sample in the pick. The host lists the families ([`crate::text::families`])
 //! and loads the sample's renderer for each pick; [`follow`] keeps the fields and lists agreeing.
+//! [`family_form`] is the same dialog with the family alone.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
@@ -116,24 +117,49 @@ fn list(id: &'static str, x: i32, w: i32, items: Vec<String>, at: Option<usize>)
 /// The dialog on `pick`, the families listed from `families` (sorted, as
 /// [`crate::text::families`] gives them). Font has the keyboard with its text selected.
 pub fn form(families: &[String], pick: &Pick) -> Form {
+    build(families, pick, false)
+}
+
+/// The dialog for a host that wants a family and nothing else: no style or size fields, the
+/// family list across their room, and [`family`] reads the pick.
+pub fn family_form(families: &[String], family: &str) -> Form {
+    let pick = Pick {
+        family: family.to_string(),
+        style: Style::Regular,
+        size: SIZES[0],
+    };
+    build(families, &pick, true)
+}
+
+fn build(families: &[String], pick: &Pick, family_only: bool) -> Form {
     let family_at = families.iter().position(|f| *f == pick.family);
     let style_at = Style::ALL.iter().position(|s| *s == pick.style);
     let size_at = SIZES.iter().position(|s| *s == pick.size);
     let styles = Style::ALL.map(Style::label).to_vec();
     let sizes = SIZES.map(|s| s.to_string()).to_vec();
+    let family_w = match family_only {
+        true => SIZE_X + SIZE_W - MARGIN,
+        false => FAMILY_W,
+    };
     let labelled = |id, x, w, text: &str| Item::label_at(id, x, LABEL_Y, w, text);
     let edit = |id, x, w, text: &str| Item::edit(id, Rect::new(x, EDIT_Y, w, EDIT_H), text, true);
-    let mut f = Form::new(vec![
-        labelled("familylabel", MARGIN, FAMILY_W, &tr!("fontdlg-font")),
-        edit(FAMILY, MARGIN, FAMILY_W, &pick.family),
-        list(FAMILY_LIST, MARGIN, FAMILY_W, families.to_vec(), family_at)
+    let mut items = vec![
+        labelled("familylabel", MARGIN, family_w, &tr!("fontdlg-font")),
+        edit(FAMILY, MARGIN, family_w, &pick.family),
+        list(FAMILY_LIST, MARGIN, family_w, families.to_vec(), family_at)
             .named(tr!("fontdlg-font-list")),
-        labelled("stylelabel", STYLE_X, STYLE_W, &tr!("fontdlg-style")),
-        edit(STYLE, STYLE_X, STYLE_W, &pick.style.label()),
-        list(STYLE_LIST, STYLE_X, STYLE_W, styles, style_at).named(tr!("fontdlg-style-list")),
-        labelled("sizelabel", SIZE_X, SIZE_W, &tr!("fontdlg-size")),
-        edit(SIZE, SIZE_X, SIZE_W, &pick.size.to_string()),
-        list(SIZE_LIST, SIZE_X, SIZE_W, sizes, size_at).named(tr!("fontdlg-size-list")),
+    ];
+    if !family_only {
+        items.extend([
+            labelled("stylelabel", STYLE_X, STYLE_W, &tr!("fontdlg-style")),
+            edit(STYLE, STYLE_X, STYLE_W, &pick.style.label()),
+            list(STYLE_LIST, STYLE_X, STYLE_W, styles, style_at).named(tr!("fontdlg-style-list")),
+            labelled("sizelabel", SIZE_X, SIZE_W, &tr!("fontdlg-size")),
+            edit(SIZE, SIZE_X, SIZE_W, &pick.size.to_string()),
+            list(SIZE_LIST, SIZE_X, SIZE_W, sizes, size_at).named(tr!("fontdlg-size-list")),
+        ]);
+    }
+    items.extend([
         Item::button(
             OK,
             Rect::new(BUTTON_X, EDIT_Y, BUTTON_W, BUTTON_H),
@@ -149,18 +175,21 @@ pub fn form(families: &[String], pick: &Pick) -> Form {
             false,
         ),
         Item::group(SAMPLE, GROUP, &tr!("fontdlg-sample")),
-    ])
-    .set_in(DialogFont::ShellDlg);
-    for (id, at) in [
-        (FAMILY_LIST, family_at),
-        (STYLE_LIST, style_at),
-        (SIZE_LIST, size_at),
-    ] {
-        f.select_list(id, at);
+    ]);
+    let mut f = Form::new(items).set_in(DialogFont::ShellDlg);
+    f.select_list(FAMILY_LIST, family_at);
+    if !family_only {
+        f.select_list(STYLE_LIST, style_at);
+        f.select_list(SIZE_LIST, size_at);
     }
     f.focus_id(FAMILY);
     f.select_edit_text(FAMILY);
     f
+}
+
+/// The family row picked, whatever the style and size fields hold.
+pub fn family(f: &Form) -> Option<String> {
+    row_text(f, FAMILY_LIST)
 }
 
 fn selected(f: &Form, id: &str) -> Option<usize> {
@@ -383,6 +412,28 @@ mod tests {
     }
 
     #[test]
+    fn a_family_form_has_no_style_or_size_and_reads_the_row() {
+        let mut f = family_form(&families(), "Tahoma");
+        for id in [STYLE, STYLE_LIST, SIZE, SIZE_LIST] {
+            assert!(f.item(id).is_none(), "{id} is not there");
+        }
+        assert_eq!(family(&f).as_deref(), Some("Tahoma"));
+        f.show_edit_text(FAMILY, "luc");
+        follow(&mut f, &form::Event::Changed(FAMILY));
+        assert_eq!(family(&f).as_deref(), Some("Lucida Console"));
+        let wide = f.item(FAMILY_LIST).unwrap().rect.width;
+        assert!(wide > FAMILY_W, "the list takes the room the others had");
+    }
+
+    #[test]
+    fn the_family_form_fits_its_text_under_every_interface() {
+        let over = interfaces::form_overflows(|_, _, _| {
+            vec![("Font".into(), family_form(&families(), "Tahoma"))]
+        });
+        assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    #[test]
     fn ten_points_is_thirteen_pixels() {
         assert_eq!(px(10), 13);
         assert_eq!(px(12), 16);
@@ -491,6 +542,28 @@ mod tests {
             }
         }
         crate::pins::check("font_dialog", &got);
+    }
+
+    #[test]
+    fn family_form_pins_at_scale_1() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for (name, theme) in looks().into_iter().take(2) {
+            let theme = theme.scaled(1);
+            let text = TextRenderer::load(&theme.fonts);
+            let p = theme.paint();
+            let f = family_form(&families(), "Tahoma");
+            let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+            c.fill_rect(c.bounds(), p.cs.button_face);
+            let sample = Sample {
+                text: &text,
+                bold: false,
+                px: px(10),
+            };
+            draw(&mut c, &text, &p, &f, theme.fonts.size_px, &sample);
+            got.push((format!("{name} 1"), fnv(&c)));
+        }
+        crate::pins::check("font_dialog_family", &got);
     }
 
     #[test]

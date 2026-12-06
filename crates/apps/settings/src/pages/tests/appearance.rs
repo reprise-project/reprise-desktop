@@ -977,8 +977,10 @@ fn the_fonts_and_icons_page_geometry() {
     let s = built();
     let p = Page::FontsAndIcons;
     assert_eq!(rect(&s, p, "fonts_group"), Rect::new(20, 44, 358, 102));
-    assert_eq!(rect(&s, p, "font_family"), Rect::new(32, 78, 163, 20));
-    assert_eq!(rect(&s, p, "font_shell_dlg"), Rect::new(203, 78, 163, 20));
+    assert_eq!(rect(&s, p, "font_family"), Rect::new(32, 78, 93, 20));
+    assert_eq!(rect(&s, p, "font_browse"), Rect::new(129, 77, 66, 23));
+    assert_eq!(rect(&s, p, "font_shell_dlg"), Rect::new(203, 78, 93, 20));
+    assert_eq!(rect(&s, p, "shell_dlg_browse"), Rect::new(300, 77, 66, 23));
     assert_eq!(rect(&s, p, "font_size_px"), Rect::new(80, 104, 50, 20));
     assert_eq!(
         rect(&s, p, "font_size_units"),

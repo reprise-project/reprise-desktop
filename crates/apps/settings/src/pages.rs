@@ -306,6 +306,9 @@ pub const BACKUP_STATUS: &str = "backup_status";
 pub const BACKUP_FROM_DESKTOP: &str = "backup_from_desktop";
 /// The Taskbar page's Customize... beside the tray overflow box; the compositor opens the tray's Customize dialog.
 pub const TRAY_CUSTOMIZE: &str = "taskbar_tray_customize";
+/// The Fonts & Icons page's Browse... buttons beside the Family and Second dialog font boxes.
+pub const FONT_BROWSE: &str = "font_browse";
+pub const SHELL_DLG_BROWSE: &str = "shell_dlg_browse";
 pub const ADD: &str = "add";
 pub const REMOVE: &str = "remove";
 

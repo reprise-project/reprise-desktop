@@ -1,8 +1,8 @@
 //! Night Light, Fonts & Icons and Effects, the Appearance pages built here.
 
 use super::{
-    Area, GTK_FIXED_ROWS, GX, KELVIN_STEPS, X, choice, combo, ends_track, field, group, radio,
-    spin, time,
+    Area, FONT_BROWSE, GTK_FIXED_ROWS, GX, KELVIN_STEPS, SHELL_DLG_BROWSE, X, choice, combo,
+    ends_track, field, group, radio, spin, time,
 };
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::{Control, Form, Item};
@@ -15,6 +15,24 @@ use crate::model::{
 };
 use crate::registry::ThemeRow;
 use reprisekit::tr;
+
+const BROWSE_W: i32 = 66;
+
+/// A font box in the Fonts group, its Browse... button (`browse`: id, text, accessible name) at
+/// the right of the edit.
+fn font_field(
+    ids: (&'static str, &'static str),
+    x: i32,
+    w: i32,
+    text: &str,
+    browse: (&'static str, String, String),
+) -> [Item; 3] {
+    let (label, edit_id) = ids;
+    let [label, edit] = field(label, edit_id, x, 62, w - BROWSE_W - 4, text);
+    let (id, text, name) = browse;
+    let button = Item::button_at(id, x + w - BROWSE_W, 77, BROWSE_W, &text, true).named(name);
+    [label, edit, button]
+}
 
 /// `qt_tools` is whether qt6ct or qt5ct is installed, which the Qt combo's Reprise row needs; without either it is greyed.
 pub fn fonts_and_icons(
@@ -32,21 +50,27 @@ pub fn fonts_and_icons(
         &tr!("pages-appearance-fonts"),
     )];
     let half = (gw - 8) / 2;
-    items.extend(field(
-        "family_label",
-        "font_family",
+    items.extend(font_field(
+        ("family_label", "font_family"),
         GX,
-        62,
         half,
         &tr!("pages-appearance-family-comma-separated"),
+        (
+            FONT_BROWSE,
+            tr!("pages-appearance-browse-family"),
+            tr!("pages-appearance-browse-family-name"),
+        ),
     ));
-    items.extend(field(
-        "shell_dlg_label",
-        "font_shell_dlg",
+    items.extend(font_field(
+        ("shell_dlg_label", "font_shell_dlg"),
         a.gright() - half,
-        62,
         half,
         &tr!("pages-appearance-second-dialog-font"),
+        (
+            SHELL_DLG_BROWSE,
+            tr!("pages-appearance-browse-shell-dlg"),
+            tr!("pages-appearance-browse-shell-dlg-name"),
+        ),
     ));
     items.extend(spin(
         "size_label",

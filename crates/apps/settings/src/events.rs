@@ -3,10 +3,10 @@
 use crate::backuphost::Then;
 use crate::registry::Page;
 use crate::{
-    ADD_ITEM_WIN, ADD_WIN, CHOOSER_WIN, COLOR_WIN, LAYOUT_WIN, RENAME_WIN, RULE_WIN, SAVER_WIN,
-    SHORTCUT_WIN, SettingsApp, additem, appearancepage, backgroundpage, defaultspage, displayhost,
-    displaypage, filepick::Pick, layoutdlg, magnifierpage, menupage, notifypage, pages, quickpage,
-    regionpage, renamedlg, saverdlg, saverpage,
+    ADD_ITEM_WIN, ADD_WIN, CHOOSER_WIN, COLOR_WIN, FONT_WIN, LAYOUT_WIN, RENAME_WIN, RULE_WIN,
+    SAVER_WIN, SHORTCUT_WIN, SettingsApp, additem, appearancepage, backgroundpage, defaultspage,
+    displayhost, displaypage, filepick::Pick, fonthost, layoutdlg, magnifierpage, menupage,
+    notifypage, pages, quickpage, regionpage, renamedlg, saverdlg, saverpage,
 };
 use repriseapp::keys::{BTN_EXTRA, BTN_SIDE, dialog_key, form_clipboard};
 use repriseapp::{
@@ -225,6 +225,10 @@ impl SettingsApp {
                 }
                 pages::REMOTE_REGENERATE => {
                     self.ask(tr!("events-new-certificate-question"), Then::NewCertificate);
+                    Reply::redraw_all()
+                }
+                id if let Some(target) = fonthost::Target::of_button(id) => {
+                    self.open_font_dialog(target);
                     Reply::redraw_all()
                 }
                 saverpage::SETTINGS => {
@@ -463,6 +467,9 @@ impl SettingsApp {
         }
         if win == RENAME_WIN {
             return self.rename_event(ev, ctx);
+        }
+        if win == FONT_WIN {
+            return self.font_dialog_event(ev, ctx);
         }
         if win == SAVER_WIN {
             return self.saver_dlg_event(ev, ctx);

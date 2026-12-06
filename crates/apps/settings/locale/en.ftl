@@ -257,6 +257,11 @@ pages-action = Action
 pages-appearance-fonts = Fonts
 pages-appearance-family-comma-separated = &Family (comma separated):
 pages-appearance-second-dialog-font = Second dialo&g font:
+# Beside the Family and Second dialog font boxes; the names tell a screen reader which box each serves.
+pages-appearance-browse-family = &Browse...
+pages-appearance-browse-family-name = Browse for the font family
+pages-appearance-browse-shell-dlg = Brow&se...
+pages-appearance-browse-shell-dlg-name = Browse for the second dialog font
 pages-appearance-size = Si&ze:
 pages-appearance-font-smoothing = Font Smoothing
 pages-appearance-reprise-text = Reprise text:

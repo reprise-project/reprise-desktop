@@ -122,6 +122,8 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
         Page::FontsAndIcons => &[
             ("font_family", "pages-appearance-family-comma-separated"),
             ("font_shell_dlg", "pages-appearance-second-dialog-font"),
+            ("font_browse", "pages-appearance-browse-family"),
+            ("shell_dlg_browse", "pages-appearance-browse-shell-dlg"),
             ("font_size_px", "pages-appearance-size"),
             ("font_antialias", "pages-appearance-smooth-the-edges"),
             ("font_smoothing", "pages-appearance-other-programs"),

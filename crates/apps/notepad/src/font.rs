@@ -1,17 +1,9 @@
-//! Format > Font as this host runs it: the families listed, the sample's renderer for each
-//! pick, and what OK does to the text box. The dialog itself is `reprisekit::controls::fontdlg`.
+//! Format > Font as this host runs it: the families listed and what OK does to the text box.
+//! The dialog is `reprisekit::controls::fontdlg`; its sample and outcomes are `repriseapp::fontdlg`.
 
 use super::*;
+use repriseapp::fontdlg::{Outcome, Sample, outcome};
 use reprisekit::controls::fontdlg::{self, Pick};
-use reprisekit::theme::FontConfig;
-
-fn sample_font(family: &str) -> TextRenderer {
-    TextRenderer::load(&FontConfig {
-        family: vec![family.to_string()],
-        antialias: true,
-        ..FontConfig::default()
-    })
-}
 
 impl Notepad {
     /// The font the settings name, as the dialog picks it: a font with no family named shows
@@ -34,7 +26,7 @@ impl Notepad {
         let families = reprisekit::text::families();
         let pick = self.settings_pick(&families);
         self.font = Some(fontdlg::form(&families, &pick));
-        self.font_sample = Some((pick.family.clone(), sample_font(&pick.family)));
+        self.font_sample = Some(Sample::new(&pick.family));
     }
 
     /// OK: the text box takes the pick and Notepad keeps it. The face plain text is set in by
@@ -58,8 +50,8 @@ impl Notepad {
     /// The text box's font and the dialog's sample loaded again, for a face that landed late.
     pub(crate) fn reload_fonts(&mut self, ctx: &Ctx) {
         self.mono = edit_font(&self.settings);
-        if let Some((family, sample)) = &mut self.font_sample {
-            *sample = sample_font(family);
+        if let Some(sample) = &mut self.font_sample {
+            sample.reload();
         }
         self.follow(ctx);
     }
@@ -78,42 +70,28 @@ impl Notepad {
     }
 
     fn font_outcome(&mut self, out: form::Event, ctx: &Ctx) -> Reply {
-        let Some(f) = self.font.as_mut() else {
+        let (Some(f), Some(sample)) = (self.font.as_mut(), self.font_sample.as_mut()) else {
             return Reply::none();
         };
-        match out {
-            form::Event::Cancel | form::Event::Pressed(fontdlg::CANCEL) => {
+        match outcome(f, sample, out, false) {
+            Outcome::None => Reply::none(),
+            Outcome::Redraw => Reply::redraw(),
+            Outcome::Cancel => {
                 self.close_font();
                 Reply::redraw_all()
             }
-            // A field that names no font keeps the dialog up; a bad size says why.
-            form::Event::Default | form::Event::Pressed(fontdlg::OK) => {
-                let Some(pick) = fontdlg::pick(f) else {
-                    if fontdlg::size(f).is_none() {
-                        fontdlg::retype_size(f);
-                        let max = fontdlg::MAX_PT;
-                        self.fail(&tr!("font-size-range", max = max));
-                    }
-                    return Reply::redraw_all();
-                };
-                self.close_font();
-                self.apply_font(&pick, ctx);
+            Outcome::BadSize => {
+                let max = fontdlg::MAX_PT;
+                self.fail(&tr!("font-size-range", max = max));
                 Reply::redraw_all()
             }
-            form::Event::None => Reply::none(),
-            ev => {
-                fontdlg::follow(f, &ev);
-                let family = fontdlg::pick(f).map(|p| p.family);
-                if let Some(family) = family
-                    && self
-                        .font_sample
-                        .as_ref()
-                        .is_none_or(|(had, _)| *had != family)
-                {
-                    let sample = sample_font(&family);
-                    self.font_sample = Some((family, sample));
+            Outcome::Accept => {
+                let pick = self.font.as_ref().and_then(fontdlg::pick);
+                self.close_font();
+                if let Some(pick) = pick {
+                    self.apply_font(&pick, ctx);
                 }
-                Reply::redraw()
+                Reply::redraw_all()
             }
         }
     }
@@ -125,7 +103,7 @@ impl Notepad {
 
     /// The dialog with its sample at the text size, as the text box would show the pick at 100%.
     pub(crate) fn draw_font(&self, c: &mut Canvas, ctx: &Ctx) {
-        let (Some(f), Some((_, face))) = (&self.font, &self.font_sample) else {
+        let (Some(f), Some(sample)) = (&self.font, &self.font_sample) else {
             return;
         };
         let p = Paint {
@@ -136,6 +114,7 @@ impl Notepad {
         let pick = fontdlg::pick(f);
         let style = pick.as_ref().map_or_else(Default::default, |p| p.style);
         let size = pick.as_ref().map_or(self.settings.size, |p| p.size);
+        let face = sample.text();
         let sample = fontdlg::Sample {
             text: match style.italic() {
                 true => face.italic(),
