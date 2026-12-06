@@ -61,12 +61,17 @@ fn load_face(
             weight,
             style,
         )?;
-        let Ok(face) = open_face(lib, &path, index) else {
+        let Ok(mut face) = open_face(lib, &path, index) else {
             left.get_or_insert_with(|| db.clone()).remove_face(id);
             continue;
         };
+        let (index, italic) = match set_named_instance(lib, &mut face, index, weight, style) {
+            Some((at, italic)) => (at, italic),
+            None => (index, false),
+        };
+        let italic = italic || matched_style != fontdb::Style::Normal;
         log::info!(
-            "font {families:?} weight {weight:?} style {style:?}: {family} ({})",
+            "font {families:?} weight {weight:?} style {style:?}: {family} ({} face {index})",
             path.display()
         );
         return Some(LoadedFace {
@@ -74,9 +79,116 @@ fn load_face(
             stray: stray_note(&path, &family, || format!("{families:?}")),
             file: (path, index),
             family,
-            italic: matched_style != fontdb::Style::Normal,
+            italic,
         });
     }
+}
+
+/// Sets variable `face`, opened at `index`, to its named instance nearest `weight` and `style`.
+/// Returns the face index that opens the file at that instance (`index | n << 16`, n counting
+/// from 1 as FreeType and fontconfig number them), with whether the instance is italic. `None`,
+/// and the face left as it was, for a static face, a face opened at an instance already, or when
+/// the nearest is the default instance.
+fn set_named_instance(
+    lib: &Library,
+    face: &mut Face,
+    index: u32,
+    weight: Weight,
+    style: fontdb::Style,
+) -> Option<(u32, bool)> {
+    use freetype::ffi;
+    if index >> 16 != 0 || face.raw().face_flags & ffi::FT_FACE_FLAG_MULTIPLE_MASTERS == 0 {
+        return None;
+    }
+    let raw = face.raw_mut() as *mut ffi::FT_FaceRec;
+    let mut var: *mut ffi::FT_MM_Var = std::ptr::null_mut();
+    // SAFETY: `raw` is the live face `face` lends mutably for the call; FreeType may fill in the
+    // face's variation data and writes `var`.
+    if unsafe { ffi::FT_Get_MM_Var(raw, &mut var) } != 0 || var.is_null() {
+        return None;
+    }
+    // SAFETY: FreeType filled `var` with `num_axis` axes and `num_namedstyles` named styles of
+    // `num_axis` coordinates each, valid until `FT_Done_MM_Var` below.
+    let picked = unsafe {
+        let v = &*var;
+        let axes: Vec<Axis> = (0..v.num_axis as usize)
+            .map(|i| {
+                let a = &*v.axis.add(i);
+                Axis {
+                    tag: a.tag as u32,
+                    default: a.def as f64 / 65536.0,
+                }
+            })
+            .collect();
+        let instances: Vec<Vec<f64>> = (0..v.num_namedstyles as usize)
+            .map(|i| {
+                let coords = (*v.namedstyle.add(i)).coords;
+                (0..axes.len())
+                    .map(|a| *coords.add(a) as f64 / 65536.0)
+                    .collect()
+            })
+            .collect();
+        nearest_instance(&axes, &instances, weight, style)
+    };
+    // SAFETY: `var` came from `FT_Get_MM_Var` on a face of `lib` and is freed once.
+    unsafe { ffi::FT_Done_MM_Var(lib.raw(), var) };
+    let (n, italic) = picked?;
+    let n = n as u32 + 1;
+    // SAFETY: as above; `n` is one of the face's named instances, counted from 1.
+    if unsafe { ffi::FT_Set_Named_Instance(raw, n) } != 0 {
+        return None;
+    }
+    Some((index | n << 16, italic))
+}
+
+/// A variation axis of a variable font: its OpenType tag and its default value.
+struct Axis {
+    tag: u32,
+    default: f64,
+}
+
+const WGHT: u32 = u32::from_be_bytes(*b"wght");
+const ITAL: u32 = u32::from_be_bytes(*b"ital");
+const SLNT: u32 = u32::from_be_bytes(*b"slnt");
+
+/// Of `instances` (each the coordinates on `axes`), the one whose slant agrees with `style`, then
+/// whose other axes (width, optical size...) sit at their defaults, then whose weight is nearest
+/// `weight`, the lighter on a tie; with whether it is italic. `None` when that one sits at every
+/// axis's default.
+fn nearest_instance(
+    axes: &[Axis],
+    instances: &[Vec<f64>],
+    weight: Weight,
+    style: fontdb::Style,
+) -> Option<(usize, bool)> {
+    let at = |coords: &[f64], tag: u32| {
+        let i = axes.iter().position(|a| a.tag == tag)?;
+        coords.get(i).copied()
+    };
+    let italic = |coords: &[f64]| {
+        at(coords, ITAL).is_some_and(|v| v >= 0.5) || at(coords, SLNT).is_some_and(|v| v != 0.0)
+    };
+    let off_default = |coords: &[f64]| {
+        axes.iter()
+            .zip(coords)
+            .filter(|(a, v)| ![WGHT, ITAL, SLNT].contains(&a.tag) && **v != a.default)
+            .count()
+    };
+    let want_italic = style != fontdb::Style::Normal;
+    let (n, coords) = instances.iter().enumerate().min_by(|(_, a), (_, b)| {
+        let key = |c: &[f64]| {
+            let w = at(c, WGHT).unwrap_or(f64::from(Weight::NORMAL.0));
+            let slant = italic(c) != want_italic;
+            (slant, off_default(c), (w - f64::from(weight.0)).abs(), w)
+        };
+        let (ka, kb) = (key(a), key(b));
+        (ka.0, ka.1)
+            .cmp(&(kb.0, kb.1))
+            .then(ka.2.total_cmp(&kb.2))
+            .then(ka.3.total_cmp(&kb.3))
+    })?;
+    let default = axes.iter().zip(coords).all(|(a, v)| *v == a.default);
+    (!default).then(|| (n, italic(coords)))
 }
 
 /// Face `index` of the font file at `path`, logged when it does not open. A file under home is
@@ -386,5 +498,99 @@ mod tests {
             fontdb::Style::Normal,
         );
         assert_eq!(face.expect("the next family").family, "Noto Sans");
+    }
+
+    /// Cantarell's variable font cut to the outlines of "Café ő", its named instances Thin,
+    /// Light, Regular (the default), Bold and Extra Bold.
+    fn cantarell() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fonts/Cantarell-VF-test.otf")
+    }
+
+    #[test]
+    fn a_variable_family_opens_the_named_instance_nearest_the_weight_asked() {
+        let mut db = Database::new();
+        db.load_font_file(cantarell()).expect("Cantarell loads");
+        let lib = Library::init().expect("FreeType");
+        let families = ["Cantarell".to_string()];
+        let index = |weight| {
+            let face = load_face(&lib, &db, &families, false, weight, fontdb::Style::Normal);
+            face.expect("Cantarell opens").file.1
+        };
+        assert_eq!(index(Weight::BOLD), 4 << 16, "Bold");
+        assert_eq!(index(Weight::BLACK), 5 << 16, "Extra Bold");
+        assert_eq!(index(Weight::LIGHT), 2 << 16, "Light");
+        assert_eq!(index(Weight::NORMAL), 0, "Regular is the default instance");
+        let (regular, bold) = load_faces(&lib, &db, &families, false, fontdb::Style::Normal);
+        let t = super::super::TextRenderer::with_faces(regular, bold, true);
+        assert!(
+            t.measure("Café", true, 20) > t.measure("Café", false, 20),
+            "bold is set wider than regular"
+        );
+    }
+
+    #[test]
+    fn a_condensed_instance_gives_way_to_the_normal_width_at_the_same_weight() {
+        let axes = [
+            Axis {
+                tag: u32::from_be_bytes(*b"wdth"),
+                default: 100.0,
+            },
+            Axis {
+                tag: WGHT,
+                default: 400.0,
+            },
+        ];
+        let instances = [
+            vec![62.5, 400.0],
+            vec![62.5, 700.0],
+            vec![100.0, 400.0],
+            vec![100.0, 700.0],
+        ];
+        let pick = |w| nearest_instance(&axes, &instances, w, fontdb::Style::Normal);
+        assert_eq!(
+            pick(Weight::BOLD),
+            Some((3, false)),
+            "Bold, not Condensed Bold"
+        );
+        assert_eq!(pick(Weight::NORMAL), None, "Regular, the default");
+        assert_eq!(
+            pick(Weight::BLACK),
+            Some((3, false)),
+            "the heaviest normal width"
+        );
+    }
+
+    #[test]
+    fn an_italic_instance_is_picked_only_for_italic_text() {
+        let axes = [
+            Axis {
+                tag: WGHT,
+                default: 400.0,
+            },
+            Axis {
+                tag: ITAL,
+                default: 0.0,
+            },
+        ];
+        let instances = [
+            vec![400.0, 0.0],
+            vec![700.0, 0.0],
+            vec![400.0, 1.0],
+            vec![700.0, 1.0],
+        ];
+        let pick = |w, s| nearest_instance(&axes, &instances, w, s);
+        assert_eq!(
+            pick(Weight::NORMAL, fontdb::Style::Normal),
+            None,
+            "the default"
+        );
+        assert_eq!(pick(Weight::BOLD, fontdb::Style::Normal), Some((1, false)));
+        assert_eq!(pick(Weight::NORMAL, fontdb::Style::Italic), Some((2, true)));
+        assert_eq!(pick(Weight::BOLD, fontdb::Style::Oblique), Some((3, true)));
+        assert_eq!(
+            pick(Weight(550), fontdb::Style::Normal),
+            None,
+            "a tie goes to the lighter"
+        );
     }
 }
