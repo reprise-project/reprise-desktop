@@ -304,18 +304,33 @@ pub struct V120Carry {
 
 impl V120Carry {
     /// The whole 120ths to send for `v120` (already scaled) on `axis` (0 horizontal, 1
-    /// vertical); a change of source starts afresh.
-    pub fn take(&mut self, source: AxisSource, axis: usize, v120: f64) -> i32 {
-        if self.source != Some(source) {
-            *self = V120Carry {
-                source: Some(source),
-                rest: [0.0; 2],
-            };
+    /// vertical), without storing the rest: [`Self::commit`] does once the frame is sent.
+    pub fn peek(&self, source: AxisSource, axis: usize, v120: f64) -> i32 {
+        (self.rest_for(source)[axis] + v120).round() as i32
+    }
+
+    /// Stores what rounding leaves of each axis's `v120` (already scaled), as sent from
+    /// [`Self::peek`]; a change of source starts afresh.
+    pub fn commit(&mut self, source: AxisSource, v120: [Option<f64>; 2]) {
+        let mut rest = self.rest_for(source);
+        for (rest, v120) in rest.iter_mut().zip(v120) {
+            if let Some(v120) = v120 {
+                let total = *rest + v120;
+                *rest = total - total.round();
+            }
         }
-        let total = self.rest[axis] + v120;
-        let sent = total.round();
-        self.rest[axis] = total - sent;
-        sent as i32
+        *self = V120Carry {
+            source: Some(source),
+            rest,
+        };
+    }
+
+    fn rest_for(&self, source: AxisSource) -> [f64; 2] {
+        if self.source == Some(source) {
+            self.rest
+        } else {
+            [0.0; 2]
+        }
     }
 }
 
@@ -605,12 +620,37 @@ mod tests {
     fn scaled_v120_carries_what_rounding_leaves() {
         let mut c = super::V120Carry::default();
         let wheel = smithay::backend::input::AxisSource::Wheel;
-        let sent: i32 = (0..8).map(|_| c.take(wheel, 1, 15.0 * 0.1)).sum();
+        let take = |c: &mut super::V120Carry, source, axis: usize, v120: f64| {
+            let sent = c.peek(source, axis, v120);
+            let mut both = [None; 2];
+            both[axis] = Some(v120);
+            c.commit(source, both);
+            sent
+        };
+        let sent: i32 = (0..8).map(|_| take(&mut c, wheel, 1, 15.0 * 0.1)).sum();
         assert_eq!(sent, 12, "8 events of 1.5");
-        let small: i32 = (0..4).map(|_| c.take(wheel, 0, 0.4)).sum();
+        let small: i32 = (0..4).map(|_| take(&mut c, wheel, 0, 0.4)).sum();
         assert_eq!(small, 2, "four of 0.4");
         let finger = smithay::backend::input::AxisSource::Finger;
-        assert_eq!(c.take(finger, 0, 0.4), 0, "a new source owes nothing");
+        assert_eq!(take(&mut c, finger, 0, 0.4), 0, "a new source owes nothing");
+    }
+
+    #[test]
+    fn a_v120_peeked_but_not_committed_leaves_the_carry_alone() {
+        let mut c = super::V120Carry::default();
+        let wheel = smithay::backend::input::AxisSource::Wheel;
+        assert_eq!(c.peek(wheel, 1, 60.0), 60);
+        c.commit(wheel, [None, Some(60.4)]);
+        for _ in 0..3 {
+            assert_eq!(c.peek(wheel, 1, 60.4), 61, "a bound notch is only peeked");
+        }
+        c.commit(wheel, [None, Some(60.4)]);
+        assert_eq!(
+            c.peek(wheel, 1, 60.4),
+            60,
+            "two sent notches of 60.4 left -0.2"
+        );
+        assert_eq!(c.peek(wheel, 0, 0.4), 0, "the other axis owes nothing");
     }
 
     use super::*;
