@@ -1258,7 +1258,7 @@ impl App for Terminal {
         if self.find.is_some() {
             out.push(Child {
                 id: FIND,
-                title: tr!("find-title"),
+                title: reprisekit::kit_tr!("find-title"),
                 size: u.size(finddlg::FIND_CLIENT),
                 fixed: true,
                 modal: false,

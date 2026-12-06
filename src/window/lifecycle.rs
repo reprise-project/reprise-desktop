@@ -400,10 +400,8 @@ impl State {
                 let frame = self.win(p).map_or(area, Window::frame_rect);
                 match self.win(w).is_some_and(|x| x.tool) {
                     true => {
-                        // The owner's menu bar is its own drawing; skip the taller of the two
-                        // bars, or the header bar of an owner drawing its own frame.
-                        let cm = self.config.theme.controls();
-                        let bar = cm.menubar.plain.bar_h.max(cm.menubar.banded.bar_h);
+                        // An owner drawing its own frame skips its header bar instead.
+                        let bar = reprisekit::toolplace::owner_bar(&self.config.theme.controls());
                         let inner = self.win(p).map_or(area, |o| {
                             let c = o.geom.client;
                             let top = if o.csd { CSD_HEADER } else { bar };

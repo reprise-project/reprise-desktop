@@ -420,7 +420,7 @@ impl App for Notepad {
         if self.find.is_some() {
             kids.push(Child {
                 id: FIND,
-                title: tr!("title-find"),
+                title: reprisekit::kit_tr!("find-title"),
                 size: self.forms.text.size(finddlg::FIND_CLIENT),
                 fixed: true,
                 modal: false,

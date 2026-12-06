@@ -175,21 +175,14 @@ pub fn first_configure_size(
 /// the owner's buttons.
 pub const CSD_HEADER: i32 = 64;
 
-/// A tool window's frame origin: beside its owner `parent` where it fits wholly in `area`, tried
-/// right, left, above and below in turn, each lined up with the owner's top or left edge; else
-/// in the top right corner of `inner`, the owner's client area below its menu bar or header bar,
-/// so it never covers the caption buttons. Pushed inside `area`.
+/// A tool window's frame origin: beside its owner `parent`, else in the corner of `inner`, the
+/// owner's client below its menu bar or header bar ([`reprisekit::toolplace`]). Pushed inside
+/// `area`.
 pub fn beside(parent: Rect, inner: Rect, size: (i32, i32), area: Rect) -> (i32, i32) {
-    let (w, h) = size;
-    [
-        (parent.right(), parent.y),
-        (parent.x - w, parent.y),
-        (parent.x, parent.y - h),
-        (parent.x, parent.bottom()),
-    ]
-    .into_iter()
-    .find(|&(x, y)| x >= area.x && y >= area.y && x + w <= area.right() && y + h <= area.bottom())
-    .unwrap_or_else(|| keep_inside((inner.right() - w, inner.y), size, area))
+    reprisekit::toolplace::beside(parent, size, area).unwrap_or_else(|| {
+        let c = reprisekit::toolplace::corner(inner, size);
+        keep_inside((c.x, c.y), size, area)
+    })
 }
 
 /// A dialog's frame origin: centred on its owner (or on `area` if ownerless), pushed inside `area`.

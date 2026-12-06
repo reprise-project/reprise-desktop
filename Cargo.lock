@@ -5177,6 +5177,7 @@ name = "reprise-docview"
 version = "0.1.0"
 dependencies = [
  "hayro",
+ "icu_normalizer",
  "libc",
  "log",
  "repriseapp",
@@ -5776,6 +5777,7 @@ dependencies = [
  "fastrand",
  "getrandom 0.4.3",
  "hashbrown",
+ "icu_locale_core",
  "image",
  "md4",
  "moxcms",
@@ -5794,6 +5796,7 @@ dependencies = [
  "wayland-server",
  "xkeysym",
  "zbus 6.5.0",
+ "zerotrie",
 ]
 
 [[package]]

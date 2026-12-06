@@ -379,6 +379,7 @@ impl Viewer {
             s: self.chrome_s(),
             ..ctx.theme.paint()
         };
+        self.find_hits(f.shown());
         let back = |r: Rect| Rect::new(r.x - sx, r.y - sy, r.width, r.height);
         c.in_device_px(|c| draw_workspace(c, &paint, back(f.lay.device_view())));
         let device_px = imageview::device(ctx.theme.fonts.size_px as i32, self.d()) as u32;
@@ -410,6 +411,13 @@ impl Viewer {
                     });
                     pagecolumn::draw_page(c, &paint, back(r), stand_in, None);
                 }
+            }
+            let hits = self.hit_boxes(i as u32);
+            if !hits.is_empty() {
+                let boxes: Vec<Rect> = (hits.iter())
+                    .map(|b| back(on_page(r, f.scale, *b)))
+                    .collect();
+                pagecolumn::draw_hits(c, &paint, back(r), &boxes);
             }
             let picked = self.picked_boxes(i as u32);
             if !picked.is_empty() {

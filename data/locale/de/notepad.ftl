@@ -18,5 +18,3 @@ menu-view = &Ansicht
 menu-status-bar = &Statusleiste
 menu-help = &Hilfe
 menu-about = Inf&o
-title-find = Suchen
-not-found = "{ $query }" wurde nicht gefunden.

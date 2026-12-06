@@ -4,7 +4,6 @@
 title = Terminal
 options-title = Terminal Options
 profile-title = Profile
-find-title = Find
 tab-name = Terminal
 
 ## Toolbar and menus
@@ -23,7 +22,6 @@ menu-find = &Find...
 menu-new-tab = New &Tab
 
 ## Boxes
-not-found = Cannot find "{ $text }"
 close = &Close
 close-tab-text =
     A program is still running in this tab.

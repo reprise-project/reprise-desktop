@@ -51,7 +51,6 @@ menu-about = &About Notepad
 
 ## Dialog titles and fields
 title-go-to = Go To Line
-title-find = Find
 title-replace = Replace
 title-about = About Notepad
 title-open = Open
@@ -72,7 +71,6 @@ filter-all = All Files (*.*)
 ## Message boxes
 # Why Notepad holds off a log off, beside its window's title in the list of programs that must close.
 logout-unsaved = The text has unsaved changes
-not-found = Cannot find "{ $query }"
 changed-on-disk =
     { $name } has changed on disk since you opened it.
     Save anyway?

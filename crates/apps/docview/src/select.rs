@@ -5,6 +5,7 @@
 //! text as it goes, and picks and shows the match. A copy takes the selection's text page by
 //! page as it is read, so the text layers it passed can go.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use super::*;
@@ -14,6 +15,8 @@ use reprisekit::controls::finddlg::{self, FindFields};
 use reprisekit::controls::form::{self, Control};
 use reprisekit::controls::imageview;
 use reprisekit::controls::pagecolumn;
+use reprisekit::frame::{Chrome, FrameGeometry};
+use reprisekit::toolplace;
 
 /// Pages a waiting Find Next, or a waiting copy, asks the text of at once.
 const SEEK_AHEAD: usize = 4;
@@ -58,6 +61,16 @@ pub(crate) struct Seek {
     from: Option<usize>,
     /// Pages still to search, the first one again last.
     left: usize,
+}
+
+/// The Find hits lit on the pages in view: every match of the query whose Find Next picked
+/// the selection, while it stays picked.
+#[derive(Default)]
+pub(crate) struct Hits {
+    found: Option<(Selection, Query)>,
+    /// The boxes of the hits on the pages in view whose text is read, but those that meet the
+    /// current one, points.
+    pages: HashMap<u32, Vec<[f32; 4]>>,
 }
 
 /// An Edit > Copy waiting on pages' text: the selection's text before page `next`.
@@ -126,6 +139,48 @@ impl Viewer {
             (Some(r), Some(t)) => t.boxes(r),
             _ => Vec::new(),
         }
+    }
+
+    /// The query whose hits are lit: the one whose Find Next picked the selection.
+    fn lit_query(&self) -> Option<&Query> {
+        let (s, q) = self.hits.found.as_ref()?;
+        (self.selection == Some(*s)).then_some(q)
+    }
+
+    /// Finds the lit query's hits on the pages of `shown` whose text is read and that have
+    /// none yet, and forgets those of pages out of view.
+    pub(crate) fn find_hits(&mut self, shown: Range<usize>) {
+        let Some(q) = self.lit_query().cloned() else {
+            self.hits.pages.clear();
+            return;
+        };
+        self.hits
+            .pages
+            .retain(|p, _| shown.contains(&(*p as usize)));
+        for p in shown.map(|p| p as u32) {
+            let Some(t) = self.texts.get(p).filter(|t| !t.lost) else {
+                continue;
+            };
+            if self.hits.pages.contains_key(&p) {
+                continue;
+            }
+            let current = self.picked_on(p);
+            let apart = |h: &Range<usize>| {
+                current
+                    .as_ref()
+                    .is_none_or(|c| h.end <= c.start || c.end <= h.start)
+            };
+            let boxes = (t.hits(&q.text, q.match_case).into_iter())
+                .filter(apart)
+                .flat_map(|h| t.boxes(h))
+                .collect();
+            self.hits.pages.insert(p, boxes);
+        }
+    }
+
+    /// The boxes the lit hits on page `i` fill but for those meeting the current one, points.
+    pub(crate) fn hit_boxes(&self, i: u32) -> &[[f32; 4]] {
+        self.hits.pages.get(&i).map_or(&[], Vec::as_slice)
     }
 
     /// Edit > Copy: the selection's text once every page it covers is read. A copy that waits
@@ -281,22 +336,27 @@ impl Viewer {
     }
 
     /// The pages whose text is wanted, read or not, most wanted first: the selection's ends,
-    /// the pages it covers in view while the text read of them fits the text budget, the next
-    /// pages a waiting copy takes, then those a waiting Find Next searches next.
+    /// the pages in view it covers (every one while Find's hits are lit) while the text read of
+    /// them fits the text budget, and no more than [`SEEK_AHEAD`] unread ones, the next pages a
+    /// waiting copy takes, then those a waiting Find Next searches next.
     pub(crate) fn text_pages(&self) -> Vec<u32> {
         let mut pages: Vec<u32> = Vec::new();
         if let Some(s) = self.selection {
             let (a, b) = (s.anchor.page(), s.head.page());
             let (lo, hi) = (a.min(b), a.max(b));
             pages.extend([a, b]);
-            let mut held = 0;
-            pages.extend(
-                (lo.max(self.shown.start)..(hi + 1).min(self.shown.end)).take_while(|&p| {
-                    let room = held <= self.texts.cap();
-                    held += self.texts.bytes_of(p);
-                    room
-                }),
-            );
+            let shown = self.shown.clone();
+            let view = match self.lit_query() {
+                Some(_) => shown,
+                None => lo.max(shown.start)..(hi + 1).min(shown.end),
+            };
+            let (mut held, mut unread) = (0, 0);
+            pages.extend(view.take_while(|&p| {
+                let room = held <= self.texts.cap() && unread < SEEK_AHEAD;
+                held += self.texts.bytes_of(p);
+                unread += usize::from(!self.texts.contains(p));
+                room
+            }));
             if let Some(c) = &self.copying {
                 pages.extend((c.next..=hi).take(SEEK_AHEAD));
             }
@@ -373,15 +433,20 @@ impl Viewer {
             let (q, down) = (&s.query, !s.query.up);
             let from = s.from.unwrap_or(if down { 0 } else { t.len() });
             if let Some(hit) = t.find(&q.text, q.match_case, from, down) {
-                let page = s.page;
+                let (page, query) = (s.page, s.query.clone());
                 self.seek = None;
-                self.select(Some(Selection {
+                let found = Selection {
                     anchor: Spot::Caret {
                         page,
                         at: hit.start,
                     },
                     head: Spot::Caret { page, at: hit.end },
-                }));
+                };
+                self.select(Some(found));
+                self.hits = Hits {
+                    found: Some((found, query)),
+                    pages: HashMap::new(),
+                };
                 self.to_reveal = Some(page);
                 return true;
             }
@@ -404,11 +469,35 @@ impl Viewer {
     fn not_found(&mut self, text: String) {
         let icon = self.info_icon.clone();
         let over = if self.find.is_some() { FIND } else { MAIN };
-        self.error
-            .inform_over(over, &tr!("name"), tr!("not-found", text = text), icon);
+        self.error.inform_over(
+            over,
+            &tr!("name"),
+            reprisekit::kit_tr!("find-not-found", text = text),
+            icon,
+        );
     }
 
-    /// Scrolls the selection on page `page` into view when it is not.
+    /// Where the open Find dialog may cover the pages, logical px: the corner a tool window takes
+    /// with no room beside its owner ([`toolplace`]). The viewer cannot know where its window is
+    /// or which output's work area holds it, so it takes the dialog to be there unless every
+    /// place of the viewer on the largest output leaves room beside it.
+    pub(crate) fn find_cover(&self, ctx: &Ctx) -> Option<Rect> {
+        self.find.as_ref()?;
+        let m = &ctx.theme.metrics;
+        let dialog = toolplace::frame_size(m, self.forms.text.size(finddlg::FIND_CLIENT));
+        let own = FrameGeometry::layout(m, ctx.size.0, ctx.size.1, false, Chrome::WINDOW).total;
+        let cornered = ctx.maximized
+            || (ctx.output_size).is_none_or(|out| !toolplace::room_everywhere(own, dialog, out));
+        if !cornered {
+            return None;
+        }
+        let bar = toolplace::owner_bar(&ctx.theme.controls());
+        let inner = Rect::new(0, bar, ctx.size.0, ctx.size.1 - bar);
+        Some(toolplace::corner(inner, dialog))
+    }
+
+    /// Scrolls the selection on page `page` into view when it is not, and down clear of the
+    /// Find dialog ([`Viewer::find_cover`]) when that covers it.
     pub(crate) fn reveal(&mut self, page: u32, ctx: &Ctx) {
         let Some(f) = self.frame(ctx) else {
             return;
@@ -428,11 +517,18 @@ impl Viewer {
         let at = |v: f32, o: i32| o + (f64::from(v) * f.scale).round() as i32;
         let (x0, y0, x1, y1) = (at(b[0], r.x), at(b[1], r.y), at(b[2], r.x), at(b[3], r.y));
         let view = f.lay.device_view();
-        if y0 < self.pages.top || y1 > self.pages.top + view.height {
-            self.pages.top = y0 - view.height / 3;
-        }
-        if x0 < self.pages.left || x1 > self.pages.left + view.width {
+        let left = self.pages.left;
+        if x0 < left || x1 > left + view.width {
             self.pages.left = x0 - view.width / 4;
+            self.pages.pan(0, 0, &f.lay);
+        }
+        let (sx, sy) = (x0 + f.origin.0 + left - self.pages.left, y0 + f.origin.1);
+        let over = (self.find_cover(ctx).map(|c| c.scaled_by(self.d())))
+            .filter(|c| sx < c.right() && c.x < sx + x1 - x0);
+        let clear = over.map_or(0, |c| c.bottom() - view.y + (y1 - y0));
+        let hidden = over.is_some_and(|c| sy < c.bottom() && c.y < sy + y1 - y0);
+        if y0 < self.pages.top || y1 > self.pages.top + view.height || hidden {
+            self.pages.top = y0 - clear.max(view.height / 3);
         }
         self.pages.pan(0, 0, &f.lay);
         self.scrolled(ctx);

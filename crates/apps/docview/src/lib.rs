@@ -68,7 +68,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
-use select::{Copying, Query, Seek, Selection};
+use select::{Copying, Hits, Query, Seek, Selection};
 use text::{PageText, Texts};
 use view::{Cache, Zoom};
 use worker::{Got, Job, Msg, Want, Worker};
@@ -153,6 +153,7 @@ struct Viewer {
     /// The Find dialog, open beside the main window.
     find: Option<Form>,
     last_find: Query,
+    hits: Hits,
     /// A Find Next waiting on pages' text.
     seek: Option<Seek>,
     /// The page whose match the next draw scrolls into view: the main window's size lays the
@@ -224,6 +225,7 @@ impl Viewer {
             copy_bytes: select::COPY_BYTES,
             find: None,
             last_find: Query::default(),
+            hits: Hits::default(),
             seek: None,
             to_reveal: None,
             seen: 0,
@@ -293,6 +295,7 @@ impl Viewer {
         self.select(None);
         self.selecting = None;
         self.seek = None;
+        self.hits = Hits::default();
         self.laid = None;
         self.pages = scroller();
         self.thumbs = scroller();
@@ -484,7 +487,7 @@ impl App for Viewer {
         if self.find.is_some() {
             kids.push(Child {
                 id: FIND,
-                title: tr!("title-find"),
+                title: reprisekit::kit_tr!("find-title"),
                 size: self
                     .forms
                     .text
@@ -553,6 +556,9 @@ impl App for Viewer {
 }
 
 impl Extended for Viewer {
+    fn tool_window(&self, win: WinId) -> bool {
+        win == FIND
+    }
     fn follow_fraction(&mut self, win: WinId, scale: Option<f64>) {
         if win == MAIN {
             self.fraction = scale;

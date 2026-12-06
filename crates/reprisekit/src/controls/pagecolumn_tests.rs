@@ -169,6 +169,16 @@ fn page_scenes(
             }),
         ),
         (
+            "hits",
+            Box::new(move |c, p, _, _| {
+                let pic = lines(r.width, r.height);
+                draw_page(c, p, r, Some((&pic, r)), None);
+                let [a, b] = highlight_boxes(r, s);
+                draw_hits(c, p, r, &[a, b.inset(s)]);
+                draw_highlight(c, r, &[Rect::new(r.x + 3 * s, r.y + 30 * s, 12 * s, 7 * s)]);
+            }),
+        ),
+        (
             "stand-in",
             Box::new(move |c, p, _, _| {
                 let pic = lines(r.width / 2, r.height / 2);
@@ -206,6 +216,30 @@ fn a_highlight_inverts_each_pixel_under_its_boxes_once_and_only_inside_the_page(
                     false => plain.get(x, y),
                 };
                 assert_eq!(lit.get(x, y), want, "@{s} ({x}, {y})");
+            }
+        }
+    }
+}
+
+#[test]
+fn hits_tint_each_pixel_under_their_boxes_once_and_only_inside_the_page() {
+    for (name, theme) in looks() {
+        for s in [1, 2] {
+            let r = PAGE.scaled(s);
+            let plain = drawn(&theme, s, |c, p, _, _| draw_page(c, p, r, None, None));
+            let lit = drawn(&theme, s, |c, p, _, _| {
+                draw_page(c, p, r, None, None);
+                draw_hits(c, p, r, &highlight_boxes(r, s));
+            });
+            let [a, b] = highlight_boxes(r, s);
+            let tinted = lit.get(a.x, a.y);
+            assert_ne!(tinted, plain.get(a.x, a.y), "{name} @{s}: tinted");
+            for y in 0..lit.height as i32 {
+                for x in 0..lit.width as i32 {
+                    let under = (a.contains(x, y) || b.contains(x, y)) && r.contains(x, y);
+                    let want = if under { tinted } else { plain.get(x, y) };
+                    assert_eq!(lit.get(x, y), want, "{name} @{s} ({x}, {y})");
+                }
             }
         }
     }

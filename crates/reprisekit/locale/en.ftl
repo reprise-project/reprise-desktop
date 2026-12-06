@@ -70,6 +70,9 @@ find-match-case = Match &case
 find-direction = Direction
 find-up = &Up
 find-down = &Down
+find-title = Find
+# text is what was looked for.
+find-not-found = Cannot find "{ $text }"
 
 ## The Font dialog
 fontdlg-title = Font
