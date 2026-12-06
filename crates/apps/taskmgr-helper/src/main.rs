@@ -18,9 +18,15 @@
 //! Taken over through what it parses (kernel text and link bytes), an inspecting helper could
 //! still read anything uid 0 opens read-only, raw block and input devices included.
 //!
-//! The End prompt's message shows the command line, so the PID, start time and signal are in the
-//! box. Any process of the desktop user can run the same command line for another PID and raise a
-//! prompt that looks the same: that PID, checked against Task Manager's, is the user's check.
+//! The End prompt is for the PID, start time and signal on the command line pkexec runs. polkitd
+//! does not pass pkexec's `command_line` on, so Reprise's agent reads them from the caller's
+//! `/proc/<pid>/cmdline` while pkexec runs with euid 0 and names the target from its `/proc`
+//! entry ("End sshd (PID 812, running as root)?"). When that PID runs a process started later, it
+//! says the process could not be found. When it cannot read or check the request (the PID gone or
+//! hidden, the command line unread), it says it could not check which process this ends, under
+//! the policy's message with the command line, which is all another agent shows: there any
+//! process of the desktop user can run the same command line for another PID and raise a prompt
+//! that looks the same, and that PID, checked against Task Manager's, is the user's check.
 //!
 //! A request runs under a watchdog: after [`serve::REQUEST_LIMIT`], SIGALRM ends a helper whose
 //! `/proc` read is stalled in a killable wait on a lock its target holds (the `io` and
