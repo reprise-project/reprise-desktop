@@ -7,6 +7,7 @@ use smithay::output::Output;
 use crate::compositor::State;
 use crate::raster::Rect;
 use crate::virtualout::{is_remote, remote_outputs};
+use crate::window::way::Way;
 use crate::window::{Window, WindowId, keep_inside};
 
 /// A rect as fractions of an area.
@@ -212,13 +213,12 @@ pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
             state.usable_area_at(Some(&from), old),
             state.usable_area_at(Some(&to), new),
         );
-        let Some(win) = state.win_mut(w) else {
+        for i in 0..3 {
+            carry_restore(state, w, i, (&from, &to), (old, new), zone_area);
+        }
+        let Some(frame) = state.win(w).map(Window::unshaded_frame) else {
             continue;
         };
-        for slot in [&mut win.saved, &mut win.saved_fullscreen, &mut win.snapped] {
-            *slot = slot.map(|r| carried(r, zone_area.0, zone_area.1));
-        }
-        let frame = win.unshaded_frame();
         match fit {
             Fit::Maximized | Fit::Fullscreen => centre(state, w, new),
             Fit::Grouped if from != to && state.wm.snap.group_output(w) == Some(&from.name()) => {
@@ -230,15 +230,9 @@ pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
                 state.snap_commit(w, zone);
             }
             Fit::Normal => {
-                let at = relative_origin(frame, zone_area.0, zone_area.1);
-                let size = (frame.width, frame.height);
-                let (x, y) = keep_inside(at, size, zone_area.1);
-                let r = Rect::new(x, y, size.0, size.1);
+                let (r, pressed) = pressed_carry(frame, zone_area);
                 if from == to {
-                    // A frame the carry presses against an edge, or that no longer fits, keeps
-                    // its place as a way: the placing pass holds and cuts it, a grow gives it back.
-                    let fits = size.0 <= zone_area.1.width && size.1 <= zone_area.1.height;
-                    if at != (x, y) || !fits {
+                    if pressed {
                         state.note_way(w);
                     }
                     carry_way(state, w, &to.name(), (old, new), zone_area, r);
@@ -269,15 +263,61 @@ fn carry_way(
     else {
         return;
     };
+    carry_user_place(k, (old, new), (from, area));
+    // A way under the hand keeps no `put`: its release settles it.
+    k.put = k.put.map(|_| (to, area));
+}
+
+/// Carries `w`'s restore rect `i` ([`Window::restore_ways`]) from work area `from` to `area`,
+/// and on the same Remote output its way, as [`carry_way`] does for the frame.
+fn carry_restore(
+    state: &mut State,
+    w: WindowId,
+    i: usize,
+    (on, to): (&Output, &Output),
+    boxes: (Rect, Rect),
+    (from, area): (Rect, Rect),
+) {
+    let Some(was) = state.win_mut(w).and_then(|win| *win.restore_rect(i)) else {
+        return;
+    };
+    let (r, pressed) = pressed_carry(was, (from, area));
+    if on == to && pressed {
+        state.note_restore_way(w, i);
+    }
+    let Some(win) = state.win_mut(w) else {
+        return;
+    };
+    *win.restore_rect(i) = Some(r);
+    let name = on.name();
+    let Some(k) = (win.restore_ways[i].as_mut())
+        .filter(|_| on == to)
+        .filter(|k| k.home.as_ref().is_some_and(|s| s.connector == name))
+        .filter(|k| k.put.is_none_or(|(p, _)| p == was))
+    else {
+        return;
+    };
+    carry_user_place(k, boxes, (from, area));
+    k.put = Some((r, area));
+}
+
+/// Moves the user's place in `k` from box `old` and work area `from` to `new` and `area`.
+fn carry_user_place(k: &mut Way, (old, new): (Rect, Rect), (from, area): (Rect, Rect)) {
     let user = k.user_frame();
     let scaled = RelRect::of(user, old).at(new);
     let (x, y) = edges_kept(user, (scaled.x, scaled.y), from, area);
     k.home_box = new;
     k.at = (x - new.x, y - new.y);
-    // A way under the hand keeps no `put`: its release settles it.
-    k.put = k
-        .put
-        .map(|_| (Rect::new(to.x, to.y, frame.width, frame.height), area));
+}
+
+/// `r` [`carried`] from work area `from` to `to`, and whether the carry pressed it against an
+/// edge or it no longer fits: then it keeps its place as a way, which the placing pass holds and
+/// cuts and a grow gives back.
+fn pressed_carry(r: Rect, (from, to): (Rect, Rect)) -> (Rect, bool) {
+    let at = relative_origin(r, from, to);
+    let (x, y) = keep_inside(at, (r.width, r.height), to);
+    let fits = r.width <= to.width && r.height <= to.height;
+    (Rect::new(x, y, r.width, r.height), at != (x, y) || !fits)
 }
 
 /// The computer's own outputs in the layout: the console primary first, then left to right.

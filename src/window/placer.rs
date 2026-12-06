@@ -41,7 +41,8 @@ struct Plan {
 }
 
 impl Window {
-    fn restore_rect(&mut self, i: usize) -> &mut Option<Rect> {
+    /// Restore rect `i` of `saved`, `saved_fullscreen` and `snapped`, as [`Window::restore_ways`].
+    pub(crate) fn restore_rect(&mut self, i: usize) -> &mut Option<Rect> {
         match i {
             0 => &mut self.saved,
             1 => &mut self.saved_fullscreen,
@@ -223,6 +224,31 @@ impl State {
         let way = self.kept_way(w, laid, text);
         if let Some(win) = self.win_mut(w) {
             win.way = way;
+        }
+    }
+
+    /// The way of `w`'s restore rect `i`: its own while the rect is where the last pass put it,
+    /// else one from the rect against `laid`. None when it has no such rect.
+    fn kept_restore_way(&self, w: WindowId, i: usize, laid: &[Laid], text: u32) -> Option<Way> {
+        let win = self.win(w)?;
+        let r = [win.saved, win.saved_fullscreen, win.snapped][i]?;
+        let kept = (win.restore_ways[i].as_ref()).filter(|k| k.put.is_some_and(|(p, _)| p == r));
+        if let Some(k) = kept {
+            return Some(k.clone());
+        }
+        let m = &self.config.theme.metrics;
+        let chrome = win.normal_chrome();
+        let client = FrameGeometry::client_size_for_total(m, r.width, r.height, false, chrome);
+        Some(Way::of(r, client, text, laid, self.buttons(win, r)))
+    }
+
+    /// Give `w`'s restore rect `i` a way against the layout of the last pass, as
+    /// [`State::note_way`] does for its frame.
+    pub(crate) fn note_restore_way(&mut self, w: WindowId, i: usize) {
+        let (laid, text) = self.laid_before();
+        let way = self.kept_restore_way(w, i, &laid, text);
+        if let Some(win) = self.win_mut(w) {
+            win.restore_ways[i] = way;
         }
     }
 
@@ -617,29 +643,16 @@ impl State {
         now: &[Laid],
         pointer: &Option<Screen>,
     ) {
-        let m = self.config.theme.metrics.clone();
         for i in 0..RESTORES {
-            let Some(win) = self.win_mut(w) else {
-                return;
-            };
-            let Some(r) = *win.restore_rect(i) else {
-                win.restore_ways[i] = None;
+            let Some(mut way) = self.kept_restore_way(w, i, before, text) else {
+                if let Some(win) = self.win_mut(w) {
+                    win.restore_ways[i] = None;
+                }
                 continue;
             };
-            let kept = (win.restore_ways[i].take()).filter(|k| k.put.is_some_and(|(p, _)| p == r));
             let Some(win) = self.win(w) else {
                 return;
             };
-            let mut way = kept.unwrap_or_else(|| {
-                let client = FrameGeometry::client_size_for_total(
-                    &m,
-                    r.width,
-                    r.height,
-                    false,
-                    win.normal_chrome(),
-                );
-                Way::of(r, client, text, before, self.buttons(win, r))
-            });
             let home = (way.home.as_ref()).and_then(|s| way::find(now, s));
             let lodged = match home {
                 Some(_) => None,
