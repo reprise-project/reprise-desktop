@@ -33,7 +33,7 @@ pub use customize::{
     change_icon_list_mut, change_icon_picked, change_icon_restore, customize_page,
     set_picture_buttons,
 };
-pub use drive::{DRIVE_SHEET_H, DriveFacts, drive_page};
+pub use drive::{DRIVE_SHEET_H, DriveFacts, EJECT, drive_page};
 pub use general::{
     executable, general_page, hidden, hidden_state, read_only, rows, set_moves, set_picture,
     set_rows, shared_state, shown_name, typed_name, wanted_name,

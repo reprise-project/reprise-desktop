@@ -116,6 +116,8 @@ pub struct Props {
     /// Over an item in the Recycle Bin: [`filesheet::bin_page`], read-only but Restore. Closes once
     /// the item leaves the listing.
     pub restore: Option<crate::fileops::BinItem>,
+    /// Over a mounted drive: where it is mounted, which Eject acts on.
+    pub drive: Option<PathBuf>,
     /// Over several items: the set's page ([`filesheet::set_rows`]); nothing renames, OK and Apply
     /// write Read-only and Hidden across the set.
     pub set: Option<SetInfo>,
@@ -168,6 +170,8 @@ pub fn drive_facts(d: &reprisefs::places::Drive) -> filesheet::DriveFacts {
         free: size(d.free),
         capacity: size(d.total),
         space: (d.used, d.total),
+        device: d.device.clone(),
+        eject: false,
     }
 }
 

@@ -14,7 +14,7 @@ use repriseapp::unlock::{self, Outcome, Unlock};
 use repriseapp::{Ctx, Event, Reply};
 use reprisefs::listing::Item;
 use reprisefs::portable::{self, Device};
-use reprisefs::udisks::{BadLabelChar, Error, ErrorKind, Snapshot, Volume};
+use reprisefs::udisks::{BadLabelChar, Disk, Error, ErrorKind, Snapshot, Volume};
 use reprisekit::tr;
 
 impl Explorer {
@@ -399,10 +399,26 @@ impl Explorer {
         if let Some(d) = self.row_device(it) {
             return self.eject_device(d, false, ctx);
         }
-        let Some(udisks) = self.udisks.clone() else {
+        let Some((v, disk)) = place::eject_target(&self.volumes, it) else {
             return Reply::none();
         };
-        let Some((v, disk)) = place::eject_target(&self.volumes, it) else {
+        let (v, disk) = (v.clone(), disk.cloned());
+        self.eject(&v, disk.as_ref(), ctx)
+    }
+
+    /// Eject on a drive's sheet: the removable drive mounted at `mount`.
+    pub(crate) fn eject_at(&mut self, mount: &std::path::Path, ctx: &mut Ctx) -> Reply {
+        let Some((v, disk)) = place::eject_target_at(&self.volumes, mount) else {
+            return Reply::none();
+        };
+        let (v, disk) = (v.clone(), disk.cloned());
+        self.eject(&v, disk.as_ref(), ctx)
+    }
+
+    /// Safely removes `disk`, or unmounts and detaches the disk image `v` is on, on a job; a
+    /// refusal says why in a box.
+    pub(crate) fn eject(&mut self, v: &Volume, disk: Option<&Disk>, ctx: &mut Ctx) -> Reply {
+        let Some(udisks) = self.udisks.clone() else {
             return Reply::none();
         };
         let title = tr!(
@@ -411,7 +427,7 @@ impl Explorer {
         );
         // A refusal no volume answers for names the drive when another of its volumes may be
         // the one in use.
-        let mounted_on = |d: &reprisefs::udisks::Disk| {
+        let mounted_on = |d: &Disk| {
             let on = self.volumes.volumes_on(&d.path);
             on.iter().filter(|o| !o.mounts.is_empty()).count()
         };

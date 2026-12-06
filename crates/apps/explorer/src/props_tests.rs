@@ -182,6 +182,7 @@ fn props(info: FileInfo) -> Props {
         opened_read_only: reprisekit::controls::filesheet::read_only(sheet.open()),
         opened_name: name,
         restore: None,
+        drive: None,
         set: None,
         robots: None,
         adv: None,
@@ -2541,6 +2542,8 @@ fn a_drives_facts_are_its_kind_file_system_and_space() {
     );
     assert_eq!(f.free, format_size(44 << 20));
     assert_eq!(f.capacity, format_size(64 << 20));
+    assert_eq!(f.space, (16 << 20, 64 << 20));
+    assert_eq!(f.device, "/dev/sdb1");
 
     let unread = reprisefs::places::Drive {
         total: 0,
@@ -2576,6 +2579,11 @@ fn the_roots_sheet_is_a_drive_sheet_that_walks_nothing() {
         ),
         "the name is no field"
     );
+    assert!(
+        page.item(filesheet::EJECT).is_none(),
+        "no Eject on a fixed disk"
+    );
+    assert_eq!(p.drive.as_deref(), Some(Path::new("/")));
     assert_eq!(p.info.contains, None, "no walk ran");
     assert!(!p.dirty());
 }

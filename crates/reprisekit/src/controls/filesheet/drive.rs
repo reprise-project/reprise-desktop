@@ -1,6 +1,7 @@
-use super::{ICON_PX, LABEL_X, NAME, SEP_IDS, SEP_RIGHT, sep};
+use super::{ICON_PX, LABEL_X, NAME, SEP_IDS, SEP_RIGHT, button, sep};
+use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{Form, Item};
-use crate::pieart::{KEY, PIE_W, Slice};
+use crate::pieart::{KEY, PIE_H, PIE_W, Slice};
 use crate::raster::{Canvas, Rect};
 use crate::text::escape_mnemonic;
 
@@ -15,22 +16,30 @@ pub struct DriveFacts {
     pub capacity: String,
     /// The bytes used and the drive's size, which the pie shares out; no pie at size 0.
     pub space: (u64, u64),
+    /// The block device, `/dev/...`.
+    pub device: String,
+    /// A removable drive: the page offers Eject.
+    pub eject: bool,
 }
+
+pub const EJECT: &str = "eject";
 
 pub const DRIVE_SHEET_H: i32 = 418;
 const DRIVE_ICON_Y: i32 = 40;
 const DRIVE_NAME: (i32, i32) = (63, 47);
 const DRIVE_VALUE_X: i32 = 115;
-const DRIVE_SEPS: [i32; 3] = [81, 140, 199];
-const DRIVE_BLOCKS: [i32; 3] = [94, 153, 212];
+const DRIVE_SEPS: [i32; 3] = [81, 161, 220];
+const DRIVE_BLOCKS: [i32; 3] = [94, 174, 233];
 const DRIVE_PITCH: i32 = 21;
 /// The Used and Free labels sit right of their key squares, which stand a pixel above the text.
 const KEY_GAP: i32 = 6;
 const KEY_DY: i32 = 1;
-const PIE_Y: i32 = 234;
+const PIE_Y: i32 = 255;
+const EJECT_X: i32 = 265;
 
 /// Nothing on the page can be changed. A drive with a size gets the pie, centred under the
-/// Capacity row, and key squares before the Used and Free labels.
+/// Capacity row, and key squares before the Used and Free labels; a removable drive gets Eject
+/// beside the pie.
 pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form {
     let mut items = vec![
         Item::picture(
@@ -50,7 +59,7 @@ pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form 
         items.push(sep(id, y, SEP_RIGHT));
     }
     let [kind, space, capacity] = DRIVE_BLOCKS;
-    let rows: [(&'static str, &'static str, String, &str, i32); 5] = [
+    let rows: [(&'static str, &'static str, String, &str, i32); 6] = [
         (
             "l_type",
             "v_type",
@@ -64,6 +73,13 @@ pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form 
             tr!("filesheet-drive-file-system"),
             &facts.file_system,
             kind + DRIVE_PITCH,
+        ),
+        (
+            "l_device",
+            "v_device",
+            tr!("filesheet-drive-device"),
+            &facts.device,
+            kind + 2 * DRIVE_PITCH,
         ),
         (
             "l_used",
@@ -115,6 +131,11 @@ pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form 
         let x = (LABEL_X + SEP_RIGHT - PIE_W) / 2;
         let share = used as f64 / total as f64;
         items.push(Item::pie("pie", x, PIE_Y, share));
+    }
+    if facts.eject {
+        let y = PIE_Y + (PIE_H - BUTTON_H) / 2;
+        let rect = Rect::new(EJECT_X, y, BUTTON_W, BUTTON_H);
+        items.push(button(EJECT, rect, &tr!("filesheet-drive-eject"), true));
     }
     Form::new(items)
 }
