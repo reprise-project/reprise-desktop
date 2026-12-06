@@ -20,6 +20,8 @@ CI runs these checks as a non-root user in an Arch image from `.github/ci-image/
 
 The stopped-mount tests mount FUSE in a user namespace of their own and skip where the host allows none. CI sets `REPRISE_TEST_MOUNTS=1`, which fails them instead. Set it too where `unshare --user --map-root-user --mount` works and `/dev/fuse` opens.
 
+The X11 tests start Xwayland and skip where it is not installed. CI sets `REPRISE_TEST_XWAYLAND=1`, which fails them instead.
+
 New crates whose tests touch HOME, XDG folders, D-Bus or a display add `#[cfg(test)] reprisebus::test_session!();` at the crate root. `reprisekit` isolates its environment in `src/testsession.rs`.
 
 ## Run pixel and UI checks

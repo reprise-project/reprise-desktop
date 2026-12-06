@@ -88,6 +88,7 @@ pub mod outputs;
 pub mod screenshot;
 mod touchpad;
 mod touchscreen;
+pub mod x11;
 
 pub use capture::CaptureClient;
 pub use lockscreen::{Heard, LockScreen};
@@ -129,14 +130,18 @@ const CHILD: &str = "REPRISE_TEST_CHILD";
 /// [`StoppedMount`] test fails there instead of skipping.
 const REQUIRE_MOUNTS: &str = "REPRISE_TEST_MOUNTS";
 
+/// Set (to anything but 0) where Xwayland is installed: an X11 test fails there instead of
+/// skipping.
+const REQUIRE_XWAYLAND: &str = "REPRISE_TEST_XWAYLAND";
+
 /// A child's exit status when it found no FUSE mount (automake's "skipped").
 const SKIPPED: i32 = 77;
 
-/// Reports that test `name` could not run here: fails it under [`REQUIRE_MOUNTS`].
-fn skipped(name: &str, why: &str) {
+/// Reports that test `name` could not run here: fails it where variable `require` is set.
+fn skipped(name: &str, why: &str, require: &str) {
     use std::io::Write;
-    let required = std::env::var_os(REQUIRE_MOUNTS).is_some_and(|v| v != "0");
-    assert!(!required, "{name}: {why}, and {REQUIRE_MOUNTS} is set");
+    let required = std::env::var_os(require).is_some_and(|v| v != "0");
+    assert!(!required, "{name}: {why}, and {require} is set");
     // Written past libtest's capture, so a passing run's log shows it.
     let _ = writeln!(std::io::stderr(), "{name} skipped: {why}");
 }
@@ -158,7 +163,7 @@ pub fn in_child_with_mounts(name: &str) -> bool {
             .arg("true")
             .status();
         if !probe.is_ok_and(|s| s.success()) {
-            skipped(name, "no user and mount namespace here");
+            skipped(name, "no user and mount namespace here", REQUIRE_MOUNTS);
             return false;
         }
     }
@@ -199,7 +204,7 @@ fn rerun(name: &str, wrap: &[&str]) -> bool {
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
     if status.code() == Some(SKIPPED) {
-        skipped(name, "no FUSE mount here");
+        skipped(name, "no FUSE mount here", REQUIRE_MOUNTS);
         return false;
     }
     let printed = std::fs::read_to_string(&out).unwrap_or_default();
@@ -1316,6 +1321,12 @@ pub struct Popup {
 pub struct Toplevel {
     pub id: WindowId,
     pub shell: usize,
+}
+
+impl From<Toplevel> for WindowId {
+    fn from(t: Toplevel) -> WindowId {
+        t.id
+    }
 }
 
 pub struct TestClient {

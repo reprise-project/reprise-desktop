@@ -2,6 +2,7 @@
 
 use crate::harness::{Harness, LEFT, TestClient, Toplevel};
 use crate::raster::Rect;
+use crate::window::WindowId;
 
 const GLASS: &str = "[appearance]\ninterface = \"glass\"\n";
 /// A setting that changes no window's room.
@@ -104,12 +105,12 @@ fn output(h: &Harness, name: &str) -> smithay::output::Output {
         .unwrap()
 }
 
-fn frame(h: &Harness, t: Toplevel) -> Rect {
-    h.state.win(t.id).unwrap().frame_rect()
+fn frame(h: &Harness, t: impl Into<WindowId>) -> Rect {
+    h.state.win(t.into()).unwrap().frame_rect()
 }
 
 /// Where `t`'s caption buttons are: its title bar's right end.
-fn buttons(h: &Harness, t: Toplevel) -> (i32, i32) {
+fn buttons(h: &Harness, t: impl Into<WindowId>) -> (i32, i32) {
     let r = frame(h, t);
     let m = &h.state.config.theme.metrics;
     (
@@ -284,15 +285,38 @@ fn a_window_hanging_into_the_band_that_grows_its_centre_off_the_screen_stays_on_
 
 #[test]
 fn a_window_resizing_at_the_change_is_placed_once_its_size_lands() {
+    resizing_at_the_change_is_placed_once_its_size_lands(false);
+}
+
+#[test]
+fn an_x11_window_resizing_at_the_change_is_placed_once_its_size_lands() {
+    resizing_at_the_change_is_placed_once_its_size_lands(true);
+}
+
+/// An xdg toplevel, or an X11 window for `x11`, asked for a new size as V-2's scale changes.
+fn resizing_at_the_change_is_placed_once_its_size_lands(x11: bool) {
     let (mut h, mut c) = glass_two();
-    let t = open(&mut h, &mut c, 400, 300, (2600, 300));
-    h.state.request_size(t.id, 560, 360);
-    assert!(h.state.win(t.id).unwrap().size_pending());
+    let (t, client) = if x11 {
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let t = h.map_x11(&x, "test.app", 400, 300);
+        h.state.move_to(t, 2600, 300);
+        h.x11_settle(t);
+        (t, Some(x))
+    } else {
+        (open(&mut h, &mut c, 400, 300, (2600, 300)).id, None)
+    };
+    h.state.request_size(t, 560, 360);
+    assert!(h.state.win(t).unwrap().size_pending());
     let cfg = crate::config::Config::parse(&format!("{GLASS}{}", v2_scale("2"))).unwrap();
     crate::configwatch::reload(&mut h.state, cfg);
     h.until("the scale warm ends", |s| s.scale_warm.is_none());
     h.roundtrip(&mut c);
     h.roundtrip(&mut c);
+    if client.is_some() {
+        h.x11_settle(t);
+    }
     assert_settled(&mut h, &mut c);
     let area = h.state.usable_area(Some(&output(&h, "V-2")));
     let (x, y) = buttons(&h, t);

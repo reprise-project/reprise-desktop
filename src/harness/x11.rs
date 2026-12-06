@@ -1,0 +1,129 @@
+//! X11 programs for tests: the harness starts a real Xwayland as a session's first X11 program
+//! does, and an [`X11Client`] opens windows on it. A test without Xwayland installed skips, or
+//! fails under [`REQUIRE_XWAYLAND`].
+
+use std::os::fd::{AsRawFd, OwnedFd};
+
+use x11rb::{
+    connection::Connection,
+    protocol::xproto::{AtomEnum, ConnectionExt, CreateWindowAux, PropMode},
+    rust_connection::RustConnection,
+    wrapper::ConnectionExt as _,
+};
+
+use super::{Harness, REQUIRE_XWAYLAND, skipped};
+use crate::window::{Kind, Window, WindowId};
+
+/// An X client on the harness's display. Its requests need no reply, so none waits on the loop.
+/// Dropping it kills the Xwayland it started and waits for it to die.
+pub struct X11Client {
+    conn: RustConnection,
+    root: u32,
+    server: OwnedFd,
+}
+
+/// No idle timer ends a test's Xwayland. The wait leaves the exit status (`WNOWAIT`) to Smithay's
+/// child handle, which stays its one reaper.
+impl Drop for X11Client {
+    fn drop(&mut self) {
+        let _ = crate::screenrecord::signal(&self.server, libc::SIGKILL);
+        // SAFETY: waitid only writes the zeroed siginfo it is given.
+        unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            let fd = self.server.as_raw_fd() as libc::id_t;
+            libc::waitid(libc::P_PIDFD, fd, &mut info, libc::WEXITED | libc::WNOWAIT);
+        }
+    }
+}
+
+impl Harness {
+    /// An X client on a display of the harness's own, Xwayland started for it; None where no
+    /// Xwayland is installed.
+    pub fn connect_x11(&mut self) -> Option<X11Client> {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        if !std::env::split_paths(&path).any(|d| d.join("Xwayland").is_file()) {
+            skipped("an X11 test", "no Xwayland", REQUIRE_XWAYLAND);
+            return None;
+        }
+        // A session's tmpfiles make it; a test container may have none.
+        let sockets = std::path::Path::new("/tmp/.X11-unix");
+        if std::fs::create_dir(sockets).is_ok() {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(sockets, std::fs::Permissions::from_mode(0o1777))
+                .expect("the X11 socket folder's mode");
+        }
+        if self.state.xwayland.display().is_none() {
+            crate::xwayland::start(&mut self.state);
+        }
+        let (display, cookie) = self.state.xwayland.display().expect("an X11 display");
+        // The server answers only once it is up, which takes this loop's turns.
+        let connecting = std::thread::spawn(move || crate::xwayland::connect(display, cookie).ok());
+        let end = std::time::Instant::now() + super::CEILING;
+        while !connecting.is_finished() {
+            assert!(
+                std::time::Instant::now() < end,
+                "Xwayland answers within {:?}",
+                super::CEILING
+            );
+            self.run_for(5);
+        }
+        let conn = connecting
+            .join()
+            .expect("connect")
+            .expect("an X connection");
+        let root = conn.setup().roots[0].root;
+        let server = self.state.xwayland.server().expect("Xwayland's pidfd");
+        Some(X11Client { conn, root, server })
+    }
+
+    /// A `w`x`h` window of class `class` from `x`, mapped with its first buffer. The server
+    /// paints its background into each size it is configured to.
+    pub fn map_x11(&mut self, x: &X11Client, class: &str, w: i32, h: i32) -> WindowId {
+        let before: Vec<WindowId> = self.state.windows.iter().map(|w| w.id).collect();
+        let id = x.conn.generate_id().expect("an X id");
+        let screen = &x.conn.setup().roots[0];
+        let aux = CreateWindowAux::new().background_pixel(screen.white_pixel);
+        let size = |v: i32| u16::try_from(v).expect("a size in range");
+        x.conn
+            .create_window(
+                x11rb::COPY_DEPTH_FROM_PARENT,
+                id,
+                x.root,
+                0,
+                0,
+                size(w),
+                size(h),
+                0,
+                x11rb::protocol::xproto::WindowClass::INPUT_OUTPUT,
+                x11rb::COPY_FROM_PARENT,
+                &aux,
+            )
+            .expect("create_window");
+        let wm_class = format!("{class}\0{class}\0");
+        x.conn
+            .change_property8(
+                PropMode::REPLACE,
+                id,
+                AtomEnum::WM_CLASS,
+                AtomEnum::STRING,
+                wm_class.as_bytes(),
+            )
+            .expect("WM_CLASS");
+        x.conn.map_window(id).expect("map_window");
+        x.conn.flush().expect("X flush");
+        let fresh =
+            |w: &Window| !before.contains(&w.id) && w.mapped && matches!(w.kind, Kind::X11(_));
+        self.until("the X11 window maps", |s| s.windows.iter().any(fresh));
+        (self.state.windows.iter())
+            .find(|w| fresh(w))
+            .map(|w| w.id)
+            .expect("the X11 window")
+    }
+
+    /// Turns of the loop until `window` has drawn the size it was last configured to.
+    pub fn x11_settle(&mut self, window: WindowId) {
+        self.until("the X11 window draws its size", |s| {
+            s.win(window).is_some_and(|w| !w.size_pending())
+        });
+    }
+}
