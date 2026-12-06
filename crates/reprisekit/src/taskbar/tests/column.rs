@@ -871,23 +871,52 @@ fn a_column_too_short_for_its_clock_has_an_empty_well() {
 
 #[test]
 fn the_more_cell_is_two_centred_right_chevrons() {
-    let mut c = Canvas::new(60, 22);
     let ink = Color::rgb(255, 255, 255);
-    draw_more(&mut c, Rect::new(0, 0, 60, 22), ink, 1);
-    let col = |x: i32| {
-        (0..22)
-            .filter(|&y| c.get(x, y) == ink.argb())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(col(25), (7..14).collect::<Vec<_>>());
-    assert_eq!(col(28), vec![10]);
-    assert!(
-        col(29).is_empty() && col(30).is_empty(),
-        "2 px between them"
-    );
-    assert_eq!(col(31), (7..14).collect::<Vec<_>>());
-    assert_eq!(col(34), vec![10]);
-    assert!(col(35).is_empty());
+    let mut pins = Vec::new();
+    for s in [1, 2] {
+        let mut c = Canvas::new(60 * s as u32, 22 * s as u32);
+        draw_more(&mut c, Rect::new(0, 0, 60 * s, 22 * s), ink, s);
+        let alpha = |x: i32, y: i32| c.get(x, y) >> 24;
+        let col = |x: i32| (0..22 * s).filter(|&y| alpha(x, y) != 0).count();
+        for back in [25, 31] {
+            let mid = 7 * s + 7 * s / 2;
+            assert_eq!(
+                alpha(back * s, mid),
+                0xFF,
+                "a chevron's back is solid at {s}"
+            );
+            assert_eq!(
+                alpha(back * s - 1, mid),
+                0,
+                "nothing left of a chevron at {s}"
+            );
+        }
+        assert!(
+            col(28 * s) > 0 && (29 * s..31 * s).all(|x| col(x) == 0),
+            "the first tip ends 2 px short of the second chevron at {s}"
+        );
+        assert!(
+            (35 * s..60 * s).all(|x| col(x) == 0),
+            "nothing past the box at {s}"
+        );
+        let soft = (0..60 * s)
+            .flat_map(|x| (0..22 * s).map(move |y| (x, y)))
+            .any(|(x, y)| (1..0xFF).contains(&alpha(x, y)));
+        if s == 1 {
+            assert!(!soft, "every pixel is whole at 1");
+            let rows = |x: i32| (0..22).filter(|&y| alpha(x, y) == 0xFF).collect::<Vec<_>>();
+            for back in [25, 31] {
+                assert_eq!(rows(back), (7..14).collect::<Vec<_>>(), "7 rows");
+                assert_eq!(rows(back + 1), (8..13).collect::<Vec<_>>(), "5 rows");
+                assert_eq!(rows(back + 2), (9..12).collect::<Vec<_>>(), "3 rows");
+                assert_eq!(rows(back + 3), vec![10], "the tip");
+            }
+        } else {
+            assert!(soft, "the slanted edges are anti-aliased at 2");
+        }
+        pins.push((format!("{s}"), crate::pins::fnv(&c)));
+    }
+    crate::pins::check("taskbar_more", &pins);
 }
 
 fn left_side_bar() -> TaskbarLayout {
