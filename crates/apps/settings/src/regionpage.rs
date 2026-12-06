@@ -44,6 +44,9 @@ pub fn same() -> String {
 pub fn next_logon() -> String {
     tr!("regionpage-changes-take-effect-the-next-time")
 }
+pub fn add_locale() -> String {
+    tr!("regionpage-add-a-locale")
+}
 pub fn ask_admin() -> String {
     tr!("regionpage-ask-an-administrator-to-change-the")
 }
@@ -59,7 +62,9 @@ const VALUE_X: i32 = GX + LABEL_W + 4;
 const COMBO_W: i32 = 250;
 const SAMPLE_Y: i32 = 138;
 const SAMPLE_DY: i32 = 18;
-const SYSTEM_Y: i32 = 316;
+const SYSTEM_Y: i32 = 330;
+/// The rows the add-a-locale note wraps to at the page's width.
+const ADD_LOCALE_ROWS: i32 = 2;
 const DROP_ROWS: usize = 12;
 
 /// The page before the locales are read: the combos greyed until [`show_choice`].
@@ -112,6 +117,11 @@ pub fn page(a: Area) -> Form {
     let note_y = SAMPLE_Y + SAMPLE_ROWS.len() as i32 * SAMPLE_DY + 40;
     items.extend([
         Item::lines_at("region_note", X, note_y, a.w, &[&next_logon()]),
+        Item::lines(
+            "region_add_locale_note",
+            Rect::new(X, note_y + LINE_H, a.w, ADD_LOCALE_ROWS * LINE_H),
+            &[&add_locale()],
+        ),
         group(
             a,
             "region_system_group",

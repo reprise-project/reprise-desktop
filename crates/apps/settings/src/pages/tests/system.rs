@@ -2021,6 +2021,24 @@ fn the_region_pages_system_group_pins_its_pixels_in_every_look() {
 }
 
 #[test]
+fn the_region_page_names_how_to_add_a_locale_above_the_system_group() {
+    let s = built();
+    let p = Page::RegionLanguage;
+    let f = &s.pages[p.index()];
+    let note = f.item("region_add_locale_note").expect("the note");
+    let Control::Lines(lines) = &note.control else {
+        panic!("the note is lines");
+    };
+    assert!(lines[0].contains("locale-gen"), "{lines:?}");
+    let group = f.item("region_system_group").unwrap().rect;
+    assert!(
+        note.rect.bottom() <= group.y,
+        "the note's rows stay clear of {group:?}"
+    );
+    inside_page(&s, p);
+}
+
+#[test]
 fn session_exclude_terminal_apps_and_attention_flash_write_their_keys() {
     let want = Settings {
         session_exclude: vec!["foot".into(), "steam*".into()],
