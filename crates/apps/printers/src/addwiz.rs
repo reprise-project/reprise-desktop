@@ -420,7 +420,8 @@ impl AddWizard {
                     list: ListBox::new(rows, at),
                     icons: Vec::new(),
                 },
-            ),
+            )
+            .named(tr!("wizard-driver-list")),
             Item::label_at(STATUS, B.x, B.y + 188, B.width - 106, &file),
             Item::button_at(
                 DISK,
@@ -952,8 +953,11 @@ mod tests {
         w.devices_in(Ok(found()));
         w.network_in(Some(vec![network("Lab")]));
         check("found", &w);
+        let mut w = AddWizard::new(&s, None);
+        w.devices_in(Ok(found()));
         pick_device(&mut w, 1, &s);
         w.event(form::Event::Pressed(wizard::NEXT), &s);
+        assert_eq!(w.step, Step::Driver, "the USB printer needs a driver");
         check("reading drivers", &w);
         w.ppds_in(Ok(ppds()), &s);
         check("drivers", &w);
