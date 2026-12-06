@@ -473,6 +473,12 @@ fn the_scheme_list_is_the_interfaces_own() {
         named[..],
         "each swatch row is its name capitalised"
     );
+    let (blue, _) = rows(&under("blue"), p, appearancepage::BLUE_SCHEME);
+    let named: Vec<&str> = reprisekit::blue::Variant::ALL
+        .iter()
+        .map(|v| v.name())
+        .collect();
+    assert_eq!(blue, named, "each Blue row reads as its variant's name");
 }
 
 #[test]

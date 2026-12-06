@@ -787,6 +787,21 @@ appearancepage-glass-color = { $name ->
     [frost] Frost
    *[other] { $name }
 }
+# A Blue colour scheme's name in the colour list; $variant is its key. Each new variant needs
+# a row here.
+appearancepage-blue-scheme = { $variant ->
+    [blue] Blue
+    [olive] Olive Green
+    [silver] Silver
+    [slate] Slate
+    [sapphire] Sapphire
+    [obsidian] Obsidian
+    [ember] Ember
+    [cobalt] Cobalt
+    [carbon] Carbon
+    [steel] Steel
+   *[other] { $variant }
+}
 appearancepage-interface = &Interface:
 appearancepage-color-scheme = &Color scheme:
 appearancepage-mode = &Mode:
