@@ -684,6 +684,157 @@ fn a_resize_moves_a_hidden_tab_with_its_shown_tab_once() {
     );
 }
 
+/// Tabs `a` and `b` on the one 1920x1080 Remote output, `a` shown 100 px above the taskbar at
+/// the frame returned.
+fn group_above_the_taskbar(h: &mut Harness) -> (TestClient, Session, Output, [Toplevel; 2], Rect) {
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let u = h.map_toplevel(&mut c, "b", 400, 300);
+    let s = begin(h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(h)[0].clone();
+    h.state.join_tabs(u.id, t.id, 1, false);
+    h.roundtrip(&mut c);
+    h.state.select_tab(t.id);
+    h.roundtrip(&mut c);
+    assert!(h.state.tabs.groups.is_hidden(u.id), "b is the hidden tab");
+    let a = area(h, &r);
+    let f = frame(h, t.id);
+    h.state
+        .move_to(t.id, a.x + 600, a.bottom() - f.height - 100);
+    h.roundtrip(&mut c);
+    let put = frame(h, t.id);
+    (c, s, r, [t, u], put)
+}
+
+#[test]
+fn a_tab_shown_after_a_shrink_pressed_its_group_goes_back_with_the_group_on_a_grow() {
+    let mut h = Harness::new();
+    let (mut c, mut s, r, [t, u], put) = group_above_the_taskbar(&mut h);
+    resize_remote(&mut h, &mut s, &mut c, (1280, 720));
+    assert_eq!(
+        frame(&h, t.id).bottom(),
+        area(&h, &r).bottom(),
+        "the shrink pressed the group onto the taskbar"
+    );
+    h.state.select_tab(u.id);
+    h.roundtrip(&mut c);
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    assert_eq!(
+        frame(&h, u.id),
+        put,
+        "grown back, the shown tab is 100 px above the taskbar again"
+    );
+}
+
+#[test]
+fn a_tab_shown_after_a_shrink_restores_to_the_groups_place_above_the_taskbar() {
+    let mut h = Harness::new();
+    let (mut c, mut s, _, [t, u], put) = group_above_the_taskbar(&mut h);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    resize_remote(&mut h, &mut s, &mut c, (1280, 720));
+    h.state.select_tab(u.id);
+    h.roundtrip(&mut c);
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    h.state.set_maximized(u.id, false);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        frame(&h, u.id),
+        put,
+        "restored 100 px above the taskbar at the group's place"
+    );
+}
+
+#[test]
+fn a_fullscreen_tab_shown_after_a_shrink_leaves_fullscreen_at_the_groups_place() {
+    let mut h = Harness::new();
+    let (mut c, mut s, _, [t, u], put) = group_above_the_taskbar(&mut h);
+    h.state.set_fullscreen(t.id, true);
+    h.roundtrip(&mut c);
+    resize_remote(&mut h, &mut s, &mut c, (1280, 720));
+    h.state.select_tab(u.id);
+    h.roundtrip(&mut c);
+    assert!(
+        h.state.win(u.id).is_some_and(|w| w.fullscreen),
+        "b took the full screen"
+    );
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    h.state.set_fullscreen(u.id, false);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        frame(&h, u.id),
+        put,
+        "back 100 px above the taskbar at the group's place"
+    );
+}
+
+#[test]
+fn a_tab_that_cannot_take_a_cut_groups_size_goes_back_with_the_group_on_a_grow() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 1000, 800);
+    let u = h.map_toplevel(&mut c, "b", 1000, 800);
+    c.side.shells[u.shell].toplevel.set_min_size(1000, 800);
+    h.draw_self(&mut c, u, 0xff_ff_ff_ff);
+    let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(&h)[0].clone();
+    h.state.join_tabs(u.id, t.id, 1, false);
+    h.roundtrip(&mut c);
+    h.state.select_tab(t.id);
+    h.roundtrip(&mut c);
+    let a = area(&h, &r);
+    h.state.move_to(t.id, a.x + 100, a.y + 100);
+    h.roundtrip(&mut c);
+    let put = frame(&h, t.id);
+    resize_remote(&mut h, &mut s, &mut c, (1280, 720));
+    h.roundtrip(&mut c);
+    let cut = frame(&h, t.id);
+    assert!(cut.height < put.height, "the shrink cut the group: {cut:?}");
+    h.state.select_tab(u.id);
+    h.roundtrip(&mut c);
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    h.roundtrip(&mut c);
+    assert_eq!(frame(&h, u.id), put, "the group's place and size back");
+}
+
+#[test]
+fn closing_the_shown_tab_of_a_pressed_group_leaves_the_next_one_the_groups_place() {
+    let mut h = Harness::new();
+    let (mut c, mut s, _, [t, u], put) = group_above_the_taskbar(&mut h);
+    resize_remote(&mut h, &mut s, &mut c, (1280, 720));
+    c.destroy(t);
+    h.roundtrip(&mut c);
+    assert!(!h.state.tabs.groups.is_hidden(u.id), "b shows in a's place");
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    assert_eq!(
+        frame(&h, u.id),
+        put,
+        "grown back, b is 100 px above the taskbar"
+    );
+}
+
+#[test]
+fn each_tab_of_three_shown_after_a_shrink_has_the_groups_place_on_a_grow() {
+    let mut h = Harness::new();
+    let (mut c, mut s, _, [t, u], put) = group_above_the_taskbar(&mut h);
+    let v = h.map_toplevel(&mut c, "c", 400, 300);
+    h.state.join_tabs(v.id, t.id, 2, false);
+    h.roundtrip(&mut c);
+    h.state.select_tab(t.id);
+    h.roundtrip(&mut c);
+    assert_eq!(frame(&h, t.id), put, "a shows at the group's place");
+    resize_remote(&mut h, &mut s, &mut c, (1280, 720));
+    h.state.select_tab(v.id);
+    h.roundtrip(&mut c);
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    assert_eq!(frame(&h, v.id), put, "c is back at the group's place");
+    h.state.select_tab(u.id);
+    h.roundtrip(&mut c);
+    assert_eq!(frame(&h, u.id), put, "and so is b once picked");
+}
+
 #[test]
 fn lock_mode_keeps_a_window_in_the_taskbar_corner_on_a_smaller_remote_screen_and_back() {
     let mut h = Harness::new();

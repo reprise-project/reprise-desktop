@@ -561,6 +561,28 @@ fn a_tab_group_on_a_scaled_screen_stays_one_frame() {
 }
 
 #[test]
+fn a_tab_shown_after_a_scale_pressed_its_group_goes_back_with_the_group() {
+    let (mut h, mut c) = glass_two();
+    let a = open(&mut h, &mut c, 400, 300, (2520, 400));
+    let b = open(&mut h, &mut c, 400, 300, (2000, 100));
+    h.state.join_tabs(b.id, a.id, 1, false);
+    h.roundtrip(&mut c);
+    assert!(h.state.tabs.groups.is_hidden(a.id), "a is the hidden tab");
+    let put = frame(&h, b);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    let pressed = frame(&h, b);
+    assert!(
+        pressed.right() <= area.right() && pressed.bottom() <= area.bottom(),
+        "{pressed:?} pressed into V-2's work area {area:?}"
+    );
+    h.state.select_tab(a.id);
+    h.roundtrip(&mut c);
+    reload(&mut h, &mut c, "");
+    assert_eq!(frame(&h, a), put, "back at 100% the group has its place");
+}
+
+#[test]
 fn a_window_a_larger_scale_cut_is_kept_and_reopens_at_its_users_place_and_size() {
     let (mut h, mut c) = glass_two();
     h.pointer_to(500.0, 500.0);
