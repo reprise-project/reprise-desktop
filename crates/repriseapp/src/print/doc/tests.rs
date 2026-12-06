@@ -77,7 +77,7 @@ fn a_long_text_prints_as_glyphs_and_draws_no_page() {
     });
     assert_eq!(n, laid.pages());
     assert_eq!(LIVE.with(Cell::get), (0, 0), "no page drawn");
-    assert!(w.finish().starts_with(b"%PDF-1.4"));
+    assert!(w.finish().starts_with(b"%PDF-1.5"));
 }
 
 #[test]
