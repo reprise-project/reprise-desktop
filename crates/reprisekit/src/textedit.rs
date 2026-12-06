@@ -47,6 +47,8 @@ pub struct TextEdit {
     read_only: bool,
     cue: String,
     limit: Option<Limit>,
+    /// A pick by the pointer or Shift waits to be offered ([`TextEdit::settle_pick`]).
+    picked: bool,
 }
 
 impl std::fmt::Debug for TextEdit {
@@ -63,6 +65,7 @@ impl std::fmt::Debug for TextEdit {
             .field("shown", &self.shown)
             .field("read_only", &self.read_only)
             .field("cue", &self.cue)
+            .field("picked", &self.picked)
             .finish()
     }
 }
@@ -709,6 +712,7 @@ impl TextEdit {
             read_only: false,
             cue: String::new(),
             limit: None,
+            picked: false,
         }
     }
 
@@ -740,6 +744,7 @@ impl TextEdit {
             read_only: false,
             cue: String::new(),
             limit: None,
+            picked: false,
         }
     }
 
@@ -833,6 +838,7 @@ impl TextEdit {
             false => words::cluster_floor(text, i),
         };
         (self.anchor, self.caret) = (snap(anchor, anchor > caret), snap(caret, caret > anchor));
+        self.picked = false;
     }
 
     fn checkpoint(&mut self, kind: Edit) {
@@ -903,6 +909,7 @@ impl TextEdit {
     pub fn select_all(&mut self) {
         self.anchor = 0;
         self.caret = self.text.len();
+        self.picked = false;
     }
 
     pub fn key(&mut self, key: EditKey) -> Took {
@@ -1008,6 +1015,7 @@ impl TextEdit {
             }
             EditKey::Copy | EditKey::Paste => {}
             EditKey::Undo => {
+                self.picked = false;
                 if let Some((caret, anchor)) = self.undo.undo(&mut self.text) {
                     self.caret = self.text.floor_char_boundary(caret);
                     self.anchor = self.text.floor_char_boundary(anchor);
@@ -1015,6 +1023,7 @@ impl TextEdit {
                 }
             }
             EditKey::Redo => {
+                self.picked = false;
                 if let Some(caret) = self.undo.redo(&mut self.text) {
                     self.caret = self.text.floor_char_boundary(caret);
                     self.anchor = self.caret;
@@ -1056,6 +1065,25 @@ impl TextEdit {
         self.anchor = span.start;
         self.caret = span.end;
         self.undo.last = Edit::None;
+        self.picked = true;
+    }
+
+    /// The text of a pick by the pointer or Shift, once it settles: the host calls this on the
+    /// button's release and on Shift's, and offers the text as the primary selection. A drag's
+    /// steps and a held key's repeats offer it once. None for a secret field or no selection.
+    pub fn settle_pick(&mut self) -> Option<String> {
+        let picked = std::mem::take(&mut self.picked);
+        (picked && self.has_selection() && !self.secret).then(|| self.selected_text().to_string())
+    }
+
+    /// A middle press at byte `index`: the caret moves there for the primary selection's text,
+    /// which the host pastes when it lands. False on a read-only field, which takes no paste.
+    pub fn press_middle(&mut self, index: usize) -> bool {
+        if self.read_only {
+            return false;
+        }
+        self.place(index, false);
+        true
     }
 
     pub fn spot(&self, field: crate::raster::Rect, caret: crate::raster::Rect) -> TextSpot {
@@ -1183,6 +1211,7 @@ impl TextEdit {
 
     fn move_to(&mut self, to: usize, select: bool) {
         self.caret = to;
+        self.picked = select;
         if !select {
             self.anchor = to;
         }
@@ -1225,6 +1254,11 @@ pub mod keysym {
     pub const MENU: u32 = 0xff67;
     pub const SHIFT_L: u32 = 0xffe1;
     pub const SHIFT_R: u32 = 0xffe2;
+
+    /// Either Shift key: letting it go settles a pick ([`super::TextEdit::settle_pick`]).
+    pub fn is_shift(sym: u32) -> bool {
+        matches!(sym, SHIFT_L | SHIFT_R)
+    }
     pub const CONTROL_L: u32 = 0xffe3;
     pub const CONTROL_R: u32 = 0xffe4;
     pub const KP_ADD: u32 = 0xffab;
@@ -1764,6 +1798,47 @@ mod tests {
         t.key(EditKey::SelectAll);
         assert!(!t.key(EditKey::Cut).changed());
         assert_eq!(t.text.as_str(), "hunter2", "the text stays");
+    }
+
+    #[test]
+    fn a_pick_by_shift_or_the_pointer_is_offered_once_it_settles() {
+        let mut t = e("hello world");
+        t.place(0, false);
+        let right = EditKey::Right {
+            select: true,
+            word: false,
+        };
+        t.key(right.clone());
+        t.key(right);
+        assert_eq!(t.settle_pick().as_deref(), Some("he"), "Shift let go");
+        assert_eq!(t.settle_pick(), None, "offered once");
+        t.place(6, false);
+        t.place(11, true);
+        assert_eq!(
+            t.settle_pick().as_deref(),
+            Some("world"),
+            "the drag's release"
+        );
+        t.select_word_at(1);
+        assert_eq!(t.settle_pick().as_deref(), Some("hello "), "a double click");
+        t.key(EditKey::SelectAll);
+        assert_eq!(t.settle_pick(), None, "Select All is no pick");
+        let mut secret = TextEdit::secret();
+        secret.paste("hunter2", &[]);
+        secret.key(EditKey::Home { select: true });
+        assert_eq!(secret.settle_pick(), None, "a secret is never offered");
+    }
+
+    #[test]
+    fn a_middle_press_puts_the_caret_where_the_primary_text_lands() {
+        let mut t = e("hello world");
+        t.select_all();
+        assert!(t.press_middle(5));
+        t.paste(" there", &[]);
+        assert_eq!(t.text, "hello there world");
+        let mut ro = e("hello");
+        ro.set_read_only(true);
+        assert!(!ro.press_middle(2), "a read-only field takes no paste");
     }
 
     #[test]

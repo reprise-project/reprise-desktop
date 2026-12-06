@@ -305,12 +305,14 @@ impl Reply {
     }
 
     /// This reply with the clipboard half `clip` read for the same event
-    /// ([`keys::form_clipboard`](crate::keys::form_clipboard)) added: `clip`'s copy goes first, and
-    /// either one asking to paste asks.
+    /// ([`keys::form_clipboard`](crate::keys::form_clipboard)) added: `clip`'s copies go first,
+    /// and either one asking to paste asks.
     pub fn with_clipboard(self, clip: Reply) -> Reply {
         Reply {
             copy: clip.copy.or(self.copy),
             paste: clip.paste || self.paste,
+            copy_primary: clip.copy_primary.or(self.copy_primary),
+            paste_primary: clip.paste_primary || self.paste_primary,
             ..self
         }
     }

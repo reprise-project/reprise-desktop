@@ -200,6 +200,17 @@ impl UpDown {
         self.edit.as_ref()
     }
 
+    /// A middle press at byte `at`: the caret moves there for the primary selection's text
+    /// ([`UpDown::paste`]).
+    pub fn press_middle(&mut self, at: usize) -> bool {
+        self.edit_mut().press_middle(at)
+    }
+
+    /// The digits a pick by the pointer or Shift left, once it settles ([`TextEdit::settle_pick`]).
+    pub fn settle_pick(&mut self) -> Option<String> {
+        self.edit.as_mut()?.settle_pick()
+    }
+
     /// A right press at byte `at`, ahead of the edit menu: inside the selection it stays,
     /// anywhere else the caret moves there.
     pub fn press_for_menu(&mut self, at: usize) {

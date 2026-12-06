@@ -677,3 +677,43 @@ fn tab_passes_over_a_list_that_shows_no_row() {
         "a host's Shift+Tab off a side list to the field"
     );
 }
+
+#[test]
+fn a_middle_press_pastes_into_the_search_field_or_a_page_field_and_a_search_pick_settles() {
+    let mut s = list_sheet();
+    s.click(Some(Hit::Search(0)));
+    s.key(form::Key::Edit(EditKey::Insert("mouse".into())), None);
+    let left = EditKey::Left {
+        select: true,
+        word: false,
+    };
+    s.key(form::Key::Edit(left.clone()), None);
+    s.key(form::Key::Edit(left), None);
+    assert_eq!(
+        s.settle_pick().as_deref(),
+        Some("se"),
+        "the search field's pick"
+    );
+    assert!(s.middle_press(Some(Hit::Search(0))));
+    assert_eq!(s.paste("x".into()), Event::Search);
+    assert_eq!(s.row.search.text(), "xmouse");
+
+    let page = Form::new(vec![Item::edit(
+        "name",
+        Rect::new(10, 10, 100, 14),
+        "ab",
+        true,
+    )]);
+    let mut s = PropSheet::new(&["General"], vec![page], (398, 424));
+    s.tabs.focused = true;
+    let field = form::Hit {
+        item: 0,
+        part: form::Part::Edit(2),
+        x: 0,
+    };
+    assert!(s.middle_press(Some(Hit::Control(field))));
+    assert!(!s.tabs.focused, "the strip lets go");
+    assert_eq!(s.open().focus(), Some(0));
+    s.paste("cd".into());
+    assert_eq!(s.open().edit_text("name"), "abcd");
+}

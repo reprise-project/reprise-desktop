@@ -210,6 +210,8 @@ pub struct MultiEdit {
     read_only: bool,
     /// The line breaks only lay the text out in rows: Copy leaves them out ([`MultiEdit::copy_text`]).
     soft_breaks: bool,
+    /// A pick by the pointer or Shift waits to be offered ([`MultiEdit::settle_pick`]).
+    picked: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -254,6 +256,7 @@ impl MultiEdit {
             wraps: RefCell::default(),
             read_only: false,
             soft_breaks: false,
+            picked: false,
         }
     }
 
@@ -407,6 +410,7 @@ impl MultiEdit {
     pub fn select_all(&mut self) {
         self.anchor = Pos::default();
         self.caret = self.end();
+        self.picked = false;
         self.goal_x = None;
     }
 
@@ -497,6 +501,7 @@ impl MultiEdit {
 
     /// Ctrl+Z or Ctrl+Y: replay the undo log on the lines.
     fn step_undo(&mut self, redo: bool) {
+        self.picked = false;
         let mut undo = std::mem::take(&mut self.undo);
         let to = if redo {
             undo.redo(self).map(|c| (c, c))
@@ -580,6 +585,7 @@ impl MultiEdit {
 
     fn move_to(&mut self, to: Pos, select: bool) {
         self.caret = to;
+        self.picked = select;
         if !select {
             self.anchor = to;
         }
@@ -615,6 +621,33 @@ impl MultiEdit {
             col: span.end,
         };
         self.undo.last = Edit::None;
+        self.picked = true;
+    }
+
+    /// Select `from..to` for the program (a Find match, a Go To target): no pick, so nothing is
+    /// offered as the primary selection.
+    pub fn select(&mut self, from: Pos, to: Pos) {
+        self.place(from, false);
+        self.place(to, true);
+        self.picked = false;
+    }
+
+    /// The text of a pick by the pointer or Shift, once it settles, as Copy hands it out: the
+    /// host calls this on the button's release and on Shift's, and offers the text as the primary
+    /// selection. A drag's steps and a held key's repeats offer it once. None with no selection.
+    pub fn settle_pick(&mut self) -> Option<String> {
+        let picked = std::mem::take(&mut self.picked);
+        (picked && self.has_selection()).then(|| self.copy_text())
+    }
+
+    /// A middle press at `p`: the caret moves there for the primary selection's text, which the
+    /// host pastes ([`MultiEdit::paste`]) when it lands. False on a read-only edit.
+    pub fn press_middle(&mut self, p: Pos) -> bool {
+        if self.read_only {
+            return false;
+        }
+        self.place(p, false);
+        true
     }
 
     /// Paste `text` over the selection (all its lines).
