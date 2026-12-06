@@ -66,6 +66,7 @@ mod handlers;
 mod harness;
 #[cfg(test)]
 reprisebus::test_session!();
+mod headless;
 mod heldkeys;
 mod hoverfade;
 mod icon;
@@ -260,7 +261,6 @@ mod zonewatch;
 
 use clap::Parser;
 use compositor::State;
-use smithay::backend::session::Session as _;
 use smithay::reexports::calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic};
 use std::path::PathBuf;
 
@@ -317,6 +317,10 @@ struct Cli {
     /// user can reach (reprise-login passes it for `[login] greeter_socket`)
     #[arg(long, hide = true, requires = "greeter")]
     greeter_socket: bool,
+    /// Run with no seat, GPU or monitor, on one virtual screen (a package's smoke run; see
+    /// `headless`)
+    #[arg(long, hide = true, conflicts_with = "greeter")]
+    headless: bool,
 }
 
 fn main() {
@@ -354,6 +358,14 @@ fn main() {
     }
     if cli.remote_desktop_failed {
         std::process::exit(reprisebus::remote::tell_failed());
+    }
+    // A crash restart skips it: the crashed process's bus names may not be released yet.
+    if cli.headless
+        && cli.after_crash.is_none()
+        && let Some(why) = headless::refused_here()
+    {
+        log::error!("--headless refused: {why}");
+        std::process::exit(1);
     }
     // The session alone: the greeter and the conversation helpers keep the PATH they got.
     if let Some(path) = spawn::take_user_bin() {
@@ -441,16 +453,21 @@ fn run(
     dialogview::setup(&mut state);
     state.refresh_recent();
     state.keyboard_setup();
-    backend::init(&mut state)?;
-    // After the seat is ours: a start that fails leaves a running session's theme files and
-    // bus names alone.
+    if cli.headless {
+        headless::init(&mut state);
+    } else {
+        backend::init(&mut state)?;
+    }
+    // After the seat is ours (headless: after `headless::refused_here`): a start that fails
+    // leaves a running session's theme files and bus names alone.
     toolkits::refresh(&mut state);
     tray::setup(&mut state);
     startread::read_late(&mut state);
     loginlink::setup(&mut state);
     lockview::find_listed(&mut state);
     lockback::read(&mut state);
-    // After the seat is ours: a start that cannot take it never stops the scopes.
+    // After the seat is ours (headless: after `headless::refused_here`): a start that cannot
+    // take it never stops the scopes.
     spawn::stop_stale_scopes(
         &state.env,
         state.config.session.end_processes,
@@ -466,7 +483,7 @@ fn run(
     ) {
         reprisefs::undo::SharedUndo::session().forget();
     }
-    let active = (state.backend.as_ref()).is_some_and(|b| b.session.is_active());
+    let active = backend::session_active(&state);
     crash::on_start(&mut state, after_crash, locked, active);
     screenshot::sweep_temps(&mut state);
     configwatch::setup(&mut state, config_stamp);
@@ -499,7 +516,9 @@ fn run(
     )?;
     power::setup(&mut state);
     awaylock::setup(&mut state);
-    standby::setup(&mut state);
+    if !cli.headless {
+        standby::setup(&mut state);
+    }
     nightlight::setup(&mut state);
     notifyview::config_changed(&mut state);
     idle::setup(&mut state);
@@ -540,6 +559,9 @@ fn run(
     eventsound::watch_usb(&mut state);
     autostart::start(&mut state, session_begun, after_crash);
 
+    event_loop
+        .handle()
+        .insert_idle(|_| log::info!("session up"));
     let ran = event_loop.run(None, &mut state, State::turn_end);
     crash::ending();
     ran?;
@@ -595,5 +617,20 @@ mod cli_tests {
             "a plain cargo build"
         );
         assert_eq!(super::version_line("0.1.0", Some("")), "0.1.0");
+    }
+
+    #[test]
+    fn only_the_hidden_flag_starts_headless() {
+        let parse = |args: &[&str]| super::Cli::try_parse_from(args).map(|c| c.headless);
+        assert!(
+            !parse(&["reprise"]).unwrap(),
+            "a plain start drives the seat"
+        );
+        assert!(parse(&["reprise", "--headless"]).unwrap());
+        assert!(parse(&["reprise", "--greeter", "--headless"]).is_err());
+        let help = <super::Cli as clap::CommandFactory>::command()
+            .render_long_help()
+            .to_string();
+        assert!(!help.contains("headless"), "--help leaves it out: {help}");
     }
 }

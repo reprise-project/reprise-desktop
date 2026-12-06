@@ -320,6 +320,7 @@ impl State {
         let placeable = win.placeable();
         let mut want = (win.placement.take()).filter(|_| placeable && flicker.is_none());
         let (app, title, reopen) = (win.app(), win.title(), win.reopen.clone());
+        log::info!("window {app:?}: mapped");
         // Windows of one app planned together can each plan the same saved
         // window or tab group; the one that maps as another's takes its place.
         let mut resized = false;
