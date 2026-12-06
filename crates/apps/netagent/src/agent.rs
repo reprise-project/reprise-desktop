@@ -86,6 +86,8 @@ const BACKOFF_MAX: Duration = Duration::from_secs(60);
 /// [`READ_RETRY_MAX`].
 const READ_RETRY: Duration = Duration::from_millis(500);
 const READ_RETRY_MAX: Duration = Duration::from_secs(8);
+/// How many times one read of the session's state reads its seat before giving up on it.
+const SETTLE_TRIES: usize = 3;
 /// How long one read of the session's state may take.
 const READ_LIMIT: Duration = Duration::from_secs(5);
 /// How long the first registration waits for the session's state to be read.
@@ -577,25 +579,7 @@ async fn facts(
     path: &str,
     shell: &Shell<'_>,
 ) -> Option<Facts> {
-    let props: reprisebus::Props =
-        login(conn, path, PROPERTIES, "GetAll", &(SESSION_IFACE,)).await?;
-    let locked = reprisebus::prop::<bool>(&props, "LockedHint")?;
-    let active = reprisebus::prop::<bool>(&props, "Active")?;
-    let (seat, seat_path) = reprisebus::prop::<(String, OwnedObjectPath)>(&props, "Seat")?;
-    let in_front = if seat.is_empty() {
-        false
-    } else {
-        let front: OwnedVariant = login(
-            conn,
-            seat_path.as_str(),
-            PROPERTIES,
-            "Get",
-            &(SEAT_IFACE, "ActiveSession"),
-        )
-        .await?;
-        let (front, _) = <(String, OwnedObjectPath)>::try_from(front).ok()?;
-        front == session
-    };
+    let (locked, active, in_front) = logind_state(conn, session, path).await?;
     let view = view(shell).await?;
     Some(Facts {
         locked,
@@ -603,6 +587,52 @@ async fn facts(
         in_front,
         view,
     })
+}
+
+/// logind's `(locked, active, in_front)` for session `session` at `path`. The session is read again
+/// after its seat and kept once both reads agree, as a switch between the calls would pair the
+/// session before it with the seat after it; None when they still differ after [`SETTLE_TRIES`].
+async fn logind_state(
+    conn: &zbus::Connection,
+    session: &str,
+    path: &str,
+) -> Option<(bool, bool, bool)> {
+    let mut first = session_props(conn, path).await?;
+    for _ in 0..SETTLE_TRIES {
+        let (locked, active, seat) = &first;
+        let Some(seat) = seat else {
+            return Some((*locked, *active, false));
+        };
+        let front: OwnedVariant = login(
+            conn,
+            seat.as_str(),
+            PROPERTIES,
+            "Get",
+            &(SEAT_IFACE, "ActiveSession"),
+        )
+        .await?;
+        let (front, _) = <(String, OwnedObjectPath)>::try_from(front).ok()?;
+        let again = session_props(conn, path).await?;
+        if again == first {
+            return Some((*locked, *active, front == session));
+        }
+        first = again;
+    }
+    log::warn!("session {session} changed on each read of its seat");
+    None
+}
+
+/// The `LockedHint`, `Active` and seat path (None for no seat) of the session at `path`.
+async fn session_props(
+    conn: &zbus::Connection,
+    path: &str,
+) -> Option<(bool, bool, Option<OwnedObjectPath>)> {
+    let props: reprisebus::Props =
+        login(conn, path, PROPERTIES, "GetAll", &(SESSION_IFACE,)).await?;
+    let locked = reprisebus::prop::<bool>(&props, "LockedHint")?;
+    let active = reprisebus::prop::<bool>(&props, "Active")?;
+    let (seat, seat_path) = reprisebus::prop::<(String, OwnedObjectPath)>(&props, "Seat")?;
+    Some((locked, active, (!seat.is_empty()).then_some(seat_path)))
 }
 
 /// The view the session's compositor publishes: Some(None) while nobody has published one since
