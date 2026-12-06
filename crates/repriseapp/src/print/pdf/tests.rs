@@ -245,6 +245,12 @@ fn a_cff_font_embeds_its_cid_keyed_cff_table() {
     );
     let cff = doc.data(file3);
     assert_eq!(cff[0], 1, "a bare CFF table, version 1");
+    let (_, names_end) = cff_index(cff, usize::from(cff[2]));
+    let (top, _) = cff_index(cff, names_end);
+    assert!(
+        first_operator(&cff[top]) == [12, 30],
+        "its Top DICT opens with ROS, so its CIDs are the glyph numbers the text uses"
+    );
     let face = EmbedFace::new(Rc::new(cff.to_vec()), 0).expect("the CFF opens");
     let source = embed_face(&file);
     let c = run_in(&file, "C").glyphs[0].gid;
@@ -253,6 +259,38 @@ fn a_cff_font_embeds_its_cid_keyed_cff_table() {
         source.advance(c.into()),
         "glyph 1 is the C"
     );
+}
+
+/// The first operator of a CFF DICT, past its operands: one byte, or two after 12.
+fn first_operator(dict: &[u8]) -> &[u8] {
+    let mut i = 0;
+    loop {
+        match dict[i] {
+            12 => return &dict[i..i + 2],
+            0..=21 => return &dict[i..i + 1],
+            28 => i += 3,
+            29 => i += 5,
+            30 => {
+                i += 1;
+                while dict[i] & 0x0F != 0x0F && dict[i] >> 4 != 0x0F {
+                    i += 1;
+                }
+                i += 1;
+            }
+            32..=246 => i += 1,
+            _ => i += 2,
+        }
+    }
+}
+
+/// The first entry of the CFF INDEX at `at`, and where the INDEX ends.
+fn cff_index(cff: &[u8], at: usize) -> (std::ops::Range<usize>, usize) {
+    let count = usize::from(u16::from_be_bytes([cff[at], cff[at + 1]]));
+    let size = usize::from(cff[at + 2]);
+    let offset =
+        |i: usize| (0..size).fold(0, |n, b| n << 8 | usize::from(cff[at + 3 + i * size + b]));
+    let data = at + 3 + (count + 1) * size - 1;
+    (data + offset(0)..data + offset(1), data + offset(count))
 }
 
 /// A copy of Noto Sans whose glyph `gid` has its outline's end past the glyph table.
@@ -408,6 +446,10 @@ fn a_glyph_standing_for_other_text_than_its_first_reads_through_actual_text() {
             .contains("/Span << /ActualText <FEFF00E1> >> BDC [<0001>] TJ EMC")
     );
     assert_eq!(doc.runs(page), vec!["a\u{e1}"]);
+    assert!(
+        pdf.starts_with(b"%PDF-1.5\n"),
+        "marked content needs PDF 1.5"
+    );
 }
 
 #[test]

@@ -117,7 +117,7 @@ impl Default for Writer {
 impl Writer {
     pub fn new() -> Writer {
         let mut w = Writer {
-            out: b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n".to_vec(),
+            out: b"%PDF-1.5\n%\xe2\xe3\xcf\xd3\n".to_vec(),
             offsets: Vec::new(),
             pages: Vec::new(),
             fonts: Vec::new(),
