@@ -927,9 +927,12 @@ impl NetApp {
                 return Reply::redraw().and(reply);
             }
         }
-        if let Event::Pasted(text) = &ev {
+        if let Event::Pasted(text) | Event::PastedPrimary(text) = &ev {
             let out = self.folder.paste(text, &self.snapshot);
             return self.folder_outcome(out, ctx);
+        }
+        if let Event::KeyUp(k) = &ev {
+            self.folder.key_up(k);
         }
         let clip = match &ev {
             Event::Key(k) => self.folder.clipboard(k, ctx),
