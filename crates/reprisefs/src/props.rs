@@ -1153,21 +1153,21 @@ impl Defaults {
 
     /// [`default_app`] in these lists and tree.
     pub fn default_app(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
-        default_in_lists(&self.lists, self.tree(), mime, apps)
+        default_in_lists(&self.lists, &self.tree(), mime, apps)
     }
 
     /// [`Defaults::default_app`] for `mime` itself, never a parent type's: a type with no program
     /// of its own (say text/calendar) gets none rather than the text editor.
     pub fn own_default_app(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
-        own_default_in_lists(&self.lists, self.tree(), mime, apps)
+        own_default_in_lists(&self.lists, &self.tree(), mime, apps)
     }
 
     /// [`chosen_default`] in these lists and tree.
     pub fn chosen_default(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
-        chosen_in_lists(&self.lists, self.tree(), mime, apps)
+        chosen_in_lists(&self.lists, &self.tree(), mime, apps)
     }
 
-    pub fn tree(&self) -> &'static MimeTree {
+    pub fn tree(&self) -> std::sync::Arc<MimeTree> {
         MimeTree::shared()
     }
 }
@@ -1302,7 +1302,7 @@ pub fn chosen_default(mime: &str, apps: &[AppEntry]) -> Option<usize> {
         .iter()
         .filter_map(|p| std::fs::read_to_string(p).ok())
         .collect();
-    chosen_in_lists(&lists, MimeTree::shared(), mime, apps)
+    chosen_in_lists(&lists, &MimeTree::shared(), mime, apps)
 }
 
 /// [`chosen_default`] over `lists`, as [`default_in_lists`] is to [`default_app`].

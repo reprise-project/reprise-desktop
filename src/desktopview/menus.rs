@@ -600,7 +600,7 @@ impl State {
         let lists = self.mime_lists.get();
         let index = &self.app_index;
         let default = lists.default_app(&mime, index);
-        apps::open_with_in(index, lists.tree(), &mime, default)
+        apps::open_with_in(index, &lists.tree(), &mime, default)
             .into_iter()
             .map(|i| (index[i].id.clone(), index[i].name.clone()))
             .collect()

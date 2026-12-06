@@ -95,7 +95,8 @@ impl Pick {
         let f = self.input.filters.get(self.dlg.filter()).cloned();
         let tree = MimeTree::shared();
         move |i: &reprisefs::listing::Item| {
-            f.as_ref().is_none_or(|f| crate::filters::keeps(f, i, tree))
+            f.as_ref()
+                .is_none_or(|f| crate::filters::keeps(f, i, &tree))
         }
     }
 

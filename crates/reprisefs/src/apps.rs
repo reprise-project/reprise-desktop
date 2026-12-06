@@ -1390,7 +1390,7 @@ pub fn mime_from_globs(text: &str, name: &str) -> Option<String> {
 /// ([`crate::props::default_app`]) standing for its name.
 pub fn open_with(apps: &[AppEntry], mime: &str) -> Vec<usize> {
     let default = crate::props::default_app(mime, apps);
-    open_with_in(apps, MimeTree::shared(), mime, default)
+    open_with_in(apps, &MimeTree::shared(), mime, default)
 }
 
 /// The programs a right-click Open With submenu lists for `mime`, by name: [`declares_in`]'s,
@@ -1410,7 +1410,7 @@ pub fn open_with_in(
 
 /// [`declares_in`] the system's MIME database.
 pub fn declares(apps: &[AppEntry], mime: &str) -> Vec<usize> {
-    declares_in(apps, MimeTree::shared(), mime)
+    declares_in(apps, &MimeTree::shared(), mime)
 }
 
 /// Indices into `apps` of the shown programs declaring `mime` or an alias of it in `tree`; a
@@ -1453,7 +1453,7 @@ pub fn chooser_groups(
     mime: Option<&str>,
     default: Option<usize>,
 ) -> (Vec<usize>, Vec<usize>) {
-    chooser_groups_in(apps, MimeTree::shared(), mime, default)
+    chooser_groups_in(apps, &MimeTree::shared(), mime, default)
 }
 
 /// The Open With chooser's two groups for `mime`: the programs declaring it ([`declares_in`])
