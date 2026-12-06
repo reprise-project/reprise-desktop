@@ -867,7 +867,7 @@ mod tests {
         let mut h = unread();
         let failed = std::io::Error::other("the mount went away");
         took::<Saved>(&mut h.state, Some(Err(failed)), Duration::from_millis(10));
-        h.run_for(60);
+        h.wait_out(60);
         assert!(h.state.state_read().is_none(), "the defaults never land");
         let queued = crate::state::QUEUED.get();
         h.state.save_taskbar_state();

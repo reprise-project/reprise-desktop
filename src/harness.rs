@@ -83,6 +83,7 @@ use crate::{
 };
 
 mod capture;
+pub mod clock;
 mod lockscreen;
 pub mod outputs;
 pub mod screenshot;
@@ -313,9 +314,15 @@ pub fn close_inherited_fds(keep: &[i32]) {
 /// processes can take tens of seconds on a loaded machine.
 pub const CEILING: Duration = Duration::from_secs(30);
 
+/// How much of a [`Harness::run_for`] wait passes on the machine's clock: time for a thread or a
+/// child the test just set going, and all of a polling loop's short step.
+const REAL_MS: u64 = 20;
+
 pub struct Harness {
     pub event_loop: EventLoop<'static, State>,
     pub state: State,
+    /// Dropped last: the loop and the state hold times read off the moved clock.
+    _clock: clock::Held,
 }
 
 impl Harness {
@@ -355,7 +362,11 @@ impl Harness {
         state.wm.file_dialog.path = own.join("filedialog.toml");
         state.saved_layouts.path = own.join("displays.toml");
         state.recent = crate::recentdocs::RecentDocs::reading(own.join("recently-used.xbel"));
-        Harness { event_loop, state }
+        Harness {
+            event_loop,
+            state,
+            _clock: clock::Held::new(),
+        }
     }
 
     /// `[keyboard] layout = "us,de"` with one focused window, switched to de; the window's
@@ -403,8 +414,23 @@ impl Harness {
         started.elapsed()
     }
 
-    /// Turns of the loop for `ms`, so timers that long fire.
+    /// Turns of the loop while `ms` pass, so timers that long fire in their order. The first
+    /// [`REAL_MS`] pass on the machine's clock, the rest on this thread's alone ([`clock`]), a
+    /// millisecond a turn with no sleep. Wait for what another thread or a child brings with
+    /// [`Harness::until`], and show that one brings nothing with [`Harness::wait_out`].
     pub fn run_for(&mut self, ms: u64) {
+        let wait = Duration::from_millis(ms);
+        let start = std::time::Instant::now();
+        self.wait_out(ms.min(REAL_MS));
+        while start.elapsed() < wait {
+            clock::advance(Duration::from_millis(1));
+            self.dispatch();
+        }
+    }
+
+    /// Turns of the loop for `ms` on the machine's clock: the time another thread or a child
+    /// gets to bring what the test then shows never came.
+    pub fn wait_out(&mut self, ms: u64) {
         let end = std::time::Instant::now() + Duration::from_millis(ms);
         while std::time::Instant::now() < end {
             self.event_loop

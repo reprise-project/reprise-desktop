@@ -693,7 +693,7 @@ mod tests {
                 path: None,
                 picture: None,
             });
-            h.run_for(60);
+            h.wait_out(60);
             let (after, current, noted) = out(&h);
             assert!(!noted, "empty {empty}: no line over a photo");
             assert_eq!(
