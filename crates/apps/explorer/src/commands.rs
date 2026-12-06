@@ -678,14 +678,28 @@ impl Explorer {
     }
 }
 
+/// The View menu's modes, largest first.
+const SIZES: [Mode; 5] = [
+    Mode::Thumbnails,
+    Mode::Tiles,
+    Mode::Icons,
+    Mode::List,
+    Mode::Details,
+];
+
+fn size_index(m: Mode) -> usize {
+    SIZES.iter().position(|&s| s == m).unwrap_or(0)
+}
+
+/// The Views button: the next of the View menu's modes, Details back to Thumbnails.
 pub fn next_mode(m: Mode) -> Mode {
-    match m {
-        Mode::Thumbnails => Mode::Tiles,
-        Mode::Tiles => Mode::Icons,
-        Mode::Icons => Mode::List,
-        Mode::List => Mode::Details,
-        Mode::Details => Mode::Thumbnails,
-    }
+    SIZES[(size_index(m) + 1) % SIZES.len()]
+}
+
+/// `m` moved `by` places along the View menu's modes (positive toward Details), stopping at
+/// either end.
+pub fn step_mode(m: Mode, by: i32) -> Mode {
+    SIZES[(size_index(m) as i32 + by).clamp(0, SIZES.len() as i32 - 1) as usize]
 }
 
 pub fn mode_name(m: Mode) -> &'static str {
@@ -731,6 +745,15 @@ mod tests {
             ]
         );
         assert_eq!(next_mode(Mode::Details), Mode::Thumbnails);
+    }
+
+    #[test]
+    fn step_mode_walks_the_view_menu_and_stops_at_its_ends() {
+        assert_eq!(step_mode(Mode::Details, -1), Mode::List);
+        assert_eq!(step_mode(Mode::Thumbnails, 2), Mode::Icons);
+        assert_eq!(step_mode(Mode::Details, 1), Mode::Details);
+        assert_eq!(step_mode(Mode::Tiles, -9), Mode::Thumbnails);
+        assert_eq!(step_mode(Mode::Icons, 0), Mode::Icons);
     }
 
     #[test]

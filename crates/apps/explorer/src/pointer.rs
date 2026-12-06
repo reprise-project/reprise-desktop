@@ -2,7 +2,7 @@
 //! bar, toolbar, address bar, Explorer bar, task pane, view). Every branch ends
 //! in a [`Command`] and [`Explorer::run`]; nothing changes the model directly.
 
-use crate::commands::{Command, Menu, next_mode};
+use crate::commands::{Command, Menu, next_mode, step_mode};
 use crate::menus;
 use crate::window::Popup;
 use crate::{BTN_LEFT, BTN_RIGHT, Explorer, Focus};
@@ -31,6 +31,16 @@ type BarPart = (Axis, ScrollHit);
 const HSCROLL_STEP: i32 = 16;
 
 impl Explorer {
+    /// A button holds a marquee, an item drag, a splitter, or a column's width or place.
+    fn holds_pointer(&self) -> bool {
+        self.marquee_from.is_some()
+            || self.drag.is_some()
+            || self.dragging.is_some()
+            || self.resizing.is_some()
+            || self.sv.moving.is_some()
+            || self.sv.header.holding()
+    }
+
     /// Abandon a drag in progress, putting back what the press found (drag image
     /// and drop highlight, the selection under a marquee, or the column's width).
     /// `true` when there was one.
@@ -176,9 +186,19 @@ impl Explorer {
                 self.drop_menu_back();
                 self.motion(x, y, ctx)
             }
+            PointerInput::Wheel {
+                x,
+                y,
+                v120,
+                lines,
+                mods,
+            } => self.wheel((x, y), v120.1, lines, mods.ctrl, ctx),
+            PointerInput::Scroll { .. } if std::mem::take(&mut self.wheel_eats.1) => Reply::none(),
+            PointerInput::ScrollAcross { .. } if std::mem::take(&mut self.wheel_eats.0) => {
+                Reply::none()
+            }
             PointerInput::Scroll { x, y, rows } => self.scroll(x, y, rows, ctx),
             PointerInput::ScrollAcross { x, y, cols } => self.scroll_across(x, y, cols, ctx),
-            PointerInput::Wheel { .. } => Reply::none(),
             PointerInput::Leave => {
                 // The pointer off the window disarms a drag that never started; a started one
                 // is the compositor's.
@@ -1062,6 +1082,37 @@ impl Explorer {
         self.taskpane.hot_header = header;
         self.taskpane.hot = link;
         changed
+    }
+
+    /// Ctrl+wheel over the view steps it through the View menu's modes, a notch at a time: down
+    /// toward Details, up toward Thumbnails, and the scrolls of its `lines` are dropped. Under a
+    /// held marquee, drag or column, or with a menu open, it scrolls.
+    fn wheel(
+        &mut self,
+        (x, y): (i32, i32),
+        v120: i32,
+        lines: (i32, i32),
+        ctrl: bool,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let sizes = ctrl
+            && v120 != 0
+            && self.address.combo.open.is_none()
+            && self.popup.is_none()
+            && self.bar.open.is_none()
+            && !self.holds_pointer()
+            && self.layout(ctx).view.contains(x, y);
+        self.wheel_eats = (sizes && lines.0 != 0, sizes && lines.1 != 0);
+        if !sizes {
+            self.wheel_size = Default::default();
+            return Reply::none();
+        }
+        let notches = self.wheel_size.notches(v120, 0.0);
+        let mode = step_mode(self.sv.mode, notches);
+        if mode == self.sv.mode {
+            return Reply::none();
+        }
+        self.run(Command::Mode(mode), ctx)
     }
 
     /// The wheel: the address bar's open list takes it wherever the

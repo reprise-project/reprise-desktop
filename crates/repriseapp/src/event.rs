@@ -84,6 +84,8 @@ pub enum PointerInput {
         x: i32,
         y: i32,
         v120: (i32, i32),
+        /// The columns and rows of the `ScrollAcross` and `Scroll` that follow; 0 sends none.
+        lines: (i32, i32),
         mods: Mods,
     },
     /// Vertical scroll in rows (positive is down), `reprisekit::pointer::WHEEL_ROWS`
