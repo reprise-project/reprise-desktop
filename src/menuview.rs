@@ -7,7 +7,7 @@
 //! Menus carry no glass, so the glass below never blurs a menu.
 
 mod activate;
-pub use activate::ShownDesktops;
+pub use activate::{Arranged, ShownDesktops};
 mod context;
 mod input;
 mod jump;

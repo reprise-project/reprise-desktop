@@ -264,6 +264,8 @@ pub struct State {
     pub focus_order: Vec<WindowId>,
     /// What each desktop's last Show Desktop press minimized, for its next press.
     pub shown_desktops: crate::menuview::ShownDesktops,
+    /// The last Cascade or Tile, for the taskbar menu's Undo row.
+    pub arranged: Option<crate::menuview::Arranged>,
     /// The last window that left with the keyboard, for its program's next window.
     pub focus_handover: Option<crate::mapfocus::Handover>,
     /// The programs Task Manager asked to close a window of, for the box each answers with.
@@ -806,6 +808,7 @@ impl State {
             frame_batch: Default::default(),
             focus_order: Vec::new(),
             shown_desktops: Default::default(),
+            arranged: None,
             focus_handover: None,
             close_answers: Vec::new(),
             close_answered: None,

@@ -61,6 +61,14 @@ pub struct Snapping {
     move_undo: Option<MoveUndo>,
 }
 
+/// The snap groups windows left and the active layouts those groups held, for
+/// [`Snapping::put_back`].
+#[derive(Debug, Default)]
+pub struct LeftGroups {
+    groups: Vec<Group>,
+    active: Vec<((String, usize), ActiveLayout)>,
+}
+
 /// Where a suggestion's pick puts its windows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SuggestionPick {

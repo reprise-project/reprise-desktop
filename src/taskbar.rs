@@ -20,6 +20,8 @@ pub enum TaskbarCommand {
     Cascade,
     TileHorizontal,
     TileVertical,
+    /// Put back the windows the last Cascade or Tile placed.
+    UndoArrange,
     ShowDesktop,
     TaskManager,
     LockTaskbar,
@@ -33,11 +35,13 @@ pub enum TaskbarCommand {
 }
 
 /// The taskbar's right-click menu rows and, parallel to them, what each does (None at a separator).
-/// Over the pager's desktop `pager` it starts with Rename Desktop.
+/// Over the pager's desktop `pager` it starts with Rename Desktop; `undo` adds the row that puts
+/// back the last Cascade or Tile.
 pub fn taskbar_menu(
     locked: bool,
     has_windows: bool,
     pager: Option<usize>,
+    undo: Option<crate::arrange::Undo>,
 ) -> (Vec<MenuItem>, Vec<Option<TaskbarCommand>>) {
     use TaskbarCommand::*;
     let rename = pager.map(|n| {
@@ -47,6 +51,19 @@ pub fn taskbar_menu(
             true,
             false,
             RenameDesktop(n),
+        )
+    });
+    let undo = undo.map(|u| {
+        let arrange = match u {
+            crate::arrange::Undo::Cascade => "cascade",
+            crate::arrange::Undo::Tile => "tile",
+        };
+        (
+            tr!("bar-menu-undo", arrange = arrange),
+            None,
+            true,
+            false,
+            UndoArrange,
         )
     });
     let rows = [
@@ -82,6 +99,11 @@ pub fn taskbar_menu(
         )),
         Some((tr!("bar-menu-properties"), None, true, false, Properties)),
     ];
+    let mut rows = rows.to_vec();
+    if let Some(u) = undo {
+        let i = (rows.iter()).position(|r| matches!(r, Some((.., ShowDesktop))));
+        rows.insert(i.unwrap_or(rows.len()), Some(u));
+    }
     let rows = &rows[if pager.is_some() { 0 } else { 2 }..];
     let items = rows
         .iter()
