@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use reprisekit::classic::frame::FrameGeometry;
 use smithay::output::Output;
 
-use super::way::{self, Laid, Screen, Way};
+use super::way::{self, Laid, RESTORES, Screen, Way};
 use super::{Window, WindowId};
 use crate::compositor::State;
 use crate::raster::Rect;
@@ -14,9 +14,6 @@ use crate::raster::Rect;
 const LAYOUT_CUTS: bool = true;
 /// A program growing past the work area on its own is moved back in, never cut.
 const GROWTH_CUTS: bool = false;
-
-/// The restore rects a way keeps: `saved`, `saved_fullscreen`, `snapped`.
-const RESTORES: usize = 3;
 
 /// What a pass decided for one frame.
 struct Plan {
@@ -48,6 +45,11 @@ impl Window {
             1 => &mut self.saved_fullscreen,
             _ => &mut self.snapped,
         }
+    }
+
+    /// Restore rect `i`, as [`Window::restore_rect`] names it.
+    pub(crate) fn restore(&self, i: usize) -> Option<Rect> {
+        [self.saved, self.saved_fullscreen, self.snapped][i]
     }
 
     /// The frame its normal state has at the user's place: [`Window::normal_frame`] with each
@@ -231,7 +233,7 @@ impl State {
     /// else one from the rect against `laid`. None when it has no such rect.
     fn kept_restore_way(&self, w: WindowId, i: usize, laid: &[Laid], text: u32) -> Option<Way> {
         let win = self.win(w)?;
-        let r = [win.saved, win.saved_fullscreen, win.snapped][i]?;
+        let r = win.restore(i)?;
         let kept = (win.restore_ways[i].as_ref()).filter(|k| k.put.is_some_and(|(p, _)| p == r));
         if let Some(k) = kept {
             return Some(k.clone());
@@ -533,7 +535,7 @@ impl State {
         });
         let back = !plan.lodged && !way.cut && origin == plan.base;
         if let Some(win) = self.win_mut(w) {
-            win.way = (!back || way.spanned).then_some(way);
+            win.way = (!back || way.spanned || way.taken.is_some()).then_some(way);
         }
         if origin != (cur.x, cur.y) {
             self.move_to(w, origin.0, origin.1);
@@ -706,7 +708,7 @@ impl State {
             let back = home.is_some() && to == way.user_frame();
             if let Some(win) = self.win_mut(w) {
                 *win.restore_rect(i) = Some(to);
-                win.restore_ways[i] = (!back).then_some(way);
+                win.restore_ways[i] = (!back || way.taken.is_some()).then_some(way);
             }
         }
     }

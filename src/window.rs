@@ -252,7 +252,7 @@ pub struct Window {
     /// The place the user gave its frame while a layout change keeps it from there ([`way`]).
     pub way: Option<way::Way>,
     /// The same for `saved`, `saved_fullscreen` and `snapped`, in that order.
-    pub restore_ways: [Option<way::Way>; 3],
+    pub restore_ways: [Option<way::Way>; way::RESTORES],
     /// The client size a layout pass last asked for and the work area it asked for it in.
     pub last_ask: Option<((i32, i32), Rect)>,
     /// That ask waits for the client's answer.
