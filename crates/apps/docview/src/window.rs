@@ -56,8 +56,13 @@ impl Viewer {
         let mut wants = Vec::new();
         self.draw_pages(c, ctx, &mut wants);
         self.draw_side(c, ctx, &mut wants);
-        let shown = self.frame(ctx).map_or(0..0, |f| f.shown());
+        let (shown, in_view) = self.frame(ctx).map_or((0..0, Vec::new()), |f| {
+            let shown = f.shown();
+            let in_view = shown.clone().map(|i| f.in_view(i)).collect();
+            (shown, in_view)
+        });
         self.shown = shown.start as u32..shown.end as u32;
+        self.in_view = in_view;
         self.reader = ctx.reader;
         let jobs: Vec<Job> = (wants.into_iter().map(Job::Draw))
             .chain(self.text_jobs())

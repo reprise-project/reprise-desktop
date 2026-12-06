@@ -991,13 +991,17 @@ pub fn placed_runs(tree: &mut Tree, root: NodeId, lines: &[Placed], anchor: usiz
 /// Most characters a run holds: word starts are `u8` character indices.
 const RUN_CHARS: usize = u8::MAX as usize;
 
-/// Push `line` onto `out` as runs that each step one way ([`turns`]), of at most [`RUN_CHARS`]
-/// characters, a longer one cut after its last space when it has one. The pieces join by soft
-/// wraps; only the last keeps the line's break. Each piece spans its characters' places along
-/// the line; the piece holding the line's first (last) place reaches to the line's start (end).
-fn split_run<'a>(line: &Placed<'a>, out: &mut Vec<Placed<'a>>) {
+/// How many runs [`placed_runs`] makes of `line`.
+pub fn run_count(line: &Placed) -> usize {
+    let starts: Vec<usize> = character_starts(line.line.text).collect();
+    run_bounds(line, &starts).len() - 1
+}
+
+/// The characters of `line` (whose characters start at bytes `starts`) where its runs start,
+/// then its end: a run per way its places step ([`turns`]), of at most [`RUN_CHARS`]
+/// characters, a longer one cut after its last space when it has one.
+fn run_bounds(line: &Placed, starts: &[usize]) -> Vec<usize> {
     let text = line.line.text;
-    let starts: Vec<usize> = character_starts(text).collect();
     let n = starts.len().min(line.places.len());
     let space = |i: usize| {
         characters(&text[starts[i]..])
@@ -1020,6 +1024,17 @@ fn split_run<'a>(line: &Placed<'a>, out: &mut Vec<Placed<'a>>) {
         }
         bounds.push(end);
     }
+    bounds
+}
+
+/// Push `line` onto `out` as its runs ([`run_bounds`]). The pieces join by soft wraps; only the
+/// last keeps the line's break. Each piece spans its characters' places along the line; the
+/// piece holding the line's first (last) place reaches to the line's start (end).
+fn split_run<'a>(line: &Placed<'a>, out: &mut Vec<Placed<'a>>) {
+    let text = line.line.text;
+    let starts: Vec<usize> = character_starts(text).collect();
+    let n = starts.len().min(line.places.len());
+    let bounds = run_bounds(line, &starts);
     if bounds.len() <= 2 {
         out.push(line.clone());
         return;
