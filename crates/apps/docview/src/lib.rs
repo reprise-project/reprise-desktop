@@ -141,6 +141,8 @@ struct Viewer {
     wants: Vec<Want<Job>>,
     /// Pages' text as read, within [`text::TEXT_BYTES`].
     texts: Texts,
+    /// The pages whose text could not be read that a Find Next has read again.
+    retried: HashSet<u32>,
     /// The pages in view at the last draw.
     shown: Range<u32>,
     selection: Option<Selection>,
@@ -229,6 +231,7 @@ impl Viewer {
             msgs: None,
             wants: Vec::new(),
             texts: Texts::new(text::TEXT_BYTES),
+            retried: HashSet::new(),
             shown: 0..0,
             selection: None,
             selecting: None,
@@ -306,6 +309,7 @@ impl Viewer {
         self.failed.clear();
         self.wants.clear();
         self.texts.clear();
+        self.retried.clear();
         self.to_reveal = None;
         self.select(None);
         self.selecting = None;

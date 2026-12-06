@@ -75,6 +75,8 @@ pub(crate) struct Seek {
     from: Option<usize>,
     /// Pages still to search, the first one again last.
     left: usize,
+    /// The pages passed over because their text could not be read.
+    lost: usize,
 }
 
 /// The Find hits lit on the pages in view: every match of the query whose Find Next picked
@@ -582,7 +584,8 @@ impl Viewer {
     }
 
     /// Find Next with the last query, from the selection or the current page; Find opens
-    /// when there is none yet.
+    /// when there is none yet. A page whose text could not be read is read once more per open
+    /// document, on the first Find Next after it failed.
     pub(crate) fn find_next(&mut self) {
         if self.last_find.text.is_empty() {
             self.open_find();
@@ -592,6 +595,11 @@ impl Viewer {
         let n = self.page_count();
         if n == 0 {
             return;
+        }
+        for p in self.texts.lost() {
+            if self.retried.insert(p) {
+                self.texts.remove(p);
+            }
         }
         let up = self.last_find.up;
         let (page, from) = match self.picked() {
@@ -606,6 +614,7 @@ impl Viewer {
             page,
             from,
             left: n + 1,
+            lost: 0,
         });
         self.go_on_seeking();
     }
@@ -640,6 +649,7 @@ impl Viewer {
                 self.to_reveal = Some(page);
                 return true;
             }
+            s.lost += usize::from(t.lost && s.left > 1);
             s.left -= 1;
             s.from = None;
             s.page = match down {
@@ -647,24 +657,24 @@ impl Viewer {
                 false => (s.page + n - 1) % n,
             };
             if s.left == 0 {
-                let text = std::mem::take(&mut s.query.text);
+                let (text, lost) = (std::mem::take(&mut s.query.text), s.lost);
                 self.seek = None;
-                self.not_found(text);
+                self.not_found(text, lost);
                 return true;
             }
         }
         false
     }
 
-    fn not_found(&mut self, text: String) {
+    /// Says a Find Next found no match, and how many pages it could not search.
+    fn not_found(&mut self, text: String, lost: usize) {
         let icon = self.info_icon.clone();
         let over = if self.find.is_some() { FIND } else { MAIN };
-        self.error.inform_over(
-            over,
-            &tr!("name"),
-            reprisekit::kit_tr!("find-not-found", text = text),
-            icon,
-        );
+        let said = match lost {
+            0 => reprisekit::kit_tr!("find-not-found", text = text),
+            n => tr!("find-not-found-lost", text = text, count = n),
+        };
+        self.error.inform_over(over, &tr!("name"), said, icon);
     }
 
     /// Where the open Find dialog covers the viewer, logical px: the compositor's report
