@@ -17,6 +17,16 @@ const SIDES_OPTIONS: [&str; 5] = [
     "KD03Duplex",
 ];
 
+/// The options cupsd reads print-quality-supported from, in its order.
+const QUALITY_OPTIONS: [&str; 2] = ["OutputMode", "cupsPrintQuality"];
+
+/// Each IPP print-quality and the choices of the quality option that set it.
+const QUALITY_NAMES: [(i32, &[&str]); 3] = [
+    (3, &["draft", "fast"]),
+    (4, &["normal"]),
+    (5, &["best", "high"]),
+];
+
 /// The options that switch a driver to grey and the choice that does, in
 /// cupsd's order.
 const GRAY: [(&str, &str); 5] = [
@@ -106,6 +116,22 @@ pub fn with_defaults(ppd: &[u8], defaults: &[(String, String)]) -> (Vec<u8>, Vec
         out.extend_from_slice(rewritten.as_deref().unwrap_or(line));
     }
     (out, applied)
+}
+
+/// The print-quality (3 draft, 4 normal, 5 high) [`with_defaults`] marks for a colour mode and
+/// quality: the choice of the quality option that the preset it picks sets, the quality's own
+/// or the one it falls back to. `None` when that preset sets none (the quality's own choice
+/// stays marked) or one no print-quality names.
+pub fn preset_quality(ppd: &[u8], color: Option<&str>, quality: &str) -> Option<i32> {
+    let p = Parsed::new(ppd);
+    let option = p.quality_option()?;
+    let preset = p.preset(color, Some(quality));
+    let (_, choice) = preset.iter().find(|(o, _)| o == option)?;
+    let choice = p.find(option, choice)?;
+    QUALITY_NAMES
+        .into_iter()
+        .find(|(_, names)| names.iter().any(|n| choice.eq_ignore_ascii_case(n)))
+        .map(|(q, _)| q)
 }
 
 fn mark<'a>(marks: &mut Vec<(&'a str, &'a str)>, m: (&'a str, &'a str)) {
@@ -211,8 +237,15 @@ impl Parsed {
     }
 
     /// The preset cupsMarkOptions applies for a print-color-mode and
-    /// print-quality, falling back to normal quality, then to colour.
+    /// print-quality.
     fn preset(&self, color: Option<&str>, quality: Option<&str>) -> &[(String, String)] {
+        let (c, q) = self.slot(color, quality);
+        &self.presets[c][q]
+    }
+
+    /// The [`Presets`] slot of a print-color-mode and print-quality, falling back to normal
+    /// quality, then to colour.
+    fn slot(&self, color: Option<&str>, quality: Option<&str>) -> (usize, usize) {
         let t = &self.presets;
         let mut c = usize::from(color != Some("monochrome"));
         let mut q = quality.map_or(1, |q| {
@@ -227,7 +260,7 @@ impl Parsed {
                 (c, q) = (1, 1);
             }
         }
-        &t[c][q]
+        (c, q)
     }
 
     /// The PageSize a PWG media keyword names: the size cupsd listed under
@@ -293,18 +326,20 @@ impl Parsed {
         Some((option, choice))
     }
 
+    /// The first of [`QUALITY_OPTIONS`] the PPD has.
+    fn quality_option(&self) -> Option<&'static str> {
+        QUALITY_OPTIONS
+            .into_iter()
+            .find(|o| self.choices_of(o).next().is_some())
+    }
+
     /// An IPP print-quality (3 draft, 4 normal, 5 high) on the option cupsd
     /// reads print-quality-supported from.
     fn quality(&self, quality: &str) -> Option<(&'static str, &str)> {
-        let option = ["OutputMode", "cupsPrintQuality"]
+        let option = self.quality_option()?;
+        let (_, names) = QUALITY_NAMES
             .into_iter()
-            .find(|o| self.choices_of(o).next().is_some())?;
-        let names: &[&str] = match quality {
-            "3" => &["draft", "fast"],
-            "4" => &["normal"],
-            "5" => &["best", "high"],
-            _ => return None,
-        };
+            .find(|(q, _)| quality == q.to_string())?;
         let choice = self
             .choices_of(option)
             .find(|c| names.iter().any(|n| c.eq_ignore_ascii_case(n)))?;
@@ -668,6 +703,45 @@ two\"\r
                 "*DefaultColorModel: RGB"
             ]
         );
+    }
+
+    #[test]
+    fn a_pair_without_a_preset_prints_at_the_quality_it_falls_back_to() {
+        let q = |color, quality| preset_quality(EVERYWHERE.as_bytes(), Some(color), quality);
+        assert_eq!(q("monochrome", "5"), Some(4));
+        assert_eq!(q("color", "3"), Some(4));
+        assert_eq!(q("color", "5"), Some(5));
+        assert_eq!(q("monochrome", "3"), Some(3));
+        assert_eq!(
+            preset_quality(LASER.as_bytes(), Some("monochrome"), "5"),
+            None,
+            "the grey preset made for normal quality sets no quality option"
+        );
+    }
+
+    #[test]
+    fn a_preset_s_quality_is_the_choice_it_sets_not_its_slot() {
+        let ppd = "*PPD-Adobe: \"4.3\"
+*DefaultOutputMode: Normal
+*OutputMode Draft/Draft: \"\"
+*OutputMode Normal/Normal: \"\"
+*OutputMode Best/Best: \"\"
+*DefaultColorModel: RGB
+*ColorModel Gray/Grayscale: \"\"
+*ColorModel RGB/Color: \"\"
+*APPrinterPreset Color_Fine/Fine Color: \"*OutputMode Best *ColorModel RGB com.apple.print.preset.quality mid com.apple.print.preset.output-mode color\"
+*End
+";
+        assert_eq!(
+            preset_quality(ppd.as_bytes(), Some("color"), "4"),
+            Some(5),
+            "a normal-quality preset that sets Best prints at high quality"
+        );
+        let (out, _) = set(
+            ppd,
+            &[("print-color-mode", "color"), ("print-quality", "4")],
+        );
+        assert!(out.contains("*DefaultOutputMode: Best"), "{out}");
     }
 
     #[test]

@@ -491,6 +491,34 @@ fn device_settings_on_a_ppd_queue_upload_the_ppd_with_its_defaults() {
 }
 
 #[test]
+fn a_colour_and_quality_without_a_preset_save_the_quality_their_fallback_prints() {
+    let ppd = "*PPD-Adobe: \"4.3\"
+*DefaultcupsPrintQuality: Normal
+*cupsPrintQuality Normal/Normal: \"\"
+*cupsPrintQuality High/High: \"\"
+*DefaultColorModel: RGB
+*ColorModel Gray/Grayscale: \"\"
+*ColorModel RGB/Color: \"\"
+*APPrinterPreset Gray/Black and White: \"*cupsPrintQuality Normal *ColorModel Gray
+  com.apple.print.preset.quality mid com.apple.print.preset.output-mode monochrome\"
+*End
+*APPrinterPreset Color_High/Best Color: \"*cupsPrintQuality High *ColorModel RGB
+  com.apple.print.preset.quality high com.apple.print.preset.output-mode color\"
+*End
+";
+    let change = |color: &str| Change {
+        defaults: vec![
+            ("print-color-mode-default".into(), Value::keyword(color)),
+            ("print-quality-default".into(), Value::Enum(5)),
+        ],
+        ..Change::default()
+    };
+    let quality = |c: Change| c.settled(ppd.as_bytes()).defaults[1].1.clone();
+    assert_eq!(quality(change("monochrome")), Value::Enum(4));
+    assert_eq!(quality(change("color")), Value::Enum(5));
+}
+
+#[test]
 fn a_default_reported_twice_reads_as_the_ppds_and_the_next_change_deletes_the_queue_option() {
     let g = group(vec![
         ("media-default", vec![Value::keyword("iso_a5_148x210mm")]),

@@ -53,6 +53,27 @@ impl Change {
             && self.defaults.is_empty()
     }
 
+    /// It with its print-quality default the one the queue's `ppd` prints its colour and
+    /// quality at: a pair with no preset of its own marks the preset it falls back to, so the
+    /// queue's default names that preset's quality.
+    pub(super) fn settled(mut self, ppd: &[u8]) -> Change {
+        let text = |key: &str| {
+            let (_, v) = self.defaults.iter().find(|(k, _)| k == key)?;
+            value_text(v)
+        };
+        let color = text("print-color-mode-default");
+        let picked = text("print-quality-default")
+            .and_then(|q| ppd::preset_quality(ppd, color.as_deref(), &q));
+        if let Some(q) = picked {
+            for (k, v) in &mut self.defaults {
+                if k == "print-quality-default" {
+                    *v = Value::Enum(q);
+                }
+            }
+        }
+        self
+    }
+
     /// The CUPS-Add-Modify-Printer request. With the queue's `ppd`, the
     /// defaults go into its Default lines and the PPD goes up with the
     /// request, as `lpadmin -o` sends it. The `stale` defaults are deleted.
@@ -190,6 +211,10 @@ pub fn modify(c: &Client, name: &str, change: Change) -> Result<()> {
         None
     } else {
         ppd_of(c, name)?
+    };
+    let change = match &ppd {
+        Some(p) => change.settled(p),
+        None => change,
     };
     let stale = stale_defaults(c, name).unwrap_or_else(|e| {
         log::warn!("reading {name}'s defaults: {e:?}");
