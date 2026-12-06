@@ -73,8 +73,8 @@ pub fn draw(
         if let Some(base) = text.baseline(row, true, size) {
             let clip = Rect::new(row.x, row.y, row.width + s, row.height + s);
             let shadow = text.inked();
-            shadow.draw_run_over(canvas, tx + s, base + s, clip, &title, true, SHADOW, size);
-            text.draw_run_over(canvas, tx, base, clip, &title, true, WHITE, size);
+            shadow.draw_run(canvas, tx + s, base + s, clip, &title, true, SHADOW, size);
+            text.draw_run(canvas, tx, base, clip, &title, true, WHITE, size);
         }
     }
 }

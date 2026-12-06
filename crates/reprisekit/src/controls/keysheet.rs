@@ -217,7 +217,7 @@ fn body(
         match ink {
             Some(ink) => {
                 let base = text.baseline(r, bold, px).unwrap_or(r.bottom());
-                text.draw_run_over(c, r.x, base, r, &t, bold, ink, px);
+                text.draw_run(c, r.x, base, r, &t, bold, ink, px);
             }
             None => text.draw(c, r, &t, bold, cs.button_text, Align::Left, px),
         }

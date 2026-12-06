@@ -93,7 +93,7 @@ pub(crate) fn draw_drop_shadow(c: &mut Canvas, shadow: &DropShadow, r: Rect, s: 
             }
         }
         let clip = c.bounds();
-        c.blit_mask_over(x, y, mw, mh, &mask, Color::rgb(0, 0, 0), clip);
+        c.blit_mask(x, y, mw, mh, &mask, Color::rgb(0, 0, 0), true, clip);
     }
 }
 

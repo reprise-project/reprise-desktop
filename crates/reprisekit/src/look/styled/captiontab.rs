@@ -68,7 +68,7 @@ pub fn draw_caption_tab(
                 room.width,
                 room.height,
             );
-            text.draw_run_over(
+            text.draw_run(
                 c,
                 clip.x,
                 baseline + sh.dy * s,
@@ -79,7 +79,7 @@ pub fn draw_caption_tab(
                 size,
             );
         }
-        text.draw_run_over(c, room.x, baseline, room, &title, bold, ink, size);
+        text.draw_run(c, room.x, baseline, room, &title, bold, ink, size);
     }
     if let Some((b, ptr)) = tab.close {
         let back = match ptr {
@@ -122,7 +122,7 @@ fn lay(c: &mut Canvas, r: Rect, radius: i32, ring: i32, (color, alpha): (Color, 
         }
     }
     let all = c.bounds();
-    c.blit_mask_over(r.x, r.y, w, h, &mask, color, all);
+    c.blit_mask(r.x, r.y, w, h, &mask, color, true, all);
 }
 
 fn rounded_has(r: Rect, radius: i32, x: i32, y: i32) -> bool {

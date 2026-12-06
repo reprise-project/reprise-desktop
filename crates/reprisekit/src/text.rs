@@ -394,9 +394,8 @@ impl<'t> Iterator for Pieces<'t, '_> {
     }
 }
 
-/// Which glyphs a renderer draws: text drawn as one coverage mask
-/// ([`TextRenderer::draw_run_over`]) takes its uncoloured glyphs in one pass and its colour glyphs
-/// in another.
+/// Which glyphs a renderer draws: text drawn as one coverage mask (under a glow) takes its
+/// uncoloured glyphs in one pass and its colour glyphs in another.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pass {
     All,
@@ -1626,27 +1625,6 @@ impl TextRenderer {
         self.draw_clipped(canvas, rect, rect, text, bold, color, align, size_px);
     }
 
-    /// [`TextRenderer::draw`] through one coverage mask with colour glyphs laid after it, as
-    /// [`TextRenderer::draw_run_over`].
-    /// Left-aligned, a first glyph that inks left of its pen starts as in [`TextRenderer::draw`].
-    #[expect(clippy::too_many_arguments)]
-    pub fn draw_over(
-        &self,
-        canvas: &mut Canvas,
-        rect: Rect,
-        text: &str,
-        bold: bool,
-        color: Color,
-        align: Align,
-        size_px: u32,
-    ) {
-        let Some(baseline) = self.baseline(rect, bold, size_px) else {
-            return;
-        };
-        let pen = self.pen(rect, text, bold, align, size_px);
-        self.draw_run_over(canvas, pen, baseline, rect, text, bold, color, size_px);
-    }
-
     #[expect(clippy::too_many_arguments)]
     pub fn draw_clipped(
         &self,
@@ -2158,47 +2136,5 @@ impl TextRenderer {
             });
         }
         left_out
-    }
-
-    #[expect(clippy::too_many_arguments)]
-    pub fn draw_run_over(
-        &self,
-        canvas: &mut Canvas,
-        pen: i32,
-        baseline: i32,
-        clip: Rect,
-        text: &str,
-        bold: bool,
-        color: Color,
-        size_px: u32,
-    ) {
-        if clip.width <= 0 || clip.height <= 0 {
-            return;
-        }
-        let s = canvas.scale();
-        let local = Rect::new(0, 0, clip.width, clip.height);
-        let ink = Canvas::with_scale(clip.width as u32, clip.height as u32, s);
-        let mut colour = false;
-        let coverage = ink.ink_coverage(|c, white| {
-            let (x, y) = (pen - clip.x, baseline - clip.y);
-            let mask = self.without_colour();
-            colour = mask.draw_line(c, x, y, local, local, text, bold, white, size_px);
-        });
-        let all = canvas.bounds();
-        canvas.blit_mask_over(
-            clip.x * s,
-            clip.y * s,
-            (clip.width * s) as usize,
-            (clip.height * s) as usize,
-            &coverage,
-            color,
-            all,
-        );
-        if colour {
-            let colour = self.colour_only();
-            colour.draw_line(
-                canvas, pen, baseline, clip, clip, text, bold, color, size_px,
-            );
-        }
     }
 }

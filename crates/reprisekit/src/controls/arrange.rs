@@ -775,7 +775,7 @@ pub fn draw_badge(theme: &Theme, text: &TextRenderer, numbers: &[u32]) -> Canvas
             let b = c.bounds();
             let x = (b.width - text.measure(&digits, true, size)) / 2;
             let baseline = text.baseline(b, true, size).unwrap_or(b.bottom());
-            text.draw_run_over(c, x, baseline, b, &digits, true, panel::INK, size);
+            text.draw_run(c, x, baseline, b, &digits, true, panel::INK, size);
         });
     }
     let mut c = Canvas::new((BADGE * s) as u32, (BADGE * s) as u32);

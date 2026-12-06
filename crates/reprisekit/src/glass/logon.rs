@@ -1335,8 +1335,8 @@ fn ink_mask(c: &mut Canvas, area: Rect, cov: &[u8], color: Color, s: i32) {
         .map(|&v| (2.0 * f64::from(v) * HALO_ALPHA / 255.0).min(HALO_ALPHA) as u8)
         .collect();
     let all = c.bounds();
-    c.blit_mask_over(area.x, area.y, w, h, &halo, HALO_INK, all);
-    c.blit_mask_over(area.x, area.y, w, h, cov, color, all);
+    c.blit_mask(area.x, area.y, w, h, &halo, HALO_INK, true, all);
+    c.blit_mask(area.x, area.y, w, h, cov, color, true, all);
 }
 
 fn blur(src: &[u8], w: usize, h: usize, reach: usize) -> Vec<u8> {

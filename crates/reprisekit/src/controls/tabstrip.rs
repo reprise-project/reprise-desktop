@@ -1437,7 +1437,7 @@ mod tests {
                 let mut bare = Canvas::new(tab.width as u32, tab.height as u32);
                 let room = Rect::new(0, 0, tab.width, tab.height);
                 let px = scaled.fonts.size_px;
-                text.draw_over(&mut bare, room, label, false, ink, Align::Left, px);
+                text.draw(&mut bare, room, label, false, ink, Align::Left, px);
                 let whole = bare.pixels.iter().filter(|&&p| p >> 24 == 0xFF).count();
                 assert!(whole > 0, "{name} at {s}: the label inks");
                 assert_eq!(solid, whole, "{name} at {s}: solid ink pixels in the label");

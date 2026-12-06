@@ -63,7 +63,7 @@ pub fn draw(
             canvas.blit_over(ix, row.y + (row.height - icon.height as i32) / 2, icon);
         }
         if let Some(base) = text.baseline(row, false, size) {
-            text.draw_run_over(canvas, tx, base, row, &title, false, cs.hilight_text, size);
+            text.draw_run(canvas, tx, base, row, &title, false, cs.hilight_text, size);
         }
     }
 }

@@ -53,7 +53,7 @@ pub fn draw(c: &mut Canvas, x: i32, y: i32, px: i32, color: Color) {
     let dev = (px * s).max(0) as usize;
     let mask = coverage(dev);
     let clip = c.bounds();
-    c.blit_mask_over(x * s, y * s, dev, dev, &mask, color, clip);
+    c.blit_mask(x * s, y * s, dev, dev, &mask, color, true, clip);
 }
 
 /// The mask laid out for exactly `px` when there is one, else the ribbon at `px`: a size between
@@ -75,7 +75,7 @@ pub fn draw_any(c: &mut Canvas, x: i32, y: i32, px: i32, color: Color) {
     let dev = (px * s).max(0) as usize;
     let mask = coverage_any(dev);
     let clip = c.bounds();
-    c.blit_mask_over(x * s, y * s, dev, dev, &mask, color, clip);
+    c.blit_mask(x * s, y * s, dev, dev, &mask, color, true, clip);
 }
 
 struct Ribbon {
@@ -225,7 +225,7 @@ pub fn draw_path(c: &mut Canvas, x: i32, y: i32, px: i32, color: Color) {
     let dev = (px * s).max(0) as usize;
     let mask = path_coverage(dev);
     let clip = c.bounds();
-    c.blit_mask_over(x * s, y * s, dev, dev, &mask, color, clip);
+    c.blit_mask(x * s, y * s, dev, dev, &mask, color, true, clip);
 }
 
 #[cfg(test)]

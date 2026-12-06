@@ -433,7 +433,7 @@ fn put_text(
         Align::Left => r.x,
     };
     let baseline = text.baseline(r, bold, px).unwrap_or(r.bottom());
-    text.draw_run_over(c, x, baseline, r, words, bold, ink, px);
+    text.draw_run(c, x, baseline, r, words, bold, ink, px);
 }
 
 fn body(

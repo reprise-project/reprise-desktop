@@ -683,7 +683,7 @@ impl Draw<'_> {
         size: u32,
     ) {
         let shown = face.ellipsize(line, clip.right() - x, true, size);
-        face.draw_run_over(self.canvas, x, y, clip, &shown, true, color, size);
+        face.draw_run(self.canvas, x, y, clip, &shown, true, color, size);
     }
 }
 
@@ -1183,13 +1183,13 @@ mod tests {
         (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| d.at(x, y) == 0xFF00_0000 | rgb))
     }
 
-    /// Whether a pixel in `r` is within 2 of `rgb` on every channel: a thin stem's coverage can
-    /// stop one short of full.
+    /// Whether a pixel in `r` is within 3 of `rgb` on every channel: a thin stem's coverage can
+    /// stop short of full, and the blend rounds down.
     fn inks_near(d: &Drawn, r: Rect, rgb: u32) -> bool {
         let near = |px: u32| {
             [16, 8, 0]
                 .iter()
-                .all(|&sh| ((px >> sh) as u8).abs_diff((rgb >> sh) as u8) <= 2)
+                .all(|&sh| ((px >> sh) as u8).abs_diff((rgb >> sh) as u8) <= 3)
         };
         (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| near(d.at(x, y))))
     }

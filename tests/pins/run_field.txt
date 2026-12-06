@@ -6,7 +6,7 @@ blue field @1 ab5368393cd49bcf
 blue field @2 097e3c0f03086241
 blue ok @1 0610d75650c9760f
 blue ok @2 e25d4bb38bf594f7
-glass field @1 4c32bb11f484d196
-glass field @2 6827d22f3e005b2c
-glass ok @1 a2a942ccbf4ec3cd
-glass ok @2 b94b4a0354bc9b69
+glass field @1 b338a6755c90e05b
+glass field @2 f6ba02f1e5b445fa
+glass ok @1 ba308e87f5f61e80
+glass ok @2 3035fc113bfa4467
