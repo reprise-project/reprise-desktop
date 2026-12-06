@@ -352,10 +352,10 @@ fn a_page_whose_glyph_cannot_subset_is_refused_and_adds_nothing() {
 }
 
 /// Copies of variable fonts holding only the outlines of "Café ő": Cantarell's (CFF2) and
-/// Adwaita Sans (glyf with gvar).
+/// Adwaita Sans (glyf with gvar), kept with reprisekit's test fixtures.
 fn variable_font(name: &str) -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src/print/testdata")
+        .join("../reprisekit/tests/fixtures/fonts")
         .join(name)
 }
 
