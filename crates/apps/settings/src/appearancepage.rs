@@ -35,6 +35,11 @@ fn glass_color(name: &str) -> String {
     tr!("appearancepage-glass-color", name = name)
 }
 
+/// The colour list's name for Blue variant `v`; the config keeps `v.name()`.
+fn blue_scheme(v: blue::Variant) -> String {
+    tr!("appearancepage-blue-scheme", variant = v.as_str())
+}
+
 const COMBO_W: i32 = 196;
 const RIGHT_X: i32 = 232;
 const RIGHT_W: i32 = 146;
@@ -204,7 +209,7 @@ fn scheme_rows(i: Interface) -> Vec<ListItem> {
     match i {
         Interface::Classic => classic_rows().map(ListItem::new).collect(),
         Interface::Blue => (blue::Variant::ALL.iter())
-            .map(|v| ListItem::new(v.name()))
+            .map(|v| ListItem::new(blue_scheme(*v)))
             .collect(),
         Interface::Glass => (glass::SWATCHES.iter())
             .map(|w| ListItem::new(glass_color(w.name)).with_swatch(Some(w.color)))
