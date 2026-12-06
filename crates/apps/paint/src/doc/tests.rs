@@ -1,5 +1,5 @@
 use super::*;
-use crate::bitmap::{BLACK, WHITE};
+use crate::bitmap::{BLACK, TRANSPARENT, WHITE};
 
 const RED: u32 = 0xFFFF_0000;
 
@@ -422,4 +422,149 @@ fn an_effect_on_a_free_form_selection_half_off_the_picture_keeps_its_masked_pixe
     assert_eq!(rows(&d), ["....", "#...", ".#.."]);
     d.commit();
     assert!(d.hist.can_undo());
+}
+
+/// A 3x1 float: black at half alpha, clear, then the secondary colour.
+fn mixed_float() -> Bitmap {
+    let mut f = Bitmap::new(3, 1, WHITE);
+    f.px[..2].copy_from_slice(&[0x8000_0000, TRANSPARENT]);
+    f
+}
+
+#[test]
+fn an_opaque_selection_lays_over_the_picture_without_cutting_holes() {
+    let mut d = Doc::new(Bitmap::new(3, 1, RED));
+    d.paste(mixed_float(), (0, 0));
+    d.drop_selection();
+    assert_eq!(d.img.px, [0xFF7F_0000, RED, WHITE]);
+
+    let mut d = Doc::new(Bitmap::new(3, 1, TRANSPARENT));
+    d.paste(mixed_float(), (0, 0));
+    d.drop_selection();
+    assert_eq!(d.img.px, [0x8000_0000, TRANSPARENT, WHITE]);
+}
+
+#[test]
+fn a_transparent_selection_also_leaves_out_the_secondary_colour() {
+    let mut d = Doc::new(Bitmap::new(3, 1, RED));
+    d.opts.opaque = false;
+    d.paste(mixed_float(), (0, 0));
+    assert_eq!(d.composite(d.img.bounds()).px, [0xFF7F_0000, RED, RED]);
+    d.drop_selection();
+    assert_eq!(d.img.px, [0xFF7F_0000, RED, RED]);
+}
+
+#[test]
+fn a_logo_with_soft_edges_keeps_an_opaque_picture_opaque_in_both_modes() {
+    let mut logo = Bitmap::new(4, 4, TRANSPARENT);
+    logo.fill_rect(Rect::new(1, 1, 2, 2), 0x8000_00FF);
+    logo.set(1, 1, 0xFF00_00FF);
+    for opaque in [true, false] {
+        let mut d = Doc::new(Bitmap::new(6, 6, RED));
+        d.opts.opaque = opaque;
+        d.paste(logo.clone(), (1, 1));
+        d.drop_selection();
+        assert!(
+            d.img.opaque(),
+            "opaque {opaque}: a JPEG save has nothing to draw on white"
+        );
+        assert_eq!(d.img.get(0, 0), Some(RED));
+        assert_eq!(d.img.get(2, 2), Some(0xFF00_00FF));
+        assert_eq!(d.img.get(3, 3), Some(0xFF7F_0080));
+    }
+}
+
+#[test]
+fn text_over_clear_pixels_keeps_its_coverage_as_alpha() {
+    let mut d = Doc::new(Bitmap::new(3, 1, TRANSPARENT));
+    d.opts.opaque = false;
+    d.ink_text(Rect::new(0, 0, 3, 1), &[0x80, 0xFF, 0]);
+    assert_eq!(d.img.px, [0x8000_0000, BLACK, TRANSPARENT]);
+
+    let mut d = Doc::new(Bitmap::new(1, 1, RED));
+    d.opts.opaque = false;
+    d.ink_text(Rect::new(0, 0, 1, 1), &[0x80]);
+    assert_eq!(
+        d.img.px,
+        [0xFF7F_0000],
+        "over an opaque pixel it mixes as before"
+    );
+}
+
+#[test]
+fn a_free_form_selection_copies_with_clear_corners_and_crops_on_the_secondary_colour() {
+    let mut d = Doc::new(Bitmap::new(5, 5, BLACK));
+    drag(
+        &mut d,
+        Tool::FreeSelect,
+        &[(0, 0), (4, 0), (0, 4)],
+        Ink::Primary,
+        NO,
+    );
+    let copied = d.selected().unwrap();
+    assert_eq!(
+        (copied.px[0], copied.px[copied.px.len() - 1]),
+        (BLACK, TRANSPARENT)
+    );
+    d.crop();
+    assert_eq!(d.img.px.last(), Some(&WHITE));
+}
+
+/// A 6x4 clear picture holding a sprite with an opaque, a half-clear and a white pixel, selected
+/// from (1, 1) to (4, 2).
+fn sprite() -> Doc {
+    let mut d = Doc::new(Bitmap::new(6, 4, TRANSPARENT));
+    d.img.px[6 + 2..6 + 5].copy_from_slice(&[BLACK, 0x8000_0000, WHITE]);
+    drag(&mut d, Tool::Select, &[(1, 1), (4, 2)], Ink::Primary, NO);
+    d
+}
+
+#[test]
+fn a_click_inside_a_selection_on_a_clear_picture_leaves_it_bit_for_bit() {
+    for opaque in [true, false] {
+        let mut d = sprite();
+        d.opts.opaque = opaque;
+        let before = d.img.clone();
+        drag(&mut d, Tool::Select, &[(2, 1)], Ink::Primary, NO);
+        assert!(d.sel.as_ref().is_some_and(|s| s.float.is_some()));
+        assert!(
+            !d.in_step(),
+            "opaque {opaque}: an unmoved pick-up is no change"
+        );
+        d.finish();
+        assert_eq!(d.img, before, "opaque {opaque}");
+        assert!(!d.dirty && !d.hist.can_undo(), "opaque {opaque}");
+    }
+}
+
+#[test]
+fn a_sprite_moved_one_pixel_keeps_its_clear_pixels() {
+    let mut d = sprite();
+    let before = d.img.clone();
+    drag(&mut d, Tool::Select, &[(2, 1), (3, 1)], Ink::Primary, NO);
+    assert!(d.in_step());
+    d.finish();
+    assert_eq!(
+        d.img.px[6..12],
+        [
+            TRANSPARENT,
+            TRANSPARENT,
+            TRANSPARENT,
+            BLACK,
+            0x8000_0000,
+            WHITE
+        ]
+    );
+    assert!(
+        d.img.px[..6]
+            .iter()
+            .chain(&d.img.px[12..])
+            .all(|&p| p == TRANSPARENT)
+    );
+    assert!(d.dirty);
+    let moved = d.img.clone();
+    assert!(d.undo());
+    assert_eq!(d.img, before);
+    assert!(d.redo());
+    assert_eq!(d.img, moved);
 }

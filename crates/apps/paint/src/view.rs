@@ -39,6 +39,10 @@ pub const MAGNIFY: [i32; 5] = [1, 2, 4, 6, 8];
 pub const GRID_FROM: i32 = 4;
 
 const GRID_INK: u32 = 0xFF80_8080;
+/// The checkerboard behind a picture's transparent pixels: its two colours and its cell's side in
+/// logical px.
+pub(crate) const CHECK: [u32; 2] = [0xFFFF_FFFF, 0xFFCC_CCCC];
+const CHECK_CELL: i32 = 8;
 
 pub const WIDTHS: [i32; 5] = [1, 2, 3, 4, 5];
 pub const ERASERS: [i32; 4] = [4, 6, 8, 10];
@@ -605,6 +609,11 @@ impl Paint {
         let grid = self.grid && z >= GRID_FROM;
         let (p, (ox, oy)) = (m.p, m.origin);
         let dw = c.width as i32;
+        let k = mapping::base(m.d);
+        let cell = CHECK_CELL * k;
+        let check = |dx: i32, dy: i32| {
+            CHECK[((dx - ox).div_euclid(cell) + (dy - oy).div_euclid(cell)).rem_euclid(2) as usize]
+        };
         for dy in vis.y..vis.bottom() {
             let iy = (dy - oy).div_euclid(p) - r.y;
             let on_row = grid && (dy - oy).rem_euclid(p) == 0;
@@ -613,14 +622,17 @@ impl Paint {
                 let px = if on_row || (grid && (dx - ox).rem_euclid(p) == 0) {
                     GRID_INK
                 } else {
-                    shown.px[(iy * shown.w + ix) as usize]
+                    let px = shown.px[(iy * shown.w + ix) as usize];
+                    match px >> 24 {
+                        0xFF => px,
+                        _ => crate::bitmap::over(px, check(dx, dy)),
+                    }
                 };
                 if let Some(at) = c.pixels.get_mut((dy * dw + dx) as usize) {
                     *at = px;
                 }
             }
         }
-        let k = mapping::base(m.d);
         let paint = Look {
             s: k,
             ..ctx.theme.paint()

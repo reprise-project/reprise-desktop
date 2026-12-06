@@ -1,7 +1,7 @@
 //! The picture and what each tool does to it under the pointer, in picture pixels. A stroke,
 //! shape or selection move is one undo step, from [`Doc::begin`] to [`Doc::commit`].
 
-use crate::bitmap::Bitmap;
+use crate::bitmap::{Bitmap, TRANSPARENT};
 use crate::history::History;
 use crate::shapes::{self, BoxShape, Brush, Pts, Spray, Tip};
 use reprisekit::raster::Rect;
@@ -168,8 +168,8 @@ pub struct Doc {
     /// Some edit was made since the picture was opened or saved.
     pub dirty: bool,
     base: Option<Bitmap>,
-    /// Where the open step's floating selection was picked up and the secondary colour its hole
-    /// took; while both still hold, laying it down changes nothing.
+    /// Where the open step's floating selection was picked up and the secondary colour then;
+    /// while both still hold, laying it down changes nothing.
     lifted_from: Option<(Rect, u32)>,
     drag: Option<Drag>,
     poly: Vec<P>,
@@ -282,7 +282,7 @@ impl Doc {
                 Effect::Redraw
             }
             Tool::Picker => match self.img.get(at.0, at.1) {
-                Some(c) => Effect::Picked(ink, c),
+                Some(c) => Effect::Picked(ink, 0xFF00_0000 | c),
                 None => Effect::None,
             },
             Tool::Magnifier => Effect::Magnify(at),
@@ -482,9 +482,14 @@ impl Doc {
     /// A step is open whose change is not recorded yet: a floating selection away from where it
     /// was picked up, or a shape, curve or polygon being drawn.
     pub fn in_step(&self) -> bool {
-        let unmoved = self.lifted_from.is_some()
-            && self.lifted_from == self.sel.as_ref().map(|s| (s.rect, self.secondary));
-        self.base.is_some() && !unmoved
+        self.base.is_some() && !self.unmoved()
+    }
+
+    /// The open step's floating selection lies where it was picked up, under the same
+    /// secondary colour.
+    fn unmoved(&self) -> bool {
+        self.lifted_from.is_some()
+            && self.lifted_from == self.sel.as_ref().map(|s| (s.rect, self.secondary))
     }
 
     /// A curve or polygon is waiting for more points.
@@ -663,7 +668,8 @@ impl Doc {
     }
 
     /// Picks the selection's pixels up to move them; `keep` leaves a copy where they were (a
-    /// Ctrl drag), else the place they leave takes the secondary colour.
+    /// Ctrl drag), else the place they leave takes the secondary colour, or turns clear when any
+    /// of them is not opaque.
     fn lift(&mut self, keep: bool) {
         let secondary = self.secondary;
         let opaque = self.opts.opaque;
@@ -682,11 +688,13 @@ impl Doc {
             self.lifted_from = Some((s.rect, secondary));
         }
         let float = self.img.copy(s.rect, secondary);
+        let clear = (float.px.iter().enumerate()).any(|(i, p)| !s.masked(i) && p >> 24 != 0xFF);
+        let hole = if clear { TRANSPARENT } else { secondary };
         if !keep {
             for y in 0..s.rect.height {
                 for x in 0..s.rect.width {
                     if !s.masked((y * s.rect.width + x) as usize) {
-                        self.img.set(s.rect.x + x, s.rect.y + y, secondary);
+                        self.img.set(s.rect.x + x, s.rect.y + y, hole);
                     }
                 }
             }
@@ -694,18 +702,29 @@ impl Doc {
         s.float = Some(float);
     }
 
-    /// Lays a moved selection down where it is and ends its step.
+    /// Lays a moved selection down where it is and ends its step; one not moved since its
+    /// pick-up puts the picture back as it was.
     pub fn drop_selection(&mut self) {
+        let unmoved = self.unmoved();
         if let Some(s) = self.sel.take()
             && let Some(f) = &s.float
         {
-            stamp_float(&mut self.img, &s, f, self.secondary, self.opts.opaque);
+            if unmoved {
+                self.restore();
+            } else {
+                stamp_float(&mut self.img, &s, f, self.secondary, self.opts.opaque);
+            }
             self.commit();
         }
     }
 
-    /// The selection's pixels; masked-out ones are the secondary colour.
+    /// The selection's pixels, for Copy To and the clipboard; masked-out ones are clear.
     pub fn selected(&self) -> Option<Bitmap> {
+        self.selected_on(TRANSPARENT)
+    }
+
+    /// The selection's pixels with `outside` for the masked-out ones.
+    fn selected_on(&self, outside: u32) -> Option<Bitmap> {
         let s = self.sel.as_ref()?;
         let mut out = match &s.float {
             Some(f) => f.clone(),
@@ -713,7 +732,7 @@ impl Doc {
         };
         for (i, p) in out.px.iter_mut().enumerate() {
             if s.masked(i) {
-                *p = self.secondary;
+                *p = outside;
             }
         }
         Some(out)
@@ -815,7 +834,7 @@ impl Doc {
 
     /// The picture cut down to the selection, as one step.
     pub fn crop(&mut self) {
-        let Some(pic) = self.selected() else {
+        let Some(pic) = self.selected_on(self.secondary) else {
             return;
         };
         self.replace(pic);
@@ -875,30 +894,20 @@ impl Doc {
     }
 }
 
-/// `cover` (one byte per pixel of `r`) mixed onto `img` in `ink`.
+/// `cover` (one byte per pixel of `r`) laid onto `img` in `ink`, as `ink`'s alpha.
 pub fn blend_cover(img: &mut Bitmap, r: Rect, cover: &[u8], ink: u32) {
     for y in 0..r.height {
         for x in 0..r.width {
-            let a = cover[(y * r.width + x) as usize] as u32;
-            if a == 0 {
-                continue;
-            }
-            let Some(d) = img.get(r.x + x, r.y + y) else {
-                continue;
-            };
-            let ch = |k: u32| (((ink >> k) & 0xFF) * a + ((d >> k) & 0xFF) * (255 - a) + 127) / 255;
-            img.set(
-                r.x + x,
-                r.y + y,
-                0xFF00_0000 | ch(16) << 16 | ch(8) << 8 | ch(0),
-            );
+            let a = u32::from(cover[(y * r.width + x) as usize]);
+            img.blend(r.x + x, r.y + y, a << 24 | ink & 0xFF_FFFF);
         }
     }
 }
 
-/// Lays `f` at `s.rect`; a transparent one leaves out its secondary-coloured pixels.
+/// Lays `f` over the picture at `s.rect`; a transparent one also leaves out its
+/// secondary-coloured pixels.
 fn stamp_float(img: &mut Bitmap, s: &Selection, f: &Bitmap, secondary: u32, opaque: bool) {
-    img.draw(s.rect.x, s.rect.y, f, |i, c| {
+    img.lay_over(s.rect.x, s.rect.y, f, |i, c| {
         s.masked(i) || (!opaque && c == secondary)
     });
 }
