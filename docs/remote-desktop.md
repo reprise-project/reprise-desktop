@@ -59,13 +59,13 @@ See [Remote Desktop password](#remote-desktop-password) to set one and [security
 
 With several monitors (`xfreerdp3 /multimon`), each screen appears on its own monitor, fitted to its shape. Extra monitors stay black. A single window, or fewer client monitors than screens, shows all screens side by side.
 
-Unplugging a local monitor reconnects the client to the remaining screens. A newly plugged monitor shows up on the next connection. The lock screen appears on the client, and the client's keyboard unlocks it.
+Plugging in or unplugging a local monitor updates connected clients without reconnecting. A single client window resizes to the new set of screens, and with several client monitors each screen moves to its monitor again. If the screens can't be shared again, an unplug disconnects the client, which reconnects to the remaining screens. The lock screen appears on the client, and the client's keyboard unlocks it.
 
 ### When no monitor is connected
 
 With Remote Desktop on and no monitor connected (such as on a KVM or headless boot), a standby screen keeps your desktop running. It uses the last monitor's size, scale, and position, else the first `[[outputs]]` entry (primary if set), else 1920x1080 at scale 1.
 
-Settings > Displays hides the standby screen. When a monitor connects again, viewers reconnect once. In lock mode, client screens hold the desktop instead.
+Settings > Displays hides the standby screen. Unplugging the last monitor moves viewers to the standby screen, and a monitor connecting again replaces it, both without reconnecting. In lock mode, client screens hold the desktop instead.
 
 ### Keyboard and mouse
 
@@ -123,7 +123,7 @@ With Stays on (`laptop_screen = "show"`), this computer's screen, keyboard, and 
 
 When the last client leaves, the session locks. Clear Lock this computer when the last one disconnects (`lock_on_leave`) under Connected computers to leave it unlocked.
 
-If a monitor change drops the last client (unplugged, KVM switch, or standby replacement), locking waits for `lock_grace_s`. That setting (Wait before locking on a screen change) defaults to 5 seconds. Pick Don't wait to lock right away. Both settings apply only in show mode.
+If a monitor change drops the last client (its screens could not be shared again), locking waits for `lock_grace_s`. That setting (Wait before locking on a screen change) defaults to 5 seconds. Pick Don't wait to lock right away. Both settings apply only in show mode.
 
 In both modes, a red dot marks screen sharing. The red capture border stays off unless you enable Show a red border while a remote computer is connected (`capture_border`). Closing a laptop lid turns off the panel instead of running `[power] lid_close`. If the last client leaves with the lid still shut, the lid action runs 30 s later.
 

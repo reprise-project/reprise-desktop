@@ -141,6 +141,13 @@ impl Ending {
         }
     }
 
+    /// The screens went and were shared again under the live connection, so it no longer ends
+    /// as [`End::ScreenGone`]. Lock mode stays marked.
+    pub fn screen_back(&self) {
+        let state = &self.0.state;
+        let _ = state.compare_exchange(SCREEN_GONE, 0, Ordering::AcqRel, Ordering::Acquire);
+    }
+
     /// The clipboard bridge of this connection, stopped as lock mode's screens go.
     pub fn clipboard(&self) -> Cut {
         self.0.clipboard.clone()

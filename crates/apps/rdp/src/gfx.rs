@@ -234,6 +234,20 @@ impl Gfx {
         s.delete_surface(id);
         flush(&link, &mut s);
     }
+
+    /// Delete every surface, the screens shared having changed; the next frame resets the
+    /// client's graphics and makes each screen's surface again.
+    pub fn drop_surfaces(&self) {
+        let mut link = self.link.lock().unwrap();
+        let (Some(server), Some(surfaces)) = (link.server.clone(), link.surfaces.take()) else {
+            return;
+        };
+        let mut s = server.lock().unwrap();
+        for (id, _) in surfaces.made.into_iter().filter_map(|m| m.made) {
+            s.delete_surface(id);
+        }
+        flush(&link, &mut s);
+    }
 }
 
 /// The client's graphics as last reset, and the surfaces made since.
@@ -757,6 +771,39 @@ pub(crate) mod tests {
             ),
             "{pdus:?}"
         );
+    }
+
+    #[test]
+    fn dropped_surfaces_go_and_the_next_frame_resets_the_graphics() {
+        let (gfx, _server, mut events) = opened();
+        let client = [
+            monitor(0, 1919, 1079, true),
+            monitor(1920, 3839, 1079, false),
+        ];
+        let two = [screen(0, 0, 1920, 1080), screen(1920, 0, 1920, 1080)];
+        let before = Layout::new(&two, &client);
+        gfx.prepare(&before, 0);
+        gfx.prepare(&before, 1);
+        sent(&mut events);
+        gfx.drop_surfaces();
+        let deleted: Vec<u16> = (sent(&mut events).iter())
+            .filter_map(|pdu| match pdu {
+                GfxPdu::DeleteSurface(d) => Some(d.surface_id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(deleted, [0, 1]);
+        let after = Layout::new(&two[..1], &client);
+        assert!(matches!(
+            gfx.prepare(&after, 0),
+            Prepared::Ready { new: true, .. }
+        ));
+        assert_eq!(
+            made(&sent(&mut events)),
+            (3840, 1080, client.to_vec(), vec![((2, 1920, 1080), (0, 0))]),
+            "the client's monitors reset, one surface for the screen left"
+        );
+        assert!(!gfx.send(1, Video::Avc420(AU), &[Rect::full((8, 8))], 22));
     }
 
     /// The WireToSurface1 of the frame `pdus` end with.
