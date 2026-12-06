@@ -4,9 +4,10 @@
 //! line so far when its middle falls inside the line's height and it does not step back left
 //! past the line's last glyph, or steps left right next to the line's left edge or its last
 //! glyph where either is right-to-left (text drawn in reading order); a glyph starting a
-//! left-to-right run there steps by the run's right end. A glyph that writes down the page joins
-//! the column so far when its middle falls inside the column's width and it does not step back
-//! up. A gap wider than [`WORD_GAP`] ems between two glyphs of a line is a space.
+//! left-to-right run there also joins by the run's right end, a shorter step ([`RUN_GAP`]).
+//! A glyph that writes down the page joins the column so far when its middle falls inside the
+//! column's width and it does not step back up. A gap wider than [`WORD_GAP`] ems between two
+//! glyphs of a line is a space.
 //!
 //! The text is kept in reading order. A line holding right-to-left letters drawn left to right
 //! (visual order) is turned around. A right-to-left line, one whose letters at both ends read
@@ -38,7 +39,8 @@ const WORD_GAP: f32 = 0.15;
 /// start, ems.
 const RTL_STEP: f32 = 3.0;
 /// How far left of a right-to-left line a left-to-right run in it (a number, a Latin word)
-/// may end, ems: about a word space, where a column beside the line sits a gutter away.
+/// may end, ems: under a column gutter, so a column beside the line stays apart. A run whose
+/// first glyph ends within [`RTL_STEP`] ems joins as a glyph does.
 const RUN_GAP: f32 = 1.5;
 
 /// The bytes of text layers a viewer holds, past the pages it still wants.
@@ -127,13 +129,14 @@ fn group(glyphs: &[Glyph]) -> Vec<Drawn> {
                     true => (run_end(&glyphs[i..], l, em), RUN_GAP),
                     false => (r[2], RTL_STEP),
                 };
-                let window = -em / 2.0..=step * em;
+                let window = |step: f32| -em / 2.0..=step * em;
                 let (from_line, from_last) = (l[0] - end, last[0] - end);
-                let back = match rtl && window.contains(&from_line) {
+                let back = match rtl && window(step).contains(&from_line) {
                     true => from_line,
                     false => from_last,
                 };
-                let reading = rtl && window.contains(&back);
+                let short = run && window(RTL_STEP).contains(&(last[0] - r[2]));
+                let reading = rtl && (window(step).contains(&back) || short);
                 let on = (l[1]..=l[3]).contains(&mid) && (forward || reading);
                 (on, (r[0] - last[2]).max(back), em)
             };
@@ -258,8 +261,13 @@ fn reading_order(glyphs: &[Glyph], line: &Drawn) -> Vec<(usize, bool)> {
     // Signs next to a European number join it, as the number reads left to right; after an
     // Arabic letter, or with Arabic-Indic digits, the number is Arabic and its signs stay apart.
     let mut k = 0;
+    // The last letter before `k`: signs and numbers are none.
+    let mut letter = None;
     while k < items.len() {
         if !sign(&items[k].0) {
+            if items[k].1 != Dir::Neutral && !items[k].2 {
+                letter = Some(text_of(&items[k].0));
+            }
             k += 1;
             continue;
         }
@@ -269,9 +277,6 @@ fn reading_order(glyphs: &[Glyph], line: &Drawn) -> Vec<(usize, bool)> {
         }
         let numbers =
             [k.checked_sub(1), Some(e + 1)].map(|j| j.and_then(|j| items.get(j)).filter(|n| n.2));
-        let letter = (items[..k].iter().rev())
-            .find(|n| n.1 != Dir::Neutral && !n.2)
-            .map(|n| text_of(&n.0));
         let european = numbers
             .iter()
             .flatten()
@@ -440,6 +445,16 @@ impl PageText {
 
     pub fn len(&self) -> usize {
         self.boxes.len()
+    }
+
+    /// How many glyphs the lines meeting box `r` (points) hold.
+    pub fn glyphs_in(&self, r: [f32; 4]) -> usize {
+        (self.lines.iter())
+            .filter(|l| {
+                l.rect[0] < r[2] && r[0] < l.rect[2] && l.rect[1] < r[3] && r[1] < l.rect[3]
+            })
+            .map(|l| l.glyphs.len())
+            .sum()
     }
 
     /// Whether glyph `i` reads right to left.
@@ -670,9 +685,31 @@ impl PageText {
             true => (1, 3),
             false => (0, 2),
         };
+        let line = self
+            .line_of(g)
+            .map_or(0..0, |k| self.lines[k].glyphs.clone());
+        // A space beside glyphs reading against its way (a number in a right-to-left line) sits
+        // beside them all: edge `end` of the glyphs from `k`, on or back, each `left` of the last.
+        let edge = |k: usize, forward: bool, left: bool, end: usize| {
+            let (mut k, mut e) = (k, self.boxes[k][end]);
+            loop {
+                let next = match forward {
+                    true => k + 1,
+                    false => k.wrapping_sub(1),
+                };
+                if !line.contains(&next) || (self.boxes[next][lo] < self.boxes[k][lo]) != left {
+                    return e;
+                }
+                k = next;
+                e = match end == lo {
+                    true => e.min(self.boxes[k][lo]),
+                    false => e.max(self.boxes[k][hi]),
+                };
+            }
+        };
         let (from, to) = match (n[lo] >= p[hi], p[lo] >= n[hi]) {
-            (true, _) => (p[hi], n[lo]),
-            (_, true) => (n[hi], p[lo]),
+            (true, _) => (edge(g, false, false, hi), edge(g + 1, true, true, lo)),
+            (_, true) => (edge(g + 1, true, false, hi), edge(g, false, true, lo)),
             _ => (n[lo], n[lo]),
         };
         let mut gap = union(p, n);
@@ -1148,6 +1185,74 @@ mod tests {
         let t = PageText::new(glyphs);
         assert_eq!(t.line_texts().count(), 1, "one line");
         assert_eq!(t.text(0..t.len()), format!("{peace} {phone} {world}"));
+        assert_eq!(
+            t.byte_box(9, false),
+            [110.0, 0.0, 116.0, 10.0],
+            "the first digit"
+        );
+        assert_eq!(
+            t.byte_box(8, false),
+            [170.0, 0.0, 176.0, 10.0],
+            "the space before the number, right of its last digit"
+        );
+        assert_eq!(
+            t.byte_box(19, false),
+            [104.0, 0.0, 110.0, 10.0],
+            "the space after it, left of its first digit"
+        );
+    }
+
+    #[test]
+    fn a_short_number_two_ems_left_of_a_right_to_left_line_joins_it() {
+        let g = |c: char, x: f32| Glyph {
+            text: c.to_string(),
+            rect: [x, 0.0, x + 6.0, 10.0],
+            vertical: false,
+        };
+        let leftwards = |s: &str, from: f32| {
+            (s.chars().enumerate())
+                .map(|(k, c)| g(c, from - 6.0 * k as f32))
+                .collect::<Vec<_>>()
+        };
+        let (peace, world) = (
+            "\u{5e9}\u{5dc}\u{5d5}\u{5dd}",
+            "\u{5e2}\u{5d5}\u{5dc}\u{5dd}",
+        );
+        // A word, "12" ending 20 pt left of it, a word left of that.
+        let mut glyphs = leftwards(peace, 194.0);
+        glyphs.extend([g('1', 144.0), g('2', 150.0)]);
+        glyphs.extend(leftwards(world, 126.0));
+        let t = PageText::new(glyphs);
+        assert_eq!(t.line_texts().count(), 1, "one line");
+        assert_eq!(t.text(0..t.len()), format!("{peace} 12 {world}"));
+    }
+
+    #[test]
+    fn a_space_beside_a_right_to_left_word_in_a_left_to_right_line_sits_outside_the_word() {
+        let g = |c: char, x: f32| Glyph {
+            text: c.to_string(),
+            rect: [x, 0.0, x + 6.0, 10.0],
+            vertical: false,
+        };
+        let peace = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
+        // "hello" at 10..40, the word drawn leftwards from x 70 to 52, "world" from x 82.
+        let mut glyphs: Vec<Glyph> = ("hello".chars().enumerate())
+            .map(|(k, c)| g(c, 10.0 + 6.0 * k as f32))
+            .collect();
+        glyphs.extend((peace.chars().enumerate()).map(|(k, c)| g(c, 70.0 - 6.0 * k as f32)));
+        glyphs.extend(("world".chars().enumerate()).map(|(k, c)| g(c, 82.0 + 6.0 * k as f32)));
+        let t = PageText::new(glyphs);
+        assert_eq!(t.text(0..t.len()), format!("hello {peace} world"));
+        assert_eq!(
+            t.byte_box(5, false),
+            [40.0, 0.0, 52.0, 10.0],
+            "the space before the word, left of its last letter"
+        );
+        assert_eq!(
+            t.byte_box(14, false),
+            [76.0, 0.0, 82.0, 10.0],
+            "the space after it, right of its first letter"
+        );
     }
 
     #[test]

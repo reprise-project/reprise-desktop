@@ -145,6 +145,8 @@ struct Viewer {
     retried: HashSet<u32>,
     /// The pages in view at the last draw.
     shown: Range<u32>,
+    /// The part of each page of `shown` in view at the last draw ([`pages::Frame::in_view`]).
+    in_view: Vec<[f32; 4]>,
     /// An assistive technology read the main window's tree at the last draw ([`Ctx::reader`]).
     reader: bool,
     selection: Option<Selection>,
@@ -235,6 +237,7 @@ impl Viewer {
             texts: Texts::new(text::TEXT_BYTES),
             retried: HashSet::new(),
             shown: 0..0,
+            in_view: Vec::new(),
             reader: false,
             selection: None,
             selecting: None,

@@ -708,6 +708,73 @@ fn a_reader_reads_no_more_pages_in_view_than_the_access_tree_holds() {
 }
 
 #[test]
+fn a_reader_reads_the_page_below_a_full_page_scrolled_mostly_away() {
+    let mut v = opened(fixture::pages(&[(200, 400); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let f = v.frame(&ctx).unwrap();
+    v.pages.top = f.col.rects[1].y - 20;
+    v.pages.pan(0, 0, &f.lay);
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(v.shown.start, 0, "{:?}", v.shown);
+    // 160 lines of 103 glyphs fill the first page, past the access tree's characters.
+    let glyphs = (0..160 * 103)
+        .map(|k| {
+            let (x, y) = ((k % 103) as f32 * 1.6, (k / 103) as f32 * 2.5);
+            proto::Glyph {
+                text: "x".into(),
+                rect: [x, y, x + 1.5, y + 2.0],
+                vertical: false,
+            }
+        })
+        .collect();
+    v.texts.insert(0, text::PageText::new(glyphs), &[]);
+    v.reader = true;
+    assert_eq!(
+        v.text_pages()[..2],
+        [0, 1],
+        "the lines in view leave room for page 2"
+    );
+}
+
+#[test]
+fn the_access_trees_run_cap_counts_a_run_per_way_a_line_reads() {
+    let mut v = opened(fixture::pages(&[(200, 100)]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    // Each line two Hebrew letters drawn leftwards, then "12" left of them: two runs.
+    let g = |c: char, x: f32, y: f32| proto::Glyph {
+        text: c.to_string(),
+        rect: [x, y, x + 0.02, y + 0.02],
+        vertical: false,
+    };
+    let glyphs = (0..2000)
+        .flat_map(|k| {
+            let y = k as f32 * 0.03;
+            [
+                g('\u{5e9}', 0.10, y),
+                g('\u{5dc}', 0.08, y),
+                g('1', 0.02, y),
+                g('2', 0.04, y),
+            ]
+        })
+        .collect();
+    v.texts.insert(0, text::PageText::new(glyphs), &[]);
+    let mut tree = Tree::window("T", ctx.size);
+    v.access(MAIN, &mut tree, &ctx);
+    let doc = tree.find(Role::Document, "manual.pdf").unwrap();
+    let page = tree.get(Tree::id_of(doc, 0usize)).unwrap();
+    let runs = page.children();
+    let value = |k: usize| tree.get(runs[k]).unwrap().value().unwrap().to_string();
+    assert_eq!(
+        value(0) + &value(1),
+        "\u{5e9}\u{5dc} 12\n",
+        "the first line in two runs"
+    );
+    assert_eq!(runs.len(), select::ACCESS_RUNS);
+}
+
+#[test]
 fn an_empty_pick_leaves_the_clipboard_alone() {
     let mut v = opened(fixture::pages(&[(200, 100); 3]));
     let mut ctx = test_ctx();

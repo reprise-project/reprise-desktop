@@ -58,6 +58,18 @@ impl Frame {
         pagecolumn::visible(&self.col, b.y - self.origin.1, b.height)
     }
 
+    /// The part of page `i`'s plane in view, points: left, top, right, bottom.
+    pub(crate) fn in_view(&self, i: usize) -> [f32; 4] {
+        let (v, p) = (self.lay.device_view(), self.page(i));
+        let at = |a: i32, o: i32| (f64::from(a - o) / self.scale) as f32;
+        [
+            at(v.x, p.x),
+            at(v.y, p.y),
+            at(v.right(), p.x),
+            at(v.bottom(), p.y),
+        ]
+    }
+
     /// The page in view taking the most rows, the upper one of a tie.
     fn most_shown(&self) -> Option<usize> {
         let b = self.lay.device_view();

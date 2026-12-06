@@ -529,9 +529,9 @@ impl Viewer {
     /// The pages whose text is wanted, read or not, most wanted first: the selection's ends; the
     /// pages in view it covers, or every page in view while Find's hits are lit, while the text
     /// read of them fits the text budget, and no more than [`SEEK_AHEAD`] unread ones; while an
-    /// assistive technology reads the window, the other pages in view too until their text
-    /// fills [`ACCESS_CHARS`]; the next pages a waiting copy takes, then those a waiting Find
-    /// Next searches next.
+    /// assistive technology reads the window, the other pages in view too until the text of
+    /// their lines in view fills [`ACCESS_CHARS`]; the next pages a waiting copy takes, then
+    /// those a waiting Find Next searches next.
     pub(crate) fn text_pages(&self) -> Vec<u32> {
         let mut pages: Vec<u32> = Vec::new();
         let shown = self.shown.clone();
@@ -562,7 +562,10 @@ impl Viewer {
             pages.push(p);
             held += self.texts.bytes_of(p);
             unread += usize::from(!self.texts.contains(p));
-            chars += self.texts.get(p).map_or(0, |t| t.len());
+            if self.reader {
+                let seen = self.in_view.get((p - self.shown.start) as usize);
+                chars += (self.texts.get(p).zip(seen)).map_or(0, |(t, &r)| t.glyphs_in(r));
+            }
         }
         pages.extend(copy.into_iter().flatten().take(SEEK_AHEAD));
         if let Some(seek) = &self.seek {
@@ -823,7 +826,8 @@ impl Viewer {
     }
 }
 
-/// Most text runs the pages' text adds to one access tree.
+/// Most text runs the pages' text adds to one access tree, a line taking a run per way it reads
+/// ([`access::run_count`]).
 pub(crate) const ACCESS_RUNS: usize = 1024;
 /// Most characters those runs hold.
 pub(crate) const ACCESS_CHARS: usize = 16_384;
@@ -843,7 +847,7 @@ impl Viewer {
         let d = self.d();
         let mut read = Vec::new();
         let mut placed = Vec::new();
-        let (mut base, mut chars) = (0, 0);
+        let (mut base, mut chars, mut runs) = (0, 0, 0);
         for &(i, view) in shown {
             let Some(t) = self.texts.get(i as u32).filter(|t| !t.lost && t.len() > 0) else {
                 continue;
@@ -863,7 +867,7 @@ impl Viewer {
                 if !rect.intersects(view) {
                     continue;
                 }
-                if placed.len() == ACCESS_RUNS || chars == ACCESS_CHARS {
+                if runs == ACCESS_RUNS || chars == ACCESS_CHARS {
                     break;
                 }
                 let line = &t.all()[bytes.clone()];
@@ -888,8 +892,8 @@ impl Viewer {
                 let end = (access::characters(line).nth(places.len())).map_or(line.len(), |ch| {
                     ch.as_ptr() as usize - line.as_ptr() as usize
                 });
-                chars += places.len();
-                placed.push(access::Placed {
+                let n = places.len();
+                let line = access::Placed {
                     parent,
                     line: access::Line {
                         text: &line[..end],
@@ -899,7 +903,15 @@ impl Viewer {
                     },
                     places,
                     down,
-                });
+                };
+                let more = access::run_count(&line);
+                if runs + more > ACCESS_RUNS {
+                    // No later line gets a run either.
+                    runs = ACCESS_RUNS;
+                    break;
+                }
+                (runs, chars) = (runs + more, chars + n);
+                placed.push(line);
             }
             if placed.len() > before
                 && let Some(n) = tree.get_mut(parent)
