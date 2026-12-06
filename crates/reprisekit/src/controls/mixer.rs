@@ -1729,10 +1729,7 @@ impl Mixer {
                 ),
             );
             if let (Some(c), Some(ol)) = (&col.output, &cl.output) {
-                let f = combo::access(c, ol, text, px, tree, g, "output");
-                if let Some(n) = tree.get_mut(Tree::id_of(g, "output")) {
-                    n.set_label(tr!("mixer-output"));
-                }
+                let f = combo::access(c, ol, text, px, tree, g, "output", &tr!("mixer-output"));
                 if self.focus == Focus::Output(i) {
                     focus = f;
                 }

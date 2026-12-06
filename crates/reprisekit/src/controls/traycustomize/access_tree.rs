@@ -75,7 +75,7 @@ impl TrayCustomize {
         }
         let mut combo_focus = None;
         if let (Some((i, cl)), true) = (&lay.combo, live) {
-            combo_focus = Some(combo::access(
+            combo_focus = Some(combo::access_unlabelled(
                 &self.combo,
                 cl,
                 text,
@@ -102,7 +102,7 @@ impl TrayCustomize {
                     labels.len(),
                 );
                 let cl = combo::layout(&row, field, &self.metrics);
-                combo::access(&row, &cl, text, px, tree, list, ("combo", i));
+                combo::access_unlabelled(&row, &cl, text, px, tree, list, ("combo", i));
                 Self::name_combo(tree, list, row_ids[i], &e.name, i, self.entries.len());
             }
         }

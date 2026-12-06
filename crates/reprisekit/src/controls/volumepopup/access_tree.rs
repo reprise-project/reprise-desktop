@@ -29,10 +29,16 @@ impl VolumePopup {
             (Dir::Output, &tr!("volumepopup-access_tree-output")),
             (Dir::Input, &tr!("volumepopup-access_tree-input")),
         ] {
-            let f = combo::access(self.combo(dir), lay.combo(dir), text, px, tree, win, name);
-            if let Some(n) = tree.get_mut(Tree::id_of(win, name)) {
-                n.set_label(name);
-            }
+            let f = combo::access(
+                self.combo(dir),
+                lay.combo(dir),
+                text,
+                px,
+                tree,
+                win,
+                name,
+                name,
+            );
             if self.focus == combo_focus(Pick::Device(dir)) {
                 focus = f;
             }
@@ -67,10 +73,16 @@ impl VolumePopup {
                 access::toggle(Role::Button, cl.mute, &mute(), col.mute.into(), live),
             );
             if let (Some(c), Some(ol)) = (&col.output, &cl.output) {
-                let f = combo::access(c, ol, text, px, tree, g, "output");
-                if let Some(n) = tree.get_mut(Tree::id_of(g, "output")) {
-                    n.set_label(tr!("volumepopup-access_tree-output"));
-                }
+                let f = combo::access(
+                    c,
+                    ol,
+                    text,
+                    px,
+                    tree,
+                    g,
+                    "output",
+                    &tr!("volumepopup-access_tree-output"),
+                );
                 if self.focus == Focus::Device(i) {
                     focus = f;
                 }

@@ -1214,8 +1214,8 @@ pub fn draw_list_rows(
     }
 }
 
-/// The combo's `access` part: a combo box valued by its picked row's text (an editable one by its text input) over its rows (the picked one selected, the highlighted one while open), plus a text input for an editable combo. A row with a swatch, and the combo while it is picked, are described by the colour's hex. While open, the list's bounds are its rows in view and a row scrolled out lies outside them ([`Combo::reveal`]). Returns the focused node: the highlighted row while open, else the field of an editable combo, else the combo.
-#[allow(clippy::too_many_arguments)]
+/// The combo's `access` part: a combo box valued by its picked row's text (an editable one by its text input) over its rows (the picked one selected, the highlighted one while open), plus a text input for an editable combo. A row with a swatch, and the combo while it is picked, are described by the colour's hex. While open, the list's bounds are its rows in view and a row scrolled out lies outside them ([`Combo::reveal`]). Returns the focused node: the highlighted row while open, else the field of an editable combo, else the combo. `name` is the spoken name of the combo and of its text input.
+#[expect(clippy::too_many_arguments)]
 pub fn access(
     combo: &Combo,
     lay: &Layout,
@@ -1224,6 +1224,34 @@ pub fn access(
     tree: &mut Tree,
     parent: NodeId,
     key: impl std::hash::Hash,
+    name: &str,
+) -> NodeId {
+    push_access(combo, lay, text, px, tree, parent, key, Some(name))
+}
+
+/// [`access`] for a combo a caption labels through `push_labelled_by`, which sets no name of its own (a form, the file dialog, the tray sheet, a dialog field).
+pub fn access_unlabelled(
+    combo: &Combo,
+    lay: &Layout,
+    text: &TextRenderer,
+    px: u32,
+    tree: &mut Tree,
+    parent: NodeId,
+    key: impl std::hash::Hash,
+) -> NodeId {
+    push_access(combo, lay, text, px, tree, parent, key, None)
+}
+
+#[expect(clippy::too_many_arguments)]
+fn push_access(
+    combo: &Combo,
+    lay: &Layout,
+    text: &TextRenderer,
+    px: u32,
+    tree: &mut Tree,
+    parent: NodeId,
+    key: impl std::hash::Hash,
+    name: Option<&str>,
 ) -> NodeId {
     let role = if combo.edit.is_some() {
         Role::EditableComboBox
@@ -1231,6 +1259,9 @@ pub fn access(
         Role::ComboBox
     };
     let mut n = access::node(role, lay.field);
+    if let Some(name) = name {
+        n.set_label(name);
+    }
     if combo.edit.is_none()
         && let Some(item) = combo.items.get(combo.selected)
     {
@@ -1264,6 +1295,9 @@ pub fn access(
             id,
             "edit",
         );
+        if let (Some(name), Some(n)) = (name, tree.get_mut(Tree::id_of(id, "edit"))) {
+            n.set_label(name);
+        }
     }
     let rh = lay.row_h;
     let rows = Rect::new(

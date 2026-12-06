@@ -179,7 +179,7 @@ fn a_reader_scrolls_a_dropped_row_in_and_the_highlight_stays() {
     );
     let tree_of = |c: &Combo| {
         let mut tree = Tree::window("", (200, 300));
-        access(c, &lay, &text, 11, &mut tree, ROOT, "combo");
+        access(c, &lay, &text, 11, &mut tree, ROOT, "combo", "Name");
         tree
     };
     let tree = tree_of(&c);
@@ -215,7 +215,7 @@ fn a_combo_carries_its_picked_rows_text_as_its_value() {
     let value = |c: &Combo| {
         let mut tree = Tree::window("", (200, 300));
         let id = Tree::id_of(ROOT, "combo");
-        access(c, &lay, &text, 11, &mut tree, ROOT, "combo");
+        access(c, &lay, &text, 11, &mut tree, ROOT, "combo", "Name");
         tree.get(id).unwrap().value().map(str::to_owned)
     };
     assert_eq!(value(&c).as_deref(), Some("Sky"));
@@ -1455,10 +1455,29 @@ fn a_swatch_row_and_its_combo_are_described_by_the_colour() {
         &ControlMetrics::CLASSIC,
     );
     let mut tree = Tree::window("", (200, 300));
-    access(&combo, &lay, &text, 11, &mut tree, ROOT, "combo");
+    access(&combo, &lay, &text, 11, &mut tree, ROOT, "combo", "Name");
     let described = |id| tree.get(id).and_then(|n| n.description());
     assert_eq!(described(Tree::id_of(ROOT, "combo")), Some("#102080"));
     let row = |label| tree.find(Role::ListBoxOption, label).unwrap();
     assert_eq!(described(row("Plain")), None);
     assert_eq!(described(row("Custom...")), Some("#102080"));
+}
+
+#[test]
+fn a_combo_and_its_text_input_carry_the_name_they_were_given() {
+    use crate::access::{ROOT, Tree};
+    let text = TextRenderer::load(&FontConfig::default());
+    let mut combo = Combo::new(&["a", "b"], 0, 4);
+    combo.edit = Some(TextEdit::new("a", false));
+    let lay = layout(
+        &combo,
+        Rect::new(10, 10, 120, COMBO_H),
+        &ControlMetrics::CLASSIC,
+    );
+    let mut tree = Tree::window("", (200, 300));
+    access(&combo, &lay, &text, 11, &mut tree, ROOT, "combo", "Address");
+    let id = Tree::id_of(ROOT, "combo");
+    assert_eq!(tree.get(id).unwrap().label(), Some("Address"));
+    let edit = tree.get(Tree::id_of(id, "edit")).unwrap();
+    assert_eq!(edit.label(), Some("Address"));
 }

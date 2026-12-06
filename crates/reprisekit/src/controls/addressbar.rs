@@ -523,13 +523,19 @@ pub fn access(
         access::named(Role::Toolbar, all, &address()),
     );
     let label = tree.push(bar, "label", access::label(lay.label, &address(), true));
-    let focus = combo::access(&ab.combo, &lay.combo, text, px, tree, bar, "combo");
+    let focus = combo::access(
+        &ab.combo,
+        &lay.combo,
+        text,
+        px,
+        tree,
+        bar,
+        "combo",
+        &address(),
+    );
     let combo = Tree::id_of(bar, "combo");
     if let Some(n) = tree.get_mut(combo) {
         n.push_labelled_by(label);
-    }
-    if let Some(n) = tree.get_mut(Tree::id_of(combo, "edit")) {
-        n.set_label(address());
     }
     pathcomplete::access(&ab.complete, &lay.complete, tree, combo);
     tree.push(bar, "go", access::button(lay.go, &go_label(), true, false));
