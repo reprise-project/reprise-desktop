@@ -111,6 +111,9 @@ pub struct BrowseFolder {
     /// `release`.
     thumb: Option<Thumb>,
     buttons: Pointer<Focus>,
+    /// Rename boxes opened so far, and the one the last paste ask was made in.
+    renames: u32,
+    paste_to: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +142,8 @@ impl BrowseFolder {
             cues: Cues::NONE,
             thumb: None,
             buttons: Pointer::new(),
+            renames: 0,
+            paste_to: None,
         };
         d.set_focus(Focus::Accept);
         d
@@ -164,13 +169,62 @@ impl BrowseFolder {
         self.set_focus(Focus::Tree);
         self.default = ring;
         self.tree.begin_edit(path);
+        self.renames += 1;
     }
 
     /// The host refused a name for the node at `path`: reopen the box on the kept
     /// `name`, selected, with the default ring back on accept.
     pub fn reopen_edit(&mut self, path: Path, name: &str) {
         self.tree.edit = Some((path, TextEdit::new(name, true)));
+        self.renames += 1;
         self.default = Focus::Accept;
+    }
+
+    /// Notes the rename box the paste key or a middle press asked the clipboard in, as where the
+    /// text it asks for goes ([`BrowseFolder::paste`]).
+    pub fn ask_paste(&mut self) {
+        self.paste_to = self.tree.edit.is_some().then_some(self.renames);
+    }
+
+    /// The text the clipboard or the primary selection answered into the box it was asked in,
+    /// while that box is still open: its first line, with no `/`. True when the box changed.
+    pub fn paste(&mut self, text: &str) -> bool {
+        let asked = self.paste_to.take() == Some(self.renames);
+        match (&mut self.tree.edit, asked) {
+            (Some((_, ed)), true) => ed.paste(text, &['/']),
+            _ => false,
+        }
+    }
+
+    /// The text a pick in the rename box settled on, for the host to offer as the primary
+    /// selection on the left release and Shift's key-up.
+    pub fn settle_pick(&mut self) -> Option<String> {
+        self.tree.edit.as_mut()?.1.settle_pick()
+    }
+
+    /// A middle press at (`x`, `y`): on the rename box the caret moves to the press and the
+    /// primary selection's text is asked for ([`BrowseFolder::paste`] puts it in). False
+    /// anywhere else.
+    pub fn middle_press(
+        &mut self,
+        lay: &Layout,
+        text: &TextRenderer,
+        px: u32,
+        x: i32,
+        y: i32,
+    ) -> bool {
+        if self.hit(lay, x, y) != Some(Hit::Edit) {
+            return false;
+        }
+        let at = self.tree.edit_index_at(&lay.tree, (x, y), text, px);
+        let (Some(at), Some((_, ed))) = (at, self.tree.edit.as_mut()) else {
+            return false;
+        };
+        if !ed.press_middle(at) {
+            return false;
+        }
+        self.ask_paste();
+        true
     }
 
     /// Close the rename box, handing its node and name to the host.
@@ -1148,6 +1202,52 @@ mod tests {
         );
         assert_eq!(ed(&d), None, "closed");
         assert_eq!(d.focus, Focus::Tree, "the tree keeps the focus");
+    }
+
+    #[test]
+    fn a_pick_settles_once_and_a_middle_press_pastes_at_the_press_without_a_slash() {
+        use crate::textedit::EditKey;
+        let t = text();
+        let mut d = sample();
+        d.reopen_edit(vec![0, 1], "Pix");
+        let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
+        d.key(&lay, form::Key::Edit(EditKey::Home { select: false }));
+        d.key(
+            &lay,
+            form::Key::Edit(EditKey::Right {
+                select: true,
+                word: false,
+            }),
+        );
+        assert_eq!(d.settle_pick().as_deref(), Some("P"));
+        assert_eq!(d.settle_pick(), None, "a pick is offered once");
+        let r = lay.edit.expect("the box");
+        assert!(!d.middle_press(&lay, &t, 11, lay.cancel.x + 5, lay.cancel.y + 5));
+        assert!(d.middle_press(&lay, &t, 11, r.x + 2, r.y + 8));
+        assert!(d.paste("a/b"));
+        assert_eq!(
+            d.tree.edit.as_ref().map(|(_, e)| e.text.as_str()),
+            Some("abPix")
+        );
+    }
+
+    #[test]
+    fn an_answer_after_the_box_closed_and_another_opened_is_dropped() {
+        let t = text();
+        let mut d = sample();
+        d.reopen_edit(vec![0, 1], "Pix");
+        d.ask_paste();
+        let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
+        d.key(&lay, form::Key::Escape);
+        d.reopen_edit(vec![0, 2], "Other");
+        assert!(!d.paste("late"), "the box that asked is gone");
+        assert_eq!(
+            d.tree.edit.as_ref().map(|(_, e)| e.text.as_str()),
+            Some("Other")
+        );
+        d.ask_paste();
+        d.key(&lay, form::Key::Escape);
+        assert!(!d.paste("late"), "no box is open");
     }
 
     #[test]

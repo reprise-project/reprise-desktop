@@ -5,12 +5,13 @@ use crate::dialogs::{Dialog, dialog_key};
 use crate::foldertree::{self, Fill, Inputs, Kids};
 use crate::place::Place;
 use crate::{BTN_LEFT, Explorer};
+use repriseapp::BTN_MIDDLE;
 use repriseapp::listjob::Job;
 use repriseapp::{Ctx, Event, PointerInput, Reply};
 use reprisefs::names::Verdict;
 use reprisefs::ops::DropOp;
 use reprisekit::controls::browsefolder::{self, BrowseFolder};
-use reprisekit::controls::form::{self, Form};
+use reprisekit::controls::form::{self, FocusedEdit, Form};
 use reprisekit::controls::msgbox;
 use reprisekit::controls::treeview::{self, Style, TreeView};
 use reprisekit::look::Paint;
@@ -291,6 +292,27 @@ impl Explorer {
         else {
             return Reply::none();
         };
+        let mut clip = Reply::none();
+        match &ev {
+            Event::Key(_) => {
+                let focused = (b.bf.tree.edit.as_ref()).map(|(_, ed)| FocusedEdit::Line(ed));
+                clip = repriseapp::keys::form_clipboard(focused, &ev);
+                if clip.paste {
+                    b.bf.ask_paste();
+                }
+            }
+            Event::KeyUp(k) if keysym::is_shift(k.sym) => {
+                repriseapp::keys::note_pick(b.bf.settle_pick());
+            }
+            Event::Pasted(text) | Event::PastedPrimary(text) => {
+                let reply = match b.bf.paste(text) {
+                    true => Reply::redraw(),
+                    false => Reply::none(),
+                };
+                return self.put_back_picker(b, reply);
+            }
+            _ => {}
+        }
         let lay = b.bf.layout(
             &self.dialog_text,
             self.forms.fonts.size_px,
@@ -342,7 +364,27 @@ impl Explorer {
             Event::Pointer(PointerInput::Motion { x, y }) => {
                 b.bf.motion(&lay, &self.dialog_text, self.forms.fonts.size_px, x, y)
             }
-            Event::Pointer(PointerInput::Release { .. }) => b.bf.release(),
+            Event::Pointer(PointerInput::Press {
+                x,
+                y,
+                button: BTN_MIDDLE,
+                ..
+            }) => {
+                let px = self.forms.fonts.size_px;
+                match b.bf.middle_press(&lay, &self.dialog_text, px, x, y) {
+                    true => {
+                        repriseapp::keys::note_paste_primary();
+                        browsefolder::Event::Redraw
+                    }
+                    false => browsefolder::Event::None,
+                }
+            }
+            Event::Pointer(PointerInput::Release { button, .. }) => {
+                if button == BTN_LEFT {
+                    repriseapp::keys::note_pick(b.bf.settle_pick());
+                }
+                b.bf.release()
+            }
             Event::Pointer(PointerInput::Leave) => b.bf.leave(),
             Event::Pointer(PointerInput::Scroll { x, y, rows }) => b.bf.wheel(&lay, x, y, rows),
             Event::Resized => {
@@ -469,7 +511,7 @@ impl Explorer {
         };
         // A click opens a row as it picks it without a `Selected`, so every event re-checks the pick.
         self.sync_browse_buttons(&mut b, ctx);
-        self.put_back_picker(b, reply)
+        self.put_back_picker(b, reply.with_clipboard(clip))
     }
 
     /// Shows the folder Make New Folder made under the node at `at`, standing for `under`, in its

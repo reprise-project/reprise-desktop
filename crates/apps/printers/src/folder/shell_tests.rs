@@ -6,6 +6,7 @@ use reprisekit::controls::commandbar::Hit as BarHit;
 use reprisekit::controls::navrow::Focus;
 use reprisekit::glass::Mode;
 use reprisekit::pins::fnv;
+use reprisekit::textedit::TextEdit;
 
 fn theme(mode: Mode) -> reprisekit::theme::Theme {
     let g = reprisekit::glass::Settings {
@@ -686,4 +687,32 @@ fn a_search_pick_is_offered_on_shift_up_and_a_middle_click_pastes_and_filters() 
     assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
     assert_eq!(f.paste("label", &s), Outcome::Redraw);
     assert_eq!(f.names, ["Label Maker"]);
+}
+
+#[test]
+fn a_name_edit_ask_nobody_answered_does_not_take_the_next_search_paste() {
+    let ctx = glass(Mode::Light);
+    let mut f = folder(&ctx);
+    let s = snapshot();
+    select(&mut f, Some(0));
+    f.begin_rename();
+    let mut paste = ctrl('v');
+    paste.edit = Some(reprisekit::textedit::EditKey::Paste);
+    assert!(
+        f.clipboard(&paste, &ctx).paste,
+        "the box asks, and nothing answers"
+    );
+    f.key(&plain(keysym::RETURN), &s, &ctx);
+    assert!(!f.editing());
+    let search = f.shell_layout(&ctx).unwrap().nav.search;
+    let middle = PointerInput::Press {
+        x: search.x + 4,
+        y: search.y + search.height / 2,
+        button: repriseapp::BTN_MIDDLE,
+        time: 0,
+        mods: Mods::default(),
+    };
+    assert!(f.shell_pointer(&middle, &s, &ctx).0.is_some());
+    assert_eq!(f.paste("label", &s), Outcome::Redraw);
+    assert_eq!(f.names, ["Label Maker"], "the search took the answer");
 }

@@ -1,7 +1,7 @@
 //! Printers: a task pane beside a Details list of the CUPS printers, or under Glass the shell
 //! layout ([`shell`]), in client coordinates.
 
-use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput};
+use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, KeyInput};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::art::printbadge::{self, Badge};
 use reprisekit::controls::hosted::Hosted;
@@ -11,7 +11,7 @@ use reprisekit::controls::taskpane::{self, Body, Section, TaskPane};
 use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::textedit::{TextEdit, keysym};
+use reprisekit::textedit::keysym;
 use reprisekit::tr;
 
 use crate::cups::{self, Printer, PrinterState, Snapshot};
@@ -432,7 +432,8 @@ impl Folder {
         let Some(name) = self.names.get(i) else {
             return Outcome::None;
         };
-        self.list.view.edit = Some((i, TextEdit::new(name, true)));
+        let name = name.clone();
+        self.list.begin_rename(i, &name);
         Outcome::Redraw
     }
 
@@ -493,7 +494,10 @@ impl Folder {
                 .view
                 .edit_rect(&lay, *i, &ctx.text, ctx.theme.fonts.size_px);
             if r.contains(x, y) {
-                return Outcome::None;
+                return match button {
+                    BTN_MIDDLE => redraw(self.list.rename_middle_press(x, y, list_r, ctx)),
+                    _ => Outcome::None,
+                };
             }
             let out = self.commit_rename(s);
             if out != Outcome::Redraw {
@@ -601,7 +605,8 @@ impl Folder {
         redraw(moved || lit)
     }
 
-    pub fn release(&mut self, ctx: &Ctx) -> Outcome {
+    pub fn release(&mut self, button: u32, ctx: &Ctx) -> Outcome {
+        self.list.rename_release(button);
         redraw(self.list.release(ctx).redraw)
     }
 
@@ -822,6 +827,7 @@ fn redraw(changed: bool) -> Outcome {
 mod tests {
     use super::*;
     use crate::cups::{Job, JobState};
+    use reprisekit::textedit::TextEdit;
 
     /// A press that never completes a double click.
     fn one(x: i32, y: i32) -> Click {
@@ -1059,6 +1065,79 @@ mod tests {
         f.press(one(r.x + 40, r.bottom() - 20), BTN_RIGHT, &s, &ctx);
         f.key(&key(keysym::DOWN), &s, &ctx);
         assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Add);
+    }
+
+    #[test]
+    fn the_name_edit_takes_ctrl_c_x_v_offers_a_pick_and_pastes_a_middle_press_at_the_press() {
+        use reprisekit::textedit::EditKey;
+        let (ctx, s) = (ctx(), snap());
+        let mut f = folder(None);
+        let (x, y) = row_point(&f, &ctx, 0);
+        f.press(one(x, y), BTN_LEFT, &s, &ctx);
+        assert_eq!(f.key(&key(keysym::F2), &s, &ctx), Outcome::Redraw);
+        let ctrl = |edit| KeyInput {
+            sym: 0,
+            utf8: None,
+            mods: repriseapp::Mods {
+                ctrl: true,
+                ..Default::default()
+            },
+            edit: Some(edit),
+        };
+        fn edit(f: &mut Folder) -> &mut TextEdit {
+            &mut f.list.view.edit.as_mut().unwrap().1
+        }
+        edit(&mut f).set_selection(0, 3);
+        assert_eq!(
+            f.clipboard(&ctrl(EditKey::Copy), &ctx).copy.as_deref(),
+            Some("Ink")
+        );
+        assert_eq!(
+            f.clipboard(&ctrl(EditKey::Cut), &ctx).copy.as_deref(),
+            Some("Ink")
+        );
+        assert!(f.clipboard(&ctrl(EditKey::Paste), &ctx).paste);
+        assert_eq!(f.paste("Laser\nmore", &s), Outcome::Redraw);
+        assert_eq!(edit(&mut f).text, "Laserjet");
+
+        edit(&mut f).key(EditKey::Home { select: false });
+        edit(&mut f).key(EditKey::Right {
+            select: true,
+            word: false,
+        });
+        f.key_up(&key(keysym::SHIFT_L));
+        let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
+        assert_eq!(offered.as_deref(), Some("L"));
+        f.key_up(&KeyInput {
+            sym: keysym::SHIFT_L,
+            utf8: None,
+            mods: repriseapp::Mods::default(),
+            edit: None,
+        });
+        assert_eq!(
+            repriseapp::keys::take_clipboard_for_tests().copy_primary,
+            None,
+            "a pick is offered once"
+        );
+
+        let (_, list_r) = f.layout(&ctx);
+        let lay = f.list.layout(list_r, &ctx);
+        let box_r = f
+            .list
+            .view
+            .edit_rect(&lay, 0, &ctx.text, ctx.theme.fonts.size_px);
+        let at = (box_r.x + 2, box_r.y + box_r.height / 2);
+        assert_eq!(
+            f.press(one(at.0, at.1), BTN_MIDDLE, &s, &ctx),
+            Outcome::Redraw
+        );
+        assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
+        assert_eq!(f.paste("My ", &s), Outcome::Redraw);
+        assert_eq!(edit(&mut f).text, "My Laserjet");
+
+        f.press(one(at.0, at.1), BTN_MIDDLE, &s, &ctx);
+        f.key(&key(keysym::ESCAPE), &s, &ctx);
+        assert_eq!(f.paste("late", &s), Outcome::None, "the box closed");
     }
 
     #[test]

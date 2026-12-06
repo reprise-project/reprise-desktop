@@ -2,7 +2,7 @@
 
 use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::detailslist::{List, Press};
-use repriseapp::{BTN_RIGHT, Ctx, KeyInput};
+use repriseapp::{BTN_MIDDLE, BTN_RIGHT, Ctx, KeyInput};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::art::neticon::{self, NetIcon};
 use reprisekit::controls::listview::{self, Column, IconRows};
@@ -11,7 +11,7 @@ use reprisekit::controls::taskpane::{self, Body, Section, TaskPane};
 use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::textedit::{TextEdit, keysym};
+use reprisekit::textedit::keysym;
 use reprisekit::tr;
 use std::ffi::OsString;
 
@@ -590,7 +590,10 @@ impl Folder {
             let lay = self.list.layout(list_r, ctx);
             let r = (self.list.view).edit_rect(&lay, *i, &ctx.text, ctx.theme.fonts.size_px);
             if r.contains(x, y) {
-                return Outcome::None;
+                return match button {
+                    BTN_MIDDLE => redraw(self.list.rename_middle_press(x, y, list_r, ctx)),
+                    _ => Outcome::None,
+                };
             }
             let out = self.commit_rename();
             if out != Outcome::Redraw {
@@ -661,7 +664,8 @@ impl Folder {
         redraw(self.list.leave(ctx))
     }
 
-    pub fn release(&mut self, ctx: &Ctx) -> Outcome {
+    pub fn release(&mut self, button: u32, ctx: &Ctx) -> Outcome {
+        self.list.rename_release(button);
         redraw(self.list.release(ctx).redraw)
     }
 
@@ -843,7 +847,7 @@ impl Folder {
         };
         self.shell.focus = Part::List;
         self.shell.cmdbar.blur();
-        self.list.view.edit = Some((i, TextEdit::new(&profile.id, true)));
+        self.list.begin_rename(i, &profile.id);
         self.renaming = Some((d.path.clone(), profile.clone()));
         Outcome::Redraw
     }
@@ -915,6 +919,7 @@ mod tests {
     use reprisekit::classic::widgets::{Axis, ScrollHit};
     use reprisekit::controls::hosted::Chain;
     use reprisekit::controls::metrics::ControlMetrics;
+    use reprisekit::textedit::TextEdit;
 
     const TASK_WIREGUARD: usize = 0;
     const TASK_IMPORT: usize = 1;
@@ -1042,7 +1047,7 @@ mod tests {
         assert_eq!(f.list.view.bars.of(up), Interaction::Hot);
         f.press(one(x, y), BTN_LEFT, &snapshot(), &ctx);
         assert_eq!(f.list.view.bars.of(up), Interaction::Pressed);
-        assert_eq!(f.release(&ctx), Outcome::Redraw);
+        assert_eq!(f.release(BTN_LEFT, &ctx), Outcome::Redraw);
         assert_eq!(f.list.view.bars.of(up), Interaction::Hot);
         assert_eq!(f.leave(&ctx), Outcome::Redraw);
         assert_eq!(f.list.view.bars.lit(), None);
@@ -1085,7 +1090,7 @@ mod tests {
         let end = f.list.view.top;
         assert!(end > lay.rows, "the drag reaches the end");
         assert_eq!(f.wheel(1, &ctx), Outcome::None, "nothing lies past the end");
-        f.release(&ctx);
+        f.release(BTN_LEFT, &ctx);
         assert_eq!(
             f.motion(x, sb.y, &ctx),
             Outcome::None,
@@ -1840,7 +1845,7 @@ mod tests {
         let (x, y) = (DIVIDERS[0], lay.header.y + 4);
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
         assert_eq!(f.motion(x + 30, y, &ctx), Outcome::Redraw);
-        f.release(&ctx);
+        f.release(BTN_LEFT, &ctx);
         let widths: Vec<i32> = f.list.view.columns.iter().map(|c| c.width).collect();
         assert_eq!(widths, [NAME_W + 30, TYPE_W, STATUS_W, DEVICE_W - 30]);
         let ll = listview::layout(&f.list.view, list_r, &ctx.theme.controls());
@@ -1953,6 +1958,81 @@ mod tests {
             }
         );
         assert!(!f.editing());
+    }
+
+    #[test]
+    fn the_name_edit_takes_ctrl_c_x_v_offers_a_pick_and_pastes_a_middle_press_at_the_press() {
+        use reprisekit::textedit::EditKey;
+        let (mut f, s, ctx) = renaming();
+        key_in(&mut f, &s, &ctx, keysym::F2, None);
+        let ctrl = |edit| KeyInput {
+            sym: 0,
+            utf8: None,
+            mods: repriseapp::Mods {
+                ctrl: true,
+                ..Default::default()
+            },
+            edit: Some(edit),
+        };
+        fn edit(f: &mut Folder) -> &mut TextEdit {
+            &mut f.list.view.edit.as_mut().unwrap().1
+        }
+        edit(&mut f).set_selection(0, 5);
+        assert_eq!(
+            f.clipboard(&ctrl(EditKey::Copy), &ctx).copy.as_deref(),
+            Some("Wired")
+        );
+        assert_eq!(
+            f.clipboard(&ctrl(EditKey::Cut), &ctx).copy.as_deref(),
+            Some("Wired")
+        );
+        assert!(f.clipboard(&ctrl(EditKey::Paste), &ctx).paste);
+        assert_eq!(f.paste("Office\nmore", &s), Outcome::Redraw);
+        assert_eq!(edit(&mut f).text, "Office connection 1");
+
+        edit(&mut f).key(EditKey::Home { select: false });
+        edit(&mut f).key(EditKey::Right {
+            select: true,
+            word: false,
+        });
+        f.key_up(&KeyInput {
+            sym: keysym::SHIFT_L,
+            utf8: None,
+            mods: repriseapp::Mods::default(),
+            edit: None,
+        });
+        let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
+        assert_eq!(offered.as_deref(), Some("O"));
+        f.key_up(&KeyInput {
+            sym: keysym::SHIFT_L,
+            utf8: None,
+            mods: repriseapp::Mods::default(),
+            edit: None,
+        });
+        assert_eq!(
+            repriseapp::keys::take_clipboard_for_tests().copy_primary,
+            None,
+            "a pick is offered once"
+        );
+
+        let (_, list_r) = f.layout(&ctx);
+        let lay = f.list.layout(list_r, &ctx);
+        let box_r = f
+            .list
+            .view
+            .edit_rect(&lay, 0, &ctx.text, ctx.theme.fonts.size_px);
+        let at = (box_r.x + 2, box_r.y + box_r.height / 2);
+        assert_eq!(
+            f.press(one(at.0, at.1), BTN_MIDDLE, &s, &ctx),
+            Outcome::Redraw
+        );
+        assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
+        assert_eq!(f.paste("Big ", &s), Outcome::Redraw);
+        assert_eq!(edit(&mut f).text, "Big Office connection 1");
+
+        f.press(one(at.0, at.1), BTN_MIDDLE, &s, &ctx);
+        f.commit_rename();
+        assert_eq!(f.paste("late", &s), Outcome::None, "the box closed");
     }
 
     #[test]
