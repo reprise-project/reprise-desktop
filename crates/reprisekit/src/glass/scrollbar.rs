@@ -720,7 +720,8 @@ mod tests {
         }
     }
 
-    /// The up arrow at rest, hot, held, bar-lit by the thumb, and greyed: each its own frame.
+    /// The up arrow at rest, hot, held with rows above to scroll to, bar-lit by the thumb, and
+    /// greyed: each its own frame.
     #[test]
     fn the_up_arrow_draws_each_state_from_its_own_frame() {
         let hot = |hit, how| Some((hit, how));
@@ -731,7 +732,7 @@ mod tests {
                 State::Hot,
             ),
             (
-                vbar(0, 31, 60, hot(ScrollHit::Back, Interaction::Pressed)),
+                vbar(1, 31, 60, hot(ScrollHit::Back, Interaction::Pressed)),
                 State::Pressed,
             ),
             (

@@ -565,6 +565,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     .with_painted(Part::HelpButton, lazy(buttons::help_strip))
     .with_painted(Part::MinCloseGroup, lazy(buttons::min_close))
     .with_joined_help()
+    .with_held_arrow_hot_at_end()
     .with_button_side({
         let s = *s;
         move |side| buttons::sided(&s, scale, side)

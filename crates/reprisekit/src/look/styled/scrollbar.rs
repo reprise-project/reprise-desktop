@@ -1,6 +1,6 @@
 //! The scrollbars through the scroll parts: track, two arrow buttons and the thumb with its grip, laid out as [`scrollbar_parts`] does Classic's (each arrow square to the bar's thickness). A bar with everything in view draws its track and arrows disabled and no thumb; with no track left between the arrows it draws no thumb and live arrows.
 //! The grip keeps its own size, centred in the thumb's content rect (an odd pixel of slack goes after it), and only when that rect holds it: Blue's thumb keeps 3 px of bevel at each end, so its 8 px grip needs a thumb at least 14 px long.
-//! The lit part takes its Hot or Pressed frame: an arrow of a live bar, the thumb with its grip, or a held page of the track (Pressed, no hot look). While any part of a live bar is lit, each arrow and the thumb at rest take their BarHot frame, if the look has one. A bar with everything in view ignores the pointer.
+//! The lit part takes its Hot or Pressed frame: an arrow of a live bar, the thumb with its grip, or a held page of the track (Pressed, no hot look). Under [`Style::held_arrow_hot_at_end`] an arrow held at its end of travel stays Hot, as it has nothing to scroll. While any part of a live bar is lit, each arrow and the thumb at rest take their BarHot frame, if the look has one. A bar with everything in view ignores the pointer.
 
 use crate::classic::widgets::{ScrollHit, scrollbar_parts};
 use crate::look::Paint;
@@ -80,7 +80,15 @@ fn bar(
     let st = p.look.style().unwrap_or(st);
     let live = total > visible;
     let lit = if live { lit } else { None };
-    let state = |hit| super::state(live, lit_of(lit, hit));
+    let spent = |hit| match hit {
+        ScrollHit::Back => pos == 0,
+        ScrollHit::Forward => pos + visible >= total,
+        _ => false,
+    };
+    let state = |hit| match super::state(live, lit_of(lit, hit)) {
+        State::Pressed if st.held_arrow_hot_at_end && spent(hit) => State::Hot,
+        s => s,
+    };
     // An arrow or thumb at rest on a bar the pointer lights elsewhere
     // takes its BarHot frame, its first frame in a style without one.
     let near = |hit| match (state(hit), lit) {
@@ -161,6 +169,7 @@ mod tests {
     use crate::pointer::{Interaction, Lit};
     use crate::raster::{Canvas, Rect};
     use crate::style::{Part, State};
+    use crate::theme::Theme;
 
     fn glyph() -> u32 {
         art(Part::ScrollArrowUp, State::Normal, 7, 7)
@@ -811,6 +820,58 @@ mod tests {
                         "{v:?}: {thick} px bars ({lit:?}) at s = 2 are their s = 1 pixels doubled"
                     );
                 }
+            }
+        }
+    }
+
+    /// A bar in `theme` with `hit` lit `how`, scrolled to `pos` of 20 rows with 5 in view.
+    fn bar_in(
+        theme: &Theme,
+        horizontal: bool,
+        pos: usize,
+        hit: ScrollHit,
+        how: Interaction,
+    ) -> Canvas {
+        let (w, h) = if horizontal { (120, 17) } else { (17, 120) };
+        let mut c = Canvas::new(w as u32, h as u32);
+        let (p, r, lit) = (theme.paint(), Rect::new(0, 0, w, h), Some((hit, how)));
+        if horizontal {
+            draw_hscrollbar(&mut c, &p, r, pos, 5, 20, lit);
+        } else {
+            draw_scrollbar(&mut c, &p, r, pos, 5, 20, lit);
+        }
+        c
+    }
+
+    #[test]
+    fn a_glass_or_onyx_arrow_held_at_its_end_of_travel_stays_hot() {
+        let styled = crate::glass::Style::ALL.map(|style| {
+            let g = crate::glass::Settings {
+                style,
+                ..Default::default()
+            };
+            crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
+        });
+        let blue = theme_for(Interface::Blue);
+        let (held, hot) = (Interaction::Pressed, Interaction::Hot);
+        for horizontal in [false, true] {
+            for (hit, end, mid) in [(ScrollHit::Back, 0, 3), (ScrollHit::Forward, 15, 3)] {
+                let at = |t, pos, how| bar_in(t, horizontal, pos, hit, how);
+                let case = format!("horizontal {horizontal} {hit:?}");
+                for (t, style) in styled.iter().zip(crate::glass::Style::ALL) {
+                    assert!(
+                        at(t, end, held) == at(t, end, hot),
+                        "{style:?} {case}: held at the end draws Hot"
+                    );
+                    assert!(
+                        at(t, mid, held) != at(t, mid, hot),
+                        "{style:?} {case}: held mid-travel draws Pressed"
+                    );
+                }
+                assert!(
+                    at(&blue, end, held) != at(&blue, end, hot),
+                    "{case}: Blue's held arrow draws Pressed at the end"
+                );
             }
         }
     }
