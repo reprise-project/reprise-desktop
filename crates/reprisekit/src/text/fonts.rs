@@ -1,13 +1,12 @@
+use super::Face;
 use super::{LoadedFace, TextRenderer};
 use crate::fontcache::{Stamp, Unread};
 use crate::mutex::lock;
 use crate::theme::FontConfig;
 use fontdb::{Database, Family, Query, Weight};
-use freetype::{Face, Library};
+use freetype::{Library, ffi};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex, OnceLock};
 
 fn find_face(
@@ -195,8 +194,8 @@ fn nearest_instance(
 /// read whole on the fonts worker and opened from its bytes, so glyph reads never wait on home.
 pub(super) fn open_face(lib: &Library, path: &Path, index: u32) -> Result<Face, Unread> {
     let opened = match read_whole(path) {
-        false => lib.new_face(path, index as isize),
-        true => lib.new_memory_face(home_font(path)?, index as isize),
+        false => open_file_face(lib, path, index),
+        true => lib.new_memory_face2(crate::fontcache::read_home_font(path)?, index as isize),
     };
     opened.map_err(|e| {
         log::warn!("FreeType could not open {}: {e}", path.display());
@@ -210,23 +209,21 @@ pub(crate) fn read_whole(path: &Path) -> bool {
     reprisexdg::under_home(path) && !test_fonts_dir().is_some_and(|dir| in_dir(path, &dir))
 }
 
-thread_local! {
-    /// The bytes of each font file under home a face on this thread holds, so its faces share one
-    /// copy.
-    static HOME_FONTS: RefCell<HashMap<PathBuf, Weak<Vec<u8>>>> = RefCell::default();
-}
-
-fn home_font(path: &Path) -> Result<Rc<Vec<u8>>, Unread> {
-    let held = HOME_FONTS.with_borrow(|fonts| fonts.get(path).and_then(Weak::upgrade));
-    if let Some(held) = held {
-        return Ok(held);
+/// Face `index` of the font file at `path`, read by FreeType as it needs it.
+pub(super) fn open_file_face(lib: &Library, path: &Path, index: u32) -> freetype::FtResult<Face> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| freetype::Error::InvalidPath)?;
+    let mut face = std::ptr::null_mut();
+    // SAFETY: `lib.raw()` is a live library and `path` a NUL-terminated string for the call.
+    let err =
+        unsafe { ffi::FT_New_Face(lib.raw(), path.as_ptr(), index as ffi::FT_Long, &mut face) };
+    if err != ffi::FT_Err_Ok {
+        return Err(err.into());
     }
-    let bytes = Rc::new(crate::fontcache::read_home_font(path)?);
-    HOME_FONTS.with_borrow_mut(|fonts| {
-        fonts.retain(|_, held| held.strong_count() > 0);
-        fonts.insert(path.to_path_buf(), Rc::downgrade(&bytes));
-    });
-    Ok(bytes)
+    // SAFETY: `face` is the face FT_New_Face just opened in `lib`. `from_raw` takes a library
+    // reference, so the face may outlive `lib`; its Drop releases the face's one reference.
+    Ok(unsafe { Face::from_raw(lib.raw(), face, None) })
 }
 
 /// The (regular, bold) faces of `families`; the regular face again as bold when there is none.
@@ -474,8 +471,10 @@ mod tests {
     fn a_face_under_home_is_opened_from_its_bytes() {
         let path = tahoma_under_home("tahoma-bytes.ttf");
         let t = super::super::TextRenderer::from_file(&path, 0).expect("the face opens");
-        let held = HOME_FONTS.with_borrow(|f| f.get(&path).is_some_and(|b| b.strong_count() > 0));
-        assert!(held, "the face holds the file's bytes");
+        assert!(
+            crate::fontcache::held(&path),
+            "the face holds the file's bytes"
+        );
         assert!(t.measure("Ag", false, 11) > 0);
     }
 

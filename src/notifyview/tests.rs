@@ -10,14 +10,14 @@ use super::stack::{
     Arrivals, Burst, chip_count, fill, fold_from, fold_in, join_burst, overflow, retint, shed,
     take_queued,
 };
-use super::warm::{land_warm, paint_warm_jobs};
+use super::warm::{WarmSend, land_warm, paint_warm_jobs};
 use super::*;
 use crate::config::EffectsConfig;
 use crate::text::TextRenderer;
 use crate::theme::Theme;
 use reprisekit::anim::{Ease, Tween};
 use reprisekit::controls::notifysheet::{
-    SheetIcons, SheetLayout, WarmLayers, build_warm, place_stack,
+    SheetIcons, SheetLayout, WarmJob, WarmLayers, build_warm, place_stack,
 };
 use reprisekit::glass::notify::HALO_CORNER;
 use reprisekit::glass::notify::WELL_CORNER;
@@ -970,7 +970,14 @@ fn a_warm_job_that_panics_is_landed_as_none_and_not_sent_again() {
     let mut stack = vec![balloon(&mut scene, 1)];
     let (tx, jobs) = std::sync::mpsc::channel();
     for serial in [1, 2] {
-        tx.send((serial, 1, warm_job(&stack[0]).0)).unwrap();
+        let job = warm_job(&stack[0]).0;
+        tx.send(WarmSend {
+            serial,
+            generation: 1,
+            fonts_landed: 0,
+            job,
+        })
+        .unwrap();
     }
     drop(tx);
     let calls = std::cell::Cell::new(0);

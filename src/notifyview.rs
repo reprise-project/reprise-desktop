@@ -21,7 +21,7 @@ pub use reply::{
 };
 pub use stack::{output_removed, reposition};
 
-use reprisekit::controls::notifysheet::{SheetGlass, SheetOpening, WarmJob, has_sheets};
+use reprisekit::controls::notifysheet::{SheetGlass, SheetOpening, has_sheets};
 use reprisekit::controls::tooltip::{NotifyHit, ReplyField};
 use reprisekit::style::SheetShape;
 use reprisekit::taskbar::Edge;
@@ -193,7 +193,7 @@ pub struct NotifyView {
     /// [`warm::warm_openings`] waits for the loop to go idle.
     warm_queued: bool,
     /// The opening layers' painter thread, started by the first warm job, and its result source.
-    warmer: Option<std::sync::mpsc::Sender<(u64, u64, WarmJob)>>,
+    warmer: Option<std::sync::mpsc::Sender<warm::WarmSend>>,
     warm_source: Option<RegistrationToken>,
     /// Painter threads started; past [`warm::WARM_SPAWNS`] every opening paints in frame.
     warm_spawns: u32,

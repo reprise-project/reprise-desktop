@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 const MAGIC: &[u8; 4] = b"RPF1";
@@ -102,7 +102,7 @@ fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
 /// [`UnclaimedFonts`] drops them, each with the [`landed`] count its landing made.
 #[derive(Default)]
 struct LateFonts {
-    read: HashMap<PathBuf, (u64, Vec<u8>)>,
+    read: HashMap<PathBuf, (u64, Arc<[u8]>)>,
     reading: HashSet<PathBuf>,
     /// Files whose read hung past the wait and then failed: the next open asks without waiting,
     /// so a mount that keeps hanging costs no block per hang. The file's next answer clears it.
@@ -145,10 +145,13 @@ pub(crate) fn land() {
 }
 
 /// When a host drops the bytes of late reads no open took: a reload's redraw opens what it needs
-/// of the bytes that landed by the reload, and the rest go once that redraw has run.
+/// of the bytes that landed by the reload, and the rest go once the next reload's redraw has run,
+/// so a worker that opens a face the redraw did not (a fallback, emoji) still finds them.
 #[derive(Debug, Default)]
 pub struct UnclaimedFonts {
     reloaded: Option<u64>,
+    /// The count of the reload before the last, whose unclaimed bytes go next.
+    kept: Option<u64>,
 }
 
 impl UnclaimedFonts {
@@ -158,17 +161,21 @@ impl UnclaimedFonts {
     }
 
     /// The host drew. Once every redraw its last reload asked for has run (none `put_off`), bytes
-    /// that landed by that reload and no open took are dropped.
+    /// that landed by the reload before it and no open took are dropped. Bytes no face holds any
+    /// more are freed.
     pub fn drawn(&mut self, put_off: bool) {
         self.drawn_on(&LATE_FONTS, put_off);
+        lock(&HELD).retain(|_, bytes| bytes.strong_count() > 0);
     }
 
     fn drawn_on(&mut self, late: &Mutex<LateFonts>, put_off: bool) {
         if put_off {
             return;
         }
-        if let Some(at) = self.reloaded.take() {
-            drop_unclaimed_on(late, at);
+        if let Some(at) = self.reloaded.take()
+            && let Some(before) = self.kept.replace(at)
+        {
+            drop_unclaimed_on(late, before);
         }
     }
 }
@@ -186,12 +193,43 @@ pub(crate) enum Unread {
     Failed,
 }
 
-/// The bytes of the font file at `path` under home, read on the fonts worker within [`WAIT`], or
-/// left by a read that ended past it.
-pub(crate) fn read_home_font(path: &Path) -> Result<Vec<u8>, Unread> {
-    read_home_font_on(&HOME_READS, WAIT, &LATE_FONTS, &WAKE, path, |p| {
-        std::fs::read(p)
+type Held = Mutex<HashMap<PathBuf, Weak<[u8]>>>;
+
+/// The bytes of each font file under home that a face on any thread holds.
+static HELD: LazyLock<Held> = LazyLock::new(Mutex::default);
+
+/// The bytes of the font file at `path` under home: those a face on any thread holds, else read
+/// on the fonts worker within [`WAIT`], or left by a read that ended past it.
+pub(crate) fn read_home_font(path: &Path) -> Result<Arc<[u8]>, Unread> {
+    held_or_read(&HELD, path, |p| {
+        read_home_font_on(&HOME_READS, WAIT, &LATE_FONTS, &WAKE, p, |p| {
+            std::fs::read(p)
+        })
     })
+}
+
+/// Whether a face holds the bytes of the font file at `path` under home.
+#[cfg(test)]
+pub(crate) fn held(path: &Path) -> bool {
+    lock(&HELD)
+        .get(path)
+        .is_some_and(|bytes| bytes.strong_count() > 0)
+}
+
+/// The bytes of `path` in `held`, else `read`'s, which `held` keeps while anything holds them.
+fn held_or_read(
+    held: &Held,
+    path: &Path,
+    read: impl FnOnce(&Path) -> Result<Arc<[u8]>, Unread>,
+) -> Result<Arc<[u8]>, Unread> {
+    if let Some(bytes) = lock(held).get(path).and_then(Weak::upgrade) {
+        return Ok(bytes);
+    }
+    let bytes = read(path)?;
+    let mut held = lock(held);
+    held.retain(|_, bytes| bytes.strong_count() > 0);
+    held.insert(path.to_path_buf(), Arc::downgrade(&bytes));
+    Ok(bytes)
 }
 
 /// A read the caller stopped waiting for lands when it ends, a failure as well, so a home that
@@ -205,7 +243,7 @@ fn read_home_font_on(
     wake: &'static WakeSlot,
     path: &Path,
     read: impl FnOnce(&Path) -> std::io::Result<Vec<u8>> + Send + 'static,
-) -> Result<Vec<u8>, Unread> {
+) -> Result<Arc<[u8]>, Unread> {
     let ask = {
         let mut fonts = lock(late);
         if let Some((_, bytes)) = fonts.read.remove(path) {
@@ -235,7 +273,7 @@ fn read_home_font_on(
                 Ok(bytes) => {
                     fonts.failed_late.remove(&landed_at);
                     let at = landed().wrapping_add(1);
-                    fonts.read.insert(landed_at, (at, bytes));
+                    fonts.read.insert(landed_at, (at, bytes.into()));
                     true
                 }
                 Err(e) if !retry || took >= wait => {
@@ -261,7 +299,7 @@ fn read_home_font_on(
         fonts.failed_late.remove(path);
     }
     match answer.map(|(read, _)| read) {
-        Some(Ok(bytes)) => Ok(bytes),
+        Some(Ok(bytes)) => Ok(bytes.into()),
         Some(Err(e)) => {
             log::warn!("font {}: {e}", path.display());
             Err(Unread::Failed)
@@ -1020,10 +1058,10 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// The bytes that landed by a reload stay while a redraw it asked for is put off, and those no
-    /// open took go once every one has run; bytes that landed since stay for the next reload.
+    /// The bytes that landed by a reload and no open took stay through its redraw, for a worker
+    /// that opens a face the redraw did not, and go with the next reload's redraw.
     #[test]
-    fn bytes_no_open_took_go_once_the_reload_s_redraw_has_run() {
+    fn bytes_a_reload_left_unclaimed_go_after_the_next_reload_s_redraw() {
         static LATE: LazyLock<Mutex<LateFonts>> = LazyLock::new(Mutex::default);
         static WAKE: WakeSlot = Mutex::new(None);
         let dir = scratch("drop-after");
@@ -1045,20 +1083,25 @@ mod tests {
         late(&left);
         unclaimed.reloaded(landed());
         late(&kept);
-        assert!(held(&left), "the reload's redraw has not run yet");
         unclaimed.drawn_on(&LATE, true);
         assert!(held(&left), "a redraw the reload asked for is put off");
         unclaimed.drawn_on(&LATE, false);
+        unclaimed.drawn_on(&LATE, false);
+        assert!(
+            held(&left),
+            "a worker's open after the redraw still finds them"
+        );
+        unclaimed.reloaded(landed());
+        unclaimed.drawn_on(&LATE, false);
         assert!(
             !held(&left),
-            "no open took the bytes that landed by the reload"
+            "no open took them by the next reload's redraw"
         );
-        unclaimed.drawn_on(&LATE, false);
         let taken = read_home_font_on(&reads, LONG, &LATE, &WAKE, &kept, fs_read);
         assert_eq!(
             taken.as_deref(),
             Ok(&b"bytes"[..]),
-            "the bytes that landed since the reload"
+            "the bytes that landed since the first reload"
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1093,6 +1136,23 @@ mod tests {
         let gone = read_home_font_on(&reads, LONG, &LATE, &WAKE, &font, fs_read);
         assert_eq!(gone, Err(Unread::Failed), "taken once, then read again");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_font_another_thread_holds_is_opened_from_its_bytes_without_reading_home() {
+        static HELD: LazyLock<Held> = LazyLock::new(Mutex::default);
+        let path = Path::new("/fonts/a.ttf");
+        let bytes: Arc<[u8]> = b"bytes"[..].into();
+        let read = held_or_read(&HELD, path, |_| Ok(bytes.clone()));
+        assert_eq!(read.as_deref(), Ok(&b"bytes"[..]));
+        let elsewhere = std::thread::spawn(|| {
+            held_or_read(&HELD, Path::new("/fonts/a.ttf"), |_| Err(Unread::Waiting))
+        });
+        let shared = elsewhere.join().unwrap().expect("the held bytes");
+        assert!(Arc::ptr_eq(&shared, &bytes), "one copy, home not read");
+        drop((read, shared, bytes));
+        let again = held_or_read(&HELD, path, |_| Err(Unread::Failed));
+        assert_eq!(again, Err(Unread::Failed), "read once no face holds them");
     }
 
     fn fs_read(path: &Path) -> std::io::Result<Vec<u8>> {
