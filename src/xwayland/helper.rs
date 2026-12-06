@@ -147,7 +147,7 @@ pub(super) fn local_pid<'a>(mut ids: impl Iterator<Item = &'a res::ClientIdValue
 }
 
 /// The compositor's environment has no `XAUTHORITY`, so the cookie is handed over here.
-pub(super) fn connect(
+pub(crate) fn connect(
     display: u32,
     cookie: [u8; 16],
 ) -> Result<RustConnection, Box<dyn std::error::Error>> {

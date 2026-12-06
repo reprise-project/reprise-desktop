@@ -39,7 +39,7 @@ fi
 
 # A Reprise session's own variables (REPRISE_INTERFACE, REPRISE_COLORS, ...) are not CI's; the
 # test and gallery knobs (REPRISE_BLESS, REPRISE_TEST_MOUNTS, REPRISE_GALLERY_*, ...) pass through.
-keep='REPRISE_(BLESS|TEST_MOUNTS|GALLERY_[A-Z_]+|SCHEME|PAINT_PREVIEW|PREVIEW_[A-Z_]+)'
+keep='REPRISE_(BLESS|TEST_MOUNTS|TEST_XWAYLAND|GALLERY_[A-Z_]+|SCHEME|PAINT_PREVIEW|PREVIEW_[A-Z_]+)'
 for var in $(compgen -e | grep '^REPRISE_' | grep -vxE "$keep"); do
     unset "$var"
 done

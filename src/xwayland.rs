@@ -179,6 +179,25 @@ impl Xwayland {
     }
 }
 
+#[cfg(test)]
+impl Xwayland {
+    /// The display `start` holds and its cookie.
+    pub fn display(&self) -> Option<(u32, [u8; 16])> {
+        Some((
+            self.sockets.as_ref()?.display(),
+            self.cookie.as_ref()?.data(),
+        ))
+    }
+
+    /// A copy of the running server's pidfd.
+    pub fn server(&self) -> Option<OwnedFd> {
+        self.pidfd.as_ref()?.try_clone().ok()
+    }
+}
+
+#[cfg(test)]
+pub(crate) use helper::connect;
+
 /// What a census was asked for, carried through it to [`State::x11_census_answered`].
 pub enum Asked {
     /// Whether X11 claim `id` of `selection` may go on the seat unmarked.
@@ -228,6 +247,7 @@ pub fn start(state: &mut State) {
     watch(state);
 }
 
+#[cfg(not(test))]
 fn cookie_dir() -> std::path::PathBuf {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .map(std::path::PathBuf::from)
@@ -236,6 +256,12 @@ fn cookie_dir() -> std::path::PathBuf {
             format!("/run/user/{}", unsafe { libc::getuid() }).into()
         });
     runtime.join("reprise")
+}
+
+/// A test's session may have no runtime folder.
+#[cfg(test)]
+fn cookie_dir() -> std::path::PathBuf {
+    crate::harness::scratch()
 }
 
 /// Watch the display's sockets: the first connection spawns Xwayland.
