@@ -465,6 +465,14 @@ fn the_scheme_list_is_the_interfaces_own() {
     );
     assert_eq!(glass.last(), Some(&appearancepage::custom_row()));
     assert_eq!((glass[0].as_str(), at), ("Sky", 0));
+    let named: Vec<String> = reprisekit::glass::swatch_names()
+        .map(|n| n[..1].to_uppercase() + &n[1..])
+        .collect();
+    assert_eq!(
+        glass[..named.len()],
+        named[..],
+        "each swatch row is its name capitalised"
+    );
 }
 
 #[test]
