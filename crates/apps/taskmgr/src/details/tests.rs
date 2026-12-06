@@ -944,3 +944,23 @@ fn a_hidden_list_is_filled_when_its_tab_opens() {
     open_tab(&mut s, Tab::Threads);
     assert_eq!(column(&s, Tab::Threads, 1), ["40", "41", "43"]);
 }
+
+#[test]
+fn every_control_on_every_tab_of_the_sheet_has_a_name() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    let mut s = notepad();
+    s.show(Instant::now(), &reading());
+    let win = s.win;
+    t.details.push(s);
+    let mut found = Vec::new();
+    for (k, tab) in Tab::ALL.iter().enumerate() {
+        t.details[0].sheet.tabs.open = k;
+        t.details[0].sync_lists();
+        let mut tree = reprisekit::access::Tree::window("Properties", ctx.size);
+        repriseapp::Extended::access(&mut t, win, &mut tree, &ctx);
+        assert!(tree.pushed() > 1, "{tab:?} pushes its controls");
+        found.extend(tree.unnamed().into_iter().map(|n| format!("{tab:?}: {n}")));
+    }
+    assert_eq!(found, Vec::<String>::new());
+}

@@ -108,7 +108,7 @@ impl EapDialog {
             Item::edit("anon", field_r(ANON_Y, FIELD_W), "", true),
             label("ca_l", CA_Y, &tr!("eap-ca")),
             Item::edit("ca", field_r(CA_Y, PATH_W), "", true),
-            browse("ca_browse", CA_Y),
+            browse("ca_browse", "ca", CA_Y),
             Item::check("system_ca", FIELD_X, SYSTEM_CA_Y, &tr!("eap-system-ca")),
             Item::check("no_ca", FIELD_X, NO_CA_Y, &tr!("eap-no-ca")),
             label("domain_l", DOMAIN_Y, &tr!("eap-domain")),
@@ -126,10 +126,10 @@ impl EapDialog {
             secret("password", PASSWORD_Y),
             label("cert_l", CERT_Y, &tr!("eap-cert")),
             Item::edit("cert", field_r(CERT_Y, PATH_W), "", true),
-            browse("cert_browse", CERT_Y),
+            browse("cert_browse", "cert", CERT_Y),
             label("pkey_l", PKEY_Y, &tr!("eap-pkey")),
             Item::edit("pkey", field_r(PKEY_Y, PATH_W), "", true),
-            browse("pkey_browse", PKEY_Y),
+            browse("pkey_browse", "key", PKEY_Y),
             label("pkey_pw_l", PKEY_PW_Y, &tr!("eap-pkey-password")),
             secret("pkey_pw", PKEY_PW_Y),
             Item::check("show", FIELD_X, SHOW_Y, &tr!("eap-show")),
@@ -476,7 +476,8 @@ fn field_r(y: i32, w: i32) -> Rect {
     Rect::new(FIELD_X, y, w, FIELD_H)
 }
 
-fn browse(id: &'static str, y: i32) -> Item {
+/// The Browse... button `id` for the file field `field` names (a `browse-name` selector).
+fn browse(id: &'static str, field: &str, y: i32) -> Item {
     Item::button_at(
         id,
         CLIENT.0 - MARGIN - BROWSE_W,
@@ -485,6 +486,7 @@ fn browse(id: &'static str, y: i32) -> Item {
         &tr!("eap-browse"),
         true,
     )
+    .named(tr!("browse-name", field = field))
 }
 
 fn secret(id: &'static str, y: i32) -> Item {
@@ -848,6 +850,15 @@ mod tests {
         );
         assert_eq!(d.event(form::Event::Pressed("cancel")), Outcome::Cancel);
         assert_eq!(d.event(form::Event::Cancel), Outcome::Cancel);
+    }
+
+    #[test]
+    fn each_browse_button_names_its_own_field() {
+        let d = dialog();
+        let name = |id| d.form.item(id).unwrap().name.clone().unwrap();
+        assert_eq!(name("ca_browse"), "Browse for the CA certificate");
+        assert_eq!(name("cert_browse"), "Browse for the user certificate");
+        assert_eq!(name("pkey_browse"), "Browse for the private key");
     }
 
     #[test]

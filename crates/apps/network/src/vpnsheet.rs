@@ -243,7 +243,8 @@ fn peers_page(peers: &[wg::Peer]) -> Form {
                 list: ListBox::new(lines, selected),
                 icons: vec![],
             },
-        ),
+        )
+        .named(tr!("wg-peer-list")),
         Item::button_at("add", SIDE_X, LIST.y, SIDE_W, &tr!("wg-add"), true),
         Item::button_at(
             "remove",
@@ -713,7 +714,8 @@ fn olabel(id: &'static str, i: i32, text: &str) -> Item {
     Item::label_at(id, LABEL_X, orow(i) + LABEL_DY, LABEL_W, text)
 }
 
-/// A file field: its label, the path and a Browse... button at the right.
+/// A file field: its label, the path and a Browse... button at the right, named by `id` (a
+/// `browse-name` selector).
 fn file_row(id: &'static str, browse: &'static str, y: i32, text: &str) -> [Item; 2] {
     [
         edit(id, FIELD_X, y, FIELD_W - BROWSE_W - 6, text, false),
@@ -724,7 +726,8 @@ fn file_row(id: &'static str, browse: &'static str, y: i32, text: &str) -> [Item
             BROWSE_W,
             &tr!("ovpn-browse"),
             true,
-        ),
+        )
+        .named(tr!("browse-name", field = id)),
     ]
 }
 
@@ -1497,6 +1500,17 @@ mod tests {
             s.path_of("ca"),
             Some(std::path::PathBuf::from("/srv/vpn/ca.crt"))
         );
+    }
+
+    #[test]
+    fn each_browse_button_names_its_own_field() {
+        let s = OvpnSheet::new("/Settings/5", &ovpn_cfg());
+        let auth = &s.sheet.pages[TAB_AUTH];
+        let name = |id| auth.item(id).unwrap().name.clone().unwrap();
+        assert_eq!(name("ca_browse"), "Browse for the CA certificate");
+        assert_eq!(name("cert_browse"), "Browse for the user certificate");
+        assert_eq!(name("key_browse"), "Browse for the private key");
+        assert_eq!(name("static_browse"), "Browse for the static key file");
     }
 
     #[test]

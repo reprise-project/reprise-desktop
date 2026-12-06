@@ -3745,4 +3745,97 @@ mod tests {
         assert_eq!(app.wake().activate, None);
         assert_eq!(app.tray.as_ref().unwrap().take_handoff(), None);
     }
+
+    #[test]
+    fn every_control_in_every_window_has_a_name() {
+        use reprisekit::interface::Interface;
+        let ctx = test_ctx(folder::CLIENT);
+        let (mut app, _sent) = with_radios(&["/dev/1"]);
+        scanned(&mut app, scanning(&[("/ap/1", "Lab"), ("/ap/2", "Cafe")]));
+        app.open_chooser("/dev/1");
+        app.open_status("/dev/1");
+        app.open_hotspot("/dev/1");
+        app.open_keys();
+        app.open_import(ctx.forms().text);
+        let mut found = Vec::new();
+        let check = |app: &mut NetApp, found: &mut Vec<String>, opened: &[WinId]| {
+            let children: Vec<WinId> = app.children().into_iter().map(|c| c.id).collect();
+            for want in opened {
+                assert!(children.contains(want), "{want:?} is open");
+            }
+            for win in std::iter::once(repriseapp::MAIN).chain(children) {
+                let mut tree = Tree::window("Network Connections", ctx.size);
+                app.access(win, &mut tree, &ctx);
+                assert!(tree.pushed() > 1, "{win:?} pushes its controls");
+                found.extend(tree.unnamed().into_iter().map(|n| format!("{win:?}: {n}")));
+            }
+        };
+        check(
+            &mut app,
+            &mut found,
+            &[CHOOSER, STATUS, HOTSPOT, KEYS, IMPORT],
+        );
+        app.chooser_outcome(needs_key("/ap/1", nm::Security::Psk));
+        check(&mut app, &mut found, &[KEY]);
+        app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
+        check(&mut app, &mut found, &[EAP]);
+        let saved = nm::SavedProfile {
+            path: "/settings/Lab".into(),
+            id: "Lab".into(),
+            key_mgmt: "wpa-psk".into(),
+            ..nm::SavedProfile::default()
+        };
+        let row = chooser::NetRow {
+            ap: "/ap/1".into(),
+            ssid: "Lab".into(),
+            strength: 70,
+            security: nm::Security::Psk,
+            known: true,
+            keyless: false,
+            manual: false,
+            profiles: vec![saved],
+            active: false,
+            tag: String::new(),
+        };
+        app.props = wifiprops::WifiProps::new("/dev/1", &row);
+        check(&mut app, &mut found, &[PROPS]);
+        for i in [Interface::Blue, Interface::Glass] {
+            let mut ctx = test_ctx(folder::CLIENT);
+            ctx.theme = reprisekit::interfaces::theme_for(i);
+            let mut tree = Tree::window("Network Connections", ctx.size);
+            app.access(repriseapp::MAIN, &mut tree, &ctx);
+            assert!(tree.pushed() > 1, "the {i:?} folder pushes its controls");
+            found.extend(
+                tree.unnamed()
+                    .into_iter()
+                    .map(|n| format!("{i:?} folder: {n}")),
+            );
+        }
+        let px = ctx.forms().fonts.size_px;
+        let st = app.status.as_mut().expect("the status sheet");
+        found.extend(
+            st.sheet
+                .unnamed(&ctx.text, px)
+                .into_iter()
+                .map(|n| format!("status {n}")),
+        );
+        let ovpn = ovpn::from_data("Office", &[]);
+        for mut vpn in [
+            VpnWin::WireGuard(vpnsheet::WgSheet::new(&wg::Config::default(), None)),
+            VpnWin::OpenVpn(vpnsheet::OvpnSheet::new("/Settings/5", &ovpn)),
+            VpnWin::Plugin(vpnsheet::PluginSheet::new(
+                "/Settings/3",
+                "Work",
+                "vpnc",
+                &[],
+            )),
+        ] {
+            let title = vpn.title();
+            let unnamed = vpn.sheet_mut().unnamed(&ctx.text, px);
+            found.extend(unnamed.into_iter().map(|n| format!("{title}: {n}")));
+        }
+        found.sort();
+        found.dedup();
+        assert_eq!(found, Vec::<String>::new());
+    }
 }

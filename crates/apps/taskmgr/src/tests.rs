@@ -4448,3 +4448,32 @@ fn a_dismissed_prompt_for_another_users_process_ends_its_end_process_quietly() {
     t.take(s, &mut ctx);
     assert!(!end_now_up(&t), "no End Now for a process left running");
 }
+
+#[test]
+fn every_control_on_every_page_and_in_select_columns_has_a_name() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    let mut found = Vec::new();
+    for page in Page::ALL {
+        open(&mut t, &mut ctx, page);
+        let mut tree = Tree::window("Task Manager", ctx.size);
+        Extended::access(&mut t, MAIN, &mut tree, &ctx);
+        assert!(tree.pushed() > 1, "{page:?} pushes its controls");
+        found.extend(tree.unnamed().into_iter().map(|n| format!("{page:?}: {n}")));
+    }
+    open(&mut t, &mut ctx, Page::Processes);
+    t.act(Act::SelectColumns);
+    let children = t.children();
+    assert!(!children.is_empty(), "Select Columns is open");
+    for c in children {
+        let mut tree = Tree::window("Task Manager", ctx.size);
+        Extended::access(&mut t, c.id, &mut tree, &ctx);
+        assert!(tree.pushed() > 1, "{:?} pushes its controls", c.id);
+        found.extend(
+            tree.unnamed()
+                .into_iter()
+                .map(|n| format!("{:?}: {n}", c.id)),
+        );
+    }
+    assert_eq!(found, Vec::<String>::new());
+}

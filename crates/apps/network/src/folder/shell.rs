@@ -630,6 +630,7 @@ impl Folder {
             .list
             .view
             .access_editing(&ll, &ctx.text, px, tree, ROOT, "connections");
+        super::name_list(tree);
         let cm = ctx.theme.controls();
         let dl = detailspane::layout(&self.shell.details, &ctx.text, px, sl.details, &cm);
         detailspane::access(&self.shell.details, &dl, tree, ROOT);

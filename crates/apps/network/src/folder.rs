@@ -784,6 +784,7 @@ impl Folder {
             .list
             .view
             .access_editing(&ll, &ctx.text, px, tree, ROOT, "connections");
+        name_list(tree);
         let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));
         tree.set_focus(popup.unwrap_or(row));
     }
@@ -899,6 +900,13 @@ fn redraw(changed: bool) -> Outcome {
         Outcome::Redraw
     } else {
         Outcome::None
+    }
+}
+
+/// Names the connection list [`Folder::access`] and `access_shell` push under the root.
+fn name_list(tree: &mut Tree) {
+    if let Some(n) = tree.get_mut(Tree::id_of(ROOT, "connections")) {
+        n.set_label(tr!("folder-list"));
     }
 }
 
