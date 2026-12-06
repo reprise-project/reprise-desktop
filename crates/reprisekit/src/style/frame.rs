@@ -396,26 +396,28 @@ impl TitleMask {
             &alpha
         };
         let all = canvas.bounds();
-        canvas.blit_mask_over(
+        canvas.blit_mask(
             self.x,
             self.y,
             self.width,
             self.height,
             alpha,
             glow.color,
+            true,
             all,
         );
     }
 
     fn ink(&self, canvas: &mut Canvas, ink: Color) {
         let all = canvas.bounds();
-        canvas.blit_mask_over(
+        canvas.blit_mask(
             self.x,
             self.y,
             self.width,
             self.height,
             self.ink_coverage.as_ref().unwrap_or(&self.coverage),
             ink,
+            true,
             all,
         );
     }

@@ -164,7 +164,7 @@ fn body(
     );
     if glass {
         let baseline = text.baseline(title_r, true, px).unwrap_or(title_r.bottom());
-        text.draw_run_over(
+        text.draw_run(
             c,
             title_r.x,
             baseline,
@@ -176,7 +176,7 @@ fn body(
         );
         if let Some(t) = percent.as_deref() {
             let x = title_r.right() - text.measure(t, true, px);
-            text.draw_run_over(c, x, baseline, title_r, t, true, panel::INK, px);
+            text.draw_run(c, x, baseline, title_r, t, true, panel::INK, px);
         }
     } else {
         text.draw(c, title_r, &title, true, cs.button_text, Align::Left, px);
@@ -334,7 +334,7 @@ fn put(
         Align::Right => r.right() - text.measure(t, bold, px),
         _ => r.x,
     };
-    text.draw_run_over(c, x, baseline, r, t, bold, ink, px);
+    text.draw_run(c, x, baseline, r, t, bold, ink, px);
 }
 
 fn lines_body(

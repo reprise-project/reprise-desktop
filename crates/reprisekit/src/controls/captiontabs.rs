@@ -286,9 +286,8 @@ mod tests {
 
     fn over(under: u32, color: Color, alpha: u8) -> u32 {
         let a = u32::from(alpha);
-        let ch = |shift: u32, s: u8| {
-            (((under >> shift) & 0xFF) * (255 - a) + u32::from(s) * a + 127) / 255
-        };
+        let ch =
+            |shift: u32, s: u8| (((under >> shift) & 0xFF) * (255 - a) + u32::from(s) * a) / 255;
         (ch(24, 255) << 24) | (ch(16, color.r) << 16) | (ch(8, color.g) << 8) | ch(0, color.b)
     }
 

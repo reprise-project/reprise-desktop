@@ -321,10 +321,10 @@ pub(super) fn draw_title(
             active: true,
             scale: s,
         });
-        canvas.blit_mask_over(mx, my, mw, mh, &alpha, glow.color, glass);
+        canvas.blit_mask(mx, my, mw, mh, &alpha, glow.color, true, glass);
     }
     let ink = ink.as_ref().unwrap_or(&coverage);
-    canvas.blit_mask_over(mx, my, mw, mh, ink, spec.color, glass);
+    canvas.blit_mask(mx, my, mw, mh, ink, spec.color, true, glass);
     if colour {
         let clip = Rect::new(mx, my, mw as i32, mh as i32).intersect(&glass);
         let colour = text.colour_only();

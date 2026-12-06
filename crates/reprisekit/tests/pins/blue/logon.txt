@@ -1,26 +1,26 @@
-Blue tiles at rest @1 126cc7e7a004bf74
-Blue tiles at rest @2 cb4deaaebba93ba0
-Blue tile hot @1 2089e003991b6985
-Blue tile hot @2 4bf8c3cfafd95cce
-Blue tile open empty @1 688f694509e5232c
-Blue tile open empty @2 0939b137e124e730
-Blue tile open with message @1 5d2525fb6931a982
-Blue tile open with message @2 23de07b9ab2b7fc8
-Blue busy @1 a15200cbbf4abc9a
-Blue busy @2 fcad93d74234ba05
-Blue typed @1 9d151269c0d36d19
-Blue typed @2 e9d3d99a32d81540
-Blue admin shut down @1 e150d3dfd24155c0
-Blue admin shut down @2 61be07f9793b09f2
-Blue admin restart filled @1 93d1b3e919112ddd
-Blue admin restart filled @2 3e75ca27a738b1a3
-Blue shutting down @1 1155116f3591b59d
-Blue shutting down @2 7945c1b2b70cefbb
-Blue remote note @1 46ef3f8914b187ec
-Blue remote note @2 07948c65e1562810
-Blue tiles over a picture @1 806da9b7f8413f55
-Blue tiles over a picture @2 f07f1c49eea0f510
-Blue admin shut down caps lock 125% @1 af59fb628b00a142
-Blue admin shut down caps lock 125% @2 d12ca900c02fd4c2
-Blue admin shut down caps lock 150% @1 87e26236ca48c4f7
-Blue admin shut down caps lock 150% @2 61bbb83570349a64
+Blue tiles at rest @1 c518016ae8294ee7
+Blue tiles at rest @2 8e7342d1d4574c5a
+Blue tile hot @1 5e700e16d8e6104e
+Blue tile hot @2 027cb09e11f9f254
+Blue tile open empty @1 dd835dd2c41cb923
+Blue tile open empty @2 6c1c0d446ca17492
+Blue tile open with message @1 7897d679594b8029
+Blue tile open with message @2 e6e3aa2a0fca0202
+Blue busy @1 eeb3994a0801f071
+Blue busy @2 e70b7d5ed971794b
+Blue typed @1 99f225df9bb308ca
+Blue typed @2 7f4fee983566c4f2
+Blue admin shut down @1 ed66ed3313f8c0b3
+Blue admin shut down @2 a5a7a20d3cdedabc
+Blue admin restart filled @1 40cdb7e397f30fe6
+Blue admin restart filled @2 12fe2fc0007a1281
+Blue shutting down @1 4475f7878ffa6c0a
+Blue shutting down @2 84e47ad07feb3191
+Blue remote note @1 475b7d3db0b48f2f
+Blue remote note @2 80f9a43f2215cb2a
+Blue tiles over a picture @1 ebae07761155934c
+Blue tiles over a picture @2 102a5b23096fca6d
+Blue admin shut down caps lock 125% @1 b283f12579b80122
+Blue admin shut down caps lock 125% @2 d3ab80855245f83a
+Blue admin shut down caps lock 150% @1 b1ea3c56e55127d0
+Blue admin shut down caps lock 150% @2 ef03ca42f9d94d83

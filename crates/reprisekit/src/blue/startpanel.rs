@@ -121,7 +121,7 @@ pub fn draw(
         let clip = Rect::new(x, band.y, band.right() - x - g.len(8), band.height);
         let size = g.px(NAME_PX);
         let shown = text.ellipsize(&p.user, clip.width, true, size);
-        text.draw_run_over(
+        text.draw_run(
             canvas,
             x + d,
             y + d,
@@ -131,7 +131,7 @@ pub fn draw(
             m.band_shadow,
             size,
         );
-        text.draw_run_over(canvas, x, y, clip, &shown, true, m.band_ink, size);
+        text.draw_run(canvas, x, y, clip, &shown, true, m.band_ink, size);
     }
 
     let lit = p.lit();
@@ -157,7 +157,7 @@ pub fn draw(
             let clip = Rect::new(x, r.y, r.right() - x - 2 * d, r.height);
             let shown = text.ellipsize(label, clip.width, bold, size);
             let base = r.y + g.len(base);
-            text.draw_run_over(canvas, x, base, clip, &shown, bold, ink, size);
+            text.draw_run(canvas, x, base, clip, &shown, bold, ink, size);
             if keyed && p.keys && shown.chars().next() == label.chars().next() {
                 key_mark(canvas, text, x, base, clip, (&shown, 0), bold, ink, size, d);
             }
@@ -225,7 +225,7 @@ pub fn draw(
                 let x = r.x + (r.width - w - gap - aw) / 2;
                 let clip = Rect::new(r.x, r.y, r.width, r.height);
                 let y = r.y + g.len(at::ALL_BASE);
-                text.draw_run_over(canvas, x, y, clip, &all_programs(), true, ink, size);
+                text.draw_run(canvas, x, y, clip, &all_programs(), true, ink, size);
                 if p.keys {
                     key_mark(
                         canvas,
@@ -301,7 +301,7 @@ pub fn draw(
                 let pen = r.x + g.len(BUTTON_PEN);
                 let base = r.y + g.len(at::BUTTON_BASE);
                 let clip = Rect::new(pen, r.y, r.right() - pen, r.height);
-                text.draw_run_over(
+                text.draw_run(
                     canvas,
                     pen + d,
                     base + d,
@@ -311,7 +311,7 @@ pub fn draw(
                     m.band_shadow,
                     size,
                 );
-                text.draw_run_over(canvas, pen, base, clip, label, false, m.band_ink, size);
+                text.draw_run(canvas, pen, base, clip, label, false, m.band_ink, size);
                 if p.keys {
                     let (sx, sb) = (pen + d, base + d);
                     key_mark(

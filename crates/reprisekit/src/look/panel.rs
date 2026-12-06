@@ -87,7 +87,7 @@ fn haloed(ink: &Canvas, halo: TitleGlow, s: i32) -> Canvas {
     });
     let mut c = Canvas::new(ink.width, ink.height);
     let all = c.bounds();
-    c.blit_mask_over(0, 0, w, h, &alpha, halo.color, all);
+    c.blit_mask(0, 0, w, h, &alpha, halo.color, true, all);
     c.blit_over(0, 0, ink);
     c
 }

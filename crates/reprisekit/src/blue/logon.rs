@@ -546,8 +546,6 @@ struct Pen<'a> {
     px: u32,
     name_px: u32,
     ink: Color,
-    /// The canvas is translucent where text goes: it lies over a picture.
-    over: bool,
 }
 
 impl Pen<'_> {
@@ -574,10 +572,7 @@ impl Pen<'_> {
         px: u32,
         align: Align,
     ) {
-        match self.over {
-            true => with.draw_over(c, r, text, bold, self.ink, align, px),
-            false => with.draw(c, r, text, bold, self.ink, align, px),
-        }
+        with.draw(c, r, text, bold, self.ink, align, px);
     }
 
     /// `msg` wrapped to design width `w`, cut to `room` lines.
@@ -675,7 +670,6 @@ fn draw_titled(
         px,
         name_px: theme.text.px(NAME_PX) * s as u32,
         ink: sc.welcome_text,
-        over: m.over_picture,
     };
     let backdrop = cached_backdrop(sc, o.width, o.height, s, !m.over_picture);
     if m.over_picture {

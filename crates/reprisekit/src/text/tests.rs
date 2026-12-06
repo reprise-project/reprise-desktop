@@ -1140,7 +1140,6 @@ fn a_left_aligned_line_keeps_a_first_glyph_that_hooks_left_of_its_pen() {
         let roomy = Rect::new(10, 2, 100, 16);
         let ((), cuts) = crate::pins::clipped_ink(|| {
             r.draw(&mut c, roomy, "JPEG Image", false, black, Align::Left, 11);
-            r.draw_over(&mut c, roomy, "Jobs", false, black, Align::Left, 11);
         });
         cut.extend(cuts.into_iter().map(|c| (s, c.text, c.cols)));
     }
@@ -1148,7 +1147,7 @@ fn a_left_aligned_line_keeps_a_first_glyph_that_hooks_left_of_its_pen() {
 }
 
 #[test]
-fn draw_over_inks_where_draw_does_at_scale_1_and_2() {
+fn draw_inks_a_clear_canvas_where_it_inks_an_opaque_one_at_scale_1_and_2() {
     crate::pins::fonts();
     let r = TextRenderer::load(&FontConfig::default());
     let (black, white) = (Color::rgb(0, 0, 0), Color::rgb(0xFF, 0xFF, 0xFF));
@@ -1164,14 +1163,14 @@ fn draw_over_inks_where_draw_does_at_scale_1_and_2() {
         (xs.clone().min(), ys.clone().min(), xs.max(), ys.max())
     };
     for s in [1, 2] {
-        let mut over = Canvas::with_scale(120, 24, s);
-        r.draw_over(&mut over, rect, "Jobs", false, black, Align::Left, 11);
+        let mut clear = Canvas::with_scale(120, 24, s);
+        r.draw(&mut clear, rect, "Jobs", false, black, Align::Left, 11);
         let mut opaque = Canvas::with_scale(120, 24, s);
         opaque.fill_rect(opaque.bounds(), white);
         r.draw(&mut opaque, rect, "Jobs", false, black, Align::Left, 11);
         let drawn = ink_box(&opaque, &|p| p != white.argb());
         assert!(drawn.0.is_some(), "scale {s}: draw inks");
-        assert_eq!(ink_box(&over, &|p| p >> 24 != 0), drawn, "scale {s}");
+        assert_eq!(ink_box(&clear, &|p| p >> 24 != 0), drawn, "scale {s}");
     }
 }
 

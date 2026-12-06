@@ -175,7 +175,7 @@ pub fn line(
 ) -> i32 {
     let room = clip.right() - x;
     let shown = face.ellipsize(line, room, false, size);
-    face.draw_run_over(canvas, x, y, clip, &shown, false, color, size);
+    face.draw_run(canvas, x, y, clip, &shown, false, color, size);
     face.measure(&shown, false, size)
 }
 
@@ -301,11 +301,11 @@ pub fn field(
         let placed = (caret && focused && x < clip.right())
             .then(|| CaretBar::ground_at(canvas, Rect { x, ..bar }, dx, hl.as_ref(), clip));
         let strong = style.pane_inks.strong;
-        text.draw_run_over(canvas, pen, y, clip, shown, false, strong, size);
+        text.draw_run(canvas, pen, y, clip, shown, false, strong, size);
         if let Some(hl) = &hl {
             canvas.fill_rect(hl.rect, cs.hilight);
             canvas.with_clip(hl.rect, |canvas| {
-                text.draw_run_over(canvas, pen, y, clip, shown, false, cs.hilight_text, size);
+                text.draw_run(canvas, pen, y, clip, shown, false, cs.hilight_text, size);
             });
             text.draw_overhang(canvas, hl, clip, cs.hilight_text);
         }
@@ -602,7 +602,7 @@ mod tests {
                 let ink = Canvas::new(c.width, c.height).ink_coverage(|m, white| {
                     let (pen, y) = (4 + s * at::TYPED_PEN, 4 + s * at::CUE_BASE);
                     let clip = Rect::new(0, 0, c.width as i32, c.height as i32);
-                    text.draw_run_over(m, pen, y, clip, t, false, white, TEXT_PX * s as u32);
+                    text.draw_run(m, pen, y, clip, t, false, white, TEXT_PX * s as u32);
                 });
                 let inked =
                     |x: i32, y: i32| x >= 0 && y >= 0 && ink[(y * c.width as i32 + x) as usize] > 0;

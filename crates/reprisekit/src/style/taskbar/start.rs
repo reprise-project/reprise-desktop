@@ -68,9 +68,9 @@ pub(super) fn draw_start_pill(
     let all = canvas.bounds();
     if let Some(sh) = &spec.shadow {
         let alpha = sh.alpha(&coverage, w, h, s * cs);
-        canvas.blit_mask_over(x, y, w, h, &alpha, sh.color, all);
+        canvas.blit_mask(x, y, w, h, &alpha, sh.color, true, all);
     }
-    canvas.blit_mask_over(x, y, w, h, &coverage, spec.color, all);
+    canvas.blit_mask(x, y, w, h, &coverage, spec.color, true, all);
 }
 
 pub(super) fn draw_orb(

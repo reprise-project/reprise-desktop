@@ -504,7 +504,6 @@ impl Grid<'_> {
         if clip.is_empty() || blank(cell) {
             return;
         }
-        let over = self.snap.alpha < 255;
         let cells = if cell.flags.contains(Flags::WIDE) {
             2
         } else {
@@ -513,11 +512,7 @@ impl Grid<'_> {
         let w = self.m.cell_w * cells;
         if let Some(mask) = crate::boxdraw::mask(cell.ch, w, self.m.cell_h, self.scale) {
             let (w, h) = (w as usize, self.m.cell_h as usize);
-            if over {
-                c.blit_mask_over(x, y, w, h, &mask, color, clip);
-            } else {
-                c.blit_mask(x, y, w, h, &mask, color, true, clip);
-            }
+            c.blit_mask(x, y, w, h, &mask, color, true, clip);
             return;
         }
         let mut buf = [0; 4];
@@ -564,11 +559,7 @@ impl Grid<'_> {
             }
         }
         let (x, baseline) = (cells.x, cells.y + self.m.baseline);
-        if self.snap.alpha < 255 {
-            text.draw_run_over(c, x, baseline, clip, s, bold, color, size);
-        } else {
-            text.draw_run(c, x, baseline, clip, s, bold, color, size);
-        }
+        text.draw_run(c, x, baseline, clip, s, bold, color, size);
     }
 
     fn cursor(&self, c: &mut Canvas, r: usize, col: usize, shape: CursorShape, ox: i32, oy: i32) {

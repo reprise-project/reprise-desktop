@@ -184,7 +184,7 @@ pub fn glow_under(canvas: &mut Canvas, p: &Paint, r: Rect) {
         scale: p.s * s,
     });
     canvas.clear_rect(r);
-    canvas.blit_mask_over(r.x * s, r.y * s, w, h, &alpha, glow.color, r);
+    canvas.blit_mask(r.x * s, r.y * s, w, h, &alpha, glow.color, true, r);
     canvas.blit_over(r.x, r.y, &ink);
 }
 

@@ -153,7 +153,7 @@ fn an_emoji_on_a_translucent_canvas_keeps_its_colour_and_the_text_its_ink() {
     let r = tahoma();
     let mut c = Canvas::new(60, 20);
     let red = Color::rgb(0xFF, 0, 0);
-    r.draw_over(
+    r.draw(
         &mut c,
         Rect::new(0, 0, 60, 20),
         "II😀",

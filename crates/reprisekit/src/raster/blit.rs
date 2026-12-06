@@ -183,7 +183,8 @@ impl Canvas {
     /// logical. `mask` is row-major and must hold `w * h` bytes (panics
     /// otherwise). With `antialias` false the mask is thresholded. Each
     /// premultiplied channel, alpha included, moves toward the opaque ink by
-    /// the coverage, so a clear or translucent pixel takes partial ink.
+    /// the coverage, rounded down, so a clear or translucent pixel takes
+    /// partial ink. Alpha moves toward 255, so an opaque pixel stays opaque.
     #[expect(clippy::too_many_arguments)]
     pub fn blit_mask(
         &mut self,
@@ -231,31 +232,6 @@ impl Canvas {
         let mask: Vec<u8> = src.pixels.iter().map(|p| (p >> 24) as u8).collect();
         let clip = self.area();
         self.blit_mask(x, y, w as usize, h as usize, &mask, color, true, clip);
-    }
-
-    /// [`Canvas::blit_mask`] rounded to the nearest value and never
-    /// thresholded: `color` at each pixel's coverage laid over the
-    /// premultiplied pixel beneath, alpha included.
-    #[expect(clippy::too_many_arguments)]
-    pub fn blit_mask_over(
-        &mut self,
-        x: i32,
-        y: i32,
-        w: usize,
-        h: usize,
-        mask: &[u8],
-        color: Color,
-        clip: Rect,
-    ) {
-        assert!(mask.len() >= w * h, "blit_mask_over: {w}x{h} mask is short");
-        self.mask_pixels(x, y, w, h, mask, clip, |d, cov| {
-            let cov = cov as u32;
-            let ch = |shift: u32, s: u8| {
-                let dc = (*d >> shift) & 0xFF;
-                (dc * (255 - cov) + s as u32 * cov + 127) / 255
-            };
-            *d = ch(24, 255) << 24 | ch(16, color.r) << 16 | ch(8, color.g) << 8 | ch(0, color.b);
-        });
     }
 
     /// Compose premultiplied `src`, `w` x `h` device pixels, over this canvas from device pixel

@@ -292,7 +292,7 @@ pub(super) fn draw_pager_dot(canvas: &mut Canvas, dot: Rect, ink: Color, alpha: 
     let (w, h) = ((dot.width * cs) as usize, (dot.height * cs) as usize);
     let mask = vec![alpha.min(255) as u8; w * h];
     let all = canvas.bounds();
-    canvas.blit_mask_over(dot.x * cs, dot.y * cs, w, h, &mask, ink, all);
+    canvas.blit_mask(dot.x * cs, dot.y * cs, w, h, &mask, ink, true, all);
 }
 
 /// `label` centred in `r` in `ink` at `alpha`; its colour glyphs keep their colours at that alpha.
@@ -319,13 +319,14 @@ pub(super) fn draw_dimmed_number(
         .collect();
     let cs = canvas.scale();
     let all = canvas.bounds();
-    canvas.blit_mask_over(
+    canvas.blit_mask(
         r.x * cs,
         r.y * cs,
         w as usize,
         h as usize,
         &coverage,
         ink,
+        true,
         all,
     );
     if text.has_colour(label, false, size) {

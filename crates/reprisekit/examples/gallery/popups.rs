@@ -33,13 +33,14 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
     let mut app = Canvas::new(slot as u32, slot as u32);
     let mask = logo::coverage_any(slot as usize);
     let clip = app.bounds();
-    app.blit_mask_over(
+    app.blit_mask(
         0,
         0,
         slot as usize,
         slot as usize,
         &mask,
         Color::rgb(0x1F, 0x6F, 0xD8),
+        true,
         clip,
     );
     let picture = userpic::draw(userpic::Picture::Sunset, slot as u32);
@@ -143,7 +144,16 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
     let look = notifysheet::notify_look(theme).expect("Glass draws sheets");
     let icon_in = |colour: Color| {
         let mut icon = Canvas::new(slot as u32, slot as u32);
-        icon.blit_mask_over(0, 0, slot as usize, slot as usize, &mask, colour, clip);
+        icon.blit_mask(
+            0,
+            0,
+            slot as usize,
+            slot as usize,
+            &mask,
+            colour,
+            true,
+            clip,
+        );
         icon
     };
     let red = icon_in(Color::rgb(0xD8, 0x3A, 0x2E));
