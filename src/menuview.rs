@@ -669,7 +669,8 @@ fn list_anchor(layout: &reprisekit::taskbar::TaskbarLayout, i: usize) -> Rect {
 /// Where a menu row's icon comes from, so an icon theme change can look it up again.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum RowIcon {
-    Name(String),
+    /// Icon files or theme names; the row wears the first that draws.
+    Names(Vec<String>),
     Window(WindowId),
 }
 
@@ -683,15 +684,15 @@ pub(crate) struct RowIcons {
 }
 
 /// Puts `art`, icon file or theme name `key` decoded at `px`, on the rows of `items` that `waits`
-/// holds for it. A row's own icon ends its wait on the stand-in shown meanwhile. True when a row
-/// took it.
+/// holds for it, and returns those rows. A row's own icon ends its wait on the stand-in shown
+/// meanwhile.
 fn land_icon(
     items: &mut [MenuItem],
     waits: &mut Vec<(usize, String, i32)>,
     key: &str,
     px: i32,
     art: &Option<Canvas>,
-) -> bool {
+) -> Vec<usize> {
     let mut took = Vec::new();
     waits.retain(|(row, k, p)| {
         if k != key || *p != px {
@@ -706,7 +707,7 @@ fn land_icon(
     if key != crate::icon::STAND_IN {
         waits.retain(|(row, k, p)| !(took.contains(row) && k == crate::icon::STAND_IN && *p == px));
     }
-    !took.is_empty()
+    took
 }
 
 /// Whether picking `pick` closes the Glass Start menu as well. A menu open
