@@ -814,6 +814,7 @@ appearancepage-enable-transparency = Enable &transparency
 appearancepage-faster-glass-while-dragging = Faster &glass while dragging
 appearancepage-show-frames-behind-glass = Sho&w frames behind glass
 appearancepage-show-reflections = Show &reflections
+appearancepage-opaque-when-maximized = &Opaque frames and taskbar when maximized
 appearancepage-color-intensity = Color i&ntensity:
 appearancepage-blur = &Blur:
 appearancepage-dark-hours = Dark &hours:

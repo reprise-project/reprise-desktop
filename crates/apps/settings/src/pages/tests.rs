@@ -657,6 +657,7 @@ fn values_go_in_and_come_back_out() {
         glass_streaks: false,
         glass_fast_drag: false,
         glass_blur_frames: false,
+        glass_opaque_max: false,
         ..Settings::default()
     };
     let sheet = with(&glass);

@@ -263,7 +263,9 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
         ));
         fits(&mut app, Page::RemoteDesktop, true);
         if i == Interface::Glass {
-            // Given back the row's height, every page ends above the window's bottom again.
+            // Given back the row's height, every page ends above the window's bottom again,
+            // except Glass's Appearance page, whose fourth check box under the backdrop rows
+            // keeps a scrollbar down its right edge here and nothing along its bottom.
             ctx.size = (w, h + app.sheet.row_height());
             app.event(MAIN, Event::Resized, &mut ctx);
             let mut c = Canvas::new(w as u32, ctx.size.1 as u32);
@@ -271,6 +273,14 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
                 app.sheet.tabs.open = pg.index();
                 app.draw(MAIN, &mut c, &ctx);
                 let l = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px);
+                if pg == Page::Appearance {
+                    let bar = l.bar.expect("the Appearance page scrolls down here");
+                    assert!(
+                        bar.height > bar.width && bar.right() <= c.width as i32,
+                        "{pg:?} scrolls down only: {bar:?}"
+                    );
+                    continue;
+                }
                 assert_eq!(
                     l.bar, None,
                     "{pg:?} runs past the window by the row at most"
