@@ -276,11 +276,11 @@ fn equals_adds_a_history_line_to_reuse() {
     assert_eq!(calc.display(), "10");
     assert_eq!(calc.history.len(), 3, "C keeps the history");
     let sci = after(Mode::Scientific, "2*(3+4\n");
-    assert_eq!(sci.history[0].text(), "2 × ( 3 + 4 ) = 14");
+    assert_eq!(sci.history[0].text(), "2 × (3 + 4) = 14");
     let closed = after(Mode::Scientific, "(1+2)*3=");
     assert_eq!(
         closed.history[0].text(),
-        "( 1 + 2 ) × 3 = 9",
+        "(1 + 2) × 3 = 9",
         "a closed group stays in the line"
     );
     assert_eq!(shows(Mode::Scientific, "(1+2)(3+4)="), "21");
@@ -315,7 +315,7 @@ fn equals_adds_a_history_line_to_reuse() {
 fn the_expression_line_shows_the_operation_in_progress() {
     assert_eq!(after(Mode::Standard, "12+").expression(), "12 +");
     assert_eq!(after(Mode::Standard, "12+3*").expression(), "15 ×");
-    assert_eq!(after(Mode::Scientific, "2+(3*").expression(), "2 + ( 3 ×");
+    assert_eq!(after(Mode::Scientific, "2+(3*").expression(), "2 + (3 ×");
     assert_eq!(after(Mode::Standard, "12").expression(), "");
 }
 
@@ -330,7 +330,7 @@ fn the_expression_line_writes_a_function_around_its_operand() {
     assert_eq!(line(Mode::Scientific, "(1+2)q"), "(1 + 2)²");
     assert_eq!(
         line(Mode::Scientific, "(1+2)4@"),
-        "( 1 + 2 ) × √(4)",
+        "(1 + 2) × √(4)",
         "a number after ) multiplies"
     );
     assert_eq!(line(Mode::Scientific, "2+9@"), "2 + √(9)");
@@ -391,9 +391,9 @@ fn an_open_parenthesis_drops_the_function_it_replaces() {
     let calc = after(Mode::Scientific, "9@(");
     assert_eq!(calc.expression(), "(");
     let calc = after(Mode::Scientific, "9@(+1)=");
-    assert_eq!(calc.expression(), "( 0 + 1 ) =");
+    assert_eq!(calc.expression(), "(0 + 1) =");
     assert_eq!(calc.display(), "1");
-    assert_eq!(calc.history[0].text(), "( 0 + 1 ) = 1");
+    assert_eq!(calc.history[0].text(), "(0 + 1) = 1");
 }
 
 #[test]
@@ -732,4 +732,24 @@ fn a_reader_hears_each_symbol_key_by_its_name() {
     ] {
         assert!(!names.iter().any(|n| n == glyph), "no key named {glyph:?}");
     }
+}
+
+#[test]
+fn groups_are_tight_and_operators_spaced() {
+    let exp = |keys: &str| after(Mode::Scientific, keys).expression();
+    assert_eq!(exp("(1+"), "(1 +");
+    assert_eq!(exp("((1+2)"), "((1 + 2)");
+    assert_eq!(exp("((1+2))"), "((1 + 2))");
+    assert_eq!(exp("2*(3+4)"), "2 × (3 + 4)");
+    assert_eq!(exp("(1+2)4+"), "(1 + 2) × 4 +");
+    assert_eq!(
+        after(Mode::Scientific, "((1+2))=").history[0].text(),
+        "((1 + 2)) = 3"
+    );
+}
+
+#[test]
+fn a_function_after_an_open_group_has_no_gap() {
+    let calc = after(Mode::Scientific, "(4s");
+    assert!(!calc.expression().contains("( "), "{}", calc.expression());
 }
