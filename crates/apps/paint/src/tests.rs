@@ -2925,6 +2925,28 @@ fn a_scale_change_keeps_the_picture_px_at_the_views_corner() {
     }
 }
 
+#[test]
+fn the_layer_key_holds_over_a_hover_and_moves_with_a_stroke_and_the_zoom() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(41, 29, WHITE);
+    at_output(&mut p, 1.5, &mut ctx);
+    pick(&mut p, &mut ctx, Tool::Pencil);
+    let key = |p: &Paint, ctx: &Ctx| p.layer_key(MAIN, ctx).expect("the main window keys it");
+    let before = key(&p, &ctx);
+    let l = p.lay(&ctx);
+    for (x, y) in [(3, 4), (20, 10)] {
+        let (x, y) = at(&p, &l, x, y);
+        p.event(MAIN, motion(x, y), &mut ctx);
+    }
+    assert_eq!(key(&p, &ctx), before, "a hover leaves the layer as it is");
+    drag(&mut p, &mut ctx, (3, 4), (20, 10), BTN_LEFT);
+    let drawn = key(&p, &ctx);
+    assert_ne!(drawn, before, "a stroke draws the layer again");
+    p.zoom = 2;
+    assert_ne!(key(&p, &ctx), drawn, "a zoom draws the layer again");
+}
+
 /// At a fractional scale the handles and a drag's outline draw in the layer, butting the
 /// picture's device edges, and none of them on the window; the handles still answer the pointer.
 #[test]

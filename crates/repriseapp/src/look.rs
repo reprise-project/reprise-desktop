@@ -431,7 +431,7 @@ impl Host {
         self.fonts_landed = landed;
         self.ctx.text = text_for(&self.look.theme().fonts);
         for s in self.slots.iter_mut() {
-            s.dirty = true;
+            s.relooked();
         }
         self.menu_relooked();
     }
@@ -456,7 +456,7 @@ impl Host {
             self.watch_icons();
         }
         for s in self.slots.iter_mut() {
-            s.dirty = true;
+            s.relooked();
         }
         self.menu_relooked();
         // A file dialog lays out anew when the look takes the shell's chrome or leaves it, or draws

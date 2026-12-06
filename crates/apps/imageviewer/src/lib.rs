@@ -691,6 +691,10 @@ impl Extended for Viewer {
         }
     }
 
+    fn layer_key(&self, win: WinId, ctx: &Ctx) -> Option<u64> {
+        (win == MAIN).then(|| self.box_pixels_key(ctx))
+    }
+
     fn follow_scale(&mut self, win: WinId, scale: i32, ctx: &mut Ctx) {
         if win == MAIN {
             self.scale = scale.max(1);

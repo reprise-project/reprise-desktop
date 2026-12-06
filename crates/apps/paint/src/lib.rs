@@ -125,6 +125,8 @@ struct Paint {
     fraction: Option<f64>,
     /// The picture view shown in the layer, logical px, as the last draw left it clear.
     layer_at: Option<Rect>,
+    /// Events that may have changed what the layer shows: all but a hover over the main window.
+    touched: u64,
     /// The pointer's last position on the main window, finer than its events'.
     fine: repriseapp::FinePoint,
     /// The zoom the magnifier picks.
@@ -234,6 +236,7 @@ impl Paint {
             scale: 1,
             fraction: None,
             layer_at: None,
+            touched: 0,
             fine: repriseapp::FinePoint::default(),
             magnify: 4,
             grid: true,
@@ -431,6 +434,11 @@ impl App for Paint {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        let hover = matches!(ev, Event::Pointer(repriseapp::PointerInput::Motion { .. }))
+            && (win, self.held, self.sizing.is_some()) == (MAIN, None, false);
+        if !hover {
+            self.touched += 1;
+        }
         self.dialog_text = ctx.text.clone();
         self.prime(ctx);
         if self.closing {
@@ -583,6 +591,10 @@ impl Extended for Paint {
         }
     }
 
+    fn layer_key(&self, win: WinId, ctx: &Ctx) -> Option<u64> {
+        (win == MAIN).then(|| self.layer_picture_key(ctx))
+    }
+
     fn tool_window(&self, win: WinId) -> bool {
         win == FONTS
     }
@@ -592,6 +604,7 @@ impl Extended for Paint {
     }
 
     fn cancel_pointer(&mut self, win: WinId) {
+        self.touched += 1;
         match win {
             MAIN => self.let_go(),
             _ => repriseapp::reader_cancel_pointer(self, win),

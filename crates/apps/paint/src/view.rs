@@ -19,6 +19,7 @@ use reprisekit::look::widgets::{
 };
 use reprisekit::theme::Color;
 use std::cell::RefCell;
+use std::hash::{Hash, Hasher};
 
 /// The first window's size at 100% text; it grows with the text size.
 pub const INITIAL_SIZE: (i32, i32) = (640, 480);
@@ -562,6 +563,24 @@ impl Paint {
             }
         }
         out
+    }
+
+    /// What [`Paint::draw_layer_picture`] draws from, hashed: the picture through
+    /// [`Paint::touched`], the view and the caret.
+    pub(crate) fn layer_picture_key(&self, ctx: &Ctx) -> u64 {
+        let l = self.lay(ctx);
+        let (v, m) = (l.view, l.map);
+        let mut h = std::hash::DefaultHasher::new();
+        (
+            self.touched,
+            self.zoom,
+            self.grid,
+            self.sizing.map(|d| d.size),
+        )
+            .hash(&mut h);
+        (v.x, v.y, v.width, v.height, m.origin, m.p, m.d.to_bits()).hash(&mut h);
+        (self.doc.text_box.is_some() && ctx.caret_on).hash(&mut h);
+        h.finish()
     }
 
     /// The window's layer: the ground, the picture and its sizing handles at the output's own

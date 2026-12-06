@@ -227,6 +227,35 @@ fn at_scale_1_5_actual_size_shows_each_picture_pixel_on_one_device_pixel() {
 }
 
 #[test]
+fn the_layer_key_holds_over_a_hover_and_moves_with_the_zoom_and_the_frame() {
+    let dir = folder(&[("photo.bmp", 800, 600)]);
+    let mut ctx = test_ctx();
+    ctx.size = (640, 520);
+    let mut v = tooled(dir.path().join("photo.bmp"), &mut ctx);
+    v.follow_scale(MAIN, 2, &mut ctx);
+    v.follow_fraction(MAIN, Some(1.5));
+    let drawn = |v: &mut Viewer, ctx: &mut Ctx| {
+        let mut c = Canvas::with_scale(640, 520, 2);
+        ctx.at_scale(2, |ctx| v.draw(MAIN, &mut c, ctx));
+        v.layer_key(MAIN, ctx)
+            .expect("the main window keys its layer")
+    };
+    let before = drawn(&mut v, &mut ctx);
+    let over = button_at(&v, 0, &ctx);
+    motion(&mut v, over, &mut ctx);
+    assert_eq!(drawn(&mut v, &mut ctx), before, "a hover leaves the layer");
+    press(&mut v, u32::from(b'+'), &mut ctx);
+    let zoomed = drawn(&mut v, &mut ctx);
+    assert_ne!(zoomed, before, "a zoom draws the layer again");
+    v.frame += 1;
+    assert_ne!(
+        drawn(&mut v, &mut ctx),
+        zoomed,
+        "a frame draws the layer again"
+    );
+}
+
+#[test]
 fn ctrl_and_the_wheel_zoom_at_the_pointer() {
     let dir = folder(&[("big.bmp", 1200, 900), ("next.bmp", 4, 4)]);
     let mut v = opened(dir.path().join("big.bmp"));

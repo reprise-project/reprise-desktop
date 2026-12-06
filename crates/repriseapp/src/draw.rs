@@ -8,6 +8,7 @@ use crate::{Event, Host, MAIN, Scaling, Shell, WinId, filedlg};
 use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuCtx;
 use reprisekit::raster::{Canvas, Rect};
+use reprisekit::textedit::TextSpot;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1;
 use smithay_client_toolkit::{
@@ -65,7 +66,7 @@ impl Host {
         let drawn = draw_scale(s.scaling.fraction_120, s.scaling.buffer_scale, s.size);
         if drawn != s.scaling.drawn || s.scaling.layer_scale() != layer_was {
             s.dirty = true;
-            s.layer_failed = false;
+            s.layer_failed = None;
         }
     }
 
@@ -148,7 +149,8 @@ impl Host {
         self.ctx.icons.set_scale(scale);
         // Cleared: an app may leave a region alone and expect it transparent.
         let mut canvas = std::mem::replace(&mut self.slots[i].canvas, Canvas::new(0, 0));
-        let fresh = (canvas.width, canvas.height, canvas.scale()) == (w as u32, h as u32, scale);
+        let mut fresh =
+            (canvas.width, canvas.height, canvas.scale()) == (w as u32, h as u32, scale);
         if !fresh {
             canvas = Canvas::with_scale(w as u32, h as u32, scale);
         } else if !self.app.keeps_canvas(id) {
@@ -158,60 +160,34 @@ impl Host {
         self.ctx.maximized = self.slots[i].maximized;
         self.ctx.at_pick = self.slots[i].fit().at_pick();
         self.ctx.origin = self.slots[i].origin;
-        // Only the active window draws as active (a dialog's default
-        // button): a toplevel as the compositor
-        // says while the keys reach it, a flyout while it has the keyboard.
-        self.ctx.theme.active = match self.slots[i].window {
-            Shell::Toplevel(_) => self.slots[i].activation.shows(),
-            Shell::Layer(_) => self.focus == Some(id),
-        };
-        self.ctx.theme.access_keys = self.slots[i].cues.keys;
-        self.ctx.theme.maximized = self.slots[i].maximized;
         let preedit = self
             .text_input
             .as_ref()
             .filter(|t| t.entered == Some(id))
             .and_then(|t| t.preedit().cloned());
-        canvas.set_preedit(preedit);
-        canvas.set_blink_only(blink_only);
         filedlg::follow_scale(&mut *self.app, id, scale, &mut self.ctx);
-        let fraction = match self.slots[i].layer_failed {
-            true => None,
-            false => self.slots[i].scaling.layer_scale(),
+        let s = &mut self.slots[i];
+        if s.layer_failed.is_some_and(|size| size != (w, h)) {
+            s.layer_failed = None;
+        }
+        let mut fraction = match s.layer_failed {
+            Some(_) => None,
+            None => s.scaling.layer_scale(),
         };
-        self.app.follow_fraction(id, fraction);
-        self.app.follow_scale(id, scale, &mut self.ctx);
-        let paste = self.edit_menu.is_pending(id) && self.clipboard_text();
-        let within = self.menu_within((w, h));
-        let box_owner = crate::filebox::owner(&self.file_box, id);
-        let app = &mut self.app;
-        let menu = &mut self.edit_menu;
-        let last_tip = &mut self.slots[i].tip;
-        let spot = self.ctx.at_scale(scale, |ctx| {
-            match box_owner {
-                Some(owner) => Host::draw_file_box(&mut **app, owner, &mut canvas, ctx),
-                None => app.draw(id, &mut canvas, ctx),
-            }
-            // A form's label tip goes over everything; a kept canvas would keep its pixels.
-            if app.keeps_canvas(id) {
-                canvas.take_tip();
-            } else {
-                let tip = form::draw_tip(&mut canvas, &ctx.text, &ctx.forms());
-                for r in tip.iter().chain(last_tip.iter()) {
-                    canvas.widen_damage(*r);
-                }
-                *last_tip = tip;
-            }
-            let spot = canvas.take_spot();
-            let cx = MenuCtx {
-                text: &ctx.text,
-                theme: &ctx.theme,
-                px: ctx.theme.fonts.size_px,
-                within,
+        // A layer that cannot show falls back at once: the window draws again without one.
+        let spot = loop {
+            canvas.set_preedit(preedit.clone());
+            canvas.set_blink_only(blink_only);
+            let spot = self.draw_app(i, &mut canvas, scale, fraction);
+            let Err(e) = self.draw_layer(i, fraction, qh) else {
+                break spot;
             };
-            menu.drawn(id, spot.as_ref(), paste, &cx);
-            spot
-        });
+            log::warn!("layer: {e}");
+            self.slots[i].layer_failed = Some((w, h));
+            fraction = None;
+            canvas = Canvas::with_scale(w as u32, h as u32, scale);
+            fresh = false;
+        };
         self.slots[i].spot = spot.clone();
         if spot.is_some() {
             self.arm_blink();
@@ -223,9 +199,6 @@ impl Host {
             Some(_) => glass_top.clamp(0, h),
             None => 0,
         };
-        self.ctx.theme.active = true;
-        self.ctx.theme.access_keys = false;
-        self.ctx.theme.maximized = false;
         self.set_glass_top(i, (w, glass_top), qh);
         let damage = canvas.take_damage();
         canvas.set_blink_only(false);
@@ -236,7 +209,6 @@ impl Host {
         let mapped = self.slots[i].mapped;
         self.slots[i].access.state.after_draw(mapped);
         self.publish(id);
-        self.draw_layer(i, fraction, qh);
         let slot = &mut self.slots[i];
         let pool = slot.pool.as_mut().expect("ready_buffer made the pool");
         let buffer = slot.buffers[k]
@@ -271,34 +243,95 @@ impl Host {
 }
 
 impl Host {
+    /// Has the program draw slot `i` into `canvas` at `scale`, laid out for a layer at `fraction`
+    /// ([`Extended::follow_fraction`](crate::Extended::follow_fraction)), with the edit menu and
+    /// a form's tip over it. Returns the text spot the draw left.
+    fn draw_app(
+        &mut self,
+        i: usize,
+        canvas: &mut Canvas,
+        scale: i32,
+        fraction: Option<f64>,
+    ) -> Option<TextSpot> {
+        let id = self.slots[i].id;
+        // Only the active window draws as active (a dialog's default
+        // button): a toplevel as the compositor
+        // says while the keys reach it, a flyout while it has the keyboard.
+        self.ctx.theme.active = match self.slots[i].window {
+            Shell::Toplevel(_) => self.slots[i].activation.shows(),
+            Shell::Layer(_) => self.focus == Some(id),
+        };
+        self.ctx.theme.access_keys = self.slots[i].cues.keys;
+        self.ctx.theme.maximized = self.slots[i].maximized;
+        self.app.follow_fraction(id, fraction);
+        self.app.follow_scale(id, scale, &mut self.ctx);
+        let paste = self.edit_menu.is_pending(id) && self.clipboard_text();
+        let within = self.menu_within(self.slots[i].size);
+        let box_owner = crate::filebox::owner(&self.file_box, id);
+        let app = &mut self.app;
+        let menu = &mut self.edit_menu;
+        let last_tip = &mut self.slots[i].tip;
+        let spot = self.ctx.at_scale(scale, |ctx| {
+            match box_owner {
+                Some(owner) => Host::draw_file_box(&mut **app, owner, canvas, ctx),
+                None => app.draw(id, canvas, ctx),
+            }
+            // A form's label tip goes over everything; a kept canvas would keep its pixels.
+            if app.keeps_canvas(id) {
+                canvas.take_tip();
+            } else {
+                let tip = form::draw_tip(canvas, &ctx.text, &ctx.forms());
+                for r in tip.iter().chain(last_tip.iter()) {
+                    canvas.widen_damage(*r);
+                }
+                *last_tip = tip;
+            }
+            let spot = canvas.take_spot();
+            let cx = MenuCtx {
+                text: &ctx.text,
+                theme: &ctx.theme,
+                px: ctx.theme.fonts.size_px,
+                within,
+            };
+            menu.drawn(id, spot.as_ref(), paste, &cx);
+            spot
+        });
+        self.ctx.theme.active = true;
+        self.ctx.theme.access_keys = false;
+        self.ctx.theme.maximized = false;
+        spot
+    }
+
     /// Slot `i`'s [`Extended::layer`](crate::Extended::layer) at `fraction`, for the window's
-    /// commit that follows; hidden while it has none.
-    fn draw_layer(&mut self, i: usize, fraction: Option<f64>, qh: &QueueHandle<Host>) {
+    /// commit that follows; hidden while it has none, or after an error.
+    fn draw_layer(
+        &mut self,
+        i: usize,
+        fraction: Option<f64>,
+        qh: &QueueHandle<Host>,
+    ) -> Result<(), String> {
         let id = self.slots[i].id;
         let shown = (fraction.zip(self.app.layer(id)))
-            .map(|(f, at)| (at, at.scaled_by(f)))
-            .filter(|(at, device)| !at.is_empty() && !device.is_empty());
-        let Some((at, device)) = shown else {
+            .filter(|&(f, at)| !at.is_empty() && !at.scaled_by(f).is_empty());
+        let (Some((f, at)), Some(sub), Some(viewporter)) =
+            (shown, &self.subcompositor, &self.viewporter)
+        else {
             if let Some(layer) = &mut self.slots[i].layer {
                 layer.hide();
             }
-            return;
+            return Ok(());
         };
-        let mut c = Canvas::new(device.width as u32, device.height as u32);
-        self.app.draw_layer(id, &mut c, &self.ctx);
-        let (Some(sub), Some(viewporter)) = (&self.subcompositor, &self.viewporter) else {
-            return;
-        };
+        let key = self.app.layer_key(id, &self.ctx);
         let s = &mut self.slots[i];
         let layer = s.layer.get_or_insert_with(|| {
             Layer::new(s.window.wl_surface(), sub, &self.compositor, viewporter, qh)
         });
-        if let Err(e) = layer.show(&self.shm, at, &c) {
-            log::warn!("layer: {e}");
+        let (app, ctx) = (&mut self.app, &self.ctx);
+        let shown = layer.show(&self.shm, at, f, key, |c| app.draw_layer(id, c, ctx));
+        if shown.is_err() {
             layer.hide();
-            s.layer_failed = true;
-            s.dirty = true;
         }
+        shown
     }
 
     /// No shm buffer for slot `i`'s frame: it stays dirty and a timer tries again shortly. The

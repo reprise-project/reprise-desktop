@@ -185,6 +185,12 @@ pub trait Extended {
     /// Draw the layer: `c` is its rect's [`Rect::scaled_by`] at the fractional scale, one canvas
     /// px per device px.
     fn draw_layer(&mut self, _win: WinId, _c: &mut Canvas, _ctx: &Ctx) {}
+    /// A key of everything [`draw_layer`](Extended::draw_layer) would draw from now, the look
+    /// aside: while it, the layer's rect and the scale hold, the host keeps the layer it shows
+    /// and draws nothing. None draws the layer with every draw of the window.
+    fn layer_key(&self, _win: WinId, _ctx: &Ctx) -> Option<u64> {
+        None
+    }
     /// The image of the drag window `win` started ([`Reply::start_drag`]), drawn again at
     /// `scale` for an output of another scale, with [`Ctx::icons`] at that scale. None keeps the
     /// image it has.
