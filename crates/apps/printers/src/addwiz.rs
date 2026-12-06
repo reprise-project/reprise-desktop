@@ -296,7 +296,8 @@ impl AddWizard {
                     list: ListBox::new(labels, if self.typed { None } else { self.device }),
                     icons: Vec::new(),
                 },
-            ),
+            )
+            .named(tr!("wizard-found-list")),
             Item::label_at(STATUS, B.x + 18, y_status + 4, B.width - 18 - 100, &status),
             Item::button_at(
                 AGAIN,
@@ -312,7 +313,8 @@ impl AddWizard {
                 Rect::new(B.x + 18, y_typed + 18, B.width - 18, 21),
                 &self.address,
                 true,
-            ),
+            )
+            .named(tr!("wizard-address")),
             Item::label_at(
                 "hint",
                 B.x + 18,
@@ -929,6 +931,42 @@ mod tests {
             pages
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    #[test]
+    fn every_control_on_every_page_has_a_name() {
+        use reprisekit::text::TextRenderer;
+        use reprisekit::theme::Theme;
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let mut unnamed = Vec::new();
+        let mut check = |page: &str, w: &AddWizard| {
+            w.page.form.drawn_with(&theme.paint());
+            let mut tree = Tree::window("Add Printer", wizard::CLIENT);
+            w.access(&mut tree, &text, theme.fonts.size_px);
+            unnamed.extend(tree.unnamed().into_iter().map(|n| format!("{page}: {n}")));
+        };
+        let s = snap();
+        let mut w = AddWizard::new(&s, None);
+        check("searching", &w);
+        w.devices_in(Ok(found()));
+        w.network_in(Some(vec![network("Lab")]));
+        check("found", &w);
+        pick_device(&mut w, 1, &s);
+        w.event(form::Event::Pressed(wizard::NEXT), &s);
+        check("reading drivers", &w);
+        w.ppds_in(Ok(ppds()), &s);
+        check("drivers", &w);
+        let mut w = AddWizard::new(&s, None);
+        w.devices_in(Ok(found()));
+        w.network_in(None);
+        w.event(form::Event::Pressed(wizard::NEXT), &s);
+        w.add_failed(&cups::Error::NeedsHelper.text(), &s);
+        check("name error", &w);
+        let mut w = AddWizard::new(&s, None);
+        w.devices_in(Err(cups::Error::NeedsHelper));
+        check("denied", &w);
+        assert_eq!(unnamed, Vec::<String>::new());
     }
 
     #[test]

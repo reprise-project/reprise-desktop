@@ -6,6 +6,8 @@ wizard-title = Add Bluetooth Device Wizard
 ## The Devices sheet
 devices-tab-devices = Devices
 devices-tab-options = Options
+# What a screen reader calls the list of devices on the Devices tab.
+devices-list = Devices
 devices-add = &Add...
 devices-remove = &Remove
 devices-connect = &Connect
@@ -64,6 +66,8 @@ options-receive-note-missing =
 ## The Properties sheet
 props-tab-general = General
 props-title = { $name } Properties
+# What a screen reader calls the device's name field beside its icon.
+props-name = Device name
 props-type = Type:
 props-address = Address:
 props-status = Status:
@@ -82,6 +86,8 @@ wizard-search-again = &Search Again
 wizard-searching = Searching for Bluetooth devices...
 wizard-none-found = No devices were found.
 wizard-search-finished = Search finished.
+# What a screen reader calls the list of devices the search found.
+wizard-found-list = Devices found
 wizard-adding-title = Adding { $name }
 wizard-adding-subtitle = Follow any steps below to finish adding the device.
 wizard-connecting = Connecting to { $name }...

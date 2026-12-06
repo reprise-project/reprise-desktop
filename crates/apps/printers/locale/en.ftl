@@ -1,5 +1,8 @@
 # Printers: the folder, the printer properties and the Add Printer wizard.
 
+# The list of printers, as a screen reader calls it
+folder-list = Printers
+
 ## Printers folder: context menu
 folder-open = &Open
 folder-set-default = Set as De&fault Printer
@@ -74,6 +77,8 @@ props-tab-general = General
 props-tab-sharing = Sharing
 props-tab-ports = Ports
 props-tab-device = Device Settings
+# What a screen reader calls the printer's name field beside its icon.
+props-name = Printer name
 props-reading-features = Reading the printer's features...
 props-yes = Yes
 props-no = No
@@ -135,6 +140,9 @@ wizard-found-radio = A printer &found by this computer:
 wizard-search-again = &Search Again
 wizard-typed-radio = The printer is not listed. Its &address:
 wizard-address-hint = A host name, an IP address or a URI (socket://host:9100)
+# What a screen reader calls the list under the first choice and the field under the second.
+wizard-found-list = Printers found
+wizard-address = Printer address
 wizard-choose-title = Choose a printer
 wizard-choose-subtitle = Pick a printer Reprise found, or type its address.
 wizard-driver-file = Driver file: { $file }
@@ -208,6 +216,8 @@ quality-normal = Normal
 quality-high = High
 
 ## Print queue
+# What a screen reader calls the list of a printer's documents.
+queue-list = Documents
 queue-untitled = Untitled
 queue-pause = &Pause
 queue-resume = &Resume

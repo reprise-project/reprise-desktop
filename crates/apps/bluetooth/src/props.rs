@@ -76,7 +76,7 @@ pub(crate) fn set_edit(form: &mut Form, id: &str, s: &str) {
 fn page(icon: Canvas) -> Form {
     Form::new(vec![
         Item::picture(ICON, Rect::new(18, 44, 32, 32), Some(icon)),
-        Item::edit(NAME, Rect::new(70, 50, 272, 21), "", true),
+        Item::edit(NAME, Rect::new(70, 50, 272, 21), "", true).named(tr!("props-name")),
         Item::new("sep1", Rect::new(18, 90, 324, 2), Control::Separator),
         Item::label_at("type_label", LABEL_X, 102, 90, &tr!("props-type")),
         Item::label_at(TYPE, VALUE_X, 102, VALUE_W, ""),

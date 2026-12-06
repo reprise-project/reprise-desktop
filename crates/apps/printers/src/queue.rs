@@ -466,6 +466,9 @@ impl Queue {
         let r = self.list_rect(ctx);
         let lay = self.list.layout(r, ctx);
         let row = self.list.view.access(&lay, tree, ROOT, "documents");
+        if let Some(n) = tree.get_mut(Tree::id_of(ROOT, "documents")) {
+            n.set_label(tr!("queue-list"));
+        }
         let (sb, sr) = self.status_bar(ctx);
         statusbar::access(&sb, sr, ctx.theme.text, tree, ROOT);
         let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));

@@ -556,6 +556,7 @@ impl Folder {
             .list
             .view
             .access_editing(&ll, &ctx.text, px, tree, ROOT, "printers");
+        super::name_list(tree);
         for (i, (r, text, _)) in self.down_lines(sl.list, ctx).into_iter().enumerate() {
             let node = reprisekit::access::static_text(r, &text, true);
             tree.push(ROOT, ("cups down", i), node);

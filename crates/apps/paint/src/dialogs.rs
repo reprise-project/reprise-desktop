@@ -266,12 +266,14 @@ pub fn fonts_form(families: &[String], font: &textbox::Font) -> Form {
             FAMILY,
             Rect::new(8, 7, 160, reprisekit::controls::combo::COMBO_H),
             Control::Combo(Combo::new(&names, at, 12)),
-        ),
+        )
+        .named(tr!("fonts-family")),
         Item::new(
             SIZE,
             Rect::new(174, 7, 48, reprisekit::controls::combo::COMBO_H),
             Control::Combo(Combo::new(&sizes, size_at, 12)),
-        ),
+        )
+        .named(tr!("fonts-size")),
         Item::check(BOLD, 230, 10, &tr!("fonts-bold")).checked(font.bold),
         Item::check(ITALIC, 280, 10, &tr!("fonts-italic")).checked(font.italic),
         Item::check(UNDERLINE, 334, 10, &tr!("fonts-underline")).checked(font.underline),

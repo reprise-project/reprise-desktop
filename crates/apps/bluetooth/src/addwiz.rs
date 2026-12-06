@@ -579,6 +579,9 @@ impl AddWizard {
                 view.unwrap_or(ROOT),
                 "found",
             ));
+            if let Some(n) = tree.get_mut(Tree::id_of(view.unwrap_or(ROOT), "found")) {
+                n.set_label(tr!("wizard-found-list"));
+            }
             if let Some(clip) = self.list_clip() {
                 tree.clip(from, clip);
             }
@@ -821,6 +824,52 @@ mod tests {
             &t.forms,
             &ControlMetrics::CLASSIC,
         );
+    }
+
+    #[test]
+    fn every_control_on_every_page_has_a_name() {
+        let (text, forms) = (TextRenderer::load(&FontConfig::default()), Theme::default());
+        let ctx = crate::tests::test_ctx();
+        let mut found = Vec::new();
+        let mut check = |page: &str, w: &AddWizard| {
+            w.page.form.drawn_with(&forms.paint());
+            let mut tree = Tree::window("Add a device", wizard::CLIENT);
+            w.access(&mut tree, &ctx);
+            found.extend(tree.unnamed().into_iter().map(|n| format!("{page}: {n}")));
+        };
+        let mut w = AddWizard::new(&text, &forms);
+        check("welcome", &w);
+        w.page.form.set_check(READY, true);
+        w.event(form::Event::Changed(READY), &text, &forms);
+        w.event(form::Event::Pressed(wizard::NEXT), &text, &forms);
+        w.refresh(&snap(true, true), &text, &forms);
+        check("searching", &w);
+        w.refresh(&snap(true, false), &text, &forms);
+        w.list.select_row(Some(0));
+        w.sync_search();
+        check("searched", &w);
+        w.event(form::Event::Default, &text, &forms);
+        check("connecting", &w);
+        for ask in [
+            Ask::PinCode,
+            Ask::Passkey,
+            Ask::ShowPin("0000".into()),
+            Ask::Confirm(1),
+        ] {
+            let req = AgentRequest {
+                device: "/a/pad".into(),
+                ask: ask.clone(),
+                done: None,
+            };
+            w.agent(req, &text, &forms).unwrap();
+            check(&format!("{ask:?}"), &w);
+        }
+        let mut w = AddWizard::new(&text, &forms);
+        w.target = Some(dev("/a/pad", Some("Pad"), false, true));
+        w.step = Step::Pairing;
+        w.pair_failed("/a/pad", "Authentication Failed".into(), &text, &forms);
+        check("failed", &w);
+        assert_eq!(found, Vec::<String>::new());
     }
 
     /// Every page fits its text under every interface and text size: Welcome, the search

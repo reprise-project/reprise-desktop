@@ -152,6 +152,9 @@ rotate-270 = Rotate &270°
 
 ## The text toolbar
 title-fonts = Fonts
+# What a screen reader calls the font and size boxes.
+fonts-family = Font
+fonts-size = Size
 fonts-bold = &Bold
 fonts-italic = &Italic
 fonts-underline = &Underline
