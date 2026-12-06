@@ -487,12 +487,21 @@ impl Reader {
             match listed {
                 Some(Ok(owners)) => {
                     let keys: HashMap<i32, Key> = procs.iter().map(|k| (k.0, *k)).collect();
+                    // The helper names pids: one that started again since the sample is not
+                    // the process listed under it, and leaves a shared socket to the others.
+                    let mut still: HashMap<Key, bool> = HashMap::new();
                     let mut by_inode = HashMap::new();
                     for o in owners {
-                        let Some(k) = i32::try_from(o.pid).ok().and_then(|p| keys.get(&p)) else {
+                        let Some(&k) = i32::try_from(o.pid).ok().and_then(|p| keys.get(&p)) else {
                             continue;
                         };
-                        crate::sockets::claim(&mut by_inode, o.inode, *k);
+                        let runs = *still.entry(k).or_insert_with(|| {
+                            procfs::read_process(&self.root, k.0)
+                                .is_some_and(|p| p.stat.start == k.1)
+                        });
+                        if runs {
+                            crate::sockets::claim(&mut by_inode, o.inode, k);
+                        }
                     }
                     self.sockets = SocketAsk {
                         at: Some(now),
@@ -507,9 +516,10 @@ impl Reader {
                 None => {}
             }
         }
+        let listed: HashSet<&Key> = procs.iter().collect();
         (unnamed.iter())
             .filter_map(|i| Some((*i, *self.sockets.owners.get(i)?)))
-            .filter(|(_, k)| procs.contains(k))
+            .filter(|(_, k)| listed.contains(k))
             .collect()
     }
 }
@@ -836,7 +846,7 @@ pub(crate) mod tests {
 
     #[test]
     fn sockets_no_process_of_the_users_holds_are_named_from_the_helpers_list() {
-        let ours = proc_dirs(&[]);
+        let ours = proc_dirs(&[(9, 77), (12, 90)]);
         let roots = proc_dirs(&[(9, 77), (12, 90)]);
         symlink("socket:[555]", roots.path().join("9/fd/3")).unwrap();
         symlink("socket:[556]", roots.path().join("12/fd/3")).unwrap();
@@ -888,6 +898,32 @@ pub(crate) mod tests {
                 .get(&560),
             Some(&(12, 90)),
             "but again after SOCKETS_AGAIN"
+        );
+    }
+
+    #[test]
+    fn a_socket_holder_whose_pid_started_again_since_the_sample_is_not_named() {
+        let procs = [(9, 77), (12, 80)];
+        let ours = proc_dirs(&procs);
+        let roots = proc_dirs(&procs);
+        symlink("socket:[555]", roots.path().join("9/fd/3")).unwrap();
+        symlink("socket:[556]", roots.path().join("9/fd/4")).unwrap();
+        symlink("socket:[556]", roots.path().join("12/fd/3")).unwrap();
+        let stat = ours.path().join("9/stat");
+        let reused = std::fs::read_to_string(&stat)
+            .unwrap()
+            .replace(" 77 ", " 78 ");
+        let h = served_with(roots.path(), move |asked| match asked {
+            true => std::fs::write(&stat, &reused),
+            false => Ok(()),
+        });
+        let mut r = Reader::new(ours.path());
+        r.set_helper(Some(h));
+        r.begin();
+        assert_eq!(
+            r.socket_owners(Instant::now(), &[555, 556], &procs),
+            HashMap::from([(556, (12, 80))]),
+            "pid 9 started again while the helper listed it, and pid 12 still holds 556"
         );
     }
 
