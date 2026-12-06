@@ -267,23 +267,10 @@ fn count(n: u32) -> String {
 
 /// A TCP state as the State column words it; UDP has none.
 fn state_text(proto: Proto, state: State) -> String {
-    if proto == Proto::Udp {
-        return String::new();
+    match proto {
+        Proto::Udp => String::new(),
+        Proto::Tcp => tr!("net-state", state = state.key()),
     }
-    let s = match state {
-        State::Established => "established",
-        State::SynSent => "syn-sent",
-        State::SynRecv => "syn-received",
-        State::FinWait1 | State::FinWait2 => "fin-wait",
-        State::TimeWait => "time-wait",
-        State::Close => "closed",
-        State::CloseWait => "close-wait",
-        State::LastAck => "last-ack",
-        State::Listen => "listening",
-        State::Closing => "closing",
-        State::Other(_) => "other",
-    };
-    tr!("net-state", state = s)
 }
 
 /// The page's check boxes.

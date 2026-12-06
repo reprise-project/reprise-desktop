@@ -2,7 +2,6 @@
 //! 127.0.0.1:8080 with one connection to it (1000 bytes out, 300 back), the same on [::1]:8443
 //! (50 bytes out), a UDP socket on 127.0.0.1:5353 with one connected to it, and one on [::]:5355.
 
-use std::cell::RefCell;
 use std::os::unix::fs::symlink;
 use std::time::Duration;
 
@@ -196,10 +195,6 @@ fn a_reused_pid_is_a_new_process() {
     assert_eq!(got.get(&100), None);
 }
 
-thread_local! {
-    static LISTED: RefCell<Vec<Socket>> = const { RefCell::new(Vec::new()) };
-}
-
 fn tcp(inode: u64, sent: u64, received: u64) -> Socket {
     Socket {
         proto: Proto::Tcp,
@@ -221,21 +216,21 @@ fn tcp(inode: u64, sent: u64, received: u64) -> Socket {
 #[test]
 fn rates_come_from_the_byte_counts_between_readings_and_sum_per_process() {
     let root = proc_root(&[(10, Some(&[100, 101, 102]))]);
-    let mut r = Reader::new(root.path(), Some(UID), || {
-        Ok(LISTED.with_borrow(Clone::clone))
-    });
+    let mut r = Reader::new(root.path(), Some(UID));
     let udp = Socket {
         proto: Proto::Udp,
         tcp: None,
         ..tcp(102, 0, 0)
     };
-    LISTED.set(vec![tcp(100, 1000, 5000), tcp(101, 0, 0), udp.clone()]);
+    let listed = vec![tcp(100, 1000, 5000), tcp(101, 0, 0), udp.clone()];
     let t0 = Instant::now();
-    let first = r.read(t0, &[(10, 1)], |_| HashMap::new());
+    let first = r.read(t0, &listed, &[(10, 1)], |_| HashMap::new());
     assert_eq!(first.conns[0].sent_rate, None, "no rate on a first reading");
     assert_eq!(first.procs[&(10, 1)].sockets, 3);
-    LISTED.set(vec![tcp(100, 3000, 9000), tcp(101, 200, 0), udp]);
-    let second = r.read(t0 + Duration::from_secs(2), &[(10, 1)], |_| HashMap::new());
+    let listed = vec![tcp(100, 3000, 9000), tcp(101, 200, 0), udp];
+    let second = r.read(t0 + Duration::from_secs(2), &listed, &[(10, 1)], |_| {
+        HashMap::new()
+    });
     let c = &second.conns[0];
     assert_eq!((c.sent_rate, c.recv_rate), (Some(1000), Some(2000)));
     assert_eq!(c.owner, Some((10, 1)));
@@ -253,16 +248,14 @@ fn rates_come_from_the_byte_counts_between_readings_and_sum_per_process() {
 #[test]
 fn sockets_no_readable_process_holds_are_named_by_the_helper() {
     let root = proc_root(&[(10, Some(&[100]))]);
-    let mut r = Reader::new(root.path(), Some(UID), || {
-        Ok(LISTED.with_borrow(Clone::clone))
-    });
+    let mut r = Reader::new(root.path(), Some(UID));
     let roots = Socket {
         uid: 0,
         ..tcp(200, 0, 0)
     };
-    LISTED.set(vec![tcp(100, 0, 0), roots, tcp(0, 0, 0)]);
+    let listed = vec![tcp(100, 0, 0), roots, tcp(0, 0, 0)];
     let mut asked = Vec::new();
-    let net = r.read(Instant::now(), &[(10, 1), (20, 2)], |unnamed| {
+    let net = r.read(Instant::now(), &listed, &[(10, 1), (20, 2)], |unnamed| {
         asked = unnamed.to_vec();
         HashMap::from([(200, (20, 2))])
     });
@@ -528,14 +521,14 @@ fn a_shared_socket_belongs_to_the_lowest_pid() {
 #[test]
 fn a_reading_turned_back_on_starts_without_rates() {
     let root = proc_root(&[]);
-    let mut r = Reader::new(root.path(), Some(UID), || {
-        Ok(LISTED.with_borrow(Clone::clone))
-    });
-    LISTED.set(vec![tcp(100, 0, 0)]);
+    let mut r = Reader::new(root.path(), Some(UID));
+    let listed = vec![tcp(100, 0, 0)];
     let t0 = Instant::now();
-    r.read(t0, &[], |_| HashMap::new());
+    r.read(t0, &listed, &[], |_| HashMap::new());
     r.forget_rates();
-    LISTED.set(vec![tcp(100, 6000, 6000)]);
-    let later = r.read(t0 + Duration::from_secs(600), &[], |_| HashMap::new());
+    let listed = vec![tcp(100, 6000, 6000)];
+    let later = r.read(t0 + Duration::from_secs(600), &listed, &[], |_| {
+        HashMap::new()
+    });
     assert_eq!(later.conns[0].sent_rate, None);
 }
