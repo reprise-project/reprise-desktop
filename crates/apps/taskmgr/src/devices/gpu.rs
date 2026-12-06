@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use super::disk::read_trim;
+use super::pcie;
+use super::read_trim;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Card {
@@ -132,23 +133,9 @@ pub fn dpm_current(s: &str) -> Option<u64> {
         .ok()
 }
 
-/// The PCIe generation running at `speed`, as `current_link_speed` writes it: "16.0 GT/s PCIe".
-pub fn pcie_gen(speed: &str) -> Option<u8> {
-    let gts: f64 = speed.split_whitespace().next()?.parse().ok()?;
-    [2.5, 5.0, 8.0, 16.0, 32.0, 64.0]
-        .iter()
-        .position(|g| (gts - g).abs() < 0.1)
-        .map(|i| i as u8 + 1)
-}
-
 /// Card `c`'s PCIe link: its generation and lane count.
-pub fn link(c: &Card) -> Option<(u8, u32)> {
-    let pci = pci_of(&c.dev).unwrap_or(&c.dev);
-    let width = read_trim(&pci.join("current_link_width"))?
-        .parse::<u32>()
-        .ok()?;
-    let generation = pcie_gen(&read_trim(&pci.join("current_link_speed"))?)?;
-    (width > 0).then_some((generation, width))
+pub fn link(c: &Card) -> Option<pcie::Link> {
+    pcie::current(pci_of(&c.dev).unwrap_or(&c.dev))
 }
 
 /// The clocks and AMD's shared memory of card `c` under `root`; the link comes from [`link`],
@@ -274,7 +261,5 @@ mod tests {
             Some((4, 16)),
             "16 GT/s is the fourth generation"
         );
-        assert_eq!(pcie_gen("2.5 GT/s PCIe"), Some(1));
-        assert_eq!(pcie_gen("Unknown"), None);
     }
 }

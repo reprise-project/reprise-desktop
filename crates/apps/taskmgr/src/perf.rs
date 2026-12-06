@@ -10,6 +10,7 @@ use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput, Reply};
 use reprisefs::netspeed;
 use reprisekit::access::accesskit::NodeId;
 use reprisekit::access::{self, ROOT, Tree};
+use reprisekit::art::icons;
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::{self, Form, Item, View};
 use reprisekit::controls::listview::{self, Column, Group};
@@ -53,6 +54,9 @@ const FIGURE_STEP: i32 = LINE_H + 2;
 /// lines of its own stands in from its label.
 const VALUE_GAP: i32 = 8;
 const VALUE_INDENT: i32 = 12;
+/// The warning icon under a figure, square, and its gap to the warning's text.
+const WARN_ICON: i32 = 16;
+const WARN_GAP: i32 = 4;
 /// The figures column right of the graphs, and the least the graphs keep beside it.
 const FIG_W: i32 = 250;
 const GRAPHS_MIN_W: i32 = 300;
@@ -635,6 +639,7 @@ fn spec(p: Pane) -> &'static Spec {
                             tr!("figure-disk-system")
                         }),
                         ("disk_type", "disk_type_label", || tr!("figure-disk-type")),
+                        ("disk_link", "disk_link_label", || tr!("figure-disk-link")),
                         ("disk_temp", "disk_temp_label", || tr!("figure-disk-temp")),
                         ("disk_serial", "disk_serial_label", || {
                             tr!("figure-disk-serial")
@@ -795,9 +800,13 @@ pub struct GraphRow {
 /// label (`wrapped`) when it is too wide for the label's line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FigureAt {
+    /// Its value's id in the pane's [`Spec`].
+    pub id: &'static str,
     pub label: Rect,
     pub value: Rect,
     pub wrapped: bool,
+    /// Its warning under it ([`warning`]): the icon and the text.
+    pub warn: Option<(Rect, Rect)>,
 }
 
 /// A figure group placed: its index in the pane's figures (one past them is the partitions
@@ -861,10 +870,10 @@ impl Content<'_> {
         }
     }
 
-    fn value(&self, id: &str) -> &str {
+    fn value(&self, id: &str) -> Option<&str> {
         (self.values.iter())
             .find(|(i, _)| *i == id)
-            .map_or("", |(_, v)| v.as_str())
+            .map(|(_, v)| v.as_str())
     }
 
     fn width(&self, s: &str) -> i32 {
@@ -939,8 +948,14 @@ struct Stack {
     height: i32,
 }
 
+/// The ids of the warning icon and text figure `id` may show under it.
+fn warning(id: &str) -> Option<(&'static str, &'static str)> {
+    (id == "disk_link").then_some(("disk_link_warn_icon", "disk_link_warn"))
+}
+
 /// Stacks the groups at (`x`, `y`), `w` wide. A figure takes one line while its value fits
-/// right of its label, else its label's lines and then its value's, indented.
+/// right of its label, else its label's lines and then its value's, indented. A figure without
+/// a value is left out, and one with a warning has it under it, indented.
 fn stack(pane: Pane, c: &Content, (x, y): (i32, i32), w: i32, u: TextUnits) -> Stack {
     let sp = spec(pane);
     let (line_h, step) = (u.len(LINE_H), u.len(FIGURE_STEP));
@@ -965,24 +980,40 @@ fn stack(pane: Pane, c: &Content, (x, y): (i32, i32), w: i32, u: TextUnits) -> S
         let mut bottom = ry;
         let mut rows = Vec::new();
         for (id, _, label) in figures.iter() {
-            let (label, value) = (label(), c.value(id));
+            let Some(value) = c.value(id) else {
+                continue;
+            };
+            let label = label();
             let lw = c.width(&label);
-            let at = if lw + gap + c.value_width(id, value) <= iw {
+            let mut at = if lw + gap + c.value_width(id, value) <= iw {
                 FigureAt {
+                    id,
                     label: Rect::new(ix, ry, lw, line_h),
                     value: Rect::new(ix + lw + gap, ry, iw - lw - gap, line_h),
                     wrapped: false,
+                    warn: None,
                 }
             } else {
                 let label = Rect::new(ix, ry, iw, tall(c.lines(&label, iw).len()));
                 let n = c.lines(value, iw - indent).len();
                 FigureAt {
+                    id,
                     label,
                     value: Rect::new(ix + indent, label.bottom(), iw - indent, tall(n)),
                     wrapped: true,
+                    warn: None,
                 }
             };
             bottom = at.value.bottom().max(at.label.bottom());
+            if let Some(text) = warning(id).and_then(|(_, text)| c.value(text)) {
+                let (wy, side) = (bottom + lead, u.len(WARN_ICON));
+                let tx = ix + indent + side + u.len(WARN_GAP);
+                let tw = (ix + iw - tx).max(1);
+                let icon = Rect::new(ix + indent, wy, side, side);
+                let text = Rect::new(tx, wy, tw, tall(c.lines(text, tw).len()));
+                bottom = icon.bottom().max(text.bottom());
+                at.warn = Some((icon, text));
+            }
             ry = bottom + lead;
             rows.push(at);
         }
@@ -1148,7 +1179,10 @@ pub fn form_items(lay: &Layout, u: TextUnits) -> Vec<Item> {
             continue;
         };
         items.push(Item::group(id, r, &title()));
-        for ((value, label_id, label), at) in rows.iter().zip(&f.rows) {
+        for at in &f.rows {
+            let Some((value, label_id, label)) = rows.iter().find(|(v, ..)| *v == at.id) else {
+                continue;
+            };
             let (lr, vr) = (at_100(at.label), at_100(at.value));
             if at.wrapped {
                 items.push(Item::lines(label_id, lr, &[&label()]));
@@ -1156,6 +1190,12 @@ pub fn form_items(lay: &Layout, u: TextUnits) -> Vec<Item> {
             } else {
                 items.push(Item::label(label_id, lr, &label()));
                 items.push(Item::aligned(value, vr, "", Align::Right));
+            }
+            if let (Some((icon_id, text_id)), Some((icon, text))) = (warning(at.id), at.warn) {
+                let art = |px| icons::sized(&[&icons::WARNING], px);
+                let (one, two) = (art(WARN_ICON), art(2 * WARN_ICON));
+                items.push(Item::sharp_picture(icon_id, at_100(icon), one, two));
+                items.push(Item::lines(text_id, at_100(text), &[""]));
             }
         }
     }
@@ -1235,6 +1275,44 @@ fn link_text(mbps: u64) -> String {
         tr!("unit-gbps", gbps = mbps as f64 / 1000.0)
     } else {
         tr!("unit-mbps", mbps = mbps)
+    }
+}
+
+/// A disk's link: "PCIe 4.0 x4", "PCIe 3.0 x2 (supports 4.0 x4)", "SATA 6 Gb/s", "USB 5 Gb/s".
+fn disk_link_text(l: disk::Link) -> String {
+    match l {
+        disk::Link::Pcie { now: (g, w), max } => {
+            let (generation, width) = (u64::from(g), u64::from(w));
+            match max.filter(|&(mg, mw)| mg > g || mw > w) {
+                Some((mg, mw)) => tr!(
+                    "disk-link-pcie-below",
+                    generation = generation,
+                    width = width,
+                    max_generation = u64::from(mg),
+                    max_width = u64::from(mw)
+                ),
+                None => tr!("pcie-link", generation = generation, width = width),
+            }
+        }
+        disk::Link::Sata(mbps) => tr!("disk-link-sata", speed = link_text(mbps.into())),
+        disk::Link::Usb(mbps) => tr!("disk-link-usb", speed = link_text(mbps.into())),
+    }
+}
+
+/// Why a disk's link holds it back.
+fn bottleneck_text(b: disk::Bottleneck) -> String {
+    match b {
+        disk::Bottleneck::Lanes { now, of } => {
+            tr!("disk-link-lanes", now = u64::from(now), of = u64::from(of))
+        }
+        disk::Bottleneck::Slot { slot, drive } => tr!(
+            "disk-link-slot",
+            generation = u64::from(slot.0),
+            width = u64::from(slot.1),
+            drive_generation = u64::from(drive.0),
+            drive_width = u64::from(drive.1)
+        ),
+        disk::Bottleneck::Usb2 => tr!("disk-link-usb2"),
     }
 }
 
@@ -1397,6 +1475,12 @@ pub fn shown(t: &TaskMgr) -> Shown {
                     or_dash(r.map(|r| bytes_text(r.written_total))),
                 ),
             ]);
+            if let Some(link) = r.and_then(|r| r.disk.link) {
+                values.push(("disk_link", disk_link_text(link)));
+            }
+            if let Some(b) = r.and_then(|r| r.disk.bottleneck) {
+                values.push(("disk_link_warn", bottleneck_text(b)));
+            }
             if let Some(Hist::Disk {
                 active,
                 read,

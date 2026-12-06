@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use super::disk::read_trim;
+use super::read_trim;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {

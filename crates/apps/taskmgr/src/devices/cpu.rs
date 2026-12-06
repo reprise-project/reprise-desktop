@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use super::disk::read_trim;
+use super::read_trim;
 
 /// What the processor is, read once per rescan.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

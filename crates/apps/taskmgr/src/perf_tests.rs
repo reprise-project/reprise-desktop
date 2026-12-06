@@ -81,6 +81,11 @@ fn readings(k: f64) -> devices::Readings {
                 kind: disk::Kind::Nvme,
                 serial: Some("SN0001".into()),
                 wwn: Some("eui.ace42e0001".into()),
+                link: Some(disk::Link::Pcie {
+                    now: (4, 2),
+                    max: Some((4, 4)),
+                }),
+                bottleneck: Some(disk::Bottleneck::Lanes { now: 2, of: 4 }),
             },
             rates: Some(DiskRates {
                 active: 0.5 * k,
@@ -491,7 +496,7 @@ fn the_gpu_pane_says_where_its_usage_comes_from() {
     assert_eq!(text(&t, "vram_shared"), "138 MB of 12.0 GB");
     assert_eq!(text(&t, "gpu_core"), "800 MHz");
     assert_eq!(text(&t, "gpu_mem_clock"), "2.80 GHz");
-    assert_eq!(text(&t, "gpu_link"), "PCIe Gen 4 x16");
+    assert_eq!(text(&t, "gpu_link"), "PCIe 4.0 x16");
     assert_eq!(text(&t, "gpu_bus"), "0000:07:00.0");
     assert_eq!(text(&t, "gpu_video"), "-", "no video engine reading");
 }
@@ -540,6 +545,8 @@ fn each_pane_shows_its_figures_and_a_dash_where_one_is_missing() {
                 ("disk_type", "NVMe"),
                 ("disk_temp", "32 \u{b0}C"),
                 ("disk_wwn", "eui.ace42e0001"),
+                ("disk_link", "PCIe 4.0 x2 (supports 4.0 x4)"),
+                ("disk_link_warn", "Running at x2 of x4"),
             ],
         ),
         (
@@ -569,6 +576,37 @@ fn each_pane_shows_its_figures_and_a_dash_where_one_is_missing() {
             assert_eq!(text(&t, id), *v, "{k:?} {id}");
         }
     }
+}
+
+#[test]
+fn a_disk_without_a_known_link_leaves_the_link_figure_and_its_warning_out() {
+    let mut ctx = ctx();
+    let mut t = perf_mgr(&mut ctx);
+    pick(&mut t, &Key::Disk("nvme0n1".into()));
+    pages::follow_form(&mut t, &ctx);
+    let ids = [
+        "disk_link_label",
+        "disk_link",
+        "disk_link_warn_icon",
+        "disk_link_warn",
+    ];
+    for id in ids {
+        assert!(t.form.item(id).is_some(), "{id} shows");
+    }
+    let mut s = with_devices(0.5);
+    s.devices.disks[0].disk.link = None;
+    s.devices.disks[0].disk.bottleneck = None;
+    t.take(s, &mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    for id in ids {
+        assert!(t.form.item(id).is_none(), "{id} left out");
+    }
+    assert_eq!(text(&t, "disk_type"), "NVMe");
+    assert_eq!(
+        text(&t, "disk_temp"),
+        "32 \u{b0}C",
+        "the figures under it move up"
+    );
 }
 
 /// Calls `f` with each device picked at each size, its form followed.
@@ -720,8 +758,9 @@ fn no_figure_cut_in(ctx: Ctx) {
                     continue;
                 };
                 assert_eq!(f.rows.len(), rows.len(), "{size:?} {k:?}: every figure");
-                for ((id, _, label), at) in rows.iter().zip(&f.rows) {
-                    let (label, value) = (label(), text(t, id));
+                for at in &f.rows {
+                    let (_, _, label) = rows.iter().find(|r| r.0 == at.id).unwrap();
+                    let (label, value) = (label(), text(t, at.id));
                     if at.wrapped {
                         assert!(fits(&label, at.label), "{size:?} {k:?}: {label} whole");
                         assert!(fits(&value, at.value), "{size:?} {k:?}: {value} whole");
@@ -772,10 +811,10 @@ fn a_figure_that_wrapped_stays_wrapped_until_the_device_or_the_size_changes() {
         let lay = pages::layout(t, ctx).perf.unwrap();
         let sp = spec(Pane::Cpu);
         (lay.figures.iter())
-            .filter_map(|f| Some(sp.figures.get(f.index)?.2.iter().zip(&f.rows)))
-            .flatten()
-            .find(|((id, _, _), _)| *id == "cpu_governor")
-            .map(|(_, at)| at.wrapped)
+            .filter(|f| f.index < sp.figures.len())
+            .flat_map(|f| &f.rows)
+            .find(|at| at.id == "cpu_governor")
+            .map(|at| at.wrapped)
             .expect("the governor figure")
     };
     let long = "a governor named far too long for its line, longer than the column is wide at any size this test lays the page out at";
