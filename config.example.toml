@@ -1112,8 +1112,8 @@ keys = "Super+p"             # moves to the next, letting go of Super or Enter p
 action = "display-switcher"
 
 [[keybinds]]                 # the keyboard to the taskbar, on Start: arrows walk it, Enter
-keys = "Super+t"             # clicks, the Menu key or Shift+F10 opens a menu, Esc goes back
-action = "focus-taskbar"
+keys = "Super+t"             # clicks, the Menu key or Shift+F10 opens a menu, Esc goes back;
+action = "focus-taskbar"     # pressed again, the next task button (Shift: the one before)
 
 [[keybinds]]                 # the same, on the notification area
 keys = "Super+b"

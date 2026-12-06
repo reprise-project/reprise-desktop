@@ -1,5 +1,6 @@
-//! The taskbar with the keyboard: Super+T (`focus-taskbar`) puts it on Start, Super+B (`focus-tray`)
-//! on the notification area. Escape hands the keyboard back; anything else taking it ends this.
+//! The taskbar with the keyboard: Super+T (`focus-taskbar`) puts it on Start and each further press
+//! on the next task button (Shift: the one before), Super+B (`focus-tray`) on the notification
+//! area. Escape hands the keyboard back; anything else taking it ends this.
 
 use reprisekit::taskbar::TaskbarHit;
 use reprisekit::taskbarfocus::{self, BarKey};
@@ -28,14 +29,7 @@ pub struct BarKeys {
 
 impl State {
     pub fn focus_taskbar(&mut self, tray: bool) {
-        let p = self.pointer_location();
-        let Some(output) = self.output_at(p.x, p.y) else {
-            return;
-        };
-        let Some((tree, items)) = (self.bars.iter())
-            .find(|b| b.output == output)
-            .map(|b| (b.tree, taskbarfocus::items(&b.layout)))
-        else {
+        let Some((tree, items)) = self.pointer_bar() else {
             return;
         };
         let at = if tray {
@@ -44,6 +38,29 @@ impl State {
             TaskbarHit::Start
         };
         self.focus_bar_item(tree, at);
+    }
+
+    /// Super+T, Shift held or not: `taskbarfocus::hop` on the bar with the keyboard, else on the
+    /// pointer's.
+    pub fn hop_taskbar(&mut self, back: bool) {
+        if let Some(k) = self.bar_shared.keys
+            && let Some(items) = self.bar(k.bar).map(|b| taskbarfocus::items(&b.layout))
+        {
+            let at = taskbarfocus::hop(&items, taskbarfocus::fit(&items, k.at), back);
+            self.set_bar_focus(k.bar, at);
+            return;
+        }
+        if let Some((tree, items)) = self.pointer_bar() {
+            self.focus_bar_item(tree, taskbarfocus::hop(&items, None, back));
+        }
+    }
+
+    fn pointer_bar(&self) -> Option<(TreeId, Vec<TaskbarHit>)> {
+        let p = self.pointer_location();
+        let output = self.output_at(p.x, p.y)?;
+        (self.bars.iter())
+            .find(|b| b.output == output)
+            .map(|b| (b.tree, taskbarfocus::items(&b.layout)))
     }
 
     pub fn focus_bar_item(&mut self, tree: TreeId, at: TaskbarHit) {
@@ -431,5 +448,78 @@ mod tests {
                 .iter()
                 .all(|t| h.state.win(t.id).is_some_and(|w| !w.minimized))
         );
+    }
+
+    const KEY_LEFTMETA: u32 = 125;
+    const KEY_LEFTSHIFT: u32 = 42;
+    const KEY_T: u32 = 20;
+
+    /// A harness with three windows of one client and `binds` added.
+    fn three_windows(binds: &[&str]) -> (crate::harness::Harness, crate::harness::TestClient) {
+        let mut config = crate::config::Config::default();
+        for keys in binds {
+            let (mods, keysym) = crate::config::parse_keybind(keys).expect("a chord");
+            config.keybinds.insert(
+                0,
+                crate::config::Keybind {
+                    mods,
+                    trigger: crate::config::Trigger::Key(keysym),
+                    action: crate::config::Action::FocusTaskbar,
+                },
+            );
+        }
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        for app in ["test.a", "test.b", "test.c"] {
+            h.map_toplevel(&mut c, app, 300, 200);
+        }
+        h.roundtrip(&mut c);
+        h.pointer_to(500.0, 400.0);
+        (h, c)
+    }
+
+    /// Super+T, with Shift when asked: where the bar's keyboard is then.
+    fn press(h: &mut crate::harness::Harness, shift: bool) -> Option<TaskbarHit> {
+        h.key(KEY_LEFTMETA, true);
+        if shift {
+            h.key(KEY_LEFTSHIFT, true);
+        }
+        h.key(KEY_T, true);
+        h.key(KEY_T, false);
+        if shift {
+            h.key(KEY_LEFTSHIFT, false);
+        }
+        h.key(KEY_LEFTMETA, false);
+        h.dispatch();
+        h.state.bar_shared.keys.map(|k| k.at)
+    }
+
+    #[test]
+    fn repeated_super_t_walks_the_task_buttons_with_their_previews_and_shift_walks_back() {
+        let (mut h, _c) = three_windows(&[]);
+        assert_eq!(press(&mut h, false), Some(TaskbarHit::Start));
+        assert_eq!(press(&mut h, false), Some(TaskbarHit::Task(0)));
+        assert_eq!(press(&mut h, false), Some(TaskbarHit::Task(1)));
+        let bar = h.state.bars[0].tree;
+        assert_eq!(
+            crate::taskpreview::armed_for(&h.state),
+            Some((bar, 1)),
+            "the preview follows"
+        );
+        assert_eq!(press(&mut h, true), Some(TaskbarHit::Task(0)));
+        assert_eq!(
+            press(&mut h, true),
+            Some(TaskbarHit::Task(2)),
+            "wraps to the last"
+        );
+        assert_eq!(h.state.focused, None, "the bar keeps the keyboard");
+    }
+
+    #[test]
+    fn focus_taskbar_bound_with_shift_steps_forward() {
+        let (mut h, _c) = three_windows(&["Super+Shift+t"]);
+        assert_eq!(press(&mut h, true), Some(TaskbarHit::Start));
+        assert_eq!(press(&mut h, true), Some(TaskbarHit::Task(0)));
     }
 }

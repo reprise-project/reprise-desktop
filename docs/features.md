@@ -12,7 +12,7 @@ With `[taskbar] pinned` on (Glass default), right-click a task button for its ju
 
 The taskbar menu cascades or tiles windows, opens Task Manager (`Ctrl+Shift+Escape`) and locks the bar. Quiet tray icons hide behind an overflow arrow (configured via Customize...). Click the clock for a monthly calendar with `evolution-data-server` events (`[taskbar] calendar_events`), or double-click it to open Date and Time Properties.
 
-Keyboard navigation: `Super+T` focuses Start, `Super+B` focuses the tray, `Super+1` to `Super+9` activate task buttons, `Super+D` shows the desktop, and holding `Super+,` previews the desktop (`[taskbar] peek`). Arrow keys navigate task buttons and live previews (`Enter` activates, `Delete` closes, `Escape` cancels).
+Keyboard navigation: `Super+T` focuses Start and each further press the next task button with its preview (`Shift+Super+T` steps back), `Super+B` focuses the tray, `Super+1` to `Super+9` activate task buttons, `Super+D` shows the desktop, and holding `Super+,` previews the desktop (`[taskbar] peek`). Arrow keys navigate task buttons and live previews (`Enter` activates, `Delete` closes, `Escape` cancels).
 
 ## Start menu and launcher
 
