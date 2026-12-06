@@ -52,7 +52,7 @@ use smithay::{
 
 use x11rb::properties::{WmSizeHints, WmSizeHintsSpecification};
 
-use crate::clipboard::{Owner, answer};
+use crate::clipboard::Owner;
 use crate::compositor::State;
 use crate::placement::Subject;
 use crate::raster::Rect;
@@ -677,6 +677,7 @@ impl State {
                 self.clipboard_changed();
             }
             SelectionTarget::Primary => {
+                self.clip.primary_offered.clone_from(&mimes);
                 set_primary_selection(&self.dh, &self.seat, mimes, Owner::X11(xwm, from));
             }
         }
@@ -1264,20 +1265,7 @@ impl XwmHandler for State {
         mime_type: String,
         fd: OwnedFd,
     ) {
-        let own = match selection {
-            SelectionTarget::Clipboard => current_data_device_selection_userdata(&self.seat)
-                .and_then(|o| match &*o {
-                    Owner::Reprise(offers) => answer(offers, &mime_type).cloned(),
-                    Owner::X11(..) => None,
-                }),
-            SelectionTarget::Primary => {
-                current_primary_selection_userdata(&self.seat).and_then(|o| match &*o {
-                    Owner::Reprise(offers) => answer(offers, &mime_type).cloned(),
-                    Owner::X11(..) => None,
-                })
-            }
-        };
-        if let Some(bytes) = own {
+        if let Some(bytes) = self.own_answer(selection, &mime_type) {
             reprisefs::pipe::write_detached(fd, bytes);
             return;
         }
@@ -1335,7 +1323,10 @@ impl XwmHandler for State {
                     self.clipboard_changed();
                 }
             }
-            SelectionTarget::Primary => clear_primary_selection(&self.dh, &self.seat),
+            SelectionTarget::Primary => {
+                self.clip.primary_offered.clear();
+                clear_primary_selection(&self.dh, &self.seat);
+            }
         }
     }
 
@@ -1374,6 +1365,25 @@ mod tests {
     use super::*;
 
     use reprisekit::classic::frame::FrameGeometry;
+
+    #[test]
+    fn reprises_primary_selection_is_announced_to_x11_with_its_text() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.clip_offer_primary("picked");
+        let told = &h.state.xwayland.selections[slot(SelectionTarget::Primary)];
+        assert_eq!(
+            told.as_deref(),
+            Some(&crate::clipboard::TEXT_MIMES.map(String::from)[..])
+        );
+        let read = h.state.own_answer(SelectionTarget::Primary, "UTF8_STRING");
+        assert_eq!(read.as_deref(), Some(&b"picked"[..]));
+        assert_eq!(
+            h.state
+                .own_answer(SelectionTarget::Clipboard, "UTF8_STRING"),
+            None
+        );
+    }
 
     #[test]
     fn the_bridge_sees_a_wayland_windows_flatpak_app_as_the_focus() {

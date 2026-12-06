@@ -5,7 +5,7 @@ use reprisekit::controls::tooltip::{NOTIFY_BUTTONS, NotifyHit, ReplyField};
 use std::time::Instant;
 
 use crate::compositor::State;
-use crate::input::{BTN_LEFT, BTN_RIGHT, Hit, Interaction};
+use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Hit, Interaction};
 use crate::raster::Rect;
 use crate::tray::notify::DEFAULT_ACTION;
 
@@ -55,7 +55,8 @@ fn chip_hit(v: &NotifyView, x: f64, y: f64) -> Option<Rect> {
 
 /// A press of `button` on a balloon or the chip at layout point (`x`, `y`); true when the pointer
 /// now holds a button. Any button but the left dismisses a balloon, except a right press on the
-/// reply field, which opens its edit menu.
+/// reply field, which opens its edit menu, and a middle press there, which pastes the primary
+/// selection at the press.
 pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
     let target = press_target(&mut state.notify, x, y, Instant::now());
     if hold_clocks(state) {
@@ -73,6 +74,12 @@ pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
     if button == BTN_RIGHT && hit == NotifyHit::Field {
         field_press(state, i, &drawn, lx, true);
         state.open_edit_menu(Some((x as i32, y as i32)));
+        return false;
+    }
+    if button == BTN_MIDDLE && hit == NotifyHit::Field {
+        let serial = state.notify.stack[i].serial;
+        field_press(state, i, &drawn, lx, false);
+        state.clip_paste_primary(crate::clipboard::PasteTarget::NotifyReply(serial));
         return false;
     }
     let hit = if button == BTN_LEFT {

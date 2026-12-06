@@ -605,6 +605,7 @@ pub fn engage(state: &mut State) {
     state.aids_reset();
     seal(state, |s| raise(s, Side::Console));
     refit_side(state, Side::Console);
+    state.follow_pick_field();
     // The covers are opaque from their first frame; only the screen on them comes in.
     if let Some(l) = state.lock.console.as_mut() {
         l.view.model.enter();

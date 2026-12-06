@@ -410,28 +410,48 @@ impl State {
     /// under the pointer unless the press is inside the selection, and `true` leaves the box to
     /// its edit menu; elsewhere `rename_press` decides.
     pub fn rename_right_press(&mut self, lx: f64, ly: f64) -> bool {
-        let Some(view) = self.desktop.as_ref() else {
+        let Some(i) = self.rename_index_at(lx, ly) else {
             return false;
         };
-        let Some((index, edit)) = view.rename.as_ref() else {
-            return false;
-        };
-        let Some(cell) = view.cells.get(*index) else {
-            return false;
-        };
-        let theme = &self.config.theme;
-        let lay = desktop::edit_layout(theme, &self.text, edit, self.desktop_grid());
-        let (x, y) = (lx as i32 - cell.x, ly as i32 - cell.y);
-        if !lay.rect.contains(x, y) {
-            return false;
-        }
-        let i = lay.index_at(&self.text, theme.fonts.size_px, x, y);
         if let Some((_, edit)) = self.desktop.as_mut().and_then(|d| d.rename.as_mut()) {
             edit.press_for_menu(i);
         }
         self.restart_caret();
         self.relayout_desktop();
         true
+    }
+
+    /// A middle press at layout (`lx`, `ly`) during a rename: inside the edit box the caret moves
+    /// under the pointer and the primary selection's text pastes there; elsewhere `false`, and
+    /// `rename_press` decides.
+    pub fn rename_middle_press(&mut self, lx: f64, ly: f64) -> bool {
+        let Some(i) = self.rename_index_at(lx, ly) else {
+            return false;
+        };
+        let Some(d) = self.desktop.as_mut() else {
+            return false;
+        };
+        let serial = d.rename_serial;
+        if let Some((_, edit)) = d.rename.as_mut() {
+            edit.press_middle(i);
+        }
+        self.restart_caret();
+        self.relayout_desktop();
+        self.clip_paste_primary(crate::clipboard::PasteTarget::Rename(serial));
+        true
+    }
+
+    /// The rename's text index under layout (`lx`, `ly`), when that is inside its edit box.
+    fn rename_index_at(&self, lx: f64, ly: f64) -> Option<usize> {
+        let view = self.desktop.as_ref()?;
+        let (index, edit) = view.rename.as_ref()?;
+        let cell = view.cells.get(*index)?;
+        let theme = &self.config.theme;
+        let lay = desktop::edit_layout(theme, &self.text, edit, self.desktop_grid());
+        let (x, y) = (lx as i32 - cell.x, ly as i32 - cell.y);
+        lay.rect
+            .contains(x, y)
+            .then(|| lay.index_at(&self.text, theme.fonts.size_px, x, y))
     }
 
     /// A left press at layout (`lx`, `ly`) while a rename is in progress:

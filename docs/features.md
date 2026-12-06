@@ -58,7 +58,7 @@ Wallpapers support fill, fit, stretch, tile, centre, slideshows, per-desktop ima
 
 ## Clipboard, emoji and screenshots
 
-`Super+V` opens an in-memory history of the last 25 text and image copies, excluding password managers. The last copy persists after its app quits, and middle-click paste works. Text picked in Notepad, Sticky Notes or the fields of Notepad's and most programs' dialogs, by dragging, a double click or `Shift` with the arrows, becomes the primary selection when the drag ends or `Shift` is let go, and a middle click in one of them pastes the primary selection where it lands.
+`Super+V` opens an in-memory history of the last 25 text and image copies, excluding password managers. The last copy persists after its app quits, and middle-click paste works. Text picked in Notepad, Sticky Notes, the fields of Notepad's and most programs' dialogs, or Reprise's own fields (Run and the other boxes Reprise draws, a desktop icon's name, the search fields of the Start menu, the launcher, clipboard history and the emoji picker, a notification's reply), by dragging, a double click or `Shift` with the arrows, becomes the primary selection when the drag ends or `Shift` is let go, and a middle click in one of them pastes the primary selection where it lands (at the caret in a search field).
 
 `Super+.` opens an emoji picker at the caret (requires a colour emoji font). Colour emoji, including skin tones, ZWJ sequences, flags and keycaps, render across titles, menus and text fields. Path inputs complete inline, and Reprise text fields provide an Edit menu (`Shift+F10`, Menu key or right-click).
 

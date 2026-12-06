@@ -184,6 +184,12 @@ fn reply_field(v: &mut NotifyView) -> Option<&mut ReplyField> {
     v.stack[i].reply.as_mut()
 }
 
+/// The pick by Shift and the keys in the reply field of balloon `serial`, once it settles.
+pub fn take_pick(state: &mut State, serial: u64) -> Option<String> {
+    let b = state.notify.stack.iter_mut().find(|b| b.serial == serial)?;
+    b.reply.as_mut()?.edit.settle_pick()
+}
+
 /// A press the key route sent to the focused reply field: Enter sends, Escape collapses, an editing
 /// key edits. Paste asks for the clipboard's text, which lands in `paste`.
 pub fn key(state: &mut State, k: &DialogKey) {
