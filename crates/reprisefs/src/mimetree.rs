@@ -7,7 +7,8 @@ use reprisexdg::worker::{WAIT, Worker};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{LazyLock, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Clone, Debug, Default)]
 pub struct MimeTree {
@@ -21,57 +22,18 @@ impl MimeTree {
         MimeTree::load_from(&crate::apps::mime_dirs())
     }
 
-    /// [`MimeTree::load`], read once per process on a worker for [`WAIT`]: the user's folder can
-    /// sit on a network mount that stopped answering. Past the wait the system's folders stand in
-    /// until that read lands; a read that ends without a tree is asked again by the next call.
-    pub fn shared() -> &'static MimeTree {
-        static TREE: OnceLock<MimeTree> = OnceLock::new();
-        static SYSTEM: OnceLock<MimeTree> = OnceLock::new();
-        static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("mime tree"));
-        /// A read is out, from its ask until its job ends or is dropped.
-        static OUT: AtomicBool = AtomicBool::new(false);
-        /// Taken by the caller that asks, so a second waits for that ask.
-        static ASKING: Mutex<()> = Mutex::new(());
-        struct Ends;
-        impl Drop for Ends {
-            fn drop(&mut self) {
-                OUT.store(false, Ordering::Release);
-            }
-        }
-        if let Some(tree) = TREE.get() {
-            return tree;
-        }
-        let asking = ASKING.lock().unwrap_or_else(|e| e.into_inner());
-        if !OUT.swap(true, Ordering::AcqRel) {
-            let ends = Ends;
-            // Checked after the swap, which sees the tree of a read that ended just before it.
-            if TREE.get().is_none() {
-                let read = READS.send(move || {
-                    let _ends = ends;
-                    drop(TREE.set(MimeTree::load()));
-                });
-                read.wait(WAIT);
-            }
-        }
-        drop(asking);
-        TREE.get().unwrap_or_else(|| {
-            SYSTEM.get_or_init(|| {
-                log::warn!("mime types: home does not answer; its types are left out");
-                let dirs = crate::apps::mime_dirs();
-                MimeTree::load_from(
-                    &dirs
-                        .into_iter()
-                        .filter(|d| !under_home(d))
-                        .collect::<Vec<_>>(),
-                )
-            })
-        })
+    /// [`MimeTree::load`], shared by the process and read again, at most every 5 s, when its
+    /// files change.
+    pub fn shared() -> Arc<MimeTree> {
+        static LIVE: LazyLock<Live> =
+            LazyLock::new(|| Live::new(crate::apps::mime_dirs(), RECHECK));
+        LIVE.get()
     }
 
     pub fn load_from(dirs: &[PathBuf]) -> MimeTree {
         let read = |d: &PathBuf, f: &str| std::fs::read_to_string(d.join(f)).unwrap_or_default();
-        let aliases: Vec<String> = dirs.iter().map(|d| read(d, "aliases")).collect();
-        let subclasses: Vec<String> = dirs.iter().map(|d| read(d, "subclasses")).collect();
+        let [aliases, subclasses] =
+            FILES.map(|f| dirs.iter().map(|d| read(d, f)).collect::<Vec<String>>());
         MimeTree::parse(
             aliases.iter().map(String::as_str),
             subclasses.iter().map(String::as_str),
@@ -165,6 +127,118 @@ impl MimeTree {
         }
         out
     }
+}
+
+/// How long [`MimeTree::shared`] keeps a tree before it looks for a changed database.
+const RECHECK: Duration = Duration::from_secs(5);
+
+/// Each `aliases` and `subclasses` file's mtime and length, None for a missing one.
+type Stamp = Vec<Option<(SystemTime, u64)>>;
+
+/// A tree from `dirs`, read and looked at again (`every`) on a worker: the user's folder can sit
+/// on a stopped network mount, so a call waits only [`WAIT`] for the first read and never a look.
+struct Live {
+    dirs: Vec<PathBuf>,
+    every: Duration,
+    reads: Worker,
+    /// The tree, the stamp it was read at, and when the files were last looked at.
+    tree: Mutex<Option<(Arc<MimeTree>, Stamp, Instant)>>,
+    system: OnceLock<Arc<MimeTree>>,
+    /// A read or a look is out, from its ask until its job ends or is dropped.
+    out: AtomicBool,
+    /// Taken by the caller that asks for the first read, so a second waits for that ask.
+    asking: Mutex<()>,
+}
+
+/// Clears [`Live::out`] when the job holding it ends or is dropped unrun.
+struct Ends(&'static AtomicBool);
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+impl Live {
+    fn new(dirs: Vec<PathBuf>, every: Duration) -> Live {
+        Live {
+            dirs,
+            every,
+            reads: Worker::new("mime tree"),
+            tree: Mutex::new(None),
+            system: OnceLock::new(),
+            out: AtomicBool::new(false),
+            asking: Mutex::new(()),
+        }
+    }
+
+    fn get(&'static self) -> Arc<MimeTree> {
+        if let Some(tree) = self.current() {
+            return tree;
+        }
+        let asking = lock(&self.asking);
+        if !self.out.swap(true, Ordering::AcqRel) {
+            let ends = Ends(&self.out);
+            // Checked after the swap, which sees the tree of a read that ended just before it.
+            if lock(&self.tree).is_none() {
+                let read = self.reads.send(move || {
+                    let _ends = ends;
+                    self.read();
+                });
+                read.wait(WAIT);
+            }
+        }
+        drop(asking);
+        self.current().unwrap_or_else(|| {
+            let system = || {
+                log::warn!("mime types: home does not answer; its types are left out");
+                let dirs = self.dirs.iter().filter(|d| !under_home(d)).cloned();
+                Arc::new(MimeTree::load_from(&dirs.collect::<Vec<_>>()))
+            };
+            self.system.get_or_init(system).clone()
+        })
+    }
+
+    /// The tree read so far, sending a look at the files when it is due.
+    fn current(&'static self) -> Option<Arc<MimeTree>> {
+        let mut held = lock(&self.tree);
+        let (tree, stamp, looked) = held.as_mut()?;
+        if looked.elapsed() >= self.every && !self.out.swap(true, Ordering::AcqRel) {
+            *looked = Instant::now();
+            let (ends, stamp) = (Ends(&self.out), stamp.clone());
+            drop(self.reads.send(move || {
+                let _ends = ends;
+                if self.stamp() != stamp {
+                    self.read();
+                }
+            }));
+        }
+        Some(tree.clone())
+    }
+
+    /// Stamped before the read: a write in between leaves an old stamp, so the next look reads
+    /// again.
+    fn read(&self) {
+        let stamp = self.stamp();
+        let tree = Arc::new(MimeTree::load_from(&self.dirs));
+        *lock(&self.tree) = Some((tree, stamp, Instant::now()));
+    }
+
+    fn stamp(&self) -> Stamp {
+        let files = self.dirs.iter().flat_map(|d| FILES.map(|f| d.join(f)));
+        files
+            .map(|p| {
+                let m = std::fs::metadata(p).ok()?;
+                Some((m.modified().ok()?, m.len()))
+            })
+            .collect()
+    }
+}
+
+const FILES: [&str; 2] = ["aliases", "subclasses"];
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn implied(mime: &str, base: &str) -> bool {
@@ -326,5 +400,34 @@ mod tests {
         let t = MimeTree::load_from(&[d.clone(), d.join("missing")]);
         assert!(t.is_a("image/x-foo", "application/xml"));
         std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn a_shared_tree_takes_a_new_subclass_once_its_look_is_due() {
+        let d = tempfile::tempdir().unwrap();
+        let subclasses = d.path().join("subclasses");
+        std::fs::write(&subclasses, "text/x-a text/plain\n").unwrap();
+        let shared = |every| -> &'static Live {
+            Box::leak(Box::new(Live::new(vec![d.path().to_path_buf()], every)))
+        };
+        let (due, later) = (shared(Duration::ZERO), shared(Duration::from_secs(3600)));
+        // The pair is the tree before and after a call that may send a look, each look let finish.
+        let added = |live: &'static Live| {
+            let is_new = || {
+                let tree = live.get();
+                live.reads.send(|| ()).recv();
+                tree.is_a("application/x-new", "application/zip")
+            };
+            (is_new(), is_new())
+        };
+        assert_eq!(added(due), (false, false));
+        assert_eq!(added(later), (false, false));
+        std::fs::write(
+            &subclasses,
+            "text/x-a text/plain\napplication/x-new application/zip\n",
+        )
+        .unwrap();
+        assert_eq!(added(due), (false, true), "read again after the look");
+        assert_eq!(added(later), (false, false), "no look before it is due");
     }
 }

@@ -39,7 +39,7 @@ pub fn drawn_icon_for_file(path: &Path) -> &'static str {
 /// (shared-mime-info's subclasses, see [`icons_for_mime_in`]), then the media type's generic
 /// icon. `None` gives the generic document.
 pub fn icons_for_mime(mime: Option<&str>) -> Vec<String> {
-    icons_for_mime_in(MimeTree::shared(), mime)
+    icons_for_mime_in(&MimeTree::shared(), mime)
 }
 
 /// [`icons_for_mime`] with `tree`: each type by its freedesktop name, then the legacy

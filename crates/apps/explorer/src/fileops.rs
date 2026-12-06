@@ -1991,7 +1991,7 @@ impl Explorer {
             Some(m) => {
                 let d = self.defaults(ctx);
                 let default = d.default_app(&m, &self.app_index);
-                reprisefs::apps::open_with_in(&self.app_index, d.tree(), &m, default)
+                reprisefs::apps::open_with_in(&self.app_index, &d.tree(), &m, default)
             }
             None => Vec::new(),
         };
@@ -2206,7 +2206,7 @@ impl Explorer {
         let apps = &self.app_index;
         let default = mime.as_deref().and_then(|m| d.default_app(m, apps));
         let (recommended, others) =
-            reprisefs::apps::chooser_groups_in(apps, d.tree(), mime.as_deref(), default);
+            reprisefs::apps::chooser_groups_in(apps, &d.tree(), mime.as_deref(), default);
         let program = |i: usize| Program {
             id: apps[i].id.to_string(),
             name: apps[i].name.clone(),
