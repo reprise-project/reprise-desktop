@@ -98,12 +98,22 @@ struct Thread {
     handle: JoinHandle<()>,
 }
 
+/// Starts a reading thread.
+type Start = fn(Box<dyn FnOnce() + Send>) -> io::Result<JoinHandle<()>>;
+
+fn start_thread(f: Box<dyn FnOnce() + Send>) -> io::Result<JoinHandle<()>> {
+    std::thread::Builder::new().name("details".into()).spawn(f)
+}
+
 pub struct Watcher {
     read: Read,
     threads: HashMap<Key, Thread>,
     watched: Vec<Key>,
     out: Sender<(Key, Option<Reading>)>,
     got: Receiver<(Key, Option<Reading>)>,
+    start: Start,
+    /// The system refused the last thread asked for; it is warned of once until one starts.
+    refused: bool,
 }
 
 impl Watcher {
@@ -115,6 +125,8 @@ impl Watcher {
             watched: Vec::new(),
             out,
             got,
+            start: start_thread,
+            refused: false,
         }
     }
 
@@ -148,24 +160,29 @@ impl Watcher {
     }
 
     /// `key`'s thread; None where the system refuses one, so the next sample tries again.
-    fn spawn(&self, key: Key) -> Option<Thread> {
+    fn spawn(&mut self, key: Key) -> Option<Thread> {
         let (ask, asks) = sync_channel::<Tick>(1);
         let read = Arc::clone(&self.read);
         let out = self.out.clone();
-        let spawned = std::thread::Builder::new()
-            .name("details".into())
-            .spawn(move || {
-                for tick in asks {
-                    if out.send((key, read(key, tick))).is_err() {
-                        return;
-                    }
+        let spawned = (self.start)(Box::new(move || {
+            for tick in asks {
+                if out.send((key, read(key, tick))).is_err() {
+                    return;
                 }
-            });
+            }
+        }));
         match spawned {
-            Ok(handle) => Some(Thread {
-                ask: Some(ask),
-                handle,
-            }),
+            Ok(handle) => {
+                self.refused = false;
+                Some(Thread {
+                    ask: Some(ask),
+                    handle,
+                })
+            }
+            Err(e) if std::mem::replace(&mut self.refused, true) => {
+                log::debug!("no thread to read process {}: {e}", key.0);
+                None
+            }
             Err(e) => {
                 log::warn!("no thread to read process {}: {e}", key.0);
                 None
@@ -199,5 +216,34 @@ impl Watcher {
     pub fn threads(&mut self) -> usize {
         self.threads.retain(|_, t| !t.handle.is_finished());
         self.threads.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+    #[test]
+    fn a_refused_thread_is_tried_again_each_sample_and_warned_of_once_until_one_starts() {
+        static TRIED: AtomicUsize = AtomicUsize::new(0);
+        let mut w = Watcher::new(Arc::new(|_, _| Some(Reading::default())));
+        w.start = |_| {
+            TRIED.fetch_add(1, SeqCst);
+            Err(io::ErrorKind::WouldBlock.into())
+        };
+        let asks = || vec![((10, 5), Tick::default()), ((11, 6), Tick::default())];
+        assert_eq!(w.ask(asks()), [], "nothing asked without a thread");
+        assert!(w.refused);
+        assert_eq!(w.ask(asks()), []);
+        assert_eq!(TRIED.load(SeqCst), 4, "each key, each sample");
+        w.start = start_thread;
+        let asked = w.ask(asks());
+        assert_eq!(asked.len(), 2);
+        assert!(
+            !w.refused,
+            "a thread started, so the next refusal warns again"
+        );
+        assert_eq!(w.collect(&asked, Instant::now() + WAIT).len(), 2);
     }
 }

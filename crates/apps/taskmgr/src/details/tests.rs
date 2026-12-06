@@ -522,10 +522,47 @@ fn a_sheet_with_no_reading_follows_its_list_row_and_ends_when_it_leaves_the_list
     assert_eq!(text(&t.details[0], Tab::Performance, "cpu"), "42%");
     assert!(!t.details[0].ended);
     let mut snap = crate::tests::snapshot();
+    snap.procs.clear();
+    t.take(snap, &mut ctx);
+    assert!(
+        !t.details[0].ended,
+        "an empty list is a failed read of /proc, not every process gone"
+    );
+    let mut snap = crate::tests::snapshot();
     snap.procs.retain(|r| r.pid != p.pid);
     t.take(snap, &mut ctx);
     assert!(t.details[0].ended, "its process left the list");
     assert_eq!(text(&t.details[0], Tab::General, "state"), "Ended");
+}
+
+#[test]
+fn a_sheet_whose_process_exited_keeps_its_name_when_a_reading_misses() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    open(&mut t, &mut ctx, Page::Processes);
+    click_row(&mut t, &mut ctx, 0);
+    let p = t.selected_proc().unwrap().clone();
+    t.event(MAIN, alt_enter(), &mut ctx);
+    let mut snap = crate::tests::snapshot();
+    let zombie = Reading {
+        state: 'Z',
+        ..reading()
+    };
+    snap.details.insert((p.pid, p.start), Some(zombie));
+    t.take(snap, &mut ctx);
+    let shown = |s: &Sheet| (text(s, Tab::General, "name"), s.name.clone());
+    let was = shown(&t.details[0]);
+    let mut snap = crate::tests::snapshot();
+    let row = (snap.procs.iter_mut()).find(|r| r.pid == p.pid).unwrap();
+    (row.name, row.cpu) = ("zombie".into(), 7.0);
+    t.take(snap, &mut ctx);
+    let s = &t.details[0];
+    assert_eq!(
+        shown(s),
+        was,
+        "the name and title stay as the running process showed them"
+    );
+    assert_eq!(text(s, Tab::Performance, "cpu"), "7%");
 }
 
 #[test]
