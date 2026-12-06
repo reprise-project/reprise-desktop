@@ -6,10 +6,11 @@
 //! The group's shown window carries the frame and draws the tabs; the others
 //! are hidden as a minimized window is (`Window::tab_hidden`) and keep their
 //! task buttons. A window that comes to show takes the frame rect and the
-//! maximized, snapped and minimized state of the one it replaces
-//! (`adopt_frame`); the hidden ones follow the shown one's moves and sizes
-//! (`follow_tabs`). Fullscreen passes the same way, and a hidden tab's own
-//! fullscreen request waits until it shows (`ask_fullscreen`). A tab
+//! maximized, snapped and minimized state of the one it replaces, with the
+//! places a layout change keeps for them (`adopt_frame`); the hidden ones
+//! follow the shown one's moves and sizes (`follow_tabs`). Fullscreen passes
+//! the same way, and a hidden tab's own fullscreen request waits until it
+//! shows (`ask_fullscreen`). A tab
 //! dragged along the caption reorders; dragged off it, it leaves the group
 //! and carries on as a move of its own window.
 //!
@@ -444,12 +445,15 @@ impl State {
     }
 
     /// Give `m` `lead`'s frame outside fullscreen: its place and size,
-    /// maximized and snapped state, the rect a restore goes back to, its
-    /// desktop, and, when `lead` is hidden now, its minimized state.
-    /// Fullscreen passes on its own (`hid_fullscreen`, `close_tab`). The
-    /// client is asked for the size at once; the frame follows its commit.
+    /// maximized and snapped state, the rect a restore goes back to, the
+    /// places a layout change keeps for these (`Window::way`) when `m`
+    /// shows, its desktop, and, when `lead` is hidden now, its minimized
+    /// state. Fullscreen passes on its own (`hid_fullscreen`, `close_tab`).
+    /// The client is asked for the size at once; the frame follows its commit.
     fn adopt_frame(&mut self, m: WindowId, lead: WindowId) {
         let lead_hidden = self.tabs.groups.is_hidden(lead);
+        // Lock-mode carries pass hidden tabs by, so a copy would go stale before `m` shows.
+        let shown = !self.tabs.groups.is_hidden(m);
         let usable = self.usable_area_for_window(lead);
         let Some(l) = self.win(lead) else {
             return;
@@ -462,6 +466,14 @@ impl State {
             usable,
         );
         let (maximized, saved, snapped, zone) = (l.maximized, l.saved, l.snapped, l.zone.clone());
+        // A fullscreen lead keeps its frame's way with `saved_fullscreen`.
+        let way = match l.fullscreen && !l.maximized {
+            true => l.restore_ways[1].clone(),
+            false => l.way.clone(),
+        };
+        let way = way.filter(|_| shown);
+        let restore_ways =
+            [&l.restore_ways[0], &l.restore_ways[2]].map(|k| k.clone().filter(|_| shown));
         let (desktop, sticky, minimized) = (l.desktop, l.sticky, l.minimized);
         if lead_hidden && let Some(l) = self.win_mut(lead) {
             l.minimized = false;
@@ -475,6 +487,8 @@ impl State {
         win.saved = saved;
         win.snapped = snapped;
         win.zone = zone;
+        win.way = way;
+        [win.restore_ways[0], win.restore_ways[2]] = restore_ways;
         win.desktop = desktop;
         win.sticky = sticky;
         win.resize_anchor = None;
@@ -507,7 +521,8 @@ impl State {
             chrome,
         );
         self.relayout(m);
-        self.request_size(m, cw, ch);
+        // The way handed over above describes this very frame.
+        self.request_size_kept(m, cw, ch);
     }
 
     /// Keep the tabs hidden behind `w`, when it is its group's shown window,
