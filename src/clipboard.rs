@@ -22,7 +22,10 @@ use smithay::{
             data_device_selection_alive, request_data_device_client_selection,
             set_data_device_selection,
         },
-        primary_selection::{PrimarySelectionHandler, PrimarySelectionState},
+        primary_selection::{
+            PrimarySelectionHandler, PrimarySelectionState, current_primary_selection_userdata,
+            request_primary_client_selection, set_primary_selection,
+        },
     },
     xwayland::xwm::XwmId,
 };
@@ -68,6 +71,10 @@ pub struct Clip {
     pub(crate) offered: Vec<String>,
     /// Whether a sandboxed client set the clipboard, or the recorded entry Reprise offers again.
     pub(crate) sandboxed: bool,
+    /// The types a client's or an X11 program's primary selection offers.
+    pub(crate) primary_offered: Vec<String>,
+    /// The field whose pick [`State::settle_pick`] offers ([`State::follow_pick_field`]).
+    pick_field: Option<PasteTarget>,
     paste: Option<Paste>,
     /// Counts clipboard changes, so a paste read in steps reads all from one selection.
     changes: u64,
@@ -85,6 +92,8 @@ impl Clip {
             primary: PrimarySelectionState::new::<State>(dh),
             offered: Vec::new(),
             sandboxed: false,
+            primary_offered: Vec::new(),
+            pick_field: None,
             paste: None,
             changes: 0,
             dirty: false,
@@ -240,9 +249,14 @@ impl SelectionHandler for State {
             s.edit_mime_types(|m| reprisefs::dropdata::mark_sandboxed(m, sandboxed));
         }
         let mimes = source.as_ref().map(|s| s.mime_types());
-        if ty == SelectionTarget::Clipboard {
-            self.clip.offered = mimes.clone().unwrap_or_default();
-            self.clip.sandboxed = sandboxed;
+        match ty {
+            SelectionTarget::Clipboard => {
+                self.clip.offered = mimes.clone().unwrap_or_default();
+                self.clip.sandboxed = sandboxed;
+            }
+            SelectionTarget::Primary => {
+                self.clip.primary_offered = mimes.clone().unwrap_or_default()
+            }
         }
         self.wayland_selection_to_x11(ty, mimes);
         if ty == SelectionTarget::Clipboard {
@@ -303,6 +317,21 @@ impl State {
             Owner::Reprise(Offers::from(offers)),
         );
         self.clipboard_changed();
+    }
+
+    /// Offers `text`, a pick in one of Reprise's own fields, as the primary selection.
+    pub fn clip_offer_primary(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let bytes: Arc<[u8]> = Arc::from(text.as_bytes());
+        let offers: Offers = (TEXT_MIMES.iter())
+            .map(|m| (m.to_string(), bytes.clone()))
+            .collect();
+        let mimes: Vec<String> = TEXT_MIMES.iter().map(|m| m.to_string()).collect();
+        self.clip.primary_offered.clear();
+        self.wayland_selection_to_x11(SelectionTarget::Primary, Some(mimes.clone()));
+        set_primary_selection(&self.dh, &self.seat, mimes, Owner::Reprise(offers));
     }
 
     pub fn clip_clear(&mut self) {
@@ -496,43 +525,66 @@ impl State {
         }
     }
 
-    pub fn own_offers(&self) -> Option<Offers> {
-        current_data_device_selection_userdata(&self.seat).and_then(|o| match &*o {
-            Owner::Reprise(offers) => Some(offers.clone()),
-            Owner::X11(..) => None,
-        })
+    /// Who holds selection `ty`, when Reprise or an X11 program does.
+    fn holder(&self, ty: SelectionTarget) -> Option<Owner> {
+        match ty {
+            SelectionTarget::Clipboard => {
+                current_data_device_selection_userdata(&self.seat).map(|o| o.clone())
+            }
+            SelectionTarget::Primary => {
+                current_primary_selection_userdata(&self.seat).map(|o| o.clone())
+            }
+        }
     }
 
-    /// The X11 claim the clipboard offers, if an X11 client holds it.
-    fn x11_clipboard(&self) -> Option<crate::xwayland::Offered> {
-        current_data_device_selection_userdata(&self.seat).and_then(|o| match &*o {
-            Owner::X11(_, from) => Some(*from),
-            Owner::Reprise(_) => None,
-        })
+    /// What Reprise answers a read of `mime` from selection `ty` with, while it holds it.
+    pub(crate) fn own_answer(&self, ty: SelectionTarget, mime: &str) -> Option<Arc<[u8]>> {
+        match self.holder(ty)? {
+            Owner::Reprise(offers) => answer(&offers, mime).cloned(),
+            Owner::X11(..) => None,
+        }
+    }
+
+    pub fn own_offers(&self) -> Option<Offers> {
+        match self.holder(SelectionTarget::Clipboard)? {
+            Owner::Reprise(offers) => Some(offers),
+            Owner::X11(..) => None,
+        }
     }
 
     pub fn clip_paste(&mut self, target: PasteTarget) {
-        self.abandon_paste();
-        if let Some(offers) = self.own_offers() {
+        self.selection_paste(SelectionTarget::Clipboard, target);
+    }
+
+    /// Pastes the primary selection's text into `target`, a field that took a middle press.
+    pub fn clip_paste_primary(&mut self, target: PasteTarget) {
+        self.selection_paste(SelectionTarget::Primary, target);
+    }
+
+    fn selection_paste(&mut self, ty: SelectionTarget, target: PasteTarget) {
+        if let Some(Owner::Reprise(offers)) = self.holder(ty) {
+            self.abandon_paste();
             if let Some(text) = TEXT_MIMES.into_iter().find_map(|m| answer(&offers, m)) {
                 let text = String::from_utf8_lossy(text).into_owned();
                 self.deliver_paste(target, text);
             }
             return;
         }
-        let Some(mime) = text_mime(self.clip_offered()) else {
-            log::debug!(
-                "paste: the clipboard offers no text ({:?})",
-                self.clip_offered()
-            );
+        let offered = match ty {
+            SelectionTarget::Clipboard => self.clip_offered(),
+            SelectionTarget::Primary => &self.clip.primary_offered,
+        };
+        let Some(mime) = text_mime(offered) else {
+            log::debug!("paste: the {ty:?} selection offers no text ({offered:?})");
             return;
         };
-        self.clip_read(mime, move |state, buf| {
+        let done = move |state: &mut State, buf: PasteBuf| {
             let text = buf.into_text();
             if !text.is_empty() {
                 state.deliver_paste(target, text);
             }
-        });
+        };
+        self.selection_read(ty, mime, reprisefs::pipe::MAX_PASTE_BYTES, done);
     }
 
     fn clip_read(&mut self, mime: &str, done: impl FnOnce(&mut State, PasteBuf) + 'static) {
@@ -546,7 +598,18 @@ impl State {
         cap: usize,
         done: impl FnOnce(&mut State, PasteBuf) + 'static,
     ) {
-        self.abandon_paste();
+        self.selection_read(SelectionTarget::Clipboard, mime, cap, done);
+    }
+
+    /// Reads `mime` from selection `ty`, at most `cap` bytes, handing the bytes to `done` once
+    /// its owner closes the pipe. The read under way ends only once the owner took this one.
+    fn selection_read(
+        &mut self,
+        ty: SelectionTarget,
+        mime: &str,
+        cap: usize,
+        done: impl FnOnce(&mut State, PasteBuf) + 'static,
+    ) {
         let (read, write) = match std::io::pipe() {
             Ok(p) => p,
             Err(e) => {
@@ -554,10 +617,11 @@ impl State {
                 return;
             }
         };
-        if let Err(e) = self.request_clipboard(mime, write.into()) {
+        if let Err(e) = self.request_selection(ty, mime, write.into()) {
             log::debug!("paste: {e}");
             return;
         }
+        self.abandon_paste();
         let mut buf = PasteBuf::capped(cap);
         let mut done = Some(done);
         let pipe = self.handle.insert_source(
@@ -572,7 +636,7 @@ impl State {
                     state.handle.remove(p.timer);
                 }
                 if got == Got::TooLarge {
-                    log::warn!("paste: the clipboard is larger than a paste; dropped");
+                    log::warn!("paste: the {ty:?} selection is larger than a paste; dropped");
                 } else if let Some(done) = done.take() {
                     done(state, std::mem::take(&mut buf));
                 }
@@ -581,8 +645,8 @@ impl State {
         );
         let timer =
             self.handle
-                .insert_source(Timer::from_duration(PASTE_TIMEOUT), |_, _, state| {
-                    log::warn!("paste: the clipboard's owner did not finish in time");
+                .insert_source(Timer::from_duration(PASTE_TIMEOUT), move |_, _, state| {
+                    log::warn!("paste: the {ty:?} selection's owner did not finish in time");
                     if let Some(p) = state.clip.paste.take() {
                         state.handle.remove(p.pipe);
                     }
@@ -604,12 +668,28 @@ impl State {
         mime: &str,
         fd: std::os::fd::OwnedFd,
     ) -> Result<(), String> {
-        if let Some(from) = self.x11_clipboard() {
-            self.x11_selection_to_wayland(SelectionTarget::Clipboard, from, mime.into(), fd);
-            Ok(())
-        } else {
-            request_data_device_client_selection(&self.seat, mime.into(), fd)
-                .map_err(|e| e.to_string())
+        self.request_selection(SelectionTarget::Clipboard, mime, fd)
+    }
+
+    fn request_selection(
+        &mut self,
+        ty: SelectionTarget,
+        mime: &str,
+        fd: std::os::fd::OwnedFd,
+    ) -> Result<(), String> {
+        if let Some(Owner::X11(_, from)) = self.holder(ty) {
+            self.x11_selection_to_wayland(ty, from, mime.into(), fd);
+            return Ok(());
+        }
+        match ty {
+            SelectionTarget::Clipboard => {
+                request_data_device_client_selection(&self.seat, mime.into(), fd)
+                    .map_err(|e| e.to_string())
+            }
+            SelectionTarget::Primary => {
+                request_primary_client_selection(&self.seat, mime.into(), fd)
+                    .map_err(|e| e.to_string())
+            }
         }
     }
 
@@ -692,6 +772,65 @@ impl State {
                 self.clip_copy(&text);
             }
             _ => {}
+        }
+    }
+
+    /// Offers the focused field's settled pick as the primary selection; called on the left
+    /// button's release and on Shift's. Nothing is offered under the lock or in the greeter.
+    pub fn settle_pick(&mut self) {
+        self.follow_pick_field();
+        let Some(target) = self.clip.pick_field else {
+            return;
+        };
+        if let Some(text) = self.take_pick(target) {
+            self.clip_offer_primary(&text);
+        }
+    }
+
+    /// The field that may offer a pick: the one with the keyboard, none under the lock or in
+    /// the greeter. A field that stops being it drops the pick it has not offered yet, so a
+    /// later release cannot offer stale text over a newer primary selection.
+    pub(crate) fn follow_pick_field(&mut self) {
+        let now = match self.desktop_locked() || self.host == crate::compositor::Host::Greeter {
+            true => None,
+            false => self.focused_paste_target(),
+        };
+        if let Some(was) = self.clip.pick_field.filter(|&was| Some(was) != now) {
+            self.take_pick(was);
+        }
+        self.clip.pick_field = now;
+    }
+
+    /// Field `target`'s pick, once it settles; None once the field closed.
+    fn take_pick(&mut self, target: PasteTarget) -> Option<String> {
+        match target {
+            PasteTarget::Dialog(id) => (self.dialogs.views.iter_mut())
+                .find(|v| v.id == id)?
+                .dialog
+                .settle_pick(),
+            PasteTarget::Rename(serial) => (self.desktop.as_mut())
+                .filter(|d| d.rename_serial == serial)?
+                .rename
+                .as_mut()?
+                .1
+                .settle_pick(),
+            PasteTarget::Launcher(tree) => (self.launcher.as_mut())
+                .filter(|v| v.tree == tree)?
+                .model
+                .settle_pick(),
+            PasteTarget::StartPanel(tree) => (self.start_panel.as_mut())
+                .filter(|v| v.tree == tree)?
+                .model
+                .settle_pick(),
+            PasteTarget::ClipView(tree) => (self.panels.clipview.as_mut())
+                .filter(|v| v.tree == tree)?
+                .model
+                .settle_pick(),
+            PasteTarget::EmojiView(tree) => (self.panels.emojiview.as_mut())
+                .filter(|v| v.tree == tree)?
+                .model
+                .settle_pick(),
+            PasteTarget::NotifyReply(serial) => crate::notifyview::take_pick(self, serial),
         }
     }
 
@@ -1343,5 +1482,193 @@ mod tests {
         );
         let typed = crate::notifyview::reply_edit(&h.state).map(|e| e.text.as_str());
         assert_eq!(typed, Some(""), "notification 2's reply field");
+    }
+
+    const KEY_LEFTSHIFT: u32 = 42;
+    const KEY_LEFT: u32 = 105;
+    const KEY_END: u32 = 107;
+
+    fn tap(h: &mut crate::harness::Harness, code: u32) {
+        h.key(code, true);
+        h.key(code, false);
+    }
+
+    fn run_text(h: &crate::harness::Harness) -> String {
+        let d = &h.state.dialogs.views[0].dialog;
+        let edit = d
+            .field
+            .as_ref()
+            .and_then(|f| f.edit())
+            .expect("Run's field");
+        edit.text.clone()
+    }
+
+    /// Run's field at text offset `dx` from its left edge, in layout pixels.
+    fn in_run_field(h: &crate::harness::Harness, dx: i32) -> (f64, f64) {
+        let v = &h.state.dialogs.views[0];
+        let field = v.layout.field.expect("a field");
+        (
+            f64::from(v.x + field.x + dx),
+            f64::from(v.y + field.y + field.height / 2),
+        )
+    }
+
+    #[test]
+    fn a_pick_in_runs_field_becomes_the_primary_selection_clients_read() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state
+            .open_dialog(crate::dialog::Dialog::run(&["hello world".into()]));
+        let mut c = h.connect();
+        c.control_device();
+        h.roundtrip(&mut c);
+        tap(&mut h, KEY_END);
+        h.key(KEY_LEFTSHIFT, true);
+        for _ in 0..5 {
+            tap(&mut h, KEY_LEFT);
+        }
+        h.roundtrip(&mut c);
+        assert!(
+            c.side.primary.is_none(),
+            "nothing offered while Shift is held"
+        );
+        h.key(KEY_LEFTSHIFT, false);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            h.paste_primary(&mut c, "text/plain;charset=utf-8"),
+            b"world"
+        );
+        let (x, y) = in_run_field(&h, 6);
+        h.click(x, y);
+        h.click(x, y);
+        h.roundtrip(&mut c);
+        assert_eq!(h.paste_primary(&mut c, "UTF8_STRING"), b"hello ");
+    }
+
+    #[test]
+    fn a_middle_click_in_runs_field_pastes_a_clients_primary_selection() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state
+            .open_dialog(crate::dialog::Dialog::run(&["ab".into()]));
+        let mut c = h.connect();
+        let _source = c.control_primary(&["text/plain;charset=utf-8"], b"cd");
+        h.roundtrip(&mut c);
+        h.state.clip_copy("clipboard");
+        let (x, y) = in_run_field(&h, 60);
+        h.pointer_to(x, y);
+        h.button(crate::input::BTN_MIDDLE, true);
+        h.button(crate::input::BTN_MIDDLE, false);
+        answered(&mut h, &mut c);
+        assert_eq!(run_text(&h), "abcd");
+    }
+
+    /// Run opened with "hello world" and its last five letters picked by Shift, which is still
+    /// held.
+    fn run_with_a_held_pick() -> crate::harness::Harness {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state
+            .open_dialog(crate::dialog::Dialog::run(&["hello world".into()]));
+        tap(&mut h, KEY_END);
+        h.key(KEY_LEFTSHIFT, true);
+        for _ in 0..5 {
+            tap(&mut h, KEY_LEFT);
+        }
+        h
+    }
+
+    #[test]
+    fn a_pick_held_when_the_desktop_locks_is_dropped_and_never_offered() {
+        let mut h = run_with_a_held_pick();
+        crate::lockview::lock(&mut h.state);
+        h.key(KEY_LEFTSHIFT, false);
+        h.button(crate::input::BTN_LEFT, true);
+        h.button(crate::input::BTN_LEFT, false);
+        assert_eq!(
+            h.state.own_answer(SelectionTarget::Primary, TEXT_MIMES[0]),
+            None
+        );
+        let run = &mut h.state.dialogs.views[0].dialog;
+        assert_eq!(run.settle_pick(), None, "the pick was dropped");
+    }
+
+    #[test]
+    fn a_pick_held_when_its_field_loses_the_keyboard_is_never_offered_later() {
+        let mut h = run_with_a_held_pick();
+        let mut c = h.connect();
+        let window = h.map_toplevel(&mut c, "test.app", 200, 150).id;
+        let r = h.state.win(window).expect("the window").frame_rect();
+        h.click(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+        assert_eq!(
+            h.state.focused,
+            Some(window),
+            "the click focuses the window"
+        );
+        h.key(KEY_LEFTSHIFT, false);
+        let v = &h.state.dialogs.views[0];
+        let (id, caption) = (v.id, v.layout.caption);
+        let at = (
+            v.x + caption.x + caption.width / 3,
+            v.y + caption.y + caption.height / 2,
+        );
+        h.click(f64::from(at.0), f64::from(at.1));
+        assert_eq!(
+            h.state.focused_paste_target(),
+            Some(PasteTarget::Dialog(id))
+        );
+        assert_eq!(
+            h.state.own_answer(SelectionTarget::Primary, TEXT_MIMES[0]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_middle_click_on_a_gone_primary_selection_leaves_the_clipboard_paste_under_way() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "test.app", 300, 200);
+        c.copy(&["text/plain"], b"late");
+        let primary = c.control_primary(&["text/plain;charset=utf-8"], b"gone");
+        h.roundtrip(&mut c);
+        primary.destroy();
+        h.roundtrip(&mut c);
+        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        h.state.clip_edit_key(&reprisekit::textedit::EditKey::Paste);
+        h.dispatch();
+        let (x, y) = in_run_field(&h, 20);
+        h.pointer_to(x, y);
+        h.button(crate::input::BTN_MIDDLE, true);
+        h.button(crate::input::BTN_MIDDLE, false);
+        answered(&mut h, &mut c);
+        assert_eq!(run_text(&h), "late");
+    }
+
+    #[test]
+    fn a_middle_press_pastes_only_into_the_field_it_landed_on() {
+        let mut config = crate::config::Config::default();
+        config.startmenu_style = crate::config::StartMenuStyle::Glass;
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        h.state.toggle_start_panel_from_keys();
+        assert_eq!(
+            h.state
+                .focused_paste_target()
+                .map(|t| matches!(t, PasteTarget::StartPanel(_))),
+            Some(true),
+            "the Start menu's search has the keys",
+        );
+        h.state.clip_offer_primary("cd");
+        h.state
+            .dialog_middle_press(0, Some(crate::dialog::DialogHit::Field(5)));
+        h.dispatch();
+        let search = h
+            .state
+            .start_panel
+            .as_ref()
+            .map(|v| v.model.edit().text.clone());
+        assert_eq!(search.as_deref(), Some(""));
     }
 }

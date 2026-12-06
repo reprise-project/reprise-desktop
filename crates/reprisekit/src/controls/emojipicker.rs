@@ -91,6 +91,11 @@ impl EmojiPicker {
         &self.edit
     }
 
+    /// The search field's pick by Shift and the keys, once it settles ([`TextEdit::settle_pick`]).
+    pub fn settle_pick(&mut self) -> Option<String> {
+        self.edit.settle_pick()
+    }
+
     pub fn shown(&self) -> impl Iterator<Item = &Entry> {
         self.shown.iter().map(|&i| &self.entries[i])
     }

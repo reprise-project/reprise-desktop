@@ -95,10 +95,12 @@ impl State {
     }
 
     /// Redraws the rename box, desktop marks, top dialog or balloon reply that typing moved to or
-    /// from, and queues `follow_client_keyboard`; called wherever what takes the keys may change.
+    /// from, drops the unoffered pick of a field that lost the keys ([`State::follow_pick_field`])
+    /// and queues `follow_client_keyboard`; called wherever what takes the keys may change.
     pub(crate) fn follow_field_keyboard(&mut self) {
         // Once the event is done: it may open a switcher or a menu only after this.
         self.handle.insert_idle(|s| s.follow_after_event());
+        self.follow_pick_field();
         let desktop_marks = self.desktop.as_ref().is_some_and(|d| d.keyed.is_some());
         if !self.is_renaming()
             && !desktop_marks

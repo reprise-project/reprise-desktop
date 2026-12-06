@@ -8,7 +8,7 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use crate::compositor::State;
 use crate::config::Action;
 use crate::dialogview::DialogKey;
-use crate::input::{BTN_LEFT, BTN_RIGHT};
+use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
 use crate::keys;
 use crate::raster::Rect;
 use crate::startmenu::StartRow;
@@ -160,6 +160,15 @@ impl State {
     }
 
     pub fn start_panel_press(&mut self, spot: Option<Spot>, button: u32) {
+        // The search field places no caret under the pointer: the text pastes at the caret.
+        if button == BTN_MIDDLE && spot == Some(Spot::Search) {
+            self.start_panel_event(|m| m.focus_on(Spot::Search));
+            self.restart_caret();
+            if let Some(tree) = self.start_panel.as_ref().map(|v| v.tree) {
+                self.clip_paste_primary(crate::clipboard::PasteTarget::StartPanel(tree));
+            }
+            return;
+        }
         let b = match button {
             BTN_LEFT => Button::Left,
             BTN_RIGHT => Button::Right,

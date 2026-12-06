@@ -281,6 +281,32 @@ impl State {
         self.open_edit_menu(Some(at));
     }
 
+    /// A middle press on dialog `index`: a field under it takes the keyboard and the caret there,
+    /// and the primary selection's text pastes there.
+    pub fn dialog_middle_press(&mut self, index: usize, hit: Option<DialogHit>) {
+        if !matches!(hit, Some(DialogHit::Field(_) | DialogHit::Control(_))) {
+            return;
+        }
+        let Some(id) = self.dialogs.views.get(index).map(|v| v.id) else {
+            return;
+        };
+        self.raise_dialog(index);
+        if self.dialogs.views.last().is_none_or(|v| v.id != id) || self.under_browse(id) {
+            return;
+        }
+        let px = self.top_dialog_px();
+        let State { dialogs, text, .. } = self;
+        let Some(v) = dialogs.views.last_mut() else {
+            return;
+        };
+        if !v.dialog.middle_press(text, px, hit) {
+            return;
+        }
+        self.restart_caret();
+        self.apply_dialog(Outcome::Redraw);
+        self.clip_paste_primary(crate::clipboard::PasteTarget::Dialog(id));
+    }
+
     /// A left press at the pointer for double-click pairing, in the theme's double-click time.
     fn dialog_click(&self, time_msec: u32) -> reprisekit::pointer::Click {
         let p = self.pointer_location();

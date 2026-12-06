@@ -10,6 +10,7 @@ use reprisekit::fluid::Source;
 use reprisekit::pointer::{Click, DoubleClick};
 
 use crate::{
+    clipboard::PasteTarget,
     compositor::{Host, State},
     keys,
     menuview::MenuRoot,
@@ -43,6 +44,9 @@ impl State {
         }
         self.redraw_changed(|s| s.apply_button(button, state, time));
         self.follow_field_keyboard();
+        if !pressed && button == BTN_LEFT {
+            self.settle_pick();
+        }
     }
 
     fn apply_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
@@ -395,13 +399,12 @@ impl State {
             Hit::Dialog {
                 index,
                 button: dialog_button,
-            } => {
-                if button == BTN_LEFT {
-                    self.dialog_press(index, dialog_button, time.millis());
-                } else if button == BTN_RIGHT {
-                    self.dialog_right_press(index, dialog_button, at);
-                }
-            }
+            } => match button {
+                BTN_LEFT => self.dialog_press(index, dialog_button, time.millis()),
+                BTN_RIGHT => self.dialog_right_press(index, dialog_button, at),
+                BTN_MIDDLE => self.dialog_middle_press(index, dialog_button),
+                _ => {}
+            },
             // The desktop takes the keyboard from the windows. Any button on
             // an icon may become a drag (middle drops as left does); a right
             // press that stays put opens the icon's menu on the release.
@@ -409,6 +412,9 @@ impl State {
                 self.focus_desktop();
                 if button == BTN_RIGHT && self.rename_right_press(pos.x, pos.y) {
                     self.open_edit_menu(Some(at));
+                    return;
+                }
+                if button == BTN_MIDDLE && self.rename_middle_press(pos.x, pos.y) {
                     return;
                 }
                 // During a rename a press in its box moves the caret (and
@@ -476,6 +482,29 @@ impl State {
                 self.restart_caret();
                 self.open_edit_menu(Some(at));
             }
+            // These fields place no caret under the pointer: the text pastes at the caret.
+            Hit::Launcher {
+                hit: reprisekit::controls::launcher::Hit::Field,
+            } if button == BTN_MIDDLE => {
+                let target = self
+                    .launcher
+                    .as_ref()
+                    .map(|v| PasteTarget::Launcher(v.tree));
+                self.middle_paste(target);
+            }
+            Hit::ClipView {
+                hit: reprisekit::controls::cliphistory::Hit::Field,
+            } if button == BTN_MIDDLE => {
+                let target = (self.panels.clipview.as_ref()).map(|v| PasteTarget::ClipView(v.tree));
+                self.middle_paste(target);
+            }
+            Hit::EmojiView {
+                hit: reprisekit::controls::emojipicker::Hit::Field,
+            } if button == BTN_MIDDLE => {
+                let target =
+                    (self.panels.emojiview.as_ref()).map(|v| PasteTarget::EmojiView(v.tree));
+                self.middle_paste(target);
+            }
             Hit::Launcher { hit } => match button {
                 BTN_LEFT => self.launcher_clicked(hit),
                 BTN_RIGHT => self.launcher_right_clicked(hit),
@@ -494,6 +523,15 @@ impl State {
             }
             // The panel's presses go to `switcher_press`.
             Hit::Switcher { .. } | Hit::Overview { .. } | Hit::Nothing => {}
+        }
+    }
+
+    /// A middle press on the search field of the panel `target` names: the primary selection's
+    /// text goes in at its caret.
+    fn middle_paste(&mut self, target: Option<PasteTarget>) {
+        self.restart_caret();
+        if let Some(target) = target {
+            self.clip_paste_primary(target);
         }
     }
 }

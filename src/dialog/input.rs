@@ -286,6 +286,38 @@ impl Dialog {
         }
     }
 
+    /// A middle press: the field or a page's edit field under it takes the keyboard and the caret
+    /// there, for the primary selection's text ([`Dialog::paste`]). `false` when no writable
+    /// field is there.
+    pub fn middle_press(&mut self, text: &TextRenderer, px: u32, hit: Option<DialogHit>) -> bool {
+        match hit {
+            Some(DialogHit::Control(h)) => self
+                .form_mut()
+                .is_some_and(|f| f.form.middle_press(Some(h))),
+            Some(DialogHit::Field(x)) => {
+                let Some(f) = self.field.as_mut().filter(|f| f.combo.open.is_none()) else {
+                    return false;
+                };
+                let i = f.combo.edit_index(text, px, x);
+                if !f.edit_mut().is_some_and(|e| e.press_middle(i)) {
+                    return false;
+                }
+                f.complete.close();
+                self.button_focus = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The focused field's pick, once it settles ([`TextEdit::settle_pick`]).
+    pub fn settle_pick(&mut self) -> Option<String> {
+        match self.form_mut() {
+            Some(f) => f.form.settle_pick(),
+            None => self.field.as_mut()?.edit_mut()?.settle_pick(),
+        }
+    }
+
     pub fn double_click_field(&mut self, text: &TextRenderer, px: u32, x: i32) -> Outcome {
         let Some(f) = self.field.as_mut().filter(|f| f.combo.open.is_none()) else {
             return Outcome::Nothing;

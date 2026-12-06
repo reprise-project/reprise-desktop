@@ -700,8 +700,23 @@ impl Harness {
     /// loop while the owner writes.
     pub fn paste(&mut self, c: &mut TestClient, mime: &str) -> Vec<u8> {
         let offer = c.side.selection.clone().expect("a clipboard selection");
+        self.read_offer(c, |fd| offer.receive(mime.into(), fd))
+    }
+
+    /// What client `c` reads as `mime` from the primary selection its data control device
+    /// ([`TestClient::control_device`]) last heard.
+    pub fn paste_primary(&mut self, c: &mut TestClient, mime: &str) -> Vec<u8> {
+        let offer = c.side.primary.clone().expect("a primary selection");
+        self.read_offer(c, |fd| offer.receive(mime.into(), fd))
+    }
+
+    fn read_offer(
+        &mut self,
+        c: &mut TestClient,
+        receive: impl FnOnce(std::os::fd::BorrowedFd<'_>),
+    ) -> Vec<u8> {
         let (mut read, write) = std::io::pipe().expect("pipe");
-        offer.receive(mime.into(), write.as_fd());
+        receive(write.as_fd());
         c.queue.flush().expect("client flush");
         drop(write);
         let reader = std::thread::spawn(move || {
@@ -1636,6 +1651,33 @@ impl TestClient {
         self.control_copy_answering(&mimes, Answers::each(offers))
     }
 
+    /// The client's data control device, made on first use. The primary selection it hears
+    /// lands in [`ClientSide::primary`].
+    pub fn control_device(&mut self) -> ExtDataControlDeviceV1 {
+        if let Some(d) = &self.side.control_device {
+            return d.clone();
+        }
+        let qh = self.qh();
+        let manager = (self.side.data_control.as_ref()).expect("ext_data_control_manager_v1");
+        let device = manager.get_data_device(self.seat(), &qh, ());
+        self.side.control_device = Some(device.clone());
+        device
+    }
+
+    /// A primary selection offering `mimes` through data control, answering every read with
+    /// `bytes`.
+    pub fn control_primary(&mut self, mimes: &[&str], bytes: &[u8]) -> ExtDataControlSourceV1 {
+        let device = self.control_device();
+        let qh = self.qh();
+        let manager = (self.side.data_control.as_ref()).expect("ext_data_control_manager_v1");
+        let source = manager.create_data_source(&qh, Answers::same(bytes));
+        for m in mimes {
+            source.offer(m.to_string());
+        }
+        device.set_primary_selection(Some(&source));
+        source
+    }
+
     fn control_copy_answering(
         &mut self,
         mimes: &[&str],
@@ -2055,6 +2097,9 @@ pub struct ClientSide {
     offers: Vec<(wl_data_offer::WlDataOffer, Vec<String>)>,
     /// The clipboard selection's offer, while there is one.
     pub selection: Option<wl_data_offer::WlDataOffer>,
+    control_device: Option<ExtDataControlDeviceV1>,
+    /// The primary selection's offer a data control device heard last, while there is one.
+    pub primary: Option<ExtDataControlOfferV1>,
     /// Whether the data device takes each drag that enters, as `text/plain` copied.
     pub takes_drags: bool,
     /// The drops the data device heard.
@@ -2711,13 +2756,16 @@ impl wc::Dispatch<wl_data_source::WlDataSource, Answers> for ClientSide {
 
 impl wc::Dispatch<ExtDataControlDeviceV1, ()> for ClientSide {
     fn event(
-        _: &mut Self,
+        st: &mut Self,
         _: &ExtDataControlDeviceV1,
-        _: ext_data_control_device_v1::Event,
+        ev: ext_data_control_device_v1::Event,
         _: &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        if let ext_data_control_device_v1::Event::PrimarySelection { id } = ev {
+            st.primary = id;
+        }
     }
 
     wc::event_created_child!(ClientSide, ExtDataControlDeviceV1, [

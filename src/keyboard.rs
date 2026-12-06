@@ -397,6 +397,9 @@ impl State {
         if keyboard.modifier_state().shift != mods_before.shift {
             self.dialog_shift(keyboard.modifier_state().shift);
         }
+        if mods_before.shift && !keyboard.modifier_state().shift {
+            self.settle_pick();
+        }
         if keyboard.modifier_state().shift != mods_before.shift
             && let Some(window) = self.moving_window()
         {

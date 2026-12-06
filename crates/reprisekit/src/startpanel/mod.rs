@@ -357,6 +357,11 @@ impl StartPanel {
         &self.edit
     }
 
+    /// The search field's pick by Shift and the keys, once it settles ([`TextEdit::settle_pick`]).
+    pub fn settle_pick(&mut self) -> Option<String> {
+        self.edit.settle_pick()
+    }
+
     /// The keyboard's stop: `Search` (typing goes into the field) while it
     /// walks the left pane, the results or a jump list; a place, `Shutdown`,
     /// `Lock` or `ShutdownArrow` once it moved there.
