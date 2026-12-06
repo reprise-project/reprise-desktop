@@ -535,6 +535,14 @@ pub(super) fn shed(stack: &mut [Balloon], sheets: bool, droplets: bool) {
     }
 }
 
+/// Drops each Droplet's opening layers, painted in the old fonts, and the warm jobs out for them.
+pub(super) fn forget_openings(stack: &mut [Balloon]) {
+    for b in stack {
+        b.opening.forget_layers();
+        b.warm_gen += 1;
+    }
+}
+
 /// An output went away: sheets still leaving go at once (`update_layout` has moved the stack).
 pub fn output_removed(state: &mut State) {
     drop_leaving(state);

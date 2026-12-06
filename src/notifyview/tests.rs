@@ -7,8 +7,8 @@ use super::paint::{balloon_icon, frame_outputs, paint, relative, sheet_icons, sl
 use super::pointer::{hold_at, icon_tip, point_at, press_target, rest_point};
 use super::reply::take_draft;
 use super::stack::{
-    Arrivals, Burst, chip_count, fill, fold_from, fold_in, join_burst, overflow, retint, shed,
-    take_queued,
+    Arrivals, Burst, chip_count, fill, fold_from, fold_in, forget_openings, join_burst, overflow,
+    retint, shed, take_queued,
 };
 use super::warm::{WarmSend, land_warm, paint_warm_jobs};
 use super::*;
@@ -913,6 +913,22 @@ fn a_warm_result_for_an_earlier_job_is_dropped() {
 }
 
 #[test]
+fn a_fonts_redraw_drops_the_opening_layers_and_the_job_out_for_them() {
+    let mut scene = crate::compositor::DeskScene::new();
+    let mut stack = vec![balloon(&mut scene, 1)];
+    stack[0].warm_gen = 1;
+    let (built, wants) = warm_layers(&stack[0]);
+    assert!(land_warm(&mut stack, 1, 1, built));
+    let (out, _) = warm_layers(&stack[0]);
+    forget_openings(&mut stack);
+    assert!(wants(&mut stack[0]), "the layers went");
+    assert!(
+        !land_warm(&mut stack, 1, 1, out),
+        "a job sent before is dropped"
+    );
+}
+
+#[test]
 fn a_switch_away_from_droplets_frees_the_layers_and_glass_the_new_look_leaves_undrawn() {
     let mut scene = crate::compositor::DeskScene::new();
     let mut stack = vec![balloon(&mut scene, 1)];
@@ -1011,6 +1027,11 @@ fn a_warm_job_that_panics_is_landed_as_none_and_not_sent_again() {
     assert!(
         !wants(&mut stack[0]),
         "its content paints in frame from now on"
+    );
+    forget_openings(&mut stack);
+    assert!(
+        !wants(&mut stack[0]),
+        "a fonts redraw does not send it again"
     );
 }
 

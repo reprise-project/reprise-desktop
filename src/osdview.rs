@@ -590,6 +590,21 @@ mod tests {
     }
 
     #[test]
+    fn a_redraw_keeps_the_panel_and_its_hide_timer() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let report = Report::RotationLock { locked: true };
+        h.state.show_osd(&report);
+        let timer = h.state.osd.timer;
+        assert!(timer.is_some());
+        h.state.redraw_osd();
+        assert_eq!(h.state.osd.timer, timer, "the same hide timer");
+        assert_eq!(h.state.osd.showing, Some(Shown::Report(report)));
+        assert!(h.state.osd.is_up());
+        h.until("the hide timer takes the panel down", |s| !s.osd.is_up());
+    }
+
+    #[test]
     fn the_panel_sits_centred_above_the_usable_areas_bottom() {
         let usable = Rect::new(0, 0, 1920, 1040);
         assert_eq!(

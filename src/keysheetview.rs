@@ -13,6 +13,7 @@ use reprisekit::controls::keysheet::{self, Binding, Group, KeySheet};
 use reprisekit::look::panel;
 use reprisekit::tr;
 use reprisescene::{Input, TreeId};
+use smithay::output::Output;
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
@@ -69,6 +70,8 @@ pub struct KeySheetView {
 
 struct Panel {
     tree: TreeId,
+    /// Where it shows; a redraw keeps it there.
+    output: Output,
     glass_tree: TreeId,
     backdrop: Backdrop,
     /// What it shows and where, for the reader.
@@ -278,6 +281,11 @@ impl State {
         else {
             return;
         };
+        self.show_key_sheet_on(out);
+    }
+
+    fn show_key_sheet_on(&mut self, out: Output) {
+        self.drop_key_sheet();
         let usable = self.usable_area(Some(&out));
         let scale = self.draw_scale_at(Some(&out)).max(1);
         let theme = self.config.theme.scaled(scale);
@@ -326,6 +334,7 @@ impl State {
         upload_scaled(scene, buffer, &canvas, scale);
         self.key_sheet.panel = Some(Panel {
             tree,
+            output: out,
             glass_tree,
             backdrop,
             sheet: k,
@@ -336,10 +345,14 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// Draw the shown sheet again, as the fonts changed.
+    /// Draw the shown sheet again on its output, as the look or fonts changed.
     pub(crate) fn redraw_key_sheet(&mut self) {
-        if self.key_sheet.panel.is_some() {
-            self.show_key_sheet();
+        let Some(out) = self.key_sheet.panel.as_ref().map(|p| p.output.clone()) else {
+            return;
+        };
+        match self.scene.outputs().contains(&out) {
+            true => self.show_key_sheet_on(out),
+            false => self.show_key_sheet(),
         }
     }
 
@@ -546,6 +559,29 @@ mod tests {
         );
         h.key(KEY_LEFTMETA, false);
         assert!(access(&h.state).is_none(), "gone with the sheet");
+    }
+
+    #[test]
+    fn a_redraw_keeps_the_sheet_on_its_output_when_the_pointer_left_it() {
+        let mut h = harness(true);
+        h.add_output("TEST-2", 1024, 768, Some((1024, 0)));
+        h.dispatch();
+        let outputs = h.state.scene.outputs().to_vec();
+        let [one, two] = [0, 1].map(|i| reprisescene::output_rect(&outputs[i]).unwrap());
+        let centre = |r: smithay::utils::Rectangle<i32, _>| {
+            let c = r.loc + r.size.downscale(2);
+            (f64::from(c.x), f64::from(c.y))
+        };
+        let (x, y) = centre(one);
+        h.pointer_to(x, y);
+        h.state.show_key_sheet();
+        let rect = |h: &crate::harness::Harness| h.state.key_sheet.panel.as_ref().unwrap().rect;
+        let shown = rect(&h);
+        assert!(one.contains((shown.x, shown.y)), "{shown:?} on {one:?}");
+        let (x, y) = centre(two);
+        h.pointer_to(x, y);
+        h.state.redraw_key_sheet();
+        assert_eq!(rect(&h), shown, "it stays on its output");
     }
 
     #[test]
