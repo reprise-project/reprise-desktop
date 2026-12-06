@@ -6,6 +6,8 @@
 # dependencies. A change under packaging/ runs reprise-updates' tests. The
 # scanners that read the whole tree (SCANNERS below) run on any member or
 # packaging change. A change elsewhere outside the members runs everything.
+# An untracked .cargo/ is this checkout's own build settings and counts as no
+# change; a tracked one runs everything.
 # Only libraries, binaries and test targets are built, plus the one example
 # that holds tests (reprisekit's gallery); the other examples are not linked.
 # --dry-run prints the crate set and the commands instead of running them.
@@ -25,7 +27,7 @@ base=${1:-origin/main}
 shift || true
 
 mb=$(git merge-base "$base" HEAD)
-files=$( { git diff --name-only "$mb"; git ls-files -o --exclude-standard; } | sort -u)
+files=$( { git diff --name-only "$mb"; git ls-files -o --exclude-standard -- . ':(exclude).cargo'; } | sort -u)
 
 # Prints "ALL" or "<changed members>\t<affected members>\t<scanners>": the affected members
 # are the changed ones and their reverse deps, the scanners "package:test" pairs to add.
