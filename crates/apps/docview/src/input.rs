@@ -70,6 +70,11 @@ impl Viewer {
             self.copying = None;
             return Reply::none();
         }
+        if k.mods.shift
+            && let Some(r) = self.extend_key(k.sym, k.mods.ctrl, ctx)
+        {
+            return r;
+        }
         if !k.mods.ctrl
             && let Some(r) = self.scroll_key(k.sym, k.mods.shift, ctx)
         {
@@ -142,6 +147,10 @@ impl Viewer {
             self.ctrl = false;
             return Reply::none();
         }
+        if matches!(k.sym, keysym::SHIFT_L | keysym::SHIFT_R) {
+            self.alt_arm.interrupt();
+            return self.shift_up();
+        }
         if k.sym != keysym::ALT_L && k.sym != keysym::ALT_R {
             self.alt_arm.interrupt();
             return Reply::none();
@@ -197,7 +206,13 @@ impl Viewer {
         let shift = matches!(p, PointerInput::Press { mods, .. } if mods.shift);
         let in_view = self.frame(ctx).is_some_and(|f| f.lay.view.contains(x, y));
         let had = self.selection.is_some();
-        if in_view && self.press_text(x, y, shift, ctx) {
+        let clicks = match p {
+            PointerInput::Press { time, .. } if in_view => {
+                self.clicks.press(ctx.theme.metrics.click(x, y, time))
+            }
+            _ => 1,
+        };
+        if in_view && self.press_text(x, y, shift, clicks, ctx) {
             return Reply::redraw();
         }
         let moved = match self.frame(ctx) {
@@ -236,8 +251,8 @@ impl Viewer {
                 {
                     return r;
                 }
-                if self.selecting.take().is_some() {
-                    return Reply::none();
+                if self.selecting.is_some() {
+                    return self.drag_ended();
                 }
                 let side = self.side_release();
                 let lit = self.pages.release();
@@ -247,14 +262,15 @@ impl Viewer {
                 }
             }
             PointerInput::Leave => {
-                self.selecting = None;
+                let picked = self.drag_ended();
                 let tools = self.toolbar_leave();
                 let title = self.bar.leave();
                 let lit = self.pages.leave() | self.thumbs.leave() | title;
-                match tools {
+                let r = match tools {
                     true => Reply::redraw(),
                     false => self.lit(lit, ctx),
-                }
+                };
+                r.and(picked)
             }
             PointerInput::Motion { x, y } => self.motion(x, y, ctx),
             PointerInput::Scroll { x, y, rows } => self.wheel(x, y, rows, ctx),
@@ -299,6 +315,15 @@ impl Viewer {
         Reply { tick, ..reply }
     }
 
+    /// Ends a drag on the pages, by a release, the pointer leaving or the focus going: its pick
+    /// is offered as the primary selection.
+    fn drag_ended(&mut self) -> Reply {
+        match self.selecting.take() {
+            Some(_) => self.offer_primary(),
+            None => Reply::none(),
+        }
+    }
+
     /// The wheel scrolls what is under the pointer; with Ctrl held it zooms at the pointer a
     /// notch at a time.
     fn wheel(&mut self, x: i32, y: i32, rows: i32, ctx: &Ctx) -> Reply {
@@ -336,6 +361,9 @@ impl Viewer {
             Event::Pointer(p) => self.pointer(p, ctx),
             Event::Wake => match self.drain() {
                 true => {
+                    if self.follow_head {
+                        self.show_head(ctx);
+                    }
                     let found = self.go_on_seeking();
                     let r = self.copied();
                     Reply {
@@ -355,8 +383,8 @@ impl Viewer {
                 self.bar.close();
                 self.toolbar_leave();
                 self.ctrl = false;
-                self.selecting = None;
-                Reply::redraw()
+                let picked = self.drag_ended().and(self.shift_up());
+                Reply::redraw().and(picked)
             }
             Event::Tick if self.selecting.is_some() => self.autoscroll(ctx),
             Event::Tick => self.toolbar_tick(),

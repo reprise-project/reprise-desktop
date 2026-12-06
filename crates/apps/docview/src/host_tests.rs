@@ -640,6 +640,142 @@ fn a_drag_held_past_the_view_keeps_scrolling_on_ticks() {
     assert_eq!(v.pages.top, 50, "the release stops it");
 }
 
+/// A left press and release at `(x, y)`, the press at event time `time` ms.
+fn click(v: &mut Viewer, (x, y): (i32, i32), time: u32, ctx: &mut Ctx) -> Reply {
+    let (button, mods) = (repriseapp::BTN_LEFT, Mods::default());
+    let press = PointerInput::Press {
+        x,
+        y,
+        button,
+        time,
+        mods,
+    };
+    pointer(v, press, ctx);
+    pointer(v, PointerInput::Release { x, y, button, mods }, ctx)
+}
+
+fn shift_key(v: &mut Viewer, sym: u32, ctrl: bool, ctx: &mut Ctx) -> Reply {
+    let mods = Mods {
+        ctrl,
+        shift: true,
+        ..Mods::default()
+    };
+    let ev = Event::Key(KeyInput {
+        sym,
+        utf8: None,
+        mods,
+        edit: reprisekit::textedit::key_for(sym, ctrl, true, None),
+    });
+    v.event(MAIN, ev, ctx)
+}
+
+#[test]
+fn a_double_click_picks_the_word_under_it_and_a_triple_click_its_line() {
+    let content = "BT /F1 24 Tf 30 700 Td (one two three) Tj 0 -40 Td (four five) Tj ET";
+    let mut v = opened(fixture::drawing(content));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let two = on_page(&mut v, &ctx, 0, (90.0, 85.0));
+    click(&mut v, two, 1000, &mut ctx);
+    click(&mut v, two, 1200, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(
+        key(&mut v, 0x63, true, &mut ctx).copy.as_deref(),
+        Some("two")
+    );
+    click(&mut v, two, 1400, &mut ctx);
+    assert_eq!(
+        key(&mut v, 0x63, true, &mut ctx).copy.as_deref(),
+        Some("one two three")
+    );
+    click(&mut v, two, 1600, &mut ctx);
+    assert!(v.picks_nothing(), "a fourth click starts over");
+}
+
+#[test]
+fn shift_and_the_arrows_move_the_selections_end_from_page_to_page() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let page = on_page(&mut v, &ctx, 0, (40.0, 50.0));
+    click(&mut v, page, 1000, &mut ctx);
+    click(&mut v, page, 1200, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    let steps = [
+        (keysym::RIGHT, false, "Page 1"),
+        (keysym::RIGHT, false, "Page 1"),
+        (keysym::RIGHT, true, "Page 1\nPage"),
+        (keysym::DOWN, false, "Page 1\nPage 2\nPage"),
+        (keysym::UP, false, "Page 1\nPage"),
+    ];
+    for (sym, ctrl, picked) in steps {
+        let top = v.pages.top;
+        shift_key(&mut v, sym, ctrl, &mut ctx);
+        if sym == keysym::DOWN {
+            assert_eq!(v.pages.top, top, "the third page's text is not read yet");
+            wake(&mut v, &mut ctx);
+            assert!(
+                v.pages.top > top,
+                "the wake that reads it scrolls to the end"
+            );
+        }
+        settle(&mut v, &mut ctx, 1);
+        let copied = key(&mut v, 0x63, true, &mut ctx).copy;
+        assert_eq!(copied.as_deref(), Some(picked), "{sym:#x} ctrl {ctrl}");
+    }
+}
+
+#[test]
+fn a_pick_by_the_pointer_or_the_keys_is_offered_as_the_primary_selection() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let (x0, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
+    let (x1, _) = on_page(&mut v, &ctx, 0, (56.0, 50.0));
+    let (button, mods) = (repriseapp::BTN_LEFT, Mods::default());
+    let press = PointerInput::Press {
+        x: x0,
+        y,
+        button,
+        time: 0,
+        mods,
+    };
+    pointer(&mut v, press, &mut ctx);
+    pointer(&mut v, PointerInput::Motion { x: x1, y }, &mut ctx);
+    let release = PointerInput::Release {
+        x: x1,
+        y,
+        button,
+        mods,
+    };
+    let waiting = pointer(&mut v, release, &mut ctx);
+    assert_eq!(
+        waiting.copy_primary, None,
+        "the page's text is not read yet"
+    );
+    settle(&mut v, &mut ctx, 1);
+    let r = v.copied();
+    assert_eq!(
+        (r.copy_primary.as_deref(), r.copy),
+        (Some("Pa"), None),
+        "the clipboard is left alone"
+    );
+    let r = shift_key(&mut v, keysym::RIGHT, false, &mut ctx);
+    assert_eq!(r.copy_primary, None, "a held arrow reads nothing yet");
+    let shift_up = Event::KeyUp(KeyInput {
+        sym: keysym::SHIFT_L,
+        utf8: None,
+        mods: Mods::default(),
+        edit: None,
+    });
+    let r = v.event(MAIN, shift_up, &mut ctx);
+    assert_eq!(
+        r.copy_primary.as_deref(),
+        Some("Pag"),
+        "letting Shift go offers it"
+    );
+}
+
 #[test]
 fn a_drag_ends_when_the_pointer_leaves_or_the_window_loses_focus() {
     let mut v = opened(fixture::pages(&[(200, 100); 12]));

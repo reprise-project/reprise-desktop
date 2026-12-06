@@ -2,14 +2,16 @@
 //! order the page draws them. A glyph whose middle falls outside the line so far, or that steps
 //! back left past the line's last glyph, starts a new line; a gap wider than [`WORD_GAP`] ems
 //! between two glyphs on a line is a space. The layer maps a point on the page to a caret
-//! between glyphs, the glyphs between two carets to their text and their boxes, and finds a
-//! query in the text. [`Texts`] holds the layers read within a budget.
+//! between glyphs or to the word or line under it, the glyphs between two carets to their text
+//! and their boxes, and finds a query in the text. [`Texts`] holds the layers read within a budget.
 
 use std::collections::HashMap;
 use std::ops::Range;
 
 use icu_normalizer::DecomposingNormalizerBorrowed;
 use icu_normalizer::properties::CanonicalCombiningClassMapBorrowed;
+
+use reprisekit::textedit::words;
 
 use crate::proto::Glyph;
 
@@ -96,22 +98,98 @@ impl PageText {
         self.boxes.len()
     }
 
-    /// The caret nearest point `(x, y)` (points): on the nearest line, before the first glyph
-    /// whose middle is right of `x`, else at the line's end.
-    pub fn caret_at(&self, x: f32, y: f32) -> usize {
+    /// The line nearest point `(x, y)` (points): nearest down the page, then across.
+    fn line_near(&self, x: f32, y: f32) -> Option<&Range<usize>> {
         let off = |lo: f32, hi: f32, v: f32| (lo - v).max(v - hi).max(0.0);
-        let Some((range, _)) = self.lines.iter().min_by(|(_, a), (_, b)| {
+        let (range, _) = self.lines.iter().min_by(|(_, a), (_, b)| {
             let key = |r: &[f32; 4]| (off(r[1], r[3], y), off(r[0], r[2], x));
             key(a)
                 .partial_cmp(&key(b))
                 .unwrap_or(std::cmp::Ordering::Equal)
-        }) else {
-            return 0;
-        };
-        range
-            .clone()
+        })?;
+        Some(range)
+    }
+
+    /// The caret on the glyphs `line` before the first glyph whose middle is right of `x`, else
+    /// at its end.
+    fn caret_on(&self, line: &Range<usize>, x: f32) -> usize {
+        line.clone()
             .find(|&i| (self.boxes[i][0] + self.boxes[i][2]) / 2.0 > x)
-            .unwrap_or(range.end)
+            .unwrap_or(line.end)
+    }
+
+    /// The caret nearest point `(x, y)` (points): on the nearest line, before the first glyph
+    /// whose middle is right of `x`, else at the line's end.
+    pub fn caret_at(&self, x: f32, y: f32) -> usize {
+        self.line_near(x, y)
+            .map_or(0, |line| self.caret_on(line, x))
+    }
+
+    /// The glyphs of the word under point `(x, y)` on the nearest line, with the white space
+    /// after it ([`words::word_span_at`]).
+    pub fn word_at(&self, x: f32, y: f32) -> Range<usize> {
+        let Some(line) = self.line_near(x, y) else {
+            return 0..0;
+        };
+        let g = (line.clone().find(|&i| self.boxes[i][2] > x)).unwrap_or(line.end - 1);
+        let w = self.glyphs(words::word_span_at(&self.text, self.at[g]));
+        w.start.max(line.start)..w.end.min(line.end)
+    }
+
+    /// The glyphs of the line nearest point `(x, y)`.
+    pub fn line_at(&self, x: f32, y: f32) -> Range<usize> {
+        self.line_near(x, y).cloned().unwrap_or(0..0)
+    }
+
+    /// The line holding caret `c`: the one whose first glyph it is before, or the last.
+    fn line_of(&self, c: usize) -> Option<usize> {
+        let last = self.lines.len().checked_sub(1)?;
+        Some((self.lines.partition_point(|(r, _)| r.end <= c)).min(last))
+    }
+
+    /// The box of the line holding caret `c`, points.
+    pub fn line_box(&self, c: usize) -> Option<[f32; 4]> {
+        Some(self.lines[self.line_of(c)?].1)
+    }
+
+    /// Caret `c` moved a glyph, or with `word` a word ([`words::word_left`] and
+    /// [`words::word_right`]), right or left; None past the page's start or end.
+    pub fn step(&self, c: usize, right: bool, word: bool) -> Option<usize> {
+        let c = c.min(self.len());
+        if (right && c == self.len()) || (!right && c == 0) {
+            return None;
+        }
+        Some(match (right, word) {
+            (true, false) => c + 1,
+            (false, false) => c - 1,
+            (true, true) => self.caret_of(words::word_right(&self.text, self.at[c])),
+            (false, true) => self.caret_of(words::word_left(&self.text, self.at[c])),
+        })
+    }
+
+    /// Caret `c` moved to the line below or above, nearest the x it is at; None past the page's
+    /// last or first line.
+    pub fn line_step(&self, c: usize, down: bool) -> Option<usize> {
+        let k = self.line_of(c)?;
+        let to = match down {
+            true => k + 1,
+            false => k.checked_sub(1)?,
+        };
+        let (line, _) = self.lines.get(to)?;
+        Some(self.caret_on(line, self.x_of(c)))
+    }
+
+    /// Where caret `c` stands across the page, points.
+    pub fn x_of(&self, c: usize) -> f32 {
+        match self.boxes.get(c) {
+            Some(b) => b[0],
+            None => self.boxes.last().map_or(0.0, |b| b[2]),
+        }
+    }
+
+    /// The caret before the first glyph whose text starts at or after byte `b` of the text.
+    fn caret_of(&self, b: usize) -> usize {
+        self.at[..self.len()].partition_point(|&o| o < b)
     }
 
     /// The text of the glyphs `range` covers, with the breaks between them.
