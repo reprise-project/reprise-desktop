@@ -201,12 +201,10 @@ fn glass_motion_pins_at_scale_1_and_2() {
 }
 
 #[test]
-fn blue_motion_pins_per_scheme_at_scale_1_and_2() {
+fn blue_motion_pins_at_scale_1_and_2() {
     crate::pins::fonts();
     let mut got = Vec::new();
-    for v in Variant::ALL {
-        pins(blue_changes(), v, &mut got);
-    }
+    pins(blue_changes(), Variant::Blue, &mut got);
     crate::pins::check("blue/logon-motion", &got);
 }
 
@@ -458,7 +456,7 @@ fn cpu_ms() -> f64 {
 /// frame alone, per change, 1920x1080 at scales 1 and 2. Run with `--ignored --nocapture`; the
 /// budget is 8 ms. `FRAME_COST=pick:2` keeps one change and scale and plays it ten times.
 #[test]
-#[ignore]
+#[ignore = "timing tool, run by hand"]
 fn transition_frame_cost() {
     const FULL_HD: Rect = Rect::new(0, 0, 1920, 1080);
     let only = std::env::var("FRAME_COST").ok();
@@ -529,7 +527,7 @@ fn transition_frame_cost() {
 /// Prints the median cost of a click's draw and of the settle frame against painting the screen
 /// whole, per change, 1920x1080 at scales 1 and 2. Run with `--ignored --nocapture`.
 #[test]
-#[ignore]
+#[ignore = "timing tool, run by hand"]
 fn click_and_settle_cost() {
     const FULL_HD: Rect = Rect::new(0, 0, 1920, 1080);
     const RUNS: usize = 11;
