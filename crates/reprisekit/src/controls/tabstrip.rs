@@ -642,6 +642,7 @@ mod tests {
     use crate::interface::Interface;
     use crate::interfaces;
     use crate::look::classic_paint;
+    use crate::text::Align;
     use crate::theme::{FontConfig, Theme};
 
     #[test]
@@ -1307,6 +1308,66 @@ mod tests {
             }
         }
         crate::pins::check("doc_tabs", &got);
+    }
+
+    fn glass_label_looks() -> Vec<(String, Theme)> {
+        let mut looks = Vec::new();
+        for mode in crate::glass::Mode::ALL {
+            let g = crate::glass::Settings {
+                mode,
+                ..Default::default()
+            };
+            let glass = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+            looks.push((format!("Glass {mode:?}"), glass));
+            looks.push((format!("Onyx {mode:?}"), onyx(mode)));
+        }
+        looks
+    }
+
+    #[test]
+    fn labelled_glass_tab_pins_at_scale_1_and_2() {
+        crate::pins::fonts();
+        let strip = TabStrip::document(vec!["user@host:~".into(); 2], 0);
+        let mut got = Vec::new();
+        for (name, theme) in glass_label_looks() {
+            for s in [1, 2] {
+                let h = fnv(&doc_strip_in(&theme, &strip, s, true));
+                got.push((format!("{name} {s}"), h));
+            }
+        }
+        crate::pins::check("doc_tab_labels", &got);
+    }
+
+    /// The glow layer under a closed glass tab's label keeps the glyphs' anti-aliased edges:
+    /// only the pixels the glyphs cover whole are solid ink.
+    #[test]
+    fn a_closed_glass_tabs_label_is_solid_only_where_its_glyphs_cover_whole() {
+        crate::pins::fonts();
+        let label = "user@host:~";
+        let strip = TabStrip::document(vec![label.into(); 2], 0);
+        for (name, theme) in glass_label_looks() {
+            for s in [1, 2] {
+                let c = doc_strip_in(&theme, &strip, s, true);
+                let one = TextRenderer::load(&theme.fonts);
+                let area = Rect::new(2, 2, 300, doc_height(TextUnits::ONE));
+                let l = doc_layout(&one, theme.fonts.size_px, &strip, area, TextUnits::ONE);
+                let scaled = theme.scaled(s);
+                let ink = crate::look::ink_on_glass(&scaled).expect("Glass inks over glass");
+                let (tab, close) = (l.tabs[1].scaled(s), l.closes[1].scaled(s));
+                let solid = (tab.x..close.x)
+                    .flat_map(|x| (tab.y..tab.bottom()).map(move |y| (x, y)))
+                    .filter(|&(x, y)| c.get(x, y) == ink.argb())
+                    .count();
+                let text = TextRenderer::load(&scaled.fonts);
+                let mut bare = Canvas::new(tab.width as u32, tab.height as u32);
+                let room = Rect::new(0, 0, tab.width, tab.height);
+                let px = scaled.fonts.size_px;
+                text.draw_over(&mut bare, room, label, false, ink, Align::Left, px);
+                let whole = bare.pixels.iter().filter(|&&p| p >> 24 == 0xFF).count();
+                assert!(whole > 0, "{name} at {s}: the label inks");
+                assert_eq!(solid, whole, "{name} at {s}: solid ink pixels in the label");
+            }
+        }
     }
 
     #[test]
