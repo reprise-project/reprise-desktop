@@ -456,6 +456,7 @@ impl KeyboardHandler for Host {
             }
         }
         self.mods = modifiers;
+        self.ctx.logo_held = modifiers.logo;
     }
 }
 

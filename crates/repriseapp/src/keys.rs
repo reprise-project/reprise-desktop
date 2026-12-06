@@ -329,10 +329,11 @@ fn relit(ev: propsheet::Event, lit: bool) -> propsheet::Event {
 
 /// A press or release for a focused hot-key field, which reads raw keys ahead
 /// of `dialog_key`; `None` when no field has the focus or it passes the key on.
-pub fn hotkey_input(form: &mut Form, k: &KeyInput, down: bool) -> Option<form::Event> {
+/// `logo` is [`Ctx::logo_held`].
+pub fn hotkey_input(form: &mut Form, k: &KeyInput, logo: bool, down: bool) -> Option<form::Event> {
     let name = repriseconf::keybind::key_name(k.sym).unwrap_or_default();
     let held = hotkey::Mods {
-        logo: false,
+        logo,
         ctrl: k.mods.ctrl,
         alt: k.mods.alt,
         shift: k.mods.shift,
@@ -342,8 +343,8 @@ pub fn hotkey_input(form: &mut Form, k: &KeyInput, down: bool) -> Option<form::E
 
 /// A wheel turn or a button press on it for a focused hot-key field, which reads them ahead of
 /// the form ([`hotkey::HotKey::mouse`]); `None` when no field has the focus or it passes the
-/// event on.
-pub fn hotkey_pointer(form: &mut Form, ev: &Event) -> Option<form::Event> {
+/// event on. `logo` is [`Ctx::logo_held`].
+pub fn hotkey_pointer(form: &mut Form, ev: &Event, logo: bool) -> Option<form::Event> {
     let (input, mods, at) = match ev {
         Event::Pointer(PointerInput::Wheel { x, y, v120, mods }) => {
             (hotkey::MouseInput::Wheel(v120.0, v120.1), mods, (*x, *y))
@@ -354,7 +355,7 @@ pub fn hotkey_pointer(form: &mut Form, ev: &Event) -> Option<form::Event> {
         _ => return None,
     };
     let held = hotkey::Mods {
-        logo: false,
+        logo,
         ctrl: mods.ctrl,
         alt: mods.alt,
         shift: mods.shift,
@@ -415,7 +416,7 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
     if form.arm_mut().is_some_and(|a| !armed(a, ev, now)) {
         return None;
     }
-    if let Some(e) = hotkey_pointer(form, ev) {
+    if let Some(e) = hotkey_pointer(form, ev, ctx.logo_held) {
         return Some(e);
     }
     Some(match ev {
@@ -425,7 +426,7 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
         Event::Focus(false) | Event::ShortcutsInactive => {
             form.blur_hotkey().then_some(form::Event::Redraw)?
         }
-        Event::Key(k) => match hotkey_input(form, k, true) {
+        Event::Key(k) => match hotkey_input(form, k, ctx.logo_held, true) {
             Some(e) => e,
             None => {
                 note_clipboard(form.focused_edit(), ev);
@@ -437,7 +438,7 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
             if keysym::is_shift(k.sym) {
                 note_pick(form.settle_pick());
             }
-            hotkey_input(form, k, false)?
+            hotkey_input(form, k, ctx.logo_held, false)?
         }
         Event::Blink => form.tip_tick().then_some(form::Event::Redraw)?,
         Event::Pointer(PointerInput::Press {
@@ -710,6 +711,44 @@ mod tests {
             unreachable!()
         };
         assert_eq!(h.keys(), "Ctrl+t");
+    }
+
+    /// Super held before the field took the focus never reaches it as a key, so the field reads
+    /// it from the seat's modifiers for both a key and a wheel turn.
+    #[test]
+    fn super_held_before_the_focus_records_in_the_chord() {
+        use reprisekit::controls::form::{Control, Item};
+        use reprisekit::controls::hotkey::HotKey;
+        use reprisekit::raster::Rect;
+        let mut ctx = test_ctx();
+        ctx.logo_held = true;
+        let mut form = Form::new(vec![Item::new(
+            "keys",
+            Rect::new(10, 10, 150, 20),
+            Control::HotKey(HotKey::new(None)),
+        )]);
+        form.focus_id("keys");
+        let keys = |form: &Form| match &form.items[0].control {
+            Control::HotKey(h) => h.keys(),
+            _ => unreachable!(),
+        };
+        const F5: u32 = 0xffc2;
+        let f5 = KeyInput {
+            sym: F5,
+            utf8: None,
+            mods: crate::Mods::default(),
+            edit: None,
+        };
+        let _ = form_input(&mut form, &Event::Key(f5), &ctx);
+        assert_eq!(keys(&form), "Super+F5");
+        let wheel = PointerInput::Wheel {
+            x: 20,
+            y: 20,
+            v120: (0, 120),
+            mods: crate::Mods::default(),
+        };
+        let _ = form_input(&mut form, &Event::Pointer(wheel), &ctx);
+        assert_eq!(keys(&form), "Super+WheelDown");
     }
 
     fn blue_ctx() -> Ctx {
