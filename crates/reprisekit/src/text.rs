@@ -4,7 +4,10 @@
 
 use crate::emoji::EmojiFont;
 use crate::fontcache::Unread;
-pub use crate::fontcache::{drop_unclaimed as drop_unclaimed_fonts, landed as fonts_landed};
+pub use crate::fontcache::{
+    drop_unclaimed as drop_unclaimed_fonts, landed as fonts_landed,
+    wake_on_landing as wake_on_font_landing,
+};
 pub use crate::fontfallback::{FaceFile, FaceQuery, system_face};
 use crate::fontfallback::{
     FallbackCache, FallbackDraw, NoAnswer, fallback_draw, fallback_strike, fontconfig_face_for,

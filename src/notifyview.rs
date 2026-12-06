@@ -462,6 +462,13 @@ fn renew(
     b.reply.as_ref().map(|r| r.focused)
 }
 
+/// Draws every balloon on screen again, as after a fonts change.
+pub(crate) fn redraw_balloons(state: &mut State) {
+    if !state.notify.stack.is_empty() {
+        icons_landed(state);
+    }
+}
+
 fn changed(state: &mut State) {
     state.redraw_taskbars();
     if state.notify.held > 0 {

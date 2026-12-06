@@ -222,6 +222,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     let look = Look::from_env();
     let theme = look.theme();
     publish_theme(&theme);
+    let fonts_landed = reprisekit::text::fonts_landed();
     let text = text_for(&theme.fonts);
     let theme = sized(theme, &*app, look.text_size);
     let icons = look.icons();
@@ -326,6 +327,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         a11y_bus: false,
         key_echo: None,
         look,
+        fonts_landed,
         icon_watch: None,
         icons_deferred: false,
         icon_jobs: Default::default(),
@@ -423,6 +425,9 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     reprisebus::appearance::watch(move |key, value| {
         let _ = look_tx.send((key.to_string(), value));
     });
+    if let Some(ping) = crate::look::landing_ping(&loop_handle, Host::fonts_landed) {
+        reprisekit::text::wake_on_font_landing(move || ping.ping());
+    }
     let waker = host.ctx.wake.clone();
     if let crate::Start::Exit(code) = host.app.start(waker) {
         shut_down(&conn);

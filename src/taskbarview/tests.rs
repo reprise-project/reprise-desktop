@@ -963,3 +963,33 @@ fn a_window_behind_the_more_cell_that_wants_attention_lights_the_cell_and_marks_
     assert_eq!(more(&h), Attention::None, "the windows are answered");
     assert_eq!(more_said(&h), None);
 }
+
+/// The bar keeps its picture and draws again only what its state changed; a font read under home
+/// that lands changes no state, so the bar is drawn whole.
+#[test]
+fn a_font_landing_draws_the_whole_bar_again() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    h.map_titled(&mut c, "editor", "one", (300, 200));
+    h.dispatch();
+    h.state.redraw_taskbars();
+    let kept = h.state.bars[0].drawn.as_mut().expect("drawn");
+    kept.canvas.pixels.fill(0);
+    h.state.fonts_landed = h.state.fonts_landed.wrapping_add(1);
+    crate::configwatch::fonts_landed(&mut h.state);
+    let d = h.state.bars[0].drawn.as_ref().expect("drawn");
+    let mut want = Canvas::new(d.canvas.width, d.canvas.height);
+    reprisekit::look::draw_taskbar(
+        &mut want,
+        &h.state.config.theme.scaled(d.scale),
+        h.state.text.for_output(d.scale),
+        h.state.start_text.for_output(d.scale),
+        &d.layout,
+        &d.state,
+    );
+    assert!(
+        d.canvas.pixels == want.pixels,
+        "the bar as a full draw gives it"
+    );
+}

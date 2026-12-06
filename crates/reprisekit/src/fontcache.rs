@@ -78,7 +78,7 @@ fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
                 }
             };
             *lock(&landed) = Some(fonts);
-            LANDED.fetch_add(1, Ordering::AcqRel);
+            count_landing(&WAKE);
         },
     );
     let scan = match found {
@@ -98,10 +98,11 @@ fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
     (db, scan.stamp)
 }
 
-/// Font files under home whose read ended past its wait, kept by path until an open takes them.
+/// Font files under home whose read ended past its wait, kept by path until an open takes them,
+/// each with the [`landed`] count its landing made.
 #[derive(Default)]
 struct LateFonts {
-    read: HashMap<PathBuf, Vec<u8>>,
+    read: HashMap<PathBuf, (u64, Vec<u8>)>,
     reading: HashSet<PathBuf>,
 }
 
@@ -116,15 +117,38 @@ pub fn landed() -> u64 {
     LANDED.load(Ordering::Acquire)
 }
 
+type WakeSlot = Mutex<Option<Arc<dyn Fn() + Send + Sync>>>;
+
+static WAKE: WakeSlot = Mutex::new(None);
+
+/// Has `wake` called on the fonts worker after each landing, so a loop asleep in its poll loads
+/// its fonts again at once. One per process: a later call replaces it.
+pub fn wake_on_landing(wake: impl Fn() + Send + Sync + 'static) {
+    *lock(&WAKE) = Some(Arc::new(wake));
+}
+
+fn count_landing(wake: &WakeSlot) {
+    LANDED.fetch_add(1, Ordering::AcqRel);
+    let wake = lock(wake).clone();
+    if let Some(wake) = wake {
+        wake();
+    }
+}
+
 /// Counts a landing, as a read under home ending past its wait does.
 #[cfg(test)]
 pub(crate) fn land() {
-    LANDED.fetch_add(1, Ordering::AcqRel);
+    count_landing(&WAKE);
 }
 
-/// Drops the bytes of late reads no open took; for after a reload looked its fonts up again.
-pub fn drop_unclaimed() {
-    lock(&LATE_FONTS).read.clear();
+/// Drops the bytes of late reads no open took that landed by [`landed`] count `upto`: a reload
+/// passes the count the reload before it loaded at, so bytes that landed since outlast its draws.
+pub fn drop_unclaimed(upto: u64) {
+    drop_unclaimed_on(&LATE_FONTS, upto);
+}
+
+fn drop_unclaimed_on(late: &Mutex<LateFonts>, upto: u64) {
+    lock(late).read.retain(|_, (at, _)| *at > upto);
 }
 
 /// Why [`read_home_font`] has no bytes.
@@ -138,18 +162,19 @@ pub(crate) enum Unread {
 /// The bytes of the font file at `path` under home, read on the fonts worker within [`WAIT`], or
 /// left by a read that ended past it.
 pub(crate) fn read_home_font(path: &Path) -> Result<Vec<u8>, Unread> {
-    read_home_font_on(&HOME_READS, WAIT, &LATE_FONTS, path)
+    read_home_font_on(&HOME_READS, WAIT, &LATE_FONTS, &WAKE, path)
 }
 
 fn read_home_font_on(
     reads: &Worker,
     wait: Duration,
     late: &'static Mutex<LateFonts>,
+    wake: &'static WakeSlot,
     path: &Path,
 ) -> Result<Vec<u8>, Unread> {
     {
         let mut fonts = lock(late);
-        if let Some(bytes) = fonts.read.remove(path) {
+        if let Some((_, bytes)) = fonts.read.remove(path) {
             return Ok(bytes);
         }
         if !fonts.reading.insert(path.to_path_buf()) {
@@ -165,11 +190,15 @@ fn read_home_font_on(
             let mut fonts = lock(late);
             fonts.reading.remove(&landed_at);
             match read {
-                Ok(bytes) => drop(fonts.read.insert(landed_at, bytes)),
+                Ok(bytes) => drop(
+                    fonts
+                        .read
+                        .insert(landed_at, (landed().wrapping_add(1), bytes)),
+                ),
                 Err(e) => log::warn!("font {}: {e}", landed_at.display()),
             }
             drop(fonts);
-            LANDED.fetch_add(1, Ordering::AcqRel);
+            count_landing(wake);
         },
     );
     if answer.is_some() {
@@ -896,21 +925,90 @@ mod tests {
         go
     }
 
-    /// The font file is a FIFO, a read that blocks until a writer comes, as on a mount that stopped
-    /// answering and then answers.
+    /// A file whose read blocks until a writer comes, as on a mount that stopped answering and
+    /// then answers.
+    fn fifo(path: &Path) {
+        let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+        // SAFETY: `c` is a NUL-terminated path that outlives the call.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    }
+
+    #[test]
+    fn a_font_read_that_lands_past_its_wait_wakes_the_loop() {
+        static LATE: LazyLock<Mutex<LateFonts>> = LazyLock::new(Mutex::default);
+        static WAKE: WakeSlot = Mutex::new(None);
+        let (woke, woken) = std::sync::mpsc::channel();
+        *lock(&WAKE) = Some(Arc::new(move || {
+            let _ = woke.send(());
+        }));
+        let dir = scratch("wake");
+        let font = dir.join("fonts/a.ttf");
+        fifo(&font);
+        let reads = Worker::new("test");
+        let first = read_home_font_on(&reads, Duration::from_millis(50), &LATE, &WAKE, &font);
+        assert_eq!(first, Err(Unread::Waiting));
+        assert!(woken.try_recv().is_err(), "nothing landed yet");
+        std::fs::write(&font, b"bytes").unwrap();
+        assert_eq!(
+            woken.recv_timeout(LONG),
+            Ok(()),
+            "the landing woke the loop"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A landing's reload drops what the reload before it left, then draws: a face that landed
+    /// since is still there for the draw that opens it, and is not read a second time.
+    #[test]
+    fn bytes_that_landed_since_the_last_reload_outlast_the_next_reload_s_drop() {
+        static LATE: LazyLock<Mutex<LateFonts>> = LazyLock::new(Mutex::default);
+        static WAKE: WakeSlot = Mutex::new(None);
+        let dir = scratch("drop-after");
+        let (kept, left) = (dir.join("fonts/kept.ttf"), dir.join("fonts/left.ttf"));
+        let reads = Worker::new("test");
+        let short = Duration::from_millis(50);
+        let late = |font: &Path| {
+            fifo(font);
+            assert_eq!(
+                read_home_font_on(&reads, short, &LATE, &WAKE, font),
+                Err(Unread::Waiting)
+            );
+            std::fs::write(font, b"bytes").unwrap();
+            until_answered(&reads);
+            std::fs::remove_file(font).unwrap();
+        };
+        late(&left);
+        let reloaded = landed();
+        late(&kept);
+        drop_unclaimed_on(&LATE, reloaded);
+        let taken = read_home_font_on(&reads, LONG, &LATE, &WAKE, &kept);
+        assert_eq!(
+            taken.as_deref(),
+            Ok(&b"bytes"[..]),
+            "the bytes that landed since the reload before"
+        );
+        let gone = read_home_font_on(&reads, LONG, &LATE, &WAKE, &left);
+        assert_eq!(
+            gone,
+            Err(Unread::Failed),
+            "bytes the reload before left are read again"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The font file is a FIFO (`fifo`).
     #[test]
     fn a_font_file_read_past_its_wait_is_taken_by_the_next_open_without_reading_it_again() {
         static LATE: LazyLock<Mutex<LateFonts>> = LazyLock::new(Mutex::default);
+        static WAKE: WakeSlot = Mutex::new(None);
         let dir = scratch("home-font");
         let font = dir.join("fonts/a.ttf");
-        let c = std::ffi::CString::new(font.to_str().unwrap()).unwrap();
-        // SAFETY: `c` is a NUL-terminated path that outlives the call.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        fifo(&font);
         let reads = Worker::new("test");
         let short = Duration::from_millis(50);
         let started = std::time::Instant::now();
-        let first = read_home_font_on(&reads, short, &LATE, &font);
-        let again = read_home_font_on(&reads, short, &LATE, &font);
+        let first = read_home_font_on(&reads, short, &LATE, &WAKE, &font);
+        let again = read_home_font_on(&reads, short, &LATE, &WAKE, &font);
         assert!(started.elapsed() < LONG / 3, "it waits no longer");
         assert_eq!(first, Err(Unread::Waiting));
         assert_eq!(
@@ -923,9 +1021,9 @@ mod tests {
         until_answered(&reads);
         assert!(landed() > before, "the read that ended is counted");
         std::fs::remove_file(&font).unwrap();
-        let taken = read_home_font_on(&reads, LONG, &LATE, &font);
+        let taken = read_home_font_on(&reads, LONG, &LATE, &WAKE, &font);
         assert_eq!(taken.as_deref(), Ok(&b"bytes"[..]), "the bytes that landed");
-        let gone = read_home_font_on(&reads, LONG, &LATE, &font);
+        let gone = read_home_font_on(&reads, LONG, &LATE, &WAKE, &font);
         assert_eq!(gone, Err(Unread::Failed), "taken once, then read again");
         std::fs::remove_dir_all(&dir).unwrap();
     }

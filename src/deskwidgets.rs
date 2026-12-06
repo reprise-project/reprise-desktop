@@ -218,6 +218,11 @@ impl DeskWidgets {
             ..DeskWidgets::default()
         }
     }
+
+    /// Has the next layout draw every widget again, as after a theme change.
+    pub fn redraw_all(&mut self) {
+        self.drawn_theme = None;
+    }
 }
 
 impl State {
