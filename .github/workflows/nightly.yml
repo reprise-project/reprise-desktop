@@ -138,14 +138,54 @@ jobs:
             exit 1
           fi
           /usr/bin/reprise-notepad --version
+  # Installs the .deb in a clean Ubuntu container, so a package name Ubuntu does not have fails
+  # here, then starts its compositor headless and opens Notepad on it.
+  deb-smoke:
+    needs: deb
+    concurrency:
+      group: nightly-deb-smoke-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: ubuntu:26.04@sha256:065aa8626841f16057b78b027b464cd59c4fac36c204c72dcbf48d66f5fa8a96
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: deb
+          path: deb
+      - name: Install the package
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq ./deb/reprise*.deb
+      - name: Run the installed compositor
+        run: |
+          line=$(reprise --version)
+          printf '%s\n' "$line"
+          build=$(printf '%s\n' "$line" | sed -n 's/^reprise .* (\([0-9a-f]*\))$/\1/p')
+          if [ -z "$build" ] || [ "${GITHUB_SHA#"$build"}" = "$GITHUB_SHA" ]; then
+            echo "::error::reprise --version names no build of $GITHUB_SHA"
+            exit 1
+          fi
+          .github/deb-smoke.sh
+      # The fields Start > Uninstall's guard reads (DPKG_FORMAT in crates/apps/updates/src/guard.rs):
+      # coreutils is marked essential, required or protected, and reprise is not.
+      - name: Read dpkg's essential marks
+        run: |
+          dpkg-query -W -f '${Package}\t${Essential}\t${Priority}\t${Protected}\n' reprise coreutils | tee marks
+          awk -F '\t' 'NF != 4 || ($1 == "coreutils") != ($2 == "yes" || $3 == "required" || $4 == "yes") { bad = 1 } END { exit bad }' marks
   publish:
-    needs: [build, deb, smoke]
-    # Each package publishes when its own build passed (the Arch one when its smoke test did too),
-    # so a broken .deb never holds the Arch package back, or the other way round. A dispatch from
-    # another branch never moves Nightly.
+    needs: [build, deb, smoke, deb-smoke]
+    # Each package publishes when its own smoke test passed, so a broken .deb never holds the
+    # Arch package back, or the other way round. A dispatch from another branch never moves
+    # Nightly.
     if: >-
       !cancelled() && github.ref == 'refs/heads/main'
-      && (needs.smoke.result == 'success' || needs.deb.result == 'success')
+      && (needs.smoke.result == 'success' || needs.deb-smoke.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # A newer run waits for a publish in progress; cancelling it mid-upload would leave the
@@ -162,7 +202,7 @@ jobs:
         with:
           name: packages
           path: pkg
-      - if: needs.deb.result == 'success'
+      - if: needs.deb-smoke.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: deb
