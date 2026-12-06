@@ -665,7 +665,7 @@ pub struct Nodes {
     pub links: Vec<Option<NodeId>>,
 }
 
-/// The list's `access` part: shown headings as static text, pages and links as list items, the
+/// The list's `access` part: shown headings as headings, pages and links as list items, the
 /// current one selected. An item keeps its whole row, so a reader can scroll one in from outside.
 pub fn access(
     list: &PageList,
@@ -699,7 +699,7 @@ pub fn access(
         };
         match row {
             Row::Heading(h) => {
-                let mut n = access::static_text(*r, h, true);
+                let mut n = access::heading(*r, h);
                 place(&mut n);
                 tree.push(id, i, n);
             }
@@ -940,10 +940,10 @@ mod tests {
         }
     }
 
-    /// A list of the rows in order: headings as static text, pages as
+    /// A list of the rows in order: headings, then pages as
     /// list items named by their labels, the open one selected.
     #[test]
-    fn the_list_is_a_list_of_pages_its_headings_static_text() {
+    fn the_list_is_a_list_of_pages_under_headings() {
         let list = PageList::new(GROUPS);
         let lay = layout(&list, FRAME, &ControlMetrics::CLASSIC);
         let mut tree = Tree::window("T", (160, 140));
@@ -965,8 +965,8 @@ mod tests {
         assert_eq!(kids.len(), 5, "two headings and three pages, in order");
         let heading = tree.get(kids[3]).unwrap();
         assert_eq!(
-            (heading.role(), heading.value()),
-            (Role::Label, Some("Input"))
+            (heading.role(), heading.label()),
+            (Role::Heading, Some("Input"))
         );
         assert_eq!(kids[4], items[2]);
         assert_eq!(tree.get(node).unwrap().label(), Some("Pages"));
@@ -990,8 +990,8 @@ mod tests {
         let mut tree = Tree::window("T", (160, 140));
         let strip = TabStrip::new(&["Mouse"], 0);
         access(&list, &strip, &lay, &mut tree, ROOT, "pages");
-        let heading = tree.nodes().find(|(_, n)| n.role() == Role::Label);
-        assert_eq!(heading.unwrap().1.value(), Some("Display & Sound"));
+        let heading = tree.nodes().find(|(_, n)| n.role() == Role::Heading);
+        assert_eq!(heading.unwrap().1.label(), Some("Display & Sound"));
     }
 
     const SHORT: Rect = Rect::new(6, 8, 140, 60);
