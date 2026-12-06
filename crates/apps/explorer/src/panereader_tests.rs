@@ -50,30 +50,34 @@ fn text_of(l: &Loaded) -> Option<&str> {
     }
 }
 
+/// Text waits out the installed guard's own deadline. The other routes take a 300 ms guard, which
+/// a route with a deadline of its own would outlast.
 #[test]
 fn every_route_gives_up_at_the_one_deadline_and_its_folder_then_answers_at_once() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    for (name, route) in [
-        ("a.txt", Route::Text),
-        ("a.png", Route::Picture),
-        ("a.ttf", Route::Font),
-        ("a.dat", Route::Other),
+    let installed = Duration::from_millis(2500)..Duration::from_secs(6);
+    let short = Duration::from_millis(250)..Duration::from_secs(2);
+    for (name, route, within) in [
+        ("a.txt", Route::Text, installed),
+        ("a.png", Route::Picture, short.clone()),
+        ("a.ttf", Route::Font, short.clone()),
+        ("a.dat", Route::Other, short),
     ] {
         let path = dir.path().join(name);
         std::fs::write(&path, "bytes").expect("write");
         let gate = Arc::new(RwLock::new(()));
         let sampled = Arc::new(AtomicBool::new(false));
         let closed = gate.write().expect("lock");
-        let parts = held(&gate, &sampled);
+        let mut parts = held(&gate, &sampled);
+        if !matches!(route, Route::Text) {
+            parts.guard = short_guard();
+        }
         let mut marks = Marks::default();
         let started = Instant::now();
         let got = read(&parts, &mut marks, &request(&path, route));
         let took = started.elapsed();
         assert!(matches!(got, Loaded::Nothing), "{route:?}: no preview");
-        assert!(
-            took >= Duration::from_millis(2500) && took < Duration::from_secs(6),
-            "{route:?}: gave up after {took:?}"
-        );
+        assert!(within.contains(&took), "{route:?}: gave up after {took:?}");
         let again = Instant::now();
         let got = read(&parts, &mut marks, &request(&path, route));
         assert!(matches!(got, Loaded::Nothing));

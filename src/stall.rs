@@ -16,8 +16,8 @@ pub const FIRST: Duration = Duration::from_secs(2);
 pub const SECOND: Duration = Duration::from_secs(10);
 /// Then one report every this long.
 pub const REPEAT: Duration = Duration::from_secs(30);
-/// How often the watcher reads the beacon while the loop turns.
-const POLL: Duration = Duration::from_millis(500);
+/// How often the watcher reads the beacon while the loop turns. Tests wait out multiples of it.
+const POLL: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 500 });
 
 /// Nanoseconds of CLOCK_MONOTONIC, which stands still in suspend, so a turn that spans a
 /// suspend counts only its waking time.
