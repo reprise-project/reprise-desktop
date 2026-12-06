@@ -394,7 +394,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 {
                     focused
                 } else {
-                    *is_default
+                    *is_default && form.enter_presses_default()
                 };
                 let ptr = form.pointer.of((i, Light::Body));
                 match it.calc_key {

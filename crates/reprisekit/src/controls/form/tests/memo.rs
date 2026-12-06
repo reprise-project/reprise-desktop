@@ -64,6 +64,42 @@ fn a_memo_edits_lines_and_keeps_its_scrollbar() {
 }
 
 #[test]
+fn an_enter_breaks_memo_takes_enter_as_a_line_break_and_ctrl_enter_as_the_default() {
+    let mut f = Form::new(vec![
+        Item::memo("m", Rect::new(0, 0, 263, 80), "a", true).enter_breaks(),
+        Item::button("ok", Rect::new(0, 90, 75, 23), "OK", true, true),
+    ]);
+    f.key(Key::DocEdge {
+        end: true,
+        select: false,
+    });
+    assert_eq!(f.key(Key::Enter), Event::Changed("m"));
+    f.key(Key::Char('b'));
+    match &f.items[0].control {
+        Control::Memo(m) => assert_eq!(m.edit.text(), "a\nb"),
+        _ => unreachable!(),
+    }
+    assert_eq!(f.key(Key::NewLine), Event::Default);
+    assert!(!f.enter_presses_default(), "OK draws no default ring");
+    let theme = Theme::default();
+    let text = TextRenderer::load(&FontConfig::default());
+    let paint = classic_paint(&theme.colors, 1);
+    let ring = |f: &Form| {
+        let mut c = Canvas::new(263, 120);
+        draw(&mut c, &text, &paint, f, false, 11);
+        c.get(0, 90)
+    };
+    let on_memo = ring(&f);
+    let mut plain = Form::new(vec![
+        Item::memo("m", Rect::new(0, 0, 263, 80), "a", true),
+        Item::button("ok", Rect::new(0, 90, 75, 23), "OK", true, true),
+    ]);
+    plain.focus_id("m");
+    assert!(plain.enter_presses_default());
+    assert_ne!(on_memo, ring(&plain), "the ring's dark corner");
+}
+
+#[test]
 fn a_read_only_memo_moves_and_selects_but_keeps_its_text() {
     let mut f = Form::new(vec![
         Item::memo("m", Rect::new(0, 0, 263, 80), "one\ntwo", true).read_only(),
