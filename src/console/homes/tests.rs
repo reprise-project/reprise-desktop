@@ -653,6 +653,38 @@ fn a_tab_shown_after_its_group_moved_stays_with_the_group_through_a_resize() {
 }
 
 #[test]
+fn a_resize_moves_a_hidden_tab_with_its_shown_tab_once() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let u = h.map_toplevel(&mut c, "b", 400, 300);
+    let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(&h)[0].clone();
+    h.state.join_tabs(t.id, u.id, 1, false);
+    h.roundtrip(&mut c);
+    h.state.select_tab(t.id);
+    h.roundtrip(&mut c);
+    assert!(h.state.tabs.groups.is_hidden(u.id), "b is the hidden tab");
+    let a = area(&h, &r);
+    let f = frame(&h, t.id);
+    h.state.move_to(t.id, a.x + 600, a.bottom() - f.height);
+    h.roundtrip(&mut c);
+    resize_remote(&mut h, &mut s, &mut c, (1280, 720));
+    let (g, b) = (frame(&h, t.id), frame(&h, u.id));
+    assert_eq!(
+        g.bottom(),
+        area(&h, &r).bottom(),
+        "the shown tab rests on the taskbar"
+    );
+    assert_eq!(
+        (b.x, b.y),
+        (g.x, g.y),
+        "the hidden tab is at the shown tab's place"
+    );
+}
+
+#[test]
 fn lock_mode_keeps_a_window_in_the_taskbar_corner_on_a_smaller_remote_screen_and_back() {
     let mut h = Harness::new();
     let edp = h.output("eDP-1", 1920, 1080);
