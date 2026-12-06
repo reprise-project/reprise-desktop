@@ -24,7 +24,7 @@ use crate::look::widgets::{dialog_banded, draw_dialog_band};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
-use accesskit::{NodeId, Role};
+use accesskit::NodeId;
 
 pub const BACK: &str = "back";
 pub const NEXT: &str = "next";
@@ -277,21 +277,17 @@ impl Wizard {
                     cw - EXT_TITLE_AT.0 - 8,
                     EXTERIOR_BODY.y - EXT_TITLE_AT.1,
                 ));
-                let mut n = access::label(r, title, true);
-                n.set_role(Role::Heading);
-                tree.push(parent, "title", n);
+                tree.push(parent, "title", access::heading(r, title));
             }
             Style::Interior {
                 title, subtitle, ..
             } => {
                 let (title_r, subtitle_r) = interior_text(u);
-                let mut n = access::label(title_r, title, true);
-                n.set_role(Role::Heading);
-                tree.push(parent, "title", n);
+                tree.push(parent, "title", access::heading(title_r, title));
                 tree.push(
                     parent,
                     "subtitle",
-                    access::label(subtitle_r, subtitle, true),
+                    access::static_text(subtitle_r, subtitle, true),
                 );
             }
         }

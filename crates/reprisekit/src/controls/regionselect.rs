@@ -10,7 +10,7 @@ use crate::controls::tooltip::{draw_tip, tip_size};
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::theme::Theme;
-use accesskit::{NodeId, Role};
+use accesskit::NodeId;
 
 /// How far the pointer moves (either axis, logical px) before a press becomes a drag.
 pub const DRAG_PX: i32 = 4;
@@ -257,10 +257,10 @@ pub fn access(m: &RegionSelect, lay: &Layout, tree: &mut Tree, parent: NodeId) {
     tree.push(
         parent,
         "mode",
-        access::titled(Role::Label, lay.mode, &mode_text(m)),
+        access::static_text(lay.mode, &mode_text(m), true),
     );
     if let (Some(r), Some(sel)) = (lay.readout, m.selection()) {
-        tree.push(parent, "size", access::titled(Role::Label, r, &label(sel)));
+        tree.push(parent, "size", access::static_text(r, &label(sel), true));
     }
 }
 
@@ -309,6 +309,7 @@ fn dim_rect(c: &mut Canvas, r: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::access::accesskit::Role;
     use crate::theme::FontConfig;
 
     fn dragged(from: (i32, i32), to: (i32, i32)) -> RegionSelect {

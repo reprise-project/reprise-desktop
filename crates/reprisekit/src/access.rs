@@ -154,9 +154,17 @@ impl Tree {
         self.nodes.iter().map(|(id, n)| (*id, n))
     }
 
-    pub fn find(&self, role: Role, label: &str) -> Option<NodeId> {
+    /// The first node of `role` whose own text reads `name`: a Label's value, any other node's
+    /// label.
+    pub fn find(&self, role: Role, name: &str) -> Option<NodeId> {
+        fn own(n: &Node) -> Option<&str> {
+            match n.role() {
+                Role::Label => n.value(),
+                _ => n.label(),
+            }
+        }
         self.nodes()
-            .find(|(_, n)| n.role() == role && n.label() == Some(label))
+            .find(|(_, n)| n.role() == role && own(n) == Some(name))
             .map(|(id, _)| id)
     }
 
@@ -182,8 +190,12 @@ impl Tree {
         found
     }
 
-    /// The name a reader speaks for `n`: its label, else the text of the nodes labelling it.
+    /// The name AT-SPI reads for `n`: a Label's value, any other node's label, else the text of
+    /// the nodes labelling it.
     pub fn name_of(&self, n: &Node) -> Option<String> {
+        if n.role() == Role::Label {
+            return n.value().filter(|v| !v.is_empty()).map(str::to_owned);
+        }
         if let Some(l) = n.label().filter(|l| !l.is_empty()) {
             return Some(l.to_owned());
         }
@@ -198,9 +210,10 @@ impl Tree {
         (!said.is_empty()).then(|| said.join(" "))
     }
 
-    /// The controls without a name of their own (a label, or a label naming them), enabled or
-    /// not, then each name two controls under one parent share, other than a field named by the
-    /// check box on its row: what a page's test asserts empty.
+    /// The controls and headings without a name of their own (a label, or a label naming them),
+    /// enabled or not, and the Labels whose text sits in their label, which AT-SPI never reads;
+    /// then each name two controls under one parent share, other than a field named by the check
+    /// box on its row: what a page's test asserts empty.
     pub fn unnamed(&self) -> Vec<String> {
         let at = |n: &Node| {
             let b = n.bounds().unwrap_or_default();
@@ -214,7 +227,11 @@ impl Tree {
             )
         };
         let mut found: Vec<String> = (self.nodes())
-            .filter(|(_, n)| is_control(n) && self.name_of(n).is_none())
+            .filter(|(_, n)| {
+                let shown = n.role() == Role::Heading
+                    || n.role() == Role::Label && n.label().is_some_and(|l| !l.is_empty());
+                (is_control(n) || shown) && self.name_of(n).is_none()
+            })
             .map(|(_, n)| at(n))
             .collect();
         for (_, parent) in self.nodes() {
@@ -797,6 +814,12 @@ pub fn toggle(role: Role, r: Rect, label: &str, state: accesskit::Toggled, enabl
 /// A static label read from `text`, its `&` access key marker dropped.
 pub fn label(r: Rect, text: &str, enabled: bool) -> Node {
     static_text(r, &crate::text::split_mnemonic(text).0, enabled)
+}
+
+/// A heading reading `text` as drawn, `&` and all. Its text is its label: AT-SPI reads a value
+/// as the name only on a [`label`].
+pub fn heading(r: Rect, text: &str) -> Node {
+    titled(Role::Heading, r, text)
 }
 
 /// A static label reading `text` as drawn, `&` and all.
@@ -1527,6 +1550,61 @@ mod tests {
             ],
             "a group box names nothing in it, and a button outside the group is no sibling"
         );
+    }
+
+    #[test]
+    fn the_name_check_reports_a_heading_by_its_value_and_a_label_by_its_label() {
+        let mut t = Tree::window("T", (300, 300));
+        let mut valued = label(Rect::new(10, 10, 200, 13), "Choose a network", true);
+        valued.set_role(Role::Heading);
+        t.push(ROOT, "valued", valued);
+        t.push(
+            ROOT,
+            "named",
+            heading(Rect::new(10, 30, 200, 13), "Choose a network"),
+        );
+        t.push(
+            ROOT,
+            "titled",
+            titled(Role::Label, Rect::new(10, 50, 100, 13), "Volume:"),
+        );
+        assert_eq!(
+            t.unnamed(),
+            vec![
+                "Heading at 10,10 200x13".to_string(),
+                "Label at 10,50 100x13".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_heading_reads_its_ampersand_as_drawn() {
+        let mut t = Tree::window("T", (300, 300));
+        let h = t.push(
+            ROOT,
+            "h",
+            heading(Rect::new(10, 10, 200, 13), "Sales & Marketing"),
+        );
+        assert_eq!(
+            t.get(h).and_then(|n| t.name_of(n)).as_deref(),
+            Some("Sales & Marketing")
+        );
+    }
+
+    #[test]
+    fn a_label_is_named_by_its_value_alone() {
+        let mut t = Tree::window("T", (300, 300));
+        let mut titled_label = node(Role::Label, Rect::new(10, 10, 100, 13));
+        titled_label.set_label("Volume:");
+        let titled_label = t.push(ROOT, "titled", titled_label);
+        let valued = t.push(
+            ROOT,
+            "valued",
+            static_text(Rect::new(10, 30, 100, 13), "Balance:", true),
+        );
+        let name = |id| t.get(id).and_then(|n| t.name_of(n));
+        assert_eq!(name(titled_label), None);
+        assert_eq!(name(valued).as_deref(), Some("Balance:"));
     }
 
     #[test]
