@@ -496,6 +496,50 @@ fn a_quick_overflow_row_launches_its_own_file() {
 }
 
 #[test]
+fn a_quick_overflow_row_with_no_icon_or_an_unknown_one_shows_the_program_icon() {
+    use reprisekit::icontheme::{IconCache, IconTheme};
+    let mut h = crate::harness::Harness::new();
+    let output = h.output("TEST-1", 1024, 768);
+    let px = h.state.context_icon_px(&output);
+    let mut program = Canvas::new(px as u32, px as u32);
+    program.fill_rect(program.bounds(), reprisekit::theme::Color::rgb(0, 0, 255));
+    h.state.icons = IconCache::new(IconTheme::load("none", &[]));
+    let theme = h.state.icons.theme();
+    let art = (crate::icon::STAND_IN.to_string(), px, Some(program.clone()));
+    h.state.icons.put_icons(&theme, vec![art]);
+    let item = |file: &str, icon: &str| {
+        let text = format!("[Desktop Entry]\nType=Application\nName={file}\nExec=run\n{icon}");
+        let id = file.parse().unwrap();
+        crate::quicklaunch::QuickItem {
+            file: file.into(),
+            entry: crate::quicklaunch::parse(&text, &id, "foot", false).unwrap(),
+            app: reprisefs::apps::parse_desktop(&text, &id),
+        }
+    };
+    h.state.quicklaunch = vec![
+        item("a.desktop", ""),
+        item("b.desktop", "Icon=no-such-icon\n"),
+    ];
+    let bar = &mut h.state.bars[0];
+    bar.layout.quick.clear();
+    bar.layout.quick_more = Some(Rect::new(100, 740, 12, 22));
+    let tree = bar.tree;
+    h.state.open_quick_overflow(tree);
+    let rows = &h.state.menus.first().expect("the » menu is open").items;
+    assert_eq!(rows.len(), 2, "both launchers are hidden");
+    for row in rows {
+        let MenuItem::Entry { icon, label, .. } = row else {
+            panic!("an entry row");
+        };
+        assert_eq!(
+            icon.as_ref(),
+            Some(&program),
+            "{label} shows the program icon"
+        );
+    }
+}
+
+#[test]
 fn a_window_list_hangs_off_its_button_or_the_more_cell() {
     use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge, TaskbarCounts, TaskbarLayout};
     let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);

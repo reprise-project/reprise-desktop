@@ -40,6 +40,25 @@ impl State {
         icon.map(Arc::unwrap_or_clone)
     }
 
+    /// The first of `names` that draws at `px` for menu row `row`, as [`State::menu_icon`] shows
+    /// it: a name still decoding is taken, one that decodes at no size gives way to the next.
+    pub(super) fn menu_icon_first<'a>(
+        &mut self,
+        row: usize,
+        names: impl IntoIterator<Item = &'a str>,
+        px: i32,
+        icons: &mut RowIcons,
+    ) -> Option<Canvas> {
+        let mut last = None;
+        for name in names {
+            if !matches!(self.icons.get_unread(name, px), Some(None)) {
+                return self.menu_icon(row, name, px, icons);
+            }
+            last = Some(name);
+        }
+        self.menu_icon(row, last?, px, icons)
+    }
+
     /// Notes row `row` waiting on icon file or theme name `key` at `px`, and on
     /// [`crate::icon::STAND_IN`] while an icon file's stand-in is still decoding too.
     fn wait_on(&mut self, icons: &mut RowIcons, row: usize, key: String, px: i32) {

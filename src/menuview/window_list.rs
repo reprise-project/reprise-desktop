@@ -153,7 +153,8 @@ impl State {
         let mut files = Vec::with_capacity(hidden.len());
         let mut items = Vec::with_capacity(hidden.len());
         for (n, (file, label, icon)) in hidden.into_iter().enumerate() {
-            let icon = icon.and_then(|name| self.menu_icon(n, &name, px, &mut waits));
+            let names = crate::quicklaunch::icon_names(icon.as_deref());
+            let icon = self.menu_icon_first(n, names, px, &mut waits);
             items.push(MenuItem::entry(label).icon(icon));
             files.push(file);
         }
