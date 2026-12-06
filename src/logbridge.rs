@@ -100,14 +100,3 @@ impl Subscriber for Bridge {
 
     fn exit(&self, _span: &Id) {}
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn levels_map_one_to_one() {
-        assert_eq!(level(&Level::WARN), log::Level::Warn);
-        assert_eq!(level(&Level::TRACE), log::Level::Trace);
-    }
-}

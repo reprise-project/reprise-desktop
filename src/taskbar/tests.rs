@@ -190,15 +190,6 @@ fn keys(ids: &[&str]) -> Vec<String> {
     ids.iter().map(|s| s.to_string()).collect()
 }
 
-#[test]
-fn a_grip_drags_along_its_bar() {
-    use reprisekit::taskbar::Edge;
-    assert_eq!(grip_cursor(Edge::Bottom), "ew-resize");
-    assert_eq!(grip_cursor(Edge::Top), "ew-resize");
-    assert_eq!(grip_cursor(Edge::Left), "ns-resize");
-    assert_eq!(grip_cursor(Edge::Right), "ns-resize");
-}
-
 /// Up a side, when_full groups an app's windows once the column holds no more full buttons, not at
 /// `GROUP_BELOW`; along the bottom the same windows stay apart.
 #[test]

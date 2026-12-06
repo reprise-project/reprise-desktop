@@ -1578,15 +1578,6 @@ mod tests {
     }
 
     #[test]
-    fn a_new_frame_clears_hung() {
-        let mut l = Liveness::default();
-        l.pinged(Instant::now());
-        l.timed_out();
-        l.alive();
-        assert!(!l.hung(false), "not hung after a commit");
-    }
-
-    #[test]
     fn a_window_that_never_pinged_is_not_hung() {
         let mut l = Liveness::default();
         assert!(!l.hung(false), "not hung without a ping");

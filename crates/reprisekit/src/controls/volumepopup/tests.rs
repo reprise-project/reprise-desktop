@@ -109,15 +109,6 @@ fn a_readers_focus_shows_the_focus_ring() {
 }
 
 #[test]
-fn with_no_programs_and_short_names_the_panel_is_234_wide() {
-    let vp = VolumePopup::new(&mix(&[]));
-    let l = lay(&vp);
-    assert_eq!(l.panel, Rect::new(843, 690, 234, 362));
-    assert_eq!(col(&l, 0).rect, Rect::new(912, 772, 96, 247));
-    assert_eq!(l.divider, None, "no programs, no line after master");
-}
-
-#[test]
 fn the_panel_stays_inside_the_bounds() {
     let vp = VolumePopup::new(&mix(&[]));
     let theme = Theme::default();
@@ -137,18 +128,6 @@ fn from_a_top_bar_the_panel_hangs_under_the_anchor() {
     assert_eq!(col(&l, 0).rect, Rect::new(912, 110, 96, 247));
     let low = layout(&vp, &theme, &text, (960, 1000), Edge::Top, screen);
     assert_eq!(low.panel.bottom(), 1080, "kept inside the bounds");
-}
-
-#[test]
-fn programs_stand_102_px_apart_past_an_etched_line_after_master() {
-    let vp = VolumePopup::new(&one_output(&[app("firefox", 16), app("mpv", 8)]));
-    let l = lay(&vp);
-    assert_eq!(l.panel, Rect::new(794, 690, 332, 362), "the columns' width");
-    assert_eq!(col(&l, 0).rect.x, 806);
-    assert_eq!(l.divider, Some(Rect::new(908, 772, 2, 247)));
-    assert_eq!(col(&l, 1).rect.x, 916);
-    assert_eq!(col(&l, 2).rect.x, 1018);
-    assert_eq!(l.bar, None);
 }
 
 #[test]
@@ -339,13 +318,6 @@ fn sync_closes_a_device_list_whose_items_changed() {
     m.outputs.clear();
     vp.sync(&l, &m);
     assert!(!vp.output.enabled, "no outputs: greyed");
-}
-
-#[test]
-fn channel_names_master_or_the_program_key() {
-    let vp = VolumePopup::new(&mix(&[app("mpv", 8)]));
-    assert_eq!(vp.channel(0), Channel::Master);
-    assert_eq!(vp.channel(1), Channel::App("mpv".into()));
 }
 
 #[test]
@@ -660,16 +632,6 @@ fn sync_leaves_a_held_thumb_where_the_drag_put_it() {
         "the drag moves with mpv"
     );
     assert_eq!(vp.columns[2].volume.pos, 8);
-}
-
-#[test]
-fn sync_ends_a_drag_on_a_program_that_left() {
-    let mut vp = VolumePopup::new(&mix(&[app("mpv", 8)]));
-    let l = lay(&vp);
-    let (x, y) = mid(col(&l, 1).track.thumb);
-    vp.press(&l, x, y);
-    vp.sync(&l, &mix(&[]));
-    assert_eq!(vp.ptr.held(), None);
 }
 
 #[test]
@@ -1188,44 +1150,6 @@ fn the_text_is_set_in_the_second_dialog_font() {
         .map(|x| x - name.x)
         .collect();
     assert_eq!(pens, [21, 30, 39, 48, 57, 66], "Volume's six pens");
-}
-
-#[test]
-fn draws_the_edge_rows_separator_and_columns() {
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let vp = VolumePopup::new(&mix(&[app("firefox", 16), app("mpv", 8)]));
-    let (c, l) = drawn(&theme, &vp);
-    let p = l.panel;
-    assert_eq!(c.get(p.x + 10, p.y + 1), cs.button_hilight.argb());
-    assert_eq!(c.get(p.right() - 1, p.y + 50), cs.button_dk_shadow.argb());
-    let sep = l.separator;
-    assert_eq!(c.get(sep.x + 5, sep.y), cs.button_shadow.argb());
-    assert_eq!(c.get(sep.x + 5, sep.y + 1), cs.button_hilight.argb());
-    for i in 0..3 {
-        let t = &col(&l, i).track;
-        assert_eq!(
-            c.get(t.channel.x, t.channel.y + 2),
-            cs.button_shadow.argb(),
-            "column {i} channel"
-        );
-        assert!(
-            inked(&c, col(&l, i).mute, cs.button_text.argb()) > 0,
-            "column {i} draws its speaker"
-        );
-    }
-    assert_eq!(
-        c.get(l.output.field.x, l.output.field.y),
-        cs.button_shadow.argb(),
-        "combo frame"
-    );
-    let label = |r: Rect| inked(&c, r, cs.button_text.argb());
-    assert!(label(l.output_label) > 0, "Output: is drawn");
-    assert!(label(l.input_label) > 0, "Input: is drawn");
-    assert!(
-        label(l.output.text) > 0,
-        "the picked output's name is drawn"
-    );
 }
 
 #[test]

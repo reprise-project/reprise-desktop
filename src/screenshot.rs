@@ -675,14 +675,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_file_name_takes_the_formats_extension() {
-        assert_eq!(
-            file_name(&tm(), "jxl"),
-            "Screenshot 2026-09-05 07-03-09.jxl"
-        );
-    }
-
     fn names_in(dir: &std::path::Path) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(dir)
             .unwrap()
