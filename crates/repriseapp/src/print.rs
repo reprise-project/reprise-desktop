@@ -90,7 +90,8 @@ struct Listed {
 
 enum Msg {
     Listed(u64, Box<Listed>),
-    Sent(Result<i32, cups::Error>),
+    /// A job sent, with the pages (from 0) it printed blank, or why it was refused.
+    Sent(Result<Vec<u32>, cups::Error>),
     Laid(u64, Arc<Laid>),
     Page(u64, u32, Canvas),
 }
@@ -519,10 +520,10 @@ impl Printing {
                 &flag,
             );
             match &sent {
-                Ok(id) => log::info!("print: job {id} on {queue}"),
+                Ok((id, _)) => log::info!("print: job {id} on {queue}"),
                 Err(e) => log::warn!("print: {queue} refused the job: {e:?}"),
             }
-            poster.post(Msg::Sent(sent));
+            poster.post(Msg::Sent(sent.map(|(_, blank)| blank)));
         });
         self.sending.push(Job { handle, creating });
         Step::reply(Reply::redraw_all())
@@ -551,7 +552,17 @@ impl Printing {
                     }
                     _ => false,
                 },
-                Msg::Sent(Ok(_)) => false,
+                Msg::Sent(Ok(blank)) if blank.is_empty() => false,
+                Msg::Sent(Ok(blank)) => {
+                    let icon = self.warn_icon.clone();
+                    let text = tr!(
+                        "print-pages-blank",
+                        count = blank.len(),
+                        pages = page_list(&blank)
+                    );
+                    self.errors.show(&self.title, text, icon);
+                    true
+                }
                 Msg::Sent(Err(e)) => {
                     let icon = self.warn_icon.clone();
                     let text = tr!("print-failed", why = e.text());
@@ -743,7 +754,8 @@ fn redraw(changed: bool) -> Action {
 }
 
 /// Draw `laid`'s pages in `range` one at a time into a PDF and send it to `queue`; for a
-/// `driverless` printer, to the temporary queue cupsd makes for it first.
+/// `driverless` printer, to the temporary queue cupsd makes for it first. The job's id and the
+/// pages (from 0) that printed blank.
 fn send(
     laid: &Laid,
     range: Range,
@@ -752,7 +764,7 @@ fn send(
     title: &str,
     copies: u32,
     creating: &AtomicBool,
-) -> Result<i32, cups::Error> {
+) -> Result<(i32, Vec<u32>), cups::Error> {
     let (server, user) = (http::Server::find(), login_name());
     let queue = match driverless {
         Some(printer) => {
@@ -766,14 +778,35 @@ fn send(
         None => queue.to_string(),
     };
     let mut pdf = pdf::Writer::new();
-    laid.render(range, |p| pdf.page(&p));
+    let blank = laid.render(range, |p| pdf.page(&p));
     let job = cups::Job {
         title: title.into(),
         pdf: pdf.finish(),
         copies,
         media: laid.setup().paper().media.to_string(),
     };
-    cups::print(&server, &user, &queue, job)
+    cups::print(&server, &user, &queue, job).map(|id| (id, blank))
+}
+
+/// Pages (from 0) as the Print dialog's Pages box takes them, from 1: runs of three or more as
+/// ranges ("2, 5-7").
+fn page_list(pages: &[u32]) -> String {
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for &p in pages {
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == p => *last = p,
+            _ => runs.push((p, p)),
+        }
+    }
+    let mut out = Vec::new();
+    for (a, b) in runs {
+        match b - a {
+            0 => out.push(format!("{}", a + 1)),
+            1 => out.extend([format!("{}", a + 1), format!("{}", b + 1)]),
+            _ => out.push(format!("{}-{}", a + 1, b + 1)),
+        }
+    }
+    out.join(", ")
 }
 
 /// The account requests to cupsd go out under.
@@ -815,6 +848,30 @@ mod tests {
             at_pick: false,
             text_size: 100,
         }
+    }
+
+    #[test]
+    fn a_job_with_pages_printed_blank_names_them_in_a_box() {
+        let ctx = ctx();
+        let mut p = Printing::new("Document Viewer");
+        p.poster(&ctx).post(Msg::Sent(Ok(Vec::new())));
+        assert!(!p.wake(), "a whole job says nothing");
+        assert!(!p.errors.is_shown());
+        p.poster(&ctx).post(Msg::Sent(Ok(vec![1, 4, 5, 6, 8, 9])));
+        assert!(p.wake());
+        let shown = p.errors.shown().expect("a box over the blank pages");
+        assert_eq!(
+            shown.fields.text,
+            "The document was sent to the printer, but pages 2, 5-7, 9, 10 could not be drawn and print blank."
+        );
+        p.errors.close();
+        p.poster(&ctx).post(Msg::Sent(Ok(vec![0])));
+        p.wake();
+        let shown = p.errors.shown().expect("a box over the blank page");
+        assert_eq!(
+            shown.fields.text,
+            "The document was sent to the printer, but page 1 could not be drawn and prints blank."
+        );
     }
 
     fn preview(p: &Printing) -> &Preview {
