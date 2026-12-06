@@ -1,1 +1,2 @@
-text 200 840x420 c6ed8fee02e0fd0a
+text 200 840x420 cd4f81121f65b1da
+batch text 200 840x420 d2769707fbd6343f

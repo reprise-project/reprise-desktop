@@ -168,7 +168,7 @@ fn a_replace_prompt_whose_files_answer_late_comes_up_on_a_later_wake() {
         },
         _ => panic!("the replace prompt is up"),
     }
-    ex.event(crate::DIALOG, key_event_alt('n'), &mut ctx);
+    ex.event(crate::DIALOG, key_event_alt('s'), &mut ctx);
     assert_eq!(
         asked(&ex),
         Some(("Confirm File Replace".to_string(), "b.txt".to_string()))
@@ -215,7 +215,7 @@ fn a_failure_raised_while_a_prompts_files_are_read_comes_up_after_the_prompt() {
         asked(&ex),
         Some(("Confirm File Replace".to_string(), "a.txt".to_string()))
     );
-    ex.event(crate::DIALOG, key_event_alt('n'), &mut ctx);
+    ex.event(crate::DIALOG, key_event_alt('s'), &mut ctx);
     assert!(ex.holds_a_job(), "the failure is up after the prompt");
 }
 
@@ -469,7 +469,7 @@ fn the_replace_prompt_asks_per_clash_and_carries_out_each_answer() {
         asked(&ex),
         Some(("Confirm File Replace".to_string(), "b.txt".to_string()))
     );
-    ex.dialog_event(key_event_alt('n'), &mut ctx);
+    ex.dialog_event(key_event_alt('s'), &mut ctx);
     assert_eq!(
         asked(&ex),
         Some(("Confirm Folder Replace".to_string(), "Reports".to_string()))
@@ -508,23 +508,27 @@ fn no_on_a_file_inside_a_merge_keeps_it() {
     let mut ctx = test_ctx();
     let (t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
     std::fs::write(t.path().join("src/Reports/mine.txt"), "mine").expect("write");
-    ex.dialog_event(key_event_alt('n'), &mut ctx);
-    ex.dialog_event(key_event_alt('n'), &mut ctx);
+    ex.dialog_event(key_event_alt('s'), &mut ctx);
+    ex.dialog_event(key_event_alt('s'), &mut ctx);
     ex.dialog_event(key_event_alt('y'), &mut ctx);
     assert_eq!(
         asked(&ex),
         Some(("Confirm File Replace".to_string(), "r.txt".to_string()))
     );
-    ex.dialog_event(key_event_alt('n'), &mut ctx);
+    assert!(
+        matches!(ex.dialog(), Some(Dialog::Replace(r)) if !r.fields.keep_both),
+        "a file inside a merge offers no Keep both"
+    );
+    ex.dialog_event(key_event_alt('s'), &mut ctx);
     assert!(ex.dialog().is_none());
     ex.finish_puts(&mut ctx);
     let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
-    assert!(read("Reports/r.txt").ends_with("dest"), "No kept r.txt");
+    assert!(read("Reports/r.txt").ends_with("dest"), "Skip kept r.txt");
     assert_eq!(read("Reports/mine.txt"), "mine", "the rest merged");
 }
 
-/// Right twice moves the replace prompt's focus from Yes past All to No and Enter presses No; the next
-/// question's focus is back on Yes.
+/// Right twice moves the replace prompt's focus from Yes past All to Keep both and Enter presses it:
+/// the copy lands as "a (2).txt" beside a.txt. The next question's focus is back on Yes.
 #[test]
 fn arrows_move_the_replace_prompt_s_focus_and_enter_presses_it() {
     let mut ctx = test_ctx();
@@ -540,7 +544,7 @@ fn arrows_move_the_replace_prompt_s_focus_and_enter_presses_it() {
     assert_eq!(
         asked(&ex),
         Some(("Confirm File Replace".to_string(), "b.txt".to_string())),
-        "Enter on No answers a.txt"
+        "Enter on Keep both answers a.txt"
     );
     ex.dialog_event(enter(), &mut ctx);
     assert_eq!(
@@ -556,7 +560,8 @@ fn arrows_move_the_replace_prompt_s_focus_and_enter_presses_it() {
     );
     ex.finish_puts(&mut ctx);
     let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
-    assert_eq!(read("a.txt"), "old", "No kept a.txt");
+    assert_eq!(read("a.txt"), "old", "Keep both kept a.txt");
+    assert_eq!(read("a (2).txt"), "new a", "Keep both copied beside it");
     assert_eq!(read("b.txt"), "new b", "Yes replaced b.txt");
 }
 
@@ -580,6 +585,54 @@ fn yes_to_all_replaces_the_rest_and_cancel_puts_nothing() {
         std::fs::read_to_string(dest.join("a.txt")).expect("read"),
         "old"
     );
+
+    let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
+    ex.dialog_event(key_event_alt('k'), &mut ctx);
+    for _ in 0..4 {
+        ex.dialog_event(right(), &mut ctx);
+    }
+    ex.dialog_event(enter(), &mut ctx);
+    assert!(
+        ex.dialog().is_none() && ex.put.is_none(),
+        "Cancel puts nothing"
+    );
+    assert!(!dest.join("a (2).txt").exists(), "not even a's Keep both");
+}
+
+/// Keep both on a cut puts the file last in the batch: the batch's own "a (2).txt" keeps its
+/// name and the moved a.txt lands as "a (3).txt".
+#[test]
+fn keep_both_on_a_cut_numbers_past_the_batch_s_own_names() {
+    let mut ctx = test_ctx();
+    let t = tempfile::tempdir().expect("a temp dir");
+    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+    for d in [&src, &dest] {
+        std::fs::create_dir_all(d).expect("mkdir");
+    }
+    std::fs::write(src.join("a.txt"), "new a").expect("write");
+    std::fs::write(src.join("a (2).txt"), "new a 2").expect("write");
+    std::fs::write(dest.join("a.txt"), "old").expect("write");
+    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    ex.run(Command::Paste, &mut ctx);
+    ex.pasted(
+        FileClip {
+            cut: true,
+            paths: vec![src.join("a.txt"), src.join("a (2).txt")],
+        },
+        &mut ctx,
+    );
+    assert_eq!(
+        asked(&ex),
+        Some(("Confirm File Replace".to_string(), "a.txt".to_string()))
+    );
+    ex.dialog_event(key_event_alt('k'), &mut ctx);
+    assert!(ex.dialog().is_none());
+    ex.finish_puts(&mut ctx);
+    let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
+    assert_eq!(read("a.txt"), "old");
+    assert_eq!(read("a (2).txt"), "new a 2");
+    assert_eq!(read("a (3).txt"), "new a");
+    assert!(!src.join("a.txt").exists(), "a.txt moved");
 }
 
 /// An error box raised while a replace prompt is up waits for it, and a second batch's prompt comes
@@ -617,7 +670,7 @@ fn a_box_or_a_second_prompt_waits_for_the_prompt_up() {
         "the second batch asks next"
     );
     assert!(matches!(ex.dialog(), Some(Dialog::Replace(r)) if !r.fields.many));
-    ex.event(ex.dialog_win(), key_event_alt('y'), &mut ctx);
+    ex.event(ex.dialog_win(), key_event_alt('r'), &mut ctx);
     match ex.dialog() {
         Some(Dialog::Message { text, .. }) => assert_eq!(text, "Cannot copy x"),
         _ => panic!("the waiting box comes last"),
@@ -637,8 +690,8 @@ fn a_stale_yes_lands_numbered_with_its_undo() {
     std::fs::remove_file(dest.join("a.txt")).expect("remove");
     std::fs::write(dest.join("a.txt"), "another batch's").expect("write");
     ex.dialog_event(key_event_alt('y'), &mut ctx);
-    ex.dialog_event(key_event_alt('n'), &mut ctx);
-    ex.dialog_event(key_event_alt('n'), &mut ctx);
+    ex.dialog_event(key_event_alt('s'), &mut ctx);
+    ex.dialog_event(key_event_alt('s'), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(
         std::fs::read_to_string(dest.join("a.txt")).expect("read"),
