@@ -1425,12 +1425,25 @@ impl TestClient {
         &self.side.outputs
     }
 
-    /// Bind `reprise_on_top_v1`; its `changed` events land in [`ClientSide::on_top`].
     /// Whether the registry offered a global of `interface`.
     pub fn offered(&self, interface: &str) -> bool {
         self.side.globals.iter().any(|(_, i, _)| i == interface)
     }
 
+    /// Bind `reprise_tool_window_v1`; its `frame` events land in [`ClientSide::tool_frames`].
+    pub fn bind_tool_window(
+        &self,
+    ) -> tool_window_client::reprise_tool_window_v1::RepriseToolWindowV1 {
+        let name = (self.side.globals.iter())
+            .find(|(_, i, _)| i == "reprise_tool_window_v1")
+            .map(|(n, _, _)| *n)
+            .expect("reprise_tool_window_v1 is advertised");
+        (self.side.registry.as_ref())
+            .expect("wl_registry")
+            .bind(name, 1, &self.qh(), ())
+    }
+
+    /// Bind `reprise_on_top_v1`; its `changed` events land in [`ClientSide::on_top`].
     pub fn bind_on_top(&self) -> on_top_client::reprise_on_top_v1::RepriseOnTopV1 {
         let name = (self.side.globals.iter())
             .find(|(_, i, _)| i == "reprise_on_top_v1")
@@ -2020,6 +2033,8 @@ pub struct ClientSide {
     pub sandboxed: Vec<Option<String>>,
     /// Each `reprise_on_top_v1.changed` heard: whether its toplevel is on top.
     pub on_top: Vec<bool>,
+    /// Each `reprise_tool_window_v1.frame` heard.
+    pub tool_frames: Vec<reprisekit::raster::Rect>,
     /// Each `zxdg_toplevel_decoration_v1.configure` heard: the mode it named.
     pub decoration_modes: Vec<wc::WEnum<zxdg_toplevel_decoration_v1::Mode>>,
     /// The `shells` the compositor asked to close, in order.
@@ -2454,6 +2469,41 @@ impl wc::Dispatch<on_top_client::reprise_on_top_v1::RepriseOnTopV1, ()> for Clie
     ) {
         let on_top_client::reprise_on_top_v1::Event::Changed { on_top, .. } = ev;
         st.on_top.push(on_top != 0);
+    }
+}
+
+pub mod tool_window_client {
+    pub mod __interfaces {
+        use wayland_client::backend as wayland_backend;
+        use wayland_protocols::xdg::shell::client::__interfaces::*;
+        wayland_scanner::generate_interfaces!("protocols/reprise-tool-window-v1.xml");
+    }
+    use self::__interfaces::*;
+    use wayland_client;
+    use wayland_protocols::xdg::shell::client::*;
+    wayland_scanner::generate_client_code!("protocols/reprise-tool-window-v1.xml");
+}
+
+impl wc::Dispatch<tool_window_client::reprise_tool_window_v1::RepriseToolWindowV1, ()>
+    for ClientSide
+{
+    fn event(
+        st: &mut Self,
+        _: &tool_window_client::reprise_tool_window_v1::RepriseToolWindowV1,
+        ev: tool_window_client::reprise_tool_window_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let tool_window_client::reprise_tool_window_v1::Event::Frame {
+            x,
+            y,
+            width,
+            height,
+            ..
+        } = ev;
+        st.tool_frames
+            .push(reprisekit::raster::Rect::new(x, y, width, height));
     }
 }
 

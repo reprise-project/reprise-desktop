@@ -541,6 +541,7 @@ pub fn test_ctx(text_size: u32) -> Ctx {
         heads: Default::default(),
         want_tick: Default::default(),
         output_size: None,
+        tool_frames: Vec::new(),
         at_pick: false,
         text_size,
     }

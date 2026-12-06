@@ -68,6 +68,7 @@ mod tabgroup;
 mod textinput;
 pub mod thumbs;
 pub mod tip;
+mod toolwin;
 pub mod unlock;
 mod windows;
 mod wire;

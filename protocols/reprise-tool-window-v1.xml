@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="reprise_tool_window_v1">
+  <copyright>
+    reprise private protocol: where a program's tool window sits over its owner.
+  </copyright>
+
+  <interface name="reprise_tool_window_v1" version="1">
+    <description summary="hear where a tool window sits relative to its owner">
+      One global. A program that opens a tool window (a toplevel with a
+      parent, tagged tool-window with xdg-toplevel-tag) hears where Reprise
+      put its frame, so the owner can keep what it shows clear of it.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        No more frame events are sent.
+      </description>
+    </request>
+
+    <event name="frame">
+      <description summary="where toplevel's frame is">
+        The frame of toplevel, a mapped tool window of this client, in
+        logical pixels relative to the top-left corner of its owner's window
+        geometry. Its owner is the first mapped window up its parent chain.
+        Sent once it maps and whenever the rectangle changes after that: the
+        tool window moved or resized, or its owner moved or resized. Not sent
+        for a tool window without an owner, nor for one whose owner belongs to
+        another client (a parent set through xdg-foreign).
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </event>
+  </interface>
+</protocol>
