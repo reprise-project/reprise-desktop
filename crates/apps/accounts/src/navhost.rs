@@ -99,10 +99,14 @@ impl AccountsApp {
                     None => return (None, false),
                 }
             }
-            Event::Pasted(t) => match self.users.nav.paste(t) {
+            Event::Pasted(t) | Event::PastedPrimary(t) => match self.users.nav.paste(t) {
                 Some(out) => out,
                 None => return (None, false),
             },
+            Event::KeyUp(k) => {
+                self.users.nav.key_up(k);
+                return (None, false);
+            }
             Event::Focus(on) => {
                 self.users.nav.keyboard(*on);
                 return (None, true);

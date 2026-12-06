@@ -1664,6 +1664,54 @@ mod tests {
     }
 
     #[test]
+    fn a_nav_search_pick_is_offered_on_shift_up_and_a_middle_click_pastes_there() {
+        use reprisekit::controls::navrow::{self, Focus};
+        let mut app = AccountsApp::new();
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
+        app.users.restyle(true);
+        app.users.set_row(navrow::height(&ctx.theme.controls()));
+        app.users.nav.set_focus(Some(Focus::Search));
+        let input = |sym, shift, text: Option<&str>| repriseapp::KeyInput {
+            sym,
+            utf8: text.map(str::to_string),
+            mods: repriseapp::Mods {
+                shift,
+                ..Default::default()
+            },
+            edit: reprisekit::textedit::key_for(sym, false, shift, text),
+        };
+        for ch in ["j", "o"] {
+            app.nav_event(
+                &Event::Key(input(ch.as_bytes()[0].into(), false, Some(ch))),
+                &ctx,
+            );
+        }
+        app.nav_event(&Event::Key(input(keysym::HOME, true, None)), &ctx);
+        app.nav_event(&Event::KeyUp(input(keysym::SHIFT_L, false, None)), &ctx);
+        let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
+        assert_eq!(
+            offered.as_deref(),
+            Some("jo"),
+            "letting Shift go offers the pick"
+        );
+
+        app.users.nav.set_focus(None);
+        let search = app.users.nav.layout(&ctx).search;
+        let middle = Event::Pointer(PointerInput::Press {
+            x: search.x + 4,
+            y: search.y + search.height / 2,
+            button: repriseapp::BTN_MIDDLE,
+            time: 0,
+            mods: Default::default(),
+        });
+        assert!(app.nav_event(&middle, &ctx).0.is_some());
+        assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
+        app.nav_event(&Event::PastedPrimary("al".into()), &ctx);
+        assert_eq!(app.users.nav.row.search.text(), "aljo");
+    }
+
+    #[test]
     fn an_apply_from_a_closed_sheet_lands_on_no_other_sheet() {
         let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
         let mut app = AccountsApp::new();

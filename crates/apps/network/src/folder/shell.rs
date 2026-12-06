@@ -537,7 +537,12 @@ impl Folder {
         }
     }
 
-    /// The clipboard's text for the nav row's field its Ctrl+V was pressed in.
+    /// A key let go: Shift's offers the nav row field's pick as the primary selection.
+    pub fn key_up(&mut self, k: &KeyInput) {
+        self.shell.nav.key_up(k);
+    }
+
+    /// The clipboard's text for the nav row's field its Ctrl+V or middle press asked for.
     pub fn paste(&mut self, text: &str, s: &nm::Snapshot) -> Outcome {
         match self.shell.nav.paste(text) {
             Some(nav::Out::Search) => {

@@ -652,3 +652,38 @@ fn a_typed_address_that_names_nothing_asks_for_the_cannot_find_box() {
     assert!(matches!(go("Mouse"), Outcome::Spawn(_)), "a page opens");
     assert_eq!(go(""), Outcome::Redraw, "blank text is no address");
 }
+
+#[test]
+fn a_search_pick_is_offered_on_shift_up_and_a_middle_click_pastes_and_filters() {
+    let ctx = glass(Mode::Light);
+    let mut f = folder(&ctx);
+    let s = snapshot();
+    f.key(&ctrl('e'), &s, &ctx);
+    for ch in "las".chars() {
+        f.key(&typed(ch), &s, &ctx);
+    }
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    f.key(&key(keysym::HOME, shift, None), &s, &ctx);
+    f.key_up(&plain(keysym::SHIFT_L));
+    let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
+    assert_eq!(offered.as_deref(), Some("las"));
+    f.key(&plain(keysym::ESCAPE), &s, &ctx);
+    f.key(&plain(keysym::ESCAPE), &s, &ctx);
+    assert_eq!(f.shell.nav.focus(), None);
+    let search = f.shell_layout(&ctx).unwrap().nav.search;
+    let middle = PointerInput::Press {
+        x: search.x + 4,
+        y: search.y + search.height / 2,
+        button: repriseapp::BTN_MIDDLE,
+        time: 0,
+        mods: Mods::default(),
+    };
+    assert!(f.shell_pointer(&middle, &s, &ctx).0.is_some());
+    assert_eq!(f.shell.nav.focus(), Some(Focus::Search));
+    assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
+    assert_eq!(f.paste("label", &s), Outcome::Redraw);
+    assert_eq!(f.names, ["Label Maker"]);
+}
