@@ -642,8 +642,9 @@ pub fn retheme(state: &mut State) {
 }
 
 /// Draws again everything drawn in the fonts but the window frames: the bars, open menus (laid
-/// out again), the desktop, the switcher, balloons, a shown tip and `redraw_for_scale`'s
-/// surfaces. A look or fonts change and a font landing all come here.
+/// out again), the desktop, the switcher, balloons, a shown tip, `redraw_panels`' and
+/// `redraw_for_scale`'s surfaces. A look or fonts change and a font landing all come here, and
+/// a landing's late bytes are dropped once this turn ends.
 fn redraw_text(state: &mut State) {
     state.redraw_taskbars();
     state.refit_menus();
@@ -656,7 +657,24 @@ fn redraw_text(state: &mut State) {
     }
     crate::notifyview::redraw_balloons(state);
     crate::tooltip::refont(state);
+    redraw_panels(state);
     redraw_for_scale(state);
+}
+
+/// The open popups and panels drawn in the fonts that keep their place on a fonts change.
+fn redraw_panels(state: &mut State) {
+    crate::calendarview::redraw(state);
+    crate::notifycenter::redraw(state);
+    crate::displaysview::refresh(state);
+    crate::projectorview::redraw(state);
+    crate::taskpreview::refont(state);
+    state.redraw_clipview();
+    state.redraw_emoji();
+    state.redraw_overview();
+    state.redraw_osd();
+    state.redraw_key_sheet();
+    state.redraw_region();
+    state.redraw_color_pick();
 }
 
 /// Hands the look to programs: the session environment, the generated toolkit themes, the GTK

@@ -131,7 +131,7 @@ pub fn open_on(state: &State) -> Option<Output> {
     Some(state.projector.shown.as_ref()?.output.clone())
 }
 
-fn redraw(state: &mut State) {
+pub(crate) fn redraw(state: &mut State) {
     let Some(s) = state.projector.shown.as_ref() else {
         return;
     };

@@ -31,8 +31,17 @@ const GAP: i32 = 24;
 pub struct OsdView {
     panel: Option<Panel>,
     timer: Option<RegistrationToken>,
-    /// The value whose display lines are up; None for a report or no panel.
-    pub showing: Option<Value>,
+    /// What the panel shows, None for no panel.
+    pub showing: Option<Shown>,
+}
+
+/// What the panel shows, kept to draw it again in place.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shown {
+    Report(Report),
+    LockKey(LockKey, bool),
+    /// One line per display for the value, drawn again in place as it changes.
+    Lines(Value),
 }
 
 #[cfg(test)]
@@ -210,57 +219,71 @@ fn panel_origin(usable: Rect, size: (i32, i32)) -> (i32, i32) {
 impl State {
     /// Show (or replace) the panel for `r` and restart the hide timer.
     pub fn show_osd(&mut self, r: &Report) {
-        let Some((osd, icon_name)) = describe(r, self.config.sounds.allow_boost) else {
-            return;
-        };
-        let Some((theme, scale)) = self.osd_theme() else {
-            return;
-        };
-        let icon = self
-            .icons
-            .get(icon_name, 32 * scale)
-            .unwrap_or_else(|| reprisekit::icon::fallback(&theme, 32 * scale));
-        let canvas = osd::draw(&theme, self.text.for_output(theme.scale), &osd, Some(&icon));
-        if self.show_canvas(canvas, osd::size(theme.text), true) {
-            self.osd.showing = None;
-        }
+        self.show_panel(Shown::Report(r.clone()));
     }
 
     /// Show (or replace) the panel of the lock key a key event turned, as `[osd]` asks.
     pub fn show_lock_osd(&mut self, before: &ModifiersState, after: &ModifiersState) {
-        let Some((key, on)) = lock_change(before, after, self.config.osd) else {
-            return;
-        };
-        let Some((theme, _)) = self.osd_theme() else {
-            return;
-        };
-        let canvas = osd::draw_lock_key(&theme, self.text.for_output(theme.scale), key, on);
-        if self.show_canvas(canvas, osd::size(theme.text), true) {
-            self.osd.showing = None;
+        if let Some((key, on)) = lock_change(before, after, self.config.osd) {
+            self.show_panel(Shown::LockKey(key, on));
         }
     }
 
     /// Show (or replace) one line per display for `value` and restart the hide timer.
     pub fn show_display_osd(&mut self, value: Value) {
-        if self.draw_display_osd(value, true) {
-            self.osd.showing = Some(value);
-        }
+        self.show_panel(Shown::Lines(value));
     }
 
     /// Redraw the display lines in place, keeping the hide timer, while they show.
     pub fn update_display_osd(&mut self) {
-        if let Some(value) = self.osd.showing {
-            self.draw_display_osd(value, false);
+        if let Some(lines @ Shown::Lines(_)) = self.osd.showing.clone() {
+            self.draw_panel(&lines, false);
         }
     }
 
-    fn draw_display_osd(&mut self, value: Value, restart_timer: bool) -> bool {
-        let Some((theme, _)) = self.osd_theme() else {
+    /// Draw the shown panel again in place, keeping the hide timer.
+    pub fn redraw_osd(&mut self) {
+        if let Some(shown) = self.osd.showing.clone() {
+            self.draw_panel(&shown, false);
+        }
+    }
+
+    fn show_panel(&mut self, shown: Shown) {
+        if self.draw_panel(&shown, true) {
+            self.osd.showing = Some(shown);
+        }
+    }
+
+    /// Put up `shown`'s panel; false when it has none or stays hidden ([`Self::show_canvas`]).
+    fn draw_panel(&mut self, shown: &Shown, restart_timer: bool) -> bool {
+        let Some((theme, scale)) = self.osd_theme() else {
             return false;
         };
-        let lines = self.displays.lines(value);
-        let size = osd::lines_size(lines.lines.len(), theme.text);
-        let canvas = osd::draw_lines(&theme, self.text.for_output(theme.scale), &lines);
+        let text = self.text.for_output(theme.scale);
+        let (canvas, size) = match shown {
+            Shown::Report(r) => {
+                let Some((osd, icon_name)) = describe(r, self.config.sounds.allow_boost) else {
+                    return false;
+                };
+                let icon = self
+                    .icons
+                    .get(icon_name, 32 * scale)
+                    .unwrap_or_else(|| reprisekit::icon::fallback(&theme, 32 * scale));
+                (
+                    osd::draw(&theme, text, &osd, Some(&icon)),
+                    osd::size(theme.text),
+                )
+            }
+            Shown::LockKey(key, on) => (
+                osd::draw_lock_key(&theme, text, *key, *on),
+                osd::size(theme.text),
+            ),
+            Shown::Lines(value) => {
+                let lines = self.displays.lines(*value);
+                let size = osd::lines_size(lines.lines.len(), theme.text);
+                (osd::draw_lines(&theme, text, &lines), size)
+            }
+        };
         self.show_canvas(canvas, size, restart_timer)
     }
 
