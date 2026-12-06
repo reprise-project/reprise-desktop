@@ -28,9 +28,20 @@ const LIMITS: Limits = Limits {
     deadline: Duration::from_secs(60),
 };
 
+/// The built `reprise-decode` program: cargo's run-time value, else beside the test binary's `deps`. The compile-time
+/// path of a test unit reused from another checkout names that checkout.
+fn bin_path() -> std::path::PathBuf {
+    std::env::var_os("CARGO_BIN_EXE_reprise-decode")
+        .map(Into::into)
+        .or_else(|| {
+            let exe = std::env::current_exe().ok()?;
+            Some(exe.parent()?.parent()?.join("reprise-decode"))
+        })
+        .expect("the reprise-decode program path")
+}
+
 fn helper() -> Command {
-    let bin = std::env::var_os("REPRISE_DECODE_BIN")
-        .unwrap_or_else(|| env!("CARGO_BIN_EXE_reprise-decode").into());
+    let bin = std::env::var_os("REPRISE_DECODE_BIN").unwrap_or_else(|| bin_path().into());
     let mut c = helper::command(bin.as_ref());
     c.args(LIMITS.to_args());
     c

@@ -79,7 +79,9 @@ fn at_calls(code: &str, first: usize) -> Vec<usize> {
 
 #[test]
 fn tests_serve_interfaces_only_through_testbus_serve() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root =
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets the manifest dir"))
+            .join("../..");
     let mut files = Vec::new();
     sources(&root.join("crates"), &mut files);
     sources(&root.join("src"), &mut files);
