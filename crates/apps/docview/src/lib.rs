@@ -523,6 +523,7 @@ impl App for Viewer {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
+        self.dialog_text = ctx.text.clone();
         match win {
             w if self.printing.owns(w) => self.printing.draw(w, c, ctx),
             w if self.error.owns(w) => self.error.draw(c, &self.forms, &self.dialog_text),

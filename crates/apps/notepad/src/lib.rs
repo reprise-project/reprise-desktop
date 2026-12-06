@@ -664,6 +664,10 @@ impl App for Notepad {
 }
 
 impl Extended for Notepad {
+    fn fonts_landed(&mut self, ctx: &mut Ctx) {
+        self.reload_fonts(ctx);
+    }
+
     /// The file the window shows; an Untitled one starts again empty.
     fn reopen(&self, win: WinId) -> Option<String> {
         let path = std::path::absolute(self.path.as_ref().filter(|_| win == MAIN)?).ok()?;

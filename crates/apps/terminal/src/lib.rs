@@ -164,8 +164,6 @@ struct Terminal {
     dir: Option<PathBuf>,
     waker: Option<repriseapp::Waker>,
     font: TextRenderer,
-    /// [`reprisekit::text::fonts_landed`] when `font` was loaded.
-    fonts_landed: u64,
     /// The font size at 100% text, zoomed, px.
     px: u32,
     /// `[accessibility] text_size` in percent as last fitted: the cells grow by it.
@@ -363,7 +361,6 @@ impl Terminal {
         text_size: u32,
     ) -> Terminal {
         let settings = in_range(settings);
-        let fonts_landed = reprisekit::text::fonts_landed();
         let font = load_font(&settings);
         let px = settings.size_px;
         let font_px = text_px(px, text_size);
@@ -375,7 +372,6 @@ impl Terminal {
             dir: None,
             waker: None,
             font,
-            fonts_landed,
             px,
             text_size,
             metrics: ((1, font_px), metrics),
@@ -549,14 +545,9 @@ impl Terminal {
         text_px(self.px, self.text_size)
     }
 
-    /// Loads the cell font again once a font read under home landed, and draws every window
-    /// whole: the chrome takes the host's new UI font.
-    fn take_font_landing(&mut self) {
-        let landed = reprisekit::text::fonts_landed();
-        if self.fonts_landed == landed {
-            return;
-        }
-        self.fonts_landed = landed;
+    /// Loads the cell font again and draws every window whole: the chrome takes the host's new
+    /// UI font.
+    fn reload_font(&mut self) {
         self.font = load_font(&self.settings);
         self.metrics.0 = (0, 0);
         for p in panes_mut(&mut self.w, &mut self.parked) {
@@ -1087,7 +1078,6 @@ impl Terminal {
         let scale = c.scale();
         self.w.scale = scale;
         self.w.size = ctx.size;
-        self.take_font_landing();
         self.fit(ctx);
         let m = self.metrics(scale);
         let lay = self.chrome_layout(ctx);
@@ -1336,6 +1326,10 @@ impl App for Terminal {
 }
 
 impl repriseapp::Extended for Terminal {
+    fn fonts_landed(&mut self, _ctx: &mut Ctx) {
+        self.reload_font();
+    }
+
     fn hidden(&self) -> bool {
         !self.order.contains(&MAIN)
     }

@@ -317,6 +317,10 @@ impl App for CharMapWindow {
 }
 
 impl Extended for CharMapWindow {
+    fn fonts_landed(&mut self, _ctx: &mut Ctx) {
+        self.set_font(self.font);
+    }
+
     fn fixed(&self) -> bool {
         true
     }

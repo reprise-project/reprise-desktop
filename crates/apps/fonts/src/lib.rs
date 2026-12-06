@@ -214,6 +214,14 @@ impl App for Viewer {
 }
 
 impl repriseapp::Extended for Viewer {
+    fn fonts_landed(&mut self, _ctx: &mut Ctx) {
+        if self.sample.is_none()
+            && let Some(face) = self.faces.get(self.picked)
+        {
+            self.sample = TextRenderer::from_file(&self.path, face.index);
+        }
+    }
+
     fn fixed(&self) -> bool {
         true
     }

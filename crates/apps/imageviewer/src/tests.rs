@@ -2369,3 +2369,14 @@ mod resizing {
         reprisekit::pins::check_file(&file, &got);
     }
 }
+
+/// A font landing redraws every window without an event, so a box drawn then takes the UI font
+/// the host loaded.
+#[test]
+fn a_draw_takes_the_ui_font_the_host_holds() {
+    let mut v = Viewer::new(None);
+    let ctx = test_ctx();
+    assert!(!Rc::ptr_eq(&v.dialog_text, &ctx.text));
+    v.draw(MAIN, &mut Canvas::new(320, 240), &ctx);
+    assert!(Rc::ptr_eq(&v.dialog_text, &ctx.text));
+}

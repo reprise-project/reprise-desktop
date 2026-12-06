@@ -3798,6 +3798,12 @@ impl App for Lazy {
 }
 
 impl repriseapp::Extended for Lazy {
+    fn fonts_landed(&mut self, ctx: &mut Ctx) {
+        if let Some(ex) = self.inner.as_mut() {
+            ex.fonts_landed(ctx);
+        }
+    }
+
     /// The folder window's tabs, or its place when it has one tab; a file job or sheet started
     /// alone has none.
     fn reopen(&self, win: WinId) -> Option<String> {

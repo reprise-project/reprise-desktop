@@ -547,6 +547,10 @@ impl App for Paint {
 }
 
 impl Extended for Paint {
+    fn fonts_landed(&mut self, _ctx: &mut Ctx) {
+        self.text.reload_font();
+    }
+
     fn hidden(&self) -> bool {
         self.closing
     }

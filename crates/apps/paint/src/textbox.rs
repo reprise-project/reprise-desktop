@@ -76,6 +76,11 @@ impl TextBox {
         }
     }
 
+    /// Drops the renderer, so the next draw loads the family again.
+    pub fn reload_font(&self) {
+        self.renderer.take();
+    }
+
     fn load_renderer(&self) {
         let mut slot = self.renderer.borrow_mut();
         if slot
