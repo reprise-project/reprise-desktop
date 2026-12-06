@@ -301,6 +301,15 @@ pub struct Click {
     pub double_ms: i32,
 }
 
+impl Click {
+    /// This press lands within its `double_ms` and [`DOUBLE_CLICK_SLOP`] of the press `first`.
+    fn follows(&self, first: Click) -> bool {
+        self.time.wrapping_sub(first.time) < self.double_ms.max(0) as u32
+            && (self.x - first.x).abs() <= DOUBLE_CLICK_SLOP
+            && (self.y - first.y).abs() <= DOUBLE_CLICK_SLOP
+    }
+}
+
 /// Pairs left presses on parts `P` into double clicks: a second press on the same part within the click's
 /// `double_ms` and [`DOUBLE_CLICK_SLOP`] of the first. A pair clears the memory, so a third press starts over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -317,12 +326,9 @@ impl<P> Default for DoubleClick<P> {
 impl<P: Copy + Eq> DoubleClick<P> {
     /// A left press on `part`: true when it completes a double click.
     pub fn press(&mut self, part: P, at: Click) -> bool {
-        let double = self.last.is_some_and(|(p, first)| {
-            p == part
-                && at.time.wrapping_sub(first.time) < at.double_ms.max(0) as u32
-                && (at.x - first.x).abs() <= DOUBLE_CLICK_SLOP
-                && (at.y - first.y).abs() <= DOUBLE_CLICK_SLOP
-        });
+        let double = self
+            .last
+            .is_some_and(|(p, first)| p == part && at.follows(first));
         self.last = (!double).then_some((part, at));
         double
     }
@@ -337,6 +343,25 @@ impl<P: Copy + Eq> DoubleClick<P> {
         if self.last.as_ref().is_some_and(|(p, _)| on(p)) {
             self.last = None;
         }
+    }
+}
+
+/// Counts left presses into single, double and triple clicks: each press that
+/// [follows](Click) the one before counts one more, and a fourth starts over.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClickCount {
+    last: Option<(Click, u8)>,
+}
+
+impl ClickCount {
+    /// The press at `at` as 1, 2 or 3.
+    pub fn press(&mut self, at: Click) -> u8 {
+        let n = match self.last {
+            Some((first, n)) if at.follows(first) => n % 3 + 1,
+            _ => 1,
+        };
+        self.last = Some((at, n));
+        n
     }
 }
 
@@ -547,6 +572,17 @@ mod tests {
         d.press(A, at(40, 40, 2000));
         d.forget_if(|p| *p == A);
         assert!(!d.press(A, at(40, 40, 2100)), "forgetting A forgets it");
+    }
+
+    #[test]
+    fn presses_in_time_count_to_three_then_start_over() {
+        let mut c = ClickCount::default();
+        let n: Vec<u8> = [1000, 1200, 1400, 1600]
+            .iter()
+            .map(|&ms| c.press(at(40, 40, ms)))
+            .collect();
+        assert_eq!(n, [1, 2, 3, 1], "a fourth press starts over");
+        assert_eq!(c.press(at(40, 40, 2200)), 1, "past the double-click time");
     }
 
     #[test]

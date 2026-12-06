@@ -64,6 +64,7 @@ use reprisekit::controls::scrollbar::ThumbDrag;
 use reprisekit::controls::treeview::{Style, TreeView};
 use reprisekit::controls::updown::UpDown;
 use reprisekit::look::Paint;
+use reprisekit::pointer::ClickCount;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -146,7 +147,15 @@ struct Viewer {
     /// The pointer is held from a press on a page, last at this point: it moves the
     /// selection's head.
     selecting: Option<(i32, i32)>,
-    /// Edit > Copy waits for the text of a page the selection covers.
+    /// Presses on the pages, counted into double and triple clicks.
+    clicks: ClickCount,
+    /// Shift and an arrow moved the selection's end since Shift went down: letting it go offers
+    /// the pick as the primary selection.
+    keys_picked: bool,
+    /// The keys moved the selection's end onto a page whose text is not read yet: the wake that
+    /// brings it scrolls to the end.
+    follow_head: bool,
+    /// A copy waits for the text of a page the selection covers.
     copying: Option<Copying>,
     /// The most text a copy takes, bytes: [`select::COPY_BYTES`], less in tests.
     copy_bytes: usize,
@@ -221,6 +230,9 @@ impl Viewer {
             shown: 0..0,
             selection: None,
             selecting: None,
+            clicks: ClickCount::default(),
+            keys_picked: false,
+            follow_head: false,
             copying: None,
             copy_bytes: select::COPY_BYTES,
             find: None,

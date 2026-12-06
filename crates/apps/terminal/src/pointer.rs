@@ -11,7 +11,7 @@ use repriseapp::tip::Rest;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, Mods, PointerInput, Reply};
 use reprisekit::controls::termgrid::{self, Hit, Scrollback, Side};
 use reprisekit::controls::tooltip;
-use reprisekit::pointer::{Click, DOUBLE_CLICK_SLOP};
+use reprisekit::pointer::ClickCount;
 use reprisekit::raster::Rect;
 
 use crate::Terminal;
@@ -32,7 +32,7 @@ pub struct Mouse {
     /// Presses reported to the program and not yet released: evdev button, report code with
     /// modifiers. Motion reports carry the last.
     reports: Vec<(u32, u8)>,
-    clicks: Clicks,
+    clicks: ClickCount,
     /// The cell last reported to the program: motion within one cell reports nothing.
     reported: Option<CellAt>,
     /// The link under the pointer, its cells underlined.
@@ -65,30 +65,6 @@ impl Mouse {
     fn end(&mut self) {
         self.selecting = false;
         self.reports.clear();
-    }
-}
-
-/// Counts left presses landing close together into single, double and triple clicks.
-#[derive(Default)]
-struct Clicks {
-    last: Option<(Click, u8)>,
-}
-
-impl Clicks {
-    /// The press at `at` as 1, 2 or 3; a fourth starts over.
-    fn press(&mut self, at: Click) -> u8 {
-        let n = match self.last {
-            Some((first, n))
-                if at.time.wrapping_sub(first.time) < at.double_ms.max(0) as u32
-                    && (at.x - first.x).abs() <= DOUBLE_CLICK_SLOP
-                    && (at.y - first.y).abs() <= DOUBLE_CLICK_SLOP =>
-            {
-                n % 3 + 1
-            }
-            _ => 1,
-        };
-        self.last = Some((at, n));
-        n
     }
 }
 
@@ -667,15 +643,6 @@ mod tests {
         t
     }
 
-    fn click(x: i32, time: u32) -> Click {
-        Click {
-            x,
-            y: 10,
-            time,
-            double_ms: 500,
-        }
-    }
-
     #[test]
     fn drag_selects_simple() {
         let mut t = term("hello world\r\nsecond line");
@@ -691,28 +658,13 @@ mod tests {
 
     #[test]
     fn double_click_word() {
-        let mut clicks = Clicks::default();
-        assert_eq!(clicks.press(click(40, 1000)), 1);
-        let n = clicks.press(click(42, 1200));
-        assert_eq!(n, 2);
         let mut t = term("one two-three four");
-        select(&mut t, kind(n), (6, 0), Side::Left);
+        select(&mut t, kind(2), (6, 0), Side::Left);
         assert_eq!(t.selection_to_string().as_deref(), Some("two-three"));
     }
 
     #[test]
     fn triple_click_line() {
-        let mut clicks = Clicks::default();
-        let n: Vec<u8> = [1000, 1200, 1400, 1600]
-            .iter()
-            .map(|&ms| clicks.press(click(40, ms)))
-            .collect();
-        assert_eq!(n, [1, 2, 3, 1], "a fourth press starts over");
-        assert_eq!(
-            clicks.press(click(40, 2200)),
-            1,
-            "past the double-click time"
-        );
         let mut t = term("first\r\nthe whole line\r\nlast");
         select(&mut t, kind(3), (5, 1), Side::Left);
         assert_eq!(t.selection_to_string().as_deref(), Some("the whole line\n"));

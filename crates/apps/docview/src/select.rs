@@ -1,9 +1,11 @@
-//! Picked text and Find. A drag over a page picks text: the selection runs between two spots on
-//! the pages and is resolved to carets between glyphs once those pages' text is read
-//! ([`PageText`]); a drag beside the pages pans them. Find Next searches from the selection, or
-//! from the current page, page by page round the document, asking the renderer for each page's
-//! text as it goes, and picks and shows the match. A copy takes the selection's text page by
-//! page as it is read, so the text layers it passed can go.
+//! Picked text and Find. A drag over a page picks text, a double click a word and a triple click
+//! a line: the selection runs between two spots on the pages and is resolved to carets between
+//! glyphs, words or lines once those pages' text is read ([`PageText`]); a drag beside the pages
+//! pans them. Shift and the arrows move the selection's end. A pick by the pointer or the keys
+//! is offered as the primary selection when the drag ends or Shift is let go. Find Next searches
+//! from the selection, or from the current page, page by page round the document, asking the
+//! renderer for each page's text as it goes, and picks and shows the match. A copy takes the
+//! selection's text page by page as it is read, so the text layers it passed can go.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -39,10 +41,21 @@ impl Spot {
     }
 }
 
+/// What a selection's ends take in: the caret at each, or with a double or triple click the
+/// word or line under each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Unit {
+    #[default]
+    Caret,
+    Word,
+    Line,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Selection {
     pub(crate) anchor: Spot,
     pub(crate) head: Spot,
+    pub(crate) unit: Unit,
 }
 
 /// What the Find dialog holds.
@@ -73,35 +86,62 @@ pub(crate) struct Hits {
     pages: HashMap<u32, Vec<[f32; 4]>>,
 }
 
-/// An Edit > Copy waiting on pages' text: the selection's text before page `next`.
+/// A copy waiting on pages' text: the selection's text before page `next`.
 pub(crate) struct Copying {
     next: u32,
     text: String,
     /// Pages left out because their text could not be read.
     lost: usize,
+    /// Edit > Copy asked for it.
+    clipboard: bool,
+    /// A pick by the pointer or the keys offers it as the primary selection.
+    primary: bool,
 }
 
 impl Viewer {
-    /// Puts `s` in place of the selection, dropping a copy waiting on the one before and a
-    /// running Find.
+    /// Puts `s` in place of the selection, dropping a copy waiting on the one before, a running
+    /// Find and what the keys left to do for the last.
     pub(crate) fn select(&mut self, s: Option<Selection>) {
         self.selection = s;
         self.copying = None;
         self.seek = None;
+        self.follow_head = false;
+        self.keys_picked = false;
     }
 
-    fn caret(&self, s: Spot) -> Option<(u32, usize)> {
+    /// The glyphs spot `s` takes in as `unit` has it, once its page's text is read: none at a
+    /// caret, the word or line under a point.
+    fn span(&self, s: Spot, unit: Unit) -> Option<(u32, Range<usize>)> {
         let t = self.texts.get(s.page())?;
-        Some(match s {
-            Spot::At { page, x, y } => (page, t.caret_at(x, y)),
-            Spot::Caret { page, at } => (page, at.min(t.len())),
+        let glyphs = match (s, unit) {
+            (Spot::Caret { at, .. }, _) => {
+                let at = at.min(t.len());
+                at..at
+            }
+            (Spot::At { x, y, .. }, Unit::Caret) => {
+                let at = t.caret_at(x, y);
+                at..at
+            }
+            (Spot::At { x, y, .. }, Unit::Word) => t.word_at(x, y),
+            (Spot::At { x, y, .. }, Unit::Line) => t.line_at(x, y),
+        };
+        Some((s.page(), glyphs))
+    }
+
+    /// The selection's anchor and head as carets, each at the far side of what it takes in,
+    /// once the text under both is read.
+    fn ends(&self) -> Option<((u32, usize), (u32, usize))> {
+        let s = self.selection?;
+        let ((pa, a), (ph, h)) = (self.span(s.anchor, s.unit)?, self.span(s.head, s.unit)?);
+        Some(match (pa, a.start) <= (ph, h.start) {
+            true => ((pa, a.start), (ph, h.end)),
+            false => ((pa, a.end), (ph, h.start)),
         })
     }
 
     /// The selection's ends in order, once the text under both is read.
     pub(crate) fn picked(&self) -> Option<((u32, usize), (u32, usize))> {
-        let s = self.selection?;
-        let (a, b) = (self.caret(s.anchor)?, self.caret(s.head)?);
+        let (a, b) = self.ends()?;
         Some(if a <= b { (a, b) } else { (b, a) })
     }
 
@@ -123,7 +163,7 @@ impl Viewer {
         let Some(s) = self.selection else {
             return true;
         };
-        if s.anchor == s.head {
+        if s.anchor == s.head && s.unit == Unit::Caret {
             return true;
         }
         let Some((a, b)) = self.picked() else {
@@ -183,17 +223,38 @@ impl Viewer {
         self.hits.pages.get(&i).map_or(&[], Vec::as_slice)
     }
 
-    /// Edit > Copy: the selection's text once every page it covers is read. A copy that waits
-    /// redraws, so the draw asks for those pages.
+    /// Edit > Copy: the selection's text on the clipboard once every page it covers is read. A
+    /// copy that waits redraws, so the draw asks for those pages.
     pub(crate) fn copy(&mut self) -> Reply {
+        self.take_text(true)
+    }
+
+    /// The selection's text, once read, as the primary selection: a pick by the pointer or the
+    /// keys offers it. Nothing for an empty pick.
+    pub(crate) fn offer_primary(&mut self) -> Reply {
+        match self.picks_nothing() {
+            true => Reply::none(),
+            false => self.take_text(false),
+        }
+    }
+
+    /// Starts a copy of the selection to the clipboard or the primary selection, or adds that
+    /// board to the one waiting.
+    fn take_text(&mut self, clipboard: bool) -> Reply {
         let Some(s) = self.selection else {
             return Reply::none();
         };
-        self.copying = Some(Copying {
+        let c = self.copying.get_or_insert_with(|| Copying {
             next: s.anchor.page().min(s.head.page()),
             text: String::new(),
             lost: 0,
+            clipboard: false,
+            primary: false,
         });
+        match clipboard {
+            true => c.clipboard = true,
+            false => c.primary = true,
+        }
         let r = self.copied();
         Reply {
             redraw: self.copying.is_some(),
@@ -202,8 +263,8 @@ impl Viewer {
     }
 
     /// Takes the waiting copy's pages read since, pages a line break apart; the copy once the
-    /// last is in, or none when it holds no text. A copy past its cap (`copy_bytes`), or one that left
-    /// out a page that could not be read, says so in a box.
+    /// last is in, or none when it holds no text. A copy to the clipboard past its cap
+    /// (`copy_bytes`), or one that left out a page that could not be read, says so in a box.
     pub(crate) fn copied(&mut self) -> Reply {
         let Some((a, b)) = self.picked() else {
             return Reply::none();
@@ -230,17 +291,26 @@ impl Viewer {
         c.text.truncate(c.text.floor_char_boundary(most));
         c.text.truncate(c.text.trim_end_matches(['\n', ' ']).len());
         let said = match (cut, c.lost) {
+            _ if !c.clipboard => None,
             (true, n) => Some(tr!("copy-cut", size = most >> 20, lost = n)),
             (false, 0) => None,
             (false, n) => Some(tr!("copy-lost", count = n)),
         };
+        let boxed = said.is_some();
         if let Some(text) = said {
             let icon = self.warn_icon.clone();
             self.error.inform_over(MAIN, &tr!("name"), text, icon);
         }
+        let text = (!c.text.is_empty()).then_some(c.text);
+        let (copy, copy_primary) = match (c.clipboard, c.primary) {
+            (true, true) => (text.clone(), text),
+            (true, false) => (text, None),
+            (false, _) => (None, text),
+        };
         Reply {
-            copy: (!c.text.is_empty()).then_some(c.text),
-            redraw_all: cut || c.lost > 0,
+            copy,
+            copy_primary,
+            redraw_all: boxed,
             ..Reply::none()
         }
     }
@@ -254,6 +324,7 @@ impl Viewer {
                 page: last,
                 at: usize::MAX,
             },
+            unit: Unit::Caret,
         }));
     }
 
@@ -282,19 +353,36 @@ impl Viewer {
         })
     }
 
-    /// A left press at `(x, y)` in the page area: on a page it starts a selection there (with
-    /// Shift, moves the selection's head there); elsewhere it drops the selection. True when it
-    /// took the press.
-    pub(crate) fn press_text(&mut self, x: i32, y: i32, shift: bool, ctx: &Ctx) -> bool {
+    /// A left press at `(x, y)` in the page area, the `clicks`th in a row: on a page it starts
+    /// a selection there, of the word under it on a double click and of the line on a triple
+    /// (with Shift, moves the selection's head there); elsewhere it drops the selection. True
+    /// when it took the press.
+    pub(crate) fn press_text(
+        &mut self,
+        x: i32,
+        y: i32,
+        shift: bool,
+        clicks: u8,
+        ctx: &Ctx,
+    ) -> bool {
         let Some(spot) = self.spot_at(x, y, false, ctx) else {
             self.select(None);
             return false;
         };
-        let anchor = match (shift, self.selection) {
-            (true, Some(s)) => s.anchor,
-            _ => spot,
+        let unit = match clicks {
+            2 => Unit::Word,
+            3 => Unit::Line,
+            _ => Unit::Caret,
         };
-        self.select(Some(Selection { anchor, head: spot }));
+        let (anchor, unit) = match (shift, self.selection) {
+            (true, Some(s)) => (s.anchor, s.unit),
+            _ => (spot, unit),
+        };
+        self.select(Some(Selection {
+            anchor,
+            head: spot,
+            unit,
+        }));
         self.selecting = Some((x, y));
         true
     }
@@ -332,6 +420,102 @@ impl Viewer {
         Reply {
             tick: true,
             ..Reply::redraw()
+        }
+    }
+
+    /// Shift+Left or Right moves the selection's head a glyph (with Ctrl a word), Shift+Up or
+    /// Down a line, onto the next page past either end of one; the pages scroll to show it.
+    /// Letting Shift go offers the pick as the primary selection ([`Viewer::shift_up`]), so a
+    /// held arrow reads its text once. None for another key or with no selection; a selection
+    /// whose text is unread stays.
+    pub(crate) fn extend_key(&mut self, sym: u32, ctrl: bool, ctx: &Ctx) -> Option<Reply> {
+        use reprisekit::textedit::keysym;
+        enum Step {
+            Glyph(bool),
+            Line(bool),
+        }
+        let step = match sym {
+            keysym::LEFT | keysym::KP_LEFT => Step::Glyph(false),
+            keysym::RIGHT | keysym::KP_RIGHT => Step::Glyph(true),
+            keysym::UP | keysym::KP_UP => Step::Line(false),
+            keysym::DOWN | keysym::KP_DOWN => Step::Line(true),
+            _ => return None,
+        };
+        self.selection?;
+        let Some(((anchor_page, anchor_at), (page, at))) = self.ends() else {
+            return Some(Reply::none());
+        };
+        let t = self.texts.get(page)?;
+        let last = self.page_count().saturating_sub(1) as u32;
+        let next = |down: bool| match down {
+            true => (page < last).then_some(page + 1),
+            false => page.checked_sub(1),
+        };
+        let head = match step {
+            Step::Glyph(right) => match (t.step(at, right, ctrl), next(right)) {
+                (Some(at), _) => Spot::Caret { page, at },
+                (None, Some(p)) if right => Spot::Caret { page: p, at: 0 },
+                (None, Some(p)) => Spot::Caret {
+                    page: p,
+                    at: usize::MAX,
+                },
+                (None, None) => return Some(Reply::none()),
+            },
+            Step::Line(down) => match (t.line_step(at, down), next(down)) {
+                (Some(at), _) => Spot::Caret { page, at },
+                (None, Some(p)) => {
+                    let x = t.x_of(at);
+                    let f = self.frame(ctx)?;
+                    let bottom = f64::from(f.col.rects[p as usize].height) / f.scale;
+                    let y = if down { 0.0 } else { bottom as f32 };
+                    Spot::At { page: p, x, y }
+                }
+                (None, None) => return Some(Reply::none()),
+            },
+        };
+        self.select(Some(Selection {
+            anchor: Spot::Caret {
+                page: anchor_page,
+                at: anchor_at,
+            },
+            head,
+            unit: Unit::Caret,
+        }));
+        self.keys_picked = true;
+        self.follow_head = true;
+        self.show_head(ctx);
+        Some(Reply::redraw())
+    }
+
+    /// Shift let go: the pick the keys made since it went down, offered as the primary selection.
+    pub(crate) fn shift_up(&mut self) -> Reply {
+        match std::mem::take(&mut self.keys_picked) {
+            true => self.offer_primary(),
+            false => Reply::none(),
+        }
+    }
+
+    /// Scrolls the pages just far enough to show the selection's head on its line, once its
+    /// page's text is read; until then each wake tries again.
+    pub(crate) fn show_head(&mut self, ctx: &Ctx) {
+        let (Some((_, (page, at))), Some(f)) = (self.ends(), self.frame(ctx)) else {
+            return;
+        };
+        let Some(t) = self.texts.get(page) else {
+            return;
+        };
+        self.follow_head = false;
+        let (Some(line), x) = (t.line_box(at), t.x_of(at)) else {
+            return;
+        };
+        let (x0, y0, x1, y1) = device_box(&f, page, [x, line[1], x, line[3]]);
+        let view = f.lay.device_view();
+        let was = (self.pages.left, self.pages.top);
+        self.pages.left = was.0.min(x0).max(x1 - view.width);
+        self.pages.top = was.1.min(y0).max(y1 - view.height);
+        if (self.pages.left, self.pages.top) != was {
+            self.pages.pan(0, 0, &f.lay);
+            self.scrolled(ctx);
         }
     }
 
@@ -441,6 +625,7 @@ impl Viewer {
                         at: hit.start,
                     },
                     head: Spot::Caret { page, at: hit.end },
+                    unit: Unit::Caret,
                 };
                 self.select(Some(found));
                 self.hits = Hits {
@@ -513,9 +698,7 @@ impl Viewer {
         }) else {
             return;
         };
-        let r = f.col.rects[page as usize];
-        let at = |v: f32, o: i32| o + (f64::from(v) * f.scale).round() as i32;
-        let (x0, y0, x1, y1) = (at(b[0], r.x), at(b[1], r.y), at(b[2], r.x), at(b[3], r.y));
+        let (x0, y0, x1, y1) = device_box(&f, page, b);
         let view = f.lay.device_view();
         let left = self.pages.left;
         if x0 < left || x1 > left + view.width {
@@ -608,6 +791,13 @@ impl Viewer {
             oneshot::access_form(f, tree, &self.dialog_text, px);
         }
     }
+}
+
+/// Box `b` on page `page` (points) in the column, device px: left, top, right, bottom.
+fn device_box(f: &pages::Frame, page: u32, b: [f32; 4]) -> (i32, i32, i32, i32) {
+    let r = f.col.rects[page as usize];
+    let at = |v: f32, o: i32| o + (f64::from(v) * f.scale).round() as i32;
+    (at(b[0], r.x), at(b[1], r.y), at(b[2], r.x), at(b[3], r.y))
 }
 
 /// How far past the edges of `view` point `(x, y)` is, each axis, negative past the left or

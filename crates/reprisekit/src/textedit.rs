@@ -331,7 +331,9 @@ impl<P: Spot> Undo<P> {
     }
 }
 
-pub(crate) mod words {
+/// Cluster and word bounds for the edit keys and double clicks: a word is a run of letters and
+/// digits, of punctuation or of white space.
+pub mod words {
     use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
     /// The scalar before `i`, for Backspace, which takes a cluster apart one scalar at a time.
@@ -1221,6 +1223,8 @@ pub mod keysym {
     pub const F10: u32 = 0xffc7;
     pub const F11: u32 = 0xffc8;
     pub const MENU: u32 = 0xff67;
+    pub const SHIFT_L: u32 = 0xffe1;
+    pub const SHIFT_R: u32 = 0xffe2;
     pub const CONTROL_L: u32 = 0xffe3;
     pub const CONTROL_R: u32 = 0xffe4;
     pub const KP_ADD: u32 = 0xffab;
