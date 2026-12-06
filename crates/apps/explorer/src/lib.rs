@@ -3559,7 +3559,11 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
             // (Alt+space opens its window menu): this Alt means nothing here.
             if k.sym != keysym::ALT_L && k.sym != keysym::ALT_R {
                 ex.alt_arm.interrupt();
-                return Reply::none();
+                let pick = keysym::is_shift(k.sym).then(|| ex.text_field_mut()?.settle_pick());
+                return Reply {
+                    copy_primary: pick.flatten(),
+                    ..Reply::none()
+                };
             }
             // Only a bare Alt press and release with the window's own keyboard activates
             // the bar; a popup or modal child owns the keys while up.
@@ -3580,7 +3584,7 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         Event::Pointer(p) => ex.pointer(p, ctx),
         Event::PastedFiles(clip) => ex.pasted(clip, ctx),
         Event::PastedImage(bytes) => ex.pasted_image(bytes, ctx),
-        Event::Pasted(text) => ex.paste_text(&text),
+        Event::Pasted(text) | Event::PastedPrimary(text) => ex.paste_text(&text),
         Event::Wake => ex.wake(ctx),
         Event::Handoff(handoff) => ex.launch(handoff, ctx),
         Event::Blink => {

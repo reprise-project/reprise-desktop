@@ -1948,6 +1948,107 @@ fn a_paste_asked_in_the_address_field_lands_there_after_a_click_and_f2_open_a_re
 }
 
 #[test]
+fn a_rename_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_address() {
+    use reprisekit::textedit::keysym;
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = explorer(&mut ctx);
+    ex.sv.selection.set_only(Some(index_of(&ex, "a.txt")));
+    ex.key(f2(), &mut ctx);
+    let shift = SeatMods {
+        shift: true,
+        ..SeatMods::default()
+    };
+    let end = repriseapp::KeyInput {
+        sym: keysym::END,
+        utf8: None,
+        mods: shift,
+        edit: reprisekit::textedit::key_for(keysym::END, false, true, None),
+    };
+    ex.key(end, &mut ctx);
+    let up = repriseapp::Event::KeyUp(bare(keysym::SHIFT_L));
+    let r = ex.event(repriseapp::MAIN, up, &mut ctx);
+    assert_eq!(
+        r.copy_primary.as_deref(),
+        Some("a.txt"),
+        "letting Shift go offers the pick"
+    );
+    ex.key(bare(keysym::ESCAPE), &mut ctx);
+    assert!(ex.sv.edit.is_none());
+
+    let place = ex.address.text().to_string();
+    let al = ex.address_layout(&ctx).expect("the Address bar shows");
+    let t = al.combo.text;
+    press(
+        &mut ex,
+        &mut ctx,
+        (t.x + 1, t.y + t.height / 2),
+        crate::tabs::BTN_MIDDLE,
+    );
+    assert_eq!(ex.focus, crate::Focus::Address);
+    assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
+    let pasted = repriseapp::Event::PastedPrimary("X".into());
+    ex.event(repriseapp::MAIN, pasted, &mut ctx);
+    assert_eq!(ex.address.text(), format!("X{place}"));
+}
+
+#[test]
+fn a_middle_click_in_a_folders_rename_box_pastes_at_the_press_and_opens_no_tab() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = explorer(&mut ctx);
+    let i = index_of(&ex, "Box");
+    ex.sv.selection.set_only(Some(i));
+    ex.key(f2(), &mut ctx);
+    let px = ctx.theme.fonts.size_px;
+    let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
+    let r = reprisekit::controls::shellview::rename_rect(&ex.sv, &sl, i, &ctx.text, px)
+        .expect("the rename box is up");
+    let at = (r.x + 1, r.y + r.height / 2);
+    assert!(
+        cell(&ex, &ctx, i).contains(at.0, at.1),
+        "the box sits over the folder"
+    );
+    press(&mut ex, &mut ctx, at, crate::tabs::BTN_MIDDLE);
+    assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
+    assert_eq!(ex.tabs.strip.labels.len(), 1, "no tab opened behind");
+    let pasted = repriseapp::Event::PastedPrimary("X".into());
+    ex.event(repriseapp::MAIN, pasted, &mut ctx);
+    assert_eq!(
+        ex.sv.edit.as_ref().map(|(_, e)| e.text.as_str()),
+        Some("XBox")
+    );
+}
+
+#[test]
+fn a_middle_click_in_the_search_field_pastes_at_the_press_in_the_toolbar_and_the_nav_row() {
+    for shell in [false, true] {
+        let mut ctx = test_ctx();
+        if shell {
+            let (i, g) = (reprisekit::interface::Interface::Glass, Default::default());
+            ctx.theme = reprisekit::interfaces::theme_with(i, Default::default(), false, &g);
+            ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
+        }
+        let (_dir, mut ex) = explorer(&mut ctx);
+        ex.navrow.search.edit.paste("mouse", &[]);
+        let f = match ex.shell_layout(&ctx) {
+            Some(sl) => sl.navrow().search,
+            None => crate::window::search_field(&ex, &ctx).expect("the toolbar's search field"),
+        };
+        assert_eq!(ex.shell_layout(&ctx).is_some(), shell);
+        press(
+            &mut ex,
+            &mut ctx,
+            (f.x + 1, f.y + f.height / 2),
+            crate::tabs::BTN_MIDDLE,
+        );
+        assert_eq!(ex.focus, crate::Focus::Search, "shell {shell}");
+        assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
+        let pasted = repriseapp::Event::PastedPrimary("x".into());
+        ex.event(repriseapp::MAIN, pasted, &mut ctx);
+        assert_eq!(ex.navrow.search.text(), "xmouse", "shell {shell}");
+    }
+}
+
+#[test]
 fn a_paste_asked_in_a_rename_box_since_closed_reaches_neither_the_next_box_nor_the_address() {
     let mut ctx = test_ctx();
     let (_dir, mut ex) = explorer(&mut ctx);
