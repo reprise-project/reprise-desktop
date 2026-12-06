@@ -29,6 +29,8 @@ yeslogic-fontconfig-sys = "6"
 unicode-properties = { version = "0.1", default-features = false, features = ["general-category", "emoji"] }
 # Grapheme clusters, so the caret and Delete never split one.
 unicode-segmentation = "1"
+# Right-to-left text: the order a line's runs draw in.
+unicode-bidi = "0.3"
 unicode-blocks = "0.1"
 unicode_names2 = "4"
 png.workspace = true

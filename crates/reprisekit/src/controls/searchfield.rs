@@ -12,7 +12,7 @@ use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State};
 use crate::text::{Align, TextRenderer};
-use crate::textedit::{Caret, EditKey, TextEdit, Took, edit_first_visible, index_at};
+use crate::textedit::{Caret, EditKey, TextEdit, Took, edit_first_visible, field_index_at};
 use crate::theme::TextUnits;
 use accesskit::NodeId;
 
@@ -123,7 +123,7 @@ impl SearchField {
     pub fn caret_at(&self, field: Rect, x: i32, text: &TextRenderer, px: u32, s: i32) -> usize {
         let inner = inner(field.scaled(s), s);
         let first = edit_first_visible(text, &self.edit, inner.width, px, 0);
-        first + index_at(text, &self.edit.text[first..], x * s - inner.x, px)
+        field_index_at(text, &self.edit.text, first, x * s - inner.x, px)
     }
 }
 
@@ -207,7 +207,7 @@ impl SearchField {
     ) -> usize {
         let inner = nav_text(field, u).scaled(s);
         let first = edit_first_visible(text, &self.edit, inner.width, px, 0);
-        first + index_at(text, &self.edit.text[first..], x * s - inner.x, px)
+        field_index_at(text, &self.edit.text, first, x * s - inner.x, px)
     }
 }
 

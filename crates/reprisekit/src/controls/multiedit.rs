@@ -7,7 +7,7 @@ use crate::look::Paint;
 use crate::look::widgets::{draw_edit_frame, draw_hscrollbar, draw_scroll_corner, draw_scrollbar};
 use crate::pointer::{Pointer, Shape};
 use crate::raster::{Canvas, Rect};
-use crate::text::{CaretBar, TextRenderer};
+use crate::text::{CaretBar, TextRenderer, highlight_by};
 use crate::textedit::{
     Caret, Doc, Edit, EditKey, Op, Spot, Surrounding, TextSpot, Undo, index_at_weight, words,
 };
@@ -1091,8 +1091,18 @@ pub fn x_of(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, lay: &Layout, p:
 fn row_x(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, wrap: Option<i32>, p: Pos) -> i32 {
     let p = edit.clamp(p);
     let row = edit.row(text, m, wrap, edit.row_of(text, m, wrap, p));
-    let raw = &edit.lines[row.line][row.start..p.col.max(row.start)];
-    text.measure(&expand(raw, m.tab_cols), m.bold, m.font_px)
+    let raw = &edit.lines[row.line][row.start..row.end];
+    let e = expanded_col(raw, p.col.max(row.start) - row.start, m.tab_cols);
+    let rt = line_text(text, &edit.lines[row.line]);
+    rt.pen_at(&expand(raw, m.tab_cols), e, m.bold, m.font_px)
+}
+
+/// The renderer that lays out the rows of `line`, as one paragraph in the line's direction.
+pub fn line_text<'t>(text: &'t TextRenderer, line: &str) -> &'t TextRenderer {
+    match crate::text::has_rtl(line) {
+        true => text.paragraph(crate::text::rtl_paragraph(line)),
+        false => text,
+    }
 }
 
 /// The column on `row` nearest `x` px from the row's start.
@@ -1103,7 +1113,7 @@ fn row_col(text: &TextRenderer, m: &Metrics, edit: &MultiEdit, row: Row, x: i32)
     let col = row.start
         + raw_col(
             raw,
-            index_at_weight(text, &e, x, m.bold, m.font_px),
+            index_at_weight(line_text(text, line), &e, x, m.bold, m.font_px),
             m.tab_cols,
         );
     col.min(row.end_col(line))
@@ -1683,6 +1693,7 @@ pub fn draw(
         }
         let row = edit.row(text, m, lay.wrap, ri);
         let li = row.line;
+        let rt = line_text(text, &edit.lines[li]);
         let line = &edit.lines[li][row.start..row.end];
         let y = inner.y + s + i as i32 * line_h;
         let composed = preedit
@@ -1691,7 +1702,7 @@ pub fn draw(
             .map(|p| p.splice(line, edit.caret.col - row.start));
         let line = composed.as_ref().map_or(line, |(t, ..)| t);
         let shown = expand(line, m.tab_cols);
-        let mut row_hl = None;
+        let mut row_hl = Vec::new();
         let width = text.measure(&shown, m.bold, m.font_px);
         let r = Rect::new(x0, y, width.max(inner.right() - x0).max(1), line_h);
         // From the inset to the box's edge: fitted to its advances, a row's end glyphs would move
@@ -1717,28 +1728,43 @@ pub fn draw(
             } else {
                 shown.len()
             };
-            let xa = x0 + text.measure(&shown[..sa], m.bold, m.font_px);
-            let mut xb = x0 + text.measure(&shown[..sb], m.bold, m.font_px);
-            if row.last && li < b.line {
-                xb += text.measure(" ", m.bold, m.font_px);
-            }
-            let run = Rect::new(xa, y, (xb - xa).max(0), line_h);
             let (bold, px) = (m.bold, m.font_px);
+            let mut boxes = rt.selection_boxes(&shown, sa..sb, bold, px);
+            if boxes.is_empty() {
+                let x = rt.pen_at(&shown, sa, bold, px);
+                boxes.push((sa..sb, x, x));
+            }
+            if row.last && li < b.line {
+                // The line's break: a space's width on the side its last cluster ends.
+                let (end, pad) = (rt.pen_at(&shown, sb, bold, px), rt.measure(" ", bold, px));
+                if let Some(right) = boxes.iter_mut().find(|b| b.2 == end) {
+                    right.2 += pad;
+                } else if let Some(left) = boxes.iter_mut().find(|b| b.1 == end) {
+                    left.1 -= pad;
+                }
+            }
             // A pixel below the row clears a descender; the next row's text draws over it.
             let room = Rect::new(ink_clip.x, y, ink_clip.width, line_h + 1).intersect(&ink_clip);
-            let hl = text.highlight(run, &shown, sa..sb, x0, line_r, bold, px, c.scale());
-            let hl = hl.clear_of_ink(room);
-            let hl = if sa == 0 { hl.starting_by(x0 - 1) } else { hl };
-            hl.fill(c, ink_clip, cs.hilight);
-            row_hl = Some((hl, run));
+            for (part, xa, xb) in boxes {
+                let run = Rect::new(x0 + xa, y, (xb - xa).max(0), line_h);
+                let hl = rt.highlight(run, &shown, part, x0, line_r, bold, px, c.scale());
+                let hl = hl.clear_of_ink(room);
+                let hl = if sa == 0 && xa == 0 {
+                    hl.starting_by(x0 - 1)
+                } else {
+                    hl
+                };
+                hl.fill(c, ink_clip, cs.hilight);
+                row_hl.push(hl);
+            }
         }
         let col_x = |col: usize| {
             let e = expanded_col(line, col, m.tab_cols);
-            x0 + text.measure(&shown[..e.min(shown.len())], m.bold, m.font_px)
+            x0 + rt.pen_at(&shown, e.min(shown.len()), m.bold, m.font_px)
         };
         let dev_x = |col: usize| {
             let e = expanded_col(line, col, m.tab_cols).min(shown.len());
-            text.caret_x(&shown, e, x0, m.bold, m.font_px, c.scale())
+            rt.caret_x(&shown, e, x0, m.bold, m.font_px, c.scale())
         };
         let row_caret = (ri == caret_row).then(|| {
             let (col, bar_on) = match (&composed, &preedit) {
@@ -1748,7 +1774,7 @@ pub fn draw(
             let cx = col_x(col);
             let bar = Rect::new(cx, y, s, line_h);
             let drawn = cx >= clip.x && cx < clip.right();
-            let hl = row_hl.as_ref().map(|(hl, _)| hl);
+            let hl = highlight_by(&row_hl, bar);
             let placed = drawn.then(|| CaretBar::ground_at(c, bar, dev_x(col), hl, ink_clip));
             (bar, bar_on, placed)
         });
@@ -1759,11 +1785,8 @@ pub fn draw(
                 (bar, dev_x(edit.clamp(at).col.max(row.start) - row.start))
             })
             .filter(|(bar, _)| bar.x >= clip.x && bar.x < clip.right())
-            .map(|(bar, x)| {
-                let hl = row_hl.as_ref().map(|(hl, _)| hl);
-                CaretBar::ground_at(c, bar, x, hl, ink_clip)
-            });
-        text.draw_in(
+            .map(|(bar, x)| CaretBar::ground_at(c, bar, x, highlight_by(&row_hl, bar), ink_clip));
+        rt.draw_in(
             c,
             r,
             Rect::new(line_r.x, inner.y, line_r.width, inner.height),
@@ -1773,24 +1796,25 @@ pub fn draw(
             cs.button_text,
             m.font_px,
         );
-        if let Some((hl, run)) = &row_hl {
-            text.draw_in(
+        for hl in &row_hl {
+            rt.draw_in(
                 c,
                 r,
                 line_r,
-                run.intersect(&clip),
+                hl.rect.intersect(&clip),
                 &shown,
                 m.bold,
                 cs.hilight_text,
                 m.font_px,
             );
-            text.draw_overhang(c, hl, line_r.intersect(&ink_clip), cs.hilight_text);
+            rt.draw_overhang(c, hl, line_r.intersect(&ink_clip), cs.hilight_text);
         }
         if let Some((_, run, _)) = &composed {
             let base = text
                 .baseline(r, m.bold, m.font_px)
                 .unwrap_or(y + line_h - 3 * s);
-            let (xa, xb) = (col_x(run.start), col_x(run.end));
+            let (a, b) = (col_x(run.start), col_x(run.end));
+            let (xa, xb) = (a.min(b), a.max(b));
             let ul = Rect::new(xa, base + s, xb - xa, s);
             c.fill_rect(ul.intersect(&clip), cs.button_text);
         }

@@ -440,13 +440,13 @@ impl Form {
                         let inner_x = self.at(it).x + crate::classic::widgets::FIELD_PAD;
                         let from = visible_from(&shown, first);
                         let dx = (x - inner_x).max(0);
-                        let at = crate::textedit::index_at(text, &shown.text[from..], dx, px);
+                        let at = crate::textedit::field_index_at(text, &shown.text, from, dx, px);
                         // Through the bullets and back, so `click` places
                         // the caret in the value, not in what hides it.
                         Part::Edit(if edit.is_masked() {
-                            unmasked_index(edit, from + at)
+                            unmasked_index(edit, at)
                         } else {
-                            from + at
+                            at
                         })
                     }
                 }

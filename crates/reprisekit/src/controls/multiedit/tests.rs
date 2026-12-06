@@ -1943,3 +1943,21 @@ fn a_pick_across_lines_is_offered_once_it_settles_and_a_middle_press_pastes_at_i
     t.select_all();
     assert_eq!(t.settle_pick(), None, "Select All ends a pick");
 }
+
+#[test]
+fn a_wrapped_right_to_left_line_lays_out_each_row_right_to_left() {
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let m = Metrics::default();
+    let t = e("سلامسلامسلام world سلام");
+    let width = |s: &str| text.measure(s, m.bold, m.font_px);
+    let wrap = Some(width("سلامسلامسلام "));
+    let row = t.row(&text, &m, wrap, 1);
+    assert!(t.lines[0][row.start..].starts_with("world"), "{row:?}");
+    let x = row_x(&text, &m, &t, wrap, p(0, row.start + 1));
+    assert_eq!(
+        x,
+        width("سلام w"),
+        "the row runs right to left, as its line does"
+    );
+}

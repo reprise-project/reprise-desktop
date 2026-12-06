@@ -315,9 +315,8 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 let caret = Caret::new(keyed && *enabled, form.caret);
                 match drop {
                     Some(d) => {
-                        let tail = &shown.text[from..];
-                        let at =
-                            from + crate::textedit::index_at(text, tail, d.x * s - inner.x, px);
+                        let dx = d.x * s - inner.x;
+                        let at = crate::textedit::field_index_at(text, &shown.text, from, dx, px);
                         draw_edit_text_dropping(c, text, shown, inner, px, &ep, caret, from, at);
                     }
                     None => draw_edit_text(c, text, shown, inner, px, &ep, caret, from),
