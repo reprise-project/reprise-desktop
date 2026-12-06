@@ -47,8 +47,13 @@ const ADMIN_GROUPS: [&str; 3] = ["wheel", "sudo", "admin"];
 /// Why the helper did not start.
 #[derive(Debug)]
 pub enum Failure {
+    /// pkexec did not run, so neither did the helper.
+    NoPkexec(String),
     Dismissed,
     NotAllowed,
+    /// The helper exited 1 or 2 without greeting: it could not confine itself, or its arguments
+    /// were out of place, so it signalled nothing.
+    NoGreeting(String),
     Other(String),
 }
 
@@ -83,19 +88,16 @@ impl Helper {
         let mut args = vec![reprise_taskmgr_helper::PATH.to_string()];
         args.extend(run.args());
         let (conn, mut child) =
-            launch(PKEXEC, &args).map_err(|e| Failure::Other(format!("{PKEXEC}: {e}")))?;
+            launch(PKEXEC, &args).map_err(|e| Failure::NoPkexec(format!("{PKEXEC}: {e}")))?;
         match Helper::over(conn) {
             Ok(mut h) => {
                 h.child = Some(child);
                 Ok(h)
             }
-            Err(e) => match child.wait().map(|s| s.code()) {
-                // pkexec's 126: the prompt dismissed; 127: not authorized, or pkexec failed.
-                Ok(Some(126)) => Err(Failure::Dismissed),
-                Ok(Some(127)) => Err(Failure::NotAllowed),
-                Ok(code) => Err(Failure::Other(format!("helper ended ({code:?}): {e}"))),
-                Err(e) => Err(Failure::Other(e.to_string())),
-            },
+            Err(e) => Err(match child.wait() {
+                Ok(s) => failure(s.code(), e),
+                Err(e) => Failure::Other(e.to_string()),
+            }),
         }
     }
 
@@ -626,18 +628,26 @@ pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
     }
 }
 
-/// A process End Process gave the helper, and whether the helper signalled it.
-pub type Signalled = (Key, bool);
+/// A process End Process gave the helper, under the number of the [`end_all`] call it came in,
+/// and whether the helper signalled it.
+pub type Signalled = (u64, Key, bool);
 
 /// Sends `sig` to each of `procs` (a pid and its start time) off the event loop, one helper and
-/// one password prompt per process, one after another, and tells `told` of each whether it was
-/// signalled, waking `wake`. A dismissed prompt ends the rest unsignalled.
-pub fn end_all(procs: Vec<Key>, sig: i32, told: Sender<Signalled>, wake: repriseapp::Waker) {
-    end_all_with(procs, sig, told, wake, end_one);
+/// one password prompt per process, one after another, and tells `told` of each, under `call`,
+/// whether it was signalled, waking `wake`. A dismissed prompt ends the rest unsignalled.
+pub fn end_all(
+    call: u64,
+    procs: Vec<Key>,
+    sig: i32,
+    told: Sender<Signalled>,
+    wake: repriseapp::Waker,
+) {
+    end_all_with(call, procs, sig, told, wake, end_one);
 }
 
 /// [`end_all`] ending each process with `end_one`.
 fn end_all_with(
+    call: u64,
     procs: Vec<Key>,
     sig: i32,
     told: Sender<Signalled>,
@@ -654,22 +664,44 @@ fn end_all_with(
             };
             let Some(signalled) = signalled else {
                 for k in std::iter::once(key).chain(left) {
-                    let _ = told.send((k, false));
+                    let _ = told.send((call, k, false));
                 }
                 wake.wake();
                 return;
             };
-            let _ = told.send((key, signalled));
+            let _ = told.send((call, key, signalled));
             wake.wake();
         }
     }))
 }
 
-/// Ends `target` through a helper of its own: whether it was signalled, or None when its prompt
-/// was dismissed.
+/// Ends `target` through a helper of its own: whether it may have been signalled, or None when
+/// its prompt was dismissed. An outcome not known, such as a helper of another version, counts as
+/// signalled, so End Now still follows if the process outlives the wait.
 fn end_one(target: Target) -> Option<bool> {
+    outcome(
+        target,
+        Helper::start(Run::End(target)).map(|mut h| h.ended()),
+    )
+}
+
+/// Why a helper that exited with `code` did not greet ([`Helper::over`]'s `e`).
+fn failure(code: Option<i32>, e: io::Error) -> Failure {
+    match code {
+        // pkexec's 126: the prompt dismissed; 127: not authorized, or pkexec failed.
+        Some(126) => Failure::Dismissed,
+        Some(127) => Failure::NotAllowed,
+        Some(1 | 2) if e.kind() == io::ErrorKind::UnexpectedEof => {
+            Failure::NoGreeting(format!("helper ended ({code:?}) without greeting"))
+        }
+        _ => Failure::Other(format!("helper ended ({code:?}): {e}")),
+    }
+}
+
+/// [`end_one`]'s answer for what came of `target`'s helper.
+fn outcome(target: Target, came: Result<io::Result<Ended>, Failure>) -> Option<bool> {
     let (pid, signal) = (target.pid, target.signal);
-    match Helper::start(Run::End(target)).map(|mut h| h.ended()) {
+    match came {
         Ok(Ok(Ended::Sent)) => {
             log::info!("End Process {pid}: sent {}", signal.arg());
             Some(true)
@@ -679,16 +711,24 @@ fn end_one(target: Target) -> Option<bool> {
             Some(false)
         }
         Ok(Err(e)) => {
-            log::warn!("End Process {pid}: {e}");
-            Some(false)
+            log::warn!("End Process {pid}: no reply from the helper: {e}");
+            Some(true)
         }
         Err(Failure::Dismissed) => {
             log::info!("End Process {pid}: the prompt was dismissed; the rest are left");
             None
         }
-        Err(e) => {
-            log::info!("End Process {pid}: no helper: {e:?}");
+        Err(Failure::NotAllowed) => {
+            log::info!("End Process {pid}: not allowed");
             Some(false)
+        }
+        Err(Failure::NoPkexec(why) | Failure::NoGreeting(why)) => {
+            log::warn!("End Process {pid}: {why}");
+            Some(false)
+        }
+        Err(Failure::Other(why)) => {
+            log::warn!("End Process {pid}: {why}");
+            Some(true)
         }
     }
 }
@@ -1044,6 +1084,7 @@ pub(crate) mod tests {
             (t.pid != 6).then_some(true)
         };
         let thread = end_all_with(
+            3,
             procs,
             libc::SIGTERM,
             told,
@@ -1055,10 +1096,10 @@ pub(crate) mod tests {
         assert_eq!(
             got,
             [
-                ((5, 50), true),
-                ((1, 10), false),
-                ((6, 60), false),
-                ((7, 70), false)
+                (3, (5, 50), true),
+                (3, (1, 10), false),
+                (3, (6, 60), false),
+                (3, (7, 70), false)
             ]
         );
         assert_eq!(
@@ -1066,6 +1107,45 @@ pub(crate) mod tests {
             [5, 6],
             "never pid 1, nothing after the dismissal"
         );
+    }
+
+    #[test]
+    fn an_end_whose_outcome_is_not_known_counts_as_signalled() {
+        let target = Target {
+            pid: 300,
+            start: 400,
+            signal: Signal::of(libc::SIGTERM).unwrap(),
+        };
+        let other = || io::Error::new(io::ErrorKind::InvalidData, "not the helper of this build");
+        let unsaid = || io::Error::from(io::ErrorKind::UnexpectedEof);
+        let came = |c| outcome(target, c);
+        let exited = |code, e| came(Err(failure(Some(code), e)));
+        assert_eq!(came(Ok(Ok(Ended::Sent))), Some(true));
+        assert_eq!(came(Ok(Ok(Ended::Gone))), Some(false));
+        assert_eq!(came(Ok(Err(other()))), Some(true), "no reply");
+        assert_eq!(
+            exited(0, other()),
+            Some(true),
+            "a helper of another version signals before Task Manager reads its greeting"
+        );
+        assert_eq!(
+            exited(1, other()),
+            Some(true),
+            "and fails writing its reply once Task Manager let go"
+        );
+        for code in [1, 2] {
+            assert_eq!(
+                exited(code, unsaid()),
+                Some(false),
+                "a helper that exits {code} without greeting signalled nothing"
+            );
+        }
+        assert_eq!(exited(127, unsaid()), Some(false), "not allowed");
+        assert_eq!(
+            came(Err(Failure::NoPkexec("pkexec: not found".into()))),
+            Some(false)
+        );
+        assert_eq!(exited(126, unsaid()), None, "dismissed");
     }
 
     #[test]

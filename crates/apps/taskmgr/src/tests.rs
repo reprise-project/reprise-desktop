@@ -4329,7 +4329,7 @@ fn end_process_on_another_users_process_goes_through_the_helper_for_an_administr
     click_row(&mut t, &mut ctx, i);
     // Init's pidfd: the test may not signal it, as it may not signal root's sshd.
     t.open_process = |_, _| reprisebus::pidfd::open(1);
-    t.end_elevated = |procs, sig, _, _| END_ELEVATED.with_borrow_mut(|e| e.push((procs, sig)));
+    t.end_elevated = |_, procs, sig, _, _| END_ELEVATED.with_borrow_mut(|e| e.push((procs, sig)));
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     let Some((_, ask)) = t.asks.up() else {
         panic!("End Process asks first");
@@ -4342,12 +4342,72 @@ fn end_process_on_another_users_process_goes_through_the_helper_for_an_administr
         t.ending.is_empty(),
         "nothing is waited on until the prompt is answered"
     );
-    t.signalled.0.send(((300, 400), true)).unwrap();
+    t.signalled.0.send((0, (300, 400), true)).unwrap();
     t.take_signalled();
     assert_eq!(
         t.ending.len(),
         1,
         "once signalled, End Now is offered if it outlives the wait"
+    );
+}
+
+#[test]
+fn end_process_tree_waits_on_what_the_helper_signalled_as_one() {
+    let ctx = ctx();
+    let mut t = mgr();
+    t.admin = true;
+    t.end_elevated = |_, procs, sig, _, _| END_ELEVATED.with_borrow_mut(|e| e.push((procs, sig)));
+    // Init's pidfd: the test may not signal it, as it may not signal root's processes.
+    let root = |pid, start| Held {
+        pid,
+        start,
+        fd: Rc::new(reprisebus::pidfd::open(1).unwrap()),
+    };
+    let tree = vec![root(300, 400), root(301, 401)];
+    t.answered(
+        Ask::EndProcess {
+            name: "sshd".into(),
+            procs: tree.clone(),
+        },
+        Some(0),
+        &ctx,
+    );
+    assert_eq!(
+        END_ELEVATED.take(),
+        [(vec![(300, 400), (301, 401)], libc::SIGTERM)]
+    );
+    t.signalled.0.send((7, (301, 401), true)).unwrap();
+    t.signalled.0.send((0, (300, 400), true)).unwrap();
+    t.take_signalled();
+    assert!(
+        t.ending.is_empty(),
+        "another call's report is none of this End's, and the End waits until the helper told \
+         of each process"
+    );
+    t.signalled.0.send((0, (301, 401), true)).unwrap();
+    t.take_signalled();
+    assert_eq!(
+        (t.ending.iter().map(|e| &e.target)).collect::<Vec<_>>(),
+        [&Target::Processes(tree)],
+        "one wait for the tree, so one End Now"
+    );
+
+    t.ending.clear();
+    let own = vec![held(41, 141)];
+    t.wait_for(Target::Processes(own.clone()), "ark".into());
+    t.ending_elevated.push(EndingElevated {
+        call: 1,
+        name: "ark".into(),
+        own: own.clone(),
+        others: vec![(root(300, 400), None), (root(301, 401), None)],
+    });
+    t.signalled.0.send((1, (300, 400), false)).unwrap();
+    t.signalled.0.send((1, (301, 401), true)).unwrap();
+    t.take_signalled();
+    assert_eq!(
+        (t.ending.iter().map(|e| &e.target)).collect::<Vec<_>>(),
+        [&Target::Processes(vec![held(41, 141), root(301, 401)])],
+        "what the helper signalled joins the wait on the user's own processes"
     );
 }
 
@@ -4365,7 +4425,7 @@ fn a_dismissed_prompt_for_another_users_process_ends_its_end_process_quietly() {
     let i = t.proc_rows.iter().position(|p| p.pid == 300).unwrap();
     click_row(&mut t, &mut ctx, i);
     t.open_process = |_, _| reprisebus::pidfd::open(1);
-    t.end_elevated = |_, _, _, _| {};
+    t.end_elevated = |_, _, _, _, _| {};
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     let Some((_, ask)) = t.asks.up() else {
         panic!("End Process asks first");
@@ -4382,7 +4442,7 @@ fn a_dismissed_prompt_for_another_users_process_ends_its_end_process_quietly() {
         !end_now_up(&t),
         "no End Now while the password prompt is up"
     );
-    t.signalled.0.send(((300, 400), false)).unwrap();
+    t.signalled.0.send((0, (300, 400), false)).unwrap();
     t.take_signalled();
     assert!(t.ending.is_empty() && t.ending_elevated.is_empty());
     t.take(s, &mut ctx);
