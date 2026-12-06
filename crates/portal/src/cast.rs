@@ -476,8 +476,16 @@ fn run(
                     .and_then(|p| p.get("link.output.node"))
                     .and_then(|n| n.parse().ok())
             {
-                let consumers = &mut linked_data.borrow_mut().consumers;
-                consumers.linked(g.id, from, linked.node_id());
+                let d = &mut *linked_data.borrow_mut();
+                if from == linked.node_id() {
+                    let to = (g.props.as_ref()).and_then(|p| p.get("link.input.node"));
+                    log::debug!(
+                        "link {} from node {from} to node {}",
+                        g.id,
+                        to.unwrap_or("?")
+                    );
+                }
+                d.consumers.linked(g.id, from, linked.node_id());
             }
         })
         .global_remove(move |id| {
@@ -660,7 +668,12 @@ impl Timer {
 }
 
 fn on_state(stream: &pipewire::stream::Stream, d: &mut Data, new: StreamState) {
-    log::debug!("stream state {new:?}");
+    // pw_stream_is_driving reads the node, which a connecting stream has not made yet.
+    if matches!(new, StreamState::Streaming) {
+        log::debug!("stream state {new:?}, driving: {}", stream.is_driving());
+    } else {
+        log::debug!("stream state {new:?}");
+    }
     d.flush = Flush::default();
     if matches!(new, StreamState::Streaming) && stream.is_driving() {
         d.flush.start(Instant::now());
@@ -1249,10 +1262,16 @@ fn hand_on(
                     match unchanged(cursor_moved(sb, d), cursor_image_out(sb, d), may_hold) {
                         Unchanged::Send => {}
                         Unchanged::Hold => {
+                            if d.calls <= 8 {
+                                log::debug!("frame #{}: unchanged, held", d.calls);
+                            }
                             d.held = Some(buf as usize);
                             return;
                         }
                         Unchanged::Ask => {
+                            if d.calls <= 8 {
+                                log::debug!("frame #{}: unchanged, asked again", d.calls);
+                            }
                             ask(d, i, buf as usize);
                             return;
                         }
@@ -1263,6 +1282,14 @@ fn hand_on(
                     filled(&mut *(*(*sb).datas.add(p)).chunk, size);
                 }
                 d.seq += 1;
+                if d.calls <= 8 {
+                    log::debug!(
+                        "frame #{}: sent as seq {}, driving: {}",
+                        d.calls,
+                        d.seq,
+                        stream.is_driving()
+                    );
+                }
                 d.pace.went_out();
                 stamp_header(sb, d.seq, 0);
                 stamp_damage(sb, size, &damage.unwrap_or_default());

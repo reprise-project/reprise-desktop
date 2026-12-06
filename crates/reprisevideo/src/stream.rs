@@ -304,6 +304,22 @@ struct Data {
     fresh: bool,
     seq: Option<u64>,
     main_loop: pipewire::main_loop::MainLoopWeak,
+    // Counted for the debug log: process events, and buffers handed back unused.
+    processed: u64,
+    skipped: u64,
+}
+
+fn logs(n: u64) -> bool {
+    n <= 8 || n.is_multiple_of(200)
+}
+
+/// Counts and logs a buffer handed back without a picture, for `why`; always false.
+fn skip(d: &mut Data, why: &str) -> bool {
+    d.skipped += 1;
+    if logs(d.skipped) {
+        log::debug!("screen stream: buffer #{} handed back: {why}", d.skipped);
+    }
+    false
 }
 
 impl Data {
@@ -363,11 +379,16 @@ fn run(
         fresh: true,
         seq: None,
         main_loop: main_loop.downgrade(),
+        processed: 0,
+        skipped: 0,
     }));
     let _listener = stream
         .add_local_listener_with_user_data(data.clone())
-        .state_changed(|_, d, old, new| {
-            log::debug!("screen stream {old:?} -> {new:?}");
+        .state_changed(move |stream, d, old, new| {
+            log::debug!(
+                "screen stream {old:?} -> {new:?}, node {} on target {node}",
+                stream.node_id()
+            );
             match new {
                 StreamState::Error(e) => {
                     log::warn!("screen stream: {e}");
@@ -502,6 +523,7 @@ fn modifier_prop(pod: &Pod) -> Modifier {
 }
 
 fn on_process(stream: &pipewire::stream::Stream, d: &mut Data) {
+    d.processed += 1;
     loop {
         // SAFETY: the buffer is ours until queued back, which `hand_on` does at once or a lease
         // does through the control channel.
@@ -534,23 +556,24 @@ fn on_process(stream: &pipewire::stream::Stream, d: &mut Data) {
 /// Send `buf`'s picture on as a [`Frame`]; false when it holds none and goes straight back.
 fn hand_on(d: &mut Data, buf: *mut pw_sys::pw_buffer) -> bool {
     let Some(format) = d.format else {
-        return false;
+        return skip(d, "no format");
     };
     // SAFETY: `buf` is a live dequeued pw_buffer; its spa_buffer has `n_datas` entries.
-    let (sb, data) = unsafe {
-        let sb = (*buf).buffer;
-        if (*sb).n_datas < 1 {
-            return false;
-        }
-        (sb, &*(*sb).datas)
-    };
-    // SAFETY: every data entry of a negotiated buffer has a chunk.
-    let chunk = unsafe { &*data.chunk };
-    if chunk.flags & spa_sys::SPA_CHUNK_FLAG_CORRUPTED as i32 != 0 || chunk.size == 0 {
-        return false;
+    let (sb, n_datas) = unsafe { ((*buf).buffer, (*(*buf).buffer).n_datas) };
+    if n_datas < 1 {
+        return skip(d, "no data");
+    }
+    // SAFETY: as above, with at least one entry; every data entry of a negotiated buffer has a
+    // chunk.
+    let chunk = unsafe { &*(*(*sb).datas).chunk };
+    if chunk.flags & spa_sys::SPA_CHUNK_FLAG_CORRUPTED as i32 != 0 {
+        return skip(d, "corrupted");
+    }
+    if chunk.size == 0 {
+        return skip(d, "empty");
     }
     let Some(i) = held_index(d, buf, sb) else {
-        return false;
+        return skip(d, "unusable memory");
     };
     // SAFETY: `sb` stays live while the buffer is dequeued; each meta's data holds `size` bytes.
     let (seq, damage_meta, cursor_meta) = unsafe {
@@ -572,7 +595,7 @@ fn hand_on(d: &mut Data, buf: *mut pw_sys::pw_buffer) -> bool {
     if let Memory::Shm(map) = &d.held[i].memory
         && start + len > map.len
     {
-        return false;
+        return skip(d, "short");
     }
     let missed = std::mem::take(&mut d.fresh) || seq_gap(d.seq, seq);
     if missed {
@@ -580,6 +603,9 @@ fn hand_on(d: &mut Data, buf: *mut pw_sys::pw_buffer) -> bool {
             "screen stream: whole frame after seq {:?}, now {seq:?}",
             d.seq
         );
+    }
+    if logs(d.processed) {
+        log::debug!("screen stream: process #{} took seq {seq:?}", d.processed);
     }
     d.seq = seq;
     d.held[i].frames += 1;
