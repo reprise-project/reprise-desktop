@@ -1,4 +1,4 @@
-//! The tray cells the compositor draws itself: the StickyKeys, MouseKeys and keyboard layout indicators before the StatusNotifier items, and after them the displays cell, the notification bell, the screen recording's stop button and the privacy indicators nearest the clock. A new indicator is one more variant here.
+//! The tray cells the compositor draws itself: the StickyKeys, MouseKeys and keyboard layout indicators before the StatusNotifier items, and after them the displays cell, the notification bell, the screen recording's stop button, a delayed screenshot's countdown and the privacy indicators nearest the clock. A new indicator is one more variant here.
 
 use crate::compositor::State;
 use crate::input::{BTN_LEFT, BTN_RIGHT};
@@ -21,6 +21,8 @@ pub enum Builtin {
     Notifications,
     /// A screen recording runs: a click stops it.
     Recording,
+    /// A delayed screenshot waits: the seconds left; a click cancels it.
+    Countdown,
     Sharing,
     Microphone,
     Camera,
@@ -54,6 +56,7 @@ pub fn shown(state: &State) -> Vec<Builtin> {
             state.notify.log.bell_shown() || state.notify.quiet.automatic(),
         ),
         (Builtin::Recording, state.recording.is_some()),
+        (Builtin::Countdown, state.shot_countdown().is_some()),
         (Builtin::Sharing, state.privacy.dot_shown()),
         (Builtin::Microphone, state.privacy.mic_shown()),
         (Builtin::Camera, state.privacy.camera_shown()),
@@ -81,23 +84,19 @@ pub fn icon(state: &mut State, b: Builtin, px: i32) -> Option<Canvas> {
             Some(indicator::draw_mouse_keys(px, pick, m.held().is_some()))
         }
         Builtin::Layout => {
-            let theme = &state.config.theme;
-            let size = theme.text.base_px(theme.fonts.size_px) * px as u32 / ICON_SIZE as u32;
             let layouts = &state.key_input.layouts;
             let short = layouts.active().map_or("", |d| d.short.as_str());
-            Some(indicator::draw_layout(
-                &state.text,
-                &theme.colors,
-                short,
-                px,
-                size,
-            ))
+            Some(text_cell(state, short, px))
         }
         Builtin::Displays => Some(indicator::draw_sun(
             px,
             crate::nightlight::warming(&state.night),
         )),
         Builtin::Recording => Some(indicator::draw_recording(px)),
+        Builtin::Countdown => {
+            let left = tr!("bar-shot-countdown-cell", seconds = state.shot_countdown()?);
+            Some(text_cell(state, &left, px))
+        }
         Builtin::Sharing => Some(indicator::draw_record(px)),
         Builtin::Microphone => Some(indicator::draw_microphone(px)),
         Builtin::Camera => Some(indicator::draw_camera(px)),
@@ -108,6 +107,13 @@ pub fn icon(state: &mut State, b: Builtin, px: i32) -> Option<Canvas> {
             Some(indicator::draw_bell(px, log.unseen, quiet))
         }
     }
+}
+
+/// A `px` square cell with `text` in it, as the layout indicator draws its language.
+fn text_cell(state: &State, text: &str, px: i32) -> Canvas {
+    let theme = &state.config.theme;
+    let size = theme.text.base_px(theme.fonts.size_px) * px as u32 / ICON_SIZE as u32;
+    indicator::draw_layout(&state.text, &theme.colors, text, px, size)
 }
 
 /// Cell `b`'s tooltip, also its name for a screen reader; None for a layout cell with no active layout.
@@ -127,6 +133,10 @@ pub fn label(state: &State, b: Builtin) -> Option<String> {
             Some(bell_tip(log.unseen, quiet, until.as_deref()))
         }
         Builtin::Recording => (state.recording.as_ref()).map(crate::screenrecord::tip),
+        Builtin::Countdown => {
+            let seconds = state.shot_countdown()?;
+            Some(tr!("bar-shot-countdown", seconds = seconds))
+        }
         Builtin::Sharing => Some(crate::privacy::sharing_tip(state)),
         Builtin::Microphone => Some(state.privacy.mic_tip()),
         Builtin::Camera => Some(crate::privacy::camera_tip(state)),
@@ -179,6 +189,9 @@ pub fn click(state: &mut State, output: &Output, b: Builtin, cell: Rect, button:
             state.spawn_argv_activated(&crate::keyfilter::Aid::MouseKeys.settings_argv())
         }
         Builtin::Recording if button == BTN_LEFT => state.stop_recording(),
+        Builtin::Countdown if button == BTN_LEFT => {
+            state.cancel_waiting_shot();
+        }
         // The other indicators only tell; a click on them does nothing.
         Builtin::StickyKeys
         | Builtin::MouseKeys
@@ -186,6 +199,7 @@ pub fn click(state: &mut State, output: &Output, b: Builtin, cell: Rect, button:
         | Builtin::Displays
         | Builtin::Notifications
         | Builtin::Recording
+        | Builtin::Countdown
         | Builtin::Sharing
         | Builtin::Microphone
         | Builtin::Camera
