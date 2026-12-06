@@ -66,7 +66,7 @@ impl Host {
                 );
                 true
             }
-            Event::Pasted(text) => {
+            Event::Pasted(text) | Event::PastedPrimary(text) => {
                 let pasted = fd.dlg.paste(text);
                 let moved = pasted && fd.host.type_moved(fd.dlg);
                 if pasted && let Some(s) = self.slot_mut(win) {

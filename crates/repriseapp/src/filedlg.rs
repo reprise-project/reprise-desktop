@@ -1524,6 +1524,19 @@ impl Host {
                 let hit = dlg.hit(text, px, r, *x, *y);
                 dlg.right_click(r, hit, (*x, *y))
             }
+            Event::Pointer(PointerInput::Press {
+                x,
+                y,
+                button: crate::BTN_MIDDLE,
+                ..
+            }) => {
+                let hit = dlg.hit(text, px, r, *x, *y);
+                if !dlg.middle_press(text, px, r, hit, *x) {
+                    return Step::None;
+                }
+                crate::keys::note_paste_primary();
+                return Step::Redraw;
+            }
             Event::Pointer(PointerInput::Press { button, .. }) => {
                 match reprisekit::pointer::nav_button(*button) {
                     Some(nav) => dlg.nav(nav),
@@ -1535,7 +1548,17 @@ impl Host {
                 y,
                 button: crate::BTN_LEFT,
                 ..
-            }) => dlg.release_with(text, px, r, *x, *y),
+            }) => {
+                let out = dlg.release_with(text, px, r, *x, *y);
+                crate::keys::note_pick(dlg.settle_pick());
+                out
+            }
+            Event::KeyUp(k) => {
+                if keysym::is_shift(k.sym) {
+                    crate::keys::note_pick(dlg.settle_pick());
+                }
+                return Step::None;
+            }
             Event::Pointer(PointerInput::Motion { x, y }) => {
                 crate::keys::note_pointer(dlg.shape(dlg.hit(text, px, r, *x, *y)));
                 dlg.motion(text, px, r, *x, *y)
