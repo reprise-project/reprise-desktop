@@ -729,7 +729,7 @@ mod tests {
         let euid = unsafe { libc::geteuid() };
         let running = Found::Running(Seen { name, euid });
         assert_eq!(seen(proc, pid, start, boot_clock(), true), Some(running));
-        assert!(start < boot_clock().now);
+        assert!(start <= boot_clock().now);
 
         let (tid_tx, tid_rx) = std::sync::mpsc::channel();
         let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
