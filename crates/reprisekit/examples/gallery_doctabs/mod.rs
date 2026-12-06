@@ -62,11 +62,17 @@ fn states() -> Vec<(&'static str, TabStrip)> {
                 s.hot_adder = Some(AdderPart::Add);
             }),
         ),
+        ("icons", with(&|s| s.icons = vec![Some(folder(1)); 3])),
         (
             "many",
             TabStrip::document((0..12).map(|i| format!("shell {i}")).collect(), 3),
         ),
     ]
+}
+
+/// A folder icon 16 px square at scale `s`, on a canvas at scale 1 as the strips' device px are.
+fn folder(s: i32) -> Canvas {
+    reprisekit::art::standin::draw(&["folder"], tabstrip::DOC_ICON * s, 1)
 }
 
 fn looks() -> Vec<(String, Theme, bool)> {
@@ -146,6 +152,11 @@ pub fn render(s: i32) -> Canvas {
         let text = TextRenderer::load(&theme.fonts);
         let p = theme.paint();
         for (j, (_, strip)) in states.iter().enumerate() {
+            let mut strip = strip.clone();
+            for icon in strip.icons.iter_mut().flatten() {
+                *icon = folder(s);
+            }
+            let strip = &strip;
             let x = label_w + j as i32 * (strip_w + 10);
             let area = Rect::new(x, y, strip_w, tabstrip::doc_height(base.text));
             let client = Rect::new(x, y, strip_w, row_h - 4);

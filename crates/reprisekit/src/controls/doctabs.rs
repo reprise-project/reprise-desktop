@@ -48,6 +48,9 @@ impl<T> Tabs<T> {
         }
         self.list.remove(i);
         self.strip.labels.remove(i);
+        if i < self.strip.icons.len() {
+            self.strip.icons.remove(i);
+        }
         let s = &mut self.strip;
         if i < s.open || s.open >= self.list.len() {
             s.open = s.open.saturating_sub(1);

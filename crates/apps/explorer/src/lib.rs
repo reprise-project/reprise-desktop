@@ -2270,6 +2270,7 @@ impl Explorer {
         }
         self.place = place.clone();
         self.tabs.set_label(self.title_of(&place));
+        self.wear_tab_icons(ctx);
         self.resort();
         if place == Place::Computer {
             self.read_space(ctx);
@@ -2776,6 +2777,7 @@ impl Explorer {
             self.refill_tree_node(&Place::Computer, ctx);
         }
         self.build_address(ctx, true);
+        self.wear_tab_icons(ctx);
     }
 
     /// The place's own mount arrived with this scan (a drive opened as it mounted), so the Folders
@@ -2868,7 +2870,7 @@ impl Explorer {
                 "reprise-explorer",
             ),
             (Follow::Here | Follow::NewWindow, _) => self.go(place, ctx),
-            (Follow::NewTab, _) => self.open_in_new_tab(place),
+            (Follow::NewTab, _) => self.open_in_new_tab(place, ctx),
         }
     }
 
