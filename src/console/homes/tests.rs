@@ -747,6 +747,88 @@ fn a_tab_shown_after_a_shrink_restores_to_the_groups_place_above_the_taskbar() {
 }
 
 #[test]
+fn a_window_and_a_restore_rect_pressed_through_ten_sizes_and_freed_go_back_to_their_exact_place() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let m = h.map_toplevel(&mut c, "b", 400, 300);
+    let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(&h)[0].clone();
+    let a = area(&h, &r);
+    let f = frame(&h, t.id);
+    h.state
+        .move_to(t.id, a.x + 1101, a.bottom() - f.height - 77);
+    h.state.move_to(m.id, a.x + 201, a.bottom() - f.height - 77);
+    h.roundtrip(&mut c);
+    let put = [t, m].map(|w| frame(&h, w.id));
+    h.state.set_maximized(m.id, true);
+    h.roundtrip(&mut c);
+    for size in [
+        (1280, 720),
+        (1366, 768),
+        (1024, 600),
+        (1152, 648),
+        (1280, 768),
+        (1024, 700),
+        (1200, 740),
+        (1360, 720),
+        (1100, 650),
+        (1280, 800),
+    ] {
+        resize_remote(&mut h, &mut s, &mut c, size);
+        assert_eq!(
+            frame(&h, t.id).bottom(),
+            area(&h, &r).bottom(),
+            "at {size:?} the window rests on the taskbar"
+        );
+    }
+    for size in [(1600, 900), (1440, 1000)] {
+        resize_remote(&mut h, &mut s, &mut c, size);
+        assert!(
+            frame(&h, t.id).bottom() < area(&h, &r).bottom(),
+            "at {size:?} the window fits above the taskbar"
+        );
+    }
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    h.state.set_maximized(m.id, false);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        [t, m].map(|w| frame(&h, w.id)),
+        put,
+        "both 77 px above the taskbar at their places"
+    );
+}
+
+#[test]
+fn a_window_a_shrink_pressed_that_fits_again_at_a_middle_size_goes_back_to_its_exact_place() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 323);
+    let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(&h)[0].clone();
+    let a = area(&h, &r);
+    h.state.move_to(t.id, a.x + 601, a.y + 601);
+    h.roundtrip(&mut c);
+    let put = frame(&h, t.id);
+    assert_eq!(put.height, 349, "a 349 px frame");
+    resize_remote(&mut h, &mut s, &mut c, (1280, 720));
+    assert_eq!(
+        frame(&h, t.id).bottom(),
+        area(&h, &r).bottom(),
+        "the shrink pressed the window onto the taskbar"
+    );
+    resize_remote(&mut h, &mut s, &mut c, (1600, 900));
+    assert!(
+        frame(&h, t.id).bottom() < area(&h, &r).bottom(),
+        "at 1600x900 the window fits above the taskbar"
+    );
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    assert_eq!(frame(&h, t.id), put, "back at y 601");
+}
+
+#[test]
 fn a_fullscreen_tab_shown_after_a_shrink_leaves_fullscreen_at_the_groups_place() {
     let mut h = Harness::new();
     let (mut c, mut s, _, [t, u], put) = group_above_the_taskbar(&mut h);
@@ -833,6 +915,154 @@ fn each_tab_of_three_shown_after_a_shrink_has_the_groups_place_on_a_grow() {
     h.state.select_tab(u.id);
     h.roundtrip(&mut c);
     assert_eq!(frame(&h, u.id), put, "and so is b once picked");
+}
+
+#[test]
+fn a_maximized_group_whose_remote_screens_swapped_keeps_its_hidden_tab_on_its_frame() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let u = h.map_toplevel(&mut c, "b", 400, 300);
+    let mut s = begin(
+        &mut h,
+        &[(0, 0, 1920, 1080, 100), (1920, 0, 1920, 1080, 100)],
+    );
+    let r = remotes(&h);
+    place(&mut h, &mut c, t, &r[1], (0.3, 0.3));
+    h.state.join_tabs(u.id, t.id, 1, false);
+    h.roundtrip(&mut c);
+    h.state.select_tab(t.id);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        frame(&h, u.id),
+        frame(&h, t.id),
+        "the hidden tab shares the maximized frame on REMOTE-2"
+    );
+    // The same sizes, so no client commits a new size.
+    s.lock
+        .set_layout(&[(1920, 0, 1920, 1080, 100), (0, 0, 1920, 1080, 100)]);
+    h.roundtrip(&mut s.portal);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        frame(&h, t.id),
+        area(&h, &r[1]),
+        "maximized on REMOTE-2 at its new place"
+    );
+    assert_eq!(
+        frame(&h, u.id),
+        frame(&h, t.id),
+        "the hidden tab went with it"
+    );
+}
+
+#[test]
+fn a_fullscreen_window_leaves_fullscreen_at_its_place_above_the_taskbar_after_a_shrink_and_a_grow()
+{
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(&h)[0].clone();
+    let a = area(&h, &r);
+    let f = frame(&h, t.id);
+    h.state
+        .move_to(t.id, a.x + 600, a.bottom() - f.height - 100);
+    h.roundtrip(&mut c);
+    let put = frame(&h, t.id);
+    h.state.set_fullscreen(t.id, true);
+    h.roundtrip(&mut c);
+    resize_remote(&mut h, &mut s, &mut c, (1280, 720));
+    let saved = (h.state.win(t.id))
+        .and_then(|w| w.saved_fullscreen)
+        .expect("a restore rect");
+    assert_eq!(
+        saved.bottom(),
+        area(&h, &r).bottom(),
+        "the shrink pressed the restore rect onto the taskbar"
+    );
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    h.state.set_fullscreen(t.id, false);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        frame(&h, t.id),
+        put,
+        "back 100 px above the taskbar at its place"
+    );
+}
+
+#[test]
+fn a_maximized_window_too_large_for_a_shrunk_remote_screen_restores_to_its_place_and_size() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 1000, 800);
+    let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(&h)[0].clone();
+    let a = area(&h, &r);
+    h.state.move_to(t.id, a.x + 100, a.y + 100);
+    h.roundtrip(&mut c);
+    let put = frame(&h, t.id);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    resize_remote(&mut h, &mut s, &mut c, (1280, 720));
+    let a = area(&h, &r);
+    let saved = (h.state.win(t.id))
+        .and_then(|w| w.saved)
+        .expect("a restore rect");
+    assert!(
+        a.contains(saved.x, saved.y) && saved.bottom() <= a.bottom() && saved.right() <= a.right(),
+        "{saved:?} cut to fit {a:?}"
+    );
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    h.state.set_maximized(t.id, false);
+    h.roundtrip(&mut c);
+    h.roundtrip(&mut c);
+    assert_eq!(frame(&h, t.id), put, "its place and size back");
+}
+
+#[test]
+fn a_restore_rect_on_another_remote_screen_moves_with_that_screen() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let mut s = begin(
+        &mut h,
+        &[(0, 0, 1920, 1080, 100), (1920, 0, 1920, 1080, 100)],
+    );
+    let r = remotes(&h);
+    place(&mut h, &mut c, t, &r[0], (0.4, 0.4));
+    let put = frame(&h, t.id);
+    let was = rel(put, area(&h, &r[0]));
+    h.state.set_fullscreen_on(t.id, true, Some(r[1].clone()));
+    h.roundtrip(&mut c);
+    assert_eq!(
+        frame(&h, t.id),
+        h.state.layout_box(Some(&r[1])),
+        "full screen on REMOTE-2"
+    );
+    s.lock
+        .set_layout(&[(0, 0, 1920, 1080, 100), (1920, 0, 1280, 720, 100)]);
+    h.roundtrip(&mut s.portal);
+    h.roundtrip(&mut c);
+    let saved = |h: &Harness| h.state.win(t.id).and_then(|w| w.saved_fullscreen);
+    assert_eq!(
+        saved(&h),
+        Some(put),
+        "REMOTE-1 kept its size, so the restore rect stays"
+    );
+    s.lock
+        .set_layout(&[(0, 0, 1280, 720, 100), (1280, 0, 1280, 720, 100)]);
+    h.roundtrip(&mut s.portal);
+    h.roundtrip(&mut c);
+    let a = area(&h, &r[0]);
+    near(rel(saved(&h).expect("a restore rect"), a), was, a);
+    h.state.set_fullscreen(t.id, false);
+    h.roundtrip(&mut c);
+    near(rel(frame(&h, t.id), a), was, a);
 }
 
 #[test]

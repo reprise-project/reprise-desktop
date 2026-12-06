@@ -21,9 +21,12 @@
 //!
 //! Restore rects (`saved`, `saved_fullscreen`, `snapped`) follow the same rule without spacing.
 //! The way goes once the window is back at the user's place and size, or the user moves or
-//! sizes it.
+//! sizes it; one a lock-mode carry took ([`Way::taken`]) stays until the user does.
 
 use crate::raster::Rect;
+
+/// The restore rects a window keeps a way for: `saved`, `saved_fullscreen`, `snapped`.
+pub const RESTORES: usize = 3;
 
 /// An output as a way names it: its monitor id, and the connector it was on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,6 +77,17 @@ pub struct Way {
     /// Reprise asked it for another size while a pass met it under the user's hand
     /// (`State::request_size`): the user sized it.
     pub sized: bool,
+    /// Where lock mode first carried the way from: each carry scales from there, so rounding
+    /// never adds up, and a pass keeps the way at the user's place until the user moves it.
+    pub taken: Option<Taken>,
+}
+
+/// The user's frame, its home's box and its work area when lock mode first carried a way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Taken {
+    pub user: Rect,
+    pub home_box: Rect,
+    pub area: Rect,
 }
 
 /// A frame origin a pass chose off the user's place, and what it chose it from.
@@ -112,6 +126,7 @@ impl Way {
             cut: false,
             spanned: false,
             sized: false,
+            taken: None,
         }
     }
 

@@ -7,7 +7,7 @@ use smithay::output::Output;
 use crate::compositor::State;
 use crate::raster::Rect;
 use crate::virtualout::{is_remote, remote_outputs};
-use crate::window::way::Way;
+use crate::window::way::{RESTORES, Taken, Way};
 use crate::window::{Window, WindowId, keep_inside};
 
 /// A rect as fractions of an area.
@@ -193,18 +193,37 @@ type Placed = (Output, Rect);
 
 /// The Remote outputs went from `before` to `after` and `console.gone` left: a window keeps its
 /// relative place in the work area ([`carried`]), or goes to the remote primary when its output
-/// left; a group refits its zones.
+/// left; a group refits its zones; each restore rect goes with the output under its centre.
 pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
     let gone = std::mem::take(&mut state.console.gone);
     let primary = (state.first_output()).map(|o| (o.clone(), state.layout_box(Some(&o))));
+    // The output under a point, and that output now (the remote primary once it left).
+    let moved = |(x, y): (i32, i32)| -> Option<(Placed, Placed)> {
+        let (o, old) = before.iter().chain(&gone).find(|(_, b)| b.contains(x, y))?;
+        let to = after.iter().find(|(n, _)| n == o).or(primary.as_ref())?;
+        Some(((o.clone(), *old), to.clone()))
+    };
+    let changed = |(from, to): &(Placed, Placed)| from != to;
     // A hidden tab follows its shown tab, which carries it.
-    let moves: Vec<(WindowId, Placed, Placed)> = (movable(state).into_iter())
+    let shown: Vec<WindowId> = (movable(state).into_iter())
         .filter(|&w| !state.tabs.groups.is_hidden(w))
+        .collect();
+    for &w in &shown {
+        for i in 0..RESTORES {
+            // A restore rect goes with the output under its centre, else with the window's.
+            let on = |win: &Window| {
+                let r = win.restore(i)?;
+                moved((r.x + r.width / 2, r.y + r.height / 2)).or_else(|| moved(anchor(win)))
+            };
+            if let Some((from, to)) = state.win(w).and_then(on).filter(changed) {
+                carry_restore(state, w, i, from, to);
+            }
+        }
+    }
+    let moves: Vec<(WindowId, Placed, Placed)> = (shown.into_iter())
         .filter_map(|w| {
-            let (x, y) = anchor(state.win(w)?);
-            let (o, old) = before.iter().chain(&gone).find(|(_, b)| b.contains(x, y))?;
-            let to = after.iter().find(|(n, _)| n == o).or(primary.as_ref())?;
-            (*old != to.1 || *o != to.0).then(|| (w, (o.clone(), *old), to.clone()))
+            let (from, to) = moved(anchor(state.win(w)?)).filter(changed)?;
+            Some((w, from, to))
         })
         .collect();
     for (w, (from, old), (to, new)) in moves {
@@ -215,9 +234,6 @@ pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
             state.usable_area_at(Some(&from), old),
             state.usable_area_at(Some(&to), new),
         );
-        for i in 0..3 {
-            carry_restore(state, w, i, (&from, &to), (old, new), zone_area);
-        }
         let Some(frame) = state.win(w).map(Window::unshaded_frame) else {
             continue;
         };
@@ -273,19 +289,14 @@ fn carry_way(
     k.put = k.put.map(|_| (to, area));
 }
 
-/// Carries `w`'s restore rect `i` ([`Window::restore_ways`]) from work area `from` to `area`,
-/// and on the same Remote output its way, as [`carry_way`] does for the frame.
-fn carry_restore(
-    state: &mut State,
-    w: WindowId,
-    i: usize,
-    (on, to): (&Output, &Output),
-    boxes: (Rect, Rect),
-    (from, area): (Rect, Rect),
-) {
-    let Some(was) = state.win_mut(w).and_then(|win| *win.restore_rect(i)) else {
+/// Carries `w`'s restore rect `i` ([`Window::restore_ways`]) from Remote output `on` at box `old`
+/// to `to` at `new`, and on the same output its way, as [`carry_way`] does for the frame.
+fn carry_restore(state: &mut State, w: WindowId, i: usize, (on, old): Placed, (to, new): Placed) {
+    let Some(was) = state.win(w).and_then(|win| win.restore(i)) else {
         return;
     };
+    let from = state.usable_area_at(Some(&on), old);
+    let area = state.usable_area_at(Some(&to), new);
     let (r, pressed) = pressed_carry(was, (from, area));
     if on == to && pressed {
         state.note_restore_way(w, i);
@@ -302,22 +313,28 @@ fn carry_restore(
     else {
         return;
     };
-    carry_user_place(k, boxes, (from, area));
+    carry_user_place(k, (old, new), (from, area));
     k.put = Some((r, area));
 }
 
-/// Moves the user's place in `k` from box `old` and work area `from` to `new` and `area`.
+/// Moves the user's place in `k` from box `old` and work area `from` to `new` and `area`, or
+/// from [`Way::taken`] once a carry took them. It scales by the box: a place a panel keeps the
+/// window from lies outside the work area.
 fn carry_user_place(k: &mut Way, (old, new): (Rect, Rect), (from, area): (Rect, Rect)) {
-    let user = k.user_frame();
-    let scaled = RelRect::of(user, old).at(new);
-    let (x, y) = edges_kept(user, (scaled.x, scaled.y), from, area);
+    let first = Taken {
+        user: k.user_frame(),
+        home_box: old,
+        area: from,
+    };
+    let taken = *k.taken.get_or_insert(first);
+    let scaled = RelRect::of(taken.user, taken.home_box).at(new);
+    let (x, y) = edges_kept(taken.user, (scaled.x, scaled.y), taken.area, area);
     k.home_box = new;
     k.at = (x - new.x, y - new.y);
 }
 
-/// `r` [`carried`] from work area `from` to `to`, and whether the carry pressed it against an
-/// edge or it no longer fits: then it keeps its place as a way, which the placing pass holds and
-/// cuts and a grow gives back.
+/// [`carried`], and whether the carry pressed `r` against an edge or it no longer fits: then it
+/// keeps its place as a way.
 fn pressed_carry(r: Rect, (from, to): (Rect, Rect)) -> (Rect, bool) {
     let at = relative_origin(r, from, to);
     let (x, y) = keep_inside(at, (r.width, r.height), to);
@@ -400,8 +417,7 @@ fn home_of(
 
 /// `r` at its [`relative_origin`] in `to`, its size kept, inside `to`.
 fn carried(r: Rect, from: Rect, to: Rect) -> Rect {
-    let (x, y) = keep_inside(relative_origin(r, from, to), (r.width, r.height), to);
-    Rect::new(x, y, r.width, r.height)
+    pressed_carry(r, (from, to)).0
 }
 
 /// `r`'s origin at the same relative place in `to` as in `from`, but for [`edges_kept`].
