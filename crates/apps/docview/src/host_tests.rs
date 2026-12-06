@@ -751,6 +751,59 @@ fn shift_and_the_arrows_move_the_selections_end_from_page_to_page() {
     }
 }
 
+/// The viewer on `file` with the first page's first word picked and the selection's end moved
+/// with Shift+Right, Right and Ctrl+Right onto the second page's first word.
+fn picked_onto_page_2(file: Vec<u8>, ctx: &mut Ctx) -> Viewer {
+    let mut v = opened(file);
+    settle(&mut v, ctx, 1);
+    let page = on_page(&mut v, ctx, 0, (40.0, 50.0));
+    click(&mut v, page, 1000, ctx);
+    click(&mut v, page, 1200, ctx);
+    settle(&mut v, ctx, 1);
+    for ctrl in [false, false, true] {
+        shift_key(&mut v, keysym::RIGHT, ctrl, ctx);
+        settle(&mut v, ctx, 1);
+    }
+    v
+}
+
+#[test]
+fn shift_down_onto_a_page_with_no_text_scrolls_to_that_page() {
+    let mut ctx = test_ctx();
+    let mut v = picked_onto_page_2(fixture::with_blank(&[(200, 100); 4], 2), &mut ctx);
+    let top = v.pages.top;
+    shift_key(&mut v, keysym::DOWN, false, &mut ctx);
+    wake(&mut v, &mut ctx);
+    let f = v.frame(&ctx).unwrap();
+    let (r, view) = (f.col.rects[2], f.lay.device_view());
+    assert!(v.pages.top > top, "scrolled down from {top}");
+    assert!(
+        (v.pages.top..v.pages.top + view.height).contains(&r.y),
+        "the blank page's top at {} in view from {}",
+        r.y,
+        v.pages.top
+    );
+}
+
+#[test]
+fn a_scroll_before_the_ends_page_is_read_keeps_the_view_where_it_went() {
+    let mut ctx = test_ctx();
+    let mut v = picked_onto_page_2(fixture::pages(&[(200, 100); 6]), &mut ctx);
+    shift_key(&mut v, keysym::DOWN, false, &mut ctx);
+    for _ in 0..4 {
+        key(&mut v, keysym::PAGE_DOWN, false, &mut ctx);
+    }
+    let top = v.pages.top;
+    wake(&mut v, &mut ctx);
+    assert_eq!(
+        v.pages.top, top,
+        "the late text does not pull the view back"
+    );
+    settle(&mut v, &mut ctx, 1);
+    let copied = key(&mut v, 0x63, true, &mut ctx).copy;
+    assert_eq!(copied.as_deref(), Some("Page 1\nPage 2\nPage"));
+}
+
 #[test]
 fn a_pick_by_the_pointer_or_the_keys_is_offered_as_the_primary_selection() {
     let mut v = opened(fixture::pages(&[(200, 100); 3]));

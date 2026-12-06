@@ -495,8 +495,9 @@ impl Viewer {
         }
     }
 
-    /// Scrolls the pages just far enough to show the selection's head on its line, once its
-    /// page's text is read; until then each wake tries again.
+    /// Scrolls the pages just far enough to show the selection's head on its line, or the top
+    /// of its page when that has no text, once its page's text is read; until then each wake
+    /// tries again, unless the view scrolls first.
     pub(crate) fn show_head(&mut self, ctx: &Ctx) {
         let (Some((_, (page, at))), Some(f)) = (self.ends(), self.frame(ctx)) else {
             return;
@@ -505,14 +506,20 @@ impl Viewer {
             return;
         };
         self.follow_head = false;
-        let (Some(line), x) = (t.line_box(at), t.x_of(at)) else {
-            return;
+        let (x0, y0, x1, y1) = match t.line_box(at) {
+            Some(line) => {
+                let x = t.x_of(at);
+                device_box(&f, page, [x, line[1], x, line[3]])
+            }
+            None => {
+                let r = f.col.rects[page as usize];
+                (self.pages.left, r.y, self.pages.left, r.bottom())
+            }
         };
-        let (x0, y0, x1, y1) = device_box(&f, page, [x, line[1], x, line[3]]);
         let view = f.lay.device_view();
         let was = (self.pages.left, self.pages.top);
-        self.pages.left = was.0.min(x0).max(x1 - view.width);
-        self.pages.top = was.1.min(y0).max(y1 - view.height);
+        self.pages.left = was.0.max(x1 - view.width).min(x0);
+        self.pages.top = was.1.max(y1 - view.height).min(y0);
         if (self.pages.left, self.pages.top) != was {
             self.pages.pan(0, 0, &f.lay);
             self.scrolled(ctx);
