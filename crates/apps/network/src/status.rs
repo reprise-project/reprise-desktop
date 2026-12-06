@@ -87,7 +87,7 @@ impl Status {
         let g = &mut self.sheet.pages[TAB_GENERAL];
         g.set_text("status", &status_word(d));
         g.set_text("duration", &duration_text(d.connected_since));
-        g.set_text("speed", &speed_text(d.speed_mbit));
+        g.set_text("speed", &speed_row(d));
         if self.wifi {
             // A radio hosting a hotspot has no signal of its own: its row names the hotspot.
             match d.hotspot_summary() {
@@ -207,6 +207,14 @@ pub fn status_word(d: &nm::Device) -> String {
         nm::State::Failed => tr!("status-limited"),
         _ => tr!("status-not-connected"),
     }
+}
+
+/// The Speed row: "Unknown" for a connected link whose driver reports no speed.
+fn speed_row(d: &nm::Device) -> String {
+    if d.speed_mbit == 0 && d.state == nm::State::Connected {
+        return tr!("status-speed-unknown");
+    }
+    speed_text(d.speed_mbit)
 }
 
 pub fn address_type(ip4: &Option<nm::Ip4>) -> String {
@@ -670,6 +678,17 @@ mod tests {
         assert_eq!(text(p, "mask"), "");
         assert_eq!(text(p, "gateway"), "");
         assert_eq!(note_lines(p)[0], "Not connected");
+    }
+
+    #[test]
+    fn a_connected_link_without_a_speed_reads_unknown() {
+        let mut d = wired();
+        d.speed_mbit = 0;
+        let mut s = Status::new(&d);
+        assert_eq!(text(&s.sheet.pages[TAB_GENERAL], "speed"), "Unknown");
+        d.state = nm::State::Connecting;
+        s.refresh(&d);
+        assert_eq!(text(&s.sheet.pages[TAB_GENERAL], "speed"), "");
     }
 
     #[test]

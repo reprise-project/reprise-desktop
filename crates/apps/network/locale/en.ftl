@@ -205,6 +205,7 @@ status-connection = Connection
 status-status = Status:
 status-duration = Duration:
 status-speed = Speed:
+status-speed-unknown = Unknown
 status-signal = Signal Strength:
 status-hotspot = Hotspot:
 status-activity = Activity
