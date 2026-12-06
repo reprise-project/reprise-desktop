@@ -6,6 +6,7 @@
 //! the window's layer ([`Viewer::draw_layer_pages`]); the canvas draws only the scrollbars.
 
 use std::cmp::Reverse;
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
 use super::*;
@@ -66,6 +67,12 @@ impl Frame {
             (r.bottom().min(bottom) - r.y.max(top), Reverse(i))
         })
     }
+}
+
+/// Hashes `boxes` with their length, so two lists run together hash apart.
+fn hash_boxes(boxes: &[[f32; 4]], h: &mut impl Hasher) {
+    boxes.len().hash(h);
+    boxes.iter().for_each(|b| b.map(f32::to_bits).hash(h));
 }
 
 fn need(f: &Frame, i: usize, size: (f32, f32)) -> Option<[u32; 4]> {
@@ -301,6 +308,7 @@ impl Viewer {
     /// [`Viewer::draw_layer_pages`] and draws only the scrollbars.
     pub(crate) fn draw_pages(&mut self, c: &mut Canvas, ctx: &Ctx, wants: &mut Vec<Ask>) {
         self.layer_at = None;
+        self.layer_key = None;
         let Some(f) = self.frame(ctx) else {
             let area = self.page_area(ctx);
             let cs = &ctx.theme.colors;
@@ -313,6 +321,7 @@ impl Viewer {
         match self.fraction {
             Some(_) => {
                 self.layer_at = Some(f.lay.view);
+                self.layer_key = Some(self.column_key(&f));
                 c.clear_rect(f.lay.view);
             }
             None => c.with_clip(f.lay.view, |c| self.draw_column(c, ctx, &f, (0, 0))),
@@ -333,6 +342,43 @@ impl Viewer {
             let b = f.lay.device_view();
             self.draw_column(c, ctx, &f, (b.x, b.y));
         }
+    }
+
+    /// What [`Viewer::draw_column`] draws for `f`, hashed: the document, where the column sits,
+    /// and per page in view whether it failed, which picture of it shows where, its hits and its
+    /// pick.
+    fn column_key(&mut self, f: &Frame) -> u64 {
+        let mut h = std::hash::DefaultHasher::new();
+        let b = f.lay.device_view();
+        (self.generation, f.origin, f.gap, f.scale.to_bits()).hash(&mut h);
+        (b.x, b.y, b.width, b.height, self.chrome_s()).hash(&mut h);
+        self.find_hits(f.shown());
+        for i in f.shown() {
+            let page = i as u32;
+            (page, self.failed.contains(&page)).hash(&mut h);
+            (self.picture(f, i))
+                .map(|(p, at)| (p.scale.to_bits(), p.rect, (at.x, at.y, at.width, at.height)))
+                .hash(&mut h);
+            hash_boxes(self.hit_boxes(page), &mut h);
+            hash_boxes(&self.picked_boxes(page), &mut h);
+        }
+        h.finish()
+    }
+
+    /// The picture page `i` of `f` shows and its rect in the window, device px: the piece drawn
+    /// at the zoom, else one at another zoom stretched over its place ([`view::Cache::stand_in`]).
+    /// None when nothing of the page is in view or drawn yet.
+    fn picture(&mut self, f: &Frame, i: usize) -> Option<(&view::Piece, Rect)> {
+        let need = need(f, i, self.doc.as_ref()?.pages[i])?;
+        let (r, sc, page) = (f.page(i), f.scale as f32, i as u32);
+        if self.cache.find(page, sc, need).is_none() {
+            let p = self.cache.stand_in(page, sc, need)?;
+            let [x0, y0, x1, y1] = p.edges_at(sc).map(|v| v as i32);
+            return Some((p, Rect::new(r.x + x0, r.y + y0, x1 - x0, y1 - y0)));
+        }
+        let p = self.cache.find(page, sc, need)?;
+        let [x, y, w, h] = p.rect.map(|v| v as i32);
+        Some((p, Rect::new(r.x + x, r.y + y, w, h)))
     }
 
     /// The asks for what the pages in view lack at the zoom, then for the top of the next page.
@@ -383,9 +429,7 @@ impl Viewer {
         let back = |r: Rect| Rect::new(r.x - sx, r.y - sy, r.width, r.height);
         c.in_device_px(|c| draw_workspace(c, &paint, back(f.lay.device_view())));
         let device_px = imageview::device(ctx.theme.fonts.size_px as i32, self.d()) as u32;
-        let sizes = &self.doc.as_ref().expect("a document").pages;
         let message = tr!("page-failed");
-        let sc = f.scale as f32;
         for i in f.shown() {
             let r = f.page(i);
             if self.failed.contains(&(i as u32)) {
@@ -393,25 +437,8 @@ impl Viewer {
                 pagecolumn::draw_page(c, &paint, back(r), None, msg);
                 continue;
             }
-            let Some(need) = need(f, i, sizes[i]) else {
-                pagecolumn::draw_page(c, &paint, back(r), None, None);
-                continue;
-            };
-            match self.cache.find(i as u32, sc, need) {
-                Some(p) => {
-                    let [x, y, w, h] = p.rect.map(|v| v as i32);
-                    let at = Rect::new(r.x + x, r.y + y, w, h);
-                    pagecolumn::draw_page(c, &paint, back(r), Some((&p.canvas, back(at))), None);
-                }
-                None => {
-                    let stand_in = self.cache.stand_in(i as u32, sc, need).map(|p| {
-                        let [x0, y0, x1, y1] = p.edges_at(sc).map(|v| v as i32);
-                        let at = Rect::new(r.x + x0, r.y + y0, x1 - x0, y1 - y0);
-                        (&p.canvas, back(at))
-                    });
-                    pagecolumn::draw_page(c, &paint, back(r), stand_in, None);
-                }
-            }
+            let picture = self.picture(f, i).map(|(p, at)| (&p.canvas, back(at)));
+            pagecolumn::draw_page(c, &paint, back(r), picture, None);
             let hits = self.hit_boxes(i as u32);
             if !hits.is_empty() {
                 let boxes: Vec<Rect> = (hits.iter())

@@ -182,6 +182,8 @@ struct Viewer {
     fraction: Option<f64>,
     /// The page view shown in the layer, logical px, while the last draw left it clear.
     layer_at: Option<Rect>,
+    /// What the layer shows at the last draw, hashed ([`Extended::layer_key`]).
+    layer_key: Option<u64>,
     icons_at: (i32, i32),
     /// Ctrl is held: the wheel zooms.
     ctrl: bool,
@@ -245,6 +247,7 @@ impl Viewer {
             scale: 1,
             fraction: None,
             layer_at: None,
+            layer_key: None,
             icons_at: (0, 0),
             ctrl: false,
             wheel_rows: 0,
@@ -573,6 +576,10 @@ impl Extended for Viewer {
         if win == MAIN {
             self.draw_layer_pages(c, ctx);
         }
+    }
+
+    fn layer_key(&self, win: WinId, _: &Ctx) -> Option<u64> {
+        (win == MAIN).then_some(self.layer_key).flatten()
     }
 
     fn follow_scale(&mut self, win: WinId, scale: i32, ctx: &mut Ctx) {

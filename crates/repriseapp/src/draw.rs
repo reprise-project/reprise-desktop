@@ -170,24 +170,24 @@ impl Host {
         if s.layer_failed.is_some_and(|size| size != (w, h)) {
             s.layer_failed = None;
         }
-        let mut fraction = match s.layer_failed {
+        let fraction = match s.layer_failed {
             Some(_) => None,
             None => s.scaling.layer_scale(),
         };
-        // A layer that cannot show falls back at once: the window draws again without one.
-        let spot = loop {
-            canvas.set_preedit(preedit.clone());
-            canvas.set_blink_only(blink_only);
-            let spot = self.draw_app(i, &mut canvas, scale, fraction);
-            let Err(e) = self.draw_layer(i, fraction, qh) else {
-                break spot;
-            };
+        canvas.set_preedit(preedit.clone());
+        canvas.set_blink_only(blink_only);
+        let mut spot = self.draw_app(i, &mut canvas, scale, fraction);
+        // A layer that cannot show falls back at once: the window draws again without one, and
+        // `draw_layer` has hidden it.
+        if let Err(e) = self.draw_layer(i, fraction, qh) {
             log::warn!("layer: {e}");
             self.slots[i].layer_failed = Some((w, h));
-            fraction = None;
             canvas = Canvas::with_scale(w as u32, h as u32, scale);
+            canvas.set_preedit(preedit);
+            canvas.set_blink_only(blink_only);
             fresh = false;
-        };
+            spot = self.draw_app(i, &mut canvas, scale, None);
+        }
         self.slots[i].spot = spot.clone();
         if spot.is_some() {
             self.arm_blink();
