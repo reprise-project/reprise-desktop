@@ -191,10 +191,10 @@ impl LaunchPlan {
             })
             .collect::<Result<_, Refusal>>()?;
         let commands = std::iter::once(&plan.main).chain(plan.actions.iter().map(|a| &a.command));
-        if matches!(plan.form, Some(super::CommandForm::ArgvNotLone(_)))
+        if let Some(form) = plan.form
             && commands
                 .map(|c| plan.fill(c, |_| None))
-                .any(|argv| matches!(&argv[..], [lone] if lone.as_encoded_bytes().contains(&b'=')))
+                .any(|argv| super::terminal::reads_as_assignment(form, &argv))
         {
             return Err(Refusal::Equals);
         }

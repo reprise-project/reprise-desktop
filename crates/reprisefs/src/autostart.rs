@@ -130,16 +130,16 @@ impl Entry {
     }
 
     /// The argv that starts this entry, with no shell: `exec_line` split by
-    /// [`exec_argv`], under `terminal -e` when the entry asks for one.
-    pub fn argv(&self, terminal: &str) -> Vec<OsString> {
+    /// [`exec_argv`], under `terminal -e` when the entry asks for one, refused as
+    /// [`crate::apps::in_terminal`] refuses.
+    pub fn argv(&self, terminal: &str) -> Result<Vec<OsString>, crate::apps::Refusal> {
         let argv = exec_argv(&self.exec_line)
             .into_iter()
             .map(OsString::from)
             .collect();
-        if self.terminal {
-            crate::apps::in_terminal(terminal, argv)
-        } else {
-            argv
+        match self.terminal {
+            true => crate::apps::in_terminal(terminal, argv),
+            false => Ok(argv),
         }
     }
 }
@@ -787,7 +787,7 @@ mod tests {
     fn argv_wraps_a_terminal_entry_in_the_terminal() {
         let text = "[Desktop Entry]\nExec=top -d \"1 2\" %U 100%%\n";
         let plain = parse("a", text, false).unwrap();
-        assert_eq!(plain.argv("foot"), ["top", "-d", "1 2", "100%"]);
+        assert_eq!(plain.argv("foot").unwrap(), ["top", "-d", "1 2", "100%"]);
         assert_eq!(plain.path, None);
         let term = parse(
             "a",
@@ -796,9 +796,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            term.argv("foot --app-id x"),
+            term.argv("foot --app-id x").unwrap(),
             ["foot", "--app-id", "x", "-e", "top", "-d", "1"]
         );
+    }
+
+    #[test]
+    fn a_terminal_entry_whose_lone_program_holds_equals_is_refused_under_konsole() {
+        let text = "[Desktop Entry]\nExec=/opt/a=b/tool\nTerminal=true\n";
+        let e = parse("a", text, false).unwrap();
+        assert_eq!(e.argv("konsole"), Err(crate::apps::Refusal::Equals));
     }
 
     #[test]

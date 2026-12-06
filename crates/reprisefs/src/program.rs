@@ -465,7 +465,7 @@ pub fn run_argv(
         ScriptEnd::Stay => STAY,
     };
     let argv = vec!["sh".into(), "-c".into(), wrapper.into(), path.into()];
-    Ok(crate::apps::in_terminal(terminal, argv))
+    crate::apps::in_terminal(terminal, argv).map_err(|why| io::Error::other(format!("{why:?}")))
 }
 
 fn executable(path: &Path) -> io::Result<()> {

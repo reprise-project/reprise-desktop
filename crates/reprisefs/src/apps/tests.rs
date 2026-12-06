@@ -86,7 +86,7 @@ fn a_quoted_program_splits_off_its_arguments_and_round_trips_through_in_terminal
         let terminal = format!("{} --hold", exec_quote(program));
         assert_eq!(exec_program_and_rest(&terminal).0, program, "{terminal}");
         assert_eq!(
-            in_terminal(&terminal, vec!["top".into()]),
+            in_terminal(&terminal, vec!["top".into()]).unwrap(),
             [program, "--hold", "-e", "top"].map(OsString::from),
             "{terminal}"
         );
@@ -298,7 +298,7 @@ fn excludes_hidden_nodisplay_wrong_type_and_showin() {
 
 #[test]
 fn default_terminal_is_reprise() {
-    let argv = in_terminal(DEFAULT_TERMINAL, vec!["top".into()]);
+    let argv = in_terminal(DEFAULT_TERMINAL, vec!["top".into()]).unwrap();
     assert_eq!(argv, ["reprise-terminal", "-e", "top"]);
 }
 
@@ -345,6 +345,25 @@ fn terminal_entries_wrap_in_terminal() {
     assert_eq!(
         launch_argv(&e, "alacritty").unwrap(),
         ["alacritty", "-e", "htop"]
+    );
+}
+
+#[test]
+fn a_menu_entry_whose_lone_program_holds_equals_is_refused_under_xterm() {
+    let e = parse_desktop(
+        "[Desktop Entry]\nType=Application\nName=Tool\nExec=/opt/a=b/tool\nTerminal=true\n",
+        &"tool.desktop".parse().unwrap(),
+    )
+    .unwrap();
+    let refused = launch_argv(&e, "xterm").unwrap_err();
+    assert_eq!(
+        (refused.name.as_str(), *refused.why),
+        ("Tool", Refusal::Equals)
+    );
+    assert_eq!(
+        launch_argv(&e, "foot").unwrap(),
+        ["foot", "-e", "/opt/a=b/tool"],
+        "foot runs it with no hop"
     );
 }
 
