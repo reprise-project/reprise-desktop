@@ -24,6 +24,7 @@ fn ctx() -> Ctx {
         heads: Default::default(),
         want_tick: Default::default(),
         output_size: None,
+        tool_frames: Vec::new(),
         at_pick: false,
         text_size: 100,
     }

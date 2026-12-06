@@ -390,6 +390,7 @@ fn a_file_dialogs_views_menu_is_the_windows_popup_while_open() {
         heads: Default::default(),
         want_tick: Default::default(),
         output_size: None,
+        tool_frames: Vec::new(),
         at_pick: false,
         text_size: 100,
     };
@@ -567,6 +568,7 @@ fn forms_grow_the_text_once() {
         heads: Default::default(),
         want_tick: Default::default(),
         output_size: None,
+        tool_frames: Vec::new(),
         at_pick: false,
         text_size: 150,
     };
@@ -595,6 +597,7 @@ fn forms_within_take_the_largest_text_that_fits() {
         heads: Default::default(),
         want_tick: Default::default(),
         output_size: None,
+        tool_frames: Vec::new(),
         at_pick: false,
         text_size: 200,
     };
@@ -624,6 +627,7 @@ fn a_text_sized_theme_grows_form_units_once() {
         heads: Default::default(),
         want_tick: Default::default(),
         output_size: None,
+        tool_frames: Vec::new(),
         at_pick: false,
         text_size: 150,
     };
@@ -650,6 +654,7 @@ fn a_window_at_scale_2_paints_glass_parts_at_2() {
         heads: Default::default(),
         want_tick: Default::default(),
         output_size: None,
+        tool_frames: Vec::new(),
         at_pick: false,
         text_size: 100,
     };
@@ -699,6 +704,7 @@ fn a_window_at_scale_2_paints_the_blue_status_bar_at_2() {
         heads: Default::default(),
         want_tick: Default::default(),
         output_size: None,
+        tool_frames: Vec::new(),
         at_pick: false,
         text_size: 100,
     };

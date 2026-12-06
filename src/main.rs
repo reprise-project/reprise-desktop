@@ -155,6 +155,7 @@ mod takeback;
 mod taskpreview;
 mod textinput;
 mod tooltip;
+mod toolwinproto;
 mod toplevels;
 mod toplevelsdrag;
 mod touch;

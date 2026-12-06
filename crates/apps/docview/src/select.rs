@@ -662,12 +662,14 @@ impl Viewer {
         );
     }
 
-    /// Where the open Find dialog may cover the pages, logical px: the corner a tool window takes
-    /// with no room beside its owner ([`toolplace`]). The viewer cannot know where its window is
-    /// or which output's work area holds it, so it takes the dialog to be there unless every
-    /// place of the viewer on the largest output leaves room beside it.
+    /// Where the open Find dialog covers the viewer, logical px: the compositor's report
+    /// ([`Ctx::child_over`]), else the [`toolplace`] corner unless every place leaves room beside.
     pub(crate) fn find_cover(&self, ctx: &Ctx) -> Option<Rect> {
         self.find.as_ref()?;
+        if let Some(r) = ctx.child_over(FIND) {
+            let own = Rect::new(0, 0, ctx.size.0, ctx.size.1);
+            return r.intersects(own).then(|| r.intersect(&own));
+        }
         let m = &ctx.theme.metrics;
         let dialog = toolplace::frame_size(m, self.forms.text.size(finddlg::FIND_CLIENT));
         let own = FrameGeometry::layout(m, ctx.size.0, ctx.size.1, false, Chrome::WINDOW).total;

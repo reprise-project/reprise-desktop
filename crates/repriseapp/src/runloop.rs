@@ -215,6 +215,12 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     let caption_manager = globals
         .bind::<reprise_caption_v1::RepriseCaptionV1, _, _>(&qh, 1..=1, NoEvents)
         .ok();
+    // Bound for its events alone: the object lives on without its handle.
+    let _ = globals.bind::<crate::toolwin::reprise_tool_window_v1::RepriseToolWindowV1, _, _>(
+        &qh,
+        1..=1,
+        ToolFrames,
+    );
     // The main window itself is `sync_main`'s, so a program that starts
     // hidden never gets a surface for it.
     let ((w, h), _) = opening_size(&*app);
@@ -319,6 +325,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
             heads: heads::HeadRequests::default(),
             want_tick: Default::default(),
             output_size: None,
+            tool_frames: Vec::new(),
             at_pick: false,
         },
         exit: false,
@@ -579,6 +586,41 @@ impl ProvidesRegistryState for Host {
         &mut self.registry_state
     }
     registry_handlers![OutputState, SeatState,];
+}
+
+/// The tool window manager's `frame`: where a child the program marked a tool window sits.
+pub(crate) struct ToolFrames;
+
+impl Dispatch2<crate::toolwin::reprise_tool_window_v1::RepriseToolWindowV1, Host> for ToolFrames {
+    fn event(
+        &self,
+        host: &mut Host,
+        _: &crate::toolwin::reprise_tool_window_v1::RepriseToolWindowV1,
+        event: crate::toolwin::reprise_tool_window_v1::Event,
+        _: &Connection,
+        _: &QueueHandle<Host>,
+    ) {
+        let crate::toolwin::reprise_tool_window_v1::Event::Frame {
+            toplevel,
+            x,
+            y,
+            width,
+            height,
+        } = event;
+        let Some(id) = (host.slots.iter())
+            .find(|s| {
+                s.window
+                    .toplevel()
+                    .is_some_and(|w| *w.xdg_toplevel() == toplevel)
+            })
+            .map(|s| s.id)
+        else {
+            return;
+        };
+        let frames = &mut host.ctx.tool_frames;
+        frames.retain(|&(w, _)| w != id);
+        frames.push((id, reprisekit::raster::Rect::new(x, y, width, height)));
+    }
 }
 
 /// The on-top manager's `changed`: the main window's state, told to a program that keeps it.

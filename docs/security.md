@@ -17,6 +17,7 @@ The trust boundary is the Wayland socket in `$XDG_RUNTIME_DIR`. Unsandboxed clie
 - **On top** (`reprise_on_top_v1`): keeps a window above others, below [consent prompts](#consent-prompts).
 - **Reopen** (`reprise_reopen_v1`): registers up to 32 session-restore launch arguments per program in `$XDG_STATE_HOME/reprise/state.toml`.
 - **Caption** (`reprise_caption_v1`): leaves the window icon and title off a window's caption; the taskbar and Alt+Tab still name it.
+- **Tool windows** (`reprise_tool_window_v1`): tells a program where its own tool windows sit relative to their owner when it owns that window too, never the global position or another client's window place.
 
 ### Sandboxed programs
 

@@ -29,6 +29,7 @@ fn test_ctx() -> Ctx {
         heads: Default::default(),
         want_tick: Default::default(),
         output_size: None,
+        tool_frames: Vec::new(),
         at_pick: false,
         text_size: 100,
     }
@@ -316,6 +317,31 @@ fn a_match_under_the_find_dialogs_corner_scrolls_clear_of_it() {
     assert!(!under(&mut v, &ctx), "and is scrolled clear of it");
     let (_, y) = on_page(&mut v, &ctx, 2, (40.0, 42.0));
     assert!(y >= cover.bottom(), "{y} under {cover:?}");
+}
+
+#[test]
+fn a_match_scrolls_clear_of_the_find_dialog_where_the_compositor_reports_it() {
+    let mut v = opened(fixture::pages(&[(200, 100); 6]));
+    let mut ctx = test_ctx();
+    ctx.size = (420, 400);
+    ctx.output_size = Some((1920, 1080));
+    settle(&mut v, &mut ctx, 1);
+    v.go_to(2, &ctx);
+    v.open_find();
+    v.last_find.text = "Page 3".into();
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(v.find_cover(&ctx), None, "the guess: beside the viewer");
+    let (_, y) = on_page(&mut v, &ctx, 2, (40.0, 42.0));
+    let dialog = Rect::new(0, y - 10, 380, 100);
+    ctx.tool_frames = vec![(FIND, dialog)];
+    assert_eq!(v.find_cover(&ctx), Some(dialog), "dragged over the pages");
+    v.find_next();
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(v.picked().map(|(a, _)| a.0), Some(2));
+    let (_, y) = on_page(&mut v, &ctx, 2, (40.0, 42.0));
+    assert!(y >= dialog.bottom(), "{y} under {dialog:?}");
+    ctx.tool_frames = vec![(FIND, Rect::new(420, 0, 300, 100))];
+    assert_eq!(v.find_cover(&ctx), None, "dragged beside the viewer");
 }
 
 #[test]

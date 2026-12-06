@@ -309,6 +309,8 @@ pub struct State {
     pub tabs_global: Option<smithay::reexports::wayland_server::backend::GlobalId>,
     /// Each bound `reprise_on_top_v1`, told when a window of its client changes on top.
     pub on_top_managers: Vec<crate::ontopproto::proto::reprise_on_top_v1::RepriseOnTopV1>,
+    /// Each bound `reprise_tool_window_v1` and the tool frames it heard.
+    pub tool_windows: crate::toolwinproto::ToolWindows,
     /// What the record dot and the microphone and camera indicators show
     /// (`privacy`).
     pub privacy: crate::privacy::Privacy,
@@ -732,6 +734,7 @@ impl State {
         let ime = crate::textinput::Ime::new(&dh, &seat);
         let tabs_global = crate::tabsproto::advertise(&dh, config.window_tabs, None);
         crate::ontopproto::advertise(&dh);
+        crate::toolwinproto::advertise(&dh);
         crate::reopenproto::advertise(&dh);
         crate::captionproto::advertise(&dh);
         crate::outputtrial::advertise(&dh);
@@ -828,6 +831,7 @@ impl State {
             mouse_binds: Default::default(),
             tabs_global,
             on_top_managers: Vec::new(),
+            tool_windows: Default::default(),
             workspaces: crate::workspaces::Workspaces::new(
                 &dh,
                 crate::desktops::Desktops::new(config.workspaces),
@@ -1037,6 +1041,7 @@ impl State {
         crate::configwatch::fonts_landed(self);
         self.popups.cleanup();
         self.refresh_toplevels();
+        self.refresh_tool_frames();
         self.refresh_workspaces();
         self.refresh_opaque_bars();
         crate::sessionend::tick(self);

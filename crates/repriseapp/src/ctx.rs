@@ -1,6 +1,6 @@
 //! The handle a program gets with each event and draw, and the waker for its threads.
 
-use crate::{Slot, heads};
+use crate::{Slot, WinId, heads};
 use reprisekit::icontheme::IconCache;
 use reprisekit::raster::Rect;
 use reprisekit::text::TextRenderer;
@@ -42,6 +42,8 @@ pub struct Ctx {
     pub want_tick: std::cell::Cell<bool>,
     /// The largest output's logical size; `None` until the compositor names one.
     pub output_size: Option<(i32, i32)>,
+    /// Each tool window's frame the compositor reported ([`Ctx::child_over`]).
+    pub tool_frames: Vec<(WinId, Rect)>,
 }
 
 impl Ctx {
@@ -77,6 +79,13 @@ impl Ctx {
     pub fn menu_within(&self) -> Rect {
         let (w, h) = self.output_size.unwrap_or(self.size);
         Rect::new(0, 0, w, h)
+    }
+
+    /// Where tool window `win` ([`Extended::tool_window`](crate::Extended::tool_window)) sits,
+    /// logical px relative to its owner's client area; `None` until the compositor tells, or
+    /// from a compositor that does not.
+    pub fn child_over(&self, win: WinId) -> Option<Rect> {
+        (self.tool_frames.iter()).find_map(|&(w, r)| (w == win).then_some(r))
     }
 
     /// Point the window fields at slot `s`'s window, for an event, draw or tree of it.

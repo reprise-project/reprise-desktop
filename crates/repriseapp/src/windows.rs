@@ -489,6 +489,7 @@ impl Host {
         }
         self.drop_menus(|w| w == MAIN || !drop.contains(&w));
         self.slots.retain(|s| s.id == MAIN || !drop.contains(&s.id));
+        (self.ctx.tool_frames).retain(|(w, _)| !drop.contains(w));
         let app_id = self.app.app_id();
         for i in make {
             let c = &want[i];
