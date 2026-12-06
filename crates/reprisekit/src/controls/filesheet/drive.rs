@@ -1,4 +1,4 @@
-use super::{ICON_PX, LABEL_X, NAME, SEP_IDS, SEP_RIGHT, button, sep};
+use super::{ICON_PX, LABEL_X, NAME, SEP_IDS, SEP_RIGHT, button, name_edit, sep};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{Form, Item};
 use crate::pieart::{KEY, PIE_H, PIE_W, Slice};
@@ -20,6 +20,9 @@ pub struct DriveFacts {
     pub device: String,
     /// A removable drive: the page offers Eject.
     pub eject: bool,
+    /// The volume's label, for a drive whose label can change: the name row is a field holding
+    /// it.
+    pub label: Option<String>,
 }
 
 pub const EJECT: &str = "eject";
@@ -27,6 +30,7 @@ pub const EJECT: &str = "eject";
 pub const DRIVE_SHEET_H: i32 = 418;
 const DRIVE_ICON_Y: i32 = 40;
 const DRIVE_NAME: (i32, i32) = (63, 47);
+const DRIVE_FIELD: Rect = Rect::new(63, 44, SEP_RIGHT - 63, 23);
 const DRIVE_VALUE_X: i32 = 115;
 const DRIVE_SEPS: [i32; 3] = [81, 161, 220];
 const DRIVE_BLOCKS: [i32; 3] = [94, 174, 233];
@@ -37,9 +41,9 @@ const KEY_DY: i32 = 1;
 const PIE_Y: i32 = 255;
 const EJECT_X: i32 = 265;
 
-/// Nothing on the page can be changed. A drive with a size gets the pie, centred under the
-/// Capacity row, and key squares before the Used and Free labels; a removable drive gets Eject
-/// beside the pie.
+/// Only the label of a drive that takes one can be changed. A drive with a size gets the pie,
+/// centred under the Capacity row, and key squares before the Used and Free labels; a removable
+/// drive gets Eject beside the pie.
 pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form {
     let mut items = vec![
         Item::picture(
@@ -47,13 +51,16 @@ pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form 
             Rect::new(LABEL_X, DRIVE_ICON_Y, ICON_PX, ICON_PX),
             icon,
         ),
-        Item::label_at(
-            NAME,
-            DRIVE_NAME.0,
-            DRIVE_NAME.1,
-            SEP_RIGHT - DRIVE_NAME.0,
-            &escape_mnemonic(name),
-        ),
+        match &facts.label {
+            Some(label) => name_edit(DRIVE_FIELD, label),
+            None => Item::label_at(
+                NAME,
+                DRIVE_NAME.0,
+                DRIVE_NAME.1,
+                SEP_RIGHT - DRIVE_NAME.0,
+                &escape_mnemonic(name),
+            ),
+        },
     ];
     for (id, y) in SEP_IDS.iter().zip(DRIVE_SEPS) {
         items.push(sep(id, y, SEP_RIGHT));

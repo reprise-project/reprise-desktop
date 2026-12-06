@@ -5,14 +5,13 @@ use super::{
     Executable, FIELD, FIELD_TO_SEP, FILE_ADVANCED_RIGHT, FILE_HIDDEN_X, Facts, HIDDEN,
     HIDDEN_NOTE, ICON_PX, ICON_Y, LABEL_X, NAME, PAGE_BOTTOM, READ_ONLY, ROW_BUTTON_DY,
     ROW_BUTTON_RIGHT, ROW_BUTTON_W, ROW_PITCH, Row, SEP_IDS, SEP_RIGHT, SEP_TO_ROW, SET_SHEET_H,
-    SetFacts, Subject, TAIL_INLINE, TAIL_STACKED, button, check, check_enabled, name_field, sep,
+    SetFacts, Subject, TAIL_INLINE, TAIL_STACKED, button, check, check_enabled, name_edit, sep,
     tick,
 };
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, CheckState};
-use crate::controls::form::{Control, Form, Item};
+use crate::controls::form::{Form, Item};
 use crate::raster::{Canvas, Rect};
 use crate::text::escape_mnemonic;
-use crate::textedit::TextEdit;
 
 pub fn rows(facts: &Facts) -> Vec<Row> {
     let pair = |ids, label: String, value: String| Row::Pair {
@@ -201,16 +200,7 @@ pub fn general_page(
                         SEP_RIGHT - FIELD.x,
                         &escape_mnemonic(text),
                     ),
-                    _ => Item::new(
-                        NAME,
-                        FIELD,
-                        Control::Edit {
-                            edit: TextEdit::new(name, true),
-                            first: std::cell::Cell::new(0),
-                            enabled: true,
-                        },
-                    )
-                    .named(name_field()),
+                    _ => name_edit(FIELD, name),
                 });
                 y = FIELD.bottom() + FIELD_TO_SEP;
             }

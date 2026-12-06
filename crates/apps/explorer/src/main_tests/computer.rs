@@ -1395,7 +1395,8 @@ fn a_dead_mount_stays_blank_while_the_other_drives_fill() {
     wake_until(&mut ex, &mut ctx, |ex| ex.sv.entries[dead].space.is_some());
 }
 
-/// A fake UDisks2 whose volumes take any label but "deny", which polkit refuses.
+/// A fake UDisks2 whose volumes take any label but "deny", which polkit refuses, and "cancel",
+/// whose prompt is dismissed.
 struct Labels(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
 
 #[derive(Debug, zbus::DBusError)]
@@ -1404,6 +1405,7 @@ enum LabelError {
     #[zbus(error)]
     ZBus(zbus::Error),
     NotAuthorizedCanObtain(String),
+    NotAuthorizedDismissed(String),
 }
 
 #[zbus::interface(name = "org.freedesktop.UDisks2.Filesystem")]
@@ -1415,6 +1417,9 @@ impl Labels {
     ) -> Result<(), LabelError> {
         if label == "deny" {
             return Err(LabelError::NotAuthorizedCanObtain("Not authorized".into()));
+        }
+        if label == "cancel" {
+            return Err(LabelError::NotAuthorizedDismissed("Dismissed".into()));
         }
         self.0.lock().unwrap().push(label);
         Ok(())
@@ -1635,7 +1640,7 @@ fn rename_sets_a_drives_label_through_udisks() {
     ex.begin_rename(&mut ctx);
     let swapped = Volume {
         uuid: "uuid-another-stick".into(),
-        ..stick
+        ..stick.clone()
     };
     ex.volumes.volumes = vec![swapped];
     let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
@@ -1651,6 +1656,103 @@ fn rename_sets_a_drives_label_through_udisks() {
         ["PHOTOS", "AB"],
         "only the named calls labelled"
     );
+
+    // A drive's sheet checks the label as Rename does and sets it the same way.
+    ex.volumes.volumes = vec![stick.clone()];
+    let sheet = crate::dialogs::SheetId {
+        win: crate::props_dialog::PROPS,
+        opened: 0,
+    };
+    ex.relabel_from_sheet(stick.clone(), "HOLIDAY 2026".into(), sheet, true, &mut ctx);
+    assert_eq!(
+        box_text(&mut ex, &mut ctx),
+        "The name is too long for this drive (at most 11 characters)."
+    );
+    ex.relabel_from_sheet(stick.clone(), "TRIP".into(), sheet, false, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |_| labels.lock().unwrap().len() == 3);
+    assert_eq!(labels.lock().unwrap()[2], "TRIP");
+    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+
+    // After Apply the drive wears the new label; the sheet still holds the volume it opened on.
+    let relabelled = Volume {
+        label: Some("TRIP".into()),
+        full_label: "TRIP".into(),
+        ..stick.clone()
+    };
+    ex.volumes.volumes = vec![relabelled];
+    ex.relabel_from_sheet(stick.clone(), "BEACH".into(), sheet, true, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |_| labels.lock().unwrap().len() == 4);
+    assert_eq!(
+        labels.lock().unwrap()[3],
+        "BEACH",
+        "a second label from one sheet"
+    );
+    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+
+    ex.volumes.volumes = vec![Volume {
+        uuid: "uuid-another-stick".into(),
+        ..stick.clone()
+    }];
+    ex.relabel_from_sheet(stick.clone(), "MUSIC".into(), sheet, true, &mut ctx);
+    assert_eq!(
+        box_text(&mut ex, &mut ctx),
+        "The drive changed; nothing was renamed."
+    );
+
+    // An open sheet holds a label as its own only once UDisks2 set it.
+    use crate::props_dialog::tests::{drive_sheet, type_name};
+    use reprisekit::controls::propsheet::Event as SheetEvent;
+    ex.volumes.volumes = vec![stick.clone()];
+    ex.props = Some(drive_sheet(stick, "STICK"));
+    let apply = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx, to: &str| {
+        if let Some(p) = ex.props.as_mut() {
+            type_name(p, to);
+            p.sheet.set_apply_enabled(true);
+        }
+        ex.props_outcome(SheetEvent::Apply, ctx);
+    };
+    let lit = |ex: &Explorer| ex.props.as_ref().expect("the sheet").sheet.apply_lit();
+
+    apply(&mut ex, &mut ctx, "cancel");
+    assert!(!lit(&ex), "Apply greys while the label is written");
+    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+    assert!(ex.dialog().is_none(), "a dismissed prompt says nothing");
+    let p = ex.props.as_ref().expect("the sheet stays up");
+    assert_eq!(p.name(), "cancel", "the typed label stays");
+    assert!(lit(&ex), "Apply lit to try again");
+
+    apply(&mut ex, &mut ctx, "deny");
+    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+    assert_eq!(
+        box_text(&mut ex, &mut ctx),
+        "You do not have permission to rename STICK."
+    );
+    let p = ex.props.as_ref().expect("the sheet stays up");
+    assert_eq!(p.label_move().as_deref(), Some("deny"));
+    assert!(lit(&ex));
+
+    let written = labels.lock().unwrap().len();
+    apply(&mut ex, &mut ctx, "SUN");
+    ex.props_outcome(SheetEvent::Apply, &mut ctx);
+    ex.props_outcome(SheetEvent::Ok, &mut ctx);
+    assert_eq!(ex.jobs_pending, 1, "one label write at a time");
+    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+    assert_eq!(labels.lock().unwrap()[written..], ["SUN"]);
+    let p = ex.props.as_ref().expect("Apply keeps the sheet");
+    assert_eq!((p.opened_name.as_str(), p.label_move()), ("SUN", None));
+    assert!(!lit(&ex));
+
+    if let Some(p) = ex.props.as_mut() {
+        type_name(p, "MOON");
+    }
+    ex.props_outcome(SheetEvent::Ok, &mut ctx);
+    assert!(ex.props.is_some(), "OK waits for the label");
+    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+    assert_eq!(
+        labels.lock().unwrap().last().map(String::as_str),
+        Some("MOON")
+    );
+    assert!(ex.props.is_none(), "OK closes once the label is set");
 }
 
 #[test]

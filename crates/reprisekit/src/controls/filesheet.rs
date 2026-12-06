@@ -91,6 +91,20 @@ pub const NAME: &str = "name";
 pub fn name_field() -> String {
     tr!("filesheet-name-field")
 }
+
+/// The name row's field in `rect`, opening on `name` selected so typing replaces it.
+fn name_edit(rect: Rect, name: &str) -> Item {
+    Item::new(
+        NAME,
+        rect,
+        Control::Edit {
+            edit: crate::textedit::TextEdit::new(name, true),
+            first: std::cell::Cell::new(0),
+            enabled: true,
+        },
+    )
+    .named(name_field())
+}
 pub const READ_ONLY: &str = "readonly";
 pub const HIDDEN: &str = "hidden";
 /// The line under the attribute boxes saying where hidden items show again.

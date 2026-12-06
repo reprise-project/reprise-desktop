@@ -1715,6 +1715,7 @@ fn drive_facts() -> DriveFacts {
         space: (13_207_024_435, 64_317_079_142),
         device: "/dev/nvme0n1p2".into(),
         eject: false,
+        label: None,
     }
 }
 
@@ -1775,12 +1776,41 @@ fn a_drives_page_holds_its_space_and_nothing_to_change() {
         ..drive_facts()
     };
     let page = drive_page(&stick, "USB Drive", None);
+    assert!(matches!(
+        page.item(NAME).map(|i| &i.control),
+        Some(Control::Label { .. })
+    ));
     let eject = page.item(EJECT).expect("a removable drive has Eject");
     assert_eq!(
         eject.rect,
         Rect::new(265, 275, 75, 23),
         "beside the pie, level with its middle"
     );
+}
+
+#[test]
+fn a_drive_that_takes_a_label_holds_it_in_a_field() {
+    let facts = DriveFacts {
+        label: Some("KINGSTON".into()),
+        ..drive_facts()
+    };
+    let page = drive_page(&facts, "USB Drive (KINGSTON)", None);
+    let name = page.item(NAME).expect("the name row");
+    let Control::Edit { edit, .. } = &name.control else {
+        panic!("the name row is a field");
+    };
+    assert_eq!(edit.selection(), 0..8, "the label opens selected");
+    assert_eq!(name.rect, Rect::new(63, 44, 276, 23));
+    assert_eq!(typed_name(&page), "KINGSTON");
+
+    let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
+    let mut t = crate::access::Tree::window("", (400, 400));
+    page.access(&mut t, crate::access::ROOT, &text, 11);
+    let (_, field) = t
+        .nodes()
+        .find(|(_, n)| n.role() == crate::access::accesskit::Role::TextInput)
+        .expect("the label field");
+    assert_eq!(field.label(), Some(name_field().as_str()));
 }
 
 #[test]
