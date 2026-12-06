@@ -2076,6 +2076,40 @@ fn a_lit_start_menu_row_keeps_its_arrow_black_under_blue() {
 }
 
 #[test]
+fn a_start_submenu_draws_the_glass_and_onyx_menu_with_its_gutter() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let items = [MenuItem::entry("Accessories"), MenuItem::entry("Games")];
+    for style in crate::glass::Style::ALL {
+        let g = crate::glass::Settings {
+            style,
+            ..Default::default()
+        };
+        let base = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let ml = base.look.style().and_then(|st| st.menu).unwrap();
+        let menu = MenuStyle::submenu(&base);
+        assert_eq!(
+            menu,
+            MenuStyle::context(&base, ContextBitmaps::Icons),
+            "{style:?}"
+        );
+        let room = (i32::MAX, i32::MAX);
+        let layout = menu.layout_within(&text, &items, base.fonts.size_px, room);
+        for s in [1, 2] {
+            let l = layout.scaled(s);
+            assert!(l.gutter > 0, "{style:?} s={s}: a gutter");
+            let mut c = Canvas::new(l.width as u32, l.height as u32);
+            draw_menu(&mut c, &base.scaled(s), &text, &l, &items, None, "", false);
+            let r = l.rows[1];
+            assert_eq!(
+                c.get(r.x + s, r.y + s),
+                ml.gutter_fill.argb(),
+                "{style:?} s={s}: the gutter's fill"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_flat_menu_doubles_at_scale_2() {
     let text = TextRenderer::load(&FontConfig::default());
     let items = chrome_rows();
