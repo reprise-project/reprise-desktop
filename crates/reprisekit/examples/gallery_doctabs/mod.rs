@@ -89,7 +89,8 @@ fn looks() -> Vec<(String, Theme, bool)> {
             ..Default::default()
         };
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-        out.push((format!("Glass {mode:?}"), t, true));
+        out.push((format!("Glass {mode:?}"), t.clone(), true));
+        out.push((format!("Glass {mode:?} off glass"), t, false));
     }
     for mode in [
         reprisekit::glass::Mode::Light,
@@ -109,7 +110,7 @@ fn looks() -> Vec<(String, Theme, bool)> {
 pub fn render(s: i32) -> Canvas {
     let looks = looks();
     let states = states();
-    let label_w = 90;
+    let label_w = 140;
     let grown = |u: TextUnits| tabstrip::doc_height(u) - tabstrip::doc_height(TextUnits::ONE);
     let row_h = ROW_H + looks.iter().map(|l| grown(l.1.text)).max().unwrap_or(0);
     let strip_w = looks

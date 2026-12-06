@@ -13,6 +13,7 @@ mod controls;
 mod copygraph;
 mod crumbs;
 pub mod dark;
+mod docstrip;
 mod doctab;
 mod fields;
 mod flyouts;
@@ -29,7 +30,6 @@ mod onyxorb;
 mod onyxparts;
 mod onyxshell;
 mod onyxstart;
-mod onyxtabs;
 mod orb;
 pub mod overview;
 pub mod page;
@@ -380,6 +380,14 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
             st.with_painted(Part::ClientTopEdge, move || {
                 frame::client_top_edge(&s, scale)
             })
+            .with_painted_group(&[Part::DocStrip, Part::DocTab], move || {
+                docstrip::parts(&docstrip::GLASS, s.mode, scale).into()
+            })
+            .with_text_color(
+                Part::DocTab,
+                State::Normal,
+                docstrip::glyph_ink(&docstrip::GLASS, s.mode),
+            )
         }
     }
 }

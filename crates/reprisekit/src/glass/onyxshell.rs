@@ -10,7 +10,7 @@
 //! frame's glass; the fields and the panes darken as dark Glass's do ([`dark`]).
 
 use super::navrow::{self, ClearInks, FieldInks, Orb, Painter, RecentInks};
-use super::{Mode, Settings, commandbar, crumbs, dark, onyxtabs, picturebar, streak};
+use super::{Mode, Settings, commandbar, crumbs, dark, docstrip, picturebar, streak};
 use crate::raster::{Canvas, Insets, Rect};
 use crate::shape::{CLEAR, Px, Stops, centre, draw, mix, over, pack, premul, rounded, shares};
 use crate::style::{Layout, PaneLook, Part, PartImage, State};
@@ -229,10 +229,14 @@ pub(super) fn restyle(st: crate::style::Style, s: &Settings, d: i32) -> crate::s
         .with_text_color(Part::CommandButton, State::Disabled, COMMAND_GREYED_INK)
         .with_text_color(Part::CommandBar, State::Normal, COMMAND_GLYPH_INK)
         .with_painted_group(&[Part::DocStrip, Part::DocTab], move || {
-            onyxtabs::parts(mode, d).into()
+            docstrip::parts(&docstrip::ONYX, mode, d).into()
         })
         // The close box's and new-tab part's glyph ink; the tab's label keeps the button text.
-        .with_text_color(Part::DocTab, State::Normal, onyxtabs::glyph_ink(mode))
+        .with_text_color(
+            Part::DocTab,
+            State::Normal,
+            docstrip::glyph_ink(&docstrip::ONYX, mode),
+        )
         .with_panes(panes(mode))
 }
 

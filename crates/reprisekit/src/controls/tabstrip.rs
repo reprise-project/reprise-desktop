@@ -1467,9 +1467,11 @@ mod tests {
     }
 
     #[test]
-    fn an_onyx_strips_open_tab_breaks_its_line_and_leaves_the_page_row_whole() {
-        for mode in crate::glass::Mode::ALL {
-            let theme = onyx(mode);
+    fn a_glass_or_onyx_strips_open_tab_breaks_its_line_and_leaves_the_page_row_whole() {
+        let off_glass = doc_looks().into_iter().filter(|(name, _, on_glass)| {
+            !on_glass && name != "Classic" && !name.starts_with("Blue")
+        });
+        for (name, theme, _) in off_glass {
             for s in [1, 2] {
                 let strip = TabStrip::document(vec![String::new(); 2], 0);
                 let c = doc_strip_in(&theme, &strip, s, false);
@@ -1481,7 +1483,7 @@ mod tests {
                 let (open, closed) = (l.tabs[0], l.tabs[1]);
                 let lip_line = at(closed.x + 5, line);
                 let white = at(closed.x + 5, page);
-                let what = format!("{mode:?} at {s}");
+                let what = format!("{name} at {s}");
                 assert_ne!(lip_line, white, "{what}: the line and the page row differ");
                 assert_eq!(
                     at(open.x + 8, line),
