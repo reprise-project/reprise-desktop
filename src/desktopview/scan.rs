@@ -151,10 +151,14 @@ pub(super) fn migrate_system_keys(
     moved
 }
 
-/// Every name in `dir`, hidden ones too; None when the listing fails at any step.
+/// Every name in `dir`, hidden ones too, and none when there is no `dir`; None when the listing
+/// fails at any step.
 fn folder_names(dir: &Path) -> Option<HashSet<String>> {
-    std::fs::read_dir(dir)
-        .ok()?
+    let entries = match std::fs::read_dir(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(HashSet::new()),
+        entries => entries.ok()?,
+    };
+    entries
         .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
         .collect::<Result<_, _>>()
         .ok()
@@ -568,12 +572,13 @@ impl State {
             .and_then(|(i, edit)| Some((remap(&i)?, edit)));
         view.last_click.reset();
         let mut save = migrate_launcher_keys(&view.entries, &mut view.positions);
-        // Before the relayout, which saves system keys; with no listing, the files read hold.
-        let held = |name: &str| match &present {
-            Some(present) => present.contains(name),
-            None => (view.entries.iter()).any(|e| e.kind == desktop::Kind::File && e.name == name),
-        };
-        save |= migrate_system_keys(held, &mut view.positions);
+        // Before the relayout, which saves system keys, and on a whole listing only: a name the
+        // read missed would lose its file's cell for good.
+        if let Some(present) = &present
+            && !std::mem::replace(&mut view.system_keys_checked, true)
+        {
+            save |= migrate_system_keys(|name| present.contains(name), &mut view.positions);
+        }
         if let Some(present) = &present {
             save |= keep_cells(present, &mut view.positions, &mut view.parked);
         }

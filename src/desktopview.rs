@@ -132,6 +132,10 @@ pub struct DesktopView {
     /// Saved cells of files gone from the folder this session, by name, never written
     /// ([`scan::keep_cells`]).
     pub(crate) parked: HashMap<String, (i32, i32)>,
+    /// The first read with a whole listing checked the cells loaded at start for an older
+    /// build's system-icon name keys ([`scan::migrate_system_keys`]); a name key saved since is a
+    /// file's.
+    system_keys_checked: bool,
     pub auto_arrange: bool,
     /// The order the icons flow in, as Arrange Icons By last set it.
     pub(crate) sort: desktop::ArrangeBy,
@@ -457,6 +461,7 @@ fn create_with(
         positions,
         cells_from: crate::state::positions_stamp(&persisted.desktop_positions),
         parked: HashMap::new(),
+        system_keys_checked: false,
         auto_arrange: persisted.auto_arrange,
         sort: persisted.desktop_sort,
         system_names: persisted.system_icon_names,

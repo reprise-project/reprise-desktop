@@ -2536,6 +2536,16 @@ fn desktop_saved(
     files: &[&str],
     positions: BTreeMap<String, (i32, i32)>,
 ) -> (crate::harness::Harness, std::path::PathBuf) {
+    desktop_saved_with(name, files, positions, |_| {})
+}
+
+/// [`desktop_saved`] with `prep` run on the harness before the desktop is made.
+fn desktop_saved_with(
+    name: &str,
+    files: &[&str],
+    positions: BTreeMap<String, (i32, i32)>,
+    prep: impl FnOnce(&mut crate::harness::Harness),
+) -> (crate::harness::Harness, std::path::PathBuf) {
     let persisted = crate::state::Persisted {
         desktop_cells: Some(positions),
         desktop_cells_from: Some(crate::state::positions_stamp(&BTreeMap::new())),
@@ -2543,6 +2553,7 @@ fn desktop_saved(
     };
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
+    prep(&mut h);
     let desk = crate::harness::scratch().join(name);
     let _ = std::fs::remove_dir_all(&desk);
     std::fs::create_dir_all(&desk).unwrap();
@@ -2789,6 +2800,32 @@ fn listed_on(s: &State, name: &str) -> bool {
 
 fn cell_of(h: &crate::harness::Harness, name: &str) -> Rect {
     h.state.desktop.as_ref().unwrap().cells[icon(h, name)]
+}
+
+#[test]
+fn a_file_named_like_a_system_icon_deleted_with_none_shown_parks_its_cell() {
+    let saved = BTreeMap::from([
+        ("Documents".to_string(), (3, 3)),
+        ("a.txt".to_string(), (0, 0)),
+    ]);
+    let files = ["Documents", "a.txt"];
+    let (mut h, desk) = desktop_saved_with("desktop-system-name", &files, saved, |h| {
+        h.state.config.system_icons.clear()
+    });
+    let placed = cell_of(&h, "Documents");
+    std::fs::remove_file(desk.join("Documents")).unwrap();
+    h.state.rescan_desktop();
+    h.until("Documents gone", |s| !listed_on(s, "Documents"));
+    let view = h.state.desktop.as_ref().unwrap();
+    assert!(
+        !view.positions.keys().any(|k| k.starts_with('/')),
+        "no system key takes the cell"
+    );
+    assert_eq!(view.parked.get("Documents"), Some(&(3, 3)));
+    std::fs::write(desk.join("Documents"), "").unwrap();
+    h.state.rescan_desktop();
+    h.until("Documents back", |s| listed_on(s, "Documents"));
+    assert_eq!(cell_of(&h, "Documents"), placed, "Undo puts it back");
 }
 
 #[test]
