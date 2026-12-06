@@ -97,29 +97,33 @@ impl Hosts {
         self.known.insert(ip, (Some(name.into()), now + FOUND_TTL));
     }
 
-    /// Takes the answers the thread posted; true when any came.
+    /// Takes the answers the thread posted; true when any came. Past [`KEEP`] the names going
+    /// stale first are dropped, never one just answered, which would be asked again at once.
     pub fn take(&mut self, now: Instant) -> bool {
-        let mut any = false;
+        let mut fresh = HashSet::new();
         for (ip, name) in self.answers.1.try_iter() {
             self.asked.remove(&ip);
+            fresh.insert(ip);
             let ttl = if name.is_some() {
                 FOUND_TTL
             } else {
                 FAILED_TTL
             };
             self.known.insert(ip, (name, now + ttl));
-            any = true;
         }
-        if any && self.known.len() > KEEP {
+        if self.known.len() > KEEP {
             self.known.retain(|_, &mut (_, until)| now < until);
-            let over = self.known.len().saturating_sub(KEEP);
+            let mut untils: Vec<Instant> = (self.known.iter())
+                .filter(|(ip, _)| !fresh.contains(*ip))
+                .map(|(_, &(_, u))| u)
+                .collect();
+            let over = self.known.len().saturating_sub(KEEP).min(untils.len());
             if over > 0 {
-                let mut untils: Vec<Instant> = self.known.values().map(|&(_, u)| u).collect();
                 let (_, &mut cut, _) = untils.select_nth_unstable(over - 1);
-                self.known.retain(|_, &mut (_, until)| until > cut);
+                (self.known).retain(|ip, &mut (_, until)| until > cut || fresh.contains(ip));
             }
         }
-        any
+        !fresh.is_empty()
     }
 }
 
@@ -291,20 +295,22 @@ mod tests {
     }
 
     #[test]
-    fn past_the_cap_the_answers_going_stale_first_are_dropped() {
+    fn past_the_cap_the_answers_going_stale_first_are_dropped_but_not_one_just_given() {
         let mut h = Hosts::new(named);
         let t0 = Instant::now();
         for i in 0..KEEP as u32 + 10 {
             let ip = IpAddr::from((0x0a00_0000 + i).to_be_bytes());
-            h.known
-                .insert(ip, (None, t0 + Duration::from_secs(u64::from(i) + 1)));
+            let until = t0 + FAILED_TTL + Duration::from_secs(u64::from(i) + 1);
+            h.known.insert(ip, (None, until));
         }
-        h.answers
-            .0
-            .send(("10.255.0.1".parse().unwrap(), None))
-            .unwrap();
+        let failed: IpAddr = "10.255.0.1".parse().unwrap();
+        h.answers.0.send((failed, None)).unwrap();
         assert!(h.take(t0));
         assert_eq!(h.known.len(), KEEP);
+        assert!(
+            h.known.contains_key(&failed),
+            "a failed lookup just answered stays, though it goes stale first"
+        );
         let first: IpAddr = "10.0.0.0".parse().unwrap();
         assert!(
             !h.known.contains_key(&first),
