@@ -787,6 +787,43 @@ fn group_files_apps_by_first_matching_category() {
 }
 
 #[test]
+fn reprise_s_own_paint_files_in_accessories_and_a_third_party_graphics_utility_app_in_graphics() {
+    let app = |name: &str, id: &str, cats: &[&str]| AppEntry {
+        plain_name: None,
+        name: name.into(),
+        exec_line: name.to_lowercase(),
+        terminal: false,
+        id: id.parse().unwrap(),
+        icon: None,
+        startup_wm_class: None,
+        categories: cats.iter().map(|c| c.to_string()).collect(),
+        mime_types: Vec::new(),
+        shown: true,
+        path: None,
+        actions: Vec::new(),
+    };
+    let apps = [
+        app(
+            "Paint",
+            "reprise-paint.desktop",
+            &["Utility", "Graphics", "RasterGraphics"],
+        ),
+        app("Krita", "krita.desktop", &["Graphics", "Utility"]),
+    ];
+    let groups = group(&apps);
+    let folder = |i: usize| {
+        groups
+            .iter()
+            .find(|g| g.apps.contains(&i))
+            .unwrap()
+            .name
+            .as_str()
+    };
+    assert_eq!(folder(0), "Accessories");
+    assert_eq!(folder(1), "Graphics");
+}
+
+#[test]
 fn entries_of_one_name_list_once_reprise_s_own_first_then_by_the_lower_id() {
     let app = |name: &str, id: &str| AppEntry {
         plain_name: None,
