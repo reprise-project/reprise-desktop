@@ -1,7 +1,7 @@
 //! Keys, the pointer and the right-click menu in a note's window.
 
 use super::*;
-use repriseapp::{BTN_LEFT, BTN_RIGHT, KeyInput, PointerInput};
+use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyInput, PointerInput};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::multiedit::MultiKey;
 use reprisekit::controls::stickynote::Part;
@@ -26,7 +26,11 @@ impl Notes {
         match ev {
             Event::Key(k) => self.key(win, &k, ctx),
             Event::Pointer(p) => self.pointer(win, p, ctx),
-            Event::Pasted(text) => {
+            Event::KeyUp(k) if keysym::is_shift(k.sym) => Reply {
+                copy_primary: self.note_mut(win).and_then(|n| n.edit.settle_pick()),
+                ..Reply::none()
+            },
+            Event::Pasted(text) | Event::PastedPrimary(text) => {
                 let Some(n) = self.note_mut(win) else {
                     return Reply::none();
                 };
@@ -264,6 +268,23 @@ impl Notes {
             PointerInput::Press {
                 x,
                 y,
+                button: BTN_MIDDLE,
+                ..
+            } => {
+                if !el.inner.contains(x, y) {
+                    return Reply::none();
+                }
+                n.dragging = None;
+                let pos = multiedit::pos_at(text, &m, &n.edit, &el, n.view, x, y, 1);
+                Reply {
+                    redraw: true,
+                    paste_primary: n.edit.press_middle(pos),
+                    ..Reply::none()
+                }
+            }
+            PointerInput::Press {
+                x,
+                y,
                 button: BTN_RIGHT,
                 ..
             } => {
@@ -284,17 +305,22 @@ impl Notes {
                 n.dragging = None;
                 n.thumb.release();
                 n.view.bars.release_bar();
+                let picked = n.edit.settle_pick();
                 let clicked = match button {
                     BTN_LEFT => n.strip.release(stickynote::hit(&lay, x, y)),
                     _ => None,
                 };
-                match clicked {
+                let reply = match clicked {
                     Some(Part::New) => {
                         let colour = n.colour;
                         self.new_note_raised(colour)
                     }
                     Some(Part::Delete) => self.ask_delete(win),
                     None => Reply::redraw(),
+                };
+                Reply {
+                    copy_primary: picked.or(reply.copy_primary),
+                    ..reply
                 }
             }
             PointerInput::Motion { x, y } => {

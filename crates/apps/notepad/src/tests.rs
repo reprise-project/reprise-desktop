@@ -4433,3 +4433,66 @@ fn a_recovery_file_removed_within_its_wait_holds_no_close() {
     assert!(!file.exists());
     assert!(!np.writing(), "the removal is done");
 }
+
+#[test]
+fn a_drag_or_a_shift_pick_is_offered_as_the_primary_selection_and_a_middle_click_pastes() {
+    let mut ctx = test_ctx();
+    let mut np = Notepad::new(None);
+    np.edit = MultiEdit::new("hello world\nsecond");
+    let i = np.edit_layout(&ctx).inner;
+    let mods = repriseapp::Mods::default();
+    let (start, end) = ((i.x + 1, i.y + 1), (i.right() - 2, i.y + 1));
+    let press = |(x, y), button| PointerInput::Press {
+        x,
+        y,
+        button,
+        time: 0,
+        mods,
+    };
+    np.pointer(press(start, BTN_LEFT), &ctx);
+    let moved = np.pointer(PointerInput::Motion { x: end.0, y: end.1 }, &ctx);
+    assert_eq!(
+        moved.copy_primary, None,
+        "the drag offers nothing until it ends"
+    );
+    let release = PointerInput::Release {
+        x: end.0,
+        y: end.1,
+        button: BTN_LEFT,
+        mods,
+    };
+    let released = np.pointer(release, &ctx);
+    assert_eq!(released.copy_primary.as_deref(), Some("hello world"));
+
+    let shift = repriseapp::Mods {
+        shift: true,
+        ..mods
+    };
+    let held = |sym| KeyInput {
+        sym,
+        utf8: None,
+        mods: shift,
+        edit: None,
+    };
+    let down = np.main_event(Event::Key(held(keysym::DOWN)), &mut ctx);
+    assert_eq!(down.copy_primary, None, "a held arrow offers nothing");
+    let shift_up = np.main_event(Event::KeyUp(held(keysym::SHIFT_L)), &mut ctx);
+    assert_eq!(
+        shift_up.copy_primary.as_deref(),
+        Some("hello world\nsecond"),
+        "letting Shift go offers it"
+    );
+
+    assert!(np.pointer(press(start, BTN_MIDDLE), &ctx).paste_primary);
+    np.main_event(Event::PastedPrimary("hi ".into()), &mut ctx);
+    assert_eq!(np.edit.text(), "hi hello world\nsecond");
+
+    let opts = multiedit::FindOpts {
+        match_case: false,
+        down: true,
+    };
+    np.last_query = Some(("second".into(), opts));
+    assert!(np.find_next());
+    let released = np.pointer(release, &ctx);
+    assert_eq!(released.copy_primary, None, "a Find match is no pick");
+}

@@ -317,14 +317,14 @@ impl NetAgent {
 
     fn box_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         let Some((_, b)) = self.shown.as_mut() else {
-            if let Event::Pasted(text) = ev {
+            if let Event::Pasted(text) | Event::PastedPrimary(text) = ev {
                 drop(Zeroizing::new(text));
             }
             return Reply::none();
         };
         let out = match ev {
             Event::CloseRequest => Step::Answer(Answer::UserCanceled),
-            Event::Pasted(text) => {
+            Event::Pasted(text) | Event::PastedPrimary(text) => {
                 let ev = b.form_mut().paste(text);
                 b.event(ev)
             }
@@ -401,7 +401,7 @@ impl App for NetAgent {
                 let clip = form_clipboard(field, &ev);
                 self.box_event(ev, ctx).with_clipboard(clip)
             }
-            (_, Event::Pasted(text)) => {
+            (_, Event::Pasted(text) | Event::PastedPrimary(text)) => {
                 drop(Zeroizing::new(text));
                 Reply::none()
             }
