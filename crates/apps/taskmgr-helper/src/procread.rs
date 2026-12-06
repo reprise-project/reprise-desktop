@@ -1,19 +1,20 @@
 //! What the helper reads from `/proc`: the files it opens are [`IO`] and [`MEMORY`], the links
-//! it reads are [`EXE`], [`CWD`] and the entries of [`FD`] (with the type of what a path among
-//! them leads to), and of each file it keeps only the fields [`proto::Io`] and [`proto::Memory`]
-//! name. Nothing else under `/proc/<pid>` is touched,
-//! so no environment, memory, command output or file contents can reach a reply.
+//! it reads are [`EXE`] (with the device and inode of the file it leads to), [`CWD`] and the
+//! entries of [`FD`] (with the type of what a path among them leads to), and of each file it
+//! keeps only the fields [`proto::Io`] and [`proto::Memory`] name. Nothing else under
+//! `/proc/<pid>` is touched, so no environment, memory, command output or file contents can reach
+//! a reply.
 
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::proto::{
-    Facts, FactsReply, Fields, Io, MAX_FILES, MAX_PATH, MAX_SOCKETS, Memory, Open, SocketOwner,
+    Exe, Facts, FactsReply, Fields, Io, MAX_FILES, MAX_PATH, MAX_SOCKETS, Memory, Open, SocketOwner,
 };
 
 pub const IO: &str = "io";
@@ -98,28 +99,31 @@ fn costed_link(path: &Path) -> (Option<Vec<u8>>, usize) {
     (read.ok().filter(|t| t.len() <= MAX_PATH), cost)
 }
 
-/// The `S_IFMT` bits of what link `path` leads to, from the kernel's cache, so a stopped network
-/// or FUSE mount is never asked; 0 where it does not say.
+/// `statx` of `path` under `dir` (the working directory for `AT_FDCWD`) with `flags`, from the
+/// kernel's cache, so a stopped network or FUSE mount is never asked; None unless it gave `mask`.
+fn statx_cached(dir: i32, path: &std::ffi::CStr, flags: i32, mask: u32) -> Option<libc::statx> {
+    // SAFETY: an all-zero statx is a valid value for statx to fill.
+    let mut st: libc::statx = unsafe { std::mem::zeroed() };
+    // SAFETY: statx takes a directory fd, a nul-terminated path and a statx to fill.
+    let r = unsafe {
+        libc::statx(
+            dir,
+            path.as_ptr(),
+            flags | libc::AT_STATX_DONT_SYNC,
+            mask,
+            &mut st,
+        )
+    };
+    (r == 0 && st.stx_mask & mask == mask).then_some(st)
+}
+
+/// The `S_IFMT` bits of what link `path` leads to ([`statx_cached`]); 0 where it does not say.
 fn file_type(path: &Path) -> u32 {
     let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
         return 0;
     };
-    // SAFETY: an all-zero statx is a valid value for statx to fill.
-    let mut st: libc::statx = unsafe { std::mem::zeroed() };
-    // SAFETY: statx takes a nul-terminated path and a statx to fill.
-    let r = unsafe {
-        libc::statx(
-            libc::AT_FDCWD,
-            path.as_ptr(),
-            libc::AT_STATX_DONT_SYNC,
-            libc::STATX_TYPE,
-            &mut st,
-        )
-    };
-    if r != 0 || st.stx_mask & libc::STATX_TYPE == 0 {
-        return 0;
-    }
-    u32::from(st.stx_mode) & libc::S_IFMT
+    statx_cached(libc::AT_FDCWD, &path, 0, libc::STATX_TYPE)
+        .map_or(0, |st| u32::from(st.stx_mode) & libc::S_IFMT)
 }
 
 #[cfg(test)]
@@ -156,6 +160,30 @@ impl Pinned {
     fn link(&self, name: &str) -> Option<Vec<u8>> {
         self.note(name);
         link(&self.path.join(name))
+    }
+
+    /// The program file: the file [`EXE`] leads to, opened as a path only (no file is opened,
+    /// though a network file system may revalidate its attributes), its name read from that
+    /// descriptor's link and its device and inode from the descriptor ([`statx_cached`]), so all
+    /// three are of the one file though the process execs meanwhile. None for a target that is no
+    /// absolute path.
+    fn exe(&self) -> Option<Exe> {
+        self.note(EXE);
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_PATH)
+            .open(self.path.join(EXE))
+            .ok()?;
+        let path = link(Path::new(&format!("/proc/self/fd/{}", file.as_raw_fd())))?;
+        if path.first() != Some(&b'/') {
+            return None;
+        }
+        let st = statx_cached(file.as_raw_fd(), c"", libc::AT_EMPTY_PATH, libc::STATX_INO)?;
+        Some(Exe {
+            path,
+            dev: libc::makedev(st.stx_dev_major, st.stx_dev_minor),
+            ino: st.stx_ino,
+        })
     }
 
     /// The type of what link `name` leads to ([`file_type`]).
@@ -275,9 +303,7 @@ pub fn facts(root: &Path, pid: u32, fields: Fields) -> FactsReply {
         memory: (fields.has(Fields::MEMORY))
             .then(|| parse_memory(&d.file(MEMORY)?))
             .flatten(),
-        exe: (fields.has(Fields::EXE))
-            .then(|| d.link(EXE).filter(|t| t.first() == Some(&b'/')))
-            .flatten(),
+        exe: (fields.has(Fields::EXE)).then(|| d.exe()).flatten(),
         cwd: (fields.has(Fields::CWD)).then(|| d.link(CWD)).flatten(),
         files: (fields.has(Fields::FILES)).then(|| d.files()).flatten(),
     };
@@ -393,7 +419,8 @@ mod tests {
         for name in ["environ", "mem", "cmdline", "maps", "stack", "auxv"] {
             std::fs::write(d.join(name), SECRET).unwrap();
         }
-        symlink("/usr/bin/sshd", d.join("exe")).unwrap();
+        std::fs::write(root.path().join("sshd"), SECRET).unwrap();
+        symlink(root.path().join("sshd"), d.join("exe")).unwrap();
         symlink("/var/lib/sshd", d.join("cwd")).unwrap();
         symlink("/dev/null", d.join("fd/0")).unwrap();
         symlink("socket:[777]", d.join("fd/3")).unwrap();
@@ -435,7 +462,15 @@ mod tests {
         );
         let m = f.memory.unwrap();
         assert_eq!((m.rss, m.pss, m.pss_anon, m.swap), (2048, 1024, 512, 64));
-        assert_eq!(f.exe.as_deref(), Some(&b"/usr/bin/sshd"[..]));
+        let program = std::fs::canonicalize(root.path().join("sshd")).unwrap();
+        let meta = std::fs::metadata(&program).unwrap();
+        let exe = f.exe.as_ref().unwrap();
+        assert_eq!(exe.path, program.as_os_str().as_bytes());
+        assert_eq!(
+            (exe.dev, exe.ino),
+            (meta.dev(), meta.ino()),
+            "the file's own"
+        );
         assert_eq!(f.cwd.as_deref(), Some(&b"/var/lib/sshd"[..]));
         let fds: Vec<(u32, &[u8], u32)> = (f.files.iter().flatten())
             .map(|o| (o.fd, &o.target[..], o.file_type))
@@ -708,7 +743,7 @@ mod tests {
     }
 
     #[test]
-    fn a_program_file_that_is_no_absolute_path_is_left_out() {
+    fn a_program_link_that_leads_to_no_file_is_left_out() {
         let root = root();
         std::fs::remove_file(root.path().join("42/exe")).unwrap();
         symlink("--select", root.path().join("42/exe")).unwrap();

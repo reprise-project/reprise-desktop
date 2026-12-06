@@ -1,32 +1,36 @@
-//! `pkexec reprise-taskmgr-helper --inspect | --end-process PID START TERM|KILL`, started by
-//! Task Manager.
+//! `pkexec reprise-taskmgr-helper --inspect | --end-process TERM|KILL PID START [PID START]...`,
+//! started by Task Manager.
 //!
 //! Trust boundary: the helper runs as root and trusts nothing it reads. Whoever runs pkexec
 //! owns its stdin and stdout and may send any bytes, so `--inspect` answers only fixed-size
 //! requests (`proto.rs`) naming a pid, and exits on the first one out of place. It is reachable
 //! only through stdin and stdout: no other descriptor, bus name or listening socket stays open,
-//! and it exits when stdin ends. `--end-process` reads nothing: it ends the one process its
-//! command line names, which pkexec showed to polkit, writes one reply and exits, so each End
-//! is its own prompt and no request can end anything. Before it reads a request it keeps one capability
-//! (CAP_SYS_PTRACE to read `/proc`, or CAP_KILL for End Process, each mode its own polkit
-//! action) with securebits that give uid 0 nothing back, sets no new privileges, for End Process
-//! fences its reads to `/proc` with Landlock where the kernel has it (`fence.rs`), installs a
-//! seccomp filter (`filter.rs`), and reads all of that back. Inspecting stays unfenced: Landlock
-//! refuses a process in a ruleset ptrace access, reads of `/proc/<pid>` included, to every process
-//! outside it, which is every process it inspects. A reply holds only the fields `procread.rs` allows:
-//! what `ps` and `ss -p` show to root, never a file's contents, a process's memory or environment.
-//! Taken over through what it parses (kernel text and link bytes), an inspecting helper could
-//! still read anything uid 0 opens read-only, raw block and input devices included.
+//! and it exits when stdin ends. `--end-process` reads nothing: it ends exactly the processes its
+//! command line lists, which pkexec showed to polkit, at most [`privs::MAX_TARGETS`] and no pid
+//! twice, taking the list whole or refusing it. It writes one reply per process and exits, so
+//! each set is its own prompt and nothing on stdin can end a process. Before it reads a request it
+//! keeps one capability (CAP_SYS_PTRACE to read `/proc`, or CAP_KILL for End Process, each mode
+//! its own polkit action) with securebits that give uid 0 nothing back, sets no new privileges,
+//! for End Process fences its reads to `/proc` with Landlock where the kernel has it (`fence.rs`),
+//! installs a seccomp filter (`filter.rs`), and reads all of that back. Inspecting stays unfenced:
+//! Landlock refuses a process in a ruleset ptrace access, reads of `/proc/<pid>` included, to
+//! every process outside it, which is every process it inspects. A reply holds only the fields
+//! `procread.rs` allows: what `ps`, `ss -p` and `stat` show to root, never a file's contents, a
+//! process's memory or environment. Taken over through what it parses (kernel text and link
+//! bytes), an inspecting helper could still read anything uid 0 opens read-only, raw block and
+//! input devices included.
 //!
-//! The End prompt is for the PID, start time and signal on the command line pkexec runs. polkitd
-//! does not pass pkexec's `command_line` on, so Reprise's agent reads them from the caller's
-//! `/proc/<pid>/cmdline` while pkexec runs with euid 0 and names the target from its `/proc`
-//! entry ("End sshd (PID 812, running as root)?"). When that PID runs a process started later, it
-//! says the process could not be found. When it cannot read or check the request (the PID gone or
-//! hidden, the command line unread), it says it could not check which process this ends, under
-//! the policy's message with the command line, which is all another agent shows: there any
-//! process of the desktop user can run the same command line for another PID and raise a prompt
-//! that looks the same, and that PID, checked against Task Manager's, is the user's check.
+//! The End prompt is for the signal and the PIDs and start times on the command line pkexec runs.
+//! polkitd does not pass pkexec's `command_line` on, so Reprise's agent reads them from the
+//! caller's `/proc/<pid>/cmdline` while pkexec runs with euid 0 and names every listed process
+//! from its own `/proc` entry ("End sshd (PID 812, running as root)?", or a row each under "End
+//! these 3 processes?"). A process that has ended, or that this helper refuses, is a row saying
+//! so. When it cannot check a listed PID (hidden, or a start time still to come), it says it could
+//! not check which processes this ends above the same rows, each such PID on a row of its own.
+//! When it cannot read the command line it shows the policy's message with the command line,
+//! which is all another agent shows: there any process of the desktop user can run the same
+//! command line for other PIDs and raise a prompt that looks the same, and those PIDs, checked
+//! against Task Manager's, are the user's check. The cap keeps every row of the box on screen.
 //!
 //! A request runs under a watchdog: after [`serve::REQUEST_LIMIT`], SIGALRM ends a helper whose
 //! `/proc` read is stalled in a killable wait on a lock its target holds (the `io` and
@@ -42,7 +46,7 @@
 //! running as the desktop user can attach to Task Manager and take its end. Task Manager stays
 //! dumpable, since a non-dumpable process loses its own `/proc/<pid>/io`.
 //!
-//! Exits: 0 once stdin ends or the end reply is written; 2 on a request out of place or a wrong
+//! Exits: 0 once stdin ends or every end reply is written; 2 on a request out of place or a wrong
 //! argument; 1 when it cannot confine itself or its pipes fail; killed by SIGALRM on a stalled
 //! request.
 
@@ -86,7 +90,8 @@ fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let Some(run) = Run::from_args(&args) else {
         eprintln!(
-            "usage: pkexec reprise-taskmgr-helper --inspect | --end-process PID START TERM|KILL"
+            "usage: pkexec reprise-taskmgr-helper --inspect | \
+             --end-process TERM|KILL PID START [PID START]..."
         );
         return ExitCode::from(2);
     };
@@ -105,11 +110,11 @@ fn main() -> ExitCode {
         eprintln!("reprise-taskmgr-helper: {e}");
         return ExitCode::FAILURE;
     }
-    let target = match run {
-        Run::End(target) => target,
+    let ends = match run {
+        Run::End(ends) => ends,
         Run::Inspect => return inspect(&mut out),
     };
-    match serve::end_one(target, Path::new("/proc"), &mut out) {
+    match serve::end_all(&ends, Path::new("/proc"), &mut out) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("reprise-taskmgr-helper: {e}");

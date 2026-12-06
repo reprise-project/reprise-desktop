@@ -1,11 +1,11 @@
 //! `--inspect`'s loop: one fixed-size request in, one reply out, until stdin ends. A request out
-//! of place ends the loop with [`Malformed`]. `--end-process` has no loop: [`end_one`].
+//! of place ends the loop with [`Malformed`]. `--end-process` has no loop: [`end_all`].
 
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::time::Duration;
 
-use crate::privs::Target;
+use crate::privs::Ends;
 use crate::proto::{self, REQUEST_LEN, Request};
 use crate::{end, procread};
 
@@ -56,16 +56,21 @@ pub fn serve(
     Ok(())
 }
 
-/// Ends `target` and writes what happened as the one reply. It takes no input, so nothing
-/// written to the helper can turn it on another process.
-pub fn end_one(target: Target, root: &Path, output: &mut impl Write) -> io::Result<()> {
-    let ended = end::end(root, target.pid, target.start, target.signal);
-    proto::write_reply(output, &ended.encode())
+/// Ends each of `ends`' targets in turn and writes what happened to it as its reply, in the
+/// command line's order, one reply per target. It takes no input, so nothing written to the
+/// helper can turn it on another process.
+pub fn end_all(ends: &Ends, root: &Path, output: &mut impl Write) -> io::Result<()> {
+    for t in &ends.targets {
+        let ended = end::end(root, t.pid, t.start, ends.signal);
+        proto::write_reply(output, &ended.encode())?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::privs::Target;
     use crate::proto::{Ended, FactsReply, Fields, Signal};
 
     fn run(input: &[u8]) -> (Result<(), Stop>, Vec<u8>) {
@@ -159,21 +164,46 @@ mod tests {
     }
 
     #[test]
-    fn ending_answers_once_for_its_one_target() {
-        let root = tempfile::tempdir().unwrap();
-        let mut out = Vec::new();
-        let gone = Target {
-            pid: 4242,
-            start: 7,
-            signal: Signal::Term,
+    fn ending_answers_once_per_target_in_order_with_a_gone_one_among_them() {
+        let mut sleepers: Vec<std::process::Child> = (0..2)
+            .map(|_| {
+                std::process::Command::new("sleep")
+                    .arg("60")
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        let target = |c: &std::process::Child| {
+            let stat = std::fs::read_to_string(format!("/proc/{}/stat", c.id())).unwrap();
+            Target {
+                pid: c.id(),
+                start: end::parse_stat(&stat).unwrap().1,
+            }
         };
-        end_one(gone, root.path(), &mut out).unwrap();
+        let (first, last) = (target(&sleepers[0]), target(&sleepers[1]));
+        let gone = Target {
+            pid: last.pid,
+            start: last.start + 1,
+        };
+        let ends = Ends {
+            signal: Signal::Term,
+            targets: vec![first, gone, last],
+        };
+        let mut out = Vec::new();
+        end_all(&ends, Path::new("/proc"), &mut out).unwrap();
         let mut out = &out[..];
+        let replies: Vec<Ended> = (0..3)
+            .map(|_| Ended::decode(&proto::read_reply(&mut out).unwrap()).unwrap())
+            .collect();
         assert_eq!(
-            Ended::decode(&proto::read_reply(&mut out).unwrap()).unwrap(),
-            Ended::Gone,
-            "no such process under this root"
+            replies,
+            [Ended::Sent, Ended::Gone, Ended::Sent],
+            "a later start at a listed pid is left alone, and the rest still ended"
         );
-        assert!(out.is_empty(), "one reply");
+        assert!(out.is_empty(), "one reply per target");
+        use std::os::unix::process::ExitStatusExt;
+        for c in &mut sleepers {
+            assert_eq!(c.wait().unwrap().signal(), Some(libc::SIGTERM));
+        }
     }
 }

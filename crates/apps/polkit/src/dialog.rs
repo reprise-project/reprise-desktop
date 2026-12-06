@@ -690,9 +690,10 @@ mod tests {
         assert_eq!(rect(&d, "following").y, FOLLOWING_Y + LINE_H);
     }
 
-    /// The box fits a long action message wrapped as the host wraps it, several identities
-    /// with a long user name, and each status line the agent shows, under every interface
-    /// and text size.
+    /// The box fits a long action message, an End Process list at its cap with the longest names
+    /// under the could-not-check line and the longest End message the agent shows whole, wrapped
+    /// as the host wraps them, several identities with a long user name, and each status line the
+    /// agent shows, under every interface and text size.
     #[test]
     fn the_box_fits_its_text() {
         let users: Vec<String> = ["root", "alice", "maintenance-administrator", "backup"]
@@ -700,6 +701,27 @@ mod tests {
             .into();
         let message = "Authentication is required to mount Kingston DataTraveler 3.0 \
             (/dev/sdc1) referenced in the /etc/fstab file as a removable drive";
+        let long = "W".repeat(40) + "...";
+        let row = tr!(
+            "polkit-end-process-row",
+            name = long.clone(),
+            pid = 2147483647u32,
+            user = long,
+        );
+        let count = crate::taskmgr::MAX_TARGETS;
+        let list = [
+            tr!("polkit-process-unchecked", count = count),
+            tr!("polkit-end-processes", signal = "kill", count = count),
+        ]
+        .into_iter()
+        .chain(std::iter::repeat_n(row, count))
+        .collect::<Vec<_>>()
+        .join("\n");
+        let unparsed = format!(
+            "{}\n{}",
+            crate::taskmgr::longest_end_message(),
+            tr!("polkit-process-unchecked", count = 0)
+        );
         let statuses = [
             &failed(),
             &tr!("run-as-retype"),
@@ -712,17 +734,24 @@ mod tests {
         ];
         let over = reprisekit::interfaces::form_overflows(|_, forms, text| {
             let width = forms.text.len(MSG_W);
-            let lines = reprisekit::text::wrap(text, message, width, forms.fonts.size_px);
-            statuses
-                .iter()
-                .flat_map(|status| [(status, false), (status, true)])
-                .map(|(status, caps)| {
-                    let mut d = RunAs::new(&lines, &users, 2, None, Some(Canvas::new(16, 16)));
-                    d.set_status(status);
-                    d.set_caps_lock(caps);
-                    (format!("runas \"{status}\" caps {caps}"), d.form)
-                })
-                .collect()
+            let mut forms_drawn = Vec::new();
+            let end_lists = [("end list", &list[..]), ("unparsed end", &unparsed[..])];
+            for (what, message) in std::iter::once(("message", message)).chain(end_lists) {
+                let lines = reprisekit::text::wrap(text, message, width, forms.fonts.size_px);
+                forms_drawn.extend(
+                    statuses
+                        .iter()
+                        .flat_map(|status| [(status, false), (status, true)])
+                        .map(|(status, caps)| {
+                            let icon = Some(Canvas::new(16, 16));
+                            let mut d = RunAs::new(&lines, &users, 2, None, icon);
+                            d.set_status(status);
+                            d.set_caps_lock(caps);
+                            (format!("runas {what} \"{status}\" caps {caps}"), d.form)
+                        }),
+                );
+            }
+            forms_drawn
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }

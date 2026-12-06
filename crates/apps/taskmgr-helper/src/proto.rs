@@ -2,16 +2,16 @@
 //!
 //! Once confined, the helper writes [`GREETING`]. In `--inspect` mode each request is
 //! [`REQUEST_LEN`] bytes: `[tag, fields, 0, 0, pid (u32 LE), 0 (u64)]`, every byte a request does
-//! not use zero. No request ends a process: `--end-process` takes its one process on the command
-//! line and answers with a single [`Ended`] reply, reading nothing. Each reply
-//! is its body's length (u32 LE, at most [`MAX_REPLY`]) and the body. Integers are little-endian;
-//! a byte string is its length (u32) and its bytes.
+//! not use zero. No request ends a process: `--end-process` takes its processes on the command
+//! line and answers with one [`Ended`] reply per process, in the command line's order, reading
+//! nothing. Each reply is its body's length (u32 LE, at most [`MAX_REPLY`]) and the body.
+//! Integers are little-endian; a byte string is its length (u32) and its bytes.
 
 use std::io::{self, Read, Write};
 
 /// The helper's first words, with the protocol's version, which both sides agree on when they
 /// come from one build.
-pub const GREETING: [u8; 8] = *b"RTMH\x03\0\0\0";
+pub const GREETING: [u8; 8] = *b"RTMH\x04\0\0\0";
 pub const REQUEST_LEN: usize = 16;
 pub const MAX_REPLY: usize = 32 << 20;
 /// The longest link target a reply carries, the kernel's `PATH_MAX`.
@@ -166,13 +166,23 @@ pub struct Open {
     pub file_type: u32,
 }
 
+/// The program file a process runs: its `exe` link's raw target, drawn as [`Open::target`] is,
+/// and the device and inode of the file the link leads to, which an exec into another file
+/// changes whatever its path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Exe {
+    pub path: Vec<u8>,
+    pub dev: u64,
+    pub ino: u64,
+}
+
 /// What a facts request was given; None where the process has none or it was not asked.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Facts {
     pub io: Option<Io>,
     pub memory: Option<Memory>,
-    /// Raw link targets, drawn as [`Open::target`] is.
-    pub exe: Option<Vec<u8>>,
+    pub exe: Option<Exe>,
+    /// A raw link target, drawn as [`Open::target`] is.
     pub cwd: Option<Vec<u8>>,
     pub files: Option<Vec<Open>>,
 }
@@ -198,7 +208,7 @@ pub enum Refusal {
     KernelThread,
 }
 
-/// What `--end-process` did, its one reply.
+/// What `--end-process` did to one process, that process's reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
     Sent,
@@ -404,7 +414,11 @@ impl FactsReply {
         b.present(&f.memory, |b, m| {
             m.fields().into_iter().for_each(|v| b.u64(v))
         });
-        b.present(&f.exe, |b, p| b.bytes(p));
+        b.present(&f.exe, |b, e| {
+            b.bytes(&e.path);
+            b.u64(e.dev);
+            b.u64(e.ino);
+        });
         b.present(&f.cwd, |b, p| b.bytes(p));
         b.present(&f.files, |b, files| {
             b.u32(files.len() as u32);
@@ -426,7 +440,13 @@ impl FactsReply {
         let facts = Facts {
             io: p.present(|p| u64s(p).map(Io::from_fields))?,
             memory: p.present(|p| u64s(p).map(Memory::from_fields))?,
-            exe: p.present(|p| p.bytes(MAX_PATH))?,
+            exe: p.present(|p| {
+                Ok(Exe {
+                    path: p.bytes(MAX_PATH)?,
+                    dev: p.u64()?,
+                    ino: p.u64()?,
+                })
+            })?,
             cwd: p.present(|p| p.bytes(MAX_PATH))?,
             files: p.present(|p| {
                 let n = p.u32()? as usize;
@@ -608,7 +628,11 @@ mod tests {
                 swap: 3,
                 ..Memory::default()
             }),
-            exe: Some(b"/usr/bin/sshd".to_vec()),
+            exe: Some(Exe {
+                path: b"/usr/bin/sshd".to_vec(),
+                dev: 0x10303,
+                ino: u64::MAX - 1,
+            }),
             cwd: None,
             files: Some(vec![
                 Open {

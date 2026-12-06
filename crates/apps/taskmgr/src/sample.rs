@@ -437,7 +437,7 @@ impl Sampler {
                     .flatten(),
                 gpu_mem: None,
                 net: None,
-                exe: self.elevated.exe(key, &p.stat.comm, p.stat.arg_start),
+                exe: (self.elevated).exe(key, &p.stat.comm, p.stat.arg_start, now),
             });
         }
         self.cmdlines.retain(|k, _| ticks.contains_key(k));

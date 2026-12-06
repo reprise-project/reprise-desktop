@@ -1,5 +1,5 @@
 //! The box for Task Manager's two helper actions names what the action touches, read by the agent
-//! itself from `/proc`: End Process the process the helper will signal, Show details for all
+//! itself from `/proc`: End Process every process the helper will signal, Show details for all
 //! processes the program asking.
 //!
 //! What it trusts: polkitd, the only caller `check_caller` lets in, sends the action id and the
@@ -8,9 +8,12 @@
 //! is pkexec or another setuid-root program the user started; neither can be written or traced by
 //! the desktop user. Only pkexec runs the helper, and only for its own request with exactly those
 //! arguments, so a named box over another caller's request runs nothing. Name, owner and start
-//! time come from the target's `/proc` entry, never from the caller. A box the agent cannot check
-//! says so instead of naming anything: pkexec also takes forms [`parse_end`] refuses (its options,
-//! a program found on PATH), and those still end the process.
+//! time come from each target's own `/proc` entry, never from the caller. A request lists up to
+//! [`MAX_TARGETS`] processes and the box shows every pid the helper may signal, a row each: a
+//! process that has ended or that the helper refuses on a row saying so, and when any target
+//! cannot be checked, a could-not-check line above the rows. A request the agent cannot parse
+//! shows polkit's message under that line: pkexec also takes forms [`parse_end`] refuses (its
+//! options, a program found on PATH), and those still end the processes.
 //!
 //! The asking program's name in the inspect box is a speed bump, not a check: any program of the
 //! desktop user can exec a Reprise program after it asks and then reads as that program. Names
@@ -27,9 +30,11 @@ const INSPECT_ACTION: &str = "org.reprise.taskmgr.inspect";
 const HELPER: &str = "/usr/lib/reprise/reprise-taskmgr-helper";
 /// Characters of a name read off `/proc` or a desktop entry that the box shows.
 const NAME_MAX: usize = 40;
-/// Characters of polkit's message shown when the box cannot name the process; the message holds
-/// a command line the caller wrote.
-const MESSAGE_MAX: usize = 512;
+/// Characters of polkit's message shown when the agent cannot parse the request; the message
+/// holds a command line the caller wrote. pkexec still runs the helper for forms the agent
+/// cannot parse (its own options before the helper), so the cap holds the longest message for a
+/// command line the helper takes ([`longest_end_message`]).
+const MESSAGE_MAX: usize = 768;
 /// Where the inspect box reads a Reprise program's desktop entry; root-owned, unlike the user's
 /// and `XDG_DATA_DIRS`.
 const SYSTEM_APPS: [&str; 2] = ["/usr/share/applications", "/usr/local/share/applications"];
@@ -40,34 +45,47 @@ enum Signal {
     Kill,
 }
 
-/// An End Process request: the helper signals `pid` while it started at `start`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Target {
-    pid: u32,
-    start: u64,
+/// The most processes one End request lists, the helper's `privs::MAX_TARGETS`.
+pub(crate) const MAX_TARGETS: usize = 16;
+
+/// An End Process request: the helper signals each `(pid, start)` in `targets` while that pid's
+/// process started at `start`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct End {
     signal: Signal,
+    targets: Vec<(u32, u64)>,
 }
 
-/// A pkexec `/proc/<pid>/cmdline` running exactly `<helper> --end-process PID START TERM|KILL`,
-/// numbers as the helper takes them (pid above 1 and within `pid_t`); None for any other, pkexec's
-/// own options included.
-fn parse_end(cmdline: &[u8]) -> Option<Target> {
+/// A pkexec `/proc/<pid>/cmdline` running exactly
+/// `<helper> --end-process TERM|KILL PID START [PID START]...`, as the helper takes it: one to
+/// [`MAX_TARGETS`] pairs, no pid twice, each pid above 1 and within `pid_t`. None for any other,
+/// pkexec's own options included.
+fn parse_end(cmdline: &[u8]) -> Option<End> {
     let args = std::str::from_utf8(cmdline.strip_suffix(b"\0")?).ok()?;
     let args: Vec<&str> = args.split('\0').collect();
-    let [_pkexec, HELPER, "--end-process", pid, start, signal] = args[..] else {
+    let [_pkexec, HELPER, "--end-process", signal, ref list @ ..] = args[..] else {
         return None;
     };
-    Some(Target {
-        pid: u32::try_from(decimal(pid)?)
-            .ok()
-            .filter(|&p| p > 1 && i32::try_from(p).is_ok())?,
-        start: decimal(start)?,
-        signal: match signal {
-            "TERM" => Signal::Term,
-            "KILL" => Signal::Kill,
-            _ => return None,
-        },
-    })
+    let signal = match signal {
+        "TERM" => Signal::Term,
+        "KILL" => Signal::Kill,
+        _ => return None,
+    };
+    let (pairs, odd) = list.as_chunks::<2>();
+    if pairs.is_empty() || !odd.is_empty() || pairs.len() > MAX_TARGETS {
+        return None;
+    }
+    let targets: Vec<(u32, u64)> = (pairs.iter())
+        .map(|[pid, start]| {
+            let pid = u32::try_from(decimal(pid)?)
+                .ok()
+                .filter(|&p| p > 1 && i32::try_from(p).is_ok())?;
+            Some((pid, decimal(start)?))
+        })
+        .collect::<Option<_>>()?;
+    let twice = (targets.iter().enumerate())
+        .any(|(i, (pid, _))| targets[..i].iter().any(|(p, _)| p == pid));
+    (!twice).then_some(End { signal, targets })
 }
 
 /// ASCII digits with no sign and no leading zero but "0" itself.
@@ -83,30 +101,103 @@ struct Seen {
     euid: u32,
 }
 
-/// What `/proc` shows of the process an End request names.
+/// What `/proc` shows of a process an End request names, as the helper would treat it.
 #[derive(Debug, PartialEq, Eq)]
 enum Found {
+    /// Running with the asked start: the helper signals it.
     Running(Seen),
-    /// Its `stat` reads a later start time: the process asked for ended and the pid is another
-    /// process now.
-    StartDiffers,
+    /// No process at its pid can have the asked start any more, so the helper signals none.
+    Gone,
+    /// A kernel thread, which the helper refuses, or a thread other than its process's first,
+    /// which it cannot open; named by its `stat`.
+    Refused(String),
 }
 
-/// Process `pid` under `proc` checked against `start`; None when its entry cannot be read, as
-/// for a process that is gone or one `hidepid` hides, or when `start` is later than the one it
-/// reads, since a process could still start there. Both files are read through one open of its
-/// directory, so a pid reused meanwhile cannot mix two processes.
-fn seen(proc: &Path, pid: u32, start: u64) -> Option<Found> {
-    let dir = File::open(proc.join(pid.to_string())).ok()?;
+/// `PF_KTHREAD` in `/proc/<pid>/stat`'s flags.
+const KERNEL_THREAD: u64 = 0x0020_0000;
+
+/// Process `pid` under `proc` checked against `start`, `clock` read before this call, and
+/// `sees_all` whether `proc` hides no process from the agent ([`hides_nothing`]). None when its
+/// entry cannot be read, as for a process `hidepid` hides, or when a process could still start
+/// there at `start`. Both files are read through one open of its directory, so a pid reused
+/// meanwhile cannot mix two processes.
+fn seen(proc: &Path, pid: u32, start: u64, clock: Clock, sees_all: bool) -> Option<Found> {
+    // A process that takes the pid after `now` was read starts at `now` or later.
+    let past = start < clock.now;
+    // A fork has its start time before its entry shows, so a missing entry counts only once its
+    // start is a second past.
+    let long_past = start.saturating_add(clock.hz) < clock.now;
+    let dir = match File::open(proc.join(pid.to_string())) {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && sees_all && long_past => {
+            return Some(Found::Gone);
+        }
+        Err(_) => return None,
+    };
     let stat = text(read_at(&dir, c"stat")?);
-    let (name, started) = parse_stat(&stat)?;
+    let (name, flags, started) = parse_stat(&stat)?;
     if started != start {
-        return (start < started).then_some(Found::StartDiffers);
+        return (past || start < started).then_some(Found::Gone);
+    }
+    let status = text(read_at(&dir, c"status")?);
+    let name = printable(name);
+    if flags & KERNEL_THREAD != 0 || status_field(&status, "Tgid:", 0)? != pid {
+        return Some(Found::Refused(name));
     }
     Some(Found::Running(Seen {
-        name: printable(name),
-        euid: effective_uid(&text(read_at(&dir, c"status")?))?,
+        name,
+        euid: effective_uid(&status)?,
     }))
+}
+
+/// CLOCK_BOOTTIME as `now` in the clock ticks `/proc/<pid>/stat` counts start times in, `hz` of
+/// them a second.
+#[derive(Clone, Copy, Debug)]
+struct Clock {
+    now: u64,
+    hz: u64,
+}
+
+/// The [`Clock`] now; `now` 0 when unread, so no start counts as past.
+fn boot_clock() -> Clock {
+    let unread = Clock { now: 0, hz: 0 };
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `ts` is a timespec the call writes.
+    if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) } != 0 {
+        return unread;
+    }
+    // SAFETY: sysconf has no preconditions.
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    match (
+        u64::try_from(ts.tv_sec),
+        u64::try_from(ts.tv_nsec),
+        u64::try_from(hz),
+    ) {
+        (Ok(secs), Ok(nanos), Ok(hz)) => Clock {
+            now: secs * hz + nanos * hz / 1_000_000_000,
+            hz,
+        },
+        _ => unread,
+    }
+}
+
+/// Whether the last mount at `at` in `mountinfo` (`/proc/self/mountinfo`'s text) is a proc file
+/// system without `hidepid`, so every process has an entry the agent can look up.
+fn hides_nothing(mountinfo: &str, at: &str) -> bool {
+    let Some(line) = mountinfo.lines().rfind(|l| l.split(' ').nth(4) == Some(at)) else {
+        return false;
+    };
+    let Some((_, fs)) = line.split_once(" - ") else {
+        return false;
+    };
+    let fs: Vec<&str> = fs.split(' ').collect();
+    fs.first() == Some(&"proc")
+        && fs
+            .get(2)
+            .is_some_and(|opts| !opts.split(',').any(|o| o.starts_with("hidepid=")))
 }
 
 /// The command line of process `pid` under `proc` while it runs with euid 0.
@@ -141,20 +232,25 @@ fn read_at(dir: &File, name: &std::ffi::CStr) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// The name and start time of a `/proc/<pid>/stat` line. The name sits between the first `(` and
-/// the last `)`, since it may hold either; the start time is the 22nd field.
-fn parse_stat(s: &str) -> Option<(&str, u64)> {
+/// The name, flags and start time of a `/proc/<pid>/stat` line. The name sits between the first
+/// `(` and the last `)`, since it may hold either; flags are the 9th field, the start the 22nd.
+fn parse_stat(s: &str) -> Option<(&str, u64, u64)> {
     let open = s.find('(')?;
     let close = s.rfind(')')?;
     let name = s.get(open + 1..close)?;
-    let start = s[close + 1..].split_whitespace().nth(19)?.parse().ok()?;
-    Some((name, start))
+    let f: Vec<&str> = s[close + 1..].split_whitespace().collect();
+    Some((name, f.get(6)?.parse().ok()?, f.get(19)?.parse().ok()?))
+}
+
+/// Number `n` on `/proc/<pid>/status`'s line starting `key`.
+fn status_field(status: &str, key: &str, n: usize) -> Option<u32> {
+    let line = status.lines().find_map(|l| l.strip_prefix(key))?;
+    line.split_whitespace().nth(n)?.parse().ok()
 }
 
 /// The effective uid on `/proc/<pid>/status`'s `Uid:` line (real, effective, saved, fs).
 fn effective_uid(status: &str) -> Option<u32> {
-    let line = status.lines().find_map(|l| l.strip_prefix("Uid:"))?;
-    line.split_whitespace().nth(1)?.parse().ok()
+    status_field(status, "Uid:", 1)
 }
 
 /// Combining marks drawn on one character past this many are dropped.
@@ -244,7 +340,18 @@ pub fn message(
     subject: Option<u32>,
 ) -> Option<String> {
     match action_id {
-        END_ACTION => Some(end_message(Path::new("/proc"), message, caller)),
+        END_ACTION => {
+            let clock = boot_clock();
+            let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+            let sees_all = hides_nothing(&mountinfo, "/proc");
+            Some(end_message(
+                Path::new("/proc"),
+                message,
+                caller,
+                clock,
+                sees_all,
+            ))
+        }
         INSPECT_ACTION => {
             let program = program_name(subject?)?;
             Some(crate::tr!("polkit-inspect", program = program))
@@ -253,36 +360,76 @@ pub fn message(
     }
 }
 
-/// The End Process box's text for the request pkexec `caller` under `proc` makes: the process
-/// named, or polkit's `message` with a line saying it is not found (the pid started after the
-/// asked start, so the helper ends nothing) or that the agent could not check which process it is.
-fn end_message(proc: &Path, message: &str, caller: Option<u32>) -> String {
-    let target = caller
+/// The End Process box's text for the request pkexec `caller` under `proc` makes, `clock` and
+/// `sees_all` as in [`seen`]: a row for every process it lists, under a could-not-check line when
+/// any cannot be checked, one sentence for one process running, or polkit's `message` under that
+/// line when the request cannot be read.
+fn end_message(
+    proc: &Path,
+    message: &str,
+    caller: Option<u32>,
+    clock: Clock,
+    sees_all: bool,
+) -> String {
+    let end = caller
         .and_then(|pid| root_cmdline(proc, pid))
         .and_then(|cmdline| parse_end(&cmdline));
-    let found = target.and_then(|t| Some((t, seen(proc, t.pid, t.start)?)));
-    let note = match found {
-        Some((t, Found::Running(seen))) => return named(t, seen),
-        Some((_, Found::StartDiffers)) => crate::tr!("polkit-process-not-found"),
-        None => crate::tr!("polkit-process-unchecked"),
+    let Some(end) = end else {
+        let note = crate::tr!("polkit-process-unchecked", count = 0);
+        return format!("{}\n{note}", shown(message, MESSAGE_MAX));
     };
-    format!("{}\n{note}", shown(message, MESSAGE_MAX))
+    let found: Vec<Option<Found>> = (end.targets.iter())
+        .map(|&(pid, start)| seen(proc, pid, start, clock, sees_all))
+        .collect();
+    named(&end, &found)
 }
 
-fn named(t: Target, seen: Seen) -> String {
-    let user =
-        crate::agent::user_name(seen.euid).map_or_else(|| seen.euid.to_string(), |u| printable(&u));
-    let signal = match t.signal {
+/// The box's text for `end`'s targets as `found` reads them, in the same order: one sentence for
+/// one process running, else a sentence over a row each, under a could-not-check line when any
+/// is None.
+fn named(end: &End, found: &[Option<Found>]) -> String {
+    let signal = match end.signal {
         Signal::Term => "end",
         Signal::Kill => "kill",
     };
-    crate::tr!(
-        "polkit-end-process",
+    let user = |euid: u32| {
+        crate::agent::user_name(euid).map_or_else(|| euid.to_string(), |u| printable(&u))
+    };
+    if let ([(pid, _)], [Some(Found::Running(seen))]) = (&end.targets[..], found) {
+        return crate::tr!(
+            "polkit-end-process",
+            signal = signal,
+            name = seen.name.clone(),
+            pid = *pid,
+            user = user(seen.euid),
+        );
+    }
+    let count = end.targets.len();
+    let mut lines = Vec::new();
+    if found.iter().any(Option::is_none) {
+        lines.push(crate::tr!("polkit-process-unchecked", count = count));
+    }
+    lines.push(crate::tr!(
+        "polkit-end-processes",
         signal = signal,
-        name = seen.name,
-        pid = t.pid,
-        user = user,
-    )
+        count = count
+    ));
+    for (&(pid, _), found) in end.targets.iter().zip(found) {
+        lines.push(match found {
+            Some(Found::Running(seen)) => crate::tr!(
+                "polkit-end-process-row",
+                name = seen.name.clone(),
+                pid = pid,
+                user = user(seen.euid),
+            ),
+            Some(Found::Gone) => crate::tr!("polkit-end-process-gone", pid = pid),
+            Some(Found::Refused(name)) => {
+                crate::tr!("polkit-end-process-refused", name = name.clone(), pid = pid)
+            }
+            None => crate::tr!("polkit-end-process-unchecked", pid = pid),
+        });
+    }
+    lines.join("\n")
 }
 
 /// The program `pid` runs: a Reprise program's desktop entry name, else its executable's file name.
@@ -304,6 +451,36 @@ fn entry_name(program: &str) -> Option<String> {
     let dirs: Vec<PathBuf> = SYSTEM_APPS.iter().map(PathBuf::from).collect();
     let text = read_desktop_file(&find_file_in(&dirs, &id)?).ok()?;
     Some(parse_desktop_any(&text, &id)?.name)
+}
+
+/// Polkit's End message for the helper's command line `args` after `--end-process`, from the
+/// policy file.
+#[cfg(test)]
+fn policy_end_message(args: &[&str]) -> String {
+    let policy = include_str!("../../../../data/polkit-1/actions/org.reprise.taskmgr.policy");
+    let action = &policy[policy
+        .find(&format!("<action id=\"{END_ACTION}\">"))
+        .unwrap()..];
+    let template = action.split_once("<message>").unwrap().1;
+    let template = template.split_once("</message>").unwrap().0;
+    let command_line = format!("{HELPER} --end-process {}", args.join(" "));
+    template.replace("$(command_line)", &command_line)
+}
+
+/// The longest command line the helper takes after `--end-process`: [`MAX_TARGETS`] pairs at the
+/// largest numbers.
+#[cfg(test)]
+fn longest_end_args() -> Vec<String> {
+    let pairs = (0..MAX_TARGETS as u32)
+        .flat_map(|i| [(i32::MAX as u32 - i).to_string(), u64::MAX.to_string()]);
+    std::iter::once("KILL".to_string()).chain(pairs).collect()
+}
+
+/// Polkit's End message for [`longest_end_args`].
+#[cfg(test)]
+pub(crate) fn longest_end_message() -> String {
+    let args = longest_end_args();
+    policy_end_message(&args.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
 #[cfg(test)]
@@ -339,19 +516,33 @@ mod tests {
     }
 
     #[test]
-    fn the_exact_end_command_line_parses() {
-        assert_eq!(
-            parse_end(&end(&["812", "4567", "TERM"])),
-            Some(Target {
-                pid: 812,
-                start: 4567,
-                signal: Signal::Term
-            })
-        );
-        assert_eq!(
-            parse_end(&end(&["2", "0", "KILL"])).map(|t| t.signal),
-            Some(Signal::Kill)
-        );
+    fn the_cap_is_the_helpers() {
+        let privs = include_str!("../../taskmgr-helper/src/privs.rs");
+        assert!(privs.contains(&format!("pub const MAX_TARGETS: usize = {MAX_TARGETS};")));
+    }
+
+    #[test]
+    fn end_command_lines_parse_as_the_helper_parses_them() {
+        let text = include_str!("../../taskmgr-helper/tests/end-args.txt");
+        let lines: Vec<&str> = text.lines().filter(|l| !l.starts_with('#')).collect();
+        assert!(lines.len() > 20);
+        for line in lines {
+            let (verdict, rest) = line.split_once(' ').unwrap_or((line, ""));
+            let rest: Vec<&str> = match rest {
+                "" => Vec::new(),
+                r => r.split(',').collect(),
+            };
+            let parsed = parse_end(&end(&rest));
+            assert_eq!(parsed.is_some(), verdict == "take", "{line}");
+            let Some(parsed) = parsed else { continue };
+            let signal = match parsed.signal {
+                Signal::Term => "TERM",
+                Signal::Kill => "KILL",
+            };
+            let pairs = (parsed.targets.iter()).flat_map(|(p, s)| [p.to_string(), s.to_string()]);
+            let back: Vec<String> = std::iter::once(signal.to_string()).chain(pairs).collect();
+            assert_eq!(back, rest, "{line} reads back as written");
+        }
     }
 
     /// Forms pkexec still runs the helper for: its options, and a program found on PATH.
@@ -359,7 +550,7 @@ mod tests {
         let with = |before: &[&'static str], program: &'static str| {
             let mut args = vec!["pkexec"];
             args.extend_from_slice(before);
-            args.extend_from_slice(&[program, "--end-process", "812", "4567", "KILL"]);
+            args.extend_from_slice(&[program, "--end-process", "KILL", "812", "4567"]);
             cmdline(&args)
         };
         vec![
@@ -380,26 +571,10 @@ mod tests {
     #[test]
     fn any_other_end_command_line_is_refused() {
         let mut refused: Vec<(&str, Vec<u8>)> = vec![
-            ("extra argument", end(&["812", "4567", "TERM", "x"])),
-            ("missing signal", end(&["812", "4567"])),
-            ("reordered", end(&["4567", "TERM", "812"])),
-            ("two in one", end(&["812 4567", "TERM"])),
-            ("lower case signal", end(&["812", "4567", "term"])),
-            ("other signal", end(&["812", "4567", "HUP"])),
-            ("sign", end(&["+812", "4567", "TERM"])),
-            ("leading zero", end(&["0812", "4567", "TERM"])),
-            ("negative", end(&["-1", "4567", "TERM"])),
-            ("pid 0", end(&["0", "4567", "TERM"])),
-            ("pid 1", end(&["1", "4567", "TERM"])),
-            ("past pid_t", end(&["2147483648", "4567", "TERM"])),
-            ("past u64", end(&["812", "18446744073709551616", "TERM"])),
-            ("start leading zero", end(&["812", "04567", "TERM"])),
-            ("start not a number", end(&["812", "45x67", "TERM"])),
-            ("empty start", end(&["812", "", "TERM"])),
             ("inspect", cmdline(&["pkexec", HELPER, "--inspect"])),
             (
                 "no final NUL",
-                end(&["812", "4567", "TERM"])
+                end(&["TERM", "812", "4567"])
                     .split_last()
                     .unwrap()
                     .1
@@ -407,7 +582,7 @@ mod tests {
             ),
             (
                 "not UTF-8",
-                [end(&["812", "4567", "TERM"]), b"\xff\0".to_vec()].concat(),
+                [end(&["TERM", "812", "4567"]), b"\xff\0".to_vec()].concat(),
             ),
             ("empty", Vec::new()),
         ];
@@ -422,7 +597,7 @@ mod tests {
         let tail = "S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 777 19";
         assert_eq!(
             parse_stat(&format!("42 (a) (b c)) {tail}")),
-            Some(("a) (b c)", 777))
+            Some(("a) (b c)", 6, 777))
         );
     }
 
@@ -447,20 +622,43 @@ mod tests {
     }
 
     const STAT: &str = "812 (ssh\u{202E}d) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 4567 19";
-    const STATUS: &str = "Name:\tsshd\nUid:\t1000\t0\t0\t0\nGid:\t0\t0\t0\t0\n";
+    const STATUS: &str = "Name:\tsshd\nTgid:\t812\nUid:\t1000\t0\t0\t0\nGid:\t0\t0\t0\t0\n";
     const ROOT_STATUS: &str = "Uid:\t1000\t0\t0\t0\n";
     const USER_STATUS: &str = "Uid:\t1000\t1000\t1000\t1000\n";
     /// The pid of the fixture's caller, pkexec.
     const CALLER: u32 = 900;
+    /// The clock when the fixture's requests are read, a second and more past every start it lists.
+    const CLOCK: Clock = Clock {
+        now: 10_000,
+        hz: 100,
+    };
 
-    /// A `/proc` holding the target 812 and a caller [`CALLER`] with `status` and `cmdline`.
+    /// The second target, 813, a process of a uid with no name.
+    const STAT_813: &str = "813 (worker) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 5000 19";
+    const STATUS_813: &str = "Tgid:\t813\nUid:\t1000\t4000000\t4000000\t4000000\n";
+    /// A kernel thread, 2.
+    const STAT_2: &str = "2 (kthreadd) S 0 0 0 0 -1 2129984 0 0 0 0 0 0 0 0 20 0 1 0 3 0";
+    const STATUS_2: &str = "Tgid:\t2\nUid:\t0\t0\t0\t0\n";
+    /// A thread of 812 other than its first, 815.
+    const STAT_815: &str = "815 (ssh-worker) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 4600 9";
+    const STATUS_815: &str = "Tgid:\t812\nUid:\t0\t0\t0\t0\n";
+
+    /// A `/proc` holding the targets 812 and 813, the kernel thread 2, the thread 815 and a caller
+    /// [`CALLER`] with `status` and `cmdline`.
     fn fixture(tag: &str, status: &str, cmdline: &[u8]) -> PathBuf {
         let root =
             std::env::temp_dir().join(format!("reprise-polkit-{tag}-{}", std::process::id()));
-        let target = root.join("812");
-        std::fs::create_dir_all(&target).unwrap();
-        std::fs::write(target.join("stat"), STAT).unwrap();
-        std::fs::write(target.join("status"), STATUS).unwrap();
+        for (pid, stat, status) in [
+            ("812", STAT, STATUS),
+            ("813", STAT_813, STATUS_813),
+            ("2", STAT_2, STATUS_2),
+            ("815", STAT_815, STATUS_815),
+        ] {
+            let target = root.join(pid);
+            std::fs::create_dir_all(&target).unwrap();
+            std::fs::write(target.join("stat"), stat).unwrap();
+            std::fs::write(target.join("status"), status).unwrap();
+        }
         let caller = root.join(CALLER.to_string());
         std::fs::create_dir_all(&caller).unwrap();
         std::fs::write(caller.join("status"), status).unwrap();
@@ -471,69 +669,227 @@ mod tests {
     #[test]
     fn a_process_is_named_by_its_own_entry_only_while_its_start_matches() {
         let root = fixture("seen", ROOT_STATUS, b"");
+        const NOW: u64 = CLOCK.now;
+        let seen = |pid, start, now, sees_all| {
+            let clock = Clock { now, ..CLOCK };
+            seen(&root, pid, start, clock, sees_all)
+        };
         let running = Found::Running(Seen {
             name: "ssh?d".into(),
             euid: 0,
         });
-        assert_eq!(seen(&root, 812, 4567), Some(running));
-        assert_eq!(seen(&root, 812, 4566), Some(Found::StartDiffers));
-        assert_eq!(seen(&root, 812, 4568), None, "a start still to come");
-        assert_eq!(seen(&root, 813, 4567), None, "no such pid");
+        assert_eq!(seen(812, 4567, NOW, true), Some(running));
+        assert_eq!(
+            seen(812, 4566, NOW, true),
+            Some(Found::Gone),
+            "started later"
+        );
+        assert_eq!(
+            seen(812, 4568, NOW, true),
+            Some(Found::Gone),
+            "a past start"
+        );
+        assert_eq!(seen(812, 4568, 4568, true), None, "a start still to come");
+        assert_eq!(seen(814, 4567, NOW, true), Some(Found::Gone), "no such pid");
+        assert_eq!(seen(814, 4567, 4567, true), None, "no pid, a start to come");
+        assert_eq!(
+            seen(814, 4567, 4667, true),
+            None,
+            "no pid, a start within a second"
+        );
+        assert_eq!(seen(814, 4567, 4668, true), Some(Found::Gone));
+        assert_eq!(
+            seen(814, 4567, NOW, false),
+            None,
+            "no pid where some are hidden"
+        );
+        assert_eq!(
+            seen(2, 3, NOW, true),
+            Some(Found::Refused("kthreadd".into()))
+        );
+        assert_eq!(
+            seen(815, 4600, NOW, true),
+            Some(Found::Refused("ssh-worker".into())),
+            "a thread other than its process's first"
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn the_agents_own_process_is_seen() {
+    fn the_agents_own_process_is_seen_and_its_second_thread_refused() {
+        let proc = Path::new("/proc");
+        let read = |pid: u32| {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+            let (name, _, start) = parse_stat(&stat).unwrap();
+            (printable(name), start)
+        };
         let pid = std::process::id();
-        let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
-        let (name, start) = parse_stat(&stat).unwrap();
+        let (name, start) = read(pid);
         // SAFETY: geteuid has no preconditions.
         let euid = unsafe { libc::geteuid() };
-        let running = Found::Running(Seen {
-            name: printable(name),
-            euid,
+        let running = Found::Running(Seen { name, euid });
+        assert_eq!(seen(proc, pid, start, boot_clock(), true), Some(running));
+        assert!(start < boot_clock().now);
+
+        let (tid_tx, tid_rx) = std::sync::mpsc::channel();
+        let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || {
+            // SAFETY: gettid has no preconditions.
+            tid_tx.send(unsafe { libc::gettid() } as u32).unwrap();
+            let _ = stop_rx.recv();
         });
-        assert_eq!(seen(Path::new("/proc"), pid, start), Some(running));
+        let tid = tid_rx.recv().unwrap();
+        let (name, start) = read(tid);
+        let refused = seen(proc, tid, start, boot_clock(), true);
+        stop_tx.send(()).unwrap();
+        thread.join().unwrap();
+        assert_eq!(refused, Some(Found::Refused(name)));
     }
 
     fn end_box(tag: &str, status: &str, cmdline: &[u8], message: &str) -> String {
         let root = fixture(tag, status, cmdline);
-        let shown = end_message(&root, message, Some(CALLER));
+        let shown = end_message(&root, message, Some(CALLER), CLOCK, true);
         std::fs::remove_dir_all(root).unwrap();
         shown
     }
 
-    const NOT_FOUND: &str = "The process could not be found. It may have ended.";
-    const UNCHECKED: &str = "Reprise could not check which process this ends.";
+    const UNCHECKED_ONE: &str = "Reprise could not check which process this ends.";
+    const UNCHECKED: &str = "Reprise could not check which processes this ends.";
 
     #[test]
     fn the_end_box_names_the_process_pkexec_runs_the_helper_for() {
-        let term = end_box("term", ROOT_STATUS, &end(&["812", "4567", "TERM"]), "m");
+        let term = end_box("term", ROOT_STATUS, &end(&["TERM", "812", "4567"]), "m");
         assert_eq!(term, "End ssh?d (PID 812, running as root)?");
-        let kill = end_box("kill", ROOT_STATUS, &end(&["812", "4567", "KILL"]), "m");
+        let kill = end_box("kill", ROOT_STATUS, &end(&["KILL", "812", "4567"]), "m");
         assert_eq!(kill, "Kill ssh?d (PID 812, running as root)?");
     }
 
     #[test]
-    fn the_end_box_says_not_found_only_when_the_pid_started_after_the_asked_start() {
-        let line = end(&["812", "4566", "TERM"]);
-        let shown = end_box("earlier", ROOT_STATUS, &line, "Generic.");
-        assert_eq!(shown, format!("Generic.\n{NOT_FOUND}"));
-        let line = end(&["812", "4568", "TERM"]);
-        let shown = end_box("later", ROOT_STATUS, &line, "Generic.");
-        assert_eq!(shown, format!("Generic.\n{UNCHECKED}"));
+    fn the_end_box_names_every_process_of_a_list_on_a_row_of_its_own() {
+        let line = end(&["TERM", "813", "5000", "812", "4567"]);
+        let term = end_box("list", ROOT_STATUS, &line, "m");
+        assert_eq!(
+            term,
+            "End these 2 processes?\n\
+             worker (PID 813, running as 4000000)\n\
+             ssh?d (PID 812, running as root)"
+        );
+        let line = end(&["KILL", "812", "4567", "813", "5000"]);
+        let kill = end_box("killlist", ROOT_STATUS, &line, "m");
+        assert!(
+            kill.starts_with("Kill these 2 processes?\nssh?d (PID 812"),
+            "{kill}"
+        );
+    }
+
+    #[test]
+    fn the_end_box_says_which_processes_ended_or_cannot_be_ended() {
+        let line = end(&["TERM", "812", "4566"]);
+        let gone = end_box("earlier", ROOT_STATUS, &line, "Generic.");
+        assert_eq!(gone, "End this process?\nPID 812 (no longer running)");
+        let line = end(&[
+            "KILL", "812", "4567", "814", "5000", "2", "3", "815", "4600",
+        ]);
+        let mixed = end_box("mixed", ROOT_STATUS, &line, "Generic.");
+        assert_eq!(
+            mixed,
+            "Kill these 4 processes?\n\
+             ssh?d (PID 812, running as root)\n\
+             PID 814 (no longer running)\n\
+             kthreadd (PID 2, cannot be ended)\n\
+             ssh-worker (PID 815, cannot be ended)"
+        );
+    }
+
+    #[test]
+    fn a_process_the_box_cannot_check_is_a_row_under_the_could_not_check_line() {
+        let line = end(&["TERM", "812", "20000"]);
+        let one = end_box("later", ROOT_STATUS, &line, "Generic.");
+        assert_eq!(
+            one,
+            format!("{UNCHECKED_ONE}\nEnd this process?\nPID 812 (could not be checked)")
+        );
+        let line = end(&["KILL", "812", "4567", "813", "20000", "814", "5000"]);
+        let list = end_box("laterlist", ROOT_STATUS, &line, "Generic.");
+        assert_eq!(
+            list,
+            format!(
+                "{UNCHECKED}\nKill these 3 processes?\n\
+                 ssh?d (PID 812, running as root)\n\
+                 PID 813 (could not be checked)\n\
+                 PID 814 (no longer running)"
+            )
+        );
+        let line = end(&["TERM", "812", "4567", "814", "5000"]);
+        let root = fixture("hidepid", ROOT_STATUS, &line);
+        let hidden = end_message(&root, "Generic.", Some(CALLER), CLOCK, false);
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(
+            hidden,
+            format!(
+                "{UNCHECKED}\nEnd these 2 processes?\n\
+                 ssh?d (PID 812, running as root)\n\
+                 PID 814 (could not be checked)"
+            ),
+            "no entry where /proc may hide processes"
+        );
+    }
+
+    #[test]
+    fn only_a_proc_mount_without_hidepid_hides_nothing() {
+        let line = |at: &str, fs: &str, opts: &str| {
+            format!(
+                "22 28 0:21 / {at} rw,nosuid,nodev,noexec,relatime shared:12 - {fs} proc {opts}"
+            )
+        };
+        let plain = line("/proc", "proc", "rw");
+        let hidden = line("/proc", "proc", "rw,hidepid=invisible,gid=10");
+        let other = line("/sys", "sysfs", "rw");
+        assert!(hides_nothing(
+            &[other.clone(), plain.clone()].join("\n"),
+            "/proc"
+        ));
+        assert!(!hides_nothing(&hidden, "/proc"));
+        assert!(
+            !hides_nothing(&[plain.clone(), hidden.clone()].join("\n"), "/proc"),
+            "the last mount at /proc is the one seen"
+        );
+        assert!(hides_nothing(&[hidden, plain].join("\n"), "/proc"));
+        assert!(!hides_nothing(&other, "/proc"), "no /proc mount");
+        assert!(!hides_nothing(&line("/proc", "tmpfs", "rw"), "/proc"));
+    }
+
+    #[test]
+    fn every_pid_of_a_capped_list_shows_whole_however_long_its_command_line() {
+        let fakes = (0..MAX_TARGETS as u32 - 2).map(|i| (2147483647 - i, u64::MAX));
+        let pairs: Vec<(u32, u64)> = fakes.chain([(813, 5000), (812, 4567)]).collect();
+        let numbers: Vec<String> = (pairs.iter())
+            .flat_map(|(pid, start)| [pid.to_string(), start.to_string()])
+            .collect();
+        let mut args = vec!["KILL"];
+        args.extend(numbers.iter().map(String::as_str));
+        let message = policy_end_message(&args);
+
+        let shown = end_box("capped", ROOT_STATUS, &end(&args), &message);
+        let lines: Vec<&str> = shown.lines().collect();
+        assert_eq!(lines[..2], [UNCHECKED, "Kill these 16 processes?"]);
+        let mut rows: Vec<String> = (pairs[..MAX_TARGETS - 2].iter())
+            .map(|(pid, _)| format!("PID {pid} (could not be checked)"))
+            .collect();
+        rows.push("worker (PID 813, running as 4000000)".into());
+        rows.push("ssh?d (PID 812, running as root)".into());
+        assert_eq!(lines[2..], rows);
     }
 
     #[test]
     fn the_end_box_says_it_could_not_check_when_it_cannot_read_or_parse_the_request() {
         let mut cases = pkexec_forms();
-        cases.push(("gone or hidden target", end(&["813", "4567", "TERM"])));
-        cases.push(("extra argument", end(&["812", "4567", "TERM", "x"])));
+        cases.push(("extra argument", end(&["TERM", "812", "4567", "x"])));
         for (why, line) in cases {
             let shown = end_box("unparsed", ROOT_STATUS, &line, "Generic.");
             assert_eq!(shown, format!("Generic.\n{UNCHECKED}"), "{why}");
         }
-        let line = end(&["812", "4567", "TERM"]);
+        let line = end(&["TERM", "812", "4567"]);
         let user = end_box("user", USER_STATUS, &line, "Generic.");
         assert_eq!(
             user,
@@ -542,7 +898,7 @@ mod tests {
         );
         let root = fixture("hidden", ROOT_STATUS, &line);
         for (why, caller) in [("hidden caller", Some(CALLER + 1)), ("no caller", None)] {
-            let shown = end_message(&root, "Generic.", caller);
+            let shown = end_message(&root, "Generic.", caller, CLOCK, true);
             assert_eq!(shown, format!("Generic.\n{UNCHECKED}"), "{why}");
         }
         std::fs::remove_dir_all(root).unwrap();
@@ -555,6 +911,19 @@ mod tests {
         assert_eq!(spoof, format!("Run `x?End sshd?'.\n{UNCHECKED}"));
         let long = end_box("long", ROOT_STATUS, &line, &"a".repeat(MESSAGE_MAX * 4));
         assert_eq!(long, format!("{}...\n{UNCHECKED}", "a".repeat(MESSAGE_MAX)));
+    }
+
+    #[test]
+    fn the_longest_message_for_a_list_the_helper_takes_shows_whole_under_pkexecs_options() {
+        let message = longest_end_message();
+        assert!(message.chars().count() <= MESSAGE_MAX, "{}", message.len());
+        let args = longest_end_args();
+        let mut line = vec!["pkexec", "--keep-cwd", HELPER, "--end-process"];
+        line.extend(args.iter().map(String::as_str));
+        let line = cmdline(&line);
+        assert_eq!(parse_end(&line), None);
+        let shown = end_box("longest", ROOT_STATUS, &line, &message);
+        assert_eq!(shown, format!("{message}\n{UNCHECKED}"));
     }
 
     #[test]

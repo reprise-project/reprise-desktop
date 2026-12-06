@@ -116,7 +116,14 @@ fn inspecting_keeps_only_cap_sys_ptrace_and_reads_facts_under_its_filter() {
     };
     assert!(f.io.is_some() && f.memory.is_some());
     let exe = f.exe.unwrap();
-    assert!(exe.ends_with(b"/reprise-taskmgr-helper"), "{exe:?}");
+    assert!(exe.path.ends_with(b"/reprise-taskmgr-helper"), "{exe:?}");
+    let file = std::fs::metadata(bin_path()).unwrap();
+    use std::os::unix::fs::MetadataExt;
+    assert_eq!(
+        (exe.dev, exe.ino),
+        (file.dev(), file.ino()),
+        "the program file's own"
+    );
     let held = [format!("/proc/{pid}"), format!("/proc/{pid}/fd")].map(String::into_bytes);
     let fds: Vec<u32> = (f.files.unwrap().iter())
         .filter(|o| !held.contains(&o.target))
@@ -158,7 +165,7 @@ fn inspecting_reads_another_processs_facts() {
         panic!("the sleeper is running");
     };
     assert!(f.io.is_some(), "its io");
-    assert!(f.exe.unwrap().ends_with(b"/sleep"), "its exe");
+    assert!(f.exe.unwrap().path.ends_with(b"/sleep"), "its exe");
 }
 
 #[test]
@@ -189,44 +196,78 @@ fn the_watchdogs_alarm_ends_the_helper_though_its_starter_ignored_it() {
     assert_eq!(status.signal(), Some(libc::SIGALRM), "{status}");
 }
 
-/// `--end-process` for `pid`, `start` and `signal`, with `input` as its stdin: its one reply and
-/// exit code; None where no user namespace can be made.
-fn end_process(pid: u32, start: u64, signal: &str, input: Stdio) -> Option<(Ended, Option<i32>)> {
-    let (pid, start) = (pid.to_string(), start.to_string());
-    let args = ["--end-process", &pid, &start, signal];
+/// `--end-process` with `signal` for `targets`, each a pid and start time, with `input` as its
+/// stdin: its replies and exit code; None where no user namespace can be made.
+fn end_process(
+    signal: &str,
+    targets: &[(u32, u64)],
+    input: Stdio,
+) -> Option<(Vec<Ended>, Option<i32>)> {
+    let list = targets
+        .iter()
+        .flat_map(|(p, s)| [p.to_string(), s.to_string()]);
+    let args: Vec<String> = ["--end-process".into(), signal.into()]
+        .into_iter()
+        .chain(list)
+        .collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut child = in_namespace("", &args, input).unwrap();
     let mut output = greeted(&mut child)?;
-    let ended = Ended::decode(&proto::read_reply(&mut output).unwrap()).unwrap();
+    let ended = (targets.iter())
+        .map(|_| Ended::decode(&proto::read_reply(&mut output).unwrap()).unwrap())
+        .collect();
     let mut rest = Vec::new();
     output.read_to_end(&mut rest).unwrap();
-    assert!(rest.is_empty(), "one reply");
+    assert!(rest.is_empty(), "one reply per target");
     Some((ended, child.wait().unwrap().code()))
 }
 
-#[test]
-fn end_process_signals_the_one_process_its_command_line_names_and_reads_nothing() {
-    let mut sleeper = Command::new("sleep").arg("60").spawn().unwrap();
-    let pid = sleeper.id();
+/// A `sleep 60` and its pid and start time.
+fn sleeper() -> (std::process::Child, (u32, u64)) {
+    let child = Command::new("sleep").arg("60").spawn().unwrap();
+    let pid = child.id();
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
     let start = reprise_taskmgr_helper::end::parse_stat(&stat).unwrap().1;
-    let Some(later) = end_process(pid, start + 1, "TERM", Stdio::null()) else {
-        let _ = sleeper.kill();
-        let _ = sleeper.wait();
+    (child, (pid, start))
+}
+
+#[test]
+fn end_process_signals_the_processes_its_command_line_lists_and_reads_nothing() {
+    let (mut first, a) = sleeper();
+    let (mut second, b) = sleeper();
+    let later = (b.0, b.1 + 1);
+    let Some(replies) = end_process("TERM", &[later], Stdio::null()) else {
+        for c in [&mut first, &mut second] {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
         return;
     };
     // The exit code says the helper read back CAP_KILL alone, no new privileges and its filter.
-    assert_eq!(later, (Ended::Gone, Some(0)), "a later start is left alone");
-    assert!(sleeper.try_wait().unwrap().is_none());
+    assert_eq!(
+        replies,
+        (vec![Ended::Gone], Some(0)),
+        "a later start is left alone"
+    );
+    assert!(second.try_wait().unwrap().is_none());
 
     let (unread, mut writer) = std::io::pipe().unwrap();
     let facts = Request::Facts {
-        pid,
+        pid: a.0,
         fields: Fields::IO,
     };
     writer.write_all(&facts.encode()).unwrap();
-    let ended = end_process(pid, start, "TERM", Stdio::from(unread.try_clone().unwrap()));
-    assert_eq!(ended, Some((Ended::Sent, Some(0))));
-    assert_eq!(sleeper.wait().unwrap().signal(), Some(libc::SIGTERM));
+    let gone = (2_000_000_000, 5);
+    let input = Stdio::from(unread.try_clone().unwrap());
+    let ended = end_process("TERM", &[a, gone, b], input);
+    assert_eq!(
+        ended,
+        Some((vec![Ended::Sent, Ended::Gone, Ended::Sent], Some(0))),
+        "a pid gone in the middle of the list ends nothing and stops nothing"
+    );
+    for c in [&mut first, &mut second] {
+        assert_eq!(c.wait().unwrap().signal(), Some(libc::SIGTERM));
+    }
     drop(writer);
     let mut left = Vec::new();
     (&unread).read_to_end(&mut left).unwrap();
@@ -239,11 +280,28 @@ fn end_process_signals_the_one_process_its_command_line_names_and_reads_nothing(
 
 #[test]
 fn end_process_with_a_command_line_out_of_place_ends_nothing() {
+    let (mut child, (pid, start)) = sleeper();
+    let (pid, start) = (pid.to_string(), start.to_string());
+    let seventeen: Vec<String> = (0..17)
+        .flat_map(|i| [(3_000_000 + i).to_string(), "5".into()])
+        .collect();
+    let seventeen: Vec<&str> = seventeen.iter().map(String::as_str).collect();
+    let over_cap = [
+        &["--end-process", "TERM", &pid, &start][..],
+        &seventeen[2..],
+    ]
+    .concat();
     for args in [
         &["--end-process"][..],
-        &["--end-process", "1", "0", "KILL"],
-        &["--end-process", "42", "5", "STOP"],
-        &["--end-process", "42", "5"],
+        &["--end-process", "TERM"],
+        &["--end-process", "KILL", "1", "0"],
+        &["--end-process", "STOP", &pid, &start],
+        &["--end-process", &pid, &start, "TERM"],
+        &["--end-process", "TERM", &pid, &start, "42"],
+        &["--end-process", "TERM", &pid, &start, &pid, &start],
+        &["--end-process", "TERM", &pid, &start, "1", "5"],
+        &["--end-process", "TERM", &pid, &start, "x", "5"],
+        &over_cap,
     ] {
         let out = Command::new(bin_path())
             .args(args)
@@ -253,6 +311,12 @@ fn end_process_with_a_command_line_out_of_place_ends_nothing() {
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(out.stdout.is_empty(), "{args:?}: no greeting");
     }
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "a list refused whole ends none of it"
+    );
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 #[test]

@@ -15,55 +15,77 @@ pub const CAP_SYS_PTRACE: u32 = 19;
 pub enum Mode {
     /// `--inspect`: facts and sockets of any process.
     Inspect,
-    /// `--end-process PID START TERM|KILL`: End Process on that one process.
+    /// `--end-process`: End Process on the processes its command line lists.
     End,
 }
 
-/// The process `--end-process` ends: `pid` while it is the one that started `start` ticks after
-/// boot, with `signal`.
+/// The most processes one `--end-process` ends. The password box names every one on a row of
+/// its own, so a request can hide none of them below the fold.
+pub const MAX_TARGETS: usize = 16;
+
+/// A process `--end-process` ends: `pid` while it is the one that started `start` ticks after
+/// boot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Target {
     pub pid: u32,
     pub start: u64,
-    pub signal: Signal,
 }
 
-/// The helper's command line: `--inspect`, or `--end-process PID START TERM|KILL`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What `--end-process` ends: one to [`MAX_TARGETS`] processes, no pid twice, each with `signal`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ends {
+    pub signal: Signal,
+    pub targets: Vec<Target>,
+}
+
+/// The helper's command line: `--inspect`, or `--end-process TERM|KILL PID START [PID START]...`.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Run {
     Inspect,
-    End(Target),
+    End(Ends),
 }
 
 impl Run {
-    /// The command line `args` (without the program); None for anything out of place.
+    /// The command line `args` (without the program); None for anything out of place. One pair
+    /// out of place refuses the whole list.
     pub fn from_args(args: &[OsString]) -> Option<Run> {
         let args: Vec<&str> = args.iter().map(|a| a.to_str()).collect::<Option<_>>()?;
         match args[..] {
             ["--inspect"] => Some(Run::Inspect),
-            ["--end-process", pid, start, signal] => Some(Run::End(Target {
-                pid: (u32::try_from(decimal(pid)?).ok())
-                    .filter(|&p| p > 1 && i32::try_from(p).is_ok())?,
-                start: decimal(start)?,
-                signal: Signal::from_arg(signal)?,
-            })),
+            ["--end-process", signal, ref list @ ..] => {
+                let signal = Signal::from_arg(signal)?;
+                let (pairs, odd) = list.as_chunks::<2>();
+                if pairs.is_empty() || !odd.is_empty() || pairs.len() > MAX_TARGETS {
+                    return None;
+                }
+                let targets: Vec<Target> = (pairs.iter())
+                    .map(|[pid, start]| {
+                        Some(Target {
+                            pid: (u32::try_from(decimal(pid)?).ok())
+                                .filter(|&p| p > 1 && i32::try_from(p).is_ok())?,
+                            start: decimal(start)?,
+                        })
+                    })
+                    .collect::<Option<_>>()?;
+                let twice = (targets.iter().enumerate())
+                    .any(|(i, t)| targets[..i].iter().any(|u| u.pid == t.pid));
+                (!twice).then_some(Run::End(Ends { signal, targets }))
+            }
             _ => None,
         }
     }
 
-    pub fn args(self) -> Vec<String> {
+    pub fn args(&self) -> Vec<String> {
         match self {
             Run::Inspect => vec!["--inspect".into()],
-            Run::End(t) => vec![
-                "--end-process".into(),
-                t.pid.to_string(),
-                t.start.to_string(),
-                t.signal.arg().into(),
-            ],
+            Run::End(e) => ["--end-process".into(), e.signal.arg().into()]
+                .into_iter()
+                .chain((e.targets.iter()).flat_map(|t| [t.pid.to_string(), t.start.to_string()]))
+                .collect(),
         }
     }
 
-    pub fn mode(self) -> Mode {
+    pub fn mode(&self) -> Mode {
         match self {
             Run::Inspect => Mode::Inspect,
             Run::End(_) => Mode::End,
@@ -246,36 +268,57 @@ mod tests {
         Run::from_args(&a.iter().map(OsString::from).collect::<Vec<_>>())
     }
 
-    #[test]
-    fn the_command_line_names_the_mode_and_the_one_process_to_end() {
-        assert_eq!(run(&["--inspect"]), Some(Run::Inspect));
-        let end = Run::End(Target {
-            pid: 4242,
-            start: 98765,
-            signal: Signal::Term,
-        });
-        assert_eq!(run(&["--end-process", "4242", "98765", "TERM"]), Some(end));
-        assert_eq!(end.mode(), Mode::End);
-        let kill = run(&["--end-process", "2", "0", "KILL"]).unwrap();
-        assert_eq!(
-            kill,
-            Run::End(Target {
-                pid: 2,
-                start: 0,
-                signal: Signal::Kill
+    /// Each line of `tests/end-args.txt`, which the polkit agent's tests read too: whether both
+    /// take it, and the arguments after `--end-process`.
+    fn end_args() -> Vec<(bool, Vec<&'static str>)> {
+        let text = include_str!("../tests/end-args.txt");
+        (text.lines())
+            .filter(|l| !l.starts_with('#'))
+            .map(|l| {
+                let (verdict, args) = l.split_once(' ').unwrap_or((l, ""));
+                let args = match args {
+                    "" => Vec::new(),
+                    a => a.split(',').collect(),
+                };
+                (verdict == "take", args)
             })
-        );
-        let highest = run(&["--end-process", "2147483647", "5", "TERM"]);
-        assert_eq!(highest.map(Run::mode), Some(Mode::End), "the highest pid_t");
-        for r in [Run::Inspect, end, kill] {
-            let args = r.args();
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            assert_eq!(run(&args), Some(r), "{args:?} reads back");
+            .collect()
+    }
+
+    #[test]
+    fn the_end_command_line_takes_a_signal_and_up_to_sixteen_distinct_pids_whole_or_not_at_all() {
+        let lines = end_args();
+        assert!(lines.iter().any(|(take, _)| *take) && lines.iter().any(|(take, _)| !*take));
+        for (take, rest) in lines {
+            let args: Vec<&str> = ["--end-process"].into_iter().chain(rest).collect();
+            let parsed = run(&args);
+            assert_eq!(parsed.is_some(), take, "{args:?}");
+            let Some(parsed) = parsed else { continue };
+            assert_eq!(parsed.mode(), Mode::End);
+            assert_eq!(parsed.args(), args, "{args:?} reads back as written");
         }
+        let three = run(&[
+            "--end-process",
+            "KILL",
+            "812",
+            "4567",
+            "813",
+            "4568",
+            "900",
+            "0",
+        ]);
+        let Some(Run::End(ends)) = three else {
+            panic!("three targets");
+        };
+        assert_eq!(ends.signal, Signal::Kill);
+        let targets: Vec<(u32, u64)> = ends.targets.iter().map(|t| (t.pid, t.start)).collect();
+        assert_eq!(targets, [(812, 4567), (813, 4568), (900, 0)], "in order");
     }
 
     #[test]
     fn a_command_line_out_of_place_is_refused() {
+        assert_eq!(run(&["--inspect"]), Some(Run::Inspect));
+        assert_eq!(Run::Inspect.args(), ["--inspect"]);
         for bad in [
             &[][..],
             &["--end-process"],
@@ -283,24 +326,7 @@ mod tests {
             &["--inspect", "1"],
             &["-i"],
             &["--inspect="],
-            &["--end-process", "4242", "98765"],
-            &["--end-process", "4242", "98765", "TERM", "x"],
-            &["--end-process", "1", "5", "TERM"],
-            &["--end-process", "0", "5", "TERM"],
-            &["--end-process", "+42", "5", "TERM"],
-            &["--end-process", "-42", "5", "TERM"],
-            &["--end-process", "042", "5", "TERM"],
-            &["--end-process", " 42", "5", "TERM"],
-            &["--end-process", "2147483648", "5", "TERM"],
-            &["--end-process", "4294967295", "5", "TERM"],
-            &["--end-process", "4294967296", "5", "TERM"],
-            &["--end-process", "42", "", "TERM"],
-            &["--end-process", "42", "05", "TERM"],
-            &["--end-process", "42", "18446744073709551616", "TERM"],
-            &["--end-process", "42", "5", "term"],
-            &["--end-process", "42", "5", "STOP"],
-            &["--end-process", "42", "5", "15"],
-            &["--end-process", "42", "TERM", "5"],
+            &["--end-process", "4242", "98765", "TERM"],
         ] {
             assert_eq!(run(bad), None, "{bad:?}");
         }
@@ -308,7 +334,7 @@ mod tests {
         let not_utf8 = OsString::from_vec(b"--inspect\xff".to_vec());
         assert_eq!(Run::from_args(&[not_utf8]), None);
         let pid = OsString::from_vec(b"42\xff".to_vec());
-        let args = ["--end-process".into(), pid, "5".into(), "TERM".into()];
+        let args = ["--end-process".into(), "TERM".into(), pid, "5".into()];
         assert_eq!(Run::from_args(&args), None);
     }
 
