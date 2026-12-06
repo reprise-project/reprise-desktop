@@ -910,7 +910,12 @@ impl State {
             Action::Overview => self.toggle_overview(),
             Action::SnapLayouts => crate::snappickerview::toggle(self),
             Action::DisplaySwitcher => crate::projectorview::bind(self, bind_mods),
-            Action::FocusTaskbar => self.focus_taskbar(false),
+            Action::FocusTaskbar => {
+                // Shift steps back only when it is added to a chord bound without it.
+                let own = (self.config.keybinds.iter())
+                    .any(|b| b.action == Action::FocusTaskbar && b.mods == bind_mods);
+                self.hop_taskbar(bind_mods & keys::MOD_SHIFT != 0 && !own)
+            }
             Action::FocusTray => self.focus_taskbar(true),
             Action::ClipboardHistory => self.toggle_clipview(),
             Action::EmojiPicker => self.toggle_emoji(),

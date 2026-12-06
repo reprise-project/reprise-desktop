@@ -141,6 +141,13 @@ pub fn focus(state: &mut State, bar: TreeId, at: TaskbarHit) {
     }
 }
 
+/// The task button whose panel shows or waits to show.
+#[cfg(test)]
+pub(crate) fn armed_for(state: &State) -> Option<(TreeId, usize)> {
+    let v = &state.task_preview;
+    v.shown.as_ref().map(|p| (p.bar, p.button)).or(v.pending)
+}
+
 /// The taskbar lost the keyboard: a panel its focus armed goes.
 pub fn keys_gone(state: &mut State) {
     if state.task_preview.keyed {

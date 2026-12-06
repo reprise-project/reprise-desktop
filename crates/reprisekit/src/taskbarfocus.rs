@@ -132,6 +132,27 @@ pub fn tray_entry(items: &[TaskbarHit]) -> TaskbarHit {
         .unwrap_or(TaskbarHit::Clock)
 }
 
+/// Where Super+T moves the keyboard from `at` (None while the bar does not have it): first onto
+/// Start, then along the task buttons and the » holding the rest, wrapping. `back` (Shift) steps
+/// the other way and, from off the bar, lands on the last of them. Without task buttons it stays
+/// put.
+pub fn hop(items: &[TaskbarHit], at: Option<TaskbarHit>, back: bool) -> TaskbarHit {
+    let tasks: Vec<TaskbarHit> = (items.iter().copied())
+        .filter(|h| matches!(h, TaskbarHit::Task(_) | TaskbarHit::More))
+        .collect();
+    let n = tasks.len();
+    let here = at.unwrap_or(TaskbarHit::Start);
+    if n == 0 || (at.is_none() && !back) {
+        return here;
+    }
+    match tasks.iter().position(|&h| Some(h) == at) {
+        Some(i) if back => tasks[(i + n - 1) % n],
+        Some(i) => tasks[(i + 1) % n],
+        None if back => tasks[n - 1],
+        None => tasks[0],
+    }
+}
+
 /// The rect of item `h` on `layout` at scale `s`, and its focus ring: 3 px
 /// inside a button's bevel, on the edge of an icon cell.
 pub fn focus_ring(layout: &TaskbarLayout, h: TaskbarHit, s: i32) -> Option<Rect> {
@@ -273,6 +294,28 @@ mod tests {
         let no_chevron: Vec<_> = v.iter().copied().filter(|&h| h != Chevron).collect();
         assert_eq!(tray_entry(&no_chevron), Tray(0));
         assert_eq!(tray_entry(&[Start, Clock]), Clock);
+    }
+
+    #[test]
+    fn super_t_lands_on_start_then_walks_the_task_buttons() {
+        let v = items(&bar(false));
+        assert_eq!(hop(&v, None, false), Start);
+        assert_eq!(hop(&v, Some(Start), false), Task(0));
+        assert_eq!(hop(&v, Some(Task(0)), false), Task(1));
+        assert_eq!(hop(&v, Some(Task(1)), false), Task(0), "wraps");
+        assert_eq!(hop(&v, Some(Clock), false), Task(0));
+        assert_eq!(hop(&v, None, true), Task(1), "Shift starts at the last");
+        assert_eq!(hop(&v, Some(Task(0)), true), Task(1), "and wraps back");
+        assert_eq!(hop(&v, Some(Task(1)), true), Task(0));
+        assert_eq!(hop(&[Start, Clock], Some(Clock), false), Clock);
+        assert_eq!(hop(&[Start, Clock], None, true), Start);
+        let more = [Start, Task(0), More, Clock];
+        assert_eq!(
+            hop(&more, Some(Task(0)), false),
+            More,
+            "the » after the row"
+        );
+        assert_eq!(hop(&more, Some(More), false), Task(0));
     }
 
     #[test]

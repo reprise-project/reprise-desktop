@@ -1044,7 +1044,7 @@ fn bound(k: &KeyPress, binds: &[Keybind]) -> Vec<Action> {
 
 /// Whether a bind's action also runs with Shift added to its keys, backwards.
 pub fn reverses_with_shift(a: &Action) -> bool {
-    *a == Action::CycleApp
+    matches!(a, Action::CycleApp | Action::FocusTaskbar)
 }
 
 /// The global shortcuts whose chord is `k`.
