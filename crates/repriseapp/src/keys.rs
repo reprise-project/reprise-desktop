@@ -399,9 +399,9 @@ pub fn hotkey_input(form: &mut Form, k: &KeyInput, logo: bool, down: bool) -> Op
 /// event on. `logo` is [`Ctx::logo_held`].
 pub fn hotkey_pointer(form: &mut Form, ev: &Event, logo: bool) -> Option<form::Event> {
     let (input, mods, at) = match ev {
-        Event::Pointer(PointerInput::Wheel { x, y, v120, mods }) => {
-            (hotkey::MouseInput::Wheel(v120.0, v120.1), mods, (*x, *y))
-        }
+        Event::Pointer(PointerInput::Wheel {
+            x, y, v120, mods, ..
+        }) => (hotkey::MouseInput::Wheel(v120.0, v120.1), mods, (*x, *y)),
         Event::Pointer(PointerInput::Press {
             x, y, button, mods, ..
         }) => (hotkey::MouseInput::Press(*button), mods, (*x, *y)),
@@ -798,6 +798,7 @@ mod tests {
             x: 20,
             y: 20,
             v120: (0, 120),
+            lines: (0, 3),
             mods: crate::Mods::default(),
         };
         let _ = form_input(&mut form, &Event::Pointer(wheel), &ctx);

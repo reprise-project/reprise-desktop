@@ -545,13 +545,23 @@ impl PointerHandler for Host {
                         source,
                         Some(wl_pointer::AxisSource::Wheel | wl_pointer::AxisSource::WheelTilt)
                     );
-                    if wheel && v120 != (0, 0) {
-                        let mods = self.seat_mods();
-                        self.pointer(id, PointerInput::Wheel { x, y, v120, mods });
-                    }
                     let [h, v] = &mut self.wheel;
                     let cols = h.lines(horizontal.value120, horizontal.absolute);
                     let rows = v.lines(vertical.value120, vertical.absolute);
+                    if wheel && v120 != (0, 0) {
+                        let mods = self.seat_mods();
+                        let lines = (cols, rows);
+                        self.pointer(
+                            id,
+                            PointerInput::Wheel {
+                                x,
+                                y,
+                                v120,
+                                lines,
+                                mods,
+                            },
+                        );
+                    }
                     if cols != 0 {
                         self.pointer(id, PointerInput::ScrollAcross { x, y, cols });
                     }

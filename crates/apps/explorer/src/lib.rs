@@ -510,6 +510,11 @@ pub struct Explorer {
     pub(crate) config_file: Option<PathBuf>,
     /// A single-click press on this entry opens it once the button comes up without a drag.
     pub(crate) click_open: Option<usize>,
+    /// The `ScrollAcross` and `Scroll` still due from a Ctrl+wheel turn over the view, which
+    /// are dropped.
+    wheel_eats: (bool, bool),
+    /// Ctrl+wheel turned short of a whole notch; a pointer event other than the wheel's drops it.
+    wheel_size: reprisekit::pointer::WheelCarry,
     /// A sheet read and waiting for its icons to land before it goes up; for the open sheet read
     /// again after its Apply, that sheet's [`dialogs::SheetId::opened`].
     props_due: Option<(
@@ -1129,6 +1134,8 @@ impl Explorer {
                 })
                 .flatten(),
             click_open: None,
+            wheel_eats: (false, false),
+            wheel_size: Default::default(),
             config_file: (!cfg!(test)).then(repriseconf::config_path),
             props_due: None,
             sheets_opened: 0,
@@ -3507,6 +3514,23 @@ fn permute<T>(v: &mut Vec<T>, order: &[usize]) {
 fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
     ex.follow_forms(ctx);
     ex.follow_look(ctx);
+    // A wheel turn's scrolls follow its Wheel with nothing between.
+    let wheel = |p: &PointerInput| {
+        matches!(
+            p,
+            PointerInput::Wheel { .. }
+                | PointerInput::Scroll { .. }
+                | PointerInput::ScrollAcross { .. }
+        )
+    };
+    match &ev {
+        Event::Pointer(p) if wheel(p) => {}
+        Event::Pointer(_) => {
+            ex.wheel_eats = (false, false);
+            ex.wheel_size = Default::default();
+        }
+        _ => ex.wheel_eats = (false, false),
+    }
     match ev {
         Event::Key(_) => {
             ex.keyed = true;

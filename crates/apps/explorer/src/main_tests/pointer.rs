@@ -1080,3 +1080,81 @@ fn the_bins_header_menu_keeps_its_columns_fixed() {
     ex.run(Command::ChooseDetails, &mut ctx);
     assert!(ex.dialogs.up().is_none(), "Choose Details is a folder's");
 }
+
+#[test]
+fn ctrl_wheel_over_the_view_steps_the_view_mode_and_eats_its_scroll() {
+    use repriseapp::{Event, Mods, PointerInput};
+    use reprisekit::controls::shellview::Mode;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for i in 0..40 {
+        std::fs::write(dir.path().join(format!("f{i}.txt")), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.run(Command::Mode(Mode::Details), &mut ctx);
+    let view = ex.layout(&ctx).view;
+    let (x, y) = (view.x + view.width / 2, view.y + view.height / 2);
+    let ctrl = Mods {
+        ctrl: true,
+        ..Mods::default()
+    };
+    // As the host sends a turn: the Wheel, then a Scroll only for whole rows.
+    let turn = |ex: &mut Explorer, ctx: &mut Ctx, v: i32, mods: Mods| {
+        let rows = v / 40;
+        let wheel = PointerInput::Wheel {
+            x,
+            y,
+            v120: (0, v),
+            lines: (0, rows),
+            mods,
+        };
+        ex.event(MAIN, Event::Pointer(wheel), ctx);
+        let scroll = PointerInput::Scroll { x, y, rows };
+        (rows != 0).then(|| ex.event(MAIN, Event::Pointer(scroll), ctx).redraw)
+    };
+
+    assert_eq!(
+        turn(&mut ex, &mut ctx, -120, ctrl),
+        Some(false),
+        "the scroll is dropped"
+    );
+    assert_eq!(ex.sv.mode, Mode::List);
+    turn(&mut ex, &mut ctx, -240, ctrl);
+    assert_eq!(ex.sv.mode, Mode::Tiles);
+    turn(&mut ex, &mut ctx, 60, ctrl);
+    assert_eq!(ex.sv.mode, Mode::Tiles, "half a notch");
+    turn(&mut ex, &mut ctx, 60, ctrl);
+    assert_eq!(ex.sv.mode, Mode::Icons);
+    turn(&mut ex, &mut ctx, 60, ctrl);
+    turn(&mut ex, &mut ctx, -120, ctrl);
+    assert_eq!(ex.sv.mode, Mode::Tiles, "a turn back drops the half notch");
+    turn(&mut ex, &mut ctx, -600, ctrl);
+    assert_eq!(ex.sv.mode, Mode::Thumbnails, "stops at the largest");
+    assert_eq!(ex.settings.mode, "thumbnails");
+
+    assert_eq!(
+        turn(&mut ex, &mut ctx, 120, Mods::default()),
+        Some(true),
+        "a plain turn scrolls"
+    );
+    assert_eq!(ex.sv.mode, Mode::Thumbnails);
+
+    assert_eq!(
+        turn(&mut ex, &mut ctx, 30, ctrl),
+        None,
+        "under a row: no scroll"
+    );
+    let touchpad = PointerInput::Scroll { x, y, rows: 1 };
+    assert!(
+        ex.event(MAIN, Event::Pointer(touchpad), &mut ctx).redraw,
+        "a touchpad scroll after it scrolls"
+    );
+
+    ex.resizing = Some((0, 0, 100));
+    assert_eq!(
+        turn(&mut ex, &mut ctx, 120, ctrl),
+        Some(true),
+        "a held column: the turn scrolls"
+    );
+    assert_eq!(ex.sv.mode, Mode::Thumbnails);
+}
