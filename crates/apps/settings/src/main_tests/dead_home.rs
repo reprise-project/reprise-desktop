@@ -97,6 +97,11 @@ fn wake_until(a: &mut SettingsApp, what: &str, done: impl Fn(&SettingsApp) -> bo
     }
 }
 
+/// The close held for writes on home is past its wait.
+fn close_wait_passed(a: &mut SettingsApp) {
+    a.close_by = Some(Instant::now());
+}
+
 #[test]
 fn the_default_programs_page_opens_while_the_lists_do_not_answer() {
     let Some(list) = dead_home("the_default_programs_page_opens_while_the_lists_do_not_answer")
@@ -194,6 +199,7 @@ fn a_close_held_for_a_write_quits_once_its_wait_passed() {
     let _held = stop_home(&mut a);
     assert!(a.apply(), "the write is out");
     assert!(a.hold_quit(), "the close waits for the write");
+    close_wait_passed(&mut a);
     let until = Instant::now() + HANG;
     while !a.wake().quit {
         assert!(Instant::now() < until, "the close never ended");
@@ -755,6 +761,7 @@ fn a_close_held_for_a_state_write_quits_without_it_once_its_wait_passed() {
     let _held = stop_home(&mut a);
     a.open_page(Page::Mouse, None);
     assert!(!a.quit_now(true), "the close waits for the write");
+    close_wait_passed(&mut a);
     let until = Instant::now() + HANG;
     while !a.wake().quit {
         assert!(Instant::now() < until, "the close never ended");
@@ -1037,6 +1044,7 @@ fn a_close_past_its_wait_on_an_apply_still_landing_shows_the_sheet_and_a_second_
     };
     assert_eq!(a.write_home(writes, Sent::default()), Pressed::Landing);
     assert!(!a.quit_now(true), "the close waits for the writes");
+    close_wait_passed(&mut a);
     let told = reprisekit::tr!("apply-home-still-saving-at-close");
     wake_until(&mut a, "the close never said so", |a| {
         a.error.boxes().any(|b| b.fields.text == told)

@@ -10,9 +10,10 @@ use std::sync::mpsc::{Receiver, channel};
 
 use repriseapp::{App, Reply, Waker};
 
-/// How long a close waits for writes on home still out. Tests wait a moment.
+/// How long a close waits for writes on home still out. Tests wait as long as it takes; one that
+/// checks a close past the wait moves `close_by` to now.
 const CLOSE_WAIT: std::time::Duration = if cfg!(test) {
-    std::time::Duration::from_millis(200)
+    std::time::Duration::from_secs(60)
 } else {
     repriseapp::CLOSE_WAIT
 };
