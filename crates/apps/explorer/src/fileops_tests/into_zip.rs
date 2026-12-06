@@ -285,6 +285,49 @@ fn a_paste_or_drop_in_a_compressed_folder_goes_into_that_folder_of_the_zip() {
 }
 
 #[test]
+fn a_drag_onto_a_compressed_folders_folder_is_taken_and_lands_in_it() {
+    use repriseapp::{Actions, DragAction, Dropped, Offered};
+    let mut ctx = test_ctx();
+    let (_t, zip, _) = zip_beside(
+        &[("docs/old.txt", "old")],
+        &[("more.txt", "more")],
+        &mut ctx,
+    );
+    let mut ex = zip_view(&zip, "docs", &mut ctx);
+    let v = ex.layout(&ctx).view;
+    let bg = (v.x + v.width - 30, v.y + v.height - 30);
+    let more = zip.with_file_name("more.txt");
+    let files = Offered {
+        files: true,
+        link: false,
+        text: true,
+    };
+    ex.drag_enter(bg.0, bg.1, files, false, &ctx);
+    let r = ex.drag_files(vec![more.clone()], &ctx);
+    assert!(
+        r.drag_accept.flatten().is_some(),
+        "the zip's folder takes it"
+    );
+
+    ex.drag_drop(
+        bg,
+        Dropped::Files(vec![more]),
+        DragAction::Copy,
+        Actions::ALL,
+        &mut ctx,
+    );
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    assert_eq!(
+        zip_holds(&zip),
+        [
+            ("docs/more.txt".into(), "more".into()),
+            ("docs/old.txt".into(), "old".into()),
+        ]
+    );
+}
+
+#[test]
 fn news_queued_in_a_compressed_folder_each_put_a_new_name_into_the_zip() {
     let mut ctx = test_ctx();
     let (_t, zip, _) = zip_beside(&[("docs/old.txt", "old")], &[], &mut ctx);

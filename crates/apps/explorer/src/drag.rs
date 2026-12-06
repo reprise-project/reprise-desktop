@@ -32,6 +32,8 @@ pub enum Target {
     TreeRow(usize),
     /// A breadcrumb segment, by its crumb's index.
     Crumb(usize),
+    /// A tab in the strip, by its index.
+    Tab(usize),
     Background,
 }
 
@@ -42,6 +44,11 @@ pub struct Drag {
     pub items: Vec<usize>,
     pub paths: Vec<PathBuf>,
     pub pending_click: Option<(usize, Mods)>,
+    /// The tab the drag started in ([`crate::tabs::TabState::id`]), whose listing `items` index;
+    /// None once another tab opened, after which `image` stands.
+    pub tab: Option<u64>,
+    /// The image last drawn, which stands once another tab opens under the drag.
+    pub image: Option<(Canvas, (i32, i32))>,
 }
 
 pub struct Incoming {
@@ -54,6 +61,9 @@ pub struct Incoming {
 /// How long a drop menu waits for the keyboard (the raise it asked for, or its grab) before the
 /// pointer staying off the window closes it.
 pub(crate) const DROP_MENU_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// How long a drag rests on a closed tab before the tab opens.
+pub(crate) const TAB_OPENS_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingDrop {
@@ -118,6 +128,9 @@ pub fn named_in_place(paths: &[PathBuf], dir: &Path) -> bool {
 pub struct Facts {
     pub on_device: bool,
     pub in_place: bool,
+    /// No such path on disk. Only a closed tab's folder is asked ([`Explorer::stale_tab`]): a
+    /// folder inside a compressed folder is never a path on disk.
+    pub gone: bool,
 }
 
 /// The most [`Facts`] reads a drag keeps out at once: a drag over dead mounts holds this many
@@ -308,6 +321,8 @@ impl Explorer {
             items,
             paths,
             pending_click: None,
+            tab: self.tabs.current().map(|t| t.id),
+            image: None,
         });
     }
 
@@ -431,8 +446,21 @@ impl Explorer {
 
     /// The dragged entries' image drawn at `scale`, and the point of it the pointer holds. An
     /// icon file or theme icon not yet decoded at `scale` is the listing's resampled until its
-    /// decode lands (`wake` asks for the image again).
+    /// decode lands (`wake` asks for the image again). Once another tab opened under the drag, the
+    /// image drawn last stands, at the scale it was drawn at.
     pub(crate) fn drag_image(&mut self, ctx: &mut Ctx, scale: i32) -> Option<(Canvas, (i32, i32))> {
+        let d = self.drag.as_ref()?;
+        if self.tabs.current().map(|t| t.id) != d.tab {
+            return d.image.clone();
+        }
+        let image = self.draw_drag_image(ctx, scale);
+        if let Some(d) = self.drag.as_mut() {
+            d.image = image.clone();
+        }
+        image
+    }
+
+    fn draw_drag_image(&mut self, ctx: &mut Ctx, scale: i32) -> Option<(Canvas, (i32, i32))> {
         let d = self.drag.as_ref()?;
         let s = scale.max(1);
         let lay = self.layout(ctx);
@@ -713,6 +741,10 @@ impl Explorer {
         self.sv.drop_target = None;
         self.tree.drop_hilight = None;
         self.light_crumb(None);
+        self.drop_tab = None;
+        if self.tab_press.is_none() {
+            self.tabs.strip.hover(None);
+        }
         Reply::redraw()
     }
 
@@ -726,10 +758,46 @@ impl Explorer {
         true
     }
 
+    /// The drag rests on tab `tab`, or on none: a closed tab lights and starts its wait to open
+    /// ([`Explorer::drop_tab_tick`]). Whether the lit tab changed, and whether one waits.
+    fn rest_on_tab(&mut self, tab: Option<usize>) -> (bool, bool) {
+        let closed = tab.filter(|&i| i != self.tabs.strip.open);
+        let id = closed.and_then(|i| self.tabs.list.get(i)).map(|t| t.id);
+        if self.drop_tab.map(|(id, _)| id) != id {
+            self.drop_tab = id.map(|id| (id, std::time::Instant::now()));
+        }
+        (self.tabs.strip.hover(closed), self.drop_tab.is_some())
+    }
+
+    /// A tick at `now` while a drag rests on a closed tab: past [`TAB_OPENS_AFTER`] the tab opens
+    /// and the drag is answered for what it shows.
+    pub(crate) fn drop_tab_tick(&mut self, now: std::time::Instant, ctx: &mut Ctx) -> Reply {
+        let Some((tab, since)) = self.drop_tab else {
+            return Reply::none();
+        };
+        let Some((x, y)) = self.incoming.as_ref().map(|i| i.at) else {
+            self.drop_tab = None;
+            return Reply::none();
+        };
+        if now.saturating_duration_since(since) < TAB_OPENS_AFTER {
+            return Reply {
+                tick: true,
+                ..Reply::none()
+            };
+        }
+        self.drop_tab = None;
+        let Some(tab) = self.tabs.list.iter().position(|t| t.id == tab) else {
+            return Reply::none();
+        };
+        let opened = self.switch_tab(tab, ctx);
+        opened.and(self.drag_answer(x, y, ctx))
+    }
+
     fn drag_answer(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {
         let Some(offered) = self.incoming.as_ref().map(|i| i.offered) else {
             return Reply::none();
         };
+        let (tab_lit, tab_waits) = self.rest_on_tab(self.tab_at(x, y, ctx));
         // A crumb takes the drop as a folder, so the field's caret from a pass over it goes.
         let on_crumb = self.crumb_at(x, y, ctx).is_some();
         if on_crumb {
@@ -744,7 +812,7 @@ impl Explorer {
             self.light_crumb(None);
             return Reply {
                 redraw: true,
-                tick: self.address_scroll(ctx).is_some(),
+                tick: self.address_scroll(ctx).is_some() || tab_waits,
                 ..Reply::drag_accept(Some(fielddrop::accept_as(kind, Actions::default())))
             };
         }
@@ -752,8 +820,9 @@ impl Explorer {
         let over = drop_kind(offered)
             .and_then(|_| self.drag_target(x, y, paths.as_deref().unwrap_or(&[]), ctx));
         let dir = over.and_then(|t| self.target_dir(&t));
+        let files = paths.as_deref().unwrap_or(&[]);
+        let dir = dir.filter(|d| !self.stale_tab(over, files, d, ctx));
         let accept = dir.as_deref().map(|dir| {
-            let files = paths.as_deref().unwrap_or(&[]);
             if self.zip_into(dir).is_some() {
                 // A zip takes copies only.
                 return accept_for(offered, Some(&[]), false);
@@ -771,11 +840,12 @@ impl Explorer {
             _ => (None, None, None),
         };
         let redraw = self.sv.drop_target != entry || self.tree.drop_hilight != row;
-        let redraw = self.light_crumb(crumb) || redraw;
+        let redraw = self.light_crumb(crumb) || redraw || tab_lit;
         self.sv.drop_target = entry;
         self.tree.drop_hilight = row;
         Reply {
             redraw,
+            tick: tab_waits,
             ..Reply::drag_accept(accept)
         }
     }
@@ -810,11 +880,10 @@ impl Explorer {
         }
         self.drag_leave();
         let (paths, links) = split_drop(data);
-        let dir = self
-            .drag_target(x, y, &paths, ctx)
-            .and_then(|t| self.target_dir(&t));
+        let over = self.drag_target(x, y, &paths, ctx);
+        let dir = over.and_then(|t| self.target_dir(&t));
         let asks = action == DragAction::Ask;
-        let Some(dir) = dir else {
+        let Some(dir) = dir.filter(|d| !self.stale_tab(over, &paths, d, ctx)) else {
             return nothing(asks);
         };
         let links = if source.copy { links } else { Vec::new() };
@@ -1114,6 +1183,7 @@ impl Explorer {
         let read = self.read_job(ctx, move || Facts {
             on_device: all_on_device(&p, &d),
             in_place: lands_in_place(&p, &d),
+            gone: !d.exists(),
         });
         let facts = read.as_ref().ok().copied();
         self.drop_facts.push(FactsRead {
@@ -1122,6 +1192,19 @@ impl Explorer {
             read,
         });
         facts
+    }
+
+    /// Whether `over` is a closed tab whose folder `dir` was renamed or deleted since it was
+    /// shown; the other targets are listed from disk.
+    fn stale_tab(
+        &mut self,
+        over: Option<Target>,
+        paths: &[PathBuf],
+        dir: &Path,
+        ctx: &Ctx,
+    ) -> bool {
+        matches!(over, Some(Target::Tab(i)) if i != self.tabs.strip.open)
+            && self.facts(paths, dir, ctx).is_some_and(|f| f.gone)
     }
 
     pub(crate) fn drag_target(
@@ -1134,6 +1217,10 @@ impl Explorer {
         if let Some(i) = self.crumb_at(x, y, ctx) {
             let dir = self.crumb_dir(i)?;
             return self.takes_drop(paths, &dir).then_some(Target::Crumb(i));
+        }
+        if let Some(i) = self.tab_at(x, y, ctx) {
+            let dir = self.tab_dir(i)?;
+            return self.takes_drop(paths, &dir).then_some(Target::Tab(i));
         }
         let lay = self.layout(ctx);
         let px = ctx.theme.fonts.size_px;
@@ -1186,6 +1273,15 @@ impl Explorer {
         writable_dir(place).filter(|_| self.unmounted_at(place).is_none())
     }
 
+    /// The folder a drop on tab `i` lands in: the open tab's is the view background's, a closed
+    /// tab's its place's where it takes writes.
+    fn tab_dir(&self, i: usize) -> Option<PathBuf> {
+        match i == self.tabs.strip.open {
+            true => self.drop_dir(),
+            false => self.tree_drop_dir(&self.tabs.list.get(i)?.place),
+        }
+    }
+
     /// The breadcrumb segment at (`x`, `y`) while the crumbs show, by its crumb's index.
     fn crumb_at(&self, x: i32, y: i32, ctx: &Ctx) -> Option<usize> {
         let sl = self
@@ -1217,6 +1313,7 @@ impl Explorer {
     fn target_dir(&self, t: &Target) -> Option<PathBuf> {
         match *t {
             Target::Crumb(i) => self.crumb_dir(i),
+            Target::Tab(i) => self.tab_dir(i),
             Target::ViewEntry(i) => self.entry_dir(i),
             Target::TreeRow(i) => self
                 .tree
