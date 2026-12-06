@@ -5185,6 +5185,7 @@ dependencies = [
  "repriseconfine",
  "reprisefs",
  "reprisekit",
+ "skrifa 0.49.0",
  "tempfile",
 ]
 
