@@ -129,13 +129,21 @@ const RECENT_GREYED: [u32; 2] = [0x8A9AB0, 0x44546A];
 /// The luma weights of red, green and blue; the inks turn and fade around their luma, so the
 /// arrow keeps its contrast in any glass colour.
 const LUMA: [f64; 3] = [0.299, 0.587, 0.114];
-/// The most a saturated glass colour or a high intensity deepens the inks' colour.
+/// The most a glass colour's saturation, against the default's, deepens the inks' colour.
+const MAX_SAT_GAIN: f64 = 1.3;
+/// The gain up to which a colour and intensity scale the inks' colour unchanged.
+const KNEE: f64 = 1.25;
+/// Past [`KNEE`], the gain still left under [`MAX_GAIN`] shrinks by 1/e per this much more.
+const FALLOFF: f64 = 0.35;
+/// The gain a saturated colour at a high intensity approaches and never reaches, so every
+/// intensity up to 100 draws its own orbs.
 const MAX_GAIN: f64 = 1.5;
 
 /// The orbs', pill's and drop's inks for a glass colour and intensity. The inks are drawn for the
 /// default glass colour and intensity; another turns their hue by the colour's against the
 /// default's and scales their colour by its saturation and by how much colour the intensity
-/// shows ([`balance`]), so grey or black at intensity 0 draws them grey.
+/// shows ([`balance`]), so grey or black at intensity 0 draws them grey. The saturation counts up
+/// to [`MAX_SAT_GAIN`] and the scale stays under [`MAX_GAIN`].
 #[derive(Clone, Copy)]
 pub(super) struct Tint {
     /// Radians in the colour-difference plane.
@@ -148,14 +156,20 @@ impl Tint {
         let base = Settings::default();
         let sat = |c: Color| super::orb::hue_of(c).1;
         let shown = |intensity: u8| 1.0 - balance(intensity)[2];
-        let gain = sat(s.color) / sat(base.color) * shown(s.intensity) / shown(base.intensity);
+        let sat_gain = (sat(s.color) / sat(base.color)).min(MAX_SAT_GAIN);
+        let gain = sat_gain * shown(s.intensity) / shown(base.intensity);
+        let gain = if gain <= KNEE {
+            gain
+        } else {
+            KNEE + (MAX_GAIN - KNEE) * (1.0 - (-(gain - KNEE) / FALLOFF).exp())
+        };
         let angle = |c: Color| {
             let [_, cb, cr] = ycc([c.r, c.g, c.b].map(f64::from));
             cr.atan2(cb)
         };
         Tint {
             turn: angle(s.color) - angle(base.color),
-            gain: gain.min(MAX_GAIN),
+            gain,
         }
     }
 
@@ -667,6 +681,32 @@ mod tests {
             back.get(15, 12) & 0xFF_FFFF,
             0xFF_FFFF,
             "the arrow stays white"
+        );
+    }
+
+    #[test]
+    fn red_glass_deepens_up_to_intensity_100_and_a_gain_under_the_knee_is_kept() {
+        let red = |i: u8| glass([201, 24, 15], i);
+        let gains = [45, 75, 100].map(|i| Tint::new(&red(i)).gain);
+        assert!(
+            gains[0] < gains[1] && gains[1] < gains[2],
+            "gains at 45, 75 and 100 rise: {gains:?}"
+        );
+        let back = |i: u8| fnv(&frame_in(&red(i), Part::NavBack, State::Normal, 1));
+        assert_ne!(back(75), back(100), "red orbs at 75 and 100");
+
+        let sat = |s: Settings| super::super::orb::hue_of(s.color).1;
+        let shown = |i: u8| 1.0 - balance(i)[2];
+        let (violet, base) = (glass([112, 58, 157], 50), Settings::default());
+        let straight = sat(violet) / sat(base) * shown(50) / shown(base.intensity);
+        assert!(
+            straight > 1.0 && straight < KNEE,
+            "violet at 50: {straight}"
+        );
+        assert_eq!(
+            Tint::new(&violet).gain,
+            straight,
+            "violet at 50 keeps its gain"
         );
     }
 
