@@ -1,5 +1,6 @@
 use super::{ICON_PX, LABEL_X, NAME, SEP_IDS, SEP_RIGHT, sep};
 use crate::controls::form::{Form, Item};
+use crate::pieart::{KEY, PIE_W, Slice};
 use crate::raster::{Canvas, Rect};
 use crate::text::escape_mnemonic;
 
@@ -12,6 +13,8 @@ pub struct DriveFacts {
     pub used: String,
     pub free: String,
     pub capacity: String,
+    /// The bytes used and the drive's size, which the pie shares out; no pie at size 0.
+    pub space: (u64, u64),
 }
 
 pub const DRIVE_SHEET_H: i32 = 418;
@@ -21,8 +24,13 @@ const DRIVE_VALUE_X: i32 = 115;
 const DRIVE_SEPS: [i32; 3] = [81, 140, 199];
 const DRIVE_BLOCKS: [i32; 3] = [94, 153, 212];
 const DRIVE_PITCH: i32 = 21;
+/// The Used and Free labels sit right of their key squares, which stand a pixel above the text.
+const KEY_GAP: i32 = 6;
+const KEY_DY: i32 = 1;
+const PIE_Y: i32 = 234;
 
-/// Nothing on the page can be changed.
+/// Nothing on the page can be changed. A drive with a size gets the pie, centred under the
+/// Capacity row, and key squares before the Used and Free labels.
 pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form {
     let mut items = vec![
         Item::picture(
@@ -79,14 +87,21 @@ pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form 
             capacity,
         ),
     ];
+    let (used, total) = facts.space;
     for (l, v, label, value, y) in rows {
-        items.push(Item::label_at(
-            l,
-            LABEL_X,
-            y,
-            DRIVE_VALUE_X - LABEL_X,
-            &label,
-        ));
+        let key = match l {
+            "l_used" => Some(("k_used", Slice::Used)),
+            "l_free" => Some(("k_free", Slice::Free)),
+            _ => None,
+        };
+        let x = match key.filter(|_| total > 0) {
+            Some((id, slice)) => {
+                items.push(Item::pie_key(id, LABEL_X, y - KEY_DY, slice));
+                LABEL_X + KEY + KEY_GAP
+            }
+            None => LABEL_X,
+        };
+        items.push(Item::label_at(l, x, y, DRIVE_VALUE_X - x, &label));
         let w = SEP_RIGHT - DRIVE_VALUE_X;
         items.push(Item::label_at(
             v,
@@ -95,6 +110,11 @@ pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form 
             w,
             &escape_mnemonic(value),
         ));
+    }
+    if total > 0 {
+        let x = (LABEL_X + SEP_RIGHT - PIE_W) / 2;
+        let share = used as f64 / total as f64;
+        items.push(Item::pie("pie", x, PIE_Y, share));
     }
     Form::new(items)
 }

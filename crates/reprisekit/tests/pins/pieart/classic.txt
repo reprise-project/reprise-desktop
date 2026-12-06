@@ -1,0 +1,12 @@
+Classic 0 1 09da5fa6da6873cc
+Classic 0.3 1 9ad4a552d7680fe8
+Classic 0.75 1 eb39bb7cd9b5c51e
+Classic 1 1 54229e5826858dc4
+Classic Used key 1 f1e1d35f862b4f44
+Classic Free key 1 917891df66a5eba4
+Classic 0 2 feeaa95bce215dc4
+Classic 0.3 2 0dc0e0f70fea166b
+Classic 0.75 2 5c6dba95180d400c
+Classic 1 2 4c9962daed0cd8cc
+Classic Used key 2 7ebd0c1c64693624
+Classic Free key 2 6d177030027258a4

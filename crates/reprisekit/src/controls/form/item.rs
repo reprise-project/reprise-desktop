@@ -280,6 +280,18 @@ impl Item {
         Item::new(id, rect, control)
     }
 
+    /// A capacity pie at `(x, y)` with `used` (0 to 1) of it taken.
+    pub fn pie(id: &'static str, x: i32, y: i32, used: f64) -> Item {
+        let rect = Rect::new(x, y, crate::pieart::PIE_W, crate::pieart::PIE_H);
+        Item::new(id, rect, Control::Pie { used })
+    }
+
+    /// The key square for `slice` of a capacity pie at `(x, y)`.
+    pub fn pie_key(id: &'static str, x: i32, y: i32, slice: crate::pieart::Slice) -> Item {
+        let rect = Rect::new(x, y, crate::pieart::KEY, crate::pieart::KEY);
+        Item::new(id, rect, Control::PieKey(slice))
+    }
+
     pub fn button(id: &'static str, rect: Rect, text: &str, enabled: bool, default: bool) -> Item {
         Item::new(
             id,

@@ -6,6 +6,7 @@ pub mod gtk3;
 pub mod indicator;
 pub mod logon;
 pub mod perfgraph;
+pub mod pie;
 pub mod progress;
 pub mod rebar;
 pub mod snapframe;

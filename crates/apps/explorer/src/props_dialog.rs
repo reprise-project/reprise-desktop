@@ -167,6 +167,7 @@ pub fn drive_facts(d: &reprisefs::places::Drive) -> filesheet::DriveFacts {
         used: size(d.used),
         free: size(d.free),
         capacity: size(d.total),
+        space: (d.used, d.total),
     }
 }
 

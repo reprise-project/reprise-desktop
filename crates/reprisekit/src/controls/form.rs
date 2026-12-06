@@ -148,6 +148,12 @@ pub enum Control {
     ///
     /// [`assets::spectrum`]: crate::classic::assets::spectrum
     Spectrum,
+    /// A drive's capacity pie with `used` (0 to 1) of it taken ([`crate::pieart`]), fixed art.
+    Pie {
+        used: f64,
+    },
+    /// The square that keys a share of the capacity pie, fixed art.
+    PieKey(crate::pieart::Slice),
     /// The Appearance preview or Themes sample in `theme`, with the Recycle Bin `icon` on the
     /// Themes sample. The item grows with the text; the preview fills it inside the 2 px edge,
     /// cut to it where `theme`'s text needs more than 346x184 grown by its text size.

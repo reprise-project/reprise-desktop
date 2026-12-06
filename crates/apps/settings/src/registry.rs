@@ -717,6 +717,8 @@ mod tests {
                 | C::Picture { .. }
                 | C::Monitor(_)
                 | C::Spectrum
+                | C::Pie { .. }
+                | C::PieKey(_)
                 | C::Sample { .. }
                 | C::Clock(_) => continue,
                 C::Check { label: l, .. }

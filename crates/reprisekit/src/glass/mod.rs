@@ -37,6 +37,7 @@ mod panel;
 mod panes;
 mod perfgraph;
 pub mod picturebar;
+mod pie;
 mod popups;
 pub mod preview;
 pub mod projector;
@@ -616,6 +617,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     .with_start_bloom(orb::bloom)
     .with_clock_face(clock::painter(s.mode))
     .with_copy_graph(copygraph::look(s.mode))
+    .with_pie(pie::palette(s.mode))
     .with_perf(perfgraph::LOOK)
     .with_peak(perfgraph::peak)
     .with_task_progress(std::sync::Arc::new(taskprogress::paint))

@@ -103,6 +103,8 @@ pub struct Style {
     pub(crate) start_bloom: Option<Arc<startbloom::StartBloom>>,
     pub(crate) clock_face: Option<ClockPainter>,
     pub(crate) copy_flight: Option<crate::copyart::FlightPainter>,
+    /// The capacity pie's colours; None draws Classic's.
+    pub(crate) pie: Option<crate::pieart::Palette>,
     /// The copy dialog drawn as a page with a throughput graph instead of the flight.
     pub copy_graph: Option<crate::copyart::GraphLook>,
     /// The performance graphs and meters; None draws Classic's.
@@ -255,6 +257,7 @@ impl Style {
             start_bloom: None,
             clock_face: None,
             copy_flight: None,
+            pie: None,
             copy_graph: None,
             perf: None,
             peak: None,
@@ -683,6 +686,11 @@ impl Style {
 
     pub(crate) fn with_copy_flight(mut self, paint: crate::copyart::FlightPainter) -> Style {
         self.copy_flight = Some(paint);
+        self
+    }
+
+    pub(crate) fn with_pie(mut self, pal: crate::pieart::Palette) -> Style {
+        self.pie = Some(pal);
         self
     }
 

@@ -477,6 +477,12 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                         });
                 c.blit_canvas(r.x + s, r.y + s, &bar[0]);
             }
+            Control::Pie { used } => {
+                crate::look::widgets::draw_pie(c, p, (placed.x, placed.y), *used);
+            }
+            Control::PieKey(slice) => {
+                crate::look::widgets::draw_pie_key(c, p, (placed.x, placed.y), *slice);
+            }
             Control::Monitor(screen) => {
                 let (sx, sy, sw, sh) = crate::classic::assets::MONITOR_SCREEN;
                 let area = Rect::new(r.x + sx * s, r.y + sy * s, sw * s, sh * s);
