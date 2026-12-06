@@ -554,7 +554,9 @@ pub fn access_window(
         );
         for i in 0..COLS * grid.rows() {
             let w = Well { grid, i };
-            let mut n = access::button(lay.well(grid, i), &hex(dlg.well_color(w)), true, false);
+            // The place tells wells of one colour apart.
+            let name = tr!("colordlg-well", n = i + 1, color = hex(dlg.well_color(w)));
+            let mut n = access::button(lay.well(grid, i), &name, true, false);
             n.set_selected(dlg.picked() == Some(w));
             let id = tree.push(g, i, n);
             if dlg.grid() == Some(grid) && dlg.cursor(grid) == i {

@@ -514,6 +514,31 @@ mod tests {
     }
 
     #[test]
+    fn every_control_in_a_box_has_a_name_with_one_line_or_several() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut found = Vec::new();
+        for (lines, says) in [(1, "Replace?"), (3, "One.\nTwo.\nThree.")] {
+            let b = MsgBox::new(
+                "T",
+                Fields {
+                    text: says.into(),
+                    icon: Some(Canvas::new(32, 32)),
+                    buttons: vec!["Yes".into(), "No".into(), "Cancel".into()],
+                    ..two_buttons().fields
+                },
+            );
+            let mut tree = Tree::window("T", (300, 160));
+            b.access(&mut tree, &text, &Theme::default());
+            found.extend(
+                tree.unnamed()
+                    .into_iter()
+                    .map(|n| format!("{lines} lines: {n}")),
+            );
+        }
+        assert_eq!(found, Vec::<String>::new());
+    }
+
+    #[test]
     fn a_box_plays_its_sound_on_its_first_draw_only() {
         let text = TextRenderer::load(&FontConfig::default());
         let theme = Theme::default();

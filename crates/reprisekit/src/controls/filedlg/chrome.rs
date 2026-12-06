@@ -1671,6 +1671,9 @@ impl FileDlg {
         let pane = ch
             .tree
             .map(|tl| treeview::access(&self.chrome.tree, &tl, text, px, tree, parent, "navpane"));
+        if let Some(n) = tree.get_mut(crate::access::Tree::id_of(parent, "navpane")) {
+            n.set_label(tr!("filedlg-navigation"));
+        }
         match self.focus {
             Focus::Address => Some(nodes.address),
             Focus::Search => Some(nodes.search),

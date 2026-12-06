@@ -224,3 +224,18 @@ fn a_sheet_draws_the_page_where_it_goes_on_white_paper() {
     assert_eq!(c.get(9, 20), SHEET.argb(), "white paper around it");
     assert_eq!(c.get(30, 40), SHEET.argb());
 }
+
+#[test]
+fn every_control_has_a_name_at_each_zoom() {
+    use crate::access::{ROOT, Tree};
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let mut found = Vec::new();
+    for zoom in [Zoom::Page, Zoom::Actual] {
+        let (pv, lay) = shown(zoom, &theme, 1);
+        let mut tree = Tree::window("Print Preview", CLIENT);
+        access(&pv, &lay, &mut tree, ROOT, &text, 12);
+        found.extend(tree.unnamed().into_iter().map(|n| format!("{zoom:?}: {n}")));
+    }
+    assert_eq!(found, Vec::<String>::new());
+}

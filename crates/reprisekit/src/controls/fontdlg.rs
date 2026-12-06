@@ -126,13 +126,14 @@ pub fn form(families: &[String], pick: &Pick) -> Form {
     let mut f = Form::new(vec![
         labelled("familylabel", MARGIN, FAMILY_W, &tr!("fontdlg-font")),
         edit(FAMILY, MARGIN, FAMILY_W, &pick.family),
-        list(FAMILY_LIST, MARGIN, FAMILY_W, families.to_vec(), family_at),
+        list(FAMILY_LIST, MARGIN, FAMILY_W, families.to_vec(), family_at)
+            .named(tr!("fontdlg-font-list")),
         labelled("stylelabel", STYLE_X, STYLE_W, &tr!("fontdlg-style")),
         edit(STYLE, STYLE_X, STYLE_W, &pick.style.label()),
-        list(STYLE_LIST, STYLE_X, STYLE_W, styles, style_at),
+        list(STYLE_LIST, STYLE_X, STYLE_W, styles, style_at).named(tr!("fontdlg-style-list")),
         labelled("sizelabel", SIZE_X, SIZE_W, &tr!("fontdlg-size")),
         edit(SIZE, SIZE_X, SIZE_W, &pick.size.to_string()),
-        list(SIZE_LIST, SIZE_X, SIZE_W, sizes, size_at),
+        list(SIZE_LIST, SIZE_X, SIZE_W, sizes, size_at).named(tr!("fontdlg-size-list")),
         Item::button(
             OK,
             Rect::new(BUTTON_X, EDIT_Y, BUTTON_W, BUTTON_H),
@@ -490,5 +491,15 @@ mod tests {
             }
         }
         crate::pins::check("font_dialog", &got);
+    }
+
+    #[test]
+    fn every_control_has_a_name() {
+        let f = form(&families(), &tahoma(Style::Regular, 10));
+        f.drawn_with(&Theme::default().paint());
+        let text = TextRenderer::load(&Theme::default().fonts);
+        let mut tree = Tree::window("Font", CLIENT);
+        access(&f, &mut tree, access::ROOT, &text, 12);
+        assert_eq!(tree.unnamed(), Vec::<String>::new());
     }
 }

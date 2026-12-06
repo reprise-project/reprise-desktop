@@ -223,3 +223,18 @@ fn a_picture_reads_its_scaling_back_and_a_text_keeps_actual_size() {
         Scaling::Actual
     );
 }
+
+#[test]
+fn every_control_has_a_name_for_text_and_pictures() {
+    use crate::access::{ROOT, Tree};
+    let text = TextRenderer::load(&Theme::default().fonts);
+    let mut found = Vec::new();
+    for kind in [Kind::Text, Kind::Picture] {
+        let f = form(&with_headers(), kind);
+        f.drawn_with(&Theme::default().paint());
+        let mut tree = Tree::window("Page Setup", CLIENT);
+        access(&f, &mut tree, ROOT, &text, 12);
+        found.extend(tree.unnamed().into_iter().map(|n| format!("{kind:?}: {n}")));
+    }
+    assert_eq!(found, Vec::<String>::new());
+}
