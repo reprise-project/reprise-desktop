@@ -361,6 +361,15 @@ impl Item {
         self
     }
 
+    /// A memo whose Enter breaks the line ([`Memo::enter_breaks`]); other controls are
+    /// returned unchanged.
+    pub fn enter_breaks(mut self) -> Item {
+        if let Control::Memo(m) = &mut self.control {
+            m.enter_breaks = true;
+        }
+        self
+    }
+
     pub fn checked(mut self, on: bool) -> Item {
         if let Control::Check { checked, .. } | Control::Radio { checked, .. } = &mut self.control {
             *checked = on;

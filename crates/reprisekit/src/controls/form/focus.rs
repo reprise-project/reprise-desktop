@@ -16,6 +16,14 @@ impl Form {
         })
     }
 
+    /// Whether Enter on the focused control reaches the default button, which then draws its
+    /// ring: not from a memo whose Enter breaks the line ([`super::Memo::enter_breaks`]).
+    pub fn enter_presses_default(&self) -> bool {
+        !self
+            .focus
+            .is_some_and(|i| matches!(&self.items[i].control, Control::Memo(m) if m.enter_breaks))
+    }
+
     pub fn focus(&self) -> Option<usize> {
         self.focus
     }

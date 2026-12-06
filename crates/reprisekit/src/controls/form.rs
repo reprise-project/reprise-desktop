@@ -190,6 +190,8 @@ pub struct Memo {
     pub enabled: bool,
     /// Reserve the vertical scrollbar even while the text fits.
     pub vbar: bool,
+    /// Enter breaks the line and Ctrl+Enter is the dialog's Enter; off, the other way round.
+    pub enter_breaks: bool,
     /// Where the caret was when `draw` last scrolled to it; the view follows only once it moves.
     followed: Cell<Option<multiedit::Pos>>,
     /// The last draw's layout, which the wheel scrolls against: a form
@@ -204,6 +206,7 @@ impl Memo {
             view: Cell::new(multiedit::View::default()),
             enabled,
             vbar: true,
+            enter_breaks: false,
             followed: Cell::new(None),
             lay: Cell::new(None),
         }

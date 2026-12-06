@@ -625,7 +625,7 @@ impl PluginSheet {
                 PLUGIN_CLIENT.0 - 36,
                 &tr!("plugin-settings"),
             ),
-            Item::memo("data", MEMO, &data_text(data), true),
+            Item::memo("data", MEMO, &data_text(data), true).enter_breaks(),
             Item::lines_at(
                 "note",
                 LABEL_X,
@@ -1257,6 +1257,36 @@ mod tests {
             Outcome::SavePlugin {
                 name: "Work".into(),
                 data
+            }
+        );
+    }
+
+    #[test]
+    fn enter_in_the_settings_memo_starts_a_line_and_ctrl_enter_saves() {
+        let data = vec![("dev".to_string(), "tun".to_string())];
+        let mut s = PluginSheet::new("/Settings/3", "Work", "vpnc", &data);
+        s.sheet.pages[0].focus_id("data");
+        s.sheet.key(
+            form::Key::DocEdge {
+                end: true,
+                select: false,
+            },
+            None,
+        );
+        let ev = s.sheet.key(form::Key::Enter, None);
+        assert_eq!(s.event(ev), Outcome::Redraw);
+        for ch in "mtu=1400".chars() {
+            s.sheet.key(form::Key::Char(ch), None);
+        }
+        let ev = s.sheet.key(form::Key::NewLine, None);
+        assert_eq!(
+            s.event(ev),
+            Outcome::SavePlugin {
+                name: "Work".into(),
+                data: vec![
+                    ("dev".to_string(), "tun".to_string()),
+                    ("mtu".into(), "1400".into())
+                ]
             }
         );
     }

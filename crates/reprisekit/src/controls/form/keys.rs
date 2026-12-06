@@ -37,7 +37,7 @@ pub enum Key {
     Edit(EditKey),
     Drop,
     /// Ctrl+Enter, which a host reads only for a form: a new line in a
-    /// focused memo, and Enter anywhere else.
+    /// focused memo (Enter in one whose `enter_breaks` is on), and Enter anywhere else.
     NewLine,
     /// Ctrl+Home, or Ctrl+End when `end`, Shift to `select`: a focused
     /// memo's caret to its first or last character, and Home or End
@@ -238,8 +238,10 @@ impl Form {
             };
         }
         let key = match key {
-            Key::NewLine => match self.focus.map(|i| &self.items[i].control) {
-                Some(Control::Memo(_)) if self.open_combo().is_none() => {
+            Key::NewLine | Key::Enter => match self.focus.map(|i| &self.items[i].control) {
+                Some(Control::Memo(m))
+                    if self.open_combo().is_none() && m.enter_breaks == (key == Key::Enter) =>
+                {
                     Key::Edit(EditKey::Insert("\n".into()))
                 }
                 _ => Key::Enter,
