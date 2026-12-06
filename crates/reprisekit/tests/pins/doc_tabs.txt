@@ -260,24 +260,24 @@ Glass Light on face plain adder hot 1 d134632e57e8b2fa
 Glass Light on face plain adder hot 2 c7be9949f2a2b8cf
 Onyx Light on face open and closed 1 2503197a4ad2dd14
 Onyx Light on face open and closed 2 302ca3be5000b9b8
-Onyx Light on face hot 1 f62ead7e622d1ac7
-Onyx Light on face hot 2 24bf510c26d40037
-Onyx Light on face hot close 1 f5510607a8dbc48c
-Onyx Light on face hot close 2 853ab57d9160b460
+Onyx Light on face hot 1 956a70346e070433
+Onyx Light on face hot 2 b3b93ed779848cbf
+Onyx Light on face hot close 1 0b26141e29ad5f00
+Onyx Light on face hot close 2 83ccf061691a89b8
 Onyx Light on face held close 1 ced75593ba8da5aa
 Onyx Light on face held close 2 ee3a4fed968bca24
-Onyx Light on face adder hot 1 89f08a45c11de8b8
-Onyx Light on face adder hot 2 d23f92f06039c961
-Onyx Light on face adder held 1 725e4d6472fd5672
-Onyx Light on face adder held 2 ea63555fb3a9baae
+Onyx Light on face adder hot 1 1478880bbc7e04ba
+Onyx Light on face adder hot 2 5435be0124fb6969
+Onyx Light on face adder held 1 3b5c49aae3d07652
+Onyx Light on face adder held 2 253da5c734afd497
 Onyx Light on face dragged 1 a26669f14661a71f
 Onyx Light on face dragged 2 001028f00cdece73
 Onyx Light on face plain adder 1 4b4f4540fee1600b
 Onyx Light on face plain adder 2 0c62b14e8c28b490
 Onyx Light on face icons 1 ad9796d09f56b0bc
 Onyx Light on face icons 2 382b17da097bd538
-Onyx Light on face plain adder hot 1 a8eff0e128caa397
-Onyx Light on face plain adder hot 2 39e47dccc5e4d7dc
+Onyx Light on face plain adder hot 1 c0e79174a2b403fb
+Onyx Light on face plain adder hot 2 b01f19b970ab9544
 Glass Dark on glass open and closed 1 f507e8cebe8011f6
 Glass Dark on glass open and closed 2 c25de98836dacdb4
 Glass Dark on glass hot 1 82880cea29106bfa
@@ -320,21 +320,21 @@ Glass Dark on face plain adder hot 1 38c92acf76627830
 Glass Dark on face plain adder hot 2 37b00e535ac49a2b
 Onyx Dark on face open and closed 1 a17a9fe0475fd9f0
 Onyx Dark on face open and closed 2 a14783c2e16e1a8b
-Onyx Dark on face hot 1 bbef2d44e577f6e0
-Onyx Dark on face hot 2 130f507a01669364
-Onyx Dark on face hot close 1 6b706f5f5ac87eb6
-Onyx Dark on face hot close 2 41c12b91057883bb
+Onyx Dark on face hot 1 173d5d9540590cc4
+Onyx Dark on face hot 2 476d975ba704486e
+Onyx Dark on face hot close 1 771f10de90cbe22c
+Onyx Dark on face hot close 2 c0270a0d02871b47
 Onyx Dark on face held close 1 5a1bba84b1770551
 Onyx Dark on face held close 2 dbbe31dddb9f76db
-Onyx Dark on face adder hot 1 38d2b2e021b022c0
-Onyx Dark on face adder hot 2 f8b12df14e8056fe
-Onyx Dark on face adder held 1 a64d0d8aab3f578c
-Onyx Dark on face adder held 2 91ec62767b912e95
+Onyx Dark on face adder hot 1 99f130e0124453d0
+Onyx Dark on face adder hot 2 401ee792d77889b9
+Onyx Dark on face adder held 1 ff965d538470e194
+Onyx Dark on face adder held 2 cb9a63cf8093576d
 Onyx Dark on face dragged 1 4a97fc844c30030b
 Onyx Dark on face dragged 2 e116247989af0b29
 Onyx Dark on face plain adder 1 74586f3a1dfade44
 Onyx Dark on face plain adder 2 2010ed091a11c9dd
 Onyx Dark on face icons 1 77c54cddf5df26a0
 Onyx Dark on face icons 2 d874f7d35278bc6b
-Onyx Dark on face plain adder hot 1 8556da13aaf76cf4
-Onyx Dark on face plain adder hot 2 eef4d872375d34e1
+Onyx Dark on face plain adder hot 1 83a699fbf30e630c
+Onyx Dark on face plain adder hot 2 9a847a43217d2411
