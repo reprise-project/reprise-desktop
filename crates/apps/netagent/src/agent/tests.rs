@@ -454,7 +454,8 @@ async fn logind(address: &str, state: Logind) -> zbus::Connection {
     logind
 }
 
-/// The fake's `state` changed to `to`, with the signal logind sends.
+/// The fake's `state` changed to `to`, with the signals logind sends. Like logind, it answers no
+/// read between the change and its signals.
 fn change(logind: &zbus::Connection, to: Logind) {
     zbus::block_on(async {
         let server = logind.object_server();
@@ -462,18 +463,17 @@ fn change(logind: &zbus::Connection, to: Logind) {
             .interface::<_, LoginSession>(SESSION_PATH)
             .await
             .unwrap();
-        session.get_mut().await.0 = to;
-        let s = session.get().await;
-        s.locked_hint_changed(session.signal_emitter())
-            .await
-            .unwrap();
-        s.active_changed(session.signal_emitter()).await.unwrap();
         let seat = server.interface::<_, LoginSeat>(SEAT_PATH).await.unwrap();
-        seat.get_mut().await.0 = to;
-        let s = seat.get().await;
-        s.active_session_changed(seat.signal_emitter())
+        // Held until the signals are out: a property read waits on them.
+        let (mut s, mut t) = (session.get_mut().await, seat.get_mut().await);
+        (s.0, t.0) = (to, to);
+        let emitter = session.signal_emitter();
+        s.locked_hint_changed(emitter).await.unwrap();
+        s.active_changed(emitter).await.unwrap();
+        t.active_session_changed(seat.signal_emitter())
             .await
             .unwrap();
+        drop((s, t));
     });
 }
 
@@ -754,6 +754,58 @@ fn the_sessions_state_is_posted_at_the_start_and_on_each_change() {
     assert!(
         msgs.recv_timeout(Duration::from_millis(300)).is_err(),
         "one post per change of state"
+    );
+}
+
+#[test]
+fn a_stream_of_signals_during_each_read_still_lets_a_change_post() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let login = zbus::block_on(logind(&bus.1, FRONT));
+    let msgs = following(&bus.1);
+    let front = Facts {
+        locked: false,
+        active: true,
+        in_front: true,
+        view: None,
+    };
+    assert_eq!(facts_posted(&msgs, "the state at the start"), Some(front));
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let (flooding, flooder) = (stop.clone(), login.clone());
+    let flood = std::thread::spawn(move || {
+        zbus::block_on(async {
+            let nothing: (&str, HashMap<&str, Variant>, Vec<&str>) =
+                (SESSION_IFACE, HashMap::new(), Vec::new());
+            while !flooding.load(Ordering::Relaxed) {
+                let signal = "PropertiesChanged";
+                (flooder.emit_signal(None::<()>, SESSION_PATH, PROPERTIES, signal, &nothing))
+                    .await
+                    .unwrap();
+            }
+        })
+    });
+    change(
+        &login,
+        Logind {
+            locked: true,
+            ..FRONT
+        },
+    );
+    // A read here takes a few ms; one that must outlast the stream would not post within this.
+    let posted = msgs.recv_timeout(Duration::from_secs(2));
+    stop.store(true, Ordering::Relaxed);
+    flood.join().unwrap();
+    let Ok(Msg::Facts(posted)) = posted else {
+        panic!("the lock is posted within 2 s while the signals keep coming");
+    };
+    assert_eq!(
+        posted,
+        Some(Facts {
+            locked: true,
+            ..front
+        })
     );
 }
 
