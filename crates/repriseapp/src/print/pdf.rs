@@ -327,9 +327,16 @@ impl Writer {
     pub fn finish(mut self) -> Vec<u8> {
         for f in std::mem::take(&mut self.fonts) {
             match &f.kind {
-                Kind::Subset { subset, .. } => {
+                Kind::Subset { .. } => {
                     if let Some(&id) = f.ids.first() {
-                        self.embed(id, &f, subset);
+                        let program = f.program();
+                        if program.is_none() {
+                            log::warn!(
+                                "print: cannot subset {}; its text names the font unembedded",
+                                f.face.0.display()
+                            );
+                        }
+                        self.embed(id, &f, program.as_deref());
                     }
                 }
                 Kind::Drawn { .. } => self.embed_drawn(&f),
@@ -356,60 +363,63 @@ impl Writer {
         self.out
     }
 
-    /// `f`, subset to `subset`, as Type0 font object `id` with Identity-H: its CID font,
-    /// descriptor, subset and ToUnicode map. A TrueType subset is a FontFile2; a CFF one's
-    /// `CFF ` table, CID-keyed by the subsetter, is a FontFile3 of subtype CIDFontType0C.
-    fn embed(&mut self, id: usize, f: &Font, subset: &[u8]) {
+    /// `f` as Type0 font object `id` with Identity-H: its CID font, descriptor, font `program`
+    /// and ToUnicode map. A TrueType subset is a FontFile2; a CFF subset's `CFF ` table,
+    /// CID-keyed by the subsetter, is a FontFile3 of subtype CIDFontType0C. With no program the
+    /// font goes by its own name, and a TrueType one maps each CID to its glyph in the file.
+    fn embed(&mut self, id: usize, f: &Font, program: Option<&[u8]>) {
         let facts = f.facts();
-        let name = format!("{}+{}", f.tag(), facts.name);
-        let (cid_font, descriptor, cmap, file) = (
-            self.reserve(),
-            self.reserve(),
-            self.reserve(),
-            self.reserve(),
-        );
+        let name = match program {
+            Some(_) => format!("{}+{}", f.tag(), facts.name),
+            None => facts.name.clone(),
+        };
+        let (cid_font, descriptor, cmap) = (self.reserve(), self.reserve(), self.reserve());
         let type0 = format!(
             "<< /Type /Font /Subtype /Type0 /BaseFont /{name} /Encoding /Identity-H \
              /DescendantFonts [{cid_font} 0 R] /ToUnicode {cmap} 0 R >>"
         );
         self.object(id, type0.as_bytes());
         let widths: Vec<String> = f.cids.iter().map(|(_, w)| num(*w)).collect();
-        let cff = f.cff();
+        let is_cff = f.is_cff();
+        let to_gid = match (is_cff, &f.kind) {
+            (true, _) => String::new(),
+            (false, Kind::Subset { glyphs }) if program.is_none() => {
+                let map: Vec<u8> = glyphs.remapped_gids().flat_map(u16::to_be_bytes).collect();
+                let map_id = self.reserve();
+                self.object(map_id, &stream("/Filter /FlateDecode ", &deflate(&map)));
+                format!(" /CIDToGIDMap {map_id} 0 R")
+            }
+            (false, _) => " /CIDToGIDMap /Identity".to_string(),
+        };
         let cid = format!(
             "<< /Type /Font /Subtype /CIDFontType{} /BaseFont /{name} \
              /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> \
              /FontDescriptor {descriptor} 0 R /DW 0 /W [0 [{}]]{} >>",
-            if cff.is_some() { 0 } else { 2 },
+            if is_cff { 0 } else { 2 },
             widths.join(" "),
-            if cff.is_some() {
-                ""
-            } else {
-                " /CIDToGIDMap /Identity"
-            }
+            to_gid,
         );
         self.object(cid_font, cid.as_bytes());
-        let (key, data) = match cff {
-            Some(table) => (
-                "FontFile3",
-                stream(
-                    "/Subtype /CIDFontType0C /Filter /FlateDecode ",
-                    &deflate(table),
+        let file = program.map_or(String::new(), |program| {
+            let (key, dict) = match is_cff {
+                true => (
+                    "FontFile3",
+                    "/Subtype /CIDFontType0C /Filter /FlateDecode ".to_string(),
                 ),
-            ),
-            None => (
-                "FontFile2",
-                stream(
-                    &format!("/Length1 {} /Filter /FlateDecode ", subset.len()),
-                    &deflate(subset),
+                false => (
+                    "FontFile2",
+                    format!("/Length1 {} /Filter /FlateDecode ", program.len()),
                 ),
-            ),
-        };
-        self.object(file, &data);
+            };
+            let file_id = self.reserve();
+            self.object(file_id, &stream(&dict, &deflate(program)));
+            format!(" /{key} {file_id} 0 R")
+        });
         let em = |v: f64| num(v * 1000.0 / facts.units_per_em);
         let flags = 4 | u32::from(facts.fixed_pitch) | u32::from(facts.italic) << 6;
         let desc = format!(
             "<< /Type /FontDescriptor /FontName /{name} /Flags {flags} /FontBBox [{}] \
-             /ItalicAngle {} /Ascent {} /Descent {} /CapHeight {} /StemV 80 /{key} {file} 0 R >>",
+             /ItalicAngle {} /Ascent {} /Descent {} /CapHeight {} /StemV 80{file} >>",
             facts.bbox.map(em).join(" "),
             num(facts.italic_angle),
             em(facts.ascent),

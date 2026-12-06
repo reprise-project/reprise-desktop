@@ -221,6 +221,26 @@ fn a_face_on_two_pages_embeds_once_and_each_page_names_it() {
 }
 
 #[test]
+fn glyphs_a_later_page_adds_follow_the_earlier_ones_in_the_subset() {
+    let (one, tw) = (noto_run("one"), noto_run("tw"));
+    let doc = read::Pdf::parse(&write(&[
+        text_page(vec![one.clone()]),
+        text_page(vec![tw.clone()]),
+    ]));
+    let type0 = doc.dict(doc.fonts(doc.pages()[0])["F0"]);
+    let cid = read::Pdf::reference(type0, "/DescendantFonts").unwrap();
+    let desc = read::Pdf::reference(doc.dict(cid), "/FontDescriptor").unwrap();
+    let file = read::Pdf::reference(doc.dict(desc), "/FontFile2").unwrap();
+    let face = EmbedFace::new(Rc::new(doc.data(file).to_vec()), 0).expect("the subset opens");
+    let source = embed_face(&noto());
+    let want: Vec<_> = (one.glyphs.iter().chain(&tw.glyphs))
+        .map(|g| source.advance(g.gid.into()))
+        .collect();
+    let got: Vec<_> = (1..=5).map(|i| face.advance(i)).collect();
+    assert_eq!(got, want, "o, n, e, then t, w");
+}
+
+#[test]
 fn a_cff_font_embeds_its_cid_keyed_cff_table() {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/print/testdata/NotoSansCFF-test.otf");
