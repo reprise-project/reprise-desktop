@@ -18,6 +18,14 @@ pub fn online_sessions(record: &str) -> Vec<&str> {
         .map_or_else(Vec::new, |v| v.split_whitespace().collect())
 }
 
+/// `ACTIVE_SEATS=` of logind's record of a user: the seats where one of the user's sessions is
+/// in front, which `sd_uid_get_seats` with `require_active` reads.
+pub fn active_seats(record: &str) -> Vec<&str> {
+    (record.lines())
+        .find_map(|l| l.strip_prefix("ACTIVE_SEATS="))
+        .map_or_else(Vec::new, |v| v.split_whitespace().collect())
+}
+
 /// `DISPLAY=` of logind's record of a user (`/run/systemd/users/<uid>`), which
 /// `sd_uid_get_display` reads.
 pub fn display_of_user(record: &str) -> Option<&str> {

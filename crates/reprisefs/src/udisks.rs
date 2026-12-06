@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use reprisebus::polkit::Refusal;
 use reprisekit::textedit::Limit;
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
@@ -27,6 +28,8 @@ pub const SWAPSPACE_IFACE: &str = "org.freedesktop.UDisks2.Swapspace";
 pub const MANAGER: &str = "/org/freedesktop/UDisks2/Manager";
 pub const MANAGER_IFACE: &str = "org.freedesktop.UDisks2.Manager";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
+/// A call without interaction that a password prompt would allow.
+const CAN_OBTAIN: &str = "org.freedesktop.UDisks2.Error.NotAuthorizedCanObtain";
 
 /// How long a call waits: a mount or an unlock can hold on a polkit
 /// prompt the user is still reading.
@@ -82,6 +85,8 @@ pub struct Disk {
     pub optical: bool,
     pub can_power_off: bool,
     pub ejectable: bool,
+    /// `Seat`: the seat it is attached to, "seat0" on a single-seat machine.
+    pub seat: String,
 }
 
 impl Disk {
@@ -195,6 +200,7 @@ impl Volume {
     pub fn same_as(&self, other: &Volume) -> bool {
         (self.path == other.path && self.uuid == other.uuid && self.size == other.size)
             && (self.fs_type == other.fs_type && self.full_label == other.full_label)
+            && self.disk == other.disk
     }
 
     /// An encrypted container with no cleartext volume.
@@ -419,6 +425,7 @@ fn disk_of(path: &str, p: &Props) -> Disk {
         optical: flag(p, "Optical"),
         can_power_off: flag(p, "CanPowerOff"),
         ejectable: flag(p, "Ejectable"),
+        seat: text(p, "Seat"),
     }
 }
 
@@ -581,6 +588,10 @@ pub enum ErrorKind {
     NotAuthorized,
     /// The user dismissed the prompt.
     Cancelled,
+    /// The volume asked about was swapped for another while polkit asked for a password.
+    Changed,
+    /// The call stopped waiting for its password prompt; the change may have been made.
+    GaveUp,
     Other,
 }
 
@@ -643,11 +654,39 @@ impl From<zbus::Error> for Error {
 
 fn io_error(e: std::io::Error) -> Error {
     Error {
-        kind: ErrorKind::Other,
         message: e.to_string(),
+        ..bare(ErrorKind::Other)
+    }
+}
+
+fn bare(kind: ErrorKind) -> Error {
+    Error {
+        kind,
+        message: String::new(),
         came_off: Vec::new(),
         stuck: None,
     }
+}
+
+/// The polkit action UDisks2 checks to relabel `v`, by its rule. A cleartext volume is assumed
+/// unlocked outside UDisks2, so its dm device's own HintSystem holds.
+fn modify_action(v: &Volume, on_user_seat: bool) -> &'static str {
+    if v.backing.is_some() {
+        "org.freedesktop.udisks2.modify-device-system"
+    } else if v.image.is_some() || (!v.system && on_user_seat) {
+        "org.freedesktop.udisks2.modify-device"
+    } else if v.system {
+        "org.freedesktop.udisks2.modify-device-system"
+    } else {
+        "org.freedesktop.udisks2.modify-device-other-seat"
+    }
+}
+
+/// Whether `disk` sits on a seat where this user's session is in front, as UDisks2 asks logind
+/// (`user_record` is logind's record of the user); true without one, as UDisks2 takes it.
+fn on_user_seat(disk: Option<&Disk>, user_record: &str) -> bool {
+    let seats = reprisebus::logind::active_seats(user_record);
+    user_record.is_empty() || disk.is_some_and(|d| seats.contains(&d.seat.as_str()))
 }
 
 /// The empty `a{sv}` every call takes: UDisks2 picks the mount point and
@@ -766,20 +805,21 @@ impl Udisks {
 
     /// Every drive and volume. Empty when UDisks2 cannot be reached.
     pub fn snapshot(&self) -> Snapshot {
+        self.try_snapshot().unwrap_or_else(|e| {
+            log::debug!("no UDisks2 objects ({e})");
+            Snapshot::default()
+        })
+    }
+
+    fn try_snapshot(&self) -> zbus::Result<Snapshot> {
         let reply = reprisebus::wait(self.conn.call_method(
             Some(NAME),
             ROOT,
             Some(OBJECT_MANAGER),
             "GetManagedObjects",
             &(),
-        ));
-        match reply.and_then(|m| m.body().deserialize::<Objects>()) {
-            Ok(objects) => fold(&objects),
-            Err(e) => {
-                log::debug!("no UDisks2 objects ({e})");
-                Snapshot::default()
-            }
-        }
+        ))?;
+        Ok(fold(&reply.body().deserialize::<Objects>()?))
     }
 
     fn call<B>(
@@ -834,10 +874,70 @@ impl Udisks {
         Ok(o.as_str().to_string())
     }
 
-    /// Set the label of the file system on `volume`.
-    pub fn set_label(&self, volume: &str, label: &str) -> Result<(), Error> {
-        self.call(volume, FILESYSTEM_IFACE, "SetLabel", &(label, no_options()))
-            .map(|_| ())
+    /// Set the label of the file system on `picked`. After Reprise's own polkit prompt (a password
+    /// polkit keeps) it is written only while a fresh snapshot still shows `picked`; under a policy
+    /// that keeps none, UDisks2 prompts and writes in one call.
+    pub fn set_label(&self, picked: &Volume, label: &str) -> Result<(), Error> {
+        let path = ObjectPath::try_from(picked.path.as_str())?;
+        let write = |prompt: bool| {
+            let options = HashMap::from([("auth.no_user_interaction", Variant::from(!prompt))]);
+            let body = &(label, options);
+            let call =
+                self.conn
+                    .call_method(Some(NAME), &path, Some(FILESYSTEM_IFACE), "SetLabel", body);
+            let call = reprisebus::polkit::asking(reprisebus::polkit::PROMPT_TIMEOUT, prompt, call);
+            reprisebus::wait(call).map(|_| ())
+        };
+        // UDisks2's own prompt is withdrawn when the write gives up on it, which may have made it.
+        let prompted = || {
+            write(true).map_err(|e| match reprisebus::polkit::gave_up(&e) {
+                true => Error {
+                    message: reprisekit::kit_tr!("polkit-gave-up"),
+                    ..bare(ErrorKind::GaveUp)
+                },
+                false => e.into(),
+            })
+        };
+        let can_obtain =
+            |e: &zbus::Error| reprisebus::error::name(e).is_some_and(|n| n == CAN_OBTAIN);
+        let refused = match write(false) {
+            Err(e) if can_obtain(&e) => e,
+            done => return Ok(done?),
+        };
+        let disk = self.try_snapshot()?.disk_of(picked).cloned();
+        let own = reprisebus::logind::own_user_record();
+        let action = modify_action(picked, on_user_seat(disk.as_ref(), &own));
+        // A password polkit does not keep leaves no gap between the prompt and the write to check
+        // the volume in: UDisks2 prompts and writes in one call, and a swap during it goes unseen.
+        if !reprisebus::wait(reprisebus::polkit::keeps_password(&self.conn, action)) {
+            self.still(picked)?;
+            return prompted();
+        }
+        match reprisebus::wait(reprisebus::polkit::authorize(&self.conn, action)) {
+            Ok(None) => {}
+            Ok(Some(Refusal::Dismissed)) => return Err(bare(ErrorKind::Cancelled)),
+            Ok(Some(_)) => return Err(refused.into()),
+            Err(e) if reprisebus::polkit::gave_up(&e) => return Err(e.into()),
+            Err(e) => {
+                log::info!("polkit did not answer for relabelling {}: {e}", picked.path);
+                return Err(refused.into());
+            }
+        }
+        self.still(picked)?;
+        match write(false) {
+            // The kept password was for another action than the one UDisks2 checks.
+            Err(e) if can_obtain(&e) => prompted(),
+            done => Ok(done?),
+        }
+    }
+
+    /// Whether a fresh snapshot still shows `picked` ([`ErrorKind::Changed`] when it does not).
+    fn still(&self, picked: &Volume) -> Result<(), Error> {
+        let snap = self.try_snapshot()?;
+        match (snap.volume(&picked.path)).is_some_and(|v| v.same_as(picked)) {
+            true => Ok(()),
+            false => Err(bare(ErrorKind::Changed)),
+        }
     }
 
     pub fn lock(&self, volume: &str) -> Result<(), Error> {
@@ -1037,8 +1137,10 @@ pub fn eject_failed_text(volume: &str, e: &Error) -> Option<String> {
         ErrorKind::Cancelled => return None,
         ErrorKind::Busy => tr!("eject-busy", volume = volume),
         ErrorKind::NotAuthorized => tr!("eject-denied", volume = volume),
-        ErrorKind::Other if e.message.is_empty() => tr!("eject-failed", volume = volume),
-        ErrorKind::Other => e.message.clone(),
+        ErrorKind::Other | ErrorKind::Changed if e.message.is_empty() => {
+            tr!("eject-failed", volume = volume)
+        }
+        ErrorKind::Other | ErrorKind::Changed | ErrorKind::GaveUp => e.message.clone(),
     };
     Some(why + &already_off(&e.came_off))
 }
@@ -1787,10 +1889,73 @@ pub(crate) mod tests {
                 path: format!("{BD}/sdc1"),
                 ..stick.clone()
             },
+            Volume {
+                disk: Some(format!("{DR}/Another_Stick")),
+                ..stick.clone()
+            },
         ];
         for other in &others {
             assert!(!stick.same_as(other), "{other:?}");
         }
+    }
+
+    #[test]
+    fn a_relabel_asks_polkit_about_the_action_udisks_checks() {
+        let image = Image::default();
+        let cases = [
+            (
+                Volume {
+                    image: Some(image.clone()),
+                    ..Default::default()
+                },
+                false,
+                "modify-device",
+            ),
+            (
+                Volume {
+                    image: Some(image),
+                    system: false,
+                    ..Default::default()
+                },
+                true,
+                "modify-device",
+            ),
+            (
+                Volume {
+                    system: true,
+                    ..Default::default()
+                },
+                true,
+                "modify-device-system",
+            ),
+            (Volume::default(), true, "modify-device"),
+            (Volume::default(), false, "modify-device-other-seat"),
+            (
+                Volume {
+                    backing: Some(format!("{BD}/sdc")),
+                    ..Default::default()
+                },
+                true,
+                "modify-device-system",
+            ),
+        ];
+        for (v, on_seat, action) in cases {
+            let want = format!("org.freedesktop.udisks2.{action}");
+            assert_eq!(modify_action(&v, on_seat), want, "{v:?} on seat {on_seat}");
+        }
+    }
+
+    #[test]
+    fn a_drive_is_on_the_users_seat_while_a_session_of_theirs_is_in_front_there() {
+        let disk = |seat: &str| Disk {
+            seat: seat.into(),
+            ..Default::default()
+        };
+        let record = "NAME=u\nACTIVE_SEATS=seat0\n";
+        assert!(on_user_seat(Some(&disk("seat0")), record));
+        assert!(!on_user_seat(Some(&disk("seat1")), record));
+        assert!(!on_user_seat(None, record), "a device on no drive");
+        assert!(on_user_seat(None, ""), "no logind");
     }
 
     #[test]
@@ -1825,7 +1990,26 @@ pub(crate) mod tests {
             mounted: Vec<String>,
             /// The volume whose unmount UDisks2 refuses as busy.
             busy: Option<&'static str>,
+            /// polkit wants a password for a label, and none was typed yet.
+            password: bool,
+            /// What polkit's prompt for that password comes to.
+            prompt: Prompt,
+            /// Another file system takes loop0's place while polkit's prompt is up.
+            swap_on_prompt: bool,
+            swapped: bool,
             calls: Vec<String>,
+        }
+
+        #[derive(Clone, Copy, PartialEq)]
+        enum Prompt {
+            /// The password is typed and kept for a while.
+            Kept,
+            /// The password is typed and kept for nothing past the call.
+            NotKept,
+            /// The password is typed and kept for another action than the label's.
+            KeptForAnother,
+            Dismissed,
+            WrongPassword,
         }
 
         type Shared = Arc<Mutex<State>>;
@@ -1848,6 +2032,10 @@ pub(crate) mod tests {
             let mut whole = loop_dev("loop0", &st.file, uid(), st.image == Image::Iso);
             if let Some(fs) = whole.get_mut(FILESYSTEM_IFACE) {
                 fs.insert("MountPoints".into(), mounts_of(st, "loop0"));
+            }
+            if st.swapped {
+                let block = whole.get_mut(BLOCK_IFACE).unwrap();
+                block.insert("IdUUID".into(), s("uuid-another"));
             }
             m.insert(path(&format!("{BD}/loop0")), whole);
             if st.image == Image::Partitioned {
@@ -1918,14 +2106,18 @@ pub(crate) mod tests {
                 Ok(())
             }
 
-            /// Refuses as UDisks2 does a VFAT label past 11 characters, and polkit "deny".
+            /// Refuses a VFAT label past 11 characters, "forbidden" as polkit's no, and a quiet
+            /// call while polkit wants a password, which an interactive call's prompt takes.
             fn set_label(
                 &self,
                 label: String,
-                _options: HashMap<String, OwnedVariant>,
+                options: HashMap<String, OwnedVariant>,
             ) -> Result<(), FakeError> {
-                if label == "deny" {
-                    return Err(FakeError::NotAuthorizedCanObtain(
+                let quiet = (options.get("auth.no_user_interaction"))
+                    .and_then(|v| bool::try_from(v.clone()).ok())
+                    .unwrap_or(false);
+                if label == "forbidden" {
+                    return Err(FakeError::NotAuthorized(
                         "Not authorized to perform operation".into(),
                     ));
                 }
@@ -1935,7 +2127,18 @@ pub(crate) mod tests {
                     ));
                 }
                 let mut st = self.0.lock().unwrap();
-                st.calls.push(format!("SetLabel {} {label}", self.1));
+                if st.password && quiet {
+                    return Err(FakeError::NotAuthorizedCanObtain(
+                        "Not authorized to perform operation".into(),
+                    ));
+                }
+                let prompted = if st.password {
+                    " after its own prompt"
+                } else {
+                    ""
+                };
+                st.calls
+                    .push(format!("SetLabel {} {label}{prompted}", self.1));
                 Ok(())
             }
         }
@@ -1947,6 +2150,7 @@ pub(crate) mod tests {
             ZBus(zbus::Error),
             DeviceBusy(String),
             Failed(String),
+            NotAuthorized(String),
             NotAuthorizedCanObtain(String),
         }
 
@@ -1959,6 +2163,60 @@ pub(crate) mod tests {
                 st.calls.push("Delete loop0".into());
                 st.set_up = false;
                 st.mounted.clear();
+            }
+        }
+
+        /// polkit, which answers a caller that is not root about itself alone and with no
+        /// details.
+        struct Authority(Shared);
+
+        #[zbus::interface(name = "org.freedesktop.PolicyKit1.Authority")]
+        impl Authority {
+            fn check_authorization(
+                &self,
+                #[zbus(header)] hdr: zbus::message::Header<'_>,
+                subject: (String, HashMap<String, OwnedVariant>),
+                action: String,
+                details: HashMap<String, String>,
+                flags: u32,
+                _cancel: String,
+            ) -> (bool, bool, HashMap<String, String>) {
+                let named = (subject.1.get("name")).and_then(|v| String::try_from(v.clone()).ok());
+                let caller = hdr.sender().map(|s| s.to_string());
+                let mut st = self.0.lock().unwrap();
+                if subject.0 != "system-bus-name" || named != caller || !details.is_empty() {
+                    st.calls.push("CheckAuthorization polkit refuses".into());
+                    return (false, false, HashMap::new());
+                }
+                st.calls
+                    .push(format!("CheckAuthorization {action} flags={flags}"));
+                let detail = |k: &str| HashMap::from([(k.to_string(), "true".to_string())]);
+                if !st.password {
+                    return (true, false, HashMap::new());
+                }
+                if flags == 0 {
+                    return match st.prompt {
+                        Prompt::NotKept => (false, true, HashMap::new()),
+                        _ => (
+                            false,
+                            true,
+                            detail("polkit.retains_authorization_after_challenge"),
+                        ),
+                    };
+                }
+                st.swapped |= st.swap_on_prompt;
+                match st.prompt {
+                    Prompt::Kept => {
+                        st.password = false;
+                        (true, false, detail("polkit.temporary_authorization_id"))
+                    }
+                    Prompt::NotKept => (true, false, HashMap::new()),
+                    Prompt::KeptForAnother => {
+                        (true, false, detail("polkit.temporary_authorization_id"))
+                    }
+                    Prompt::Dismissed => (false, false, detail("polkit.dismissed")),
+                    Prompt::WrongPassword => (false, false, HashMap::new()),
+                }
             }
         }
 
@@ -1983,11 +2241,20 @@ pub(crate) mod tests {
                 set_up,
                 mounted: Vec::new(),
                 busy: None,
+                password: false,
+                prompt: Prompt::Kept,
+                swap_on_prompt: false,
+                swapped: false,
                 calls: Vec::new(),
             }));
             let service = zbus::block_on(async {
                 let mut b = zbus::connection::Builder::address(bus.1.as_str())
                     .name(NAME)
+                    .name("org.freedesktop.PolicyKit1")
+                    .serve_at(
+                        "/org/freedesktop/PolicyKit1/Authority",
+                        Authority(state.clone()),
+                    )
                     .serve_at(ROOT, ObjectManager(state.clone()))
                     .serve_at(MANAGER, Manager(state.clone()))
                     .serve_at(format!("{BD}/loop0"), Loop(state.clone()));
@@ -2079,7 +2346,7 @@ pub(crate) mod tests {
             let Some(f) = fake(Image::Iso, true) else {
                 return;
             };
-            let at = format!("{BD}/loop0");
+            let at = loop0(&f);
             f.udisks.set_label(&at, "PHOTOS").expect("labelled");
             assert_eq!(calls(&f), ["SetLabel loop0 PHOTOS"]);
             let long = f
@@ -2091,9 +2358,97 @@ pub(crate) mod tests {
                 long.message,
                 "Label for VFAT filesystem must be at most 11 characters long."
             );
-            let denied = f.udisks.set_label(&at, "deny").expect_err("refused");
-            assert_eq!(denied.kind, ErrorKind::NotAuthorized);
-            assert_eq!(calls(&f).len(), 1, "only the first call labelled");
+            let forbidden = f.udisks.set_label(&at, "forbidden").expect_err("refused");
+            assert_eq!(forbidden.kind, ErrorKind::NotAuthorized);
+            assert_eq!(calls(&f), ["SetLabel loop0 PHOTOS"], "polkit is not asked");
+        }
+
+        /// The fake polkit's calls for loop0, an image this user set up.
+        const QUIET: &str = "CheckAuthorization org.freedesktop.udisks2.modify-device flags=0";
+        const PROMPT: &str = "CheckAuthorization org.freedesktop.udisks2.modify-device flags=1";
+
+        #[test]
+        fn a_kept_password_is_asked_for_first_and_the_label_written_only_to_the_same_volume() {
+            let Some(f) = fake(Image::Iso, true) else {
+                return;
+            };
+            let at = loop0(&f);
+            f.state.lock().unwrap().password = true;
+            f.udisks.set_label(&at, "PHOTOS").expect("labelled");
+            assert_eq!(calls(&f), [QUIET, PROMPT, "SetLabel loop0 PHOTOS"]);
+
+            {
+                let mut st = f.state.lock().unwrap();
+                (st.password, st.swap_on_prompt) = (true, true);
+                st.calls.clear();
+            }
+            let e = f.udisks.set_label(&at, "MUSIC").expect_err("swapped");
+            assert_eq!(e.kind, ErrorKind::Changed);
+            assert_eq!(
+                calls(&f),
+                [QUIET, PROMPT],
+                "the other file system keeps its label"
+            );
+        }
+
+        #[test]
+        fn a_password_polkit_keeps_for_nothing_is_typed_at_udisks_own_prompt() {
+            let Some(f) = fake(Image::Iso, true) else {
+                return;
+            };
+            let at = loop0(&f);
+            {
+                let mut st = f.state.lock().unwrap();
+                (st.password, st.prompt) = (true, Prompt::NotKept);
+            }
+            f.udisks.set_label(&at, "PHOTOS").expect("labelled");
+            assert_eq!(
+                calls(&f),
+                [QUIET, "SetLabel loop0 PHOTOS after its own prompt"]
+            );
+        }
+
+        #[test]
+        fn a_password_kept_for_another_action_is_typed_again_at_udisks_own_prompt() {
+            let Some(f) = fake(Image::Iso, true) else {
+                return;
+            };
+            let at = loop0(&f);
+            {
+                let mut st = f.state.lock().unwrap();
+                (st.password, st.prompt) = (true, Prompt::KeptForAnother);
+            }
+            f.udisks.set_label(&at, "PHOTOS").expect("labelled");
+            assert_eq!(
+                calls(&f),
+                [QUIET, PROMPT, "SetLabel loop0 PHOTOS after its own prompt"]
+            );
+        }
+
+        #[test]
+        fn a_dismissed_or_refused_prompt_writes_no_label() {
+            let Some(f) = fake(Image::Iso, true) else {
+                return;
+            };
+            let at = loop0(&f);
+            for (prompt, kind) in [
+                (Prompt::Dismissed, ErrorKind::Cancelled),
+                (Prompt::WrongPassword, ErrorKind::NotAuthorized),
+            ] {
+                {
+                    let mut st = f.state.lock().unwrap();
+                    (st.password, st.prompt) = (true, prompt);
+                    st.calls.clear();
+                }
+                let e = f.udisks.set_label(&at, "PHOTOS").expect_err("not labelled");
+                assert_eq!(e.kind, kind);
+                assert_eq!(calls(&f), [QUIET, PROMPT]);
+            }
+        }
+
+        fn loop0(f: &Fake) -> Volume {
+            let snap = f.udisks.snapshot();
+            snap.volume(&format!("{BD}/loop0")).cloned().expect("loop0")
         }
 
         #[test]

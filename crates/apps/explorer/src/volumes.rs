@@ -586,7 +586,7 @@ impl Explorer {
         }
         let name = picked.name(self.volumes.disk_of(&picked));
         self.spawn_job(ctx, move || {
-            let done = udisks.set_label(&picked.path, &label);
+            let done = udisks.set_label(&picked, &label);
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 let wrote = done.is_ok().then_some(label.as_str());
                 let shown = match on {
@@ -766,6 +766,8 @@ fn too_long_text(limit: Option<usize>) -> String {
 /// UDisks2's own reason is put in words where its shape is known.
 pub(crate) fn relabel_failed_text(name: &str, fs_type: &str, e: &Error) -> String {
     match e.kind {
+        ErrorKind::Changed => drive_changed(),
+        ErrorKind::GaveUp => e.message.clone(),
         ErrorKind::NotAuthorized => tr!(
             "volumes-relabel-failed-text-you-do-not-have-permission-to",
             name = name

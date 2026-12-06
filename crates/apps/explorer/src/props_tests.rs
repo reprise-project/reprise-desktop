@@ -2561,14 +2561,13 @@ fn a_drives_facts_are_its_kind_file_system_and_space() {
     );
 }
 
-/// An unmounted volume's row in Computer opens a drive sheet from what UDisks2 knows of it: its
+/// An unmounted volume's row opens a drive sheet from UDisks2's facts alone, its device unread:
 /// size, file system and device, no space and no pie, and Eject on a removable drive.
 #[test]
 fn an_unmounted_volumes_sheet_is_a_drive_sheet_without_space() {
     use crate::place::Place;
     use reprisefs::udisks::{Disk, Snapshot, Volume};
-    let dev = tempfile::NamedTempFile::new().expect("a stand-in device file");
-    let device = dev.path().to_string_lossy().into_owned();
+    let device = "/dev/sdz1".to_string();
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
     let stick = Volume {
@@ -2594,7 +2593,7 @@ fn an_unmounted_volumes_sheet_is_a_drive_sheet_without_space() {
     };
     ex.volumes_changed(snap, &mut ctx);
     let i = (ex.items.iter())
-        .position(|it| it.path == dev.path())
+        .position(|it| it.path == std::path::Path::new(&device))
         .expect("the volume's row");
     ex.sv.selection.set_only(Some(i));
 
@@ -2638,7 +2637,7 @@ fn an_unmounted_volumes_sheet_is_a_drive_sheet_without_space() {
 
     ex.volumes_changed(snap(vec![stick]), &mut ctx);
     let i = (ex.items.iter())
-        .position(|it| it.path == dev.path())
+        .position(|it| it.path == std::path::Path::new(&device))
         .expect("the volume's row");
     ex.sv.selection.set_only(Some(i));
     ex.properties(&mut ctx);
@@ -2646,6 +2645,40 @@ fn an_unmounted_volumes_sheet_is_a_drive_sheet_without_space() {
     assert!(ex.props.is_some(), "the sheet again");
     ex.volumes_changed(snap(Vec::new()), &mut ctx);
     assert!(ex.props.is_none(), "a volume pulled out closes its sheet");
+}
+
+#[test]
+fn a_locked_volumes_sheet_says_its_file_system_is_encrypted() {
+    use crate::place::Place;
+    use reprisefs::udisks::{Disk, Snapshot, Volume};
+    let mut ctx = crate::tests::test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    let vault = Volume {
+        path: "/block/sdz1".into(),
+        device: "/dev/sdz1".into(),
+        disk: Some("/drives/stick".into()),
+        fs_type: "crypto_LUKS".into(),
+        encrypted: true,
+        size: 8 << 30,
+        ..Default::default()
+    };
+    let snap = Snapshot {
+        disks: vec![Disk {
+            path: "/drives/stick".into(),
+            removable: true,
+            ..Default::default()
+        }],
+        volumes: vec![vault],
+        filesystems: Vec::new(),
+    };
+    ex.volumes_changed(snap, &mut ctx);
+    let i = (ex.items.iter())
+        .position(|it| it.path == std::path::Path::new("/dev/sdz1"))
+        .expect("the locked volume's row");
+    ex.sv.selection.set_only(Some(i));
+
+    ex.properties(&mut ctx);
+    assert_eq!(row_value(&ex, "v_fs"), "Encrypted (locked)");
 }
 
 /// A mounted disk image without a label is named by its file on its sheet, as its row in

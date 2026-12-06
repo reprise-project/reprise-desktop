@@ -396,6 +396,7 @@ props-open-bin-item-properties-properties = Properties
 props-bin-glanced-properties = Properties
 props-build-bin-props-general = General
 props-drive-general = General
+props-volume-locked = Encrypted (locked)
 props-open-set-properties-properties = Properties
 props-find-target-problem-with-shortcut = Problem with Shortcut
 props-apply-props-properties = Properties
