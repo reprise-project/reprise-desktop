@@ -299,6 +299,17 @@ fn an_exited_process_updates_only_its_state_run_time_and_cpu() {
         ..reading()
     };
     let idle = proc(40, "notepad", 1000, 0.0, 0);
+    let mut opened_on_zombie = notepad();
+    opened_on_zombie.update(Instant::now(), &zombie, Some(&idle), None);
+    let g = |id| text(&opened_on_zombie, Tab::General, id);
+    assert_eq!(
+        (g("priority"), g("unit")),
+        (
+            "20 (nice 0)".to_string(),
+            "app-reprise-reprise\\x2dnotepad-2ax1x0.scope".to_string()
+        ),
+        "a sheet opened on a zombie shows its first reading whole"
+    );
     s.update(Instant::now(), &zombie, Some(&idle), None);
     let g = |id| text(&s, Tab::General, id);
     assert_eq!(g("state"), "Ended, waiting for its parent");
@@ -494,6 +505,27 @@ fn details_opens_once_per_process_and_reads_it_until_it_ends() {
 
     t.event(win, Event::CloseRequest, &mut ctx);
     assert!(t.details.is_empty());
+}
+
+#[test]
+fn a_sheet_with_no_reading_follows_its_list_row_and_ends_when_it_leaves_the_list() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    open(&mut t, &mut ctx, Page::Processes);
+    click_row(&mut t, &mut ctx, 0);
+    let p = t.selected_proc().unwrap().clone();
+    t.event(MAIN, alt_enter(), &mut ctx);
+    let mut snap = crate::tests::snapshot();
+    let row = (snap.procs.iter_mut()).find(|r| r.pid == p.pid).unwrap();
+    row.cpu = 42.0;
+    t.take(snap, &mut ctx);
+    assert_eq!(text(&t.details[0], Tab::Performance, "cpu"), "42%");
+    assert!(!t.details[0].ended);
+    let mut snap = crate::tests::snapshot();
+    snap.procs.retain(|r| r.pid != p.pid);
+    t.take(snap, &mut ctx);
+    assert!(t.details[0].ended, "its process left the list");
+    assert_eq!(text(&t.details[0], Tab::General, "state"), "Ended");
 }
 
 #[test]

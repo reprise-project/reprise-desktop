@@ -91,6 +91,8 @@ pub struct Sheet {
     pub ended: bool,
     /// A reading showed its memory: one without is of a process that has exited.
     had_memory: bool,
+    /// A reading came in, so one of an exited process keeps the values shown.
+    had_reading: bool,
     /// The parent as last read, which its link opens.
     parent: Option<Key>,
     /// The storage bytes at the last reading and when, for the rates.
@@ -111,6 +113,7 @@ impl Sheet {
             sheet: propsheet::close_only(&labels, pages, CLIENT),
             ended: false,
             had_memory: false,
+            had_reading: false,
             parent: None,
             io: None,
             lists: lists::Lists::new(),
@@ -174,7 +177,7 @@ impl Sheet {
     }
 
     /// A sample's reading taken at `now`, with the process's row and its parent's when listed.
-    /// A process that has exited updates only its State, Run time and CPU.
+    /// A process that has exited updates only its State, Run time and CPU, past a first reading.
     pub fn update(
         &mut self,
         now: Instant,
@@ -185,7 +188,8 @@ impl Sheet {
         let memory = r.status.rss.is_some();
         let exited = matches!(r.state, 'Z' | 'X') || (self.had_memory && !memory);
         self.had_memory |= memory;
-        if !exited {
+        let first = !std::mem::replace(&mut self.had_reading, true);
+        if !exited || first {
             if let Some(row) = row {
                 self.show_row(row, parent);
             }
