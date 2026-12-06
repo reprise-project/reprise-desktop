@@ -246,6 +246,88 @@ fn other_on_the_colour_button_opens_the_color_dialog_whose_ok_sets_the_desktop()
 }
 
 #[test]
+fn custom_on_the_glass_colour_list_opens_the_color_dialog_whose_ok_sets_the_glass() {
+    use reprisekit::controls::colordlg::{BASIC, Grid, Well};
+    let path = tmp("glass-custom").join("config.toml");
+    std::fs::write(&path, "[appearance]\ninterface = \"glass\"\n").unwrap();
+    let mut a = SettingsApp::open(path, "us".into());
+    let mut ctx = test_ctx();
+    let p = Page::Appearance.index();
+    assert!(a.open_page(Page::Appearance, Some(appearancepage::GLASS_COLOR)));
+    let swatches = reprisekit::glass::swatch_names().count();
+    let list = |a: &SettingsApp| match a.sheet.pages[p].item(appearancepage::GLASS_COLOR) {
+        Some(it) => match &it.control {
+            form::Control::Combo(c) => (c.selected, c.items.last().and_then(|i| i.swatch)),
+            c => panic!("the glass colour is a combo, not {c:?}"),
+        },
+        None => panic!("Glass's Appearance page has the glass colour list"),
+    };
+    let choose_last = |a: &mut SettingsApp| {
+        for k in [form::Key::Drop, form::Key::End, form::Key::Enter] {
+            let ev = a.sheet.key(k, None);
+            a.sheet_event(ev);
+        }
+    };
+    let dialog_on = |a: &SettingsApp| a.color_dlg.as_ref().map(|(d, _, id)| (d.dlg.color(), *id));
+    let sky = reprisekit::glass::swatch("sky").unwrap();
+    choose_last(&mut a);
+    assert_eq!(dialog_on(&a), Some((sky, appearancepage::GLASS_COLOR)));
+    let esc = Event::Key(key_input(keysym::ESCAPE, Mods::default(), None));
+    a.event(COLOR_WIN, esc.clone(), &mut ctx);
+    assert!(a.color_dlg.is_none(), "Escape is Cancel");
+    assert_eq!(list(&a), (0, None), "Cancel puts the list back on Sky");
+    assert_eq!(a.want.glass_color, a.loaded.glass_color);
+
+    choose_last(&mut a);
+    let (d, ..) = a.color_dlg.as_mut().expect("the Color dialog");
+    d.dlg.pick(Well {
+        grid: Grid::Basic,
+        i: 28,
+    });
+    let enter = Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+    a.event(COLOR_WIN, enter, &mut ctx);
+    assert!(a.color_dlg.is_none(), "Enter is OK");
+    assert_eq!(BASIC[28], reprisekit::theme::Color::rgb(0, 0, 0xFF));
+    assert_eq!(a.want.glass_color, "#0000FF");
+    assert_eq!(
+        list(&a),
+        (swatches, Some(BASIC[28])),
+        "Custom... shows the pick"
+    );
+
+    let step = |a: &mut SettingsApp, k| {
+        let ev = a.sheet.key(k, None);
+        a.sheet_event(ev);
+    };
+    step(&mut a, form::Key::Up);
+    assert_eq!(a.want.glass_color, "frost", "the last swatch");
+    choose_last(&mut a);
+    assert_eq!(
+        dialog_on(&a),
+        Some((BASIC[28], appearancepage::GLASS_COLOR)),
+        "Custom... chosen from a swatch opens on the custom colour"
+    );
+    a.event(COLOR_WIN, esc, &mut ctx);
+    assert_eq!(
+        list(&a).0,
+        swatches - 1,
+        "Cancel puts the list back on Frost"
+    );
+    step(&mut a, form::Key::Down);
+    assert!(
+        a.color_dlg.is_none(),
+        "a step onto Custom... with a custom colour takes it"
+    );
+    assert_eq!(a.want.glass_color, "#0000FF");
+    step(&mut a, form::Key::Home);
+    assert_eq!(a.want.glass_color, a.loaded.glass_color);
+    assert!(
+        !a.dirty(),
+        "back on the file's colour, nothing is left to apply"
+    );
+}
+
+#[test]
 fn an_error_box_mid_drag_lets_go_of_the_color_dialogs_field() {
     use reprisekit::controls::colordlg;
     let mut a = app("box-drops-color-drag");

@@ -87,7 +87,8 @@ pub(super) enum Bind {
     Quality(&'static str, Lens<Settings, String>),
     /// A scheme combo: the interface's own row (`own`) stands for the empty string, any other row for its name.
     Scheme(&'static str, Lens<Settings, String>, &'static str),
-    /// The glass colour combo: a swatch row for its name, the Custom row for `Settings::glass_custom`.
+    /// The glass colour combo: a swatch row for its name, the Custom row, last, for
+    /// `Settings::glass_custom`, whose swatch it shows.
     GlassColor(&'static str, Lens<Settings, String>),
     /// A trackbar whose position is the value less the first (glass intensity from 0, blur from 1).
     Level(&'static str, Lens<Settings, i64>, i64),
@@ -831,6 +832,9 @@ pub fn write_form(form: &mut Form, s: &Settings) {
                 c.select_text(want);
             }
             (Bind::GlassColor(_, at), Control::Combo(c)) => {
+                if let Some(custom) = c.items.last_mut() {
+                    custom.swatch = Color::parse(&s.glass_custom);
+                }
                 c.selected = crate::appearancepage::glass_row(at.get(s), c.items.len());
             }
             (Bind::Level(_, at, first), Control::TrackBar(t)) => {

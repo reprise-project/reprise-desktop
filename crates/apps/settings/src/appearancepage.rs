@@ -1,4 +1,5 @@
 use reprisekit::blue;
+use reprisekit::controls::combo::{COMBO_H, Combo, ListItem};
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::glass;
@@ -23,7 +24,8 @@ pub const SAMPLE_RECT: Rect = Rect::new(X + 4, 44, Area::MIN.w - 8, 188);
 pub const CLASSIC_SCHEME: &str = "classic_scheme";
 pub const BLUE_SCHEME: &str = "blue_scheme";
 pub const GLASS_COLOR: &str = "glass_color";
-/// The last glass colour row while the file's colour names no swatch.
+/// The glass colour list's last row: it stands for `Settings::glass_custom`, and choosing it opens
+/// the Color dialog.
 pub fn custom_row() -> String {
     tr!("appearancepage-custom")
 }
@@ -199,16 +201,15 @@ fn classic_rows() -> impl Iterator<Item = &'static str> {
     (schemes::names().filter(move |n| !contrast(n))).chain(schemes::names().filter(contrast))
 }
 
-fn scheme_rows(i: Interface, custom: bool) -> Vec<String> {
+fn scheme_rows(i: Interface) -> Vec<ListItem> {
     match i {
-        Interface::Classic => classic_rows().map(String::from).collect(),
-        Interface::Blue => blue::Variant::ALL
-            .iter()
-            .map(|v| v.name().to_string())
+        Interface::Classic => classic_rows().map(ListItem::new).collect(),
+        Interface::Blue => (blue::Variant::ALL.iter())
+            .map(|v| ListItem::new(v.name()))
             .collect(),
-        Interface::Glass => glass::swatch_names()
-            .map(title)
-            .chain(custom.then(|| custom_row().to_string()))
+        Interface::Glass => (glass::SWATCHES.iter())
+            .map(|w| ListItem::new(title(w.name)).with_swatch(Some(w.color)))
+            .chain([ListItem::new(custom_row())])
             .collect(),
     }
 }
@@ -220,13 +221,13 @@ pub fn glass_row(value: &str, rows: usize) -> usize {
         .unwrap_or(rows.saturating_sub(1))
 }
 
-/// The page for `s`'s interface in `a`, before any value is pushed in; the glass colour list has a
-/// Custom row while `s.glass_custom` is set. Under Glass the Style list shares the scheme's row.
+/// The page for `s`'s interface in `a`, before any value is pushed in. Under Glass the Style list
+/// shares the scheme's row.
 pub fn page(s: &Settings, a: Area) -> Form {
     let i = interface(s);
     let glass = i == Interface::Glass;
-    let rows = scheme_rows(i, !s.glass_custom.is_empty());
-    let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
+    let rows = scheme_rows(i);
+    let drop = rows.len().min(8);
     let (lw, rx, rw) = columns(a);
     let half_w = (lw - 16) / 2;
     let frame_x = X + half_w + 16;
@@ -276,7 +277,11 @@ pub fn page(s: &Settings, a: Area) -> Form {
             scheme_w,
             &tr!("appearancepage-color-scheme"),
         ),
-        Item::combo(scheme_id(i), X, 314, scheme_w, &refs, refs.len().min(8)),
+        Item::new(
+            scheme_id(i),
+            Rect::new(X, 314, scheme_w, COMBO_H),
+            Control::Combo(Combo::with_items(rows, 0, drop)),
+        ),
         Item::label_at("mode_label", rx, 252, rw, &tr!("appearancepage-mode")),
         choice(MODE, rx, 268, rw, MODES),
     ];

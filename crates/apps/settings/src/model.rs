@@ -146,8 +146,8 @@ pub struct Settings {
     /// `[glass] notification_style`: one of [`GLASS_NOTIFY_STYLES`]' values.
     pub glass_notification_style: String,
     /// Not a key: `glass_color` as the file had it when it names no
-    /// swatch ([`glass_swatch`]), the colour the Appearance page's Custom
-    /// row stands for; empty for none.
+    /// swatch ([`glass_swatch`]), or the colour last picked in the Color
+    /// dialog; the Appearance page's Custom row stands for it. Empty for none.
     pub glass_custom: String,
     /// `[glass] intensity`, 0 to 100.
     pub glass_intensity: i64,

@@ -765,7 +765,7 @@ backgroundpage-pictures = Pictures
 backgroundpage-home-owned = { $owner }&Home
 
 ## appearancepage.rs
-appearancepage-custom = Custom
+appearancepage-custom = Custom...
 appearancepage-interface = &Interface:
 appearancepage-color-scheme = &Color scheme:
 appearancepage-mode = &Mode:

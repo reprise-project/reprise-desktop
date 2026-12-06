@@ -162,6 +162,13 @@ const PUSH_FACE: Face = Face {
     arrow_right: 5,
 };
 
+/// `color` in a 1 px `ink` frame filling `r` (device px): the button's colour and a combo row's
+/// swatch.
+pub fn draw_swatch(c: &mut Canvas, r: Rect, color: Color, ink: Color, s: i32) {
+    c.ring_t(r, ink, ink, s);
+    c.fill_rect(r.inset(s), color);
+}
+
 /// The colour in a black box, an etched line, the drop arrow: on a raised window edge in Classic, on the push button face in a styled look.
 pub fn draw(c: &mut Canvas, p: &Paint, button: Rect, b: &ColorButton) {
     let Paint { cs, s, .. } = *p;
@@ -185,8 +192,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, button: Rect, b: &ColorButton) {
         swatch.width * s,
         swatch.height * s,
     );
-    c.ring_t(swatch, cs.button_text, cs.button_text, s);
-    c.fill_rect(swatch.inset(s), color);
+    draw_swatch(c, swatch, color, cs.button_text, s);
     let (lx, ly) = (button.width - u.len(face.line.0), u.len(face.line.1));
     c.etched_vline_t(
         r.x + lx * s,

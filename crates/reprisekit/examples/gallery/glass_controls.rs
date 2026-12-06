@@ -733,7 +733,8 @@ pub fn render_glass_fields(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's open combo lists, 950x110: a drop-down list on white, and a scrolling one on the face.
+/// Glass's open combo lists, 950x110: a drop-down list on white, a scrolling one on the face, and
+/// one whose rows carry colour swatches.
 pub fn render_glass_open_lists(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let p = theme.paint();
@@ -798,6 +799,35 @@ pub fn render_glass_open_lists(theme: &Theme) -> Canvas {
             px,
         );
     }
+    let swatches = [
+        ("Sky", Color::rgb(0x70, 0xAF, 0xFC)),
+        ("Leaf", Color::rgb(0x4C, 0xB0, 0x48)),
+        ("Ruby", Color::rgb(0xC8, 0x30, 0x40)),
+    ];
+    let items = (swatches.iter())
+        .map(|&(name, color)| combo::ListItem::new(name).with_swatch(Some(color)))
+        .chain([combo::ListItem::new("Custom...")])
+        .collect();
+    let mut cb = combo::Combo::with_items(items, 1, 4);
+    cb.toggle();
+    cb.open = Some(2);
+    let field = Rect::new(580, 10, 140, theme.text.len(21));
+    let lay = combo::layout(&cb, field, &theme.controls());
+    combo::draw(
+        &mut c,
+        &text,
+        &p,
+        &cb,
+        &lay,
+        false,
+        false,
+        Caret::Unfocused,
+        combo::ComboLit::IDLE,
+        px,
+    );
+    combo::draw_list(
+        &mut c, &text, &p, &cb.items, cb.open, cb.top, cb.rows, lay.list, None, None, px,
+    );
     c
 }
 
