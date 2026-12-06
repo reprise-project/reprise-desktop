@@ -197,7 +197,9 @@ type Placed = (Output, Rect);
 pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
     let gone = std::mem::take(&mut state.console.gone);
     let primary = (state.first_output()).map(|o| (o.clone(), state.layout_box(Some(&o))));
+    // A hidden tab follows its shown tab, which carries it.
     let moves: Vec<(WindowId, Placed, Placed)> = (movable(state).into_iter())
+        .filter(|&w| !state.tabs.groups.is_hidden(w))
         .filter_map(|w| {
             let (x, y) = anchor(state.win(w)?);
             let (o, old) = before.iter().chain(&gone).find(|(_, b)| b.contains(x, y))?;
@@ -220,7 +222,10 @@ pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
             continue;
         };
         match fit {
-            Fit::Maximized | Fit::Fullscreen => centre(state, w, new),
+            Fit::Maximized | Fit::Fullscreen => {
+                centre(state, w, new);
+                state.follow_tabs(w, false);
+            }
             Fit::Grouped if from != to && state.wm.snap.group_output(w) == Some(&from.name()) => {
                 state.wm.snap.move_group(w, &to.name());
             }
