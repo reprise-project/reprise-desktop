@@ -828,6 +828,7 @@ fn save_round_trips_every_field() {
         glass_streaks: false,
         glass_fast_drag: false,
         glass_blur_frames: false,
+        glass_opaque_max: false,
         glass_orb_glow: 35,
         wallpaper: "/usr/share/backgrounds/a.png".into(),
         wallpaper_position: "tile".into(),

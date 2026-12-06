@@ -373,6 +373,12 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 &tr!("appearancepage-show-frames-behind-glass"),
             ),
             Item::check(
+                "glass_opaque_max",
+                X,
+                450,
+                &tr!("appearancepage-opaque-when-maximized"),
+            ),
+            Item::check(
                 "glass_streaks",
                 rx,
                 390,
@@ -432,6 +438,9 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     ] {
         form.set_enabled(id, s.glass_transparency);
     }
+    // Onyx's maximized band follows the box with or without transparency.
+    let onyx = glass::Style::parse(&s.glass_style).unwrap_or_default() == glass::Style::Onyx;
+    form.set_enabled("glass_opaque_max", s.glass_transparency || onyx);
     let frosted =
         glass::Material::parse(&s.glass_material).unwrap_or_default() == glass::Material::Frosted;
     form.set_enabled("glass_streaks", s.glass_transparency && frosted);

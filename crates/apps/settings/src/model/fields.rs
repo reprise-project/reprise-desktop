@@ -110,6 +110,7 @@ pub(super) fn fields() -> Vec<Field> {
         Field::Flag(k("glass", "streaks"), lens!(glass_streaks)),
         Field::Flag(k("glass", "fast_drag"), lens!(glass_fast_drag)),
         Field::Flag(k("glass", "blur_frames"), lens!(glass_blur_frames)),
+        Field::Flag(k("glass", "opaque_when_maximized"), lens!(glass_opaque_max)),
         Field::Int(k("glass", "orb_glow"), lens!(glass_orb_glow)),
         Field::Text(k("wallpaper", "image"), lens!(wallpaper)),
         Field::Text(k("wallpaper", "position"), lens!(wallpaper_position)),

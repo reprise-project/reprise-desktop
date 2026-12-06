@@ -67,6 +67,7 @@ fn the_appearance_page_geometry() {
     );
     assert_eq!(rect(&g, p, "glass_fast_drag"), Rect::new(20, 410, 13, 13));
     assert_eq!(rect(&g, p, "glass_blur_frames"), Rect::new(20, 430, 13, 13));
+    assert_eq!(rect(&g, p, "glass_opaque_max"), Rect::new(20, 450, 13, 13));
     assert_eq!(rect(&g, p, "glass_streaks"), Rect::new(232, 390, 13, 13));
     assert_eq!(rect(&g, p, "intensity_label"), Rect::new(232, 298, 146, 13));
     assert_eq!(rect(&g, p, "glass_intensity"), Rect::new(232, 314, 146, 26));
@@ -361,6 +362,7 @@ fn the_glass_rows_show_under_glass_only() {
         "glass_transparency",
         "glass_fast_drag",
         "glass_blur_frames",
+        "glass_opaque_max",
         "glass_intensity",
         "glass_blur",
         "glass_streaks",
@@ -558,6 +560,27 @@ fn the_backdrop_rows_grey_without_transparency() {
             "opaque glass has no backdrop for {id}"
         );
     }
+}
+
+#[test]
+fn the_opaque_when_maximized_row_greys_without_transparency_except_under_onyx() {
+    let p = Page::Appearance;
+    let mut got = Settings {
+        interface: "glass".into(),
+        glass_transparency: false,
+        ..Settings::default()
+    };
+    let mut s = with(&got);
+    assert!(!enabled_on(&s, p, "glass_opaque_max"), "Glass, opaque");
+    tick(&mut s, &mut got, p, "glass_transparency", true);
+    assert!(enabled_on(&s, p, "glass_opaque_max"), "Glass, transparent");
+    got.glass_transparency = false;
+    got.glass_style = "onyx".into();
+    follow(&mut s, &got);
+    assert!(
+        enabled_on(&s, p, "glass_opaque_max"),
+        "Onyx's maximized band follows the box without transparency"
+    );
 }
 
 #[test]
@@ -1598,4 +1621,27 @@ fn picking_a_glass_swatch_sets_its_intensity_and_custom_keeps_it() {
     assert_eq!(got.glass_color, "#336699");
     assert_eq!(got.glass_intensity, 11, "Custom keeps the slider");
     assert_eq!(shown(&s), 11);
+}
+
+#[test]
+fn the_opaque_when_maximized_row_follows_the_style_default_and_writes_the_key() {
+    let p = Page::Appearance;
+    let mut got = Settings {
+        interface: "glass".into(),
+        ..Settings::default()
+    };
+    let mut s = with(&got);
+    tick(&mut s, &mut got, p, "glass_opaque_max", true);
+    assert!(got.glass_opaque_max);
+    let base = "[appearance]\ninterface = \"glass\"\n";
+    let text = crate::model::save(base, &got, &crate::model::load(base)).unwrap();
+    assert!(text.contains("opaque_when_maximized = true"), "{text}");
+    assert!(
+        crate::model::load(&text).glass_opaque_max,
+        "it reads back on"
+    );
+
+    let onyx =
+        crate::model::load("[appearance]\ninterface = \"glass\"\n[glass]\nstyle = \"onyx\"\n");
+    assert!(onyx.glass_opaque_max, "Onyx starts opaque when maximized");
 }

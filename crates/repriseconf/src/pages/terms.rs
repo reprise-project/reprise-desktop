@@ -53,6 +53,7 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
                 "glass_blur_frames",
                 "appearancepage-show-frames-behind-glass",
             ),
+            ("glass_opaque_max", "appearancepage-opaque-when-maximized"),
             ("glass_streaks", "appearancepage-show-reflections"),
             ("glass_intensity", "appearancepage-color-intensity"),
             ("glass_blur", "appearancepage-blur"),

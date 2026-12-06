@@ -221,6 +221,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Level("glass_blur", lens!(glass_blur), 1),
         Bind::Flag("glass_streaks", lens!(glass_streaks)),
         Bind::Flag("glass_fast_drag", lens!(glass_fast_drag)),
+        Bind::Flag("glass_opaque_max", lens!(glass_opaque_max)),
         Bind::Flag("glass_blur_frames", lens!(glass_blur_frames)),
         Bind::Level("glass_orb_glow", lens!(glass_orb_glow), 0),
         Bind::Named("wallpaper_position", lens!(wallpaper_position), POSITIONS),
