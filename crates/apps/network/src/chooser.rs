@@ -639,17 +639,19 @@ impl Chooser {
         if !row.joinable() {
             return Outcome::None;
         }
-        // A profile whose key a secret agent keeps joins as it is: the agent asks. The key box
-        // builds no WEP key, so a saved WEP profile joins as it is too.
+        // A profile whose key a secret agent keeps joins as it is: the agent asks. A WEP row is
+        // joinable only through its saved profile, so it asks for a key only once refused, and
+        // only of a static WEP profile: a LEAP or dynamic WEP one joins as it is.
+        let keyed = match row.security {
+            nm::Security::Open | nm::Security::Owe => false,
+            nm::Security::Wep => (row.profiles.first()).is_some_and(|p| p.key_mgmt == "none"),
+            _ => true,
+        };
         Outcome::Connect {
             ap: row.ap.clone(),
             ssid: row.ssid.clone(),
             security: row.security,
-            needs_key: !matches!(
-                row.security,
-                nm::Security::Open | nm::Security::Owe | nm::Security::Wep
-            ) && !row.keyless
-                && (!row.known || self.refused.contains(&row.ssid)),
+            needs_key: keyed && !row.keyless && (!row.known || self.refused.contains(&row.ssid)),
         }
     }
 
@@ -1309,8 +1311,8 @@ mod tests {
         }
     }
 
-    /// The key box builds no WEP key, so a saved WEP profile joins as it is, even after a
-    /// refusal. A WPA2 profile for the SSID cannot join the WEP access point.
+    /// A saved WEP profile joins as it is, and asks for its key again once refused. A WPA2
+    /// profile for the SSID cannot join the WEP access point.
     #[test]
     fn a_wep_network_joins_only_through_a_saved_wep_profile() {
         let ctx = ctx();
@@ -1319,11 +1321,46 @@ mod tests {
             ..device()
         };
         let mut c = Chooser::new(&d, TextUnits::ONE);
-        c.refused.insert("Work".into());
         assert_eq!(ssids(&c), ["Work", "Lab", "Attic"]);
         let (x, y) = slot_point(&ctx, &c, 0);
         c.press(one(x, y), BTN_LEFT, &ctx);
         assert!(button_live(&c), "a saved WEP network's Connect is live");
+        let join = |needs_key| Outcome::Connect {
+            ap: "/ap/4".into(),
+            ssid: "Work".into(),
+            security: nm::Security::Wep,
+            needs_key,
+        };
+        assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), join(false));
+        c.refused.insert("Work".into());
+        c.press(one(x, y), BTN_LEFT, &ctx);
+        assert_eq!(
+            c.press(two(x, y), BTN_LEFT, &ctx),
+            join(true),
+            "a refused key is asked again"
+        );
+        for (slot, why) in [(1, "with a WPA2 profile"), (2, "with no profile")] {
+            let (x, y) = slot_point(&ctx, &c, slot);
+            c.press(one(x, y), BTN_LEFT, &ctx);
+            assert!(!button_live(&c), "a WEP network {why} has Connect greyed");
+            assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), Outcome::None, "{why}");
+        }
+    }
+
+    /// A refused LEAP or dynamic WEP profile joins as it is: the key box builds no login.
+    #[test]
+    fn a_refused_8021x_wep_profile_asks_for_no_key() {
+        let ctx = ctx();
+        let mut w = wep_wifi();
+        w.aps[0].profiles = vec![profile("ieee8021x")];
+        let d = nm::Device {
+            wifi: Some(w),
+            ..device()
+        };
+        let mut c = Chooser::new(&d, TextUnits::ONE);
+        c.refused.insert("Work".into());
+        let (x, y) = slot_point(&ctx, &c, 0);
+        c.press(one(x, y), BTN_LEFT, &ctx);
         assert_eq!(
             c.press(two(x, y), BTN_LEFT, &ctx),
             Outcome::Connect {
@@ -1333,12 +1370,6 @@ mod tests {
                 needs_key: false,
             }
         );
-        for (slot, why) in [(1, "with a WPA2 profile"), (2, "with no profile")] {
-            let (x, y) = slot_point(&ctx, &c, slot);
-            c.press(one(x, y), BTN_LEFT, &ctx);
-            assert!(!button_live(&c), "a WEP network {why} has Connect greyed");
-            assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), Outcome::None, "{why}");
-        }
     }
 
     #[test]

@@ -5,7 +5,7 @@ use super::act::{
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
 use super::wifi::{
-    agent_held, forgets, key_mgmt_for, keyless_mgmt, mgmt_for, new_flags, new_uuid, psk_flags,
+    agent_held, forgets, key_flags, key_mgmt_for, keyless_mgmt, mgmt_for, new_flags, new_uuid,
     rekey_mgmt, rekey_offered, rekeyed, retyped_flags, wifi_settings, with_props,
 };
 use super::*;
@@ -902,6 +902,74 @@ fn a_retyped_key_the_profile_kept_goes_to_the_agent_when_asked_to() {
 }
 
 #[test]
+fn a_retyped_wep_key_takes_the_profiles_slot_and_type_and_an_agents_key_stays_the_agents() {
+    let wep = |kind: u32, flags: u32| {
+        HashMap::from([(
+            "802-11-wireless-security".to_string(),
+            props(vec![
+                ("key-mgmt", Variant::from("none")),
+                ("wep-key-type", Variant::from(kind)),
+                ("wep-tx-keyidx", Variant::from(1u32)),
+                ("wep-key0", Variant::from("kept0")),
+                ("wep-key-flags", Variant::from(flags)),
+            ]),
+        )])
+    };
+    let wifi = "802-11-wireless-security";
+    let key = Key::Wep(Psk::new("abcde"));
+    let s = rekeyed(wep(2, 0), &key, mgmt_for(Some(&key), 0, 0), false, false);
+    assert_eq!(s[wifi]["key-mgmt"], Variant::from("none"));
+    assert_eq!(
+        s[wifi]["wep-key1"],
+        Variant::from("abcde"),
+        "the slot it sends with"
+    );
+    assert_eq!(
+        s[wifi]["wep-key0"],
+        Variant::from("kept0"),
+        "the other key stays"
+    );
+    assert_eq!(
+        s[wifi]["wep-key-type"],
+        Variant::from(2u32),
+        "still a passphrase"
+    );
+    assert_eq!(s[wifi]["wep-tx-keyidx"], Variant::from(1u32));
+    assert_eq!(s[wifi]["wep-key-flags"], Variant::from(0u32));
+    assert!(!s[wifi].contains_key("psk"));
+    for (typed, kind) in [("abcde", 1u32), ("a passphrase", 2)] {
+        let key = Key::Wep(Psk::new(typed));
+        let s = rekeyed(wep(0, 0), &key, "none", false, false);
+        assert_eq!(
+            s[wifi]["wep-key-type"],
+            Variant::from(kind),
+            "{typed} with no type"
+        );
+    }
+    let s = rekeyed(wep(2, 0), &key, "none", true, false);
+    assert!(!s[wifi].contains_key("wep-key1"), "Remember off");
+    assert_eq!(s[wifi]["wep-key-flags"], Variant::from(NOT_SAVED));
+    assert_eq!(s[wifi]["wep-key-type"], Variant::from(2u32));
+    assert!(agent_held(&wep(1, AGENT_OWNED), &key));
+    assert_eq!(key_flags(&wep(1, AGENT_OWNED)), AGENT_OWNED);
+    let s = rekeyed(wep(1, AGENT_OWNED), &key, "none", false, false);
+    assert!(!s[wifi].contains_key("wep-key1"));
+    assert_eq!(s[wifi]["wep-key-flags"], Variant::from(AGENT_OWNED));
+    let s = with_props(wep(2, 0), true, true, Some(&key), "none", 0);
+    assert_eq!(s[wifi]["wep-key1"], Variant::from("abcde"), "Properties");
+    assert_eq!(s[wifi]["wep-key-type"], Variant::from(2u32));
+    let s = with_props(wep(2, 0), true, false, None, "wpa-psk", 0);
+    assert_eq!(
+        s[wifi]["wep-key-flags"],
+        Variant::from(NOT_SAVED),
+        "Remember off"
+    );
+    assert_eq!(s[wifi]["wep-key-type"], Variant::from(2u32));
+    assert!(!s[wifi].contains_key("wep-key0"));
+    assert!(!s[wifi].contains_key("psk-flags"));
+}
+
+#[test]
 fn a_key_retyped_in_properties_moves_to_the_keyring_only_on_the_users_own_profile() {
     assert_eq!(
         retyped_flags(0, true),
@@ -1715,6 +1783,9 @@ fn home_eap_agent_held() -> HashMap<String, Props> {
 impl FakeProfile {
     fn get_settings(&self) -> HashMap<String, Props> {
         let mut s = (self.settings)();
+        if let Some(security) = s.get_mut("802-11-wireless-security") {
+            security.retain(|k, _| !crate::nm::WEP_KEYS.contains(&k.as_str()));
+        }
         if self.edited {
             let id = Variant::from(EDITED).try_to_owned().unwrap();
             s.entry("connection".into())
@@ -1727,6 +1798,16 @@ impl FakeProfile {
     #[zbus(property)]
     fn version_id(&self) -> u64 {
         self.version
+    }
+
+    /// The WEP keys the profile keeps, which [`FakeProfile::get_settings`] leaves out. Moves the
+    /// `VersionId`, as NetworkManager does.
+    fn get_secrets(&mut self, setting: &str) -> HashMap<String, Props> {
+        self.version += 1;
+        let mut s = (self.settings)();
+        let mut kept = s.remove(setting).unwrap_or_default();
+        kept.retain(|k, _| crate::nm::WEP_KEYS.contains(&k.as_str()));
+        HashMap::from([(setting.to_string(), kept)])
     }
 
     fn update(
@@ -1957,6 +2038,145 @@ fn a_passphrase_typed_after_a_secret_less_8021x_rekey_rewrites_the_profile_as_wp
         *calls.lock().unwrap(),
         vec![("Update2", true), ("ActivateConnection", true)]
     );
+}
+
+/// "Home" as a static WEP profile sending with its third key, a passphrase, which its keyfile
+/// keeps beside a first key.
+fn home_wep() -> HashMap<String, Props> {
+    let mut s = home();
+    s.insert(
+        "802-11-wireless-security".into(),
+        props(vec![
+            ("key-mgmt", Variant::from("none")),
+            ("wep-key-type", Variant::from(2u32)),
+            ("wep-tx-keyidx", Variant::from(2u32)),
+            ("wep-key0", Variant::from("abcde")),
+            ("wep-key2", Variant::from("old passphrase")),
+        ]),
+    );
+    s
+}
+
+#[test]
+fn a_retyped_wep_passphrase_keeps_its_slot_its_type_and_the_other_keys() {
+    let typed = || Some(Key::Wep(Psk::new("new passphrase")));
+    let (results, calls) = joins(home_wep, vec![("Home", typed())]);
+    assert!(results[0].is_ok(), "{results:?}");
+    let written = calls.written();
+    let w = &written[0].settings["802-11-wireless-security"];
+    assert_eq!(text(w, "wep-key2"), "new passphrase");
+    assert_eq!(uint(w, "wep-key-type"), 2);
+    assert_eq!(uint(w, "wep-tx-keyidx"), 2);
+    assert_eq!(text(w, "wep-key0"), "abcde", "read back with GetSecrets");
+}
+
+/// [`home_wep`] limited to alice, its keyfile keeping only the key it sends with, or also a
+/// first key (`others`).
+fn wep_of_alice(others: bool) -> HashMap<String, Props> {
+    let mut s = home_wep();
+    s.extend(
+        home_of_alice()
+            .remove("connection")
+            .map(|c| ("connection".to_string(), c)),
+    );
+    if !others {
+        s.get_mut("802-11-wireless-security")
+            .unwrap()
+            .remove("wep-key0");
+    }
+    s
+}
+
+#[test]
+fn a_wep_key_the_keyring_did_not_keep_goes_back_to_its_slot_at_wep_key_flags() {
+    super::act::KEYRING.set(Some((true, false)));
+    let (results, calls) = joins(
+        || wep_of_alice(false),
+        vec![("Home", Some(Key::Wep(Psk::new("new passphrase"))))],
+    );
+    super::act::KEYRING.set(None);
+    assert!(results[0].is_ok(), "{results:?}");
+    let written = calls.written();
+    let [to_agent, back] = &written[..] else {
+        panic!("a write for the agent and one back into the profile: {written:?}");
+    };
+    let w = &to_agent.settings["802-11-wireless-security"];
+    assert_eq!(uint(w, "wep-key-flags"), AGENT_OWNED);
+    let w = &back.settings["802-11-wireless-security"];
+    assert_eq!(
+        text(w, "wep-key2"),
+        "new passphrase",
+        "the slot it sends with"
+    );
+    assert_eq!(uint(w, "wep-key-flags"), 0);
+    assert!(!w.contains_key("wep-key2-flags"));
+    assert_eq!(uint(w, "wep-tx-keyidx"), 2);
+}
+
+#[test]
+fn a_wep_profile_keeping_other_keys_stays_in_its_keyfile() {
+    super::act::KEYRING.set(Some((true, true)));
+    let (results, calls) = joins(
+        || wep_of_alice(true),
+        vec![("Home", Some(Key::Wep(Psk::new("new passphrase"))))],
+    );
+    super::act::KEYRING.set(None);
+    assert!(results[0].is_ok(), "{results:?}");
+    let written = calls.written();
+    let [w] = &written[..] else {
+        panic!("one write: {written:?}");
+    };
+    let w = &w.settings["802-11-wireless-security"];
+    assert_eq!(uint(w, "wep-key-flags"), 0, "not moved to the keyring");
+    assert_eq!(text(w, "wep-key2"), "new passphrase");
+    assert_eq!(text(w, "wep-key0"), "abcde");
+}
+
+/// "Home" as a LEAP profile.
+fn home_leap() -> HashMap<String, Props> {
+    let mut s = home();
+    s.insert(
+        "802-11-wireless-security".into(),
+        props(vec![
+            ("key-mgmt", Variant::from("ieee8021x")),
+            ("auth-alg", Variant::from("leap")),
+            ("leap-username", Variant::from("alice")),
+        ]),
+    );
+    s
+}
+
+/// "Home" as a dynamic WEP profile, an 802.1X login.
+fn home_dynamic_wep() -> HashMap<String, Props> {
+    let mut s = home();
+    s.insert(
+        "802-11-wireless-security".into(),
+        props(vec![("key-mgmt", Variant::from("ieee8021x"))]),
+    );
+    s.insert(
+        "802-1x".into(),
+        props(vec![("eap", Variant::from(vec!["peap".to_string()]))]),
+    );
+    s
+}
+
+#[test]
+fn a_wep_key_never_rewrites_a_leap_or_dynamic_wep_profile() {
+    for (profile, why) in [
+        (home_leap as fn() -> HashMap<String, Props>, "LEAP"),
+        (home_dynamic_wep, "dynamic WEP"),
+    ] {
+        let key = Some(Key::Wep(Psk::new("abcdefghijklm")));
+        let (results, calls) = joins(profile, vec![("Home", key)]);
+        assert_eq!(
+            results[0],
+            Err(Failure::Text(
+                "The network's settings changed meanwhile. Try again.".into()
+            )),
+            "{why}"
+        );
+        assert!(calls.written().is_empty(), "{why} is not written");
+    }
 }
 
 #[test]
@@ -2435,7 +2655,7 @@ fn properties_with_remember_off_drop_the_key_and_mark_it_not_saved() {
             ("psk-flags", Variant::from(0u32)),
         ]),
     )]);
-    assert_eq!(psk_flags(&current), 0);
+    assert_eq!(key_flags(&current), 0);
     let s = with_props(current, true, false, None, "", 0);
     let security = &s["802-11-wireless-security"];
     assert!(!security.contains_key("psk"));

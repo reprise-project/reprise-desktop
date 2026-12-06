@@ -1,8 +1,8 @@
 //! A saved wireless network's Properties, from the chooser's row menu: whether the profile a join
-//! uses (the network's first) joins on its own when in range and, for a WPA or WPA3 passphrase, its
-//! key and whether it is remembered. A typed key replaces the kept one wherever it is kept, in the
-//! profile or the agent's keyring; Remember off leaves it to be asked at each connect. The title
-//! names the profile, and OK waits for NetworkManager before the sheet closes.
+//! uses (the network's first) joins on its own when in range and, for a WPA or WPA3 passphrase
+//! or a WEP key, its key and whether it is remembered. A typed key replaces the kept one wherever
+//! it is kept, in the profile or the agent's keyring; Remember off leaves it to be asked at each
+//! connect. The title names the profile, and OK waits for NetworkManager before the sheet closes.
 
 use std::cell::Cell;
 
@@ -70,6 +70,8 @@ pub struct WifiProps {
     /// The profile as the chooser names it ([`rules::network_name`]).
     pub name: String,
     key_mgmt: String,
+    /// A WEP profile's `wep-key-type`, which a typed key is checked as.
+    wep_kind: u32,
     autoconnect: bool,
     /// The profile kept its key when the sheet opened (or has none), so an empty key row keeps it.
     remembered: bool,
@@ -85,7 +87,7 @@ impl WifiProps {
         let profile: &SavedProfile = row.profiles.first()?;
         let ssid = row.ssid.to_string();
         let name = rules::network_name(&ssid, &profile.id);
-        let keyed = matches!(profile.key_mgmt.as_str(), "wpa-psk" | "sae");
+        let keyed = matches!(profile.key_mgmt.as_str(), "wpa-psk" | "sae" | "none");
         let label = |id, y, text: &str| Item::label_at(id, MARGIN, y, LABEL_W, text);
         let value = |id, y, text: &str| Item::label_at(id, FIELD_X, y, FIELD_W, text);
         let mut items = vec![
@@ -154,6 +156,7 @@ impl WifiProps {
             conn_path: profile.path.clone(),
             name,
             key_mgmt: profile.key_mgmt.clone(),
+            wep_kind: profile.wep_key_type,
             autoconnect: profile.autoconnect,
             remembered: !keyed || profile.remembered,
             saving: false,
@@ -201,6 +204,7 @@ impl WifiProps {
         match (key.is_empty(), self.key_mgmt.as_str()) {
             (true, _) => self.remembered,
             (false, "sae") => rules::sae_valid(key),
+            (false, "none") => rules::wep_valid(key, self.wep_kind),
             (false, _) => rules::psk_valid(key),
         }
     }
@@ -256,6 +260,7 @@ impl WifiProps {
                     remember,
                     key: key.map(|k| match self.key_mgmt.as_str() {
                         "sae" => Key::Sae(k),
+                        "none" => Key::Wep(k),
                         _ => Key::Psk(k),
                     }),
                 }
@@ -559,8 +564,45 @@ mod tests {
     }
 
     #[test]
+    fn a_wep_profile_takes_a_retyped_key_of_its_type() {
+        let wep = |kind| {
+            let profile = SavedProfile {
+                wep_key_type: kind,
+                ..profile("Work", "none", true)
+            };
+            WifiProps::new("/dev/2", &row(vec![profile])).unwrap()
+        };
+        let mut p = wep(rules::WEP_KEY);
+        assert_eq!(p.form.focus(), p.form.index_of("key"));
+        keyed(&mut p, "12345678");
+        assert!(!enabled(&p, "ok"), "eight characters are no WEP key");
+        let mut p = wep(rules::WEP_KEY);
+        keyed(&mut p, "1234567890");
+        assert_eq!(
+            p.event(form::Event::Default),
+            Outcome::Save {
+                autoconnect: true,
+                remember: true,
+                key: Some(Key::Wep(Psk::new("1234567890")))
+            }
+        );
+        let mut p = wep(rules::WEP_PASSPHRASE);
+        keyed(&mut p, "12345678");
+        assert_eq!(
+            p.event(form::Event::Default),
+            Outcome::Save {
+                autoconnect: true,
+                remember: true,
+                key: Some(Key::Wep(Psk::new("12345678")))
+            },
+            "a passphrase profile takes a passphrase"
+        );
+    }
+
+    #[test]
     fn an_enhanced_open_profile_is_named_apart_from_an_open_one() {
         assert_eq!(security_name(""), "Open");
         assert_eq!(security_name("owe"), "Enhanced Open");
+        assert_eq!(security_name("none"), "WEP");
     }
 }

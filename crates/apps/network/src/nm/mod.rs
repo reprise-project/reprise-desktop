@@ -181,6 +181,8 @@ pub struct SavedProfile {
     pub autoconnect: bool,
     /// `802-11-wireless-security.key-mgmt`, empty for an open network.
     pub key_mgmt: String,
+    /// `wep-key-type`, 0 when unset ([`crate::rules::wep_valid`]).
+    pub wep_key_type: u32,
     /// The passphrase or 802.1X secret is kept, by NetworkManager or a secret agent; false when
     /// its flags say NOT_SAVED and it is asked at each connect.
     pub remembered: bool,
@@ -705,10 +707,12 @@ impl LoginSecret {
 }
 
 impl Key {
-    /// The setting and key that hold the secret this key joins with, and its value.
-    pub fn secret_slot(&self) -> (&'static str, &'static str, &str) {
+    /// The setting and key that hold the secret this key joins with, and its value. A WEP key
+    /// goes into slot `wep_index` ([`wep_index`]).
+    pub fn secret_slot(&self, wep_index: usize) -> (&'static str, &'static str, &str) {
         match self {
             Key::Psk(psk) | Key::Sae(psk) => ("802-11-wireless-security", "psk", &**psk),
+            Key::Wep(key) => ("802-11-wireless-security", WEP_KEYS[wep_index & 3], &**key),
             Key::Enterprise(e) => {
                 let secret = e.secret();
                 let key = secret.flags_key().trim_end_matches("-flags");
@@ -727,7 +731,7 @@ impl Key {
     pub fn has_secret(&self) -> bool {
         match self {
             Key::Enterprise(e) => e.eap != Eap::Tls || !e.private_key_password.is_empty(),
-            Key::Psk(_) | Key::Sae(_) => true,
+            Key::Psk(_) | Key::Sae(_) | Key::Wep(_) => true,
         }
     }
 }
@@ -747,6 +751,9 @@ pub enum Key {
     /// A WPA3 passphrase, joined as `sae` whatever the access point says: a hidden network has
     /// none to ask.
     Sae(Psk),
+    /// A WEP key or passphrase ([`crate::rules::wep_valid`]), written into the slot the profile
+    /// sends with.
+    Wep(Psk),
     Enterprise(Box<Enterprise>),
 }
 
@@ -1052,8 +1059,8 @@ pub fn known_on(
             path: path.clone(),
             autoconnect: !manual,
             key_mgmt: security.map(|s| text(s, "key-mgmt")).unwrap_or_default(),
-            remembered: security
-                .is_none_or(|s| uint(s, "psk-flags") & crate::rules::NOT_SAVED == 0)
+            wep_key_type: security.map_or(0, |s| uint(s, "wep-key-type")),
+            remembered: security.is_none_or(|s| key_flags(s) & crate::rules::NOT_SAVED == 0)
                 && s.get("802-1x").is_none_or(|d| {
                     [LoginSecret::Password, LoginSecret::KeyPassword]
                         .iter()
@@ -1325,13 +1332,34 @@ pub fn agent_flags(flags: u32) -> u32 {
     if flags & AGENT_FLAGS != 0 { flags } else { 0 }
 }
 
+/// The secret flags of the key a profile's security group joins with: `wep-key-flags` for WEP
+/// (`key-mgmt` "none"), else `psk-flags`.
+pub fn key_flags(security: &Props) -> u32 {
+    match text(security, "key-mgmt").as_str() {
+        "none" => uint(security, "wep-key-flags"),
+        _ => uint(security, "psk-flags"),
+    }
+}
+
 /// Whether a profile's security group leaves NetworkManager a key it can
-/// dial with: an open profile, or a PSK one whose `psk-flags` keep the
-/// passphrase in the profile.
+/// dial with: an open profile, or a PSK or WEP one whose `psk-flags` or
+/// `wep-key-flags` keep the key in the profile.
 pub fn psk_in_profile(security: &Props) -> bool {
     match text(security, "key-mgmt").as_str() {
         "wpa-psk" | "sae" => agent_flags(uint(security, "psk-flags")) == 0,
+        "none" => agent_flags(uint(security, "wep-key-flags")) == 0,
         _ => true,
+    }
+}
+
+/// The four WEP key slots of a profile's security group.
+pub const WEP_KEYS: [&str; 4] = ["wep-key0", "wep-key1", "wep-key2", "wep-key3"];
+
+/// The WEP key slot a profile sends with (`wep-tx-keyidx`), 0 when unset or out of range.
+pub fn wep_index(security: &Props) -> usize {
+    match uint(security, "wep-tx-keyidx") {
+        n @ 0..=3 => n as usize,
+        _ => 0,
     }
 }
 
@@ -1899,6 +1927,7 @@ mod tests {
                             shared: true,
                             autoconnect: true,
                             key_mgmt: "wpa-psk".into(),
+                            wep_key_type: 0,
                             remembered: true,
                             mine: false,
                             agent_login: AgentLogin::default(),
@@ -1916,6 +1945,7 @@ mod tests {
                             shared: true,
                             autoconnect: false,
                             key_mgmt: "wpa-psk".into(),
+                            wep_key_type: 0,
                             remembered: true,
                             mine: false,
                             agent_login: AgentLogin::default(),
