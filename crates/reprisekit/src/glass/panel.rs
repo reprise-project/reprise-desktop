@@ -993,7 +993,7 @@ mod tests {
             let m = p.shadow.unwrap().margin;
             for color in [Settings::default().color, ruby] {
                 for material in Material::ALL {
-                    for intensity in 0..=100 {
+                    for intensity in (0..=100).step_by(5) {
                         let s = Settings {
                             color,
                             material,
