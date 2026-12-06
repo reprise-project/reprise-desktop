@@ -214,7 +214,7 @@ impl Props {
     /// The name OK gives the item ([`reprisefs::props::rename_for`]); the refusal text when the
     /// rename rules refuse the typed one.
     pub fn new_name(&self) -> Result<Option<std::ffi::OsString>, String> {
-        if self.set.is_some() || self.drive.is_some() {
+        if self.set.is_some() || self.drive.is_some() || self.volume.is_some() {
             return Ok(None);
         }
         reprisefs::props::rename_for(

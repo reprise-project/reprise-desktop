@@ -1152,7 +1152,7 @@ fn drive_item(d: &Drive) -> Item {
 
 /// An unmounted removable volume's row: named and iconed like the drive it
 /// becomes once mounted, with its device where the mount point would be.
-fn volume_item(volumes: &Snapshot, v: &Volume) -> Item {
+pub(crate) fn volume_item(volumes: &Snapshot, v: &Volume) -> Item {
     let disk = volumes.disk_of(v);
     let optical = matches!(v.fs_type.as_str(), "iso9660" | "udf");
     let kind = if disk.is_some_and(|d| d.optical) || (v.image.is_some() && optical) {

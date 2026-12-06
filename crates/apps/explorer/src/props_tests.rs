@@ -2561,6 +2561,93 @@ fn a_drives_facts_are_its_kind_file_system_and_space() {
     );
 }
 
+/// An unmounted volume's row in Computer opens a drive sheet from what UDisks2 knows of it: its
+/// size, file system and device, no space and no pie, and Eject on a removable drive.
+#[test]
+fn an_unmounted_volumes_sheet_is_a_drive_sheet_without_space() {
+    use crate::place::Place;
+    use reprisefs::udisks::{Disk, Snapshot, Volume};
+    let dev = tempfile::NamedTempFile::new().expect("a stand-in device file");
+    let device = dev.path().to_string_lossy().into_owned();
+    let mut ctx = crate::tests::test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    let stick = Volume {
+        path: "/block/sdz1".into(),
+        device: device.clone(),
+        disk: Some("/drives/stick".into()),
+        label: Some("STICK".into()),
+        full_label: "STICK".into(),
+        fs_type: "vfat".into(),
+        uuid: "uuid-stick".into(),
+        size: 8 << 30,
+        filesystem: true,
+        ..Default::default()
+    };
+    let snap = Snapshot {
+        disks: vec![Disk {
+            path: "/drives/stick".into(),
+            removable: true,
+            ..Default::default()
+        }],
+        volumes: vec![stick.clone()],
+        filesystems: Vec::new(),
+    };
+    ex.volumes_changed(snap, &mut ctx);
+    let i = (ex.items.iter())
+        .position(|it| it.path == dev.path())
+        .expect("the volume's row");
+    ex.sv.selection.set_only(Some(i));
+
+    ex.properties(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    let p = ex.props.as_ref().expect("the sheet");
+    assert_eq!(p.title(), format!("STICK ({device}) Properties"));
+    assert_eq!(row_value(&ex, "v_type"), "Removable Disk");
+    assert_eq!(row_value(&ex, "v_fs"), "FAT");
+    assert_eq!(row_value(&ex, "v_device"), device);
+    assert_eq!(row_value(&ex, "v_capacity"), format_size(8 << 30));
+    assert_eq!(
+        [row_value(&ex, "v_used"), row_value(&ex, "v_free")],
+        ["", ""],
+        "no space read off an unmounted file system"
+    );
+    let page = p.general();
+    assert!(page.item("pie").is_none(), "no pie");
+    assert!(
+        page.item(filesheet::EJECT).is_some(),
+        "Eject on a removable drive"
+    );
+    assert_eq!(p.volume.as_ref(), Some(&stick));
+    assert_eq!(p.new_name(), Ok(None), "nothing renames the device file");
+    assert!(!p.dirty());
+
+    let base = ex.volumes.clone();
+    let snap = |volumes: Vec<Volume>| Snapshot {
+        volumes,
+        ..base.clone()
+    };
+    let mounted = Volume {
+        mounts: vec!["/run/media/u/STICK".into()],
+        ..stick.clone()
+    };
+    ex.volumes_changed(snap(vec![mounted]), &mut ctx);
+    assert!(
+        ex.props.is_none(),
+        "a mount closes the unmounted volume's sheet"
+    );
+
+    ex.volumes_changed(snap(vec![stick]), &mut ctx);
+    let i = (ex.items.iter())
+        .position(|it| it.path == dev.path())
+        .expect("the volume's row");
+    ex.sv.selection.set_only(Some(i));
+    ex.properties(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.props.is_some(), "the sheet again");
+    ex.volumes_changed(snap(Vec::new()), &mut ctx);
+    assert!(ex.props.is_none(), "a volume pulled out closes its sheet");
+}
+
 /// The root's sheet is the drive's: its space without a walk of the files on it, and nothing to
 /// rename.
 #[test]
