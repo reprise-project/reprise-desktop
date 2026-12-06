@@ -1,5 +1,6 @@
 //! Small PDFs the tests write from scratch: pages with a filled box and a line of text in a
-//! standard font, an outline of each kind of destination, a looped outline, an encrypted file.
+//! standard font, a Type3 font, an embedded TrueType font, an outline of each kind of
+//! destination, a looped outline, an encrypted file.
 
 /// A PDF of `objects` (object N is `objects[N - 1]`), its catalog object `root`, with `trailer`
 /// added to the trailer dict.
@@ -82,6 +83,50 @@ pub fn with_blank(sizes: &[(u32, u32)], blank: usize) -> Vec<u8> {
 pub fn drawing(content: &str) -> Vec<u8> {
     let mut o = document(&[(612, 792)], "");
     o[4] = stream(content);
+    file(&o, 1, "")
+}
+
+/// One letter page that draws `content`, its font /F3 a Type3 font of `matrix` whose glyphs,
+/// `a`, `b`, ... in turn, each take their Widths entry and program from `glyphs`.
+pub fn type3(matrix: &str, glyphs: &[(u32, &str)], content: &str) -> Vec<u8> {
+    let mut o = document(&[(612, 792)], "");
+    o[3] = obj(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F3 6 0 R >> >> /Contents 5 0 R >>",
+    );
+    o[4] = stream(content);
+    let names: Vec<String> = (0..glyphs.len())
+        .map(|k| char::from(b'a' + k as u8).to_string())
+        .collect();
+    let procs: String = (names.iter().enumerate())
+        .map(|(k, n)| format!("/{n} {} 0 R ", 7 + k))
+        .collect();
+    let widths: String = glyphs.iter().map(|(w, _)| format!("{w} ")).collect();
+    o.push(obj(&format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 0 0] /FontMatrix [{matrix}] /CharProcs << {procs}>> /Encoding << /Type /Encoding /Differences [97 /{}] >> /FirstChar 97 /LastChar {} /Widths [{widths}] >>",
+        names.join(" /"),
+        96 + glyphs.len(),
+    )));
+    o.extend(glyphs.iter().map(|(_, g)| stream(g)));
+    file(&o, 1, "")
+}
+
+/// One letter page that draws `content`, its font /F2 TrueType font file `font` embedded.
+pub fn truetype(font: &[u8], content: &str) -> Vec<u8> {
+    let mut o = document(&[(612, 792)], "");
+    o[3] = obj(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F2 6 0 R >> >> /Contents 5 0 R >>",
+    );
+    o[4] = stream(content);
+    o.push(obj(
+        "<< /Type /Font /Subtype /TrueType /BaseFont /Embedded /Encoding /WinAnsiEncoding /FontDescriptor 7 0 R >>",
+    ));
+    o.push(obj(
+        "<< /Type /FontDescriptor /FontName /Embedded /Flags 32 /FontBBox [0 0 0 0] /ItalicAngle 0 /Ascent 0 /Descent 0 /CapHeight 0 /StemV 80 /FontFile2 8 0 R >>",
+    ));
+    let mut file2 = format!("<< /Length {} >>\nstream\n", font.len()).into_bytes();
+    file2.extend(font);
+    file2.extend(b"\nendstream");
+    o.push(file2);
     file(&o, 1, "")
 }
 

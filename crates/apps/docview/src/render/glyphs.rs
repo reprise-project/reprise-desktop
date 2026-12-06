@@ -1,24 +1,39 @@
 //! A page's text as the glyphs it shows: each glyph's text and its box on the page, in the
 //! order the page's content draws them. Nothing is drawn; the page is read through a device
 //! that keeps only its glyph runs, invisible text included.
+//!
+//! hayro hands every glyph in a glyph space of 1000 units to the em, its font's matrix already
+//! applied. A box spans the glyph's advance and, up the page, the descent and ascent the font
+//! program gives, else [`BELOW`] to [`ABOVE`]. A Type3 font's em says nothing of its glyphs'
+//! size, so a Type3 run's boxes span the ink its glyphs draw, from the baseline up or down.
+
+use std::collections::HashMap;
 
 use hayro::hayro_interpret::font::Glyph as Shape;
+use hayro::hayro_interpret::font::{GlyphRun, Type3Glyph};
 use hayro::hayro_interpret::hayro_cmap::BfString;
 use hayro::hayro_interpret::hayro_syntax::page::Page;
+use hayro::hayro_interpret::kurbo::{Affine, Shape as _};
 use hayro::hayro_interpret::kurbo::{BezPath, Point, Rect};
 use hayro::hayro_interpret::util::TransformExt;
 use hayro::hayro_interpret::{
-    BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
-    InterpreterCache, InterpreterSettings, SoftMask, interpret_page,
+    BlendMode, CacheKey, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
+    InterpreterCache, InterpreterSettings, Paint, SoftMask, interpret_page,
 };
+use skrifa::MetadataProvider;
+use skrifa::instance::{LocationRef, Size};
 
 use crate::proto::{Glyph, MAX_GLYPH_TEXT, MAX_GLYPHS};
 
-/// A glyph's box from the baseline, glyph space units: most fonts' descent and ascent.
+/// A glyph's box from the baseline when its font gives none, glyph space units: most fonts'
+/// descent and ascent.
 const BELOW: f64 = -200.0;
 const ABOVE: f64 = 800.0;
 /// The advance of a glyph whose font gives none, glyph space units.
 const ADVANCE: f64 = 500.0;
+/// A Type3 glyph's ink taller than this many of its run's widest advance is no letter's (a
+/// background, a far-off path).
+const STRAY_INK: f64 = 10.0;
 
 /// `page`'s glyphs, their boxes in points on the page as it shows, at most [`MAX_GLYPHS`].
 pub fn glyphs(page: &Page<'_>, settings: &InterpreterSettings) -> Vec<Glyph> {
@@ -38,14 +53,54 @@ struct Collect {
     /// Where the last filled run started, so the stroke of filled and stroked text, drawn as a
     /// second run of the same glyphs in the same places, is not taken twice.
     last_fill: Option<usize>,
+    /// Each font program's descent and ascent, glyph space units, by its data's key.
+    bands: HashMap<u128, Option<(f64, f64)>>,
+    /// Each Type3 glyph's ink, glyph space units, by its key. hayro's key holds the clip's box,
+    /// which an `sh` in a glyph fills, so the ink depends on it.
+    inks: HashMap<u128, Option<Rect>>,
+    /// The band of the last Type3 run that drew ink.
+    type3: Option<(f64, f64)>,
 }
 
 impl Collect {
-    fn take(
-        &mut self,
-        run: &hayro::hayro_interpret::font::GlyphRun<'_, '_>,
-        props: &DrawProps<'_>,
-    ) {
+    /// The band `run`'s glyphs stand in up the page from the baseline, glyph space units: the
+    /// font program's descent and ascent, a Type3 run's ink with the baseline (see the module
+    /// doc), else [`BELOW`] to [`ABOVE`].
+    fn band<'a>(&mut self, run: &GlyphRun<'_, 'a>, paint: &Paint<'a>) -> (f64, f64) {
+        let mut inks = Vec::new();
+        let mut widest = 0.0f64;
+        for g in run.glyphs() {
+            match &**g {
+                Shape::Outline(o) => {
+                    let band = o.font_data().and_then(|d| {
+                        *(self.bands.entry(d.cache_key))
+                            .or_insert_with(|| font_band((*d.data).as_ref()))
+                    });
+                    return band.unwrap_or((BELOW, ABOVE));
+                }
+                Shape::Type3(t) => {
+                    widest = widest.max(t.advance_width().map_or(0.0, f64::from));
+                    inks.extend(
+                        *(self.inks.entry(t.cache_key())).or_insert_with(|| ink_of(t, paint)),
+                    );
+                }
+            }
+        }
+        let ink = (inks.into_iter())
+            .filter(|r| r.height() <= STRAY_INK * widest)
+            .reduce(|a, b| a.union(b));
+        match ink {
+            Some(r) if r.height() > 0.0 => {
+                let band = (r.y0.min(0.0), r.y1.max(0.0));
+                self.type3 = Some(band);
+                band
+            }
+            _ => self.type3.unwrap_or((BELOW, ABOVE)),
+        }
+    }
+
+    fn take<'a>(&mut self, run: &GlyphRun<'_, 'a>, props: &DrawProps<'a>) {
+        let (below, above) = self.band(run, &props.paint);
         for g in run.glyphs() {
             if self.glyphs.len() >= MAX_GLYPHS {
                 return;
@@ -57,10 +112,10 @@ impl Collect {
             let advance = advance.filter(|a| a.is_finite()).unwrap_or(ADVANCE);
             let to_page = props.transform * g.transform();
             let corners = [
-                (0.0, BELOW),
-                (advance, BELOW),
-                (0.0, ABOVE),
-                (advance, ABOVE),
+                (0.0, below),
+                (advance, below),
+                (0.0, above),
+                (advance, above),
             ]
             .map(|(x, y)| to_page * Point::new(x, y));
             let fold = |pick: fn(f64, f64) -> f64, of: fn(&Point) -> f64| {
@@ -83,6 +138,57 @@ impl Collect {
     }
 }
 
+/// The descent and ascent font program `data` gives, glyph space units, or None when it is no
+/// font file skrifa reads (a bare CFF, a collection) or its numbers make no line.
+fn font_band(data: &[u8]) -> Option<(f64, f64)> {
+    let font = skrifa::FontRef::new(data).ok()?;
+    let m = font.metrics(Size::unscaled(), LocationRef::default());
+    let em = f64::from(m.units_per_em);
+    let (below, above) = (
+        f64::from(m.descent) * 1000.0 / em,
+        f64::from(m.ascent) * 1000.0 / em,
+    );
+    let height = above - below;
+    (below <= 0.0 && above > 0.0 && (300.0..=3000.0).contains(&height)).then_some((below, above))
+}
+
+/// The box of the ink Type3 glyph `t` draws, glyph space units, or None when it draws nothing.
+fn ink_of<'a>(t: &Type3Glyph<'a>, paint: &Paint<'a>) -> Option<Rect> {
+    let mut ink = Ink(None);
+    t.interpret(&mut ink, Affine::IDENTITY, Affine::IDENTITY, paint);
+    ink.0
+        .filter(|r| [r.x0, r.y0, r.x1, r.y1].iter().all(|v| v.is_finite()))
+}
+
+/// A device that keeps the box of what is drawn into it.
+struct Ink(Option<Rect>);
+
+impl Ink {
+    fn add(&mut self, r: Rect) {
+        self.0 = Some(self.0.map_or(r, |a| a.union(r)));
+    }
+}
+
+impl<'a> Device<'a> for Ink {
+    fn draw_path(&mut self, path: &BezPath, props: DrawProps<'a>, _: &DrawMode) {
+        self.add(props.transform.transform_rect_bbox(path.bounding_box()));
+    }
+    fn push_clip_path(&mut self, _: &ClipPath) {}
+    fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {}
+    fn draw_glyph_run(&mut self, _: &GlyphRun<'_, 'a>, _: DrawProps<'a>, _: &DrawMode) {}
+    fn draw_image(&mut self, image: Image<'a, '_>, props: ImageDrawProps<'a>) {
+        let local = Rect::new(
+            0.0,
+            0.0,
+            f64::from(image.width()),
+            f64::from(image.height()),
+        );
+        self.add(props.transform.transform_rect_bbox(local));
+    }
+    fn pop_clip(&mut self) {}
+    fn pop_transparency_group(&mut self) {}
+}
+
 /// A glyph's text: what its font maps it to, with control characters left out.
 fn text_of(u: Option<BfString>) -> String {
     let mut s: String = match u {
@@ -103,12 +209,10 @@ impl<'a> Device<'a> for Collect {
     fn draw_path(&mut self, _: &BezPath, _: DrawProps<'a>, _: &DrawMode) {}
     fn push_clip_path(&mut self, _: &ClipPath) {}
     fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {}
-    fn draw_glyph_run(
-        &mut self,
-        run: &hayro::hayro_interpret::font::GlyphRun<'_, 'a>,
-        props: DrawProps<'a>,
-        mode: &DrawMode,
-    ) {
+    fn draw_glyph_run(&mut self, run: &GlyphRun<'_, 'a>, props: DrawProps<'a>, mode: &DrawMode) {
+        if self.glyphs.len() >= MAX_GLYPHS {
+            return;
+        }
         let start = self.glyphs.len();
         self.take(run, &props);
         if let (DrawMode::Stroke(_), Some(at)) = (mode, self.last_fill)
@@ -158,6 +262,71 @@ mod tests {
             (g[0].rect[3] - (base + 0.2 * 24.0)).abs() < 0.01,
             "its bottom the descent"
         );
+    }
+
+    #[test]
+    fn a_glyph_box_spans_the_ascent_and_descent_its_font_program_gives() {
+        let noto = std::fs::read(reprisekit::pins::fonts().join("NotoSans-Regular.ttf")).unwrap();
+        let content = "BT /F2 24 Tf 30 732 Td (Ag) Tj ET";
+        let pdf = Pdf::new(fixture::truetype(&noto, content)).unwrap();
+        let g = glyphs(&pdf.pages()[0], &InterpreterSettings::default());
+        assert_eq!(g.len(), 2);
+        // Noto Sans rises 1.069 em and falls 0.293 em; the baseline is 60 pt down.
+        for g in &g {
+            assert!((g.rect[1] - (60.0 - 1.069 * 24.0)).abs() < 0.01, "{g:?}");
+            assert!((g.rect[3] - (60.0 + 0.293 * 24.0)).abs() < 0.01, "{g:?}");
+        }
+    }
+
+    #[test]
+    fn a_type3_glyph_box_spans_its_advance_and_the_ink_from_the_baseline() {
+        let boxes = |matrix: &str, width: u32, glyph: &str, size: u32| -> Vec<[f32; 4]> {
+            let content = format!("BT /F3 {size} Tf 100 400 Td (aa) Tj ET");
+            let pdf = Pdf::new(fixture::type3(matrix, &[(width, glyph)], &content)).unwrap();
+            let g = glyphs(&pdf.pages()[0], &InterpreterSettings::default());
+            assert_eq!(g.len(), 2);
+            g.iter().map(|g| g.rect).collect()
+        };
+        let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01);
+        // A glyph of 0.05 by 0.07 em, its advance 0.06 em, at 200 pt; the baseline 392 pt down.
+        let fine = boxes(
+            "0.0001 0 0 0.0001 0 0",
+            600,
+            "600 0 0 0 500 700 d1 0 0 500 700 re f",
+            200,
+        );
+        assert!(near(fine[0], [100.0, 378.0, 112.0, 392.0]), "{fine:?}");
+        assert!(near(fine[1], [112.0, 378.0, 124.0, 392.0]), "{fine:?}");
+        // The same glyph drawn down a flipped matrix of 100 units to the em, at 20 pt.
+        let flipped = boxes("0.01 0 0 -0.01 0 0", 60, "60 0 d0 0 -70 50 70 re f", 20);
+        assert!(
+            near(flipped[0], [100.0, 378.0, 112.0, 392.0]),
+            "{flipped:?}"
+        );
+    }
+
+    #[test]
+    fn a_type3_run_leaves_out_stray_ink_and_one_without_ink_takes_the_last_band() {
+        let ink = "600 0 0 0 500 700 d1 0 0 500 700 re f";
+        let stray = format!("{ink} 0 -90000 500 10 re f");
+        let content = "BT /F3 200 Tf 100 400 Td (a) Tj (b) Tj (c) Tj (ca) Tj ET";
+        let pdf = fixture::type3(
+            "0.0001 0 0 0.0001 0 0",
+            &[(600, ink), (600, "600 0 d0"), (600, &stray)],
+            content,
+        );
+        let pdf = Pdf::new(pdf).unwrap();
+        let g = glyphs(&pdf.pages()[0], &InterpreterSettings::default());
+        let text: String = g.iter().map(|g| g.text.as_str()).collect();
+        assert_eq!(text, "abcca");
+        for (k, g) in g.iter().enumerate() {
+            let x = 100.0 + 12.0 * k as f32;
+            assert_eq!(
+                g.rect.map(|v| (v * 100.0).round() / 100.0),
+                [x, 378.0, x + 12.0, 392.0],
+                "glyph {k} stands in the band of a's ink"
+            );
+        }
     }
 
     #[test]
