@@ -53,11 +53,19 @@ enum Tip {
     Icon(Vec<String>),
 }
 
+/// A tip on screen and what it was drawn from, so it can be drawn again.
+struct Shown {
+    target: Target,
+    tree: TreeId,
+    tip: Tip,
+    output: Output,
+}
+
 #[derive(Default)]
 pub struct TooltipView {
     timer: Option<RegistrationToken>,
     pending: Option<(Target, Tip)>,
-    shown: Option<(Target, TreeId)>,
+    shown: Option<Shown>,
     resting: Option<Target>,
     /// The target a press landed on: it gets no tip again until the
     /// pointer rests on another, so a click whose target moves or changes
@@ -81,7 +89,7 @@ impl TooltipView {
     }
 
     fn any(&self, f: impl Fn(&Target) -> bool) -> bool {
-        self.shown.as_ref().is_some_and(|(t, _)| f(t))
+        self.shown.as_ref().is_some_and(|s| f(&s.target))
             || self.pending.as_ref().is_some_and(|(t, _)| f(t))
     }
 }
@@ -226,9 +234,12 @@ pub fn menus_closed(state: &mut State) {
 
 pub fn output_gone(state: &mut State) {
     let bars: Vec<TreeId> = state.bars.iter().map(|b| b.tree).collect();
-    if state
-        .tooltip
-        .any(|t| matches!(t, Target::Taskbar { bar, .. } if !bars.contains(bar)))
+    let outputs = state.scene.outputs();
+    let dead = (state.tooltip.shown.as_ref()).is_some_and(|s| !outputs.contains(&s.output));
+    if dead
+        || state
+            .tooltip
+            .any(|t| matches!(t, Target::Taskbar { bar, .. } if !bars.contains(bar)))
     {
         hide(state);
     }
@@ -276,8 +287,8 @@ fn take_down(state: &mut State) {
         return;
     }
     state.tooltip.pending = None;
-    if let Some((_, tree)) = state.tooltip.shown.take() {
-        state.destroy_redrawn(tree);
+    if let Some(shown) = state.tooltip.shown.take() {
+        state.destroy_redrawn(shown.tree);
     }
     arm(state, 0);
     crate::netspeed::sync(state);
@@ -318,7 +329,7 @@ fn fired(state: &mut State) {
         return;
     };
     state.tooltip.at = (cursor.x as i32, cursor.y as i32);
-    show_tip(state, target, &tip, &output, state.tooltip.at);
+    show_tip(state, target, tip, output, state.tooltip.at);
     arm(state, HIDE_MS);
 }
 
@@ -343,7 +354,7 @@ pub fn shows_speed(state: &State) -> bool {
 
 /// The speed changed: a tip showing it is drawn again in place, its hide timer left running.
 pub fn speed_changed(state: &mut State) {
-    let Some((target, tree)) = state.tooltip.shown else {
+    let Some(target) = state.tooltip.shown.as_ref().map(|s| s.target) else {
         return;
     };
     let Target::Taskbar { bar, hit } = target else {
@@ -352,14 +363,26 @@ pub fn speed_changed(state: &mut State) {
     if !speed_target(state, target) {
         return;
     }
-    let (Some(label), Some(output)) = (
-        label_for(state, bar, hit),
-        state.bar(bar).map(|b| b.output.clone()),
-    ) else {
+    let Some(label) = label_for(state, bar, hit) else {
         return;
     };
-    state.destroy_redrawn(tree);
-    show_tip(state, target, &Tip::Label(label), &output, state.tooltip.at);
+    redraw_shown(state, Some(Tip::Label(label)));
+}
+
+/// The fonts changed: a shown tip is drawn again in the new face where it opened, its hide timer
+/// left running.
+pub fn refont(state: &mut State) {
+    redraw_shown(state, None);
+}
+
+/// Draws the shown tip again where it opened, as `tip` or else as before.
+fn redraw_shown(state: &mut State, tip: Option<Tip>) {
+    let Some(shown) = state.tooltip.shown.take() else {
+        return;
+    };
+    state.destroy_redrawn(shown.tree);
+    let tip = tip.unwrap_or(shown.tip);
+    show_tip(state, shown.target, tip, shown.output, state.tooltip.at);
 }
 
 fn tray_item(state: &State, bar: TreeId, i: usize) -> Option<&crate::tray::TrayItem> {
@@ -374,18 +397,23 @@ fn tray_item(state: &State, bar: TreeId, i: usize) -> Option<&crate::tray::TrayI
     }
 }
 
-fn show_tip(state: &mut State, target: Target, tip: &Tip, output: &Output, cursor: (i32, i32)) {
-    let scale = state.draw_scale_at(Some(output)).max(1);
-    let (canvas, (x, y)) = drawn_tip(state, target, tip, output, cursor);
+fn show_tip(state: &mut State, target: Target, tip: Tip, output: Output, cursor: (i32, i32)) {
+    let scale = state.draw_scale_at(Some(&output)).max(1);
+    let (canvas, (x, y)) = drawn_tip(state, target, &tip, &output, cursor);
     let scene = &mut state.scene;
     let tree = scene.tree_create(state.layers.overlay);
     crate::glass::leave_out(scene, tree);
-    crate::output::keep_on(scene, tree, output);
+    crate::output::keep_on(scene, tree, &output);
     let buffer = scene.buffer_create(tree);
     scene.set_input(buffer, Input::Passthrough);
     scene.set_position(tree, x, y);
     upload_scaled(scene, buffer, &canvas, scale);
-    state.tooltip.shown = Some((target, tree));
+    state.tooltip.shown = Some(Shown {
+        target,
+        tree,
+        tip,
+        output,
+    });
     state.redraw_nodes(Vec::new(), &[tree.into()]);
 }
 
@@ -633,6 +661,55 @@ mod tests {
         assert!(
             !h.state.tooltip.holds_back(Target::Desktop(0)),
             "a drop on a window holds back no later tip"
+        );
+    }
+
+    #[test]
+    fn a_shown_tip_is_drawn_again_in_a_new_face_where_it_opened() {
+        reprisekit::pins::fonts();
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let bar = &h.state.bars[0];
+        let (tree, start, output) = (bar.tree, bar.layout.start, bar.output.clone());
+        let p = h.state.bar_placement(&output);
+        let at = (
+            p.shown.x + start.x + start.width / 2,
+            p.shown.y + start.y + start.height / 2,
+        );
+        h.pointer_to(f64::from(at.0), f64::from(at.1));
+        h.run_for(u64::from(SHOW_MS) + 200);
+        let shown = h
+            .state
+            .tooltip
+            .shown
+            .as_ref()
+            .expect("the Start button's tip shows");
+        let target = Target::Taskbar {
+            bar: tree,
+            hit: TaskbarHit::Start,
+        };
+        assert_eq!(shown.target, target);
+        let (old, tip) = (shown.tree, shown.tip.clone());
+        let before = h.state.scene.extents(old).expect("drawn");
+        let mut cfg = h.state.config.clone();
+        cfg.theme.fonts.family = vec!["DejaVu Sans".into()];
+        crate::configwatch::reload(&mut h.state, cfg);
+        let shown = h.state.tooltip.shown.as_ref().expect("the tip stays up");
+        let after = h.state.scene.extents(shown.tree).expect("drawn");
+        let (wanted, at) = drawn_tip(&h.state, target, &tip, &output, at);
+        assert_eq!(after.size.w, wanted.width as i32, "drawn in the new face");
+        assert!(
+            after.size.w > before.size.w,
+            "DejaVu Sans runs wider than Tahoma"
+        );
+        assert_eq!(
+            (after.loc.x, after.loc.y),
+            at,
+            "placed from where it opened"
+        );
+        assert!(
+            h.state.scene.extents(old).is_none(),
+            "the old picture is gone"
         );
     }
 

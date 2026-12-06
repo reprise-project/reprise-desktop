@@ -600,6 +600,8 @@ pub fn reload(state: &mut State, cfg: Config) {
         // position`, and the outputs may run another mode, scale or
         // transform: the usable areas move.
         state.update_layout();
+        // `retheme` placed the shown tip in the old usable area.
+        crate::tooltip::refont(state);
     }
     crate::miniview::restyle(state);
     // The panels follow `[debug]` and are redrawn for the new look.
@@ -641,8 +643,8 @@ pub fn retheme(state: &mut State) {
 }
 
 /// Draws again everything drawn in the fonts but the window frames: the bars, open menus (laid
-/// out again), the desktop, the switcher, balloons and `redraw_for_scale`'s surfaces. A look or
-/// fonts change and a font landing all come here.
+/// out again), the desktop, the switcher, balloons, a shown tip and `redraw_for_scale`'s
+/// surfaces. A look or fonts change and a font landing all come here.
 fn redraw_text(state: &mut State) {
     state.redraw_taskbars();
     state.refit_menus();
@@ -654,6 +656,7 @@ fn redraw_text(state: &mut State) {
         state.redraw_switcher();
     }
     crate::notifyview::redraw_balloons(state);
+    crate::tooltip::refont(state);
     redraw_for_scale(state);
 }
 
