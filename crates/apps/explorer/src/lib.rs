@@ -716,6 +716,9 @@ pub struct Explorer {
     /// The window's tabs; the open one's state is the window's own.
     pub(crate) tabs: reprisekit::controls::doctabs::Tabs<tabs::TabState>,
     pub(crate) tab_press: Option<tabs::TabPress>,
+    /// The closed tab a drag rests on, by its [`tabs::TabState::id`], and since when
+    /// ([`drag::TAB_OPENS_AFTER`]).
+    pub(crate) drop_tab: Option<(u64, std::time::Instant)>,
     /// The selection and scroll a tab that opened gets back once its folder is listed.
     tab_view: Option<(Place, Vec<PathBuf>, (usize, i32))>,
 }
@@ -1263,6 +1266,7 @@ impl Explorer {
                 tabs
             },
             tab_press: None,
+            drop_tab: None,
             tab_view: None,
         }
     }
@@ -3585,11 +3589,13 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
             let field = ex.address_tick(ctx);
             let tip = ex.tip_tick(now, ctx);
             let (closed, waits) = ex.drop_left_tick(now);
+            let tab = ex.drop_tab_tick(now, ctx);
             Reply {
                 redraw: field.redraw || tip.redraw || closed,
                 tick: field.tick || tip.tick || waits,
                 ..tip
             }
+            .and(tab)
         }
         Event::Focus(false) => {
             ex.keyboard = false;

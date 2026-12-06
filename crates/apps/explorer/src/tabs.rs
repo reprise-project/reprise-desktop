@@ -20,7 +20,10 @@ pub const BTN_MIDDLE: u32 = 0x112;
 const DRAG_PX: i32 = 4;
 
 pub(crate) struct TabState {
-    place: Place,
+    /// Names the tab for as long as it lives, through moves and closes around it. The open tab's
+    /// slot in the list keeps its id while the window holds its state.
+    pub(crate) id: u64,
+    pub(crate) place: Place,
     history: History<Place>,
     mode: Mode,
     sort: Option<(usize, bool)>,
@@ -31,7 +34,9 @@ pub(crate) struct TabState {
 
 impl TabState {
     pub(crate) fn at(place: Place, mode: Mode, sort: Option<(usize, bool)>) -> TabState {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         TabState {
+            id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             history: History::new(place.clone()),
             place,
             mode,
@@ -183,6 +188,7 @@ impl Explorer {
     fn take_tab(&mut self) -> TabState {
         let history = std::mem::replace(&mut self.history, History::new(self.place.clone()));
         TabState {
+            id: self.tabs.list[self.tabs.strip.open].id,
             place: self.place.clone(),
             history,
             mode: self.sv.mode,
@@ -192,8 +198,19 @@ impl Explorer {
         }
     }
 
+    /// What stands in tab `i`'s slot while the window holds its state.
+    fn placeholder(&self, i: usize) -> TabState {
+        TabState {
+            id: self.tabs.list[i].id,
+            ..TabState::at(self.place.clone(), self.sv.mode, self.sv.sort)
+        }
+    }
+
     /// Opens `t` in the window: its folder lists again, then its selection and scroll come back.
     fn put_tab(&mut self, t: TabState, ctx: &mut Ctx) -> Reply {
+        if let Some(d) = self.drag.as_mut() {
+            d.tab = None;
+        }
         self.popup = None;
         self.sv.edit = None;
         self.opened_to_search = false;
@@ -235,7 +252,7 @@ impl Explorer {
         if to == from || to >= self.tabs.list.len() {
             return Reply::none();
         }
-        let blank = TabState::at(self.place.clone(), self.sv.mode, self.sv.sort);
+        let blank = self.placeholder(to);
         self.tabs.list[from] = self.take_tab();
         self.tabs.select(to);
         let t = std::mem::replace(&mut self.tabs.list[to], blank);
@@ -284,7 +301,7 @@ impl Explorer {
             return Reply::redraw_all();
         }
         let to = self.tabs.strip.open;
-        let blank = TabState::at(self.place.clone(), self.sv.mode, self.sv.sort);
+        let blank = self.placeholder(to);
         let t = std::mem::replace(&mut self.tabs.list[to], blank);
         self.put_tab(t, ctx)
     }
@@ -408,6 +425,15 @@ impl Explorer {
                 None => Reply::none(),
             },
             _ => Reply::none(),
+        }
+    }
+
+    /// The tab under (`x`, `y`), its close box counting as the tab.
+    pub(crate) fn tab_at(&self, x: i32, y: i32, ctx: &Ctx) -> Option<usize> {
+        let l = self.tab_layout(ctx).filter(|l| l.area.contains(x, y))?;
+        match tabstrip::doc_hit(&l, x, y) {
+            DocHit::Tab(i) | DocHit::Close(i) => Some(i),
+            _ => None,
         }
     }
 

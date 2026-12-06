@@ -1395,6 +1395,163 @@ fn a_drop_on_the_address_bar_goes_into_its_field() {
     assert!(ex.address.combo.drop_x.is_none());
 }
 
+/// The middle of tab `i` in the strip.
+fn tab_centre(ex: &Explorer, ctx: &Ctx, i: usize) -> (i32, i32) {
+    let t = ex.tab_layout(ctx).expect("the strip shows").tabs[i];
+    (t.x + t.width / 2, t.y + t.height / 2)
+}
+
+#[test]
+fn a_drop_on_a_closed_tab_lands_in_its_folder() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    ex.open_in_new_tab(Place::Folder(dir.path().join("Box")));
+    ex.open_in_new_tab(Place::Computer);
+    start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
+    let paths = ex.drag.as_ref().expect("dragging").paths.clone();
+
+    let at = tab_centre(&ex, &ctx, 1);
+    let r = ex.drag_enter(at.0, at.1, FILES, true, &ctx);
+    let a = r.drag_accept.flatten().expect("the tab's folder takes it");
+    assert_eq!(a.preferred, Some(DragAction::Move), "a move inside a drive");
+    assert_eq!(ex.tabs.strip.hot, Some(1), "the tab lights");
+
+    let computer = tab_centre(&ex, &ctx, 2);
+    let r = ex.drag_over(computer.0, computer.1, &ctx);
+    assert_eq!(r.drag_accept, Some(None), "Computer takes no drop");
+    assert_eq!(ex.tabs.strip.hot, Some(2), "but its tab lights to open");
+
+    ex.drag_over(at.0, at.1, &ctx);
+    drop_at(&mut ex, &mut ctx, at, paths, DragAction::Move);
+    ex.drag_ended();
+    assert!(
+        dir.path().join("Box/a.txt").exists(),
+        "the file moved into Box"
+    );
+    assert!(!dir.path().join("a.txt").exists());
+    assert_eq!(ex.tabs.strip.open, 0, "the window stays on its tab");
+    assert_eq!(ex.tabs.strip.hot, None);
+}
+
+#[test]
+fn a_drag_resting_on_a_closed_tab_opens_it() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    let boxed = dir.path().join("Box");
+    ex.open_in_new_tab(Place::Folder(boxed.clone()));
+    start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
+
+    let open = tab_centre(&ex, &ctx, 0);
+    let r = ex.drag_enter(open.0, open.1, FILES, true, &ctx);
+    assert!(
+        !r.tick && ex.drop_tab.is_none(),
+        "the open tab waits for nothing"
+    );
+
+    let at = tab_centre(&ex, &ctx, 1);
+    let r = ex.drag_over(at.0, at.1, &ctx);
+    assert!(r.tick, "a closed tab waits to open");
+    let (_, since) = ex.drop_tab.expect("resting on tab 1");
+    let r = ex.drop_tab_tick(since + TAB_OPENS_AFTER / 2, &mut ctx);
+    assert!(r.tick, "still waiting");
+    assert_eq!(ex.tabs.strip.open, 0);
+
+    let r = ex.drop_tab_tick(since + TAB_OPENS_AFTER, &mut ctx);
+    assert_eq!(ex.tabs.strip.open, 1, "the tab opened");
+    assert_eq!(ex.place, Place::Folder(boxed.clone()));
+    assert!(ex.drop_tab.is_none() && !r.tick);
+    assert!(
+        r.drag_accept.flatten().is_some(),
+        "the drag is answered for the folder it opened"
+    );
+
+    let paths = ex.drag.as_ref().expect("still dragging").paths.clone();
+    let bg = background(&ex, &ctx);
+    drop_at(&mut ex, &mut ctx, bg, paths, DragAction::Move);
+    ex.drag_ended();
+    assert!(
+        boxed.join("a.txt").exists(),
+        "the drop landed in the opened tab's folder"
+    );
+}
+
+#[test]
+fn a_drag_moving_off_a_tab_stops_its_wait() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    ex.open_in_new_tab(Place::Folder(dir.path().join("Box")));
+    let at = tab_centre(&ex, &ctx, 1);
+    ex.drag_enter(at.0, at.1, FILES, false, &ctx);
+    let (_, since) = ex.drop_tab.expect("resting on tab 1");
+    let bg = background(&ex, &ctx);
+    ex.drag_over(bg.0, bg.1, &ctx);
+    assert!(ex.drop_tab.is_none() && ex.tabs.strip.hot.is_none());
+    let r = ex.drop_tab_tick(since + TAB_OPENS_AFTER, &mut ctx);
+    assert!(!r.tick);
+    assert_eq!(ex.tabs.strip.open, 0, "no tab opened");
+
+    ex.drag_over(at.0, at.1, &ctx);
+    ex.drag_leave();
+    assert!(ex.drop_tab.is_none() && ex.tabs.strip.hot.is_none());
+}
+
+#[test]
+fn a_drag_resting_on_a_tab_opens_that_tab_after_another_closes() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    let crate_dir = dir.path().join("Crate");
+    ex.open_in_new_tab(Place::Folder(dir.path().join("Box")));
+    ex.open_in_new_tab(Place::Folder(crate_dir.clone()));
+    let at = tab_centre(&ex, &ctx, 2);
+    ex.drag_enter(at.0, at.1, FILES, false, &ctx);
+    let (_, since) = ex.drop_tab.expect("resting on tab 2");
+
+    ex.close_tab(1, &mut ctx);
+    ex.drop_tab_tick(since + TAB_OPENS_AFTER, &mut ctx);
+    assert_eq!(ex.tabs.strip.open, 1);
+    assert_eq!(
+        ex.place,
+        Place::Folder(crate_dir),
+        "the tab rested on opened"
+    );
+}
+
+#[test]
+fn a_closed_tab_whose_folder_is_gone_takes_no_drop() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    ex.open_in_new_tab(Place::Folder(dir.path().join("Gone")));
+    start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
+    let paths = ex.drag.as_ref().expect("dragging").paths.clone();
+
+    let at = tab_centre(&ex, &ctx, 1);
+    let r = ex.drag_enter(at.0, at.1, FILES, true, &ctx);
+    assert_eq!(r.drag_accept, Some(None), "the drag is refused");
+    let r = drop_at(&mut ex, &mut ctx, at, paths, DragAction::Move);
+    ex.drag_ended();
+    assert!(r.answer_drop.is_none() || r.answer_drop == Some(None));
+    assert!(dir.path().join("a.txt").exists(), "the file stayed");
+    assert!(ex.dialog().is_none(), "no failed operation box");
+}
+
+#[test]
+fn a_drag_keeps_its_image_when_another_tab_opens_under_it() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    ex.open_in_new_tab(Place::Folder(dir.path().join("Box")));
+    start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
+    let (image, grab) = ex.drag_image(&mut ctx, 1).expect("an image");
+
+    let at = tab_centre(&ex, &ctx, 1);
+    ex.drag_enter(at.0, at.1, FILES, true, &ctx);
+    let (_, since) = ex.drop_tab.expect("resting on tab 1");
+    ex.drop_tab_tick(since + TAB_OPENS_AFTER, &mut ctx);
+    assert_eq!(ex.tabs.strip.open, 1);
+    let (again, grab_again) = ex.drag_image(&mut ctx, 1).expect("still an image");
+    assert_eq!(grab_again, grab);
+    assert_eq!(again.pixels, image.pixels, "the image of the files dragged");
+}
+
 /// The red of the reddest pixel: the drag image's text is black, so only the icon carries red.
 fn reddest(img: &Canvas) -> u32 {
     (0..img.height as i32)
