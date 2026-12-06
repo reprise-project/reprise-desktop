@@ -156,26 +156,34 @@ pub struct Cmdline {
     pub hint: Option<String>,
 }
 
-/// The command line of a process named `comm`. One that retitled itself as Chromium's children
-/// do leaves its arguments as one string joined by spaces: that string is split again when it
-/// holds `--type=` or begins with the program `comm` names, while titles such as sshd's or
-/// nginx's stay whole.
+/// The command line of a process named `comm`, its arguments as [`args`] splits them.
 pub fn parse_cmdline(b: &[u8], comm: &str) -> Cmdline {
     let s = String::from_utf8_lossy(b);
-    let mut args: Vec<&str> = s.split('\0').filter(|a| !a.is_empty()).collect();
-    let line = args.join(" ");
-    if let [one] = args[..]
-        && let Some((first, _)) = one.split_once(' ')
-        && (one.contains(" --type=") || names(comm, first))
-    {
-        args = one.split(' ').filter(|a| !a.is_empty()).collect();
-    }
+    let line = (s.split('\0').filter(|a| !a.is_empty()))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let args = args(&s, comm);
     Cmdline {
         line,
         argv0: args.first().map_or_else(String::new, |a| a.to_string()),
         role: roles::role(&args),
         hint: roles::hint(&args),
     }
+}
+
+/// The arguments in `cmdline`, a process named `comm`'s NUL-separated `/proc/<pid>/cmdline`. One
+/// that retitled itself as Chromium's children do leaves its arguments as one string joined by
+/// spaces: that string is split again when it holds `--type=` or begins with the program `comm`
+/// names, while titles such as sshd's or nginx's stay whole.
+pub fn args<'a>(cmdline: &'a str, comm: &str) -> Vec<&'a str> {
+    let args: Vec<&str> = cmdline.split('\0').filter(|a| !a.is_empty()).collect();
+    if let [one] = args[..]
+        && let Some((first, _)) = one.split_once(' ')
+        && (one.contains(" --type=") || names(comm, first))
+    {
+        return one.split(' ').filter(|a| !a.is_empty()).collect();
+    }
+    args
 }
 
 /// The bytes of a `comm` the kernel keeps (`TASK_COMM_LEN` less its NUL).

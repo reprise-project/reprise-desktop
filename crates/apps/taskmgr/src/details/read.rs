@@ -426,7 +426,7 @@ impl Reader {
             let s = procfs::parse_stat(&fd.text(c"stat").ok()?)?;
             (s.start == start).then_some(s)
         };
-        stat()?;
+        let comm = stat()?.comm;
         let text = |name: &CStr| fd.text(name);
         let status = text(c"status")
             .map(|s| parse_status(&s))
@@ -434,9 +434,8 @@ impl Reader {
         let argv = fd
             .bytes(c"cmdline")
             .map(|b| {
-                String::from_utf8_lossy(&b)
-                    .split('\0')
-                    .filter(|a| !a.is_empty())
+                let s = String::from_utf8_lossy(&b);
+                (procfs::args(&s, &comm).into_iter())
                     .map(str::to_string)
                     .collect()
             })
@@ -656,6 +655,29 @@ mod tests {
             "another start is another process"
         );
         assert_eq!(reader().read(root.path(), 99, 0, 1500, None), None);
+    }
+
+    #[test]
+    fn a_retitled_childs_command_line_reads_an_argument_each() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("4243");
+        std::fs::create_dir(&dir).unwrap();
+        let stat = "4243 (chromium) S 1 4243 4243 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 \
+                    500 0 0 18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 0";
+        std::fs::write(dir.join("stat"), stat).unwrap();
+        let title = "/usr/lib/chromium/chromium --type=renderer --crashpad-handler-pid=12 \
+                     --user-data-dir=/tmp/c\0";
+        std::fs::write(dir.join("cmdline"), title).unwrap();
+        let r = reader().read(root.path(), 4243, 500, 1500, None).unwrap();
+        assert_eq!(
+            r.argv,
+            [
+                "/usr/lib/chromium/chromium",
+                "--type=renderer",
+                "--crashpad-handler-pid=12",
+                "--user-data-dir=/tmp/c"
+            ]
+        );
     }
 
     #[test]
