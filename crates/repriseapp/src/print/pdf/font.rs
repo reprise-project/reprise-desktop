@@ -1,8 +1,9 @@
 //! A font a document's text pages are set in: its file read once, the glyphs its pages use
 //! numbered as they first come, and how they embed. A static font embeds as a subset of its
-//! file (the numbers are the subset's). A variable font or an instance of one embeds as Type 3
-//! fonts of [`TYPE3_GLYPHS`] glyphs each, every glyph drawn from its outline at the instance
-//! FreeType draws, as no subset of the file tells its instances apart.
+//! file (the numbers are the subset's), made once when the document is done; a page that adds
+//! glyphs only checks that a subset of the new ones can be made. A variable font or an instance
+//! of one embeds as Type 3 fonts of [`TYPE3_GLYPHS`] glyphs each, every glyph drawn from its
+//! outline at the instance FreeType draws, as no subset of the file tells its instances apart.
 
 use super::num;
 use reprisekit::text::{EmbedFace, FaceFile, Segment};
@@ -32,8 +33,6 @@ pub(super) struct Font {
 pub(super) enum Kind {
     Subset {
         glyphs: GlyphRemapper,
-        /// The subset of `glyphs`.
-        subset: Vec<u8>,
     },
     Drawn {
         numbers: HashMap<u16, usize>,
@@ -46,7 +45,7 @@ pub(super) enum Kind {
 /// What a page's glyphs add to a font, from [`Font::with`].
 pub(super) enum Grown {
     Nothing,
-    Subset(GlyphRemapper, Vec<u8>),
+    Subset(GlyphRemapper),
     /// The new glyphs, their advances and procedures.
     Drawn(Vec<(u16, f64, (String, [f64; 4]))>),
 }
@@ -86,8 +85,8 @@ impl Font {
         let kind = match face.1 >> 16 == 0 && !embed.variable() {
             true => {
                 let glyphs = GlyphRemapper::new();
-                let subset = subset(&data, face.1, &glyphs)?;
-                Kind::Subset { glyphs, subset }
+                subset(&data, face.1, &glyphs)?;
+                Kind::Subset { glyphs }
             }
             false => Kind::Drawn {
                 numbers: HashMap::new(),
@@ -108,21 +107,24 @@ impl Font {
         Some(f)
     }
 
-    /// What `gids` add to its glyphs; `Err` when their subset cannot be made or a glyph has no
-    /// outline.
+    /// What `gids` add to its glyphs; `Err` when a subset of the new ones cannot be made or a
+    /// glyph has no outline.
     pub fn with(&self, gids: &[u16]) -> Result<Grown, ()> {
         match &self.kind {
-            Kind::Subset { glyphs, .. } => {
-                let mut glyphs = glyphs.clone();
-                let before = glyphs.num_gids();
-                for &g in gids {
-                    glyphs.remap(g);
+            Kind::Subset { glyphs } => {
+                let mut new = GlyphRemapper::new();
+                for &g in gids.iter().filter(|&&g| glyphs.get(g).is_none()) {
+                    new.remap(g);
                 }
-                if glyphs.num_gids() == before {
+                if new.num_gids() == 1 {
                     return Ok(Grown::Nothing);
                 }
-                let made = subset(&self.data, self.face.1, &glyphs).ok_or(())?;
-                Ok(Grown::Subset(glyphs, made))
+                subset(&self.data, self.face.1, &new).ok_or(())?;
+                let mut grown = glyphs.clone();
+                for g in new.remapped_gids() {
+                    grown.remap(g);
+                }
+                Ok(Grown::Subset(grown))
             }
             Kind::Drawn { numbers, .. } => {
                 let mut new: Vec<(u16, f64, _)> = Vec::new();
@@ -143,9 +145,9 @@ impl Font {
     pub fn take(&mut self, grown: Grown) {
         match (grown, &mut self.kind) {
             (Grown::Nothing, _) => {}
-            (Grown::Subset(new, made), Kind::Subset { glyphs, subset }) => {
+            (Grown::Subset(new), Kind::Subset { glyphs }) => {
                 let added: Vec<u16> = new.remapped_gids().skip(self.cids.len()).collect();
-                (*glyphs, *subset) = (new, made);
+                *glyphs = new;
                 for gid in added {
                     let width = self.width(gid);
                     self.cids.push((String::new(), width));
@@ -265,13 +267,23 @@ impl Font {
         Some((head + &path, bbox))
     }
 
-    /// The `CFF ` table of a subset with CFF outlines.
-    pub fn cff(&self) -> Option<&[u8]> {
-        let Kind::Subset { subset, .. } = &self.kind else {
+    /// The font program it embeds: the subset of its file holding its glyphs, or that subset's
+    /// `CFF ` table for CFF outlines. `None` for a drawn font, or when the subsetter refuses the
+    /// whole set though each page's glyphs subset.
+    pub fn program(&self) -> Option<Vec<u8>> {
+        let Kind::Subset { glyphs } = &self.kind else {
             return None;
         };
-        subset.starts_with(b"OTTO").then_some(())?;
-        table(subset, 0, b"CFF ")
+        let made = subset(&self.data, self.face.1, glyphs)?;
+        match self.is_cff() {
+            true => Some(cff(&made)?.to_vec()),
+            false => Some(made),
+        }
+    }
+
+    /// Whether its file has CFF outlines.
+    pub fn is_cff(&self) -> bool {
+        table(&self.data, self.face.1, b"CFF ").is_some()
     }
 
     pub fn facts(&self) -> Facts {
@@ -319,6 +331,12 @@ impl Font {
             })
             .collect()
     }
+}
+
+/// The `CFF ` table of a subset with CFF outlines.
+fn cff(subset: &[u8]) -> Option<&[u8]> {
+    subset.starts_with(b"OTTO").then_some(())?;
+    table(subset, 0, b"CFF ")
 }
 
 /// The subset of face `index` of `data` holding `glyphs`; `None` when the subsetter refuses or
