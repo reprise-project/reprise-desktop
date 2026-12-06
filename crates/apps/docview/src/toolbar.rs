@@ -77,6 +77,9 @@ const FIELD_AFTER: usize = 3;
 const SIDEBAR: usize = 0;
 /// Logical px round the page field and its label.
 const FIELD_PAD: i32 = 6;
+/// The page count the "of N" label keeps room for with or without a document, so the buttons
+/// after it stay put until a document runs past it.
+const COUNT_ROOM: &str = "999";
 
 pub(crate) struct Chrome {
     pub(crate) rebar: Rect,
@@ -165,7 +168,9 @@ impl Viewer {
             &cm,
             cm.text,
         );
-        let count_w = ctx.text.measure(&self.count_text(), false, px);
+        let room = tr!("page-count", count = COUNT_ROOM);
+        let count_w = (ctx.text.measure(&self.count_text(), false, px))
+            .max(ctx.text.measure(&room, false, px));
         let count = Rect::new(
             field.field.right() + FIELD_PAD,
             band.y,

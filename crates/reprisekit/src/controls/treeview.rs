@@ -14,9 +14,9 @@
 //! tree, is `Style::Explorer` a px further left and inside the sunken edge:
 //! its root's icon sits 3 px in. `Style::Outline`, a document's outline, is
 //! `Style::Explorer` a level further in, so a root has an expander box too;
-//! with no icons, its labels start where the icons would. In every style the highlight band runs from
-//! 2 px before the label to 5 px past its text, and the label's capitals start
-//! 5 px below the row's top.
+//! with no icons, its labels start where the icons would. In every style the
+//! highlight band runs from 2 px before the label to 5 px past its text, and
+//! the label's capitals start 5 px below the row's top.
 //!
 //! A tree given icons grows its icon column with the text ([`icon_px`]): each
 //! level indents half the growth further and its expander box moves along with
@@ -27,10 +27,11 @@
 //! 5 px left of the label, the text where the label was and 15 px of white
 //! after it (`TreeView::edit`).
 //!
-//! The shell's trees (`Style::Explorer` and `Style::Picker`) track the
-//! pointer: the label under it is underlined, in the hot-tracking colour
-//! unless selected, and a click on a row opens it as it selects it, closing
-//! the branch the old selection was in (`TreeView::click_row`).
+//! `Style::Explorer`, `Style::Picker`, `Style::Outline` and `Style::Nav` track the
+//! pointer: the label under it is underlined, in the hot-tracking colour unless
+//! selected. In `Style::Explorer`,
+//! `Style::Picker` and `Style::Outline` a click on a row opens it as it selects
+//! it, closing the branch the old selection was in (`TreeView::click_row`).
 //!
 //! A look that boxes its items (`look::widgets::item`) boxes the row across
 //! the body instead of the label's band, the selection grey without focus,
