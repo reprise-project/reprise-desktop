@@ -59,10 +59,25 @@ pub fn read(slice: &Path) -> Vec<Scope> {
     out
 }
 
-/// This process's user manager's `app.slice` under the cgroup2 mount.
+/// The `app.slice` of the user manager of the user this process runs as, under the cgroup2
+/// mount, wherever this process itself runs.
 pub fn own_slice() -> Option<PathBuf> {
-    let cgroup = std::fs::read_to_string("/proc/self/cgroup").ok()?;
-    app_slice(&cgroup, Path::new("/sys/fs/cgroup"))
+    let cgroup = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    // SAFETY: getuid has no failure case and touches no memory.
+    let uid = unsafe { libc::getuid() };
+    user_slice(&cgroup, uid, Path::new("/sys/fs/cgroup"))
+}
+
+/// The `app.slice` a process with `cgroup` running as `uid` reads its app scopes from under
+/// `root`: its own user manager's, else, for a process in a login session's scope or outside
+/// the user's tree, the one logind starts for `uid`, when it is there.
+pub fn user_slice(cgroup: &str, uid: u32, root: &Path) -> Option<PathBuf> {
+    app_slice(cgroup, root).or_else(|| {
+        let slice = root.join(format!(
+            "user.slice/user-{uid}.slice/user@{uid}.service/app.slice"
+        ));
+        slice.is_dir().then_some(slice)
+    })
 }
 
 #[cfg(test)]
@@ -117,6 +132,34 @@ mod tests {
         assert_eq!(
             app_slice("0::/system.slice/sshd.service\n", Path::new("/")),
             None
+        );
+    }
+
+    #[test]
+    fn a_process_outside_the_user_manager_reads_its_users_app_slice() {
+        let root = tempfile::tempdir().unwrap();
+        let slice = root
+            .path()
+            .join("user.slice/user-1000.slice/user@1000.service/app.slice");
+        std::fs::create_dir_all(&slice).unwrap();
+        let session = "0::/user.slice/user-1000.slice/session-55.scope\n";
+        assert_eq!(user_slice(session, 1000, root.path()), Some(slice.clone()));
+        assert_eq!(
+            user_slice("", 1000, root.path()),
+            Some(slice.clone()),
+            "no cgroup read"
+        );
+        assert_eq!(
+            user_slice(session, 1001, root.path()),
+            None,
+            "another user runs no manager"
+        );
+        let own =
+            "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-reprise-x-1.scope\n";
+        assert_eq!(
+            user_slice(own, 1001, root.path()),
+            Some(slice),
+            "its own first"
         );
     }
 
