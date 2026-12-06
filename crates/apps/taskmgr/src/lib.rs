@@ -755,8 +755,8 @@ impl TaskMgr {
     }
 
     /// The selected Applications row's menu: a process's, or for a program, Switch To, Minimize
-    /// and Maximize grey when it shows no window, End Task for a helper, Go To Process when its
-    /// process is not listed.
+    /// and Maximize grey when it shows no window, End Task for a helper. Go To Process and Details
+    /// grey when its process is not listed.
     fn app_menu(&self) -> Option<Vec<(MenuItem, Option<Act>)>> {
         let Some(r) = self.selected_app() else {
             return self.proc_menu();
@@ -776,6 +776,11 @@ impl TaskMgr {
                 tr!("menu-go-to-process"),
                 self.process_of(r).is_some(),
                 Act::GoToProcess,
+            ),
+            row(
+                tr!("menu-details"),
+                self.process_of(r).is_some(),
+                Act::Details,
             ),
         ])
     }
