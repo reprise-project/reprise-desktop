@@ -7,7 +7,7 @@ reprisebus::test_session!();
 reprisekit::strings!("calc");
 
 use repriseapp::keys::{AltArm, form_input};
-use repriseapp::{App, Ctx, Event, Extended, KeyInput, PointerInput, Reply, WinId};
+use repriseapp::{App, BTN_MIDDLE, Ctx, Event, Extended, KeyInput, PointerInput, Reply, WinId};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::calculator::{self, Calc, Mode, Press};
 use reprisekit::controls::form::{self, Form};
@@ -280,6 +280,22 @@ impl Calculator {
             PointerInput::Leave => title_lit = self.bar.leave(),
             _ => {}
         }
+        if let PointerInput::Press {
+            x,
+            y,
+            button: BTN_MIDDLE,
+            ..
+        } = *p
+            && self
+                .form
+                .rect(calculator::DISPLAY)
+                .is_some_and(|r| r.contains(x, y))
+        {
+            return Reply {
+                paste_primary: true,
+                ..Reply::none()
+            };
+        }
         let mut reply = match form_input(&mut self.form, ev, ctx) {
             Some(e) => self.form_event(e),
             None => Reply::none(),
@@ -308,7 +324,7 @@ impl App for Calculator {
             Event::Key(k) => self.key(k, &ev, ctx),
             Event::KeyUp(k) => self.key_up(k, ctx),
             Event::Pointer(p) => self.pointer(p, &ev, ctx),
-            Event::Pasted(text) => {
+            Event::Pasted(text) | Event::PastedPrimary(text) => {
                 if self.calc.paste(text) {
                     calculator::follow(&mut self.form, &self.calc);
                 } else if !text.trim().is_empty() {

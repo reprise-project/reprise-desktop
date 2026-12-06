@@ -48,6 +48,31 @@ fn typed_keys_work_the_sum_and_ctrl_c_copies_it() {
 }
 
 #[test]
+fn a_middle_click_on_the_display_pastes_the_primary_selection() {
+    let (mut app, mut ctx) = (Calculator::new(), test_ctx());
+    app.event(MAIN, Event::Resized, &mut ctx);
+    app.form.origin = app.pad(&ctx).1;
+    let middle = |r: Rect| {
+        Event::Pointer(PointerInput::Press {
+            x: r.x + r.width / 2,
+            y: r.y + r.height / 2,
+            button: BTN_MIDDLE,
+            time: 0,
+            mods: Mods::default(),
+        })
+    };
+    let key = app.form.rect("7").expect("the 7 key");
+    assert!(
+        !app.event(MAIN, middle(key), &mut ctx).paste_primary,
+        "a key takes no paste"
+    );
+    let display = app.form.rect(calculator::DISPLAY).expect("the display");
+    assert!(app.event(MAIN, middle(display), &mut ctx).paste_primary);
+    app.event(MAIN, Event::PastedPrimary("42".into()), &mut ctx);
+    assert_eq!(app.calc.display(), "42");
+}
+
+#[test]
 fn the_view_menu_switches_mode_and_history_and_resizes() {
     let (mut app, mut ctx) = (Calculator::new(), test_ctx());
     app.event(MAIN, Event::Resized, &mut ctx);
