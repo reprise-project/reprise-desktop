@@ -40,7 +40,7 @@ pub struct UpDown {
     /// The digits being edited, open only while the field has the focus.
     edit: Option<TextEdit>,
     pub buddy: bool,
-    /// Shows no number: a field with nothing to count yet.
+    /// Shows no number and takes no typing: a field with nothing to count yet.
     pub blank: bool,
 }
 
@@ -95,6 +95,9 @@ impl UpDown {
     /// Up / Down or an arrow button: step the value and show it all selected, even
     /// at a bound.
     pub fn step(&mut self, delta: i32) -> bool {
+        if self.blank {
+            return false;
+        }
         let changed = self.set(self.value.saturating_add(delta));
         if self.edit.is_some() {
             self.enter();
@@ -103,6 +106,9 @@ impl UpDown {
     }
 
     pub fn enter(&mut self) {
+        if self.blank {
+            return;
+        }
         self.edit = Some(TextEdit::new(self.value.to_string(), true));
     }
 
@@ -111,11 +117,17 @@ impl UpDown {
     }
 
     pub fn place(&mut self, at: usize) {
+        if self.blank {
+            return;
+        }
         self.edit_mut().place(at, false);
     }
 
     /// A double click on the number: all of it is selected, its sign too, so typing replaces it.
     pub fn select_number(&mut self) {
+        if self.blank {
+            return;
+        }
         self.edit_mut().select_all();
     }
 
@@ -136,11 +148,18 @@ impl UpDown {
     /// for a key the field does not take, which the form reads as a dialog key.
     /// `Some(changed)` says whether the value changed.
     pub fn key(&mut self, key: &EditKey) -> Option<bool> {
+        if self.blank {
+            return match key {
+                EditKey::Insert(s) if !all_digits(s) => None,
+                EditKey::DeleteSurrounding { .. } => None,
+                _ => Some(false),
+            };
+        }
         let digits = self.digits();
         let edit = self.edit_mut();
         match key {
             EditKey::Insert(s) => {
-                if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+                if !all_digits(s) {
                     return None;
                 }
                 let sel = edit.selection();
@@ -214,6 +233,9 @@ impl UpDown {
     /// A right press at byte `at`, ahead of the edit menu: inside the selection it stays,
     /// anywhere else the caret moves there.
     pub fn press_for_menu(&mut self, at: usize) {
+        if self.blank {
+            return;
+        }
         self.edit_mut().press_for_menu(at);
     }
 
@@ -232,6 +254,10 @@ impl UpDown {
             None => self.value.to_string(),
         }
     }
+}
+
+fn all_digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1381,6 +1407,22 @@ mod tests {
         let id = access(&ud, &l, &text, 11, &mut tree, access::ROOT, "page");
         let n = tree.get(id).unwrap();
         assert_eq!(n.numeric_value(), None, "no value read out");
+    }
+
+    #[test]
+    fn a_blank_field_takes_no_typing() {
+        let mut ud = UpDown::new(1, 1, 99);
+        ud.blank = true;
+        ud.enter();
+        ud.place(0);
+        ud.select_number();
+        ud.press_for_menu(0);
+        assert!(!ud.step(1));
+        assert!(!ud.editing(), "no edit opens on a blank field");
+        assert_eq!(ud.key(&EditKey::Insert("7".into())), Some(false));
+        assert_eq!(ud.key(&EditKey::Insert("a".into())), None, "a dialog key");
+        assert!(!ud.paste("12"));
+        assert_eq!((ud.shown(), ud.value()), (String::new(), 1));
     }
 
     #[test]

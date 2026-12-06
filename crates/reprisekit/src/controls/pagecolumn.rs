@@ -276,9 +276,9 @@ fn reach_box(f: Rect, e: SoftEdge, s: i32) -> Rect {
 /// in the look's colours outside `r` ([`reach`]), white inside, then `picture` (premultiplied
 /// device px on a scale-1 canvas) composed over its rect `at` (device px on `c`), cut to `r`. A
 /// picture of another size than `at` is stretched over it, nearest pixel: a picture drawn at
-/// another zoom stands in until one at this zoom arrives. `message` (font size in device px) draws centred in the page in the window text
-/// colour (black when that is too light for the paper) in place of the picture, for a page that
-/// cannot be shown.
+/// another zoom stands in until one at this zoom arrives. `message` (font size in device px)
+/// draws centred in the page in the window text colour (black when that is too light for the
+/// paper) in place of the picture, for a page that cannot be shown.
 pub fn draw_page(
     c: &mut Canvas,
     p: &Paint,

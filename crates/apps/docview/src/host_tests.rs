@@ -1098,6 +1098,17 @@ fn the_page_field_is_empty_with_no_document() {
 }
 
 #[test]
+fn the_toolbar_buttons_stay_put_when_a_document_opens() {
+    let mut ctx = test_ctx();
+    let mut v = unopened();
+    settle(&mut v, &mut ctx, 1);
+    let before = v.chrome(&ctx).buttons;
+    let mut v = opened(fixture::pages(&[(612, 792); 3]));
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(v.chrome(&ctx).buttons, before);
+}
+
+#[test]
 fn a_file_that_fails_to_open_leaves_the_document_shown() {
     let mut v = opened(fixture::pages(&[(612, 792); 3]));
     let mut ctx = test_ctx();
