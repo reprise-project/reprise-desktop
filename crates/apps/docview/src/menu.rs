@@ -18,8 +18,10 @@ pub(crate) mod row {
     pub const PREVIEW: usize = 3;
     pub const PRINT: usize = 4;
     pub const EXIT: usize = 6;
-    pub const FIND: usize = 0;
-    pub const FIND_NEXT: usize = 1;
+    pub const COPY: usize = 0;
+    pub const SELECT_ALL: usize = 1;
+    pub const FIND: usize = 3;
+    pub const FIND_NEXT: usize = 4;
     pub const THUMBNAILS: usize = 0;
     pub const BOOKMARKS: usize = 1;
     pub const PREVIOUS: usize = 3;
@@ -52,6 +54,9 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
         (
             tr!("menu-edit"),
             vec![
+                mi(&tr!("menu-copy"), Some("Ctrl+C")),
+                mi(&tr!("menu-select-all"), Some("Ctrl+A")),
+                MenuItem::Separator,
                 mi(&tr!("menu-find"), Some("Ctrl+F")),
                 mi(&tr!("menu-find-next"), Some("F3")),
             ],
@@ -102,6 +107,8 @@ impl Viewer {
                     ..Reply::none()
                 };
             }
+            (title::EDIT, row::COPY) => return self.copy(),
+            (title::EDIT, row::SELECT_ALL) => self.select_all(),
             (title::EDIT, row::FIND) => {
                 self.open_find();
                 return Reply::redraw_all();
@@ -133,10 +140,13 @@ impl Viewer {
         let shown = self.doc.is_some();
         let n = self.page_count();
         let outline = self.doc.as_ref().is_some_and(|d| !d.outline.is_empty());
+        let picked = shown && self.selection.is_some_and(|s| s.anchor != s.head);
         let (first, last) = (self.current == 0, self.current + 1 >= n);
         let live = [
             (title::FILE, row::PREVIEW, shown),
             (title::FILE, row::PRINT, shown),
+            (title::EDIT, row::COPY, picked),
+            (title::EDIT, row::SELECT_ALL, shown),
             (title::EDIT, row::FIND, shown),
             (title::EDIT, row::FIND_NEXT, shown),
             (title::VIEW, row::THUMBNAILS, shown),

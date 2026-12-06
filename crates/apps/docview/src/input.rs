@@ -21,6 +21,8 @@ pub(crate) fn accel(sym: u32, ctrl: bool) -> Option<(usize, usize)> {
         return Some(match sym | 0x20 {
             0x6f => (title::FILE, row::OPEN),
             0x66 => (title::EDIT, row::FIND),
+            0x63 => (title::EDIT, row::COPY),
+            0x61 => (title::EDIT, row::SELECT_ALL),
             0x70 => (title::FILE, row::PRINT),
             0x67 => (title::VIEW, row::GO_TO),
             0x30 => (title::VIEW, row::ACTUAL),
@@ -63,8 +65,9 @@ impl Viewer {
         if let Some(r) = on_part {
             return r;
         }
-        if k.sym == keysym::ESCAPE && self.seek.is_some() {
+        if k.sym == keysym::ESCAPE && (self.seek.is_some() || self.copying.is_some()) {
             self.seek = None;
+            self.copying = None;
             return Reply::none();
         }
         if !k.mods.ctrl
@@ -191,10 +194,17 @@ impl Viewer {
             return Reply::resize();
         }
         self.focus = Focus::Pages;
+        let shift = matches!(p, PointerInput::Press { mods, .. } if mods.shift);
+        let in_view = self.frame(ctx).is_some_and(|f| f.lay.view.contains(x, y));
+        let had = self.selection.is_some();
+        if in_view && self.press_text(x, y, shift, ctx) {
+            return Reply::redraw();
+        }
         let moved = match self.frame(ctx) {
             Some(f) => self.pages.press(x, y, &f.lay),
             None => false,
         };
+        let moved = moved || had != self.selection.is_some();
         if moved {
             self.scrolled(ctx);
         }
@@ -226,6 +236,9 @@ impl Viewer {
                 {
                     return r;
                 }
+                if self.selecting.take().is_some() {
+                    return Reply::none();
+                }
                 let side = self.side_release();
                 let lit = self.pages.release();
                 match side {
@@ -234,6 +247,7 @@ impl Viewer {
                 }
             }
             PointerInput::Leave => {
+                self.selecting = None;
                 let tools = self.toolbar_leave();
                 let title = self.bar.leave();
                 let lit = self.pages.leave() | self.thumbs.leave() | title;
@@ -254,6 +268,13 @@ impl Viewer {
         if self.bar.open.is_some() {
             self.bar.motion(x, y, &blay, &ctx.text, &ctx.theme, px);
             return Reply::redraw();
+        }
+        if self.selecting.is_some() {
+            let tick = self.drag_text(x, y, ctx);
+            return Reply {
+                tick,
+                ..Reply::redraw()
+            };
         }
         let title = self.bar.hover(x, y, &blay);
         if self.side_motion(x, y, ctx) {
@@ -314,8 +335,15 @@ impl Viewer {
             Event::KeyUp(k) => self.key_up(k, ctx),
             Event::Pointer(p) => self.pointer(p, ctx),
             Event::Wake => match self.drain() {
-                true if self.go_on_seeking() => Reply::redraw_all(),
-                true => Reply::redraw(),
+                true => {
+                    let found = self.go_on_seeking();
+                    let r = self.copied();
+                    Reply {
+                        redraw: true,
+                        redraw_all: found || r.redraw_all,
+                        ..r
+                    }
+                }
                 false => Reply::none(),
             },
             Event::CloseRequest => Reply {
@@ -327,8 +355,10 @@ impl Viewer {
                 self.bar.close();
                 self.toolbar_leave();
                 self.ctrl = false;
+                self.selecting = None;
                 Reply::redraw()
             }
+            Event::Tick if self.selecting.is_some() => self.autoscroll(ctx),
             Event::Tick => self.toolbar_tick(),
             Event::Resized | Event::Focus(_) => Reply::redraw(),
             _ => Reply::none(),

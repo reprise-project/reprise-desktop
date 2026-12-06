@@ -315,9 +315,10 @@ impl Viewer {
 
     /// A key while the page field has the keyboard: digits edit it, Home and End (with Ctrl or
     /// not) move its caret, Enter goes to the page, Escape puts the current page back, Up and
-    /// Down step. `None` for a key it leaves to the window.
+    /// Down step, Ctrl+A and Ctrl+C select and copy its digits. `None` for a key it leaves to
+    /// the window.
     pub(crate) fn field_key(&mut self, k: &repriseapp::KeyInput, ctx: &Ctx) -> Option<Reply> {
-        use reprisekit::textedit::keysym;
+        use reprisekit::textedit::{EditKey, keysym};
         match k.sym {
             keysym::RETURN | keysym::KP_ENTER => {
                 let page = self.field.value().max(1) as usize - 1;
@@ -341,10 +342,21 @@ impl Viewer {
             k.sym,
             keysym::HOME | keysym::KP_HOME | keysym::END | keysym::KP_END
         );
+        let edit = k.edit.as_ref()?;
+        if let EditKey::SelectAll | EditKey::Copy = edit {
+            let copy = (*edit == EditKey::Copy)
+                .then(|| self.field.edit().map(|e| e.selected_text().to_string()))
+                .flatten()
+                .filter(|t| !t.is_empty());
+            self.field.key(edit);
+            return Some(Reply {
+                copy,
+                ..Reply::redraw()
+            });
+        }
         if (k.mods.ctrl && !caret) || k.mods.alt {
             return None;
         }
-        let edit = k.edit.as_ref()?;
         self.field.key(edit).map(|_| Reply::redraw())
     }
 
