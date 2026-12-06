@@ -9,10 +9,9 @@
 //! maximized, snapped and minimized state of the one it replaces, with the
 //! places a layout change keeps for them (`adopt_frame`); the hidden ones
 //! follow the shown one's moves and sizes (`follow_tabs`). Fullscreen passes
-//! the same way, and a hidden tab's own fullscreen request waits until it
-//! shows (`ask_fullscreen`). A tab
-//! dragged along the caption reorders; dragged off it, it leaves the group
-//! and carries on as a move of its own window.
+//! the same way, and a hidden tab's own fullscreen request waits until it shows
+//! (`ask_fullscreen`). A tab dragged along the caption reorders; dragged off
+//! it, it leaves the group and carries on as a move of its own window.
 //!
 //! A window also joins a group as it maps, for session restore, a
 //! `tab_group` window rule or its client's reprise-tabs-v1 join (`tab_on_map`).

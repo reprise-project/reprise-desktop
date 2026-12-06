@@ -253,10 +253,7 @@ pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
             Fit::Normal => {
                 let (r, pressed) = pressed_carry(frame, zone_area);
                 if from == to {
-                    if pressed {
-                        state.note_way(w);
-                    }
-                    carry_way(state, w, &to.name(), (old, new), zone_area, r);
+                    carry_way(state, w, &to.name(), (old, new), zone_area, (r, pressed));
                 }
                 state.move_to(w, r.x, r.y);
             }
@@ -264,29 +261,36 @@ pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
     }
 }
 
-/// Carries `w`'s way from Remote output `on`'s box and work area (`old`, `from`) to the new ones
-/// (`new`, `area`), and records `to` as the last pass's place, so the next pass keeps the way.
+/// Carries `w`'s way, taken first when pressed or missing, from Remote output `on`'s box and work
+/// area (`old`, `from`) to `new` and `area`, with `to` as the last pass's place for the next pass.
 fn carry_way(
     state: &mut State,
     w: WindowId,
     on: &str,
     (old, new): (Rect, Rect),
     (from, area): (Rect, Rect),
-    to: Rect,
+    (to, pressed): (Rect, bool),
 ) {
-    let Some(win) = state.win_mut(w) else {
+    let had = state
+        .win_mut(w)
+        .is_some_and(|win| way_on(win, on).is_some());
+    if pressed || !had {
+        state.note_way(w);
+    }
+    let Some(k) = state.win_mut(w).and_then(|win| way_on(win, on)) else {
         return;
     };
-    let frame = win.unshaded_frame();
-    let Some(k) = (win.way.as_mut())
-        .filter(|k| k.home.as_ref().is_some_and(|s| s.connector == on))
-        .filter(|k| k.put.is_none_or(|(p, _)| (p.x, p.y) == (frame.x, frame.y)))
-    else {
-        return;
-    };
-    carry_user_place(k, (old, new), (from, area));
+    carry_user_place(k, (old, new), (from, area), !pressed && !had);
     // A way under the hand keeps no `put`: its release settles it.
     k.put = k.put.map(|_| (to, area));
+}
+
+/// `win`'s way, when its home is Remote output `on` and the last pass left the frame at its place.
+fn way_on<'a>(win: &'a mut Window, on: &str) -> Option<&'a mut Way> {
+    let frame = win.unshaded_frame();
+    (win.way.as_mut())
+        .filter(|k| k.home.as_ref().is_some_and(|s| s.connector == on))
+        .filter(|k| k.put.is_none_or(|(p, _)| (p.x, p.y) == (frame.x, frame.y)))
 }
 
 /// Carries `w`'s restore rect `i` ([`Window::restore_ways`]) from Remote output `on` at box `old`
@@ -298,37 +302,51 @@ fn carry_restore(state: &mut State, w: WindowId, i: usize, (on, old): Placed, (t
     let from = state.usable_area_at(Some(&on), old);
     let area = state.usable_area_at(Some(&to), new);
     let (r, pressed) = pressed_carry(was, (from, area));
-    if on == to && pressed {
+    let name = on.name();
+    let had = (state.win_mut(w)).is_some_and(|win| restore_way_on(win, i, &name, was).is_some());
+    if on == to && (pressed || !had) {
         state.note_restore_way(w, i);
     }
     let Some(win) = state.win_mut(w) else {
         return;
     };
     *win.restore_rect(i) = Some(r);
-    let name = on.name();
-    let Some(k) = (win.restore_ways[i].as_mut())
-        .filter(|_| on == to)
-        .filter(|k| k.home.as_ref().is_some_and(|s| s.connector == name))
-        .filter(|k| k.put.is_none_or(|(p, _)| p == was))
-    else {
+    let Some(k) = restore_way_on(win, i, &name, was).filter(|_| on == to) else {
         return;
     };
-    carry_user_place(k, (old, new), (from, area));
+    carry_user_place(k, (old, new), (from, area), !pressed && !had);
     k.put = Some((r, area));
 }
 
+/// `win`'s way for restore rect `i`, when its home is Remote output `on` and the last pass left
+/// the rect at `was`.
+fn restore_way_on<'a>(win: &'a mut Window, i: usize, on: &str, was: Rect) -> Option<&'a mut Way> {
+    (win.restore_ways[i].as_mut())
+        .filter(|k| k.home.as_ref().is_some_and(|s| s.connector == on))
+        .filter(|k| k.put.is_none_or(|(p, _)| p == was))
+}
+
 /// Moves the user's place in `k` from box `old` and work area `from` to `new` and `area`, or
-/// from [`Way::taken`] once a carry took them. It scales by the box: a place a panel keeps the
-/// window from lies outside the work area.
-fn carry_user_place(k: &mut Way, (old, new): (Rect, Rect), (from, area): (Rect, Rect)) {
+/// from [`Way::taken`] once a carry took them, scaled as [`Taken::by_area`] says.
+fn carry_user_place(
+    k: &mut Way,
+    (old, new): (Rect, Rect),
+    (from, area): (Rect, Rect),
+    by_area: bool,
+) {
     let first = Taken {
         user: k.user_frame(),
         home_box: old,
         area: from,
+        by_area,
     };
     let taken = *k.taken.get_or_insert(first);
-    let scaled = RelRect::of(taken.user, taken.home_box).at(new);
-    let (x, y) = edges_kept(taken.user, (scaled.x, scaled.y), taken.area, area);
+    let (x, y) = if taken.by_area {
+        relative_origin(taken.user, taken.area, area)
+    } else {
+        let scaled = RelRect::of(taken.user, taken.home_box).at(new);
+        edges_kept(taken.user, (scaled.x, scaled.y), taken.area, area)
+    };
     k.home_box = new;
     k.at = (x - new.x, y - new.y);
 }

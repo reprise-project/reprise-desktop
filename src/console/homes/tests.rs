@@ -241,13 +241,13 @@ fn resizing_the_remote_screen_keeps_windows_in_their_relative_place() {
             areas,
         )
     };
+    let (ra, rb, _) = rels(&h);
     for (w0, h0, w1, h1) in [
         (2560, 1440, 1920, 1080),
         (1280, 720, 1920, 1080),
         (2560, 1440, 2560, 1440),
         (1920, 1080, 1280, 1024),
     ] {
-        let (ra, rb, _) = rels(&h);
         s.lock
             .set_layout(&[(0, 0, w0, h0, 100), (w0, 0, w1, h1, 100)]);
         h.roundtrip(&mut s.portal);
@@ -826,6 +826,153 @@ fn a_window_a_shrink_pressed_that_fits_again_at_a_middle_size_goes_back_to_its_e
     );
     resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
     assert_eq!(frame(&h, t.id), put, "back at y 601");
+}
+
+/// `t` on the one 1920x1080 Remote output 100 px above the taskbar, pressed onto it by a shrink
+/// to 1280x720 and back at its place after a grow, still keeping the shrink's way.
+fn pressed_and_back(h: &mut Harness, c: &mut TestClient, t: Toplevel) -> (Session, Output) {
+    let mut s = begin(h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(h)[0].clone();
+    let a = area(h, &r);
+    let f = frame(h, t.id);
+    h.state
+        .move_to(t.id, a.x + 600, a.bottom() - f.height - 100);
+    h.roundtrip(c);
+    let put = frame(h, t.id);
+    resize_remote(h, &mut s, c, (1280, 720));
+    resize_remote(h, &mut s, c, (1920, 1080));
+    assert_eq!(frame(h, t.id), put, "back 100 px above the taskbar");
+    let way = h.state.win(t.id).and_then(|w| w.way.as_ref());
+    assert!(way.is_some_and(|k| k.taken.is_some()), "the way stays");
+    (s, r)
+}
+
+#[test]
+fn a_window_moved_by_hand_after_a_shrink_and_a_grow_comes_back_to_its_new_place() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut s, r) = pressed_and_back(&mut h, &mut c, t);
+    let a = area(&h, &r);
+    let f = frame(&h, t.id);
+    h.state
+        .move_to(t.id, a.x + 300, a.bottom() - f.height - 150);
+    h.state.user_placed(t.id);
+    let way = h.state.win(t.id).and_then(|w| w.way.as_ref());
+    assert!(way.is_none(), "the hand's move drops the kept place");
+    h.roundtrip(&mut c);
+    let moved = frame(&h, t.id);
+    resize_remote(&mut h, &mut s, &mut c, (1280, 720));
+    assert_eq!(
+        frame(&h, t.id).bottom(),
+        area(&h, &r).bottom(),
+        "the shrink pressed the window onto the taskbar"
+    );
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    assert_eq!(
+        frame(&h, t.id),
+        moved,
+        "grown back, the window is 150 px above the taskbar at x 300"
+    );
+}
+
+#[test]
+fn a_window_sized_by_hand_after_a_shrink_and_a_grow_comes_back_at_its_new_size() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let (mut s, r) = pressed_and_back(&mut h, &mut c, t);
+    let was = frame(&h, t.id);
+    h.state.request_size(t.id, 460, 340);
+    h.roundtrip(&mut c);
+    h.state.user_placed(t.id);
+    h.roundtrip(&mut c);
+    let sized = frame(&h, t.id);
+    assert_eq!(
+        (
+            sized.x,
+            sized.y,
+            sized.width - was.width,
+            sized.height - was.height
+        ),
+        (was.x, was.y, 60, 40),
+        "the bottom-right corner went 60 px right and 40 px down"
+    );
+    resize_remote(&mut h, &mut s, &mut c, (1280, 720));
+    assert_eq!(
+        frame(&h, t.id).bottom(),
+        area(&h, &r).bottom(),
+        "the shrink pressed the window onto the taskbar"
+    );
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    assert_eq!(
+        frame(&h, t.id),
+        sized,
+        "grown back, the window is 60 px above the taskbar at its new size"
+    );
+}
+
+/// Remote screen sizes at which a 400x300 window at 701,397 on 1920x1080 still fits above the
+/// taskbar, their ratios uneven so each carry rounds.
+const UNPRESSED_SIZES: [(i32, i32); 7] = [
+    (1366, 768),
+    (1024, 700),
+    (1152, 648),
+    (1600, 900),
+    (1280, 800),
+    (1440, 1000),
+    (1100, 650),
+];
+
+#[test]
+fn a_window_no_resize_pressed_goes_back_to_its_exact_place_through_many_sizes() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(&h)[0].clone();
+    let a = area(&h, &r);
+    h.state.move_to(t.id, a.x + 701, a.y + 397);
+    h.roundtrip(&mut c);
+    let put = frame(&h, t.id);
+    let was = rel(put, a);
+    for size in UNPRESSED_SIZES {
+        resize_remote(&mut h, &mut s, &mut c, size);
+        let a = area(&h, &r);
+        assert!(
+            frame(&h, t.id).bottom() < a.bottom(),
+            "at {size:?} the window fits above the taskbar"
+        );
+        near(rel(frame(&h, t.id), a), was, a);
+    }
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    assert_eq!(frame(&h, t.id), put, "back at 701,397");
+}
+
+#[test]
+fn a_window_maximized_through_many_sizes_restores_to_its_exact_place() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(&h)[0].clone();
+    let a = area(&h, &r);
+    h.state.move_to(t.id, a.x + 701, a.y + 397);
+    h.roundtrip(&mut c);
+    let put = frame(&h, t.id);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    for size in UNPRESSED_SIZES {
+        resize_remote(&mut h, &mut s, &mut c, size);
+    }
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    h.state.set_maximized(t.id, false);
+    h.roundtrip(&mut c);
+    assert_eq!(frame(&h, t.id), put, "restored at 701,397");
 }
 
 #[test]
