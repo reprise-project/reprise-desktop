@@ -208,7 +208,7 @@ pub struct Sampler {
     /// The processes whose details sheets are open, read by [`Self::watcher`].
     pub watch: Vec<Watch>,
     pub watcher: Watcher,
-    /// Lists the sockets for the sheets ([`sockets::list`]).
+    /// Lists the sockets for the sheets and the socket reading ([`sockets::list`]).
     list_sockets: fn() -> std::io::Result<Vec<sockets::Socket>>,
     /// Read the sockets too, for the Networking page and the socket columns.
     pub net: bool,
@@ -253,7 +253,7 @@ impl Sampler {
             ),
             list_sockets: || Ok(Vec::new()),
             net: false,
-            sockets: sockets::Reader::new(root, None, || Ok(Vec::new())),
+            sockets: sockets::Reader::new(root, None),
         }
     }
 
@@ -282,7 +282,7 @@ impl Sampler {
             }),
             sandboxed,
             watcher: watcher(Path::new("/proc"), Reader::system()),
-            sockets: sockets::Reader::new(Path::new("/proc"), readable_uid(), sockets::list),
+            sockets: sockets::Reader::new(Path::new("/proc"), readable_uid()),
             list_sockets: sockets::list,
             ..Sampler::new(Path::new("/proc"), Some(slice), HashMap::new())
         }
@@ -300,8 +300,7 @@ impl Sampler {
         } else {
             uptime(&self.root)
         };
-        let sockets = (self.watch.iter())
-            .any(|w| w.sockets)
+        let sockets = (self.net || self.watch.iter().any(|w| w.sockets))
             .then(|| std::sync::Arc::new(Sockets::new(self.list_sockets)));
         self.elevated.begin();
         let helper = self.elevated.link();
@@ -452,8 +451,8 @@ impl Sampler {
             self.sockets.forget_rates();
         }
         let elevated = &mut self.elevated;
-        let net = (self.net).then(|| {
-            (self.sockets).read(now, &keys, |unnamed| {
+        let net = (sockets.as_deref()).filter(|_| self.net).map(|listed| {
+            (self.sockets).read(now, listed.all(), &keys, |unnamed| {
                 elevated.socket_owners(now, unnamed, &keys)
             })
         });
@@ -786,7 +785,7 @@ mod tests {
     }
 
     #[test]
-    fn the_socket_list_is_read_once_a_sample_for_the_sheets_showing_sockets() {
+    fn the_socket_list_is_read_once_a_sample_for_the_sheets_and_the_networking_page() {
         use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
         static LISTS: AtomicUsize = AtomicUsize::new(0);
         let root = tempfile::tempdir().unwrap();
@@ -817,6 +816,17 @@ mod tests {
         assert_eq!(LISTS.load(SeqCst), 1, "one list for both sheets");
         s.sample();
         assert_eq!(LISTS.load(SeqCst), 2, "a list a sample");
+        s.net = true;
+        let snap = s.sample();
+        assert_eq!(
+            LISTS.load(SeqCst),
+            3,
+            "one list for the sheets and the page"
+        );
+        assert!(snap.net.is_some());
+        s.watch.clear();
+        s.sample();
+        assert_eq!(LISTS.load(SeqCst), 4, "the page alone lists them too");
     }
 
     #[test]

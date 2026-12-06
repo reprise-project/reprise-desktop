@@ -9,7 +9,8 @@
 //! for that thread rather than starting another.
 //!
 //! The machine's socket list, which a sheet's Files and network tab names sockets from, is read
-//! on these threads too: once per sample by the first that needs it, for every sheet asking.
+//! on these threads too: once per sample by the first that needs it, for every sheet asking and
+//! for the sampler's own socket reading.
 
 use std::collections::HashMap;
 use std::io;
@@ -38,35 +39,53 @@ pub struct Tick {
     pub helper: Option<Arc<crate::elevated::Link>>,
 }
 
-/// One sample's sockets by inode, listed when first asked for.
+/// One sample's sockets, listed when first asked for.
 #[derive(Debug)]
 pub struct Sockets {
     list: fn() -> io::Result<Vec<Socket>>,
-    by_inode: OnceLock<HashMap<u64, Socket>>,
+    listed: OnceLock<Listed>,
+}
+
+#[derive(Debug)]
+struct Listed {
+    all: Vec<Socket>,
+    /// Each socket a file holds by its inode, as its index in `all`.
+    by_inode: HashMap<u64, usize>,
 }
 
 impl Sockets {
     pub fn new(list: fn() -> io::Result<Vec<Socket>>) -> Sockets {
         Sockets {
             list,
-            by_inode: OnceLock::new(),
+            listed: OnceLock::new(),
         }
     }
 
-    /// The listed socket with inode `inode`; the first call lists them, and a call made while
-    /// another thread lists them waits for that list.
+    /// The first call lists the sockets, and a call made while another thread lists them waits
+    /// for that list.
+    fn listed(&self) -> &Listed {
+        self.listed.get_or_init(|| {
+            let all = (self.list)().unwrap_or_else(|e| {
+                log::debug!("no socket list: {e}");
+                Vec::new()
+            });
+            let by_inode = (all.iter().enumerate())
+                .filter(|(_, s)| s.inode != 0)
+                .map(|(i, s)| (s.inode, i))
+                .collect();
+            Listed { all, by_inode }
+        })
+    }
+
+    /// Every listed socket.
+    pub fn all(&self) -> &[Socket] {
+        &self.listed().all
+    }
+
+    /// The listed socket with inode `inode`.
     pub fn get(&self, inode: u64) -> Option<&Socket> {
-        let by_inode = self.by_inode.get_or_init(|| match (self.list)() {
-            Ok(list) => (list.into_iter())
-                .filter(|s| s.inode != 0)
-                .map(|s| (s.inode, s))
-                .collect(),
-            Err(e) => {
-                log::debug!("no socket list for the details sheets: {e}");
-                HashMap::new()
-            }
-        });
-        by_inode.get(&inode)
+        let l = self.listed();
+        l.by_inode.get(&inode).map(|&i| &l.all[i])
     }
 }
 

@@ -636,17 +636,15 @@ type ConnKey = (Proto, SocketAddr, SocketAddr, u64);
 /// Reads [`Net`]s, keeping what the next reading's rates are measured against.
 pub struct Reader {
     owners: Owners,
-    list: fn() -> io::Result<Vec<Socket>>,
     bytes: HashMap<ConnKey, (u64, u64)>,
     at: Option<Instant>,
 }
 
 impl Reader {
     /// `uid` as in [`Owners::new`].
-    pub fn new(root: &Path, uid: Option<u32>, list: fn() -> io::Result<Vec<Socket>>) -> Reader {
+    pub fn new(root: &Path, uid: Option<u32>) -> Reader {
         Reader {
             owners: Owners::new(root, uid),
-            list,
             bytes: HashMap::new(),
             at: None,
         }
@@ -659,20 +657,17 @@ impl Reader {
         self.at = None;
     }
 
-    /// The sockets at `now`, with the process among `procs` holding each. `more` names, by
-    /// inode, the holders it can of the sockets no readable process holds.
+    /// `sockets`, listed at `now`, with the process among `procs` holding each. `more` names,
+    /// by inode, the holders it can of the sockets no readable process holds.
     pub fn read(
         &mut self,
         now: Instant,
+        sockets: &[Socket],
         procs: &[Key],
         more: impl FnOnce(&[u64]) -> HashMap<u64, Key>,
     ) -> Net {
-        let sockets = (self.list)().unwrap_or_else(|e| {
-            log::debug!("no socket list: {e}");
-            Vec::new()
-        });
         let ids: Vec<(u64, u32)> = sockets.iter().map(|s| (s.inode, s.uid)).collect();
-        let mut owners = self.owners.read(procs, &ids, &accepted(&sockets));
+        let mut owners = self.owners.read(procs, &ids, &accepted(sockets));
         let unnamed: Vec<u64> = (sockets.iter())
             .map(|s| s.inode)
             .filter(|i| *i != 0 && !owners.contains_key(i))
@@ -688,7 +683,7 @@ impl Reader {
             .filter(|k| self.owners.readable(**k))
             .map(|k| (*k, ProcNet::default()))
             .collect();
-        let conns = (sockets.into_iter())
+        let conns = (sockets.iter().cloned())
             .map(|socket| {
                 let key = (socket.proto, socket.local, socket.remote, socket.inode);
                 let rates = socket.tcp.map(|t| {
