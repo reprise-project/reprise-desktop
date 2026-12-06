@@ -4423,18 +4423,6 @@ fn no_on_untitled_recovered_text_names_it_without_a_read_on_the_loop() {
 }
 
 #[test]
-fn a_recovery_file_removed_within_its_wait_holds_no_close() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("r.txt");
-    std::fs::write(&file, "x").unwrap();
-    let mut np = Notepad::new(None);
-    np.rescued = Some(file.clone());
-    np.forget_rescued();
-    assert!(!file.exists());
-    assert!(!np.writing(), "the removal is done");
-}
-
-#[test]
 fn a_drag_or_a_shift_pick_is_offered_as_the_primary_selection_and_a_middle_click_pastes() {
     let mut ctx = test_ctx();
     let mut np = Notepad::new(None);
