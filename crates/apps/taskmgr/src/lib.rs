@@ -48,7 +48,7 @@ use repriseapp::keys::AltArm;
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::tip::Rest;
 use repriseapp::{
-    App, BTN_LEFT, BTN_RIGHT, Child, Ctx, Event, KeyInput, PointerInput, Reply, WinId,
+    App, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Child, Ctx, Event, KeyInput, PointerInput, Reply, WinId,
 };
 use reprisebus::instance::{self, Claim};
 use reprisebus::services::Verb;
@@ -2187,6 +2187,11 @@ impl TaskMgr {
             self.form_took_focus();
             return self.form_event(ev, ctx);
         }
+        if button == BTN_MIDDLE && self.form.middle_press(self.form.hit(x, y, &ctx.text, px)) {
+            self.form_took_focus();
+            repriseapp::keys::note_paste_primary();
+            return Reply::redraw();
+        }
         Reply::none()
     }
 
@@ -2418,6 +2423,9 @@ impl TaskMgr {
         if k.sym == keysym::ESCAPE && self.esc_down.take() == Some(true) {
             return quit();
         }
+        if keysym::is_shift(k.sym) {
+            repriseapp::keys::note_pick(self.form.settle_pick());
+        }
         if k.sym != keysym::ALT_L && k.sym != keysym::ALT_R {
             self.alt_arm.interrupt();
             return Reply::none();
@@ -2519,7 +2527,7 @@ impl TaskMgr {
                 Reply::redraw()
             }
             Event::Blink if self.form.tip_tick() => Reply::redraw(),
-            ev @ Event::Pasted(_) if self.filter_focused() => {
+            ev @ (Event::Pasted(_) | Event::PastedPrimary(_)) if self.filter_focused() => {
                 match repriseapp::keys::form_input(&mut self.form, &ev, ctx) {
                     Some(ev) => self.form_event(ev, ctx),
                     None => Reply::none(),
@@ -2572,6 +2580,7 @@ impl TaskMgr {
                     | held.iter().any(|h| h.redraw)
                     | self.perf.figs.release();
                 let ev = self.form.release();
+                repriseapp::keys::note_pick(self.form.settle_pick());
                 let r = self.form_event(ev, ctx);
                 Reply {
                     redraw: r.redraw || list,

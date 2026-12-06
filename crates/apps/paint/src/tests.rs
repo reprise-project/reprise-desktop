@@ -2,7 +2,7 @@ use super::*;
 use crate::bitmap::BLACK;
 use crate::view::Lay;
 use repriseapp::filedlg::Driven;
-use repriseapp::{BTN_LEFT, BTN_RIGHT, KeyInput, Mods, PointerInput};
+use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyInput, Mods, PointerInput};
 use reprisefs::stillfile::{PngLevel, Still};
 use reprisekit::controls::palette;
 use reprisekit::controls::sizehandles;
@@ -418,6 +418,53 @@ fn text_typed_in_the_box_lands_on_the_picture_when_clicked_outside() {
         .count();
     assert!(inked > 20, "{inked} pixels of text");
     assert!(p.doc.hist.can_undo());
+}
+
+#[test]
+fn a_shift_pick_in_the_text_box_is_the_primary_selection_and_a_middle_click_pastes() {
+    use reprisekit::textedit::keysym;
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    pick(&mut p, &mut ctx, Tool::Text);
+    if p.families.is_empty() {
+        reprisekit::pins::skipped("no fonts installed");
+        return;
+    }
+    drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
+    p.event(MAIN, Event::Pasted("Hi there".into()), &mut ctx);
+    let held = |sym, edit| KeyInput {
+        sym,
+        utf8: None,
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+        edit,
+    };
+    let home = reprisekit::textedit::key_for(keysym::HOME, false, true, None);
+    let r = p.event(MAIN, Event::Key(held(keysym::HOME, home)), &mut ctx);
+    assert_eq!(r.copy_primary, None, "a held Shift offers nothing yet");
+    let r = p.event(MAIN, Event::KeyUp(held(keysym::SHIFT_L, None)), &mut ctx);
+    assert_eq!(r.copy_primary.as_deref(), Some("Hi there"));
+    let end = KeyInput {
+        sym: keysym::END,
+        utf8: None,
+        mods: Mods::default(),
+        edit: reprisekit::textedit::key_for(keysym::END, false, false, None),
+    };
+    p.event(MAIN, Event::Key(end), &mut ctx);
+    let l = p.lay(&ctx);
+    let inside = at(&p, &l, 20, 20);
+    let r = p.event(MAIN, press(inside.0, inside.1, BTN_MIDDLE), &mut ctx);
+    assert!(r.paste_primary);
+    p.event(MAIN, Event::PastedPrimary("!".into()), &mut ctx);
+    assert_eq!(p.text.edit.text(), "Hi there!");
+    let outside = at(&p, &l, 140, 60);
+    let r = p.event(MAIN, press(outside.0, outside.1, BTN_MIDDLE), &mut ctx);
+    assert!(!r.paste_primary, "a middle press off the box asks nothing");
+    p.tool = Tool::Pencil;
+    let r = p.event(MAIN, press(inside.0, inside.1, BTN_MIDDLE), &mut ctx);
+    assert!(!r.paste_primary, "nor one with another tool");
 }
 
 #[test]

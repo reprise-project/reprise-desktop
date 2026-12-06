@@ -293,3 +293,25 @@ fn under_glass_the_first_page_of_each_heading_pins_its_pixels() {
     let path = reprisekit::crate_dir!().join("tests/pins/glass_nav_row.txt");
     reprisekit::pins::check_file(&path, &got);
 }
+
+#[test]
+fn a_middle_click_on_the_row_search_pastes_the_primary_selection_at_the_press() {
+    let mut a = app("nav-primary");
+    let mut ctx = under(Interface::Glass);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    a.sheet.set_search("mouse");
+    let row = a.sheet.layout(&ctx.text, ctx.forms().fonts.size_px).row;
+    let f = row.expect("the row is on").search;
+    let press = PointerInput::Press {
+        x: f.x + 1,
+        y: f.y + f.height / 2,
+        button: repriseapp::BTN_MIDDLE,
+        time: 0,
+        mods: Mods::default(),
+    };
+    a.event(MAIN, Event::Pointer(press), &mut ctx);
+    assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
+    assert!(a.sheet.search_focused, "the search took the keyboard");
+    a.event(MAIN, Event::PastedPrimary("x".into()), &mut ctx);
+    assert_eq!(a.sheet.row.search.text(), "xmouse");
+}

@@ -9,11 +9,13 @@ use crate::{
     regionpage, renamedlg, saverdlg, saverpage,
 };
 use repriseapp::keys::{BTN_EXTRA, BTN_SIDE, dialog_key, form_clipboard};
-use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, Event, KeyInput, PointerInput, Reply, WinId};
+use repriseapp::{
+    BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, Event, KeyInput, PointerInput, Reply, WinId,
+};
 use reprisekit::controls::form;
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::propsheet::{self, RowAsk, RowPointer};
-use reprisekit::textedit::EditKey;
+use reprisekit::textedit::{EditKey, keysym};
 use reprisekit::tr;
 
 impl SettingsApp {
@@ -536,7 +538,7 @@ impl SettingsApp {
                 let clip = form_clipboard(field, &Event::Key(k.clone()));
                 self.key(k, &ctx.forms().controls()).with_clipboard(clip)
             }
-            Event::Pasted(text) => {
+            Event::Pasted(text) | Event::PastedPrimary(text) => {
                 let ev = self.sheet.paste(text);
                 self.sheet_event(ev)
             }
@@ -653,6 +655,7 @@ impl SettingsApp {
                     return r;
                 }
                 let ev = self.sheet.release();
+                repriseapp::keys::note_pick(self.sheet.settle_pick());
                 let r = self.sheet_event(ev);
                 Reply {
                     redraw: r.redraw || lit,
@@ -671,6 +674,22 @@ impl SettingsApp {
                     self.sheet_took_keyboard();
                 }
                 self.sheet_event(ev)
+            }
+            Event::Pointer(PointerInput::Press {
+                x,
+                y,
+                button: BTN_MIDDLE,
+                ..
+            }) => {
+                if !repriseapp::keys::sheet_middle_press(&mut self.sheet, x, y, ctx, px) {
+                    return Reply::none();
+                }
+                self.sheet_took_keyboard();
+                Reply::redraw()
+            }
+            Event::KeyUp(k) if keysym::is_shift(k.sym) => {
+                repriseapp::keys::note_pick(self.sheet.settle_pick());
+                Reply::none()
             }
             _ => Reply::none(),
         }

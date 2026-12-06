@@ -25,6 +25,46 @@ fn a_field_copies_its_selection_and_takes_a_paste() {
 }
 
 #[test]
+fn a_field_pick_is_the_primary_selection_and_a_middle_click_pastes_at_the_press() {
+    let mut a = app("field-primary");
+    let mut ctx = test_ctx();
+    ctx.size = (1920, 1080);
+    a.open_page(Page::WindowBehavior, Some("snap_layouts"));
+    a.event(MAIN, Event::Key(ctrl(b'v')), &mut ctx);
+    a.event(MAIN, Event::Pasted("1|1 2".into()), &mut ctx);
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    press_key(&mut a, &ctx, keysym::HOME, shift);
+    let up = key_input(keysym::SHIFT_L, Mods::default(), None);
+    a.event(MAIN, Event::KeyUp(up), &mut ctx);
+    let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
+    assert_eq!(
+        offered.as_deref(),
+        Some("1|1 2"),
+        "letting Shift go offers the pick"
+    );
+    a.sheet.open_mut().set_focus(None);
+    press_control(&mut a, &mut ctx, "snap_layouts", repriseapp::BTN_MIDDLE);
+    assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
+    a.event(MAIN, Event::PastedPrimary("2|2 ".into()), &mut ctx);
+    let behavior = Page::WindowBehavior.index();
+    let text = match &a.sheet.pages[behavior]
+        .item("snap_layouts")
+        .unwrap()
+        .control
+    {
+        form::Control::Edit { edit, .. } => edit.text.clone(),
+        _ => unreachable!(),
+    };
+    assert_eq!(
+        text, "2|2 1|1 2",
+        "the text lands where the middle button went down"
+    );
+}
+
+#[test]
 fn the_permission_list_takes_its_tab_stop_after_its_check_on_the_privacy_page() {
     let mut a = app("privacy-tab");
     let ctx = test_ctx();

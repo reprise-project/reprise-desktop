@@ -3663,6 +3663,54 @@ fn the_filter_field_narrows_the_services_and_keys_go_back_to_the_list() {
 }
 
 #[test]
+fn a_filter_pick_is_the_primary_selection_and_a_middle_click_pastes_into_the_field() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    t.event(MAIN, alt('i'), &mut ctx);
+    for ch in "sy".chars() {
+        t.event(MAIN, typed(ch), &mut ctx);
+    }
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    let home = KeyInput {
+        sym: keysym::HOME,
+        utf8: None,
+        mods: shift,
+        edit: reprisekit::textedit::key_for(keysym::HOME, false, true, None),
+    };
+    t.event(MAIN, Event::Key(home), &mut ctx);
+    repriseapp::keys::take_clipboard_for_tests();
+    t.event(MAIN, key_up(keysym::SHIFT_L), &mut ctx);
+    let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
+    assert_eq!(
+        offered.as_deref(),
+        Some("sy"),
+        "letting Shift go offers the pick"
+    );
+    click_row(&mut t, &mut ctx, 0);
+    assert!(!t.filter_focused());
+    let r = t.form.rect(pages::FILTER).expect("the filter field");
+    let press = PointerInput::Press {
+        x: r.right() - 3,
+        y: r.y + r.height / 2,
+        button: BTN_MIDDLE,
+        time: 0,
+        mods: Mods::default(),
+    };
+    t.event(MAIN, Event::Pointer(press), &mut ctx);
+    assert!(
+        t.filter_focused(),
+        "the middle click takes the keyboard to the field"
+    );
+    assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
+    t.event(MAIN, Event::PastedPrimary("nc".into()), &mut ctx);
+    assert_eq!(t.svc.filter, "sync");
+    assert_eq!(shown_names(&t), ["sync"]);
+}
+
+#[test]
 fn show_only_failed_lists_the_failed_services() {
     use services::{Startup, Status};
     let mut ctx = ctx();

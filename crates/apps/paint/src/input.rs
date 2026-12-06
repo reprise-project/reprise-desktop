@@ -3,7 +3,7 @@
 use super::*;
 use crate::doc::{Effect, Ink, Mods};
 use crate::view::{self, Options, options_of};
-use repriseapp::{BTN_LEFT, BTN_RIGHT, KeyInput, PointerInput};
+use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyInput, PointerInput};
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::menubar::{Action, Key};
 use reprisekit::controls::multiedit::MultiKey;
@@ -25,7 +25,7 @@ impl Paint {
             Event::Key(k) => self.key(k, ctx),
             Event::KeyUp(k) => self.key_up(k, ctx),
             Event::Pointer(p) => self.pointer(p, ctx),
-            Event::Pasted(text) => {
+            Event::Pasted(text) | Event::PastedPrimary(text) => {
                 if self.doc.text_box.is_some() && self.text.paste(&text) {
                     return Reply::redraw();
                 }
@@ -169,12 +169,17 @@ impl Paint {
     }
 
     fn key_up(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
-        if matches!(k.sym, SHIFT_L | SHIFT_R) {
+        let shift = matches!(k.sym, SHIFT_L | SHIFT_R);
+        if shift {
             self.shift = false;
         }
         if !matches!(k.sym, keysym::ALT_L | keysym::ALT_R) {
             self.alt_arm.interrupt();
-            return Reply::none();
+            let boxed = shift && self.doc.text_box.is_some();
+            return Reply {
+                copy_primary: boxed.then(|| self.text.edit.settle_pick()).flatten(),
+                ..Reply::none()
+            };
         }
         if !self.alt_arm.release_alt() {
             return Reply::none();
@@ -512,6 +517,20 @@ impl Paint {
                 Reply {
                     tick: self.doc.spraying(),
                     ..reply
+                }
+            }
+            PointerInput::Press {
+                x,
+                y,
+                button: BTN_MIDDLE,
+                ..
+            } => {
+                let at = self.to_picture(&l, x, y);
+                let boxed = self.doc.text_box.map(|b| self.text.fit(b));
+                let inside = boxed.is_some_and(|b| b.contains(at.0, at.1));
+                Reply {
+                    paste_primary: inside && self.tool == Tool::Text && l.view.contains(x, y),
+                    ..Reply::none()
                 }
             }
             PointerInput::Release {
