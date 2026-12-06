@@ -1712,6 +1712,8 @@ fn rename_sets_a_drives_label_through_udisks() {
         ex.props_outcome(SheetEvent::Apply, ctx);
     };
     let lit = |ex: &Explorer| ex.props.as_ref().expect("the sheet").sheet.apply_lit();
+    let title = |ex: &Explorer| ex.props.as_ref().expect("the sheet").title();
+    assert_eq!(title(&ex), "STICK Properties");
 
     apply(&mut ex, &mut ctx, "cancel");
     assert!(!lit(&ex), "Apply greys while the label is written");
@@ -1730,6 +1732,11 @@ fn rename_sets_a_drives_label_through_udisks() {
     let p = ex.props.as_ref().expect("the sheet stays up");
     assert_eq!(p.label_move().as_deref(), Some("deny"));
     assert!(lit(&ex));
+    assert_eq!(
+        title(&ex),
+        "STICK Properties",
+        "a refused label leaves the title"
+    );
 
     let written = labels.lock().unwrap().len();
     apply(&mut ex, &mut ctx, "SUN");
@@ -1741,6 +1748,11 @@ fn rename_sets_a_drives_label_through_udisks() {
     let p = ex.props.as_ref().expect("Apply keeps the sheet");
     assert_eq!((p.opened_name.as_str(), p.label_move()), ("SUN", None));
     assert!(!lit(&ex));
+    assert_eq!(
+        title(&ex),
+        "SUN Properties",
+        "the title follows the set label"
+    );
 
     if let Some(p) = ex.props.as_mut() {
         type_name(p, "MOON");

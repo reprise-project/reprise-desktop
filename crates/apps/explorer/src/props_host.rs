@@ -489,7 +489,7 @@ impl Explorer {
             opened_name: label.unwrap_or_default(),
             caption: name,
             restore: None,
-            drive: Some(d.mount.clone()),
+            drive: Some(d.clone()),
             relabel,
             labelling: false,
             info: g.info.clone(),
@@ -899,7 +899,8 @@ impl Explorer {
                     return self.change_default(&path, sheet, ctx);
                 }
                 if let form::Event::Pressed(filesheet::EJECT) = ev
-                    && let Some(mount) = self.props.as_ref().and_then(|p| p.drive.clone())
+                    && let Some(mount) =
+                        (self.props.as_ref()).and_then(|p| Some(p.drive.as_ref()?.mount.clone()))
                 {
                     let closed = self.close_props(ctx);
                     return closed.and(self.eject_at(&mount, ctx));

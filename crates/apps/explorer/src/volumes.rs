@@ -593,7 +593,8 @@ impl Explorer {
     }
 
     /// The sheet `sheet`, while it is up, after its label write ended: `wrote` is the label set,
-    /// None when nothing was. OK's sheet closes on a written label.
+    /// None when nothing was. OK's sheet closes on a written label; Apply's takes it as its own
+    /// and its caption names the drive by it.
     fn label_landed(
         &mut self,
         sheet: crate::dialogs::SheetId,
@@ -611,6 +612,10 @@ impl Explorer {
             p.labelling = false;
             if let Some(label) = wrote {
                 p.opened_name = label.to_string();
+                if let Some(d) = p.drive.as_mut() {
+                    d.label = (!label.is_empty()).then(|| label.to_string());
+                    p.caption = d.name();
+                }
             }
             let on = p.dirty();
             p.sheet.set_apply_enabled(on);

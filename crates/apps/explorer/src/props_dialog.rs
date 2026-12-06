@@ -116,8 +116,8 @@ pub struct Props {
     /// Over an item in the Recycle Bin: [`filesheet::bin_page`], read-only but Restore. Closes once
     /// the item leaves the listing.
     pub restore: Option<crate::fileops::BinItem>,
-    /// Over a mounted drive: where it is mounted, which Eject acts on.
-    pub drive: Option<PathBuf>,
+    /// Over a mounted drive: the drive the caption names, its mount what Eject acts on.
+    pub drive: Option<reprisefs::places::Drive>,
     /// The drive's volume when its label can change: the name field is its label.
     pub relabel: Option<reprisefs::udisks::Volume>,
     /// A label this sheet asked for is being written: Apply stays grey and OK waits for it.
