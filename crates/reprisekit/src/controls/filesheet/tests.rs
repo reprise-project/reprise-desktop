@@ -1712,6 +1712,7 @@ fn drive_facts() -> DriveFacts {
         used: "12.3 GB (13,207,024,435 bytes)".into(),
         free: "47.6 GB (51,110,054,707 bytes)".into(),
         capacity: "59.9 GB (64,317,079,142 bytes)".into(),
+        space: (13_207_024_435, 64_317_079_142),
     }
 }
 
@@ -1723,15 +1724,22 @@ fn a_drives_page_holds_its_space_and_nothing_to_change() {
     assert_eq!((rect(NAME).x, rect(NAME).y), (63, 47));
     let seps = ["sep0", "sep1", "sep2"].map(&rect);
     assert_eq!(seps.map(|r| r.y), [81, 140, 199]);
-    for (id, y) in [
-        ("l_type", 94),
-        ("l_fs", 115),
-        ("l_used", 153),
-        ("l_free", 174),
-        ("l_capacity", 212),
+    for (id, x, y) in [
+        ("l_type", 21, 94),
+        ("l_fs", 21, 115),
+        ("k_used", 21, 152),
+        ("l_used", 41, 153),
+        ("k_free", 21, 173),
+        ("l_free", 41, 174),
+        ("l_capacity", 21, 212),
     ] {
-        assert_eq!((rect(id).x, rect(id).y), (21, y), "{id}");
+        assert_eq!((rect(id).x, rect(id).y), (x, y), "{id}");
     }
+    assert_eq!(
+        rect("pie"),
+        Rect::new(120, 234, 120, 64),
+        "centred under Capacity"
+    );
     assert_eq!(rect("v_free"), Rect::new(115, 174, 224, 13));
     assert_eq!(label_of(&page, "v_fs"), "btrfs");
     assert_eq!(
@@ -1741,10 +1749,21 @@ fn a_drives_page_holds_its_space_and_nothing_to_change() {
     assert!(
         (page.items.iter()).all(|i| matches!(
             i.control,
-            Control::Label { .. } | Control::Picture { .. } | Control::Separator
+            Control::Label { .. }
+                | Control::Picture { .. }
+                | Control::Separator
+                | Control::Pie { .. }
+                | Control::PieKey(_)
         )),
         "no field, box or button"
     );
+    let sizeless = DriveFacts {
+        space: (0, 0),
+        ..drive_facts()
+    };
+    let page = drive_page(&sizeless, "Local Disk (/)", None);
+    assert!(page.item("pie").is_none() && page.item("k_used").is_none());
+    assert_eq!(page.item("l_used").expect("l_used").rect.x, 21);
 }
 
 #[test]

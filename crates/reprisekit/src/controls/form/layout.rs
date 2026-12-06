@@ -420,7 +420,11 @@ pub(super) fn place(
                 ..u.at(rect)
             }
         }
-        Control::Picture { .. } | Control::Monitor(_) | Control::Spectrum => u.at(rect),
+        Control::Picture { .. }
+        | Control::Monitor(_)
+        | Control::Spectrum
+        | Control::Pie { .. }
+        | Control::PieKey(_) => u.at(rect),
         Control::IconList(ref l) => match l.flow {
             iconlist::Flow::Grid { icon } if it.grows => Rect {
                 width: iconlist::grid_grown(rect.width, icon, u),

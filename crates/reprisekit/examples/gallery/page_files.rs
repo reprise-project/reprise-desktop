@@ -963,6 +963,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: b
             used: "12.3 GB (13,207,024,435 bytes)".into(),
             free: "47.6 GB (51,110,054,707 bytes)".into(),
             capacity: "59.9 GB (64,317,079,142 bytes)".into(),
+            space: (13_207_024_435, 64_317_079_142),
         };
         let page = filesheet::drive_page(&facts, "Local Disk (/)", None);
         let sheet = PropSheet::new(

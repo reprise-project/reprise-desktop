@@ -1,0 +1,24 @@
+Glass Light 0 1 526044699663c329
+Glass Light 0.3 1 7132249dc7e39284
+Glass Light 0.75 1 daa0ef692f36cae6
+Glass Light 1 1 ec27a27008f0106a
+Glass Light Used key 1 0eb15e9c50a9f474
+Glass Light Free key 1 99e64ff6d4c21c94
+Glass Light 0 2 c119a91e7c332776
+Glass Light 0.3 2 d17a6166c9de249b
+Glass Light 0.75 2 2fb052e3f6b5ed61
+Glass Light 1 2 6bb49099c096ace5
+Glass Light Used key 2 719525b6738987e4
+Glass Light Free key 2 c54bbcbfd89dae64
+Glass Dark 0 1 f56f8f008205431e
+Glass Dark 0.3 1 cfb9b6baa79f730f
+Glass Dark 0.75 1 901db7b858331045
+Glass Dark 1 1 93fdf65dd8ec866c
+Glass Dark Used key 1 a2b108044950d244
+Glass Dark Free key 1 7b7ba17f51361d64
+Glass Dark 0 2 5929e70ef2d2943a
+Glass Dark 0.3 2 5432ddc6331d655b
+Glass Dark 0.75 2 8cab39e677c084c9
+Glass Dark 1 2 59c063d2b635aef2
+Glass Dark Used key 2 75c122da77d99724
+Glass Dark Free key 2 daad5b4ee208a3a4

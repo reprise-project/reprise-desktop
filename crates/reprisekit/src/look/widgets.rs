@@ -523,6 +523,36 @@ pub fn draw_copy_flight(c: &mut Canvas, p: &Paint, r: Rect, f: &crate::copyart::
     c.blit_over(r.x * p.s, r.y * p.s, &art);
 }
 
+/// The capacity pie with `used` (0 to 1) taken, its top-left at `at` (logical px), in the
+/// style's colours, else Classic's. Drawn at the canvas's own scale.
+pub fn draw_pie(c: &mut Canvas, p: &Paint, at: (i32, i32), used: f64) {
+    type Kept = Option<((u64, crate::pieart::Palette, i32, i32), Canvas)>;
+    // A sheet repaints on every caret blink; the pie drawn last stands while nothing it is
+    // drawn from changed.
+    thread_local! {
+        static KEPT: std::cell::RefCell<Kept> = const { std::cell::RefCell::new(None) };
+    }
+    let key = (used.to_bits(), pie_palette(p), p.s, c.scale());
+    KEPT.with_borrow_mut(|kept| {
+        let art = match kept.take() {
+            Some((k, art)) if k == key => art,
+            _ => crate::pieart::paint(used, &key.1, p.s * c.scale()).at_scale(c.scale()),
+        };
+        c.blit_over(at.0 * p.s, at.1 * p.s, &art);
+        *kept = Some((key, art));
+    });
+}
+
+/// The key square for `slice` of the capacity pie, its top-left at `at` (logical px).
+pub fn draw_pie_key(c: &mut Canvas, p: &Paint, at: (i32, i32), slice: crate::pieart::Slice) {
+    let art = crate::pieart::paint_key(slice, &pie_palette(p), p.s * c.scale()).at_scale(c.scale());
+    c.blit_over(at.0 * p.s, at.1 * p.s, &art);
+}
+
+fn pie_palette(p: &Paint) -> crate::pieart::Palette {
+    (p.look.style().and_then(|st| st.pie)).unwrap_or(classic::pie::PALETTE)
+}
+
 /// The copy dialog's throughput graph in `r`, for a look with a [`crate::copyart::GraphLook`];
 /// false (nothing drawn) for the others.
 pub fn draw_copy_graph(c: &mut Canvas, p: &Paint, r: Rect, g: &crate::copyart::Graph) -> bool {

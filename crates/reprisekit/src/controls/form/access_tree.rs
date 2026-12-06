@@ -129,6 +129,8 @@ impl Form {
                 | Control::Picture { .. }
                 | Control::Monitor(_)
                 | Control::Spectrum
+                | Control::Pie { .. }
+                | Control::PieKey(_)
                 | Control::Sample { .. }
                 | Control::Clock(_) => continue,
                 Control::Check {

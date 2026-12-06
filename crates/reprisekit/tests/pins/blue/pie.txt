@@ -1,0 +1,240 @@
+Blue 0 1 54e3217d66a15dfa
+Blue 0.3 1 1062a8ac9db478c6
+Blue 0.75 1 4595b7541e7ee633
+Blue 1 1 bdfe6e7c7b1ddd42
+Blue Used key 1 471fc1899178955c
+Blue Free key 1 9d3a3bcace75f03c
+Blue 0 2 8e62984aa496210f
+Blue 0.3 2 282b2e2d3ef9cce9
+Blue 0.75 2 aa51f74479a5a700
+Blue 1 2 e7c302f8fbf91111
+Blue Used key 2 8d7d695c9df74984
+Blue Free key 2 1880b4aa7c929b04
+Olive 0 1 95d94a98f5f7cb36
+Olive 0.3 1 3b6462c890abb067
+Olive 0.75 1 07963944a38b6c61
+Olive 1 1 09d4ad5803d4f53c
+Olive Used key 1 a4554b6e4615bffc
+Olive Free key 1 527179fe7525e9fc
+Olive 0 2 0b6aac4c62bbbff0
+Olive 0.3 2 1bbd9ff05bf7e445
+Olive 0.75 2 967f70b6f35402b8
+Olive 1 2 322f0935e913dbf0
+Olive Used key 2 e1f8199d144e9e84
+Olive Free key 2 1bc4aae65963d484
+Silver 0 1 dd4705d897e88682
+Silver 0.3 1 bcbb792cf69631f6
+Silver 0.75 1 1cadeeff642cf339
+Silver 1 1 808e0c1955133982
+Silver Used key 1 15a4dad566793b94
+Silver Free key 1 bbb83b1ca818e6f4
+Silver 0 2 0e657579d1268df1
+Silver 0.3 2 28858dc2ce1ebf1b
+Silver 0.75 2 bbea0705fcb7bf65
+Silver 1 2 e878f84c94fab1d8
+Silver Used key 2 3a9fbe9dbf4421e4
+Silver Free key 2 fab8c36f46816d64
+Slate 0 1 31d6e1bbefa3e78e
+Slate 0.3 1 13f594caef6ee12d
+Slate 0.75 1 e6c137307e982e4b
+Slate 1 1 dcae23fa5cc87863
+Slate Used key 1 e1ab2f4ebd29225c
+Slate Free key 1 6370906355da0cfc
+Slate 0 2 41c32df6a37619bd
+Slate 0.3 2 c5fb35e600de10ca
+Slate 0.75 2 9077a8355787dee2
+Slate 1 2 ac95a41b95e8c207
+Slate Used key 2 3319db9ae5ad2604
+Slate Free key 2 9ab71ba62063da84
+Sapphire 0 1 15eb463944155d3c
+Sapphire 0.3 1 27b6ea08edcad657
+Sapphire 0.75 1 7e1e8340fa46bdd6
+Sapphire 1 1 54982de771e3d0e2
+Sapphire Used key 1 077a400e477ea8d4
+Sapphire Free key 1 7c1f05437ac08794
+Sapphire 0 2 9857aea958c11314
+Sapphire 0.3 2 30e308b389062da8
+Sapphire 0.75 2 c5f2387d5beb3f75
+Sapphire 1 2 48bdd39694f557c5
+Sapphire Used key 2 4cb5c6134c564ce4
+Sapphire Free key 2 6f9c1af7be2b63e4
+Obsidian 0 1 508fd95859b46c8d
+Obsidian 0.3 1 301dd8620c775468
+Obsidian 0.75 1 fbedb83126c9a5b9
+Obsidian 1 1 0ee0f15d5f6d54a0
+Obsidian Used key 1 9286b4c8b626d444
+Obsidian Free key 1 7d9691afaaa59b44
+Obsidian 0 2 a168c2e355f902d2
+Obsidian 0.3 2 dcc458a32e2c1159
+Obsidian 0.75 2 ebc0fea43b2105c7
+Obsidian 1 2 dd0381a74b12f7b4
+Obsidian Used key 2 47177952bb949f24
+Obsidian Free key 2 c4418756b91e1324
+Ember 0 1 83be39537bf55847
+Ember 0.3 1 cdd9f09368583dc4
+Ember 0.75 1 dc697f9b933d36f5
+Ember 1 1 ef6541608c618978
+Ember Used key 1 d3d63c595af291f4
+Ember Free key 1 43a9ebb3af21dd34
+Ember 0 2 c454abd71fe1c7e1
+Ember 0.3 2 ffcdeaf80a1a996f
+Ember 0.75 2 693365df800362ac
+Ember 1 2 9ae5325d8316cfc7
+Ember Used key 2 f25e2238eefc8ae4
+Ember Free key 2 c690541bd42aebe4
+Cobalt 0 1 22caf498caf2121d
+Cobalt 0.3 1 64e7054c346f4927
+Cobalt 0.75 1 830cb83d1126435f
+Cobalt 1 1 af0c105ac5fa6b9f
+Cobalt Used key 1 56029e0bbbf0ab54
+Cobalt Free key 1 a9f4bcbb57aa4854
+Cobalt 0 2 b4462628e9609398
+Cobalt 0.3 2 7de8b31b3508a372
+Cobalt 0.75 2 281648c76d7dfe9d
+Cobalt 1 2 e6ea908c865bece6
+Cobalt Used key 2 f852ce23f2574de4
+Cobalt Free key 2 2f5af9f084bc9de4
+Carbon 0 1 238e3e222f185384
+Carbon 0.3 1 212e74019f1a884e
+Carbon 0.75 1 d099dff8594dfec5
+Carbon 1 1 ce32acb2c0d61a81
+Carbon Used key 1 a22e29bb7844c6a4
+Carbon Free key 1 73f5d3d5e2774964
+Carbon 0 2 d51cb267abb58629
+Carbon 0.3 2 f9433c19eee78da1
+Carbon 0.75 2 a2f6f95a82de3da9
+Carbon 1 2 9132bea7353c1f3e
+Carbon Used key 2 ecf61c32bb6594a4
+Carbon Free key 2 bbe74fcd0c22fba4
+Steel 0 1 bcef4a6fc57d87dc
+Steel 0.3 1 346de783e9c782c3
+Steel 0.75 1 98904d2c60dc5a1f
+Steel 1 1 b4435d9d78852d6d
+Steel Used key 1 26604117460fcaa4
+Steel Free key 1 d2ad0f8c62440224
+Steel 0 2 b69a956bd2870012
+Steel 0.3 2 d0639c99c72e2662
+Steel 0.75 2 8488c2e00aa95d11
+Steel 1 2 47e0aecaf4a0f282
+Steel Used key 2 69457b329312e8a4
+Steel Free key 2 115a3d6bb9333ea4
+Blue dark 0 1 54e3217d66a15dfa
+Blue dark 0.3 1 1062a8ac9db478c6
+Blue dark 0.75 1 4595b7541e7ee633
+Blue dark 1 1 bdfe6e7c7b1ddd42
+Blue dark Used key 1 471fc1899178955c
+Blue dark Free key 1 9d3a3bcace75f03c
+Blue dark 0 2 8e62984aa496210f
+Blue dark 0.3 2 282b2e2d3ef9cce9
+Blue dark 0.75 2 aa51f74479a5a700
+Blue dark 1 2 e7c302f8fbf91111
+Blue dark Used key 2 8d7d695c9df74984
+Blue dark Free key 2 1880b4aa7c929b04
+Olive dark 0 1 95d94a98f5f7cb36
+Olive dark 0.3 1 3b6462c890abb067
+Olive dark 0.75 1 07963944a38b6c61
+Olive dark 1 1 09d4ad5803d4f53c
+Olive dark Used key 1 a4554b6e4615bffc
+Olive dark Free key 1 527179fe7525e9fc
+Olive dark 0 2 0b6aac4c62bbbff0
+Olive dark 0.3 2 1bbd9ff05bf7e445
+Olive dark 0.75 2 967f70b6f35402b8
+Olive dark 1 2 322f0935e913dbf0
+Olive dark Used key 2 e1f8199d144e9e84
+Olive dark Free key 2 1bc4aae65963d484
+Silver dark 0 1 36c03e1f8ab276eb
+Silver dark 0.3 1 b0fb84d74b19c03b
+Silver dark 0.75 1 156775a0c13774d0
+Silver dark 1 1 defa8c36d4acd232
+Silver dark Used key 1 1122499ab9ae9a94
+Silver dark Free key 1 7f4a4263b1255c34
+Silver dark 0 2 fed11858ca265b8d
+Silver dark 0.3 2 c238cb88eeef8162
+Silver dark 0.75 2 9fd12184bcea7f2c
+Silver dark 1 2 4526687552da888a
+Silver dark Used key 2 82d09172f02c1b64
+Silver dark Free key 2 ee199ef99ca1a9e4
+Slate dark 0 1 31d6e1bbefa3e78e
+Slate dark 0.3 1 13f594caef6ee12d
+Slate dark 0.75 1 e6c137307e982e4b
+Slate dark 1 1 dcae23fa5cc87863
+Slate dark Used key 1 e1ab2f4ebd29225c
+Slate dark Free key 1 6370906355da0cfc
+Slate dark 0 2 41c32df6a37619bd
+Slate dark 0.3 2 c5fb35e600de10ca
+Slate dark 0.75 2 9077a8355787dee2
+Slate dark 1 2 ac95a41b95e8c207
+Slate dark Used key 2 3319db9ae5ad2604
+Slate dark Free key 2 9ab71ba62063da84
+Sapphire dark 0 1 15eb463944155d3c
+Sapphire dark 0.3 1 27b6ea08edcad657
+Sapphire dark 0.75 1 7e1e8340fa46bdd6
+Sapphire dark 1 1 54982de771e3d0e2
+Sapphire dark Used key 1 077a400e477ea8d4
+Sapphire dark Free key 1 7c1f05437ac08794
+Sapphire dark 0 2 9857aea958c11314
+Sapphire dark 0.3 2 30e308b389062da8
+Sapphire dark 0.75 2 c5f2387d5beb3f75
+Sapphire dark 1 2 48bdd39694f557c5
+Sapphire dark Used key 2 4cb5c6134c564ce4
+Sapphire dark Free key 2 6f9c1af7be2b63e4
+Obsidian dark 0 1 508fd95859b46c8d
+Obsidian dark 0.3 1 301dd8620c775468
+Obsidian dark 0.75 1 fbedb83126c9a5b9
+Obsidian dark 1 1 0ee0f15d5f6d54a0
+Obsidian dark Used key 1 9286b4c8b626d444
+Obsidian dark Free key 1 7d9691afaaa59b44
+Obsidian dark 0 2 a168c2e355f902d2
+Obsidian dark 0.3 2 dcc458a32e2c1159
+Obsidian dark 0.75 2 ebc0fea43b2105c7
+Obsidian dark 1 2 dd0381a74b12f7b4
+Obsidian dark Used key 2 47177952bb949f24
+Obsidian dark Free key 2 c4418756b91e1324
+Ember dark 0 1 587bb0473991987a
+Ember dark 0.3 1 810977faa77c86ae
+Ember dark 0.75 1 77ac2868a81935d9
+Ember dark 1 1 1d7441b0456b2b01
+Ember dark Used key 1 04156c4b842c8004
+Ember dark Free key 1 a93e3466f6a3e1c4
+Ember dark 0 2 70576095aa1a5f80
+Ember dark 0.3 2 cee7d500c085ff5b
+Ember dark 0.75 2 7c64f7e2488c63e9
+Ember dark 1 2 89b9cd5af179c8ab
+Ember dark Used key 2 ae6e02f4e6f60a24
+Ember dark Free key 2 a2f42742f4309924
+Cobalt dark 0 1 22caf498caf2121d
+Cobalt dark 0.3 1 64e7054c346f4927
+Cobalt dark 0.75 1 830cb83d1126435f
+Cobalt dark 1 1 af0c105ac5fa6b9f
+Cobalt dark Used key 1 56029e0bbbf0ab54
+Cobalt dark Free key 1 a9f4bcbb57aa4854
+Cobalt dark 0 2 b4462628e9609398
+Cobalt dark 0.3 2 7de8b31b3508a372
+Cobalt dark 0.75 2 281648c76d7dfe9d
+Cobalt dark 1 2 e6ea908c865bece6
+Cobalt dark Used key 2 f852ce23f2574de4
+Cobalt dark Free key 2 2f5af9f084bc9de4
+Carbon dark 0 1 238e3e222f185384
+Carbon dark 0.3 1 212e74019f1a884e
+Carbon dark 0.75 1 d099dff8594dfec5
+Carbon dark 1 1 ce32acb2c0d61a81
+Carbon dark Used key 1 a22e29bb7844c6a4
+Carbon dark Free key 1 73f5d3d5e2774964
+Carbon dark 0 2 d51cb267abb58629
+Carbon dark 0.3 2 f9433c19eee78da1
+Carbon dark 0.75 2 a2f6f95a82de3da9
+Carbon dark 1 2 9132bea7353c1f3e
+Carbon dark Used key 2 ecf61c32bb6594a4
+Carbon dark Free key 2 bbe74fcd0c22fba4
+Steel dark 0 1 bcef4a6fc57d87dc
+Steel dark 0.3 1 346de783e9c782c3
+Steel dark 0.75 1 98904d2c60dc5a1f
+Steel dark 1 1 b4435d9d78852d6d
+Steel dark Used key 1 26604117460fcaa4
+Steel dark Free key 1 d2ad0f8c62440224
+Steel dark 0 2 b69a956bd2870012
+Steel dark 0.3 2 d0639c99c72e2662
+Steel dark 0.75 2 8488c2e00aa95d11
+Steel dark 1 2 47e0aecaf4a0f282
+Steel dark Used key 2 69457b329312e8a4
+Steel dark Free key 2 115a3d6bb9333ea4
