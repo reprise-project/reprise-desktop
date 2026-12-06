@@ -181,8 +181,14 @@ pub fn move_button<T>(v: &mut Vec<T>, from: usize, slot: usize) -> bool {
     true
 }
 
-/// Per-button width (logical px) below which the bar counts as full and same-app windows group.
+/// Per-button width (logical px) at 100% text below which the bar counts as full and same-app
+/// windows group; [`group_below`] grows it with the text.
 pub const GROUP_BELOW: i32 = 62;
+
+/// [`GROUP_BELOW`] at `shape`'s text size, grown as the task buttons are.
+pub fn group_below(shape: &TaskbarShape) -> i32 {
+    shape.text.len(GROUP_BELOW)
+}
 
 /// Group windows into taskbar buttons. `apps[i]` is window `i`'s group key (its app id). `mode`:
 /// - `WhenFull`: every window is its own button if each would get at least `single_min` px in `avail`
@@ -400,7 +406,7 @@ pub fn merge_row(
 /// Group the windows keyed `apps` into buttons as `mode` asks and lay them into `layout`'s task row
 /// with `pins` and a button per `dialogs` id; `layout` was computed in `m` and `shape`. Windows are
 /// grouped (`plan_buttons`) in the room the idle pins and dialogs leave, then merged (`merge_row`);
-/// `pin_of[w]` is window `w`'s pin and `places[w]` its place. `never` stops shrinking at `GROUP_BELOW`
+/// `pin_of[w]` is window `w`'s pin and `places[w]` its place. `never` stops shrinking at [`group_below`]
 /// and puts the rest behind the » cell (`group` too, ordering by [`app_places`]); `combine` lays icon-only buttons,
 /// an idle pin being an icon slot (stack of 0). A dialog's button never groups. When the row ends in a
 /// » cell and the slot `active` picks waits behind it, it swaps places with the last button shown
@@ -423,14 +429,14 @@ pub fn lay_slots(
     let idle = (0..pins).filter(|k| !running.contains(k)).count() as i32;
     let (_, icon_pitch) = layout.icon_step(shape);
     // Each dialog's button takes a least button and its gap off the room, so windows group just when the
-    // row would go under the least a button takes: `GROUP_BELOW` wide along the bottom or top, a full
+    // row would go under the least a button takes: `group_below` wide along the bottom or top, a full
     // button's height up a side (an icon-only column uses the icon buttons' gap).
     let gap = if layout.edge.is_side() {
-        layout.column_gap(shape, task_row(mode))
+        layout.column_gap(shape, task_row(mode, shape))
     } else {
         shape.labelled.gap
     };
-    let least = layout.least_button(GROUP_BELOW);
+    let least = layout.least_button(group_below(shape));
     let avail = layout.tasks_limit()
         - layout.tasks_x()
         - idle * icon_pitch
@@ -453,7 +459,7 @@ pub fn lay_slots(
             })
             .collect()
     };
-    layout.lay_tasks(m, shape, &stacks(&slots), task_row(mode));
+    layout.lay_tasks(m, shape, &stacks(&slots), task_row(mode, shape));
     let shown = layout.tasks.len();
     let Some(a) = slots.iter().position(&active).filter(|&a| a >= shown) else {
         return (slots, Shown::default());
@@ -463,12 +469,12 @@ pub fn lay_slots(
     for t in (0..shown).rev() {
         let swap = Shown::swap(t, a);
         let row = swap.order(&slots);
-        layout.lay_tasks(m, shape, &stacks(&row), task_row(mode));
+        layout.lay_tasks(m, shape, &stacks(&row), task_row(mode, shape));
         if t < layout.tasks.len() {
             return (row, swap);
         }
     }
-    layout.lay_tasks(m, shape, &stacks(&slots), task_row(mode));
+    layout.lay_tasks(m, shape, &stacks(&slots), task_row(mode, shape));
     (slots, Shown::default())
 }
 
@@ -824,10 +830,10 @@ pub fn find_task<W: PartialEq>(slots: &[Slot<W>], key: &TaskKey<W>) -> Option<us
     }
 }
 
-fn task_row(mode: TaskbarButtons) -> TaskRow {
+fn task_row(mode: TaskbarButtons, shape: &TaskbarShape) -> TaskRow {
     match mode {
         TaskbarButtons::WhenFull => TaskRow::Shared,
-        TaskbarButtons::Never | TaskbarButtons::Group => TaskRow::AtLeast(GROUP_BELOW),
+        TaskbarButtons::Never | TaskbarButtons::Group => TaskRow::AtLeast(group_below(shape)),
         TaskbarButtons::Combine => TaskRow::Icons,
     }
 }

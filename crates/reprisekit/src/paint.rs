@@ -414,6 +414,7 @@ impl Theme {
             .map_or(TaskbarShape::CLASSIC, |s| s.taskbar);
         TaskbarShape {
             line_growth: self.line_growth(),
+            text: self.text,
             ..shape
         }
         .with_icon_grow(self.metrics.icon_grow / self.scale.max(1))

@@ -38,6 +38,7 @@ fn a_full_height_shape_lays_start_and_the_well_edge_to_edge() {
         two_line_clock: None,
         line_growth: 0,
         icon_grow: 0,
+        text: crate::theme::TextUnits::ONE,
         start_menu: StartMenuDock::Into(4),
         labelled: LabelledButton::CLASSIC,
     };
@@ -786,5 +787,25 @@ fn an_overflowing_rows_last_button_stays_flush_with_the_more_cell_as_the_tray_gr
                 "{row:?}: labelled buttons share the room"
             );
         }
+    }
+}
+
+#[test]
+fn a_task_band_dragged_shut_keeps_its_least_length_grown_with_the_text() {
+    for (pct, least) in [(100, 66), (150, 102)] {
+        let theme = crate::theme::Theme::default().with_text_size(pct);
+        let l = TaskbarLayout::compute_with(
+            &theme.metrics,
+            &theme.taskbar_shape(),
+            800,
+            false,
+            counts(2, 1, 0),
+            30,
+            Bands {
+                tasks_first: true,
+                first_width: Some(0),
+            },
+        );
+        assert_eq!(l.grips[1].x - l.tasks_x(), least + 6, "{pct}% text");
     }
 }
