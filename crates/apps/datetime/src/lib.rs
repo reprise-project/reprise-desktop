@@ -85,11 +85,12 @@ fn now() -> Local {
 
 /// The line naming `locale` the way Region & Language does, with `example`, a date written in it.
 fn regional_format(locale: &str, example: &str) -> String {
-    tr!(
-        "regional-format",
-        locale = reprisefs::region::name(locale),
-        example = example
-    )
+    let c = locale == "POSIX" || locale.split('.').next() == Some("C");
+    let name = match c {
+        true => tr!("locale-c"),
+        false => reprisefs::region::name(locale),
+    };
+    tr!("regional-format", locale = name, example = example)
 }
 
 /// The zone panel's line for `zone` at `now`: the time there and its offset from UTC; empty when
@@ -434,6 +435,13 @@ mod tests {
             regional_format("xx_NOPE.UTF-8", "9/24/2026"),
             "Regional format: xx_NOPE.UTF-8, 9/24/2026"
         );
+        for c in ["C", "C.UTF-8", "C.utf8", "POSIX"] {
+            assert_eq!(
+                regional_format(c, "09/24/26"),
+                "Regional format: C, 09/24/26",
+                "{c}"
+            );
+        }
         if reprisefs::region::loads("hu_HU.UTF-8") {
             assert_eq!(
                 regional_format("hu_HU.UTF-8", "2026. 09. 24."),
