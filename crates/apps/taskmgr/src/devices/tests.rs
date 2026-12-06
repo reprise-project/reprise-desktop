@@ -434,7 +434,7 @@ fn partitions_gather_their_mounts_through_stacked_devices_and_udevs_file_system(
     assert_eq!(parts::usage_of(&got[2].1, size), None, "not mounted");
     std::fs::create_dir_all(r.join("boot")).unwrap();
     assert!(parts::usage(r, &got[0].1[0]).is_some_and(|(u, t)| u <= t && t > 0));
-    let disks = disk::scan(r);
+    let disks = disk::scan(r, false);
     assert_eq!(disks[0].kind, disk::Kind::Nvme);
     assert_eq!(disks[0].serial.as_deref(), Some("SN0001"));
     assert_eq!(disks[0].wwn.as_deref(), Some("eui.ace42e0001"));

@@ -366,6 +366,7 @@ figure-disk-size = Capacity
 figure-disk-formatted = Formatted
 figure-disk-system = System disk
 figure-disk-type = Type
+figure-disk-link = Link
 figure-disk-temp = Temperature
 figure-disk-serial = Serial number
 figure-disk-wwn = WWN
@@ -450,7 +451,20 @@ disk-sd = SD card
 disk-emmc = eMMC
 net-connected = Connected
 net-disconnected = Disconnected
-pcie-link = PCIe Gen { $generation } x{ $width }
+# A GPU's or disk's PCIe link: its generation, a version number written "4.0" (a local decimal
+# separator is fine), and its lanes: "PCIe 4.0 x16".
+pcie-link = PCIe { NUMBER($generation, minimumFractionDigits: 1) } x{ $width }
+# A disk's PCIe link below the most the drive supports: "PCIe 3.0 x2 (supports 4.0 x4)".
+disk-link-pcie-below = PCIe { NUMBER($generation, minimumFractionDigits: 1) } x{ $width } (supports { NUMBER($max_generation, minimumFractionDigits: 1) } x{ $max_width })
+# A SATA port's rate or a USB device's speed: "SATA 6 Gb/s", "USB 480 Mb/s".
+disk-link-sata = SATA { $speed }
+disk-link-usb = USB { $speed }
+# Under a disk's link, when its PCIe link trained to fewer lanes than both ends support.
+disk-link-lanes = Running at x{ $now } of x{ $of }
+# Under a disk's link, when its slot supports less than the drive.
+disk-link-slot = Limited by the slot: PCIe { NUMBER($generation, minimumFractionDigits: 1) } x{ $width } (drive supports { NUMBER($drive_generation, minimumFractionDigits: 1) } x{ $drive_width })
+# Under a disk's link, when a USB 3 drive runs at USB 2 speed.
+disk-link-usb2 = USB 3 drive on a USB 2 port or cable
 part-not-mounted = Not mounted
 # A partition's first line as a screen reader reads it: its device and file system.
 part-access-name = { $name } { $fs }

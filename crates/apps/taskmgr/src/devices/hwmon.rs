@@ -149,13 +149,12 @@ pub fn scan(root: &Path) -> Vec<ChipLayout> {
                 .flatten()
                 .filter_map(|f| f.file_name().into_string().ok())
                 .collect();
-            let label = |f: &str| super::disk::read_trim(&at.join(f)).filter(|s| !s.is_empty());
+            let label = |f: &str| super::read_trim(&at.join(f)).filter(|s| !s.is_empty());
             let inputs = inputs(&at, &files, label);
             if inputs.is_empty() {
                 return None;
             }
-            let name =
-                super::disk::read_trim(&at.join("name")).unwrap_or_else(|| format!("hwmon{n}"));
+            let name = super::read_trim(&at.join("name")).unwrap_or_else(|| format!("hwmon{n}"));
             Some((
                 n,
                 ChipLayout {
@@ -172,7 +171,7 @@ pub fn scan(root: &Path) -> Vec<ChipLayout> {
 
 /// Whether the device at `dev` is runtime suspended.
 pub fn suspended(dev: &Path) -> bool {
-    super::disk::read_trim(&dev.join("power/runtime_status")).as_deref() == Some("suspended")
+    super::read_trim(&dev.join("power/runtime_status")).as_deref() == Some("suspended")
 }
 
 /// Each chip's values now; an input that fails to read (a sensor that is off) is left out, and a
@@ -187,7 +186,7 @@ pub fn read(chips: &[ChipLayout]) -> Vec<Chip> {
             } else {
                 (c.inputs.iter())
                     .filter_map(|i| {
-                        let raw: f64 = super::disk::read_trim(&i.file)?.parse().ok()?;
+                        let raw: f64 = super::read_trim(&i.file)?.parse().ok()?;
                         Some(Reading {
                             unit: i.unit,
                             label: i.label.clone(),

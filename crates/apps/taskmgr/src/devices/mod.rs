@@ -10,6 +10,7 @@ pub mod mem;
 pub mod net;
 mod nvml;
 pub mod parts;
+pub mod pcie;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -170,7 +171,7 @@ pub struct Sampler {
     /// Each adapter with its hardware address.
     nets: Vec<(net::Adapter, Option<String>)>,
     /// Each card with its PCIe link, unread while the card slept.
-    cards: Vec<(gpu::Card, Option<(u8, u32)>)>,
+    cards: Vec<(gpu::Card, Option<pcie::Link>)>,
     chips: Vec<hwmon::ChipLayout>,
     names: gpu::Names,
     /// Opened at the first NVIDIA card; `Some(None)` once it failed.
@@ -228,16 +229,16 @@ impl Sampler {
         }
         self.scanned = Some(now);
         let root = &self.root;
-        self.disks = (disk::scan(root).into_iter())
+        let cpuinfo = std::fs::read_to_string(root.join("proc/cpuinfo")).unwrap_or_default();
+        self.cpus = cpu::cpus(root);
+        self.cpu = cpu::layout(root, &self.cpus, &cpuinfo);
+        self.disks = (disk::scan(root, self.cpu.guest).into_iter())
             .map(|d| {
                 let dev =
                     std::fs::canonicalize(root.join("sys/block").join(&d.name).join("device"));
                 (d, dev.ok())
             })
             .collect();
-        let cpuinfo = std::fs::read_to_string(root.join("proc/cpuinfo")).unwrap_or_default();
-        self.cpus = cpu::cpus(root);
-        self.cpu = cpu::layout(root, &self.cpus, &cpuinfo);
         self.modules = mem::read(root);
         let mounts = parts::read_mounts(root);
         let was = std::mem::take(&mut self.auto_usage);
@@ -386,7 +387,7 @@ impl Sampler {
         out
     }
 
-    fn gpu(&self, c: &gpu::Card, link: Option<(u8, u32)>, sensors: &[hwmon::Chip]) -> GpuReading {
+    fn gpu(&self, c: &gpu::Card, link: Option<pcie::Link>, sensors: &[hwmon::Chip]) -> GpuReading {
         let mut g = GpuReading {
             card: c.clone(),
             busy: None,
@@ -507,6 +508,11 @@ pub fn disk_rates(prev: disk::Stat, now: disk::Stat, secs: f64) -> DiskRates {
         write: per(prev.written_sectors, now.written_sectors),
         response_ms: (ios > 0).then(|| now.io_ms.saturating_sub(prev.io_ms) as f64 / ios as f64),
     }
+}
+
+/// The text of sysfs or procfs file `p`, trimmed.
+pub(crate) fn read_trim(p: &Path) -> Option<String> {
+    Some(std::fs::read_to_string(p).ok()?.trim().to_string())
 }
 
 #[cfg(test)]

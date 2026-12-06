@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::disk::read_trim;
+use super::read_trim;
 
 /// A mounted file system: the block device it is on (`nvme0n1p2`, `dm-0`), where, and its type.
 #[derive(Clone, Debug, PartialEq, Eq)]
