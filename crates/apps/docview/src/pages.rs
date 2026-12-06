@@ -83,6 +83,15 @@ fn need(f: &Frame, i: usize, size: (f32, f32)) -> Option<[u32; 4]> {
     })
 }
 
+/// Box `b` (points) of a page at `r` drawn `scale` device px per point, device px, its edges
+/// rounded out.
+pub(crate) fn on_page(r: Rect, scale: f64, b: [f32; 4]) -> Rect {
+    let px = |v: f32, f: fn(f64) -> f64| f(f64::from(v) * scale) as i32;
+    let (x0, y0) = (px(b[0], f64::floor), px(b[1], f64::floor));
+    let (x1, y1) = (px(b[2], f64::ceil), px(b[3], f64::ceil));
+    Rect::new(r.x + x0, r.y + y0, x1 - x0, y1 - y0)
+}
+
 pub(crate) fn moved(r: Rect, (dx, dy): (i32, i32)) -> Rect {
     Rect::new(r.x + dx, r.y + dy, r.width, r.height)
 }
@@ -401,6 +410,14 @@ impl Viewer {
                     });
                     pagecolumn::draw_page(c, &paint, back(r), stand_in, None);
                 }
+            }
+            let picked = self.picked_boxes(i as u32);
+            if !picked.is_empty() {
+                let boxes: Vec<Rect> = picked
+                    .iter()
+                    .map(|b| back(on_page(r, f.scale, *b)))
+                    .collect();
+                pagecolumn::draw_highlight(c, back(r), &boxes);
             }
         }
     }

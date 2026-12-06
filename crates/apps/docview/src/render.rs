@@ -1,8 +1,8 @@
 //! The renderer: Document Viewer started again as `reprise-docview --render --file BYTES
 //! --cpu SECONDS [--font SLOT INDEX PATH]...`. It maps its fonts, confines itself
-//! ([`confine`]), reads the file from stdin and keeps it open, answering each [`Ask`] until its
-//! stdin ends. A panic while a page draws is that page's [`proto::write_failed`]; the
-//! document stays open for the next ask.
+//! ([`confine`]), reads the file from stdin and keeps it open, answering each [`Request`] until
+//! its stdin ends. A panic while a page draws or its text is read is that page's
+//! [`proto::write_failed`]; the document stays open for the next ask.
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -19,9 +19,10 @@ use hayro::vello_cpu::{self, Pixmap, RenderContext};
 use hayro::{RenderCache, RenderSettings};
 
 use crate::fonts::{Face, Mapped};
-use crate::proto::{self, Ask, NotOpened, Opened};
+use crate::proto::{self, Ask, NotOpened, Opened, Request};
 
 pub mod confine;
+mod glyphs;
 
 /// What the viewer allows the renderer, fixed on its command line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,7 +181,22 @@ pub fn serve(
     let pages = pdf.pages();
     let mut cache = RenderCache::new();
     let mut served = 0;
-    while let Some(ask) = proto::Ask::read(input)? {
+    while let Some(request) = Request::read(input)? {
+        let ask = match request {
+            Request::Draw(ask) => ask,
+            Request::Text(page) => {
+                let i = page as usize;
+                let Some(page) = pages.get(i).filter(|_| i < doc.pages.len()) else {
+                    proto::write_failed(output, "no such page")?;
+                    continue;
+                };
+                match catch_unwind(AssertUnwindSafe(|| glyphs::glyphs(page, &settings))) {
+                    Ok(g) => proto::write_glyphs(output, &g)?,
+                    Err(_) => proto::write_failed(output, "the page's text panicked")?,
+                }
+                continue;
+            }
+        };
         let Some(&size) = doc.pages.get(ask.page as usize) else {
             proto::write_failed(output, "no such page")?;
             continue;
@@ -308,6 +324,25 @@ mod tests {
         let mut out = Vec::new();
         serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
         out
+    }
+
+    #[test]
+    fn a_text_ask_gets_the_page_glyphs_and_one_past_the_last_page_fails() {
+        let file = fixture::pages(&[(200, 100), (100, 300)]);
+        let mut input = Vec::new();
+        proto::write_hello(&mut input, file.len() as u64).unwrap();
+        input.extend_from_slice(&file);
+        input.extend(Request::Text(1).to_bytes());
+        input.extend(Request::Text(2).to_bytes());
+        let mut out = Vec::new();
+        serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
+        let mut r = out.as_slice();
+        proto::read_opened(&mut r).unwrap().unwrap();
+        let glyphs = proto::read_glyphs(&mut r, (100.0, 300.0)).unwrap().unwrap();
+        let text: String = glyphs.iter().map(|g| g.text.as_str()).collect();
+        assert_eq!(text, "Page 2");
+        assert!(proto::read_glyphs(&mut r, (1.0, 1.0)).unwrap().is_err());
+        assert!(r.is_empty());
     }
 
     #[test]

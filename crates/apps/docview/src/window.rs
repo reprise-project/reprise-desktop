@@ -50,10 +50,18 @@ impl Viewer {
             ..ctx.theme.paint()
         };
         c.fill_rect(self.client(ctx), ctx.theme.colors.button_face);
+        if let Some(page) = self.to_reveal.take() {
+            self.reveal(page, ctx);
+        }
         let mut wants = Vec::new();
         self.draw_pages(c, ctx, &mut wants);
         self.draw_side(c, ctx, &mut wants);
-        self.want(wants);
+        let shown = self.frame(ctx).map_or(0..0, |f| f.shown());
+        self.shown = shown.start as u32..shown.end as u32;
+        let jobs: Vec<Job> = (wants.into_iter().map(Job::Draw))
+            .chain(self.text_jobs())
+            .collect();
+        self.want(jobs);
         let px = ctx.theme.fonts.size_px;
         if let Some((bar, r)) = self.status(ctx) {
             statusbar::draw(c, &ctx.text, &paint, &bar, r, px);
@@ -64,19 +72,20 @@ impl Viewer {
         self.draw_tip(c, ctx);
     }
 
-    /// Hands the renderer the pictures the draw lacked, most wanted first, when they changed;
-    /// none while another file opens, whose renderer would draw them.
-    fn want(&mut self, mut asks: Vec<Ask>) {
+    /// Hands the renderer the pictures the draw lacked and the pages' text, most wanted first,
+    /// when they changed; none while another file opens, whose renderer would draw them.
+    fn want(&mut self, mut jobs: Vec<Job>) {
         if self.opening.is_some() {
             return;
         }
-        let mut seen = Vec::with_capacity(asks.len());
-        asks.retain(|a| {
-            let new = !seen.contains(a);
-            seen.push(*a);
-            new
+        let mut seen = HashSet::new();
+        jobs.retain(|j| {
+            seen.insert(match *j {
+                Job::Draw(a) => (a.page, Some((a.scale.to_bits(), a.rect))),
+                Job::Text(page) => (page, None),
+            })
         });
-        let wants: Vec<Want<Ask>> = asks.into_iter().map(|ask| Want { key: ask, ask }).collect();
+        let wants: Vec<Want<Job>> = jobs.into_iter().map(|job| Want { key: job, job }).collect();
         if wants == self.wants {
             return;
         }

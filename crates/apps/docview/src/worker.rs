@@ -1,6 +1,6 @@
 //! The thread that owns the renderer: it opens the file the viewer names, then draws the
-//! pictures the viewer wants, most wanted first. A file that fails to open leaves the document
-//! before it to draw. The viewer replaces the whole list as the view
+//! pictures and reads the pages' text the viewer wants, most wanted first. A file that fails to
+//! open leaves the document before it to draw. The viewer replaces the whole list as the view
 //! moves, so a picture scrolled past before its turn is never drawn. A renderer that is lost
 //! (crashed, killed at its deadline, broke the protocol) fails the picture it was drawing and
 //! is started again from the file's bytes for the next one. One lost for a cause that is not
@@ -17,7 +17,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use repriseapp::Poster;
 
 use crate::client::{Deadlines, OpenError, PageError, Program, Session};
-use crate::proto::{Ask, Opened};
+use crate::proto::{Ask, Glyph, Opened};
 use crate::render::{Args, Limits};
 
 /// The longest file opened.
@@ -25,11 +25,26 @@ pub const MAX_FILE: u64 = 1 << 30;
 /// The renderer's CPU time over its life; past it, it is started again.
 const CPU_SECONDS: u64 = 3600;
 
-/// A picture the viewer wants, and what it calls it.
+/// What the viewer wants of the renderer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Job {
+    Draw(Ask),
+    /// A page's text.
+    Text(u32),
+}
+
+/// A job's answer.
+#[derive(Debug)]
+pub enum Got {
+    Pixels(Vec<u32>),
+    Glyphs(Vec<Glyph>),
+}
+
+/// A job the viewer wants, and what it calls it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Want<K> {
     pub key: K,
-    pub ask: Ask,
+    pub job: Job,
 }
 
 pub enum Msg<K> {
@@ -43,7 +58,7 @@ pub enum Msg<K> {
         /// Counts the pictures posted, so the viewer can say which it has taken in.
         seq: u64,
         key: K,
-        pixels: Result<Vec<u32>, PageError>,
+        got: Result<Got, PageError>,
     },
 }
 
@@ -196,10 +211,10 @@ fn work<K: Clone + PartialEq>(
                 });
             }
             Next::Draw(generation, want, stop) => {
-                let pixels = draw(renderer, &mut session, bytes.as_deref(), &want.ask, &stop);
+                let got = draw(renderer, &mut session, bytes.as_deref(), want.job, &stop);
                 let Ok(mut s) = lock.lock() else { return };
                 s.drawing = None;
-                if matches!(pixels, Err(PageError::Stopped)) {
+                if matches!(got, Err(PageError::Stopped)) {
                     continue;
                 }
                 s.seq += 1;
@@ -210,7 +225,7 @@ fn work<K: Clone + PartialEq>(
                     generation,
                     seq,
                     key: want.key,
-                    pixels,
+                    got,
                 });
             }
         }
@@ -246,20 +261,20 @@ fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     repriseapp::decode::read_capped_from(file, MAX_FILE)
 }
 
-/// `ask` drawn by the session, started again from `bytes` when the last one was lost, and once
+/// `job` done by the session, started again from `bytes` when the last one was lost, and once
 /// more when it is lost for a cause that is not the page's.
 fn draw(
     r: &Renderer,
     session: &mut Option<Session>,
     bytes: Option<&Vec<u8>>,
-    ask: &Ask,
+    job: Job,
     stop: &AtomicBool,
-) -> Result<Vec<u32>, PageError> {
-    let drawn = draw_once(r, session, bytes, ask, stop);
+) -> Result<Got, PageError> {
+    let drawn = draw_once(r, session, bytes, job, stop);
     match drawn {
         Err(PageError::Spent(why)) => {
             log::info!("the renderer starts again: {why}");
-            draw_once(r, session, bytes, ask, stop)
+            draw_once(r, session, bytes, job, stop)
         }
         drawn => drawn,
     }
@@ -269,9 +284,9 @@ fn draw_once(
     r: &Renderer,
     session: &mut Option<Session>,
     bytes: Option<&Vec<u8>>,
-    ask: &Ask,
+    job: Job,
     stop: &AtomicBool,
-) -> Result<Vec<u32>, PageError> {
+) -> Result<Got, PageError> {
     if session.is_none() {
         let b = bytes.ok_or_else(|| PageError::Lost("no document".into()))?;
         let s = Session::open_unless(&r.program, &args(b.len() as u64), b, r.deadlines, stop)
@@ -282,7 +297,10 @@ fn draw_once(
         *session = Some(s);
     }
     let s = session.as_mut().expect("a session");
-    let drawn = s.render_unless(ask, stop);
+    let drawn = match job {
+        Job::Draw(ask) => s.render_unless(&ask, stop).map(Got::Pixels),
+        Job::Text(page) => s.text_unless(page, stop).map(Got::Glyphs),
+    };
     if matches!(
         drawn,
         Err(PageError::Lost(_) | PageError::Spent(_) | PageError::Stopped)

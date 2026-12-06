@@ -2,14 +2,15 @@
 //!
 //! The viewer starts the renderer ([`crate::render`]), writes [`PROTOCOL`], the file's length
 //! (a little-endian u64) and the file, and reads an [`Opened`] reply or why the file did not
-//! open. Then each [`Ask`] gets a picture of exactly the size asked, or why the page was not
-//! drawn. Every reply is read under the caps here, and a reply past one is a [`Bad`] reply:
-//! the viewer kills the renderer rather than trust the rest of its stdout.
+//! open. Then each [`Ask`] gets a picture of exactly the size asked, and each text ask a page's
+//! [`Glyph`]s, or why the page was not drawn or read. Every reply is read under the caps here,
+//! and a reply past one is a [`Bad`] reply: the viewer kills the renderer rather than trust the
+//! rest of its stdout.
 
 use std::io::{self, Read, Write};
 
 /// The first byte the viewer writes; a renderer of another build refuses it.
-pub const PROTOCOL: u8 = 1;
+pub const PROTOCOL: u8 = 2;
 
 /// The most pages a document may have.
 pub const MAX_PAGES: u32 = 100_000;
@@ -27,15 +28,21 @@ pub const MAX_SIDE: u32 = 65_535;
 pub const MAX_AREA: u64 = 64 << 20;
 /// The largest page side the renderer reports, in points (200 inches).
 pub const MAX_POINTS: f32 = 14_400.0;
+/// The most glyphs a page's text holds; the rest of a page past it is left out.
+pub const MAX_GLYPHS: usize = 200_000;
+/// The longest text one glyph stands for, in bytes of UTF-8.
+pub const MAX_GLYPH_TEXT: usize = 32;
 
 const REPLY_OPENED: u8 = 0;
 const REPLY_ENCRYPTED: u8 = 1;
 const REPLY_UNREADABLE: u8 = 2;
 const REPLY_PICTURE: u8 = 3;
 const REPLY_FAILED: u8 = 4;
+const REPLY_GLYPHS: u8 = 5;
 
 const ASK_RENDER: u8 = b'R';
 const ASK_LEN: usize = 25;
+const ASK_TEXT: u8 = b'T';
 
 /// A document the renderer opened.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -62,6 +69,54 @@ pub enum NotOpened {
     Encrypted,
     /// Not a PDF the renderer reads; the reason is for the log.
     Unreadable(String),
+}
+
+/// One glyph of a page's text: what it stands for (empty when its font does not say) and its
+/// box, left, top, right and bottom in points on the page as it shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Glyph {
+    pub text: String,
+    pub rect: [f32; 4],
+}
+
+/// What the viewer asks of an open document.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Request {
+    Draw(Ask),
+    /// The glyphs of a page.
+    Text(u32),
+}
+
+impl Request {
+    pub fn to_bytes(self) -> Vec<u8> {
+        match self {
+            Request::Draw(a) => a.to_bytes().to_vec(),
+            Request::Text(page) => {
+                let mut b = vec![ASK_TEXT];
+                b.extend(page.to_le_bytes());
+                b
+            }
+        }
+    }
+
+    /// The next request on `r`, None at the end of its input.
+    pub fn read(r: &mut impl Read) -> io::Result<Option<Request>> {
+        let mut tag = [0];
+        match r.read_exact(&mut tag) {
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+            other => other?,
+        }
+        match tag[0] {
+            ASK_RENDER => {
+                let mut b = [0; ASK_LEN];
+                b[0] = ASK_RENDER;
+                r.read_exact(&mut b[1..])?;
+                Ok(Ask::read(&mut b.as_slice())?.map(Request::Draw))
+            }
+            ASK_TEXT => Ok(Some(Request::Text(word(r)?))),
+            _ => Err(io::Error::new(io::ErrorKind::InvalidData, "not an ask")),
+        }
+    }
 }
 
 /// The part `rect` (x, y, width, height in px) of page `page` drawn at `scale` px per point.
@@ -272,6 +327,86 @@ pub fn write_picture(
     out.flush()
 }
 
+/// Writes a page's glyphs, at most [`MAX_GLYPHS`], each text cut to [`MAX_GLYPH_TEXT`].
+pub fn write_glyphs(out: &mut impl Write, glyphs: &[Glyph]) -> io::Result<()> {
+    let glyphs = &glyphs[..glyphs.len().min(MAX_GLYPHS)];
+    let mut b = vec![REPLY_GLYPHS];
+    b.extend((glyphs.len() as u32).to_le_bytes());
+    for g in glyphs {
+        for v in g.rect {
+            b.extend(v.to_le_bytes());
+        }
+        let text = cut(&g.text, MAX_GLYPH_TEXT);
+        b.push(text.len() as u8);
+        b.extend(text.as_bytes());
+    }
+    out.write_all(&b)?;
+    out.flush()
+}
+
+/// The reply to a text ask for a page of `size` points: its glyphs, boxes held to the page and
+/// texts without control characters or the format characters [`is_format`] names, or why the
+/// page was not read.
+pub fn read_glyphs(r: &mut impl Read, size: (f32, f32)) -> Result<Result<Vec<Glyph>, String>, Bad> {
+    match byte(r)? {
+        REPLY_GLYPHS => {}
+        REPLY_FAILED => return Ok(Err(read_text(r)?)),
+        t => return Err(Bad::Tag(t)),
+    }
+    let n = word(r)? as usize;
+    if n > MAX_GLYPHS {
+        return Err(Bad::Cap("the glyph count"));
+    }
+    let mut glyphs = Vec::with_capacity(n);
+    for _ in 0..n {
+        let mut rect = [0f32; 4];
+        for v in &mut rect {
+            *v = f32::from_bits(word(r)?);
+        }
+        if rect.iter().any(|v| !v.is_finite()) {
+            return Err(Bad::Cap("a glyph's box"));
+        }
+        let [x0, y0, x1, y1] = rect;
+        let len = usize::from(byte(r)?);
+        if len > MAX_GLYPH_TEXT {
+            return Err(Bad::Cap("a glyph's text"));
+        }
+        let mut text = vec![0; len];
+        r.read_exact(&mut text)?;
+        let mut text = String::from_utf8_lossy(&text).into_owned();
+        text.retain(|c| !c.is_control() && !is_format(c));
+        let held = |v: f32, side: f32| v.clamp(0.0, side);
+        glyphs.push(Glyph {
+            text,
+            rect: [
+                held(x0.min(x1), size.0),
+                held(y0.min(y1), size.1),
+                held(x0.max(x1), size.0),
+                held(y0.max(y1), size.1),
+            ],
+        });
+    }
+    Ok(Ok(glyphs))
+}
+
+/// The format characters (Unicode Cf) a page's text drops: bidi controls, the zero-width
+/// space, U+FEFF, the soft hyphen. The joiners stay: they shape the text.
+fn is_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{61c}'
+            | '\u{180e}'
+            | '\u{200b}'
+            | '\u{200e}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206f}'
+            | '\u{feff}'
+            | '\u{fff9}'..='\u{fffb}'
+    )
+}
+
 pub fn write_failed(out: &mut impl Write, why: &str) -> io::Result<()> {
     write_text(out, REPLY_FAILED, why)?;
     out.flush()
@@ -480,6 +615,73 @@ mod tests {
         assert!(matches!(
             read_picture(&mut &short[..], &ask),
             Err(Bad::Io(_))
+        ));
+    }
+
+    #[test]
+    fn a_request_reads_back_as_written() {
+        let draw = Request::Draw(Ask {
+            page: 3,
+            scale: 2.0,
+            rect: [0, 0, 10, 20],
+        });
+        let mut b = draw.to_bytes();
+        b.extend(Request::Text(9).to_bytes());
+        let mut r = b.as_slice();
+        assert_eq!(Request::read(&mut r).unwrap(), Some(draw));
+        assert_eq!(Request::read(&mut r).unwrap(), Some(Request::Text(9)));
+        assert_eq!(Request::read(&mut r).unwrap(), None);
+        assert!(Request::read(&mut b"X".as_slice()).is_err());
+    }
+
+    #[test]
+    fn glyphs_read_back_held_to_the_page_and_without_control_or_format_characters() {
+        let glyphs = [
+            Glyph {
+                text: "fi".into(),
+                rect: [10.0, 20.0, 18.0, 32.0],
+            },
+            Glyph {
+                text: "a\u{7}\u{202e}\u{200b}\u{200d}".into(),
+                rect: [-5.0, 700.0, 700.0, 10.0],
+            },
+        ];
+        let mut b = Vec::new();
+        write_glyphs(&mut b, &glyphs).unwrap();
+        let got = read_glyphs(&mut b.as_slice(), (612.0, 792.0))
+            .unwrap()
+            .unwrap();
+        assert_eq!(got[0], glyphs[0]);
+        assert_eq!(got[1].text, "a\u{200d}", "the joiner stays");
+        assert_eq!(
+            got[1].rect,
+            [0.0, 10.0, 612.0, 700.0],
+            "ordered and held to the page"
+        );
+        let mut long = vec![REPLY_GLYPHS];
+        long.extend(1u32.to_le_bytes());
+        long.extend([0u8; 16]);
+        long.push(MAX_GLYPH_TEXT as u8 + 1);
+        long.extend(vec![b'a'; MAX_GLYPH_TEXT + 1]);
+        assert!(matches!(
+            read_glyphs(&mut long.as_slice(), (612.0, 792.0)),
+            Err(Bad::Cap(_))
+        ));
+        let mut many = vec![REPLY_GLYPHS];
+        many.extend((MAX_GLYPHS as u32 + 1).to_le_bytes());
+        assert!(matches!(
+            read_glyphs(&mut many.as_slice(), (612.0, 792.0)),
+            Err(Bad::Cap(_))
+        ));
+        let mut nan = Vec::new();
+        let bad = Glyph {
+            text: String::new(),
+            rect: [f32::NAN, 0.0, 1.0, 1.0],
+        };
+        write_glyphs(&mut nan, &[bad]).unwrap();
+        assert!(matches!(
+            read_glyphs(&mut nan.as_slice(), (612.0, 792.0)),
+            Err(Bad::Cap(_))
         ));
     }
 

@@ -8,7 +8,8 @@ fn mi(label: &str, shortcut: Option<&str>) -> MenuItem {
 
 pub(crate) mod title {
     pub const FILE: usize = 0;
-    pub const VIEW: usize = 1;
+    pub const EDIT: usize = 1;
+    pub const VIEW: usize = 2;
 }
 
 pub(crate) mod row {
@@ -17,6 +18,8 @@ pub(crate) mod row {
     pub const PREVIEW: usize = 3;
     pub const PRINT: usize = 4;
     pub const EXIT: usize = 6;
+    pub const FIND: usize = 0;
+    pub const FIND_NEXT: usize = 1;
     pub const THUMBNAILS: usize = 0;
     pub const BOOKMARKS: usize = 1;
     pub const PREVIOUS: usize = 3;
@@ -44,6 +47,13 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 mi(&tr!("menu-print"), Some("Ctrl+P")),
                 MenuItem::Separator,
                 mi(&tr!("menu-exit"), None),
+            ],
+        ),
+        (
+            tr!("menu-edit"),
+            vec![
+                mi(&tr!("menu-find"), Some("Ctrl+F")),
+                mi(&tr!("menu-find-next"), Some("F3")),
             ],
         ),
         (
@@ -92,6 +102,14 @@ impl Viewer {
                     ..Reply::none()
                 };
             }
+            (title::EDIT, row::FIND) => {
+                self.open_find();
+                return Reply::redraw_all();
+            }
+            (title::EDIT, row::FIND_NEXT) => {
+                self.find_next();
+                return Reply::redraw_all();
+            }
             (title::VIEW, row::THUMBNAILS) => self.toggle_side(Side::Thumbnails, ctx),
             (title::VIEW, row::BOOKMARKS) => self.toggle_side(Side::Bookmarks, ctx),
             (title::VIEW, row::PREVIOUS) => self.go_to(self.current.saturating_sub(1), ctx),
@@ -119,6 +137,8 @@ impl Viewer {
         let live = [
             (title::FILE, row::PREVIEW, shown),
             (title::FILE, row::PRINT, shown),
+            (title::EDIT, row::FIND, shown),
+            (title::EDIT, row::FIND_NEXT, shown),
             (title::VIEW, row::THUMBNAILS, shown),
             (title::VIEW, row::BOOKMARKS, outline),
             (title::VIEW, row::PREVIOUS, shown && !first),

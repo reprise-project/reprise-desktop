@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use crate::client::{Deadlines, OpenError, PageError, Program, Session};
 use crate::proto::{self, Ask, Entry, Opened};
 use crate::render::{Args, Limits};
-use crate::worker::{Msg, Want, Worker};
+use crate::worker::{Got, Job, Msg, Want, Worker};
 
 const QUICK: Deadlines = Deadlines {
     open: Duration::from_secs(2),
@@ -254,15 +254,23 @@ fn worker_on(program: Program, dir: &tempfile::TempDir) -> (Worker<u32>, Receive
 /// The next picture the worker posts: its key and whether it drew.
 fn next_drawn(rx: &Receiver<Msg<u32>>) -> (u64, u32, Result<Vec<u32>, PageError>) {
     match rx.recv_timeout(Duration::from_secs(5)) {
-        Ok(Msg::Drawn {
-            seq, key, pixels, ..
-        }) => (seq, key, pixels),
+        Ok(Msg::Drawn { seq, key, got, .. }) => (
+            seq,
+            key,
+            got.map(|g| match g {
+                Got::Pixels(px) => px,
+                Got::Glyphs(_) => panic!("a picture"),
+            }),
+        ),
         _ => panic!("drawn"),
     }
 }
 
 fn want(key: u32) -> Want<u32> {
-    Want { key, ask: ASK }
+    Want {
+        key,
+        job: Job::Draw(ASK),
+    }
 }
 
 #[test]

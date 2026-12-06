@@ -17,7 +17,9 @@ mod pages;
 mod print;
 pub mod proto;
 pub mod render;
+mod select;
 mod sidebar;
+mod text;
 pub mod thumbnail;
 mod toolbar;
 mod view;
@@ -33,6 +35,7 @@ mod tests;
 
 use std::collections::HashSet;
 use std::ffi::OsString;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -52,6 +55,7 @@ use repriseapp::{
 use reprisekit::access::Tree;
 use reprisekit::controls::explorerbar::ExplorerBar;
 use reprisekit::controls::filedlg::{CLIENT, FileDlg};
+use reprisekit::controls::form::Form;
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::imageview::{ImageView, Zoom as Scroll};
 use reprisekit::controls::menu::MenuItem;
@@ -64,8 +68,10 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
+use select::{Query, Seek, Selection};
+use text::{PageText, Texts};
 use view::{Cache, Zoom};
-use worker::{Msg, Want, Worker};
+use worker::{Got, Job, Msg, Want, Worker};
 
 /// The name the viewer runs as, and the renderer too.
 pub const PROGRAM: &str = "reprise-docview";
@@ -73,6 +79,7 @@ pub const PROGRAM: &str = "reprise-docview";
 const DESKTOP: &str = "reprise-docview.desktop";
 
 const OPEN: WinId = WinId::named("open");
+const FIND: WinId = WinId::named("find");
 
 /// What the page area shows while no document is open.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,10 +134,24 @@ struct Viewer {
     cache: Cache,
     /// Pages the renderer could not draw, until the next open.
     failed: HashSet<u32>,
-    worker: Option<Worker<Ask>>,
-    msgs: Option<Receiver<Msg<Ask>>>,
-    /// The pictures wanted at the last draw, and the last `seq` taken in.
-    wants: Vec<Want<Ask>>,
+    worker: Option<Worker<Job>>,
+    msgs: Option<Receiver<Msg<Job>>>,
+    /// The pictures and texts wanted at the last draw, and the last `seq` taken in.
+    wants: Vec<Want<Job>>,
+    /// Pages' text as read, within [`text::TEXT_BYTES`]; a page whose text could not be read
+    /// has an empty one.
+    texts: Texts,
+    /// The pages in view at the last draw.
+    shown: Range<u32>,
+    selection: Option<Selection>,
+    /// The Find dialog, open beside the main window.
+    find: Option<Form>,
+    last_find: Query,
+    /// A Find Next waiting on pages' text.
+    seek: Option<Seek>,
+    /// The page whose match the next draw scrolls into view: the main window's size lays the
+    /// pages out, and a Find in its own window has only that window's.
+    to_reveal: Option<u32>,
     seen: u64,
     bar: Bar,
     tools: toolbar::Tools,
@@ -166,6 +187,7 @@ struct Viewer {
     dialog_text: Rc<TextRenderer>,
     forms: Theme,
     warn_icon: Option<Canvas>,
+    info_icon: Option<Canvas>,
     recent: Recent,
 }
 
@@ -188,6 +210,13 @@ impl Viewer {
             worker: None,
             msgs: None,
             wants: Vec::new(),
+            texts: Texts::new(text::TEXT_BYTES),
+            shown: 0..0,
+            selection: None,
+            find: None,
+            last_find: Query::default(),
+            seek: None,
+            to_reveal: None,
             seen: 0,
             bar: Bar::new(menus()),
             tools: toolbar::Tools::new(),
@@ -215,6 +244,7 @@ impl Viewer {
             dialog_text: repriseapp::start_text(),
             forms: Theme::default(),
             warn_icon: None,
+            info_icon: None,
             recent: Recent::at(DESKTOP, None),
         };
         v.sync_menus();
@@ -249,6 +279,10 @@ impl Viewer {
         self.cache.clear();
         self.failed.clear();
         self.wants.clear();
+        self.texts.clear();
+        self.to_reveal = None;
+        self.selection = None;
+        self.seek = None;
         self.laid = None;
         self.pages = scroller();
         self.thumbs = scroller();
@@ -272,7 +306,7 @@ impl Viewer {
         }
     }
 
-    fn handle(&mut self, msg: Msg<Ask>) -> bool {
+    fn handle(&mut self, msg: Msg<Job>) -> bool {
         match msg {
             Msg::Opened {
                 generation,
@@ -292,13 +326,29 @@ impl Viewer {
                 generation,
                 seq,
                 key,
-                pixels,
+                got,
             } => {
                 self.seen = self.seen.max(seq);
                 if generation != self.generation {
                     return false;
                 }
-                self.drawn(key, pixels);
+                match (key, got) {
+                    (Job::Draw(ask), Ok(Got::Pixels(px))) => self.drawn(ask, Ok(px)),
+                    (Job::Draw(ask), Err(e)) => self.drawn(ask, Err(e)),
+                    (Job::Text(page), got) => {
+                        let glyphs = match got {
+                            Ok(Got::Glyphs(g)) => g,
+                            Ok(Got::Pixels(_)) => Vec::new(),
+                            Err(e) => {
+                                log::warn!("page {} text: {e:?}", page + 1);
+                                Vec::new()
+                            }
+                        };
+                        let keep = self.text_pages();
+                        self.texts.insert(page, PageText::new(glyphs), &keep);
+                    }
+                    (Job::Draw(_), Ok(Got::Glyphs(_))) => {}
+                }
             }
         }
         true
@@ -380,6 +430,9 @@ impl Viewer {
         if self.warn_icon.is_none() {
             self.warn_icon = ctx.icons.get("dialog-warning", 32);
         }
+        if self.info_icon.is_none() {
+            self.info_icon = ctx.icons.get("dialog-information", 32);
+        }
         self.host.icons.prime(&mut ctx.icons);
     }
 
@@ -418,6 +471,18 @@ impl App for Viewer {
         let mut kids = Vec::new();
         kids.extend(self.error.child(&self.dialog_text, &self.forms));
         kids.extend(self.printing.children());
+        if self.find.is_some() {
+            kids.push(Child {
+                id: FIND,
+                title: tr!("title-find"),
+                size: self
+                    .forms
+                    .text
+                    .size(reprisekit::controls::finddlg::FIND_CLIENT),
+                fixed: true,
+                modal: false,
+            });
+        }
         if let Some(d) = &self.open {
             kids.push(Child {
                 id: OPEN,
@@ -440,6 +505,7 @@ impl App for Viewer {
             w if self.printing.owns(w) => self.print_event(w, ev, ctx),
             w if self.error.owns(w) => self.error.event(w, &ev, &self.dialog_text, &self.forms),
             OPEN => self.open_event(ev, ctx),
+            FIND => self.find_event(ev, ctx),
             _ => self.main_event(ev, ctx),
         };
         self.sync_menus();
@@ -453,6 +519,7 @@ impl App for Viewer {
         match win {
             w if self.printing.owns(w) => self.printing.draw(w, c, ctx),
             w if self.error.owns(w) => self.error.draw(c, &self.forms, &self.dialog_text),
+            FIND => self.draw_find(c),
             OPEN => {
                 if let Some(d) = &self.open {
                     let (w, h) = d.client();
@@ -509,7 +576,7 @@ impl Extended for Viewer {
         if self.printing.owns(win) {
             return self.printing.parent(win);
         }
-        Some(MAIN)
+        self.error.parent(win).or(Some(MAIN))
     }
 
     fn drop_form(&mut self, win: WinId) -> Option<DropForm<'_>> {
@@ -543,6 +610,7 @@ impl Extended for Viewer {
         match win {
             w if self.printing.owns(w) => self.printing.access(w, tree, ctx),
             w if self.error.owns(w) => self.error.access(tree, dt, forms),
+            FIND => self.access_find(tree),
             OPEN => {
                 if let Some(d) = &self.open {
                     let (w, h) = d.client();
