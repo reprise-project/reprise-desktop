@@ -61,6 +61,8 @@ pub struct Status {
     /// rows only if it built them.
     wifi: bool,
     meter: Meter,
+    /// When the device connected, from its last snapshot: each counter tick counts Duration on.
+    since: Option<Instant>,
 }
 
 impl Status {
@@ -75,6 +77,7 @@ impl Status {
             device_path: d.path.clone(),
             wifi,
             meter: Meter::default(),
+            since: None,
         };
         for page in &mut s.sheet.pages {
             page.focus_id(propsheet::OK);
@@ -84,9 +87,13 @@ impl Status {
     }
 
     pub fn refresh(&mut self, d: &nm::Device) {
+        self.since = d.connected_since;
         let g = &mut self.sheet.pages[TAB_GENERAL];
         g.set_text("status", &status_word(d));
-        g.set_text("duration", &duration_text(d.connected_since));
+        g.set_text(
+            "duration",
+            &duration_text(d.connected_since, Instant::now()),
+        );
         g.set_text("speed", &speed_row(d));
         if self.wifi {
             // A radio hosting a hotspot has no signal of its own: its row names the hotspot.
@@ -122,10 +129,11 @@ impl Status {
         p.set_lines("note", &note(d));
     }
 
-    /// The device's counters read at `now` fill the Bytes row; from the second reading on, the
-    /// Per second row shows how fast they grew.
+    /// The device's counters read at `now` fill the Bytes row and bring Duration up to `now`; from
+    /// the second reading on, the Per second row shows how fast they grew.
     pub fn counters(&mut self, now: Instant, c: Counters) {
         let g = &mut self.sheet.pages[TAB_GENERAL];
+        g.set_text("duration", &duration_text(self.since, now));
         g.set_text("sent", &thousands(c.tx));
         g.set_text("received", &thousands(c.rx));
         let Some(rate) = self.meter.sample(now, &[(String::new(), c)]) else {
@@ -174,9 +182,9 @@ pub fn device_icon(d: &nm::Device) -> NetIcon {
     }
 }
 
-pub fn duration_text(since: Option<Instant>) -> String {
+pub fn duration_text(since: Option<Instant>, now: Instant) -> String {
     since
-        .map(|t| elapsed_text(t.elapsed().as_secs()))
+        .map(|t| elapsed_text(now.saturating_duration_since(t).as_secs()))
         .unwrap_or_default()
 }
 
@@ -490,8 +498,9 @@ mod tests {
 
     #[test]
     fn durations_format_as_clock_time_with_days() {
-        assert_eq!(duration_text(None), "");
-        assert_eq!(duration_text(Some(Instant::now())), "00:00:00");
+        let now = Instant::now();
+        assert_eq!(duration_text(None, now), "");
+        assert_eq!(duration_text(Some(now), now), "00:00:00");
         assert_eq!(elapsed_text(0), "00:00:00");
         assert_eq!(elapsed_text(45), "00:00:45");
         assert_eq!(elapsed_text(12 * 3600 + 34 * 60 + 56), "12:34:56");
@@ -712,6 +721,28 @@ mod tests {
             text(g, "received"),
             "1,234",
             "a snapshot leaves the counters"
+        );
+    }
+
+    #[test]
+    fn each_counter_tick_counts_the_duration_on() {
+        let t = Instant::now();
+        let mut d = wired();
+        d.connected_since = Some(t);
+        let mut s = Status::new(&d);
+        let tick = |secs| t + std::time::Duration::from_secs(secs);
+        s.counters(tick(61), Counters { rx: 0, tx: 0 });
+        assert_eq!(text(&s.sheet.pages[TAB_GENERAL], "duration"), "00:01:01");
+        s.counters(tick(62), Counters { rx: 0, tx: 0 });
+        assert_eq!(text(&s.sheet.pages[TAB_GENERAL], "duration"), "00:01:02");
+
+        d.connected_since = None;
+        s.refresh(&d);
+        s.counters(tick(63), Counters { rx: 0, tx: 0 });
+        assert_eq!(
+            text(&s.sheet.pages[TAB_GENERAL], "duration"),
+            "",
+            "no Duration once disconnected"
         );
     }
 
