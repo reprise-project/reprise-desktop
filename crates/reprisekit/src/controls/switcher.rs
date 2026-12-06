@@ -202,8 +202,8 @@ fn draw_field(canvas: &mut Canvas, theme: &Theme, text: &TextRenderer, f: Rect, 
     );
 }
 
-/// The panel's `access` part, in panel coordinates: a list of every
-/// entry by its title, the `selected` one selected. Entries on another
+/// The panel's `access` part, in panel coordinates: a list of windows,
+/// every entry by its title, the `selected` one selected. Entries on another
 /// page have no bounds. Returns the selected entry's node, which has the
 /// focus while the panel is up.
 pub fn access<S: AsRef<str>>(
@@ -214,7 +214,9 @@ pub fn access<S: AsRef<str>>(
     parent: NodeId,
 ) -> NodeId {
     let all = Rect::new(0, 0, layout.rect.width, layout.rect.height);
-    let list = tree.push(parent, "entries", access::node(Role::ListBox, all));
+    let mut list = access::node(Role::ListBox, all);
+    list.set_label(tr!("switcher-windows"));
+    let list = tree.push(parent, "entries", list);
     let mut focus = list;
     for (i, title) in titles.iter().enumerate() {
         let mut o = Node::new(Role::ListBoxOption);
@@ -260,6 +262,16 @@ mod tests {
             None,
             "page one is not shown"
         );
+    }
+
+    #[test]
+    fn the_panel_reads_as_a_named_list_of_windows() {
+        let layout =
+            SwitcherLayout::compute(2, 0, Rect::new(0, 0, 800, 600), false, TextUnits::ONE);
+        let mut t = Tree::window("Task Switcher", (layout.rect.width, layout.rect.height));
+        access(&["One", "Two"], 0, &layout, &mut t, access::ROOT);
+        assert!(t.find(Role::ListBox, "Windows").is_some());
+        assert_eq!(t.unnamed(), Vec::<String>::new());
     }
 
     #[test]

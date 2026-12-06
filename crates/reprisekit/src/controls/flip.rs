@@ -6,7 +6,7 @@ use accesskit::{Node, NodeId, Role};
 
 pub use crate::flip::*;
 
-/// The stack's `access` part, in the coordinates `cards` were laid out in: every entry by title, the `selected` one selected; entries without a drawn card have no bounds. Returns the selected node, which has focus while the stack is up.
+/// The stack's `access` part, in the coordinates `cards` were laid out in: a list of windows, every entry by title, the `selected` one selected; entries without a drawn card have no bounds. Returns the selected node, which has focus while the stack is up.
 pub fn access<S: AsRef<str>>(
     titles: &[S],
     selected: usize,
@@ -15,7 +15,9 @@ pub fn access<S: AsRef<str>>(
     tree: &mut Tree,
     parent: NodeId,
 ) -> NodeId {
-    let list = tree.push(parent, "entries", access::node(Role::ListBox, area));
+    let mut list = access::node(Role::ListBox, area);
+    list.set_label(tr!("switcher-windows"));
+    let list = tree.push(parent, "entries", list);
     let mut focus = list;
     for (i, title) in titles.iter().enumerate() {
         let mut o = Node::new(Role::ListBoxOption);
@@ -62,5 +64,15 @@ mod tests {
         };
         assert!(bounds("Two").is_some(), "Two is drawn behind");
         assert_eq!(bounds("Four"), None, "Four is past the shown cards");
+    }
+
+    #[test]
+    fn the_stack_reads_as_a_named_list_of_windows() {
+        let area = Rect::new(0, 0, 1000, 800);
+        let cards = layout(area, &[(400, 300); 2], 0.0, &GEOMETRY);
+        let mut t = Tree::window("Task Switcher", (area.width, area.height));
+        access(&["One", "Two"], 0, &cards, area, &mut t, access::ROOT);
+        assert!(t.find(Role::ListBox, "Windows").is_some());
+        assert_eq!(t.unnamed(), Vec::<String>::new());
     }
 }

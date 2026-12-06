@@ -956,6 +956,10 @@ palette-colors = Colors
 replacebox-would-you-like-to-replace-the = Would you like to replace the existing file
 replacebox-with-this-one = with this one?
 
+## The window switchers (Alt+Tab's panel and the 3D stack)
+# What a screen reader calls the list of windows to switch to.
+switcher-windows = Windows
+
 ## tabstrip
 tabstrip-close-tab = Close Tab
 tabstrip-new-tab = New Tab
