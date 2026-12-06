@@ -47,13 +47,25 @@ fn helper_after(first: &str, args: &[&str]) -> Option<Helper> {
     })
 }
 
+/// The built `reprise-taskmgr-helper` program: cargo's run-time value, else beside the test binary's `deps`. The compile-time
+/// path of a test unit reused from another checkout names that checkout.
+fn bin_path() -> std::path::PathBuf {
+    std::env::var_os("CARGO_BIN_EXE_reprise-taskmgr-helper")
+        .map(Into::into)
+        .or_else(|| {
+            let exe = std::env::current_exe().ok()?;
+            Some(exe.parent()?.parent()?.join("reprise-taskmgr-helper"))
+        })
+        .expect("the reprise-taskmgr-helper program path")
+}
+
 /// The helper binary with `args` as root of a new user namespace, after the shell commands
 /// `first`, its stdin `input`.
 fn in_namespace(first: &str, args: &[&str], input: Stdio) -> std::io::Result<Child> {
     Command::new("unshare")
         .args(["--user", "--map-root-user", "sh", "-c"])
         .arg(format!("{first} exec \"$0\" \"$@\""))
-        .arg(env!("CARGO_BIN_EXE_reprise-taskmgr-helper"))
+        .arg(bin_path())
         .args(args)
         .stdin(input)
         .stdout(Stdio::piped())
@@ -233,7 +245,7 @@ fn end_process_with_a_command_line_out_of_place_ends_nothing() {
         &["--end-process", "42", "5", "STOP"],
         &["--end-process", "42", "5"],
     ] {
-        let out = Command::new(env!("CARGO_BIN_EXE_reprise-taskmgr-helper"))
+        let out = Command::new(bin_path())
             .args(args)
             .stdin(Stdio::null())
             .output()
@@ -253,13 +265,16 @@ fn the_fence_reads_beneath_proc_and_opens_nothing_outside_it() {
     // Landlock and no_new_privs bind the calling thread only, so the test fences a thread of
     // its own.
     std::thread::spawn(|| {
-        let outside = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
-        assert!(std::fs::File::open(outside).is_ok());
+        let outside = format!(
+            "{}/Cargo.toml",
+            std::env::var("CARGO_MANIFEST_DIR").unwrap()
+        );
+        assert!(std::fs::File::open(&outside).is_ok());
         repriseconfine::no_new_privs().unwrap();
         fence::to(std::path::Path::new("/proc")).unwrap();
         assert!(std::fs::read_to_string("/proc/self/status").is_ok());
         assert!(std::fs::read_dir("/proc/self/fd").is_ok());
-        for path in [outside.to_string(), format!("/proc/self/root{outside}")] {
+        for path in [outside.clone(), format!("/proc/self/root{outside}")] {
             let e = std::fs::File::open(&path).unwrap_err();
             assert_eq!(e.raw_os_error(), Some(libc::EACCES), "{path}");
         }

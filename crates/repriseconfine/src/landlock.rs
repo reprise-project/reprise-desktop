@@ -177,20 +177,21 @@ mod tests {
             eprintln!("skipped: the kernel has no Landlock");
             return;
         }
-        let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-        let outside = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+        let src = format!("{manifest}/src");
+        let outside = format!("{manifest}/Cargo.toml");
         // The ruleset binds the calling thread only.
         std::thread::spawn(move || {
             crate::no_new_privs().unwrap();
             let rules = Ruleset::new(Handled::all(abi())).unwrap();
-            let dir = std::fs::File::open(src).unwrap();
+            let dir = std::fs::File::open(&src).unwrap();
             rules
                 .add_rule(&dir, ACCESS_FS_READ_FILE | ACCESS_FS_READ_DIR)
                 .unwrap();
             rules.restrict_self().unwrap();
             assert!(std::fs::read(format!("{src}/landlock.rs")).is_ok());
-            assert!(std::fs::read_dir(src).is_ok());
-            let e = std::fs::read(outside).unwrap_err();
+            assert!(std::fs::read_dir(&src).is_ok());
+            let e = std::fs::read(&outside).unwrap_err();
             assert_eq!(e.raw_os_error(), Some(libc::EACCES));
         })
         .join()

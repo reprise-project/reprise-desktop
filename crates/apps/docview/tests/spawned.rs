@@ -21,9 +21,21 @@ const LIMITS: Limits = Limits {
     cpu_seconds: 60,
 };
 
+/// The built `reprise-docview-render` program: cargo's run-time value, else beside the test binary's `deps`. The compile-time
+/// path of a test unit reused from another checkout names that checkout.
+fn bin_path() -> std::path::PathBuf {
+    std::env::var_os("CARGO_BIN_EXE_reprise-docview-render")
+        .map(Into::into)
+        .or_else(|| {
+            let exe = std::env::current_exe().ok()?;
+            Some(exe.parent()?.parent()?.join("reprise-docview-render"))
+        })
+        .expect("the reprise-docview-render program path")
+}
+
 fn program() -> Program {
     Program {
-        path: env!("CARGO_BIN_EXE_reprise-docview-render").into(),
+        path: bin_path(),
         arg0: "reprise-docview".into(),
         lead: Vec::new(),
     }
