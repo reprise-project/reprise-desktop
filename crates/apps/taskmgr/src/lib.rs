@@ -398,8 +398,19 @@ enum AllDetails {
 type Started = Result<elevated::Helper, elevated::Failure>;
 
 /// Signals other users' processes, each a pid and start time, through the helper
-/// ([`elevated::end_all`]), and tells of each whether it was signalled.
-type EndElevated = fn(Vec<(i32, u64)>, i32, Sender<elevated::Signalled>, repriseapp::Waker);
+/// ([`elevated::end_all`]), and tells of each, under the call's number, whether it was signalled.
+type EndElevated = fn(u64, Vec<(i32, u64)>, i32, Sender<elevated::Signalled>, repriseapp::Waker);
+
+/// One End Process's processes the helper was asked to end, until it has told of each: those it
+/// signalled are waited on together, with the user's own the End signalled itself.
+struct EndingElevated {
+    call: u64,
+    name: String,
+    /// The user's own processes, already waited on.
+    own: Vec<Held>,
+    /// Each process given the helper, and once told, whether it was signalled.
+    others: Vec<(Held, Option<bool>)>,
+}
 
 /// The pointer resting on a process row, by pid; `shown` once its command line is up. `pointer`
 /// is where the pointer is now, so a re-sort or scroll that puts another process under it
@@ -524,9 +535,10 @@ pub struct TaskMgr {
     started: (Sender<Started>, Receiver<Started>),
     end_elevated: EndElevated,
     signalled: (Sender<elevated::Signalled>, Receiver<elevated::Signalled>),
-    /// The processes End Process asked the helper to end, with the name to wait on them under,
-    /// until it tells whether its prompt was answered: only one signalled is waited on.
-    ending_elevated: Vec<(String, Held)>,
+    /// The End Processes the helper is still ending.
+    ending_elevated: Vec<EndingElevated>,
+    /// The number of the next call to `end_elevated`.
+    next_call: u64,
     waker: repriseapp::Waker,
 }
 
@@ -624,6 +636,7 @@ impl TaskMgr {
             end_elevated: elevated::end_all,
             signalled: channel(),
             ending_elevated: Vec::new(),
+            next_call: 0,
             waker: repriseapp::Waker::noop(),
         };
         t.show_columns();
@@ -1248,7 +1261,11 @@ impl TaskMgr {
                         let text = reprisekit::kit_tr!("polkit-not-allowed");
                         self.errors.show(&tr!("title"), text, icon);
                     }
-                    elevated::Failure::Other(why) => log::warn!("no details helper: {why}"),
+                    elevated::Failure::NoPkexec(why)
+                    | elevated::Failure::NoGreeting(why)
+                    | elevated::Failure::Other(why) => {
+                        log::warn!("no details helper: {why}");
+                    }
                 }
             }
             (_, Ok(h)) => {
@@ -1911,13 +1928,18 @@ impl TaskMgr {
                     }
                 }
                 if !own.is_empty() {
-                    self.wait_for(Target::Processes(own), name.clone());
+                    self.wait_for(Target::Processes(own.clone()), name.clone());
                     worker::signal_in_order(fds, SIGTERM);
                 }
                 if !others.is_empty() {
                     let keys = others.iter().map(|h| (h.pid, h.start)).collect();
-                    (self.ending_elevated).extend(others.into_iter().map(|h| (name.clone(), h)));
-                    self.signal_elevated(keys, SIGTERM);
+                    let call = self.signal_elevated(keys, SIGTERM);
+                    self.ending_elevated.push(EndingElevated {
+                        call,
+                        name,
+                        own,
+                        others: others.into_iter().map(|h| (h, None)).collect(),
+                    });
                 }
             }
             Ask::EndNow(Target::Client { window, pid, start }) => {
@@ -1947,25 +1969,61 @@ impl TaskMgr {
         }
     }
 
-    fn signal_elevated(&self, procs: Vec<(i32, u64)>, sig: i32) {
-        (self.end_elevated)(procs, sig, self.signalled.0.clone(), self.waker.clone());
+    /// Has the helper send `sig` to `procs`; the call's number, which its reports carry.
+    fn signal_elevated(&mut self, procs: Vec<(i32, u64)>, sig: i32) -> u64 {
+        let call = self.next_call;
+        self.next_call += 1;
+        let told = self.signalled.0.clone();
+        (self.end_elevated)(call, procs, sig, told, self.waker.clone());
+        call
     }
 
-    /// Takes in what the helper did with the processes End Process gave it: one signalled is
-    /// waited on, so End Now is offered if it outlives the wait; one whose prompt was dismissed
-    /// or that it could not end is let go without a word.
+    /// Takes in what the helper did with the processes End Process gave it. Once it has told of
+    /// every process of one End, those it signalled are waited on with that End's own processes,
+    /// so the End offers one End Now if they outlive the wait; one whose prompt was dismissed or
+    /// that it could not end is let go without a word.
     fn take_signalled(&mut self) {
         let told: Vec<elevated::Signalled> = self.signalled.1.try_iter().collect();
-        for ((pid, start), signalled) in told {
-            let Some(i) =
-                (self.ending_elevated.iter()).position(|(_, h)| (h.pid, h.start) == (pid, start))
-            else {
+        for (call, key, signalled) in told {
+            let Some(end) = self.ending_elevated.iter_mut().find(|e| e.call == call) else {
                 continue;
             };
-            let (name, held) = self.ending_elevated.remove(i);
-            if signalled {
-                self.wait_for(Target::Processes(vec![held]), name);
+            if let Some((_, s)) =
+                (end.others.iter_mut()).find(|(h, s)| s.is_none() && (h.pid, h.start) == key)
+            {
+                *s = Some(signalled);
             }
+        }
+        let (done, left) = std::mem::take(&mut self.ending_elevated)
+            .into_iter()
+            .partition(|e| e.others.iter().all(|(_, s)| s.is_some()));
+        self.ending_elevated = left;
+        for end in done {
+            self.wait_elevated(end);
+        }
+    }
+
+    /// Waits on what `end` signalled: in its own processes' wait while that has offered nothing
+    /// yet, its time starting over, else in a wait of their own.
+    fn wait_elevated(&mut self, end: EndingElevated) {
+        let hit: Vec<Held> = (end.others.into_iter())
+            .filter(|(_, s)| *s == Some(true))
+            .map(|(h, _)| h)
+            .collect();
+        if hit.is_empty() {
+            return;
+        }
+        let own = (!end.own.is_empty()).then_some(Target::Processes(end.own));
+        let waiting =
+            own.and_then(|own| (self.ending.iter_mut()).find(|e| !e.asked && e.target == own));
+        match waiting {
+            Some(e) => {
+                if let Target::Processes(procs) = &mut e.target {
+                    procs.extend(hit);
+                }
+                e.since = Instant::now();
+            }
+            None => self.wait_for(Target::Processes(hit), end.name),
         }
     }
 
