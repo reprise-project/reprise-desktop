@@ -402,6 +402,7 @@ pub struct State {
     pub start_panel_text: TextRenderer,
     /// `reprisekit::text::fonts_landed` when the fonts were last loaded (`configwatch::fonts_landed`).
     pub fonts_landed: u64,
+    pub unclaimed_fonts: reprisekit::text::UnclaimedFonts,
     pub quicklaunch: Vec<QuickItem>,
     /// Whether the Quick Launch folder was read: its order is saved only then (`startread`).
     pub quick_read: bool,
@@ -919,6 +920,7 @@ impl State {
             start_text,
             start_panel_text,
             fonts_landed,
+            unclaimed_fonts: Default::default(),
             quicklaunch,
             quick_read,
             quick_key_asked: false,
@@ -1042,6 +1044,9 @@ impl State {
         crate::tray::publish_lock(self);
         self.ime_field_sync();
         self.decode_wanted_icons();
+        // A font reload redraws within its turn. A surface it leaves alone reads a face it lacks
+        // from home again on its next draw.
+        self.unclaimed_fonts.drawn(false);
         if let Err(e) = self.dh.flush_clients() {
             log::warn!("flush: {e}");
         }

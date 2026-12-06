@@ -328,6 +328,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         key_echo: None,
         look,
         fonts_landed,
+        unclaimed_fonts: Default::default(),
         icon_watch: None,
         icons_deferred: false,
         icon_jobs: Default::default(),
@@ -471,6 +472,10 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
                 // After the draws: a window's draw opens the menu a right press asked for.
                 host.settle_keyboard();
                 host.sync_menu();
+                // A slot left dirty (its frame pending, not configured yet, hidden) has not redrawn;
+                // a hidden window holds late font bytes until it shows.
+                let put_off = host.slots.iter().any(|s| s.dirty);
+                host.unclaimed_fonts.drawn(put_off);
                 Ok::<bool, String>(host.exit)
             },
             |host| host.app.emergency(),

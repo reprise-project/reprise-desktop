@@ -520,6 +520,7 @@ struct Host {
     /// [`reprisekit::text::fonts_landed`] when the last landing was taken; [`look::LANDED_AT_START`]
     /// until the first.
     fonts_landed: u64,
+    unclaimed_fonts: reprisekit::text::UnclaimedFonts,
     /// Ends the thread watching the icon theme's directories when replaced.
     icon_watch: Option<reprisefs::dirchange::Stop>,
     /// A program that starts in the tray warms and watches the icon theme once a window shows.
