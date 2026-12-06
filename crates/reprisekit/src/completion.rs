@@ -118,6 +118,15 @@ impl Inline {
     }
 }
 
+/// `text` as a typed program name compares with one: without case, runs of whitespace as one
+/// space, none at the ends.
+pub fn folded(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
 /// Turns the tail from `i` into an insert of its own, so Undo takes it back off.
 fn keep(edit: &mut TextEdit, i: usize) {
     let tail = edit.text.split_off(i);

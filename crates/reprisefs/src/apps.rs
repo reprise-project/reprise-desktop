@@ -1790,9 +1790,34 @@ pub fn one_per_name(apps: &[AppEntry]) -> Vec<bool> {
     one_per_name_of(apps, |a| a.shown)
 }
 
+/// The listed entry ([`one_per_name`]) whose whole name is `typed`, both
+/// [`reprisekit::completion::folded`]: Run starts a program by its Start menu name. A name in the
+/// session's language is matched before one as written, and of names alike once folded the
+/// listing's pick wins.
+pub fn named(apps: &[AppEntry], typed: &str) -> Option<usize> {
+    use reprisekit::completion::folded;
+    let typed = folded(typed);
+    if typed.is_empty() {
+        return None;
+    }
+    let listed = one_per_name(apps);
+    let pick = |is: &dyn Fn(&AppEntry) -> bool| {
+        (0..apps.len())
+            .filter(|&i| listed[i] && is(&apps[i]))
+            .min_by_key(|&i| listing_rank(&apps[i]))
+    };
+    pick(&|a| folded(&a.name) == typed)
+        .or_else(|| pick(&|a| a.plain_name.as_deref().is_some_and(|n| folded(n) == typed)))
+}
+
+/// Of entries sharing a name, the lowest is listed: Reprise's own program, else the lowest id.
+fn listing_rank(a: &AppEntry) -> (bool, DesktopId) {
+    (!is_own(a), a.id.clone())
+}
+
 /// [`one_per_name`] among the entries `keep` takes.
 fn one_per_name_of(apps: &[AppEntry], keep: impl Fn(&AppEntry) -> bool) -> Vec<bool> {
-    let rank = |a: &AppEntry| (!is_own(a), a.id.clone());
+    let rank = listing_rank;
     let mut first: HashMap<&str, usize> = HashMap::new();
     for (i, a) in apps.iter().enumerate().filter(|(_, a)| keep(a)) {
         let k = first.entry(a.name.as_str()).or_insert(i);

@@ -975,7 +975,7 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
                 match caller.and_then(|pid| state.task_manager_frame_of(pid)) {
                     Some(frame) => {
                         let d = crate::dialog::Dialog::new_task(&state.dialogs.run_history, frame);
-                        state.open_dialog(d);
+                        state.open_run_box(d);
                     }
                     None => state.run_action(&crate::config::Action::Run, 0),
                 }
