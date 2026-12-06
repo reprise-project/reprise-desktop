@@ -577,7 +577,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_wizard_pages() {
         let theme = Theme::default();
         let cs = &theme.colors;

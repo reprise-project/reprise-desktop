@@ -1545,7 +1545,7 @@ fn a_reader_scrolls_an_entry_in_without_picking_it_in_every_mode() {
 
 /// Writes target/shellview-preview.png: the five modes stacked, the last grouped, for a visual check.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_shellview() {
     let (text, px) = rend();
     let theme = Theme::default();

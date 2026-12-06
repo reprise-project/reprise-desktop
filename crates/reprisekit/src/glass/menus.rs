@@ -434,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_glass_menu_preview() {
         let theme = theme_for(Interface::Glass);
         let walk = [MenuKey::Down, MenuKey::Right, MenuKey::Up];

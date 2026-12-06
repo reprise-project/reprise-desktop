@@ -218,7 +218,7 @@ fn devices_are_looked_for_again_only_after_the_rescan_interval() {
 /// Prints what the sampler reads on this machine over a second:
 /// `cargo test -p reprise-taskmgr -- --ignored --nocapture this_machine`.
 #[test]
-#[ignore]
+#[ignore = "prints this machine's devices, run by hand"]
 fn this_machine() {
     let proc = Path::new("/proc");
     let procs = || -> Vec<(i32, u64)> {

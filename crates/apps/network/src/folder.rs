@@ -1823,7 +1823,7 @@ mod tests {
     /// Writes target/netconn-folder.png, for eyeballing the geometry
     /// above: the same three connections, nothing selected.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_folder() {
         let ctx = ctx();
         let mut f = folder();

@@ -442,7 +442,7 @@ fn the_archive_and_index_boxes_are_live_over_what_was_read() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_set_sheet() {
     for (name, theme) in [
         (
@@ -959,7 +959,7 @@ fn a_launchers_change_icon_box_has_no_restore() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_shortcut_page() {
     let t = text();
     let theme = Theme {
@@ -977,7 +977,7 @@ fn render_shortcut_page() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_link_pages() {
     let t = text();
     let theme = Theme {
@@ -1010,7 +1010,7 @@ fn render_link_pages() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_summary_page() {
     let t = text();
     let theme = Theme {
@@ -1106,7 +1106,7 @@ fn lines_fit(p: &Form) {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_tab_pages() {
     let t = text();
     let theme = Theme {
@@ -1127,7 +1127,7 @@ fn render_tab_pages() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_file_sheet() {
     let t = text();
     let theme = Theme {
@@ -1489,7 +1489,7 @@ fn a_bin_items_page_fits_its_text() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_bin_item_sheet() {
     let theme = Theme::default();
     let t = text();

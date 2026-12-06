@@ -321,7 +321,7 @@ mod tests {
 
     /// Writes target/locationprompt-preview.png for a visual check.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_locationprompt() {
         let (text, px) = rend();
         let theme = Theme {

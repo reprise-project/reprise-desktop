@@ -1575,7 +1575,7 @@ mod tests {
 
     /// Writes target/vpn-sheet-*.png, for eyeballing the layout.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_vpn_sheets() {
         let theme = reprisekit::theme::Theme {
             access_keys: true,

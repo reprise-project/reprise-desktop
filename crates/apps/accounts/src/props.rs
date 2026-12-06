@@ -816,7 +816,7 @@ mod tests {
 
     /// Writes target/accounts-props-preview.png (your account's four tabs) for a visual check.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_sheet() {
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::{FontConfig, Theme};

@@ -593,7 +593,7 @@ fn a_button_added_or_closed_redraws_from_its_left_neighbour_to_the_end_of_the_ro
 /// redrawn, and a bar drawn from scratch. Run with `--ignored --nocapture` under `--profile vm`;
 /// `BAR_COST=glass:2` keeps one look and scale, `N` times as many rounds.
 #[test]
-#[ignore]
+#[ignore = "timing tool, run by hand"]
 fn bar_redraw_cost() {
     use crate::harness::Harness;
     use smithay::output::Scale;

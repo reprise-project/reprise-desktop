@@ -2229,7 +2229,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_the_applications_tab() {
         use reprisekit::icontheme::{IconCache, IconTheme};
         let theme = Theme {
@@ -2256,7 +2256,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_the_sheet() {
         let theme = Theme {
             access_keys: true,

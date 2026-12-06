@@ -1235,7 +1235,7 @@ mod tests {
     /// Writes target/glass-dark-places-preview.png: the dark places tiles plain, lit,
     /// selected, selected and lit, held.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_glass_dark_places_preview() {
         let tiles = tiles_in(&dark_glass(), 2);
         let mut out = Canvas::new(5 * 180, 130);
@@ -1249,7 +1249,7 @@ mod tests {
     /// tree with the pointer in it and over Documents' expander, and a
     /// selected desktop icon over black and over white.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_glass_items_preview() {
         let theme = theme_for(Interface::Glass);
         let mut out = Canvas::new(600, 340);

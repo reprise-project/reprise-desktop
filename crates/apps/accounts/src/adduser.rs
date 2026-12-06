@@ -334,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_dialog() {
         use reprisekit::raster::Canvas;
         use reprisekit::text::TextRenderer;

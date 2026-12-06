@@ -692,7 +692,7 @@ fn only_the_control_that_changed_is_read_back() {
 
 /// Writes target/reprise-settings-<page>.png for each page.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_the_pages() {
     let theme = Theme {
         access_keys: true,

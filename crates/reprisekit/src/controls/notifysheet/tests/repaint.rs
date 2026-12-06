@@ -63,7 +63,7 @@ fn a_caret_blink_or_an_age_tick_paints_no_glass_and_a_resize_paints_one() {
 /// A three-sheet stack's paint cost at scale 2 for a hover move and a caret blink, every sheet
 /// whole against the changed one on kept glass. Run `--release -- --ignored --nocapture`.
 #[test]
-#[ignore]
+#[ignore = "timing tool, run by hand"]
 fn stack_paint_cost() {
     use std::time::Instant;
     let (theme, t) = (glass(false, 2), text());

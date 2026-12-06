@@ -589,7 +589,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_power_panels() {
         for s in [1, 2] {
             let mut t = Panel::turn_off(First::StandBy {

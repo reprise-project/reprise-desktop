@@ -1542,7 +1542,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_browsefolder() {
         let theme = Theme::default();
         let t = text();

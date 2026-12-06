@@ -654,7 +654,7 @@ mod tests {
 
     /// Writes target/explorerbar-blue-{blue,olive,silver}-preview.png.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_explorerbar_blue() {
         for v in crate::blue::Variant::ALL {
             let theme = crate::interfaces::blue_theme(v);
@@ -683,7 +683,7 @@ mod tests {
 
     /// Writes target/explorerbar-preview.png.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_explorerbar() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());

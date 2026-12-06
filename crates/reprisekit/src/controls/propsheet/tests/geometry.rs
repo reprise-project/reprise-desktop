@@ -326,7 +326,7 @@ fn draws_the_folder_sheets_frames_and_buttons() {
 
 /// Writes target/propsheet-folder.png.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_propsheet_folder() {
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
@@ -347,7 +347,7 @@ fn render_propsheet_folder() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_propsheet() {
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());

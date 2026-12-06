@@ -654,7 +654,7 @@ mod tests {
 
     /// Writes target/terminal-options-preview.png (the three pages side by side) for a visual check.
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_sheet() {
         use reprisekit::raster::Canvas;
         use reprisekit::text::TextRenderer;

@@ -912,7 +912,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_panel() {
         for (name, c) in pin_cases() {
             let file = format!("displaypanel-{}.png", name.replace(' ', "-"));

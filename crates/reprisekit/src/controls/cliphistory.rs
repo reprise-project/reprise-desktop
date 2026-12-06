@@ -733,7 +733,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_cliphistory_preview() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());

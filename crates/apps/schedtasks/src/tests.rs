@@ -873,7 +873,7 @@ fn the_window_and_its_properties_sit_on_their_pixels_in_every_look() {
 
 /// Writes `target/schedtasks-*.png` for eyeballing; run with `--ignored`.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_schedtasks_preview() {
     for (name, c) in drawn() {
         let name = name.to_lowercase().replace(' ', "-");

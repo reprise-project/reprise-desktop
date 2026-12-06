@@ -726,7 +726,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_endsession() {
         let (text, px) = rend();
         let theme = Theme {

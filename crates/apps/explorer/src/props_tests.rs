@@ -763,7 +763,7 @@ fn the_attribute_question_names_the_change_and_the_scope() {
 
 /// Writes `target/props-file.png` and `target/props-folder.png` for a visual check.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_the_sheets() {
     let theme = Theme {
         access_keys: true,

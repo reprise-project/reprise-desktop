@@ -749,7 +749,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_keydlg() {
         let theme = reprisekit::theme::Theme {
             access_keys: true,

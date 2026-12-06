@@ -49,7 +49,7 @@ fn the_home_trash_watch_follows_its_folder() {
 /// Draws the desktop menu, the place menus and the folder and file icon menus
 /// under Classic into `target/`, for `scripts/pixels-unchanged.sh`.
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_desktop_menu() {
     use reprisekit::controls::menu::{MenuLayout, MenuStyle, draw_menu};
     use reprisekit::raster::{Canvas, write_preview};

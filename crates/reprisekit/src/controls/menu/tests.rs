@@ -1328,7 +1328,7 @@ fn a_radio_entry_draws_a_bullet_instead_of_a_check() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_menu_radio() {
     let theme = wide_theme();
     let text = TextRenderer::load(&FontConfig::default());
@@ -1726,7 +1726,7 @@ fn enter_opens_a_bold_submenu_row() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_nested_menu() {
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());

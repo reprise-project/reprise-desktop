@@ -463,7 +463,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_projector() {
         let text = text();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
