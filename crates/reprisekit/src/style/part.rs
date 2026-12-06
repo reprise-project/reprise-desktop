@@ -75,6 +75,10 @@ pub enum Part {
     TabPane,
     /// A document tab over the frame's glass: Normal, Hot and Checked (open).
     GlassTab,
+    /// A document strip's ground off the frame's glass, the strip's lip in its foot rows.
+    DocStrip,
+    /// A document tab off the frame's glass: Normal, Hot and Checked (open).
+    DocTab,
     /// A command bar's band behind its commands.
     CommandBar,
     /// A command bar command's box: Normal (none), Hot and Pressed.

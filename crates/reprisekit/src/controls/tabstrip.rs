@@ -23,6 +23,7 @@ use crate::look::widgets::{
 };
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
+use crate::style::{Part, State};
 use crate::text::TextRenderer;
 use crate::theme::TextUnits;
 use accesskit::{NodeId, Role};
@@ -508,7 +509,8 @@ pub fn doc_hit(l: &DocLayout, x: i32, y: i32) -> DocHit {
 }
 
 /// Draw a document strip laid out as `l`, a dragged tab last and following the pointer. With
-/// `on_glass` a look with glass tabs draws them and no lip.
+/// `on_glass` a look with glass tabs draws them and no lip; off it a look with its own
+/// [`Part::DocStrip`] lays that under the tabs.
 pub fn doc_draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -522,10 +524,24 @@ pub fn doc_draw(
     let glass = glass_tabs(p, on_glass);
     let lip_y = l.area.y + l.area.height - DOC_LIP;
     let lip = Rect::new(l.area.x, lip_y, l.area.width, DOC_LIP);
-    if !glass {
-        let page = Rect::new(lip.x, lip.y, lip.width, 4 * TAB_H).scaled(s);
-        c.with_clip(lip.scaled(s), |c| draw_page(c, p, page));
-    }
+    let ground = p
+        .look
+        .style()
+        .filter(|st| st.part(Part::DocStrip).is_some());
+    // The open tab runs down to `meet`: the whole lip, or only a DocStrip's line, leaving its
+    // page row whole.
+    let meet = match ground {
+        _ if glass => lip,
+        Some(st) => {
+            st.draw(c, l.area.scaled(s), Part::DocStrip, State::Normal, s);
+            Rect::new(lip.x, lip.y, lip.width, 1)
+        }
+        None => {
+            let page = Rect::new(lip.x, lip.y, lip.width, 4 * TAB_H).scaled(s);
+            c.with_clip(lip.scaled(s), |c| draw_page(c, p, page));
+            lip
+        }
+    };
     let row = Rect::new(l.area.x, l.area.y, l.add.x - l.area.x, l.area.height).scaled(s);
     let dragged = strip.dragging.map(|d| d.tab).filter(|&i| i < l.tabs.len());
     let tab = |c: &mut Canvas, i: usize, dx: i32| {
@@ -544,7 +560,7 @@ pub fn doc_draw(
             close_ptr: close,
         };
         c.with_clip(row, |c| {
-            draw_doc_tab(c, text, p, &t, lip.scaled(s), glass, px)
+            draw_doc_tab(c, text, p, &t, meet.scaled(s), glass, px)
         });
     };
     for i in (0..l.tabs.len().min(strip.labels.len()))
@@ -1265,8 +1281,18 @@ mod tests {
             let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
             looks.push((format!("Glass {mode:?} on glass"), t.clone(), true));
             looks.push((format!("Glass {mode:?} on face"), t, false));
+            looks.push((format!("Onyx {mode:?} on face"), onyx(mode), false));
         }
         looks
+    }
+
+    fn onyx(mode: crate::glass::Mode) -> Theme {
+        let g = crate::glass::Settings {
+            mode,
+            style: crate::glass::Style::Onyx,
+            ..Default::default()
+        };
+        interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
     }
 
     #[test]
@@ -1299,6 +1325,44 @@ mod tests {
                             assert!(ca != cb, "{name} at {s}: {a} and {b} draw alike");
                         }
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_onyx_strips_open_tab_breaks_its_line_and_leaves_the_page_row_whole() {
+        for mode in crate::glass::Mode::ALL {
+            let theme = onyx(mode);
+            for s in [1, 2] {
+                let strip = TabStrip::document(vec![String::new(); 2], 0);
+                let c = doc_strip_in(&theme, &strip, s, false);
+                let text = TextRenderer::load(&theme.fonts);
+                let area = Rect::new(2, 2, 300, doc_height(TextUnits::ONE));
+                let l = doc_layout(&text, theme.fonts.size_px, &strip, area, TextUnits::ONE);
+                let (line, page) = ((area.bottom() - 2) * s, (area.bottom() - 1) * s);
+                let at = |x: i32, y: i32| c.get(x * s, y);
+                let (open, closed) = (l.tabs[0], l.tabs[1]);
+                let lip_line = at(closed.x + 5, line);
+                let white = at(closed.x + 5, page);
+                let what = format!("{mode:?} at {s}");
+                assert_ne!(lip_line, white, "{what}: the line and the page row differ");
+                assert_eq!(
+                    at(open.x + 8, line),
+                    white,
+                    "{what}: the open tab breaks the line"
+                );
+                for x in [open.x, open.right() - 1] {
+                    assert_eq!(
+                        at(x, line),
+                        lip_line,
+                        "{what}: its sides join the line at {x}"
+                    );
+                    assert_eq!(
+                        at(x, page),
+                        white,
+                        "{what}: the page row is whole under {x}"
+                    );
                 }
             }
         }
