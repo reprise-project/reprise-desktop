@@ -437,7 +437,13 @@ impl Explorer {
                 self.connect_to(&text, ctx)
             }
             Command::Navigate(text) => self.navigate(&text, |d| d.is_dir(), ctx),
-            Command::Refresh => self.refresh(ctx),
+            Command::Refresh => {
+                // A relist the user asked for puts the place back in the field.
+                if self.focus == Focus::Address {
+                    self.reset_address_here(ctx);
+                }
+                self.refresh(ctx)
+            }
             Command::Open => self.open_in_program(ctx),
             Command::Run(open) => self.open_selected_as(open, ctx),
             Command::Explore => {

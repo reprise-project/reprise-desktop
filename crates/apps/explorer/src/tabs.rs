@@ -242,6 +242,8 @@ impl Explorer {
         self.sv.set_mode(t.mode);
         self.sv.sort = t.sort;
         self.tab_view = Some((t.place.clone(), t.selected, t.scroll));
+        // A tab on the folder shown relists it, which would keep the field's typing.
+        self.reset_address_here(ctx);
         let reply = self.show(t.place, ctx);
         self.follow_tab_view(ctx);
         Reply {

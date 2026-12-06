@@ -114,6 +114,19 @@ impl Explorer {
         self.address_placed = text.to_string();
     }
 
+    /// [`Explorer::reset_address`] with the text and icon of the place shown.
+    pub(crate) fn reset_address_here(&mut self, ctx: &mut repriseapp::Ctx) {
+        let icon = crate::chrome::address_icon(
+            &mut self.chrome_waits,
+            &mut ctx.icons,
+            &self.place,
+            &self.drives,
+            ctx.theme.text,
+        );
+        let text = self.place.address_in(&self.shares.shares);
+        self.reset_address(&text, icon);
+    }
+
     /// Whether the Address `bar` holds an edit since [`Explorer::reset_address`] last put the
     /// place's text in it: a key, paste or drop (even one undone), another text (a row of the
     /// drop list, which leaves no undo step), or a paste on its way.
