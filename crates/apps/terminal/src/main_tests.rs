@@ -87,25 +87,13 @@ fn quits(t: &mut Terminal, reply: Reply) -> bool {
 }
 
 fn test_ctx() -> Ctx {
-    Ctx {
-        theme: Theme::default(),
-        text: TextRenderer::load(&FontConfig::default()).into(),
-        icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-            "test",
-            &[],
-        )),
-        caret_on: true,
-        size: (800, 600),
-        maximized: false,
-        origin: (0, 0),
-        wake: repriseapp::Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 100,
-    }
+    Ctx::new(
+        Theme::default(),
+        TextRenderer::load(&FontConfig::default()).into(),
+        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
+        repriseapp::Waker::noop(),
+    )
+    .with_size((800, 600))
 }
 
 fn argv(a: &[&str]) -> Vec<OsString> {
@@ -592,25 +580,13 @@ fn the_settings_button_opens_options() {
 }
 
 fn themed_ctx(theme: Theme) -> Ctx {
-    Ctx {
+    Ctx::new(
         theme,
-        text: TextRenderer::load(&FontConfig::default()).into(),
-        icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-            "test",
-            &[],
-        )),
-        caret_on: true,
-        size: (640, 400),
-        maximized: false,
-        origin: (0, 0),
-        wake: repriseapp::Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 100,
-    }
+        TextRenderer::load(&FontConfig::default()).into(),
+        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
+        repriseapp::Waker::noop(),
+    )
+    .with_size((640, 400))
 }
 
 fn in_dir(dir: &std::path::Path, settings: Settings) -> Terminal {

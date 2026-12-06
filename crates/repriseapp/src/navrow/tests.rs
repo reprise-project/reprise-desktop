@@ -9,25 +9,14 @@ const ME: &str = "reprise-network.desktop";
 
 fn ctx() -> Ctx {
     let theme = reprisekit::interfaces::theme_for(Interface::Glass);
-    Ctx {
-        text: Rc::new(TextRenderer::load(&theme.fonts)),
+    let text = Rc::new(TextRenderer::load(&theme.fonts));
+    Ctx::new(
         theme,
-        icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-            "test",
-            &[],
-        )),
-        caret_on: true,
-        size: (792, 400),
-        maximized: false,
-        origin: (0, 0),
-        wake: Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 100,
-    }
+        text,
+        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
+        Waker::noop(),
+    )
+    .with_size((792, 400))
 }
 
 fn nav() -> Nav {

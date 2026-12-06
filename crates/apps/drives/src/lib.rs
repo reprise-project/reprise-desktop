@@ -1017,25 +1017,17 @@ mod tests {
 
     fn test_ctx(text_size: u32) -> Ctx {
         let theme = Theme::default();
-        Ctx {
-            theme: theme.with_text_size(text_size),
-            text: TextRenderer::load(&theme.fonts).into(),
-            icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+        Ctx::new(
+            theme.with_text_size(text_size),
+            TextRenderer::load(&theme.fonts).into(),
+            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
                 "test",
                 &[],
             )),
-            caret_on: true,
-            size: unlock::CLIENT,
-            maximized: false,
-            origin: (0, 0),
-            wake: repriseapp::Waker::noop(),
-            heads: Default::default(),
-            want_tick: Default::default(),
-            output_size: None,
-            tool_frames: Vec::new(),
-            at_pick: false,
-            text_size,
-        }
+            repriseapp::Waker::noop(),
+        )
+        .with_size(unlock::CLIENT)
+        .with_text_size(text_size)
     }
 
     #[test]

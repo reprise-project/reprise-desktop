@@ -4,26 +4,13 @@ use reprisekit::pointer::Interaction;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 fn test_ctx(theme: reprisekit::theme::Theme, size: (i32, i32)) -> Ctx {
-    Ctx {
+    Ctx::new(
         theme,
-        text: reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default())
-            .into(),
-        icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-            "test",
-            &[],
-        )),
-        caret_on: true,
-        size,
-        maximized: false,
-        origin: (0, 0),
-        wake: repriseapp::Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 100,
-    }
+        reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
+        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
+        repriseapp::Waker::noop(),
+    )
+    .with_size(size)
 }
 
 fn ctx() -> Ctx {

@@ -7,25 +7,13 @@ use std::path::Path;
 use std::time::Duration;
 
 fn ctx_with(theme: Theme) -> Ctx {
-    Ctx {
+    Ctx::new(
         theme,
-        text: TextRenderer::load(&FontConfig::default()).into(),
-        icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-            "test",
-            &[],
-        )),
-        caret_on: true,
-        size: NOTE_SIZE,
-        maximized: false,
-        origin: (0, 0),
-        wake: repriseapp::Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 100,
-    }
+        TextRenderer::load(&FontConfig::default()).into(),
+        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
+        repriseapp::Waker::noop(),
+    )
+    .with_size(NOTE_SIZE)
 }
 
 fn test_ctx() -> Ctx {

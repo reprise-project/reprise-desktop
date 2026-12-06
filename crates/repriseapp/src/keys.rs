@@ -187,7 +187,7 @@ pub(crate) fn take_clipboard() -> Reply {
 /// presses, keys and the mouse's side buttons first. First the sheet fits the window ([`PropSheet::fit`], [`PropSheet::fit_tabs`]): a
 /// window cut short or narrow scrolls the page, and one cut narrow wraps the tabs to it. A
 /// window at its program's pick that the compositor cut short grows by the page's scrollbar
-/// ([`PropSheet::fit_bar_room`]). While an arrow is held the host keeps ticking ([`Ctx::want_tick`]).
+/// ([`PropSheet::fit_bar_room`]). While an arrow is held the host keeps ticking (`Ctx::want_tick`).
 pub fn sheet_input(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet::Event> {
     let out = sheet_event(sheet, ev, ctx);
     if sheet.ticking() {
@@ -513,27 +513,18 @@ mod tests {
         use reprisekit::controls::form::Item;
         use reprisekit::controls::propsheet::{self, PropSheet};
         use reprisekit::raster::Rect;
-        let ctx = Ctx {
-            theme: reprisekit::theme::Theme::default(),
-            text: std::rc::Rc::new(reprisekit::text::TextRenderer::load(
+        let ctx = Ctx::new(
+            reprisekit::theme::Theme::default(),
+            std::rc::Rc::new(reprisekit::text::TextRenderer::load(
                 &reprisekit::theme::FontConfig::default(),
             )),
-            icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
                 "test",
                 &[],
             )),
-            caret_on: true,
-            size: (398, 300),
-            maximized: false,
-            origin: (0, 0),
-            wake: crate::Waker::noop(),
-            heads: Default::default(),
-            want_tick: Default::default(),
-            output_size: None,
-            tool_frames: Vec::new(),
-            at_pick: false,
-            text_size: 100,
-        };
+            crate::Waker::noop(),
+        )
+        .with_size((398, 300));
         let page = Form::new(vec![
             Item::label("l", Rect::new(20, 50, 100, 13), "Label"),
             Item::label("low", Rect::new(20, 370, 100, 13), "Low"),
@@ -590,27 +581,19 @@ mod tests {
         use reprisekit::controls::form::Item;
         use reprisekit::controls::propsheet::PropSheet;
         use reprisekit::raster::Rect;
-        let mut ctx = Ctx {
-            theme: reprisekit::theme::Theme::default(),
-            text: std::rc::Rc::new(reprisekit::text::TextRenderer::load(
+        let mut ctx = Ctx::new(
+            reprisekit::theme::Theme::default(),
+            std::rc::Rc::new(reprisekit::text::TextRenderer::load(
                 &reprisekit::theme::FontConfig::default(),
             )),
-            icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
                 "test",
                 &[],
             )),
-            caret_on: true,
-            size: (722, 800),
-            maximized: false,
-            origin: (0, 0),
-            wake: crate::Waker::noop(),
-            heads: Default::default(),
-            want_tick: Default::default(),
-            output_size: None,
-            tool_frames: Vec::new(),
-            at_pick: false,
-            text_size: 200,
-        };
+            crate::Waker::noop(),
+        )
+        .with_size((722, 800))
+        .with_text_size(200);
         let page = Form::new(vec![
             Item::group("group", Rect::new(21, 40, 320, 100), "Group"),
             Item::check("low", 20, 420, "Low"),
@@ -718,27 +701,18 @@ mod tests {
     }
 
     fn blue_ctx() -> Ctx {
-        Ctx {
-            theme: reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue),
-            text: std::rc::Rc::new(reprisekit::text::TextRenderer::load(
+        Ctx::new(
+            reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue),
+            std::rc::Rc::new(reprisekit::text::TextRenderer::load(
                 &reprisekit::theme::FontConfig::default(),
             )),
-            icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
                 "test",
                 &[],
             )),
-            caret_on: true,
-            size: (200, 100),
-            maximized: false,
-            origin: (0, 0),
-            wake: crate::Waker::noop(),
-            heads: Default::default(),
-            want_tick: Default::default(),
-            output_size: None,
-            tool_frames: Vec::new(),
-            at_pick: false,
-            text_size: 100,
-        }
+            crate::Waker::noop(),
+        )
+        .with_size((200, 100))
     }
 
     /// A Blue form window's pointer: a motion over its button lights it,
@@ -875,27 +849,18 @@ mod tests {
     /// A dialog that feeds its form through `form_input` alone gets the clipboard: the copy
     /// and the paste request ride on the program's reply, and the pasted text lands.
     fn test_ctx() -> Ctx {
-        Ctx {
-            theme: reprisekit::theme::Theme::default(),
-            text: std::rc::Rc::new(reprisekit::text::TextRenderer::load(
+        Ctx::new(
+            reprisekit::theme::Theme::default(),
+            std::rc::Rc::new(reprisekit::text::TextRenderer::load(
                 &reprisekit::theme::FontConfig::default(),
             )),
-            icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
                 "test",
                 &[],
             )),
-            caret_on: true,
-            size: (200, 100),
-            maximized: false,
-            origin: (0, 0),
-            wake: crate::Waker::noop(),
-            heads: Default::default(),
-            want_tick: Default::default(),
-            output_size: None,
-            tool_frames: Vec::new(),
-            at_pick: false,
-            text_size: 100,
-        }
+            crate::Waker::noop(),
+        )
+        .with_size((200, 100))
     }
 
     /// A double click on a spinner's number selects all of it, so a digit typed then replaces
@@ -1049,27 +1014,18 @@ mod tests {
     fn sheet_input_copies_cuts_and_pastes_for_the_search_field() {
         use reprisekit::controls::pagelist;
         use reprisekit::controls::propsheet::Hit;
-        let ctx = Ctx {
-            theme: reprisekit::theme::Theme::default(),
-            text: std::rc::Rc::new(reprisekit::text::TextRenderer::load(
+        let ctx = Ctx::new(
+            reprisekit::theme::Theme::default(),
+            std::rc::Rc::new(reprisekit::text::TextRenderer::load(
                 &reprisekit::theme::FontConfig::default(),
             )),
-            icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
                 "test",
                 &[],
             )),
-            caret_on: true,
-            size: (544, 424),
-            maximized: false,
-            origin: (0, 0),
-            wake: crate::Waker::noop(),
-            heads: Default::default(),
-            want_tick: Default::default(),
-            output_size: None,
-            tool_frames: Vec::new(),
-            at_pick: false,
-            text_size: 100,
-        };
+            crate::Waker::noop(),
+        )
+        .with_size((544, 424));
         let ctrl = |ch: u8| {
             Event::Key(KeyInput {
                 sym: u32::from(ch),

@@ -514,26 +514,16 @@ mod tests {
     use std::time::Duration;
 
     fn ctx() -> Ctx {
-        Ctx {
-            theme: reprisekit::theme::Theme::default(),
-            text: reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default())
-                .into(),
-            icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+        Ctx::new(
+            reprisekit::theme::Theme::default(),
+            reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
+            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
                 "test",
                 &[],
             )),
-            caret_on: true,
-            size: (wifi::CLIENT_W, 160),
-            maximized: false,
-            origin: (0, 0),
-            wake: repriseapp::Waker::noop(),
-            heads: Default::default(),
-            want_tick: Default::default(),
-            output_size: None,
-            tool_frames: Vec::new(),
-            at_pick: false,
-            text_size: 100,
-        }
+            repriseapp::Waker::noop(),
+        )
+        .with_size((wifi::CLIENT_W, 160))
     }
 
     /// An expected request `id` for connection `uuid`'s Wi-Fi key, come at `at`.

@@ -776,11 +776,9 @@ mod tests {
     fn the_list_cut_short_is_read_inside_the_bodys_view() {
         let t = t();
         let (w, forms) = cut_short_search(&t, 12);
-        let ctx = Ctx {
-            text_size: 150,
-            size: w.page.fit.client(),
-            ..crate::tests::test_ctx()
-        };
+        let ctx = crate::tests::test_ctx()
+            .with_text_size(150)
+            .with_size(w.page.fit.client());
         let mut tree = Tree::window("wizard", ctx.size);
         w.access(&mut tree, &ctx);
         let view = (tree.nodes())

@@ -129,25 +129,13 @@ fn replace_file(path: &Path, text: &str) {
 /// so every lookup answers `None`.
 pub(crate) fn test_ctx() -> Ctx {
     test_env();
-    Ctx {
-        theme: Theme::default(),
-        text: TextRenderer::load(&FontConfig::default()).into(),
-        icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-            "test",
-            &[],
-        )),
-        caret_on: true,
-        size: (792, 573),
-        maximized: false,
-        origin: (0, 0),
-        wake: repriseapp::Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 100,
-    }
+    Ctx::new(
+        Theme::default(),
+        TextRenderer::load(&FontConfig::default()).into(),
+        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
+        repriseapp::Waker::noop(),
+    )
+    .with_size((792, 573))
 }
 
 /// Hands `ex` the token one of its replies asked for ([`Reply::handoffs`]), as the host does.

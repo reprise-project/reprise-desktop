@@ -980,22 +980,14 @@ mod tests {
             };
             let theme =
                 reprisekit::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-            let mut ctx = Ctx {
-                text: reprisekit::text::TextRenderer::load(&theme.fonts).into(),
-                icons: IconCache::new(IconTheme::load("test", &[])),
-                caret_on: true,
-                size: (10, 10),
-                maximized: false,
-                origin: (0, 0),
-                wake: repriseapp::Waker::noop(),
-                heads: Default::default(),
-                want_tick: Default::default(),
-                output_size: None,
-                tool_frames: Vec::new(),
-                at_pick: false,
-                text_size: 100,
+            let text = std::rc::Rc::new(reprisekit::text::TextRenderer::load(&theme.fonts));
+            let mut ctx = Ctx::new(
                 theme,
-            };
+                text,
+                IconCache::new(IconTheme::load("test", &[])),
+                repriseapp::Waker::noop(),
+            )
+            .with_size((10, 10));
             let mut app = PowerApp {
                 power: Power {
                     battery: Some(Battery::default()),
