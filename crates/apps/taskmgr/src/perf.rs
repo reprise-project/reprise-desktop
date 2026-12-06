@@ -1623,7 +1623,9 @@ fn part_lines(r: &PartReading) -> Row {
         [] => tr!("part-not-mounted"),
         m => m.join(", "),
     };
-    let fill = r.usage.map(|(u, t)| u as f64 / t as f64);
+    let fill = (r.usage)
+        .filter(|&(_, t)| t > 0)
+        .map(|(u, t)| u as f64 / t as f64);
     Row {
         name: format!("/dev/{}", p.name),
         aside: p.fs.clone().unwrap_or_default(),
