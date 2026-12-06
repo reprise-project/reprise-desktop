@@ -440,21 +440,27 @@ pub fn access(t: &mut TaskMgr, tree: &mut Tree, ctx: &Ctx) {
     let tabs = tabstrip::access(&t.tabs, &lay.tabs, tree, ROOT, "tabs");
     let mut focus = tabs.get(t.tabs.open).copied();
     if let Some(r) = lay.list {
+        let (key, name) = match t.page() {
+            Page::Applications => ("programs", tr!("list-applications")),
+            Page::Services => ("services", tr!("list-services")),
+            Page::Users => ("users", tr!("list-users")),
+            Page::Networking => ("connections", tr!("list-networking")),
+            _ => ("processes", tr!("list-processes")),
+        };
         focus = Some(match t.page() {
-            Page::Applications => {
-                (t.apps.view).access(&t.apps.layout(r, ctx), tree, ROOT, "programs")
-            }
-            Page::Services => {
-                (t.svc.list.view).access(&t.svc.list.layout(r, ctx), tree, ROOT, "services")
-            }
+            Page::Applications => (t.apps.view).access(&t.apps.layout(r, ctx), tree, ROOT, key),
+            Page::Services => (t.svc.list.view).access(&t.svc.list.layout(r, ctx), tree, ROOT, key),
             Page::Users => {
-                (t.users.list.view).access(&t.users.list.layout(r, ctx), tree, ROOT, "users")
+                (t.users.list.view).access(&t.users.list.layout(r, ctx), tree, ROOT, key)
             }
             Page::Networking => {
-                (t.net.list.view).access(&t.net.list.layout(r, ctx), tree, ROOT, "connections")
+                (t.net.list.view).access(&t.net.list.layout(r, ctx), tree, ROOT, key)
             }
-            _ => (t.procs.view).access(&t.procs.layout(r, ctx), tree, ROOT, "processes"),
+            _ => (t.procs.view).access(&t.procs.layout(r, ctx), tree, ROOT, key),
         });
+        if let Some(n) = tree.get_mut(Tree::id_of(ROOT, key)) {
+            n.set_label(name);
+        }
     }
     let view = (lay.perf.as_ref()).and_then(|perf| perf::column_access(t, tree, perf));
     let form_focus = t.form.access_in(tree, ROOT, view, &ctx.text, px);

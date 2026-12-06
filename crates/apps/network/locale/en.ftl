@@ -1,5 +1,8 @@
 # Network Connections: the connection list, status, key and VPN dialogs, the hotspot and the tray.
 
+# The connection list, as a screen reader calls it
+folder-list = Connections
+
 ## Create Hotspot
 hotspot-title = Create Hotspot
 hotspot-intro = Share this computer's connection with other devices over Wi-Fi.
@@ -44,6 +47,8 @@ chooser-intro =
     Click an item in the list below to connect to a wireless network in range
     or to get more information.
 chooser-heading = Choose a wireless network
+# The network list, as a screen reader calls it
+chooser-list = Wireless networks
 chooser-connecting = Connecting
 chooser-connected = Connected
 chooser-automatic = Automatic
@@ -307,6 +312,14 @@ eap-remember = &Remember this password
 eap-retype = Keys came too early, so the password was cleared.
 eap-connect = &Connect
 eap-browse = Browse...
+# What a screen reader calls a Browse... button here or on the OpenVPN sheet, by the field it fills.
+browse-name = { $field ->
+        [ca] Browse for the CA certificate
+        [cert] Browse for the user certificate
+        [key] Browse for the private key
+        [static] Browse for the static key file
+       *[other] Browse for a file
+    }
 
 ## OpenVPN connection sheet
 ovpn-auth-tls = Certificates (TLS)
@@ -349,6 +362,8 @@ wg-note =
     Search domains may go among the DNS servers.
 wg-peer-new = (new peer)
 wg-peer-line = Peer { $number }: { $what }
+# The peer list, as a screen reader calls it
+wg-peer-list = Peers
 wg-add = A&dd
 wg-remove = &Remove
 wg-peer-group = Peer

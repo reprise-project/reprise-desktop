@@ -18,6 +18,13 @@ tab-applications = Applications
 tab-processes = Processes
 tab-performance = Performance
 tab-services = Services
+# What a screen reader calls the list on each page, and the devices down Performance's side.
+list-applications = Applications
+list-processes = Processes
+list-services = Services
+list-users = Users
+list-networking = Connections
+list-devices = Devices
 column-status = Status
 task-untitled = Untitled window
 program-not-responding = { $name } (Not Responding)

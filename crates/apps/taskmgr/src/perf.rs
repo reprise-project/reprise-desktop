@@ -1813,6 +1813,9 @@ pub fn access(
         ROOT,
         "devices",
     );
+    if let Some(n) = tree.get_mut(Tree::id_of(ROOT, "devices")) {
+        n.set_label(tr!("list-devices"));
+    }
     let sp = spec(lay.pane);
     let shown = shown(t);
     for ((rs, row), a) in sp.rows.iter().zip(&lay.rows).zip(&shown.art) {
