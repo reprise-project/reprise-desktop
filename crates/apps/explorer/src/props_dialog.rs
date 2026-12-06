@@ -118,6 +118,10 @@ pub struct Props {
     pub restore: Option<crate::fileops::BinItem>,
     /// Over a mounted drive: where it is mounted, which Eject acts on.
     pub drive: Option<PathBuf>,
+    /// The drive's volume when its label can change: the name field is its label.
+    pub relabel: Option<reprisefs::udisks::Volume>,
+    /// A label this sheet asked for is being written: Apply stays grey and OK waits for it.
+    pub labelling: bool,
     /// Over several items: the set's page ([`filesheet::set_rows`]); nothing renames, OK and Apply
     /// write Read-only and Hidden across the set.
     pub set: Option<SetInfo>,
@@ -172,6 +176,7 @@ pub fn drive_facts(d: &reprisefs::places::Drive) -> filesheet::DriveFacts {
         space: (d.used, d.total),
         device: d.device.clone(),
         eject: false,
+        label: None,
     }
 }
 
@@ -206,7 +211,7 @@ impl Props {
     /// The name OK gives the item ([`reprisefs::props::rename_for`]); the refusal text when the
     /// rename rules refuse the typed one.
     pub fn new_name(&self) -> Result<Option<std::ffi::OsString>, String> {
-        if self.set.is_some() {
+        if self.set.is_some() || self.drive.is_some() {
             return Ok(None);
         }
         reprisefs::props::rename_for(
@@ -269,8 +274,17 @@ impl Props {
         }
     }
 
+    /// The label typed for a drive that takes one, when it differs from the one it opened with
+    /// and no label is being written.
+    pub fn label_move(&self) -> Option<String> {
+        self.relabel.as_ref().filter(|_| !self.labelling)?;
+        let typed = self.name();
+        (typed != self.opened_name.trim()).then_some(typed)
+    }
+
     pub fn dirty(&self) -> bool {
         self.new_name() != Ok(None)
+            || self.label_move().is_some()
             || !self.attrs().is_empty()
             || self.hidden().is_some()
             || !self.summary_moves().is_empty()
@@ -405,4 +419,4 @@ pub(crate) fn folder_has_contents(path: &Path) -> bool {
 
 #[cfg(test)]
 #[path = "props_tests.rs"]
-mod tests;
+pub(crate) mod tests;

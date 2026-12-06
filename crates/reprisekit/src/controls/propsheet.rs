@@ -495,7 +495,7 @@ impl PropSheet {
     }
 
     /// Whether Apply is lit on the open page.
-    fn apply_lit(&self) -> bool {
+    pub fn apply_lit(&self) -> bool {
         matches!(
             self.open().item(APPLY).map(|it| &it.control),
             Some(Control::Button { enabled: true, .. })

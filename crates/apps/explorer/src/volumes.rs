@@ -468,13 +468,19 @@ impl Explorer {
     /// The volume Rename relabels for Computer's row `i`: one whose file system UDisks2 can label
     /// and that is not the system's own.
     pub(crate) fn relabel_target(&self, i: usize) -> Option<Volume> {
-        if self.place != Place::Computer || self.udisks.is_none() {
+        if self.place != Place::Computer {
             return None;
         }
         let it = self.items.get(i)?;
         place::row_volume(&self.volumes, it)
-            .filter(|v| self.volumes.can_label(v) && !v.holds_system() && !v.read_only)
+            .filter(|v| self.labelable(v))
             .cloned()
+    }
+
+    /// Whether `v` takes a new label: a file system UDisks2 can label, writable and not the
+    /// system's own.
+    pub(crate) fn labelable(&self, v: &Volume) -> bool {
+        self.udisks.is_some() && self.volumes.can_label(v) && !v.holds_system() && !v.read_only
     }
 
     /// The name of Computer's row `i` when it is a read-only file system, which Rename leaves
@@ -500,9 +506,6 @@ impl Explorer {
     /// name the drive cannot take reopens the box on the typed text under the box saying why.
     /// The drives are scanned again once it lands, for the new name.
     pub(crate) fn relabel(&mut self, i: usize, picked: Volume, text: &str, ctx: &mut Ctx) -> Reply {
-        let Some(udisks) = self.udisks.clone() else {
-            return Reply::none();
-        };
         let label = text.trim().to_string();
         if label == label_text(&picked) || label == picked.full_label {
             return Reply::none();
@@ -514,20 +517,106 @@ impl Explorer {
             self.open_relabel_box(i, picked, text, ctx);
             return self.message_box(&tr!("volumes-relabel-rename"), why, ctx);
         }
+        self.write_label(picked, label, None, ctx)
+    }
+
+    /// OK or Apply on a drive's sheet with `label` typed in its name field, for `picked` as it is
+    /// now: checked as Rename checks it, a refusal said over the sheet, which stays up. The sheet
+    /// waits for the write: once it lands OK closes the sheet and Apply keeps it with the new label
+    /// as the one it holds; a failure or a dismissed prompt leaves the typed label to apply again.
+    pub(crate) fn relabel_from_sheet(
+        &mut self,
+        picked: Volume,
+        label: String,
+        sheet: crate::dialogs::SheetId,
+        close: bool,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let title = tr!("volumes-relabel-rename");
+        // An Apply before this one changed the label the sheet opened with, so the drive is
+        // matched by what a label leaves alone.
+        let now = (self.volumes.volume(&picked.path))
+            .filter(|v| {
+                v.uuid == picked.uuid && v.fs_type == picked.fs_type && v.size == picked.size
+            })
+            .cloned();
+        let Some(picked) = now else {
+            return self.message_over(Some(sheet), &title, drive_changed(), ctx);
+        };
+        if let Some(why) = refused_label(&picked.fs_type, &label) {
+            return self.message_over(Some(sheet), &title, why, ctx);
+        }
+        self.write_label(picked, label, Some((sheet, close)), ctx)
+    }
+
+    /// Sets `picked`'s label to `label` on a job, polkit perhaps prompting first; a failure says
+    /// why in a box, over the sheet `on` names while it is up. The drives are scanned again once
+    /// it lands.
+    fn write_label(
+        &mut self,
+        picked: Volume,
+        label: String,
+        on: Option<(crate::dialogs::SheetId, bool)>,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let Some(udisks) = self.udisks.clone() else {
+            return Reply::none();
+        };
+        if let Some((sheet, _)) = on
+            && let Some(p) = self.props.as_mut().filter(|p| p.id() == sheet)
+        {
+            p.labelling = true;
+            p.sheet.set_apply_enabled(false);
+        }
         let name = picked.name(self.volumes.disk_of(&picked));
         self.spawn_job(ctx, move || {
             let done = udisks.set_label(&picked.path, &label);
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match done {
-                Ok(()) => ex.relabelled(ctx),
-                Err(e) if e.kind == ErrorKind::Cancelled => Reply::redraw(),
-                Err(e) => {
-                    log::info!("explorer: relabelling {}: {e}", picked.path);
-                    let text = relabel_failed_text(&name, &picked.fs_type, &e);
-                    ex.message_box(&tr!("volumes-relabel-rename"), text, ctx)
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+                let wrote = done.is_ok().then_some(label.as_str());
+                let shown = match on {
+                    Some((sheet, close)) => ex.label_landed(sheet, wrote, close, ctx),
+                    None => Reply::redraw(),
+                };
+                match done {
+                    Ok(()) => shown.and(ex.relabelled(ctx)),
+                    Err(e) if e.kind == ErrorKind::Cancelled => shown,
+                    Err(e) => {
+                        log::info!("explorer: relabelling {}: {e}", picked.path);
+                        let text = relabel_failed_text(&name, &picked.fs_type, &e);
+                        let title = tr!("volumes-relabel-rename");
+                        shown.and(ex.message_over(on.map(|(s, _)| s), &title, text, ctx))
+                    }
                 }
             })
         });
         Reply::redraw()
+    }
+
+    /// The sheet `sheet`, while it is up, after its label write ended: `wrote` is the label set,
+    /// None when nothing was. OK's sheet closes on a written label.
+    fn label_landed(
+        &mut self,
+        sheet: crate::dialogs::SheetId,
+        wrote: Option<&str>,
+        close: bool,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        if !self.sheet_up(sheet) {
+            return Reply::redraw();
+        }
+        if close && wrote.is_some() {
+            return self.close_props(ctx);
+        }
+        if let Some(p) = self.props.as_mut() {
+            p.labelling = false;
+            if let Some(label) = wrote {
+                p.opened_name = label.to_string();
+            }
+            let on = p.dirty();
+            p.sheet.set_apply_enabled(on);
+        }
+        // The answer lands on a wake, which redraws no window of its own.
+        Reply::redraw_all()
     }
 
     /// Computer's refresh scans the drives again; elsewhere only the scan runs.

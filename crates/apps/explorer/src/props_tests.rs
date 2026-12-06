@@ -183,6 +183,8 @@ fn props(info: FileInfo) -> Props {
         opened_name: name,
         restore: None,
         drive: None,
+        relabel: None,
+        labelling: false,
         set: None,
         robots: None,
         adv: None,
@@ -2586,4 +2588,66 @@ fn the_roots_sheet_is_a_drive_sheet_that_walks_nothing() {
     assert_eq!(p.drive.as_deref(), Some(Path::new("/")));
     assert_eq!(p.info.contains, None, "no walk ran");
     assert!(!p.dirty());
+}
+
+/// A drive sheet over `volume`, its name field holding the label it opened with.
+pub(crate) fn drive_sheet(volume: reprisefs::udisks::Volume, label: &str) -> Props {
+    use reprisekit::controls::filesheet::{DRIVE_SHEET_H, DriveFacts, drive_page};
+    let mut p = props(info(true));
+    let facts = DriveFacts {
+        label: Some(label.into()),
+        ..Default::default()
+    };
+    let page = drive_page(&facts, "USB Drive", None);
+    p.sheet = PropSheet::new(&["General"], vec![page], (SHEET_W, DRIVE_SHEET_H));
+    p.drive = Some(PathBuf::from("/run/media/u/STICK"));
+    p.relabel = Some(volume);
+    p.opened_name = label.into();
+    p.opened_read_only = reprisekit::controls::filesheet::read_only(p.general());
+    p
+}
+
+/// Types `text` into the sheet's name field.
+pub(crate) fn type_name(p: &mut Props, text: &str) {
+    if let Some(Item {
+        control: Control::Edit { edit, .. },
+        ..
+    }) = p.sheet.open_mut().item_mut(NAME)
+    {
+        *edit = TextEdit::new(text, false);
+    }
+}
+
+#[test]
+fn a_drive_sheet_moves_its_label_and_never_renames_its_mount() {
+    let mut p = drive_sheet(reprisefs::udisks::Volume::default(), "STICK");
+    assert_eq!(p.label_move(), None);
+    assert!(!p.dirty());
+
+    type_name(&mut p, "PHOTOS");
+    assert_eq!(p.label_move().as_deref(), Some("PHOTOS"));
+    assert!(p.dirty(), "Apply lights");
+    assert_eq!(p.new_name(), Ok(None), "the mount folder keeps its name");
+    p.labelling = true;
+    assert_eq!(
+        p.label_move(),
+        None,
+        "nothing to apply while a label is written"
+    );
+    p.labelling = false;
+    p.relabel = None;
+    assert_eq!(
+        p.label_move(),
+        None,
+        "a drive that takes no label moves none"
+    );
+}
+
+#[test]
+fn a_label_with_spaces_around_it_opens_clean() {
+    let mut p = drive_sheet(reprisefs::udisks::Volume::default(), " data ");
+    assert_eq!(p.label_move(), None);
+    assert!(!p.dirty());
+    type_name(&mut p, "data");
+    assert_eq!(p.label_move(), None, "the spaces alone are no change");
 }

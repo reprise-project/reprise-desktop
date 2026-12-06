@@ -435,6 +435,8 @@ impl Explorer {
             opened_name: String::new(),
             caption: it.label().to_string(),
             drive: None,
+            relabel: None,
+            labelling: false,
             restore: Some(crate::fileops::BinItem {
                 path: it.path.clone(),
                 record: it.trashed.as_deref().cloned(),
@@ -456,7 +458,7 @@ impl Explorer {
     }
 
     /// A mounted drive's sheet ([`filesheet::drive_page`]): its space as the file system reports
-    /// it. Nothing on it changes.
+    /// it. Only a label it can take changes.
     fn build_drive_props(
         &self,
         g: &Glanced,
@@ -467,8 +469,13 @@ impl Explorer {
         let names = [d.kind().icon(), "drive-harddisk"];
         let icon = waits.first(&mut ctx.icons, &names, ICON_PX);
         let name = d.name();
+        let relabel = crate::place::volume_at(&self.volumes, &d.mount)
+            .filter(|v| self.labelable(v))
+            .cloned();
+        let label = relabel.as_ref().map(crate::volumes::label_text);
         let facts = filesheet::DriveFacts {
             eject: crate::place::eject_target_at(&self.volumes, &d.mount).is_some(),
+            label: label.clone(),
             ..crate::props_dialog::drive_facts(d)
         };
         let page = filesheet::drive_page(&facts, &name, icon);
@@ -479,10 +486,12 @@ impl Explorer {
         );
         Props {
             opened_read_only: filesheet::read_only(&sheet.pages[0]),
-            opened_name: String::new(),
+            opened_name: label.unwrap_or_default(),
             caption: name,
             restore: None,
             drive: Some(d.mount.clone()),
+            relabel,
+            labelling: false,
             info: g.info.clone(),
             set: None,
             robots: None,
@@ -572,6 +581,8 @@ impl Explorer {
             caption: title,
             restore: None,
             drive: None,
+            relabel: None,
+            labelling: false,
             set: None,
             robots: filesheet::robots_states(info.robots.map(|r| r.map(Some))),
             adv: None,
@@ -692,6 +703,8 @@ impl Explorer {
             caption,
             restore: None,
             drive: None,
+            relabel: None,
+            labelling: false,
             info,
             robots: filesheet::robots_states(set.robots),
             adv: None,
@@ -964,6 +977,12 @@ impl Explorer {
             return Reply::none();
         };
         let sheet = p.id();
+        if p.labelling {
+            return Reply::none();
+        }
+        if let (Some(picked), Some(label)) = (p.relabel.clone(), p.label_move()) {
+            return self.relabel_from_sheet(picked, label, sheet, close, ctx);
+        }
         if let Some(set) = &p.set {
             let (paths, attrs, hidden) = (set.paths.clone(), p.attrs(), p.hidden());
             let Some(icon) = p.icon_chosen.clone() else {

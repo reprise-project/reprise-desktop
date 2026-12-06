@@ -966,6 +966,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: b
             space: (13_207_024_435, 64_317_079_142),
             device: "/dev/sdb1".into(),
             eject: true,
+            label: Some("KINGSTON".into()),
         };
         let page = filesheet::drive_page(&facts, "USB Drive", None);
         let sheet = PropSheet::new(
