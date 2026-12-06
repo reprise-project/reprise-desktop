@@ -404,8 +404,8 @@ pub fn page(s: &Settings, a: Area) -> Form {
 }
 
 /// Rebuild the page when it was built for another interface than `s`'s, keeping the focus and the
-/// preview face, grey the backdrop rows while the glass is opaque, and draw the sample in `s`'s
-/// look, in the face the preview radios pick.
+/// preview face, grey the backdrop rows while the glass is opaque, put the intensity slider on
+/// `s`'s intensity, and draw the sample in `s`'s look, in the face the preview radios pick.
 pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     let at = Page::Appearance.index();
     let id = scheme_id(interface(s));
@@ -435,6 +435,9 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     let frosted =
         glass::Material::parse(&s.glass_material).unwrap_or_default() == glass::Material::Frosted;
     form.set_enabled("glass_streaks", s.glass_transparency && frosted);
+    if let Some(Control::TrackBar(t)) = form.item_mut("glass_intensity").map(|i| &mut i.control) {
+        t.set(s.glass_intensity.clamp(0, 100) as usize);
+    }
     for id in DARK_HOURS {
         form.set_enabled(id, s.mode == AppearanceMode::Hours.as_str());
     }

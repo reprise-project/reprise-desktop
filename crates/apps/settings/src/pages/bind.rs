@@ -1256,11 +1256,17 @@ pub fn read_one(sheet: &PropSheet, id: &str, s: &mut Settings) {
                     }
                 }
                 (Bind::GlassColor(_, at), Control::Combo(c)) => {
-                    let v = match reprisekit::glass::swatch_names().nth(c.selected) {
-                        Some(n) => n.to_string(),
+                    let swatch = reprisekit::glass::SWATCHES.get(c.selected);
+                    let v = match swatch {
+                        Some(w) => w.name.to_string(),
                         None => s.glass_custom.clone(),
                     };
                     if !v.is_empty() {
+                        if let Some(w) = swatch
+                            && crate::model::glass_swatch(at.get(s)) != Some(w.name)
+                        {
+                            s.glass_intensity = w.intensity.into();
+                        }
                         *at.get_mut(s) = v;
                     }
                 }
