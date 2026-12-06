@@ -644,10 +644,16 @@ impl Explorer {
     }
 
     /// The open sheet's drive once its label is `label`, told apart by its mount folder when
-    /// another plugged-in drive now shares its name, as Computer names it after the rescan.
-    fn drive_labelled(&self, label: &str) -> Option<reprisefs::places::Drive> {
-        let mut d = self.props.as_ref()?.drive.clone()?;
-        d.label = (!label.is_empty()).then(|| label.to_string());
+    /// another plugged-in drive now shares its name, as Computer names it after the rescan. A
+    /// disk image without a label is named by UDisks2's name for its volume.
+    pub(crate) fn drive_labelled(&self, label: &str) -> Option<reprisefs::places::Drive> {
+        let p = self.props.as_ref()?;
+        let mut d = p.drive.clone()?;
+        let label = (!label.is_empty()).then(|| label.to_string());
+        d.label = match p.volume.as_ref().filter(|v| v.image.is_some()) {
+            Some(v) => Some(Volume { label, ..v.clone() }.name(None)),
+            None => label,
+        };
         let mut all: Vec<_> = (self.drives.iter())
             .filter(|o| o.mount != d.mount)
             .cloned()

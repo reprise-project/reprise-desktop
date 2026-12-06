@@ -316,6 +316,20 @@ impl Explorer {
         self.due_sheet(read, None, ctx)
     }
 
+    /// The sheet of the folder `dir` as though drive `d` were read mounted there.
+    #[cfg(test)]
+    pub(crate) fn open_drive_sheet(
+        &mut self,
+        dir: &Path,
+        d: reprisefs::places::Drive,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let (apps, globs) = (self.app_index.clone(), self.globs.clone());
+        let mut g = glance(dir, "", &apps, &globs, None, 1).expect("the folder read");
+        g.drive = Some(d);
+        self.open_sheet(SheetRead::One(g, String::new()), ctx)
+    }
+
     /// [`Explorer::open_sheet`] for the sheet read again after a write for `was`
     /// ([`Explorer::sheet_showing`]): the boxes it raised stay up over it. The read is dropped
     /// once no such sheet is up, or while another file's sheet waits to replace it.
@@ -482,7 +496,7 @@ impl Explorer {
     }
 
     /// A mounted drive's sheet ([`filesheet::drive_page`]): its space as the file system reports
-    /// it. Only a label it can take changes.
+    /// it, named as Computer's row names it. Only a label it can take changes.
     fn build_drive_props(
         &self,
         g: &Glanced,
@@ -490,6 +504,7 @@ impl Explorer {
         waits: &mut IconWaits,
         ctx: &mut Ctx,
     ) -> Props {
+        let d = &self.listed_drive(d);
         let names = [d.kind().icon(), "drive-harddisk"];
         let icon = waits.first(&mut ctx.icons, &names, ICON_PX);
         let name = d.name();
@@ -587,6 +602,20 @@ impl Explorer {
             walk: Default::default(),
             opened: 0,
             sheet,
+        }
+    }
+
+    /// Drive `d`, read at its mount, as the drive scan lists it there, with the space `d` read:
+    /// the scan names a disk image by what UDisks2 knows of it and marks drives sharing a name.
+    fn listed_drive(&self, d: &reprisefs::places::Drive) -> reprisefs::places::Drive {
+        match self.drives.iter().find(|o| o.mount == d.mount) {
+            Some(listed) => reprisefs::places::Drive {
+                total: d.total,
+                free: d.free,
+                used: d.used,
+                ..listed.clone()
+            },
+            None => d.clone(),
         }
     }
 

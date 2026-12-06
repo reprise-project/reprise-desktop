@@ -2648,6 +2648,58 @@ fn an_unmounted_volumes_sheet_is_a_drive_sheet_without_space() {
     assert!(ex.props.is_none(), "a volume pulled out closes its sheet");
 }
 
+/// A mounted disk image without a label is named by its file on its sheet, as its row in
+/// Computer names it, with the space read at its mount; a cleared label names it so again.
+#[test]
+fn a_mounted_images_sheet_is_named_as_its_row_in_computer() {
+    use crate::place::Place;
+    use reprisefs::udisks::{Image, Snapshot, Volume};
+    let dir = tempfile::tempdir().expect("a folder to read for the mount");
+    let mut ctx = crate::tests::test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    let image = Volume {
+        path: "/block/loop0".into(),
+        device: "/dev/loop0".into(),
+        fs_type: "vfat".into(),
+        uuid: "uuid-image".into(),
+        size: 64 << 20,
+        filesystem: true,
+        mounts: vec!["/run/media/u/K6C".into()],
+        image: Some(Image {
+            file: "/home/u/k6c.img".into(),
+            loop_path: "/block/loop0".into(),
+        }),
+        ..Default::default()
+    };
+    let snap = Snapshot {
+        volumes: vec![image],
+        ..Default::default()
+    };
+    ex.volumes_changed(snap, &mut ctx);
+    let read = reprisefs::places::Drive {
+        mount: "/run/media/u/K6C".into(),
+        device: "/dev/loop0".into(),
+        fs: "vfat".into(),
+        label: None,
+        removable: true,
+        optical: false,
+        total: 64 << 20,
+        free: 60 << 20,
+        used: 4 << 20,
+        twin: false,
+    };
+
+    ex.open_drive_sheet(dir.path(), read, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let p = ex.props.as_ref().expect("the sheet");
+    assert_eq!(p.title(), "k6c.img Properties");
+    assert_eq!(row_value(&ex, "v_free"), format_size(60 << 20));
+    assert_eq!(
+        ex.drive_labelled("").map(|d| d.name()).as_deref(),
+        Some("k6c.img")
+    );
+}
+
 /// The root's sheet is the drive's: its space without a walk of the files on it, and nothing to
 /// rename.
 #[test]
