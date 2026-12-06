@@ -187,7 +187,11 @@ struct Paint {
     after_save: Option<Then>,
     about: bool,
     open: Option<FileDlg>,
+    /// The Open dialog that is up is Edit > Paste From: its pick floats on the picture.
+    paste_from: bool,
     saveas: Option<FileDlg>,
+    /// The Save As dialog that is up is Edit > Copy To, writing this selection.
+    copy_to: Option<Bitmap>,
     host: Host,
     dialog_text: Rc<TextRenderer>,
     dialog_px: u32,
@@ -270,7 +274,9 @@ impl Paint {
             after_save: None,
             about: false,
             open: None,
+            paste_from: false,
             saveas: None,
+            copy_to: None,
             host: Host::default(),
             dialog_text: repriseapp::start_text(),
             dialog_px: repriseapp::start_px(),
@@ -407,14 +413,11 @@ impl App for Paint {
                 modal: true,
             });
         }
-        for (id, dlg, title) in [
-            (OPEN, &self.open, tr!("title-open")),
-            (SAVEAS, &self.saveas, tr!("title-save-as")),
-        ] {
+        for (id, dlg) in [(OPEN, &self.open), (SAVEAS, &self.saveas)] {
             if let Some(d) = dlg {
                 kids.push(Child {
                     id,
-                    title,
+                    title: d.title().to_string(),
                     size: d.client(),
                     fixed: false,
                     modal: true,

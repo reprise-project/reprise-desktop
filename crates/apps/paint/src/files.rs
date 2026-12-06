@@ -1,5 +1,6 @@
-//! New, Open, Save, Save As and Set as Desktop Background, the save prompt before a picture with
-//! changes is let go, and the Open and Save As dialogs as this host runs them.
+//! New, Open, Save, Save As, Copy To, Paste From and Set as Desktop Background, the save prompt
+//! before a picture with changes is let go, and the Open and Save As dialogs as this host runs
+//! them.
 
 use super::*;
 use repriseapp::filedlg::{Driven, taken};
@@ -26,6 +27,8 @@ pub(crate) type Encoder = fn(&Bitmap, &Still) -> Result<Vec<u8>, String>;
 enum Dest {
     /// Its file, then [`After`].
     File(PathBuf, After),
+    /// Copy To's file, written with this selection instead of the picture.
+    Copy(PathBuf, Bitmap),
     /// The zip it came out of, then `Then` once that lands.
     Zip(Option<Then>),
 }
@@ -49,8 +52,19 @@ impl Paint {
     }
 
     pub(crate) fn open_dialog_files(&mut self) {
-        let dlg = self.dialog_at(Fields {
-            title: tr!("title-open"),
+        self.open = Some(self.picture_dialog(tr!("title-open")));
+        self.paste_from = false;
+    }
+
+    /// Edit > Paste From: Open's dialog, whose pick floats on the picture as a paste does.
+    pub(crate) fn paste_from_dialog(&mut self) {
+        self.open = Some(self.picture_dialog(tr!("title-paste-from")));
+        self.paste_from = true;
+    }
+
+    fn picture_dialog(&mut self, title: String) -> FileDlg {
+        self.dialog_at(Fields {
+            title,
             accept_label: tr!("open-button"),
             mode: DlgMode::Open,
             multiple: false,
@@ -61,8 +75,7 @@ impl Paint {
                 saveas::filter(&Still::Bmp),
                 tr!("filter-all"),
             ],
-        });
-        self.open = Some(dlg);
+        })
     }
 
     pub(crate) fn saveas_dialog(&mut self) {
@@ -80,6 +93,25 @@ impl Paint {
             saveas::start_on(&mut dlg, path, self.quality);
         }
         self.saveas = Some(dlg);
+        self.copy_to = None;
+    }
+
+    /// Edit > Copy To: Save As for the selection as it is now; the picture keeps its name and
+    /// its changes.
+    pub(crate) fn copy_to_dialog(&mut self) {
+        let Some(pic) = self.doc.selected() else {
+            return;
+        };
+        let mut dlg = self.dialog_at(Fields {
+            title: tr!("title-copy-to"),
+            accept_label: tr!("save-button"),
+            mode: DlgMode::Save,
+            multiple: false,
+            filters: saveas::filters(),
+        });
+        saveas::add_quality_row(&mut dlg, self.quality);
+        self.saveas = Some(dlg);
+        self.copy_to = Some(pic);
     }
 
     /// `confirm` would ask to save: an edit made, one still open, or text in the Text tool's box.
@@ -163,7 +195,7 @@ impl Paint {
                 self.forget_rescued();
                 self.run(then)
             }
-            (Prompt::Overwrite(path, how), Some(0)) => self.write(path, how, After::SaveAs),
+            (Prompt::Overwrite(path, how), Some(0)) => self.saveas_write(path, how),
             (Prompt::ReadOnly(then), Some(0)) | (Prompt::Update(then), Some(1)) => {
                 self.after_save = then;
                 self.saveas_dialog();
@@ -349,12 +381,16 @@ impl Paint {
         if self.encoding.is_some() || self.zip_save.running() {
             return Reply::redraw_all();
         }
+        let img = match &to {
+            Dest::Copy(_, pic) => pic,
+            _ => &self.doc.img,
+        };
         if !matches!(how, Still::Jxl(_)) {
-            let bytes = file::encode(&self.doc.img, &how);
+            let bytes = file::encode(img, &how);
             return self.encoded(bytes, to);
         }
         let waker = self.waker.clone().unwrap_or_else(Waker::noop);
-        let img = self.doc.img.clone();
+        let img = img.clone();
         let encode = self.encoder;
         match Worker::spawn("paint-encode", waker, move || encode(&img, &how)) {
             Ok(job) => {
@@ -387,7 +423,8 @@ impl Paint {
 
     fn encoded(&mut self, bytes: Result<Vec<u8>, String>, to: Dest) -> Reply {
         let (path, after) = match to {
-            Dest::File(path, after) => (path, after),
+            Dest::File(path, after) => (path, Some(after)),
+            Dest::Copy(path, _) => (path, None),
             Dest::Zip(then) => {
                 self.update_zip(bytes, then);
                 return Reply::redraw_all();
@@ -403,22 +440,39 @@ impl Paint {
             ));
             return Reply::redraw_all();
         }
+        let Some(after) = after else {
+            if self
+                .path
+                .as_deref()
+                .is_some_and(|own| same_file(own, &path))
+            {
+                self.doc.dirty = true;
+            }
+            self.close_saveas();
+            return Reply::redraw_all();
+        };
         self.recent.record(&path);
         self.doc.dirty = false;
         self.forget_rescued();
         let then = match after {
             After::Then(then) => then,
             After::SaveAs => {
-                if let Some(q) = self.saveas.as_ref().and_then(saveas::quality) {
-                    self.quality = q;
-                }
+                self.close_saveas();
                 self.path = Some(path);
                 self.zip_entry = None;
-                self.saveas = None;
                 self.after_save.take()
             }
         };
         then.map_or_else(Reply::redraw_all, |then| self.run(then))
+    }
+
+    /// Closes Save As once its file is written, keeping its JPEG quality for the next save.
+    fn close_saveas(&mut self) {
+        if let Some(q) = self.saveas.as_ref().and_then(saveas::quality) {
+            self.quality = q;
+        }
+        self.saveas = None;
+        self.copy_to = None;
     }
 
     /// The picture's file as the desktop background, saved first when it has changes; a copy out
@@ -565,20 +619,40 @@ impl Paint {
             return Reply::none();
         };
         let driven = (self.host).drive(dlg, &ev, &self.dialog_text, &self.forms, ctx);
-        self.open_driven(driven)
+        self.open_driven(driven, ctx)
     }
 
     /// A pick asks to save first when the picture changed while Open was up (a paste answered
-    /// late).
-    pub(crate) fn open_driven(&mut self, driven: Driven) -> Reply {
+    /// late); Paste From's pick floats on the picture instead.
+    pub(crate) fn open_driven(&mut self, driven: Driven, ctx: &Ctx) -> Reply {
         match driven {
             Driven::Reply(r) => *r,
+            Driven::Picked(path) if self.paste_from => self.paste_picked(&path, ctx),
             Driven::Picked(path) => self.confirm(Then::Pick(path)),
             Driven::Cancelled => {
                 self.open = None;
+                self.paste_from = false;
                 Reply::redraw_all()
             }
         }
+    }
+
+    fn paste_picked(&mut self, path: &Path, ctx: &Ctx) -> Reply {
+        match file::load(path) {
+            Ok(pic) => {
+                self.open = None;
+                self.paste_from = false;
+                self.paste_picture(pic, ctx);
+            }
+            Err(e) => {
+                self.error(tr!(
+                    "open-failed",
+                    path = path.display().to_string(),
+                    error = e
+                ));
+            }
+        }
+        Reply::redraw_all()
     }
 
     fn open_picked(&mut self, path: PathBuf) -> Reply {
@@ -618,6 +692,7 @@ impl Paint {
             Driven::Picked(path) => path,
             Driven::Cancelled => {
                 self.saveas = None;
+                self.copy_to = None;
                 self.after_save = None;
                 return Reply::redraw_all();
             }
@@ -626,7 +701,8 @@ impl Paint {
         if self.refused(&path) {
             return Reply::redraw_all();
         }
-        if taken(&path) && self.path.as_deref() != Some(&path) {
+        let own_file = self.copy_to.is_none() && self.path.as_deref() == Some(&path);
+        if taken(&path) && !own_file {
             self.ask(
                 tr!("overwrite", path = path.display().to_string()),
                 vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
@@ -635,8 +711,26 @@ impl Paint {
             );
             return Reply::redraw_all();
         }
-        self.write(path, how, After::SaveAs)
+        self.saveas_write(path, how)
     }
+
+    /// Writes Save As's pick: the picture, or for Copy To its selection.
+    fn saveas_write(&mut self, path: PathBuf, how: Still) -> Reply {
+        let Some(pic) = self.copy_to.clone() else {
+            return self.write(path, how, After::SaveAs);
+        };
+        if self.refused(&path) {
+            return Reply::redraw_all();
+        }
+        self.encode_to(how, Dest::Copy(path, pic))
+    }
+}
+
+/// Whether `a` and `b` name one file, through a link or not; false when either is missing.
+fn same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let id = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+    id(a).is_some_and(|a| Some(a) == id(b))
 }
 
 /// How the recovery question names the picture kept in `file`: its name, and for an Untitled one

@@ -53,24 +53,27 @@ impl Paint {
             return Reply::none();
         }
         match file::decode_with(&self.decoders, bytes) {
-            Ok(pic) => {
-                if let Some((dialogs::Kind::Effect(_), _)) = self.dialog {
-                    self.close_dialog();
-                }
-                self.commit_text();
-                self.pick_tool(Tool::Select);
-                let l = self.lay(ctx);
-                let corner = l.view.scaled_by(self.d());
-                let (x, y) = l.map.picture_of((corner.x, corner.y));
-                self.doc.paste(pic, (x.max(0), y.max(0)));
-                self.hold_scroll(ctx);
-            }
+            Ok(pic) => self.paste_picture(pic, ctx),
             Err(e) => {
                 log::info!("paste: {e}");
                 self.error(tr!("paste-failed"));
             }
         }
         Reply::redraw_all()
+    }
+
+    /// Floats `pic` at the top left of the view, with the Select tool picked.
+    pub(crate) fn paste_picture(&mut self, pic: Bitmap, ctx: &Ctx) {
+        if let Some((dialogs::Kind::Effect(_), _)) = self.dialog {
+            self.close_dialog();
+        }
+        self.commit_text();
+        self.pick_tool(Tool::Select);
+        let l = self.lay(ctx);
+        let corner = l.view.scaled_by(self.d());
+        let (x, y) = l.map.picture_of((corner.x, corner.y));
+        self.doc.paste(pic, (x.max(0), y.max(0)));
+        self.hold_scroll(ctx);
     }
 
     fn tick(&mut self, ctx: &Ctx) -> Reply {

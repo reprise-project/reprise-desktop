@@ -1162,6 +1162,161 @@ fn save_as_starts_on_the_pictures_name_and_type() {
     );
 }
 
+#[test]
+fn copy_to_is_greyed_until_a_selection_and_writes_only_the_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut p = changed_picture(dir.path(), &mut ctx);
+    let drawing = p.path.clone().unwrap();
+    let enabled = |p: &Paint| {
+        matches!(
+            p.bar.menus[menu::title::EDIT][menu::row::COPY_TO],
+            reprisekit::controls::menu::MenuItem::Entry { enabled: true, .. }
+        )
+    };
+    assert!(!enabled(&p), "Copy To is greyed with nothing selected");
+    p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
+    assert!(p.saveas.is_none());
+
+    p.doc.img.fill_rect(Rect::new(2, 2, 3, 2), 0xFF12_3456);
+    pick(&mut p, &mut ctx, Tool::Select);
+    drag(&mut p, &mut ctx, (2, 2), (4, 3), BTN_LEFT);
+    assert!(enabled(&p));
+    p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
+    let dlg = p.saveas.as_ref().expect("Copy To opens Save As");
+    assert_eq!((dlg.title(), dlg.file_name()), ("Copy To", ""));
+    assert_eq!(p.children().last().unwrap().title, "Copy To");
+
+    let part = dir.path().join("part.png");
+    p.saveas_driven(Driven::Picked(dir.path().join("part")));
+    assert!(p.saveas.is_none() && p.copy_to.is_none());
+    let copied = file::load(&part).unwrap();
+    assert_eq!((copied.w, copied.h), (3, 2));
+    assert!(copied.px.iter().all(|&c| c == 0xFF12_3456));
+    assert_eq!(
+        p.path.as_deref(),
+        Some(drawing.as_path()),
+        "the picture keeps its name"
+    );
+    assert!(p.doc.dirty, "and its changes");
+    assert!(p.doc.sel.is_some(), "and its selection");
+
+    file::save(&Bitmap::new(2, 2, WHITE), &drawing, &PNG).unwrap();
+    p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
+    p.saveas_driven(Driven::Picked(drawing.clone()));
+    let (what, _) = prompt_up(&p).expect("a copy onto the picture's own file asks first");
+    assert_eq!(what, Prompt::Overwrite(drawing.clone(), PNG));
+    p.prompt.close();
+    p.answered(what, Some(0));
+    assert_eq!(file::load(&drawing).unwrap(), copied);
+    assert!(p.saveas.is_none() && p.doc.dirty);
+}
+
+#[test]
+fn a_jpeg_xl_copy_to_encodes_the_selection_on_the_worker() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.encoder = |img, _| Ok(format!("{}x{}", img.w, img.h).into_bytes());
+    pick(&mut p, &mut ctx, Tool::Select);
+    drag(&mut p, &mut ctx, (2, 2), (5, 3), BTN_LEFT);
+    p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
+    p.saveas.as_mut().unwrap().set_filter(2);
+    p.saveas_driven(Driven::Picked(dir.path().join("part")));
+    assert!(p.encoding.is_some());
+    land_encode(&mut p, &mut ctx);
+    assert_eq!(std::fs::read(dir.path().join("part.jxl")).unwrap(), b"4x2");
+    assert!(p.path.is_none() && p.saveas.is_none());
+}
+
+#[test]
+fn paste_from_floats_the_picked_picture_at_the_view_s_top_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let picked = dir.path().join("stamp.png");
+    file::save(&Bitmap::new(3, 2, BLACK), &picked, &PNG).unwrap();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.command(menu::title::EDIT, menu::row::PASTE_FROM, &ctx);
+    let dlg = p.open.as_ref().expect("Paste From opens a file dialog");
+    assert_eq!(dlg.title(), "Paste From");
+    p.open_driven(Driven::Cancelled, &ctx);
+    assert!(p.open.is_none() && p.doc.sel.is_none());
+
+    p.command(menu::title::EDIT, menu::row::PASTE_FROM, &ctx);
+    p.open_driven(Driven::Picked(picked.clone()), &ctx);
+    assert!(p.open.is_none() && p.prompt.is_empty());
+    assert!(p.path.is_none(), "the picture keeps its name");
+    assert_eq!(p.tool, Tool::Select);
+    let s = p
+        .doc
+        .sel
+        .as_ref()
+        .expect("the picked picture is a selection");
+    assert!(s.float.is_some());
+    assert_eq!(s.rect, Rect::new(0, 0, 3, 2));
+    p.event(MAIN, key(0xff0d, false), &mut ctx);
+    assert_eq!(p.doc.img.get(2, 1), Some(BLACK), "Enter lays it down");
+
+    p.command(menu::title::EDIT, menu::row::PASTE_FROM, &ctx);
+    p.open_driven(Driven::Picked(dir.path().join("gone.png")), &ctx);
+    assert!(prompt_text(&p).is_some_and(|t| t.contains("The file was not found.")));
+    assert!(p.open.is_some(), "Paste From stays up behind the box");
+
+    let junk = dir.path().join("junk.png");
+    std::fs::write(&junk, b"not a picture").unwrap();
+    let mut p = Paint::new(None);
+    p.command(menu::title::EDIT, menu::row::PASTE_FROM, &ctx);
+    p.open_driven(Driven::Picked(junk), &ctx);
+    assert!(prompt_text(&p).is_some_and(|t| t.contains("not a picture Paint reads")));
+    assert!(p.open.is_some() && p.doc.sel.is_none());
+}
+
+#[test]
+fn copy_to_onto_the_unchanged_picture_s_own_file_marks_it_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let own = dir.path().join("photo.png");
+    file::save(&Bitmap::new(6, 4, BLACK), &own, &PNG).unwrap();
+    let xbel = dir.path().join("recently-used.xbel");
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(Some(own.clone()));
+    p.recent = Recent::at(DESKTOP, Some(xbel.clone()));
+    pick(&mut p, &mut ctx, Tool::Select);
+    drag(&mut p, &mut ctx, (1, 1), (2, 2), BTN_LEFT);
+    assert!(!p.doc.dirty);
+
+    p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
+    p.saveas_driven(Driven::Picked(dir.path().join("part.png")));
+    assert!(
+        !p.doc.dirty,
+        "a copy elsewhere leaves the picture unchanged"
+    );
+    p.recent.settle();
+    assert!(!xbel.exists(), "Copy To records nothing in Recent Files");
+
+    p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
+    p.saveas_driven(Driven::Picked(own.clone()));
+    let (what, _) = prompt_up(&p).expect("a copy onto the picture's own file asks first");
+    p.prompt.close();
+    p.answered(what, Some(0));
+    assert_eq!(file::load(&own).unwrap().w, 2);
+    assert!(p.doc.dirty, "the picture on screen is no longer the file");
+    assert_eq!(p.path.as_deref(), Some(own.as_path()));
+}
+
+#[test]
+fn a_copy_to_that_cannot_write_keeps_save_as_up_and_the_picture_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    pick(&mut p, &mut ctx, Tool::Select);
+    drag(&mut p, &mut ctx, (1, 1), (2, 2), BTN_LEFT);
+    p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
+    p.saveas_driven(Driven::Picked(dir.path().join("missing").join("part.png")));
+    assert!(prompt_text(&p).is_some(), "the failed write shows a box");
+    assert!(p.saveas.is_some() && p.copy_to.is_some());
+    assert!(p.path.is_none() && !p.doc.dirty);
+}
+
 /// A 2x1 black picture as the clipboard gives it.
 fn black_png() -> Vec<u8> {
     file::encode(&Bitmap::new(2, 1, BLACK), &PNG).unwrap()
@@ -1180,7 +1335,7 @@ fn a_picture_pasted_under_open_asks_to_save_before_the_pick_replaces_it() {
     assert!(p.open.is_some(), "Open is up at once over a clean picture");
     p.event(MAIN, Event::PastedImage(black_png()), &mut ctx);
 
-    p.open_driven(Driven::Picked(picked.clone()));
+    p.open_driven(Driven::Picked(picked.clone()), &ctx);
     assert_eq!(
         p.doc.img.get(0, 0),
         Some(BLACK),
@@ -1213,7 +1368,7 @@ fn no_on_save_changes_lets_go_of_a_picture_pasted_under_it() {
     p.prompt.close();
     p.answered(what, Some(1));
 
-    p.open_driven(Driven::Picked(picked.clone()));
+    p.open_driven(Driven::Picked(picked.clone()), &ctx);
     assert!(
         prompt_up(&p).is_none(),
         "No was the answer for the paste too"
@@ -1624,7 +1779,7 @@ fn opened_and_saved_pictures_go_to_the_recent_files_as_paint_s() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     p.recent = Recent::at(DESKTOP, Some(xbel.clone()));
-    p.open_driven(Driven::Picked(opened.clone()));
+    p.open_driven(Driven::Picked(opened.clone()), &ctx);
     p.recent.settle();
     let mut recent = reprisefs::recent::RecentFiles::at(Some(xbel.clone()));
     assert_eq!(recent.current(10), std::slice::from_ref(&opened));
