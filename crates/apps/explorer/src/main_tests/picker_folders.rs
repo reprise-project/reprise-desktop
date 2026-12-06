@@ -548,3 +548,69 @@ fn a_pickers_new_folder_that_fails_keeps_the_picker_and_says_why() {
     assert_eq!(picker_error(&ex), None, "OK closes the error box");
     assert_eq!(picker_pick(&ex).1, None, "no rename box opens");
 }
+
+/// A key with `edit` as the seat delivers it, holding Ctrl or Shift.
+fn edit_key(sym: u32, edit: reprisekit::textedit::EditKey, ctrl: bool, shift: bool) -> Event {
+    Event::Key(repriseapp::KeyInput {
+        sym,
+        utf8: None,
+        mods: repriseapp::Mods {
+            ctrl,
+            shift,
+            ..Default::default()
+        },
+        edit: Some(edit),
+    })
+}
+
+#[test]
+fn the_pickers_rename_box_takes_ctrl_c_v_a_pick_and_a_middle_press_pastes_at_the_press() {
+    use reprisekit::textedit::EditKey;
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
+    click_at(&mut ex, 60, 328, &mut ctx);
+    let typed = |ex: &Explorer| picker_pick(ex).1;
+    assert_eq!(typed(&ex).as_deref(), Some("New Folder"));
+
+    let copy = edit_key(u32::from('c'), EditKey::Copy, true, false);
+    assert_eq!(
+        ex.dialog_event(copy, &mut ctx).copy.as_deref(),
+        Some("New Folder")
+    );
+    let paste = edit_key(u32::from('v'), EditKey::Paste, true, false);
+    assert!(ex.dialog_event(paste, &mut ctx).paste);
+    ex.dialog_event(Event::Pasted("Photos\nmore".into()), &mut ctx);
+    assert_eq!(typed(&ex).as_deref(), Some("Photos"));
+
+    let select = edit_key(keysym::HOME, EditKey::Home { select: true }, false, true);
+    ex.dialog_event(select, &mut ctx);
+    let shift_up = Event::KeyUp(repriseapp::KeyInput {
+        sym: keysym::SHIFT_L,
+        utf8: None,
+        mods: repriseapp::Mods::default(),
+        edit: None,
+    });
+    ex.dialog_event(shift_up, &mut ctx);
+    let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
+    assert_eq!(offered.as_deref(), Some("Photos"));
+
+    let edit = browse_state(&ex, &ctx).0.edit.expect("the box is drawn");
+    let (x, y) = (edit.x + 2, edit.y + edit.height / 2);
+    let middle = Event::Pointer(repriseapp::PointerInput::Press {
+        x,
+        y,
+        button: repriseapp::BTN_MIDDLE,
+        time: 0,
+        mods: repriseapp::Mods::default(),
+    });
+    ex.dialog_event(middle.clone(), &mut ctx);
+    assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
+    ex.dialog_event(Event::PastedPrimary("My ".into()), &mut ctx);
+    assert_eq!(typed(&ex).as_deref(), Some("My Photos"));
+
+    ex.dialog_event(middle, &mut ctx);
+    ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
+    ex.dialog_event(Event::PastedPrimary("late".into()), &mut ctx);
+    assert_eq!(typed(&ex), None, "the box closed before the answer");
+}

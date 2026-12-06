@@ -717,7 +717,9 @@ impl PrintersApp {
                 .folder
                 .press(ctx.theme.metrics.click(x, y, time), button, s, ctx),
             Event::Pointer(PointerInput::Motion { x, y }) => self.folder.motion(x, y, ctx),
-            Event::Pointer(PointerInput::Release { .. }) => self.folder.release(ctx),
+            Event::Pointer(PointerInput::Release { button, .. }) => {
+                self.folder.release(button, ctx)
+            }
             Event::Pointer(PointerInput::Leave) => self.folder.leave(ctx),
             Event::Pointer(PointerInput::Scroll { rows, .. }) => self.folder.wheel(rows, ctx),
             Event::Pointer(PointerInput::ScrollAcross { cols, .. }) => {
