@@ -113,7 +113,8 @@ pub struct Modes {
     pub calendar_open: bool,
     /// The displays cell's panel is open.
     pub displays_open: bool,
-    /// The seat carries a drag between programs (`dnd`).
+    /// A drag runs: the seat's between programs (`dnd`), or a program row out of the menus that
+    /// Reprise kept (`State::own_menu_drag`).
     pub dragging: bool,
     /// That drag is of a program row out of the open menus.
     pub dragging_from_menu: bool,
@@ -386,8 +387,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             None => KeyRoute::Swallow,
         });
     }
-    // During a drag between programs no client hears a key (the drag's
-    // keyboard grab keeps them), but Reprise's own keys work and the drag
+    // During a drag no client hears a key (a seat drag's keyboard grab
+    // keeps them), but Reprise's own keys work and the drag
     // runs on: the switcher takes its keys, Escape cancels the drag and
     // leaves the menus be, the menus take theirs (only their arrows when
     // the drag came out of them), the binds `runs_during_drag` allows run
