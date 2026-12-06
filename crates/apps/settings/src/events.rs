@@ -18,6 +18,9 @@ use reprisekit::tr;
 
 impl SettingsApp {
     pub(crate) fn sheet_event(&mut self, ev: propsheet::Event) -> Reply {
+        if self.custom_glass(&ev) {
+            return Reply::redraw_all();
+        }
         match ev {
             propsheet::Event::None => Reply::none(),
             propsheet::Event::Redraw => Reply::redraw(),

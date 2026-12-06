@@ -9,6 +9,7 @@ use crate::classic::widgets::{
     BarHit, FIELD_PAD, LINE_H, ROW_H, RingInk, ScrollHit, access_edit, draw_focus_ring_screen,
     edit_first_visible,
 };
+use crate::controls::colorbutton::draw_swatch;
 use crate::controls::hosted::{Anchor, Hosted, Spot};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::RowScroll;
@@ -27,7 +28,7 @@ use crate::selection::scroll_into_view;
 use crate::style::Part;
 use crate::text::{Align, TextRenderer};
 use crate::textedit::{Caret, TextEdit};
-use crate::theme::TextUnits;
+use crate::theme::{Color, TextUnits};
 use accesskit::{Node, NodeId, Role};
 use std::cell::Cell;
 
@@ -46,6 +47,9 @@ pub struct ListItem {
     pub keep: usize,
     /// What the row stands for when that is not its text ([`ListItem::stands_for`]).
     pub value: Option<String>,
+    /// A plain list draws a box of this colour before the label, as wide as the row is tall and
+    /// 2 px shorter, and the closed field draws it while the row is picked.
+    pub swatch: Option<Color>,
 }
 
 impl ListItem {
@@ -61,7 +65,12 @@ impl ListItem {
             greyed: false,
             keep: 0,
             value: None,
+            swatch: None,
         }
+    }
+
+    pub fn with_swatch(self, swatch: Option<Color>) -> ListItem {
+        ListItem { swatch, ..self }
     }
 
     /// The row's value: [`ListItem::value`], else its text.
@@ -116,6 +125,23 @@ fn icon_slot(items: &[ListItem], device: i32, row_h: i32) -> i32 {
         .max()
         .unwrap_or(0);
     widest.min(row_h).max(16)
+}
+
+/// Where a plain list's label starts past its row's left edge, logical px: after the swatch
+/// column when any row has a swatch, which starts under the field's ([`FIELD_PAD`]).
+fn plain_text_x(items: &[ListItem], row_h: i32, u: TextUnits) -> i32 {
+    match items.iter().any(|i| i.swatch.is_some()) {
+        true => FIELD_PAD - 1 + row_h + ICON_GAP,
+        false => u.len(LIST_TEXT_X),
+    }
+}
+
+/// The swatch the closed field shows: the picked row's, on a combo that is no edit.
+fn field_swatch(combo: &Combo) -> Option<Color> {
+    match combo.edit {
+        Some(_) => None,
+        None => combo.items.get(combo.selected).and_then(|i| i.swatch),
+    }
 }
 
 fn items_row_h(items: &[ListItem], cm: &ControlMetrics) -> i32 {
@@ -624,16 +650,26 @@ pub fn layout_rows(combo: &Combo, field: Rect, cm: &ControlMetrics, row_h: i32) 
         cm.combo_drop,
         inner.height,
     );
-    // The place icon sits 3 px inside the frame, centred down the field's inner box.
-    let icon = combo.icon.as_ref().map(|_| {
-        let side = field_icon_px(cm.text, field.height);
-        Rect::new(
+    // The place icon, or else the picked row's swatch as a list row draws it, sits 3 px inside
+    // the frame, centred down the field's inner box.
+    let icon = match (&combo.icon, field_swatch(combo)) {
+        (Some(_), _) => {
+            let side = field_icon_px(cm.text, field.height);
+            Some(Rect::new(
+                field.x + FIELD_PAD,
+                inner.y + (inner.height - side) / 2,
+                side,
+                side,
+            ))
+        }
+        (None, Some(_)) => Some(Rect::new(
             field.x + FIELD_PAD,
-            inner.y + (inner.height - side) / 2,
-            side,
-            side,
-        )
-    });
+            inner.y + (inner.height - row_h + 2) / 2,
+            row_h,
+            row_h - 2,
+        )),
+        (None, None) => None,
+    };
     let text_x = match (icon, combo.edit.is_some()) {
         (Some(i), _) => i.right() + ICON_GAP,
         (None, true) => field.x + EDIT_TEXT_X,
@@ -702,7 +738,7 @@ pub fn rows_need(combo: &Combo, row_h: i32, text: &TextRenderer, px: u32, s: i32
         .map(|it| {
             let start = match shell {
                 true => LIST_ICON_X + it.indent * INDENT_STEP + slot + ICON_GAP,
-                false => 2,
+                false => plain_text_x(&combo.items, row_h, TextUnits::ONE),
             };
             1 + start + (text.measure(&it.text, false, px) + s - 1) / s + 3
         })
@@ -896,6 +932,14 @@ pub fn draw(
         editable,
     };
     draw_combo_frame(c, p, field, lay.drop.scaled(s), fill, look);
+    if let (Some(color), None, Some(r)) = (field_swatch(combo), &combo.icon, lay.icon) {
+        let ink = if combo.enabled {
+            cs.window_text
+        } else {
+            cs.gray_text
+        };
+        draw_swatch(c, r.scaled(s), color, ink, s);
+    }
     if let (Some(icon), Some(r)) = (&combo.icon, lay.icon) {
         let r = r.scaled(s);
         // A smaller icon than the box (one fetched before the text grew) centres in it.
@@ -1043,7 +1087,7 @@ pub fn index_at(
     first + crate::textedit::index_at(text, &edit.text[first..], x * s - tr.x, px)
 }
 
-/// The open list: the look's frame and shadow ([`crate::look::widgets::draw_drop_list`]), white rows from `top`, and `scrollbar` when given. A plain list highlights the whole row inside the frame, text 3 px in (grown with the text) on a 13 px line; a shell list (any item with an icon) draws 16 px rows with the icon at its indent, the label 4 px after it, and the highlight behind the label only.
+/// The open list: the look's frame and shadow ([`crate::look::widgets::draw_drop_list`]), white rows from `top`, and `scrollbar` when given. A plain list highlights the whole row inside the frame, text 3 px in (grown with the text) on a 13 px line; a plain row's swatch sits before its text; a shell list (any item with an icon) draws 16 px rows with the icon at its indent, the label 4 px after it, and the highlight behind the label only.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_list(
     c: &mut Canvas,
@@ -1118,7 +1162,17 @@ pub fn draw_list_rows(
             // in the row: the whole of a 13 px row, a row down a 15 px one.
             let line = p.text.len(LINE_H) * s;
             let ty = r.y + (r.height - line) / 2;
-            let inset = p.text.len(LIST_TEXT_X) * s;
+            if let Some(color) = items[i].swatch {
+                let ink = if items[i].greyed {
+                    cs.gray_text
+                } else {
+                    cs.window_text
+                };
+                let x = r.x + (FIELD_PAD - 1) * s;
+                let swatch = Rect::new(x, r.y + s, rh, rh - 2 * s);
+                draw_swatch(c, swatch, color, ink, s);
+            }
+            let inset = plain_text_x(items, row_h, p.text) * s;
             let tr = Rect::new(r.x + inset, ty, r.width - inset, line);
             let label = fitted(text, &items[i].text, items[i].keep, tr.width, px);
             let tr = text.ink_box(tr, &label, false, px, c.scale());
@@ -1160,7 +1214,7 @@ pub fn draw_list_rows(
     }
 }
 
-/// The combo's `access` part: a combo box valued by its picked row's text (an editable one by its text input) over its rows (the picked one selected, the highlighted one while open), plus a text input for an editable combo. While open, the list's bounds are its rows in view and a row scrolled out lies outside them ([`Combo::reveal`]). Returns the focused node: the highlighted row while open, else the field of an editable combo, else the combo.
+/// The combo's `access` part: a combo box valued by its picked row's text (an editable one by its text input) over its rows (the picked one selected, the highlighted one while open), plus a text input for an editable combo. A row with a swatch, and the combo while it is picked, are described by the colour's hex. While open, the list's bounds are its rows in view and a row scrolled out lies outside them ([`Combo::reveal`]). Returns the focused node: the highlighted row while open, else the field of an editable combo, else the combo.
 #[allow(clippy::too_many_arguments)]
 pub fn access(
     combo: &Combo,
@@ -1181,6 +1235,9 @@ pub fn access(
         && let Some(item) = combo.items.get(combo.selected)
     {
         n.set_value(item.text.as_str());
+        if let Some(c) = item.swatch {
+            n.set_description(c.hex());
+        }
     }
     n.set_expanded(combo.open.is_some());
     n.set_has_popup(accesskit::HasPopup::Listbox);
@@ -1220,6 +1277,9 @@ pub fn access(
     for (i, item) in combo.items.iter().enumerate() {
         let mut o = Node::new(Role::ListBoxOption);
         o.set_label(item.text.as_str());
+        if let Some(c) = item.swatch {
+            o.set_description(c.hex());
+        }
         if combo.open.is_some() {
             let y = rows.y + (i as i32 - combo.top as i32) * rh;
             let row = Rect::new(rows.x, y, rows.width, rh);

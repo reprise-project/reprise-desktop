@@ -1340,3 +1340,125 @@ fn a_refill_keeps_the_pick_the_open_lists_highlight_and_its_first_row_on_their_v
     assert_eq!(c.value(), "Theme 05", "a pick the rows lack is added");
     assert_eq!((c.items.len(), c.open, c.top), (2, None, 0));
 }
+
+#[test]
+fn swatch_rows_box_their_colours_and_the_field_shows_the_picked_one() {
+    use crate::interface::Interface;
+    let red = Color::rgb(0xC0, 0x20, 0x20);
+    let green = Color::rgb(0x20, 0xA0, 0x40);
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = crate::interfaces::theme_for(look);
+        let text = TextRenderer::load(&theme.fonts);
+        let cm = theme.controls();
+        let items = vec![
+            ListItem::new("Ruby").with_swatch(Some(red)),
+            ListItem::new("Leaf").with_swatch(Some(green)),
+            ListItem::new("Custom..."),
+        ];
+        let combo = Combo::with_items(items, 1, 4);
+        let field = Rect::new(0, 0, 140, COMBO_H);
+        let lay = layout(&combo, field, &cm);
+        let icon = lay
+            .icon
+            .expect("the picked row's swatch takes the icon's place");
+        assert!(
+            lay.text.x > icon.right(),
+            "{look:?}: the text after the swatch"
+        );
+        for s in [1, 2] {
+            let p = Paint { s, ..theme.paint() };
+            let px = theme.fonts.size_px * s as u32;
+            let h = lay.list.bottom() + 2;
+            let mut c = Canvas::new((field.width * s) as u32, (h * s) as u32);
+            draw(
+                &mut c,
+                &text,
+                &p,
+                &combo,
+                &lay,
+                false,
+                false,
+                Caret::default(),
+                ComboLit::default(),
+                px,
+            );
+            draw_list(
+                &mut c,
+                &text,
+                &p,
+                &combo.items,
+                Some(0),
+                0,
+                4,
+                lay.list,
+                None,
+                None,
+                px,
+            );
+            let mid = |r: Rect| c.get(r.x * s + r.width * s / 2, r.y * s + r.height * s / 2);
+            let ink = theme.colors.window_text.argb();
+            assert_eq!(mid(icon), green.argb(), "{look:?} x{s}: the field's swatch");
+            assert_eq!(
+                c.get(icon.x * s, icon.y * s + icon.height * s / 2),
+                ink,
+                "{look:?} x{s}: the swatch's frame"
+            );
+            let row = |i: i32| {
+                let y = lay.list.y + 1 + i * lay.row_h;
+                Rect::new(lay.list.x + FIELD_PAD, y + 1, lay.row_h, lay.row_h - 2)
+            };
+            assert_eq!(
+                mid(row(0)),
+                red.argb(),
+                "{look:?} x{s}: a highlighted row's swatch"
+            );
+            assert_eq!(
+                c.get(row(0).x * s - 1, row(0).y * s),
+                theme.colors.hilight.argb(),
+                "{look:?} x{s}: the highlight takes the whole row"
+            );
+            assert_eq!(mid(row(1)), green.argb(), "{look:?} x{s}");
+            assert_eq!(
+                mid(row(2)),
+                theme.colors.window.argb(),
+                "{look:?} x{s}: a row without a swatch leaves its box empty"
+            );
+            assert_eq!(icon.x, row(1).x, "{look:?}: the swatches line up");
+            let text = theme.colors.button_text.argb();
+            let left = |r: Rect| {
+                let r = r.scaled(s);
+                (r.x..r.right()).find(|&x| (r.y..r.bottom()).any(|y| c.get(x, y) == text))
+            };
+            let leaf = Rect::new(row(1).right() + 1, row(1).y - 1, 40, lay.row_h);
+            let shown = Rect::new(icon.right() + 1, field.y + 3, 40, field.height - 6);
+            assert_eq!(left(leaf), left(shown), "{look:?} x{s}: the labels line up");
+            got.push((format!("{look:?} {s}"), crate::pins::fnv(&c)));
+        }
+    }
+    crate::pins::check("combo/swatch_rows", &got);
+}
+
+#[test]
+fn a_swatch_row_and_its_combo_are_described_by_the_colour() {
+    use crate::access::{ROOT, Tree};
+    let text = TextRenderer::load(&FontConfig::default());
+    let navy = Color::rgb(0x10, 0x20, 0x80);
+    let items = vec![
+        ListItem::new("Plain"),
+        ListItem::new("Custom...").with_swatch(Some(navy)),
+    ];
+    let combo = Combo::with_items(items, 1, 4);
+    let lay = layout(
+        &combo,
+        Rect::new(10, 10, 120, COMBO_H),
+        &ControlMetrics::CLASSIC,
+    );
+    let mut tree = Tree::window("", (200, 300));
+    access(&combo, &lay, &text, 11, &mut tree, ROOT, "combo");
+    let described = |id| tree.get(id).and_then(|n| n.description());
+    assert_eq!(described(Tree::id_of(ROOT, "combo")), Some("#102080"));
+    let row = |label| tree.find(Role::ListBoxOption, label).unwrap();
+    assert_eq!(described(row("Plain")), None);
+    assert_eq!(described(row("Custom...")), Some("#102080"));
+}

@@ -160,8 +160,16 @@ impl SettingsApp {
         self.list.checks.clone().unwrap_or_default()
     }
 
+    /// Whether `want` moves a key off `loaded`; `glass_custom` is no key, so a custom colour
+    /// picked and then left writes nothing.
+    fn keys_moved(&self) -> bool {
+        let mut want = self.want.clone();
+        want.glass_custom.clone_from(&self.loaded.glass_custom);
+        want != self.loaded
+    }
+
     pub(crate) fn dirty(&self) -> bool {
-        self.want != self.loaded
+        self.keys_moved()
             || self.checks() != self.applied_checks
             || self.display.model.dirty()
             || self.defaults.as_ref().is_some_and(|d| d.dirty())
@@ -381,7 +389,7 @@ impl SettingsApp {
         let mut ok = true;
         let mut writes = Writes::default();
         let mut sent = Sent::default();
-        if self.want != self.loaded {
+        if self.keys_moved() {
             // `model::save` rereads the file under the lock: the user's editor or reprise-power
             // may have written since the sheet opened.
             let (want, loaded) = (self.want.clone(), self.loaded.clone());

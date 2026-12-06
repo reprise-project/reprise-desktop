@@ -1,7 +1,10 @@
 //! A colour button's Other...: the Color dialog on the button's colour, whose OK sets it as a
-//! swatch pick would. The custom colours are kept in the state file.
+//! swatch pick would. The glass colour list's Custom... row opens it on the custom glass colour.
+//! The dialog's custom colours are kept in the state file.
 
 use crate::SettingsApp;
+use crate::appearancepage::{self, GLASS_COLOR};
+use crate::registry::Page;
 use repriseapp::colordlg::ColorDialog;
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::controls::colordlg::{CUSTOM, Outcome};
@@ -24,6 +27,28 @@ impl SettingsApp {
             return;
         };
         self.color_dlg = Some((ColorDialog::new(b.color, self.custom_colors), p, id));
+    }
+
+    /// Opens the Color dialog when `ev` leaves the glass colour list on its Custom... row chosen
+    /// from the open list, or stepped onto with no custom colour to stand for: on the custom
+    /// colour, else on the glass colour.
+    pub(crate) fn custom_glass(&mut self, ev: &propsheet::Event) -> bool {
+        let p = Page::Appearance.index();
+        let page = &mut self.sheet.pages[p];
+        let chosen = page.take_chosen() == Some(GLASS_COLOR);
+        let stepped = *ev == propsheet::Event::Page(p, form::Event::Changed(GLASS_COLOR))
+            && self.want.glass_custom.is_empty();
+        let custom = match page.item(GLASS_COLOR).map(|i| &i.control) {
+            Some(Control::Combo(c)) => c.selected + 1 == c.items.len(),
+            _ => false,
+        };
+        if !custom || !(chosen || stepped) {
+            return false;
+        }
+        let color = Color::parse(&self.want.glass_custom)
+            .unwrap_or_else(|| appearancepage::glass(&self.want).color);
+        self.color_dlg = Some((ColorDialog::new(color, self.custom_colors), p, GLASS_COLOR));
+        true
     }
 
     /// Keeps the Color dialog's custom colours `custom`. Before the start's read of the state
@@ -59,11 +84,21 @@ impl SettingsApp {
             Outcome::Redraw => Reply::redraw(),
             Outcome::Cancel => {
                 self.color_dlg = None;
+                if id == GLASS_COLOR {
+                    crate::pages::write_form(&mut self.sheet.pages[p], &self.want);
+                }
                 Reply::redraw_all()
             }
             Outcome::Ok(c) => {
                 self.color_dlg = None;
-                if let Some(Control::Color(b)) =
+                if id == GLASS_COLOR {
+                    let hex = format!("#{:02X}{:02X}{:02X}", c.r, c.g, c.b);
+                    if crate::model::glass_swatch(&hex).is_none() {
+                        self.want.glass_custom = hex.clone();
+                    }
+                    self.want.glass_color = hex;
+                    crate::pages::write_form(&mut self.sheet.pages[p], &self.want);
+                } else if let Some(Control::Color(b)) =
                     self.sheet.pages[p].item_mut(id).map(|i| &mut i.control)
                 {
                     b.color = c;

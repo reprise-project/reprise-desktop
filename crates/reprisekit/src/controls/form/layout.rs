@@ -580,7 +580,7 @@ fn list_key(cb: &combo::Combo, row_h: i32, px: u32, s: i32) -> u64 {
     let mut h = rustc_hash::FxHasher::default();
     (row_h, px, s).hash(&mut h);
     for it in &cb.items {
-        (&it.text, it.indent, it.icon.is_some()).hash(&mut h);
+        (&it.text, it.indent, it.icon.is_some(), it.swatch.is_some()).hash(&mut h);
     }
     h.finish()
 }

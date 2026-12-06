@@ -460,9 +460,10 @@ fn the_scheme_list_is_the_interfaces_own() {
     let (glass, at) = rows(&under("glass"), p, appearancepage::GLASS_COLOR);
     assert_eq!(
         glass.len(),
-        reprisekit::glass::swatch_names().count(),
-        "no Custom row"
+        reprisekit::glass::swatch_names().count() + 1,
+        "a swatch row each, then Custom..."
     );
+    assert_eq!(glass.last(), Some(&appearancepage::custom_row()));
     assert_eq!((glass[0].as_str(), at), ("Sky", 0));
 }
 
