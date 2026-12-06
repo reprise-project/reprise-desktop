@@ -1,10 +1,11 @@
 //! A print job's PDF. A text page is its glyphs set in the font files they are drawn from,
-//! embedded subset to the glyphs used, with a ToUnicode map so the text copies and searches. Any
-//! other page is one picture placed on it, deflated.
+//! embedded subset to the glyphs used (a variable font's as Type 3 glyphs drawn from its
+//! outlines), with a ToUnicode map so the text copies and searches. Any other page is one picture
+//! placed on it, deflated.
 
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
-use font::Font;
+use font::{Font, Kind, TYPE3_GLYPHS};
 use reprisekit::raster::Canvas;
 use reprisekit::text::FaceFile;
 use std::collections::BTreeSet;
@@ -181,7 +182,7 @@ impl Writer {
             Content::Text(runs) => {
                 let (draw, used) = self.text(runs, h);
                 let fonts: String = (used.iter())
-                    .map(|&f| format!("/F{f} {} 0 R ", self.font_id(f)))
+                    .map(|&(f, part)| format!("/{} {} 0 R ", name(f, part), self.font_id(f, part)))
                     .collect();
                 let draw = stream("/Filter /FlateDecode ", &deflate(draw.as_bytes()));
                 (format!("/Font << {fonts}>>"), draw)
@@ -198,8 +199,9 @@ impl Writer {
         true
     }
 
-    /// Whether every glyph of `runs` embeds: each font they use opens and subsets with the
-    /// glyphs it holds so far and theirs. When all do, those glyphs join their fonts.
+    /// Whether every glyph of `runs` embeds: each font they use opens and embeds them with the
+    /// glyphs it holds so far (a subset of its file holding them all, or each drawn from its
+    /// outline). When all do, those glyphs join their fonts.
     fn admit(&mut self, runs: &[TextRun]) -> bool {
         let mut wanted: Vec<(usize, Vec<u16>)> = Vec::new();
         for g in runs.iter().flat_map(|r| &r.glyphs) {
@@ -214,7 +216,10 @@ impl Writer {
         let mut subsets = Vec::with_capacity(wanted.len());
         for (f, gids) in wanted {
             let Ok(grown) = self.fonts[f].with(&gids) else {
-                log::warn!("print: cannot subset {}", self.fonts[f].face.0.display());
+                log::warn!(
+                    "print: cannot embed glyphs of {}",
+                    self.fonts[f].face.0.display()
+                );
                 return false;
             };
             subsets.push((f, grown));
@@ -226,7 +231,7 @@ impl Writer {
     }
 
     /// The content stream drawing `runs` on a page `h` points tall, and the fonts it uses.
-    fn text(&mut self, runs: &[TextRun], h: f64) -> (String, BTreeSet<usize>) {
+    fn text(&mut self, runs: &[TextRun], h: f64) -> (String, BTreeSet<(usize, usize)>) {
         let mut used = BTreeSet::new();
         let mut out = String::new();
         for run in runs.iter().filter(|r| !r.glyphs.is_empty()) {
@@ -243,18 +248,21 @@ impl Writer {
             let (mut font, mut pen, mut tj) = (None, 0.0, String::new());
             for g in &run.glyphs {
                 let f = self.font(&g.face).expect("admitted");
-                used.insert(f);
-                if font != Some(f) {
+                let code = self.fonts[f].cid(g.gid, &g.text);
+                let part = (f, code.part);
+                used.insert(part);
+                if font != Some(part) {
                     flush(&mut out, &mut tj);
                     let _ = writeln!(
                         out,
-                        "/F{f} {} Tf 1 0 {} 1 {} {} Tm",
+                        "/{} {} Tf 1 0 {} 1 {} {} Tm",
+                        name(f, code.part),
                         num(size),
                         num(run.slant),
                         num(g.x),
                         num(base)
                     );
-                    (font, pen) = (Some(f), g.x);
+                    (font, pen) = (Some(part), g.x);
                 } else {
                     let adjust = ((pen - g.x) * 1000.0 / size * 100.0).round() / 100.0;
                     if adjust != 0.0 {
@@ -262,22 +270,22 @@ impl Writer {
                         pen -= adjust * size / 1000.0;
                     }
                 }
-                let (cid, width, read) = self.fonts[f].cid(g.gid, &g.text);
-                match read {
+                match code.read {
                     true => {
-                        let _ = write!(tj, "<{cid:04X}>");
+                        let _ = write!(tj, "<{}>", code.hex);
                     }
                     // The glyph reads as other text elsewhere, which its ToUnicode entry holds.
                     false => {
                         flush(&mut out, &mut tj);
                         let _ = writeln!(
                             out,
-                            "/Span << /ActualText <FEFF{}> >> BDC [<{cid:04X}>] TJ EMC",
-                            utf16_hex(&g.text)
+                            "/Span << /ActualText <FEFF{}> >> BDC [<{}>] TJ EMC",
+                            utf16_hex(&g.text),
+                            code.hex
                         );
                     }
                 }
-                pen += width * size / 1000.0;
+                pen += code.width * size / 1000.0;
             }
             flush(&mut out, &mut tj);
             out.push_str("ET Q\n");
@@ -306,22 +314,25 @@ impl Writer {
         }
     }
 
-    /// Font `f`'s Type0 font object, numbered at its first page.
-    fn font_id(&mut self, f: usize) -> usize {
-        match self.fonts[f].id {
-            Some(id) => id,
-            None => {
-                let id = self.reserve();
-                self.fonts[f].id = Some(id);
-                id
-            }
+    /// Font object `part` of font `f`, numbered at its first page with any part before it that
+    /// has no number yet.
+    fn font_id(&mut self, f: usize, part: usize) -> usize {
+        while self.fonts[f].ids.len() <= part {
+            let id = self.reserve();
+            self.fonts[f].ids.push(id);
         }
+        self.fonts[f].ids[part]
     }
 
     pub fn finish(mut self) -> Vec<u8> {
         for f in std::mem::take(&mut self.fonts) {
-            if let Some(id) = f.id {
-                self.embed(id, f);
+            match &f.kind {
+                Kind::Subset { subset, .. } => {
+                    if let Some(&id) = f.ids.first() {
+                        self.embed(id, &f, subset);
+                    }
+                }
+                Kind::Drawn { .. } => self.embed_drawn(&f),
             }
         }
         let kids: Vec<String> = self.pages.iter().map(|id| format!("{id} 0 R")).collect();
@@ -345,10 +356,10 @@ impl Writer {
         self.out
     }
 
-    /// `f` as Type0 font object `id` with Identity-H: its CID font, descriptor, subset and
-    /// ToUnicode map. A TrueType subset is a FontFile2; a CFF one's `CFF ` table, CID-keyed by
-    /// the subsetter, is a FontFile3 of subtype CIDFontType0C.
-    fn embed(&mut self, id: usize, f: Font) {
+    /// `f`, subset to `subset`, as Type0 font object `id` with Identity-H: its CID font,
+    /// descriptor, subset and ToUnicode map. A TrueType subset is a FontFile2; a CFF one's
+    /// `CFF ` table, CID-keyed by the subsetter, is a FontFile3 of subtype CIDFontType0C.
+    fn embed(&mut self, id: usize, f: &Font, subset: &[u8]) {
         let facts = f.facts();
         let name = format!("{}+{}", f.tag(), facts.name);
         let (cid_font, descriptor, cmap, file) = (
@@ -388,8 +399,8 @@ impl Writer {
             None => (
                 "FontFile2",
                 stream(
-                    &format!("/Length1 {} /Filter /FlateDecode ", f.subset.len()),
-                    &deflate(&f.subset),
+                    &format!("/Length1 {} /Filter /FlateDecode ", subset.len()),
+                    &deflate(subset),
                 ),
             ),
         };
@@ -406,11 +417,64 @@ impl Writer {
             em(facts.cap_height),
         );
         self.object(descriptor, desc.as_bytes());
-        let cmap_data = to_unicode(&f.cids);
+        let cmap_data = to_unicode(&f.cids, 2);
         self.object(
             cmap,
             &stream("/Filter /FlateDecode ", &deflate(cmap_data.as_bytes())),
         );
+    }
+
+    /// Drawn font `f` as Type 3 fonts, one per object number it took, each with its glyph
+    /// procedures and ToUnicode map. Its glyphs are in thousandths of an em, named by code.
+    fn embed_drawn(&mut self, f: &Font) {
+        let Kind::Drawn { procs, .. } = &f.kind else {
+            return;
+        };
+        let parts = procs.chunks(TYPE3_GLYPHS).zip(f.cids.chunks(TYPE3_GLYPHS));
+        for (&id, (procs, cids)) in f.ids.iter().zip(parts) {
+            let mut charprocs = String::new();
+            let mut bbox = [0.0f64; 4];
+            for (code, (proc, b)) in procs.iter().enumerate() {
+                let p = self.reserve();
+                self.object(
+                    p,
+                    &stream("/Filter /FlateDecode ", &deflate(proc.as_bytes())),
+                );
+                let _ = write!(charprocs, "/g{code} {p} 0 R ");
+                bbox = [
+                    bbox[0].min(b[0]),
+                    bbox[1].min(b[1]),
+                    bbox[2].max(b[2]),
+                    bbox[3].max(b[3]),
+                ];
+            }
+            let names: String = (0..procs.len()).map(|c| format!("/g{c}")).collect();
+            let widths: Vec<String> = cids.iter().map(|(_, w)| num(*w)).collect();
+            let cmap = self.reserve();
+            let font = format!(
+                "<< /Type /Font /Subtype /Type3 /FontBBox [{}] \
+                 /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << {charprocs}>> \
+                 /Encoding << /Type /Encoding /Differences [0 {names}] >> \
+                 /FirstChar 0 /LastChar {} /Widths [{}] /Resources << >> /ToUnicode {cmap} 0 R >>",
+                bbox.map(num).join(" "),
+                procs.len() - 1,
+                widths.join(" "),
+            );
+            self.object(id, font.as_bytes());
+            let cmap_data = to_unicode(cids, 1);
+            self.object(
+                cmap,
+                &stream("/Filter /FlateDecode ", &deflate(cmap_data.as_bytes())),
+            );
+        }
+    }
+}
+
+/// The resource name of font object `part` of font `f`.
+fn name(f: usize, part: usize) -> String {
+    match part {
+        0 => format!("F{f}"),
+        part => format!("F{f}-{part}"),
     }
 }
 
@@ -426,8 +490,9 @@ fn utf16_hex(text: &str) -> String {
     text.encode_utf16().map(|u| format!("{u:04X}")).collect()
 }
 
-/// A ToUnicode CMap mapping each glyph of a subset (by its number) to the text in `cids`.
-fn to_unicode(cids: &[(String, f64)]) -> String {
+/// A ToUnicode CMap mapping each glyph of a font (by its code, `bytes` long) to the text in
+/// `cids`.
+fn to_unicode(cids: &[(String, f64)], bytes: usize) -> String {
     let mapped: Vec<(usize, &str)> = (cids.iter().enumerate())
         .filter(|(_, (text, _))| !text.is_empty())
         .map(|(cid, (text, _))| (cid, text.as_str()))
@@ -435,13 +500,17 @@ fn to_unicode(cids: &[(String, f64)]) -> String {
     let mut out = String::from(
         "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
          /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
-         /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n\
-         1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n",
+         /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n",
+    );
+    let (lo, hi) = (format!("{:0w$X}", 0, w = 2 * bytes), "F".repeat(2 * bytes));
+    let _ = writeln!(
+        out,
+        "1 begincodespacerange\n<{lo}> <{hi}>\nendcodespacerange"
     );
     for block in mapped.chunks(100) {
         let _ = writeln!(out, "{} beginbfchar", block.len());
         for (cid, text) in block {
-            let _ = writeln!(out, "<{cid:04X}> <{}>", utf16_hex(text));
+            let _ = writeln!(out, "<{cid:0w$X}> <{}>", utf16_hex(text), w = 2 * bytes);
         }
         out.push_str("endbfchar\n");
     }

@@ -1,28 +1,67 @@
 //! A font a document's text pages are set in: its file read once, the glyphs its pages use
-//! numbered as they first come (the numbers its subset gives them), and that subset.
+//! numbered as they first come, and how they embed. A static font embeds as a subset of its
+//! file (the numbers are the subset's). A variable font or an instance of one embeds as Type 3
+//! fonts of [`TYPE3_GLYPHS`] glyphs each, every glyph drawn from its outline at the instance
+//! FreeType draws, as no subset of the file tells its instances apart.
 
-use reprisekit::text::{EmbedFace, FaceFile};
+use super::num;
+use reprisekit::text::{EmbedFace, FaceFile, Segment};
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use subsetter::GlyphRemapper;
 
+/// The glyphs one Type 3 font holds: its codes are one byte.
+pub(super) const TYPE3_GLYPHS: usize = 256;
+
 pub(super) struct Font {
     pub face: FaceFile,
     data: Rc<Vec<u8>>,
     embed: EmbedFace,
-    /// Its Type0 font object, once a page uses it.
-    pub id: Option<usize>,
-    glyphs: GlyphRemapper,
-    /// Per glyph in the subset: the text it reads as (the first it stood for) and its advance in
+    /// Its font objects, numbered as pages first use them: one Type0 font, or a Type 3 font per
+    /// [`TYPE3_GLYPHS`] glyphs.
+    pub ids: Vec<usize>,
+    /// Per glyph by its number: the text it reads as (the first it stood for) and its advance in
     /// thousandths of an em.
     pub cids: Vec<(String, f64)>,
-    /// The subset of `glyphs`.
-    pub subset: Vec<u8>,
+    pub kind: Kind,
 }
 
-/// The glyphs a font holds with a page's added, and their subset; `None` when the page adds none.
-pub(super) type Grown = Option<(GlyphRemapper, Vec<u8>)>;
+pub(super) enum Kind {
+    Subset {
+        glyphs: GlyphRemapper,
+        /// The subset of `glyphs`.
+        subset: Vec<u8>,
+    },
+    Drawn {
+        numbers: HashMap<u16, usize>,
+        /// Per glyph by its number: its Type 3 glyph procedure and its ink's box, in thousandths
+        /// of an em.
+        procs: Vec<(String, [f64; 4])>,
+    },
+}
+
+/// What a page's glyphs add to a font, from [`Font::with`].
+pub(super) enum Grown {
+    Nothing,
+    Subset(GlyphRemapper, Vec<u8>),
+    /// The new glyphs, their advances and procedures.
+    Drawn(Vec<(u16, f64, (String, [f64; 4]))>),
+}
+
+/// A glyph as a text page sets it, from [`Font::cid`].
+pub(super) struct Code {
+    /// Which of its font's objects holds it.
+    pub part: usize,
+    /// Its code in that object, in hex.
+    pub hex: String,
+    /// Its advance in thousandths of an em.
+    pub width: f64,
+    /// Whether its ToUnicode entry reads as the text it stands for here.
+    pub read: bool,
+}
 
 /// What a font descriptor says of a font, in font units.
 pub(super) struct Facts {
@@ -39,67 +78,114 @@ pub(super) struct Facts {
 }
 
 impl Font {
-    /// `face` read from its file; `None` when it cannot be embedded: unreadable, a variable font
-    /// or an instance of one, or no subset of it can be made.
+    /// `face` read from its file; `None` when it cannot be embedded: unreadable, or no subset of
+    /// it can be made.
     pub fn open(face: &FaceFile) -> Option<Font> {
-        if face.1 >> 16 != 0 {
-            return None;
-        }
         let data = Rc::new(std::fs::read(&face.0).ok()?);
         let embed = EmbedFace::new(data.clone(), face.1)?;
-        if embed.variable() {
-            return None;
-        }
-        let glyphs = GlyphRemapper::new();
-        let subset = subset(&data, face.1, &glyphs)?;
+        let kind = match face.1 >> 16 == 0 && !embed.variable() {
+            true => {
+                let glyphs = GlyphRemapper::new();
+                let subset = subset(&data, face.1, &glyphs)?;
+                Kind::Subset { glyphs, subset }
+            }
+            false => Kind::Drawn {
+                numbers: HashMap::new(),
+                procs: Vec::new(),
+            },
+        };
         let mut f = Font {
             face: face.clone(),
             data,
             embed,
-            id: None,
-            glyphs,
+            ids: Vec::new(),
             cids: Vec::new(),
-            subset,
+            kind,
         };
-        f.cids.push((String::new(), f.width(0)));
+        if let Kind::Subset { .. } = f.kind {
+            f.cids.push((String::new(), f.width(0)));
+        }
         Some(f)
     }
 
-    /// Its glyphs with `gids` added and their subset; `Err` when that subset cannot be made.
+    /// What `gids` add to its glyphs; `Err` when their subset cannot be made or a glyph has no
+    /// outline.
     pub fn with(&self, gids: &[u16]) -> Result<Grown, ()> {
-        let mut glyphs = self.glyphs.clone();
-        let before = glyphs.num_gids();
-        for &g in gids {
-            glyphs.remap(g);
+        match &self.kind {
+            Kind::Subset { glyphs, .. } => {
+                let mut glyphs = glyphs.clone();
+                let before = glyphs.num_gids();
+                for &g in gids {
+                    glyphs.remap(g);
+                }
+                if glyphs.num_gids() == before {
+                    return Ok(Grown::Nothing);
+                }
+                let made = subset(&self.data, self.face.1, &glyphs).ok_or(())?;
+                Ok(Grown::Subset(glyphs, made))
+            }
+            Kind::Drawn { numbers, .. } => {
+                let mut new: Vec<(u16, f64, _)> = Vec::new();
+                let mut seen = HashSet::new();
+                for &g in gids {
+                    if numbers.contains_key(&g) || !seen.insert(g) {
+                        continue;
+                    }
+                    let width = self.width(g);
+                    new.push((g, width, self.proc(g, width).ok_or(())?));
+                }
+                Ok(Grown::Drawn(new))
+            }
         }
-        if glyphs.num_gids() == before {
-            return Ok(None);
-        }
-        let made = subset(&self.data, self.face.1, &glyphs).ok_or(())?;
-        Ok(Some((glyphs, made)))
     }
 
     /// `grown`, from [`Font::with`], made its glyphs.
     pub fn take(&mut self, grown: Grown) {
-        let Some((glyphs, subset)) = grown else {
-            return;
-        };
-        let new: Vec<u16> = glyphs.remapped_gids().skip(self.cids.len()).collect();
-        for gid in new {
-            self.cids.push((String::new(), self.width(gid)));
+        match (grown, &mut self.kind) {
+            (Grown::Nothing, _) => {}
+            (Grown::Subset(new, made), Kind::Subset { glyphs, subset }) => {
+                let added: Vec<u16> = new.remapped_gids().skip(self.cids.len()).collect();
+                (*glyphs, *subset) = (new, made);
+                for gid in added {
+                    let width = self.width(gid);
+                    self.cids.push((String::new(), width));
+                }
+            }
+            (Grown::Drawn(new), Kind::Drawn { numbers, procs }) => {
+                for (gid, width, proc) in new {
+                    numbers.insert(gid, procs.len());
+                    procs.push(proc);
+                    self.cids.push((String::new(), width));
+                }
+            }
+            _ => unreachable!("a font grows by what it gave"),
         }
-        (self.glyphs, self.subset) = (glyphs, subset);
     }
 
-    /// Glyph `gid`'s number in the subset and its advance, and whether its ToUnicode entry reads
-    /// as `text`: the first text a glyph stands for is its entry.
-    pub fn cid(&mut self, gid: u16, text: &str) -> (u16, f64, bool) {
-        let cid = self.glyphs.get(gid).expect("a glyph taken in");
-        let (read, width) = &mut self.cids[usize::from(cid)];
+    /// Glyph `gid` as a page sets it to read as `text`: the first text a glyph stands for is its
+    /// ToUnicode entry.
+    pub fn cid(&mut self, gid: u16, text: &str) -> Code {
+        let (part, hex, number) = match &self.kind {
+            Kind::Subset { glyphs, .. } => {
+                let cid = glyphs.get(gid).expect("a glyph taken in");
+                (0, format!("{cid:04X}"), usize::from(cid))
+            }
+            Kind::Drawn { numbers, .. } => {
+                let n = numbers[&gid];
+                let code = n % TYPE3_GLYPHS;
+                (n / TYPE3_GLYPHS, format!("{code:02X}"), n)
+            }
+        };
+        let (read, width) = &mut self.cids[number];
         if read.is_empty() {
             *read = text.to_string();
         }
-        (cid, *width, read == text)
+        Code {
+            part,
+            hex,
+            width: *width,
+            read: read == text,
+        }
     }
 
     fn width(&self, gid: u16) -> f64 {
@@ -107,10 +193,85 @@ impl Font {
         units * 1000.0 / f64::from(self.embed.units_per_em())
     }
 
+    /// Glyph `gid` as a Type 3 glyph procedure `width` wide filling its outline, and its ink's
+    /// box, in thousandths of an em; `None` when it has no outline.
+    fn proc(&self, gid: u16, width: f64) -> Option<(String, [f64; 4])> {
+        let k = 1000.0 / f64::from(self.embed.units_per_em());
+        let mut path = String::new();
+        let mut bbox = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        let mut point = |path: &mut String, (x, y): (f64, f64)| {
+            let (x, y) = (x * k, y * k);
+            bbox = [
+                bbox[0].min(x),
+                bbox[1].min(y),
+                bbox[2].max(x),
+                bbox[3].max(y),
+            ];
+            let _ = write!(path, "{} {} ", num(x), num(y));
+        };
+        let mut at = (0.0, 0.0);
+        for s in self.embed.outline(gid.into())? {
+            let op = match s {
+                Segment::Move(p) => {
+                    if !path.is_empty() {
+                        path.push_str("h\n");
+                    }
+                    point(&mut path, p);
+                    at = p;
+                    "m"
+                }
+                Segment::Line(p) => {
+                    point(&mut path, p);
+                    at = p;
+                    "l"
+                }
+                Segment::Quad(c, p) => {
+                    let third = |from: (f64, f64)| {
+                        (
+                            from.0 + (c.0 - from.0) * 2.0 / 3.0,
+                            from.1 + (c.1 - from.1) * 2.0 / 3.0,
+                        )
+                    };
+                    point(&mut path, third(at));
+                    point(&mut path, third(p));
+                    point(&mut path, p);
+                    at = p;
+                    "c"
+                }
+                Segment::Cubic(c1, c2, p) => {
+                    point(&mut path, c1);
+                    point(&mut path, c2);
+                    point(&mut path, p);
+                    at = p;
+                    "c"
+                }
+            };
+            path.push_str(op);
+            path.push('\n');
+        }
+        let bbox = match path.is_empty() {
+            true => [0.0; 4],
+            false => {
+                path.push_str("h f\n");
+                [
+                    bbox[0].floor(),
+                    bbox[1].floor(),
+                    bbox[2].ceil(),
+                    bbox[3].ceil(),
+                ]
+            }
+        };
+        let head = format!("{} 0 {} d1\n", num(width), bbox.map(num).join(" "));
+        Some((head + &path, bbox))
+    }
+
     /// The `CFF ` table of a subset with CFF outlines.
     pub fn cff(&self) -> Option<&[u8]> {
-        self.subset.starts_with(b"OTTO").then_some(())?;
-        table(&self.subset, 0, b"CFF ")
+        let Kind::Subset { subset, .. } = &self.kind else {
+            return None;
+        };
+        subset.starts_with(b"OTTO").then_some(())?;
+        table(subset, 0, b"CFF ")
     }
 
     pub fn facts(&self) -> Facts {
@@ -146,7 +307,9 @@ impl Font {
     pub fn tag(&self) -> String {
         let mut h = std::hash::DefaultHasher::new();
         self.embed.postscript_name().hash(&mut h);
-        self.glyphs.remapped_gids().for_each(|g| g.hash(&mut h));
+        if let Kind::Subset { glyphs, .. } = &self.kind {
+            glyphs.remapped_gids().for_each(|g| g.hash(&mut h));
+        }
         let mut n = h.finish();
         (0..6)
             .map(|_| {
