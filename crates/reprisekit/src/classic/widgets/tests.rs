@@ -1386,7 +1386,9 @@ fn a_fields_first_glyph_at_scale_2_draws_where_it_draws_with_a_char_before_it() 
 fn a_field_selection_at_scale_2_lights_its_glyph_whole_and_leaves_its_neighbour() {
     crate::pins::fonts();
     let cs = &Theme::default().colors;
-    let inner = Rect::new(10, 10, 120, 17);
+    // Room for the widest pair at 13 px and no more: the sweep reads every pixel of each draw.
+    let inner = Rect::new(10, 10, 44, 17);
+    let size = (64, 40);
     let mut faults = Vec::new();
     for family in ["Tahoma", "DejaVu Sans"] {
         let text = TextRenderer::load(&FontConfig {
@@ -1399,7 +1401,7 @@ fn a_field_selection_at_scale_2_lights_its_glyph_whole_and_leaves_its_neighbour(
             let paint_with = |s: i32, t: &str, sel: std::ops::Range<usize>, caret| {
                 let mut e = TextEdit::new(t, false);
                 e.set_selection(sel.start, sel.end);
-                let mut c = Canvas::with_scale(150, 40, s);
+                let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
                 c.fill_rect(c.bounds(), cs.window);
                 let paint = classic_paint(cs, 1);
                 draw_edit(&mut c, &text, &e, inner, px, &paint, caret, 0);
@@ -1411,10 +1413,8 @@ fn a_field_selection_at_scale_2_lights_its_glyph_whole_and_leaves_its_neighbour(
             let geom = |_: &str| (inner.x, room, y..y + h);
             let pairs = crate::paint::ascii_pairs;
             let (lit, hilight) = (cs.hilight_text, cs.hilight);
-            let found =
-                crate::paint::selection_faults(&text, px, (150, 40), pairs(), geom, draw, lit);
-            let carets =
-                crate::paint::caret_faults(&text, px, (150, 40), pairs(), geom, caret, hilight);
+            let found = crate::paint::selection_faults(&text, px, size, pairs(), geom, draw, lit);
+            let carets = crate::paint::caret_faults(&text, px, size, pairs(), geom, caret, hilight);
             let found = found.into_iter().chain(carets);
             faults.extend(found.map(|f| format!("{family} {px} px: {f}")));
         }

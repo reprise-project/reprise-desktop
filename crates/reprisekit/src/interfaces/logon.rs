@@ -323,7 +323,7 @@ mod tests {
         LogonKey::Edit(k)
     }
 
-    /// What lays out and draws a screen over a 1280x800 output at scale `s`.
+    /// What lays out and draws a screen over an 800x600 output at scale `s`.
     struct Bench {
         s: i32,
         theme: Theme,
@@ -335,7 +335,7 @@ mod tests {
         fn at(i: Interface, s: i32) -> Bench {
             let theme = crate::interfaces::theme_for(i).scaled(s);
             let text = TextRenderer::load(&theme.fonts);
-            let output = Rect::new(0, 0, 1280, 800);
+            let output = Rect::new(0, 0, 800, 600);
             Bench {
                 s,
                 theme,
@@ -351,7 +351,8 @@ mod tests {
 
         fn whole(&self, m: &Logon, l: &LogonLayout) -> Canvas {
             let s = self.s;
-            let mut c = Canvas::new((1280 * s) as u32, (800 * s) as u32);
+            let (w, h) = (self.output.width * s, self.output.height * s);
+            let mut c = Canvas::new(w as u32, h as u32);
             draw_logon(&mut c, m, l, &self.theme, self.text.for_output(s), s);
             c
         }
