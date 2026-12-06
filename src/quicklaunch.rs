@@ -8,6 +8,12 @@ use reprisefs::apps;
 use reprisefs::quicklaunch::{Button, slug, unique_name};
 use std::path::{Path, PathBuf};
 
+/// The icon names a Quick Launch item with icon `icon` tries, in order: its own, then
+/// [`crate::icon::STAND_IN`], the program icon Settings lists an item without one by.
+pub fn icon_names(icon: Option<&str>) -> impl Iterator<Item = &str> {
+    icon.into_iter().chain([crate::icon::STAND_IN])
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuickItem {
     pub file: String,

@@ -154,7 +154,7 @@ impl State {
         } else {
             self.quicklaunch
                 .iter()
-                .map(|q| quick_icon(icons, q, px))
+                .map(|q| quick_icon(icons, q.entry.icon.as_deref(), px))
                 .collect()
         };
         let TaskWindows {
@@ -265,12 +265,12 @@ impl State {
                     return crate::taskbar::dialog_entry(&d.title, d.active, icon);
                 }
                 if group.is_empty() {
-                    let name = slot.pin.and_then(|k| pin_icons.get(k).cloned().flatten());
+                    let name = slot.pin.and_then(|k| pin_icons.get(k));
                     return TaskEntry {
                         title: String::new(),
                         active: false,
                         attention: Attention::None,
-                        icon: name.and_then(|n| crate::icon::unread(icons, &n, task_px)),
+                        icon: name.and_then(|n| quick_icon(icons, n.as_deref(), task_px)),
                         glow: None,
                     };
                 }

@@ -670,10 +670,11 @@ impl State {
         let Some(item) = self.quicklaunch.get(index) else {
             return;
         };
-        let mut canvas = quick_icon(&mut self.icons, item, icon_px).map_or_else(
-            || reprisekit::icon::chrome_fallback(&theme, icon_px),
-            Arc::unwrap_or_clone,
-        );
+        let mut canvas = quick_icon(&mut self.icons, item.entry.icon.as_deref(), icon_px)
+            .map_or_else(
+                || reprisekit::icon::chrome_fallback(&theme, icon_px),
+                Arc::unwrap_or_clone,
+            );
         canvas.fade(1, 2);
         let buffer = self.scene.buffer_create(self.layers.overlay);
         self.scene.set_input(buffer, Input::Passthrough);

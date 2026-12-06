@@ -17,7 +17,6 @@ use crate::{
     barplace::BarPlacement,
     compositor::{SceneOwner, State},
     glass::Backdrop,
-    quicklaunch::QuickItem,
     raster::{Canvas, Rect},
     taskbar::{
         Bands, PagerButton, Place, TaskKey, TaskbarCounts, TaskbarHit, TaskbarLayout, TaskbarShape,
@@ -352,9 +351,14 @@ fn anchored(bar: &Bar, anchors: &[(std::ops::Range<usize>, usize)]) -> Vec<Ancho
         .collect()
 }
 
-/// A Quick Launch item's or pin's icon at `px`, its file never read on the loop.
-pub(crate) fn quick_icon(icons: &mut IconCache, q: &QuickItem, px: i32) -> Option<Arc<Canvas>> {
-    (q.entry.icon.as_deref()).and_then(|n| crate::icon::unread(icons, n, px))
+/// A Quick Launch item's or pin's icon `name` at `px` ([`crate::quicklaunch::icon_names`]), its
+/// file never read on the loop.
+pub(crate) fn quick_icon(
+    icons: &mut IconCache,
+    name: Option<&str>,
+    px: i32,
+) -> Option<Arc<Canvas>> {
+    crate::icon::unread_first(icons, crate::quicklaunch::icon_names(name), px)
 }
 
 const GLOW_KEEP: usize = 256;

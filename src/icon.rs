@@ -634,9 +634,28 @@ pub(crate) mod tests {
             app: reprisefs::apps::parse_desktop(&text, &"editor.desktop".parse().unwrap()),
         };
         let mut icons = IconCache::new(IconTheme::load("none", &[]));
-        assert!(crate::taskbarview::quick_icon(&mut icons, &item, 16).is_none());
+        assert!(
+            crate::taskbarview::quick_icon(&mut icons, item.entry.icon.as_deref(), 16).is_none()
+        );
         assert_eq!(icons.take_wanted(), [(file.to_string(), 16)]);
         assert!(quick_wears(std::slice::from_ref(&item), file));
+    }
+
+    #[test]
+    fn a_quick_launch_item_with_no_icon_or_an_unknown_one_shows_the_program_icon() {
+        use reprisekit::icontheme::IconTheme;
+        let mut icons = IconCache::new(IconTheme::load("none", &[]));
+        let theme = icons.theme();
+        let art = (STAND_IN.to_string(), 16, Some(Canvas::new(16, 16)));
+        icons.put_icons(&theme, vec![art]);
+        let program = icons.get_unread(STAND_IN, 16).flatten().unwrap();
+        for name in [None, Some("no-such-icon")] {
+            let got = crate::taskbarview::quick_icon(&mut icons, name, 16);
+            assert!(
+                got.is_some_and(|c| Arc::ptr_eq(&c, &program)),
+                "{name:?} shows {STAND_IN}"
+            );
+        }
     }
 
     fn run_icon(h: &crate::harness::Harness) -> Option<Canvas> {
