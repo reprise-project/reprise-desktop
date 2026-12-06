@@ -1,6 +1,7 @@
 //! The screens of one connection: their Lives, the layout and pointer they share, and their end.
 
-use super::Live;
+use super::regrant::{Again, Regrant};
+use super::{Live, Session};
 use crate::layout::{Desk, Pairing, ScreenRect, SharedDesk};
 use crate::listen::Ending;
 use crate::stream::CursorImage;
@@ -10,12 +11,20 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
 /// Runs once every one of `screens` streams went, so the connection ends as its screens gone, and
-/// not while one still shows.
-pub(super) fn gone_with_all(ending: Ending, screens: usize) -> impl Fn() + Clone + Send + 'static {
+/// not while one still shows; nothing while `armed` is cleared.
+pub(super) fn gone_with_all(
+    ending: Ending,
+    screens: usize,
+    armed: Arc<Mutex<bool>>,
+) -> impl Fn() + Clone + Send + 'static {
     let left = Arc::new(AtomicUsize::new(screens));
     move || {
         if left.fetch_sub(1, Ordering::AcqRel) == 1 {
-            ending.screen_gone();
+            // Held while marking, so a session disarmed for a regrant marks nothing after.
+            let armed = armed.lock().unwrap();
+            if *armed {
+                ending.screen_gone();
+            }
         }
     }
 }
@@ -23,41 +32,125 @@ pub(super) fn gone_with_all(ending: Ending, screens: usize) -> impl Fn() + Clone
 /// Each shared screen's [`Live`], one stream each; the connection goes on while any streams.
 pub(super) struct Lives {
     screens: Vec<Live>,
+    session: Option<Session>,
     /// A lock-mode grant's: once its screens all went, its updates end as the run releases them.
     held: Option<Ending>,
+    /// Show mode's: shares the screens again when a monitor is plugged in or removed.
+    again: Option<Again>,
+}
+
+enum Step {
+    Update(Option<DisplayUpdate>),
+    Regrant(Regrant),
+    Over,
 }
 
 impl Lives {
     pub(super) fn new(screens: Vec<Live>, held: Option<Ending>) -> Lives {
-        Lives { screens, held }
+        Lives {
+            screens,
+            session: None,
+            held,
+            again: None,
+        }
+    }
+
+    pub(super) fn keeping(mut self, session: Session) -> Lives {
+        self.session = Some(session);
+        self
+    }
+
+    pub(super) fn again(mut self, again: Again) -> Lives {
+        self.again = Some(again);
+        self
     }
 
     pub(super) fn activate(&mut self) {
         self.screens.iter_mut().for_each(Live::activate);
     }
 
-    /// The next update of any screen; None once every screen's stream ended, and once a held
-    /// grant's screens all went, its run released them. Cancel safe, as [`Live::next`] is.
+    /// The next update of any screen; None once every screen's stream ended and they were not
+    /// shared again, and once a held grant's screens all went, its run released them. Cancel
+    /// safe, as [`Live::next`] and [`Again::granted`] are.
     pub(super) async fn next(&mut self) -> Option<DisplayUpdate> {
         loop {
             // Each turn starts at the next screen, so a busy one cannot keep the others waiting.
             self.screens.rotate_left(1);
-            let running: Vec<_> = (self.screens.iter_mut())
-                .filter(|live| !live.ended)
-                .map(|live| Box::pin(live.next()))
-                .collect();
-            if running.is_empty() {
-                if let Some(ending) = self.held.as_ref().filter(|e| e.is_gone()) {
-                    ending.released().await;
-                    ending.display_ended();
+            let ended = self.screens.iter().all(|live| live.ended);
+            let step = {
+                let running: Vec<_> = (self.screens.iter_mut())
+                    .filter(|live| !live.ended)
+                    .map(|live| Box::pin(live.next()))
+                    .collect();
+                match (self.again.as_mut(), ended) {
+                    (None, true) => Step::Over,
+                    (Some(again), true) => Step::Regrant(again.granted(true).await),
+                    (None, false) => {
+                        Step::Update(futures_util::future::select_all(running).await.0)
+                    }
+                    (Some(again), false) => tokio::select! {
+                        (update, _, _) = futures_util::future::select_all(running) => {
+                            Step::Update(update)
+                        }
+                        regrant = again.granted(false) => Step::Regrant(regrant),
+                    },
                 }
-                return None;
-            }
-            let (update, _, _) = futures_util::future::select_all(running).await;
-            if update.is_some() {
-                return update;
+            };
+            match step {
+                Step::Update(None) => {}
+                Step::Update(update) => {
+                    if let Some(again) = &mut self.again
+                        && self.screens.iter().any(|live| live.last.is_some())
+                    {
+                        again.framed();
+                    }
+                    return update;
+                }
+                Step::Regrant(Regrant::Opened(grant, outputs)) => {
+                    let streaming = self.screens.iter().all(|live| !live.ended);
+                    if let Err(e) = self.swap(grant, outputs, streaming) {
+                        log::warn!("the screens could not be shared again: {e}");
+                        if ended {
+                            self.again = None;
+                        }
+                    }
+                }
+                Step::Regrant(Regrant::Failed(e)) => {
+                    log::warn!("the screens could not be shared again: {e}");
+                    if ended {
+                        self.again = None;
+                    }
+                }
+                Step::Regrant(Regrant::Over) => self.again = None,
+                Step::Over => {
+                    if let Some(ending) = self.held.as_ref().filter(|e| e.is_gone()) {
+                        ending.released().await;
+                        ending.display_ended();
+                    }
+                    return None;
+                }
             }
         }
+    }
+
+    /// Put `grant`'s screens, opened with `outputs` there, in place of the ones streaming now.
+    fn swap(
+        &mut self,
+        grant: crate::portal::Grant,
+        outputs: crate::outputs::Names,
+        streaming: bool,
+    ) -> Result<(), String> {
+        let Some(again) = self.again.as_mut() else {
+            return Ok(());
+        };
+        if let Some((session, screens)) =
+            again.swap(grant, outputs, self.session.as_ref(), streaming)?
+        {
+            self.screens = screens;
+            // The old session goes after its Lives, its grant once input let go of it.
+            self.session = Some(session);
+        }
+        Ok(())
     }
 }
 
@@ -447,7 +540,7 @@ mod tests {
     #[test]
     fn the_connection_ends_as_its_screens_gone_once_every_stream_went() {
         let ending = Ending::default();
-        let gone = gone_with_all(ending.clone(), 2);
+        let gone = gone_with_all(ending.clone(), 2, Arc::new(Mutex::new(true)));
         gone();
         assert_eq!(
             ending.end(),

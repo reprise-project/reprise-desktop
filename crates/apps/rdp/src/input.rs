@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::watch;
 
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
@@ -371,13 +372,40 @@ impl RdpServerInputHandler for Input {
     }
 }
 
-/// Send `feed`'s events into the session of `grant` until the client's input ends. Runs on the
-/// connection's `LocalSet`.
-pub async fn serve(grant: Arc<Grant>, mut events: UnboundedReceiver<Event>, desk: SharedDesk) {
-    if let Err(e) = Sender::run(&grant, &mut events, &desk).await {
-        log::warn!("remote input stopped: {e}");
+/// Send `feed`'s events into the session of the grant `grants` holds until the client's input
+/// ends, moving to each grant the screens are shared again with. Runs on the connection's
+/// `LocalSet`.
+pub async fn serve(
+    mut grants: watch::Receiver<Arc<Grant>>,
+    mut events: UnboundedReceiver<Event>,
+    desk: SharedDesk,
+) {
+    loop {
+        let grant = grants.borrow_and_update().clone();
+        match Sender::run(&grant, &mut events, &desk, &mut grants).await {
+            Ok(Ran::FeedEnded) => return,
+            Ok(Ran::Moved) => continue,
+            Ok(Ran::SessionEnded) => {}
+            Err(e) => log::warn!("remote input stopped: {e}"),
+        }
+        drop(grant);
+        loop {
+            tokio::select! {
+                Ok(()) = grants.changed() => break,
+                event = events.recv() => if event.is_none() {
+                    return;
+                },
+            }
+        }
     }
-    while events.recv().await.is_some() {}
+}
+
+/// How a [`Sender`] stopped.
+enum Ran {
+    FeedEnded,
+    SessionEnded,
+    /// Another grant took over, the session let go of what it held.
+    Moved,
 }
 
 /// The most events other than moves a device's queue keeps; the oldest go first.
@@ -488,6 +516,19 @@ impl Waiting {
         let ready = self.take_ready(sender.keyboard.is_some(), sender.pointer.is_some());
         ready.into_iter().for_each(|event| sender.send(event));
     }
+
+    /// The releases of everything the session holds, as input leaves it; what still waits is
+    /// dropped.
+    fn let_go(&mut self) -> Vec<Event> {
+        let queues = [&mut self.keyboard, &mut self.pointer];
+        (queues.into_iter().flatten())
+            .flat_map(|queue| {
+                queue.events.clear();
+                queue.held.release_all()
+            })
+            .map(|what| as_event(what, false))
+            .collect()
+    }
 }
 
 /// The EIS connection as a sender: one keyboard and one absolute pointer device.
@@ -507,7 +548,8 @@ impl<'a> Sender<'a> {
         grant: &'a Grant,
         feed: &mut UnboundedReceiver<Event>,
         desk: &'a SharedDesk,
-    ) -> Result<(), String> {
+        grants: &mut watch::Receiver<Arc<Grant>>,
+    ) -> Result<Ran, String> {
         let fd = grant.eis_fd.try_clone().map_err(|e| e.to_string())?;
         let context = ei::Context::new(UnixStream::from(fd)).map_err(|e| e.to_string())?;
         // SAFETY: the clone shares the context's socket, which stays open while any clone lives,
@@ -536,7 +578,7 @@ impl<'a> Sender<'a> {
                         Ok(_) => guard.clear_ready(),
                         Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
                             log::info!("the session ended remote input");
-                            return Ok(());
+                            return Ok(Ran::SessionEnded);
                         }
                         Err(e) => return Err(e.to_string()),
                     }
@@ -556,7 +598,7 @@ impl<'a> Sender<'a> {
                         }
                     }
                     if !sender.session_events() {
-                        return Ok(());
+                        return Ok(Ran::SessionEnded);
                     }
                     waiting.flush(&mut sender);
                 }
@@ -567,9 +609,14 @@ impl<'a> Sender<'a> {
                     }
                     None => {
                         let _ = context.flush();
-                        return Ok(());
+                        return Ok(Ran::FeedEnded);
                     }
                 },
+                Ok(()) = grants.changed() => {
+                    waiting.let_go().into_iter().for_each(|event| sender.send(event));
+                    let _ = context.flush();
+                    return Ok(Ran::Moved);
+                }
             }
             let _ = context.flush();
         }
@@ -1070,6 +1117,37 @@ mod tests {
             waiting.take_ready(true, true),
             [Event::Button(BTN_LEFT, false)],
             "a queue that kept everything replays as it is"
+        );
+    }
+
+    #[test]
+    fn input_moving_to_a_new_grant_lets_go_of_what_the_old_session_held() {
+        let mut old = Waiting::new(true, true);
+        old.push(Event::Key(29, true));
+        old.push(Event::Button(BTN_LEFT, true));
+        old.push(Event::Key(30, true));
+        old.take_ready(true, true);
+        old.push(Event::Key(30, false));
+        old.push(Event::Key(31, true));
+        assert_eq!(
+            old.let_go(),
+            [
+                Event::Key(29, false),
+                Event::Key(30, false),
+                Event::Button(BTN_LEFT, false)
+            ],
+            "what the session holds; what waits is dropped"
+        );
+        assert_eq!(old.let_go(), [], "let go of once");
+
+        let mut new = Waiting::new(true, true);
+        new.push(Event::Key(29, false));
+        new.push(Event::Button(BTN_LEFT, false));
+        new.push(Event::Key(30, true));
+        assert_eq!(
+            new.take_ready(true, true),
+            [Event::Key(30, true)],
+            "the new session gets no release of what it never had"
         );
     }
 

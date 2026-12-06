@@ -361,6 +361,13 @@ impl Desk {
         &self.layout
     }
 
+    /// The connection shares `screens` now, a screen plugged in or removed; the client's
+    /// monitors, the pairing and bitmaps stay. True if the layout changed.
+    pub fn set_screens(&mut self, screens: Vec<ScreenRect>) -> bool {
+        self.screens = screens;
+        self.relayout()
+    }
+
     /// `screen` streams `pixels` now; true if the layout changed.
     pub fn resized(&mut self, screen: usize, pixels: (u32, u32)) -> bool {
         match self.screens.get_mut(screen) {
@@ -713,6 +720,32 @@ mod tests {
         assert!(!desk.whole(), "already whole");
         assert!(desk.resized(1, (1920, 1080)));
         assert_eq!(desk.layout().kind, Kind::Whole, "it stays whole");
+    }
+
+    #[test]
+    fn a_desk_given_new_screens_keeps_its_client_monitors_and_bitmaps() {
+        let two = vec![screen(0, 0, 1920, 1080), screen(1920, 0, 1920, 1080)];
+        let client = [
+            monitor(0, 0, 1919, 1079, true),
+            monitor(1920, 0, 3839, 1079, false),
+        ];
+        let mut desk = Desk::new(two.clone(), &client, Pairing::ByPlace);
+        assert!(desk.set_screens(vec![screen(0, 0, 1920, 1080)]));
+        assert_eq!(desk.layout().kind, Kind::Paired);
+        assert_eq!(desk.layout().desktop, (3840, 1080), "the client's desktop");
+        assert_eq!(
+            desk.layout().target(1),
+            None,
+            "the second monitor stays black"
+        );
+        assert!(desk.set_screens(two.clone()));
+        assert_eq!(desk.layout().target(1), Some(rect(1920, 0, 1920, 1080)));
+        assert!(!desk.set_screens(two), "the same screens change nothing");
+        let mut whole = Desk::new(vec![screen(0, 0, 1920, 1080)], &[], Pairing::ByPlace);
+        whole.whole();
+        assert!(whole.set_screens(vec![screen(0, 0, 1920, 1080), screen(1920, 0, 1280, 1024)]));
+        assert_eq!(whole.layout().kind, Kind::Whole);
+        assert_eq!(whole.layout().desktop, (3200, 1080));
     }
 
     #[test]

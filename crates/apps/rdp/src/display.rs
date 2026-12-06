@@ -1,6 +1,7 @@
 //! The client's picture and pointer: each shared screen as H.264 on its own surface or as bitmaps.
 //! The portal session opens on the first activation after the login.
 
+mod regrant;
 mod screens;
 #[cfg(test)]
 mod tests;
@@ -26,6 +27,7 @@ use ironrdp_server::{
     RdpServerDisplay, RdpServerDisplayUpdates, ServerError, ServerErrorExt, ServerErrorKind,
     ServerResult,
 };
+use regrant::Again;
 use repriseconf::remote::{EncoderChoice, Quality, RemoteDesktop};
 use screens::{Joint, Lives, Pointer, gone_with_all};
 use std::collections::VecDeque;
@@ -160,7 +162,8 @@ pub struct Display {
     picture: Probed,
     /// The connection's graphics pipeline, when an H.264 encoder works or the probe still runs.
     gfx: Option<Gfx>,
-    session: Option<Session>,
+    /// The portal session was granted and its screens stream.
+    started: bool,
     /// The picture's state between activations; out while an [`Updates`] sends from it.
     live: Arc<Mutex<Option<Lives>>>,
     /// The client's input, until the portal session it goes to is open.
@@ -208,7 +211,7 @@ impl Display {
             picture,
             gfx,
             links,
-            session: None,
+            started: false,
             live: Arc::default(),
             moves: input.moves.clone(),
             input: Some(input),
@@ -268,11 +271,121 @@ impl Display {
     }
 }
 
+/// A grant and its screens' streams, kept while they are shown.
 struct Session {
-    _grant: Arc<Grant>,
+    grant: Arc<Grant>,
     _streams: Vec<stream::Stream>,
     /// In lock mode, keeps the session's sound off this computer's speakers.
-    _silence: Option<crate::sink::Silence>,
+    silence: Option<crate::sink::Silence>,
+    /// Cleared as a regrant replaces the session, so its streams' screens going end nothing.
+    armed: Arc<Mutex<bool>>,
+}
+
+impl Session {
+    /// Whether its screens all going ends the connection; once this returns, a stream of it
+    /// that is ending has marked the end or never will.
+    fn arm(&self, armed: bool) {
+        *self.armed.lock().unwrap() = armed;
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.arm(false);
+    }
+}
+
+/// What starts a grant's streams for one connection.
+#[derive(Clone)]
+struct Sharing {
+    picture: Arc<Picture>,
+    gfx: Option<Gfx>,
+    links: Links,
+    told: Told,
+    moves: SharedMoves,
+    ending: Ending,
+}
+
+impl Sharing {
+    /// `grant`'s streams started, with each screen's [`Live`] (not on a joint yet) and the
+    /// session that keeps them. The connection ends as its screens gone once all of them went.
+    fn start(&self, mut grant: Grant) -> ServerResult<(Session, Vec<Live>)> {
+        let fds = remotes(&mut grant)?;
+        let count = grant.screens.len();
+        let armed = Arc::new(Mutex::new(true));
+        let gone = gone_with_all(self.ending.clone(), count, armed.clone());
+        let split = self.links.config.borrow().avc444_split_encoders;
+        let (mut streams, mut lives) = (Vec::new(), Vec::new());
+        let started = (|| -> ServerResult<()> {
+            for (screen, fd) in grant.screens.iter().zip(fds) {
+                let (stream, frames, sizes) =
+                    stream::spawn(fd, screen.node, &self.picture.cpu, APP, gone.clone())
+                        .map_err(|e| unshared("the screen stream did not start", e))?;
+                let path = self.gfx.as_ref().map(|gfx| H264 {
+                    gfx: gfx.clone(),
+                    offer: stream.offer(),
+                    picture: self.picture.clone(),
+                    modifiers: self.picture.cpu.clone(),
+                    on: false,
+                });
+                let device = self.picture.device.clone();
+                let worker = Worker::spawn(move || {
+                    Switch::new(Box::new(move |backend, quality, frame_rate| {
+                        let mut f = Ffmpeg::new(backend, &device, frame_rate, quality)?;
+                        f.set_split_encoders(split, count);
+                        Ok(Box::new(f) as Box<dyn Encoder>)
+                    }))
+                })
+                .map_err(|e| ServerError::io("no encoding thread", e))?;
+                lives.push(Live::new(
+                    frames,
+                    sizes,
+                    self.told.clone(),
+                    worker,
+                    path,
+                    self.moves.clone(),
+                    self.links.clone(),
+                ));
+                streams.push(stream);
+            }
+            Ok(())
+        })();
+        if let Err(e) = started {
+            // Disarmed before the streams already started drop, so their end marks nothing.
+            *armed.lock().unwrap() = false;
+            return Err(e);
+        }
+        let session = Session {
+            grant: Arc::new(grant),
+            _streams: streams,
+            silence: None,
+            armed,
+        };
+        Ok((session, lives))
+    }
+}
+
+/// Where each of `screens` lies, as the portal granted it.
+fn screen_rects(screens: &[portal::Screen]) -> Vec<ScreenRect> {
+    (screens.iter())
+        .map(|s| ScreenRect {
+            position: s.position,
+            logical: s.size,
+            pixels: s.size,
+        })
+        .collect()
+}
+
+fn log_shared(screens: &[portal::Screen]) {
+    for screen in screens {
+        log::info!(
+            "sharing {} at {:?}, {}x{} logical",
+            screen.mapping_id.as_deref().unwrap_or("the screen"),
+            screen.position,
+            screen.size.0,
+            screen.size.1
+        );
+    }
 }
 
 #[async_trait::async_trait]
@@ -317,103 +430,68 @@ impl RdpServerDisplay for Display {
         &mut self,
         _: DisplayContext,
     ) -> ServerResult<Box<dyn RdpServerDisplayUpdates>> {
-        if self.session.is_none() {
+        if !self.started {
             let lock = self.join();
             let picture = probed(&mut self.picture).await;
+            // Watched from before the grant, so a monitor plugged in meanwhile is shared too once
+            // the watch (started by the first connection) has listed the outputs.
+            let outputs = regrant::Watched::start();
             let serving = tokio::task::spawn_blocking(crate::wayland::portal_ready).await;
             (serving.unwrap_or_else(|e| Err(e.to_string())))
                 .map_err(|e| unshared("the screen is not shared", e))?;
             let opened = portal::open_when_ready(portal::open, self.links.portal_wait).await;
-            let mut grant = opened.map_err(|e| unshared("the screen is not shared", e))?;
-            for screen in &grant.screens {
-                log::info!(
-                    "sharing {} at {:?}, {}x{} logical",
-                    screen.mapping_id.as_deref().unwrap_or("the screen"),
-                    screen.position,
-                    screen.size.0,
-                    screen.size.1
-                );
-            }
-            let fds = remotes(&mut grant)?;
+            let grant = opened.map_err(|e| unshared("the screen is not shared", e))?;
+            log_shared(&grant.screens);
             let lock_mode = self.ending.granted(lock, &grant.screens);
             let pairing = match lock_mode {
                 true => Pairing::InOrder,
                 false => Pairing::ByPlace,
             };
-            let gone = gone_with_all(self.ending.clone(), grant.screens.len());
-            let mut streams = Vec::new();
-            for (screen, fd) in grant.screens.iter().zip(fds) {
-                let (stream, frames, sizes) =
-                    stream::spawn(fd, screen.node, &picture.cpu, APP, gone.clone())
-                        .map_err(|e| unshared("the screen stream did not start", e))?;
-                streams.push((stream, frames, sizes));
-            }
-            let screens = (grant.screens.iter())
-                .map(|s| ScreenRect {
-                    position: s.position,
-                    logical: s.size,
-                    pixels: s.size,
-                })
-                .collect();
+            let screens = screen_rects(&grant.screens);
+            let sharing = Sharing {
+                picture,
+                gfx: self.gfx.clone(),
+                links: self.links.clone(),
+                told: self.told.clone(),
+                moves: self.moves.clone(),
+                ending: self.ending.clone(),
+            };
+            let (mut session, lives) = sharing.start(grant)?;
             let joint = Joint::new(Desk::new(screens, &self.client.monitors(), pairing));
             *self.published_to.lock().unwrap() = Some(joint.clone());
-            let grant = Arc::new(grant);
+            let (grants, grants_rx) = watch::channel(session.grant.clone());
             if let Some(feed) = self.input.take() {
-                tokio::task::spawn_local(input::serve(
-                    grant.clone(),
-                    feed.events,
-                    joint.desk.clone(),
-                ));
+                tokio::task::spawn_local(input::serve(grants_rx, feed.events, joint.desk.clone()));
             }
             if let Some(shown) = self.shown.take() {
                 shown.send();
             }
-            let mut lives = Vec::new();
-            let mut kept = Vec::new();
-            let count = streams.len();
-            for (screen, (stream, frames, sizes)) in streams.into_iter().enumerate() {
-                let path = self.gfx.as_ref().map(|gfx| H264 {
-                    gfx: gfx.clone(),
-                    offer: stream.offer(),
-                    picture: picture.clone(),
-                    modifiers: picture.cpu.clone(),
-                    on: false,
-                });
-                let device = picture.device.clone();
-                let split = self.links.config.borrow().avc444_split_encoders;
-                let worker = Worker::spawn(move || {
-                    Switch::new(Box::new(move |backend, quality, frame_rate| {
-                        let mut f = Ffmpeg::new(backend, &device, frame_rate, quality)?;
-                        f.set_split_encoders(split, count);
-                        Ok(Box::new(f) as Box<dyn Encoder>)
-                    }))
-                })
-                .map_err(|e| ServerError::io("no encoding thread", e))?;
-                let live = Live::new(
-                    frames,
-                    sizes,
-                    self.told.clone(),
-                    worker,
-                    path,
-                    self.moves.clone(),
-                    self.links.clone(),
-                );
-                lives.push(live.on(&joint, screen));
-                kept.push(stream);
-            }
-            let silence = lock_mode.then(crate::sink::Silence::hold).and_then(|held| {
+            session.silence = lock_mode.then(crate::sink::Silence::hold).and_then(|held| {
                 held.inspect_err(|e| {
                     log::warn!("sound: lock mode can't silence this computer: {e}")
                 })
                 .ok()
             });
-            self.session = Some(Session {
-                _grant: grant,
-                _streams: kept,
-                _silence: silence,
-            });
+            let lives = (lives.into_iter().enumerate())
+                .map(|(screen, live)| live.on(&joint, screen))
+                .collect();
             let held = lock_mode.then(|| self.ending.clone());
-            *self.live.lock().unwrap() = Some(Lives::new(lives, held));
+            let mut lives = Lives::new(lives, held).keeping(session);
+            if !lock_mode {
+                let start = move |grant| sharing.start(grant).map_err(|e| e.report().to_string());
+                let again = Again::new(
+                    outputs,
+                    Box::new(|| Box::pin(regrant::open())),
+                    Box::new(start),
+                    joint,
+                    self.gfx.clone(),
+                    self.ending.clone(),
+                    grants,
+                );
+                lives = lives.again(again);
+            }
+            *self.live.lock().unwrap() = Some(lives);
+            self.started = true;
         }
         let mut live = (self.live.lock().unwrap().take())
             .ok_or_else(|| ServerError::reason("display", "the picture is already being sent"))?;

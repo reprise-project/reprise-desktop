@@ -21,6 +21,7 @@ mod keymap;
 mod layout;
 mod listen;
 mod lock;
+mod outputs;
 mod portal;
 mod seat;
 mod shutdown;
