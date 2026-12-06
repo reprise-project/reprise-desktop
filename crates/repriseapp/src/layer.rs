@@ -28,7 +28,12 @@ pub(crate) struct Layer {
     pool: Option<SlotPool>,
     /// The buffer size `buffers` and `pool` were made for.
     size: (i32, i32),
+    /// What the program draws the layer into, kept from draw to draw.
+    canvas: Canvas,
     shown: bool,
+    /// The rect, scale and [`Extended::layer_key`](crate::Extended::layer_key) the shown buffer
+    /// was drawn for; None draws again.
+    drawn: Option<(Rect, u64, u64)>,
 }
 
 impl Layer {
@@ -55,20 +60,43 @@ impl Layer {
             attached: 0,
             pool: None,
             size: (0, 0),
+            canvas: Canvas::new(0, 0),
             shown: false,
+            drawn: None,
         }
     }
 
-    /// Show `c` at logical rect `at` of the window, from the parent's next commit on. `c` is
-    /// `at`'s [`Rect::scaled_by`] at the output's scale, so the compositor maps it pixel for pixel.
-    pub(crate) fn show(&mut self, shm: &Shm, at: Rect, c: &Canvas) -> Result<(), String> {
-        let size = (c.width as i32, c.height as i32);
+    /// Show at logical rect `at` of the window, from the parent's next commit on, what `draw`
+    /// puts on a clear canvas of `at`'s [`Rect::scaled_by`] at `fraction`, so the compositor maps
+    /// it pixel for pixel. A `key` the shown buffer was drawn for at the same rect and scale keeps
+    /// it: nothing is drawn or committed.
+    pub(crate) fn show(
+        &mut self,
+        shm: &Shm,
+        at: Rect,
+        fraction: f64,
+        key: Option<u64>,
+        draw: impl FnOnce(&mut Canvas),
+    ) -> Result<(), String> {
+        let drawn = key.map(|k| (at, fraction.to_bits(), k));
+        if self.shown && drawn.is_some() && self.drawn == drawn {
+            return Ok(());
+        }
+        let device = at.scaled_by(fraction);
+        let size = (device.width, device.height);
         if self.size != size {
             self.buffers = [None, None];
             self.pool = None;
             self.size = size;
         }
         let k = ready_buffer(&mut self.pool, &mut self.buffers, self.attached, shm, size)?;
+        let c = &mut self.canvas;
+        if (c.width as i32, c.height as i32) == size {
+            c.pixels.fill(0);
+        } else {
+            *c = Canvas::new(size.0 as u32, size.1 as u32);
+        }
+        draw(c);
         let pool = self.pool.as_mut().expect("ready_buffer made the pool");
         let buffer = self.buffers[k].as_ref().expect("ready_buffer made it");
         copy_pixels(pool.canvas(buffer).expect("a released buffer"), &c.pixels);
@@ -81,18 +109,26 @@ impl Layer {
         self.surface.commit();
         self.attached = k;
         self.shown = true;
+        self.drawn = drawn;
         Ok(())
     }
 
-    /// Take the layer off the window from the parent's next commit on, and let its buffers go:
-    /// SCTK destroys a `wl_buffer` once the compositor releases it.
+    /// Draw the layer again at its next show, whatever its key: the look changed.
+    pub(crate) fn forget(&mut self) {
+        self.drawn = None;
+    }
+
+    /// Take the layer off the window from the parent's next commit on, and let its buffers and
+    /// canvas go: SCTK destroys a `wl_buffer` once the compositor releases it.
     pub(crate) fn hide(&mut self) {
+        self.drawn = None;
         if std::mem::take(&mut self.shown) {
             self.surface.attach(None, 0, 0);
             self.surface.commit();
             self.buffers = [None, None];
             self.pool = None;
             self.size = (0, 0);
+            self.canvas = Canvas::new(0, 0);
         }
     }
 }

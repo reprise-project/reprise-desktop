@@ -277,7 +277,7 @@ impl Host {
             glass: None,
             glass_top: (0, 0),
             layer: None,
-            layer_failed: false,
+            layer_failed: None,
             cues: Cues::opened(self.key_last),
             parent: None,
             spot: None,

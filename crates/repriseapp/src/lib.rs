@@ -264,9 +264,9 @@ struct Slot {
     glass_top: (i32, i32),
     /// The window's [`Extended::layer`], made the first time it shows one.
     layer: Option<layer::Layer>,
-    /// The layer's show failed: the window draws without one until its scale changes, so the
-    /// program draws the rect into its canvas instead of leaving a hole, and its layout settles.
-    layer_failed: bool,
+    /// The window's size when its layer's show failed: it draws without one until its scale or
+    /// size changes, so the program draws the rect into its canvas and its layout settles.
+    layer_failed: Option<(i32, i32)>,
     /// The window's keyboard cues; `keys` is drawn as `Theme::access_keys`.
     cues: Cues,
     /// The window the host set as the toplevel's xdg parent: none for the main window, or while
@@ -319,6 +319,14 @@ impl Slot {
         self.text = fit.text;
         self.held = fit.held;
         self.stated = fit.stated;
+    }
+
+    /// The look or its fonts changed: the window and its layer draw anew.
+    fn relooked(&mut self) {
+        self.dirty = true;
+        if let Some(layer) = &mut self.layer {
+            layer.forget();
+        }
     }
 }
 

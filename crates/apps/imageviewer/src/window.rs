@@ -8,6 +8,7 @@ use reprisekit::controls::menubar;
 use reprisekit::controls::picturebar;
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};
 use reprisekit::theme::Color;
+use std::hash::{Hash, Hasher};
 
 /// The status bar's panels after the name: position in the folder, dimensions, file size, zoom.
 const PANELS: [i32; 4] = [80, 110, 80, 60];
@@ -168,6 +169,33 @@ impl Viewer {
         let origin = at.scaled_by(d);
         let ground = self.ground(ctx);
         imageview::draw_pixels(c, &self.view, src, &lay, ground, (origin.x, origin.y));
+    }
+
+    /// What [`Viewer::draw_box_pixels`] draws from, hashed: the picture and frame, whether the
+    /// worker's copy of it is in, where it sits and on what ground.
+    pub(crate) fn box_pixels_key(&self, ctx: &Ctx) -> u64 {
+        let lay = self.view_layout(ctx);
+        let src = self.source(&lay);
+        let v = lay.view;
+        let mut h = std::hash::DefaultHasher::new();
+        (
+            self.generation,
+            self.frame,
+            src.map(|s| s.rendered.is_some()),
+        )
+            .hash(&mut h);
+        (self.view.turns, self.view.origin(&lay), lay.content).hash(&mut h);
+        (
+            v.x,
+            v.y,
+            v.width,
+            v.height,
+            lay.scale.to_bits(),
+            lay.d.to_bits(),
+        )
+            .hash(&mut h);
+        self.ground(ctx).hash(&mut h);
+        h.finish()
     }
 
     pub(crate) fn draw_main(&mut self, c: &mut Canvas, ctx: &Ctx) {
