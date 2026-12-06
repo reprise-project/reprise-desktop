@@ -737,11 +737,17 @@ pub fn access(
         tree.push(bar, key, n);
     };
     let focus = if b.editing {
-        let focus = combo::access(&b.edit.combo, &lay.edit.combo, text, px, tree, bar, "combo");
+        let focus = combo::access(
+            &b.edit.combo,
+            &lay.edit.combo,
+            text,
+            px,
+            tree,
+            bar,
+            "combo",
+            &addressbar::address(),
+        );
         let combo = Tree::id_of(bar, "combo");
-        if let Some(n) = tree.get_mut(Tree::id_of(combo, "edit")) {
-            n.set_label(addressbar::address());
-        }
         pathcomplete::access(&b.edit.complete, &lay.edit.complete, tree, combo);
         focus
     } else {

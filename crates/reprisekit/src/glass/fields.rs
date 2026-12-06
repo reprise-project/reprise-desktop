@@ -1371,7 +1371,7 @@ mod tests {
         use accesskit::Role;
         let mut tree = Tree::window("T", (300, 80));
         let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
-        combo::access(&cb, &lay, &text, 11, &mut tree, ROOT, "c");
+        combo::access(&cb, &lay, &text, 11, &mut tree, ROOT, "c", "Colour");
         let rows: Vec<(f64, f64)> = tree
             .nodes()
             .filter(|(_, n)| n.role() == Role::ListBoxOption)

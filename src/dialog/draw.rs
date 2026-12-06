@@ -280,7 +280,7 @@ pub fn access(
             .field_label
             .map(|lr| tree.push(ROOT, "field label", ax::label(lr, &field.label, true)));
         let lay = combo::layout(&field.combo, fr, &layout.controls);
-        focus = Some(combo::access(
+        focus = Some(combo::access_unlabelled(
             &field.combo,
             &lay,
             text,

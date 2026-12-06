@@ -30,7 +30,15 @@ impl FileDlg {
             Some(ch) => chrome = self.chrome_access(ch, text, px, tree, root),
             None => {
                 let l = label(tree, "lookin label", lay.lookin_label, &labels.lookin);
-                lookin = combo::access(&self.lookin, &lay.lookin, text, px, tree, root, "lookin");
+                lookin = combo::access_unlabelled(
+                    &self.lookin,
+                    &lay.lookin,
+                    text,
+                    px,
+                    tree,
+                    root,
+                    "lookin",
+                );
                 labelled(tree, Tree::id_of(root, "lookin"), l);
                 toolbar_node = toolbar::access(
                     &self.toolbar,
@@ -87,7 +95,7 @@ impl FileDlg {
         let filetype = self.has_types().then(|| {
             let l = label(tree, "filetype label", lay.filetype_label, &labels.filetype);
 
-            let filetype = combo::access(
+            let filetype = combo::access_unlabelled(
                 &self.filetype,
                 &lay.filetype,
                 text,
