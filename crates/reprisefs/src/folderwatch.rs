@@ -76,8 +76,11 @@ struct Shown {
     /// MOVED_TO.
     leaving: Option<(u32, usize)>,
     /// Set once the folder or one above it left: the folder's new path when the move landed in a
-    /// watched level, else its old path.
+    /// watched level, else its old path. Kept after [`Watch::take_gone`]: a rename's MOVE_SELF
+    /// can be read after its MOVED_TO was taken, and must not report the old path then.
     gone: Option<PathBuf>,
+    /// [`Watch::take_gone`] has handed `gone` out.
+    told: bool,
     /// The [`Adder`] has run to its end.
     added: bool,
 }
@@ -240,6 +243,7 @@ impl Watch {
             levels: Vec::new(),
             leaving: None,
             gone: None,
+            told: false,
             added: false,
         });
         Adder {
@@ -296,9 +300,14 @@ impl Watch {
     }
 
     /// Once the folder [`Watch::watch`] shows, or one above it, was deleted or moved away: the
-    /// folder's new path when the move stayed within the watched levels, else its old one.
+    /// folder's new path when the move stayed within the watched levels, else its old one. Given
+    /// once per [`Watch::watch`].
     pub fn take_gone(&mut self) -> Option<PathBuf> {
-        self.shared().shown.as_mut()?.gone.take()
+        let mut shared = self.shared();
+        let shown = shared.shown.as_mut()?;
+        let gone = shown.gone.clone().filter(|_| !shown.told);
+        shown.told |= gone.is_some();
+        gone
     }
 
     /// Whether the [`Adder`] of the last [`Watch::watch`] has run to its end, for tests in other
@@ -753,6 +762,41 @@ mod tests {
         watch.sync();
         assert_eq!(watch.take_gone(), Some(new));
         assert_eq!(watch.take_gone(), None, "taken once");
+    }
+
+    /// The thread can read a rename's MOVED_FROM and MOVED_TO in one read and its MOVE_SELF in the
+    /// next, with the view taking the new path in between.
+    #[test]
+    fn a_rename_read_in_two_parts_is_gone_to_its_new_name_once() {
+        let mut watch = Watch::new(|| {}).expect("inotify");
+        let top = tempfile::tempdir().expect("tempdir");
+        let old = top.path().join("old");
+        std::fs::create_dir(&old).expect("mkdir");
+        watch.watch(&old).run();
+        let levels = (watch.shared().shown.as_ref().expect("shown").levels).clone();
+        let note = |watch: &Watch, k: usize, mask: EventMask, name: Option<&'static str>| {
+            watch.shared().note(&inotify::Event {
+                wd: levels[k].clone().expect("watched"),
+                mask,
+                cookie: 7,
+                name: name.map(std::ffi::OsStr::new),
+            });
+        };
+        note(
+            &watch,
+            1,
+            EventMask::MOVED_FROM | EventMask::ISDIR,
+            Some("old"),
+        );
+        note(
+            &watch,
+            1,
+            EventMask::MOVED_TO | EventMask::ISDIR,
+            Some("new"),
+        );
+        assert_eq!(watch.take_gone(), Some(top.path().join("new")));
+        note(&watch, 0, EventMask::MOVE_SELF, None);
+        assert_eq!(watch.take_gone(), None, "the rename's own MOVE_SELF");
     }
 
     #[test]
