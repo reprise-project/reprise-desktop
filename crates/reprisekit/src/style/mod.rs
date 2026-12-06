@@ -67,6 +67,8 @@ pub struct Style {
     /// The help frames hold the ? box and the close box joined, the ? box at the left as wide as
     /// the frame lays it out.
     pub joined_help: bool,
+    /// A scroll arrow held at its end of travel draws Hot, not Pressed.
+    pub held_arrow_hot_at_end: bool,
     pub flat_menus: bool,
     pub buttons_over_caption: bool,
     /// Whether the caption title is centred across the frame, moved left
@@ -238,6 +240,7 @@ impl Style {
             smooth_progress: false,
             track_marks: TrackMarks::LOW,
             joined_help: false,
+            held_arrow_hot_at_end: false,
             flat_menus: false,
             buttons_over_caption: false,
             centred_title: false,
@@ -751,6 +754,11 @@ impl Style {
 
     pub fn with_joined_help(mut self) -> Style {
         self.joined_help = true;
+        self
+    }
+
+    pub fn with_held_arrow_hot_at_end(mut self) -> Style {
+        self.held_arrow_hot_at_end = true;
         self
     }
 
