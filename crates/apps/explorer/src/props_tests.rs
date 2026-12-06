@@ -2585,7 +2585,10 @@ fn the_roots_sheet_is_a_drive_sheet_that_walks_nothing() {
         page.item(filesheet::EJECT).is_none(),
         "no Eject on a fixed disk"
     );
-    assert_eq!(p.drive.as_deref(), Some(Path::new("/")));
+    assert_eq!(
+        p.drive.as_ref().map(|d| d.mount.as_path()),
+        Some(Path::new("/"))
+    );
     assert_eq!(p.info.contains, None, "no walk ran");
     assert!(!p.dirty());
 }
@@ -2600,7 +2603,20 @@ pub(crate) fn drive_sheet(volume: reprisefs::udisks::Volume, label: &str) -> Pro
     };
     let page = drive_page(&facts, "USB Drive", None);
     p.sheet = PropSheet::new(&["General"], vec![page], (SHEET_W, DRIVE_SHEET_H));
-    p.drive = Some(PathBuf::from("/run/media/u/STICK"));
+    let drive = reprisefs::places::Drive {
+        mount: PathBuf::from("/run/media/u/STICK"),
+        device: "/dev/sdz1".into(),
+        fs: "vfat".into(),
+        label: Some(label.into()),
+        removable: true,
+        optical: false,
+        total: 0,
+        free: 0,
+        used: 0,
+        twin: false,
+    };
+    p.caption = drive.name();
+    p.drive = Some(drive);
     p.relabel = Some(volume);
     p.opened_name = label.into();
     p.opened_read_only = reprisekit::controls::filesheet::read_only(p.general());
