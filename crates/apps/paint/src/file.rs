@@ -7,7 +7,7 @@ use reprisefs::stillfile::{self, Pixels, Still};
 use reprisekit::tr;
 use std::path::Path;
 
-/// `bytes` as a picture, turned upright by its Exif orientation, transparent pixels on white.
+/// `bytes` as a picture, turned upright by its Exif orientation.
 pub fn decode(bytes: &[u8]) -> Result<Bitmap, String> {
     decode_with(&Decoders::default_set(), bytes)
 }
@@ -37,10 +37,15 @@ pub fn load(path: &Path) -> Result<Bitmap, String> {
     decode(&bytes)
 }
 
-/// `img` encoded `how`. Blocking: a JPEG XL takes seconds.
+/// `img` encoded `how`: PNG and JPEG XL keep its transparency, JPEG and BMP draw it on white.
+/// Blocking: a JPEG XL takes seconds.
 pub fn encode(img: &Bitmap, how: &Still) -> Result<Vec<u8>, String> {
     let (w, h) = (img.w as u32, img.h as u32);
-    stillfile::encode(Pixels::Rgb(&img.to_rgb()), w, h, how).map_err(|e| e.to_string())
+    let encoded = match img.opaque() {
+        true => stillfile::encode(Pixels::Rgb(&img.to_rgb()), w, h, how),
+        false => stillfile::encode(Pixels::Rgba(img.to_rgba().as_raw()), w, h, how),
+    };
+    encoded.map_err(|e| e.to_string())
 }
 
 /// Writes an encoded picture to `path` so a failed save leaves the old file whole
@@ -58,7 +63,7 @@ pub fn save(img: &Bitmap, path: &Path, how: &Still) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bitmap::{BLACK, WHITE};
+    use crate::bitmap::{BLACK, TRANSPARENT, WHITE, over};
     use image::ImageEncoder;
     use reprisefs::stillfile::PngLevel;
 
@@ -87,6 +92,22 @@ mod tests {
             assert_eq!(repriseapp::saveas::still_of(&path, 90), Some(how));
             assert_eq!(load(&path).unwrap(), sample(), "{how:?}");
         }
+    }
+
+    #[test]
+    fn png_keeps_transparency_and_bmp_draws_it_on_white() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut pic = sample();
+        pic.set(1, 0, TRANSPARENT);
+        pic.set(2, 0, 0x80FF_0000);
+        let png = dir.path().join("pic.png");
+        save(&pic, &png, &PNG).unwrap();
+        assert_eq!(load(&png).unwrap(), pic);
+        let bmp = dir.path().join("pic.bmp");
+        save(&pic, &bmp, &Still::Bmp).unwrap();
+        let flat = load(&bmp).unwrap();
+        assert_eq!(flat.get(1, 0), Some(WHITE));
+        assert_eq!(flat.get(2, 0), Some(over(0x80FF_0000, WHITE)));
     }
 
     #[test]

@@ -1484,6 +1484,130 @@ fn the_window_is_pinned_in_each_interface_at_scale_one_and_two() {
     check_pins("window", &got);
 }
 
+#[test]
+fn a_transparent_png_keeps_its_clear_pixels_through_drawing_and_save() {
+    use crate::bitmap::TRANSPARENT;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("logo.png");
+    let mut pic = Bitmap::new(20, 10, TRANSPARENT);
+    pic.fill_rect(Rect::new(0, 0, 5, 10), 0x8000_00FF);
+    file::save(&pic, &path, &PNG).unwrap();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(Some(path.clone()));
+    assert_eq!(p.doc.img, pic, "opening keeps the alpha");
+
+    pick(&mut p, &mut ctx, Tool::Pencil);
+    drag(&mut p, &mut ctx, (10, 2), (14, 2), BTN_LEFT);
+    assert_eq!(p.doc.img.get(12, 2), Some(p.doc.primary));
+    assert_eq!(p.doc.primary >> 24, 0xFF, "the pencil paints opaque");
+    pick(&mut p, &mut ctx, Tool::Picker);
+    drag(&mut p, &mut ctx, (17, 7), (17, 7), BTN_LEFT);
+    assert_eq!(p.doc.primary, WHITE, "a clear pixel picks as opaque white");
+
+    p.save();
+    let back = file::load(&path).unwrap();
+    assert_eq!(back.get(0, 0), Some(0x8000_00FF));
+    assert_eq!(back.get(19, 9), Some(TRANSPARENT));
+    assert_eq!(back.get(12, 2), Some(BLACK));
+}
+
+#[test]
+fn printing_draws_clear_pixels_on_white() {
+    use crate::bitmap::TRANSPARENT;
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(2, 1, TRANSPARENT);
+    p.doc.img.set(0, 0, BLACK);
+    let (repriseapp::print::Doc::Picture { picture, .. }, _) = p.print_doc() else {
+        panic!("Paint prints a picture");
+    };
+    assert_eq!(picture.pixels, [BLACK, WHITE]);
+}
+
+#[test]
+fn the_clipboard_keeps_a_selection_s_alpha_both_ways() {
+    use crate::bitmap::TRANSPARENT;
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(3, 2, TRANSPARENT);
+    p.doc.img.set(0, 0, 0x8000_00FF);
+    pick(&mut p, &mut ctx, Tool::Select);
+    drag(&mut p, &mut ctx, (0, 0), (2, 1), BTN_LEFT);
+    let png = p.event(MAIN, key(0x63, true), &mut ctx).copy_image.unwrap();
+    let copied = file::decode(&png).unwrap();
+    assert_eq!(copied.px[..3], [0x8000_00FF, TRANSPARENT, TRANSPARENT]);
+    assert_eq!((copied.w, copied.h), (3, 2));
+
+    let mut p = Paint::new(None);
+    p.event(MAIN, Event::PastedImage(png.to_vec()), &mut ctx);
+    let s = p.doc.sel.as_ref().expect("the paste floats");
+    assert_eq!(s.float.as_ref(), Some(&copied));
+}
+
+#[test]
+fn a_pasted_logo_with_soft_edges_saves_as_jpeg_without_a_light_ring() {
+    use crate::bitmap::TRANSPARENT;
+    let dir = tempfile::tempdir().unwrap();
+    let mut logo = Bitmap::new(24, 24, TRANSPARENT);
+    logo.fill_rect(Rect::new(4, 4, 16, 16), 0x8000_00FF);
+    logo.fill_rect(Rect::new(8, 8, 8, 8), 0xFF00_00FF);
+    let png = file::encode(&logo, &PNG).unwrap();
+    for opaque in [true, false] {
+        let mut ctx = test_ctx();
+        let mut p = Paint::new(None);
+        p.doc.img = Bitmap::new(32, 32, BLACK);
+        p.doc.opts.opaque = opaque;
+        p.event(MAIN, Event::PastedImage(png.clone()), &mut ctx);
+        p.event(MAIN, key(0xff0d, false), &mut ctx);
+        assert!(p.doc.img.opaque(), "opaque {opaque}: no hole");
+        let path = dir.path().join(format!("photo-{opaque}.jpg"));
+        p.path = Some(path.clone());
+        p.save();
+        let back = file::load(&path).unwrap();
+        let ring = back.get(6, 12).unwrap();
+        let (r, g, b) = ((ring >> 16) & 0xFF, (ring >> 8) & 0xFF, ring & 0xFF);
+        assert!(
+            r < 48 && g < 48 && b > 96,
+            "opaque {opaque}: half blue on black, got {ring:08X}"
+        );
+    }
+}
+
+#[test]
+fn clear_pixels_show_over_a_checkerboard_pinned_at_scale_one_and_two() {
+    use crate::bitmap::TRANSPARENT;
+    reprisekit::pins::fonts();
+    let mut got = Vec::new();
+    for s in [1, 2] {
+        let draw = |pic: Bitmap| {
+            let mut ctx = test_ctx();
+            ctx.size = (240, 200);
+            let mut p = Paint::new(None);
+            p.doc.img = pic;
+            let mut c = Canvas::with_scale(240, 200, s);
+            ctx.at_scale(s, |ctx| p.draw(MAIN, &mut c, ctx));
+            c
+        };
+        let mut pic = Bitmap::new(40, 24, TRANSPARENT);
+        pic.fill_rect(Rect::new(0, 0, 10, 24), 0xFFFF_0000);
+        pic.fill_rect(Rect::new(10, 0, 30, 4), 0x8000_0000);
+        let c = draw(pic);
+        let count = |c: &Canvas, v: u32| c.pixels.iter().filter(|&&p| p == v).count();
+        let opaque = draw(Bitmap::new(40, 24, WHITE));
+        let s2 = (s * s) as usize;
+        assert_eq!(
+            count(&c, 0xFFFF_0000) - count(&opaque, 0xFFFF_0000),
+            240 * s2,
+            "opaque pixels show as they are"
+        );
+        assert!(
+            count(&c, view::CHECK[1]) >= count(&opaque, view::CHECK[1]) + 8 * 8 * s2,
+            "clear pixels show the checkerboard's grey cells"
+        );
+        got.push((format!("scale {s}"), fnv(&c)));
+    }
+    check_pins("checkerboard", &got);
+}
+
 fn typed(p: &mut Paint, ctx: &mut Ctx, s: &str) {
     for ch in s.chars() {
         let ch = ch.to_string();

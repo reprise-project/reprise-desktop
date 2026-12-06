@@ -17,9 +17,10 @@ impl Paint {
         self.printing.preview(doc, &title, ctx);
     }
 
-    fn print_doc(&self) -> (Doc, String) {
+    pub(crate) fn print_doc(&self) -> (Doc, String) {
         let img = &self.doc.img;
-        let picture = Canvas::from_pixels(img.w.max(0) as u32, img.h.max(0) as u32, img.px.clone());
+        let (w, h) = (img.w.max(0) as u32, img.h.max(0) as u32);
+        let picture = Canvas::from_pixels(w, h, img.on(crate::bitmap::WHITE));
         let doc = Doc::Picture {
             picture: std::sync::Arc::new(picture),
             turns: 0,
