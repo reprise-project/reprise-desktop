@@ -271,3 +271,41 @@ fn the_fence_reads_beneath_proc_and_opens_nothing_outside_it() {
     .join()
     .unwrap();
 }
+
+/// How a forked child that installs the inspecting filter and calls `clock_gettime` for `clock`
+/// as a system call ends: the vDSO answers it without one, except on a clocksource it cannot
+/// read, where `Instant::now()` makes the call.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+fn clock_call_under_the_filter(clock: libc::clockid_t) -> std::process::ExitStatus {
+    use reprise_taskmgr_helper::{filter, privs::Mode};
+    let f = filter::filter(Mode::Inspect, 0);
+    // SAFETY: the child makes only async-signal-safe calls, on memory allocated before the fork,
+    // and leaves through _exit.
+    let pid = unsafe { libc::fork() };
+    assert!(pid >= 0, "fork: {}", std::io::Error::last_os_error());
+    if pid == 0 {
+        let mut ts = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        let confined =
+            repriseconfine::no_new_privs().is_ok() && repriseconfine::seccomp::install(&f).is_ok();
+        // SAFETY: clock_gettime writes one timespec to `ts`.
+        let read = unsafe { libc::syscall(libc::SYS_clock_gettime, clock, &raw mut ts) } == 0;
+        // SAFETY: _exit ends the child without running the parent's atexit handlers.
+        unsafe { libc::_exit(if confined && read { 0 } else { 1 }) };
+    }
+    let mut status = 0;
+    // SAFETY: waitpid writes the status of the child forked above to `status`.
+    assert_eq!(unsafe { libc::waitpid(pid, &raw mut status, 0) }, pid);
+    std::process::ExitStatus::from_raw(status)
+}
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
+fn the_inspecting_filter_lets_the_monotonic_clock_through_as_a_system_call() {
+    let monotonic = clock_call_under_the_filter(libc::CLOCK_MONOTONIC);
+    assert_eq!(monotonic.code(), Some(0), "{monotonic}");
+    let realtime = clock_call_under_the_filter(libc::CLOCK_REALTIME);
+    assert_eq!(realtime.signal(), Some(libc::SIGSYS), "{realtime}");
+}
