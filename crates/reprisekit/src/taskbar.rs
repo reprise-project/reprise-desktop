@@ -2,7 +2,7 @@
 
 use crate::icon::{ICON_SIZE, TrayIcon};
 use crate::raster::{Canvas, Rect};
-use crate::theme::{Color, Metrics};
+use crate::theme::{Color, Metrics, TextUnits};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -505,6 +505,9 @@ pub struct TaskbarShape {
     /// ([`crate::theme::Theme::icon_size`]): tray cells, Quick Launch and pager cells, task icons
     /// and a labelled button's icon box and label grow or move by it.
     pub icon_grow: i32,
+    /// The text size the bar is laid out at: the task band's least length and the grouping width
+    /// grow with it.
+    pub text: TextUnits,
     pub start_menu: StartMenuDock,
     pub labelled: LabelledButton,
 }
@@ -597,6 +600,7 @@ impl TaskbarShape {
         two_line_clock: None,
         line_growth: 0,
         icon_grow: 0,
+        text: TextUnits::ONE,
         start_menu: StartMenuDock::Into(4),
         labelled: LabelledButton::CLASSIC,
     };

@@ -1232,6 +1232,7 @@ fn taskbar_shape() -> TaskbarShape {
         two_line_clock: Some([17, 34]),
         line_growth: 0,
         icon_grow: 0,
+        text: crate::theme::TextUnits::ONE,
         start_menu: StartMenuDock::OnTop,
         labelled: LABELLED,
     }

@@ -1656,3 +1656,25 @@ fn a_window_centred_off_every_screen_goes_on_the_nearest() {
     );
     assert_eq!(screen_of(&[], Rect::new(0, 0, 10, 10)), None);
 }
+
+#[test]
+fn a_bottom_bar_groups_below_a_width_grown_with_the_text() {
+    for (pct, least) in [(100, 62), (150, 96)] {
+        let theme = reprisekit::theme::Theme::default().with_text_size(pct);
+        let (m, shape) = (theme.metrics.clone(), theme.taskbar_shape());
+        assert_eq!(group_below(&shape), least, "{pct}% text");
+        let counts = TaskbarCounts {
+            tasks: 1,
+            ..TaskbarCounts::default()
+        };
+        let l0 = TaskbarLayout::compute(&m, &shape, 800, true, counts, 30);
+        let gap = shape.labelled.gap;
+        let fit = ((l0.tasks_limit() - l0.tasks_x() + gap) / (least + gap)) as usize;
+        for (n, grouped) in [(fit, false), (fit + 1, true)] {
+            let apps = keys(&vec!["foot"; n]);
+            let mut l = l0.clone();
+            let plan = lay_buttons(&mut l, &m, &shape, &apps, TaskbarButtons::WhenFull);
+            assert_eq!(plan.len() == 1, grouped, "{pct}% text, {n} windows");
+        }
+    }
+}

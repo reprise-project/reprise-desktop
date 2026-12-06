@@ -28,6 +28,7 @@ const GRIP_LEAD: i32 = GRIP_W + GRIP_GAP;
 /// After a band's content: locked, the next band starts 4 px on; unlocked, its grip sits 6 px on and its content 13 px on.
 const BAND_GAP: i32 = 4;
 const BAND_GAP_GRIP: i32 = 6 + GRIP_LEAD;
+/// The task band's least length at 100% text, grown with the text as the task buttons are.
 const TASKS_MIN_W: i32 = 66;
 
 struct Arranged {
@@ -237,7 +238,8 @@ impl TaskbarLayout {
             tools_w
         };
         // A capped run stops short of the tools band, so the arrow is never under it.
-        let floor = bands_floor(band_x, (tools_least, tools_w), TASKS_MIN_W, bands, locked);
+        let tasks_min = shape.text.len(TASKS_MIN_W);
+        let floor = bands_floor(band_x, (tools_least, tools_w), tasks_min, bands, locked);
         let hidden = arrow.map_or(0, |a| {
             let room = cell_x(shown_n - 1) - a.gap - a.size.0 - floor;
             counts_hidden.min((room.max(0) / pitch) as usize)
@@ -288,7 +290,7 @@ impl TaskbarLayout {
             band_x,
             limit,
             (tools_least, tools_w),
-            (TASKS_MIN_W, m.task_button_max_width),
+            (tasks_min, m.task_button_max_width),
             bands,
             locked,
             task_count,
