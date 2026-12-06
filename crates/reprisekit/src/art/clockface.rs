@@ -16,10 +16,10 @@ const SECOND_LEN: f64 = 0.8;
 /// The hour and minute hands' widths at their base, 100% px: they grow with the text.
 const HOUR_W: i32 = 10;
 const MINUTE_W: i32 = 8;
-/// The second hand's width and an hour dot's side, 100% px: they grow with the text. A dot's
-/// corners round over a third of its side, so it reads round and keeps whole edge pixels at
-/// scale 1.
-const SECOND_W: i32 = 1;
+/// The second hand's width, px at any text size, so it stays one whole pixel at scale 1.
+const SECOND_W: f64 = 1.0;
+/// An hour dot's side, 100% px: it grows with the text. Its corners round over a third of its
+/// side, so it reads round and keeps whole edge pixels at scale 1.
 const DOT_D: i32 = 3;
 /// How far down and right of a dot its shade sits, and how far up-left and down-right of a hand
 /// its highlight and its shadow, px.
@@ -81,8 +81,9 @@ fn angles(f: Face) -> (f64, f64, f64) {
 }
 
 /// Draw the clock in `r` (logical px), worked out afresh for each device pixel at `p`'s scale
-/// times the canvas's. The dots and the hands grow with `p.text`; the dots' shade and the hands'
-/// bevel keep their px. The second hand inverts what it crosses.
+/// times the canvas's. The dots and the hour and minute hands grow with `p.text`; the second
+/// hand, the dots' shade and the hands' bevel keep their px. The second hand inverts what it
+/// crosses.
 pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, face: Face) {
     let k = f64::from(p.s * c.scale());
     let dev = |(x, y): (f64, f64)| (x * k, y * k);
@@ -117,32 +118,89 @@ pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, face: Face) {
     // Through pixel middles, so a second hand at a quarter is one whole pixel wide at scale 1.
     let mid_of = |(x, y): (f64, f64)| dev((x + 0.5, y + 0.5));
     let sweep = [mid_of(centre), mid_of(reach(r, sa, SECOND_LEN))];
-    let sweep_w = f64::from(p.text.len(SECOND_W).max(SECOND_W)) * k;
+    let sweep_w = SECOND_W * k;
     let solid = |ink: Color, cover: f64| scale(premul(ink, 255), cover);
     let area = r.scaled(p.s * c.scale());
     c.in_device_px(|c| {
-        for y in area.y..area.bottom() {
-            for x in area.x..area.right() {
-                let (fx, fy) = (f64::from(x), f64::from(y));
-                let mut px = unpack(c.get(x, y));
-                for &(dx, dy) in &dots {
-                    let (x0, y0) = (fx - dx + mid, fy - dy + mid);
-                    let shade = SHADE * k;
-                    let under = rounded(x0 - shade, y0 - shade, side, side, corner);
-                    px = over(solid(DOT_SHADE, under), px);
-                    px = over(solid(DOT, rounded(x0, y0, side, side, corner)), px);
-                }
-                for (pts, ink) in &kites {
-                    px = over(solid(*ink, polygon(fx, fy, pts)), px);
-                }
-                let across = stroke(fx, fy, &sweep, sweep_w);
-                if across > 0.0 {
-                    px = inverted(px, across);
-                }
-                c.put_raw(x, y, pack(px));
+        let mut buf = Layer::read(c, area);
+        // Each shape paints only its own box, in stacking order: a pixel a shape misses keeps
+        // its value, so every pixel ends as one pass over all the shapes would leave it.
+        let shade = SHADE * k;
+        for &(dx, dy) in &dots {
+            let (left, top) = (dx - mid, dy - mid);
+            buf.paint((left + shade, top + shade, side, side), |fx, fy, px| {
+                let (x0, y0) = (fx - dx + mid, fy - dy + mid);
+                let under = rounded(x0 - shade, y0 - shade, side, side, corner);
+                over(solid(DOT_SHADE, under), px)
+            });
+            buf.paint((left, top, side, side), |fx, fy, px| {
+                let (x0, y0) = (fx - dx + mid, fy - dy + mid);
+                over(solid(DOT, rounded(x0, y0, side, side, corner)), px)
+            });
+        }
+        for (pts, ink) in &kites {
+            buf.paint(bounds(pts, 0.0), |fx, fy, px| {
+                over(solid(*ink, polygon(fx, fy, pts)), px)
+            });
+        }
+        buf.paint(bounds(&sweep, sweep_w / 2.0), |fx, fy, px| {
+            let across = stroke(fx, fy, &sweep, sweep_w);
+            if across > 0.0 {
+                inverted(px, across)
+            } else {
+                px
+            }
+        });
+        buf.write(c);
+    });
+}
+
+/// `pts`' box grown by `pad` on every side, as (x, y, width, height).
+fn bounds(pts: &[(f64, f64)], pad: f64) -> (f64, f64, f64, f64) {
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for &(x, y) in pts {
+        (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+    }
+    (x0 - pad, y0 - pad, x1 - x0 + 2.0 * pad, y1 - y0 + 2.0 * pad)
+}
+
+/// A device-px rect of a canvas unpacked for painting shape by shape.
+struct Layer {
+    area: Rect,
+    px: Vec<Px>,
+}
+
+impl Layer {
+    fn read(c: &Canvas, area: Rect) -> Layer {
+        let rows = area.y..area.bottom();
+        let px = rows.flat_map(|y| (area.x..area.right()).map(move |x| unpack(c.get(x, y))));
+        Layer {
+            area,
+            px: px.collect(),
+        }
+    }
+
+    /// `f(x, y, px)` on each pixel the box (x, y, width, height) touches, a px of margin round it.
+    fn paint(&mut self, (x, y, w, h): (f64, f64, f64, f64), f: impl Fn(f64, f64, Px) -> Px) {
+        let a = self.area;
+        let span = |lo: f64, len: f64, from: i32, to: i32| {
+            (lo.floor() as i32 - 1).max(from)..((lo + len).ceil() as i32 + 1).min(to)
+        };
+        for py in span(y, h, a.y, a.bottom()) {
+            for px in span(x, w, a.x, a.right()) {
+                let i = ((py - a.y) * a.width + px - a.x) as usize;
+                self.px[i] = f(f64::from(px), f64::from(py), self.px[i]);
             }
         }
-    });
+    }
+
+    fn write(&self, c: &mut Canvas) {
+        let a = self.area;
+        for (i, &px) in self.px.iter().enumerate() {
+            let i = i as i32;
+            c.put_raw(a.x + i % a.width, a.y + i / a.width, pack(px));
+        }
+    }
 }
 
 /// `px` with `share` (0..1) of it turned into its colour's complement, alpha kept.
@@ -220,6 +278,28 @@ mod tests {
             cs.button_face.argb(),
             "a corner keeps the face"
         );
+    }
+
+    #[test]
+    fn the_second_hand_keeps_one_pixel_at_any_text_size() {
+        let cs = Theme::default().colors;
+        let (face, inverted) = (cs.button_face.argb(), cs.button_face.inverted().argb());
+        for text in [(1, 1), (3, 2), (2, 1)] {
+            let p = Paint {
+                text: crate::theme::TextUnits::new(text.0, text.1),
+                ..classic_paint(&cs, 1)
+            };
+            let c = drawn(&p, Face { h: 3, m: 0, s: 30 }, 1);
+            let row: Vec<u32> = (289..294).map(|x| c.get(x, 150)).collect();
+            assert_eq!(row, [face, face, inverted, face, face], "text {text:?}");
+            let c = drawn(&p, Face { h: 3, m: 0, s: 30 }, 2);
+            let row: Vec<u32> = (580..586).map(|x| at(&c, x, 300)).collect();
+            assert_eq!(
+                row,
+                [face, face, inverted, inverted, face, face],
+                "text {text:?} @2"
+            );
+        }
     }
 
     #[test]
