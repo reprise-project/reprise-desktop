@@ -1913,3 +1913,33 @@ fn accents_over_capitals_ink_above_a_row_shorter_than_them() {
     }
     crate::pins::check("controls/multiedit_accents", &got);
 }
+
+#[test]
+fn a_pick_across_lines_is_offered_once_it_settles_and_a_middle_press_pastes_at_its_point() {
+    let mut t = e("one\ntwo");
+    t.place(p(0, 1), false);
+    k(&mut t, MultiKey::Down { select: true });
+    k(&mut t, MultiKey::Edit(EditKey::End { select: true }));
+    assert_eq!(t.settle_pick().as_deref(), Some("ne\ntwo"), "Shift let go");
+    assert_eq!(t.settle_pick(), None, "offered once");
+    assert!(t.press_middle(p(0, 3)));
+    t.paste("!");
+    assert_eq!(t.text(), "one!\ntwo", "the paste lands at the press");
+    t.set_read_only(true);
+    assert!(!t.press_middle(p(0, 0)), "a read-only edit takes no paste");
+    t.select(p(0, 0), p(1, 3));
+    assert_eq!(
+        t.settle_pick(),
+        None,
+        "a selection the program made is no pick"
+    );
+    k(
+        &mut t,
+        MultiKey::Edit(EditKey::Left {
+            select: true,
+            word: false,
+        }),
+    );
+    t.select_all();
+    assert_eq!(t.settle_pick(), None, "Select All ends a pick");
+}

@@ -823,3 +823,28 @@ fn a_focused_field_hides_its_selection_and_caret_while_its_window_is_inactive() 
     );
     assert!(!shot(&f, false).pixels.contains(&hl), "inactive, it hides");
 }
+
+#[test]
+fn a_middle_press_on_a_number_field_pastes_the_primary_selection_at_its_point() {
+    let mut f = Form::new(vec![
+        Item::edit("name", Rect::new(0, 0, 50, 14), "ab", true),
+        Item::new(
+            "copies",
+            Rect::new(0, 20, 50, 14),
+            Control::UpDown(crate::controls::updown::UpDown::new(15, 0, 999)),
+        ),
+    ]);
+    assert_eq!(f.focus, Some(0), "the other field holds the focus");
+    let hit = Hit {
+        item: 1,
+        part: Part::UpDown(crate::controls::updown::Hit::Edit(1)),
+        x: 0,
+    };
+    assert!(f.middle_press(Some(hit)));
+    assert_eq!(f.focus, Some(1));
+    assert_eq!(f.paste("7".into()), Event::Changed("copies"));
+    let Control::UpDown(u) = &f.items[1].control else {
+        unreachable!()
+    };
+    assert_eq!(u.value(), 175, "the digit lands where the press was");
+}

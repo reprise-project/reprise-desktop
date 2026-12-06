@@ -568,6 +568,35 @@ impl PropSheet {
         self.event(i, ev)
     }
 
+    /// [`Form::middle_press`] on the open page: true when a field there takes the primary
+    /// selection's text, which [`PropSheet::paste`] then puts in.
+    pub fn middle_press(&mut self, hit: Option<Hit>) -> bool {
+        if let Some(Hit::Search(at)) = self.past_popup(hit) {
+            self.take_search();
+            let took = self.row.search.edit.press_middle(at);
+            if took {
+                self.paste_to = Some(PasteTo::Search);
+            }
+            return took;
+        }
+        let i = self.tabs.open;
+        if !self.pages[i].middle_press(control(hit)) {
+            return false;
+        }
+        self.page_clicked();
+        self.paste_to = Some(PasteTo::Page(i));
+        true
+    }
+
+    /// The focused field's pick once it settles: the search field's while it has the keyboard,
+    /// else the open page's ([`Form::settle_pick`](form::Form::settle_pick)).
+    pub fn settle_pick(&mut self) -> Option<String> {
+        if self.search_focused {
+            return self.row.search.edit.settle_pick();
+        }
+        self.open_mut().settle_pick()
+    }
+
     /// `hit`, or none on the sheet's own parts while the open page's dropped list or colour
     /// popup is open: the page alone takes the pointer then.
     fn past_popup(&self, hit: Option<Hit>) -> Option<Hit> {

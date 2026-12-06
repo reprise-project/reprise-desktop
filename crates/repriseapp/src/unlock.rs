@@ -319,11 +319,13 @@ impl Unlock {
                 self.wear_icon(ctx);
                 Outcome::Redraw
             }
-            Event::Pasted(text) if self.form.arm_open(std::time::Instant::now()) => {
+            Event::Pasted(text) | Event::PastedPrimary(text)
+                if self.form.arm_open(std::time::Instant::now()) =>
+            {
                 let ev = self.form.paste(text);
                 self.event(ev)
             }
-            Event::Pasted(text) => {
+            Event::Pasted(text) | Event::PastedPrimary(text) => {
                 drop(zeroize::Zeroizing::new(text));
                 Outcome::None
             }

@@ -51,6 +51,16 @@ impl Form {
         }
     }
 
+    /// The focused field's or memo's pick, once it settles ([`TextEdit::settle_pick`]).
+    pub fn settle_pick(&mut self) -> Option<String> {
+        match &mut self.items.get_mut(self.focus?)?.control {
+            Control::Edit { edit, .. } => edit.settle_pick(),
+            Control::Memo(m) => m.edit.settle_pick(),
+            Control::UpDown(u) => u.settle_pick(),
+            _ => None,
+        }
+    }
+
     /// Notes the focused edit as where the clipboard text asked for now goes ([`Form::paste`]),
     /// however late it lands. The paste key does this in [`Form::key`].
     pub fn ask_paste(&mut self) {

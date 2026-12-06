@@ -6,9 +6,9 @@ use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::hotkey;
 use reprisekit::controls::propsheet::{self, PropSheet, RowPointer};
 use reprisekit::pointer::Shape;
-use reprisekit::textedit::EditKey;
+use reprisekit::textedit::{EditKey, keysym};
 
-use crate::{BTN_LEFT, BTN_RIGHT, Ctx, Event, KeyInput, PointerInput, Reply};
+use crate::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, Event, KeyInput, PointerInput, Reply};
 
 /// Alt-release menu-bar activation: Alt down arms it, Alt up fires it, anything
 /// in between cancels it.
@@ -141,8 +141,32 @@ pub(crate) fn take_tip_waits() -> bool {
 fn note_clipboard(focused: Option<form::FocusedEdit>, ev: &Event) {
     let clip = form_clipboard(focused, ev);
     if clip.copy.is_some() || clip.paste {
-        CLIP.with_borrow_mut(|c| *c = std::mem::replace(c, Reply::none()).with_clipboard(clip));
+        note_clip(clip);
     }
+}
+
+fn note_clip(clip: Reply) {
+    CLIP.with_borrow_mut(|c| *c = std::mem::replace(c, Reply::none()).with_clipboard(clip));
+}
+
+/// Offers a settled pick ([`Form::settle_pick`]) as the primary selection, for a program that
+/// feeds its form without [`form_input`] or [`sheet_input`].
+pub fn note_pick(text: Option<String>) {
+    if text.is_some() {
+        note_clip(Reply {
+            copy_primary: text,
+            ..Reply::none()
+        });
+    }
+}
+
+/// Asks for the primary selection's text (`Event::PastedPrimary`) after a field took a middle
+/// press ([`Form::middle_press`]), for a program that feeds its form itself.
+pub fn note_paste_primary() {
+    note_clip(Reply {
+        paste_primary: true,
+        ..Reply::none()
+    });
 }
 
 /// The clipboard half the forms read while the program handled an event, taken.
@@ -156,7 +180,9 @@ pub(crate) fn take_clipboard() -> Reply {
 /// what the pointer lit, a drop on a field ([`crate::fielddrop`]) heard as the
 /// open page's, a tick stepping a held scrollbar arrow, a blink timing the tip of an ellipsized
 /// label ([`Form::tip_tick`]), clipboard keys for the focused field ([`form_clipboard`]) and
-/// `Event::Pasted` for the field Ctrl+V was pressed in. `None` is an event the host answers
+/// `Event::Pasted` for the field Ctrl+V was pressed in. A middle press on a field asks for the
+/// primary selection, which `Event::PastedPrimary` puts in there; a pick in a field settles on the
+/// left release or Shift's and is offered as the primary selection. `None` is an event the host answers
 /// itself. A list sheet's nav row ([`PropSheet::row_pointer`], [`PropSheet::row_key`]) takes its
 /// presses, keys and the mouse's side buttons first. First the sheet fits the window ([`PropSheet::fit`], [`PropSheet::fit_tabs`]): a
 /// window cut short or narrow scrolls the page, and one cut narrow wraps the tabs to it. A
@@ -196,7 +222,24 @@ fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet
             let ctrl_tab = propsheet::page_step(k.sym, k.mods.ctrl, k.mods.shift);
             sheet.key(form_key(k)?, ctrl_tab)
         }
-        Event::Pasted(text) => sheet.paste(text.clone()),
+        Event::KeyUp(k) if keysym::is_shift(k.sym) => {
+            note_pick(sheet.settle_pick());
+            return None;
+        }
+        Event::Pasted(text) | Event::PastedPrimary(text) => sheet.paste(text.clone()),
+        Event::Pointer(PointerInput::Press {
+            x,
+            y,
+            button: BTN_MIDDLE,
+            ..
+        }) => {
+            let hit = sheet.hit(*x, *y, &ctx.text, px);
+            if !sheet.middle_press(hit) {
+                return None;
+            }
+            note_paste_primary();
+            propsheet::Event::Redraw
+        }
         Event::Pointer(PointerInput::Press {
             x,
             y,
@@ -245,7 +288,11 @@ fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet
             ..
         }) => match sheet.row_pointer(RowPointer::Release(*x, *y), &ctx.text, px) {
             (Some(ev), _) => ev,
-            _ => sheet.release(),
+            _ => {
+                let ev = sheet.release();
+                note_pick(sheet.settle_pick());
+                ev
+            }
         },
         Event::Pointer(PointerInput::Leave) => {
             let (_, lit) = sheet.row_pointer(RowPointer::Leave, &ctx.text, px);
@@ -319,7 +366,7 @@ pub fn armed(arm: &mut form::Arm, ev: &Event, now: std::time::Instant) -> bool {
             true
         }
         Event::Pointer(PointerInput::Press { .. }) => arm.press(now),
-        Event::Pasted(_) => arm.is_open(now),
+        Event::Pasted(_) | Event::PastedPrimary(_) => arm.is_open(now),
         _ => true,
     }
 }
@@ -373,8 +420,13 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
                 form.key(form_key(k)?)
             }
         },
-        Event::Pasted(text) => form.paste(text.clone()),
-        Event::KeyUp(k) => hotkey_input(form, k, false)?,
+        Event::Pasted(text) | Event::PastedPrimary(text) => form.paste(text.clone()),
+        Event::KeyUp(k) => {
+            if keysym::is_shift(k.sym) {
+                note_pick(form.settle_pick());
+            }
+            hotkey_input(form, k, false)?
+        }
         Event::Blink => form.tip_tick().then_some(form::Event::Redraw)?,
         Event::Pointer(PointerInput::Press {
             x,
@@ -385,6 +437,19 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
         }) => {
             let hit = form.hit(*x, *y, &ctx.text, px);
             form.press(hit, ctx.theme.metrics.click(*x, *y, *time))
+        }
+        Event::Pointer(PointerInput::Press {
+            x,
+            y,
+            button: BTN_MIDDLE,
+            ..
+        }) => {
+            let hit = form.hit(*x, *y, &ctx.text, px);
+            if !form.middle_press(hit) {
+                return None;
+            }
+            note_paste_primary();
+            form::Event::Redraw
         }
         Event::Pointer(PointerInput::Press {
             x,
@@ -410,7 +475,11 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
         }
         Event::Pointer(PointerInput::Release {
             button: BTN_LEFT, ..
-        }) => form.release(),
+        }) => {
+            let ev = form.release();
+            note_pick(form.settle_pick());
+            ev
+        }
         Event::Pointer(PointerInput::Leave) => form.leave(),
         Event::FieldDropped(e) => *e,
         _ => return None,
@@ -930,6 +999,48 @@ mod tests {
         );
         assert_eq!(value(&form), 42);
         assert_eq!(take_clipboard(), Reply::none(), "taken once");
+    }
+
+    /// A double click's word in one field is offered as the primary selection on its release,
+    /// and a middle press at the end of the other asks for that text, which lands there.
+    #[test]
+    fn a_form_field_offers_its_pick_on_release_and_takes_a_middle_click_paste() {
+        use reprisekit::controls::form::Item;
+        use reprisekit::raster::Rect;
+        let ctx = test_ctx();
+        let mut form = Form::new(vec![
+            Item::edit("from", Rect::new(0, 0, 100, 14), "hello world", true),
+            Item::edit("to", Rect::new(0, 20, 100, 14), "ab", true),
+        ]);
+        let (from, to) = (form.rect("from").unwrap(), form.rect("to").unwrap());
+        let press = |x, y, button, time| {
+            Event::Pointer(PointerInput::Press {
+                x,
+                y,
+                button,
+                time,
+                mods: Default::default(),
+            })
+        };
+        let at = (from.x + 4, from.y + from.height / 2);
+        let release = Event::Pointer(PointerInput::Release {
+            x: at.0,
+            y: at.1,
+            button: BTN_LEFT,
+            mods: Default::default(),
+        });
+        form_input(&mut form, &press(at.0, at.1, BTN_LEFT, 1000), &ctx);
+        form_input(&mut form, &release, &ctx);
+        assert_eq!(take_clipboard().copy_primary, None, "a click picks nothing");
+        form_input(&mut form, &press(at.0, at.1, BTN_LEFT, 1100), &ctx);
+        form_input(&mut form, &release, &ctx);
+        assert_eq!(take_clipboard().copy_primary.as_deref(), Some("hello "));
+        let end = (to.right() - 3, to.y + to.height / 2);
+        form_input(&mut form, &press(end.0, end.1, BTN_MIDDLE, 2000), &ctx);
+        assert!(take_clipboard().paste_primary);
+        form_input(&mut form, &Event::PastedPrimary("hello ".into()), &ctx);
+        assert_eq!(form.edit_text("to"), "abhello ");
+        assert_eq!(form.focus(), Some(1), "the middle press focuses the field");
     }
 
     /// A list sheet's search field holding the keyboard gets the clipboard keys: Copy and Cut

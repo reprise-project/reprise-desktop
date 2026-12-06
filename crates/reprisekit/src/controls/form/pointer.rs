@@ -495,6 +495,43 @@ impl Form {
         Event::Redraw
     }
 
+    /// A middle press on `hit`: an enabled, writable field or memo under it takes the focus and
+    /// the caret there, and the primary selection's text the host asks for lands there
+    /// ([`Form::paste`]). False anywhere else; the press stays the host's.
+    pub fn middle_press(&mut self, hit: Option<Hit>) -> bool {
+        let Some(Hit { item, part, .. }) = hit.filter(|&h| !self.off_popup(Some(h))) else {
+            return false;
+        };
+        let takes = match (&self.items[item].control, part) {
+            (
+                Control::Edit {
+                    edit,
+                    enabled: true,
+                    ..
+                },
+                Part::Edit(_),
+            ) => !edit.is_read_only(),
+            (Control::Memo(m), Part::Memo(_)) => m.enabled && !m.edit.is_read_only(),
+            (Control::UpDown(u), Part::UpDown(updown::Hit::Edit(_))) => u.enabled,
+            _ => false,
+        };
+        if !takes {
+            return false;
+        }
+        self.drag = None;
+        self.clicks.reset();
+        // Focus first: a number field getting the focus opens its edit with all of it selected.
+        self.set_focus(Some(item));
+        match (&mut self.items[item].control, part) {
+            (Control::Edit { edit, .. }, Part::Edit(at)) => edit.press_middle(at),
+            (Control::Memo(m), Part::Memo(at)) => m.edit.press_middle(at),
+            (Control::UpDown(u), Part::UpDown(updown::Hit::Edit(at))) => u.press_middle(at),
+            _ => false,
+        };
+        self.ask_paste();
+        true
+    }
+
     /// The pointer over `over`: the I-beam on a live edit, memo or editable combo field, and
     /// through a sweep started in an edit; the hand on a live link.
     pub fn shape(&self, over: Option<Hit>) -> Shape {
