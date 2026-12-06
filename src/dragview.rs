@@ -334,6 +334,13 @@ fn write_link_then(
 }
 
 impl State {
+    /// A program row dragged out of a menu that stayed Reprise's own ([`State::hand_over`] did not
+    /// pass it to the seat): it takes the keys a seat drag would.
+    pub fn own_menu_drag(&self) -> bool {
+        matches!(self.interaction, Interaction::Drag { started: true, .. })
+            && (self.drags.armed.as_ref()).is_some_and(|d| !d.seat && d.out_of_menu())
+    }
+
     /// Arm a drag of `sources` (the grabbed one first) with `button` held; nothing shows until the pointer travels `desktop::DRAG_PX`.
     pub fn drag_arm(&mut self, sources: Vec<DragSource>, button: u32) {
         self.arm_drag(sources, button, None);
@@ -1472,6 +1479,31 @@ mod tests {
         h.pointer_to(900.0, 300.0);
         h.state.drag_finish();
         assert!(h.state.menus.is_empty(), "let go off them, they close");
+    }
+
+    #[test]
+    fn a_menu_drag_the_seat_did_not_take_ignores_enter_and_cancels_on_escape() {
+        const KEY_ESC: u32 = 1;
+        const KEY_ENTER: u32 = 28;
+        let mut h = crate::menuview::tests::accessories_cascade();
+        let m = &h.state.menus[2];
+        let (x, y) = (f64::from(m.x + 20), f64::from(m.y + 8));
+        let entry = h.state.app_index[0].clone();
+        let file = PathBuf::from("/usr/share/applications/reprise-notepad.desktop");
+        h.pointer_to(x, y);
+        let row = Some(ProgramPress::Menu { depth: 2, row: 0 });
+        h.state
+            .arm_drag(vec![DragSource::App { entry, file }], BTN_LEFT, row);
+        h.pointer_to(x + 30.0, y);
+        assert!(h.state.own_menu_drag(), "the drag stayed Reprise's own");
+        h.key(KEY_ENTER, true);
+        h.key(KEY_ENTER, false);
+        assert_eq!(h.state.menus.len(), 3, "Enter launches nothing");
+        assert!(h.state.own_menu_drag(), "the drag runs on");
+        h.key(KEY_ESC, true);
+        h.key(KEY_ESC, false);
+        assert!(h.state.drags.armed.is_none(), "Escape cancels the drag");
+        assert_eq!(h.state.menus.len(), 3, "and leaves the menus");
     }
 
     #[test]

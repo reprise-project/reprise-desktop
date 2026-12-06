@@ -447,6 +447,7 @@ impl State {
                 self.repoint(p, time);
             }
             KeyRoute::SwitcherStep { backwards } => self.switcher_step(backwards),
+            KeyRoute::DragCancel if self.own_menu_drag() => self.cancel_interaction(),
             KeyRoute::DragCancel => self.cancel_drag(),
             KeyRoute::Swallow => {}
             KeyRoute::Menu(sym) => self.redraw_changed(|s| s.menu_key(sym)),
@@ -686,9 +687,10 @@ impl State {
             snap_picker_keys: self.snap_picker.has_keys(),
             notify_reply_focused: crate::notifyview::reply_focused(self),
             region_open: self.panels.takes_pointer(),
-            dragging: self.drag_running(),
-            dragging_from_menu: self.drag_running()
-                && (self.drags.armed.as_ref()).is_some_and(|d| d.seat && d.out_of_menu()),
+            dragging: self.drag_running() || self.own_menu_drag(),
+            dragging_from_menu: self.own_menu_drag()
+                || self.drag_running()
+                    && (self.drags.armed.as_ref()).is_some_and(|d| d.seat && d.out_of_menu()),
             taskbar_keys: self.bar_shared.keys.is_some(),
             renaming: self.is_renaming(),
             shortcuts_inhibited: self.key_input.inhibit.active(),
