@@ -967,6 +967,8 @@ regionpage-measures = Measures:
 regionpage-paper = Paper:
 regionpage-same-as-the-language = Same as the language
 regionpage-changes-take-effect-the-next-time = Changes take effect the next time you log on.
+# Names how to add a language or formats the lists do not offer.
+regionpage-add-a-locale = To add a language, run locale-gen as root: name it on Ubuntu, or enable it in /etc/locale.gen on Arch.
 regionpage-ask-an-administrator-to-change-the = Ask an administrator to change the system's language.
 regionpage-the-systems-language-cannot-be-read = The system's language cannot be read: systemd-localed does not answer.
 regionpage-changing-the-systems-language = Changing the system's language...
