@@ -766,6 +766,27 @@ backgroundpage-home-owned = { $owner }&Home
 
 ## appearancepage.rs
 appearancepage-custom = Custom...
+# A Glass colour swatch's name in the colour list; $name is its config value. Each new
+# swatch needs a variant here.
+appearancepage-glass-color = { $name ->
+    [sky] Sky
+    [twilight] Twilight
+    [sea] Sea
+    [leaf] Leaf
+    [lime] Lime
+    [sun] Sun
+    [pumpkin] Pumpkin
+    [ruby] Ruby
+    [fuchsia] Fuchsia
+    [blush] Blush
+    [violet] Violet
+    [lavender] Lavender
+    [taupe] Taupe
+    [chocolate] Chocolate
+    [slate] Slate
+    [frost] Frost
+   *[other] { $name }
+}
 appearancepage-interface = &Interface:
 appearancepage-color-scheme = &Color scheme:
 appearancepage-mode = &Mode:

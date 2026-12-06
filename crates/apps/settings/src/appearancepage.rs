@@ -29,6 +29,12 @@ pub const GLASS_COLOR: &str = "glass_color";
 pub fn custom_row() -> String {
     tr!("appearancepage-custom")
 }
+
+/// The colour list's name for Glass swatch `name`; the config keeps `name`.
+fn glass_color(name: &str) -> String {
+    tr!("appearancepage-glass-color", name = name)
+}
+
 const COMBO_W: i32 = 196;
 const RIGHT_X: i32 = 232;
 const RIGHT_W: i32 = 146;
@@ -188,13 +194,6 @@ pub fn scheme_id(i: Interface) -> &'static str {
     }
 }
 
-fn title(name: &str) -> String {
-    let mut c = name.chars();
-    c.next()
-        .map(|f| f.to_uppercase().chain(c).collect())
-        .unwrap_or_default()
-}
-
 /// Classic's schemes, the High Contrast ones last.
 fn classic_rows() -> impl Iterator<Item = &'static str> {
     let contrast = |n: &&str| n.starts_with("High Contrast");
@@ -208,7 +207,7 @@ fn scheme_rows(i: Interface) -> Vec<ListItem> {
             .map(|v| ListItem::new(v.name()))
             .collect(),
         Interface::Glass => (glass::SWATCHES.iter())
-            .map(|w| ListItem::new(title(w.name)).with_swatch(Some(w.color)))
+            .map(|w| ListItem::new(glass_color(w.name)).with_swatch(Some(w.color)))
             .chain([ListItem::new(custom_row())])
             .collect(),
     }
