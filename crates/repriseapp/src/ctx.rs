@@ -33,6 +33,9 @@ pub struct Ctx {
     /// output's top-left for a flyout, (0, 0) for a toplevel, which
     /// cannot know its own.
     pub origin: (i32, i32),
+    /// An assistive technology reads the window's tree: a program may then read text it shows
+    /// only as pictures, for [`App::access`](crate::App::access) to hand on.
+    pub reader: bool,
     /// Wakes the event loop with `Event::Wake` on `MAIN` from any thread.
     pub wake: Waker,
     pub heads: heads::HeadRequests,
@@ -62,6 +65,7 @@ impl Ctx {
             maximized: false,
             at_pick: false,
             origin: (0, 0),
+            reader: false,
             wake,
             heads: Default::default(),
             want_tick: Default::default(),
@@ -130,6 +134,7 @@ impl Ctx {
         self.maximized = s.maximized;
         self.at_pick = s.fit().at_pick();
         self.origin = s.origin;
+        self.reader = s.access.state.active;
     }
 
     /// The UI font's px at 100% text, what a form's `units().px(..)` grows.

@@ -145,6 +145,8 @@ struct Viewer {
     retried: HashSet<u32>,
     /// The pages in view at the last draw.
     shown: Range<u32>,
+    /// An assistive technology read the main window's tree at the last draw ([`Ctx::reader`]).
+    reader: bool,
     selection: Option<Selection>,
     /// The pointer is held from a press on a page, last at this point: it moves the
     /// selection's head.
@@ -233,6 +235,7 @@ impl Viewer {
             texts: Texts::new(text::TEXT_BYTES),
             retried: HashSet::new(),
             shown: 0..0,
+            reader: false,
             selection: None,
             selecting: None,
             clicks: ClickCount::default(),
