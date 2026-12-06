@@ -1566,3 +1566,36 @@ fn the_use_for_row_with_monitors_pins_its_pixels_at_scale_1_and_2() {
         &rows,
     );
 }
+
+#[test]
+fn picking_a_glass_swatch_sets_its_intensity_and_custom_keeps_it() {
+    let p = Page::Appearance;
+    let mut got = Settings {
+        interface: "glass".into(),
+        glass_custom: "#336699".into(),
+        ..Settings::default()
+    };
+    let mut s = with(&got);
+    let row = 3;
+    let w = &reprisekit::glass::SWATCHES[row];
+    pick(&mut s, &mut got, p, appearancepage::GLASS_COLOR, row);
+    assert_eq!(got.glass_color, w.name);
+    assert_eq!(got.glass_intensity, i64::from(w.intensity));
+    let shown = |s: &PropSheet| match &s.pages[p.index()].item("glass_intensity").unwrap().control {
+        Control::TrackBar(t) => t.pos,
+        _ => panic!("a trackbar"),
+    };
+    assert_eq!(shown(&s), usize::from(w.intensity), "the slider moved");
+
+    got.glass_intensity = 11;
+    pick(
+        &mut s,
+        &mut got,
+        p,
+        appearancepage::GLASS_COLOR,
+        reprisekit::glass::SWATCHES.len(),
+    );
+    assert_eq!(got.glass_color, "#336699");
+    assert_eq!(got.glass_intensity, 11, "Custom keeps the slider");
+    assert_eq!(shown(&s), 11);
+}
