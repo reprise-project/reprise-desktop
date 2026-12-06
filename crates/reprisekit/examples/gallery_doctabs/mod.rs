@@ -85,6 +85,18 @@ fn looks() -> Vec<(String, Theme, bool)> {
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         out.push((format!("Glass {mode:?}"), t, true));
     }
+    for mode in [
+        reprisekit::glass::Mode::Light,
+        reprisekit::glass::Mode::Dark,
+    ] {
+        let g = reprisekit::glass::Settings {
+            mode,
+            style: reprisekit::glass::Style::Onyx,
+            ..Default::default()
+        };
+        let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        out.push((format!("Onyx {mode:?}"), t, false));
+    }
     out
 }
 

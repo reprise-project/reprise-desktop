@@ -1,19 +1,21 @@
 //! Glass's document tab over the frame's glass ([`Part::GlassTab`]), drawn from shapes at the
 //! style's scale: washes the glass shows through when closed or hot, a near-solid face when open.
+//! Onyx's document tab (`onyxtabs`) is the same shape in its own inks.
 
 use crate::raster::Insets;
 use crate::shape::{Px, Stops, centre, draw, premul, rounded4, shares};
 use crate::style::{Layout, Part, PartImage, State};
 use crate::theme::Color;
 
-const LEFT: i32 = 5;
-const RIGHT: i32 = 5;
-const W: i32 = LEFT + 1 + RIGHT;
-const H: i32 = 18;
-const TOP: i32 = 5;
+/// A tab's corner columns, rows over its stretching body, and the radius of its top corners.
+pub(super) const LEFT: i32 = 5;
+pub(super) const RIGHT: i32 = 5;
+pub(super) const W: i32 = LEFT + 1 + RIGHT;
+pub(super) const H: i32 = 18;
+pub(super) const TOP: i32 = 5;
 const RADIUS: f64 = 4.0;
 
-const STATES: [State; 3] = [State::Normal, State::Hot, State::Checked];
+pub(super) const STATES: [State; 3] = [State::Normal, State::Hot, State::Checked];
 
 const RIM: Color = Color::rgb(0x1C, 0x2A, 0x3C);
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
@@ -22,11 +24,11 @@ const FACE_TOP: Color = Color::rgb(0xF6, 0xF9, 0xFC);
 const FACE_BOTTOM: Color = Color::rgb(0xDE, 0xE8, 0xF2);
 
 /// One state's line round the tab, the line inside it and its body's top and bottom.
-struct Inks {
-    rim: Px,
-    inner: Px,
-    top: Px,
-    bottom: Px,
+pub(super) struct Inks {
+    pub rim: Px,
+    pub inner: Px,
+    pub top: Px,
+    pub bottom: Px,
 }
 
 fn inks(state: State) -> Inks {
@@ -53,13 +55,15 @@ fn inks(state: State) -> Inks {
 }
 
 pub fn parts(d: i32) -> [(Part, PartImage); 1] {
-    [(Part::GlassTab, tab(d))]
+    [(Part::GlassTab, tab(d, inks))]
 }
 
-fn tab(d: i32) -> PartImage {
+/// A tab's [`STATES`] at `d`, rounded at the top and open at the foot, each in `inks(state)`.
+pub(super) fn tab(d: i32, inks: impl Fn(State) -> Inks) -> PartImage {
     let k = f64::from(d);
     let n = STATES.len() as i32;
     let fh = H * d;
+    let inks = STATES.map(inks);
     // The outline runs past each frame's bottom: a tab has no bottom edge.
     let (w, tall) = (f64::from(W) * k, f64::from(H) * k + RADIUS * k);
     let outer_r = [RADIUS * k, RADIUS * k, 0.0, 0.0];
@@ -67,7 +71,7 @@ fn tab(d: i32) -> PartImage {
     let atlas = draw(W, H * n, d, |x, y| {
         let i = (y as i32 / fh) as usize;
         let y = y - f64::from(i as i32 * fh);
-        let ink = inks(STATES[i]);
+        let ink = &inks[i];
         let outer = rounded4(x, y, w, tall, outer_r);
         let inner = rounded4(x - k, y - k, w - 2.0 * k, tall, inner_r);
         let body = rounded4(x - 2.0 * k, y - 2.0 * k, w - 4.0 * k, tall, [0.0; 4]);

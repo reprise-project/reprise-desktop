@@ -1,5 +1,6 @@
 //! A document tab's parts in a styled look: a glass tab over the frame's glass
-//! ([`Part::GlassTab`]), the wash of a lit close box or new-tab part, and the glyphs.
+//! ([`Part::GlassTab`]) or a tab off it ([`Part::DocTab`]), the wash of a lit close box or
+//! new-tab part, and the glyphs.
 
 use crate::look::Paint;
 use crate::look::styled::tab::label_rect;
@@ -14,10 +15,12 @@ const WASH_HOT: u8 = 0x26;
 const WASH_HELD: u8 = 0x4C;
 const WASH_RADIUS: f64 = 2.0;
 
-/// A glass tab over `r` (device px), its frame run down to `page`'s bottom when open so it meets
+/// Tab `part` over `r` (device px), its frame run down to `page`'s bottom when open so it meets
 /// what lies under the strip; returns the rect its label is centred in.
-pub fn draw_glass_tab(
+#[expect(clippy::too_many_arguments)]
+pub fn draw_tab_frame(
     st: &Style,
+    part: Part,
     c: &mut Canvas,
     p: &Paint,
     r: Rect,
@@ -33,8 +36,8 @@ pub fn draw_glass_tab(
         (false, true) => (State::Hot, r),
         (false, false) => (State::Normal, r),
     };
-    st.draw(c, frame, Part::GlassTab, state, p.s);
-    label_rect(st, Part::GlassTab, r, open, p.s)
+    st.draw(c, frame, part, state, p.s);
+    label_rect(st, part, r, open, p.s)
 }
 
 /// The wash under a close box or new-tab part `b` (device px) the pointer is on or holds: `ink`

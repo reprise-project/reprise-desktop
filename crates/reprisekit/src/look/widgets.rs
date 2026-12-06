@@ -903,8 +903,9 @@ pub fn glass_tabs(p: &Paint, on_glass: bool) -> bool {
             .is_some_and(|st| st.part(Part::GlassTab).is_some())
 }
 
-/// A document tab: the look's sheet tab (the open one run into `page`, the strip's lip) or with
-/// `glass` the style's glass tab, its label cut short of its close box, and the close box.
+/// A document tab: with `glass` the style's glass tab, else the style's own document tab or the
+/// look's sheet tab (the open one run into `page`, the strip's lip), its label cut short of its
+/// close box, and the close box.
 pub fn draw_doc_tab(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -915,15 +916,18 @@ pub fn draw_doc_tab(
     px: u32,
 ) {
     let s = p.s;
-    let band = match p.look.style() {
-        Some(st) if glass => styled::doctab::draw_glass_tab(st, c, p, t.r, t.open, t.hot, page),
-        _ => {
+    let band = match doc_tab_part(p, glass) {
+        Some((st, part)) => {
+            styled::doctab::draw_tab_frame(st, part, c, p, t.r, t.open, t.hot, page)
+        }
+        None => {
             draw_tab(c, text, p, t.r, "", t.open, t.hot, true, page, px);
             tab_label_rect(p, t.r, t.open)
         }
     };
     let ink = doc_ink(p, glass, t.open);
-    draw_lit(c, p, t.close, t.close_ptr, ink);
+    let glyph_ink = doc_glyph_ink(p, glass, ink);
+    draw_lit(c, p, t.close, t.close_ptr, glyph_ink);
     let left = t.r.x + if t.open { 8 * s } else { 6 * s };
     let room = Rect::new(left, band.y, (t.close.x - 2 * s - left).max(0), band.height);
     let label = text.ellipsize(t.label, room.width, false, px);
@@ -943,7 +947,9 @@ pub fn draw_doc_tab(
         let at = |r: Rect| Rect::new(r.x - o.0, r.y - o.1, r.width, r.height);
         text.draw(c, at(room), &label, false, ink, Align::Left, px);
         match p.look.style() {
-            Some(_) => styled::doctab::draw_glyph(c, at(cross), shape::Glyph::Cross, 7, ink, s),
+            Some(_) => {
+                styled::doctab::draw_glyph(c, at(cross), shape::Glyph::Cross, 7, glyph_ink, s)
+            }
             None => classic::widgets::draw_doc_cross(c, at(cross), s, ink),
         }
     });
@@ -967,13 +973,13 @@ pub fn draw_doc_adder(
     let has_menu = !menu.is_empty();
     let body = if has_menu { add.union(&menu) } else { add };
     let hot = add_ptr != Interaction::Idle || menu_ptr != Interaction::Idle;
-    match p.look.style() {
-        Some(st) if glass => {
-            styled::doctab::draw_glass_tab(st, c, p, body, false, hot, body);
+    match doc_tab_part(p, glass) {
+        Some((st, part)) => {
+            styled::doctab::draw_tab_frame(st, part, c, p, body, false, hot, body);
         }
-        _ => draw_tab(c, text, p, body, "", false, hot, true, body, px),
+        None => draw_tab(c, text, p, body, "", false, hot, true, body, px),
     }
-    let ink = doc_ink(p, glass, false);
+    let ink = doc_glyph_ink(p, glass, doc_ink(p, glass, false));
     let well = |r: Rect| Rect::new(r.x + 2 * s, r.y + 3 * s, r.width - 4 * s, r.height - 5 * s);
     let (add, menu) = (well(add), well(menu));
     draw_lit(c, p, add, add_ptr, ink);
@@ -1020,6 +1026,23 @@ fn tab_label_rect(p: &Paint, r: Rect, open: bool) -> Rect {
             styled::tab::label_rect(st, Part::TabItem, r, open, p.s)
         }
         _ => classic::widgets::tab_label_rect(r, open, p.s),
+    }
+}
+
+/// The style part a document tab is drawn with: the glass tab over the frame's glass, the style's
+/// own document tab off it; none for the look's sheet tab.
+fn doc_tab_part<'a>(p: &Paint<'a>, glass: bool) -> Option<(&'a crate::style::Style, Part)> {
+    let st = p.look.style()?;
+    let part = if glass { Part::GlassTab } else { Part::DocTab };
+    st.part(part).is_some().then_some((st, part))
+}
+
+/// A close box's and the new-tab part's glyph ink off the glass: the style's [`Part::DocTab`]
+/// ink when it has one, else the label's `ink`.
+fn doc_glyph_ink(p: &Paint, glass: bool, ink: Color) -> Color {
+    match p.look.style() {
+        Some(st) if !glass => st.text_color(Part::DocTab, State::Normal).unwrap_or(ink),
+        _ => ink,
     }
 }
 

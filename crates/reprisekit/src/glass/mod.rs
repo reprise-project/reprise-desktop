@@ -29,6 +29,7 @@ mod onyxorb;
 mod onyxparts;
 mod onyxshell;
 mod onyxstart;
+mod onyxtabs;
 mod orb;
 pub mod overview;
 pub mod page;
