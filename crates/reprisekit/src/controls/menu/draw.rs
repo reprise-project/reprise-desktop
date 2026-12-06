@@ -601,7 +601,7 @@ fn draw_gutter_menu(
             Some(ic) => {
                 // A checked row's icon sits in the check's box, which stands for the mark.
                 if *checked {
-                    look::draw_check_box(marks, canvas, square, lit, g);
+                    look::draw_check_box(marks, canvas, square, lit, !*enabled, g);
                 }
                 let ground = if layout.gutter > 0 {
                     m.gutter_fill
@@ -618,7 +618,7 @@ fn draw_gutter_menu(
                 }
             }
             None if *checked => {
-                look::draw_check(marks, m, canvas, square, *radio, lit, g);
+                look::draw_check(marks, m, canvas, square, *radio, lit, !*enabled, g);
             }
             None => {
                 if let Some(g) = glyph {
