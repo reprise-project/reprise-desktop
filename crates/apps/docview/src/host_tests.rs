@@ -1202,3 +1202,32 @@ fn at_scale_1_5_the_pages_draw_in_the_layer_at_device_px_and_keep_their_100_perc
     );
     assert_eq!(px(r.x + 240, row), 0xFF_FFFF, "and paper after it");
 }
+
+#[test]
+fn the_layer_key_holds_over_a_redraw_and_moves_with_a_landed_picture_a_pick_and_a_scroll() {
+    let mut v = opened(fixture::pages(&[(200, 100); 8]));
+    let mut ctx = test_ctx();
+    v.follow_fraction(MAIN, Some(1.5));
+    v.follow_scale(MAIN, 2, &mut ctx);
+    let drawn = |v: &mut Viewer, ctx: &mut Ctx| {
+        let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 2);
+        ctx.at_scale(2, |ctx| v.draw(MAIN, &mut c, ctx));
+        v.layer_key(MAIN, ctx)
+            .expect("the main window keys its layer")
+    };
+    let bare = drawn(&mut v, &mut ctx);
+    settle(&mut v, &mut ctx, 2);
+    let landed = drawn(&mut v, &mut ctx);
+    assert_ne!(landed, bare, "the pages' pictures landed");
+    assert_eq!(
+        drawn(&mut v, &mut ctx),
+        landed,
+        "nothing in the layer changed"
+    );
+    key(&mut v, 0x61, true, &mut ctx);
+    settle(&mut v, &mut ctx, 2);
+    let picked = drawn(&mut v, &mut ctx);
+    assert_ne!(picked, landed, "Select All lights the pages");
+    v.pages.top += 40;
+    assert_ne!(drawn(&mut v, &mut ctx), picked, "a scroll");
+}

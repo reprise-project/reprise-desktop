@@ -28,12 +28,25 @@ pub(crate) struct Layer {
     pool: Option<SlotPool>,
     /// The buffer size `buffers` and `pool` were made for.
     size: (i32, i32),
-    /// What the program draws the layer into, kept from draw to draw.
+    /// What the program draws the layer into, held only while its draws keep changing it.
     canvas: Canvas,
     shown: bool,
-    /// The rect, scale and [`Extended::layer_key`](crate::Extended::layer_key) the shown buffer
-    /// was drawn for; None draws again.
-    drawn: Option<(Rect, u64, u64)>,
+    /// What the shown buffer was drawn for; None draws again.
+    drawn: Option<Drawn>,
+}
+
+/// A layer's rect, scale and [`Extended::layer_key`](crate::Extended::layer_key).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Drawn {
+    at: Rect,
+    fraction_bits: u64,
+    key: u64,
+}
+
+/// Whether a layer keeps the buffer it shows for a draw of `now`: it shows one, drawn for the
+/// same rect, scale and key, and the program keys its layer.
+fn keeps(shown: bool, drawn: Option<Drawn>, now: Option<Drawn>) -> bool {
+    shown && now.is_some() && drawn == now
 }
 
 impl Layer {
@@ -78,8 +91,13 @@ impl Layer {
         key: Option<u64>,
         draw: impl FnOnce(&mut Canvas),
     ) -> Result<(), String> {
-        let drawn = key.map(|k| (at, fraction.to_bits(), k));
-        if self.shown && drawn.is_some() && self.drawn == drawn {
+        let drawn = key.map(|key| Drawn {
+            at,
+            fraction_bits: fraction.to_bits(),
+            key,
+        });
+        if keeps(self.shown, self.drawn, drawn) {
+            self.canvas = Canvas::new(0, 0);
             return Ok(());
         }
         let device = at.scaled_by(fraction);
@@ -125,11 +143,11 @@ impl Layer {
         if std::mem::take(&mut self.shown) {
             self.surface.attach(None, 0, 0);
             self.surface.commit();
-            self.buffers = [None, None];
-            self.pool = None;
-            self.size = (0, 0);
-            self.canvas = Canvas::new(0, 0);
         }
+        self.buffers = [None, None];
+        self.pool = None;
+        self.size = (0, 0);
+        self.canvas = Canvas::new(0, 0);
     }
 }
 
@@ -138,5 +156,48 @@ impl Drop for Layer {
         self.viewport.destroy();
         self.subsurface.destroy();
         self.surface.destroy();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_layer_keeps_its_buffer_only_while_shown_with_the_same_rect_scale_and_key() {
+        let was = Drawn {
+            at: Rect::new(0, 40, 800, 600),
+            fraction_bits: 1.5f64.to_bits(),
+            key: 7,
+        };
+        let rows = [
+            (true, Some(was), Some(was), true),
+            (false, Some(was), Some(was), false),
+            (true, Some(was), None, false),
+            (true, None, Some(was), false),
+            (true, None, None, false),
+            (true, Some(was), Some(Drawn { key: 8, ..was }), false),
+            (
+                true,
+                Some(was),
+                Some(Drawn {
+                    at: Rect::new(0, 40, 800, 601),
+                    ..was
+                }),
+                false,
+            ),
+            (
+                true,
+                Some(was),
+                Some(Drawn {
+                    fraction_bits: 1.25f64.to_bits(),
+                    ..was
+                }),
+                false,
+            ),
+        ];
+        for (i, (shown, drawn, now, kept)) in rows.into_iter().enumerate() {
+            assert_eq!(keeps(shown, drawn, now), kept, "row {i}");
+        }
     }
 }
