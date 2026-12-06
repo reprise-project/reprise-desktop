@@ -1487,7 +1487,7 @@ pub fn open_argv(
         used = true;
         vec![v]
     });
-    Ok(wrap(entry, terminal, argv))
+    wrap(entry, terminal, argv)
 }
 
 /// [`open_argv`] with `args` (a URI that names no file, or the program's own options) in the first
@@ -1503,7 +1503,7 @@ pub fn open_args_argv(
         'f' | 'F' | 'u' | 'U' => args.take().unwrap_or_default(),
         _ => entry_field(entry, code),
     });
-    Ok(wrap(entry, terminal, argv))
+    wrap(entry, terminal, argv)
 }
 
 /// The argument vector that starts `entry` with `arg`, a window's session-restore argument: in
@@ -1520,14 +1520,14 @@ pub fn reopen_argv(
         _ => entry_field(entry, code),
     });
     argv.extend(arg);
-    Ok(wrap(entry, terminal, argv))
+    wrap(entry, terminal, argv)
 }
 
 /// The argument vector that starts `entry` with no file; refused as [`open_argv`] refuses.
 pub fn launch_argv(entry: &AppEntry, terminal: &str) -> Result<Vec<OsString>, ExecRefused> {
     refuse_quoted_codes(entry)?;
     let argv = split_exec(&entry.exec_line, |code| entry_field(entry, code));
-    Ok(wrap(entry, terminal, argv))
+    wrap(entry, terminal, argv)
 }
 
 /// The argument vector that runs `entry`'s `action` with no file: its `Exec` split as
@@ -1540,7 +1540,7 @@ pub fn action_argv(
 ) -> Result<Vec<OsString>, ExecRefused> {
     refuse_quoted(&action.exec_line, &entry.id, &action.name)?;
     let argv = split_exec(&action.exec_line, |code| entry_field(entry, code));
-    Ok(wrap(entry, terminal, argv))
+    wrap(entry, terminal, argv)
 }
 
 /// What the field code `code` stands for that names `entry` itself: `%i` is `--icon <Icon>`
@@ -1558,12 +1558,22 @@ fn entry_field(entry: &AppEntry, code: char) -> Vec<OsString> {
     }
 }
 
-fn wrap(entry: &AppEntry, terminal: &str, argv: Vec<OsString>) -> Vec<OsString> {
-    if entry.terminal {
-        in_terminal(terminal, argv)
-    } else {
-        argv
+/// `argv` under `entry`'s `Terminal=`, refused as [`in_terminal`] refuses, the box naming the entry.
+fn wrap(
+    entry: &AppEntry,
+    terminal: &str,
+    argv: Vec<OsString>,
+) -> Result<Vec<OsString>, ExecRefused> {
+    if !entry.terminal {
+        return Ok(argv);
     }
+    in_terminal(terminal, argv).map_err(|why| {
+        log::warn!("{}: {why:?} in terminal {terminal:?}; not run", entry.id);
+        ExecRefused {
+            name: entry.name.clone(),
+            why: Box::new(why),
+        }
+    })
 }
 
 /// The app scope `terminal` runs in: the app of the desktop entry its program names, else the

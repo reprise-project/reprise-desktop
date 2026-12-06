@@ -288,7 +288,7 @@ fn surviving(
         .filter(|e| !launched.iter().any(|(_, l)| l.id == e.id))
         .filter_map(|e| {
             let app = reprisefs::apps::AppId::new(&e.id)?;
-            let exec = e.argv(terminal);
+            let exec = e.argv(terminal).ok()?;
             let in_scope = |c: &&Child| reprisefs::scope::is_app_scope(&c.unit, &app);
             let child = (children.iter().filter(in_scope))
                 .find(|c| same_command(&c.argv, &exec))
@@ -432,7 +432,16 @@ fn output_within(cmd: &mut std::process::Command, limit: Duration) -> Result<Vec
 /// Start `e`; its pid, None when it did not start (logged).
 fn launch(e: &Entry, terminal: &str, env: &crate::spawn::SessionEnv) -> Option<u32> {
     log::info!("autostart: {}", e.id);
-    let argv = e.argv(terminal);
+    let argv = match e.argv(terminal) {
+        Ok(argv) => argv,
+        Err(why) => {
+            log::warn!(
+                "autostart: {}: {why:?} in terminal {terminal:?}; not run",
+                e.id
+            );
+            return None;
+        }
+    };
     let app = reprisefs::apps::AppId::new(&e.id);
     match crate::spawn::try_spawn_argv_in(&argv, app.as_ref(), e.path.as_deref(), env, None) {
         Ok(pid) => pid,

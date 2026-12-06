@@ -9,6 +9,8 @@
 use std::ffi::OsString;
 use std::path::Path;
 
+use super::Refusal;
+
 /// How a terminal takes the command it runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandForm {
@@ -55,10 +57,21 @@ pub fn command_form(terminal: &str) -> Option<CommandForm> {
 }
 
 /// `argv` run in the `terminal` command line, in the form its program takes ([`command_form`]);
-/// a terminal Reprise doesn't know gets the arguments after `-e`.
-pub fn in_terminal(terminal: &str, argv: Vec<OsString>) -> Vec<OsString> {
+/// a terminal Reprise doesn't know gets the arguments after `-e`. Refused where `env` would read
+/// the program as an assignment ([`reads_as_assignment`]).
+pub fn in_terminal(terminal: &str, argv: Vec<OsString>) -> Result<Vec<OsString>, Refusal> {
     let form = command_form(terminal).unwrap_or(CommandForm::Argv("-e"));
-    wrap_in(terminal_argv(terminal), form, argv)
+    if reads_as_assignment(form, &argv) {
+        return Err(Refusal::Equals);
+    }
+    Ok(wrap_in(terminal_argv(terminal), form, argv))
+}
+
+/// Whether `argv` under `form` is a lone program holding `=` that goes after [`ENV`], which takes
+/// it for a variable to set and runs nothing.
+pub(crate) fn reads_as_assignment(form: CommandForm, argv: &[OsString]) -> bool {
+    matches!(form, CommandForm::ArgvNotLone(_))
+        && matches!(argv, [lone] if lone.as_encoded_bytes().contains(&b'='))
 }
 
 /// `argv` after `terminal`, a terminal's own arguments, in the command `form` it takes.
@@ -224,7 +237,7 @@ mod tests {
             let terminal = format!("/usr/bin/{name} --hold");
             assert_eq!(command_form(&terminal), Some(form), "{name}");
             for argv in [&many, &lone] {
-                let wrapped = in_terminal(&terminal, argv.clone());
+                let wrapped = in_terminal(&terminal, argv.clone()).unwrap();
                 assert_eq!(
                     wrapped[..2],
                     ["/usr/bin/".to_string() + name, "--hold".into()].map(OsString::from)
@@ -235,12 +248,29 @@ mod tests {
     }
 
     #[test]
+    fn a_lone_program_holding_equals_is_refused_only_where_env_would_take_it_for_a_variable() {
+        let lone = || vec![OsString::from("/opt/a=b/run")];
+        for &(name, form) in KNOWN {
+            let got = in_terminal(name, lone());
+            match form {
+                CommandForm::ArgvNotLone(_) => assert_eq!(got, Err(Refusal::Equals), "{name}"),
+                _ => assert_eq!(&handed(form, &got.unwrap()), &lone(), "{name}"),
+            }
+        }
+        let with_args = vec![OsString::from("/opt/a=b/run"), "-v".into()];
+        assert!(
+            in_terminal("xterm", with_args).is_ok(),
+            "env does not hop a program with arguments"
+        );
+    }
+
+    #[test]
     fn a_terminal_reprise_does_not_know_has_no_command_form() {
         assert_eq!(command_form("kitty"), None);
         assert_eq!(command_form("wezterm start"), None);
         assert_eq!(command_form(""), None);
         assert_eq!(
-            in_terminal("kitty", vec!["top".into()]),
+            in_terminal("kitty", vec!["top".into()]).unwrap(),
             ["kitty", "-e", "top"],
             "the arguments after -e"
         );
