@@ -382,6 +382,8 @@ mod tests {
             app("Top", "htop", true),
             app("Foot", "foot", false),
             app("Editor", "gedit --standalone %U", false),
+            app("Blocks", "java -jar /opt/blocks/launcher.jar", false),
+            app("Steam", "prime-run steam %U", false),
         ];
         let icon = |c| icon_of(&apps, c);
         assert_eq!(
@@ -409,6 +411,12 @@ mod tests {
         assert_eq!(icon("sh -c gedit"), None);
         assert_eq!(icon("gtk-launch kalk"), None);
         assert_eq!(icon("xdg-open notes.txt"), None);
+        assert_eq!(icon("java -jar other.jar"), None, "another jar");
+        assert_eq!(
+            icon("prime-run blender"),
+            None,
+            "another program on the GPU"
+        );
         assert_eq!(
             icon("gedit notes.txt").as_deref(),
             Some("editor"),

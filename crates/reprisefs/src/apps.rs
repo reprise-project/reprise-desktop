@@ -481,11 +481,37 @@ fn parse_desktop_on(
 pub const LAUNCHERS: &[&str] = &["env", "sh", "bash", "flatpak", "snap", "gtk-launch"];
 
 /// Whether a command through `program` says nothing of the app it runs, for picking that app's
-/// icon: one of [`LAUNCHERS`], another shell, an opener or an interpreter.
+/// icon: one of [`LAUNCHERS`], another shell, an opener, a wrapper that starts the rest of its
+/// command line (with other rights, priority or GPU, or in a scope) or an interpreter.
 pub fn wraps(program: &str) -> bool {
     LAUNCHERS.contains(&program)
         || [
-            "dash", "zsh", "xdg-open", "gio", "pkexec", "wine", "python3", "python",
+            "dash",
+            "zsh",
+            "fish",
+            "xdg-open",
+            "gio",
+            "pkexec",
+            "sudo",
+            "doas",
+            "run0",
+            "nice",
+            "ionice",
+            "nohup",
+            "setsid",
+            "systemd-run",
+            "uwsm",
+            "app2unit",
+            "flatpak-spawn",
+            "firejail",
+            "prime-run",
+            "gamemoderun",
+            "mangohud",
+            "wine",
+            "wine64",
+            "python3",
+            "python",
+            "java",
         ]
         .contains(&program)
 }
