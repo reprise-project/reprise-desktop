@@ -6,7 +6,6 @@
 //! focus. Nothing here changes the model directly: every branch ends in
 //! a [`Command`] and [`Explorer::run`].
 
-use crate::chrome::address_icon;
 use crate::commands::{Command, command_for_key_in};
 use crate::menus;
 use crate::window::Popup;
@@ -70,15 +69,7 @@ impl Explorer {
         {
             // The arrows filled the field with the rows they passed.
             if key == form::Key::Escape && !completing {
-                let icon = address_icon(
-                    &mut self.chrome_waits,
-                    &mut ctx.icons,
-                    &self.place,
-                    &self.drives,
-                    ctx.theme.text,
-                );
-                let text = self.place.address_in(&self.shares.shares);
-                self.reset_address(&text, icon);
+                self.reset_address_here(ctx);
             }
             return self.address_event(ev, ctx);
         }
@@ -123,15 +114,7 @@ impl Explorer {
             // Escape: the field goes back to where we actually are
             // and the focus drops into the view.
             if k.sym == keysym::ESCAPE {
-                let icon = address_icon(
-                    &mut self.chrome_waits,
-                    &mut ctx.icons,
-                    &self.place,
-                    &self.drives,
-                    ctx.theme.text,
-                );
-                let text = self.place.address_in(&self.shares.shares);
-                self.reset_address(&text, icon);
+                self.reset_address_here(ctx);
                 self.focus = Focus::View;
                 return Reply::redraw();
             }
@@ -504,12 +487,12 @@ impl Explorer {
     pub fn address_event(&mut self, ev: addressbar::Event, ctx: &mut Ctx) -> Reply {
         match ev {
             addressbar::Event::Navigate(text) => {
+                // The view takes the focus before the address is read, so Backspace there is Up and
+                // a relist of the place shown resets the field; a box coming up hands it back.
+                self.focus = Focus::View;
                 let reply = self.run(Command::Navigate(text), ctx);
-                // The focus drops into the view once the address
-                // takes, so Backspace there is Up and not a deletion. A
-                // failure leaves the caret in the field behind the box.
-                if self.dialog().is_none() {
-                    self.focus = Focus::View;
+                if self.dialog().is_some() {
+                    self.focus = Focus::Address;
                 }
                 reply
             }

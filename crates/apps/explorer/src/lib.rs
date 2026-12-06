@@ -1765,15 +1765,7 @@ impl Explorer {
     /// field names the place shown again unless it has been typed in since.
     fn open_typed(&mut self, typed: &str, it: Item, ctx: &mut Ctx) -> Reply {
         if self.address.text().trim() == typed {
-            let icon = chrome::address_icon(
-                &mut self.chrome_waits,
-                &mut ctx.icons,
-                &self.place,
-                &self.drives,
-                ctx.theme.text,
-            );
-            let text = self.place.address_in(&self.shares.shares);
-            self.reset_address(&text, icon);
+            self.reset_address_here(ctx);
         }
         let how = Confirm::on_open(repriseconf::current().confirm_scripts);
         self.open_item(it, repriseconf::current().script_open, how, ctx)
@@ -2268,6 +2260,7 @@ impl Explorer {
         if fresh {
             self.fit_name(ctx);
         }
+        let relisted = place == self.place;
         self.place = place.clone();
         self.tabs.set_label(self.title_of(&place));
         self.wear_tab_icons(ctx);
@@ -2284,7 +2277,18 @@ impl Explorer {
             &self.drives,
             ctx.theme.text,
         );
-        self.reset_address(&place.address_in(&self.shares.shares), icon);
+        // A relist of the place shown (the folder watch fires them unasked) leaves the field
+        // alone while it has the keyboard: its caret, selection and typing stay.
+        let text = place.address_in(&self.shares.shares);
+        let typing = self.focus == Focus::Address
+            && (text == self.address_placed || self.address_edited(&self.address));
+        if relisted && typing {
+            self.address.combo.icon = icon.clone();
+            self.sync_nav_place(&text, icon);
+            self.sync_nav_row();
+        } else {
+            self.reset_address(&text, icon);
+        }
         self.tree_follow_with(&place, tree, late, ctx);
         // The listing is new: every earlier thumbnail request is stale.
         self.generation += 1;

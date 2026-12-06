@@ -493,6 +493,136 @@ fn ctrl_l_focuses_the_address_with_its_text_selected() {
     );
 }
 
+/// A relist of the folder shown (the folder watch fires them unasked) lands between the keys of
+/// an address typed right after a click into the field.
+#[test]
+fn every_key_typed_after_a_click_into_the_address_lands_across_a_relist() {
+    use repriseapp::PointerInput;
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = browse_fixture(&mut ctx);
+    let here = ex.address.text().to_string();
+    let r = ex.layout(&ctx).address.expect("the address bar");
+    let px = ctx.theme.fonts.size_px;
+    let al = addressbar::layout(&ex.address, &ctx.text, px, r, &ctx.theme.controls());
+    let (x, y) = (al.combo.text.right() - 2, al.combo.text.y + 2);
+    let (button, mods) = (crate::BTN_LEFT, repriseapp::Mods::default());
+    let type_in = |ex: &mut Explorer, ctx: &mut Ctx, text: &str| {
+        for c in text.chars() {
+            let key = repriseapp::KeyInput {
+                sym: c as u32,
+                utf8: Some(c.into()),
+                mods,
+                edit: Some(reprisekit::textedit::EditKey::Insert(c.into())),
+            };
+            ex.key(key, ctx);
+        }
+    };
+
+    let (head, tail) = "sftp://rptest@localhost".split_at(9);
+    ex.pointer(
+        PointerInput::Press {
+            x,
+            y,
+            button,
+            time: 0,
+            mods,
+        },
+        &mut ctx,
+    );
+    ex.pointer(PointerInput::Release { x, y, button, mods }, &mut ctx);
+    type_in(&mut ex, &mut ctx, head);
+    std::fs::write(dir.path().join("new.txt"), "x").expect("write");
+    ex.refresh(&mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+    assert!(
+        ex.items.iter().any(|it| it.name == "new.txt"),
+        "the relist landed"
+    );
+    type_in(&mut ex, &mut ctx, tail);
+
+    assert_eq!(ex.focus, Focus::Address);
+    assert_eq!(ex.address.text(), format!("{here}{head}{tail}"));
+}
+
+/// Enter on another spelling of the folder shown relists it, and the field names it as it does.
+#[test]
+fn enter_on_the_folder_shown_spelt_with_a_slash_puts_its_own_text_back() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    let here = ex.address.text().to_string();
+    ex.run(Command::AddressFocus, &mut ctx);
+    ex.address
+        .key(reprisekit::textedit::EditKey::Insert(format!("{here}/")));
+
+    ex.key(key_in(reprisekit::textedit::keysym::RETURN), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| {
+        ex.checking.is_none() && ex.reading.is_none()
+    });
+
+    assert_eq!(ex.focus, Focus::View);
+    assert_eq!(ex.address.text(), here);
+}
+
+/// Ctrl+L or Alt+D selects the whole path; a relist landing before the first key keeps the
+/// selection, so the key replaces the path.
+#[test]
+fn a_relist_before_the_first_key_keeps_the_address_selected() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    ex.run(Command::AddressFocus, &mut ctx);
+    ex.refresh(&mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+
+    ex.key(
+        repriseapp::KeyInput {
+            sym: 'x' as u32,
+            utf8: Some("x".into()),
+            mods: repriseapp::Mods::default(),
+            edit: Some(reprisekit::textedit::EditKey::Insert("x".into())),
+        },
+        &mut ctx,
+    );
+    assert_eq!(ex.address.text(), "x");
+}
+
+/// An Explorer whose Address field has the keyboard and holds `typed` after the place's text,
+/// and the place's text.
+fn typing_in_the_address(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer, String) {
+    let (dir, mut ex) = browse_fixture(ctx);
+    let here = ex.address.text().to_string();
+    ex.run(Command::AddressFocus, ctx);
+    ex.address
+        .key(reprisekit::textedit::EditKey::Insert(format!(
+            "{here}typed"
+        )));
+    (dir, ex, here)
+}
+
+/// F5 in the field relists the folder shown and puts its text back over the typing.
+#[test]
+fn f5_in_the_address_puts_the_place_back_over_the_typing() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex, here) = typing_in_the_address(&mut ctx);
+
+    ex.key(key_in(reprisekit::textedit::keysym::F5), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+
+    assert_eq!(ex.address.text(), here);
+}
+
+/// Ctrl+T opens a tab on the folder shown, and its field names the folder, not the typing.
+#[test]
+fn a_new_tab_on_the_folder_shown_leaves_the_typing_behind() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex, here) = typing_in_the_address(&mut ctx);
+
+    ex.run(Command::NewTab, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+
+    assert_eq!(ex.tabs.list.len(), 2);
+    assert_eq!(ex.address.text(), here);
+}
+
 /// After "Cannot find" the typed text stays selected, so typing again replaces it.
 #[test]
 fn a_typed_folder_that_is_not_there_leaves_its_text_selected() {
