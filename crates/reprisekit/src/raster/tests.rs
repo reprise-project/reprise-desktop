@@ -447,6 +447,34 @@ fn mask_blit_threshold_and_blend() {
 }
 
 #[test]
+fn a_blended_mask_moves_every_premultiplied_channel_alpha_included_toward_the_ink() {
+    let ink = Color::rgb(0x40, 0x80, 0xFF);
+    let blend = |dst: u32, cov: u8| {
+        let mut c = Canvas::new(1, 1);
+        c.put_raw(0, 0, dst);
+        c.blit_mask(0, 0, 1, 1, &[cov], ink, true, Rect::new(0, 0, 1, 1));
+        c.get(0, 0)
+    };
+    let part = |ch: u32| ch * 0x80 / 0xFF;
+    assert_eq!(
+        blend(0, 0x80),
+        0x80 << 24 | part(0x40) << 16 | part(0x80) << 8 | part(0xFF),
+        "a clear pixel takes the ink at its coverage"
+    );
+    assert_eq!(
+        blend(0x8000_0000, 0xFF),
+        ink.argb(),
+        "full coverage over a translucent pixel is the ink"
+    );
+    let mix = |d: u32, s: u32| (d * (0xFF - 0x80) + s * 0x80) / 0xFF;
+    assert_eq!(
+        blend(0xFF10_2030, 0x80),
+        0xFF00_0000 | mix(0x10, 0x40) << 16 | mix(0x20, 0x80) << 8 | mix(0x30, 0xFF),
+        "an opaque pixel stays opaque and mixes toward the ink"
+    );
+}
+
+#[test]
 fn canvas_blit_is_premultiplied_source_over() {
     let mut c = Canvas::new(2, 1);
     c.put(0, 0, Color::rgb(0, 0, 0));

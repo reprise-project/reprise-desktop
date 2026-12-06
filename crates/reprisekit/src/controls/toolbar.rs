@@ -1152,6 +1152,47 @@ mod tests {
         }
     }
 
+    /// A label inked onto the clear strip keeps its anti-aliased edges as partial ink, so the
+    /// glow laid under it shows through them.
+    #[test]
+    fn over_glass_a_light_labels_edges_are_partial_ink() {
+        crate::pins::fonts();
+        let theme = crate::interfaces::theme_with(
+            crate::interface::Interface::Glass,
+            Default::default(),
+            false,
+            &crate::glass::Settings {
+                mode: crate::glass::Mode::Light,
+                ..Default::default()
+            },
+        );
+        let text = TextRenderer::load(&theme.fonts);
+        let ink = crate::look::ink_on_glass(&theme).expect("Glass inks over glass");
+        let px = theme.fonts.size_px;
+        let r = Rect::new(0, 0, FOLDERS_W, BIG_HEIGHT);
+        let tb = ToolBar {
+            items: vec![button(FOLDERS, Some("Folders"), true)],
+            hot: None,
+            pressed: None,
+            latched: None,
+            big: true,
+        };
+        let mut c = Canvas::new(FOLDERS_W as u32, BIG_HEIGHT as u32);
+        draw_over_glass(&mut c, &text, &theme.paint(), &tb, r, &[r], ink, px);
+        let alpha = |p: &u32| p >> 24;
+        let partial = c.pixels.iter().filter(|p| (1..0xFF).contains(&alpha(p)));
+        assert!(partial.count() > 0, "the label's edges are partial ink");
+        let premul = |a: u32, ch: u8| u32::from(ch) * a / 0xFF;
+        for &p in c.pixels.iter().filter(|p| alpha(p) > 0) {
+            let a = alpha(&p);
+            let want = a << 24 | premul(a, ink.r) << 16 | premul(a, ink.g) << 8 | premul(a, ink.b);
+            assert_eq!(p, want, "every label pixel is the ink at its coverage");
+        }
+        crate::look::glow_on_glass(&mut c, &theme, r);
+        let got = [("Glass Light".to_string(), crate::pins::fnv(&c))];
+        crate::pins::check("toolbar_glass_label", &got);
+    }
+
     #[test]
     fn over_glass_a_label_at_rest_takes_the_glass_ink() {
         let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);

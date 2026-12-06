@@ -1,12 +1,12 @@
 light buttons @1 46d282fdb96b4acf
-light search @1 15e424ac0fe833ea
+light search @1 8b257213bf021398
 light command bar @1 37ab42347c62a565
 light buttons @2 43cb7a79ca46b271
-light search @2 99633282ae9e7928
+light search @2 c0b573fa69be8e4c
 light command bar @2 80358d52ffe81fbb
 dark buttons @1 46d282fdb96b4acf
-dark search @1 33c1d589c28767eb
+dark search @1 773ffc8e881dc591
 dark command bar @1 5905596f219f79cd
 dark buttons @2 43cb7a79ca46b271
-dark search @2 6bdb9d62cd30bdfd
+dark search @2 43dfeb452a4c4699
 dark command bar @2 a80966890357fd21

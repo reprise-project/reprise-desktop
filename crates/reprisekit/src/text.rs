@@ -394,8 +394,9 @@ impl<'t> Iterator for Pieces<'t, '_> {
     }
 }
 
-/// Which glyphs a renderer draws: text drawn as a coverage mask (onto a translucent canvas, under
-/// a glow) takes its uncoloured glyphs in one pass and its colour glyphs in another.
+/// Which glyphs a renderer draws: text drawn as one coverage mask
+/// ([`TextRenderer::draw_run_over`]) takes its uncoloured glyphs in one pass and its colour glyphs
+/// in another.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pass {
     All,
@@ -1625,7 +1626,8 @@ impl TextRenderer {
         self.draw_clipped(canvas, rect, rect, text, bold, color, align, size_px);
     }
 
-    /// [`TextRenderer::draw`] onto a translucent canvas, as [`TextRenderer::draw_run_over`].
+    /// [`TextRenderer::draw`] through one coverage mask with colour glyphs laid after it, as
+    /// [`TextRenderer::draw_run_over`].
     /// Left-aligned, a first glyph that inks left of its pen starts as in [`TextRenderer::draw`].
     #[expect(clippy::too_many_arguments)]
     pub fn draw_over(

@@ -983,18 +983,13 @@ pub fn draw_doc_tab(
         t.close.height,
     );
     let ink_area = icon.map_or(room, |(_, r)| r.union(&room)).union(&cross);
-    let glow = glass && !t.open;
-    inked(c, p, glow, ink_area, |c, o| {
+    inked(c, p, glass && !t.open, ink_area, |c, o| {
         let at = |r: Rect| Rect::new(r.x - o.0, r.y - o.1, r.width, r.height);
         if let Some((icon, r)) = icon {
             let r = at(r);
             c.blit_over(r.x, r.y, icon);
         }
-        if glow {
-            text.draw_over(c, at(room), &label, false, ink, Align::Left, px);
-        } else {
-            text.draw(c, at(room), &label, false, ink, Align::Left, px);
-        }
+        text.draw(c, at(room), &label, false, ink, Align::Left, px);
         match p.look.style() {
             Some(_) => {
                 styled::doctab::draw_glyph(c, at(cross), shape::Glyph::Cross, 7, glyph_ink, s)
@@ -1118,8 +1113,7 @@ fn draw_lit(c: &mut Canvas, p: &Paint, b: Rect, ptr: Interaction, ink: Color) {
 }
 
 /// Run `draw` for ink over `r`; with `glow`, onto a clear layer that takes the look's label glow
-/// before it lands, so `draw` must then ink as onto a translucent canvas (`draw_over`, not
-/// `draw`, for text). `draw` gets the origin to take off its device rects.
+/// before it lands. `draw` gets the origin to take off its device rects.
 fn inked(
     c: &mut Canvas,
     p: &Paint,
