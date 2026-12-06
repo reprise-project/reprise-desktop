@@ -87,6 +87,13 @@ impl Notepad {
     /// Alt released with nothing typed since it went down: activate the menu bar and underline the
     /// access keys.
     fn key_up(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
+        if keysym::is_shift(k.sym) {
+            self.alt_arm.interrupt();
+            return Reply {
+                copy_primary: self.edit.settle_pick(),
+                ..Reply::none()
+            };
+        }
         // A release for a key whose press never arrived is a key the
         // compositor grabbed (Alt+space opens its window menu): it took
         // the keyboard, so the Alt that follows means nothing here.
@@ -191,6 +198,34 @@ impl Notepad {
             PointerInput::Press {
                 x,
                 y,
+                button: BTN_MIDDLE,
+                ..
+            } => {
+                let el = self.edit_layout(ctx);
+                if !el.inner.contains(x, y) {
+                    return Reply::none();
+                }
+                self.bar.close();
+                self.dragging = None;
+                let pos = multiedit::pos_at(
+                    self.mono.get(),
+                    &self.metrics,
+                    &self.edit,
+                    &el,
+                    self.view,
+                    x,
+                    y,
+                    1,
+                );
+                Reply {
+                    redraw: true,
+                    paste_primary: self.edit.press_middle(pos),
+                    ..Reply::none()
+                }
+            }
+            PointerInput::Press {
+                x,
+                y,
                 button: BTN_RIGHT,
                 ..
             } => {
@@ -223,10 +258,10 @@ impl Notepad {
             PointerInput::Release { .. } => {
                 self.dragging = None;
                 self.thumb.release();
-                if self.view.bars.release_bar() && ctx.styled() {
-                    Reply::redraw()
-                } else {
-                    Reply::none()
+                Reply {
+                    redraw: self.view.bars.release_bar() && ctx.styled(),
+                    copy_primary: self.edit.settle_pick(),
+                    ..Reply::none()
                 }
             }
             PointerInput::Leave => {
@@ -353,7 +388,7 @@ impl Notepad {
             Event::Key(k) => self.key(k, ctx),
             Event::KeyUp(k) => self.key_up(k, ctx),
             Event::Pointer(p) => self.pointer(p, ctx),
-            Event::Pasted(text) => {
+            Event::Pasted(text) | Event::PastedPrimary(text) => {
                 if self.edit.paste(&text) {
                     self.scroll_to_caret(ctx);
                 }
@@ -386,7 +421,6 @@ impl Notepad {
             }
             Event::PastedFiles(_)
             | Event::PastedImage(_)
-            | Event::PastedPrimary(_)
             | Event::FieldDropped(_)
             | Event::Wake
             | Event::DragEnd { .. }

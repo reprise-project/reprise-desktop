@@ -125,7 +125,31 @@ pub(crate) fn form_event(
             let Some(f) = form else {
                 return FormStep::None;
             };
-            FormStep::Out(f.release())
+            let out = f.release();
+            repriseapp::keys::note_pick(f.settle_pick());
+            FormStep::Out(out)
+        }
+        Event::KeyUp(k) if keysym::is_shift(k.sym) => {
+            if let Some(f) = form {
+                repriseapp::keys::note_pick(f.settle_pick());
+            }
+            FormStep::None
+        }
+        Event::Pointer(PointerInput::Press {
+            x,
+            y,
+            button: BTN_MIDDLE,
+            ..
+        }) => {
+            let Some(f) = form else {
+                return FormStep::None;
+            };
+            let hit = f.hit(*x, *y, text, px);
+            if !f.middle_press(hit) {
+                return FormStep::None;
+            }
+            repriseapp::keys::note_paste_primary();
+            FormStep::Redraw
         }
         Event::Pointer(PointerInput::Motion { x, y }) => {
             let Some(f) = form else {
@@ -151,7 +175,7 @@ pub(crate) fn form_event(
             }
             None => FormStep::None,
         },
-        Event::Pasted(t) => match form {
+        Event::Pasted(t) | Event::PastedPrimary(t) => match form {
             Some(f) => FormStep::Out(f.paste(t.clone())),
             None => FormStep::None,
         },

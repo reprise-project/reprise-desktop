@@ -345,18 +345,20 @@ impl PolkitApp {
     fn dialog_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         let out = {
             let Some(a) = self.active.as_mut() else {
-                if let Event::Pasted(text) = ev {
+                if let Event::Pasted(text) | Event::PastedPrimary(text) = ev {
                     drop(zeroize::Zeroizing::new(text));
                 }
                 return Reply::none();
             };
             match ev {
                 Event::CloseRequest => dialog::Outcome::Cancel,
-                Event::Pasted(text) if a.dialog.form.arm_open(std::time::Instant::now()) => {
+                Event::Pasted(text) | Event::PastedPrimary(text)
+                    if a.dialog.form.arm_open(std::time::Instant::now()) =>
+                {
                     let ev = a.dialog.form.paste(text);
                     a.dialog.event(ev)
                 }
-                Event::Pasted(text) => {
+                Event::Pasted(text) | Event::PastedPrimary(text) => {
                     drop(zeroize::Zeroizing::new(text));
                     return Reply::none();
                 }
@@ -1598,6 +1600,16 @@ mod tests {
         assert!(s.asked.is_empty(), "a refused Ctrl+V asks for no clipboard");
         let pasted = Event::Pasted("secret".into());
         assert!(s.app.holds_back(RUNAS, &pasted), "nor takes a paste");
+        let primary = Event::PastedPrimary("secret".into());
+        assert!(s.app.holds_back(RUNAS, &primary), "nor a primary paste");
+        let field = |s: &Seat| {
+            (s.app.active.as_ref().unwrap().dialog.form)
+                .edit_text("password")
+                .to_string()
+        };
+        let before = field(&s);
+        s.send(primary);
+        assert_eq!(field(&s), before, "a primary paste in the wait is dropped");
         let a = s.app.active.as_mut().unwrap();
         let armed = std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM;
         a.dialog.form.consent_focused(armed);

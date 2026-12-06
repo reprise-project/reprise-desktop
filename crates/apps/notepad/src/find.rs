@@ -56,8 +56,7 @@ impl Notepad {
             .or_else(|| multiedit::find(lines, &query, around, &opts));
         match hit {
             Some((s, e)) => {
-                self.edit.place(s, false);
-                self.edit.place(e, true);
+                self.edit.select(s, e);
                 true
             }
             None => {

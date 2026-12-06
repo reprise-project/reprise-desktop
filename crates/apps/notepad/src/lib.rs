@@ -37,8 +37,8 @@ use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::print::Printing;
 use repriseapp::recent::Recent;
 use repriseapp::{
-    App, BTN_LEFT, BTN_RIGHT, Child, Ctx, DropForm, Event, Extended, FileDrop, KeyInput, MAIN,
-    PointerInput, Reply, Start, Waker, WinId,
+    App, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Child, Ctx, DropForm, Event, Extended, FileDrop,
+    KeyInput, MAIN, PointerInput, Reply, Start, Waker, WinId,
 };
 use reprisefs::archivecopy::ZipOrigin;
 use reprisekit::access::{ROOT, Tree};

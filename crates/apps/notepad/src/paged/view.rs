@@ -166,8 +166,7 @@ impl Notepad {
         });
         self.edit.place(pos, false);
         if let Some((s, e)) = select {
-            self.edit.place(s, false);
-            self.edit.place(e, true);
+            self.edit.select(s, e);
         }
         self.view = View::default();
         self.sync_menus();
@@ -303,8 +302,7 @@ impl Notepad {
         let (start, end) = self.edit.selection();
         let from = if opts.down { end } else { start };
         if let Some((s, e)) = multiedit::find(self.edit.lines(), query, from, opts) {
-            self.edit.place(s, false);
-            self.edit.place(e, true);
+            self.edit.select(s, e);
             return Some(true);
         }
         let doing = tr!("paged-searching", name = self.paged_name(), query = query);
@@ -328,8 +326,7 @@ impl Notepad {
             },
         };
         if let Some((s, e)) = multiedit::find(lines, query, around, opts) {
-            self.edit.place(s, false);
-            self.edit.place(e, true);
+            self.edit.select(s, e);
             return true;
         }
         let b = self.notfound_box(query);
