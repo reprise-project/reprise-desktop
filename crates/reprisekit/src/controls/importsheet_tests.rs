@@ -165,6 +165,14 @@ fn done_says_what_changed_and_leaves_close() {
 }
 
 #[test]
+fn an_empty_list_says_no_settings_were_found() {
+    let (text, theme) = env();
+    let none = Sheet::new(Vec::new(), &text, &theme);
+    assert!(none.list.rows.is_empty());
+    assert_eq!(none.list.note.as_deref(), Some("No settings found."));
+}
+
+#[test]
 fn a_greyed_row_reads_as_disabled() {
     let (text, theme) = env();
     let s = Sheet::new(vec![gnome()], &text, &theme);
