@@ -606,6 +606,31 @@ fn an_automounted_file_system_is_statted_once_and_not_on_every_sample() {
 }
 
 #[test]
+fn an_automount_whose_read_fails_is_read_again_at_widening_gaps() {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    machine(r);
+    write(r, "sys/block/nvme0n1/nvme0n1p1/partition", "1\n");
+    write(r, "sys/block/nvme0n1/nvme0n1p1/size", "100\n");
+    write(
+        r,
+        "proc/self/mounts",
+        "systemd-1 /efi autofs rw 0 0\n/dev/nvme0n1p1 /efi vfat rw 0 0\n",
+    );
+    let mut s = Sampler::new(r);
+    let t = Instant::now();
+    let at = |s: &mut Sampler, secs| {
+        let read = s.sample(t + Duration::from_secs(secs), &[]);
+        read.disks[0].parts[0].usage.is_some()
+    };
+    assert!(!at(&mut s, 0), "no folder to read yet");
+    assert!(!at(&mut s, 10), "read again at the next rescan, and failed");
+    std::fs::create_dir_all(r.join("efi")).unwrap();
+    assert!(!at(&mut s, 20), "the next read waits twice as long");
+    assert!(at(&mut s, 30));
+}
+
+#[test]
 fn a_root_mounted_without_an_initramfs_is_found_by_its_device_number() {
     let root = tempfile::tempdir().unwrap();
     let r = root.path();
