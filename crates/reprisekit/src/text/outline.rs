@@ -174,6 +174,115 @@ impl EmbedFace {
         self.face.load_glyph(gid, LoadFlag::NO_SCALE).ok()?;
         Some(self.face.glyph().metrics().horiAdvance)
     }
+
+    /// Glyph `gid`'s outline, unhinted, in font units, at the instance the face was opened at
+    /// (a variable font's named instance, else its default): closed contours, each opening with
+    /// a [`Segment::Move`]. `None` when it has no outline.
+    pub fn outline(&self, gid: u32) -> Option<Vec<Segment>> {
+        self.face.load_glyph(gid, LoadFlag::NO_SCALE).ok()?;
+        let o = self.face.glyph().outline()?;
+        let raw = &self.face.glyph().raw().outline;
+        // An empty glyph loaded first leaves the slot's point arrays null, which `points()`,
+        // `tags()` and `contours()` would turn into slices.
+        if raw.n_points == 0 || raw.n_contours == 0 {
+            return Some(Vec::new());
+        }
+        let (points, tags) = (o.points(), o.tags());
+        let mut out = Vec::new();
+        let mut first = 0;
+        for &last in o.contours() {
+            let last = usize::try_from(last).ok()?;
+            let contour = (first..=last)
+                .map(|i| {
+                    let p = points.get(i)?;
+                    Some(((p.x as f64, p.y as f64), Tag::of(*tags.get(i)?)))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            contour_segments(&contour, &mut out)?;
+            first = last + 1;
+        }
+        Some(out)
+    }
+}
+
+/// One step of a glyph outline from [`EmbedFace::outline`], to a point in font units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Segment {
+    Move((f64, f64)),
+    Line((f64, f64)),
+    /// A quadratic curve through its control point.
+    Quad((f64, f64), (f64, f64)),
+    /// A cubic curve through its two control points.
+    Cubic((f64, f64), (f64, f64), (f64, f64)),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tag {
+    On,
+    Quad,
+    Cubic,
+}
+
+impl Tag {
+    fn of(t: std::ffi::c_char) -> Tag {
+        match (t & 1, t & 2) {
+            (1, _) => Tag::On,
+            (_, 2) => Tag::Cubic,
+            _ => Tag::Quad,
+        }
+    }
+}
+
+/// `contour`'s points as segments closing back to its start, the way FreeType walks an outline:
+/// two quadratic control points in a row have an on-curve point midway between them, and a
+/// contour may start on a control point. `None` for a malformed contour.
+fn contour_segments(contour: &[((f64, f64), Tag)], out: &mut Vec<Segment>) -> Option<()> {
+    let mid = |a: (f64, f64), b: (f64, f64)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+    let (&(p0, t0), &(pn, tn)) = (contour.first()?, contour.last()?);
+    let (start, rest) = match (t0, tn) {
+        (Tag::On, _) => (p0, &contour[1..]),
+        (Tag::Quad, Tag::On) => (pn, &contour[..contour.len() - 1]),
+        (Tag::Quad, Tag::Quad) => (mid(p0, pn), contour),
+        _ => return None,
+    };
+    out.push(Segment::Move(start));
+    let (mut at, mut control) = (start, None);
+    let mut i = 0;
+    while let Some(&(p, tag)) = rest.get(i) {
+        i += 1;
+        match tag {
+            Tag::On => {
+                out.push(match control.take() {
+                    Some(c) => Segment::Quad(c, p),
+                    None => Segment::Line(p),
+                });
+                at = p;
+            }
+            Tag::Quad => {
+                if let Some(c) = control {
+                    at = mid(c, p);
+                    out.push(Segment::Quad(c, at));
+                }
+                control = Some(p);
+            }
+            Tag::Cubic => {
+                let &(c2, t2) = rest.get(i).filter(|_| control.is_none())?;
+                at = match rest.get(i + 1) {
+                    Some(&(e, Tag::On)) if t2 == Tag::Cubic => e,
+                    None if t2 == Tag::Cubic => start,
+                    _ => return None,
+                };
+                out.push(Segment::Cubic(p, c2, at));
+                i += 2;
+            }
+        }
+    }
+    match control {
+        Some(c) => out.push(Segment::Quad(c, start)),
+        None if at != start => out.push(Segment::Line(start)),
+        None => {}
+    }
+    Some(())
 }
 
 #[cfg(test)]
@@ -213,6 +322,77 @@ mod tests {
         assert!(!face.variable());
         assert_eq!(face.postscript_name(), "NotoSans-Regular");
         assert!(face.advance(run.glyphs[0].gid).unwrap() > 0);
+    }
+
+    #[test]
+    fn a_contour_starting_off_its_curve_starts_at_the_point_between_its_ends() {
+        let q = |x, y| ((x, y), Tag::Quad);
+        let mut out = Vec::new();
+        contour_segments(&[q(0.0, 0.0), q(10.0, 0.0), q(10.0, 10.0)], &mut out).unwrap();
+        assert_eq!(
+            out,
+            vec![
+                Segment::Move((5.0, 5.0)),
+                Segment::Quad((0.0, 0.0), (5.0, 0.0)),
+                Segment::Quad((10.0, 0.0), (10.0, 5.0)),
+                Segment::Quad((10.0, 10.0), (5.0, 5.0)),
+            ]
+        );
+        out.clear();
+        let on = |x, y| ((x, y), Tag::On);
+        contour_segments(&[q(0.0, 10.0), on(0.0, 0.0), on(10.0, 0.0)], &mut out).unwrap();
+        assert_eq!(
+            out,
+            vec![
+                Segment::Move((10.0, 0.0)),
+                Segment::Quad((0.0, 10.0), (0.0, 0.0)),
+                Segment::Line((10.0, 0.0)),
+            ],
+            "a contour whose last point is on its curve starts there"
+        );
+    }
+
+    #[test]
+    fn a_cubic_contour_ending_on_a_curve_closes_with_it() {
+        let (on, c) = (|x, y| ((x, y), Tag::On), |x, y| ((x, y), Tag::Cubic));
+        let mut out = Vec::new();
+        let contour = [on(0.0, 0.0), c(5.0, 0.0), c(10.0, 5.0), on(10.0, 10.0)];
+        contour_segments(
+            &[&contour[..], &[c(5.0, 10.0), c(0.0, 5.0)]].concat(),
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            vec![
+                Segment::Move((0.0, 0.0)),
+                Segment::Cubic((5.0, 0.0), (10.0, 5.0), (10.0, 10.0)),
+                Segment::Cubic((5.0, 10.0), (0.0, 5.0), (0.0, 0.0)),
+            ]
+        );
+        assert_eq!(
+            contour_segments(&contour[..2], &mut out),
+            None,
+            "a lone cubic control"
+        );
+    }
+
+    #[test]
+    fn an_outline_s_contours_each_open_with_a_move() {
+        let t = renderer("Noto Sans");
+        let run = (t.outlines(Rect::new(0, 0, 500, 60), "o ", false, Align::Left, 40)).unwrap();
+        let data = std::fs::read(&run.glyphs[0].face.0).unwrap();
+        let face = EmbedFace::new(Rc::new(data), 0).unwrap();
+        let space = face.outline(run.glyphs[1].gid);
+        assert_eq!(
+            space.map(|o| o.len()),
+            Some(0),
+            "a space draws nothing, also as the first glyph a face loads"
+        );
+        let o = face.outline(run.glyphs[0].gid).unwrap();
+        let moves = o.iter().filter(|s| matches!(s, Segment::Move(_))).count();
+        assert_eq!(moves, 2, "an o has two contours");
+        assert!(matches!(o[0], Segment::Move(_)));
     }
 
     #[test]

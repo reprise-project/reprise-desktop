@@ -97,7 +97,7 @@ impl Pdf {
             .collect()
     }
 
-    /// The ToUnicode map of Type0 font `font`.
+    /// The ToUnicode map of font `font`.
     pub fn to_unicode(&self, font: usize) -> HashMap<u16, String> {
         let cmap = Pdf::reference(self.dict(font), "/ToUnicode").unwrap();
         let text = String::from_utf8_lossy(self.data(cmap)).into_owned();
@@ -151,7 +151,7 @@ impl Pdf {
             } else if let Some(tj) = line.strip_suffix(" TJ") {
                 let run = runs.last_mut().unwrap();
                 for code in tj.split('<').skip(1) {
-                    let cid = u16::from_str_radix(&code[..4], 16).unwrap();
+                    let cid = u16::from_str_radix(&code[..code.find('>').unwrap()], 16).unwrap();
                     run.push_str(map.unwrap().get(&cid).map_or("\u{fffd}", |s| s));
                 }
             }

@@ -97,7 +97,12 @@ fn the_picture_stream_inflates_back_to_its_samples() {
 
 /// `text` in face 0 of `file` at 10 pt from x 50, y 100, as the print path lays it out.
 fn run_in(file: &std::path::Path, text: &str) -> TextRun {
-    let face = reprisekit::text::TextRenderer::from_file(file, 0).unwrap();
+    run_at(file, 0, text)
+}
+
+/// `text` in face `index` of `file`, as [`run_in`] lays it out.
+fn run_at(file: &std::path::Path, index: u32, text: &str) -> TextRun {
+    let face = reprisekit::text::TextRenderer::from_file(file, index).unwrap();
     let rect = Rect::new(0, 0, 10_000, 60);
     let run = (face.outlines(rect, text, false, reprisekit::text::Align::Left, 42)).unwrap();
     TextRun {
@@ -288,13 +293,107 @@ fn a_page_whose_glyph_cannot_subset_is_refused_and_adds_nothing() {
     assert_eq!(runs, vec![vec!["a"], vec!["a"]]);
 }
 
+/// Copies of variable fonts holding only the outlines of "Café ő": Cantarell's (CFF2) and
+/// Adwaita Sans (glyf with gvar).
+fn variable_font(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src/print/testdata")
+        .join(name)
+}
+
+fn cantarell() -> std::path::PathBuf {
+    variable_font("Cantarell-VF-test.otf")
+}
+
+/// The named instances Bold, as fontconfig numbers the faces.
+const CANTARELL_BOLD: u32 = 4 << 16;
+const ADWAITA_SANS_BOLD: u32 = 7 << 16;
+
+/// The widths a Type 3 font's /Widths holds.
+fn widths(font: &str) -> Vec<f64> {
+    let w = &font[font.find("/Widths [").unwrap() + 9..];
+    let w = &w[..w.find(']').unwrap()];
+    w.split(' ').map(|n| n.parse().unwrap()).collect()
+}
+
+/// " Café ő" in the default and Bold instances of `file` prints as Type 3 text, each
+/// instance's glyphs drawn from its own outlines. The space comes first, so the first glyph the
+/// font loads is empty.
+fn prints_both_instances(file: &std::path::Path, bold: u32) {
+    let text = " Café ő";
+    let pdf = write(&[text_page(vec![
+        run_at(file, 0, text),
+        run_at(file, bold, text),
+    ])]);
+    let doc = read::Pdf::parse(&pdf);
+    let page = doc.pages()[0];
+    assert_eq!(doc.runs(page), vec![text, text]);
+    let content = doc.content(page);
+    assert!(content.contains("/F0 10 Tf") && content.contains("/F1 10 Tf"));
+    let fonts = doc.fonts(page);
+    let (regular, bold) = (doc.dict(fonts["F0"]), doc.dict(fonts["F1"]));
+    assert!(regular.contains("/Subtype /Type3"), "{regular}");
+    assert!(regular.contains("/FontMatrix [0.001 0 0 0.001 0 0]"));
+    let proc = |font: &str, glyph: &str| {
+        let id = read::Pdf::reference(font, glyph).unwrap();
+        String::from_utf8_lossy(doc.data(id)).into_owned()
+    };
+    assert!(
+        proc(regular, "/g0").ends_with(" 0 0 0 0 0 d1\n"),
+        "a space draws nothing"
+    );
+    assert_ne!(
+        proc(bold, "/g1"),
+        proc(regular, "/g1"),
+        "Bold draws its own C"
+    );
+    assert_ne!(widths(bold), widths(regular), "and its own advances");
+    let c = proc(regular, "/g1");
+    assert!(c.starts_with(&format!("{} 0 ", widths(regular)[1])), "{c}");
+    assert!(
+        c.contains(" d1\n") && c.contains(" m\n") && c.ends_with("h f\n"),
+        "{c}"
+    );
+}
+
 #[test]
-fn a_named_instance_of_a_variable_font_is_refused() {
-    let mut run = noto_run("a");
-    run.glyphs[0].face.1 = 1 << 16;
-    let mut w = Writer::new();
-    assert!(!w.page(&text_page(vec![run])));
-    assert!(w.page(&text_page(vec![noto_run("a")])));
+fn a_cff2_variable_font_s_text_prints_as_type3_glyphs_of_the_instance_drawn() {
+    prints_both_instances(&cantarell(), CANTARELL_BOLD);
+}
+
+#[test]
+fn a_glyf_variable_font_s_text_prints_as_type3_glyphs_of_the_instance_drawn() {
+    prints_both_instances(&variable_font("AdwaitaSans-VF-test.ttf"), ADWAITA_SANS_BOLD);
+}
+
+#[test]
+fn a_variable_font_s_glyphs_past_256_go_to_a_second_type3_font() {
+    let mut run = run_at(&cantarell(), 0, "C");
+    let one = run.glyphs[0].clone();
+    run.glyphs = (0..300)
+        .map(|gid| Glyph {
+            gid,
+            x: one.x + f64::from(gid),
+            ..one.clone()
+        })
+        .collect();
+    let pdf = write(&[text_page(vec![run])]);
+    let doc = read::Pdf::parse(&pdf);
+    let page = doc.pages()[0];
+    let fonts = doc.fonts(page);
+    let names: std::collections::BTreeSet<_> = fonts.keys().map(String::as_str).collect();
+    assert_eq!(names, ["F0", "F0-1"].into());
+    let second = doc.dict(fonts["F0-1"]);
+    assert!(
+        second.contains("/LastChar 43 "),
+        "glyphs 256 to 299: {second}"
+    );
+    let content = doc.content(page);
+    assert!(
+        content.contains("<FF>") && content.contains("/F0-1 10 Tf"),
+        "{content}"
+    );
+    assert_eq!(doc.runs(page), vec!["C".repeat(300)]);
 }
 
 #[test]
