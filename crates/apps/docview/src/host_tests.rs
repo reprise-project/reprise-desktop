@@ -39,13 +39,17 @@ const LIMITS: Limits = Limits {
     cpu_seconds: 60,
 };
 
-/// The renderer's replies to opening `file` and to `asks`, from one run of [`render::serve`].
-fn serve(file: &[u8], asks: &[Ask]) -> Vec<u8> {
+/// The renderer's replies to opening `file` and to `jobs`, from one run of [`render::serve`].
+fn serve(file: &[u8], jobs: &[Job]) -> Vec<u8> {
     let mut input = Vec::new();
     proto::write_hello(&mut input, file.len() as u64).unwrap();
     input.extend_from_slice(file);
-    for a in asks {
-        input.extend(a.to_bytes());
+    for j in jobs {
+        let request = match *j {
+            Job::Draw(a) => proto::Request::Draw(a),
+            Job::Text(page) => proto::Request::Text(page),
+        };
+        input.extend(request.to_bytes());
     }
     let mut out = Vec::new();
     render::serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
@@ -80,8 +84,8 @@ fn unopened() -> Viewer {
     v
 }
 
-/// Draws the main window at scale `s` until it wants no more pictures, drawing each want in
-/// process; returns the last canvas.
+/// Draws the main window at scale `s` until it wants nothing more, drawing each picture and
+/// reading each page's text in process; returns the last canvas.
 fn settle(v: &mut Viewer, ctx: &mut Ctx, s: i32) -> Canvas {
     v.follow_scale(MAIN, s, ctx);
     for _ in 0..8 {
@@ -90,25 +94,38 @@ fn settle(v: &mut Viewer, ctx: &mut Ctx, s: i32) -> Canvas {
         if v.wants.is_empty() {
             return c;
         }
-        let file = v.doc.as_ref().unwrap().bytes.clone();
-        let asks: Vec<Ask> = v.wants.iter().map(|w| w.ask).collect();
-        let out = serve(&file, &asks);
-        let mut r = out.as_slice();
-        proto::read_opened(&mut r).unwrap().unwrap();
-        for ask in asks {
-            let pixels = proto::read_picture(&mut r, &ask)
-                .unwrap()
-                .map_err(PageError::Failed);
-            v.seen += 1;
-            v.handle(Msg::Drawn {
-                generation: v.generation,
-                seq: v.seen,
-                key: ask,
-                pixels,
-            });
+        for m in answers(v) {
+            v.handle(m);
         }
+        v.go_on_seeking();
     }
     panic!("the window still wants {:?}", v.wants);
+}
+
+/// The renderer's answers to what the last draw wanted, from [`render::serve`].
+fn answers(v: &Viewer) -> Vec<Msg<Job>> {
+    let file = v.doc.as_ref().unwrap().bytes.clone();
+    let jobs: Vec<Job> = v.wants.iter().map(|w| w.job).collect();
+    let out = serve(&file, &jobs);
+    let mut r = out.as_slice();
+    proto::read_opened(&mut r).unwrap().unwrap();
+    let sizes = v.doc.as_ref().unwrap().pages.clone();
+    (jobs.into_iter().zip(v.seen + 1..))
+        .map(|(job, seq)| {
+            let got = match job {
+                Job::Draw(ask) => proto::read_picture(&mut r, &ask).unwrap().map(Got::Pixels),
+                Job::Text(p) => {
+                    (proto::read_glyphs(&mut r, sizes[p as usize]).unwrap()).map(Got::Glyphs)
+                }
+            };
+            Msg::Drawn {
+                generation: v.generation,
+                seq,
+                key: job,
+                got: got.map_err(PageError::Failed),
+            }
+        })
+        .collect()
 }
 
 fn key(v: &mut Viewer, sym: u32, ctrl: bool, ctx: &mut Ctx) -> Reply {
@@ -153,6 +170,10 @@ fn the_main_window_is_pinned_per_interface_and_scale() {
             v.toggle_side(Side::Thumbnails, &ctx);
             let c = settle(&mut v, &mut ctx, s);
             got.push((format!("{i:?}@{s}"), fnv(&c)));
+            v.last_find.text = "ge 2".into();
+            v.find_next();
+            let c = settle(&mut v, &mut ctx, s);
+            got.push((format!("{i:?}@{s} found"), fnv(&c)));
             v.toggle_side(Side::Bookmarks, &ctx);
             v.doc.as_mut().unwrap().outline = vec![
                 Entry {
@@ -180,6 +201,83 @@ fn the_main_window_is_pinned_per_interface_and_scale() {
 }
 
 #[test]
+fn find_next_picks_each_match_down_the_pages_round_to_the_first_then_says_none_is_there() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, keysym::F3, false, &mut ctx);
+    assert!(v.find.is_some(), "F3 with nothing to find opens Find");
+    v.find = None;
+    v.last_find.text = "PAGE".into();
+    let mut picked = Vec::new();
+    for _ in 0..4 {
+        key(&mut v, keysym::F3, false, &mut ctx);
+        let waited = v.seek.is_some();
+        settle(&mut v, &mut ctx, 1);
+        picked.push((v.picked(), v.current, waited));
+    }
+    let at = |p: u32| Some(((p, 0), (p, 4)));
+    assert_eq!(picked[0].0, at(0));
+    assert_eq!(picked[1].0, at(1));
+    assert_eq!(
+        (picked[2].0, picked[2].1),
+        (at(2), 2),
+        "the match on page 3 scrolled to"
+    );
+    assert!(picked[0].2, "the first search waited for the page's text");
+    assert!(!picked[3].2, "page 1's text is kept");
+    assert_eq!(picked[3].0, at(0), "round to the first");
+    v.last_find.up = true;
+    key(&mut v, keysym::F3, false, &mut ctx);
+    assert_eq!(
+        v.picked(),
+        at(2),
+        "up from the first goes round to the last"
+    );
+    v.last_find = Query {
+        text: "page".into(),
+        match_case: true,
+        up: false,
+    };
+    key(&mut v, keysym::F3, false, &mut ctx);
+    assert!(v.error.is_shown(), "no lower-case match says so");
+    assert_eq!(v.picked(), at(2), "and leaves the selection");
+}
+
+#[test]
+fn a_find_that_misses_keeps_the_text_it_read_within_the_budget() {
+    let mut v = opened(fixture::pages(&[(200, 100); 12]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    v.texts = Texts::new(2000);
+    v.last_find.text = "missing".into();
+    key(&mut v, keysym::F3, false, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert!(v.error.is_shown(), "every page searched");
+    assert!(v.texts.bytes() <= 2000, "{}", v.texts.bytes());
+    let held = (0..12).filter(|&p| v.texts.contains(p)).count();
+    assert!(held < 12, "pages searched before are dropped");
+}
+
+#[test]
+fn closing_find_stops_its_search() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    v.open_find();
+    v.last_find.text = "missing".into();
+    v.find_next();
+    assert!(v.seek.is_some(), "waits on the pages' text");
+    v.event(FIND, Event::CloseRequest, &mut ctx);
+    assert!(v.find.is_none() && v.seek.is_none());
+    settle(&mut v, &mut ctx, 1);
+    assert!(!v.error.is_shown(), "no late answer");
+    v.find_next();
+    key(&mut v, keysym::ESCAPE, false, &mut ctx);
+    assert!(v.seek.is_none(), "Escape stops it too");
+}
+
+#[test]
 fn a_drawn_window_settles_with_every_page_in_view_drawn() {
     let mut v = opened(fixture::pages(&[(200, 100), (100, 300)]));
     let mut ctx = test_ctx();
@@ -188,7 +286,10 @@ fn a_drawn_window_settles_with_every_page_in_view_drawn() {
     let mut c = Canvas::with_scale(560, 400, 1);
     v.draw(MAIN, &mut c, &ctx);
     let asked: Vec<(u32, bool)> = (v.wants.iter())
-        .map(|w| (w.ask.page, w.ask.rect[2] <= 96))
+        .map(|w| match w.job {
+            Job::Draw(a) => (a.page, a.rect[2] <= 96),
+            Job::Text(_) => panic!("no text wanted"),
+        })
         .collect();
     assert_eq!(
         asked,
@@ -345,12 +446,12 @@ fn a_document_that_cannot_open_says_why_and_a_failed_page_is_not_asked_again() {
     v.follow_scale(MAIN, 1, &mut ctx);
     let mut c = Canvas::with_scale(560, 400, 1);
     v.draw(MAIN, &mut c, &ctx);
-    let ask = v.wants[0].ask;
+    let job = v.wants[0].job;
     v.handle(Msg::Drawn {
         generation: v.generation,
         seq: 1,
-        key: ask,
-        pixels: Err(PageError::Lost("crashed".into())),
+        key: job,
+        got: Err(PageError::Lost("crashed".into())),
     });
     v.draw(MAIN, &mut c, &ctx);
     assert!(v.wants.is_empty(), "{:?}", v.wants);

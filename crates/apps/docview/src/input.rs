@@ -14,11 +14,13 @@ pub(crate) fn accel(sym: u32, ctrl: bool) -> Option<(usize, usize)> {
     match sym {
         keysym::HOME | keysym::KP_HOME => return Some((title::VIEW, row::FIRST)),
         keysym::END | keysym::KP_END => return Some((title::VIEW, row::LAST)),
+        keysym::F3 => return Some((title::EDIT, row::FIND_NEXT)),
         _ => {}
     }
     if ctrl {
         return Some(match sym | 0x20 {
             0x6f => (title::FILE, row::OPEN),
+            0x66 => (title::EDIT, row::FIND),
             0x70 => (title::FILE, row::PRINT),
             0x67 => (title::VIEW, row::GO_TO),
             0x30 => (title::VIEW, row::ACTUAL),
@@ -60,6 +62,10 @@ impl Viewer {
         };
         if let Some(r) = on_part {
             return r;
+        }
+        if k.sym == keysym::ESCAPE && self.seek.is_some() {
+            self.seek = None;
+            return Reply::none();
         }
         if !k.mods.ctrl
             && let Some(r) = self.scroll_key(k.sym, k.mods.shift, ctx)
@@ -308,6 +314,7 @@ impl Viewer {
             Event::KeyUp(k) => self.key_up(k, ctx),
             Event::Pointer(p) => self.pointer(p, ctx),
             Event::Wake => match self.drain() {
+                true if self.go_on_seeking() => Reply::redraw_all(),
                 true => Reply::redraw(),
                 false => Reply::none(),
             },

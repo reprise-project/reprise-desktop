@@ -329,6 +329,39 @@ pub fn draw_page(
     });
 }
 
+/// Text picked on a page at `r` (device px on `c`, which may be at scale 1 or 2): `boxes`
+/// (device px) inverted inside `r`, a pixel under two boxes turned once.
+pub fn draw_highlight(c: &mut Canvas, r: Rect, boxes: &[Rect]) {
+    c.in_device_px(|c| {
+        let area = r.intersect(&c.bounds());
+        let mut spans: Vec<(i32, i32)> = Vec::new();
+        for y in area.y..area.bottom() {
+            spans.clear();
+            spans.extend(
+                (boxes.iter())
+                    .filter(|b| b.y <= y && y < b.bottom())
+                    .map(|b| (b.x.max(area.x), b.right().min(area.right())))
+                    .filter(|(a, b)| a < b),
+            );
+            spans.sort_unstable();
+            let mut run: Option<(i32, i32)> = None;
+            for &(a, b) in &spans {
+                match &mut run {
+                    Some((_, end)) if a <= *end => *end = (*end).max(b),
+                    _ => {
+                        if let Some((x0, x1)) = run.replace((a, b)) {
+                            c.invert_rect(Rect::new(x0, y, x1 - x0, 1));
+                        }
+                    }
+                }
+            }
+            if let Some((x0, x1)) = run {
+                c.invert_rect(Rect::new(x0, y, x1 - x0, 1));
+            }
+        }
+    });
+}
+
 /// The rows a thumbnail's label takes under its picture at font size `px` (device px) and `s`
 /// device px per logical px: the `label_h` [`thumbs`] takes.
 pub fn label_height(px: u32, s: i32) -> i32 {

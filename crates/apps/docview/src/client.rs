@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use repriseconfine::helper;
 
-use crate::proto::{self, Ask, Bad, NotOpened, Opened};
+use crate::proto::{self, Ask, Bad, Glyph, NotOpened, Opened, Request};
 use crate::render::Args;
 
 /// How the renderer is started: the executable, the name it runs as and any arguments ahead of
@@ -185,11 +185,29 @@ impl Session {
 
     /// [`Session::render`], the renderer killed and [`PageError::Stopped`] once `stop` is set.
     pub fn render_unless(&mut self, ask: &Ask, stop: &AtomicBool) -> Result<Vec<u32>, PageError> {
+        self.exchange(Request::Draw(*ask), stop, |r| proto::read_picture(r, ask))
+    }
+
+    /// Page `page`'s glyphs, the renderer killed and [`PageError::Stopped`] once `stop` is set.
+    pub fn text_unless(&mut self, page: u32, stop: &AtomicBool) -> Result<Vec<Glyph>, PageError> {
+        let Some(&size) = self.doc.pages.get(page as usize) else {
+            return Err(PageError::Failed("no such page".into()));
+        };
+        self.exchange(Request::Text(page), stop, |r| proto::read_glyphs(r, size))
+    }
+
+    /// `request` written and its reply read within the page deadline.
+    fn exchange<T>(
+        &mut self,
+        request: Request,
+        stop: &AtomicBool,
+        reply: impl FnOnce(&mut Timed<'_>) -> Result<Result<T, String>, Bad>,
+    ) -> Result<T, PageError> {
         if self.lost {
             return Err(PageError::Lost("the renderer is gone".into()));
         }
         let end = Instant::now() + self.page_deadline;
-        let read = write_until(&mut self.input, &ask.to_bytes(), end, stop)
+        let read = write_until(&mut self.input, &request.to_bytes(), end, stop)
             .map_err(Bad::Io)
             .and_then(|()| {
                 let mut timed = Timed {
@@ -197,7 +215,7 @@ impl Session {
                     end,
                     stop: Some(stop),
                 };
-                proto::read_picture(&mut timed, ask)
+                reply(&mut timed)
             });
         match read {
             Ok(Ok(px)) => Ok(px),

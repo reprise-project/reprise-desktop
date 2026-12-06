@@ -161,6 +161,14 @@ fn page_scenes(
             Box::new(move |c, p, t, px| draw_page(c, p, r, None, Some((t, "Not shown", px)))),
         ),
         (
+            "highlight",
+            Box::new(move |c, p, _, _| {
+                let pic = lines(r.width, r.height);
+                draw_page(c, p, r, Some((&pic, r)), None);
+                draw_highlight(c, r, &highlight_boxes(r, s));
+            }),
+        ),
+        (
             "stand-in",
             Box::new(move |c, p, _, _| {
                 let pic = lines(r.width / 2, r.height / 2);
@@ -168,6 +176,39 @@ fn page_scenes(
             }),
         ),
     ]
+}
+
+/// Two lines picked on page `r` at scale `s`, the second reaching past the page's right edge
+/// and overlapping the first by a row.
+fn highlight_boxes(r: Rect, s: i32) -> [Rect; 2] {
+    [
+        Rect::new(r.x + 12 * s, r.y + 3 * s, 20 * s, 7 * s),
+        Rect::new(r.x + 3 * s, r.y + 9 * s, 50 * s, 7 * s),
+    ]
+}
+
+#[test]
+fn a_highlight_inverts_each_pixel_under_its_boxes_once_and_only_inside_the_page() {
+    for s in [1, 2] {
+        let r = PAGE.scaled(s);
+        let theme = Theme::default();
+        let plain = drawn(&theme, s, |c, p, _, _| draw_page(c, p, r, None, None));
+        let lit = drawn(&theme, s, |c, p, _, _| {
+            draw_page(c, p, r, None, None);
+            draw_highlight(c, r, &highlight_boxes(r, s));
+        });
+        let [a, b] = highlight_boxes(r, s);
+        for y in 0..lit.height as i32 {
+            for x in 0..lit.width as i32 {
+                let under = (a.contains(x, y) || b.contains(x, y)) && r.contains(x, y);
+                let want = match under {
+                    true => 0xFF00_0000 | (!plain.get(x, y) & 0x00FF_FFFF),
+                    false => plain.get(x, y),
+                };
+                assert_eq!(lit.get(x, y), want, "@{s} ({x}, {y})");
+            }
+        }
+    }
 }
 
 fn thumb_states() -> [(&'static str, bool, bool); 4] {

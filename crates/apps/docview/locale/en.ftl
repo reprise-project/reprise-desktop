@@ -11,6 +11,9 @@ menu-page-setup = Page Set&up...
 menu-print-preview = Print Pre&view...
 menu-print = &Print...
 menu-exit = E&xit
+menu-edit = &Edit
+menu-find = &Find...
+menu-find-next = Find &Next
 menu-view = &View
 menu-thumbnails = &Thumbnails
 menu-bookmarks = &Bookmarks
@@ -34,6 +37,10 @@ page-count = of { $count }
 ## The sidebar
 side-thumbnails = Thumbnails
 side-bookmarks = Bookmarks
+
+## The Find dialog
+title-find = Find
+not-found = Cannot find "{ $text }"
 
 ## The Open dialog
 title-open = Open
