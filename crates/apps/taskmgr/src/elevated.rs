@@ -13,7 +13,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -192,8 +192,13 @@ fn exits_within(child: &Child, wait: Duration) -> bool {
 /// of the user's holds is new since the last ask.
 const SOCKETS_EVERY: Duration = Duration::from_secs(2);
 /// How often it is asked again while a socket it named no holder for is still listed: the holder
-/// may have started after the list, or past the list's bound.
+/// may have started after the list, or past the list's bound. Also the longest wait after a slow
+/// list ([`SOCKETS_SPACING`]).
 const SOCKETS_AGAIN: Duration = Duration::from_secs(30);
+/// The next ask for a new socket waits this many times as long as the last list took, so the
+/// helper is out on socket lists at most 1/20 of the time: the samples and sheets meanwhile read
+/// nothing through it.
+const SOCKETS_SPACING: u32 = 20;
 
 /// The program file of a process `/proc` hides it for, as the helper read it under the comm and
 /// argument address it had then: an exec changes either and reads it again.
@@ -203,18 +208,102 @@ struct Exe {
     path: Option<PathBuf>,
 }
 
-/// The last ask for every process's sockets: when, the sockets it was asked for, and their owners.
+/// The last ask for every process's sockets: when, the sockets it was asked for, and their owners
+/// from the last answer in.
 #[derive(Default)]
 struct SocketAsk {
     at: Option<Instant>,
     looked_for: HashSet<u64>,
     owners: HashMap<u64, Key>,
+    /// The answer to the ask still out, from the thread asking it.
+    out: Option<Receiver<Listed>>,
+    /// How long the helper took over the last list.
+    took: Duration,
+    /// The system refused the last thread asked for; it is warned of once until one starts.
+    warned: bool,
 }
 
-/// The running helper, shared by the sampler and the details sheets' reading threads. No side
-/// holds the lock across an ask: it takes the helper out, asks, and puts it back. The sampler
-/// takes it only while it is in, so a sheet's ask stuck in the kernel never holds up the process
-/// list; a sheet's thread waits while the helper is out.
+/// A socket list's holders by inode, and how long the helper took over it.
+struct Listed {
+    owners: HashMap<u64, Key>,
+    took: Duration,
+}
+
+impl SocketAsk {
+    /// The least time between asks for a new socket, [`SOCKETS_SPACING`] times the last list's.
+    fn every(&self) -> Duration {
+        (self.took * SOCKETS_SPACING).clamp(SOCKETS_EVERY, SOCKETS_AGAIN)
+    }
+
+    /// Takes in the answer to the ask out, once there; waits for it if `wait`.
+    fn take_answer(&mut self, wait: bool) {
+        let Some(rx) = &self.out else { return };
+        let got = if wait {
+            rx.recv().map_err(|_| TryRecvError::Disconnected)
+        } else {
+            rx.try_recv()
+        };
+        match got {
+            Ok(l) => {
+                self.owners = l.owners;
+                self.took = l.took;
+                self.out = None;
+            }
+            Err(TryRecvError::Disconnected) => self.out = None,
+            Err(TryRecvError::Empty) => {}
+        }
+    }
+}
+
+/// Asks the helper behind `link` for every process's sockets on a thread of its own, once the
+/// helper is in, and names the holder among `procs` of each. Nothing comes when the ask fails.
+fn list_sockets(link: Arc<Link>, root: PathBuf, procs: Vec<Key>) -> io::Result<Receiver<Listed>> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let ask = move || {
+        let Some(mut taken) = Taken::new(&link) else {
+            return;
+        };
+        let t = Instant::now();
+        let owners = match taken.helper().sockets() {
+            Ok(o) => o,
+            Err(e) => return taken.fail(e),
+        };
+        let took = t.elapsed();
+        taken.give_back();
+        let owners = holders(&root, owners, &procs);
+        let _ = tx.send(Listed { owners, took });
+    };
+    std::thread::Builder::new()
+        .name("helper sockets".into())
+        .spawn(ask)?;
+    Ok(rx)
+}
+
+/// The process among `procs` holding each socket in `owners`, by inode. `procs` was read before
+/// the list, so a pid still running with the same start was the one the helper named; one that
+/// started again since leaves a shared socket to the others.
+fn holders(root: &Path, owners: Vec<SocketOwner>, procs: &[Key]) -> HashMap<u64, Key> {
+    let keys: HashMap<i32, Key> = procs.iter().map(|k| (k.0, *k)).collect();
+    let mut still: HashMap<Key, bool> = HashMap::new();
+    let mut by_inode = HashMap::new();
+    for o in owners {
+        let Some(&k) = i32::try_from(o.pid).ok().and_then(|p| keys.get(&p)) else {
+            continue;
+        };
+        let runs = *still.entry(k).or_insert_with(|| {
+            procfs::read_process(root, k.0).is_some_and(|p| p.stat.start == k.1)
+        });
+        if runs {
+            crate::sockets::claim(&mut by_inode, o.inode, k);
+        }
+    }
+    by_inode
+}
+
+/// The running helper, shared by the sampler, the details sheets' reading threads and the socket
+/// list's ([`list_sockets`]). No side holds the lock across an ask: it takes the helper out,
+/// asks, and puts it back. The sampler takes it only while it is in, so another's ask stuck in
+/// the kernel never holds up the process list; the other threads wait while the helper is out.
 pub struct Link {
     slot: Mutex<Slot>,
     back: Condvar,
@@ -312,6 +401,46 @@ impl Link {
     }
 }
 
+/// The helper taken out of a [`Link`] by a thread other than the sampler. Dropped while still
+/// held, as when the ask panics, it fails the link, so the slot never stays out.
+struct Taken<'a> {
+    link: &'a Link,
+    h: Option<Helper>,
+}
+
+impl<'a> Taken<'a> {
+    /// Waits while the helper is out; None once stopped.
+    fn new(link: &'a Link) -> Option<Taken<'a>> {
+        let h = link.take(true)?;
+        Some(Taken { link, h: Some(h) })
+    }
+
+    fn helper(&mut self) -> &mut Helper {
+        self.h.as_mut().expect("held until given back")
+    }
+
+    fn give_back(mut self) {
+        if let Some(h) = self.h.take() {
+            self.link.give_back(h);
+        }
+    }
+
+    fn fail(mut self, e: io::Error) {
+        if let Some(h) = self.h.take() {
+            self.link.fail(h, e);
+        }
+    }
+}
+
+impl Drop for Taken<'_> {
+    fn drop(&mut self) {
+        if let Some(h) = self.h.take() {
+            self.link
+                .fail(h, io::Error::other("the ask did not finish"));
+        }
+    }
+}
+
 /// Reads process facts from `/proc`, and through the helper while one runs.
 pub struct Reader {
     root: PathBuf,
@@ -354,8 +483,8 @@ impl Reader {
         self.link.clone()
     }
 
-    /// Takes the helper for a sample's asks, unless a sheet's ask has it out; notes a helper
-    /// that failed on a sheet's ask as lost.
+    /// Takes the helper for a sample's asks, unless another thread's ask (a sheet's or the socket
+    /// list's) has it out; notes a helper that failed on such an ask as lost.
     pub fn begin(&mut self) {
         let Some(l) = &self.link else { return };
         if l.lost() {
@@ -367,7 +496,7 @@ impl Reader {
         self.helper = l.take(false);
     }
 
-    /// Puts the helper back for the sheets once the sample's own asks are done.
+    /// Puts the helper back for the other threads once the sample's own asks are done.
     pub fn end(&mut self) {
         if let (Some(l), Some(h)) = (&self.link, self.helper.take()) {
             l.give_back(h);
@@ -466,56 +595,43 @@ impl Reader {
     }
 
     /// The process among `procs` holding each of `unnamed`, sockets no process of the user's
-    /// holds, by inode, from the helper's list of every process's sockets. The list is asked again
-    /// at most every [`SOCKETS_EVERY`] when a socket is new since the last ask, else every
-    /// [`SOCKETS_AGAIN`] while one is left without a holder.
+    /// holds, by inode, from the helper's last list of every process's sockets. The list is asked
+    /// on a thread, so a sample never waits on it. It is asked again when a socket is new since
+    /// the last ask, at most every [`SOCKETS_EVERY`] or [`SOCKETS_SPACING`] times as long as the
+    /// last list took, up to [`SOCKETS_AGAIN`]; else every [`SOCKETS_AGAIN`] while one is left
+    /// without a holder.
     pub fn socket_owners(
         &mut self,
         now: Instant,
         unnamed: &[u64],
         procs: &[Key],
     ) -> HashMap<u64, Key> {
-        if self.link.is_none() || unnamed.is_empty() {
+        let Some(link) = self.link.as_ref().filter(|_| !unnamed.is_empty()) else {
             return HashMap::new();
-        }
+        };
+        self.sockets.take_answer(false);
         let new = unnamed.iter().any(|i| !self.sockets.looked_for.contains(i));
         let missed = unnamed.iter().any(|i| !self.sockets.owners.contains_key(i));
-        let due = match self.sockets.at.map(|t| now.saturating_duration_since(t)) {
-            None => true,
-            Some(since) => (new && since >= SOCKETS_EVERY) || (missed && since >= SOCKETS_AGAIN),
-        };
+        let every = self.sockets.every();
+        let due = self.sockets.out.is_none()
+            && match self.sockets.at.map(|t| now.saturating_duration_since(t)) {
+                None => true,
+                Some(since) => (new && since >= every) || (missed && since >= SOCKETS_AGAIN),
+            };
         if due {
-            let listed = self.helper.as_mut().map(Helper::sockets);
-            match listed {
-                Some(Ok(owners)) => {
-                    let keys: HashMap<i32, Key> = procs.iter().map(|k| (k.0, *k)).collect();
-                    // The helper names pids: one that started again since the sample is not
-                    // the process listed under it, and leaves a shared socket to the others.
-                    let mut still: HashMap<Key, bool> = HashMap::new();
-                    let mut by_inode = HashMap::new();
-                    for o in owners {
-                        let Some(&k) = i32::try_from(o.pid).ok().and_then(|p| keys.get(&p)) else {
-                            continue;
-                        };
-                        let runs = *still.entry(k).or_insert_with(|| {
-                            procfs::read_process(&self.root, k.0)
-                                .is_some_and(|p| p.stat.start == k.1)
-                        });
-                        if runs {
-                            crate::sockets::claim(&mut by_inode, o.inode, k);
-                        }
-                    }
-                    self.sockets = SocketAsk {
-                        at: Some(now),
-                        looked_for: unnamed.iter().copied().collect(),
-                        owners: by_inode,
-                    };
+            self.sockets.at = Some(now);
+            let (root, keys) = (self.root.clone(), procs.to_vec());
+            match list_sockets(Arc::clone(link), root, keys) {
+                Ok(rx) => {
+                    self.sockets.out = Some(rx);
+                    self.sockets.looked_for = unnamed.iter().copied().collect();
+                    self.sockets.warned = false;
                 }
-                Some(Err(e)) => {
-                    self.let_go(e);
-                    return HashMap::new();
+                Err(e) if !self.sockets.warned => {
+                    log::warn!("no thread to ask the details helper for sockets: {e}");
+                    self.sockets.warned = true;
                 }
-                None => {}
+                Err(_) => {}
             }
         }
         let listed: HashSet<&Key> = procs.iter().collect();
@@ -544,17 +660,17 @@ pub fn fill(link: &Link, root: &Path, key: Key, r: &mut Reading, sockets: Option
     else {
         return;
     };
-    let Some(mut h) = link.take(true) else {
+    let Some(mut taken) = Taken::new(link) else {
         return;
     };
-    match facts_of(&mut h, root, key, fields) {
+    match facts_of(taken.helper(), root, key, fields) {
         Ok(f) => {
-            link.give_back(h);
+            taken.give_back();
             if let Some(f) = f {
                 with_facts(r, f, sockets);
             }
         }
-        Err(e) => link.fail(h, e),
+        Err(e) => taken.fail(e),
     }
 }
 
@@ -893,49 +1009,46 @@ pub(crate) mod tests {
         let mut r = Reader::new(ours.path());
         let t0 = Instant::now();
         let procs = [(9, 77), (12, 90)];
-        assert!(r.socket_owners(t0, &[555], &procs).is_empty(), "no helper");
+        assert!(settled(&mut r, t0, &[555], &procs).is_empty(), "no helper");
         r.set_helper(Some(served(roots.path())));
-        r.begin();
         assert_eq!(
-            r.socket_owners(t0, &[555, 556], &[(9, 77)]),
+            settled(&mut r, t0, &[555, 556], &[(9, 77)]),
             HashMap::from([(555, (9, 77))]),
             "a holder not listed names nothing"
         );
         symlink("socket:[557]", roots.path().join("9/fd/4")).unwrap();
         assert_eq!(
-            r.socket_owners(t0 + Duration::from_secs(1), &[555, 557], &procs),
+            settled(&mut r, t0 + Duration::from_secs(1), &[555, 557], &procs),
             HashMap::from([(555, (9, 77))]),
             "a new socket waits for the next ask"
         );
-        let t1 = t0 + SOCKETS_EVERY;
+        let t1 = t0 + r.sockets.every();
         assert_eq!(
-            r.socket_owners(t1, &[555, 557], &procs),
+            settled(&mut r, t1, &[555, 557], &procs),
             HashMap::from([(555, (9, 77)), (557, (9, 77))])
         );
         assert_eq!(
-            r.socket_owners(t1, &[555, 558], &procs),
+            settled(&mut r, t1, &[555, 558], &procs),
             HashMap::from([(555, (9, 77))]),
             "asked again for a socket new since, not before SOCKETS_EVERY"
         );
         symlink("socket:[558]", roots.path().join("12/fd/4")).unwrap();
-        let t2 = t1 + SOCKETS_EVERY;
+        let t2 = t1 + r.sockets.every();
         assert_eq!(
-            r.socket_owners(t2, &[555, 558], &procs).get(&558),
+            settled(&mut r, t2, &[555, 558], &procs).get(&558),
             Some(&(12, 90))
         );
         symlink("socket:[559]", roots.path().join("12/fd/5")).unwrap();
-        let mut owners = r.socket_owners(t2 + SOCKETS_EVERY, &[559, 560], &procs);
+        let t3 = t2 + r.sockets.every();
+        let mut owners = settled(&mut r, t3, &[559, 560], &procs);
         assert_eq!(owners.remove(&559), Some((12, 90)));
         symlink("socket:[560]", roots.path().join("12/fd/6")).unwrap();
-        let t3 = t2 + SOCKETS_EVERY;
         assert!(
-            !r.socket_owners(t3 + SOCKETS_EVERY, &[559, 560], &procs)
-                .contains_key(&560),
+            !settled(&mut r, t3 + SOCKETS_EVERY, &[559, 560], &procs).contains_key(&560),
             "a socket left without a holder is not looked for at every sample"
         );
         assert_eq!(
-            r.socket_owners(t3 + SOCKETS_AGAIN, &[559, 560], &procs)
-                .get(&560),
+            settled(&mut r, t3 + SOCKETS_AGAIN, &[559, 560], &procs).get(&560),
             Some(&(12, 90)),
             "but again after SOCKETS_AGAIN"
         );
@@ -959,12 +1072,110 @@ pub(crate) mod tests {
         });
         let mut r = Reader::new(ours.path());
         r.set_helper(Some(h));
-        r.begin();
         assert_eq!(
-            r.socket_owners(Instant::now(), &[555, 556], &procs),
+            settled(&mut r, Instant::now(), &[555, 556], &procs),
             HashMap::from([(556, (12, 80))]),
             "pid 9 started again while the helper listed it, and pid 12 still holds 556"
         );
+    }
+
+    /// [`Reader::socket_owners`] once the list it asked for, if any, is in.
+    fn settled(r: &mut Reader, now: Instant, unnamed: &[u64], procs: &[Key]) -> HashMap<u64, Key> {
+        r.socket_owners(now, unnamed, procs);
+        r.sockets.take_answer(true);
+        r.socket_owners(now, unnamed, procs)
+    }
+
+    #[test]
+    fn an_ask_that_panics_with_the_helper_out_leaves_it_lost_not_out() {
+        let ours = proc_dirs(&[]);
+        let mut r = Reader::new(ours.path());
+        r.set_helper(Some(served(ours.path())));
+        let link = r.link().unwrap();
+        let panicked = std::thread::spawn(move || {
+            let _taken = Taken::new(&link);
+            panic!("mid-ask");
+        })
+        .join();
+        assert!(panicked.is_err());
+        r.begin();
+        assert!(r.take_lost(), "the sampler lets it go");
+        assert!(r.link().is_none());
+    }
+
+    #[test]
+    fn a_slow_socket_list_holds_up_no_sample_and_spaces_the_next_ask_by_its_time() {
+        const SLOW: Duration = Duration::from_millis(500);
+        let procs = [(9, 77)];
+        let ours = proc_dirs(&procs);
+        let roots = proc_dirs(&procs);
+        symlink("socket:[555]", roots.path().join("9/fd/3")).unwrap();
+        let asks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = Arc::clone(&asks);
+        let (go, release) = std::sync::mpsc::channel::<()>();
+        let h = served_with(roots.path(), move |asked| {
+            let n = 1 + counted.fetch_add(usize::from(asked), std::sync::atomic::Ordering::SeqCst);
+            if asked && n == 2 {
+                let _ = release.recv_timeout(Duration::from_secs(10));
+                std::thread::sleep(SLOW);
+            }
+            Ok(())
+        });
+        let asked = || asks.load(std::sync::atomic::Ordering::SeqCst);
+        let mut r = Reader::new(ours.path());
+        r.set_helper(Some(h));
+        let t0 = Instant::now();
+        assert_eq!(
+            settled(&mut r, t0, &[555], &procs),
+            HashMap::from([(555, (9, 77))])
+        );
+        symlink("socket:[557]", roots.path().join("9/fd/4")).unwrap();
+        let t1 = t0 + r.sockets.every();
+        assert_eq!(
+            r.socket_owners(t1, &[555, 557], &procs),
+            HashMap::from([(555, (9, 77))]),
+            "the sample does not wait for the list, and the last one stays"
+        );
+        go.send(()).unwrap();
+        r.sockets.take_answer(true);
+        assert_eq!(asked(), 2);
+        assert_eq!(
+            r.socket_owners(t1 + Duration::from_secs(1), &[555, 557], &procs),
+            HashMap::from([(555, (9, 77)), (557, (9, 77))]),
+            "a later sample takes the slow list in"
+        );
+        let every = r.sockets.every();
+        assert!(every >= SLOW * SOCKETS_SPACING, "{every:?}");
+        symlink("socket:[558]", roots.path().join("9/fd/5")).unwrap();
+        assert!(!settled(&mut r, t1 + SOCKETS_EVERY, &[555, 558], &procs).contains_key(&558));
+        assert_eq!(
+            asked(),
+            2,
+            "a slow list is not asked again after SOCKETS_EVERY"
+        );
+        assert_eq!(
+            settled(&mut r, t1 + every, &[555, 558], &procs).get(&558),
+            Some(&(9, 77)),
+            "but SOCKETS_SPACING times as long as it took"
+        );
+        assert!(!r.take_lost());
+    }
+
+    #[test]
+    fn the_next_ask_waits_sockets_spacing_times_the_list_between_sockets_every_and_again() {
+        let spaced = |ms| {
+            let ask = SocketAsk {
+                took: Duration::from_millis(ms),
+                ..SocketAsk::default()
+            };
+            ask.every()
+        };
+        assert_eq!(spaced(0), SOCKETS_EVERY);
+        assert_eq!(spaced(100), SOCKETS_EVERY);
+        assert_eq!(spaced(270), Duration::from_millis(5400));
+        assert_eq!(spaced(1000), Duration::from_secs(20));
+        assert_eq!(spaced(1500), SOCKETS_AGAIN);
+        assert_eq!(spaced(5000), SOCKETS_AGAIN);
     }
 
     /// A helper served on a thread from a `/proc` at `root`, as the real one serves.

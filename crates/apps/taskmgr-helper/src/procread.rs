@@ -296,8 +296,7 @@ pub fn socket_inode(target: &[u8]) -> Option<u64> {
 /// The most one socket list spends reading one process's links ([`cost`]).
 pub const PROCESS_WORK: usize = LINK << 16;
 /// The most one socket list spends in all, a process's descriptor count and its `fd` folder
-/// costing [`LINK`] each, which keeps it well inside [`crate::serve::REQUEST_LIMIT`] whatever
-/// descriptors the processes hold.
+/// costing [`LINK`] each. [`READ_TIME`] bounds how long it takes.
 pub const ALL_WORK: usize = LINK << 18;
 
 /// Every process's sockets under `root`, up to [`MAX_SOCKETS`], [`PROCESS_WORK`],
@@ -619,7 +618,7 @@ mod tests {
         assert_eq!(
             failed(libc::ENAMETOOLONG),
             LINK + 2048,
-            "the kernel built a page of components"
+            "the kernel built DEEPEST components"
         );
 
         let root = tempfile::tempdir().unwrap();
