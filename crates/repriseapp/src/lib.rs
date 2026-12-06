@@ -27,6 +27,7 @@ mod event;
 pub mod fielddrop;
 mod filebox;
 pub mod filedlg;
+pub mod fontdlg;
 pub mod formscroll;
 mod grip;
 mod hands;

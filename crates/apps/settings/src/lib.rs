@@ -33,6 +33,7 @@ mod draw;
 mod events;
 mod eventshost;
 mod filepick;
+mod fonthost;
 mod homeread;
 pub mod import;
 mod keyboardhost;
@@ -120,6 +121,7 @@ const LAYOUT_WIN: WinId = WinId::named("layout");
 const ADD_ITEM_WIN: WinId = WinId::named("add_item");
 const RENAME_WIN: WinId = WinId::named("rename");
 const SAVER_WIN: WinId = WinId::named("saver");
+const FONT_WIN: WinId = WinId::named("font");
 const RULE_WIN: WinId = WinId::named("window_rule");
 
 const CHOOSER_WIN: WinId = WinId::named("openwith");
@@ -609,6 +611,7 @@ struct SettingsApp {
     /// page rebuilt with it needs them again.
     menu_tree: bool,
     saver_dlg: Option<saverdlg::SaverDialog>,
+    font_dlg: Option<fonthost::FontDialog>,
     /// The rule dialog, with the Window Rules row it opened on and the rule there (`None` adds one).
     rule_dlg: Option<(ruledlg::RuleDialog, Option<(usize, windowrules::Rule)>)>,
     /// The open windows as (app id, title), being asked of the compositor for the rule dialog.
@@ -861,6 +864,7 @@ impl SettingsApp {
             (self.add_item.is_some(), ADD_ITEM_WIN),
             (self.rename.is_some(), RENAME_WIN),
             (self.saver_dlg.is_some(), SAVER_WIN),
+            (self.font_dlg.is_some(), FONT_WIN),
             (self.rule_dlg.is_some(), RULE_WIN),
         ];
         (self.asking.win().into_iter())
@@ -1059,6 +1063,7 @@ impl SettingsApp {
             add_item: None,
             rename: None,
             saver_dlg: None,
+            font_dlg: None,
             rule_dlg: None,
             open_windows: None,
             saver_preview: None,
@@ -1303,6 +1308,15 @@ impl App for SettingsApp {
                 id: RENAME_WIN,
                 title: tr!("lib-rename"),
                 size: self.units.size(renamedlg::CLIENT),
+                fixed: true,
+                modal: true,
+            });
+        }
+        if self.font_dlg.is_some() {
+            kids.push(Child {
+                id: FONT_WIN,
+                title: reprisekit::kit_tr!("fontdlg-title"),
+                size: self.units.size(reprisekit::controls::fontdlg::CLIENT),
                 fixed: true,
                 modal: true,
             });

@@ -2096,3 +2096,59 @@ fn under_a_schedule_a_picked_preview_holds_while_the_session_turns() {
     a.draw(MAIN, &mut c, &ctx);
     assert_eq!(sample_colors(&a), dark, "still the picked face");
 }
+
+#[test]
+fn browse_on_the_font_boxes_picks_an_installed_family_for_each() {
+    use reprisekit::controls::fontdlg;
+    let mut a = app("fontbrowse");
+    let mut ctx = test_ctx();
+    let p = Page::FontsAndIcons.index();
+    a.want.font_family = "Verdana, DejaVu Sans".into();
+    let families = reprisekit::text::families();
+    let fresh = |skip: &[&str]| {
+        (families.iter().position(|f| !skip.contains(&f.as_str()))).expect("a family to pick")
+    };
+    let (first, second) = (fresh(&["Verdana", "DejaVu Sans"]), fresh(&["Verdana"]));
+    let enter = || Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+
+    a.sheet_event(propsheet::Event::Page(
+        p,
+        form::Event::Pressed(pages::FONT_BROWSE),
+    ));
+    assert!(a.children().iter().any(|c| c.id == FONT_WIN));
+    let dlg = a.font_dlg.as_mut().unwrap();
+    assert!(dlg.form.item(fontdlg::SIZE).is_none(), "family only");
+    dlg.form.select_list(fontdlg::FAMILY_LIST, Some(first));
+    a.event(FONT_WIN, enter(), &mut ctx);
+    assert!(a.font_dlg.is_none(), "Enter is OK");
+    assert_eq!(
+        a.want.font_family,
+        format!("{}, Verdana, DejaVu Sans", families[first])
+    );
+    assert_eq!(
+        a.sheet.pages[p].edit_text("font_family"),
+        a.want.font_family,
+        "the box shows it"
+    );
+
+    a.sheet_event(propsheet::Event::Page(
+        p,
+        form::Event::Pressed(pages::SHELL_DLG_BROWSE),
+    ));
+    let dlg = a.font_dlg.as_mut().unwrap();
+    dlg.form.select_list(fontdlg::FAMILY_LIST, Some(second));
+    a.event(FONT_WIN, enter(), &mut ctx);
+    assert_eq!(a.want.font_shell_dlg, families[second]);
+    assert_eq!(
+        a.sheet.pages[p].edit_text("font_shell_dlg"),
+        families[second]
+    );
+
+    a.sheet_event(propsheet::Event::Page(
+        p,
+        form::Event::Pressed(pages::FONT_BROWSE),
+    ));
+    a.event(FONT_WIN, Event::CloseRequest, &mut ctx);
+    assert!(a.font_dlg.is_none(), "closing is Cancel");
+    assert_eq!(a.want.font_shell_dlg, families[second]);
+}

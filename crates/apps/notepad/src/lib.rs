@@ -127,7 +127,7 @@ struct Notepad {
     replace: Option<Form>,
     /// Format > Font while it is open, and its sample's face with the family it was loaded for.
     font: Option<Form>,
-    font_sample: Option<(String, TextRenderer)>,
+    font_sample: Option<repriseapp::fontdlg::Sample>,
     last_query: Option<(String, multiedit::FindOpts)>,
     info_icon: Option<Canvas>,
     /// The About dialog is open; its fields never change.
@@ -436,13 +436,7 @@ impl App for Notepad {
             });
         }
         if self.font.is_some() {
-            kids.push(Child {
-                id: FONT,
-                title: reprisekit::kit_tr!("fontdlg-title"),
-                size: self.forms.text.size(fontdlg::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+            kids.push(repriseapp::fontdlg::child(FONT, self.forms.text));
         }
         if self.about {
             kids.push(Child {

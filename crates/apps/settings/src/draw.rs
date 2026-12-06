@@ -1,7 +1,7 @@
 use crate::registry::Page;
 use crate::{
-    ADD_ITEM_WIN, ADD_WIN, CHOOSER_WIN, COLOR_WIN, LAYOUT_WIN, RENAME_WIN, RULE_WIN, SAVER_WIN,
-    SHORTCUT_WIN, SettingsApp, defaultspage, displayhost, pages,
+    ADD_ITEM_WIN, ADD_WIN, CHOOSER_WIN, COLOR_WIN, FONT_WIN, LAYOUT_WIN, RENAME_WIN, RULE_WIN,
+    SAVER_WIN, SHORTCUT_WIN, SettingsApp, defaultspage, displayhost, pages,
 };
 use repriseapp::oneshot;
 use repriseapp::{Ctx, WinId};
@@ -67,6 +67,16 @@ impl SettingsApp {
                     ..forms.paint()
                 };
                 d.draw(c, &ctx.text, &p, form_px);
+            }
+            return;
+        }
+        if win == FONT_WIN {
+            if let Some(d) = &self.font_dlg {
+                let p = Paint {
+                    s: 1,
+                    ..forms.paint()
+                };
+                d.draw(c, &ctx.text, &p, form_px, ctx);
             }
             return;
         }
@@ -241,6 +251,11 @@ impl SettingsApp {
             RENAME_WIN => {
                 if let Some(d) = &self.rename {
                     oneshot::access_form(&d.form, tree, &ctx.text, drawn(&d.form));
+                }
+            }
+            FONT_WIN => {
+                if let Some(d) = &self.font_dlg {
+                    d.access(tree, &ctx.text, drawn(&d.form));
                 }
             }
             SAVER_WIN => {

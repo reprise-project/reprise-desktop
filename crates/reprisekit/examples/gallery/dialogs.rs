@@ -1145,23 +1145,28 @@ pub fn render_font_dialog(with_blue: bool, scale: i32) -> Canvas {
     let (w, h) = (fontdlg::CLIENT.0 * scale, fontdlg::CLIENT.1 * scale);
     let mut c = Canvas::new(
         (themes.len() as i32 * (w + 10) + 10) as u32,
-        (h + 20) as u32,
+        (2 * (h + 10) + 10) as u32,
     );
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (i, theme) in themes.iter().enumerate() {
         let theme = theme.scaled(scale);
         let text = TextRenderer::load(&theme.fonts);
         let p = theme.paint();
-        let f = fontdlg::form(&families, &pick);
-        let mut box_c = Canvas::new(w as u32, h as u32);
-        box_c.fill_rect(box_c.bounds(), p.cs.button_face);
-        let s = fontdlg::Sample {
-            text: &sample,
-            bold: pick.style.bold(),
-            px: fontdlg::px(pick.size) * scale as u32,
-        };
-        fontdlg::draw(&mut box_c, &text, &p, &f, theme.fonts.size_px, &s);
-        c.blit_canvas(10 + i as i32 * (w + 10), 10, &box_c);
+        let forms = [
+            fontdlg::form(&families, &pick),
+            fontdlg::family_form(&families, &pick.family),
+        ];
+        for (row, f) in forms.iter().enumerate() {
+            let mut box_c = Canvas::new(w as u32, h as u32);
+            box_c.fill_rect(box_c.bounds(), p.cs.button_face);
+            let s = fontdlg::Sample {
+                text: &sample,
+                bold: pick.style.bold() && row == 0,
+                px: fontdlg::px(pick.size) * scale as u32,
+            };
+            fontdlg::draw(&mut box_c, &text, &p, f, theme.fonts.size_px, &s);
+            c.blit_canvas(10 + i as i32 * (w + 10), 10 + row as i32 * (h + 10), &box_c);
+        }
     }
     c
 }
