@@ -1028,3 +1028,17 @@ fn unit_text_keeps_its_digits_and_never_groups_thousands() {
     assert_eq!(mem_text(900 * 1024), "900 MB");
     assert_eq!(mem_text(1500 * 1024 * 1024), "1500.0 GB");
 }
+
+#[test]
+fn a_partition_whose_file_system_has_no_size_shows_no_share_and_greys_its_bar() {
+    let row = part_lines(&PartReading {
+        part: parts::Partition {
+            name: "loop0".into(),
+            bytes: 0,
+            fs: Some("squashfs".into()),
+            mounts: vec!["/snap/core".into()],
+        },
+        usage: Some((0, 0)),
+    });
+    assert_eq!((row.fill, row.share.as_str()), (None, ""));
+}
