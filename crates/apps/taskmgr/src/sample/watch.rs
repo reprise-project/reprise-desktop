@@ -111,8 +111,10 @@ impl Watcher {
         }
         let mut asked = Vec::new();
         for (key, tick) in asks {
-            if !self.threads.contains_key(&key) && self.threads.len() < MAX_THREADS {
-                let t = self.spawn(key);
+            if !self.threads.contains_key(&key)
+                && self.threads.len() < MAX_THREADS
+                && let Some(t) = self.spawn(key)
+            {
                 self.threads.insert(key, t);
             }
             let Some(ask) = self.threads.get(&key).and_then(|t| t.ask.as_ref()) else {
@@ -126,20 +128,29 @@ impl Watcher {
         asked
     }
 
-    fn spawn(&self, key: Key) -> Thread {
+    /// `key`'s thread; None where the system refuses one, so the next sample tries again.
+    fn spawn(&self, key: Key) -> Option<Thread> {
         let (ask, asks) = sync_channel::<Tick>(1);
         let read = Arc::clone(&self.read);
         let out = self.out.clone();
-        let handle = std::thread::spawn(move || {
-            for tick in asks {
-                if out.send((key, read(key, tick))).is_err() {
-                    return;
+        let spawned = std::thread::Builder::new()
+            .name("details".into())
+            .spawn(move || {
+                for tick in asks {
+                    if out.send((key, read(key, tick))).is_err() {
+                        return;
+                    }
                 }
+            });
+        match spawned {
+            Ok(handle) => Some(Thread {
+                ask: Some(ask),
+                handle,
+            }),
+            Err(e) => {
+                log::warn!("no thread to read process {}: {e}", key.0);
+                None
             }
-        });
-        Thread {
-            ask: Some(ask),
-            handle,
         }
     }
 
