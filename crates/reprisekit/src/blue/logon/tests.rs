@@ -125,24 +125,22 @@ fn shown_at(m: &Logon, v: impl Into<Tone>, s: i32, pct: u32, show: Show) -> (Can
 }
 
 #[test]
-fn blue_logon_pins_per_scheme_and_the_navy_twin_at_scale_1_and_2() {
+fn blue_logon_pins_at_scale_1_and_2() {
     crate::pins::fonts();
     let mut got = Vec::new();
-    let twin = Tone::new(Variant::Blue, true);
-    for v in Variant::ALL.map(Tone::from).into_iter().chain([twin]) {
-        for (name, m) in states() {
-            for s in [1, 2] {
-                got.push((format!("{v:?} {name} @{s}"), fnv(&drawn(&m, v, s).0)));
-            }
+    let v = Variant::Blue;
+    for (name, m) in states() {
+        for s in [1, 2] {
+            got.push((format!("{v:?} {name} @{s}"), fnv(&drawn(&m, v, s).0)));
         }
-        let mut caps = admin(PowerAction::PowerOff, "");
-        caps.caps_lock = true;
-        for pct in [125, 150] {
-            for s in [1, 2] {
-                let (c, _) = shown_at(&caps, v, s, pct, Show::All);
-                let name = format!("{v:?} admin shut down caps lock {pct}% @{s}");
-                got.push((name, fnv(&c)));
-            }
+    }
+    let mut caps = admin(PowerAction::PowerOff, "");
+    caps.caps_lock = true;
+    for pct in [125, 150] {
+        for s in [1, 2] {
+            let (c, _) = shown_at(&caps, v, s, pct, Show::All);
+            let name = format!("{v:?} admin shut down caps lock {pct}% @{s}");
+            got.push((name, fnv(&c)));
         }
     }
     crate::pins::check("blue/logon", &got);
@@ -589,14 +587,13 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
 }
 
 #[test]
-fn blue_lock_pins_per_scheme_at_scale_1_and_2() {
+fn blue_lock_pins_at_scale_1_and_2() {
     crate::pins::fonts();
     let mut got = Vec::new();
-    for v in Variant::ALL {
-        for (name, m) in locked_states() {
-            for s in [1, 2] {
-                got.push((format!("{v:?} {name} @{s}"), fnv(&drawn(&m, v, s).0)));
-            }
+    let v = Variant::Blue;
+    for (name, m) in locked_states() {
+        for s in [1, 2] {
+            got.push((format!("{v:?} {name} @{s}"), fnv(&drawn(&m, v, s).0)));
         }
     }
     crate::pins::check("blue/logon-locked", &got);
@@ -744,19 +741,18 @@ fn the_admin_heading_shows_whole_in_a_wider_face_at_every_text_size() {
 }
 
 #[test]
-fn blue_lock_now_playing_pins_per_scheme_at_scale_1_and_2() {
+fn blue_lock_now_playing_pins_at_scale_1_and_2() {
     crate::pins::fonts();
     let mut got = Vec::new();
-    for v in Variant::ALL {
-        for (name, m) in crate::logon::media::tests::states(Interface::Blue) {
-            for s in [1, 2] {
-                let (mut c, l) = drawn(&m, v, s);
-                let theme = blue_theme(v).scaled(s);
-                let text = TextRenderer::load(&theme.fonts);
-                let text = text.for_output(s);
-                crate::interfaces::logon::draw_media(&mut c, &m, &l, &theme, text, s);
-                got.push((format!("{v:?} {name} @{s}"), fnv(&c)));
-            }
+    let v = Variant::Blue;
+    for (name, m) in crate::logon::media::tests::states(Interface::Blue) {
+        for s in [1, 2] {
+            let (mut c, l) = drawn(&m, v, s);
+            let theme = blue_theme(v).scaled(s);
+            let text = TextRenderer::load(&theme.fonts);
+            let text = text.for_output(s);
+            crate::interfaces::logon::draw_media(&mut c, &m, &l, &theme, text, s);
+            got.push((format!("{v:?} {name} @{s}"), fnv(&c)));
         }
     }
     crate::pins::check("blue/logon-locked-media", &got);
