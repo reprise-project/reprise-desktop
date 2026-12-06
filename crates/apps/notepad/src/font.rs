@@ -55,6 +55,15 @@ impl Notepad {
         self.scroll_to_caret(ctx);
     }
 
+    /// The text box's font and the dialog's sample loaded again, for a face that landed late.
+    pub(crate) fn reload_fonts(&mut self, ctx: &Ctx) {
+        self.mono = edit_font(&self.settings);
+        if let Some((family, sample)) = &mut self.font_sample {
+            *sample = sample_font(family);
+        }
+        self.follow(ctx);
+    }
+
     pub(crate) fn font_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         let px = self.forms.fonts.size_px;
         match form_event(&mut self.font, &ev, &ctx.text, px, ctx.caret_on) {

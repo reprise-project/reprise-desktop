@@ -406,3 +406,14 @@ fn a_font_landing_s_ping_runs_the_reload_on_the_loop() {
         .expect("dispatch");
     assert_eq!(reloads, 1, "the wake reloads once");
 }
+
+#[test]
+fn a_font_that_landed_before_run_reaches_the_program_on_the_first_turn() {
+    let mut seen = LANDED_AT_START;
+    assert_eq!(
+        take_landing(&mut seen, 1),
+        Some(LANDED_AT_START),
+        "a landing while main built the program is taken"
+    );
+    assert_eq!(take_landing(&mut seen, 1), None, "and taken once");
+}

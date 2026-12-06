@@ -509,7 +509,8 @@ struct Host {
     a11y_bus: bool,
     key_echo: Option<reprisebus::a11y::KeyEcho>,
     look: Look,
-    /// [`reprisekit::text::fonts_landed`] when `ctx.text` was loaded at start or for a landing.
+    /// [`reprisekit::text::fonts_landed`] when the last landing was taken; [`look::LANDED_AT_START`]
+    /// until the first.
     fonts_landed: u64,
     /// Ends the thread watching the icon theme's directories when replaced.
     icon_watch: Option<reprisefs::dirchange::Stop>,

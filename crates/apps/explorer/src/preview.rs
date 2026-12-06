@@ -209,7 +209,29 @@ pub(crate) fn read_file(path: &Path, route: Route, (max, scale): ((u32, u32), i3
     )
 }
 
+fn text_box(ctx: &Ctx) -> (TextRenderer, Metrics) {
+    let px = ctx.theme.text.px(MONO_PX);
+    let mono = TextRenderer::monospace(px);
+    let mut metrics = Metrics {
+        bars_always: false,
+        ..Metrics::for_font(&mono, px)
+    };
+    metrics.follow_look(&ctx.theme.controls());
+    (mono, metrics)
+}
+
 impl Explorer {
+    /// The text boxes of the preview window and the pane set afresh, for a face that landed late.
+    pub(crate) fn fonts_landed(&mut self, ctx: &mut Ctx) {
+        if let Some(p) = self.preview.as_mut() {
+            (p.mono, p.metrics) = text_box(ctx);
+        }
+        if let Some(p) = self.pane.as_mut() {
+            p.follow_text(ctx);
+            self.sync_pane(ctx);
+        }
+    }
+
     /// What the preview says of entry `i` beside its picture or text.
     pub(crate) fn facts_of(&self, i: usize) -> Option<Facts> {
         let (it, e) = (self.items.get(i)?, self.sv.entries.get(i)?);
@@ -273,16 +295,7 @@ impl Explorer {
         let landed = job.as_ref().and_then(|j| j.wait(self.list_wait()));
         let (mono, metrics) = match self.preview.take() {
             Some(p) => (p.mono, p.metrics),
-            None => {
-                let px = ctx.theme.text.px(MONO_PX);
-                let mono = TextRenderer::monospace(px);
-                let mut m = Metrics {
-                    bars_always: false,
-                    ..Metrics::for_font(&mono, px)
-                };
-                m.follow_look(&ctx.theme.controls());
-                (mono, m)
-            }
+            None => text_box(ctx),
         };
         let mut p = Preview {
             qv: FilePreview::new(facts, icon),

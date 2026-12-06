@@ -323,6 +323,16 @@ pub(crate) fn text_for(fonts: &reprisekit::theme::FontConfig) -> Rc<TextRenderer
     })
 }
 
+/// The landing count `run` starts the host at. Zero rather than the count at `run`: a font read
+/// that landed while `main` built the program and its own renderers reaches
+/// [`Extended::fonts_landed`](crate::Extended::fonts_landed) on the first turn.
+pub(crate) const LANDED_AT_START: u64 = 0;
+
+/// The count `seen` held when fonts landed since (`now` differs), moving `seen` to `now`.
+fn take_landing(seen: &mut u64, now: u64) -> Option<u64> {
+    (*seen != now).then(|| std::mem::replace(seen, now))
+}
+
 /// A ping that runs `reload` on `handle`'s loop, for the font landing wake.
 pub(crate) fn landing_ping<D: 'static>(
     handle: &LoopHandle<'static, D>,
@@ -420,16 +430,16 @@ impl Host {
         self.watch_icons();
     }
 
-    /// Loads the UI font again once a font read under home landed past its wait, and redraws
-    /// every window and open menu.
+    /// Loads the UI font again, and has the program load its own, once a font read under home
+    /// landed past its wait, and redraws every window and open menu.
     pub(crate) fn fonts_landed(&mut self) {
-        let (before, landed) = (self.fonts_landed, reprisekit::text::fonts_landed());
-        if before == landed {
+        let landed = reprisekit::text::fonts_landed();
+        let Some(before) = take_landing(&mut self.fonts_landed, landed) else {
             return;
-        }
+        };
         reprisekit::text::drop_unclaimed_fonts(before);
-        self.fonts_landed = landed;
         self.ctx.text = text_for(&self.look.theme().fonts);
+        self.app.fonts_landed(&mut self.ctx);
         for s in self.slots.iter_mut() {
             s.dirty = true;
         }

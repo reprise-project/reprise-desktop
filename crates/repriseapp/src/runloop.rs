@@ -222,7 +222,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     let look = Look::from_env();
     let theme = look.theme();
     publish_theme(&theme);
-    let fonts_landed = reprisekit::text::fonts_landed();
+    let fonts_landed = crate::look::LANDED_AT_START;
     let text = text_for(&theme.fonts);
     let theme = sized(theme, &*app, look.text_size);
     let icons = look.icons();

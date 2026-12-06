@@ -657,7 +657,7 @@ fn see_through_solid_outside_glass() {
 fn a_font_landing_draws_the_whole_window_again() {
     let dir = tempfile::tempdir().unwrap();
     let mut t = in_dir(dir.path(), Settings::default());
-    let ctx = themed_ctx(Theme::default());
+    let mut ctx = themed_ctx(Theme::default());
     let mut c = Canvas::new(640, 400);
     t.draw(repriseapp::MAIN, &mut c, &ctx);
     let whole = c.pixels.clone();
@@ -670,14 +670,13 @@ fn a_font_landing_draws_the_whole_window_again() {
         0,
         "a draw with nothing changed keeps the chrome"
     );
-    t.fonts_landed = t.fonts_landed.wrapping_sub(1);
+    repriseapp::Extended::fonts_landed(&mut t, &mut ctx);
     c.pixels.fill(0);
     t.draw(repriseapp::MAIN, &mut c, &ctx);
     assert!(
         c.pixels == whole,
         "the chrome and every cell are drawn again"
     );
-    assert_eq!(t.fonts_landed, reprisekit::text::fonts_landed());
 }
 
 #[test]

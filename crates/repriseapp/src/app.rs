@@ -167,6 +167,9 @@ pub trait Extended {
     /// Called before each draw of `win`, at `scale` device px per logical px, with
     /// [`Ctx::icons`] at that scale: a program fetches again what it holds at another one.
     fn follow_scale(&mut self, _win: WinId, _scale: i32, _ctx: &mut Ctx) {}
+    /// Called once a font read under home landed past its wait, after [`Ctx::text`] was loaded
+    /// again: a program loads again the renderers it loads itself. Every window is drawn after.
+    fn fonts_landed(&mut self, _ctx: &mut Ctx) {}
     /// Called before each pointer event with a position on window `win`: the pointer's position
     /// to the fraction of a logical px, which the event's `x` and `y` truncate, or the event's
     /// own where the host has no finer one. Keep it in a [`FinePoint`](crate::FinePoint).
