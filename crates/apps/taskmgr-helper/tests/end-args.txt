@@ -1,0 +1,45 @@
+# `--end-process` command lines that the helper and the polkit agent's End box both parse,
+# pinned by each crate's tests. Each line is `take` or `refuse`, a space, and the arguments after
+# `--end-process` joined by commas; a verdict alone is none.
+take TERM,4242,98765
+take KILL,2,0
+take TERM,2147483647,5
+take KILL,812,4567,813,4568,900,0
+take TERM,300,1000,301,1001,302,1002,303,1003,304,1004,305,1005,306,1006,307,1007,308,1008,309,1009,310,1010,311,1011,312,1012,313,1013,314,1014,315,1015
+refuse
+refuse TERM
+refuse KILL,4242
+refuse TERM,4242,98765,4243
+refuse TERM,300,1000,301,1001,302,1002,303,1003,304,1004,305,1005,306,1006,307,1007,308,1008,309,1009,310,1010,311,1011,312,1012,313,1013,314,1014,315,1015,316,1016
+refuse TERM,812,4567,812,4567
+refuse TERM,812,4567,813,1,812,4568
+refuse TERM,812,4567,1,5
+refuse TERM,0,5
+refuse TERM,+42,5
+refuse TERM,-42,5
+refuse TERM,042,5
+refuse TERM, 42,5
+refuse TERM,42 ,5
+refuse TERM,812 4567
+refuse TERM,2147483648,5
+refuse TERM,4294967295,5
+refuse TERM,4294967296,5
+refuse TERM,42,
+refuse TERM,42,05
+refuse TERM,42,45x67
+refuse TERM,٤٢,5
+refuse TERM,４２,5
+refuse TERM,42,٥
+refuse TERM,42,18446744073709551616
+refuse term,42,5
+refuse STOP,42,5
+refuse HUP,42,5
+refuse 15,42,5
+refuse 42,5,TERM
+refuse 42,5,TERM,43,6
+refuse TERM,42,5,TERM
+refuse TERM,42,5,KILL,43
+refuse TERM,42,5,x,6
+refuse TERM,TERM,42,5
+refuse --inspect
+refuse TERM,42,5,--inspect

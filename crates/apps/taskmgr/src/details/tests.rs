@@ -230,7 +230,11 @@ fn paths_the_helper_read_show_on_one_line_with_controls_and_bidi_marks_replaced(
         ..reading()
     };
     let facts = reprise_taskmgr_helper::proto::Facts {
-        exe: Some(b"/usr/bin/evil\n\xe2\x80\xaeexe.txt".to_vec()),
+        exe: Some(reprise_taskmgr_helper::proto::Exe {
+            path: b"/usr/bin/evil\n\xe2\x80\xaeexe.txt".to_vec(),
+            dev: 1,
+            ino: 2,
+        }),
         cwd: Some(b"/srv/\x1b[31mred".to_vec()),
         files: Some(vec![reprise_taskmgr_helper::proto::Open {
             fd: 4,

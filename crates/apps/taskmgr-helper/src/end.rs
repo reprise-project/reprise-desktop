@@ -160,4 +160,27 @@ mod tests {
             Ended::Refused(Refusal::KernelThread)
         );
     }
+
+    #[test]
+    fn a_thread_other_than_its_processs_first_fails_unsignalled() {
+        let (tid_tx, tid_rx) = std::sync::mpsc::channel();
+        let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || {
+            // SAFETY: gettid has no preconditions.
+            tid_tx.send(unsafe { libc::gettid() } as u32).unwrap();
+            let _ = stop_rx.recv();
+        });
+        let tid = tid_rx.recv().unwrap();
+        let stat = std::fs::read_to_string(format!("/proc/{tid}/stat")).unwrap();
+        let start = parse_stat(&stat).unwrap().1;
+        // A TERM sent to the thread would end this test process. pidfd_open refuses the tid
+        // with ENOENT, or EINVAL on older kernels.
+        let ended = end(Path::new("/proc"), tid, start, Signal::Term);
+        assert!(
+            matches!(ended, Ended::Gone | Ended::Failed(libc::EINVAL)),
+            "{ended:?}"
+        );
+        stop_tx.send(()).unwrap();
+        thread.join().unwrap();
+    }
 }

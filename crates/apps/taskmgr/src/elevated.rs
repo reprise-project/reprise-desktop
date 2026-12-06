@@ -18,7 +18,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 pub use reprise_taskmgr_helper::privs::Run;
-use reprise_taskmgr_helper::privs::Target;
+use reprise_taskmgr_helper::privs::{Ends, MAX_TARGETS, Target};
 use reprise_taskmgr_helper::proto::{
     self, Ended, FactsReply, Fields, GREETING, Request, Signal, SocketOwner,
 };
@@ -148,7 +148,7 @@ impl Helper {
         proto::decode_sockets(&self.ask(Request::Sockets)?)
     }
 
-    /// The one reply of a helper started for `--end-process`.
+    /// The next reply of a helper started for `--end-process`, one per process it lists.
     pub fn ended(&mut self) -> io::Result<Ended> {
         Ended::decode(&proto::read_reply(&mut &self.conn)?)
     }
@@ -200,12 +200,26 @@ const SOCKETS_AGAIN: Duration = Duration::from_secs(30);
 /// nothing through it.
 const SOCKETS_SPACING: u32 = 20;
 
+/// How old a program file the helper gave may grow before it is asked again: `arg_start` reads 0
+/// for another user's process, so an exec that keeps the comm shows only in the file's device
+/// and inode.
+const EXE_AGAIN: Duration = Duration::from_secs(30);
+/// A recheck of a program file holds off the next for this many times as long as it took, and
+/// a sample runs at most one, the longest unchecked, so rechecks never cost a round trip per
+/// hidden process per sample and every hidden process takes its turn.
+const EXE_SPACING: u32 = 20;
+
 /// The program file of a process `/proc` hides it for, as the helper read it under the comm and
-/// argument address it had then: an exec changes either and reads it again.
+/// argument address it had then: a change of either reads it again at once, and a recheck past
+/// [`EXE_AGAIN`] keeps the path while the file's device and inode stay.
 struct Exe {
     comm: String,
     arg_start: u64,
+    /// The device and inode the helper gave with the path; None where it gave no file or the
+    /// user reads the link.
+    id: Option<(u64, u64)>,
     path: Option<PathBuf>,
+    at: Instant,
 }
 
 /// The last ask for every process's sockets: when, the sockets it was asked for, and their owners
@@ -450,6 +464,10 @@ pub struct Reader {
     /// The helper failed since [`Reader::take_lost`] was last asked.
     lost: bool,
     exes: HashMap<Key, Exe>,
+    /// The earliest sample a program file may be rechecked in ([`EXE_SPACING`]).
+    exe_next: Option<Instant>,
+    /// The sample the recheck was last picked for, and the process it picked ([`Reader::exe_due`]).
+    exe_pick: Option<(Instant, Option<Key>)>,
     sockets: SocketAsk,
 }
 
@@ -461,6 +479,8 @@ impl Reader {
             helper: None,
             lost: false,
             exes: HashMap::new(),
+            exe_next: None,
+            exe_pick: None,
             sockets: SocketAsk::default(),
         }
     }
@@ -560,33 +580,59 @@ impl Reader {
         })
     }
 
-    /// The program file of process `key`, running with `comm` and its arguments at `arg_start`,
-    /// read through the helper where `/proc` does not give it: None without a helper, for a
-    /// process whose file the user may read, one with none (a kernel thread), or one deleted
-    /// ([`procfs::program_file`]).
-    pub fn exe(&mut self, key: Key, comm: &str, arg_start: u64) -> Option<PathBuf> {
+    /// The program file of process `key`, running with `comm` and its arguments at `arg_start`
+    /// in the sample taken at `now`, read through the helper where `/proc` does not give it:
+    /// None without a helper, for a process whose file the user may read, one with none (a
+    /// kernel thread), or one deleted ([`procfs::program_file`]).
+    pub fn exe(&mut self, key: Key, comm: &str, arg_start: u64, now: Instant) -> Option<PathBuf> {
         self.link.as_ref()?;
-        if let Some(e) = self.exes.get(&key)
-            && e.comm == comm
-            && e.arg_start == arg_start
+        let due = self.exe_due(now) == Some(key) && self.helper.is_some();
+        let same = (self.exes.get(&key)).filter(|e| e.comm == comm && e.arg_start == arg_start);
+        if let Some(e) = same
+            && !due
         {
             return e.path.clone();
         }
+        let kept = same.and_then(|e| Some((e.id?, e.path.clone())));
+        let rechecking = same.is_some();
         self.helper.as_ref()?;
+        let asked = Instant::now();
         let link = self.root.join(key.0.to_string()).join("exe");
-        let path = (std::fs::read_link(link).is_err())
+        let got = (std::fs::read_link(link).is_err())
             .then(|| self.facts_of(key, Fields::EXE)?.exe)
-            .flatten()
-            .and_then(|b| procfs::program_file(PathBuf::from(OsString::from_vec(b))));
-        self.exes.insert(
-            key,
-            Exe {
-                comm: comm.to_string(),
-                arg_start,
-                path: path.clone(),
-            },
-        );
+            .flatten();
+        if rechecking {
+            self.exe_next = Some(now + asked.elapsed() * EXE_SPACING);
+        }
+        let id = got.as_ref().map(|e| (e.dev, e.ino));
+        let path = match kept {
+            Some((was, path)) if Some(was) == id => path,
+            _ => got.and_then(|e| procfs::program_file(PathBuf::from(OsString::from_vec(e.path)))),
+        };
+        let exe = Exe {
+            comm: comm.to_string(),
+            arg_start,
+            id,
+            path: path.clone(),
+            at: now,
+        };
+        self.exes.insert(key, exe);
         path
+    }
+
+    /// The process whose program file the sample at `now` rechecks: of those the helper gave one
+    /// for, the one asked longest ago, once past [`EXE_AGAIN`] and [`EXE_SPACING`]. Picked once a
+    /// sample.
+    fn exe_due(&mut self, now: Instant) -> Option<Key> {
+        if self.exe_pick.is_none_or(|(at, _)| at != now) {
+            let spaced = self.exe_next.is_none_or(|t| now > t);
+            let oldest = (self.exes.iter())
+                .filter(|(_, e)| e.id.is_some() && now.saturating_duration_since(e.at) >= EXE_AGAIN)
+                .min_by_key(|(_, e)| e.at)
+                .map(|(k, _)| *k);
+            self.exe_pick = Some((now, oldest.filter(|_| spaced)));
+        }
+        self.exe_pick?.1
     }
 
     /// Forgets the program files of processes no longer running.
@@ -707,7 +753,7 @@ fn facts_of(
 pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
     let path = |b: Vec<u8>| PathBuf::from(OsString::from_vec(b));
     if let (Got::Denied, Some(exe)) = (&r.exe, f.exe) {
-        r.exe = Got::Value(path(exe));
+        r.exe = Got::Value(path(exe.path));
     }
     if let (Got::Denied, Some(cwd)) = (&r.cwd, f.cwd) {
         r.cwd = Got::Value(path(cwd));
@@ -748,9 +794,9 @@ pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
 /// and whether the helper signalled it.
 pub type Signalled = (u64, Key, bool);
 
-/// Sends `sig` to each of `procs` (a pid and its start time) off the event loop, one helper and
-/// one password prompt per process, one after another, and tells `told` of each, under `call`,
-/// whether it was signalled, waking `wake`. A dismissed prompt ends the rest unsignalled.
+/// Sends `sig` to each of `procs` (a pid and its start time) off the event loop, through one
+/// helper and one password prompt per [`MAX_TARGETS`] of them, and tells `told` of each, under
+/// `call`, whether it was signalled, waking `wake`. A dismissed prompt ends the rest unsignalled.
 pub fn end_all(
     call: u64,
     procs: Vec<Key>,
@@ -758,47 +804,104 @@ pub fn end_all(
     told: Sender<Signalled>,
     wake: repriseapp::Waker,
 ) {
-    end_all_with(call, procs, sig, told, wake, end_one);
+    end_all_with(
+        PathBuf::from("/proc"),
+        call,
+        procs,
+        sig,
+        told,
+        wake,
+        end_set,
+    );
 }
 
-/// [`end_all`] ending each process with `end_one`.
+/// [`end_all`] under `root` (`/proc`), ending each set of at most [`MAX_TARGETS`] processes with
+/// `end_set`, which answers whether each was signalled, or None when its prompt was dismissed. A
+/// pid the helper would refuse (1 or less, or one already in the call), and one [`gone`] when its
+/// set is filled right before the prompt, is told unsignalled without asking.
 fn end_all_with(
+    root: PathBuf,
     call: u64,
     procs: Vec<Key>,
     sig: i32,
     told: Sender<Signalled>,
     wake: repriseapp::Waker,
-    end_one: fn(Target) -> Option<bool>,
+    end_set: fn(&Ends) -> Option<Vec<bool>>,
 ) -> Option<std::thread::JoinHandle<()>> {
     let signal = Signal::of(sig)?;
     Some(std::thread::spawn(move || {
-        let mut left = procs.into_iter();
-        while let Some(key @ (pid, start)) = left.next() {
-            let signalled = match u32::try_from(pid).ok().filter(|&p| p > 1) {
-                Some(pid) => end_one(Target { pid, start, signal }),
-                None => Some(false),
-            };
-            let Some(signalled) = signalled else {
-                for k in std::iter::once(key).chain(left) {
-                    let _ = told.send((call, k, false));
-                }
-                wake.wake();
-                return;
-            };
-            let _ = told.send((call, key, signalled));
-            wake.wake();
+        let mut seen = HashSet::new();
+        let (good, bad): (Vec<Key>, Vec<Key>) = procs
+            .into_iter()
+            .partition(|&(pid, _)| u32::try_from(pid).is_ok_and(|p| p > 1) && seen.insert(pid));
+        for key in bad {
+            let _ = told.send((call, key, false));
         }
+        let mut left = good.into_iter();
+        loop {
+            let mut set = Vec::with_capacity(MAX_TARGETS);
+            for key in left.by_ref() {
+                if gone(&root, key) {
+                    let _ = told.send((call, key, false));
+                    continue;
+                }
+                set.push(key);
+                if set.len() == MAX_TARGETS {
+                    break;
+                }
+            }
+            if set.is_empty() {
+                break;
+            }
+            let ends = Ends {
+                signal,
+                targets: (set.iter())
+                    .map(|&(pid, start)| Target {
+                        pid: pid as u32,
+                        start,
+                    })
+                    .collect(),
+            };
+            let Some(signalled) = end_set(&ends) else {
+                for key in set.into_iter().chain(left) {
+                    let _ = told.send((call, key, false));
+                }
+                break;
+            };
+            for (&key, s) in set.iter().zip(signalled) {
+                let _ = told.send((call, key, s));
+            }
+        }
+        wake.wake();
     }))
 }
 
-/// Ends `target` through a helper of its own: whether it may have been signalled, or None when
-/// its prompt was dismissed. An outcome not known, such as a helper of another version, counts as
-/// signalled, so End Now still follows if the process outlives the wait.
-fn end_one(target: Target) -> Option<bool> {
-    outcome(
-        target,
-        Helper::start(Run::End(target)).map(|mut h| h.ended()),
-    )
+/// Whether process `key` under `root` is no longer running: its pid reads another start time, or
+/// has no entry while pid 1's shows that `root` hides no process. The helper would signal neither.
+fn gone(root: &Path, (pid, start): Key) -> bool {
+    match std::fs::read_to_string(root.join(pid.to_string()).join("stat")) {
+        Ok(stat) => procfs::parse_stat(&stat).is_some_and(|s| s.start != start),
+        Err(e) => e.kind() == io::ErrorKind::NotFound && root.join("1").exists(),
+    }
+}
+
+/// Ends `ends` through a helper of its own: whether each target may have been signalled, in
+/// order, or None when its prompt was dismissed. Once a reply fails, the rest are not read.
+fn end_set(ends: &Ends) -> Option<Vec<bool>> {
+    let came = Helper::start(Run::End(ends.clone())).map(|mut h| {
+        let mut failed = false;
+        (ends.targets.iter())
+            .map(|_| {
+                if failed {
+                    return Err(io::ErrorKind::UnexpectedEof.into());
+                }
+                let r = h.ended();
+                failed = r.is_err();
+                r
+            })
+            .collect()
+    });
+    outcome(ends, came)
 }
 
 /// Why a helper that exited with `code` did not greet ([`Helper::over`]'s `e`).
@@ -807,46 +910,60 @@ fn failure(code: Option<i32>, e: io::Error) -> Failure {
         // pkexec's 126: the prompt dismissed; 127: not authorized, or pkexec failed.
         Some(126) => Failure::Dismissed,
         Some(127) => Failure::NotAllowed,
-        Some(1 | 2) if e.kind() == io::ErrorKind::UnexpectedEof => {
-            Failure::NoGreeting(format!("helper ended ({code:?}) without greeting"))
+        Some(1) if e.kind() == io::ErrorKind::UnexpectedEof => {
+            Failure::NoGreeting("the helper could not confine itself (exit 1)".into())
         }
+        Some(2) if e.kind() == io::ErrorKind::UnexpectedEof => Failure::NoGreeting(
+            "the helper refused its command line (exit 2); an installed helper of another \
+             version than Task Manager's does"
+                .into(),
+        ),
         _ => Failure::Other(format!("helper ended ({code:?}): {e}")),
     }
 }
 
-/// [`end_one`]'s answer for what came of `target`'s helper.
-fn outcome(target: Target, came: Result<io::Result<Ended>, Failure>) -> Option<bool> {
-    let (pid, signal) = (target.pid, target.signal);
-    match came {
-        Ok(Ok(Ended::Sent)) => {
-            log::info!("End Process {pid}: sent {}", signal.arg());
-            Some(true)
-        }
-        Ok(Ok(e)) => {
-            log::info!("End Process {pid}: {e:?}");
-            Some(false)
-        }
-        Ok(Err(e)) => {
-            log::warn!("End Process {pid}: no reply from the helper: {e}");
-            Some(true)
-        }
+/// [`end_set`]'s answer for what came of `ends`' helper: its reply for each target in order, or
+/// why it did not start. An outcome not known, such as a helper of another version or a reply
+/// that did not come, counts as signalled, so End Now still follows if the process outlives the
+/// wait.
+fn outcome(ends: &Ends, came: Result<Vec<io::Result<Ended>>, Failure>) -> Option<Vec<bool>> {
+    let pids: Vec<u32> = ends.targets.iter().map(|t| t.pid).collect();
+    let all = |signalled| Some(vec![signalled; pids.len()]);
+    let replies = match came {
+        Ok(replies) => replies,
         Err(Failure::Dismissed) => {
-            log::info!("End Process {pid}: the prompt was dismissed; the rest are left");
-            None
+            log::info!("End Process {pids:?}: the prompt was dismissed; the rest are left");
+            return None;
         }
         Err(Failure::NotAllowed) => {
-            log::info!("End Process {pid}: not allowed");
-            Some(false)
+            log::info!("End Process {pids:?}: not allowed");
+            return all(false);
         }
         Err(Failure::NoPkexec(why) | Failure::NoGreeting(why)) => {
-            log::warn!("End Process {pid}: {why}");
-            Some(false)
+            log::warn!("End Process {pids:?}: {why}");
+            return all(false);
         }
         Err(Failure::Other(why)) => {
-            log::warn!("End Process {pid}: {why}");
-            Some(true)
+            log::warn!("End Process {pids:?}: {why}");
+            return all(true);
         }
-    }
+    };
+    let signal = ends.signal.arg();
+    let told = (pids.iter().zip(replies)).map(|(pid, r)| match r {
+        Ok(Ended::Sent) => {
+            log::info!("End Process {pid}: sent {signal}");
+            true
+        }
+        Ok(e) => {
+            log::info!("End Process {pid}: {e:?}");
+            false
+        }
+        Err(e) => {
+            log::warn!("End Process {pid}: no reply from the helper: {e}");
+            true
+        }
+    });
+    Some(told.collect())
 }
 
 /// Whether the user is an administrator to polkit, which offers them the helper.
@@ -914,7 +1031,8 @@ pub(crate) mod tests {
         let rollup = "Rss: 300 kB\nPss: 200 kB\nShared_Clean: 10 kB\nShared_Dirty: 5 kB\n\
                       Private_Clean: 20 kB\nPrivate_Dirty: 100 kB\n";
         std::fs::write(d.join("smaps_rollup"), rollup).unwrap();
-        symlink("/usr/sbin/sshd", d.join("exe")).unwrap();
+        let program = std::fs::canonicalize(std::env::current_exe().unwrap()).unwrap();
+        symlink(&program, d.join("exe")).unwrap();
         symlink("/", d.join("cwd")).unwrap();
         symlink("/dev/null", d.join("fd/0")).unwrap();
         symlink("socket:[555]", d.join("fd/3")).unwrap();
@@ -933,7 +1051,7 @@ pub(crate) mod tests {
         let fill = |key, got: &mut Reading| fill(&link, ours.path(), key, got, None);
         let mut got = denied();
         fill((9, 77), &mut got);
-        assert_eq!(got.exe, Got::Value("/usr/sbin/sshd".into()));
+        assert_eq!(got.exe, Got::Value(program));
         assert_eq!(got.cwd, Got::Value("/".into()));
         assert_eq!(
             got.io,
@@ -975,29 +1093,96 @@ pub(crate) mod tests {
         let ours = proc_dirs(&[(9, 77), (10, 80)]);
         symlink("/usr/bin/true", ours.path().join("10/exe")).unwrap();
         let roots = proc_dirs(&[(9, 77)]);
-        let real = std::env::current_exe().unwrap();
+        let real = std::fs::canonicalize(std::env::current_exe().unwrap()).unwrap();
         symlink(&real, roots.path().join("9/exe")).unwrap();
         let mut r = Reader::new(ours.path());
-        assert_eq!(r.exe((9, 77), "sshd", 1), None, "no helper");
+        let now = Instant::now();
+        assert_eq!(r.exe((9, 77), "sshd", 1, now), None, "no helper");
         r.set_helper(Some(served(roots.path())));
         r.begin();
-        assert_eq!(r.exe((9, 77), "sshd", 1), Some(real.clone()));
-        assert_eq!(r.exe((10, 80), "foot", 1), None, "the user reads its own");
-        std::fs::remove_file(roots.path().join("9/exe")).unwrap();
-        symlink("/nonexistent/sshd", roots.path().join("9/exe")).unwrap();
+        assert_eq!(r.exe((9, 77), "sshd", 1, now), Some(real.clone()));
         assert_eq!(
-            r.exe((9, 77), "sshd", 1),
+            r.exe((10, 80), "foot", 1, now),
+            None,
+            "the user reads its own"
+        );
+        let other = roots.path().join("other");
+        std::fs::write(&other, "").unwrap();
+        let other = std::fs::canonicalize(other).unwrap();
+        std::fs::remove_file(roots.path().join("9/exe")).unwrap();
+        symlink(&other, roots.path().join("9/exe")).unwrap();
+        assert_eq!(
+            r.exe((9, 77), "sshd", 1, now),
             Some(real),
             "read once while it runs the same program"
         );
         assert_eq!(
-            r.exe((9, 77), "sshd", 2),
-            Some("/nonexistent/sshd".into()),
-            "an exec reads it again, and the path is never looked up"
+            r.exe((9, 77), "sshd", 2, now),
+            Some(other),
+            "an exec reads it again"
         );
         std::fs::remove_file(roots.path().join("9/exe")).unwrap();
-        symlink("/usr/sbin/sshd (deleted)", roots.path().join("9/exe")).unwrap();
-        assert_eq!(r.exe((9, 77), "sshd", 3), None, "a deleted file gives none");
+        symlink("/nonexistent/sshd", roots.path().join("9/exe")).unwrap();
+        assert_eq!(r.exe((9, 77), "sshd", 3, now), None, "no file gives none");
+    }
+
+    #[test]
+    fn a_program_file_is_rechecked_by_its_device_and_inode_one_process_a_sample() {
+        let ours = proc_dirs(&[(9, 77), (10, 80)]);
+        let roots = proc_dirs(&[(9, 77), (10, 80)]);
+        let file = |name: &str| {
+            let p = roots.path().join(name);
+            std::fs::write(&p, name).unwrap();
+            std::fs::canonicalize(p).unwrap()
+        };
+        let (a, c) = (file("a"), file("c"));
+        let b = roots.path().join("b");
+        std::fs::hard_link(&a, &b).unwrap();
+        let b = std::fs::canonicalize(b).unwrap();
+        let point = |pid: i32, to: &Path| {
+            let link = roots.path().join(format!("{pid}/exe"));
+            let _ = std::fs::remove_file(&link);
+            symlink(to, link).unwrap();
+        };
+        point(9, &a);
+        point(10, &a);
+        let mut r = Reader::new(ours.path());
+        r.set_helper(Some(served(roots.path())));
+        r.begin();
+        let t0 = Instant::now();
+        let exe = |r: &mut Reader, pid, at| {
+            let start = if pid == 9 { 77 } else { 80 };
+            r.exe((pid, start), "sh", 0, at)
+        };
+        let t1 = t0 + Duration::from_secs(1);
+        assert_eq!(exe(&mut r, 9, t0), Some(a.clone()));
+        assert_eq!(exe(&mut r, 10, t1), Some(a.clone()));
+        point(9, &b);
+        point(10, &c);
+        let half = t1 + EXE_AGAIN / 2;
+        assert_eq!(exe(&mut r, 9, half), Some(a.clone()), "not due yet");
+        let later = t1 + EXE_AGAIN;
+        assert_eq!(
+            exe(&mut r, 10, later),
+            Some(a.clone()),
+            "the longest unchecked goes first, whatever order the sample asks in"
+        );
+        assert_eq!(
+            exe(&mut r, 9, later),
+            Some(a.clone()),
+            "another name for the same file keeps the entry"
+        );
+        let next = later + Duration::from_secs(1);
+        assert_eq!(
+            exe(&mut r, 9, next),
+            Some(a.clone()),
+            "rechecked last sample"
+        );
+        assert_eq!(
+            exe(&mut r, 10, next),
+            Some(c),
+            "an exec into another file, same comm and argument address, drops it"
+        );
     }
 
     #[test]
@@ -1203,7 +1388,7 @@ pub(crate) mod tests {
     fn a_pid_reused_while_the_helper_reads_it_fills_nothing() {
         let ours = proc_dirs(&[(9, 77)]);
         let roots = proc_dirs(&[(9, 77)]);
-        symlink("/usr/sbin/sshd", roots.path().join("9/exe")).unwrap();
+        symlink(std::env::current_exe().unwrap(), roots.path().join("9/exe")).unwrap();
         let stat = ours.path().join("9/stat");
         let reused = std::fs::read_to_string(&stat)
             .unwrap()
@@ -1284,77 +1469,117 @@ pub(crate) mod tests {
         assert!(r.link().is_none());
     }
 
-    static ENDED: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+    static ENDED: Mutex<Vec<Vec<u32>>> = Mutex::new(Vec::new());
+    static ENDED_ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
 
     #[test]
-    fn a_dismissed_prompt_reports_it_and_the_rest_unsignalled() {
+    fn one_prompt_ends_up_to_sixteen_running_and_a_dismissed_one_leaves_the_rest_unsignalled() {
         let (told, reports) = std::sync::mpsc::channel();
-        let procs = vec![(5, 50), (1, 10), (6, 60), (7, 70)];
-        let end_one = |t: Target| {
-            ENDED.lock().unwrap().push(t.pid);
-            (t.pid != 6).then_some(true)
+        let mut procs: Vec<Key> = (100..140).map(|pid| (pid, 7)).collect();
+        procs.insert(3, (1, 10));
+        procs.insert(5, (101, 8));
+        let running = (100..140)
+            .filter(|&pid| pid != 105)
+            .map(|pid| (pid, if pid == 104 { 9 } else { 7 }));
+        let root = proc_dirs(&running.chain([(1, 1)]).collect::<Vec<_>>());
+        *ENDED_ROOT.lock().unwrap() = Some(root.path().to_owned());
+        let end_set = |e: &Ends| {
+            let pids: Vec<u32> = e.targets.iter().map(|t| t.pid).collect();
+            let mut ended = ENDED.lock().unwrap();
+            if ended.is_empty() {
+                let root = ENDED_ROOT.lock().unwrap().clone().unwrap();
+                std::fs::remove_dir_all(root.join("120")).unwrap();
+            }
+            ended.push(pids.clone());
+            (!pids.contains(&130)).then(|| pids.iter().map(|p| p % 2 == 0).collect())
         };
         let thread = end_all_with(
+            root.path().to_owned(),
             3,
-            procs,
+            procs.clone(),
             libc::SIGTERM,
             told,
             repriseapp::Waker::noop(),
-            end_one,
+            end_set,
         );
         thread.unwrap().join().unwrap();
-        let got: Vec<Signalled> = reports.try_iter().collect();
+        let sets = ENDED.lock().unwrap().clone();
+        let lens: Vec<usize> = sets.iter().map(Vec::len).collect();
+        assert_eq!(lens, [MAX_TARGETS, MAX_TARGETS], "two prompts of 16 asked");
         assert_eq!(
-            got,
-            [
-                (3, (5, 50), true),
-                (3, (1, 10), false),
-                (3, (6, 60), false),
-                (3, (7, 70), false)
-            ]
+            sets[0][..6],
+            [100, 101, 102, 103, 106, 107],
+            "pid 1, a pid twice, a reused pid and a gone one are left out"
         );
         assert_eq!(
-            *ENDED.lock().unwrap(),
-            [5, 6],
-            "never pid 1, nothing after the dismissal"
+            sets[1][..3],
+            [118, 119, 121],
+            "a process gone while the first prompt was up is left out of the second"
+        );
+        let got: HashMap<Key, bool> = reports
+            .try_iter()
+            .map(|(call, key, s)| {
+                assert_eq!(call, 3);
+                (key, s)
+            })
+            .collect();
+        assert_eq!(got.len(), procs.len(), "every process is told of once");
+        assert!(!got[&(1, 10)], "pid 1");
+        assert!(!got[&(101, 8)], "the second entry for pid 101");
+        assert!(!got[&(104, 7)] && !got[&(105, 7)] && !got[&(120, 7)]);
+        assert_eq!((got[&(100, 7)], got[&(101, 7)]), (true, false));
+        assert!(
+            (118..140).all(|pid| !got[&(pid, 7)]),
+            "the dismissed prompt's set and the rest after it are left unsignalled"
         );
     }
 
     #[test]
+    fn a_process_is_gone_only_where_its_pid_reads_another_start_or_shows_no_entry_of_all() {
+        let root = proc_dirs(&[(1, 1), (5, 7)]);
+        assert!(!gone(root.path(), (5, 7)));
+        assert!(gone(root.path(), (5, 8)), "another start");
+        assert!(gone(root.path(), (6, 7)), "no entry");
+        std::fs::remove_dir_all(root.path().join("1")).unwrap();
+        assert!(!gone(root.path(), (6, 7)), "no entry where pid 1 is hidden");
+    }
+
+    #[test]
     fn an_end_whose_outcome_is_not_known_counts_as_signalled() {
-        let target = Target {
-            pid: 300,
-            start: 400,
-            signal: Signal::of(libc::SIGTERM).unwrap(),
+        let ends = Ends {
+            signal: Signal::Term,
+            targets: [300, 301, 302].map(|pid| Target { pid, start: 400 }).into(),
         };
         let other = || io::Error::new(io::ErrorKind::InvalidData, "not the helper of this build");
         let unsaid = || io::Error::from(io::ErrorKind::UnexpectedEof);
-        let came = |c| outcome(target, c);
+        let came = |c| outcome(&ends, c);
         let exited = |code, e| came(Err(failure(Some(code), e)));
-        assert_eq!(came(Ok(Ok(Ended::Sent))), Some(true));
-        assert_eq!(came(Ok(Ok(Ended::Gone))), Some(false));
-        assert_eq!(came(Ok(Err(other()))), Some(true), "no reply");
+        assert_eq!(
+            came(Ok(vec![Ok(Ended::Sent), Ok(Ended::Gone), Err(unsaid())])),
+            Some(vec![true, false, true]),
+            "each target by its own reply, one that did not come as signalled"
+        );
         assert_eq!(
             exited(0, other()),
-            Some(true),
+            Some(vec![true; 3]),
             "a helper of another version signals before Task Manager reads its greeting"
         );
         assert_eq!(
             exited(1, other()),
-            Some(true),
+            Some(vec![true; 3]),
             "and fails writing its reply once Task Manager let go"
         );
         for code in [1, 2] {
             assert_eq!(
                 exited(code, unsaid()),
-                Some(false),
+                Some(vec![false; 3]),
                 "a helper that exits {code} without greeting signalled nothing"
             );
         }
-        assert_eq!(exited(127, unsaid()), Some(false), "not allowed");
+        assert_eq!(exited(127, unsaid()), Some(vec![false; 3]), "not allowed");
         assert_eq!(
             came(Err(Failure::NoPkexec("pkexec: not found".into()))),
-            Some(false)
+            Some(vec![false; 3])
         );
         assert_eq!(exited(126, unsaid()), None, "dismissed");
     }

@@ -31,9 +31,38 @@ polkit-end-process =
         [kill] Kill { $name } (PID { NUMBER($pid, useGrouping: "false") }, running as { $user })?
        *[end] End { $name } (PID { NUMBER($pid, useGrouping: "false") }, running as { $user })?
     }
-# Under polkit's message when the process an End Process request names is no longer running.
-polkit-process-not-found = The process could not be found. It may have ended.
-# Under polkit's message when the agent cannot tell which process an End Process request ends.
-polkit-process-unchecked = Reprise could not check which process this ends.
+# End Process on processes of other users, each on a row of its own below (polkit-end-process-row
+# and the rows after it). $count is how many; $signal is kill when they are killed at once, end
+# otherwise.
+polkit-end-processes =
+    { $signal ->
+        [kill]
+            { $count ->
+                [one] Kill this process?
+               *[other] Kill these { $count } processes?
+            }
+       *[end]
+            { $count ->
+                [one] End this process?
+               *[other] End these { $count } processes?
+            }
+    }
+# One process in the list under polkit-end-processes. $name is the process's name, $user the
+# account it runs as.
+polkit-end-process-row = { $name } (PID { NUMBER($pid, useGrouping: "false") }, running as { $user })
+# A listed process that is no longer running, so nothing is ended there.
+polkit-end-process-gone = PID { NUMBER($pid, useGrouping: "false") } (no longer running)
+# A listed kernel thread or thread of another process, which End Process does not end. $name is
+# its name.
+polkit-end-process-refused = { $name } (PID { NUMBER($pid, useGrouping: "false") }, cannot be ended)
+# A listed process Reprise could not check, such as one hidden from the user.
+polkit-end-process-unchecked = PID { NUMBER($pid, useGrouping: "false") } (could not be checked)
+# Above the list, or under polkit's message, when Reprise cannot tell which processes an End
+# Process request ends. $count is how many it lists, 0 when the request could not be read.
+polkit-process-unchecked =
+    { $count ->
+        [one] Reprise could not check which process this ends.
+       *[other] Reprise could not check which processes this ends.
+    }
 # $program is the name of the program asking, such as Task Manager.
 polkit-inspect = { $program } wants to show details for every user's processes.
