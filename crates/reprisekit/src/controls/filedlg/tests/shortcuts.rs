@@ -258,3 +258,38 @@ fn a_refused_name_comes_back_in_the_box() {
     );
     assert!(!d.resume_rename("missing", "x"));
 }
+
+#[test]
+fn a_rename_pick_settles_and_a_middle_press_pastes_at_the_press_without_a_slash() {
+    let text = text();
+    let mut d = multi(DlgMode::Open, false);
+    d.click(R, entry_hit(1), Mods::default());
+    d.shortcut(R, keysym::F2, false, false, false);
+    let cm = ControlMetrics::CLASSIC;
+    let lay = d.layout(&text, 11, R, &cm);
+    let b = shellview::rename_rect(&d.shell, &lay.shell, 1, &text, 11).unwrap();
+    let at = (b.x + 3, b.y + b.height / 2);
+    let hit = d.hit(&text, 11, R, at.0, at.1);
+    assert!(matches!(hit, Some(Hit::Rename(0))), "{hit:?}");
+    if let Some((_, ed)) = &mut d.shell.edit {
+        ed.select_all();
+        ed.key(EditKey::Insert("b2.txt".into()));
+        ed.key(EditKey::Home { select: false });
+        ed.key(EditKey::Right {
+            select: true,
+            word: false,
+        });
+        ed.key(EditKey::Right {
+            select: true,
+            word: false,
+        });
+    }
+    assert_eq!(d.settle_pick().as_deref(), Some("b2"));
+    assert!(!d.middle_press(&text, 11, R, Some(Hit::Places(0)), at.0));
+    assert!(d.middle_press(&text, 11, R, hit, at.0));
+    assert!(d.paste("x/y"));
+    assert_eq!(d.focused_edit().map(|e| e.text.as_str()), Some("xyb2.txt"));
+    d.ask_paste();
+    d.commit_rename();
+    assert!(!d.paste("late"), "the box closed before the answer");
+}

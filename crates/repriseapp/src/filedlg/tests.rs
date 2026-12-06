@@ -3327,3 +3327,72 @@ fn a_dialog_relaid_outside_a_relook_refits_its_window_instead_of_dragging_its_gr
     );
     let _ = std::fs::remove_dir_all(&t);
 }
+
+#[test]
+fn a_file_name_pick_is_offered_on_shift_up_and_a_middle_press_asks_for_the_primary_selection() {
+    use reprisekit::controls::filedlg::Hit;
+    let mut h = Host::default();
+    let mut dlg = h.icons.dialog(Fields {
+        title: "Save As".into(),
+        accept_label: "Save".into(),
+        filters: vec![],
+        mode: DlgMode::Save,
+        multiple: false,
+    });
+    dlg.set_file_name("report.pdf");
+    let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
+    let r = Rect::new(0, 0, CLIENT.0, CLIENT.1);
+    dlg.draw(
+        &mut Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32),
+        &text,
+        &Theme::default().paint(),
+        r,
+        11,
+    );
+    let on_name = (0..CLIENT.1)
+        .flat_map(|y| (0..CLIENT.0).map(move |x| (x, y)))
+        .find(|&(x, y)| dlg.hit(&text, 11, r, x, y) == Some(Hit::FileName))
+        .expect("File name is drawn");
+    let shift = crate::Mods {
+        shift: true,
+        ..crate::Mods::default()
+    };
+    dlg.click(
+        r,
+        Some(Hit::FileName),
+        reprisekit::selection::Mods::default(),
+    );
+    let end = reprisekit::textedit::EditKey::End { select: false };
+    let plain = reprisekit::selection::Mods::default();
+    dlg.key(r, reprisekit::controls::form::Key::Edit(end), None, plain);
+    dlg.key(
+        r,
+        reprisekit::controls::form::Key::Edit(reprisekit::textedit::EditKey::Home { select: true }),
+        None,
+        reprisekit::selection::Mods {
+            ctrl: false,
+            shift: true,
+        },
+    );
+    let up = Event::KeyUp(crate::KeyInput {
+        sym: keysym::SHIFT_L,
+        utf8: None,
+        mods: shift,
+        edit: None,
+    });
+    assert!(matches!(send(&mut h, &mut dlg, &up), Step::None));
+    let offered = crate::keys::take_clipboard_for_tests().copy_primary;
+    assert_eq!(offered.as_deref(), Some("report.pdf"));
+
+    let middle = Event::Pointer(PointerInput::Press {
+        x: on_name.0,
+        y: on_name.1,
+        button: crate::BTN_MIDDLE,
+        time: 0,
+        mods: crate::Mods::default(),
+    });
+    assert!(matches!(send(&mut h, &mut dlg, &middle), Step::Redraw));
+    assert!(crate::keys::take_clipboard_for_tests().paste_primary);
+    assert!(dlg.paste("new"));
+    assert!(dlg.file_name().contains("new"));
+}
