@@ -71,6 +71,13 @@ pub fn pages(sizes: &[(u32, u32)]) -> Vec<u8> {
     file(&document(sizes, ""), 1, "")
 }
 
+/// Pages of `sizes` points, page `blank` drawing nothing.
+pub fn with_blank(sizes: &[(u32, u32)], blank: usize) -> Vec<u8> {
+    let mut o = document(sizes, "");
+    o[4 + 2 * blank] = stream("");
+    file(&o, 1, "")
+}
+
 /// One letter page that draws `content`, its font /F1 Helvetica.
 pub fn drawing(content: &str) -> Vec<u8> {
     let mut o = document(&[(612, 792)], "");

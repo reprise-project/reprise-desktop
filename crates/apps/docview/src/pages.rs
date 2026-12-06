@@ -272,6 +272,7 @@ impl Viewer {
             self.pages.top = f.col.rects[i].y - f.gap / 2;
             self.pages.pan(0, 0, &f.lay);
         }
+        self.follow_head = false;
         self.set_current(i, ctx);
     }
 
@@ -282,8 +283,10 @@ impl Viewer {
         self.reveal_thumb(ctx);
     }
 
-    /// The view scrolled: the page filling most of it is the current page.
+    /// The view scrolled: the page filling most of it is the current page, and a selection's
+    /// end waiting on its page's text no longer pulls the view back to it.
     pub(crate) fn scrolled(&mut self, ctx: &Ctx) {
+        self.follow_head = false;
         if let Some(i) = self.frame(ctx).and_then(|f| f.most_shown())
             && i != self.current
         {
