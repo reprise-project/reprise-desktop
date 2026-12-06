@@ -128,8 +128,8 @@ pub(crate) fn theme_from_env(
                 .unwrap_or(plain.color),
             intensity: glass
                 .intensity
-                .and_then(|v| v.parse::<u8>().ok())
-                .map_or(plain.intensity, |i| i.min(100)),
+                .and_then(|v| v.parse::<i64>().ok())
+                .map_or(plain.intensity, |i| i.clamp(0, 100) as u8),
             ..plain
         },
     );
@@ -142,7 +142,7 @@ pub(crate) fn theme_from_env(
 }
 
 /// `[glass]`'s keys as a program receives them, unparsed; `None` or an unreadable value is the
-/// default's.
+/// default's, and an intensity past 0 or 100 clamps to that end.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct GlassKeys<'a> {
     pub material: Option<&'a str>,

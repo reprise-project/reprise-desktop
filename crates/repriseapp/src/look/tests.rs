@@ -378,6 +378,41 @@ fn a_glass_colour_or_intensity_change_through_the_portal_relooks() {
 }
 
 #[test]
+fn a_malformed_glass_value_keeps_the_default_and_an_out_of_range_intensity_clamps() {
+    use reprisebus::appearance::{GLASS_COLOR, GLASS_INTENSITY};
+    let glass = |key: &str, value: &str| {
+        let mut look = Look {
+            interface: Some("glass".into()),
+            ..Look::default()
+        };
+        look.set(key, value.into());
+        look.theme().look
+    };
+    let before = glass(GLASS_COLOR, "#70affc");
+    assert_eq!(glass(GLASS_COLOR, "#zz"), before, "a malformed colour");
+    assert_eq!(
+        glass(GLASS_INTENSITY, "abc"),
+        before,
+        "a malformed intensity"
+    );
+    assert_eq!(
+        glass(GLASS_INTENSITY, "300"),
+        glass(GLASS_INTENSITY, "100"),
+        "300 is 100"
+    );
+    assert_eq!(
+        glass(GLASS_INTENSITY, "-1"),
+        glass(GLASS_INTENSITY, "0"),
+        "-1 is 0"
+    );
+    assert_ne!(
+        glass(GLASS_INTENSITY, "0"),
+        before,
+        "intensity 0 is not the default"
+    );
+}
+
+#[test]
 fn an_opaque_maximized_change_through_the_portal_relooks() {
     let mut look = Look {
         interface: Some("glass".into()),
