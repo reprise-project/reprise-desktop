@@ -479,22 +479,10 @@ impl State {
         let Some(parent) = self.menus.get(depth) else {
             return;
         };
-        let Some(&local_row) = parent.layout.rows.get(row) else {
+        if parent.layout.rows.get(row).is_none() {
             return;
-        };
-        let parent_rect = Rect::new(
-            parent.x,
-            parent.y,
-            parent.layout.width,
-            parent.layout.height,
-        );
-        let row_rect = Rect::new(
-            parent.x + local_row.x,
-            parent.y + local_row.y,
-            local_row.width,
-            local_row.height,
-        );
-        let parent_inset = parent.layout.inset.right;
+        }
+        let parent_rect = menu_rect(parent);
         let output = parent.output.clone();
         // A submenu of a Start panel popup opens in its parent's look; other submenus in the theme's.
         let skin = match parent.skin {
@@ -504,8 +492,7 @@ impl State {
         };
         let usable = self.usable_area(Some(&output));
         if let MenuKind::Documents { widest, .. } = &mut kind {
-            let least = self.config.theme.text.len(RECENT_LEAST);
-            *widest = Some(room_beside_menu(parent_rect, usable, least));
+            *widest = Some(self.documents_room(parent_rect, usable));
         }
         let theme = self.menu_theme(skin, 1);
         let style = if context || skin == Skin::BlueStart {
@@ -516,31 +503,10 @@ impl State {
         .at_scale(self.draw_scale_at(Some(&output)));
         let room = (kind.widest(usable), usable.height);
         let layout = style.layout_within(&self.text, &items, theme.fonts.size_px, room);
-        let size = (layout.width, layout.height);
-        let (x, y) = match skin {
-            Skin::BlueStart => {
-                place_submenu_beside(parent_rect, row_rect, size, usable, layout.inset)
-            }
-            _ => place_submenu_inset(
-                parent_rect,
-                row_rect,
-                size,
-                usable,
-                parent_inset,
-                layout.inset,
-            ),
+        let Some((x, y)) = place_beside(&self.menus[depth], row, &layout, usable, skin) else {
+            return;
         };
-        let start_open = self
-            .bars
-            .iter()
-            .any(|b| b.output == output && b.start_pressed);
-        let floor = start_open
-            .then(|| {
-                let dock = self.config.theme.taskbar_shape().start_menu;
-                let p = self.bar_placement(&output);
-                start_submenu_shadow_floor(dock, &p, y)
-            })
-            .flatten();
+        let floor = self.submenu_shadow_floor(&output, y);
         let from = self
             .menus
             .get(depth)
@@ -557,6 +523,92 @@ impl State {
         self.set_row_icons(depth + 1, waits);
         self.redraw_menu(depth + 1);
     }
+
+    /// The room a Documents submenu beside `parent` grows into ([`room_beside_menu`]).
+    fn documents_room(&self, parent: Rect, usable: Rect) -> i32 {
+        room_beside_menu(parent, usable, self.config.theme.text.len(RECENT_LEAST))
+    }
+
+    /// How far down a submenu standing at `y` on `output` casts its shadow: set while the Start
+    /// menu is open there.
+    fn submenu_shadow_floor(&self, output: &Output, y: i32) -> Option<i32> {
+        let start_open = (self.bars.iter()).any(|b| b.output == *output && b.start_pressed);
+        start_open
+            .then(|| {
+                let dock = self.config.theme.taskbar_shape().start_menu;
+                start_submenu_shadow_floor(dock, &self.bar_placement(output), y)
+            })
+            .flatten()
+    }
+
+    /// A Documents submenu at `depth` takes the room beside its parent as it stands now.
+    pub(super) fn rewiden_documents(&mut self, depth: usize, usable: Rect) {
+        let Some(parent) = depth.checked_sub(1).and_then(|p| self.menus.get(p)) else {
+            return;
+        };
+        let room = self.documents_room(menu_rect(parent), usable);
+        if let Some(MenuKind::Documents { widest, .. }) =
+            self.menus.get_mut(depth).map(|m| &mut m.kind)
+        {
+            *widest = Some(room);
+        }
+    }
+
+    /// Places the submenu at `depth` beside its row again, after it or its parent changed size.
+    pub(super) fn place_submenu_again(&mut self, depth: usize, usable: Rect) {
+        let Some(parent) = depth.checked_sub(1).and_then(|p| self.menus.get(p)) else {
+            return;
+        };
+        let Some(m) = self.menus.get(depth) else {
+            return;
+        };
+        let Some(row) = m.parent_row else {
+            return;
+        };
+        let Some((x, y)) = place_beside(parent, row, &m.layout, usable, m.skin) else {
+            return;
+        };
+        let parent_x = parent.x;
+        let floor = self.submenu_shadow_floor(&m.output, y);
+        let m = &mut self.menus[depth];
+        (m.x, m.y) = (x, y);
+        m.shadow_floor = floor;
+        if let MenuKind::Documents { grows_left, .. } = &mut m.kind {
+            *grows_left = x < parent_x;
+        }
+        self.scene
+            .set_position(m.tree, x + m.shift.0, y + m.shift.1);
+    }
+}
+
+fn menu_rect(m: &Menu) -> Rect {
+    Rect::new(m.x, m.y, m.layout.width, m.layout.height)
+}
+
+/// Where a submenu laid out as `layout` in `skin` opens beside row `row` of `parent`, inside
+/// `usable`; None when `parent` has no such row.
+pub(super) fn place_beside(
+    parent: &Menu,
+    row: usize,
+    layout: &MenuLayout,
+    usable: Rect,
+    skin: Skin,
+) -> Option<(i32, i32)> {
+    let r = parent.layout.rows.get(row)?;
+    let row_rect = Rect::new(parent.x + r.x, parent.y + r.y, r.width, r.height);
+    let size = (layout.width, layout.height);
+    let parent_rect = menu_rect(parent);
+    Some(match skin {
+        Skin::BlueStart => place_submenu_beside(parent_rect, row_rect, size, usable, layout.inset),
+        _ => place_submenu_inset(
+            parent_rect,
+            row_rect,
+            size,
+            usable,
+            parent.layout.inset.right,
+            layout.inset,
+        ),
+    })
 }
 
 /// The widest a recent files submenu gets: the wider room beside `parent`, so a long name is cut

@@ -401,7 +401,7 @@ impl State {
         let mut depth = 0;
         while depth < self.menus.len() {
             let m = &self.menus[depth];
-            let (y, old_h, old_right) = (m.y, m.layout.height, m.x + m.layout.width);
+            let old = Rect::new(m.x, m.y, m.layout.width, m.layout.height);
             let fresh = match &m.kind {
                 MenuKind::Documents { dirs, icon_px, .. } => {
                     Some(self.documents_rows(*icon_px, *dirs))
@@ -444,19 +444,7 @@ impl State {
             if !m.relist_to(items, kind, icons, fit) {
                 continue;
             }
-            let (tree, new_w, new_h) = (m.tree, m.layout.width, m.layout.height);
-            let left = matches!(
-                m.kind,
-                MenuKind::Documents {
-                    grows_left: true,
-                    ..
-                }
-            );
-            let x = if left { old_right - new_w } else { m.x };
-            let x = x.min(usable.right() - new_w).max(usable.x);
-            let y = keep_bottom(y, old_h, new_h, usable);
-            (m.x, m.y) = (x, y);
-            self.scene.set_position(tree, x, y);
+            self.place_resized_menu(depth - 1, old, usable);
             self.close_menus_above(depth - 1);
             crate::tooltip::hover_menu(self, depth - 1, None);
             self.redraw_menu(depth - 1);
@@ -467,14 +455,14 @@ impl State {
 }
 
 /// The top of a menu at `y` resized from `old_h` to `new_h`: one standing on the `usable` area's
-/// bottom (opened up from the taskbar) keeps its bottom edge, and none grows past it.
-fn keep_bottom(y: i32, old_h: i32, new_h: i32, usable: Rect) -> i32 {
-    if y + old_h >= usable.bottom() {
+/// bottom (opened up from the taskbar) keeps its bottom edge, and none stands past it.
+pub(crate) fn keep_bottom(y: i32, old_h: i32, new_h: i32, usable: Rect) -> i32 {
+    let top = if y + old_h >= usable.bottom() {
         y + old_h - new_h
     } else {
-        y.min(usable.bottom() - new_h)
-    }
-    .max(usable.y)
+        y
+    };
+    top.min(usable.bottom() - new_h).max(usable.y)
 }
 
 #[cfg(test)]

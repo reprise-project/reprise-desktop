@@ -372,6 +372,12 @@ pub(crate) fn closes_start(old: StartMenuStyle, new: StartMenuStyle) -> bool {
     old != new
 }
 
+/// Whether open menus close for `new`: their rows' height follows the text size and the look.
+fn closes_menus(old: &Config, new: &Config) -> bool {
+    let (a, b) = (&old.theme, &new.theme);
+    a.fonts.size_px != b.fonts.size_px || a.text != b.text || old.interface != new.interface
+}
+
 fn load_fonts(state: &mut State) {
     state.fonts_landed = reprisekit::text::fonts_landed();
     state.text = crate::text::TextRenderer::load(&state.config.theme.fonts);
@@ -443,6 +449,10 @@ pub fn reload(state: &mut State, cfg: Config) {
     // The open Start menu is the old style's: close it before the swap.
     if closes_start(state.config.startmenu_style, cfg.startmenu_style) {
         state.close_start();
+    }
+    // An open menu's rows keep their height through `refit_menus`.
+    if closes_menus(&state.config, &cfg) {
+        state.close_menu();
     }
     // The old config says which output keys changed.
     let old = std::mem::replace(&mut state.config, cfg);
@@ -630,11 +640,12 @@ pub fn retheme(state: &mut State) {
     redraw_text(state);
 }
 
-/// Draws again everything drawn in the fonts but the window frames: the bars, open menus, the
-/// desktop, the switcher, balloons and `redraw_for_scale`'s surfaces. A look or fonts change
-/// and a font landing all come here.
+/// Draws again everything drawn in the fonts but the window frames: the bars, open menus (laid
+/// out again), the desktop, the switcher, balloons and `redraw_for_scale`'s surfaces. A look or
+/// fonts change and a font landing all come here.
 fn redraw_text(state: &mut State) {
     state.redraw_taskbars();
+    state.refit_menus();
     for depth in 0..state.menus.len() {
         state.redraw_menu(depth);
     }
