@@ -1,6 +1,7 @@
 use super::ClockLines;
 use crate::icon::TrayIcon;
 use crate::raster::{Canvas, Rect};
+use crate::shape;
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
 
@@ -49,16 +50,38 @@ pub fn draw_tray_arrow_side(canvas: &mut Canvas, r: Rect, ink: Color, s: i32, op
     fill_rows(canvas, rows, x, r.y + y * s, ink, s);
 }
 
-/// The » glyph on an overflow cell (the task row's or Quick Launch's): two chevrons 4x7 times `s`.
+/// The » glyph's box and each of its two chevrons (solid triangles pointing right), design
+/// pixels; the second chevron starts `MORE_PITCH` right of the first.
+const MORE_W: i32 = 10;
+const MORE_H: i32 = 7;
+const MORE_CHEVRON_W: f64 = 4.0;
+const MORE_PITCH: f64 = 6.0;
+
+/// The » glyph on an overflow cell (the task row's or Quick Launch's), centred in `r` and drawn
+/// at `s` device pixels per design pixel. At scale 1 coverage snaps at a half, so the chevrons
+/// are whole-pixel steps (7, 5, 3 and 1 rows) beside the cell's crisp bevels.
 pub fn draw_more(canvas: &mut Canvas, r: Rect, ink: Color, s: i32) {
     let s = s.max(1);
-    let (x0, y0) = (r.x + (r.width - 10 * s) / 2, r.y + (r.height - 7 * s) / 2);
-    for dx in [0, 6 * s] {
-        for i in 0..4 {
-            let col = Rect::new(x0 + dx + i * s, y0 + i * s, s, (7 - 2 * i) * s);
-            canvas.fill_rect(col, ink);
+    let (k, h) = (f64::from(s), f64::from(MORE_H));
+    let chevron = |x: f64| {
+        [
+            (x * k, 0.0),
+            ((x + MORE_CHEVRON_W) * k, h / 2.0 * k),
+            (x * k, h * k),
+        ]
+    };
+    let (first, second) = (chevron(0.0), chevron(MORE_PITCH));
+    let ink = shape::premul(ink, 0xFF);
+    let glyph = shape::draw(MORE_W, MORE_H, s, |x, y| {
+        let cover = shape::polygon(x, y, &first).max(shape::polygon(x, y, &second));
+        match s {
+            1 => shape::scale(ink, f64::from(u8::from(cover >= 0.5))),
+            _ => shape::scale(ink, cover),
         }
-    }
+    });
+    let x = r.x + (r.width - MORE_W * s) / 2;
+    let y = r.y + (r.height - MORE_H * s) / 2;
+    canvas.blit_over(x, y, &glyph);
 }
 
 /// The clock on two lines: time over date, each centred across `clock` on its baseline, counted
