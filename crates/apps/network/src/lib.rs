@@ -1443,7 +1443,12 @@ impl NetApp {
                 needs_key: true,
             } => {
                 let (shared, remembered) = self.shared_profile(&device, &ssid);
-                let d = keydlg::KeyDialog::new(&device, &ssid, &ap, security);
+                let c = self.chooser.as_ref();
+                let row = c.and_then(|c| c.rows.iter().find(|r| r.ssid == ssid));
+                let wep_kind = row
+                    .and_then(|r| r.profiles.first())
+                    .map_or(0, |p| p.wep_key_type);
+                let d = keydlg::KeyDialog::new(&device, &ssid, &ap, security).wep_kind(wep_kind);
                 self.key = Some(d.shared(shared, remembered));
                 Reply::redraw_all()
             }

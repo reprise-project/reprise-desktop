@@ -263,6 +263,15 @@ const WIFI_FLAGS: [(&str, &str); 6] = [
     ("leap-password", "leap-password-flags"),
 ];
 
+/// The flags key of `setting`'s secret `key`: [`WIFI_FLAGS`]'s in the Wi-Fi security group,
+/// else `<key>-flags`.
+pub(super) fn flags_key(setting: &str, key: &str) -> String {
+    match WIFI_FLAGS.iter().find(|(k, _)| *k == key) {
+        Some((_, f)) if setting == "802-11-wireless-security" => f.to_string(),
+        _ => format!("{key}-flags"),
+    }
+}
+
 /// `flags` asked at each connect instead of kept by an agent; None when no agent keeps it.
 fn not_saved(flags: u32) -> Option<u32> {
     (flags & AGENT_OWNED != 0).then_some(flags & !AGENT_OWNED | NOT_SAVED)

@@ -57,9 +57,11 @@ const HIDDEN_KINDS: [Security; 4] = [
 /// The longest SSID in bytes, 802.11's limit.
 const SSID_MAX: usize = 32;
 
-fn key_ok(key: &str, security: Security) -> bool {
+/// Whether `key` joins a network of `security`, a WEP one of `wep-key-type` `wep_kind`.
+fn key_ok(key: &str, security: Security, wep_kind: u32) -> bool {
     match security {
         Security::Sae => rules::sae_valid(key),
+        Security::Wep => rules::wep_valid(key, wep_kind),
         _ => rules::psk_valid(key),
     }
 }
@@ -86,6 +88,8 @@ pub struct KeyDialog {
     pub hidden: bool,
     pub form: Form,
     shared: bool,
+    /// The saved WEP profile's `wep-key-type` ([`KeyDialog::wep_kind`]).
+    wep_kind: u32,
 }
 
 impl KeyDialog {
@@ -130,6 +134,7 @@ impl KeyDialog {
             hidden: false,
             form: armed(items),
             shared: false,
+            wep_kind: 0,
         }
     }
 
@@ -142,6 +147,12 @@ impl KeyDialog {
             self.form.set_check("remember", remembered);
             self.sync_button();
         }
+        self
+    }
+
+    /// The prompt for a saved WEP profile of `wep-key-type` `kind`, which the key is checked as.
+    pub fn wep_kind(mut self, kind: u32) -> KeyDialog {
+        self.wep_kind = kind;
         self
     }
 
@@ -204,6 +215,7 @@ impl KeyDialog {
             hidden: true,
             form: armed(items),
             shared: false,
+            wep_kind: 0,
         };
         d.sync_button();
         d
@@ -262,8 +274,9 @@ impl KeyDialog {
                         Security::Psk => {
                             Outcome::Connect(Some(Key::Psk(Psk::new(self.field("key")))))
                         }
-                        // A WEP key typed here would be saved as a passphrase.
-                        Security::Wep => Outcome::None,
+                        Security::Wep => {
+                            Outcome::Connect(Some(Key::Wep(Psk::new(self.field("key")))))
+                        }
                     }
                 }
             }
@@ -281,7 +294,7 @@ impl KeyDialog {
         match self.security() {
             Security::Open | Security::Owe | Security::Enterprise => true,
             _ if !self.remembered() => true,
-            security => key == self.field("confirm") && key_ok(key, security),
+            security => key == self.field("confirm") && key_ok(key, security, self.wep_kind),
         }
     }
 
@@ -618,6 +631,30 @@ mod tests {
         type_into(&mut d, "key", short);
         type_into(&mut d, "confirm", short);
         assert!(d.valid(), "8 bytes is the minimum");
+    }
+
+    #[test]
+    fn a_wep_network_takes_a_key_or_passphrase_of_its_profiles_type() {
+        let wep =
+            |kind| KeyDialog::new("/dev/1", &"Work".into(), "/ap/4", Security::Wep).wep_kind(kind);
+        let mut d = wep(rules::WEP_KEY);
+        type_into(&mut d, "key", "12345678");
+        type_into(&mut d, "confirm", "12345678");
+        assert!(!d.valid(), "eight characters are no WEP key");
+        type_into(&mut d, "key", "90");
+        type_into(&mut d, "confirm", "90");
+        assert_eq!(
+            d.event(form::Event::Pressed("connect")),
+            Outcome::Connect(Some(Key::Wep(Psk::new("1234567890"))))
+        );
+        let mut d = wep(rules::WEP_PASSPHRASE);
+        type_into(&mut d, "key", "12345678");
+        type_into(&mut d, "confirm", "12345678");
+        assert_eq!(
+            d.event(form::Event::Pressed("connect")),
+            Outcome::Connect(Some(Key::Wep(Psk::new("12345678")))),
+            "a passphrase of any length up to 64"
+        );
     }
 
     #[test]

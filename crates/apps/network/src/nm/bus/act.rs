@@ -4,10 +4,12 @@ use std::collections::HashSet;
 
 use super::call::{Failure, activate, auth_failure, call_auth, call_auth_raw, clean, opath, proxy};
 use super::follow::{Joining, follow};
+use super::keys::flags_key;
 use super::snapshot::{get_all, object, saved};
 use super::wifi::{
-    ap_flags, connection_for, connections_for, forgets, login_name, new_flags, new_key_mgmt,
-    new_owner, new_uuid, psk_flags, rekey, retyped_flags, uuid_of, wifi_settings, with_props,
+    ap_flags, connection_for, connections_for, forgets, kept_wep_keys, key_flags, login_name,
+    new_flags, new_key_mgmt, new_owner, new_uuid, other_wep_keys, rekey, retyped_flags, uuid_of,
+    wifi_settings, with_props, with_wep_keys,
 };
 use super::*;
 use reprisekit::tr;
@@ -168,11 +170,12 @@ pub(super) async fn join_wifi(
                 expect(&uuid_of(&s), Asked::Nothing).await?;
             }
             let since = now();
-            let (uuid, held, moved) =
+            let (uuid, held, moved, wep_index) =
                 rekey(conn, &conn_path, key, ap_offers, *unsaved, keyring).await?;
             let landed = match moved {
                 true => {
-                    keyring_or_keyfile(conn, &conn_path, &uuid, key.secret_slot(), since).await?
+                    let slot = key.secret_slot(wep_index);
+                    keyring_or_keyfile(conn, &conn_path, &uuid, slot, since).await?
                 }
                 false => false,
             };
@@ -217,7 +220,8 @@ pub(super) async fn join_wifi(
             }
             let (mut landed, mut unsaved_key) = (true, None);
             if let Some(key) = key.filter(|_| flags == crate::rules::AGENT_OWNED) {
-                match keyring_or_keyfile(conn, path.as_str(), &uuid, key.secret_slot(), since).await
+                match keyring_or_keyfile(conn, path.as_str(), &uuid, key.secret_slot(0), since)
+                    .await
                 {
                     Ok(kept) => landed = kept,
                     Err(_) => unsaved_key = Some(tr!("nm-key-in-memory").into()),
@@ -423,17 +427,28 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
     else {
         unreachable!("save_wifi takes Cmd::SaveWifi");
     };
+    let wep_keys = match (key, remember) {
+        (Some(Key::Wep(_)), true) => kept_wep_keys(conn, conn_path).await?,
+        _ => Props::new(),
+    };
     let (version, current) = read_versioned(conn, conn_path).await?;
+    let security = current.get("802-11-wireless-security");
+    let wep = security.is_some_and(|s| text(s, "key-mgmt") == "none");
+    if matches!(key, Some(Key::Wep(_))) && !wep {
+        return Err(Write::Failed(tr!("nm-settings-changed").into()));
+    }
+    let wep_index = security.map_or(0, crate::nm::wep_index);
     let mine = match login_name(conn).await {
         Some(me) => owned(&current, &me),
         None => false,
     };
-    let kept = psk_flags(&current);
+    let kept = key_flags(&current);
     if forgets(!*remember, kept & crate::rules::NOT_SAVED == 0, mine).is_none() {
         return Err(Write::Failed(tr!("nm-remember-shared-kept").into()));
     }
     let typed = *remember && key.is_some();
     let mut flags = match typed {
+        true if other_wep_keys(&wep_keys, wep_index) => kept,
         true => retyped_flags(kept, mine),
         false => kept,
     };
@@ -456,7 +471,12 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
     let uuid = uuid_of(&current);
     let offered = match key {
         Some(Key::Sae(_)) => "sae",
+        Some(Key::Wep(_)) => "none",
         _ => "wpa-psk",
+    };
+    let current = match typed {
+        true => with_wep_keys(current, wep_keys),
+        false => current,
     };
     let settings = with_props(
         current,
@@ -469,14 +489,14 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
     let told: Vec<_> = key
         .as_ref()
         .filter(|_| typed)
-        .map(Key::secret_slot)
+        .map(|k| k.secret_slot(wep_index))
         .into_iter()
         .collect();
     let since = now();
     typed_update(&uuid, &told, update_at(conn, conn_path, settings, version)).await?;
     let moved = typed && flags == crate::rules::AGENT_OWNED && kept != crate::rules::AGENT_OWNED;
     if let Some(key) = key.as_ref().filter(|_| moved)
-        && !keyring_or_keyfile(conn, conn_path, &uuid, key.secret_slot(), since).await?
+        && !keyring_or_keyfile(conn, conn_path, &uuid, key.secret_slot(wep_index), since).await?
     {
         note = Some(tr!("nm-key-in-keyfile"));
     }
@@ -829,10 +849,7 @@ async fn into_keyfile(
     let write = || {
         once_more(|| async {
             let (version, current) = read_versioned(conn, path).await?;
-            let mut fresh = owned_to_values(current);
-            let group = fresh.entry(setting.into()).or_default();
-            group.insert(key.into(), Variant::from(value.to_string()));
-            group.insert(format!("{key}-flags"), Variant::from(0u32));
+            let fresh = back_in_profile(current, (setting, key, value));
             update_at(conn, path, fresh, version).await
         })
     };
@@ -846,6 +863,18 @@ async fn into_keyfile(
         });
     }
     Ok(())
+}
+
+/// `current` with the secret `value` at `setting`/`key` and its flags at 0 ([`into_keyfile`]).
+pub(super) fn back_in_profile(
+    current: HashMap<String, Props>,
+    (setting, key, value): (&str, &str, &str),
+) -> crate::wg::Settings {
+    let mut fresh = owned_to_values(current);
+    let group = fresh.entry(setting.into()).or_default();
+    group.insert(key.into(), Variant::from(value.to_string()));
+    group.insert(flags_key(setting, key), Variant::from(0u32));
+    fresh
 }
 
 /// Checks that a secret written AGENT_OWNED for the profile `uuid` at `path`, by a write begun at
