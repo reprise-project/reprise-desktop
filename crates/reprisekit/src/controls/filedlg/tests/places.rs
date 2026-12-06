@@ -51,7 +51,11 @@ fn a_places_tile_asks_for_its_place() {
 #[test]
 fn a_place_lights_under_the_pointer_and_shows_held() {
     use crate::interface::Interface;
-    for (i, lit) in [(Interface::Glass, true), (Interface::Classic, false)] {
+    for (i, lit) in [
+        (Interface::Glass, true),
+        (Interface::Blue, true),
+        (Interface::Classic, false),
+    ] {
         let mut d = sample();
         d.drawn_with(&crate::interfaces::theme_for(i).paint());
         let redraw = |e: Event| matches!(e, Event::Redraw);
