@@ -68,7 +68,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
-use select::{Query, Seek, Selection};
+use select::{Copying, Query, Seek, Selection};
 use text::{PageText, Texts};
 use view::{Cache, Zoom};
 use worker::{Got, Job, Msg, Want, Worker};
@@ -138,12 +138,16 @@ struct Viewer {
     msgs: Option<Receiver<Msg<Job>>>,
     /// The pictures and texts wanted at the last draw, and the last `seq` taken in.
     wants: Vec<Want<Job>>,
-    /// Pages' text as read, within [`text::TEXT_BYTES`]; a page whose text could not be read
-    /// has an empty one.
+    /// Pages' text as read, within [`text::TEXT_BYTES`].
     texts: Texts,
     /// The pages in view at the last draw.
     shown: Range<u32>,
     selection: Option<Selection>,
+    /// The pointer is held from a press on a page, last at this point: it moves the
+    /// selection's head.
+    selecting: Option<(i32, i32)>,
+    /// Edit > Copy waits for the text of a page the selection covers.
+    copying: Option<Copying>,
     /// The Find dialog, open beside the main window.
     find: Option<Form>,
     last_find: Query,
@@ -213,6 +217,8 @@ impl Viewer {
             texts: Texts::new(text::TEXT_BYTES),
             shown: 0..0,
             selection: None,
+            selecting: None,
+            copying: None,
             find: None,
             last_find: Query::default(),
             seek: None,
@@ -281,7 +287,8 @@ impl Viewer {
         self.wants.clear();
         self.texts.clear();
         self.to_reveal = None;
-        self.selection = None;
+        self.select(None);
+        self.selecting = None;
         self.seek = None;
         self.laid = None;
         self.pages = scroller();
@@ -336,16 +343,16 @@ impl Viewer {
                     (Job::Draw(ask), Ok(Got::Pixels(px))) => self.drawn(ask, Ok(px)),
                     (Job::Draw(ask), Err(e)) => self.drawn(ask, Err(e)),
                     (Job::Text(page), got) => {
-                        let glyphs = match got {
-                            Ok(Got::Glyphs(g)) => g,
-                            Ok(Got::Pixels(_)) => Vec::new(),
+                        let text = match got {
+                            Ok(Got::Glyphs(g)) => PageText::new(g),
+                            Ok(Got::Pixels(_)) => PageText::default(),
                             Err(e) => {
                                 log::warn!("page {} text: {e:?}", page + 1);
-                                Vec::new()
+                                PageText::unread()
                             }
                         };
                         let keep = self.text_pages();
-                        self.texts.insert(page, PageText::new(glyphs), &keep);
+                        self.texts.insert(page, text, &keep);
                     }
                     (Job::Draw(_), Ok(Got::Glyphs(_))) => {}
                 }

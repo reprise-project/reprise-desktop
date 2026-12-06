@@ -12,6 +12,8 @@ menu-print-preview = Print Pre&view...
 menu-print = &Print...
 menu-exit = E&xit
 menu-edit = &Edit
+menu-copy = &Copy
+menu-select-all = Select &All
 menu-find = &Find...
 menu-find-next = Find &Next
 menu-view = &View
@@ -41,6 +43,15 @@ side-bookmarks = Bookmarks
 ## The Find dialog
 title-find = Find
 not-found = Cannot find "{ $text }"
+
+## Edit > Copy
+# size is in megabytes.
+copy-cut = The selection holds too much text to copy. Only its first { $size } MB was copied.
+copy-lost =
+    { $count ->
+        [one] The text of one page could not be read and was left out of the copy.
+       *[other] The text of { $count } pages could not be read and was left out of the copy.
+    }
 
 ## The Open dialog
 title-open = Open

@@ -128,6 +128,17 @@ fn answers(v: &Viewer) -> Vec<Msg<Job>> {
         .collect()
 }
 
+/// Draws the main window, then hands it the renderer's answers to what it wanted as the
+/// worker does, in one wake.
+fn wake(v: &mut Viewer, ctx: &mut Ctx) -> Reply {
+    let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 1);
+    v.draw(MAIN, &mut c, ctx);
+    let (post, rx) = Poster::channel(repriseapp::Waker::noop());
+    answers(v).into_iter().for_each(|m| post.post(m));
+    v.msgs = Some(rx);
+    v.event(MAIN, Event::Wake, ctx)
+}
+
 fn key(v: &mut Viewer, sym: u32, ctrl: bool, ctx: &mut Ctx) -> Reply {
     let mods = Mods {
         ctrl,
@@ -275,6 +286,267 @@ fn closing_find_stops_its_search() {
     v.find_next();
     key(&mut v, keysym::ESCAPE, false, &mut ctx);
     assert!(v.seek.is_none(), "Escape stops it too");
+}
+
+/// Logical point `(x, y)` (points) on page `i` at scale 1.
+fn on_page(v: &mut Viewer, ctx: &Ctx, i: usize, (x, y): (f64, f64)) -> (i32, i32) {
+    let f = v.frame(ctx).unwrap();
+    let r = f.page(i);
+    (r.x + (x * f.scale) as i32, r.y + (y * f.scale) as i32)
+}
+
+fn pointer(v: &mut Viewer, p: PointerInput, ctx: &mut Ctx) -> Reply {
+    v.event(MAIN, Event::Pointer(p), ctx)
+}
+
+#[test]
+fn a_drag_over_a_page_picks_its_text_and_ctrl_c_copies_it() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    let before = settle(&mut v, &mut ctx, 1);
+    // "Page 1" is set from 30 pt in, its baseline 60 pt down.
+    let (x0, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
+    let (x1, _) = on_page(&mut v, &ctx, 0, (56.0, 50.0));
+    let mods = Mods::default();
+    let press = PointerInput::Press {
+        x: x0,
+        y,
+        button: repriseapp::BTN_LEFT,
+        time: 0,
+        mods,
+    };
+    pointer(&mut v, press, &mut ctx);
+    pointer(&mut v, PointerInput::Motion { x: x1, y }, &mut ctx);
+    let release = PointerInput::Release {
+        x: x1,
+        y,
+        button: repriseapp::BTN_LEFT,
+        mods,
+    };
+    pointer(&mut v, release, &mut ctx);
+    assert_eq!(v.pages.top, 0, "a drag on a page does not pan it");
+    let lit = settle(&mut v, &mut ctx, 1);
+    assert_ne!(fnv(&lit), fnv(&before), "the picked text draws");
+    assert!(v.row_live(title::EDIT, row::COPY));
+    assert_eq!(
+        key(&mut v, 0x63, true, &mut ctx).copy.as_deref(),
+        Some("Pa")
+    );
+    let shift = Mods {
+        shift: true,
+        ..mods
+    };
+    let (x2, _) = on_page(&mut v, &ctx, 0, (190.0, 50.0));
+    let extend = PointerInput::Press {
+        x: x2,
+        y,
+        button: repriseapp::BTN_LEFT,
+        time: 1,
+        mods: shift,
+    };
+    pointer(&mut v, extend, &mut ctx);
+    assert_eq!(
+        key(&mut v, 0x63, true, &mut ctx).copy.as_deref(),
+        Some("Page 1"),
+        "Shift+click moves the end"
+    );
+    let ground = on_page(&mut v, &ctx, 0, (-2.0, 50.0));
+    let press = PointerInput::Press {
+        x: ground.0,
+        y,
+        button: repriseapp::BTN_LEFT,
+        time: 2,
+        mods,
+    };
+    pointer(&mut v, press, &mut ctx);
+    assert!(
+        v.selection.is_none(),
+        "a press beside the pages drops the selection"
+    );
+    assert!(!v.row_live(title::EDIT, row::COPY));
+}
+
+#[test]
+fn select_all_copies_every_page_once_their_text_is_read() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, 0x61, true, &mut ctx);
+    let waiting = key(&mut v, 0x63, true, &mut ctx);
+    assert_eq!(waiting.copy, None, "the last page is not read yet");
+    assert!(waiting.redraw, "the draw asks for the pages");
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(v.copied().copy.as_deref(), Some("Page 1\nPage 2\nPage 3"));
+    assert_eq!(v.copied().copy, None, "copied once");
+}
+
+#[test]
+fn a_waiting_copy_is_dropped_when_the_selection_changes_or_find_runs() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, 0x61, true, &mut ctx);
+    key(&mut v, 0x63, true, &mut ctx);
+    let (x, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
+    let press = PointerInput::Press {
+        x,
+        y,
+        button: repriseapp::BTN_LEFT,
+        time: 0,
+        mods: Mods::default(),
+    };
+    pointer(&mut v, press, &mut ctx);
+    assert_eq!(wake(&mut v, &mut ctx).copy, None, "a drag drops the copy");
+    key(&mut v, 0x61, true, &mut ctx);
+    key(&mut v, 0x63, true, &mut ctx);
+    v.last_find.text = "Page".into();
+    key(&mut v, keysym::F3, false, &mut ctx);
+    assert_eq!(wake(&mut v, &mut ctx).copy, None, "so does Find");
+}
+
+#[test]
+fn a_copy_and_a_find_that_end_in_one_wake_both_answer() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    v.last_find.text = "missing".into();
+    key(&mut v, 0x61, true, &mut ctx);
+    key(&mut v, keysym::F3, false, &mut ctx);
+    key(&mut v, 0x63, true, &mut ctx);
+    let r = wake(&mut v, &mut ctx);
+    assert_eq!(r.copy.as_deref(), Some("Page 1\nPage 2\nPage 3"));
+    assert!(v.error.is_shown() && r.redraw_all, "the miss is said");
+}
+
+#[test]
+fn a_copy_leaves_out_a_page_that_could_not_be_read_and_says_so() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, 0x61, true, &mut ctx);
+    v.handle(Msg::Drawn {
+        generation: v.generation,
+        seq: v.seen + 1,
+        key: Job::Text(2),
+        got: Err(PageError::Lost("crashed".into())),
+    });
+    key(&mut v, 0x63, true, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(v.copied().copy.as_deref(), Some("Page 1\nPage 2"));
+    assert!(v.error.is_shown());
+}
+
+#[test]
+fn an_empty_pick_leaves_the_clipboard_alone() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let (x, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
+    let press = PointerInput::Press {
+        x,
+        y,
+        button: repriseapp::BTN_LEFT,
+        time: 0,
+        mods: Mods::default(),
+    };
+    pointer(&mut v, press, &mut ctx);
+    pointer(&mut v, PointerInput::Motion { x: x + 2, y }, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(key(&mut v, 0x63, true, &mut ctx).copy, None);
+}
+
+#[test]
+fn a_drag_held_past_the_view_keeps_scrolling_on_ticks() {
+    let mut v = opened(fixture::pages(&[(200, 100); 12]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let (x, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
+    let press = PointerInput::Press {
+        x,
+        y,
+        button: repriseapp::BTN_LEFT,
+        time: 0,
+        mods: Mods::default(),
+    };
+    pointer(&mut v, press, &mut ctx);
+    let below = v.frame(&ctx).unwrap().lay.view.bottom() + 10;
+    let r = pointer(&mut v, PointerInput::Motion { x, y: below }, &mut ctx);
+    assert!(r.tick, "past the edge asks for ticks");
+    let mut tops = vec![v.pages.top];
+    for _ in 0..2 {
+        assert!(v.event(MAIN, Event::Tick, &mut ctx).tick);
+        tops.push(v.pages.top);
+    }
+    assert_eq!(tops, [0, 10, 20], "the pointer held still");
+    let r = pointer(&mut v, PointerInput::Motion { x, y: below + 20 }, &mut ctx);
+    assert!(r.tick);
+    v.event(MAIN, Event::Tick, &mut ctx);
+    assert_eq!(v.pages.top, 50, "farther out, faster");
+    let release = PointerInput::Release {
+        x,
+        y: below,
+        button: repriseapp::BTN_LEFT,
+        mods: Mods::default(),
+    };
+    pointer(&mut v, release, &mut ctx);
+    v.event(MAIN, Event::Tick, &mut ctx);
+    assert_eq!(v.pages.top, 50, "the release stops it");
+}
+
+#[test]
+fn a_drag_ends_when_the_pointer_leaves_or_the_window_loses_focus() {
+    let mut v = opened(fixture::pages(&[(200, 100); 12]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let (x, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
+    let below = v.frame(&ctx).unwrap().lay.view.bottom() + 10;
+    for end in [Event::Pointer(PointerInput::Leave), Event::Focus(false)] {
+        let press = PointerInput::Press {
+            x,
+            y,
+            button: repriseapp::BTN_LEFT,
+            time: 0,
+            mods: Mods::default(),
+        };
+        pointer(&mut v, press, &mut ctx);
+        pointer(&mut v, PointerInput::Motion { x, y: below }, &mut ctx);
+        v.event(MAIN, end, &mut ctx);
+        let (top, picked) = (v.pages.top, v.selection);
+        assert!(!v.event(MAIN, Event::Tick, &mut ctx).tick);
+        pointer(&mut v, PointerInput::Motion { x: x + 40, y }, &mut ctx);
+        assert_eq!((v.pages.top, v.selection), (top, picked), "nothing follows");
+    }
+}
+
+#[test]
+fn a_new_selection_stops_a_running_find() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    v.last_find.text = "missing".into();
+    key(&mut v, keysym::F3, false, &mut ctx);
+    assert!(v.seek.is_some());
+    let (x, y) = on_page(&mut v, &ctx, 0, (20.0, 50.0));
+    let press = PointerInput::Press {
+        x,
+        y,
+        button: repriseapp::BTN_LEFT,
+        time: 0,
+        mods: Mods::default(),
+    };
+    pointer(&mut v, press, &mut ctx);
+    assert!(v.seek.is_none());
+}
+
+#[test]
+fn ctrl_a_and_ctrl_c_in_the_page_field_act_on_the_field() {
+    let mut v = opened(fixture::pages(&[(200, 100); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, 0x67, true, &mut ctx);
+    key(&mut v, 0x61, true, &mut ctx);
+    assert!(v.selection.is_none(), "the pages keep no selection");
+    assert_eq!(key(&mut v, 0x63, true, &mut ctx).copy.as_deref(), Some("1"));
 }
 
 #[test]

@@ -1,8 +1,9 @@
 //! A page's text layer, built from the glyphs the renderer reads off it ([`proto::Glyph`]) in the
 //! order the page draws them. A glyph whose middle falls outside the line so far, or that steps
 //! back left past the line's last glyph, starts a new line; a gap wider than [`WORD_GAP`] ems
-//! between two glyphs on a line is a space. The layer finds a query in the text and gives the
-//! boxes the glyphs between two carets fill. [`Texts`] holds the layers read within a budget.
+//! between two glyphs on a line is a space. The layer maps a point on the page to a caret
+//! between glyphs, the glyphs between two carets to their text and their boxes, and finds a
+//! query in the text. [`Texts`] holds the layers read within a budget.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -17,6 +18,8 @@ pub const TEXT_BYTES: usize = 64 << 20;
 
 #[derive(Debug, Default)]
 pub struct PageText {
+    /// The renderer could not read the page: it has no glyphs.
+    pub lost: bool,
     /// Each glyph's box, points.
     boxes: Vec<[f32; 4]>,
     /// The page's text, with the spaces and line breaks the glyphs' places imply.
@@ -78,8 +81,43 @@ impl PageText {
             + self.lines.capacity() * size_of::<(Range<usize>, [f32; 4])>()
     }
 
+    /// The text of a page the renderer could not read.
+    pub fn unread() -> PageText {
+        PageText {
+            lost: true,
+            ..PageText::default()
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.boxes.len()
+    }
+
+    /// The caret nearest point `(x, y)` (points): on the nearest line, before the first glyph
+    /// whose middle is right of `x`, else at the line's end.
+    pub fn caret_at(&self, x: f32, y: f32) -> usize {
+        let off = |lo: f32, hi: f32, v: f32| (lo - v).max(v - hi).max(0.0);
+        let Some((range, _)) = self.lines.iter().min_by(|(_, a), (_, b)| {
+            let key = |r: &[f32; 4]| (off(r[1], r[3], y), off(r[0], r[2], x));
+            key(a)
+                .partial_cmp(&key(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        }) else {
+            return 0;
+        };
+        range
+            .clone()
+            .find(|&i| (self.boxes[i][0] + self.boxes[i][2]) / 2.0 > x)
+            .unwrap_or(range.end)
+    }
+
+    /// The text of the glyphs `range` covers, with the breaks between them.
+    pub fn text(&self, range: Range<usize>) -> &str {
+        let (a, b) = (range.start.min(self.len()), range.end.min(self.len()));
+        match a < b {
+            true => &self.text[self.at[a]..self.at[b]],
+            false => "",
+        }
     }
 
     /// The boxes the glyphs `range` covers fill, one per line.
@@ -239,6 +277,44 @@ mod tests {
             }
         }
         PageText::new(g)
+    }
+
+    #[test]
+    fn lines_and_words_are_read_from_where_the_glyphs_sit() {
+        let t = page(&["one two", "three"]);
+        assert_eq!(t.text(0..t.len()), "one two\nthree");
+        assert_eq!(
+            t.text(3..6),
+            "two\n",
+            "a range takes the break before the glyph after it"
+        );
+        assert_eq!(
+            t.text(Range { start: 4, end: 2 }),
+            "",
+            "a reversed range is empty"
+        );
+    }
+
+    #[test]
+    fn a_glyph_that_spaces_itself_gets_no_second_space() {
+        let g = |text: &str, x: f32| Glyph {
+            text: text.into(),
+            rect: [x, 0.0, x + 6.0, 10.0],
+        };
+        let t = PageText::new(vec![g("a", 0.0), g(" ", 20.0), g("b", 40.0)]);
+        assert_eq!(t.text(0..3), "a b");
+    }
+
+    #[test]
+    fn a_point_takes_the_caret_on_the_nearest_line_by_the_glyph_middles() {
+        let t = page(&["one two", "three"]);
+        assert_eq!(t.caret_at(12.0, 15.0), 0, "left half of the o");
+        assert_eq!(t.caret_at(14.0, 15.0), 1, "right half of the o");
+        assert_eq!(t.caret_at(500.0, 15.0), 6, "past the line's end");
+        assert_eq!(t.caret_at(0.0, 34.0), 6, "left of the second line");
+        assert_eq!(t.caret_at(20.0, 500.0), 8, "below the last line, by x");
+        assert_eq!(t.caret_at(0.0, 0.0), 0);
+        assert_eq!(PageText::default().caret_at(1.0, 1.0), 0);
     }
 
     #[test]
