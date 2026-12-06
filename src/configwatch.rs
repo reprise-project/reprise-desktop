@@ -380,6 +380,7 @@ fn closes_menus(old: &Config, new: &Config) -> bool {
 
 fn load_fonts(state: &mut State) {
     state.fonts_landed = reprisekit::text::fonts_landed();
+    state.unclaimed_fonts.reloaded(state.fonts_landed);
     state.text = crate::text::TextRenderer::load(&state.config.theme.fonts);
     state.caption_text = crate::compositor::caption_text(&state.config.theme);
     state.start_text = crate::compositor::start_text(&state.config.theme);
@@ -416,12 +417,10 @@ fn landing_ping(state: &mut State) -> Option<Ping> {
 /// (`reprisekit::text::fonts_landed`), so a face that opens now replaces the one taken without it,
 /// and draws everything in them again.
 pub fn fonts_landed(state: &mut State) {
-    let before = state.fonts_landed;
-    if before == reprisekit::text::fonts_landed() {
+    if state.fonts_landed == reprisekit::text::fonts_landed() {
         return;
     }
     log::info!("fonts: a read under home landed; the fonts are loaded again");
-    reprisekit::text::drop_unclaimed_fonts(before);
     load_fonts(state);
     crate::tray::invalidate_icons(state);
     let windows: Vec<_> = (state.windows.iter())

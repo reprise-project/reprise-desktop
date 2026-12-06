@@ -98,8 +98,8 @@ fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
     (db, scan.stamp)
 }
 
-/// Font files under home whose read ended past its wait, kept by path until an open takes them,
-/// each with the [`landed`] count its landing made.
+/// Font files under home whose read ended past its wait, kept by path until an open takes them or
+/// [`UnclaimedFonts`] drops them, each with the [`landed`] count its landing made.
 #[derive(Default)]
 struct LateFonts {
     read: HashMap<PathBuf, (u64, Vec<u8>)>,
@@ -144,10 +144,33 @@ pub(crate) fn land() {
     count_landing(&WAKE);
 }
 
-/// Drops the bytes of late reads no open took that landed by [`landed`] count `upto`: a reload
-/// passes the count the reload before it loaded at, so bytes that landed since outlast its draws.
-pub fn drop_unclaimed(upto: u64) {
-    drop_unclaimed_on(&LATE_FONTS, upto);
+/// When a host drops the bytes of late reads no open took: a reload's redraw opens what it needs
+/// of the bytes that landed by the reload, and the rest go once that redraw has run.
+#[derive(Debug, Default)]
+pub struct UnclaimedFonts {
+    reloaded: Option<u64>,
+}
+
+impl UnclaimedFonts {
+    /// The host loaded its fonts again at [`landed`] count `at`.
+    pub fn reloaded(&mut self, at: u64) {
+        self.reloaded = Some(at);
+    }
+
+    /// The host drew. Once every redraw its last reload asked for has run (none `put_off`), bytes
+    /// that landed by that reload and no open took are dropped.
+    pub fn drawn(&mut self, put_off: bool) {
+        self.drawn_on(&LATE_FONTS, put_off);
+    }
+
+    fn drawn_on(&mut self, late: &Mutex<LateFonts>, put_off: bool) {
+        if put_off {
+            return;
+        }
+        if let Some(at) = self.reloaded.take() {
+            drop_unclaimed_on(late, at);
+        }
+    }
 }
 
 fn drop_unclaimed_on(late: &Mutex<LateFonts>, upto: u64) {
@@ -997,10 +1020,10 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A landing's reload drops what the reload before it left, then draws: a face that landed
-    /// since is still there for the draw that opens it, and is not read a second time.
+    /// The bytes that landed by a reload stay while a redraw it asked for is put off, and those no
+    /// open took go once every one has run; bytes that landed since stay for the next reload.
     #[test]
-    fn bytes_that_landed_since_the_last_reload_outlast_the_next_reload_s_drop() {
+    fn bytes_no_open_took_go_once_the_reload_s_redraw_has_run() {
         static LATE: LazyLock<Mutex<LateFonts>> = LazyLock::new(Mutex::default);
         static WAKE: WakeSlot = Mutex::new(None);
         let dir = scratch("drop-after");
@@ -1017,21 +1040,25 @@ mod tests {
             until_answered(&reads);
             std::fs::remove_file(font).unwrap();
         };
+        let held = |font: &Path| lock(&LATE).read.contains_key(font);
+        let mut unclaimed = UnclaimedFonts::default();
         late(&left);
-        let reloaded = landed();
+        unclaimed.reloaded(landed());
         late(&kept);
-        drop_unclaimed_on(&LATE, reloaded);
+        assert!(held(&left), "the reload's redraw has not run yet");
+        unclaimed.drawn_on(&LATE, true);
+        assert!(held(&left), "a redraw the reload asked for is put off");
+        unclaimed.drawn_on(&LATE, false);
+        assert!(
+            !held(&left),
+            "no open took the bytes that landed by the reload"
+        );
+        unclaimed.drawn_on(&LATE, false);
         let taken = read_home_font_on(&reads, LONG, &LATE, &WAKE, &kept, fs_read);
         assert_eq!(
             taken.as_deref(),
             Ok(&b"bytes"[..]),
-            "the bytes that landed since the reload before"
-        );
-        let gone = read_home_font_on(&reads, LONG, &LATE, &WAKE, &left, fs_read);
-        assert_eq!(
-            gone,
-            Err(Unread::Failed),
-            "bytes the reload before left are read again"
+            "the bytes that landed since the reload"
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }
