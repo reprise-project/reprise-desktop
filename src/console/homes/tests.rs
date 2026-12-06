@@ -549,6 +549,43 @@ fn a_window_maximized_on_the_taskbar_restores_onto_it_after_a_shrink_and_a_grow(
 }
 
 #[test]
+fn a_maximized_window_restores_to_its_place_above_the_taskbar_after_a_shrink_and_a_grow() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "a", 400, 300);
+    let mut s = begin(&mut h, &[(0, 0, 1920, 1080, 100)]);
+    let r = remotes(&h)[0].clone();
+    let a = area(&h, &r);
+    let f = frame(&h, t.id);
+    h.state
+        .move_to(t.id, a.x + 600, a.bottom() - f.height - 100);
+    h.roundtrip(&mut c);
+    let put = frame(&h, t.id);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    resize_remote(&mut h, &mut s, &mut c, (1280, 720));
+    let saved = h
+        .state
+        .win(t.id)
+        .and_then(|w| w.saved)
+        .expect("a restore rect");
+    assert_eq!(
+        saved.bottom(),
+        area(&h, &r).bottom(),
+        "the shrink pressed the restore rect onto the taskbar"
+    );
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    h.state.set_maximized(t.id, false);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        frame(&h, t.id),
+        put,
+        "restored 100 px above the taskbar at its place"
+    );
+}
+
+#[test]
 fn a_shrink_cuts_a_window_too_large_for_the_remote_screen_and_a_grow_gives_its_size_back() {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
