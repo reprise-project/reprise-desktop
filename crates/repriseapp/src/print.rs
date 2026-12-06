@@ -838,25 +838,16 @@ mod tests {
     use reprisekit::controls::printpreview::Zoom;
 
     fn ctx() -> Ctx {
-        Ctx {
-            theme: Theme::default(),
-            text: Rc::new(TextRenderer::load(&reprisekit::theme::FontConfig::default())),
-            icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+        Ctx::new(
+            Theme::default(),
+            Rc::new(TextRenderer::load(&reprisekit::theme::FontConfig::default())),
+            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
                 "test",
                 &[],
             )),
-            caret_on: true,
-            size: (640, 480),
-            maximized: false,
-            origin: (0, 0),
-            wake: crate::Waker::noop(),
-            heads: Default::default(),
-            want_tick: Default::default(),
-            output_size: None,
-            tool_frames: Vec::new(),
-            at_pick: false,
-            text_size: 100,
-        }
+            crate::Waker::noop(),
+        )
+        .with_size((640, 480))
     }
 
     #[test]

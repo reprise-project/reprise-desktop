@@ -1180,25 +1180,16 @@ mod tests {
     }
 
     fn test_ctx() -> Ctx {
-        Ctx {
-            theme: Theme::default(),
-            text: TextRenderer::load(&FontConfig::default()).into(),
-            icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+        Ctx::new(
+            Theme::default(),
+            TextRenderer::load(&FontConfig::default()).into(),
+            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
                 "test",
                 &[],
             )),
-            caret_on: true,
-            size: (300, 300),
-            maximized: false,
-            origin: (0, 0),
-            wake: repriseapp::Waker::noop(),
-            heads: Default::default(),
-            want_tick: Default::default(),
-            output_size: None,
-            tool_frames: Vec::new(),
-            at_pick: false,
-            text_size: 100,
-        }
+            repriseapp::Waker::noop(),
+        )
+        .with_size((300, 300))
     }
 
     fn device(id: u32, name: &str) -> repriseaudio::Device {

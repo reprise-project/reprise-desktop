@@ -403,25 +403,17 @@ mod tests {
 
     fn test_ctx() -> Ctx {
         let theme = Theme::default();
-        Ctx {
-            text: TextRenderer::load(&theme.fonts).into(),
+        let text = std::rc::Rc::new(TextRenderer::load(&theme.fonts));
+        Ctx::new(
             theme,
-            icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+            text,
+            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
                 "test",
                 &[],
             )),
-            caret_on: true,
-            size: sheet::CLIENT,
-            maximized: false,
-            origin: (0, 0),
-            wake: repriseapp::Waker::noop(),
-            heads: Default::default(),
-            want_tick: Default::default(),
-            output_size: None,
-            tool_frames: Vec::new(),
-            at_pick: false,
-            text_size: 100,
-        }
+            repriseapp::Waker::noop(),
+        )
+        .with_size(sheet::CLIENT)
     }
 
     /// The app with an Apply under way, as Apply leaves it, and the sender its result lands on.

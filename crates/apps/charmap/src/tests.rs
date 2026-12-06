@@ -2,25 +2,13 @@ use super::*;
 use repriseapp::{MAIN, Mods};
 
 fn test_ctx() -> Ctx {
-    Ctx {
-        theme: reprisekit::theme::Theme::default(),
-        text: TextRenderer::load(&FontConfig::default()).into(),
-        icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-            "test",
-            &[],
-        )),
-        caret_on: true,
-        size: charmap::CLIENT,
-        maximized: false,
-        origin: (0, 0),
-        wake: repriseapp::Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 100,
-    }
+    Ctx::new(
+        reprisekit::theme::Theme::default(),
+        TextRenderer::load(&FontConfig::default()).into(),
+        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
+        repriseapp::Waker::noop(),
+    )
+    .with_size(charmap::CLIENT)
 }
 
 fn window() -> CharMapWindow {

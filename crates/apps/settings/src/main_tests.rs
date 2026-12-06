@@ -91,22 +91,13 @@ fn sample_startup(app: &mut SettingsApp) {
 }
 
 pub(super) fn test_ctx() -> Ctx {
-    Ctx {
-        theme: Theme::default(),
-        text: TextRenderer::load(&FontConfig::default()).into(),
-        icons: reprisekit::icontheme::IconCache::new(IconTheme::load("test", &[])),
-        caret_on: true,
-        size: (10, 10),
-        maximized: false,
-        origin: (0, 0),
-        wake: repriseapp::Waker::noop(),
-        heads: repriseapp::heads::HeadRequests::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 100,
-    }
+    Ctx::new(
+        Theme::default(),
+        TextRenderer::load(&FontConfig::default()).into(),
+        reprisekit::icontheme::IconCache::new(IconTheme::load("test", &[])),
+        repriseapp::Waker::noop(),
+    )
+    .with_size((10, 10))
 }
 
 const MAIN: WinId = repriseapp::MAIN;

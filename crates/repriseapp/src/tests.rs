@@ -375,25 +375,13 @@ impl crate::Extended for Picker {
 #[test]
 fn a_file_dialogs_views_menu_is_the_windows_popup_while_open() {
     use reprisekit::controls::filedlg::{DlgMode, Fields, FileDlg, Hit};
-    let ctx = Ctx {
-        theme: Theme::default(),
-        text: Rc::new(TextRenderer::load(&reprisekit::theme::FontConfig::default())),
-        icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-            "test",
-            &[],
-        )),
-        caret_on: true,
-        size: (600, 400),
-        maximized: false,
-        origin: (0, 0),
-        wake: Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 100,
-    };
+    let ctx = Ctx::new(
+        Theme::default(),
+        Rc::new(TextRenderer::load(&reprisekit::theme::FontConfig::default())),
+        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
+        Waker::noop(),
+    )
+    .with_size((600, 400));
     let fields = Fields {
         title: "Open".into(),
         accept_label: "Open".into(),
@@ -556,22 +544,14 @@ fn the_draw_scale_rounds_the_fraction_up_and_fits_max_side() {
 #[test]
 fn forms_grow_the_text_once() {
     let theme = Theme::default();
-    let mut ctx = Ctx {
-        theme: theme.clone(),
-        text: Rc::new(TextRenderer::load(&theme.fonts)),
-        icons: IconCache::new(IconTheme::load("test", &[])),
-        caret_on: true,
-        size: (40, 30),
-        maximized: false,
-        origin: (0, 0),
-        wake: Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 150,
-    };
+    let mut ctx = Ctx::new(
+        theme.clone(),
+        Rc::new(TextRenderer::load(&theme.fonts)),
+        IconCache::new(IconTheme::load("test", &[])),
+        Waker::noop(),
+    )
+    .with_size((40, 30))
+    .with_text_size(150);
     let grown = reprisekit::theme::TextUnits::new(17, 11);
     assert_eq!(ctx.forms().fonts.size_px, 17);
     assert_eq!(ctx.forms().text, grown);
@@ -585,22 +565,14 @@ fn forms_grow_the_text_once() {
 #[test]
 fn forms_within_take_the_largest_text_that_fits() {
     let theme = Theme::default();
-    let ctx = Ctx {
-        theme: theme.with_text_size(200),
-        text: Rc::new(TextRenderer::load(&theme.fonts)),
-        icons: IconCache::new(IconTheme::load("test", &[])),
-        caret_on: true,
-        size: (40, 30),
-        maximized: false,
-        origin: (0, 0),
-        wake: Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 200,
-    };
+    let ctx = Ctx::new(
+        theme.with_text_size(200),
+        Rc::new(TextRenderer::load(&theme.fonts)),
+        IconCache::new(IconTheme::load("test", &[])),
+        Waker::noop(),
+    )
+    .with_size((40, 30))
+    .with_text_size(200);
     let size = (100, 50);
     assert_eq!(ctx.forms_within(size, (400, 400)).fonts.size_px, 22);
     let t = ctx.forms_within(size, (160, 400));
@@ -615,22 +587,14 @@ fn forms_within_take_the_largest_text_that_fits() {
 #[test]
 fn a_text_sized_theme_grows_form_units_once() {
     let theme = Theme::default();
-    let ctx = Ctx {
-        theme: theme.with_text_size(150),
-        text: Rc::new(TextRenderer::load(&theme.fonts)),
-        icons: IconCache::new(IconTheme::load("test", &[])),
-        caret_on: true,
-        size: (40, 30),
-        maximized: false,
-        origin: (0, 0),
-        wake: Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 150,
-    };
+    let ctx = Ctx::new(
+        theme.with_text_size(150),
+        Rc::new(TextRenderer::load(&theme.fonts)),
+        IconCache::new(IconTheme::load("test", &[])),
+        Waker::noop(),
+    )
+    .with_size((40, 30))
+    .with_text_size(150);
     assert_eq!(ctx.base_px(), 11);
     assert_eq!(ctx.form_units(), reprisekit::theme::TextUnits::new(17, 11));
     assert_eq!(ctx.form_units().px(ctx.base_px()), 17);
@@ -642,22 +606,13 @@ fn a_window_at_scale_2_paints_glass_parts_at_2() {
     use reprisekit::look::widgets::draw_close_box;
     use reprisekit::raster::{Canvas, Rect};
     let theme = reprisekit::interfaces::theme_for(Interface::Glass);
-    let mut ctx = Ctx {
-        theme: theme.clone(),
-        text: Rc::new(TextRenderer::load(&theme.fonts)),
-        icons: IconCache::new(IconTheme::load("test", &[])),
-        caret_on: true,
-        size: (40, 30),
-        maximized: false,
-        origin: (0, 0),
-        wake: Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 100,
-    };
+    let mut ctx = Ctx::new(
+        theme.clone(),
+        Rc::new(TextRenderer::load(&theme.fonts)),
+        IconCache::new(IconTheme::load("test", &[])),
+        Waker::noop(),
+    )
+    .with_size((40, 30));
     let r = Rect::new(5, 4, 30, 20);
     let mut program = Canvas::with_scale(40, 30, 2);
     ctx.at_scale(2, |ctx| draw_close_box(&mut program, &ctx.theme.paint(), r));
@@ -692,22 +647,13 @@ fn a_window_at_scale_2_paints_the_blue_status_bar_at_2() {
     use reprisekit::look::widgets::statusbar::draw_bar;
     use reprisekit::raster::{Canvas, Rect};
     let theme = reprisekit::interfaces::theme_for(Interface::Blue);
-    let mut ctx = Ctx {
-        theme: theme.clone(),
-        text: Rc::new(TextRenderer::load(&theme.fonts)),
-        icons: IconCache::new(IconTheme::load("test", &[])),
-        caret_on: true,
-        size: (120, 30),
-        maximized: false,
-        origin: (0, 0),
-        wake: Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 100,
-    };
+    let mut ctx = Ctx::new(
+        theme.clone(),
+        Rc::new(TextRenderer::load(&theme.fonts)),
+        IconCache::new(IconTheme::load("test", &[])),
+        Waker::noop(),
+    )
+    .with_size((120, 30));
     let r = Rect::new(0, 8, 120, 22);
     let mut program = Canvas::with_scale(120, 30, 2);
     ctx.at_scale(2, |ctx| draw_bar(&mut program, &ctx.theme.paint(), r));

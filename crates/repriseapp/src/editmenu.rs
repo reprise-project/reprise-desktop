@@ -200,27 +200,18 @@ mod tests {
     use reprisekit::theme::Theme;
 
     fn ctx() -> Ctx {
-        Ctx {
-            theme: Theme::default(),
-            text: std::rc::Rc::new(reprisekit::text::TextRenderer::load(
+        Ctx::new(
+            Theme::default(),
+            std::rc::Rc::new(reprisekit::text::TextRenderer::load(
                 &reprisekit::theme::FontConfig::default(),
             )),
-            icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
                 "test",
                 &[],
             )),
-            caret_on: true,
-            size: (300, 200),
-            maximized: false,
-            origin: (0, 0),
-            wake: crate::Waker::noop(),
-            heads: Default::default(),
-            want_tick: Default::default(),
-            output_size: None,
-            tool_frames: Vec::new(),
-            at_pick: false,
-            text_size: 100,
-        }
+            crate::Waker::noop(),
+        )
+        .with_size((300, 200))
     }
 
     fn cx(ctx: &Ctx) -> MenuCtx<'_> {

@@ -1284,26 +1284,16 @@ mod tests {
     use repriseapp::Extended;
 
     pub(crate) fn test_ctx(size: (i32, i32)) -> Ctx {
-        Ctx {
-            theme: reprisekit::theme::Theme::default(),
-            text: reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default())
-                .into(),
-            icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+        Ctx::new(
+            reprisekit::theme::Theme::default(),
+            reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
+            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
                 "test",
                 &[],
             )),
-            caret_on: true,
-            size,
-            maximized: false,
-            origin: (0, 0),
-            wake: repriseapp::Waker::noop(),
-            heads: Default::default(),
-            want_tick: Default::default(),
-            output_size: None,
-            tool_frames: Vec::new(),
-            at_pick: false,
-            text_size: 100,
-        }
+            repriseapp::Waker::noop(),
+        )
+        .with_size(size)
     }
 
     #[test]
@@ -1315,10 +1305,7 @@ mod tests {
             ..Default::default()
         });
         let props = app.open_props("Laser", props::GENERAL).unwrap().id();
-        let mut ctx = Ctx {
-            text_size: 150,
-            ..test_ctx(folder::CLIENT)
-        };
+        let mut ctx = test_ctx(folder::CLIENT).with_text_size(150);
         app.event(repriseapp::MAIN, Event::Blink, &mut ctx);
         let size = |id| {
             app.children()
@@ -1335,10 +1322,7 @@ mod tests {
     fn a_wizard_cut_short_keeps_its_buttons_in_it_and_tabs_through_its_scrolled_body() {
         let mut app = PrintersApp::default();
         app.open_wizard();
-        let mut ctx = Ctx {
-            text_size: 150,
-            ..test_ctx((768, 464))
-        };
+        let mut ctx = test_ctx((768, 464)).with_text_size(150);
         app.event(WIZARD, Event::Blink, &mut ctx);
         let u = ctx.forms().text;
         let page = &app.wizard.as_ref().unwrap().page;
@@ -1380,10 +1364,7 @@ mod tests {
         app.open_wizard();
         let w = app.wizard.as_mut().unwrap();
         w.add_failed("The printer refused the queue.", &app.snapshot);
-        let mut ctx = Ctx {
-            text_size: 200,
-            ..test_ctx((994, 464))
-        };
+        let mut ctx = test_ctx((994, 464)).with_text_size(200);
         app.event(WIZARD, Event::Blink, &mut ctx);
         let page = &mut app.wizard.as_mut().unwrap().page;
         assert!(page.fit.offset().1 > 0, "the first fit shows the error");
@@ -1434,10 +1415,7 @@ mod tests {
         edit(w, addwiz::ADDRESS, "printer.lan");
         w.event(form::Event::Pressed(wizard::NEXT), s);
         edit(w, addwiz::NAME, "Office_Jet");
-        let mut ctx = Ctx {
-            text_size: 200,
-            ..test_ctx((994, 464))
-        };
+        let mut ctx = test_ctx((994, 464)).with_text_size(200);
         app.event(WIZARD, Event::Blink, &mut ctx);
         let page = &app.wizard.as_ref().unwrap().page;
         let focused = page.form.focus().map(|i| page.form.items[i].id);
@@ -1490,10 +1468,7 @@ mod tests {
         let mut app = PrintersApp::default();
         assert_eq!(app.initial_size(), folder::CLIENT);
         let queue = app.open_queue("Laser").id();
-        let mut ctx = Ctx {
-            text_size: 200,
-            ..test_ctx(folder::CLIENT)
-        };
+        let mut ctx = test_ctx(folder::CLIENT).with_text_size(200);
         app.event(repriseapp::MAIN, Event::Blink, &mut ctx);
         let twice = |(w, h): (i32, i32)| (2 * w, 2 * h);
         assert_eq!(app.initial_size(), twice(folder::CLIENT));

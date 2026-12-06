@@ -7,25 +7,13 @@ use reprisekit::theme::FontConfig;
 use std::sync::Arc;
 
 fn test_ctx() -> Ctx {
-    Ctx {
-        theme: Theme::default(),
-        text: TextRenderer::load(&FontConfig::default()).into(),
-        icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-            "test",
-            &[],
-        )),
-        caret_on: true,
-        size: (320, 240),
-        maximized: false,
-        origin: (0, 0),
-        wake: repriseapp::Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 100,
-    }
+    Ctx::new(
+        Theme::default(),
+        TextRenderer::load(&FontConfig::default()).into(),
+        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
+        repriseapp::Waker::noop(),
+    )
+    .with_size((320, 240))
 }
 
 /// A `w` x `h` 24-bit BMP, each pixel's red its x and green its y.

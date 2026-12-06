@@ -9,8 +9,7 @@ use crate::sizing::opening_size;
 use crate::tabgroup::reprise_tabs_v1;
 use crate::windows::TAB_GROUPS;
 use crate::{
-    App, Ctx, Event, Host, MAIN, OnLoop, Waker, WinId, access, filedlg, hangup, heads, outputmgmt,
-    primary,
+    App, Ctx, Event, Host, MAIN, OnLoop, Waker, WinId, access, filedlg, hangup, outputmgmt, primary,
 };
 use smithay_client_toolkit::reexports::calloop::channel as reprise_channel;
 use smithay_client_toolkit::reexports::protocols::ext::background_effect::v1::client::{
@@ -312,22 +311,9 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         loop_handle: loop_handle.clone(),
         qh: qh.clone(),
         app,
-        ctx: Ctx {
-            theme,
-            text_size: look.text_size,
-            text,
-            icons,
-            caret_on: true,
-            size: (w, h),
-            maximized: false,
-            origin: (0, 0),
-            wake: Waker(Arc::new(ping)),
-            heads: heads::HeadRequests::default(),
-            want_tick: Default::default(),
-            output_size: None,
-            tool_frames: Vec::new(),
-            at_pick: false,
-        },
+        ctx: Ctx::new(theme, text, icons, Waker(Arc::new(ping)))
+            .with_size((w, h))
+            .with_text_size(look.text_size),
         exit: false,
         last_serial: 0,
         a11y,

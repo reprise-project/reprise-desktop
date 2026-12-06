@@ -39,7 +39,7 @@ pub struct Ctx {
     /// Set while handling an event by a control that steps on its own while held (a sheet's
     /// scrollbar arrow, [`keys::sheet_input`](crate::keys::sheet_input)): the host sends the window
     /// an `Event::Tick`.
-    pub want_tick: std::cell::Cell<bool>,
+    pub(crate) want_tick: std::cell::Cell<bool>,
     /// The largest output's logical size; `None` until the compositor names one.
     pub output_size: Option<(i32, i32)>,
     /// Each tool window's frame the compositor reported ([`Ctx::child_over`]).
@@ -47,6 +47,38 @@ pub struct Ctx {
 }
 
 impl Ctx {
+    /// A handle at 100% text in a 0x0 window; set the rest with the `with_*` builders or fields.
+    pub fn new(theme: Theme, text: Rc<TextRenderer>, icons: IconCache, wake: Waker) -> Ctx {
+        Ctx {
+            theme,
+            text_size: 100,
+            text,
+            icons,
+            caret_on: true,
+            size: (0, 0),
+            maximized: false,
+            at_pick: false,
+            origin: (0, 0),
+            wake,
+            heads: Default::default(),
+            want_tick: Default::default(),
+            output_size: None,
+            tool_frames: Vec::new(),
+        }
+    }
+
+    /// The window's client size, logical px.
+    pub fn with_size(mut self, size: (i32, i32)) -> Ctx {
+        self.size = size;
+        self
+    }
+
+    /// `[accessibility] text_size`, in percent.
+    pub fn with_text_size(mut self, text_size: u32) -> Ctx {
+        self.text_size = text_size;
+        self
+    }
+
     /// The theme a program's forms, property sheets, wizards and message boxes draw with: `theme`
     /// at the text size. Their 100% layouts grow by its `text`; a window holding one is
     /// `forms().text.size` of its 100% size.

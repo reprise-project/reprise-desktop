@@ -2564,22 +2564,13 @@ fn a_question_raised_while_an_error_is_up_waits_behind_it_and_each_answer_runs_i
 
 /// A [`crate::Ctx`] at the default theme with no icons.
 fn ctx() -> crate::Ctx {
-    crate::Ctx {
-        theme: Theme::default(),
-        text: std::rc::Rc::new(TextRenderer::load(&reprisekit::theme::FontConfig::default())),
-        icons: IconCache::new(IconTheme::load("test", &[])),
-        caret_on: true,
-        size: CLIENT,
-        maximized: false,
-        origin: (0, 0),
-        wake: crate::Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 100,
-    }
+    crate::Ctx::new(
+        Theme::default(),
+        std::rc::Rc::new(TextRenderer::load(&reprisekit::theme::FontConfig::default())),
+        IconCache::new(IconTheme::load("test", &[])),
+        crate::Waker::noop(),
+    )
+    .with_size(CLIENT)
 }
 
 /// A program whose file dialog has two OK boxes raised, "First" up.

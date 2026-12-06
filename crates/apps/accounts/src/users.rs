@@ -804,24 +804,17 @@ pub(crate) mod tests {
                     &g,
                 );
                 let row_h = reprisekit::controls::navrow::height(&theme.controls());
-                let ctx = Ctx {
-                    text: reprisekit::text::TextRenderer::load(&theme.fonts).into(),
-                    icons: reprisekit::icontheme::IconCache::new(
-                        reprisekit::icontheme::IconTheme::load("test", &[]),
-                    ),
-                    caret_on: true,
-                    size: (PANE_CLIENT.0, PANE_CLIENT.1 + row_h),
-                    maximized: false,
-                    origin: (0, 0),
-                    wake: repriseapp::Waker::noop(),
-                    heads: Default::default(),
-                    want_tick: Default::default(),
-                    output_size: None,
-                    tool_frames: Vec::new(),
-                    at_pick: false,
-                    text_size: 100,
+                let text = std::rc::Rc::new(reprisekit::text::TextRenderer::load(&theme.fonts));
+                let ctx = Ctx::new(
                     theme,
-                };
+                    text,
+                    reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+                        "test",
+                        &[],
+                    )),
+                    repriseapp::Waker::noop(),
+                )
+                .with_size((PANE_CLIENT.0, PANE_CLIENT.1 + row_h));
                 let mut u = Users::new();
                 u.restyle(true);
                 u.set_row(row_h);

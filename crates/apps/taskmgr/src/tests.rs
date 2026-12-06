@@ -9,25 +9,14 @@ use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 
 pub(crate) fn themed_ctx(theme: Theme) -> Ctx {
-    Ctx {
-        text: TextRenderer::load(&theme.fonts).into(),
+    let text = std::rc::Rc::new(TextRenderer::load(&theme.fonts));
+    Ctx::new(
         theme,
-        icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-            "test",
-            &[],
-        )),
-        caret_on: true,
-        size: pages::CLIENT,
-        maximized: false,
-        origin: (0, 0),
-        wake: repriseapp::Waker::noop(),
-        heads: Default::default(),
-        want_tick: Default::default(),
-        output_size: None,
-        tool_frames: Vec::new(),
-        at_pick: false,
-        text_size: 100,
-    }
+        text,
+        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
+        repriseapp::Waker::noop(),
+    )
+    .with_size(pages::CLIENT)
 }
 
 pub(crate) fn ctx() -> Ctx {
