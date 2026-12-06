@@ -18,6 +18,7 @@ mod print;
 pub mod proto;
 pub mod render;
 mod sidebar;
+pub mod thumbnail;
 mod toolbar;
 mod view;
 mod window;
@@ -553,11 +554,14 @@ impl Extended for Viewer {
     }
 }
 
-/// Runs the program; `args` are the command line after its name: the file to show, or
-/// `--render` and the renderer's arguments.
+/// Runs the program; `args` are the command line after its name: the file to show, `--render`
+/// and the renderer's arguments, or [`thumbnail::FLAG`] and its own.
 pub fn main(args: Vec<OsString>) {
     if args.first().is_some_and(|a| a == "--render") {
         std::process::exit(render::main(&args[1..]));
+    }
+    if args.first().is_some_and(|a| a == thumbnail::FLAG) {
+        std::process::exit(thumbnail::main(&args[1..]));
     }
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let path = args.into_iter().next().map(PathBuf::from);

@@ -31,7 +31,7 @@ pub struct Kind {
     pub always: usize,
 }
 
-pub const KINDS: [Kind; 7] = [
+pub const KINDS: [Kind; 8] = [
     Kind {
         id: "dp_browser",
         label_id: "dp_browser_label",
@@ -100,6 +100,13 @@ pub const KINDS: [Kind; 7] = [
         always: 1,
     },
     Kind {
+        id: "dp_documents",
+        label_id: "dp_documents_label",
+        label: || tr!("defaultspage-documents"),
+        types: &["application/pdf"],
+        always: 1,
+    },
+    Kind {
         id: "dp_editor",
         label_id: "dp_editor_label",
         label: || tr!("defaultspage-text-editor"),
@@ -139,11 +146,15 @@ const ROW_STEP: i32 = 23;
 const LABEL_W: i32 = 140;
 const DROP_ROWS: usize = 12;
 
-/// The File types list, taking the page's [`FOOT`](crate::pages::FOOT): four rows at
-/// [`Area::MIN`], more with extra page height.
+/// The File types list, under the kinds' rows and the six after them, taking the page's
+/// [`FOOT`](crate::pages::FOOT): two rows at [`Area::MIN`], more with extra page height.
 pub fn list(a: Area) -> Rect {
-    Rect::new(X, 365, a.w, 55 + a.foot + a.dh)
+    let y = ROW0 + (KINDS.len() as i32 + 6) * ROW_STEP + 18;
+    Rect::new(X, y, a.w, LIST_BOTTOM - y + a.foot + a.dh)
 }
+
+/// Where the File types list ends at [`Area::MIN`], before [`FOOT`](crate::pages::FOOT).
+const LIST_BOTTOM: i32 = 420;
 pub const COLUMNS: [(Label, i32); 3] = [
     (|| tr!("defaultspage-type"), 90),
     (|| tr!("defaultspage-description"), 140),
@@ -933,6 +944,52 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn documents_offers_the_pdf_readers_and_sets_the_pdf_default() {
+        let apps = vec![
+            app(
+                "reprise-docview.desktop",
+                "Document Viewer",
+                "reprise-docview %f",
+                &["application/pdf"],
+                &[],
+            ),
+            app(
+                "browser.desktop",
+                "Browser",
+                "browser %u",
+                &["text/html", "application/pdf"],
+                &[],
+            ),
+            app(
+                "notepad.desktop",
+                "Notepad",
+                "notepad %f",
+                &["text/plain"],
+                &[],
+            ),
+        ];
+        let desktop = "[Default Applications]\napplication/pdf=browser.desktop\n";
+        let lists = vec![String::new(), String::new(), desktop.into()];
+        let mut d = Defaults::new(
+            apps,
+            MimeTree::default(),
+            lists,
+            1,
+            &HashMap::new(),
+            &|_| None,
+        );
+        let (rows, at) = d.kind_rows(kind("dp_documents"));
+        assert_eq!(rows[at], "Browser", "the combo shows the PDF default");
+        let viewer = rows.iter().position(|r| r == "Document Viewer").unwrap();
+        assert!(!rows.iter().any(|r| r == "Notepad"), "only PDF readers");
+        assert!(d.pick(kind("dp_documents"), viewer));
+        assert_eq!(
+            id_of(&d, "application/pdf").as_deref(),
+            Some("reprise-docview.desktop")
+        );
+    }
+
+    #[test]
     fn a_kind_with_no_program_offers_none_first() {
         let mut d = defaults();
         let rows = d.kind_rows(kind("dp_mail"));
@@ -1121,19 +1178,19 @@ pub(crate) mod tests {
         let at = |id| f.item(id).unwrap().rect;
         assert_eq!(at("dp_browser_label"), Rect::new(20, 48, 140, 13));
         assert_eq!(at("dp_browser"), Rect::new(164, 44, 214, 21));
-        assert_eq!(at(TERMINAL_LABEL), Rect::new(20, 209, 140, 13));
-        assert_eq!(at(TERMINAL), Rect::new(164, 205, 214, 21));
-        assert_eq!(at(TERMINAL_ARGS_LABEL), Rect::new(20, 232, 140, 13));
-        assert_eq!(at(TERMINAL_ARGS), Rect::new(164, 228, 214, 20));
-        assert_eq!(at(DRIVE_INSERT_LABEL), Rect::new(20, 255, 140, 13));
-        assert_eq!(at(DRIVE_INSERT), Rect::new(164, 251, 214, 21));
-        assert_eq!(at(SCRIPT_OPEN_LABEL), Rect::new(20, 278, 140, 13));
-        assert_eq!(at(SCRIPT_OPEN), Rect::new(164, 274, 214, 21));
-        assert_eq!(at(SCRIPT_END_LABEL), Rect::new(20, 301, 140, 13));
-        assert_eq!(at(SCRIPT_END), Rect::new(164, 297, 214, 21));
-        assert_eq!(at(CONFIRM_SCRIPTS), Rect::new(20, 324, 13, 13));
-        assert_eq!(at("dp_types_label"), Rect::new(20, 345, 120, 13));
-        assert_eq!(at(FILTER), Rect::new(228, 341, 150, 20));
+        assert_eq!(at(TERMINAL_LABEL), Rect::new(20, 232, 140, 13));
+        assert_eq!(at(TERMINAL), Rect::new(164, 228, 214, 21));
+        assert_eq!(at(TERMINAL_ARGS_LABEL), Rect::new(20, 255, 140, 13));
+        assert_eq!(at(TERMINAL_ARGS), Rect::new(164, 251, 214, 20));
+        assert_eq!(at(DRIVE_INSERT_LABEL), Rect::new(20, 278, 140, 13));
+        assert_eq!(at(DRIVE_INSERT), Rect::new(164, 274, 214, 21));
+        assert_eq!(at(SCRIPT_OPEN_LABEL), Rect::new(20, 301, 140, 13));
+        assert_eq!(at(SCRIPT_OPEN), Rect::new(164, 297, 214, 21));
+        assert_eq!(at(SCRIPT_END_LABEL), Rect::new(20, 324, 140, 13));
+        assert_eq!(at(SCRIPT_END), Rect::new(164, 320, 214, 21));
+        assert_eq!(at(CONFIRM_SCRIPTS), Rect::new(20, 347, 13, 13));
+        assert_eq!(at("dp_types_label"), Rect::new(20, 368, 120, 13));
+        assert_eq!(at(FILTER), Rect::new(228, 364, 150, 20));
         assert_eq!(at(CHANGE), Rect::new(197, 460, 75, 23));
         assert_eq!(at(RESTORE), Rect::new(278, 460, 100, 23));
         assert_eq!(
@@ -1147,7 +1204,7 @@ pub(crate) mod tests {
             list(Area::MIN),
             &reprisekit::controls::metrics::ControlMetrics::CLASSIC,
         );
-        assert_eq!(lay.rows, 4, "four rows of 17 px under the header");
+        assert_eq!(lay.rows, 2, "two rows of 17 px under the header");
     }
 
     #[test]
@@ -1157,7 +1214,7 @@ pub(crate) mod tests {
         use reprisekit::interface::Interface;
         use reprisekit::pins::fnv;
         use reprisekit::raster::Canvas;
-        let row = Rect::new(X, 297, 358, 21);
+        let row = Rect::new(X, 320, 358, 21);
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let theme = reprisekit::theme::Theme {
@@ -1194,7 +1251,7 @@ pub(crate) mod tests {
         reprisekit::pins::check_file(&file, &got);
     }
 
-    /// The File types list at the smallest sheet: its header and four rows, Classic at 100%.
+    /// The File types list at the smallest sheet: its header and two rows, Classic at 100%.
     #[test]
     fn the_file_types_list_pins_its_pixels() {
         reprisekit::pins::fonts();
@@ -1211,7 +1268,7 @@ pub(crate) mod tests {
     fn the_page_draws_the_list_under_a_dropped_combo() {
         let cs = reprisekit::theme::Theme::default().colors;
         let (c, list, terminal) = drawn(false);
-        assert_eq!((list.x, list.y), (166, 365));
+        assert_eq!((list.x, list.y), (166, 388));
         let header = (list.x + 80, list.y + 6);
         let row = |r: i32| list.y + 2 + 17 + 17 * r + 8;
         let lit = |c: &reprisekit::raster::Canvas, y| {
