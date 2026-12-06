@@ -1404,7 +1404,7 @@ struct Labels(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
 enum LabelError {
     #[zbus(error)]
     ZBus(zbus::Error),
-    NotAuthorizedCanObtain(String),
+    NotAuthorized(String),
     NotAuthorizedDismissed(String),
 }
 
@@ -1416,7 +1416,7 @@ impl Labels {
         _options: std::collections::HashMap<String, zbus::OwnedVariant>,
     ) -> Result<(), LabelError> {
         if label == "deny" {
-            return Err(LabelError::NotAuthorizedCanObtain("Not authorized".into()));
+            return Err(LabelError::NotAuthorized("Not authorized".into()));
         }
         if label == "cancel" {
             return Err(LabelError::NotAuthorizedDismissed("Dismissed".into()));
@@ -1703,7 +1703,7 @@ fn rename_sets_a_drives_label_through_udisks() {
     use crate::props_dialog::tests::{drive_sheet, type_name};
     use reprisekit::controls::propsheet::Event as SheetEvent;
     ex.volumes.volumes = vec![stick.clone()];
-    ex.props = Some(drive_sheet(stick, "STICK"));
+    ex.props = Some(drive_sheet(stick.clone(), "STICK"));
     let apply = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx, to: &str| {
         if let Some(p) = ex.props.as_mut() {
             type_name(p, to);
@@ -1790,6 +1790,19 @@ fn rename_sets_a_drives_label_through_udisks() {
         Some("MOON")
     );
     assert!(ex.props.is_none(), "OK closes once the label is set");
+
+    // An unmounted volume's sheet is titled as its row in Computer once its label is set.
+    let unmounted = Volume {
+        mounts: Vec::new(),
+        ..stick
+    };
+    ex.volumes.volumes = vec![unmounted.clone()];
+    let mut sheet = drive_sheet(unmounted, "STICK");
+    sheet.drive = None;
+    ex.props = Some(sheet);
+    apply(&mut ex, &mut ctx, "SUN");
+    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+    assert_eq!(title(&ex), "SUN (/dev/sdz1) Properties");
 }
 
 #[test]

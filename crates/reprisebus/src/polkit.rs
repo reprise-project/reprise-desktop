@@ -3,7 +3,8 @@
 //! a refused password; a program asks here which one it was, and [`withdraw`]s the prompts it
 //! stopped waiting for.
 //! [`allowed_without_prompt`] and [`allowed_without_password`] ask polkit itself whether an action
-//! needs a password, [`may_ask`] whether a password would allow it.
+//! needs a password, [`may_ask`] whether a password would allow it, [`keeps_password`] whether
+//! polkit keeps one, and [`authorize`] prompts for it.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -362,10 +363,45 @@ struct Checked {
     details: HashMap<String, String>,
 }
 
+/// polkit's `CheckAuthorization` for the owner of `conn` with a prompt; None when allowed. A
+/// password for an `auth_admin_keep` action lets the service it guards go ahead for some minutes.
+pub async fn authorize(conn: &zbus::Connection, action: &str) -> zbus::Result<Option<Refusal>> {
+    const ALLOW_USER_INTERACTION: u32 = 1;
+    let c = asking(
+        PROMPT_TIMEOUT,
+        true,
+        checked(conn, action, ALLOW_USER_INTERACTION),
+    )
+    .await?;
+    Ok(match c {
+        c if c.authorized => None,
+        c if c.details.contains_key("polkit.dismissed") => Some(Refusal::Dismissed),
+        _ => Some(Refusal::Denied),
+    })
+}
+
+/// Whether polkit would keep a password the owner of `conn` types for `action` (`*_keep`); false
+/// when it would not prompt or does not answer.
+pub async fn keeps_password(conn: &zbus::Connection, action: &str) -> bool {
+    check(conn, action).await.is_some_and(|c| {
+        c.challenge && (c.details).contains_key("polkit.retains_authorization_after_challenge")
+    })
+}
+
 /// polkit's `CheckAuthorization` for the owner of `conn`, without interaction. None when polkit
 /// does not answer.
 async fn check(conn: &zbus::Connection, action: &str) -> Option<Checked> {
-    let name = conn.unique_name()?;
+    match checked(conn, action, 0).await {
+        Ok(c) => Some(c),
+        Err(e) => {
+            log::info!("polkit does not say whether {action} needs a password: {e}");
+            None
+        }
+    }
+}
+
+async fn checked(conn: &zbus::Connection, action: &str, flags: u32) -> zbus::Result<Checked> {
+    let name = (conn.unique_name()).ok_or_else(|| zbus::Error::Failure("no bus name".into()))?;
     let subject = (
         "system-bus-name",
         HashMap::from([("name", Variant::from(name.as_str()))]),
@@ -377,24 +413,17 @@ async fn check(conn: &zbus::Connection, action: &str) -> Option<Checked> {
             "/org/freedesktop/PolicyKit1/Authority",
             Some("org.freedesktop.PolicyKit1.Authority"),
             "CheckAuthorization",
-            &(subject, action, details, 0u32, ""),
+            &(subject, action, details, flags, ""),
         )
-        .await
-        .and_then(|m| {
-            m.body()
-                .deserialize::<(bool, bool, HashMap<String, String>)>()
-        });
-    match reply {
-        Ok((authorized, challenge, details)) => Some(Checked {
-            authorized,
-            challenge,
-            details,
-        }),
-        Err(e) => {
-            log::info!("polkit does not say whether {action} needs a password: {e}");
-            None
-        }
-    }
+        .await?;
+    let (authorized, challenge, details) = reply
+        .body()
+        .deserialize::<(bool, bool, HashMap<String, String>)>()?;
+    Ok(Checked {
+        authorized,
+        challenge,
+        details,
+    })
 }
 
 #[cfg(test)]
