@@ -13,6 +13,7 @@ use std::ops::Range;
 use super::*;
 use repriseapp::keys::{form_clipboard, form_input};
 use repriseapp::oneshot;
+use reprisekit::access::{self, accesskit::NodeId};
 use reprisekit::controls::finddlg::{self, FindFields};
 use reprisekit::controls::form::{self, Control};
 use reprisekit::controls::imageview;
@@ -796,6 +797,107 @@ impl Viewer {
             let px = self.forms.fonts.size_px;
             oneshot::access_form(f, tree, &self.dialog_text, px);
         }
+    }
+}
+
+/// Most text runs the pages' text adds to one access tree.
+pub(crate) const ACCESS_RUNS: usize = 1024;
+/// Most characters those runs hold.
+const ACCESS_CHARS: usize = 16_384;
+
+impl Viewer {
+    /// The read text of each page in `shown` (its index and its rect in view) as text runs
+    /// under its node, a child of `doc`, and the selection on `doc`; the pages' texts follow
+    /// one another, each ending in a line break. Only lines in view get a run, at most
+    /// [`ACCESS_RUNS`] holding [`ACCESS_CHARS`]; a page holding runs is a group.
+    pub(crate) fn access_text(
+        &self,
+        tree: &mut Tree,
+        doc: NodeId,
+        f: &pages::Frame,
+        shown: &[(usize, Rect)],
+    ) {
+        let d = self.d();
+        let mut read = Vec::new();
+        let mut placed = Vec::new();
+        let (mut base, mut chars) = (0, 0);
+        for &(i, view) in shown {
+            let Some(t) = self.texts.get(i as u32).filter(|t| !t.lost && t.len() > 0) else {
+                continue;
+            };
+            let page = f.page(i);
+            let px = |v: f32, o: i32| (f64::from(o) + f64::from(v) * f.scale) / d;
+            let parent = Tree::id_of(doc, i);
+            let before = placed.len();
+            for (bytes, b, down) in t.line_texts() {
+                let (x0, y0) = (px(b[0], page.x), px(b[1], page.y));
+                let rect = Rect::new(
+                    x0.floor() as i32,
+                    y0.floor() as i32,
+                    (px(b[2], page.x) - x0.floor()).ceil() as i32,
+                    (px(b[3], page.y) - y0.floor()).ceil() as i32,
+                );
+                if !rect.intersects(view) {
+                    continue;
+                }
+                if placed.len() == ACCESS_RUNS || chars == ACCESS_CHARS {
+                    break;
+                }
+                let line = &t.all()[bytes.clone()];
+                let places: Vec<(f32, f32)> = (access::characters(line))
+                    .take(ACCESS_CHARS - chars)
+                    .map(|ch| {
+                        let at = bytes.start + (ch.as_ptr() as usize - line.as_ptr() as usize);
+                        let g = t.byte_box(at, down);
+                        let (from, to) = match down {
+                            true => (
+                                px(g[1], page.y) - f64::from(rect.y),
+                                px(g[3], page.y) - f64::from(rect.y),
+                            ),
+                            false => (
+                                px(g[0], page.x) - f64::from(rect.x),
+                                px(g[2], page.x) - f64::from(rect.x),
+                            ),
+                        };
+                        (from as f32, (to - from) as f32)
+                    })
+                    .collect();
+                let end = (access::characters(line).nth(places.len())).map_or(line.len(), |ch| {
+                    ch.as_ptr() as usize - line.as_ptr() as usize
+                });
+                chars += places.len();
+                placed.push(access::Placed {
+                    parent,
+                    line: access::Line {
+                        text: &line[..end],
+                        start: base + bytes.start,
+                        rect,
+                        hard_break: true,
+                    },
+                    places,
+                    down,
+                });
+            }
+            if placed.len() > before
+                && let Some(n) = tree.get_mut(parent)
+            {
+                n.set_role(access::accesskit::Role::Group);
+            }
+            read.push((i as u32, base, t));
+            base += t.all().len() + 1;
+        }
+        if placed.is_empty() {
+            return;
+        }
+        let offset = |(p, c): (u32, usize)| {
+            (read.iter())
+                .find(|(q, ..)| p <= *q)
+                .map_or(base - 1, |&(q, at, t)| {
+                    at + if p == q { t.byte_of(c) } else { 0 }
+                })
+        };
+        let (anchor, head) = self.ends().map_or((0, 0), |(a, h)| (offset(a), offset(h)));
+        access::placed_runs(tree, doc, &placed, anchor, head);
     }
 }
 

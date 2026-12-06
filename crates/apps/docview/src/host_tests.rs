@@ -5,8 +5,10 @@ use super::*;
 use crate::fixture;
 use crate::fonts::Mapped;
 use crate::render::Limits;
+use crate::select::{Spot, Unit};
 use menu::{row, title};
 use repriseapp::{KeyInput, Mods, PointerInput};
+use reprisekit::access::accesskit::{NodeId, Role};
 use reprisekit::controls::treeview;
 use reprisekit::interface::Interface;
 use reprisekit::pins::fnv;
@@ -532,6 +534,80 @@ fn a_copy_leaves_out_a_page_that_could_not_be_read_and_says_so() {
     settle(&mut v, &mut ctx, 1);
     assert_eq!(v.copied().copy.as_deref(), Some("Page 1\nPage 2"));
     assert!(v.error.is_shown());
+}
+
+#[test]
+fn the_pages_node_holds_their_read_text_and_the_selection() {
+    let mut v = opened(fixture::pages(&[(200, 100); 2]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, u32::from(b'0'), true, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    v.select(Some(Selection {
+        anchor: Spot::Caret { page: 0, at: 1 },
+        head: Spot::Caret { page: 1, at: 3 },
+        unit: Unit::Caret,
+    }));
+    settle(&mut v, &mut ctx, 1);
+    let mut tree = Tree::window("T", ctx.size);
+    v.access(MAIN, &mut tree, &ctx);
+    let doc = tree.find(Role::Document, "manual.pdf").unwrap();
+    let runs: Vec<(NodeId, String)> = (0..2usize)
+        .flat_map(|i| tree.get(Tree::id_of(doc, i)).unwrap().children().to_vec())
+        .map(|id| (id, tree.get(id).unwrap().value().unwrap().to_string()))
+        .collect();
+    let texts: Vec<&str> = runs.iter().map(|(_, t)| t.as_str()).collect();
+    assert_eq!(
+        texts,
+        ["Page 1\n", "Page 2\n"],
+        "a run per line under its page"
+    );
+    let sel = tree.get(doc).unwrap().text_selection().unwrap();
+    assert_eq!(
+        (sel.anchor.node, sel.anchor.character_index),
+        (runs[0].0, 1)
+    );
+    assert_eq!((sel.focus.node, sel.focus.character_index), (runs[1].0, 3));
+    let page = tree.get(Tree::id_of(doc, 0usize)).unwrap();
+    assert_eq!(page.role(), Role::Group, "a page holding text");
+    let run = tree.get(runs[0].0).unwrap();
+    let (at, wide) = (
+        run.character_positions().unwrap(),
+        run.character_widths().unwrap(),
+    );
+    let right = run.bounds().unwrap().width() as f32;
+    for k in 0..6 {
+        assert!(wide[k] > 0.0, "character {k} has a width");
+        assert!(
+            (at[k] + wide[k] - at.get(k + 1).copied().unwrap_or(right)).abs() < 1.0,
+            "character {k} ends where the next starts: {at:?} {wide:?}"
+        );
+    }
+    assert!(at[0] >= 0.0 && at[5] + wide[5] <= right + 1.0);
+}
+
+#[test]
+fn the_text_in_view_reaches_the_access_tree_up_to_its_cap() {
+    let mut v = opened(fixture::pages(&[(200, 100)]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let glyphs = (0..3000)
+        .map(|k| proto::Glyph {
+            text: "x".into(),
+            rect: [10.0, k as f32 * 0.03, 12.0, k as f32 * 0.03 + 0.02],
+            vertical: false,
+        })
+        .collect();
+    v.texts.insert(0, text::PageText::new(glyphs), &[]);
+    let mut tree = Tree::window("T", ctx.size);
+    v.access(MAIN, &mut tree, &ctx);
+    let doc = tree.find(Role::Document, "manual.pdf").unwrap();
+    let runs = tree.get(Tree::id_of(doc, 0usize)).unwrap().children().len();
+    assert_eq!(
+        runs,
+        select::ACCESS_RUNS,
+        "a run per line in view, up to the cap"
+    );
 }
 
 #[test]
