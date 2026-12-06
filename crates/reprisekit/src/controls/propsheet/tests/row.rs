@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls::addressbar;
 use crate::controls::breadcrumb::{self, Crumb};
 use crate::controls::navbuttons;
 use crate::controls::navrow;
@@ -222,6 +223,59 @@ fn the_address_edits_from_alt_d_and_goes_on_enter() {
     s.row_key(keysym::F4, false, false, false);
     assert_eq!(s.key(form::Key::Escape, None), Event::Redraw);
     assert!(!s.editing_address(), "Esc returns to the crumbs");
+}
+
+#[test]
+fn a_shift_pick_in_the_address_settles_and_a_middle_press_pastes_at_the_press() {
+    let theme = glass_theme(glass::Mode::Light);
+    let text = TextRenderer::load(&theme.fonts);
+    let mut s = row_sheet(&theme);
+    s.row_key(0x64, false, true, false);
+    let edit = |s: &mut PropSheet, k| s.key(form::Key::Edit(k), None);
+    edit(&mut s, EditKey::SelectAll);
+    edit(&mut s, EditKey::Insert("mouse".into()));
+    edit(&mut s, EditKey::Home { select: true });
+    assert_eq!(
+        s.settle_pick().as_deref(),
+        Some("mouse"),
+        "the address's pick"
+    );
+    assert_eq!(s.settle_pick(), None, "settled once");
+
+    let lay = row(&s, &text);
+    let al = addressbar::field_layout(&s.row.crumbs.edit, lay.address, &theme.controls());
+    let t = al.combo.text;
+    assert!(
+        !s.row_middle_press(t.x + 1, lay.row.bottom() + 10, &text, 11),
+        "off the field"
+    );
+    assert!(s.row_middle_press(t.x + 1, t.y + t.height / 2, &text, 11));
+    assert_eq!(s.paste("x".into()), Event::Redraw);
+    assert!(matches!(s.focused_edit(), Some(form::FocusedEdit::Line(e)) if e.text == "xmouse"));
+}
+
+#[test]
+fn a_middle_press_on_the_row_search_takes_it_from_the_address_and_pastes_at_the_press() {
+    let theme = glass_theme(glass::Mode::Light);
+    let text = TextRenderer::load(&theme.fonts);
+    let mut s = row_sheet(&theme);
+    s.row_key(0x65, true, false, false);
+    s.key(form::Key::Edit(EditKey::Insert("mouse".into())), None);
+    s.row_key(0x64, false, true, false);
+    assert!(s.editing_address() && !s.search_focused);
+
+    let lay = row(&s, &text);
+    let (x, y) = (lay.search.x + 1, lay.search.y + lay.search.height / 2);
+    assert_eq!(
+        s.hit(x, y, &text, 11),
+        Some(Hit::Row),
+        "the search is the row's"
+    );
+    assert!(s.row_middle_press(x, y, &text, 11));
+    assert!(s.search_focused, "the search took the keyboard");
+    assert!(!s.editing_address(), "the address left edit mode");
+    assert_eq!(s.paste("x".into()), Event::Search);
+    assert_eq!(s.row.search.edit.text, "xmouse");
 }
 
 /// A live switch to a look without the row, mid-edit, gives the keys back to the sheet.

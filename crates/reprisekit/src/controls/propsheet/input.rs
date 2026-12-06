@@ -463,12 +463,12 @@ impl PropSheet {
         });
     }
 
-    /// The clipboard text into the field its paste key was pressed in, though the focus or the
-    /// open page moved since.
+    /// The clipboard or primary text into the field its paste key or middle press was in, though
+    /// the focus or the open page moved since; dropped when the address edit has ended.
     pub fn paste(&mut self, text: String) -> Event {
         match self.paste_to {
             Some(PasteTo::Search) if self.row.search.edit.paste(&text, &[]) => Event::Search,
-            Some(PasteTo::Address) => {
+            Some(PasteTo::Address) if self.editing_address() => {
                 let edit = self.row.crumbs.edit.combo.edit.as_mut();
                 match edit.is_some_and(|e| e.paste(&text, &[])) {
                     true => Event::Redraw,
@@ -588,9 +588,14 @@ impl PropSheet {
         true
     }
 
-    /// The focused field's pick once it settles: the search field's while it has the keyboard,
-    /// else the open page's ([`Form::settle_pick`](form::Form::settle_pick)).
+    /// The focused field's pick once it settles: the address's while it edits, the search
+    /// field's while it has the keyboard, else the open page's
+    /// ([`Form::settle_pick`](form::Form::settle_pick)).
     pub fn settle_pick(&mut self) -> Option<String> {
+        if self.editing_address() {
+            let edit = self.row.crumbs.edit.combo.edit.as_mut();
+            return edit.and_then(crate::textedit::TextEdit::settle_pick);
+        }
         if self.search_focused {
             return self.row.search.edit.settle_pick();
         }

@@ -182,6 +182,25 @@ impl AddressBar {
         }
     }
 
+    /// A middle press on what [`hit`] returned: on the field the caret moves to `x` for the
+    /// primary selection's text, as [`TextEdit::press_middle`](crate::textedit::TextEdit::press_middle).
+    /// False anywhere else.
+    pub fn press_middle(
+        &mut self,
+        hit: Hit,
+        x: i32,
+        lay: &Layout,
+        text: &TextRenderer,
+        px: u32,
+        s: i32,
+    ) -> bool {
+        if hit != Hit::Combo(combo::Hit::Field) {
+            return false;
+        }
+        let i = combo::index_at(&self.combo, &lay.combo, text, px, s, x);
+        self.combo.edit.as_mut().is_some_and(|e| e.press_middle(i))
+    }
+
     /// A key while the list is open goes to [`Combo::key`](combo::Combo::key), but Enter takes
     /// the row as a place. With the list closed only the drop key (F4, Alt+Down) answers, opening
     /// it. `None` for any key the field keeps.

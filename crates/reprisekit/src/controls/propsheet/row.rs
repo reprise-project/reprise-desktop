@@ -10,7 +10,7 @@ use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::textedit::keysym;
 
-use super::{Event, PropSheet};
+use super::{Event, PasteTo, PropSheet};
 
 /// Alt with this letter edits the address, unless the page holds it.
 pub(super) const ADDRESS_KEY: char = 'd';
@@ -190,6 +190,40 @@ impl PropSheet {
 
     pub(super) fn address_field(&self) -> Option<&addressbar::AddressBar> {
         self.editing_address().then_some(&self.row.crumbs.edit)
+    }
+
+    /// A middle press at (`x`, `y`) on the search field, or on the address while it edits: the
+    /// field takes the keyboard and the caret moves there for the primary selection's text,
+    /// which [`PropSheet::paste`] puts in. False anywhere else.
+    pub fn row_middle_press(&mut self, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool {
+        let Some(lay) = self.row_layout() else {
+            return false;
+        };
+        let cm = self.open().controls();
+        let field = self.address_field();
+        let Some(hit) = navrow::hit(&self.row, &lay, field, text, px, &cm, x, y) else {
+            return false;
+        };
+        let row = &mut self.row;
+        let to = navrow::press_middle(
+            &mut row.search,
+            &mut row.crumbs.edit,
+            hit,
+            x,
+            &lay,
+            text,
+            px,
+            &cm,
+        );
+        self.paste_to = Some(match to {
+            Some(navrow::Focus::Address) => PasteTo::Address,
+            Some(navrow::Focus::Search) => {
+                self.take_search();
+                PasteTo::Search
+            }
+            None => return false,
+        });
+        true
     }
 
     /// The address takes the keyboard in edit mode, from the page, the list and the field.

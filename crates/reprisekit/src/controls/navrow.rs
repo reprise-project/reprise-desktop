@@ -313,6 +313,34 @@ pub fn hit(
     })
 }
 
+/// A middle press on what [`hit`] returned at `x`: on the address `field` [`hit`] was given or
+/// on the search field, the caret moves to `x` for the primary selection's text
+/// ([`TextEdit::press_middle`](crate::textedit::TextEdit::press_middle)). The part that took
+/// it, which the host focuses and pastes into; `None` anywhere else.
+#[allow(clippy::too_many_arguments)]
+pub fn press_middle(
+    search: &mut SearchField,
+    field: &mut AddressBar,
+    hit: Hit,
+    x: i32,
+    lay: &Layout,
+    text: &TextRenderer,
+    px: u32,
+    cm: &ControlMetrics,
+) -> Option<Focus> {
+    match hit {
+        Hit::Field(h) => {
+            let al = addressbar::field_layout(field, lay.address, cm);
+            (field.press_middle(h, x, &al, text, px, 1)).then_some(Focus::Address)
+        }
+        Hit::Search(searchfield::Hit::Field) => {
+            let at = search.nav_caret_at(lay.search, cm.text, x, text, px, 1);
+            search.edit.press_middle(at).then_some(Focus::Search)
+        }
+        _ => None,
+    }
+}
+
 /// The pointer's shape at `(x, y)`; `None` off the row.
 #[allow(clippy::too_many_arguments)]
 pub fn shape(
