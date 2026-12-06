@@ -1,0 +1,6 @@
+arabic scale 1 a43a24c9ada0ab5e
+arabic scale 2 6fe2651e11aa9d6a
+mixed scale 1 87df8c2ff138602f
+mixed scale 2 395bdc1b6e3d1fca
+latin scale 1 f4ce70a4b759c59e
+latin scale 2 1848fec31098e533

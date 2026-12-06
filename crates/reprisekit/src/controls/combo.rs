@@ -343,7 +343,7 @@ impl Combo {
             return 0;
         };
         let from = crate::controls::form::visible_from(edit, &self.first);
-        from + crate::textedit::index_at(text, &edit.text[from..], x, px)
+        crate::textedit::field_index_at(text, &edit.text, from, x, px)
     }
 
     pub fn row_h(&self, cm: &ControlMetrics) -> i32 {
@@ -1000,8 +1000,8 @@ pub fn draw(
         combo.first.set(first);
         match combo.drop_x {
             Some(x) => {
-                let tail = &edit.text[first..];
-                let at = first + crate::textedit::index_at(text, tail, x * s - tr.x, px);
+                let dx = x * s - tr.x;
+                let at = crate::textedit::field_index_at(text, &edit.text, first, dx, px);
                 draw_edit_text_dropping(c, text, edit, tr, px, p, caret, first, at);
             }
             None => draw_edit_text(c, text, edit, tr, px, p, caret, first),
@@ -1084,7 +1084,7 @@ pub fn index_at(
     let tr = lay.text.scaled(s);
     let from = crate::controls::form::visible_from(edit, &combo.first);
     let first = edit_first_visible(text, edit, tr.width, px, from);
-    first + crate::textedit::index_at(text, &edit.text[first..], x * s - tr.x, px)
+    crate::textedit::field_index_at(text, &edit.text, first, x * s - tr.x, px)
 }
 
 /// The open list: the look's frame and shadow ([`crate::look::widgets::draw_drop_list`]), white rows from `top`, and `scrollbar` when given. A plain list highlights the whole row inside the frame, text 3 px in (grown with the text) on a 13 px line; a plain row's swatch sits before its text; a shell list (any item with an icon) draws 16 px rows with the icon at its indent, the label 4 px after it, and the highlight behind the label only.

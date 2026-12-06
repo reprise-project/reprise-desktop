@@ -13,7 +13,7 @@ use crate::raster::{Canvas, Insets, Rect, rounded_border, rounded_fill};
 use crate::style::{BalloonLook, DropShadow};
 use crate::taskbar::Edge;
 use crate::text::{Align, TextRenderer, wrap, wrap_capped};
-use crate::textedit::{Caret, EditKey, Preedit, TextEdit, index_at};
+use crate::textedit::{Caret, EditKey, Preedit, TextEdit, field_index_at};
 use crate::theme::Theme;
 
 /// The pitch of a tip's lines in device px: [`INFO_LINE_H`], grown as the text outgrows its
@@ -1211,7 +1211,7 @@ impl ReplyField {
             return;
         };
         let first = edit_first_visible(text, &self.edit, inner.width, px, 0);
-        let at = first + index_at(text, &self.edit.text[first..], x - inner.x, px);
+        let at = field_index_at(text, &self.edit.text, first, x - inner.x, px);
         self.edit.set_selection(at, at);
     }
 }

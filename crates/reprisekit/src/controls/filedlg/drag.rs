@@ -119,8 +119,8 @@ impl FileDlg {
         };
         let inner = self.name_inner(text, px, r);
         let first = first.min(self.filename.text.len());
-        let tail = &self.filename.text[first..];
-        let at = first + crate::textedit::index_at(text, tail, x - inner.x, px);
+        let name = &self.filename.text;
+        let at = crate::textedit::field_index_at(text, name, first, x - inner.x, px);
         if !self.filename.drop_text(at, line) {
             return false;
         }

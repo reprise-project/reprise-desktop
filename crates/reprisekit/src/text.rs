@@ -108,6 +108,9 @@ pub fn shown_exact(text: &str) -> String {
     out
 }
 
+mod bidi;
+#[cfg(test)]
+mod bidi_tests;
 #[cfg(test)]
 mod emoji_tests;
 pub mod fontfile;
@@ -118,6 +121,7 @@ mod outline;
 mod tests;
 mod wrap;
 
+pub(crate) use bidi::{has_rtl, rtl_paragraph};
 pub use fonts::families;
 pub(crate) use fonts::hide_tahoma;
 pub(crate) use fonts::read_whole as read_whole_font;
@@ -414,11 +418,77 @@ type GlyphKey = (Option<Piece>, bool, u32, u32);
 struct Placed {
     /// Its byte offset in the run.
     at: usize,
+    /// Its length in bytes.
+    len: usize,
+    /// The bytes of the grapheme cluster it draws part of.
+    cluster: (usize, usize),
+    /// Whether it sits in a right-to-left run.
+    rtl: bool,
     piece: Piece,
     /// Its logical pen x.
     pen: i32,
     /// Its device pen x at the run's scale.
     dx: i32,
+}
+
+/// A piece as [`TextRenderer::drawn`] orders it, with its byte offset, text and cluster.
+struct Drawn<'t> {
+    at: usize,
+    text: &'t str,
+    cluster: (usize, usize),
+    piece: Piece,
+    rtl: bool,
+}
+
+impl Placed {
+    fn holds(&self, byte: usize) -> bool {
+        (self.at..self.at + self.len).contains(&byte)
+    }
+}
+
+/// The caret positions of a line laid out bidirectionally: each grapheme cluster, in byte order,
+/// with its first byte, left and right x, and whether it sits in a right-to-left run.
+struct Carets(Vec<(usize, i32, i32, bool)>, i32);
+
+impl Carets {
+    /// From `placed`, each glyph at `x`, the last ending at `end`.
+    fn new(placed: &[Placed], end: i32, x: impl Fn(&Placed) -> i32) -> Carets {
+        let mut spans: Vec<(usize, i32, i32, bool)> = Vec::new();
+        for (i, g) in placed.iter().enumerate() {
+            let right = placed.get(i + 1).map_or(end, &x);
+            let same = i > 0 && placed[i - 1].cluster == g.cluster;
+            match spans.last_mut() {
+                Some(span) if same => span.2 = right,
+                _ => spans.push((g.cluster.0, x(g), right, g.rtl)),
+            }
+        }
+        spans.sort_by_key(|s| s.0);
+        Carets(spans, end)
+    }
+
+    /// The x of the caret before byte `at`, as [`TextRenderer::caret_x`] places it.
+    fn at(&self, at: usize) -> i32 {
+        let k = self.0.partition_point(|s| s.0 < at);
+        match k.checked_sub(1).map(|k| self.0[k]) {
+            Some((_, l, r, rtl)) => {
+                if rtl {
+                    l
+                } else {
+                    r
+                }
+            }
+            None => match self.0.first() {
+                Some(&(_, l, r, rtl)) => {
+                    if rtl {
+                        r
+                    } else {
+                        l
+                    }
+                }
+                None => self.1,
+            },
+        }
+    }
 }
 
 type LineMetrics = (i32, i32, i32);
@@ -445,6 +515,15 @@ pub struct Highlight<'a> {
     /// The device column past the ink of the glyph before the selection, and the first column of
     /// the ink of the glyph after it.
     beside: (Option<i32>, Option<i32>),
+}
+
+/// Of a selection's highlights, the one `bar` stands at an edge of, or the only one.
+pub fn highlight_by<'h, 'a>(hls: &'h [Highlight<'a>], bar: Rect) -> Option<&'h Highlight<'a>> {
+    if let [only] = hls {
+        return Some(only);
+    }
+    hls.iter()
+        .find(|h| bar.x == h.rect.x || bar.x == h.rect.right())
 }
 
 impl Highlight<'_> {
@@ -671,7 +750,10 @@ pub struct TextRenderer {
     ink_emoji: bool,
     pass: Pass,
     /// The inked, without-colour and colour-only variants, made on first use.
-    variants: [OnceCell<Box<TextRenderer>>; 3],
+    variants: [OnceCell<Box<TextRenderer>>; 5],
+    /// Lines draw as paragraphs this way, right to left when true; `None` takes each line's first
+    /// strong character ([`TextRenderer::paragraph`]).
+    para: Option<bool>,
     /// The UI face draws at `n / d` of the px asked for ([`FontConfig::face_scale`]).
     face_scale: Option<[u32; 2]>,
 }
@@ -807,6 +889,7 @@ impl TextRenderer {
             ink_emoji: false,
             pass: Pass::All,
             variants: Default::default(),
+            para: None,
             face_scale: None,
         }
     }
@@ -857,6 +940,7 @@ impl TextRenderer {
         t.ink_emoji = self.ink_emoji;
         t.pass = self.pass;
         t.face_scale = self.face_scale;
+        t.para = self.para;
         set(&mut t);
         t
     }
@@ -894,6 +978,31 @@ impl TextRenderer {
             Pass::Colour => self,
             _ => self.variant(2, |t| t.pass = Pass::Colour),
         }
+    }
+
+    /// These faces laying out each line as part of a paragraph that runs right to left when
+    /// `rtl`, else left to right: the rows a long line wraps into take the line's direction.
+    pub fn paragraph(&self, rtl: bool) -> &TextRenderer {
+        match self.para {
+            Some(r) if r == rtl => self,
+            _ => self.variant(3 + usize::from(rtl), |t| t.para = Some(rtl)),
+        }
+    }
+
+    /// The advances of `text` up to each piece's end, from the start, with that end's byte: the
+    /// widths [`TextRenderer::measure`] gives those prefixes.
+    pub(crate) fn prefix_widths(&self, text: &str, bold: bool, size_px: u32) -> Vec<(usize, i32)> {
+        let mut x = 0;
+        let ends = self.pieces(text).map(|(at, s, p)| {
+            x += self.piece_advance(p, bold, size_px);
+            (at + s.len(), x)
+        });
+        std::iter::once((0, 0)).chain(ends).collect()
+    }
+
+    /// Whether `text` lays out through the bidi algorithm ([`bidi`]), not in its own order.
+    pub(crate) fn bidi(&self, text: &str) -> bool {
+        self.para == Some(true) || has_rtl(text)
     }
 
     fn set_prescaled(&mut self) {
@@ -1238,6 +1347,47 @@ impl TextRenderer {
         }
     }
 
+    /// `text`'s pieces in the order they draw, left to right ([`bidi`]).
+    fn drawn<'t>(&self, text: &'t str) -> Vec<Drawn<'t>> {
+        let whole = |(at, s, piece): (usize, &'t str, Piece)| Drawn {
+            at,
+            text: s,
+            cluster: (at, at + s.len()),
+            piece,
+            rtl: false,
+        };
+        if !self.bidi(text) {
+            return self.pieces(text).map(whole).collect();
+        }
+        let mut out = Vec::new();
+        for c in bidi::clusters(text, self.para).iter() {
+            let (start, end) = (c.bytes.start, c.bytes.end);
+            out.extend(self.pieces(&text[start..end]).map(|(at, s, piece)| Drawn {
+                at: start + at,
+                text: s,
+                cluster: (start, end),
+                piece: match piece {
+                    Piece::Char(ch) if c.rtl => Piece::Char(bidi::mirrored(ch)),
+                    p => p,
+                },
+                rtl: c.rtl,
+            }));
+        }
+        out
+    }
+
+    /// The piece `text` draws leftmost, or rightmost when `last`.
+    fn end_piece(&self, text: &str, last: bool) -> Option<Piece> {
+        if self.bidi(text) {
+            let drawn = self.drawn(text);
+            let end = if last { drawn.last() } else { drawn.first() };
+            return end.map(|d| d.piece);
+        }
+        let mut pieces = self.pieces(text);
+        let end = if last { pieces.last() } else { pieces.next() };
+        end.map(|(_, _, p)| p)
+    }
+
     /// Whether `text` draws a colour glyph, which a coverage mask of it leaves out.
     pub fn has_colour(&self, text: &str, bold: bool, size_px: u32) -> bool {
         text.chars().any(crate::emoji::may_draw_in_colour)
@@ -1352,7 +1502,7 @@ impl TextRenderer {
     /// left); 0 when its ink starts at the pen or after. At scale 2 [`TextRenderer::draw_run`]
     /// keeps a glyph's extra overhang inside its line.
     pub fn ink_before(&self, text: &str, bold: bool, size_px: u32) -> i32 {
-        let Some((_, _, first)) = self.pieces(text).next() else {
+        let Some(first) = self.end_piece(text, false) else {
             return 0;
         };
         let left = self
@@ -1377,7 +1527,7 @@ impl TextRenderer {
     /// How far right of the pen `text`'s ink reaches: [`TextRenderer::measure`] less the last
     /// glyph's blank columns after its ink (a space's whole advance).
     pub fn ink_width(&self, text: &str, bold: bool, size_px: u32) -> i32 {
-        let Some((_, _, last)) = self.pieces(text).last() else {
+        let Some(last) = self.end_piece(text, true) else {
             return 0;
         };
         let advance = self.piece_advance(last, bold, size_px);
@@ -1397,7 +1547,7 @@ impl TextRenderer {
     /// How many px right of its advance `text`'s last glyph inks at scale 1 (Tahoma's f); 0 when
     /// its ink ends within it.
     pub fn ink_after(&self, text: &str, bold: bool, size_px: u32) -> i32 {
-        let Some((_, _, last)) = self.pieces(text).last() else {
+        let Some(last) = self.end_piece(text, true) else {
             return 0;
         };
         let right = self
@@ -1488,6 +1638,16 @@ impl TextRenderer {
         bold: bool,
         size_px: u32,
     ) -> (i32, i32, i32) {
+        if self.bidi(text) {
+            let total = self.measure(text, bold, size_px);
+            let byte = text.char_indices().nth(idx).map(|(b, _)| b);
+            let placed = self.pens(text, bold, size_px, 1, 0);
+            let hit = byte.and_then(|b| placed.into_iter().find(|g| g.holds(b)));
+            let (x, w) = hit.map_or((total, 0), |g| {
+                (g.pen, self.piece_advance(g.piece, bold, size_px))
+            });
+            return (x, w, total);
+        }
         let (mut hit, mut total, mut i) = (None, 0, 0);
         for (_, s, piece) in self.pieces(text) {
             let adv = self.piece_advance(piece, bold, size_px);
@@ -1748,7 +1908,7 @@ impl TextRenderer {
         let cs = c.scale();
         let byte = plain.char_indices().nth(m).map(|(b, _)| b);
         let placed = self.pens(&plain, bold, px, cs, start);
-        let marked = byte.and_then(|b| placed.iter().rev().find(|g| g.at <= b));
+        let marked = byte.and_then(|b| placed.iter().find(|g| g.holds(b)));
         let x = match marked {
             Some(g) if cs > 1 => g.dx + self.nudge(g.piece, bold, px, cs, g.pen, g.dx, r),
             Some(g) => g.dx,
@@ -1801,15 +1961,19 @@ impl TextRenderer {
     fn pens(&self, text: &str, bold: bool, size_px: u32, s: i32, pen: i32) -> Vec<Placed> {
         let mut x = pen;
         let mut placed: Vec<Placed> = self
-            .pieces(text)
-            .map(|(at, _, piece)| {
+            .drawn(text)
+            .into_iter()
+            .map(|d| {
                 let g = Placed {
-                    at,
-                    piece,
+                    at: d.at,
+                    len: d.text.len(),
+                    cluster: d.cluster,
+                    rtl: d.rtl,
+                    piece: d.piece,
                     pen: x,
                     dx: s * x,
                 };
-                x += self.piece_advance(piece, bold, size_px);
+                x += self.piece_advance(d.piece, bold, size_px);
                 g
             })
             .collect();
@@ -1840,8 +2004,11 @@ impl TextRenderer {
         placed
     }
 
-    /// The device x on a canvas at scale `s` of the pen before byte `at` of `text` drawn from
-    /// logical pen x `pen`: where [`TextRenderer::draw_run`] draws that glyph, or the run's end.
+    /// The device x on a canvas at scale `s` of the caret before byte `at` of `text` drawn from
+    /// logical pen x `pen`: where [`TextRenderer::draw_run`] draws the glyph at `at`, or the run's
+    /// end. In bidi text it stands past the cluster before it in the text, on its left edge in a
+    /// right-to-left run, so a typed character lands beside it; at the start, on the first
+    /// cluster's leading edge.
     pub fn caret_x(
         &self,
         text: &str,
@@ -1852,11 +2019,70 @@ impl TextRenderer {
         s: i32,
     ) -> i32 {
         let placed = self.pens(text, bold, size_px, s, pen);
-        let end = || s * (pen + self.measure(text, bold, size_px));
-        placed
-            .iter()
-            .find(|g| g.at >= at)
-            .map_or_else(end, |g| g.dx)
+        let end = s * (pen + self.measure(text, bold, size_px));
+        if self.bidi(text) {
+            return Carets::new(&placed, end, |g| g.dx).at(at);
+        }
+        placed.iter().find(|g| g.at >= at).map_or(end, |g| g.dx)
+    }
+
+    /// The logical x from the pen of the caret before byte `at` of `text`: the advances before it
+    /// in left-to-right text, else where [`TextRenderer::caret_x`] puts it at scale 1.
+    pub fn pen_at(&self, text: &str, at: usize, bold: bool, size_px: u32) -> i32 {
+        if !self.bidi(text) {
+            return self.measure(&text[..at], bold, size_px);
+        }
+        self.caret_x(text, at, 0, bold, size_px, 1)
+    }
+
+    /// [`TextRenderer::pen_at`] for each byte of `at` in bidi text, laid out once.
+    pub(crate) fn pens_at(&self, text: &str, at: &[usize], bold: bool, size_px: u32) -> Vec<i32> {
+        debug_assert!(
+            self.bidi(text),
+            "a prefix measure serves text in its own order"
+        );
+        let placed = self.pens(text, bold, size_px, 1, 0);
+        let carets = Carets::new(&placed, self.measure(text, bold, size_px), |g| g.pen);
+        at.iter().map(|&i| carets.at(i)).collect()
+    }
+
+    /// The boxes the selection of bytes `sel` of `text` covers, left to right, each a part of
+    /// `sel` whole in `text` and on screen with its logical x span from the pen: one box unless
+    /// `sel` crosses a change of direction.
+    pub fn selection_boxes(
+        &self,
+        text: &str,
+        sel: std::ops::Range<usize>,
+        bold: bool,
+        size_px: u32,
+    ) -> Vec<(std::ops::Range<usize>, i32, i32)> {
+        if !self.bidi(text) {
+            let x = |i: usize| self.measure(&text[..i], bold, size_px);
+            return vec![(sel.clone(), x(sel.start), x(sel.end))];
+        }
+        let placed = self.pens(text, bold, size_px, 1, 0);
+        let end = self.measure(text, bold, size_px);
+        let mut boxes: Vec<(std::ops::Range<usize>, i32, i32)> = Vec::new();
+        let mut last = None;
+        for (i, g) in placed.iter().enumerate() {
+            if !sel.contains(&g.at) {
+                continue;
+            }
+            let (l, r) = (g.pen, placed.get(i + 1).map_or(end, |n| n.pen));
+            let bytes = g.at..g.at + g.len;
+            match boxes.last_mut() {
+                Some((range, _, x1))
+                    if last == Some(i.wrapping_sub(1))
+                        && (range.end == bytes.start || range.start == bytes.end) =>
+                {
+                    *range = range.start.min(bytes.start)..range.end.max(bytes.end);
+                    *x1 = r;
+                }
+                _ => boxes.push((bytes, l, r)),
+            }
+            last = Some(i);
+        }
+        boxes
     }
 
     /// The highlight `hl` of bytes `sel` of `text`, drawn from pen x `pen` in `line`, at canvas
@@ -1950,18 +2176,18 @@ impl TextRenderer {
                 .flatten()
                 .map(|(l, r)| (dx + l, dx + r))
         };
+        let first = placed.iter().position(|g| (a..b).contains(&g.at));
+        let last = placed.iter().rposition(|g| (a..b).contains(&g.at));
+        let (before, after) = match (first, last) {
+            (Some(i), Some(j)) => (i.checked_sub(1).map(|k| &placed[k]), placed.get(j + 1)),
+            _ => (
+                placed.iter().rev().find(|g| g.at < a),
+                placed.iter().find(|g| g.at >= b),
+            ),
+        };
         h.beside = (
-            placed
-                .iter()
-                .rev()
-                .find(|g| g.at < a)
-                .and_then(drawn)
-                .map(|(_, r)| r),
-            placed
-                .iter()
-                .find(|g| g.at >= b)
-                .and_then(drawn)
-                .map(|(l, _)| l),
+            before.and_then(drawn).map(|(_, r)| r),
+            after.and_then(drawn).map(|(l, _)| l),
         );
         if let (Some(base), Some((t, b))) = (h.baseline, rows) {
             h.ink_rows = Some((s * base + t, s * base + b));

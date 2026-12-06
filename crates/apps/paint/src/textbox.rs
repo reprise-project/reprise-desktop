@@ -209,6 +209,7 @@ impl TextBox {
             for (i, (line, start, end)) in self.rows(r, &m, w).into_iter().enumerate() {
                 let rect = Rect::new(0, i as i32 * lh, w, lh);
                 let text = &lines[line][start..end];
+                let r = multiedit::line_text(r, &lines[line]);
                 r.draw(&mut c, rect, text, bold, ink, Align::Left, px);
                 if self.font.underline
                     && let Some(base) = r.baseline(rect, bold, px)
@@ -240,8 +241,9 @@ impl TextBox {
                 .unwrap_or(0);
             let (line, start, end) = rows[row];
             let col = pos.col.clamp(start, lines[line].len());
-            let hook = r.hook_room(&lines[line][start..end], bold, px, w);
-            let x = hook + r.measure(&lines[line][start..col], bold, px);
+            let rt = multiedit::line_text(r, &lines[line]);
+            let hook = rt.hook_room(&lines[line][start..end], bold, px, w);
+            let x = hook + rt.pen_at(&lines[line][start..end.max(col)], col - start, bold, px);
             Rect::new(x, row as i32 * lh, 1, lh)
         })
     }

@@ -5927,6 +5927,7 @@ dependencies = [
  "serde",
  "syn 3.0.10",
  "unic-langid",
+ "unicode-bidi",
  "unicode-blocks",
  "unicode-properties",
  "unicode-segmentation",
@@ -7391,6 +7392,12 @@ checksum = "dce1bf08044d4b7a94028c93786f8566047edc11110595914de93362559bc658"
 dependencies = [
  "tinystr",
 ]
+
+[[package]]
+name = "unicode-bidi"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5"
 
 [[package]]
 name = "unicode-blocks"

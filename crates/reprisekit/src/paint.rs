@@ -6,8 +6,8 @@
 use crate::raster::{Canvas, Rect};
 use crate::style::{GlassSpec, Style};
 use crate::taskbar::TaskbarShape;
-use crate::text::{Align, CaretBar, TextRenderer};
-use crate::textedit::{Caret, TextEdit, edit_first_visible};
+use crate::text::{Align, CaretBar, TextRenderer, highlight_by};
+use crate::textedit::{Caret, TextEdit, edit_first_visible, field_pen, field_shown};
 use crate::theme::{ColorScheme, Theme};
 use std::sync::Arc;
 
@@ -297,37 +297,44 @@ fn edit_field(
         }
         None => (own, first, None, true),
     };
-    let at = |i: usize| {
-        if i < first {
-            inner.x
-        } else {
-            inner.x + text.measure(&edit.text[first..i], false, px)
-        }
-    };
+    let (shown, from) = field_shown(text, &edit.text, first);
+    let pen = inner.x + field_pen(text, &edit.text, first, px);
+    let at = |i: usize| (pen + text.pen_at(shown, i.max(from) - from, false, px)).max(inner.x);
+    let from_pen = Rect { x: pen, ..inner };
     let room = Rect::new(inner.x - s, inner.y, inner.width + s, inner.height);
     let line = text
         .line(inner, false, px)
         .map_or(inner, |(y, h)| Rect::new(inner.x, y, inner.width, h))
         .intersect(&inner);
-    let shown = &edit.text[first..];
     let sel = edit.selection();
-    let sel = sel.start.max(first)..sel.end.max(first);
-    let hl = (!sel.is_empty()).then(|| {
-        let (x0, x1) = (at(sel.start), at(sel.end).min(inner.right()));
-        let run = Rect::new(x0, line.y, x1 - x0, line.height);
-        let sel = sel.start - first..sel.end - first;
-        text.highlight(run, shown, sel, inner.x, room, false, px, c.scale())
-            .clear_of_ink(room)
-    });
+    let sel = sel.start.max(from) - from..sel.end.max(from) - from;
+    let boxes = if sel.is_empty() {
+        Vec::new()
+    } else {
+        text.selection_boxes(shown, sel, false, px)
+    };
+    let hls: Vec<_> = (boxes.into_iter())
+        .map(|(part, x0, x1)| {
+            let (x0, x1) = ((pen + x0).max(inner.x), (pen + x1).min(inner.right()));
+            let run = Rect::new(x0, line.y, x1 - x0, line.height);
+            text.highlight(run, shown, part, pen, room, false, px, c.scale())
+                .clear_of_ink(room)
+        })
+        .collect();
     // The device pixels past the run are filled under the text, so a neighbour's ink there
     // stays the text colour.
-    if let Some(hl) = &hl {
+    for hl in &hls {
         hl.fill(c, room, cs.hilight);
     }
     let bar_at = |i: usize| Rect::new(at(i).min(inner.right() - s), line.y, s, line.height);
     let scale = c.scale();
     let x_at = |i: usize| {
-        let x = text.caret_x(shown, i.max(first) - first, inner.x, false, px, scale);
+        let x = text.caret_x(shown, i.max(from) - from, pen, false, px, scale);
+        let x = if pen < inner.x {
+            x.max(scale * inner.x)
+        } else {
+            x
+        };
         x.min(scale * (inner.right() - s))
     };
     let bar = bar_at(edit.caret());
@@ -335,22 +342,35 @@ fn edit_field(
         Some(i) => Some(edit.text.floor_char_boundary(i)),
         None => (caret.shown() && bar_on).then_some(edit.caret()),
     };
-    let shown_bar = drawn.map(|i| CaretBar::ground_at(c, bar_at(i), x_at(i), hl.as_ref(), room));
+    let shown_bar = drawn.map(|i| {
+        let bar = bar_at(i);
+        CaretBar::ground_at(c, bar, x_at(i), highlight_by(&hls, bar), room)
+    });
     if edit.text.is_empty() && !edit.cue().is_empty() {
         text.draw(c, inner, edit.cue(), false, cs.gray_text, Align::Left, px);
     } else {
-        text.draw_in(c, inner, room, room, shown, false, cs.button_text, px);
+        text.draw_in(c, from_pen, room, room, shown, false, cs.button_text, px);
     }
-    if let Some(hl) = &hl {
+    for hl in &hls {
         c.fill_rect(hl.rect, cs.hilight);
-        text.draw_in(c, inner, room, hl.rect, shown, false, cs.hilight_text, px);
+        text.draw_in(
+            c,
+            from_pen,
+            room,
+            hl.rect,
+            shown,
+            false,
+            cs.hilight_text,
+            px,
+        );
         text.draw_overhang(c, hl, room, cs.hilight_text);
     }
     if let Some(run) = run {
         let base = text
             .baseline(inner, false, px)
             .unwrap_or(inner.bottom() - 3 * s);
-        let (x0, x1) = (at(run.start.max(first)), at(run.end.max(first)));
+        let (a, b) = (at(run.start), at(run.end));
+        let (x0, x1) = (a.min(b), a.max(b));
         let ul = Rect::new(x0, base + s, x1 - x0, s).intersect(&inner);
         c.fill_rect(ul, cs.button_text);
     }

@@ -1338,7 +1338,7 @@ pub fn edit_first_visible(
     first_visible_at(text, &edit.text, edit.caret(), inner_w, px, first)
 }
 
-/// Byte index of the leftmost visible character so byte `at` of `s` stays inside a field `inner_w` px wide. Scrolls by whole characters; each walk stops once past `inner_w`, so the cost follows what is on screen.
+/// Byte index of the leftmost visible character so byte `at` of `s` stays inside a field `inner_w` px wide. Scrolls by whole characters; each walk stops once past `inner_w`, so the cost follows what is on screen. Bidi text lays out whole and scrolls by the advances before the returned byte ([`field_pen`]).
 pub fn first_visible_at(
     text: &crate::text::TextRenderer,
     s: &str,
@@ -1347,6 +1347,9 @@ pub fn first_visible_at(
     px: u32,
     first: usize,
 ) -> usize {
+    if text.bidi(s) {
+        return bidi_first_visible(text, s, at, inner_w, px, first);
+    }
     let adv = |ch| text.advance(ch, false, px);
     let at = s.floor_char_boundary(at);
     let mut first = first.min(s.len());
@@ -1381,6 +1384,65 @@ pub fn first_visible_at(
         first = i;
     }
     first
+}
+
+/// [`first_visible_at`] for bidi text: the piece boundary whose advances before it, as a scroll in
+/// px, keep the caret before byte `at` inside the field and leave no room past the text's end.
+fn bidi_first_visible(
+    text: &crate::text::TextRenderer,
+    s: &str,
+    at: usize,
+    inner_w: i32,
+    px: u32,
+    first: usize,
+) -> usize {
+    let caret = text.pen_at(s, s.floor_char_boundary(at), false, px);
+    let scroll = text.prefix_widths(s, false, px);
+    let x = scroll.last().map_or(0, |&(_, x)| x);
+    let k = scroll.partition_point(|&(b, _)| b < first.min(s.len()));
+    let k = if caret < scroll[k].1 {
+        scroll.partition_point(|&(_, x)| x <= caret) - 1
+    } else if caret > scroll[k].1 + inner_w {
+        scroll.partition_point(|&(_, x)| x < caret - inner_w)
+    } else {
+        k
+    };
+    let fill = scroll.partition_point(|&(_, at)| at < x - inner_w);
+    scroll[k.min(fill)].0
+}
+
+/// The logical x the text of field `s` scrolled to byte `first` draws from, a field's pen at 0:
+/// past the text before `first`, or for bidi text laid out whole, left by its advances.
+pub fn field_pen(text: &crate::text::TextRenderer, s: &str, first: usize, px: u32) -> i32 {
+    match text.bidi(s) {
+        true => -text.measure(&s[..first], false, px),
+        false => 0,
+    }
+}
+
+/// The text field `s` scrolled to byte `first` draws, and the byte it starts at: `s` from `first`,
+/// or bidi text whole ([`field_pen`]).
+pub fn field_shown<'s>(
+    text: &crate::text::TextRenderer,
+    s: &'s str,
+    first: usize,
+) -> (&'s str, usize) {
+    match text.bidi(s) {
+        true => (s, 0),
+        false => (&s[first..], first),
+    }
+}
+
+/// Byte index in field text `s` scrolled to byte `first` nearest `x` px from the field's pen, as [`index_at`] reads the text the field draws.
+pub fn field_index_at(
+    text: &crate::text::TextRenderer,
+    s: &str,
+    first: usize,
+    x: i32,
+    px: u32,
+) -> usize {
+    let (shown, from) = field_shown(text, s, first);
+    from + index_at(text, shown, x - field_pen(text, s, first, px), px)
 }
 
 /// The scroll offset one character on for a drag resting `x` px into a field `inner_w` px wide that shows `s` from byte `first`, None when it stays: back a character in the `band` px at the left (or left of the field) while text is hidden there, on one in the band at the right while text runs past it. The host calls it on a tick while the drag rests.
@@ -1437,7 +1499,7 @@ pub fn paths_line<P: AsRef<std::path::Path>>(paths: &[P]) -> String {
         .join(" ")
 }
 
-/// Byte index in `s` nearest to `x` px: the grapheme cluster boundary whose prefix advance is closest, so a click on a cluster's right half lands after it; ties go earlier. The walk stops at the first prefix reaching `x`.
+/// Byte index in `s` nearest to `x` px: the grapheme cluster boundary whose caret stands closest, so a click on a cluster's right half lands after it in left-to-right text; ties go earlier. Without right-to-left text the walk stops at the first prefix reaching `x`.
 pub fn index_at(text: &crate::text::TextRenderer, s: &str, x: i32, px: u32) -> usize {
     index_at_weight(text, s, x, false, px)
 }
@@ -1451,6 +1513,13 @@ pub fn index_at_weight(
     px: u32,
 ) -> usize {
     use unicode_segmentation::UnicodeSegmentation;
+    if text.bidi(s) {
+        let ends = s.grapheme_indices(true).map(|(i, c)| i + c.len());
+        let at: Vec<usize> = std::iter::once(0).chain(ends).collect();
+        let pens = text.pens_at(s, &at, bold, px);
+        let nearest = (0..at.len()).min_by_key(|&k| (pens[k] - x).abs());
+        return nearest.map_or(0, |k| at[k]);
+    }
     let mut best = (0usize, x.abs());
     let mut pen = 0;
     for (i, cluster) in s.grapheme_indices(true) {
