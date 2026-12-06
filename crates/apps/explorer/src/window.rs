@@ -681,11 +681,15 @@ pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
         if let Some(r) = lay.tree {
             let tl = treeview::layout(&ex.tree, &ctx.text, px, r, &ctx.theme.controls());
             folders = Some(treeview::access(
-                &ex.tree, &tl, &ctx.text, px, tree, pane, "folders",
+                &ex.tree,
+                &tl,
+                &ctx.text,
+                px,
+                tree,
+                pane,
+                "folders",
+                ex.explorer_bar.title.as_str(),
             ));
-            if let Some(n) = tree.get_mut(Tree::id_of(pane, "folders")) {
-                n.set_label(ex.explorer_bar.title.as_str());
-            }
         }
     }
     if let Some(r) = lay.tasks {
@@ -735,13 +739,16 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
     if let (Some(bl), Some(r)) = (&lay.bar, lay.tree) {
         let pane = explorerbar::access(&ex.explorer_bar, bl, tree, ROOT);
         let tl = treeview::layout(&ex.tree, &ctx.text, px, r, &cm);
-        let name = "navigation";
         folders = Some(treeview::access(
-            &ex.tree, &tl, &ctx.text, px, tree, pane, name,
+            &ex.tree,
+            &tl,
+            &ctx.text,
+            px,
+            tree,
+            pane,
+            "navigation",
+            &tr!("navigation-tree"),
         ));
-        if let Some(n) = tree.get_mut(Tree::id_of(pane, name)) {
-            n.set_label(tr!("navigation-tree"));
-        }
     }
     if let Some(r) = sl.details {
         let dl = detailspane::layout(&ex.details, &ctx.text, px, r, &cm);

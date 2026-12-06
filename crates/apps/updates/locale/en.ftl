@@ -94,6 +94,8 @@ balloon-request-later = Finish the firmware update
 
 ## Window and tray
 updates-title = Software Updates
+# The spoken name of the update list.
+list = Updates
 column-name = Name
 column-version = Version
 column-type = Type

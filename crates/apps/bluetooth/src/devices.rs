@@ -441,10 +441,8 @@ impl Devices {
             tree,
             panel,
             "devices",
+            &tr!("devices-list"),
         );
-        if let Some(n) = tree.get_mut(Tree::id_of(panel, "devices")) {
-            n.set_label(tr!("devices-list"));
-        }
         if self.list_focus {
             tree.set_focus(row);
         }

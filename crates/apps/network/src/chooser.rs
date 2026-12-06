@@ -771,10 +771,8 @@ impl Chooser {
             tree,
             ROOT,
             "networks",
+            &tr!("chooser-list"),
         );
-        if let Some(n) = tree.get_mut(Tree::id_of(ROOT, "networks")) {
-            n.set_label(tr!("chooser-list"));
-        }
         self.button.access(tree, ROOT, &ctx.text, px);
         let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));
         tree.set_focus(popup.unwrap_or(row));

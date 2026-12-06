@@ -25,6 +25,7 @@ list-services = Services
 list-users = Users
 list-networking = Connections
 list-devices = Devices
+list-sensors = Sensors
 column-status = Status
 task-untitled = Untitled window
 program-not-responding = { $name } (Not Responding)

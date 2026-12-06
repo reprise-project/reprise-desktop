@@ -382,6 +382,7 @@ impl Viewer {
                 tree,
                 pane,
                 "outline",
+                &tr!("side-bookmarks"),
             ));
         }
         let t = self.thumbs_frame(ctx)?;

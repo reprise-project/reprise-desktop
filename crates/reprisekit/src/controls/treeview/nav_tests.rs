@@ -134,7 +134,7 @@ fn access_lists_the_groups_and_their_rows_without_the_gaps() {
     let text = TextRenderer::load(&FontConfig::default());
     let lay = layout(&tv, &text, 12, PANE, &cm());
     let mut t = access::Tree::window("Explorer", (400, 400));
-    access(&tv, &lay, &text, 12, &mut t, access::ROOT, "nav");
+    access(&tv, &lay, &text, 12, &mut t, access::ROOT, "nav", "Tree");
     let items: Vec<String> = (t.nodes())
         .filter(|(_, n)| n.role() == Role::TreeItem)
         .filter_map(|(_, n)| n.label().map(str::to_string))

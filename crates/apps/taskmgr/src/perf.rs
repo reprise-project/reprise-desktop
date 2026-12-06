@@ -1739,10 +1739,8 @@ pub fn access(
         tree,
         ROOT,
         "devices",
+        &tr!("list-devices"),
     );
-    if let Some(n) = tree.get_mut(Tree::id_of(ROOT, "devices")) {
-        n.set_label(tr!("list-devices"));
-    }
     let sp = spec(lay.pane);
     let shown = shown(t);
     for ((rs, row), a) in sp.rows.iter().zip(&lay.rows).zip(&shown.art) {
@@ -1783,7 +1781,12 @@ pub fn access(
         && !t.perf.sensors.view.rows.is_empty()
     {
         let l = t.perf.sensors.layout(r, ctx);
-        sensors = Some(t.perf.sensors.view.access(&l, tree, ROOT, "sensors"));
+        sensors = Some(
+            t.perf
+                .sensors
+                .view
+                .access(&l, tree, ROOT, "sensors", &tr!("list-sensors")),
+        );
     }
     (focus, sensors)
 }

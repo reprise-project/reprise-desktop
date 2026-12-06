@@ -780,11 +780,15 @@ impl Folder {
         let pl = taskpane::layout(&self.pane, &ctx.text, px, pane_r, &ctx.theme.controls());
         taskpane::access(&self.pane, &pl, tree, ROOT);
         let ll = self.list.layout(list_r, ctx);
-        let row = self
-            .list
-            .view
-            .access_editing(&ll, &ctx.text, px, tree, ROOT, "connections");
-        name_list(tree);
+        let row = self.list.view.access_editing(
+            &ll,
+            &ctx.text,
+            px,
+            tree,
+            ROOT,
+            "connections",
+            &tr!("folder-list"),
+        );
         let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));
         tree.set_focus(popup.unwrap_or(row));
     }
@@ -900,13 +904,6 @@ fn redraw(changed: bool) -> Outcome {
         Outcome::Redraw
     } else {
         Outcome::None
-    }
-}
-
-/// Names the connection list [`Folder::access`] and `access_shell` push under the root.
-fn name_list(tree: &mut Tree) {
-    if let Some(n) = tree.get_mut(Tree::id_of(ROOT, "connections")) {
-        n.set_label(tr!("folder-list"));
     }
 }
 

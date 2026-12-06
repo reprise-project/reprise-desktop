@@ -617,6 +617,8 @@ pub fn draw_tile(
     );
 }
 
+/// The tile list's `access` part: a list named `name`, a header or option per entry. Returns the
+/// selected option's node, else the list.
 pub fn access(
     list: &TileList,
     lay: &Layout,
@@ -624,8 +626,10 @@ pub fn access(
     tree: &mut Tree,
     parent: NodeId,
     key: impl std::hash::Hash,
+    name: &str,
 ) -> NodeId {
     let mut n = access::node(Role::ListBox, lay.inner);
+    n.set_label(name);
     access::focusable(&mut n, true);
     let id = tree.push(parent, key, n);
     let mut focus = id;
@@ -673,6 +677,28 @@ mod tests {
             ],
             ..TileList::new(TILE_H)
         }
+    }
+
+    #[test]
+    fn access_names_the_list_and_its_options() {
+        use crate::access::{ROOT, Tree};
+        let list = grouped();
+        let lay = layout(&list, BOX, &ControlMetrics::CLASSIC);
+        let mut tree = Tree::window("", (BOX.width, BOX.height));
+        access(
+            &list,
+            &lay,
+            |i| (format!("tile {i}"), String::new()),
+            &mut tree,
+            ROOT,
+            "tiles",
+            "Devices",
+        );
+        assert!(
+            tree.find(Role::ListBox, "Devices").is_some(),
+            "the list's name"
+        );
+        assert!(tree.find(Role::ListBoxOption, "tile 0").is_some());
     }
 
     #[test]

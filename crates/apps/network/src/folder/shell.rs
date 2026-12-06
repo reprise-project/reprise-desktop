@@ -626,11 +626,15 @@ impl Folder {
         let cl = self.cmdbar_layout(sl.command, ctx);
         let commands = self.shell.cmdbar.access(&cl, tree, ROOT);
         let ll = self.list.layout(sl.list, ctx);
-        let row = self
-            .list
-            .view
-            .access_editing(&ll, &ctx.text, px, tree, ROOT, "connections");
-        super::name_list(tree);
+        let row = self.list.view.access_editing(
+            &ll,
+            &ctx.text,
+            px,
+            tree,
+            ROOT,
+            "connections",
+            &tr!("folder-list"),
+        );
         let cm = ctx.theme.controls();
         let dl = detailspane::layout(&self.shell.details, &ctx.text, px, sl.details, &cm);
         detailspane::access(&self.shell.details, &dl, tree, ROOT);

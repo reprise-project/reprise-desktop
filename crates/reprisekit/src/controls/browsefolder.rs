@@ -616,7 +616,16 @@ impl BrowseFolder {
             "prompt",
             access::static_text(lay.prompt, &self.prompt, true),
         );
-        let tv = treeview::access(&self.tree, &lay.tree, text, px, tree, root, "tree");
+        let tv = treeview::access(
+            &self.tree,
+            &lay.tree,
+            text,
+            px,
+            tree,
+            root,
+            "tree",
+            &tr!("browsefolder-tree"),
+        );
         let new_folder = tree.push(
             root,
             "new folder",

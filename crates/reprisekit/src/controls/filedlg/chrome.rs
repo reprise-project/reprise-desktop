@@ -1668,12 +1668,19 @@ impl FileDlg {
         let field = nav.crumbs.editing().then_some(&nav.crumbs.edit);
         let nodes = navrow::access(nav, &ch.nav, field, text, px, &cm, tree, parent);
         let bar = commandbar::access(&self.chrome.bar, &ch.bar, tree, parent, "commands");
-        let pane = ch
-            .tree
-            .map(|tl| treeview::access(&self.chrome.tree, &tl, text, px, tree, parent, "navpane"));
-        if let Some(n) = tree.get_mut(crate::access::Tree::id_of(parent, "navpane")) {
-            n.set_label(tr!("filedlg-navigation"));
-        }
+        let pane = ch.tree.map(|tl| {
+            let name = tr!("filedlg-navigation");
+            treeview::access(
+                &self.chrome.tree,
+                &tl,
+                text,
+                px,
+                tree,
+                parent,
+                "navpane",
+                &name,
+            )
+        });
         match self.focus {
             Focus::Address => Some(nodes.address),
             Focus::Search => Some(nodes.search),

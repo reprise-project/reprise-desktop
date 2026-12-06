@@ -1163,8 +1163,9 @@ fn a_long_tree_publishes_the_rows_in_view_under_their_ancestors() {
     );
     tv.top = 101;
     let mut t = Tree::window("", (200, 120));
-    access(&tv, &lay, &text, 11, &mut t, ROOT, "tree");
+    access(&tv, &lay, &text, 11, &mut t, ROOT, "tree", "Tree");
     let list = t.get(ROOT).unwrap().children()[0];
+    assert_eq!(t.find(Role::Tree, "Tree"), Some(list), "the tree's name");
     let node = t.get(list).unwrap();
     assert_eq!(node.scroll_y(), Some(101.0 * f64::from(lay.row_h)));
     let top = node.children();
@@ -1213,7 +1214,7 @@ fn a_tree_item_counts_among_its_siblings_and_reveals_by_its_visible_row() {
         &ControlMetrics::CLASSIC,
     );
     let mut t = Tree::window("", (200, 120));
-    access(&tv, &lay, &text, 11, &mut t, ROOT, "tree");
+    access(&tv, &lay, &text, 11, &mut t, ROOT, "tree", "Tree");
     let list = t.get(ROOT).unwrap().children()[0];
     let roots = t.get(list).unwrap().children().to_vec();
     let b = t.get(roots[1]).unwrap();
@@ -1590,7 +1591,7 @@ fn a_row_with_a_box_offers_the_toggle_a_reader_clicks_on_the_box() {
         &ControlMetrics::CLASSIC,
     );
     let mut t = Tree::window("", (200, 300));
-    access(&tv, &lay, &text, px, &mut t, ROOT, "tree");
+    access(&tv, &lay, &text, px, &mut t, ROOT, "tree", "Tree");
     let row = |name: &str| {
         (t.nodes())
             .find(|(_, n)| n.role() == Role::TreeItem && n.label() == Some(name))
@@ -1651,7 +1652,7 @@ fn an_explorer_root_without_a_box_offers_no_toggle() {
         &ControlMetrics::CLASSIC,
     );
     let mut t = Tree::window("", (200, 300));
-    access(&tv, &lay, &text, px, &mut t, ROOT, "tree");
+    access(&tv, &lay, &text, px, &mut t, ROOT, "tree", "Tree");
     let desktop = (t.nodes())
         .find(|(_, n)| n.role() == Role::TreeItem && n.label() == Some("Desktop"))
         .map(|(_, n)| n.clone())

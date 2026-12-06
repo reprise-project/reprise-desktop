@@ -349,7 +349,7 @@ impl Window {
     pub fn access(&self, tree: &mut Tree, text: &TextRenderer, px: u32, cm: &ControlMetrics) {
         let focus = self.form.access(tree, ROOT, text, px);
         let lay = listview::layout(&self.list, self.list_rect(), cm);
-        let row = self.list.access(&lay, tree, ROOT, "updates");
+        let row = self.list.access(&lay, tree, ROOT, "updates", &tr!("list"));
         if let Some(f) = if self.list_focus { Some(row) } else { focus } {
             tree.set_focus(f);
         }

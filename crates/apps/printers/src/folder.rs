@@ -803,17 +803,10 @@ impl Folder {
             tree,
             ROOT,
             "printers",
+            &tr!("folder-list"),
         );
-        name_list(tree);
         let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));
         tree.set_focus(popup.unwrap_or(row));
-    }
-}
-
-/// Names the printer list [`Folder::access`] and `access_shell` push under the root.
-fn name_list(tree: &mut Tree) {
-    if let Some(n) = tree.get_mut(Tree::id_of(ROOT, "printers")) {
-        n.set_label(tr!("folder-list"));
     }
 }
 

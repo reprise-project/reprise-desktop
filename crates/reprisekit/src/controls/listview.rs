@@ -1801,18 +1801,21 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
     /// a clickable disclosure triangle named after the row. The list's
     /// bounds are the body, so a row scrolled out lies outside them, where a reader can ask to
     /// scroll it in. Returns the focused row's node when the list has the focus, else the list.
+    /// `name` is the list's spoken name.
     pub fn access(
         &self,
         lay: &Layout,
         tree: &mut Tree,
         parent: NodeId,
         key: impl std::hash::Hash,
+        name: &str,
     ) -> NodeId {
-        self.access_rows(lay, None, tree, parent, key)
+        self.access_rows(lay, None, tree, parent, key, name)
     }
 
     /// [`ListView::access`] for a list whose rows rename in place: an open name edit is a text
     /// input under its row, and it takes the focus.
+    #[expect(clippy::too_many_arguments)]
     pub fn access_editing(
         &self,
         lay: &Layout,
@@ -1821,8 +1824,9 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         tree: &mut Tree,
         parent: NodeId,
         key: impl std::hash::Hash,
+        name: &str,
     ) -> NodeId {
-        self.access_rows(lay, Some((text, px)), tree, parent, key)
+        self.access_rows(lay, Some((text, px)), tree, parent, key, name)
     }
 
     /// The header's `access` part: a group of column headers in column order, the sorted one
@@ -1873,9 +1877,11 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         tree: &mut Tree,
         parent: NodeId,
         key: impl std::hash::Hash,
+        name: &str,
     ) -> NodeId {
         self.access_header(lay, tree, parent, (&key, "header"));
         let mut n = access::node(Role::ListBox, lay.body);
+        n.set_label(name);
         n.set_multiselectable();
         access::focusable(&mut n, true);
         let row_h = f64::from(lay.row_h());
