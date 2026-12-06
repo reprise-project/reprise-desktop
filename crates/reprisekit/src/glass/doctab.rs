@@ -1,6 +1,6 @@
 //! Glass's document tab over the frame's glass ([`Part::GlassTab`]), drawn from shapes at the
 //! style's scale: washes the glass shows through when closed or hot, a near-solid face when open.
-//! Onyx's document tab (`onyxtabs`) is the same shape in its own inks.
+//! The document tab off the glass (`docstrip`) is the same shape in a style's own inks.
 
 use crate::raster::Insets;
 use crate::shape::{Px, Stops, centre, draw, premul, rounded4, shares};

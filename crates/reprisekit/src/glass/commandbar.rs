@@ -24,8 +24,10 @@ const BAR_FLAT_STOPS: [(f64, Color); 2] = [
 const BAR_EDGE_ROWS: [Color; 3] = [
     Color::rgb(0xE4, 0xEF, 0xFB),
     Color::rgb(0xCD, 0xDA, 0xEA),
-    Color::rgb(0xA0, 0xAF, 0xC3),
+    FOOT_LINE,
 ];
+/// The band's bottom row, which a document strip under it also stands its tabs on.
+pub(super) const FOOT_LINE: Color = Color::rgb(0xA0, 0xAF, 0xC3);
 /// The end columns take white over the band at this alpha, above the edge rows.
 pub(super) const BAR_END_LIGHT: u8 = 0x80;
 
