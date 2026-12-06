@@ -196,7 +196,7 @@ impl TextBox {
         ink.fold(multiedit::widest_px(t, m, &self.edit), i32::max)
     }
 
-    /// One byte of coverage per pixel of a `w`x`h` box, full on every pixel the text touches.
+    /// One byte of coverage per pixel of a `w`x`h` box, the text's anti-aliased coverage, read from the red channel of white ink as `Canvas::ink_coverage` does.
     /// An underline runs one px under the baseline, as wide as the row's text.
     pub fn cover(&self, w: i32, h: i32) -> Vec<u8> {
         let mut c = Canvas::new(w.max(1) as u32, h.max(1) as u32);
@@ -219,10 +219,7 @@ impl TextBox {
                 }
             }
         });
-        c.pixels
-            .iter()
-            .map(|p| if p >> 24 != 0 { 0xFF } else { 0 })
-            .collect()
+        c.pixels.iter().map(|&p| (p >> 16) as u8).collect()
     }
 
     /// The caret's rect in a box `w` px wide, one pixel wide and a line tall. At a soft break
