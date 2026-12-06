@@ -78,7 +78,7 @@ impl State {
             blur: Vec::new(),
             blur_ops: Default::default(),
             client_glass: Vec::new(),
-            sheeted: false,
+            sheeted: None,
             content,
             surface,
             dim,

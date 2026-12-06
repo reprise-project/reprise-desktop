@@ -939,12 +939,13 @@ pub fn render_navrow(style: reprisekit::glass::Style, n: i32) -> Canvas {
     c
 }
 
-/// An inactive window, then the sheet a peek draws in its place, over the stripes, 950x150.
+/// An inactive window, then the glass sheet and the outline a peek draws in its place, over the
+/// stripes, 950x150.
 fn render_glass_peek_sheet(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let caption_text = TextRenderer::load(&theme.look.style().unwrap().caption_text.font());
     let mut c = blurred_stripes(950, 150);
-    let g = FrameGeometry::layout(&theme.metrics, 400, 90, false, Chrome::WINDOW);
+    let g = FrameGeometry::layout(&theme.metrics, 290, 90, false, Chrome::WINDOW);
     let st = FrameState {
         title: "before.txt - Notepad",
         active: false,
@@ -958,10 +959,12 @@ fn render_glass_peek_sheet(theme: &Theme) -> Canvas {
     look::draw_frame(&mut f, theme, &text, &caption_text, &g, &st);
     f.fill_rect(g.client, Color::rgb(0xFF, 0xFF, 0xFF));
     c.blit_over(15, 10, &f);
-    let mut sheet = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-    let r = sheet.bounds();
-    look::draw_sheet(&mut sheet, theme, r);
-    c.blit_over(485, 10, &sheet);
+    for (x, kind) in [(330, look::Sheet::Glass), (645, look::Sheet::Outline)] {
+        let mut sheet = Canvas::new(g.total.0 as u32, g.total.1 as u32);
+        let r = sheet.bounds();
+        look::draw_sheet(&mut sheet, theme, r, kind);
+        c.blit_over(x, 10, &sheet);
+    }
     c
 }
 

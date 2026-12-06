@@ -43,33 +43,45 @@ pub fn draw_frame(
     }
 }
 
-/// Width of a sheet's fixed edges in `theme`'s look, logical (the plain glass inside may stretch from one pixel); None in a look that draws no sheet ([`draw_sheet`]).
-pub fn sheet_edge(theme: &Theme) -> Option<i32> {
-    let p = theme.look.style()?.part(crate::style::Part::WindowSheet)?;
+/// How a window a peek hides is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sheet {
+    /// The frame's glass over the whole window, blurring what lies behind: a peek at another window.
+    Glass,
+    /// The window's outline round a faint wash, leaving what lies behind readable: a desktop peek.
+    Outline,
+}
+
+impl Sheet {
+    fn part(self) -> crate::style::Part {
+        match self {
+            Sheet::Glass => crate::style::Part::WindowSheet,
+            Sheet::Outline => crate::style::Part::WindowOutline,
+        }
+    }
+}
+
+/// Width of `sheet`'s fixed edges in `theme`'s look, logical (the plain middle may stretch from one pixel); None in a look that draws no sheet ([`draw_sheet`]).
+pub fn sheet_edge(theme: &Theme, sheet: Sheet) -> Option<i32> {
+    let p = theme.look.style()?.part(sheet.part())?;
     Some(p.sizing.left)
 }
 
-/// Draw a window a peek hides as a sheet over `r` (canvas pixels at the theme's scale), unfocused. Nothing in a look without one.
-pub fn draw_sheet(canvas: &mut Canvas, theme: &Theme, r: Rect) {
-    use crate::style::{Part, State};
+/// Draw a window a peek hides as `sheet` over `r` (canvas pixels at the theme's scale), unfocused. Nothing in a look without one.
+pub fn draw_sheet(canvas: &mut Canvas, theme: &Theme, r: Rect, sheet: Sheet) {
+    use crate::style::State;
     if let Some(s) = theme.look.style() {
-        s.draw(
-            canvas,
-            r,
-            Part::WindowSheet,
-            State::Inactive,
-            theme.scale.max(1),
-        );
+        s.draw(canvas, r, sheet.part(), State::Inactive, theme.scale.max(1));
     }
 }
 
 /// Whether point (`x`, `y`) of a `size` sheet (logical, from its top left) takes the pointer:
 /// the clear pixels of its rounded corners pass through. False in a look without a sheet.
-pub fn sheet_takes(look: &Look, size: (i32, i32), x: i32, y: i32) -> bool {
-    use crate::style::{Part, State};
+pub fn sheet_takes(look: &Look, sheet: Sheet, size: (i32, i32), x: i32, y: i32) -> bool {
+    use crate::style::State;
     let r = Rect::new(0, 0, size.0, size.1);
     look.style()
-        .is_some_and(|s| s.opaque_at(Part::WindowSheet, State::Inactive, r, 1, x, y))
+        .is_some_and(|s| s.opaque_at(sheet.part(), State::Inactive, r, 1, x, y))
 }
 
 /// The frame's plain glass where it runs down under a client's top
@@ -686,40 +698,47 @@ mod tests {
 
     #[test]
     fn only_glass_draws_a_hidden_window_as_a_sheet() {
-        assert_eq!(sheet_edge(&theme_for(Interface::Glass)), Some(8));
-        assert_eq!(sheet_edge(&theme_for(Interface::Classic)), None);
-        assert_eq!(sheet_edge(&theme_for(Interface::Blue)), None);
-        let theme = theme_for(Interface::Glass);
-        let mut c = Canvas::new(1, 1);
-        draw_sheet(&mut c, &theme, Rect::new(-50, -40, 100, 80));
-        let style = theme.look.style().unwrap();
-        let p = style.part(crate::style::Part::WindowSheet).unwrap();
-        let f = p.frame(crate::style::State::Inactive);
-        assert_eq!(
-            c.get(0, 0),
-            p.atlas.get(f.x + 8, f.y + 8),
-            "the middle is the unfocused sheet's plain glass"
-        );
+        for sheet in [Sheet::Glass, Sheet::Outline] {
+            assert_eq!(sheet_edge(&theme_for(Interface::Glass), sheet), Some(8));
+            assert_eq!(sheet_edge(&theme_for(Interface::Classic), sheet), None);
+            assert_eq!(sheet_edge(&theme_for(Interface::Blue), sheet), None);
+            let theme = theme_for(Interface::Glass);
+            let mut c = Canvas::new(1, 1);
+            draw_sheet(&mut c, &theme, Rect::new(-50, -40, 100, 80), sheet);
+            let style = theme.look.style().unwrap();
+            let p = style.part(sheet.part()).unwrap();
+            let f = p.frame(crate::style::State::Inactive);
+            assert_eq!(
+                c.get(0, 0),
+                p.atlas.get(f.x + 8, f.y + 8),
+                "{sheet:?}: the middle is the unfocused sheet's plain middle"
+            );
+        }
     }
 
     #[test]
     fn a_sheet_takes_the_pointer_but_its_clear_corners_pass_it() {
         let glass = theme_for(Interface::Glass).look;
         let size = (100, 80);
-        for (x, y) in [(50, 40), (8, 0), (0, 40), (99, 40), (50, 79)] {
-            assert!(
-                sheet_takes(&glass, size, x, y),
-                "({x}, {y}) is on the sheet"
-            );
-        }
-        for (x, y) in [(0, 0), (99, 0), (0, 79), (99, 79)] {
-            assert!(
-                !sheet_takes(&glass, size, x, y),
-                "corner ({x}, {y}) is clear"
-            );
+        for sheet in [Sheet::Glass, Sheet::Outline] {
+            for (x, y) in [(50, 40), (8, 0), (0, 40), (99, 40), (50, 79)] {
+                assert!(
+                    sheet_takes(&glass, sheet, size, x, y),
+                    "{sheet:?}: ({x}, {y}) is on the sheet"
+                );
+            }
+            for (x, y) in [(0, 0), (99, 0), (0, 79), (99, 79)] {
+                assert!(
+                    !sheet_takes(&glass, sheet, size, x, y),
+                    "{sheet:?}: corner ({x}, {y}) is clear"
+                );
+            }
         }
         let classic = theme_for(Interface::Classic).look;
-        assert!(!sheet_takes(&classic, size, 50, 40), "no sheet in Classic");
+        assert!(
+            !sheet_takes(&classic, Sheet::Glass, size, 50, 40),
+            "no sheet in Classic"
+        );
     }
 
     #[test]

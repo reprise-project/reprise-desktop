@@ -203,9 +203,9 @@ pub struct Window {
     blur_ops: crate::clientglass::BlurOps,
     /// The frame's glass under each `blur` rect while Glass draws it.
     client_glass: Vec<ClientGlass>,
-    /// `draw_sheet` drew the window as a sheet and `unsheet` has not put
-    /// its frame's nodes back yet.
-    pub sheeted: bool,
+    /// The sheet `draw_sheet` drew the window as, until `unsheet` puts its
+    /// frame's nodes back.
+    pub sheeted: Option<reprisekit::look::Sheet>,
     /// Client surface tree at the client area's top-left, offset by its window geometry; popups
     /// above.
     pub content: TreeId,
@@ -650,6 +650,12 @@ impl Window {
 
     pub fn client_glass(&self) -> &[ClientGlass] {
         &self.client_glass
+    }
+
+    /// The glass blurring what lies behind the frame, or a sheet.
+    #[cfg(test)]
+    pub fn frame_glass(&self) -> Option<&crate::glass::Pane> {
+        self.glass.pane()
     }
 
     pub fn has_frame(&self) -> bool {

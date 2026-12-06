@@ -1,10 +1,12 @@
 //! Peek: resting the pointer on a live preview in a task button's panel (or
 //! on the Show desktop strip), or selecting an Alt+Tab entry, for `PEEK_MS` turns
 //! off the `content` tree of every other window (every window, for the strip or
-//! the Desktop entry). Under Glass with transparency on, each becomes a sheet of
-//! the frame's glass with title and caption buttons gone (`State::is_sheet`);
-//! otherwise its bare frame stays. Popups and subsurfaces go with `content`.
-//! Leaving puts back the enabled states the peek found.
+//! the Desktop entry). Under Glass with transparency on, each becomes a sheet
+//! with title and caption buttons gone (`State::is_sheet`): for the desktop an
+//! outline with no glass or shadow, so the desktop reads through it; behind a
+//! window the frame's glass. Otherwise its bare frame stays. Popups and
+//! subsurfaces go with `content`. Leaving puts back the enabled states the peek
+//! found. A peek starting takes down any tip; with peek on, the strip has none.
 //!
 //! The target draws above every other window while the peek runs (`hoist`,
 //! render only); focus and stacking keep the real order. A sheet swallows the
@@ -23,6 +25,7 @@ use smithay::reexports::calloop::{
     timer::{TimeoutAction, Timer},
 };
 
+use reprisekit::look::Sheet;
 use reprisescene::NodeId;
 
 use crate::{compositor::State, config::Config, window::WindowId};
@@ -87,6 +90,14 @@ impl Peek {
     /// The trees drawn above every window, bottom first: the target and what goes with it.
     pub fn hoisted(&self) -> &[NodeId] {
         &self.hoisted
+    }
+
+    /// How the windows this peek hides are drawn: outlines for the desktop, glass behind a window.
+    pub fn sheet(&self) -> Sheet {
+        match self.running {
+            Some(PeekTarget::Desktop) => Sheet::Outline,
+            _ => Sheet::Glass,
+        }
     }
 
     /// The running peek turned `w`'s content off.
@@ -258,6 +269,7 @@ fn disarm(state: &mut State) {
 }
 
 fn hide_all(state: &mut State) {
+    crate::tooltip::hide(state);
     let all: Vec<WindowId> = state.windows.iter().map(|w| w.id).collect();
     for w in all {
         hide_one(state, w);
@@ -336,8 +348,9 @@ fn hide_one(state: &mut State, w: WindowId) {
         let was = state.scene.outputs_of(tree);
         state.scene.set_enabled(content, false);
         // A sheet the switch from another target left (`put_back`) is
-        // drawn already.
-        if state.is_sheet(w) && !state.win(w).is_some_and(|x| x.sheeted) {
+        // drawn already, unless the new target draws another kind.
+        let kind = state.peek.sheet();
+        if state.is_sheet(w) && state.win(w).is_some_and(|x| x.sheeted != Some(kind)) {
             state.redraw_frame(w);
         }
         state.redraw_nodes(was, &[tree.into()]);
@@ -387,7 +400,7 @@ fn put_back(state: &mut State, restore: &[(WindowId, bool)]) {
             state.scene.set_enabled(content, enabled);
             state.redraw_nodes(was, &[tree.into()]);
         }
-        if state.win(w).is_some_and(|x| x.sheeted) && !stays_hidden(state, w) {
+        if state.win(w).is_some_and(|x| x.sheeted.is_some()) && !stays_hidden(state, w) {
             state.redraw_frame(w);
         }
     }
@@ -814,6 +827,42 @@ mod tests {
             Some(above),
             "the peek is over"
         );
+    }
+
+    /// `w`'s sheet, whether glass blurs what lies behind it, and whether it casts a shadow.
+    fn drawn(h: &crate::harness::Harness, w: WindowId) -> (Option<Sheet>, bool, bool) {
+        let x = h.state.win(w).unwrap();
+        let shadow = x.shadow.iter().any(|&b| h.state.scene.enabled(b));
+        (x.sheeted, x.frame_glass().is_some(), shadow)
+    }
+
+    #[test]
+    fn a_desktop_peek_outlines_every_window_with_no_glass_or_shadow_behind() {
+        let (mut h, _c, below, above) = stacked_sheets();
+        key_down(&mut h.state);
+        for w in [below, above] {
+            assert_eq!(drawn(&h, w), (Some(Sheet::Outline), false, false));
+        }
+        key_up(&mut h.state);
+        for w in [below, above] {
+            assert_eq!(drawn(&h, w), (None, true, true), "the frame is back");
+        }
+    }
+
+    #[test]
+    fn a_peek_at_a_window_keeps_glass_sheets_and_a_move_to_the_desktop_outlines_them() {
+        let (mut h, _c, below, above) = stacked_sheets();
+        arm(&mut h.state, PeekTarget::Window(below));
+        h.run_for(700);
+        assert_eq!(drawn(&h, above), (Some(Sheet::Glass), true, true));
+        arm(&mut h.state, PeekTarget::Desktop);
+        assert_eq!(h.state.peek.running, Some(PeekTarget::Desktop));
+        for w in [below, above] {
+            assert_eq!(drawn(&h, w), (Some(Sheet::Outline), false, false));
+        }
+        arm(&mut h.state, PeekTarget::Window(below));
+        assert_eq!(drawn(&h, above), (Some(Sheet::Glass), true, true));
+        assert_eq!(drawn(&h, below).0, None, "the target shows as itself");
     }
 
     #[test]
