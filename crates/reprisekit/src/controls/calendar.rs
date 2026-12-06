@@ -913,7 +913,7 @@ pub fn popup_access(
 ) -> NodeId {
     let lay = popup_layout(cm, cal.agenda.is_some());
     if let Some(date) = cal.date.first() {
-        let mut n = access::named(Role::Label, lay.date, date);
+        let mut n = access::static_text(lay.date, date, true);
         n.add_action(accesskit::Action::Click);
         tree.push(parent, "date", n);
     }
@@ -934,7 +934,7 @@ pub fn popup_access(
         );
     }
     if let (Some(r), Some(time)) = (lay.time, &cal.time) {
-        tree.push(parent, "time", access::named(Role::Label, r, time));
+        tree.push(parent, "time", access::static_text(r, time, true));
     }
     let mut shown = cal.clone();
     let day = cal.agenda.as_ref().map(|a| a.day).or(cal.today);
@@ -1718,7 +1718,7 @@ mod tests {
             &mut tree,
             crate::access::ROOT,
         );
-        assert!(tree.nodes().any(|(_, n)| n.label() == Some("14:05")));
+        assert!(tree.find(Role::Label, "14:05").is_some());
     }
 
     /// At 200% under Glass the clock, its gap and the time line grow with the grid: the clock
@@ -1927,8 +1927,8 @@ mod tests {
                 .supports_action(accesskit::Action::Click)
         );
         assert!(
-            tree.nodes()
-                .any(|(_, n)| n.label() == Some("Thursday, November 26, 2026")),
+            tree.find(Role::Label, "Thursday, November 26, 2026")
+                .is_some(),
             "the date line reads"
         );
     }

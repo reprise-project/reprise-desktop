@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use repriseapp::ctxmenu::{self, Popup, Step};
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput};
-use reprisekit::access::{self, ROOT, Tree, accesskit};
+use reprisekit::access::{self, ROOT, Tree};
 use reprisekit::art::signalbars;
 use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
@@ -748,12 +748,10 @@ impl Chooser {
         let pl = taskpane::layout(&self.pane, &ctx.text, px, pane_r, &ctx.theme.controls());
         taskpane::access(&self.pane, &pl, tree, ROOT);
         let u = self.units;
-        let mut head = access::label(
+        let head = access::heading(
             u.rect(Rect::new(BODY_X, HEAD_Y, BODY_W, LINE_H)),
             &tr!("chooser-heading"),
-            true,
         );
-        head.set_role(accesskit::Role::Heading);
         tree.push(ROOT, "heading", head);
         self.intro.access(tree, ROOT, &ctx.text, px);
         let lay = tilelist::layout(&self.list, list_r, &ctx.theme.controls());

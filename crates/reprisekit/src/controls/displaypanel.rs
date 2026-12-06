@@ -522,14 +522,15 @@ pub fn access(panel: &DisplayPanel, lay: &Layout, tree: &mut Tree, parent: NodeI
                 id
             }
             (Level::Fixed, _) => {
-                let mut n = access::node(Role::Label, line);
-                n.set_label(format!("{}: {}", row.label, osd::not_adjustable()));
-                n.set_disabled();
-                tree.push(parent, row.label.as_str(), n)
+                let text = format!("{}: {}", row.label, osd::not_adjustable());
+                tree.push(
+                    parent,
+                    row.label.as_str(),
+                    access::static_text(line, &text, false),
+                )
             }
             _ => {
-                let mut n = access::node(Role::Label, line);
-                n.set_label(row.label.as_str());
+                let n = access::static_text(line, &row.label, true);
                 tree.push(parent, row.label.as_str(), n)
             }
         };

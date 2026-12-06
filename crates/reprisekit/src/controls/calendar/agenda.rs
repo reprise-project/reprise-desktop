@@ -226,18 +226,20 @@ pub(super) fn draw(
     }
 }
 
-/// The heading as a label and each row: a button a reader can click when a click opens it, else a
-/// label.
+/// The heading and each row: a button a reader can click when a click opens it, else a label.
 pub(super) fn access(a: &Agenda, cal: &Calendar, lay: &Layout, tree: &mut Tree, parent: NodeId) {
-    let heading = access::named(Role::Label, lay.heading, &a.heading(cal.today, cal.names));
+    let heading = access::heading(lay.heading, &a.heading(cal.today, cal.names));
     tree.push(parent, "agenda", heading);
     for (i, row) in a.rows().into_iter().enumerate() {
         let opens = a.opens && !matches!(row, Row::Empty);
-        let role = if opens { Role::Button } else { Role::Label };
-        let mut n = access::named(role, lay.rows[i], &row_label(row));
-        if opens {
+        let text = row_label(row);
+        let n = if opens {
+            let mut n = access::titled(Role::Button, lay.rows[i], &text);
             n.add_action(accesskit::Action::Click);
-        }
+            n
+        } else {
+            access::static_text(lay.rows[i], &text, true)
+        };
         tree.push(parent, ("agenda", i), n);
     }
 }
@@ -444,7 +446,7 @@ mod tests {
         let grid = popup_access(&cal, &cm, &text, 11, &mut t, access::ROOT);
         let run = t.get(grid).unwrap().children()[0];
         assert_eq!(t.get(run).unwrap().value(), Some("November 20, 2026"));
-        assert!(t.find(Role::Label, "Friday, November 20").is_some());
+        assert!(t.find(Role::Heading, "Friday, November 20").is_some());
         let row = t.find(Role::Button, "9:00 Meeting 1").expect("a row");
         assert!(
             t.get(row)

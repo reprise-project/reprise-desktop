@@ -183,8 +183,7 @@ pub fn access(layout: &TaskbarLayout, names: &TaskbarNames, tree: &mut Tree, par
         }
     }
     if let Some(r) = layout.meter {
-        let mut n = access::node(Role::Label, r);
-        n.set_label(tr!("taskbar-access-network-speed"));
+        let mut n = access::static_text(r, &tr!("taskbar-access-network-speed"), true);
         if !names.meter.is_empty() {
             n.set_description(names.meter.as_str());
         }
