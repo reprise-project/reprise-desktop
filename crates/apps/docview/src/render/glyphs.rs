@@ -36,7 +36,7 @@ pub fn glyphs(page: &Page<'_>, settings: &InterpreterSettings) -> Vec<Glyph> {
 struct Collect {
     glyphs: Vec<Glyph>,
     /// Where the last filled run started, so the stroke of filled and stroked text, drawn as a
-    /// second run of the same glyphs, is not taken twice.
+    /// second run of the same glyphs in the same places, is not taken twice.
     last_fill: Option<usize>,
 }
 
@@ -110,13 +110,14 @@ impl<'a> Device<'a> for Collect {
         mode: &DrawMode,
     ) {
         let start = self.glyphs.len();
+        self.take(run, &props);
         if let (DrawMode::Stroke(_), Some(at)) = (mode, self.last_fill)
-            && start - at == run.glyphs().len()
+            && self.glyphs[at..start] == self.glyphs[start..]
         {
+            self.glyphs.truncate(start);
             self.last_fill = None;
             return;
         }
-        self.take(run, &props);
         self.last_fill = (!matches!(mode, DrawMode::Stroke(_))).then_some(start);
     }
     fn draw_image(&mut self, _: Image<'a, '_>, _: ImageDrawProps<'a>) {}
@@ -156,6 +157,26 @@ mod tests {
         assert!(
             (g[0].rect[3] - (base + 0.2 * 24.0)).abs() < 0.01,
             "its bottom the descent"
+        );
+    }
+
+    #[test]
+    fn filled_and_stroked_text_is_read_once_but_a_stroked_run_after_a_fill_is_kept() {
+        let text = |content: &str| -> String {
+            let pdf = Pdf::new(fixture::drawing(content)).unwrap();
+            let g = glyphs(&pdf.pages()[0], &InterpreterSettings::default());
+            g.iter().map(|g| g.text.as_str()).collect()
+        };
+        assert_eq!(text("BT /F1 24 Tf 30 700 Td 2 Tr (abc) Tj ET"), "abc");
+        assert_eq!(
+            text("BT /F1 24 Tf 30 700 Td (abc) Tj 1 Tr (xyz) Tj ET"),
+            "abcxyz",
+            "other text of the same length"
+        );
+        assert_eq!(
+            text("BT /F1 24 Tf 30 700 Td (abc) Tj 1 Tr (abc) Tj ET"),
+            "abcabc",
+            "the same text further on"
         );
     }
 }

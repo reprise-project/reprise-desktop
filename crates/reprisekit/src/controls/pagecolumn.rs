@@ -334,15 +334,25 @@ pub fn draw_page(
 pub fn draw_highlight(c: &mut Canvas, r: Rect, boxes: &[Rect]) {
     c.in_device_px(|c| {
         let area = r.intersect(&c.bounds());
+        let mut boxes: Vec<Rect> = (boxes.iter())
+            .map(|b| b.intersect(&area))
+            .filter(|b| !b.is_empty())
+            .collect();
+        boxes.sort_unstable_by_key(|b| b.y);
+        let mut edges: Vec<i32> = boxes.iter().flat_map(|b| [b.y, b.bottom()]).collect();
+        edges.sort_unstable();
+        edges.dedup();
+        let (mut next, mut live) = (0, Vec::new());
         let mut spans: Vec<(i32, i32)> = Vec::new();
-        for y in area.y..area.bottom() {
+        for band in edges.windows(2) {
+            let (y, bottom) = (band[0], band[1]);
+            live.retain(|b: &Rect| b.bottom() > y);
+            while let Some(b) = boxes.get(next).filter(|b| b.y <= y) {
+                live.push(*b);
+                next += 1;
+            }
             spans.clear();
-            spans.extend(
-                (boxes.iter())
-                    .filter(|b| b.y <= y && y < b.bottom())
-                    .map(|b| (b.x.max(area.x), b.right().min(area.right())))
-                    .filter(|(a, b)| a < b),
-            );
+            spans.extend(live.iter().map(|b| (b.x, b.right())));
             spans.sort_unstable();
             let mut run: Option<(i32, i32)> = None;
             for &(a, b) in &spans {
@@ -350,13 +360,13 @@ pub fn draw_highlight(c: &mut Canvas, r: Rect, boxes: &[Rect]) {
                     Some((_, end)) if a <= *end => *end = (*end).max(b),
                     _ => {
                         if let Some((x0, x1)) = run.replace((a, b)) {
-                            c.invert_rect(Rect::new(x0, y, x1 - x0, 1));
+                            c.invert_rect(Rect::new(x0, y, x1 - x0, bottom - y));
                         }
                     }
                 }
             }
             if let Some((x0, x1)) = run {
-                c.invert_rect(Rect::new(x0, y, x1 - x0, 1));
+                c.invert_rect(Rect::new(x0, y, x1 - x0, bottom - y));
             }
         }
     });

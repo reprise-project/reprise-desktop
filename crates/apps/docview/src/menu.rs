@@ -140,7 +140,7 @@ impl Viewer {
         let shown = self.doc.is_some();
         let n = self.page_count();
         let outline = self.doc.as_ref().is_some_and(|d| !d.outline.is_empty());
-        let picked = shown && self.selection.is_some_and(|s| s.anchor != s.head);
+        let picked = shown && !self.picks_nothing();
         let (first, last) = (self.current == 0, self.current + 1 >= n);
         let live = [
             (title::FILE, row::PREVIEW, shown),

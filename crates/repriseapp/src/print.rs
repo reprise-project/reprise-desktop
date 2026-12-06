@@ -555,10 +555,12 @@ impl Printing {
                 Msg::Sent(Ok(blank)) if blank.is_empty() => false,
                 Msg::Sent(Ok(blank)) => {
                     let icon = self.warn_icon.clone();
+                    let (pages, more) = page_list(&blank);
                     let text = tr!(
                         "print-pages-blank",
                         count = blank.len(),
-                        pages = page_list(&blank)
+                        pages = pages,
+                        more = more
                     );
                     self.errors.show(&self.title, text, icon);
                     true
@@ -788,9 +790,12 @@ fn send(
     cups::print(&server, &user, &queue, job).map(|id| (id, blank))
 }
 
+/// The runs of blank pages a box names before it counts the rest.
+const LISTED_RUNS: usize = 8;
+
 /// Pages (from 0) as the Print dialog's Pages box takes them, from 1: runs of three or more as
-/// ranges ("2, 5-7").
-fn page_list(pages: &[u32]) -> String {
+/// ranges ("2, 5-7"), the first [`LISTED_RUNS`] of them, and how many pages are left out.
+fn page_list(pages: &[u32]) -> (String, usize) {
     let mut runs: Vec<(u32, u32)> = Vec::new();
     for &p in pages {
         match runs.last_mut() {
@@ -799,14 +804,17 @@ fn page_list(pages: &[u32]) -> String {
         }
     }
     let mut out = Vec::new();
-    for (a, b) in runs {
+    for &(a, b) in runs.iter().take(LISTED_RUNS) {
         match b - a {
             0 => out.push(format!("{}", a + 1)),
             1 => out.extend([format!("{}", a + 1), format!("{}", b + 1)]),
             _ => out.push(format!("{}-{}", a + 1, b + 1)),
         }
     }
-    out.join(", ")
+    let more = (runs.iter().skip(LISTED_RUNS))
+        .map(|(a, b)| (b - a) as usize + 1)
+        .sum();
+    (out.join(", "), more)
 }
 
 /// The account requests to cupsd go out under.
@@ -871,6 +879,15 @@ mod tests {
         assert_eq!(
             shown.fields.text,
             "The document was sent to the printer, but page 1 could not be drawn and prints blank."
+        );
+        p.errors.close();
+        let every_other: Vec<u32> = (0..1000).step_by(2).collect();
+        p.poster(&ctx).post(Msg::Sent(Ok(every_other)));
+        p.wake();
+        let shown = p.errors.shown().expect("a box over the blank pages");
+        assert_eq!(
+            shown.fields.text,
+            "The document was sent to the printer, but pages 1, 3, 5, 7, 9, 11, 13, 15 and 492 more could not be drawn and print blank."
         );
     }
 

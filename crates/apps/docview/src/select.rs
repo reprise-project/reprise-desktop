@@ -19,7 +19,7 @@ use reprisekit::controls::pagecolumn;
 const SEEK_AHEAD: usize = 4;
 
 /// The most text a copy takes, bytes.
-const COPY_BYTES: usize = 64 << 20;
+pub(crate) const COPY_BYTES: usize = 64 << 20;
 
 /// One end of a selection: a point on a page (points), or a caret between its glyphs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -104,6 +104,22 @@ impl Viewer {
         (start < end).then_some(start..end)
     }
 
+    /// No text is picked: no selection, or one whose pages are all read and hold none of it. A
+    /// page whose text could not be read may hold some, so a copy can say it was left out.
+    pub(crate) fn picks_nothing(&self) -> bool {
+        let Some(s) = self.selection else {
+            return true;
+        };
+        if s.anchor == s.head {
+            return true;
+        }
+        let Some((a, b)) = self.picked() else {
+            return false;
+        };
+        (a.0..=b.0)
+            .all(|p| self.texts.get(p).is_some_and(|t| !t.lost) && self.picked_on(p).is_none())
+    }
+
     /// The boxes the selection fills on page `i`, points.
     pub(crate) fn picked_boxes(&self, i: u32) -> Vec<[f32; 4]> {
         match (self.picked_on(i), self.texts.get(i)) {
@@ -131,7 +147,7 @@ impl Viewer {
     }
 
     /// Takes the waiting copy's pages read since, pages a line break apart; the copy once the
-    /// last is in, or none when it holds no text. A copy past [`COPY_BYTES`], or one that left
+    /// last is in, or none when it holds no text. A copy past its cap (`copy_bytes`), or one that left
     /// out a page that could not be read, says so in a box.
     pub(crate) fn copied(&mut self) -> Reply {
         let Some((a, b)) = self.picked() else {
@@ -140,7 +156,7 @@ impl Viewer {
         let Some(mut c) = self.copying.take() else {
             return Reply::none();
         };
-        let mut cut = false;
+        let (mut cut, most) = (false, self.copy_bytes);
         while c.next <= b.0 && !cut {
             let Some(t) = self.texts.get(c.next) else {
                 self.copying = Some(c);
@@ -154,12 +170,12 @@ impl Viewer {
             c.text.push_str(t.text(start..end));
             c.lost += usize::from(t.lost);
             c.next += 1;
-            cut = c.text.len() > COPY_BYTES;
+            cut = c.text.len() > most;
         }
-        c.text.truncate(c.text.floor_char_boundary(COPY_BYTES));
+        c.text.truncate(c.text.floor_char_boundary(most));
         c.text.truncate(c.text.trim_end_matches(['\n', ' ']).len());
         let said = match (cut, c.lost) {
-            (true, _) => Some(tr!("copy-cut", size = COPY_BYTES >> 20)),
+            (true, n) => Some(tr!("copy-cut", size = most >> 20, lost = n)),
             (false, 0) => None,
             (false, n) => Some(tr!("copy-lost", count = n)),
         };
@@ -265,15 +281,22 @@ impl Viewer {
     }
 
     /// The pages whose text is wanted, read or not, most wanted first: the selection's ends,
-    /// the pages it covers in view, the next pages a waiting copy takes, then those a waiting
-    /// Find Next searches next.
+    /// the pages it covers in view while the text read of them fits the text budget, the next
+    /// pages a waiting copy takes, then those a waiting Find Next searches next.
     pub(crate) fn text_pages(&self) -> Vec<u32> {
         let mut pages: Vec<u32> = Vec::new();
         if let Some(s) = self.selection {
             let (a, b) = (s.anchor.page(), s.head.page());
             let (lo, hi) = (a.min(b), a.max(b));
             pages.extend([a, b]);
-            pages.extend(lo.max(self.shown.start)..(hi + 1).min(self.shown.end));
+            let mut held = 0;
+            pages.extend(
+                (lo.max(self.shown.start)..(hi + 1).min(self.shown.end)).take_while(|&p| {
+                    let room = held <= self.texts.cap();
+                    held += self.texts.bytes_of(p);
+                    room
+                }),
+            );
             if let Some(c) = &self.copying {
                 pages.extend((c.next..=hi).take(SEEK_AHEAD));
             }
@@ -312,11 +335,11 @@ impl Viewer {
     /// Find Next with the last query, from the selection or the current page; Find opens
     /// when there is none yet.
     pub(crate) fn find_next(&mut self) {
-        self.copying = None;
         if self.last_find.text.is_empty() {
             self.open_find();
             return;
         }
+        self.copying = None;
         let n = self.page_count();
         if n == 0 {
             return;

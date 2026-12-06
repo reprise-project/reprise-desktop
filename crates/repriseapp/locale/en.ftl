@@ -91,11 +91,14 @@ print-name-taken = Another printer is already called { $name }.
 print-network-printer = { $name } on { $host }
 # why is one of the print-* messages above.
 print-failed = The document was not printed. { $why }
-# pages lists the page numbers as the Print dialog's Pages box takes them ("2, 5-7"); count is how many.
+# pages lists the page numbers as the Print dialog's Pages box takes them ("2, 5-7"); count is how many; more is how many of them pages leaves out.
 print-pages-blank =
     { $count ->
         [one] The document was sent to the printer, but page { $pages } could not be drawn and prints blank.
-       *[other] The document was sent to the printer, but pages { $pages } could not be drawn and print blank.
+       *[other] The document was sent to the printer, but pages { $more ->
+            [0] { $pages }
+           *[other] { $pages } and { $more } more
+        } could not be drawn and print blank.
     }
 # The title of the box over files that did not print; file is the first one's name.
 print-files-failed =

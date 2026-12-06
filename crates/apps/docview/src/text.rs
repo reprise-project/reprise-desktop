@@ -218,6 +218,15 @@ impl Texts {
         self.bytes
     }
 
+    pub fn cap(&self) -> usize {
+        self.cap
+    }
+
+    /// The bytes page `page`'s text takes; 0 when it is not held.
+    pub fn bytes_of(&self, page: u32) -> usize {
+        self.get(page).map_or(0, PageText::bytes)
+    }
+
     pub fn clear(&mut self) {
         self.pages.clear();
         self.bytes = 0;
