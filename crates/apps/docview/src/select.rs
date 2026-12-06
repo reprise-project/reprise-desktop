@@ -506,11 +506,8 @@ impl Viewer {
             return;
         };
         self.follow_head = false;
-        let (x0, y0, x1, y1) = match t.line_box(at) {
-            Some(line) => {
-                let x = t.x_of(at);
-                device_box(&f, page, [x, line[1], x, line[3]])
-            }
+        let (x0, y0, x1, y1) = match t.caret_box(at) {
+            Some(caret) => device_box(&f, page, caret),
             None => {
                 let r = f.col.rects[page as usize];
                 (self.pages.left, r.y, self.pages.left, r.bottom())

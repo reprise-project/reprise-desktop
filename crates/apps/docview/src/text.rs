@@ -1,9 +1,24 @@
-//! A page's text layer, built from the glyphs the renderer reads off it ([`proto::Glyph`]) in the
-//! order the page draws them. A glyph whose middle falls outside the line so far, or that steps
-//! back left past the line's last glyph, starts a new line; a gap wider than [`WORD_GAP`] ems
-//! between two glyphs on a line is a space. The layer maps a point on the page to a caret
-//! between glyphs or to the word or line under it, the glyphs between two carets to their text
-//! and their boxes, and finds a query in the text. [`Texts`] holds the layers read within a budget.
+//! A page's text layer, built from the glyphs the renderer reads off it ([`proto::Glyph`]).
+//!
+//! Lines are grouped in the order the page draws its glyphs. A glyph across the page joins the
+//! line so far when its middle falls inside the line's height and it does not step back left
+//! past the line's last glyph, or steps left right next to it where either is right-to-left
+//! (text drawn in reading order). A glyph that writes down the page joins the column so far
+//! when its middle falls inside the column's width and it does not step back up. A gap wider
+//! than [`WORD_GAP`] ems between two glyphs of a line is a space.
+//!
+//! The text is kept in reading order. A line holding right-to-left letters drawn left to right
+//! (visual order) is turned around. A right-to-left line, one whose letters at both ends read
+//! right to left (or, when the ends differ, most of its letters), reads from its right end,
+//! left-to-right runs in it (Latin words, numbers) from their left, numbers with no Latin
+//! letter among them each on their own unless one separator (`-`, `,`, `.`, ...) joins them; any
+//! other line reads from its left, each right-to-left run from its right. Columns that
+//! follow one another over the same height read right to left. Mirrored brackets and runs nested
+//! deeper than one level stay in the order this gives.
+//!
+//! The layer maps a point on the page to a caret between glyphs or to the word or line under it,
+//! the glyphs between two carets to their text and their boxes, and finds a query in the text.
+//! [`Texts`] holds the layers read within a budget.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -17,6 +32,9 @@ use crate::proto::Glyph;
 
 /// The gap between two glyphs of a line that reads as a space, in ems of the line's height.
 const WORD_GAP: f32 = 0.15;
+/// How far left of the line's last glyph a right-to-left glyph drawn in reading order may
+/// start, ems.
+const RTL_STEP: f32 = 3.0;
 
 /// The bytes of text layers a viewer holds, past the pages it still wants.
 pub const TEXT_BYTES: usize = 64 << 20;
@@ -25,7 +43,7 @@ pub const TEXT_BYTES: usize = 64 << 20;
 pub struct PageText {
     /// The renderer could not read the page: it has no glyphs.
     pub lost: bool,
-    /// Each glyph's box, points.
+    /// Each glyph's box, points, in reading order.
     boxes: Vec<[f32; 4]>,
     /// The page's text, with the spaces and line breaks the glyphs' places imply.
     text: String,
@@ -33,40 +51,262 @@ pub struct PageText {
     at: Vec<usize>,
     /// Each glyph's own text's length, bytes: a space or line break after it was inserted.
     lens: Vec<u8>,
-    /// Each line's glyphs and its box.
-    lines: Vec<(Range<usize>, [f32; 4])>,
+    lines: Vec<Line>,
+}
+
+#[derive(Debug)]
+struct Line {
+    glyphs: Range<usize>,
+    rect: [f32; 4],
+    /// A column of text written down the page.
+    down: bool,
+}
+
+/// Which way a glyph's letters read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Dir {
+    Ltr,
+    Rtl,
+    /// Spaces, punctuation, marks: the way of the letters around them.
+    Neutral,
+}
+
+/// The way `s` reads: that of its first letter or digit.
+fn dir(s: &str) -> Dir {
+    s.chars()
+        .find_map(|c| match c {
+            _ if c.is_numeric() => Some(Dir::Ltr),
+            '\u{590}'..='\u{8ff}'
+            | '\u{fb1d}'..='\u{fdff}'
+            | '\u{fe70}'..='\u{feff}'
+            | '\u{10800}'..='\u{10fff}'
+            | '\u{1e800}'..='\u{1efff}' => Some(Dir::Rtl),
+            _ if c.is_alphabetic() => Some(Dir::Ltr),
+            _ => None,
+        })
+        .unwrap_or(Dir::Neutral)
+}
+
+/// A line's glyphs in drawing order, each with whether a gap that reads as a space comes before
+/// it; its box and whether it is a column.
+struct Drawn {
+    glyphs: Vec<(usize, bool)>,
+    rect: [f32; 4],
+    down: bool,
+}
+
+/// `glyphs` grouped into lines and columns in drawing order (see the module doc), columns that
+/// follow one another over the same height ordered right to left.
+fn group(glyphs: &[Glyph]) -> Vec<Drawn> {
+    let mut lines: Vec<Drawn> = Vec::new();
+    for (i, g) in glyphs.iter().enumerate() {
+        let r = g.rect;
+        let joined = lines.last_mut().and_then(|line| {
+            let &(prev, _) = line.glyphs.last()?;
+            let (last, l) = (glyphs[prev].rect, line.rect);
+            if line.down != g.vertical {
+                return None;
+            }
+            let (on, gap, em) = if line.down {
+                let em = (l[2] - l[0]).max(r[2] - r[0]).max(f32::EPSILON);
+                let mid = (r[0] + r[2]) / 2.0;
+                let on = (l[0]..=l[2]).contains(&mid) && r[1] >= last[1] - em / 2.0;
+                (on, r[1] - last[3], em)
+            } else {
+                let em = (l[3] - l[1]).max(r[3] - r[1]).max(f32::EPSILON);
+                let mid = (r[1] + r[3]) / 2.0;
+                let rtl = dir(&g.text) == Dir::Rtl || dir(&glyphs[prev].text) == Dir::Rtl;
+                let back = last[0] - r[2];
+                let forward = r[0] >= last[0] - em / 2.0;
+                let reading = rtl && (-em / 2.0..=RTL_STEP * em).contains(&back);
+                let on = (l[1]..=l[3]).contains(&mid) && (forward || reading);
+                (on, (r[0] - last[2]).max(back), em)
+            };
+            on.then(|| {
+                let spaced = glyphs[prev].text.ends_with(char::is_whitespace)
+                    || g.text.starts_with(char::is_whitespace);
+                line.glyphs.push((i, gap > WORD_GAP * em && !spaced));
+                line.rect = union(l, r);
+            })
+        });
+        if joined.is_none() {
+            lines.push(Drawn {
+                glyphs: vec![(i, false)],
+                rect: r,
+                down: g.vertical,
+            });
+        }
+    }
+    let mut start = 0;
+    while start < lines.len() {
+        let mut end = start + 1;
+        if lines[start].down {
+            let (mut top, mut bottom) = (lines[start].rect[1], lines[start].rect[3]);
+            while let Some(next) = lines.get(end).filter(|l| l.down)
+                && next.rect[1] <= bottom
+                && next.rect[3] >= top
+            {
+                (top, bottom) = (top.min(next.rect[1]), bottom.max(next.rect[3]));
+                end += 1;
+            }
+            lines[start..end]
+                .sort_by(|a, b| (b.rect[0] + b.rect[2]).total_cmp(&(a.rect[0] + a.rect[2])));
+        }
+        start = end;
+    }
+    lines
+}
+
+/// One place on a line: a glyph, or a space its gap reads as.
+#[derive(Clone, Copy)]
+enum Item {
+    Glyph(usize),
+    Space,
+}
+
+/// The glyphs of `line`, a line across the page, in reading order, each with whether a space
+/// comes before it (see the module doc).
+fn reading_order(glyphs: &[Glyph], line: &Drawn) -> Vec<(usize, bool)> {
+    let dir_of = |item: &Item| match item {
+        Item::Glyph(i) => dir(&glyphs[*i].text),
+        Item::Space => Dir::Neutral,
+    };
+    let text_of = |item: &Item| match item {
+        Item::Glyph(i) => glyphs[*i].text.as_str(),
+        Item::Space => " ",
+    };
+    let number = |item: &Item| text_of(item).starts_with(char::is_numeric);
+    let separator = |item: &Item| {
+        matches!(
+            text_of(item),
+            "+" | "-" | "\u{2212}" | "." | "," | "/" | ":"
+        )
+    };
+    let mut steps = 0i32;
+    for w in line.glyphs.windows(2) {
+        let (a, b) = (&glyphs[w[0].0], &glyphs[w[1].0]);
+        if dir(&a.text) == Dir::Rtl && dir(&b.text) == Dir::Rtl {
+            steps += if b.rect[0] >= a.rect[0] { 1 } else { -1 };
+        }
+    }
+    let letters: Vec<Dir> = (line.glyphs.iter())
+        .filter(|(i, _)| !glyphs[*i].text.starts_with(char::is_numeric))
+        .map(|(i, _)| dir(&glyphs[*i].text))
+        .filter(|d| *d != Dir::Neutral)
+        .collect();
+    let rtl = letters.iter().filter(|d| **d == Dir::Rtl).count();
+    if rtl == 0 || steps < 0 {
+        return line.glyphs.clone();
+    }
+    let rtl_line = match (letters.first(), letters.last()) {
+        (Some(a), Some(b)) if a == b => *a == Dir::Rtl,
+        _ => 2 * rtl > letters.len(),
+    };
+    let mut items = Vec::new();
+    for &(i, spaced) in &line.glyphs {
+        if spaced {
+            items.push(Item::Space);
+        }
+        items.push(Item::Glyph(i));
+    }
+    let keep = match rtl_line {
+        true => {
+            items.reverse();
+            Dir::Ltr
+        }
+        false => Dir::Rtl,
+    };
+    let mut i = 0;
+    while i < items.len() {
+        if dir_of(&items[i]) != keep {
+            i += 1;
+            continue;
+        }
+        let mut end = i;
+        for (j, item) in items.iter().enumerate().skip(i + 1) {
+            match dir_of(item) {
+                Dir::Neutral => {}
+                d if d == keep => end = j,
+                _ => break,
+            }
+        }
+        let letters = (items[i..=end].iter()).any(|item| dir_of(item) == Dir::Ltr && !number(item));
+        if keep == Dir::Ltr && !letters {
+            let mut a = i;
+            while a <= end {
+                let mut b = a;
+                loop {
+                    if b < end && dir_of(&items[b + 1]) == Dir::Ltr {
+                        b += 1;
+                    } else if b + 1 < end
+                        && separator(&items[b + 1])
+                        && dir_of(&items[b + 2]) == Dir::Ltr
+                    {
+                        b += 2;
+                    } else {
+                        break;
+                    }
+                }
+                items[a..=b].reverse();
+                a = b + 1;
+                while a <= end && dir_of(&items[a]) != Dir::Ltr {
+                    a += 1;
+                }
+            }
+        } else {
+            items[i..=end].reverse();
+        }
+        i = end + 1;
+    }
+    let mut out = Vec::with_capacity(line.glyphs.len());
+    let mut spaced = false;
+    for item in items {
+        match item {
+            Item::Space => spaced = !out.is_empty(),
+            Item::Glyph(g) => {
+                out.push((g, spaced));
+                spaced = false;
+            }
+        }
+    }
+    out
+}
+
+/// How far `v` lies outside `lo..=hi`.
+fn off(lo: f32, hi: f32, v: f32) -> f32 {
+    (lo - v).max(v - hi).max(0.0)
 }
 
 impl PageText {
-    pub fn new(glyphs: Vec<Glyph>) -> PageText {
+    pub fn new(mut glyphs: Vec<Glyph>) -> PageText {
         let mut t = PageText::default();
-        for (i, g) in glyphs.into_iter().enumerate() {
-            let r = g.rect;
-            match t.lines.last_mut() {
-                Some((range, line)) => {
-                    let last = t.boxes[i - 1];
-                    let em = (line[3] - line[1]).max(r[3] - r[1]).max(f32::EPSILON);
-                    let mid = (r[1] + r[3]) / 2.0;
-                    let on_line = (line[1]..=line[3]).contains(&mid) && r[0] >= last[0] - em / 2.0;
-                    if on_line {
-                        let spaced = t.text.ends_with(char::is_whitespace)
-                            || g.text.starts_with(char::is_whitespace);
-                        if r[0] - last[2] > WORD_GAP * em && !spaced {
-                            t.text.push(' ');
-                        }
-                        range.end = i + 1;
-                        *line = union(*line, r);
-                    } else {
-                        t.text.push('\n');
-                        t.lines.push((i..i + 1, r));
-                    }
-                }
-                None => t.lines.push((0..1, r)),
+        for line in group(&glyphs) {
+            let order = match line.down {
+                true => line.glyphs.clone(),
+                false => reading_order(&glyphs, &line),
+            };
+            if !t.lines.is_empty() {
+                t.text.push('\n');
             }
-            t.at.push(t.text.len());
-            t.lens.push(u8::try_from(g.text.len()).unwrap_or(u8::MAX));
-            t.text.push_str(&g.text);
-            t.boxes.push(r);
+            let first = t.boxes.len();
+            for (g, spaced) in order {
+                let g = std::mem::take(&mut glyphs[g]);
+                if spaced
+                    && !t.text.ends_with(char::is_whitespace)
+                    && !g.text.starts_with(char::is_whitespace)
+                {
+                    t.text.push(' ');
+                }
+                t.at.push(t.text.len());
+                t.lens.push(u8::try_from(g.text.len()).unwrap_or(u8::MAX));
+                t.text.push_str(&g.text);
+                t.boxes.push(g.rect);
+            }
+            t.lines.push(Line {
+                glyphs: first..t.boxes.len(),
+                rect: line.rect,
+                down: line.down,
+            });
         }
         t.at.push(t.text.len());
         t.boxes.shrink_to_fit();
@@ -83,7 +323,7 @@ impl PageText {
             + self.text.capacity()
             + self.at.capacity() * size_of::<usize>()
             + self.lens.capacity()
-            + self.lines.capacity() * size_of::<(Range<usize>, [f32; 4])>()
+            + self.lines.capacity() * size_of::<Line>()
     }
 
     /// The text of a page the renderer could not read.
@@ -98,31 +338,64 @@ impl PageText {
         self.boxes.len()
     }
 
-    /// The line nearest point `(x, y)` (points): nearest down the page, then across.
-    fn line_near(&self, x: f32, y: f32) -> Option<&Range<usize>> {
-        let off = |lo: f32, hi: f32, v: f32| (lo - v).max(v - hi).max(0.0);
-        let (range, _) = self.lines.iter().min_by(|(_, a), (_, b)| {
-            let key = |r: &[f32; 4]| (off(r[1], r[3], y), off(r[0], r[2], x));
+    /// Whether glyph `i` reads right to left.
+    fn rtl(&self, i: usize) -> bool {
+        let at = self.at[i];
+        dir(&self.text[at..at + usize::from(self.lens[i])]) == Dir::Rtl
+    }
+
+    /// The line nearest point `(x, y)` (points): nearest across its run, then along it.
+    fn line_near(&self, x: f32, y: f32) -> Option<&Line> {
+        let key = |l: &Line| {
+            let r = l.rect;
+            let (across, along) = (off(r[1], r[3], y), off(r[0], r[2], x));
+            match l.down {
+                true => (along, across),
+                false => (across, along),
+            }
+        };
+        self.lines.iter().min_by(|a, b| {
             key(a)
                 .partial_cmp(&key(b))
                 .unwrap_or(std::cmp::Ordering::Equal)
-        })?;
-        Some(range)
+        })
     }
 
-    /// The caret on the glyphs `line` before the first glyph whose middle is right of `x`, else
-    /// at its end.
-    fn caret_on(&self, line: &Range<usize>, x: f32) -> usize {
-        line.clone()
-            .find(|&i| (self.boxes[i][0] + self.boxes[i][2]) / 2.0 > x)
-            .unwrap_or(line.end)
+    /// The glyph of `line` under point `(x, y)`, else the nearest along the line.
+    fn glyph_on(&self, line: &Line, x: f32, y: f32) -> usize {
+        let along = |i: &usize| {
+            let b = self.boxes[*i];
+            match line.down {
+                true => off(b[1], b[3], y),
+                false => off(b[0], b[2], x),
+            }
+        };
+        line.glyphs
+            .clone()
+            .min_by(|a, b| along(a).total_cmp(&along(b)))
+            .unwrap_or(line.glyphs.start)
     }
 
-    /// The caret nearest point `(x, y)` (points): on the nearest line, before the first glyph
-    /// whose middle is right of `x`, else at the line's end.
+    /// The caret on `line` at the side of the glyph under `(x, y)` the point is nearer, by
+    /// which way the glyph reads.
+    fn caret_on(&self, line: &Line, x: f32, y: f32) -> usize {
+        if line.glyphs.is_empty() {
+            return line.glyphs.end;
+        }
+        let i = self.glyph_on(line, x, y);
+        let b = self.boxes[i];
+        let before = match line.down {
+            true => y < (b[1] + b[3]) / 2.0,
+            false => (x < (b[0] + b[2]) / 2.0) != self.rtl(i),
+        };
+        if before { i } else { i + 1 }
+    }
+
+    /// The caret nearest point `(x, y)` (points): on the nearest line, at the nearer side of the
+    /// glyph under the point or nearest it.
     pub fn caret_at(&self, x: f32, y: f32) -> usize {
         self.line_near(x, y)
-            .map_or(0, |line| self.caret_on(line, x))
+            .map_or(0, |line| self.caret_on(line, x, y))
     }
 
     /// The glyphs of the word under point `(x, y)` on the nearest line, with the white space
@@ -131,29 +404,35 @@ impl PageText {
         let Some(line) = self.line_near(x, y) else {
             return 0..0;
         };
-        let g = (line.clone().find(|&i| self.boxes[i][2] > x)).unwrap_or(line.end - 1);
+        let g = self.glyph_on(line, x, y);
         let w = self.glyphs(words::word_span_at(&self.text, self.at[g]));
-        w.start.max(line.start)..w.end.min(line.end)
+        w.start.max(line.glyphs.start)..w.end.min(line.glyphs.end)
     }
 
     /// The glyphs of the line nearest point `(x, y)`.
     pub fn line_at(&self, x: f32, y: f32) -> Range<usize> {
-        self.line_near(x, y).cloned().unwrap_or(0..0)
+        self.line_near(x, y)
+            .map_or(0..0, |line| line.glyphs.clone())
     }
 
     /// The line holding caret `c`: the one whose first glyph it is before, or the last.
     fn line_of(&self, c: usize) -> Option<usize> {
         let last = self.lines.len().checked_sub(1)?;
-        Some((self.lines.partition_point(|(r, _)| r.end <= c)).min(last))
+        Some((self.lines.partition_point(|l| l.glyphs.end <= c)).min(last))
     }
 
-    /// The box of the line holding caret `c`, points.
-    pub fn line_box(&self, c: usize) -> Option<[f32; 4]> {
-        Some(self.lines[self.line_of(c)?].1)
+    /// Where caret `c` stands, points: a stroke across its line, along a line or down a column.
+    pub fn caret_box(&self, c: usize) -> Option<[f32; 4]> {
+        let line = &self.lines[self.line_of(c)?];
+        let ((x, y), r) = (self.spot(c), line.rect);
+        Some(match line.down {
+            true => [r[0], y, r[2], y],
+            false => [x, r[1], x, r[3]],
+        })
     }
 
     /// Caret `c` moved a glyph, or with `word` a word ([`words::word_left`] and
-    /// [`words::word_right`]), right or left; None past the page's start or end.
+    /// [`words::word_right`]), on or back in reading order; None past the page's start or end.
     pub fn step(&self, c: usize, right: bool, word: bool) -> Option<usize> {
         let c = c.min(self.len());
         if (right && c == self.len()) || (!right && c == 0) {
@@ -167,23 +446,41 @@ impl PageText {
         })
     }
 
-    /// Caret `c` moved to the line below or above, nearest the x it is at; None past the page's
-    /// last or first line.
+    /// Caret `c` moved to the next or the previous line, nearest where it stands; None past the
+    /// page's last or first line.
     pub fn line_step(&self, c: usize, down: bool) -> Option<usize> {
         let k = self.line_of(c)?;
         let to = match down {
             true => k + 1,
             false => k.checked_sub(1)?,
         };
-        let (line, _) = self.lines.get(to)?;
-        Some(self.caret_on(line, self.x_of(c)))
+        let line = self.lines.get(to)?;
+        let (x, y) = self.spot(c);
+        Some(self.caret_on(line, x, y))
     }
 
     /// Where caret `c` stands across the page, points.
     pub fn x_of(&self, c: usize) -> f32 {
-        match self.boxes.get(c) {
-            Some(b) => b[0],
-            None => self.boxes.last().map_or(0.0, |b| b[2]),
+        self.spot(c).0
+    }
+
+    /// Where caret `c` stands on the page, points: the edge of the glyph after it that reads
+    /// first, at the middle of its line; the page's last caret after its last glyph.
+    fn spot(&self, c: usize) -> (f32, f32) {
+        let Some(line) = self.line_of(c).map(|k| &self.lines[k]) else {
+            return (0.0, 0.0);
+        };
+        let (i, after) = match c < line.glyphs.end {
+            true => (c, false),
+            false => (line.glyphs.end - 1, true),
+        };
+        let (b, r) = (self.boxes[i], line.rect);
+        match line.down {
+            true => ((r[0] + r[2]) / 2.0, if after { b[3] } else { b[1] }),
+            false => {
+                let x = if self.rtl(i) != after { b[2] } else { b[0] };
+                (x, (r[1] + r[3]) / 2.0)
+            }
         }
     }
 
@@ -201,22 +498,30 @@ impl PageText {
         }
     }
 
-    /// The boxes the glyphs `range` covers fill, one per line.
+    /// The boxes the glyphs `range` covers fill, one per line: the span of its glyphs along the
+    /// line, the line's height across it.
     pub fn boxes(&self, range: Range<usize>) -> Vec<[f32; 4]> {
-        let first = self
-            .lines
-            .partition_point(|(line, _)| line.end <= range.start);
+        let first = self.lines.partition_point(|l| l.glyphs.end <= range.start);
         let mut out = Vec::new();
-        for (line, r) in &self.lines[first..] {
-            if line.start >= range.end {
+        for line in &self.lines[first..] {
+            if line.glyphs.start >= range.end {
                 break;
             }
-            let (a, b) = (line.start.max(range.start), line.end.min(range.end));
+            let (a, b) = (
+                line.glyphs.start.max(range.start),
+                line.glyphs.end.min(range.end),
+            );
             if a >= b {
                 continue;
             }
-            let (x0, x1) = (self.boxes[a][0], self.boxes[b - 1][2]);
-            out.push([x0.min(x1), r[1], x0.max(x1), r[3]]);
+            let span = self.boxes[a..b]
+                .iter()
+                .fold(self.boxes[a], |s, &g| union(s, g));
+            let r = line.rect;
+            out.push(match line.down {
+                true => [r[0], span[1], r[2], span[3]],
+                false => [span[0], r[1], span[2], r[3]],
+            });
         }
         out
     }
@@ -410,6 +715,7 @@ mod tests {
                     g.push(Glyph {
                         text: c.to_string(),
                         rect: [x, y, x + 6.0, y + 10.0],
+                        vertical: false,
                     });
                 }
                 x += 6.0;
@@ -439,6 +745,7 @@ mod tests {
         let g = |text: &str, x: f32| Glyph {
             text: text.into(),
             rect: [x, 0.0, x + 6.0, 10.0],
+            vertical: false,
         };
         let t = PageText::new(vec![g("a", 0.0), g(" ", 20.0), g("b", 40.0)]);
         assert_eq!(t.text(0..3), "a b");
@@ -486,6 +793,7 @@ mod tests {
         let g = |text: &str, x: f32| Glyph {
             text: text.into(),
             rect: [x, 0.0, x + 6.0, 10.0],
+            vertical: false,
         };
         let t = PageText::new(vec![g("o", 0.0), g("ffi", 6.0), g("c", 12.0), g("e", 18.0)]);
         assert_eq!(t.find("fice", false, 0, true), Some(1..4));
@@ -508,6 +816,7 @@ mod tests {
         let g = |text: &str, x: f32| Glyph {
             text: text.into(),
             rect: [x, 0.0, x + 6.0, 10.0],
+            vertical: false,
         };
         let t = PageText::new(vec![g("a\u{200c}", 0.0), g("b", 6.0)]);
         assert_eq!(t.text, "a\u{200c}b");
@@ -519,6 +828,7 @@ mod tests {
         let g = |text: &str, x: f32| Glyph {
             text: text.into(),
             rect: [x, 0.0, x + 6.0, 10.0],
+            vertical: false,
         };
         let t = PageText::new(vec![
             g("\u{fb01}", 0.0),
@@ -562,6 +872,143 @@ mod tests {
         let t = page(&["one two one", "one"]);
         assert_eq!(t.hits("ONE", false), [0..3, 6..9, 9..12]);
         assert!(t.hits("", false).is_empty());
+    }
+
+    /// One glyph per char of `s` but spaces, 6 pt wide on a 10 pt line, from x 10 rightwards
+    /// or, with `leftwards`, from x 200 leftwards.
+    fn drawn(s: &str, leftwards: bool) -> Vec<Glyph> {
+        let mut x = if leftwards { 194.0 } else { 10.0 };
+        let mut g = Vec::new();
+        for c in s.chars() {
+            if c != ' ' {
+                g.push(Glyph {
+                    text: c.to_string(),
+                    rect: [x, 0.0, x + 6.0, 10.0],
+                    vertical: false,
+                });
+            }
+            x += if leftwards { -6.0 } else { 6.0 };
+        }
+        g
+    }
+
+    fn reversed(s: &str) -> String {
+        s.chars().rev().collect()
+    }
+
+    #[test]
+    fn right_to_left_text_drawn_left_to_right_reads_from_its_right_end() {
+        let read = |visual: &str| {
+            let t = PageText::new(drawn(visual, false));
+            t.text(0..t.len()).to_string()
+        };
+        let (peace, world) = (
+            "\u{5e9}\u{5dc}\u{5d5}\u{5dd}",
+            "\u{5e2}\u{5d5}\u{5dc}\u{5dd}",
+        );
+        assert_eq!(
+            read(&reversed(&format!("{peace} {world}"))),
+            format!("{peace} {world}")
+        );
+        assert_eq!(
+            read(&format!("123 {}", reversed(peace))),
+            format!("{peace} 123"),
+            "a number keeps its order"
+        );
+        assert_eq!(
+            read(&format!("see {} {} now", reversed(world), reversed(peace))),
+            format!("see {peace} {world} now"),
+            "a right-to-left run in a left-to-right line"
+        );
+        assert_eq!(
+            read(&format!("20 - 10 {}", reversed(peace))),
+            format!("{peace} 10 - 20"),
+            "numbers apart read right to left"
+        );
+        assert_eq!(
+            read(&format!("1,000 {}", reversed(peace))),
+            format!("{peace} 1,000"),
+            "a separator keeps a number whole"
+        );
+    }
+
+    #[test]
+    fn a_right_to_left_line_drawn_in_reading_order_keeps_a_number_in_it() {
+        let g = |c: char, x: f32| Glyph {
+            text: c.to_string(),
+            rect: [x, 0.0, x + 6.0, 10.0],
+            vertical: false,
+        };
+        // The letters drawn leftwards from x 194, then the number left of them, left to right.
+        let mut glyphs: Vec<Glyph> = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}"
+            .chars()
+            .enumerate()
+            .map(|(k, c)| g(c, 194.0 - 6.0 * k as f32))
+            .collect();
+        glyphs.extend(
+            "123"
+                .chars()
+                .enumerate()
+                .map(|(k, c)| g(c, 152.0 + 6.0 * k as f32)),
+        );
+        let t = PageText::new(glyphs);
+        assert_eq!(t.text(0..t.len()), "\u{5e9}\u{5dc}\u{5d5}\u{5dd} 123");
+        assert_eq!(t.line_texts().count(), 1, "one line");
+    }
+
+    #[test]
+    fn right_to_left_text_drawn_in_reading_order_stays_one_line_in_that_order() {
+        let peace = "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd}";
+        let t = PageText::new(drawn(peace, true));
+        assert_eq!(t.text(0..t.len()), peace);
+    }
+
+    #[test]
+    fn a_right_to_left_line_takes_carets_and_boxes_from_its_right() {
+        let peace = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
+        let t = PageText::new(drawn(&reversed(peace), false));
+        // The first letter is drawn rightmost, at 28..34.
+        assert_eq!(t.caret_at(33.0, 5.0), 0, "right half of the first letter");
+        assert_eq!(t.caret_at(29.0, 5.0), 1, "its left half");
+        assert_eq!(t.caret_at(0.0, 5.0), 4, "left of the line, its end");
+        assert_eq!(
+            t.x_of(1),
+            28.0,
+            "a caret stands at the right of the glyph after it"
+        );
+        assert_eq!(t.boxes(0..2), [[22.0, 0.0, 34.0, 10.0]]);
+    }
+
+    #[test]
+    fn vertical_columns_read_down_then_right_to_left() {
+        let g = |c: char, x: f32, y: f32| Glyph {
+            text: c.to_string(),
+            rect: [x, y, x + 10.0, y + 10.0],
+            vertical: true,
+        };
+        // The left column drawn first.
+        let t = PageText::new(vec![
+            g('\u{4e09}', 80.0, 10.0),
+            g('\u{56db}', 80.0, 20.0),
+            g('\u{4e00}', 100.0, 10.0),
+            g('\u{4e8c}', 100.0, 20.0),
+        ]);
+        assert_eq!(t.text(0..4), "\u{4e00}\u{4e8c}\n\u{4e09}\u{56db}");
+        assert_eq!(
+            t.caret_at(105.0, 17.0),
+            1,
+            "the lower half of the first glyph"
+        );
+        assert_eq!(t.caret_at(85.0, 12.0), 2, "the left column");
+        assert_eq!(
+            t.line_step(1, true),
+            Some(3),
+            "the next column, as far down"
+        );
+        assert_eq!(
+            t.boxes(1..3),
+            [[100.0, 20.0, 110.0, 30.0], [80.0, 10.0, 90.0, 20.0]]
+        );
     }
 
     #[test]

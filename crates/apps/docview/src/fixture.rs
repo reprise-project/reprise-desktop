@@ -110,16 +110,19 @@ pub fn type3(matrix: &str, glyphs: &[(u32, &str)], content: &str) -> Vec<u8> {
     file(&o, 1, "")
 }
 
-/// One letter page that draws `content`, its font /F2 TrueType font file `font` embedded.
-pub fn truetype(font: &[u8], content: &str) -> Vec<u8> {
+/// One letter page that draws `content`, its font /F2 TrueType font file `font` embedded:
+/// with `vertical`, a CID font of identity codes written down the page.
+pub fn truetype(font: &[u8], vertical: bool, content: &str) -> Vec<u8> {
     let mut o = document(&[(612, 792)], "");
     o[3] = obj(
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F2 6 0 R >> >> /Contents 5 0 R >>",
     );
     o[4] = stream(content);
-    o.push(obj(
-        "<< /Type /Font /Subtype /TrueType /BaseFont /Embedded /Encoding /WinAnsiEncoding /FontDescriptor 7 0 R >>",
-    ));
+    o.push(obj(if vertical {
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Embedded /Encoding /Identity-V /DescendantFonts [9 0 R] >>"
+    } else {
+        "<< /Type /Font /Subtype /TrueType /BaseFont /Embedded /Encoding /WinAnsiEncoding /FontDescriptor 7 0 R >>"
+    }));
     o.push(obj(
         "<< /Type /FontDescriptor /FontName /Embedded /Flags 32 /FontBBox [0 0 0 0] /ItalicAngle 0 /Ascent 0 /Descent 0 /CapHeight 0 /StemV 80 /FontFile2 8 0 R >>",
     ));
@@ -127,6 +130,9 @@ pub fn truetype(font: &[u8], content: &str) -> Vec<u8> {
     file2.extend(font);
     file2.extend(b"\nendstream");
     o.push(file2);
+    o.push(obj(
+        "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Embedded /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /CIDToGIDMap /Identity >>",
+    ));
     file(&o, 1, "")
 }
 
