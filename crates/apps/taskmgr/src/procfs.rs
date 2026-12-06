@@ -164,11 +164,15 @@ pub fn parse_cmdline(b: &[u8], comm: &str) -> Cmdline {
         .collect::<Vec<_>>()
         .join(" ");
     let args = args(&s, comm);
+    let words: Vec<&str> = (args.first().into_iter())
+        .chain(args.iter().skip(1).filter(|a| !a.is_empty()))
+        .copied()
+        .collect();
     Cmdline {
         line,
         argv0: args.first().map_or_else(String::new, |a| a.to_string()),
-        role: roles::role(&args),
-        hint: roles::hint(&args),
+        role: roles::role(&words),
+        hint: roles::hint(&words),
     }
 }
 
@@ -400,6 +404,11 @@ mod tests {
             "an argument keeps its spaces"
         );
         assert_eq!(parse_cmdline(b"", "foo"), Cmdline::default());
+        assert_eq!(
+            parse_cmdline(b"foo\0\0file.txt\0", "foo").hint.as_deref(),
+            Some("file.txt"),
+            "an empty argument is passed over"
+        );
     }
 
     #[test]

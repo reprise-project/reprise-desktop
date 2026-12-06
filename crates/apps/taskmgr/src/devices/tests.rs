@@ -631,6 +631,38 @@ fn an_automount_whose_read_fails_is_read_again_at_widening_gaps() {
 }
 
 #[test]
+fn a_failing_automount_is_read_again_at_most_ten_minutes_apart_and_afresh_once_remounted() {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    machine(r);
+    write(r, "sys/block/nvme0n1/nvme0n1p1/partition", "1\n");
+    write(r, "sys/block/nvme0n1/nvme0n1p1/size", "100\n");
+    let mounted = "systemd-1 /efi autofs rw 0 0\n/dev/nvme0n1p1 /efi vfat rw 0 0\n";
+    write(r, "proc/self/mounts", mounted);
+    let mut s = Sampler::new(r);
+    let t = Instant::now();
+    let at = |s: &mut Sampler, secs| {
+        let read = s.sample(t + Duration::from_secs(secs), &[]);
+        read.disks[0].parts[0].usage.is_some()
+    };
+    // Waits of 10, 20, 40 ... 320 s, then 600 s where doubling would give 640.
+    for secs in [0, 10, 30, 70, 150, 310, 630] {
+        assert!(!at(&mut s, secs), "read at {secs} s, and failed");
+    }
+    std::fs::create_dir_all(r.join("efi")).unwrap();
+    assert!(!at(&mut s, 1220));
+    assert!(at(&mut s, 1230), "read again 600 s after the last try");
+
+    write(r, "proc/self/mounts", "");
+    at(&mut s, 1240);
+    std::fs::remove_dir(r.join("efi")).unwrap();
+    write(r, "proc/self/mounts", mounted);
+    assert!(!at(&mut s, 1250), "mounted again: read at once, and failed");
+    std::fs::create_dir_all(r.join("efi")).unwrap();
+    assert!(at(&mut s, 1260), "the waits start over at 10 s");
+}
+
+#[test]
 fn a_root_mounted_without_an_initramfs_is_found_by_its_device_number() {
     let root = tempfile::tempdir().unwrap();
     let r = root.path();

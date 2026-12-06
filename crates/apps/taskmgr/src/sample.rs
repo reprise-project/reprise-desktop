@@ -302,6 +302,11 @@ impl Sampler {
         };
         let sockets = (self.net || self.watch.iter().any(|w| w.sockets))
             .then(|| std::sync::Arc::new(Sockets::new(self.list_sockets)));
+        // Networking's rates divide by the time since the last sample's `now`, so its list is
+        // taken next to `now` whichever sheets ask.
+        if let Some(s) = sockets.as_ref().filter(|_| self.net) {
+            s.all();
+        }
         self.elevated.begin();
         let helper = self.elevated.link();
         let asks = (self.watch.iter())
@@ -827,6 +832,36 @@ mod tests {
         s.watch.clear();
         s.sample();
         assert_eq!(LISTS.load(SeqCst), 4, "the page alone lists them too");
+    }
+
+    #[test]
+    fn with_networking_on_the_socket_list_is_taken_before_the_sheets_are_read() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        static LISTS: AtomicUsize = AtomicUsize::new(0);
+        static SEEN: AtomicUsize = AtomicUsize::new(usize::MAX);
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path();
+        write(r, "cpu 0 0 0 1000 0 0 0 0\n", &[(10, stat(10, "a", 0, 5))]);
+        let mut s = Sampler::new(r, None, HashMap::new());
+        s.list_sockets = || {
+            LISTS.fetch_add(1, SeqCst);
+            Ok(Vec::new())
+        };
+        s.watcher = Watcher::new(std::sync::Arc::new(|_, _| {
+            SEEN.store(LISTS.load(SeqCst), SeqCst);
+            Some(Reading::default())
+        }));
+        s.watch = vec![Watch {
+            key: (10, 5),
+            sockets: false,
+        }];
+        s.net = true;
+        s.sample();
+        assert_eq!(
+            (LISTS.load(SeqCst), SEEN.load(SeqCst)),
+            (1, 1),
+            "listed before the sheet's read began"
+        );
     }
 
     #[test]

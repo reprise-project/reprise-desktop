@@ -16,7 +16,8 @@ pub struct Mount {
     pub dev: Option<String>,
     /// Mounted on demand through an autofs mount at the same place or above it (an ESP or `/boot`
     /// behind a systemd automount, a stick under an indirect map), which every path walk through
-    /// it keeps from idling out. Its usage is read once each time it shows up mounted.
+    /// it keeps from idling out. Its usage is read when it shows up mounted, and again only after
+    /// a failed read (`AutoUsage`).
     pub automount: bool,
 }
 

@@ -65,9 +65,8 @@ impl TaskMgr {
         self.want_readings();
     }
 
-    /// Feeds the last sample to the sheets of processes still running. A sheet with no reading
-    /// (past the reading threads' cap, or its read stuck) follows its list row, and ends once
-    /// its process leaves the list.
+    /// Feeds the last sample to the open sheets. One with no reading follows its list row and
+    /// ends once the row goes, unless the whole list came out empty, as a failed `/proc` read gives.
     pub(crate) fn feed_details(&mut self, now: Instant) {
         let mut ended = false;
         let snap = &self.snap;
@@ -80,8 +79,9 @@ impl TaskMgr {
                 }
                 (None, Some(row)) => {
                     let parent = (snap.procs.iter()).find(|p| p.pid == row.ppid);
-                    s.show_row(row, parent);
+                    s.follow_row(row, parent);
                 }
+                (None, None) if snap.procs.is_empty() => {}
                 (Some(None), _) | (None, None) => {
                     s.end();
                     ended = true;
