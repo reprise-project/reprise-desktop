@@ -322,6 +322,7 @@ impl Calc {
         match &self.applied {
             Some(f) if so_far.is_empty() => f.clone(),
             Some(f) if implied => format!("{so_far} {} {f}", op_symbol('*')),
+            Some(f) if so_far.ends_with('(') => format!("{so_far}{f}"),
             Some(f) => format!("{so_far} {f}"),
             None => so_far,
         }
@@ -915,15 +916,19 @@ fn evaluate(expr: &[Term]) -> Result<f64, Error> {
 
 /// The expression line: numbers as the display shows them, operators as their buttons do.
 fn shown(expr: &[Term]) -> String {
-    let parts: Vec<String> = expr
-        .iter()
-        .map(|t| match t {
-            Term::Num(v) => calc::format(*v),
-            Term::Applied(_, f) => f.clone(),
-            Term::Op(o) => op_symbol(*o).to_string(),
-            Term::Open => "(".into(),
-            Term::Close => ")".into(),
-        })
-        .collect();
-    parts.join(" ")
+    let mut out = String::new();
+    for (i, t) in expr.iter().enumerate() {
+        let after_open = i > 0 && matches!(expr[i - 1], Term::Open);
+        if i > 0 && !after_open && !matches!(t, Term::Close) {
+            out.push(' ');
+        }
+        match t {
+            Term::Num(v) => out.push_str(&calc::format(*v)),
+            Term::Applied(_, f) => out.push_str(f),
+            Term::Op(o) => out.push(op_symbol(*o)),
+            Term::Open => out.push('('),
+            Term::Close => out.push(')'),
+        }
+    }
+    out
 }
