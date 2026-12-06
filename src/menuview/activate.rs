@@ -135,6 +135,7 @@ impl State {
         use TaskbarCommand as Tc;
         match cmd {
             Tc::Cascade | Tc::TileHorizontal | Tc::TileVertical => self.arrange_windows(cmd),
+            Tc::UndoArrange => self.undo_arrange(),
             Tc::ShowDesktop => self.toggle_show_desktop(),
             Tc::Toolbars => {}
             Tc::TaskManager => self.start_task_manager(),
@@ -183,6 +184,10 @@ impl State {
             })
             .collect();
         wins.sort_by_key(|w| self.focus_order.iter().position(|f| f == w));
+        let undo = match cmd {
+            Tc::Cascade => crate::arrange::Undo::Cascade,
+            _ => crate::arrange::Undo::Tile,
+        };
         let rects = match cmd {
             Tc::Cascade => {
                 crate::arrange::cascade(wins.len(), usable, self.config.theme.metrics.cascade_step)
@@ -191,8 +196,23 @@ impl State {
             Tc::TileVertical => crate::arrange::tile_vertical(wins.len(), usable),
             _ => return,
         };
-        for (&w, r) in wins.iter().zip(&rects) {
-            if self.win(w).is_some_and(|x| x.maximized) {
+        let before: Vec<(WindowId, Before)> = (wins.iter())
+            .filter_map(|&w| Some((w, self.win(w).map(Before::of)?)))
+            .collect();
+        let groups = self.wm.snap.take_out(&wins);
+        for &w in &wins {
+            if let Some(x) = self.win_mut(w) {
+                x.snapped = None;
+                x.zone = None;
+            }
+        }
+        self.sync_tiled();
+        let mut windows = Vec::new();
+        for ((w, before), r) in before.into_iter().zip(&rects) {
+            if let Some(x) = self.win_mut(w).filter(|x| x.maximized) {
+                // One size ask, the slot's: a client picking its own size would answer the
+                // unmaximize with its maximized one first. Undo writes `own_size` back.
+                x.own_size = false;
                 self.set_maximized(w, false);
             }
             let Some(chrome) = self.win(w).map(|x| x.chrome()) else {
@@ -205,9 +225,18 @@ impl State {
                 false,
                 chrome,
             );
-            self.move_to(w, r.x, r.y);
-            self.request_size(w, cw, ch);
+            self.place_for_arrange(w, *r, (cw, ch), None);
+            if let Some(put) = self.win(w).map(|x| (x.x, x.y)) {
+                windows.push(Placed { id: w, put, before });
+            }
         }
+        self.arranged = (!windows.is_empty()).then(|| Arranged {
+            undo,
+            output: out.as_ref().map(|o| o.name()),
+            desktop: self.desktops.current,
+            windows,
+            groups,
+        });
         for &w in &wins {
             self.focus_order.retain(|p| *p != w);
             self.focus_order.push(w);
@@ -219,6 +248,101 @@ impl State {
         if let Some(&top) = wins.last() {
             self.focus_window(top);
         }
+    }
+
+    /// The taskbar menu's Undo row on the bar of `output`: the last Cascade or Tile, when it
+    /// happened there on the desktop shown and [`State::arrange_held`].
+    pub fn arrange_undo(&mut self, output: Option<&str>) -> Option<crate::arrange::Undo> {
+        let a = self.arranged.as_ref()?;
+        let here = a.output.as_deref() == output && a.desktop == self.desktops.current;
+        let undo = a.undo;
+        (here && self.arrange_held()).then_some(undo)
+    }
+
+    /// Whether each window the last Cascade or Tile placed is still mapped, unmaximized, on its
+    /// desktop and where it put it; the record goes when one is not.
+    fn arrange_held(&mut self) -> bool {
+        let held = self.arranged.as_ref().is_some_and(|a| {
+            (a.windows.iter()).all(|p| {
+                let there = self.desktop_of(p.id).is_none_or(|d| d == a.desktop);
+                self.win(p.id).is_some_and(|x| {
+                    there && x.mapped && !x.maximized && !x.fullscreen && (x.x, x.y) == p.put
+                })
+            })
+        });
+        if !held {
+            self.arranged = None;
+        }
+        held
+    }
+
+    /// Reprise asks `w` for another size: a window the last Cascade or Tile placed ends its Undo.
+    pub(crate) fn arrange_sized(&mut self, w: WindowId) {
+        if (self.arranged.as_ref()).is_some_and(|a| a.windows.iter().any(|p| p.id == w)) {
+            self.arranged = None;
+        }
+    }
+
+    /// `w` put at `frame` and asked for `client` by Cascade, Tile or their Undo, a place the user
+    /// gave it. An anchor left from a drag-resize would move it off `frame` later, and without a
+    /// way its commit would place the old size at the new spot. The way holds the size sent, so a
+    /// frame a minimum makes larger than `frame` keeps its overhang.
+    fn place_for_arrange(
+        &mut self,
+        w: WindowId,
+        frame: Rect,
+        client: (i32, i32),
+        most: Option<(i32, i32)>,
+    ) {
+        self.cancel_interaction_for(w);
+        if let Some(x) = self.win_mut(w) {
+            x.resize_anchor = None;
+        }
+        self.move_to(w, frame.x, frame.y);
+        let sent = self.request_size_within(w, client, most);
+        let (dw, dh) = (sent.0 - client.0, sent.1 - client.1);
+        let frame = Rect::new(frame.x, frame.y, frame.width + dw, frame.height + dh);
+        self.way_at(w, frame, sent);
+    }
+
+    /// Each window the last Cascade or Tile placed back as it stood: frame, size, maximized and
+    /// its snap group and zone.
+    fn undo_arrange(&mut self) {
+        if !self.arrange_held() {
+            return;
+        }
+        let Some(a) = self.arranged.take() else {
+            return;
+        };
+        let ws: Vec<WindowId> = a.windows.iter().map(|p| p.id).collect();
+        for Placed {
+            id: w, before: b, ..
+        } in a.windows
+        {
+            if b.maximized {
+                self.set_maximized(w, true);
+            } else if let Some(x) = self.win(w) {
+                let (chrome, f) = (x.chrome(), x.unshaded_frame());
+                let (dw, dh) = (f.width - x.client_w, f.height - x.client_h);
+                let frame = Rect::new(b.at.0, b.at.1, b.client.0 + dw, b.client.1 + dh);
+                // The bounds a placing pass sends: a minimum declared under larger ones stops there.
+                let out = self.output_at(f64::from(b.at.0) + 1.0, f64::from(b.at.1) + 1.0);
+                let work = self.usable_area(out.as_ref());
+                let most = (work.width > 0 && work.height > 0)
+                    .then(|| crate::window::area_client(&self.config.theme.metrics, work, chrome));
+                self.place_for_arrange(w, frame, b.client, most);
+            }
+            if let Some(x) = self.win_mut(w) {
+                x.saved = b.saved;
+                x.own_size = b.own_size;
+                x.way = b.way.or(x.way.take());
+                x.restore_ways = b.restore_ways;
+                x.snapped = b.snapped;
+                x.zone = b.zone;
+            }
+        }
+        self.wm.snap.put_back(a.groups, &ws);
+        self.sync_tiled();
     }
 
     /// Show Desktop: with any task window shown, minimise them all; with none, restore the ones
@@ -374,6 +498,53 @@ impl State {
     }
 }
 
+/// The windows the last Cascade or Tile placed on `output` and `desktop`, and the snap groups
+/// they left, for the taskbar menu's Undo row (`State::arrange_undo`).
+pub struct Arranged {
+    undo: crate::arrange::Undo,
+    output: Option<String>,
+    desktop: usize,
+    windows: Vec<Placed>,
+    groups: crate::snapview::LeftGroups,
+}
+
+/// A window an arrange placed at `put`, and how it stood before.
+struct Placed {
+    id: WindowId,
+    put: (i32, i32),
+    before: Before,
+}
+
+/// The window state an arrange changes, as Undo writes it back.
+struct Before {
+    at: (i32, i32),
+    /// A pending ask's size over the committed one; for X11, the last configure.
+    client: (i32, i32),
+    maximized: bool,
+    saved: Option<Rect>,
+    own_size: bool,
+    way: Option<crate::window::way::Way>,
+    restore_ways: [Option<crate::window::way::Way>; crate::window::way::RESTORES],
+    snapped: Option<Rect>,
+    zone: Option<crate::window::SnapZone>,
+}
+
+impl Before {
+    fn of(x: &crate::window::Window) -> Before {
+        Before {
+            at: (x.x, x.y),
+            client: x.pending_size().unwrap_or((x.client_w, x.client_h)),
+            maximized: x.maximized,
+            saved: x.saved,
+            own_size: x.own_size,
+            way: x.way.clone(),
+            restore_ways: x.restore_ways.clone(),
+            snapped: x.snapped,
+            zone: x.zone.clone(),
+        }
+    }
+}
+
 /// Show Desktop's records, at most one per desktop: what that desktop's last press minimized,
 /// for its next press.
 #[derive(Default)]
@@ -427,5 +598,233 @@ impl ShownDesktops {
             }
         }
         self.0 = kept;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::arrange::Undo;
+    use crate::harness::{Harness, TestClient, Toplevel};
+    use crate::taskbar::TaskbarCommand;
+
+    fn row(h: &mut Harness) -> Option<Undo> {
+        h.state.arrange_undo(Some("TEST-1"))
+    }
+
+    fn at(h: &Harness, t: Toplevel) -> Option<(i32, i32)> {
+        h.state.win(t.id).map(|x| (x.x, x.y))
+    }
+
+    /// The client size Reprise last asked `t` for.
+    fn asked(h: &Harness, t: Toplevel) -> Option<(i32, i32)> {
+        let x = h.state.win(t.id)?.xdg()?;
+        x.with_pending_state(|s| s.size).map(|s| (s.w, s.h))
+    }
+
+    fn command(h: &mut Harness, c: &mut TestClient, cmd: TaskbarCommand) {
+        h.state.taskbar_command(cmd);
+        h.roundtrip(c);
+    }
+
+    fn halves(h: &mut Harness, c: &mut TestClient, o: &smithay::output::Output, ts: [Toplevel; 2]) {
+        let l = crate::snap::ZoneLayout::parse("1|1").expect("a layout");
+        h.state.apply_layout(o, l.clone(), false, ts[0].id, 0);
+        h.state.apply_layout(o, l, false, ts[1].id, 1);
+        h.roundtrip(c);
+        assert!(h.state.wm.snap.shares_group(ts[0].id, ts[1].id));
+    }
+
+    #[test]
+    fn undo_tile_puts_the_windows_back_with_their_size_and_maximized_state() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let b = h.map_toplevel(&mut c, "test.b", 300, 200);
+        h.roundtrip(&mut c);
+        h.state.move_to(a.id, 40, 50);
+        h.state.set_maximized(b.id, true);
+        h.roundtrip(&mut c);
+        if let Some(x) = h.state.win_mut(b.id) {
+            x.own_size = true;
+        }
+        let saved = h.state.win(b.id).and_then(|x| x.saved);
+        h.pointer_to(500.0, 400.0);
+        command(&mut h, &mut c, TaskbarCommand::TileVertical);
+        assert_ne!(at(&h, a), Some((40, 50)));
+        assert_ne!(asked(&h, a), Some((300, 200)));
+        assert!(h.state.win(b.id).is_some_and(|x| !x.maximized));
+        assert_eq!(
+            row(&mut h),
+            Some(Undo::Tile),
+            "b's commit leaves it in its slot"
+        );
+        command(&mut h, &mut c, TaskbarCommand::UndoArrange);
+        assert_eq!(at(&h, a), Some((40, 50)));
+        assert_eq!(
+            asked(&h, a),
+            Some((300, 200)),
+            "a is asked for its old size"
+        );
+        let bw = h.state.win(b.id).expect("b");
+        assert!(bw.maximized, "b is maximized again");
+        assert_eq!(bw.saved, saved, "with its old restore frame");
+        assert!(bw.own_size, "and still picks its own size");
+        assert_eq!(row(&mut h), None, "the undo is spent");
+        h.state.set_maximized(b.id, false);
+        assert_eq!(asked(&h, b), None, "restored, b picks its size");
+    }
+
+    #[test]
+    fn undo_asks_a_window_for_the_size_it_was_waiting_for() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        h.roundtrip(&mut c);
+        h.state.request_size(a.id, 250, 180);
+        h.pointer_to(500.0, 400.0);
+        command(&mut h, &mut c, TaskbarCommand::Cascade);
+        command(&mut h, &mut c, TaskbarCommand::UndoArrange);
+        assert_eq!(asked(&h, a), Some((250, 180)));
+    }
+
+    #[test]
+    fn a_tile_slot_under_the_windows_minimum_keeps_their_frames_and_the_undo() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "test.a", 640, 520);
+        let b = h.map_toplevel(&mut c, "test.b", 640, 520);
+        for t in [a, b] {
+            c.side.shells[t.shell].toplevel.set_min_size(600, 500);
+            h.draw_self(&mut c, t, 0xff_ff_ff_ff);
+        }
+        h.pointer_to(500.0, 400.0);
+        command(&mut h, &mut c, TaskbarCommand::TileVertical);
+        let puts: Vec<(crate::window::WindowId, (i32, i32))> = (h.state.arranged.as_ref())
+            .map(|r| r.windows.iter().map(|p| (p.id, p.put)).collect())
+            .unwrap_or_default();
+        assert_eq!(puts.len(), 2);
+        for (id, put) in puts {
+            let w = h.state.win(id).expect("window");
+            assert!(w.client_w >= 600 && w.client_h >= 500, "within its minimum");
+            assert_eq!((w.x, w.y), put, "in its slot");
+        }
+        assert_eq!(row(&mut h), Some(Undo::Tile));
+    }
+
+    #[test]
+    fn the_undo_goes_once_an_arranged_window_moves_resizes_maximizes_closes_or_changes_desktop() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let b = h.map_toplevel(&mut c, "test.b", 300, 200);
+        h.roundtrip(&mut c);
+        h.pointer_to(500.0, 400.0);
+        let arranged = |h: &mut Harness, c: &mut TestClient| {
+            command(h, c, TaskbarCommand::Cascade);
+            assert_eq!(row(h), Some(Undo::Cascade));
+        };
+        arranged(&mut h, &mut c);
+        let (x, y) = at(&h, a).expect("a");
+        h.state.move_to(a.id, x + 10, y);
+        assert_eq!(row(&mut h), None, "moved");
+        arranged(&mut h, &mut c);
+        h.state.request_size(b.id, 123, 111);
+        assert_eq!(row(&mut h), None, "resized");
+        arranged(&mut h, &mut c);
+        h.state.set_maximized(a.id, true);
+        assert_eq!(row(&mut h), None, "maximized");
+        arranged(&mut h, &mut c);
+        c.destroy(b);
+        h.roundtrip(&mut c);
+        assert_eq!(row(&mut h), None, "closed");
+        arranged(&mut h, &mut c);
+        h.state.move_to_desktop(&[a.id], 1);
+        assert_eq!(row(&mut h), None, "sent to another desktop");
+    }
+
+    #[test]
+    fn the_undo_row_shows_on_the_arranged_output_and_desktop_alone() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.output("TEST-2", 800, 600);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "test.a", 300, 200);
+        h.roundtrip(&mut c);
+        h.pointer_to(500.0, 400.0);
+        command(&mut h, &mut c, TaskbarCommand::Cascade);
+        assert_eq!(h.state.arrange_undo(Some("TEST-2")), None, "another bar");
+        assert_eq!(row(&mut h), Some(Undo::Cascade));
+        h.state.switch_desktop(1);
+        assert_eq!(row(&mut h), None, "another desktop");
+        h.state.switch_desktop(0);
+        assert_eq!(row(&mut h), Some(Undo::Cascade));
+    }
+
+    #[test]
+    fn a_snapped_pair_leaves_its_group_for_a_tile_and_rejoins_it_on_undo() {
+        let mut h = Harness::new();
+        let o = h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let b = h.map_toplevel(&mut c, "test.b", 300, 200);
+        halves(&mut h, &mut c, &o, [a, b]);
+        let frames = |h: &Harness| [a, b].map(|t| h.state.win(t.id).map(|x| x.frame_rect()));
+        let was = frames(&h);
+        h.pointer_to(500.0, 400.0);
+        command(&mut h, &mut c, TaskbarCommand::TileHorizontal);
+        assert!(h.state.wm.snap.group_of(a.id).is_none(), "out of its group");
+        assert!(
+            h.state
+                .win(a.id)
+                .is_some_and(|x| x.snapped.is_none() && x.zone.is_none())
+        );
+        command(&mut h, &mut c, TaskbarCommand::UndoArrange);
+        assert_eq!(frames(&h), was);
+        assert!(h.state.wm.snap.shares_group(a.id, b.id), "grouped again");
+        assert!(
+            h.state
+                .win(b.id)
+                .is_some_and(|x| x.snapped.is_some() && x.zone.is_some())
+        );
+    }
+
+    #[test]
+    fn a_dragged_shared_edge_leaves_no_anchor_to_move_an_arranged_window() {
+        use crate::harness::LEFT;
+        let mut h = Harness::new();
+        let o = h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let b = h.map_toplevel(&mut c, "test.b", 300, 200);
+        halves(&mut h, &mut c, &o, [a, b]);
+        let r = h.state.win(a.id).expect("a").frame_rect();
+        let mid = f64::from(r.y + r.height / 2);
+        h.pointer_to(f64::from(r.right()) - 1.0, mid);
+        h.button(LEFT, true);
+        h.pointer_to(f64::from(r.right()) + 59.0, mid);
+        h.roundtrip(&mut c);
+        h.button(LEFT, false);
+        h.roundtrip(&mut c);
+        // A client whose last commit came before the release keeps the partner's anchor, as an
+        // X11 one always does; this client commits after it, so the anchor is put back by hand.
+        let rb = h.state.win(b.id).expect("b").frame_rect();
+        if let Some(x) = h.state.win_mut(b.id) {
+            x.resize_anchor = Some(crate::window::ResizeAnchor {
+                edges: reprisekit::classic::frame::Edges::LEFT,
+                right: rb.right(),
+                bottom: rb.bottom(),
+            });
+        }
+        h.pointer_to(500.0, 400.0);
+        command(&mut h, &mut c, TaskbarCommand::Cascade);
+        assert_eq!(
+            row(&mut h),
+            Some(Undo::Cascade),
+            "every window stayed at its slot"
+        );
     }
 }

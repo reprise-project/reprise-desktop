@@ -251,8 +251,10 @@ impl State {
     pub fn open_taskbar_menu(&mut self, at: (i32, i32), pager: Option<usize>) {
         self.close_menu();
         let has_windows = !self.task_windows().is_empty();
+        let output = (self.output_at(f64::from(at.0), f64::from(at.1))).map(|o| o.name());
+        let undo = self.arrange_undo(output.as_deref());
         let (items, commands) =
-            crate::taskbar::taskbar_menu(self.bar_shared.locked, has_windows, pager);
+            crate::taskbar::taskbar_menu(self.bar_shared.locked, has_windows, pager, undo);
         self.push_context_menu(at, items, MenuKind::Taskbar { commands }, MenuFrom::Bar);
     }
 

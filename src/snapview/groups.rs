@@ -6,7 +6,7 @@ use crate::raster::Rect;
 use crate::snap::{ActiveLayout, Arrangement, Splits, Suggestion, Target, ZoneLayout};
 use crate::window::WindowId;
 
-use super::{Group, KeyLanding, MoveUndo, Partner, SizeEnd, Snapping, SuggestionPick};
+use super::{Group, KeyLanding, LeftGroups, MoveUndo, Partner, SizeEnd, Snapping, SuggestionPick};
 
 impl Group {
     fn has_live(&self, live: &dyn Fn(WindowId) -> bool) -> bool {
@@ -452,6 +452,51 @@ impl Snapping {
             self.active.entry(key).or_insert(a);
         }
         self.record(id);
+    }
+
+    /// `ws` leave their groups; what they left, for `put_back`.
+    pub fn take_out(&mut self, ws: &[WindowId]) -> LeftGroups {
+        let mut left = LeftGroups::default();
+        for g in (self.groups.iter()).filter(|g| g.members.iter().any(|m| ws.contains(&m.1))) {
+            let key = (g.output.clone(), g.desktop);
+            if let Some(a) = self.active.get(&key) {
+                left.active.push((key, a.clone()));
+            }
+            left.groups.push(g.clone());
+        }
+        for &w in ws {
+            self.leave_group(w);
+        }
+        left
+    }
+
+    /// The windows `take_out` took rejoin their groups at their zones, and the active layouts
+    /// come back where none took their place.
+    pub fn put_back(&mut self, left: LeftGroups, ws: &[WindowId]) {
+        for saved in left.groups {
+            let back: Vec<(usize, WindowId)> = (saved.members.iter())
+                .copied()
+                .filter(|m| ws.contains(&m.1))
+                .collect();
+            if back.is_empty() {
+                continue;
+            }
+            for &(_, w) in &back {
+                self.remove(w);
+            }
+            let id = saved.id;
+            match self.groups.iter_mut().find(|g| g.id == id) {
+                Some(g) => g.members.extend(back),
+                None => self.groups.push(Group {
+                    members: back,
+                    ..saved
+                }),
+            }
+            self.record(id);
+        }
+        for (key, a) in left.active {
+            self.active.entry(key).or_insert(a);
+        }
     }
 
     pub fn end_move(&mut self) {

@@ -253,6 +253,10 @@ bar-menu-toolbars = &Toolbars
 bar-menu-cascade = Casca&de Windows
 bar-menu-tile-horizontally = Tile Windows &Horizontally
 bar-menu-tile-vertically = Tile Windows &Vertically
+bar-menu-undo = { $arrange ->
+    [cascade] &Undo Cascade
+   *[tile] &Undo Tile
+}
 bar-menu-show-desktop = &Show the Desktop
 bar-menu-task-manager = Tas&k Manager
 bar-menu-lock-taskbar = &Lock the Taskbar

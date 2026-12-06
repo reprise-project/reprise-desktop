@@ -205,20 +205,34 @@ impl State {
     }
 
     /// [`State::request_size`] with `most`, the xdg bounds sent with it, capping the limits the
-    /// client declared under its old ones ([`Window::limits_within`]).
-    pub fn request_size_within(&mut self, w: WindowId, size: (i32, i32), most: Option<(i32, i32)>) {
+    /// client declared under its old ones ([`Window::limits_within`]). Returns the size sent.
+    pub fn request_size_within(
+        &mut self,
+        w: WindowId,
+        size: (i32, i32),
+        most: Option<(i32, i32)>,
+    ) -> (i32, i32) {
         if let Some(win) = self.win_mut(w) {
             let same = size == (win.client_w, win.client_h) && !win.size_pending();
             win.way = win.way.take().filter(|k| k.spanned || same);
             if let Some(k) = win.way.as_mut() {
                 k.sized |= !same;
             }
+            if !same {
+                self.arrange_sized(w);
+            }
         }
-        self.send_size(w, size, most);
+        self.send_size(w, size, most)
     }
 
     /// Every size but a placing pass's ask goes out here; it clears `last_ask`, so a pass asks anew.
-    fn send_size(&mut self, w: WindowId, (cw, ch): (i32, i32), most: Option<(i32, i32)>) {
+    /// Returns the size sent, the ask clamped to the client's limits.
+    fn send_size(
+        &mut self,
+        w: WindowId,
+        (cw, ch): (i32, i32),
+        most: Option<(i32, i32)>,
+    ) -> (i32, i32) {
         let (cw, ch) = match self.win(w) {
             Some(x) if !x.maximized && !x.fullscreen => {
                 let limits = most.map_or(x.size_limits(), |m| x.limits_within(m));
@@ -232,7 +246,7 @@ impl State {
         }
         if self.win(w).is_some_and(|x| x.x11().is_some()) {
             self.configure_x11(w, cw, ch);
-            return;
+            return (cw, ch);
         }
         if let Some(win) = self.win(w)
             && let Some(t) = win.xdg()
@@ -247,6 +261,7 @@ impl State {
                 win.size_serial = Some(serial);
             }
         }
+        (cw, ch)
     }
 }
 

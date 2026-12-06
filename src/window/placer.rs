@@ -203,6 +203,19 @@ impl State {
         Some(Way::of(r, client, text, laid, self.buttons(win, r)))
     }
 
+    /// Give `w` a way at `frame` for a client of `client`: a place the user picked before the
+    /// client answered the size ask, which its commit then keeps.
+    pub(crate) fn way_at(&mut self, w: WindowId, frame: Rect, client: (i32, i32)) {
+        let (now, text) = (self.laid_now(), self.config.accessibility.text_size);
+        let Some(win) = self.win(w) else {
+            return;
+        };
+        let way = Way::of(frame, client, text, &now, self.buttons(win, frame));
+        if let Some(win) = self.win_mut(w) {
+            win.way = Some(way);
+        }
+    }
+
     /// Give `w` a way against the layout of the last pass, as [`State::note_ways`] does.
     pub(crate) fn note_way(&mut self, w: WindowId) {
         let (laid, text) = self.laid_before();

@@ -4,6 +4,13 @@
 
 use crate::raster::Rect;
 
+/// What the taskbar menu's Undo row puts back: the last Cascade or Tile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Undo {
+    Cascade,
+    Tile,
+}
+
 /// Cascade `count` windows across `usable`: each the same size, offset from
 /// the last by `step` down and right, so the last slot ends at the area's
 /// bottom-right corner. `step` is the caption height (`cascade_step`).
