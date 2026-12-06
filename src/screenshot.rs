@@ -7,9 +7,10 @@
 //! content alone.
 //!
 //! With `[screenshot] delay` set, a key's shot ([`Take`]) is taken that many seconds after the
-//! press, of what shows then; Shift+PrtSc's waits after the pick. A screenshot key pressed while
-//! one waits cancels it and takes nothing, so two never stack. A lock cancels it too, and a delay
-//! that ends with the desktop locked takes nothing.
+//! press, of what shows then; Shift+PrtSc's waits after the pick. Meanwhile a tray cell counts the
+//! seconds left and goes before the shot is taken. A screenshot key pressed while one waits, or a
+//! click on the cell, cancels it and takes nothing, so two never stack. A lock cancels it too, and
+//! a delay that ends with the desktop locked takes nothing.
 //!
 //! The first three take a still of each output under the area as it shows
 //! now (`snapshot`) and put them together in layout order. The content
@@ -70,6 +71,14 @@ enum Press {
     Cancel,
 }
 
+/// The whole seconds left until `due` at `now`, rounded up, and how long until that count drops.
+fn countdown(due: Instant, now: Instant) -> (u64, Duration) {
+    let left = due.saturating_duration_since(now);
+    let secs = left.as_millis().div_ceil(1000) as u64;
+    let next = left.saturating_sub(Duration::from_secs(secs.saturating_sub(1)));
+    (secs, next)
+}
+
 /// A press while a screenshot waits cancels it; else the shot waits `delay` seconds.
 fn press(delay: u8, waiting: bool) -> Press {
     match (waiting, delay) {
@@ -91,8 +100,16 @@ impl State {
             Press::Now => return self.take(take),
             Press::After(wait) => wait,
         };
-        let armed = (self.handle).insert_source(Timer::from_duration(wait), move |_, _, state| {
+        let due = Instant::now() + wait;
+        let first = countdown(due, Instant::now()).1;
+        let armed = (self.handle).insert_source(Timer::from_duration(first), move |_, _, state| {
+            let (left, next) = countdown(due, Instant::now());
+            if left > 0 {
+                state.redraw_taskbars();
+                return TimeoutAction::ToDuration(next);
+            }
             state.shots.waiting = None;
+            state.redraw_taskbars();
             if state.desktop_locked() {
                 log::info!("screenshot: the desktop locked during its delay; nothing taken");
             } else {
@@ -101,7 +118,10 @@ impl State {
             TimeoutAction::Drop
         });
         match armed {
-            Ok(token) => self.shots.waiting = Some(token),
+            Ok(token) => {
+                self.shots.waiting = Some(Waiting { token, due });
+                self.redraw_taskbars();
+            }
             Err(e) => {
                 log::warn!("screenshot: no timer for the delay: {}", e.error);
                 self.take(take);
@@ -109,12 +129,19 @@ impl State {
         }
     }
 
+    /// The whole seconds left before the waiting screenshot is taken, for its tray cell.
+    pub fn shot_countdown(&self) -> Option<u64> {
+        let w = self.shots.waiting.as_ref()?;
+        Some(countdown(w.due, Instant::now()).0.max(1))
+    }
+
     /// Cancel the screenshot that waits for its delay; true if one did.
     pub fn cancel_waiting_shot(&mut self) -> bool {
-        let Some(token) = self.shots.waiting.take() else {
+        let Some(w) = self.shots.waiting.take() else {
             return false;
         };
-        self.handle.remove(token);
+        self.handle.remove(w.token);
+        self.redraw_taskbars();
         log::info!("screenshot: the one waiting for its delay was cancelled");
         true
     }
@@ -357,10 +384,16 @@ pub struct Shots {
     pub saves: InFlight,
     /// File encodes running or waiting for the one running.
     encodes: InFlight,
-    /// The timer of the screenshot that waits for its delay.
-    waiting: Option<RegistrationToken>,
+    /// The screenshot that waits for its delay.
+    waiting: Option<Waiting>,
     #[cfg(test)]
     taken: Vec<Take>,
+}
+
+/// A delayed screenshot's timer, which ticks each time its count of seconds drops, and when it is due.
+struct Waiting {
+    token: RegistrationToken,
+    due: Instant,
 }
 
 /// How often [`when_saved`] looks.
@@ -783,6 +816,54 @@ mod tests {
         assert_eq!(press(3, false), Press::After(Duration::from_secs(3)));
         assert_eq!(press(3, true), Press::Cancel);
         assert_eq!(press(0, true), Press::Cancel, "a delay set to 0 meanwhile");
+    }
+
+    #[test]
+    fn the_countdown_rounds_up_and_ticks_as_each_second_passes() {
+        let now = Instant::now();
+        let ms = Duration::from_millis;
+        assert_eq!(countdown(now + ms(3000), now), (3, ms(1000)));
+        assert_eq!(countdown(now + ms(2400), now), (3, ms(400)));
+        assert_eq!(countdown(now + ms(1000), now), (1, ms(1000)));
+        assert_eq!(countdown(now + ms(5), now), (1, ms(5)));
+        assert_eq!(countdown(now, now + ms(5)), (0, ms(0)), "past due");
+    }
+
+    #[test]
+    fn a_waiting_shot_shows_its_tray_cell_until_it_is_cancelled() {
+        use crate::tray::builtin::{Builtin, shown};
+        let mut h = crate::harness::Harness::new();
+        let output = h.output("TEST-1", 1024, 768);
+        h.state.config.screenshot.delay = 3;
+        assert!(!shown(&h.state).contains(&Builtin::Countdown));
+        h.state.shoot(Take::Screen);
+        assert_eq!(h.state.shot_countdown(), Some(3));
+        assert!(shown(&h.state).contains(&Builtin::Countdown));
+        let cell = Rect::new(0, 0, 16, 16);
+        crate::tray::builtin::click(
+            &mut h.state,
+            &output,
+            Builtin::Countdown,
+            cell,
+            crate::input::BTN_LEFT,
+        );
+        assert!(h.state.shots.waiting.is_none(), "a click cancels it");
+        assert!(!shown(&h.state).contains(&Builtin::Countdown));
+        assert_eq!(h.state.shots.taken, []);
+    }
+
+    #[test]
+    fn the_tray_cell_goes_before_the_waiting_shot_is_taken() {
+        use crate::tray::builtin::{Builtin, shown};
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.config.screenshot.delay = 1;
+        h.state.shoot(Take::Screen);
+        assert!(shown(&h.state).contains(&Builtin::Countdown));
+        h.until("the delay ends", |s| !s.shots.taken.is_empty());
+        assert_eq!(h.state.shots.taken, [Take::Screen]);
+        assert!(!shown(&h.state).contains(&Builtin::Countdown));
+        assert_eq!(h.state.shot_countdown(), None);
     }
 
     #[test]

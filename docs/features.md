@@ -62,7 +62,7 @@ Wallpapers support fill, fit, stretch, tile, centre, slideshows, per-desktop ima
 
 `Super+.` opens an emoji picker at the caret (requires a colour emoji font). Colour emoji, including skin tones, ZWJ sequences, flags and keycaps, render across titles, menus and text fields. Path inputs complete inline, and Reprise text fields provide an Edit menu (`Shift+F10`, Menu key or right-click).
 
-Screenshots save to the clipboard and optionally `Pictures/Screenshots` as PNG, JPG or JPEG XL (`[screenshot] format`), with an optional 0 to 10 s delay (`[screenshot] delay`):
+Screenshots save to the clipboard and optionally `Pictures/Screenshots` as PNG, JPG or JPEG XL (`[screenshot] format`), with an optional 0 to 10 s delay (`[screenshot] delay`) that a tray cell counts down (click it, or press the key again, to cancel):
 
 - `PrtSc`: full screen
 - `Alt+PrtSc`: focused window

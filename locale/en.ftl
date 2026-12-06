@@ -316,6 +316,13 @@ bar-bell-sharing = { " " }while the screen is shared
 bar-bell-scheduled = { " " }during quiet hours
 # why is one of the bar-bell- reasons above, with its leading space.
 bar-bell-dnd = Do not disturb is on{ $why }
+# The seconds left, drawn in the tray cell.
+bar-shot-countdown-cell = { NUMBER($seconds, useGrouping: "false") }
+bar-shot-countdown =
+    { $seconds ->
+        [one] Screenshot in 1 second. Click to cancel.
+       *[other] Screenshot in { $seconds } seconds. Click to cancel.
+    }
 
 ## Accessibility names
 bar-taskbar-name = Taskbar
