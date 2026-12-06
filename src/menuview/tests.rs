@@ -1341,3 +1341,171 @@ fn quick_launch_pins_and_unpins_land_in_the_order_asked() {
         "the Pin landed first"
     );
 }
+
+#[test]
+fn an_open_menu_widens_to_its_labels_in_place_when_the_face_changes() {
+    reprisekit::pins::fonts();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.open_desktop_menu((300, 300));
+    let (narrow, at) = (
+        h.state.menus[0].layout.clone(),
+        (h.state.menus[0].x, h.state.menus[0].y),
+    );
+    let mut cfg = h.state.config.clone();
+    cfg.theme.fonts.family = vec!["DejaVu Sans".into()];
+    crate::configwatch::reload(&mut h.state, cfg);
+    let m = &h.state.menus[0];
+    let theme = h.state.menu_theme(m.skin, 1);
+    let wanted = MenuStyle::context_for(&theme, &m.items).at_scale(1).fit(
+        &h.state.text,
+        &m.items,
+        theme.fonts.size_px,
+        1024,
+    );
+    assert!(
+        wanted.width > narrow.width,
+        "DejaVu Sans runs wider than Tahoma"
+    );
+    assert_eq!(
+        m.layout.width, wanted.width,
+        "the menu is as wide as its longest label"
+    );
+    assert_eq!(m.layout.height, narrow.height, "the rows stay");
+    assert_eq!((m.x, m.y), at, "the menu stays where it opened");
+}
+
+#[test]
+fn a_menu_widened_by_a_face_change_stays_inside_the_usable_area() {
+    reprisekit::pins::fonts();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.open_desktop_menu((1023, 300));
+    let narrow = h.state.menus[0].layout.width;
+    let mut cfg = h.state.config.clone();
+    cfg.theme.fonts.family = vec!["DejaVu Sans".into()];
+    crate::configwatch::reload(&mut h.state, cfg);
+    let m = &h.state.menus[0];
+    assert!(
+        m.layout.width > narrow,
+        "DejaVu Sans runs wider than Tahoma"
+    );
+    let usable = h.state.usable_area(Some(&m.output));
+    assert_eq!(
+        m.x + m.layout.width,
+        usable.right(),
+        "its right edge on the output's"
+    );
+    let (pos, _) = h.state.scene.coords(m.buffer).expect("placed");
+    assert_eq!(pos.x, m.x, "drawn where it stands");
+}
+
+#[test]
+fn a_submenu_goes_beside_its_widened_parent_when_the_face_changes() {
+    reprisekit::pins::fonts();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.open_desktop_menu((300, 300));
+    assert!(
+        h.state.row_opens_submenu(0, 0),
+        "Arrange Icons By opens one"
+    );
+    h.state.open_submenu(0, 0);
+    assert_eq!(h.state.menus.len(), 2);
+    let (parent_right, was) = (
+        h.state.menus[0].x + h.state.menus[0].layout.width,
+        h.state.menus[1].x,
+    );
+    let mut cfg = h.state.config.clone();
+    cfg.theme.fonts.family = vec!["DejaVu Sans".into()];
+    crate::configwatch::reload(&mut h.state, cfg);
+    let (parent, sub) = (&h.state.menus[0], &h.state.menus[1]);
+    assert!(
+        parent.x + parent.layout.width > parent_right,
+        "the parent widened"
+    );
+    let usable = h.state.usable_area(Some(&sub.output));
+    let beside = super::submenu::place_beside(parent, 0, &sub.layout, usable, sub.skin);
+    assert_eq!(
+        Some((sub.x, sub.y)),
+        beside,
+        "beside the parent's row as it stands now"
+    );
+    assert!(sub.x > was, "moved right with the parent's edge");
+}
+
+#[test]
+fn a_documents_menu_standing_left_keeps_its_right_edge_when_the_face_changes() {
+    reprisekit::pins::fonts();
+    let mut h = crate::harness::Harness::new();
+    let output = h.output("TEST-1", 1024, 768);
+    let items: Vec<MenuItem> = ["a quarterly report.txt", "notes from the meeting.txt"]
+        .map(MenuItem::entry)
+        .to_vec();
+    let theme = h.state.menu_theme(Skin::Theme, 1);
+    let style = MenuStyle::context_for(&theme, &items).fit(
+        &h.state.text,
+        &items,
+        theme.fonts.size_px,
+        1024,
+    );
+    let layout = MenuLayout::compute_styled(&style, &items, usize::MAX);
+    let n = items.len();
+    let kind = MenuKind::Documents {
+        paths: vec![None; n],
+        tips: vec![None; n],
+        dirs: false,
+        icon_px: 16,
+        widest: None,
+        grows_left: true,
+        clears: false,
+    };
+    let right = 600 + layout.width;
+    h.state.push_menu(
+        0,
+        (600, 200),
+        layout,
+        items,
+        output,
+        kind,
+        MenuFrom::Elsewhere,
+    );
+    let narrow = h.state.menus[0].layout.width;
+    let mut cfg = h.state.config.clone();
+    cfg.theme.fonts.family = vec!["DejaVu Sans".into()];
+    crate::configwatch::reload(&mut h.state, cfg);
+    let m = &h.state.menus[0];
+    assert!(
+        m.layout.width > narrow,
+        "DejaVu Sans runs wider than Tahoma"
+    );
+    assert_eq!(m.x + m.layout.width, right, "its right edge stays");
+    assert_eq!(m.y, 200);
+}
+
+#[test]
+fn an_open_menu_moves_up_with_a_usable_area_whose_bottom_moved_up() {
+    let mut h = crate::harness::Harness::new();
+    let output = h.output("TEST-1", 1024, 768);
+    h.state.open_desktop_menu((300, 700));
+    let m = &h.state.menus[0];
+    let height = m.layout.height;
+    assert!(
+        m.y + height > 520,
+        "the menu reaches below the smaller mode's bottom"
+    );
+    let mode = smithay::output::Mode {
+        size: (1024, 600).into(),
+        refresh: 60_000,
+    };
+    output.change_current_state(Some(mode), None, None, None);
+    h.state.update_layout();
+    let m = &h.state.menus[0];
+    let usable = h.state.usable_area(Some(&output));
+    assert!(
+        m.y + height <= usable.bottom(),
+        "the whole menu above the bottom"
+    );
+    let (pos, _) = h.state.scene.coords(m.buffer).expect("placed");
+    assert_eq!(pos.y, m.y, "drawn where it stands");
+}

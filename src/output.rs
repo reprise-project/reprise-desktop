@@ -791,6 +791,7 @@ impl State {
         }
         self.sync_bars();
         crate::notifyview::reposition(self);
+        self.refit_menus();
         for depth in 0..self.menus.len() {
             self.redraw_menu(depth);
         }

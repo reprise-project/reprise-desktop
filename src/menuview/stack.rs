@@ -249,6 +249,57 @@ impl State {
         crate::access::touch(self);
     }
 
+    /// Fits every open menu's columns to the fonts loaded now, never narrower, and places it
+    /// again. Rows keep their height: `configwatch::reload` closes menus on a text size or
+    /// interface change.
+    pub(crate) fn refit_menus(&mut self) {
+        for depth in 0..self.menus.len() {
+            let m = &self.menus[depth];
+            if !self.scene.outputs().contains(&m.output) {
+                continue;
+            }
+            let usable = self.usable_area(Some(&m.output));
+            let old = Rect::new(m.x, m.y, m.layout.width, m.layout.height);
+            let submenu = depth > 0 && m.parent_row.is_some();
+            if submenu {
+                self.rewiden_documents(depth, usable);
+            }
+            let m = &self.menus[depth];
+            let size_px = self.menu_theme(m.skin, 1).fonts.size_px;
+            let column =
+                (m.layout).fit_column(&self.text, &m.items, size_px, m.kind.widest(usable));
+            let m = &mut self.menus[depth];
+            m.layout.set_column_width(&m.items, column);
+            if submenu {
+                self.place_submenu_again(depth, usable);
+            } else {
+                self.place_resized_menu(depth, old, usable);
+            }
+        }
+    }
+
+    /// Moves the menu at `depth`, resized from `old`, back inside `usable`: a grows-left
+    /// Documents menu keeps its right edge, one standing on the area's bottom its bottom.
+    pub(crate) fn place_resized_menu(&mut self, depth: usize, old: Rect, usable: Rect) {
+        let Some(m) = self.menus.get_mut(depth) else {
+            return;
+        };
+        let (w, h) = (m.layout.width, m.layout.height);
+        let left = matches!(
+            m.kind,
+            MenuKind::Documents {
+                grows_left: true,
+                ..
+            }
+        );
+        let x = if left { old.right() - w } else { old.x };
+        let x = x.min(usable.right() - w).max(usable.x);
+        let y = crate::recentdocs::keep_bottom(old.y, old.height, h, usable);
+        (m.x, m.y) = (x, y);
+        self.scene
+            .set_position(m.tree, x + m.shift.0, y + m.shift.1);
+    }
+
     pub(super) fn entry_items(
         &mut self,
         entries: &[MenuEntry],

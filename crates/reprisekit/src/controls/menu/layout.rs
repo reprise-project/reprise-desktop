@@ -614,6 +614,21 @@ impl MenuLayout {
         self.style().fit(text, items, size_px, share).width - self.band
     }
 
+    /// Lays `items` out again in columns `column_width` wide with the same rows per column; a
+    /// scrolling menu keeps its height and top row.
+    pub fn set_column_width(&mut self, items: &[MenuItem], column_width: i32) {
+        self.column_width = column_width;
+        let fresh = MenuLayout::compute_styled(&self.style(), items, self.rows_per_column);
+        *self = match self.scroll {
+            Some(sc) => {
+                let mut l = fresh.scrolled_within(self.height);
+                l.scroll_to(sc.first);
+                l
+            }
+            None => fresh,
+        };
+    }
+
     /// The column row `row` stands in.
     pub fn column_of(&self, row: usize) -> usize {
         self.rows.get(row).map_or(0, |r| {
@@ -725,16 +740,7 @@ pub fn relist<K: PartialEq>(
         .collect();
     *hovered = hovered
         .and_then(|h| crate::selection::follow(old_keys, new_keys, h, |j| items[j].selectable()));
-    layout.column_width = column_width;
-    let fresh = MenuLayout::compute_styled(&layout.style(), items, layout.rows_per_column);
-    *layout = match layout.scroll {
-        Some(sc) => {
-            let mut l = fresh.scrolled_within(layout.height);
-            l.scroll_to(sc.first);
-            l
-        }
-        None => fresh,
-    };
+    layout.set_column_width(items, column_width);
 }
 
 pub fn place_popup(at: (i32, i32), size: (i32, i32), usable: Rect) -> (i32, i32) {
