@@ -651,6 +651,63 @@ fn the_text_in_view_reaches_the_access_tree_up_to_its_cap() {
 }
 
 #[test]
+fn a_reader_gets_the_text_of_the_pages_scrolled_into_view_without_a_selection() {
+    let mut v = opened(fixture::pages(&[(200, 100); 12]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let first = v.shown.clone();
+    assert!(
+        first.clone().all(|p| !v.texts.contains(p)),
+        "no text read without a reader"
+    );
+    ctx.reader = true;
+    settle(&mut v, &mut ctx, 1);
+    assert!(first.clone().all(|p| v.texts.contains(p)));
+    key(&mut v, keysym::END, false, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert!(v.shown.contains(&11), "{:?}", v.shown);
+    assert!(
+        (first.end..v.shown.start).all(|p| !v.texts.contains(p)),
+        "pages scrolled past stay unread"
+    );
+    let mut tree = Tree::window("T", ctx.size);
+    v.access(MAIN, &mut tree, &ctx);
+    let doc = tree.find(Role::Document, "manual.pdf").unwrap();
+    let page = tree.get(Tree::id_of(doc, 11usize)).unwrap();
+    let run = tree.get(page.children()[0]).unwrap();
+    assert_eq!(run.value(), Some("Page 12\n"));
+    ctx.reader = false;
+    key(&mut v, keysym::PAGE_UP, false, &mut ctx);
+    key(&mut v, keysym::PAGE_UP, false, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    assert!(
+        v.shown.clone().any(|p| !v.texts.contains(p)),
+        "once the reader leaves, pages scrolled into view stay unread: {:?}",
+        v.shown
+    );
+}
+
+#[test]
+fn a_reader_reads_no_more_pages_in_view_than_the_access_tree_holds() {
+    let mut v = opened(fixture::pages(&[(600, 10); 60]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let shown = v.shown.clone();
+    assert!(shown.len() > 2, "{shown:?}");
+    let glyphs = (0..select::ACCESS_CHARS)
+        .map(|k| proto::Glyph {
+            text: "x".into(),
+            rect: [k as f32 * 0.03, 1.0, k as f32 * 0.03 + 0.02, 2.0],
+            vertical: false,
+        })
+        .collect();
+    v.texts
+        .insert(shown.start, text::PageText::new(glyphs), &[]);
+    v.reader = true;
+    assert_eq!(v.text_pages(), [shown.start]);
+}
+
+#[test]
 fn an_empty_pick_leaves_the_clipboard_alone() {
     let mut v = opened(fixture::pages(&[(200, 100); 3]));
     let mut ctx = test_ctx();

@@ -160,6 +160,7 @@ impl Host {
         self.ctx.maximized = self.slots[i].maximized;
         self.ctx.at_pick = self.slots[i].fit().at_pick();
         self.ctx.origin = self.slots[i].origin;
+        self.ctx.reader = self.slots[i].access.state.active;
         let preedit = self
             .text_input
             .as_ref()

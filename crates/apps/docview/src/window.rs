@@ -58,6 +58,7 @@ impl Viewer {
         self.draw_side(c, ctx, &mut wants);
         let shown = self.frame(ctx).map_or(0..0, |f| f.shown());
         self.shown = shown.start as u32..shown.end as u32;
+        self.reader = ctx.reader;
         let jobs: Vec<Job> = (wants.into_iter().map(Job::Draw))
             .chain(self.text_jobs())
             .collect();

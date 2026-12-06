@@ -526,32 +526,45 @@ impl Viewer {
         }
     }
 
-    /// The pages whose text is wanted, read or not, most wanted first: the selection's ends,
-    /// the pages in view it covers (every one while Find's hits are lit) while the text read of
-    /// them fits the text budget, and no more than [`SEEK_AHEAD`] unread ones, the next pages a
-    /// waiting copy takes, then those a waiting Find Next searches next.
+    /// The pages whose text is wanted, read or not, most wanted first: the selection's ends; the
+    /// pages in view it covers, or every page in view while Find's hits are lit, while the text
+    /// read of them fits the text budget, and no more than [`SEEK_AHEAD`] unread ones; while an
+    /// assistive technology reads the window, the other pages in view too until their text
+    /// fills [`ACCESS_CHARS`]; the next pages a waiting copy takes, then those a waiting Find
+    /// Next searches next.
     pub(crate) fn text_pages(&self) -> Vec<u32> {
         let mut pages: Vec<u32> = Vec::new();
+        let shown = self.shown.clone();
+        let mut covered = 0..0;
+        let mut copy = None;
         if let Some(s) = self.selection {
             let (a, b) = (s.anchor.page(), s.head.page());
             let (lo, hi) = (a.min(b), a.max(b));
             pages.extend([a, b]);
-            let shown = self.shown.clone();
-            let view = match self.lit_query() {
-                Some(_) => shown,
+            covered = match self.lit_query() {
+                Some(_) => shown.clone(),
                 None => lo.max(shown.start)..(hi + 1).min(shown.end),
             };
-            let (mut held, mut unread) = (0, 0);
-            pages.extend(view.take_while(|&p| {
-                let room = held <= self.texts.cap() && unread < SEEK_AHEAD;
-                held += self.texts.bytes_of(p);
-                unread += usize::from(!self.texts.contains(p));
-                room
-            }));
-            if let Some(c) = &self.copying {
-                pages.extend((c.next..=hi).take(SEEK_AHEAD));
-            }
+            copy = self.copying.as_ref().map(|c| c.next..=hi);
         }
+        let view = match self.reader {
+            true => shown,
+            false => covered.clone(),
+        };
+        let (mut held, mut unread, mut chars) = (0, 0, 0);
+        for p in view {
+            if held > self.texts.cap() || unread >= SEEK_AHEAD {
+                break;
+            }
+            if chars >= ACCESS_CHARS && !covered.contains(&p) {
+                continue;
+            }
+            pages.push(p);
+            held += self.texts.bytes_of(p);
+            unread += usize::from(!self.texts.contains(p));
+            chars += self.texts.get(p).map_or(0, |t| t.len());
+        }
+        pages.extend(copy.into_iter().flatten().take(SEEK_AHEAD));
         if let Some(seek) = &self.seek {
             let n = self.page_count() as u32;
             pages.extend(
@@ -813,7 +826,7 @@ impl Viewer {
 /// Most text runs the pages' text adds to one access tree.
 pub(crate) const ACCESS_RUNS: usize = 1024;
 /// Most characters those runs hold.
-const ACCESS_CHARS: usize = 16_384;
+pub(crate) const ACCESS_CHARS: usize = 16_384;
 
 impl Viewer {
     /// The read text of each page in `shown` (its index and its rect in view) as text runs

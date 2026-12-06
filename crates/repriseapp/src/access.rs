@@ -285,6 +285,7 @@ impl Host {
                     s.access.state.published.reset();
                     s.access.state.dirty = true;
                     s.access.state.active = true;
+                    s.dirty = true;
                 }
                 self.key_echo
                     .get_or_insert_with(reprisebus::a11y::KeyEcho::spawn);
@@ -294,6 +295,7 @@ impl Host {
                 if let Some(s) = self.slot_mut(win) {
                     s.access.state.published.reset();
                     s.access.state.active = false;
+                    s.dirty = true;
                 }
             }
             Msg::Act(win, req) => {
