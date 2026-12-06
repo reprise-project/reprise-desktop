@@ -551,6 +551,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     .with_painted(Part::FrameRight, lazy(frame::frame_right))
     .with_painted(Part::FrameBottom, lazy(frame::frame_bottom))
     .with_painted(Part::WindowSheet, lazy(frame::sheet))
+    .with_painted(Part::WindowOutline, lazy(frame::outline))
     .with_painted(Part::ClientGlass, lazy(frame::client_glass))
     .with_painted(Part::MaxClientGlass, lazy(frame::max_client_glass))
     .with_client_glass_edges(Arc::new(frame::client_glass_edges(s)))
@@ -1832,6 +1833,7 @@ mod tests {
             Part::FrameRight,
             Part::FrameBottom,
             Part::WindowSheet,
+            Part::WindowOutline,
             Part::ClientGlass,
             Part::MaxClientGlass,
             Part::CaptionGroup,

@@ -11,6 +11,9 @@ pub enum Part {
     /// rect (Normal focused, Inactive otherwise), while a peek hides it. A
     /// look without it keeps the frame.
     WindowSheet,
+    /// A window drawn as its outline round a faint wash of glass colour, nothing blurred behind
+    /// it, while a desktop peek hides it; framed as [`Part::WindowSheet`].
+    WindowOutline,
     /// The frame's glass where it runs down under a restored window's top
     /// ([`crate::frame::FrameGeometry::glass_top`]), Normal focused, Inactive
     /// otherwise. Its outset covers the client's edges beside and above it.

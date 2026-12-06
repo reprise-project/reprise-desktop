@@ -1595,6 +1595,11 @@ impl Backdrop {
         self.surface.set(surface);
     }
 
+    #[cfg(test)]
+    pub fn pane(&self) -> Option<&Pane> {
+        self.pane.as_ref()
+    }
+
     pub fn set(
         &mut self,
         scene: &mut DeskScene,

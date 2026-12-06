@@ -525,7 +525,7 @@ pub fn frame_bottom(s: &Settings, d: i32) -> PartImage {
 /// A window's sheet, [`SHEET`] px square, Normal then Inactive, painted at
 /// `d`: plain glass with outline and light line and cut corners, no caption,
 /// sheen or client edges. Its [`SIDE`] px edges stay fixed, the middle
-/// stretches. A peek shows each window it hides as one.
+/// stretches. A peek at one window shows each other window as one.
 pub fn sheet(s: &Settings, d: i32) -> PartImage {
     let f = Whole {
         cut: cut(s),
@@ -539,6 +539,32 @@ pub fn sheet(s: &Settings, d: i32) -> PartImage {
 }
 
 pub const SHEET: i32 = 2 * SIDE + 1;
+
+/// [`outline`]'s dark rim: faint enough to sit on a light wallpaper without boxing it in.
+const OUTLINE_RIM: (Color, u8) = (Color::rgb(0, 3, 8), 96);
+/// [`outline`]'s light line inside the rim, the edge that reads on a dark wallpaper.
+const OUTLINE_LIGHT: (Color, u8) = (Color::rgb(240, 245, 250), 150);
+/// Alpha of [`outline`]'s wash of glass colour, in levels.
+const OUTLINE_WASH: f64 = 20.0;
+
+/// A window's outline, [`SHEET`] px square, Normal then Inactive, painted at
+/// `d`: the frame's shape as a rim and a light line round a faint wash of the
+/// surface's glass colour, with nothing blurred behind it. Edges fixed, middle
+/// stretched, as [`sheet`]. A desktop peek shows each window as one.
+pub fn outline(s: &Settings, d: i32) -> PartImage {
+    let corners = Corners::Cut {
+        rows: cut(s),
+        bottom: true,
+    };
+    let [rim, light] = [OUTLINE_RIM, OUTLINE_LIGHT].map(|(c, a)| shape::premul(c, a));
+    frames(s, (SHEET, SHEET), d, |p, x, y| {
+        let [o, l, g] = panel::rings_at(corners, x, y, SHEET, SHEET, d);
+        let (a, colour) = p.glass.plain;
+        let wash = (OUTLINE_WASH, colour.map(|v| v * OUTLINE_WASH / a.max(1.0)));
+        pack(shape::shares(&[(rim, o - l), (light, l - g), (wash, g)]))
+    })
+    .sizing(Insets::new(SIDE, SIDE, SIDE, SIDE))
+}
 
 /// The client's light and dark edges inside the frame, in design px.
 pub(super) const CLIENT_EDGES: i32 = 2;
@@ -958,6 +984,117 @@ mod tests {
             }
         }
         crate::pins::check("glass/sheet_glass", &got);
+    }
+
+    #[test]
+    fn an_outline_is_a_rim_and_a_light_line_round_a_faint_wash_of_the_glass_colour() {
+        let ruby = SWATCHES.iter().find(|w| w.name == "ruby").unwrap().color;
+        let [rim, light] = [OUTLINE_RIM, OUTLINE_LIGHT].map(|(c, a)| pack(shape::premul(c, a)));
+        let mid = |s: &Settings| at(&outline(s, 1), State::Inactive, SIDE, SIDE);
+        for frame in [Frame::Rounded, Frame::Square] {
+            let s = Settings {
+                frame,
+                ..Settings::default()
+            };
+            let img = outline(&s, 1);
+            for (_, state) in SURFACES {
+                let what = format!("{frame:?} {state:?}");
+                let wash = at(&img, state, SIDE, SIDE);
+                assert_eq!(
+                    wash >> 24,
+                    20,
+                    "{what}: the wash lets 92% of the desktop through"
+                );
+                assert_eq!(
+                    [0, 1, 2, SIDE].map(|y| at(&img, state, SIDE, y)),
+                    [rim, light, wash, wash],
+                    "{what}: the rim, the light line, then the wash down the top"
+                );
+                let last = SHEET - 1;
+                assert_eq!(
+                    [last, last - 1, last - 2].map(|x| at(&img, state, x, SIDE)),
+                    [rim, light, wash],
+                    "{what}: the same in from the right"
+                );
+                let corner = at(&img, state, 0, 0);
+                match frame {
+                    Frame::Rounded => assert_eq!(corner, 0, "{what}: the corner is cut"),
+                    Frame::Square => assert_eq!(corner, rim, "{what}: the corner is square"),
+                }
+            }
+        }
+        let sky = Settings::default();
+        let red = Settings {
+            color: ruby,
+            ..Settings::default()
+        };
+        let ch = |px: u32, shift: u32| (px >> shift) & 0xFF;
+        assert!(
+            ch(mid(&red), 16) > ch(mid(&sky), 16) && ch(mid(&red), 0) < ch(mid(&sky), 0),
+            "the wash takes the glass colour: {:#010x} Ruby, {:#010x} Sky",
+            mid(&red),
+            mid(&sky)
+        );
+    }
+
+    #[test]
+    fn the_outline_has_soft_corners_and_lines_twice_as_wide_at_scale_2() {
+        let (one, two) = (
+            outline(&Settings::default(), 1),
+            outline(&Settings::default(), 2),
+        );
+        let whole = [
+            0,
+            OUTLINE_RIM.1.into(),
+            OUTLINE_LIGHT.1.into(),
+            OUTLINE_WASH as u32,
+        ];
+        assert!(
+            (0..2 * SIDE).any(|x| !whole.contains(&(at(&two, State::Normal, x, x) >> 24))),
+            "partial-coverage pixels on the cut corner"
+        );
+        let mid = 2 * SIDE;
+        for (_, state) in SURFACES {
+            assert_eq!(
+                [0, 1, 2, 3, 4].map(|y| at(&two, state, mid, y)),
+                [0, 0, 1, 1, 2].map(|y| at(&one, state, SIDE, y)),
+                "{state:?}: each line two pixels deep"
+            );
+        }
+        assert_ne!(
+            at(&two, State::Normal, mid, mid),
+            at(&two, State::Inactive, mid, mid),
+            "focused and unfocused washes differ"
+        );
+        assert_eq!(
+            two.sizing,
+            Insets::new(SIDE, SIDE, SIDE, SIDE),
+            "edges in design px"
+        );
+    }
+
+    #[test]
+    fn the_outline_keeps_its_pixels_in_each_material_frame_and_colour() {
+        let ruby = SWATCHES.iter().find(|w| w.name == "ruby").unwrap().color;
+        let mut got = Vec::new();
+        for (name, material, frame, color) in [
+            ("Sky", Material::Frosted, Frame::Rounded, SWATCHES[0].color),
+            ("Sky", Material::Smoked, Frame::Square, SWATCHES[0].color),
+            ("Sky", Material::Molten, Frame::Rounded, SWATCHES[0].color),
+            ("Ruby", Material::Frosted, Frame::Rounded, ruby),
+        ] {
+            let s = Settings {
+                material,
+                frame,
+                color,
+                ..Settings::default()
+            };
+            for d in [1, 2] {
+                let key = format!("{name} {material:?} {frame:?} {d}");
+                got.push((key, fnv(&outline(&s, d))));
+            }
+        }
+        crate::pins::check("glass/sheet_outline", &got);
     }
 
     #[test]

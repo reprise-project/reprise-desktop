@@ -3,6 +3,7 @@ use std::rc::Rc;
 use reprisekit::classic::frame::{FrameGeometry, FrameHit, FrameState, frame_canvas_size};
 use reprisekit::controls::captiontabs::{self, CaptionTabs, TabEntry};
 use reprisekit::glass::{Material, shadow, tint};
+use reprisekit::look::Sheet;
 use reprisescene::{BufferId, Input, NodeId, TreeId};
 use smithay::backend::renderer::{Color32F, element::solid::SolidColorBuffer};
 use smithay::utils::{Logical, Rectangle};
@@ -138,27 +139,36 @@ impl State {
     /// Whether `w` shows as a sheet: peek hides it, it is not fullscreen, and the look draws
     /// translucent glass with a sheet.
     pub(crate) fn is_sheet(&self, w: WindowId) -> bool {
-        self.peek.hides(w)
-            && self.win(w).is_some_and(|x| !x.fullscreen)
-            && crate::glass::wanted(&self.config)
-            && reprisekit::look::sheet_edge(&self.config.theme).is_some()
+        self.sheet_of(w).is_some()
     }
 
-    /// Draw `w` as a sheet over its whole rect: edges in the four strips, plain glass stretched in
-    /// between. The sheet takes the pointer (`scene_hit` swallows it) except at its clear corners.
+    /// The sheet `w` shows as while [`Self::is_sheet`].
+    fn sheet_of(&self, w: WindowId) -> Option<Sheet> {
+        let sheet = self.peek.sheet();
+        (self.peek.hides(w)
+            && self.win(w).is_some_and(|x| !x.fullscreen)
+            && crate::glass::wanted(&self.config)
+            && reprisekit::look::sheet_edge(&self.config.theme, sheet).is_some())
+        .then_some(sheet)
+    }
+
+    /// Draw `w` as a sheet over its whole rect: edges in the four strips, the plain middle
+    /// stretched in between. The sheet takes the pointer (`scene_hit` swallows it) except at its
+    /// clear corners.
     fn draw_sheet(&mut self, w: WindowId) {
         self.thumbs_frame(w);
         let Some(scale) = self.win(w).map(|x| x.frame_scale.max(1)) else {
             return;
         };
         let theme = self.config.theme.scaled(scale);
-        let Some(edge) = reprisekit::look::sheet_edge(&theme) else {
+        let sheet = self.peek.sheet();
+        let Some(edge) = reprisekit::look::sheet_edge(&theme, sheet) else {
             return;
         };
         let Some(win) = self.win_mut(w) else {
             return;
         };
-        win.sheeted = true;
+        win.sheeted = Some(sheet);
         let (frame, middle) = (win.frame, win.sheet);
         let (fw, fh) = win.geom.total;
         let e = edge.min(fw / 2).min(fh / 2);
@@ -178,7 +188,7 @@ impl State {
             }
             let (cw, ch) = frame_canvas_size((r.width * scale, r.height * scale), limit);
             let mut c = Canvas::new(cw, ch);
-            reprisekit::look::draw_sheet(&mut c, &theme, whole((r.x * scale, r.y * scale)));
+            reprisekit::look::draw_sheet(&mut c, &theme, whole((r.x * scale, r.y * scale)), sheet);
             upload_scaled(&mut self.scene, sb, &c, scale);
             self.scene.set_position(sb, r.x, r.y);
             let look = self.config.theme.look.clone();
@@ -186,7 +196,7 @@ impl State {
                 sb,
                 Input::Test(Box::new(move |p| {
                     let (x, y) = (p.x.floor() as i32 + r.x, p.y.floor() as i32 + r.y);
-                    reprisekit::look::sheet_takes(&look, (fw, fh), x, y)
+                    reprisekit::look::sheet_takes(&look, sheet, (fw, fh), x, y)
                 })),
             );
             self.scene.set_enabled(sb, true);
@@ -197,7 +207,8 @@ impl State {
             return;
         }
         let mut c = Canvas::new(1, 1);
-        reprisekit::look::draw_sheet(&mut c, &theme, whole((fw * scale / 2, fh * scale / 2)));
+        let middle_at = whole((fw * scale / 2, fh * scale / 2));
+        reprisekit::look::draw_sheet(&mut c, &theme, middle_at, sheet);
         self.scene.buffer_set_canvas(middle, &c.pixels, 1, 1);
         self.scene
             .buffer_set_dest_size(middle, Some((inside.width, inside.height).into()));
@@ -208,10 +219,10 @@ impl State {
     /// Restore the frame nodes `draw_sheet` took (`draw_strips` sets the caption's and bottom's hit
     /// tests).
     fn unsheet(&mut self, w: WindowId) {
-        let Some(win) = self.win_mut(w).filter(|x| x.sheeted) else {
+        let Some(win) = self.win_mut(w).filter(|x| x.sheeted.is_some()) else {
             return;
         };
-        win.sheeted = false;
+        win.sheeted = None;
         let (middle, frame, on) = (win.sheet, win.frame, win.has_frame());
         self.scene.set_enabled(middle, false);
         for sb in frame {
@@ -371,10 +382,12 @@ impl State {
     }
 
     fn place_backdrop(&mut self, w: WindowId) {
-        let sheet = self.is_sheet(w);
+        let kind = self.sheet_of(w);
+        let sheet = kind.is_some();
         self.place_client_glass(w, sheet);
         let opaque_max = self.config.glass.opaque_when_maximized;
         let pane = match self.config.theme.glass() {
+            _ if kind == Some(Sheet::Outline) => None,
             Some(g) if self.config.glass.transparency => self
                 .win(w)
                 .filter(|win| sheet || win.has_frame())
@@ -464,8 +477,8 @@ impl State {
         scene.set_in_backdrop(win.content, !leave_out);
     }
 
-    /// Show the shadow under Glass; none for maximized, frameless or non-Glass windows, and a sheet
-    /// shows the unfocused one.
+    /// Show the shadow under Glass; none for maximized, frameless or non-Glass windows or an
+    /// outline, and a glass sheet shows the unfocused one.
     fn place_shadow(&mut self, w: WindowId) {
         let spec = self.config.theme.glass();
         let glass = spec.is_some();
@@ -478,10 +491,13 @@ impl State {
         if !glass && shadow.iter().all(|&sb| !self.scene.enabled(sb)) {
             return;
         }
-        let sheet = self.is_sheet(w);
-        let on = glass && (win.has_frame() || sheet) && !self.carded(w);
+        let sheet = self.sheet_of(w);
+        let on = glass
+            && (win.has_frame() || sheet.is_some())
+            && sheet != Some(Sheet::Outline)
+            && !self.carded(w);
         let (fw, fh) = win.geom.total;
-        let active = win.is_active(focused) && !sheet;
+        let active = win.is_active(focused) && sheet.is_none();
         let placed = shadow::place(Rect::new(0, 0, fw, fh), active, win.maximized || !on);
         let scale = win.frame_scale.max(1);
         let key = (scale, active, square);

@@ -551,6 +551,8 @@ pub(crate) fn label_for(state: &State, bar: TreeId, hit: TaskbarHit) -> Option<S
         TaskbarHit::Quick(i) => state.quicklaunch.get(i).map(|q| q.entry.label.clone()),
         TaskbarHit::Clock => Some(crate::taskbar::date_text()),
         TaskbarHit::Pager(i) => Some(state.pager_tip(i)),
+        // The peek starts as the tip would show, and the tip would cover the clock.
+        TaskbarHit::ShowDesktop if crate::peek::peek_enabled(&state.config) => None,
         TaskbarHit::ShowDesktop => Some(tr!("bar-tip-show-desktop")),
         TaskbarHit::Chevron => {
             let open = state.bar(bar).is_some_and(|b| b.tray_open);
@@ -711,6 +713,37 @@ mod tests {
             h.state.scene.extents(old).is_none(),
             "the old picture is gone"
         );
+    }
+
+    #[test]
+    fn the_strip_has_a_tip_only_while_peek_is_off() {
+        for (peek, tip) in [(true, false), (false, true)] {
+            let text = format!("[appearance]\ninterface = \"glass\"\n[taskbar]\npeek = {peek}\n");
+            let mut h =
+                crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+            h.output("TEST-1", 1024, 768);
+            let bar = h.state.bars[0].tree;
+            hover(&mut h.state, bar, TaskbarHit::ShowDesktop);
+            crate::peek::show_desktop_hover(&mut h.state, true);
+            assert_eq!(
+                h.state.tooltip.pending.is_some(),
+                tip,
+                "peek {peek}: a tip is armed"
+            );
+            for _ in 0..16 {
+                h.run_for(50);
+                assert!(
+                    tip || h.state.tooltip.shown.is_none(),
+                    "peek on: the strip's tip never shows"
+                );
+            }
+            assert_eq!(h.state.peek.active(), peek, "peek {peek}: the peek runs");
+            assert_eq!(
+                h.state.tooltip.shown.is_some(),
+                tip,
+                "peek {peek}: the tip shows"
+            );
+        }
     }
 
     #[test]
