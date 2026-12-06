@@ -46,6 +46,8 @@ pub(crate) mod row {
     pub const PASTE: usize = 5;
     pub const CLEAR_SELECTION: usize = 6;
     pub const SELECT_ALL: usize = 7;
+    pub const COPY_TO: usize = 9;
+    pub const PASTE_FROM: usize = 10;
 
     pub const ZOOM_IN: usize = 0;
     pub const ZOOM_OUT: usize = 1;
@@ -102,6 +104,9 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 mi(&tr!("menu-paste"), Some("Ctrl+V")),
                 mi(&tr!("menu-clear-selection"), Some("Del")),
                 mi(&tr!("menu-select-all"), Some("Ctrl+A")),
+                MenuItem::Separator,
+                mi(&tr!("menu-copy-to"), None),
+                mi(&tr!("menu-paste-from"), None),
             ],
         ),
         (
@@ -181,6 +186,8 @@ impl Paint {
                 self.pick_tool(Tool::Select);
                 self.doc.select_all();
             }
+            (title::EDIT, row::COPY_TO) => self.copy_to_dialog(),
+            (title::EDIT, row::PASTE_FROM) => self.paste_from_dialog(),
             (title::VIEW, row::ZOOM_IN) => self.zoom_by(1, ctx),
             (title::VIEW, row::ZOOM_OUT) => self.zoom_by(-1, ctx),
             (title::VIEW, row::ACTUAL_SIZE) => self.zoom_to(1, None, ctx),
@@ -241,6 +248,7 @@ impl Paint {
             (title::EDIT, row::COPY, selected),
             (title::EDIT, row::PASTE, repriseapp::clipboard_has_image()),
             (title::EDIT, row::CLEAR_SELECTION, selected),
+            (title::EDIT, row::COPY_TO, selected),
             (title::IMAGE, row::CROP, selected),
             (
                 title::VIEW,

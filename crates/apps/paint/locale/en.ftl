@@ -23,6 +23,8 @@ menu-copy = &Copy
 menu-paste = &Paste
 menu-clear-selection = C&lear Selection
 menu-select-all = Select &All
+menu-copy-to = C&opy To...
+menu-paste-from = Paste &From...
 menu-view = &View
 menu-zoom-in = Zoom &In
 menu-zoom-out = Zoom &Out
@@ -171,6 +173,8 @@ fonts-underline = &Underline
 ## Files
 title-open = Open
 title-save-as = Save As
+title-copy-to = Copy To
+title-paste-from = Paste From
 open-button = &Open
 save-button = &Save
 filter-pictures = All Picture Files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.jxl;*.avif)
