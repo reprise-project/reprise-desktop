@@ -5,7 +5,9 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 pub use accesskit;
-use accesskit::{Action, Node, NodeId, Role, TextPosition, TextSelection, TreeId, TreeInfo};
+use accesskit::{
+    Action, Node, NodeId, Role, TextDirection, TextPosition, TextSelection, TreeId, TreeInfo,
+};
 
 use crate::raster::Rect;
 use crate::text::TextRenderer;
@@ -863,18 +865,55 @@ pub fn text_runs(
     anchor: usize,
     caret: usize,
 ) {
+    let placed: Vec<Placed> = (lines.iter())
+        .map(|&line| {
+            let mut x = 0.0;
+            let places = (characters(line.text))
+                .map(|ch| {
+                    let w = text.measure(ch, false, px) as f32;
+                    x += w;
+                    (x - w, w)
+                })
+                .collect();
+            Placed {
+                parent,
+                line,
+                places,
+                down: false,
+            }
+        })
+        .collect();
+    placed_runs(tree, parent, &placed, anchor, caret);
+}
+
+/// A line of text whose characters are already placed: `places` holds the position and width
+/// of each of its characters (grapheme clusters) along `line.rect` from its left, px, in any
+/// order. With `down` they are from its top: the line is a column and its run reads top to
+/// bottom. Its run goes under `parent`.
+#[derive(Clone, Debug)]
+pub struct Placed<'a> {
+    pub parent: NodeId,
+    pub line: Line<'a>,
+    pub places: Vec<(f32, f32)>,
+    pub down: bool,
+}
+
+/// The runs of `lines`, each under its own parent, with the selection from byte `anchor` to
+/// byte `caret` of the value set on `root`, which holds every parent.
+pub fn placed_runs(tree: &mut Tree, root: NodeId, lines: &[Placed], anchor: usize, caret: usize) {
     let mut split = Vec::with_capacity(lines.len());
     for line in lines {
-        split_run(*line, text, px, &mut split);
+        split_run(line, &mut split);
     }
     let lines = &split[..];
     let mut ids = Vec::with_capacity(lines.len());
     // The last run when it ended in a soft wrap.
     let mut soft: Option<NodeId> = None;
-    for (k, line) in lines.iter().enumerate() {
+    for (k, placed) in lines.iter().enumerate() {
+        let line = placed.line;
         // Runs share a line only when a soft wrap joins them; rows left out sit between others.
         let prev = soft.filter(|_| {
-            let before = &lines[k - 1];
+            let before = &lines[k - 1].line;
             before.start + before.text.len() == line.start
         });
         let mut n = node(Role::TextRun, line.rect);
@@ -884,24 +923,23 @@ pub fn text_runs(
         let mut positions = Vec::with_capacity(line.text.len() + 1);
         let mut widths = Vec::with_capacity(line.text.len() + 1);
         let mut words = Vec::new();
-        let mut x = 0i32;
         let mut prev_space = true;
-        for (i, ch) in characters(line.text).enumerate() {
-            let w = text.measure(ch, false, px);
+        let mut end = 0.0f32;
+        for (i, (ch, &(x, w))) in characters(line.text).zip(&placed.places).enumerate() {
             lengths.push(ch.len() as u8);
-            positions.push(x as f32);
-            widths.push(w as f32);
+            positions.push(x);
+            widths.push(w);
             let space = ch.chars().all(char::is_whitespace);
             if prev_space && !space {
                 words.push(i as u8);
             }
             prev_space = space;
-            x += w;
+            end = x + w;
         }
         if line.hard_break {
             value.push('\n');
             lengths.push(1);
-            positions.push(x as f32);
+            positions.push(end);
             widths.push(0.0);
         }
         n.set_value(value);
@@ -912,7 +950,10 @@ pub fn text_runs(
         if let Some(p) = prev {
             n.set_previous_on_line(p);
         }
-        let id = tree.push(parent, k, n);
+        if placed.down {
+            n.set_text_direction(TextDirection::TopToBottom);
+        }
+        let id = tree.push(placed.parent, k, n);
         if let Some(p) = prev
             && let Some(pn) = tree.get_mut(p)
         {
@@ -925,14 +966,15 @@ pub fn text_runs(
         let mut n = node(Role::TextRun, Rect::default());
         n.set_value("");
         n.set_character_lengths(Vec::<u8>::new());
-        ids.push(tree.push(parent, 0usize, n));
+        ids.push(tree.push(root, 0usize, n));
     }
-    let at = |b: usize| position(lines, &ids, b);
+    let lines: Vec<Line> = lines.iter().map(|p| p.line).collect();
+    let at = |b: usize| position(&lines, &ids, b);
     let selection = TextSelection {
         anchor: at(anchor),
         focus: at(caret),
     };
-    if let Some(p) = tree.get_mut(parent) {
+    if let Some(p) = tree.get_mut(root) {
         p.set_text_selection(selection);
     }
 }
@@ -942,38 +984,81 @@ const RUN_CHARS: usize = u8::MAX as usize;
 
 /// Push `line` onto `out` as runs of at most [`RUN_CHARS`] characters, each cut after its last
 /// space when it has one. The pieces join by soft wraps; only the last keeps the line's break.
-fn split_run<'a>(line: Line<'a>, text: &TextRenderer, px: u32, out: &mut Vec<Line<'a>>) {
-    let mut rest = line;
-    while let Some(cut) = character_starts(rest.text).nth(RUN_CHARS) {
-        let head = &rest.text[..cut];
-        let at = character_starts(head)
-            .zip(characters(head))
-            .filter(|(_, c)| c.chars().all(char::is_whitespace))
-            .last()
-            .map_or(cut, |(i, c)| i + c.len());
-        let piece = &rest.text[..at];
-        let w = text.measure(piece, false, px);
-        out.push(Line {
-            text: piece,
-            start: rest.start,
-            rect: Rect {
-                width: w,
-                ..rest.rect
-            },
-            hard_break: false,
-        });
-        rest = Line {
-            text: &rest.text[at..],
-            start: rest.start + at,
-            rect: Rect {
-                x: rest.rect.x + w,
-                width: (rest.rect.width - w).max(0),
-                ..rest.rect
-            },
-            hard_break: rest.hard_break,
+/// Each piece spans its characters' places along the line; the piece holding the line's first
+/// (last) place reaches to the line's start (end).
+fn split_run<'a>(line: &Placed<'a>, out: &mut Vec<Placed<'a>>) {
+    let Some(cut) = character_starts(line.line.text).nth(RUN_CHARS) else {
+        out.push(line.clone());
+        return;
+    };
+    let (r, down) = (line.line.rect, line.down);
+    let (origin, length) = match down {
+        true => (r.y, r.height),
+        false => (r.x, r.width),
+    };
+    let ends = |p: &[(f32, f32)]| {
+        p.iter()
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &(x, w)| {
+                (lo.min(x), hi.max(x + w))
+            })
+    };
+    let (first, last) = ends(&line.places);
+    let mut text = line.line.text;
+    let mut start = line.line.start;
+    let mut places = &line.places[..];
+    let mut cut = Some(cut);
+    loop {
+        let (at, n) = match cut {
+            Some(cut) => {
+                let head = &text[..cut];
+                (character_starts(head).zip(characters(head)).enumerate())
+                    .filter(|(_, (_, c))| c.chars().all(char::is_whitespace))
+                    .last()
+                    .map_or((cut, RUN_CHARS), |(k, (i, c))| (i + c.len(), k + 1))
+            }
+            None => (text.len(), places.len()),
         };
+        let piece = &places[..n.min(places.len())];
+        let (lo, hi) = match piece.is_empty() {
+            true => (0.0, 0.0),
+            false => ends(piece),
+        };
+        let lo = if lo <= first { 0.0 } else { lo.round() };
+        let hi = if hi >= last {
+            hi.round().max(length as f32)
+        } else {
+            hi.round()
+        };
+        let (from, size) = (origin + lo as i32, (hi - lo).max(0.0) as i32);
+        let rect = match down {
+            true => Rect {
+                y: from,
+                height: size,
+                ..r
+            },
+            false => Rect {
+                x: from,
+                width: size,
+                ..r
+            },
+        };
+        out.push(Placed {
+            parent: line.parent,
+            line: Line {
+                text: &text[..at],
+                start,
+                rect,
+                hard_break: cut.is_none() && line.line.hard_break,
+            },
+            places: piece.iter().map(|&(x, w)| (x - lo, w)).collect(),
+            down,
+        });
+        if cut.is_none() {
+            return;
+        }
+        (text, start, places) = (&text[at..], start + at, &places[n.min(places.len())..]);
+        cut = character_starts(text).nth(RUN_CHARS);
     }
-    out.push(rest);
 }
 
 pub fn value_run(
@@ -996,10 +1081,16 @@ pub fn value_run(
 
 /// The run and character a byte offset of the value falls on. The end of
 /// a line is its line break when it has one; at a soft wrap it is the
-/// start of the next line. An offset past every line is the end of the
-/// last.
+/// start of the next line. An offset in lines left out is the start of the
+/// run after them, one past every line the end of the last.
 fn position(lines: &[Line], ids: &[NodeId], b: usize) -> TextPosition {
     for (k, line) in lines.iter().enumerate() {
+        if b < line.start {
+            return TextPosition {
+                node: ids[k],
+                character_index: 0,
+            };
+        }
         let end = line.start + line.text.len();
         let last = k + 1 == lines.len();
         if b >= line.start && (b < end || (b == end && (line.hard_break || last))) {
@@ -1018,7 +1109,7 @@ fn position(lines: &[Line], ids: &[NodeId], b: usize) -> TextPosition {
 
 /// `s` in the characters a run reports: its grapheme clusters, as the caret steps and an emoji
 /// sequence draws, except that one too long for a `u8` length goes char by char.
-fn characters(s: &str) -> impl Iterator<Item = &str> {
+pub fn characters(s: &str) -> impl Iterator<Item = &str> {
     s.graphemes(true).flat_map(|g| {
         let split = g.len() > usize::from(u8::MAX);
         g.split_inclusive(move |_: char| split)
@@ -1995,5 +2086,60 @@ mod tests {
         assert_eq!(b.x0, a.x1, "the second run starts where the first ends");
         let caret = t.get(edit).unwrap().text_selection().unwrap().focus;
         assert_eq!((caret.node, caret.character_index), (runs[1], 45));
+    }
+
+    #[test]
+    fn a_long_right_to_left_line_or_column_splits_along_its_places() {
+        let value = "a".repeat(300);
+        let runs = |places: Vec<(f32, f32)>, rect: Rect, down: bool| {
+            let mut t = Tree::window("T", (100, 100));
+            let doc = t.push(ROOT, "d", node(Role::Document, rect));
+            let line = Placed {
+                parent: doc,
+                line: Line {
+                    text: &value,
+                    start: 0,
+                    rect,
+                    hard_break: false,
+                },
+                places,
+                down,
+            };
+            placed_runs(&mut t, doc, &[line], 0, 0);
+            let ids = t.get(doc).unwrap().children().to_vec();
+            (ids.iter())
+                .map(|&id| t.get(id).unwrap().clone())
+                .collect::<Vec<_>>()
+        };
+        let leftwards = (0..300).map(|i| ((299 - i) as f32 * 2.0, 2.0)).collect();
+        let rtl = runs(leftwards, Rect::new(10, 0, 600, 12), false);
+        let bounds: Vec<_> = rtl.iter().map(|n| n.bounds().unwrap()).collect();
+        assert_eq!(
+            (bounds[0].x0, bounds[0].x1),
+            (100.0, 610.0),
+            "the first 255 characters at the right"
+        );
+        assert_eq!(
+            (bounds[1].x0, bounds[1].x1),
+            (10.0, 100.0),
+            "the rest left of them"
+        );
+        assert_eq!(rtl[0].character_positions().unwrap()[0], 508.0);
+        assert_eq!(rtl[1].character_positions().unwrap()[44], 0.0);
+        let downwards = (0..300).map(|i| (i as f32 * 2.0, 2.0)).collect();
+        let column = runs(downwards, Rect::new(5, 20, 12, 600), true);
+        let bounds: Vec<_> = column.iter().map(|n| n.bounds().unwrap()).collect();
+        assert_eq!(
+            (bounds[0].x0, bounds[0].y0, bounds[0].x1, bounds[0].y1),
+            (5.0, 20.0, 17.0, 530.0)
+        );
+        assert_eq!(
+            (bounds[1].x0, bounds[1].y0, bounds[1].x1, bounds[1].y1),
+            (5.0, 530.0, 17.0, 620.0)
+        );
+        assert!(
+            (column.iter()).all(|n| n.text_direction() == Some(TextDirection::TopToBottom)),
+            "a column reads top to bottom"
+        );
     }
 }

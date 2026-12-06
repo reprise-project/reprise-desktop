@@ -526,6 +526,56 @@ impl PageText {
         out
     }
 
+    /// The page's text, its lines broken by `\n`.
+    pub fn all(&self) -> &str {
+        &self.text
+    }
+
+    /// Where caret `c` stands in the text, bytes.
+    pub fn byte_of(&self, c: usize) -> usize {
+        self.at[c.min(self.len())]
+    }
+
+    /// Each line: the bytes of its text without its break, its box, and whether it is a column.
+    pub fn line_texts(&self) -> impl Iterator<Item = (Range<usize>, [f32; 4], bool)> + '_ {
+        self.lines.iter().map(|l| {
+            let last = l.glyphs.end - 1;
+            let bytes = self.at[l.glyphs.start]..self.at[last] + usize::from(self.lens[last]);
+            (bytes, l.rect, l.down)
+        })
+    }
+
+    /// The box byte `b` of the text is drawn in, points: its glyph's, or for an inserted space
+    /// the gap between the glyphs either side of it, as wide as the line is across it.
+    pub fn byte_box(&self, b: usize, down: bool) -> [f32; 4] {
+        let Some(g) = self.at[..self.len()]
+            .partition_point(|&o| o <= b)
+            .checked_sub(1)
+        else {
+            return self.boxes.first().copied().unwrap_or_default();
+        };
+        let p = self.boxes[g];
+        let Some(&n) = self
+            .boxes
+            .get(g + 1)
+            .filter(|_| b >= self.at[g] + usize::from(self.lens[g]))
+        else {
+            return p;
+        };
+        let (lo, hi) = match down {
+            true => (1, 3),
+            false => (0, 2),
+        };
+        let (from, to) = match (n[lo] >= p[hi], p[lo] >= n[hi]) {
+            (true, _) => (p[hi], n[lo]),
+            (_, true) => (n[hi], p[lo]),
+            _ => (n[lo], n[lo]),
+        };
+        let mut gap = union(p, n);
+        (gap[lo], gap[hi]) = (from, to);
+        gap
+    }
+
     /// The first match of `query` whose glyphs start at or after `from` (`down`), or the last
     /// that ends at or before it, as the glyphs it covers ([`PageText::hits`]).
     pub fn find(
@@ -1028,5 +1078,32 @@ mod tests {
         t.insert(9, page(&["a long line of text"; 4]), &[]);
         assert!(t.contains(9), "the page read last stays past the cap");
         assert!(!t.contains(0), "and drops the pages kept before");
+    }
+
+    #[test]
+    fn a_byte_is_drawn_in_its_glyph_or_an_inserted_space_in_the_gap_it_reads() {
+        let t = page(&["ab cd"]);
+        assert_eq!(t.byte_box(1, false), [16.0, 10.0, 22.0, 20.0], "b");
+        assert_eq!(t.byte_box(2, false), [22.0, 10.0, 28.0, 20.0], "the space");
+        let peace = "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd}";
+        let t = PageText::new(drawn(&reversed(peace), false));
+        assert_eq!(t.all(), peace);
+        assert_eq!(
+            t.byte_box(8, false),
+            [34.0, 0.0, 40.0, 10.0],
+            "a space between right-to-left words"
+        );
+        let g = |y: f32| Glyph {
+            text: "\u{4e00}".into(),
+            rect: [100.0, y, 110.0, y + 10.0],
+            vertical: true,
+        };
+        let t = PageText::new(vec![g(10.0), g(30.0)]);
+        assert_eq!(t.all(), "\u{4e00} \u{4e00}");
+        assert_eq!(
+            t.byte_box(3, true),
+            [100.0, 20.0, 110.0, 30.0],
+            "down a column"
+        );
     }
 }

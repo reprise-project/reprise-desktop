@@ -468,7 +468,8 @@ impl Viewer {
         }
     }
 
-    /// The document as a node holding a node per page in view, each named by its number.
+    /// The document as a node holding a node per page in view, each named by its number and
+    /// holding its text once read ([`Viewer::access_text`]).
     pub(crate) fn access_pages(
         &mut self,
         tree: &mut Tree,
@@ -494,9 +495,11 @@ impl Viewer {
         let shown: Vec<(usize, Rect)> = (f.shown())
             .map(|i| (i, logical(f.page(i)).intersect(&f.lay.view)))
             .collect();
-        pagecolumn::access(tree, ROOT, f.lay.view, &name, &shown, |i| {
+        let doc = pagecolumn::access(tree, ROOT, f.lay.view, &name, &shown, |i| {
             tr!("page-name", number = (i + 1).to_string())
-        })
+        });
+        self.access_text(tree, doc, &f, &shown);
+        doc
     }
 }
 
