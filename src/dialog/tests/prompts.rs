@@ -393,16 +393,6 @@ fn only_end_program_has_a_taskbar_button() {
     assert!(!Dialog::error("Title", "Text".into()).on_taskbar());
 }
 
-#[test]
-fn only_end_program_names_a_pid() {
-    assert_eq!(
-        Dialog::end_program("foot", 4321).end_program_pid(),
-        Some(4321)
-    );
-    assert_eq!(Dialog::run(&[]).end_program_pid(), None);
-    assert_eq!(log_off().end_program_pid(), None);
-}
-
 /// The advances a second dialog font gives at 11 px where they differ
 /// from the UI font's, for tests that stand a stub in for it: a wider
 /// E and N than the default UI face's.

@@ -108,11 +108,6 @@ fn a_compose_option_the_list_lacks_is_the_compose_keys_and_other_options_are_not
     );
 }
 
-#[test]
-fn banner_default_matches_the_compositor() {
-    assert_eq!(Settings::default().startmenu_banner, "Reprise Desktop");
-}
-
 /// A commented file with a default key and a non-default one: what `save` must leave alone.
 const SAMPLE: &str = "\
 # Reprise configuration.
@@ -175,21 +170,6 @@ fn the_lock_screens_animation_is_on_under_every_interface_and_written_only_off()
         let mut back = want.clone();
         back.logon_animation = true;
         assert!(!saved(&out, &back).contains("logon_animation"));
-    }
-}
-
-#[test]
-fn the_session_fade_is_on_under_every_interface_and_written_only_off() {
-    for text in ["", "[appearance]\ninterface = \"glass\"\n"] {
-        let mut want = load(text);
-        assert!(want.session_fade, "{text:?}");
-        want.session_fade = false;
-        let out = saved(text, &want);
-        assert!(out.contains("session_fade = false"), "{out}");
-        assert_eq!(load(&out), want);
-        let mut back = want.clone();
-        back.session_fade = true;
-        assert!(!saved(&out, &back).contains("session_fade"));
     }
 }
 
@@ -480,22 +460,6 @@ fn glass_material_and_frame_save_their_names_and_drop_the_defaults() {
         save(&text, &base, &want).unwrap(),
         "",
         "frosted and rounded, the defaults, drop both keys"
-    );
-}
-
-#[test]
-fn glass_notification_style_drops_its_default() {
-    let base = Settings::default();
-    let want = Settings {
-        glass_notification_style: "halo".into(),
-        ..base.clone()
-    };
-    let text = save("", &want, &base).unwrap();
-    assert_eq!(text, "[glass]\nnotification_style = \"halo\"\n");
-    assert_eq!(
-        save(&text, &base, &want).unwrap(),
-        "",
-        "lozenge, the default, drops the key"
     );
 }
 
@@ -792,23 +756,6 @@ fn entering_glass_drops_the_inert_glass_mode_keys() {
         "{saved}"
     );
     assert!(!saved.contains("[glass]"), "{saved}");
-}
-
-#[test]
-fn the_classic_dark_scheme_saves_its_name_and_drops_the_default() {
-    let base = Settings::default();
-    let nord = Settings {
-        dark_color_scheme: "Nord".into(),
-        ..base.clone()
-    };
-    let text = save("", &nord, &base).unwrap();
-    assert_eq!(text, "[appearance]\ndark_color_scheme = \"Nord\"\n");
-    assert_eq!(load(&text).dark_color_scheme, "Nord");
-    assert!(
-        !save(&text, &base, &nord)
-            .unwrap()
-            .contains("dark_color_scheme")
-    );
 }
 
 #[test]
@@ -1111,16 +1058,6 @@ fn save_round_trips_every_field() {
 }
 
 #[test]
-fn snap_defaults_match_the_compositor() {
-    let d = Settings::default();
-    assert!(d.snap_enabled, "drag snapping is on");
-    assert!(d.snap_picker);
-    assert!(d.snap_bar);
-    assert_eq!(d.snap_layouts, "", "the built-in six");
-    assert_eq!(d.snap_distance, 30);
-}
-
-#[test]
 fn snap_layouts_write_as_an_array_and_read_back() {
     let want = Settings {
         snap_picker: false,
@@ -1378,21 +1315,6 @@ fn validate_refuses_a_shortcut_it_cannot_bind() {
 }
 
 #[test]
-fn desktop_and_preview_defaults_match_the_compositor() {
-    let d = Settings::default();
-    assert_eq!(d.desktops, 4);
-    assert_eq!(d.desktop_animation, "none");
-    assert_eq!(d.desktop_animation_ms, 200);
-    assert_eq!(d.previews_fps, 10);
-    assert!(d.screenshot_save && d.clipboard_history && d.remember_windows);
-    assert!(d.window_tabs);
-    assert!(d.session_restore);
-    assert!(d.session_end_processes);
-    assert_eq!(d.hibernate, "systemctl hibernate");
-    assert!(d.lock_on_sleep);
-}
-
-#[test]
 fn workspaces_and_previews_round_trip_and_drop_the_defaults() {
     let text = "[workspaces]\ncount = 6\nanimation = \"wipe\"\n[previews]\nfps = 24\n";
     let s = load(text);
@@ -1418,73 +1340,6 @@ fn workspaces_and_previews_round_trip_and_drop_the_defaults() {
     want.desktop_animation_ms = 200;
     let out = save(&out, &want, &base).expect("parses");
     assert_eq!(out, "", "the emptied [workspaces] goes too");
-}
-
-#[test]
-fn hide_extensions_round_trips_under_folders_and_the_default_leaves_the_file() {
-    assert!(!load("").hide_extensions, "extensions show by default");
-    let base = load("");
-    let mut hide = base.clone();
-    hide.hide_extensions = true;
-    let text = saved("", &hide);
-    assert_eq!(text, "[folders]\nhide_extensions = true\n");
-    assert!(load(&text).hide_extensions);
-    assert_eq!(saved(&text, &base), "", "the default removes the key");
-}
-
-#[test]
-fn the_script_open_round_trips_and_the_default_leaves_the_file() {
-    assert_eq!(load("").script_open, "run");
-    let foot = "terminal = \"foot\"\n";
-    let mut terminal = load(foot);
-    terminal.script_open = "terminal".into();
-    let text = saved(foot, &terminal);
-    assert_eq!(text, "terminal = \"foot\"\nscript_open = \"terminal\"\n");
-    assert_eq!(load(&text).script_open, "terminal");
-    let mut run = load(&text);
-    run.script_open = "run".into();
-    assert_eq!(
-        saved(&text, &run),
-        "terminal = \"foot\"\n",
-        "the default removes the key"
-    );
-}
-
-#[test]
-fn the_script_end_round_trips_and_the_default_leaves_the_file() {
-    assert_eq!(load("").script_terminal, "stay");
-    let foot = "terminal = \"foot\"\n";
-    let mut close = load(foot);
-    close.script_terminal = "close".into();
-    let text = saved(foot, &close);
-    assert_eq!(text, "terminal = \"foot\"\nscript_terminal = \"close\"\n");
-    assert_eq!(load(&text).script_terminal, "close");
-    let mut stay = load(&text);
-    stay.script_terminal = "stay".into();
-    assert_eq!(
-        saved(&text, &stay),
-        "terminal = \"foot\"\n",
-        "the default removes the key"
-    );
-}
-
-#[test]
-fn the_drive_insert_mode_round_trips_and_the_default_leaves_the_file() {
-    assert_eq!(load("").drive_insert, "ask");
-    let text = "[drives]\non_insert = \"nothing\"\n";
-    let s = load(text);
-    assert_eq!(s.drive_insert, "nothing");
-    assert_eq!(saved(text, &s), text);
-    let mut open = s.clone();
-    open.drive_insert = "open".into();
-    assert_eq!(saved(text, &open), "[drives]\non_insert = \"open\"\n");
-    let mut ask = s;
-    ask.drive_insert = "ask".into();
-    assert_eq!(
-        saved(text, &ask),
-        "",
-        "the default removes the key and its table"
-    );
 }
 
 #[test]

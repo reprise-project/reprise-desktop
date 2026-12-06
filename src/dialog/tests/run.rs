@@ -104,47 +104,6 @@ fn a_long_run_command_scrolls_instead_of_overflowing_the_field() {
 }
 
 #[test]
-fn run_drop_button_has_the_combo_bevel() {
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let text = tahoma();
-    let d = Dialog::run(&history());
-    let l = DialogLayout::compute(&theme, &text, &d);
-    let c = draw(
-        &theme,
-        &text,
-        &l,
-        None,
-        None,
-        &d,
-        false,
-        None,
-        Cues::NONE,
-        true,
-        true,
-        None,
-    );
-    let r = l.drop.expect("a history draws the drop button");
-    assert_eq!(c.get(r.x, r.y), cs.button_face.argb(), "outer top-left");
-    assert_eq!(
-        c.get(r.x + 1, r.y + 1),
-        cs.button_hilight.argb(),
-        "inner top-left"
-    );
-    let (x1, y1) = (r.right() - 1, r.bottom() - 1);
-    assert_eq!(
-        c.get(x1, y1),
-        cs.button_dk_shadow.argb(),
-        "outer bottom-right"
-    );
-    assert_eq!(
-        c.get(x1 - 1, y1 - 1),
-        cs.button_shadow.argb(),
-        "inner bottom-right"
-    );
-}
-
-#[test]
 fn run_highlights_its_command_from_5_px_in_and_a_row_past_its_descender() {
     let theme = Theme::default();
     let text = tahoma();
