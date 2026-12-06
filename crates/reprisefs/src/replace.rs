@@ -5,7 +5,8 @@
 //! through the questions, and the answers become one [`Verdict`] per item for the
 //! batch ([`crate::ops::put_in_with`]). A Yes replaces only what the prompt
 //! showed: each clash keeps a [`Seen`], and a file that changed since is not
-//! replaced but numbered past.
+//! replaced but numbered past. Keep both puts the item last in the batch, numbered past every
+//! name taken by then ("a (2).txt").
 //!
 //! A copy into its own folder never asks ("Copy of x"); nor do shortcuts and
 //! launchers, which number past a taken name.
@@ -174,6 +175,9 @@ pub enum Verdict {
     Put,
     /// Put it over what holds its name, if that is still what the prompt saw.
     Replace(Replacing),
+    /// Keep both: put it after the batch's other items, numbered past what holds its name and
+    /// past the names they took.
+    Beside,
     Skip,
 }
 
@@ -309,6 +313,17 @@ impl Asker {
                 }
             }
         };
+        self.step()
+    }
+
+    /// Keep both: the item asked about is put beside what holds its name ([`Verdict::Beside`]).
+    /// Asked about a file inside a merge, it answers No.
+    pub fn keep_both(&mut self) -> Step {
+        if self.merging.is_some() || self.cancelled || self.asking().is_none() {
+            return self.answer(Answer::No);
+        }
+        let this = std::mem::replace(self, Asker::new(Vec::new()));
+        *self = this.decide(Verdict::Beside);
         self.step()
     }
 
@@ -549,6 +564,16 @@ mod tests {
         assert_eq!(
             a.answer(Answer::Yes),
             Step::Done(vec![Verdict::Put, Verdict::Skip, Verdict::Put, R])
+        );
+    }
+
+    #[test]
+    fn keep_both_puts_the_item_beside_the_one_there() {
+        let mut a = Asker::new(vec![c(Clash::File), c(Clash::File)]);
+        assert_eq!(a.keep_both(), ask(1, Clash::File, None));
+        assert_eq!(
+            a.answer(Answer::No),
+            Step::Done(vec![Verdict::Beside, Verdict::Skip])
         );
     }
 

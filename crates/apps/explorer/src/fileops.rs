@@ -197,24 +197,29 @@ impl PendingPut {
             .collect()
     }
 
+    /// The batch as answered: skipped items dropped, kept-both ones moved last.
     pub(crate) fn apply(&mut self, verdicts: &[Verdict]) {
         let mut v = verdicts.iter();
         let mut folders = std::mem::take(&mut self.folders).into_iter();
-        self.items.retain_mut(|it| {
+        let mut beside = Vec::new();
+        for mut it in std::mem::take(&mut self.items) {
             let folder = folders.next().unwrap_or(false);
-            let keep = match v.next() {
-                Some(Verdict::Skip) => false,
-                Some(Verdict::Replace(r)) => {
-                    it.replace = Some(r.clone());
-                    true
+            match v.next() {
+                Some(Verdict::Skip) => continue,
+                Some(Verdict::Beside) => {
+                    beside.push((it, folder));
+                    continue;
                 }
-                _ => true,
-            };
-            if keep {
-                self.folders.push(folder);
+                Some(Verdict::Replace(r)) => it.replace = Some(r.clone()),
+                Some(Verdict::Put) | None => {}
             }
-            keep
-        });
+            self.items.push(it);
+            self.folders.push(folder);
+        }
+        for (it, folder) in beside {
+            self.items.push(it);
+            self.folders.push(folder);
+        }
     }
 }
 
@@ -835,12 +840,16 @@ impl Explorer {
             None => (replacebox::Subject::Folder, None),
         };
         let folder = IconSlot::chrome(&mut ctx.icons, &["folder"], 32);
+        // A put into a zip replaces whatever it lands on, and a file inside a merge has no
+        // numbered name to take.
+        let keep_both = ask.folder.is_none() && ask.pending.zip.is_none();
         let fields = replacebox::Fields {
             name: file_label(&ask.src),
             folder: ask.folder,
             subject,
             icon: folder.icon(),
             many: ask.many,
+            keep_both,
         };
         self.raise(Dialog::Replace(Box::new(ReplaceAsk {
             fields,

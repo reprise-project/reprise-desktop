@@ -2,7 +2,10 @@
 //! folder already holds. Confirm File Replace shows the file that is
 //! there and the one coming in, each with its icon, size and date;
 //! Confirm Folder Replace says the folders merge. A batch of several
-//! items answers Yes, Yes to All, No or Cancel; a single item Yes or No.
+//! items answers Yes, Yes to All, Skip or Cancel; a single file Replace,
+//! Skip or Cancel, and a single folder Yes or No. Where the host can put
+//! the item beside the one there ([`Fields::keep_both`]), Keep both comes
+//! before Skip.
 //!
 //! The model is [`Fields`]; [`form`] lays it out over [`client`]'s size
 //! as a [`Form`], which draws ([`draw`]), hit-tests (`Form::hit`) and adds
@@ -20,6 +23,7 @@ use crate::theme::TextUnits;
 
 pub const YES: &str = "yes";
 pub const YES_ALL: &str = "yes_all";
+pub const KEEP_BOTH: &str = "keep_both";
 pub const NO: &str = "no";
 pub const CANCEL: &str = "cancel";
 
@@ -58,9 +62,11 @@ pub struct Fields {
     pub subject: Subject,
     /// The 32 px picture at the top left; `None` leaves the slot empty.
     pub icon: Option<Canvas>,
-    /// The batch holds more than this one item, so Yes to All and Cancel
-    /// join Yes and No.
+    /// The batch holds more than this one item, so Yes to All joins.
     pub many: bool,
+    /// The host can put the incoming file beside the one there under a numbered name: Keep both
+    /// shows. Only a file's prompt shows it.
+    pub keep_both: bool,
 }
 
 impl Fields {
@@ -78,17 +84,20 @@ impl Fields {
 pub enum Choice {
     Yes,
     YesToAll,
+    KeepBoth,
+    /// No, or Skip.
     No,
     Cancel,
 }
 
-/// The button a form event stands for: Enter presses Yes, Escape (and
+/// The button a form event stands for: Enter presses Yes or Replace, Escape (and
 /// the frame's close box, which the host sends as `Event::Cancel`) is
 /// Cancel. Anything else is no answer yet.
 pub fn choice(ev: &Event) -> Option<Choice> {
     match ev {
         Event::Default | Event::Pressed(YES) => Some(Choice::Yes),
         Event::Pressed(YES_ALL) => Some(Choice::YesToAll),
+        Event::Pressed(KEEP_BOTH) => Some(Choice::KeepBoth),
         Event::Pressed(NO) => Some(Choice::No),
         Event::Cancel | Event::Pressed(CANCEL) => Some(Choice::Cancel),
         _ => None,
@@ -106,8 +115,10 @@ const TEXT_Y: i32 = 16;
 /// The margin right of the widest line, and under the buttons.
 const MARGIN: i32 = 11;
 /// The buttons: 80 px wide and 7 apart, ending `button_right` from the
-/// right edge.
+/// right edge. In a fitted client too narrow for the row they narrow, to
+/// no less than `MIN_BUTTON_W`, keeping `MARGIN` at the left.
 const BUTTON_W: i32 = 80;
+const MIN_BUTTON_W: i32 = 56;
 const BUTTON_GAP: i32 = 7;
 
 /// Confirm File Replace's rows: the question, the file already there,
@@ -152,16 +163,16 @@ fn merge_text() -> String {
 }
 
 fn buttons(f: &Fields) -> Vec<(&'static str, String)> {
-    if f.many {
-        vec![
-            (YES, tr!("yes")),
-            (YES_ALL, tr!("yes-to-all")),
-            (NO, tr!("no")),
-            (CANCEL, tr!("cancel")),
-        ]
-    } else {
-        vec![(YES, tr!("yes")), (NO, tr!("no"))]
-    }
+    let file = matches!(f.subject, Subject::File { .. });
+    let head = match (f.many, file) {
+        (true, _) => vec![(YES, tr!("yes")), (YES_ALL, tr!("yes-to-all"))],
+        (false, true) => vec![(YES, tr!("replacebox-replace"))],
+        (false, false) => return vec![(YES, tr!("yes")), (NO, tr!("no"))],
+    };
+    let keep = (file && f.keep_both).then(|| (KEEP_BOTH, tr!("replacebox-keep-both")));
+    (head.into_iter().chain(keep))
+        .chain([(NO, tr!("replacebox-skip")), (CANCEL, tr!("cancel"))])
+        .collect()
 }
 
 /// The lines of text with their rows, each file block's row, and the
@@ -272,8 +283,8 @@ fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, u: TextUnits
     line(dir, &text.ellipsize(&f.name, room, false, px))
 }
 
-fn button_row_w(n: usize) -> i32 {
-    n as i32 * BUTTON_W + (n as i32 - 1).max(0) * BUTTON_GAP
+fn button_row_w(n: usize, button_w: i32) -> i32 {
+    n as i32 * button_w + (n as i32 - 1).max(0) * BUTTON_GAP
 }
 
 /// The client size the prompt needs at 100%, for text set at `px` that grows by `u`: its own
@@ -289,12 +300,12 @@ pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i
     });
     let widest = lines.chain(facts).max().unwrap_or(0);
     let w = (widest + MARGIN)
-        .max(TEXT_X + button_row_w(buttons(f).len()) + p.button_right)
+        .max(TEXT_X + button_row_w(buttons(f).len(), BUTTON_W) + p.button_right)
         .max(p.min_w);
     (w, p.button_y + BUTTON_H + MARGIN)
 }
 
-/// Lay the prompt out over [`client`]'s size. Yes is the default button.
+/// Lay the prompt out over [`client`]'s size. Yes or Replace is the default button.
 pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     layout(f, text, px, u, client(f, text, px, u))
 }
@@ -345,16 +356,19 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
         items.push(Item::label_at(date_id, x, ty + LINE_H, tw, &side.modified));
     }
     let row = buttons(f);
-    let mut x = w - p.button_right - button_row_w(row.len());
+    let n = row.len();
+    let room = w - MARGIN - p.button_right - button_row_w(n, 0);
+    let button_w = (room / n.max(1) as i32).clamp(MIN_BUTTON_W, BUTTON_W);
+    let mut x = w - p.button_right - button_row_w(n, button_w);
     for (i, (id, label)) in row.into_iter().enumerate() {
         items.push(Item::button(
             id,
-            Rect::new(x, button_y, BUTTON_W, BUTTON_H),
+            Rect::new(x, button_y, button_w, BUTTON_H),
             &label,
             true,
             i == 0,
         ));
-        x += BUTTON_W + BUTTON_GAP;
+        x += button_w + BUTTON_GAP;
     }
     Form::new(items)
 }
@@ -393,6 +407,7 @@ mod tests {
             },
             icon: Some(Canvas::new(32, 32)),
             many: false,
+            keep_both: true,
         }
     }
 
@@ -403,6 +418,7 @@ mod tests {
             subject: Subject::Folder,
             icon: Some(Canvas::new(32, 32)),
             many: true,
+            keep_both: false,
         }
     }
 
@@ -414,26 +430,65 @@ mod tests {
             .collect()
     }
 
-    /// One item gets Yes and No; a batch adds Yes to All and Cancel.
-    /// Enter is Yes and Escape is Cancel either way.
+    fn button_labels(f: &Form) -> Vec<String> {
+        (f.items.iter())
+            .filter_map(|i| match &i.control {
+                form::Control::Button { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// One file gets Replace, Keep both, Skip and Cancel; a batch Yes, Yes to All, Keep both,
+    /// Skip and Cancel; one folder Yes and No. Keep both shows only where the host offers it.
+    /// Enter is Yes and Escape is Cancel every way.
     #[test]
     fn the_buttons_follow_the_batch_and_map_to_answers() {
         let (text, px) = rend();
+        let ids = |f: Fields| button_ids(&form(&f, &text, px, TextUnits::ONE));
         let one = form(&file(), &text, px, TextUnits::ONE);
-        assert_eq!(button_ids(&one), [YES, NO]);
+        assert_eq!(button_ids(&one), [YES, KEEP_BOTH, NO, CANCEL]);
+        assert_eq!(
+            button_labels(&one),
+            ["&Replace", "&Keep both", "&Skip", "Cancel"]
+        );
+        assert_eq!(one.default_button().map(|i| one.items[i].id), Some(YES));
+        let without = Fields {
+            keep_both: false,
+            ..file()
+        };
+        assert_eq!(ids(without), [YES, NO, CANCEL]);
+        let batch = Fields {
+            many: true,
+            ..file()
+        };
+        let batch = form(&batch, &text, px, TextUnits::ONE);
+        assert_eq!(button_ids(&batch), [YES, YES_ALL, KEEP_BOTH, NO, CANCEL]);
+        assert_eq!(
+            button_labels(&batch),
+            ["&Yes", "Yes to &All", "&Keep both", "&Skip", "Cancel"]
+        );
         let many = form(&folder(), &text, px, TextUnits::ONE);
         assert_eq!(button_ids(&many), [YES, YES_ALL, NO, CANCEL]);
         assert_eq!(many.default_button().map(|i| many.items[i].id), Some(YES));
+        let one_folder = Fields {
+            many: false,
+            keep_both: true,
+            ..folder()
+        };
+        assert_eq!(ids(one_folder), [YES, NO]);
         assert_eq!(choice(&Event::Default), Some(Choice::Yes));
         assert_eq!(choice(&Event::Pressed(YES_ALL)), Some(Choice::YesToAll));
+        assert_eq!(choice(&Event::Pressed(KEEP_BOTH)), Some(Choice::KeepBoth));
         assert_eq!(choice(&Event::Pressed(NO)), Some(Choice::No));
         assert_eq!(choice(&Event::Cancel), Some(Choice::Cancel));
         assert_eq!(choice(&Event::Redraw), None);
     }
 
     /// Confirm File Replace is 420x229: the question, the file already
-    /// there, "with this one?" and the file coming in, then Yes and No
-    /// 80 px wide and 7 apart, 11 px in from the right and the bottom.
+    /// there, "with this one?" and the file coming in, then its four buttons
+    /// 80 px wide and 7 apart, 11 px in from the right and the bottom. A
+    /// batch's five widen it to 501.
     #[test]
     fn the_file_prompt_lays_out_on_its_grid() {
         crate::pins::fonts();
@@ -453,9 +508,16 @@ mod tests {
         assert_eq!(r("line2"), (62, 122));
         assert_eq!(r("incoming_icon"), (77, 145));
         assert_eq!(r("incoming_size"), (119, 148));
-        assert_eq!(r(YES), (242, 195));
-        assert_eq!(r(NO), (329, 195));
+        assert_eq!(r(YES), (68, 195));
+        assert_eq!(r(KEEP_BOTH), (155, 195));
+        assert_eq!(r(NO), (242, 195));
+        assert_eq!(r(CANCEL), (329, 195));
         assert_eq!(f.item(NO).unwrap().rect.width, 80);
+        let batch = Fields {
+            many: true,
+            ..file()
+        };
+        assert_eq!(client(&batch, &text, px, TextUnits::ONE), (501, 229));
     }
 
     /// Confirm Folder Replace is 413x138: its paragraph starts two rows
@@ -532,7 +594,7 @@ mod tests {
         let (w, _) = client(&long, &text, px, TextUnits::ONE);
         assert!(w > 420);
         let f = form(&long, &text, px, TextUnits::ONE);
-        assert_eq!(f.item(NO).unwrap().rect.right(), w - 11);
+        assert_eq!(f.item(CANCEL).unwrap().rect.right(), w - 11);
     }
 
     fn line0(f: &Form) -> String {
@@ -583,7 +645,8 @@ mod tests {
 
     /// At text 200 in an 840x420 client, shorter than its own, Confirm File Replace closes the
     /// gap under its first line, keeps its rows in order and its buttons inside the client. In a
-    /// client as big as its own it lays out as [`form`] does.
+    /// client as big as its own it lays out as [`form`] does. A batch's five buttons, too wide
+    /// for 840, narrow to fit with the left margin kept.
     #[test]
     fn a_file_prompt_fitted_to_a_short_client_keeps_its_buttons_inside() {
         crate::pins::fonts();
@@ -610,20 +673,67 @@ mod tests {
             assert!(at(above).bottom() <= at(below).y, "{above} over {below}");
         }
         assert_eq!(at("line0"), u.rect(whole.item("line0").unwrap().rect));
-        for id in [YES, NO] {
+        for id in [YES, KEEP_BOTH, NO, CANCEL] {
             assert!(at(id).bottom() <= 420, "{id} ends at {}", at(id).bottom());
             assert!(at(id).right() <= 840, "{id} ends at x {}", at(id).right());
         }
-        let mut c = Canvas::new(840, 420);
-        f.drawn_with(&p);
-        draw(&mut c, &text, &p, &f, px);
+        let batch = Fields {
+            many: true,
+            ..file()
+        };
+        let wide = fitted(&batch, &text, px, u, (840, 420));
+        let row: Vec<Rect> = [YES, YES_ALL, KEEP_BOTH, NO, CANCEL]
+            .map(|id| u.rect(wide.item(id).expect("the button").rect))
+            .into();
+        assert_eq!(row[0].x, u.len(MARGIN), "Yes keeps the left margin");
+        assert_eq!(row[4].right(), 840 - u.len(FILE_BUTTON_RIGHT));
+        assert!(row.windows(2).all(|r| r[0].right() < r[1].x), "{row:?}");
+        assert!(
+            row.iter().all(|r| r.width >= u.len(MIN_BUTTON_W)),
+            "{row:?}"
+        );
+        let pin = |f: &Form| {
+            let mut c = Canvas::new(840, 420);
+            f.drawn_with(&p);
+            draw(&mut c, &text, &p, f, px);
+            crate::pins::fnv(&c)
+        };
         crate::pins::check(
             "controls/replacebox_fitted",
-            &[("text 200 840x420".into(), crate::pins::fnv(&c))],
+            &[
+                ("text 200 840x420".into(), pin(&f)),
+                ("batch text 200 840x420".into(), pin(&wide)),
+            ],
         );
     }
 
-    /// The pixels: the default ring around Yes, the plain bevel of No,
+    /// A batch's file prompt: Yes with the default ring at x 62, then Yes to All, Keep both, Skip
+    /// and Cancel, 501 px wide.
+    #[test]
+    fn the_batch_file_prompt_draws_five_buttons() {
+        crate::pins::fonts();
+        let (text, px) = rend();
+        let theme = Theme::default();
+        let fields = Fields {
+            many: true,
+            ..file()
+        };
+        let (w, h) = client(&fields, &text, px, TextUnits::ONE);
+        let f = form(&fields, &text, px, TextUnits::ONE);
+        let mut c = Canvas::new(w as u32, h as u32);
+        draw(&mut c, &text, &theme.paint(), &f, px);
+        assert_eq!(
+            c.get(62, 200),
+            theme.colors.button_text.argb(),
+            "Yes wears the black default ring at x 62"
+        );
+        crate::pins::check(
+            "controls/replacebox_batch",
+            &[("file 501x229".into(), crate::pins::fnv(&c))],
+        );
+    }
+
+    /// The pixels: the default ring around Replace, the plain bevel of Cancel,
     /// the size line's ink beside the incoming file, and the empty margin
     /// under the buttons.
     #[test]
@@ -638,14 +748,14 @@ mod tests {
         let mut c = Canvas::new(w as u32, h as u32);
         draw(&mut c, &text, &theme.paint(), &f, px);
         assert_eq!(
-            c.get(242, 200),
+            c.get(68, 200),
             cs.button_text.argb(),
-            "Yes wears the black default ring at x 242"
+            "Replace wears the black default ring at x 68"
         );
         assert_eq!(
             c.get(329, 200),
             cs.button_hilight.argb(),
-            "No's plain raised edge at x 329"
+            "Cancel's plain raised edge at x 329"
         );
         let ink = (119..160)
             .flat_map(|x| (148..148 + LINE_H).map(move |y| (x, y)))
@@ -658,8 +768,8 @@ mod tests {
         );
     }
 
-    /// Writes target/replacebox-file-preview.png and
-    /// target/replacebox-folder-preview.png for a visual check.
+    /// Writes target/replacebox-file-preview.png, -batch-preview.png and
+    /// -folder-preview.png for a visual check.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_replacebox() {
@@ -670,6 +780,13 @@ mod tests {
         };
         for (fields, name) in [
             (file(), "replacebox-file-preview.png"),
+            (
+                Fields {
+                    many: true,
+                    ..file()
+                },
+                "replacebox-batch-preview.png",
+            ),
             (folder(), "replacebox-folder-preview.png"),
         ] {
             let (w, h) = client(&fields, &text, px, TextUnits::ONE);

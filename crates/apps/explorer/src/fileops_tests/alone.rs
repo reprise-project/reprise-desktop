@@ -106,7 +106,7 @@ fn a_put_onto_a_taken_name_asks_and_the_process_waits_for_the_answer() {
             .any(|c| c.id == crate::dialogs::DIALOG),
         "the prompt is up"
     );
-    yes(&mut app, &mut ctx);
+    app.event(crate::dialogs::DIALOG, key_event_alt('r'), &mut ctx);
     run_out(&mut app, &mut ctx);
     assert_eq!(std::fs::read_to_string(dest.join("a.txt")).unwrap(), "new");
 }

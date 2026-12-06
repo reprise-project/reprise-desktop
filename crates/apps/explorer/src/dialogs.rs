@@ -1787,12 +1787,13 @@ impl Explorer {
         let ReplaceAsk {
             mut asker, pending, ..
         } = *r;
-        asker.answer(match c {
-            replacebox::Choice::Yes => Answer::Yes,
-            replacebox::Choice::YesToAll => Answer::YesToAll,
-            replacebox::Choice::No => Answer::No,
-            replacebox::Choice::Cancel => Answer::Cancel,
-        });
+        match c {
+            replacebox::Choice::Yes => asker.answer(Answer::Yes),
+            replacebox::Choice::YesToAll => asker.answer(Answer::YesToAll),
+            replacebox::Choice::KeepBoth => asker.keep_both(),
+            replacebox::Choice::No => asker.answer(Answer::No),
+            replacebox::Choice::Cancel => asker.answer(Answer::Cancel),
+        };
         let reply = self.ask_replace(pending, asker, ctx);
         Reply {
             redraw_all: true,

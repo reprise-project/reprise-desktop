@@ -171,7 +171,7 @@ fn a_message_box_keeps_its_one_button_through_tab_and_space_closes_it() {
     assert_eq!(focused(&ex), Some(msgbox::OK));
 }
 
-/// The replace prompt: Tab to No and Space keeps the file; the next clash opens on Yes, and Enter
+/// The replace prompt: Tab to Skip and Space keeps the file; the next clash opens on Yes, and Enter
 /// on the button an arrow moved to presses it.
 #[test]
 fn the_replace_prompt_keeps_the_focus_and_the_next_clash_opens_on_yes() {
@@ -179,29 +179,31 @@ fn the_replace_prompt_keeps_the_focus_and_the_next_clash_opens_on_yes() {
     let mut ctx = test_ctx();
     let (_t, dest, mut ex) = super::replace::paste_onto_taken_names(&mut ctx);
     let yes = focused(&ex);
-    key(&mut ex, tab(false), &mut ctx);
-    key(&mut ex, tab(false), &mut ctx);
-    assert_eq!(focused(&ex), Some(replacebox::NO), "Tab twice: No");
+    for _ in 0..3 {
+        key(&mut ex, tab(false), &mut ctx);
+    }
+    assert_eq!(focused(&ex), Some(replacebox::NO), "Tab three times: Skip");
     key(&mut ex, space(), &mut ctx);
     assert_eq!(
         asked(&ex),
         Some(("Confirm File Replace".to_string(), "b.txt".to_string()))
     );
     assert_eq!(focused(&ex), yes, "the next clash opens on Yes");
-    key(&mut ex, right(), &mut ctx);
-    key(&mut ex, right(), &mut ctx);
+    for _ in 0..3 {
+        key(&mut ex, right(), &mut ctx);
+    }
     key(&mut ex, enter(), &mut ctx);
     assert!(
         matches!(asked(&ex), Some((_, name)) if name == "Reports"),
-        "No on b.txt asks about Reports"
+        "Skip on b.txt asks about Reports"
     );
-    ex.event(win(&ex), key_event_alt('n'), &mut ctx);
+    ex.event(win(&ex), key_event_alt('s'), &mut ctx);
     ex.finish_puts(&mut ctx);
     for name in ["a.txt", "b.txt"] {
         assert_eq!(
             std::fs::read_to_string(dest.join(name)).expect("read"),
             "old",
-            "No keeps {name}"
+            "Skip keeps {name}"
         );
     }
 }

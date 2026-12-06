@@ -1064,6 +1064,7 @@ pub fn page_desk(
             },
             icon: None,
             many: false,
+            keep_both: true,
         };
         let folder = replacebox::Fields {
             name: "Reports".into(),
@@ -1071,15 +1072,23 @@ pub fn page_desk(
             subject: replacebox::Subject::Folder,
             icon: None,
             many: true,
+            keep_both: false,
         };
-        let mut y = 6220;
-        for fields in [file, folder] {
+        let batch = replacebox::Fields {
+            many: true,
+            ..file.clone()
+        };
+        // The file prompt is 229 tall; the batch's, 501 wide, sits in the free band by the switcher.
+        for (fields, (x, y)) in [
+            (file, (424, 6220)),
+            (folder, (424, 6220 + 229 + 10)),
+            (batch, (445, 3300)),
+        ] {
             let (w, h) = replacebox::client(&fields, text, px, reprisekit::theme::TextUnits::ONE);
             let mut box_c = Canvas::new(w as u32, h as u32);
             let f = replacebox::form(&fields, text, px, reprisekit::theme::TextUnits::ONE);
             replacebox::draw(&mut box_c, text, &Paint { s, ..theme.paint() }, &f, px);
-            c.blit_canvas(424, y, &box_c);
-            y += h + 10;
+            c.blit_canvas(x, y, &box_c);
         }
     }
 
