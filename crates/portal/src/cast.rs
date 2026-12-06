@@ -92,6 +92,16 @@ const MAX_DAMAGE_RECTS: usize = 16;
 const STARVED_RETRY: Duration = Duration::from_millis(5);
 const STARVED_RETRY_MAX: Duration = Duration::from_millis(160);
 
+/// When [`Flush`]'s empty cycles run, after the series starts or its first frame went out.
+const FLUSHES: [Duration; 6] = [
+    Duration::from_millis(20),
+    Duration::from_millis(50),
+    Duration::from_millis(100),
+    Duration::from_millis(250),
+    Duration::from_millis(500),
+    Duration::from_millis(1000),
+];
+
 /// The frame rate offered as the maximum when no output reported its refresh rate.
 const FALLBACK_REFRESH_MHZ: u32 = 60_000;
 
@@ -226,6 +236,8 @@ struct Data {
     retry: Duration,
     consumers: Consumers,
     clock: Clock,
+    /// The empty cycles a driving stream owes a consumer that starts late.
+    flush: Flush,
 }
 
 /// The stream node's clock io, null until PipeWire sets it; a `Cell`, so `io_changed` sets it
@@ -403,6 +415,7 @@ fn run(
         retry: STARVED_RETRY,
         consumers: Consumers::default(),
         clock: Rc::new(Cell::new(std::ptr::null_mut())),
+        flush: Flush::default(),
     };
     let clock = data.clock.clone();
     let data_gbm = data.gbm.is_some();
@@ -544,6 +557,54 @@ impl Pace {
     }
 }
 
+/// The empty cycles a driving stream runs at [`FLUSHES`] after it starts streaming. A consumer that starts after a frame's cycle finds the frame in its link on its
+/// first cycle, and an empty cycle leaves the link as it was; a still screen starts no cycle.
+#[derive(Default)]
+struct Flush {
+    /// When the series counts from: its start, then the first frame that went out during it.
+    from: Option<Instant>,
+    /// The index in [`FLUSHES`] of the next cycle; None once the series ran out.
+    next: Option<usize>,
+    /// Whether the series counts from a frame, so later frames leave it be.
+    framed: bool,
+}
+
+impl Flush {
+    fn start(&mut self, now: Instant) {
+        *self = Flush {
+            from: Some(now),
+            next: Some(0),
+            framed: false,
+        };
+    }
+
+    /// A frame went out at `now`; a running series starts over from its first one.
+    fn went_out(&mut self, now: Instant) {
+        if self.next.is_some() && !self.framed {
+            self.start(now);
+            self.framed = true;
+        }
+    }
+
+    /// When the next cycle is due.
+    fn at(&self) -> Option<Instant> {
+        Some(self.from? + *FLUSHES.get(self.next?)?)
+    }
+
+    /// Whether a cycle is due at `now`: one per wake, past every offset `now` reached.
+    fn due(&mut self, now: Instant) -> bool {
+        let Some(from) = self.from else {
+            return false;
+        };
+        if self.at().is_none_or(|at| at > now) {
+            return false;
+        }
+        let passed = FLUSHES.iter().filter(|f| from + **f <= now).count();
+        self.next = (passed < FLUSHES.len()).then_some(passed);
+        true
+    }
+}
+
 /// One frame at `num/denom` frames a second; `None` for no limit.
 fn period(num: u32, denom: u32) -> Option<Duration> {
     (num > 0).then(|| Duration::from_nanos(u64::from(denom) * 1_000_000_000 / u64::from(num)))
@@ -600,6 +661,10 @@ impl Timer {
 
 fn on_state(stream: &pipewire::stream::Stream, d: &mut Data, new: StreamState) {
     log::debug!("stream state {new:?}");
+    d.flush = Flush::default();
+    if matches!(new, StreamState::Streaming) && stream.is_driving() {
+        d.flush.start(Instant::now());
+    }
     match &new {
         StreamState::Paused => {
             if let Some(tx) = d.reported.take() {
@@ -1045,17 +1110,24 @@ unsafe fn dequeue(stream: &pipewire::stream::Stream, tries: usize) -> *mut pw_sy
     std::ptr::null_mut()
 }
 
-/// The timer fired: a paced ask is due, or a driving stream with no free
-/// buffer starts an empty cycle so the consumers hand released ones back.
+/// The timer fired: a paced ask is due, a driving stream owes a [`Flush`] cycle, or one with no
+/// free buffer starts an empty cycle so the consumers hand released ones back.
 fn on_timer(stream: &pipewire::stream::Stream, d: &mut Data) {
     d.timer.clear();
     d.wake_at = None;
     if d.starved {
         d.retry = (d.retry * 2).min(STARVED_RETRY_MAX);
     }
-    on_process(stream, d);
-    if d.starved {
+    // A held frame waits for its cursor image, which the Wayland wake brings.
+    if d.held.is_none() {
+        on_process(stream, d);
+    }
+    let flush = d.flush.due(Instant::now());
+    if flush || d.starved {
         trigger(stream, &d.clock);
+    }
+    if let Some(at) = d.flush.at() {
+        d.wake_by(at);
     }
 }
 
@@ -1195,6 +1267,10 @@ fn hand_on(
                 stamp_header(sb, d.seq, 0);
                 stamp_damage(sb, size, &damage.unwrap_or_default());
                 stamp_cursor(sb, d);
+                d.flush.went_out(Instant::now());
+                if let Some(at) = d.flush.at() {
+                    d.wake_by(at);
+                }
             }
             Err(CaptureError::Failed(FailureReason::BufferConstraints)) => {
                 // The source changed size: adopt the new constraints and
@@ -2444,6 +2520,53 @@ mod tests {
         );
         pace.went_out();
         assert_eq!(pace.due(), Some(t + Duration::from_nanos(83_333_333)));
+    }
+
+    /// The times `flush` runs a cycle at, waking at each due time until it runs out.
+    fn flushes(flush: &mut Flush) -> Vec<Instant> {
+        let mut cycles = Vec::new();
+        while let Some(at) = flush.at() {
+            assert!(flush.due(at));
+            cycles.push(at);
+        }
+        cycles
+    }
+
+    #[test]
+    fn a_started_flush_runs_its_series_of_empty_cycles_and_stops() {
+        let t = Instant::now();
+        let mut flush = Flush::default();
+        assert!(!flush.due(t + FLUSHES[5]), "no series before a start");
+        flush.went_out(t);
+        assert_eq!(flush.at(), None, "a frame alone starts none");
+        flush.start(t);
+        assert!(!flush.due(t + FLUSHES[0] / 2), "not yet due");
+        assert_eq!(flushes(&mut flush), FLUSHES.map(|f| t + f));
+        assert!(!flush.due(t + 10 * FLUSHES[5]), "the series ran out");
+        flush.went_out(t + 10 * FLUSHES[5]);
+        assert_eq!(flush.at(), None, "a frame after the series starts none");
+    }
+
+    #[test]
+    fn the_first_frame_during_the_flush_series_starts_it_over_and_later_ones_do_not() {
+        let t = Instant::now();
+        let mut flush = Flush::default();
+        flush.start(t);
+        assert!(flush.due(t + FLUSHES[1]));
+        let frame = t + FLUSHES[2];
+        flush.went_out(frame);
+        flush.went_out(frame + FLUSHES[3]);
+        assert_eq!(flushes(&mut flush), FLUSHES.map(|f| frame + f));
+    }
+
+    #[test]
+    fn a_late_wake_runs_one_flush_cycle_for_the_offsets_it_passed() {
+        let t = Instant::now();
+        let mut flush = Flush::default();
+        flush.start(t);
+        assert!(flush.due(t + FLUSHES[3]));
+        assert!(!flush.due(t + FLUSHES[3]), "one cycle for four offsets");
+        assert_eq!(flush.at(), Some(t + FLUSHES[4]));
     }
 
     #[test]
