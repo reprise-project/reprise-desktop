@@ -44,6 +44,9 @@ pub struct Ctx {
     pub output_size: Option<(i32, i32)>,
     /// Each tool window's frame the compositor reported ([`Ctx::child_over`]).
     pub tool_frames: Vec<(WinId, Rect)>,
+    /// Super is held, as the last wl_keyboard.modifiers said: a hot-key field reads it, since
+    /// [`Mods`](crate::Mods) carries no Super and the key may have gone down before the focus.
+    pub logo_held: bool,
 }
 
 impl Ctx {
@@ -64,6 +67,7 @@ impl Ctx {
             want_tick: Default::default(),
             output_size: None,
             tool_frames: Vec::new(),
+            logo_held: false,
         }
     }
 
