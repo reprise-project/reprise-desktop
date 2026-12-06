@@ -2,7 +2,8 @@
 //! it (selection, scrollbars, their lit parts, the wheel, a column title, a divider drag, a title
 //! dragged to move its column), so each window keeps only what its rows mean.
 
-use crate::{BTN_LEFT, Ctx, KeyInput, PointerInput};
+use crate::keys::{self, BoxPaste};
+use crate::{BTN_LEFT, Ctx, KeyInput, PointerInput, Reply};
 use reprisekit::classic::widgets::{Axis, ScrollHit};
 use reprisekit::controls::listview::{self, Column, ListView, Row, Rows};
 use reprisekit::look::Paint;
@@ -10,12 +11,13 @@ use reprisekit::look::widgets::item;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::selection::{Mods, types_ahead};
-use reprisekit::textedit::keysym;
+use reprisekit::textedit::{TextEdit, keysym};
 
 pub struct List<R: Rows = Vec<Row>> {
     pub view: ListView<R>,
     /// A divider drag: the column, the pointer's x at the press and the column's width then.
     resizing: Option<(usize, i32, i32)>,
+    box_paste: BoxPaste,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,7 +61,64 @@ impl<R: Rows + Default> List<R> {
                 ..Default::default()
             },
             resizing: None,
+            box_paste: BoxPaste::default(),
         }
+    }
+
+    /// Opens the name box on row `i` holding `name`, all selected.
+    pub fn begin_rename(&mut self, i: usize, name: &str) {
+        self.view.edit = Some((i, TextEdit::new(name, true)));
+        self.box_paste.opened();
+    }
+
+    /// The clipboard half of a key while the name box is open: Ctrl+C and Ctrl+X copy its
+    /// selection, Ctrl+V asks for the clipboard's text ([`List::rename_paste`] puts it in).
+    /// `None` with no box open.
+    pub fn rename_clipboard(&mut self, k: &KeyInput) -> Option<Reply> {
+        let (_, ed) = self.view.edit.as_ref()?;
+        Some(self.box_paste.key(ed, k))
+    }
+
+    /// A middle press at (`x`, `y`) in list rect `r` while the name box is open: when it is on the
+    /// box, the caret moves there and the primary selection's text is asked for
+    /// ([`List::rename_paste`] puts it in). True when the box took the press.
+    pub fn rename_middle_press(&mut self, x: i32, y: i32, r: Rect, ctx: &Ctx) -> bool {
+        let lay = self.layout(r, ctx);
+        let px = ctx.theme.fonts.size_px;
+        let at = self
+            .view
+            .edit
+            .as_ref()
+            .and_then(|(i, _)| self.view.edit_index_at(&lay, *i, (x, y), &ctx.text, px));
+        match (at, self.view.edit.as_mut()) {
+            (Some(at), Some((_, ed))) => self.box_paste.middle_press(ed, at),
+            _ => false,
+        }
+    }
+
+    /// The answer to [`List::rename_clipboard`] or [`List::rename_middle_press`]: `None` when no
+    /// open box asked for it, else whether the box changed.
+    pub fn rename_paste(&mut self, text: &str, banned: &[char]) -> Option<bool> {
+        let ed = self.view.edit.as_mut().map(|(_, ed)| ed);
+        self.box_paste.put(ed, text, banned)
+    }
+
+    /// A button let go: the left one offers the name box's pick as the primary selection.
+    pub fn rename_release(&mut self, button: u32) {
+        if button == BTN_LEFT {
+            self.offer_rename_pick();
+        }
+    }
+
+    /// Shift let go: the name box's pick is offered as the primary selection.
+    pub fn rename_key_up(&mut self, k: &KeyInput) {
+        if keysym::is_shift(k.sym) {
+            self.offer_rename_pick();
+        }
+    }
+
+    fn offer_rename_pick(&mut self) {
+        keys::note_box_pick(self.view.edit.as_mut().map(|(_, ed)| ed));
     }
 
     pub fn layout(&self, r: Rect, ctx: &Ctx) -> listview::Layout {

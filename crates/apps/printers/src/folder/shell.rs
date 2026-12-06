@@ -442,9 +442,12 @@ impl Folder {
         }
     }
 
-    /// The clipboard half of a key the nav row's field takes, under the shell layout with no
-    /// menu open.
+    /// The clipboard half of a key: the open name edit's, else the nav row field's under the
+    /// shell layout with no menu open.
     pub fn clipboard(&mut self, k: &KeyInput, ctx: &Ctx) -> repriseapp::Reply {
+        if let Some(clip) = self.list.rename_clipboard(k) {
+            return clip;
+        }
         match self.popup.is_none() && is_shell(&ctx.theme) {
             true => self.shell.nav.clipboard(k),
             false => repriseapp::Reply::none(),
@@ -454,10 +457,19 @@ impl Folder {
     /// A key let go: Shift's offers the nav row field's pick as the primary selection.
     pub fn key_up(&mut self, k: &KeyInput) {
         self.shell.nav.key_up(k);
+        self.list.rename_key_up(k);
     }
 
-    /// The clipboard's text for the nav row's field its Ctrl+V or middle press asked for.
+    /// The clipboard's or primary selection's text for the name edit or the nav row's field its
+    /// Ctrl+V or middle press asked for.
     pub fn paste(&mut self, text: &str, s: &Snapshot) -> Outcome {
+        if let Some(changed) = self.list.rename_paste(text, &[]) {
+            return if changed {
+                Outcome::Redraw
+            } else {
+                Outcome::None
+            };
+        }
         match self.shell.nav.paste(text) {
             Some(nav::Out::Search) => {
                 self.filter(s);

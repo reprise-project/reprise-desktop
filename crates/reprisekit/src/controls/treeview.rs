@@ -793,6 +793,26 @@ impl TreeView {
         Some(Rect::new(r.x, r.y, (right - r.x).max(0), r.height))
     }
 
+    /// The byte of the rename text under `(x, y)` while the box is open and holds the point.
+    pub fn edit_index_at(
+        &self,
+        lay: &Layout,
+        (x, y): (i32, i32),
+        text: &TextRenderer,
+        px: u32,
+    ) -> Option<usize> {
+        let (_, ed) = self.edit.as_ref()?;
+        let r = self
+            .edit_bounds(lay, text, px)
+            .filter(|r| r.contains(x, y))?;
+        Some(crate::textedit::index_at(
+            text,
+            &ed.text,
+            x - r.x - listview::EDIT_PAD_L,
+            px,
+        ))
+    }
+
     /// Move the selection `step` visible rows (Home / End with a big step); turns the focus ring on.
     pub fn step(&mut self, step: i64, lay: &Layout) -> bool {
         let rows = self.visible();

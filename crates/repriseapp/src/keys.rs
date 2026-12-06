@@ -6,7 +6,7 @@ use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::hotkey;
 use reprisekit::controls::propsheet::{self, PropSheet, RowPointer};
 use reprisekit::pointer::Shape;
-use reprisekit::textedit::{EditKey, keysym};
+use reprisekit::textedit::{EditKey, TextEdit, keysym};
 
 use crate::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, Event, KeyInput, PointerInput, Reply};
 
@@ -97,6 +97,59 @@ pub fn form_clipboard(focused: Option<form::FocusedEdit>, ev: &Event) -> Reply {
         },
         _ => Reply::none(),
     }
+}
+
+/// Where the clipboard's or primary selection's text goes for a list's rename box: the box that
+/// was open when Ctrl+V or a middle press asked for it. An answer that finds that box closed, or
+/// another opened since, is dropped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BoxPaste {
+    opened: u32,
+    asked: Option<u32>,
+}
+
+impl BoxPaste {
+    /// A rename box opened.
+    pub fn opened(&mut self) {
+        self.opened += 1;
+        self.asked = None;
+    }
+
+    /// The clipboard half of a key in the open box `ed` ([`form_clipboard`]): Ctrl+C and Ctrl+X
+    /// copy its selection, Ctrl+V asks for the clipboard's text.
+    pub fn key(&mut self, ed: &TextEdit, k: &KeyInput) -> Reply {
+        let clip = form_clipboard(Some(form::FocusedEdit::Line(ed)), &Event::Key(k.clone()));
+        if clip.paste {
+            self.asked = Some(self.opened);
+        }
+        clip
+    }
+
+    /// A middle press at byte `at` of the open box `ed`: the caret moves there and the primary
+    /// selection's text is asked for. False on a read-only box.
+    pub fn middle_press(&mut self, ed: &mut TextEdit, at: usize) -> bool {
+        if !ed.press_middle(at) {
+            return false;
+        }
+        self.asked = Some(self.opened);
+        note_paste_primary();
+        true
+    }
+
+    /// The answer's `text` for the box that asked: into `ed`, the box open now, when it is that
+    /// box (its first line, without `banned`). `None` when no open box asked, so the answer is
+    /// another field's; an ask whose box has closed ends here. `Some(true)` when the box changed.
+    pub fn put(&mut self, ed: Option<&mut TextEdit>, text: &str, banned: &[char]) -> Option<bool> {
+        let n = self.asked.take()?;
+        let ed = ed?;
+        Some(n == self.opened && ed.paste(text, banned))
+    }
+}
+
+/// Offers `ed`'s settled pick as the primary selection, for a rename box on the left release or
+/// Shift's key-up.
+pub fn note_box_pick(ed: Option<&mut TextEdit>) {
+    note_pick(ed.and_then(TextEdit::settle_pick));
 }
 
 thread_local! {

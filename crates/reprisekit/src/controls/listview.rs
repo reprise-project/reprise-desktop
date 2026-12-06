@@ -878,6 +878,21 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         Rect::new(tx - EDIT_BACK, y, w + EDIT_PAD_L + EDIT_PAD_R, lay.row_h())
     }
 
+    /// The byte of the rename text under `(x, y)` while `row`'s box is open and holds the point.
+    pub fn edit_index_at(
+        &self,
+        lay: &Layout,
+        row: usize,
+        (x, y): (i32, i32),
+        text: &TextRenderer,
+        px: u32,
+    ) -> Option<usize> {
+        let (_, ed) = self.edit.as_ref().filter(|(i, _)| *i == row)?;
+        let r = self.edit_rect(lay, row, text, px);
+        r.contains(x, y)
+            .then(|| crate::textedit::index_at(text, &ed.text, x - r.x - EDIT_PAD_L, px))
+    }
+
     /// The top row a thumb grabbed `grab` px below its top scrolls to when the pointer is at `y`, at
     /// most `max_top`. The bar counts slots, so a header's slot stands for its group's first row.
     pub fn top_at(&self, lay: &Layout, y: i32, grab: i32) -> usize {
