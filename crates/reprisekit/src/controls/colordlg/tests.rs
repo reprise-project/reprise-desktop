@@ -539,3 +539,22 @@ fn the_text_keeps_its_ink_at_every_text_size_and_scale() {
         "(look, text size, scale, by the canvas, line, ink rows cut)"
     );
 }
+
+#[test]
+fn every_control_has_a_name_narrow_and_defining() {
+    use crate::access::{ROOT, Tree};
+    let text = TextRenderer::load(&Theme::default().fonts);
+    let mut dlg = ColorDlg::new(BASIC[9], custom());
+    let mut f = drawn_form(&dlg);
+    let mut found = Vec::new();
+    for state in ["narrow", "defining"] {
+        if state == "defining" {
+            dlg.form_event(&mut f, form::Event::Pressed(DEFINE));
+            f.drawn_with(&Theme::default().paint());
+        }
+        let mut tree = Tree::window("Color", client(&dlg));
+        access_window(&f, &dlg, &mut tree, ROOT, &text, 12);
+        found.extend(tree.unnamed().into_iter().map(|n| format!("{state}: {n}")));
+    }
+    assert_eq!(found, Vec::<String>::new());
+}

@@ -291,7 +291,7 @@ pub fn access(
     parent: NodeId,
     key: impl std::hash::Hash,
 ) -> NodeId {
-    let mut n = access::node(Role::ListBox, r);
+    let mut n = access::named(Role::ListBox, r, &tr!("placesbar-name"));
     access::focusable(&mut n, true);
     let id = tree.push(parent, key, n);
     let mut focus = id;

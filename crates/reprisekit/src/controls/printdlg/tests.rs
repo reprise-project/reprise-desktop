@@ -186,3 +186,17 @@ fn more_pages_than_one_job_prints_are_refused_and_a_range_of_them_goes() {
         "a page 0 reads as the first"
     );
 }
+
+#[test]
+fn every_control_has_a_name_in_every_state() {
+    use crate::access::{ROOT, Tree};
+    let text = crate::text::TextRenderer::load(&crate::theme::Theme::default().fonts);
+    let mut found = Vec::new();
+    for (state, f) in states() {
+        f.drawn_with(&crate::theme::Theme::default().paint());
+        let mut tree = Tree::window("Print", CLIENT);
+        f.access(&mut tree, ROOT, &text, 12);
+        found.extend(tree.unnamed().into_iter().map(|n| format!("{state}: {n}")));
+    }
+    assert_eq!(found, Vec::<String>::new());
+}

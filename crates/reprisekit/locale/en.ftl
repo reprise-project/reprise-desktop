@@ -76,6 +76,10 @@ fontdlg-title = Font
 fontdlg-font = &Font:
 fontdlg-style = Font st&yle:
 fontdlg-size = &Size:
+# What a screen reader calls the lists under the three fields.
+fontdlg-font-list = Font
+fontdlg-style-list = Font style
+fontdlg-size-list = Size
 fontdlg-sample = Sample
 fontdlg-regular = Regular
 fontdlg-italic = Italic
@@ -159,6 +163,11 @@ filedlg-file-name = File &name:
 filedlg-folder = &Folder:
 filedlg-file-type = Files of &type:
 filedlg-new-folder = New Folder
+# What a screen reader calls the places down the left side, the Glass dialog's folder tree and
+# the file list before its folder is known.
+placesbar-name = Places
+filedlg-navigation = Folders
+filedlg-items = Items
 filedlg-view-thumbnails = Thumbnails
 filedlg-view-tiles = Tiles
 filedlg-view-icons = Icons
@@ -202,6 +211,8 @@ colordlg-green = &Green:
 colordlg-blue = Bl&ue:
 colordlg-field = Hue and saturation
 colordlg-lum-bar = Luminosity
+# A colour box in Basic or Custom colors, by its place in the grid and its colour.
+colordlg-well = Color { NUMBER($n, useGrouping: "false") }: { $color }
 
 ## About boxes
 about-copy = &Copy

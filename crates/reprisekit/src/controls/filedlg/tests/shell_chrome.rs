@@ -1209,3 +1209,38 @@ fn a_missing_pin_refuses_the_click_and_the_arrows() {
         "Up steps back past Projects"
     );
 }
+
+#[test]
+fn every_control_has_a_name_in_each_mode_look_and_view() {
+    use crate::access::Tree;
+    use crate::controls::shellview::Mode;
+    let mut found = Vec::new();
+    for mode in [DlgMode::Open, DlgMode::Save, DlgMode::Folder] {
+        for glassy in [false, true] {
+            let (mut d, text) = if glassy {
+                let (d, _, text) = glass(mode);
+                (d, text)
+            } else {
+                let theme = Theme::default();
+                let text = TextRenderer::load(&theme.fonts);
+                let d = dialog(mode);
+                shot(&d, &theme, &text, 1);
+                (d, text)
+            };
+            for view in [
+                Mode::List,
+                Mode::Details,
+                Mode::Thumbnails,
+                Mode::Tiles,
+                Mode::Icons,
+            ] {
+                d.shell.mode = view;
+                let mut tree = Tree::window("Open", d.client());
+                d.access(&mut tree, client(&d), &text, 12);
+                let at = format!("{mode:?} glass={glassy} {view:?}");
+                found.extend(tree.unnamed().into_iter().map(|n| format!("{at}: {n}")));
+            }
+        }
+    }
+    assert_eq!(found, Vec::<String>::new());
+}
