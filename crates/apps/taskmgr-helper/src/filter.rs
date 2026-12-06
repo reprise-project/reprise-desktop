@@ -1,7 +1,7 @@
 //! The helper's seccomp filter: read-only opens, reads, link reads and directory listings, writes
-//! to stdout and stderr, memory without new code, for inspecting the watchdog's real-time timer,
-//! and, for End Process only, a pidfd and SIGTERM or SIGKILL through it. Any other system call
-//! kills the process.
+//! to stdout and stderr, memory without new code, for inspecting the watchdog's real-time timer
+//! and the monotonic clock, and, for End Process only, a pidfd and SIGTERM or SIGKILL through it.
+//! Any other system call kills the process.
 
 use repriseconfine::seccomp::{self as s, nr};
 
@@ -49,6 +49,11 @@ pub fn filter(mode: Mode, pid: u32) -> Vec<libc::sock_filter> {
         f.extend(s::allow_first_in(
             nr(libc::SYS_setitimer),
             &[libc::ITIMER_REAL as u32],
+        ));
+        // `Instant::now()` makes this call where the vDSO cannot read the clocksource.
+        f.extend(s::allow_first_in(
+            nr(libc::SYS_clock_gettime),
+            &[libc::CLOCK_MONOTONIC as u32],
         ));
     }
     if mode == Mode::End {
@@ -171,6 +176,10 @@ mod tests {
             |which: libc::c_int| call(&f, libc::SYS_setitimer, [which as u64, 0, 0, 0, 0, 0]);
         assert_eq!(timer(libc::ITIMER_REAL), ALLOW, "the watchdog");
         assert_eq!(timer(libc::ITIMER_VIRTUAL), KILL);
+        let clock =
+            |id: libc::clockid_t| call(&f, libc::SYS_clock_gettime, [id as u64, 0, 0, 0, 0, 0]);
+        assert_eq!(clock(libc::CLOCK_MONOTONIC), ALLOW, "the walks' time limit");
+        assert_eq!(clock(libc::CLOCK_REALTIME), KILL);
         let fcntl = |cmd: i32| call(&f, libc::SYS_fcntl, [3, cmd as u64, 0, 0, 0, 0]);
         assert_eq!(fcntl(libc::F_GETFD), ALLOW);
         for cmd in [libc::F_DUPFD, libc::F_SETFD, libc::F_SETFL, libc::F_SETLK] {
@@ -205,5 +214,8 @@ mod tests {
         let kill = call(&f, libc::SYS_kill, [300, libc::SIGKILL as u64, 0, 0, 0, 0]);
         assert_eq!(kill, KILL, "a pid alone is never signalled");
         assert_eq!(call(&f, libc::SYS_setitimer, [0; 6]), KILL, "no watchdog");
+        let monotonic = libc::CLOCK_MONOTONIC as u64;
+        let clock = call(&f, libc::SYS_clock_gettime, [monotonic, 0, 0, 0, 0, 0]);
+        assert_eq!(clock, KILL, "no clock");
     }
 }
