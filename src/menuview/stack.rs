@@ -20,8 +20,7 @@ use crate::{
 use super::*;
 
 impl State {
-    /// Icon `name` at `px` for menu row `row` ([`crate::icon::unread`]): one not ready yet shows
-    /// [`crate::icon::stand_in`] and goes on `waits` for [`State::menu_icons_landed`].
+    /// Icon `name` at `px` for menu row `row`, as [`State::menu_icon_first`] shows a list of one.
     pub(super) fn menu_icon(
         &mut self,
         row: usize,
@@ -29,19 +28,10 @@ impl State {
         px: i32,
         icons: &mut RowIcons,
     ) -> Option<Canvas> {
-        icons.from.push((row, RowIcon::Name(name.to_string()), px));
-        let icon = match self.icons.get_unread(name, px) {
-            Some(icon) => icon,
-            None => {
-                self.wait_on(icons, row, name.to_string(), px);
-                crate::icon::stand_in(&mut self.icons, name, px)
-            }
-        };
-        icon.map(Arc::unwrap_or_clone)
+        self.menu_icon_first(row, [name], px, icons)
     }
 
-    /// The first of `names` that draws at `px` for menu row `row`, as [`State::menu_icon`] shows
-    /// it: a name still decoding is taken, one that decodes at no size gives way to the next.
+    /// [`State::first_row_icon`] for menu row `row`, noting its list of `names` for a relook.
     pub(super) fn menu_icon_first<'a>(
         &mut self,
         row: usize,
@@ -49,14 +39,34 @@ impl State {
         px: i32,
         icons: &mut RowIcons,
     ) -> Option<Canvas> {
-        let mut last = None;
+        let names: Vec<String> = names.into_iter().map(str::to_string).collect();
+        let icon = self.first_row_icon(row, &names, px, icons);
+        icons.from.push((row, RowIcon::Names(names), px));
+        icon
+    }
+
+    /// The first of `names` that draws at `px` for menu row `row` ([`crate::icon::unread`]): a
+    /// name still decoding shows [`crate::icon::stand_in`] and goes on `waits` for
+    /// [`State::menu_icons_landed`], one that decodes at no size gives way to the next.
+    fn first_row_icon(
+        &mut self,
+        row: usize,
+        names: &[String],
+        px: i32,
+        icons: &mut RowIcons,
+    ) -> Option<Canvas> {
         for name in names {
-            if !matches!(self.icons.get_unread(name, px), Some(None)) {
-                return self.menu_icon(row, name, px, icons);
-            }
-            last = Some(name);
+            let icon = match self.icons.get_unread(name, px) {
+                Some(None) => continue,
+                Some(icon) => icon,
+                None => {
+                    self.wait_on(icons, row, name.clone(), px);
+                    crate::icon::stand_in(&mut self.icons, name, px)
+                }
+            };
+            return icon.map(Arc::unwrap_or_clone);
         }
-        self.menu_icon(row, last?, px, icons)
+        None
     }
 
     /// Notes row `row` waiting on icon file or theme name `key` at `px`, and on
@@ -79,14 +89,46 @@ impl State {
         px: i32,
         icons: &mut RowIcons,
     ) -> Option<Canvas> {
-        let win = self.windows.iter().find(|x| x.id == w)?;
+        let icon = self.window_row_icon(row, w, px, icons)?;
         icons.from.push((row, RowIcon::Window(w), px));
+        icon
+    }
+
+    /// [`State::menu_window_icon`]; None when `w` is gone.
+    fn window_row_icon(
+        &mut self,
+        row: usize,
+        w: WindowId,
+        px: i32,
+        icons: &mut RowIcons,
+    ) -> Option<Option<Canvas>> {
+        let win = self.windows.iter().find(|x| x.id == w)?;
         let (icon, file) =
             crate::icon::window_icon_waiting(&mut self.icons, &self.app_index, win, px);
         if let Some(file) = file {
             self.wait_on(icons, row, file, px);
         }
-        icon.map(Arc::unwrap_or_clone)
+        Some(icon.map(Arc::unwrap_or_clone))
+    }
+
+    /// Row `row`'s icon from `source` at `px`, looked up again. A name list starts past `failed`,
+    /// a name whose wait came back empty. None leaves the row as it is: its window is gone.
+    fn row_icon(
+        &mut self,
+        row: usize,
+        source: &RowIcon,
+        failed: Option<&str>,
+        px: i32,
+        icons: &mut RowIcons,
+    ) -> Option<Option<Canvas>> {
+        match source {
+            RowIcon::Names(names) => {
+                let past = failed.and_then(|f| names.iter().position(|n| n == f));
+                let rest = &names[past.map_or(0, |i| i + 1)..];
+                Some(self.first_row_icon(row, rest, px, icons))
+            }
+            RowIcon::Window(w) => self.window_row_icon(row, *w, px, icons),
+        }
     }
 
     pub(crate) fn set_row_icons(&mut self, depth: usize, icons: RowIcons) {
@@ -103,17 +145,10 @@ impl State {
             let mut icons = RowIcons::default();
             let mut looked = Vec::with_capacity(from.len());
             for (row, source, px) in from {
-                let icon = match &source {
-                    RowIcon::Name(name) => self.menu_icon(row, name, px, &mut icons),
-                    RowIcon::Window(w) => {
-                        if !self.windows.iter().any(|x| x.id == *w) {
-                            icons.from.push((row, source, px));
-                            continue;
-                        }
-                        self.menu_window_icon(row, *w, px, &mut icons)
-                    }
-                };
-                looked.push((row, icon));
+                if let Some(icon) = self.row_icon(row, &source, None, px, &mut icons) {
+                    looked.push((row, icon));
+                }
+                icons.from.push((row, source, px));
             }
             let m = &mut self.menus[depth];
             for (row, art) in looked {
@@ -126,17 +161,46 @@ impl State {
     }
 
     /// Icons `landed` (icon file or theme name, px, image): the menu rows waiting on one take it,
-    /// and each menu that took one draws once.
+    /// and each menu that took one draws once. A row whose own icon came back empty moves on to
+    /// the next name it lists.
     pub(crate) fn menu_icons_landed(&mut self, landed: &[(String, i32, Option<Canvas>)]) {
         for depth in 0..self.menus.len() {
             let m = &mut self.menus[depth];
             let mut took = false;
+            let mut empty = Vec::new();
             for (key, px, art) in landed {
-                took |= land_icon(&mut m.items, &mut m.icons.waits, key, *px, art);
+                let rows = land_icon(&mut m.items, &mut m.icons.waits, key, *px, art);
+                took |= !rows.is_empty();
+                if art.is_none() && key != crate::icon::STAND_IN {
+                    empty.extend(rows.into_iter().map(|row| (row, key.as_str(), *px)));
+                }
+            }
+            for (row, key, px) in empty {
+                self.next_row_icon(depth, row, key, px);
             }
             if took {
                 self.redraw_menu(depth);
             }
+        }
+    }
+
+    /// Menu `depth`'s row `row` waited on `failed` at `px`, which decoded at no size: it shows
+    /// what it looks up next.
+    fn next_row_icon(&mut self, depth: usize, row: usize, failed: &str, px: i32) {
+        let m = &mut self.menus[depth];
+        let Some((_, source, _)) = (m.icons.from.iter()).find(|(r, _, p)| *r == row && *p == px)
+        else {
+            return;
+        };
+        let source = source.clone();
+        let mut icons = std::mem::take(&mut m.icons);
+        let icon = self.row_icon(row, &source, Some(failed), px, &mut icons);
+        let m = &mut self.menus[depth];
+        m.icons = icons;
+        if let Some(icon) = icon
+            && let Some(MenuItem::Entry { icon: shown, .. }) = m.items.get_mut(row)
+        {
+            *shown = icon;
         }
     }
 

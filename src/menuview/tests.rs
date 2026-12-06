@@ -137,21 +137,21 @@ fn a_rows_own_icon_ends_its_wait_on_the_stand_in() {
 
     let mut items = vec![MenuItem::entry("Aaa")];
     let mut w = waits();
-    assert!(land_icon(&mut items, &mut w, file, 16, &own));
+    assert!(!land_icon(&mut items, &mut w, file, 16, &own).is_empty());
     assert!(w.is_empty(), "the stand-in is no longer waited on");
-    assert!(!land_icon(&mut items, &mut w, stand_in, 16, &shown));
+    assert!(land_icon(&mut items, &mut w, stand_in, 16, &shown).is_empty());
     assert_eq!(width(&items), Some(16), "the late stand-in leaves the icon");
 
     let mut items = vec![MenuItem::entry("Aaa")];
     let mut w = waits();
-    assert!(land_icon(&mut items, &mut w, stand_in, 16, &shown));
+    assert!(!land_icon(&mut items, &mut w, stand_in, 16, &shown).is_empty());
     assert_eq!(width(&items), Some(8));
     assert_eq!(
         w,
         [(0, file.to_string(), 16)],
         "the file is still waited on"
     );
-    assert!(land_icon(&mut items, &mut w, file, 16, &own));
+    assert!(!land_icon(&mut items, &mut w, file, 16, &own).is_empty());
     assert_eq!(width(&items), Some(16));
 }
 
@@ -166,10 +166,10 @@ fn an_icon_file_lands_on_its_waiting_rows_only() {
     let mut waits = vec![(0, file.to_string(), 16), (2, other.to_string(), 16)];
     let art = Some(Canvas::new(16, 16));
     assert!(
-        !land_icon(&mut items, &mut waits, file, 32, &art),
+        land_icon(&mut items, &mut waits, file, 32, &art).is_empty(),
         "another size is its own decode"
     );
-    assert!(land_icon(&mut items, &mut waits, file, 16, &art));
+    assert!(!land_icon(&mut items, &mut waits, file, 16, &art).is_empty());
     let icon_width = |it: &MenuItem| match it {
         MenuItem::Entry { icon, .. } => icon.as_ref().map(|c| c.width),
         MenuItem::Separator | MenuItem::Heading(_) => None,
@@ -495,6 +495,53 @@ fn a_quick_overflow_row_launches_its_own_file() {
     assert_eq!(kind.pick(2), MenuPick::Nothing);
 }
 
+/// A Quick Launch item in `file` whose entry holds the extra lines `extra`.
+fn quick_item(file: &str, extra: &str) -> crate::quicklaunch::QuickItem {
+    let text = format!("[Desktop Entry]\nType=Application\nName={file}\nExec=run\n{extra}");
+    let id = file.parse().unwrap();
+    crate::quicklaunch::QuickItem {
+        file: file.into(),
+        entry: crate::quicklaunch::parse(&text, &id, "foot", false).unwrap(),
+        app: reprisefs::apps::parse_desktop(&text, &id),
+    }
+}
+
+/// Opens the » menu with every Quick Launch item behind it.
+fn open_quick_overflow(h: &mut crate::harness::Harness) {
+    let bar = &mut h.state.bars[0];
+    bar.layout.quick.clear();
+    bar.layout.quick_more = Some(Rect::new(100, 740, 12, 22));
+    let tree = bar.tree;
+    h.state.open_quick_overflow(tree);
+}
+
+/// Turns the loop until every icon the open menu waits on has landed.
+fn land_menu_icons(h: &mut crate::harness::Harness) {
+    crate::icon::land_until(h, |h| {
+        h.state.icon_jobs.decoding.is_empty() && h.state.menus[0].icons.waits.is_empty()
+    });
+}
+
+/// The pixel at the middle of row `row`'s icon in the open menu.
+fn row_icon_middle(h: &crate::harness::Harness, row: usize) -> Option<u32> {
+    match &h.state.menus[0].items[row] {
+        MenuItem::Entry { icon, .. } => {
+            (icon.as_ref()).map(|c| c.get(c.width as i32 / 2, c.height as i32 / 2))
+        }
+        MenuItem::Separator | MenuItem::Heading(_) => None,
+    }
+}
+
+/// [`crate::icon::svg_theme`]'s red, and the green [`green_icon`] draws.
+const RED: u32 = 0xFFFF_0000;
+const GREEN: u32 = 0xFF00_FF00;
+
+/// Adds theme icon `name`, drawn green, to [`crate::icon::svg_theme`] root `root`.
+fn green_icon(root: &std::path::Path, name: &str) {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#0f0"/></svg>"##;
+    std::fs::write(root.join(format!("test/scalable/apps/{name}.svg")), svg).unwrap();
+}
+
 #[test]
 fn a_quick_overflow_row_with_no_icon_or_an_unknown_one_shows_the_program_icon() {
     use reprisekit::icontheme::{IconCache, IconTheme};
@@ -507,24 +554,11 @@ fn a_quick_overflow_row_with_no_icon_or_an_unknown_one_shows_the_program_icon() 
     let theme = h.state.icons.theme();
     let art = (crate::icon::STAND_IN.to_string(), px, Some(program.clone()));
     h.state.icons.put_icons(&theme, vec![art]);
-    let item = |file: &str, icon: &str| {
-        let text = format!("[Desktop Entry]\nType=Application\nName={file}\nExec=run\n{icon}");
-        let id = file.parse().unwrap();
-        crate::quicklaunch::QuickItem {
-            file: file.into(),
-            entry: crate::quicklaunch::parse(&text, &id, "foot", false).unwrap(),
-            app: reprisefs::apps::parse_desktop(&text, &id),
-        }
-    };
     h.state.quicklaunch = vec![
-        item("a.desktop", ""),
-        item("b.desktop", "Icon=no-such-icon\n"),
+        quick_item("a.desktop", ""),
+        quick_item("b.desktop", "Icon=no-such-icon\n"),
     ];
-    let bar = &mut h.state.bars[0];
-    bar.layout.quick.clear();
-    bar.layout.quick_more = Some(Rect::new(100, 740, 12, 22));
-    let tree = bar.tree;
-    h.state.open_quick_overflow(tree);
+    open_quick_overflow(&mut h);
     let rows = &h.state.menus.first().expect("the » menu is open").items;
     assert_eq!(rows.len(), 2, "both launchers are hidden");
     for row in rows {
@@ -537,6 +571,103 @@ fn a_quick_overflow_row_with_no_icon_or_an_unknown_one_shows_the_program_icon() 
             "{label} shows the program icon"
         );
     }
+}
+
+#[test]
+fn a_quick_overflow_row_whose_icon_file_fails_to_decode_shows_the_program_icon() {
+    use reprisekit::icontheme::{IconCache, IconTheme};
+    let root = crate::icon::svg_theme(&[crate::icon::STAND_IN], &[]);
+    let broken = root.join("broken.png");
+    std::fs::write(&broken, b"not a png").unwrap();
+    let mut h = crate::harness::Harness::new();
+    crate::fsjobs::setup(&mut h.state);
+    h.output("TEST-1", 1024, 768);
+    h.state.icons = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+    let icon = format!("Icon={}\n", broken.display());
+    h.state.quicklaunch = vec![quick_item("a.desktop", &icon)];
+    open_quick_overflow(&mut h);
+    land_menu_icons(&mut h);
+    assert_eq!(
+        row_icon_middle(&h, 0),
+        Some(RED),
+        "the row shows the program icon"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_quick_overflow_row_whose_icon_a_new_theme_lacks_shows_the_program_icon() {
+    use reprisekit::icontheme::{IconCache, IconTheme};
+    let stand_in = crate::icon::STAND_IN;
+    let first = crate::icon::svg_theme(&[stand_in], &[]);
+    green_icon(&first, "reprise-probe");
+    let second = crate::icon::svg_theme(&[stand_in], &[]);
+    let mut h = crate::harness::Harness::new();
+    crate::fsjobs::setup(&mut h.state);
+    h.output("TEST-1", 1024, 768);
+    h.state.icons = IconCache::new(IconTheme::load("test", std::slice::from_ref(&first)));
+    h.state.quicklaunch = vec![quick_item("a.desktop", "Icon=reprise-probe\n")];
+    open_quick_overflow(&mut h);
+    land_menu_icons(&mut h);
+    assert_eq!(
+        row_icon_middle(&h, 0),
+        Some(GREEN),
+        "the row shows its own icon"
+    );
+    h.state
+        .icons
+        .set_theme(IconTheme::load("test", std::slice::from_ref(&second)));
+    h.state.relook_menu_icons();
+    land_menu_icons(&mut h);
+    assert_eq!(
+        row_icon_middle(&h, 0),
+        Some(RED),
+        "the row shows the program icon"
+    );
+    for root in [first, second] {
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn a_menu_row_asks_for_its_pending_icon_once() {
+    use reprisekit::icontheme::{IconCache, IconTheme};
+    let root = crate::icon::svg_theme(&["reprise-probe"], &[]);
+    let mut h = crate::harness::Harness::new();
+    h.state.icons = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+    let waits = h.state.icons.waits();
+    let names = crate::quicklaunch::icon_names(Some("reprise-probe"));
+    h.state
+        .menu_icon_first(0, names, 16, &mut RowIcons::default());
+    assert_eq!(h.state.icons.waits(), waits + 1);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_task_overflow_row_whose_window_icon_fails_shows_its_app_icon() {
+    use reprisekit::icontheme::{IconCache, IconTheme};
+    let root = crate::icon::svg_theme(&[], &["reprise-broken"]);
+    green_icon(&root, "editor");
+    let mut h = crate::harness::Harness::new();
+    crate::fsjobs::setup(&mut h.state);
+    h.output("TEST-1", 1024, 768);
+    h.state.icons = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+    let mut c = h.connect();
+    let a = h.map_titled(&mut c, "editor", "Editor", (300, 200));
+    h.dispatch();
+    h.state.win_mut(a.id).expect("the window").icon_name = Some("reprise-broken".into());
+    let bar = &mut h.state.bars[0];
+    bar.layout.tasks.clear();
+    bar.layout.more = Some(Rect::new(600, 740, 20, 22));
+    let tree = bar.tree;
+    h.state.open_task_overflow(tree);
+    land_menu_icons(&mut h);
+    assert_eq!(
+        row_icon_middle(&h, 0),
+        Some(GREEN),
+        "the row shows the app's icon"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 #[test]
