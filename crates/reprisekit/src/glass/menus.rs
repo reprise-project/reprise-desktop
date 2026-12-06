@@ -121,6 +121,15 @@ const CHECK_LIT: LightBox = LightBox {
     fade: Fade::Ring,
 };
 
+/// A greyed row's box: the same box in greys, so its row no longer reads as one to pick.
+const CHECK_GREYED: LightBox = LightBox {
+    outline: ink(0xC6C8CA, 255),
+    line: Some((ink(0xF8F8F8, 255), ink(0xF3F3F3, 255))),
+    fill: (ink(0xF0F1F1, 255), ink(0xF0F1F1, 255)),
+    radius: 3.0,
+    fade: Fade::Ring,
+};
+
 const BOX_W: i32 = 10;
 const BOX_GRID: Insets = Insets::new(4, 0, 4, 0);
 
@@ -143,7 +152,11 @@ pub fn parts(d: i32) -> [(Part, PartImage); 6] {
     )
     .sizing(BOX_GRID);
     let check = boxes(
-        &[(&CHECK, State::Normal), (&CHECK_LIT, State::Hot)],
+        &[
+            (&CHECK, State::Normal),
+            (&CHECK_LIT, State::Hot),
+            (&CHECK_GREYED, State::Disabled),
+        ],
         row,
         row,
         d,
@@ -153,8 +166,8 @@ pub fn parts(d: i32) -> [(Part, PartImage); 6] {
     [
         (Part::MenuItem, lit),
         (Part::MenuCheck, check),
-        (Part::MenuCheckMark, one(tick(d), &[State::Normal])),
-        (Part::MenuRadioMark, one(bullet(d), &[State::Normal])),
+        (Part::MenuCheckMark, one(tick(d), &MARK_STATES)),
+        (Part::MenuRadioMark, one(bullet(d), &MARK_STATES)),
         bar,
         titles,
     ]
@@ -319,20 +332,39 @@ const BULLET_BODY: [(f64, u32); 3] = [(0.0, 0xC2C1E8), (0.55, 0x6D6CB1), (1.0, 0
 const BULLET_SPOT: (f64, f64) = (4.8, 2.4);
 const BULLET_REACH: f64 = 5.6;
 
+/// A mark's frames: in its own inks, then a greyed row's, flat in the greyed label's colour.
+const MARK_STATES: [State; 2] = [State::Normal, State::Disabled];
+
+/// `normal` stacked over `greyed`, one frame each.
+fn mark_frames(normal: Canvas, greyed: Canvas) -> Canvas {
+    let mut c = Canvas::new(normal.width, normal.height * 2);
+    c.blit_over(0, 0, &normal);
+    c.blit_over(0, normal.height as i32, &greyed);
+    c
+}
+
 fn tick(d: i32) -> Canvas {
-    let ink = opaque(TICK_INK);
-    TICK.canvas(d, |_, _| ink)
+    let (ink, grey) = (opaque(TICK_INK), premul(super::GREYED_CHOICE_TEXT, 0xFF));
+    mark_frames(TICK.canvas(d, |_, _| ink), TICK.canvas(d, |_, _| grey))
 }
 
 fn bullet(d: i32) -> Canvas {
     let k = f64::from(d);
     let body = rows(&BULLET_BODY);
+    let grey = premul(super::GREYED_CHOICE_TEXT, 0xFF);
     let (r, (sx, sy)) = (f64::from(BULLET) / 2.0 * k, BULLET_SPOT);
     let reach = BULLET_REACH * k;
-    draw(BULLET, BULLET, d, |x, y| {
-        let c = radial(x, y, sx * k, sy * k, reach, reach, &Stops(&body));
-        scale(c, ellipse(x, y, r, r, r, r))
-    })
+    let disc = |greyed: bool| {
+        draw(BULLET, BULLET, d, |x, y| {
+            let c = if greyed {
+                grey
+            } else {
+                radial(x, y, sx * k, sy * k, reach, reach, &Stops(&body))
+            };
+            scale(c, ellipse(x, y, r, r, r, r))
+        })
+    };
+    mark_frames(disc(false), disc(true))
 }
 
 #[cfg(test)]
@@ -554,6 +586,68 @@ mod tests {
     }
 
     #[test]
+    fn a_greyed_checked_row_draws_its_box_and_mark_in_greys() {
+        use crate::glass::{Mode, Settings, Style};
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut menu = MenuTree::new();
+        menu.push(MenuItem::item("&Name").checked(true).enabled(false));
+        menu.push(
+            MenuItem::item("&Size")
+                .radio(true)
+                .checked(true)
+                .enabled(false),
+        );
+        for style in [Style::Glass, Style::Onyx] {
+            for mode in Mode::ALL {
+                let g = Settings {
+                    style,
+                    mode,
+                    ..Settings::default()
+                };
+                let theme =
+                    crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+                let look = theme.look.style().and_then(|st| st.menu.as_ref());
+                let grey = rgb(look.expect("a menu look").greyed.argb() & 0xFF_FFFF);
+                for lit in [None, Some(0), Some(1)] {
+                    let mut c = Canvas::new(300, 120);
+                    c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
+                    let cx = MenuCtx {
+                        text: &text,
+                        theme: &theme,
+                        px: theme.fonts.size_px,
+                        within: c.bounds(),
+                    };
+                    let mut chain = PopupMenu::open(&menu, (20, 20), &cx, false);
+                    let at = |chain: &PopupMenu, row: usize| {
+                        let level = &chain.levels()[0];
+                        let r = level.layout.rows[row];
+                        (level.origin.0 + r.x, level.origin.1 + r.y)
+                    };
+                    if let Some(row) = lit {
+                        let (x, y) = at(&chain, row);
+                        chain.motion(&menu, x + 60, y + 5, &cx);
+                        assert_eq!(chain.hovered(), Some(row), "the pointer lights it");
+                    }
+                    chain.draw(&mut c, &theme, &text, false);
+                    let what = format!("{style:?} {mode:?} lit {lit:?}");
+                    let (x, y) = at(&chain, 0);
+                    if (style, mode, lit) == (Style::Glass, Mode::Light, None) {
+                        assert_eq!(c.get(x + 10, y), rgb(0xC6C8CA), "the greyed box's outline");
+                    }
+                    assert_eq!(c.get(x + 7 + 7, y + 5 + 1), grey, "{what}: the tick");
+                    assert_eq!(
+                        c.get(x + 7 + 2, y + 5 + 7),
+                        grey,
+                        "{what}: its short stroke"
+                    );
+                    let (x, y) = at(&chain, 1);
+                    assert_eq!(c.get(x + 7 + 4, y + 7 + 4), grey, "{what}: the bullet");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_arrow_and_the_submenu_sit_where_glass_puts_them() {
         let theme = theme_for(Interface::Glass);
         let (c, chain) = desktop(&theme, &[MenuKey::Down, MenuKey::Right]);
@@ -660,7 +754,7 @@ mod tests {
             .flat_map(|d| {
                 super::parts(d)
                     .into_iter()
-                    .skip(2)
+                    .skip(1)
                     .map(move |(p, img)| (format!("{p:?} {d}"), fnv(&img.atlas)))
             })
             .collect();

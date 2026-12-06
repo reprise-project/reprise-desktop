@@ -29,6 +29,8 @@ pub fn draw_lit_row(st: &Style, c: &mut Canvas, r: Rect, greyed: bool, s: i32) -
     true
 }
 
+/// A checked row's box and mark over `r`; a `greyed` row draws both in their Disabled frames.
+#[expect(clippy::too_many_arguments)]
 pub fn draw_check(
     st: &Style,
     m: &MenuLook,
@@ -36,6 +38,7 @@ pub fn draw_check(
     r: Rect,
     radio: bool,
     lit: bool,
+    greyed: bool,
     s: i32,
 ) -> bool {
     let (mark, at) = if radio {
@@ -46,30 +49,46 @@ pub fn draw_check(
     let Some(img) = st.part(mark) else {
         return false;
     };
-    if st.part(Part::MenuCheck).is_none() {
+    if !draw_check_box(st, c, r, lit, greyed, s) {
         return false;
     }
-    let state = if lit { State::Hot } else { State::Normal };
-    st.draw(c, r, Part::MenuCheck, state, s);
     // The mark's size in design px: its atlas holds it at its own scale.
-    let (w, h) = (
-        img.atlas.width as i32 / img.scale,
-        img.atlas.height as i32 / img.scale,
-    );
+    let f = img.frame(State::Normal);
+    let (w, h) = (f.width / img.scale, f.height / img.scale);
     let to = Rect::new(r.x + at.0 * s, r.y + at.1 * s, w * s, h * s);
-    st.draw(c, to, mark, State::Normal, s);
+    let state = if greyed {
+        State::Disabled
+    } else {
+        State::Normal
+    };
+    st.draw(c, to, mark, state, s);
     true
 }
 
 /// The style's [`Part::MenuCheck`] box over `r` without its mark, under a checked row's icon;
 /// `false` when the style has none.
-pub fn draw_check_box(st: &Style, c: &mut Canvas, r: Rect, lit: bool, s: i32) -> bool {
+pub fn draw_check_box(
+    st: &Style,
+    c: &mut Canvas,
+    r: Rect,
+    lit: bool,
+    greyed: bool,
+    s: i32,
+) -> bool {
     if st.part(Part::MenuCheck).is_none() {
         return false;
     }
-    let state = if lit { State::Hot } else { State::Normal };
-    st.draw(c, r, Part::MenuCheck, state, s);
+    st.draw(c, r, Part::MenuCheck, row_state(lit, greyed), s);
     true
+}
+
+/// A greyed row's check stays greyed while lit.
+fn row_state(lit: bool, greyed: bool) -> State {
+    match (greyed, lit) {
+        (true, _) => State::Disabled,
+        (false, true) => State::Hot,
+        (false, false) => State::Normal,
+    }
 }
 
 pub fn draw_bar(st: &Style, c: &mut Canvas, r: Rect, s: i32) -> bool {
