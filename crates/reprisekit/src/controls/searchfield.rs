@@ -190,10 +190,24 @@ impl SearchField {
         px: u32,
         s: i32,
     ) {
+        let i = self.nav_caret_at(field, u, x, text, px, s);
+        self.edit.place(i, false);
+    }
+
+    /// The byte a press at `x` in the nav field puts the caret at, as [`SearchField::nav_click`]
+    /// reads it.
+    pub fn nav_caret_at(
+        &self,
+        field: Rect,
+        u: TextUnits,
+        x: i32,
+        text: &TextRenderer,
+        px: u32,
+        s: i32,
+    ) -> usize {
         let inner = nav_text(field, u).scaled(s);
         let first = edit_first_visible(text, &self.edit, inner.width, px, 0);
-        let i = first + index_at(text, &self.edit.text[first..], x * s - inner.x, px);
-        self.edit.place(i, false);
+        first + index_at(text, &self.edit.text[first..], x * s - inner.x, px)
     }
 }
 

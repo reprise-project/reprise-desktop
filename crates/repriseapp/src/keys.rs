@@ -169,9 +169,28 @@ pub fn note_paste_primary() {
     });
 }
 
-/// The clipboard half the forms read while the program handled an event, taken.
+/// A middle press at (`x`, `y`) on a property sheet, its nav row's fields included: true when a
+/// field took it and the primary selection's text is asked for, which `Event::PastedPrimary`
+/// puts there through [`PropSheet::paste`].
+pub fn sheet_middle_press(sheet: &mut PropSheet, x: i32, y: i32, ctx: &Ctx, px: u32) -> bool {
+    let hit = sheet.hit(x, y, &ctx.text, px);
+    if !(sheet.row_middle_press(x, y, &ctx.text, px) || sheet.middle_press(hit)) {
+        return false;
+    }
+    note_paste_primary();
+    true
+}
+
+/// The clipboard half the forms read while the program handled an event, taken. The runtime
+/// adds it to the program's reply.
 pub(crate) fn take_clipboard() -> Reply {
     CLIP.take()
+}
+
+/// [`take_clipboard`] for a program's tests, which read what its forms asked of the clipboard.
+#[doc(hidden)]
+pub fn take_clipboard_for_tests() -> Reply {
+    take_clipboard()
 }
 
 /// One event fed to a property sheet: a key through [`form_key`] with Ctrl+Tab
@@ -232,14 +251,7 @@ fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet
             y,
             button: BTN_MIDDLE,
             ..
-        }) => {
-            let hit = sheet.hit(*x, *y, &ctx.text, px);
-            if !sheet.middle_press(hit) {
-                return None;
-            }
-            note_paste_primary();
-            propsheet::Event::Redraw
-        }
+        }) => sheet_middle_press(sheet, *x, *y, ctx, px).then_some(propsheet::Event::Redraw)?,
         Event::Pointer(PointerInput::Press {
             x,
             y,

@@ -8,17 +8,21 @@
 //! the address, Enter goes and Esc returns to the crumbs; in the search, Esc empties it, then
 //! hands the keyboard back. Tab walks the address, then the search, then leaves the row.
 //! Ctrl+C, Ctrl+X and Ctrl+V reach the clipboard through [`Nav::clipboard`] and [`Nav::paste`].
+//! A pick in a field is offered as the primary selection when the left button or Shift
+//! ([`Nav::key_up`]) is let go, and a middle press on one asks for the primary selection, which
+//! [`Nav::paste`] puts there.
 //! [`panel`] fills the row for a window that sits under a Settings heading.
 
 pub mod panel;
 
-use crate::{BTN_LEFT, Ctx, Event, KeyInput, PointerInput, Reply};
+use crate::{BTN_LEFT, BTN_MIDDLE, Ctx, Event, KeyInput, PointerInput, Reply};
 use reprisekit::access::{Tree, accesskit::NodeId};
 use reprisekit::controls::addressbar;
 use reprisekit::controls::breadcrumb::{self, Crumb};
 use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::navrow::{self, Focus, Hit, Layout, NavRow};
+use reprisekit::controls::searchfield;
 use reprisekit::icontheme::IconCache;
 use reprisekit::look::Paint;
 use reprisekit::pointer::Shape;
@@ -97,7 +101,7 @@ pub struct Nav {
     focus: Option<Focus>,
     /// The window has the keyboard, for the caret.
     keyboard: bool,
-    /// The field a Ctrl+V asked the clipboard for.
+    /// The field a Ctrl+V or a middle press asked the clipboard for.
     paste_to: Option<Focus>,
     icon: PlaceIcon,
     /// The icon of the box [`panel::not_found`] words.
@@ -212,16 +216,68 @@ impl Nav {
                 };
                 (Some(self.press(hit, x, l, ctx)), false)
             }
+            PointerInput::Press {
+                x,
+                y,
+                button: BTN_MIDDLE,
+                ..
+            } => {
+                let hit = navrow::hit(&self.row, l, self.field(), text, px, &cm, x, y);
+                (hit.and_then(|h| self.middle_press(h, x, l, ctx)), false)
+            }
             PointerInput::Release {
                 x,
                 y,
                 button: BTN_LEFT,
                 ..
-            } => match self.row.release(l, text, px, &cm, x, y) {
-                Some(ev) => (Some(self.event(ev, l, ctx)), false),
-                None => (None, false),
-            },
+            } => {
+                let out = self.row.release(l, text, px, &cm, x, y);
+                crate::keys::note_pick(self.focused_edit_mut().and_then(TextEdit::settle_pick));
+                match out {
+                    Some(ev) => (Some(self.event(ev, l, ctx)), false),
+                    None => (None, false),
+                }
+            }
             _ => (None, false),
+        }
+    }
+
+    /// A middle press on the address field or the search field takes the keyboard there and
+    /// asks for the primary selection's text at the press.
+    fn middle_press(&mut self, hit: Hit, x: i32, l: &Layout, ctx: &Ctx) -> Option<Out> {
+        let (text, px, cm) = (&ctx.text, ctx.theme.fonts.size_px, ctx.theme.controls());
+        // Focusing the search selects all it holds, so it comes before the press places the caret.
+        if hit == Hit::Search(searchfield::Hit::Field) {
+            self.set_focus(Some(Focus::Search));
+        }
+        let row = &mut self.row;
+        let to = navrow::press_middle(
+            &mut row.search,
+            &mut row.crumbs.edit,
+            hit,
+            x,
+            l,
+            text,
+            px,
+            &cm,
+        )?;
+        self.focus = Some(to);
+        self.paste_to = Some(to);
+        crate::keys::note_paste_primary();
+        Some(Out::Redraw)
+    }
+
+    /// A key let go: Shift's offers the focused field's pick as the primary selection.
+    pub fn key_up(&mut self, k: &KeyInput) {
+        if keysym::is_shift(k.sym) {
+            crate::keys::note_pick(self.focused_edit_mut().and_then(TextEdit::settle_pick));
+        }
+    }
+
+    fn focused_edit_mut(&mut self) -> Option<&mut TextEdit> {
+        match self.focus? {
+            Focus::Address => self.row.crumbs.edit.combo.edit.as_mut(),
+            Focus::Search => Some(&mut self.row.search.edit),
         }
     }
 
@@ -438,8 +494,8 @@ impl Nav {
         clip
     }
 
-    /// The clipboard's text into the field its Ctrl+V was pressed in, while that field still has
-    /// the keyboard: its first line, without control characters. None when it went nowhere.
+    /// The clipboard's text into the field its Ctrl+V or middle press asked for, while that
+    /// field still has the keyboard: its first line, without control characters. None when it went nowhere.
     pub fn paste(&mut self, text: &str) -> Option<Out> {
         let to = self.paste_to.take()?;
         if self.focus != Some(to) {

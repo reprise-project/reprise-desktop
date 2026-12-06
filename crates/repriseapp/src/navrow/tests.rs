@@ -337,3 +337,61 @@ fn a_retyped_address_edits_the_typed_text_selected() {
     assert_eq!(edit.text, "zzz");
     assert_eq!(edit.selected_text(), "zzz", "typing again replaces it");
 }
+
+#[test]
+fn a_shift_pick_is_offered_on_shift_up_and_a_middle_press_pastes_at_the_press() {
+    let ctx = ctx();
+    let mut n = nav();
+    let l = n.layout(&ctx);
+    n.key(&ctrl('e'));
+    for ch in "wire".chars() {
+        n.key(&typed(ch));
+    }
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    n.key(&key_with(keysym::HOME, shift, None));
+    n.key_up(&key(keysym::SHIFT_L));
+    assert_eq!(
+        crate::keys::take_clipboard().copy_primary.as_deref(),
+        Some("wire")
+    );
+    n.key_up(&key(keysym::SHIFT_L));
+    assert_eq!(crate::keys::take_clipboard(), Reply::none(), "offered once");
+
+    n.key(&alt('d' as u32));
+    let middle = |x, y| PointerInput::Press {
+        x,
+        y,
+        button: BTN_MIDDLE,
+        time: 0,
+        mods: Mods::default(),
+    };
+    let (out, _) = n.pointer(
+        &middle(l.search.x + 1, l.search.y + l.search.height / 2),
+        &l,
+        &ctx,
+    );
+    assert_eq!(out, Some(Out::Redraw));
+    assert_eq!(n.focus(), Some(Focus::Search));
+    assert!(crate::keys::take_clipboard().paste_primary);
+    assert_eq!(n.paste("vpn"), Some(Out::Search));
+    assert_eq!(n.row.search.text(), "vpnwire");
+
+    n.key(&alt('d' as u32));
+    let typed_from = n
+        .focused_edit()
+        .map(|e| e.text.clone())
+        .expect("the address edits");
+    let al = addressbar::field_layout(&n.row.crumbs.edit, l.address, &ctx.theme.controls());
+    let t = al.combo.text;
+    let (out, _) = n.pointer(&middle(t.x + 1, t.y + t.height / 2), &l, &ctx);
+    assert_eq!(out, Some(Out::Redraw));
+    assert!(crate::keys::take_clipboard().paste_primary);
+    assert_eq!(n.paste("x"), Some(Out::Redraw));
+    assert_eq!(
+        n.focused_edit().map(|e| e.text.clone()),
+        Some(format!("x{typed_from}"))
+    );
+}
