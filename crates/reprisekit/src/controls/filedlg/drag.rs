@@ -42,6 +42,17 @@ impl FileDlg {
         self.chrome.pane_drop
     }
 
+    /// The byte of File name at `x` px in from its text's left, when it shows from byte `first`.
+    pub(super) fn name_index_at(
+        &self,
+        text: &TextRenderer,
+        px: u32,
+        first: usize,
+        x: i32,
+    ) -> usize {
+        crate::textedit::field_index_at(text, &self.filename.text, first, x, px)
+    }
+
     /// The first byte shown one step on for a drag resting at File name's edge
     /// ([`crate::textedit::drag_scroll`]), None when it stays.
     pub fn drag_scroll(&self, text: &TextRenderer, px: u32, r: Rect) -> Option<usize> {
@@ -119,8 +130,7 @@ impl FileDlg {
         };
         let inner = self.name_inner(text, px, r);
         let first = first.min(self.filename.text.len());
-        let name = &self.filename.text;
-        let at = crate::textedit::field_index_at(text, name, first, x - inner.x, px);
+        let at = self.name_index_at(text, px, first, x - inner.x);
         if !self.filename.drop_text(at, line) {
             return false;
         }

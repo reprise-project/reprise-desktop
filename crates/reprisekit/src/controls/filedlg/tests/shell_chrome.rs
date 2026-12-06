@@ -1244,3 +1244,75 @@ fn every_control_has_a_name_in_each_mode_look_and_view() {
     }
     assert_eq!(found, Vec::<String>::new());
 }
+
+fn shift_home(d: &mut FileDlg) {
+    key(d, form::Key::Edit(EditKey::Home { select: true }));
+}
+
+/// A middle press at `at` as a host does: the hit, then the dialog.
+fn middle(d: &mut FileDlg, text: &TextRenderer, at: (i32, i32)) -> bool {
+    let r = client(d);
+    let hit = d.hit(text, 12, r, at.0, at.1);
+    d.middle_press(text, 12, r, hit, at.0)
+}
+
+#[test]
+fn a_file_name_pick_settles_once_and_a_middle_press_pastes_at_the_press() {
+    let (mut d, _, text) = glass(DlgMode::Save);
+    d.set_file_name("report.pdf");
+    d.focus = Focus::FileName;
+    d.filename.set_selection(6, 6);
+    shift_home(&mut d);
+    assert_eq!(d.settle_pick().as_deref(), Some("report"));
+    assert_eq!(d.settle_pick(), None, "a pick is offered once");
+    let inner = d.name_inner(&text, 12, client(&d));
+    d.focus = Focus::Search;
+    assert!(middle(&mut d, &text, (inner.x + 1, mid(inner).1)));
+    assert_eq!(d.focus, Focus::FileName, "the press takes the keyboard");
+    assert!(d.paste("final-"));
+    assert_eq!(d.file_name(), "final-report.pdf");
+}
+
+#[test]
+fn a_search_pick_settles_and_a_middle_press_pastes_there_and_narrows_the_list() {
+    let (mut d, _, text) = glass(DlgMode::Open);
+    let search = parts(&d).nav.search;
+    click(&mut d, &text, mid(search));
+    typed(&mut d, "xx");
+    shift_home(&mut d);
+    assert_eq!(d.settle_pick().as_deref(), Some("xx"));
+    d.focus = Focus::FileName;
+    assert!(middle(&mut d, &text, mid(search)));
+    assert_eq!(d.focus, Focus::Search);
+    assert!(d.paste("note"));
+    assert_eq!(d.chrome.nav.search.text(), "xxnote");
+    assert!(d.focused_edit().is_some());
+}
+
+#[test]
+fn a_middle_press_on_the_editing_address_pastes_there_and_a_paste_after_it_closed_is_dropped() {
+    let (mut d, _, text) = glass(DlgMode::Open);
+    let r = client(&d);
+    d.shortcut(r, u32::from('d'), false, false, true);
+    let address = parts(&d).nav.address;
+    assert!(middle(&mut d, &text, mid(address)));
+    assert_eq!(d.focus, Focus::Address);
+    assert!(d.paste("/etc"));
+    let typed_in = d.chrome.nav.crumbs.edit.combo.edit.as_ref();
+    assert!(typed_in.is_some_and(|e| e.text.contains("/etc")));
+    assert!(middle(&mut d, &text, mid(address)));
+    key(&mut d, form::Key::Escape);
+    assert!(!d.paste("/tmp"), "the address lost the keyboard");
+}
+
+#[test]
+fn a_middle_press_off_the_text_fields_takes_nothing() {
+    let (mut d, _, text) = glass(DlgMode::Open);
+    let bar = parts(&d).bar.items[0].main;
+    assert!(!middle(&mut d, &text, mid(bar)));
+    let address = parts(&d).nav.address;
+    assert!(
+        !middle(&mut d, &text, mid(address)),
+        "the crumbs are no field"
+    );
+}

@@ -22,7 +22,7 @@ use super::{
     filename_label, split_mnemonic, views_items,
 };
 use crate::art::cmdglyph::{self, CmdGlyph};
-use crate::classic::widgets::{BUTTON_H, FIELD_PAD};
+use crate::classic::widgets::{BUTTON_H, FIELD_PAD, edit_first_visible};
 use crate::controls::breadcrumb::{self, Part};
 use crate::controls::combo;
 use crate::controls::commandbar::{self, Commandbar, RightItem};
@@ -1096,6 +1096,78 @@ impl FileDlg {
             _ => return None,
         };
         Some(self.left_address(ev))
+    }
+
+    /// The text a pick in the focused field ([`FileDlg::focused_edit`]) settled on, for the host
+    /// to offer as the primary selection on the left release and Shift's key-up.
+    pub fn settle_pick(&mut self) -> Option<String> {
+        let nav = &mut self.chrome.nav;
+        let edit = if let Some((_, ed)) = &mut self.shell.edit {
+            ed
+        } else {
+            match self.focus {
+                Focus::FileName => &mut self.filename,
+                Focus::Address => nav.crumbs.edit.combo.edit.as_mut()?,
+                Focus::Search => &mut nav.search.edit,
+                _ => return None,
+            }
+        };
+        edit.settle_pick()
+    }
+
+    /// A middle press at (`x`, `y`) on a text field: the caret moves to the press, the field
+    /// takes the keyboard and the primary selection's text is asked for, which [`FileDlg::paste`]
+    /// puts in. The rename box when it is open, else File name, the address while it edits, or
+    /// the search. `false` anywhere else, or over an open menu.
+    pub fn middle_press(
+        &mut self,
+        text: &TextRenderer,
+        px: u32,
+        r: Rect,
+        hit: Option<Hit>,
+        x: i32,
+    ) -> bool {
+        if let Some((_, ed)) = &mut self.shell.edit {
+            let Some(Hit::Rename(at)) = hit else {
+                return false;
+            };
+            if !ed.press_middle(at) {
+                return false;
+            }
+            self.ask_paste();
+            return true;
+        }
+        if self.popup_open() {
+            return false;
+        }
+        let focus = match hit {
+            Some(Hit::FileName) => {
+                let inner = self.name_inner(text, px, r);
+                let first = edit_first_visible(text, &self.filename, inner.width, px, 0);
+                let at = self.name_index_at(text, px, first, x - inner.x);
+                if !self.filename.press_middle(at) {
+                    return false;
+                }
+                Focus::FileName
+            }
+            Some(Hit::Nav(h)) if self.glass() => {
+                let cm = self.drawn.0.get();
+                let lay = self.chrome_parts(text, px, r, &cm);
+                let nav = &mut self.chrome.nav;
+                let (search, address) = (&mut nav.search, &mut nav.crumbs.edit);
+                match navrow::press_middle(search, address, h, x, &lay.nav, text, px, &cm) {
+                    Some(navrow::Focus::Address) => Focus::Address,
+                    Some(navrow::Focus::Search) => Focus::Search,
+                    None => return false,
+                }
+            }
+            _ => return false,
+        };
+        self.complete.close();
+        self.focus = focus;
+        self.left_address(Event::None);
+        self.ask_paste();
+        true
     }
 
     /// The keyboard left the address: its edit ends.

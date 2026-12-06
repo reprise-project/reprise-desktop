@@ -135,8 +135,7 @@ impl FileDlg {
         let caret = Caret::new(self.focus == Focus::FileName, true);
         match self.name_drop {
             Some((x, _)) => {
-                let name = &self.filename.text;
-                let at = crate::textedit::field_index_at(text, name, first, x * s - inner.x, px);
+                let at = self.name_index_at(text, px, first, x * s - inner.x);
                 let name = &self.filename;
                 draw_edit_text_dropping(c, text, name, inner, px, p, caret, first, at);
             }
