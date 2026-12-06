@@ -145,8 +145,8 @@ impl Laid {
     /// The pages `range` covers, each handed to `out`: a text page as its glyphs, else drawn and
     /// deflated one after the other. A text page with a glyph drawn from a bitmap (a colour
     /// emoji), or one `out` refuses (returns `false` for) as its fonts do not embed, is handed
-    /// over again drawn.
-    pub fn render(&self, range: Range, mut out: impl FnMut(pdf::Page) -> bool) {
+    /// over again drawn. Returns the pages (from 0) handed over blank, as [`Laid::draw`] does.
+    pub fn render(&self, range: Range, mut out: impl FnMut(pdf::Page) -> bool) -> Vec<u32> {
         let Doc::Text { font, lines } = &self.doc else {
             return self.draw(range, |_, c, at| {
                 out(page(&self.setup, c, at));
@@ -170,12 +170,15 @@ impl Laid {
             let raw = Raw::new(printpage::draw_page(face, &m, &runs, size));
             out(page(&self.setup, &raw.0, at));
         }
+        Vec::new()
     }
 
     /// The pages `range` covers, drawn one after the other at [`DPI`]: each page's number from
     /// 0, its drawing and where that goes on the page (hundredths of a millimetre) handed to
-    /// `out`, then dropped. Print Preview draws its pages here.
-    pub fn draw(&self, range: Range, mut out: impl FnMut(u32, &Canvas, Rect)) {
+    /// `out`, then dropped. Print Preview draws its pages here. Returns the pages (from 0) of a
+    /// [`Doc::Pages`] its drawer could not draw, handed over blank.
+    pub fn draw(&self, range: Range, mut out: impl FnMut(u32, &Canvas, Rect)) -> Vec<u32> {
+        let mut blank = Vec::new();
         match &self.doc {
             Doc::Text { font, lines } => {
                 let face = font.load();
@@ -206,6 +209,7 @@ impl Laid {
                     let px = |v: i32| pagesetup::px(v, DPI).max(1) as u32;
                     let picture = draw(i, (px(at.width), px(at.height)));
                     let raw = Raw::new(picture.unwrap_or_else(|| {
+                        blank.push(i);
                         let mut c = Canvas::new(1, 1);
                         c.pixels[0] = 0xFFFF_FFFF;
                         c
@@ -214,7 +218,9 @@ impl Laid {
                 }
             }
         }
+        blank
     }
+
     /// The date and time a header's `&d` and `&t` print, when the page has a header or footer.
     fn stamp(&self) -> (String, String) {
         let s = &self.setup;

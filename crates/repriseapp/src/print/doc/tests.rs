@@ -415,10 +415,11 @@ fn a_document_prints_each_page_on_its_own_sheet_drawn_at_300_dpi_of_its_place() 
     assert_eq!(laid.pages(), 3);
     let mut got = Vec::new();
     LIVE.with(|l| l.set((0, 0)));
-    laid.render(Range::Pages(1, 3), |p| {
+    let blank = laid.render(Range::Pages(1, 3), |p| {
         got.push(p);
         true
     });
+    assert_eq!(blank, [1], "the page not drawn is named");
     assert_eq!(LIVE.with(Cell::get), (0, 1), "one raw page at most");
     let asked = asked.lock().unwrap().clone();
     assert_eq!(asked[0], (0, (600, 300)), "2 by 1 inches at 300 dpi");
