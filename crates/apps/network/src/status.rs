@@ -87,13 +87,14 @@ impl Status {
     }
 
     pub fn refresh(&mut self, d: &nm::Device) {
-        self.since = d.connected_since;
         let g = &mut self.sheet.pages[TAB_GENERAL];
         g.set_text("status", &status_word(d));
-        g.set_text(
-            "duration",
-            &duration_text(d.connected_since, Instant::now()),
-        );
+        // The counter ticks carry Duration on: drawn here at the current instant, it could
+        // stand a second past the next tick's.
+        if self.since != d.connected_since {
+            self.since = d.connected_since;
+            g.set_text("duration", &duration_text(self.since, Instant::now()));
+        }
         g.set_text("speed", &speed_row(d));
         if self.wifi {
             // A radio hosting a hotspot has no signal of its own: its row names the hotspot.
@@ -735,6 +736,12 @@ mod tests {
         assert_eq!(text(&s.sheet.pages[TAB_GENERAL], "duration"), "00:01:01");
         s.counters(tick(62), Counters { rx: 0, tx: 0 });
         assert_eq!(text(&s.sheet.pages[TAB_GENERAL], "duration"), "00:01:02");
+        s.refresh(&d);
+        assert_eq!(
+            text(&s.sheet.pages[TAB_GENERAL], "duration"),
+            "00:01:02",
+            "a snapshot of the same connection leaves Duration to the ticks"
+        );
 
         d.connected_since = None;
         s.refresh(&d);

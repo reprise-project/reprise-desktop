@@ -50,6 +50,12 @@ impl Explorer {
         };
         let moved = mounts(&snap) != mounts(&self.volumes);
         self.volumes = snap;
+        let gone = self.props.as_ref().is_some_and(|p| p.volume.is_some())
+            && self.sheet_volume().is_none();
+        let closed = match gone {
+            true => self.close_props(ctx),
+            false => Reply::none(),
+        };
         let before = self.drive_mounts.clone();
         let marked = self.mark_volumes();
         if marked {
@@ -62,10 +68,10 @@ impl Explorer {
         // Computer's node lists the unmounted drives too, which come and go without a mount.
         self.refill_tree_node(&Place::Computer, ctx);
         if self.place == Place::Computer || (moved && self.place == Place::RecycleBin) {
-            return self.refresh(ctx);
+            return closed.and(self.refresh(ctx));
         }
         self.sync_drives(ctx);
-        Reply::redraw()
+        closed.and(Reply::redraw())
     }
 
     pub(crate) fn selected_unmounted(&self) -> Option<Volume> {
@@ -406,13 +412,25 @@ impl Explorer {
         self.eject(&v, disk.as_ref(), ctx)
     }
 
-    /// Eject on a drive's sheet: the removable drive mounted at `mount`.
-    pub(crate) fn eject_at(&mut self, mount: &std::path::Path, ctx: &mut Ctx) -> Reply {
-        let Some((v, disk)) = place::eject_target_at(&self.volumes, mount) else {
+    /// Eject on a drive's sheet: the removable drive holding `v`.
+    pub(crate) fn eject_volume(&mut self, v: &Volume, ctx: &mut Ctx) -> Reply {
+        let Some((v, disk)) = place::eject_target_of(&self.volumes, v) else {
             return Reply::none();
         };
         let (v, disk) = (v.clone(), disk.cloned());
         self.eject(&v, disk.as_ref(), ctx)
+    }
+
+    /// The open drive sheet's volume as UDisks2 shows it now, while it is the volume the sheet
+    /// opened on and, for a mounted drive's sheet, still mounted where the sheet's drive is.
+    pub(crate) fn sheet_volume(&self) -> Option<&Volume> {
+        let p = self.props.as_ref()?;
+        let opened = p.volume.as_ref()?;
+        let now = (self.volumes.volume(&opened.path)).filter(|v| same_volume(v, opened))?;
+        match &p.drive {
+            Some(d) => now.mounts.contains(&d.mount).then_some(now),
+            None => Some(now),
+        }
     }
 
     /// Safely removes `disk`, or unmounts and detaches the disk image `v` is on, on a job; a
@@ -536,9 +554,7 @@ impl Explorer {
         // An Apply before this one changed the label the sheet opened with, so the drive is
         // matched by what a label leaves alone.
         let now = (self.volumes.volume(&picked.path))
-            .filter(|v| {
-                v.uuid == picked.uuid && v.fs_type == picked.fs_type && v.size == picked.size
-            })
+            .filter(|v| same_volume(v, &picked))
             .cloned();
         let Some(picked) = now else {
             return self.message_over(Some(sheet), &title, drive_changed(), ctx);
@@ -592,9 +608,8 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// The sheet `sheet`, while it is up, after its label write ended: `wrote` is the label set,
-    /// None when nothing was. OK's sheet closes on a written label; Apply's takes it as its own
-    /// and its caption names the drive by it.
+    /// Sheet `sheet`, while up, once its label write ended with `wrote` set (if any): OK's sheet
+    /// closes on it, Apply's holds it as its own and names the drive by it.
     fn label_landed(
         &mut self,
         sheet: crate::dialogs::SheetId,
@@ -608,20 +623,35 @@ impl Explorer {
         if close && wrote.is_some() {
             return self.close_props(ctx);
         }
+        let named = wrote.and_then(|label| self.drive_labelled(label));
         if let Some(p) = self.props.as_mut() {
             p.labelling = false;
             if let Some(label) = wrote {
                 p.opened_name = label.to_string();
-                if let Some(d) = p.drive.as_mut() {
-                    d.label = (!label.is_empty()).then(|| label.to_string());
-                    p.caption = d.name();
-                }
+            }
+            if let Some(d) = named {
+                p.caption = d.name();
+                p.drive = Some(d);
             }
             let on = p.dirty();
             p.sheet.set_apply_enabled(on);
         }
         // The answer lands on a wake, which redraws no window of its own.
         Reply::redraw_all()
+    }
+
+    /// The open sheet's drive once its label is `label`, told apart by its mount folder when
+    /// another plugged-in drive now shares its name, as Computer names it after the rescan.
+    fn drive_labelled(&self, label: &str) -> Option<reprisefs::places::Drive> {
+        let mut d = self.props.as_ref()?.drive.clone()?;
+        d.label = (!label.is_empty()).then(|| label.to_string());
+        let mut all: Vec<_> = (self.drives.iter())
+            .filter(|o| o.mount != d.mount)
+            .cloned()
+            .collect();
+        all.push(d);
+        reprisefs::places::mark_twins(&mut all);
+        all.pop()
     }
 
     /// Computer's refresh scans the drives again; elsewhere only the scan runs.
@@ -748,4 +778,9 @@ fn label_limit(message: &str, fs_type: &str) -> Option<usize> {
     let named =
         (message.split("at most ").nth(1)).and_then(|rest| rest.split(' ').next()?.parse().ok());
     named.or(reprisefs::udisks::label_limit(fs_type).map(|l| l.max()))
+}
+
+/// Whether `v` is the volume `was` was, a label written since or not.
+fn same_volume(v: &Volume, was: &Volume) -> bool {
+    v.uuid == was.uuid && v.fs_type == was.fs_type && v.size == was.size
 }

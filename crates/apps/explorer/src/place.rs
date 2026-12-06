@@ -732,7 +732,17 @@ pub fn eject_target_at<'a>(
     volumes: &'a Snapshot,
     path: &Path,
 ) -> Option<(&'a Volume, Option<&'a Disk>)> {
-    let v = volume_at(volumes, path).filter(|v| volumes.removable(v))?;
+    eject_target_of(volumes, volume_at(volumes, path)?)
+}
+
+/// What Eject on the volume `v` removes ([`eject_target`]).
+pub fn eject_target_of<'a>(
+    volumes: &'a Snapshot,
+    v: &'a Volume,
+) -> Option<(&'a Volume, Option<&'a Disk>)> {
+    if !volumes.removable(v) {
+        return None;
+    }
     match (volumes.disk_of(v), &v.image) {
         (None, None) => None,
         (disk, _) => Some((v, disk)),

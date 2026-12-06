@@ -120,6 +120,9 @@ pub struct Props {
     pub drive: Option<reprisefs::places::Drive>,
     /// The drive's volume when its label can change: the name field is its label.
     pub relabel: Option<reprisefs::udisks::Volume>,
+    /// The UDisks2 volume a drive's sheet stands for, as it was when the sheet opened: Eject
+    /// acts on it only while it is still that volume ([`crate::Explorer::sheet_volume`]).
+    pub volume: Option<reprisefs::udisks::Volume>,
     /// A label this sheet asked for is being written: Apply stays grey and OK waits for it.
     pub labelling: bool,
     /// Over several items: the set's page ([`filesheet::set_rows`]); nothing renames, OK and Apply
