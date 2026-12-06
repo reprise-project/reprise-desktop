@@ -278,6 +278,13 @@ impl SheetOpening {
         self.asked = None;
     }
 
+    /// The layers were painted in fonts no longer drawn: the next [`SheetOpening::warm`] or
+    /// [`SheetOpening::warm_job`] paints them again. Content whose job panicked stays failed.
+    pub fn forget_layers(&mut self) {
+        self.layers = None;
+        self.asked = None;
+    }
+
     /// The job out panicked; [`SheetOpening::warm_job`] asks nothing more for its content.
     pub fn job_failed(&mut self) {
         self.failed = self.asked.take().map(|(k, _)| k);

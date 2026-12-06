@@ -462,9 +462,10 @@ fn renew(
     b.reply.as_ref().map(|r| r.focused)
 }
 
-/// Draws every balloon on screen again, as after a fonts change.
+/// Draws every balloon on screen again, as after a look or fonts change.
 pub(crate) fn redraw_balloons(state: &mut State) {
     if !state.notify.stack.is_empty() {
+        stack::forget_openings(&mut state.notify.stack);
         icons_landed(state);
     }
 }
