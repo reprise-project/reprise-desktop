@@ -1114,7 +1114,7 @@ async fn session(
     let identity = reprisetls::cert::load_or_create(dir.path()).unwrap();
     let rdp = RdpServer::builder()
         .with_addr(peer)
-        .with_tls(identity.acceptor)
+        .with_tls(identity.acceptor(false))
         .with_input_handler(HeldInput(input))
         .with_display_handler(crate::Grey)
         .with_credential_validator(Some(check.clone()))
@@ -1593,7 +1593,7 @@ async fn an_accepted_connection_that_never_arrived_does_not_leave() {
             let check = Arc::new(AcceptedUnseen);
             let rdp = RdpServer::builder()
                 .with_addr(peer)
-                .with_tls(identity.acceptor)
+                .with_tls(identity.acceptor(false))
                 .with_input_handler(crate::input::Input::new(Default::default()).0)
                 .with_display_handler(crate::Grey)
                 .with_credential_validator(Some(check.clone()))
@@ -2322,7 +2322,7 @@ async fn front(listener: TcpListener) -> Arrival {
     let dir = tempfile::tempdir().unwrap();
     let identity = reprisetls::cert::load_or_create(dir.path()).unwrap();
     let log = Arc::new(TrafficLog::default());
-    let config = identity.server_config(true, Some(log.clone()));
+    let config = identity.server_config(false, true, Some(log.clone()));
     let tls = tokio_rustls::TlsAcceptor::from(config)
         .accept(reprisetls::cork::Cork::new(tcp))
         .await

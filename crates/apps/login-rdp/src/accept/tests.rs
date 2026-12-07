@@ -46,6 +46,7 @@ pub(crate) fn ctx() -> Ctx {
     let dir = tempfile::tempdir().unwrap();
     Ctx {
         identity: reprisetls::cert::load_or_create(dir.path()).unwrap(),
+        allow_256_bit_key_exchange: false,
         nla_users: Rc::default(),
         link: RefCell::new(None),
         host: HOST.to_owned(),
@@ -624,7 +625,9 @@ async fn the_key_log_keeps_only_the_two_traffic_secrets() {
     });
     let (tcp, _) = listener.accept().await.unwrap();
     let key_log = Arc::new(ConnKeyLog::default());
-    let config = ctx.identity.server_config(true, Some(key_log.clone()));
+    let config = ctx
+        .identity
+        .server_config(false, true, Some(key_log.clone()));
     let mut tls = TlsAcceptor::from(config)
         .accept(Cork::new(tcp))
         .await

@@ -183,6 +183,8 @@ pub struct MachineRemote {
     pub max_sessions: u32,
     /// `None` never ends a disconnected session.
     pub end_disconnected_after_min: Option<u32>,
+    /// Whether the front's TLS also offers X25519 and P-256 key exchange.
+    pub allow_256_bit_key_exchange: bool,
 }
 
 impl Default for MachineRemote {
@@ -193,6 +195,7 @@ impl Default for MachineRemote {
             group: "reprise-remote".into(),
             max_sessions: 8,
             end_disconnected_after_min: None,
+            allow_256_bit_key_exchange: false,
         }
     }
 }
@@ -281,6 +284,9 @@ impl MachineConfig {
         line(&mut out, "max_sessions", i64::from(r.max_sessions));
         if let Some(min) = r.end_disconnected_after_min {
             line(&mut out, "end_disconnected_after", i64::from(min));
+        }
+        if r.allow_256_bit_key_exchange {
+            line(&mut out, "allow_256_bit_key_exchange", true);
         }
         outputs::render(&mut out, &self.outputs);
         out
@@ -424,6 +430,7 @@ impl MachineRemote {
                 let min: u32 = int(value, 0..=10080)?;
                 self.end_disconnected_after_min = (min > 0).then_some(min);
             }
+            "allow_256_bit_key_exchange" => self.allow_256_bit_key_exchange = boolean(value)?,
             _ => return Err("unknown key".into()),
         }
         Ok(())
@@ -522,7 +529,7 @@ mod tests {
     fn parses_every_key_and_defaults_the_rest() {
         let (config, warnings) = MachineConfig::parse(
             "[remote_desktop]\nenabled = true\nport = 3390\ngroup = \"rdp\"\nmax_sessions = 3\n\
-             end_disconnected_after = 60\n",
+             end_disconnected_after = 60\nallow_256_bit_key_exchange = true\n",
         );
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(
@@ -533,6 +540,7 @@ mod tests {
                 group: "rdp".into(),
                 max_sessions: 3,
                 end_disconnected_after_min: Some(60),
+                allow_256_bit_key_exchange: true,
             }
         );
         assert_eq!(config.login, LoginConfig::default());
@@ -608,6 +616,7 @@ mod tests {
                 group: "rdp users".into(),
                 max_sessions: 2,
                 end_disconnected_after_min: Some(90),
+                allow_256_bit_key_exchange: true,
             },
             outputs: vec![LoginOutput::named("DP-1")],
         };
@@ -628,6 +637,7 @@ mod tests {
             "interface",
             "autologin_user",
             "end_disconnected_after",
+            "allow_256_bit_key_exchange",
             "background",
             "outputs",
         ] {

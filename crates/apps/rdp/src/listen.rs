@@ -297,7 +297,8 @@ pub async fn serve<D, I, L>(
                             logins.refused(Level::Info, peer, "hand-overs only", "closed; this server takes only hand-overs");
                             continue;
                         };
-                        let tls = identity.borrow().acceptor.clone();
+                        let allow_256_bit = server.config.borrow().allow_256_bit_key_exchange;
+                        let tls = identity.borrow().acceptor(allow_256_bit);
                         (Incoming::Fresh(stream, tls), peer, admission)
                     }
                     Arrival::Moved => {

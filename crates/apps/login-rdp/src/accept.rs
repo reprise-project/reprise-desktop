@@ -64,6 +64,8 @@ pub type ClientTls = TlsStream<Cork<Limited<TcpStream>>>;
 /// What the front shares between its connections.
 pub struct Ctx {
     pub identity: Identity,
+    /// `[remote_desktop] allow_256_bit_key_exchange` as the front started.
+    pub allow_256_bit_key_exchange: bool,
     /// The users with a Remote Desktop password, as reprise-login last sent them.
     pub nla_users: Rc<RefCell<Vec<NlaUser>>>,
     /// `None` while reprise-login is out of reach.
@@ -470,7 +472,8 @@ async fn accept(
     }
 
     let key_log = Arc::new(ConnKeyLog::default());
-    let config = (ctx.identity).server_config(true, Some(key_log.clone()));
+    let config =
+        (ctx.identity).server_config(ctx.allow_256_bit_key_exchange, true, Some(key_log.clone()));
     let tls_error = |e: io::Error| match over_limit(&e) {
         true => Refused::TooLong,
         false => Refused::Tls(e.to_string()),
