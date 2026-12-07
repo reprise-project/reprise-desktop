@@ -126,8 +126,8 @@ struct Anim {
     scale: f64,
     /// An opening's frame when its still was taken: a move or resize ends it.
     frame: Rect,
-    /// A closing window was its layer's top: its still stays there, over the
-    /// window the focus raises next.
+    /// A leaving window was its layer's top shown window or minimizing
+    /// picture: its still stays there, over the window the focus raises next.
     top: bool,
     /// How much of the window shows at the start: a closing mid-opening, and a
     /// restore mid-minimize, go on from there.
@@ -354,10 +354,20 @@ impl State {
         if !self.on_some_output(frame) {
             return;
         }
-        let top = self
-            .scene
-            .parent(tree)
-            .is_some_and(|layer| self.scene.children(layer).last() == Some(&tree.node()));
+        // A closing window's picture above it does not count; a minimizing one's does, so a bulk
+        // minimize keeps the pictures in the windows' order.
+        let top = self.scene.parent(tree).is_some_and(|layer| {
+            let children = self.scene.children(layer);
+            let mut above = children.iter().rev().take_while(|&&n| n != tree.node());
+            !above.any(|&n| {
+                (self.windows.iter()).any(|x| x.tree.node() == n && self.scene.enabled(x.tree))
+                    || (self.window_anims.list.iter()).any(|a| {
+                        a.button.is_some()
+                            && !a.opening
+                            && a.still.as_ref().is_some_and(|s| s.tree.node() == n)
+                    })
+            })
+        });
         #[cfg(test)]
         if button.is_some() {
             self.window_anims.minimize_stills.push(w);
@@ -1067,6 +1077,66 @@ mod tests {
         win.x = -5000;
         h.state.window_anims_frame(&out);
         assert!(h.state.window_anims.list.is_empty(), "unmapped");
+    }
+
+    #[test]
+    fn a_window_minimized_while_a_closed_ones_picture_fades_shrinks_over_the_next_one_up() {
+        let mut h = crate::harness::Harness::with_config(minimize_config(""));
+        let out = h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let next = h.map_toplevel(&mut c, "next", 300, 200).id;
+        let w = h.map_toplevel(&mut c, "paint", 300, 200).id;
+        let gone = h.map_toplevel(&mut c, "charmap", 200, 100);
+        h.state.finish_window_anims();
+        h.state.window_anims.blank_stills = true;
+        c.destroy(gone);
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.window_anims_running(), 1, "the closed window fades");
+        assert_eq!(h.state.focused, Some(w));
+        h.state.set_minimized(w, true);
+        assert_eq!(h.state.focused, Some(next));
+        h.state.window_anims_frame(&out);
+        let a = (h.state.window_anims.list.iter())
+            .find(|a| a.window == w)
+            .expect("the minimize runs");
+        let still = a.still.as_ref().expect("its picture").tree.node();
+        let next = h.state.win(next).unwrap().tree.node();
+        let layer = h.state.scene.parent(h.state.win(w).unwrap().tree).unwrap();
+        let stack = h.state.scene.children(layer);
+        let at = |n| stack.iter().position(|&x| x == n);
+        assert!(
+            at(still) > at(next),
+            "the picture stays over the window focused next"
+        );
+    }
+
+    #[test]
+    fn show_desktop_keeps_the_shrinking_pictures_in_the_windows_stacking_order() {
+        let mut h = crate::harness::Harness::with_config(minimize_config(""));
+        let out = h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "a", 300, 200).id;
+        h.map_toplevel(&mut c, "b", 300, 200);
+        let below = h.map_toplevel(&mut c, "c", 300, 200).id;
+        h.state.focus_window(a);
+        h.state.finish_window_anims();
+        h.state.window_anims.blank_stills = true;
+        h.state.toggle_show_desktop();
+        h.state.window_anims_frame(&out);
+        let still = |h: &crate::harness::Harness, w| {
+            let a = h.state.window_anims.list.iter().find(|a| a.window == w);
+            a.and_then(|a| a.still.as_ref())
+                .expect("its picture")
+                .tree
+                .node()
+        };
+        let layer = h.state.scene.parent(h.state.win(a).unwrap().tree).unwrap();
+        let stack = h.state.scene.children(layer);
+        let at = |n| stack.iter().position(|&x| x == n);
+        assert!(
+            at(still(&h, a)) > at(still(&h, below)),
+            "the top window's picture stays over the one under it"
+        );
     }
 
     #[test]
