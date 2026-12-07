@@ -461,10 +461,15 @@ fn merge_system(
         let Ok(entries) = std::fs::read_dir(file) else {
             return;
         };
-        // fontconfig reads a folder's files in name order.
+        // fonts-conf(5): of a folder, fontconfig reads only `[0-9]*.conf`, in name order.
+        let numbered = |f: &PathBuf| {
+            (f.file_name().and_then(|n| n.to_str())).is_some_and(|n| {
+                n.starts_with(|c: char| c.is_ascii_digit()) && n.ends_with(".conf")
+            })
+        };
         let mut files: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
         files.sort();
-        for f in files.iter().filter(|f| f.is_file()) {
+        for f in files.iter().filter(|f| numbered(f) && f.is_file()) {
             merge_system(f, aliases, dirs, seen);
         }
         return;
@@ -1393,6 +1398,33 @@ mod tests {
             &mut HashSet::new(),
         );
         assert!(aliases.is_empty(), "a config under home is passed over");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_fallback_reads_only_numbered_conf_files_of_an_included_folder() {
+        let dir = scratch("system-conf-d");
+        let conf_d = dir.join("conf.d");
+        std::fs::create_dir_all(&conf_d).unwrap();
+        let conf = dir.join("fonts.conf");
+        let text = format!(
+            "<fontconfig><include>{}</include></fontconfig>",
+            conf_d.display()
+        );
+        std::fs::write(&conf, text).unwrap();
+        let dir_part = |name: &str| format!("<fontconfig><dir>/{name}</dir></fontconfig>");
+        for name in [
+            "10-a.conf",
+            "local.conf",
+            "20-b.conf.bak",
+            "30-c.conf.dpkg-old",
+        ] {
+            std::fs::write(conf_d.join(name), dir_part(name)).unwrap();
+        }
+        std::fs::write(conf_d.join("README"), "not xml").unwrap();
+        let (mut aliases, mut dirs) = (Vec::new(), Vec::new());
+        merge_system(&conf, &mut aliases, &mut dirs, &mut HashSet::new());
+        assert_eq!(dirs, [PathBuf::from("/10-a.conf")]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
