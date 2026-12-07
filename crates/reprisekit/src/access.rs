@@ -872,24 +872,36 @@ pub fn text_runs(
     caret: usize,
 ) {
     let placed: Vec<Placed> = (lines.iter())
-        .map(|&line| {
-            let mut x = 0.0;
-            let places = (characters(line.text))
-                .map(|ch| {
-                    let w = text.measure(ch, false, px) as f32;
-                    x += w;
-                    (x - w, w)
-                })
-                .collect();
-            Placed {
-                parent,
-                line,
-                places,
-                down: false,
-            }
+        .map(|&line| Placed {
+            parent,
+            line,
+            places: places(text, line.text, false, px),
+            down: false,
         })
         .collect();
     placed_runs(tree, parent, &placed, anchor, caret);
+}
+
+/// Each of `s`'s [`characters`] where `text` draws it, bold when `bold`: its x from the pen and
+/// its width, px. In bidi text a character takes its whole cluster's box.
+pub fn places(text: &TextRenderer, s: &str, bold: bool, px: u32) -> Vec<(f32, f32)> {
+    if !text.bidi(s) {
+        let mut x = 0.0;
+        return (characters(s))
+            .map(|ch| {
+                let w = text.measure(ch, bold, px) as f32;
+                x += w;
+                (x - w, w)
+            })
+            .collect();
+    }
+    let spans = text.cluster_spans(s, bold, px);
+    character_starts(s)
+        .map(|at| {
+            let (_, l, r) = spans[spans.partition_point(|sp| sp.0 <= at).saturating_sub(1)];
+            (l as f32, (r - l) as f32)
+        })
+        .collect()
 }
 
 /// A line of text whose characters are already placed: `places` holds the position and width
@@ -2098,6 +2110,23 @@ mod tests {
         assert_eq!(sel.anchor.node, runs[0]);
         assert_eq!(sel.focus.node, runs[1]);
         assert_eq!(sel.focus.character_index, 0);
+    }
+
+    #[test]
+    fn a_right_to_left_runs_characters_step_leftwards_where_they_draw() {
+        crate::pins::fonts();
+        let text = TextRenderer::load(&crate::theme::FontConfig::default());
+        let m = |s: &str| text.measure(s, false, 11) as f32;
+        let p = places(&text, "ab سل", false, 11);
+        assert_eq!(p[..3], [(0.0, m("a")), (m("a"), m("b")), (m("ab"), m(" "))]);
+        let (sin, lam) = (p[3], p[4]);
+        assert_eq!(sin.0 + sin.1, m("ab سل"), "س at the line's right end");
+        assert_eq!(lam.0 + lam.1, sin.0, "ل left of it");
+        assert_eq!(lam.0, m("ab "));
+        assert_eq!(
+            places(&text, "ab", false, 11),
+            [(0.0, m("a")), (m("a"), m("b"))]
+        );
     }
 
     #[test]

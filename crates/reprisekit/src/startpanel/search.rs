@@ -4,13 +4,14 @@
 //! 100% text, grown and scaled through a [`Grow`].
 
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 
 use super::search_cue;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
-use crate::text::{CaretBar, TextRenderer};
-use crate::textedit::{TextEdit, edit_first_visible};
+use crate::text::{CaretBar, TextRenderer, highlight_by};
+use crate::textedit::{TextEdit, edit_first_visible, field_pen, field_shown};
 use crate::theme::{Color, FontConfig, TextUnits};
 
 pub const TEXT_PX: u32 = 12;
@@ -275,43 +276,58 @@ pub fn field(
         let (pen, y) = (r.x + g.len(at::TYPED_PEN), r.y + g.len(at::CUE_BASE));
         let room = clip.right() - pen - s;
         let first = edit_first_visible(text, edit, room, size, 0);
-        let x_of = |i: usize| pen + text.measure(&query[first..i.max(first)], false, size);
-        let shown = &query[first..];
-        let sel = edit.selection();
-        let sel = sel.start.max(first)..sel.end.max(first);
-        let hl = (focused && !sel.is_empty()).then(|| {
-            let (x0, x1) = (x_of(sel.start), x_of(sel.end).min(clip.right()));
-            let run = Rect::new(x0, row.y, x1 - x0, row.height).intersect(&clip);
-            let sel = sel.start - first..sel.end - first;
-            let scale = canvas.scale();
-            text.highlight_on(run, shown, sel, pen, Some(y), clip, false, size, scale)
-                .clear_of_ink(clip)
-        });
+        let (shown, from) = field_shown(text, query, first);
+        let pen = pen + field_pen(text, query, first, size);
+        let local = |r: Range<usize>| r.start.max(from) - from..r.end.max(from) - from;
+        let x_of = |i: usize| pen + text.pen_at(shown, i.max(from) - from, false, size);
+        let runs = |r: Range<usize>, y: i32, h: i32| -> Vec<(Range<usize>, Rect)> {
+            let r = local(r);
+            if r.is_empty() {
+                return Vec::new();
+            }
+            let boxes = text.selection_boxes(shown, r, false, size).into_iter();
+            boxes
+                .map(|(part, x0, x1)| {
+                    let (x0, x1) = (pen + x0, (pen + x1).min(clip.right()));
+                    (part, Rect::new(x0, y, x1 - x0, h).intersect(&clip))
+                })
+                .collect()
+        };
+        let scale = canvas.scale();
+        let hls: Vec<_> = match focused {
+            true => runs(edit.selection(), row.y, row.height),
+            false => Vec::new(),
+        };
+        let hls: Vec<_> = (hls.into_iter())
+            .map(|(sel, run)| {
+                text.highlight_on(run, shown, sel, pen, Some(y), clip, false, size, scale)
+                    .clear_of_ink(clip)
+            })
+            .collect();
         let cs = &style.colors;
         // Filled under the text too, so the caret's bar reads it as ground, not ink.
-        if let Some(hl) = &hl {
+        for hl in &hls {
             hl.fill(canvas, clip, cs.hilight);
         }
-        let ci = edit.caret().min(query.len()).max(first);
+        let ci = edit.caret().min(query.len()).max(from);
         let shift = g.len(cx) - g.len(at::TYPED_PEN);
         let x = x_of(ci) + shift;
         bar.x = x.min(clip.right() - s);
-        let scale = canvas.scale();
-        let dx = text.caret_x(shown, ci - first, pen, false, size, scale) + scale * shift;
-        let placed = (caret && focused && x < clip.right())
-            .then(|| CaretBar::ground_at(canvas, Rect { x, ..bar }, dx, hl.as_ref(), clip));
+        let dx = text.caret_x(shown, ci - from, pen, false, size, scale) + scale * shift;
+        let placed = (caret && focused && x < clip.right()).then(|| {
+            let bar = Rect { x, ..bar };
+            CaretBar::ground_at(canvas, bar, dx, highlight_by(&hls, bar), clip)
+        });
         let strong = style.pane_inks.strong;
         text.draw_run(canvas, pen, y, clip, shown, false, strong, size);
-        if let Some(hl) = &hl {
+        for hl in &hls {
             canvas.fill_rect(hl.rect, cs.hilight);
             canvas.with_clip(hl.rect, |canvas| {
                 text.draw_run(canvas, pen, y, clip, shown, false, cs.hilight_text, size);
             });
             text.draw_overhang(canvas, hl, clip, cs.hilight_text);
         }
-        if let Some(composing) = composing {
-            let (x0, x1) = (x_of(composing.start), x_of(composing.end).min(clip.right()));
-            let ul = Rect::new(x0, y + s, x1 - x0, s).intersect(&clip);
+        for (_, ul) in composing.map_or(Vec::new(), |run| runs(run, y + s, s)) {
             canvas.fill_rect(ul, strong);
         }
         if let Some(placed) = placed {
@@ -586,6 +602,31 @@ mod tests {
         let mut c = Canvas::new(240 * s as u32, 32 * s as u32);
         field(&mut c, st, text, text, r, &edit, true, caret, Grow::at(s));
         c
+    }
+
+    #[test]
+    fn a_mixed_query_places_its_caret_and_selection_in_drawn_order() {
+        crate::pins::fonts();
+        let st = crate::glass::style(&crate::glass::Settings::default());
+        let text = TextRenderer::load(&FontConfig::default());
+        let hl = st.colors.hilight.argb();
+        let t = "ab سلام";
+        let mut c = drawn(&st, &text, t, (1, 7), 1, true);
+        let spot = c.take_spot().expect("a focused field reports");
+        let x = 4 + at::CARET.0 + text.pen_at(t, 7, false, TEXT_PX);
+        assert_eq!(spot.caret.x, x, "the caret past ل, on its left");
+        let pen = 4 + at::TYPED_PEN;
+        let rows = 4 + at::CARET.1..4 + at::CARET.1 + at::CARET.2;
+        let lit = |x: i32| rows.clone().any(|y| c.get(x, y) == hl);
+        let boxes = text.selection_boxes(t, 1..7, false, TEXT_PX);
+        assert_eq!(boxes.len(), 2);
+        for (part, x0, x1) in &boxes {
+            assert!((pen + x0..pen + x1).all(lit), "{part:?} is lit");
+        }
+        assert!(
+            !lit(pen + (boxes[0].2 + boxes[1].1) / 2),
+            "ا and م stay unlit"
+        );
     }
 
     /// The ink of a selected glyph that inks within its advance, at grow 1 and 2, meets only its

@@ -2046,6 +2046,23 @@ impl TextRenderer {
         at.iter().map(|&i| carets.at(i)).collect()
     }
 
+    /// Each grapheme cluster of bidi `text` in byte order: its first byte and its left and right
+    /// logical x from the pen.
+    pub(crate) fn cluster_spans(
+        &self,
+        text: &str,
+        bold: bool,
+        size_px: u32,
+    ) -> Vec<(usize, i32, i32)> {
+        let placed = self.pens(text, bold, size_px, 1, 0);
+        let carets = Carets::new(&placed, self.measure(text, bold, size_px), |g| g.pen);
+        carets
+            .0
+            .into_iter()
+            .map(|(at, l, r, _)| (at, l, r))
+            .collect()
+    }
+
     /// The boxes the selection of bytes `sel` of `text` covers, left to right, each a part of
     /// `sel` whole in `text` and on screen with its logical x span from the pen: one box unless
     /// `sel` crosses a change of direction.

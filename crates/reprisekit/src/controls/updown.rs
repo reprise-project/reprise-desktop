@@ -21,7 +21,7 @@ use crate::metrics::ControlMetrics;
 use crate::paint::Paint;
 use crate::pointer::Lit;
 use crate::raster::{Canvas, Rect};
-use crate::text::{Align, CaretBar, TextRenderer};
+use crate::text::{Align, CaretBar, TextRenderer, highlight_by};
 use crate::textedit::{Caret, EditKey, TextEdit, TextSpot};
 use crate::theme::TextUnits;
 use accesskit::{NodeId, Role};
@@ -408,7 +408,7 @@ fn text_x(
         _ => tr.right() - text.measure(shown, false, px),
     };
     let Some(at) = caret else { return x0 };
-    let before = text.measure(&shown[..at], false, px);
+    let before = text.pen_at(shown, at, false, px);
     x0.max(tr.x - before).min(tr.right() - before)
 }
 
@@ -455,19 +455,23 @@ fn draw_with(
         let edit = ud.edit.as_ref().filter(|_| caret.focused());
         let x0 = text_x(text, &shown, tr, align, edit.map(TextEdit::caret), px);
         let pen = Rect::new(x0, tr.y, tr.width, tr.height);
-        let at = |i: usize| x0 + text.measure(&shown[..i], false, px);
-        let sel = edit.map(TextEdit::selection);
-        let hl = sel.filter(|sel| !sel.is_empty()).map(|sel| {
-            // One text line tall, centred in the field, like the time
-            // field's current part.
-            let (a, b) = (at(sel.start), at(sel.end));
-            let lh = p.text.len(LINE_H) * s;
-            let hl = Rect::new(a, tr.y + (tr.height - lh) / 2, b - a, lh);
-            text.highlight(hl, &shown, sel, x0, tr, false, px, c.scale())
-                .clear_of_ink(room)
+        let at = |i: usize| x0 + text.pen_at(&shown, i, false, px);
+        let sel = edit.map(TextEdit::selection).filter(|sel| !sel.is_empty());
+        let boxes = sel.map_or(Vec::new(), |sel| {
+            text.selection_boxes(&shown, sel, false, px)
         });
+        let hls: Vec<_> = (boxes.into_iter())
+            .map(|(sel, a, b)| {
+                // One text line tall, centred in the field, like the time
+                // field's current part.
+                let lh = p.text.len(LINE_H) * s;
+                let hl = Rect::new(x0 + a, tr.y + (tr.height - lh) / 2, b - a, lh);
+                text.highlight(hl, &shown, sel, x0, tr, false, px, c.scale())
+                    .clear_of_ink(room)
+            })
+            .collect();
         // Filled under the text too, so a neighbour's ink past the highlight keeps its colour.
-        if let Some(hl) = &hl {
+        for hl in &hls {
             hl.fill(c, room, cs.hilight);
         }
         let ci = ud.edit.as_ref().map_or(shown.len(), TextEdit::caret);
@@ -475,10 +479,10 @@ fn draw_with(
         let x = text.caret_x(&shown, ci, x0, false, px, c.scale());
         let shown_bar = caret
             .shown()
-            .then(|| CaretBar::ground_at(c, bar, x, hl.as_ref(), room));
+            .then(|| CaretBar::ground_at(c, bar, x, highlight_by(&hls, bar), room));
         text.draw_in(c, pen, tr, tr, &shown, false, cs.button_text, px);
         if caret.focused() {
-            if let Some(hl) = &hl {
+            for hl in &hls {
                 c.fill_rect(hl.rect, cs.hilight);
                 text.draw_in(c, pen, tr, hl.rect, &shown, false, cs.hilight_text, px);
                 text.draw_overhang(c, hl, tr, cs.hilight_text);
@@ -855,6 +859,50 @@ mod tests {
             "caret after the 1 at {bar:?}"
         );
         assert_eq!(c.get(92, 290), cs.window.argb(), "no caret at the end");
+    }
+
+    #[test]
+    fn right_to_left_text_places_the_caret_selection_and_clicks_in_drawn_order() {
+        use unicode_segmentation::UnicodeSegmentation;
+        let theme = Theme::default();
+        let text = TextRenderer::load(&FontConfig::default());
+        let cs = &theme.colors;
+        let l = layout(61, 282);
+        let t = "a سل";
+        let mut ud = UpDown::new(1, 1, 9);
+        ud.edit = Some(TextEdit::new(t, false));
+        let render = |ud: &UpDown| {
+            let mut c = Canvas::new(130, 320);
+            c.fill_rect(c.bounds(), cs.button_face);
+            draw(&mut c, &text, &classic_paint(cs, 1), ud, &l, true, None, 11);
+            c
+        };
+        let (tr, _) = text_rect(&ud, l.edit, 1);
+        let x0 = text_x(&text, t, tr, Align::Right, Some(t.len()), 11);
+        let ends = t.grapheme_indices(true).map(|(i, g)| i + g.len());
+        for at in std::iter::once(0).chain(ends) {
+            ud.edit.as_mut().unwrap().set_selection(at, at);
+            let mut c = render(&ud);
+            let bar = c.take_spot().expect("a focused field reports").caret;
+            assert_eq!(bar.x, x0 + text.pen_at(t, at, false, 11), "byte {at}");
+            let Some(Hit::Edit(hit)) = hit(&ud, &l, bar.x, bar.y + 2, &text, 11) else {
+                panic!("a click in the field at byte {at}'s caret hits the edit");
+            };
+            assert_eq!(
+                text.pen_at(t, hit, false, 11),
+                bar.x - x0,
+                "a click at byte {at}"
+            );
+        }
+        ud.edit.as_mut().unwrap().set_selection(0, 4);
+        let c = render(&ud);
+        let boxes = text.selection_boxes(t, 0..4, false, 11);
+        assert_eq!(boxes.len(), 2, "a and its space, then س");
+        let lit = |x: i32| (284..300).any(|y| c.get(x, y) == cs.hilight.argb());
+        for (part, a, b) in &boxes {
+            assert!((x0 + a..x0 + b).all(lit), "{part:?} is lit");
+        }
+        assert!(!lit(x0 + (boxes[0].2 + boxes[1].1) / 2), "ل stays unlit");
     }
 
     /// The caret before, between or after the digits of "8605" and "1047" flips none of their

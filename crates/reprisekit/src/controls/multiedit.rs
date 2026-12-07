@@ -1925,31 +1925,29 @@ pub fn access(
         starts.push(at);
         at += line.len() + 1;
     }
-    let lines: Vec<access::Line> = wanted
+    let lines: Vec<access::Placed> = wanted
         .iter()
         .map(|&ri| {
             let row = edit.row(text, m, lay.wrap, ri);
             let run = &edit.lines[row.line][row.start..row.end];
             let y = lay.inner.y + 1 + (ri as i32 - view.top as i32) * m.line_h;
             let w = text.measure(&expand(run, m.tab_cols), m.bold, m.font_px);
-            access::Line {
-                text: run,
-                start: starts[row.line] + row.start,
-                rect: Rect::new(x0, y, w.max(1), m.line_h),
-                hard_break: row.last && row.line < last,
+            let rt = line_text(text, &edit.lines[row.line]);
+            access::Placed {
+                parent: id,
+                line: access::Line {
+                    text: run,
+                    start: starts[row.line] + row.start,
+                    rect: Rect::new(x0, y, w.max(1), m.line_h),
+                    hard_break: row.last && row.line < last,
+                },
+                places: access::places(rt, run, m.bold, m.font_px),
+                down: false,
             }
         })
         .collect();
     let offset = |p: Pos| starts.get(p.line).map_or(0, |s| s + p.col);
-    access::text_runs(
-        tree,
-        id,
-        &lines,
-        text,
-        m.font_px,
-        offset(edit.anchor),
-        offset(edit.caret),
-    );
+    access::placed_runs(tree, id, &lines, offset(edit.anchor), offset(edit.caret));
     id
 }
 
