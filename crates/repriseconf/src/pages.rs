@@ -224,6 +224,19 @@ pub const GROUPS: &[(Heading, &[Entry])] = &[
     ),
 ];
 
+/// The pages Start's Control Panel menu lists beside the settings programs, each with its icon.
+/// A page whose job a program there does (Sound, Network) is left to the program.
+pub const CONTROL_PANEL: &[(Page, &str)] = &[
+    (Page::Appearance, "preferences-desktop-theme"),
+    (Page::Background, "preferences-desktop-wallpaper"),
+    (Page::FontsAndIcons, "preferences-desktop-font"),
+    (Page::Display, "preferences-desktop-display"),
+    (Page::Keyboard, "preferences-desktop-keyboard"),
+    (Page::Mouse, "input-mouse"),
+    (Page::TextKeys, "preferences-desktop-accessibility"),
+    (Page::RegionLanguage, "preferences-desktop-locale"),
+];
+
 /// Old `--page` names, each still opening its renamed page.
 const ALIASES: &[(&str, Page)] = &[
     ("screen-saver", Page::ScreenSaverLock),

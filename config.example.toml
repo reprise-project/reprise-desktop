@@ -1246,8 +1246,9 @@ action = "terminal"
 # The Classic Start menu (`startmenu_style = "classic"`), top to bottom; the
 # Blue and Glass menus don't show it. An entry runs a `command` or `action`, or
 # opens a submenu: `submenu = "programs"` (installed applications),
-# "settings" (applications in the Settings category), "documents" (the XDG
-# user directories that exist, opened in Explorer), or nested
+# "settings" (applications in the Settings category and the everyday
+# Settings pages), "documents" (the XDG user directories that exist, opened in
+# Explorer), or nested
 # `[[startmenu.items]]`; an entry with none of these (or `items = []`) is an
 # empty folder. `icon` is an icon theme name or absolute path.
 # `&` before a letter in a label makes it the access key (underlined when

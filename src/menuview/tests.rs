@@ -1892,3 +1892,61 @@ fn a_reload_that_turns_menu_animation_off_ends_a_fade_at_once() {
     assert!(h.state.popup_fades.leaving().is_empty());
     assert_eq!(h.state.scene.opacity(tree), None);
 }
+
+#[test]
+fn control_panel_lists_settings_pages_among_the_programs_while_settings_is_installed() {
+    let app = |file: &str, name: &str| {
+        let id = reprisefs::apps::DesktopId::from_file_name(file).unwrap();
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName={name}\nExec={}\nIcon=preferences-system\nCategories=Settings;\n",
+            id.stem()
+        );
+        reprisefs::apps::parse_desktop(&text, &id).unwrap()
+    };
+    let index = [
+        app("reprise-datetime.desktop", "Date and Time"),
+        app("org.example.Mouse.desktop", "Mouse"),
+        app("reprise-settings.desktop", "Reprise Settings"),
+    ];
+    let menu = super::submenu::control_panel_rows(&index);
+    let names: Vec<&str> = menu.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "Appearance",
+            "Background",
+            "Date and Time",
+            "Display",
+            "Fonts & Icons",
+            "Keyboard",
+            "Mouse",
+            "Region & Language",
+            "Reprise Settings",
+            "Text & Keys",
+        ]
+    );
+    let display = menu.get(3).unwrap();
+    assert_eq!(
+        reprisefs::apps::launch_argv(display, "").unwrap(),
+        ["reprise-settings", "--page=display"]
+    );
+    assert_eq!(display.icon.as_deref(), Some("preferences-desktop-display"));
+    assert_eq!(
+        display.id, index[2].id,
+        "a page row carries reprise-settings.desktop's id"
+    );
+    assert!(menu.program(3).is_none(), "a page row is no program");
+    assert_eq!(
+        menu.program(2).map(|a| a.name.as_str()),
+        Some("Date and Time")
+    );
+    let mouse = menu.get(6).unwrap();
+    assert_eq!(
+        mouse.exec_line, "reprise-settings --page=mouse",
+        "the Mouse page row stands in for the program named Mouse"
+    );
+
+    let without = super::submenu::control_panel_rows(&index[..2]);
+    let names: Vec<&str> = without.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["Date and Time", "Mouse"], "no Settings, no pages");
+}

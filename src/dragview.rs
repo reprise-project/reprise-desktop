@@ -384,7 +384,7 @@ impl State {
             return;
         };
         let app = match self.menus.get(depth).map(|m| &m.kind) {
-            Some(MenuKind::Programs(apps)) => apps.get(row).cloned(),
+            Some(MenuKind::Programs(apps)) => apps.program(row).cloned(),
             _ => None,
         };
         let file = app.as_ref().and_then(|a| self.app_file(&a.id));

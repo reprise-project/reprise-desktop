@@ -107,8 +107,8 @@ impl State {
             {
                 Some(crate::startmenu::recent_file_menu(&path))
             }
-            (MenuKind::Programs(_), MenuPick::App(a)) => (self.app_index.iter())
-                .position(|e| e.id == a.id)
+            (MenuKind::Programs(apps), MenuPick::App(_)) => (apps.program(row))
+                .and_then(|a| self.app_index.iter().position(|e| e.id == a.id))
                 .and_then(|app| self.program_menu_of(app, false)),
             _ => None,
         };

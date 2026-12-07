@@ -74,7 +74,7 @@ pub fn windows_first(best_window: Option<u32>, best_app: Option<u32>) -> bool {
 }
 
 const SETTINGS_MIN_CHARS: usize = 2;
-const SETTINGS_PROGRAM: &str = "reprise-settings";
+pub(crate) const SETTINGS_PROGRAM: &str = "reprise-settings";
 pub const CALC_ICONS: [&str; 2] = ["accessories-calculator", "applications-accessories"];
 pub const PAGE_ICON: &str = "preferences-system";
 
