@@ -144,9 +144,9 @@ use start::{
 };
 use taskbar::{
     render_onyx_orb, render_onyx_taskbar, render_orb_glow, render_quick_more,
-    render_task_attention, render_task_progress, render_taskbar_cells, render_taskbar_drag,
-    render_taskbar_edges, render_taskbar_hidden, render_taskbar_keys, render_taskbar_top,
-    render_tray_arrow, render_tray_arrow_schemes,
+    render_task_attention, render_task_fade, render_task_progress, render_taskbar_cells,
+    render_taskbar_drag, render_taskbar_edges, render_taskbar_hidden, render_taskbar_keys,
+    render_taskbar_top, render_tray_arrow, render_tray_arrow_schemes,
 };
 use text_size::{
     render_list_icons, render_list_tree, render_menu_columns, render_menu_icons,
@@ -415,6 +415,10 @@ fn write_scale(n: i32) {
     write_preview(
         || render_task_attention(n.max(1)),
         &format!("reprisekit-gallery-task-attention@{}.png", n.max(1)),
+    );
+    write_preview(
+        || render_task_fade(n.max(1)),
+        &format!("reprisekit-gallery-task-fade@{}.png", n.max(1)),
     );
     write_preview(
         || render_onyx_taskbar(n.max(1)),
@@ -741,6 +745,7 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
         || render_task_attention(1),
         "reprisekit-gallery-task-attention.png",
     );
+    write_preview(|| render_task_fade(1), "reprisekit-gallery-task-fade.png");
     write_preview(
         || render_onyx_taskbar(1),
         "reprisekit-gallery-onyx-taskbar.png",

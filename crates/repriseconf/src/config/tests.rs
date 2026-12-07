@@ -713,6 +713,19 @@ fn task_buttons_slide_on_glass_by_default_and_the_key_overrides_it() {
 }
 
 #[test]
+fn task_buttons_coming_and_going_move_under_every_interface_until_a_key_stops_them() {
+    let parse = |s: &str| Config::parse(s).unwrap().effects.task_button_slide;
+    assert!(parse(""));
+    assert!(parse("[appearance]\ninterface = \"blue\"\n"));
+    assert!(parse("[appearance]\ninterface = \"glass\"\n"));
+    assert!(!parse("[effects]\ntask_button_slide = false\n"));
+    assert!(
+        !parse("[effects]\ntask_button_slide = true\nreduce_motion = true\n"),
+        "reduce motion stills them"
+    );
+}
+
+#[test]
 fn effects_values_out_of_range_are_errors() {
     for bad in [
         "window_open_ms = -1",

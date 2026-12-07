@@ -388,7 +388,7 @@ fn load_fonts(state: &mut State) {
     state.invalidate_desktop();
     state.widgets.redraw_all();
     for bar in &mut state.bars {
-        bar.drawn = None;
+        bar.drop_picture();
     }
 }
 
@@ -458,7 +458,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     crate::popupfade::end_all(state);
     // A bar's kept picture may be of the old theme or fonts.
     for bar in &mut state.bars {
-        bar.drawn = None;
+        bar.drop_picture();
     }
     // A turn between a row and a column drops the first band's width,
     // a length along the old axis.

@@ -171,6 +171,9 @@ struct StartMix {
     held: bool,
     scale: i32,
     changed: Rect,
+    /// What `lit` was drawn from; `dark` differs only in `start_hot`.
+    state: TaskbarState,
+    layout: TaskbarLayout,
 }
 
 /// A bar picture, its orb's own picture and what they were drawn from.
@@ -228,6 +231,10 @@ pub struct Bar {
     pub task_slides: Vec<(taskslide::Key, reprisekit::anim::Slide)>,
     pub task_float: Option<(taskslide::Key, reprisekit::anim::Slide)>,
     pub task_float_drawn: Option<i32>,
+    /// Buttons new to the row fading in, by key.
+    pub task_fades: Vec<(taskslide::Key, reprisekit::anim::Tween)>,
+    pub task_ghosts: Vec<taskslide::Ghost>,
+    pub task_row_source: taskslide::RowSource,
     quick_drop: Option<usize>,
     pub tray_open: bool,
     pub tray_reveal: reprisekit::anim::Slide,
@@ -237,6 +244,23 @@ pub struct Bar {
     /// Per redraw over a kept bar picture, the part it drew again; None for none.
     #[cfg(test)]
     pub drawn_parts: Vec<Option<Rect>>,
+}
+
+impl Bar {
+    /// Drops the kept picture and a Start glow's pictures, so the next draw starts afresh.
+    pub(crate) fn drop_picture(&mut self) {
+        self.drawn = None;
+        self.start_mix = None;
+    }
+
+    /// The bar's last picture with the layout and state it was drawn from, and its scale; while
+    /// Start's glow fades, the unlit end of the fade, which differs only in Start's cell.
+    pub(crate) fn last_drawn(&self) -> Option<(&Canvas, &TaskbarLayout, &TaskbarState, i32)> {
+        if let Some(d) = &self.drawn {
+            return Some((&d.canvas, &d.layout, &d.state, d.scale));
+        }
+        (self.start_mix.as_ref()).map(|m| (&m.dark.0, &m.layout, &m.state, m.scale))
+    }
 }
 
 fn empty_layout() -> TaskbarLayout {
@@ -602,6 +626,9 @@ impl State {
             chevron_hot: false,
             chevron_held: false,
             task_slides: Vec::new(),
+            task_fades: Vec::new(),
+            task_ghosts: Vec::new(),
+            task_row_source: Default::default(),
             task_float: None,
             task_float_drawn: None,
             quick_drop: None,
@@ -617,7 +644,7 @@ impl State {
 
     /// The outputs bar `tree` draws on: those its trees show on, and its own unless its trees lie
     /// there wholly covered (a lock cover, an opaque window).
-    fn bar_outputs(&self, tree: TreeId) -> Vec<Output> {
+    pub(crate) fn bar_outputs(&self, tree: TreeId) -> Vec<Output> {
         let Some(b) = self.bar(tree) else {
             return Vec::new();
         };

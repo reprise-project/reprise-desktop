@@ -178,12 +178,13 @@ fn arm_fallback(state: &mut State) {
 
 /// Asserts that `a` runs, that a frame at `from`, a time before its end, asks the next one on
 /// exactly the outputs named `on`, and that a frame at `end` settles it, leaving nothing to ask on
-/// the frame after. `from` is a time the test took, so a slow host cannot step past the end.
+/// the frame after. `from` is a time the test took, so a slow host cannot step past the end. The
+/// other running animations hold still.
 #[cfg(test)]
 pub fn assert_steps_until(state: &mut State, a: Anim, on: &[&str], from: Instant, end: Instant) {
     assert!(state.anim_clock.running(a), "{a:?} runs");
     crate::backend::take_asks();
-    step(state, from);
+    step_one(state, a, from);
     assert_eq!(
         crate::backend::take_asked_outputs(),
         on,
@@ -193,10 +194,10 @@ pub fn assert_steps_until(state: &mut State, a: Anim, on: &[&str], from: Instant
         state.anim_clock.running(a),
         "{a:?} still runs before its end"
     );
-    step(state, end);
+    step_one(state, a, end);
     assert!(!state.anim_clock.running(a), "{a:?} settles at its end");
     crate::backend::take_asks();
-    step(state, end + Duration::from_millis(1));
+    step_one(state, a, end + Duration::from_millis(1));
     assert_eq!(
         crate::backend::take_asks(),
         [],
@@ -222,6 +223,18 @@ pub fn half_fade(lit: bool, in_ms: u32, out_ms: u32) -> reprisekit::anim::HoverF
     f.set(false, half, in_ms, out_ms);
     f.set(lit, half, in_ms, out_ms);
     f
+}
+
+/// Steps `a` alone at `now`, if it runs.
+#[cfg(test)]
+fn step_one(state: &mut State, a: Anim, now: Instant) {
+    let Some(n) = state.anim_clock.running.iter().position(|&r| r == a) else {
+        return;
+    };
+    state.anim_clock.running.remove(n);
+    if a.step(state, now) && !state.anim_clock.running.contains(&a) {
+        state.anim_clock.running.push(a);
+    }
 }
 
 #[cfg(test)]

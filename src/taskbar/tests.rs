@@ -837,6 +837,136 @@ fn a_reorder_slides_the_buttons_whose_x_changed_from_their_old_x() {
     );
 }
 
+fn win(ws: &[u8]) -> Slot<u8> {
+    Slot {
+        windows: ws.to_vec(),
+        ..Slot::default()
+    }
+}
+
+fn pin_slot(k: usize, ws: &[u8]) -> Slot<u8> {
+    Slot {
+        pin: Some(k),
+        ..win(ws)
+    }
+}
+
+/// Rects along one row, `w` wide each from x 0, or of the given widths.
+fn along(widths: &[i32]) -> Vec<Rect> {
+    let mut x = 0;
+    (widths.iter())
+        .map(|&w| {
+            let r = Rect::new(x, 0, w, 30);
+            x += w + 2;
+            r
+        })
+        .collect()
+}
+
+#[test]
+fn closing_a_middle_button_fades_it_and_slides_the_rest_into_its_place() {
+    let k = TaskKey::<u8>::Window;
+    let old = [win(&[1]), win(&[2]), win(&[3])];
+    let new = [win(&[1]), win(&[3])];
+    let c = row_change((&old, &along(&[160; 3])), (&new, &along(&[160; 2]))).unwrap();
+    assert_eq!(c.removed, [1]);
+    assert!(c.added.is_empty());
+    assert_eq!(c.slides, [(k(1), k(1), 0, 0), (k(3), k(3), 324, 162)]);
+}
+
+#[test]
+fn opening_a_window_fades_its_button_in() {
+    let old = [win(&[1])];
+    let new = [win(&[1]), win(&[2])];
+    let c = row_change((&old, &along(&[160])), (&new, &along(&[160; 2]))).unwrap();
+    assert_eq!(c.added, [TaskKey::Window(2)]);
+    assert!(c.removed.is_empty());
+}
+
+#[test]
+fn a_group_keeps_its_first_buttons_place_and_the_joined_one_fades() {
+    let k = TaskKey::<u8>::Window;
+    let old = [win(&[1]), win(&[2]), win(&[3])];
+    let new = [win(&[1, 2]), win(&[3])];
+    let c = row_change((&old, &along(&[160; 3])), (&new, &along(&[160; 2]))).unwrap();
+    assert_eq!(c.removed, [1], "the second window's button goes");
+    assert_eq!(c.slides, [(k(1), k(1), 0, 0), (k(3), k(3), 324, 162)]);
+    let split = row_change((&new, &along(&[160; 2])), (&old, &along(&[160; 3]))).unwrap();
+    assert_eq!(split.added, [k(2)], "a split fades the new button in");
+}
+
+#[test]
+fn a_pin_taking_its_window_grows_in_place_and_pushes_the_rest() {
+    let old = [pin_slot(0, &[]), win(&[5])];
+    let new = [pin_slot(0, &[4]), win(&[5])];
+    let c = row_change((&old, &along(&[24, 160])), (&new, &along(&[160, 160]))).unwrap();
+    assert!(c.added.is_empty() && c.removed.is_empty());
+    assert_eq!(
+        c.slides,
+        [
+            (TaskKey::Pin(0), TaskKey::Pin(0), 0, 0),
+            (TaskKey::Window(5), TaskKey::Window(5), 26, 162)
+        ]
+    );
+}
+
+#[test]
+fn a_second_window_of_a_pin_comes_from_the_pins_button() {
+    let old = [pin_slot(0, &[4])];
+    let new = [pin_slot(0, &[4]), pin_slot(0, &[6])];
+    let c = row_change((&old, &along(&[160])), (&new, &along(&[160; 2]))).unwrap();
+    assert_eq!(
+        c.slides,
+        [(TaskKey::Pin(0), TaskKey::Window(4), 0, 0)],
+        "renamed by its window once the pin has two"
+    );
+    assert_eq!(c.added, [TaskKey::Window(6)]);
+}
+
+#[test]
+fn a_row_that_refits_or_only_reorders_does_not_move() {
+    let old = [win(&[1]), win(&[2])];
+    let new = [win(&[1]), win(&[2]), win(&[3])];
+    assert_eq!(
+        row_change((&old, &along(&[160; 2])), (&new, &along(&[100; 3]))),
+        None,
+        "buttons shrinking to fit snap"
+    );
+    let swapped = [win(&[2]), win(&[1])];
+    assert_eq!(
+        row_change((&old, &along(&[160; 2])), (&swapped, &along(&[160; 2]))),
+        None,
+        "a drag slides its own buttons"
+    );
+}
+
+#[test]
+fn a_group_widening_for_its_stacked_edges_is_no_refit() {
+    let old = [win(&[1]), win(&[2])];
+    let new = [win(&[1, 3]), win(&[2])];
+    let c = row_change((&old, &along(&[22, 22])), (&new, &along(&[25, 22]))).unwrap();
+    assert!(c.added.is_empty() && c.removed.is_empty());
+    assert_eq!(
+        c.slides[1],
+        (TaskKey::Window(2), TaskKey::Window(2), 24, 27)
+    );
+}
+
+#[test]
+fn a_button_that_changes_rows_snaps() {
+    let old = [win(&[1]), win(&[2]), win(&[3])];
+    let new = [win(&[2]), win(&[3])];
+    let old_rects = [
+        Rect::new(0, 0, 160, 30),
+        Rect::new(0, 30, 160, 30),
+        Rect::new(162, 30, 160, 30),
+    ];
+    let new_rects = [Rect::new(0, 0, 160, 30), Rect::new(0, 30, 160, 30)];
+    let c = row_change((&old, &old_rects), (&new, &new_rects)).unwrap();
+    assert_eq!(c.wrapped, [TaskKey::Window(2)]);
+    assert_eq!(c.slides, [(TaskKey::Window(3), TaskKey::Window(3), 162, 0)]);
+}
+
 #[test]
 fn a_reorder_names_a_pin_by_its_new_place() {
     let order = [2, 0, 1];
@@ -1295,6 +1425,8 @@ fn a_dialogs_button_draws_as_a_task_button() {
             task_hot_x: None,
             task_spot_fade: None,
             task_shift: Vec::new(),
+            task_fade: Vec::new(),
+            task_ghosts: Vec::new(),
             task_float: None,
             task_progress: Vec::new(),
             task_badge: Vec::new(),

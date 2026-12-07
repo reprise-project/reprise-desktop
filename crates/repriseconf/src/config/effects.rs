@@ -104,6 +104,8 @@ pub struct EffectsConfig {
     pub hover_out_ms: u32,
     pub taskbar_slide: bool,
     pub taskbar_hide_ms: u32,
+    /// Task buttons coming and going fade while the others slide, under every interface.
+    pub task_button_slide: bool,
     /// The same under every interface.
     pub menu_animation: MenuAnimation,
     /// On under every interface, unlike the switches above.
@@ -142,6 +144,7 @@ impl EffectsConfig {
             hover_out_ms: 250,
             taskbar_slide: glass,
             taskbar_hide_ms: 200,
+            task_button_slide: true,
             menu_animation: MenuAnimation::Fade,
             session_fade: true,
             session_fade_in_ms: 600,
@@ -162,6 +165,7 @@ impl EffectsConfig {
         self.hover_fade = false;
         self.taskbar_slide = false;
         self.taskbar_hide_ms = 0;
+        self.task_button_slide = false;
         self.menu_animation = MenuAnimation::None;
         self.session_fade = false;
         self.logon_animation = false;

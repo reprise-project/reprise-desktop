@@ -422,6 +422,7 @@ pub struct FileEffects {
     pub hover_out_ms: Option<i64>,
     pub taskbar_slide: Option<bool>,
     pub taskbar_hide_ms: Option<i64>,
+    pub task_button_slide: Option<bool>,
     pub menu_animation: Option<String>,
     pub session_fade: Option<bool>,
     pub session_fade_in_ms: Option<i64>,

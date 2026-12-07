@@ -101,6 +101,96 @@ pub fn render_task_progress(scale: i32) -> Canvas {
     c
 }
 
+/// Task buttons coming and going on each interface's bar, halfway: a new button fading in, then a
+/// closed one fading out while the button after it slides into its place.
+pub fn render_task_fade(scale: i32) -> Canvas {
+    use reprisekit::taskbar::{TaskEntry, TaskGhost, TaskbarCounts, TaskbarLayout, TaskbarState};
+    let text = TextRenderer::load(&FontConfig::default());
+    let themes = [
+        cued(interfaces::theme_for(Interface::Classic)),
+        cued(interfaces::blue_theme(reprisekit::blue::Variant::Blue)),
+        cued(interfaces::theme_for(Interface::Glass)),
+    ];
+    let (w, gap) = (560, 10);
+    let mut rows: Vec<Canvas> = Vec::new();
+    for theme in &themes {
+        let start_text = match theme.look.style() {
+            Some(s) => TextRenderer::load(&s.start_text.font()),
+            None => TextRenderer::load(&FontConfig::default()),
+        };
+        let scaled = theme.scaled(scale);
+        let lay = |tasks: usize| {
+            let counts = TaskbarCounts {
+                tasks,
+                ..TaskbarCounts::default()
+            };
+            TaskbarLayout::compute(
+                &theme.metrics,
+                &theme.taskbar_shape(),
+                w,
+                true,
+                counts,
+                text.measure("3:45 PM", false, theme.fonts.size_px),
+            )
+            .scaled(scale)
+        };
+        let state = |titles: &[&str]| TaskbarState {
+            tasks: (titles.iter())
+                .map(|t| TaskEntry {
+                    title: (*t).into(),
+                    active: false,
+                    attention: reprisekit::taskbar::Attention::None,
+                    icon: None,
+                    glow: None,
+                })
+                .collect(),
+            clock: "3:45 PM".into(),
+            ..TaskbarState::default()
+        };
+        let draw = |layout: &TaskbarLayout, state: &TaskbarState| {
+            let mut bar = Canvas::new(layout.width as u32, layout.height as u32);
+            look::draw_taskbar(&mut bar, &scaled, &text, &start_text, layout, state);
+            bar
+        };
+        let three = lay(3);
+        rows.push(draw(
+            &three,
+            &TaskbarState {
+                task_fade: vec![1.0, 1.0, 0.5],
+                ..state(&["Notepad", "Calculator", "Paint"])
+            },
+        ));
+        let before = draw(&three, &state(&["Notepad", "Calculator", "Paint"]));
+        let two = lay(2);
+        let step = three.tasks[2].x - two.tasks[1].x;
+        rows.push(draw(
+            &two,
+            &TaskbarState {
+                task_shift: vec![0, step / scale / 2],
+                task_ghosts: vec![TaskGhost {
+                    picture: before.copy_rect(three.tasks[1]).into(),
+                    at: three.tasks[1],
+                    level: 0.5,
+                }],
+                ..state(&["Notepad", "Paint"])
+            },
+        ));
+    }
+    let height = rows
+        .iter()
+        .map(|r| r.height as i32 + gap * scale)
+        .sum::<i32>()
+        + gap * scale;
+    let mut c = Canvas::new(((w + 2 * gap) * scale) as u32, height as u32);
+    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    let mut y = gap * scale;
+    for r in &rows {
+        c.blit_over(gap * scale, y, r);
+        y += r.height as i32 + gap * scale;
+    }
+    c
+}
+
 /// Task buttons wanting attention on each interface's bar: at rest, lit (a flash's lit half, or
 /// steady), a flash's dark half, and active; Glass also as icon buttons.
 pub fn render_task_attention(scale: i32) -> Canvas {
@@ -401,6 +491,8 @@ pub fn render_taskbar_top() -> Canvas {
             task_hot_x: None,
             task_spot_fade: None,
             task_shift: Vec::new(),
+            task_fade: Vec::new(),
+            task_ghosts: Vec::new(),
             task_float: None,
             task_progress: Vec::new(),
             task_badge: Vec::new(),
@@ -482,6 +574,8 @@ pub fn render_taskbar_edges() -> Canvas {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -653,6 +747,8 @@ pub fn render_taskbar_cells() -> Canvas {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -789,6 +885,8 @@ pub fn render_quick_more() -> Canvas {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -913,6 +1011,8 @@ pub fn render_tray_arrow() -> Canvas {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -1085,6 +1185,8 @@ pub fn render_tray_arrow_schemes(n: i32) -> Canvas {
                 task_hot_x: None,
                 task_spot_fade: None,
                 task_shift: Vec::new(),
+                task_fade: Vec::new(),
+                task_ghosts: Vec::new(),
                 task_float: None,
                 task_progress: Vec::new(),
                 task_badge: Vec::new(),
@@ -1231,6 +1333,8 @@ fn draw_orb_cell(
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -1337,6 +1441,8 @@ pub fn render_taskbar_keys() -> Canvas {
                 task_hot_x: None,
                 task_spot_fade: None,
                 task_shift: Vec::new(),
+                task_fade: Vec::new(),
+                task_ghosts: Vec::new(),
                 task_float: None,
                 task_progress: Vec::new(),
                 task_badge: Vec::new(),
@@ -1423,6 +1529,8 @@ pub fn render_taskbar_hidden() -> Canvas {
                 task_hot_x: None,
                 task_spot_fade: None,
                 task_shift: Vec::new(),
+                task_fade: Vec::new(),
+                task_ghosts: Vec::new(),
                 task_float: None,
                 task_progress: Vec::new(),
                 task_badge: Vec::new(),

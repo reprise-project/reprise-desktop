@@ -306,6 +306,7 @@ pages-appearance-fade-tooltips = Fade &tooltips in and out
 pages-appearance-fade-task-previews = Fade task button pr&eviews in and out
 pages-appearance-fade-the-alt-tab-panel = Fade the Alt+Ta&b panel in and out
 pages-appearance-animate-windows-minimizing = Animate windows minimizing and restorin&g
+pages-appearance-slide-task-buttons = Slide task buttons as win&dows open and close
 pages-appearance-menus = Menus
 pages-appearance-shadow = &Shadow:
 pages-appearance-hover = Ho&ver:

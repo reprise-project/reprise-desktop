@@ -281,6 +281,7 @@ pub(super) fn fields() -> Vec<Field> {
             k("effects", "minimize_animation"),
             lens!(minimize_animation),
         ),
+        Field::Flag(k("effects", "task_button_slide"), lens!(task_button_slide)),
         Field::Flag(k("effects", "reduce_motion"), lens!(reduce_motion)),
         Field::Int(k("metrics", "double_click_ms"), lens!(double_click_ms)),
         Field::Text(k("keyboard", "layout"), lens!(kb_layout)),

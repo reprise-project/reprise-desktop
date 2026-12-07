@@ -426,7 +426,8 @@ mod tests {
 
     #[test]
     fn a_title_set_before_the_window_maps_redraws_no_bar_once_it_maps() {
-        let config = "[effects]\nwindow_animation = false\n";
+        // The new button's fade-in frames would count as draws.
+        let config = "[effects]\nwindow_animation = false\ntask_button_slide = false\n";
         let config = crate::config::Config::parse(config).unwrap();
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);

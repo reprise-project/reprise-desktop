@@ -1,4 +1,4 @@
-use super::ClockLines;
+use super::{ClockLines, TaskbarLayout, TaskbarState};
 use crate::icon::TrayIcon;
 use crate::raster::{Canvas, Rect};
 use crate::shape;
@@ -136,5 +136,58 @@ pub fn draw_tray_icon(canvas: &mut Canvas, x: i32, y: i32, tray: &TrayIcon, ink:
     if let Some(b) = &tray.badge {
         let (w, h) = (tray.icon.width as i32, tray.icon.height as i32);
         canvas.blit_canvas(x + w - b.width as i32, y + h - b.height as i32, b);
+    }
+}
+
+/// Mixes each of `state`'s ghosts over the bar at its level. A painter calls it before the task
+/// buttons, so the buttons sliding into a ghost's place draw over it.
+pub(crate) fn draw_ghosts(canvas: &mut Canvas, state: &TaskbarState) {
+    let s = canvas.scale();
+    for g in &state.task_ghosts {
+        canvas.mix_all_at(&[(&g.picture, g.level)], g.at, (g.at.x * s, g.at.y * s));
+    }
+}
+
+/// Px times the scale that a fading button's box reaches past it along the bar: a part's outset
+/// lays art past its box, as `look`'s damage allows for.
+const FADE_PAD: i32 = 4;
+
+/// Draws a task button at its [`TaskbarState::task_fade`] opacity: [`ButtonFade::next`] keeps what
+/// lies under the button's box before it draws, and the box mixes back toward that, by what the
+/// opacity leaves, when the next button starts or at [`ButtonFade::end`]. A painter's loop may
+/// then leave a button at any point.
+#[derive(Default)]
+pub(crate) struct ButtonFade(Option<(Canvas, Rect, f32)>);
+
+impl ButtonFade {
+    /// Button `i`, drawn at `at`, starts; `s` is the theme's scale.
+    pub(crate) fn next(
+        &mut self,
+        canvas: &mut Canvas,
+        state: &TaskbarState,
+        layout: &TaskbarLayout,
+        (i, at): (usize, Rect),
+        s: i32,
+    ) {
+        self.end(canvas);
+        let Some(level) = state.task_fade.get(i).copied().filter(|&l| l < 1.0) else {
+            return;
+        };
+        let pad = FADE_PAD * s;
+        let a = layout.to_along(at);
+        let r = layout.to_xy(Rect::new(
+            a.x - pad,
+            0,
+            a.width + 2 * pad,
+            layout.thickness(),
+        ));
+        self.0 = Some((canvas.copy_rect(r), r, level));
+    }
+
+    pub(crate) fn end(&mut self, canvas: &mut Canvas) {
+        if let Some((under, r, level)) = self.0.take() {
+            let s = canvas.scale();
+            canvas.mix_all_at(&[(&under, 1.0 - level)], r, (r.x * s, r.y * s));
+        }
     }
 }

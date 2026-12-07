@@ -161,6 +161,7 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
                 "minimize_animation",
                 "pages-appearance-animate-windows-minimizing",
             ),
+            ("task_button_slide", "pages-appearance-slide-task-buttons"),
             ("menu_shadow", "pages-appearance-shadow"),
             ("menu_hover_ms", "pages-appearance-hover"),
             ("menu_fade_ms", "pages-appearance-time"),

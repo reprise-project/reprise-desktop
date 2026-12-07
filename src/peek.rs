@@ -705,7 +705,10 @@ mod tests {
 
     #[test]
     fn a_peek_asks_only_the_outputs_of_the_windows_it_hides_and_hoists() {
-        let mut h = crate::harness::Harness::new();
+        let mut config = crate::config::Config::default();
+        // The new windows' task buttons would fade in on both bars.
+        config.effects.task_button_slide = false;
+        let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);
         let mut c = h.connect();

@@ -64,7 +64,7 @@ impl State {
             let opaque = outputs.contains(&bar.output);
             if bar.opaque != opaque {
                 bar.opaque = opaque;
-                bar.drawn = None;
+                bar.drop_picture();
                 flipped.push(bar.tree);
             }
         }

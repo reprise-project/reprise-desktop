@@ -47,6 +47,8 @@ fn drawing_basics() {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -138,6 +140,8 @@ fn a_150_percent_bar_grows_around_its_titles_and_clock() {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -218,6 +222,8 @@ fn drawing_at_scale_two_is_twice_the_pixels() {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -307,6 +313,8 @@ fn a_pinned_app_without_windows_is_a_bare_icon() {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -371,6 +379,8 @@ fn an_attention_button_is_pushed_in_the_selection_colours_while_lit() {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -461,6 +471,8 @@ fn tray_icons_are_drawn_at_their_rects() {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -533,6 +545,8 @@ fn pager_pushes_the_current_desktop_and_marks_attention() {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -605,6 +619,8 @@ fn keyboard_opened_start_menu_rings_the_start_label() {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -672,6 +688,8 @@ fn start_button_shows_the_theme_icon_in_place_of_the_mark() {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -744,6 +762,8 @@ fn pressed_quick_launch_button_is_sunken_and_a_drag_marks_its_slot() {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -817,6 +837,8 @@ fn hot_quick_launch_button_gets_a_thin_raised_frame() {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -881,6 +903,8 @@ fn the_show_desktop_strip_is_a_thin_raised_button_after_the_clock() {
             task_hot_x: None,
             task_spot_fade: None,
             task_shift: Vec::new(),
+            task_fade: Vec::new(),
+            task_ghosts: Vec::new(),
             task_float: None,
             task_progress: Vec::new(),
             task_badge: Vec::new(),
@@ -954,6 +978,8 @@ fn classic_row(
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -984,6 +1010,57 @@ fn pixels(c: &Canvas, r: Rect) -> Vec<u32> {
     (r.y..r.bottom())
         .flat_map(|y| (r.x..r.right()).map(move |x| c.get(x, y)))
         .collect()
+}
+
+#[test]
+fn a_fading_button_mixes_from_the_bar_under_it() {
+    let (whole, l) = classic_row(&["One", "Two"], |_, _| {});
+    let (gone, _) = classic_row(&["One", "Two"], |_, l| l.tasks[1].x = 4000);
+    let (clear, _) = classic_row(&["One", "Two"], |st, _| st.task_fade = vec![1.0, 0.0]);
+    assert!(clear.pixels == gone.pixels, "at 0 Two is not there");
+    let (half, _) = classic_row(&["One", "Two"], |st, _| st.task_fade = vec![1.0, 0.5]);
+    let slot = l.tasks[1];
+    let (a, b, m) = (
+        pixels(&whole, slot),
+        pixels(&gone, slot),
+        pixels(&half, slot),
+    );
+    let n = (0..a.len())
+        .find(|&n| a[n] != b[n])
+        .expect("Two draws something");
+    let between = |shift: u32| {
+        let ch = |p: u32| (p >> shift) & 0xFF;
+        ch(m[n]) >= ch(a[n]).min(ch(b[n])) && ch(m[n]) <= ch(a[n]).max(ch(b[n]))
+    };
+    assert!(
+        [0, 8, 16].into_iter().all(between) && m[n] != a[n] && m[n] != b[n],
+        "at 0.5 a pixel of Two lies between: {:08x} {:08x} {:08x}",
+        a[n],
+        m[n],
+        b[n]
+    );
+}
+
+#[test]
+fn a_ghost_mixes_its_picture_under_the_buttons() {
+    let (whole, l) = classic_row(&["One", "Two"], |_, _| {});
+    let slot = l.tasks[1];
+    let ghost = |level: f32| crate::taskbar::TaskGhost {
+        picture: whole.copy_rect(slot).into(),
+        at: slot,
+        level,
+    };
+    let (shown, _) = classic_row(&["One", "Two"], |st, l| {
+        l.tasks[1].x = 4000;
+        st.task_ghosts = vec![ghost(1.0)];
+    });
+    assert!(shown.pixels == whole.pixels, "at 1 it shows as it was");
+    let (gone, _) = classic_row(&["One", "Two"], |_, l| l.tasks[1].x = 4000);
+    let (faded, _) = classic_row(&["One", "Two"], |st, l| {
+        l.tasks[1].x = 4000;
+        st.task_ghosts = vec![ghost(0.0)];
+    });
+    assert!(faded.pixels == gone.pixels, "at 0 it is gone");
 }
 
 #[test]
@@ -1061,6 +1138,8 @@ fn classic_bar_on(edge: Edge, chevron: bool) -> (Canvas, TaskbarLayout) {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -1349,6 +1428,8 @@ fn classic_side_with(
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
@@ -1546,6 +1627,8 @@ fn classic_popup_cells(
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),

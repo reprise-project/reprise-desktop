@@ -507,6 +507,10 @@ fn effects_checks() -> Vec<(&'static str, String)> {
             "minimize_animation",
             tr!("pages-appearance-animate-windows-minimizing"),
         ),
+        (
+            "task_button_slide",
+            tr!("pages-appearance-slide-task-buttons"),
+        ),
     ]
 }
 
@@ -530,7 +534,7 @@ pub(super) const ANIM_CONTROLS: [&str; 6] = [
 ];
 
 /// The Effects page's motion controls, greyed while reduce motion is on.
-pub(super) const MOTION_CONTROLS: [&str; 13] = [
+pub(super) const MOTION_CONTROLS: [&str; 14] = [
     "window_animation",
     "hover_fade",
     "session_fade",
@@ -540,6 +544,7 @@ pub(super) const MOTION_CONTROLS: [&str; 13] = [
     "preview_fade",
     "switcher_fade",
     "minimize_animation",
+    "task_button_slide",
     "fade_label",
     "menu_fade_ms",
     "menu_fade_units",

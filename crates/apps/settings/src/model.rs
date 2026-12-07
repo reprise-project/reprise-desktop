@@ -370,6 +370,7 @@ pub struct Settings {
     pub preview_fade: bool,
     pub switcher_fade: bool,
     pub minimize_animation: bool,
+    pub task_button_slide: bool,
     /// `[effects] reduce_motion`, on two pages: Effects and Magnifier & Filters.
     pub reduce_motion: bool,
     pub double_click_ms: i64,
@@ -780,6 +781,7 @@ impl Settings {
             preview_fade: fx.preview_fade,
             switcher_fade: fx.switcher_fade,
             minimize_animation: fx.minimize_animation,
+            task_button_slide: fx.task_button_slide,
             reduce_motion: fx.reduce_motion,
             double_click_ms: m.double_click_ms.into(),
 

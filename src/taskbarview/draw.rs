@@ -108,6 +108,8 @@ impl State {
             bar.drawn = None;
             bar.orb_up = None;
             bar.spot_fading = false;
+            bar.task_ghosts.clear();
+            bar.task_fades.clear();
             bar.layout = empty_layout();
             return BarLook::of(&self.scene, bar) != before;
         }
@@ -145,6 +147,14 @@ impl State {
         };
         let px = theme.icon_size();
         let active = self.active_task_window();
+        let slide = self.config.effects.task_button_slide && !self.task_dragging(bar.tree);
+        let row_source = taskslide::RowSource {
+            desktop: self.desktops.current,
+            pins: (self.quicklaunch.iter())
+                .filter(|_| self.config.taskbar.pinned)
+                .map(|q| q.file.clone())
+                .collect(),
+        };
         let icons = &mut self.icons;
         let pinned = self.config.taskbar.pinned;
         // No band with Toolbars > Quick Launch unchecked, nor while
@@ -305,6 +315,7 @@ impl State {
             })
             .collect();
         let group = mode == crate::config::TaskbarButtons::Group;
+        let row_before = taskslide::Before::of(bar);
         bar.slots = (slots.iter())
             .map(|s| crate::taskbar::Slot {
                 windows: s.windows.iter().map(|&i| windows[i]).collect(),
@@ -318,6 +329,8 @@ impl State {
             .collect();
         bar.shown = shown;
         bar.layout = layout;
+        bar.task_row_source = row_source;
+        let row_moves = taskslide::row_changed(bar, row_before, now, scale, slide);
         let start_icon = start_icon(&self.config, icons, scale);
         let task_hot = bar
             .task_hot
@@ -333,7 +346,7 @@ impl State {
         let task_spot_fade =
             (spot && !bar.spot_fade.settled(now)).then(|| bar.spot_fade.value(now) as f32);
         bar.spot_fading = task_spot_fade.is_some();
-        let (task_shift, task_float) = taskslide::draw_state(bar, Instant::now());
+        let motion = taskslide::draw_state(bar, Instant::now(), scale);
         let pid = |w: WindowId| self.client_pid(w).and_then(|p| u32::try_from(p).ok());
         let any_shown = self.launcher_entries.any_shown();
         let owners: HashSet<u32> = match any_shown {
@@ -394,8 +407,10 @@ impl State {
             task_pressed: bar.task_held,
             task_hot_x: bar.task_hot_x_drawn,
             task_spot_fade,
-            task_shift,
-            task_float,
+            task_shift: motion.shift,
+            task_fade: motion.fade,
+            task_ghosts: motion.ghosts,
+            task_float: motion.float,
             task_progress,
             task_badge,
             show_desktop_hot: bar.show_desktop_hot,
@@ -461,6 +476,8 @@ impl State {
                 held,
                 scale,
                 changed,
+                state,
+                layout: layout.clone(),
             });
             bar.drawn = None;
             self.redraw_start(bar, Instant::now());
@@ -503,6 +520,9 @@ impl State {
             });
             up.painted
         };
+        if row_moves {
+            self.animate(crate::animclock::Anim::TaskSlide);
+        }
         crate::trayreveal::follow_layout(self, bar, now);
         bar.tray_reveal_drawn = bar.tray_reveal.x(now);
         self.scene.set_enabled(bar.tree, true);
@@ -591,8 +611,18 @@ impl State {
             )
             .orb_up;
         self.place_bar(bar);
-        if bar.start_glow.settled(now) {
-            bar.start_mix = None;
+        if bar.start_glow.settled(now)
+            && let Some(m) = bar.start_mix.take()
+        {
+            let mut state = m.state;
+            state.start_hot = l >= 0.5;
+            bar.drawn = Some(DrawnBar {
+                state,
+                layout: m.layout,
+                scale,
+                canvas,
+                orb,
+            });
         }
     }
 

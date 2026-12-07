@@ -184,6 +184,8 @@ fn text_size_taskbar(theme: &Theme, text: &TextRenderer, width: i32) -> Canvas {
         task_hot_x: None,
         task_spot_fade: None,
         task_shift: Vec::new(),
+        task_fade: Vec::new(),
+        task_ghosts: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
         task_badge: Vec::new(),
