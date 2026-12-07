@@ -946,7 +946,7 @@ fn enframe(state: &mut State, now: Instant) {
     crate::output::keep_on(scene, tree, &output);
     let glass_tree = scene.tree_create(tree);
     let buffer = scene.buffer_create(tree);
-    let mut frame = GlideFrame {
+    let frame = GlideFrame {
         tree,
         glass_tree,
         glass: Backdrop::new(&state.glass),
@@ -954,11 +954,10 @@ fn enframe(state: &mut State, now: Instant) {
         output,
         grid,
         to: rect,
-        glide: RectGlide::default(),
+        glide: RectGlide::new(anim::edges(rect), now, GLIDE_MS, GLIDE_EASE),
         drawn: None,
         fade,
     };
-    frame.aim(rect, rect, now);
     state.task_preview.frame = Some(frame);
     redraw(state);
 }

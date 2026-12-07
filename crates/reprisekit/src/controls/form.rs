@@ -418,6 +418,30 @@ impl Rendered {
         drop(entries);
         Ref::map(self.entries.borrow(), |e| e[k].canvases.as_slice())
     }
+
+    /// The item at `from` moved to `to`, the others shifting as `moved` maps them: the last
+    /// draw's per-item caches follow their items.
+    fn move_item(&self, from: usize, to: usize, moved: impl Fn(usize) -> usize) {
+        fn shift<T>(v: &mut Vec<T>, from: usize, to: usize) {
+            if from < v.len() && to < v.len() {
+                let x = v.remove(from);
+                v.insert(to, x);
+            } else {
+                v.clear();
+            }
+        }
+        shift(&mut self.fit.borrow_mut(), from, to);
+        shift(&mut self.list_need.borrow_mut(), from, to);
+        for e in self.entries.borrow_mut().iter_mut() {
+            e.item = moved(e.item);
+        }
+        for (k, _) in self.flow.borrow_mut().iter_mut() {
+            *k = moved(*k);
+        }
+        for (k, _) in self.ellipsized.borrow_mut().iter_mut() {
+            *k = moved(*k);
+        }
+    }
 }
 
 impl PartialEq for Rendered {

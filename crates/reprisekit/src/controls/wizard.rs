@@ -63,6 +63,9 @@ const ORB_AT: Rect = Rect::new(6, 5, navbuttons::ORB, navbuttons::ORB);
 /// The top row the round Back button sits in, and the title beside it from `HEAD_X`.
 const HEAD_ROW_H: i32 = 36;
 const HEAD_X: i32 = 38;
+/// The most lines an exterior page's title beside the round Back button wraps to above the body,
+/// as many as end above it, the last ending in an ellipsis.
+const TITLE_LINES: usize = 3;
 /// An interior page's subtitle under the top row.
 const HEAD_SUBTITLE_Y: i32 = 40;
 /// How far an exterior page's body moves left without the panel: to the interior body's column.
@@ -276,11 +279,20 @@ pub fn draw<'a>(
             let (title_r, subtitle_r) = head_text(u, subtitle.is_none());
             let hp = page::heading_px(px);
             let tr = text.line_box(title_r.scaled(s), false, hp);
+            let line_h = hp as i32 + len(4);
             let lines = match subtitle {
                 Some(_) => vec![title.clone()],
-                None => crate::text::wrap(text, title, tr.width, hp),
+                None => {
+                    // Each line centres in a head-row-tall rect: only those whose line box ends
+                    // above the body fit.
+                    let ink_h = text.line_box(Rect::new(0, 0, 1, 1), false, hp).height;
+                    let bottom = |i: i32| tr.y + i * line_h + (tr.height + ink_h) / 2;
+                    let fit = (1..TITLE_LINES as i32)
+                        .take_while(|&i| bottom(i) <= len(EXTERIOR_BODY.y))
+                        .count();
+                    crate::text::wrap_capped(text, title, tr.width, hp, false, fit + 1)
+                }
             };
-            let line_h = hp as i32 + len(4);
             for (i, line) in lines.iter().enumerate() {
                 let lr = Rect::new(tr.x, tr.y + i as i32 * line_h, tr.width, tr.height);
                 let shown = text.ellipsize(line, tr.width, false, hp);
@@ -830,6 +842,43 @@ mod tests {
         assert!(
             inked(HEAD_ROW_H..EXTERIOR_BODY.y),
             "the rest on a line under it"
+        );
+    }
+
+    #[test]
+    fn a_long_title_beside_the_round_back_button_ends_above_the_body() {
+        let theme = orb_theme(false, false);
+        let text = TextRenderer::load(&theme.fonts);
+        let title = "Welcome to the Add Printer Wizard, which sets up a printer for this computer \
+            and shares it with the other computers on the network, finds its driver and prints \
+            a test page once it is set up";
+        let mut w = Wizard::new(
+            Style::Exterior {
+                title: title.into(),
+            },
+            vec![],
+            false,
+            false,
+        );
+        w.arrange(&theme.paint());
+        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+        let px = theme.fonts.size_px;
+        draw(&mut c, &text, &theme.paint(), &w, false, px);
+        let heading = page::inks(&theme.paint()).unwrap().heading;
+        let inked = |rows: std::ops::Range<i32>| {
+            (HEAD_X..CLIENT.0).any(|x| {
+                rows.clone()
+                    .any(|y| crate::pins::inks(c.get(x, y), heading))
+            })
+        };
+        let line_h = page::heading_px(px) as i32 + 4;
+        assert!(
+            inked(line_h + HEAD_ROW_H / 2..EXTERIOR_BODY.y),
+            "a second line"
+        );
+        assert!(
+            !inked(EXTERIOR_BODY.y..RULE_Y),
+            "the last line ends above the body"
         );
     }
 

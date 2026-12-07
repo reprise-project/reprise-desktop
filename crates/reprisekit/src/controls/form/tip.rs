@@ -16,6 +16,13 @@ pub(super) struct LabelTip {
     ticks: u8,
 }
 
+impl LabelTip {
+    /// The items moved as `moved` maps their indices: the tip stays on its label.
+    pub(super) fn move_item(&mut self, moved: impl Fn(usize) -> usize) {
+        self.item = self.item.map(|(i, row)| (moved(i), row));
+    }
+}
+
 /// The blinks an ellipsized label's tip stays up for (about 5 s at the host's 530 ms blink).
 pub(super) const TIP_TICKS: u8 = 10;
 

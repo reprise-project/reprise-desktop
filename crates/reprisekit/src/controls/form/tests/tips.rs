@@ -408,3 +408,20 @@ fn a_list_rows_tip_is_pinned_in_each_look_at_scale_1_and_2() {
     }
     crate::pins::check("form/list_row_tip", &got);
 }
+
+#[test]
+fn a_tip_that_is_up_stays_on_its_label_when_the_label_moves_in_tab_order() {
+    let mut form = long_label_form();
+    let theme = Theme::default();
+    let paint = classic_paint(&theme.colors, 1);
+    draw(&mut Canvas::new(200, 60), &tr(), &paint, &form, false, PX);
+    form.motion(20, 35, None);
+    form.tip_tick();
+    assert_eq!(form.label_tip().as_deref(), Some(LONG));
+    form.move_item("long", 0);
+    assert_eq!(
+        form.label_tip().as_deref(),
+        Some(LONG),
+        "still the long label's"
+    );
+}
