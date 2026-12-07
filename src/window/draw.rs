@@ -136,8 +136,8 @@ impl State {
         });
     }
 
-    /// Whether `w` shows as a sheet: peek hides it, it is not fullscreen, and the look draws
-    /// translucent glass with a sheet.
+    /// Whether `w` shows as a sheet: peek hides it, it is not fullscreen, and the look draws a
+    /// sheet (opaque with transparency off).
     pub(crate) fn is_sheet(&self, w: WindowId) -> bool {
         self.sheet_of(w).is_some()
     }
@@ -147,7 +147,6 @@ impl State {
         let sheet = self.peek.sheet();
         (self.peek.hides(w)
             && self.win(w).is_some_and(|x| !x.fullscreen)
-            && crate::glass::wanted(&self.config)
             && reprisekit::look::sheet_edge(&self.config.theme, sheet).is_some())
         .then_some(sheet)
     }

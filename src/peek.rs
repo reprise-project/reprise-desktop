@@ -1,11 +1,11 @@
 //! Peek: resting the pointer on a live preview in a task button's panel (or
 //! on the Show desktop strip), or selecting an Alt+Tab entry, for `PEEK_MS` turns
 //! off the `content` tree of every other window (every window, for the strip or
-//! the Desktop entry). Under Glass with transparency on, each becomes a sheet
-//! with title and caption buttons gone (`State::is_sheet`): for the desktop an
-//! outline with no glass or shadow, so the desktop reads through it; behind a
-//! window the frame's glass. Otherwise its bare frame stays. Popups and
-//! subsurfaces go with `content`. Leaving puts back the enabled states the peek
+//! the Desktop entry). Under Glass each becomes a sheet with title and caption
+//! buttons gone (`State::is_sheet`): for the desktop an outline with no glass or
+//! shadow, so the desktop reads through it; behind a window the frame's glass,
+//! opaque with transparency off. Under other looks its bare frame stays. Popups
+//! and subsurfaces go with `content`. Leaving puts back the enabled states the peek
 //! found. A peek starting takes down any tip; with peek on, the strip has none.
 //!
 //! The target draws above every other window while the peek runs (`hoist`,
@@ -752,7 +752,21 @@ mod tests {
         WindowId,
         WindowId,
     ) {
-        let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+        stacked_sheets_in("")
+    }
+
+    /// [`stacked_sheets`] with `more` config after the interface.
+    fn stacked_sheets_in(
+        more: &str,
+    ) -> (
+        crate::harness::Harness,
+        crate::harness::TestClient,
+        WindowId,
+        WindowId,
+    ) {
+        let config =
+            crate::config::Config::parse(&format!("[appearance]\ninterface = \"glass\"\n{more}"))
+                .unwrap();
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
@@ -863,6 +877,33 @@ mod tests {
         arm(&mut h.state, PeekTarget::Window(below));
         assert_eq!(drawn(&h, above), (Some(Sheet::Glass), true, true));
         assert_eq!(drawn(&h, below).0, None, "the target shows as itself");
+    }
+
+    #[test]
+    fn with_transparency_off_a_peek_draws_opaque_sheets_and_outlines() {
+        let (mut h, _c, below, above) = stacked_sheets_in("[glass]\ntransparency = false\n");
+        arm(&mut h.state, PeekTarget::Window(below));
+        h.run_for(700);
+        assert_eq!(
+            drawn(&h, above),
+            (Some(Sheet::Glass), false, true),
+            "a sheet with nothing blurred behind it"
+        );
+        let middle = h.state.win(above).unwrap().sheet_middle();
+        let pixels = h
+            .state
+            .scene
+            .buffer_canvas(middle)
+            .expect("the sheet's middle");
+        assert_eq!(pixels[0] >> 24, 0xFF, "the sheet is opaque");
+        arm(&mut h.state, PeekTarget::Desktop);
+        for w in [below, above] {
+            assert_eq!(drawn(&h, w), (Some(Sheet::Outline), false, false));
+        }
+        leave(&mut h.state);
+        for w in [below, above] {
+            assert_eq!(drawn(&h, w), (None, false, true), "the frame is back");
+        }
     }
 
     #[test]

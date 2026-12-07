@@ -658,6 +658,12 @@ impl Window {
         self.glass.pane()
     }
 
+    /// A sheet's plain glass interior.
+    #[cfg(test)]
+    pub fn sheet_middle(&self) -> BufferId {
+        self.sheet
+    }
+
     pub fn has_frame(&self) -> bool {
         self.framed_normally() && !self.fullscreen
     }
