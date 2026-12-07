@@ -1467,6 +1467,7 @@ mod tests {
         let icon = h.bare_surface_drawn(&mut c, 32, 32);
         let source = DragSource::new(Origin::Local(ours.clone()));
         (h.state).start_drag(source, Some(icon), start, SERIAL_COUNTER.next_serial());
+        h.settle_animations();
         take_asked_outputs();
         h.pointer_to(px + 40.0, py + 20.0);
         assert_eq!(take_asked_outputs(), ["TEST-1"], "a move on TEST-1");
