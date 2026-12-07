@@ -437,7 +437,9 @@ impl Sampler {
                     .flatten(),
                 gpu_mem: None,
                 net: None,
-                exe: (self.elevated).exe(key, &p.stat.comm, p.stat.arg_start, now),
+                exe: (!p.stat.kernel)
+                    .then(|| self.elevated.exe(key, &p.stat.comm, p.stat.arg_start, now))
+                    .flatten(),
             });
         }
         self.cmdlines.retain(|k, _| ticks.contains_key(k));
@@ -738,6 +740,35 @@ mod tests {
         let snap = s.sample();
         let p = snap.procs.iter().find(|p| p.pid == 40).unwrap();
         assert_eq!(p.cmdline, "prog40 -x", "the command line read first");
+    }
+
+    #[test]
+    fn a_kernel_thread_whose_comm_changes_never_asks_the_helper_for_its_file() {
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path();
+        let cpu = "cpu 100 0 0 900 0 0 0 0\ncpu0 100 0 0 900 0 0 0 0\n";
+        let asks = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = std::sync::Arc::clone(&asks);
+        let helper = elevated::tests::served_with(r, move |asked| {
+            counted.fetch_add(usize::from(asked), std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        });
+        let mut s = Sampler::new(r, None, HashMap::new());
+        s.elevated.set_helper(Some(helper));
+        for queue in ["events_unbound", "kcryptd", "writeback", "mm_percpu_wq"] {
+            let comm = format!("kworker/u16:3-{queue}");
+            write(r, cpu, &[(40, stat_exec(40, &comm, 0x0020_0040, 0))]);
+            let snap = s.sample();
+            assert!(
+                snap.procs.iter().any(|p| p.pid == 40),
+                "the kworker is listed"
+            );
+        }
+        assert_eq!(
+            asks.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "a kernel thread has no program file to ask for"
+        );
     }
 
     #[test]
