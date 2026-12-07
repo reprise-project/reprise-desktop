@@ -283,12 +283,11 @@ pub(super) fn fold(state: &mut State, n: Notification) {
     if n.transient {
         expired_ids.push(n.id);
     }
-    let sheets = sheets(state);
     let v = &mut state.notify;
     if let Some(i) = v.stack.iter().position(|b| b.item.burst_of(&key)) {
         join_burst(&mut v.stack[i], &n, &state.config.theme);
         v.stack[i].painted = None;
-        restart(v, i, Some(DEFAULT_MS), sheets);
+        restart(v, i, Some(DEFAULT_MS));
         paint(state);
     } else if let Some(Item::Burst(b)) = v.queue.iter_mut().find(|q| q.burst_of(&key)) {
         b.add(&n);
@@ -416,7 +415,7 @@ pub(super) fn close_dropped(state: &mut State, ids: Vec<u32>) {
     }
 }
 
-/// A balloon for `item`, its clock started (and held if the pointer is on the sheets); `None`
+/// A balloon for `item`, its clock started (and held if the pointer is on the stack); `None`
 /// with no output to place it on, where a transient notification closes.
 pub(super) fn new_balloon(state: &mut State, item: Item) -> Option<Balloon> {
     let Some(output) = state.first_output() else {
@@ -432,7 +431,7 @@ pub(super) fn new_balloon(state: &mut State, item: Item) -> Option<Balloon> {
         Item::Burst(_) => Some(DEFAULT_MS),
     };
     let now = Instant::now();
-    let clock = held_clock(&state.notify, ms, sheets(state), now);
+    let clock = held_clock(&state.notify, ms, now);
     let e = &state.config.effects;
     let motion = match (sheets(state), state.config.glass.notification.shape()) {
         (false, _) => Motion::settled_at(now),

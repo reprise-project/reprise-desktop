@@ -187,7 +187,7 @@ pub struct NotifyView {
     output: Option<Output>,
     /// Outputs the stack left that still show it until their next frame.
     left: Vec<Output>,
-    /// A sheet or the chip is under the pointer, drawn or at rest, as of its last move, press or
+    /// A balloon or the chip is under the pointer, drawn or at rest, as of its last move, press or
     /// paint: a sheet sliding into a closed one's slot keeps the stack held.
     pointer_on: bool,
     /// [`warm::warm_openings`] waits for the loop to go idle.
@@ -419,7 +419,6 @@ pub fn show(state: &mut State, n: Notification) {
 /// Balloon `i` takes `n` in its slot: its clock starts over, with no new arrival, and a reply
 /// being typed stays when `n` still offers one.
 fn replace(state: &mut State, i: usize, n: Notification) {
-    let sheets = sheets(state);
     let ms = timeout_ms(&n);
     let scale = state.notify.stack[i].scale;
     let tint = sheet_tint(&state.config.theme, &n.app_icon, scale);
@@ -435,7 +434,6 @@ fn replace(state: &mut State, i: usize, n: Notification) {
         } else {
             ms
         },
-        sheets,
     );
     if focused == Some(true) {
         state.restart_caret();

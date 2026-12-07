@@ -8,7 +8,7 @@ use crate::compositor::State;
 use super::motion::leave;
 use super::reply::collapse_idle;
 use super::stack::display_next;
-use super::{NotifyView, REASON_EXPIRED, REPLY_IDLE, hovered, index_of, sheets};
+use super::{NotifyView, REASON_EXPIRED, REPLY_IDLE, hovered, index_of};
 
 /// A balloon's time on screen: running toward `due`, or paused with `left` to go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,18 +45,18 @@ impl Clock {
     }
 }
 
-/// Balloon `i`'s clock runs `ms` from now, held while the pointer is on a stack of sheets.
-pub(super) fn restart(v: &mut NotifyView, i: usize, ms: Option<i32>, sheets: bool) {
-    let clock = held_clock(v, ms, sheets, Instant::now());
+/// Balloon `i`'s clock runs `ms` from now, held while the pointer is on the stack.
+pub(super) fn restart(v: &mut NotifyView, i: usize, ms: Option<i32>) {
+    let clock = held_clock(v, ms, Instant::now());
     if let Some(b) = v.stack.get_mut(i) {
         b.clock = clock;
     }
 }
 
-/// A clock running `ms` from `now`, held while the pointer is on a stack of sheets.
-pub(super) fn held_clock(v: &NotifyView, ms: Option<i32>, sheets: bool, now: Instant) -> Clock {
+/// A clock running `ms` from `now`, held while the pointer is on the stack.
+pub(super) fn held_clock(v: &NotifyView, ms: Option<i32>, now: Instant) -> Clock {
     let mut clock = Clock::start(ms, now);
-    if sheets && hovered(v) {
+    if hovered(v) {
         clock.pause(now);
     }
     clock
@@ -66,9 +66,10 @@ pub(super) fn reply_idle_ms() -> Option<i32> {
     Some(REPLY_IDLE.as_millis() as i32)
 }
 
-/// Holds every clock while the pointer is on a stack of sheets, else lets them run; true on a change.
+/// Holds every clock while the pointer is on a balloon, a sheet or the chip, else lets them run, so
+/// each keeps the time it had left; true on a change.
 pub(super) fn hold_clocks(state: &mut State) -> bool {
-    let hold = sheets(state) && hovered(&state.notify);
+    let hold = hovered(&state.notify);
     let now = Instant::now();
     let mut moved = false;
     for b in &mut state.notify.stack {
@@ -136,7 +137,6 @@ pub(super) fn due(state: &mut State) {
         .filter(|b| b.clock.due().is_some_and(|d| d <= now))
         .map(|b| b.serial)
         .collect();
-    let sheets = sheets(state);
     for serial in ripe {
         let Some(i) = index_of(&state.notify, serial) else {
             continue;
@@ -145,7 +145,7 @@ pub(super) fn due(state: &mut State) {
         match due_step(b.reply.is_some(), b.pointer_in) {
             Due::Expire => expired(state, i),
             Due::Collapse => collapse_idle(state),
-            Due::Wait => restart(&mut state.notify, i, reply_idle_ms(), sheets),
+            Due::Wait => restart(&mut state.notify, i, reply_idle_ms()),
         }
     }
     rearm(state);

@@ -151,7 +151,7 @@ fn lay_scale(state: &State) -> i32 {
 }
 
 /// The pointer moved, `over` the stack or not: the part under it lights (on a sheet, its close
-/// button too) and sheets hold their clocks; crossing the replying balloon restarts `REPLY_IDLE`.
+/// button too) and the stack holds its clocks; crossing the replying balloon restarts `REPLY_IDLE`.
 pub fn hover(state: &mut State, x: f64, y: f64, over: bool) {
     let (dirty, touched) = point_at(&mut state.notify, x, y, over, Instant::now());
     crate::tooltip::hover_notify(state, icon_tip(&state.notify));
@@ -252,7 +252,7 @@ pub(super) fn rehold(state: &mut State, now: Instant) {
     }
 }
 
-/// The still pointer at (`x`, `y`) holds the stack while a sheet is under it, drawn or at rest,
+/// The still pointer at (`x`, `y`) holds the stack while a balloon is under it, drawn or at rest,
 /// or the chip, and lets it go otherwise; true on a change.
 pub(super) fn hold_at(v: &mut NotifyView, x: f64, y: f64, now: Instant) -> bool {
     let on = hit_in(v, x, y, |b| b.hit_at(now)).is_some()
