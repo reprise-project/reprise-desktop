@@ -162,6 +162,8 @@ jobs:
         run: |
           apt-get update -qq
           apt-get install -y -qq ./deb/reprise*.deb
+      - name: Check Recommends and Suggests exist
+        run: packaging/deb/check-optional.sh deb/reprise*.deb
       - name: Run the installed compositor
         run: |
           line=$(reprise --version)
