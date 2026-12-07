@@ -128,7 +128,7 @@ use glass_shell::{
 };
 use page::render;
 use popups::{
-    render_balloon_pictures, render_calendar_events, render_desktop_labels,
+    render_balloon_pictures, render_calendar_events, render_desktop_labels, render_device_rows,
     render_glass_clock_popup, render_glass_launcher, render_glass_launcher_dark,
     render_glass_notify_sheets, render_glass_popups, render_glass_sheet_clock, render_launchers,
     render_now_playing, render_popups_text_size, render_preview_media, write_volume_popups,
@@ -267,6 +267,10 @@ fn write_scale(n: i32) {
     write_preview(
         || render_calendar_events(n.max(1)),
         &format!("reprisekit-gallery-calendar-events@{}.png", n.max(1)),
+    );
+    write_preview(
+        || render_device_rows(n.max(1)),
+        &format!("reprisekit-gallery-device-rows@{}.png", n.max(1)),
     );
     write_preview(
         || gallery_keys::launcher_windows(n.max(1)),
@@ -998,6 +1002,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
         write_preview(
             || render_calendar_events(1),
             "reprisekit-gallery-calendar-events.png",
+        );
+        write_preview(
+            || render_device_rows(1),
+            "reprisekit-gallery-device-rows.png",
         );
         write_preview(
             || render_balloon_pictures(1),

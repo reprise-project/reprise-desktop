@@ -35,6 +35,20 @@ pub fn draw(c: &mut Canvas, p: &Paint, m: &PeakMeter, lay: &Layout) {
     draw_peak_meter(c, p, lay.bounds, m.level, m.enabled);
 }
 
+/// The light's height in a meter `height` high, inside the field frame [`draw_peak_meter`] draws.
+pub fn light(height: i32) -> i32 {
+    height - 4
+}
+
+/// `level` on the nearest of the heights a light `px` device pixels tall shows, so a host
+/// redraws only on a change that moves a pixel. `level` itself while `px` is not known (0).
+pub fn step(level: f64, px: i32) -> f64 {
+    match px > 0 {
+        true => (level.clamp(0.0, 1.0) * f64::from(px)).round() / f64::from(px),
+        false => level,
+    }
+}
+
 /// The steps, in percent, a screen reader reads the level in: a level redrawn 20 times a second
 /// changes the node only when it crosses one.
 const ACCESS_STEP: f64 = 5.0;
@@ -143,6 +157,15 @@ mod tests {
                 assert_ne!(at(off, foot), at(half, foot), "{name} {s}: greyed when off");
             }
         }
+    }
+
+    #[test]
+    fn a_level_steps_by_one_pixel_of_the_light() {
+        assert_eq!(step(0.51, 100), step(0.514, 100), "under a pixel apart");
+        assert_ne!(step(0.51, 100), step(0.52, 100), "a pixel apart");
+        assert_eq!(step(0.26, 2), 0.5);
+        assert_eq!(step(1.3, 10), 1.0, "clamped");
+        assert_eq!(step(0.123, 0), 0.123, "the light's height not known yet");
     }
 
     #[test]

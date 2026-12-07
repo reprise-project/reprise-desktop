@@ -1,10 +1,13 @@
 //! The single-selection list box with an icon per row, an optional dimmed detail, per-row check boxes and the
 //! vertical scrollbar once the rows outgrow the box. A list given icons grows its 16 px icon column
-//! with the text size ([`icon_px`]); its labels keep their 100% gap past the icon.
+//! with the text size ([`icon_px`]); its labels keep their 100% gap past the icon. A tall list
+//! ([`ListBox::tall`]) sets a 32 px icon beside its label over its detail, and a row may carry a
+//! peak meter at its right end.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BarHit, ScrollHit, ScrollParts};
 use crate::controls::metrics::ControlMetrics;
+use crate::controls::peakmeter::{self, PeakMeter};
 use crate::controls::scrollbar::RowScroll;
 use crate::icon::ICON_SIZE;
 use crate::look::Paint;
@@ -23,8 +26,15 @@ pub(crate) const DETAIL_GAP: i32 = 8;
 const CHECK_Y: i32 = 2;
 const CHECK_X: i32 = 6;
 const CHECK_TEXT_X: i32 = 25;
+/// A tall row's height and icon edge at 100% text.
+pub const TALL_ROW_H: i32 = 36;
+const TALL_ICON: i32 = 32;
+/// A row's meter: its gap to the row's right end, to the row's top and foot, and to the text.
+const METER_RIGHT: i32 = 4;
+const METER_DY: i32 = 3;
+const METER_GAP: i32 = 6;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ListBox {
     pub items: Vec<String>,
     pub selected: Option<usize>,
@@ -46,6 +56,11 @@ pub struct ListBox {
     pub typed: TypeAhead,
     /// The row under the pointer, lit by a look that boxes its items; a scroll clears it.
     pub hot: Option<usize>,
+    /// Rows [`TALL_ROW_H`] high with a [`tall_icon_px`] icon, the detail on a line under the label.
+    pub tall: bool,
+    /// Parallel to `items`: a peak meter at the row's right end. Empty for a list with none; a
+    /// `None` row draws none.
+    pub meters: Vec<Option<PeakMeter>>,
 }
 
 impl ListBox {
@@ -60,6 +75,8 @@ impl ListBox {
             checks: Vec::new(),
             typed: TypeAhead::default(),
             hot: None,
+            tall: false,
+            meters: Vec::new(),
         }
     }
 
@@ -164,7 +181,11 @@ impl Layout {
 
 pub fn layout(lb: &ListBox, frame: Rect, cm: &ControlMetrics) -> Layout {
     let mut inner = frame.inset(2);
-    let visible = (inner.height / cm.list_row).max(1) as usize;
+    let (row_h, icon) = match lb.tall {
+        true => (cm.text.len(TALL_ROW_H), tall_icon_px(cm)),
+        false => (cm.list_row, icon_px(cm)),
+    };
+    let visible = (inner.height / row_h).max(1) as usize;
     let scrollbar = (lb.items.len() > visible).then(|| {
         let sb = Rect::new(inner.right() - cm.scroll, inner.y, cm.scroll, inner.height);
         inner.width -= cm.scroll;
@@ -178,8 +199,8 @@ pub fn layout(lb: &ListBox, frame: Rect, cm: &ControlMetrics) -> Layout {
         thumb_min: cm.thumb_min,
         check: cm.check,
         text: cm.text,
-        row_h: cm.list_row,
-        icon: icon_px(cm),
+        row_h,
+        icon,
     }
 }
 
@@ -187,6 +208,29 @@ pub fn layout(lb: &ListBox, frame: Rect, cm: &ControlMetrics) -> Layout {
 /// Hosts load the rows' icons at it.
 pub fn icon_px(cm: &ControlMetrics) -> i32 {
     cm.text.icon(ICON_SIZE)
+}
+
+/// A tall list's icon edge: 32 px at 100% text, grown as [`icon_px`].
+pub fn tall_icon_px(cm: &ControlMetrics) -> i32 {
+    cm.text.icon(TALL_ICON)
+}
+
+/// The height of a tall row's meter light at the text size of `cm`, logical px.
+pub fn tall_meter_light(cm: &ControlMetrics) -> i32 {
+    peakmeter::light(cm.text.len(TALL_ROW_H) - 2 * cm.text.len(METER_DY))
+}
+
+/// Row `i`'s meter rect, when the row is in view and carries one: [`peakmeter::WIDTH`] wide at
+/// the row's right end.
+pub fn meter_rect(lb: &ListBox, lay: &Layout, i: usize) -> Option<Rect> {
+    lb.meters.get(i)?.as_ref()?;
+    if i < lb.top || i >= lb.top + lay.visible {
+        return None;
+    }
+    let y = lay.inner.y + (i - lb.top) as i32 * lay.row_h;
+    let x = lay.inner.right() - lay.text.len(METER_RIGHT) - peakmeter::WIDTH;
+    let dy = lay.text.len(METER_DY);
+    Some(Rect::new(x, y + dy, peakmeter::WIDTH, lay.row_h - 2 * dy))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,9 +322,13 @@ pub fn text_x(lb: &ListBox, lay: &Layout, icons: &[Option<Canvas>]) -> i32 {
 }
 
 /// The width a row's label is cut to at scale `s`, in device px: from its label x to 2 px
-/// short of the rows' right edge.
+/// short of the rows' right edge, or of the meters' gap in a list with meters.
 fn label_room(lb: &ListBox, lay: &Layout, icons: &[Option<Canvas>], s: i32) -> i32 {
-    (lay.inner.width - text_x(lb, lay, icons) - 2) * s
+    let meter = match lb.meters.is_empty() {
+        true => 0,
+        false => lay.text.len(METER_RIGHT + METER_GAP) + peakmeter::WIDTH - 2,
+    };
+    (lay.inner.width - text_x(lb, lay, icons) - 2 - meter) * s
 }
 
 /// The rows [`draw`] shows (a partly shown last one included) whose labels it cuts to end in
@@ -325,7 +373,11 @@ pub fn draw(
     let inner = lay.inner.scaled(s);
     let rh = lay.row_h * s;
     // A taller row (grown text) centres its check box and icon down the row.
-    let icon_dy = (lay.row_h - lay.icon - 1) / 2 * s;
+    let icon_dy = match lb.tall {
+        true => (lay.row_h - lay.icon) / 2 * s,
+        false => (lay.row_h - lay.icon - 1) / 2 * s,
+    };
+
     let slot = lay.icon * s;
     let mut y = inner.y;
     for i in lb.top..lb.items.len() {
@@ -364,6 +416,12 @@ pub fn draw(
             let clip = Rect::new(icon_x, iy, ic.width as i32, ic.height as i32).intersect(&inner);
             c.blit_over_clipped(icon_x, iy, ic, clip);
         }
+        let detail = lb.detail.get(i).filter(|d| !d.is_empty());
+        // A tall row's label fills its top half and its detail the half under it.
+        let line_h = match lb.tall && detail.is_some() {
+            true => lay.row_h / 2 * s,
+            false => rh,
+        };
         let tx = inner.x + text_x(lb, lay, icons) * s;
         let label = text.ellipsize(&lb.items[i], label_room(lb, lay, icons, s), false, px);
         let tw = text.measure(&label, false, px);
@@ -375,17 +433,28 @@ pub fn draw(
             (cs.button_text, None)
         };
         if let Some(bg) = bg {
-            c.fill_rect(Rect::new(tx - 2 * s, y, tw + 4 * s, rh).intersect(&row), bg);
+            c.fill_rect(
+                Rect::new(tx - 2 * s, y, tw + 4 * s, line_h).intersect(&row),
+                bg,
+            );
         }
         // A partly shown row keeps the baseline of a whole one; only the clip shrinks.
-        let tr = Rect::new(tx, y, (inner.right() - tx).max(0), rh);
+        let tr = Rect::new(tx, y, (inner.right() - tx).max(0), line_h);
         text.draw_clipped(c, tr, row, &label, false, fg, Align::Left, px);
-        if let Some(d) = lb.detail.get(i).filter(|d| !d.is_empty()) {
-            let dx = tx + tw + DETAIL_GAP * s;
-            let dw = (inner.right() - dx - 2 * s).max(0);
+        if let Some(d) = detail {
+            let (dx, dy, dw) = match lb.tall {
+                true => (tx, y + line_h, label_room(lb, lay, icons, s)),
+                false => {
+                    let dx = tx + tw + DETAIL_GAP * s;
+                    (dx, y, (inner.right() - dx - 2 * s).max(0))
+                }
+            };
             let shown = text.ellipsize(d, dw, false, px);
-            let dr = Rect::new(dx, y, dw, rh);
+            let dr = Rect::new(dx, dy, dw, line_h);
             text.draw_clipped(c, dr, row, &shown, false, cs.gray_text, Align::Left, px);
+        }
+        if let (Some(Some(m)), Some(r)) = (lb.meters.get(i), meter_rect(lb, lay, i)) {
+            c.with_clip(inner, |c| peakmeter::draw(c, p, m, &peakmeter::layout(r)));
         }
         y += rh;
     }
@@ -423,6 +492,9 @@ pub fn access(
             o.set_toggled(checked.into());
         }
         let oid = tree.push(id, i, o);
+        if let (Some(Some(m)), Some(r)) = (lb.meters.get(i), meter_rect(lb, lay, i)) {
+            peakmeter::access(m, &peakmeter::layout(r), tree, oid);
+        }
         if lb.selected == Some(i) {
             focus = oid;
         }
@@ -804,6 +876,100 @@ mod tests {
             cs.window.argb(),
             "window between the highlight and the detail"
         );
+    }
+
+    /// A tall list with meters in each look at scale 1 and 2: 36 px rows with a 32 px icon, the
+    /// label in the top half and the detail in the bottom half, a meter at each row's right end
+    /// that the label's room stops short of.
+    #[test]
+    fn tall_rows_set_the_detail_under_the_label_and_a_meter_at_the_end() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let on = |level| {
+            Some(PeakMeter {
+                level,
+                enabled: true,
+            })
+        };
+        let lb = ListBox {
+            tall: true,
+            detail: ["Default Device", "Ready", "Disabled"]
+                .map(String::from)
+                .to_vec(),
+            greyed: vec![false, false, true],
+            meters: vec![
+                on(0.6),
+                on(0.0),
+                Some(PeakMeter {
+                    level: 0.0,
+                    enabled: false,
+                }),
+            ],
+            ..ListBox::new(
+                ["Speakers", "HDMI Output", "USB Headset"]
+                    .map(String::from)
+                    .to_vec(),
+                Some(0),
+            )
+        };
+        let frame = Rect::new(0, 0, 300, 3 * TALL_ROW_H + 4);
+        let mut got = Vec::new();
+        for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let theme = crate::interfaces::theme_for(interface);
+            let text = TextRenderer::load(&theme.fonts);
+            let cm = theme.controls();
+            let lay = layout(&lb, frame, &cm);
+            assert_eq!((lay.row_h, lay.icon, lay.visible), (TALL_ROW_H, 32, 3));
+            assert_eq!(
+                meter_rect(&lb, &lay, 1),
+                Some(Rect::new(
+                    298 - 4 - peakmeter::WIDTH,
+                    2 + TALL_ROW_H + 3,
+                    9,
+                    30
+                )),
+                "{interface:?}"
+            );
+            assert_eq!(tall_meter_light(&cm), 30 - 4, "inside the meter's frame");
+            for s in [1, 2] {
+                let icons: Vec<_> = (0..3)
+                    .map(|_| Some(crate::art::standin::draw(&["audio-speakers"], 32, s)))
+                    .collect();
+                let drawn = |lb: &ListBox| {
+                    let mut c = Canvas::with_scale(frame.width as u32, frame.height as u32, s);
+                    draw(&mut c, &text, &theme.paint(), lb, &lay, &icons, None, 11);
+                    c
+                };
+                let c = drawn(&lb);
+                let bare = |f: fn(&mut ListBox)| {
+                    let mut l = lb.clone();
+                    f(&mut l);
+                    drawn(&l)
+                };
+                let (no_label, no_detail) = (
+                    bare(|l| l.items = vec![String::new(); 3]),
+                    bare(|l| l.detail = vec![" ".into(); 3]),
+                );
+                let row = 1;
+                // `Canvas::get` reads logical px.
+                let top = 2 + row * TALL_ROW_H;
+                let half = TALL_ROW_H / 2;
+                let x0 = 2 + text_x(&lb, &lay, &icons);
+                let inked = |other: &Canvas, y0: i32| {
+                    (y0..y0 + half).any(|y| (x0..x0 + 60).any(|x| c.get(x, y) != other.get(x, y)))
+                };
+                let at = format!("{interface:?} scale {s}");
+                assert!(inked(&no_label, top), "{at}: the label in the top half");
+                assert!(!inked(&no_label, top + half), "{at}: no label below");
+                assert!(
+                    inked(&no_detail, top + half),
+                    "{at}: the detail in the bottom half"
+                );
+                assert!(!inked(&no_detail, top), "{at}: no detail above");
+                got.push((at, crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("controls/listbox_tall", &got);
     }
 
     /// Draws a list with icons, plain and with check boxes, in each look at 100-200% text, scale 1

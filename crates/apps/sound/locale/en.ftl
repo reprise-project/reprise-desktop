@@ -19,8 +19,10 @@ mixer-playback = V&olume...
 mixer-recording = Vol&ume...
 no-playback-devices = No Playback Devices
 no-recording-devices = No Recording Devices
-entry-disabled = { $name } (Disabled)
-entry-default = { $name } (Default)
+# A device row's state, on the line under its name.
+state-default = Default Device
+state-ready = Ready
+state-disabled = Disabled
 set-default = &Set Default
 disable = &Disable
 enable = &Enable
