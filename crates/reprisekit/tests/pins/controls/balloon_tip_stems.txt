@@ -4,6 +4,6 @@ Classic window x2 down 193ee24122cfe6a2
 Blue x1 down 0a902b18c8d4a4b5
 Blue x2 down 6cdaee4ec5ac2bf2
 Blue window x2 down 99b19575621198d9
-Glass x1 down 6d5dd7001257cfc2
-Glass x2 down 88e0e52b4aa1bcf5
-Glass window x2 down 2d1571728f8b9c3c
+Glass x1 down 5348362d15a19e49
+Glass x2 down 147b62e48b44fed1
+Glass window x2 down fae06d21846a8fa8

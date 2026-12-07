@@ -10,7 +10,7 @@ use crate::look::widgets::{
 };
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Insets, Rect, rounded_border, rounded_fill};
-use crate::style::{BalloonLook, DropShadow};
+use crate::style::{BalloonLook, BalloonShadow};
 use crate::taskbar::Edge;
 use crate::text::{Align, TextRenderer, wrap, wrap_capped};
 use crate::textedit::{Caret, EditKey, Preedit, TextEdit, field_index_at};
@@ -302,7 +302,7 @@ pub fn balloon_size(text: &TextRenderer, theme: &Theme, title: &str, body: &str)
     };
     match balloon_look(theme) {
         Some(b) => {
-            let shadow = b.shadow.map_or(0, |_| DropShadow::N as i32);
+            let shadow = b.shadow.map_or(0, |_| BalloonShadow::REACH);
             let w = widest(b.title_px * s as u32, false) + (2 * b.icon_at.0 + shadow) * s;
             let h = (b.tail.2 + b.body_y + b.bottom + shadow) * s + n * b.line_h * s;
             (w, h)
@@ -350,7 +350,7 @@ pub fn draw_balloon_tip_at(
     let mut c = Canvas::with_scale(w as u32, h as u32, canvas_scale);
     let down = stem == Stem::Down;
     if let Some(b) = balloon_look(theme) {
-        let shadow = b.shadow.map_or(0, |_| DropShadow::N as i32 * s);
+        let shadow = b.shadow.map_or(0, |_| BalloonShadow::REACH * s);
         let stem_h = b.tail.2 * s;
         let top = if down { 0 } else { stem_h };
         let bubble = Rect::new(0, top, w - shadow, h - stem_h - shadow);
@@ -461,8 +461,10 @@ pub fn place_balloon(cursor: (i32, i32), size: (i32, i32), screen: Rect) -> (i32
     keep_in(screen, (cursor.0 + dx - STEM_X, cursor.1 + dy), size)
 }
 
-/// The notification balloon's metrics (logical px): 300 px wide at 100% text, 10 px
-/// padding, an 18x12 tail under the body's right end and 6 px corners.
+/// The notification balloon's metrics (logical px): as wide as its text, between 200 and
+/// 300 px at 100% text, 10 px padding, an 18x12 tail under the body's right end and 6 px
+/// corners.
+const NOTIFY_MIN_W: i32 = 200;
 const NOTIFY_W: i32 = 300;
 const NOTIFY_PAD: i32 = 10;
 const NOTIFY_TAIL_W: i32 = 18;
@@ -507,7 +509,7 @@ pub struct NotifyReply<'a> {
 pub struct NotifyLayout {
     pub width: i32,
     /// The canvas: the bubble, the tail under (or over) it and the
-    /// shadow under it.
+    /// shadow under both.
     pub height: i32,
     pub bubble_w: i32,
     pub bubble_h: i32,
@@ -526,6 +528,8 @@ pub struct NotifyLayout {
     pub send: Option<Rect>,
     /// Where the notice's picture goes ([`NotifyLayout::with_picture`]), framed just outside.
     pub picture: Option<Rect>,
+    /// The icon's side, device px.
+    pub icon_px: i32,
     placeholder: String,
     send_label: String,
     lines: Vec<String>,
@@ -589,8 +593,11 @@ pub(crate) fn title_lines(
 /// ([`flow_buttons`]). With `reply` the first row holds the reply field and
 /// send button instead, the balloon keeping the rows' height so expanding the
 /// reply leaves the size alone. A look with its own balloon ([`BalloonLook`])
-/// places the icon, text and close box and sizes the tail. The balloon widens with the text
-/// size, and a title too long for its line wraps like the body.
+/// places the icon, text and close box and sizes the tail. The balloon is as wide as its title,
+/// body or buttons need, from [`NOTIFY_MIN_W`] to [`NOTIFY_W`] grown with the text size; a title
+/// or body line too long for that wraps. A `wide` notice (one with a picture or an inline reply)
+/// takes the most, so the picture and the reply field keep their room.
+#[expect(clippy::too_many_arguments)]
 pub fn notify_layout(
     theme: &Theme,
     text: &TextRenderer,
@@ -599,12 +606,35 @@ pub fn notify_layout(
     actions: &[&str],
     icons: &[bool],
     reply: Option<NotifyReply>,
+    wide: bool,
 ) -> NotifyLayout {
     let s = theme.scale.max(1);
     let size = theme.fonts.size_px;
-    let w = theme.text.len(NOTIFY_W) * s;
     let pad = NOTIFY_PAD * s;
     let look = balloon_look(theme);
+    let gap = BUTTON_GAP * s;
+    let shown = actions.len().min(NOTIFY_BUTTONS);
+    let more = actions.len() > NOTIFY_BUTTONS;
+    let iconic = |i: usize| icons.get(i).copied().unwrap_or(false);
+    let mut widths: Vec<i32> = actions[..shown]
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            if iconic(i) {
+                ICON_BUTTON_W * s
+            } else {
+                (text.measure(a, false, size) + 2 * NOTIFY_LABEL_PAD * s).max(BUTTON_W * s)
+            }
+        })
+        .collect();
+    if more {
+        widths.push(theme.text.len(NOTIFY_MORE_W) * s);
+    }
+    let w = if wide {
+        theme.text.len(NOTIFY_W) * s
+    } else {
+        notify_width(theme, text, look.as_ref(), title, body, &widths)
+    };
     // The icon, the text's left edge and width, the title's box and
     // size, the body's first line and pitch, the room under the body,
     // the close box, the tail's length and the shadow's reach.
@@ -619,7 +649,7 @@ pub fn notify_layout(
                 b.line_h * s,
                 Rect::new(w - cx * s, cy * s, cw * s, ch * s),
                 b.tail.2 * s,
-                b.shadow.map_or(0, |_| DropShadow::N as i32 * s),
+                b.shadow.map_or(0, |_| BalloonShadow::REACH * s),
             )
         }
         None => {
@@ -659,24 +689,6 @@ pub fn notify_layout(
     };
     let text_bottom = body_y + n * line_h;
 
-    let shown = actions.len().min(NOTIFY_BUTTONS);
-    let more = actions.len() > NOTIFY_BUTTONS;
-    let gap = BUTTON_GAP * s;
-    let iconic = |i: usize| icons.get(i).copied().unwrap_or(false);
-    let mut widths: Vec<i32> = actions[..shown]
-        .iter()
-        .enumerate()
-        .map(|(i, a)| {
-            if iconic(i) {
-                ICON_BUTTON_W * s
-            } else {
-                (text.measure(a, false, size) + 2 * NOTIFY_LABEL_PAD * s).max(BUTTON_W * s)
-            }
-        })
-        .collect();
-    if more {
-        widths.push(theme.text.len(NOTIFY_MORE_W) * s);
-    }
     let flow = flow_buttons(&widths, w - 2 * pad, gap);
     let (bh, y0) = (
         theme.text.len(BUTTON_H) * s,
@@ -716,7 +728,7 @@ pub fn notify_layout(
     };
     NotifyLayout {
         width: w + shadow,
-        height: bubble_h + tail_h.max(shadow),
+        height: bubble_h + tail_h + shadow,
         bubble_w: w,
         bubble_h,
         bubble_y: 0,
@@ -727,6 +739,7 @@ pub fn notify_layout(
         field,
         send,
         picture: None,
+        icon_px: look.as_ref().map_or(theme.icon_size(), |b| b.icon * s),
         placeholder: reply.map_or_else(String::new, |r| r.placeholder.to_string()),
         send_label: reply.map_or_else(String::new, |r| r.send.to_string()),
         lines,
@@ -741,6 +754,50 @@ pub fn notify_layout(
         tail_h,
         shadow,
     }
+}
+
+/// The bubble's width for `title`, `body` and buttons `widths` wide on one row, between
+/// [`NOTIFY_MIN_W`] and [`NOTIFY_W`] grown with the text size, device px.
+fn notify_width(
+    theme: &Theme,
+    text: &TextRenderer,
+    look: Option<&BalloonLook>,
+    title: &str,
+    body: &str,
+    widths: &[i32],
+) -> i32 {
+    let s = theme.scale.max(1);
+    let size = theme.fonts.size_px;
+    let pad = NOTIFY_PAD * s;
+    let (most, least) = (
+        theme.text.len(NOTIFY_W) * s,
+        theme.text.len(NOTIFY_MIN_W) * s,
+    );
+    // The text's left edge, its right margin, the title's right margin past the close box, and
+    // the title's face.
+    let (text_x, right, title_right, title_px, bold) = match look {
+        Some(b) => (
+            b.text_x * s,
+            b.right * s,
+            (b.close.0 + 4) * s,
+            b.title_px * s as u32,
+            false,
+        ),
+        None => (pad + theme.icon_size() + pad, pad, pad + 12 * s, size, true),
+    };
+    let mut lines = wrap(text, body, most - text_x - right, size);
+    lines.truncate(NOTIFY_BODY_LINES);
+    let widest = lines.iter().map(|l| text.measure(l, false, size)).max();
+    let row = widths.iter().sum::<i32>() + (widths.len() as i32 - 1).max(0) * BUTTON_GAP * s;
+    [
+        text_x + text.measure(title, bold, title_px) + title_right,
+        text_x + widest.unwrap_or(0) + right,
+        2 * pad + row,
+    ]
+    .into_iter()
+    .max()
+    .unwrap_or(0)
+    .clamp(least, most)
 }
 
 /// One button of a [`flow_buttons`] row: its left from the room's left, width and row.
@@ -864,7 +921,7 @@ impl NotifyLayout {
         let below = if to > 0 {
             self.shadow
         } else {
-            self.tail_h.max(self.shadow)
+            self.tail_h + self.shadow
         };
         NotifyLayout {
             bubble_y: to,

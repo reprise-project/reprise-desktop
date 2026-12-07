@@ -262,6 +262,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
             &["Install", "Later"],
             &[],
             None,
+            false,
         );
         let pushed = Some(tooltip::NotifyHit::Button(0));
         let reply = tooltip::notify_layout(
@@ -275,6 +276,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
                 placeholder: "Write a reply",
                 send: "Send",
             }),
+            true,
         );
         let typed = reprisekit::textedit::TextEdit::new("Sounds good", false);
         let caret = reprisekit::textedit::Caret::Shown;

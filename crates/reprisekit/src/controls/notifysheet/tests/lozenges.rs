@@ -270,6 +270,7 @@ fn a_balloons_parts_are_its_rects() {
         &["Open", "Later"],
         &[],
         None,
+        false,
     );
     let p = lay.parts();
     assert_eq!(

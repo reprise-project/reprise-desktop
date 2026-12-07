@@ -1413,6 +1413,7 @@ pub fn render_balloon_pictures(scale: i32) -> Canvas {
                 &["Edit", "Show in Folder"],
                 &[],
                 None,
+                picture.is_some(),
             );
             let lay = match picture {
                 Some(p) => lay.with_picture(&theme, (p.width, p.height)),

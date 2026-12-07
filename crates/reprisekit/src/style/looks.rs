@@ -183,7 +183,7 @@ pub struct CaptionTabLook {
     pub other_ink: (Color, Color),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BalloonLook {
     pub frame: Color,
     pub fill: (Color, Color),
@@ -203,7 +203,23 @@ pub struct BalloonLook {
     pub cross_at: (i32, i32),
     pub cross: &'static [u16],
     pub cross_ink: (Color, Color),
-    pub shadow: Option<&'static DropShadow>,
+    /// The notification's icon's side, design px.
+    pub icon: i32,
+    pub shadow: Option<BalloonShadow>,
+}
+
+/// A balloon's shadow, cast by its outline (bubble and tail) moved `offset` right and down and
+/// softened over `blur` (Gaussian standard deviation), black at `opacity`; design px.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BalloonShadow {
+    pub opacity: f64,
+    pub blur: f64,
+    pub offset: f64,
+}
+
+impl BalloonShadow {
+    /// How far past the outline's right and bottom the shadow is drawn, design px.
+    pub const REACH: i32 = 5;
 }
 
 /// A notification sheet's outline. Every `match` on it is exhaustive, so a

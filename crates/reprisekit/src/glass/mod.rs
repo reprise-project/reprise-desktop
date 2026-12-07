@@ -702,7 +702,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         .with_start_popup(menus::start_popup_look(s.mode))
         .with_selection_box(selbox::BOX)
         .with_caption_tabs(caption_tabs(title_ink))
-        .with_balloon(balloon::look(s.mode, fields::drop_list(s.mode).shadow))
+        .with_balloon(balloon::look(s.mode))
         .with_notify(notify::look(s))
         .with_flyout(flyouts::look(s.mode))
         .with_panes(panes::look(s.mode))
