@@ -281,10 +281,50 @@ fn a_window_wider_than_the_layout_draws_its_whole_caption_across_two_outputs() {
 }
 
 #[test]
-fn a_huge_clients_full_blur_region_draws_glass_no_larger_than_the_layout() {
-    let client = (32767, 32767);
-    let rects = client_glass_rects(client, &[Rect::new(0, 0, 32767, 32767)], (1920, 1080));
-    assert_eq!(rects, vec![Rect::new(0, 0, 1920, 1080)]);
+fn a_blur_rect_keeps_its_size_past_the_outputs_up_to_16384_device_px_a_side() {
+    let wide = [Rect::new(0, 0, 2600, 1400)];
+    assert_eq!(client_glass_rects((2600, 1400), &wide, 1), wide);
+    assert_eq!(client_glass_rects((2600, 1400), &wide, 2), wide);
+    let long = [Rect::new(0, 0, 32767, 78)];
+    assert_eq!(
+        client_glass_rects((32767, 300), &long, 1),
+        [Rect::new(0, 0, 16384, 78)]
+    );
+    assert_eq!(
+        client_glass_rects((32767, 300), &long, 2),
+        [Rect::new(0, 0, 8192, 78)]
+    );
+}
+
+#[test]
+fn a_huge_clients_blur_region_is_cut_at_the_bottom_to_16384_by_2048_device_px_in_all() {
+    let whole = [Rect::new(0, 0, 32767, 32767)];
+    assert_eq!(
+        client_glass_rects((32767, 32767), &whole, 1),
+        [Rect::new(0, 0, 16384, 2048)]
+    );
+    assert_eq!(
+        client_glass_rects((32767, 32767), &whole, 2),
+        [Rect::new(0, 0, 8192, 1024)]
+    );
+    let rects = client_glass_rects(
+        (16384, 4000),
+        &[
+            Rect::new(0, 3000, 16384, 1000),
+            Rect::new(0, 1500, 16384, 1500),
+            Rect::new(0, 0, 16384, 1500),
+        ],
+        1,
+    );
+    assert_eq!(
+        rects,
+        [Rect::new(0, 0, 16384, 1500), Rect::new(0, 1500, 16384, 548)],
+        "from the top down: the second takes what the first left, the bottom one gets none"
+    );
+}
+
+#[test]
+fn a_blur_rect_is_clipped_to_the_client() {
     let rects = client_glass_rects(
         (400, 300),
         &[
@@ -292,7 +332,7 @@ fn a_huge_clients_full_blur_region_draws_glass_no_larger_than_the_layout() {
             Rect::new(390, 290, 50, 50),
             Rect::new(500, 0, 10, 10),
         ],
-        (1920, 1080),
+        1,
     );
     assert_eq!(
         rects,

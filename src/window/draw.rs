@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use reprisekit::classic::frame::{FrameGeometry, FrameHit, FrameState, frame_canvas_size};
 use reprisekit::controls::captiontabs::{self, CaptionTabs, TabEntry};
+use reprisekit::frame::FRAME_CANVAS_MAX;
 use reprisekit::glass::{Material, shadow, tint};
 use reprisekit::look::Sheet;
 use reprisescene::{BufferId, Input, NodeId, TreeId};
@@ -493,7 +494,6 @@ impl State {
         };
         let [r, g, b] = tint::backing(&self.config.glass, surface).map(|v| f32::from(v) / 255.0);
         let fill = Color32F::new(r, g, b, 1.0);
-        let layout = self.layout_box(None);
         let State { scene, windows, .. } = self;
         let Some(win) = windows.iter_mut().find(|x| x.id == w) else {
             return;
@@ -501,7 +501,7 @@ impl State {
         let rects: Vec<Rect> = match opens {
             true if win.has_frame() => {
                 let size = (win.geom.client.width, win.geom.client.height);
-                client_glass_rects(size, &win.blur, (layout.width, layout.height))
+                client_glass_rects(size, &win.blur, scale)
             }
             _ => Vec::new(),
         };
@@ -637,14 +637,29 @@ impl State {
     }
 }
 
-/// The `blur` rects (client coordinates) the frame's glass draws under a client of `size`: each
-/// clipped to the client and capped at `limit` so a client's own geometry cannot size a canvas.
-pub(super) fn client_glass_rects(size: (i32, i32), blur: &[Rect], limit: (i32, i32)) -> Vec<Rect> {
+/// The most device px the glass under one window's client covers, all its rects together.
+const CLIENT_GLASS_AREA: i64 = FRAME_CANVAS_MAX as i64 * 2048;
+
+/// The `blur` rects (client coordinates) the frame's glass draws at `scale` under a client of
+/// `size`: each clipped to the client, its sides cut at [`FRAME_CANVAS_MAX`] device px, and from
+/// the top down cut at the bottom to what [`CLIENT_GLASS_AREA`] has left, so a client's own
+/// geometry cannot size a canvas. Never cut at the outputs' size.
+pub(super) fn client_glass_rects(size: (i32, i32), blur: &[Rect], scale: i32) -> Vec<Rect> {
+    let scale = scale.max(1);
+    let side = FRAME_CANVAS_MAX / scale;
+    let mut left = CLIENT_GLASS_AREA / i64::from(scale * scale);
     let client = Rect::new(0, 0, size.0, size.1);
-    blur.iter()
-        .map(|b| {
-            let r = b.intersect(&client);
-            Rect::new(r.x, r.y, r.width.min(limit.0), r.height.min(limit.1))
+    let mut rects: Vec<Rect> = blur.iter().map(|b| b.intersect(&client)).collect();
+    rects.sort_by_key(|r| r.y);
+    rects
+        .into_iter()
+        .filter(|r| !r.is_empty())
+        .map(|r| {
+            let width = r.width.min(side);
+            let rows = i32::try_from(left / i64::from(width)).unwrap_or(i32::MAX);
+            let height = r.height.min(side).min(rows);
+            left -= i64::from(width) * i64::from(height);
+            Rect::new(r.x, r.y, width, height)
         })
         .filter(|r| !r.is_empty())
         .collect()
