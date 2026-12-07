@@ -6,6 +6,7 @@ use crate::compositor::{SceneOwner, State};
 use crate::glass::{self, Backdrop};
 use crate::input::BTN_LEFT;
 use crate::output::upload_scaled;
+use crate::popupfade::PopupKey;
 use crate::raster::Rect;
 use reprisekit::icon::ICON_SIZE;
 use reprisekit::taskbar::Edge;
@@ -85,7 +86,7 @@ fn open(state: &mut State, output: Output) {
         glass_tree,
         glass: Backdrop::new(&state.glass),
         buffer,
-        output,
+        output: output.clone(),
         layout: FlyoutLayout::compute(&state.config.theme, 0),
         at: (0, 0),
         ids: Vec::new(),
@@ -99,6 +100,10 @@ fn open(state: &mut State, output: Output) {
         return;
     };
     tray.flyout = Some(v);
+    let from = crate::popupfade::reclaim(state, &PopupKey::TrayFlyout(output.clone()));
+    if crate::popupfade::fades(state) {
+        crate::popupfade::arrive(state, tree, output, from.unwrap_or(0.0));
+    }
     // The ^ draws pressed while the flyout is open; its bar's redraw
     // lists the items (`bar_redrawn`).
     match bar {
@@ -119,7 +124,8 @@ pub fn close(state: &mut State) {
     let Some(v) = state.tray.as_mut().and_then(|t| t.flyout.take()) else {
         return;
     };
-    state.destroy_redrawn(v.tree);
+    let key = PopupKey::TrayFlyout(v.output.clone());
+    crate::popupfade::leave(state, v.tree, key, Some((v.glass, v.glass_tree)));
     if let Some(bar) = bar_on(state, &v.output) {
         state.redraw_taskbar(bar);
     }
@@ -364,16 +370,17 @@ mod tests {
         assert_eq!(place(cell, (104, 56), &left, usable), (60, 880));
     }
 
-    #[test]
-    fn a_flyout_at_the_outputs_bottom_edge_keeps_its_shadow_off_the_output_below() {
+    /// Fills `h`'s tray with five passive items, so the ^ shows; the returned ends keep it.
+    fn passive_items(
+        h: &mut crate::harness::Harness,
+    ) -> (
+        std::sync::mpsc::Sender<crate::tray::TrayEvent>,
+        std::os::fd::OwnedFd,
+        async_channel::Receiver<crate::tray::TrayCommand>,
+    ) {
         use crate::tray::{TrayEvent, TrayItem};
         use std::os::fd::AsRawFd;
-        let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
-        let top = h.output("TEST-1", 1024, 768);
-        let below = h.output("TEST-2", 1024, 768);
-        below.change_current_state(None, None, None, Some((0, 768).into()));
-        let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
+        let (tx, wake, heard) = crate::tray::headless(&mut h.state);
         for id in ["a", "b", "c", "d", "e"] {
             let item = TrayItem {
                 id: id.into(),
@@ -397,6 +404,44 @@ mod tests {
         let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
         assert_eq!(wrote, 8);
         h.dispatch();
+        (tx, wake, heard)
+    }
+
+    #[test]
+    fn the_flyout_fades_in_and_closed_fades_out_from_where_it_got() {
+        let mut h = crate::harness::Harness::new();
+        let out = h.output("TEST-1", 1024, 768);
+        let _tray = passive_items(&mut h);
+        open(&mut h.state, out.clone());
+        let tree = view(&mut h.state).expect("the flyout is open").tree;
+        assert_eq!(h.state.scene.opacity(tree), Some(0.0), "it starts unseen");
+        let t = std::time::Instant::now() + std::time::Duration::from_millis(75);
+        crate::animclock::step(&mut h.state, t);
+        let half = h.state.scene.opacity(tree).unwrap();
+        assert!((half - 0.5).abs() < 0.02, "half way in: {half}");
+        close(&mut h.state);
+        assert_eq!(h.state.popup_fades.leaving(), [tree]);
+        open(&mut h.state, out);
+        let again = view(&mut h.state).expect("the flyout is open again").tree;
+        assert_eq!(
+            h.state.scene.opacity(tree),
+            None,
+            "the fading flyout gave way"
+        );
+        let at = h.state.scene.opacity(again).unwrap();
+        assert!((at - half).abs() < 0.02, "it goes on from {half}, got {at}");
+        crate::animclock::step(&mut h.state, t + std::time::Duration::from_secs(1));
+        assert_eq!(h.state.scene.opacity(again), Some(1.0));
+    }
+
+    #[test]
+    fn a_flyout_at_the_outputs_bottom_edge_keeps_its_shadow_off_the_output_below() {
+        let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        let top = h.output("TEST-1", 1024, 768);
+        let below = h.output("TEST-2", 1024, 768);
+        below.change_current_state(None, None, None, Some((0, 768).into()));
+        let _tray = passive_items(&mut h);
         open(&mut h.state, top.clone());
         let theme = h.state.config.theme.clone();
         let two_rows = FlyoutLayout::compute(&theme, 5);

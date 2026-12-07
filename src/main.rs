@@ -110,6 +110,7 @@ mod overviewview;
 mod panels;
 mod peek;
 mod pointers;
+mod popupfade;
 mod popupgrab;
 mod popups;
 mod previewmedia;

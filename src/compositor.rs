@@ -535,6 +535,8 @@ pub struct State {
     pub bar_hide: crate::autohideview::BarHide,
     /// Shell animations stepped on the frame clock (`animclock`).
     pub anim_clock: crate::animclock::AnimClock,
+    /// Closed popups fading out, and the tray flyout fading in (`popupfade`).
+    pub popup_fades: crate::popupfade::PopupFades,
     pub attention_flash: crate::attention::Flash,
     pub peek: crate::peek::Peek,
     pub titles: crate::retitle::Flush,
@@ -1004,6 +1006,7 @@ impl State {
             snap_bar: Default::default(),
             bar_hide: Default::default(),
             anim_clock: Default::default(),
+            popup_fades: Default::default(),
             attention_flash: Default::default(),
             peek: Default::default(),
             titles: Default::default(),

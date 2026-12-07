@@ -10,6 +10,7 @@ use crate::{
     compositor::{SceneOwner, State},
     config::{MenuAnimation, MenuEntry},
     output::upload_scaled,
+    popupfade::PopupKey,
     raster::{Canvas, Rect},
     startmenu::{MenuItem, MenuLayout, MenuStyle, draw_menu, draw_menu_shadow, shadow_reach},
     taskbar::{JumpRow, TaskbarCommand},
@@ -234,7 +235,7 @@ impl State {
         let buffer = scene.buffer_create(tree);
         scene.set_position(tree, x, y);
         let rect = Rect::new(x, y, layout.width, layout.height);
-        let opening = match self.config.menu_opening() {
+        let mut opening = match self.config.menu_opening() {
             MenuAnimation::None => None,
             MenuAnimation::Fade => Some(Opening::Fade),
             MenuAnimation::Slide => Some(Opening::Unroll(match self.menus.last() {
@@ -254,9 +255,19 @@ impl State {
                 }
             })),
         };
-        if opening == Some(Opening::Fade) {
+        let key = PopupKey::Menu {
+            depth,
+            rect,
+            output: output.clone(),
+        };
+        let reclaimed = crate::popupfade::reclaim(self, &key).filter(|_| opening.is_some());
+        if let Some(at) = reclaimed {
+            opening = Some(Opening::Fade);
+            self.scene.set_opacity(tree, at);
+        } else if opening == Some(Opening::Fade) {
             self.scene.set_opacity(tree, 0.0);
         }
+        let opened = crate::popupfade::opened_at(self, reclaimed.unwrap_or(0.0));
         self.menus.push(Menu {
             tree,
             buffer,
@@ -273,13 +284,13 @@ impl State {
             from,
             parent_row: None,
             skin: Skin::Theme,
-            opened: Instant::now(),
+            opened,
             opening,
             shift: (0, 0),
             icons: RowIcons::default(),
         });
         if opening.is_some() {
-            self.open_menu_frame(self.menus.len() - 1, 0.0);
+            self.open_menu_frame(self.menus.len() - 1, reclaimed.unwrap_or(0.0));
             self.animate(crate::animclock::Anim::MenuOpen);
         }
         crate::autohideview::poke(self);
@@ -571,7 +582,7 @@ impl State {
         }
         while self.menus.len() > depth + 1 {
             if let Some(m) = self.menus.pop() {
-                self.destroy_redrawn(m.tree);
+                self.menu_leaves(m, self.menus.len());
             }
         }
         crate::access::touch(self);
@@ -587,8 +598,8 @@ impl State {
         if self.menus.is_empty() {
             return;
         }
-        for m in std::mem::take(&mut self.menus) {
-            self.destroy_redrawn(m.tree);
+        for (depth, m) in std::mem::take(&mut self.menus).into_iter().enumerate() {
+            self.menu_leaves(m, depth);
         }
         self.menus_emptied();
     }
@@ -598,7 +609,7 @@ impl State {
         let Some(m) = self.menus.pop() else {
             return;
         };
-        self.destroy_redrawn(m.tree);
+        self.menu_leaves(m, self.menus.len());
         if self.menus.is_empty() {
             crate::tray::menus_closed(self);
             crate::tooltip::menus_closed(self);
@@ -609,6 +620,19 @@ impl State {
             crate::tooltip::menus_closed_above(self, self.menus.len() - 1);
             crate::access::touch(self);
         }
+    }
+
+    /// Closed menu `m`, which was at `depth`, fades out (`popupfade`).
+    fn menu_leaves(&mut self, m: Menu, depth: usize) {
+        let key = PopupKey::Menu {
+            depth,
+            rect: Rect::new(m.x, m.y, m.layout.width, m.layout.height),
+            output: m.output,
+        };
+        if let Some(Opening::Unroll(_)) = m.opening {
+            crate::popupfade::unrolled_so_far(self, m.tree, m.opened);
+        }
+        crate::popupfade::leave(self, m.tree, key, None);
     }
 
     fn menus_emptied(&mut self) {
@@ -706,7 +730,7 @@ impl State {
 
     /// One frame of every opening menu; whether one still opens.
     pub(crate) fn menu_open_step(&mut self, now: Instant) -> bool {
-        let ms = self.config.theme.metrics.menu_fade_ms.max(1) as f32;
+        let ms = crate::popupfade::open_ms(self);
         let mut done = true;
         let trees: Vec<NodeId> = self.menus.iter().map(|m| m.tree.into()).collect();
         let mut was = self.outputs_of_nodes(&trees);
@@ -718,8 +742,7 @@ impl State {
             if !was.contains(&self.menus[idx].output) {
                 was.push(self.menus[idx].output.clone());
             }
-            let since = now.saturating_duration_since(self.menus[idx].opened);
-            let t = (since.as_secs_f32() * 1000.0 / ms).min(1.0);
+            let t = crate::popupfade::progress(self.menus[idx].opened, now, ms);
             self.open_menu_frame(idx, t);
             done &= t >= 1.0;
         }

@@ -2932,3 +2932,59 @@ fn unpin_from_taskbar_never_waits_on_a_stopped_quick_launch_folder() {
         .start_row(crate::startmenu::StartRow::UnpinTaskbar(row()));
     drop(stopped);
 }
+
+#[test]
+fn a_closed_start_panel_fades_out_keeping_its_glass_then_hands_the_glass_back() {
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let bar = h.state.bars[0].tree;
+    h.state.toggle_start(bar);
+    let late = || Instant::now() + std::time::Duration::from_secs(1);
+    crate::animclock::step(&mut h.state, late());
+    let v = h.state.start_panel.as_ref().expect("Start opened");
+    let (tree, at) = (v.tree, v.at);
+    let inside = ((at.0 + 20) as f64, (at.1 + 20) as f64);
+    assert!(matches!(
+        h.state.scene_hit(inside.into()),
+        crate::input::Hit::StartPanel { .. }
+    ));
+    h.state.close_start_panel();
+    assert_eq!(h.state.popup_fades.leaving(), [tree]);
+    assert!(
+        h.state.start_backdrop.is_none(),
+        "its glass stays while it fades"
+    );
+    assert!(
+        !matches!(
+            h.state.scene_hit(inside.into()),
+            crate::input::Hit::StartPanel { .. }
+        ),
+        "a click on it goes to what is under it"
+    );
+    crate::animclock::step(
+        &mut h.state,
+        Instant::now() + std::time::Duration::from_millis(50),
+    );
+    let half = h.state.scene.opacity(tree).unwrap();
+    h.state.toggle_start(bar);
+    let v = h.state.start_panel.as_ref().expect("Start opened again");
+    assert_eq!(
+        h.state.scene.opacity(tree),
+        None,
+        "the fading panel gave way"
+    );
+    let now = h.state.scene.opacity(v.tree).unwrap();
+    assert!(
+        (now - half).abs() < 0.02,
+        "it fades back in from {half}, got {now}"
+    );
+    let tree = v.tree;
+    h.state.close_start_panel();
+    crate::animclock::step(&mut h.state, late());
+    assert_eq!(h.state.scene.opacity(tree), None, "gone at its end");
+    assert!(
+        h.state.start_backdrop.is_some(),
+        "its glass is kept for the next open"
+    );
+}

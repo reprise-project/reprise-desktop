@@ -19,6 +19,7 @@ use smithay::reexports::calloop::RegistrationToken;
 use crate::compositor::{SceneOwner, State};
 use crate::config::{MenuAnimation, MenuEntry, StartMenuStyle};
 use crate::glass::Backdrop;
+use crate::popupfade::PopupKey;
 use crate::raster::Rect;
 use crate::search::{FileSearch, Setting};
 
@@ -174,7 +175,10 @@ impl State {
         model.places = rows;
         model.user_picture = self.start_user_picture(px);
         let opening = self.config.menu_opening();
-        let unroll = (opening == MenuAnimation::Slide)
+        let reclaimed = crate::popupfade::reclaim(self, &PopupKey::StartPanel(output.clone()))
+            .filter(|_| opening != MenuAnimation::None);
+        let opened = crate::popupfade::opened_at(self, reclaimed.unwrap_or(0.0));
+        let unroll = (opening == MenuAnimation::Slide && reclaimed.is_none())
             .then(|| crate::menuview::unroll_from_bar(self.bar_placement(&output).edge));
         let scene = &mut self.scene;
         let tree = scene.tree_create(self.layers.menu);
@@ -183,7 +187,9 @@ impl State {
         crate::output::keep_on(scene, tree, &output);
         let glass_tree = scene.tree_create(tree);
         let buffer = scene.buffer_create(tree);
-        if opening == MenuAnimation::Fade {
+        if let Some(at) = reclaimed {
+            scene.set_opacity(tree, at);
+        } else if opening == MenuAnimation::Fade {
             scene.set_opacity(tree, 0.0);
         }
         self.start_panel = Some(StartPanelView {
@@ -204,7 +210,7 @@ impl State {
             places,
             pressed: None,
             hover: None,
-            opened: Instant::now(),
+            opened,
             opening: opening != MenuAnimation::None,
             unroll,
             shift: (0, 0),
@@ -260,10 +266,11 @@ impl State {
         } else {
             self.stop_caret();
         }
-        v.backdrop
-            .set(&mut self.scene, &self.glass, v.glass_tree, None);
-        self.start_backdrop = Some(v.backdrop);
-        self.destroy_redrawn(v.tree);
+        if v.opening && v.unroll.is_some() {
+            crate::popupfade::unrolled_so_far(self, v.tree, v.opened);
+        }
+        let key = PopupKey::StartPanel(v.output.clone());
+        crate::popupfade::leave(self, v.tree, key, Some((v.backdrop, v.glass_tree)));
         if let Some(b) = self.bar_mut(v.bar) {
             b.start_pressed = false;
         }

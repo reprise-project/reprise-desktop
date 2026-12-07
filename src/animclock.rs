@@ -27,6 +27,9 @@ pub enum Anim {
     MenuOpen,
     /// The Start panel fading or unrolling in, and its pictures crossfading (`startpanelview`).
     StartPanel,
+    /// Closed menus, Start panel and tray flyout fading out, and the flyout fading in
+    /// (`popupfade`).
+    PopupFade,
     /// Notification balloons sliding and Droplet beads in motion (`notifyview`).
     Notify,
     /// The wallpaper fading in over the picture before (`wallpaperview`).
@@ -47,6 +50,7 @@ impl Anim {
             Anim::TrayReveal => crate::trayreveal::step(state, now),
             Anim::MenuOpen => state.menu_open_step(now),
             Anim::StartPanel => state.start_panel_step(now),
+            Anim::PopupFade => crate::popupfade::step(state, now),
             Anim::Notify => crate::notifyview::motion::step(state, now),
             Anim::Wallpaper => state.wallpaper_fade_step(now),
             Anim::IdleDim => crate::idle::dim_step(state, now),

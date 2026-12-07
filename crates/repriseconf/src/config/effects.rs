@@ -62,7 +62,8 @@ impl SwitchAnimation {
 
 pub const EFFECTS_MS_MAX: u32 = 2000;
 
-/// How a menu or the Start panel opens over `[metrics] menu_fade_ms`.
+/// How a menu or the Start panel opens over `[metrics] menu_fade_ms`. Unless None, they fade out
+/// on close, and the tray flyout fades in and out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MenuAnimation {
     None,

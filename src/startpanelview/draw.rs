@@ -211,13 +211,12 @@ impl State {
 
     /// One frame of the open panel's opening and picture crossfades; whether either still runs.
     pub(crate) fn start_panel_step(&mut self, now: Instant) -> bool {
-        let fade = self.config.theme.metrics.menu_fade_ms.max(1) as f32;
+        let fade = crate::popupfade::open_ms(self);
         let Some(v) = self.start_panel.as_mut() else {
             return false;
         };
         if v.opening {
-            let since = now.saturating_duration_since(v.opened);
-            let t = (since.as_secs_f32() * 1000.0 / fade).min(1.0);
+            let t = crate::popupfade::progress(v.opened, now, fade);
             v.opening = t < 1.0;
             let (tree, output) = (v.tree, v.output.clone());
             if v.unroll.is_some() {

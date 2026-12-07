@@ -1684,3 +1684,211 @@ fn an_open_menu_moves_up_with_a_usable_area_whose_bottom_moved_up() {
     let (pos, _) = h.state.scene.coords(m.buffer).expect("placed");
     assert_eq!(pos.y, m.y, "drawn where it stands");
 }
+
+fn fading(menu_animation: &str, reduce_motion: bool) -> crate::harness::Harness {
+    let config = crate::config::Config::parse(&format!(
+        "[effects]\nmenu_animation = \"{menu_animation}\"\nreduce_motion = {reduce_motion}\n"
+    ))
+    .unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    h.output("TEST-2", 1024, 768);
+    h
+}
+
+fn settle(h: &mut crate::harness::Harness) {
+    crate::animclock::step(
+        &mut h.state,
+        Instant::now() + std::time::Duration::from_secs(1),
+    );
+}
+
+const CLOSE_FADE: std::time::Duration = std::time::Duration::from_millis(100);
+
+#[test]
+fn a_closed_menu_takes_no_input_and_fades_out_on_its_output_then_goes() {
+    for style in ["fade", "slide"] {
+        let mut h = fading(style, false);
+        h.state.open_desktop_menu((300, 300));
+        let tree = h.state.menus[0].tree;
+        settle(&mut h);
+        let closed = Instant::now();
+        assert!(matches!(
+            h.state.scene_hit((310.0, 310.0).into()),
+            crate::input::Hit::Menu { .. }
+        ));
+        h.state.close_menu();
+        assert!(
+            h.state.menus.is_empty(),
+            "{style}: the stack is empty at once"
+        );
+        assert_eq!(h.state.popup_fades.leaving(), [tree], "{style}");
+        assert!(
+            !matches!(
+                h.state.scene_hit((310.0, 310.0).into()),
+                crate::input::Hit::Menu { .. }
+            ),
+            "{style}: a click on it goes to what is under it"
+        );
+        crate::animclock::step(&mut h.state, closed + CLOSE_FADE / 2);
+        let half = h.state.scene.opacity(tree).unwrap();
+        assert!(
+            (half - 0.5).abs() < 0.02,
+            "{style}: half way, half shown: {half}"
+        );
+        crate::animclock::assert_steps_until(
+            &mut h.state,
+            crate::animclock::Anim::PopupFade,
+            &["TEST-1"],
+            closed + CLOSE_FADE / 2,
+            closed + CLOSE_FADE + std::time::Duration::from_millis(1),
+        );
+        assert_eq!(
+            h.state.scene.opacity(tree),
+            None,
+            "{style}: gone at its end"
+        );
+        assert!(h.state.popup_fades.leaving().is_empty());
+    }
+}
+
+#[test]
+fn a_menu_opened_again_during_its_fade_out_fades_back_in_from_where_it_got() {
+    let mut h = fading("slide", false);
+    h.state.open_desktop_menu((300, 300));
+    let old = h.state.menus[0].tree;
+    settle(&mut h);
+    let closed = Instant::now();
+    h.state.close_menu();
+    crate::animclock::step(&mut h.state, closed + CLOSE_FADE / 2);
+    let at = h.state.scene.opacity(old).unwrap();
+    h.state.open_desktop_menu((300, 300));
+    assert_eq!(h.state.scene.opacity(old), None, "the fading tree gave way");
+    assert!(h.state.popup_fades.leaving().is_empty());
+    let m = &h.state.menus[0];
+    assert_eq!(
+        m.opening,
+        Some(Opening::Fade),
+        "it fades back in, not unrolls"
+    );
+    let now = h.state.scene.opacity(m.tree).unwrap();
+    assert!((now - at).abs() < 0.02, "it starts at {at}, got {now}");
+    let tree = m.tree;
+    settle(&mut h);
+    assert_eq!(h.state.scene.opacity(tree), Some(1.0));
+}
+
+#[test]
+fn a_menu_closed_during_its_fade_in_fades_out_from_where_it_got() {
+    let mut h = fading("fade", false);
+    h.state.open_desktop_menu((300, 300));
+    let (tree, opened) = (h.state.menus[0].tree, h.state.menus[0].opened);
+    crate::animclock::step(&mut h.state, opened + std::time::Duration::from_millis(75));
+    h.state.close_menu();
+    let at = h.state.scene.opacity(tree).unwrap();
+    assert!((at - 0.5).abs() < 0.02, "half shown when it closed: {at}");
+    crate::animclock::step(&mut h.state, Instant::now() + CLOSE_FADE / 4);
+    let now = h.state.scene.opacity(tree).unwrap();
+    assert!(now < at, "it only fades out: {now}");
+}
+
+#[test]
+fn a_submenu_closing_under_its_open_parent_fades_alone() {
+    let mut h = fading("fade", false);
+    let programs = vec![MenuEntry::spawn(
+        "Test Program",
+        "utilities-terminal",
+        "true",
+    )];
+    h.state.config.startmenu = vec![MenuEntry::item(
+        "Folder",
+        "folder",
+        MenuTarget::Submenu(programs),
+    )];
+    let bar = h.state.bars[0].tree;
+    h.state.open_start_menu(bar);
+    h.state.open_submenu(0, 0);
+    settle(&mut h);
+    let (parent, sub) = (h.state.menus[0].tree, h.state.menus[1].tree);
+    h.state.close_menus_above(0);
+    assert_eq!(h.state.popup_fades.leaving(), [sub]);
+    settle(&mut h);
+    assert_eq!(
+        h.state.scene.opacity(parent),
+        Some(1.0),
+        "the parent stays whole"
+    );
+    h.state.open_submenu(0, 0);
+    settle(&mut h);
+    let sub = h.state.menus[1].tree;
+    h.state.close_menu();
+    assert_eq!(
+        h.state.popup_fades.leaving(),
+        [parent, sub],
+        "the whole stack fades together"
+    );
+}
+
+#[test]
+fn without_menu_animation_or_under_reduce_motion_a_closed_menu_goes_at_once() {
+    for (style, reduce) in [("none", false), ("fade", true)] {
+        let mut h = fading(style, reduce);
+        h.state.open_desktop_menu((300, 300));
+        let tree = h.state.menus[0].tree;
+        h.state.close_menu();
+        assert_eq!(h.state.scene.opacity(tree), None, "{style} {reduce}");
+        assert!(
+            !h.state
+                .anim_clock
+                .running(crate::animclock::Anim::PopupFade)
+        );
+    }
+}
+
+#[test]
+fn a_menu_closed_mid_unroll_fades_from_how_far_it_unrolled() {
+    let mut h = fading("slide", false);
+    h.state.open_desktop_menu((300, 300));
+    let (old, opened) = (h.state.menus[0].tree, h.state.menus[0].opened);
+    crate::harness::clock::advance(std::time::Duration::from_millis(45));
+    let ms = h.state.config.theme.metrics.menu_fade_ms as f32;
+    let t = crate::popupfade::progress(opened, Instant::now(), ms);
+    h.state.close_menu();
+    let at = h.state.scene.opacity(old).unwrap();
+    assert!(
+        at > 0.2 && at <= t + 0.02,
+        "it fades from its unroll, {t}, not whole: {at}"
+    );
+    h.state.open_desktop_menu((300, 300));
+    let now = h.state.scene.opacity(h.state.menus[0].tree).unwrap();
+    assert!(
+        now <= at + 0.02,
+        "the reopen starts no fuller than shown: {now}"
+    );
+}
+
+#[test]
+fn a_menu_fading_on_an_output_that_goes_goes_with_it() {
+    let mut h = fading("fade", false);
+    h.state.open_desktop_menu((300, 300));
+    let (tree, one) = (h.state.menus[0].tree, h.state.menus[0].output.clone());
+    settle(&mut h);
+    h.state.close_menu();
+    h.state.output_removed(&one);
+    assert!(h.state.popup_fades.leaving().is_empty());
+    assert_eq!(h.state.scene.opacity(tree), None);
+}
+
+#[test]
+fn a_reload_that_turns_menu_animation_off_ends_a_fade_at_once() {
+    let mut h = fading("fade", false);
+    h.state.open_desktop_menu((300, 300));
+    let tree = h.state.menus[0].tree;
+    settle(&mut h);
+    h.state.close_menu();
+    assert_eq!(h.state.popup_fades.leaving(), [tree]);
+    let off = crate::config::Config::parse("[effects]\nmenu_animation = \"none\"\n").unwrap();
+    crate::configwatch::reload(&mut h.state, off);
+    assert!(h.state.popup_fades.leaving().is_empty());
+    assert_eq!(h.state.scene.opacity(tree), None);
+}

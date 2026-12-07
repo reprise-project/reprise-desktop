@@ -348,6 +348,7 @@ impl State {
         self.magnifier.retain(self.scene.outputs());
         self.sync_caret_reports();
         self.glass.output_removed(output);
+        crate::popupfade::output_gone(self, output);
         laid_out(output).0.set(None);
         reprisescene::set_copied(output, None);
         let bar = self
