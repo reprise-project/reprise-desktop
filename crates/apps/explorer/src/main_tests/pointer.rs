@@ -1084,6 +1084,7 @@ fn the_bins_header_menu_keeps_its_columns_fixed() {
 #[test]
 fn ctrl_wheel_over_the_view_steps_the_view_mode_and_eats_its_scroll() {
     use repriseapp::{Event, Mods, PointerInput};
+    use reprisekit::classic::widgets::{Axis, BarHit};
     use reprisekit::controls::shellview::Mode;
     let dir = tempfile::tempdir().expect("a temp dir");
     for i in 0..40 {
@@ -1157,4 +1158,9 @@ fn ctrl_wheel_over_the_view_steps_the_view_mode_and_eats_its_scroll() {
         "a held column: the turn scrolls"
     );
     assert_eq!(ex.sv.mode, Mode::Thumbnails);
+
+    ex.resizing = None;
+    ex.thumb.press(Axis::Vertical, BarHit::Thumb(4));
+    turn(&mut ex, &mut ctx, 120, ctrl);
+    assert_eq!(ex.sv.mode, Mode::Thumbnails, "a held thumb: the mode stays");
 }

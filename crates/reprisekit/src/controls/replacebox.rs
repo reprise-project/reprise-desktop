@@ -116,7 +116,8 @@ const TEXT_Y: i32 = 16;
 const MARGIN: i32 = 11;
 /// The buttons: 80 px wide and 7 apart, ending `button_right` from the
 /// right edge. In a fitted client too narrow for the row they narrow, to
-/// no less than `MIN_BUTTON_W`, keeping `MARGIN` at the left.
+/// no less than `MIN_BUTTON_W`, keeping `MARGIN` at the left; narrower still,
+/// the row starts at `MARGIN` and gives up the room at the right.
 const BUTTON_W: i32 = 80;
 const MIN_BUTTON_W: i32 = 56;
 const BUTTON_GAP: i32 = 7;
@@ -359,7 +360,7 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
     let n = row.len();
     let room = w - MARGIN - p.button_right - button_row_w(n, 0);
     let button_w = (room / n.max(1) as i32).clamp(MIN_BUTTON_W, BUTTON_W);
-    let mut x = w - p.button_right - button_row_w(n, button_w);
+    let mut x = (w - p.button_right - button_row_w(n, button_w)).max(MARGIN);
     for (i, (id, label)) in row.into_iter().enumerate() {
         items.push(Item::button(
             id,
@@ -646,7 +647,7 @@ mod tests {
     /// At text 200 in an 840x420 client, shorter than its own, Confirm File Replace closes the
     /// gap under its first line, keeps its rows in order and its buttons inside the client. In a
     /// client as big as its own it lays out as [`form`] does. A batch's five buttons, too wide
-    /// for 840, narrow to fit with the left margin kept.
+    /// for 840, narrow to fit with the left margin kept, and keep it at 600 where they cannot.
     #[test]
     fn a_file_prompt_fitted_to_a_short_client_keeps_its_buttons_inside() {
         crate::pins::fonts();
@@ -692,6 +693,10 @@ mod tests {
             row.iter().all(|r| r.width >= u.len(MIN_BUTTON_W)),
             "{row:?}"
         );
+        let narrow = fitted(&batch, &text, px, u, (600, 420));
+        let yes = u.rect(narrow.item(YES).expect("Yes").rect);
+        assert_eq!(yes.x, u.len(MARGIN), "Yes keeps the left margin at 600");
+        assert_eq!(yes.width, u.len(MIN_BUTTON_W));
         let pin = |f: &Form| {
             let mut c = Canvas::new(840, 420);
             f.drawn_with(&p);
