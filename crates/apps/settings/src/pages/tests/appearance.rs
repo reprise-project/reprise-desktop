@@ -1057,12 +1057,13 @@ fn the_effects_page_geometry() {
     assert_eq!(rect(&s, p, "session_fade"), Rect::new(GX, 200, 13, 13));
     assert_eq!(rect(&s, p, "logon_animation"), Rect::new(GX, 222, 13, 13));
     assert_eq!(rect(&s, p, "peek_fade"), Rect::new(GX, 244, 13, 13));
-    assert_eq!(rect(&s, p, "menus_group"), Rect::new(20, 278, 358, 74));
-    assert_eq!(rect(&s, p, "menu_shadow"), Rect::new(96, 296, 50, 20));
-    assert_eq!(rect(&s, p, "menu_hover_ms"), Rect::new(246, 296, 50, 20));
-    assert_eq!(rect(&s, p, "menu_hover_units"), Rect::new(300, 300, 20, 13));
-    assert_eq!(rect(&s, p, "menu_fade_ms"), Rect::new(96, 322, 50, 20));
-    assert_eq!(rect(&s, p, "menu_animation"), Rect::new(246, 322, 110, 21));
+    assert_eq!(rect(&s, p, "tooltip_fade"), Rect::new(GX, 266, 13, 13));
+    assert_eq!(rect(&s, p, "menus_group"), Rect::new(20, 300, 358, 74));
+    assert_eq!(rect(&s, p, "menu_shadow"), Rect::new(96, 318, 50, 20));
+    assert_eq!(rect(&s, p, "menu_hover_ms"), Rect::new(246, 318, 50, 20));
+    assert_eq!(rect(&s, p, "menu_hover_units"), Rect::new(300, 322, 20, 13));
+    assert_eq!(rect(&s, p, "menu_fade_ms"), Rect::new(96, 344, 50, 20));
+    assert_eq!(rect(&s, p, "menu_animation"), Rect::new(246, 344, 110, 21));
     inside_page(&s, p);
 }
 
@@ -1074,12 +1075,12 @@ fn effects_put_units_after_their_fields() {
     assert_eq!(rect(&s, p, "open_units"), Rect::new(GX + 116, 114, 20, 13));
     assert_eq!(
         rect(&s, p, "shadow_units"),
-        Rect::new(GX + 118, 300, 20, 13)
+        Rect::new(GX + 118, 322, 20, 13)
     );
     assert_eq!(lines(&s, p, "shadow_units"), ["px"]);
     assert_eq!(
         rect(&s, p, "menu_fade_units"),
-        Rect::new(GX + 118, 326, 20, 13)
+        Rect::new(GX + 118, 348, 20, 13)
     );
     inside_page(&s, p);
 }
@@ -1156,6 +1157,7 @@ fn reduce_motion_greys_every_motion_and_shows_on_magnifier_and_filters_too() {
         "session_fade",
         "logon_animation",
         "peek_fade",
+        "tooltip_fade",
         "menu_fade_ms",
         "menu_animation",
     ];

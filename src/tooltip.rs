@@ -1,8 +1,11 @@
 //! Tooltip glue: the show delay, hide timer and scene node for taskbar, tray, Welcome, Start menu
 //! and desktop tips. A tip sits in `layers.overlay` with no owner tag, so the pointer passes through.
+//! With `[effects] tooltip_fade` a tip fades in as it shows and out as it goes; one going stays on
+//! the scene until it has faded (`leaving`).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use reprisekit::anim::HoverFade;
 use reprisekit::classic::frame::{CaptionButton, FrameHit};
 use reprisekit::controls::tooltip::{
     INFO_BELOW_POINTER, INFO_BELOW_ROW, SHOW_MS, balloon_size, draw_balloon_tip, draw_info_tip,
@@ -26,6 +29,8 @@ use crate::taskbar::TaskbarHit;
 use crate::window::WindowId;
 
 const HIDE_MS: u64 = 5000;
+const FADE_IN_MS: u32 = 120;
+const FADE_OUT_MS: u32 = 160;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Target {
@@ -59,6 +64,14 @@ struct Shown {
     tree: TreeId,
     tip: Tip,
     output: Output,
+    fade: HoverFade,
+}
+
+/// A tip taken down and fading out.
+struct Leaving {
+    tree: TreeId,
+    output: Output,
+    fade: HoverFade,
 }
 
 #[derive(Default)]
@@ -73,6 +86,7 @@ pub struct TooltipView {
     pressed: Option<Target>,
     /// The pointer where the shown tip opened, so a tip whose text changes redraws in place.
     at: (i32, i32),
+    leaving: Vec<Leaving>,
 }
 
 impl TooltipView {
@@ -234,8 +248,15 @@ pub fn menus_closed(state: &mut State) {
 
 pub fn output_gone(state: &mut State) {
     let bars: Vec<TreeId> = state.bars.iter().map(|b| b.tree).collect();
-    let outputs = state.scene.outputs();
+    let outputs = state.scene.outputs().to_vec();
     let dead = (state.tooltip.shown.as_ref()).is_some_and(|s| !outputs.contains(&s.output));
+    let (live, gone) = std::mem::take(&mut state.tooltip.leaving)
+        .into_iter()
+        .partition(|l| outputs.contains(&l.output));
+    state.tooltip.leaving = live;
+    for l in gone {
+        state.destroy_redrawn(l.tree);
+    }
     if dead
         || state
             .tooltip
@@ -288,10 +309,53 @@ fn take_down(state: &mut State) {
     }
     state.tooltip.pending = None;
     if let Some(shown) = state.tooltip.shown.take() {
-        state.destroy_redrawn(shown.tree);
+        fade_out(state, shown);
     }
     arm(state, 0);
     crate::netspeed::sync(state);
+}
+
+/// (in, out) of a tip's fade: both 0, at once, while `tooltip_fade` is off.
+fn fade_ms(state: &State) -> (u32, u32) {
+    if state.config.effects.tooltip_fade {
+        (FADE_IN_MS, FADE_OUT_MS)
+    } else {
+        (0, 0)
+    }
+}
+
+/// `shown` fades out from where its fade is, or goes at once with the fade off.
+fn fade_out(state: &mut State, shown: Shown) {
+    let now = Instant::now();
+    let (fade_in, fade_out) = fade_ms(state);
+    let mut fade = shown.fade;
+    fade.set(false, now, fade_in, fade_out);
+    if fade.settled(now) {
+        state.destroy_redrawn(shown.tree);
+        return;
+    }
+    state.tooltip.leaving.push(Leaving {
+        tree: shown.tree,
+        output: shown.output,
+        fade,
+    });
+    state.animate(crate::animclock::Anim::TipFade);
+}
+
+/// One frame of the shown tip fading in and of each tip fading out; whether one still fades.
+pub(crate) fn fade_step(state: &mut State, now: Instant) -> bool {
+    let v = &state.tooltip;
+    let shown = (v.shown.iter()).map(|s| (s.tree, s.output.clone(), s.fade));
+    let leaving = (v.leaving.iter()).map(|l| (l.tree, l.output.clone(), l.fade));
+    let fades: Vec<_> = shown.chain(leaving).collect();
+    let fading = crate::animclock::pose_fades(state, now, &fades);
+    let (faded, still) =
+        (std::mem::take(&mut state.tooltip.leaving).into_iter()).partition(|l| l.fade.settled(now));
+    state.tooltip.leaving = still;
+    for l in faded {
+        state.destroy_redrawn(l.tree);
+    }
+    fading
 }
 
 fn fired(state: &mut State) {
@@ -329,7 +393,10 @@ fn fired(state: &mut State) {
         return;
     };
     state.tooltip.at = (cursor.x as i32, cursor.y as i32);
-    show_tip(state, target, tip, output, state.tooltip.at);
+    let mut fade = HoverFade::default();
+    let (fade_in, fade_out) = fade_ms(state);
+    fade.set(true, Instant::now(), fade_in, fade_out);
+    show_tip(state, target, tip, output, state.tooltip.at, fade);
     arm(state, HIDE_MS);
 }
 
@@ -382,7 +449,8 @@ fn redraw_shown(state: &mut State, tip: Option<Tip>) {
     };
     state.destroy_redrawn(shown.tree);
     let tip = tip.unwrap_or(shown.tip);
-    show_tip(state, shown.target, tip, shown.output, state.tooltip.at);
+    let at = state.tooltip.at;
+    show_tip(state, shown.target, tip, shown.output, at, shown.fade);
 }
 
 fn tray_item(state: &State, bar: TreeId, i: usize) -> Option<&crate::tray::TrayItem> {
@@ -397,7 +465,16 @@ fn tray_item(state: &State, bar: TreeId, i: usize) -> Option<&crate::tray::TrayI
     }
 }
 
-fn show_tip(state: &mut State, target: Target, tip: Tip, output: Output, cursor: (i32, i32)) {
+/// Draws `tip` and puts it on the scene at `fade`'s level, fading in from there while it moves.
+fn show_tip(
+    state: &mut State,
+    target: Target,
+    tip: Tip,
+    output: Output,
+    cursor: (i32, i32),
+    fade: HoverFade,
+) {
+    let now = Instant::now();
     let scale = state.draw_scale_at(Some(&output)).max(1);
     let (canvas, (x, y)) = drawn_tip(state, target, &tip, &output, cursor);
     let scene = &mut state.scene;
@@ -407,14 +484,19 @@ fn show_tip(state: &mut State, target: Target, tip: Tip, output: Output, cursor:
     let buffer = scene.buffer_create(tree);
     scene.set_input(buffer, Input::Passthrough);
     scene.set_position(tree, x, y);
+    scene.set_opacity(tree, fade.level(now));
     upload_scaled(scene, buffer, &canvas, scale);
     state.tooltip.shown = Some(Shown {
         target,
         tree,
         tip,
         output,
+        fade,
     });
     state.redraw_nodes(Vec::new(), &[tree.into()]);
+    if !fade.settled(now) {
+        state.animate(crate::animclock::Anim::TipFade);
+    }
 }
 
 /// `tip` drawn at `output`'s scale and where it goes, in layout px. It is sized as it draws
@@ -914,6 +996,89 @@ mod tests {
                 2 * (screen.right() - 1)
             );
         }
+    }
+
+    /// A harness on one output with the desktop icon's tip shown from `fired`.
+    fn tip_up(fade: bool) -> crate::harness::Harness {
+        let mut config = crate::config::Config::default();
+        config.effects.tooltip_fade = fade;
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        h.pointer_to(500.0, 400.0);
+        let tip = Tip::Icon(vec!["Recycle Bin".into()]);
+        h.state.tooltip.pending = Some((Target::Desktop(0), tip));
+        fired(&mut h.state);
+        h
+    }
+
+    #[test]
+    fn a_tip_fades_in_and_out_and_its_frames_stop_after() {
+        use crate::animclock::{Anim, assert_steps_until, fading_in, step};
+        let in_ms = Duration::from_millis(u64::from(FADE_IN_MS));
+        let out_ms = Duration::from_millis(u64::from(FADE_OUT_MS));
+        let mut h = tip_up(true);
+        let shown = h.state.tooltip.shown.as_mut().expect("the tip shows");
+        let tree = shown.tree;
+        let first = h.state.scene.opacity(tree).unwrap();
+        assert!(first < 0.5, "it opens unseen, at {first}");
+        let start = Instant::now();
+        shown.fade = fading_in(start, FADE_IN_MS, FADE_OUT_MS);
+        step(&mut h.state, start + in_ms / 4);
+        let part = h.state.scene.opacity(tree).unwrap();
+        assert!(part > 0.0 && part < 0.5, "a quarter in it shows {part}");
+        let (from, end) = (start + in_ms / 2, start + in_ms);
+        assert_steps_until(&mut h.state, Anim::TipFade, &["TEST-1"], from, end);
+        assert_eq!(h.state.scene.opacity(tree), Some(1.0), "shown whole");
+
+        let mut whole = HoverFade::default();
+        whole.set(true, Instant::now(), 0, 0);
+        h.state.tooltip.shown.as_mut().unwrap().fade = whole;
+        let start = Instant::now();
+        hide(&mut h.state);
+        let hidden_at = Instant::now();
+        assert!(h.state.tooltip.shown.is_none(), "it is down at once");
+        assert!(h.state.scene.extents(tree).is_some(), "and still drawn");
+        let (from, end) = (start + out_ms / 2, hidden_at + out_ms);
+        assert_steps_until(&mut h.state, Anim::TipFade, &["TEST-1"], from, end);
+        assert!(h.state.scene.extents(tree).is_none(), "gone once faded");
+        assert!(h.state.tooltip.leaving.is_empty());
+    }
+
+    #[test]
+    fn a_tip_taken_down_while_it_fades_in_fades_out_from_where_it_was() {
+        let mut h = tip_up(true);
+        let shown = h.state.tooltip.shown.as_mut().unwrap();
+        shown.fade = crate::animclock::half_fade(true, FADE_IN_MS, FADE_OUT_MS);
+        let tree = shown.tree;
+        let before = Instant::now();
+        press(&mut h.state);
+        crate::animclock::step(&mut h.state, before);
+        assert_eq!(
+            h.state.scene.opacity(tree),
+            Some(0.5),
+            "it starts out from half shown"
+        );
+        let out_ms = u64::from(FADE_OUT_MS);
+        crate::animclock::step(
+            &mut h.state,
+            Instant::now() + Duration::from_millis(out_ms / 8),
+        );
+        let level = h.state.scene.opacity(tree).unwrap();
+        assert!(level < 0.5, "and goes down from there, at {level}");
+    }
+
+    #[test]
+    fn with_the_fade_off_a_tip_shows_and_goes_at_once() {
+        let mut h = tip_up(false);
+        let tree = h.state.tooltip.shown.as_ref().unwrap().tree;
+        assert_eq!(h.state.scene.opacity(tree), Some(1.0), "shown whole");
+        let running = |h: &crate::harness::Harness| {
+            h.state.anim_clock.running(crate::animclock::Anim::TipFade)
+        };
+        assert!(!running(&h), "nothing fades");
+        hide(&mut h.state);
+        assert!(h.state.scene.extents(tree).is_none(), "gone at once");
+        assert!(!running(&h), "nothing fades out");
     }
 
     #[test]
