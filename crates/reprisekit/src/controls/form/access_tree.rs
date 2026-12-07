@@ -22,7 +22,7 @@ use crate::textedit::mask::BULLET;
 
 use super::field::visible_from;
 use super::layout::{
-    check_box, check_label_rect, glyph_dy, icon_list_layout, radio_box, radio_label_rect,
+    check_box, check_label_area, glyph_dy, icon_list_layout, radio_box, radio_label_rect,
 };
 use super::{Control, Form, Indent};
 
@@ -139,14 +139,15 @@ impl Form {
                     enabled,
                     mixed,
                 } => {
-                    let lw = text.measure(&crate::text::split_mnemonic(l).0, false, px);
+                    let lw = |l: &str| text.measure(&crate::text::split_mnemonic(l).0, false, px);
                     let cm = self.rendered.controls.get();
-                    let b = check_box(r, &cm, glyph_dy(it, r)).union(&check_label_rect(
+                    let b = check_box(r, &cm, glyph_dy(it, r)).union(&check_label_area(
                         r,
-                        it.indent,
+                        l,
                         &cm,
-                        lw + 2,
+                        |l| lw(l) + 2,
                     ));
+                    let l = &l.replace('\n', " ");
                     let state = match (mixed, checked) {
                         (Some(true), _) => accesskit::Toggled::Mixed,
                         (_, c) => (*c).into(),

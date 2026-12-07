@@ -44,17 +44,13 @@ pub struct Item {
 }
 
 /// How an item's rect is anchored. `UnderCheck`: under a check box's label, starting
-/// `check_label` right of the box. `Wraps` and `CheckWrap`: a check box whose label runs onto
-/// a second line, and that line (at `check_wrap`); both sit `check_wrap_dy` below their rects.
-/// `Px(n)`: `n` px right of its rect's left edge at any text size, its right edge kept, as text
-/// beside a picture that keeps its size.
+/// `check_label` right of the box. `Px(n)`: `n` px right of its rect's left edge at any text
+/// size, its right edge kept, as text beside a picture that keeps its size.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Indent {
     #[default]
     None,
     UnderCheck,
-    Wraps,
-    CheckWrap,
     Px(i32),
 }
 
@@ -138,20 +134,6 @@ impl Item {
         }
     }
 
-    pub fn wraps(self) -> Item {
-        Item {
-            indent: Indent::Wraps,
-            ..self
-        }
-    }
-
-    pub fn check_wrap(self) -> Item {
-        Item {
-            indent: Indent::CheckWrap,
-            ..self
-        }
-    }
-
     pub fn indent_px(self, n: i32) -> Item {
         Item {
             indent: Indent::Px(n),
@@ -160,13 +142,11 @@ impl Item {
     }
 
     /// Where the item draws and takes the pointer at the control sizes
-    /// `cm`: its rect, moved by its [`Indent`]. A wrapping check box's
-    /// own rect stays put; its label moves ([`check_label_rect`](super::layout::check_label_rect)).
+    /// `cm`: its rect, moved by its [`Indent`].
     pub fn placed(&self, cm: &ControlMetrics) -> Rect {
         let (dx, dy, dw) = match self.indent {
-            Indent::None | Indent::Wraps => (0, 0, 0),
+            Indent::None => (0, 0, 0),
             Indent::UnderCheck => (cm.check_label, 0, 0),
-            Indent::CheckWrap => (cm.check_wrap, cm.check_wrap_dy, 0),
             Indent::Px(n) => (n, 0, -n),
         };
         Rect {
@@ -311,6 +291,7 @@ impl Item {
         Item::button(id, rect, text, enabled, false)
     }
 
+    /// A check box at `(x, y)`; a `\n` in `text` breaks its label onto the next line.
     pub fn check(id: &'static str, x: i32, y: i32, text: &str) -> Item {
         Item::new(
             id,

@@ -82,21 +82,72 @@ fn a_greyed_note_draws_its_ampersand_like_the_live_note() {
     });
 }
 
-/// Blue lifts a wrapped check box label's second line onto the box's row.
+/// A two-line check box label fits line by line: its second line is no overflow, and a second
+/// line too long for the group box is one.
 #[test]
-fn a_wrapped_check_box_label_is_not_cut_by_its_own_second_line() {
+fn a_two_line_check_box_label_fits_each_line() {
     let theme = blue();
     let text = TextRenderer::stub(11, |_| 6);
-    let form = Form::new(vec![
-        Item::group("g", Rect::new(0, 0, 300, 80), "Group"),
-        Item::check("c", 10, 20, "Do not move files to the bin.").wraps(),
-        Item::label("c2", Rect::new(10, 33, 250, 13), "Remove them at once").check_wrap(),
-    ]);
-    form.drawn_with(&theme.paint());
-    assert_eq!(form.overflows(&text, 11), Vec::new());
+    let form = |second: &str| {
+        let label = format!("Do not move files to the bin.\n{second}");
+        Form::new(vec![
+            Item::group("g", Rect::new(0, 0, 300, 80), "Group"),
+            Item::check("c", 10, 20, &label),
+        ])
+    };
+    let fits = form("Remove them at once");
+    fits.drawn_with(&theme.paint());
+    assert_eq!(fits.overflows(&text, 11), Vec::new());
+    let long = form(&"x".repeat(60));
+    long.drawn_with(&theme.paint());
+    assert_eq!(
+        long.overflows(&text, 11).first().map(|(id, _)| *id),
+        Some("c")
+    );
+}
+
+/// A two-line check box label is one control: one reader node named by both lines, and its
+/// second line takes the pointer for it.
+#[test]
+fn a_two_line_check_box_label_is_one_control() {
+    use crate::access::{ROOT, Tree};
+    let text = tr();
+    let f = Form::new(vec![Item::check("c", 10, 20, "First line\nsecond line")]);
+    let mut c = Canvas::new(200, 60);
+    draw(&mut c, &text, &blue().paint(), &f, false, PX);
+    let mut tree = Tree::window("Bin", (200, 60));
+    f.access(&mut tree, ROOT, &text, PX);
+    assert!(
+        tree.find(Role::CheckBox, "First line second line")
+            .is_some()
+    );
+    let boxes = tree.nodes().filter(|(_, n)| n.role() == Role::CheckBox);
+    assert_eq!(boxes.count(), 1, "one check box node");
+    let hit = f.hit(10 + 16 + 4, 20 + 13 + 4, &text, PX);
+    assert_eq!(hit.map(|h| (h.item, h.part)), Some((0, Part::Body)));
 }
 
 /// In a view, the fit moves a field over first and a rewrapped note above it then moves it
+/// A focused check box with an empty label still shows its focus rectangle.
+#[test]
+fn a_focused_check_box_with_an_empty_label_keeps_its_focus_ring() {
+    let t = tr();
+    let cs = &Theme::default().colors;
+    let f = Form::new(vec![Item::check("c", 10, 10, "")]);
+    let shot = |cues: bool| {
+        let mut c = Canvas::new(60, 40);
+        c.fill_rect(c.bounds(), cs.button_face);
+        draw(&mut c, &t, &classic_paint(cs, 1), &f, cues, PX);
+        c
+    };
+    assert_eq!(f.focus(), Some(0));
+    assert_ne!(
+        shot(true).pixels,
+        shot(false).pixels,
+        "the focus rectangle shows"
+    );
+}
+
 /// down; `overflows` still reports the note's extra row.
 #[test]
 fn a_fitted_field_under_a_rewrapped_note_moves_over_and_down() {

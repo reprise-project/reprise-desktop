@@ -2,7 +2,7 @@
 //! a list box row has of its own.
 
 use super::item::Item;
-use super::layout::{check_box, check_label_rect, glyph_dy, radio_box, radio_label_rect};
+use super::layout::{check_box, check_label_area, glyph_dy, radio_box, radio_label_rect};
 use super::{Control, Form};
 use crate::controls::listbox;
 
@@ -33,10 +33,10 @@ impl Form {
             .or_else(|| {
                 self.items.iter().position(|it| {
                     let r = self.at(it);
-                    let over = match it.control {
-                        Control::Check { .. } => {
+                    let over = match &it.control {
+                        Control::Check { label, .. } => {
                             check_box(r, &cm, glyph_dy(it, r)).contains(x, y)
-                                || check_label_rect(r, it.indent, &cm, w).contains(x, y)
+                                || check_label_area(r, label, &cm, |_| w).contains(x, y)
                         }
                         Control::Radio { .. } => {
                             radio_box(r, &cm, glyph_dy(it, r)).contains(x, y)

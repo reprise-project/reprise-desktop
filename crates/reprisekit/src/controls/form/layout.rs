@@ -9,7 +9,7 @@ use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::TextUnits;
 
-use super::item::{Indent, Item};
+use super::item::Item;
 use super::{CHECK, Control, Form, RADIO_ROW};
 
 impl Form {
@@ -326,8 +326,12 @@ impl Form {
                 (Control::Link { label, .. }, _) => text.ink_width(label, false, px) - r.width,
                 (Control::Combo(_), fit::Kind::Stretch { need }) => need - r.width,
                 (Control::Check { label, .. }, _) => {
-                    let lr = check_label_rect(r, it.indent, &cm, measure(label));
-                    lr.right() + lead(label) - room.edge(i, lr.x, self.clip_of(it))
+                    let n = label.split('\n').count();
+                    let over = |(k, l): (usize, &str)| {
+                        let lr = check_label_rect(r, k, n, &cm, measure(l));
+                        lr.right() + lead(l) - room.edge(i, lr.x, self.clip_of(it))
+                    };
+                    label.split('\n').enumerate().map(over).max().unwrap_or(0)
                 }
                 (Control::Radio { label, .. }, _) => {
                     let lr = radio_label_rect(r, &cm, measure(label));
@@ -496,16 +500,41 @@ pub(super) fn check_box(r: Rect, cm: &ControlMetrics, dy: i32) -> Rect {
     Rect::new(r.x, y, cm.check, cm.check)
 }
 
-/// A check box's label: `cm.check_label` right of its item rect's left
-/// edge, `w` wide, as tall as the item rect; `cm.check_wrap_dy` lower for
-/// a label that runs onto a second line (`indent` [`Indent::Wraps`]).
-pub(super) fn check_label_rect(r: Rect, indent: Indent, cm: &ControlMetrics, w: i32) -> Rect {
-    let dy = if indent == Indent::Wraps {
-        cm.check_wrap_dy
+/// Line `line` of a check box label of `lines` lines (split at `\n`), `w` wide and as tall as
+/// the item rect: the first `cm.check_label` right of the item rect's left edge, the rest one
+/// text line apart under it at `cm.check_wrap`. A label of more than one line sits
+/// `cm.check_wrap_dy` lower.
+pub(super) fn check_label_rect(
+    r: Rect,
+    line: usize,
+    lines: usize,
+    cm: &ControlMetrics,
+    w: i32,
+) -> Rect {
+    let dy = if lines > 1 { cm.check_wrap_dy } else { 0 };
+    let x = if line == 0 {
+        cm.check_label
     } else {
-        0
+        cm.check_wrap
     };
-    Rect::new(r.x + cm.check_label, r.y + dy, w, r.height)
+    let y = r.y + dy + line as i32 * cm.text.len(LINE_H);
+    Rect::new(r.x + x, y, w, r.height)
+}
+
+/// What check box label `label`'s lines cover, each `w(line)` wide.
+pub(super) fn check_label_area(
+    r: Rect,
+    label: &str,
+    cm: &ControlMetrics,
+    w: impl Fn(&str) -> i32,
+) -> Rect {
+    let n = label.split('\n').count();
+    let mut lines = label.split('\n').enumerate();
+    let first = lines.next().map_or(0, |(_, l)| w(l));
+    let start = check_label_rect(r, 0, n, cm, first);
+    lines.fold(start, |area, (k, l)| {
+        area.union(&check_label_rect(r, k, n, cm, w(l)))
+    })
 }
 
 /// A radio button's circle: `cm.radio` px square at its item rect's top,
