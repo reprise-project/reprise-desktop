@@ -751,6 +751,21 @@ impl State {
         if user {
             return;
         }
+        // An arranged window keeps its slot at whatever size its client draws, as one a minimum
+        // made larger than the ask does.
+        if self.arranged_at(w, (was.x, was.y)) {
+            let own = (win.client_w, win.client_h);
+            let frame = Rect::new(
+                was.x,
+                was.y,
+                was.width - client.0 + own.0,
+                was.height - client.1 + own.1,
+            );
+            self.way_at(w, frame, own);
+        }
+        let Some(win) = self.win(w) else {
+            return;
+        };
         let now = self.laid_last();
         debug_assert_eq!(*now, self.laid_now(), "a layout change ran no pass");
         let at = |k: &&Way| k.put.is_none_or(|(p, _)| (p.x, p.y) == (was.x, was.y));
