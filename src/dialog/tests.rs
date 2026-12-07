@@ -118,7 +118,7 @@ fn blue() -> Theme {
 }
 
 fn render(theme: &Theme, text: &TextRenderer, l: &DialogLayout, d: &Dialog) -> Canvas {
-    draw(
+    draw_at(
         theme,
         text,
         l,
@@ -130,6 +130,7 @@ fn render(theme: &Theme, text: &TextRenderer, l: &DialogLayout, d: &Dialog) -> C
         Cues::NONE,
         true,
         true,
+        None,
         None,
     )
 }

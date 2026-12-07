@@ -237,6 +237,8 @@ pub enum State {
     BarHot,
     /// A task button whose window wants attention, in a lit phase.
     Attention,
+    /// A default push button at the lit peak of its pulse.
+    Pulse,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

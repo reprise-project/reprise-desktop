@@ -13,7 +13,7 @@ fn render_key_aid_preview() {
         .map(|aid| {
             let d = Dialog::key_aid_prompt(aid, true);
             let l = DialogLayout::compute(&theme, &text, &d);
-            draw(
+            draw_at(
                 &theme,
                 &text,
                 &l,
@@ -25,6 +25,7 @@ fn render_key_aid_preview() {
                 Cues::ALL,
                 true,
                 true,
+                None,
                 None,
             )
         })
@@ -80,7 +81,7 @@ fn dialogs_preview(theme: &Theme, file: &str) {
                 .icon
                 .as_deref()
                 .and_then(|n| icons.get(n, theme.icon_size()));
-            let c = draw(
+            let c = draw_at(
                 &theme,
                 &text,
                 &l,
@@ -92,6 +93,7 @@ fn dialogs_preview(theme: &Theme, file: &str) {
                 Cues::ALL,
                 true,
                 true,
+                None,
                 None,
             );
             match draw_drop(&theme, &text, &l, d) {

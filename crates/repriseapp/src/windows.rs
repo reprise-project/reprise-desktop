@@ -269,6 +269,7 @@ impl Host {
             configured: false,
             dirty: true,
             frame_pending: false,
+            motion: Default::default(),
             mapped: false,
             modal: false,
             dialog: None,

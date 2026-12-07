@@ -50,6 +50,10 @@ pub struct Dialogs {
     pub checking: Vec<u64>,
     /// The dialog last seen with the keyboard ([`State::follow_consent_keyboard`]).
     pub keyboard_holder: Option<u64>,
+    /// The clock's start for moving parts ([`reprisekit::raster::Canvas::set_clock`]).
+    epoch: Option<std::time::Instant>,
+    /// The timer drawing a dialog's moving parts again, and that dialog.
+    pub(crate) motion: Option<(RegistrationToken, u64)>,
 }
 
 pub struct DialogView {

@@ -6,6 +6,7 @@
 //! first that holds: the pointer outranks the default and focus rings
 //! only while it is on the button.
 
+use crate::anim;
 use crate::classic::widgets::{RingInk, draw_focus_ring_screen, draw_label};
 use crate::look::Paint;
 use crate::pointer::Interaction;
@@ -80,6 +81,9 @@ pub fn draw_part_button(
         State::Normal
     };
     st.draw(c, r, part, state, p.s);
+    if state == State::Default {
+        pulse(st, c, r, part, p.s);
+    }
     let ink = if enabled {
         st.text_color(part, State::Normal)
             .unwrap_or(p.cs.button_text)
@@ -99,6 +103,28 @@ pub fn draw_part_button(
         draw_focus_ring_screen(c, ring, p.s, ink, origin);
     }
     true
+}
+
+/// A default button's face breathing towards its style's [`State::Pulse`] frame while the
+/// host's clock runs ([`Canvas::clock`]); a style without that frame keeps it still.
+fn pulse(st: &Style, c: &mut Canvas, r: Rect, part: Part, s: i32) {
+    let Some(t) = c.clock() else {
+        return;
+    };
+    if !st
+        .part(part)
+        .is_some_and(|img| img.states.contains(&State::Pulse))
+    {
+        return;
+    }
+    let lit = (anim::pulse(t) * 255.0).round() as u32;
+    if lit > 0 {
+        let mut face = c.scratch(r.width.max(0) as u32, r.height.max(0) as u32);
+        let at = Rect::new(0, 0, r.width, r.height);
+        st.draw(&mut face, at, part, State::Pulse, s);
+        c.blit_over_faded(r.x, r.y, &face, lit, 255);
+    }
+    c.ask_frame(anim::PULSE_FRAME, r);
 }
 
 pub fn draw_button_face(
@@ -734,5 +760,86 @@ mod tests {
             (8, 4),
             "margins 12, 6, 4 and 2 move the centred label 4 px right and 2 px down, 8 and 4 device px at s = 2"
         );
+    }
+
+    /// Glass's default button at rest, a quarter and half way through its pulse, at scale 1 and
+    /// 2: the face moves to the lit peak and back while each frame asks for the next. Without
+    /// a clock, or with the window inactive, it draws at rest and asks nothing.
+    #[test]
+    fn a_glass_default_button_pulses_at_the_clock() {
+        use crate::anim::{PULSE_FRAME, PULSE_PERIOD};
+        let text = TextRenderer::load(&theme_for(Interface::Glass).fonts);
+        let mut got = Vec::new();
+        for s in [1, 2] {
+            let theme = theme_for(Interface::Glass).scaled(s);
+            let draw = |clock: Option<std::time::Duration>, active: bool| {
+                let p = Paint {
+                    active,
+                    ..theme.paint()
+                };
+                let mut c = Canvas::new((80 * s) as u32, (30 * s) as u32);
+                c.fill_rect(c.bounds(), p.cs.button_face);
+                c.set_clock(clock);
+                let r = Rect::new(2, 2, 75, 23).scaled(s);
+                draw_button(
+                    &mut c,
+                    &text,
+                    &p,
+                    r,
+                    "",
+                    true,
+                    Interaction::Idle,
+                    true,
+                    false,
+                    11,
+                );
+                c
+            };
+            let at = [
+                std::time::Duration::ZERO,
+                PULSE_PERIOD / 4,
+                PULSE_PERIOD / 2,
+            ];
+            let [mut rest, mut quarter, mut peak] = at.map(|t| draw(Some(t), true));
+            assert_ne!(
+                rest.pixels, peak.pixels,
+                "{s}: the peak's face differs from the rest's"
+            );
+            assert_ne!(quarter.pixels, peak.pixels, "{s}: a quarter in is half lit");
+            let mid = (40 * s, 18 * s);
+            assert_eq!(
+                rest.get(3 * s, 12 * s),
+                peak.get(3 * s, 12 * s),
+                "{s}: the ring holds"
+            );
+            assert_ne!(
+                rest.get(mid.0, mid.1),
+                peak.get(mid.0, mid.1),
+                "{s}: the face lights"
+            );
+            let ask = peak
+                .take_frame_ask()
+                .expect("a pulsing button asks for its next frame");
+            assert_eq!(ask.after, PULSE_FRAME);
+            assert_eq!(ask.rects, vec![Rect::new(2, 2, 75, 23).scaled(s)]);
+            assert!(
+                rest.take_frame_ask().is_some(),
+                "{s}: at rest it still pulses on"
+            );
+            quarter.take_frame_ask();
+            let mut still = draw(None, true);
+            assert_eq!(still.pixels, rest.pixels, "{s}: no clock draws the rest");
+            assert_eq!(still.take_frame_ask(), None, "{s}: no clock, no frames");
+            let mut inactive = draw(Some(PULSE_PERIOD / 2), false);
+            assert_eq!(
+                inactive.take_frame_ask(),
+                None,
+                "{s}: an inactive window asks nothing"
+            );
+            for (name, c) in [("rest", &rest), ("quarter", &quarter), ("peak", &peak)] {
+                got.push((format!("{name} {s}"), crate::pins::fnv(c)));
+            }
+        }
+        crate::pins::check("glass/default_pulse", &got);
     }
 }

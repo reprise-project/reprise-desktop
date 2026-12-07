@@ -1,5 +1,7 @@
 //! ARGB8888 CPU canvas and its fill, bevel and blit primitives.
 
+use std::time::Duration;
+
 use crate::textedit::{Preedit, TextSpot};
 use crate::theme::Color;
 
@@ -46,6 +48,23 @@ pub struct Canvas {
     damage: Option<Vec<Rect>>,
     /// The frame answers a caret blink and nothing else ([`Canvas::blink_only`]).
     blink_only: bool,
+    /// The host's clock and what moving parts asked of it ([`Canvas::set_clock`]); boxed, as
+    /// only an active window's canvas carries it.
+    motion: Option<Box<Motion>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Motion {
+    clock: Duration,
+    asked: Option<FrameAsk>,
+}
+
+/// A moving part's ask: the host draws the window again `after` from this frame, and while
+/// nothing else changed only `rects` (in the canvas's coordinates) need showing anew.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrameAsk {
+    pub after: Duration,
+    pub rects: Vec<Rect>,
 }
 
 /// One premultiplied pixel with all four channels scaled by `num / den`.
@@ -157,6 +176,7 @@ impl Canvas {
             glass_top: 0,
             damage: None,
             blink_only: false,
+            motion: None,
         }
     }
 
@@ -176,6 +196,7 @@ impl Canvas {
             glass_top: 0,
             damage: None,
             blink_only: false,
+            motion: None,
         }
     }
 
@@ -200,6 +221,7 @@ impl Canvas {
     pub fn scratch(&self, width: u32, height: u32) -> Canvas {
         let mut c = Canvas::with_scale(width, height, self.scale);
         c.preedit = self.preedit.clone();
+        c.set_clock(self.clock());
         c
     }
 
@@ -270,6 +292,41 @@ impl Canvas {
 
     pub fn set_blink_only(&mut self, on: bool) {
         self.blink_only = on;
+    }
+
+    /// The host's animation clock: set only while the window has the keyboard and the host
+    /// draws it again when a part asks ([`Canvas::ask_frame`]). A part that moves draws its
+    /// phase at this time, and its resting look without one.
+    pub fn set_clock(&mut self, at: Option<Duration>) {
+        self.motion = at.map(|clock| Box::new(Motion { clock, asked: None }));
+    }
+
+    pub fn clock(&self) -> Option<Duration> {
+        self.motion.as_ref().map(|m| m.clock)
+    }
+
+    /// A part moving in `r` (logical px) wants the window drawn again `after` from now; a
+    /// canvas without a clock asks nothing. The frame's asks merge: the soonest wait, every rect.
+    pub fn ask_frame(&mut self, after: Duration, r: Rect) {
+        let Some(m) = self.motion.as_deref_mut() else {
+            return;
+        };
+        match m.asked.as_mut() {
+            Some(a) => {
+                a.after = a.after.min(after);
+                a.rects.push(r);
+            }
+            None => {
+                m.asked = Some(FrameAsk {
+                    after,
+                    rects: vec![r],
+                })
+            }
+        }
+    }
+
+    pub fn take_frame_ask(&mut self) -> Option<FrameAsk> {
+        self.motion.as_mut().and_then(|m| m.asked.take())
     }
 
     pub fn take_damage(&mut self) -> Option<Vec<Rect>> {

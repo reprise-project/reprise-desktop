@@ -742,6 +742,14 @@ fn set_output_powered(state: &mut State, output: &Output, on: bool) {
     }
     if on {
         crate::nightlight::output_on(state, output);
+        if state
+            .dialogs
+            .views
+            .last()
+            .is_some_and(|v| &v.output == output)
+        {
+            state.redraw_top_dialog();
+        }
     }
 }
 

@@ -26,7 +26,7 @@ mod layout;
 mod tests;
 mod welcome;
 
-pub use self::draw::{access, draw, draw_drop, draw_field};
+pub use self::draw::{access, draw_at, draw_drop, draw_field};
 pub use self::form::{FormDialog, Kind, Measured};
 pub(crate) use self::input::tray_part;
 pub(crate) use self::layout::FORM_CLIENT;

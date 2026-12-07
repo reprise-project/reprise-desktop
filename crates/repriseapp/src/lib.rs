@@ -45,6 +45,7 @@ pub mod listjob;
 mod look;
 mod menupopup;
 pub mod menutools;
+mod motion;
 pub mod navrow;
 pub mod oneshot;
 mod ontop;
@@ -255,6 +256,7 @@ struct Slot {
     /// callback so a lagging compositor cannot queue a pool per configure
     /// (EMFILE).
     frame_pending: bool,
+    motion: motion::SlotMotion,
     mapped: bool,
     modal: bool,
     /// The child's xdg-dialog object, made the first time it is modal.
@@ -530,6 +532,7 @@ struct Host {
     icon_jobs: iconjobs::IconJobs,
     /// The caret blink timer is in the loop; it leaves while no window blinks ([`Host::arm_blink`]).
     blink_armed: bool,
+    motion: motion::HostMotion,
     shm_trouble: draw::ShmTrouble,
     /// A timer will retry the frames that found no shm buffer.
     shm_retry: bool,

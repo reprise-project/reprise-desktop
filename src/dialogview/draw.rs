@@ -1,5 +1,7 @@
 //! Laying out and drawing dialogs, their icons and their access trees.
 
+use std::time::Instant;
+
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::compositor::State;
@@ -150,6 +152,12 @@ impl State {
     /// Draw dialog `index` again: raster, caret on the blink's shown half while typing reaches it,
     /// glass, and its drop list as it opens.
     pub fn redraw_dialog(&mut self, index: usize) {
+        self.draw_dialog(index, false);
+    }
+
+    /// [`State::redraw_dialog`]; a `moving` frame answers the dialog's moving parts alone
+    /// ([`Canvas::ask_frame`]): its raster again, its glass, list and reader tree left as they are.
+    fn draw_dialog(&mut self, index: usize, moving: bool) {
         self.place_dialog_list(index);
         let top = index + 1 == self.dialogs.views.len();
         let active = top && self.dialog_has_keyboard();
@@ -169,6 +177,12 @@ impl State {
         let preedit = active
             .then(|| self.ime_field_preedit(crate::caret::Editor::Dialog))
             .flatten();
+        // Nobody sees it move under the lock, on a dark output or with the seat away (a remote
+        // desktop may still watch); unlock, wake and the seat's return draw it again.
+        let moves = active
+            && !self.desktop_locked()
+            && (crate::backend::session_active(self) || self.remote_controlled())
+            && crate::backend::output_power(self, &output) != Some(false);
         let State {
             dialogs,
             icons: cache,
@@ -177,6 +191,7 @@ impl State {
             glass,
             ..
         } = self;
+        let clock = moves.then(|| dialogs.epoch.get_or_insert_with(Instant::now).elapsed());
         let v = &mut dialogs.views[index];
         let px = dialog::ICON_PX * scale;
         let key = icon_key(&v.dialog, scale);
@@ -199,7 +214,7 @@ impl State {
         if let Some(page) = v.dialog.form_mut().map(|f| f.open_page_mut()) {
             page.caret = caret_on;
         }
-        let mut canvas = dialog::draw(
+        let mut canvas = dialog::draw_at(
             &theme,
             text.for_output(scale),
             &v.layout,
@@ -212,12 +227,15 @@ impl State {
             active,
             keyed,
             preedit.as_ref(),
+            clock,
         );
+        let ask = canvas.take_frame_ask().map(|a| a.after);
         v.keyed = keyed;
         // An ellipsized label's tip, over everything the dialog drew.
         reprisekit::controls::form::draw_tip(&mut canvas, text.for_output(scale), &theme);
-        // What the backdrop sees: the client area.
-        let part = wanted
+        // What the backdrop sees: the client area. A moving frame leaves it, as a part's phase does
+        // not show through a blur.
+        let part = (wanted && !moving)
             .then(|| client_part(&canvas, &v.layout, scale))
             .flatten();
         match part {
@@ -231,6 +249,7 @@ impl State {
                     v.content_shown = shown;
                 }
             }
+            None if moving => {}
             None => {
                 if v.content_shown.take().is_some() {
                     scene.buffer_clear(v.content);
@@ -252,6 +271,12 @@ impl State {
             }
         }
         upload_scaled(scene, v.buffer, &canvas, scale);
+        let id = v.id;
+        if moving {
+            self.follow_dialog_ask(id, ask);
+            self.redraw_nodes(was, &[tree.into()]);
+            return;
+        }
         match dialog::draw_drop(&theme, text.for_output(scale), &v.layout, &v.dialog) {
             Some((c, at)) => {
                 upload_scaled(scene, v.list, &c, scale);
@@ -266,7 +291,6 @@ impl State {
         });
         v.backdrop.set(scene, glass, v.glass_tree, pane);
         let origin = (v.x, v.y);
-        let id = v.id;
         let decode = next_decode(&mut v.decodes, undecoded, std::time::Instant::now());
         if active {
             let spot = canvas.take_spot();
@@ -281,8 +305,34 @@ impl State {
             Decode::Wait => {}
         }
         self.note_icon_waits(waits, crate::icon::IconWaiter::Dialog(id));
+        self.follow_dialog_ask(id, ask);
         self.redraw_nodes(was, &[tree.into()]);
         crate::access::touch(self);
+    }
+
+    /// Dialog `id`'s moving parts asked to be drawn again `after` (only the dialog with the
+    /// keyboard draws with a clock, so asks): one timer draws it then. A draw that asks nothing
+    /// ends its own timer.
+    fn follow_dialog_ask(&mut self, id: u64, after: Option<std::time::Duration>) {
+        let ends = after.is_some() || self.dialogs.motion.is_some_and(|(_, owner)| owner == id);
+        if let Some((token, _)) = self.dialogs.motion.take_if(|_| ends) {
+            self.handle.remove(token);
+        }
+        let Some(after) = after else {
+            return;
+        };
+        let timer = Timer::from_duration(after);
+        let added = self.handle.insert_source(timer, move |_, _, state| {
+            state.dialogs.motion = None;
+            if let Some(i) = state.dialog_index(id) {
+                state.draw_dialog(i, true);
+            }
+            TimeoutAction::Drop
+        });
+        match added {
+            Ok(token) => self.dialogs.motion = Some((token, id)),
+            Err(e) => log::warn!("dialog motion timer: {}", e.error),
+        }
     }
 
     /// Decodes dialog `id`'s icon files on a file job, since one can sit on a mount that never

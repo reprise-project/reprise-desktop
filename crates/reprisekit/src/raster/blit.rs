@@ -104,9 +104,14 @@ impl Canvas {
         clip: Rect,
         blend: impl Fn(u32, u32) -> u32,
     ) {
-        // An edit drawn on a scratch canvas reports through its blit.
+        // An edit drawn on a scratch canvas reports through its blit, and so does a moving part.
         if let Some(spot) = &src.spot {
             self.spot = Some(Box::new((**spot).clone().offset(x, y)));
+        }
+        if let Some(ask) = src.motion.as_ref().and_then(|m| m.asked.as_ref()) {
+            for r in &ask.rects {
+                self.ask_frame(ask.after, Rect::new(r.x + x, r.y + y, r.width, r.height));
+            }
         }
         let dst = Rect::new(x, y, src.width as i32, src.height as i32)
             .intersect(&clip)

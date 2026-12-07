@@ -20,7 +20,7 @@ use smithay_client_toolkit::{
         slot::{Buffer, SlotPool},
     },
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use wayland_client::{
     Connection, QueueHandle,
     protocol::{wl_output, wl_shm, wl_surface},
@@ -124,6 +124,7 @@ impl Host {
             self.slots[i].dirty = true;
             return;
         }
+        let motion_only = self.slots[i].motion.only();
         let (w, h) = self.slots[i].size;
         let sc = &mut self.slots[i].scaling;
         let scale = draw_scale(sc.fraction_120, sc.buffer_scale, (w, h));
@@ -193,15 +194,21 @@ impl Host {
         if spot.is_some() {
             self.arm_blink();
         }
-        // The window's draw follows its model; so do its menu's popups.
-        self.menu_changed(id);
+        // The window's draw follows its model; so do its menu's popups. Motion alone leaves the
+        // model, and so the popups, as they were.
+        if !motion_only {
+            self.menu_changed(id);
+        }
         let glass_top = canvas.take_glass_top();
         let glass_top = match reprisekit::look::client_glass(&self.ctx.theme, true) {
             Some(_) => glass_top.clamp(0, h),
             None => 0,
         };
         self.set_glass_top(i, (w, glass_top), qh);
-        let damage = canvas.take_damage();
+        let moved = (self.slots[i].motion).drawn(canvas.take_frame_ask(), Instant::now());
+        self.arm_motion();
+        let keeps = self.app.keeps_canvas(id);
+        let damage = frame_damage(canvas.take_damage(), moved, motion_only && !keeps);
         canvas.set_blink_only(false);
         if let Some(t) = self.text_input.as_mut() {
             t.sync(id, spot);
@@ -225,7 +232,7 @@ impl Host {
             Some(v) => v.set_destination(w, h),
             None => surface.set_buffer_scale(scale),
         }
-        let partial = blink_only || self.app.keeps_canvas(id);
+        let partial = blink_only || motion_only || keeps;
         for (x, y, w, h) in surface_damage(damage, fresh, partial, scale, (bw, bh)) {
             surface.damage_buffer(x, y, w, h);
         }
@@ -262,6 +269,7 @@ impl Host {
             Shell::Toplevel(_) => self.slots[i].activation.shows(),
             Shell::Layer(_) => self.focus == Some(id),
         };
+        canvas.set_clock(self.motion.clock(self.ctx.theme.active));
         self.ctx.theme.access_keys = self.slots[i].cues.keys;
         self.ctx.theme.maximized = self.slots[i].maximized;
         self.app.follow_fraction(id, fraction);
@@ -439,6 +447,22 @@ pub(crate) fn buffer_damage(rects: &[Rect], scale: i32) -> Vec<(i32, i32, i32, i
         .collect()
 }
 
+/// A frame's damage: what the canvas reported (None: all of it) and where moving parts moved. A
+/// `redrawn` canvas (motion alone, cleared and drawn again) reporting nothing changed only there.
+pub(crate) fn frame_damage(
+    canvas: Option<Vec<Rect>>,
+    moved: Option<Vec<Rect>>,
+    redrawn: bool,
+) -> Option<Vec<Rect>> {
+    let Some(moved) = moved else {
+        return canvas;
+    };
+    match (canvas, redrawn) {
+        (None, false) => None,
+        (canvas, _) => Some(canvas.into_iter().flatten().chain(moved).collect()),
+    }
+}
+
 /// The buffer-px rects to damage: the reported ones only for a `partial` frame (the app keeps its
 /// canvas, or the frame only flipped the caret) on a `fresh` canvas, else the whole `buffer`.
 pub(crate) fn surface_damage(
@@ -506,6 +530,8 @@ impl CompositorHandler for Host {
         if s.dirty && s.configured {
             s.dirty = false;
             self.draw(id, qh);
+        } else if s.motion.waiting() {
+            self.draw_motion(id, qh);
         }
     }
     fn surface_enter(

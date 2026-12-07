@@ -37,7 +37,7 @@ fn classic_dialog_has_a_close_button_and_a_focus_ring() {
         "below the caption is the body, not a grip"
     );
     assert!(l.help.is_none(), "only Run has the ? button");
-    let c = draw(
+    let c = draw_at(
         &theme,
         &text,
         &l,
@@ -49,6 +49,7 @@ fn classic_dialog_has_a_close_button_and_a_focus_ring() {
         Cues::ALL,
         true,
         true,
+        None,
         None,
     );
     let cs = &theme.colors;
@@ -62,7 +63,7 @@ fn classic_dialog_has_a_close_button_and_a_focus_ring() {
     assert_ne!(c.get(no.x, no.y), cs.button_text.argb());
     let run = Dialog::run(&[]);
     let rl = DialogLayout::compute(&theme, &text, &run);
-    let rc = draw(
+    let rc = draw_at(
         &theme,
         &text,
         &rl,
@@ -74,6 +75,7 @@ fn classic_dialog_has_a_close_button_and_a_focus_ring() {
         Cues::ALL,
         true,
         true,
+        None,
         None,
     );
     let ok = rl.buttons[0].inset(4);
@@ -134,7 +136,7 @@ fn a_blue_dialog_caption_shows_its_caption_icon_as_given() {
     big.fill_rect(big.bounds(), Color::rgb(0x00, 0xFF, 0x00));
     let mut small = Canvas::new(16, 16);
     small.fill_rect(small.bounds(), Color::rgb(0xFF, 0x00, 0xFF));
-    let c = draw(
+    let c = draw_at(
         &blue,
         &text,
         &l,
@@ -146,6 +148,7 @@ fn a_blue_dialog_caption_shows_its_caption_icon_as_given() {
         Cues::NONE,
         true,
         true,
+        None,
         None,
     );
     let caption = l.frame.expect("a styled dialog has a frame").caption;
@@ -217,7 +220,7 @@ fn an_inactive_dialog_has_a_grey_caption_and_no_default_ring() {
     let text = TextRenderer::load(&FontConfig::default());
     let d = Dialog::run(&[]);
     let l = DialogLayout::compute(&theme, &text, &d);
-    let c = draw(
+    let c = draw_at(
         &theme,
         &text,
         &l,
@@ -229,6 +232,7 @@ fn an_inactive_dialog_has_a_grey_caption_and_no_default_ring() {
         Cues::ALL,
         false,
         false,
+        None,
         None,
     );
     assert_eq!(
@@ -264,7 +268,7 @@ fn an_inactive_glass_form_dialog_draws_its_default_button_plain() {
         })
         .expect("a default button");
     let top = |active| {
-        let c = draw(
+        let c = draw_at(
             &theme,
             &text,
             &l,
@@ -276,6 +280,7 @@ fn an_inactive_glass_form_dialog_draws_its_default_button_plain() {
             Cues::NONE,
             active,
             active,
+            None,
             None,
         );
         c.get(ok.x + 10, ok.y + 1)
@@ -317,7 +322,7 @@ fn a_blue_dialog_is_framed_by_the_style() {
     let style = blue.look.style().unwrap();
     let top = Rect::new(0, 0, bl.size.0, bl.caption.bottom());
     for (active, state) in [(true, State::Normal), (false, State::Inactive)] {
-        let c = draw(
+        let c = draw_at(
             &blue,
             &text,
             &bl,
@@ -329,6 +334,7 @@ fn a_blue_dialog_is_framed_by_the_style() {
             Cues::NONE,
             active,
             active,
+            None,
             None,
         );
         let mut want = Canvas::new(bl.size.0 as u32, top.height as u32);
@@ -371,7 +377,7 @@ fn a_glass_dialog_wears_the_window_frame_with_a_lone_close_box() {
         Some(DialogHit::Caption),
         "left of the close box is caption"
     );
-    let c = draw(
+    let c = draw_at(
         &glass,
         &text,
         &gl,
@@ -383,6 +389,7 @@ fn a_glass_dialog_wears_the_window_frame_with_a_lone_close_box() {
         Cues::NONE,
         true,
         true,
+        None,
         None,
     );
     for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
@@ -409,7 +416,7 @@ fn a_blue_dialogs_close_box_draws_hot() {
     let mut d = yes_no("x");
     d.caption_hot = Some(CaptionButton::Close);
     let l = DialogLayout::compute(&blue, &text, &d);
-    let c = draw(
+    let c = draw_at(
         &blue,
         &text,
         &l,
@@ -421,6 +428,7 @@ fn a_blue_dialogs_close_box_draws_hot() {
         Cues::NONE,
         true,
         true,
+        None,
         None,
     );
     let r = l.close.unwrap();
@@ -466,7 +474,7 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
         d.caption_hot = Some(CaptionButton::Close);
         let l = DialogLayout::compute(theme, &text, &d);
         let shot = |d: &Dialog| {
-            draw(
+            draw_at(
                 theme,
                 &text,
                 &l,
@@ -478,6 +486,7 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
                 Cues::NONE,
                 true,
                 true,
+                None,
                 None,
             )
         };
@@ -512,7 +521,7 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
     let mut d = yes_no("x");
     let l = DialogLayout::compute(&classic, &text, &d);
     d.press_caption(CaptionButton::Close);
-    let c = draw(
+    let c = draw_at(
         &classic,
         &text,
         &l,
@@ -524,6 +533,7 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
         Cues::NONE,
         true,
         true,
+        None,
         None,
     );
     let r = l.close.unwrap();

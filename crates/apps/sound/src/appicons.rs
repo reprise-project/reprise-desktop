@@ -31,7 +31,7 @@ type Landed = (String, Option<WindowIcon>);
 enum Looked {
     Asking,
     Landed(WindowIcon),
-    Found(AppIcon),
+    Found(Box<AppIcon>),
     Missed(Instant),
 }
 
@@ -184,12 +184,12 @@ impl Resolver {
         if let Looked::Landed(icon) = looked {
             let found = window_canvases(icon, icons, small);
             *looked = match found {
-                Some(f) => Looked::Found(f),
+                Some(f) => Looked::Found(Box::new(f)),
                 None => Looked::Missed(Instant::now()),
             };
         }
         match looked {
-            Looked::Found(icon) => Some(icon.clone()),
+            Looked::Found(icon) => Some(AppIcon::clone(icon)),
             _ => None,
         }
     }
