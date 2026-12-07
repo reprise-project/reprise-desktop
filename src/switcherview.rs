@@ -1,6 +1,7 @@
 //! The Alt+Tab switcher panel on the scene; `reprisekit::controls::switcher` orders, lays out and draws it.
 //! Minimized windows and open dialogs are entries after the shown ones; a closing dialog leaves the open panel (`switcher_forget`).
 //! The selected window, when its program's player plays or is paused, wears a badge saying which.
+//! A step glides the selection box from where it is drawn and cross-fades the title (`[effects] switcher_glide`).
 
 use reprisekit::anim::{Ease, Tween};
 use reprisekit::controls::switcher::{self, SwitcherLayout, ThumbCell};
@@ -114,6 +115,9 @@ pub struct Switcher {
     thumbs: Vec<Option<ThumbId>>,
     peeking: bool,
     fade: Tween,
+    /// The selection box gliding to the selected cell and the title cross-fading, keyed by the
+    /// entry the outgoing title names (`[effects] switcher_glide`).
+    glide: Option<switcher::Glide<Option<Entry>>>,
 }
 
 impl Switcher {
@@ -138,6 +142,15 @@ impl Switcher {
                 SwitcherLayout::compute(n, self.selected, self.area, self.preview, text)
             }
         }
+    }
+
+    /// Mid-glide at `now`: the selection box's rect in device pixels at `scale`, and the entry the
+    /// outgoing title names with how far the new title has faded in. None once it settles.
+    fn glide_at(&self, scale: i32, now: Instant) -> Option<(Rect, Option<Entry>, f32)> {
+        let g = self.glide.filter(|g| !g.settled(now))?;
+        let k = self.selected.checked_sub(self.layout.first)?;
+        let to = *self.layout.cells.get(k)?;
+        Some((g.rect(to, scale, now), g.was(), g.title_level(now)))
     }
 }
 
@@ -312,6 +325,7 @@ impl State {
             thumbs: Vec::new(),
             peeking: false,
             fade,
+            glide: None,
         };
         let theme = &self.config.theme;
         sw.layout = sw.compute_layout(
@@ -349,13 +363,11 @@ impl State {
             self.flip_step(backwards);
             return;
         }
-        let Some(sw) = self.switcher.panel.as_mut() else {
+        let Some(sw) = self.switcher.panel.as_ref() else {
             return;
         };
-        sw.selected = switcher::step(sw.selected, sw.entries.len(), backwards);
-        sw.hot = None;
-        self.redraw_switcher();
-        self.switcher_peek();
+        let i = switcher::step(sw.selected, sw.entries.len(), backwards);
+        self.switcher_move(i);
     }
 
     /// A reader's focus on entry `i`: the selection moves there as Tab would, and nothing switches.
@@ -364,11 +376,48 @@ impl State {
             self.flip_select(i);
             return;
         }
-        let Some(sw) = self.switcher.panel.as_mut().filter(|p| i < p.entries.len()) else {
+        if self
+            .switcher
+            .panel
+            .as_ref()
+            .is_some_and(|p| i < p.entries.len())
+        {
+            self.switcher_move(i);
+        }
+    }
+
+    /// Selects entry `i` of the panel, clearing the hover. With `[effects] switcher_glide` the box
+    /// glides there from where it is drawn and the title cross-fades; a step onto another page
+    /// moves it at once.
+    fn switcher_move(&mut self, i: usize) {
+        self.switcher_move_at(i, Instant::now());
+    }
+
+    /// [`State::switcher_move`] with a glide starting at `now`.
+    fn switcher_move_at(&mut self, i: usize, now: Instant) {
+        let glides = self.config.effects.switcher_glide;
+        let (grid, icons, text) = self.switcher_grids();
+        let Some(sw) = self.switcher.panel.as_mut() else {
             return;
         };
+        let was = sw.entries.get(sw.hot.unwrap_or(sw.selected)).copied();
+        let left = (sw.selected.checked_sub(sw.layout.first)).and_then(|k| sw.layout.cells.get(k));
+        let (left, first, moved) = (left.copied(), sw.layout.first, sw.selected != i);
         sw.selected = i;
         sw.hot = None;
+        let last = sw.glide.take();
+        sw.glide = match left {
+            Some(left)
+                if glides && moved && sw.compute_layout(grid, icons, text).first == first =>
+            {
+                Some(switcher::Glide::start(last, left, was, now))
+            }
+            _ if moved => None,
+            _ => last,
+        };
+        if sw.glide.is_some() {
+            self.animate(Anim::SwitcherGlide);
+        }
         self.redraw_switcher();
         self.switcher_peek();
     }
@@ -457,10 +506,15 @@ impl State {
         }
     }
 
+    /// The look's thumbnail grid sized by `[switcher] size`, its icon grid if any, and the text size.
+    fn switcher_grids(&self) -> (switcher::Grid, Option<switcher::Grid>, TextUnits) {
+        let theme = &self.config.theme;
+        let grid = interfaces::switcher_grid(theme).sized(self.config.switcher.size);
+        (grid, interfaces::switcher_icon_grid(theme), theme.text)
+    }
+
     fn relayout_switcher(&mut self) {
-        let grid = interfaces::switcher_grid(&self.config.theme).sized(self.config.switcher.size);
-        let icons = interfaces::switcher_icon_grid(&self.config.theme);
-        let text = self.config.theme.text;
+        let (grid, icons, text) = self.switcher_grids();
         let Some(sw) = self.switcher.panel.as_mut() else {
             return;
         };
@@ -478,6 +532,7 @@ impl State {
     }
 
     pub fn switcher_commit(&mut self) {
+        self.settle_switcher_glide();
         if let Some(mut sw) = self.switcher.panel.take() {
             let entry = sw.entries.get(sw.selected).copied();
             // The pictures go after the switch, so a minimized window picked is never suspended
@@ -535,6 +590,7 @@ impl State {
     /// one flying back too. No-op if neither is up. The callers then
     /// `repoint`, `switcher_forget` on the next idle pass.
     pub fn switcher_cancel(&mut self) {
+        self.settle_switcher_glide();
         if let Some(sw) = self.switcher.panel.take() {
             self.destroy_switcher_tree(sw);
         }
@@ -634,6 +690,34 @@ impl State {
         fades
     }
 
+    /// Ends a glide under way and, when the panel fades out, draws the selection settled first.
+    fn settle_switcher_glide(&mut self) {
+        let fades = self.config.effects.switcher_fade;
+        let Some(sw) = self.switcher.panel.as_mut() else {
+            return;
+        };
+        if sw.glide.take().is_some() && fades {
+            self.redraw_switcher();
+        }
+    }
+
+    /// One frame of the selection gliding; whether it still glides. The frame it settles on draws
+    /// the selection as a panel without the glide does.
+    pub(crate) fn switcher_glide_step(&mut self, now: Instant) -> bool {
+        let Some(sw) = self.switcher.panel.as_mut() else {
+            return false;
+        };
+        let Some(g) = sw.glide else {
+            return false;
+        };
+        let glides = !g.settled(now);
+        if !glides {
+            sw.glide = None;
+        }
+        self.redraw_switcher_at(now);
+        glides
+    }
+
     /// Peek at the selected entry while `[switcher] peek` is on: its window
     /// alone, every window off for the desktop, and no peek for a dialog.
     /// Hover never calls this: peek follows the selection only.
@@ -684,6 +768,8 @@ impl State {
         sw.entries.retain(|&e| e != entry);
         if sw.entries.len() != len {
             sw.hot = None;
+            // The cells move under a glide: the box snaps to the selected one.
+            sw.glide = None;
         }
         if sw.entries.len() < 2 {
             self.switcher_cancel();
@@ -699,6 +785,11 @@ impl State {
     }
 
     pub fn redraw_switcher(&mut self) {
+        self.redraw_switcher_at(Instant::now());
+    }
+
+    /// Redraws the panel with a glide under way posed at `now`.
+    fn redraw_switcher_at(&mut self, now: Instant) {
         let waits = self.icons.waits();
         let tree = self.switcher.panel.as_ref().map(|sw| sw.tree);
         let was = tree.map_or_else(Vec::new, |t| self.scene.outputs_of(t));
@@ -706,9 +797,9 @@ impl State {
             // A look's icon grid draws as its thumbnail panel, without
             // pictures.
             Some(sw) if sw.thumbnails || sw.layout.grid.is_some() => {
-                self.redraw_switcher_thumbnails()
+                self.redraw_switcher_thumbnails(now)
             }
-            Some(_) => self.redraw_switcher_icons(),
+            Some(_) => self.redraw_switcher_icons(now),
             None => {}
         }
         let nodes: Vec<_> = tree.into_iter().map(Into::into).collect();
@@ -717,7 +808,7 @@ impl State {
         self.note_icon_waits(waits, crate::icon::IconWaiter::Switcher);
     }
 
-    fn redraw_switcher_icons(&mut self) {
+    fn redraw_switcher_icons(&mut self, now: Instant) {
         self.relayout_switcher();
         let Some(sw) = self.switcher.panel.as_ref() else {
             return;
@@ -752,22 +843,37 @@ impl State {
             return;
         };
         let buffer = sw.buffer;
-        let layout = sw.layout.scaled(scale);
-        let mut canvas = Canvas::new(
-            layout.rect.width.max(1) as u32,
-            layout.rect.height.max(1) as u32,
-        );
-        switcher::draw(
-            &mut canvas,
-            &theme,
-            self.text.for_output(theme.scale),
-            &layout,
-            &title,
-            &icons,
-            sw.selected,
-            sw.hot,
-            well_icon.as_ref(),
-        );
+        let glide = sw.glide_at(scale, now);
+        let mut layout = sw.layout.scaled(scale);
+        layout.gliding = glide.map(|(r, ..)| r);
+        let (w, h) = (layout.rect.width.max(1), layout.rect.height.max(1));
+        let draw = |canvas: &mut Canvas, title: &str| {
+            let text = self.text.for_output(theme.scale);
+            switcher::draw(
+                canvas,
+                &theme,
+                text,
+                &layout,
+                title,
+                &icons,
+                sw.selected,
+                sw.hot,
+                well_icon.as_ref(),
+            );
+        };
+        let mut canvas = Canvas::new(w as u32, h as u32);
+        match self.outgoing_title(glide, &title) {
+            Some((was, level)) => {
+                let text = self.text.for_output(theme.scale);
+                draw(&mut canvas, "");
+                let mut old = canvas.clone();
+                switcher::draw_title(&mut canvas, &theme, text, &layout, &title);
+                switcher::draw_title(&mut old, &theme, text, &layout, &was);
+                let f = layout.field;
+                canvas.mix(&old, Rect::new(0, f.y, w, f.height), 1.0 - level);
+            }
+            None => draw(&mut canvas, &title),
+        }
         let cell = (sw.selected.checked_sub(layout.first)).and_then(|k| layout.cells.get(k));
         if let (Some(&cell), Some(playing)) = (cell, self.switcher_media(selected)) {
             switcher::draw_media(&mut canvas, &theme, cell, playing);
@@ -775,7 +881,7 @@ impl State {
         upload_scaled(&mut self.scene, buffer, &canvas, scale);
     }
 
-    fn redraw_switcher_thumbnails(&mut self) {
+    fn redraw_switcher_thumbnails(&mut self, now: Instant) {
         self.relayout_switcher();
         let wanted = glass::wanted(&self.config);
         let Some(sw) = self.switcher.panel.as_mut() else {
@@ -884,18 +990,35 @@ impl State {
         let area = layout.canvas();
         let at = sw.layout.canvas();
         let (w, h) = (area.width.max(1) as u32, area.height.max(1) as u32);
+        let glide = sw.glide_at(scale, now);
+        let mut layout = layout;
+        layout.gliding = glide.map(|(r, ..)| r);
+        let draw = |canvas: &mut Canvas, title: &str| {
+            interfaces::draw_switcher(
+                canvas,
+                &theme,
+                self.text.for_output(theme.scale),
+                &layout,
+                title,
+                &cells,
+                well.as_ref(),
+                sw.selected,
+                sw.hot,
+            );
+        };
         let mut canvas = Canvas::new(w, h);
-        interfaces::draw_switcher(
-            &mut canvas,
-            &theme,
-            self.text.for_output(theme.scale),
-            &layout,
-            &title,
-            &cells,
-            well.as_ref(),
-            sw.selected,
-            sw.hot,
-        );
+        match self.outgoing_title(glide, &title) {
+            Some((was, level)) => {
+                let text = self.text.for_output(theme.scale);
+                draw(&mut canvas, "");
+                let mut old = canvas.clone();
+                interfaces::draw_switcher_title(&mut canvas, &theme, text, &layout, &title);
+                interfaces::draw_switcher_title(&mut old, &theme, text, &layout, &was);
+                let band = Rect::new(0, layout.field.y - area.y, area.width, layout.field.height);
+                canvas.mix(&old, band, 1.0 - level);
+            }
+            None => draw(&mut canvas, &title),
+        }
         let mut over = Canvas::new(w, h);
         interfaces::draw_switcher_badges(&mut over, &theme, &layout, &cells);
         let (buffer, badges) = (sw.buffer, sw.badges);
@@ -919,6 +1042,17 @@ impl State {
             upload_scaled(&mut self.scene, badges, &over, scale);
             self.scene.raise_to_top(badges);
         }
+    }
+
+    /// The title a glide fades out and how far the new `title` has faded in, while they differ.
+    fn outgoing_title(
+        &self,
+        glide: Option<(Rect, Option<Entry>, f32)>,
+        title: &str,
+    ) -> Option<(String, f32)> {
+        let (_, was, level) = glide.filter(|&(.., level)| level < 1.0)?;
+        let was = was.map_or_else(String::new, |e| self.entry_title(e));
+        (was != title).then_some((was, level))
     }
 
     fn place_switcher_thumb(&mut self, window: Option<WindowId>, scale: i32) {
@@ -1176,6 +1310,195 @@ mod tests {
             assert!(h.state.switcher.fading.is_none(), "{fx}: gone at once");
             assert!(h.state.scene.opacity(tree).is_none());
         }
+    }
+
+    /// Windows titled Alpha, Bravo and Charlie under `look` with the panel's fade off and the
+    /// glide `glide`, the panel open.
+    fn glide_panel(look: &str, glide: bool) -> (Harness, TestClient) {
+        let text = format!(
+            "[appearance]\ninterface = \"{look}\"\n[switcher]\npeek = false\n\
+             [effects]\nswitcher_fade = false\nswitcher_glide = {glide}\n"
+        );
+        let mut h = Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        h.output("TEST-1", 1024, 768);
+        h.output("TEST-2", 1024, 768);
+        let mut c = h.connect();
+        for (app, title) in [("one", "Alpha"), ("two", "Bravo"), ("three", "Charlie")] {
+            h.map_titled(&mut c, app, title, (300, 200));
+        }
+        h.pointer_to(500.0, 400.0);
+        h.state.open_switcher(crate::keys::MOD_ALT);
+        (h, c)
+    }
+
+    fn panel_canvas(h: &Harness) -> Vec<u32> {
+        let p = h.state.switcher.panel.as_ref().expect("the panel");
+        h.state.scene.buffer_canvas(p.buffer).expect("its canvas")
+    }
+
+    /// The entry a Tab selects next.
+    fn next(h: &Harness) -> usize {
+        let sw = h.state.switcher.panel.as_ref().expect("the panel");
+        super::switcher::step(sw.selected, sw.entries.len(), false)
+    }
+
+    fn half_glide(from: std::time::Instant) -> std::time::Instant {
+        from + std::time::Duration::from_millis(u64::from(super::switcher::GLIDE_MS / 2))
+    }
+
+    #[test]
+    fn a_step_glides_the_selection_on_its_output_and_lands_on_the_frame_drawn_without_it() {
+        use crate::animclock::{Anim, assert_steps_until};
+        use std::time::{Duration, Instant};
+        for look in ["classic", "blue", "glass"] {
+            let (mut h, _c) = glide_panel(look, true);
+            let before = panel_canvas(&h);
+            let from = Instant::now();
+            h.state.switcher_move_at(next(&h), from);
+            assert!(
+                h.state.switcher_glide_step(half_glide(from)),
+                "{look}: glides on past midway"
+            );
+            let midway = panel_canvas(&h);
+            assert!(midway != before, "{look}: the box has left");
+            let end = from + Duration::from_secs(1);
+            assert_steps_until(&mut h.state, Anim::SwitcherGlide, &["TEST-1"], from, end);
+            let landed = panel_canvas(&h);
+            assert!(midway != landed, "{look}: midway is between");
+            let (mut off, _c) = glide_panel(look, false);
+            off.state.switcher_step(false);
+            assert!(
+                !off.state.anim_clock.running(Anim::SwitcherGlide),
+                "{look}: without the glide the selection moves at once"
+            );
+            assert!(off.state.switcher.panel.as_ref().unwrap().glide.is_none());
+            assert!(
+                landed == panel_canvas(&off),
+                "{look}: lands as drawn without it"
+            );
+        }
+    }
+
+    #[test]
+    fn the_title_cross_fades_inside_its_band_and_nowhere_else() {
+        use std::time::Instant;
+        for look in ["classic", "glass"] {
+            let (mut h, _c) = glide_panel(look, true);
+            let sw = h.state.switcher.panel.as_ref().unwrap();
+            let left = sw.layout.cells[sw.selected - sw.layout.first];
+            let from = Instant::now();
+            h.state.switcher_move_at(next(&h), from);
+            h.state.switcher_glide_step(half_glide(from));
+            let fading = panel_canvas(&h);
+            // The same pose with the new title already in: the box alone glides.
+            let sw = h.state.switcher.panel.as_mut().unwrap();
+            let named = sw.entries.get(sw.selected).copied();
+            sw.glide = Some(super::switcher::Glide::start(None, left, named, from));
+            h.state.switcher_glide_step(half_glide(from));
+            let titled = panel_canvas(&h);
+            let sw = h.state.switcher.panel.as_ref().unwrap();
+            let (area, f) = (sw.layout.canvas(), sw.layout.field);
+            let band = (f.y - area.y) as usize..(f.bottom() - area.y) as usize;
+            let width = area.width as usize;
+            let mut mixed = 0;
+            for (k, (a, b)) in fading.iter().zip(&titled).enumerate() {
+                if band.contains(&(k / width)) {
+                    mixed += usize::from(a != b);
+                } else {
+                    assert_eq!(a, b, "{look}: pixel {k} outside the title band");
+                }
+            }
+            assert!(
+                mixed > 20,
+                "{look}: the band holds both titles, {mixed} px differ"
+            );
+        }
+    }
+
+    #[test]
+    fn closing_the_panel_mid_glide_stops_the_glide() {
+        use crate::animclock::Anim;
+        use std::time::{Duration, Instant};
+        let closes: [(&str, Step); 3] = [
+            ("cancel", |s| s.switcher_cancel()),
+            ("escape", |s| s.switcher_escape()),
+            ("commit", |s| s.switcher_commit()),
+        ];
+        for (what, close) in closes {
+            let (mut h, _c) = glide_panel("glass", true);
+            let from = Instant::now();
+            h.state.switcher_move_at(next(&h), from);
+            assert!(h.state.anim_clock.running(Anim::SwitcherGlide));
+            close(&mut h.state);
+            assert!(!h.state.switcher.is_open(), "{what}: closed");
+            crate::animclock::step(&mut h.state, from + Duration::from_secs(1));
+            assert!(
+                !h.state.anim_clock.running(Anim::SwitcherGlide),
+                "{what}: the glide ends with the panel"
+            );
+        }
+    }
+
+    #[test]
+    fn a_window_closing_mid_glide_snaps_the_box_to_the_selected_cell() {
+        use crate::animclock::Anim;
+        use std::time::{Duration, Instant};
+        let (mut h, _c) = glide_panel("classic", true);
+        let from = Instant::now();
+        h.state.switcher_move_at(next(&h), from);
+        let sw = h.state.switcher.panel.as_ref().unwrap();
+        let gone = *sw
+            .entries
+            .iter()
+            .find(|&&e| e != sw.entries[sw.selected])
+            .unwrap();
+        h.state.switcher_forget(gone);
+        let sw = h.state.switcher.panel.as_ref().unwrap();
+        assert!(sw.glide.is_none(), "no glide toward a cell that moved");
+        let snapped = panel_canvas(&h);
+        crate::animclock::step(&mut h.state, from + Duration::from_secs(1));
+        assert!(!h.state.anim_clock.running(Anim::SwitcherGlide));
+        assert!(snapped == panel_canvas(&h), "drawn settled at once");
+    }
+
+    #[test]
+    fn a_step_mid_glide_leaves_from_where_the_box_is_drawn() {
+        use std::time::{Duration, Instant};
+        let (mut h, _c) = glide_panel("glass", true);
+        let sw = h.state.switcher.panel.as_ref().unwrap();
+        let (first, start, left) = (sw.layout.first, sw.selected, sw.layout.cells[sw.selected]);
+        h.state.switcher_step(false);
+        // The first glide holds still on the cell it left until an hour from now, however slow
+        // the host is.
+        let later = Instant::now() + Duration::from_secs(3600);
+        let sw = h.state.switcher.panel.as_mut().unwrap();
+        sw.glide = Some(super::switcher::Glide::start(None, left, None, later));
+        let now = Instant::now();
+        h.state.switcher_step(false);
+        let sw = h.state.switcher.panel.as_ref().unwrap();
+        assert_ne!(sw.selected, start);
+        assert_eq!(sw.layout.first, first, "on the same page");
+        let to = sw.layout.cells[sw.selected - first];
+        let glide = sw.glide.expect("it glides");
+        assert_eq!(
+            glide.rect(to, 1, now),
+            left,
+            "the second step glides on from where the box was drawn"
+        );
+    }
+
+    #[test]
+    fn under_reduce_motion_the_selection_moves_at_once() {
+        let text = "[switcher]\npeek = false\n[effects]\nreduce_motion = true\n";
+        let (mut h, _c) = three_windows(text);
+        h.state.open_switcher(crate::keys::MOD_ALT);
+        h.state.switcher_step(false);
+        assert!(h.state.switcher.panel.as_ref().unwrap().glide.is_none());
+        assert!(
+            !h.state
+                .anim_clock
+                .running(crate::animclock::Anim::SwitcherGlide)
+        );
     }
 
     /// A switcher open over "top" with minimized "low" selected, its picture up; the client

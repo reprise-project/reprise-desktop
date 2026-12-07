@@ -123,6 +123,9 @@ pub struct EffectsConfig {
     pub preview_fade: bool,
     /// The Alt+Tab panel fades in as it opens and out as it closes; on under every interface.
     pub switcher_fade: bool,
+    /// The Alt+Tab selection glides between entries and the title cross-fades; on under every
+    /// interface.
+    pub switcher_glide: bool,
     /// Windows shrink into their task button as they minimize and grow back out as they restore;
     /// on under every interface.
     pub minimize_animation: bool,
@@ -154,6 +157,7 @@ impl EffectsConfig {
             tooltip_fade: true,
             preview_fade: true,
             switcher_fade: true,
+            switcher_glide: true,
             minimize_animation: true,
             reduce_motion: false,
         }
@@ -174,6 +178,7 @@ impl EffectsConfig {
         self.preview_fade = false;
         self.minimize_animation = false;
         self.switcher_fade = false;
+        self.switcher_glide = false;
     }
 
     /// `ms`, or 0 while `reduce_motion` is on: the time of a motion no key of its own times.

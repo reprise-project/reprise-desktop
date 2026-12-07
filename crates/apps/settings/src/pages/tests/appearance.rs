@@ -1040,7 +1040,7 @@ fn the_effects_page_geometry() {
     let s = built();
     let p = Page::Effects;
     assert_eq!(p.label(), "Effects");
-    assert_eq!(rect(&s, p, "effects_group"), Rect::new(20, 44, 358, 334));
+    assert_eq!(rect(&s, p, "effects_group"), Rect::new(20, 44, 358, 356));
     assert_eq!(rect(&s, p, "reduce_motion"), Rect::new(GX, 66, 13, 13));
     assert_eq!(rect(&s, p, "window_animation"), Rect::new(GX, 88, 13, 13));
     assert_eq!(rect(&s, p, "open_label"), Rect::new(50, 114, 40, 13));
@@ -1066,12 +1066,13 @@ fn the_effects_page_geometry() {
         Rect::new(GX, 332, 13, 13)
     );
     assert_eq!(rect(&s, p, "task_button_slide"), Rect::new(GX, 354, 13, 13));
-    assert_eq!(rect(&s, p, "menus_group"), Rect::new(20, 388, 358, 74));
-    assert_eq!(rect(&s, p, "menu_shadow"), Rect::new(96, 406, 50, 20));
-    assert_eq!(rect(&s, p, "menu_hover_ms"), Rect::new(246, 406, 50, 20));
-    assert_eq!(rect(&s, p, "menu_hover_units"), Rect::new(300, 410, 20, 13));
-    assert_eq!(rect(&s, p, "menu_fade_ms"), Rect::new(96, 432, 50, 20));
-    assert_eq!(rect(&s, p, "menu_animation"), Rect::new(246, 432, 110, 21));
+    assert_eq!(rect(&s, p, "switcher_glide"), Rect::new(GX, 376, 13, 13));
+    assert_eq!(rect(&s, p, "menus_group"), Rect::new(20, 410, 358, 74));
+    assert_eq!(rect(&s, p, "menu_shadow"), Rect::new(96, 428, 50, 20));
+    assert_eq!(rect(&s, p, "menu_hover_ms"), Rect::new(246, 428, 50, 20));
+    assert_eq!(rect(&s, p, "menu_hover_units"), Rect::new(300, 432, 20, 13));
+    assert_eq!(rect(&s, p, "menu_fade_ms"), Rect::new(96, 454, 50, 20));
+    assert_eq!(rect(&s, p, "menu_animation"), Rect::new(246, 454, 110, 21));
     inside_page(&s, p);
 }
 
@@ -1083,12 +1084,12 @@ fn effects_put_units_after_their_fields() {
     assert_eq!(rect(&s, p, "open_units"), Rect::new(GX + 116, 114, 20, 13));
     assert_eq!(
         rect(&s, p, "shadow_units"),
-        Rect::new(GX + 118, 410, 20, 13)
+        Rect::new(GX + 118, 432, 20, 13)
     );
     assert_eq!(lines(&s, p, "shadow_units"), ["px"]);
     assert_eq!(
         rect(&s, p, "menu_fade_units"),
-        Rect::new(GX + 118, 436, 20, 13)
+        Rect::new(GX + 118, 458, 20, 13)
     );
     inside_page(&s, p);
 }
@@ -1170,6 +1171,7 @@ fn reduce_motion_greys_every_motion_and_shows_on_magnifier_and_filters_too() {
         "switcher_fade",
         "minimize_animation",
         "task_button_slide",
+        "switcher_glide",
         "menu_fade_ms",
         "menu_animation",
     ];

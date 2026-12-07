@@ -34,7 +34,7 @@ pub const CLASSIC: Grid = Grid {
     corner: &[],
 };
 
-/// Draw the panel into `canvas` (sized to `layout.rect`): a raised window edge, one 32 px icon per shown cell from `icons` (indexed by cell; `None` draws the fallback glyph), a 2 px `hilight` frame round `selected`'s cell and 1 px round `hot`'s, and `title`, bold, in the sunken field. A preview well is sunken and empty, or holds `well_icon` when the host has no live picture.
+/// Draw the panel into `canvas` (sized to `layout.rect`): a raised window edge, one 32 px icon per shown cell from `icons` (indexed by cell; `None` draws the fallback glyph), a 2 px `hilight` frame round `selected`'s cell (at `layout.gliding` mid-glide) and 1 px round `hot`'s, and `title`, bold, in the sunken field. A preview well is sunken and empty, or holds `well_icon` when the host has no live picture.
 #[expect(clippy::too_many_arguments)]
 pub fn draw(
     canvas: &mut Canvas,
@@ -65,10 +65,15 @@ pub fn draw(
             }
         }
         if i == selected {
-            frame(canvas, theme, *cell, 2);
+            if layout.gliding.is_none() {
+                frame(canvas, theme, *cell, 2);
+            }
         } else if hot == Some(i) {
             frame(canvas, theme, *cell, 1);
         }
+    }
+    if let Some(at) = layout.gliding {
+        frame(canvas, theme, at, 2);
     }
     if let Some(well) = layout.preview {
         crate::controls::taskpreview::draw_well(canvas, theme, well, well_icon);
@@ -76,7 +81,7 @@ pub fn draw(
     draw_field(canvas, theme, text, layout.field, title);
 }
 
-/// Draw a thumbnail layout's panel into `canvas` (sized to `layout.canvas()`): a raised window edge, `title` (the `hot` entry's, else `selected`'s) bold and centred in the band, a sunken well per shown cell, a 2 px `hilight` frame round the selected cell and 1 px round `hot`. `cells` is indexed by shown cell. A still picture is blitted at its rect; an unpictured cell gets its icon (or the fallback glyph). The host lays live pictures over the rest, then `draw_badges`.
+/// Draw a thumbnail layout's panel into `canvas` (sized to `layout.canvas()`): a raised window edge, `title` (the `hot` entry's, else `selected`'s) bold and centred in the band, a sunken well per shown cell, a 2 px `hilight` frame round the selected cell (none mid-glide: `draw_badges` draws it over the live pictures) and 1 px round `hot`. `cells` is indexed by shown cell. A still picture is blitted at its rect; an unpictured cell gets its icon (or the fallback glyph). The host lays live pictures over the rest, then `draw_badges`.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_thumbnails(
     canvas: &mut Canvas,
@@ -93,25 +98,7 @@ pub fn draw_thumbnails(
     let all = Rect::new(0, 0, layout.rect.width, layout.rect.height);
     canvas.fill_rect(all, cs.button_face);
     canvas.edge_t(all, EdgeStyle::WindowRaised, cs, s);
-    let grid = layout.grid.unwrap_or(CLASSIC);
-    let size = if grid.title_px == 0 {
-        theme.fonts.size_px
-    } else {
-        grid.title_px * s as u32
-    };
-    let band = layout.field;
-    let title = text.ellipsize(title, band.width, true, size);
-    let w = text.measure(&title, true, size);
-    text.draw_run(
-        canvas,
-        band.x + (band.width - w) / 2,
-        grid.title_baseline * s,
-        band,
-        &title,
-        true,
-        cs.button_text,
-        size,
-    );
+    draw_band_title(canvas, theme, text, layout, title);
     let mut fallback: Option<Canvas> = None;
     for (k, (cell, well)) in layout.cells.iter().zip(&layout.wells).enumerate() {
         let c = cells.get(k);
@@ -130,17 +117,62 @@ pub fn draw_thumbnails(
         }
         let i = layout.first + k;
         if i == selected {
-            frame(canvas, theme, *cell, 2);
+            if layout.gliding.is_none() {
+                frame(canvas, theme, *cell, 2);
+            }
         } else if hot == Some(i) {
             frame(canvas, theme, *cell, 1);
         }
     }
 }
 
-/// Draw the icons of a thumbnail layout's pictured cells into `canvas`
-/// (sized like the panel's and otherwise clear, since it goes over the
-/// live pictures): each at `badge` from its picture, the fallback glyph
-/// for a cell without an icon.
+/// The title alone, as [`draw`] puts it in an icon layout's field and [`draw_thumbnails`] in a
+/// thumbnail layout's band, over a panel drawn with an empty title.
+pub fn draw_title(
+    canvas: &mut Canvas,
+    theme: &Theme,
+    text: &TextRenderer,
+    layout: &SwitcherLayout,
+    title: &str,
+) {
+    match layout.grid {
+        Some(_) => draw_band_title(canvas, theme, text, layout, title),
+        None => draw_field(canvas, theme, text, layout.field, title),
+    }
+}
+
+fn draw_band_title(
+    canvas: &mut Canvas,
+    theme: &Theme,
+    text: &TextRenderer,
+    layout: &SwitcherLayout,
+    title: &str,
+) {
+    let s = theme.scale.max(1);
+    let grid = layout.grid.unwrap_or(CLASSIC);
+    let size = if grid.title_px == 0 {
+        theme.fonts.size_px
+    } else {
+        grid.title_px * s as u32
+    };
+    let band = layout.field;
+    let title = text.ellipsize(title, band.width, true, size);
+    let w = text.measure(&title, true, size);
+    text.draw_run(
+        canvas,
+        band.x + (band.width - w) / 2,
+        grid.title_baseline * s,
+        band,
+        &title,
+        true,
+        theme.colors.button_text,
+        size,
+    );
+}
+
+/// Draw over the live pictures of a thumbnail layout, into `canvas` (sized like the panel's and
+/// otherwise clear): the selection frame at `layout.gliding` mid-glide, then the icons of the
+/// pictured cells, each at `badge` from its picture, the fallback glyph for a cell without an icon.
 pub fn draw_badges(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -149,6 +181,9 @@ pub fn draw_badges(
 ) {
     let s = theme.scale.max(1);
     let grid = layout.grid.unwrap_or(CLASSIC);
+    if let Some(at) = layout.gliding {
+        frame(canvas, theme, at, 2);
+    }
     let mut fallback: Option<Canvas> = None;
     for c in cells {
         let Some(r) = c.picture else { continue };
@@ -346,6 +381,50 @@ mod tests {
     }
 
     #[test]
+    fn a_gliding_selection_frames_its_rect_and_not_the_selected_cell() {
+        let theme = Theme::default();
+        let cs = &theme.colors;
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut l = SwitcherLayout::compute(2, 1, Rect::new(0, 0, 800, 600), false, TextUnits::ONE);
+        let (c0, sel) = (l.cells[0], l.cells[1]);
+        let paint = |l: &SwitcherLayout| {
+            let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
+            draw(
+                &mut c,
+                &theme,
+                &text,
+                l,
+                "Two",
+                &[None, None],
+                1,
+                None,
+                None,
+            );
+            c
+        };
+        let settled = paint(&l);
+        l.gliding = Some(Rect::new(c0.x + 20, c0.y, 43, 43));
+        let c = paint(&l);
+        assert_eq!(
+            c.get(c0.x + 20, c0.y + 20),
+            cs.hilight.argb(),
+            "the left edge"
+        );
+        assert_eq!(
+            c.get(c0.x + 62, c0.y + 20),
+            cs.hilight.argb(),
+            "the right edge"
+        );
+        assert_eq!(
+            c.get(sel.right() - 1, sel.y + 20),
+            cs.button_face.argb(),
+            "the cell unframed"
+        );
+        l.gliding = Some(sel);
+        assert_eq!(paint(&l), settled, "landed, it draws the settled frame");
+    }
+
+    #[test]
     fn draw_rings_the_hot_cell_but_not_the_selected_one() {
         let theme = Theme::default();
         let cs = &theme.colors;
@@ -485,6 +564,81 @@ mod tests {
         assert_eq!(l.cells[0], Rect::new(150, 269, 43, 43));
         assert_eq!(l.field, Rect::new(14, 322, 400, 25));
         assert_eq!(l.rect, Rect::new(746, 346, 428, 357));
+    }
+
+    #[test]
+    fn a_gliding_thumbnail_frame_goes_over_the_pictures() {
+        let theme = Theme::default();
+        let cs = &theme.colors;
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut l = SwitcherLayout::thumbnails(3, 1, Rect::new(0, 0, 1920, 1040), CLASSIC);
+        let (c0, sel) = (l.cells[0], l.cells[1]);
+        let at = Rect::new(c0.x + c0.width / 2, c0.y, c0.width, c0.height);
+        l.gliding = Some(at);
+        let cells = [0, 1, 2].map(|k| ThumbCell {
+            icon: None,
+            picture: Some(crate::taskpreview::fit(400, 300, l.wells[k], 1)),
+            still: None,
+        });
+        let (w, h) = (l.rect.width as u32, l.rect.height as u32);
+        let mut panel = Canvas::new(w, h);
+        draw_thumbnails(&mut panel, &theme, &text, &l, "Two", &cells, 1, None);
+        let mut over = Canvas::new(w, h);
+        draw_badges(&mut over, &theme, &l, &cells);
+        let (x, y) = (sel.x + 2, sel.y + 30);
+        assert_ne!(
+            panel.get(sel.x, y),
+            cs.hilight.argb(),
+            "the cell is unframed"
+        );
+        assert_eq!(
+            over.get(at.x, y),
+            cs.hilight.argb(),
+            "the frame's left edge"
+        );
+        assert_eq!(
+            over.get(at.right() - 1, y),
+            cs.hilight.argb(),
+            "the right edge"
+        );
+        assert_eq!(over.get(x, y), 0, "clear inside it");
+        assert!(
+            (0..w as i32).all(|x| panel.get(x, at.y) != cs.hilight.argb()),
+            "the panel under the pictures draws no frame"
+        );
+    }
+
+    #[test]
+    fn a_title_drawn_alone_over_an_untitled_panel_is_the_panel_drawn_with_it() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&FontConfig::default());
+        let area = Rect::new(0, 0, 1920, 1040);
+        let icons = SwitcherLayout::compute(2, 1, area, false, TextUnits::ONE);
+        let thumbs = SwitcherLayout::thumbnails(2, 1, area, CLASSIC);
+        for l in [icons, thumbs] {
+            let paint = |title: &str| {
+                let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
+                match l.grid {
+                    Some(_) => draw_thumbnails(&mut c, &theme, &text, &l, title, &[], 1, None),
+                    None => draw(
+                        &mut c,
+                        &theme,
+                        &text,
+                        &l,
+                        title,
+                        &[None, None],
+                        1,
+                        None,
+                        None,
+                    ),
+                }
+                c
+            };
+            let mut split = paint("");
+            draw_title(&mut split, &theme, &text, &l, "Two");
+            assert_eq!(split, paint("Two"), "{:?}", l.grid.is_some());
+            assert_ne!(split, paint(""));
+        }
     }
 
     #[test]

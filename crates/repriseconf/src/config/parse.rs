@@ -1385,6 +1385,9 @@ impl Config {
             if let Some(v) = e.switcher_fade {
                 fx.switcher_fade = v;
             }
+            if let Some(v) = e.switcher_glide {
+                fx.switcher_glide = v;
+            }
             if let Some(v) = e.minimize_animation {
                 fx.minimize_animation = v;
             }

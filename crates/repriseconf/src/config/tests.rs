@@ -687,6 +687,17 @@ fn the_switcher_fades_under_every_interface_unless_turned_off_or_motion_is_reduc
 }
 
 #[test]
+fn the_switcher_selection_glides_under_every_interface_unless_turned_off_or_motion_is_reduced() {
+    let glide = |s: &str| Config::parse(s).unwrap().effects.switcher_glide;
+    assert!(glide(""));
+    assert!(glide("[appearance]\ninterface = \"classic\"\n"));
+    assert!(!glide("[effects]\nswitcher_glide = false\n"));
+    assert!(!glide(
+        "[effects]\nswitcher_glide = true\nreduce_motion = true\n"
+    ));
+}
+
+#[test]
 fn windows_animate_minimizing_under_every_interface_unless_turned_off_or_motion_is_reduced() {
     let on = |s: &str| Config::parse(s).unwrap().effects.minimize_animation;
     assert!(on(""));

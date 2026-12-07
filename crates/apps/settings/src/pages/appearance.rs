@@ -511,6 +511,10 @@ fn effects_checks() -> Vec<(&'static str, String)> {
             "task_button_slide",
             tr!("pages-appearance-slide-task-buttons"),
         ),
+        (
+            "switcher_glide",
+            tr!("pages-appearance-glide-the-alt-tab-selection"),
+        ),
     ]
 }
 
@@ -534,7 +538,7 @@ pub(super) const ANIM_CONTROLS: [&str; 6] = [
 ];
 
 /// The Effects page's motion controls, greyed while reduce motion is on.
-pub(super) const MOTION_CONTROLS: [&str; 14] = [
+pub(super) const MOTION_CONTROLS: [&str; 15] = [
     "window_animation",
     "hover_fade",
     "session_fade",
@@ -545,6 +549,7 @@ pub(super) const MOTION_CONTROLS: [&str; 14] = [
     "switcher_fade",
     "minimize_animation",
     "task_button_slide",
+    "switcher_glide",
     "fade_label",
     "menu_fade_ms",
     "menu_fade_units",

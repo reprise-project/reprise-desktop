@@ -158,6 +158,10 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
             ("preview_fade", "pages-appearance-fade-task-previews"),
             ("switcher_fade", "pages-appearance-fade-the-alt-tab-panel"),
             (
+                "switcher_glide",
+                "pages-appearance-glide-the-alt-tab-selection",
+            ),
+            (
                 "minimize_animation",
                 "pages-appearance-animate-windows-minimizing",
             ),
