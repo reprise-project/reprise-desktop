@@ -1,6 +1,6 @@
 //! The month grid: a framed white box with a band of weekday letters over six rows of day numbers, the picked day on the highlight and today outlined. The Date and Time sheet shows it bare between its month combo and year spinner; the taskbar clock's popup shows it under a title row whose two arrow buttons step the month, and over the picked day's events when the host has a calendar to read ([`agenda`]).
 //!
-//! The frame is the look's ([`draw_calendar_frame`]). A look with a today box ([`draw_calendar_today`]) puts today's number in it in the look's link ink instead of the outline; one with bare month arrows ([`draw_calendar_arrow`]) draws them in place of buttons.
+//! The frame is the look's ([`draw_calendar_frame`]). A look with a today box ([`draw_calendar_today`]) puts today's number in it in the look's link ink instead of the outline, and lights the day under the pointer ([`draw_calendar_hot_day`]); one with bare month arrows ([`draw_calendar_arrow`]) draws them in place of buttons.
 //!
 //! Geometry of the 162x130 box: a 2 px frame, an 18 px band and six 18 px rows across 158 px inside. Column `i` starts `floor(45 i / 2)` px right of the inside's left edge less one (22 or 23 px wide); a weekday letter sits 6 px into its column and a day number is centred 12 px into it. Text boxes are `LINE_H` tall, 3 px below a row's top.
 
@@ -9,8 +9,8 @@ use crate::classic::widgets::{Arrow, LINE_H};
 use crate::flyout;
 use crate::look::Paint;
 use crate::look::widgets::{
-    draw_calendar_arrow, draw_calendar_band, draw_calendar_frame, draw_calendar_today,
-    draw_clock_face, draw_focus_ring, draw_link,
+    draw_calendar_arrow, draw_calendar_band, draw_calendar_frame, draw_calendar_hot_day,
+    draw_calendar_today, draw_clock_face, draw_focus_ring, draw_link,
 };
 use crate::metrics::ControlMetrics;
 use crate::raster::{Canvas, Rect};
@@ -470,6 +470,9 @@ pub fn hit(cal: &Calendar, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     Some(day.map_or(Hit::Body, Hit::Day))
 }
 
+/// The month grid of `cal` in `lay`: the picked day ringed while `focused`, and day `hot` lit
+/// under the pointer in a look that lights days.
+#[allow(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -477,6 +480,7 @@ pub fn draw(
     cal: &Calendar,
     lay: &Layout,
     focused: bool,
+    hot: Option<u32>,
     px: u32,
 ) {
     let Paint { cs, s, .. } = *p;
@@ -517,9 +521,13 @@ pub fn draw(
         let b = lay.number_box(k, text.measure(&label, false, px) / s.max(1));
         let picked = cal.day == Some(d);
         let bs = b.scaled(s);
+        let lit = hot == Some(d) && cal.enabled;
         let boxed = (today == Some(d) && !picked && cal.enabled)
-            .then(|| draw_calendar_today(c, p, bs))
+            .then(|| draw_calendar_today(c, p, bs, lit))
             .flatten();
+        if lit && !picked && today != Some(d) {
+            draw_calendar_hot_day(c, p, bs);
+        }
         if let Some(today_ink) = boxed {
             text.draw(c, bs, &label, false, today_ink, Align::Left, px);
         } else if picked && cal.enabled {
@@ -650,7 +658,7 @@ pub enum PopupHit {
     Today,
     Prev,
     Next,
-    /// A day of the month shown, which picks it for the event list; only with an agenda.
+    /// A day of the month shown, lit under the pointer; a click picks it for the event list.
     Day(u32),
     /// Row `n` of the event list, an event or its "more" row; only when a click opens them.
     Event(usize),
@@ -674,12 +682,12 @@ pub fn popup_hit(cm: &ControlMetrics, cal: &Calendar, x: i32, y: i32) -> PopupHi
     if lay.settings.contains(x, y) {
         return PopupHit::Settings;
     }
-    let (Some(a), Some(list)) = (&cal.agenda, &lay.agenda) else {
-        return PopupHit::Panel;
-    };
     if let Some(Hit::Day(d)) = hit(cal, &lay.grid, x, y) {
         return PopupHit::Day(d);
     }
+    let (Some(a), Some(list)) = (&cal.agenda, &lay.agenda) else {
+        return PopupHit::Panel;
+    };
     agenda::hit(a, list, x, y).map_or(PopupHit::Panel, PopupHit::Event)
 }
 
@@ -688,8 +696,8 @@ pub fn popup_hit(cm: &ControlMetrics, cal: &Calendar, x: i32, y: i32) -> PopupHi
 /// and, in a look with one, the analog clock at `cal.now` over the time line
 /// `cal.time`, then the event list of `cal.agenda` and the centred
 /// [`SETTINGS`] link, with its shadow round it when the look has one. Today is
-/// outlined; a listed day other than today is picked. The arrow or event row
-/// `hot` names is drawn lit where the look lights it; the link underlines
+/// outlined; a listed day other than today is picked. The arrow, day or event
+/// row `hot` names is drawn lit where the look lights it; the link underlines
 /// while hot. Under a look that frames its flyouts as windows the title and
 /// the list's heading are regular weight.
 pub fn draw_popup(theme: &Theme, text: &TextRenderer, cal: &Calendar, hot: PopupHit) -> Canvas {
@@ -810,6 +818,10 @@ pub fn draw_popup_base(
         let ring = Rect::new(at.x - s, at.y, at.width + 2 * s, at.height);
         draw_focus_ring(&mut c, p, ring, cs.button_text);
     }
+    let hot_day = match hot {
+        PopupHit::Day(d) => Some(d),
+        _ => None,
+    };
     draw(
         &mut c,
         text,
@@ -817,6 +829,7 @@ pub fn draw_popup_base(
         &picked(cal),
         &lay.grid,
         cal.day.is_some() && cal.stop == PopupStop::Grid,
+        hot_day,
         px,
     );
     if let (Some(a), Some(list)) = (&cal.agenda, &lay.agenda) {
@@ -1009,7 +1022,16 @@ mod tests {
             let mut cal = Calendar::new(2026, 9, Some(28), 0);
             cal.enabled = enabled;
             let mut on_page = bare.clone();
-            draw(&mut on_page, &text, &p.on_page(page), &cal, &lay, false, 11);
+            draw(
+                &mut on_page,
+                &text,
+                &p.on_page(page),
+                &cal,
+                &lay,
+                false,
+                None,
+                11,
+            );
             for (x, y, argb) in [
                 (f.x + 20, f.y, cs.button_shadow.argb()),
                 (f.x, f.y + 60, cs.button_shadow.argb()),
@@ -1037,7 +1059,7 @@ mod tests {
         cal.enabled = false;
         let mut on_dialog = Canvas::new(398, 317);
         on_dialog.fill_rect(on_dialog.bounds(), face);
-        draw(&mut on_dialog, &text, &p, &cal, &lay, false, 11);
+        draw(&mut on_dialog, &text, &p, &cal, &lay, false, None, 11);
         assert_eq!(
             on_dialog.get(body.0, body.1),
             face.argb(),
@@ -1064,7 +1086,7 @@ mod tests {
             cal.enabled = enabled;
             let mut c = Canvas::new(200, 230);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            draw(&mut c, &text, &p, &cal, &lay, false, 11);
+            draw(&mut c, &text, &p, &cal, &lay, false, None, 11);
             for (x, y) in [
                 (b.x, b.y),
                 (b.right() - 1, b.y),
@@ -1249,6 +1271,39 @@ mod tests {
         assert_eq!(cal.day, Some(10));
     }
 
+    #[test]
+    fn a_day_under_the_pointer_is_hot_without_an_agenda_and_lights_in_glass_only() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut cal = Calendar::new(2026, 11, None, 0);
+        cal.today = Some((2026, 11, 26));
+        let cm = ControlMetrics::CLASSIC;
+        let lay = popup_layout(&cm, false);
+        let k = cal.cell_of(12);
+        let c = lay.grid.cell(k);
+        assert_eq!(
+            popup_hit(&cm, &cal, c.x + c.width / 2, c.y + c.height / 2),
+            PopupHit::Day(12)
+        );
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let theme = crate::interfaces::theme_for(i).scaled(s);
+                let idle = crate::pins::fnv(&draw_popup(&theme, &text, &cal, PopupHit::Panel));
+                for d in [12, 26] {
+                    let hash = crate::pins::fnv(&draw_popup(&theme, &text, &cal, PopupHit::Day(d)));
+                    let lights = i == Interface::Glass;
+                    assert_eq!(hash != idle, lights, "{i:?} {s}: day {d} lit");
+                    if lights {
+                        got.push((format!("{i:?} {s} day {d}"), hash));
+                    }
+                }
+            }
+        }
+        crate::pins::check("controls/calendar_popup_hot_day", &got);
+    }
+
     /// The focus box on each month button and on the link, in each look at scale 1 and 2.
     #[test]
     fn the_popups_buttons_and_link_focus_boxes_pin_in_each_look_at_scale_1_and_2() {
@@ -1393,7 +1448,16 @@ mod tests {
         cal.today = Some((2026, 9, 3));
         let mut c = Canvas::new(200, 230);
         c.fill_rect(c.bounds(), cs.button_face);
-        draw(&mut c, &text, &classic_paint(cs, 1), &cal, &l, false, 11);
+        draw(
+            &mut c,
+            &text,
+            &classic_paint(cs, 1),
+            &cal,
+            &l,
+            false,
+            None,
+            11,
+        );
         // Sunken edge: grey outer, dark inner at the top-left; white outer
         // at the bottom-right.
         assert_eq!(c.get(27, 87), cs.button_shadow.argb());
@@ -1496,7 +1560,16 @@ mod tests {
         let l = layout(Rect::new(0, 0, W, H), &ControlMetrics::CLASSIC);
         let drawn = |cal: &Calendar| {
             let mut c = Canvas::new(W as u32, H as u32);
-            draw(&mut c, &text, &classic_paint(cs, 1), cal, &l, false, 11);
+            draw(
+                &mut c,
+                &text,
+                &classic_paint(cs, 1),
+                cal,
+                &l,
+                false,
+                None,
+                11,
+            );
             c
         };
         let (en, local) = (drawn(&en), drawn(&local));
@@ -1561,7 +1634,7 @@ mod tests {
                 text: u,
                 ..classic_paint(cs, 1)
             };
-            draw(&mut c, &text, &p, &cal, &l, false, px);
+            draw(&mut c, &text, &p, &cal, &l, false, None, px);
             assert_eq!(c.get(frame.x, frame.y), cs.button_shadow.argb());
             assert_eq!(c.get(frame.x + 1, frame.y + 1), cs.button_dk_shadow.argb());
             assert_eq!(
@@ -1620,7 +1693,8 @@ mod tests {
             popup_hit(&cm, &bare(), lay.next.x + 2, lay.next.y + 2),
             PopupHit::Next
         );
-        assert_eq!(popup_hit(&cm, &bare(), 80, 100), PopupHit::Panel);
+        let title = (lay.title.x + lay.title.width / 2, lay.title.y + 2);
+        assert_eq!(popup_hit(&cm, &bare(), title.0, title.1), PopupHit::Panel);
         // Inside an 8 px border everything moves 6 px in and the panel
         // grows by 12 each way.
         let glass = ControlMetrics {
@@ -1792,7 +1866,7 @@ mod tests {
                 let px = theme.fonts.size_px;
                 let grid = |cal: &Calendar| {
                     let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
-                    draw(&mut c, &text, &theme.paint(), cal, &lay, false, px);
+                    draw(&mut c, &text, &theme.paint(), cal, &lay, false, None, px);
                     c
                 };
                 cal.today = None;

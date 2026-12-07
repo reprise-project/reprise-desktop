@@ -892,7 +892,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: b
                 Rect::new(X0 + i as i32 * 200, y, calendar::W, calendar::H),
                 &theme.controls(),
             );
-            calendar::draw(&mut c, text, &bp, &cal, &lay, false, px);
+            calendar::draw(&mut c, text, &bp, &cal, &lay, false, None, px);
             state_label(&mut c, lay.frame.x, y + calendar::H + 2, 100, label);
         }
     }

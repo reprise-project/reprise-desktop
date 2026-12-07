@@ -6,9 +6,10 @@
 //!
 //! The month grid's parts: today's number stands in a 24x15 box, a 0066CC
 //! line rounded at the corners round a fill shading from ECF5FF to
-//! D0E5FF inside a lighter line. The arrows that step the month are bare
-//! 4x7 triangles, near black shading darker down the glyph, 0066CC under
-//! the pointer.
+//! D0E5FF inside a lighter line, the fill deeper under the pointer. Another
+//! day under the pointer stands in the same box drawn pale. The
+//! arrows that step the month are bare 4x7 triangles, near black shading
+//! darker down the glyph, 0066CC under the pointer.
 
 use super::Mode;
 use super::panel::{self, Fade, LightBox};
@@ -91,6 +92,19 @@ const TODAY: LightBox = LightBox {
     fade: Fade::Ring,
 };
 
+const TODAY_HOT: LightBox = LightBox {
+    line: Some((ink(0xE6F2FF, 255), ink(0xCCE3FF, 255))),
+    fill: (ink(0xDCEDFF, 255), ink(0xB8D7FF, 255)),
+    ..TODAY
+};
+
+const HOT_DAY: LightBox = LightBox {
+    outline: ink(0xA8CBF7, 255),
+    line: Some((ink(0xFBFDFF, 255), ink(0xEFF6FF, 255))),
+    fill: (ink(0xF5F9FF, 255), ink(0xE2EEFD, 255)),
+    ..TODAY
+};
+
 pub const TODAY_SIZE: (i32, i32) = (24, 15);
 
 /// The step-back arrow's rows, one shade each, right-aligned in its 4
@@ -115,22 +129,29 @@ fn arrows(next: bool) -> Canvas {
     c
 }
 
-pub fn parts(d: i32) -> [(Part, PartImage); 3] {
+pub fn parts(d: i32) -> [(Part, PartImage); 4] {
     let (w, h) = TODAY_SIZE;
-    let today = PartImage::new(
-        panel::light_box(&TODAY, w, h, d),
-        &[State::Normal],
-        Layout::Vertical,
-    )
-    .sizing(Insets::new(3, 3, 3, 3))
-    .at_scale(d);
+    let day_box = |boxes: &[(&LightBox, State)]| {
+        let frames: Vec<Canvas> = boxes
+            .iter()
+            .map(|(b, _)| panel::light_box(b, w, h, d))
+            .collect();
+        let states: Vec<State> = boxes.iter().map(|&(_, st)| st).collect();
+        PartImage::new(Canvas::stacked(&frames), &states, Layout::Vertical)
+            .sizing(Insets::new(3, 3, 3, 3))
+            .at_scale(d)
+    };
     let arrow = |next| {
         let mut img = PartImage::new(arrows(next), &[State::Normal, State::Hot], Layout::Vertical);
         img.true_size = true;
         img
     };
     [
-        (Part::CalendarToday, today),
+        (
+            Part::CalendarToday,
+            day_box(&[(&TODAY, State::Normal), (&TODAY_HOT, State::Hot)]),
+        ),
+        (Part::CalendarDay, day_box(&[(&HOT_DAY, State::Hot)])),
         (Part::CalendarPrev, arrow(false)),
         (Part::CalendarNext, arrow(true)),
     ]
@@ -162,6 +183,31 @@ mod tests {
         assert!(c.get(0, 0) >> 24 < 0xFF, "the corner is rounded");
         assert_eq!(c.get(12, 2), 0xFFEC_F5FF, "the fill's top");
         assert_eq!(c.get(12, 12), 0xFFD0_E5FF, "its foot");
+    }
+
+    #[test]
+    fn a_day_under_the_pointer_lights_a_pale_box_and_today_deepens() {
+        let [(_, today), (_, day), ..] = parts(1);
+        let at = |img: &PartImage, st, x, y| {
+            let f = img.frame(st);
+            img.atlas.get(f.x + x, f.y + y)
+        };
+        assert_eq!(at(&day, State::Hot, 12, 0), 0xFFA8_CBF7, "the pale line");
+        assert_eq!(at(&day, State::Hot, 12, 2), 0xFFF5_F9FF, "the fill's top");
+        assert_eq!(
+            at(&today, State::Hot, 12, 0),
+            0xFF00_66CC,
+            "today keeps its line"
+        );
+        assert_eq!(at(&today, State::Hot, 12, 12), 0xFFB8_D7FF, "a deeper foot");
+        assert_eq!(at(&today, State::Normal, 12, 12), 0xFFD0_E5FF);
+        let [(_, today2), (_, day2), ..] = parts(2);
+        for img in [&today2, &day2] {
+            let f = img.frame(State::Hot);
+            assert_eq!((f.width, f.height), (48, 30), "twice the box at scale 2");
+            let corner = img.atlas.get(f.x, f.y) >> 24;
+            assert!(corner < 0xFF, "a soft corner at scale 2");
+        }
     }
 
     #[test]

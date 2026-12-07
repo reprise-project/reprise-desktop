@@ -811,7 +811,12 @@ const GROUPS: [Group; 14] = [
         |d| picturebar::parts(d).into(),
     ),
     (
-        &[Part::CalendarToday, Part::CalendarPrev, Part::CalendarNext],
+        &[
+            Part::CalendarToday,
+            Part::CalendarDay,
+            Part::CalendarPrev,
+            Part::CalendarNext,
+        ],
         |d| flyouts::parts(d).into(),
     ),
 ];

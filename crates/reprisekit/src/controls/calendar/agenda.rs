@@ -376,8 +376,8 @@ mod tests {
         let bare = Calendar::new(2026, 11, None, 0);
         assert_eq!(
             popup_hit(&cm, &bare, cell.x + 2, cell.y + 2),
-            PopupHit::Panel,
-            "without a list the days stay read-only"
+            PopupHit::Day(20),
+            "without a list a day still lights under the pointer"
         );
         let glass = crate::interfaces::theme_for(Interface::Glass).controls();
         let list = popup_layout(&glass, true).agenda.unwrap();

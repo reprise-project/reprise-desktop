@@ -445,17 +445,43 @@ pub fn draw_calendar_frame(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool) {
 /// The box behind today's number when the style has one: centred across
 /// `number` (its scaled text box) and a row past it above and below, 24 px
 /// wide for a [`classic::widgets::LINE_H`] tall box and wider in step as the
-/// text grows. Returns the number's ink (the style's page link ink, else its
-/// text's), or None, drawing nothing, for a look that outlines today instead.
-pub fn draw_calendar_today(c: &mut Canvas, p: &Paint, number: Rect) -> Option<Color> {
+/// text grows, lit when `hot`. Returns the number's ink (the style's page link
+/// ink, else its text's), or None, drawing nothing, for a look that outlines
+/// today instead.
+pub fn draw_calendar_today(c: &mut Canvas, p: &Paint, number: Rect, hot: bool) -> Option<Color> {
+    let state = if hot { State::Hot } else { State::Normal };
+    let st = draw_day_box(c, p, number, Part::CalendarToday, state)?;
+    Some(st.page.map_or(p.cs.window_text, |inks| inks.link))
+}
+
+/// The lit box behind the number of a day under the pointer, in [`draw_calendar_today`]'s
+/// place, when the style has one ([`calendar_lights_days`]). The number keeps its ink.
+pub fn draw_calendar_hot_day(c: &mut Canvas, p: &Paint, number: Rect) {
+    draw_day_box(c, p, number, Part::CalendarDay, State::Hot);
+}
+
+/// Whether the look lights a month grid's day under the pointer ([`draw_calendar_hot_day`]).
+pub fn calendar_lights_days(p: &Paint) -> bool {
+    p.look
+        .style()
+        .is_some_and(|st| st.part(Part::CalendarDay).is_some())
+}
+
+fn draw_day_box<'a>(
+    c: &mut Canvas,
+    p: &Paint<'a>,
+    number: Rect,
+    part: Part,
+    state: State,
+) -> Option<&'a crate::style::Style> {
     let st = p.look.style()?;
-    st.part(Part::CalendarToday)?;
+    st.part(part)?;
     let s = p.s;
     let cx = number.x + number.width / 2;
     let w = 24 * number.height / classic::widgets::LINE_H;
     let r = Rect::new(cx - w / 2, number.y - s, w, number.height + 2 * s);
-    st.draw(c, r, Part::CalendarToday, State::Normal, s);
-    Some(st.page.map_or(p.cs.window_text, |inks| inks.link))
+    st.draw(c, r, part, state, s);
+    Some(st)
 }
 
 /// A month calendar's step-back (`Arrow::Left`) or step-on arrow in `r`: the
