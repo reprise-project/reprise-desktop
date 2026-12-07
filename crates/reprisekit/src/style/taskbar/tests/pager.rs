@@ -332,8 +332,15 @@ fn a_dimmed_label_dims_its_colour_glyphs_too() {
             c
         };
         let mut full = blank();
-        text.for_output(s)
-            .draw(&mut full, r, "2😀", false, ink, Align::Center, 11);
+        text.for_output(s).draw(
+            &mut full,
+            r,
+            "2😀",
+            crate::taskbar::PAGER_BOLD,
+            ink,
+            Align::Center,
+            11,
+        );
         let mut dimmed = blank();
         super::super::buttons::draw_dimmed_number(
             &mut dimmed,
