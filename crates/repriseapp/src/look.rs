@@ -297,6 +297,39 @@ impl Look {
     }
 }
 
+/// The host's look and whether the program's theme grows with the text, for [`dark_theme`],
+/// and that theme once built.
+type DarkLook = (Option<(Look, bool)>, Option<Theme>);
+
+thread_local! {
+    static DARK: RefCell<DarkLook> = const { RefCell::new((None, None)) };
+}
+
+/// Hand [`dark_theme`] the host's look: at the start and on each change.
+pub(crate) fn publish_look(look: &Look, text_sized: bool) {
+    DARK.set((Some((look.clone(), text_sized)), None));
+}
+
+/// The host's look in its dark mode, at the program's text size: what a program draws a part
+/// with that sits on a dark ground of its own, such as a console's scrollbar. Classic has no
+/// dark mode and gives its own theme; `None` before the host has a look.
+pub fn dark_theme() -> Option<Theme> {
+    DARK.with_borrow_mut(|(look, built)| {
+        let (look, text_sized) = look.as_ref()?;
+        let theme = built.get_or_insert_with(|| {
+            let dark = Look {
+                mode: Some(reprisekit::glass::Mode::Dark.as_str().into()),
+                ..look.clone()
+            };
+            match text_sized {
+                true => dark.theme().with_text_size(dark.text_size),
+                false => dark.theme(),
+            }
+        });
+        Some(theme.clone())
+    })
+}
+
 /// The theme `run` starts in, which a dialog built before `run` sizes itself for.
 pub fn start_theme() -> Theme {
     Look::from_env().theme()
@@ -457,6 +490,7 @@ impl Host {
         let theme = self.look.theme();
         self.ctx.text = text_for(&theme.fonts);
         publish_theme(&theme);
+        publish_look(&self.look, self.app.text_sized());
         self.ctx.theme = sized(theme, &*self.app, self.look.text_size);
         self.ctx.text_size = self.look.text_size;
         if key == reprisebus::appearance::ICON_THEME {

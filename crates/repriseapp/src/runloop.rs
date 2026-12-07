@@ -3,7 +3,7 @@
 use crate::caption::reprise_caption_v1;
 use crate::deliver::blink_target;
 use crate::fielddrop::FILE_NAME;
-use crate::look::{Look, publish_theme, sized, text_for};
+use crate::look::{Look, publish_look, publish_theme, sized, text_for};
 use crate::reopen::reprise_reopen_v1;
 use crate::sizing::opening_size;
 use crate::tabgroup::reprise_tabs_v1;
@@ -227,6 +227,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     let look = Look::from_env();
     let theme = look.theme();
     publish_theme(&theme);
+    publish_look(&look, app.text_sized());
     let fonts_landed = crate::look::LANDED_AT_START;
     let text = text_for(&theme.fonts);
     let theme = sized(theme, &*app, look.text_size);

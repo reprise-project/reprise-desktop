@@ -451,3 +451,25 @@ fn a_font_that_landed_before_run_reaches_the_program_on_the_first_turn() {
     );
     assert!(!take_landing(&mut seen, 1), "and taken once");
 }
+
+#[test]
+fn the_dark_theme_is_the_published_looks_dark_mode_until_the_look_changes() {
+    use reprisekit::blue::Variant;
+    use reprisekit::interfaces::blue_theme_in;
+    assert_eq!(dark_theme(), None, "no look published yet");
+    let olive = Look {
+        interface: Some("blue".into()),
+        blue_variant: Some("olive".into()),
+        ..Look::default()
+    };
+    publish_look(&olive, false);
+    let dark = dark_theme().expect("a published look");
+    assert_eq!(dark.colors, blue_theme_in(Variant::Olive, true).colors);
+    assert_ne!(dark.colors, olive.theme().colors);
+    publish_look(&Look::default(), false);
+    assert_eq!(
+        dark_theme().map(|t| t.colors),
+        Some(Theme::default().colors),
+        "Classic has no dark mode"
+    );
+}
