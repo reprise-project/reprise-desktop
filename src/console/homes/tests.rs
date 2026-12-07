@@ -1917,3 +1917,42 @@ fn a_window_larger_than_the_remote_screen_goes_home_after_two_sessions_in_a_row(
     h.resize_self(&mut c, t, back.0, back.1);
     assert_eq!(frame(&h, t.id), home, "back at its place and size");
 }
+
+#[test]
+fn a_left_edge_drag_the_lock_ends_before_its_size_lands_keeps_the_right_edge_after_lock_mode() {
+    let mut h = Harness::new();
+    let one = h.add_output("Virtual-1", 1920, 1080, Some((0, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "app", 600, 400);
+    h.state.move_to(t.id, 300, 200);
+    h.roundtrip(&mut c);
+    let start = frame(&h, t.id);
+    c.side.shells[t.shell].paused = true;
+    h.state
+        .begin_resize(t.id, reprisekit::classic::frame::Edges::LEFT);
+    h.state.request_size(t.id, 700, 400);
+    h.roundtrip(&mut c);
+    crate::lockview::lock(&mut h.state);
+    h.roundtrip(&mut c);
+    let s = begin(&mut h, &[(0, 0, 1024, 700, 100)]);
+    h.roundtrip(&mut c);
+    let home = (h.state.win(t.id).and_then(|x| x.home.as_ref()))
+        .map(|x| x.rel.at(area(&h, &one)))
+        .expect("a home");
+    assert!(
+        (home.right() - start.right()).abs() <= 1 && (home.width - start.width - 100).abs() <= 1,
+        "the home is the drag's frame, grown to the left: {home:?}"
+    );
+    end(&mut h, s, &mut c);
+    crate::lockview::unlock(&mut h.state);
+    c.side.shells[t.shell].paused = false;
+    let back = c.side.shells[t.shell].asked();
+    h.resize_self(&mut c, t, back.0, back.1);
+    let f = frame(&h, t.id);
+    assert_eq!(
+        (f.right(), f.y, f.width),
+        (start.right(), start.y, start.width + 100),
+        "the drag's frame, grown to the left"
+    );
+}
