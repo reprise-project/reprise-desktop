@@ -147,8 +147,12 @@ impl Wizard {
         }
     }
 
-    /// Lays the page out for `p`'s look, as a fit does.
+    /// Lays a page that is never fitted out for `p`'s look. A fitted page is left to its next fit,
+    /// which [`FormScroll::fitted_for`] asks for once the look changes.
     pub fn arrange(&mut self, p: &Paint) {
+        if self.fit.fitted() {
+            return;
+        }
         self.form.drawn_with(p);
         let exterior = matches!(self.style, Style::Exterior { .. });
         arrange(&mut self.form, exterior);
@@ -206,8 +210,8 @@ impl Wizard {
 }
 
 /// Lays `form`, a page built for the button row, out for the look it was last drawn with
-/// ([`Form::back_orbs`]): Back as the round button at the client's top left, an `exterior` page's
-/// body moved into the panel's room, or both back.
+/// ([`Form::back_orbs`]): Back as the round button at the client's top left and first in Tab
+/// order, an `exterior` page's body moved into the panel's room, or both back.
 fn arrange(form: &mut Form, exterior: bool) {
     let orb = form.back_orbs();
     let Some(i) = form.items.iter().position(|it| it.id == BACK) else {
@@ -230,7 +234,14 @@ fn arrange(form: &mut Form, exterior: bool) {
         true => ORB_AT,
         false => Rect::new(BACK_X, BUTTON_Y, BUTTON_W, BUTTON_H),
     };
-    back.name = orb.then(|| tr!("toolbar-back"));
+    back.name = orb.then(|| tr!("wizard-back-orb"));
+    let to = match orb {
+        true => 0,
+        false => form
+            .index_of(NEXT)
+            .map_or(i, |next| next - usize::from(i < next)),
+    };
+    form.move_item(BACK, to);
 }
 
 /// The page, its header or panel and the buttons; returns the paint a host draws more of the
@@ -265,10 +276,18 @@ pub fn draw<'a>(
             let (title_r, subtitle_r) = head_text(u, subtitle.is_none());
             let hp = page::heading_px(px);
             let tr = text.line_box(title_r.scaled(s), false, hp);
-            let shown = text.ellipsize(title, tr.width, false, hp);
-            match page::inks(p) {
-                Some(inks) => page::draw_heading(c, text, &inks, tr, &shown, px),
-                None => text.draw(c, tr, &shown, false, cs.window_text, Align::Left, hp),
+            let lines = match subtitle {
+                Some(_) => vec![title.clone()],
+                None => crate::text::wrap(text, title, tr.width, hp),
+            };
+            let line_h = hp as i32 + len(4);
+            for (i, line) in lines.iter().enumerate() {
+                let lr = Rect::new(tr.x, tr.y + i as i32 * line_h, tr.width, tr.height);
+                let shown = text.ellipsize(line, tr.width, false, hp);
+                match page::inks(p) {
+                    Some(inks) => page::draw_heading(c, text, &inks, lr, &shown, px),
+                    None => text.draw(c, lr, &shown, false, cs.window_text, Align::Left, hp),
+                }
             }
             if let Some(subtitle) = subtitle {
                 let r = text.line_box(subtitle_r.scaled(s), false, px);
@@ -372,11 +391,12 @@ impl Wizard {
         let u = self.form.units();
         match &self.style {
             Style::Exterior { title } if self.back_orb() => {
-                tree.push(
-                    parent,
-                    "title",
-                    access::heading(head_text(u, true).0, title),
-                );
+                let wraps_to = u.rect(Rect::new(HEAD_X, 0, 1, EXTERIOR_BODY.y));
+                let r = Rect {
+                    height: wraps_to.height,
+                    ..head_text(u, true).0
+                };
+                tree.push(parent, "title", access::heading(r, title));
             }
             Style::Interior {
                 title, subtitle, ..
@@ -736,6 +756,81 @@ mod tests {
         let back = w.form.item(BACK).unwrap();
         assert!(!back.nav_back && back.name.is_none());
         assert_eq!(back.rect, Rect::new(BACK_X, BUTTON_Y, BUTTON_W, BUTTON_H));
+    }
+
+    #[test]
+    fn tab_reaches_the_round_back_button_first_and_the_row_back_in_its_place() {
+        use crate::controls::form::Key;
+        let items = vec![Item::check("c", INTERIOR_BODY.x, INTERIOR_BODY.y, "&C")];
+        let style = Style::Interior {
+            title: "T".into(),
+            subtitle: "S".into(),
+            icon: None,
+        };
+        let mut w = Wizard::new(style, items, false, false);
+        let order = |w: &mut Wizard| {
+            let mut ids = Vec::new();
+            for _ in 0..4 {
+                w.form.key(Key::Tab { back: false });
+                ids.push(w.form.focus().map(|i| w.form.items[i].id).unwrap());
+            }
+            ids
+        };
+        w.arrange(&orb_theme(false, false).paint());
+        assert_eq!(w.form.focus().map(|i| w.form.items[i].id), Some(NEXT));
+        assert_eq!(order(&mut w), [CANCEL, BACK, "c", NEXT]);
+        w.arrange(&Theme::default().paint());
+        assert_eq!(order(&mut w), [CANCEL, "c", BACK, NEXT]);
+    }
+
+    #[test]
+    fn a_fitted_page_is_left_to_its_fit() {
+        let mut w = fitted(&Theme::default(), short_client());
+        let back = w.form.item(BACK).unwrap().rect;
+        w.arrange(&orb_theme(false, false).paint());
+        assert!(!w.back_orb());
+        assert_eq!(
+            w.form.item(BACK).unwrap().rect,
+            back,
+            "where the fit put it"
+        );
+    }
+
+    #[test]
+    fn a_long_exterior_title_beside_the_round_back_button_wraps_above_the_body() {
+        let theme = orb_theme(false, false);
+        let text = TextRenderer::load(&theme.fonts);
+        let title = "Welcome to the Add Printer Wizard, which sets up a printer for this computer";
+        let mut w = Wizard::new(
+            Style::Exterior {
+                title: title.into(),
+            },
+            vec![],
+            false,
+            false,
+        );
+        w.arrange(&theme.paint());
+        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+        draw(
+            &mut c,
+            &text,
+            &theme.paint(),
+            &w,
+            false,
+            theme.fonts.size_px,
+        );
+        let heading = page::inks(&theme.paint()).unwrap().heading;
+        let inked = |rows: std::ops::Range<i32>| {
+            (HEAD_X..CLIENT.0).any(|x| {
+                rows.clone()
+                    .any(|y| crate::pins::inks(c.get(x, y), heading))
+            })
+        };
+        assert!(inked(0..HEAD_ROW_H), "the first line beside the button");
+        assert!(
+            inked(HEAD_ROW_H..EXTERIOR_BODY.y),
+            "the rest on a line under it"
+        );
     }
 
     #[test]

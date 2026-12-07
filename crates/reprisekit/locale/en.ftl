@@ -1000,6 +1000,8 @@ volumepopup-access_tree-input = Input
 wizard-back = < &Back
 wizard-finish = Finish
 wizard-next = &Next >
+# The round Back button at a wizard page's top left, for screen readers.
+wizard-back-orb = Back
 
 
 ## startpanel-access
