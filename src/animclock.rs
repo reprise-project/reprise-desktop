@@ -44,6 +44,8 @@ pub enum Anim {
     PeekFade,
     /// Tooltips fading in and out (`tooltip`).
     TipFade,
+    /// The task button's preview panel fading in, out and between buttons (`taskpreview`).
+    PreviewFade,
 }
 
 impl Anim {
@@ -63,6 +65,7 @@ impl Anim {
             Anim::DialogFade => state.dialog_fade_step(now),
             Anim::PeekFade => crate::peek::fade_step(state, now),
             Anim::TipFade => crate::tooltip::fade_step(state, now),
+            Anim::PreviewFade => crate::taskpreview::fade_step(state, now),
         }
     }
 }
