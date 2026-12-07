@@ -621,7 +621,12 @@ mod tests {
         let boxes = text.selection_boxes(t, 1..7, false, TEXT_PX);
         assert_eq!(boxes.len(), 2);
         for (part, x0, x1) in &boxes {
-            assert!((pen + x0..pen + x1).all(lit), "{part:?} is lit");
+            let bare = |&x: &i32| x != spot.caret.x && !lit(x);
+            let unlit: Vec<i32> = (pen + x0..pen + x1).filter(bare).collect();
+            assert!(
+                unlit.is_empty(),
+                "{part:?} is lit beside the caret: {unlit:?}"
+            );
         }
         assert!(
             !lit(pen + (boxes[0].2 + boxes[1].1) / 2),

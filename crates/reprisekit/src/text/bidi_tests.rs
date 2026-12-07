@@ -98,7 +98,6 @@ fn a_caret_in_a_mixed_line_stands_past_the_character_before_it() {
         (0, 0),
         (8, m("Reprise ")),
         (10, total - m("س\u{200d}")),
-        (12, total - m("سلا")),
         (16, m("Reprise 2026 ")),
         (21, m("Reprise 2026")),
     ];
@@ -112,6 +111,10 @@ fn a_caret_in_a_mixed_line_stands_past_the_character_before_it() {
             2 * x
         );
     }
+    assert!(
+        total - m("سلا") < caret(12) && caret(12) < caret(10),
+        "between lam and alef, inside their ligature"
+    );
     for at in [0, 10, 12] {
         assert_eq!(
             index_at(&r, MIXED, caret(at), PX),
@@ -130,7 +133,7 @@ fn a_selection_across_a_change_of_direction_covers_a_box_per_direction() {
         r.selection_boxes(MIXED, 4..12, false, PX),
         [
             (4..8, m("Repr"), m("Reprise ")),
-            (8..14, total - m("سلا"), total)
+            (8..12, r.pen_at(MIXED, 12, false, PX), total)
         ]
     );
     assert_eq!(
@@ -343,18 +346,56 @@ fn arabic_letters_take_their_joined_forms() {
 }
 
 #[test]
-fn lam_alef_draws_as_one_glyph_and_carets_step_over_it_whole() {
+fn lam_alef_draws_as_one_glyph_whose_letters_share_its_width() {
     let r = tahoma();
-    let pieces: Vec<_> = r.pieces("سلا", false).map(|(at, s, _)| (at, s)).collect();
+    let word = "سلا";
+    let pieces: Vec<_> = r.pieces(word, false).map(|(at, s, _)| (at, s)).collect();
     assert_eq!(pieces, [(0, "س"), (2, "لا")]);
-    let caret = |at: usize| r.caret_x("سلا", at, 0, false, PX, 1);
-    assert_eq!(caret(0), r.measure("سلا", false, PX));
-    assert_eq!(
-        caret(4),
-        caret(6),
-        "the caret between lam and alef stands past both"
+    let caret = |at: usize| r.caret_x(word, at, 0, false, PX, 1);
+    assert_eq!(caret(0), r.measure(word, false, PX));
+    assert_eq!(caret(6), 0);
+    let (lam, alef) = (caret(2) - caret(4), caret(4) - caret(6));
+    assert!(
+        lam > 0 && alef > 0,
+        "a caret between lam and alef stands inside the ligature"
     );
-    assert!(caret(2) > caret(6) && caret(2) < caret(0));
+    assert!(
+        (lam - alef).abs() <= 1,
+        "each letter half its width: {lam}, {alef}"
+    );
+    assert_eq!(
+        index_at(&r, word, caret(4), PX),
+        4,
+        "a click there lands between them"
+    );
+    assert_eq!(
+        r.selection_boxes(word, 2..4, false, PX),
+        [(2..4, caret(4), caret(2))],
+        "lam alone lights its half"
+    );
+    assert_eq!(
+        r.selection_boxes(word, 4..6, false, PX),
+        [(4..6, 0, caret(4))]
+    );
+    let places = crate::access::places(&r, word, false, PX);
+    assert_eq!(
+        places[1..],
+        [(caret(4) as f32, lam as f32), (0.0, alef as f32)],
+        "a reader gets each letter's own box"
+    );
+}
+
+#[test]
+fn a_highlight_of_lam_alone_keeps_alefs_half_unlit() {
+    let r = tahoma();
+    let word = "سلا";
+    let caret = |at: usize| r.caret_x(word, at, 0, false, PX, 1);
+    let line = Rect::new(0, 0, 60, 16);
+    let hl = Rect::new(caret(4), 0, caret(2) - caret(4), 16);
+    for s in [1, 2] {
+        let h = r.highlight(hl, word, 2..4, 0, line, false, PX, s);
+        assert_eq!(h.dev, hl.scaled(s), "no reach past the box at scale {s}");
+    }
 }
 
 #[test]

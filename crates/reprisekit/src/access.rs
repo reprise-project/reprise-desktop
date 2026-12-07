@@ -883,7 +883,8 @@ pub fn text_runs(
 }
 
 /// Each of `s`'s [`characters`] where `text` draws it, bold when `bold`: its x from the pen and
-/// its width, px. In bidi text a character takes its whole cluster's box.
+/// its width, px. In bidi text it takes its caret span ([`TextRenderer::cluster_spans`]): a
+/// ligature's characters share its width.
 pub fn places(text: &TextRenderer, s: &str, bold: bool, px: u32) -> Vec<(f32, f32)> {
     if !text.bidi(s) {
         let mut x = 0.0;
