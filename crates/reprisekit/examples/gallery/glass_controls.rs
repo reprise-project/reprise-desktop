@@ -517,16 +517,18 @@ pub fn render_glass_menus(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's balloons, 950x250, over white, grey and the stripes: at rest, with action buttons under a Top bar, a balloon tip and a reply row.
+/// Glass's balloons, 950x340, over white, grey and the stripes: a long one at rest, one with
+/// action buttons under a Top bar, a balloon tip, a reply row and a short one.
 pub fn render_glass_balloons(theme: &Theme) -> Canvas {
+    use reprisekit::art::icons;
     use reprisekit::controls::tooltip::{self, NotifyHit};
     use reprisekit::taskbar::Edge;
     let text = TextRenderer::load(&theme.fonts);
-    let mut c = Canvas::new(950, 250);
-    c.fill_rect(Rect::new(0, 0, 320, 250), Color::rgb(0xFF, 0xFF, 0xFF));
-    c.fill_rect(Rect::new(320, 0, 320, 250), Color::rgb(0x80, 0x80, 0x80));
-    c.blit_canvas(640, 0, &blurred_stripes(310, 250));
-    let icon = reprisekit::icon::fallback(theme, 16);
+    let mut c = Canvas::new(950, 340);
+    c.fill_rect(Rect::new(0, 0, 320, 340), Color::rgb(0xFF, 0xFF, 0xFF));
+    c.fill_rect(Rect::new(320, 0, 320, 340), Color::rgb(0x80, 0x80, 0x80));
+    c.blit_canvas(640, 0, &blurred_stripes(310, 340));
+    let icon = icons::sized(&[&icons::BATTERY_32], 32);
     let lay = tooltip::notify_layout(
         theme,
         &text,
@@ -535,6 +537,7 @@ pub fn render_glass_balloons(theme: &Theme) -> Canvas {
         &[],
         &[],
         None,
+        false,
     );
     let rest = tooltip::draw_notify_balloon(theme, &text, &lay, Some(&icon), &[], None, None, None);
     c.blit_over(8, 8, &rest);
@@ -546,6 +549,7 @@ pub fn render_glass_balloons(theme: &Theme) -> Canvas {
         &["Reply", "Mark as read"],
         &[],
         None,
+        false,
     )
     .on_edge(Edge::Top);
     for (x, hot) in [(328, NotifyHit::Close), (644, NotifyHit::Button(1))] {
@@ -572,6 +576,7 @@ pub fn render_glass_balloons(theme: &Theme) -> Canvas {
             placeholder: "Write a reply",
             send: "Send",
         }),
+        true,
     );
     let typed = reprisekit::textedit::TextEdit::new("Sounds good", false);
     let caret = reprisekit::textedit::Caret::Shown;
@@ -593,6 +598,21 @@ pub fn render_glass_balloons(theme: &Theme) -> Canvas {
         "Ends your session and shuts down the computer so that you can safely turn off power.",
     );
     c.blit_over(8, 140, &tip);
+    let short = tooltip::notify_layout(
+        theme,
+        &text,
+        "Battery low",
+        "8% left.",
+        &[],
+        &[],
+        None,
+        false,
+    );
+    let short =
+        tooltip::draw_notify_balloon(theme, &text, &short, Some(&icon), &[], None, None, None);
+    for x in [8, 328, 644] {
+        c.blit_over(x, 250, &short);
+    }
     c
 }
 

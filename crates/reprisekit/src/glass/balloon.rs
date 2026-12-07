@@ -1,7 +1,7 @@
 use super::Mode;
 use super::dark::remap_color;
 use super::panel::{self, Fade, LightBox};
-use crate::style::{BalloonLook, DropShadow, Layout, Part, PartImage, State};
+use crate::style::{BalloonLook, BalloonShadow, Layout, Part, PartImage, State};
 use crate::theme::Color;
 
 const CROSS: [u16; 8] = [
@@ -28,17 +28,26 @@ const LOOK: BalloonLook = BalloonLook {
     line_h: 15,
     bottom: 8,
     icon_at: (13, 12),
-    text_x: 33,
+    text_x: 53,
     right: 10,
     close: (27, 9, 17, 16),
     cross_at: (4, 4),
     cross: &CROSS,
     cross_ink: (Color::rgb(0x93, 0x94, 0x94), Color::rgb(0xB4, 0x41, 0x3B)),
-    shadow: None,
+    icon: 32,
+    shadow: Some(SHADOW),
 };
 
-pub fn look(mode: Mode, shadow: Option<&'static DropShadow>) -> BalloonLook {
-    let light = BalloonLook { shadow, ..LOOK };
+/// Half black, softened over 1.2 px, 2 px right and down of the outline: the menus' shadow cast
+/// by the balloon's own shape.
+const SHADOW: BalloonShadow = BalloonShadow {
+    opacity: 0.5,
+    blur: 1.2,
+    offset: 2.0,
+};
+
+pub fn look(mode: Mode) -> BalloonLook {
+    let light = LOOK;
     match mode {
         Mode::Light => light,
         Mode::Dark => BalloonLook {
@@ -92,22 +101,41 @@ mod tests {
         TextRenderer::load(&theme.fonts)
     }
 
+    /// The opaque pixels of row `y`: `#` the frame, `.` anything else; the shadow is blank.
     fn frame_row(c: &Canvas, y: i32, xs: std::ops::Range<i32>) -> String {
         xs.map(|x| match c.get(x, y) {
-            0 => ' ',
+            v if v >> 24 < 255 => ' ',
             v if v == rgb(0) => '#',
             _ => '.',
         })
         .collect()
     }
 
+    fn alpha(c: &Canvas, x: i32, y: i32) -> u32 {
+        c.get(x, y) >> 24
+    }
+
     #[test]
     fn the_notification_balloon_is_a_shaded_bubble_with_stepped_corners() {
         let theme = theme_for(Interface::Glass);
         let t = text(&theme);
-        let lay = notify_layout(&theme, &t, "Update", "Ready to install.", &[], &[], None);
-        assert_eq!((lay.bubble_w, lay.bubble_h), (300, 55), "one body line");
-        assert_eq!((lay.width, lay.height), (305, 55 + 19));
+        let lay = notify_layout(
+            &theme,
+            &t,
+            "Update",
+            "Ready to install.",
+            &[],
+            &[],
+            None,
+            false,
+        );
+        assert_eq!(
+            (lay.bubble_w, lay.bubble_h),
+            (200, 55),
+            "the least width, one body line"
+        );
+        assert_eq!((lay.width, lay.height), (205, 55 + 19 + 5));
+        let w = lay.bubble_w;
         let c = draw_notify_balloon(&theme, &t, &lay, None, &[], None, None, None);
         let corner: Vec<String> = (0..7).map(|y| frame_row(&c, y, 0..7)).collect();
         assert_eq!(
@@ -117,7 +145,7 @@ mod tests {
             ],
             "the top-left corner"
         );
-        let foot: Vec<String> = (48..55).rev().map(|y| frame_row(&c, y, 293..300)).collect();
+        let foot: Vec<String> = (48..55).rev().map(|y| frame_row(&c, y, w - 7..w)).collect();
         assert_eq!(
             foot,
             [
@@ -125,16 +153,9 @@ mod tests {
             ],
             "the bottom-right corner, turned"
         );
-        assert_eq!(c.get(150, 1), rgb(0xFFFFFF), "the fill's first row");
-        assert_eq!(c.get(150, 53), rgb(0xE9EAF4), "the fill's last row");
-        let out = [0x8D8D8D, 0xABABAB, 0xD4D4D4, 0xF2F2F2, 0xFDFDFD];
-        for (i, &v) in out.iter().enumerate() {
-            let k = i as i32;
-            let a = 255 - (v & 0xFF);
-            assert_eq!(c.get(300 + k, 30) >> 24, a, "right, {i} out");
-            assert_eq!(c.get(100, 55 + k) >> 24, a, "below, {i} out");
-        }
-        let v = 299 - 16;
+        assert_eq!(c.get(w / 2, 1), rgb(0xFFFFFF), "the fill's first row");
+        assert_eq!(c.get(w / 2, 53), rgb(0xE9EAF4), "the fill's last row");
+        let v = w - 1 - 16;
         assert_eq!(frame_row(&c, 54, v - 19..v + 2), "##.................##");
         assert_eq!(frame_row(&c, 55, v - 18..v + 1), "##................#");
         assert_eq!(frame_row(&c, 70, v - 4..v + 1), " ##.#");
@@ -149,19 +170,149 @@ mod tests {
     }
 
     #[test]
+    fn the_shadow_follows_the_rounded_bubble_and_the_tail() {
+        let theme = theme_for(Interface::Glass);
+        let t = text(&theme);
+        let lay = notify_layout(
+            &theme,
+            &t,
+            "Update",
+            "Ready to install.",
+            &[],
+            &[],
+            None,
+            false,
+        );
+        let c = draw_notify_balloon(&theme, &t, &lay, None, &[], None, None, None);
+        let (w, h) = (lay.bubble_w, lay.bubble_h);
+        let right: Vec<u32> = (w..w + 5).map(|x| alpha(&c, x, h / 2)).collect();
+        assert!(
+            right.windows(2).all(|p| p[0] > p[1]),
+            "fades out: {right:?}"
+        );
+        assert!(
+            right[0] > 80 && right[4] < 8,
+            "from dark to nothing: {right:?}"
+        );
+        let below: Vec<u32> = (h..h + 5).map(|y| alpha(&c, 40, y)).collect();
+        assert_eq!(right, below, "below as beside");
+        assert!(
+            alpha(&c, w, 1) < right[0] / 2,
+            "lighter where the top corner turns"
+        );
+        assert!(
+            alpha(&c, w + 1, h + 1) < alpha(&c, w + 1, h / 2),
+            "the bottom corner rounds"
+        );
+        for (x, y) in [(0, 0), (lay.width - 1, 0), (0, lay.height - 1)] {
+            assert_eq!(c.get(x, y), 0, "a clear corner at ({x}, {y})");
+        }
+        let v = w - 1 - 16;
+        assert!(alpha(&c, v + 2, h + 10) > 60, "the tail casts a shadow");
+        assert!(alpha(&c, v + 2, h + 19) > 0, "past its tip");
+        assert_eq!(alpha(&c, v - 13, h + 10), 0, "nothing left of its slope");
+    }
+
+    #[test]
+    fn at_scale_2_the_shadow_is_drawn_again_with_soft_curved_edges() {
+        let theme = theme_for(Interface::Glass);
+        let t = text(&theme);
+        let one = notify_layout(&theme, &t, "Update", "Ready.", &[], &[], None, false);
+        let two_theme = theme.scaled(2);
+        let lay = notify_layout(&two_theme, &t, "Update", "Ready.", &[], &[], None, false);
+        assert_eq!((lay.width, lay.height), (2 * one.width, 2 * one.height));
+        let c = draw_notify_balloon(&two_theme, &t, &lay, None, &[], None, None, None);
+        let (w, h) = (lay.bubble_w, lay.bubble_h);
+        // Round the bottom-right corner, each step out along the diagonal is lighter, and no two
+        // device px of a design px match as a doubled drawing's would.
+        let diag: Vec<u32> = (0..10).map(|k| alpha(&c, w - 4 + k, h - 4 + k)).collect();
+        assert!(diag.windows(2).all(|p| p[0] >= p[1]), "{diag:?}");
+        let partial = (w..w + 10)
+            .flat_map(|x| (h - 12..h + 10).map(move |y| (x, y)))
+            .filter(|&(x, y)| (1..255).contains(&alpha(&c, x, y)))
+            .count();
+        assert!(
+            partial > 150,
+            "the curved edge is partly covered: {partial}"
+        );
+        let mut fresh = 0;
+        for x in (w..w + 10).step_by(2) {
+            for y in (h - 12..h + 10).step_by(2) {
+                if alpha(&c, x, y) != alpha(&c, x + 1, y + 1) {
+                    fresh += 1;
+                }
+            }
+        }
+        assert!(fresh > 20, "not the scale-1 drawing doubled: {fresh}");
+    }
+
+    #[test]
+    fn the_balloon_pins_each_state_at_scale_1_and_2() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for scale in [1, 2] {
+            let theme = theme_for(Interface::Glass).scaled(scale);
+            let t = text(&theme);
+            let short = notify_layout(&theme, &t, "Update", "Ready.", &[], &[], None, false);
+            let long = notify_layout(
+                &theme,
+                &t,
+                "Updates are ready to install on this computer",
+                "Reprise downloaded new versions of three programs. They are installed the \
+                 next time you shut down.",
+                &["Install now", "Later"],
+                &[],
+                None,
+                false,
+            );
+            let mut icon = Canvas::new((32 * scale) as u32, (32 * scale) as u32);
+            icon.fill_rect(icon.bounds(), Color::rgb(0x30, 0x80, 0xD0));
+            let states = [
+                ("short", short.clone(), None),
+                ("close-hot", short.clone(), Some(NotifyHit::Close)),
+                ("top", short.on_edge(Edge::Top), None),
+                ("long", long.clone(), Some(NotifyHit::Button(0))),
+            ];
+            for (name, lay, hot) in states {
+                let c = draw_notify_balloon(&theme, &t, &lay, Some(&icon), &[], None, hot, None);
+                got.push((format!("{name}@{scale}"), crate::pins::fnv(&c)));
+            }
+            let tip = crate::controls::tooltip::draw_balloon_tip(
+                &theme,
+                &t,
+                "Turn Off",
+                "Ends your session and shuts down the computer.",
+            );
+            got.push((format!("tip@{scale}"), crate::pins::fnv(&tip)));
+        }
+        crate::pins::check("glass_balloon", &got);
+    }
+
+    #[test]
     fn icon_text_and_close_cross_sit_where_glass_puts_them() {
         let theme = theme_for(Interface::Glass);
         let t = text(&theme);
-        let lay = notify_layout(&theme, &t, "Update", "Ready to install.", &[], &[], None);
-        let mut icon = Canvas::new(16, 16);
+        let lay = notify_layout(
+            &theme,
+            &t,
+            "Update",
+            "Ready to install.",
+            &[],
+            &[],
+            None,
+            false,
+        );
+        assert_eq!(lay.icon_px, 32);
+        let mut icon = Canvas::new(32, 32);
         icon.fill_rect(icon.bounds(), Color::rgb(0xFA, 12, 0));
         let c = draw_notify_balloon(&theme, &t, &lay, Some(&icon), &[], None, None, None);
         assert_eq!(c.get(13, 12), rgb(0xFA0C00), "the icon's top-left");
-        assert_eq!(c.get(28, 27), rgb(0xFA0C00), "the icon's bottom-right");
+        assert_eq!(c.get(44, 43), rgb(0xFA0C00), "the icon's bottom-right");
         assert_ne!(c.get(12, 12), rgb(0xFA0C00));
+        let w = lay.bubble_w;
         let ink = |v: u32, ys: std::ops::Range<i32>| {
             let pts: Vec<(i32, i32)> = ys
-                .flat_map(|y| (29..270).map(move |x| (x, y)))
+                .flat_map(|y| (45..w - 30).map(move |x| (x, y)))
                 .filter(|&(x, y)| {
                     crate::pins::inks(
                         c.get(x, y),
@@ -176,11 +327,11 @@ mod tests {
         let (tx, ty) = ink(0x002A95, 0..30);
         let (bx, by) = ink(0x000000, 30..50);
         assert!(
-            tx.is_some_and(|x| (33..=35).contains(&x)),
-            "the title from 33 px in, its first glyph's ink past its side bearing: {tx:?}"
+            tx.is_some_and(|x| (53..=55).contains(&x)),
+            "the title from 53 px in, its first glyph's ink past its side bearing: {tx:?}"
         );
         assert!(
-            bx.is_some_and(|x| (33..=34).contains(&x)),
+            bx.is_some_and(|x| (53..=54).contains(&x)),
             "the body: {bx:?}"
         );
         if t.has_face("Segoe UI") {
@@ -193,7 +344,7 @@ mod tests {
         let cross = |c: &Canvas, ink: u32| -> Vec<String> {
             (13..21)
                 .map(|y| {
-                    (277..286)
+                    (w - 23..w - 14)
                         .map(|x| if c.get(x, y) == rgb(ink) { '#' } else { '.' })
                         .collect()
                 })
@@ -210,7 +361,7 @@ mod tests {
             "###...###",
         ];
         assert_eq!(cross(&c, 0x939494), want, "the cross at rest");
-        assert_eq!(lay.close, Rect::new(273, 9, 17, 16), "the close box");
+        assert_eq!(lay.close, Rect::new(w - 27, 9, 17, 16), "the close box");
 
         let hot = draw_notify_balloon(
             &theme,
@@ -255,6 +406,7 @@ mod tests {
             &["Open", "Reply"],
             &[],
             None,
+            false,
         );
         let close = lay.close;
         assert_eq!(notify_hit(&lay, close.x, close.y), NotifyHit::Close);
@@ -266,7 +418,8 @@ mod tests {
         let [open, reply] = lay.buttons[..] else {
             panic!("two buttons: {:?}", lay.buttons);
         };
-        assert_eq!(reply.right(), 290, "10 px in from the right");
+        let w = lay.bubble_w;
+        assert_eq!(reply.right(), w - 10, "10 px in from the right");
         assert_eq!(open.y, 32 + 15 + 8, "8 px under the body's line");
         assert_eq!(reply.bottom(), lay.bubble_h - 10);
         let top = lay.clone().on_edge(Edge::Top);
@@ -287,8 +440,12 @@ mod tests {
             None,
         );
         assert_ne!(rest.get(b.x + 5, b.y + 3), lit.get(b.x + 5, b.y + 3), "lit");
-        assert_eq!(frame_row(&rest, 0, 280..285), "   # ");
-        assert_eq!(frame_row(&rest, 19, 260..267), "######.", "the frame opens");
+        assert_eq!(frame_row(&rest, 0, w - 20..w - 15), "   # ");
+        assert_eq!(
+            frame_row(&rest, 19, w - 40..w - 33),
+            "######.",
+            "the frame opens"
+        );
     }
 
     #[test]
@@ -332,7 +489,7 @@ mod tests {
             },
         );
         let t = text(&dark);
-        let lay = notify_layout(&dark, &t, "Update", "Ready.", &[], &[], None);
+        let lay = notify_layout(&dark, &t, "Update", "Ready.", &[], &[], None, false);
         let c = draw_notify_balloon(&dark, &t, &lay, None, &[], None, None, None);
         assert_eq!(c.get(150, 53), remap_color(LOOK.fill.1).argb(), "dark fill");
         assert_eq!(c.get(150, 0), remap_color(LOOK.frame).argb(), "dark frame");
@@ -340,13 +497,13 @@ mod tests {
         let theme = theme_for(Interface::Glass);
         let t = text(&theme);
         let two = theme.scaled(2);
-        let lay = notify_layout(&two, &t, "Update", "Ready.", &[], &[], None);
-        assert_eq!((lay.bubble_w, lay.bubble_h), (600, 110));
-        assert_eq!(lay.close, Rect::new(546, 18, 34, 32));
+        let lay = notify_layout(&two, &t, "Update", "Ready.", &[], &[], None, false);
+        assert_eq!((lay.bubble_w, lay.bubble_h), (400, 110));
+        assert_eq!(lay.close, Rect::new(346, 18, 34, 32));
         let c = draw_notify_balloon(&two, &t, &lay, None, &[], None, None, None);
         assert_eq!(frame_row(&c, 0, 8..12), "  ##", "the corner, doubled");
         assert_eq!(frame_row(&c, 2, 4..12), "  ######");
-        let v = 598 - 32;
+        let v = 398 - 32;
         assert_eq!(frame_row(&c, 109 + 38, v..v + 2), "##", "the tail's tip");
     }
 }

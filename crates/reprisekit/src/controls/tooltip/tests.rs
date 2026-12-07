@@ -31,6 +31,7 @@ fn render_tooltip() {
         &["Reply"],
         &[],
         Some(reply),
+        true,
     );
     let typed = TextEdit::new("Sounds good", false);
     let c = draw_notify_balloon(
@@ -346,7 +347,7 @@ fn task_tip_only_when_the_title_was_cut() {
 }
 
 fn balloon(theme: &Theme, text: &TextRenderer, title: &str, body: &str) -> Canvas {
-    let lay = notify_layout(theme, text, title, body, &[], &[], None);
+    let lay = notify_layout(theme, text, title, body, &[], &[], None, false);
     draw_notify_balloon(theme, text, &lay, None, &[], None, None, None)
 }
 
@@ -372,7 +373,12 @@ fn a_taller_notify_body_makes_a_taller_balloon() {
     let long = "one two three four five six seven eight nine ten eleven twelve";
     let short = balloon(&theme, &t, "Hi", "one line");
     let tall = balloon(&theme, &t, "Hi", long);
-    assert_eq!((short.width, tall.width), (300, 300));
+    assert_eq!(short.width, NOTIFY_MIN_W as u32, "the least width");
+    assert!(
+        tall.width > short.width && tall.width <= NOTIFY_W as u32,
+        "as wide as the wrapped body's widest line: {}",
+        tall.width
+    );
     assert!(
         tall.height > short.height,
         "{} !> {}",
@@ -385,7 +391,7 @@ fn a_taller_notify_body_makes_a_taller_balloon() {
 fn the_notify_balloon_is_tooltip_yellow_with_clear_corners() {
     let t = TextRenderer::load(&FontConfig::default());
     let c = balloon(&Theme::default(), &t, "Update", "Ready.");
-    assert_eq!(c.get(NOTIFY_W / 2, 20), TIP_BG.argb());
+    assert_eq!(c.get(NOTIFY_MIN_W / 2, 20), TIP_BG.argb());
     assert_eq!(c.get(0, 0), 0);
 }
 
@@ -394,10 +400,19 @@ fn a_scale_2_notify_balloon_sits_in_the_same_logical_corner() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
     let usable = Rect::new(0, 0, 1920, 1050);
-    let one = notify_layout(&theme, &t, "Update", "Ready.", &[], &[], None);
-    let want = (1920 - 300 - 8, 1050 - one.height - 2);
+    let one = notify_layout(&theme, &t, "Update", "Ready.", &[], &[], None, false);
+    let want = (1920 - one.bubble_w - 8, 1050 - one.height - 2);
     assert_eq!(place_notify(usable, &one, 1, Edge::Bottom), want);
-    let two = notify_layout(&theme.scaled(2), &t, "Update", "Ready.", &[], &[], None);
+    let two = notify_layout(
+        &theme.scaled(2),
+        &t,
+        "Update",
+        "Ready.",
+        &[],
+        &[],
+        None,
+        false,
+    );
     assert_eq!(place_notify(usable, &two, 2, Edge::Bottom), want);
 }
 
@@ -406,11 +421,11 @@ fn under_a_top_bar_the_notify_balloon_sits_top_right_its_tail_rising() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
     let usable = Rect::new(0, 30, 1920, 1050);
-    let bottom = notify_layout(&theme, &t, "Update", "Ready.", &["Open"], &[], None);
+    let bottom = notify_layout(&theme, &t, "Update", "Ready.", &["Open"], &[], None, false);
     let top = bottom.clone().on_edge(Edge::Top);
     assert_eq!(
         place_notify(usable, &top, 1, Edge::Top),
-        (1612, 32),
+        (1920 - top.bubble_w - 8, 32),
         "8 px in from the right, 2 px under the bar"
     );
     assert_eq!(top.height, bottom.height);
@@ -431,13 +446,13 @@ fn under_a_top_bar_the_notify_balloon_sits_top_right_its_tail_rising() {
     let down = draw_notify_balloon(&theme, &t, &bottom, None, &[], None, None, None);
     // The bubble inside its top and bottom border rows, 12 px lower.
     for y in 1..bottom.bubble_h - 1 {
-        for x in 0..NOTIFY_W {
+        for x in 0..bottom.bubble_w {
             assert_eq!(up.get(x, y + dy), down.get(x, y), "bubble ({x}, {y})");
         }
     }
     // The tail turned over above the bubble.
     for r in 0..dy {
-        for x in 0..NOTIFY_W {
+        for x in 0..bottom.bubble_w {
             assert_eq!(
                 up.get(x, dy - 1 - r),
                 down.get(x, bottom.bubble_h + r),
@@ -445,7 +460,7 @@ fn under_a_top_bar_the_notify_balloon_sits_top_right_its_tail_rising() {
             );
         }
     }
-    let seam = NOTIFY_W - NOTIFY_PAD - NOTIFY_TAIL_W + 5;
+    let seam = bottom.bubble_w - NOTIFY_PAD - NOTIFY_TAIL_W + 5;
     assert_eq!(
         up.get(seam, dy),
         TIP_BG.argb(),
@@ -457,7 +472,7 @@ fn under_a_top_bar_the_notify_balloon_sits_top_right_its_tail_rising() {
 fn action_buttons_sit_right_aligned_in_a_row_under_the_body() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
-    let plain = notify_layout(&theme, &t, "Mail", "New message", &[], &[], None);
+    let plain = notify_layout(&theme, &t, "Mail", "New message", &[], &[], None, false);
     let lay = notify_layout(
         &theme,
         &t,
@@ -466,6 +481,7 @@ fn action_buttons_sit_right_aligned_in_a_row_under_the_body() {
         &["Open", "Reply"],
         &[],
         None,
+        false,
     );
     // The row adds its 8 px gap and a 23 px button to the bubble.
     assert_eq!(lay.bubble_h, plain.bubble_h + NOTIFY_ROW_GAP + BUTTON_H);
@@ -478,7 +494,7 @@ fn action_buttons_sit_right_aligned_in_a_row_under_the_body() {
     // one 10 px in from the right edge and 10 px up from the bubble's
     // bottom.
     assert_eq!((open.width, open.height), (BUTTON_W, BUTTON_H));
-    assert_eq!(reply.right(), NOTIFY_W - NOTIFY_PAD);
+    assert_eq!(reply.right(), lay.bubble_w - NOTIFY_PAD);
     assert_eq!(reply.x - open.right(), BUTTON_GAP);
     assert_eq!(reply.bottom(), lay.bubble_h - NOTIFY_PAD);
     assert_eq!(
@@ -526,8 +542,8 @@ fn an_action_with_an_icon_gets_an_icon_button_sized_by_the_icon() {
     for s in [1, 2] {
         let theme = Theme::default().scaled(s);
         let acts = ["media-playback-start", "Later"];
-        let label = notify_layout(&theme, &t, "Song", "Next up", &acts, &[], None);
-        let lay = notify_layout(&theme, &t, "Song", "Next up", &acts, &[true], None);
+        let label = notify_layout(&theme, &t, "Song", "Next up", &acts, &[], None, false);
+        let lay = notify_layout(&theme, &t, "Song", "Next up", &acts, &[true], None, false);
         let [play, later] = lay.buttons[..] else {
             panic!("two buttons: {:?}", lay.buttons);
         };
@@ -536,7 +552,7 @@ fn an_action_with_an_icon_gets_an_icon_button_sized_by_the_icon() {
             later.width, label.buttons[1].width,
             "the labelled one at {s}"
         );
-        assert_eq!(later.right(), (NOTIFY_W - NOTIFY_PAD) * s);
+        assert_eq!(later.right(), lay.bubble_w - NOTIFY_PAD * s);
         assert_eq!(later.x - play.right(), BUTTON_GAP * s);
 
         let icon = swatch(s);
@@ -562,19 +578,19 @@ fn a_label_wider_than_the_row_takes_a_row_of_its_own_cut_to_it() {
     let theme = Theme::default();
     let long = "a label long enough to overrun the whole balloon row on its own";
     let acts = ["call-stop", long, "Later"];
-    let lay = notify_layout(&theme, &t, "Hi", "Body", &acts, &[true], None);
+    let lay = notify_layout(&theme, &t, "Hi", "Body", &acts, &[true], None, false);
     let [icon, cut, later] = lay.buttons[..] else {
         panic!("three buttons: {:?}", lay.buttons);
     };
-    let room = NOTIFY_W - 2 * NOTIFY_PAD;
+    let room = lay.bubble_w - 2 * NOTIFY_PAD;
     assert_eq!(icon.width, ICON_BUTTON_W);
-    assert_eq!(icon.right(), NOTIFY_W - NOTIFY_PAD);
+    assert_eq!(icon.right(), lay.bubble_w - NOTIFY_PAD);
     assert_eq!(
         cut,
         Rect::new(NOTIFY_PAD, icon.bottom() + BUTTON_GAP, room, BUTTON_H)
     );
     assert_eq!(later.y, cut.bottom() + BUTTON_GAP, "Later on a third row");
-    assert_eq!(later.right(), NOTIFY_W - NOTIFY_PAD);
+    assert_eq!(later.right(), lay.bubble_w - NOTIFY_PAD);
     assert_eq!(lay.labels[0], None, "the icon button shows its icon");
     assert!(lay.labels[1].as_ref().is_some_and(|l| l.ends_with("...")));
     assert_eq!(lay.labels[2].as_deref(), Some("Later"));
@@ -585,11 +601,11 @@ fn a_fourth_action_brings_the_more_button() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
     let acts = ["One", "Two", "Three", "Four", "Five"];
-    let lay = notify_layout(&theme, &t, "Hi", "Body", &acts, &[], None);
+    let lay = notify_layout(&theme, &t, "Hi", "Body", &acts, &[], None, false);
     assert_eq!(lay.buttons.len(), NOTIFY_BUTTONS);
     let more = lay.more.expect("a ... button");
     assert_eq!((more.width, more.height), (BUTTON_H, BUTTON_H));
-    assert_eq!(more.right(), NOTIFY_W - NOTIFY_PAD);
+    assert_eq!(more.right(), lay.bubble_w - NOTIFY_PAD);
     assert_eq!(notify_hit(&lay, more.x + 2, more.y + 2), NotifyHit::More);
     assert!(lay.buttons.iter().all(|b| b.width == BUTTON_W));
     assert_eq!(more.x - lay.buttons[2].right(), BUTTON_GAP);
@@ -643,7 +659,8 @@ fn long_labels_show_whole_on_wrapped_rows_in_every_balloon_look_size_and_scale()
                 let (pad, mut rows_before) = (NOTIFY_PAD * s, 0);
                 for n in 1..=LONG_ACTS.len() {
                     let acts = &LONG_ACTS[..n];
-                    let lay = notify_layout(&theme, &t, "Low Disk Space", "Body", acts, &[], None);
+                    let lay =
+                        notify_layout(&theme, &t, "Low Disk Space", "Body", acts, &[], None, false);
                     let at = format!("{i:?} {pct}% x{s}, {n} actions");
                     let shown = n.min(NOTIFY_BUTTONS);
                     let whole: Vec<Option<String>> =
@@ -677,8 +694,8 @@ fn the_reply_row_takes_the_first_of_several_rows_and_the_size_stays() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
     let acts = &LONG_ACTS[..3];
-    let row = notify_layout(&theme, &t, "Ana", "Lunch?", acts, &[], None);
-    let lay = notify_layout(&theme, &t, "Ana", "Lunch?", acts, &[], Some(REPLY));
+    let row = notify_layout(&theme, &t, "Ana", "Lunch?", acts, &[], None, false);
+    let lay = notify_layout(&theme, &t, "Ana", "Lunch?", acts, &[], Some(REPLY), true);
     assert_eq!(button_rows(&row).1, 2);
     assert_eq!(lay.height, row.height);
     assert_eq!(lay.send.map(|b| b.y), Some(row.buttons[0].y));
@@ -706,6 +723,7 @@ fn wrapped_button_rows_pins() {
                 &LONG_ACTS[..3],
                 &[],
                 None,
+                false,
             );
             let hot = Some(NotifyHit::Button(2));
             let c = draw_notify_balloon(&theme, &t, &lay, None, &[], None, hot, None);
@@ -740,9 +758,10 @@ fn balloons_keep_their_ink_at_every_text_size_and_scale() {
                 let hot = Some(NotifyHit::Button(2));
                 let ((), cuts) = crate::pins::clipped_ink(|| {
                     draw_balloon_tip(&theme, &t, title, body);
-                    let lay = notify_layout(&theme, &t, title, body, &LONG_ACTS[..3], &[], None);
+                    let lay =
+                        notify_layout(&theme, &t, title, body, &LONG_ACTS[..3], &[], None, false);
                     draw_notify_balloon(&theme, &t, &lay, None, &[], None, hot, None);
-                    let lay = notify_layout(&theme, &t, title, body, &[], &[], Some(reply));
+                    let lay = notify_layout(&theme, &t, title, body, &[], &[], Some(reply), true);
                     draw_notify_balloon(&theme, &t, &lay, None, &[], None, hot, None);
                 });
                 cut.extend(
@@ -791,7 +810,7 @@ fn a_blue_tip_is_black_round_its_info_colour_in_every_variant() {
 fn beside_a_side_bar_the_balloon_sits_in_the_foot_corner_by_the_tray() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
-    let lay = notify_layout(&theme, &t, "Update", "Ready.", &["Open"], &[], None);
+    let lay = notify_layout(&theme, &t, "Update", "Ready.", &["Open"], &[], None, false);
     let left = lay.clone().on_edge(Edge::Left);
     assert_eq!(
         (left.bubble_y, left.close, left.buttons.clone()),
@@ -823,15 +842,20 @@ fn the_reply_row_stands_where_the_buttons_stood() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
     let acts = ["Reply", "Mark as read"];
-    let row = notify_layout(&theme, &t, "Ana", "Lunch?", &acts, &[], None);
-    let lay = notify_layout(&theme, &t, "Ana", "Lunch?", &acts, &[], Some(REPLY));
+    let row = notify_layout(&theme, &t, "Ana", "Lunch?", &acts, &[], None, true);
+    let lay = notify_layout(&theme, &t, "Ana", "Lunch?", &acts, &[], Some(REPLY), true);
     assert_eq!(lay.height, row.height, "same size either way");
+    assert_eq!(
+        (row.bubble_w, lay.bubble_w),
+        (NOTIFY_W, NOTIFY_W),
+        "a short notice that can reply takes the most width"
+    );
     assert!(lay.buttons.is_empty() && lay.more.is_none());
     let send = lay.send.expect("a send button");
     assert_eq!(
         send,
         Rect::new(
-            NOTIFY_W - NOTIFY_PAD - BUTTON_W,
+            row.bubble_w - NOTIFY_PAD - BUTTON_W,
             row.buttons[0].y,
             BUTTON_W,
             BUTTON_H
@@ -841,6 +865,11 @@ fn the_reply_row_stands_where_the_buttons_stood() {
     assert_eq!(
         field,
         Rect::new(NOTIFY_PAD, send.y + 1, send.x - BUTTON_GAP - NOTIFY_PAD, 21)
+    );
+    assert_eq!(
+        field.width,
+        NOTIFY_W - 2 * NOTIFY_PAD - BUTTON_GAP - BUTTON_W,
+        "room to type"
     );
     assert_eq!(notify_hit(&lay, field.x + 5, field.y + 5), NotifyHit::Field);
     assert_eq!(notify_hit(&lay, send.x + 5, send.y + 5), NotifyHit::Send);
@@ -857,7 +886,16 @@ fn the_reply_field_shows_its_hint_until_there_is_text() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
     let cs = &theme.colors;
-    let lay = notify_layout(&theme, &t, "Ana", "Lunch?", &["Reply"], &[], Some(REPLY));
+    let lay = notify_layout(
+        &theme,
+        &t,
+        "Ana",
+        "Lunch?",
+        &["Reply"],
+        &[],
+        Some(REPLY),
+        true,
+    );
     let (field, send) = (lay.field.unwrap(), lay.send.unwrap());
     let inks = |c: &Canvas, r: Rect, ink: crate::theme::Color| {
         (r.x..r.right()).any(|x| (r.y..r.bottom()).any(|y| c.get(x, y) == ink.argb()))
@@ -926,7 +964,16 @@ fn the_reply_field_shows_the_preedit_and_reports_its_spot() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
     let ink = theme.colors.button_text.argb();
-    let lay = notify_layout(&theme, &t, "Ana", "Lunch?", &["Reply"], &[], Some(REPLY));
+    let lay = notify_layout(
+        &theme,
+        &t,
+        "Ana",
+        "Lunch?",
+        &["Reply"],
+        &[],
+        Some(REPLY),
+        true,
+    );
     let field = lay.field.unwrap();
     let typed = TextEdit::new("ok", false);
     let preedit = Preedit::new("nihao".into(), 5, 5);
@@ -997,7 +1044,16 @@ fn every_interface_draws_the_reply_row() {
     for iface in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let theme = crate::interfaces::theme_for(iface);
         let t = TextRenderer::load(&theme.fonts);
-        let lay = notify_layout(&theme, &t, "Ana", "Lunch?", &["Reply"], &[], Some(REPLY));
+        let lay = notify_layout(
+            &theme,
+            &t,
+            "Ana",
+            "Lunch?",
+            &["Reply"],
+            &[],
+            Some(REPLY),
+            true,
+        );
         let field = lay.field.unwrap();
         let typed = TextEdit::default();
         let c = draw_notify_balloon(
@@ -1043,7 +1099,16 @@ fn enter_sends_the_trimmed_reply_and_escape_collapses() {
 fn a_click_on_the_field_focuses_it_and_places_the_caret() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
-    let lay = notify_layout(&theme, &t, "Ana", "Lunch?", &["Reply"], &[], Some(REPLY));
+    let lay = notify_layout(
+        &theme,
+        &t,
+        "Ana",
+        "Lunch?",
+        &["Reply"],
+        &[],
+        Some(REPLY),
+        true,
+    );
     let field = lay.field.unwrap();
     let mut f = ReplyField {
         edit: TextEdit::new("Sure thing", false),
@@ -1063,7 +1128,16 @@ fn a_click_on_the_field_focuses_it_and_places_the_caret() {
 fn a_right_press_keeps_the_selection_under_it_and_moves_the_caret_elsewhere() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
-    let lay = notify_layout(&theme, &t, "Ana", "Lunch?", &["Reply"], &[], Some(REPLY));
+    let lay = notify_layout(
+        &theme,
+        &t,
+        "Ana",
+        "Lunch?",
+        &["Reply"],
+        &[],
+        Some(REPLY),
+        true,
+    );
     let field = lay.field.unwrap();
     let mut f = ReplyField {
         edit: TextEdit::new("Sure thing", false),
@@ -1103,7 +1177,7 @@ fn the_balloon_is_a_live_alert_naming_its_parts() {
     let theme = Theme::default();
     let acts = ["Open", "Save & Archive", "Later", "Snooze"];
     let body = "Lunch at noon? The usual place, unless it rains again today.";
-    let lay = notify_layout(&theme, &t, "Ana", body, &acts, &[], None);
+    let lay = notify_layout(&theme, &t, "Ana", body, &acts, &[], None, false);
     let says = NotifySays {
         app: "Chat",
         title: "Ana",
@@ -1152,7 +1226,8 @@ fn the_balloon_is_a_live_alert_naming_its_parts() {
 fn an_urgent_balloon_is_assertive_and_follows_the_bubble() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
-    let lay = notify_layout(&theme, &t, "Battery low", "", &[], &[], None).on_edge(Edge::Top);
+    let lay =
+        notify_layout(&theme, &t, "Battery low", "", &[], &[], None, false).on_edge(Edge::Top);
     let says = NotifySays {
         app: "",
         title: "Battery low",
@@ -1192,7 +1267,16 @@ fn an_urgent_balloon_is_assertive_and_follows_the_bubble() {
 fn the_reply_row_reads_as_a_field_and_send() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
-    let lay = notify_layout(&theme, &t, "Ana", "Lunch?", &["Reply"], &[], Some(REPLY));
+    let lay = notify_layout(
+        &theme,
+        &t,
+        "Ana",
+        "Lunch?",
+        &["Reply"],
+        &[],
+        Some(REPLY),
+        true,
+    );
     let says = NotifySays {
         app: "Chat",
         title: "Ana",
@@ -1298,20 +1382,33 @@ const SAVED_BODY: &str = "Screencast 2026-11-21 23-22-06.mp4";
 const LONG_TITLE: &str = "Backup finished with warnings on two of your drives";
 
 #[test]
-fn the_notify_balloon_widens_with_the_text_size() {
+fn the_notify_balloon_fits_its_text_between_widths_grown_with_the_text_size() {
     use crate::interface::Interface;
-    for i in [Interface::Classic, Interface::Blue] {
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for pct in [100, 125, 150, 175, 200] {
             for s in [1, 2] {
                 let theme = crate::interfaces::theme_for(i)
                     .with_text_size(pct)
                     .scaled(s);
                 let t = TextRenderer::load(&theme.fonts);
-                let lay = notify_layout(&theme, &t, "Update", SAVED_BODY, &[], &[], None);
+                let short = notify_layout(&theme, &t, "Update", "Ready.", &[], &[], None, false);
                 assert_eq!(
-                    lay.bubble_w,
+                    short.bubble_w,
+                    theme.text.len(NOTIFY_MIN_W) * s,
+                    "{i:?} {pct}% x{s}: the least"
+                );
+                let fits = notify_layout(&theme, &t, "Update", SAVED_BODY, &[], &[], None, false);
+                assert!(
+                    fits.bubble_w > short.bubble_w && fits.bubble_w < theme.text.len(NOTIFY_W) * s,
+                    "{i:?} {pct}% x{s}: as wide as its line, {}",
+                    fits.bubble_w
+                );
+                assert_eq!(fits.parts().body.height, fits.line_h, "on one line");
+                let long = notify_layout(&theme, &t, LONG_TITLE, SAVED_BODY, &[], &[], None, false);
+                assert_eq!(
+                    long.bubble_w,
                     theme.text.len(NOTIFY_W) * s,
-                    "{i:?} {pct}% x{s}"
+                    "{i:?} {pct}% x{s}: the most, its title wrapping"
                 );
             }
         }
@@ -1337,10 +1434,11 @@ fn a_title_too_long_for_its_line_wraps_whole_and_moves_the_body_down() {
                     &["Open", "Show in Folder"],
                     &[],
                     None,
+                    false,
                 );
                 assert_eq!(saved.title, ["Screen recording saved"], "{at}");
-                let short = notify_layout(&theme, &t, "Done", SAVED_BODY, &[], &[], None);
-                let long = notify_layout(&theme, &t, LONG_TITLE, SAVED_BODY, &[], &[], None);
+                let short = notify_layout(&theme, &t, "Done", SAVED_BODY, &[], &[], None, false);
+                let long = notify_layout(&theme, &t, LONG_TITLE, SAVED_BODY, &[], &[], None, false);
                 let n = long.title.len() as i32;
                 assert!(n >= 2, "{at}: {:?} wraps", long.title);
                 assert_eq!(long.title.join(" "), LONG_TITLE, "{at}: whole");
@@ -1372,11 +1470,11 @@ fn a_title_past_its_line_cap_ends_its_last_line_in_dots() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
     let title = LONG_TITLE.repeat(4);
-    let lay = notify_layout(&theme, &t, &title, "Body", &[], &[], None);
+    let lay = notify_layout(&theme, &t, &title, "Body", &[], &[], None, false);
     assert_eq!(lay.title.len(), NOTIFY_TITLE_LINES);
     assert!(lay.title[NOTIFY_TITLE_LINES - 1].ends_with("..."));
-    let empty = notify_layout(&theme, &t, "", "Body", &[], &[], None);
-    let done = notify_layout(&theme, &t, "Done", "Body", &[], &[], None);
+    let empty = notify_layout(&theme, &t, "", "Body", &[], &[], None, false);
+    let done = notify_layout(&theme, &t, "Done", "Body", &[], &[], None, false);
     assert_eq!(empty.body_y, done.body_y, "an empty title keeps its line");
 }
 
@@ -1394,7 +1492,7 @@ fn long_title_pins() {
             let t = TextRenderer::load(&theme.fonts);
             for title in ["Screen recording saved", LONG_TITLE] {
                 let acts = ["Open", "Show in Folder"];
-                let lay = notify_layout(&theme, &t, title, SAVED_BODY, &acts, &[], None);
+                let lay = notify_layout(&theme, &t, title, SAVED_BODY, &acts, &[], None, false);
                 let c = draw_notify_balloon(&theme, &t, &lay, None, &[], None, None, None);
                 got.push((format!("{i:?} x{s} {title}"), fnv(&c)));
             }
@@ -1429,7 +1527,8 @@ fn a_picture_keeps_its_shape_in_the_text_column_under_the_body() {
                     .with_text_size(pct)
                     .scaled(s);
                 let t = TextRenderer::load(&theme.fonts);
-                let plain = notify_layout(&theme, &t, "Saved", SAVED_BODY, &SHOT_ACTS, &[], None);
+                let plain =
+                    notify_layout(&theme, &t, "Saved", SAVED_BODY, &SHOT_ACTS, &[], None, true);
                 let body = plain.parts().body;
                 let cap = theme.text.len(NOTIFY_PICTURE_H) * s;
                 for size in [WIDE, TALL, (48, 48)] {
@@ -1463,6 +1562,18 @@ fn a_picture_keeps_its_shape_in_the_text_column_under_the_body() {
                     "{i:?} {pct}% x{s}: a wide picture fills the column or the cap"
                 );
                 assert_eq!(tall.height, cap, "{i:?} {pct}% x{s}: a tall one the cap");
+                let short = notify_layout(&theme, &t, "Saved", "Done.", &[], &[], None, true);
+                assert_eq!(
+                    short.bubble_w,
+                    theme.text.len(NOTIFY_W) * s,
+                    "{i:?} {pct}% x{s}: a notice with a picture takes the most width"
+                );
+                let r = short.clone().with_picture(&theme, WIDE).picture.unwrap();
+                assert_eq!(
+                    r.width,
+                    short.parts().body.width,
+                    "{i:?} {pct}% x{s}: a wide picture under a short body fills the column"
+                );
             }
         }
     }
@@ -1472,7 +1583,7 @@ fn a_picture_keeps_its_shape_in_the_text_column_under_the_body() {
 fn a_picture_rides_with_the_bubble_under_a_top_bar() {
     let t = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
-    let lay = notify_layout(&theme, &t, "Saved", SAVED_BODY, &SHOT_ACTS, &[], None);
+    let lay = notify_layout(&theme, &t, "Saved", SAVED_BODY, &SHOT_ACTS, &[], None, true);
     let down = lay.clone().with_picture(&theme, WIDE);
     let up = lay.on_edge(Edge::Top).with_picture(&theme, WIDE);
     let tail = up.bubble_y;
@@ -1496,11 +1607,12 @@ fn balloon_picture_pins() {
             let theme = crate::interfaces::theme_for(i).scaled(s);
             let t = TextRenderer::load(&theme.fonts);
             let title = "Screenshot saved";
-            let plain = notify_layout(&theme, &t, title, SAVED_BODY, &SHOT_ACTS, &[], None);
-            let c = draw_notify_balloon(&theme, &t, &plain, None, &[], None, None, None);
+            let lay =
+                |wide| notify_layout(&theme, &t, title, SAVED_BODY, &SHOT_ACTS, &[], None, wide);
+            let c = draw_notify_balloon(&theme, &t, &lay(false), None, &[], None, None, None);
             got.push((format!("{i:?} x{s} none"), fnv(&c)));
             for (name, size) in [("wide", WIDE), ("tall", TALL)] {
-                let lay = plain.clone().with_picture(&theme, size);
+                let lay = lay(true).with_picture(&theme, size);
                 let mut c = draw_notify_balloon(&theme, &t, &lay, None, &[], None, None, None);
                 draw_notify_picture(&theme, &lay, &mut c, &photo(size));
                 let r = lay.picture.unwrap();
@@ -1566,6 +1678,7 @@ fn blue_tips_and_balloons_pin_light_and_dark() {
                 &LONG_ACTS[..2],
                 &[],
                 None,
+                false,
             );
             let hot = Some(NotifyHit::Button(1));
             let notify = draw_notify_balloon(&theme, &t, &lay, None, &[], None, hot, None);

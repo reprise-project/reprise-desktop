@@ -131,8 +131,10 @@ pub(super) fn lay_out(
     match sheet_layout(theme, text, shape, &content, expanded || replying) {
         Some(lay) => Drawn::Sheet(lay),
         None => {
-            let lay = notify_layout(theme, text, title, body, actions, &icons, reply);
-            let lay = match item.picture() {
+            let picture = item.picture();
+            let wide = picture.is_some() || matches!(item, Item::Note(n) if n.reply.is_some());
+            let lay = notify_layout(theme, text, title, body, actions, &icons, reply, wide);
+            let lay = match picture {
                 Some(p) => lay.with_picture(theme, (p.width, p.height)),
                 None => lay,
             };

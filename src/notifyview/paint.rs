@@ -308,7 +308,7 @@ fn paint_one(
     let (mut canvas, pane) = match &drawn {
         Drawn::Balloon(lay) => {
             let canvas = fresh.then(|| {
-                let icon = balloon_icon(&mut state.icons, b, theme.icon_size());
+                let icon = balloon_icon(&mut state.icons, b, lay.icon_px);
                 let actions = b.item.button_icon_canvases(BUTTON_ICON * scale);
                 let mut c = draw_notify_balloon(
                     &theme,

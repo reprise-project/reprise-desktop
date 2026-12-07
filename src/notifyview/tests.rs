@@ -2176,10 +2176,7 @@ fn shown_icon(h: &mut crate::harness::Harness) -> (Option<Canvas>, bool) {
     let b = &h.state.notify.stack[0];
     let icon = match b.drawn.as_ref().expect("the balloon is drawn") {
         Drawn::Sheet(lay) => sheet_icons(&mut h.state.icons, b, lay).0,
-        Drawn::Balloon(_) => {
-            let px = h.state.config.theme.scaled(b.scale).icon_size();
-            balloon_icon(&mut h.state.icons, b, px)
-        }
+        Drawn::Balloon(lay) => balloon_icon(&mut h.state.icons, b, lay.icon_px),
     };
     (icon, h.state.icons.waits() != waits)
 }
