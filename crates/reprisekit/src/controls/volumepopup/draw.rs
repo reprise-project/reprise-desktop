@@ -1,5 +1,6 @@
 use crate::controls::columns::Strip;
 use crate::controls::combo::{self, ComboLit};
+use crate::controls::peakmeter::{self, Ballistics};
 use crate::flyout;
 use crate::look::Paint;
 use crate::look::widgets::{
@@ -15,8 +16,8 @@ use crate::theme::Theme;
 
 use super::layout::{ColumnLayout, Layout, StripLayout};
 use super::{
-    Column, Dir, Focus, MAX_SHOWN, NAME_PAD, NowPlaying, Part, Pick, SPEAKER, STEPS, Transport,
-    VolumePopup, combo_focus, input, output, settings,
+    Column, Dir, Focus, MAX_SHOWN, METER_FRAME, NAME_PAD, NowPlaying, Part, Pick, SPEAKER, STEPS,
+    Transport, VolumePopup, combo_focus, input, output, settings,
 };
 
 /// The panel, top to bottom; the focus ring shows once a key was pressed, the link underlines while lit, and an open device list draws last, over the columns.
@@ -228,6 +229,10 @@ pub(super) fn draw_column(
         vp.focus == Focus::Thumb(i),
         vp.ptr.of(Part::Thumb(i)),
     );
+    if let (Some(m), Some(r)) = (&col.meter, cl.meter) {
+        peakmeter::draw(c, p, &m.meter(live && !col.mute), &peakmeter::layout(r));
+        ask_meter_frame(c, m, r);
+    }
     let glyph = if col.mute {
         Glyph::SpeakerMuted
     } else {
@@ -250,6 +255,36 @@ pub(super) fn draw_column(
     if let Some(ol) = &cl.output {
         draw_combo(c, text, p, vp, Pick::App(i), ol, px);
     }
+}
+
+/// A moving meter asks for its next frame [`METER_FRAME`] on, until it rests on its last level.
+fn ask_meter_frame(c: &mut Canvas, m: &Ballistics, r: Rect) {
+    if !m.resting() {
+        c.ask_frame(METER_FRAME, r);
+    }
+}
+
+/// Redraws only the shown meters' lights over the panel drawn last, for a frame that moves
+/// them alone ([`Canvas::motion_only`]), and reports each as the frame's damage. False, drawing
+/// nothing, while a list lies over the columns: the host draws the whole panel then.
+pub fn draw_meters(c: &mut Canvas, theme: &Theme, vp: &VolumePopup, lay: &Layout) -> bool {
+    if vp.open_list().is_some() {
+        return false;
+    }
+    let p = &Paint {
+        s: 1,
+        ..theme.paint()
+    };
+    for (col, cl) in vp.columns.iter().zip(&lay.columns) {
+        let (Some(m), Some(r)) = (&col.meter, cl.as_ref().and_then(|cl| cl.meter)) else {
+            continue;
+        };
+        let on = col.volume.enabled && !col.mute;
+        let light = peakmeter::draw_light(c, p, &m.meter(on), &peakmeter::layout(r));
+        c.report_damage(light);
+        ask_meter_frame(c, m, r);
+    }
+    true
 }
 
 pub(super) fn draw_strip(

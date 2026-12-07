@@ -254,9 +254,7 @@ impl Volume {
             .map(|t| (view::MASTER.to_string(), t));
         let streams = self.mixer.columns.iter().filter_map(|c| {
             let app = (snap.apps.iter()).find(|a| view::app_key(&a.key) == c.key)?;
-            let pick =
-                (app.streams.iter()).max_by_key(|s| (s.serial.is_some(), s.running, s.serial))?;
-            Some((c.key.clone(), Target::stream(snap, pick)?))
+            Some((c.key.clone(), Target::app(snap, app)?))
         });
         sink.into_iter().chain(streams).collect()
     }

@@ -625,11 +625,16 @@ pub fn draw_perf_meter(
     text.draw(c, label, value, false, ink, Align::Center, px);
 }
 
-/// A peak meter in `r`: a sunken field lit from the foot to the peak's level with its hold
-/// marked, in the style's [`crate::perfart::PeakPainter`], else Classic's selection colour.
+/// A peak meter in `r`: a sunken field around [`draw_peak_light`].
 pub fn draw_peak_meter(c: &mut Canvas, p: &Paint, r: Rect, pk: &crate::perfart::Peak) {
-    let inner = r.inset(2);
     draw_field_frame(c, p, r, p.cs.window);
+    draw_peak_light(c, p, r, pk);
+}
+
+/// The inside of the peak meter in `r`, opaque: lit from the foot to the peak's level with its
+/// hold marked, in the style's [`crate::perfart::PeakPainter`], else Classic's selection colour.
+pub fn draw_peak_light(c: &mut Canvas, p: &Paint, r: Rect, pk: &crate::perfart::Peak) {
+    let inner = r.inset(2);
     if let Some(paint) = p.look.style().and_then(|st| st.peak.as_ref()) {
         let d = p.s * c.scale();
         let art = paint(pk, p.cs, inner.width, inner.height, d);

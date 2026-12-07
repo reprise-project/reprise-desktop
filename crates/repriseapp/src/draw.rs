@@ -178,7 +178,8 @@ impl Host {
         };
         canvas.set_preedit(preedit.clone());
         canvas.set_blink_only(blink_only);
-        let mut spot = self.draw_app(i, &mut canvas, scale, fraction);
+        let kept_motion = motion_only && fresh && self.app.keeps_canvas(id);
+        let mut spot = self.draw_app(i, &mut canvas, scale, fraction, kept_motion);
         // A layer that cannot show falls back at once: the window draws again without one, and
         // `draw_layer` has hidden it.
         if let Err(e) = self.draw_layer(i, fraction, qh) {
@@ -188,9 +189,12 @@ impl Host {
             canvas.set_preedit(preedit);
             canvas.set_blink_only(blink_only);
             fresh = false;
-            spot = self.draw_app(i, &mut canvas, scale, None);
+            spot = self.draw_app(i, &mut canvas, scale, None, false);
         }
         self.slots[i].spot = spot.clone();
+        if canvas.take_reread() {
+            self.slots[i].access.state.dirty = true;
+        }
         if spot.is_some() {
             self.arm_blink();
         }
@@ -260,6 +264,7 @@ impl Host {
         canvas: &mut Canvas,
         scale: i32,
         fraction: Option<f64>,
+        motion_only: bool,
     ) -> Option<TextSpot> {
         let id = self.slots[i].id;
         // Only the active window draws as active (a dialog's default
@@ -270,6 +275,7 @@ impl Host {
             Shell::Layer(_) => self.focus == Some(id),
         };
         canvas.set_clock(self.motion.clock(self.ctx.theme.active));
+        canvas.set_motion_only(motion_only);
         self.ctx.theme.access_keys = self.slots[i].cues.keys;
         self.ctx.theme.maximized = self.slots[i].maximized;
         self.app.follow_fraction(id, fraction);

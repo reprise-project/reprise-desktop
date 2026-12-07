@@ -133,4 +133,8 @@ taskbar-top ellipsized "Untitled - Notepad" x1
 volume-popup ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
 volume-popup-blue ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
 volume-popup-blue-x2 ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
+volume-popup-meters ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
+volume-popup-meters-blue ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
+volume-popup-meters-blue-x2 ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
+volume-popup-meters-x2 ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
 volume-popup-x2 ellipsized "Headphones" x1  # a name in a list or drop-down of its own width

@@ -2,7 +2,7 @@ use super::layout::bar_parts;
 use super::*;
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{ScrollHit, scrollbar_parts};
-use crate::controls::{combo, form};
+use crate::controls::{combo, form, peakmeter};
 use crate::interface::Interface;
 use crate::interfaces::theme_for;
 use crate::look::widgets::MediaGlyph;
@@ -14,6 +14,7 @@ use crate::text::TextRenderer;
 use crate::theme::Theme;
 use crate::trackbar;
 use accesskit::{NodeId, Role};
+use std::time::{Duration, Instant};
 
 fn app(key: &str, pos: usize) -> AppLevel {
     AppLevel {
@@ -41,6 +42,7 @@ fn mix(apps: &[AppLevel]) -> Mix {
         apps: apps.to_vec(),
         playing: None,
         boost: false,
+        metered: false,
     }
 }
 
@@ -2366,4 +2368,218 @@ fn a_boosted_volume_slider_runs_to_150_percent() {
     assert_eq!(slider.value(), Some("150%"));
     assert_eq!(slider.numeric_value(), Some(150.0));
     assert_eq!(slider.max_numeric_value(), Some(150.0));
+}
+
+fn metered(apps: &[AppLevel]) -> Mix {
+    Mix {
+        metered: true,
+        ..mix(apps)
+    }
+}
+
+#[test]
+fn a_metered_column_centres_its_trackbar_and_a_meter_as_tall_as_the_channel() {
+    let plain = VolumePopup::new(&mix(&[app("mpv", 8)]));
+    let vp = VolumePopup::new(&metered(&[app("mpv", 8)]));
+    let (p, m) = (lay(&plain), lay(&vp));
+    for i in 0..2 {
+        let (a, b) = (col(&p, i), col(&m, i));
+        assert_eq!(a.meter, None, "unmetered: no meter");
+        let r = b.meter.expect("metered: a meter");
+        let ch = b.track.channel;
+        assert_eq!((r.y, r.height), (ch.y, ch.height), "as tall as the channel");
+        assert_eq!(r.width, peakmeter::WIDTH);
+        assert_eq!(
+            r.x,
+            b.track.bounds.right() + METER_GAP,
+            "right of the trackbar"
+        );
+        let (left, right) = (b.track.bounds.x - b.rect.x, b.rect.right() - r.right());
+        assert!(
+            (left - right).abs() <= 1,
+            "the pair centred: {left} {right}"
+        );
+        assert_eq!(
+            b.track.bounds.x,
+            a.track.bounds.x - (METER_GAP + peakmeter::WIDTH) / 2
+        );
+    }
+}
+
+#[test]
+fn feeding_moves_the_shown_meters_and_they_rest_on_a_steady_level() {
+    let apps: Vec<AppLevel> = (0..8).map(|i| app(&format!("p{i}"), 8)).collect();
+    let mut vp = VolumePopup::new(&metered(&apps));
+    vp.first = 2;
+    let t = Instant::now();
+    let fed = std::cell::RefCell::new(Vec::new());
+    let level = |k: Option<&str>| {
+        fed.borrow_mut().push(k.map(str::to_string));
+        (k != Some("p3")).then_some(0.5)
+    };
+    assert!(vp.feed(t, level));
+    let shown: Vec<_> = vp.shown().map(|c| c.key.clone()).collect();
+    assert_eq!(*fed.borrow(), shown, "only master and the programs in view");
+    assert_eq!(shown.len(), 1 + MAX_SHOWN);
+    assert_eq!(shown[1].as_deref(), Some("p2"));
+    let level_of = |vp: &VolumePopup, i: usize| vp.columns[i].meter.unwrap().meter(true).level;
+    assert_eq!(level_of(&vp, 3), 0.5);
+    assert_eq!(level_of(&vp, 4), 0.0, "a column with no level reads silent");
+    assert_eq!(level_of(&vp, 1), 0.0, "a program out of view is not fed");
+    assert!(!vp.metering(), "at rest on the levels just read");
+    vp.feed(t + Duration::from_millis(50), |_| Some(0.1));
+    assert!(vp.metering(), "falling toward a quieter level");
+    vp.feed(t + Duration::from_secs(5), |_| Some(0.1));
+    assert!(!vp.metering());
+    assert!(
+        !vp.feed(t + Duration::from_secs(6), |_| Some(0.1)),
+        "unchanged"
+    );
+}
+
+#[test]
+fn sync_keeps_a_programs_meter_and_a_new_one_starts_silent() {
+    let mut vp = VolumePopup::new(&metered(&[app("mpv", 8)]));
+    let t = Instant::now();
+    vp.feed(t, |_| Some(0.7));
+    vp.sync(&lay(&vp), &metered(&[app("firefox", 4), app("mpv", 8)]));
+    let level = |i: usize| vp.columns[i].meter.unwrap().meter(true).level;
+    assert_eq!((level(0), level(1), level(2)), (0.7, 0.0, 0.7));
+    vp.sync(&lay(&vp), &mix(&[app("mpv", 8)]));
+    assert!(
+        vp.columns.iter().all(|c| c.meter.is_none()),
+        "metering stopped"
+    );
+}
+
+#[test]
+fn a_moving_meter_asks_for_the_next_frame_and_a_resting_one_does_not() {
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let mut vp = VolumePopup::new(&metered(&[app("mpv", 8)]));
+    let l = lay(&vp);
+    let t = Instant::now();
+    let asked = |vp: &VolumePopup| {
+        let mut c = Canvas::new(1920, 1080);
+        c.set_clock(Some(Duration::ZERO));
+        draw(&mut c, &theme, &text, vp, &l);
+        c.take_frame_ask().map(|a| a.rects)
+    };
+    vp.feed(t, |_| Some(0.6));
+    assert_eq!(asked(&vp), None, "resting");
+    vp.feed(t + Duration::from_millis(20), |k| k.map(|_| 0.6));
+    let r = asked(&vp).expect("master falls");
+    assert_eq!(r, vec![col(&l, 0).meter.unwrap()], "master's meter alone");
+}
+
+#[test]
+fn access_reads_each_columns_level_and_a_muted_one_is_greyed() {
+    let mut muted = app("mpv", 8);
+    muted.mute = true;
+    let mut vp = VolumePopup::new(&metered(&[app("firefox", 8), muted]));
+    vp.feed(Instant::now(), |_| Some(0.42));
+    let l = lay(&vp);
+    let (tree, _) = accessed(&vp, &l);
+    for (name, greyed) in [
+        (volume(), false),
+        ("firefox".into(), false),
+        ("mpv".into(), true),
+    ] {
+        let g = tree.find(Role::Group, &name).expect("a group per column");
+        let meter = (tree.get(g).unwrap().children().iter())
+            .find(|&&k| tree.get(k).map(|n| n.role()) == Some(Role::Meter))
+            .and_then(|&k| tree.get(k))
+            .unwrap_or_else(|| panic!("{name}: a meter"));
+        assert_eq!(meter.numeric_value(), Some(40.0), "{name}: 5 % steps");
+        assert_eq!(meter.is_disabled(), greyed, "{name}");
+    }
+}
+
+/// Master and two programs metered, the second muted, each fallen from a held peak, at scale 1
+/// and 2.
+#[test]
+fn the_metered_popup_is_pinned_in_each_look_at_scale_1_and_2() {
+    crate::pins::fonts();
+    let mut muted = app("mpv", 8);
+    muted.mute = true;
+    let mut vp = VolumePopup::new(&metered(&[app("firefox", 16), muted]));
+    let t = Instant::now();
+    vp.feed(t, |k| Some(if k.is_none() { 0.9 } else { 0.7 }));
+    vp.feed(t + Duration::from_millis(400), |_| Some(0.35));
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let base = theme_for(look);
+        let text = TextRenderer::load(&base.fonts);
+        for s in [1, 2] {
+            let theme = Theme {
+                look: base.look.at_scale(s),
+                ..base.clone()
+            };
+            let bounds = Rect::new(0, 0, 480, 380);
+            let l = layout(&vp, &theme, &text, (240, 376), Edge::Bottom, bounds);
+            let mut c = Canvas::with_scale(480, 380, s);
+            draw(&mut c, &theme, &text, &vp, &l);
+            got.push((format!("{look:?} @{s}"), fnv(&c)));
+        }
+    }
+    crate::pins::check("controls/volume_popup_meters", &got);
+}
+
+#[test]
+fn a_meters_only_redraw_matches_a_whole_draw_and_damages_only_the_lights() {
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = theme_for(look);
+        let mut muted = app("mpv", 8);
+        muted.mute = true;
+        let mut vp = VolumePopup::new(&metered(&[app("firefox", 16), muted]));
+        let t = Instant::now();
+        vp.feed(t, |_| Some(0.8));
+        let (mut c, l) = drawn(&theme, &vp);
+        vp.feed(t + Duration::from_millis(300), |_| Some(0.2));
+        assert!(draw_meters(&mut c, &theme, &vp, &l));
+        let damage = c.take_damage().expect("the lights alone");
+        let lights: Vec<Rect> = (0..3).map(|i| col(&l, i).meter.unwrap().inset(2)).collect();
+        assert_eq!(damage, lights, "{look:?}");
+        let (whole, _) = drawn(&theme, &vp);
+        assert!(c.pixels == whole.pixels, "{look:?}: the same pixels");
+    }
+}
+
+#[test]
+fn a_meters_only_redraw_refuses_while_a_list_lies_over_the_columns() {
+    let theme = Theme::default();
+    let mut m = metered(&[app("firefox", 16)]);
+    m.outputs = (1..=6).map(|i| format!("Output {i}")).collect();
+    let mut vp = VolumePopup::new(&m);
+    let t = Instant::now();
+    vp.feed(t, |_| Some(0.8));
+    vp.columns[1].output.as_mut().unwrap().toggle();
+    assert!(vp.open_list().is_some());
+    let (mut c, l) = drawn(&theme, &vp);
+    let list = l.columns[1].as_ref().unwrap().output.as_ref().unwrap().list;
+    let meter = col(&l, 1).meter.unwrap();
+    assert!(
+        list.intersects(meter),
+        "the program's list covers its meter's foot"
+    );
+    let before = c.pixels.clone();
+    vp.feed(t + Duration::from_millis(300), |_| Some(0.2));
+    assert!(!draw_meters(&mut c, &theme, &vp, &l), "refused");
+    assert!(
+        c.take_damage().is_none() && c.pixels == before,
+        "nothing drawn"
+    );
+}
+
+#[test]
+fn the_popup_is_silent_once_every_shown_meter_rests_at_zero() {
+    let mut vp = VolumePopup::new(&metered(&[app("firefox", 16)]));
+    assert!(vp.silent());
+    let t = Instant::now();
+    vp.feed(t, |k| k.map(|_| 0.5));
+    assert!(!vp.silent());
+    assert!(vp.reread(), "the program's level moved a step");
+    assert!(!vp.reread(), "read once");
+    vp.feed(t + Duration::from_secs(5), |_| Some(0.0));
+    assert!(vp.silent());
 }

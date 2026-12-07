@@ -27,6 +27,8 @@ mod tray;
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use repriseapp::keys::{dialog_key, sheet_input};
@@ -113,6 +115,8 @@ struct Sound {
     config: Option<repriseconf::ConfigWatch>,
     /// The recorders behind the device rows' meters; `None` before the event loop starts.
     meters: Option<Meters>,
+    /// A recorder woke the loop: [`Sound::wake`] leaves its redraws to [`Sound::meter_reply`].
+    metered: Arc<AtomicBool>,
     /// The compositor suspended the sheet's window: nothing of it shows.
     suspended: bool,
     /// When the meters last redrew the sheet.
@@ -127,6 +131,8 @@ struct Open {
     popup: VolumePopup,
     /// The column whose cut name the pointer rests on, and whether its tip is up.
     tip: Option<(Rest<usize>, bool)>,
+    /// The last draw asked for the next frame to move a meter.
+    framed: bool,
 }
 
 const TIP_DELAY: Duration = Duration::from_millis(tooltip::SHOW_MS as u64);
@@ -151,6 +157,17 @@ impl Open {
         let kept = up && rest == was;
         self.tip = rest.map(|r| (r, kept));
         (up && !kept, rest.is_some() && !kept)
+    }
+
+    /// The tip that is up: the whole name under the pointer now, as a snapshot may have moved
+    /// the columns.
+    fn shown_tip(&self, lay: &volumepopup::Layout, ctx: &Ctx) -> Option<ReportedTip> {
+        let Some((rest, true)) = self.tip else {
+            return None;
+        };
+        let (x, y) = rest.at;
+        let (_, text) = volumepopup::cut_name(&self.popup, &ctx.forms(), &ctx.text, lay, x, y)?;
+        Some(ReportedTip { text, at: rest.at })
     }
 
     /// A tick while a tip waits: it comes up once the rest lasted [`TIP_DELAY`].
@@ -236,6 +253,7 @@ fn mix(
         input: pick(&snap.sources, snap.default_source.as_deref()),
         playing: None,
         boost,
+        metered: false,
         apps: snap
             .apps
             .iter()
@@ -352,6 +370,7 @@ impl Sound {
         let track_pos = |v| scale(self.boost).pos(v);
         m.master.icon = self.speaker.clone();
         m.playing = self.playing.as_ref().map(|(_, np)| np.clone());
+        m.metered = self.meters.as_ref().is_some_and(|m| !m.missing());
         if m.master.live
             && let Some(v) = self.written(&self.nodes(&volumepopup::Channel::Master))
         {
@@ -431,12 +450,55 @@ impl Sound {
         }
     }
 
-    /// Starts and stops recorders to match [`Sound::meter_targets`], restarting ended ones.
-    fn keep_meters(&mut self, now: Instant) {
-        let targets = self.meter_targets();
+    /// The nodes the open popup meters, by column key: the default sink's monitor for master,
+    /// one stream for each program in view.
+    fn popup_targets(&self) -> Vec<(Option<String>, pipewire::meters::Target)> {
+        let Some(f) = &self.flyout else {
+            return Vec::new();
+        };
+        let snap = &self.snapshot;
+        (f.popup.shown())
+            .filter(|c| c.meter.is_some())
+            .filter_map(|c| {
+                let t = match &c.key {
+                    None => pipewire::meters::Target::monitor(snap, self.default_sink()?),
+                    Some(k) => {
+                        pipewire::meters::Target::app(snap, snap.apps.iter().find(|a| &a.key == k)?)
+                    }
+                }?;
+                Some((c.key.clone(), t))
+            })
+            .collect()
+    }
+
+    /// Starts and stops recorders to match the popup's targets `popup` and the sheet's,
+    /// restarting ended ones. The popup's come first, so the recorder cap drops the sheet's.
+    fn keep_meters(&mut self, popup: &[(Option<String>, pipewire::meters::Target)], now: Instant) {
+        let mut targets: Vec<_> = popup.iter().map(|&(_, t)| t).collect();
+        for t in self.meter_targets() {
+            if !targets.contains(&t) {
+                targets.push(t);
+            }
+        }
         if let Some(m) = &mut self.meters {
             m.keep(&targets, now);
         }
+    }
+
+    /// Moves the popup's meters on to the levels read now from `targets`; true when what one
+    /// draws changed.
+    fn feed_popup(
+        &mut self,
+        targets: &[(Option<String>, pipewire::meters::Target)],
+        now: Instant,
+    ) -> bool {
+        let (Some(f), Some(m)) = (&mut self.flyout, &self.meters) else {
+            return false;
+        };
+        f.popup.feed(now, |key| {
+            let (_, t) = targets.iter().find(|(k, _)| k.as_deref() == key)?;
+            m.level(*t, now)
+        })
     }
 
     /// Hands the sheet the meters' levels, each on a whole pixel of its light; true when a meter
@@ -453,11 +515,20 @@ impl Sound {
         self.sheet.as_mut().is_some_and(|s| s.set_levels(levels))
     }
 
-    /// After an event on `win`: the recorders follow what the sheet shows, a redraw of the sheet
-    /// takes fresh levels, and a tick redraws moved meters once [`METER_FRAME`] passed since
-    /// their last redraw. Ticks go on while a recorder runs.
+    /// After an event on `win`: the recorders follow what the sheet and the popup show, a redraw
+    /// of the sheet takes fresh levels, and a tick redraws moved meters once [`METER_FRAME`]
+    /// passed since their last redraw. The popup reads its levels on every event. The sheet
+    /// ticks while a recorder runs, the popup while a meter is not silent or a recorder waits.
     fn meter_reply(&mut self, win: WinId, tick: bool, reply: &mut Reply, now: Instant) {
-        self.keep_meters(now);
+        let popup = self.popup_targets();
+        self.keep_meters(&popup, now);
+        // Moving meters draw their own frames; one at rest that a new level moved wakes the panel.
+        if self.feed_popup(&popup, now) && self.flyout.as_ref().is_some_and(|f| !f.framed) {
+            match win == FLYOUT_WIN {
+                true => reply.redraw = true,
+                false => reply.redraw_wins.push(FLYOUT_WIN),
+            }
+        }
         let drawn = reply.redraw_all || (win == repriseapp::MAIN && reply.redraw);
         let due = (self.meters_drawn).is_none_or(|t| now.duration_since(t) >= METER_FRAME);
         if drawn || (tick && due) {
@@ -468,10 +539,19 @@ impl Sound {
                 self.meters_drawn = Some(now);
             }
         }
-        if self.meters.as_ref().is_some_and(Meters::active) {
-            match win == repriseapp::MAIN {
-                true => reply.tick = true,
-                false => reply.tick_wins.push(repriseapp::MAIN),
+        if !self.meters.as_ref().is_some_and(Meters::active) {
+            return;
+        }
+        let sheet = !self.meter_targets().is_empty();
+        // A silent popup reads levels again when a recorder wakes it: a level rising or its end.
+        let retrying = self.meters.as_ref().is_some_and(Meters::retrying);
+        let popup = !popup.is_empty()
+            && (retrying || self.flyout.as_ref().is_some_and(|f| !f.popup.silent()));
+        for (on, w) in [(sheet, repriseapp::MAIN), (popup, FLYOUT_WIN)] {
+            match (on, win == w) {
+                (false, _) => {}
+                (true, true) => reply.tick = true,
+                (true, false) => reply.tick_wins.push(w),
             }
         }
     }
@@ -564,10 +644,11 @@ impl Sound {
         let Some(f) = &mut self.flyout else {
             return Reply::none();
         };
-        let lay = flyout_layout(f, ctx);
+        // `meter_reply` reads the meters on every event, this tick's too.
         if ev == Event::Tick {
             return f.tick();
         }
+        let lay = flyout_layout(f, ctx);
         let (gone, waits) = match ev {
             Event::Pointer(PointerInput::Motion { x, y }) => f.rest(&lay, ctx, Some((x, y))),
             Event::Pointer(_) | Event::Key(_) => f.rest(&lay, ctx, None),
@@ -676,6 +757,7 @@ impl Sound {
     }
 
     fn wake(&mut self, ctx: &mut Ctx) -> Reply {
+        let metered = self.metered.swap(false, Ordering::Relaxed);
         let edited = self.config.as_mut().is_some_and(|w| w.take_changed());
         let boost_moved = edited && self.reread_boost();
         if edited {
@@ -739,6 +821,7 @@ impl Sound {
             .as_ref()
             .map(|rx| rx.try_iter().filter_map(tray::translate).collect())
             .unwrap_or_default();
+        let changed = edited || resync || !msgs.is_empty();
         // A wheel step never comes with a handoff.
         let raised = msgs.iter().any(|m| !matches!(m, tray::TrayMsg::Scroll(_)));
         let mut show = false;
@@ -808,7 +891,11 @@ impl Sound {
             pipewire::set_volume(&self.snapshot, id, v);
             self.recent.note(id, v, Instant::now());
         }
-        if let Some(at) = self.gate.due(Instant::now(), interval(ctx)) {
+        let due = self.gate.due(Instant::now(), interval(ctx));
+        if metered && !changed && due.is_none() {
+            return Reply::none();
+        }
+        if let Some(at) = due {
             // A program installed since it started playing finds its icon when the popup opens.
             self.push_app_icons(ctx);
             let mix = self.popup_mix();
@@ -817,6 +904,7 @@ impl Sound {
                 edge: repriseconf::current().taskbar.position,
                 popup: VolumePopup::new(&mix),
                 tip: None,
+                framed: false,
             });
         }
         if show {
@@ -898,7 +986,11 @@ impl App for Sound {
             Ok(None) => {}
             Err(code) => return repriseapp::Start::Exit(code),
         }
-        self.meters = Some(Meters::default().named(&tr!("title")));
+        let (w, metered) = (waker.clone(), self.metered.clone());
+        self.meters = Some(Meters::default().named(&tr!("title")).waking(move || {
+            metered.store(true, Ordering::Relaxed);
+            w.wake();
+        }));
         self.players = Some(mpris::watch(waker.clone()));
         self.boost = repriseconf::current().sounds.allow_boost;
         self.on_connect = repriseconf::current().sounds.on_connect;
@@ -929,19 +1021,28 @@ impl App for Sound {
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         self.dialog_text = Some(ctx.text.clone());
         if win == FLYOUT_WIN {
-            // The canvas arrives transparent; only the panel is drawn.
-            if let Some(f) = &self.flyout {
+            let targets = self.popup_targets();
+            self.feed_popup(&targets, Instant::now());
+            if let Some(f) = &mut self.flyout {
                 let lay = flyout_layout(f, ctx);
                 let forms = ctx.forms();
-                volumepopup::draw(c, &forms, &ctx.text, &f.popup, &lay);
-                // The name under the pointer now: a snapshot may have moved the columns.
-                if let Some((rest, true)) = f.tip {
-                    let (x, y) = rest.at;
-                    if let Some((_, text)) =
-                        volumepopup::cut_name(&f.popup, &forms, &ctx.text, &lay, x, y)
-                    {
-                        c.report_tip(ReportedTip { text, at: rest.at });
+                // The canvas is kept: a frame that moves only the meters redraws their lights,
+                // unless a tip or a list lies over them.
+                let tip_up = matches!(f.tip, Some((_, true)));
+                let meters_only = c.motion_only()
+                    && !tip_up
+                    && volumepopup::draw_meters(c, &forms, &f.popup, &lay);
+                if !meters_only {
+                    c.pixels.fill(0);
+                    volumepopup::draw(c, &forms, &ctx.text, &f.popup, &lay);
+                    if let Some(tip) = f.shown_tip(&lay, ctx) {
+                        c.report_tip(tip);
+                        form::draw_tip(c, &ctx.text, &forms);
                     }
+                }
+                f.framed = c.clock().is_some() && f.popup.metering();
+                if f.popup.reread() {
+                    c.report_reread();
                 }
             }
             return;
@@ -971,6 +1072,11 @@ impl App for Sound {
 }
 
 impl repriseapp::Extended for Sound {
+    /// The flyout keeps its canvas so a frame that moves only the meters redraws only them.
+    fn keeps_canvas(&self, win: WinId) -> bool {
+        win == FLYOUT_WIN
+    }
+
     fn fixed(&self) -> bool {
         true
     }
@@ -1383,6 +1489,15 @@ mod tests {
         assert_eq!(tip(&s), "Volume: 50%", "a device back shows at once");
     }
 
+    #[test]
+    fn a_wake_only_a_recorder_sent_redraws_nothing() {
+        let mut app = Sound::default();
+        let mut ctx = test_ctx();
+        app.metered.store(true, Ordering::Relaxed);
+        assert!(!app.wake(&mut ctx).redraw_all, "a meter wake");
+        assert!(app.wake(&mut ctx).redraw_all, "any other wake");
+    }
+
     /// A wake that shows no window leaves a second instance's handoff for the wake whose raise does.
     #[test]
     fn the_handoff_waits_for_the_wake_that_shows_the_window() {
@@ -1440,6 +1555,7 @@ mod tests {
                 edge: Edge::Bottom,
                 popup,
                 tip: None,
+                framed: false,
             }),
             ..Sound::default()
         };
@@ -1449,9 +1565,8 @@ mod tests {
         let r = app.flyout_event(Event::Pointer(PointerInput::Motion { x, y }), &ctx);
         assert!(r.tick, "the rest waits on ticks");
         let drawn_tip = |app: &mut Sound, ctx: &Ctx| {
-            let mut c = Canvas::new(800, 600);
-            app.draw(FLYOUT_WIN, &mut c, ctx);
-            c.take_tip().map(|t| t.text)
+            let f = app.flyout.as_ref().unwrap();
+            f.shown_tip(&flyout_layout(f, ctx), ctx).map(|t| t.text)
         };
         assert_eq!(
             drawn_tip(&mut app, &ctx),
@@ -1502,6 +1617,58 @@ mod tests {
             s.meter_targets().contains(&mic),
             "reopened after closing while minimized"
         );
+    }
+
+    #[test]
+    fn the_popup_meters_masters_sink_and_one_stream_a_program_while_it_is_open() {
+        let mut snap = snap();
+        for (i, st) in (snap.apps.iter_mut())
+            .flat_map(|a| &mut a.streams)
+            .enumerate()
+        {
+            st.serial = Some(1000 + st.id as u64);
+            st.running = i != 0;
+        }
+        let popup = VolumePopup::new(&volumepopup::Mix {
+            metered: true,
+            ..mix(&snap, &BTreeMap::new(), false)
+        });
+        let mut s = Sound {
+            snapshot: snap.clone(),
+            flyout: Some(Open {
+                at: (400, 600),
+                edge: Edge::Bottom,
+                popup,
+                tip: None,
+                framed: false,
+            }),
+            ..Sound::default()
+        };
+        let speakers = pipewire::meters::Target::monitor(&snap, &snap.sinks[1]).unwrap();
+        let stream = |a: usize, i: usize| {
+            pipewire::meters::Target::stream(&snap, &snap.apps[a].streams[i]).unwrap()
+        };
+        assert_eq!(
+            s.popup_targets(),
+            [
+                (None, speakers),
+                (Some("firefox".into()), stream(0, 1)),
+                (Some("mpv".into()), stream(1, 0)),
+            ],
+            "the default sink, then a playing stream of each program"
+        );
+        assert_eq!(s.meter_targets(), [], "the sheet meters nothing");
+        s.flyout_outcome(volumepopup::Event::Close);
+        assert_eq!(s.popup_targets(), [], "closed: nothing metered");
+    }
+
+    #[test]
+    fn without_a_recorder_the_popup_has_no_meters() {
+        let s = Sound {
+            snapshot: snap(),
+            ..Sound::default()
+        };
+        assert!(!s.popup_mix().metered, "no recorders before the event loop");
     }
 
     #[test]
