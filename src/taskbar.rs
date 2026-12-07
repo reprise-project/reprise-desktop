@@ -10,8 +10,10 @@ use crate::config::TaskbarButtons;
 use crate::quicklaunch::QuickItem;
 use crate::startmenu::MenuItem;
 use crate::text::split_mnemonic;
+use reprisekit::anim::{Ease, Tween};
 use reprisekit::raster::Rect;
 use reprisekit::tr;
+use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TaskbarCommand {
@@ -797,27 +799,42 @@ pub fn press_drags(dragging: bool, moved: bool) -> bool {
     dragging || moved
 }
 
-/// What a pointer move inside the lit task button does, for a look whose glow follows the pointer.
+/// What a pointer move inside the lit task button, or a tick of its spot's fade, does, for a look
+/// whose glow follows the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpotStep {
-    /// The bar shows this x already, or the hot button changed and its redraw shows it.
+    /// The bar shows this x and a whole spot already, or the hot button changed and its redraw
+    /// shows it.
     Nothing,
     Arm,
     Wait,
 }
 
-/// The step for the pointer's x inside lit button `now`, with the bar last drawn at `drawn` and the
-/// tick `armed` or not. The bar redraws at most once a tick.
-pub fn spot_due(drawn: Option<i32>, now: Option<i32>, armed: bool) -> SpotStep {
-    match (drawn, now) {
-        (Some(d), Some(n)) if d != n => {
-            if armed {
-                SpotStep::Wait
-            } else {
-                SpotStep::Arm
-            }
-        }
-        _ => SpotStep::Nothing,
+/// The step for the pointer's x inside lit button `now`, with the bar last drawn at `drawn`, its
+/// spot drawn part-faded or not (`fading`), and the tick `armed` or not. The bar redraws at most
+/// once a tick.
+pub fn spot_due(drawn: Option<i32>, now: Option<i32>, fading: bool, armed: bool) -> SpotStep {
+    let moved = matches!((drawn, now), (Some(d), Some(n)) if d != n);
+    match (moved || fading, armed) {
+        (false, _) => SpotStep::Nothing,
+        (true, true) => SpotStep::Wait,
+        (true, false) => SpotStep::Arm,
+    }
+}
+
+/// The hot task button's spot fade once the hot button goes from `was` to `hot`: a button entered
+/// fades its spot in from dark over `ms`, the same button keeps its fade, and none settles it.
+pub fn spot_fade<K: PartialEq>(
+    fade: Tween,
+    was: Option<K>,
+    hot: Option<K>,
+    now: Instant,
+    ms: u32,
+) -> Tween {
+    match hot {
+        None => Tween::default(),
+        Some(_) if hot == was => fade,
+        Some(_) => Tween::new(0.0, 1.0, now, ms, Ease::Out),
     }
 }
 

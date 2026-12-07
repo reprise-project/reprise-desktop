@@ -168,6 +168,18 @@ fn glass_row_in(
     glow: Option<crate::theme::Color>,
     scale: i32,
 ) -> (Canvas, TaskbarLayout) {
+    glass_row_faded(s, stacks, active, lit, glow, scale, None)
+}
+
+fn glass_row_faded(
+    s: &Style,
+    stacks: &[u8],
+    active: [bool; 3],
+    lit: (Option<usize>, Option<usize>, Option<i32>),
+    glow: Option<crate::theme::Color>,
+    scale: i32,
+    fade: Option<f32>,
+) -> (Canvas, TaskbarLayout) {
     let (hot, held, x) = lit;
     let theme = theme_for(Interface::Glass).scaled(scale);
     let counts = TaskbarCounts {
@@ -197,6 +209,7 @@ fn glass_row_in(
     st.task_hot = hot;
     st.task_pressed = held;
     st.task_hot_x = x;
+    st.task_spot_fade = fade;
     let mut c = Canvas::new(layout.width as u32, layout.height as u32);
     draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
     (c, layout)
@@ -1419,6 +1432,51 @@ fn the_spot_follows_the_pointer() {
 }
 
 #[test]
+fn a_half_faded_spot_lights_less_than_a_whole_one() {
+    let (_, s2) = glass_at_1_and_2();
+    let one = crate::glass::build(&Default::default());
+    let yellow = crate::theme::Color::rgb(0xF0, 0xC8, 0x40);
+    let mut got = Vec::new();
+    for (sc, s) in [(1, &one), (2, &*s2)] {
+        let lit = (Some(2), None, Some(20));
+        let row = |fade| glass_row_faded(s, &[1, 1, 1], [false; 3], lit, Some(yellow), sc, fade);
+        let (dark, l) = row(Some(0.0));
+        let (half, _) = row(Some(0.5));
+        let (whole, _) = row(None);
+        let mut spot = s.task_spot().unwrap().clone();
+        spot.fit.halo.peak = 0.0;
+        spot.fit.core.peak = 0.0;
+        let unlit = s.clone().with_task_spot(Some(spot));
+        let (unlit, _) = glass_row_in(&unlit, &[1, 1, 1], [false; 3], lit, Some(yellow), sc);
+        assert!(
+            dark.pixels == unlit.pixels,
+            "scale {sc}: a spot faded to 0 draws no light"
+        );
+        assert!(
+            whole.pixels == row(Some(1.0)).0.pixels,
+            "scale {sc}: a spot faded to 1 is whole"
+        );
+        let r = l.tasks[2];
+        let lift = |c: &Canvas| -> i32 {
+            (r.y..r.bottom())
+                .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+                .map(|(x, y)| {
+                    over_grey(c.get(x, y)).iter().sum::<i32>()
+                        - over_grey(dark.get(x, y)).iter().sum::<i32>()
+                })
+                .sum()
+        };
+        let (h, w) = (lift(&half), lift(&whole));
+        assert!(
+            0 < h && h < w,
+            "scale {sc}: half lifts {h}, between none and whole's {w}"
+        );
+        got.push((format!("half {sc}"), crate::pins::fnv_in(&half, r)));
+    }
+    crate::pins::check("glass/task_spot_half", &got);
+}
+
+#[test]
 fn the_spot_stays_inside_the_frame() {
     let s = crate::glass::build(&Default::default());
     let unlit = glass_unlit_spot();
@@ -1608,6 +1666,7 @@ fn a_grey_icon_lights_a_neutral_spot() {
             x: 0,
             right: 60,
             pointer: None,
+            strength: 1.0,
         };
         let spot = Spot {
             fit: &fit,

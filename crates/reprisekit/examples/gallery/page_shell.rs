@@ -1306,6 +1306,7 @@ pub fn page_desk(
             task_hot: Some(1),
             task_pressed: None,
             task_hot_x: None,
+            task_spot_fade: None,
             task_shift: Vec::new(),
             task_float: None,
             task_progress: Vec::new(),

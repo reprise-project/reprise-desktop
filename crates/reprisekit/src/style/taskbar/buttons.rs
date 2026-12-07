@@ -41,6 +41,8 @@ pub(super) struct Span {
     pub(super) x: i32,
     pub(super) right: i32,
     pub(super) pointer: Option<i32>,
+    /// Scales the spot's gain: 1 draws it whole.
+    pub(super) strength: f32,
 }
 
 impl Span {
@@ -87,7 +89,7 @@ pub(super) fn draw_spot(
     for y in 0..r.height {
         let py = mid(y);
         for (x, &px) in (0..r.width).zip(&xs) {
-            let g = (gain.get(x, y) & 0xFF) as f32 / 32.0;
+            let g = (gain.get(x, y) & 0xFF) as f32 / 32.0 * span.strength;
             if g == 0.0 {
                 continue;
             }

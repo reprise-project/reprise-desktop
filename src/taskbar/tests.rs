@@ -39,24 +39,57 @@ use reprisekit::taskbar::TASK_GAP;
 #[test]
 fn spot_redraw_waits_for_the_tick() {
     assert_eq!(
-        spot_due(Some(10), Some(10), false),
+        spot_due(Some(10), Some(10), false, false),
         SpotStep::Nothing,
         "same x"
     );
     assert_eq!(
-        spot_due(Some(10), Some(11), false),
+        spot_due(Some(10), Some(11), false, false),
         SpotStep::Arm,
         "first move arms"
     );
     assert_eq!(
-        spot_due(Some(10), Some(12), true),
+        spot_due(Some(10), Some(12), false, true),
         SpotStep::Wait,
         "armed: the tick draws it"
     );
     assert_eq!(
-        spot_due(None, Some(12), false),
+        spot_due(None, Some(12), false, false),
         SpotStep::Nothing,
         "a new hot button redraws anyway"
+    );
+    assert_eq!(
+        spot_due(Some(10), Some(10), true, false),
+        SpotStep::Arm,
+        "a still pointer over a fading spot arms"
+    );
+    assert_eq!(
+        spot_due(Some(10), Some(10), true, true),
+        SpotStep::Wait,
+        "armed: the tick draws the next step"
+    );
+}
+
+#[test]
+fn entering_a_task_button_fades_its_spot_in_from_dark() {
+    let t0 = std::time::Instant::now();
+    let ms = std::time::Duration::from_millis(100);
+    let entered = spot_fade(Tween::default(), None, Some(1), t0, 100);
+    assert_eq!(entered.value(t0), 0.0, "entering starts dark");
+    assert_eq!(entered.value(t0 + ms), 1.0, "and is whole after the fade");
+    let mid = t0 + ms / 2;
+    let kept = spot_fade(entered, Some(1), Some(1), mid, 100);
+    assert_eq!(kept, entered, "moving inside the button keeps its fade");
+    let next = spot_fade(entered, Some(1), Some(2), mid, 100);
+    assert_eq!(next.value(mid), 0.0, "the next button starts dark");
+    assert!(!next.settled(mid + ms / 2), "and fades over its own 100 ms");
+    let left = spot_fade(next, Some(2), None, mid, 100);
+    assert!(left.settled(mid), "leaving the row settles the fade");
+    let still = spot_fade(left, None, Some(3), mid, 0);
+    assert_eq!(
+        still.value(mid),
+        1.0,
+        "with no fade time the spot is whole at once"
     );
 }
 
@@ -1260,6 +1293,7 @@ fn a_dialogs_button_draws_as_a_task_button() {
             task_hot: None,
             task_pressed: None,
             task_hot_x: None,
+            task_spot_fade: None,
             task_shift: Vec::new(),
             task_float: None,
             task_progress: Vec::new(),

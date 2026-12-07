@@ -6,7 +6,11 @@ use std::{
     time::Duration,
 };
 
-use reprisekit::{anim::HoverFade, icontheme::IconCache, style::TaskGlow};
+use reprisekit::{
+    anim::{HoverFade, Tween},
+    icontheme::IconCache,
+    style::TaskGlow,
+};
 use reprisescene::{BufferId, NodeId, TreeId};
 use smithay::{
     output::Output,
@@ -211,6 +215,10 @@ pub struct Bar {
     task_held: Option<usize>,
     /// Logical px from the button's left edge.
     task_hot_x: Option<i32>,
+    /// The hot button's spot strength, rising from 0 as the pointer enters it.
+    spot_fade: Tween,
+    /// The last draw drew the spot part-faded, so the tick draws it again.
+    spot_fading: bool,
     task_hot_x_drawn: Option<i32>,
     show_desktop_hot: bool,
     /// The » cell under the pointer: the task row's (More) or Quick Launch's (QuickMore).
@@ -560,6 +568,8 @@ impl State {
             task_hot: None,
             task_held: None,
             task_hot_x: None,
+            spot_fade: Tween::default(),
+            spot_fading: false,
             task_hot_x_drawn: None,
             show_desktop_hot: false,
             more_hot: None,
@@ -683,6 +693,9 @@ impl State {
         for (was, nodes) in asks {
             self.redraw_nodes(was, &nodes);
         }
+        for tree in self.bars.iter().map(|b| b.tree).collect::<Vec<_>>() {
+            self.spot_moved(tree);
+        }
         crate::access::touch(self);
         crate::autohideview::poke(self);
     }
@@ -701,6 +714,7 @@ impl State {
         if let Some(nodes) = nodes {
             self.redraw_nodes(was, &nodes);
         }
+        self.spot_moved(tree);
         crate::access::touch(self);
         crate::autohideview::poke(self);
     }

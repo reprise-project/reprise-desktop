@@ -91,6 +91,80 @@ fn a_bar_moved_under_a_still_pointer_lights_only_the_cell_under_it() {
     );
 }
 
+/// A Glass bar with one task button and the pointer just moved onto it, under `effects` lines,
+/// and the client that keeps the button's window.
+fn glass_button_entered(effects: &str) -> (crate::harness::Harness, crate::harness::TestClient) {
+    let text = format!("[appearance]\ninterface = \"glass\"\n[effects]\n{effects}");
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    h.map_titled(&mut c, "editor", "one", (300, 200));
+    h.run_for(50);
+    let bar = &h.state.bars[0];
+    let r = *bar.layout.tasks.first().expect("a task button");
+    let s = h.state.bar_drawn(&bar.output).shown;
+    let (x, y) = (s.x + r.x + r.width / 2, s.y + r.y + r.height / 2);
+    h.pointer_to(f64::from(x), f64::from(y));
+    assert!(h.state.bars[0].task_hot.is_some(), "the button is hot");
+    (h, c)
+}
+
+#[test]
+fn entering_a_glass_task_button_redraws_its_spot_each_tick_until_whole() {
+    let (mut h, _c) = glass_button_entered("");
+    assert!(
+        h.state.bars[0].spot_fading,
+        "the first draw shows the spot part-faded"
+    );
+    let draws = h.state.bars[0].draws;
+    h.run_for(u64::from(h.state.config.effects.hover_in_ms) + 200);
+    let bar = &h.state.bars[0];
+    assert!(!bar.spot_fading, "the spot ends whole");
+    assert!(
+        bar.draws > draws + 2,
+        "the tick redrew the bar as it faded: {} draws",
+        bar.draws - draws
+    );
+    assert!(
+        h.state.bar_shared.spot_timer.is_none(),
+        "the whole spot disarms the tick"
+    );
+    let draws = h.state.bars[0].draws;
+    h.run_for(100);
+    assert_eq!(
+        h.state.bars[0].draws, draws,
+        "a whole spot under a still pointer draws nothing more"
+    );
+}
+
+#[test]
+fn a_redraw_from_elsewhere_that_draws_a_fading_spot_arms_the_tick() {
+    let (mut h, _c) = glass_button_entered("");
+    h.run_for(u64::from(h.state.config.effects.hover_in_ms) + 200);
+    assert!(h.state.bar_shared.spot_timer.is_none(), "whole and still");
+    let now = std::time::Instant::now();
+    h.state.bars[0].spot_fade =
+        reprisekit::anim::Tween::new(0.0, 1.0, now, 120, Default::default());
+    h.state.redraw_taskbars();
+    assert!(
+        h.state.bars[0].spot_fading,
+        "the redraw drew the spot part-faded"
+    );
+    assert!(
+        h.state.bar_shared.spot_timer.is_some(),
+        "and armed the tick"
+    );
+}
+
+#[test]
+fn hover_in_ms_0_lights_the_spot_at_once() {
+    let (h, _c) = glass_button_entered("hover_in_ms = 0\n");
+    assert!(
+        !h.state.bars[0].spot_fading,
+        "the first draw shows the spot whole"
+    );
+}
+
 #[test]
 fn redrawing_the_taskbars_asks_only_the_outputs_whose_bar_changed() {
     let mut h = crate::harness::Harness::new();
