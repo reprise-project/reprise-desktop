@@ -324,8 +324,15 @@ impl Explorer {
         filepreview::access_pane(tree, id, &p.qv, &p.mono, &p.metrics, body);
     }
 
-    /// A press on the pane: its divider takes the drag, its scrollbars scroll; None off it.
-    pub(crate) fn pane_press(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Option<Reply> {
+    /// A press on the pane: its divider takes the drag, its scrollbars scroll, its text starts a
+    /// selection (`extend`ing it with Shift); None off it.
+    pub(crate) fn pane_press(
+        &mut self,
+        x: i32,
+        y: i32,
+        extend: bool,
+        ctx: &mut Ctx,
+    ) -> Option<Reply> {
         let frame = self.shell_layout(ctx)?.preview?;
         if grip(frame).contains(x, y) {
             self.pane_drag = Some(x - frame.x);
@@ -338,7 +345,7 @@ impl Explorer {
         let moved = self
             .pane
             .as_mut()
-            .is_some_and(|p| p.qv.press((x, y), &p.mono, &p.metrics, body));
+            .is_some_and(|p| p.qv.press((x, y), extend, &p.mono, &p.metrics, body));
         Some(if moved {
             Reply::redraw()
         } else {
@@ -381,17 +388,18 @@ impl Explorer {
         Some(Reply::redraw())
     }
 
-    /// The divider let go: its width is kept. True when it was held.
+    /// The divider let go: its width is kept. True when it was held. A selection the pointer
+    /// dragged in the text is offered as the primary selection.
     pub(crate) fn pane_release(&mut self) -> bool {
         if let Some(p) = self.pane.as_mut() {
-            p.qv.release();
+            repriseapp::keys::note_pick(p.qv.release());
         }
         let held = self.pane_drag.take().is_some();
         self.settings_dirty |= held;
         held
     }
 
-    /// A held scrollbar thumb in the pane follows the pointer.
+    /// A held scrollbar thumb or selection in the pane follows the pointer.
     pub(crate) fn pane_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
         let Some(frame) = self.shell_layout(ctx).and_then(|sl| sl.preview) else {
             return false;

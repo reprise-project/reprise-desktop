@@ -371,21 +371,27 @@ impl Explorer {
                 }
                 Action::Step(dir) => self.as_main(ctx, |ex, ctx| ex.step_preview(dir, ctx)),
                 Action::Page(n) => self.with_preview(|p| p.qv.page(n, &p.mono, &p.metrics, r)),
+                Action::Copy => Reply {
+                    copy: self.preview.as_ref().and_then(|p| p.qv.copy()),
+                    ..Reply::none()
+                },
+                Action::SelectAll => self.with_preview(|p| p.qv.select_all()),
                 Action::None => Reply::none(),
             },
             Event::Pointer(PointerInput::Press {
                 x,
                 y,
                 button: BTN_LEFT,
+                mods,
                 ..
-            }) => self.with_preview(|p| p.qv.press((x, y), &p.mono, &p.metrics, r)),
+            }) => self.with_preview(|p| p.qv.press((x, y), mods.shift, &p.mono, &p.metrics, r)),
             Event::Pointer(PointerInput::Motion { x, y }) => {
                 self.with_preview(|p| p.qv.motion((x, y), &p.mono, &p.metrics, r))
             }
-            Event::Pointer(PointerInput::Release { .. }) => self.with_preview(|p| {
-                p.qv.release();
-                false
-            }),
+            Event::Pointer(PointerInput::Release { .. }) => Reply {
+                copy_primary: self.preview.as_mut().and_then(|p| p.qv.release()),
+                ..Reply::none()
+            },
             Event::Pointer(PointerInput::Scroll { rows, .. }) => {
                 self.with_preview(|p| p.qv.scroll(rows as i64, &p.mono, &p.metrics, r))
             }

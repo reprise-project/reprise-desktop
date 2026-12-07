@@ -89,6 +89,49 @@ fn a_text_file_lands_off_the_loop_and_a_binary_one_has_no_preview() {
 }
 
 #[test]
+fn a_drag_over_the_panes_text_offers_it_as_the_primary_selection() {
+    let mut ctx = glass(false);
+    let (_dir, mut ex) = shown(&mut ctx);
+    pick(&mut ex, &["notes.txt"], &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| text(ex).is_some());
+    let frame = (ex.shell_layout(&ctx).and_then(|sl| sl.preview)).expect("pane");
+    let (_, body) = split(frame);
+    let p = ex.pane.as_ref().expect("pane");
+    let inner = (p.qv.text_layout(&p.mono, &p.metrics, body))
+        .expect("text")
+        .inner;
+    let y = inner.y + 1 + p.metrics.line_h / 2;
+    let (from, to) = (inner.x + 1, inner.right() - 2);
+    let mods = Default::default();
+    let (button, time) = (repriseapp::BTN_LEFT, 0);
+    repriseapp::keys::take_clipboard_for_tests();
+    let x = from;
+    ex.pointer(
+        repriseapp::PointerInput::Press {
+            x,
+            y,
+            button,
+            time,
+            mods,
+        },
+        &mut ctx,
+    );
+    ex.pointer(repriseapp::PointerInput::Motion { x: to, y }, &mut ctx);
+    let x = to;
+    ex.pointer(
+        repriseapp::PointerInput::Release { x, y, button, mods },
+        &mut ctx,
+    );
+    assert_eq!(
+        repriseapp::keys::take_clipboard_for_tests()
+            .copy_primary
+            .as_deref(),
+        Some("first line"),
+        "the first row, picked across"
+    );
+}
+
+#[test]
 fn a_selection_change_while_a_read_is_out_waits_for_it_and_reads_only_the_latest() {
     let mut ctx = glass(false);
     let (_dir, mut ex) = shown(&mut ctx);

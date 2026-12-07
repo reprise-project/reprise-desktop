@@ -151,12 +151,16 @@ pub enum Action {
     Step(i64),
     /// Text scrolled by the given pages, or to an end.
     Page(i64),
+    /// The selected text to the clipboard.
+    Copy,
+    /// The whole text selected.
+    SelectAll,
     None,
 }
 
 /// Space and Escape close, Enter opens, Left and Up step to the previous item in the view's order
 /// and Right and Down to the next, Home and End to the first and last, Page Up and Down scroll
-/// text, Ctrl+Home and Ctrl+End go to its ends.
+/// text, Ctrl+Home and Ctrl+End go to its ends, Ctrl+A selects it all, Ctrl+C copies.
 pub fn key(sym: u32, ctrl: bool, alt: bool) -> Action {
     if alt {
         return Action::None;
@@ -166,6 +170,8 @@ pub fn key(sym: u32, ctrl: bool, alt: bool) -> Action {
         keysym::RETURN | keysym::KP_ENTER => Action::Open,
         keysym::HOME | keysym::KP_HOME if ctrl => Action::Page(i64::MIN / 2),
         keysym::END | keysym::KP_END if ctrl => Action::Page(i64::MAX / 2),
+        0x41 | 0x61 if ctrl => Action::SelectAll,
+        0x43 | 0x63 if ctrl => Action::Copy,
         _ if ctrl => Action::None,
         keysym::LEFT | keysym::KP_LEFT | keysym::UP | keysym::KP_UP => Action::Step(-1),
         keysym::RIGHT | keysym::KP_RIGHT | keysym::DOWN | keysym::KP_DOWN => Action::Step(1),
@@ -187,6 +193,8 @@ pub struct FilePreview {
     body: Body,
     pub view: View,
     thumb: ThumbDrag,
+    /// A left press on the text is held: the pointer drags the selection.
+    selecting: bool,
     /// The picture shrunk to the size it last drew at, and that size and scale.
     fitted: RefCell<Option<Fitted>>,
 }
@@ -200,6 +208,7 @@ impl FilePreview {
             body: Body::Card,
             view: View::default(),
             thumb: ThumbDrag::default(),
+            selecting: false,
             fitted: RefCell::new(None),
         }
     }
@@ -212,6 +221,7 @@ impl FilePreview {
         self.body = body;
         self.view = View::default();
         self.thumb = ThumbDrag::default();
+        self.selecting = false;
         self.fitted.replace(None);
     }
 
@@ -279,28 +289,47 @@ impl FilePreview {
         self.view.scroll_lines(by, &lay)
     }
 
-    /// A left press at `at`: a scrollbar part scrolls or takes the thumb. True when it scrolled.
-    pub fn press(&mut self, at: (i32, i32), mono: &TextRenderer, m: &Metrics, r: Rect) -> bool {
-        let (Some(lay), Body::Text(edit)) = (self.text_layout(mono, m, r), &self.body) else {
+    /// A left press at `at`: a scrollbar part scrolls or takes the thumb; on the text it places
+    /// the caret, `extend`ing the selection, and the pointer drags the selection until the
+    /// release. True when it scrolled or the selection changed.
+    pub fn press(
+        &mut self,
+        at: (i32, i32),
+        extend: bool,
+        mono: &TextRenderer,
+        m: &Metrics,
+        r: Rect,
+    ) -> bool {
+        let (Some(lay), Body::Text(edit)) = (self.text_layout(mono, m, r), &mut self.body) else {
             return false;
         };
-        let Some((bar, hit)) = multiedit::bar_hit(mono, m, edit, &lay, self.view, at.0, at.1)
-        else {
-            return false;
-        };
-        self.thumb.press(bar.axis(), hit);
-        let to = self.view.press_bar(mono, m, edit, &lay, bar, hit);
-        std::mem::replace(&mut self.view, to) != to
-    }
-
-    /// The pointer at `at` while the left button is held: a held thumb drags. True when it moved.
-    pub fn motion(&mut self, at: (i32, i32), mono: &TextRenderer, m: &Metrics, r: Rect) -> bool {
-        if !self.thumb.holding() {
+        if let Some((bar, hit)) = multiedit::bar_hit(mono, m, edit, &lay, self.view, at.0, at.1) {
+            self.thumb.press(bar.axis(), hit);
+            let to = self.view.press_bar(mono, m, edit, &lay, bar, hit);
+            return std::mem::replace(&mut self.view, to) != to;
+        }
+        if !lay.inner.contains(at.0, at.1) {
             return false;
         }
-        let (Some(lay), Body::Text(edit)) = (self.text_layout(mono, m, r), &self.body) else {
+        self.selecting = true;
+        let pos = multiedit::pos_at(mono, m, edit, &lay, self.view, at.0, at.1, 1);
+        edit.place(pos, extend)
+    }
+
+    /// The pointer at `at` while the left button is held: a held thumb drags, a held selection
+    /// follows it. True when either moved.
+    pub fn motion(&mut self, at: (i32, i32), mono: &TextRenderer, m: &Metrics, r: Rect) -> bool {
+        if !self.thumb.holding() && !self.selecting {
+            return false;
+        }
+        let (Some(lay), Body::Text(edit)) = (self.text_layout(mono, m, r), &mut self.body) else {
             return false;
         };
+        if self.selecting {
+            let (x, y) = at;
+            let step = multiedit::select_drag(mono, m, edit, &lay, &mut self.view, x, y, 1, false);
+            return step.changed;
+        }
         match multiedit::drag_bar(mono, m, edit, &lay, self.view, &self.thumb, at) {
             Some(v) if v != self.view => {
                 self.view = v;
@@ -310,8 +339,33 @@ impl FilePreview {
         }
     }
 
-    pub fn release(&mut self) {
+    /// The left button let go; the text a selection drag picked, which the host offers as the
+    /// primary selection.
+    pub fn release(&mut self) -> Option<String> {
         self.thumb.release();
+        self.selecting = false;
+        match &mut self.body {
+            Body::Text(edit) => edit.settle_pick(),
+            _ => None,
+        }
+    }
+
+    /// The whole text selected, [`Action::SelectAll`]'s; true when the selection changed.
+    pub fn select_all(&mut self) -> bool {
+        let Body::Text(edit) = &mut self.body else {
+            return false;
+        };
+        let before = edit.selection();
+        edit.select_all();
+        edit.selection() != before
+    }
+
+    /// The selected text, for [`Action::Copy`].
+    pub fn copy(&self) -> Option<String> {
+        match &self.body {
+            Body::Text(edit) if edit.has_selection() => Some(edit.copy_text()),
+            _ => None,
+        }
     }
 }
 
@@ -404,17 +458,7 @@ fn draw_body(
         Body::Text(edit) => {
             let lay = multiedit::layout(mono, m, edit, r.inset(PAD), 1);
             let paint = Paint { s: 1, ..*p };
-            multiedit::draw(
-                c,
-                mono,
-                &paint,
-                m,
-                edit,
-                qv.view,
-                &lay,
-                Caret::Unfocused,
-                None,
-            );
+            multiedit::draw(c, mono, &paint, m, edit, qv.view, &lay, Caret::Inert, None);
         }
         Body::Card => {
             let lines = qv.facts.lines();

@@ -104,6 +104,88 @@ fn space_and_escape_close_enter_opens_and_the_arrows_step() {
         "Alt+Enter is not Open"
     );
     assert_eq!(key('a' as u32, false, false), Action::None);
+    assert_eq!(key('c' as u32, true, false), Action::Copy);
+    assert_eq!(key('a' as u32, true, false), Action::SelectAll);
+    assert_eq!(key('A' as u32, true, false), Action::SelectAll);
+}
+
+#[test]
+fn select_all_takes_the_whole_text_for_a_copy() {
+    let mut qv = FilePreview::new(facts(), None);
+    assert!(!qv.select_all(), "no text to select on the card");
+    qv.set_body(Body::Text(MultiEdit::new("alpha\nbeta")));
+    assert!(qv.select_all());
+    assert_eq!(qv.copy().as_deref(), Some("alpha\nbeta"));
+    assert!(!qv.select_all(), "already all selected");
+}
+
+/// The preview's text with its selection, in the pane at `r`, on a canvas holding `preedit`.
+fn pane_with_selection(c: &mut Canvas, preedit: Option<crate::textedit::Preedit>) {
+    let text = TextRenderer::stub(13, |_| 8);
+    let theme = Theme::default();
+    let m = metrics(&theme);
+    let mut qv = FilePreview::new(facts(), None);
+    qv.set_body(Body::Text(MultiEdit::new("alpha beta\ngamma")));
+    qv.select_all();
+    c.set_preedit(preedit);
+    draw_pane(
+        c,
+        &theme.paint(),
+        &text,
+        11,
+        &text,
+        &m,
+        &qv,
+        Rect::new(0, 0, 200, 120),
+    );
+}
+
+#[test]
+fn the_preview_text_takes_no_preedit_and_reports_no_spot() {
+    let mut plain = Canvas::new(200, 120);
+    pane_with_selection(&mut plain, None);
+    assert_eq!(
+        plain.take_spot(),
+        None,
+        "the input method stays off the preview"
+    );
+    let mut composing = Canvas::new(200, 120);
+    pane_with_selection(
+        &mut composing,
+        crate::textedit::Preedit::new("hao".into(), 3, 3),
+    );
+    assert_eq!(composing.take_spot(), None);
+    assert!(
+        composing.pixels == plain.pixels,
+        "a composition draws in the focused field, not in the preview"
+    );
+}
+
+#[test]
+fn a_focused_field_keeps_its_spot_when_the_pane_draws_after_it() {
+    let text = TextRenderer::stub(13, |_| 8);
+    let theme = Theme::default();
+    let mut c = Canvas::new(200, 160);
+    let field = crate::textedit::TextEdit::new("C:\\", false);
+    let inner = Rect::new(2, 2, 196, 18);
+    crate::look::widgets::draw_edit_text(
+        &mut c,
+        &text,
+        &field,
+        inner,
+        11,
+        &theme.paint(),
+        Caret::Shown,
+        0,
+    );
+    let mut alone = c.clone();
+    let want = alone.take_spot().expect("a focused field reports");
+    pane_with_selection(&mut c, None);
+    assert_eq!(
+        c.take_spot(),
+        Some(want),
+        "the field's spot, not the pane's"
+    );
 }
 
 #[test]
@@ -182,6 +264,35 @@ fn text_scrolls_by_wheel_page_and_end_but_a_picture_does_not() {
 
     qv.set_body(Body::Picture(picture(1)));
     assert!(!qv.scroll(3, &text, &m, r));
+}
+
+#[test]
+fn a_drag_over_the_text_selects_it_and_the_release_offers_it_once() {
+    let text = TextRenderer::stub(13, |_| 8);
+    let m = Metrics {
+        line_h: 13,
+        bars_always: false,
+        ..Metrics::default()
+    };
+    let r = Rect::new(0, 0, 400, 13 * 10 + 6 + 2 * PAD);
+    let mut qv = FilePreview::new(facts(), None);
+    qv.set_body(Body::Text(MultiEdit::new("alpha beta\ngamma")));
+    let inner = qv.text_layout(&text, &m, r).expect("text").inner;
+    let at = |col: i32, row: i32| (inner.x + 1 + col * 8, inner.y + 1 + row * 13 + 6);
+
+    qv.press(at(6, 0), false, &text, &m, r);
+    assert_eq!(qv.copy(), None, "a click selects nothing");
+    assert!(qv.motion(at(3, 1), &text, &m, r));
+    assert_eq!(qv.copy().as_deref(), Some("beta\ngam"));
+    assert_eq!(qv.release().as_deref(), Some("beta\ngam"));
+    assert!(
+        !qv.motion(at(0, 0), &text, &m, r),
+        "the release ends the drag"
+    );
+    assert_eq!(qv.release(), None, "offered once");
+
+    assert!(qv.press(at(10, 0), true, &text, &m, r), "Shift extends");
+    assert_eq!(qv.release().as_deref(), Some("beta"));
 }
 
 /// The picture, the text box and the card in each interface at 1 and 2.
