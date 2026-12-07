@@ -973,6 +973,7 @@ fn save_round_trips_every_field() {
         tooltip_fade: false,
         preview_fade: false,
         switcher_fade: false,
+        switcher_glide: false,
         minimize_animation: false,
         task_button_slide: false,
         reduce_motion: true,

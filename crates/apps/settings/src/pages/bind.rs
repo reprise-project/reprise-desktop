@@ -361,6 +361,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Flag("tooltip_fade", lens!(tooltip_fade)),
         Bind::Flag("preview_fade", lens!(preview_fade)),
         Bind::Flag("switcher_fade", lens!(switcher_fade)),
+        Bind::Flag("switcher_glide", lens!(switcher_glide)),
         Bind::Flag("minimize_animation", lens!(minimize_animation)),
         Bind::Flag("task_button_slide", lens!(task_button_slide)),
         Bind::Flag("reduce_motion", lens!(reduce_motion)),

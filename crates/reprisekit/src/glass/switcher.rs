@@ -198,7 +198,8 @@ const GLOW_TOP: i32 = 2;
 
 /// Draw the panel into `canvas`, sized to `layout.canvas()` at `layout.scale`:
 /// the frame and shadow (the icon panel's on [`ICON_GRID`]), then per shown
-/// cell (`cells[0]` is entry `layout.first`) the box if it is `selected`, else
+/// cell (`cells[0]` is entry `layout.first`) the box if it is `selected` (drawn at
+/// `layout.gliding` first, under every picture, mid-glide), else
 /// the fainter one if `hot`, its picture's shadow and still picture, or its
 /// icon centred in the picture's box when it has none. The preview well, when
 /// the layout has one, draws `well` the same way. Last the `title` in
@@ -246,10 +247,15 @@ pub fn draw(
     if let (Some(r), Some(c)) = (layout.preview, well) {
         picture(canvas, c, r);
     }
+    if let Some(r) = layout.gliding {
+        style.draw(canvas, at(r), Part::SwitcherSelect, State::Normal, s);
+    }
     for (k, (cell, well)) in layout.cells.iter().zip(&layout.wells).enumerate() {
         let i = layout.first + k;
         if i == selected {
-            style.draw(canvas, at(*cell), Part::SwitcherSelect, State::Normal, s);
+            if layout.gliding.is_none() {
+                style.draw(canvas, at(*cell), Part::SwitcherSelect, State::Normal, s);
+            }
         } else if hot == Some(i) {
             style.draw(canvas, at(*cell), Part::SwitcherHot, State::Normal, s);
         }
@@ -257,6 +263,21 @@ pub fn draw(
             picture(canvas, c, *well);
         }
     }
+    draw_panel_title(canvas, style, text, size_px, layout, title);
+}
+
+/// The title alone, as [`draw`] puts it over the band, over a panel drawn with an empty title.
+pub fn draw_panel_title(
+    canvas: &mut Canvas,
+    style: &Style,
+    text: &TextRenderer,
+    size_px: u32,
+    layout: &SwitcherLayout,
+    title: &str,
+) {
+    let s = layout.scale.max(1);
+    let area = layout.canvas();
+    let at = |r: Rect| Rect::new(r.x - area.x, r.y - area.y, r.width, r.height);
     let band = at(layout.field);
     let glass = at(Rect::new(0, 0, layout.rect.width, layout.rect.height)).inset(2 * s);
     let baseline = layout.grid.unwrap_or(GRID).title_baseline * s - area.y;
@@ -362,10 +383,19 @@ mod tests {
 
     /// The 3-entry panel, cell 1 selected and `hot` under the pointer, over grey with the backdrop's streaks inside it.
     fn panel(hot: Option<usize>) -> (Canvas, SwitcherLayout) {
+        panel_gliding(hot, |_| None)
+    }
+
+    /// [`panel`] with the selection box at `gliding` of the layout.
+    fn panel_gliding(
+        hot: Option<usize>,
+        gliding: impl Fn(&SwitcherLayout) -> Option<Rect>,
+    ) -> (Canvas, SwitcherLayout) {
         let theme = crate::interfaces::theme_for(Interface::Glass);
         let style = theme.look.style().unwrap();
         let text = crate::look::caption_text(style);
-        let l = SwitcherLayout::thumbnails(3, 1, Rect::new(0, 0, 1920, 1040), GRID);
+        let mut l = SwitcherLayout::thumbnails(3, 1, Rect::new(0, 0, 1920, 1040), GRID);
+        l.gliding = gliding(&l);
         assert_eq!((l.rect.x, l.rect.y), PANEL_AT);
         let a = l.canvas();
         let mut c = Canvas::new(a.width as u32, a.height as u32);
@@ -437,6 +467,39 @@ mod tests {
             on_selected.get(c1.x - a.x, c1.y + 40 - a.y),
             plain.get(c1.x - a.x, c1.y + 40 - a.y),
             "the pointer on the selection draws the selection box alone"
+        );
+    }
+
+    #[test]
+    fn the_gliding_selection_box_moves_under_the_pictures_and_lands_as_the_settled_one() {
+        let (plain, l) = panel(None);
+        let a = l.canvas();
+        let (c0, c1) = (l.cells[0], l.cells[1]);
+        let (landed, _) = panel_gliding(None, |l| Some(l.cells[1]));
+        assert_eq!(landed, plain, "landed, it draws the settled panel");
+        let mid = |l: &SwitcherLayout| {
+            let c = l.cells[0];
+            Some(Rect::new(c.x + c.width / 2, c.y, c.width, c.height))
+        };
+        let (moving, _) = panel_gliding(None, mid);
+        let at = |x: i32, y: i32| (x - a.x, y - a.y);
+        let (x, y) = at(c0.x + c0.width / 2 + 3, c0.y + 4);
+        assert_ne!(
+            moving.get(x, y),
+            plain.get(x, y),
+            "the box lights the first cell"
+        );
+        let (x, y) = at(c1.right() - 3, c1.y + 4);
+        assert_ne!(
+            moving.get(x, y),
+            plain.get(x, y),
+            "and has left the selected cell's end"
+        );
+        let (x, y) = at(c0.x + 30, c0.y + 40);
+        assert_eq!(
+            moving.get(x, y),
+            plain.get(x, y),
+            "the picture's shadow lies over it"
         );
     }
 
@@ -789,6 +852,58 @@ mod tests {
             })
             .into();
         crate::pins::check("glass/switcher_well", &got);
+    }
+
+    #[test]
+    fn the_title_drawn_alone_over_an_untitled_panel_is_the_panel_drawn_with_it() {
+        for d in [1, 2] {
+            let style = crate::glass::style(&Settings::default()).at_scale(d);
+            let text = crate::look::caption_text(&style);
+            let area = Rect::new(0, 0, 1024, 728);
+            let l = SwitcherLayout::thumbnails(3, 1, area, GRID).scaled(d);
+            let a = l.canvas();
+            let size = 16 * d as u32;
+            let paint = |title: &str| {
+                let mut c = Canvas::new(a.width as u32, a.height as u32);
+                c.fill_rect(c.bounds(), Color::rgb(128, 128, 128));
+                draw(&mut c, &style, &text, size, &l, title, &[], None, 1, None);
+                c
+            };
+            let mut split = paint("");
+            draw_panel_title(&mut split, &style, &text, size, &l, "Untitled - Notepad");
+            assert_eq!(split, paint("Untitled - Notepad"), "scale {d}");
+            assert_ne!(split, paint(""));
+        }
+    }
+
+    #[test]
+    fn a_gliding_selection_pins_at_scale_1_and_2() {
+        let got: Vec<_> = [1, 2]
+            .map(|d| {
+                let style = crate::glass::style(&Settings::default()).at_scale(d);
+                let text = crate::look::caption_text(&style);
+                let area = Rect::new(0, 0, 1024, 728);
+                let mut l = SwitcherLayout::thumbnails(3, 1, area, ICON_GRID).scaled(d);
+                let (c0, c1) = (l.cells[0], l.cells[1]);
+                l.gliding = Some(Rect::new((c0.x + c1.x) / 2, c0.y, c0.width, c0.height));
+                let a = l.canvas();
+                let mut c = Canvas::new(a.width as u32, a.height as u32);
+                draw(
+                    &mut c,
+                    &style,
+                    &text,
+                    16 * d as u32,
+                    &l,
+                    "",
+                    &[],
+                    None,
+                    1,
+                    None,
+                );
+                (format!("s{d}"), crate::pins::fnv(&c))
+            })
+            .into();
+        crate::pins::check("glass/switcher_glide", &got);
     }
 
     #[test]

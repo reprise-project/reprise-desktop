@@ -9,8 +9,10 @@
 //! picture box; a look's icon grid laid out this way may take the preview well under its title
 //! band ([`SwitcherLayout::thumbnails_with_well`]). [`hit`] finds the entry under the pointer in either. `controls::switcher` draws Classic's panels.
 
+use crate::anim::{Ease, Tween};
 use crate::raster::{Canvas, Insets, Rect};
 use crate::theme::TextUnits;
+use std::time::Instant;
 
 /// The icon panel: 330 px wide whatever the count, 43 px icon cells from 19 px below the top, at most
 /// 7 per row and 3 rows (more windows page), a 25 px title field (grown with the text size) 14 px in
@@ -132,11 +134,81 @@ pub fn step(selected: usize, len: usize, backwards: bool) -> usize {
     }
 }
 
+/// How long the selection box takes to glide to the next entry, and the title to cross-fade.
+pub const GLIDE_MS: u32 = 80;
+
+/// The selection box gliding from where it was drawn to the selected cell, and the title
+/// cross-fading from `was`'s (a host's key for the entry it named) to the one it names now. A step
+/// while it glides starts a new glide from where the box is drawn, so held keys never queue motion.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glide<T> {
+    from: [f64; 4],
+    motion: Tween,
+    was: T,
+    title: Tween,
+}
+
+impl<T: Copy> Glide<T> {
+    /// A step away from the cell `left` (logical, like a layout's cells), whose entry `was` the
+    /// title named. `last`, a glide still under way toward `left`, is continued: the box leaves
+    /// from where it is drawn, and of the two titles it cross-fades the one showing more stays at
+    /// its level while the other gives way to the new one.
+    pub fn start(last: Option<Glide<T>>, left: Rect, was: T, now: Instant) -> Glide<T> {
+        let last = last.filter(|g| !g.settled(now));
+        let from = last.map_or_else(|| corners(left), |g| g.at(left, now));
+        let (was, level) = match last {
+            Some(g) if g.title_level(now) < 0.5 => (g.was, g.title_level(now)),
+            Some(g) => (was, 1.0 - g.title_level(now)),
+            None => (was, 0.0),
+        };
+        Glide {
+            from,
+            motion: Tween::new(0.0, 1.0, now, GLIDE_MS, Ease::Out),
+            was,
+            title: Tween::new(f64::from(level), 1.0, now, GLIDE_MS, Ease::Out),
+        }
+    }
+
+    /// The box's rect at `now` gliding toward `to` (logical), in device pixels at `scale`.
+    pub fn rect(&self, to: Rect, scale: i32, now: Instant) -> Rect {
+        let [x, y, r, b] = self
+            .at(to, now)
+            .map(|v| (v * f64::from(scale.max(1))).round() as i32);
+        Rect::new(x, y, r - x, b - y)
+    }
+
+    /// The entry the outgoing title names.
+    pub fn was(&self) -> T {
+        self.was
+    }
+
+    /// How far the title has cross-faded to the new one: 0 shows `was`'s alone, 1 the new one.
+    pub fn title_level(&self, now: Instant) -> f32 {
+        self.title.value(now) as f32
+    }
+
+    pub fn settled(&self, now: Instant) -> bool {
+        self.motion.settled(now) && self.title.settled(now)
+    }
+
+    /// Left, top, right and bottom at `now`, logical.
+    fn at(&self, to: Rect, now: Instant) -> [f64; 4] {
+        let t = self.motion.value(now);
+        let to = corners(to);
+        std::array::from_fn(|i| self.from[i] + (to[i] - self.from[i]) * t)
+    }
+}
+
+fn corners(r: Rect) -> [f64; 4] {
+    [r.x, r.y, r.right(), r.bottom()].map(f64::from)
+}
+
 /// The panel's rect (in `area`'s coordinates), each shown entry's cell relative to the panel's
 /// top-left, the title field (the title band of a thumbnail layout), the preview well if any, and the
 /// first entry shown (paging). A thumbnail layout also has each shown cell's well round its picture
 /// box, and the grid it was laid out on; an icon layout has neither. `scale` is device pixels per
-/// logical pixel: 1 from a constructor, `n` from `scaled(n)`.
+/// logical pixel: 1 from a constructor, `n` from `scaled(n)`. `gliding` is where the selection box
+/// is drawn mid-glide, like a cell; None (as a constructor leaves it) draws it round the selected cell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SwitcherLayout {
     pub rect: Rect,
@@ -147,6 +219,7 @@ pub struct SwitcherLayout {
     pub wells: Vec<Rect>,
     pub scale: i32,
     pub grid: Option<Grid>,
+    pub gliding: Option<Rect>,
 }
 
 impl SwitcherLayout {
@@ -196,6 +269,7 @@ impl SwitcherLayout {
             wells: Vec::new(),
             scale: 1,
             grid: None,
+            gliding: None,
         }
     }
 
@@ -242,6 +316,7 @@ impl SwitcherLayout {
             wells,
             scale: 1,
             grid: Some(grid),
+            gliding: None,
         }
     }
 
@@ -302,6 +377,7 @@ impl SwitcherLayout {
             wells: self.wells.iter().map(|r| r.scaled(n)).collect(),
             scale: self.scale * n,
             grid: self.grid,
+            gliding: self.gliding.map(|r| r.scaled(n)),
         }
     }
 
@@ -646,5 +722,75 @@ mod tests {
     fn step_with_empty_list_stays_zero() {
         assert_eq!(step(0, 0, false), 0);
         assert_eq!(step(0, 0, true), 0);
+    }
+
+    const A: Rect = Rect::new(0, 0, 43, 43);
+    const B: Rect = Rect::new(43, 0, 43, 43);
+    const C: Rect = Rect::new(86, 43, 43, 43);
+
+    fn ms(t: Instant, n: u64) -> Instant {
+        t + std::time::Duration::from_millis(n)
+    }
+
+    #[test]
+    fn the_selection_box_glides_from_the_cell_it_left_to_the_selected_one() {
+        let t = Instant::now();
+        let g = Glide::start(None, A, 'a', t);
+        assert_eq!(g.rect(B, 1, t), A, "starts on the cell it left");
+        assert_eq!(
+            g.rect(B, 1, ms(t, 40)),
+            Rect::new(32, 0, 43, 43),
+            "three quarters of the way midway, easing out"
+        );
+        assert_eq!(
+            g.rect(B, 2, ms(t, 40)),
+            Rect::new(65, 0, 86, 86),
+            "at scale 2 in device pixels"
+        );
+        assert!(!g.settled(ms(t, 79)));
+        assert_eq!(g.rect(B, 1, ms(t, 80)), B, "ends on the selected cell");
+        assert!(g.settled(ms(t, 80)));
+    }
+
+    #[test]
+    fn a_step_mid_glide_glides_on_from_where_the_box_is_drawn() {
+        let t = Instant::now();
+        let first = Glide::start(None, A, 'a', t);
+        let drawn = first.rect(B, 1, ms(t, 40));
+        let g = Glide::start(Some(first), B, 'b', ms(t, 40));
+        assert_eq!(g.rect(C, 1, ms(t, 40)), drawn, "no jump");
+        assert_eq!(
+            g.rect(C, 1, ms(t, 120)),
+            C,
+            "a whole glide on to the new cell"
+        );
+        let settled = Glide::start(Some(first), B, 'b', ms(t, 200));
+        assert_eq!(
+            settled.rect(C, 1, ms(t, 200)),
+            B,
+            "a settled glide starts afresh"
+        );
+    }
+
+    #[test]
+    fn the_title_cross_fades_and_a_step_keeps_the_title_showing_more() {
+        let t = Instant::now();
+        let g = Glide::start(None, A, 'a', t);
+        assert_eq!(
+            (g.was(), g.title_level(t)),
+            ('a', 0.0),
+            "the old title alone"
+        );
+        assert_eq!(g.title_level(ms(t, 40)), 0.75);
+        assert_eq!(g.title_level(ms(t, 80)), 1.0, "the new title alone");
+        // Mostly the new title: it stays as the outgoing one, at the level it showed.
+        let late = Glide::start(Some(g), B, 'b', ms(t, 40));
+        assert_eq!(late.was(), 'b');
+        assert!((late.title_level(ms(t, 40)) - 0.25).abs() < 1e-6);
+        // Mostly the old title: it goes on fading out, and the new one takes the other's level.
+        let early = Glide::start(Some(g), B, 'b', ms(t, 10));
+        let shown = g.title_level(ms(t, 10));
+        assert!(shown < 0.5);
+        assert_eq!((early.was(), early.title_level(ms(t, 10))), ('a', shown));
     }
 }

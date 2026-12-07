@@ -369,6 +369,7 @@ pub struct Settings {
     pub tooltip_fade: bool,
     pub preview_fade: bool,
     pub switcher_fade: bool,
+    pub switcher_glide: bool,
     pub minimize_animation: bool,
     pub task_button_slide: bool,
     /// `[effects] reduce_motion`, on two pages: Effects and Magnifier & Filters.
@@ -780,6 +781,7 @@ impl Settings {
             tooltip_fade: fx.tooltip_fade,
             preview_fade: fx.preview_fade,
             switcher_fade: fx.switcher_fade,
+            switcher_glide: fx.switcher_glide,
             minimize_animation: fx.minimize_animation,
             task_button_slide: fx.task_button_slide,
             reduce_motion: fx.reduce_motion,

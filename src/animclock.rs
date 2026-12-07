@@ -48,6 +48,8 @@ pub enum Anim {
     PreviewFade,
     /// The Alt+Tab panel fading in and out (`switcherview`).
     SwitcherFade,
+    /// The Alt+Tab selection gliding between entries (`switcherview`).
+    SwitcherGlide,
 }
 
 impl Anim {
@@ -69,6 +71,7 @@ impl Anim {
             Anim::TipFade => crate::tooltip::fade_step(state, now),
             Anim::PreviewFade => crate::taskpreview::fade_step(state, now),
             Anim::SwitcherFade => state.switcher_fade_step(now),
+            Anim::SwitcherGlide => state.switcher_glide_step(now),
         }
     }
 }

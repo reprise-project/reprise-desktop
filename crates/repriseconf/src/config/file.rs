@@ -432,6 +432,7 @@ pub struct FileEffects {
     pub tooltip_fade: Option<bool>,
     pub preview_fade: Option<bool>,
     pub switcher_fade: Option<bool>,
+    pub switcher_glide: Option<bool>,
     pub minimize_animation: Option<bool>,
     pub reduce_motion: Option<bool>,
 }
