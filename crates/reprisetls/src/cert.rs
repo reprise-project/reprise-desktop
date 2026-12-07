@@ -67,7 +67,9 @@ pub fn load_or_create(dir: &Path) -> io::Result<Identity> {
 
 /// Replace the certificate in `dir` with a new one.
 pub fn regenerate(dir: &Path) -> io::Result<Identity> {
-    let key = rcgen::KeyPair::generate().map_err(io::Error::other)?;
+    // The identity stays P-256; rcgen's own default is P-384.
+    let key =
+        rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).map_err(io::Error::other)?;
     let cert = rcgen::CertificateParams::new(vec![hostname()])
         .and_then(|p| p.self_signed(&key))
         .map_err(io::Error::other)?;
