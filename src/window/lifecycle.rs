@@ -525,11 +525,14 @@ impl State {
             let (cw, ch) = FrameGeometry::client_size_for_total(&m, fw, fh, false, chrome);
             self.request_size(w, cw, ch);
         }
-        // A dialog whose owner is on another desktop, a rule's target desktop, or a hidden tab maps
-        // there hidden.
+        // A dialog whose owner is on another desktop, minimized or a hidden tab, or a window on a
+        // rule's target desktop, maps hidden and shows with its owner or desktop.
         let here = self.on_current_desktop(w);
-        let home = self.home(w);
-        let shown = here && (home == w || !self.win(home).is_some_and(|h| h.tab_hidden));
+        // A trusted activation brings a minimized owner up with it.
+        if here && !self.desktop_locked() && self.win(w).is_some_and(|x| x.activate_on_map) {
+            self.restore_owners(w);
+        }
+        let shown = here && !self.minimized_along_chain(w);
         if let Some(tree) = self.win(w).map(|x| x.tree) {
             self.scene.set_enabled(tree, shown);
         }
@@ -550,7 +553,7 @@ impl State {
         let bar_keys = self.bar_shared.keys.is_some();
         let closing = self.keyring_on_map(w);
         let on_map = (!closing).then(|| {
-            crate::mapfocus::on_map(locked, here, bar_keys, &mut activated, |a| match flicker {
+            crate::mapfocus::on_map(locked, shown, bar_keys, &mut activated, |a| match flicker {
                 Some(l) => l.focused || a,
                 None => self.takes_focus_on_map(w, a),
             })
@@ -567,10 +570,10 @@ impl State {
             }
             Some(OnMap::Elsewhere) => {
                 // Its desktop's pager button asks for attention instead, unless a rule sent it
-                // there.
+                // there; under a hidden owner, the owner's task button asks.
                 let ruled = want.as_ref().is_some_and(|x| x.desktop.is_some());
                 if !ruled && !self.win(w).is_some_and(Window::is_note) {
-                    self.ask_attention(w);
+                    self.ask_attention(if here { self.home(w) } else { w });
                 }
                 self.place_behind_focus(w);
             }
@@ -775,10 +778,16 @@ impl State {
         };
         win.mapped = false;
         win.had_keyboard = false;
+        win.activate_on_map = false;
         let tree = win.tree;
         self.scene.set_enabled(tree, false);
+        let owned = !self.owned_by(w).is_empty();
         crate::idle::inhibition_changed(self);
         self.refresh_owned();
+        // Windows it hid as a minimized owner show on their own.
+        if owned {
+            self.desktops_changed();
+        }
         if parks {
             self.park_keyboard(w);
         } else if was_focused {
@@ -836,11 +845,16 @@ impl State {
             self.owner_next(w);
         }
         self.forget_window(w);
+        let owned = !self.owned_by(w).is_empty();
         if let Some(i) = self.windows.iter().position(|x| x.id == w) {
             let win = self.windows.remove(i);
             self.scene.destroy(win.tree);
         }
         self.refresh_owned();
+        // Windows it hid as a minimized owner show on their own.
+        if owned {
+            self.desktops_changed();
+        }
         self.close_ended_programs();
         if parks {
             self.park_keyboard(w);

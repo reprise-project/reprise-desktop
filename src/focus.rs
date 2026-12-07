@@ -239,6 +239,7 @@ impl State {
                 return;
             }
         }
+        self.restore_owners(owner);
         if let Some(d) = self.desktop_of(owner)
             && d != self.desktops.current
         {

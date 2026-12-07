@@ -297,14 +297,14 @@ impl State {
         crate::idle::inhibition_changed(self);
     }
 
-    /// Sets xdg-shell's `suspended` on `w` while the desktop's lock is up, or while it is hidden
-    /// or off the shown desktop and no live picture, panel or capture keeps it awake. Returns
-    /// whether it changed; the caller sends the configure.
+    /// Sets xdg-shell's `suspended` on `w` while the desktop's lock is up, or while it or an owner
+    /// is hidden or it is off the shown desktop and no live picture, panel or capture keeps it
+    /// awake. Returns whether it changed; the caller sends the configure.
     pub(crate) fn mark_suspended(&self, w: WindowId) -> bool {
         let Some(win) = self.win(w) else {
             return false;
         };
-        let hidden = win.hidden() || !self.on_current_desktop(w);
+        let hidden = self.minimized_along_chain(w) || !self.on_current_desktop(w);
         let awake = self.live_previews.shows(w)
             || self.task_preview.keeps_awake(w)
             || self.captures.shows_window(w);

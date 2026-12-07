@@ -121,6 +121,24 @@ impl State {
         false
     }
 
+    /// Restores, without focus, each minimized window up `w`'s owner chain, so `w` can show; each
+    /// stops asking for attention.
+    pub fn restore_owners(&mut self, w: WindowId) {
+        let mut at = w;
+        for _ in 0..=self.windows.len() {
+            let Some(p) = self.parent_window(at) else {
+                return;
+            };
+            if self.win(p).is_some_and(|x| x.minimized) {
+                self.restore_unfocused(p);
+                if self.clear_attention(p) {
+                    self.redraw_taskbars();
+                }
+            }
+            at = p;
+        }
+    }
+
     /// Bring every window in line with the current desktop: a snapped window moved off its group's desktop leaves the group and a group on every desktop moves to the one shown, a mapped window's tree is enabled when it is on it and nothing up its owner chain is minimized. A window leaving the screen loses any move, held task button or window menu, and the focused one loses focus (the caller hands it on); one arriving joins an open 3D switcher.
     pub fn desktops_changed(&mut self) {
         self.hold_taskbars(Self::bring_in_line);
@@ -155,7 +173,7 @@ impl State {
             }
         }
         if let Some(f) = self.focused
-            && !self.on_current_desktop(f)
+            && (!self.on_current_desktop(f) || self.minimized_along_chain(f))
         {
             self.drop_window_focus();
         }
