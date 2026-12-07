@@ -405,12 +405,18 @@ impl Window {
         }
     }
 
-    /// [`Window::unshaded_frame`] at [`Window::asked_client`]'s size.
+    /// [`Window::unshaded_frame`] at [`Window::asked_client`]'s size, held at an edge drag's
+    /// anchor.
     pub fn asked_frame(&self) -> Rect {
         let mut r = self.unshaded_frame();
         let (w, h) = self.asked_client();
         r.width += w - self.client_w;
         r.height += h - self.client_h;
+        if self.size_pending()
+            && let Some(a) = &self.resize_anchor
+        {
+            (r.x, r.y) = anchored_position(a, (r.width, r.height), (r.x, r.y));
+        }
         r
     }
 

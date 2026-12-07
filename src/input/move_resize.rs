@@ -32,6 +32,10 @@ impl State {
         let free = !win.maximized && !win.fullscreen;
         if let Some(win) = self.win_mut(w) {
             win.carried = None;
+            // A stale anchor left from a drag-resize would put the window back by its old edge.
+            if !win.size_pending() {
+                win.resize_anchor = None;
+            }
         }
         self.tabs.forget_torn();
         if self.interaction != Interaction::Idle {
