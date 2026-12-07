@@ -123,6 +123,8 @@ pub enum Part {
     PictureGround,
     ProgressBar,
     ProgressChunk,
+    /// The light band a running progress bar sweeps across its fill.
+    ProgressGlint,
     TrackbarTrack,
     TrackbarThumb,
     TrackbarTrackV,

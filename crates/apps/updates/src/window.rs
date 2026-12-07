@@ -13,7 +13,7 @@ use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::listview::{self, Column, Group, ListView, Row};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::look::Paint;
-use reprisekit::look::widgets::draw_progress;
+use reprisekit::look::widgets::draw_running_progress;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -410,7 +410,7 @@ impl Window {
         );
         if let Phase::Installing { fraction, .. } = phase {
             let bar = forms.text.rect(BAR);
-            draw_progress(c, &paint, bar, fraction.unwrap_or(0.0), true);
+            draw_running_progress(c, &paint, bar, fraction.unwrap_or(0.0));
         }
     }
 }

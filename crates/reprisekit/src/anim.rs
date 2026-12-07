@@ -299,12 +299,30 @@ impl Unroll {
 pub const PULSE_PERIOD: Duration = Duration::from_millis(2500);
 /// How often a pulsing button is drawn again.
 pub const PULSE_FRAME: Duration = Duration::from_millis(100);
+/// A progress glint's run across the fill, then its rest before the next.
+pub const GLINT_SWEEP: Duration = Duration::from_millis(1600);
+pub const GLINT_REST: Duration = Duration::from_millis(1200);
+/// How often a sweeping glint is drawn again.
+pub const GLINT_FRAME: Duration = Duration::from_millis(33);
 
 /// How lit a pulsing default button is at host clock `t`: 0 at rest, 1 at the peak, eased
 /// both ways.
 pub fn pulse(t: Duration) -> f64 {
     let phase = (t.as_millis() % PULSE_PERIOD.as_millis()) as f64 / PULSE_PERIOD.as_millis() as f64;
     (1.0 - (std::f64::consts::TAU * phase).cos()) / 2.0
+}
+
+/// Where a progress glint is at host clock `t`, 0 entering the fill to 1 leaving it (eased),
+/// and when the next frame is due; `None` while it rests, with the wait until its next run.
+pub fn glint(t: Duration) -> (Option<f64>, Duration) {
+    let cycle = GLINT_SWEEP + GLINT_REST;
+    let into = Duration::from_millis((t.as_millis() % cycle.as_millis()) as u64);
+    if into < GLINT_SWEEP {
+        let x = into.as_secs_f64() / GLINT_SWEEP.as_secs_f64();
+        (Some(x * x * (3.0 - 2.0 * x)), GLINT_FRAME)
+    } else {
+        (None, cycle - into)
+    }
 }
 
 #[cfg(test)]
@@ -326,6 +344,16 @@ mod tests {
             pulse(ms(0)),
             "one period on is the same breath"
         );
+    }
+
+    #[test]
+    fn a_glint_sweeps_then_rests_until_its_next_run() {
+        let ms = |n| Duration::from_millis(n);
+        assert_eq!(glint(ms(0)), (Some(0.0), GLINT_FRAME));
+        assert_eq!(glint(ms(800)).0, Some(0.5));
+        assert_eq!(glint(ms(1600)), (None, ms(1200)), "rests after the sweep");
+        assert_eq!(glint(ms(2000)), (None, ms(800)));
+        assert_eq!(glint(ms(2800)).0, Some(0.0), "runs again after the rest");
     }
 
     fn at(t0: Instant, ms: u64) -> Instant {

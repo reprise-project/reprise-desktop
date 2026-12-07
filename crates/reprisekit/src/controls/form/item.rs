@@ -233,7 +233,23 @@ impl Item {
     }
 
     pub fn progress(id: &'static str, rect: Rect, done: u32, of: u32) -> Item {
-        Item::new(id, rect, Control::Progress { done, of })
+        Item::new(
+            id,
+            rect,
+            Control::Progress {
+                done,
+                of,
+                running: false,
+            },
+        )
+    }
+
+    /// A progress bar whose work is under way; other controls are returned unchanged.
+    pub fn running(mut self) -> Item {
+        if let Control::Progress { running, .. } = &mut self.control {
+            *running = true;
+        }
+        self
     }
 
     pub fn rule(id: &'static str, rect: Rect) -> Item {

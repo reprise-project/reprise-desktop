@@ -5,6 +5,7 @@
 //! width and clipping to the fraction, so the last block lands whole or is cut mid-block.
 //! A style with [`Style::smooth_progress`] draws the chunk part once across the whole run.
 
+use crate::anim;
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
@@ -52,6 +53,32 @@ pub fn draw_progress(
         });
     }
     true
+}
+
+/// A running bar's glint swept over its fill at the host's clock ([`Canvas::clock`]), for a
+/// style with a [`Part::ProgressGlint`]; the bar asks for its next frame, or, while the glint
+/// rests, for its next run. `r` is logical, as [`draw_progress`]'s.
+pub fn draw_glint(st: &Style, c: &mut Canvas, p: &Paint, r: Rect, fraction: f64) {
+    let (Some(t), Some(img)) = (c.clock(), st.part(Part::ProgressGlint)) else {
+        return;
+    };
+    let gw = img.frame(State::Normal).width / img.scale.max(1) * p.s;
+    let bar = r.scaled(p.s);
+    let inner = st.content_rect(Part::ProgressBar, bar, p.s);
+    let w = (inner.width as f64 * fraction.clamp(0.0, 1.0)).round() as i32;
+    if w <= 0 {
+        return;
+    }
+    let run = Rect::new(inner.x, inner.y, w, inner.height);
+    let (at, next) = anim::glint(t);
+    if let Some(at) = at {
+        let x = run.x - gw + (f64::from(run.width + gw) * at).round() as i32;
+        let band = Rect::new(x, run.y, gw, run.height);
+        c.with_clip(run, |c| {
+            st.draw(c, band, Part::ProgressGlint, State::Normal, p.s)
+        });
+    }
+    c.ask_frame(next, bar);
 }
 
 #[cfg(test)]
@@ -246,5 +273,67 @@ mod tests {
             crate::look::styled::fixture::blue_doubles_at_paint_scale_2(110, 23, draw),
             "a bar 37% full at s = 2 is its s = 1 pixels doubled"
         );
+    }
+
+    /// Glass's running bar at the glint's start, mid-run and at rest, at scale 1 and 2: the band
+    /// lights the fill where it is and nowhere else, and the bar asks for frames while the band
+    /// runs, for the next run while it rests, and for nothing without a clock.
+    #[test]
+    fn a_glass_running_bar_sweeps_its_glint_at_the_clock() {
+        use crate::anim::{GLINT_FRAME, GLINT_REST, GLINT_SWEEP};
+        use crate::look::widgets::draw_running_progress;
+        use std::time::Duration;
+        let mut got = Vec::new();
+        for s in [1, 2] {
+            let theme = theme_for(Interface::Glass).scaled(s);
+            let p = theme.paint();
+            let r = Rect::new(3, 3, 150, 15);
+            let draw = |clock: Option<Duration>| {
+                let mut c = Canvas::new((160 * s) as u32, (24 * s) as u32);
+                c.fill_rect(c.bounds(), p.cs.button_face);
+                c.set_clock(clock);
+                draw_running_progress(&mut c, &p, r, 0.6);
+                c
+            };
+            let mut still = draw(None);
+            assert_eq!(still.take_frame_ask(), None, "{s}: no clock, no frames");
+            let mut mid = draw(Some(GLINT_SWEEP / 2));
+            let lit = (0..160 * s)
+                .filter(|&x| mid.get(x, 10 * s) != still.get(x, 10 * s))
+                .collect::<Vec<_>>();
+            let (first, last) = (lit[0], lit[lit.len() - 1]);
+            assert!(last - first < 40 * s, "{s}: one band, {first} to {last}");
+            let centre = (first + last) / 2;
+            assert!(
+                (centre - (3 + 45) * s).abs() <= 2 * s,
+                "{s}: mid-run sits mid-fill: {centre}"
+            );
+            let ask = mid.take_frame_ask().expect("a running glint asks");
+            assert_eq!(ask.after, GLINT_FRAME);
+            assert_eq!(ask.rects, vec![r.scaled(s)]);
+            let mut resting = draw(Some(GLINT_SWEEP));
+            assert_eq!(
+                resting.pixels, still.pixels,
+                "{s}: a resting glint draws nothing"
+            );
+            let ask = resting
+                .take_frame_ask()
+                .expect("a resting glint asks for its next run");
+            assert_eq!(ask.after, GLINT_REST);
+            let start = draw(Some(Duration::ZERO));
+            assert_eq!(
+                start.pixels, still.pixels,
+                "{s}: the run starts left of the fill"
+            );
+            let mut full = Canvas::new((160 * s) as u32, (24 * s) as u32);
+            full.set_clock(Some(GLINT_SWEEP / 2));
+            draw_running_progress(&mut full, &p, r, 1.0);
+            assert_eq!(full.take_frame_ask(), None, "{s}: a full bar is still");
+            let quarter = draw(Some(GLINT_SWEEP / 4));
+            for (name, c) in [("quarter", &quarter), ("mid", &mid)] {
+                got.push((format!("{name} {s}"), crate::pins::fnv(c)));
+            }
+        }
+        crate::pins::check("glass/progress_glint", &got);
     }
 }

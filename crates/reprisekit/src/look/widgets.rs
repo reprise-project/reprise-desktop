@@ -1227,6 +1227,17 @@ pub fn draw_progress(c: &mut Canvas, p: &Paint, r: Rect, fraction: f64, enabled:
     classic::progress::draw(c, p, r, fraction, enabled)
 }
 
+/// [`draw_progress`] for a bar whose work is under way: a look with a glint sweeps it over the
+/// fill while the host's clock runs ([`Canvas::clock`]). A full bar is still.
+pub fn draw_running_progress(c: &mut Canvas, p: &Paint, r: Rect, fraction: f64) {
+    draw_progress(c, p, r, fraction, true);
+    if fraction < 1.0
+        && let Some(st) = p.look.style()
+    {
+        styled::progress::draw_glint(st, c, p, r, fraction);
+    }
+}
+
 /// The trackbar. The style draws its thumb in its state for `thumb` and
 /// `focused` (whether the trackbar holds the keyboard); Classic holds the
 /// thumb when `Pressed`. A vertical layout goes to [`draw_vertical_trackbar`].

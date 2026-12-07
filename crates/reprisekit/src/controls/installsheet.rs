@@ -223,12 +223,7 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
                 &escape_mnemonic(&doing),
             ));
             let done = fraction.unwrap_or(0.0).clamp(0.0, 1.0) * f64::from(BAR_OF);
-            items.push(Item::progress(
-                BAR,
-                bar_rect(s),
-                done.round() as u32,
-                BAR_OF,
-            ));
+            items.push(Item::progress(BAR, bar_rect(s), done.round() as u32, BAR_OF).running());
         }
         stage => {
             let body = match stage {
