@@ -8,8 +8,8 @@ use crate::icon;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Art, Part, State, Style};
 use crate::taskbar::{
-    Edge, PagerMark, PopupCell, TaskbarLayout, TaskbarState, draw_bar_icon, draw_tray_icon,
-    quick_icon_origin,
+    Edge, PAGER_BOLD, PagerMark, PopupCell, TaskbarLayout, TaskbarState, draw_bar_icon,
+    draw_tray_icon, quick_icon_origin,
 };
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, Theme};
@@ -205,7 +205,7 @@ pub(crate) fn draw_taskbar_on(
             }
         };
         if alpha == 0xFF {
-            text.draw(canvas, *r, &label, false, ink, Align::Center, size);
+            text.draw(canvas, *r, &label, PAGER_BOLD, ink, Align::Center, size);
         } else {
             draw_dimmed_number(canvas, text, *r, &label, ink, alpha, size);
         }

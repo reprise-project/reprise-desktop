@@ -2,7 +2,7 @@
 
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, PartImage, SpotFit, SpotFrames, State, Style};
-use crate::taskbar::Edge;
+use crate::taskbar::{Edge, PAGER_BOLD};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
 
@@ -314,7 +314,7 @@ pub(super) fn draw_dimmed_number(
     let coverage: Vec<u8> = scratch
         .ink_coverage(|c, white| {
             let mask = text.without_colour();
-            mask.draw(c, local, label, false, white, Align::Center, size);
+            mask.draw(c, local, label, PAGER_BOLD, white, Align::Center, size);
         })
         .into_iter()
         .map(|c| (u32::from(c) * alpha / 255) as u8)
@@ -331,9 +331,17 @@ pub(super) fn draw_dimmed_number(
         true,
         all,
     );
-    if text.has_colour(label, false, size) {
+    if text.has_colour(label, PAGER_BOLD, size) {
         let pass = text.colour_only();
-        pass.draw(&mut colour, local, label, false, ink, Align::Center, size);
+        pass.draw(
+            &mut colour,
+            local,
+            label,
+            PAGER_BOLD,
+            ink,
+            Align::Center,
+            size,
+        );
         colour.fade(alpha, 255);
         canvas.blit_over(r.x, r.y, &colour);
     }

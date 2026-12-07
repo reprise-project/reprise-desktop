@@ -160,7 +160,7 @@ pub fn draw_taskbar(
             canvas,
             label,
             &(i + 1).to_string(),
-            false,
+            crate::taskbar::PAGER_BOLD,
             ink,
             Align::Center,
             size,
