@@ -627,3 +627,49 @@ fn the_display_pages_text_size_link_opens_text_and_keys_on_the_text_size() {
     assert_eq!(a.sheet.tabs.open, Page::TextKeys.index());
     assert_eq!(focused_id(&a), Some("text_size"));
 }
+
+/// The smallest width leaves no room past the column for the page's scrollbar.
+#[test]
+fn a_sheet_cut_short_at_the_smallest_width_scrolls_its_pages_down_only() {
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let dir = tmp(&format!("cut-short-smallest-{}", i.as_str()));
+        let path = dir.join("config.toml");
+        let config = format!("[appearance]\ninterface = \"{}\"\n", i.as_str());
+        std::fs::write(&path, config).unwrap();
+        let mut app = SettingsApp::open(path, "us".into());
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(i);
+        ctx.size = (900, 700);
+        app.event(MAIN, Event::Resized, &mut ctx);
+        let (w, min_h) = app.min_size(MAIN).unwrap();
+        let shown = |app: &mut SettingsApp, ctx: &mut Ctx, pg: Page| {
+            app.sheet.tabs.open = pg.index();
+            let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+            app.draw(MAIN, &mut c, ctx);
+            app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px)
+        };
+        // Glass's 552x530 and 552x480.
+        for h in [min_h - 32, min_h - 82] {
+            ctx.size = (w, h);
+            app.event(MAIN, Event::Resized, &mut ctx);
+            for pg in Page::all() {
+                let l = shown(&mut app, &mut ctx, pg);
+                assert_eq!(
+                    l.hbar, None,
+                    "{i:?}: {pg:?} at {w}x{h} keeps to the page's width"
+                );
+            }
+        }
+        let heads = vec![
+            displaypage::test_head("DP-1"),
+            displaypage::test_head("HDMI-A-1"),
+        ];
+        app.event(MAIN, Event::Heads(heads), &mut ctx);
+        let l = shown(&mut app, &mut ctx, Page::Display);
+        assert!(l.bar.is_some(), "{i:?}: the Display page scrolls down");
+        assert_eq!(
+            l.hbar, None,
+            "{i:?}: the rebuilt Display page keeps to the page's width"
+        );
+    }
+}

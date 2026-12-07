@@ -240,7 +240,10 @@ pub fn page(s: &Settings, a: Area) -> Form {
     let mut items = vec![
         Item::new(
             SAMPLE,
-            SAMPLE_RECT,
+            Rect {
+                width: SAMPLE_RECT.width - a.under_min(),
+                ..SAMPLE_RECT
+            },
             Control::Sample {
                 themes: false,
                 theme: theme(s),

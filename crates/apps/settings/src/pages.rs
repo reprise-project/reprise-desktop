@@ -223,17 +223,23 @@ impl Area {
     }
 
     /// The area of `sheet` showing `shown` of it: one cut short scrolls its pages down, so they
-    /// leave the scrollbar room (taken from the room past [`Area::W_MAX`] first) and none scrolls
-    /// sideways for it, and loses [`FOOT`] first.
+    /// leave the scrollbar room (taken from the room past [`Area::W_MAX`] first, then from
+    /// [`Area::MIN`]) and none scrolls sideways for it, and loses [`FOOT`] first. A sheet cut
+    /// narrow too keeps [`Area::MIN`], since its pages scroll sideways anyway.
     pub fn shown(sheet: &PropSheet, shown: (i32, i32)) -> Area {
         let advance = sheet.list_advance();
         let a = Area::of_size(sheet.size, advance);
         if shown.1 >= sheet.size.1 {
             return a;
         }
-        let (w, h) = sheet.size;
+        let bar = sheet.page_bar_len();
+        let narrowest = match shown.0 < sheet.size.0 {
+            true => Area::MIN.w,
+            false => Area::MIN.w - bar,
+        };
+        let w = sheet.size.0 - bar - advance - (CLIENT.0 - Area::MIN.w);
         Area {
-            w: Area::of_size((w - sheet.page_bar_len(), h), advance).w,
+            w: w.clamp(narrowest, Area::W_MAX),
             foot: (FOOT - (sheet.size.1 - shown.1)).max(0),
             ..a
         }
@@ -249,6 +255,12 @@ impl Area {
 
     pub fn dw(self) -> i32 {
         self.w - Area::MIN.w
+    }
+
+    /// How far narrower than [`Area::MIN`] the column is ([`Area::shown`]): what a control built
+    /// to end at the smallest column's right edge gives up.
+    pub fn under_min(self) -> i32 {
+        (Area::MIN.w - self.w).max(0)
     }
 
     pub fn gw(self) -> i32 {
