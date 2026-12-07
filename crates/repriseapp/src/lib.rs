@@ -248,7 +248,7 @@ struct Slot {
     declared: Option<windows::Limits>,
     /// Whether the toplevel draws as active; a flyout goes by the keyboard.
     activation: Activation,
-    /// The compositor marked the toplevel suspended (minimized): nothing of it is shown.
+    /// The compositor marked the toplevel suspended: nothing of it is shown.
     suspended: bool,
     configured: bool,
     dirty: bool,

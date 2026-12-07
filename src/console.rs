@@ -138,6 +138,8 @@ pub fn begin(state: &mut State, object: ObjectId, layout: Vec<RemoteMonitor>) {
     keys::begin(state);
     pointer::begin(state);
     crate::idle::lock_mode_began(state);
+    // The desktop's lock is the remote side's from here.
+    crate::idle::inhibition_changed(state);
     send_screens(state, &state.console.objects);
 }
 
@@ -208,6 +210,8 @@ fn leave(state: &mut State) {
     on_end(state);
     apply(state, Vec::new());
     pointer::end(state);
+    // The desktop's lock is the console's again.
+    crate::idle::inhibition_changed(state);
 }
 
 /// Lock mode ends; the Remote outputs go after this.

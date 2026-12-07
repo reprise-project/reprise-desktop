@@ -840,10 +840,10 @@ pub fn unlock(state: &mut State) {
     unlock_side(state, Side::Remote, false);
 }
 
-/// Lock mode ended: the remote side's lock goes with its outputs, handing nothing focus.
+/// Lock mode ended: the remote side's lock goes with its outputs, handing nothing focus. The
+/// caller re-checks idle and suspension once the console's lock counts again.
 pub fn drop_remote(state: &mut State) {
     if teardown(state, Side::Remote, false).is_some() {
-        crate::idle::inhibition_changed(state);
         log::info!("lock mode: the remote side's lock ends with it");
     }
 }

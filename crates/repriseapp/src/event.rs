@@ -147,8 +147,8 @@ pub enum Event {
     /// The window menu, a key or a window rule put the main window on top or took it off, for a
     /// program whose [`Extended::on_top`](crate::Extended::on_top) is `Some`.
     OnTop(bool),
-    /// The compositor suspended the window (it is minimized, nothing of it shows) or shows it
-    /// again; sent on each change.
+    /// The compositor suspended the window (minimized, on another desktop or under the lock:
+    /// nothing of it shows) or shows it again; sent on each change.
     Suspended(bool),
     /// The compositor took its shortcuts back from the window that held
     /// them ([`Extended::shortcuts_inhibited`](crate::Extended::shortcuts_inhibited)), on the user's

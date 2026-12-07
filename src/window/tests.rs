@@ -3786,3 +3786,105 @@ fn an_ask_with_bounds_caps_an_xdg_clients_limits_and_keeps_an_x11_windows() {
     );
     assert_eq!(ask(fixed, false), (900, 900), "X11: its fixed size");
 }
+
+#[test]
+fn the_lock_suspends_every_window_until_unlock_and_asks_no_new_size() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let b = h.map_toplevel(&mut c, "b", 400, 300);
+    h.roundtrip(&mut c);
+    let asked = |c: &crate::harness::TestClient| [a, b].map(|t| c.side.shells[t.shell].asked());
+    let before = asked(&c);
+    crate::lockview::lock(&mut h.state);
+    h.roundtrip(&mut c);
+    assert!(c.heard_suspended(a) && c.heard_suspended(b));
+    assert_eq!(asked(&c), before, "the configure keeps each size");
+    crate::lockview::unlock(&mut h.state);
+    h.roundtrip(&mut c);
+    assert!(!c.heard_suspended(a) && !c.heard_suspended(b));
+    assert_eq!(asked(&c), before, "the configure keeps each size");
+}
+
+#[test]
+fn a_window_minimized_under_the_lock_stays_suspended_after_unlock() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let b = h.map_toplevel(&mut c, "b", 300, 200);
+    h.state.set_minimized(a.id, true);
+    crate::lockview::lock(&mut h.state);
+    h.roundtrip(&mut c);
+    assert!(c.heard_suspended(a) && c.heard_suspended(b));
+    crate::lockview::unlock(&mut h.state);
+    h.roundtrip(&mut c);
+    assert!(c.heard_suspended(a), "a is still minimized");
+    assert!(!c.heard_suspended(b), "b shows");
+}
+
+#[test]
+fn a_window_on_another_desktop_is_suspended_until_it_shows() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let b = h.map_toplevel(&mut c, "b", 300, 200);
+    h.state.set_desktop_count(2);
+    h.state.move_to_desktop(&[a.id], 1);
+    h.roundtrip(&mut c);
+    assert!(c.heard_suspended(a), "a is on desktop 2");
+    assert!(!c.heard_suspended(b), "b shows");
+    h.state.switch_desktop(1);
+    h.roundtrip(&mut c);
+    assert!(!c.heard_suspended(a), "desktop 2 shows a");
+    assert!(c.heard_suspended(b), "b is on desktop 1");
+    h.state.move_to_desktop(&[b.id], 1);
+    h.roundtrip(&mut c);
+    assert!(!c.heard_suspended(b), "b moved to the desktop shown");
+    h.state.switch_desktop(0);
+    h.state.set_all_desktops(a.id, true);
+    h.roundtrip(&mut c);
+    assert!(!c.heard_suspended(a), "a on every desktop shows");
+    assert!(c.heard_suspended(b), "b stays on desktop 2");
+}
+
+#[test]
+fn a_recheck_with_nothing_changed_sends_no_configure() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let a = h.map_toplevel(&mut c, "a", 300, 200);
+    let b = h.map_toplevel(&mut c, "b", 300, 200);
+    h.state.set_minimized(a.id, true);
+    h.roundtrip(&mut c);
+    let heard = |c: &crate::harness::TestClient| [a, b].map(|t| c.side.shells[t.shell].configures);
+    let before = heard(&c);
+    crate::idle::inhibition_changed(&mut h.state);
+    h.roundtrip(&mut c);
+    assert_eq!(heard(&c), before);
+}
+
+#[test]
+fn a_dialog_given_an_owner_on_another_desktop_goes_there_suspended() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let other = h.map_toplevel(&mut c, "other", 300, 200);
+    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    let dialog = h.map_toplevel(&mut c, "dialog", 200, 100);
+    h.state.set_desktop_count(2);
+    h.state.move_to_desktop(&[owner.id], 1);
+    assert_eq!(h.state.focused, Some(dialog.id));
+    set_parent(&mut h, &mut c, dialog, owner);
+    h.roundtrip(&mut c);
+    let tree = h.state.win(dialog.id).unwrap().tree;
+    assert!(!h.state.scene.enabled(tree), "it left with its owner");
+    assert!(c.heard_suspended(dialog));
+    assert_eq!(h.state.focused, Some(other.id), "the keyboard stays here");
+    c.side.shells[dialog.shell].toplevel.set_parent(None);
+    h.roundtrip(&mut c);
+    assert!(h.state.scene.enabled(tree), "back on its own desktop");
+    assert!(!c.heard_suspended(dialog));
+}

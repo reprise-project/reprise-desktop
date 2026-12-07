@@ -856,3 +856,27 @@ fn in_lock_mode_a_remote_window_opening_and_closing_asks_no_frame_of_the_locked_
     h.run_for(600);
     assert!(!console(crate::backend::take_asks()), "nor after");
 }
+
+#[test]
+fn lock_mode_wakes_the_windows_the_console_lock_suspended_until_it_ends() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "app", 300, 200);
+    crate::lockview::lock(&mut h.state);
+    h.roundtrip(&mut c);
+    assert!(c.heard_suspended(t), "the console's lock covers it");
+    let mut portal = h.connect_portal();
+    let lock = portal.lock_screen();
+    lock.set_layout(&[(0, 0, 1280, 720, 100)]);
+    h.roundtrip(&mut portal);
+    h.roundtrip(&mut c);
+    assert!(!c.heard_suspended(t), "the remote side sees it");
+    lock.object.destroy();
+    h.roundtrip(&mut portal);
+    h.roundtrip(&mut c);
+    assert!(
+        c.heard_suspended(t),
+        "lock mode ended under the console's lock"
+    );
+}

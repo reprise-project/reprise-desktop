@@ -1387,6 +1387,11 @@ pub struct TestClient {
 }
 
 impl TestClient {
+    /// Whether `t`'s last toplevel configure carried the suspended state.
+    pub fn heard_suspended(&self, t: Toplevel) -> bool {
+        self.side.shells[t.shell].suspended.last() == Some(&true)
+    }
+
     pub fn qh(&self) -> QueueHandle<ClientSide> {
         self.queue.handle()
     }
