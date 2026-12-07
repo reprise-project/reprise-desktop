@@ -1,10 +1,11 @@
 //! Output and window capture for ext-image-copy-capture-v1 and
 //! wlr-screencopy-v1: an output's elements, or a window's client surface
 //! tree, rendered into the client's shm or dmabuf buffer. A session's frame is filled at once when
-//! its source changed since the session's last delivered frame (and for the first); otherwise it
-//! waits for the output's next drawn frame or the window's next commit that shows something new,
-//! and a `copy_with_damage` waits likewise while its buffer holds the latest picture, so an idle
-//! screen or window costs a screencast nothing. An output frame that would put nothing new in its
+//! its source changed since the session's last delivered frame (and for the first, and the one
+//! after a frame the client withdrew while it waited); otherwise it waits for the output's next
+//! drawn frame or the window's next commit that shows something new, and a `copy_with_damage`
+//! waits likewise while its buffer holds the latest picture, so an idle screen or window costs a
+//! screencast nothing. An output frame that would put nothing new in its
 //! buffer waits on, undrawn, and a drawn frame only the pointer asked for ([`Drew::Pointer`])
 //! reaches only captures that draw the pointer.
 //!
@@ -1830,9 +1831,18 @@ impl ImageCopyCaptureHandler for State {
     }
 
     fn frame_aborted(&mut self, frame: FrameRef) {
-        self.captures
-            .waiting
-            .retain(|w| !matches!(w, Waiting::Ext { frame: f, .. } if *f == frame));
+        // A client that withdraws a frame waiting for a change wants the picture as it is now.
+        let mut withdrawn = None;
+        self.captures.waiting.retain(|w| match w {
+            Waiting::Ext { frame: f, session } if *f == frame => {
+                withdrawn = Some(session.clone());
+                false
+            }
+            _ => true,
+        });
+        if let Some(session) = withdrawn {
+            fresh(&session).mark();
+        }
         let drawing = &mut self.captures.drawing;
         if let Some(i) = drawing.iter().position(|(f, _)| *f == frame) {
             let (_, session) = drawing.swap_remove(i);
@@ -2410,12 +2420,7 @@ mod tests {
         super::session_damage(&session)
             .borrow_mut()
             .changed(hd(), CLEAR, none);
-
-        client.ext_frame(&mut h, &mut s);
-        assert!(
-            tracked(),
-            "a destroyed frame that was not drawn keeps the damage"
-        );
+        assert!(tracked(), "a frame that waits keeps the damage");
 
         let Some(super::Waiting::Ext { frame, .. }) = h.state.captures.waiting.first() else {
             panic!("the frame waits for the output");
@@ -2479,6 +2484,8 @@ mod tests {
             assert!(held(), "the output session's picture is in the buffer");
             client.ext_frame_into(&mut h, other, &buffer);
             assert!(!held(), "a {what} capture into it draws over that picture");
+            // The next output frame withdraws this one, which would leave it due at once.
+            h.state.captures.waiting.clear();
         }
     }
 
@@ -2983,18 +2990,21 @@ mod tests {
         let mut client = h.connect_capture((64, 48));
         let mut ext = client.ext_session(&mut h);
         let buffer = client.buffer();
-        // The first frames light the sharing dot, which the screen shows at a later tick.
+        let ext_waits = |h: &Harness| {
+            (h.state.captures.waiting.iter()).any(|w| matches!(w, super::Waiting::Ext { .. }))
+        };
+        // The first frames light the sharing dot, which the screen shows at a later tick. A frame
+        // that waits is kept: one asked after it is filled at once.
         client.ext_frame(&mut h, &mut ext);
         let mut copy = client.wlr_copy_with_damage_into(&mut h, &buffer);
         for _ in 0..3 {
             h.run_for(300);
             crate::backend::take_asks();
-            client.ext_frame(&mut h, &mut ext);
+            if !ext_waits(&h) {
+                client.ext_frame(&mut h, &mut ext);
+            }
             copy = client.wlr_copy_with_damage_into(&mut h, &buffer);
         }
-        let ext_waits = |h: &Harness| {
-            (h.state.captures.waiting.iter()).any(|w| matches!(w, super::Waiting::Ext { .. }))
-        };
         assert!(
             ext_waits(&h) && client.wlr_ready(&copy).is_none(),
             "on a still screen an ext frame and a wlr copy wait for a change"
@@ -3019,6 +3029,43 @@ mod tests {
             !ext_waits(&h) && client.wlr_ready(&copy).is_some(),
             "a window mapped fills both at the next tick"
         );
+    }
+
+    #[test]
+    fn a_frame_asked_after_one_withdrawn_while_it_waited_is_filled_at_once() {
+        let Some(mut h) = drawing() else { return };
+        let _o = remote_screen(&mut h);
+        let mut client = h.connect_capture((64, 48));
+        let mut ext = client.ext_session(&mut h);
+        let buffer = client.buffer();
+        let other = client.buffer();
+        let waits = |h: &Harness| {
+            (h.state.captures.waiting.iter()).any(|w| matches!(w, super::Waiting::Ext { .. }))
+        };
+        client.ext_frame_into(&mut h, &mut ext, &other);
+        land(&mut h);
+        client.ext_frame_into(&mut h, &mut ext, &buffer);
+        // The first frames light the sharing dot, which the screen shows at a later tick.
+        for _ in 0..3 {
+            h.run_for(300);
+            land(&mut h);
+            client.ext_frame_clean_into(&mut h, &mut ext, &buffer);
+        }
+        assert!(waits(&h), "on a still screen a frame waits for a change");
+        client.ext_frame_into(&mut h, &mut ext, &buffer);
+        assert!(
+            !waits(&h),
+            "the frame asked after the withdrawn one is filled at once"
+        );
+        let session = h.state.captures.sessions[0].as_ref();
+        assert_eq!(
+            super::session_damage(&session).borrow().buffers.len(),
+            2,
+            "the withdraw keeps the session's damage for its other buffer"
+        );
+        land(&mut h);
+        client.ext_frame_clean_into(&mut h, &mut ext, &buffer);
+        assert!(waits(&h), "the one after it waits again");
     }
 
     #[test]

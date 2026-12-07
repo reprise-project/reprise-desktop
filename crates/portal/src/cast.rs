@@ -92,7 +92,8 @@ const MAX_DAMAGE_RECTS: usize = 16;
 const STARVED_RETRY: Duration = Duration::from_millis(5);
 const STARVED_RETRY_MAX: Duration = Duration::from_millis(160);
 
-/// When [`Flush`]'s empty cycles run, after the series starts or its first frame went out.
+/// When [`Flush`]'s empty cycles run, after the series starts or its first frame went out, and
+/// when [`Relink`] checks for a frame after a link.
 const FLUSHES: [Duration; 6] = [
     Duration::from_millis(20),
     Duration::from_millis(50),
@@ -238,6 +239,7 @@ struct Data {
     clock: Clock,
     /// The empty cycles a driving stream owes a consumer that starts late.
     flush: Flush,
+    relink: Relink,
 }
 
 /// The stream node's clock io, null until PipeWire sets it; a `Cell`, so `io_changed` sets it
@@ -416,6 +418,7 @@ fn run(
         consumers: Consumers::default(),
         clock: Rc::new(Cell::new(std::ptr::null_mut())),
         flush: Flush::default(),
+        relink: Relink::default(),
     };
     let clock = data.clock.clone();
     let data_gbm = data.gbm.is_some();
@@ -479,11 +482,19 @@ fn run(
                 let d = &mut *linked_data.borrow_mut();
                 if from == linked.node_id() {
                     let to = (g.props.as_ref()).and_then(|p| p.get("link.input.node"));
+                    let streaming = matches!(linked.state(), StreamState::Streaming);
                     log::debug!(
-                        "link {} from node {from} to node {}",
+                        "link {} from node {from} to node {}, streaming: {streaming}",
                         g.id,
                         to.unwrap_or("?")
                     );
+                    // A link made before the stream starts gets the stream's first frame.
+                    if streaming {
+                        d.relink.start(Instant::now());
+                        if let Some(at) = d.relink.at() {
+                            d.wake_by(at);
+                        }
+                    }
                 }
                 d.consumers.linked(g.id, from, linked.node_id());
             }
@@ -613,6 +624,61 @@ impl Flush {
     }
 }
 
+/// The whole frames owed a consumer that links while the stream runs: at each of [`FLUSHES`] after
+/// the link, one unless the screen sent a frame since the check before.
+#[derive(Default)]
+struct Relink {
+    /// When the link appeared.
+    from: Option<Instant>,
+    /// The index in [`FLUSHES`] of the next check; None once the series ran out.
+    next: Option<usize>,
+    /// The screen sent a frame since the last check.
+    sent: bool,
+    /// The next frame out is the one asked whole, which is not the screen's.
+    own: bool,
+}
+
+impl Relink {
+    fn start(&mut self, now: Instant) {
+        *self = Relink {
+            from: Some(now),
+            next: Some(0),
+            sent: false,
+            own: false,
+        };
+    }
+
+    fn asked_whole(&mut self) {
+        self.own = true;
+    }
+
+    fn went_out(&mut self) {
+        if !std::mem::take(&mut self.own) {
+            self.sent = true;
+        }
+    }
+
+    /// When the next check is due.
+    fn at(&self) -> Option<Instant> {
+        Some(self.from? + *FLUSHES.get(self.next?)?)
+    }
+
+    /// Whether a whole frame is owed at `now`: a check is due and the screen sent no frame since
+    /// the one before. One per wake, past every offset `now` reached.
+    fn owed(&mut self, now: Instant) -> bool {
+        let Some(from) = self.from else {
+            return false;
+        };
+        if self.at().is_none_or(|at| at > now) {
+            return false;
+        }
+        let passed = FLUSHES.iter().filter(|f| from + **f <= now).count();
+        self.next = (passed < FLUSHES.len()).then_some(passed);
+        self.own = false;
+        !std::mem::take(&mut self.sent)
+    }
+}
+
 /// One frame at `num/denom` frames a second; `None` for no limit.
 fn period(num: u32, denom: u32) -> Option<Duration> {
     (num > 0).then(|| Duration::from_nanos(u64::from(denom) * 1_000_000_000 / u64::from(num)))
@@ -675,6 +741,9 @@ fn on_state(stream: &pipewire::stream::Stream, d: &mut Data, new: StreamState) {
         log::debug!("stream state {new:?}");
     }
     d.flush = Flush::default();
+    if !matches!(new, StreamState::Streaming | StreamState::Paused) {
+        d.relink = Relink::default();
+    }
     if matches!(new, StreamState::Streaming) && stream.is_driving() {
         d.flush.start(Instant::now());
     }
@@ -1123,8 +1192,9 @@ unsafe fn dequeue(stream: &pipewire::stream::Stream, tries: usize) -> *mut pw_sy
     std::ptr::null_mut()
 }
 
-/// The timer fired: a paced ask is due, a driving stream owes a [`Flush`] cycle, or one with no
-/// free buffer starts an empty cycle so the consumers hand released ones back.
+/// The timer fired: a paced ask is due, a driving stream owes a [`Flush`] cycle or a [`Relink`]
+/// check, or one with no free buffer starts an empty cycle so the consumers hand released ones
+/// back.
 fn on_timer(stream: &pipewire::stream::Stream, d: &mut Data) {
     d.timer.clear();
     d.wake_at = None;
@@ -1135,13 +1205,44 @@ fn on_timer(stream: &pipewire::stream::Stream, d: &mut Data) {
     if d.held.is_none() {
         on_process(stream, d);
     }
-    let flush = d.flush.due(Instant::now());
+    let now = Instant::now();
+    let flush = d.flush.due(now);
     if flush || d.starved {
         trigger(stream, &d.clock);
     }
-    if let Some(at) = d.flush.at() {
+    if d.relink.owed(now) && matches!(stream.state(), StreamState::Streaming) {
+        ask_again_whole(stream, d);
+    }
+    for at in [d.flush.at(), d.relink.at()].into_iter().flatten() {
         d.wake_by(at);
     }
+}
+
+/// Withdraw the frame out with the compositor and ask again with its buffer damaged whole, which
+/// the compositor fills at once; with no frame out, the next check tries again.
+fn ask_again_whole(stream: &pipewire::stream::Stream, d: &mut Data) {
+    if d.asked.is_none() {
+        return;
+    }
+    // An answer that came since the last read goes out as it is.
+    let seq = d.seq;
+    on_process(stream, d);
+    if d.seq != seq {
+        return;
+    }
+    let out = (d.asked.as_ref()).and_then(|(buf, _)| d.buffers.iter().position(|(k, _)| k == buf));
+    let Some(i) = out else {
+        return;
+    };
+    let buf = d.buffers[i].0;
+    log::debug!("a consumer linked to a running stream; asking for a whole frame");
+    d.damage.invalidate();
+    d.stale.lost(buf);
+    // The old frame is withdrawn before the new one is made: a session has one at a time.
+    d.asked = None;
+    ask(d, i, buf);
+    d.relink.asked_whole();
+    d.wl.flush();
 }
 
 /// Ask the compositor for a frame into `d.buffers[i]`, the PipeWire buffer at `buf`.
@@ -1295,6 +1396,7 @@ fn hand_on(
                 stamp_damage(sb, size, &damage.unwrap_or_default());
                 stamp_cursor(sb, d);
                 d.flush.went_out(Instant::now());
+                d.relink.went_out();
                 if let Some(at) = d.flush.at() {
                     d.wake_by(at);
                 }
@@ -2594,6 +2696,68 @@ mod tests {
         assert!(flush.due(t + FLUSHES[3]));
         assert!(!flush.due(t + FLUSHES[3]), "one cycle for four offsets");
         assert_eq!(flush.at(), Some(t + FLUSHES[4]));
+    }
+
+    /// The checks `relink` makes, waking at each due time until it runs out, and whether each owed
+    /// a whole frame; `sent` says whether a frame went out before each.
+    fn checks(relink: &mut Relink, sent: impl Fn(usize) -> bool) -> Vec<bool> {
+        let mut owed = Vec::new();
+        while let Some(at) = relink.at() {
+            if sent(owed.len()) {
+                relink.went_out();
+            }
+            owed.push(relink.owed(at));
+        }
+        owed
+    }
+
+    #[test]
+    fn a_link_to_a_still_screen_is_owed_a_whole_frame_at_every_check_until_the_series_ends() {
+        let t = Instant::now();
+        let mut relink = Relink::default();
+        assert!(!relink.owed(t + FLUSHES[5]), "no series before a link");
+        relink.start(t);
+        assert!(!relink.owed(t + FLUSHES[0] / 2), "not yet due");
+        assert_eq!(checks(&mut relink, |_| false), [true; 6]);
+        assert!(!relink.owed(t + 10 * FLUSHES[5]), "the series ran out");
+    }
+
+    #[test]
+    fn a_frame_that_went_out_since_the_check_before_skips_the_whole_frame() {
+        let mut relink = Relink::default();
+        relink.start(Instant::now());
+        assert_eq!(checks(&mut relink, |_| true), [false; 6], "a busy screen");
+        relink.start(Instant::now());
+        assert_eq!(
+            checks(&mut relink, |i| i == 0 || i == 3),
+            [false, true, true, false, true, true]
+        );
+    }
+
+    #[test]
+    fn the_frame_asked_whole_for_a_link_is_not_the_screens() {
+        let mut relink = Relink::default();
+        relink.start(Instant::now());
+        let mut owed = Vec::new();
+        while let Some(at) = relink.at() {
+            let o = relink.owed(at);
+            if o {
+                relink.asked_whole();
+                relink.went_out();
+            }
+            owed.push(o);
+        }
+        assert_eq!(owed, [true; 6]);
+    }
+
+    #[test]
+    fn a_late_wake_makes_one_relink_check_for_the_offsets_it_passed() {
+        let t = Instant::now();
+        let mut relink = Relink::default();
+        relink.start(t);
+        assert!(relink.owed(t + FLUSHES[3]));
+        assert!(!relink.owed(t + FLUSHES[3]), "one check for four offsets");
+        assert_eq!(relink.at(), Some(t + FLUSHES[4]));
     }
 
     #[test]
