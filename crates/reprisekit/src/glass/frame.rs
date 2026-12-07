@@ -964,6 +964,40 @@ mod tests {
     }
 
     #[test]
+    fn with_transparency_off_the_sheet_is_opaque_but_its_cut_corners() {
+        for d in [1, 2] {
+            let s = Settings {
+                transparency: false,
+                ..Settings::default()
+            };
+            let img = sheet(&s, d);
+            let (w, side) = (img.atlas.width as i32, SIDE * d);
+            let h = img.atlas.height as i32 / 2;
+            let in_corner =
+                |x: i32, y: i32| (x < side || x >= w - side) && (y < side || y >= h - side);
+            for (i, &px) in img.atlas.pixels.iter().enumerate() {
+                let (x, y) = (i as i32 % w, i as i32 / w % h);
+                assert!(
+                    px >> 24 == 0xFF || in_corner(x, y),
+                    "at {d}: ({x}, {y}) opaque outside the cut corners"
+                );
+            }
+            for state in [State::Normal, State::Inactive] {
+                assert_eq!(
+                    at(&img, state, 0, 0),
+                    0,
+                    "at {d}: the cut corner stays clear"
+                );
+                assert_eq!(
+                    at(&img, state, SIDE * d, SIDE * d) >> 24,
+                    0xFF,
+                    "at {d}: the middle"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn the_sheet_keeps_its_pixels_in_each_material_and_frame() {
         let mut got = Vec::new();
         for (mode, material, frame) in [
@@ -981,6 +1015,16 @@ mod tests {
             for d in [1, 2] {
                 let key = format!("{mode:?} {material:?} {frame:?} {d}");
                 got.push((key, fnv(&sheet(&s, d))));
+            }
+        }
+        for mode in Mode::ALL {
+            let s = Settings {
+                mode,
+                transparency: false,
+                ..Settings::default()
+            };
+            for d in [1, 2] {
+                got.push((format!("{mode:?} opaque {d}"), fnv(&sheet(&s, d))));
             }
         }
         crate::pins::check("glass/sheet_glass", &got);
