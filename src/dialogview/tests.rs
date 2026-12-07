@@ -1005,3 +1005,60 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         assert_eq!(role, want, "{name}");
     }
 }
+
+/// A Glass Run box with the keyboard pulses its default button, so its draws keep a timer for
+/// the next frame; once the keyboard leaves, it draws still and the timer goes.
+#[test]
+fn only_a_dialog_with_the_keyboard_keeps_a_timer_for_its_moving_parts() {
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    let mut h = Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    h.state.open_dialog(Dialog::run(&[]));
+    h.state.dialogs.active = true;
+    h.state.redraw_dialog(0);
+    assert!(
+        h.state.dialogs.motion.is_some(),
+        "the default button pulses"
+    );
+    h.state.dialogs.active = false;
+    h.state.redraw_dialog(0);
+    assert!(
+        h.state.dialogs.motion.is_none(),
+        "a dialog without the keyboard keeps still"
+    );
+}
+
+/// Under the lock or with its output dark, the dialog with the keyboard draws still; unlock and
+/// wake draw it again, so it pulses at once.
+#[test]
+fn a_dialog_with_the_keyboard_keeps_still_locked_on_a_dark_output_or_with_the_seat_away() {
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    let mut h = Harness::with_config(config);
+    let o = h.output("TEST-1", 1024, 768);
+    h.state.test_power.push((o, true));
+    h.state.open_dialog(Dialog::run(&[]));
+    h.state.dialogs.active = true;
+    h.state.redraw_dialog(0);
+    assert!(
+        h.state.dialogs.motion.is_some(),
+        "the default button pulses"
+    );
+
+    crate::lockview::lock(&mut h.state);
+    h.state.redraw_dialog(0);
+    assert!(h.state.dialogs.motion.is_none(), "locked: no timer");
+    crate::lockview::unlock(&mut h.state);
+    assert!(h.state.dialogs.motion.is_some(), "unlocked: pulses again");
+
+    crate::idle::set_outputs_powered(&mut h.state, false);
+    h.state.redraw_dialog(0);
+    assert!(h.state.dialogs.motion.is_none(), "output off: no timer");
+    crate::idle::set_outputs_powered(&mut h.state, true);
+    assert!(h.state.dialogs.motion.is_some(), "output on: pulses again");
+
+    crate::backend::pause_session(&mut h.state);
+    h.state.redraw_dialog(0);
+    assert!(h.state.dialogs.motion.is_none(), "seat away: no timer");
+    crate::backend::activate_session(&mut h.state);
+    assert!(h.state.dialogs.motion.is_some(), "seat back: pulses again");
+}

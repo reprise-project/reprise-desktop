@@ -46,7 +46,7 @@ fn a_long_run_command_scrolls_instead_of_overflowing_the_field() {
     let long = "/usr/local/bin/some-very-long-command --with --plenty --of --flags";
     d.key(Key::Edit(EditKey::Insert(long.into())));
     let l = DialogLayout::compute(&theme, &text, &d);
-    let _ = draw(
+    let _ = draw_at(
         &theme,
         &text,
         &l,
@@ -58,6 +58,7 @@ fn a_long_run_command_scrolls_instead_of_overflowing_the_field() {
         Cues::ALL,
         true,
         true,
+        None,
         None,
     );
 
@@ -82,7 +83,7 @@ fn a_long_run_command_scrolls_instead_of_overflowing_the_field() {
     );
 
     d.key(Key::Edit(crate::textedit::EditKey::Home { select: false }));
-    let _ = draw(
+    let _ = draw_at(
         &theme,
         &text,
         &l,
@@ -94,6 +95,7 @@ fn a_long_run_command_scrolls_instead_of_overflowing_the_field() {
         Cues::ALL,
         true,
         true,
+        None,
         None,
     );
     assert_eq!(
@@ -109,7 +111,7 @@ fn run_highlights_its_command_from_5_px_in_and_a_row_past_its_descender() {
     let text = tahoma();
     let d = Dialog::run(&history());
     let l = DialogLayout::compute(&theme, &text, &d);
-    let c = draw(
+    let c = draw_at(
         &theme,
         &text,
         &l,
@@ -121,6 +123,7 @@ fn run_highlights_its_command_from_5_px_in_and_a_row_past_its_descender() {
         Cues::NONE,
         true,
         true,
+        None,
         None,
     );
     let f = l.field.unwrap();
@@ -346,7 +349,7 @@ fn run_s_focused_button_wears_the_ring_and_the_field_hides_its_caret() {
     d.key(Key::Tab { back: false });
     assert_eq!(d.button_focus, Some(1), "Cancel has the focus");
     let l = DialogLayout::compute(&theme, &text, &d);
-    let c = draw(
+    let c = draw_at(
         &theme,
         &text,
         &l,
@@ -358,6 +361,7 @@ fn run_s_focused_button_wears_the_ring_and_the_field_hides_its_caret() {
         Cues::ALL,
         true,
         true,
+        None,
         None,
     );
     let cs = &theme.colors;
@@ -437,7 +441,7 @@ fn default_button_has_a_black_ring_and_field_shows_a_caret() {
     let mut d = Dialog::run(&[]);
     d.key(Key::Edit(EditKey::Insert("ab".into())));
     let l = DialogLayout::compute(&theme, &text, &d);
-    let c = draw(
+    let c = draw_at(
         &theme,
         &text,
         &l,
@@ -449,6 +453,7 @@ fn default_button_has_a_black_ring_and_field_shows_a_caret() {
         Cues::ALL,
         true,
         true,
+        None,
         None,
     );
     let black = theme.colors.button_text.argb();
@@ -487,7 +492,7 @@ fn a_blink_over_the_kept_raster_matches_a_full_draw() {
     d.key(Key::Edit(EditKey::Insert("notepad".into())));
     let l = DialogLayout::compute(&theme, &text, &d);
     let full = |caret: bool| {
-        draw(
+        draw_at(
             &theme,
             &text,
             &l,
@@ -499,6 +504,7 @@ fn a_blink_over_the_kept_raster_matches_a_full_draw() {
             Cues::ALL,
             true,
             true,
+            None,
             None,
         )
     };
@@ -521,7 +527,7 @@ fn the_run_field_hides_its_selection_while_run_lacks_the_keyboard() {
     d.key(Key::Edit(EditKey::Home { select: true }));
     let l = DialogLayout::compute(&theme, &text, &d);
     let full = |active: bool| {
-        draw(
+        draw_at(
             &theme,
             &text,
             &l,
@@ -533,6 +539,7 @@ fn the_run_field_hides_its_selection_while_run_lacks_the_keyboard() {
             Cues::ALL,
             active,
             active,
+            None,
             None,
         )
     };
@@ -809,7 +816,7 @@ fn combo_draws_help_button_selection_and_list() {
     let cs = &theme.colors;
     let mut d = run_squeezed();
     let l = DialogLayout::compute(&theme, &text, &d);
-    let c = draw(
+    let c = draw_at(
         &theme,
         &text,
         &l,
@@ -821,6 +828,7 @@ fn combo_draws_help_button_selection_and_list() {
         Cues::ALL,
         true,
         true,
+        None,
         None,
     );
     let help = l.help.unwrap();
@@ -842,7 +850,7 @@ fn combo_draws_help_button_selection_and_list() {
         "no list while closed"
     );
     d.click(Some(DialogHit::Drop));
-    let c = draw(
+    let c = draw_at(
         &theme,
         &text,
         &l,
@@ -854,6 +862,7 @@ fn combo_draws_help_button_selection_and_list() {
         Cues::ALL,
         true,
         true,
+        None,
         None,
     );
     assert_eq!(
@@ -1064,7 +1073,7 @@ fn run_s_field_hides_its_selection_while_a_button_has_the_focus() {
     let text = TextRenderer::load(&FontConfig::default());
     let drawn = |d: &Dialog| {
         let l = DialogLayout::compute(&theme, &text, d);
-        let c = draw(
+        let c = draw_at(
             &theme,
             &text,
             &l,
@@ -1076,6 +1085,7 @@ fn run_s_field_hides_its_selection_while_a_button_has_the_focus() {
             Cues::ALL,
             true,
             true,
+            None,
             None,
         );
         shows_selection(&c, l.field.unwrap(), &theme)
@@ -1119,7 +1129,7 @@ fn run_draws_its_own_picture_in_the_icon_slot_sharp_at_1_and_2() {
         let theme = reprisekit::interfaces::theme_for(i);
         for s in [1, 2] {
             let l = DialogLayout::compute_at(&theme, &text, &d, s);
-            let c = draw(
+            let c = draw_at(
                 &theme.scaled(s),
                 text.for_output(s),
                 &l,
@@ -1131,6 +1141,7 @@ fn run_draws_its_own_picture_in_the_icon_slot_sharp_at_1_and_2() {
                 Cues::NONE,
                 true,
                 true,
+                None,
                 None,
             );
             let r = l.icon.expect("an icon slot").scaled(s);
@@ -1166,7 +1177,7 @@ fn run_s_field_with_a_button_focused_is_pinned_in_every_interface_at_1_and_2() {
             for s in [1, 2] {
                 let l = DialogLayout::compute_at(&theme, &text, &d, s);
                 let scaled = theme.scaled(s);
-                let c = draw(
+                let c = draw_at(
                     &scaled,
                     text.for_output(s),
                     &l,
@@ -1178,6 +1189,7 @@ fn run_s_field_with_a_button_focused_is_pinned_in_every_interface_at_1_and_2() {
                     Cues::NONE,
                     true,
                     true,
+                    None,
                     None,
                 );
                 let at = format!(

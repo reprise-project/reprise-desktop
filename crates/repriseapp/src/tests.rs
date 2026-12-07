@@ -4,7 +4,7 @@ use crate::deliver::{
     blink_target, input_blocked, modal_over, newly_covered, orphaned, redraws, root_of,
     stands_beside, takes_blinks, top_modal,
 };
-use crate::draw::{buffer_damage, copy_pixels, next_buffer, surface_damage};
+use crate::draw::{buffer_damage, copy_pixels, frame_damage, next_buffer, surface_damage};
 use crate::reply::{spawn_reported, spawn_then};
 use crate::runloop::turn;
 use crate::sizing::{
@@ -116,6 +116,27 @@ fn a_size_is_asked_once_until_it_changes() {
 fn damage_rects_scale_to_buffer() {
     let rects = [Rect::new(1, 2, 3, 4), Rect::new(0, 0, 10, 5)];
     assert_eq!(buffer_damage(&rects, 2), vec![(2, 4, 6, 8), (0, 0, 20, 10)]);
+}
+
+/// A partial frame damages what the canvas reported and where moving parts moved; a canvas
+/// reporting nothing changed whole, unless it was redrawn for motion alone.
+#[test]
+fn a_partial_frame_damages_the_canvas_report_and_the_moved_parts() {
+    let (caret, button) = (Rect::new(1, 2, 1, 13), Rect::new(10, 10, 75, 23));
+    assert_eq!(
+        frame_damage(Some(vec![caret]), Some(vec![button]), false),
+        Some(vec![caret, button]),
+        "a blink frame keeps the pulse"
+    );
+    assert_eq!(frame_damage(None, Some(vec![button]), false), None);
+    assert_eq!(
+        frame_damage(None, Some(vec![button]), true),
+        Some(vec![button])
+    );
+    assert_eq!(
+        frame_damage(Some(vec![caret]), None, false),
+        Some(vec![caret])
+    );
 }
 
 #[test]

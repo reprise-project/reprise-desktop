@@ -2,7 +2,7 @@
 //! the clock in, ticks while `settled` is false and draws with `level` or
 //! `x`.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::raster::Rect;
 
@@ -295,10 +295,38 @@ impl Unroll {
     }
 }
 
+/// One breath of a default button's pulse, rest to lit and back.
+pub const PULSE_PERIOD: Duration = Duration::from_millis(2500);
+/// How often a pulsing button is drawn again.
+pub const PULSE_FRAME: Duration = Duration::from_millis(100);
+
+/// How lit a pulsing default button is at host clock `t`: 0 at rest, 1 at the peak, eased
+/// both ways.
+pub fn pulse(t: Duration) -> f64 {
+    let phase = (t.as_millis() % PULSE_PERIOD.as_millis()) as f64 / PULSE_PERIOD.as_millis() as f64;
+    (1.0 - (std::f64::consts::TAU * phase).cos()) / 2.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_pulse_rests_at_zero_peaks_mid_period_and_comes_back() {
+        let ms = |n| Duration::from_millis(n);
+        assert_eq!(pulse(ms(0)), 0.0);
+        assert!(
+            (pulse(ms(1250)) - 1.0).abs() < 1e-9,
+            "lit at half the period"
+        );
+        assert!((pulse(ms(625)) - 0.5).abs() < 1e-9, "half lit a quarter in");
+        assert_eq!(
+            pulse(ms(2500)),
+            pulse(ms(0)),
+            "one period on is the same breath"
+        );
+    }
 
     fn at(t0: Instant, ms: u64) -> Instant {
         t0 + Duration::from_millis(ms)

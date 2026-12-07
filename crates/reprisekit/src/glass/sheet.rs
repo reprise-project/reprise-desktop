@@ -92,18 +92,26 @@ const DEFAULT: Inks = Inks {
     lower: GREY_LOWER,
 };
 
+/// The default button at the peak of its pulse: its own ring over the hot face's blue.
+const PULSE: Inks = Inks {
+    upper: BLUE_UPPER,
+    lower: BLUE_LOWER,
+    ..DEFAULT
+};
+
 const TAB_CLOSED: Inks = Inks {
     border: TAB_LINE,
     ..NORMAL
 };
 
-const BUTTON_STATES: [(State, &Inks); 6] = [
+const BUTTON_STATES: [(State, &Inks); 7] = [
     (State::Normal, &NORMAL),
     (State::Hot, &HOT),
     (State::Pressed, &PRESSED),
     (State::Disabled, &DISABLED),
     (State::Default, &DEFAULT),
     (State::Focused, &DEFAULT),
+    (State::Pulse, &PULSE),
 ];
 
 const BUTTON_SIZING: Insets = Insets::new(6, 4, 6, 4);
@@ -554,13 +562,14 @@ mod tests {
                 State::Pressed,
                 State::Disabled,
                 State::Default,
-                State::Focused
+                State::Focused,
+                State::Pulse
             ],
-            "six push button frames"
+            "seven push button frames"
         );
         assert_eq!(
             (p.atlas.width, p.atlas.height),
-            (13, 6 * 23),
+            (13, 7 * 23),
             "13x23 frames"
         );
         for part in [Part::GroupBox, Part::TabItem, Part::TabPane] {

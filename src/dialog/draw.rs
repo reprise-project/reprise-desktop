@@ -70,7 +70,7 @@ fn band(layout: &DialogLayout, d: &Dialog) -> Option<(Rect, i32)> {
 /// dialog's 32 px (times scale) icon unless `d.art` takes its place,
 /// `caption_icon` the same icon at the theme's icon size for a styled caption.
 #[allow(clippy::too_many_arguments)]
-pub fn draw(
+pub fn draw_at(
     theme: &Theme,
     text: &TextRenderer,
     layout: &DialogLayout,
@@ -86,6 +86,8 @@ pub fn draw(
     // Whether typing reaches it, which lights its field (`draw_field`).
     keyed: bool,
     preedit: Option<&reprisekit::textedit::Preedit>,
+    // The clock its moving parts draw at, while it has the keyboard.
+    clock: Option<std::time::Duration>,
 ) -> Canvas {
     // Under a look with glass the panel has a frame and draws as a dialog.
     if let (Style::Welcome(w), Some(lay)) = (&d.style, &layout.power) {
@@ -103,6 +105,7 @@ pub fn draw(
     let (w, h) = (layout.size.0 * s, layout.size.1 * s);
     let mut c = Canvas::new(w.max(1) as u32, h.max(1) as u32);
     c.set_preedit(preedit.cloned());
+    c.set_clock(clock);
     if let Some(g) = layout.frame {
         let state = FrameState {
             title: &d.title,

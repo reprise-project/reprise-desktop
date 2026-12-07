@@ -327,6 +327,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         icons_deferred: false,
         icon_jobs: Default::default(),
         blink_armed: false,
+        motion: Default::default(),
         shm_trouble: Default::default(),
         shm_retry: false,
         paste_wait: Default::default(),

@@ -212,7 +212,7 @@ fn confirm_delete_is_pinned_in_every_interface_at_1_and_2() {
         for (name, d) in confirm_deletes() {
             for s in [1, 2] {
                 let l = DialogLayout::compute_at(&theme, &text, &d, s);
-                let c = draw(
+                let c = draw_at(
                     &theme.scaled(s),
                     text.for_output(s),
                     &l,
@@ -224,6 +224,7 @@ fn confirm_delete_is_pinned_in_every_interface_at_1_and_2() {
                     Cues::NONE,
                     true,
                     true,
+                    None,
                     None,
                 );
                 let hash = reprisekit::pins::fnv(&c);
@@ -269,7 +270,7 @@ fn confirm_hide_fits_its_text() {
     let docs = Dialog::confirm_hide(Place::Documents, "Documents");
     assert_eq!(docs.text.split("\n\n").nth(1), folder_restore);
     let l = DialogLayout::compute(&theme, &text, &docs);
-    let c = draw(
+    let c = draw_at(
         &theme,
         &text,
         &l,
@@ -281,6 +282,7 @@ fn confirm_hide_fits_its_text() {
         Cues::ALL,
         true,
         true,
+        None,
         None,
     );
     let red = Color::rgb(255, 0, 0).argb();
@@ -430,7 +432,7 @@ fn end_program_sets_its_text_and_buttons_in_the_second_dialog_font() {
     let ui = DialogLayout::compute(&theme, &TextRenderer::load(&FontConfig::default()), &d);
     assert!(ui.lines.iter().all(|(r, _)| r.x == 58), "{:?}", ui.lines);
     assert_eq!(l.buttons[0], Rect::new(188, 204, 69, 23));
-    let c = draw(
+    let c = draw_at(
         &theme,
         &text,
         &l,
@@ -442,6 +444,7 @@ fn end_program_sets_its_text_and_buttons_in_the_second_dialog_font() {
         Cues::NONE,
         true,
         true,
+        None,
         None,
     );
     let b = l.buttons[0].inset(3);

@@ -878,6 +878,7 @@ fn unlock_side(state: &mut State, side: Side, fade: bool) {
     if !state.desktop_locked() {
         refocus(state, prev);
         state.rearm_consent();
+        state.redraw_top_dialog();
     }
     crate::access::touch(state);
     state.redraw_all();

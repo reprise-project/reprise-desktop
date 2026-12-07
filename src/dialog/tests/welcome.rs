@@ -86,7 +86,7 @@ fn under_glass_the_panels_are_framed_unless_they_are_always_blue() {
         let cancel = l.buttons[icons];
         assert_eq!((cancel.width, cancel.height), (BUTTON_W, BUTTON_H));
         assert_eq!(client.right() - cancel.right(), GLASS_WELCOME_MARGIN);
-        let c = draw(
+        let c = draw_at(
             &theme,
             &text,
             &l,
@@ -98,6 +98,7 @@ fn under_glass_the_panels_are_framed_unless_they_are_always_blue() {
             Cues::NONE,
             true,
             true,
+            None,
             None,
         );
         for (i, r) in row.iter().enumerate() {
@@ -163,7 +164,7 @@ fn assert_draws_as_the_power_panel(theme: &Theme, d: &Dialog, cancel: Option<&Th
         Some((2, Interaction::Hot)),
         Some((3, Interaction::Pressed)),
     ] {
-        let c = draw(
+        let c = draw_at(
             theme,
             &text,
             &l,
@@ -175,6 +176,7 @@ fn assert_draws_as_the_power_panel(theme: &Theme, d: &Dialog, cancel: Option<&Th
             Cues::ALL,
             true,
             true,
+            None,
             None,
         );
         let mut want = Canvas::new(lay.size.0 as u32, lay.size.1 as u32);
@@ -485,7 +487,7 @@ fn under_glass_and_onyx_the_focused_icon_button_pins_at_scale_1_and_2() {
             let mut drawn = Vec::new();
             for focus in ["turn off", "restart"] {
                 let l = DialogLayout::compute_at(&theme, &text, &d, s);
-                let c = draw(
+                let c = draw_at(
                     &theme.scaled(s),
                     text.for_output(s),
                     &l,
@@ -497,6 +499,7 @@ fn under_glass_and_onyx_the_focused_icon_button_pins_at_scale_1_and_2() {
                     dots,
                     true,
                     true,
+                    None,
                     None,
                 );
                 got.push((

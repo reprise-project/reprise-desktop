@@ -7,7 +7,7 @@ use reprisekit::controls::statusbar::{self, Panel, StatusBar};
 use reprisekit::controls::{combo, listview, rebar, toolbar};
 use reprisekit::look;
 use reprisekit::look::widgets::{
-    draw_hscrollbar, draw_marquee, draw_progress, draw_scroll_corner, draw_scrollbar,
+    draw_button, draw_hscrollbar, draw_marquee, draw_progress, draw_scroll_corner, draw_scrollbar,
     draw_size_grip, draw_trackbar, draw_vertical_trackbar,
 };
 use reprisekit::pointer::Interaction;
@@ -16,6 +16,7 @@ use reprisekit::text::{Align, TextRenderer};
 use reprisekit::textedit::Caret;
 use reprisekit::theme::{Color, FontConfig, Theme};
 use reprisekit::trackbar;
+use std::time::Duration;
 
 /// Glass's scrollbars on its face, 950x170: upright and lying bars in each state, then two bars meeting at their corner.
 pub fn render_glass_scrollbars(theme: &Theme) -> Canvas {
@@ -326,7 +327,8 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's progress bars, trackbars and a dialog's ? box, 950x430, in each state.
+/// Glass's progress bars, trackbars and a dialog's ? box, 950x430, in each state, with a
+/// default button's pulse at a clock.
 pub fn render_glass_ranges(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let p = theme.paint();
@@ -411,6 +413,30 @@ pub fn render_glass_ranges(theme: &Theme) -> Canvas {
             81,
         );
         draw_vertical_trackbar(&mut c, &p, &lay, enabled, focused, ptr);
+    }
+    // A default button at rest and at its pulse's peak.
+    for (i, at) in [Duration::ZERO, reprisekit::anim::PULSE_PERIOD / 2]
+        .into_iter()
+        .enumerate()
+    {
+        let mut b = c.scratch(75, 23);
+        b.fill_rect(b.bounds(), theme.colors.button_face);
+        b.set_clock(Some(at));
+        let r = Rect::new(0, 0, 75, 23);
+        let p = reprisekit::look::Paint { active: true, ..p };
+        draw_button(
+            &mut b,
+            &text,
+            &p,
+            r,
+            "OK",
+            true,
+            idle,
+            true,
+            false,
+            theme.fonts.size_px,
+        );
+        c.blit_canvas(500 + 85 * i as i32, 213, &b);
     }
     c
 }
