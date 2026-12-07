@@ -706,6 +706,35 @@ fn a_reply_note_its_sender_closes_while_queued_never_shows() {
 }
 
 #[test]
+fn a_classic_balloon_under_the_pointer_keeps_its_time_left_until_the_pointer_leaves() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    show(&mut h.state, note(1, "Mail"));
+    h.until("the balloon is drawn", |s| {
+        s.notify.stack.first().is_some_and(|b| b.drawn.is_some())
+    });
+    assert_eq!(
+        timeout_ms(h.state.notify.stack[0].item.note().unwrap()),
+        Some(DEFAULT_MS)
+    );
+    let b = &h.state.notify.stack[0];
+    let (r, (x, y)) = (
+        b.drawn.as_ref().unwrap().parts().body,
+        b.hit_at(Instant::now()),
+    );
+    let at = |o: i32, p: i32, len: i32| f64::from(o + (p + len / 2) / b.scale);
+    let (cx, cy) = (at(x, r.x, r.width), at(y, r.y, r.height));
+    h.pointer_to(cx, cy);
+    h.run_for(DEFAULT_MS as u64 + 1000);
+    assert!(balloon_up(&h.state), "held past its 7 s under the pointer");
+    h.pointer_to(10.0, 10.0);
+    h.run_for(1000);
+    assert!(balloon_up(&h.state), "the time it had left still runs");
+    h.run_for(DEFAULT_MS as u64);
+    assert!(!balloon_up(&h.state), "gone once its time left ran out");
+}
+
+#[test]
 fn buttons_skip_the_default_action_and_menu_rows_name_every_action() {
     let mut n = Notification::new(1, "Hi".into(), String::new());
     n.actions = vec![

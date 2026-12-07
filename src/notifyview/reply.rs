@@ -13,14 +13,13 @@ use super::motion::leave;
 use super::paint::paint;
 use super::stack::{Item, insert, new_balloon, overflow};
 use super::{
-    NotifyView, REASON_DISMISSED, cap, changed, close, drop_balloon, replying, sheets, timeout_ms,
+    NotifyView, REASON_DISMISSED, cap, changed, close, drop_balloon, replying, timeout_ms,
 };
 
 /// A key or the pointer in the replying balloon: its reply row gets another `REPLY_IDLE`.
 pub(super) fn reply_touched(state: &mut State) {
-    let sheets = sheets(state);
     if let Some(i) = replying(&state.notify) {
-        restart(&mut state.notify, i, reply_idle_ms(), sheets);
+        restart(&mut state.notify, i, reply_idle_ms());
         rearm(state);
     }
 }
@@ -75,7 +74,6 @@ pub(super) fn take_draft(drafts: &mut Vec<(u32, ReplyField)>, id: u32) -> ReplyF
 }
 
 fn expand(state: &mut State, i: usize, field: ReplyField) {
-    let sheets = sheets(state);
     let replies = state
         .notify
         .stack
@@ -84,7 +82,7 @@ fn expand(state: &mut State, i: usize, field: ReplyField) {
     if replies {
         let focused = field.focused;
         state.notify.stack[i].reply = Some(field);
-        restart(&mut state.notify, i, reply_idle_ms(), sheets);
+        restart(&mut state.notify, i, reply_idle_ms());
         if focused {
             state.restart_caret();
         }
@@ -93,12 +91,11 @@ fn expand(state: &mut State, i: usize, field: ReplyField) {
 }
 
 fn collapse(state: &mut State) -> Option<ReplyField> {
-    let sheets = sheets(state);
     let i = replying(&state.notify)?;
     let b = &mut state.notify.stack[i];
     let field = b.reply.take()?;
     let ms = b.item.note().and_then(timeout_ms);
-    restart(&mut state.notify, i, ms, sheets);
+    restart(&mut state.notify, i, ms);
     paint(state);
     Some(field)
 }
