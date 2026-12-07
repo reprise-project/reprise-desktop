@@ -240,6 +240,7 @@ impl Queue {
                 icon: None,
             }],
             grip: true,
+            slider: None,
         };
         let h = statusbar::height(&ctx.theme.controls());
         (bar, Rect::new(0, ctx.size.1 - h, ctx.size.0, h))

@@ -407,6 +407,7 @@ impl Volume {
                 icon: None,
             }],
             grip: false,
+            slider: None,
         };
         let h = statusbar::height(&ctx.theme.controls());
         let r = Rect::new(0, ctx.size.1 - fit::status_h(&ctx.theme), ctx.size.0, h);

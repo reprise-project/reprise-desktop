@@ -369,6 +369,7 @@ pub(crate) fn status_bar(t: &TaskMgr) -> StatusBar {
             ),
         ],
         grip: true,
+        slider: None,
     }
 }
 

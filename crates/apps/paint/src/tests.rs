@@ -1469,6 +1469,51 @@ fn the_status_bar_shows_the_pointer_and_the_selection_size() {
 }
 
 #[test]
+fn the_status_bars_zoom_slider_shows_and_sets_the_zoom() {
+    use reprisekit::controls::statusbar;
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(200, 120, WHITE);
+    let slider = |p: &Paint, ctx: &Ctx| {
+        let l = p.lay(ctx);
+        let (bar, r) = p.status(&l, ctx).unwrap();
+        let lay = statusbar::slider_layout(&bar, r, ctx.theme.text).expect("the slider fits");
+        (bar.panels[3].text.clone(), lay)
+    };
+    let (zoom, lay) = slider(&p, &ctx);
+    assert_eq!(zoom, "100%");
+    let (x, y) = (lay.thumb.right() + 4, lay.thumb.y + lay.thumb.height / 2);
+    p.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
+    p.event(MAIN, release(x, y, BTN_LEFT), &mut ctx);
+    assert_eq!(p.zoom, 2, "a click right of the thumb steps once");
+    let (zoom, lay) = slider(&p, &ctx);
+    assert_eq!(zoom, "200%");
+    let (tx, ty) = (lay.thumb.x + lay.thumb.width / 2, lay.thumb.y + 4);
+    p.event(MAIN, press(tx, ty, BTN_LEFT), &mut ctx);
+    assert_eq!(p.zoom_thumb, Interaction::Pressed);
+    p.event(MAIN, motion(lay.ticks[4], ty), &mut ctx);
+    assert_eq!(p.zoom, view::ZOOMS[4]);
+    p.event(MAIN, motion(lay.ticks[5] + 40, ty), &mut ctx);
+    p.event(MAIN, release(lay.ticks[5] + 40, ty, BTN_LEFT), &mut ctx);
+    assert_eq!((p.zoom, p.zoom_thumb), (8, Interaction::Idle));
+    assert_eq!(slider(&p, &ctx).0, "800%");
+    let (bar, _) = p.status(&p.lay(&ctx), &ctx).unwrap();
+    let read = bar.slider.map(|s| (s.value, s.values[s.track.pos]));
+    assert_eq!(read, Some(("800%".into(), 800)), "a reader hears the zoom");
+}
+
+#[test]
+fn a_narrow_status_bar_drops_the_zoom_slider() {
+    use reprisekit::controls::statusbar;
+    let mut ctx = test_ctx();
+    ctx.size = view::MIN_SIZE;
+    let p = Paint::new(None);
+    let l = p.lay(&ctx);
+    let (bar, r) = p.status(&l, &ctx).unwrap();
+    assert_eq!(statusbar::slider_layout(&bar, r, ctx.theme.text), None);
+}
+
+#[test]
 fn at_text_150_the_first_window_and_the_status_fields_grow() {
     let mut p = Paint::new(None);
     p.forms = Theme::default().with_form_text(150);

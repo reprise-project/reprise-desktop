@@ -163,6 +163,7 @@ pub fn render_glass_lists(theme: &Theme) -> Canvas {
                 },
             ],
             grip,
+            slider: None,
         };
         let bar = Rect::new(10, 160 + i as i32 * (h + 10), 600, h);
         statusbar::draw(&mut c, &text, &p, &sb, bar, theme.fonts.size_px);

@@ -2,15 +2,20 @@
 //! sizing grip in the corner. A 22 px bar of 18 px panels with 2 px of face
 //! above and below, a 2 px gap, text 11 px in. Panels span the whole client
 //! width; the grip reserves nothing and sits 1 px inside the last panel's
-//! recess. A panel may carry an icon, 16 px at 100% text ([`icon_px`]).
+//! recess. A panel may carry an icon, 16 px at 100% text ([`icon_px`]). A [`Slider`] sits at
+//! the right end, 2 px past the last panel and 2 px clear of the grip's room or the bar's end;
+//! the panels share what is left, and a bar too narrow for it beside the fixed panels drops it.
 
 use crate::access::{self, Tree, accesskit};
 use crate::look::Paint;
+use crate::look::widgets::draw_trackbar;
 use crate::look::widgets::statusbar as widgets;
 use crate::metrics::ControlMetrics;
+use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::TextUnits;
+use crate::trackbar::{self, TrackBar};
 use accesskit::{NodeId, Role};
 
 /// The bar's height in Classic; a look sets its own ([`height`]).
@@ -51,23 +56,75 @@ pub struct Panel {
     pub icon: Option<Canvas>,
 }
 
+/// An unticked trackbar at the bar's right end, such as a zoom slider.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slider {
+    pub track: TrackBar,
+    /// Its channel's width at 100% text.
+    pub width: i32,
+    pub thumb: Interaction,
+    /// Its name for a screen reader.
+    pub name: String,
+    /// What a screen reader reads each step as, such as a zoom in percent.
+    pub values: Vec<i32>,
+    /// The thumb's step in words, such as "100%".
+    pub value: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct StatusBar {
     pub panels: Vec<Panel>,
     pub grip: bool,
+    pub slider: Option<Slider>,
 }
 
-/// The panels in `r`, their fixed widths and their height grown with the text by `u`.
-pub fn layout(sb: &StatusBar, r: Rect, u: TextUnits) -> Vec<Rect> {
+/// The fixed panels' widths and the gaps between all the panels.
+fn fixed_width(sb: &StatusBar, u: TextUnits) -> i32 {
     let fixed: i32 = sb
         .panels
         .iter()
         .filter(|p| p.width > 0)
         .map(|p| u.len(p.width))
         .sum();
-    let gaps = GAP * (sb.panels.len().saturating_sub(1)) as i32;
+    fixed + GAP * (sb.panels.len().saturating_sub(1)) as i32
+}
+
+/// What the slider takes off the panels' end of `r`: its gaps, its width and the grip's room
+/// when the bar has a grip; 0 with no slider or none that fits.
+fn slider_room(sb: &StatusBar, r: Rect, u: TextUnits) -> i32 {
+    let Some(sl) = &sb.slider else {
+        return 0;
+    };
+    let grip = if sb.grip { GRIP + 1 } else { 0 };
+    let room = GAP + u.len(sl.width) + GAP + grip;
+    match fixed_width(sb, u) + room > r.width {
+        true => 0,
+        false => room,
+    }
+}
+
+/// The slider's trackbar in `r`, its thumb centred down the bar and grown with the text; its
+/// bounds are the bar's height over the channel, where a press reaches it. `None` when the bar
+/// has no slider or is too narrow for it.
+pub fn slider_layout(sb: &StatusBar, r: Rect, u: TextUnits) -> Option<trackbar::Layout> {
+    let sl = sb.slider.as_ref()?;
+    let room = slider_room(sb, r, u);
+    if room == 0 {
+        return None;
+    }
+    let (k, w) = (u.small(), u.len(sl.width));
+    let x = r.right() - room + GAP;
+    let y = r.y + (r.height - k * trackbar::THUMB_H) / 2;
+    let mut lay = trackbar::layout_grown(&sl.track.untick(), x, y, w, k);
+    lay.bounds = Rect::new(x, r.y, w, r.height);
+    Some(lay)
+}
+
+/// The panels in `r`, their fixed widths and their height grown with the text by `u`.
+pub fn layout(sb: &StatusBar, r: Rect, u: TextUnits) -> Vec<Rect> {
     let flex = sb.panels.iter().filter(|p| p.width <= 0).count().max(1) as i32;
-    let spare = (r.width - fixed - gaps).max(0) / flex;
+    let room = slider_room(sb, r, u);
+    let spare = (r.width - room - fixed_width(sb, u)).max(0) / flex;
     let mut out = Vec::with_capacity(sb.panels.len());
     let mut x = r.x;
     for p in &sb.panels {
@@ -88,8 +145,13 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, sb: &StatusBar, r: R
     let bar = r.scaled(s);
     widgets::draw_bar(c, p, bar);
     let rects = layout(sb, r, p.text);
+    let slider = slider_layout(sb, r, p.text);
     for (i, (panel, rect)) in sb.panels.iter().zip(&rects).enumerate() {
-        let next = rects.get(i + 1).map(|n| n.x * s);
+        let next = rects
+            .get(i + 1)
+            .map(|n| n.x)
+            .or(slider.as_ref().map(|l| l.bounds.x))
+            .map(|x| x * s);
         let boxes = widgets::draw_pane(c, p, bar, rect.scaled(s), next, sb.grip, i == 0);
         let pr = boxes.text;
         let pad = match &panel.icon {
@@ -109,6 +171,9 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, sb: &StatusBar, r: R
         let shown = text.ellipsize(&panel.text, room, false, px);
         text.draw(c, t, &shown, false, cs.button_text, Align::Left, px);
     }
+    if let (Some(sl), Some(lay)) = (&sb.slider, &slider) {
+        draw_trackbar(c, p, lay, sl.track.enabled, false, sl.thumb);
+    }
     if sb.grip {
         widgets::draw_grip(c, p, bar, grip_rect(r).scaled(s));
     }
@@ -119,6 +184,26 @@ pub fn access(sb: &StatusBar, r: Rect, u: TextUnits, tree: &mut Tree, parent: No
     for (i, (p, pr)) in sb.panels.iter().zip(layout(sb, r, u)).enumerate() {
         if !p.text.is_empty() {
             tree.push(id, i, access::static_text(pr, &p.text, true));
+        }
+    }
+    if let (Some(sl), Some(lay)) = (&sb.slider, slider_layout(sb, r, u)) {
+        let n = trackbar::access(&sl.track, &lay, tree, id, "slider");
+        if let Some(node) = tree.get_mut(n) {
+            node.set_label(sl.name.as_str());
+            node.set_value(sl.value.as_str());
+            // A pointer-only control: no key reaches it, and its steps need not be even.
+            node.remove_action(accesskit::Action::Focus);
+            node.clear_numeric_value_step();
+            let at = |i: usize| sl.values.get(i).map(|&v| f64::from(v));
+            if let (Some(now), Some(min), Some(max)) = (
+                at(sl.track.pos),
+                at(0),
+                at(sl.track.count.saturating_sub(1)),
+            ) {
+                node.set_numeric_value(now);
+                node.set_min_numeric_value(min);
+                node.set_max_numeric_value(max);
+            }
         }
     }
     id
@@ -148,6 +233,7 @@ mod tests {
                 },
             ],
             grip: true,
+            slider: None,
         }
     }
 
@@ -206,6 +292,7 @@ mod tests {
                 icon: None,
             }],
             grip: false,
+            slider: None,
         };
         draw(&mut c, &text, &classic_paint(cs, 1), &sb, r, 11);
         let p = layout(&sb, r, TextUnits::ONE)[0];
@@ -234,6 +321,7 @@ mod tests {
                 icon: None,
             }],
             grip: false,
+            slider: None,
         };
         let mut c = Canvas::new(200, HEIGHT as u32);
         c.fill_rect(c.bounds(), cs.button_face);
@@ -363,6 +451,7 @@ mod tests {
                     icon: Some(icon),
                 }],
                 grip: false,
+                slider: None,
             };
             let mut c = Canvas::new(400, r.height as u32);
             c.fill_rect(c.bounds(), cs.window);
@@ -420,6 +509,7 @@ mod tests {
                 icon: Some(icon),
             }],
             grip: false,
+            slider: None,
         };
         let r = Rect::new(PANEL_X, 643, 153, HEIGHT);
         let mut c = Canvas::new(900, 700);
@@ -470,6 +560,7 @@ mod tests {
         StatusBar {
             panels: vec![pane(0), pane(76), pane(153)],
             grip,
+            slider: None,
         }
     }
 
@@ -591,6 +682,90 @@ mod tests {
         }
     }
 
+    fn zoom_bar(grip: bool) -> StatusBar {
+        StatusBar {
+            slider: Some(Slider {
+                track: TrackBar::new(2, 6),
+                width: 100,
+                thumb: Interaction::Idle,
+                name: "Zoom".into(),
+                values: vec![100, 200, 300, 400, 600, 800],
+                value: "300%".into(),
+            }),
+            ..explorer_bar(grip)
+        }
+    }
+
+    #[test]
+    fn the_slider_sits_between_the_panels_and_the_grip() {
+        let r = Rect::new(0, 100, 600, HEIGHT);
+        let sb = zoom_bar(true);
+        let panels = layout(&sb, r, TextUnits::ONE);
+        let lay = slider_layout(&sb, r, TextUnits::ONE).expect("it fits");
+        assert_eq!(lay.bounds, Rect::new(600 - 17 - 2 - 100, 100, 100, HEIGHT));
+        assert_eq!(panels[2].right() + 2, lay.bounds.x);
+        assert_eq!((lay.thumb.y, lay.thumb.height), (100, 21));
+        assert!(!lay.ticked);
+        assert_eq!(panels[0].width, 600 - 17 - 2 - 100 - 2 - 76 - 153 - 4);
+        let bare = slider_layout(&zoom_bar(false), r, TextUnits::ONE).expect("it fits");
+        assert_eq!(
+            bare.bounds.right(),
+            600 - 2,
+            "no grip: 2 px short of the bar's end"
+        );
+        let long = Rect::new(0, 100, 1000, 2 * HEIGHT);
+        let wide = slider_layout(&sb, long, TextUnits::new(22, 11)).expect("it fits at 200%");
+        assert_eq!((wide.bounds.width, wide.grow), (200, 2));
+        let narrow = Rect::new(0, 100, 300, HEIGHT);
+        assert_eq!(slider_layout(&sb, narrow, TextUnits::ONE), None);
+        let plain = layout(&explorer_bar(true), narrow, TextUnits::ONE);
+        assert_eq!(layout(&sb, narrow, TextUnits::ONE), plain);
+    }
+
+    #[test]
+    fn the_slider_reads_out_its_name_and_the_value_of_its_step() {
+        let r = Rect::new(0, 0, 600, HEIGHT);
+        let mut tree = Tree::new(access::node(Role::Window, r));
+        access(&zoom_bar(true), r, TextUnits::ONE, &mut tree, access::ROOT);
+        let id = tree
+            .find(Role::Slider, "Zoom")
+            .expect("a slider named Zoom");
+        let slider = tree.get(id).unwrap();
+        assert_eq!(slider.value(), Some("300%"));
+        assert_eq!(slider.numeric_value(), Some(300.0));
+        assert_eq!(
+            (slider.min_numeric_value(), slider.max_numeric_value()),
+            (Some(100.0), Some(800.0))
+        );
+        assert!(
+            !slider.supports_action(accesskit::Action::Focus),
+            "no key reaches it"
+        );
+    }
+
+    #[test]
+    fn a_bar_with_a_slider_is_pinned_in_each_look() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let theme = crate::interfaces::theme_for(look);
+            let text = TextRenderer::load(&theme.fonts);
+            let h = height(&theme.controls());
+            for s in [1, 2] {
+                let mut c = Canvas::new(600 * s as u32, 2 * h as u32 * s as u32);
+                let p = Paint { s, ..theme.paint() };
+                for (i, grip) in [true, false].into_iter().enumerate() {
+                    let r = Rect::new(0, i as i32 * h, 600, h);
+                    let px = theme.fonts.size_px * s as u32;
+                    draw(&mut c, text.for_output(s), &p, &zoom_bar(grip), r, px);
+                }
+                got.push((format!("{look:?} {s}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("controls/statusbar_slider", &got);
+    }
+
     /// Writes target/statusbar-preview.png for a visual check.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
@@ -621,6 +796,7 @@ mod tests {
                 },
             ],
             grip: true,
+            slider: None,
         };
         let r = Rect::new(0, 0, 792, HEIGHT);
         let mut c = Canvas::new(792, HEIGHT as u32);

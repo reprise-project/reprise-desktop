@@ -226,6 +226,7 @@ impl Notepad {
                 },
             ],
             grip: !ctx.maximized,
+            slider: None,
         };
         let h = statusbar::height(&ctx.theme.controls());
         let r = Rect::new(0, ctx.size.1 - h, ctx.size.0, h);

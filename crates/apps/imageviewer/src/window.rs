@@ -302,6 +302,7 @@ impl Viewer {
         let bar = StatusBar {
             panels,
             grip: !ctx.maximized && strip == 0,
+            slider: None,
         };
         let h = statusbar::height(&ctx.theme.controls());
         Some((bar, Rect::new(0, ctx.size.1 - strip - h, ctx.size.0, h)))

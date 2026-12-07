@@ -12,6 +12,7 @@ use reprisekit::controls::statusbar;
 use reprisekit::controls::toolbox::{self, Hit};
 use reprisekit::pointer::Shape;
 use reprisekit::textedit::{EditKey, keysym};
+use reprisekit::trackbar;
 use std::time::Instant;
 
 /// The most a sizing drag past the view's edge scrolls it a tick, in window px.
@@ -270,10 +271,21 @@ impl Paint {
         }
     }
 
-    /// Ends the toolbox button's press and a held scrollbar part; true when a bar let go.
+    /// Ends the toolbox button's press, a held scrollbar part and the zoom slider's drag; true
+    /// when a bar or the slider let go.
     fn release_bars(&mut self) -> bool {
         self.tool_pressed = None;
-        self.hscroll.release() | self.vscroll.release()
+        let slider = self.zoom_thumb == Interaction::Pressed;
+        if slider {
+            self.zoom_thumb = Interaction::Idle;
+        }
+        self.hscroll.release() | self.vscroll.release() | slider
+    }
+
+    /// The status bar's zoom slider, when the bar shows it.
+    fn zoom_slider(&self, l: &view::Lay, ctx: &Ctx) -> Option<trackbar::Layout> {
+        let (bar, r) = self.status(l, ctx)?;
+        statusbar::slider_layout(&bar, r, ctx.theme.text)
     }
 
     /// Ends the drag on the picture at `at`, committed as its button's release commits it.
@@ -429,6 +441,16 @@ impl Paint {
                     {
                         return Reply::resize();
                     }
+                    if let Some(lay) = self.zoom_slider(&l, ctx)
+                        && let Some(hit) = trackbar::hit(&lay, x, y)
+                    {
+                        match hit {
+                            trackbar::Hit::Thumb => self.zoom_thumb = Interaction::Pressed,
+                            trackbar::Hit::Left => self.zoom_by(-1, ctx),
+                            trackbar::Hit::Right => self.zoom_by(1, ctx),
+                        }
+                        return Reply::redraw();
+                    }
                 }
                 if l.tools.contains(x, y) {
                     let tb = self.toolbox(1, ctx);
@@ -554,6 +576,18 @@ impl Paint {
                     return Reply::redraw();
                 }
                 let title = self.bar.hover(x, y, &lay);
+                let near = l.status.is_some_and(|r| r.contains(x, y));
+                let slider = (near || self.zoom_thumb != Interaction::Idle)
+                    .then(|| self.zoom_slider(&l, ctx))
+                    .flatten();
+                if self.zoom_thumb == Interaction::Pressed {
+                    let z = slider.map_or(self.zoom, |s| view::ZOOMS[trackbar::position_at(&s, x)]);
+                    if z == self.zoom {
+                        return Reply::none();
+                    }
+                    self.zoom_to(z, None, ctx);
+                    return Reply::redraw();
+                }
                 if self.sizing.is_some() {
                     return self.sizing_motion(x, y, ctx);
                 }
@@ -590,6 +624,11 @@ impl Paint {
                     _ => None,
                 };
                 let tool_lit = std::mem::replace(&mut self.tool_hot, hot) != hot;
+                let thumb = match slider.is_some_and(|s| s.thumb.contains(x, y)) {
+                    true => Interaction::Hot,
+                    false => Interaction::Idle,
+                };
+                let thumb_lit = std::mem::replace(&mut self.zoom_thumb, thumb) != thumb;
                 let at = self.to_picture(&l, x, y);
                 let on = (l.view.contains(x, y) || self.held.is_some()).then_some(at);
                 let moved = std::mem::replace(&mut self.hover, on) != on;
@@ -600,7 +639,7 @@ impl Paint {
                 } else {
                     false
                 };
-                let styled = (lit || tool_lit || title) && ctx.styled();
+                let styled = (lit || tool_lit || thumb_lit || title) && ctx.styled();
                 if drew || moved || styled {
                     Reply::redraw()
                 } else {
@@ -621,8 +660,12 @@ impl Paint {
                 let title = self.bar.leave();
                 let bars = self.hscroll.leave() | self.vscroll.leave();
                 let hot = self.tool_hot.take().is_some();
+                let thumb = self.zoom_thumb == Interaction::Hot;
+                if thumb {
+                    self.zoom_thumb = Interaction::Idle;
+                }
                 let hover = self.hover.take().is_some() && self.held.is_none();
-                if hover || ((title || bars || hot) && ctx.styled()) {
+                if hover || ((title || bars || hot || thumb) && ctx.styled()) {
                     Reply::redraw()
                 } else {
                     Reply::none()
