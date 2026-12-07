@@ -9,7 +9,7 @@
 //! picture box; a look's icon grid laid out this way may take the preview well under its title
 //! band ([`SwitcherLayout::thumbnails_with_well`]). [`hit`] finds the entry under the pointer in either. `controls::switcher` draws Classic's panels.
 
-use crate::anim::{Ease, Tween};
+use crate::anim::{self, Ease, RectGlide, Tween};
 use crate::raster::{Canvas, Insets, Rect};
 use crate::theme::TextUnits;
 use std::time::Instant;
@@ -142,8 +142,7 @@ pub const GLIDE_MS: u32 = 80;
 /// while it glides starts a new glide from where the box is drawn, so held keys never queue motion.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Glide<T> {
-    from: [f64; 4],
-    motion: Tween,
+    motion: RectGlide,
     was: T,
     title: Tween,
 }
@@ -155,15 +154,14 @@ impl<T: Copy> Glide<T> {
     /// its level while the other gives way to the new one.
     pub fn start(last: Option<Glide<T>>, left: Rect, was: T, now: Instant) -> Glide<T> {
         let last = last.filter(|g| !g.settled(now));
-        let from = last.map_or_else(|| corners(left), |g| g.at(left, now));
+        let from = last.map_or_else(|| anim::edges(left), |g| g.motion.edges(left, now));
         let (was, level) = match last {
             Some(g) if g.title_level(now) < 0.5 => (g.was, g.title_level(now)),
             Some(g) => (was, 1.0 - g.title_level(now)),
             None => (was, 0.0),
         };
         Glide {
-            from,
-            motion: Tween::new(0.0, 1.0, now, GLIDE_MS, Ease::Out),
+            motion: RectGlide::new(from, now, GLIDE_MS, Ease::Out),
             was,
             title: Tween::new(f64::from(level), 1.0, now, GLIDE_MS, Ease::Out),
         }
@@ -171,10 +169,7 @@ impl<T: Copy> Glide<T> {
 
     /// The box's rect at `now` gliding toward `to` (logical), in device pixels at `scale`.
     pub fn rect(&self, to: Rect, scale: i32, now: Instant) -> Rect {
-        let [x, y, r, b] = self
-            .at(to, now)
-            .map(|v| (v * f64::from(scale.max(1))).round() as i32);
-        Rect::new(x, y, r - x, b - y)
+        self.motion.rect(to, scale, now)
     }
 
     /// The entry the outgoing title names.
@@ -190,17 +185,6 @@ impl<T: Copy> Glide<T> {
     pub fn settled(&self, now: Instant) -> bool {
         self.motion.settled(now) && self.title.settled(now)
     }
-
-    /// Left, top, right and bottom at `now`, logical.
-    fn at(&self, to: Rect, now: Instant) -> [f64; 4] {
-        let t = self.motion.value(now);
-        let to = corners(to);
-        std::array::from_fn(|i| self.from[i] + (to[i] - self.from[i]) * t)
-    }
-}
-
-fn corners(r: Rect) -> [f64; 4] {
-    [r.x, r.y, r.right(), r.bottom()].map(f64::from)
 }
 
 /// The panel's rect (in `area`'s coordinates), each shown entry's cell relative to the panel's

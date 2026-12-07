@@ -30,7 +30,7 @@
 use std::time::{Duration, Instant};
 
 use reprisekit::{
-    anim::{Ease, HoverFade, Slide},
+    anim::{self, Ease, HoverFade, RectGlide},
     controls::taskpreview::{self, Cell, Grid, Media, PanelKey, TaskPreviewLayout},
     controls::volumepopup::{NowPlaying, Transport},
     interfaces,
@@ -121,8 +121,9 @@ struct GlideFrame {
     buffer: BufferId,
     output: Output,
     grid: Grid,
-    /// Left, top, right and bottom, so edges two panels share hold still.
-    edges: [Slide; 4],
+    /// Where it glides to, edge by edge, so edges two panels share hold still.
+    to: Rect,
+    glide: RectGlide,
     /// The rect and scale last drawn.
     drawn: Option<(Rect, i32)>,
     fade: HoverFade,
@@ -130,23 +131,18 @@ struct GlideFrame {
 
 impl GlideFrame {
     fn at(&self, now: Instant) -> Rect {
-        let [l, t, r, b] = self.edges.map(|e| e.x(now));
-        Rect::new(l, t, r - l, b - t)
+        self.glide.rect(self.to, 1, now)
     }
 
     fn glided(&self, now: Instant) -> bool {
-        self.edges.iter().all(|e| e.settled(now))
+        self.glide.settled(now)
     }
 
     /// Glides from `from` to `to`, starting at `now`.
     fn aim(&mut self, from: Rect, to: Rect, now: Instant) {
-        let (f, t) = (edges(from), edges(to));
-        self.edges = std::array::from_fn(|k| Slide::new(f[k], t[k], now, GLIDE_MS, GLIDE_EASE));
+        self.to = to;
+        self.glide = RectGlide::new(anim::edges(from), now, GLIDE_MS, GLIDE_EASE);
     }
-}
-
-fn edges(r: Rect) -> [i32; 4] {
-    [r.x, r.y, r.right(), r.bottom()]
 }
 
 struct Panel {
@@ -957,7 +953,8 @@ fn enframe(state: &mut State, now: Instant) {
         buffer,
         output,
         grid,
-        edges: [Slide::default(); 4],
+        to: rect,
+        glide: RectGlide::default(),
         drawn: None,
         fade,
     };

@@ -214,6 +214,50 @@ impl Tween {
     }
 }
 
+/// A rect gliding from where it was drawn toward a target its host names at each read. Each
+/// edge moves along one eased curve, so an edge the two share holds still. A host that aims it
+/// elsewhere mid-glide starts a new one from [`RectGlide::edges`], so no motion queues.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RectGlide {
+    from: [f64; 4],
+    motion: Tween,
+}
+
+impl RectGlide {
+    /// A glide from the left, top, right and bottom `from`, over `ms` eased by `ease`, starting
+    /// at `now`.
+    pub fn new(from: [f64; 4], now: Instant, ms: u32, ease: Ease) -> RectGlide {
+        RectGlide {
+            from,
+            motion: Tween::new(0.0, 1.0, now, ms, ease),
+        }
+    }
+
+    /// Left, top, right and bottom at `now` on the way to `to`.
+    pub fn edges(&self, to: Rect, now: Instant) -> [f64; 4] {
+        let t = self.motion.value(now);
+        let to = edges(to);
+        std::array::from_fn(|i| self.from[i] + (to[i] - self.from[i]) * t)
+    }
+
+    /// The rect at `now` on the way to `to`, its edges times `scale` rounded to whole pixels.
+    pub fn rect(&self, to: Rect, scale: i32, now: Instant) -> Rect {
+        let [x, y, r, b] = self
+            .edges(to, now)
+            .map(|v| (v * f64::from(scale.max(1))).round() as i32);
+        Rect::new(x, y, r - x, b - y)
+    }
+
+    pub fn settled(&self, now: Instant) -> bool {
+        self.motion.settled(now)
+    }
+}
+
+/// `r`'s left, top, right and bottom.
+pub fn edges(r: Rect) -> [f64; 4] {
+    [r.x, r.y, r.right(), r.bottom()].map(f64::from)
+}
+
 /// The side a menu unrolls from as it opens: the one facing what opened it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnrollFrom {
@@ -329,6 +373,28 @@ pub fn glint(t: Duration) -> (Option<f64>, Duration) {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_rect_glide_runs_from_its_start_to_the_target_with_shared_edges_still() {
+        let now = Instant::now();
+        let ms = |n| now + Duration::from_millis(n);
+        let from = Rect::new(10, 20, 100, 50);
+        let to = Rect::new(60, 20, 150, 80);
+        let g = RectGlide::new(edges(from), now, 100, Ease::Linear);
+        assert_eq!(g.rect(to, 1, now), from);
+        let mid = g.rect(to, 1, ms(50));
+        assert_eq!(mid, Rect::new(35, 20, 125, 65));
+        assert!(!g.settled(ms(50)));
+        assert!(g.settled(ms(100)));
+        assert_eq!(g.rect(to, 2, ms(100)), Rect::new(120, 40, 300, 160));
+
+        let turned = RectGlide::new(g.edges(to, ms(50)), ms(100), 100, Ease::Out);
+        assert_eq!(
+            turned.rect(from, 1, ms(100)),
+            mid,
+            "leaves from where it was"
+        );
+    }
 
     #[test]
     fn a_pulse_rests_at_zero_peaks_mid_period_and_comes_back() {
