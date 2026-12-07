@@ -72,6 +72,17 @@ save-button = Save
 encoding-label = &Encoding:
 # Open's first Encoding row: the file's BOM, else whether it is valid UTF-8, picks the encoding.
 encoding-auto = Auto-Detect
+# An encoding's name in the Encoding rows, the status bar and sentences; $encoding is utf-8,
+# utf-8-bom, utf-16-le, utf-16-be, utf-16 (either byte order) or cp1252.
+encoding-name =
+    { $encoding ->
+        [utf-8-bom] UTF-8 with BOM
+        [utf-16-le] UTF-16 LE
+        [utf-16-be] UTF-16 BE
+        [utf-16] UTF-16
+        [cp1252] Western (CP1252)
+       *[utf-8] UTF-8
+    }
 # A filter keeps its pattern in brackets: the file dialog matches names against it.
 filter-text = Text Documents (*.txt)
 filter-all = All Files (*.*)

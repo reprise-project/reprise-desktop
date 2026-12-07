@@ -221,7 +221,7 @@ impl Notepad {
             LineEnd::Crlf => "crlf",
             LineEnd::Cr => "cr",
         };
-        let encoding = ENCODINGS[self.format.encoding_row()].0;
+        let encoding = shown_encoding(ENCODINGS[self.format.encoding_row()].0);
         let bar = StatusBar {
             panels: vec![
                 Panel {
@@ -240,7 +240,7 @@ impl Notepad {
                 },
                 panel(self.bar_text(), position_panel_w(ctx)),
                 panel(tr!("status-line-end", end = line_end), LINE_END_PANEL_W),
-                panel(encoding.to_string(), ENCODING_PANEL_W),
+                panel(encoding, ENCODING_PANEL_W),
                 panel(tr!("status-zoom", percent = self.zoom), ZOOM_PANEL_W),
             ],
             grip: !ctx.maximized,

@@ -23,7 +23,8 @@ reprisekit::strings!("notepad");
 use dialogs::{Ask, FormStep, form_event, goto_form, ok_box};
 use document::{
     ENCODINGS, Encoding, Format, MAX_RECOVERED_BYTES, READ_AS, Stamp, Undecodable, encode,
-    encoding_name, open_failed_text, read_recovered, recovered_in, recovery_dir, write_recovery,
+    encoding_name, open_failed_text, read_recovered, recovered_in, recovery_dir, shown_encoding,
+    write_recovery,
 };
 use drop::Hover;
 use menu::menus;
