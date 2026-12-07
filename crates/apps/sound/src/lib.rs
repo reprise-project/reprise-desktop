@@ -113,7 +113,7 @@ struct Sound {
     config: Option<repriseconf::ConfigWatch>,
     /// The recorders behind the device rows' meters; `None` before the event loop starts.
     meters: Option<Meters>,
-    /// The compositor suspended the sheet's window (minimized or a tab behind another).
+    /// The compositor suspended the sheet's window: nothing of it shows.
     suspended: bool,
     /// When the meters last redrew the sheet.
     meters_drawn: Option<Instant>,

@@ -226,6 +226,20 @@ impl State {
     pub fn on_parent_changed(&mut self, w: WindowId) {
         self.refresh_prompt(w);
         self.ownership_changed(w);
+        // An owner on another desktop takes a mapped `w` there; losing it brings `w` back.
+        if let Some(tree) = self.win(w).filter(|x| x.mapped).map(|x| x.tree) {
+            let here = self.on_current_desktop(w);
+            let moved = match self.scene.enabled(tree) {
+                true => !here,
+                false => here && !self.minimized_along_chain(w),
+            };
+            if moved {
+                self.desktops_changed();
+                if !self.desktop_locked() && self.focused.is_none() {
+                    self.focus_top();
+                }
+            }
+        }
         if !self.win(w).is_some_and(|x| x.mapped) || self.owner(w).is_none() {
             return;
         }

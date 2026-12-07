@@ -625,6 +625,19 @@ mod tests {
     }
 
     #[test]
+    fn a_mini_view_keeps_its_window_on_another_desktop_awake_until_the_lock() {
+        let (mut h, _c, t) = desk();
+        open(&mut h, t);
+        h.state.set_desktop_count(2);
+        h.state.move_to_desktop(&[t.id], 1);
+        assert!(!suspended(&h, t), "its picture needs the client drawing");
+        crate::lockview::lock(&mut h.state);
+        assert!(suspended(&h, t), "the lock covers the Mini View");
+        crate::lockview::unlock(&mut h.state);
+        assert!(!suspended(&h, t));
+    }
+
+    #[test]
     fn sizing_a_minimized_windows_mini_view_sends_it_no_configure() {
         let (mut h, mut c, t) = desk();
         let id = open(&mut h, t);

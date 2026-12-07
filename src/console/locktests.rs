@@ -657,3 +657,41 @@ fn a_key_bounced_before_lock_mode_and_let_go_in_it_comes_up_after() {
     let keyboard = h.state.seat.get_keyboard().unwrap();
     assert_eq!(keyboard.pressed_keys(), Default::default(), "x is up");
 }
+
+#[test]
+fn in_lock_mode_only_the_remote_sides_lock_suspends_windows() {
+    let (mut h, _portal, _lock) = in_lock_mode();
+    hunter2(&mut h);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "app", 300, 200);
+    h.roundtrip(&mut c);
+    assert!(h.state.console_locked());
+    assert!(!c.heard_suspended(t), "the remote side sees it");
+    h.from(InputSource::Remote, lockview::lock_desktop);
+    h.roundtrip(&mut c);
+    assert!(c.heard_suspended(t), "the remote side's lock covers it");
+    remote_submit(&mut h, "hunter2");
+    settle(&mut h);
+    h.roundtrip(&mut c);
+    assert!(h.state.console_locked(), "the console stays locked");
+    assert!(!c.heard_suspended(t), "the remote side unlocked");
+}
+
+#[test]
+fn lock_mode_ending_under_the_remote_lock_never_wakes_a_window() {
+    let (mut h, mut portal, lock) = in_lock_mode();
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "app", 300, 200);
+    h.from(InputSource::Remote, lockview::lock_desktop);
+    h.roundtrip(&mut c);
+    assert!(c.heard_suspended(t));
+    let heard = c.side.shells[t.shell].suspended.len();
+    lock.object.destroy();
+    h.roundtrip(&mut portal);
+    h.roundtrip(&mut c);
+    assert!(h.state.console_locked(), "the console's lock stays");
+    assert!(
+        !c.side.shells[t.shell].suspended[heard..].contains(&false),
+        "no configure wakes it"
+    );
+}

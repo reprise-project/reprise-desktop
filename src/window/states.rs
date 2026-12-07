@@ -297,16 +297,18 @@ impl State {
         crate::idle::inhibition_changed(self);
     }
 
-    /// Sets xdg-shell's `suspended` on `w` when it is hidden (minimized or a tab behind another),
-    /// no live picture shows it (Mini View, a task button's panel, Alt+Tab) and no panel is about
-    /// to: a suspended client may stop drawing. Returns whether the state changed; the caller
-    /// sends the configure.
+    /// Sets xdg-shell's `suspended` on `w` while the desktop's lock is up, or while it is hidden
+    /// or off the shown desktop and no live picture, panel or capture keeps it awake. Returns
+    /// whether it changed; the caller sends the configure.
     pub(crate) fn mark_suspended(&self, w: WindowId) -> bool {
         let Some(win) = self.win(w) else {
             return false;
         };
-        let want =
-            win.hidden() && !self.live_previews.shows(w) && !self.task_preview.keeps_awake(w);
+        let hidden = win.hidden() || !self.on_current_desktop(w);
+        let awake = self.live_previews.shows(w)
+            || self.task_preview.keeps_awake(w)
+            || self.captures.shows_window(w);
+        let want = self.desktop_locked() || hidden && !awake;
         let Some(t) = win.xdg() else {
             return false;
         };
@@ -320,6 +322,19 @@ impl State {
             };
             true
         })
+    }
+
+    /// [`State::mark_suspended`] on every mapped window, configuring those that changed.
+    pub(crate) fn mark_all_suspended(&mut self) {
+        let mapped: Vec<WindowId> = (self.windows.iter())
+            .filter(|w| w.mapped)
+            .map(|w| w.id)
+            .collect();
+        for w in mapped {
+            if self.mark_suspended(w) {
+                self.send_configure(w);
+            }
+        }
     }
 
     pub fn set_minimized(&mut self, w: WindowId, on: bool) {

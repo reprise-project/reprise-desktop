@@ -189,6 +189,12 @@ fn shown(source: &ImageCaptureSource) -> Option<Shown> {
 }
 
 impl Captures {
+    /// Whether a capture session shows `w`, which keeps it awake while hidden.
+    pub fn shows_window(&self, w: WindowId) -> bool {
+        let w = Some(Shown::Window(w));
+        self.sessions.iter().any(|s| shown(&s.source()) == w)
+    }
+
     pub fn output_gone(&mut self, output: &Output) {
         let gone = Some(Shown::Output(output.clone()));
         self.stop(|s| s.is_none() || *s == gone);
@@ -1749,7 +1755,13 @@ impl ImageCopyCaptureHandler for State {
     }
 
     fn new_session(&mut self, session: Session) {
+        let shows = shown(&session.source());
         self.captures.sessions.push(session);
+        if let Some(Shown::Window(w)) = shows
+            && self.mark_suspended(w)
+        {
+            self.send_configure(w);
+        }
     }
 
     fn cursor_capture_constraints(
@@ -1829,6 +1841,7 @@ impl ImageCopyCaptureHandler for State {
     }
 
     fn session_destroyed(&mut self, session: SessionRef) {
+        let shows = shown(&session.source());
         self.captures.sessions.retain(|s| *s != session);
         self.captures.effects.retain(|(s, _)| *s != session);
         // smithay keeps every session, with what its user data holds, until told to let go.
@@ -1838,6 +1851,11 @@ impl ImageCopyCaptureHandler for State {
             .waiting
             .retain(|w| !matches!(w, Waiting::Ext { session: s, .. } if *s == session));
         crate::captureborder::refresh(self);
+        if let Some(Shown::Window(w)) = shows
+            && self.mark_suspended(w)
+        {
+            self.send_configure(w);
+        }
     }
 }
 
@@ -3072,6 +3090,37 @@ mod tests {
         buffer.destroy();
         client.roundtrip(&mut h);
         assert_eq!(held(&h), 0, "a destroyed buffer is let go");
+    }
+
+    #[test]
+    fn a_captured_window_on_another_desktop_stays_awake_until_the_lock_or_the_capture_ends() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 200, 100);
+        let size = super::window_size(&h.state, t.id).expect("mapped");
+        let mut client = h.connect_capture((size.w, size.h));
+        let s = client.window_session(&mut h);
+        h.state.set_desktop_count(2);
+        h.state.move_to_desktop(&[t.id], 1);
+        h.roundtrip(&mut c);
+        assert!(
+            !c.heard_suspended(t),
+            "its capture needs the client drawing"
+        );
+        crate::lockview::lock(&mut h.state);
+        h.roundtrip(&mut c);
+        assert!(c.heard_suspended(t), "the lock wins");
+        crate::lockview::unlock(&mut h.state);
+        h.roundtrip(&mut c);
+        assert!(!c.heard_suspended(t));
+        client.ext_end(&mut h, s);
+        h.roundtrip(&mut c);
+        assert!(c.heard_suspended(t), "the capture ended");
+        let s = client.window_session(&mut h);
+        h.roundtrip(&mut c);
+        assert!(!c.heard_suspended(t), "a new capture wakes it");
+        client.ext_end(&mut h, s);
     }
 
     #[test]
