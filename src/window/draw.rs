@@ -234,14 +234,12 @@ impl State {
             Rect::new(0, fh - e, fw, e),
         ];
         let whole = |at: (i32, i32)| Rect::new(-at.0, -at.1, fw * scale, fh * scale);
-        let layout = self.layout_box(None);
-        let limit = (layout.width * scale, layout.height * scale);
         for (sb, r) in edges.into_iter().zip(pieces) {
             if r.is_empty() {
                 self.scene.set_enabled(sb, false);
                 continue;
             }
-            let (cw, ch) = frame_canvas_size((r.width * scale, r.height * scale), limit);
+            let (cw, ch) = frame_canvas_size((r.width * scale, r.height * scale));
             let mut c = Canvas::new(cw, ch);
             reprisekit::look::draw_sheet(&mut c, &theme, whole((r.x * scale, r.y * scale)), sheet);
             upload_scaled(&mut self.scene, sb, &c, scale);
@@ -348,8 +346,6 @@ impl State {
         };
         let now = std::time::Instant::now();
         let geom = win.geom.scaled(scale);
-        let layout = self.layout_box(None);
-        let limit = (layout.width * scale, layout.height * scale);
         let title = win.title();
         let active = win.is_active(self.focused) && !self.carded(w);
         let state = FrameState {
@@ -381,7 +377,7 @@ impl State {
                 drawn.push((i, None));
                 continue;
             }
-            let (cw, ch) = frame_canvas_size((r.width, r.height), limit);
+            let (cw, ch) = frame_canvas_size((r.width, r.height));
             let mut canvas = Canvas::new(cw, ch);
             let at = geom.translated(r.x, r.y);
             reprisekit::look::draw_frame(

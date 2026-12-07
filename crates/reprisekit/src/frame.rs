@@ -495,12 +495,14 @@ pub fn caption_buttons(m: &Metrics, caption: Rect, gap: i32) -> [Rect; 3] {
     ]
 }
 
-/// Canvas for a strip of `size` device px on layout `limit` px: the client picks its surface size,
-/// so the strip is cut at layout.
-pub fn frame_canvas_size(size: (i32, i32), limit: (i32, i32)) -> (u32, u32) {
-    let w = size.0.min(limit.0.max(1)).max(1);
-    let h = size.1.min(limit.1.max(1)).max(1);
-    (w as u32, h as u32)
+/// The longest side of a frame strip's canvas, in device px: a texture side every GPU takes.
+pub const FRAME_CANVAS_MAX: i32 = 16384;
+
+/// Canvas for a strip of `size` device px, each side cut at [`FRAME_CANVAS_MAX`]: the client picks
+/// its size, and a strip is thin, so that bounds its area. Never cut at the outputs' size.
+pub fn frame_canvas_size(size: (i32, i32)) -> (u32, u32) {
+    let side = |v: i32| v.clamp(1, FRAME_CANVAS_MAX) as u32;
+    (side(size.0), side(size.1))
 }
 
 pub fn held_button(hit: FrameHit, pressed: CaptionButton) -> Option<CaptionButton> {
@@ -837,14 +839,11 @@ mod tests {
     }
 
     #[test]
-    fn frame_canvas_is_cut_at_the_layout() {
-        assert_eq!(frame_canvas_size((800, 600), (1920, 1080)), (800, 600));
-        assert_eq!(
-            frame_canvas_size((16384, 16384), (1920, 1080)),
-            (1920, 1080)
-        );
-        assert_eq!(frame_canvas_size((0, -3), (1920, 1080)), (1, 1));
-        assert_eq!(frame_canvas_size((800, 600), (0, 0)), (1, 1));
+    fn frame_canvas_keeps_the_strips_size_up_to_16384_a_side() {
+        assert_eq!(frame_canvas_size((2600, 30)), (2600, 30));
+        assert_eq!(frame_canvas_size((65534, 60)), (16384, 60));
+        assert_eq!(frame_canvas_size((8, 65534)), (8, 16384));
+        assert_eq!(frame_canvas_size((0, -3)), (1, 1));
     }
 
     #[test]
