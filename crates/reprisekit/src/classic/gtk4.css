@@ -317,6 +317,8 @@ notebook > header, notebook > header:backdrop {
 }
 notebook > header.top { box-shadow: inset 0 -1px @reprise_hilight; }
 notebook > header.top > tabs { margin: 0; padding: 0 2px; }
+/* GTK paints a later inset shadow over an earlier one: an unpicked tab lists the page's edge
+ * last, so the edge runs unbroken past it. */
 notebook > header.top > tabs > tab, notebook > header.top > tabs > tab:hover,
 notebook > header.top > tabs > tab:not(:checked), notebook > header.top > tabs > tab:backdrop {
   min-height: 15px;
@@ -329,8 +331,8 @@ notebook > header.top > tabs > tab:not(:checked), notebook > header.top > tabs >
   outline-color: @theme_fg_color;
   outline-offset: -3px;
   background-color: @theme_bg_color;
-  box-shadow: inset 0 -1px @reprise_hilight, inset -2px 0 @reprise_shadow,
-    inset 1px 1px @reprise_hilight, inset -1px 0 @reprise_dk_shadow;
+  box-shadow: inset -2px 0 @reprise_shadow, inset 1px 1px @reprise_hilight,
+    inset -1px 0 @reprise_dk_shadow, inset 0 -1px @reprise_hilight;
 }
 notebook > header.top > tabs > tab:checked, notebook > header.top > tabs > tab:checked:hover,
 notebook > header.top > tabs > tab:backdrop:checked {
@@ -378,20 +380,20 @@ notebook > header.bottom > tabs > tab, notebook > header.bottom > tabs > tab:hov
 notebook > header.bottom > tabs > tab:backdrop, notebook > header.bottom > tabs > tab:not(:checked) {
   margin: 0 0 2px 0;
   padding: 2px 6px 1px 6px;
-  box-shadow: inset 0 2px @reprise_dk_shadow, inset 0 1px @reprise_shadow,
-    inset 1px 0 @reprise_hilight, inset -2px -2px @reprise_shadow, inset -1px -1px @reprise_dk_shadow;
+  box-shadow: inset 1px 0 @reprise_hilight, inset -2px -2px @reprise_shadow,
+    inset -1px -1px @reprise_dk_shadow, inset 0 2px @reprise_dk_shadow, inset 0 1px @reprise_shadow;
 }
 notebook > header.left > tabs > tab, notebook > header.left > tabs > tab:hover,
 notebook > header.left > tabs > tab:backdrop, notebook > header.left > tabs > tab:not(:checked) {
   margin: 0 0 0 2px;
-  box-shadow: inset -1px 0 @reprise_hilight, inset 1px 1px @reprise_hilight,
-    inset 0 -2px @reprise_shadow, inset 0 -1px @reprise_dk_shadow;
+  box-shadow: inset 1px 1px @reprise_hilight, inset 0 -2px @reprise_shadow,
+    inset 0 -1px @reprise_dk_shadow, inset -1px 0 @reprise_hilight;
 }
 notebook > header.right > tabs > tab, notebook > header.right > tabs > tab:hover,
 notebook > header.right > tabs > tab:backdrop, notebook > header.right > tabs > tab:not(:checked) {
   margin: 0 2px 0 0;
-  box-shadow: inset 2px 0 @reprise_dk_shadow, inset 1px 0 @reprise_shadow,
-    inset 0 1px @reprise_hilight, inset -2px -2px @reprise_shadow, inset -1px -1px @reprise_dk_shadow;
+  box-shadow: inset 0 1px @reprise_hilight, inset -2px -2px @reprise_shadow,
+    inset -1px -1px @reprise_dk_shadow, inset 2px 0 @reprise_dk_shadow, inset 1px 0 @reprise_shadow;
 }
 notebook > header.bottom > tabs > tab:checked, notebook > header.bottom > tabs > tab:checked:hover,
 notebook > header.bottom > tabs > tab:backdrop:checked {
