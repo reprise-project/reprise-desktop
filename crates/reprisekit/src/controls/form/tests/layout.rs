@@ -493,3 +493,23 @@ fn a_named_picture_is_an_image_node_and_an_unnamed_one_is_left_out() {
     let images = tree.nodes().filter(|(_, n)| n.role() == Role::Image);
     assert_eq!(images.count(), 1, "one image node");
 }
+
+#[test]
+fn moving_an_item_keeps_each_items_fitted_rect() {
+    let mut f = Form::new(vec![
+        Item::button("deny", Rect::new(200, 40, 75, 23), "&Deny", true, true),
+        Item::button(
+            "allow",
+            Rect::new(10, 40, 75, 23),
+            "&Allow this request for good",
+            true,
+            false,
+        ),
+    ]);
+    drawn(&f, &Theme::default());
+    let rects = |f: &Form| ["allow", "deny"].map(|id| f.at(f.item(id).unwrap()));
+    let before = rects(&f);
+    assert!(before[0].width > 75, "the draw widens Allow for its label");
+    f.move_item("allow", 0);
+    assert_eq!(rects(&f), before);
+}

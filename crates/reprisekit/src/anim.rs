@@ -217,7 +217,7 @@ impl Tween {
 /// A rect gliding from where it was drawn toward a target its host names at each read. Each
 /// edge moves along one eased curve, so an edge the two share holds still. A host that aims it
 /// elsewhere mid-glide starts a new one from [`RectGlide::edges`], so no motion queues.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RectGlide {
     from: [f64; 4],
     motion: Tween,

@@ -71,7 +71,8 @@ impl Form {
     }
 
     /// Moves item `id` to index `to`, its place in Tab and reading order. The focus, the pointer's
-    /// part and a paste's field stay on their items; a drag and a pending double click end.
+    /// part, a paste's field, the label tip and the last draw's per-item caches stay on their
+    /// items; a drag and a pending double click end.
     pub fn move_item(&mut self, id: &str, to: usize) {
         let Some(from) = self.index_of(id) else {
             return;
@@ -91,6 +92,8 @@ impl Form {
         self.focus = self.focus.map(moved);
         self.pointer = self.pointer.carry(|(i, light)| Some((moved(i), light)));
         self.paste_to = self.paste_to.map(|(i, id)| (moved(i), id));
+        self.tip.move_item(moved);
+        self.rendered.move_item(from, to, moved);
         self.drag = None;
         self.field_drop = None;
         self.clicks = Default::default();
