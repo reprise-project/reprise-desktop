@@ -70,6 +70,8 @@ fn fills(cs: &ColorScheme, dir: &str, u: TextUnits) -> Vec<(&'static str, String
         ("radio_px", format!("{}px", u.len(RADIO))),
         ("mark_px", format!("{}px", u.small() * CHECK)),
         ("field_h", format!("{field}px")),
+        // GTK4's field holds its text with no padding: the GTK3 field's 3 px above and below.
+        ("field_box", format!("{}px", field + 6)),
         ("raised", stack(&edge_rings(cs, EdgeStyle::ButtonRaised))),
         (
             "window_raised",
@@ -551,7 +553,7 @@ mod tests {
             ("scale trough", "scale > trough"),
             (
                 "scale.horizontal.marks-before slider",
-                "scale > trough > slider",
+                "scale.horizontal.marks-before > trough > slider",
             ),
         ] {
             assert_eq!(shadow(&gtk4, sel4), shadow(&gtk3, sel3), "{sel4}");
@@ -1030,17 +1032,33 @@ mod tests {
             "box-shadow: {};",
             stack(&edge_rings(&cs, EdgeStyle::ButtonRaised))
         );
-        for (css, assets, [thumb, speckled, square, held, vertical]) in [(
-            sheet(&cs),
-            "assets",
-            [
-                "scale slider, scale slider:hover",
-                "scale slider:active, scale slider:disabled",
-                "scale.horizontal.marks-before slider, ",
-                "scale.horizontal.marks-before slider:active",
-                "scale.vertical slider, scale.vertical slider:hover, scale.vertical slider:active",
-            ],
-        )] {
+        let gtk4 = gtk4_bevels(&cs, TextUnits::ONE);
+        assert_filled(&gtk4);
+        for (css, assets, [thumb, speckled, square, held, vertical]) in [
+            (
+                sheet(&cs),
+                "assets",
+                [
+                    "scale slider, scale slider:hover",
+                    "scale slider:active, scale slider:disabled",
+                    "scale.horizontal.marks-before slider, ",
+                    "scale.horizontal.marks-before slider:active",
+                    "scale.vertical slider, scale.vertical slider:hover, scale.vertical slider:active",
+                ],
+            ),
+            (
+                gtk4,
+                "../gtk-3.0/assets",
+                [
+                    "scale > trough > slider, scale > trough > slider:hover",
+                    "scale > trough > slider:active, scale > trough > slider:disabled",
+                    "scale.horizontal.marks-before > trough > slider, ",
+                    "scale.horizontal.marks-before > trough > slider:active",
+                    "scale.vertical > trough > slider, scale.vertical > trough > slider:hover,\n\
+                     scale.vertical > trough > slider:active",
+                ],
+            ),
+        ] {
             let pointed = rule(&css, thumb);
             for want in [
                 "min-width: 11px;\n  min-height: 21px;".to_string(),
@@ -1207,6 +1225,7 @@ mod tests {
     #[test]
     fn spin_buttons_hide_gtks_icons_under_the_classic_arrows() {
         let cs = ColorScheme::default();
+        let b4 = "spinbutton:not(.vertical) > button.image-button";
         for (css, assets, button, [up, down, up_off, down_off, held, last]) in [
             (
                 sheet(&cs),
@@ -1219,6 +1238,19 @@ mod tests {
                     "spinbutton:not(.vertical) button.down:disabled".to_string(),
                     "spinbutton:not(.vertical) button:active, spinbutton:not(.vertical) button:backdrop:active".to_string(),
                     "spinbutton:not(.vertical) button:dir(ltr):last-child".to_string(),
+                ],
+            ),
+            (
+                gtk4_bevels(&cs, TextUnits::ONE),
+                "../gtk-3.0/assets",
+                format!("{b4}.up:not(.flat),\n{b4}.down:not(.flat),"),
+                [
+                    format!("{b4}.up:not(.flat) {{ background"),
+                    format!("{b4}.down:not(.flat) {{ background"),
+                    format!("{b4}.up:not(.flat):disabled {{ background"),
+                    format!("{b4}.down:not(.flat):disabled {{ background"),
+                    format!("{b4}.up:not(.flat):active,\n{b4}.down:not(.flat):active {{"),
+                    format!("{b4}.up:not(.flat):dir(rtl), "),
                 ],
             ),
         ] {
@@ -1249,6 +1281,14 @@ mod tests {
             );
             assert!(rule(&css, &last).contains("border-radius: 0;"), "{last}");
         }
+        assert!(
+            rule(
+                &gtk4_bevels(&cs, TextUnits::ONE),
+                "spinbutton:not(.vertical) > button.image-button > image {"
+            )
+            .contains("opacity: 0;"),
+            "GTK4 draws its icon whatever the colour"
+        );
     }
 
     #[test]
@@ -1263,13 +1303,20 @@ mod tests {
                     "{size}%: {sel}"
                 );
             }
+            assert!(
+                rule(&gtk4_bevels(&cs, u), "entry, entry:focus-within")
+                    .contains(&format!("min-height: {}px;", field + 6)),
+                "{size}%: GTK4"
+            );
         }
     }
 
     #[test]
     fn a_switch_is_a_sunken_well_with_a_raised_thumb() {
         let cs = ColorScheme::default();
-        switch_rules(&cs, &sheet(&cs));
+        for css in [sheet(&cs), gtk4_bevels(&cs, TextUnits::ONE)] {
+            switch_rules(&cs, &css);
+        }
     }
 
     fn switch_rules(cs: &ColorScheme, css: &str) {
@@ -1409,6 +1456,75 @@ mod tests {
         );
         let up = decoded(&files, "caption_close.png");
         assert_eq!(rgba(&up, 0, 0), opaque(cs.button_hilight), "raised");
+    }
+
+    #[test]
+    fn gtk4_title_buttons_are_the_captions_own_buttons() {
+        let css = gtk4_bevels(&ColorScheme::default(), TextUnits::ONE);
+        assert!(rule(&css, "windowcontrols {").contains("border-spacing: 0;"));
+        let button = rule(&css, "windowcontrols button, windowcontrols button:hover");
+        for want in ["min-width: 0;", "padding: 0;", "background: none;"] {
+            assert!(button.contains(want), "{want}");
+        }
+        assert!(button.contains("headerbar windowcontrols.end > button:last-child,"));
+        let icon = rule(
+            &css,
+            "windowcontrols button > image, windowcontrols button:hover > image",
+        );
+        for want in [
+            "min-width: 16px;",
+            "min-height: 14px;",
+            "color: transparent;",
+        ] {
+            assert!(icon.contains(want), "{want}");
+        }
+        assert!(
+            rule(&css, "windowcontrols > button.maximize + button.close,")
+                .contains("margin-left: 2px;")
+        );
+        assert!(
+            rule(
+                &css,
+                "windowcontrols > button.maximize + button.close:dir(rtl),"
+            )
+            .contains("margin-left: 0; margin-right: 2px;")
+        );
+        for (sel, pic) in [
+            ("windowcontrols > button.close > image", "caption_close"),
+            (
+                "windowcontrols > button.maximize > image",
+                "caption_maximize",
+            ),
+            (
+                ".maximized windowcontrols > button.maximize > image",
+                "caption_restore",
+            ),
+            (
+                "windowcontrols > button.minimize > image",
+                "caption_minimize",
+            ),
+            (
+                "windowcontrols > button.close:active",
+                "caption_close_pressed",
+            ),
+            (
+                "windowcontrols > button.maximize:active",
+                "caption_maximize_pressed",
+            ),
+            (
+                ".maximized windowcontrols > button.maximize:active",
+                "caption_restore_pressed",
+            ),
+            (
+                "windowcontrols > button.minimize:active",
+                "caption_minimize_pressed",
+            ),
+        ] {
+            assert!(
+                rule(&css, sel).contains(&format!("../gtk-3.0/assets/{pic}.png")),
+                "{sel}"
+            );
+        }
     }
 
     fn rgba_bytes(c: &Canvas) -> Vec<u8> {

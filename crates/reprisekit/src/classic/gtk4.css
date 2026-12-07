@@ -119,7 +119,7 @@ spinbutton:focus-within:not(.vertical), spinbutton:backdrop:not(.vertical) {
   color: @theme_text_color;
   border: none;
   border-radius: 0;
-  min-height: 21px;
+  min-height: %field_box%;
   padding: 0 5px;
   outline-width: 0;
   background-color: @theme_base_color;
@@ -137,13 +137,17 @@ entry.flat, entry.flat:focus-within, entry.flat:backdrop, entry.flat:disabled {
   background-color: transparent;
   box-shadow: none;
 }
+/* The arrows are the buttons' background over a hidden icon, half a pixel up as in gtk3.css. */
+spinbutton:not(.vertical) > button.image-button > image { opacity: 0; }
 spinbutton:not(.vertical) > button.image-button.up:not(.flat),
 spinbutton:not(.vertical) > button.image-button.down:not(.flat),
 spinbutton:not(.vertical) > button.image-button.up:not(.flat):hover,
 spinbutton:not(.vertical) > button.image-button.down:not(.flat):hover,
+spinbutton:not(.vertical) > button.image-button.up:not(.flat):active,
+spinbutton:not(.vertical) > button.image-button.down:not(.flat):active,
 spinbutton:not(.vertical) > button.image-button.up:not(.flat):disabled,
 spinbutton:not(.vertical) > button.image-button.down:not(.flat):disabled {
-  color: @theme_fg_color;
+  color: transparent;
   min-width: 16px;
   min-height: 0;
   margin: 2px 0;
@@ -151,19 +155,29 @@ spinbutton:not(.vertical) > button.image-button.down:not(.flat):disabled {
   border: none;
   border-radius: 0;
   background-color: @theme_bg_color;
-  background-image: none;
+  background-repeat: no-repeat;
+  background-position: 50% calc(50% - 0.5px);
   box-shadow: %window_raised%;
+  -gtk-icon-shadow: none;
+  -gtk-icon-filter: none;
   -gtk-icon-transform: none;
 }
-spinbutton:not(.vertical) > button.image-button.up:not(.flat) { -gtk-icon-source: %arrow_up%; }
-spinbutton:not(.vertical) > button.image-button.down:not(.flat) { -gtk-icon-source: %arrow_down%; }
-spinbutton:not(.vertical) > button.image-button.up:not(.flat):disabled { -gtk-icon-source: %arrow_up_greyed%; }
-spinbutton:not(.vertical) > button.image-button.down:not(.flat):disabled { -gtk-icon-source: %arrow_down_greyed%; }
+spinbutton:not(.vertical) > button.image-button.up:not(.flat):dir(rtl), spinbutton:not(.vertical) > button.image-button.down:not(.flat):dir(rtl),
+spinbutton:not(.vertical) > button.image-button.up:not(.flat):dir(ltr):last-child,
+spinbutton:not(.vertical) > button.image-button.down:not(.flat):dir(ltr):last-child,
+spinbutton:not(.vertical) > button.image-button.up:not(.flat):dir(rtl):first-child,
+spinbutton:not(.vertical) > button.image-button.down:not(.flat):dir(rtl):first-child {
+  border: none;
+  border-radius: 0;
+}
+spinbutton:not(.vertical) > button.image-button.up:not(.flat) { background-image: %arrow_up%; }
+spinbutton:not(.vertical) > button.image-button.down:not(.flat) { background-image: %arrow_down%; }
+spinbutton:not(.vertical) > button.image-button.up:not(.flat):disabled { background-image: %arrow_up_greyed%; }
+spinbutton:not(.vertical) > button.image-button.down:not(.flat):disabled { background-image: %arrow_down_greyed%; }
 spinbutton:not(.vertical) > button.image-button.up:not(.flat):active,
 spinbutton:not(.vertical) > button.image-button.down:not(.flat):active {
-  background-color: @theme_bg_color;
   box-shadow: inset 0 0 0 1px @reprise_shadow;
-  -gtk-icon-transform: translate(1px, 1px);
+  background-position: calc(50% + 1px) calc(50% + 0.5px);
 }
 
 checkbutton { border-radius: 0; outline-offset: 0; }
@@ -417,6 +431,8 @@ notebook > header.right > tabs > tab:backdrop:checked {
     inset -1px -1px @reprise_dk_shadow;
 }
 
+/* GTK4 lays a frame's label inside its border and clips the label to it, so the label cannot
+ * break the etched line: it stays inside the box. */
 frame {
   border: none;
   border-radius: 0;
@@ -558,8 +574,12 @@ scale > trough > highlight:disabled, scale > trough > fill:backdrop, scale > tro
   background: none;
   box-shadow: none;
 }
+/* The padding holds the thumb, which grows with the text. */
+scale.horizontal { padding-top: %scale_pad_above%; padding-bottom: %scale_pad_below%; }
+scale.vertical { padding-left: %scale_pad_across%; padding-right: %scale_pad_across%; }
 scale > trough > slider, scale > trough > slider:hover, scale > trough > slider:active,
-scale > trough > slider:disabled, scale > trough > slider:backdrop, scale > trough > slider:backdrop:disabled,
+scale > trough > slider:disabled, scale > trough > slider:backdrop,
+scale > trough > slider:backdrop:disabled,
 scale.horizontal.marks-before:not(.marks-after) > trough > slider,
 scale.horizontal.marks-after:not(.marks-before) > trough > slider,
 scale.vertical.marks-before:not(.marks-after) > trough > slider,
@@ -578,15 +598,69 @@ scale.vertical.marks-before:not(.marks-after) > trough > slider:disabled,
 scale.vertical.marks-after:not(.marks-before) > trough > slider:disabled,
 scale.horizontal.marks-before:not(.marks-after) > trough > slider:backdrop,
 scale.horizontal.marks-after:not(.marks-before) > trough > slider:backdrop,
+scale.vertical.marks-before:not(.marks-after) > trough > slider:backdrop,
+scale.vertical.marks-after:not(.marks-before) > trough > slider:backdrop,
 scale.horizontal.marks-before:not(.marks-after) > trough > slider:backdrop:disabled,
-scale.horizontal.marks-after:not(.marks-before) > trough > slider:backdrop:disabled {
-  min-width: 11px;
-  min-height: 21px;
-  margin: -9px -5px;
+scale.horizontal.marks-after:not(.marks-before) > trough > slider:backdrop:disabled,
+scale.vertical.marks-before:not(.marks-after) > trough > slider:backdrop:disabled,
+scale.vertical.marks-after:not(.marks-before) > trough > slider:backdrop:disabled {
+  min-width: %thumb_w%;
+  min-height: %thumb_h%;
+  margin: %thumb_margin%;
   border: none;
   border-radius: 0;
+  background-color: transparent;
+  background-image: %scale_thumb%;
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  background-size: auto;
+  box-shadow: none;
+}
+scale > trough > slider:active, scale > trough > slider:disabled,
+scale > trough > slider:backdrop:disabled,
+scale.horizontal.marks-after:not(.marks-before) > trough > slider:active,
+scale.horizontal.marks-after:not(.marks-before) > trough > slider:disabled,
+scale.horizontal.marks-after:not(.marks-before) > trough > slider:backdrop:disabled {
+  background-image: %scale_thumb_speckled%;
+}
+/* The pointed thumb points at marks below; any other scale takes a square raised thumb. */
+scale.horizontal.marks-before > trough > slider, scale.horizontal.marks-before > trough > slider:hover,
+scale.horizontal.marks-before > trough > slider:backdrop,
+scale.horizontal.marks-before:not(.marks-after) > trough > slider,
+scale.horizontal.marks-before:not(.marks-after) > trough > slider:hover,
+scale.horizontal.marks-before:not(.marks-after) > trough > slider:backdrop,
+scale.vertical > trough > slider, scale.vertical > trough > slider:hover,
+scale.vertical > trough > slider:backdrop,
+scale.vertical.marks-before:not(.marks-after) > trough > slider,
+scale.vertical.marks-after:not(.marks-before) > trough > slider,
+scale.vertical.marks-before:not(.marks-after) > trough > slider:hover,
+scale.vertical.marks-after:not(.marks-before) > trough > slider:hover,
+scale.vertical.marks-before:not(.marks-after) > trough > slider:backdrop,
+scale.vertical.marks-after:not(.marks-before) > trough > slider:backdrop {
+  margin: %square_margin%;
   background-color: @theme_bg_color;
   background-image: none;
+  box-shadow: %raised%;
+}
+scale.horizontal.marks-before > trough > slider:active,
+scale.horizontal.marks-before > trough > slider:disabled,
+scale.horizontal.marks-before > trough > slider:backdrop:disabled,
+scale.horizontal.marks-before:not(.marks-after) > trough > slider:active,
+scale.horizontal.marks-before:not(.marks-after) > trough > slider:disabled,
+scale.horizontal.marks-before:not(.marks-after) > trough > slider:backdrop:disabled,
+scale.vertical > trough > slider:active, scale.vertical > trough > slider:disabled,
+scale.vertical > trough > slider:backdrop:disabled,
+scale.vertical.marks-before:not(.marks-after) > trough > slider:active,
+scale.vertical.marks-after:not(.marks-before) > trough > slider:active,
+scale.vertical.marks-before:not(.marks-after) > trough > slider:disabled,
+scale.vertical.marks-after:not(.marks-before) > trough > slider:disabled,
+scale.vertical.marks-before:not(.marks-after) > trough > slider:backdrop:disabled,
+scale.vertical.marks-after:not(.marks-before) > trough > slider:backdrop:disabled {
+  margin: %square_margin%;
+  background-color: @theme_bg_color;
+  background-image: %dither%;
+  background-repeat: repeat;
+  background-position: 0 0;
   box-shadow: %raised%;
 }
 scale.vertical > trough > slider, scale.vertical > trough > slider:hover,
@@ -604,8 +678,99 @@ scale.vertical.marks-before:not(.marks-after) > trough > slider:backdrop,
 scale.vertical.marks-after:not(.marks-before) > trough > slider:backdrop,
 scale.vertical.marks-before:not(.marks-after) > trough > slider:backdrop:disabled,
 scale.vertical.marks-after:not(.marks-before) > trough > slider:backdrop:disabled {
-  min-width: 21px;
-  min-height: 11px;
-  margin: -5px -9px;
+  min-width: %thumb_h%;
+  min-height: %thumb_w%;
+  margin: %vsquare_margin%;
 }
-scale > trough > slider:disabled, scale > trough > slider:backdrop:disabled { background-image: %dither%; }
+
+switch, switch:hover, switch:backdrop, switch:disabled, switch:backdrop:disabled,
+row:selected switch, row:selected switch:backdrop {
+  border: none;
+  border-radius: 0;
+  color: @theme_fg_color;
+  background-color: @theme_base_color;
+  background-image: none;
+  box-shadow: %sunken%;
+  text-shadow: none;
+  transition: none;
+}
+switch:checked, switch:backdrop:checked { background-color: @theme_selected_bg_color; }
+switch:disabled, switch:backdrop:disabled { background-color: @theme_bg_color; }
+switch slider, switch:hover slider, switch:checked > slider, switch:disabled slider,
+switch:backdrop slider, switch:backdrop:checked > slider, switch:backdrop:disabled slider,
+row:selected switch > slider, row:selected switch > slider:checked {
+  min-width: 20px;
+  min-height: 16px;
+  margin: 2px;
+  border: none;
+  border-radius: 0;
+  color: @theme_fg_color;
+  background-color: @theme_bg_color;
+  background-image: none;
+  box-shadow: %raised%;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+  transition: none;
+}
+switch:disabled slider, switch:backdrop:disabled slider { background-image: %dither%; }
+
+/* Title buttons are the caption's own buttons, drawn on the icon's node over a hidden icon; the
+ * header bar's own button rules carry no title button class here. Minimize and maximize touch,
+ * and close sits 2 px after them. */
+windowcontrols { border-spacing: 0; }
+windowcontrols button, windowcontrols button:hover, windowcontrols button:active,
+windowcontrols button:checked, windowcontrols button:backdrop, windowcontrols button:disabled,
+headerbar windowcontrols > button, headerbar windowcontrols.end > button:last-child,
+.default-decoration.titlebar:not(headerbar) windowcontrols button,
+headerbar.default-decoration windowcontrols button,
+windowcontrols > button.minimize:not(.titlebutton), windowcontrols > button.maximize:not(.titlebutton),
+windowcontrols > button.close:not(.titlebutton),
+windowcontrols > button.minimize:not(.titlebutton):hover,
+windowcontrols > button.maximize:not(.titlebutton):hover,
+windowcontrols > button.close:not(.titlebutton):hover,
+windowcontrols > button.minimize:not(.titlebutton):active,
+windowcontrols > button.maximize:not(.titlebutton):active,
+windowcontrols > button.close:not(.titlebutton):active,
+windowcontrols > button.minimize:not(.titlebutton):disabled,
+windowcontrols > button.maximize:not(.titlebutton):disabled,
+windowcontrols > button.close:not(.titlebutton):disabled,
+windowcontrols > button.minimize:not(.titlebutton):backdrop,
+windowcontrols > button.maximize:not(.titlebutton):backdrop,
+windowcontrols > button.close:not(.titlebutton):backdrop {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  -gtk-icon-shadow: none;
+  -gtk-icon-filter: none;
+}
+windowcontrols > button.maximize + button.close,
+windowcontrols > button.minimize + button.close { margin-left: 2px; }
+windowcontrols > button.maximize + button.close:dir(rtl),
+windowcontrols > button.minimize + button.close:dir(rtl) { margin-left: 0; margin-right: 2px; }
+windowcontrols button > image, windowcontrols button:hover > image, windowcontrols button:active > image,
+windowcontrols button:checked > image {
+  min-width: 16px;
+  min-height: 14px;
+  -gtk-icon-size: 14px;
+  padding: 0;
+  border-radius: 0;
+  color: transparent;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: center;
+  box-shadow: none;
+  -gtk-icon-shadow: none;
+}
+windowcontrols > button.close > image { background-image: %caption_close%; }
+windowcontrols > button.maximize > image { background-image: %caption_maximize%; }
+.maximized windowcontrols > button.maximize > image { background-image: %caption_restore%; }
+windowcontrols > button.minimize > image { background-image: %caption_minimize%; }
+windowcontrols > button.close:active > image { background-image: %caption_close_pressed%; }
+windowcontrols > button.maximize:active > image { background-image: %caption_maximize_pressed%; }
+.maximized windowcontrols > button.maximize:active > image { background-image: %caption_restore_pressed%; }
+windowcontrols > button.minimize:active > image { background-image: %caption_minimize_pressed%; }
