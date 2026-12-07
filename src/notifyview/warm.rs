@@ -67,7 +67,7 @@ fn warm_one(
         return;
     };
     let lit = b.open_drawn < 1.0;
-    let (app, picture) = sheet_icons(&mut state.icons, b, &open);
+    let (app, picture) = sheet_icons(&mut state.icons, b, &open, state.config.interface);
     let actions = b
         .item
         .button_icon_canvases(BUTTON_ICON * theme.scale.max(1));

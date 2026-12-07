@@ -4,9 +4,11 @@
 
 use crate::raster::Canvas;
 use repriseaudio::sounds::Sound;
+use reprisebus::notify::ART_HINT;
 use reprisefs::apps::AppId;
 use reprisefs::names::shown_line;
 use reprisekit::icon::IconSource;
+use reprisekit::trayart::TrayArt;
 use serde::de::{self, Deserialize, Deserializer, IgnoredAny, SeqAccess, Visitor};
 use std::collections::HashMap;
 use std::path::Path;
@@ -211,6 +213,8 @@ pub struct Hints<'a> {
     pub suppress_sound: bool,
     /// `action-icons`: each button action's key names an icon shown in place of its label.
     pub action_icons: bool,
+    /// [`ART_HINT`]: the tray picture a Reprise program's balloon is about.
+    pub art: Option<TrayArt>,
 }
 
 impl Hints<'_> {
@@ -249,6 +253,7 @@ pub fn hints(mut raw: HashMap<String, Hint<'_>>) -> Hints<'_> {
     let name = text(take(&["sound-name"])).map(Sound::Name);
     let suppress_sound = flag(take(&["suppress-sound"]));
     let action_icons = flag(take(&["action-icons"]));
+    let art = text(take(&[ART_HINT])).and_then(|id| TrayArt::from_item(&id));
     Hints {
         urgency,
         transient,
@@ -261,6 +266,7 @@ pub fn hints(mut raw: HashMap<String, Hint<'_>>) -> Hints<'_> {
         sound: file.or(name),
         suppress_sound,
         action_icons,
+        art,
     }
 }
 
@@ -848,6 +854,22 @@ mod tests {
         assert_eq!(h.urgency, Urgency::Low);
         assert!(h.transient);
         assert_eq!(h.image_path.as_deref(), Some("dialog-information"));
+    }
+
+    #[test]
+    fn the_art_hint_takes_only_a_programs_tray_picture() {
+        let read = |id: &str| {
+            let mut map: HashMap<&str, Variant> = HashMap::new();
+            map.insert(ART_HINT, Variant::from(id));
+            let bytes = round_trip(map);
+            let data = zbus::wire::serialized::Data::new(&bytes[..], Context::new(LE, 0));
+            let (raw, _): (HashMap<String, Hint>, _) = data.deserialize().unwrap();
+            hints(raw).art
+        };
+        assert_eq!(read("phone"), Some(TrayArt::Phone));
+        assert_eq!(read("bell-2"), None, "a compositor cell");
+        assert_eq!(read("printer+bogus"), None);
+        assert_eq!(read(""), None);
     }
 
     #[test]

@@ -110,7 +110,10 @@ impl UpdatesApp {
         }
     }
 
-    fn notify(&self, (summary, body): (String, String), clickable: bool) {
+    /// A balloon about the current phase; the tray shows that phase first, so the balloon wears
+    /// its picture.
+    fn notify(&mut self, (summary, body): (String, String), clickable: bool) {
+        self.push_state();
         if let Some(t) = &self.tray {
             if clickable {
                 t.notify_clickable(&summary, &body, 0);
@@ -198,7 +201,8 @@ impl UpdatesApp {
         }
     }
 
-    fn restart_balloon(&self, due: restart::Due) {
+    fn restart_balloon(&mut self, due: restart::Due) {
+        self.push_state();
         if let Some(t) = &self.tray {
             let (summary, body) = model::restart_balloon(due);
             t.notify_buttons(
@@ -261,9 +265,7 @@ impl UpdatesApp {
                     || self.waits_on_restart()
                     || matches!(self.phase, Phase::Installing { .. } | Phase::Needs(_));
                 // Only a background find balloons: with the window up, the list says it.
-                if self.announced.news(&updates) && self.hidden {
-                    self.notify(model::news_balloon(&updates), true);
-                }
+                let news = self.announced.news(&updates) && self.hidden;
                 self.updates = updates;
                 if let Some(why) = &failed {
                     log::warn!("checking for updates: {why}");
@@ -273,6 +275,9 @@ impl UpdatesApp {
                         Some(why) => Phase::Failed(model::check_failed(&why)),
                         None => self.settled(),
                     };
+                }
+                if news {
+                    self.notify(model::news_balloon(&self.updates), true);
                 }
             }
             worker::Msg::Progress { fraction, doing } => {
@@ -324,19 +329,18 @@ impl UpdatesApp {
                         if self.restart_due.is_some() && self.notice_on {
                             restart = restart.max(Restart::System);
                         }
+                        self.phase = Phase::Installed(restart);
                         if self.hidden || restart != Restart::None {
                             self.notify(model::installed_balloon(restart), true);
                         }
-                        self.phase = Phase::Installed(restart);
                     }
                     Err(worker::Failure::Dismissed) => self.phase = self.settled(),
                     Err(worker::Failure::Text(why)) => {
                         log::warn!("installing updates: {why}");
-                        let message = model::install_failed(&why);
+                        self.phase = Phase::Failed(model::install_failed(&why));
                         if self.hidden {
                             self.notify((tr!("install-failed-title"), why), true);
                         }
-                        self.phase = Phase::Failed(message);
                     }
                 }
             }

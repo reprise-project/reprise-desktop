@@ -244,7 +244,8 @@ impl NetApp {
             return Some(STATUS);
         }
         let d = self.snapshot.devices.iter().find(|d| d.path == path)?;
-        let (next, iface) = (status::Status::new(d), d.iface.clone());
+        let next = status::Status::new(d, self.folder.interface);
+        let iface = d.iface.clone();
         let was_open = self.status.is_some();
         self.close_status();
         self.status = Some(next);
@@ -364,10 +365,7 @@ impl NetApp {
         for b in self.edges.feed(s) {
             log::info!("{}", b.summary);
             if let Some(t) = &self.tray {
-                match b.tag {
-                    Some(tag) => t.notify_clickable(&b.summary, &b.body, tag),
-                    None => t.notify(&b.summary, &b.body),
-                }
+                t.notify_art(&b.summary, &b.body, b.tag, b.art.id());
             }
         }
     }
@@ -1642,6 +1640,7 @@ impl NetApp {
     /// carry, and before each draw: the crumbs', the rows' and Other Places' follow the text
     /// size, all of them the scale.
     fn read_icons(&mut self, ctx: &mut Ctx) {
+        self.follow_interface(&ctx.theme);
         self.folder.shell.nav.follow(&[folder::PLACE_ICON], ctx);
         let at = (listview::icon_px(ctx.theme.text), ctx.icons.scale());
         if self.icons_at == at {
@@ -1657,6 +1656,22 @@ impl NetApp {
         self.vpn_icon = ctx.icons.get("network-vpn", folder::art_px(at.0));
         self.folder.refresh(&self.snapshot, self.vpn_icon.clone());
         self.refit = true;
+    }
+
+    /// Draws the folder's rows and the Status sheet's pictures as `theme`'s interface does; a
+    /// look change reaches the program only as a draw.
+    fn follow_interface(&mut self, theme: &reprisekit::theme::Theme) {
+        let i = reprisekit::interfaces::interface_of(theme);
+        if self.folder.interface == i {
+            return;
+        }
+        self.folder.interface = i;
+        self.folder.refresh(&self.snapshot, self.vpn_icon.clone());
+        if let Some(s) = &mut self.status
+            && let Some(d) = (self.snapshot.devices.iter()).find(|d| d.path == s.device_path)
+        {
+            s.follow_interface(i, d);
+        }
     }
 }
 
@@ -1843,6 +1858,7 @@ impl App for NetApp {
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         self.dialog_text = Some(ctx.text.clone());
+        self.follow_interface(&ctx.theme);
         let cs = &ctx.theme.colors;
         let forms = ctx.forms();
         let form_px = forms.fonts.size_px;

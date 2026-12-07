@@ -1,11 +1,15 @@
+use super::icons::art_sources;
 use super::{TrayItem, behaviour_of, overflow_enabled, replace_all};
 use crate::compositor::State;
 use crate::icontheme::IconCache;
 use reprisekit::controls::shellview;
 use reprisekit::controls::traycustomize::{self, Behaviour, Choices, Entry, TrayCustomize};
 use reprisekit::icon::IconSource;
+use reprisekit::interface::Interface;
+use reprisekit::trayart::TrayArt;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Remembered {
@@ -22,6 +26,16 @@ pub struct Remembered {
     /// registered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_id: Option<String>,
+    /// The item's [`TrayItem::art`] id when picked, drawn in place of `icon` by an interface
+    /// with its own picture for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art: Option<String>,
+}
+
+impl Remembered {
+    fn art(&self) -> Option<TrayArt> {
+        self.art.as_deref().and_then(TrayArt::from_item)
+    }
 }
 
 /// `choices` as loaded, a path icon kept only where the row says it can be read.
@@ -52,7 +66,9 @@ pub fn customize(state: &mut State) {
         return;
     };
     let theme = &state.config.theme;
+    let interface = state.config.interface;
     let wording = traycustomize::Wording::of(theme);
+    let list = shellview::list_icon_px(theme.controls().text);
     let mut keys = std::collections::HashSet::new();
     let current: Vec<Entry> = tray
         .all()
@@ -71,11 +87,7 @@ pub fn customize(state: &mut State) {
                 key: i.key.clone(),
                 name,
                 detail,
-                icon: if i.pixmaps.is_empty() {
-                    i.named.clone()
-                } else {
-                    i.pixmaps.clone()
-                },
+                icon: live_icon(interface, i, list),
                 passive: i.passive,
                 behaviour: behaviour_of(&tray.choices, i),
             }
@@ -90,11 +102,10 @@ pub fn customize(state: &mut State) {
     let all_icons =
         (wording == traycustomize::Wording::Glass).then(|| !overflow_enabled(&state.config));
     let metrics = theme.controls();
-    let list = shellview::list_icon_px(metrics.text);
     let past = past_keys
         .into_iter()
         .map(|(key, r)| {
-            let icon = past_icon(&mut state.icons, r.icon.as_deref(), list);
+            let icon = past_row_icon(&mut state.icons, interface, &r, list);
             let name = if r.name.is_empty() {
                 key.clone()
             } else {
@@ -108,7 +119,7 @@ pub fn customize(state: &mut State) {
                 name,
                 detail,
                 key,
-                icon: icon.into(),
+                icon,
                 passive: false,
                 behaviour: r.behaviour,
             }
@@ -132,13 +143,17 @@ pub(super) fn remember(
             continue;
         }
         let kept = choices.remove(key);
-        let (name, icon, app_id) = match current.iter().find(|i| i.key == *key) {
+        let (name, icon, app_id, art) = match current.iter().find(|i| i.key == *key) {
             Some(i) => (
                 item_name(i).to_string(),
                 i.saved_icon.clone(),
                 i.app_id.clone(),
+                i.art.map(|a| a.id()),
             ),
-            None => kept.map_or_else(|| (key.clone(), None, None), |r| (r.name, r.icon, r.app_id)),
+            None => kept.map_or_else(
+                || (key.clone(), None, None, None),
+                |r| (r.name, r.icon, r.app_id, r.art),
+            ),
         };
         choices.insert(
             key.clone(),
@@ -148,6 +163,7 @@ pub(super) fn remember(
                 icon,
                 icon_trusted: true,
                 app_id,
+                art,
             },
         );
     }
@@ -186,7 +202,13 @@ pub(crate) fn customize_icon_landed(state: &mut State, keys: &[&str]) {
     for (i, v) in state.dialogs.views.iter_mut().enumerate() {
         if let Some(t) = v.dialog.tray_mut()
             && (keys.iter()).fold(false, |r, k| {
-                refill_past(t, &tray.choices, &mut state.icons, k) | r
+                refill_past(
+                    t,
+                    &tray.choices,
+                    &mut state.icons,
+                    k,
+                    state.config.interface,
+                ) | r
             })
         {
             refilled.push(i);
@@ -197,18 +219,90 @@ pub(crate) fn customize_icon_landed(state: &mut State, keys: &[&str]) {
     }
 }
 
-/// Gives `t`'s remembered rows whose kept icon is `file` their icon again; true if any did.
+/// The interface changed to `state.config.interface`: an open Customize dialog's rows take its
+/// pictures.
+pub(crate) fn customize_interface_changed(state: &mut State) {
+    let Some(tray) = state.tray.as_ref() else {
+        return;
+    };
+    let i = state.config.interface;
+    let mut redrawn = Vec::new();
+    for (n, v) in state.dialogs.views.iter_mut().enumerate() {
+        if let Some(t) = v.dialog.tray_mut() {
+            let live = |key: &str, list| {
+                (tray.all().find(|item| item.key == key)).map(|item| live_icon(i, item, list))
+            };
+            repicture(t, live, &tray.choices, &mut state.icons, i);
+            redrawn.push(n);
+        }
+    }
+    for n in redrawn {
+        state.redraw_dialog(n);
+    }
+}
+
+/// Gives each of `t`'s rows its icon under interface `i`: a live row what `live` draws for its
+/// key at the list's px, a remembered row its art or kept icon from `choices`.
+pub(super) fn repicture(
+    t: &mut TrayCustomize,
+    live: impl Fn(&str, i32) -> Option<Arc<[IconSource]>>,
+    choices: &BTreeMap<String, Remembered>,
+    icons: &mut IconCache,
+    i: Interface,
+) {
+    let list = shellview::list_icon_px(t.metrics.text);
+    let current = t.current;
+    for (row, e) in t.entries.iter_mut().enumerate() {
+        let icon = if row < current {
+            live(&e.key, list)
+        } else {
+            (choices.get(&e.key)).map(|r| past_row_icon(icons, i, r, list))
+        };
+        if let Some(icon) = icon {
+            e.icon = icon;
+        }
+    }
+}
+
+/// A live row's icon: interface `i`'s picture for the item's art at [`list_sizes`], else its
+/// pixmaps, else its named icon.
+fn live_icon(i: Interface, item: &TrayItem, list: i32) -> Arc<[IconSource]> {
+    match (item.art).and_then(|a| art_sources(i, a, &list_sizes(list))) {
+        Some(art) => art.into(),
+        None if item.pixmaps.is_empty() => item.named.clone(),
+        None => item.pixmaps.clone(),
+    }
+}
+
+/// A remembered row's icon: interface `i`'s picture for its art, else [`past_icon`].
+fn past_row_icon(
+    icons: &mut IconCache,
+    i: Interface,
+    r: &Remembered,
+    list: i32,
+) -> Arc<[IconSource]> {
+    past_art(i, r, list)
+        .unwrap_or_else(|| past_icon(icons, r.icon.as_deref(), list))
+        .into()
+}
+
+/// Gives `t`'s remembered rows whose kept icon is `file` their icon again, unless interface `i`
+/// draws their art; true if any did.
 pub(super) fn refill_past(
     t: &mut TrayCustomize,
     choices: &BTreeMap<String, Remembered>,
     icons: &mut IconCache,
     file: &str,
+    i: Interface,
 ) -> bool {
     let current = t.current;
     let list = shellview::list_icon_px(t.metrics.text);
     let mut refilled = false;
     for e in &mut t.entries[current..] {
-        if choices.get(&e.key).and_then(|r| r.icon.as_deref()) == Some(file) {
+        let Some(r) = choices.get(&e.key) else {
+            continue;
+        };
+        if r.icon.as_deref() == Some(file) && past_art(i, r, list).is_none() {
             e.icon = past_icon(icons, Some(file), list).into();
             refilled = true;
         }
@@ -216,15 +310,27 @@ pub(super) fn refill_past(
     refilled
 }
 
-/// A remembered item's icon for the Customize list, never read or drawn from an SVG on the loop:
-/// one not ready yet shows the stand-in until [`customize_icon_landed`] refills the row. It is
-/// fetched at 16 and 32 px and at the list's icon px `list` and twice that, for scale 2.
-pub(super) fn past_icon(icons: &mut IconCache, name: Option<&str>, list: i32) -> Vec<IconSource> {
-    let name = name.unwrap_or(crate::icon::STAND_IN);
+/// The px a Customize row's icon is kept at: 16 and 32 px and the list's icon px `list` and twice
+/// that, for scale 2.
+fn list_sizes(list: i32) -> Vec<i32> {
     let mut sizes = vec![16, 32, list, 2 * list];
     sizes.sort_unstable();
     sizes.dedup();
     sizes
+}
+
+/// A remembered item's art as interface `i` draws it at [`list_sizes`]; None where `i` has no
+/// picture of its own for it.
+pub(super) fn past_art(i: Interface, r: &Remembered, list: i32) -> Option<Vec<IconSource>> {
+    art_sources(i, r.art()?, &list_sizes(list))
+}
+
+/// A remembered item's icon for the Customize list at [`list_sizes`], never read or drawn from an
+/// SVG on the loop: one not ready yet shows the stand-in until [`customize_icon_landed`] refills
+/// the row.
+pub(super) fn past_icon(icons: &mut IconCache, name: Option<&str>, list: i32) -> Vec<IconSource> {
+    let name = name.unwrap_or(crate::icon::STAND_IN);
+    list_sizes(list)
         .into_iter()
         .filter_map(|px| crate::icon::unread(icons, name, px))
         .map(|c| IconSource::from(std::sync::Arc::unwrap_or_clone(c)))

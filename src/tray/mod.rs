@@ -14,8 +14,8 @@ pub mod settings;
 mod tests;
 pub mod view;
 
-pub(crate) use customize::customize_icon_landed;
 pub use customize::{Remembered, apply_choices, customize};
+pub(crate) use customize::{customize_icon_landed, customize_interface_changed};
 pub use icons::{
     ACTION_ICON_SIZES, IconFiles, NOTIFY_SIZES, bar_icons, closest, decode_item_icons,
     decode_named_at, invalidate_icons, item_icon, item_pixmaps, sync_icon_sizes,
@@ -311,6 +311,29 @@ pub struct Notification {
     pub reply: Option<Box<Reply>>,
     /// What its balloon plays; None is silent.
     pub sound: Option<repriseaudio::sounds::Sound>,
+    /// The tray picture a Reprise program's balloon is about; an interface with its own picture
+    /// for it shows that in place of the app icon, see [`NoticeIcon::at`].
+    pub art: Option<TrayArt>,
+}
+
+/// An icon as a notice sent it, with the tray picture it is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoticeIcon<'a> {
+    pub sent: &'a [IconSource],
+    pub art: Option<TrayArt>,
+}
+
+impl NoticeIcon<'_> {
+    /// Interface `i`'s picture for the art drawn at `px`, else the sent icon closest to `px`.
+    pub fn at(self, i: reprisekit::interface::Interface, px: i32) -> Option<crate::raster::Canvas> {
+        (self.art)
+            .and_then(|a| reprisekit::interfaces::tray_art(i, a, px))
+            .or_else(|| closest(self.sent, px))
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.sent.is_empty() && self.art.is_none()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -346,15 +369,26 @@ impl Notification {
             app_id: None,
             reply: None,
             sound: None,
+            art: None,
+        }
+    }
+
+    pub fn app_icon(&self) -> NoticeIcon<'_> {
+        NoticeIcon {
+            sent: &self.app_icon,
+            art: self.art,
         }
     }
 
     /// What a balloon draws as its one icon: the picture, else the app icon.
-    pub fn balloon_icon(&self) -> &[IconSource] {
+    pub fn balloon_icon(&self) -> NoticeIcon<'_> {
         if self.image.is_empty() {
-            &self.app_icon
+            self.app_icon()
         } else {
-            &self.image
+            NoticeIcon {
+                sent: &self.image,
+                art: None,
+            }
         }
     }
 

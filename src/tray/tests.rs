@@ -1,4 +1,4 @@
-use super::customize::{past_icon, refill_past, remember};
+use super::customize::{past_art, past_icon, refill_past, remember, repicture};
 use super::icons::icon_sizes;
 use super::icons::pixmap_to_source;
 use super::menu::{SubmenuRequest, menu_items, strip_mnemonic};
@@ -7,9 +7,12 @@ use super::pointer::click_command;
 use crate::icontheme::IconCache;
 use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
 use crate::raster::Canvas;
+use reprisekit::art::neticon::NetIcon;
 use reprisekit::controls::shellview;
 use reprisekit::controls::traycustomize::{self, Behaviour, Entry, TrayCustomize};
 use reprisekit::icon::IconSource;
+use reprisekit::interface::Interface;
+use reprisekit::trayart::TrayArt;
 
 #[test]
 fn a_remembered_icon_file_is_never_read_on_the_loop() {
@@ -95,7 +98,11 @@ fn a_remembered_row_takes_its_icon_file_when_it_lands() {
     let mut t = TrayCustomize::new(
         traycustomize::Wording::Classic,
         vec![entry("live", Vec::new())],
-        vec![entry("gone", past), entry("other", Vec::new())],
+        vec![
+            entry("gone", past),
+            entry("other", Vec::new()),
+            entry("phone", Vec::new()),
+        ],
         None,
         reprisekit::metrics::ControlMetrics::CLASSIC,
     );
@@ -105,26 +112,147 @@ fn a_remembered_row_takes_its_icon_file_when_it_lands() {
         icon: Some(icon.into()),
         icon_trusted: true,
         app_id: None,
+        art: None,
     };
     let choices = [
         ("live".to_string(), kept(file)),
         ("gone".to_string(), kept(file)),
         ("other".to_string(), kept("/srv/icons/other.png")),
+        (
+            "phone".to_string(),
+            Remembered {
+                art: Some(TrayArt::Phone.id()),
+                ..kept(file)
+            },
+        ),
     ]
     .into_iter()
     .collect();
     icons.put_file(file, 16, Some(Canvas::new(16, 16)));
+    let glass = Interface::Glass;
     assert!(!refill_past(
         &mut t,
         &choices,
         &mut icons,
-        "/srv/icons/else.png"
+        "/srv/icons/else.png",
+        glass
     ));
-    assert!(refill_past(&mut t, &choices, &mut icons, file));
+    assert!(refill_past(&mut t, &choices, &mut icons, file, glass));
     let widths: Vec<Vec<u32>> = (t.entries.iter())
         .map(|e| e.icon.iter().map(|s| s.width).collect())
         .collect();
-    assert_eq!(widths, [vec![], vec![16], vec![]]);
+    assert_eq!(
+        widths,
+        [vec![], vec![16], vec![], vec![]],
+        "a row Glass draws the art of keeps it"
+    );
+}
+
+#[test]
+fn a_remembered_reprise_item_shows_the_interfaces_own_picture() {
+    let row = |art: &str| Remembered {
+        behaviour: Behaviour::Hide,
+        name: String::new(),
+        icon: Some("phone".into()),
+        icon_trusted: true,
+        app_id: None,
+        art: Some(art.into()),
+    };
+    let phone = row(&TrayArt::Phone.id());
+    let drawn = past_art(Interface::Glass, &phone, 24).expect("Glass draws the phone");
+    let widths: Vec<u32> = drawn.iter().map(|s| s.width).collect();
+    assert_eq!(widths, [16, 24, 32, 48]);
+    let glass_phone = reprisekit::interfaces::tray_art(Interface::Glass, TrayArt::Phone, 24);
+    assert_eq!(Some(drawn[1].to_canvas(24)), glass_phone);
+    assert_eq!(past_art(Interface::Classic, &phone, 24), None);
+    assert_eq!(past_art(Interface::Blue, &phone, 24), None);
+    let bell = row(&TrayArt::Bell {
+        unseen: 0,
+        dnd: false,
+    }
+    .id());
+    assert_eq!(
+        past_art(Interface::Glass, &bell, 24),
+        None,
+        "a compositor cell's id is refused"
+    );
+}
+
+#[test]
+fn an_open_customize_list_repictures_its_rows_for_a_new_interface() {
+    let mut icons = IconCache::new(crate::icontheme::IconTheme::load("none", &[]));
+    let entry = |key: &str| Entry {
+        key: key.into(),
+        name: key.into(),
+        detail: String::new(),
+        icon: Vec::new().into(),
+        passive: false,
+        behaviour: Behaviour::Hide,
+    };
+    let mut t = TrayCustomize::new(
+        traycustomize::Wording::Classic,
+        vec![entry("live")],
+        vec![entry("phone")],
+        None,
+        reprisekit::metrics::ControlMetrics::CLASSIC,
+    );
+    let file = "/srv/icons/phone.png";
+    let phone = Remembered {
+        behaviour: Behaviour::Hide,
+        name: String::new(),
+        icon: Some(file.into()),
+        icon_trusted: true,
+        app_id: None,
+        art: Some(TrayArt::Phone.id()),
+    };
+    let choices = [("phone".to_string(), phone.clone())].into_iter().collect();
+    let list = shellview::list_icon_px(t.metrics.text);
+    let live_icon: Arc<[IconSource]> = vec![IconSource::from(Canvas::new(16, 16))].into();
+    let live = |key: &str, _| (key == "live").then(|| live_icon.clone());
+    icons.put_file(file, 16, Some(Canvas::new(16, 16)));
+    repicture(&mut t, live, &choices, &mut icons, Interface::Glass);
+    let glass = past_art(Interface::Glass, &phone, list).expect("Glass draws the phone");
+    assert_eq!(*t.entries[1].icon, glass[..], "Glass's picture");
+    assert_eq!(
+        t.entries[0].icon, live_icon,
+        "a live row takes what it draws"
+    );
+    repicture(&mut t, live, &choices, &mut icons, Interface::Classic);
+    assert_eq!(
+        *t.entries[1].icon,
+        past_icon(&mut icons, Some(file), list)[..],
+        "Classic draws the kept icon"
+    );
+}
+
+#[test]
+fn a_balloon_about_a_tray_picture_draws_the_interfaces_own_at_each_size() {
+    let theme_icon = vec![IconSource::from(Canvas::new(16, 16))];
+    let mut n = Notification::new(1, "Low battery".into(), String::new());
+    n.app_icon = theme_icon.clone();
+    let sent = super::closest(&theme_icon, 18);
+    assert_eq!(
+        n.app_icon().at(Interface::Glass, 18),
+        sent,
+        "no art, the sent icon"
+    );
+    n.art = Some(TrayArt::Phone);
+    for px in [18, 46, 50, 100] {
+        let glass = reprisekit::interfaces::tray_art(Interface::Glass, TrayArt::Phone, px);
+        assert_eq!(
+            n.app_icon().at(Interface::Glass, px),
+            glass,
+            "Glass at {px}"
+        );
+    }
+    for i in [Interface::Classic, Interface::Blue] {
+        assert_eq!(n.app_icon().at(i, 18), sent, "{i:?} draws the sent icon");
+    }
+    assert_eq!(
+        n.app_icon.as_slice(),
+        theme_icon.as_slice(),
+        "the sent icon is kept"
+    );
 }
 
 #[test]
@@ -136,9 +264,11 @@ fn the_balloon_icon_is_the_picture_else_the_app_icon() {
     };
     let mut n = Notification::new(1, "s".into(), "b".into());
     n.app_icon = vec![src(16)];
-    assert_eq!(n.balloon_icon(), &n.app_icon[..]);
+    n.art = Some(TrayArt::Phone);
+    assert_eq!(n.balloon_icon(), n.app_icon());
     n.image = vec![src(32)];
-    assert_eq!(n.balloon_icon(), &n.image[..]);
+    assert_eq!(n.balloon_icon().sent, &n.image[..]);
+    assert_eq!(n.balloon_icon().art, None, "a picture wears no art");
 }
 
 use super::*;
@@ -474,6 +604,7 @@ fn mute(app_id: Option<&str>) -> Remembered {
         icon: None,
         icon_trusted: true,
         app_id: app_id.map(Into::into),
+        art: None,
     }
 }
 
@@ -580,6 +711,7 @@ fn new_choices_move_items_and_keep_the_order_in_each_list() {
         icon: None,
         icon_trusted: true,
         app_id: None,
+        art: None,
     };
     choices.insert("b".to_string(), keep(Behaviour::Hide));
     choices.insert("p".to_string(), keep(Behaviour::Show));
@@ -603,6 +735,7 @@ fn ok_keeps_only_choices_away_from_auto_and_names_them() {
             icon: Some("old".into()),
             icon_trusted: true,
             app_id: None,
+            art: None,
         },
     );
     let mut net = item(":1.4/StatusNotifierItem", false);
@@ -611,6 +744,11 @@ fn ok_keeps_only_choices_away_from_auto_and_names_them() {
     net.icon_name = Some("/app/share/icons/network.png".into());
     net.saved_icon = Some("network-wired".into());
     net.app_id = Some("nm-applet".into());
+    net.art = Some(TrayArt::Net {
+        icon: NetIcon::Wired,
+        vpn: false,
+        limited: false,
+    });
     let picked = vec![
         ("nm-applet".to_string(), Behaviour::Show),
         ("gone".to_string(), Behaviour::Mute),
@@ -625,6 +763,7 @@ fn ok_keeps_only_choices_away_from_auto_and_names_them() {
             icon: Some("network-wired".into()),
             icon_trusted: true,
             app_id: Some("nm-applet".into()),
+            art: Some("net-wired".into()),
         }
     );
     assert_eq!(choices["gone"].behaviour, Behaviour::Mute);
@@ -716,6 +855,7 @@ fn a_loaded_path_icon_is_kept_only_where_its_row_vouches_for_it() {
         icon: Some(icon.into()),
         icon_trusted,
         app_id: None,
+        art: None,
     };
     let loaded = super::customize::trusted_icons(std::collections::BTreeMap::from([
         ("a".to_string(), row("/home/u/Pictures/x.png", false)),
@@ -837,7 +977,6 @@ fn a_status_flip_keeps_the_hidden_order_and_the_icons() {
 #[test]
 fn a_new_art_id_alone_redraws_the_icon() {
     use reprisekit::art::powericon::Source;
-    use reprisekit::trayart::TrayArt;
     let battery = |percent| {
         let mut it = item("power", false);
         it.art = Some(TrayArt::Power(Source::Battery {

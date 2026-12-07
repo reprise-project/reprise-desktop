@@ -4,6 +4,7 @@ use super::*;
 use alacritty_terminal::term::TermMode;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Extended, Mods, PointerInput};
 use reprisebus::testbus::until;
+use reprisekit::interface::Interface;
 use reprisekit::textedit::keysym;
 use std::path::Path;
 

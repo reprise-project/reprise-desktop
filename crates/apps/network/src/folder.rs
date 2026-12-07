@@ -4,10 +4,11 @@ use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::{BTN_MIDDLE, BTN_RIGHT, Ctx, KeyInput};
 use reprisekit::access::{ROOT, Tree};
-use reprisekit::art::neticon::{self, NetIcon};
+use reprisekit::art::neticon::NetIcon;
 use reprisekit::controls::listview::{self, Column, IconRows};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::taskpane::{self, Body, Section, TaskPane};
+use reprisekit::interface::Interface;
 use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
@@ -429,6 +430,8 @@ pub struct Folder {
     pub icon_px: i32,
     /// The output scale, which picks the rows' art.
     pub icon_scale: i32,
+    /// The interface the rows' art is drawn for ([`status::net_picture`]).
+    pub interface: Interface,
     /// The rows shown: under the shell layout, those the search keeps of `all_rows`.
     rows: Vec<Row>,
     all_rows: Vec<Row>,
@@ -469,6 +472,7 @@ impl Folder {
             ]),
             icon_px: listview::ICON_PX,
             icon_scale: 1,
+            interface: Interface::Classic,
             rows: Vec::new(),
             all_rows: Vec::new(),
             all_cells: Vec::new(),
@@ -498,9 +502,9 @@ impl Folder {
     pub fn refresh(&mut self, s: &nm::Snapshot, vpn_icon: Option<Canvas>) {
         let (rows, mut cells, _) = rows_for(s);
         let slot = art_px(self.icon_px);
-        let px = (slot * self.icon_scale.max(1)) as u32;
+        let px = slot * self.icon_scale.max(1);
         let art = |icon, vpn| {
-            let c = neticon::draw_at(icon, vpn, px);
+            let c = status::net_picture(self.interface, icon, vpn, px);
             let k = (c.width as i32 / slot).max(1);
             c.at_scale(k)
         };
@@ -915,6 +919,7 @@ fn redraw(changed: bool) -> Outcome {
 mod tests {
     use super::*;
     use repriseapp::BTN_LEFT;
+    use reprisekit::art::neticon;
     use reprisekit::classic::widgets::scrollbar_parts;
     use reprisekit::classic::widgets::{Axis, ScrollHit};
     use reprisekit::controls::hosted::Chain;
@@ -1401,6 +1406,23 @@ mod tests {
             Some(&sharp),
             "at scale 3 the 32 px art still fills the 16 px slot"
         );
+        f.interface = Interface::Glass;
+        let art = reprisekit::trayart::TrayArt::Net {
+            icon: status::device_icon(&wireless()),
+            vpn: false,
+            limited: false,
+        };
+        for scale in [1, 2] {
+            f.icon_scale = scale;
+            f.refresh(&s, None);
+            let glass = reprisekit::interfaces::tray_art(Interface::Glass, art, 16 * scale);
+            assert_eq!(
+                f.list.view.rows[0].icon.as_deref(),
+                glass.map(|c| c.at_scale(scale)).as_ref(),
+                "under Glass the row wears the notification area's picture at scale {scale}"
+            );
+        }
+        f.interface = Interface::Classic;
         f.icon_scale = 1;
         f.refresh(&nm::Snapshot::default(), None);
         assert_eq!(f.list.view.selection.single(), None);

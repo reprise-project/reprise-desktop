@@ -3,6 +3,7 @@
 use crate::heads::Head;
 use reprisefs::sysinfo::{cpu_model, mem_total_kb};
 use reprisekit::controls::aboutbox::{Fields, Group};
+use reprisekit::interface::Interface;
 use reprisekit::raster::Canvas;
 use reprisekit::text::escape_mnemonic;
 use reprisekit::tr;
@@ -282,10 +283,10 @@ impl SystemFacts {
 
 /// The name of the interface `theme` draws in. The theme follows a switch made while the program runs, which the startup environment does not.
 pub fn interface_name(theme: &reprisekit::theme::Theme) -> &'static str {
-    match theme.look.style() {
-        None => "Classic",
-        Some(s) if s.glass.is_some() => "Glass",
-        Some(_) => "Blue",
+    match reprisekit::interfaces::interface_of(theme) {
+        Interface::Classic => "Classic",
+        Interface::Glass => "Glass",
+        Interface::Blue => "Blue",
     }
 }
 
@@ -577,7 +578,6 @@ mod tests {
 
     #[test]
     fn the_interface_is_named_from_the_theme() {
-        use reprisekit::interface::Interface;
         use reprisekit::interfaces::theme_for;
         assert_eq!(interface_name(&theme_for(Interface::Classic)), "Classic");
         assert_eq!(interface_name(&theme_for(Interface::Blue)), "Blue");

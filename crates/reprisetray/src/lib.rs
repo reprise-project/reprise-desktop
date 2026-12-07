@@ -9,6 +9,8 @@ reprisebus::test_session!();
 
 use futures_util::stream::StreamExt;
 use reprisebus::mutex::lock;
+use reprisebus::notify::ART_HINT;
+use reprisebus::tray::ITEM_INTERFACE;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -27,7 +29,6 @@ pub const MENU_PATH: &str = "/MenuBar";
 
 const ITEM_IFACE: &str = "org.kde.StatusNotifierItem";
 const MENU_IFACE: &str = "com.canonical.dbusmenu";
-const HANDOFF_IFACE: &str = "org.reprise.TrayItem";
 const WATCHER_NAME: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 const NOTIFY_NAME: &str = "org.freedesktop.Notifications";
@@ -372,6 +373,8 @@ enum Cmd {
         buttons: Vec<String>,
         /// An icon name in place of [`Config::notify_icon`].
         icon: Option<String>,
+        /// A `TrayArt` id in place of the one the item shows.
+        art: Option<String>,
         /// How long the server keeps it up; `None` leaves it to the server.
         expire: Option<Duration>,
     },
@@ -399,6 +402,7 @@ impl TrayHandle {
             tag: None,
             buttons: Vec::new(),
             icon: None,
+            art: None,
             expire: None,
         });
     }
@@ -411,6 +415,22 @@ impl TrayHandle {
             tag: None,
             buttons: Vec::new(),
             icon: Some(icon.into()),
+            art: None,
+            expire: None,
+        });
+    }
+
+    /// A balloon about the tray picture `art` names (a `TrayArt` id): an interface with its own
+    /// picture for it shows that in place of [`Config::notify_icon`]. With `tag`, as
+    /// [`TrayHandle::notify_clickable`].
+    pub fn notify_art(&self, summary: &str, body: &str, tag: Option<u32>, art: String) {
+        let _ = self.commands.send_blocking(Cmd::Notify {
+            summary: summary.into(),
+            body: escape_markup(body),
+            tag,
+            buttons: Vec::new(),
+            icon: None,
+            art: Some(art),
             expire: None,
         });
     }
@@ -422,6 +442,7 @@ impl TrayHandle {
             tag: Some(tag),
             buttons: Vec::new(),
             icon: None,
+            art: None,
             expire: None,
         });
     }
@@ -434,6 +455,7 @@ impl TrayHandle {
             tag: Some(tag),
             buttons: buttons.iter().map(|b| b.to_string()).collect(),
             icon: None,
+            art: None,
             expire: None,
         });
     }
@@ -454,6 +476,7 @@ impl TrayHandle {
             tag: Some(tag),
             buttons: buttons.iter().map(|b| b.to_string()).collect(),
             icon: None,
+            art: None,
             expire: Some(expire),
         });
     }
@@ -792,7 +815,7 @@ fn raises_running<S: AsRef<std::ffi::OsStr>>(args: impl IntoIterator<Item = S>) 
 async fn activate_existing(conn: &Connection, config: &Config) {
     let handoff = Handoff::from_env();
     if handoff != Handoff::default()
-        && let Ok(proxy) = Proxy::new(conn, config.bus_name, ITEM_PATH, HANDOFF_IFACE).await
+        && let Ok(proxy) = Proxy::new(conn, config.bus_name, ITEM_PATH, ITEM_INTERFACE).await
         && let Err(e) = proxy
             .call_method("ProvidePlatformData", &(handoff.platform_data(),))
             .await
@@ -857,6 +880,7 @@ const BUTTON_KEY: &str = "button";
 
 /// A balloon: `Notify(app_name, replaces_id, icon, summary, body, actions, hints, timeout)`, with
 /// [`actions`], [`notify_hints`] and [`expire_ms`]. The server's id for it, None when the call failed.
+#[expect(clippy::too_many_arguments)]
 async fn notify(
     conn: &Connection,
     config: &Config,
@@ -864,12 +888,12 @@ async fn notify(
     summary: &str,
     body: &str,
     actions: Vec<String>,
+    hints: HashMap<&'static str, Variant<'static>>,
     expire: Option<Duration>,
 ) -> Option<u32> {
     let proxy = Proxy::new(conn, NOTIFY_NAME, NOTIFY_PATH, NOTIFY_NAME)
         .await
         .ok()?;
-    let hints = notify_hints(config);
     let reply = proxy
         .call_method(
             "Notify",
@@ -899,8 +923,30 @@ fn expire_ms(expire: Option<Duration>) -> i32 {
     expire.map_or(-1, |d| i32::try_from(d.as_millis()).unwrap_or(i32::MAX))
 }
 
-fn notify_hints(config: &Config) -> HashMap<&'static str, Variant<'static>> {
-    HashMap::from([("desktop-entry", Variant::from(config.id))])
+/// The icon name and `TrayArt` id a balloon goes out with: its own icon and art, else the
+/// program's icon and the art the item shows now, `shown` (empty for none). A balloon with an
+/// icon of its own takes no art but its own.
+fn balloon_look(
+    config: &Config,
+    icon: Option<String>,
+    art: Option<String>,
+    shown: &str,
+) -> (String, Option<String>) {
+    match icon {
+        Some(icon) => (icon, art),
+        None => {
+            let now = Some(shown).filter(|a| !a.is_empty()).map(Into::into);
+            (config.notify_icon.into(), art.or(now))
+        }
+    }
+}
+
+fn notify_hints(config: &Config, art: Option<String>) -> HashMap<&'static str, Variant<'static>> {
+    let mut hints = HashMap::from([("desktop-entry", Variant::from(config.id))]);
+    if let Some(art) = art {
+        hints.insert(ART_HINT, Variant::from(art));
+    }
+    hints
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1067,11 +1113,18 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
                 tag,
                 buttons,
                 icon,
+                art,
                 expire,
             }) => {
                 let actions = actions(tag.is_some(), &buttons);
-                let icon = icon.as_deref().unwrap_or(config.notify_icon);
-                let id = notify(&conn, &config, icon, &summary, &body, actions, expire).await;
+                // The item's `Set`s ahead of this balloon have landed: it shows their art.
+                let shown = lock(&state).shown.icon.art().to_string();
+                let (icon, art) = balloon_look(&config, icon, art, &shown);
+                let hints = notify_hints(&config, art);
+                let id = notify(
+                    &conn, &config, &icon, &summary, &body, actions, hints, expire,
+                )
+                .await;
                 if let (Some(id), Some(tag)) = (id, tag) {
                     clickable.0.insert(id, tag);
                 }
@@ -1376,7 +1429,7 @@ mod tests {
     }
 
     #[test]
-    fn a_balloon_can_carry_its_own_icon() {
+    fn a_balloon_can_carry_its_own_icon_or_art() {
         let (tx, rx) = async_channel::unbounded::<Cmd>();
         let tray = TrayHandle {
             commands: tx,
@@ -1384,13 +1437,22 @@ mod tests {
         };
         tray.notify_with_icon("Low", "Cans", "audio-headphones");
         tray.notify("Plain", "");
-        let icons: Vec<Option<String>> = std::iter::from_fn(|| rx.try_recv().ok())
-            .map(|c| match c {
-                Cmd::Notify { icon, .. } => icon,
-                Cmd::Set(_) => panic!("not a notify"),
-            })
-            .collect();
-        assert_eq!(icons, [Some("audio-headphones".into()), None]);
+        tray.notify_art("Connected", "", Some(3), "net-wired".into());
+        let icons: Vec<(Option<String>, Option<String>, Option<u32>)> =
+            std::iter::from_fn(|| rx.try_recv().ok())
+                .map(|c| match c {
+                    Cmd::Notify { icon, art, tag, .. } => (icon, art, tag),
+                    Cmd::Set(_) => panic!("not a notify"),
+                })
+                .collect();
+        assert_eq!(
+            icons,
+            [
+                (Some("audio-headphones".into()), None, None),
+                (None, None, None),
+                (None, Some("net-wired".into()), Some(3)),
+            ]
+        );
     }
 
     #[test]
@@ -1415,9 +1477,57 @@ mod tests {
             raise: Raise::Activate,
         };
         assert_eq!(
-            notify_hints(&config).get("desktop-entry"),
+            notify_hints(&config, None).get("desktop-entry"),
             Some(&Variant::from("reprise-printers"))
         );
+        assert_eq!(notify_hints(&config, None).get(ART_HINT), None);
+        assert_eq!(
+            notify_hints(&config, Some("printer+error".into())).get(ART_HINT),
+            Some(&Variant::from("printer+error"))
+        );
+    }
+
+    #[test]
+    fn a_balloon_takes_the_items_art_unless_it_wears_its_own_icon() {
+        let config = Config {
+            bus_name: "reprise.test",
+            id: "reprise-printers",
+            title: "Printers".into(),
+            notify_icon: "printer",
+            raise: Raise::Activate,
+        };
+        let error = Icon::Art(
+            "printer+error".into(),
+            Box::new(Icon::Name("printer".into())),
+        );
+        let look = |icon: Option<&str>, art: Option<&str>, shown: &Icon| {
+            balloon_look(
+                &config,
+                icon.map(Into::into),
+                art.map(Into::into),
+                shown.art(),
+            )
+        };
+        assert_eq!(
+            look(None, None, &error),
+            ("printer".into(), Some("printer+error".into()))
+        );
+        let plain = Icon::Name("printer".into());
+        assert_eq!(look(None, None, &plain), ("printer".into(), None));
+        assert_eq!(
+            look(None, Some("printer"), &error),
+            ("printer".into(), Some("printer".into()))
+        );
+        assert_eq!(
+            look(Some("audio-headphones"), None, &error),
+            ("audio-headphones".into(), None)
+        );
+    }
+
+    #[test]
+    fn the_handoff_interface_has_the_hosts_name() {
+        use zbus::object_server::Interface;
+        assert_eq!(Handoffs::name().as_str(), ITEM_INTERFACE);
     }
 
     fn test_shared() -> Shared {

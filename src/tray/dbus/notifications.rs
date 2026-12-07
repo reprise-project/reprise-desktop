@@ -255,6 +255,7 @@ impl Notifications {
                 app_id,
                 reply,
                 sound,
+                art: hints.art,
             }),
         );
         drop(programs);

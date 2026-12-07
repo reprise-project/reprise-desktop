@@ -7,9 +7,12 @@ use reprisekit::art::neticon::{self, NetIcon};
 use reprisekit::art::signalbars;
 use reprisekit::controls::form::{self, Form, Item};
 use reprisekit::controls::propsheet::{self, PropSheet};
+use reprisekit::interface::Interface;
+use reprisekit::interfaces;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::DialogFont;
 use reprisekit::tr;
+use reprisekit::trayart::TrayArt;
 
 use crate::nm;
 use crate::tray::speed_text;
@@ -63,14 +66,16 @@ pub struct Status {
     meter: Meter,
     /// When the device connected, from its last snapshot: each counter tick counts Duration on.
     since: Option<Instant>,
+    /// The interface the pictures are drawn for ([`net_picture`]).
+    interface: Interface,
 }
 
 impl Status {
-    pub fn new(d: &nm::Device) -> Status {
+    pub fn new(d: &nm::Device, interface: Interface) -> Status {
         let wifi = d.kind == nm::Kind::Wifi;
         let pages = vec![
             general_page(wifi).set_in(DialogFont::ShellDlg),
-            support_page(d),
+            support_page(),
         ];
         let mut s = Status {
             sheet: propsheet::close_only(&tabs().each_ref().map(String::as_str), pages, CLIENT),
@@ -78,6 +83,7 @@ impl Status {
             wifi,
             meter: Meter::default(),
             since: None,
+            interface,
         };
         for page in &mut s.sheet.pages {
             page.focus_id(propsheet::OK);
@@ -86,8 +92,19 @@ impl Status {
         s
     }
 
+    /// Draws the pictures as `interface` does, from `d`, the device's last snapshot.
+    pub fn follow_interface(&mut self, interface: Interface, d: &nm::Device) {
+        if self.interface != interface {
+            self.interface = interface;
+            self.refresh(d);
+        }
+    }
+
     pub fn refresh(&mut self, d: &nm::Device) {
+        let i = self.interface;
         let g = &mut self.sheet.pages[TAB_GENERAL];
+        let (one, two) = pictures(i, NetIcon::Wired);
+        g.set_sharp_picture("activity_icon", one, two);
         g.set_text("status", &status_word(d));
         // The counter ticks carry Duration on: drawn here at the current instant, it could
         // stand a second past the next tick's.
@@ -121,8 +138,8 @@ impl Status {
             None => (String::new(), String::new(), String::new()),
         };
         let p = &mut self.sheet.pages[TAB_SUPPORT];
-        let icon = device_icon(d);
-        p.set_sharp_picture("conn_icon", neticon::draw32(icon, false), draw64(icon));
+        let (one, two) = pictures(i, device_icon(d));
+        p.set_sharp_picture("conn_icon", one, two);
         p.set_text("address_type", &address_type(&d.ip4));
         p.set_text("ip", &addr);
         p.set_text("mask", &mask);
@@ -163,9 +180,23 @@ impl Status {
     }
 }
 
-/// `icon`'s 32 px picture drawn for scale 2.
-fn draw64(icon: NetIcon) -> Canvas {
-    neticon::draw_at(icon, false, 64)
+/// `icon` (with the padlock when `vpn`) at `px` as interface `i` draws it in the notification
+/// area, else Reprise's own network picture.
+pub fn net_picture(i: Interface, icon: NetIcon, vpn: bool, px: i32) -> Canvas {
+    let art = TrayArt::Net {
+        icon,
+        vpn,
+        limited: false,
+    };
+    interfaces::tray_art(i, art, px).unwrap_or_else(|| neticon::draw_at(icon, vpn, px as u32))
+}
+
+/// `icon`'s 32 px [`net_picture`] and its drawing for scale 2.
+fn pictures(i: Interface, icon: NetIcon) -> (Canvas, Canvas) {
+    (
+        net_picture(i, icon, false, 32),
+        net_picture(i, icon, false, 64),
+    )
 }
 
 pub fn device_icon(d: &nm::Device) -> NetIcon {
@@ -292,12 +323,7 @@ fn general_page(wifi: bool) -> Form {
         ),
         Item::value_at("sent_l", 93, 222, 60, &tr!("status-sent")),
         Item::label_at("received_l", 279, 222, 62, &tr!("status-received")),
-        Item::sharp_picture(
-            "activity_icon",
-            Rect::new(PIC.0, PIC.1, 32, 32),
-            neticon::draw32(NetIcon::Wired, false),
-            draw64(NetIcon::Wired),
-        ),
+        Item::picture("activity_icon", Rect::new(PIC.0, PIC.1, 32, 32), None),
         Item::rule(
             "divider",
             Rect::new(DIVIDER.0, DIVIDER.1, DIVIDER.2, DIVIDER.3),
@@ -331,7 +357,7 @@ fn general_page(wifi: bool) -> Form {
     Form::new(items)
 }
 
-fn support_page(d: &nm::Device) -> Form {
+fn support_page() -> Form {
     let row = |i: usize, id: &'static str, vid: &'static str, text: &str| {
         [
             Item::label_at(id, SUP_LABEL_X, SUP_ROWS[i], SUP_LABEL_W, text),
@@ -344,12 +370,7 @@ fn support_page(d: &nm::Device) -> Form {
             Rect::new(GX, GY, GW, 150),
             &tr!("status-connection-status"),
         ),
-        Item::sharp_picture(
-            "conn_icon",
-            Rect::new(GX + 12, 64, 32, 32),
-            neticon::draw32(device_icon(d), false),
-            draw64(device_icon(d)),
-        ),
+        Item::picture("conn_icon", Rect::new(GX + 12, 64, 32, 32), None),
     ];
     items.extend(row(
         0,
@@ -460,7 +481,7 @@ mod tests {
             ]
             .into_iter()
             .map(|(kind, d)| {
-                let mut s = Status::new(&d);
+                let mut s = Status::new(&d, Interface::Classic);
                 let t = Instant::now();
                 let c = |n| Counters { rx: n, tx: n / 3 };
                 s.counters(t, c(1_888_391_552));
@@ -484,7 +505,7 @@ mod tests {
             ]
             .into_iter()
             .flat_map(|(kind, d)| {
-                let s = Status::new(&d).sheet;
+                let s = Status::new(&d, Interface::Classic).sheet;
                 let tabs = s
                     .tabs
                     .labels
@@ -553,7 +574,7 @@ mod tests {
 
     #[test]
     fn general_page_geometry() {
-        let s = Status::new(&wired());
+        let s = Status::new(&wired(), Interface::Classic);
         let p = &s.sheet.pages[TAB_GENERAL];
         assert_eq!(rect(p, "conn_g"), Rect::new(21, 47, 320, 135));
         assert_eq!(rect(p, "activity_g"), Rect::new(21, 195, 320, 135));
@@ -589,7 +610,7 @@ mod tests {
             p.item("properties").unwrap().control,
             Control::Button { enabled: false, .. }
         ));
-        let w = Status::new(&wireless());
+        let w = Status::new(&wireless(), Interface::Classic);
         let p = &w.sheet.pages[TAB_GENERAL];
         assert_eq!(rect(p, "signal").right(), 326);
         assert!(rect(p, "signal").y > rect(p, "speed").y);
@@ -598,7 +619,7 @@ mod tests {
 
     #[test]
     fn support_page_geometry() {
-        let s = Status::new(&wired());
+        let s = Status::new(&wired(), Interface::Classic);
         let p = &s.sheet.pages[TAB_SUPPORT];
         assert_eq!(rect(p, "status_g"), Rect::new(21, 47, 320, 150));
         assert_eq!(rect(p, "conn_icon"), Rect::new(33, 64, 32, 32));
@@ -633,7 +654,7 @@ mod tests {
         assert_eq!(device_icon(&w), NetIcon::Wireless(3), "70 is three bars");
         w.state = nm::State::Disconnected;
         assert_eq!(device_icon(&w), NetIcon::WirelessOff);
-        let mut s = Status::new(&wired());
+        let mut s = Status::new(&wired(), Interface::Classic);
         let before = picture_of(&s.sheet.pages[TAB_SUPPORT], "conn_icon");
         let mut off = wired();
         off.carrier = false;
@@ -657,8 +678,42 @@ mod tests {
     }
 
     #[test]
+    fn under_glass_the_pictures_are_the_notification_areas() {
+        let glass = |icon| {
+            let art = TrayArt::Net {
+                icon,
+                vpn: false,
+                limited: false,
+            };
+            let at = |px| interfaces::tray_art(Interface::Glass, art, px);
+            (at(32), at(64))
+        };
+        let sharp = |page: &Form, id: &str| match &page.item(id).unwrap().control {
+            Control::Picture { canvas, sharp, .. } => (canvas.clone(), sharp.clone()),
+            other => panic!("{id} is {other:?}"),
+        };
+        let mut s = Status::new(&wired(), Interface::Classic);
+        let classic = sharp(&s.sheet.pages[TAB_SUPPORT], "conn_icon");
+        let mut off = wired();
+        off.carrier = false;
+        s.follow_interface(Interface::Glass, &off);
+        assert_ne!(sharp(&s.sheet.pages[TAB_SUPPORT], "conn_icon"), classic);
+        assert_eq!(
+            sharp(&s.sheet.pages[TAB_SUPPORT], "conn_icon"),
+            glass(NetIcon::WiredUnplugged),
+            "the device's state at 32 px and for scale 2"
+        );
+        assert_eq!(
+            sharp(&s.sheet.pages[TAB_GENERAL], "activity_icon"),
+            glass(NetIcon::Wired)
+        );
+        s.follow_interface(Interface::Classic, &wired());
+        assert_eq!(sharp(&s.sheet.pages[TAB_SUPPORT], "conn_icon"), classic);
+    }
+
+    #[test]
     fn refresh_rewrites_labels() {
-        let mut s = Status::new(&wired());
+        let mut s = Status::new(&wired(), Interface::Classic);
         let g = &s.sheet.pages[TAB_GENERAL];
         assert_eq!(text(g, "status"), "Connected");
         assert_eq!(text(g, "speed"), "100.0 Mbps");
@@ -694,7 +749,7 @@ mod tests {
     fn a_connected_link_without_a_speed_reads_unknown() {
         let mut d = wired();
         d.speed_mbit = 0;
-        let mut s = Status::new(&d);
+        let mut s = Status::new(&d, Interface::Classic);
         assert_eq!(text(&s.sheet.pages[TAB_GENERAL], "speed"), "Unknown");
         d.state = nm::State::Connecting;
         s.refresh(&d);
@@ -703,7 +758,7 @@ mod tests {
 
     #[test]
     fn the_bytes_row_shows_the_interface_counters() {
-        let mut s = Status::new(&wired());
+        let mut s = Status::new(&wired(), Interface::Classic);
         let g = &s.sheet.pages[TAB_GENERAL];
         assert_eq!(text(g, "received"), "", "nothing read yet");
         s.counters(
@@ -730,7 +785,7 @@ mod tests {
         let t = Instant::now();
         let mut d = wired();
         d.connected_since = Some(t);
-        let mut s = Status::new(&d);
+        let mut s = Status::new(&d, Interface::Classic);
         let tick = |secs| t + std::time::Duration::from_secs(secs);
         s.counters(tick(61), Counters { rx: 0, tx: 0 });
         assert_eq!(text(&s.sheet.pages[TAB_GENERAL], "duration"), "00:01:01");
@@ -755,7 +810,7 @@ mod tests {
 
     #[test]
     fn the_per_second_row_fills_from_the_second_reading() {
-        let mut s = Status::new(&wired());
+        let mut s = Status::new(&wired(), Interface::Classic);
         let t = Instant::now();
         s.counters(t, Counters { rx: 0, tx: 0 });
         let g = &s.sheet.pages[TAB_GENERAL];
@@ -775,7 +830,7 @@ mod tests {
 
     #[test]
     fn a_hotspot_takes_the_signal_row() {
-        let mut s = Status::new(&hotspot());
+        let mut s = Status::new(&hotspot(), Interface::Classic);
         let g = &s.sheet.pages[TAB_GENERAL];
         assert_eq!(text(g, "signal_l"), "Hotspot:");
         assert_eq!(text(g, "hotspot"), "Desk (2 devices)");
@@ -791,7 +846,7 @@ mod tests {
 
     #[test]
     fn the_sheet_opens_with_the_focus_on_close() {
-        let s = Status::new(&wired());
+        let s = Status::new(&wired(), Interface::Classic);
         for page in &s.sheet.pages {
             let focus = page.focus().map(|i| page.items[i].id);
             assert_eq!(focus, Some(propsheet::OK), "Enter closes the sheet");
@@ -800,7 +855,7 @@ mod tests {
 
     #[test]
     fn the_buttons_become_outcomes() {
-        let mut s = Status::new(&wireless());
+        let mut s = Status::new(&wireless(), Interface::Classic);
         let press = |s: &mut Status, id| {
             s.event(propsheet::Event::Page(
                 s.sheet.tabs.open,
@@ -836,7 +891,7 @@ mod tests {
             (TAB_GENERAL, "status-general.png"),
             (TAB_SUPPORT, "status-support.png"),
         ] {
-            let mut s = Status::new(&d);
+            let mut s = Status::new(&d, Interface::Classic);
             s.sheet.tabs.open = tab;
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);

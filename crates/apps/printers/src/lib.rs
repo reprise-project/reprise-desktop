@@ -216,6 +216,7 @@ impl PrintersApp {
     }
 
     fn snapshot_in(&mut self, s: Snapshot) {
+        let mut problems = Vec::new();
         for p in &s.printers {
             let broken = p.state == PrinterState::Stopped && !p.paused();
             let mine = s.jobs_of(&p.name).any(|j| j.owner == self.user);
@@ -233,8 +234,7 @@ impl PrintersApp {
                         message = p.message.as_str()
                     )
                 };
-                let name = p.name.clone();
-                self.balloon(&tr!("balloon-problem-title"), &body, &name);
+                problems.push((body, p.name.clone()));
             }
             if !broken {
                 self.announced.remove(&p.name);
@@ -271,7 +271,11 @@ impl PrintersApp {
             None => !snap.running || renaming.contains(&p.printer),
         });
         self.withdraw_orphans();
+        // After the tray shows the problem, so its balloons wear that picture.
         self.push_tray();
+        for (body, name) in problems {
+            self.balloon(&tr!("balloon-problem-title"), &body, &name);
+        }
     }
 
     fn job_ended(&mut self, j: cups::Job) {

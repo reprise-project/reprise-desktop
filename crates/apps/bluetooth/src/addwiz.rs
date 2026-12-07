@@ -9,12 +9,15 @@ use reprisekit::controls::form::{self, Item};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::tilelist::{self, Entry, Press, TILE_H, Tile, TileList};
 use reprisekit::controls::wizard::{self, EXTERIOR_BODY, INTERIOR_BODY, Style, Wizard};
+use reprisekit::interface::Interface;
+use reprisekit::interfaces;
 use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{TextRenderer, wrap};
 use reprisekit::theme::Theme;
 use reprisekit::tr;
+use reprisekit::trayart::TrayArt;
 
 use crate::bz::{AgentRequest, Ask, Device, Snapshot};
 use crate::icons::Icons;
@@ -67,6 +70,8 @@ pub struct AddWizard {
     /// added, Err(reason) when it was not.
     result: Option<Result<Option<String>, String>>,
     ready: bool,
+    /// The interface the header's picture is drawn for ([`header_icon`]).
+    interface: Interface,
 }
 
 fn para(
@@ -83,8 +88,11 @@ fn para(
     (item, y + LINE_H * lines.len() as i32 + 12)
 }
 
-fn header_icon() -> Option<Canvas> {
-    Some(bticon::draw32(true))
+/// The interior pages' Bluetooth picture as interface `i` draws it in the notification area, else
+/// Reprise's own.
+fn header_icon(i: Interface) -> Option<Canvas> {
+    let art = TrayArt::Bluetooth { on: true };
+    Some(interfaces::tray_art(i, art, 32).unwrap_or_else(|| bticon::draw32(true)))
 }
 
 impl AddWizard {
@@ -106,6 +114,7 @@ impl AddWizard {
             discovering: false,
             result: None,
             ready: false,
+            interface: interfaces::interface_of(forms),
         };
         w.go(Step::Welcome, text, forms);
         w
@@ -200,7 +209,7 @@ impl AddWizard {
                     Style::Interior {
                         title: tr!("wizard-select-title"),
                         subtitle: tr!("wizard-select-subtitle"),
-                        icon: header_icon(),
+                        icon: header_icon(self.interface),
                     },
                     items,
                     false,
@@ -230,7 +239,7 @@ impl AddWizard {
                     Style::Interior {
                         title: tr!("wizard-adding-title", name = name.as_str()),
                         subtitle: tr!("wizard-adding-subtitle"),
-                        icon: header_icon(),
+                        icon: header_icon(self.interface),
                     },
                     items,
                     false,
@@ -589,6 +598,18 @@ impl AddWizard {
         }
     }
 
+    /// Draws the header's picture as interface `i` does; a look change reaches the program only
+    /// as a draw.
+    pub fn follow_interface(&mut self, i: Interface) {
+        if self.interface == i {
+            return;
+        }
+        self.interface = i;
+        if let Style::Interior { icon, .. } = &mut self.page.style {
+            *icon = header_icon(i);
+        }
+    }
+
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx, icons: &Icons) {
         let forms = ctx.forms();
         let back = wizard::draw(
@@ -719,6 +740,26 @@ mod tests {
         w.page.fit.fit(&mut w.page.form, client, &t.text, px);
         assert!(w.page.fit.scrolls(&w.page.form));
         (w, forms)
+    }
+
+    #[test]
+    fn under_glass_the_header_wears_the_notification_areas_bluetooth() {
+        let header = |w: &AddWizard| match &w.page.style {
+            Style::Interior { icon, .. } => icon.clone(),
+            Style::Exterior { .. } => panic!("the Search page has a header"),
+        };
+        let glass = T {
+            forms: reprisekit::interfaces::theme_for(Interface::Glass),
+            ..t()
+        };
+        let mut w = at_search(&glass);
+        let art = TrayArt::Bluetooth { on: true };
+        let drawn = interfaces::tray_art(Interface::Glass, art, 32);
+        assert!(drawn.is_some());
+        assert_eq!(header(&w), drawn);
+        w.follow_interface(Interface::Classic);
+        assert_eq!(header(&w), Some(bticon::draw32(true)));
+        assert_eq!(header(&at_search(&t())), Some(bticon::draw32(true)));
     }
 
     #[test]
