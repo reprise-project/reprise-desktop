@@ -428,6 +428,15 @@ impl Harness {
         }
     }
 
+    /// Steps every running shell animation past its end, as a mapped window's task button fading
+    /// in: the frames it asks on the machine's clock no longer mix with the asks a test counts.
+    pub fn settle_animations(&mut self) {
+        crate::animclock::step(
+            &mut self.state,
+            std::time::Instant::now() + Duration::from_secs(1),
+        );
+    }
+
     /// Turns of the loop for `ms` on the machine's clock: the time another thread or a child
     /// gets to bring what the test then shows never came.
     pub fn wait_out(&mut self, ms: u64) {

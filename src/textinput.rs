@@ -1850,6 +1850,7 @@ mod harness_tests {
         text_input.commit();
         h.roundtrip(&mut c);
         h.roundtrip(&mut m);
+        h.settle_animations();
         take_asked_outputs();
         let popup = m.input_popup(0, 120, 60);
         h.roundtrip(&mut m);

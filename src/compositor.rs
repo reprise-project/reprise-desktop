@@ -1503,6 +1503,7 @@ mod tests {
         let o = h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "video", 200, 100);
+        h.settle_animations();
         let w = h.state.win(t.id).expect("the window");
         let (client, tree) = (w.surface, w.tree);
         let drawn = crate::glass::Drawn {
@@ -1535,6 +1536,7 @@ mod tests {
         let o = h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "printer", 200, 100);
+        h.settle_animations();
         let windows = h.state.layers.windows;
         assert!(asks(&mut h, &mut c, t));
         (h.state.scene).set_hidden_in(windows, reprisescene::output_rect(&o));
