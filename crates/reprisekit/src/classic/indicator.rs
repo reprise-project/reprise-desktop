@@ -6,6 +6,31 @@ use crate::art::icons::{self, Icon};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, ColorScheme};
+use crate::trayart::TrayArt;
+
+/// `art` as the compositor draws its own cell in Classic and Blue, `px` square; None for a
+/// program's item, which brings its own picture.
+pub fn draw(art: TrayArt, px: i32) -> Option<Canvas> {
+    Some(match art {
+        TrayArt::StickyKeys { held } => draw_sticky(px, held),
+        TrayArt::MouseKeys { pick, held } => draw_mouse_keys(px, pick, held),
+        TrayArt::Displays { warm } => draw_sun(px, warm),
+        TrayArt::Bell { unseen, dnd } => draw_bell(px, unseen, dnd),
+        TrayArt::Recording => draw_recording(px),
+        TrayArt::Sharing => draw_record(px),
+        TrayArt::Microphone => draw_microphone(px),
+        TrayArt::Camera => draw_camera(px),
+        TrayArt::Location => draw_location(px),
+        TrayArt::Net { .. }
+        | TrayArt::Volume(_)
+        | TrayArt::Bluetooth { .. }
+        | TrayArt::Power(_)
+        | TrayArt::Phone
+        | TrayArt::Printer { .. }
+        | TrayArt::Updates(_)
+        | TrayArt::Eject => return None,
+    })
+}
 
 pub fn draw_layout(
     text: &TextRenderer,
@@ -127,12 +152,7 @@ pub fn draw_sticky(px: i32, held: u32) -> Canvas {
     })
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MouseButton {
-    Left,
-    Middle,
-    Right,
-}
+pub use crate::trayart::MouseButton;
 
 /// Coverage of the picked button's black fill: a third, so it reads 128 grey over a 192 face. One
 /// ink at two coverages lets `taskbar::draw_bar_icon` redraw it in a dark bar's label ink.

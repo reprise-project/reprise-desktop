@@ -15,6 +15,7 @@ use crate::switcher::{self, SwitcherLayout, ThumbCell};
 use crate::taskpreview::{Cell, Grid, TaskPreviewLayout};
 use crate::text::TextRenderer;
 use crate::theme::{Color, FontConfig, Theme};
+use crate::trayart::TrayArt;
 use crate::wallpapers::{self, Builtin, Design};
 use crate::{blue, controls, glass};
 use std::sync::Arc;
@@ -27,6 +28,14 @@ pub use powerpanel::{draw_power_panel, draw_updates_box, power_panel_variant};
 /// closes.
 pub fn forget_clock_faces() {
     glass::clock::forget();
+}
+
+/// `art` as interface `i` draws it in the notification area, `px` square; None where `i` keeps
+/// the item's own picture (Classic and Blue).
+pub fn tray_art(i: Interface, _art: TrayArt, _px: i32) -> Option<Canvas> {
+    match i {
+        Interface::Classic | Interface::Blue | Interface::Glass => None,
+    }
 }
 
 pub fn default_wallpaper(i: Interface) -> Option<Builtin> {

@@ -9,6 +9,7 @@ use reprisefs::confined::Confined;
 use reprisefs::names::shown_line;
 use reprisekit::controls::tooltip::{TIP_CHARS, TIP_LINES};
 use reprisekit::icon::IconSource;
+use reprisekit::trayart::TrayArt;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -16,6 +17,8 @@ use zbus::as_variant;
 use zbus::message::Body;
 use zbus::{Connection, Proxy};
 use zbus::{DynamicType, OwnedObjectPath};
+
+const REPRISE_ITEM_IFACE: &str = "org.reprise.TrayItem";
 
 async fn prop<T>(proxy: &Proxy<'_>, name: &str) -> Option<T>
 where
@@ -170,6 +173,7 @@ async fn read_item(
         overlay_name,
         overlay_pixmaps,
         identity,
+        art,
     ) = futures_util::join!(
         prop::<String>(&proxy, "Id"),
         prop::<String>(&proxy, "Title"),
@@ -185,6 +189,7 @@ async fn read_item(
         prop::<String>(&proxy, "OverlayIconName"),
         prop_body(&proxy, "OverlayIconPixmap"),
         identities.of(conn, bus),
+        art_of(conn, bus, path),
     );
     let pixmaps = pixmaps_of(&pixmaps);
     let tip = tip
@@ -264,8 +269,17 @@ async fn read_item(
         needs_attention: status.is_some_and(|s| s.eq_ignore_ascii_case("NeedsAttention")),
         attention,
         overlay,
+        art,
     };
     Some((item, files, sizes))
+}
+
+/// The item's `org.reprise.TrayItem.Art`; None for an item that serves no such interface.
+async fn art_of(conn: &Connection, bus: &str, path: &str) -> Option<TrayArt> {
+    let proxy = uncached_proxy(conn, bus, path, REPRISE_ITEM_IFACE)
+        .await
+        .ok()?;
+    TrayArt::from_item(&prop::<String>(&proxy, "Art").await?)
 }
 
 /// Where a sandboxed item of `app_id` opens files from: only as that same app, read again now.

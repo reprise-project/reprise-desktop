@@ -198,7 +198,8 @@ pub(crate) fn icons_landed(state: &mut State) {
     redraw(state);
 }
 
-fn redraw(state: &mut State) {
+/// Draws the open flyout again; nothing when it is closed.
+pub(crate) fn redraw(state: &mut State) {
     let waits = state.icons.waits();
     paint(state);
     state.note_icon_waits(waits, crate::icon::IconWaiter::TrayFlyout);

@@ -1,0 +1,407 @@
+//! What Reprise's own notification-area pictures show, named by meaning so each interface draws
+//! its own (`interfaces::tray_art`). A program's tray item sends [`TrayArt::id`] next to its own
+//! picture; the compositor parses it back with [`TrayArt::parse`], which takes nothing else.
+
+use crate::art::neticon::NetIcon;
+use crate::art::powericon::Source;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayArt {
+    Net {
+        icon: NetIcon,
+        vpn: bool,
+        limited: bool,
+    },
+    Volume(Volume),
+    Bluetooth {
+        on: bool,
+    },
+    Power(Source),
+    Phone,
+    Printer {
+        error: bool,
+    },
+    Updates(Updates),
+    /// A removable drive can be stopped safely.
+    Eject,
+    /// The StickyKeys cell; `held` in wlr modifier bits (Shift 1, Ctrl 4, Alt 8, Super 64).
+    StickyKeys {
+        held: u32,
+    },
+    MouseKeys {
+        pick: MouseButton,
+        held: bool,
+    },
+    /// The displays cell, `warm` while night light is warming.
+    Displays {
+        warm: bool,
+    },
+    Bell {
+        unseen: usize,
+        dnd: bool,
+    },
+    /// A screen recording's stop button.
+    Recording,
+    /// The screen is being captured or shared.
+    Sharing,
+    Microphone,
+    Camera,
+    Location,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Volume {
+    Muted,
+    Low,
+    Medium,
+    High,
+    NoDevice,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Updates {
+    Available,
+    Urgent,
+    Restart,
+    LogOff,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseButton {
+    Left,
+    Middle,
+    Right,
+}
+
+const VOLUMES: [(Volume, &str); 5] = [
+    (Volume::Muted, "muted"),
+    (Volume::Low, "low"),
+    (Volume::Medium, "medium"),
+    (Volume::High, "high"),
+    (Volume::NoDevice, "none"),
+];
+const UPDATES: [(Updates, &str); 4] = [
+    (Updates::Available, "available"),
+    (Updates::Urgent, "urgent"),
+    (Updates::Restart, "restart"),
+    (Updates::LogOff, "log-off"),
+];
+const BUTTONS: [(MouseButton, &str); 3] = [
+    (MouseButton::Left, "left"),
+    (MouseButton::Middle, "middle"),
+    (MouseButton::Right, "right"),
+];
+
+fn word<T: Copy + PartialEq>(table: &[(T, &'static str)], v: T) -> &'static str {
+    table.iter().find(|(t, _)| *t == v).map_or("", |(_, w)| w)
+}
+
+fn value<T: Copy>(table: &[(T, &str)], w: &str) -> Option<T> {
+    table.iter().find(|(_, n)| *n == w).map(|(t, _)| *t)
+}
+
+/// The longest id [`TrayArt::parse`] reads; a peer sends it.
+const MAX_ID: usize = 64;
+
+impl TrayArt {
+    /// A name and its flags, `+` between them: `net-wireless-3+vpn`, `battery-40+charging`.
+    pub fn id(&self) -> String {
+        let flag = |on: bool, f: &str| if on { format!("+{f}") } else { String::new() };
+        match *self {
+            TrayArt::Net { icon, vpn, limited } => {
+                let name = match icon {
+                    NetIcon::Wired => "wired".to_string(),
+                    NetIcon::WiredUnplugged => "unplugged".to_string(),
+                    NetIcon::Wireless(n) => format!("wireless-{n}"),
+                    NetIcon::WirelessOff => "wireless-off".to_string(),
+                    NetIcon::Connecting => "connecting".to_string(),
+                };
+                format!("net-{name}{}{}", flag(vpn, "vpn"), flag(limited, "limited"))
+            }
+            TrayArt::Volume(v) => format!("volume-{}", word(&VOLUMES, v)),
+            TrayArt::Bluetooth { on } => format!("bluetooth-{}", if on { "on" } else { "off" }),
+            TrayArt::Power(Source::Ac) => "power-ac".into(),
+            TrayArt::Power(Source::Battery {
+                percent,
+                charging,
+                low,
+                critical,
+            }) => format!(
+                "battery-{percent}{}{}{}",
+                flag(charging, "charging"),
+                flag(low, "low"),
+                flag(critical, "critical")
+            ),
+            TrayArt::Phone => "phone".into(),
+            TrayArt::Printer { error } => format!("printer{}", flag(error, "error")),
+            TrayArt::Updates(u) => format!("updates-{}", word(&UPDATES, u)),
+            TrayArt::Eject => "eject".into(),
+            TrayArt::StickyKeys { held } => format!("sticky-keys-{held}"),
+            TrayArt::MouseKeys { pick, held } => {
+                format!("mouse-keys-{}{}", word(&BUTTONS, pick), flag(held, "held"))
+            }
+            TrayArt::Displays { warm } => format!("displays{}", flag(warm, "warm")),
+            TrayArt::Bell { unseen, dnd } => format!("bell-{unseen}{}", flag(dnd, "dnd")),
+            TrayArt::Recording => "recording".into(),
+            TrayArt::Sharing => "sharing".into(),
+            TrayArt::Microphone => "microphone".into(),
+            TrayArt::Camera => "camera".into(),
+            TrayArt::Location => "location".into(),
+        }
+    }
+
+    /// [`TrayArt::parse`] for an id a tray item sent: only a program's kinds, so no item shows
+    /// as one of the compositor's own cells.
+    pub fn from_item(id: &str) -> Option<TrayArt> {
+        TrayArt::parse(id).filter(|art| match art {
+            TrayArt::Net { .. }
+            | TrayArt::Volume(_)
+            | TrayArt::Bluetooth { .. }
+            | TrayArt::Power(_)
+            | TrayArt::Phone
+            | TrayArt::Printer { .. }
+            | TrayArt::Updates(_)
+            | TrayArt::Eject => true,
+            TrayArt::StickyKeys { .. }
+            | TrayArt::MouseKeys { .. }
+            | TrayArt::Displays { .. }
+            | TrayArt::Bell { .. }
+            | TrayArt::Recording
+            | TrayArt::Sharing
+            | TrayArt::Microphone
+            | TrayArt::Camera
+            | TrayArt::Location => false,
+        })
+    }
+
+    /// The art [`TrayArt::id`] wrote, or None for anything else, a flag the name doesn't take
+    /// included.
+    pub fn parse(id: &str) -> Option<TrayArt> {
+        if id.len() > MAX_ID {
+            return None;
+        }
+        let mut parts = id.split('+');
+        let name = parts.next()?;
+        let flags: Vec<&str> = parts.collect();
+        // Each flag once, and only those `allowed`; the answer says which are set.
+        let takes = |allowed: &[&str]| {
+            let fits = (flags.iter().enumerate())
+                .all(|(i, f)| allowed.contains(f) && !flags[..i].contains(f));
+            fits.then_some(|f: &str| flags.contains(&f))
+        };
+        let number = |s: &str| s.parse::<u32>().ok();
+        if let Some(rest) = name.strip_prefix("net-") {
+            let icon = match rest {
+                "wired" => NetIcon::Wired,
+                "unplugged" => NetIcon::WiredUnplugged,
+                "wireless-off" => NetIcon::WirelessOff,
+                "connecting" => NetIcon::Connecting,
+                _ => NetIcon::Wireless(
+                    u8::try_from(number(rest.strip_prefix("wireless-")?)?)
+                        .ok()
+                        .filter(|&n| n <= 4)?,
+                ),
+            };
+            let has = takes(&["vpn", "limited"])?;
+            return Some(TrayArt::Net {
+                icon,
+                vpn: has("vpn"),
+                limited: has("limited"),
+            });
+        }
+        if let Some(rest) = name.strip_prefix("battery-") {
+            let percent = u8::try_from(number(rest)?).ok().filter(|&p| p <= 100)?;
+            let has = takes(&["charging", "low", "critical"])?;
+            return Some(TrayArt::Power(Source::Battery {
+                percent,
+                charging: has("charging"),
+                low: has("low"),
+                critical: has("critical"),
+            }));
+        }
+        if let Some(rest) = name.strip_prefix("mouse-keys-") {
+            let pick = value(&BUTTONS, rest)?;
+            let has = takes(&["held"])?;
+            return Some(TrayArt::MouseKeys {
+                pick,
+                held: has("held"),
+            });
+        }
+        if let Some(rest) = name.strip_prefix("bell-") {
+            let unseen = number(rest)? as usize;
+            let has = takes(&["dnd"])?;
+            return Some(TrayArt::Bell {
+                unseen,
+                dnd: has("dnd"),
+            });
+        }
+        if let Some(rest) = name.strip_prefix("sticky-keys-") {
+            let held = number(rest)?;
+            return flags.is_empty().then_some(TrayArt::StickyKeys { held });
+        }
+        let art = match name {
+            "printer" => {
+                let has = takes(&["error"])?;
+                return Some(TrayArt::Printer {
+                    error: has("error"),
+                });
+            }
+            "displays" => {
+                let has = takes(&["warm"])?;
+                return Some(TrayArt::Displays { warm: has("warm") });
+            }
+            "bluetooth-on" => TrayArt::Bluetooth { on: true },
+            "bluetooth-off" => TrayArt::Bluetooth { on: false },
+            "power-ac" => TrayArt::Power(Source::Ac),
+            "phone" => TrayArt::Phone,
+            "eject" => TrayArt::Eject,
+            "recording" => TrayArt::Recording,
+            "sharing" => TrayArt::Sharing,
+            "microphone" => TrayArt::Microphone,
+            "camera" => TrayArt::Camera,
+            "location" => TrayArt::Location,
+            _ => {
+                if let Some(v) = name.strip_prefix("volume-") {
+                    TrayArt::Volume(value(&VOLUMES, v)?)
+                } else {
+                    TrayArt::Updates(value(&UPDATES, name.strip_prefix("updates-")?)?)
+                }
+            }
+        };
+        flags.is_empty().then_some(art)
+    }
+}
+
+/// Every kind of art in its states, for tests drawing or reading each.
+#[cfg(test)]
+pub(crate) fn every() -> Vec<TrayArt> {
+    let mut all = Vec::new();
+    let nets = [
+        NetIcon::Wired,
+        NetIcon::WiredUnplugged,
+        NetIcon::Wireless(0),
+        NetIcon::Wireless(4),
+        NetIcon::WirelessOff,
+        NetIcon::Connecting,
+    ];
+    for icon in nets {
+        for (vpn, limited) in [(false, false), (true, false), (false, true), (true, true)] {
+            all.push(TrayArt::Net { icon, vpn, limited });
+        }
+    }
+    all.extend(VOLUMES.map(|(v, _)| TrayArt::Volume(v)));
+    all.extend(UPDATES.map(|(u, _)| TrayArt::Updates(u)));
+    for (pick, _) in BUTTONS {
+        all.push(TrayArt::MouseKeys { pick, held: false });
+        all.push(TrayArt::MouseKeys { pick, held: true });
+    }
+    for percent in [0, 7, 100] {
+        for charging in [false, true] {
+            all.push(TrayArt::Power(Source::Battery {
+                percent,
+                charging,
+                low: percent == 7,
+                critical: percent == 0,
+            }));
+        }
+    }
+    all.extend([
+        TrayArt::Power(Source::Ac),
+        TrayArt::Bluetooth { on: true },
+        TrayArt::Bluetooth { on: false },
+        TrayArt::Phone,
+        TrayArt::Printer { error: false },
+        TrayArt::Printer { error: true },
+        TrayArt::Eject,
+        TrayArt::StickyKeys { held: 0 },
+        TrayArt::StickyKeys {
+            held: 1 | 4 | 8 | 64,
+        },
+        TrayArt::Displays { warm: false },
+        TrayArt::Displays { warm: true },
+        TrayArt::Bell {
+            unseen: 0,
+            dnd: false,
+        },
+        TrayArt::Bell {
+            unseen: 12,
+            dnd: true,
+        },
+        TrayArt::Recording,
+        TrayArt::Sharing,
+        TrayArt::Microphone,
+        TrayArt::Camera,
+        TrayArt::Location,
+    ]);
+    all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_id_parses_back_to_its_art() {
+        for art in every() {
+            assert_eq!(TrayArt::parse(&art.id()), Some(art), "{}", art.id());
+        }
+    }
+
+    #[test]
+    fn ids_read_as_names_with_flags() {
+        let net = TrayArt::Net {
+            icon: NetIcon::Wireless(3),
+            vpn: true,
+            limited: false,
+        };
+        assert_eq!(net.id(), "net-wireless-3+vpn");
+        let battery = TrayArt::Power(Source::Battery {
+            percent: 40,
+            charging: true,
+            low: false,
+            critical: false,
+        });
+        assert_eq!(battery.id(), "battery-40+charging");
+    }
+
+    #[test]
+    fn an_item_may_not_name_a_compositor_cell() {
+        for id in [
+            "microphone",
+            "camera",
+            "sharing",
+            "recording",
+            "location",
+            "bell-1",
+            "sticky-keys-1",
+            "mouse-keys-left",
+            "displays+warm",
+        ] {
+            assert!(TrayArt::parse(id).is_some(), "{id} parses");
+            assert_eq!(TrayArt::from_item(id), None, "{id} from an item");
+        }
+        let net = TrayArt::from_item("net-wireless-2+vpn");
+        assert!(matches!(net, Some(TrayArt::Net { vpn: true, .. })));
+    }
+
+    #[test]
+    fn anything_else_is_refused() {
+        for id in [
+            "",
+            "net",
+            "net-wireless-5",
+            "net-wireless-+1",
+            "net-wired+vpn+vpn",
+            "net-wired+charging",
+            "battery-101",
+            "phone+error",
+            "volume-loud",
+            "updates-",
+            "mouse-keys-left+dnd",
+            "audio-volume-high",
+            &"x".repeat(MAX_ID + 1),
+        ] {
+            assert_eq!(TrayArt::parse(id), None, "{id:?}");
+        }
+    }
+}

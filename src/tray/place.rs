@@ -107,7 +107,8 @@ fn change(old: &TrayItem, new: &TrayItem) -> Change {
         && old.icon_name == new.icon_name
         && old.icon_theme_path == new.icon_theme_path
         && old.attention == new.attention
-        && old.overlay == new.overlay;
+        && old.overlay == new.overlay
+        && old.art == new.art;
     if !icon_alike {
         Change::Icon
     } else if old.passive != new.passive || old.needs_attention != new.needs_attention {

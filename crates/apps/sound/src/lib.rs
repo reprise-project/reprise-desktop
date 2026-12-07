@@ -308,10 +308,7 @@ impl Sound {
             return;
         }
         if let Some(tray) = &self.tray {
-            let icon = match next.0 {
-                Some(name) => reprisetray::Icon::Name(name.to_string()),
-                None => tray::no_device_icon(self.speaker_missing),
-            };
+            let icon = tray::icon(next.0, self.speaker_missing);
             tray.set_state(tray::shown(icon, next.1.clone(), mute, level.is_some()));
         }
         self.tray_state = Some(next);

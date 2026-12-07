@@ -35,6 +35,7 @@ use place::{Change, Order, merge_item};
 use crate::compositor::State;
 use crate::raster::Rect;
 use reprisekit::icon::IconSource;
+use reprisekit::trayart::TrayArt;
 use reprisescene::TreeId;
 use smithay::output::Output;
 use smithay::reexports::calloop::{
@@ -85,6 +86,9 @@ pub struct TrayItem {
     pub attention: ItemIcon,
     /// `OverlayIconName`, drawn over the icon's bottom-right quarter.
     pub overlay: ItemIcon,
+    /// A Reprise program's `org.reprise.TrayItem.Art`: the interface may draw it in place of
+    /// the item's own icon.
+    pub art: Option<TrayArt>,
 }
 
 /// A second icon an item names besides its own, decoded at the drawn sizes.

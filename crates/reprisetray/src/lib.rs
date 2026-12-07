@@ -63,6 +63,10 @@ pub enum Icon {
     /// An icon and its badge, served as the overlay so the host draws it on after inking a
     /// glyph icon.
     Badged(Box<Icon>, Pixmaps),
+    /// A `reprisekit::trayart::TrayArt` id, served as `org.reprise.TrayItem.Art`, which the
+    /// Reprise compositor draws in the interface's own style; the icon is what the other
+    /// interfaces and other hosts show.
+    Art(String, Box<Icon>),
 }
 
 impl Icon {
@@ -71,7 +75,7 @@ impl Icon {
         match self {
             Icon::Name(n) => n.clone(),
             Icon::Pixmap { .. } | Icon::Pixmaps(_) => String::new(),
-            Icon::Badged(icon, _) => icon.name(),
+            Icon::Badged(icon, _) | Icon::Art(_, icon) => icon.name(),
         }
     }
 
@@ -81,7 +85,15 @@ impl Icon {
             Icon::Name(_) => Vec::new(),
             Icon::Pixmap { size, argb } => vec![(*size, *size, argb.clone())],
             Icon::Pixmaps(all) => square(all),
-            Icon::Badged(icon, _) => icon.pixmaps(),
+            Icon::Badged(icon, _) | Icon::Art(_, icon) => icon.pixmaps(),
+        }
+    }
+
+    /// The [`Icon::Art`] id, empty without one.
+    fn art(&self) -> &str {
+        match self {
+            Icon::Art(id, _) => id,
+            _ => "",
         }
     }
 
@@ -89,6 +101,7 @@ impl Icon {
     fn badge(&self) -> Vec<(i32, i32, Vec<u8>)> {
         match self {
             Icon::Badged(_, badge) => square(badge),
+            Icon::Art(_, icon) => icon.badge(),
             _ => Vec::new(),
         }
     }
@@ -553,13 +566,20 @@ fn hand_token(handoff: &Token, token: String) {
     });
 }
 
-/// A second instance's [`Handoff`], next to the item: the SNI interface carries only a token.
-struct Handoffs(Token);
+/// What the item tells a Reprise host beside the SNI interface: a second instance's [`Handoff`]
+/// (the SNI interface carries only a token) and the icon's [`Icon::Art`].
+struct Handoffs(Token, Arc<Mutex<State>>);
 
 #[zbus::interface(name = "org.reprise.TrayItem")]
 impl Handoffs {
     fn provide_platform_data(&self, platform_data: HashMap<String, OwnedVariant>) {
         *lock(&self.0) = Some(Handoff::from_platform_data(&platform_data));
+    }
+
+    /// Empty when the icon carries no art.
+    #[zbus(property)]
+    fn art(&self) -> String {
+        lock(&self.1).shown.icon.art().to_string()
     }
 }
 
@@ -1074,7 +1094,12 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
 async fn serve_item(conn: &Connection, shared: &Shared) -> zbus::Result<bool> {
     let server = conn.object_server();
     server.at(ITEM_PATH, Item(shared.clone())).await?;
-    server.at(ITEM_PATH, Handoffs(shared.token.clone())).await?;
+    server
+        .at(
+            ITEM_PATH,
+            Handoffs(shared.token.clone(), shared.state.clone()),
+        )
+        .await?;
     server.at(MENU_PATH, Menu(shared.clone())).await?;
     let owned = conn
         .request_name_with_flags(shared.config.bus_name, RequestNameFlags::DO_NOT_QUEUE)
@@ -1247,6 +1272,20 @@ mod tests {
             argb: vec![3; 1024],
         };
         assert!(drawn.badge().is_empty(), "a plain icon has no overlay");
+    }
+
+    #[test]
+    fn art_rides_beside_the_icon_other_hosts_show() {
+        let badge = vec![(8, vec![1; 256])];
+        let under = Icon::Badged(Box::new(Icon::Name("speaker".into())), badge);
+        let art = Icon::Art("volume-none".into(), Box::new(under.clone()));
+        assert_eq!(art.art(), "volume-none");
+        assert_eq!(art.name(), under.name());
+        assert_eq!(art.badge(), under.badge());
+        assert_eq!(under.art(), "", "an icon without art serves none");
+        let state = test_shared().state;
+        lock(&state).shown.icon = art;
+        assert_eq!(Handoffs(Token::default(), state).art(), "volume-none");
     }
 
     fn menu(items: usize) -> Rows<Row> {
@@ -1466,10 +1505,10 @@ mod tests {
             token: Some("t-key".into()),
             by_key: true,
         };
-        Handoffs(token.clone()).provide_platform_data(sent(&by_key));
+        Handoffs(token.clone(), test_shared().state).provide_platform_data(sent(&by_key));
         assert_eq!(handle.take_handoff(), Some(by_key.clone()));
         assert_eq!(handle.take_handoff(), None, "taken once");
-        Handoffs(token.clone()).provide_platform_data(sent(&by_key));
+        Handoffs(token.clone(), test_shared().state).provide_platform_data(sent(&by_key));
         hand_token(&token, "t-click".into());
         assert_eq!(
             handle.take_handoff(),

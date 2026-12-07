@@ -299,10 +299,15 @@ pub fn item_icon(state: &mut State, item: &TrayItem, px: i32) -> Option<Arc<Tray
         return c.clone();
     }
     let waits = state.icons.waits();
-    let found = item_canvas(item, px).map(Arc::new).or_else(|| {
-        let stand_in = crate::icon::unread(&mut state.icons, crate::icon::STAND_IN, px)?;
-        Some(Arc::unwrap_or_clone(stand_in).into())
-    });
+    let art =
+        (item.art).and_then(|a| reprisekit::interfaces::tray_art(state.config.interface, a, px));
+    let found = art
+        .map(|c| Arc::new(c.into()))
+        .or_else(|| item_canvas(item, px).map(Arc::new))
+        .or_else(|| {
+            let stand_in = crate::icon::unread(&mut state.icons, crate::icon::STAND_IN, px)?;
+            Some(Arc::unwrap_or_clone(stand_in).into())
+        });
     // A stand-in still decoding is asked for again when the bar draws once it lands.
     let settled = state.icons.waits() == waits;
     if let Some(t) = state.tray.as_mut().filter(|_| settled) {

@@ -9,6 +9,7 @@ use reprisekit::art::printbadge::{self, Badge};
 use reprisekit::art::standin;
 use reprisekit::pointer::DOUBLE_CLICK_SLOP;
 use reprisekit::tr;
+use reprisekit::trayart::{TrayArt, Volume};
 use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
 
 pub const BUS_NAME: &str = "reprise.sound";
@@ -111,6 +112,24 @@ pub fn no_device_icon(drawn: bool) -> Icon {
         ),
     };
     Icon::Badged(Box::new(speaker), badge)
+}
+
+/// The item's icon: theme icon `name` ([`icon_name`]), else [`no_device_icon`], with the same
+/// picture as [`TrayArt`] for a host that draws its own.
+pub fn icon(name: Option<&'static str>, drawn: bool) -> Icon {
+    let (own, volume) = match name {
+        None => (no_device_icon(drawn), Volume::NoDevice),
+        Some(name) => {
+            let volume = match name {
+                "audio-volume-muted" => Volume::Muted,
+                "audio-volume-low" => Volume::Low,
+                "audio-volume-medium" => Volume::Medium,
+                _ => Volume::High,
+            };
+            (Icon::Name(name.into()), volume)
+        }
+    };
+    Icon::Art(TrayArt::Volume(volume).id(), Box::new(own))
 }
 
 /// Everything the item shows for an icon, tooltip, mute state and whether there is a device.
@@ -222,7 +241,7 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
     reprisetray::start(
         config,
         shown(
-            Icon::Name("audio-volume-high".to_string()),
+            icon(Some("audio-volume-high"), false),
             tr!("tray-title"),
             false,
             true,
@@ -363,6 +382,16 @@ mod tests {
         assert_eq!(tooltip_text(None), "Volume: No audio device");
         assert_eq!(icon_name(Some((0.0, true))), Some("audio-volume-muted"));
         assert_eq!(icon_name(None), None, "no device wears its own picture");
+        let art = |level| match icon(icon_name(level), false) {
+            Icon::Art(id, _) => TrayArt::parse(&id),
+            _ => None,
+        };
+        assert_eq!(art(Some((0.0, true))), Some(TrayArt::Volume(Volume::Muted)));
+        assert_eq!(
+            art(Some((0.5, false))),
+            Some(TrayArt::Volume(Volume::Medium))
+        );
+        assert_eq!(art(None), Some(TrayArt::Volume(Volume::NoDevice)));
     }
 
     #[test]

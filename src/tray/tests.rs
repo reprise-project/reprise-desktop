@@ -835,6 +835,26 @@ fn a_status_flip_keeps_the_hidden_order_and_the_icons() {
 }
 
 #[test]
+fn a_new_art_id_alone_redraws_the_icon() {
+    use reprisekit::art::powericon::Source;
+    use reprisekit::trayart::TrayArt;
+    let battery = |percent| {
+        let mut it = item("power", false);
+        it.art = Some(TrayArt::Power(Source::Battery {
+            percent,
+            charging: false,
+            low: false,
+            critical: false,
+        }));
+        it
+    };
+    let (mut bar, mut hidden, mut order) = (Vec::new(), Vec::new(), Order::default());
+    merge_in(&mut bar, &mut hidden, &mut order, battery(25));
+    let next = merge_in(&mut bar, &mut hidden, &mut order, battery(26));
+    assert_eq!(next, Change::Icon, "the same fallback, another art id");
+}
+
+#[test]
 fn only_a_change_to_what_the_cell_draws_redraws_the_tray() {
     let (mut bar, mut hidden) = (Vec::new(), Vec::new());
     assert!(merge(&mut bar, &mut hidden, item("a", false)), "a new item");

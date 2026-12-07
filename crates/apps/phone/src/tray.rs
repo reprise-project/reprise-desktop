@@ -4,6 +4,7 @@
 use reprisebus::kdeconnect::Device;
 use reprisekit::art::icons;
 use reprisekit::tr;
+use reprisekit::trayart::TrayArt;
 use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
 
 pub const BUS_NAME: &str = "reprise.phone";
@@ -91,10 +92,13 @@ pub fn tooltip(devices: &[Device]) -> String {
 pub fn shown(devices: Option<&[Device]>) -> Shown {
     let list = devices.unwrap_or_default();
     Shown {
-        icon: Icon::Pixmap {
-            size: icons::PHONE.size().0 as i32,
-            argb: icons::PHONE.canvas().to_argb_be(),
-        },
+        icon: Icon::Art(
+            TrayArt::Phone.id(),
+            Box::new(Icon::Pixmap {
+                size: icons::PHONE.size().0 as i32,
+                argb: icons::PHONE.canvas().to_argb_be(),
+            }),
+        ),
         tip: tooltip(list),
         active: devices.is_some(),
         nodes: rows(list).into_nodes(),
@@ -209,7 +213,11 @@ mod tests {
         let up = shown(Some(&[]));
         assert!(up.active);
         assert_eq!(up.nodes[0].label, "No devices");
-        let Icon::Pixmap { size, argb } = up.icon else {
+        let Icon::Art(art, icon) = up.icon else {
+            panic!("an icon with art");
+        };
+        assert_eq!(art, "phone");
+        let Icon::Pixmap { size, argb } = *icon else {
             panic!("a drawn icon");
         };
         assert_eq!(argb.len(), (size * size * 4) as usize);
