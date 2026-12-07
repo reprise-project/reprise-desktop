@@ -844,6 +844,7 @@ mod tests {
                     icon: Some("network-wired".into()),
                     icon_trusted: true,
                     app_id: None,
+                    art: Some("phone".into()),
                 },
             ),
             (
@@ -854,6 +855,7 @@ mod tests {
                     icon: None,
                     icon_trusted: true,
                     app_id: None,
+                    art: None,
                 },
             ),
         ]);
@@ -864,6 +866,7 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("[tray_icons.nm-applet]"), "{text}");
         assert!(text.contains("behaviour = \"mute\""), "{text}");
+        assert!(text.contains("art = \"phone\""), "{text}");
         let back = load_from(&path);
         assert_eq!(back.tray_icons, choices);
         assert!(back.auto_arrange);

@@ -8,6 +8,7 @@ use reprisekit::controls::tooltip::{
     NotifyLayout, draw_notify_balloon, draw_notify_picture, place_notify,
 };
 use reprisekit::icon::IconSource;
+use reprisekit::interface::Interface;
 use reprisekit::look::widgets::BUTTON_ICON;
 use reprisekit::taskbar::Edge;
 use reprisekit::textedit::Caret;
@@ -224,11 +225,12 @@ pub(super) fn sheet_icons(
     icons: &mut crate::icontheme::IconCache,
     b: &Balloon,
     lay: &SheetLayout,
+    i: Interface,
 ) -> (Option<Canvas>, Option<Canvas>) {
     let slot = lay.icon.width;
     let picture = crate::tray::closest(b.item.image(), slot);
     let app_px = lay.badge.map_or(slot, |r| r.width);
-    let app = crate::tray::closest(b.item.app_icon(), app_px).or_else(|| {
+    let app = b.item.app_icon().at(i, app_px).or_else(|| {
         slot_needs_icon(lay, picture.is_some())
             .then(|| info_icon(icons, slot))
             .flatten()
@@ -236,18 +238,19 @@ pub(super) fn sheet_icons(
     (app, picture)
 }
 
-/// The icon a balloon shows at `px`: its own, else the first of [`INFO_ICONS`] that draws. One
-/// with a picture under its text shows its app icon.
+/// The icon a balloon shows at `px` under interface `i`: its own, else the first of
+/// [`INFO_ICONS`] that draws. One with a picture under its text shows its app icon.
 pub(super) fn balloon_icon(
     icons: &mut crate::icontheme::IconCache,
     b: &Balloon,
     px: i32,
+    i: Interface,
 ) -> Option<Canvas> {
     let own = match b.item.picture() {
         Some(_) => b.item.app_icon(),
         None => b.item.icon(),
     };
-    crate::tray::closest(own, px).or_else(|| info_icon(icons, px))
+    own.at(i, px).or_else(|| info_icon(icons, px))
 }
 
 /// `picture` resampled to the area `lay` keeps for it, device px.
@@ -308,7 +311,7 @@ fn paint_one(
     let (mut canvas, pane) = match &drawn {
         Drawn::Balloon(lay) => {
             let canvas = fresh.then(|| {
-                let icon = balloon_icon(&mut state.icons, b, lay.icon_px);
+                let icon = balloon_icon(&mut state.icons, b, lay.icon_px, state.config.interface);
                 let actions = b.item.button_icon_canvases(BUTTON_ICON * scale);
                 let mut c = draw_notify_balloon(
                     &theme,
@@ -329,7 +332,7 @@ fn paint_one(
         }
         Drawn::Sheet(lay) => {
             let canvas = fresh.then(|| {
-                let (app, picture) = sheet_icons(&mut state.icons, b, lay);
+                let (app, picture) = sheet_icons(&mut state.icons, b, lay, state.config.interface);
                 let actions = b.item.button_icon_canvases(BUTTON_ICON * scale);
                 let icons = SheetIcons {
                     app: app.as_ref(),

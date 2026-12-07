@@ -9,6 +9,8 @@ use crate::raster::Canvas;
 use reprisefs::confined::Confined;
 use reprisekit::controls::shellview;
 use reprisekit::icon::{IconSource, TrayIcon, premultiply};
+use reprisekit::interface::Interface;
+use reprisekit::trayart::TrayArt;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -234,6 +236,13 @@ pub fn closest(sources: &[IconSource], px: i32) -> Option<Canvas> {
         .iter()
         .min_by_key(|s| (s.width as i32 - px).abs())
         .map(|s| s.to_canvas(px))
+}
+
+/// `art` as interface `i` draws it at each of `sizes`; None where `i` keeps the item's own icon.
+pub fn art_sources(i: Interface, art: TrayArt, sizes: &[i32]) -> Option<Vec<IconSource>> {
+    (sizes.iter())
+        .map(|&px| reprisekit::interfaces::tray_art(i, art, px).map(IconSource::from))
+        .collect()
 }
 
 /// The px an item's icon is drawn at, each once and ascending: a tray cell's `cell` px and the

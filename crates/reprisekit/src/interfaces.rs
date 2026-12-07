@@ -39,6 +39,15 @@ pub fn tray_art(i: Interface, art: TrayArt, px: i32) -> Option<Canvas> {
     }
 }
 
+/// The interface `theme` draws in. A program's theme follows a switch made while it runs.
+pub fn interface_of(theme: &Theme) -> Interface {
+    match theme.look.style() {
+        None => Interface::Classic,
+        Some(s) if s.glass.is_some() => Interface::Glass,
+        Some(_) => Interface::Blue,
+    }
+}
+
 pub fn default_wallpaper(i: Interface) -> Option<Builtin> {
     match i {
         Interface::Classic => None,

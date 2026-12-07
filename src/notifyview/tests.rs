@@ -15,6 +15,7 @@ use super::*;
 use crate::config::EffectsConfig;
 use crate::text::TextRenderer;
 use crate::theme::Theme;
+use crate::tray::NoticeIcon;
 use reprisekit::anim::{Ease, Tween};
 use reprisekit::controls::notifysheet::{
     SheetIcons, SheetLayout, WarmJob, WarmLayers, build_warm, place_stack,
@@ -128,6 +129,12 @@ fn the_halo_pane_is_the_well_top_and_the_sheet_in_logical_px() {
 
 #[test]
 fn a_coloured_app_icon_tints_its_sheet_and_a_grey_one_does_not() {
+    fn sent(icon: &[IconSource]) -> NoticeIcon<'_> {
+        NoticeIcon {
+            sent: icon,
+            art: None,
+        }
+    }
     let icon = |px: u32| {
         [IconSource {
             width: 48,
@@ -137,12 +144,15 @@ fn a_coloured_app_icon_tints_its_sheet_and_a_grey_one_does_not() {
     };
     let glass = theme_for(Interface::Glass);
     assert_eq!(
-        sheet_tint(&glass, &icon(0xFFD0_3030), 2),
+        sheet_tint(&glass, sent(&icon(0xFFD0_3030)), 2),
         Some(Some(Color::rgb(0xD0, 0x30, 0x30)))
     );
-    assert_eq!(sheet_tint(&glass, &icon(0xFF80_8080), 1), Some(None));
-    assert_eq!(sheet_tint(&glass, &[], 1), Some(None));
-    assert_eq!(sheet_tint(&Theme::default(), &icon(0xFFD0_3030), 1), None);
+    assert_eq!(sheet_tint(&glass, sent(&icon(0xFF80_8080)), 1), Some(None));
+    assert_eq!(sheet_tint(&glass, sent(&[]), 1), Some(None));
+    assert_eq!(
+        sheet_tint(&Theme::default(), sent(&icon(0xFFD0_3030)), 1),
+        None
+    );
 }
 
 fn red_icon() -> Vec<IconSource> {
@@ -857,8 +867,12 @@ fn a_burst_keeps_the_first_app_icon_and_has_no_picture() {
     assert!(!Item::Burst(b.clone()).has_app_icon());
     b.add(&second);
     let item = Item::Burst(b);
-    assert_eq!(item.app_icon()[0].width, 16);
-    assert_eq!(item.icon()[0].width, 32, "Classic draws the first picture");
+    assert_eq!(item.app_icon().sent[0].width, 16);
+    assert_eq!(
+        item.icon().sent[0].width,
+        32,
+        "Classic draws the first picture"
+    );
     assert!(item.image().is_empty());
 }
 
@@ -2277,13 +2291,42 @@ fn shown_with_icons(config: &str, root: &std::path::Path) -> crate::harness::Har
 
 const GLASS_STILL: &str = "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n";
 
+#[test]
+fn a_balloon_about_a_tray_picture_follows_a_live_interface_switch() {
+    let config = crate::config::Config::parse(GLASS_STILL).unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let mut n = note(1, "Phone");
+    n.app_icon = red_icon();
+    n.art = Some(reprisekit::trayart::TrayArt::Phone);
+    show(&mut h.state, n);
+    let glass = shown_icon(&mut h).0.expect("an icon");
+    let art = reprisekit::interfaces::tray_art(
+        Interface::Glass,
+        reprisekit::trayart::TrayArt::Phone,
+        glass.width as i32,
+    );
+    assert_eq!(
+        Some(glass),
+        art,
+        "Glass draws its picture at the slot's size"
+    );
+    let classic = crate::config::Config::parse("[effects]\nreduce_motion = true\n").unwrap();
+    crate::configwatch::reload(&mut h.state, classic);
+    let icon = shown_icon(&mut h).0.expect("an icon");
+    let sent = crate::tray::closest(&red_icon(), icon.width as i32);
+    assert_eq!(Some(icon), sent, "Classic draws the sent icon");
+}
+
 /// The icon the first balloon shows in its slot as drawn, and whether looking it up waited.
 fn shown_icon(h: &mut crate::harness::Harness) -> (Option<Canvas>, bool) {
     let waits = h.state.icons.waits();
     let b = &h.state.notify.stack[0];
     let icon = match b.drawn.as_ref().expect("the balloon is drawn") {
-        Drawn::Sheet(lay) => sheet_icons(&mut h.state.icons, b, lay).0,
-        Drawn::Balloon(lay) => balloon_icon(&mut h.state.icons, b, lay.icon_px),
+        Drawn::Sheet(lay) => sheet_icons(&mut h.state.icons, b, lay, h.state.config.interface).0,
+        Drawn::Balloon(lay) => {
+            balloon_icon(&mut h.state.icons, b, lay.icon_px, h.state.config.interface)
+        }
     };
     (icon, h.state.icons.waits() != waits)
 }
@@ -2366,7 +2409,7 @@ fn a_droplets_warm_up_that_alone_asks_a_cold_icon_warms_again_once_it_lands() {
     );
     let [_, open] = ends.expect("droplet ends");
     let waits = h.state.icons.waits();
-    let (icon, _) = sheet_icons(&mut h.state.icons, b, &open);
+    let (icon, _) = sheet_icons(&mut h.state.icons, b, &open, Interface::Glass);
     assert_eq!(
         h.state.icons.waits(),
         waits,
@@ -2558,7 +2601,7 @@ fn a_classic_balloon_shows_the_picture_under_its_text_and_the_app_icon_above_it(
         r.right() <= lay.bubble_w && r.bottom() <= lay.bubble_h,
         "inside: {r:?}"
     );
-    let header = balloon_icon(&mut h.state.icons, b, 16).expect("an icon");
+    let header = balloon_icon(&mut h.state.icons, b, 16, Interface::Classic).expect("an icon");
     let red = crate::tray::closest(&red_icon(), 16).unwrap();
     assert_eq!(header.pixels, red.pixels, "the app icon heads it");
     assert!(
@@ -2575,7 +2618,7 @@ fn a_classic_balloon_shows_the_picture_under_its_text_and_the_app_icon_above_it(
         panic!("Classic draws a balloon");
     };
     assert_eq!(lay.picture, None, "an icon is no picture");
-    let header = balloon_icon(&mut h.state.icons, b, 16).expect("an icon");
+    let header = balloon_icon(&mut h.state.icons, b, 16, Interface::Classic).expect("an icon");
     assert_eq!(header.pixels, red.pixels, "it heads the balloon");
 }
 

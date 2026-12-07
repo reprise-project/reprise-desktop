@@ -44,6 +44,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
+use reprisekit::trayart::TrayArt;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -209,16 +210,14 @@ impl PowerApp {
                     log::warn!("logind cannot {chosen}; shutting down instead");
                 }
                 log::info!("critical battery: {pct}%");
-                if let Some(t) = &self.tray {
-                    t.notify(
-                        &tr!("critical-battery-title"),
-                        &tr!(
-                            "critical-battery-text",
-                            pct = pct.to_string(),
-                            action = action
-                        ),
-                    );
-                }
+                self.notify((
+                    tr!("critical-battery-title"),
+                    tr!(
+                        "critical-battery-text",
+                        pct = pct.to_string(),
+                        action = action
+                    ),
+                ));
                 if action == "turnoff" {
                     match reprisebus::tray::critical_turn_off() {
                         Ok(()) => return None,
@@ -292,9 +291,11 @@ impl PowerApp {
         low.map(|pct| low_balloon(pct, false))
     }
 
+    /// A balloon about the battery, wearing the tray's picture of it.
     fn notify(&self, (title, body): (String, String)) {
         if let Some(t) = &self.tray {
-            t.notify(&title, &body);
+            let art = TrayArt::Power(icon_for(&self.power, &self.settings));
+            t.notify_art(&title, &body, None, art.id());
         }
     }
 
@@ -359,6 +360,7 @@ impl PowerApp {
             ..forms.paint()
         };
         s.restyle(page::inks(&p).is_some());
+        s.follow_interface(reprisekit::interfaces::interface_of(&ctx.theme));
         s.sheet.drawn_with(&p);
         s.sheet.fit_list(&ctx.text, forms.fonts.size_px);
         let glass = reprisekit::look::client_glass(&ctx.theme, true).is_some();

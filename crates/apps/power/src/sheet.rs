@@ -13,10 +13,13 @@ use reprisekit::controls::combo;
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::pagelist;
 use reprisekit::controls::propsheet::{self, PropSheet};
+use reprisekit::interface::Interface;
+use reprisekit::interfaces;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::DialogFont;
 use reprisekit::tr;
 use reprisekit::trackbar::{self, TrackBar};
+use reprisekit::trayart::TrayArt;
 
 use crate::profiles::{self, Profiles};
 use crate::settings::Settings;
@@ -164,6 +167,8 @@ pub struct Sheet {
     /// Alarms was asked for on a machine without a battery; it opens once a battery comes,
     /// unless the user turned to another tab first ([`Sheet::follow_tab`]).
     alarms_asked: bool,
+    /// The interface the Power Meter's battery is drawn for ([`Sheet::follow_interface`]).
+    interface: Interface,
 }
 
 /// The machine's battery and lid switch. Without a battery the sheet leaves out the Alarms tab,
@@ -211,6 +216,7 @@ impl Sheet {
             pane: false,
             parts,
             alarms_asked: false,
+            interface: Interface::Classic,
         };
         s.write();
         s
@@ -221,6 +227,14 @@ impl Sheet {
         match self.pane {
             true => self.sheet.size,
             false => (CLIENT.0 + self.sheet.bar_room(), CLIENT.1),
+        }
+    }
+
+    /// Draws the Power Meter's battery as interface `i` draws it in the notification area.
+    pub fn follow_interface(&mut self, i: Interface) {
+        if self.interface != i {
+            self.interface = i;
+            self.write_meter();
         }
     }
 
@@ -744,10 +758,15 @@ impl Sheet {
         set_text(page, "remaining_value", &remaining, true);
         if let Some(item) = page.item_mut("battery_icon") {
             let src = crate::icon_for(&power, &self.pending);
+            let (i, art) = (self.interface, TrayArt::Power(src));
+            let at = |px: i32| {
+                interfaces::tray_art(i, art, px)
+                    .unwrap_or_else(|| powericon::draw_at(src, px as u32))
+            };
             item.control = Control::Picture {
-                canvas: Some(powericon::draw_at(src, ICON_PX as u32)),
+                canvas: Some(at(ICON_PX)),
                 frame: 0,
-                sharp: Some(powericon::draw_at(src, 2 * ICON_PX as u32)),
+                sharp: Some(at(2 * ICON_PX)),
             };
         }
     }
@@ -1110,6 +1129,28 @@ mod tests {
             s.sheet.unnamed(&text, theme.fonts.size_px),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn under_glass_the_power_meter_wears_the_notification_areas_battery() {
+        let mut s = sheet();
+        let battery = |s: &Sheet| {
+            let page = &s.sheet.pages[s.at(TAB_METER)];
+            match &page.item("battery_icon").unwrap().control {
+                Control::Picture { canvas, sharp, .. } => (canvas.clone(), sharp.clone()),
+                other => panic!("battery_icon is {other:?}"),
+            }
+        };
+        let classic = battery(&s);
+        let src = crate::icon_for(&laptop(), &Settings::default());
+        assert_eq!(classic.0, Some(powericon::draw_at(src, 32)));
+        s.follow_interface(Interface::Glass);
+        let art = |px| interfaces::tray_art(Interface::Glass, TrayArt::Power(src), px);
+        assert_eq!(battery(&s), (art(32), art(64)), "at 32 px and for scale 2");
+        s.restyle(true);
+        assert_eq!(battery(&s), (art(32), art(64)), "a new layout keeps it");
+        s.follow_interface(Interface::Classic);
+        assert_eq!(battery(&s), classic);
     }
 
     #[test]

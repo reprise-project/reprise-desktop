@@ -4,14 +4,15 @@ use reprisekit::controls::notifysheet::{SheetGlass, SheetOpening, has_sheets};
 use reprisekit::icon::IconSource;
 use reprisekit::style::SheetShape;
 use reprisekit::tr;
+use reprisekit::trayart::TrayArt;
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
 use crate::compositor::State;
 use crate::raster::Canvas;
 use crate::theme::Theme;
-use crate::tray::Notification;
 use crate::tray::notify::Urgency;
+use crate::tray::{NoticeIcon, Notification};
 
 use super::clock::{held_clock, restart};
 use super::layout::sheet_tint;
@@ -35,7 +36,9 @@ pub(super) struct Burst {
     pub(super) key: String,
     pub(super) app: String,
     icon: Vec<IconSource>,
+    icon_art: Option<TrayArt>,
     app_icon: Vec<IconSource>,
+    app_art: Option<TrayArt>,
     /// Oldest first.
     pub(super) ids: Vec<u32>,
     /// The newest summaries, newest first.
@@ -52,11 +55,12 @@ impl Burst {
     }
 
     pub(super) fn add(&mut self, n: &Notification) {
-        if self.icon.is_empty() {
-            self.icon = n.balloon_icon().to_vec();
+        if self.icon().is_empty() {
+            let icon = n.balloon_icon();
+            (self.icon, self.icon_art) = (icon.sent.to_vec(), icon.art);
         }
-        if self.app_icon.is_empty() {
-            self.app_icon = n.app_icon.clone();
+        if self.app_icon().is_empty() {
+            (self.app_icon, self.app_art) = (n.app_icon.clone(), n.art);
         }
         self.ids.push(n.id);
         let line = if n.summary.is_empty() {
@@ -67,6 +71,20 @@ impl Burst {
         self.lines
             .push_front(crate::tray::shorten(line.to_string(), BURST_LINE_CHARS));
         self.lines.truncate(BURST_LINES);
+    }
+
+    fn icon(&self) -> NoticeIcon<'_> {
+        NoticeIcon {
+            sent: &self.icon,
+            art: self.icon_art,
+        }
+    }
+
+    fn app_icon(&self) -> NoticeIcon<'_> {
+        NoticeIcon {
+            sent: &self.app_icon,
+            art: self.app_art,
+        }
     }
 
     pub(super) fn title(&self) -> String {
@@ -109,17 +127,17 @@ impl Item {
         matches!(self, Item::Burst(b) if b.key == key)
     }
 
-    pub(super) fn icon(&self) -> &[IconSource] {
+    pub(super) fn icon(&self) -> NoticeIcon<'_> {
         match self {
             Item::Note(n) => n.balloon_icon(),
-            Item::Burst(b) => &b.icon,
+            Item::Burst(b) => b.icon(),
         }
     }
 
-    pub(super) fn app_icon(&self) -> &[IconSource] {
+    pub(super) fn app_icon(&self) -> NoticeIcon<'_> {
         match self {
-            Item::Note(n) => &n.app_icon,
-            Item::Burst(b) => &b.app_icon,
+            Item::Note(n) => n.app_icon(),
+            Item::Burst(b) => b.app_icon(),
         }
     }
 
@@ -561,8 +579,8 @@ pub(super) fn retint(stack: &mut [Balloon], theme: &Theme) {
 /// Burst `b` takes `n`; its first app icon tints it.
 pub(super) fn join_burst(b: &mut Balloon, n: &Notification, theme: &Theme) {
     if let Item::Burst(burst) = &mut b.item {
-        if burst.app_icon.is_empty() {
-            b.tint = sheet_tint(theme, &n.app_icon, b.scale);
+        if burst.app_icon().is_empty() {
+            b.tint = sheet_tint(theme, n.app_icon(), b.scale);
         }
         burst.add(n);
     }

@@ -1242,6 +1242,7 @@ impl App for BtApp {
             WIZARD => {
                 if let Some(w) = &mut self.wizard {
                     formscroll::follow(&mut w.page.fit, &mut w.page.form, ctx);
+                    w.follow_interface(reprisekit::interfaces::interface_of(&ctx.theme));
                     w.draw(c, ctx, &self.icons);
                 }
             }

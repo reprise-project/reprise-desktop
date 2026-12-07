@@ -4,6 +4,7 @@ use super::{Apps, ITEM_IFACE, Icons, Sizes, lock, sizes_now, uncached_proxy};
 use crate::tray::{IconFiles, ItemIcon, TrayItem, decode_item_icons, item_pixmaps};
 use reprisebus::bounded;
 use reprisebus::peer::{AppIdentity, Files, Identities};
+use reprisebus::tray::ITEM_INTERFACE;
 use reprisefs::apps::AppEntry;
 use reprisefs::confined::Confined;
 use reprisefs::names::shown_line;
@@ -17,8 +18,6 @@ use zbus::as_variant;
 use zbus::message::Body;
 use zbus::{Connection, Proxy};
 use zbus::{DynamicType, OwnedObjectPath};
-
-const REPRISE_ITEM_IFACE: &str = "org.reprise.TrayItem";
 
 async fn prop<T>(proxy: &Proxy<'_>, name: &str) -> Option<T>
 where
@@ -276,9 +275,7 @@ async fn read_item(
 
 /// The item's `org.reprise.TrayItem.Art`; None for an item that serves no such interface.
 async fn art_of(conn: &Connection, bus: &str, path: &str) -> Option<TrayArt> {
-    let proxy = uncached_proxy(conn, bus, path, REPRISE_ITEM_IFACE)
-        .await
-        .ok()?;
+    let proxy = uncached_proxy(conn, bus, path, ITEM_INTERFACE).await.ok()?;
     TrayArt::from_item(&prop::<String>(&proxy, "Art").await?)
 }
 

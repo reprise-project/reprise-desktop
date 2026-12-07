@@ -13,6 +13,10 @@ const PATH: &str = "/org/freedesktop/Notifications";
 /// The action a click on the balloon itself invokes.
 pub const DEFAULT_ACTION: &str = "default";
 
+/// The vendor hint in which a Reprise program names the `reprisekit::trayart::TrayArt` id its
+/// balloon is about.
+pub const ART_HINT: &str = "x-reprise-art";
+
 /// A balloon: `summary` and `body` (plain text, escaped when sent) as `app` with `icon`, a themed
 /// icon's name, and its actions as `(key, label)` pairs.
 pub struct Balloon<'a> {

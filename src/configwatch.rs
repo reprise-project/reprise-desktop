@@ -613,6 +613,11 @@ pub fn reload(state: &mut State, cfg: Config) {
     if changes.retired {
         state.config.warn_retired();
     }
+    if old.interface != state.config.interface {
+        // `retheme` redrew the balloons; these keep pictures drawn for the old interface.
+        crate::tray::customize_interface_changed(state);
+        crate::notifycenter::refresh(state);
+    }
     state.rehover_bars();
 }
 

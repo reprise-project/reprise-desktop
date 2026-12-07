@@ -4,6 +4,9 @@ pub const NAME: &str = "org.reprise.Tray";
 pub const PATH: &str = "/org/reprise/Tray";
 pub const INTERFACE: &str = "org.reprise.Tray";
 
+/// The interface a Reprise program's tray item serves next to `org.kde.StatusNotifierItem`.
+pub const ITEM_INTERFACE: &str = "org.reprise.TrayItem";
+
 /// Ask the compositor to open the tray's Customize dialog. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn customize() -> zbus::Result<()> {
     let conn = crate::session()?;

@@ -305,14 +305,22 @@ pub struct Balloon {
     pub summary: String,
     pub body: String,
     pub tag: Option<u32>,
+    /// The tray picture it is about.
+    pub art: TrayArt,
 }
 
 impl Balloon {
-    fn new(summary: String, body: String) -> Balloon {
+    /// A balloon about device `d`, wearing its picture.
+    fn about(d: &nm::Device, summary: String, body: String) -> Balloon {
         Balloon {
             summary,
             body,
             tag: None,
+            art: TrayArt::Net {
+                icon: crate::status::device_icon(d),
+                vpn: false,
+                limited: false,
+            },
         }
     }
 }
@@ -340,10 +348,16 @@ impl Edges {
         let was = std::mem::replace(&mut self.connectivity, s.connectivity);
         let mut out = self.links(s);
         if s.connectivity == nm::Connectivity::Portal && was != nm::Connectivity::Portal {
+            let (icon, vpn) = icon_for(s);
             out.push(Balloon {
                 summary: tr!("tray-sign-in"),
                 body: tr!("tray-sign-in-body"),
                 tag: Some(TAG_PORTAL),
+                art: TrayArt::Net {
+                    icon,
+                    vpn,
+                    limited: true,
+                },
             });
         }
         out
@@ -391,13 +405,15 @@ impl Edges {
                         )
                     }
                 };
-                out.push(Balloon::new(
+                out.push(Balloon::about(
+                    d,
                     tr!("tray-balloon-now-connected", name = d.name()),
                     body,
                 ));
             }
             if d.kind == nm::Kind::Wired && was_carrier && !d.carrier {
-                out.push(Balloon::new(
+                out.push(Balloon::about(
+                    d,
                     d.name().to_owned(),
                     tr!("tray-cable-unplugged"),
                 ));
@@ -902,6 +918,15 @@ mod tests {
         assert_eq!(b.len(), 1);
         assert_eq!(b[0].summary, "Sign in to the network");
         assert_eq!(b[0].tag, Some(TAG_PORTAL));
+        let badged = TrayArt::Net {
+            icon: NetIcon::Wired,
+            vpn: false,
+            limited: true,
+        };
+        assert_eq!(
+            b[0].art, badged,
+            "the tray's picture, limited badge and all"
+        );
         assert_eq!(edges.feed(&s), vec![], "once per sign-in page");
         s.connectivity = nm::Connectivity::Limited;
         assert!(tooltip(&s).ends_with("\nLimited or no connectivity"));
@@ -1030,6 +1055,15 @@ mod tests {
         );
     }
 
+    /// A device's own picture, as a balloon about it wears.
+    fn net(icon: NetIcon) -> TrayArt {
+        TrayArt::Net {
+            icon,
+            vpn: false,
+            limited: false,
+        }
+    }
+
     #[test]
     fn edges_fire_once_per_transition() {
         let mut edges = Edges::default();
@@ -1042,6 +1076,7 @@ mod tests {
                 summary: "Local Area Connection is now connected".into(),
                 body: "Speed: 100.0 Mbps".into(),
                 tag: None,
+                art: net(NetIcon::Wired),
             }]
         );
         assert_eq!(edges.feed(&up), vec![], "the same snapshot is no edge");
@@ -1052,6 +1087,7 @@ mod tests {
                 summary: "Local Area Connection".into(),
                 body: "A network cable is unplugged.".into(),
                 tag: None,
+                art: net(NetIcon::WiredUnplugged),
             }]
         );
     }
@@ -1094,6 +1130,7 @@ mod tests {
                 summary: "Wireless Network Connection is now connected".into(),
                 body: "Connected to: Intrepid 5\nSignal Strength: Excellent".into(),
                 tag: None,
+                art: net(NetIcon::Wireless(4)),
             }]
         );
     }
@@ -1124,6 +1161,7 @@ mod tests {
                 summary: "Local Area Connection is now connected".into(),
                 body: "Connected".into(),
                 tag: None,
+                art: net(NetIcon::Wired),
             }]
         );
         let mut edges = Edges::default();

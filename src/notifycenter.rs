@@ -143,6 +143,7 @@ pub fn refresh(state: &mut State) {
     };
     let px = grouplist::icon_px(state.config.theme.controls().text) * scale;
     let waits = state.icons.waits();
+    let interface = state.config.interface;
     let log = &state.notify.log;
     let entries: Vec<Entry> = log
         .entries
@@ -153,7 +154,7 @@ pub fn refresh(state: &mut State) {
                 id: e.n.id,
                 key: e.n.key.clone(),
                 app: e.n.app.clone(),
-                icon: crate::tray::closest(e.n.balloon_icon(), px)
+                icon: (e.n.balloon_icon().at(interface, px))
                     .or_else(|| {
                         let info = crate::icon::unread_first(&mut state.icons, INFO_ICONS, px);
                         info.map(std::sync::Arc::unwrap_or_clone)
@@ -602,6 +603,37 @@ mod tests {
         let icon = header(&h);
         let mid = icon.get(icon.width as i32 / 2, icon.height as i32 / 2);
         assert_eq!(mid, 0xFF00_00FF, "the app icon, not the picture");
+    }
+
+    #[test]
+    fn a_row_about_a_tray_picture_draws_the_interfaces_own() {
+        let parse = |text: &str| crate::config::Config::parse(text).unwrap();
+        let mut h =
+            crate::harness::Harness::with_config(parse("[appearance]\ninterface = \"glass\"\n"));
+        let out = h.output("TEST-1", 1024, 768);
+        let mut phone = mail(1);
+        phone.app_icon = vec![reprisekit::icon::IconSource {
+            width: 16,
+            height: 16,
+            pixels: vec![0xFF00_00FF; 16 * 16],
+        }];
+        phone.art = Some(reprisekit::trayart::TrayArt::Phone);
+        crate::notifyview::show(&mut h.state, phone);
+        toggle(&mut h.state, &out, Rect::new(1000, 740, 16, 28));
+        let icon = header(&h);
+        let glass = reprisekit::interfaces::tray_art(
+            reprisekit::interface::Interface::Glass,
+            reprisekit::trayart::TrayArt::Phone,
+            icon.width as i32,
+        );
+        assert_eq!(Some(&*icon), glass.as_ref(), "Glass's picture");
+        crate::configwatch::reload(&mut h.state, parse(""));
+        if h.state.notify.center.is_none() {
+            toggle(&mut h.state, &out, Rect::new(1000, 740, 16, 28));
+        }
+        let icon = header(&h);
+        let mid = icon.get(icon.width as i32 / 2, icon.height as i32 / 2);
+        assert_eq!(mid, 0xFF00_00FF, "Classic draws the sent icon");
     }
 
     #[test]

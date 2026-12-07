@@ -421,7 +421,7 @@ pub fn show(state: &mut State, n: Notification) {
 fn replace(state: &mut State, i: usize, n: Notification) {
     let ms = timeout_ms(&n);
     let scale = state.notify.stack[i].scale;
-    let tint = sheet_tint(&state.config.theme, &n.app_icon, scale);
+    let tint = sheet_tint(&state.config.theme, n.app_icon(), scale);
     let v = &mut state.notify;
     v.shown += 1;
     let serial = v.shown;

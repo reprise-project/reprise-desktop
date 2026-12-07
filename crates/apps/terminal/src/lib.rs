@@ -45,7 +45,7 @@ use reprisekit::controls::msgbox::Fields;
 use reprisekit::controls::scrollbar::RowBar;
 use reprisekit::controls::termgrid::{self, CursorShape, Metrics, Scrollback, Snapshot};
 use reprisekit::controls::{finddlg, form, propsheet, tabstrip, toolbar};
-use reprisekit::interface::Interface;
+use reprisekit::interfaces::interface_of;
 use reprisekit::look::Paint;
 use reprisekit::pointer::Lit;
 use reprisekit::raster::{Canvas, Rect};
@@ -279,14 +279,6 @@ fn in_range(s: Settings) -> Settings {
     Settings {
         size_px: s.size_px.clamp(ZOOM.0, ZOOM.1),
         ..s
-    }
-}
-
-fn interface(theme: &Theme) -> Interface {
-    match theme.look.style() {
-        None => Interface::Classic,
-        Some(s) if s.glass.is_some() => Interface::Glass,
-        Some(_) => Interface::Blue,
     }
 }
 
@@ -540,7 +532,7 @@ impl Terminal {
     }
 
     fn scheme(&self, theme: &Theme) -> Scheme {
-        schemes::scheme(&self.settings.scheme, interface(theme))
+        schemes::scheme(&self.settings.scheme, interface_of(theme))
     }
 
     /// The cells' font size: the zoomed size at the text size, px.

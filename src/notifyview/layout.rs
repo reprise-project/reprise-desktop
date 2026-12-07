@@ -7,7 +7,6 @@ use reprisekit::controls::tooltip::{
     NotifyHit, NotifyLayout, NotifyParts, NotifyReply, notify_hit, notify_layout,
 };
 use reprisekit::glass::notify::WELL_CORNER;
-use reprisekit::icon::IconSource;
 use reprisekit::style::{NotifyLook, SheetShape};
 use reprisekit::taskbar::Edge;
 
@@ -15,6 +14,7 @@ use crate::glass::{Pane, PaneShape};
 use crate::raster::Rect;
 use crate::text::TextRenderer;
 use crate::theme::{Color, Theme};
+use crate::tray::NoticeIcon;
 
 use super::stack::Item;
 use super::{TINT_PX, button_labels};
@@ -233,11 +233,8 @@ pub(super) fn sheet_glass(lay: &SheetLayout, look: &NotifyLook, scale: i32) -> P
 }
 
 /// `None` for a look without sheets, `Some(None)` for a grey icon or none.
-pub(super) fn sheet_tint(
-    theme: &Theme,
-    app_icon: &[IconSource],
-    scale: i32,
-) -> Option<Option<Color>> {
+pub(super) fn sheet_tint(theme: &Theme, app_icon: NoticeIcon, scale: i32) -> Option<Option<Color>> {
     let look = notify_look(theme)?;
-    Some(crate::tray::closest(app_icon, TINT_PX * scale).and_then(|icon| (look.colour)(&icon)))
+    let icon = app_icon.at(reprisekit::interfaces::interface_of(theme), TINT_PX * scale);
+    Some(icon.and_then(|icon| (look.colour)(&icon)))
 }
