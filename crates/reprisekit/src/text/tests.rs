@@ -1145,6 +1145,41 @@ fn a_left_aligned_line_keeps_a_first_glyph_that_hooks_left_of_its_pen() {
 }
 
 #[test]
+fn a_tahoma_j_that_hooks_left_of_its_pen_starts_its_ink_at_the_rect_edge() {
+    crate::pins::fonts();
+    let r = TextRenderer::load(&FontConfig::default());
+    let black = Color::rgb(0, 0, 0);
+    let rect = Rect::new(10, 2, 100, 30);
+    let mut moved = Vec::new();
+    for px in 8..=24 {
+        let lead = r.ink_before("jpeg", false, px);
+        assert_eq!(r.hook_room("jpeg", false, px, rect.width), lead, "{px} px");
+        assert_eq!(r.hook_room("Jobs", false, px, rect.width), 0, "{px} px");
+        let mut c = Canvas::with_scale(120, 34, 1);
+        let ((), cuts) = crate::pins::clipped_ink(|| {
+            r.draw(&mut c, rect, "jpeg", false, black, Align::Left, px);
+        });
+        assert_eq!(cuts.len(), 0, "{px} px: no ink cut");
+        let first = (c.pixels.iter().enumerate())
+            .filter(|&(_, &p)| p >> 24 != 0)
+            .map(|(i, _)| i as i32 % 120)
+            .min();
+        if lead > 0 {
+            moved.push((px, lead));
+            assert_eq!(
+                first,
+                Some(rect.x),
+                "{px} px: the hook's ink starts at the rect's x"
+            );
+        } else {
+            assert!(first >= Some(rect.x), "{px} px: ink starts in the rect");
+        }
+    }
+    let shifted = [14, 17, 18, 19, 20, 21, 22, 23, 24].map(|px| (px, 1));
+    assert_eq!(moved, shifted, "(px, pen moved right by)");
+}
+
+#[test]
 fn draw_inks_a_clear_canvas_where_it_inks_an_opaque_one_at_scale_1_and_2() {
     crate::pins::fonts();
     let r = TextRenderer::load(&FontConfig::default());
