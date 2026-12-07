@@ -426,6 +426,10 @@ mod per_bar {
     #[test]
     fn each_bar_draws_once_per_window_or_desktop_change() {
         let (mut h, mut c, one) = two_outputs("[workspaces]\ncount = 2");
+        // Buttons coming and going draw again on the frame clock.
+        h.state.config.effects.task_button_slide = false;
+        let settled = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        crate::animclock::step(&mut h.state, settled);
         let two = h.map_titled(&mut c, "other", "two", (300, 200));
         h.dispatch();
         let draws = |h: &Harness| h.state.bars.iter().map(|b| b.draws).collect::<Vec<_>>();
@@ -530,7 +534,9 @@ mod per_bar {
 #[test]
 fn a_redraw_draws_again_only_the_cells_that_changed() {
     for interface in ["classic", "blue", "glass"] {
-        let toml = format!("[appearance]\ninterface = \"{interface}\"\n");
+        let toml = format!(
+            "[appearance]\ninterface = \"{interface}\"\n[effects]\ntask_button_slide = false\n"
+        );
         let mut h =
             crate::harness::Harness::with_config(crate::config::Config::parse(&toml).unwrap());
         h.output("TEST-1", 1024, 768);
@@ -596,7 +602,10 @@ fn a_redraw_draws_again_only_the_cells_that_changed() {
 #[test]
 fn a_button_added_or_closed_redraws_from_its_left_neighbour_to_the_end_of_the_row() {
     for interface in ["classic", "blue", "glass"] {
-        let toml = format!("[appearance]\ninterface = \"{interface}\"\n[workspaces]\ncount = 2\n");
+        let toml = format!(
+            "[appearance]\ninterface = \"{interface}\"\n[workspaces]\ncount = 2\n\
+             [effects]\ntask_button_slide = false\n"
+        );
         let mut h =
             crate::harness::Harness::with_config(crate::config::Config::parse(&toml).unwrap());
         h.output("TEST-1", 1024, 768);

@@ -237,7 +237,8 @@ pub(crate) fn draw_taskbar_on(
             stacked(style, at, layout.stacks.get(i).copied(), s)
         })
         .collect();
-    let home = |i: usize| shift(i) == 0 && !floated(i);
+    let home =
+        |i: usize| shift(i) == 0 && !floated(i) && state.task_fade.get(i).is_none_or(|&l| l >= 1.0);
     let abut = |i: usize| {
         labelled
             && i + 1 < count
@@ -253,8 +254,12 @@ pub(crate) fn draw_taskbar_on(
     let order = (0..count)
         .filter(|&i| !floated(i))
         .chain(float.map(|(f, _)| f));
+    crate::taskbar::draw_ghosts(canvas, state);
+    let mut fade = crate::taskbar::ButtonFade::default();
     for i in order {
         let (r, edges) = &fronts[i];
+        let whole = edges.iter().fold(*r, |u, e| u.union(e));
+        fade.next(canvas, state, layout, (i, whole), s);
         let task = &state.tasks[i];
         let held = state.task_pressed == Some(i);
         let badge = (style.task_badge.as_ref())
@@ -388,6 +393,7 @@ pub(crate) fn draw_taskbar_on(
         };
         text.draw(canvas, label, &title, false, ink, Align::Left, size);
     }
+    fade.end(canvas);
 
     if let Some(r) = layout.more {
         let asks = state.more.attention.lit() && !state.more.open;

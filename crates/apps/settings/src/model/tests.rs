@@ -159,6 +159,21 @@ fn effects_defaults_follow_the_files_interface() {
 }
 
 #[test]
+fn the_task_button_slide_is_on_under_every_interface_and_written_only_off() {
+    for text in ["", "[appearance]\ninterface = \"blue\"\n"] {
+        let mut want = load(text);
+        assert!(want.task_button_slide, "{text:?}");
+        want.task_button_slide = false;
+        let out = saved(text, &want);
+        assert!(out.contains("task_button_slide = false"), "{out}");
+        assert_eq!(load(&out), want);
+        let mut back = want.clone();
+        back.task_button_slide = true;
+        assert!(!saved(&out, &back).contains("task_button_slide"));
+    }
+}
+
+#[test]
 fn the_lock_screens_animation_is_on_under_every_interface_and_written_only_off() {
     for text in ["", "[appearance]\ninterface = \"glass\"\n"] {
         let mut want = load(text);
@@ -959,6 +974,7 @@ fn save_round_trips_every_field() {
         preview_fade: false,
         switcher_fade: false,
         minimize_animation: false,
+        task_button_slide: false,
         reduce_motion: true,
         double_click_ms: 400,
         kb_layout: "hu".into(),

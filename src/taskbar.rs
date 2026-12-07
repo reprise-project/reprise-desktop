@@ -734,6 +734,90 @@ pub fn moved_buttons<K: PartialEq + Copy>(
         .collect()
 }
 
+/// How a task row laid out again moved its buttons ([`row_change`]).
+#[derive(Debug, PartialEq, Eq)]
+pub struct RowChange<W> {
+    /// Each button that stays on its row: its old key, new key, old x and new x along the bar.
+    pub slides: Vec<(TaskKey<W>, TaskKey<W>, i32, i32)>,
+    /// Each button that stays but changed rows, by its old key.
+    pub wrapped: Vec<TaskKey<W>>,
+    /// The new buttons.
+    pub added: Vec<TaskKey<W>>,
+    /// The old buttons gone, by their old index.
+    pub removed: Vec<usize>,
+}
+
+/// What laying out the shown `old` slots (at `old_rects`, along/across form) again as `new` (at
+/// `new_rects`) did to the row. None when no button came or went and no slot changed its windows (a
+/// reorder), or when a button that stays changed its width without turning between an idle pin and
+/// a running one or changing its window count (the row shrank or grew to fit). A new button comes from the old one with its key,
+/// else one sharing a window, else its pin's while either is idle; an old button is the source of
+/// one new button at most, and the rest are gone.
+pub fn row_change<W: PartialEq + Copy>(
+    (old, old_rects): (&[Slot<W>], &[Rect]),
+    (new, new_rects): (&[Slot<W>], &[Rect]),
+) -> Option<RowChange<W>> {
+    let old_keys: Vec<Option<TaskKey<W>>> = (0..old_rects.len().min(old.len()))
+        .map(|i| task_key(old, i))
+        .collect();
+    let mut taken = vec![false; old_keys.len()];
+    let mut pairs = Vec::new();
+    let mut added = Vec::new();
+    for (j, s) in new.iter().enumerate().take(new_rects.len()) {
+        let Some(key) = task_key(new, j) else {
+            continue;
+        };
+        let free = |f: &dyn Fn(usize) -> bool| (0..taken.len()).find(|&i| !taken[i] && f(i));
+        let shares = |i: usize| old[i].windows.iter().any(|w| s.windows.contains(w));
+        let idle_pin = |i: usize| {
+            s.pin.is_some()
+                && old[i].pin == s.pin
+                && (old[i].windows.is_empty() || s.windows.is_empty())
+        };
+        match free(&|i| old_keys[i] == Some(key))
+            .or_else(|| free(&shares))
+            .or_else(|| free(&idle_pin))
+        {
+            Some(i) => {
+                taken[i] = true;
+                pairs.push((i, j, key));
+            }
+            None => added.push(key),
+        }
+    }
+    let removed: Vec<usize> = (0..taken.len()).filter(|&i| !taken[i]).collect();
+    let reshaped = pairs.iter().any(|&(i, j, _)| old[i] != new[j]);
+    if added.is_empty() && removed.is_empty() && !reshaped {
+        return None;
+    }
+    let idle = |s: &Slot<W>| s.pin.is_some() && s.windows.is_empty();
+    let refit = pairs.iter().any(|&(i, j, _)| {
+        idle(&old[i]) == idle(&new[j])
+            && old[i].windows.len() == new[j].windows.len()
+            && old_rects[i].width != new_rects[j].width
+    });
+    if refit {
+        return None;
+    }
+    let mut slides = Vec::new();
+    let mut wrapped = Vec::new();
+    for (i, j, key) in pairs {
+        let Some(was) = old_keys[i] else { continue };
+        let (a, b) = (old_rects[i], new_rects[j]);
+        if a.y == b.y {
+            slides.push((was, key, a.x, b.x));
+        } else {
+            wrapped.push(was);
+        }
+    }
+    Some(RowChange {
+        slides,
+        wrapped,
+        added,
+        removed,
+    })
+}
+
 /// `key` after a reorder put the pins in `order` (old indices in new order): a pin is named by its new
 /// place, None if absent from `order`; other keys stay.
 pub fn pin_renamed<W>(key: TaskKey<W>, order: &[usize]) -> Option<TaskKey<W>> {

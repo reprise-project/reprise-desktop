@@ -176,6 +176,8 @@ pub fn draw_taskbar(
     let order = (0..count)
         .filter(|&i| !floated(i))
         .chain(float.map(|(f, _)| f));
+    crate::taskbar::draw_ghosts(canvas, state);
+    let mut fade = crate::taskbar::ButtonFade::default();
     for i in order {
         let task = &state.tasks[i];
         let slot = layout.tasks[i];
@@ -183,6 +185,7 @@ pub fn draw_taskbar(
             Some((f, a)) if f == i => layout.placed_along(slot, a * s),
             _ => layout.moved_along(slot, state.task_shift.get(i).copied().unwrap_or(0) * s),
         };
+        fade.next(canvas, state, layout, (i, at), s);
         let (r, behind) = stacked(at, layout.stacks.get(i).copied().unwrap_or(1), s);
         let r = &r;
         if let Some(b) = behind {
@@ -266,6 +269,7 @@ pub fn draw_taskbar(
             size,
         );
     }
+    fade.end(canvas);
 
     if let Some(r) = layout.more {
         let asks = state.more.attention.lit() && !state.more.open;

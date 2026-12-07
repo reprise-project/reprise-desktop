@@ -16,6 +16,7 @@ mod layout;
 pub use access::{TaskbarNames, access, attention, quick_more_name};
 pub use attention::{Attention, FLASH_HALF};
 pub use badge::BadgeArt;
+pub(crate) use draw::{ButtonFade, draw_ghosts};
 pub use draw::{
     draw_bar_icon, draw_chevron, draw_clock_lines, draw_more, draw_tray_arrow,
     draw_tray_arrow_side, draw_tray_icon, quick_icon_origin,
@@ -199,6 +200,10 @@ pub struct TaskbarState {
     pub task_spot_fade: Option<f32>,
     /// Per task button, px it is drawn along the bar from its slot while sliding; empty or 0 draws it in place.
     pub task_shift: Vec<i32>,
+    /// Per task button, its opacity while it fades in, 0 to 1; empty or 1 draws it whole.
+    pub task_fade: Vec<f32>,
+    /// Pictures of task buttons that left the row, fading out under the others.
+    pub task_ghosts: Vec<TaskGhost>,
     /// The dragged task button: its index and px along the bar it is drawn at, over the others; its own slot draws empty.
     pub task_float: Option<(usize, i32)>,
     /// Per task button, its program's progress; empty or None draws none.
@@ -259,7 +264,9 @@ impl TaskbarState {
             task_pressed,
             task_hot_x,
             task_spot_fade,
-            task_shift,
+            task_shift: _,
+            task_fade: _,
+            task_ghosts: _,
             task_float,
             task_progress,
             task_badge,
@@ -287,7 +294,6 @@ impl TaskbarState {
         let whole = *focus != other.focus
             || *quick_drop != other.quick_drop
             || *pager_mark != other.pager_mark
-            || *task_shift != other.task_shift
             || *task_float != other.task_float
             || quick_icons.len() != other.quick_icons.len()
             || pager.len() != other.pager.len()
@@ -358,6 +364,9 @@ impl TaskbarState {
                 add(to.tasks.get(k));
             }
         }
+        for r in motion_damage((self, from), (other, to)) {
+            add(Some(&r));
+        }
         if from.more != to.more {
             add(from.more.as_ref());
             add(to.more.as_ref());
@@ -382,6 +391,53 @@ impl TaskbarState {
         }
         StateDamage { start, cells }
     }
+}
+
+/// Where task buttons sliding or fading in `a` or `b` may draw differently: the task row from the
+/// button before the first one in motion to the row's end (the whole row once it wraps), and each
+/// ghost.
+fn motion_damage(
+    (a, from): (&TaskbarState, &TaskbarLayout),
+    (b, to): (&TaskbarState, &TaskbarLayout),
+) -> Vec<Rect> {
+    let moving = |st: &TaskbarState, i: usize| {
+        st.task_shift.get(i).is_some_and(|&d| d != 0)
+            || st.task_fade.get(i).is_some_and(|&l| l < 1.0)
+    };
+    let n = [&a.task_shift, &b.task_shift]
+        .map(Vec::len)
+        .into_iter()
+        .max()
+        .unwrap_or(0);
+    let n = n.max(a.task_fade.len()).max(b.task_fade.len());
+    let mut out: Vec<Rect> = (a.task_ghosts.iter().chain(&b.task_ghosts))
+        .map(|g| g.at)
+        .collect();
+    if let Some(k) = (0..n).find(|&i| moving(a, i) || moving(b, i)) {
+        let one_row =
+            |l: &TaskbarLayout| l.along_rects(&l.tasks).windows(2).all(|w| w[0].y == w[1].y);
+        let before = (one_row(from) && one_row(to))
+            .then(|| {
+                [from, to]
+                    .into_iter()
+                    .filter_map(|l| l.tasks.get(k.saturating_sub(1)).map(|r| l.to_along(*r).x))
+                    .min()
+            })
+            .flatten();
+        let x0 = before.unwrap_or(from.tasks_x().min(to.tasks_x()));
+        let x1 = from.tasks_limit().max(to.tasks_limit());
+        out.push(to.to_xy(Rect::new(x0, 0, x1 - x0, to.thickness())));
+    }
+    out
+}
+
+/// A task button gone from the row while it fades out: `picture` is what the bar showed in `at`
+/// (bar px), mixed over the bar at `level` before the buttons draw.
+#[derive(Clone)]
+pub struct TaskGhost {
+    pub picture: Arc<Canvas>,
+    pub at: Rect,
+    pub level: f32,
 }
 
 /// A bar cell that opens a popup (» or ^); `open` wins over `hot`; a tray arrow also draws `held`.

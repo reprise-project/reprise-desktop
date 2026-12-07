@@ -341,6 +341,62 @@ fn a_sliding_glass_button_draws_off_its_slot_with_its_stacked_edges() {
 }
 
 #[test]
+fn a_glass_button_fading_in_mixes_from_the_bar_under_it() {
+    let theme = theme_for(Interface::Glass);
+    let s = theme.look.style().unwrap();
+    for scale in [1, 2] {
+        let (clear, _) = labelled_row(s, &[1, 1], scale, |st, _| st.task_fade = vec![1.0, 0.0]);
+        let (gone, _) = labelled_row(s, &[1, 1], scale, |_, l| l.tasks[1].x = 1920 * scale);
+        assert_eq!(
+            same_columns(&clear, &gone, 0..clear.width as i32),
+            Ok(()),
+            "scale {scale}: at 0 the button is not there"
+        );
+        let (whole, _) = labelled_row(s, &[1, 1], scale, |st, _| st.task_fade = vec![1.0; 2]);
+        let (plain, _) = labelled_row(s, &[1, 1], scale, |_, _| {});
+        assert!(
+            whole.pixels == plain.pixels,
+            "scale {scale}: at 1 it is whole"
+        );
+    }
+}
+
+#[test]
+fn a_glass_ghost_mixes_its_picture_under_the_buttons() {
+    let theme = theme_for(Interface::Glass);
+    let s = theme.look.style().unwrap();
+    for scale in [1, 2] {
+        let (whole, l) = labelled_row(s, &[1, 1], scale, |_, _| {});
+        let slot = l.tasks[1];
+        let ghost = |level: f32| crate::taskbar::TaskGhost {
+            picture: whole.copy_rect(slot).into(),
+            at: slot,
+            level,
+        };
+        let away = 1920 * scale;
+        let (gone, _) = labelled_row(s, &[1, 1], scale, |_, l| l.tasks[1].x = away);
+        let (faded, _) = labelled_row(s, &[1, 1], scale, |st, l| {
+            l.tasks[1].x = away;
+            st.task_ghosts = vec![ghost(0.0)];
+        });
+        assert!(
+            faded.pixels == gone.pixels,
+            "scale {scale}: at 0 it is gone"
+        );
+        let (shown, _) = labelled_row(s, &[1, 1], scale, |st, l| {
+            l.tasks[1].x = away;
+            st.task_ghosts = vec![ghost(1.0)];
+        });
+        let inside = slot.x + 4 * scale..slot.right();
+        assert_eq!(
+            same_columns(&shown, &whole, inside),
+            Ok(()),
+            "scale {scale}: at 1 it shows as it was"
+        );
+    }
+}
+
+#[test]
 fn a_floated_glass_button_draws_lit_over_the_row_and_leaves_its_slot_empty() {
     let theme = theme_for(Interface::Glass);
     let s = theme.look.style().unwrap();

@@ -1067,7 +1067,8 @@ mod tests {
 
     #[test]
     fn a_press_off_the_switcher_asks_for_frames_only_on_its_output() {
-        let text = "[switcher]\npeek = false\n";
+        // The new windows' task buttons would fade in on both bars.
+        let text = "[switcher]\npeek = false\n[effects]\ntask_button_slide = false\n";
         let mut h = Harness::with_config(crate::config::Config::parse(text).unwrap());
         h.output("TEST-1", 1024, 768);
         h.output("TEST-2", 1024, 768);

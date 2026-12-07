@@ -362,6 +362,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Flag("preview_fade", lens!(preview_fade)),
         Bind::Flag("switcher_fade", lens!(switcher_fade)),
         Bind::Flag("minimize_animation", lens!(minimize_animation)),
+        Bind::Flag("task_button_slide", lens!(task_button_slide)),
         Bind::Flag("reduce_motion", lens!(reduce_motion)),
         Bind::Flag(crate::magnifierpage::REDUCE_MOTION, lens!(reduce_motion)),
         Bind::Steps("double_click_ms", lens!(double_click_ms), DOUBLE_CLICK),

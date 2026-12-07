@@ -2304,12 +2304,13 @@ fn one_on_each() -> (
 }
 
 /// A window of `c` on another desktop: its task button keeps `c`'s sheets and boxes off the
-/// taskbar, and nothing of it is drawn here.
+/// taskbar, and nothing of it is drawn here once its button has faded out of both bars.
 fn main_elsewhere(h: &mut crate::harness::Harness, c: &mut crate::harness::TestClient) {
     let main = h.map_toplevel(c, "app", 300, 200);
     h.state.move_to(main.id, 1200, 50);
     h.state.set_desktop_count(2);
     h.state.move_to_desktop(&[main.id], 1);
+    h.run_for(600);
 }
 
 #[test]

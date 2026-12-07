@@ -1364,6 +1364,9 @@ impl Config {
             if let Some(v) = e.taskbar_slide {
                 fx.taskbar_slide = v;
             }
+            if let Some(v) = e.task_button_slide {
+                fx.task_button_slide = v;
+            }
             if let Some(v) = e.session_fade {
                 fx.session_fade = v;
             }

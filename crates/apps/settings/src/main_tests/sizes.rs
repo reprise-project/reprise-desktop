@@ -195,7 +195,7 @@ fn client_at_200(i: Interface) -> (i32, i32) {
 /// At 200% on a 1080-line screen the work area is shorter than the smallest sheet under every
 /// interface, and every page, the Remote Desktop page under the login manager too, keeps its
 /// buttons inside the window: under Classic and Blue the page ends above the window's bottom,
-/// under Glass a tall page scrolls under the nav row.
+/// under Glass a tall page scrolls under the nav row, and the Effects page may scroll down.
 #[test]
 fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
     let all = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -240,11 +240,18 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
             app.draw(MAIN, &mut c, &ctx);
             let l = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px);
             // Glass's nav row takes the last of the height: a tall page scrolls down instead,
-            // by no more than the row (below).
-            assert!(
-                l.bar.is_none() || i == Interface::Glass,
-                "{i:?}: {pg:?} (managed {managed}) ends above the window's bottom"
-            );
+            // by no more than the row (below). The Effects page's list of motion checks may
+            // scroll down under every interface.
+            match l.bar {
+                Some(bar) if pg == Page::Effects => assert!(
+                    bar.height > bar.width && bar.right() <= w,
+                    "{i:?}: Effects scrolls down only: {bar:?}"
+                ),
+                bar => assert!(
+                    bar.is_none() || i == Interface::Glass,
+                    "{i:?}: {pg:?} (managed {managed}) ends above the window's bottom"
+                ),
+            }
             for id in [propsheet::OK, propsheet::CANCEL, propsheet::APPLY] {
                 let b = app.sheet.open().rect(id).unwrap();
                 assert!(b.bottom() <= h, "{i:?}: {id} at {b:?} shows");
@@ -265,7 +272,8 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
         if i == Interface::Glass {
             // Given back the row's height, every page ends above the window's bottom again,
             // except Glass's Appearance page, whose fourth check box under the backdrop rows
-            // keeps a scrollbar down its right edge here and nothing along its bottom.
+            // keeps a scrollbar down its right edge here and nothing along its bottom, and the
+            // Effects page.
             ctx.size = (w, h + app.sheet.row_height());
             app.event(MAIN, Event::Resized, &mut ctx);
             let mut c = Canvas::new(w as u32, ctx.size.1 as u32);
@@ -273,7 +281,7 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
                 app.sheet.tabs.open = pg.index();
                 app.draw(MAIN, &mut c, &ctx);
                 let l = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px);
-                if pg == Page::Appearance {
+                if pg == Page::Effects && l.bar.is_some() || pg == Page::Appearance {
                     let bar = l.bar.expect("the Appearance page scrolls down here");
                     assert!(
                         bar.height > bar.width && bar.right() <= c.width as i32,
