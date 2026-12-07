@@ -131,6 +131,7 @@ impl Viewer {
         let bar = StatusBar {
             panels: vec![panel(page, 0), panel(zoom, ZOOM_PANEL)],
             grip: !ctx.maximized,
+            slider: None,
         };
         let h = statusbar::height(&ctx.theme.controls());
         Some((bar, Rect::new(0, ctx.size.1 - h, ctx.size.0, h)))

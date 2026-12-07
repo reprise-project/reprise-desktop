@@ -44,7 +44,7 @@ use reprisekit::controls::menubar::Bar;
 use reprisekit::controls::scrollbar::PageScroll;
 use reprisekit::controls::sizehandles;
 use reprisekit::look::Paint as Look;
-use reprisekit::pointer::DoubleClick;
+use reprisekit::pointer::{DoubleClick, Interaction};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -176,6 +176,8 @@ struct Paint {
     shift: bool,
     tool_hot: Option<usize>,
     tool_pressed: Option<usize>,
+    /// The status bar's zoom slider thumb: hot under the pointer, pressed through its drag.
+    zoom_thumb: Interaction,
     text: textbox::TextBox,
     fonts: Option<Form>,
     /// The user closed the Fonts toolbar: picking the Text tool leaves it closed.
@@ -267,6 +269,7 @@ impl Paint {
             shift: false,
             tool_hot: None,
             tool_pressed: None,
+            zoom_thumb: Interaction::Idle,
             text: textbox::TextBox::default(),
             fonts: None,
             fonts_closed: false,

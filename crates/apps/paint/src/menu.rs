@@ -331,10 +331,7 @@ impl Paint {
     }
 
     pub(crate) fn zoom_by(&mut self, step: i32, ctx: &Ctx) {
-        let i = view::ZOOMS
-            .iter()
-            .position(|&z| z >= self.zoom)
-            .unwrap_or(0) as i32;
+        let i = view::zoom_step(self.zoom) as i32;
         let next = (i + step).clamp(0, view::ZOOMS.len() as i32 - 1) as usize;
         self.zoom_to(view::ZOOMS[next], None, ctx);
     }

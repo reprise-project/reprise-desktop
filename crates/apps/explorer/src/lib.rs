@@ -1081,6 +1081,7 @@ impl Explorer {
             status: StatusBar {
                 panels: Vec::new(),
                 grip: true,
+                slider: None,
             },
             settings_saved: settings.clone(),
             settings_unsaved: Default::default(),

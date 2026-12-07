@@ -91,6 +91,7 @@ fn build_bar() -> StatusBar {
             },
         ],
         grip: true,
+        slider: None,
     }
 }
 

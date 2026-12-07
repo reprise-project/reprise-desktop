@@ -644,6 +644,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
             },
         ],
         grip: true,
+        slider: None,
     };
     let bar_r = Rect::new(
         0,

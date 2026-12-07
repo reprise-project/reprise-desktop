@@ -12,12 +12,13 @@ use reprisekit::controls::colordlg;
 use reprisekit::controls::menubar;
 use reprisekit::controls::palette::{self, Palette};
 use reprisekit::controls::scrollbar;
-use reprisekit::controls::statusbar::{self, Panel, StatusBar};
+use reprisekit::controls::statusbar::{self, Panel, Slider, StatusBar};
 use reprisekit::controls::toolbox::{self, Choice, ToolBox};
 use reprisekit::look::widgets::{
     draw_hscrollbar, draw_picture_marquee, draw_scroll_corner, draw_scrollbar, draw_workspace,
 };
 use reprisekit::theme::Color;
+use reprisekit::trackbar::TrackBar;
 use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 
@@ -27,11 +28,22 @@ pub const MIN_SIZE: (i32, i32) = (240, 320);
 
 /// The status bar's position and size fields at 100% text.
 const FIELD_W: i32 = 96;
+/// The status bar's zoom field and the zoom slider's channel at 100% text.
+const ZOOM_FIELD_W: i32 = 64;
+const ZOOM_SLIDER_W: i32 = 100;
 
 /// The gap between the view's corner and the picture's.
 pub const MARGIN: i32 = 4;
 
 pub const ZOOMS: [i32; 6] = [1, 2, 3, 4, 6, 8];
+
+/// The step of [`ZOOMS`] at `zoom` or the first past it.
+pub(crate) fn zoom_step(zoom: i32) -> usize {
+    ZOOMS
+        .iter()
+        .position(|&z| z >= zoom)
+        .unwrap_or(ZOOMS.len() - 1)
+}
 
 /// The zooms the magnifier offers.
 pub const MAGNIFY: [i32; 5] = [1, 2, 4, 6, 8];
@@ -483,13 +495,23 @@ impl Paint {
             (None, true) => tr!("status-applying"),
             (None, false) => tool_hint(self.tool),
         };
+        let zoom = tr!("status-zoom", percent = 100 * self.zoom);
         let bar = StatusBar {
             panels: vec![
                 panel(hint, 0),
                 panel(pos, ctx.theme.text.len(FIELD_W)),
                 panel(size, ctx.theme.text.len(FIELD_W)),
+                panel(zoom.clone(), ctx.theme.text.len(ZOOM_FIELD_W)),
             ],
             grip: !ctx.maximized,
+            slider: Some(Slider {
+                track: TrackBar::new(zoom_step(self.zoom), ZOOMS.len()),
+                width: ZOOM_SLIDER_W,
+                thumb: self.zoom_thumb,
+                name: tr!("status-zoom-slider"),
+                values: ZOOMS.iter().map(|z| 100 * z).collect(),
+                value: zoom,
+            }),
         };
         Some((bar, r))
     }
