@@ -40,8 +40,8 @@ use reprisescene::NodeId;
 use crate::{animclock::Anim, compositor::State, config::Config, window::WindowId};
 
 const PEEK_MS: u64 = 500;
-const FADE_IN_MS: u32 = 180;
-const FADE_OUT_MS: u32 = 130;
+const FADE_IN_MS: u32 = 120;
+const FADE_OUT_MS: u32 = 90;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeekTarget {
