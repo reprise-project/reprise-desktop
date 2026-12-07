@@ -646,6 +646,14 @@ fn the_session_fades_under_every_interface_and_the_keys_override_it() {
 }
 
 #[test]
+fn the_peek_fades_under_every_interface_unless_turned_off_or_motion_is_reduced() {
+    let fade = |s: &str| Config::parse(s).unwrap().effects.peek_fade;
+    assert!(fade(""));
+    assert!(!fade("[effects]\npeek_fade = false\n"));
+    assert!(!fade("[effects]\npeek_fade = true\nreduce_motion = true\n"));
+}
+
+#[test]
 fn task_buttons_slide_on_glass_by_default_and_the_key_overrides_it() {
     let parse = |s: &str| Config::parse(s).unwrap().effects.taskbar_slide;
     assert!(!parse(""), "Classic stays still");

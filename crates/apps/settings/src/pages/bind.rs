@@ -357,6 +357,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Flag("taskbar_slide", lens!(taskbar_slide)),
         Bind::Flag("session_fade", lens!(session_fade)),
         Bind::Flag("logon_animation", lens!(logon_animation)),
+        Bind::Flag("peek_fade", lens!(peek_fade)),
         Bind::Flag("reduce_motion", lens!(reduce_motion)),
         Bind::Flag(crate::magnifierpage::REDUCE_MOTION, lens!(reduce_motion)),
         Bind::Steps("double_click_ms", lens!(double_click_ms), DOUBLE_CLICK),

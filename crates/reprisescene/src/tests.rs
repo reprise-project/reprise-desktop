@@ -284,6 +284,23 @@ fn changes_count_edits_and_not_reads() {
     assert!(s.changes() > moved, "a destroy counts");
 }
 
+#[test]
+fn setting_the_input_a_node_has_is_no_change() {
+    let mut s = TestScene::new();
+    let r = s.rect_create(s.root(), (4, 4), RED);
+    let before = s.changes();
+    s.set_input(r, Input::All);
+    assert_eq!(s.changes(), before, "All was the default");
+    s.set_input(r, Input::Passthrough);
+    let passed = s.changes();
+    assert!(passed > before, "a new input counts");
+    s.set_input(r, Input::Passthrough);
+    assert_eq!(s.changes(), passed);
+    s.set_input(r, Input::Test(Box::new(|_| true)));
+    s.set_input(r, Input::Test(Box::new(|_| true)));
+    assert_eq!(s.changes(), passed + 2, "a test always counts");
+}
+
 /// A scene on L, R and X, side by side at x 0, 1000 and 2000, each 1000x800.
 fn three_outputs() -> TestScene {
     let mut s = TestScene::new();

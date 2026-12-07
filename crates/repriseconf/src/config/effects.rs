@@ -113,6 +113,8 @@ pub struct EffectsConfig {
     /// The lock screen's transitions and busy ring, on under every interface; Classic has none.
     /// The greeter sets it from `[login] animation`.
     pub logon_animation: bool,
+    /// Windows fade into and out of a peek's form; on under every interface.
+    pub peek_fade: bool,
     /// Every motion off or instant. `Config::parse` folds it into the keys above, so it is kept
     /// only for the motion no key times ([`EffectsConfig::motion_ms`]) and the settings portal.
     pub reduce_motion: bool,
@@ -136,6 +138,7 @@ impl EffectsConfig {
             session_fade_in_ms: 600,
             session_fade_out_ms: 400,
             logon_animation: true,
+            peek_fade: true,
             reduce_motion: false,
         }
     }
@@ -149,6 +152,7 @@ impl EffectsConfig {
         self.menu_animation = MenuAnimation::None;
         self.session_fade = false;
         self.logon_animation = false;
+        self.peek_fade = false;
     }
 
     /// `ms`, or 0 while `reduce_motion` is on: the time of a motion no key of its own times.
