@@ -201,8 +201,9 @@ else
 
     # The tree only ever builds this one commit: incremental state is never reused. A config
     # file, not CARGO_INCREMENTAL: sccache keys on the variable and misses every other tree's entries.
+    # Appended to the tracked file, which the checkout above restored.
     mkdir -p "$basewt/.cargo"
-    printf '[build]\nincremental = false\n' >"$basewt/.cargo/config.toml"
+    printf '[build]\nincremental = false\n' >>"$basewt/.cargo/config.toml"
     render "$basewt" "$work/a"
 
     rm -rf "$kept"
