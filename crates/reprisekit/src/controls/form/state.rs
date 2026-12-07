@@ -70,6 +70,32 @@ impl Form {
             .and_then(|(_, id)| Some((self.index_of(id)?, id)));
     }
 
+    /// Moves item `id` to index `to`, its place in Tab and reading order. The focus, the pointer's
+    /// part and a paste's field stay on their items; a drag and a pending double click end.
+    pub fn move_item(&mut self, id: &str, to: usize) {
+        let Some(from) = self.index_of(id) else {
+            return;
+        };
+        let to = to.min(self.items.len() - 1);
+        if from == to {
+            return;
+        }
+        let item = self.items.remove(from);
+        self.items.insert(to, item);
+        let moved = |i: usize| match i {
+            _ if i == from => to,
+            _ if from < i && i <= to => i - 1,
+            _ if to <= i && i < from => i + 1,
+            _ => i,
+        };
+        self.focus = self.focus.map(moved);
+        self.pointer = self.pointer.carry(|(i, light)| Some((moved(i), light)));
+        self.paste_to = self.paste_to.map(|(i, id)| (moved(i), id));
+        self.drag = None;
+        self.field_drop = None;
+        self.clicks = Default::default();
+    }
+
     /// Take over `old`'s pointer and an armed form's wait when the host builds the prompt's next
     /// stage: the controls and the focus stay as this form has them.
     pub fn carry_gate(&mut self, old: &Form) {
