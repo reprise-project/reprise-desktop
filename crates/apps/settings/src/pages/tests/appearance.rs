@@ -1040,7 +1040,7 @@ fn the_effects_page_geometry() {
     let s = built();
     let p = Page::Effects;
     assert_eq!(p.label(), "Effects");
-    assert_eq!(rect(&s, p, "effects_group"), Rect::new(20, 44, 358, 268));
+    assert_eq!(rect(&s, p, "effects_group"), Rect::new(20, 44, 358, 290));
     assert_eq!(rect(&s, p, "reduce_motion"), Rect::new(GX, 66, 13, 13));
     assert_eq!(rect(&s, p, "window_animation"), Rect::new(GX, 88, 13, 13));
     assert_eq!(rect(&s, p, "open_label"), Rect::new(50, 114, 40, 13));
@@ -1060,12 +1060,13 @@ fn the_effects_page_geometry() {
     assert_eq!(rect(&s, p, "peek_fade"), Rect::new(GX, 244, 13, 13));
     assert_eq!(rect(&s, p, "tooltip_fade"), Rect::new(GX, 266, 13, 13));
     assert_eq!(rect(&s, p, "preview_fade"), Rect::new(GX, 288, 13, 13));
-    assert_eq!(rect(&s, p, "menus_group"), Rect::new(20, 322, 358, 74));
-    assert_eq!(rect(&s, p, "menu_shadow"), Rect::new(96, 340, 50, 20));
-    assert_eq!(rect(&s, p, "menu_hover_ms"), Rect::new(246, 340, 50, 20));
-    assert_eq!(rect(&s, p, "menu_hover_units"), Rect::new(300, 344, 20, 13));
-    assert_eq!(rect(&s, p, "menu_fade_ms"), Rect::new(96, 366, 50, 20));
-    assert_eq!(rect(&s, p, "menu_animation"), Rect::new(246, 366, 110, 21));
+    assert_eq!(rect(&s, p, "switcher_fade"), Rect::new(GX, 310, 13, 13));
+    assert_eq!(rect(&s, p, "menus_group"), Rect::new(20, 344, 358, 74));
+    assert_eq!(rect(&s, p, "menu_shadow"), Rect::new(96, 362, 50, 20));
+    assert_eq!(rect(&s, p, "menu_hover_ms"), Rect::new(246, 362, 50, 20));
+    assert_eq!(rect(&s, p, "menu_hover_units"), Rect::new(300, 366, 20, 13));
+    assert_eq!(rect(&s, p, "menu_fade_ms"), Rect::new(96, 388, 50, 20));
+    assert_eq!(rect(&s, p, "menu_animation"), Rect::new(246, 388, 110, 21));
     inside_page(&s, p);
 }
 
@@ -1077,12 +1078,12 @@ fn effects_put_units_after_their_fields() {
     assert_eq!(rect(&s, p, "open_units"), Rect::new(GX + 116, 114, 20, 13));
     assert_eq!(
         rect(&s, p, "shadow_units"),
-        Rect::new(GX + 118, 344, 20, 13)
+        Rect::new(GX + 118, 366, 20, 13)
     );
     assert_eq!(lines(&s, p, "shadow_units"), ["px"]);
     assert_eq!(
         rect(&s, p, "menu_fade_units"),
-        Rect::new(GX + 118, 370, 20, 13)
+        Rect::new(GX + 118, 392, 20, 13)
     );
     inside_page(&s, p);
 }
@@ -1161,6 +1162,7 @@ fn reduce_motion_greys_every_motion_and_shows_on_magnifier_and_filters_too() {
         "peek_fade",
         "tooltip_fade",
         "preview_fade",
+        "switcher_fade",
         "menu_fade_ms",
         "menu_animation",
     ];

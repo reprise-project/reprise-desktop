@@ -46,6 +46,8 @@ pub enum Anim {
     TipFade,
     /// The task button's preview panel fading in, out and between buttons (`taskpreview`).
     PreviewFade,
+    /// The Alt+Tab panel fading in and out (`switcherview`).
+    SwitcherFade,
 }
 
 impl Anim {
@@ -66,6 +68,7 @@ impl Anim {
             Anim::PeekFade => crate::peek::fade_step(state, now),
             Anim::TipFade => crate::tooltip::fade_step(state, now),
             Anim::PreviewFade => crate::taskpreview::fade_step(state, now),
+            Anim::SwitcherFade => state.switcher_fade_step(now),
         }
     }
 }

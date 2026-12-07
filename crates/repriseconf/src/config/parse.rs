@@ -1379,6 +1379,9 @@ impl Config {
             if let Some(v) = e.preview_fade {
                 fx.preview_fade = v;
             }
+            if let Some(v) = e.switcher_fade {
+                fx.switcher_fade = v;
+            }
             if let Some(v) = e.reduce_motion {
                 fx.reduce_motion = v;
             }

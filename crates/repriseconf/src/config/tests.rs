@@ -676,6 +676,17 @@ fn task_previews_fade_under_every_interface_unless_turned_off_or_motion_is_reduc
 }
 
 #[test]
+fn the_switcher_fades_under_every_interface_unless_turned_off_or_motion_is_reduced() {
+    let fade = |s: &str| Config::parse(s).unwrap().effects.switcher_fade;
+    assert!(fade(""));
+    assert!(fade("[appearance]\ninterface = \"classic\"\n"));
+    assert!(!fade("[effects]\nswitcher_fade = false\n"));
+    assert!(!fade(
+        "[effects]\nswitcher_fade = true\nreduce_motion = true\n"
+    ));
+}
+
+#[test]
 fn task_buttons_slide_on_glass_by_default_and_the_key_overrides_it() {
     let parse = |s: &str| Config::parse(s).unwrap().effects.taskbar_slide;
     assert!(!parse(""), "Classic stays still");
