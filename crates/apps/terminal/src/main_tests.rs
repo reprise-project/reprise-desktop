@@ -2482,3 +2482,42 @@ fn every_control_in_the_window_and_the_find_box_has_a_name() {
     found.extend(tree.unnamed().into_iter().map(|n| format!("find: {n}")));
     assert_eq!(found, Vec::<String>::new());
 }
+
+#[test]
+fn a_dark_console_draws_its_scrollbar_in_the_looks_dark_mode() {
+    use reprisekit::interfaces::blue_theme_in;
+    let blue = blue_theme_in(reprisekit::blue::Variant::Blue, false);
+    let ctx = themed_ctx(blue.clone());
+    let bar_of = |scheme: &str, dark: fn() -> Option<Theme>| {
+        let mut t = terminal_with(
+            Settings {
+                scheme: scheme.into(),
+                ..Settings::default()
+            },
+            &["cat"],
+        );
+        t.dark_theme = dark;
+        let mut c = Canvas::new(640, 400);
+        t.draw(MAIN, &mut c, &ctx);
+        let bar = t.chrome_layout(&ctx).bar;
+        (fnv_in(&c, bar), bar, t.w.snap.scrollback)
+    };
+    let night = || Some(blue_theme_in(reprisekit::blue::Variant::Blue, true));
+    let (got, bar, sb) = bar_of("dark", night);
+    let dark = night().unwrap();
+    let mut want = Canvas::new(640, 400);
+    let paint = Paint {
+        s: 1,
+        cs: &dark.colors,
+        look: &dark.look,
+        ..blue.paint()
+    };
+    termgrid::draw_bar(&mut want, &paint, bar, sb, None);
+    assert_eq!(got, fnv_in(&want, bar), "the dark twin's bar");
+    assert_ne!(got, bar_of("dark", || None).0, "the light bar differs");
+    assert_eq!(
+        bar_of("light", night).0,
+        bar_of("light", || None).0,
+        "a light console keeps the look's own bar"
+    );
+}

@@ -206,6 +206,8 @@ struct Terminal {
     last_bell: Option<std::time::Instant>,
     /// The text of a sweep a cover ended, offered as the primary selection with the next reply.
     primary: Option<String>,
+    /// The look in its dark mode, which a dark console's scrollbar draws in; tests put their own in.
+    dark_theme: fn() -> Option<Theme>,
 }
 
 /// The arguments after `-e`, the program to run instead of the login shell.
@@ -396,6 +398,7 @@ impl Terminal {
             closing: false,
             last_bell: None,
             primary: None,
+            dark_theme: repriseapp::dark_theme,
         }
     }
 
@@ -1138,8 +1141,15 @@ impl Terminal {
         let bar = (self.w.snap.scrollback, self.w.bar.lit());
         if full || self.w.bar_drawn != Some(bar) {
             self.w.bar_drawn = Some(bar);
+            let light_look = theme.look.style().is_some() && !theme.colors.is_dark();
+            let dark = (light_look && scheme.bg.luminance() < 0.5)
+                .then(self.dark_theme)
+                .flatten();
+            let bar_theme = dark.as_ref().unwrap_or(theme);
             let paint = Paint {
                 s: 1,
+                cs: &bar_theme.colors,
+                look: &bar_theme.look,
                 ..theme.paint()
             };
             termgrid::draw_bar(c, &paint, lay.bar, bar.0, bar.1);
