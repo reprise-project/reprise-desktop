@@ -545,23 +545,25 @@ mod tests {
     }
 
     #[test]
-    fn family_form_pins_at_scale_1() {
+    fn family_form_pins_at_scale_1_and_2() {
         crate::pins::fonts();
         let mut got = Vec::new();
-        for (name, theme) in looks().into_iter().take(2) {
-            let theme = theme.scaled(1);
-            let text = TextRenderer::load(&theme.fonts);
-            let p = theme.paint();
-            let f = family_form(&families(), "Tahoma");
-            let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-            c.fill_rect(c.bounds(), p.cs.button_face);
-            let sample = Sample {
-                text: &text,
-                bold: false,
-                px: px(10),
-            };
-            draw(&mut c, &text, &p, &f, theme.fonts.size_px, &sample);
-            got.push((format!("{name} 1"), fnv(&c)));
+        for (name, theme) in looks() {
+            for s in [1, 2] {
+                let theme = theme.scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let p = theme.paint();
+                let f = family_form(&families(), "Tahoma");
+                let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
+                c.fill_rect(c.bounds(), p.cs.button_face);
+                let sample = Sample {
+                    text: &text,
+                    bold: false,
+                    px: px(10) * s as u32,
+                };
+                draw(&mut c, &text, &p, &f, theme.fonts.size_px, &sample);
+                got.push((format!("{name} {s}"), fnv(&c)));
+            }
         }
         crate::pins::check("font_dialog_family", &got);
     }

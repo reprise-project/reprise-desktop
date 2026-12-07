@@ -73,7 +73,7 @@ impl Notepad {
         let (Some(f), Some(sample)) = (self.font.as_mut(), self.font_sample.as_mut()) else {
             return Reply::none();
         };
-        match outcome(f, sample, out, false) {
+        match outcome(f, sample, out) {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),
             Outcome::Cancel => {
