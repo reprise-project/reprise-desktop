@@ -502,12 +502,14 @@ fn reshow(state: &mut State) {
 /// Take the panel down, then close `w` or bring it up.
 fn pick(state: &mut State, w: WindowId, close: bool) {
     hold(state);
-    hide(state);
-    if close {
-        state.close(w);
-    } else if state.task_windows().contains(&w) {
-        state.bring_up(w);
-    }
+    state.after_peek(|state| {
+        hide(state);
+        if close {
+            state.close(w);
+        } else if state.task_windows().contains(&w) {
+            state.bring_up(w);
+        }
+    });
     release(state);
 }
 
@@ -1166,6 +1168,34 @@ mod tests {
             !c.side.shells[a.shell].suspended[heard..].contains(&true),
             "the first panel's picture hands over to its new one"
         );
+    }
+
+    #[test]
+    fn clicking_a_peeked_minimized_windows_thumbnail_shows_it_where_it_stands() {
+        for peek in [false, true] {
+            let text = format!("[appearance]\ninterface = \"glass\"\n[taskbar]\npeek = {peek}\n");
+            let config = crate::config::Config::parse(&text).unwrap();
+            let mut h = crate::harness::Harness::with_config(config);
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let a = h.map_toplevel(&mut c, "one", 300, 200);
+            h.map_toplevel(&mut c, "two", 300, 200);
+            h.state.set_minimized(a.id, true);
+            h.state.finish_window_anims();
+            let bar = &h.state.bars[0];
+            let (tree, i) = (bar.tree, bar.slots.iter().position(|s| s.windows == [a.id]));
+            show(&mut h.state, tree, i.expect("its task button"));
+            hover_panel(&mut h.state, Some(0));
+            h.run_for(600);
+            assert_eq!(h.state.peek.active(), peek);
+            clicked(&mut h.state, Some(0));
+            assert!(!h.state.win(a.id).unwrap().minimized, "it came up");
+            assert_eq!(
+                h.state.window_anims_running(),
+                usize::from(!peek),
+                "peek {peek}: the restore animates only from the button"
+            );
+        }
     }
 
     #[test]

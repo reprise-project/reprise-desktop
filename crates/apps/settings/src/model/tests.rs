@@ -958,6 +958,7 @@ fn save_round_trips_every_field() {
         tooltip_fade: false,
         preview_fade: false,
         switcher_fade: false,
+        minimize_animation: false,
         reduce_motion: true,
         double_click_ms: 400,
         kb_layout: "hu".into(),

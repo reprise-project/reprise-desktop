@@ -1,4 +1,5 @@
-//! Windows fading and growing as they open and shrinking as they close.
+//! Windows fading and growing as they open and shrinking as they close, and shrinking into their
+//! task button as they minimize and growing back out of it as they restore.
 //! The live window takes input from the moment it maps; only its picture
 //! waits.
 
@@ -64,6 +65,45 @@ pub(crate) fn scale_pane(pane: &Pane, from: Rect, to: Rect) -> Pane {
     }
 }
 
+/// Where a minimize's or restore's picture of `rect` stands with `k` of the window showing: at 0
+/// on the task button `to`, scaled to fit inside it, and at 1 on `rect`. Its opacity falls slower
+/// than its size, so it still shows near the button.
+pub fn toward(rect: Rect, to: Rect, k: f64) -> (Rect, f32) {
+    let fit = (f64::from(to.width) / f64::from(rect.width.max(1)))
+        .min(f64::from(to.height) / f64::from(rect.height.max(1)))
+        .min(1.0);
+    let s = fit + (1.0 - fit) * k;
+    let (w, h) = (
+        (f64::from(rect.width) * s).round(),
+        (f64::from(rect.height) * s).round(),
+    );
+    let centre = |at: i32, len: i32| f64::from(at) + f64::from(len) / 2.0;
+    let (bx, by) = (centre(to.x, to.width), centre(to.y, to.height));
+    let x = bx + (centre(rect.x, rect.width) - bx) * k - w / 2.0;
+    let y = by + (centre(rect.y, rect.height) - by) * k - h / 2.0;
+    // At least 1x1: the scene draws a 0 destination size at the picture's own size.
+    let r = Rect::new(
+        x.round() as i32,
+        y.round() as i32,
+        (w as i32).max(1),
+        (h as i32).max(1),
+    );
+    (r, k.clamp(0.0, 1.0).sqrt() as f32)
+}
+
+/// How long a minimize or a restore takes.
+const MINIMIZE_MS: u32 = 250;
+
+/// How many windows a bulk minimize or restore animates, the topmost; the rest switch at once.
+const BULK_ANIMS: usize = 8;
+
+/// A minimize or restore with `left` of its way to go: `MINIMIZE_MS` cut to that share.
+fn scaled_ms(left: f64) -> u32 {
+    (f64::from(MINIMIZE_MS) * left.clamp(0.0, 1.0))
+        .round()
+        .max(1.0) as u32
+}
+
 /// Output frames an opening may be passed over in (one still per frame)
 /// before it gives up and shows whole.
 const WAIT_FRAMES: u32 = 2;
@@ -89,14 +129,39 @@ struct Anim {
     /// A closing window was its layer's top: its still stays there, over the
     /// window the focus raises next.
     top: bool,
-    /// Where a closing starts: one closing mid-opening goes on from there.
+    /// How much of the window shows at the start: a closing mid-opening, and a
+    /// restore mid-minimize, go on from there.
     from: f64,
+    /// A minimize's or restore's task button (layout coordinates).
+    button: Option<Rect>,
     waited: u32,
+}
+
+impl Anim {
+    /// How much of the window shows at `now`, from 0 to 1.
+    fn shown(&self, now: Instant) -> f64 {
+        let ms = f64::from(self.ms.max(1));
+        let e = ease(now.saturating_duration_since(self.started).as_secs_f64() * 1000.0 / ms);
+        self.at(e)
+    }
+
+    /// How much of the window shows `e` of the way through.
+    fn at(&self, e: f64) -> f64 {
+        match self.opening {
+            true => self.from + (1.0 - self.from) * e,
+            false => self.from * (1.0 - e),
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct WindowAnims {
     list: Vec<Anim>,
+    /// Windows whose minimize or restore switches at once for now (`State::quietly`).
+    quiet: Vec<WindowId>,
+    /// Windows whose minimize asked for a still, which the harness cannot render.
+    #[cfg(test)]
+    minimize_stills: Vec<WindowId>,
 }
 
 impl State {
@@ -105,7 +170,7 @@ impl State {
             self.water_ring(r);
         }
         let fx = self.config.effects;
-        if !fx.opens() || !self.anim_shows(w) {
+        if !fx.opens() || !self.anim_shows(w, false) {
             return;
         }
         let Some((tree, frame)) = self.win(w).map(|x| (x.tree, x.frame_rect())) else {
@@ -124,7 +189,8 @@ impl State {
             scale: fx.window_scale,
             frame,
             top: false,
-            from: 1.0,
+            from: 0.0,
+            button: None,
             waited: 0,
         });
         self.schedule_rect(frame);
@@ -132,12 +198,12 @@ impl State {
 
     /// Called while `w` still shows, with its client's last buffers in place.
     pub fn window_closing(&mut self, w: WindowId) {
-        if self
-            .window_anims
-            .list
-            .iter()
-            .any(|a| !a.opening && a.window == w)
-        {
+        let list = &self.window_anims.list;
+        if let Some(i) = list.iter().position(|a| !a.opening && a.window == w) {
+            // A window closing as it minimizes takes its picture along.
+            if list[i].button.is_some() {
+                self.complete_window_anim(i);
+            }
             return;
         }
         if let Some(r) = self.ripple_frame(w) {
@@ -146,9 +212,134 @@ impl State {
         let from = self.anim_shown(w);
         self.finish_window_anim(w);
         let fx = self.config.effects;
-        if !fx.closes() || !self.anim_shows(w) || from <= 0.0 {
+        if !fx.closes() || !self.anim_shows(w, false) || from <= 0.0 {
             return;
         }
+        self.window_leaving(w, from, fx.window_close_ms, None);
+    }
+
+    /// Called as `w` minimizes, before it hides: its picture shrinks into its task button,
+    /// going on from where a restore under way stood.
+    pub fn window_minimizing(&mut self, w: WindowId) {
+        let from = self.anim_shown(w);
+        self.finish_window_anim(w);
+        if !self.minimize_animates(w) || from <= 0.0 {
+            return;
+        }
+        let button = self.minimize_target(w);
+        self.window_leaving(w, from, scaled_ms(from), Some(button));
+    }
+
+    /// Called once `w`, restored, shows again: its picture grows back out of its task button,
+    /// or turns back from where a minimize under way stood.
+    pub fn window_restoring(&mut self, w: WindowId) {
+        let Some((tree, frame)) = self.win(w).map(|x| (x.tree, x.frame_rect())) else {
+            return;
+        };
+        let now = Instant::now();
+        let minimizing = (self.window_anims.list.iter())
+            .position(|a| !a.opening && a.window == w && a.button.is_some());
+        if !self.minimize_animates(w) {
+            if let Some(i) = minimizing {
+                self.complete_window_anim(i);
+            }
+            return;
+        }
+        if let Some(i) = minimizing {
+            let a = &mut self.window_anims.list[i];
+            a.from = a.shown(now);
+            a.ms = scaled_ms(1.0 - a.from);
+            a.opening = true;
+            a.started = now;
+            a.frame = frame;
+            a.top = false;
+            self.scene.set_opacity(tree, 0.0);
+            self.schedule_rect(frame);
+            return;
+        }
+        if !self.on_some_output(frame) {
+            return;
+        }
+        let button = self.minimize_target(w);
+        // Its buffers are there already, so the still is taken now: windows restored together
+        // would otherwise wait their turn of one still a frame, and most would just show. One
+        // that fails waits for the window's next frame, as an opening does.
+        let still = (self.window_still(w)).and_then(|still| self.show_still(w, still));
+        let taken = still.is_some();
+        self.scene.set_opacity(tree, 0.0);
+        self.window_anims.list.push(Anim {
+            window: w,
+            still,
+            opening: true,
+            started: now,
+            ms: MINIMIZE_MS,
+            scale: self.config.effects.window_scale,
+            frame,
+            top: false,
+            from: 0.0,
+            button: Some(button),
+            waited: 0,
+        });
+        if taken {
+            let i = self.window_anims.list.len() - 1;
+            self.step_window_anim(i, 0.0);
+        }
+        self.schedule_rect(frame.union(&button));
+    }
+
+    /// Whether `w`'s minimize or restore animates. A window with an owned window showing (a
+    /// dialog) switches at once with it.
+    fn minimize_animates(&self, w: WindowId) -> bool {
+        self.config.effects.minimize_animation
+            && self.anim_shows(w, true)
+            && !self.window_anims.quiet.contains(&w)
+            && !(self.owned_by(w).iter()).any(|&k| self.win(k).is_some_and(|k| !k.hidden()))
+    }
+
+    /// Runs `f` with the minimizes and restores of `windows` switching at once.
+    fn quietly(&mut self, windows: Vec<WindowId>, f: impl FnOnce(&mut Self)) {
+        let n = self.window_anims.quiet.len();
+        self.window_anims.quiet.extend(windows);
+        f(self);
+        self.window_anims.quiet.truncate(n);
+    }
+
+    /// Runs `f`, which ends the peek and then minimizes or restores, with no animation for the
+    /// windows the peek has drawn as they end: the minimized one it shows and the ones it hides.
+    pub fn after_peek(&mut self, f: impl FnOnce(&mut Self)) {
+        let pictured = (self.windows.iter())
+            .filter(|x| {
+                self.peek.active()
+                    && (self.peek.hides(x.id) || (x.minimized && self.scene.enabled(x.tree)))
+            })
+            .map(|x| x.id)
+            .collect();
+        self.quietly(pictured, f);
+    }
+
+    /// Runs `f`, which minimizes or restores `windows` together: only the `BULK_ANIMS` topmost
+    /// animate.
+    pub fn bulk_minimize(&mut self, windows: &[WindowId], f: impl FnOnce(&mut Self)) {
+        let l = &self.layers;
+        let layers = [l.windows, l.on_top, l.popups, l.fullscreen, l.menu];
+        let stack: Vec<_> = layers
+            .iter()
+            .flat_map(|&l| self.scene.children(l))
+            .copied()
+            .collect();
+        let depth = |w| {
+            let tree = self.win(w)?.tree.node();
+            stack.iter().position(|&t| t == tree)
+        };
+        let mut rest = windows.to_vec();
+        rest.sort_by_key(|&w| std::cmp::Reverse(depth(w)));
+        rest.drain(..BULK_ANIMS.min(rest.len()));
+        self.quietly(rest, f);
+    }
+
+    /// Lays a still of `w` over it and starts it leaving from `from` shown: shrinking toward
+    /// the scale for a close, into `button` for a minimize.
+    fn window_leaving(&mut self, w: WindowId, from: f64, ms: u32, button: Option<Rect>) {
         let Some((tree, frame)) = self.win(w).map(|x| (x.tree, x.frame_rect())) else {
             return;
         };
@@ -159,6 +350,10 @@ impl State {
             .scene
             .parent(tree)
             .is_some_and(|layer| self.scene.children(layer).last() == Some(&tree.node()));
+        #[cfg(test)]
+        if button.is_some() {
+            self.window_anims.minimize_stills.push(w);
+        }
         let Some(still) = self.window_still(w) else {
             return;
         };
@@ -171,16 +366,25 @@ impl State {
             still: Some(shown),
             opening: false,
             started: Instant::now(),
-            ms: fx.window_close_ms,
-            scale: fx.window_scale,
+            ms,
+            scale: self.config.effects.window_scale,
             frame: rect,
             top,
             from,
+            button,
             waited: 0,
         });
         let i = self.window_anims.list.len() - 1;
         self.step_window_anim(i, 0.0);
-        self.schedule_rect(rect);
+        self.schedule_rect(button.map_or(rect, |b| rect.union(&b)));
+    }
+
+    /// Where `w` minimizes to: its task button, else the bottom centre of its screen.
+    fn minimize_target(&self, w: WindowId) -> Rect {
+        self.task_button_rect(w).unwrap_or_else(|| {
+            let b = self.layout_box(self.window_output(w));
+            Rect::new(b.x + b.width / 2, b.bottom(), 0, 0)
+        })
     }
 
     /// A commit that takes a mapped window's buffer away unmaps it: its closing
@@ -220,8 +424,7 @@ impl State {
                 if a.still.is_none() {
                     return 0.0;
                 }
-                let ms = a.ms.max(1) as f64;
-                ease(a.started.elapsed().as_secs_f64() * 1000.0 / ms)
+                a.shown(Instant::now())
             })
     }
 
@@ -234,6 +437,11 @@ impl State {
         {
             self.complete_window_anim(i);
         }
+    }
+
+    #[cfg(test)]
+    pub fn window_anims_running(&self) -> usize {
+        self.window_anims.list.len()
     }
 
     pub fn finish_window_anims(&mut self) {
@@ -255,7 +463,9 @@ impl State {
             let cut = if opening {
                 self.anim_cut_short(i)
             } else {
+                // A minimize ends as its window unmaps or comes back by another way.
                 self.peek.active()
+                    || (a.button.is_some() && !self.win(w).is_some_and(|x| x.mapped && x.minimized))
             };
             if cut {
                 self.complete_window_anim(i);
@@ -297,6 +507,7 @@ impl State {
                 continue;
             }
             let rect = a.still.as_ref().map_or(a.frame, |s| s.rect);
+            let rect = a.button.map_or(rect, |b| rect.union(&b));
             // A step late in the ease may damage nothing; ask anyway, so the end comes.
             self.step_window_anim(i, ease(t));
             self.schedule_rect(rect);
@@ -361,7 +572,7 @@ impl State {
 
     fn anim_cut_short(&self, i: usize) -> bool {
         let a = &self.window_anims.list[i];
-        if !self.anim_shows(a.window) {
+        if !self.anim_shows(a.window, a.button.is_some()) {
             return true;
         }
         let Some(win) = self.win(a.window) else {
@@ -388,14 +599,14 @@ impl State {
     }
 
     /// Whether `w` shows as a window that animates: mapped and enabled on
-    /// the desktop shown, not minimized or fullscreen, not an X11 menu or
-    /// tooltip (override-redirect), and no peek running.
-    fn anim_shows(&self, w: WindowId) -> bool {
+    /// the desktop shown, not minimized, fullscreen only for a minimize or restore (`fullscreen`),
+    /// not an X11 menu or tooltip (override-redirect), and no peek running.
+    fn anim_shows(&self, w: WindowId, fullscreen: bool) -> bool {
         self.win(w).is_some_and(|x| {
             x.mapped
                 && self.scene.enabled(x.tree)
                 && !x.hidden()
-                && !x.fullscreen
+                && (fullscreen || !x.fullscreen)
                 && !x.override_redirect
                 && self.on_current_desktop(w)
         }) && !self.peek.active()
@@ -403,7 +614,8 @@ impl State {
 
     fn step_window_anim(&mut self, i: usize, e: f64) {
         let a = &self.window_anims.list[i];
-        let (scale, opening, w, top, from) = (a.scale, a.opening, a.window, a.top, a.from);
+        let (scale, opening, w, top, button) = (a.scale, a.opening, a.window, a.top, a.button);
+        let k = a.at(e);
         let wtree = self.win(w).map(|x| x.tree);
         let State {
             scene,
@@ -420,8 +632,10 @@ impl State {
         if opening && let Some(wtree) = wtree {
             scene.place_above(s.tree, wtree);
         }
-        let e = if opening { e } else { 1.0 - from * (1.0 - e) };
-        let (r, opacity) = place(s.rect, scale, opening, e);
+        let (r, opacity) = match button {
+            Some(b) => toward(s.rect, b, k),
+            None => place(s.rect, scale, true, k),
+        };
         scene.buffer_set_dest_size(s.buffer, Some((r.width, r.height).into()));
         scene.set_opacity(s.tree, opacity);
         scene.set_position(s.tree, r.x, r.y);
@@ -535,6 +749,306 @@ mod tests {
             "the harness renders no still, so the window just shows"
         );
         assert_eq!(crate::backend::take_scene_outputs(), ["TEST-1"]);
+    }
+
+    #[test]
+    fn a_minimize_shrinks_into_the_task_button_and_fades_slower_than_it_shrinks() {
+        let r = Rect::new(100, 100, 400, 300);
+        let button = Rect::new(10, 740, 160, 30);
+        assert_eq!(
+            toward(r, button, 1.0),
+            (r, 1.0),
+            "whole: the window as it was"
+        );
+        assert_eq!(
+            toward(r, button, 0.0),
+            (Rect::new(70, 740, 40, 30), 0.0),
+            "gone: centred on the button and as tall as it"
+        );
+        let (half, opacity) = toward(r, button, 0.5);
+        assert_eq!(half, Rect::new(85, 420, 220, 165));
+        assert!(opacity > 0.5, "half shrunk, more than half seen");
+        assert_eq!(
+            toward(r, Rect::new(512, 768, 0, 0), 0.0).0,
+            Rect::new(512, 768, 1, 1),
+            "to a point at the screen's foot, never 0x0"
+        );
+    }
+
+    fn minimize_config(fx: &str) -> crate::config::Config {
+        crate::config::Config::parse(&format!(
+            "[appearance]\ninterface = \"glass\"\n[effects]\n{fx}\n"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_restore_grows_from_the_task_button_and_then_asks_no_more_frames() {
+        let mut h = crate::harness::Harness::with_config(minimize_config(""));
+        let out = h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let w = h.map_toplevel(&mut c, "one", 300, 200).id;
+        h.state.finish_window_anims();
+        h.state.set_minimized(w, true);
+        assert!(
+            h.state.window_anims.list.is_empty(),
+            "the harness renders no still, so the minimize hides the window at once"
+        );
+        h.state.set_minimized(w, false);
+        let button = h.state.task_button_rect(w).expect("its task button");
+        let a = &h.state.window_anims.list[..];
+        assert!(
+            matches!(a, [a] if a.window == w && a.opening && a.button == Some(button)),
+            "a restore from its button runs"
+        );
+        let tree = h.state.win(w).unwrap().tree;
+        assert_eq!(
+            h.state.scene.opacity(tree),
+            Some(0.0),
+            "the still shows, not the window"
+        );
+        h.state.window_anims_frame(&out);
+        assert!(
+            h.state.window_anims.list.is_empty(),
+            "no still: it just shows"
+        );
+        assert_eq!(h.state.scene.opacity(tree), Some(1.0));
+        crate::backend::take_asks();
+        h.state.window_anims_frame(&out);
+        assert_eq!(
+            crate::backend::take_asks(),
+            [],
+            "a frame after it asks none"
+        );
+    }
+
+    #[test]
+    fn without_the_minimize_animation_or_under_reduce_motion_a_restore_shows_at_once() {
+        for fx in ["minimize_animation = false", "reduce_motion = true"] {
+            let mut h = crate::harness::Harness::with_config(minimize_config(fx));
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let w = h.map_toplevel(&mut c, "one", 300, 200).id;
+            h.state.finish_window_anims();
+            h.state.set_minimized(w, true);
+            h.state.set_minimized(w, false);
+            assert!(
+                h.state.window_anims.list.is_empty(),
+                "{fx}: no restore runs"
+            );
+            let tree = h.state.win(w).unwrap().tree;
+            assert_eq!(h.state.scene.opacity(tree), Some(1.0), "{fx}");
+        }
+    }
+
+    #[test]
+    fn with_its_own_bar_hidden_a_window_minimizes_to_the_foot_of_its_screen() {
+        let mut h = crate::harness::Harness::with_config(minimize_config(""));
+        h.output("TEST-1", 1024, 768);
+        let second = h.add_output("TEST-2", 800, 600, Some((1024, 0)));
+        let mut c = h.connect();
+        let w = h.map_toplevel(&mut c, "one", 300, 200).id;
+        h.state.finish_window_anims();
+        let win = h.state.win_mut(w).unwrap();
+        (win.x, win.y) = (1200, 100);
+        let on_second = h.state.task_button_rect(w).expect("its button");
+        assert!(on_second.x >= 1024, "on the second screen's bar");
+        let tree = (h.state.bars.iter())
+            .find(|b| b.output == second)
+            .map(|b| b.tree)
+            .unwrap();
+        h.state.scene.set_enabled(tree, false);
+        assert_eq!(
+            h.state.task_button_rect(w),
+            None,
+            "never the first screen's bar"
+        );
+        assert_eq!(
+            h.state.minimize_target(w),
+            Rect::new(1424, 600, 0, 0),
+            "the bottom centre of the second screen"
+        );
+    }
+
+    #[test]
+    fn a_window_whose_button_waits_behind_the_overflow_minimizes_into_it() {
+        let mut h = crate::harness::Harness::with_config(minimize_config(""));
+        h.output("TEST-1", 640, 480);
+        let mut c = h.connect();
+        for i in 0..12 {
+            h.map_toplevel(&mut c, &format!("app{i}"), 200, 100);
+        }
+        h.state.finish_window_anims();
+        let bar = &h.state.bars[0];
+        let more = bar.layout.more.expect("twelve buttons overrun 640 px");
+        let hidden = bar.slots[bar.layout.tasks.len() + 1].windows[0];
+        let at = h.state.bar_drawn(&bar.output).shown;
+        assert_eq!(
+            h.state.task_button_rect(hidden),
+            Some(Rect::new(
+                at.x + more.x,
+                at.y + more.y,
+                more.width,
+                more.height
+            ))
+        );
+    }
+
+    /// Lays a minimize of `w` under way, `ms` in, as `window_leaving` does with a still.
+    fn minimizing(h: &mut crate::harness::Harness, w: WindowId, ms: u64) {
+        let started = Instant::now() - std::time::Duration::from_millis(ms);
+        h.state.window_anims.list.push(Anim {
+            window: w,
+            still: None,
+            opening: false,
+            started,
+            ms: MINIMIZE_MS,
+            scale: 1.0,
+            frame: h.state.win(w).unwrap().frame_rect(),
+            top: false,
+            from: 1.0,
+            button: Some(Rect::new(0, 740, 160, 28)),
+            waited: 0,
+        });
+    }
+
+    #[test]
+    fn a_restore_during_a_minimize_turns_back_from_where_it_was_in_the_time_left() {
+        let mut h = crate::harness::Harness::with_config(minimize_config(""));
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let w = h.map_toplevel(&mut c, "one", 300, 200).id;
+        h.state.finish_window_anims();
+        h.state.set_minimized(w, true);
+        minimizing(&mut h, w, 100);
+        h.state.set_minimized(w, false);
+        let a = &h.state.window_anims.list[..];
+        let [a] = a else {
+            panic!("one animation, turned back");
+        };
+        assert!(a.opening && a.window == w);
+        assert!(a.from > 0.0 && a.from < 1.0, "from where it stood");
+        assert!(a.ms < MINIMIZE_MS, "in the time left");
+        assert_eq!(a.at(0.0), a.from, "no jump");
+    }
+
+    #[test]
+    fn a_window_closing_or_unmapped_mid_minimize_drops_its_picture() {
+        let mut h = crate::harness::Harness::with_config(minimize_config(""));
+        let out = h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let w = h.map_toplevel(&mut c, "one", 300, 200).id;
+        h.state.finish_window_anims();
+        h.state.set_minimized(w, true);
+        minimizing(&mut h, w, 50);
+        h.state.window_closing(w);
+        assert!(h.state.window_anims.list.is_empty(), "closing");
+        minimizing(&mut h, w, 50);
+        let win = h.state.win_mut(w).unwrap();
+        win.mapped = false;
+        // Off the output, an uncut minimize would wait out its time.
+        win.x = -5000;
+        h.state.window_anims_frame(&out);
+        assert!(h.state.window_anims.list.is_empty(), "unmapped");
+    }
+
+    #[test]
+    fn a_window_with_a_dialog_shown_restores_at_once_with_it() {
+        let mut h = crate::harness::Harness::with_config(minimize_config(""));
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let parent = h.map_toplevel(&mut c, "one", 400, 300);
+        h.map_modal(&mut c, "box", parent, (200, 100));
+        h.state.finish_window_anims();
+        h.state.set_minimized(parent.id, true);
+        h.state.set_minimized(parent.id, false);
+        assert!(h.state.window_anims.list.is_empty());
+        let tree = h.state.win(parent.id).unwrap().tree;
+        assert_eq!(h.state.scene.opacity(tree), Some(1.0));
+    }
+
+    #[test]
+    fn show_desktop_animates_only_the_topmost_windows_each_way() {
+        let mut h = crate::harness::Harness::with_config(minimize_config(""));
+        h.output("TEST-1", 1920, 1080);
+        let mut c = h.connect();
+        let ids: Vec<WindowId> = (0..12)
+            .map(|i| h.map_toplevel(&mut c, &format!("app{i}"), 300, 200).id)
+            .collect();
+        h.state.finish_window_anims();
+        h.state.toggle_show_desktop();
+        let asked = &h.state.window_anims.minimize_stills;
+        assert_eq!(asked.len(), BULK_ANIMS);
+        let top = &ids[ids.len() - BULK_ANIMS..];
+        assert!(
+            asked.iter().all(|w| top.contains(w)),
+            "the last mapped, on top"
+        );
+        h.state.toggle_show_desktop();
+        let restored = &h.state.window_anims.list;
+        assert_eq!(restored.len(), BULK_ANIMS, "restores");
+        assert!(restored.iter().all(|a| top.contains(&a.window)));
+        assert!(ids.iter().all(|&w| !h.state.win(w).unwrap().minimized));
+    }
+
+    fn peek_config(peek: bool) -> crate::config::Config {
+        crate::config::Config::parse(&format!(
+            "[appearance]\ninterface = \"glass\"\n[switcher]\npeek = {peek}\n[taskbar]\npeek = {peek}\n"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn show_desktop_during_the_strips_peek_minimizes_the_hidden_windows_at_once() {
+        for peek in [false, true] {
+            let mut h = crate::harness::Harness::with_config(peek_config(peek));
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let a = h.map_toplevel(&mut c, "one", 300, 200).id;
+            let b = h.map_toplevel(&mut c, "two", 300, 200).id;
+            h.state.finish_window_anims();
+            let bar = &h.state.bars[0];
+            let strip = bar.layout.show_desktop.expect("the strip");
+            let at = h.state.bar_drawn(&bar.output).shown;
+            let (x, y) = (
+                at.x + strip.x + strip.width / 2,
+                at.y + strip.y + strip.height / 2,
+            );
+            h.pointer_to(f64::from(x), f64::from(y));
+            h.run_for(600);
+            assert_eq!(h.state.peek.active(), peek);
+            h.button(crate::input::BTN_LEFT, true);
+            h.button(crate::input::BTN_LEFT, false);
+            let asked = &h.state.window_anims.minimize_stills;
+            match peek {
+                true => assert!(asked.is_empty(), "already out of sight"),
+                false => assert_eq!(asked.len(), 2, "{a:?} {b:?} animate"),
+            }
+            assert!(h.state.win(a).unwrap().minimized && h.state.win(b).unwrap().minimized);
+        }
+    }
+
+    #[test]
+    fn picking_a_peeked_minimized_window_in_alt_tab_shows_it_where_it_stands() {
+        for peek in [false, true] {
+            let mut h = crate::harness::Harness::with_config(peek_config(peek));
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let low = h.map_toplevel(&mut c, "low", 300, 200).id;
+            h.map_toplevel(&mut c, "top", 300, 200);
+            h.state.set_minimized(low, true);
+            h.state.finish_window_anims();
+            h.state.open_switcher(crate::keys::MOD_ALT);
+            h.run_for(600);
+            assert_eq!(h.state.peek.active(), peek);
+            h.state.switcher_commit();
+            assert!(!h.state.win(low).unwrap().minimized);
+            assert_eq!(
+                h.state.window_anims.list.len(),
+                usize::from(!peek),
+                "peek {peek}: the restore animates only from the button"
+            );
+        }
     }
 
     #[test]

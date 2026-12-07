@@ -125,7 +125,7 @@ impl State {
         self.on_top_changed(w);
     }
 
-    fn owned_by(&self, w: WindowId) -> Vec<WindowId> {
+    pub(crate) fn owned_by(&self, w: WindowId) -> Vec<WindowId> {
         let Some(own) = self.win(w).map(Window::handle) else {
             return Vec::new();
         };

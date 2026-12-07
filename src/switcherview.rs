@@ -487,8 +487,10 @@ impl State {
                 .collect();
             // Ending the peek and the focus change both redraw the old focus's frame.
             self.batch_frames(|s| {
-                s.destroy_switcher_tree(sw);
-                s.switch_to(entry);
+                s.after_peek(|s| {
+                    s.destroy_switcher_tree(sw);
+                    s.switch_to(entry);
+                });
                 s.drop_switcher_pictures(pictures);
             });
         } else if let Some(st) = self.switcher.stack.take() {
