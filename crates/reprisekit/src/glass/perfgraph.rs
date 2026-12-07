@@ -1,6 +1,6 @@
 //! The performance graphs on the window's paper: lines in the selection colour over a faint grid,
-//! shaded below, and a meter as a rounded well filling from the foot. A peak meter's inside is
-//! green rising from the foot, deeper at the foot, with a sheen down its middle.
+//! shaded below, and a meter as such a graph holding its level across its width. A peak meter's
+//! inside is green rising from the foot, deeper at the foot, with a sheen down its middle.
 
 use crate::perfart::{self, Graph, GraphInk, PerfLook};
 use crate::raster::Canvas;
@@ -9,9 +9,6 @@ use crate::theme::{Color, ColorScheme};
 
 /// The second line (swap) beside the selection colour.
 const SECOND: Color = Color::rgb(0x8E, 0x44, 0xAD);
-const WELL_W: i32 = 22;
-const WELL_RADIUS: f64 = 3.0;
-const MARGIN: i32 = 4;
 /// A peak meter's green at its foot and at its top, and how much white its sheen adds.
 const PEAK_LOW: Color = Color::rgb(0x1F, 0x8E, 0x2E);
 const PEAK_HIGH: Color = Color::rgb(0x6C, 0xD8, 0x4A);
@@ -27,49 +24,35 @@ fn meter_ink(cs: &ColorScheme) -> Color {
     cs.window_text
 }
 
-fn graph(g: &Graph, cs: &ColorScheme, w: i32, h: i32, d: i32) -> Canvas {
+/// The graphs' paper, faint grid, selection-colour line and the shade under it.
+fn ink(cs: &ColorScheme) -> GraphInk {
     let paper = premul(cs.window, 255);
     let text = premul(cs.window_text, 255);
-    let ink = GraphInk {
+    GraphInk {
         back: paper,
         grid: mix(paper, text, 0.08),
         lines: [premul(cs.hilight, 255), premul(SECOND, 255)],
         fills: [Some(premul(cs.hilight, 56)), None],
         half: 0.75,
-    };
-    perfart::paint_graph(g, &ink, w, h, d)
+    }
 }
 
+fn graph(g: &Graph, cs: &ColorScheme, w: i32, h: i32, d: i32) -> Canvas {
+    perfart::paint_graph(g, &ink(cs), w, h, d)
+}
+
+/// A graph holding `fraction` across its width above the value's band, on the graphs' paper.
 fn meter(fraction: f64, cs: &ColorScheme, w: i32, h: i32, label_h: i32, d: i32) -> Canvas {
-    let (dw, dh) = (w.max(1) * d, h.max(1) * d);
-    let k = f64::from(d);
-    let paper = premul(cs.window, 255);
-    let text = premul(cs.window_text, 255);
-    let well = mix(paper, text, 0.10);
-    let rim = mix(paper, text, 0.30);
-    let accent = premul(cs.hilight, 255);
-    let light = mix(accent, paper, 0.45);
-    let ww = f64::from(WELL_W.min(w - 2 * MARGIN).max(4)) * k;
-    let wx = (f64::from(dw) - ww) / 2.0;
-    let wy = f64::from(MARGIN) * k;
-    let wh = f64::from(h - label_h - MARGIN).max(4.0) * k - wy;
-    let r = WELL_RADIUS * k;
-    let top = wy + wh * (1.0 - fraction.clamp(0.0, 1.0));
-    let mut c = Canvas::new(dw as u32, dh as u32);
-    for y in 0..dh {
-        for x in 0..dw {
-            let (fx, fy) = (f64::from(x) - wx, f64::from(y) - wy);
-            let outer = shape::rounded(fx, fy, ww, wh, r);
-            let inner = shape::rounded(fx - k, fy - k, ww - 2.0 * k, wh - 2.0 * k, r - k);
-            let filled = (f64::from(y) + 1.0 - top).clamp(0.0, 1.0);
-            let t = ((f64::from(y) - wy) / wh).clamp(0.0, 1.0);
-            let body = mix(well, mix(light, accent, t), filled);
-            let mut px = paper;
-            px = shape::over(shape::scale(rim, outer), px);
-            px = mix(px, body, inner);
-            c.put_raw(x, y, shape::pack(px));
-        }
-    }
+    let level = [fraction.clamp(0.0, 1.0) as f32; 2];
+    let g = Graph {
+        lines: &[&level],
+        span: level.len(),
+        ticks: 0,
+    };
+    let (w, h) = (w.max(1), h.max(1));
+    let mut c = Canvas::new((w * d) as u32, (h * d) as u32);
+    c.fill_rect(c.bounds(), cs.window);
+    c.blit_over(0, 0, &graph(&g, cs, w, (h - label_h).max(1), d));
     c
 }
 
@@ -124,21 +107,29 @@ mod tests {
     }
 
     #[test]
-    fn the_meter_well_has_clear_corners_and_soft_edges_at_2() {
+    fn a_meter_is_shaded_up_to_its_level_on_the_graphs_paper_and_grid() {
         let cs = super::super::colors(Mode::Light);
-        let c = meter(0.6, &cs, 60, 90, perfart::METER_LABEL_H, 2);
-        let paper = cs.window.argb();
-        let wx = (60 - WELL_W) / 2 * 2;
-        let wy = MARGIN * 2;
-        assert_eq!(c.get(wx, wy), paper, "the well's corner stays paper");
-        let soft = (0..8).any(|i| {
-            let p = c.get(wx + i, wy + 1);
-            p != paper && (p & 0xFF) != (c.get(wx + 20, wy + 1) & 0xFF)
-        });
-        assert!(soft, "the curved corner blends into the paper");
-        let lit = c.get(60, 130);
-        let empty = c.get(60, 30);
-        assert_ne!(lit, empty, "filled from the foot, empty at the top");
+        let (paper, grid) = (cs.window.argb(), shape::pack(ink(&cs).grid));
+        for d in [1, 2] {
+            let c = meter(0.5, &cs, 60, 90, perfart::METER_LABEL_H, d);
+            let x = 6 * d;
+            let above = c.get(x, 20 * d);
+            assert!(
+                above == paper || above == grid,
+                "@{d}: clear above the level"
+            );
+            for y in [50, 70] {
+                let under = c.get(x, y * d);
+                assert!(under != paper && under != grid, "@{d}: shaded at {y}");
+            }
+            assert_eq!(c.get(x, 85 * d), paper, "@{d}: the value's band is paper");
+            let full = meter(1.0, &cs, 60, 90, perfart::METER_LABEL_H, d);
+            assert_ne!(
+                full.get(x, 20 * d),
+                above,
+                "@{d}: a full meter shades its top"
+            );
+        }
     }
 
     #[test]

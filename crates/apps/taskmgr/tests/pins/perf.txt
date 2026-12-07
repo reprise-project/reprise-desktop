@@ -32,23 +32,23 @@ Blue Gpu("card2") @2 6fc6f2cdefe44f20
 Blue Sensors @1 be3b01bcd06419a2
 Blue Sensors @2 3c782b2a66c96556
 Blue per core @1 f5016a3387b00e59
-Glass Cpu @1 9641602a95ed7f44
-Glass Cpu @2 fa1473b7ae6afbdf
-Glass Memory @1 3c2ae0c8965055a2
-Glass Memory @2 9917d5b479194199
+Glass Cpu @1 edbc95798bd3b340
+Glass Cpu @2 e2121e31efcc9cb3
+Glass Memory @1 fa7714aab7aeaa56
+Glass Memory @2 96427dea0784a5d5
 Glass Disk("nvme0n1") @1 96a8ea7176de7733
 Glass Disk("nvme0n1") @2 4d5323c7c5a7cdee
 Glass Net("enp4s0") @1 b323b93e9346b577
 Glass Net("enp4s0") @2 2fb72a82476739bc
 Glass Net("wlan0") @1 9cea8adcda4554f2
 Glass Net("wlan0") @2 c5f4e3a3d0420633
-Glass Gpu("card1") @1 0e8d5367f74f9219
-Glass Gpu("card1") @2 8dd1a907ceed71cf
-Glass Gpu("card2") @1 7b6985b0c4f217ae
-Glass Gpu("card2") @2 c84219f1eabc6530
+Glass Gpu("card1") @1 ed87715a096c1661
+Glass Gpu("card1") @2 15e42f96b39badbf
+Glass Gpu("card2") @1 057caefad6210c3e
+Glass Gpu("card2") @2 dc8bbc7df281ade0
 Glass Sensors @1 7a3cc4243d61d59a
 Glass Sensors @2 ad671e0efac377b6
-Glass per core @1 0cead55a9517d02f
+Glass per core @1 4e86afbc7e7d64bb
 Classic Cpu (760, 560) 125% text @1 03b80126115f6267
 Classic Cpu (760, 560) 125% text @2 bc09cdd6a1f16559
 Classic Memory (760, 560) 125% text @1 3720bb0f3df4bab8
