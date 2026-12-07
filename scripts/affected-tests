@@ -141,6 +141,7 @@ if [ -n "$dry" ]; then
   exit 0
 fi
 [ -z "$archive" ] || mkdir -p "$archive"
+echo "testing: $crates"
 status=0
 "${cmd[@]}" || status=$?
 if [ ${#scan[@]} -gt 0 ]; then "${scan[@]}" || status=$?; fi
