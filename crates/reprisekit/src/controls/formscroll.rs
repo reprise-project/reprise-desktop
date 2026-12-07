@@ -277,7 +277,11 @@ impl FormScroll {
             let (f, lay) = (self.frame(form), self.layout(form));
             self.scroll.access(&f, &lay, tree, parent, "form")
         });
-        (form.access_in(tree, parent, view, text, px), view)
+        let focus = form.access_in(tree, parent, view, text, px);
+        if let Some(view) = view {
+            self.read_kept_first(form, tree, parent, view);
+        }
+        (focus, view)
     }
 
     /// A left press at (`x`, `y`) px: on a bar an arrow scrolls a line, the track a view and
@@ -388,6 +392,31 @@ impl FormScroll {
             it.rect.y -= dy;
         }
         (dx, dy) != (0, 0)
+    }
+
+    /// Moves the nodes of the kept items before the first scrolled one in Tab order (a round
+    /// Back button) from after `view` to just before it, so a reader meets them in Tab order.
+    fn read_kept_first(&self, form: &Form, tree: &mut Tree, parent: NodeId, view: NodeId) {
+        let first = (form.items.iter()).position(|it| !self.keep.contains(&it.id));
+        let ahead: Vec<NodeId> = (form.items.iter().enumerate())
+            .take(first.unwrap_or(0))
+            .map(|(i, it)| Tree::id_of(parent, (it.id, i)))
+            .collect();
+        let Some(kids) = tree.get(parent).map(|n| n.children().to_vec()) else {
+            return;
+        };
+        let Some(at) = kids.iter().position(|&c| c == view) else {
+            return;
+        };
+        let (lifted, rest): (Vec<_>, Vec<_>) =
+            (kids[at..].iter()).partition(|&&c| ahead.contains(&c));
+        if lifted.is_empty() {
+            return;
+        }
+        let order: Vec<_> = (kids[..at].iter().chain(&lifted).chain(&rest).copied()).collect();
+        if let Some(n) = tree.get_mut(parent) {
+            n.set_children(order);
+        }
     }
 
     /// A kept item but a round Back button, which stays where it was laid.

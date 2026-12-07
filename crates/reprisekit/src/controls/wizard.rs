@@ -954,6 +954,39 @@ mod tests {
     }
 
     #[test]
+    fn cut_short_a_reader_meets_the_round_back_button_before_the_body() {
+        use crate::access::{ROOT, Tree, accesskit::Role};
+        let theme = orb_theme(false, false);
+        let client = short_client();
+        let w = fitted(&theme, client);
+        assert!(w.fit.scrolls(&w.form));
+        let t = theme.with_form_text(150);
+        let mut tree = Tree::window("wizard", client);
+        let text = TextRenderer::load(&t.fonts);
+        w.access(&mut tree, ROOT, &text, t.fonts.size_px);
+        let read: Vec<_> = (tree.get(ROOT).unwrap().children().iter())
+            .map(|&c| {
+                let n = tree.get(c).unwrap();
+                (n.role(), tree.name_of(n).unwrap_or_default())
+            })
+            .filter(|(role, _)| *role != Role::ScrollBar)
+            .collect();
+        let button = |name: &str| (Role::Button, name.to_string());
+        assert_eq!(
+            read,
+            [
+                (Role::Heading, "Title".into()),
+                (Role::Label, "Subtitle".into()),
+                button("Back"),
+                (Role::ScrollView, String::new()),
+                (Role::DefaultButton, "Next >".into()),
+                button("Cancel"),
+            ],
+            "title, subtitle, Back, the body, then the row, as Tab goes"
+        );
+    }
+
+    #[test]
     fn the_round_back_button_pages_pin_per_look_at_scale_1_and_2() {
         crate::pins::fonts();
         let mut got = Vec::new();
