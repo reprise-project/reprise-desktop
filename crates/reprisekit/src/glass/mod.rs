@@ -59,6 +59,7 @@ pub mod taskbutton;
 mod taskprogress;
 pub mod tint;
 mod toolbar;
+pub mod trayart;
 #[cfg(test)]
 mod twice;
 mod workspace;
