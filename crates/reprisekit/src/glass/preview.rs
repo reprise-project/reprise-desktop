@@ -106,11 +106,31 @@ pub fn draw(
     cells: &[Cell],
     hot: Option<usize>,
 ) {
+    draw_frame(canvas, style, layout);
+    draw_cells(canvas, style, text, size_px, layout, cells, hot);
+}
+
+/// The panel's glass frame and shadow, without its cells.
+pub fn draw_frame(canvas: &mut Canvas, style: &Style, layout: &TaskPreviewLayout) {
+    let area = layout.canvas();
+    let whole = Rect::new(0, 0, area.width, area.height);
+    let s = layout.scale.max(1);
+    style.draw(canvas, whole, Part::PreviewFrame, State::Normal, s);
+}
+
+/// The cells alone, over a frame drawn apart ([`draw_frame`]).
+pub fn draw_cells(
+    canvas: &mut Canvas,
+    style: &Style,
+    text: &TextRenderer,
+    size_px: u32,
+    layout: &TaskPreviewLayout,
+    cells: &[Cell],
+    hot: Option<usize>,
+) {
     let s = layout.scale.max(1);
     let area = layout.canvas();
     let at = |r: Rect| Rect::new(r.x - area.x, r.y - area.y, r.width, r.height);
-    let whole = Rect::new(0, 0, area.width, area.height);
-    style.draw(canvas, whole, Part::PreviewFrame, State::Normal, s);
     for (i, cell) in cells.iter().enumerate() {
         let (Some(r), Some(well)) = (layout.cells.get(i).copied(), layout.well(i)) else {
             break;
@@ -218,11 +238,27 @@ pub fn draw_onyx(
     cells: &[Cell],
     hot: Option<usize>,
 ) {
+    draw_onyx_frame(canvas, s, layout);
+    draw_onyx_cells(canvas, layout, cells, hot);
+}
+
+/// Onyx's panel glass and shadow, without its wells.
+pub fn draw_onyx_frame(canvas: &mut Canvas, s: &Settings, layout: &TaskPreviewLayout) {
+    let d = layout.scale.max(1);
+    let (w, h) = (layout.rect.width / d, layout.rect.height / d);
+    canvas.blit_over(0, 0, &panel::draw(&ONYX_PANEL, s, w, h, d));
+}
+
+/// Onyx's wells alone, over a frame drawn apart ([`draw_onyx_frame`]).
+pub fn draw_onyx_cells(
+    canvas: &mut Canvas,
+    layout: &TaskPreviewLayout,
+    cells: &[Cell],
+    hot: Option<usize>,
+) {
     let d = layout.scale.max(1);
     let area = layout.canvas();
     let at = |r: Rect| Rect::new(r.x - area.x, r.y - area.y, r.width, r.height);
-    let (w, h) = (layout.rect.width / d, layout.rect.height / d);
-    canvas.blit_over(0, 0, &panel::draw(&ONYX_PANEL, s, w, h, d));
     for (i, cell) in cells.iter().enumerate() {
         let (Some(r), Some(well)) = (layout.cells.get(i).copied(), layout.well(i)) else {
             break;

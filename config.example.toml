@@ -673,7 +673,7 @@ suspend_after = 0            # run [power] standby
 # tooltip_fade = true        # tooltips and balloon tips fade in and out; on under every
 #                            # interface
 # preview_fade = true        # the task button's preview panel fades in and out, and
-#                            # cross-fades between buttons; on under every interface
+#                            # glides between buttons; on under every interface
 # switcher_fade = true       # the Alt+Tab panel fades in as it opens and out as it
 #                            # closes; on under every interface
 # switcher_glide = true      # the Alt+Tab selection glides to the next entry and the
