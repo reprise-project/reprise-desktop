@@ -1243,6 +1243,7 @@ mod tests {
             );
             if end == "unseen" {
                 h.state.switcher_commit();
+                h.until("the panel faded", |s| !s.task_preview.fading());
                 h.roundtrip(&mut c);
                 assert_eq!(
                     c.side.shells[a.shell].suspended[heard..],
@@ -1276,11 +1277,12 @@ mod tests {
                 h.state.switcher_escape();
                 h.state.switcher_cancel();
             }
+            h.until("the panel faded", |s| !s.task_preview.fading());
             h.roundtrip(&mut c);
             assert_eq!(
                 c.side.shells[a.shell].suspended.last(),
                 Some(&true),
-                "no picture outlives the stack, {end}"
+                "no picture outlives the stack and the panel, {end}"
             );
         }
     }

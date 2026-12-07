@@ -21,10 +21,14 @@
 //! for the bar's focus, Tab from the button steps onto its buttons (`tab_in`), and Tab past the last goes on along the
 //! bar. The buttons follow the
 //! players while the panel is up, and a window gaining its first player or losing its last lays the panel out again.
+//! With `[effects] preview_fade` the panel fades in as it opens and out as it goes, its pictures still live; moving to
+//! another button cross-fades the two. A panel going takes no input and stays on the scene until it has faded
+//! (`leaving`).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reprisekit::{
+    anim::HoverFade,
     controls::taskpreview::{self, Cell, Media, PanelKey, TaskPreviewLayout},
     controls::volumepopup::{NowPlaying, Transport},
     interfaces,
@@ -59,6 +63,8 @@ const TITLE_TIP_MS: u64 = 1500;
 const TITLE_TIP_GAP: i32 = 2;
 const SMALL_ICON: i32 = 16;
 const WELL_ICON: i32 = 32;
+const FADE_IN_MS: u32 = 150;
+const FADE_OUT_MS: u32 = 150;
 
 #[derive(Default)]
 pub struct TaskPreviewView {
@@ -76,12 +82,25 @@ pub struct TaskPreviewView {
     /// The pictures `hold` took out of the panel and the windows it kept awake, until `release`.
     held: Vec<ThumbId>,
     held_awake: Vec<WindowId>,
+    /// The panel tree `held` was drawn in.
+    held_from: Option<TreeId>,
     /// The task button last pressed with the pointer, by its bar and key so it is followed through any
     /// change to the row: its panel waits until the pointer leaves it.
     pressed: Option<(TreeId, TaskKey<WindowId>)>,
     /// The pending or shown panel follows the taskbar's keyboard focus (`focus`): the pointer leaving
     /// takes it down no more.
     keyed: bool,
+    leaving: Vec<Leaving>,
+}
+
+/// A panel taken down and fading out, its pictures live until it has faded.
+struct Leaving {
+    tree: TreeId,
+    output: Output,
+    rect: Rect,
+    windows: Vec<WindowId>,
+    fade: HoverFade,
+    thumbs: Vec<ThumbId>,
 }
 
 struct Panel {
@@ -109,6 +128,7 @@ struct Panel {
     media_focus: Option<Transport>,
     /// Onyx's title tip over a one-window panel, once shown.
     tip: Option<BufferId>,
+    fade: HoverFade,
 }
 
 impl Panel {
@@ -467,8 +487,10 @@ fn reshow(state: &mut State) {
         return;
     };
     let (bar, button, hot, keys) = (p.bar, p.button, p.hot, p.keys && !p.media_only);
+    let fade = p.fade;
     hold(state);
-    show(state, bar, button);
+    take_down(state, false);
+    open(state, bar, button, Some(fade));
     if let Some(p) = state.task_preview.shown.as_mut() {
         p.hot = hot.filter(|&h| h < p.windows.len());
         p.keys = keys;
@@ -646,12 +668,18 @@ pub fn hold(state: &mut State) {
     v.held_awake = std::mem::take(&mut v.awake);
     if let Some(p) = v.shown.as_mut() {
         v.held = p.thumbs.drain(..).flatten().collect();
+        v.held_from = Some(p.tree);
     }
 }
 
 pub fn release(state: &mut State) {
-    for id in std::mem::take(&mut state.task_preview.held) {
-        state.thumb_drop(id);
+    let v = &mut state.task_preview;
+    let held = std::mem::take(&mut v.held);
+    let from = v.held_from.take();
+    // Held pictures drawn in a panel still fading out stay until it has faded.
+    match (v.leaving.iter_mut()).find(|l| Some(l.tree) == from) {
+        Some(l) => l.thumbs.extend(held),
+        None => held.into_iter().for_each(|id| state.thumb_drop(id)),
     }
     let awake = std::mem::take(&mut state.task_preview.held_awake);
     resuspend(state, awake);
@@ -690,6 +718,11 @@ pub fn leave(state: &mut State) {
 /// Take the panel down and forget a button waiting for one. `leave` calls it on every pointer motion
 /// off the task buttons, so with no panel, button or peek it touches nothing.
 pub fn hide(state: &mut State) {
+    take_down(state, true);
+}
+
+/// `hide`, the panel fading out when `fade` and `preview_fade` are on, else gone at once.
+fn take_down(state: &mut State, fade: bool) {
     let v = &state.task_preview;
     if v.pending.is_none() && v.shown.is_none() && !v.peeking {
         return;
@@ -705,12 +738,77 @@ pub fn hide(state: &mut State) {
     let Some(p) = state.task_preview.shown.take() else {
         return;
     };
-    for id in p.thumbs.into_iter().flatten() {
-        state.thumb_drop(id);
+    let now = Instant::now();
+    let fade = fade && state.scene.outputs().contains(&p.output);
+    let (fade_in, fade_out) = if fade { fade_ms(state) } else { (0, 0) };
+    let mut leaving = Leaving {
+        tree: p.tree,
+        output: p.output,
+        rect: p.layout.rect,
+        windows: p.windows,
+        fade: p.fade,
+        thumbs: p.thumbs.into_iter().flatten().collect(),
+    };
+    leaving.fade.set(false, now, fade_in, fade_out);
+    if leaving.fade.settled(now) {
+        drop_leaving(state, leaving);
+    } else {
+        state.scene.set_input(leaving.tree, Input::Passthrough);
+        state.task_preview.leaving.push(leaving);
+        state.animate(crate::animclock::Anim::PreviewFade);
     }
-    state.destroy_redrawn(p.tree);
     crate::access::touch(state);
     crate::autohideview::poke(state);
+}
+
+/// (in, out) of the panel's fade: both 0, at once, while `preview_fade` is off.
+fn fade_ms(state: &State) -> (u32, u32) {
+    if state.config.effects.preview_fade {
+        (FADE_IN_MS, FADE_OUT_MS)
+    } else {
+        (0, 0)
+    }
+}
+
+fn drop_leaving(state: &mut State, l: Leaving) {
+    for id in l.thumbs {
+        state.thumb_drop(id);
+    }
+    state.destroy_redrawn(l.tree);
+}
+
+/// The fade of a panel opening at `rect` on `output` for `windows`: on from the same panel fading
+/// out, which it returns for the caller to drop once its own pictures exist, else from nothing.
+fn fade_in(
+    state: &mut State,
+    output: &Output,
+    rect: Rect,
+    windows: &[WindowId],
+) -> (HoverFade, Option<Leaving>) {
+    let v = &mut state.task_preview;
+    let same = (v.leaving.iter())
+        .position(|l| l.rect == rect && l.output == *output && l.windows == windows);
+    let old = same.map(|k| v.leaving.remove(k));
+    let mut fade = old.as_ref().map(|l| l.fade).unwrap_or_default();
+    let (fade_in, fade_out) = fade_ms(state);
+    fade.set(true, Instant::now(), fade_in, fade_out);
+    (fade, old)
+}
+
+/// One frame of the shown panel fading in and of each panel fading out; whether one still fades.
+pub(crate) fn fade_step(state: &mut State, now: Instant) -> bool {
+    let v = &state.task_preview;
+    let shown = (v.shown.iter()).map(|p| (p.tree, p.output.clone(), p.fade));
+    let leaving = (v.leaving.iter()).map(|l| (l.tree, l.output.clone(), l.fade));
+    let fades: Vec<_> = shown.chain(leaving).collect();
+    let fading = crate::animclock::pose_fades(state, now, &fades);
+    let (faded, still) = (std::mem::take(&mut state.task_preview.leaving).into_iter())
+        .partition(|l| l.fade.settled(now));
+    state.task_preview.leaving = still;
+    for l in faded {
+        drop_leaving(state, l);
+    }
+    fading
 }
 
 /// `w`'s title, app id or icon changed: a panel showing it draws it again.
@@ -773,8 +871,14 @@ fn preview_bounds(b: Rect, p: &BarPlacement) -> Rect {
     }
 }
 
+/// Opens button `i`'s panel, fading in, in place of any shown, which fades out.
 fn show(state: &mut State, bar: TreeId, i: usize) {
     hide(state);
+    open(state, bar, i, None);
+}
+
+/// Opens button `i`'s panel with no panel shown, at `kept`'s fade or else fading in.
+fn open(state: &mut State, bar: TreeId, i: usize, kept: Option<HoverFade>) {
     if state.desktop_locked() {
         return;
     }
@@ -810,9 +914,15 @@ fn show(state: &mut State, bar: TreeId, i: usize) {
         grid
     };
     let layout = TaskPreviewLayout::compute(grid, windows.len(), button, bounds, p.edge);
+    let (fade, old) = match kept {
+        Some(f) => (f, None),
+        None => fade_in(state, &output, layout.rect, &windows),
+    };
+    let now = Instant::now();
     let scale = state.draw_scale_at(Some(&output));
     let scene = &mut state.scene;
     let tree = scene.tree_create(state.layers.menu);
+    scene.set_opacity(tree, fade.level(now));
     scene.set_data(tree, Some(SceneOwner::TaskPreview));
     crate::glass::leave_out(scene, tree);
     crate::output::keep_on(scene, tree, &output);
@@ -857,9 +967,16 @@ fn show(state: &mut State, bar: TreeId, i: usize) {
         ptr: Pointer::new(),
         media_focus: None,
         tip: None,
+        fade,
     });
+    if let Some(l) = old {
+        drop_leaving(state, l);
+    }
     redraw(state);
     arm_title_tip(state);
+    if !fade.settled(now) {
+        state.animate(crate::animclock::Anim::PreviewFade);
+    }
 }
 
 /// Icon files landed: the open preview draws its windows' icons again.
@@ -951,6 +1068,12 @@ impl TaskPreviewView {
             (self.pressed).and_then(|(b, k)| Some((b, crate::taskbar::pin_renamed(k, order)?)));
     }
 
+    /// Whether a panel taken down is still fading out.
+    #[cfg(test)]
+    pub fn fading(&self) -> bool {
+        !self.leaving.is_empty()
+    }
+
     pub fn is_shown(&self) -> bool {
         self.shown.is_some()
     }
@@ -1021,6 +1144,31 @@ mod tests {
     }
 
     #[test]
+    fn coming_back_to_a_minimized_windows_fading_panel_never_suspends_it() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "one", 300, 200);
+        let b = h.map_toplevel(&mut c, "two", 300, 200);
+        h.state.set_minimized(a.id, true);
+        h.roundtrip(&mut c);
+        let bar = &h.state.bars[0];
+        let at = |w| bar.slots.iter().position(|s| s.windows == [w]);
+        let (tree, ia, ib) = (bar.tree, at(a.id).unwrap(), at(b.id).unwrap());
+        show(&mut h.state, tree, ia);
+        h.roundtrip(&mut c);
+        let heard = c.side.shells[a.shell].suspended.len();
+        show(&mut h.state, tree, ib);
+        show(&mut h.state, tree, ia);
+        assert!(h.state.task_preview.fading(), "the second panel fades out");
+        h.roundtrip(&mut c);
+        assert!(
+            !c.side.shells[a.shell].suspended[heard..].contains(&true),
+            "the first panel's picture hands over to its new one"
+        );
+    }
+
+    #[test]
     fn pressing_a_minimized_windows_task_button_under_its_panel_never_suspends_it() {
         for pinned in [false, true] {
             let mut h = crate::harness::Harness::new();
@@ -1061,12 +1209,13 @@ mod tests {
                 "never suspended between the pictures and the restore, pinned {pinned}"
             );
             h.state.set_minimized(a.id, true);
+            h.until("the panel faded", |s| !s.task_preview.fading());
             h.roundtrip(&mut c);
             let heard = c.side.shells[a.shell].suspended.last();
             assert_eq!(
                 heard,
                 Some(&true),
-                "no picture outlives the press, pinned {pinned}"
+                "no picture outlives the panel, pinned {pinned}"
             );
         }
     }
@@ -1363,6 +1512,130 @@ mod tests {
                 "one Suspended once nothing will show it, after the {view}"
             );
         }
+    }
+
+    /// The shown panel's fade as if it had finished: the tests step ahead of the clock.
+    fn faded_in(h: &mut crate::harness::Harness) {
+        let mut whole = HoverFade::default();
+        whole.set(true, Instant::now(), 0, 0);
+        h.state.task_preview.shown.as_mut().expect("a panel").fade = whole;
+    }
+
+    fn opacity(h: &crate::harness::Harness, tree: TreeId) -> f32 {
+        h.state.scene.opacity(tree).expect("on the scene")
+    }
+
+    #[test]
+    fn a_panel_fades_in_and_out_with_its_picture_live_and_its_frames_stop_after() {
+        use crate::animclock::{Anim, assert_steps_until, fading_in, step};
+        let ms = Duration::from_millis(u64::from(FADE_IN_MS));
+        let out_ms = Duration::from_millis(u64::from(FADE_OUT_MS));
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_titled(&mut c, "editor", "Alpha", (300, 200));
+        h.dispatch();
+        let (i, _, _) = centre(&h, a.id);
+        let bar = h.state.bars[0].tree;
+        show(&mut h.state, bar, i);
+        let p = h.state.task_preview.shown.as_mut().expect("the panel");
+        let (tree, rect) = (p.tree, p.layout.rect);
+        assert!(p.thumbs.iter().any(Option::is_some), "its window's picture");
+        let start = Instant::now();
+        p.fade = fading_in(start, FADE_IN_MS, FADE_OUT_MS);
+        assert!(opacity(&h, tree) < 0.5, "it opens unseen");
+        step(&mut h.state, start + ms / 4);
+        let part = opacity(&h, tree);
+        assert!(part > 0.0 && part < 0.5, "a quarter in it shows {part}");
+        let (from, end) = (start + ms / 2, start + ms);
+        assert_steps_until(&mut h.state, Anim::PreviewFade, &["TEST-1"], from, end);
+        assert_eq!(opacity(&h, tree), 1.0, "shown whole");
+
+        faded_in(&mut h);
+        let start = Instant::now();
+        hide(&mut h.state);
+        let hidden_at = Instant::now();
+        assert!(h.state.task_preview.shown.is_none(), "it is down at once");
+        let mid = smithay::utils::Point::from((
+            f64::from(rect.x + rect.width / 2),
+            f64::from(rect.y + rect.height / 2),
+        ));
+        assert!(
+            !matches!(
+                h.state.scene_hit(mid),
+                crate::input::Hit::TaskPreview { .. }
+            ),
+            "and takes no input"
+        );
+        assert!(h.state.live_previews.shows(a.id), "its picture stays live");
+        let (from, end) = (start + out_ms / 2, hidden_at + out_ms);
+        assert_steps_until(&mut h.state, Anim::PreviewFade, &["TEST-1"], from, end);
+        assert!(h.state.scene.extents(tree).is_none(), "gone once faded");
+        assert!(!h.state.live_previews.shows(a.id), "with its picture");
+    }
+
+    #[test]
+    fn moving_between_buttons_cross_fades_and_back_goes_on_from_where_it_was() {
+        use crate::animclock::{half_fade, step};
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_titled(&mut c, "editor", "Alpha", (300, 200));
+        let b = h.map_titled(&mut c, "viewer", "Beta", (300, 200));
+        h.dispatch();
+        let ((ia, _, _), (ib, _, _)) = (centre(&h, a.id), centre(&h, b.id));
+        let bar = h.state.bars[0].tree;
+        let tree = |h: &crate::harness::Harness| h.state.task_preview.shown.as_ref().unwrap().tree;
+        show(&mut h.state, bar, ia);
+        faded_in(&mut h);
+        let first = tree(&h);
+        let before = Instant::now();
+        show(&mut h.state, bar, ib);
+        let second = tree(&h);
+        step(&mut h.state, before);
+        assert_eq!(opacity(&h, first), 1.0, "the first fades out from whole");
+        assert_eq!(opacity(&h, second), 0.0, "as the second fades in");
+
+        h.state.task_preview.leaving[0].fade = half_fade(false, FADE_IN_MS, FADE_OUT_MS);
+        h.state.task_preview.shown.as_mut().unwrap().fade =
+            half_fade(true, FADE_IN_MS, FADE_OUT_MS);
+        let before = Instant::now();
+        show(&mut h.state, bar, ia);
+        step(&mut h.state, before);
+        let back = tree(&h);
+        assert!(
+            h.state.scene.extents(first).is_none(),
+            "one panel at the first button"
+        );
+        assert_eq!(opacity(&h, back), 0.5, "it goes on from half way");
+        assert_eq!(opacity(&h, second), 0.5, "the second goes from half way");
+        assert_eq!(h.state.task_preview.leaving.len(), 1);
+    }
+
+    #[test]
+    fn with_the_fade_off_a_panel_shows_and_goes_at_once() {
+        let mut config = crate::config::Config::default();
+        config.effects.preview_fade = false;
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_titled(&mut c, "editor", "Alpha", (300, 200));
+        h.dispatch();
+        let (i, _, _) = centre(&h, a.id);
+        let bar = h.state.bars[0].tree;
+        show(&mut h.state, bar, i);
+        let tree = h.state.task_preview.shown.as_ref().unwrap().tree;
+        assert_eq!(opacity(&h, tree), 1.0, "shown whole");
+        let running = |h: &crate::harness::Harness| {
+            h.state
+                .anim_clock
+                .running(crate::animclock::Anim::PreviewFade)
+        };
+        assert!(!running(&h), "nothing fades");
+        hide(&mut h.state);
+        assert!(h.state.scene.extents(tree).is_none(), "gone at once");
+        assert!(!h.state.live_previews.shows(a.id), "with its picture");
+        assert!(!running(&h), "nothing fades out");
     }
 
     #[test]

@@ -429,6 +429,7 @@ pub struct FileEffects {
     pub logon_animation: Option<bool>,
     pub peek_fade: Option<bool>,
     pub tooltip_fade: Option<bool>,
+    pub preview_fade: Option<bool>,
     pub reduce_motion: Option<bool>,
 }
 
