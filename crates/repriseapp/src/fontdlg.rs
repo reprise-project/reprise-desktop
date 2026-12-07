@@ -15,7 +15,8 @@ pub enum Outcome {
     Cancel,
     /// OK on a valid pick: the host reads it with [`fontdlg::pick`] (or [`fontdlg::family`]).
     Accept,
-    /// OK with a size that is not a whole number of points; the size field has the keyboard.
+    /// OK with a size that is not a whole number of points in `1..=MAX_PT`
+    /// ([`fontdlg::MAX_PT`]); the size field has the keyboard.
     BadSize,
 }
 
@@ -68,9 +69,10 @@ pub fn child(id: WinId, units: TextUnits) -> Child {
     }
 }
 
-/// What `out`, a form event of the dialog `f`, means. A pick keeps the sample in its family;
-/// `family_only` is a dialog built by [`fontdlg::family_form`], whose OK reads the family row.
-pub fn outcome(f: &mut Form, sample: &mut Sample, out: form::Event, family_only: bool) -> Outcome {
+/// What `out`, a form event of the dialog `f`, means. A pick keeps the sample in its family; OK
+/// on a dialog built by [`fontdlg::family_form`] reads only the family row.
+pub fn outcome(f: &mut Form, sample: &mut Sample, out: form::Event) -> Outcome {
+    let family_only = f.item(fontdlg::SIZE).is_none();
     match out {
         form::Event::Cancel | form::Event::Pressed(fontdlg::CANCEL) => Outcome::Cancel,
         form::Event::Default | form::Event::Pressed(fontdlg::OK) => {
@@ -121,9 +123,9 @@ mod tests {
         let mut f = fontdlg::form(&families(), &pick("Tahoma"));
         f.show_edit_text(fontdlg::SIZE, "");
         let ok = form::Event::Pressed(fontdlg::OK);
-        assert_eq!(outcome(&mut f, &mut sample, ok, false), Outcome::BadSize);
+        assert_eq!(outcome(&mut f, &mut sample, ok), Outcome::BadSize);
         let mut only = fontdlg::family_form(&families(), "Tahoma");
-        assert_eq!(outcome(&mut only, &mut sample, ok, true), Outcome::Accept);
+        assert_eq!(outcome(&mut only, &mut sample, ok), Outcome::Accept);
         assert_eq!(fontdlg::family(&only).as_deref(), Some("Tahoma"));
     }
 
@@ -133,10 +135,10 @@ mod tests {
         let mut f = fontdlg::family_form(&families(), "Tahoma");
         f.select_list(fontdlg::FAMILY_LIST, Some(0));
         let ev = form::Event::Changed(fontdlg::FAMILY_LIST);
-        assert_eq!(outcome(&mut f, &mut sample, ev, true), Outcome::Redraw);
+        assert_eq!(outcome(&mut f, &mut sample, ev), Outcome::Redraw);
         assert_eq!(sample.family, "DejaVu Sans");
         assert_eq!(
-            outcome(&mut f, &mut sample, form::Event::Cancel, true),
+            outcome(&mut f, &mut sample, form::Event::Cancel),
             Outcome::Cancel
         );
     }

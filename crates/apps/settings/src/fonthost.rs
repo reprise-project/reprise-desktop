@@ -123,7 +123,7 @@ impl SettingsApp {
                 None => return Reply::none(),
             },
         };
-        match fontdlg::outcome(&mut d.form, &mut d.sample, out, true) {
+        match fontdlg::outcome(&mut d.form, &mut d.sample, out) {
             Outcome::None => Reply::none(),
             Outcome::Redraw | Outcome::BadSize => Reply::redraw(),
             Outcome::Cancel => {

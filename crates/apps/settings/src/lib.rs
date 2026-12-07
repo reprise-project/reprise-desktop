@@ -1313,13 +1313,7 @@ impl App for SettingsApp {
             });
         }
         if self.font_dlg.is_some() {
-            kids.push(Child {
-                id: FONT_WIN,
-                title: reprisekit::kit_tr!("fontdlg-title"),
-                size: self.units.size(reprisekit::controls::fontdlg::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+            kids.push(repriseapp::fontdlg::child(FONT_WIN, self.units));
         }
         if let Some(d) = &self.saver_dlg {
             kids.push(Child {
