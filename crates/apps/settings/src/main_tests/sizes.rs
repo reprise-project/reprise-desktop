@@ -272,8 +272,9 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
         if i == Interface::Glass {
             // Given back the row's height, every page ends above the window's bottom again,
             // except Glass's Appearance page, whose fourth check box under the backdrop rows
-            // keeps a scrollbar down its right edge here and nothing along its bottom, and the
-            // Effects page.
+            // keeps a scrollbar down its right edge here and nothing along its bottom, the
+            // Effects page, and Fonts & Icons, whose full-width Family row runs it 6 px past
+            // the room under Glass's taller page title.
             ctx.size = (w, h + app.sheet.row_height());
             app.event(MAIN, Event::Resized, &mut ctx);
             let mut c = Canvas::new(w as u32, ctx.size.1 as u32);
@@ -281,7 +282,9 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
                 app.sheet.tabs.open = pg.index();
                 app.draw(MAIN, &mut c, &ctx);
                 let l = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px);
-                if pg == Page::Effects && l.bar.is_some() || pg == Page::Appearance {
+                if matches!(pg, Page::Effects | Page::FontsAndIcons) && l.bar.is_some()
+                    || pg == Page::Appearance
+                {
                     let bar = l.bar.expect("the Appearance page scrolls down here");
                     assert!(
                         bar.height > bar.width && bar.right() <= c.width as i32,

@@ -2,7 +2,7 @@
 
 use super::{
     Area, FONT_BROWSE, GTK_FIXED_ROWS, GX, KELVIN_STEPS, SHELL_DLG_BROWSE, X, choice, combo,
-    ends_track, field, group, radio, spin, time,
+    ends_track, field, group, radio, spin, time, updown,
 };
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::{Control, Form, Item};
@@ -17,20 +17,22 @@ use crate::registry::ThemeRow;
 use reprisekit::tr;
 
 const BROWSE_W: i32 = 66;
+/// The Fonts group's Size column: its up-down and the px after it.
+const SIZE_W: i32 = updown::WIDTH + 6 + 20;
 
-/// A font box in the Fonts group, its Browse... button (`browse`: id, text, accessible name) at
-/// the right of the edit.
+/// A font box in the Fonts group, its label on row `y`, its Browse... button (`browse`: id, text,
+/// accessible name) at the right of the edit.
 fn font_field(
     ids: (&'static str, &'static str),
-    x: i32,
+    (x, y): (i32, i32),
     w: i32,
     text: &str,
     browse: (&'static str, String, String),
 ) -> [Item; 3] {
     let (label, edit_id) = ids;
-    let [label, edit] = field(label, edit_id, x, 62, w - BROWSE_W - 4, text);
+    let [label, edit] = field(label, edit_id, x, y, w - BROWSE_W - 4, text);
     let (id, text, name) = browse;
-    let button = Item::button_at(id, x + w - BROWSE_W, 77, BROWSE_W, &text, true).named(name);
+    let button = Item::button_at(id, x + w - BROWSE_W, y + 15, BROWSE_W, &text, true).named(name);
     [label, edit, button]
 }
 
@@ -46,14 +48,13 @@ pub fn fonts_and_icons(
         a,
         "fonts_group",
         44,
-        102,
+        112,
         &tr!("pages-appearance-fonts"),
     )];
-    let half = (gw - 8) / 2;
     items.extend(font_field(
         ("family_label", "font_family"),
-        GX,
-        half,
+        (GX, 60),
+        gw,
         &tr!("pages-appearance-family-comma-separated"),
         (
             FONT_BROWSE,
@@ -61,10 +62,31 @@ pub fn fonts_and_icons(
             tr!("pages-appearance-browse-family-name"),
         ),
     ));
+    items.push(Item::label_at(
+        "size_label",
+        GX,
+        98,
+        SIZE_W,
+        &tr!("pages-appearance-size"),
+    ));
+    items.push(updown(
+        "font_size_px",
+        GX,
+        114,
+        FontConfig::SIZE_PX_MIN as i32,
+        FontConfig::SIZE_PX_MAX as i32,
+    ));
+    items.push(Item::label_at(
+        "font_size_units",
+        GX + updown::WIDTH + 6,
+        118,
+        20,
+        &tr!("units-px"),
+    ));
     items.extend(font_field(
         ("shell_dlg_label", "font_shell_dlg"),
-        a.gright() - half,
-        half,
+        (GX + SIZE_W + 8, 98),
+        gw - SIZE_W - 8,
         &tr!("pages-appearance-second-dialog-font"),
         (
             SHELL_DLG_BROWSE,
@@ -72,29 +94,10 @@ pub fn fonts_and_icons(
             tr!("pages-appearance-browse-shell-dlg-name"),
         ),
     ));
-    items.extend(spin(
-        "size_label",
-        "font_size_px",
-        GX,
-        108,
-        44,
-        &tr!("pages-appearance-size"),
-        (
-            FontConfig::SIZE_PX_MIN as i32,
-            FontConfig::SIZE_PX_MAX as i32,
-        ),
-    ));
-    items.push(Item::label_at(
-        "font_size_units",
-        GX + 104,
-        108,
-        20,
-        &tr!("units-px"),
-    ));
     items.push(Item::link_at(
         crate::displaypage::TEXT_SIZE_NOTE,
         GX,
-        126,
+        138,
         gw,
         &text_size_note(),
     ));
@@ -103,43 +106,43 @@ pub fn fonts_and_icons(
     items.push(group(
         a,
         "smoothing_group",
-        154,
+        164,
         72,
         &tr!("pages-appearance-font-smoothing"),
     ));
     items.push(Item::label_at(
         "reprise_text_label",
         GX,
-        176,
+        186,
         84,
         &tr!("pages-appearance-reprise-text"),
     ));
     items.push(Item::check(
         "font_antialias",
         GX + 88,
-        176,
+        186,
         &tr!("pages-appearance-smooth-the-edges"),
     ));
     items.push(Item::label_at(
         "smoothing_label",
         GX,
-        202,
+        212,
         84,
         &tr!("pages-appearance-other-programs"),
     ));
-    items.push(choice("font_smoothing", GX + 88, 198, cw, FONT_SMOOTHINGS));
+    items.push(choice("font_smoothing", GX + 88, 208, cw, FONT_SMOOTHINGS));
 
     items.push(group(
         a,
         "icons_group",
-        234,
+        244,
         48,
         &tr!("pages-appearance-icons"),
     ));
     items.push(Item::label_at(
         "theme_label",
         GX,
-        258,
+        268,
         56,
         &tr!("pages-appearance-theme"),
     ));
@@ -147,7 +150,7 @@ pub fn fonts_and_icons(
     let mut icon_combo = combo(
         "icon_theme",
         GX + 60,
-        254,
+        264,
         a.combo(Area::MIN.gw() - 60),
         &names,
         8,
@@ -162,7 +165,7 @@ pub fn fonts_and_icons(
     items.push(group(
         a,
         "windows_group",
-        290,
+        300,
         46,
         &tr!("pages-appearance-window-frames"),
     ));
@@ -170,7 +173,7 @@ pub fn fonts_and_icons(
         "frame_label",
         "frame_width",
         GX,
-        312,
+        322,
         76,
         &tr!("pages-appearance-frame-width"),
         (0, 32),
@@ -178,7 +181,7 @@ pub fn fonts_and_icons(
     items.push(Item::label_at(
         "frame_units",
         GX + 136,
-        312,
+        322,
         20,
         &tr!("units-px"),
     ));
@@ -186,7 +189,7 @@ pub fn fonts_and_icons(
         "caption_label",
         "caption_height",
         GX + 164,
-        312,
+        322,
         88,
         &tr!("pages-appearance-caption-height"),
         (12, 128),
@@ -194,7 +197,7 @@ pub fn fonts_and_icons(
     items.push(Item::label_at(
         "caption_units",
         GX + 312,
-        312,
+        322,
         20,
         &tr!("units-px"),
     ));
@@ -204,26 +207,26 @@ pub fn fonts_and_icons(
     items.push(group(
         a,
         "toolkits_group",
-        344,
+        354,
         88,
         &tr!("pages-appearance-programs"),
     ));
     items.push(Item::label_at(
         "gtk_label",
         GX,
-        366,
+        376,
         84,
         &tr!("pages-appearance-gtk-theme"),
     ));
-    items.push(combo("gtk_theme", GX + 88, 362, cw, &gtk, 8));
+    items.push(combo("gtk_theme", GX + 88, 372, cw, &gtk, 8));
     items.push(Item::label_at(
         "qt_label",
         GX,
-        392,
+        402,
         84,
         &tr!("pages-appearance-qt-style"),
     ));
-    let mut qt = choice("qt_platform_theme", GX + 88, 388, cw, QT_PLATFORM_THEMES);
+    let mut qt = choice("qt_platform_theme", GX + 88, 398, cw, QT_PLATFORM_THEMES);
     if let Control::Combo(c) = &mut qt.control
         && let Some(row) = c.items.iter_mut().find(|i| i.text == reprise_toolkit_row())
     {
@@ -233,12 +236,12 @@ pub fn fonts_and_icons(
     items.push(Item::check(
         "gtk4_colors",
         GX,
-        414,
+        424,
         &tr!("pages-appearance-gtk4-and-libadwaita-in-the-looks"),
     ));
     items.push(Item::new(
         "toolkits_note",
-        Rect::new(X, 434, a.w, LINE_H),
+        Rect::new(X, 444, a.w, LINE_H),
         Control::Lines(vec![tr!("pages-appearance-qt-and-gtk4-programs-take-a")]),
     ));
 
