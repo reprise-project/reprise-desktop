@@ -1,6 +1,7 @@
 //! `flock(2)` locks that let go before their file closes. A child forked meanwhile shares the open
-//! file till its exec, which `scope::hold` can put off for seconds, so a close alone keeps the
-//! lock that long; an unlock through any copy of the open file lets go for all of them.
+//! file till its exec, which `scope::hold` can put off for seconds on a kernel without
+//! `close_range`, so a close alone keeps the lock that long; an unlock through any copy of the
+//! open file lets go for all of them.
 
 use std::fs::File;
 use std::io;
