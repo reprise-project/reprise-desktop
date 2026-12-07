@@ -154,6 +154,7 @@ fn units(id: &'static str, y: i32, text: &str) -> Item {
 
 /// The page for `s`'s format, rate mode and audio codec in `a`, before any value is pushed in.
 pub fn page(s: &Settings, a: Area) -> Form {
+    let delay_x = DELAY_X - a.under_min();
     let mut items = vec![
         group(
             a,
@@ -170,16 +171,16 @@ pub fn page(s: &Settings, a: Area) -> Form {
         ),
         Item::label_at(
             "delay_label",
-            DELAY_X - 40,
+            delay_x - 40,
             66,
             36,
             &tr!("capturepage-delay"),
         ),
-        updown(DELAY, DELAY_X, 62, 0, SHOT_DELAY_MAX.into())
+        updown(DELAY, delay_x, 62, 0, SHOT_DELAY_MAX.into())
             .named(tr!("capturepage-screenshot-delay")),
         Item::label_at(
             "delay_units",
-            DELAY_X + reprisekit::controls::updown::WIDTH + 4,
+            delay_x + reprisekit::controls::updown::WIDTH + 4,
             66,
             50,
             &tr!("units-seconds"),

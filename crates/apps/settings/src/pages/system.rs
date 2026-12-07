@@ -836,14 +836,14 @@ pub fn remote_desktop(
             "video_encoder_label",
             ENCODER_X,
             201 + dy,
-            ENCODER_W,
+            ENCODER_W - a.under_min(),
             &tr!("pages-system-video-encoder"),
         ),
         combo_of(
             REMOTE_ENCODER,
             ENCODER_X,
             217 + dy,
-            ENCODER_W,
+            ENCODER_W - a.under_min(),
             REMOTE_ENCODERS,
         ),
         Item::check(

@@ -417,7 +417,13 @@ pub fn taskbar(a: Area) -> Form {
         (8, 256),
     ));
     items.extend([
-        Item::label_at("taskbar_height_units", X + 338, 48, 20, &tr!("units-px")),
+        Item::label_at(
+            "taskbar_height_units",
+            X + 338 - a.under_min(),
+            48,
+            20,
+            &tr!("units-px"),
+        ),
         Item::label_at(
             "buttons_label",
             X,
@@ -499,7 +505,7 @@ pub fn taskbar(a: Area) -> Form {
     items.push(Item::button(
         TRAY_CUSTOMIZE,
         Rect::new(
-            Area::MIN.right() - CUSTOMIZE_W,
+            Area::MIN.right() - CUSTOMIZE_W - a.under_min(),
             tray_y - 5,
             CUSTOMIZE_W,
             BUTTON_H,

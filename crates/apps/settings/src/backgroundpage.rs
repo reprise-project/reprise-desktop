@@ -226,7 +226,13 @@ pub fn page(a: Area) -> Form {
             66,
             &tr!("backgroundpage-background"),
         ),
-        choice(MODE, RX + 70, 40, rw(Area::MIN) - 70, WALLPAPER_MODES),
+        choice(
+            MODE,
+            RX + 70,
+            40,
+            rw(Area::MIN) - 70 - a.under_min(),
+            WALLPAPER_MODES,
+        ),
         Item::new(
             WALLPAPER,
             list_rect(a),
@@ -267,7 +273,7 @@ pub fn page(a: Area) -> Form {
             44,
             &tr!("backgroundpage-use-for"),
         ),
-        use_for(dh),
+        use_for(a),
         Item::group(
             "widgets_group",
             Rect::new(RX, 300 + dh, rw(a), 82),
@@ -346,12 +352,12 @@ pub fn page(a: Area) -> Form {
 }
 
 /// The Use for combo, whose monitor rows are named by their make and model, any length.
-fn use_for(dh: i32) -> Item {
+fn use_for(a: Area) -> Item {
     let mut item = Item::combo(
         USE_FOR,
         RX + 48,
-        272 + dh,
-        rw(Area::MIN) - 48,
+        272 + a.dh,
+        rw(Area::MIN) - 48 - a.under_min(),
         &[&all_desktops()],
         1,
     );
