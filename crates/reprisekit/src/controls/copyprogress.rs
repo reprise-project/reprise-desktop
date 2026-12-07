@@ -6,7 +6,9 @@ use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::form::{self, Form, Item};
 use crate::copyart::{End, Flight, Graph, GraphLook, STRIP_H, Stage};
 use crate::look::Paint;
-use crate::look::widgets::{draw_copy_flight, draw_copy_graph, draw_progress};
+use crate::look::widgets::{
+    draw_copy_flight, draw_copy_graph, draw_progress, draw_running_progress,
+};
 use crate::raster::{Canvas, Rect};
 use crate::shape;
 use crate::text::{Align, TextRenderer};
@@ -608,10 +610,14 @@ impl CopyProgress {
         }
     }
 
-    /// The bar, or while the drive is flushed a block sweeping across it.
+    /// The bar, glinting while the copy runs, or while the drive is flushed a block sweeping
+    /// across it.
     fn draw_bar(&self, c: &mut Canvas, p: &Paint, bar: Rect) {
         if self.status.phase != Phase::Finishing {
-            draw_progress(c, p, bar, self.fraction(), !self.status.paused);
+            match self.status.paused {
+                true => draw_progress(c, p, bar, self.fraction(), false),
+                false => draw_running_progress(c, p, bar, self.fraction()),
+            }
             return;
         }
         draw_progress(c, p, bar, 0.0, true);

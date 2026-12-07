@@ -1,0 +1,4 @@
+quarter 1 743dbc5e4214ca7a
+mid 1 191cfb9fc9417905
+quarter 2 937ce358ca213144
+mid 2 0fb9c090ed995174

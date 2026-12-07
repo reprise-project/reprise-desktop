@@ -47,6 +47,9 @@ const FILL_GLOSS_END: f64 = 5.5;
 const FILL_LIFT: Color = Color::rgb(0x5A, 0xFF, 0x64);
 const FILL_LIFT_MAX: f64 = 0.3;
 const FILL_LIFT_FROM: f64 = 10.5;
+const GLINT_W: i32 = 40;
+const GLINT: Color = Color::rgb(0xFF, 0xFF, 0xFF);
+const GLINT_PEAK: f64 = 0.55;
 
 const TRACK_SHADOW: Color = Color::rgb(0xAD, 0xAE, 0xAE);
 const TRACK_FACE: Color = Color::rgb(0xE6, 0xE9, 0xE9);
@@ -104,10 +107,11 @@ const GREYED_FACE: Color = Color::rgb(0xF3, 0xF4, 0xF4);
 type Paint = fn(i32) -> PartImage;
 
 /// Each bar part with its painter.
-pub fn parts() -> [(Part, Paint); 6] {
+pub fn parts() -> [(Part, Paint); 7] {
     [
         (Part::ProgressBar, bar_part),
         (Part::ProgressChunk, fill_part),
+        (Part::ProgressGlint, glint_part),
         (Part::TrackbarTrack, track_part),
         (Part::TrackbarThumb, thumb_part),
         (Part::TrackbarTrackV, track_v_part),
@@ -126,6 +130,19 @@ fn fill_part(d: i32) -> PartImage {
     PartImage::new(progress_fill(d), &[State::Normal], Layout::Vertical)
         .sizing(Insets::new(26, 6, 26, 5))
         .clip_ends()
+        .at_scale(d)
+}
+
+/// A white band, clear at both ends and brightest mid-way, as tall as the fill and stretched
+/// with its rows.
+fn glint_part(d: i32) -> PartImage {
+    let band = draw(GLINT_W, FILL_H, d, |x, _| {
+        let across = (centre(x as i32, d) + 0.5) / f64::from(GLINT_W);
+        let v = 1.0 - (2.0 * across - 1.0).abs();
+        scale(opaque(GLINT), GLINT_PEAK * v * v * (3.0 - 2.0 * v))
+    });
+    PartImage::new(band, &[State::Normal], Layout::Vertical)
+        .sizing(Insets::new(0, 6, 0, 5))
         .at_scale(d)
 }
 
@@ -403,9 +420,10 @@ mod tests {
         parts().into_iter().find(|(q, _)| *q == p).unwrap().1(d)
     }
 
-    const PARTS: [Part; 6] = [
+    const PARTS: [Part; 7] = [
         Part::ProgressBar,
         Part::ProgressChunk,
+        Part::ProgressGlint,
         Part::TrackbarTrack,
         Part::TrackbarThumb,
         Part::TrackbarTrackV,

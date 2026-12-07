@@ -7,8 +7,8 @@ use reprisekit::controls::statusbar::{self, Panel, StatusBar};
 use reprisekit::controls::{combo, listview, rebar, toolbar};
 use reprisekit::look;
 use reprisekit::look::widgets::{
-    draw_button, draw_hscrollbar, draw_marquee, draw_progress, draw_scroll_corner, draw_scrollbar,
-    draw_size_grip, draw_trackbar, draw_vertical_trackbar,
+    draw_button, draw_hscrollbar, draw_marquee, draw_progress, draw_running_progress,
+    draw_scroll_corner, draw_scrollbar, draw_size_grip, draw_trackbar, draw_vertical_trackbar,
 };
 use reprisekit::pointer::Interaction;
 use reprisekit::raster::{Canvas, Rect};
@@ -328,7 +328,7 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
 }
 
 /// Glass's progress bars, trackbars and a dialog's ? box, 950x430, in each state, with a
-/// default button's pulse at a clock.
+/// running bar's glint and a default button's pulse at a clock.
 pub fn render_glass_ranges(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let p = theme.paint();
@@ -414,7 +414,12 @@ pub fn render_glass_ranges(theme: &Theme) -> Canvas {
         );
         draw_vertical_trackbar(&mut c, &p, &lay, enabled, focused, ptr);
     }
-    // A default button at rest and at its pulse's peak.
+    // Moving parts at a clock: a running bar with its glint mid-run, and a default button at
+    // rest and at its pulse's peak.
+    let mut bar = c.scratch(150, 18);
+    bar.set_clock(Some(reprisekit::anim::GLINT_SWEEP / 2));
+    draw_running_progress(&mut bar, &p, Rect::new(0, 0, 150, 18), 0.6);
+    c.blit_canvas(330, 215, &bar);
     for (i, at) in [Duration::ZERO, reprisekit::anim::PULSE_PERIOD / 2]
         .into_iter()
         .enumerate()

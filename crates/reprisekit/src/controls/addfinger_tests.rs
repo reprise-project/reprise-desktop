@@ -84,7 +84,11 @@ fn each_passed_scan_moves_the_bar_and_a_bad_one_says_what_to_do() {
     assert_eq!(hint(&d), "Put your finger in the middle of the reader.");
     assert!(matches!(
         d.form.item(BAR).map(|i| &i.control),
-        Some(Control::Progress { done: 2, of: 5 })
+        Some(Control::Progress {
+            done: 2,
+            of: 5,
+            running: false
+        })
     ));
     assert!(matches!(
         d.event(form::Event::Pressed(CANCEL)),
@@ -94,7 +98,11 @@ fn each_passed_scan_moves_the_bar_and_a_bad_one_says_what_to_do() {
     assert_eq!(d.step, Step::Added(Finger::RightIndex));
     assert!(matches!(
         d.form.item(BAR).map(|i| &i.control),
-        Some(Control::Progress { done: 5, of: 5 })
+        Some(Control::Progress {
+            done: 5,
+            of: 5,
+            running: false
+        })
     ));
     assert!(matches!(d.event(form::Event::Default), Outcome::Close));
 }

@@ -180,9 +180,12 @@ pub enum Control {
     /// drop and the arrows report `Changed`.
     Arrange(Box<arrange::Arrange>),
     /// A progress bar `done` of `of` full, empty while `of` is 0; it takes no focus or pointer.
+    /// A `running` bar's work is under way
+    /// ([`draw_running_progress`](crate::look::widgets::draw_running_progress)).
     Progress {
         done: u32,
         of: u32,
+        running: bool,
     },
 }
 

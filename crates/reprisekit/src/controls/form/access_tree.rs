@@ -272,7 +272,7 @@ impl Form {
                     );
                     (id, Some(id))
                 }
-                Control::Progress { done, of } => {
+                Control::Progress { done, of, .. } => {
                     let mut n = access::node(Role::ProgressIndicator, r);
                     n.set_numeric_value(f64::from(*done));
                     n.set_min_numeric_value(0.0);

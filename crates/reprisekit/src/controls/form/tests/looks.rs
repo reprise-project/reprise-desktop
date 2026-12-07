@@ -509,3 +509,30 @@ fn a_focused_task_on_an_onyx_pane_rings_in_the_task_ink() {
         );
     }
 }
+
+/// A running Glass form bar glints over its fill at the canvas's clock and asks for its next
+/// frame; the same bar not running draws still and asks nothing.
+#[test]
+fn a_running_glass_form_bar_glints() {
+    let text = TextRenderer::load(&FontConfig::default());
+    crate::pins::fonts();
+    let glass = crate::interfaces::theme_for(crate::interface::Interface::Glass);
+    let bar = |running: bool| {
+        let item = Item::progress("bar", Rect::new(5, 5, 150, 15), 3, 5);
+        let form = Form::new(vec![if running { item.running() } else { item }]);
+        let mut c = Canvas::new(160, 25);
+        c.fill_rect(c.bounds(), glass.colors.button_face);
+        c.set_clock(Some(crate::anim::GLINT_SWEEP / 2));
+        draw(&mut c, &text, &glass.paint(), &form, false, PX);
+        c
+    };
+    let mut still = bar(false);
+    let mut running = bar(true);
+    assert_eq!(still.take_frame_ask(), None, "a still bar asks nothing");
+    assert!(running.take_frame_ask().is_some(), "a running bar asks");
+    assert_ne!(running.pixels, still.pixels, "the glint lights the fill");
+    crate::pins::check(
+        "form/running_bar",
+        &[("glass mid-run".to_string(), crate::pins::fnv(&running))],
+    );
+}

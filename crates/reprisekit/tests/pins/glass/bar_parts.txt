@@ -2,6 +2,8 @@ ProgressBar 1 205183abc9d17cd3
 ProgressBar 2 6ba6286feba456ca
 ProgressChunk 1 20dd5441010eaf99
 ProgressChunk 2 3247a6d00fe962ae
+ProgressGlint 1 0158d3083a9abedc
+ProgressGlint 2 fff757cf37c5e294
 TrackbarTrack 1 a18b832af25d9379
 TrackbarTrack 2 aa7046ddab6a0782
 TrackbarThumb 1 e2bb754c948ce6bf
