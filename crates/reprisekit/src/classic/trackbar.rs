@@ -73,7 +73,7 @@ fn draw_vertical(c: &mut Canvas, p: &Paint, lay: &Layout, enabled: bool, live: b
 }
 
 /// The pointed thumb's 100% pattern at `t`, each pixel `k` 100% px square.
-fn draw_thumb(c: &mut Canvas, cs: &ColorScheme, t: Rect, enabled: bool, s: i32, k: i32) {
+pub(crate) fn draw_thumb(c: &mut Canvas, cs: &ColorScheme, t: Rect, enabled: bool, s: i32, k: i32) {
     let body = 16;
     let g = s * k;
     let px = |c: &mut Canvas, x: i32, y: i32, col| {

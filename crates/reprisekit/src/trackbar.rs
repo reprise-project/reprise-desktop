@@ -11,7 +11,7 @@ use accesskit::{NodeId, Role};
 pub const HEIGHT: i32 = 26;
 pub(crate) const THUMB_W: i32 = 11;
 pub(crate) const THUMB_H: i32 = 21;
-const CHANNEL_Y: i32 = 7;
+pub(crate) const CHANNEL_Y: i32 = 7;
 const CHANNEL_H: i32 = 4;
 const TRACK_INSET: i32 = 5;
 /// A vertical trackbar's width with Classic's thumb: 3 px ticks (the first and last 4 px), a 1 px
