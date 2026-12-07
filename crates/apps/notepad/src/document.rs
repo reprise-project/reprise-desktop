@@ -90,24 +90,28 @@ pub(crate) struct Format {
     pub(crate) line_end: LineEnd,
 }
 
-const CP1252_NAME: &str = "Western (CP1252)";
-
-/// The Save As encoding rows, in the combo's order.
+/// The Save As encoding rows, in the combo's order, each with its `encoding-name` key.
 pub(crate) const ENCODINGS: [(&str, Encoding, bool); 5] = [
-    ("UTF-8", Encoding::Utf8, false),
-    ("UTF-8 with BOM", Encoding::Utf8, true),
-    ("UTF-16 LE", Encoding::Utf16Le, true),
-    ("UTF-16 BE", Encoding::Utf16Be, true),
-    (CP1252_NAME, Encoding::Cp1252, false),
+    ("utf-8", Encoding::Utf8, false),
+    ("utf-8-bom", Encoding::Utf8, true),
+    ("utf-16-le", Encoding::Utf16Le, true),
+    ("utf-16-be", Encoding::Utf16Be, true),
+    ("cp1252", Encoding::Cp1252, false),
 ];
 
-/// The Open encoding rows under Auto-Detect, in the combo's order.
+/// The Open encoding rows under Auto-Detect, in the combo's order, each with its `encoding-name`
+/// key.
 pub(crate) const READ_AS: [(&str, Encoding); 4] = [
-    ("UTF-8", Encoding::Utf8),
-    ("UTF-16 LE", Encoding::Utf16Le),
-    ("UTF-16 BE", Encoding::Utf16Be),
-    (CP1252_NAME, Encoding::Cp1252),
+    ("utf-8", Encoding::Utf8),
+    ("utf-16-le", Encoding::Utf16Le),
+    ("utf-16-be", Encoding::Utf16Be),
+    ("cp1252", Encoding::Cp1252),
 ];
+
+/// The name `encoding-name` gives the encoding `key` names.
+pub(crate) fn shown_encoding(key: &str) -> String {
+    tr!("encoding-name", encoding = key)
+}
 
 impl Format {
     /// This format's row in `ENCODINGS`.
@@ -158,17 +162,23 @@ pub(crate) struct Undecodable {
 
 impl std::fmt::Display for Undecodable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "not valid {}", encoding_name(self.encoding))
+        write!(f, "not valid {}", encoding_id(self.encoding))
     }
 }
 
 impl std::error::Error for Undecodable {}
 
-pub(crate) fn encoding_name(e: Encoding) -> &'static str {
+/// The name of `e` without its byte order, as a sentence names it.
+pub(crate) fn encoding_name(e: Encoding) -> String {
+    shown_encoding(encoding_id(e))
+}
+
+/// `e`'s stable id without its byte order: the `encoding-name` selector, and its name in logs.
+fn encoding_id(e: Encoding) -> &'static str {
     match e {
-        Encoding::Utf8 => "UTF-8",
-        Encoding::Utf16Le | Encoding::Utf16Be => "UTF-16",
-        Encoding::Cp1252 => CP1252_NAME,
+        Encoding::Utf8 => "utf-8",
+        Encoding::Utf16Le | Encoding::Utf16Be => "utf-16",
+        Encoding::Cp1252 => "cp1252",
     }
 }
 
@@ -339,10 +349,10 @@ mod cp1252 {
 
 /// The error of a write `encode` refused.
 pub(crate) fn unheld(format: Format) -> std::io::Error {
-    let name = encoding_name(format.encoding);
+    let id = encoding_id(format.encoding);
     std::io::Error::new(
         std::io::ErrorKind::InvalidData,
-        format!("{name} cannot hold the text"),
+        format!("{id} cannot hold the text"),
     )
 }
 

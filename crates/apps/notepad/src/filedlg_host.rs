@@ -67,11 +67,10 @@ impl Notepad {
             multiple: false,
             filters: vec![tr!("filter-text"), tr!("filter-all")],
         });
-        let auto = tr!("encoding-auto");
-        let names: Vec<&str> = [auto.as_str()]
-            .into_iter()
-            .chain(READ_AS.iter().map(|&(name, _)| name))
+        let names: Vec<String> = std::iter::once(tr!("encoding-auto"))
+            .chain(READ_AS.iter().map(|&(key, _)| shown_encoding(key)))
             .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
         dlg.set_extra(encoding_row(&names, 0), ENCODING_ROW_H);
         self.open = Some(dlg);
     }
@@ -92,7 +91,8 @@ impl Notepad {
             multiple: false,
             filters: vec![tr!("filter-text"), tr!("filter-all")],
         });
-        let names = ENCODINGS.map(|(name, _, _)| name);
+        let names = ENCODINGS.map(|(key, _, _)| shown_encoding(key));
+        let names = names.each_ref().map(String::as_str);
         let mut row = encoding_row(&names, self.format.encoding_row());
         // A copy of a file shown a page at a time keeps its bytes.
         if self.paged.is_some() {
