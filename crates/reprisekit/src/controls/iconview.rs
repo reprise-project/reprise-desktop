@@ -10,7 +10,7 @@ use crate::access::{self, Tree};
 use crate::icon;
 use crate::look::widgets::item;
 use crate::raster::{Canvas, Rect};
-use crate::text::{Align, CaretBar, TextRenderer};
+use crate::text::{Align, CaretBar, TextRenderer, highlight_by};
 use crate::textedit::{Caret, Preedit, TextEdit};
 use crate::theme::{Color, TextUnits, Theme};
 
@@ -419,16 +419,24 @@ pub struct EditLine {
     pub y: i32,
     pub width: i32,
     pub run: i32,
+    /// The paragraph direction of the whole name when it holds right-to-left text: every line
+    /// lays out as part of it.
+    pub rtl: Option<bool>,
 }
 
 impl EditLine {
+    /// `text` laying this line out in its name's paragraph direction.
+    pub fn laid<'t>(&self, text: &'t TextRenderer) -> &'t TextRenderer {
+        self.rtl.map_or(text, |rtl| text.paragraph(rtl))
+    }
+
     pub fn at(&self, text: &TextRenderer, font: u32, b: usize) -> i32 {
         let end = self.start + self.text.len();
         if b > end {
             self.x + self.run
         } else {
             let i = self.text.floor_char_boundary(b - self.start);
-            self.x + text.measure(&self.text[..i], false, font)
+            self.x + self.laid(text).pen_at(&self.text, i, false, font)
         }
     }
 
@@ -439,7 +447,8 @@ impl EditLine {
             s * (self.x + self.run)
         } else {
             let i = self.text.floor_char_boundary(b - self.start);
-            text.caret_x(&self.text, i, self.x, false, font, s)
+            self.laid(text)
+                .caret_x(&self.text, i, self.x, false, font, s)
         }
     }
 }
@@ -479,6 +488,7 @@ pub fn edit_layout_at(
         ranges.len() as i32 * step + 4 * s,
     );
     let space = text.measure(" ", false, font);
+    let rtl = crate::text::has_rtl(&edit.text).then(|| crate::text::rtl_paragraph(&edit.text));
     let mut lines = Vec::new();
     for (i, r) in ranges.into_iter().enumerate() {
         let last = i + 1 == widths.len();
@@ -490,6 +500,7 @@ pub fn edit_layout_at(
             y: rect.y + 2 * s + i as i32 * step,
             width: widths[i],
             run,
+            rtl,
         });
     }
     EditLayout { rect, step, lines }
@@ -518,7 +529,7 @@ impl EditLayout {
         else {
             return 0;
         };
-        line.start + crate::textedit::index_at(text, &line.text, x - line.x, font)
+        line.start + crate::textedit::index_at(line.laid(text), &line.text, x - line.x, font)
     }
 }
 
@@ -577,27 +588,52 @@ pub(crate) fn draw_edit(
         // reach up past its own rows.
         let top = if i == 0 { r.y + s } else { ly };
         let room = Rect::new(r.x + s, top, r.width - 2 * s, r.bottom() - s - top);
-        let hl = |b: usize, h: i32| {
-            let hl = Rect::new(at(a), ly, at(b) - at(a), h);
-            text.highlight(hl, &l.text, glyphs.clone(), l.x, line_r, false, font, dev)
+        let lt = l.laid(text);
+        let boxes = |part: Range<usize>| match part.is_empty() {
+            true => Vec::new(),
+            false => lt.selection_boxes(&l.text, part, false, font),
+        };
+        let hl = |(part, x0, x1): (Range<usize>, i32, i32), h: i32| {
+            let hl = Rect::new(l.x + x0, ly, x1 - x0, h);
+            lt.highlight(hl, &l.text, part, l.x, line_r, false, font, dev)
                 .clear_of_ink(room)
         };
+        let line_boxes = boxes(glyphs.clone());
         if a < b {
+            let mut padded = line_boxes.clone();
+            if b > end {
+                // The line's break: a space past the line's far edge in its paragraph direction.
+                let pad = l.run - l.width;
+                if l.rtl == Some(true) {
+                    match padded.iter_mut().find(|b| b.1 == 0) {
+                        Some(left) => left.1 -= pad,
+                        None => padded.push((glyphs.clone(), -pad, 0)),
+                    }
+                } else {
+                    match padded.iter_mut().find(|b| b.2 == l.width) {
+                        Some(right) => right.2 += pad,
+                        None => padded.push((glyphs.clone(), l.width, l.width + pad)),
+                    }
+                }
+            }
             let all = c.bounds();
-            hl(b, lay.step).fill(c, all, cs.hilight);
+            for bx in padded {
+                hl(bx, lay.step).fill(c, all, cs.hilight);
+            }
         }
-        let line_hl = (a < b && a < end).then(|| hl(b.min(end), line_h));
+        let line_hls: Vec<_> = match a < end {
+            true => line_boxes.into_iter().map(|bx| hl(bx, line_h)).collect(),
+            false => Vec::new(),
+        };
         let line_caret = (caret.is_none() && edit.caret() <= end).then(|| {
             let bar = Rect::new(at(edit.caret()), ly, s, lay.step);
             let x = l.device_at(text, font, edit.caret(), dev);
-            (
-                bar,
-                CaretBar::ground_at(c, bar, x, line_hl.as_ref(), r.inset(s)),
-            )
+            let hl = highlight_by(&line_hls, bar);
+            (bar, CaretBar::ground_at(c, bar, x, hl, r.inset(s)))
         });
-        text.draw_in(c, pen, line_r, line_r, &l.text, false, black, font);
-        if let Some(hl) = &line_hl {
-            text.draw_in(
+        lt.draw_in(c, pen, line_r, line_r, &l.text, false, black, font);
+        for hl in &line_hls {
+            lt.draw_in(
                 c,
                 pen,
                 line_r,
@@ -607,7 +643,7 @@ pub(crate) fn draw_edit(
                 cs.hilight_text,
                 font,
             );
-            text.draw_overhang(c, hl, line_r, cs.hilight_text);
+            lt.draw_overhang(c, hl, line_r, cs.hilight_text);
         }
         if let Some(run) = &run {
             let (a, b) = (run.start.max(l.start), run.end.min(end));
@@ -615,7 +651,9 @@ pub(crate) fn draw_edit(
                 let base = text
                     .baseline(pen, false, font)
                     .unwrap_or(ly + line_h - 3 * s);
-                c.fill_rect(Rect::new(at(a), base + s, at(b) - at(a), s), black);
+                for (_, x0, x1) in boxes(a - l.start..b - l.start) {
+                    c.fill_rect(Rect::new(l.x + x0, base + s, x1 - x0, s), black);
+                }
             }
         }
         if line_caret.is_some() {
@@ -2113,6 +2151,120 @@ mod tests {
         assert_eq!(lay.index_at(&t, font, 500, 500), 17);
         let w = t.measure("New", false, font);
         assert_eq!(lay.index_at(&t, font, l1.x + w, l1.y), 3);
+    }
+
+    /// Byte 0 and the end of each grapheme cluster of `s`: every place a caret stands.
+    fn caret_stops(s: &str) -> Vec<usize> {
+        use unicode_segmentation::UnicodeSegmentation;
+        let ends = s.grapheme_indices(true).map(|(i, g)| i + g.len());
+        std::iter::once(0).chain(ends).collect()
+    }
+
+    #[test]
+    fn a_mixed_rename_line_places_its_carets_and_clicks_in_drawn_order() {
+        let theme = Theme::default();
+        let t = text();
+        let font = theme.fonts.size_px;
+        let name = "ab سلام";
+        let edit = TextEdit::new(name, false);
+        let lay = edit_layout(&theme, &t, &edit, Cell::square(CELL));
+        assert_eq!(lay.lines.len(), 1);
+        let l = &lay.lines[0];
+        for at in caret_stops(name) {
+            let x = l.at(&t, font, at);
+            assert_eq!(x, l.x + t.pen_at(name, at, false, font), "byte {at}");
+            assert_eq!(l.device_at(&t, font, at, 1), x, "byte {at}'s glyph");
+            let hit = lay.index_at(&t, font, x, l.y + 3);
+            assert_eq!(l.at(&t, font, hit), x, "a click at byte {at}'s caret");
+        }
+    }
+
+    #[test]
+    fn a_right_to_left_names_lines_lay_out_in_its_direction() {
+        let theme = Theme::default();
+        let t = text();
+        let font = theme.fonts.size_px;
+        let (first, second) = ("سلامسلام", "abc سلام");
+        let name = format!("{first} {second}");
+        let edit = TextEdit::new(&name, false);
+        let wrap = t
+            .measure(first, false, font)
+            .max(t.measure(second, false, font));
+        let lay = edit_layout(&theme, &t, &edit, Cell::square(wrap + EDIT_WRAP_INSET));
+        assert_eq!(lay.lines.len(), 2);
+        assert!(lay.lines.iter().all(|l| l.rtl == Some(true)));
+        let l = &lay.lines[1];
+        assert_eq!(l.text, second);
+        assert_eq!(
+            l.at(&t, font, l.start),
+            l.x + l.width - t.measure("abc", false, font),
+            "the Latin word draws at the line's right"
+        );
+    }
+
+    #[test]
+    fn a_rename_selection_across_a_change_of_direction_lights_a_box_per_direction() {
+        let theme = Theme::default();
+        let t = text();
+        let font = theme.fonts.size_px;
+        let name = "ab سلام";
+        let hl = theme.colors.hilight.argb();
+        let mut edit = TextEdit::new(name, false);
+        edit.set_selection(1, 7);
+        let c = draw_cell(
+            &theme,
+            &t,
+            name,
+            None,
+            false,
+            CellMark::default(),
+            Some((&edit, Caret::Hidden)),
+            None,
+        );
+        let lay = edit_layout(&theme, &t, &edit, Cell::grown(theme.text));
+        let l = &lay.lines[0];
+        let boxes = t.selection_boxes(name, 1..7, false, font);
+        assert_eq!(boxes.len(), 2);
+        let rows = l.y..l.y + lay.step;
+        let lit = |x: i32| rows.clone().any(|y| c.get(x, y) == hl);
+        for (part, x0, x1) in &boxes {
+            assert!((l.x + x0..l.x + x1).all(lit), "{part:?} is lit");
+        }
+        let gap = l.x + (boxes[0].2 + boxes[1].1) / 2;
+        assert!(!lit(gap), "ا and م between the boxes stay unlit");
+    }
+
+    #[test]
+    fn a_rename_lines_break_lights_past_its_far_edge_when_its_last_letter_draws_mid_line() {
+        let theme = Theme::default();
+        let t = text();
+        let font = theme.fonts.size_px;
+        let name = "ab سلام Document";
+        let hl = theme.colors.hilight.argb();
+        let mut edit = TextEdit::new(name, false);
+        // From م, drawn right after "ab ", across the break into the next line.
+        edit.set_selection(9, 13);
+        let c = draw_cell(
+            &theme,
+            &t,
+            name,
+            None,
+            false,
+            CellMark::default(),
+            Some((&edit, Caret::Hidden)),
+            None,
+        );
+        let lay = edit_layout(&theme, &t, &edit, Cell::grown(theme.text));
+        let l = &lay.lines[0];
+        assert_eq!(l.text, "ab سلام");
+        let rows = l.y..l.y + lay.step;
+        let lit = |x: i32| rows.clone().any(|y| c.get(x, y) == hl);
+        let space = l.x + t.measure("ab", false, font) + t.measure(" ", false, font) / 2;
+        assert!(!lit(space), "the space before the Arabic word stays unlit");
+        assert!(
+            lit(l.x + (l.width + l.run) / 2),
+            "the break lights right of the line"
+        );
     }
 
     #[test]
