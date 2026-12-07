@@ -105,7 +105,20 @@ pub fn send_all(state: &mut State) {
         if let Some(win) = state.win_mut(w) {
             win.home = home;
         }
+        withdraw_ask(state, w);
         carry(state, w, from, &screen(w, Some(i)), None);
+    }
+}
+
+/// A normal window's unanswered size ask, which its home keeps ([`home_of`]), goes: the window
+/// reaches the client screen at the size it has, and the end's ask for its home size is new.
+fn withdraw_ask(state: &mut State, w: WindowId) {
+    let Some(win) = state.win(w) else {
+        return;
+    };
+    let own = (win.client_w, win.client_h);
+    if win.asked_client() != own && fit_of(state, w) == Some(Fit::Normal) {
+        state.request_size_kept(w, own.0, own.1);
     }
 }
 
@@ -425,7 +438,7 @@ fn home_of(
     Some(Home {
         monitor: monitor.to_string(),
         connector: connector.to_string(),
-        rel: RelRect::of(win.unshaded_frame(), area),
+        rel: RelRect::of(win.asked_frame(), area),
         fit: fit_of(state, w)?,
         saved_rel: rel(win.saved),
         saved_fullscreen_rel: rel(win.saved_fullscreen),

@@ -1868,3 +1868,52 @@ fn windows_on_the_standby_take_their_relative_places_on_the_client_screen() {
     let r = remotes(&h)[0].clone();
     near(rel(frame(&h, t.id), area(&h, &r)), from, area(&h, &r));
 }
+
+#[test]
+fn a_window_larger_than_the_remote_screen_goes_home_after_two_sessions_in_a_row() {
+    let mut h = Harness::new();
+    let one = h.add_output("Virtual-1", 1920, 1080, Some((0, 0)));
+    h.add_output("Virtual-2", 1440, 900, Some((1920, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "big", 1800, 900);
+    h.state.move_to(t.id, 24, 24);
+    h.roundtrip(&mut c);
+    let home = frame(&h, t.id);
+    assert!(h.state.layout_box(Some(&one)).contains(home.x, home.y));
+    c.side.shells[t.shell].fits_bounds = true;
+    let small = [(0, 0, 1024, 700, 100)];
+    // Under the console's lock the program acks each configure and draws nothing, as it gets no
+    // frame callbacks.
+    let paused = |c: &mut TestClient, on: bool| c.side.shells[t.shell].paused = on;
+
+    for n in 1..=2 {
+        let s = begin(&mut h, &small);
+        h.roundtrip(&mut c);
+        let rbox = h.state.layout_box(Some(&remotes(&h)[0]));
+        let f = frame(&h, t.id);
+        assert_eq!(
+            (f.x, f.y),
+            (rbox.x, rbox.y),
+            "session {n} at the remote corner"
+        );
+        assert!(f.width < home.width, "session {n} fits the remote screen");
+        paused(&mut c, true);
+        let heard = c.side.shells[t.shell].asks.len();
+        end(&mut h, s, &mut c);
+        assert!(c.heard_suspended(t), "session {n} ends under the lock");
+        let asks = &c.side.shells[t.shell].asks;
+        let back = (home.width - 8, home.height - 26);
+        assert_eq!(
+            asks[heard..].last(),
+            Some(&back),
+            "session {n}'s end asks for its own size"
+        );
+        assert_ne!(asks[heard - 1], back, "session {n}'s end asks it anew");
+        paused(&mut c, false);
+    }
+    crate::lockview::unlock(&mut h.state);
+    let back = c.side.shells[t.shell].asked();
+    h.resize_self(&mut c, t, back.0, back.1);
+    assert_eq!(frame(&h, t.id), home, "back at its place and size");
+}

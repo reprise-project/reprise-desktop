@@ -395,6 +395,25 @@ impl Window {
         r
     }
 
+    /// The client size of an xdg window's unanswered ask, else its own: a client drawing nothing
+    /// under a lock answers only once it draws again. An X11 ask has no serial to tell it pending.
+    pub fn asked_client(&self) -> (i32, i32) {
+        let own = (self.client_w, self.client_h);
+        match self.kind {
+            Kind::Xdg(_) => self.pending_size().unwrap_or(own),
+            Kind::X11(_) => own,
+        }
+    }
+
+    /// [`Window::unshaded_frame`] at [`Window::asked_client`]'s size.
+    pub fn asked_frame(&self) -> Rect {
+        let mut r = self.unshaded_frame();
+        let (w, h) = self.asked_client();
+        r.width += w - self.client_w;
+        r.height += h - self.client_h;
+        r
+    }
+
     pub fn hit_at(&self, lx: f64, ly: f64, m: &Metrics) -> FrameHit {
         match self.geom.hit(lx as i32 - self.x, ly as i32 - self.y, m) {
             FrameHit::Resize(_) if self.shaded => FrameHit::Title,

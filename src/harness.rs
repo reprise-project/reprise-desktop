@@ -1592,6 +1592,9 @@ impl TestClient {
             heard: Vec::new(),
             configures: 0,
             floor: (0, 0),
+            fits_bounds: false,
+            paused: false,
+            asks: Vec::new(),
             suspended: Vec::new(),
             activated: Vec::new(),
             wm_caps: None,
@@ -1965,6 +1968,13 @@ pub struct Shell {
     /// The smallest it draws at whatever it is asked, as a program with a minimum it doesn't
     /// declare; (0, 0) for none.
     pub floor: (i32, i32),
+    /// It draws the size asked held inside the bounds, as a program fitting its bounds does.
+    pub fits_bounds: bool,
+    /// It acks each configure and draws nothing, as a program does while it gets no frame
+    /// callbacks.
+    pub paused: bool,
+    /// Every size the toplevel's configures asked for, oldest first.
+    pub asks: Vec<(i32, i32)>,
     /// Whether each toplevel configure carried the suspended state, oldest first.
     pub suspended: Vec<bool>,
     /// Whether each toplevel configure carried the activated state, oldest first.
@@ -2191,7 +2201,21 @@ impl wc::Dispatch<xdg_surface::XdgSurface, ()> for ClientSide {
         if s.size == (0, 0) {
             return;
         }
-        let (w, h) = (s.pending.0.max(s.floor.0), s.pending.1.max(s.floor.1));
+        if s.paused {
+            return;
+        }
+        let mut asked = s.pending;
+        if s.fits_bounds {
+            let side = |asked: i32, now: i32, most: i32| {
+                let v = if asked > 0 { asked } else { now };
+                if most > 0 { v.min(most) } else { v }
+            };
+            asked = (
+                side(asked.0, s.size.0, s.bounds.0),
+                side(asked.1, s.size.1, s.bounds.1),
+            );
+        }
+        let (w, h) = (asked.0.max(s.floor.0), asked.1.max(s.floor.1));
         if w > 0 && h > 0 && (w, h) != s.size {
             s.size = (w, h);
             let shm = st.shm.as_ref().expect("wl_shm");
@@ -2218,6 +2242,7 @@ impl wc::Dispatch<xdg_toplevel::XdgToplevel, usize> for ClientSide {
                 states,
             } => {
                 st.shells[i].pending = (width, height);
+                st.shells[i].asks.push((width, height));
                 let has = |s: xdg_toplevel::State| {
                     (states.as_chunks::<4>().0.iter()).any(|&b| u32::from_ne_bytes(b) == s as u32)
                 };
