@@ -517,6 +517,12 @@ impl Published {
         root.map_or(b, |t| t.transform_rect_bbox(b))
     }
 
+    /// Whether an update went out since the last [`Published::reset`]: the next one is not the
+    /// adapter's first tree.
+    pub fn is_live(&self) -> bool {
+        self.live
+    }
+
     pub fn reset(&mut self) {
         self.nodes.clear();
         self.parents.clear();

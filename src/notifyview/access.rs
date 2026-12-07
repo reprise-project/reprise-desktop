@@ -12,8 +12,8 @@ use super::layout::{Drawn, lay_out_open};
 use super::paint::relative;
 use super::stack::Item;
 
-/// The balloons' tree, kept while no balloon is up: an alert added to a tree a reader already
-/// holds is announced, one in a new tree is not.
+/// The balloons' tree, published while a balloon is up (`access::surfaces`); its first tree goes
+/// out as the bare root (`access::staged`), so the alert is announced.
 pub fn access(state: &State) -> reprisekit::access::Tree {
     use reprisekit::access::{ROOT, accesskit::Role};
     let name = tr!("notify-balloons-name");

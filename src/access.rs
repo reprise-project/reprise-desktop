@@ -5,8 +5,8 @@
 //! The same idle pass withholds the window's keyboard before publishing and gives it back after (`State::follow_client_keyboard`), so a reader hears the popup's tree lose the focus before the window regains it.
 
 use reprisebus::a11y::{KeyEcho, KeyNote};
-use reprisekit::access::accesskit::{Affine, Role};
-use reprisekit::access::{Act, Gesture, Handler, Published, Request, Reveal, Route, Tree};
+use reprisekit::access::accesskit::{Affine, Role, TreeUpdate};
+use reprisekit::access::{Act, Gesture, Handler, Published, ROOT, Request, Reveal, Route, Tree};
 use reprisescene::TreeId;
 use smithay::input::keyboard::Keycode;
 use smithay::reexports::calloop::LoopHandle;
@@ -40,7 +40,7 @@ pub enum Surface {
     Projector,
     TaskPreview,
     MiniView(u64),
-    /// Always there (see `notifyview::access`), so a balloon's alert is announced.
+    /// While a balloon is up; its first tree is staged ([`staged`]) so the alert is announced.
     Balloons,
     NotifyCenter,
     /// The Super-hold shortcut sheet; it takes no keys, so never the focus.
@@ -412,7 +412,7 @@ fn surfaces(state: &State) -> Vec<Surface> {
         (crate::keysheetview::is_shown(state), Surface::KeySheet),
         (state.panels.colorpick.is_some(), Surface::ColorPick),
         (state.panels.region.is_some(), Surface::Region),
-        (true, Surface::Balloons),
+        (crate::notifyview::balloon_up(state), Surface::Balloons),
         (state.widgets_shown(), Surface::Widgets),
         (state.desktop_access_shown(), Surface::Desktop),
         (state.greeter.login.is_some(), Surface::Greeter),
@@ -530,10 +530,16 @@ fn publish(state: &mut State, tx: &Sender<Msg>, focus: Option<Surface>) {
     }
     for slot in slots.iter_mut().filter(|x| x.active) {
         let (surface, published) = (slot.surface, &mut slot.published);
+        let mut then = None;
         slot.adapter.update_if_active(|| {
             let t = tree(state, surface).unwrap_or_else(|| Tree::window("", (0, 0)));
-            published.update(t)
+            let (now, next) = staged(surface, published, t);
+            then = next;
+            now
         });
+        if let Some(u) = then {
+            slot.adapter.update_if_active(|| u);
+        }
     }
     let shown: Vec<_> = (slots.iter())
         .map(|x| (x.surface, x.active, x.focused))
@@ -543,6 +549,24 @@ fn publish(state: &mut State, tx: &Sender<Msg>, focus: Option<Surface>) {
         slots[i].focused = on;
     }
     state.access.slots = slots;
+}
+
+/// The update bringing `surface`'s adapter to `t`, and one to send right after it: a reader
+/// announces no alert in an adapter's first tree, so the balloons' first tree is their bare root.
+fn staged(
+    surface: Surface,
+    published: &mut Published,
+    t: Tree,
+) -> (TreeUpdate, Option<TreeUpdate>) {
+    let bare = (surface == Surface::Balloons && !published.is_live())
+        .then(|| t.get(ROOT).cloned())
+        .flatten();
+    let Some(mut root) = bare else {
+        return (published.update(t), None);
+    };
+    root.clear_children();
+    let bare = published.update(Tree::new(root));
+    (bare, Some(published.update(t)))
 }
 
 /// What each slot, given as (surface, a reader holds it, it has the window focus), tells its
@@ -1506,6 +1530,34 @@ mod tests {
     }
 
     #[test]
+    fn the_balloons_are_listed_only_while_up_and_their_first_tree_is_the_bare_root() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let idle = surfaces(&h.state);
+        assert!(
+            !idle.contains(&Surface::Balloons),
+            "no empty frame: {idle:?}"
+        );
+        let n = crate::tray::Notification::new(1, "Mail".into(), "x".into());
+        crate::notifyview::show(&mut h.state, n);
+        assert!(surfaces(&h.state).contains(&Surface::Balloons));
+        let t = tree(&h.state, Surface::Balloons).unwrap();
+        let mut published = Published::default();
+        let (first, then) = staged(Surface::Balloons, &mut published, t.clone());
+        assert!(first.tree.is_some(), "the adapter's first tree");
+        assert_eq!(first.nodes.len(), 1, "the root alone");
+        assert!(first.nodes[0].1.children().is_empty());
+        let then = then.expect("the full tree right after");
+        assert!(then.tree.is_none(), "an update of the held tree");
+        assert!(
+            then.nodes.iter().any(|(_, n)| n.role() == Role::Alert),
+            "the alert comes in the update"
+        );
+        let (later, none) = staged(Surface::Balloons, &mut published, t);
+        assert!(later.tree.is_none() && none.is_none(), "staged once");
+    }
+
+    #[test]
     fn under_the_lock_only_its_screen_is_published_with_the_masked_password_focused() {
         use reprisekit::access::accesskit::{Live, Node};
         let mut h = crate::harness::Harness::new();
@@ -1513,7 +1565,6 @@ mod tests {
         let mut c = h.connect();
         h.map_titled(&mut c, "mail", "Inbox - private", (300, 200));
         let before = surfaces(&h.state);
-        assert!(before.contains(&Surface::Balloons), "{before:?}");
         assert!(
             before.iter().any(|s| matches!(s, Surface::Frame(_))),
             "{before:?}"
