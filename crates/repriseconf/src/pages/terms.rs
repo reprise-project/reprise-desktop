@@ -154,6 +154,7 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
                 "pages-appearance-animate-the-lock-screen",
             ),
             ("peek_fade", "pages-appearance-fade-windows-in-a-peek"),
+            ("tooltip_fade", "pages-appearance-fade-tooltips"),
             ("menu_shadow", "pages-appearance-shadow"),
             ("menu_hover_ms", "pages-appearance-hover"),
             ("menu_fade_ms", "pages-appearance-time"),

@@ -1373,6 +1373,9 @@ impl Config {
             if let Some(v) = e.peek_fade {
                 fx.peek_fade = v;
             }
+            if let Some(v) = e.tooltip_fade {
+                fx.tooltip_fade = v;
+            }
             if let Some(v) = e.reduce_motion {
                 fx.reduce_motion = v;
             }

@@ -3,6 +3,8 @@
 
 use std::time::{Duration, Instant};
 
+use reprisescene::TreeId;
+use smithay::output::Output;
 use smithay::reexports::calloop::{
     RegistrationToken,
     timer::{TimeoutAction, Timer},
@@ -40,6 +42,8 @@ pub enum Anim {
     DialogFade,
     /// Windows fading into and out of a peek's form (`peek`).
     PeekFade,
+    /// Tooltips fading in and out (`tooltip`).
+    TipFade,
 }
 
 impl Anim {
@@ -58,6 +62,7 @@ impl Anim {
             Anim::IdleDim => crate::idle::dim_step(state, now),
             Anim::DialogFade => state.dialog_fade_step(now),
             Anim::PeekFade => crate::peek::fade_step(state, now),
+            Anim::TipFade => crate::tooltip::fade_step(state, now),
         }
     }
 }
@@ -115,6 +120,29 @@ pub fn step(state: &mut State, now: Instant) {
     }
 }
 
+/// Sets each tree's opacity to its fade's level at `now` and asks a frame on its own output (one at
+/// opacity 0 draws on none) when it changed; whether one still fades.
+pub fn pose_fades(
+    state: &mut State,
+    now: Instant,
+    fades: &[(TreeId, Output, reprisekit::anim::HoverFade)],
+) -> bool {
+    let mut moved = Vec::new();
+    let mut on: Vec<Output> = Vec::new();
+    for (tree, output, fade) in fades {
+        let level = fade.level(now);
+        if state.scene.opacity(*tree) != Some(level) {
+            state.scene.set_opacity(*tree, level);
+            moved.push((*tree).into());
+            if !on.contains(output) {
+                on.push(output.clone());
+            }
+        }
+    }
+    state.redraw_nodes(on, &moved);
+    fades.iter().any(|(_, _, f)| !f.settled(now))
+}
+
 fn arm_fallback(state: &mut State) {
     if state.anim_clock.fallback.is_some() {
         return;
@@ -168,6 +196,26 @@ pub fn assert_steps_until(state: &mut State, a: Anim, on: &[&str], from: Instant
         [],
         "a frame after its end asks none"
     );
+}
+
+/// A fade fading in from nothing at `at`.
+#[cfg(test)]
+pub fn fading_in(at: Instant, in_ms: u32, out_ms: u32) -> reprisekit::anim::HoverFade {
+    let mut f = reprisekit::anim::HoverFade::default();
+    f.set(true, at, in_ms, out_ms);
+    f
+}
+
+/// A fade half way, toward lit when `lit`, that holds still until an hour from now: a test
+/// stepping before then sees it at 0.5 however slow the host is.
+#[cfg(test)]
+pub fn half_fade(lit: bool, in_ms: u32, out_ms: u32) -> reprisekit::anim::HoverFade {
+    let later = Instant::now() + Duration::from_secs(3600);
+    let mut f = fading_in(later, in_ms, out_ms);
+    let half = later + Duration::from_millis(u64::from(in_ms / 2));
+    f.set(false, half, in_ms, out_ms);
+    f.set(lit, half, in_ms, out_ms);
+    f
 }
 
 #[cfg(test)]

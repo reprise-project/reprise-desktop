@@ -346,13 +346,14 @@ pub fn night_light(a: Area) -> Form {
 
 /// The Effects page: reduce motion over every other motion, then window animations and the fade of
 /// hovered buttons, each a check with its two durations indented under it, the screen's fade, the
-/// lock screen's motion and the peek's fade; then the menus' shadow, timings and opening.
+/// lock screen's motion, the peek's fade and the tooltips' fade; then the menus' shadow, timings
+/// and opening.
 pub fn effects(a: Area) -> Form {
     let mut items = vec![group(
         a,
         "effects_group",
         44,
-        224,
+        246,
         &tr!("pages-appearance-animation"),
     )];
     items.push(Item::check(
@@ -419,10 +420,16 @@ pub fn effects(a: Area) -> Form {
         244,
         &tr!("pages-appearance-fade-windows-in-a-peek"),
     ));
+    items.push(Item::check(
+        "tooltip_fade",
+        GX,
+        266,
+        &tr!("pages-appearance-fade-tooltips"),
+    ));
     items.push(group(
         a,
         "menus_group",
-        278,
+        300,
         74,
         &tr!("pages-appearance-menus"),
     ));
@@ -430,7 +437,7 @@ pub fn effects(a: Area) -> Form {
         "shadow_label",
         "menu_shadow",
         GX,
-        300,
+        322,
         60,
         &tr!("pages-appearance-shadow"),
         (0, 32),
@@ -438,7 +445,7 @@ pub fn effects(a: Area) -> Form {
     items.push(Item::label_at(
         "shadow_units",
         GX + 118,
-        300,
+        322,
         20,
         &tr!("units-px"),
     ));
@@ -446,7 +453,7 @@ pub fn effects(a: Area) -> Form {
         "hover_label",
         "menu_hover_ms",
         GX + 140,
-        300,
+        322,
         70,
         &tr!("pages-appearance-hover"),
         (0, 9999),
@@ -454,7 +461,7 @@ pub fn effects(a: Area) -> Form {
     items.push(Item::label_at(
         "menu_hover_units",
         GX + 268,
-        300,
+        322,
         20,
         &tr!("units-ms"),
     ));
@@ -462,7 +469,7 @@ pub fn effects(a: Area) -> Form {
         "fade_label",
         "menu_fade_ms",
         GX,
-        326,
+        348,
         60,
         &tr!("pages-appearance-time"),
         (0, 9999),
@@ -470,21 +477,21 @@ pub fn effects(a: Area) -> Form {
     items.push(Item::label_at(
         "menu_fade_units",
         GX + 118,
-        326,
+        348,
         20,
         &tr!("units-ms"),
     ));
     items.push(Item::label_at(
         "menu_animation_label",
         GX + 140,
-        326,
+        348,
         70,
         &tr!("pages-appearance-animation-2"),
     ));
     items.push(choice(
         "menu_animation",
         GX + 214,
-        322,
+        344,
         110,
         MENU_ANIMATIONS,
     ));
@@ -511,12 +518,13 @@ pub(super) const ANIM_CONTROLS: [&str; 6] = [
 ];
 
 /// The Effects page's motion controls, greyed while reduce motion is on.
-pub(super) const MOTION_CONTROLS: [&str; 9] = [
+pub(super) const MOTION_CONTROLS: [&str; 10] = [
     "window_animation",
     "hover_fade",
     "session_fade",
     "logon_animation",
     "peek_fade",
+    "tooltip_fade",
     "fade_label",
     "menu_fade_ms",
     "menu_fade_units",

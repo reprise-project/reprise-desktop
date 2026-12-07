@@ -302,6 +302,7 @@ pages-appearance-out = O&ut:
 pages-appearance-fade-the-screen-at-log-on = &Fade the screen at log on and log off
 pages-appearance-animate-the-lock-screen = Animate the &lock screen
 pages-appearance-fade-windows-in-a-peek = Fade windows into and out of a &peek
+pages-appearance-fade-tooltips = Fade &tooltips in and out
 pages-appearance-menus = Menus
 pages-appearance-shadow = &Shadow:
 pages-appearance-hover = Ho&ver:
