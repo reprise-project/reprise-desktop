@@ -136,6 +136,45 @@ fn the_do_not_move_second_line_follows_the_label_in_every_look() {
     }
 }
 
+/// With drives set apart the Global page greys, and both lines of the "Do not move files" label
+/// take the check box's greyed ink: the same darkest ink, and a highlight lighter than the face
+/// (an etched label's) on both lines or on neither.
+#[test]
+fn a_greyed_do_not_move_label_greys_both_lines_alike() {
+    crate::pins::fonts();
+    let independent = Settings {
+        independent: true,
+        ..settings()
+    };
+    let page = BinSheet::new(independent, vec![drive("home", "Local Disk (/home)")]).page_global();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = crate::interfaces::theme_for(i);
+        let text = TextRenderer::load(&theme.fonts);
+        let mut c = Canvas::new(340, 260);
+        let face = theme.colors.button_face;
+        c.fill_rect(c.bounds(), face);
+        let p = theme.paint();
+        crate::controls::form::draw(&mut c, &text, &p, &page, false, theme.fonts.size_px);
+        let luma = |px: u32| ((px >> 16) & 0xFF) + ((px >> 8) & 0xFF) + (px & 0xFF);
+        let face_luma = luma(face.argb());
+        let ink = |r: Rect| {
+            let px: Vec<u32> = (r.y..r.bottom())
+                .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+                .map(|(x, y)| luma(c.get(x, y)))
+                .collect();
+            let darkest = px.iter().copied().min();
+            (darkest, px.iter().any(|&l| l > face_luma))
+        };
+        let first = ink(Rect::new(44, 91, 200, 14));
+        let second = ink(Rect::new(44, 105, 200, 14));
+        assert!(second.0 < Some(face_luma), "{i:?}: the second line inks");
+        assert_eq!(
+            second, first,
+            "{i:?}: (darkest ink, highlight) of each line"
+        );
+    }
+}
+
 /// The live trackbar's thumb sits at the setting's percentage (10% on the
 /// second tick, 50% on the sixth) with the percentage in the text colour;
 /// greyed with its group, in the shadow colour.

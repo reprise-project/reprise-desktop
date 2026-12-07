@@ -17,7 +17,7 @@ use crate::trackbar;
 
 use super::field::{as_shown, unmasked_index, visible_from};
 use super::layout::{
-    check_box, check_label_rect, glyph_dy, icon_list_layout, radio_box, radio_label_rect,
+    check_box, check_label_area, glyph_dy, icon_list_layout, radio_box, radio_label_rect,
 };
 use super::state::toggle_check;
 use super::tip::LabelTip;
@@ -350,12 +350,12 @@ impl Form {
                         None => continue,
                     }
                 }
-                Control::Check { .. } => {
+                Control::Check { label, .. } => {
                     let cm = self.rendered.controls.get();
                     let r = self.at(it);
                     let w = self.units().len(200);
                     if check_box(r, &cm, glyph_dy(it, r)).contains(x, y)
-                        || check_label_rect(r, it.indent, &cm, w).contains(x, y)
+                        || check_label_area(r, label, &cm, |_| w).contains(x, y)
                     {
                         Part::Body
                     } else {

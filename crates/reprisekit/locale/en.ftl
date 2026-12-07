@@ -655,8 +655,9 @@ batchrename-keep-extensions = Keep &extensions
 batchrename-preview = &Preview:
 
 ## binsheet
-binsheet-do-not-move-files-to-the = Do not move files to the &Recycle Bin.
-binsheet-remove-files-immediately-when-deleted = Remove files immediately when deleted
+binsheet-do-not-move-files-to-the =
+    Do not move files to the &Recycle Bin.
+    Remove files immediately when deleted
 binsheet-configure-drives-independently = &Configure drives independently
 binsheet-use-one-setting-for-all-drives = &Use one setting for all drives
 binsheet-maximum-size-of-recycle-bin = &Maximum size of Recycle Bin

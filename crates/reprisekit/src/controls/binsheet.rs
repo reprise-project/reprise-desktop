@@ -95,8 +95,8 @@ const TICK_EVERY: usize = 10;
 /// What the days box offers before a number was picked.
 const DEFAULT_DAYS: u16 = 30;
 
-/// The "Do not move files" pair, trackbar, percentage and caption (one label
-/// per line, at most two) both pages share, with the page's own x for each
+/// The "Do not move files" check box (its label two lines), trackbar, percentage and caption
+/// (one label per line, at most two) both pages share, with the page's own x for each
 /// (inside the Global group box; a drive's are 9 px further left). `live` greys the lot when off; the
 /// trackbar and labels also grey while files are not moved.
 #[allow(clippy::too_many_arguments)]
@@ -120,14 +120,6 @@ fn size_controls(
             &tr!("binsheet-do-not-move-files-to-the"),
         )
         .checked(rule.remove_immediately)
-        .enabled(live)
-        .wraps(),
-        Item::label(
-            "no_bin_2",
-            Rect::new(check_x, 106, 250, 13),
-            &tr!("binsheet-remove-files-immediately-when-deleted"),
-        )
-        .check_wrap()
         .enabled(live),
         Item::new(
             "size",

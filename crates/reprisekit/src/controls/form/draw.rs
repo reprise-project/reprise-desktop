@@ -76,8 +76,8 @@ impl Form {
 
 /// A check box's or radio's one-line label at `lr`'s origin (device px,
 /// as tall as the item's row, its ink drawn in [`TextRenderer::ink_box`]),
-/// greyed as the style's `part` greys it when not `enabled`, with the focus
-/// dots round the row when `cue`.
+/// greyed as the style's `part` greys it when not `enabled`; the rect its
+/// focus dots go round.
 #[expect(clippy::too_many_arguments)]
 fn draw_choice_label(
     c: &mut Canvas,
@@ -87,9 +87,8 @@ fn draw_choice_label(
     label: &str,
     enabled: bool,
     part: crate::style::Part,
-    cue: bool,
     px: u32,
-) {
+) -> Rect {
     let (cs, s) = (p.cs, p.s);
     let (plain, _) = crate::text::split_mnemonic(label);
     let lw = text.measure(&plain, false, px);
@@ -110,14 +109,7 @@ fn draw_choice_label(
     } else {
         draw_disabled_label(c, text, p, ink, label, Align::Left, px, Some(part));
     }
-    if cue {
-        draw_focus_ring(
-            c,
-            Rect::new(r.x - s, r.y, r.width + 2 * s, r.height),
-            s,
-            cs.button_text,
-        );
-    }
+    Rect::new(r.x - s, r.y, r.width + 2 * s, r.height)
 }
 
 /// Draw the form onto `c`, already filled with face (and the page `p.back` names on a
@@ -250,11 +242,19 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 } else {
                     draw_checkbox_state_disabled(c, p, b, state);
                 }
-                let lr = check_label_rect(placed, it.indent, &cm, 0);
-                let room = choice_label_room(room.as_ref(), i, lr.x, clip, c, s);
-                let label = &*ellipsized(form, i, text, label, room, px);
                 let part = crate::style::Part::CheckBox;
-                draw_choice_label(c, text, p, lr.scaled(s), label, *enabled, part, cue, px);
+                let n = label.split('\n').count();
+                let mut ring: Option<Rect> = None;
+                for (k, line) in label.split('\n').enumerate() {
+                    let lr = check_label_rect(placed, k, n, &cm, 0);
+                    let room = choice_label_room(room.as_ref(), i, lr.x, clip, c, s);
+                    let line = &*ellipsized(form, i, text, line, room, px);
+                    let r = draw_choice_label(c, text, p, lr.scaled(s), line, *enabled, part, px);
+                    ring = Some(ring.map_or(r, |a| a.union(&r)));
+                }
+                if let Some(r) = ring.filter(|_| cue) {
+                    draw_focus_ring(c, r, s, cs.button_text);
+                }
             }
             Control::Radio {
                 label,
@@ -273,7 +273,10 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 let room = choice_label_room(room.as_ref(), i, lr.x, clip, c, s);
                 let label = &*ellipsized(form, i, text, label, room, px);
                 let part = crate::style::Part::Radio;
-                draw_choice_label(c, text, p, lr.scaled(s), label, *enabled, part, cue, px);
+                let ring = draw_choice_label(c, text, p, lr.scaled(s), label, *enabled, part, px);
+                if cue {
+                    draw_focus_ring(c, ring, s, cs.button_text);
+                }
             }
             Control::Edit {
                 edit,
