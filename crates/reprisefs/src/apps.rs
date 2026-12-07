@@ -1816,7 +1816,8 @@ const GROUPS: &[(&str, &str)] = &[
 
 const OTHER: &str = "Other";
 
-fn is_own(a: &AppEntry) -> bool {
+/// Whether `a` is one of Reprise's own programs.
+pub fn is_own(a: &AppEntry) -> bool {
     crate::multicall::PROGRAMS.contains(&a.id.stem())
 }
 

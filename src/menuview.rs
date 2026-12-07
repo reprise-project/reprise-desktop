@@ -48,11 +48,20 @@ use crate::startmenu::MenuStyle;
 pub struct AppRows {
     apps: Rc<[AppEntry]>,
     rows: Vec<usize>,
+    /// How many of `apps` are the index's programs; the rest are Settings pages Control Panel
+    /// lists, which have no program menu and no file to drag.
+    programs: usize,
 }
 
 impl AppRows {
     pub fn get(&self, row: usize) -> Option<&AppEntry> {
         self.apps.get(*self.rows.get(row)?)
+    }
+
+    /// Row `row`'s entry when it is a program of the index.
+    pub fn program(&self, row: usize) -> Option<&AppEntry> {
+        let &i = self.rows.get(row)?;
+        (i < self.programs).then(|| &self.apps[i])
     }
 
     fn iter(&self) -> impl Iterator<Item = &AppEntry> {

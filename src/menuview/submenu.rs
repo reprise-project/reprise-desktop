@@ -240,6 +240,7 @@ impl State {
                     Some(AppRows {
                         apps: apps.clone(),
                         rows: g.apps.clone(),
+                        programs: apps.len(),
                     }),
                 )
             }
@@ -266,9 +267,7 @@ impl State {
                 }
             },
             MenuTarget::Settings => {
-                let apps: Rc<[AppEntry]> = Rc::from(self.app_index.as_slice());
-                let rows = reprisefs::apps::control_panel(&apps);
-                let apps = AppRows { apps, rows };
+                let apps = control_panel_rows(&self.app_index);
                 (app_items(self, &apps), MenuKind::Programs(apps))
             }
             MenuTarget::Documents => {
@@ -578,6 +577,43 @@ impl State {
         }
         self.scene
             .set_position(m.tree, x + m.shift.0, y + m.shift.1);
+    }
+}
+
+/// The Control Panel menu's rows out of the app index `index`, sorted by name: the settings
+/// programs and, while Settings is one of them, a row per page of
+/// [`repriseconf::pages::CONTROL_PANEL`] running Settings on that page. As with programs, one row
+/// per name: another's program named like a page gives way to it.
+pub(super) fn control_panel_rows(index: &[AppEntry]) -> AppRows {
+    let mut rows = reprisefs::apps::control_panel(index);
+    let mut apps = index.to_vec();
+    let settings = (rows.iter().map(|&i| &index[i]))
+        .find(|a| a.id.stem() == crate::search::SETTINGS_PROGRAM)
+        .cloned();
+    if let Some(settings) = settings {
+        for &(page, icon) in repriseconf::pages::CONTROL_PANEL {
+            apps.push(AppEntry {
+                name: page.label(),
+                plain_name: None,
+                exec_line: format!("{} --page={}", crate::search::SETTINGS_PROGRAM, page.slug()),
+                icon: Some(icon.into()),
+                actions: Vec::new(),
+                ..settings.clone()
+            });
+        }
+        let pages = &apps[index.len()..];
+        let named_like_a_page = |a: &AppEntry| {
+            let name = a.name.to_lowercase();
+            pages.iter().any(|p| p.name.to_lowercase() == name)
+        };
+        rows.retain(|&i| reprisefs::apps::is_own(&index[i]) || !named_like_a_page(&index[i]));
+        rows.extend(index.len()..apps.len());
+    }
+    rows.sort_by_cached_key(|&i| apps[i].name.to_lowercase());
+    AppRows {
+        apps: Rc::from(apps),
+        rows,
+        programs: index.len(),
     }
 }
 
