@@ -540,6 +540,17 @@ cliphistory-filter = Filter
 
 ## emojipicker
 emojipicker-no-match = No emoji match.
+emojipicker-tabs = Categories
+emojipicker-tab-recent = Recently used
+emojipicker-tab-smileys = Smileys and emotion
+emojipicker-tab-people = People and body
+emojipicker-tab-animals = Animals and nature
+emojipicker-tab-food = Food and drink
+emojipicker-tab-travel = Travel and places
+emojipicker-tab-activities = Activities
+emojipicker-tab-objects = Objects
+emojipicker-tab-symbols = Symbols
+emojipicker-tab-flags = Flags
 
 ## notifyhistory
 notifyhistory-dnd-label = Do not disturb

@@ -1,8 +1,14 @@
-//! The emoji picker: a flyout panel ([`crate::flyout`]) with a filter field on top, a sunken grid of
-//! emoji under it and the highlighted one's name at the bottom. With the field empty the grid starts
-//! with the recently used ones, then the whole catalog in Unicode order; typing keeps the emoji whose
-//! name or shortcode has a word starting with each word typed, whole words first. Arrows and Page
-//! Up/Down move the highlight, Enter picks, Escape closes. Pure: the host types the pick.
+//! The emoji picker: a flyout panel ([`crate::flyout`]) with a filter field on top, grey "Search"
+//! while empty, a row of tabs, a sunken grid of emoji under them and the highlighted one's name at
+//! the bottom. With the field empty the grid starts with the recently used ones, then the whole
+//! catalog in Unicode order; typing keeps the emoji whose name or shortcode has a word starting with
+//! each word typed, whole words first. Arrows and Page Up/Down move the highlight, Enter picks,
+//! Escape closes. Pure: the host types the pick.
+//!
+//! The tabs are the recent picks and the catalog's groups, each with one emoji as its face. A tab
+//! scrolls the grid to its group's first row and highlights its first emoji, clearing a typed
+//! filter; the tab of the group at the grid's top row is lit. Tab moves the keyboard between the
+//! field and the tab row, where Left and Right move between tabs and Down or Enter goes back.
 
 use std::time::Instant;
 
@@ -13,10 +19,12 @@ use crate::classic::widgets::{
 };
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::RowBar;
+use crate::controls::searchfield;
 use crate::emoji::{EmojiFont, Entry};
 use crate::flyout;
 use crate::look::widgets::{
-    Interaction, draw_edit_field, draw_edit_text, draw_field_frame, draw_scrollbar,
+    Interaction, draw_edit_field, draw_edit_text, draw_field_frame, draw_focus_ring,
+    draw_scrollbar, toolbar,
 };
 use crate::raster::{Canvas, Rect};
 use crate::selection::scroll_into_view;
@@ -31,6 +39,10 @@ pub const CELL: i32 = 30;
 pub const GLYPH: i32 = 22;
 const PAD: i32 = 4;
 const NAME_H: i32 = 16;
+/// The tab row: a tab a column wide per category, its face drawn [`TAB_GLYPH`] px square. The
+/// tabs keep their size at any text size, as the cells do.
+pub const TAB_H: i32 = 26;
+const TAB_GLYPH: i32 = 18;
 pub fn no_match() -> String {
     tr!("emojipicker-no-match")
 }
@@ -46,6 +58,60 @@ pub struct EmojiPicker {
     pub selected: Option<usize>,
     pub top: usize,
     bar: RowBar,
+    tabs: Vec<Tab>,
+    /// The tab holding the keyboard focus, while the tab row has it.
+    pub on_tab: Option<usize>,
+    /// The tab last jumped to and the top row it left, lit until the grid scrolls.
+    jumped: Option<(usize, usize)>,
+}
+
+/// What a tab jumps to: the recent picks or one of the catalog's groups.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Category {
+    Recent,
+    Group(emojis::Group),
+}
+
+impl Category {
+    /// The emoji a tab shows for it.
+    pub fn face(self) -> &'static str {
+        use emojis::Group as G;
+        match self {
+            Category::Recent => "\u{1F558}",
+            Category::Group(G::SmileysAndEmotion) => "\u{1F600}",
+            Category::Group(G::PeopleAndBody) => "\u{1F44B}",
+            Category::Group(G::AnimalsAndNature) => "\u{1F43B}",
+            Category::Group(G::FoodAndDrink) => "\u{1F354}",
+            Category::Group(G::TravelAndPlaces) => "\u{1F697}",
+            Category::Group(G::Activities) => "\u{26BD}",
+            Category::Group(G::Objects) => "\u{1F4A1}",
+            Category::Group(G::Symbols) => "\u{1F523}",
+            Category::Group(G::Flags) => "\u{1F3C1}",
+        }
+    }
+
+    pub fn name(self) -> String {
+        use emojis::Group as G;
+        match self {
+            Category::Recent => tr!("emojipicker-tab-recent"),
+            Category::Group(G::SmileysAndEmotion) => tr!("emojipicker-tab-smileys"),
+            Category::Group(G::PeopleAndBody) => tr!("emojipicker-tab-people"),
+            Category::Group(G::AnimalsAndNature) => tr!("emojipicker-tab-animals"),
+            Category::Group(G::FoodAndDrink) => tr!("emojipicker-tab-food"),
+            Category::Group(G::TravelAndPlaces) => tr!("emojipicker-tab-travel"),
+            Category::Group(G::Activities) => tr!("emojipicker-tab-activities"),
+            Category::Group(G::Objects) => tr!("emojipicker-tab-objects"),
+            Category::Group(G::Symbols) => tr!("emojipicker-tab-symbols"),
+            Category::Group(G::Flags) => tr!("emojipicker-tab-flags"),
+        }
+    }
+}
+
+/// A tab: its category and the entry it starts at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tab {
+    pub category: Category,
+    pub first: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +125,8 @@ pub enum Key {
     PageDown,
     Enter,
     Escape,
+    Tab,
+    BackTab,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,6 +142,17 @@ impl EmojiPicker {
         let n = recent.len();
         let mut entries = recent;
         entries.extend(catalog);
+        let recent_tab = (n > 0).then_some(Tab {
+            category: Category::Recent,
+            first: 0,
+        });
+        let groups: Vec<Tab> = (n..entries.len())
+            .filter(|&i| i == n || entries[i].group != entries[i - 1].group)
+            .map(|i| Tab {
+                category: Category::Group(entries[i].group),
+                first: i,
+            })
+            .collect();
         let mut m = EmojiPicker {
             edit: TextEdit::new("", false),
             entries,
@@ -82,7 +161,11 @@ impl EmojiPicker {
             selected: None,
             top: 0,
             bar: RowBar::default(),
+            tabs: recent_tab.into_iter().chain(groups).collect(),
+            on_tab: None,
+            jumped: None,
         };
+        m.edit.set_cue(searchfield::cue());
         m.refilter();
         m
     }
@@ -112,6 +195,63 @@ impl EmojiPicker {
         self.selected.map(|i| &self.entries[self.shown[i]])
     }
 
+    pub fn tabs(&self) -> &[Tab] {
+        &self.tabs
+    }
+
+    /// The tab last jumped to while the grid stays there, else the category of the grid's top-left
+    /// emoji; none while a filter is typed.
+    pub fn lit_tab(&self) -> Option<usize> {
+        if !self.edit.text.is_empty() {
+            return None;
+        }
+        match self.jumped {
+            Some((tab, top)) if top == self.top => Some(tab),
+            _ => (self.tabs.iter()).rposition(|t| t.first <= self.top * COLS),
+        }
+    }
+
+    /// Scroll the grid to tab `i`'s first row and highlight its first emoji, the filter cleared.
+    fn jump(&mut self, i: usize) {
+        let Some(&tab) = self.tabs.get(i) else {
+            return;
+        };
+        if !self.edit.text.is_empty() {
+            self.edit.key(EditKey::SelectAll);
+            self.edit.key(EditKey::Delete { word: false });
+            self.refilter();
+        }
+        let max = self.rows().saturating_sub(ROWS);
+        self.top = (tab.first / COLS).min(max);
+        self.selected = Some(tab.first);
+        self.jumped = Some((i, self.top));
+    }
+
+    /// A key while the tab row has the focus: Left and Right move between tabs and Home and End to
+    /// the first and last, each jumping; Down, Enter and Space go back to the field, anything else
+    /// goes back and is taken there.
+    fn tab_key(&mut self, at: usize, k: Key) -> Option<Event> {
+        if matches!(k, Key::Down | Key::Enter) || k == Key::Char(EditKey::Insert(" ".into())) {
+            self.on_tab = None;
+            return Some(Event::None);
+        }
+        let last = self.tabs.len().saturating_sub(1);
+        let to = match k {
+            Key::Left => at.saturating_sub(1),
+            Key::Right => (at + 1).min(last),
+            Key::Char(EditKey::Home { .. }) => 0,
+            Key::Char(EditKey::End { .. }) => last,
+            Key::Escape => return Some(Event::Close),
+            _ => {
+                self.on_tab = None;
+                return None;
+            }
+        };
+        self.on_tab = Some(to);
+        self.jump(to);
+        Some(Event::None)
+    }
+
     fn rows(&self) -> usize {
         self.shown.len().div_ceil(COLS)
     }
@@ -139,6 +279,20 @@ impl EmojiPicker {
 
     pub fn key(&mut self, k: Key) -> Event {
         let page = (COLS * ROWS) as i64;
+        if let Key::Tab | Key::BackTab = k {
+            // Two stops: the field with the grid, and the tab row at its lit tab.
+            self.on_tab = match self.on_tab {
+                Some(_) => None,
+                None if self.tabs.is_empty() => None,
+                None => Some(self.lit_tab().unwrap_or(0)),
+            };
+            return Event::None;
+        }
+        if let Some(at) = self.on_tab
+            && let Some(e) = self.tab_key(at, k.clone())
+        {
+            return e;
+        }
         match k {
             Key::Char(ek) => {
                 let before = self.edit.text.clone();
@@ -156,6 +310,7 @@ impl EmojiPicker {
             Key::PageDown => self.step(page),
             Key::Enter => self.pick(),
             Key::Escape => Event::Close,
+            Key::Tab | Key::BackTab => Event::None,
         }
     }
 
@@ -210,6 +365,15 @@ impl EmojiPicker {
             Hit::Bar(b) => {
                 let rows = self.bar.press(b, ROWS as i64);
                 self.scroll(rows);
+                Event::None
+            }
+            Hit::Tab(i) => {
+                self.jump(i);
+                self.on_tab = self.on_tab.map(|_| i);
+                Event::None
+            }
+            Hit::Field => {
+                self.on_tab = None;
                 Event::None
             }
             _ => Event::None,
@@ -302,6 +466,8 @@ fn score(words: &[String], e: &Entry) -> Option<u32> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub field: Rect,
+    /// The tab row, as wide as the cells.
+    pub tabs: Rect,
     pub grid: Rect,
     pub cells: Rect,
     pub scrollbar: Rect,
@@ -325,9 +491,10 @@ pub fn layout(cm: &ControlMetrics) -> Layout {
     let w = width(cm);
     let pad = PAD + extra(cm);
     let field = Rect::new(pad, pad, w - 2 * pad, cm.text.len(FIELD_H));
+    let tabs = Rect::new(pad + 2, field.bottom() + PAD, COLS as i32 * CELL, TAB_H);
     let grid = Rect::new(
         pad,
-        field.bottom() + PAD,
+        tabs.bottom() + PAD,
         w - 2 * pad,
         ROWS as i32 * CELL + 4,
     );
@@ -342,6 +509,7 @@ pub fn layout(cm: &ControlMetrics) -> Layout {
     );
     Layout {
         field,
+        tabs,
         grid,
         cells,
         scrollbar,
@@ -349,6 +517,10 @@ pub fn layout(cm: &ControlMetrics) -> Layout {
         height: name.bottom() + pad,
         thumb_min: cm.thumb_min,
     }
+}
+
+fn tab_rect(lay: &Layout, i: usize) -> Rect {
+    Rect::new(lay.tabs.x + i as i32 * CELL, lay.tabs.y, CELL, TAB_H)
 }
 
 fn cell_rect(m: &EmojiPicker, lay: &Layout, i: usize) -> Option<Rect> {
@@ -371,6 +543,7 @@ fn cell_place(m: &EmojiPicker, lay: &Layout, i: usize) -> Rect {
 pub enum Hit {
     Cell(usize),
     Bar(BarHit),
+    Tab(usize),
     Field,
     Panel,
 }
@@ -382,6 +555,14 @@ pub fn hit(m: &EmojiPicker, x: i32, y: i32, cm: &ControlMetrics) -> Hit {
     }
     if lay.scrollbar.contains(x, y) {
         return Hit::Bar(bar_hit(&m.bar_parts(&lay), x, y, false));
+    }
+    if lay.tabs.contains(x, y) {
+        let i = ((x - lay.tabs.x) / CELL) as usize;
+        return if i < m.tabs.len() {
+            Hit::Tab(i)
+        } else {
+            Hit::Panel
+        };
     }
     if !lay.cells.contains(x, y) {
         return Hit::Panel;
@@ -438,9 +619,10 @@ pub fn draw(
         inner,
         px,
         p,
-        Caret::new(true, caret),
+        Caret::new(m.on_tab.is_none(), caret),
         first,
     );
+    draw_tabs(&mut c, p, text, font, m, &lay, theme.text.base_px(px));
     let grid = lay.grid.scaled(s);
     c.fill_rect(grid, cs.window);
     draw_field_frame(&mut c, p, grid, cs.window);
@@ -509,6 +691,48 @@ pub fn draw(
     flyout::shadowed(theme, c)
 }
 
+/// The tab row: the lit tab latched down as a toolbar button, each face centred, the focused tab
+/// ringed.
+fn draw_tabs(
+    c: &mut Canvas,
+    p: &crate::look::Paint,
+    text: &TextRenderer,
+    font: Option<&EmojiFont>,
+    m: &EmojiPicker,
+    lay: &Layout,
+    stand_in_px: u32,
+) {
+    let (cs, s) = (p.cs, p.s);
+    let lit = m.lit_tab();
+    let glyph = TAB_GLYPH * s;
+    for (i, tab) in m.tabs.iter().enumerate() {
+        let r = tab_rect(lay, i).scaled(s);
+        let state = toolbar::state(true, false, false, lit == Some(i));
+        toolbar::draw_button(c, p, r, None, state);
+        let shift = toolbar::content_shift(p, state);
+        let face = tab.category.face();
+        match font.and_then(|f| f.render(face, glyph as u32, cs.button_text)) {
+            Some(sq) => {
+                let x = r.x + (r.width - glyph) / 2 + shift;
+                let y = r.y + (r.height - glyph) / 2 + shift;
+                c.blit_over(x, y, &sq);
+            }
+            None => text.draw(
+                c,
+                r,
+                face,
+                false,
+                cs.button_text,
+                Align::Center,
+                stand_in_px,
+            ),
+        }
+        if m.on_tab == Some(i) {
+            draw_focus_ring(c, p, r.inset(3 * s), cs.button_text);
+        }
+    }
+}
+
 fn title(name: &str) -> String {
     let mut ch = name.chars();
     ch.next()
@@ -516,10 +740,11 @@ fn title(name: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The panel's `access` part, in panel coordinates: the filter field and a list of the named cells
-/// in view, the rows just past each edge and the highlighted cell. A cell scrolled out lies outside
-/// the list ([`EmojiPicker::reveal`]) and carries its place in the catalog. Returns the focused
-/// node: the highlighted cell, else the field.
+/// The panel's `access` part, in panel coordinates: the filter field, the tab row named by
+/// category, and a list of the named cells in view, the rows just past each edge and the
+/// highlighted cell. A cell scrolled out lies outside the list ([`EmojiPicker::reveal`]) and
+/// carries its place in the catalog. Returns the focused node: the focused tab, else the
+/// highlighted cell, else the field.
 pub fn access(
     m: &EmojiPicker,
     text: &TextRenderer,
@@ -540,6 +765,23 @@ pub fn access(
         COLS as i32 * CELL,
         ROWS as i32 * CELL,
     );
+    let mut row = access::node(Role::TabList, lay.tabs);
+    row.set_label(tr!("emojipicker-tabs"));
+    let row = tree.push(parent, "tabs", row);
+    let lit = m.lit_tab();
+    let mut on_tab = None;
+    for (i, tab) in m.tabs.iter().enumerate() {
+        let mut t = access::node(Role::Tab, tab_rect(&lay, i));
+        access::focusable(&mut t, true);
+        t.set_label(tab.category.name());
+        t.set_selected(lit == Some(i));
+        t.set_position_in_set(i + 1);
+        t.set_size_of_set(m.tabs.len());
+        let id = tree.push(row, ("tab", i), t);
+        if m.on_tab == Some(i) {
+            on_tab = Some(id);
+        }
+    }
     let mut n = access::node(Role::ListBox, shown);
     access::focusable(&mut n, true);
     let list = tree.push(parent, "cells", n);
@@ -565,7 +807,7 @@ pub fn access(
         let r = Rect::new(lay.cells.x, lay.cells.y, lay.cells.width, 17);
         tree.push(parent, "empty", access::label(r, &no_match(), false));
     }
-    focus
+    on_tab.unwrap_or(focus)
 }
 
 #[cfg(test)]
@@ -776,19 +1018,24 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_is_328_by_235_with_ten_30_px_columns_beside_the_scrollbar() {
+    fn the_panel_is_328_by_265_with_ten_30_px_columns_beside_the_scrollbar() {
         let lay = layout(&ControlMetrics::CLASSIC);
         assert_eq!(width(&ControlMetrics::CLASSIC), 328);
         assert_eq!(lay.field, Rect::new(4, 4, 320, 21));
-        assert_eq!(lay.grid, Rect::new(4, 29, 320, 184));
-        assert_eq!(lay.cells, Rect::new(6, 31, 300, 180));
-        assert_eq!(lay.scrollbar, Rect::new(306, 31, 16, 180));
-        assert_eq!(lay.name, Rect::new(6, 215, 316, 16));
-        assert_eq!(lay.height, 235);
+        assert_eq!(
+            lay.tabs,
+            Rect::new(6, 29, 300, 26),
+            "a tab over each column"
+        );
+        assert_eq!(lay.grid, Rect::new(4, 59, 320, 184));
+        assert_eq!(lay.cells, Rect::new(6, 61, 300, 180));
+        assert_eq!(lay.scrollbar, Rect::new(306, 61, 16, 180));
+        assert_eq!(lay.name, Rect::new(6, 245, 316, 16));
+        assert_eq!(lay.height, 265);
         let m = EmojiPicker::new(Vec::new(), catalog(None));
         assert_eq!(
             cell_rect(&m, &lay, COLS + 1),
-            Some(Rect::new(36, 61, 30, 30))
+            Some(Rect::new(36, 91, 30, 30))
         );
         assert_eq!(cell_rect(&m, &lay, COLS * ROWS), None, "below the view");
     }
@@ -891,6 +1138,239 @@ mod tests {
         let found = (lay.cells.x..lay.cells.x + 150)
             .any(|x| (lay.cells.y..lay.cells.y + 17).any(|y| c.get(x, y) == grey));
         assert!(found, "the empty grid's label draws in gray_text");
+    }
+
+    fn categories(m: &EmojiPicker) -> Vec<Category> {
+        m.tabs().iter().map(|t| t.category).collect()
+    }
+
+    #[test]
+    fn the_tabs_are_the_recent_picks_then_each_group_in_order() {
+        use emojis::Group as G;
+        let m = EmojiPicker::new(vec![e("👍")], catalog(None));
+        assert_eq!(
+            categories(&m),
+            [
+                Category::Recent,
+                Category::Group(G::SmileysAndEmotion),
+                Category::Group(G::PeopleAndBody),
+                Category::Group(G::AnimalsAndNature),
+                Category::Group(G::FoodAndDrink),
+                Category::Group(G::TravelAndPlaces),
+                Category::Group(G::Activities),
+                Category::Group(G::Objects),
+                Category::Group(G::Symbols),
+                Category::Group(G::Flags),
+            ]
+        );
+        assert_eq!(
+            m.tabs()[1].first,
+            1,
+            "the catalog starts after the recent pick"
+        );
+        let m = EmojiPicker::new(Vec::new(), catalog(None));
+        assert_eq!(
+            categories(&m)[0],
+            Category::Group(G::SmileysAndEmotion),
+            "no recent picks, no tab"
+        );
+        assert_eq!(m.tabs().len(), 9);
+        for t in m.tabs() {
+            assert_eq!(Category::Group(m.entries[t.first].group), t.category);
+        }
+    }
+
+    #[test]
+    fn a_tab_scrolls_to_its_group_and_the_lit_tab_follows_the_scroll() {
+        let cm = ControlMetrics::CLASSIC;
+        let lay = layout(&cm);
+        let mut m = EmojiPicker::new(vec![e("👍")], catalog(None));
+        assert_eq!(m.lit_tab(), Some(0), "the recent picks at the top");
+        let food = 4;
+        let at = tab_rect(&lay, food);
+        let press = hit(&m, at.x + 3, at.y + 3, &cm);
+        assert_eq!(press, Hit::Tab(food));
+        assert_eq!(m.click(press), Event::None);
+        let first = m.tabs()[food].first;
+        assert_eq!(m.top, first / COLS, "its first row at the top");
+        assert_eq!(m.selected, Some(first));
+        assert_eq!(
+            m.selected_entry().unwrap().group,
+            emojis::Group::FoodAndDrink
+        );
+        assert_eq!(m.lit_tab(), Some(food));
+        m.scroll(-1);
+        assert_eq!(m.lit_tab(), Some(food - 1), "the group above scrolls in");
+        m.scroll(1_000_000);
+        assert_eq!(m.lit_tab(), Some(m.tabs().len() - 1));
+        let beyond = Rect::new(lay.tabs.right() - 1, lay.tabs.y + 3, 1, 1);
+        let m = EmojiPicker::new(Vec::new(), catalog(None));
+        assert_eq!(
+            hit(&m, beyond.x, beyond.y, &cm),
+            Hit::Panel,
+            "past the nine tabs"
+        );
+    }
+
+    #[test]
+    fn a_tab_clears_the_filter_and_no_tab_is_lit_while_one_is_typed() {
+        let mut m = EmojiPicker::new(Vec::new(), catalog(None));
+        typed(&mut m, "cat");
+        assert_eq!(m.lit_tab(), None);
+        m.click(Hit::Tab(8));
+        assert_eq!(m.edit().text, "");
+        assert_eq!(m.len(), m.entries.len(), "the whole catalog again");
+        assert_eq!(m.selected_entry().unwrap().group, emojis::Group::Flags);
+        assert_eq!(m.lit_tab(), Some(8));
+        m.key(Key::Char(EditKey::Undo));
+        assert_eq!(m.edit().text, "cat", "Undo brings the filter back");
+        assert_eq!(m.edit().cue(), searchfield::cue());
+    }
+
+    #[test]
+    fn a_click_on_the_field_takes_the_focus_back_from_the_tab_row() {
+        let mut m = EmojiPicker::new(Vec::new(), catalog(None));
+        m.key(Key::Tab);
+        assert_eq!(m.on_tab, Some(0));
+        assert_eq!(m.click(Hit::Field), Event::None);
+        assert_eq!(m.on_tab, None);
+    }
+
+    #[test]
+    fn home_and_end_reach_the_end_tabs_and_space_goes_back_to_the_field() {
+        let mut m = EmojiPicker::new(Vec::new(), catalog(None));
+        m.key(Key::Tab);
+        m.key(Key::Char(EditKey::End { select: false }));
+        assert_eq!(m.on_tab, Some(m.tabs().len() - 1));
+        assert_eq!(m.lit_tab(), m.on_tab, "the grid follows");
+        m.key(Key::Char(EditKey::Home { select: false }));
+        assert_eq!(m.on_tab, Some(0));
+        m.key(Key::Char(EditKey::Insert(" ".into())));
+        assert_eq!((m.on_tab, m.edit().text.as_str()), (None, ""));
+    }
+
+    #[test]
+    fn tab_reaches_the_tab_row_where_the_arrows_move_between_tabs() {
+        let mut m = EmojiPicker::new(vec![e("👍")], catalog(None));
+        m.key(Key::Tab);
+        assert_eq!(m.on_tab, Some(0), "at the lit tab");
+        m.key(Key::Right);
+        m.key(Key::Right);
+        assert_eq!(m.on_tab, Some(2));
+        assert_eq!(m.lit_tab(), Some(2), "the grid follows");
+        assert_eq!(
+            m.selected_entry().unwrap().group,
+            emojis::Group::PeopleAndBody
+        );
+        m.key(Key::Left);
+        m.key(Key::Left);
+        m.key(Key::Left);
+        assert_eq!(m.on_tab, Some(0), "the first tab holds");
+        m.key(Key::Right);
+        assert_eq!(m.key(Key::Down), Event::None);
+        assert_eq!(m.on_tab, None, "Down goes back");
+        let smileys = m.tabs()[1].first;
+        assert_eq!(m.selected, Some(smileys));
+        m.key(Key::Right);
+        assert_eq!(
+            m.selected,
+            Some(smileys + 1),
+            "the arrows move the highlight again"
+        );
+        m.key(Key::BackTab);
+        assert_eq!(m.on_tab, Some(1));
+        typed(&mut m, "dog");
+        assert_eq!(
+            (m.on_tab, m.edit().text.as_str()),
+            (None, "dog"),
+            "typing goes to the field"
+        );
+        m.key(Key::Tab);
+        assert_eq!(m.on_tab, Some(0), "no tab lit while filtered: the first");
+        assert_eq!(m.key(Key::Escape), Event::Close);
+    }
+
+    #[test]
+    fn the_tabs_are_named_for_a_reader_and_the_focused_one_has_the_focus() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let cm = ControlMetrics::CLASSIC;
+        let mut m = EmojiPicker::new(vec![e("👍")], catalog(None));
+        m.click(Hit::Tab(3));
+        m.key(Key::Tab);
+        let mut t = Tree::window("", (width(&cm), 300));
+        let focus = access(&m, &text, 11, &mut t, access::ROOT, &cm);
+        let (_, row) = t.nodes().find(|(_, n)| n.role() == Role::TabList).unwrap();
+        assert_eq!(row.label(), Some("Categories"));
+        let tabs: Vec<_> = row
+            .children()
+            .iter()
+            .map(|&id| t.get(id).unwrap())
+            .collect();
+        let names: Vec<_> = tabs.iter().map(|n| n.label().unwrap_or_default()).collect();
+        assert_eq!(
+            &names[..4],
+            [
+                "Recently used",
+                "Smileys and emotion",
+                "People and body",
+                "Animals and nature"
+            ]
+        );
+        assert_eq!(names[9], "Flags");
+        let lit: Vec<bool> = tabs.iter().map(|n| n.is_selected() == Some(true)).collect();
+        assert_eq!(lit.iter().position(|&l| l), Some(3));
+        assert_eq!(lit.iter().filter(|&&l| l).count(), 1);
+        assert_eq!(focus, row.children()[3], "the focused tab");
+        m.key(Key::Tab);
+        let mut t = Tree::window("", (width(&cm), 300));
+        let focus = access(&m, &text, 11, &mut t, access::ROOT, &cm);
+        assert_eq!(
+            t.get(focus).unwrap().role(),
+            Role::ListBoxOption,
+            "back in the grid"
+        );
+    }
+
+    #[test]
+    fn the_empty_field_shows_a_grey_search_cue() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut m = EmojiPicker::new(Vec::new(), catalog(None));
+        assert_eq!(m.edit().cue(), "Search");
+        let inside = layout(&ControlMetrics::CLASSIC).field.inset(2);
+        let grey = theme.colors.gray_text.argb();
+        let greyed = |c: &Canvas| {
+            (inside.x..inside.right())
+                .any(|x| (inside.y..inside.bottom()).any(|y| c.get(x, y) == grey))
+        };
+        assert!(greyed(&draw(&theme, &text, None, &m, false, None)));
+        typed(&mut m, "s");
+        assert!(
+            !greyed(&draw(&theme, &text, None, &m, false, None)),
+            "gone once typed"
+        );
+    }
+
+    #[test]
+    fn the_tab_row_pins_per_look_at_scale_1_and_2() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let font = EmojiFont::load();
+        let mut got = Vec::new();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for scale in [1, 2] {
+                let theme = crate::interfaces::theme_for(look).scaled(scale);
+                let text = TextRenderer::load(&theme.fonts);
+                let mut m = EmojiPicker::new(vec![e("👍")], catalog(font.as_ref()));
+                m.click(Hit::Tab(2));
+                m.key(Key::Tab);
+                let c = draw(&theme, &text, font.as_ref(), &m, true, None);
+                let lay = layout(&theme.controls());
+                let tabs = Rect::new(0, lay.tabs.y - 1, width(&theme.controls()), TAB_H + 2);
+                got.push((format!("{look:?}@{scale}"), crate::pins::fnv_in(&c, tabs)));
+            }
+        }
+        crate::pins::check("emoji_picker_tabs", &got);
     }
 
     #[test]

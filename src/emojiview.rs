@@ -68,12 +68,14 @@ pub fn open_on(state: &State) -> Option<Output> {
     state.panels.emojiview.as_ref()?.output.clone()
 }
 
-/// The picker's key for a press the filter caught: Enter, Escape, the arrows and pages, or an edit
-/// key for the filter; None for a key it does not use.
+/// The picker's key for a press the filter caught: Enter, Escape, Tab, the arrows and pages, or an
+/// edit key for the filter; None for a key it does not use.
 fn key_of(k: &DialogKey) -> Option<Key> {
     let special = k.syms.iter().find_map(|&sym| match sym {
         keys::KEY_Return | keys::KEY_KP_Enter => Some(Key::Enter),
         keys::KEY_Escape => Some(Key::Escape),
+        keys::KEY_Tab => Some(Key::Tab),
+        keys::KEY_ISO_Left_Tab => Some(Key::BackTab),
         keys::KEY_Left | keys::KEY_KP_Left => Some(Key::Left),
         keys::KEY_Right | keys::KEY_KP_Right => Some(Key::Right),
         keys::KEY_Up | keys::KEY_KP_Up => Some(Key::Up),
@@ -186,8 +188,8 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// A press the router sent here: Enter, Escape, the arrows and pages, or an edit key for the
-    /// filter.
+    /// A press the router sent here: Enter, Escape, Tab, the arrows and pages, or an edit key for
+    /// the filter.
     pub fn emoji_key(&mut self, k: &DialogKey) {
         let Some(key) = key_of(k) else {
             return;
@@ -374,8 +376,8 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// The picker's tree for a screen reader: the filter field and the grid, the highlighted emoji
-    /// focused.
+    /// The picker's tree for a screen reader: the filter field, the tabs and the grid, the focused
+    /// tab or else the highlighted emoji focused.
     pub fn emoji_access(&self) -> Option<reprisekit::access::Tree> {
         use reprisekit::access::{ROOT, accesskit::Role};
         let v = self.panels.emojiview.as_ref()?;
@@ -480,7 +482,7 @@ mod tests {
     }
 
     #[test]
-    fn the_arrows_and_pages_win_over_the_filters_edit_key() {
+    fn the_arrows_pages_and_tab_win_over_the_filters_edit_key() {
         let press = |sym: u32| DialogKey {
             syms: vec![sym],
             mods: 0,
@@ -489,6 +491,8 @@ mod tests {
         assert_eq!(key_of(&press(keys::KEY_KP_Enter)), Some(Key::Enter));
         assert_eq!(key_of(&press(keys::KEY_Left)), Some(Key::Left));
         assert_eq!(key_of(&press(keys::KEY_KP_Page_Down)), Some(Key::PageDown));
+        assert_eq!(key_of(&press(keys::KEY_Tab)), Some(Key::Tab));
+        assert_eq!(key_of(&press(keys::KEY_ISO_Left_Tab)), Some(Key::BackTab));
         assert_eq!(
             key_of(&press(keys::KEY_x)),
             Some(Key::Char(EditKey::Insert("x".into())))
