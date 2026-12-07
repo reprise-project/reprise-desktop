@@ -1,6 +1,7 @@
 use crate::classic::widgets::{ScrollHit, ScrollParts, scrollbar_hit, scrollbar_parts};
 use crate::controls::columns::Strip;
 use crate::controls::combo;
+use crate::controls::peakmeter;
 use crate::flyout;
 use crate::metrics::ControlMetrics;
 use crate::raster::Rect;
@@ -12,9 +13,9 @@ use crate::trackbar;
 use super::{
     BAR_GAP, COL_GAP, COL_H, COL_W, COMBO_GAP, COMBO_H, Column, DEVICE_GAP, DEVICE_INSET,
     DIVIDER_GAP, Dir, FIELD_CHROME, FIELD_MIN_W, FIELD_W, ICON, LABEL_GAP, LABEL_W, LEVEL_Y,
-    LINK_GAP, MARGIN, MAX_SHOWN, MEDIA_GAP, MEDIA_H, MEDIA_W, MUTE_H, MUTE_W, MUTE_Y, NAME_Y,
-    NowPlaying, Pick, ROW_H, SEP_GAP, SEP_H, STRIP_H, STRIP_MIN_W, THUMB_H, THUMB_WIDER, TRACK_H,
-    TRACK_Y, Transport, VolumePopup, input, output, settings,
+    LINK_GAP, MARGIN, MAX_SHOWN, MEDIA_GAP, MEDIA_H, MEDIA_W, METER_GAP, MUTE_H, MUTE_W, MUTE_Y,
+    NAME_Y, NowPlaying, Pick, ROW_H, SEP_GAP, SEP_H, STRIP_H, STRIP_MIN_W, THUMB_H, THUMB_WIDER,
+    TRACK_H, TRACK_Y, Transport, VolumePopup, input, output, settings,
 };
 
 #[derive(Clone, Debug)]
@@ -26,6 +27,8 @@ pub struct ColumnLayout {
     /// The level in percent, under the name.
     pub level: Rect,
     pub track: trackbar::Layout,
+    /// The peak meter right of the trackbar, as tall as its channel, while the host meters.
+    pub meter: Option<Rect>,
     /// The speaker button that mutes.
     pub mute: Rect,
     /// A program's output combo, its list above it.
@@ -101,14 +104,18 @@ pub(super) fn column_layout(
     let l = |v| u.len(v);
     let w = l(COL_W);
     let (thumb, k) = ((cm.vtrack_thumb + THUMB_WIDER, THUMB_H), u.small());
-    let track = trackbar::layout_vertical_sized(
-        &col.volume,
-        x + (w - k * trackbar::vertical_width(thumb.0)) / 2,
-        y + l(TRACK_Y),
-        l(TRACK_H),
-        thumb,
-        k,
-    );
+    let (meter_w, gap) = match col.meter {
+        Some(_) => (k * peakmeter::WIDTH, k * METER_GAP),
+        None => (0, 0),
+    };
+    let track_w = k * trackbar::vertical_width(thumb.0);
+    let track_x = x + (w - (track_w + gap + meter_w)) / 2;
+    let track =
+        trackbar::layout_vertical_sized(&col.volume, track_x, y + l(TRACK_Y), l(TRACK_H), thumb, k);
+    let meter = col.meter.map(|_| {
+        let c = track.channel;
+        Rect::new(track_x + track_w + gap, c.y, meter_w, c.height)
+    });
     let (mw, mh) = (l(MUTE_W), l(MUTE_H));
     let output = col.output.as_ref().map(|c| {
         let inset = l(DEVICE_INSET);
@@ -131,6 +138,7 @@ pub(super) fn column_layout(
         label: Rect::new(x, y + l(NAME_Y), w, l(ROW_H)),
         level: Rect::new(x, y + l(LEVEL_Y), w, l(ROW_H)),
         track,
+        meter,
         mute: Rect::new(x + (w - mw) / 2, y + l(MUTE_Y), mw, mh),
         output,
     }

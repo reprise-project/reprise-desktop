@@ -1,24 +1,26 @@
 //! The speaker's volume popup: a raised flyout ([`crate::flyout`]) over the tray with Output and Input device combos on top (greyed, reading [`NO_DEVICE`], with no device) and, under a separator, master's column, an etched line and a column per program playing sound.
 //!
-//! Columns are 96 px wide: the 32 px icon, the name ("Volume" on master), the level in percent, a vertical trackbar (one position per 5 %, loudest on top, on to 150 % shaded past 100 with [`Mix::boost`]) and a 30x26 speaker button that mutes; a muted column greys its trackbar and level. With two outputs or more a program's column ends in a combo picking its output ("Default", then each output), whose list opens above it. Six programs fit side by side; past six a scrollbar under them scrolls them a column at a time while master stays. The device combos are 360 px wide. Lengths are at 100% text and grow with it; icons, glyphs, the thumb and the scrollbar keep their size.
+//! Columns are 96 px wide: the 32 px icon, the name ("Volume" on master), the level in percent, a vertical trackbar (one position per 5 %, loudest on top, on to 150 % shaded past 100 with [`Mix::boost`]), with [`Mix::metered`] a 9 px peak meter 2 px right of it (the pair centred, the meter as tall as the channel), and a 30x26 speaker button that mutes; a muted column greys its trackbar and level. With two outputs or more a program's column ends in a combo picking its output ("Default", then each output), whose list opens above it. Six programs fit side by side; past six a scrollbar under them scrolls them a column at a time while master stays. The device combos are 360 px wide. Lengths are at 100% text and grow with it; icons, glyphs, the thumb and the scrollbar keep their size.
 //!
 //! While a media player is active a strip under a second separator shows the title over the artist and Previous, Play or Pause and Next buttons (32x28, greyed when the player cannot act). A [`SETTINGS`] link ends the panel at its right, 8 px under the rest; it opens the Sound page of the settings. Text is set in the second dialog font (`DialogFont::ShellDlg`).
 //!
-//! The host owns the devices and the writes: it hands the popup a [`Mix`] with [`VolumePopup::sync`] and acts on the [`Event`]s at once; there is no Apply.
+//! The host owns the devices and the writes: it hands the popup a [`Mix`] with [`VolumePopup::sync`] and acts on the [`Event`]s at once; there is no Apply. It reads the shown columns' levels into [`VolumePopup::feed`] before each draw; a meter still moving asks the window for its next frame.
 
 use crate::classic::widgets::ScrollHit;
 use crate::controls::columns::{self, Bar, Hover, Remap, Strip};
 use crate::controls::combo::Combo;
+use crate::controls::peakmeter::Ballistics;
 pub use crate::media::{NowPlaying, Transport};
 use crate::pointer::Pointer;
 use crate::raster::Canvas;
 use crate::trackbar::TrackBar;
+use std::time::{Duration, Instant};
 
 mod access_tree;
 mod draw;
 mod input;
 mod layout;
-pub use draw::{cut_name, draw};
+pub use draw::{cut_name, draw, draw_meters};
 pub use layout::{ColumnLayout, Hit, Layout, StripLayout, hit, layout};
 
 /// Trackbar positions: 0 to 20, one per 5 % of volume.
@@ -70,6 +72,11 @@ const COL_H: i32 = MUTE_Y + MUTE_H;
 /// centred text.
 const NAME_PAD: i32 = 2;
 const BAR_GAP: i32 = 8;
+/// Between a column's trackbar and its peak meter.
+const METER_GAP: i32 = 2;
+/// A moving meter's frames: 30 a second. Each one recomposites the flyout's whole-output
+/// surface, so the meters do not take every frame the output shows.
+const METER_FRAME: Duration = Duration::from_millis(33);
 /// Rows an open device list shows before it scrolls.
 const LIST_ROWS: usize = 8;
 /// A program's output combo: under the speaker button, inset from the column's sides.
@@ -147,6 +154,8 @@ pub struct Mix {
     pub playing: Option<NowPlaying>,
     /// Volumes may go past 100 %: every trackbar runs to [`BOOST_STEPS`].
     pub boost: bool,
+    /// The host reads levels: each column has a peak meter right of its trackbar.
+    pub metered: bool,
 }
 
 /// Whose volume an [`Event`] sets: the default sink, or a program by its
@@ -180,7 +189,7 @@ pub enum Event {
 }
 
 /// One column: master (`key: None`) or a program.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Column {
     pub key: Option<String>,
     pub label: String,
@@ -189,6 +198,8 @@ pub struct Column {
     pub mute: bool,
     /// A program's output combo, with two outputs or more to pick from.
     pub output: Option<Combo>,
+    /// The peak meter's motion, while the host meters.
+    pub meter: Option<Ballistics>,
 }
 
 /// A combo on the popup: a default device's, or the output of the program in column `.0`.
@@ -218,6 +229,7 @@ impl Column {
             volume,
             mute: level.mute,
             output: None,
+            meter: None,
         }
     }
 
@@ -230,6 +242,7 @@ impl Column {
             mute: a.mute,
             output: (mix.outputs.len() > 1)
                 .then(|| Combo::names(&app_outputs(mix), Some(app_output(a)), LIST_ROWS)),
+            meter: None,
         }
     }
 }
@@ -249,6 +262,11 @@ fn app_output(a: &AppLevel) -> usize {
 fn columns(mix: &Mix) -> Vec<Column> {
     let mut columns = vec![Column::master(&mix.master, mix.boost)];
     columns.extend(mix.apps.iter().map(|a| Column::app(a, mix)));
+    if mix.metered {
+        for c in &mut columns {
+            c.meter = Some(Ballistics::default());
+        }
+    }
     columns
 }
 
@@ -356,6 +374,14 @@ impl VolumePopup {
             let a = mix.apps.get(j.checked_sub(1)?)?;
             Some((names.clone(), Some(app_output(a))))
         };
+        for c in columns.iter_mut().filter(|c| c.meter.is_some()) {
+            let kept = self
+                .columns
+                .iter()
+                .find(|o| o.key == c.key)
+                .and_then(|o| o.meter);
+            c.meter = kept.or(c.meter);
+        }
         let remap = Remap::sync(&mut self.columns, &mut columns, held, rows, LIST_ROWS);
         let can = |t: Transport| mix.playing.as_ref().is_some_and(|np| np.can(t));
         self.focus = match self.focus {
@@ -389,6 +415,49 @@ impl VolumePopup {
 
     pub fn dragging(&self) -> bool {
         matches!(self.ptr.held(), Some(Part::Thumb(_)))
+    }
+
+    /// Master and the programs in view: the columns the panel draws.
+    pub fn shown(&self) -> impl Iterator<Item = &Column> {
+        let programs = self.columns.iter().skip(1 + self.first).take(MAX_SHOWN);
+        self.columns.iter().take(1).chain(programs)
+    }
+
+    /// Moves each shown meter on to `now` with the level `level` reads for its column's key
+    /// (`None` on master), silent where it reads none. True when a meter changed.
+    pub fn feed(&mut self, now: Instant, level: impl Fn(Option<&str>) -> Option<f64>) -> bool {
+        let end = (1 + self.first + MAX_SHOWN).min(self.columns.len());
+        let mut moved = false;
+        for i in std::iter::once(0).chain(1 + self.first..end) {
+            let c = &mut self.columns[i];
+            if let Some(m) = &mut c.meter {
+                moved |= m.feed(level(c.key.as_deref()).unwrap_or(0.0), now);
+            }
+        }
+        moved
+    }
+
+    /// Whether a shown meter is still moving toward its last level: the panel wants frames.
+    pub fn metering(&self) -> bool {
+        self.shown().any(|c| c.meter.is_some_and(|m| !m.resting()))
+    }
+
+    /// Whether every shown meter rests silent: the host need not read levels until one rises.
+    pub fn silent(&self) -> bool {
+        self.shown().all(|c| c.meter.is_none_or(|m| m.silent()))
+    }
+
+    /// Whether a shown meter's level moved a step for a screen reader since the last call: the
+    /// reader tree is out of date.
+    pub fn reread(&mut self) -> bool {
+        let end = (1 + self.first + MAX_SHOWN).min(self.columns.len());
+        let mut moved = false;
+        for i in std::iter::once(0).chain(1 + self.first..end) {
+            if let Some(m) = &mut self.columns[i].meter {
+                moved |= m.reread();
+            }
+        }
+        moved
     }
 }
 

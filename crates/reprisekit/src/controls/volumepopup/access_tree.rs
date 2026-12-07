@@ -1,5 +1,6 @@
 use crate::access::{self, Tree, accesskit};
 use crate::controls::combo;
+use crate::controls::peakmeter;
 use crate::text::{DialogFont, TextRenderer};
 use crate::trackbar;
 use accesskit::{NodeId, Role};
@@ -11,7 +12,7 @@ use super::{
 };
 
 impl VolumePopup {
-    /// The popup's `access` part: the Output and Input combos, a group per shown column (label, slider, Mute, a program's Output combo), with a player a "Now Playing" group, and the settings link. Returns the focused node.
+    /// The popup's `access` part: the Output and Input combos, a group per shown column (label, slider, level meter while metered, Mute, a program's Output combo), with a player a "Now Playing" group, and the settings link. Returns the focused node.
     pub fn access(
         &self,
         lay: &Layout,
@@ -67,6 +68,10 @@ impl VolumePopup {
                 level.set_disabled();
             }
             tree.push(g, "level", level);
+            if let (Some(m), Some(r)) = (&col.meter, cl.meter) {
+                let meter = m.meter(live && !col.mute);
+                peakmeter::access(&meter, &peakmeter::layout(r), tree, g);
+            }
             let mute = tree.push(
                 g,
                 "mute",

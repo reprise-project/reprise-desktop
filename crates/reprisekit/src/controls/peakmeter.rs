@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use crate::access::{self, Tree, accesskit};
 use crate::look::Paint;
-use crate::look::widgets::draw_peak_meter;
+use crate::look::widgets::{draw_peak_light, draw_peak_meter};
 use crate::raster::{Canvas, Rect};
 use accesskit::{NodeId, Role};
 
@@ -33,13 +33,15 @@ pub struct Ballistics {
     /// The last [`Ballistics::feed`]'s level and time.
     target: f64,
     at: Option<Instant>,
+    /// The level a screen reader last read, in [`ACCESS_STEP`]s ([`Ballistics::reread`]).
+    read: f64,
 }
 
 impl Ballistics {
     /// Moves the meter on to `now` with the host reading `level` (0 to 1); true when what it
-    /// shows changed.
+    /// draws changed.
     pub fn feed(&mut self, level: f64, now: Instant) -> bool {
-        let was = *self;
+        let was = self.meter(true);
         let level = level.clamp(0.0, 1.0);
         let fall = self.at.map_or(f64::INFINITY, |at| {
             RELEASE * now.saturating_duration_since(at).as_secs_f64()
@@ -53,7 +55,18 @@ impl Ballistics {
         }
         self.target = level;
         self.at = Some(now);
-        (was.shown, was.hold) != (self.shown, self.hold)
+        self.meter(true) != was
+    }
+
+    /// Whether the meter rests silent with no hold: nothing moves until a level comes.
+    pub fn silent(&self) -> bool {
+        self.shown == 0.0 && self.hold == 0.0 && self.target == 0.0
+    }
+
+    /// Whether the level a screen reader reads moved a step since the last call.
+    pub fn reread(&mut self) -> bool {
+        let read = access_value(self.shown);
+        std::mem::replace(&mut self.read, read) != read
     }
 
     /// Whether the meter shows its last level with no hold left to fall: it moves again only on
@@ -89,6 +102,13 @@ pub fn draw(c: &mut Canvas, p: &Paint, m: &PeakMeter, lay: &Layout) {
     draw_peak_meter(c, p, lay.bounds, m);
 }
 
+/// Draws only the meter's light over the one drawn last, opaque, and returns its rect: what a
+/// frame that moves the meter alone redraws.
+pub fn draw_light(c: &mut Canvas, p: &Paint, m: &PeakMeter, lay: &Layout) -> Rect {
+    draw_peak_light(c, p, lay.bounds, m);
+    lay.bounds.inset(2)
+}
+
 /// The light's height in a meter `height` high, inside the field frame [`draw_peak_meter`] draws.
 pub fn light(height: i32) -> i32 {
     height - 4
@@ -107,12 +127,16 @@ pub fn step(level: f64, px: i32) -> f64 {
 /// changes the node only when it crosses one.
 const ACCESS_STEP: f64 = 5.0;
 
+/// `level` in percent, to the nearest [`ACCESS_STEP`].
+fn access_value(level: f64) -> f64 {
+    (level.clamp(0.0, 1.0) * 100.0 / ACCESS_STEP).round() * ACCESS_STEP
+}
+
 /// A meter named [`level`]'s text, reading the level in percent to [`ACCESS_STEP`]; disabled when
 /// greyed. The keyboard never reaches it.
 pub fn access(m: &PeakMeter, lay: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let mut n = access::node(Role::Meter, lay.bounds);
-    let percent = m.level.clamp(0.0, 1.0) * 100.0;
-    n.set_numeric_value((percent / ACCESS_STEP).round() * ACCESS_STEP);
+    n.set_numeric_value(access_value(m.level));
     n.set_min_numeric_value(0.0);
     n.set_max_numeric_value(100.0);
     if !m.enabled {
@@ -261,6 +285,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn redrawing_the_light_over_another_level_matches_a_whole_draw_in_every_look() {
+        for (name, theme) in themes() {
+            for s in [1, 2] {
+                let theme = theme.scaled(s);
+                let at = |level, hold| PeakMeter {
+                    level,
+                    hold,
+                    enabled: true,
+                };
+                let lay = layout(Rect::new(0, 0, WIDTH, H));
+                let mut c = drawn(&theme, &at(0.9, None));
+                let r = draw_light(&mut c, &theme.paint(), &at(0.3, Some(0.6)), &lay);
+                assert_eq!(r, Rect::new(2, 2, WIDTH - 4, H - 4), "{name} {s}");
+                let whole = drawn(&theme, &at(0.3, Some(0.6)));
+                assert!(c.pixels == whole.pixels, "{name} {s}");
+            }
+        }
+    }
+
     fn fed(b: &mut Ballistics, at: Instant, ms: u64, level: f64) -> bool {
         b.feed(level, at + Duration::from_millis(ms))
     }
@@ -293,6 +337,23 @@ mod tests {
         assert_eq!(b.meter(true).hold, None, "fallen onto the level");
         assert!(b.resting());
         assert!(!fed(&mut b, t, 3050, 0.0), "a rested meter draws the same");
+    }
+
+    #[test]
+    fn a_meter_is_silent_once_level_and_hold_reach_zero_and_rereads_by_the_step() {
+        let t = Instant::now();
+        let mut b = Ballistics::default();
+        assert!(b.silent() && !b.reread(), "a new meter reads 0");
+        fed(&mut b, t, 0, 0.42);
+        assert!(!b.silent());
+        assert!(b.reread(), "0 to 40 %");
+        fed(&mut b, t, 10, 0.41);
+        assert!(!b.reread(), "still 40 %");
+        fed(&mut b, t, 900, 0.0);
+        assert!(!b.silent(), "the hold still shows");
+        fed(&mut b, t, 3000, 0.0);
+        assert!(b.silent());
+        assert!(b.reread(), "back to 0");
     }
 
     #[test]

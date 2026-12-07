@@ -779,7 +779,13 @@ pub fn render_calendar_events(scale: i32) -> Canvas {
 pub fn render_device_rows(scale: i32) -> Canvas {
     use reprisekit::controls::listbox::{self, ListBox, TALL_ROW_H};
     use reprisekit::controls::peakmeter::PeakMeter;
-    let meter = |level, enabled| Some(PeakMeter { level, enabled });
+    let meter = |level, enabled| {
+        Some(PeakMeter {
+            level,
+            hold: None,
+            enabled,
+        })
+    };
     let list = ListBox {
         tall: true,
         detail: ["Default Device", "Ready", "Ready"]
@@ -983,7 +989,41 @@ fn sample_mix(apps: usize) -> volumepopup::Mix {
             })
             .collect(),
         boost: false,
+        metered: false,
     }
+}
+
+/// The volume popup in `theme` at scale `n`, 620x460, metering master and four programs: each
+/// meter fell from a louder peak whose hold still shows, and mpv's greys as it is muted.
+fn render_volume_popup_meters(theme: &Theme, n: i32) -> Canvas {
+    let text = TextRenderer::load(&FontConfig::default());
+    let theme = &Theme {
+        look: theme.look.at_scale(n),
+        ..theme.clone()
+    };
+    let mut c = Canvas::with_scale(620, 460, n);
+    c.fill_rect(c.bounds(), theme.colors.background);
+    let m = volumepopup::Mix {
+        metered: true,
+        ..sample_mix(4)
+    };
+    let mut vp = volumepopup::VolumePopup::new(&m);
+    let t = std::time::Instant::now();
+    let peaks = |key: Option<&str>| match key {
+        None => Some(0.9),
+        Some("firefox") => Some(0.75),
+        Some("mpv") => Some(0.0),
+        Some("video call") => Some(0.6),
+        _ => Some(0.95),
+    };
+    vp.feed(t, peaks);
+    vp.feed(t + std::time::Duration::from_millis(400), |key| {
+        peaks(key).map(|v| v * 0.6)
+    });
+    let edge = reprisekit::taskbar::Edge::Bottom;
+    let lay = volumepopup::layout(&vp, theme, &text, (310, 456), edge, c.bounds());
+    volumepopup::draw(&mut c, theme, &text, &vp, &lay);
+    c
 }
 
 /// The speaker's volume popup in `theme` at scale `n`, 950x880: seven programs scrolled by one
@@ -1081,6 +1121,10 @@ pub fn write_volume_popups(with_blue: bool, n: i32) {
         write_preview(
             || render_volume_popup_stream_tip(&cued(interfaces::theme_for(look)), n),
             &format!("reprisekit-gallery-volume-popup-stream-tip{name}{at}.png"),
+        );
+        write_preview(
+            || render_volume_popup_meters(&cued(interfaces::theme_for(look)), n),
+            &format!("reprisekit-gallery-volume-popup-meters{name}{at}.png"),
         );
     }
 }

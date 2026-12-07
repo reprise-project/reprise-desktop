@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use log::{info, warn};
 
-use crate::{Device, Snapshot, Stream};
+use crate::{App, Device, Snapshot, Stream};
 
 const RECORDER: &str = "pw-record";
 const UNBUFFER: &str = "stdbuf";
@@ -79,6 +79,14 @@ impl Target {
         (snap.apps.iter().flat_map(|a| &a.streams))
             .any(|s| s.id == stream.id && s.serial == Some(serial))
             .then_some(Target(Kind::Stream(serial)))
+    }
+
+    /// One of `app`'s streams standing for the program: a playing one before a paused one, the
+    /// newer of two alike.
+    pub fn app(snap: &Snapshot, app: &App) -> Option<Target> {
+        let pick =
+            (app.streams.iter()).max_by_key(|s| (s.serial.is_some(), s.running, s.serial))?;
+        Target::stream(snap, pick)
     }
 
     /// `source` itself, when it is one of `snap`'s sources and has a serial. Recording a
@@ -152,7 +160,12 @@ pub struct Meters {
     missing: bool,
     /// When each target's recorder last logged its end.
     logged: HashMap<Target, Instant>,
+    /// Called from a recorder's thread when its level rises from silence or it ends.
+    wake: Option<Wake>,
 }
+
+/// What a recorder's thread calls to wake the host ([`Meters::waking`]).
+type Wake = Arc<dyn Fn() + Send + Sync>;
 
 impl Default for Meters {
     fn default() -> Meters {
@@ -180,7 +193,24 @@ impl Meters {
             app: String::new(),
             missing: false,
             logged: HashMap::new(),
+            wake: None,
         }
+    }
+
+    /// These meters calling `wake` from a recorder's thread when its level rises from silence or
+    /// it ends, so a host may stop its ticks while every level is silent.
+    pub fn waking(self, wake: impl Fn() + Send + Sync + 'static) -> Meters {
+        Meters {
+            wake: Some(Arc::new(wake)),
+            ..self
+        }
+    }
+
+    /// Whether an ended recorder waits for its restart: [`Meters::keep`] is due again.
+    pub fn retrying(&self) -> bool {
+        self.slots
+            .values()
+            .any(|s| matches!(s, Slot::Waiting { .. }))
     }
 
     /// These meters with their streams named `app`, as the microphone indicator names a recorder.
@@ -232,7 +262,7 @@ impl Meters {
         if self.missing {
             return None;
         }
-        match start((self.recorder)(t, &self.app), self.epoch) {
+        match start((self.recorder)(t, &self.app), self.epoch, self.wake.clone()) {
             Ok(meter) => Some(Slot::Running { meter, tries }),
             Err(e) => {
                 warn!("could not run {RECORDER}: {e}");
@@ -320,7 +350,7 @@ fn recorder(t: Target, app: &str) -> Command {
     cmd
 }
 
-fn start(mut cmd: Command, epoch: Instant) -> std::io::Result<Meter> {
+fn start(mut cmd: Command, epoch: Instant, wake: Option<Wake>) -> std::io::Result<Meter> {
     // SAFETY: the closure runs in the forked child before exec and only calls prctl, which is
     // async-signal-safe.
     unsafe {
@@ -344,7 +374,7 @@ fn start(mut cmd: Command, epoch: Instant) -> std::io::Result<Meter> {
     };
     std::thread::Builder::new()
         .name("reprise-meter".into())
-        .spawn(move || follow_levels(out, &shared, epoch))
+        .spawn(move || follow_levels(out, &shared, epoch, wake.as_deref()))
         .inspect_err(|_| {
             meter.stop();
         })?;
@@ -352,12 +382,32 @@ fn start(mut cmd: Command, epoch: Instant) -> std::io::Result<Meter> {
 }
 
 /// Reads slices of samples until the recorder ends, storing each slice's level and when it
-/// landed in `shared`; at the end the level drops to 0 and `ended` is set.
-fn follow_levels(mut out: impl Read, shared: &Shared, epoch: Instant) {
+/// landed in `shared`; at the end the level drops to 0 and `ended` is set. `wake` hears a level
+/// rising from silence and the end. A gap over [`STALE`] (a paused stream) counts as silence, as
+/// [`Meters::level`] reads it, so the first loud slice after it wakes the host again.
+fn follow_levels(
+    mut out: impl Read,
+    shared: &Shared,
+    epoch: Instant,
+    wake: Option<&(dyn Fn() + Send + Sync)>,
+) {
     let mut buf = vec![0u8; SLICE * CHANNELS * 4];
     let mut level = 0.0;
+    let mut last: Option<Instant> = None;
     while out.read_exact(&mut buf).is_ok() {
-        level = fallen(level, slice_level(&buf));
+        let now = Instant::now();
+        let was = match last {
+            Some(t) if now.duration_since(t) > STALE => 0.0,
+            _ => level,
+        };
+        last = Some(now);
+        level = fallen(was, slice_level(&buf));
+        if was == 0.0
+            && level > 0.0
+            && let Some(w) = wake
+        {
+            w();
+        }
         shared
             .level
             .store((level as f32).to_bits(), Ordering::Relaxed);
@@ -366,6 +416,9 @@ fn follow_levels(mut out: impl Read, shared: &Shared, epoch: Instant) {
     }
     shared.level.store(0f32.to_bits(), Ordering::Relaxed);
     shared.ended.store(true, Ordering::Relaxed);
+    if let Some(w) = wake {
+        w();
+    }
 }
 
 /// The loudest sample of `buf` (native-endian floats) on the meter's scale.
@@ -570,10 +623,56 @@ mod tests {
     }
 
     #[test]
+    fn following_a_recorder_wakes_on_a_rise_from_silence_and_on_its_end() {
+        let woke = AtomicU32::new(0);
+        let wake = || {
+            woke.fetch_add(1, Ordering::Relaxed);
+        };
+        let stream: Vec<u8> = [0.0, 0.5, 0.5, 0.0].into_iter().flat_map(slice).collect();
+        let shared = Shared::default();
+        follow_levels(stream.as_slice(), &shared, Instant::now(), Some(&wake));
+        assert_eq!(
+            woke.load(Ordering::Relaxed),
+            2,
+            "the rise and the end, not each loud slice"
+        );
+    }
+
+    /// Sleeps for its duration once, then ends: chained between slices it stalls the stream.
+    struct Stall(Duration);
+
+    impl Read for Stall {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            std::thread::sleep(std::mem::take(&mut self.0));
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn following_a_recorder_wakes_again_on_sound_after_a_stall() {
+        let woke = AtomicU32::new(0);
+        let wake = || {
+            woke.fetch_add(1, Ordering::Relaxed);
+        };
+        let loud = slice(0.5);
+        let stream = loud
+            .as_slice()
+            .chain(Stall(STALE + SLICE_TIME))
+            .chain(loud.as_slice());
+        let shared = Shared::default();
+        follow_levels(stream, &shared, Instant::now(), Some(&wake));
+        assert_eq!(
+            woke.load(Ordering::Relaxed),
+            3,
+            "the first rise, the rise after the stall and the end"
+        );
+    }
+
+    #[test]
     fn following_a_recorder_notes_each_slice_and_flags_its_end() {
         let stream: Vec<u8> = [0.5, 0.5].into_iter().flat_map(slice).collect();
         let shared = Shared::default();
-        follow_levels(stream.as_slice(), &shared, Instant::now());
+        follow_levels(stream.as_slice(), &shared, Instant::now(), None);
         assert!(shared.ended.load(Ordering::Relaxed));
         assert!(shared.read_at.load(Ordering::Relaxed) > 0, "a slice landed");
         assert_eq!(f32::from_bits(shared.level.load(Ordering::Relaxed)), 0.0);

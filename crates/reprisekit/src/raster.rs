@@ -48,6 +48,8 @@ pub struct Canvas {
     damage: Option<Vec<Rect>>,
     /// The frame answers a caret blink and nothing else ([`Canvas::blink_only`]).
     blink_only: bool,
+    /// The frame changed what the window's reader tree reads ([`Canvas::report_reread`]).
+    reread: bool,
     /// The host's clock and what moving parts asked of it ([`Canvas::set_clock`]); boxed, as
     /// only an active window's canvas carries it.
     motion: Option<Box<Motion>>,
@@ -57,6 +59,8 @@ pub struct Canvas {
 struct Motion {
     clock: Duration,
     asked: Option<FrameAsk>,
+    /// The frame answers the parts' asks alone on a kept canvas ([`Canvas::motion_only`]).
+    only: bool,
 }
 
 /// A moving part's ask: the host draws the window again `after` from this frame, and while
@@ -176,6 +180,7 @@ impl Canvas {
             glass_top: 0,
             damage: None,
             blink_only: false,
+            reread: false,
             motion: None,
         }
     }
@@ -196,6 +201,7 @@ impl Canvas {
             glass_top: 0,
             damage: None,
             blink_only: false,
+            reread: false,
             motion: None,
         }
     }
@@ -298,11 +304,41 @@ impl Canvas {
     /// draws it again when a part asks ([`Canvas::ask_frame`]). A part that moves draws its
     /// phase at this time, and its resting look without one.
     pub fn set_clock(&mut self, at: Option<Duration>) {
-        self.motion = at.map(|clock| Box::new(Motion { clock, asked: None }));
+        self.motion = at.map(|clock| {
+            Box::new(Motion {
+                clock,
+                asked: None,
+                only: false,
+            })
+        });
     }
 
     pub fn clock(&self) -> Option<Duration> {
         self.motion.as_ref().map(|m| m.clock)
+    }
+
+    /// A frame the host draws without an event (a moving part's) changed what a screen reader
+    /// reads: the host rebuilds the window's reader tree after it.
+    pub fn report_reread(&mut self) {
+        self.reread = true;
+    }
+
+    pub fn take_reread(&mut self) -> bool {
+        std::mem::take(&mut self.reread)
+    }
+
+    /// Whether the host draws this frame only because a part asked for it, on the canvas the
+    /// app kept from its last frame: an app may redraw just its moving parts and report them as
+    /// the frame's damage.
+    pub fn motion_only(&self) -> bool {
+        self.motion.as_ref().is_some_and(|m| m.only)
+    }
+
+    /// Marks the frame as [`Canvas::motion_only`]; nothing on a canvas without a clock.
+    pub fn set_motion_only(&mut self, on: bool) {
+        if let Some(m) = self.motion.as_deref_mut() {
+            m.only = on;
+        }
     }
 
     /// A part moving in `r` (logical px) wants the window drawn again `after` from now; a
