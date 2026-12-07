@@ -84,7 +84,7 @@ fn an_emoji_sequence_draws_as_one_glyph_on_one_advance() {
     let r = tahoma();
     let one = r.measure("😀", false, PX);
     for seq in ["👍🏽", "👨‍👩‍👧", "🇭🇺", "❤️", "#️⃣"] {
-        assert_eq!(r.pieces(seq).count(), 1, "{seq} is one piece");
+        assert_eq!(r.pieces(seq, false).count(), 1, "{seq} is one piece");
         assert_eq!(r.measure(seq, false, PX), one, "{seq}");
         let text = format!("a{seq}b");
         assert_eq!(

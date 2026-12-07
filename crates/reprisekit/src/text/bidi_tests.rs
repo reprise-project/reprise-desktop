@@ -11,6 +11,9 @@ const ARABIC: &str = "سلام عليكم";
 /// Bytes: "Reprise " 0..8, "سلام" 8..16, a space 16, "2026" 17..21. Drawn "Reprise 2026 مالس".
 const MIXED: &str = "Reprise سلام 2026";
 const LATIN: &str = "Reprise 2026";
+/// Each joined form, lam-alef and a pointed letter: "ببب" initial, medial and final, "لا" one
+/// glyph, "ب" isolated, "سَلام" a fatha on its initial letter.
+const JOINED: &str = "ببب لا ب سَلام";
 
 fn tahoma() -> TextRenderer {
     crate::pins::fonts();
@@ -22,7 +25,13 @@ fn arabic_mixed_and_latin_lines_draw_at_scale_1_and_2() {
     let r = tahoma();
     let black = Color::rgb(0, 0, 0);
     let mut got = Vec::new();
-    for (name, text) in [("arabic", ARABIC), ("mixed", MIXED), ("latin", LATIN)] {
+    let lines = [
+        ("arabic", ARABIC),
+        ("mixed", MIXED),
+        ("latin", LATIN),
+        ("joined", JOINED),
+    ];
+    for (name, text) in lines {
         for s in [1, 2] {
             let mut c = Canvas::with_scale(120, 18, s);
             r.draw(
@@ -43,7 +52,8 @@ fn arabic_mixed_and_latin_lines_draw_at_scale_1_and_2() {
 #[test]
 fn an_arabic_word_draws_its_letters_from_right_to_left() {
     let r = tahoma();
-    let (black, word) = (Color::rgb(0, 0, 0), "سلام");
+    // Letters that join only to the letter before them, so each keeps its isolated form.
+    let (black, word) = (Color::rgb(0, 0, 0), "ادرز");
     let line = Rect::new(0, 0, 60, 16);
     let base = r.baseline(line, false, PX).unwrap();
     let mut whole = Canvas::new(60, 16);
@@ -55,13 +65,17 @@ fn an_arabic_word_draws_its_letters_from_right_to_left() {
         r.draw_run(&mut by_letter, pen, base, line, &letter, false, black, PX);
         pen += r.measure(&letter, false, PX);
     }
-    assert!(whole.pixels == by_letter.pixels, "م ا ل س from the left");
+    assert!(whole.pixels == by_letter.pixels, "ز ر د ا from the left");
 }
 
 #[test]
 fn a_bracket_in_a_right_to_left_run_faces_the_other_way() {
     let r = tahoma();
-    let drawn: Vec<Piece> = r.drawn("(سلام)").into_iter().map(|d| d.piece).collect();
+    let drawn: Vec<Piece> = r
+        .drawn("(سلام)", false)
+        .into_iter()
+        .map(|d| d.piece)
+        .collect();
     assert_eq!(
         drawn.first(),
         Some(&Piece::Char('(')),
@@ -83,8 +97,8 @@ fn a_caret_in_a_mixed_line_stands_past_the_character_before_it() {
     let want = [
         (0, 0),
         (8, m("Reprise ")),
-        (10, total - m("س")),
-        (12, total - m("سل")),
+        (10, total - m("س\u{200d}")),
+        (12, total - m("سلا")),
         (16, m("Reprise 2026 ")),
         (21, m("Reprise 2026")),
     ];
@@ -116,7 +130,7 @@ fn a_selection_across_a_change_of_direction_covers_a_box_per_direction() {
         r.selection_boxes(MIXED, 4..12, false, PX),
         [
             (4..8, m("Repr"), m("Reprise ")),
-            (8..12, total - m("سل"), total)
+            (8..14, total - m("سلا"), total)
         ]
     );
     assert_eq!(
@@ -162,7 +176,7 @@ fn a_caret_steps_over_a_letter_with_its_marks_whole() {
     assert_eq!(caret(0), m(word), "before the word, on its right edge");
     assert_eq!(
         caret(4),
-        m(word) - m("سَ"),
+        m(word) - m("سَ\u{200d}"),
         "past the pointed letter, on its left edge"
     );
     assert_eq!(caret(10), 0, "the word's end, its left edge");
@@ -207,7 +221,7 @@ fn a_click_at_any_caret_puts_the_caret_there() {
 fn an_override_draws_a_file_name_in_its_own_order() {
     let r = tahoma();
     for text in ["invoice\u{202e}fdp.exe", "سلام invoice\u{202e}fdp.exe"] {
-        let latin: Vec<usize> = (r.drawn(text).iter())
+        let latin: Vec<usize> = (r.drawn(text, false).iter())
             .filter(|d| matches!(d.piece, Piece::Char(c) if c.is_ascii_alphabetic()))
             .map(|d| d.at)
             .collect();
@@ -266,5 +280,143 @@ fn a_long_arabic_field_keeps_every_caret_in_view() {
                 "byte {at}"
             );
         }
+    }
+}
+
+/// The glyph each piece of `text` draws, shaped in Tahoma.
+fn gids(r: &TextRenderer, text: &str) -> Vec<u32> {
+    (r.pieces(text, false))
+        .map(|(_, _, p)| match p {
+            Piece::Shaped { gid, .. } => gid,
+            p => panic!("{text:?} draws {p:?} unshaped"),
+        })
+        .collect()
+}
+
+#[test]
+fn arabic_letters_take_their_joined_forms() {
+    let r = tahoma();
+    let [beh] = gids(&r, "ب")[..] else {
+        panic!("one glyph")
+    };
+    let [init, medi, fina] = gids(&r, "ببب")[..] else {
+        panic!("a glyph per letter")
+    };
+    let forms = [beh, init, medi, fina];
+    for (i, a) in forms.iter().enumerate() {
+        for b in &forms[i + 1..] {
+            assert_ne!(a, b, "isolated, initial, medial and final beh: {forms:?}");
+        }
+    }
+    assert_eq!(gids(&r, "بب"), [init, fina], "two letters join");
+    let spaced: Vec<Piece> = r.pieces("ب ب", false).map(|(.., p)| p).collect();
+    let face = |p: &Piece| match *p {
+        Piece::Shaped { face, .. } => face,
+        _ => panic!("{p:?} unshaped"),
+    };
+    let lone = Piece::Shaped {
+        face: face(&spaced[0]),
+        gid: beh,
+    };
+    assert_eq!(spaced, [lone, Piece::Char(' '), lone], "a space parts them");
+    assert_eq!(
+        gids(&r, "ب\u{200c}ب"),
+        [beh, beh],
+        "a non-joiner parts them"
+    );
+    let stretched = gids(&r, "بـب");
+    assert_eq!(
+        (stretched.first(), stretched.last()),
+        (Some(&init), Some(&fina)),
+        "a tatweel joins both sides: {stretched:?}"
+    );
+    assert_eq!(
+        gids(&r, "ب\u{061c}ب"),
+        [init, fina],
+        "the letter mark leaves them joined"
+    );
+    assert_ne!(
+        gids(&r, "هـ")[0],
+        gids(&r, "ه")[0],
+        "heh takes its initial form before a tatweel"
+    );
+}
+
+#[test]
+fn lam_alef_draws_as_one_glyph_and_carets_step_over_it_whole() {
+    let r = tahoma();
+    let pieces: Vec<_> = r.pieces("سلا", false).map(|(at, s, _)| (at, s)).collect();
+    assert_eq!(pieces, [(0, "س"), (2, "لا")]);
+    let caret = |at: usize| r.caret_x("سلا", at, 0, false, PX, 1);
+    assert_eq!(caret(0), r.measure("سلا", false, PX));
+    assert_eq!(
+        caret(4),
+        caret(6),
+        "the caret between lam and alef stands past both"
+    );
+    assert!(caret(2) > caret(6) && caret(2) < caret(0));
+}
+
+#[test]
+fn carets_in_a_joined_word_step_right_to_left_by_its_glyphs() {
+    use unicode_segmentation::UnicodeSegmentation;
+    let r = tahoma();
+    for word in ["بيت", "عليكم", "سَبب", "می\u{200c}خواهم"] {
+        let ends = word.grapheme_indices(true).map(|(i, g)| i + g.len());
+        let at: Vec<usize> = std::iter::once(0).chain(ends).collect();
+        let xs: Vec<i32> = at.iter().map(|&i| r.pen_at(word, i, false, PX)).collect();
+        assert!(xs.is_sorted_by(|a, b| a > b), "{word}: {xs:?}");
+        assert_eq!(
+            xs[0],
+            r.measure(word, false, PX),
+            "{word} starts on its right"
+        );
+        assert_eq!(*xs.last().unwrap(), 0, "{word} ends on its left");
+    }
+}
+
+#[test]
+fn a_field_scrolled_into_a_word_draws_it_joined() {
+    use crate::textedit::field_pen;
+    let r = tahoma();
+    let s = "سلام عليكم";
+    for (first, _) in s.char_indices() {
+        let x = field_pen(&r, s, first, PX);
+        let before = (r.pieces(s, false))
+            .take_while(|(at, ..)| *at < first)
+            .map(|(_, _, p)| r.piece_advance(p, false, PX));
+        assert_eq!(x, -before.sum::<i32>(), "scrolled to byte {first}");
+    }
+}
+
+#[test]
+fn a_non_joiner_between_two_letters_keeps_them_in_order() {
+    let r = tahoma();
+    // Beh 0..2, the non-joiner 2..5, teh 5..7.
+    let drawn: Vec<(usize, &str)> = (r.drawn("ب\u{200c}ت", false).iter())
+        .map(|d| (d.at, d.text))
+        .collect();
+    assert_eq!(drawn, [(5, "ت"), (0, "ب\u{200c}")], "teh draws left of beh");
+}
+
+#[test]
+fn a_letter_no_face_has_leaves_its_whole_run_unshaped() {
+    let r = tahoma();
+    let word = "ببب\u{08a0}ببب";
+    assert!(
+        (r.pieces(word, false)).all(|(.., p)| matches!(p, Piece::Char(_))),
+        "no half of the word joins"
+    );
+}
+
+#[test]
+fn an_arabic_label_cut_with_dots_fits_its_width() {
+    let r = tahoma();
+    let (name, file) = ("سلام عليكم يا صديقي", "سلام عليكم يا صديقي.txt");
+    for w in 0..=r.measure(file, false, PX) {
+        let cut = r.ellipsize(name, w, false, PX);
+        assert!(r.measure(&cut, false, PX) <= w, "{cut} fits {w} px");
+        let cut = r.ellipsize_keeping(file, 4, w, false, PX);
+        assert!(r.measure(&cut, false, PX) <= w, "{cut} fits {w} px");
     }
 }

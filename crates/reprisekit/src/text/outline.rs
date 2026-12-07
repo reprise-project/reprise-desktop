@@ -78,13 +78,19 @@ impl TextRenderer {
 
     /// The face file and glyph `piece` draws from, as [`TextRenderer::with_piece`] picks it.
     fn outline_of(&self, piece: Piece, bold: bool, size_px: u32) -> Option<(FaceFile, u32)> {
-        let Piece::Char(ch) = piece else {
-            return None;
-        };
         let smooth = self.with_piece(piece, bold, size_px, 1, |g| {
             g.colour.is_none().then_some(g.smooth)
         })??;
         let px = self.face_px(size_px);
+        let ch = match piece {
+            Piece::Char(ch) => ch,
+            Piece::Shaped { face, gid } => {
+                let shapers = self.shapers.borrow();
+                let (file, face, _) = shapers.face(face)?;
+                return (!from_strike(face, gid, px)).then(|| (file.clone(), gid));
+            }
+            Piece::Emoji(_) => return None,
+        };
         let face = self.face(bold)?;
         let own = |gid| {
             let file = self.loaded(bold)?.file.clone();

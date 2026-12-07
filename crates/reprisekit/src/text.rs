@@ -117,6 +117,7 @@ pub mod fontfile;
 mod fonts;
 mod mnemonic;
 mod outline;
+mod shape;
 #[cfg(test)]
 mod tests;
 mod wrap;
@@ -131,6 +132,7 @@ pub(crate) use fonts::test_fonts;
 use fonts::{full_hinting, load_faces, load_shell_dlg};
 pub use mnemonic::{access_key, escape_mnemonic, split_mnemonic};
 pub use outline::{EmbedFace, OutlineGlyph, OutlineRun, Segment};
+pub(crate) use shape::joins;
 pub use wrap::{wrap, wrap_bold, wrap_capped, wrap_chars};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -365,26 +367,89 @@ fn cluster_floor(text: &str, end: usize) -> usize {
         .unwrap_or(0)
 }
 
-/// What one glyph draws: a char, or an emoji sequence the emoji face draws whole, as that glyph.
+/// What one glyph draws: a char, an emoji sequence the emoji face draws whole, as that glyph, or
+/// a glyph a run shaped to in the face in its slot ([`shape::Shapers`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Piece {
     Char(char),
     Emoji(u32),
+    Shaped { face: u8, gid: u32 },
 }
 
-/// `rest` cut into [`Piece`]s, each with its byte offset from `at` and its text.
+/// `rest` cut into [`Piece`]s, each with its byte offset from `at` and its text, as they draw
+/// bold when `bold`.
 struct Pieces<'t, 'r> {
     r: &'r TextRenderer,
     rest: &'t str,
     at: usize,
+    bold: bool,
+    shaped: Option<Shaped<'t>>,
+    /// Bytes of `rest` ahead that draw unshaped: the rest of a run no face shapes whole.
+    plain: usize,
+}
+
+/// A shaped run [`Pieces`] is handing out: its text from byte `at`, its face's slot, its glyphs
+/// and the next one's index.
+struct Shaped<'t> {
+    run: &'t str,
+    at: usize,
+    face: u8,
+    glyphs: shape::Glyphs,
+    next: usize,
+}
+
+impl<'t> Shaped<'t> {
+    /// The next glyph with its byte offset and text: from its cluster to the next cluster, so the
+    /// glyphs cover the run; a further glyph of the same cluster has no text.
+    fn next(&mut self) -> Option<(usize, &'t str, Piece)> {
+        let k = self.next;
+        let &(cluster, gid) = self.glyphs.get(k)?;
+        self.next += 1;
+        let piece = Piece::Shaped {
+            face: self.face,
+            gid,
+        };
+        let start = if k == 0 { 0 } else { cluster as usize };
+        if k > 0 && self.glyphs[k - 1].0 == cluster {
+            return Some((self.at + start, &self.run[start..start], piece));
+        }
+        let end = (self.glyphs[k..].iter())
+            .map(|g| g.0 as usize)
+            .find(|&c| c > start)
+            .unwrap_or(self.run.len());
+        Some((self.at + start, &self.run[start..end], piece))
+    }
 }
 
 impl<'t> Iterator for Pieces<'t, '_> {
     type Item = (usize, &'t str, Piece);
 
     fn next(&mut self) -> Option<Self::Item> {
+        if let Some(shaped) = &mut self.shaped {
+            match shaped.next() {
+                Some(piece) => return Some(piece),
+                None => self.shaped = None,
+            }
+        }
         let mut chars = self.rest.chars();
         let ch = chars.next()?;
+        if self.plain == 0 && shape::starts_run(ch) {
+            let len = shape::run_len(self.rest);
+            let run = &self.rest[..len];
+            if let Some((face, glyphs)) = self.r.shaped(run, self.bold) {
+                self.shaped = Some(Shaped {
+                    run,
+                    at: self.at,
+                    face,
+                    glyphs,
+                    next: 0,
+                });
+                self.rest = &self.rest[len..];
+                self.at += len;
+                return self.next();
+            }
+            self.plain = len;
+        }
         let sequence = chars
             .next()
             .filter(|&next| crate::emoji::continues(ch, next))
@@ -397,6 +462,7 @@ impl<'t> Iterator for Pieces<'t, '_> {
         let at = self.at;
         self.rest = &self.rest[s.len()..];
         self.at += s.len();
+        self.plain = self.plain.saturating_sub(s.len());
         Some((at, s, piece))
     }
 }
@@ -430,6 +496,10 @@ struct Placed {
     /// Its device pen x at the run's scale.
     dx: i32,
 }
+
+/// A cluster of a right-to-left run as [`TextRenderer::drawn`] gathers it: its first byte, its end
+/// and its pieces.
+type DrawnCluster<'t> = (usize, usize, Vec<(usize, &'t str, Piece)>);
 
 /// A piece as [`TextRenderer::drawn`] orders it, with its byte offset, text and cluster.
 struct Drawn<'t> {
@@ -756,6 +826,8 @@ pub struct TextRenderer {
     para: Option<bool>,
     /// The UI face draws at `n / d` of the px asked for ([`FontConfig::face_scale`]).
     face_scale: Option<[u32; 2]>,
+    /// The faces runs shaped in, whose slots [`Piece::Shaped`] names; shared with `cache`.
+    shapers: Rc<RefCell<shape::Shapers>>,
 }
 
 fn coverage(bm: &freetype::Bitmap) -> Vec<u8> {
@@ -891,6 +963,7 @@ impl TextRenderer {
             variants: Default::default(),
             para: None,
             face_scale: None,
+            shapers: Rc::default(),
         }
     }
 
@@ -950,6 +1023,7 @@ impl TextRenderer {
         self.variants[slot].get_or_init(|| {
             let mut t = self.copy_with(&set);
             t.cache = Rc::clone(&self.cache);
+            t.shapers = Rc::clone(&self.shapers);
             Box::new(t)
         })
     }
@@ -993,7 +1067,7 @@ impl TextRenderer {
     /// widths [`TextRenderer::measure`] gives those prefixes.
     pub(crate) fn prefix_widths(&self, text: &str, bold: bool, size_px: u32) -> Vec<(usize, i32)> {
         let mut x = 0;
-        let ends = self.pieces(text).map(|(at, s, p)| {
+        let ends = self.pieces(text, bold).map(|(at, s, p)| {
             x += self.piece_advance(p, bold, size_px);
             (at + s.len(), x)
         });
@@ -1224,6 +1298,10 @@ impl TextRenderer {
                 let glyph = self.colour_glyph(gid, bold, size_px, scale);
                 return Some(self.cached(key, glyph.unwrap_or(Glyph::EMPTY), f));
             }
+            Piece::Shaped { face, gid } => {
+                let glyph = self.shaped_glyph(face, gid, bold, size_px * scale);
+                return Some(self.cached(key, glyph.unwrap_or(Glyph::EMPTY), f));
+            }
         };
         let emoji = self.emoji_char(ch);
         if let Some(glyph) = emoji.and_then(|gid| self.colour_glyph(gid, bold, size_px, scale)) {
@@ -1284,6 +1362,19 @@ impl TextRenderer {
         Some(self.cached(key, glyph, f))
     }
 
+    /// Glyph `gid` of the face in shaping slot `slot` at device `px`: drawn as the UI face draws
+    /// its text, or a fallback face's smoothed, as [`TextRenderer::with_piece`] draws a char.
+    fn shaped_glyph(&self, slot: u8, gid: u32, bold: bool, px: u32) -> Option<Glyph> {
+        let shapers = self.shapers.borrow();
+        let (_, face, ui) = shapers.face(slot)?;
+        if ui && let Some(stray) = self.loaded(bold).and_then(|l| l.stray.as_deref()) {
+            crate::pins::stray(stray);
+        }
+        let smooth = !ui || self.antialias;
+        let glyph = self.rasterize(face, gid, px, None, smooth)?;
+        Some(if self.sheared { glyph.sheared() } else { glyph })
+    }
+
     fn cached<R>(&self, key: GlyphKey, glyph: Glyph, f: impl FnOnce(&Glyph) -> R) -> R {
         let r = f(&glyph);
         let mut cache = self.cache.borrow_mut();
@@ -1339,16 +1430,43 @@ impl TextRenderer {
     }
 
     /// `text` cut into the pieces its glyphs draw.
-    fn pieces<'t>(&self, text: &'t str) -> Pieces<'t, '_> {
+    fn pieces<'t>(&self, text: &'t str, bold: bool) -> Pieces<'t, '_> {
         Pieces {
             r: self,
             rest: text,
             at: 0,
+            bold,
+            shaped: None,
+            plain: 0,
         }
     }
 
-    /// `text`'s pieces in the order they draw, left to right ([`bidi`]).
-    fn drawn<'t>(&self, text: &'t str) -> Vec<Drawn<'t>> {
+    /// The slot of the face that draws all of `run` bold when `bold`, and the glyphs `run` shapes
+    /// to there ([`shape::Shapers::shape`]): the UI face when it is scalable and has every
+    /// character, else the fallback face for its first character when that one has them all.
+    fn shaped(&self, run: &str, bold: bool) -> Option<(u8, shape::Glyphs)> {
+        let covers = |f: &Face| {
+            (run.chars()).all(|c| shape::dropped(c) || f.get_char_index(c as usize).is_some())
+        };
+        let ui = self.loaded(bold)?;
+        let slot = if ui.face.is_scalable() && covers(&ui.face) {
+            self.shapers.borrow_mut().slot(&ui.file, &ui.face, true)
+        } else if self.own_glyphs {
+            None
+        } else {
+            let (file, face) = self.fallback_entry(run.chars().next()?, bold, false)?;
+            let slot = covers(&face).then(|| self.shapers.borrow_mut().slot(&file, &face, false));
+            slot.flatten()
+        }?;
+        let glyphs = self.shapers.borrow_mut().shape(slot, run)?;
+        (!glyphs.is_empty()).then_some((slot, glyphs))
+    }
+
+    /// `text`'s pieces in the order they draw bold when `bold`, left to right ([`bidi`]). A
+    /// right-to-left run is cut into pieces whole, so its letters shape together, and draws its
+    /// grapheme clusters from right to left, a cluster's pieces (a base, then its marks) in the
+    /// text's order. A ligature's clusters go as one.
+    fn drawn<'t>(&self, text: &'t str, bold: bool) -> Vec<Drawn<'t>> {
         let whole = |(at, s, piece): (usize, &'t str, Piece)| Drawn {
             at,
             text: s,
@@ -1357,33 +1475,80 @@ impl TextRenderer {
             rtl: false,
         };
         if !self.bidi(text) {
-            return self.pieces(text).map(whole).collect();
+            return self.pieces(text, bold).map(whole).collect();
         }
+        let clusters = bidi::clusters(text, self.para);
         let mut out = Vec::new();
-        for c in bidi::clusters(text, self.para).iter() {
+        let mut k = 0;
+        while k < clusters.len() {
+            let c = &clusters[k];
             let (start, end) = (c.bytes.start, c.bytes.end);
-            out.extend(self.pieces(&text[start..end]).map(|(at, s, piece)| Drawn {
-                at: start + at,
-                text: s,
-                cluster: (start, end),
-                piece: match piece {
-                    Piece::Char(ch) if c.rtl => Piece::Char(bidi::mirrored(ch)),
+            if !c.rtl {
+                out.extend(
+                    self.pieces(&text[start..end], bold)
+                        .map(|(at, s, piece)| Drawn {
+                            at: start + at,
+                            text: s,
+                            cluster: (start, end),
+                            piece,
+                            rtl: false,
+                        }),
+                );
+                k += 1;
+                continue;
+            }
+            let mut j = k + 1;
+            while j < clusters.len()
+                && clusters[j].rtl
+                && clusters[j].bytes.end == clusters[j - 1].bytes.start
+            {
+                j += 1;
+            }
+            let lo = clusters[j - 1].bytes.start;
+            // Drawn right to left, so reversed they ascend.
+            let ends: Vec<usize> = clusters[k..j].iter().rev().map(|c| c.bytes.end).collect();
+            // In the text's order.
+            let mut groups: Vec<DrawnCluster<'t>> = Vec::new();
+            let mut open = false;
+            for (at, s, piece) in self.pieces(&text[lo..end], bold) {
+                let at = lo + at;
+                let piece = match piece {
+                    Piece::Char(ch) => Piece::Char(bidi::mirrored(ch)),
                     p => p,
-                },
-                rtl: c.rtl,
-            }));
+                };
+                match groups.last_mut() {
+                    Some(g) if open || s.is_empty() => {
+                        g.1 = g.1.max(at + s.len());
+                        g.2.push((at, s, piece));
+                    }
+                    _ => groups.push((at, at + s.len(), vec![(at, s, piece)])),
+                }
+                open = ends
+                    .binary_search(&groups.last().map_or(lo, |g| g.1))
+                    .is_err();
+            }
+            for (a, b, pieces) in groups.into_iter().rev() {
+                out.extend(pieces.into_iter().map(|(at, s, piece)| Drawn {
+                    at,
+                    text: s,
+                    cluster: (a, b),
+                    piece,
+                    rtl: true,
+                }));
+            }
+            k = j;
         }
         out
     }
 
     /// The piece `text` draws leftmost, or rightmost when `last`.
-    fn end_piece(&self, text: &str, last: bool) -> Option<Piece> {
+    fn end_piece(&self, text: &str, bold: bool, last: bool) -> Option<Piece> {
         if self.bidi(text) {
-            let drawn = self.drawn(text);
+            let drawn = self.drawn(text, bold);
             let end = if last { drawn.last() } else { drawn.first() };
             return end.map(|d| d.piece);
         }
-        let mut pieces = self.pieces(text);
+        let mut pieces = self.pieces(text, bold);
         let end = if last { pieces.last() } else { pieces.next() };
         end.map(|(_, _, p)| p)
     }
@@ -1391,7 +1556,7 @@ impl TextRenderer {
     /// Whether `text` draws a colour glyph, which a coverage mask of it leaves out.
     pub fn has_colour(&self, text: &str, bold: bool, size_px: u32) -> bool {
         text.chars().any(crate::emoji::may_draw_in_colour)
-            && self.pieces(text).any(|(_, _, p)| {
+            && self.pieces(text, bold).any(|(_, _, p)| {
                 self.with_piece(p, bold, size_px, 1, |g| g.colour.is_some()) == Some(true)
             })
     }
@@ -1401,7 +1566,7 @@ impl TextRenderer {
         if !text.chars().any(crate::emoji::may_draw_in_colour) {
             return false;
         }
-        let mut pieces = self.pieces(text);
+        let mut pieces = self.pieces(text, bold);
         match (pieces.next(), pieces.next()) {
             (Some((_, _, p)), None) => {
                 self.with_piece(p, bold, size_px, 1, |g| g.colour.is_some()) == Some(true)
@@ -1483,6 +1648,7 @@ impl TextRenderer {
     pub fn shared_copy(&self) -> TextRenderer {
         let mut t = self.copy_with(&|_: &mut TextRenderer| {});
         t.cache = Rc::clone(&self.cache);
+        t.shapers = Rc::clone(&self.shapers);
         t
     }
 
@@ -1493,7 +1659,7 @@ impl TextRenderer {
     }
 
     pub fn measure(&self, text: &str, bold: bool, size_px: u32) -> i32 {
-        self.pieces(text)
+        self.pieces(text, bold)
             .map(|(_, _, p)| self.piece_advance(p, bold, size_px))
             .sum()
     }
@@ -1502,7 +1668,7 @@ impl TextRenderer {
     /// left); 0 when its ink starts at the pen or after. At scale 2 [`TextRenderer::draw_run`]
     /// keeps a glyph's extra overhang inside its line.
     pub fn ink_before(&self, text: &str, bold: bool, size_px: u32) -> i32 {
-        let Some(first) = self.end_piece(text, false) else {
+        let Some(first) = self.end_piece(text, bold, false) else {
             return 0;
         };
         let left = self
@@ -1527,7 +1693,7 @@ impl TextRenderer {
     /// How far right of the pen `text`'s ink reaches: [`TextRenderer::measure`] less the last
     /// glyph's blank columns after its ink (a space's whole advance).
     pub fn ink_width(&self, text: &str, bold: bool, size_px: u32) -> i32 {
-        let Some(last) = self.end_piece(text, true) else {
+        let Some(last) = self.end_piece(text, bold, true) else {
             return 0;
         };
         let advance = self.piece_advance(last, bold, size_px);
@@ -1547,7 +1713,7 @@ impl TextRenderer {
     /// How many px right of its advance `text`'s last glyph inks at scale 1 (Tahoma's f); 0 when
     /// its ink ends within it.
     pub fn ink_after(&self, text: &str, bold: bool, size_px: u32) -> i32 {
-        let Some(last) = self.end_piece(text, true) else {
+        let Some(last) = self.end_piece(text, bold, true) else {
             return 0;
         };
         let right = self
@@ -1607,7 +1773,7 @@ impl TextRenderer {
         };
         let s = scale.max(1);
         let (mut above, mut below) = (0, 0);
-        for (_, _, piece) in self.pieces(text) {
+        for (_, _, piece) in self.pieces(text, bold) {
             let rows = self.with_piece(piece, bold, size_px, s as u32, |g| {
                 g.ink_rows()
                     .map(|(t, b)| (baseline * s - g.top + t, baseline * s - g.top + b))
@@ -1649,7 +1815,7 @@ impl TextRenderer {
             return (x, w, total);
         }
         let (mut hit, mut total, mut i) = (None, 0, 0);
-        for (_, s, piece) in self.pieces(text) {
+        for (_, s, piece) in self.pieces(text, bold) {
             let adv = self.piece_advance(piece, bold, size_px);
             let n = s.chars().count();
             if (i..i + n).contains(&idx) {
@@ -1688,7 +1854,7 @@ impl TextRenderer {
             return ".".repeat((width / dot).clamp(0, 3) as usize).into();
         }
         let (mut used, mut end) = (0, 0);
-        for (at, s, piece) in self.pieces(text) {
+        for (at, s, piece) in self.pieces(text, bold) {
             let adv = self.piece_advance(piece, bold, size_px);
             if used + adv + dots > width {
                 break;
@@ -1697,7 +1863,32 @@ impl TextRenderer {
             end = at + s.len();
         }
         let trimmed = text[..cluster_floor(text, end)].trim_end();
+        let trimmed = self.fit(trimmed, width - dots, true, bold, size_px);
         format!("{trimmed}...").into()
+    }
+
+    /// `kept`, a cut of a longer text, less graphemes from its end (or start unless `end`) while
+    /// it measures over `room`. A cut through a shaped run redraws the letter at the cut in a form
+    /// that may be wider than the one measured in the whole text.
+    fn fit<'t>(
+        &self,
+        mut kept: &'t str,
+        room: i32,
+        end: bool,
+        bold: bool,
+        size_px: u32,
+    ) -> &'t str {
+        if !joins(kept) {
+            return kept;
+        }
+        while !kept.is_empty() && self.measure(kept, bold, size_px) > room {
+            let mut graphemes = kept.grapheme_indices(true);
+            kept = match end {
+                true => kept[..graphemes.next_back().map_or(0, |(i, _)| i)].trim_end(),
+                false => kept[graphemes.nth(1).map_or(kept.len(), |(i, _)| i)..].trim_start(),
+            };
+        }
+        kept
     }
 
     /// [`TextRenderer::ellipsize`], or None when fewer than [`LEAST_SHOWN`] characters of `text`
@@ -1745,7 +1936,7 @@ impl TextRenderer {
         let (head, tail) = text.split_at(at);
         let room = width - dots - self.measure(tail, bold, size_px);
         let (mut used, mut end) = (0, 0);
-        for (at, s, piece) in self.pieces(head) {
+        for (at, s, piece) in self.pieces(head, bold) {
             used += self.piece_advance(piece, bold, size_px);
             if used > room {
                 break;
@@ -1753,11 +1944,14 @@ impl TextRenderer {
             end = at + s.len();
         }
         let start = head[..cluster_floor(head, end)].trim_end_matches(['.', ' ']);
+        let start = self
+            .fit(start, room, true, bold, size_px)
+            .trim_end_matches(['.', ' ']);
         if !start.is_empty() {
             return format!("{start}...{tail}").into();
         }
         let (mut used, mut from) = (dots, text.len());
-        let pieces: Vec<_> = self.pieces(text).collect();
+        let pieces: Vec<_> = self.pieces(text, bold).collect();
         for &(at, _, piece) in pieces.iter().rev() {
             used += self.piece_advance(piece, bold, size_px);
             if used > width {
@@ -1769,7 +1963,14 @@ impl TextRenderer {
             .map(|(i, _)| i)
             .find(|&i| i >= from)
             .unwrap_or(text.len());
-        format!("...{}", text[from..].trim_start()).into()
+        let end = self.fit(
+            text[from..].trim_start(),
+            width - dots,
+            false,
+            bold,
+            size_px,
+        );
+        format!("...{end}").into()
     }
 
     /// Draw `text` aligned `align` in `rect`. Left-aligned, a first glyph that inks left of its pen
@@ -1961,7 +2162,7 @@ impl TextRenderer {
     fn pens(&self, text: &str, bold: bool, size_px: u32, s: i32, pen: i32) -> Vec<Placed> {
         let mut x = pen;
         let mut placed: Vec<Placed> = self
-            .drawn(text)
+            .drawn(text, bold)
             .into_iter()
             .map(|d| {
                 let g = Placed {
@@ -2046,8 +2247,8 @@ impl TextRenderer {
         at.iter().map(|&i| carets.at(i)).collect()
     }
 
-    /// Each grapheme cluster of bidi `text` in byte order: its first byte and its left and right
-    /// logical x from the pen.
+    /// Each cluster of bidi `text` as it draws, in byte order: its first byte and its left and
+    /// right logical x from the pen. A ligature of several grapheme clusters is one.
     pub(crate) fn cluster_spans(
         &self,
         text: &str,
@@ -2061,6 +2262,15 @@ impl TextRenderer {
             .into_iter()
             .map(|(at, l, r, _)| (at, l, r))
             .collect()
+    }
+
+    /// The advances of the pieces of `text`, laid out whole, that start before byte `at`: the
+    /// text before `at` as it draws in `text`, a shaped run in its joined forms.
+    pub(crate) fn measure_to(&self, text: &str, at: usize, bold: bool, size_px: u32) -> i32 {
+        (self.pieces(text, bold))
+            .take_while(|(b, ..)| *b < at)
+            .map(|(.., p)| self.piece_advance(p, bold, size_px))
+            .sum()
     }
 
     /// The boxes the selection of bytes `sel` of `text` covers, left to right, each a part of
