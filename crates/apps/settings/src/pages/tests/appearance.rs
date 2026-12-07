@@ -976,38 +976,38 @@ fn the_monitor_shows_the_colour_then_the_picture_and_keeps_it_while_the_next_is_
 fn the_fonts_and_icons_page_geometry() {
     let s = built();
     let p = Page::FontsAndIcons;
-    assert_eq!(rect(&s, p, "fonts_group"), Rect::new(20, 44, 358, 102));
-    assert_eq!(rect(&s, p, "font_family"), Rect::new(32, 78, 93, 20));
-    assert_eq!(rect(&s, p, "font_browse"), Rect::new(129, 77, 66, 23));
-    assert_eq!(rect(&s, p, "font_shell_dlg"), Rect::new(203, 78, 93, 20));
-    assert_eq!(rect(&s, p, "shell_dlg_browse"), Rect::new(300, 77, 66, 23));
-    assert_eq!(rect(&s, p, "font_size_px"), Rect::new(80, 104, 50, 20));
+    assert_eq!(rect(&s, p, "fonts_group"), Rect::new(20, 44, 358, 112));
+    assert_eq!(rect(&s, p, "font_family"), Rect::new(32, 76, 264, 20));
+    assert_eq!(rect(&s, p, "font_browse"), Rect::new(300, 75, 66, 23));
+    assert_eq!(rect(&s, p, "font_shell_dlg"), Rect::new(116, 114, 180, 20));
+    assert_eq!(rect(&s, p, "shell_dlg_browse"), Rect::new(300, 113, 66, 23));
+    assert_eq!(rect(&s, p, "font_size_px"), Rect::new(32, 114, 50, 20));
     assert_eq!(
         rect(&s, p, "font_size_units"),
-        Rect::new(GX + 104, 108, 20, 13)
+        Rect::new(GX + 56, 118, 20, 13)
     );
-    assert_eq!(rect(&s, p, "smoothing_group"), Rect::new(20, 154, 358, 72));
+    assert_eq!(rect(&s, p, "smoothing_group"), Rect::new(20, 164, 358, 72));
     assert_eq!(
         rect(&s, p, "font_antialias"),
-        Rect::new(GX + 88, 176, 13, 13)
+        Rect::new(GX + 88, 186, 13, 13)
     );
-    assert_eq!(rect(&s, p, "font_smoothing").y, 198);
-    assert_eq!(rect(&s, p, "icons_group"), Rect::new(20, 234, 358, 48));
-    assert_eq!(rect(&s, p, "icon_theme"), Rect::new(92, 254, 274, 21));
-    assert_eq!(rect(&s, p, "windows_group"), Rect::new(20, 290, 358, 46));
-    assert_eq!(rect(&s, p, "frame_width"), Rect::new(112, 308, 50, 20));
-    assert_eq!(rect(&s, p, "frame_units"), Rect::new(168, 312, 20, 13));
-    assert_eq!(rect(&s, p, "caption_label"), Rect::new(196, 312, 88, 13));
-    assert_eq!(rect(&s, p, "caption_height"), Rect::new(288, 308, 50, 20));
-    assert_eq!(rect(&s, p, "caption_units"), Rect::new(344, 312, 20, 13));
-    assert_eq!(rect(&s, p, "toolkits_group"), Rect::new(20, 344, 358, 88));
-    assert_eq!(rect(&s, p, "gtk_theme"), Rect::new(120, 362, 246, 21));
+    assert_eq!(rect(&s, p, "font_smoothing").y, 208);
+    assert_eq!(rect(&s, p, "icons_group"), Rect::new(20, 244, 358, 48));
+    assert_eq!(rect(&s, p, "icon_theme"), Rect::new(92, 264, 274, 21));
+    assert_eq!(rect(&s, p, "windows_group"), Rect::new(20, 300, 358, 46));
+    assert_eq!(rect(&s, p, "frame_width"), Rect::new(112, 318, 50, 20));
+    assert_eq!(rect(&s, p, "frame_units"), Rect::new(168, 322, 20, 13));
+    assert_eq!(rect(&s, p, "caption_label"), Rect::new(196, 322, 88, 13));
+    assert_eq!(rect(&s, p, "caption_height"), Rect::new(288, 318, 50, 20));
+    assert_eq!(rect(&s, p, "caption_units"), Rect::new(344, 322, 20, 13));
+    assert_eq!(rect(&s, p, "toolkits_group"), Rect::new(20, 354, 358, 88));
+    assert_eq!(rect(&s, p, "gtk_theme"), Rect::new(120, 372, 246, 21));
     assert_eq!(
         rect(&s, p, "qt_platform_theme"),
-        Rect::new(120, 388, 246, 21)
+        Rect::new(120, 398, 246, 21)
     );
-    assert_eq!(rect(&s, p, "gtk4_colors"), Rect::new(32, 414, 13, 13));
-    assert_eq!(rect(&s, p, "toolkits_note").y, 434);
+    assert_eq!(rect(&s, p, "gtk4_colors"), Rect::new(32, 424, 13, 13));
+    assert_eq!(rect(&s, p, "toolkits_note").y, 444);
     let fi = &s.pages[p.index()];
     assert!(
         fi.item("menus_group").is_none(),
@@ -1016,12 +1016,48 @@ fn the_fonts_and_icons_page_geometry() {
     inside_page(&s, p);
 }
 
+/// Each interface's default family shows whole in the Family box at every text size, in each
+/// face the interface's layouts are drawn for, also in a window cut short.
+#[test]
+fn the_default_family_shows_whole_in_the_family_box() {
+    let s = built();
+    let cut = Area::shown(&s, (s.size.0, s.size.1 - 100));
+    assert!(cut.under_min() > 0, "a window cut short narrows the column");
+    let over = reprisekit::interfaces::overflows(|i, theme, text| {
+        let family = Settings::for_interface(i.as_str()).font_family;
+        let mut over = Vec::new();
+        for (name, a) in [("smallest", Area::MIN), ("cut short", cut)] {
+            let mut form = fonts_and_icons(a, &[], &[], true);
+            if let Some(Control::Edit { edit, .. }) =
+                form.item_mut("font_family").map(|it| &mut it.control)
+            {
+                *edit = reprisekit::textedit::TextEdit::new(family.clone(), false);
+            }
+            let p = theme.paint();
+            form.drawn_with(&p);
+            let (w, h) = theme.text.size(s.size);
+            let mut c = Canvas::new(w as u32, h as u32);
+            form::draw(&mut c, text, &p, &form, false, theme.fonts.size_px);
+            let Some(Control::Edit { first, .. }) = form.item("font_family").map(|it| &it.control)
+            else {
+                panic!("the Family box is an edit");
+            };
+            let hidden = text.measure(&family[..first.get()], false, theme.fonts.size_px);
+            if hidden > 0 {
+                over.push((name.to_string(), "font_family", hidden));
+            }
+        }
+        over
+    });
+    assert!(over.is_empty(), "{}", over.join("\n"));
+}
+
 #[test]
 fn fonts_and_icons_name_the_text_size_page_and_both_smoothings() {
     let s = built();
     let p = Page::FontsAndIcons;
     let id = crate::displaypage::TEXT_SIZE_NOTE;
-    assert_eq!(rect(&s, p, id), Rect::new(GX, 126, 334, 13));
+    assert_eq!(rect(&s, p, id), Rect::new(GX, 138, 334, 13));
     let note = s.pages[p.index()].item(id).unwrap();
     let Control::Link { label, enabled, .. } = &note.control else {
         panic!("a link, as on Display: {:?}", note.control);
