@@ -64,6 +64,9 @@ pub struct ListBox {
     /// Parallel to `items`: a peak meter at the row's right end. Empty for a list with none; a
     /// `None` row draws none.
     pub meters: Vec<Option<PeakMeter>>,
+    /// The detail draws as a column against the rows' right end, aligned right in the row's ink
+    /// (a part's size), at most half the labels' room, and the labels end short of it.
+    pub detail_right: bool,
 }
 
 impl ListBox {
@@ -81,6 +84,7 @@ impl ListBox {
             hot: None,
             tall: false,
             meters: Vec::new(),
+            detail_right: false,
         }
     }
 
@@ -335,6 +339,28 @@ fn label_room(lb: &ListBox, lay: &Layout, icons: &[Option<Canvas>], s: i32) -> i
     (lay.inner.width - text_x(lb, lay, icons) - 2 - meter) * s
 }
 
+/// The width a row's label is cut to at scale `s` in device px, and a
+/// [`ListBox::detail_right`] column's (0 for another list): its widest entry, at most half the
+/// label's room, the label ending a gap short of it.
+fn label_and_column(
+    text: &TextRenderer,
+    lb: &ListBox,
+    lay: &Layout,
+    icons: &[Option<Canvas>],
+    s: i32,
+    px: u32,
+) -> (i32, i32) {
+    let room = label_room(lb, lay, icons, s);
+    let widest = match lb.detail_right && !lb.tall {
+        true => (lb.detail.iter()).map(|d| text.measure(d, false, px)).max(),
+        false => None,
+    };
+    match widest.unwrap_or(0).min(room / 2) {
+        column if column > 0 => ((room - column - DETAIL_GAP * s).max(0), column),
+        _ => (room, 0),
+    }
+}
+
 /// The rows [`draw`] shows (a partly shown last one included) whose labels it cuts to end in
 /// "...": a host shows such a label whole in a tip. `px` and `s` are as [`draw`] takes them.
 pub fn cut_rows(
@@ -345,7 +371,7 @@ pub fn cut_rows(
     s: i32,
     px: u32,
 ) -> Vec<usize> {
-    let room = label_room(lb, lay, icons, s);
+    let room = label_and_column(text, lb, lay, icons, s, px).0;
     let shown = (lay.inner.height + lay.row_h - 1) / lay.row_h.max(1);
     (lb.top..lb.items.len())
         .take(shown.max(0) as usize)
@@ -383,6 +409,7 @@ pub fn draw(
     };
 
     let slot = lay.icon * s;
+    let (label_w, column) = label_and_column(text, lb, lay, icons, s, px);
     let mut y = inner.y;
     for i in lb.top..lb.items.len() {
         if y >= inner.bottom() {
@@ -427,11 +454,12 @@ pub fn draw(
             false => rh,
         };
         let tx = inner.x + text_x(lb, lay, icons) * s;
-        let label = text.ellipsize(&lb.items[i], label_room(lb, lay, icons, s), false, px);
+        let label = text.ellipsize(&lb.items[i], label_w, false, px);
         let tw = text.measure(&label, false, px);
+        let greyed = lb.greyed.get(i).copied().unwrap_or(false);
         let (fg, bg) = if lb.selected == Some(i) && !boxed {
             (cs.hilight_text, Some(cs.hilight))
-        } else if lb.greyed.get(i).copied().unwrap_or(false) && !mark.selected {
+        } else if greyed && !mark.selected {
             (cs.gray_text, None)
         } else {
             (cs.button_text, None)
@@ -445,7 +473,15 @@ pub fn draw(
         // A partly shown row keeps the baseline of a whole one; only the clip shrinks.
         let tr = Rect::new(tx, y, (inner.right() - tx).max(0), line_h);
         text.draw_clipped(c, tr, row, &label, false, fg, Align::Left, px);
-        if let Some(d) = detail {
+        if let Some(d) = detail.filter(|_| column > 0) {
+            let ink = match greyed && !mark.selected {
+                true => cs.gray_text,
+                false => cs.button_text,
+            };
+            let dr = Rect::new(inner.right() - 2 * s - column, y, column, line_h);
+            let shown = text.ellipsize(d, column, false, px);
+            text.draw_clipped(c, dr, row, &shown, false, ink, Align::Right, px);
+        } else if let Some(d) = detail {
             let (dx, dy, dw) = match lb.tall {
                 true => (tx, y + line_h, label_room(lb, lay, icons, s)),
                 false => {
@@ -914,6 +950,121 @@ mod tests {
             cs.window.argb(),
             "window between the highlight and the detail"
         );
+    }
+
+    /// A checked list with icons, its detail in a right column: the column's entries end on one
+    /// edge 2 px short of the rows' end in the row's ink, a long label ends short of the column,
+    /// and the list pins in each look at scale 1 and 2.
+    #[test]
+    fn a_right_detail_lines_up_at_the_rows_end_and_the_labels_stop_short_of_it() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let lb = ListBox {
+            checks: vec![true, false, false],
+            greyed: vec![false, false, true],
+            greyed_unavailable: true,
+            detail: ["1.24 MB", "340 KB", "0 bytes"].map(String::from).to_vec(),
+            detail_right: true,
+            ..ListBox::new(
+                [
+                    "Recycle Bin",
+                    "Thumbnails kept for every picture folder",
+                    "Crash dumps",
+                ]
+                .map(String::from)
+                .to_vec(),
+                Some(1),
+            )
+        };
+        let frame = Rect::new(0, 0, 240, 3 * ROW_H + 4);
+        let mut got = Vec::new();
+        for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let base = crate::interfaces::theme_for(interface);
+            let cm = base.controls();
+            let lay = layout(&lb, frame, &cm);
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let px = theme.fonts.size_px;
+                let icons: Vec<_> = (0..3)
+                    .map(|_| Some(crate::art::standin::draw(&["folder"], lay.icon, s)))
+                    .collect();
+                let mut c = Canvas::new((frame.width * s) as u32, (frame.height * s) as u32);
+                draw(&mut c, &text, &theme.paint(), &lb, &lay, &icons, None, px);
+                let at = format!("{interface:?} scale {s}");
+                assert_eq!(cut_rows(&text, &lb, &lay, &icons, s, px), [1], "{at}");
+                if interface == Interface::Classic {
+                    let cs = &theme.colors;
+                    let row = |i: i32| {
+                        (lay.inner.y + i * lay.row_h) * s..(lay.inner.y + (i + 1) * lay.row_h) * s
+                    };
+                    let right_ink = |i: i32, ink: Color| {
+                        (0..c.width as i32)
+                            .rev()
+                            .find(|&x| row(i).any(|y| c.get(x, y) == ink.argb()))
+                    };
+                    let ends = [
+                        right_ink(0, cs.button_text),
+                        right_ink(1, cs.button_text),
+                        right_ink(2, cs.gray_text),
+                    ];
+                    let edge = (lay.inner.right() - 2) * s;
+                    for end in ends {
+                        let end = end.unwrap_or_else(|| panic!("{at}: a detail in each row"));
+                        assert!((edge - 2 * s..edge).contains(&end), "{at}: {end} by {edge}");
+                    }
+                    let column = (["1.24 MB", "340 KB", "0 bytes"].iter())
+                        .map(|d| text.measure(d, false, px))
+                        .max()
+                        .unwrap();
+                    let start = edge - column;
+                    let label_end = (0..start)
+                        .rev()
+                        .find(|&x| row(1).any(|y| c.get(x, y) == cs.hilight.argb()));
+                    assert!(
+                        label_end.is_some_and(|x| x < start - DETAIL_GAP * s + 2 * s),
+                        "{at}: the cut label's highlight ends a gap before the column"
+                    );
+                }
+                got.push((at, crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("controls/listbox_detail_right", &got);
+    }
+
+    #[test]
+    fn a_right_detail_too_wide_for_a_narrow_list_keeps_to_the_rows_right_half() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&FontConfig::default());
+        let cs = &theme.colors;
+        let lb = ListBox {
+            detail: vec!["Counting the files in every folder...".into()],
+            detail_right: true,
+            ..ListBox::new(vec!["Recycle Bin".into()], None)
+        };
+        let lay = layout(&lb, Rect::new(0, 0, 120, 21), &ControlMetrics::CLASSIC);
+        let mut c = Canvas::new(120, 21);
+        draw(
+            &mut c,
+            &text,
+            &classic_paint(cs, 1),
+            &lb,
+            &lay,
+            &[],
+            None,
+            11,
+        );
+        let tx = lay.inner.x + text_x(&lb, &lay, &[]);
+        let half = tx + (lay.inner.right() - 2 - tx) / 2;
+        let inked = |xs: std::ops::Range<i32>| {
+            xs.into_iter().any(|x| {
+                (lay.inner.y..lay.inner.y + ROW_H).any(|y| c.get(x, y) == cs.button_text.argb())
+            })
+        };
+        assert!(inked(half..lay.inner.right()), "the detail, cut short");
+        assert!(!inked(0..tx), "nothing left of the label");
+        let (label, column) = label_and_column(&text, &lb, &lay, &[], 1, 11);
+        assert!(label >= 0 && column <= (lay.inner.right() - 2 - tx) / 2);
     }
 
     /// A tall list with meters in each look at scale 1 and 2: 36 px rows with a 32 px icon, the

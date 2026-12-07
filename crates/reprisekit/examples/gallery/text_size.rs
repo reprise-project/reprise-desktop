@@ -540,18 +540,22 @@ pub fn render_menu_scroll(pct: u32) -> Canvas {
     c
 }
 
-/// A list box with icons and one with check boxes and icons in each look, a look a row, at `pct`
-/// text and at scale 1 and 2: the icon column grows with the text.
+/// A list box with icons, one with check boxes and icons, and a checked one with its detail in a
+/// right column, in each look, a look a row, at `pct` text and at scale 1 and 2: the icon column
+/// grows with the text.
 pub fn render_list_icons(pct: u32) -> Canvas {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let (cell_w, cell_h) = (480, 140);
-    let mut c = Canvas::new((4 * cell_w) as u32, (looks.len() as i32 * cell_h) as u32);
+    let mut c = Canvas::new((6 * cell_w) as u32, (looks.len() as i32 * cell_h) as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (row, &look) in looks.iter().enumerate() {
         let base = interfaces::theme_for(look).with_text_size(pct);
         let text = TextRenderer::load(&base.fonts);
         let cm = base.controls();
-        for (k, checked) in [false, true].into_iter().enumerate() {
+        for (k, (checked, right)) in [(false, false), (true, false), (true, true)]
+            .into_iter()
+            .enumerate()
+        {
             let mut lb = listbox::ListBox::new(
                 vec!["Calculator".into(), "Notepad".into(), "Paint".into()],
                 Some(1),
@@ -559,6 +563,12 @@ pub fn render_list_icons(pct: u32) -> Canvas {
             lb.detail = vec![String::new(), "~/Documents".into(), String::new()];
             if checked {
                 lb.checks = vec![true, false, true];
+            }
+            if right {
+                lb.detail = ["1.24 MB", "340 KB", "0 bytes"].map(String::from).to_vec();
+                lb.greyed = vec![false, false, true];
+                lb.greyed_unavailable = true;
+                lb.detail_right = true;
             }
             let frame = Rect::new(0, 0, base.text.len(220), 3 * cm.list_row + 4);
             let lay = listbox::layout(&lb, frame, &cm);

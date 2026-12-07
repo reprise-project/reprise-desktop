@@ -1,5 +1,6 @@
 //! The Clean Up box: a drive header, [`reprisefs::cleanup`]'s parts in a checked list with an
-//! icon and a size per row, the confirm box naming what goes, and the removal on a thread.
+//! icon per row and their sizes in a right column, the confirm box naming what goes, and the
+//! removal on a thread.
 
 use reprisefs::cleanup::{Found, Part, Places};
 use reprisefs::props::short_size;
@@ -125,6 +126,7 @@ impl Cleanup {
         list.detail = vec![tr!("cleanup-counting"); n];
         list.greyed = vec![false; n];
         list.greyed_unavailable = true;
+        list.detail_right = true;
         let files = tr!("cleanup-files");
         let mut items = vec![
             Item::picture(DRIVE, Rect::new(MARGIN, MARGIN, DRIVE_PX, DRIVE_PX), None),
