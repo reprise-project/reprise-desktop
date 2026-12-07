@@ -7,7 +7,7 @@ use crate::apps::AppId;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::num::NonZeroUsize;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::time::Duration;
 
@@ -74,6 +74,9 @@ const HOLD_LIMIT: Duration = Duration::from_secs(5);
 /// `app`, as `systemd-run --scope` does, so the program and whatever it forks run there from their
 /// first instruction and the spawn still returns the exec's own error. The spawn then blocks on
 /// the session bus. Without a user manager or a [`session_kept`] scope the child runs unscoped.
+/// Before it waits, the child closes every close-on-exec fd above 2, so a `pre_exec` that hands
+/// it one must clear its flag in a hook added before `hold`. A spawn on another thread meanwhile
+/// still returns only once this child execs: its exec-error socket stays open here till then.
 pub fn hold(c: &mut std::process::Command, app: &AppId) -> std::io::Result<()> {
     if !user_manager_running() || !session_kept() {
         return Ok(());
@@ -113,8 +116,9 @@ fn hold_with(
         // A byte, not EOF: a sibling forked meanwhile may hold a copy of `go_w` until its exec.
         let _ = std::fs::File::from(go_w).write_all(&[1]);
     });
-    // SAFETY: runs between fork and exec; close, getpid, write and read are async-signal-safe and
-    // nothing allocates. The fds stay open in the parent while the Command lives.
+    // SAFETY: runs between fork and exec; close, getpid, write, read and `close_inherited` are
+    // async-signal-safe and nothing allocates. The fds stay open in the parent while the Command
+    // lives.
     unsafe {
         c.pre_exec(move || {
             libc::close(go_w_fd);
@@ -125,6 +129,7 @@ fn hold_with(
                     return Err(e);
                 }
             }
+            close_inherited([go_r.as_raw_fd(), pid_w.as_raw_fd()]);
             let mut go = 0u8;
             while libc::read(go_r.as_raw_fd(), (&raw mut go).cast(), 1) < 0 {
                 if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
@@ -135,6 +140,102 @@ fn hold_with(
         });
     }
     Ok(())
+}
+
+/// In a forked child: closes the close-on-exec fds above 2 with `close_range(2)`, but `keep` and
+/// std's exec-error channel (an `AF_UNIX` `SOCK_SEQPACKET` socket). Async-signal-safe.
+fn close_inherited(keep: [RawFd; 2]) {
+    // SAFETY: open takes a directory fd that is closed below; getdents64, fcntl, getsockopt and
+    // close_range read or close fds only; dirents are read within the length getdents64 filled.
+    unsafe {
+        let dir = libc::open(
+            c"/proc/self/fd".as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        );
+        if dir < 0 {
+            return;
+        }
+        let kept = |fd: RawFd| fd == dir || keep.contains(&fd) || !exec_closes(fd);
+        let mut from = 3;
+        let mut buf = [0u64; 256];
+        // procfs lists fds in ascending order, so a range below the entry read holds no kept fd.
+        let listed = 'scan: loop {
+            let n = libc::syscall(
+                libc::SYS_getdents64,
+                dir,
+                buf.as_mut_ptr(),
+                std::mem::size_of_val(&buf),
+            );
+            if n <= 0 {
+                break n == 0;
+            }
+            let bytes = std::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), n as usize);
+            let mut at = 0;
+            // linux_dirent64: ino (8), off (8), reclen (2), type (1), then the NUL-ended name.
+            while at + 19 <= bytes.len() {
+                let len = u16::from_ne_bytes([bytes[at + 16], bytes[at + 17]]) as usize;
+                if len < 19 || at + len > bytes.len() {
+                    break 'scan false;
+                }
+                let fd = fd_named(&bytes[at + 19..at + len]);
+                at += len;
+                let Some(fd) = fd.filter(|&fd| fd >= from && kept(fd)) else {
+                    continue;
+                };
+                if fd > from && !close_range(from, fd - 1) {
+                    break 'scan false;
+                }
+                from = fd + 1;
+            }
+        };
+        if listed {
+            close_range(from, RawFd::MAX);
+        }
+        libc::close(dir);
+    }
+}
+
+/// The fd a `/proc/self/fd` entry names; none for `.` and `..`.
+fn fd_named(name: &[u8]) -> Option<RawFd> {
+    let digits = name.split(|&b| b == 0).next()?;
+    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    digits.iter().try_fold(0 as RawFd, |n, &d| {
+        n.checked_mul(10)?.checked_add(RawFd::from(d - b'0'))
+    })
+}
+
+/// Whether an exec closes `fd`, not counting std's exec-error channel, which it closes too but
+/// which must stay open till then.
+fn exec_closes(fd: RawFd) -> bool {
+    let sockopt = |opt| {
+        let mut v: libc::c_int = 0;
+        let mut len = std::mem::size_of_val(&v) as libc::socklen_t;
+        // SAFETY: getsockopt writes one int into `v`, whose size `len` holds.
+        let r =
+            unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, opt, (&raw mut v).cast(), &mut len) };
+        (r == 0).then_some(v)
+    };
+    // SAFETY: F_GETFD reads the fd's flags.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+    flags >= 0
+        && flags & libc::FD_CLOEXEC != 0
+        && !(sockopt(libc::SO_DOMAIN) == Some(libc::AF_UNIX)
+            && sockopt(libc::SO_TYPE) == Some(libc::SOCK_SEQPACKET))
+}
+
+/// Closes fds `lo` to `hi`; false where the kernel has no `close_range` (ENOSYS, EINVAL).
+fn close_range(lo: RawFd, hi: RawFd) -> bool {
+    // SAFETY: close_range takes two fd numbers and flags; closed numbers in the range are skipped.
+    unsafe {
+        libc::syscall(
+            libc::SYS_close_range,
+            lo as libc::c_uint,
+            hi as libc::c_uint,
+            0,
+        ) == 0
+    }
 }
 
 /// A close-on-exec pipe, read end first.
@@ -325,6 +426,43 @@ mod tests {
             exe,
             std::env::current_exe().ok(),
             "still this program when settled"
+        );
+    }
+
+    #[test]
+    fn a_held_child_lets_go_of_the_parents_files_before_it_waits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("open");
+        let file = std::fs::File::create(&path).unwrap();
+        // SAFETY: inotify_init1 returns a new fd or -1.
+        let inotify = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
+        assert!(inotify >= 0);
+        // SAFETY: inotify_init1 returned an fd nothing else owns.
+        let inotify = unsafe { OwnedFd::from_raw_fd(inotify) };
+        let cpath = std::ffi::CString::new(path.into_os_string().into_encoded_bytes()).unwrap();
+        // SAFETY: a watch on a NUL-ended path through an open inotify fd.
+        let watch = unsafe {
+            libc::inotify_add_watch(inotify.as_raw_fd(), cpath.as_ptr(), libc::IN_CLOSE_WRITE)
+        };
+        assert!(watch >= 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut c = std::process::Command::new("true");
+        hold_with(&mut c, Duration::from_secs(5), move |_| {
+            drop(file);
+            let mut poll = libc::pollfd {
+                fd: inotify.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // SAFETY: polls the one pollfd given.
+            let _ = tx.send(unsafe { libc::poll(&mut poll, 1, 3000) } == 1);
+        })
+        .unwrap();
+        assert!(c.spawn().unwrap().wait().unwrap().success());
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Ok(true),
+            "the file closes while the child waits"
         );
     }
 

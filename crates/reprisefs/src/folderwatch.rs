@@ -579,8 +579,8 @@ mod tests {
         assert!(changes_soon(&mut watch), "its close is");
     }
 
-    /// Whether the folder changes within a deadline past `scope::hold`'s limit: a child forked
-    /// meanwhile shares an open file till its exec, so the file's close comes then.
+    /// Whether the folder changes within a deadline past `scope::hold`'s limit: on a kernel without
+    /// `close_range` a child forked meanwhile shares an open file till its exec.
     fn changes_soon(watch: &mut Watch) -> bool {
         let until = Instant::now() + Duration::from_secs(10);
         loop {
