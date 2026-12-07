@@ -1,0 +1,5 @@
+[env]
+# aws-lc-sys links a system AWS-LC when it finds one (e.g. /usr/lib/aws-lc), which
+# no package depends on and which ld can shadow with OpenSSL's libcrypto. Build its
+# static copy everywhere.
+AWS_LC_SYS_USE_SYSTEM = "0"
