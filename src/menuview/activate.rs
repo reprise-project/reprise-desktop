@@ -260,20 +260,32 @@ impl State {
     }
 
     /// Whether each window the last Cascade or Tile placed is still mapped, unmaximized, on its
-    /// desktop and where it put it; the record goes when one is not.
-    fn arrange_held(&mut self) -> bool {
-        let held = self.arranged.as_ref().is_some_and(|a| {
+    /// desktop and where it put it.
+    fn arrange_holds(&self) -> bool {
+        self.arranged.as_ref().is_some_and(|a| {
             (a.windows.iter()).all(|p| {
                 let there = self.desktop_of(p.id).is_none_or(|d| d == a.desktop);
                 self.win(p.id).is_some_and(|x| {
                     there && x.mapped && !x.maximized && !x.fullscreen && (x.x, x.y) == p.put
                 })
             })
-        });
+        })
+    }
+
+    /// [`State::arrange_holds`]; the record goes when it does not.
+    fn arrange_held(&mut self) -> bool {
+        let held = self.arrange_holds();
         if !held {
             self.arranged = None;
         }
         held
+    }
+
+    /// Whether `w` stands at `at`, where the last Cascade or Tile put it, and that arrange still
+    /// holds.
+    pub(crate) fn arranged_at(&self, w: WindowId, at: (i32, i32)) -> bool {
+        (self.arranged.as_ref()).is_some_and(|a| a.windows.iter().any(|p| p.id == w && p.put == at))
+            && self.arrange_holds()
     }
 
     /// Reprise asks `w` for another size: a window the last Cascade or Tile placed ends its Undo.
@@ -718,6 +730,30 @@ mod tests {
         for (id, put) in puts {
             let w = h.state.win(id).expect("window");
             assert!(w.client_w >= 600 && w.client_h >= 500, "within its minimum");
+            assert_eq!((w.x, w.y), put, "in its slot");
+        }
+        assert_eq!(row(&mut h), Some(Undo::Tile));
+    }
+
+    #[test]
+    fn a_window_drawing_larger_than_its_tile_slot_keeps_its_slot_and_the_undo() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "test.a", 640, 520);
+        let b = h.map_toplevel(&mut c, "test.b", 640, 520);
+        for t in [a, b] {
+            c.side.shells[t.shell].floor = (600, 500);
+        }
+        h.pointer_to(500.0, 400.0);
+        command(&mut h, &mut c, TaskbarCommand::TileVertical);
+        let puts: Vec<(crate::window::WindowId, (i32, i32))> = (h.state.arranged.as_ref())
+            .map(|r| r.windows.iter().map(|p| (p.id, p.put)).collect())
+            .unwrap_or_default();
+        assert_eq!(puts.len(), 2);
+        for (id, put) in puts {
+            let w = h.state.win(id).expect("window");
+            assert!(w.client_w >= 600, "drawn at its own minimum");
             assert_eq!((w.x, w.y), put, "in its slot");
         }
         assert_eq!(row(&mut h), Some(Undo::Tile));
