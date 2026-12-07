@@ -530,7 +530,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
             Control::Color(b) => colorbutton::draw(c, p, placed, b),
             Control::Calendar(cal) => {
                 let lay = calendar::layout(placed, &cm);
-                calendar::draw(c, text, p, cal, &lay, cue, px);
+                calendar::draw(c, text, p, cal, &lay, cue, None, px);
             }
             Control::Clock(face) => draw_sheet_clock(c, p, placed, *face),
             Control::Time(tf) => {

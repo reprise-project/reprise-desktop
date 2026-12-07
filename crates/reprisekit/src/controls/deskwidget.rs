@@ -502,7 +502,16 @@ fn body(
             );
             let (gw, gh) = calendar::size(&cm);
             let grid = Rect::new(inner.x, inner.y + title_h + TITLE_GAP, gw, gh);
-            calendar::draw(c, text, p, cal, &calendar::layout(grid, &cm), false, px);
+            calendar::draw(
+                c,
+                text,
+                p,
+                cal,
+                &calendar::layout(grid, &cm),
+                false,
+                None,
+                px,
+            );
         }
         Content::Meter(m) => {
             let rows = [

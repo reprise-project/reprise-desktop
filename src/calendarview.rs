@@ -87,7 +87,7 @@ struct CalendarView {
     glass_tree: TreeId,
     glass: Backdrop,
     buffer: BufferId,
-    /// The arrow or event row under the pointer, or `Panel`.
+    /// The arrow, day or event row under the pointer, or `Panel`.
     hot: PopupHit,
     /// Top-left in layout coordinates.
     at: (i32, i32),
@@ -509,8 +509,13 @@ pub fn key(state: &mut State, sym: u32) {
     let (Some(key), Some(v)) = (popup_key(sym), state.calendar.view.as_mut()) else {
         return;
     };
+    let month = (v.model.year, v.model.month);
     if !v.model.popup_key(key) {
         return;
+    }
+    // A day under the pointer sits in another cell of the new month; the next motion relights it.
+    if (v.model.year, v.model.month) != month && matches!(v.hot, PopupHit::Day(_)) {
+        v.hot = PopupHit::Panel;
     }
     if let Some(d) = v.model.day {
         let day = (v.model.year, v.model.month, d);
@@ -533,8 +538,8 @@ fn list(state: &mut State, day: (i32, u32, u32)) {
 }
 
 /// A press on the popup: the arrows step the month, the date line shows today, a day lists its
-/// events, an event opens the calendar program and the link Date and Time Properties, each
-/// closing the popup.
+/// events (nothing without a list), an event opens the calendar program and the link Date and
+/// Time Properties, each closing the popup.
 pub fn clicked(state: &mut State, hit: PopupHit) {
     let Some(v) = state.calendar.view.as_mut() else {
         return;
@@ -543,6 +548,9 @@ pub fn clicked(state: &mut State, hit: PopupHit) {
         PopupHit::Prev | PopupHit::Next => {
             v.model
                 .step_month(if hit == PopupHit::Prev { -1 } else { 1 });
+            if matches!(v.hot, PopupHit::Day(_)) {
+                v.hot = PopupHit::Panel;
+            }
             if let Some(d) = v.model.day {
                 let day = (v.model.year, v.model.month, d);
                 list(state, day);
@@ -554,6 +562,7 @@ pub fn clicked(state: &mut State, hit: PopupHit) {
                 list(state, today);
             }
         }
+        PopupHit::Day(_) if v.model.agenda.is_none() => return,
         PopupHit::Day(d) => {
             v.model.day = None;
             let day = (v.model.year, v.model.month, d);
@@ -591,13 +600,15 @@ pub fn hit(state: &State, lx: f64, ly: f64) -> PopupHit {
 }
 
 /// The pointer moved over the open popup onto `hit`, or off it (None):
-/// it redraws when the lit arrow or event row changes.
+/// it redraws when the lit arrow, event row or day (in a look that lights days) changes.
 pub fn hover(state: &mut State, hit: Option<PopupHit>) {
+    let days = reprisekit::look::widgets::calendar_lights_days(&state.config.theme.paint());
     let Some(v) = state.calendar.view.as_mut() else {
         return;
     };
     let hot = match hit {
         Some(h @ (PopupHit::Prev | PopupHit::Next | PopupHit::Event(_) | PopupHit::Settings)) => h,
+        Some(h @ PopupHit::Day(_)) if days => h,
         _ => PopupHit::Panel,
     };
     if std::mem::replace(&mut v.hot, hot) != hot {
@@ -855,6 +866,91 @@ mod tests {
         );
         key(&mut h.state, KEY_Escape);
         assert!(!is_open(&h.state));
+    }
+
+    #[test]
+    fn a_day_under_the_pointer_draws_lit_and_a_click_on_it_without_a_list_does_nothing() {
+        let config = "[appearance]\ninterface = \"glass\"\n[taskbar]\ncalendar_events = false\n";
+        let mut h =
+            crate::harness::Harness::with_config(crate::config::Config::parse(config).unwrap());
+        h.output("TEST-1", 1024, 768);
+        let bar = h.state.bars[0].tree;
+        open(&mut h.state, bar);
+        let v = h.state.calendar.view.as_ref().expect("the popup");
+        assert!(v.model.agenda.is_none(), "no event list");
+        let (at, before) = (v.at, v.model.clone());
+        let grid = calendar::popup_layout(&h.state.config.theme.controls(), false).grid;
+        let cell = grid.cell(v.model.cell_of(12));
+        let (x, y) = (
+            at.0 + cell.x + cell.width / 2,
+            at.1 + cell.y + cell.height / 2,
+        );
+        let pixels = |s: &State| {
+            s.scene
+                .buffer_canvas(s.calendar.view.as_ref().unwrap().buffer)
+        };
+        let idle = pixels(&h.state);
+        let on = hit(&h.state, f64::from(x), f64::from(y));
+        assert_eq!(on, PopupHit::Day(12));
+        hover(&mut h.state, Some(on));
+        assert_eq!(h.state.calendar.view.as_ref().unwrap().hot, on);
+        assert_ne!(pixels(&h.state), idle, "the day lights");
+        clicked(&mut h.state, on);
+        let v = h.state.calendar.view.as_ref().expect("still open");
+        assert_eq!((v.model.day, v.model.month), (before.day, before.month));
+        hover(&mut h.state, None);
+        assert_eq!(pixels(&h.state), idle, "the light goes with the pointer");
+    }
+
+    /// Opens the popup in `interface` and moves the pointer over day 12; what `hover` kept.
+    fn over_day_12(interface: &str) -> (crate::harness::Harness, PopupHit) {
+        let config = format!("[appearance]\ninterface = \"{interface}\"\n");
+        let mut h =
+            crate::harness::Harness::with_config(crate::config::Config::parse(&config).unwrap());
+        h.output("TEST-1", 1024, 768);
+        let bar = h.state.bars[0].tree;
+        open(&mut h.state, bar);
+        let v = h.state.calendar.view.as_ref().expect("the popup");
+        let lay =
+            calendar::popup_layout(&h.state.config.theme.controls(), v.model.agenda.is_some());
+        let cell = lay.grid.cell(v.model.cell_of(12));
+        let x = v.at.0 + cell.x + cell.width / 2;
+        let y = v.at.1 + cell.y + cell.height / 2;
+        let on = hit(&h.state, f64::from(x), f64::from(y));
+        assert_eq!(on, PopupHit::Day(12));
+        hover(&mut h.state, Some(on));
+        let hot = h.state.calendar.view.as_ref().unwrap().hot;
+        (h, hot)
+    }
+
+    #[test]
+    fn a_month_step_by_key_drops_the_hot_day() {
+        let (mut h, hot) = over_day_12("glass");
+        assert_eq!(hot, PopupHit::Day(12));
+        key(&mut h.state, crate::keys::KEY_Page_Down);
+        let v = h.state.calendar.view.as_ref().unwrap();
+        assert_eq!(
+            v.hot,
+            PopupHit::Panel,
+            "day 12 moved out from under the pointer"
+        );
+    }
+
+    #[test]
+    fn a_month_button_pressed_from_the_keyboard_drops_the_hot_day() {
+        let (mut h, hot) = over_day_12("glass");
+        assert_eq!(hot, PopupHit::Day(12));
+        clicked(&mut h.state, PopupHit::Next);
+        let v = h.state.calendar.view.as_ref().unwrap();
+        assert_eq!(v.hot, PopupHit::Panel);
+    }
+
+    #[test]
+    fn a_look_without_lit_days_keeps_no_hot_day() {
+        for interface in ["classic", "blue"] {
+            let (_, hot) = over_day_12(interface);
+            assert_eq!(hot, PopupHit::Panel, "{interface}");
+        }
     }
 
     #[test]

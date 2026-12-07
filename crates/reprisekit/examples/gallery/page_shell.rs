@@ -922,6 +922,7 @@ pub fn page_desk(
             &cal,
             &cl,
             true,
+            None,
             px,
         );
         let face = clockface::Face {

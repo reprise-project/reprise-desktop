@@ -213,6 +213,8 @@ pub enum Part {
     MenuBarItem,
     FlyoutShadow,
     CalendarToday,
+    /// The lit box behind a month calendar day's number under the pointer.
+    CalendarDay,
     CalendarPrev,
     CalendarNext,
     ListItem,

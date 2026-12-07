@@ -396,7 +396,7 @@ fn text_size_controls(theme: &Theme, text: &TextRenderer) -> Canvas {
     cal.today = Some((2026, 9, 3));
     let (gw, gh) = calendar::size(&cm);
     let gl = calendar::layout(Rect::new(tr.right() + 8, tr.y, gw, gh), &cm);
-    calendar::draw(&mut c, text, &p, &cal, &gl, false, px);
+    calendar::draw(&mut c, text, &p, &cal, &gl, false, None, px);
     let mut bar = Bar::new(vec![
         (
             "&File",

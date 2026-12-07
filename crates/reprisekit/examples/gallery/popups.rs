@@ -688,7 +688,7 @@ pub fn render_glass_popup_parts(theme: &Theme) -> Canvas {
             Rect::new(370 + i as i32 * 180, 10, calendar::W, calendar::H),
             &theme.controls(),
         );
-        calendar::draw(&mut c, &text, &p, &cal, &lay, false, px);
+        calendar::draw(&mut c, &text, &p, &cal, &lay, false, None, px);
     }
     // Left bar: the first place lit, the second selected; right bar: the first held, the
     // second selected under the pointer.
@@ -717,7 +717,8 @@ pub fn render_glass_popup_parts(theme: &Theme) -> Canvas {
 
 /// The volume popup's now-playing strip in each look: playing with an artist, Pause focused (top); paused with a long title, Previous greyed and Next held (bottom).
 /// The clock popup with a day's events in each look at `scale`: five events, the first row lit,
-/// the 20th picked with no events, and a Glass list still being read.
+/// the 20th picked with no events and the 24th under the pointer, and a list still being read
+/// with today under the pointer.
 pub fn render_calendar_events(scale: i32) -> Canvas {
     use reprisekit::controls::calendar::{self, Agenda, DayEvent, PopupHit};
     let event = |all_day, start, when: &str, summary: &str| DayEvent {
@@ -758,8 +759,8 @@ pub fn render_calendar_events(scale: i32) -> Canvas {
         let reading = Agenda::new((2026, 11, 13), true);
         for (row, (agenda, hot)) in [
             (today, PopupHit::Event(0)),
-            (picked, PopupHit::Panel),
-            (reading, PopupHit::Panel),
+            (picked, PopupHit::Day(24)),
+            (reading, PopupHit::Day(13)),
         ]
         .into_iter()
         .enumerate()
