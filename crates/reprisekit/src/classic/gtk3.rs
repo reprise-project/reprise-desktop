@@ -5,13 +5,17 @@
 //! and radio buttons are drawn, and their nodes sized, with the text ([`TextUnits::len`]); the menu
 //! marks grow by its whole multiple ([`TextUnits::small`]), as Reprise's own menus do.
 
+use crate::art::glyph::Glyph;
+use crate::classic::trackbar::draw_thumb;
 use crate::classic::widgets::{
-    Arrow, CheckState, RADIO, draw_arrow_h, draw_arrow_v, draw_bullet, draw_check,
-    draw_checkbox_disabled, draw_checkbox_held, draw_list_check, draw_radio, draw_radio_disabled,
+    Arrow, CLOSE_H, CLOSE_W, CheckState, RADIO, draw_arrow_h, draw_arrow_v, draw_bullet,
+    draw_caption_button, draw_check, draw_checkbox_disabled, draw_checkbox_held, draw_list_check,
+    draw_radio, draw_radio_disabled,
 };
 use crate::paint::{Backdrop, Look, Paint};
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::theme::{Color, ColorScheme, TextUnits};
+use crate::trackbar::{CHANNEL_Y, THUMB_H, THUMB_W};
 
 const RULES: &str = include_str!("gtk3.css");
 const GTK4_RULES: &str = include_str!("gtk4.css");
@@ -27,23 +31,32 @@ pub fn gtk4_bevels(cs: &ColorScheme, u: TextUnits) -> String {
     filled(GTK4_RULES, &fills(cs, GTK4_ASSETS, u))
 }
 
+/// `rules` with each `%name%` naming one of `fills` replaced by its text; any other `%` stays.
 fn filled(rules: &str, fills: &[(&str, String)]) -> String {
     let mut out = String::from("\n");
     let mut rest = rules;
     while let Some(start) = rest.find('%') {
-        let Some(len) = rest[start + 1..].find('%') else {
-            break;
-        };
-        let name = &rest[start + 1..start + 1 + len];
         out += &rest[..start];
-        match fills.iter().find(|(n, _)| *n == name) {
-            Some((_, text)) => out += text,
-            None => out += &rest[start..start + len + 2],
+        let after = &rest[start + 1..];
+        let len = name_len(after);
+        match fills.iter().find(|(n, _)| *n == &after[..len]) {
+            Some((_, text)) if after[len..].starts_with('%') => {
+                out += text;
+                rest = &after[len + 1..];
+            }
+            _ => {
+                out.push('%');
+                rest = after;
+            }
         }
-        rest = &rest[start + len + 2..];
     }
     out += rest;
     out
+}
+
+fn name_len(s: &str) -> usize {
+    s.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(s.len())
 }
 
 const CHECK: i32 = 13;
@@ -79,6 +92,7 @@ fn fills(cs: &ColorScheme, dir: &str, u: TextUnits) -> Vec<(&'static str, String
             stack(&rings)
         }),
     ];
+    v.extend(thumb_fills(u.small()));
     v.extend(ART.iter().map(|&name| {
         let text = format!("-gtk-scaled(url(\"{dir}/{name}.png\"), url(\"{dir}/{name}@2.png\"))");
         (name, text)
@@ -86,9 +100,29 @@ fn fills(cs: &ColorScheme, dir: &str, u: TextUnits) -> Vec<(&'static str, String
     v
 }
 
+/// The sheet's scale trough height, which does not grow with the text.
+const TROUGH: i32 = 4;
+
+/// A scale thumb's size and margins at `k` times its 100% size: the pointed thumb's top lies
+/// [`CHANNEL_Y`] rows above the trough, as on the trackbar; a square thumb is centred on it.
+fn thumb_fills(k: i32) -> [(&'static str, String); 5] {
+    let (w, h, side) = (k * THUMB_W, k * THUMB_H, k * 6);
+    let (above, square) = (k * CHANNEL_Y, (h - TROUGH + 1) / 2);
+    [
+        ("thumb_w", format!("{w}px")),
+        ("thumb_h", format!("{h}px")),
+        (
+            "thumb_margin",
+            format!("-{above}px -{side}px -{}px -{side}px", h - TROUGH - above),
+        ),
+        ("square_margin", format!("-{square}px -{side}px")),
+        ("vsquare_margin", format!("-{side}px -{square}px")),
+    ]
+}
+
 pub const ASSETS: &str = "assets";
 
-const ART: [&str; 28] = [
+const ART: [&str; 39] = [
     "check_off",
     "check_on",
     "check_mixed",
@@ -117,6 +151,17 @@ const ART: [&str; 28] = [
     "arrow_left_greyed",
     "arrow_right_greyed",
     "dither",
+    "etched_border",
+    "scale_thumb",
+    "scale_thumb_speckled",
+    "caption_close",
+    "caption_maximize",
+    "caption_restore",
+    "caption_minimize",
+    "caption_close_pressed",
+    "caption_maximize_pressed",
+    "caption_restore_pressed",
+    "caption_minimize_pressed",
 ];
 
 pub fn assets(cs: &ColorScheme, u: TextUnits) -> Vec<(String, Vec<u8>)> {
@@ -237,6 +282,16 @@ fn art(cs: &ColorScheme, s: i32, u: TextUnits) -> Vec<Canvas> {
         draw_bullet(c, r.x + at, r.y + at, s * k, ink);
     };
     let menu_radio = |ink| draw(mark_px, mark_px, &|c, r| bullet(c, r, ink));
+    let thumb = |enabled| {
+        draw(k * THUMB_W, k * THUMB_H, &|c, _| {
+            draw_thumb(c, cs, Rect::new(0, 0, THUMB_W, THUMB_H), enabled, s, k)
+        })
+    };
+    let caption = |glyph, pressed| {
+        draw(CLOSE_W, CLOSE_H, &|c, r| {
+            draw_caption_button(c, cs, r, glyph, pressed, s)
+        })
+    };
     let greyed_menu_radio = draw(mark_px, mark_px, &|c, r| {
         let down_right = Rect::new(r.x + s, r.y + s, r.width, r.height);
         bullet(c, down_right, cs.button_hilight);
@@ -273,6 +328,17 @@ fn art(cs: &ColorScheme, s: i32, u: TextUnits) -> Vec<Canvas> {
         draw(2, 2, &|c, r| {
             c.dither_rect_t(r, cs.button_face, cs.button_hilight, s)
         }),
+        draw(5, 5, &|c, r| c.etched_frame_t(r, cs, s)),
+        thumb(true),
+        thumb(false),
+        caption(Glyph::Close, false),
+        caption(Glyph::Maximize, false),
+        caption(Glyph::Restore, false),
+        caption(Glyph::Minimize, false),
+        caption(Glyph::Close, true),
+        caption(Glyph::Maximize, true),
+        caption(Glyph::Restore, true),
+        caption(Glyph::Minimize, true),
     ]
 }
 
@@ -305,8 +371,20 @@ mod tests {
 
     fn sheet(cs: &ColorScheme) -> String {
         let css = bevels(cs, TextUnits::ONE);
-        assert!(!css.contains('%'), "a placeholder is left");
+        assert_filled(&css);
         css
+    }
+
+    fn assert_filled(css: &str) {
+        for (i, _) in css.match_indices('%') {
+            let after = &css[i + 1..];
+            let len = name_len(after);
+            assert!(
+                !after.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'),
+                "%{}% is left",
+                &after[..len]
+            );
+        }
     }
 
     fn rule<'a>(css: &'a str, selector: &str) -> &'a str {
@@ -346,10 +424,6 @@ mod tests {
             rule(&css, "button.flat:hover")
                 .contains("box-shadow: inset 1px 1px #ffffff, inset -1px -1px #808080;")
         );
-        assert!(rule(&css, "frame > border").contains(
-            "box-shadow: inset 2px 2px #ffffff, inset -2px -2px #808080, \
-             inset 1px 1px #808080, inset -1px -1px #ffffff;"
-        ));
     }
 
     #[test]
@@ -403,7 +477,7 @@ mod tests {
     fn gtk4_draws_the_same_edges_as_gtk3() {
         let cs = ColorScheme::default();
         let (gtk3, gtk4) = (sheet(&cs), gtk4_bevels(&cs, TextUnits::ONE));
-        assert!(!gtk4.contains('%'), "a placeholder is left");
+        assert_filled(&gtk4);
         let shadow = |css: &str, sel: &str| {
             let r = rule(css, sel);
             let at = r.find("box-shadow: ").unwrap() + "box-shadow: ".len();
@@ -423,7 +497,6 @@ mod tests {
             ("button.flat:hover", "button.flat:hover"),
             ("entry, entry:focus", "entry, entry:focus-within"),
             ("scrollbar slider", "scrollbar > range > trough > slider"),
-            ("frame > border", "frame {"),
             (
                 ".frame, .frame:backdrop",
                 ".frame, .frame:backdrop, scrolledwindow.frame",
@@ -445,7 +518,10 @@ mod tests {
             ),
             ("combobox arrow", "dropdown arrow"),
             ("scale trough", "scale > trough"),
-            ("scale slider", "scale > trough > slider"),
+            (
+                "scale.horizontal.marks-before slider",
+                "scale > trough > slider",
+            ),
         ] {
             assert_eq!(shadow(&gtk4, sel4), shadow(&gtk3, sel3), "{sel4}");
         }
@@ -802,7 +878,7 @@ mod tests {
             ),
         ];
         for (css, selector, px) in nodes {
-            assert!(!css.contains('%'), "a placeholder is left");
+            assert_filled(css);
             let r = rule(css, selector);
             assert!(
                 r.contains(&format!("min-width: {px}px;\n  min-height: {px}px;")),
@@ -836,7 +912,7 @@ mod tests {
             ),
         ];
         for (css, selector, px) in nodes {
-            assert!(!css.contains('%'), "a placeholder is left");
+            assert_filled(css);
             assert!(
                 rule(css, selector).contains(&format!("min-width: {px}px;\n  min-height: {px}px;")),
                 "{selector}: {px} px"
@@ -860,5 +936,383 @@ mod tests {
             }
         }
         crate::pins::check("classic/gtk_choices_150", &got);
+    }
+
+    /// Decodes picture `name` of `files` into its width, height and straight RGBA bytes.
+    fn decoded(files: &[(String, Vec<u8>)], name: &str) -> (u32, u32, Vec<u8>) {
+        let bytes = &files.iter().find(|(n, _)| n == name).unwrap().1;
+        let mut r = png::Decoder::new(std::io::Cursor::new(bytes))
+            .read_info()
+            .unwrap();
+        let mut buf = vec![0; r.output_buffer_size().unwrap()];
+        let info = r.next_frame(&mut buf).unwrap();
+        (info.width, info.height, buf)
+    }
+
+    fn rgba((w, _, buf): &(u32, u32, Vec<u8>), x: u32, y: u32) -> [u8; 4] {
+        let i = ((y * w + x) * 4) as usize;
+        [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
+    }
+
+    fn opaque(c: Color) -> [u8; 4] {
+        [c.r, c.g, c.b, 255]
+    }
+
+    #[test]
+    fn a_horizontal_scale_takes_the_trackbars_pointed_thumb() {
+        let cs = ColorScheme::default();
+        let css = sheet(&cs);
+        let thumb = rule(&css, "scale slider, scale slider:hover");
+        for want in [
+            "min-width: 11px;\n  min-height: 21px;",
+            "margin: -7px -6px -10px -6px;",
+            "background-image: -gtk-scaled(url(\"assets/scale_thumb.png\"), url(\"assets/scale_thumb@2.png\"));",
+            "box-shadow: none;",
+        ] {
+            assert!(thumb.contains(want), "{want}");
+        }
+        assert!(
+            rule(&css, "scale slider:active, scale slider:disabled")
+                .contains("assets/scale_thumb_speckled.png")
+        );
+        let square = rule(&css, "scale.horizontal.marks-before slider");
+        assert!(square.contains("background-image: none;"));
+        assert!(square.contains("margin: -9px -6px;"));
+        let held = rule(
+            &css,
+            "scale.horizontal.marks-before slider:active, scale.horizontal.marks-before slider:disabled",
+        );
+        for want in [
+            "margin: -9px -6px;",
+            "dither.png",
+            "background-repeat: repeat;",
+            "background-position: 0 0;",
+        ] {
+            assert!(held.contains(want), "held square thumb: {want}");
+        }
+        assert!(square.contains(&format!(
+            "box-shadow: {};",
+            stack(&edge_rings(&cs, EdgeStyle::ButtonRaised))
+        )));
+        assert!(
+            rule(
+                &css,
+                "scale.vertical slider, scale.vertical slider:hover, scale.vertical slider:active"
+            )
+            .contains("min-width: 21px;\n  min-height: 11px;\n  margin: -6px -9px;")
+        );
+
+        let files = assets(&cs, TextUnits::ONE);
+        let tb = crate::trackbar::TrackBar::new(13, 18);
+        let lay = crate::trackbar::layout(&tb, 69, 315, 71);
+        for (name, enabled) in [
+            ("scale_thumb.png", true),
+            ("scale_thumb_speckled.png", false),
+        ] {
+            let mut own = Canvas::new(200, 400);
+            own.fill_rect(own.bounds(), cs.button_face);
+            crate::classic::trackbar::draw(
+                &mut own,
+                &crate::paint::classic_paint(&cs, 1),
+                &lay,
+                enabled,
+            );
+            let pic = decoded(&files, name);
+            assert_eq!((pic.0, pic.1), (11, 21), "{name}");
+            for y in 0..21 {
+                for x in 0..11 {
+                    let got = rgba(&pic, x, y);
+                    if got[3] == 0 {
+                        continue;
+                    }
+                    let at = own.get(lay.thumb.x + x as i32, lay.thumb.y + y as i32);
+                    let c = Color::rgb((at >> 16) as u8, (at >> 8) as u8, at as u8);
+                    assert_eq!(
+                        got,
+                        opaque(c),
+                        "{name} ({x}, {y}) is the trackbar's own pixel"
+                    );
+                }
+            }
+            assert_eq!(rgba(&pic, 0, 20)[3], 0, "{name}: clear beside the point");
+            assert_eq!(
+                rgba(&pic, 5, 20),
+                opaque(cs.button_dk_shadow),
+                "{name}: the point"
+            );
+        }
+        assert_ne!(
+            decoded(&files, "scale_thumb.png").2,
+            decoded(&files, "scale_thumb_speckled.png").2
+        );
+    }
+
+    #[test]
+    fn at_200_percent_the_scale_thumb_doubles() {
+        let cs = ColorScheme::default();
+        let double = TextUnits::new(200, 100);
+        let css = bevels(&cs, double);
+        let thumb = rule(&css, "scale slider, scale slider:hover");
+        assert!(
+            thumb.contains(
+                "min-width: 22px;\n  min-height: 42px;\n  margin: -14px -12px -24px -12px;"
+            )
+        );
+        assert!(
+            rule(&css, "scale.horizontal.marks-before slider").contains("margin: -19px -12px;")
+        );
+        let one = decoded(&assets(&cs, TextUnits::ONE), "scale_thumb.png");
+        let two = decoded(&assets(&cs, double), "scale_thumb.png");
+        assert_eq!((two.0, two.1), (22, 42));
+        for (x, y) in [(0, 0), (5, 10), (10, 15), (5, 20)] {
+            assert_eq!(
+                rgba(&two, 2 * x + 1, 2 * y + 1),
+                rgba(&one, x, y),
+                "({x}, {y})"
+            );
+        }
+    }
+
+    #[test]
+    fn a_frame_border_is_the_group_boxs_etched_line_broken_by_its_label() {
+        let cs = ColorScheme::default();
+        let css = sheet(&cs);
+        let border = rule(&css, "frame > border, frame > border:backdrop {");
+        for want in [
+            "border-style: solid;",
+            "border-width: 2px;",
+            "border-image-source: -gtk-scaled(url(\"assets/etched_border.png\"), url(\"assets/etched_border@2.png\"));",
+            "border-image-slice: 2;",
+            "padding: 0;",
+            "box-shadow: none;",
+        ] {
+            assert!(border.contains(want), "{want}");
+        }
+        assert!(
+            rule(&css, "frame > border.flat {")
+                .contains("margin: 0 -6px; border: none; border-image: none;")
+        );
+        assert!(
+            rule(&css, "frame > border.flat ~ label {").contains("margin-left: -6px; padding: 0;")
+        );
+        assert!(rule(&css, "frame {").contains("padding: 0 6px;"));
+        assert!(rule(&css, "frame > border {").contains("margin: 0 -6px;"));
+        assert!(rule(&css, "frame > label {").contains("padding: 0 2px;"));
+        let files = assets(&cs, TextUnits::ONE);
+        let pic = decoded(&files, "etched_border.png");
+        assert_eq!((pic.0, pic.1), (5, 5));
+        let (sh, hi) = (opaque(cs.button_shadow), opaque(cs.button_hilight));
+        for (x, y, want) in [
+            (2, 0, sh),
+            (2, 1, hi),
+            (2, 3, sh),
+            (2, 4, hi),
+            (0, 2, sh),
+            (1, 2, hi),
+            (3, 2, sh),
+            (4, 2, hi),
+        ] {
+            assert_eq!(rgba(&pic, x, y), want, "({x}, {y})");
+        }
+        let two = decoded(&files, "etched_border@2.png");
+        assert_eq!((two.0, rgba(&two, 4, 1), rgba(&two, 4, 2)), (10, sh, hi));
+    }
+
+    #[test]
+    fn spin_buttons_hide_gtks_icons_under_the_classic_arrows() {
+        let css = sheet(&ColorScheme::default());
+        let button = rule(
+            &css,
+            "spinbutton:not(.vertical) button, spinbutton:not(.vertical) button:hover,",
+        );
+        for want in [
+            "color: transparent;",
+            "-gtk-icon-shadow: none;",
+            "background-position: 50% calc(50% - 0.5px);",
+        ] {
+            assert!(button.contains(want), "{want}");
+        }
+        for (sel, pic) in [
+            ("spinbutton:not(.vertical) button.up, ", "arrow_up"),
+            ("spinbutton:not(.vertical) button.down, ", "arrow_down"),
+            (
+                "spinbutton:not(.vertical) button.up:disabled",
+                "arrow_up_greyed",
+            ),
+            (
+                "spinbutton:not(.vertical) button.down:disabled",
+                "arrow_down_greyed",
+            ),
+        ] {
+            assert!(
+                rule(&css, sel).contains(&format!(
+                    "background-image: -gtk-scaled(url(\"assets/{pic}.png\")"
+                )),
+                "{sel}"
+            );
+        }
+        assert!(
+            rule(&css, "spinbutton:not(.vertical) button:active, spinbutton:not(.vertical) button:backdrop:active")
+                .contains("background-position: calc(50% + 1px) calc(50% + 0.5px);")
+        );
+        assert!(
+            rule(&css, "spinbutton:not(.vertical) button:dir(ltr):last-child")
+                .contains("border-radius: 0;")
+        );
+    }
+
+    #[test]
+    fn a_switch_is_a_sunken_well_with_a_raised_thumb() {
+        let cs = ColorScheme::default();
+        let css = sheet(&cs);
+        let well = rule(&css, "switch, switch:hover");
+        assert!(well.contains(&format!(
+            "box-shadow: {};",
+            stack(&edge_rings(&cs, EdgeStyle::ButtonSunken))
+        )));
+        assert!(well.contains("background-color: @theme_base_color;"));
+        assert!(well.contains("border-radius: 0;"));
+        assert!(
+            rule(&css, "switch:checked, switch:backdrop:checked")
+                .contains("background-color: @theme_selected_bg_color;")
+        );
+        assert!(
+            rule(&css, "switch:disabled, switch:backdrop:disabled {")
+                .contains("background-color: @theme_bg_color;")
+        );
+        let slider = rule(&css, "switch slider, switch:hover slider");
+        assert!(slider.contains(&format!(
+            "box-shadow: {};",
+            stack(&edge_rings(&cs, EdgeStyle::ButtonRaised))
+        )));
+        assert!(slider.contains("margin: 2px;"));
+        assert!(
+            rule(
+                &css,
+                "switch:disabled slider, switch:backdrop:disabled slider"
+            )
+            .contains("dither.png")
+        );
+    }
+
+    #[test]
+    fn title_buttons_are_the_captions_own_buttons() {
+        let cs = ColorScheme::default();
+        let css = sheet(&cs);
+        let button = rule(&css, "button.titlebutton, button.titlebutton:hover");
+        for want in [
+            "padding: 0;",
+            "box-shadow: none;",
+            "background-image: none;",
+        ] {
+            assert!(button.contains(want), "{want}");
+        }
+        assert!(button.contains("button.titlebutton:not(.appmenu),"));
+        assert!(
+            rule(
+                &css,
+                "button.titlebutton.minimize + button.titlebutton.maximize"
+            )
+            .contains("margin-left: -6px;")
+        );
+        assert!(
+            rule(
+                &css,
+                "button.titlebutton.maximize + button.titlebutton.close,"
+            )
+            .contains("margin-left: -4px;")
+        );
+        let icon = rule(
+            &css,
+            "button.titlebutton.close > image, button.titlebutton.maximize > image",
+        );
+        assert!(icon.contains("margin: -1px 0;"));
+        assert!(icon.contains("color: transparent;"));
+        for (sel, pic) in [
+            ("button.titlebutton.close > image {", "caption_close"),
+            ("button.titlebutton.maximize > image {", "caption_maximize"),
+            (
+                ".maximized button.titlebutton.maximize > image {",
+                "caption_restore",
+            ),
+            ("button.titlebutton.minimize > image {", "caption_minimize"),
+            (
+                "button.titlebutton.close:active > image",
+                "caption_close_pressed",
+            ),
+            (
+                "button.titlebutton.maximize:active > image",
+                "caption_maximize_pressed",
+            ),
+            (
+                ".maximized button.titlebutton.maximize:active",
+                "caption_restore_pressed",
+            ),
+            (
+                "button.titlebutton.minimize:active > image",
+                "caption_minimize_pressed",
+            ),
+        ] {
+            assert!(
+                rule(&css, sel).contains(&format!("assets/{pic}.png")),
+                "{sel}"
+            );
+        }
+        let files = assets(&cs, TextUnits::ONE);
+        for (name, glyph) in [
+            ("close", Glyph::Close),
+            ("maximize", Glyph::Maximize),
+            ("restore", Glyph::Restore),
+            ("minimize", Glyph::Minimize),
+        ] {
+            for pressed in [false, true] {
+                let tag = if pressed { "_pressed" } else { "" };
+                let pic = decoded(&files, &format!("caption_{name}{tag}.png"));
+                assert_eq!((pic.0, pic.1), (16, 14));
+                let mut own = Canvas::new(16, 14);
+                let r = own.bounds();
+                draw_caption_button(&mut own, &cs, r, glyph, pressed, 1);
+                assert_eq!(
+                    pic.2,
+                    rgba_bytes(&own),
+                    "{name}{tag} is the caption's own button"
+                );
+            }
+        }
+        let pressed = decoded(&files, "caption_close_pressed.png");
+        assert_eq!(
+            rgba(&pressed, 0, 0),
+            opaque(cs.button_shadow),
+            "pressed: sunken"
+        );
+        let up = decoded(&files, "caption_close.png");
+        assert_eq!(rgba(&up, 0, 0), opaque(cs.button_hilight), "raised");
+    }
+
+    fn rgba_bytes(c: &Canvas) -> Vec<u8> {
+        c.pixels
+            .iter()
+            .flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8, (p >> 24) as u8])
+            .collect()
+    }
+
+    #[test]
+    fn the_new_pictures_pin_at_scale_1_and_2() {
+        let cs = ColorScheme::default();
+        let mut got = Vec::new();
+        for s in [1, 2] {
+            for (name, c) in ART.iter().zip(art(&cs, s, TextUnits::ONE)) {
+                if name.starts_with("caption_")
+                    || matches!(
+                        *name,
+                        "etched_border" | "scale_thumb" | "scale_thumb_speckled"
+                    )
+                {
+                    got.push((format!("{name} s{s}"), crate::pins::hash(&c)));
+                }
+            }
+        }
+        assert_eq!(got.len(), 2 * 11);
+        crate::pins::check("classic/gtk_parts", &got);
     }
 }
