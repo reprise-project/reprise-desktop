@@ -1,10 +1,24 @@
 //! The main window's edit box: its font, layout, status bar, drawing and access tree.
 
 use super::*;
+use crate::document::LineEnd;
 
 pub(crate) const EDIT_PX: u32 = 13;
-/// The status bar's zoom panel: "500%" between its text pads, clear of the grip.
+/// The status bar's fixed panels at 100% text: the caret's line and column (its least width,
+/// see [`position_panel_w`]), the line ends ("CRLF"), the encoding ("Western (CP1252)") and the
+/// zoom ("500%" clear of the grip).
+const POSITION_PANEL_W: i32 = 140;
+const LINE_END_PANEL_W: i32 = 56;
+const ENCODING_PANEL_W: i32 = 130;
 const ZOOM_PANEL_W: i32 = 76;
+
+/// The caret's field at 100% text: wide enough for line 99999999 at column 9999999.
+fn position_panel_w(ctx: &Ctx) -> i32 {
+    let widest = tr!("status-position", line = "99999999", column = "9999999");
+    let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
+    let fit = statusbar::fit_width(&ctx.text, &widest, px, statusbar::TEXT_PAD, u);
+    fit.max(POSITION_PANEL_W)
+}
 
 /// The text box's font, set in its italic face for an italic pick.
 pub(crate) struct EditFont {
@@ -196,6 +210,18 @@ impl Notepad {
         if !self.status_bar {
             return None;
         }
+        let panel = |text: String, width: i32| Panel {
+            text,
+            width,
+            pad: statusbar::TEXT_PAD,
+            icon: None,
+        };
+        let line_end = match self.format.line_end {
+            LineEnd::Lf => "lf",
+            LineEnd::Crlf => "crlf",
+            LineEnd::Cr => "cr",
+        };
+        let encoding = ENCODINGS[self.format.encoding_row()].0;
         let bar = StatusBar {
             panels: vec![
                 Panel {
@@ -212,18 +238,10 @@ impl Notepad {
                     pad: statusbar::TEXT_PAD,
                     icon: None,
                 },
-                Panel {
-                    text: self.bar_text(),
-                    width: 356,
-                    pad: statusbar::TEXT_PAD,
-                    icon: None,
-                },
-                Panel {
-                    text: format!("{}%", self.zoom),
-                    width: ZOOM_PANEL_W,
-                    pad: statusbar::TEXT_PAD,
-                    icon: None,
-                },
+                panel(self.bar_text(), position_panel_w(ctx)),
+                panel(tr!("status-line-end", end = line_end), LINE_END_PANEL_W),
+                panel(encoding.to_string(), ENCODING_PANEL_W),
+                panel(tr!("status-zoom", percent = self.zoom), ZOOM_PANEL_W),
             ],
             grip: !ctx.maximized,
             slider: None,

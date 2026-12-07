@@ -1082,7 +1082,10 @@ fn the_bars_and_the_file_dialog_grow_with_the_text_size() {
     let (bar, sr) = np.status(&ctx).expect("the status bar is on");
     assert_eq!(sr, Rect::new(0, 328 - 44, 568, 44));
     let panels = statusbar::layout(&bar, sr, ctx.theme.text);
-    assert_eq!(panels[1].width, 712);
+    assert!(
+        panels[1].width >= 280,
+        "the caret's field grows with the text"
+    );
     np.open_dialog();
     let kid = np.children().into_iter().find(|c| c.id == OPEN).unwrap();
     np.open = None;
@@ -1370,6 +1373,61 @@ fn sample_dlg(title: &str, accept_label: &str, mode: DlgMode) -> FileDlg {
         },
         places(),
     )
+}
+
+#[test]
+fn a_large_caret_position_shows_whole_and_every_field_fits_at_100_percent() {
+    use reprisekit::interface::Interface;
+    let mut np = Notepad::new(None);
+    np.status_bar = true;
+    let mut ctx = test_ctx();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        ctx.theme = reprisekit::interfaces::theme_for(look);
+        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+        let (bar, r) = np.status(&ctx).expect("the status bar");
+        let panels = statusbar::layout(&bar, r, ctx.theme.text);
+        let at = tr!("status-position", line = "1234567", column = "12345");
+        let room = panels[1].width - 2 * statusbar::TEXT_PAD;
+        let px = ctx.theme.fonts.size_px;
+        assert_eq!(ctx.text.ellipsize(&at, room, false, px), at, "{look:?}");
+        let last = panels.last().expect("the zoom field");
+        assert!(
+            last.right() <= 568,
+            "{look:?}: the zoom field ends at {}",
+            last.right()
+        );
+        assert!(panels[0].width > 0, "{look:?}: the page field keeps room");
+    }
+}
+
+#[test]
+fn the_status_bar_shows_the_files_line_ends_and_encoding() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let shown = |name: &str, bytes: &[u8]| {
+        let path = tmp.path().join(name);
+        std::fs::write(&path, bytes).expect("write");
+        let mut np = Notepad::new(Some(path));
+        np.status_bar = true;
+        let (bar, _) = np.status(&test_ctx()).expect("the status bar");
+        let texts: Vec<String> = bar.panels.iter().map(|p| p.text.clone()).collect();
+        (texts[2].clone(), texts[3].clone(), texts[4].clone())
+    };
+    let utf16: Vec<u8> = [0xFF, 0xFE]
+        .into_iter()
+        .chain("a\r\nb".encode_utf16().flat_map(u16::to_le_bytes))
+        .collect();
+    assert_eq!(
+        shown("crlf.txt", b"one\r\ntwo"),
+        ("CRLF".into(), "UTF-8".into(), "100%".into())
+    );
+    assert_eq!(shown("utf16.txt", &utf16).0, "CRLF");
+    assert_eq!(shown("utf16.txt", &utf16).1, "UTF-16 LE");
+    assert_eq!(shown("cr.txt", b"one\rtwo").0, "CR");
+    let latin1 = shown("latin1.txt", b"caf\xe9\n");
+    assert_eq!(
+        (latin1.0.as_str(), latin1.1.as_str()),
+        ("LF", "Western (CP1252)")
+    );
 }
 
 #[test]

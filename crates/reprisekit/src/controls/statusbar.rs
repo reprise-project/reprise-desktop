@@ -78,6 +78,11 @@ pub struct StatusBar {
     pub slider: Option<Slider>,
 }
 
+/// The 100% width a panel inset by `pad` needs to show `text` at `px` whole at text `u`.
+pub fn fit_width(r: &TextRenderer, text: &str, px: u32, pad: i32, u: TextUnits) -> i32 {
+    u.design(r.measure(text, false, px) + 2 * pad)
+}
+
 /// The fixed panels' widths and the gaps between all the panels.
 fn fixed_width(sb: &StatusBar, u: TextUnits) -> i32 {
     let fixed: i32 = sb

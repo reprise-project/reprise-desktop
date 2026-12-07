@@ -12,6 +12,14 @@ edit-name = Text editor
 status-position = Ln { $line }, Col { $column }
 # The page of a file shown a page at a time; plain digits.
 status-page = Page { $page } of { $pages }
+# The line ends a save writes; $end is crlf, cr or lf.
+status-line-end =
+    { $end ->
+        [crlf] CRLF
+        [cr] CR
+       *[lf] LF
+    }
+status-zoom = { NUMBER($percent, useGrouping: "false") }%
 
 ## The menu bar
 menu-file = &File
