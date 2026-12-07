@@ -1,10 +1,11 @@
 //! The Sounds and Audio Devices sheet model. Nothing here talks to PipeWire: the host feeds it [`Snapshot`]s
-//! and applies the [`Change`]s it hands back. Every change waits for Apply.
+//! and the meters' levels, and applies the [`Change`]s it hands back. Every change waits for Apply.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use reprisekit::controls::form::{self, Control, Form, Item};
-use reprisekit::controls::listbox::ListBox;
+use reprisekit::controls::listbox::{self, ListBox};
+use reprisekit::controls::peakmeter::PeakMeter;
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::DialogFont;
@@ -14,9 +15,10 @@ use reprisekit::trackbar::{self, TrackBar};
 use repriseconf::config::OnConnect;
 
 use crate::appicons::AppIcon;
+use crate::pipewire::meters::Target;
 use crate::pipewire::{App, Device, Snapshot};
 
-pub const CLIENT: (i32, i32) = (361, 482);
+pub const CLIENT: (i32, i32) = (361, 490);
 
 fn tabs() -> [String; 2] {
     [tr!("tab-audio"), tr!("tab-apps")]
@@ -27,12 +29,12 @@ pub const APPS: usize = 1;
 const STEPS: usize = 21;
 const ICON_CELL: i32 = 41;
 const ICON_PX: i32 = 32;
-const LIST_ROWS: usize = 4;
+/// The tall rows a device list shows whole.
+const LIST_ROWS: usize = 2;
 
 struct Row {
     sink: bool,
     group: &'static str,
-    icon: &'static str,
     list: &'static str,
     set_default: &'static str,
     toggle: &'static str,
@@ -48,7 +50,6 @@ struct Row {
 const SINK: Row = Row {
     sink: true,
     group: "sink_group",
-    icon: "sink_icon",
     list: "sink_list",
     set_default: "sink_set_default",
     toggle: "sink_toggle",
@@ -64,7 +65,6 @@ const SINK: Row = Row {
 const SOURCE: Row = Row {
     sink: false,
     group: "source_group",
-    icon: "source_icon",
     list: "source_list",
     set_default: "source_set_default",
     toggle: "source_toggle",
@@ -78,8 +78,8 @@ const SOURCE: Row = Row {
 };
 
 const SINK_Y: i32 = 47;
-const SOURCE_Y: i32 = 225;
-const GROUP_H: i32 = 166;
+const SOURCE_Y: i32 = 229;
+const GROUP_H: i32 = 170;
 
 /// `[sounds] on_connect`'s combo under the two groups, its rows in [`OnConnect::ALL`]'s order.
 const CONNECT_LABEL: &str = "connect_label";
@@ -120,7 +120,7 @@ fn app_apart() -> String {
 }
 /// The volume row's top: the same 12 px above the group's bottom edge
 /// as on the Audio page.
-const APP_TRACK_Y: i32 = SOURCE_Y + 128;
+const APP_TRACK_Y: i32 = SOURCE_Y + 132;
 /// The output row sits over the volume row.
 const APP_OUTPUT_Y: i32 = APP_TRACK_Y - 37;
 
@@ -128,16 +128,22 @@ const APP_OUTPUT_Y: i32 = APP_TRACK_Y - 37;
 pub const SPEAKER_ICON: &str = "audio-speakers";
 pub const MIC_ICON: &str = "audio-input-microphone";
 
-/// The theme's speaker and microphone, at 32 px for the group boxes and
-/// `small_px` for the list rows. A missing one becomes Reprise's own picture
-/// in a group box and nothing in a row.
+/// The theme's speaker and microphone at `px`, the device rows' icon edge. A missing one becomes
+/// Reprise's own picture.
 #[derive(Default)]
 pub struct Icons {
     pub speaker: Option<Canvas>,
     pub mic: Option<Canvas>,
-    pub speaker_small: Option<Canvas>,
-    pub mic_small: Option<Canvas>,
-    pub small_px: i32,
+    pub px: i32,
+}
+
+impl Icons {
+    /// The playback and recording rows' icons, Reprise's own standing in for a missing one.
+    fn rows(self) -> [Canvas; 2] {
+        let px = if self.px > 0 { self.px } else { ICON_PX };
+        [(self.speaker, SPEAKER_ICON), (self.mic, MIC_ICON)]
+            .map(|(icon, name)| icon.unwrap_or_else(|| own_icon(name, px)))
+    }
 }
 
 /// What the user has picked, before Apply. Device indices are into the
@@ -214,8 +220,11 @@ pub struct Sheet {
     /// Per direction, the default a Disable moved the pick off, by
     /// `node.name`: an Enable of the same card puts it back.
     displaced: [Option<String>; 2],
-    small: [Option<Canvas>; 2],
-    small_px: i32,
+    /// The playback and recording rows' icon, and the edge it was looked up at.
+    icons: [Canvas; 2],
+    icon_px: i32,
+    /// Each metered device's level; `None` draws no meters (no recorder to read them).
+    levels: Option<HashMap<Target, f64>>,
     app_icons: BTreeMap<String, AppIcon>,
     /// The list's rows: each one's `App::key` and `App::program`.
     shown_apps: Vec<(String, String)>,
@@ -226,10 +235,8 @@ pub struct Sheet {
 
 impl Sheet {
     pub fn new(snap: &Snapshot, icons: Icons, connect: OnConnect) -> Sheet {
-        let speaker = icons.speaker.unwrap_or_else(|| own_icon(SPEAKER_ICON));
-        let mut items = row_items(&SINK, SINK_Y, &tr!("group-playback"), speaker);
-        let mic = icons.mic.unwrap_or_else(|| own_icon(MIC_ICON));
-        items.extend(row_items(&SOURCE, SOURCE_Y, &tr!("group-recording"), mic));
+        let mut items = row_items(&SINK, SINK_Y, &tr!("group-playback"));
+        items.extend(row_items(&SOURCE, SOURCE_Y, &tr!("group-recording")));
         items.push(Item::label_at(
             CONNECT_LABEL,
             21,
@@ -255,8 +262,9 @@ impl Sheet {
             pending: Pending::from_snapshot(snap),
             shown: [Vec::new(), Vec::new()],
             displaced: [None, None],
-            small: [icons.speaker_small, icons.mic_small],
-            small_px: icons.small_px,
+            icon_px: icons.px,
+            icons: icons.rows(),
+            levels: None,
             app_icons: BTreeMap::new(),
             shown_apps: Vec::new(),
             connect,
@@ -411,16 +419,17 @@ impl Sheet {
         devices.chain(cards).collect()
     }
 
-    fn entry_text(&self, e: Entry, sink: bool) -> (String, bool) {
+    /// A row's name, its state line and whether it greys.
+    fn entry_text(&self, e: Entry, sink: bool) -> (String, String, bool) {
         match e {
             Entry::Device(i) => {
                 let d = &self.list(sink)[i];
                 if !self.device_on(d) {
-                    (tr!("entry-disabled", name = d.label.as_str()), true)
+                    (d.label.clone(), tr!("state-disabled"), true)
                 } else if self.pick(sink) == Some(i) {
-                    (tr!("entry-default", name = d.label.as_str()), false)
+                    (d.label.clone(), tr!("state-default"), false)
                 } else {
-                    (d.label.clone(), false)
+                    (d.label.clone(), tr!("state-ready"), false)
                 }
             }
             Entry::Card(id) => {
@@ -431,12 +440,77 @@ impl Sheet {
                     .find(|c| c.id == id)
                     .map_or_else(String::new, |c| c.label.clone());
                 if self.card_on(id) {
-                    (label, false)
+                    (label, String::new(), false)
                 } else {
-                    (tr!("entry-disabled", name = label), true)
+                    (label, tr!("state-disabled"), true)
                 }
             }
         }
+    }
+
+    /// A device row's meter target: the sink's monitor or the source itself.
+    fn target(&self, d: &Device, sink: bool) -> Option<Target> {
+        match sink {
+            true => Target::monitor(&self.applied, d),
+            false => Target::source(&self.applied, d),
+        }
+    }
+
+    /// The nodes the Audio page's rows meter while it is open: every listed device but a muted
+    /// or disabled one, whose meter lies flat.
+    pub fn meter_targets(&self) -> Vec<Target> {
+        if self.sheet.tabs.open != AUDIO {
+            return Vec::new();
+        }
+        [true, false]
+            .into_iter()
+            .flat_map(|sink| self.list(sink).iter().map(move |d| (sink, d)))
+            .filter(|(_, d)| !d.mute && self.device_on(d))
+            .filter_map(|(sink, d)| self.target(d, sink))
+            .collect()
+    }
+
+    /// Takes the meters' levels by target, `None` for no meters at all. True when a row's meter
+    /// moved.
+    pub fn set_levels(&mut self, levels: Option<HashMap<Target, f64>>) -> bool {
+        if levels == self.levels {
+            return false;
+        }
+        self.levels = levels;
+        for ids in [&SINK, &SOURCE] {
+            let meters = self.row_meters(ids.sink);
+            if let Some(Control::ListBox { list, .. }) = self.sheet.pages[AUDIO]
+                .item_mut(ids.list)
+                .map(|i| &mut i.control)
+            {
+                list.meters = meters;
+            }
+        }
+        true
+    }
+
+    /// Each row's meter, none for an off card's row; flat and greyed for a muted or disabled
+    /// device. Empty without levels or rows.
+    fn row_meters(&self, sink: bool) -> Vec<Option<PeakMeter>> {
+        let Some(levels) = &self.levels else {
+            return Vec::new();
+        };
+        let entries = self.entries(sink);
+        (entries.iter())
+            .map(|e| {
+                let Entry::Device(i) = *e else {
+                    return None;
+                };
+                let d = &self.list(sink)[i];
+                let t = self.target(d, sink)?;
+                let enabled = !d.mute && self.device_on(d);
+                let level = match enabled {
+                    true => levels.get(&t).copied().unwrap_or(0.0),
+                    false => 0.0,
+                };
+                Some(PeakMeter { level, enabled })
+            })
+            .collect()
     }
 
     /// The entry the list of `ids` has selected, found again in the
@@ -635,13 +709,14 @@ impl Sheet {
     }
 
     /// The size the device lists' icons were looked up at.
-    pub fn small_px(&self) -> i32 {
-        self.small_px
+    pub fn icon_px(&self) -> i32 {
+        self.icon_px
     }
 
-    /// The device lists' speaker and microphone looked up again at `px`.
-    pub fn set_small_icons(&mut self, px: i32, small: [Option<Canvas>; 2]) {
-        (self.small_px, self.small) = (px, small);
+    /// The device rows' speaker and microphone looked up again at `icons.px`.
+    pub fn set_icons(&mut self, icons: Icons) {
+        self.icon_px = icons.px;
+        self.icons = icons.rows();
         self.write();
     }
 
@@ -841,7 +916,7 @@ impl Sheet {
         let k = usize::from(!ids.sink);
         let old = self.selected(ids);
         let entries = self.entries(ids.sink);
-        let rows: Vec<(String, bool)> = entries
+        let rows: Vec<(String, String, bool)> = entries
             .iter()
             .map(|&e| self.entry_text(e, ids.sink))
             .collect();
@@ -876,14 +951,19 @@ impl Sheet {
             None => (tr!("disable"), false),
         };
         let has_device = !self.list(ids.sink).is_empty();
-        let icon = self.small[k].clone();
+        let icon = Some(self.icons[k].clone());
+        let meters = self.row_meters(ids.sink);
         let page = &mut self.sheet.pages[AUDIO];
         if let Some(item) = page.item_mut(ids.list) {
-            let (items, greyed): (Vec<String>, Vec<bool>) = if rows.is_empty() {
-                (vec![(ids.empty)()], vec![true])
-            } else {
-                rows.into_iter().unzip()
-            };
+            let (mut items, mut detail, mut greyed) = (Vec::new(), Vec::new(), Vec::new());
+            for (name, state, grey) in rows {
+                items.push(name);
+                detail.push(state);
+                greyed.push(grey);
+            }
+            if items.is_empty() {
+                (items, greyed) = (vec![(ids.empty)()], vec![true]);
+            }
             let top = match &item.control {
                 Control::ListBox { list, .. } if list.items.len() == items.len() => list.top,
                 _ => 0,
@@ -893,8 +973,13 @@ impl Sheet {
             } else {
                 vec![icon; entries.len()]
             };
-            let mut list = ListBox::new(items, None);
-            list.greyed = greyed;
+            let mut list = ListBox {
+                greyed,
+                detail,
+                tall: true,
+                meters,
+                ..ListBox::new(items, None)
+            };
             list.top = top;
             if let Some(i) = sel {
                 list.select(i, LIST_ROWS);
@@ -1193,8 +1278,8 @@ fn row_changes(
     }
 }
 
-fn row_items(ids: &Row, y: i32, title: &str, icon: Canvas) -> Vec<Item> {
-    let inset = (ICON_CELL - ICON_PX) / 2;
+fn row_items(ids: &Row, y: i32, title: &str) -> Vec<Item> {
+    let list_h = LIST_ROWS as i32 * listbox::TALL_ROW_H + 4;
     vec![
         Item::new(
             ids.group,
@@ -1205,17 +1290,8 @@ fn row_items(ids: &Row, y: i32, title: &str, icon: Canvas) -> Vec<Item> {
             },
         ),
         Item::new(
-            ids.icon,
-            Rect::new(28 + inset, y + 18 + inset, ICON_PX, ICON_PX),
-            Control::Picture {
-                canvas: Some(icon),
-                frame: 0,
-                sharp: None,
-            },
-        ),
-        Item::new(
             ids.list,
-            Rect::new(70, y + 18, 261, 72),
+            Rect::new(31, y + 18, 300, list_h),
             Control::ListBox {
                 list: ListBox::new(Vec::new(), None),
                 icons: Vec::new(),
@@ -1225,36 +1301,36 @@ fn row_items(ids: &Row, y: i32, title: &str, icon: Canvas) -> Vec<Item> {
             true => tr!("playback-devices"),
             false => tr!("recording-devices"),
         }),
-        // The row fills the list's width: two 74 px buttons and the
-        // 105 px Volume..., 4 px apart.
+        // Two 74 px buttons and the 105 px Volume..., 4 px apart, end
+        // under the list's right edge.
         Item::new(
             ids.set_default,
-            Rect::new(70, y + 96, 74, 23),
+            Rect::new(70, y + 100, 74, 23),
             button(&tr!("set-default"), false),
         ),
         Item::new(
             ids.toggle,
-            Rect::new(148, y + 96, 74, 23),
+            Rect::new(148, y + 100, 74, 23),
             button(&tr!("disable"), false),
         ),
         Item::new(
             ids.mixer,
-            Rect::new(226, y + 96, 105, 23),
+            Rect::new(226, y + 100, 105, 23),
             button(&(ids.mixer_label)(), true),
         ),
         // A label's text is drawn from the rect's left edge, centred in its
         // height.
-        Item::label_at(ids.volume_label, 71, y + 132, 44, &tr!("volume-label")),
+        Item::label_at(ids.volume_label, 71, y + 136, 44, &tr!("volume-label")),
         Item::new(
             ids.track,
-            Rect::new(120, y + 128, 130, trackbar::HEIGHT),
+            Rect::new(120, y + 132, 130, trackbar::HEIGHT),
             Control::TrackBar(TrackBar::new(0, STEPS)),
         )
         .valued_by(ids.percent),
-        Item::label_at(ids.percent, 256, y + 132, 30, ""),
+        Item::label_at(ids.percent, 256, y + 136, 30, ""),
         Item::new(
             ids.mute,
-            Rect::new(290, y + 136, 13, 13),
+            Rect::new(290, y + 140, 13, 13),
             Control::Check {
                 label: tr!("mute"),
                 checked: false,
@@ -1293,8 +1369,8 @@ impl Pending {
 
 /// Reprise's own picture for theme icon `name` at the group boxes' size. The form draws a
 /// scale 1 picture's pixels as whole cells, as a scale 2 drawing of these would.
-fn own_icon(name: &str) -> Canvas {
-    reprisekit::art::standin::draw(&[name], ICON_PX, 1)
+fn own_icon(name: &str, px: i32) -> Canvas {
+    reprisekit::art::standin::draw(&[name], px, 1)
 }
 
 #[cfg(test)]
@@ -1368,17 +1444,18 @@ mod tests {
     }
 
     #[test]
-    fn a_group_the_theme_has_no_icon_for_wears_reprises_speaker_or_microphone() {
+    fn a_row_the_theme_has_no_icon_for_wears_reprises_speaker_or_microphone() {
         let s = sheet(&fixture());
-        for (id, name) in [(SINK.icon, SPEAKER_ICON), (SOURCE.icon, MIC_ICON)] {
-            let Some(Control::Picture {
-                canvas: Some(c), ..
-            }) = s.sheet.open().item(id).map(|i| &i.control)
+        for (id, name) in [(SINK.list, SPEAKER_ICON), (SOURCE.list, MIC_ICON)] {
+            let Some(Control::ListBox { icons, .. }) = s.sheet.open().item(id).map(|i| &i.control)
             else {
-                panic!("{id} is a picture with a canvas");
+                panic!("{id} is a list");
             };
             let own = reprisekit::art::standin::draw(&[name], ICON_PX, 1);
-            assert!(c.pixels == own.pixels, "{id} wears Reprise's {name}");
+            for icon in icons {
+                let icon = icon.as_ref().expect("every row wears an icon");
+                assert!(icon.pixels == own.pixels, "{id} wears Reprise's {name}");
+            }
         }
     }
 
@@ -1390,6 +1467,18 @@ mod tests {
             s.tabs.labels.into_iter().zip(s.pages).collect()
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    /// A device list's rows as "name (state)", or the name alone where the state line is empty.
+    fn rows(l: &ListBox) -> Vec<String> {
+        (l.items.iter().enumerate())
+            .map(
+                |(i, name)| match l.detail.get(i).filter(|d| !d.is_empty()) {
+                    Some(d) => format!("{name} ({d})"),
+                    None => name.clone(),
+                },
+            )
+            .collect()
     }
 
     fn list(s: &Sheet, id: &str) -> ListBox {
@@ -1448,11 +1537,11 @@ mod tests {
         let mut s = sheet(&fixture());
         assert_eq!(
             rect_of(&s, SINK.mixer),
-            Rect::new(226, SINK_Y + 96, 105, 23)
+            Rect::new(226, SINK_Y + 100, 105, 23)
         );
         assert_eq!(
             rect_of(&s, SOURCE.mixer),
-            Rect::new(226, SOURCE_Y + 96, 105, 23)
+            Rect::new(226, SOURCE_Y + 100, 105, 23)
         );
         assert_eq!(
             rect_of(&s, SINK.mixer).right(),
@@ -1475,18 +1564,21 @@ mod tests {
         let s = sheet(&fixture());
         let l = list(&s, SINK.list);
         assert_eq!(
-            l.items,
+            rows(&l),
             vec![
-                "Dummy Output",
-                "Speaker (Default)",
+                "Dummy Output (Ready)",
+                "Speaker (Default Device)",
                 "USB Headset (Disabled)"
             ]
         );
         assert_eq!(l.greyed, vec![false, false, true]);
         assert_eq!(l.selected, Some(1), "the default is selected");
         assert_eq!(
-            list(&s, SOURCE.list).items,
-            vec!["Built-in Microphone (Default)", "USB Headset (Disabled)"]
+            rows(&list(&s, SOURCE.list)),
+            vec![
+                "Built-in Microphone (Default Device)",
+                "USB Headset (Disabled)"
+            ]
         );
         assert_eq!(
             button_state(&s, SINK.set_default),
@@ -1503,7 +1595,10 @@ mod tests {
         select(&mut s, SINK.list, 0);
         assert!(button_state(&s, SINK.set_default).1);
         press_button(&mut s, SINK.set_default);
-        assert_eq!(list(&s, SINK.list).items[0], "Dummy Output (Default)");
+        assert_eq!(
+            rows(&list(&s, SINK.list))[0],
+            "Dummy Output (Default Device)"
+        );
         assert_eq!(track(&s, SINK.track).pos, 20, "Dummy Output's own volume");
         assert_eq!(
             s.event(propsheet::Event::Apply),
@@ -1526,13 +1621,14 @@ mod tests {
         press_button(&mut s, SINK.toggle);
         let l = list(&s, SINK.list);
         assert_eq!(
-            l.items[0], "Dummy Output (Default)",
+            rows(&l)[0],
+            "Dummy Output (Default Device)",
             "the next enabled device"
         );
-        assert_eq!(l.items[1], "Speaker (Disabled)");
+        assert_eq!(rows(&l)[1], "Speaker (Disabled)");
         assert_eq!(button_state(&s, SINK.toggle).0, "&Enable");
         assert_eq!(
-            list(&s, SOURCE.list).items[0],
+            rows(&list(&s, SOURCE.list))[0],
             "Built-in Microphone (Disabled)"
         );
         assert!(!track(&s, SOURCE.track).enabled);
@@ -1552,7 +1648,7 @@ mod tests {
             "no device to make default yet"
         );
         press_button(&mut s, SINK.toggle);
-        assert_eq!(list(&s, SINK.list).items[2], "USB Headset");
+        assert_eq!(rows(&list(&s, SINK.list))[2], "USB Headset");
         assert_eq!(
             s.event(propsheet::Event::Apply),
             Outcome::Apply(vec![Change::Profile(41, 2)])
@@ -1575,10 +1671,10 @@ mod tests {
         press_button(&mut s, SINK.toggle);
         press_button(&mut s, SINK.toggle);
         assert!(!s.dirty(), "nothing is left to apply");
-        assert_eq!(list(&s, SINK.list).items[1], "Speaker (Default)");
+        assert_eq!(rows(&list(&s, SINK.list))[1], "Speaker (Default Device)");
         assert_eq!(
-            list(&s, SOURCE.list).items[0],
-            "Built-in Microphone (Default)"
+            rows(&list(&s, SOURCE.list))[0],
+            "Built-in Microphone (Default Device)"
         );
         assert!(track(&s, SOURCE.track).enabled);
     }
@@ -1604,9 +1700,9 @@ mod tests {
         s.refresh(&next);
         let l = list(&s, SINK.list);
         assert_eq!(
-            l.items,
+            rows(&l),
             vec![
-                "Loopback (Default)",
+                "Loopback (Default Device)",
                 "Built-in Audio (Disabled)",
                 "USB Headset (Disabled)"
             ]
@@ -1717,11 +1813,92 @@ mod tests {
         s.refresh(&next);
 
         assert_eq!(s.pending.sink, Some(1), "still auto_null");
-        assert_eq!(list(&s, SINK.list).items[1], "Dummy Output (Default)");
+        assert_eq!(
+            rows(&list(&s, SINK.list))[1],
+            "Dummy Output (Default Device)"
+        );
         assert_eq!(
             s.event(propsheet::Event::Apply),
             Outcome::Apply(vec![Change::Default(51)])
         );
+    }
+
+    fn meters(s: &Sheet, id: &str) -> Vec<Option<PeakMeter>> {
+        list(s, id).meters
+    }
+
+    #[test]
+    fn every_unmuted_enabled_device_is_metered_while_the_audio_page_is_open() {
+        let snap = fixture();
+        let mut s = sheet(&snap);
+        let monitor = |i: usize| Target::monitor(&snap, &snap.sinks[i]).unwrap();
+        assert_eq!(
+            s.meter_targets(),
+            [monitor(0), monitor(1)],
+            "the muted microphone is not recorded"
+        );
+        let mut live = snap.clone();
+        live.sources[0].mute = false;
+        s.refresh(&live);
+        let mic = Target::source(&live, &live.sources[0]).unwrap();
+        assert_eq!(s.meter_targets(), [monitor(0), monitor(1), mic]);
+        s.open(APPS);
+        assert_eq!(
+            s.meter_targets(),
+            [],
+            "the Applications page meters nothing"
+        );
+        s.open(AUDIO);
+        live.sources.clear();
+        s.refresh(&live);
+        assert_eq!(s.meter_targets(), [monitor(0), monitor(1)], "the mic left");
+        select(&mut s, SINK.list, 1);
+        press_button(&mut s, SINK.toggle);
+        assert_eq!(
+            s.meter_targets(),
+            [monitor(0)],
+            "a device to be disabled is not recorded"
+        );
+    }
+
+    #[test]
+    fn each_device_row_shows_its_level_a_muted_one_lies_flat_and_greyed() {
+        let snap = fixture();
+        let mut s = sheet(&snap);
+        assert_eq!(meters(&s, SINK.list), [], "no meters before levels come");
+        let speaker = Target::monitor(&snap, &snap.sinks[1]).unwrap();
+        let levels = HashMap::from([(speaker, 0.5)]);
+        assert!(s.set_levels(Some(levels.clone())));
+        assert!(!s.set_levels(Some(levels)), "the same levels move nothing");
+        let on = |level| {
+            Some(PeakMeter {
+                level,
+                enabled: true,
+            })
+        };
+        assert_eq!(
+            meters(&s, SINK.list),
+            [on(0.0), on(0.5), None],
+            "the off card's row has none"
+        );
+        let flat = Some(PeakMeter {
+            level: 0.0,
+            enabled: false,
+        });
+        assert_eq!(
+            meters(&s, SOURCE.list),
+            [flat, None],
+            "the muted microphone"
+        );
+        select(&mut s, SINK.list, 1);
+        press_button(&mut s, SINK.toggle);
+        assert_eq!(
+            meters(&s, SINK.list)[1],
+            flat,
+            "a device to be disabled lies flat"
+        );
+        assert!(s.set_levels(None));
+        assert_eq!(meters(&s, SINK.list), [], "no recorder, no meters");
     }
 
     #[test]
@@ -1729,10 +1906,10 @@ mod tests {
         let s = sheet(&Snapshot::default());
 
         let l = list(&s, SINK.list);
-        assert_eq!(l.items, vec!["No Playback Devices"]);
+        assert_eq!(rows(&l), vec!["No Playback Devices"]);
         assert_eq!(l.greyed, vec![true]);
         assert_eq!(l.selected, None);
-        assert_eq!(list(&s, SOURCE.list).items, vec!["No Recording Devices"]);
+        assert_eq!(rows(&list(&s, SOURCE.list)), vec!["No Recording Devices"]);
         assert!(!button_state(&s, SINK.set_default).1);
         assert!(!button_state(&s, SINK.toggle).1);
         assert!(
@@ -1775,25 +1952,24 @@ mod tests {
         let page = s.sheet.open();
         let rect = |id: &str| page.item(id).expect("item exists").rect;
 
-        assert_eq!(rect(SINK.group), Rect::new(21, 47, 320, 166));
-        assert_eq!(rect(SOURCE.group), Rect::new(21, 225, 320, 166));
-        assert_eq!(rect(SINK.icon), Rect::new(32, 69, 32, 32));
-        assert_eq!(rect(SINK.list), Rect::new(70, 65, 261, 72));
-        assert_eq!(rect(SINK.set_default), Rect::new(70, 143, 74, 23));
-        assert_eq!(rect(SINK.toggle), Rect::new(148, 143, 74, 23));
-        assert_eq!(rect(SINK.volume_label), Rect::new(71, 179, 44, 13));
-        assert_eq!(rect(SINK.track), Rect::new(120, 175, 130, trackbar::HEIGHT));
-        assert_eq!(rect(SINK.percent), Rect::new(256, 179, 30, 13));
-        assert_eq!(rect(SINK.mute), Rect::new(290, 183, 13, 13));
-        assert_eq!(rect(SOURCE.list), Rect::new(70, 243, 261, 72));
+        assert_eq!(rect(SINK.group), Rect::new(21, 47, 320, 170));
+        assert_eq!(rect(SOURCE.group), Rect::new(21, 229, 320, 170));
+        assert_eq!(rect(SINK.list), Rect::new(31, 65, 300, 76));
+        assert_eq!(rect(SINK.set_default), Rect::new(70, 147, 74, 23));
+        assert_eq!(rect(SINK.toggle), Rect::new(148, 147, 74, 23));
+        assert_eq!(rect(SINK.volume_label), Rect::new(71, 183, 44, 13));
+        assert_eq!(rect(SINK.track), Rect::new(120, 179, 130, trackbar::HEIGHT));
+        assert_eq!(rect(SINK.percent), Rect::new(256, 183, 30, 13));
+        assert_eq!(rect(SINK.mute), Rect::new(290, 187, 13, 13));
+        assert_eq!(rect(SOURCE.list), Rect::new(31, 247, 300, 76));
         assert_eq!(s.sheet.tabs.labels, vec!["Audio", "Applications"]);
     }
 
     #[test]
     fn the_connect_combo_sits_under_the_groups() {
         let s = sheet(&fixture());
-        assert_eq!(rect_of(&s, CONNECT_LABEL), Rect::new(21, 399, 220, 13));
-        assert_eq!(rect_of(&s, CONNECT), Rect::new(21, 415, 220, 21));
+        assert_eq!(rect_of(&s, CONNECT_LABEL), Rect::new(21, 407, 220, 13));
+        assert_eq!(rect_of(&s, CONNECT), Rect::new(21, 423, 220, 21));
         let rows: Vec<String> = connect_rows().into();
         assert_eq!(combo(&s, CONNECT), (rows, 0, true));
     }
@@ -1832,12 +2008,16 @@ mod tests {
         );
     }
 
-    /// The Audio page under each interface, the connect combo under the two groups.
+    /// The Audio page under each interface at scale 1 and 2: the device rows with their
+    /// meters (the speaker playing, the muted microphone flat), the connect combo under the two
+    /// groups.
     #[test]
     fn the_audio_page_pins() {
         use reprisekit::interface::Interface;
         use reprisekit::interfaces::theme_for;
         reprisekit::pins::fonts();
+        let snap = fixture();
+        let speaker = Target::monitor(&snap, &snap.sinks[1]).unwrap();
         let mut got = Vec::new();
         for (name, theme) in [
             ("classic", theme_for(Interface::Classic)),
@@ -1845,12 +2025,15 @@ mod tests {
             ("glass", theme_for(Interface::Glass)),
         ] {
             let text = TextRenderer::load(&theme.fonts);
-            let s = sheet(&fixture());
-            let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-            c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, true, 11);
-            let hash = reprisekit::pins::fnv(&c);
-            got.push((name.to_string(), hash));
+            let mut s = sheet(&snap);
+            s.set_levels(Some(HashMap::from([(speaker, 0.6)])));
+            for scale in [1, 2] {
+                let mut c = Canvas::with_scale(CLIENT.0 as u32, CLIENT.1 as u32, scale);
+                c.fill_rect(c.bounds(), theme.colors.button_face);
+                propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, true, 11);
+                let hash = reprisekit::pins::fnv(&c);
+                got.push((format!("{name} {scale}"), hash));
+            }
         }
         reprisekit::pins::check_file(
             &reprisekit::crate_dir!().join("tests/pins/audio_page.txt"),
@@ -2215,13 +2398,18 @@ mod tests {
         let s = sheet(&playing());
         let page = &s.sheet.pages[APPS];
         let rect = |id: &str| page.item(id).expect("item exists").rect;
-        assert_eq!(rect(APP_GROUP), Rect::new(21, 47, 320, 344));
-        assert_eq!(rect(APP_ICON), rect_of(&s, SINK.icon));
+        assert_eq!(rect(APP_GROUP), Rect::new(21, 47, 320, 352));
+        assert_eq!(rect(APP_ICON), Rect::new(32, 69, 32, 32));
         assert_eq!(rect(APP_LIST), Rect::new(70, 65, 261, 242));
-        assert_eq!(rect(APP_OUTPUT_LABEL), Rect::new(71, 320, 44, 13));
-        assert_eq!(rect(APP_OUTPUT), Rect::new(120, 316, 211, 21));
-        assert_eq!(rect(APP_TRACK), Rect::new(120, 353, 130, trackbar::HEIGHT));
-        assert_eq!(rect(APP_MUTE), Rect::new(290, 361, 13, 13));
+        assert_eq!(rect(APP_OUTPUT_LABEL), Rect::new(71, 328, 44, 13));
+        assert_eq!(rect(APP_OUTPUT), Rect::new(120, 324, 211, 21));
+        assert_eq!(rect(APP_TRACK), Rect::new(120, 361, 130, trackbar::HEIGHT));
+        assert_eq!(rect(APP_MUTE), Rect::new(290, 369, 13, 13));
+        assert_eq!(
+            rect(APP_TRACK).y - rect_of(&s, SOURCE.track).y,
+            0,
+            "the volume rows line up across the tabs"
+        );
     }
 
     fn rect_of(s: &Sheet, id: &str) -> Rect {
@@ -2264,7 +2452,10 @@ mod tests {
         };
         let text = TextRenderer::load(&FontConfig::default());
         let px = theme.fonts.size_px;
-        let s = sheet(&fixture());
+        let snap = fixture();
+        let mut s = sheet(&snap);
+        let speaker = Target::monitor(&snap, &snap.sinks[1]).unwrap();
+        s.set_levels(Some(HashMap::from([(speaker, 0.6)])));
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
         propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, true, px);

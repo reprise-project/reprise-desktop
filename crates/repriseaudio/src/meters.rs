@@ -1,11 +1,13 @@
 //! Peak levels for a mixer's meters. Each metered node gets a `pw-record` that captures what the
-//! node plays (a sink's monitor, or a playback stream's output) as peak samples at a low rate; a
-//! thread per recorder keeps the loudest sample of each slice as a level the window reads.
+//! node plays (a sink's monitor, a playback stream's output, or a recording device the host asked
+//! for by name) as peak samples at a low rate; a thread per recorder keeps the loudest sample of
+//! each slice as a level the window reads.
 //!
-//! A meter never records a microphone: its stream names its target and sets
-//! `node.dont-fallback`, `node.dont-reconnect` and `node.dont-move`, so WirePlumber destroys it
-//! when the target is gone or not yet linkable instead of linking it to the default source, and
-//! never moves it later. `pw-record` then exits and [`Meters::keep`] restarts it after a backoff.
+//! A meter records a microphone only through [`Target::source`]: its stream names its target and
+//! sets `node.dont-fallback`, `node.dont-reconnect` and `node.dont-move`, so WirePlumber destroys
+//! it when the target is gone or not yet linkable instead of linking it to the default source,
+//! and never moves it later. `pw-record` then exits and [`Meters::keep`] restarts it after a
+//! backoff.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -43,9 +45,9 @@ const STALE: Duration = Duration::from_millis(150);
 /// A target whose recorder keeps ending logs it at most this often.
 const LOG_EVERY: Duration = Duration::from_secs(60);
 
-/// A node to meter by `object.serial`: a sink's monitor or a playback stream's output. Only
-/// [`Target::monitor`] and [`Target::stream`] make one, from a snapshot's sinks and playback
-/// streams, so no meter targets a source. A bare serial makes none:
+/// A node to meter by `object.serial`: a sink's monitor, a playback stream's output or a source.
+/// Only [`Target::monitor`], [`Target::stream`] and [`Target::source`] make one, from a snapshot's
+/// sinks, playback streams and sources. A bare serial makes none:
 ///
 /// ```compile_fail
 /// fn any(serial: u64) -> repriseaudio::meters::Target {
@@ -59,6 +61,7 @@ pub struct Target(Kind);
 enum Kind {
     Monitor(u64),
     Stream(u64),
+    Source(u64),
 }
 
 impl Target {
@@ -78,9 +81,18 @@ impl Target {
             .then_some(Target(Kind::Stream(serial)))
     }
 
+    /// `source` itself, when it is one of `snap`'s sources and has a serial. Recording a
+    /// microphone lights the taskbar's microphone indicator while the meter runs.
+    pub fn source(snap: &Snapshot, source: &Device) -> Option<Target> {
+        let serial = source.serial?;
+        (snap.sources.iter())
+            .any(|d| d.id == source.id && d.serial == Some(serial))
+            .then_some(Target(Kind::Source(serial)))
+    }
+
     fn serial(self) -> u64 {
         match self.0 {
-            Kind::Monitor(s) | Kind::Stream(s) => s,
+            Kind::Monitor(s) | Kind::Stream(s) | Kind::Source(s) => s,
         }
     }
 }
@@ -133,7 +145,9 @@ enum Slot {
 pub struct Meters {
     slots: HashMap<Target, Slot>,
     epoch: Instant,
-    recorder: fn(Target) -> Command,
+    recorder: fn(Target, &str) -> Command,
+    /// The `application.name` the recorders' streams carry; empty leaves `pw-record`'s own.
+    app: String,
     /// No `pw-record` or `stdbuf` on `PATH`: nothing is metered.
     missing: bool,
     /// When each target's recorder last logged its end.
@@ -158,14 +172,37 @@ impl Default for Meters {
 }
 
 impl Meters {
-    fn with(recorder: fn(Target) -> Command) -> Meters {
+    fn with(recorder: fn(Target, &str) -> Command) -> Meters {
         Meters {
             slots: HashMap::new(),
             epoch: Instant::now(),
             recorder,
+            app: String::new(),
             missing: false,
             logged: HashMap::new(),
         }
+    }
+
+    /// These meters with their streams named `app`, as the microphone indicator names a recorder.
+    pub fn named(self, app: &str) -> Meters {
+        Meters {
+            app: app.to_string(),
+            ..self
+        }
+    }
+
+    /// No `pw-record` or `stdbuf` on `PATH`: nothing is metered.
+    pub fn missing(&self) -> bool {
+        self.missing
+    }
+
+    /// The targets a recorder runs or waits to restart for.
+    #[cfg(test)]
+    fn metered(&self) -> Vec<Target> {
+        (self.slots.iter())
+            .filter(|(_, s)| !matches!(s, Slot::GaveUp))
+            .map(|(&t, _)| t)
+            .collect()
     }
 
     /// Meter the first [`MAX_METERS`] of `targets` and stop the rest. A recorder that ended is
@@ -195,7 +232,7 @@ impl Meters {
         if self.missing {
             return None;
         }
-        match start((self.recorder)(t), self.epoch) {
+        match start((self.recorder)(t, &self.app), self.epoch) {
             Ok(meter) => Some(Slot::Running { meter, tries }),
             Err(e) => {
                 warn!("could not run {RECORDER}: {e}");
@@ -250,12 +287,22 @@ impl Meters {
     }
 }
 
-/// The recorder for `t`: raw peak floats on stdout, its stream bound to `t` alone.
-fn recorder(t: Target) -> Command {
+/// The recorder for `t`: raw peak floats on stdout, its stream bound to `t` alone and named
+/// `app` unless that is empty. Only a microphone's recorder wakes its node: a passive link leaves
+/// a suspended source asleep, so its meter would read nothing.
+fn recorder(t: Target, app: &str) -> Command {
+    let named = match app.is_empty() {
+        true => String::new(),
+        false => {
+            let quoted = app.replace('\\', "\\\\").replace('"', "\\\"");
+            format!(", application.name = \"{quoted}\"")
+        }
+    };
     let props = format!(
         "{{ node.name = reprise-meter, stream.monitor = true, resample.peaks = true, \
-         node.passive = true, node.dont-fallback = true, node.dont-reconnect = true, \
-         node.dont-move = true, stream.capture.sink = {} }}",
+         node.passive = {}, node.dont-fallback = true, node.dont-reconnect = true, \
+         node.dont-move = true, stream.capture.sink = {}{named} }}",
+        !matches!(t.0, Kind::Source(_)),
         matches!(t.0, Kind::Monitor(_))
     );
     // pw-record writes through a stdio buffer, which at this rate would fill only every few
@@ -365,12 +412,13 @@ mod tests {
     }
 
     #[test]
-    fn every_recorder_is_bound_to_its_target_and_never_falls_back_or_moves() {
-        for (t, sink) in [
-            (Target(Kind::Monitor(40)), true),
-            (Target(Kind::Stream(1060)), false),
+    fn every_recorder_is_bound_to_its_target_and_only_a_microphone_is_woken() {
+        for (t, sink, passive) in [
+            (Target(Kind::Monitor(40)), true, true),
+            (Target(Kind::Stream(1060)), false, true),
+            (Target(Kind::Source(50)), false, false),
         ] {
-            let cmd = recorder(t);
+            let cmd = recorder(t, "");
             let a: Vec<String> = (cmd.get_args())
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
@@ -394,12 +442,26 @@ mod tests {
                 "node.dont-move = true",
                 "stream.monitor = true",
                 "resample.peaks = true",
-                "node.passive = true",
+                &format!("node.passive = {passive}"),
                 &format!("stream.capture.sink = {sink}"),
             ] {
                 assert!(props.contains(p), "{t:?}: {p} in {props}");
             }
+            assert!(!props.contains("application.name"), "unnamed: {props}");
         }
+    }
+
+    #[test]
+    fn a_named_recorder_carries_its_name_quoted() {
+        let cmd = recorder(Target(Kind::Source(50)), r#"Sounds "and" Audio\"#);
+        let a: Vec<String> = (cmd.get_args())
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let props = &a[a.iter().position(|x| x == "-P").unwrap() + 1];
+        assert!(
+            props.contains(r#"application.name = "Sounds \"and\" Audio\\" }"#),
+            "{props}"
+        );
     }
 
     /// A sink, a source and a playing stream, as `pw-dump` reports them.
@@ -423,7 +485,7 @@ mod tests {
     }
 
     #[test]
-    fn a_target_is_a_listed_sinks_monitor_or_a_playback_stream_never_a_source() {
+    fn a_target_is_a_listed_sinks_monitor_a_playback_stream_or_a_listed_source() {
         let snap = graph();
         let (sink, source) = (&snap.sinks[0], &snap.sources[0]);
         let stream = &snap.apps[0].streams[0];
@@ -439,8 +501,13 @@ mod tests {
         assert_eq!(
             Target::monitor(&snap, source),
             None,
-            "a source has no meter"
+            "a source has no monitor"
         );
+        assert_eq!(
+            Target::source(&snap, source),
+            Some(Target(Kind::Source(50)))
+        );
+        assert_eq!(Target::source(&snap, sink), None, "a sink is no source");
         let elsewhere = Snapshot::default();
         assert_eq!(
             Target::monitor(&elsewhere, sink),
@@ -452,11 +519,16 @@ mod tests {
             None,
             "not one of its streams"
         );
+        assert_eq!(
+            Target::source(&elsewhere, source),
+            None,
+            "not one of its sources"
+        );
     }
 
     #[test]
     fn a_recorder_that_keeps_ending_logs_once_a_minute() {
-        let mut m = Meters::with(|_| Command::new("true"));
+        let mut m = Meters::with(|_, _| Command::new("true"));
         let (t, now) = (Target(Kind::Stream(9)), Instant::now());
         assert!(m.log_due(t, now), "the first end");
         assert!(!m.log_due(t, now + Duration::from_secs(5)));
@@ -523,7 +595,7 @@ mod tests {
 
     #[test]
     fn a_recorder_that_ends_is_restarted_with_a_backoff_until_the_cap() {
-        let mut m = Meters::with(|_| Command::new("true"));
+        let mut m = Meters::with(|_, _| Command::new("true"));
         let t = Target(Kind::Stream(9));
         let now = Instant::now();
         for n in 1..=RETRIES {
@@ -549,7 +621,7 @@ mod tests {
 
     #[test]
     fn at_most_max_meters_run() {
-        let mut m = Meters::with(|_| {
+        let mut m = Meters::with(|_, _| {
             let mut c = Command::new("sleep");
             c.arg("30");
             c
@@ -562,6 +634,26 @@ mod tests {
         assert_eq!(m.slots.len(), MAX_METERS);
         assert_eq!(m.level(targets[0], now), Some(0.0));
         assert_eq!(m.level(targets[MAX_METERS], now), None, "past the cap");
+    }
+
+    #[test]
+    fn a_source_let_go_stops_its_recorder() {
+        let mut m = Meters::with(|_, _| {
+            let mut c = Command::new("sleep");
+            c.arg("30");
+            c
+        });
+        let (t, now) = (Target(Kind::Source(50)), Instant::now());
+        m.keep(&[t], now);
+        assert_eq!(m.metered(), [t]);
+        let Some(Slot::Running { meter, .. }) = m.slots.get(&t) else {
+            panic!("a recorder runs");
+        };
+        let proc = std::path::PathBuf::from(format!("/proc/{}", meter.child.id()));
+        assert!(proc.exists(), "the recorder runs");
+        m.keep(&[], now);
+        assert_eq!(m.metered(), []);
+        assert!(!proc.exists(), "the recorder is gone");
     }
 
     #[test]

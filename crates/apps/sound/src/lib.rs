@@ -1,10 +1,17 @@
 //! Sounds and Audio Devices: the Reprise volume control.
 //!
 //! One process: a tray speaker that follows the default sink, the volume popup a click on it opens, and the properties sheet a double click or Adjust Audio Properties opens. Open Volume Control and the sheet's Volume... buttons start reprise-volume, the mixer window. `--tray` starts with the sheet hidden (what the autostart entry uses); closing the sheet hides it again, only Exit in the tray menu quits.
+//!
+//! Each unmuted, enabled device row meters its device through a recorder only while the sheet is shown, not suspended, on its Audio page; hiding, suspending, another page or the device leaving stops it.
 
-/// The icon size of the sheet's list rows at the forms' text size.
+/// The icon size of the sheet's program list rows at the forms' text size.
 fn list_icon_px(ctx: &Ctx) -> i32 {
     reprisekit::controls::listbox::icon_px(&ctx.forms().controls())
+}
+
+/// The icon size of the sheet's device rows at the forms' text size.
+fn device_icon_px(ctx: &Ctx) -> i32 {
+    reprisekit::controls::listbox::tall_icon_px(&ctx.forms().controls())
 }
 
 #[cfg(test)]
@@ -27,12 +34,14 @@ use repriseapp::oneshot::{self, NoticeBox};
 use repriseapp::tip::Rest;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, PointerInput, Reply, WinId};
 use repriseaudio as pipewire;
+use repriseaudio::meters::Meters;
 use repriseconf::config::OnConnect;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::form;
 use reprisekit::controls::propsheet;
 use reprisekit::controls::tooltip;
 use reprisekit::controls::volumepopup::{self, VolumePopup};
+use reprisekit::controls::{listbox, peakmeter};
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect, ReportedTip};
 use reprisekit::taskbar::Edge;
@@ -46,6 +55,8 @@ const SOUND_SETTINGS: [&str; 3] = ["reprise-settings", "--page", "sound"];
 const FLYOUT_WIN: WinId = WinId::named("flyout");
 /// Master's icon in the popup, as the Volume Control window shows it.
 const SPEAKER: &str = "audio-volume-high";
+/// The device rows' meters redraw at most this often.
+const METER_FRAME: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 struct Sound {
@@ -100,6 +111,14 @@ struct Sound {
     on_connect: OnConnect,
     arrivals: connect::Arrivals,
     config: Option<repriseconf::ConfigWatch>,
+    /// The recorders behind the device rows' meters; `None` before the event loop starts.
+    meters: Option<Meters>,
+    /// The compositor suspended the sheet's window (minimized or a tab behind another).
+    suspended: bool,
+    /// When the meters last redrew the sheet.
+    meters_drawn: Option<Instant>,
+    /// A device row's meter light at the last draw, device px; 0 before one.
+    meter_px: i32,
 }
 
 struct Open {
@@ -385,30 +404,78 @@ impl Sound {
     }
 
     fn ensure(&mut self, ctx: &mut Ctx) {
-        let small = list_icon_px(ctx);
-        let small_icons = |ctx: &mut Ctx| {
-            [
-                ctx.icons.get(sheet::SPEAKER_ICON, small),
-                ctx.icons.get(sheet::MIC_ICON, small),
-            ]
+        let px = device_icon_px(ctx);
+        let icons = |ctx: &mut Ctx| sheet::Icons {
+            speaker: ctx.icons.get(sheet::SPEAKER_ICON, px),
+            mic: ctx.icons.get(sheet::MIC_ICON, px),
+            px,
         };
         if self.sheet.is_some() && !self.iconless {
-            if let Some(s) = self.sheet.as_mut().filter(|s| s.small_px() != small) {
-                s.set_small_icons(small, small_icons(ctx));
+            if self.sheet.as_ref().is_some_and(|s| s.icon_px() != px) {
+                let icons = icons(ctx);
+                if let Some(s) = &mut self.sheet {
+                    s.set_icons(icons);
+                }
                 self.push_app_icons(ctx);
             }
             return;
         }
-        let [speaker_small, mic_small] = small_icons(ctx);
-        let icons = sheet::Icons {
-            speaker: ctx.icons.get(sheet::SPEAKER_ICON, 32),
-            mic: ctx.icons.get(sheet::MIC_ICON, 32),
-            speaker_small,
-            mic_small,
-            small_px: small,
-        };
+        let icons = icons(ctx);
         if self.build(Some(icons)) {
             self.push_app_icons(ctx);
+        }
+    }
+
+    /// The nodes the device rows meter: none unless the sheet shows on its Audio page.
+    fn meter_targets(&self) -> Vec<pipewire::meters::Target> {
+        match &self.sheet {
+            Some(s) if !self.hidden && !self.suspended => s.meter_targets(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Starts and stops recorders to match [`Sound::meter_targets`], restarting ended ones.
+    fn keep_meters(&mut self, now: Instant) {
+        let targets = self.meter_targets();
+        if let Some(m) = &mut self.meters {
+            m.keep(&targets, now);
+        }
+    }
+
+    /// Hands the sheet the meters' levels, each on a whole pixel of its light; true when a meter
+    /// moved.
+    fn read_levels(&mut self, now: Instant) -> bool {
+        let Some(m) = &self.meters else {
+            return false;
+        };
+        let levels = (!m.missing()).then(|| {
+            (self.meter_targets().into_iter())
+                .filter_map(|t| Some((t, peakmeter::step(m.level(t, now)?, self.meter_px))))
+                .collect()
+        });
+        self.sheet.as_mut().is_some_and(|s| s.set_levels(levels))
+    }
+
+    /// After an event on `win`: the recorders follow what the sheet shows, a redraw of the sheet
+    /// takes fresh levels, and a tick redraws moved meters once [`METER_FRAME`] passed since
+    /// their last redraw. Ticks go on while a recorder runs.
+    fn meter_reply(&mut self, win: WinId, tick: bool, reply: &mut Reply, now: Instant) {
+        self.keep_meters(now);
+        let drawn = reply.redraw_all || (win == repriseapp::MAIN && reply.redraw);
+        let due = (self.meters_drawn).is_none_or(|t| now.duration_since(t) >= METER_FRAME);
+        if drawn || (tick && due) {
+            if self.read_levels(now) && !drawn {
+                reply.redraw = true;
+            }
+            if reply.redraw || drawn {
+                self.meters_drawn = Some(now);
+            }
+        }
+        if self.meters.as_ref().is_some_and(Meters::active) {
+            match win == repriseapp::MAIN {
+                true => reply.tick = true,
+                false => reply.tick_wins.push(repriseapp::MAIN),
+            }
         }
     }
 
@@ -757,6 +824,8 @@ impl Sound {
         }
         if show {
             self.hidden = false;
+            // Showing makes a fresh window, whose first configure is never suspended.
+            self.suspended = false;
         }
         Reply {
             activate: reprisetray::handoff_for(
@@ -832,6 +901,7 @@ impl App for Sound {
             Ok(None) => {}
             Err(code) => return repriseapp::Start::Exit(code),
         }
+        self.meters = Some(Meters::default().named(&tr!("title")));
         self.players = Some(mpris::watch(waker.clone()));
         self.boost = repriseconf::current().sounds.allow_boost;
         self.on_connect = repriseconf::current().sounds.on_connect;
@@ -844,7 +914,12 @@ impl App for Sound {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.dialog_text = Some(ctx.text.clone());
         self.forms = ctx.forms();
+        if let (repriseapp::MAIN, Event::Suspended(on)) = (win, &ev) {
+            self.suspended = *on;
+        }
+        let tick = win == repriseapp::MAIN && matches!(ev, Event::Tick);
         let mut reply = self.dispatch(win, ev, ctx);
+        self.meter_reply(win, tick, &mut reply, Instant::now());
         let wide = self.sheet.as_ref().map_or(0, |s| s.sheet.bar_room());
         let size = self
             .forms
@@ -880,6 +955,7 @@ impl App for Sound {
             return;
         }
         self.build(None);
+        self.meter_px = listbox::tall_meter_light(&forms.controls()) * c.scale();
         c.fill_rect(c.bounds(), forms.colors.button_face);
         if let Some(s) = &self.sheet {
             propsheet::draw(
@@ -1396,6 +1472,39 @@ mod tests {
         let r = app.flyout_event(Event::Pointer(PointerInput::Leave), &ctx);
         assert!(r.redraw, "leaving takes the tip down");
         assert_eq!(drawn_tip(&mut app, &ctx), None);
+    }
+
+    #[test]
+    fn the_rows_meter_only_while_the_sheet_shows_its_audio_page() {
+        let snap = snap();
+        let mic = pipewire::meters::Target::source(&snap, &snap.sources[0]).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut s = Sound {
+            snapshot: snap.clone(),
+            msgs: Some(rx),
+            ..Sound::default()
+        };
+        assert_eq!(s.meter_targets(), [], "no sheet yet");
+        let mut ctx = test_ctx();
+        s.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
+        assert!(s.meter_targets().contains(&mic), "shown");
+        s.event(repriseapp::MAIN, Event::Suspended(true), &mut ctx);
+        assert_eq!(s.meter_targets(), [], "minimized");
+        s.event(repriseapp::MAIN, Event::Suspended(false), &mut ctx);
+        assert!(s.meter_targets().contains(&mic), "shown again");
+        s.sheet.as_mut().unwrap().open(sheet::APPS);
+        assert_eq!(s.meter_targets(), [], "on the Applications page");
+        s.sheet.as_mut().unwrap().open(sheet::AUDIO);
+        s.event(repriseapp::MAIN, Event::Suspended(true), &mut ctx);
+        s.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
+        assert_eq!(s.meter_targets(), [], "closed while minimized");
+        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Properties))
+            .unwrap();
+        s.wake(&mut ctx);
+        assert!(
+            s.meter_targets().contains(&mic),
+            "reopened after closing while minimized"
+        );
     }
 
     #[test]

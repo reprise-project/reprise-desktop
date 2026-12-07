@@ -773,6 +773,49 @@ pub fn render_calendar_events(scale: i32) -> Canvas {
     c
 }
 
+/// The Sound sheet's device rows in Classic, Blue and Glass at `scale`: a tall list box with each
+/// row's icon, name and state, and a peak meter at its end (playing, silent, a muted device's flat
+/// and greyed one).
+pub fn render_device_rows(scale: i32) -> Canvas {
+    use reprisekit::controls::listbox::{self, ListBox, TALL_ROW_H};
+    use reprisekit::controls::peakmeter::PeakMeter;
+    let meter = |level, enabled| Some(PeakMeter { level, enabled });
+    let list = ListBox {
+        tall: true,
+        detail: ["Default Device", "Ready", "Ready"]
+            .map(String::from)
+            .to_vec(),
+        meters: vec![meter(0.7, true), meter(0.0, true), meter(0.0, false)],
+        ..ListBox::new(
+            ["Speakers", "HDMI Output", "Headset Microphone"]
+                .map(String::from)
+                .to_vec(),
+            Some(0),
+        )
+    };
+    let frame = Rect::new(10, 10, 300, 3 * TALL_ROW_H + 4);
+    let cw = frame.width + 20;
+    let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
+    let mut c = Canvas::with_scale(3 * cw as u32, (frame.height + 20) as u32, scale);
+    for (col, look) in looks.into_iter().enumerate() {
+        let theme = interfaces::theme_for(look);
+        let text = TextRenderer::load(&theme.fonts);
+        let x = col as i32 * cw;
+        c.fill_rect(
+            Rect::new(x, 0, cw, frame.height + 20),
+            theme.colors.button_face,
+        );
+        let r = Rect::new(x + frame.x, frame.y, frame.width, frame.height);
+        let lay = listbox::layout(&list, r, &theme.controls());
+        let icons: Vec<_> = ["audio-speakers", "video-display", "audio-input-microphone"]
+            .map(|n| Some(reprisekit::art::standin::draw(&[n], lay.icon, scale)))
+            .to_vec();
+        let px = theme.fonts.size_px;
+        listbox::draw(&mut c, &text, &theme.paint(), &list, &lay, &icons, None, px);
+    }
+    c
+}
+
 /// A track a media player plays, every button live.
 pub fn sample_now_playing() -> reprisekit::controls::volumepopup::NowPlaying {
     reprisekit::controls::volumepopup::NowPlaying {
