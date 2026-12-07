@@ -1242,6 +1242,18 @@ pub fn draw_progress(c: &mut Canvas, p: &Paint, r: Rect, fraction: f64, enabled:
     classic::progress::draw(c, p, r, fraction, enabled)
 }
 
+/// A share of a whole (a drive's used space, a folder's part of its parent) as a bar `share` (0
+/// to 1) full: a look with a share fill draws it in the progress bar's trough, else this is
+/// [`draw_progress`].
+pub fn draw_share_bar(c: &mut Canvas, p: &Paint, r: Rect, share: f64, enabled: bool) {
+    if let Some(st) = p.look.style()
+        && styled::progress::draw_share_bar(st, c, p, r, share, enabled)
+    {
+        return;
+    }
+    draw_progress(c, p, r, share, enabled)
+}
+
 /// [`draw_progress`] for a bar whose work is under way: a look with a glint sweeps it over the
 /// fill while the host's clock runs ([`Canvas::clock`]). A full bar is still.
 pub fn draw_running_progress(c: &mut Canvas, p: &Paint, r: Rect, fraction: f64) {

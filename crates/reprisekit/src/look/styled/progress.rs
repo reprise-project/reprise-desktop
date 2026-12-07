@@ -1,9 +1,10 @@
-//! The progress bar through [`Part::ProgressBar`] and [`Part::ProgressChunk`]: the bar's
-//! frame, then the chunk part stepped across `fraction` of the content rect. A nine-grid
-//! part can only tile or stretch both axes at once, so one chunk frame (a block and the
-//! clear gap after it, the content rect's height) is asked for at a time, stepping by its
-//! width and clipping to the fraction, so the last block lands whole or is cut mid-block.
-//! A style with [`Style::smooth_progress`] draws the chunk part once across the whole run.
+//! The progress bar through [`Part::ProgressBar`] and [`Part::ProgressChunk`], a share bar
+//! through [`Part::ShareChunk`]: the bar's frame, then the chunk part stepped across `fraction`
+//! of the content rect. A nine-grid part can only tile or stretch both axes at once, so one
+//! chunk frame (a block and the clear gap after it, the content rect's height) is asked for at a
+//! time, stepping by its width and clipping to the fraction, so the last block lands whole or is
+//! cut mid-block. A style with [`Style::smooth_progress`] draws the chunk part once across the
+//! whole run.
 
 use crate::anim;
 use crate::look::Paint;
@@ -20,7 +21,32 @@ pub fn draw_progress(
     fraction: f64,
     enabled: bool,
 ) -> bool {
-    if !st.has_parts(&[Part::ProgressBar, Part::ProgressChunk]) {
+    draw_bar(st, c, p, r, fraction, enabled, Part::ProgressChunk)
+}
+
+/// [`crate::look::widgets::draw_share_bar`] through `st`: the progress bar's trough filled
+/// with [`Part::ShareChunk`]; `false` when `st` lacks either.
+pub fn draw_share_bar(
+    st: &Style,
+    c: &mut Canvas,
+    p: &Paint,
+    r: Rect,
+    share: f64,
+    enabled: bool,
+) -> bool {
+    draw_bar(st, c, p, r, share, enabled, Part::ShareChunk)
+}
+
+fn draw_bar(
+    st: &Style,
+    c: &mut Canvas,
+    p: &Paint,
+    r: Rect,
+    fraction: f64,
+    enabled: bool,
+    chunk: Part,
+) -> bool {
+    if !st.has_parts(&[Part::ProgressBar, chunk]) {
         return false;
     }
     let state = if enabled {
@@ -34,20 +60,20 @@ pub fn draw_progress(
     let w = (inner.width as f64 * fraction.clamp(0.0, 1.0)).round() as i32;
     if w > 0 && st.smooth_progress {
         let run = Rect::new(inner.x, inner.y, w, inner.height);
-        st.draw(c, run, Part::ProgressChunk, state, p.s);
+        st.draw(c, run, chunk, state, p.s);
     } else if w > 0 {
         let logical = inner.width / p.s.max(1);
         let w = (logical as f64 * fraction.clamp(0.0, 1.0)).round() as i32 * p.s;
         let run = Rect::new(inner.x, inner.y, w, inner.height);
         let pitch = st
-            .part(Part::ProgressChunk)
+            .part(chunk)
             .map_or(1, |img| (img.frame(state).width / img.scale).max(1))
             * p.s;
         c.with_clip(run, |c| {
             let mut x = inner.x;
             while x < inner.x + w {
                 let block = Rect::new(x, inner.y, pitch, inner.height);
-                st.draw(c, block, Part::ProgressChunk, state, p.s);
+                st.draw(c, block, chunk, state, p.s);
                 x += pitch;
             }
         });
@@ -86,7 +112,7 @@ mod tests {
     use crate::classic;
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
-    use crate::look::widgets::draw_progress;
+    use crate::look::widgets::{draw_progress, draw_share_bar};
     use crate::raster::{Canvas, Rect};
     use crate::style::{Part, State};
     use crate::theme::Color;
@@ -99,6 +125,20 @@ mod tests {
         draw_progress(&mut a, &theme.paint(), r, 0.4, false);
         classic::progress::draw(&mut b, &theme.paint(), r, 0.4, false);
         assert!(a == b, "a Classic look paints the Classic painter");
+    }
+
+    #[test]
+    fn a_look_without_a_share_fill_draws_a_share_bar_as_progress() {
+        let r = Rect::new(2, 2, 100, 14);
+        for look in [Interface::Classic, Interface::Blue] {
+            let theme = theme_for(look);
+            for (share, enabled) in [(0.0, true), (0.4, true), (0.4, false), (1.0, true)] {
+                let (mut a, mut b) = (Canvas::new(110, 20), Canvas::new(110, 20));
+                draw_share_bar(&mut a, &theme.paint(), r, share, enabled);
+                draw_progress(&mut b, &theme.paint(), r, share, enabled);
+                assert!(a == b, "{look:?} {share} {enabled}: the progress bar");
+            }
+        }
     }
 
     /// Navy's chunk atlas pixel at (`x`, `y`), Normal frame, scale 1.

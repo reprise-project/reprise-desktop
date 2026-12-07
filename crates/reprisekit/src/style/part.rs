@@ -125,6 +125,9 @@ pub enum Part {
     ProgressChunk,
     /// The light band a running progress bar sweeps across its fill.
     ProgressGlint,
+    /// A share bar's fill (a drive's used space, a folder's part of its parent), drawn in the
+    /// progress bar's trough.
+    ShareChunk,
     TrackbarTrack,
     TrackbarThumb,
     TrackbarTrackV,

@@ -8,7 +8,8 @@ use reprisekit::controls::{combo, listview, rebar, toolbar};
 use reprisekit::look;
 use reprisekit::look::widgets::{
     draw_button, draw_hscrollbar, draw_marquee, draw_progress, draw_running_progress,
-    draw_scroll_corner, draw_scrollbar, draw_size_grip, draw_trackbar, draw_vertical_trackbar,
+    draw_scroll_corner, draw_scrollbar, draw_share_bar, draw_size_grip, draw_trackbar,
+    draw_vertical_trackbar,
 };
 use reprisekit::pointer::Interaction;
 use reprisekit::raster::{Canvas, Rect};
@@ -327,7 +328,7 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's progress bars, trackbars and a dialog's ? box, 950x430, in each state, with a
+/// Glass's progress bars, share bars, trackbars and a dialog's ? box, 950x430, in each state, with a
 /// running bar's glint and a default button's pulse at a clock.
 pub fn render_glass_ranges(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
@@ -413,6 +414,19 @@ pub fn render_glass_ranges(theme: &Theme) -> Canvas {
             81,
         );
         draw_vertical_trackbar(&mut c, &p, &lay, enabled, focused, ptr);
+    }
+    // Share bars as a drive tile (10 px) and a list row (14 px) draw them.
+    for (i, (f, h)) in [(0.0, 10), (0.3, 10), (0.9, 10), (0.5, 14), (1.0, 14)]
+        .into_iter()
+        .enumerate()
+    {
+        draw_share_bar(
+            &mut c,
+            &p,
+            Rect::new(330 + 120 * i as i32, 270, 110, h),
+            f,
+            true,
+        );
     }
     // Moving parts at a clock: a running bar with its glint mid-run, and a default button at
     // rest and at its pulse's peak.

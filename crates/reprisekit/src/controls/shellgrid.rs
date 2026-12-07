@@ -293,7 +293,7 @@ pub(crate) fn draw_tile(
                 tile_bar_w(avail / s, u),
                 u.len(TILE_BAR_H),
             );
-            look::widgets::draw_progress(c, p, bar, sp.used(), true);
+            look::widgets::draw_share_bar(c, p, bar, sp.used(), true);
             continue;
         }
         let fg = match (selected, k) {

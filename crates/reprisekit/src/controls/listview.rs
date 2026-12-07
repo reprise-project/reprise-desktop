@@ -28,7 +28,7 @@ use crate::look::widgets::header as header_widgets;
 use crate::look::widgets::item::{self, Mark};
 use crate::look::widgets::{
     draw_checkbox, draw_checkbox_disabled, draw_edit_text, draw_field_frame, draw_hscrollbar,
-    draw_progress, draw_scrollbar,
+    draw_scrollbar, draw_share_bar,
 };
 use crate::pointer::{Click, DoubleClick, Interaction, Lit, Pointer, Shape};
 use crate::raster::{Canvas, Rect};
@@ -1531,14 +1531,14 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
             if ci > 0
                 && let Some(share) = lv.rows.bar(i, ci)
             {
-                // draw_progress takes logical px.
+                // draw_share_bar takes logical px.
                 let bar = Rect::new(
                     tx / s,
                     y / s + BAR_INSET,
                     tw.max(0) / s,
                     lay.row_h() - 2 * BAR_INSET,
                 );
-                draw_progress(c, p, bar, share.clamp(0.0, 1.0), true);
+                draw_share_bar(c, p, bar, share.clamp(0.0, 1.0), true);
                 continue;
             }
             let tr = Rect::new(tx, y, tw.max(0), row_h);
