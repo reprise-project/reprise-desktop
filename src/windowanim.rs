@@ -162,6 +162,9 @@ pub struct WindowAnims {
     /// Windows whose minimize asked for a still, which the harness cannot render.
     #[cfg(test)]
     minimize_stills: Vec<WindowId>,
+    /// Stills are laid without a picture, so the harness runs the animations through.
+    #[cfg(test)]
+    blank_stills: bool,
 }
 
 impl State {
@@ -230,8 +233,8 @@ impl State {
         self.window_leaving(w, from, scaled_ms(from), Some(button));
     }
 
-    /// Called once `w`, restored, shows again: its picture grows back out of its task button,
-    /// or turns back from where a minimize under way stood.
+    /// Called once `w`, restored, shows again in its layer and place in the stack: its picture
+    /// grows back out of its task button, or turns back from where a minimize under way stood.
     pub fn window_restoring(&mut self, w: WindowId) {
         let Some((tree, frame)) = self.win(w).map(|x| (x.tree, x.frame_rect())) else {
             return;
@@ -253,6 +256,11 @@ impl State {
             a.started = now;
             a.frame = frame;
             a.top = false;
+            // A fullscreen window leaves its layer while minimized: the still follows it back.
+            if let (Some(s), Some(layer)) = (a.still.as_ref(), self.scene.parent(tree)) {
+                self.scene.reparent(s.tree, layer);
+                self.scene.place_above(s.tree, tree);
+            }
             self.scene.set_opacity(tree, 0.0);
             self.schedule_rect(frame);
             return;
@@ -264,7 +272,7 @@ impl State {
         // Its buffers are there already, so the still is taken now: windows restored together
         // would otherwise wait their turn of one still a frame, and most would just show. One
         // that fails waits for the window's next frame, as an opening does.
-        let still = (self.window_still(w)).and_then(|still| self.show_still(w, still));
+        let still = self.lay_still(w);
         let taken = still.is_some();
         self.scene.set_opacity(tree, 0.0);
         self.window_anims.list.push(Anim {
@@ -354,10 +362,7 @@ impl State {
         if button.is_some() {
             self.window_anims.minimize_stills.push(w);
         }
-        let Some(still) = self.window_still(w) else {
-            return;
-        };
-        let Some(shown) = self.show_still(w, still) else {
+        let Some(shown) = self.lay_still(w) else {
             return;
         };
         let rect = shown.rect;
@@ -517,10 +522,7 @@ impl State {
 
     fn take_opening(&mut self, i: usize, frame: Rect) -> bool {
         let w = self.window_anims.list[i].window;
-        let Some(still) = self.window_still(w) else {
-            return false;
-        };
-        let Some(shown) = self.show_still(w, still) else {
+        let Some(shown) = self.lay_still(w) else {
             return false;
         };
         let a = &mut self.window_anims.list[i];
@@ -530,9 +532,25 @@ impl State {
         true
     }
 
-    fn show_still(&mut self, w: WindowId, still: Still) -> Option<Shown> {
+    /// Takes a still of `w` and lays it over the window in its layer, hidden until its first step.
+    fn lay_still(&mut self, w: WindowId) -> Option<Shown> {
+        #[cfg(test)]
+        if self.window_anims.blank_stills {
+            let rect = crate::windowstill::still_rect(self.win(w)?.frame_rect());
+            return self.show_still(w, rect);
+        }
+        let Still { texture, rect } = self.window_still(w)?;
+        let shown = self.show_still(w, rect)?;
+        if let Some(b) = self.backend.as_ref() {
+            self.scene
+                .buffer_set_texture(shown.buffer, &b.renderer, texture);
+        }
+        Some(shown)
+    }
+
+    fn show_still(&mut self, w: WindowId, rect: Rect) -> Option<Shown> {
         let win = self.win(w)?;
-        let (wtree, rect) = (win.tree, still.rect);
+        let wtree = win.tree;
         let pane = match self.config.theme.glass() {
             Some(g) if crate::glass::wanted(&self.config) && win.has_frame() => {
                 let mut p = crate::glass::frame_pane(&win.geom, g.corner, win.maximized);
@@ -548,7 +566,6 @@ impl State {
             _ => None,
         };
         let layer = self.scene.parent(wtree)?;
-        let renderer = &self.backend.as_ref()?.renderer;
         let scene = &mut self.scene;
         let tree = scene.tree_create(layer);
         scene.place_above(tree, wtree);
@@ -559,7 +576,6 @@ impl State {
         let backdrop_tree = scene.tree_create(tree);
         let buffer = scene.buffer_create(tree);
         scene.set_input(buffer, Input::Passthrough);
-        scene.buffer_set_texture(buffer, renderer, still.texture);
         Some(Shown {
             tree,
             buffer,
@@ -930,6 +946,107 @@ mod tests {
         assert!(a.from > 0.0 && a.from < 1.0, "from where it stood");
         assert!(a.ms < MINIMIZE_MS, "in the time left");
         assert_eq!(a.at(0.0), a.from, "no jump");
+    }
+
+    /// A fullscreen window on a 1024x768 screen, focused, with its animations done.
+    fn fullscreen_window() -> (
+        crate::harness::Harness,
+        Output,
+        WindowId,
+        crate::harness::TestClient,
+    ) {
+        let mut h = crate::harness::Harness::with_config(minimize_config(""));
+        let out = h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let w = h.map_toplevel(&mut c, "one", 300, 200).id;
+        h.state.set_fullscreen(w, true);
+        h.roundtrip(&mut c);
+        h.state.finish_window_anims();
+        assert_eq!(
+            h.state.win(w).unwrap().frame_rect(),
+            Rect::new(0, 0, 1024, 768)
+        );
+        (h, out, w, c)
+    }
+
+    /// Moves the one animation running `ms` on and runs a frame.
+    fn run_on(h: &mut crate::harness::Harness, out: &Output, ms: u64) {
+        h.state.window_anims.list[0].started -= std::time::Duration::from_millis(ms);
+        h.state.window_anims_frame(out);
+    }
+
+    #[test]
+    fn a_fullscreen_window_restored_from_its_button_grows_out_of_it_and_ends_fullscreen() {
+        let (mut h, out, w, _c) = fullscreen_window();
+        h.state.set_minimized(w, true);
+        h.state.window_anims.blank_stills = true;
+        h.state.set_minimized(w, false);
+        let tree = h.state.win(w).unwrap().tree;
+        assert_eq!(h.state.scene.parent(tree), Some(h.state.layers.fullscreen));
+        run_on(&mut h, &out, u64::from(MINIMIZE_MS) / 2);
+        let [a] = &h.state.window_anims.list[..] else {
+            panic!("the restore runs on in the fullscreen layer");
+        };
+        let s = a.still.as_ref().unwrap();
+        assert_eq!(
+            h.state.scene.parent(s.tree),
+            Some(h.state.layers.fullscreen)
+        );
+        let at = h.state.scene.position(s.tree).unwrap();
+        let button = a.button.unwrap();
+        assert!(
+            at.y > s.rect.y && at.y < button.y,
+            "half way, between the screen's top ({}) and the button ({}): {}",
+            s.rect.y,
+            button.y,
+            at.y
+        );
+        assert_eq!(h.state.scene.opacity(tree), Some(0.0), "the still shows");
+        run_on(&mut h, &out, u64::from(MINIMIZE_MS));
+        assert!(h.state.window_anims.list.is_empty());
+        let win = h.state.win(w).unwrap();
+        assert!(win.fullscreen && !win.minimized);
+        assert_eq!(win.frame_rect(), Rect::new(0, 0, 1024, 768));
+        assert_eq!(h.state.scene.opacity(tree), Some(1.0));
+        assert!(h.state.scene.enabled(tree));
+        assert_eq!(h.state.scene.parent(tree), Some(h.state.layers.fullscreen));
+    }
+
+    #[test]
+    fn a_fullscreen_window_restored_behind_the_focus_mid_minimize_turns_back_under_the_bar() {
+        let (mut h, out, w, _c) = fullscreen_window();
+        h.state.window_anims.blank_stills = true;
+        h.state.set_minimized(w, true);
+        run_on(&mut h, &out, 100);
+        h.state.restore_unfocused(w);
+        let tree = h.state.win(w).unwrap().tree;
+        assert_eq!(h.state.scene.parent(tree), Some(h.state.layers.windows));
+        h.state.window_anims_frame(&out);
+        let [a] = &h.state.window_anims.list[..] else {
+            panic!("the turn back runs on");
+        };
+        assert!(a.opening);
+        let s = a.still.as_ref().unwrap();
+        assert_eq!(h.state.scene.parent(s.tree), Some(h.state.layers.windows));
+    }
+
+    #[test]
+    fn a_window_restored_with_focus_from_another_desktop_shows_at_once_as_the_desktop_switches() {
+        let mut h = crate::harness::Harness::with_config(minimize_config(""));
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let w = h.map_toplevel(&mut c, "one", 300, 200).id;
+        h.state.set_desktop_count(2);
+        h.state.move_to_desktop(&[w], 1);
+        h.state.finish_window_anims();
+        h.state.set_minimized(w, true);
+        h.state.window_anims.blank_stills = true;
+        h.state.set_minimized(w, false);
+        assert_eq!(h.state.desktops.current, 1, "its desktop shows");
+        assert_eq!(h.state.window_anims_running(), 0, "no restore still");
+        let tree = h.state.win(w).unwrap().tree;
+        assert_eq!(h.state.scene.opacity(tree), Some(1.0));
+        assert!(h.state.scene.enabled(tree));
     }
 
     #[test]
