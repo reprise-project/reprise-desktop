@@ -548,6 +548,8 @@ impl PointerHandler for Host {
                     let [h, v] = &mut self.wheel;
                     let cols = h.lines(horizontal.value120, horizontal.absolute);
                     let rows = v.lines(vertical.value120, vertical.absolute);
+                    let menu_took = rows != 0 && !own && self.menu_wheel(x, y, rows);
+                    let rows = if menu_took { 0 } else { rows };
                     if wheel && v120 != (0, 0) {
                         let mods = self.seat_mods();
                         let lines = (cols, rows);
@@ -565,7 +567,7 @@ impl PointerHandler for Host {
                     if cols != 0 {
                         self.pointer(id, PointerInput::ScrollAcross { x, y, cols });
                     }
-                    if rows == 0 || !own && self.menu_wheel(x, y, rows) {
+                    if rows == 0 {
                         continue;
                     }
                     PointerInput::Scroll { x, y, rows }

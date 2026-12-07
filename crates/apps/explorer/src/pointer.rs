@@ -31,9 +31,14 @@ type BarPart = (Axis, ScrollHit);
 const HSCROLL_STEP: i32 = 16;
 
 impl Explorer {
-    /// A button holds a marquee, an item drag, a splitter, or a column's width or place.
+    /// A button holds a marquee, an item drag, a splitter, a column's width or place, or a
+    /// scrollbar's thumb or part.
     fn holds_pointer(&self) -> bool {
-        self.marquee_from.is_some()
+        self.thumb.holding()
+            || self.tree_thumb.holding()
+            || self.sv.bars.holding()
+            || self.tree.bars.holding()
+            || self.marquee_from.is_some()
             || self.drag.is_some()
             || self.dragging.is_some()
             || self.resizing.is_some()
@@ -1086,7 +1091,7 @@ impl Explorer {
 
     /// Ctrl+wheel over the view steps it through the View menu's modes, a notch at a time: down
     /// toward Details, up toward Thumbnails, and the scrolls of its `lines` are dropped. Under a
-    /// held marquee, drag or column, or with a menu open, it scrolls.
+    /// held marquee, drag, column or scrollbar, or with a menu open, it scrolls.
     fn wheel(
         &mut self,
         (x, y): (i32, i32),
