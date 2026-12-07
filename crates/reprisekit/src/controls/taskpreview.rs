@@ -144,12 +144,34 @@ pub fn draw(
     cells: &[Cell],
     hot: Option<usize>,
 ) {
+    draw_frame(canvas, theme, layout);
+    draw_cells(canvas, theme, text, layout, cells, hot);
+}
+
+/// Classic's panel without its cells: the face colour inside a raised window edge.
+pub fn draw_frame(canvas: &mut Canvas, theme: &Theme, layout: &TaskPreviewLayout) {
+    let all = Rect::new(0, 0, layout.rect.width, layout.rect.height);
+    canvas.fill_rect(all, theme.colors.button_face);
+    canvas.edge_t(
+        all,
+        EdgeStyle::WindowRaised,
+        &theme.colors,
+        theme.scale.max(1),
+    );
+}
+
+/// Classic's cells alone, over a frame drawn apart ([`draw_frame`]).
+pub fn draw_cells(
+    canvas: &mut Canvas,
+    theme: &Theme,
+    text: &TextRenderer,
+    layout: &TaskPreviewLayout,
+    cells: &[Cell],
+    hot: Option<usize>,
+) {
     let cs = &theme.colors;
     let s = theme.scale.max(1);
     let size = theme.fonts.size_px;
-    let all = Rect::new(0, 0, layout.rect.width, layout.rect.height);
-    canvas.fill_rect(all, cs.button_face);
-    canvas.edge_t(all, EdgeStyle::WindowRaised, cs, s);
     for (i, cell) in cells.iter().enumerate() {
         let (Some(row), Some(well)) = (layout.title_row(i), layout.well(i)) else {
             break;
@@ -162,7 +184,7 @@ pub fn draw(
             cs.button_text
         };
         if let Some(icon) = cell.icon {
-            canvas.blit_canvas(row.x + s, row.y + s, icon);
+            canvas.blit_over(row.x + s, row.y + s, icon);
         }
         let tx = row.x + s + (ICON_PX + TEXT_GAP) * s;
         let end = close.map_or(row.right(), |c| c.x);
@@ -739,5 +761,91 @@ mod tests {
             None,
             "the well under it"
         );
+    }
+
+    /// The host draws the cells onto a clear canvas and lays it over the frame drawn apart; an icon
+    /// with half-clear edges keeps them, in the hot cell's lit row and in the other's.
+    #[test]
+    fn the_cells_drawn_clear_over_the_frame_draw_the_whole_panel_in_each_look() {
+        use crate::interface::Interface;
+        let onyx = crate::glass::Settings {
+            style: crate::glass::Style::Onyx,
+            ..Default::default()
+        };
+        let looks = [
+            (Interface::Classic, Default::default()),
+            (Interface::Blue, Default::default()),
+            (Interface::Glass, Default::default()),
+            (Interface::Glass, onyx),
+        ];
+        let mut icon = Canvas::new(32, 32);
+        icon.fill_rect(icon.bounds(), crate::theme::Color::rgb(200, 30, 30));
+        for k in 0..32 {
+            for (x, y) in [(k, 0), (0, k)] {
+                icon.put_raw(x, y, 0x8000_0000);
+            }
+            for (x, y) in [(k, 31), (31, k)] {
+                icon.put_raw(x, y, 0x8080_8080);
+            }
+        }
+        let cell = |title, icon| Cell {
+            title,
+            icon,
+            active: false,
+            picture: None,
+        };
+        let cells = [cell("Notes", Some(&icon)), cell("", Some(&icon))];
+        let players = [Some(playing()), None];
+        let media = Media {
+            players: &players,
+            ..Media::default()
+        };
+        for (look, glass) in looks {
+            let theme = crate::interfaces::theme_for(look).scaled(2);
+            let text = TextRenderer::load(&theme.fonts);
+            let grid = crate::interfaces::task_preview_grid(&theme, &glass, None).with_media();
+            let button = Rect::new(300, 1040, 60, 40);
+            let l = TaskPreviewLayout::compute(grid, 2, button, SCREEN, Edge::Bottom).scaled(2);
+            let a = l.canvas();
+            let clear = || Canvas::new(a.width as u32, a.height as u32);
+            let (mut whole, mut parts, mut over) = (clear(), clear(), clear());
+            let draw = crate::interfaces::draw_task_preview;
+            draw(
+                &mut whole,
+                &theme,
+                &glass,
+                &text,
+                &l,
+                &cells,
+                Some(0),
+                &media,
+            );
+            crate::interfaces::draw_task_preview_frame(&mut parts, &theme, &glass, &l);
+            let cells_only = crate::interfaces::draw_task_preview_cells;
+            cells_only(
+                &mut over,
+                &theme,
+                &glass,
+                &text,
+                &l,
+                &cells,
+                Some(0),
+                &media,
+            );
+            parts.blit_over(0, 0, &over);
+            // Laying translucent cells over the translucent frames of Glass and Onyx rounds a channel
+            // apart by one; over Classic's and Blue's opaque face they land exactly.
+            let allowed = u8::from(look == Interface::Glass);
+            let channels = |p: u32| p.to_be_bytes();
+            let worst = (whole.pixels.iter().zip(&parts.pixels))
+                .flat_map(|(&a, &b)| channels(a).into_iter().zip(channels(b)))
+                .map(|(a, b)| a.abs_diff(b))
+                .max();
+            assert!(
+                worst <= Some(allowed),
+                "{look:?} {:?}: off by {worst:?}",
+                glass.style
+            );
+        }
     }
 }

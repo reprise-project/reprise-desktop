@@ -21,21 +21,23 @@
 //! for the bar's focus, Tab from the button steps onto its buttons (`tab_in`), and Tab past the last goes on along the
 //! bar. The buttons follow the
 //! players while the panel is up, and a window gaining its first player or losing its last lays the panel out again.
-//! With `[effects] preview_fade` the panel fades in as it opens and out as it goes, its pictures still live; moving to
-//! another button cross-fades the two. A panel going takes no input and stays on the scene until it has faded
-//! (`leaving`).
+//! With `[effects] preview_fade` the panel fades in as it opens and out as it goes, its pictures still live. Moving to
+//! another button on the same screen glides it there (`GlideFrame`): one frame moves and resizes from the drawn place and
+//! size to the new panel's, the old cells fading out inside it as the new ones fade in, each centred in the frame and
+//! cut to it. The new panel takes the pointer at its own place from the start. A panel going takes no input and stays
+//! on the scene until it has faded (`leaving`).
 
 use std::time::{Duration, Instant};
 
 use reprisekit::{
-    anim::HoverFade,
-    controls::taskpreview::{self, Cell, Media, PanelKey, TaskPreviewLayout},
+    anim::{Ease, HoverFade, Slide},
+    controls::taskpreview::{self, Cell, Grid, Media, PanelKey, TaskPreviewLayout},
     controls::volumepopup::{NowPlaying, Transport},
     interfaces,
     pointer::Pointer,
     taskbar::{AlongTasks, Edge},
 };
-use reprisescene::{BufferId, Input, TreeId};
+use reprisescene::{BufferId, Input, RectId, TreeId};
 use smithay::{
     output::Output,
     reexports::calloop::{
@@ -65,6 +67,9 @@ const SMALL_ICON: i32 = 16;
 const WELL_ICON: i32 = 32;
 const FADE_IN_MS: u32 = 150;
 const FADE_OUT_MS: u32 = 150;
+/// The frame's glide to the next button's panel, and the cross-fade of the cells in it.
+const GLIDE_MS: u32 = 160;
+const GLIDE_EASE: Ease = Ease::OutCubic;
 
 #[derive(Default)]
 pub struct TaskPreviewView {
@@ -91,16 +96,57 @@ pub struct TaskPreviewView {
     /// takes it down no more.
     keyed: bool,
     leaving: Vec<Leaving>,
+    frame: Option<GlideFrame>,
 }
 
 /// A panel taken down and fading out, its pictures live until it has faded.
 struct Leaving {
     tree: TreeId,
+    inner: TreeId,
     output: Output,
     rect: Rect,
     windows: Vec<WindowId>,
     fade: HoverFade,
     thumbs: Vec<ThumbId>,
+    /// Its cells ride in the frame: `fade` is theirs, under the frame's.
+    framed: bool,
+}
+
+/// The panel's frame while it glides between buttons: its glass and edge, drawn afresh at each
+/// size and scale it passes, under the framed panels' cells. Its fade is the whole panel's.
+struct GlideFrame {
+    tree: TreeId,
+    glass_tree: TreeId,
+    glass: Backdrop,
+    buffer: BufferId,
+    output: Output,
+    grid: Grid,
+    /// Left, top, right and bottom, so edges two panels share hold still.
+    edges: [Slide; 4],
+    /// The rect and scale last drawn.
+    drawn: Option<(Rect, i32)>,
+    fade: HoverFade,
+}
+
+impl GlideFrame {
+    fn at(&self, now: Instant) -> Rect {
+        let [l, t, r, b] = self.edges.map(|e| e.x(now));
+        Rect::new(l, t, r - l, b - t)
+    }
+
+    fn glided(&self, now: Instant) -> bool {
+        self.edges.iter().all(|e| e.settled(now))
+    }
+
+    /// Glides from `from` to `to`, starting at `now`.
+    fn aim(&mut self, from: Rect, to: Rect, now: Instant) {
+        let (f, t) = (edges(from), edges(to));
+        self.edges = std::array::from_fn(|k| Slide::new(f[k], t[k], now, GLIDE_MS, GLIDE_EASE));
+    }
+}
+
+fn edges(r: Rect) -> [i32; 4] {
+    [r.x, r.y, r.right(), r.bottom()]
 }
 
 struct Panel {
@@ -110,8 +156,13 @@ struct Panel {
     output: Output,
     windows: Vec<WindowId>,
     layout: TaskPreviewLayout,
-    /// In `layers.menu`, tagged `SceneOwner::TaskPreview`, at the panel's top-left: the glass (when drawn translucent), the canvas, then the pictures.
+    /// In `layers.menu`, tagged `SceneOwner::TaskPreview`, at the panel's top-left: `inner`, then Onyx's title tip,
+    /// or while framed the node taking the pointer (`input`).
     tree: TreeId,
+    /// The glass tree (when drawn translucent), the canvas, then the pictures; offset and taking no input while
+    /// framed.
+    inner: TreeId,
+    glass_tree: TreeId,
     buffer: BufferId,
     thumbs: Vec<Option<ThumbId>>,
     hot: Option<usize>,
@@ -128,7 +179,12 @@ struct Panel {
     media_focus: Option<Transport>,
     /// Onyx's title tip over a one-window panel, once shown.
     tip: Option<BufferId>,
+    /// The whole panel's fade, or while `framed` its cells' under the frame's.
     fade: HoverFade,
+    /// Its cells ride in the gliding frame, drawn without glass or edge.
+    framed: bool,
+    /// While framed and shown: the node taking the pointer on the panel's own place.
+    input: Option<RectId>,
 }
 
 impl Panel {
@@ -487,10 +543,13 @@ fn reshow(state: &mut State) {
         return;
     };
     let (bar, button, hot, keys) = (p.bar, p.button, p.hot, p.keys && !p.media_only);
-    let fade = p.fade;
+    let fade = match &state.task_preview.frame {
+        Some(f) if p.framed => f.fade,
+        _ => p.fade,
+    };
     hold(state);
-    take_down(state, false);
-    open(state, bar, button, Some(fade));
+    take_down(state, Down::AtOnce);
+    open(state, bar, button, Opening::Kept(fade));
     if let Some(p) = state.task_preview.shown.as_mut() {
         p.hot = hot.filter(|&h| h < p.windows.len());
         p.keys = keys;
@@ -720,11 +779,20 @@ pub fn leave(state: &mut State) {
 /// Take the panel down and forget a button waiting for one. `leave` calls it on every pointer motion
 /// off the task buttons, so with no panel, button or peek it touches nothing.
 pub fn hide(state: &mut State) {
-    take_down(state, true);
+    take_down(state, Down::Fade);
 }
 
-/// `hide`, the panel fading out when `fade` and `preview_fade` are on, else gone at once.
-fn take_down(state: &mut State, fade: bool) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Down {
+    AtOnce,
+    /// Fading out while `preview_fade` is on.
+    Fade,
+    /// Its cells fading out in the frame, which glides on to the next panel.
+    Glide,
+}
+
+/// `hide`, the panel going as `down` says; on an output that is gone, at once.
+fn take_down(state: &mut State, down: Down) {
     let v = &state.task_preview;
     if v.pending.is_none() && v.shown.is_none() && !v.peeking {
         return;
@@ -741,18 +809,41 @@ fn take_down(state: &mut State, fade: bool) {
         return;
     };
     let now = Instant::now();
-    let fade = fade && state.scene.outputs().contains(&p.output);
-    let (fade_in, fade_out) = if fade { fade_ms(state) } else { (0, 0) };
+    let down = match down {
+        _ if !state.scene.outputs().contains(&p.output) => Down::AtOnce,
+        Down::Fade if !state.config.effects.preview_fade => Down::AtOnce,
+        d => d,
+    };
+    let framed = p.framed;
     let mut leaving = Leaving {
         tree: p.tree,
+        inner: p.inner,
         output: p.output,
         rect: p.layout.rect,
         windows: p.windows,
         fade: p.fade,
         thumbs: p.thumbs.into_iter().flatten().collect(),
+        framed,
     };
-    leaving.fade.set(false, now, fade_in, fade_out);
-    if leaving.fade.settled(now) {
+    match down {
+        Down::AtOnce => {
+            if framed {
+                end_frame(state);
+            }
+            leaving.fade.set(false, now, 0, 0);
+        }
+        // The cells keep their own fade: the frame fades them out with it.
+        Down::Fade if framed => match state.task_preview.frame.as_mut() {
+            Some(f) => f.fade.set(false, now, FADE_IN_MS, FADE_OUT_MS),
+            None => {
+                debug_assert!(false, "a framed panel rides in a frame");
+                leaving.fade.set(false, now, FADE_IN_MS, FADE_OUT_MS);
+            }
+        },
+        Down::Fade => leaving.fade.set(false, now, FADE_IN_MS, FADE_OUT_MS),
+        Down::Glide => leaving.fade.set(false, now, GLIDE_MS, GLIDE_MS),
+    }
+    if leaving.fade.settled(now) && !leaving.fade.lit() {
         drop_leaving(state, leaving);
     } else {
         state.scene.set_input(leaving.tree, Input::Passthrough);
@@ -779,38 +870,230 @@ fn drop_leaving(state: &mut State, l: Leaving) {
     state.destroy_redrawn(l.tree);
 }
 
-/// The fade of a panel opening at `rect` on `output` for `windows`: on from the same panel fading
-/// out, which it returns for the caller to drop once its own pictures exist, else from nothing.
+/// The fade of a panel opening at `rect` on `output` for `windows`, taking `ms` each way: on from
+/// the same panel fading out, which it returns for the caller to drop once its own pictures exist,
+/// else from nothing.
 fn fade_in(
     state: &mut State,
     output: &Output,
     rect: Rect,
     windows: &[WindowId],
+    (in_ms, out_ms): (u32, u32),
 ) -> (HoverFade, Option<Leaving>) {
     let v = &mut state.task_preview;
     let same = (v.leaving.iter())
         .position(|l| l.rect == rect && l.output == *output && l.windows == windows);
     let old = same.map(|k| v.leaving.remove(k));
     let mut fade = old.as_ref().map(|l| l.fade).unwrap_or_default();
-    let (fade_in, fade_out) = fade_ms(state);
-    fade.set(true, Instant::now(), fade_in, fade_out);
+    fade.set(true, Instant::now(), in_ms, out_ms);
     (fade, old)
 }
 
-/// One frame of the shown panel fading in and of each panel fading out; whether one still fades.
-pub(crate) fn fade_step(state: &mut State, now: Instant) -> bool {
+/// Whether showing button `i` of `bar` glides the shown panel there rather than fading it out.
+fn glides(state: &State, bar: TreeId, i: usize) -> bool {
+    let output = state.bar(bar).map(|b| &b.output);
+    let elsewhere = |p: &Panel| Some(&p.output) == output && (p.bar, p.button) != (bar, i);
+    state.config.effects.preview_fade
+        && (state.task_preview.shown.as_ref()).is_some_and(elsewhere)
+        && output.is_some_and(|o| state.scene.outputs().contains(o))
+}
+
+/// Glides the shown panel to button `i`'s: its cells fade out in the frame, from where the frame
+/// is drawn, as the new panel's fade in.
+fn glide(state: &mut State, bar: TreeId, i: usize) {
+    let now = Instant::now();
+    let unframed = (state.task_preview.shown.as_ref()).is_some_and(|p| !p.framed);
+    if unframed {
+        enframe(state, now);
+    }
+    take_down(state, Down::Glide);
+    open(state, bar, i, Opening::Framed);
+    let to = (state.task_preview.shown.as_ref()).map(|p| (p.layout.rect, p.layout.grid));
+    if let Some(f) = state.task_preview.frame.as_mut() {
+        match to {
+            Some((to, grid)) => {
+                let from = f.drawn.map_or_else(|| f.at(now), |(r, _)| r);
+                f.aim(from, to, now);
+                f.grid = grid;
+            }
+            None => f.fade.set(false, now, FADE_IN_MS, FADE_OUT_MS),
+        }
+    }
+    fade_step(state, now);
+    state.animate(crate::animclock::Anim::PreviewFade);
+}
+
+/// Puts the shown panel's cells in a new frame at its place, which takes over its glass, edge and
+/// fade. A frame still fading out from an earlier glide goes first.
+fn enframe(state: &mut State, now: Instant) {
+    end_frame(state);
+    let Some(p) = state.task_preview.shown.as_mut() else {
+        return;
+    };
+    let rect = p.layout.rect;
+    let (fade, grid, output) = (p.fade, p.layout.grid, p.output.clone());
+    let mut whole = HoverFade::default();
+    whole.set(true, now, 0, 0);
+    p.fade = whole;
+    p.framed = true;
+    let (old, glass_tree, tip) = (p.tree, p.glass_tree, p.tip.take());
+    let scene = &mut state.scene;
+    scene.destroy(glass_tree);
+    if let Some(tip) = tip {
+        scene.destroy(tip);
+    }
+    let tree = scene.tree_create(state.layers.menu);
+    scene.place_below(tree, old);
+    scene.set_data(tree, Some(SceneOwner::TaskPreview));
+    scene.set_input(tree, Input::Passthrough);
+    crate::glass::leave_out(scene, tree);
+    crate::output::keep_on(scene, tree, &output);
+    let glass_tree = scene.tree_create(tree);
+    let buffer = scene.buffer_create(tree);
+    let mut frame = GlideFrame {
+        tree,
+        glass_tree,
+        glass: Backdrop::new(&state.glass),
+        buffer,
+        output,
+        grid,
+        edges: [Slide::default(); 4],
+        drawn: None,
+        fade,
+    };
+    frame.aim(rect, rect, now);
+    state.task_preview.frame = Some(frame);
+    redraw(state);
+}
+
+/// Draws the frame where its glide has reached at `now` and centres each framed panel's cells in
+/// it; the frame's level, if there is one.
+fn pose_frame(state: &mut State, now: Instant) -> Option<f32> {
+    let mut f = state.task_preview.frame.take()?;
+    let r = f.at(now);
+    let scale = state.draw_scale_at(Some(&f.output)).max(1);
+    if f.drawn.map(|(d, s)| (d.width, d.height, s)) != Some((r.width, r.height, scale)) {
+        draw_frame(state, &mut f, r, scale);
+    }
+    state.scene.set_position(f.tree, r.x, r.y);
+    f.drawn = Some((r, scale));
     let v = &state.task_preview;
-    let shown = (v.shown.iter()).map(|p| (p.tree, p.output.clone(), p.fade));
-    let leaving = (v.leaving.iter()).map(|l| (l.tree, l.output.clone(), l.fade));
-    let fades: Vec<_> = shown.chain(leaving).collect();
-    let fading = crate::animclock::pose_fades(state, now, &fades);
+    let shown = (v.shown.iter()).map(|p| (p.framed, p.inner, p.layout.rect));
+    let leaving = (v.leaving.iter()).map(|l| (l.framed, l.inner, l.rect));
+    let framed: Vec<_> = shown.chain(leaving).filter(|c| c.0).collect();
+    for (_, inner, own) in framed {
+        let at = (
+            r.x + (r.width - own.width) / 2,
+            r.y + (r.height - own.height) / 2,
+        );
+        let scene = &mut state.scene;
+        scene.set_position(inner, at.0 - own.x, at.1 - own.y);
+        let clip = Rectangle::new((r.x - at.0, r.y - at.1).into(), (r.width, r.height).into());
+        scene.set_clip(inner, Some(clip));
+    }
+    state.redraw_nodes(vec![f.output.clone()], &[f.tree.into()]);
+    let level = f.fade.level(now);
+    state.task_preview.frame = Some(f);
+    Some(level)
+}
+
+/// The frame's glass and edge at `r`'s size and output scale `scale`.
+fn draw_frame(state: &mut State, f: &mut GlideFrame, r: Rect, scale: i32) {
+    let theme = state.config.theme.scaled(scale);
+    let layout = TaskPreviewLayout {
+        rect: Rect::new(0, 0, r.width, r.height),
+        button: Rect::new(0, 0, 0, 0),
+        cells: Vec::new(),
+        scale: 1,
+        grid: f.grid,
+        // The frame painters read no edge.
+        edge: Edge::Bottom,
+    };
+    let area = layout.canvas();
+    let device = layout.scaled(scale);
+    let px = device.canvas();
+    let mut canvas = Canvas::new(px.width.max(1) as u32, px.height.max(1) as u32);
+    interfaces::draw_task_preview_frame(&mut canvas, &theme, &state.config.glass, &device);
+    state.scene.set_position(f.buffer, area.x, area.y);
+    upload_scaled(&mut state.scene, f.buffer, &canvas, scale);
+    let pane = glass::wanted(&state.config).then(|| panel_pane(r.width, r.height, f.grid.corner));
+    f.glass
+        .set(&mut state.scene, &state.glass, f.glass_tree, pane);
+}
+
+/// Takes the frame down with every panel whose cells ride in it.
+fn end_frame(state: &mut State) {
+    let Some(f) = state.task_preview.frame.take() else {
+        return;
+    };
+    let framed_shown = (state.task_preview.shown.as_ref()).is_some_and(|p| p.framed);
+    debug_assert!(!framed_shown, "a framed shown panel keeps its frame");
+    let (framed, rest) = (std::mem::take(&mut state.task_preview.leaving).into_iter())
+        .partition::<Vec<_>, _>(|l| l.framed);
+    state.task_preview.leaving = rest;
+    for l in framed {
+        drop_leaving(state, l);
+    }
+    state.destroy_redrawn(f.tree);
+}
+
+/// The glide has ended: the shown panel draws its own glass and edge again at its place, with the
+/// frame's fade, and the frame goes.
+fn settle(state: &mut State) {
+    let fade = state.task_preview.frame.as_ref().map(|f| f.fade);
+    let Some((p, fade)) = state.task_preview.shown.as_mut().zip(fade) else {
+        end_frame(state);
+        return;
+    };
+    p.framed = false;
+    p.fade = fade;
+    let scene = &mut state.scene;
+    if let Some(r) = p.input.take() {
+        scene.destroy(r);
+    }
+    scene.set_position(p.inner, 0, 0);
+    scene.set_clip(p.inner, None);
+    scene.set_input(p.inner, Input::All);
+    let (r, corner, glass_tree) = (p.layout.rect, p.layout.grid.corner, p.glass_tree);
+    let pane = glass::wanted(&state.config).then(|| panel_pane(r.width, r.height, corner));
+    Backdrop::new(&state.glass).set(&mut state.scene, &state.glass, glass_tree, pane);
+    redraw(state);
+    end_frame(state);
+}
+
+/// One step of the panels' fades and of the frame's glide; whether one still moves.
+pub(crate) fn fade_step(state: &mut State, now: Instant) -> bool {
+    let whole = pose_frame(state, now);
+    let v = &state.task_preview;
+    let level = |fade: &HoverFade, framed: bool| {
+        let l = fade.level(now);
+        if framed { l * whole.unwrap_or(1.0) } else { l }
+    };
+    let shown = (v.shown.iter()).map(|p| (p.tree, p.output.clone(), level(&p.fade, p.framed)));
+    let leaving = (v.leaving.iter()).map(|l| (l.tree, l.output.clone(), level(&l.fade, l.framed)));
+    let frame = (v.frame.iter()).map(|f| (f.tree, f.output.clone(), f.fade.level(now)));
+    let levels: Vec<_> = shown.chain(leaving).chain(frame).collect();
+    crate::animclock::pose_levels(state, &levels);
+    let v = &state.task_preview;
+    let frame_gone = (v.frame.as_ref()).is_some_and(|f| !f.fade.lit() && f.fade.settled(now));
     let (faded, still) = (std::mem::take(&mut state.task_preview.leaving).into_iter())
-        .partition(|l| l.fade.settled(now));
+        .partition(|l| (l.fade.settled(now) && !l.fade.lit()) || (l.framed && frame_gone));
     state.task_preview.leaving = still;
     for l in faded {
         drop_leaving(state, l);
     }
-    fading
+    let v = &state.task_preview;
+    let landed = (v.frame.as_ref())
+        .is_some_and(|f| f.glided(now) && f.fade.lit() && f.fade.settled(now))
+        && !v.leaving.iter().any(|l| l.framed);
+    if frame_gone {
+        end_frame(state);
+    } else if landed {
+        settle(state);
+    }
+    let v = &state.task_preview;
+    let fades = (v.shown.iter().map(|p| p.fade)).chain(v.leaving.iter().map(|l| l.fade));
+    v.frame.is_some() || fades.into_iter().any(|f| !f.settled(now))
 }
 
 /// `w`'s title, app id or icon changed: a panel showing it draws it again.
@@ -873,14 +1156,27 @@ fn preview_bounds(b: Rect, p: &BarPlacement) -> Rect {
     }
 }
 
-/// Opens button `i`'s panel, fading in, in place of any shown, which fades out.
+/// Opens button `i`'s panel, fading in, in place of any shown, which glides there or fades out.
 fn show(state: &mut State, bar: TreeId, i: usize) {
+    if glides(state, bar, i) {
+        glide(state, bar, i);
+        return;
+    }
     hide(state);
-    open(state, bar, i, None);
+    open(state, bar, i, Opening::Fresh);
 }
 
-/// Opens button `i`'s panel with no panel shown, at `kept`'s fade or else fading in.
-fn open(state: &mut State, bar: TreeId, i: usize, kept: Option<HoverFade>) {
+#[derive(Clone, Copy)]
+enum Opening {
+    /// Fading in, or on from the same panel fading out.
+    Fresh,
+    Kept(HoverFade),
+    /// Its cells fading in inside the frame (`glide`).
+    Framed,
+}
+
+/// Opens button `i`'s panel with no panel shown, as `how` says.
+fn open(state: &mut State, bar: TreeId, i: usize, how: Opening) {
     if state.desktop_locked() {
         return;
     }
@@ -916,9 +1212,11 @@ fn open(state: &mut State, bar: TreeId, i: usize, kept: Option<HoverFade>) {
         grid
     };
     let layout = TaskPreviewLayout::compute(grid, windows.len(), button, bounds, p.edge);
-    let (fade, old) = match kept {
-        Some(f) => (f, None),
-        None => fade_in(state, &output, layout.rect, &windows),
+    let framed = matches!(how, Opening::Framed);
+    let (fade, old) = match how {
+        Opening::Kept(f) => (f, None),
+        Opening::Fresh => fade_in(state, &output, layout.rect, &windows, fade_ms(state)),
+        Opening::Framed => fade_in(state, &output, layout.rect, &windows, (GLIDE_MS, GLIDE_MS)),
     };
     let now = Instant::now();
     let scale = state.draw_scale_at(Some(&output));
@@ -929,28 +1227,35 @@ fn open(state: &mut State, bar: TreeId, i: usize, kept: Option<HoverFade>) {
     crate::glass::leave_out(scene, tree);
     crate::output::keep_on(scene, tree, &output);
     scene.set_position(tree, layout.rect.x, layout.rect.y);
-    let glass_tree = scene.tree_create(tree);
-    let buffer = scene.buffer_create(tree);
+    let inner = scene.tree_create(tree);
+    let glass_tree = scene.tree_create(inner);
+    let buffer = scene.buffer_create(inner);
     let area = layout.canvas();
     scene.set_position(buffer, area.x, area.y);
     let input = layout.input_area();
-    scene.set_input(
-        buffer,
-        Input::Rect(Rectangle::new(
-            (input.x, input.y).into(),
-            (input.width, input.height).into(),
-        )),
+    let input_rect = Rectangle::new(
+        (input.x, input.y).into(),
+        (input.width, input.height).into(),
     );
-    // The panel never reshapes while open, so its node keeps the glass alive without the handle.
-    let pane = glass::wanted(&state.config)
-        .then(|| panel_pane(layout.rect.width, layout.rect.height, grid.corner));
-    Backdrop::new(&state.glass).set(&mut state.scene, &state.glass, glass_tree, pane);
+    scene.set_input(buffer, Input::Rect(input_rect));
+    let input = if framed {
+        scene.set_input(inner, Input::Passthrough);
+        let r = scene.rect_create(tree, input_rect.size, [0.0; 4]);
+        scene.set_position(r, area.x + input_rect.loc.x, area.y + input_rect.loc.y);
+        Some(r)
+    } else {
+        // The panel never reshapes while open, so its node keeps the glass alive without the handle.
+        let pane = glass::wanted(&state.config)
+            .then(|| panel_pane(layout.rect.width, layout.rect.height, grid.corner));
+        Backdrop::new(&state.glass).set(&mut state.scene, &state.glass, glass_tree, pane);
+        None
+    };
     let thumbs = windows
         .iter()
         .enumerate()
         .map(|(k, &w)| {
             let well = layout.well(k)?;
-            state.thumb_create(w, tree, well, scale)
+            state.thumb_create(w, inner, well, scale)
         })
         .collect();
     state.task_preview.shown = Some(Panel {
@@ -960,6 +1265,8 @@ fn open(state: &mut State, bar: TreeId, i: usize, kept: Option<HoverFade>) {
         windows,
         layout,
         tree,
+        inner,
+        glass_tree,
         buffer,
         thumbs,
         hot: None,
@@ -970,6 +1277,8 @@ fn open(state: &mut State, bar: TreeId, i: usize, kept: Option<HoverFade>) {
         media_focus: None,
         tip: None,
         fade,
+        framed,
+        input,
     });
     if let Some(l) = old {
         drop_leaving(state, l);
@@ -1003,6 +1312,7 @@ fn redraw(state: &mut State) {
     let windows = p.windows.clone();
     let has_thumb: Vec<bool> = p.thumbs.iter().map(Option::is_some).collect();
     let (layout, hot, buffer, tree) = (p.layout.scaled(scale), p.hot, p.buffer, p.tree);
+    let framed = p.framed;
     let now_playing = p.now_playing();
     let lit = p.ptr.lit();
     let focus = (p.hot.zip(p.media_focus)).filter(|_| p.keys);
@@ -1047,7 +1357,12 @@ fn redraw(state: &mut State) {
         lit,
         focus,
     };
-    interfaces::draw_task_preview(
+    let draw = if framed {
+        interfaces::draw_task_preview_cells
+    } else {
+        interfaces::draw_task_preview
+    };
+    draw(
         &mut canvas,
         &theme,
         &state.config.glass,
@@ -1070,10 +1385,10 @@ impl TaskPreviewView {
             (self.pressed).and_then(|(b, k)| Some((b, crate::taskbar::pin_renamed(k, order)?)));
     }
 
-    /// Whether a panel taken down is still fading out.
+    /// Whether a panel taken down is still fading out, or the panel still glides.
     #[cfg(test)]
     pub fn fading(&self) -> bool {
-        !self.leaving.is_empty()
+        !self.leaving.is_empty() || self.frame.is_some()
     }
 
     pub fn is_shown(&self) -> bool {
@@ -1604,42 +1919,401 @@ mod tests {
         assert!(!h.state.live_previews.shows(a.id), "with its picture");
     }
 
-    #[test]
-    fn moving_between_buttons_cross_fades_and_back_goes_on_from_where_it_was() {
-        use crate::animclock::{half_fade, step};
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_titled(&mut c, "editor", "Alpha", (300, 200));
-        let b = h.map_titled(&mut c, "viewer", "Beta", (300, 200));
-        h.dispatch();
-        let ((ia, _, _), (ib, _, _)) = (centre(&h, a.id), centre(&h, b.id));
-        let bar = h.state.bars[0].tree;
-        let tree = |h: &crate::harness::Harness| h.state.task_preview.shown.as_ref().unwrap().tree;
-        show(&mut h.state, bar, ia);
-        faded_in(&mut h);
-        let first = tree(&h);
-        let before = Instant::now();
-        show(&mut h.state, bar, ib);
-        let second = tree(&h);
-        step(&mut h.state, before);
-        assert_eq!(opacity(&h, first), 1.0, "the first fades out from whole");
-        assert_eq!(opacity(&h, second), 0.0, "as the second fades in");
-
-        h.state.task_preview.leaving[0].fade = half_fade(false, FADE_IN_MS, FADE_OUT_MS);
-        h.state.task_preview.shown.as_mut().unwrap().fade =
-            half_fade(true, FADE_IN_MS, FADE_OUT_MS);
-        let before = Instant::now();
-        show(&mut h.state, bar, ia);
-        step(&mut h.state, before);
-        let back = tree(&h);
-        assert!(
-            h.state.scene.extents(first).is_none(),
-            "one panel at the first button"
+    /// A "test.app" button with two windows, then a "test.other" and a "test.third" button with
+    /// one each, under combined buttons in `look` ("onyx" is Glass's Onyx style) on an output at
+    /// `scale`; their button indices.
+    fn three_buttons(
+        look: &str,
+        fade: bool,
+        scale: i32,
+    ) -> (
+        crate::harness::Harness,
+        crate::harness::TestClient,
+        [usize; 3],
+    ) {
+        let (interface, style) = match look {
+            "onyx" => ("glass", "onyx"),
+            l => (l, "glass"),
+        };
+        let text = format!(
+            "[appearance]\ninterface = \"{interface}\"\n[glass]\nstyle = \"{style}\"\n\
+             [taskbar]\nbuttons = \"combine\"\n[effects]\npreview_fade = {fade}\n"
         );
-        assert_eq!(opacity(&h, back), 0.5, "it goes on from half way");
-        assert_eq!(opacity(&h, second), 0.5, "the second goes from half way");
-        assert_eq!(h.state.task_preview.leaving.len(), 1);
+        let mut h =
+            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        let out = h.output("TEST-1", 1024, 768);
+        out.change_current_state(
+            None,
+            None,
+            Some(smithay::output::Scale::Integer(scale)),
+            None,
+        );
+        let mut c = h.connect();
+        h.map_titled(&mut c, "test.app", "Alpha", (300, 200));
+        h.map_titled(&mut c, "test.app", "Beta", (300, 200));
+        let o = h.map_titled(&mut c, "test.other", "Other", (300, 200));
+        let t = h.map_titled(&mut c, "test.third", "Third", (300, 200));
+        h.dispatch();
+        let slots = &h.state.bars[0].slots;
+        let at = |w| slots.iter().position(|s| s.windows == [w]).unwrap();
+        let group = (slots.iter()).position(|s| s.windows.len() == 2).unwrap();
+        let buttons = [group, at(o.id), at(t.id)];
+        (h, c, buttons)
+    }
+
+    fn frame(h: &crate::harness::Harness) -> &GlideFrame {
+        h.state.task_preview.frame.as_ref().expect("the frame")
+    }
+
+    fn drawn(h: &crate::harness::Harness) -> Rect {
+        frame(h).drawn.expect("drawn").0
+    }
+
+    fn shown_rect(h: &crate::harness::Harness) -> Rect {
+        h.state.task_preview.shown.as_ref().unwrap().layout.rect
+    }
+
+    fn ms(n: u32) -> Duration {
+        Duration::from_millis(u64::from(n))
+    }
+
+    /// Where the frame glides from and to, read off its edges.
+    fn aim(f: &GlideFrame, at: Instant) -> (Rect, Rect) {
+        (f.at(at), f.at(at + Duration::from_secs(3600)))
+    }
+
+    /// Shows button `i` over a panel already open, the glide and the cells' fades started at
+    /// `start` rather than when the call ran.
+    fn glide_at(h: &mut crate::harness::Harness, i: usize, start: Instant) {
+        let bar = h.state.bars[0].tree;
+        show(&mut h.state, bar, i);
+        let v = &mut h.state.task_preview;
+        let f = v.frame.as_mut().expect("a glide");
+        let (from, to) = aim(f, start);
+        f.aim(from, to, start);
+        v.shown.as_mut().unwrap().fade = crate::animclock::fading_in(start, GLIDE_MS, GLIDE_MS);
+        for l in v.leaving.iter_mut().filter(|l| l.framed && !l.fade.lit()) {
+            let mut out = crate::animclock::fading_in(start, 0, 0);
+            out.set(false, start, GLIDE_MS, GLIDE_MS);
+            l.fade = out;
+        }
+        crate::animclock::step(&mut h.state, start);
+    }
+
+    #[test]
+    fn the_frame_glides_to_the_next_panels_place_and_size_and_its_redraws_stop_after() {
+        use crate::animclock::{Anim, assert_steps_until, step};
+        let (mut h, _c, [group, other, _]) = three_buttons("glass", true, 1);
+        let bar = h.state.bars[0].tree;
+        show(&mut h.state, bar, other);
+        faded_in(&mut h);
+        let from = shown_rect(&h);
+        let start = Instant::now();
+        glide_at(&mut h, group, start);
+        let to = shown_rect(&h);
+        assert!(to.width > from.width, "two windows make a wider panel");
+        assert_eq!(drawn(&h), from, "it starts at the old panel");
+        step(&mut h.state, start + ms(GLIDE_MS / 2));
+        // Eased out: half the time takes each edge 7/8 of the way.
+        let mix = |a: i32, b: i32| a + ((b - a) as f32 * 0.875).round() as i32;
+        let (l, t) = (mix(from.x, to.x), mix(from.y, to.y));
+        let (r, b) = (
+            mix(from.right(), to.right()),
+            mix(from.bottom(), to.bottom()),
+        );
+        let mid = Rect::new(l, t, r - l, b - t);
+        assert_eq!(drawn(&h), mid, "midway");
+        assert_eq!(
+            h.state.scene.position(frame(&h).tree),
+            Some((mid.x, mid.y).into())
+        );
+        let edge = (to.x + 4, to.y + to.height / 2);
+        assert!(
+            !mid.contains(edge.0, edge.1),
+            "the drawn frame has not reached it yet"
+        );
+        let at = smithay::utils::Point::from((f64::from(edge.0), f64::from(edge.1)));
+        assert!(
+            matches!(h.state.scene_hit(at), crate::input::Hit::TaskPreview { .. }),
+            "the new panel takes the pointer at its own place"
+        );
+        assert_steps_until(
+            &mut h.state,
+            Anim::PreviewFade,
+            &["TEST-1"],
+            start + ms(GLIDE_MS / 2),
+            start + ms(GLIDE_MS),
+        );
+        assert!(
+            h.state.task_preview.frame.is_none(),
+            "the frame goes once it lands"
+        );
+        let p = h.state.task_preview.shown.as_ref().unwrap();
+        assert!(!p.framed, "the panel draws its own frame again");
+        assert_eq!(h.state.scene.position(p.tree), Some((to.x, to.y).into()));
+        assert_eq!(opacity(&h, p.tree), 1.0);
+    }
+
+    #[test]
+    fn mid_glide_a_moving_picture_outside_the_new_panels_place_takes_no_pointer() {
+        let (mut h, _c, [group, _, third]) = three_buttons("glass", true, 1);
+        let bar = h.state.bars[0].tree;
+        show(&mut h.state, bar, group);
+        faded_in(&mut h);
+        glide_at(&mut h, third, Instant::now());
+        let p = h.state.task_preview.shown.as_ref().unwrap();
+        assert!(p.thumbs[0].is_some(), "a live picture");
+        let (own, well) = (p.layout.rect, p.layout.well(0).unwrap());
+        let off = h.state.scene.position(p.inner).unwrap();
+        let point = (
+            own.x + off.x + well.x + 2,
+            own.y + off.y + well.y + well.height / 2,
+        );
+        assert!(!own.contains(point.0, point.1), "outside the new panel");
+        assert!(
+            drawn(&h).contains(point.0, point.1),
+            "on the picture drawn in the frame"
+        );
+        let at = smithay::utils::Point::from((f64::from(point.0), f64::from(point.1)));
+        assert!(
+            !matches!(h.state.scene_hit(at), crate::input::Hit::TaskPreview { .. }),
+            "the pointer reaches what lies under it"
+        );
+    }
+
+    #[test]
+    fn the_old_cells_fade_out_in_the_frame_as_the_new_ones_fade_in_centred_in_it() {
+        use crate::animclock::step;
+        let (mut h, _c, [group, other, _]) = three_buttons("glass", true, 1);
+        let bar = h.state.bars[0].tree;
+        show(&mut h.state, bar, other);
+        faded_in(&mut h);
+        let o = h.state.task_preview.shown.as_ref().unwrap().windows[0];
+        let start = Instant::now();
+        glide_at(&mut h, group, start);
+        let old = &h.state.task_preview.leaving[0];
+        let (old_tree, old_inner, old_rect) = (old.tree, old.inner, old.rect);
+        let new = h.state.task_preview.shown.as_ref().unwrap();
+        let (new_tree, new_inner, new_rect) = (new.tree, new.inner, new.layout.rect);
+        assert_eq!(opacity(&h, old_tree), 1.0, "the old cells start whole");
+        assert_eq!(opacity(&h, new_tree), 0.0, "the new ones unseen");
+        step(&mut h.state, start + ms(GLIDE_MS / 2));
+        assert_eq!(opacity(&h, old_tree), 0.5, "half way out");
+        assert_eq!(
+            opacity(&h, new_tree),
+            0.5,
+            "as the new ones are half way in"
+        );
+        assert!(h.state.live_previews.shows(o), "the old picture stays live");
+        let r = drawn(&h);
+        for (inner, own) in [(old_inner, old_rect), (new_inner, new_rect)] {
+            let off = h.state.scene.position(inner).unwrap();
+            let centre = (
+                own.x + off.x + own.width / 2,
+                own.y + off.y + own.height / 2,
+            );
+            assert!(
+                (centre.0 - (r.x + r.width / 2)).abs() <= 1
+                    && (centre.1 - (r.y + r.height / 2)).abs() <= 1,
+                "cells centred in the frame {r:?}, at {centre:?}"
+            );
+        }
+        step(&mut h.state, start + ms(GLIDE_MS));
+        assert!(
+            h.state.scene.extents(old_tree).is_none(),
+            "the old cells go"
+        );
+        assert!(!h.state.live_previews.shows(o), "with their picture");
+    }
+
+    #[test]
+    fn going_back_mid_glide_reverses_from_where_the_frame_and_cells_are() {
+        use crate::animclock::{half_fade, step};
+        let (mut h, _c, [group, other, _]) = three_buttons("classic", true, 1);
+        let bar = h.state.bars[0].tree;
+        show(&mut h.state, bar, other);
+        faded_in(&mut h);
+        let home = shown_rect(&h);
+        let start = Instant::now();
+        glide_at(&mut h, group, start);
+        step(&mut h.state, start + ms(GLIDE_MS / 2));
+        let mid = drawn(&h);
+        assert_ne!(mid, home);
+        h.state.task_preview.leaving[0].fade = half_fade(false, GLIDE_MS, GLIDE_MS);
+        h.state.task_preview.shown.as_mut().unwrap().fade = half_fade(true, GLIDE_MS, GLIDE_MS);
+        let group_tree = h.state.task_preview.shown.as_ref().unwrap().tree;
+        let now = Instant::now();
+        show(&mut h.state, bar, other);
+        step(&mut h.state, now);
+        assert_eq!(
+            aim(frame(&h), now),
+            (mid, home),
+            "the frame turns back from where it is drawn"
+        );
+        let back = h.state.task_preview.shown.as_ref().unwrap().tree;
+        assert_eq!(
+            opacity(&h, back),
+            0.5,
+            "the first cells come back from half way"
+        );
+        assert_eq!(
+            opacity(&h, group_tree),
+            0.5,
+            "as the second go from half way"
+        );
+        assert_eq!(
+            h.state.task_preview.leaving.len(),
+            1,
+            "one panel's cells leave"
+        );
+        reaim(&mut h, now);
+        step(&mut h.state, now + ms(GLIDE_MS));
+        assert!(!h.state.task_preview.fading(), "the glide ended");
+        assert_eq!(shown_rect(&h), home);
+        let p = h.state.task_preview.shown.as_ref().unwrap();
+        assert_eq!(h.state.scene.position(p.inner), Some((0, 0).into()));
+    }
+
+    /// The frame's glide as if it had started at `at`, before the call that started it.
+    fn reaim(h: &mut crate::harness::Harness, at: Instant) {
+        let f = h.state.task_preview.frame.as_mut().expect("a glide");
+        let (from, to) = aim(f, at);
+        f.aim(from, to, at);
+    }
+
+    #[test]
+    fn a_third_button_mid_glide_retargets_the_frame_from_where_it_is_drawn() {
+        use crate::animclock::step;
+        let (mut h, _c, [group, other, third]) = three_buttons("glass", true, 1);
+        let bar = h.state.bars[0].tree;
+        show(&mut h.state, bar, other);
+        faded_in(&mut h);
+        let start = Instant::now();
+        glide_at(&mut h, group, start);
+        step(&mut h.state, start + ms(GLIDE_MS / 3));
+        let mid = drawn(&h);
+        let now = Instant::now();
+        show(&mut h.state, bar, third);
+        let to = shown_rect(&h);
+        assert_eq!(aim(frame(&h), now), (mid, to));
+        let framed = h.state.task_preview.leaving.iter().filter(|l| l.framed);
+        assert_eq!(
+            framed.count(),
+            2,
+            "both earlier panels' cells fade out in the frame"
+        );
+        h.state.task_preview.shown.as_mut().unwrap().fade =
+            crate::animclock::fading_in(now, GLIDE_MS, GLIDE_MS);
+        reaim(&mut h, now);
+        step(&mut h.state, now + ms(GLIDE_MS));
+        assert!(!h.state.task_preview.fading(), "the glide ended");
+        assert_eq!(h.state.task_preview.shown.as_ref().unwrap().button, third);
+    }
+
+    #[test]
+    fn hiding_mid_glide_fades_the_frame_out_with_both_panels_cells() {
+        use crate::animclock::{Anim, assert_steps_until, fading_in, step};
+        let (mut h, _c, [group, other, _]) = three_buttons("glass", true, 1);
+        let bar = h.state.bars[0].tree;
+        show(&mut h.state, bar, other);
+        faded_in(&mut h);
+        let start = Instant::now();
+        glide_at(&mut h, group, start);
+        let t = start + ms(GLIDE_MS / 2);
+        step(&mut h.state, t);
+        let new = h.state.task_preview.shown.as_ref().unwrap().tree;
+        hide(&mut h.state);
+        let f = h
+            .state
+            .task_preview
+            .frame
+            .as_mut()
+            .expect("the frame stays");
+        let mut out = fading_in(t, 0, 0);
+        out.set(false, t, FADE_IN_MS, FADE_OUT_MS);
+        f.fade = out;
+        let later = t + ms(FADE_OUT_MS / 2);
+        step(&mut h.state, later);
+        let v = &h.state.task_preview;
+        let whole = frame(&h).fade.level(later);
+        assert!(whole > 0.0 && whole < 1.0, "the frame half faded: {whole}");
+        assert_eq!(opacity(&h, frame(&h).tree), whole);
+        assert_eq!(v.leaving.len(), 2, "both panels' cells still drawn");
+        for l in &v.leaving {
+            let want = l.fade.level(later) * whole;
+            assert_eq!(opacity(&h, l.tree), want, "cells under the frame's fade");
+        }
+        let trees: Vec<_> = (v.leaving.iter().map(|l| l.tree))
+            .chain([frame(&h).tree])
+            .collect();
+        assert!(trees.contains(&new));
+        assert_steps_until(
+            &mut h.state,
+            Anim::PreviewFade,
+            &["TEST-1"],
+            later,
+            t + ms(FADE_OUT_MS),
+        );
+        let v = &h.state.task_preview;
+        assert!(v.frame.is_none() && v.leaving.is_empty(), "all gone");
+        for tree in trees {
+            assert!(h.state.scene.extents(tree).is_none(), "off the scene");
+        }
+    }
+
+    /// Whether the shown panel takes the pointer on its first well's centre.
+    fn takes_pointer(h: &crate::harness::Harness) -> bool {
+        let p = h.state.task_preview.shown.as_ref().unwrap();
+        let (r, w) = (p.layout.rect, p.layout.well(0).unwrap());
+        let at = (r.x + w.x + w.width / 2, r.y + w.y + w.height / 2);
+        let at = smithay::utils::Point::from((f64::from(at.0), f64::from(at.1)));
+        matches!(h.state.scene_hit(at), crate::input::Hit::TaskPreview { .. })
+    }
+
+    #[test]
+    fn a_settled_glide_draws_the_panel_the_fade_off_shows() {
+        use crate::animclock::step;
+        for look in ["classic", "glass", "onyx"] {
+            for scale in [1, 2] {
+                let drawn = |fade: bool| {
+                    let (mut h, _c, [group, other, _]) = three_buttons(look, fade, scale);
+                    let bar = h.state.bars[0].tree;
+                    show(&mut h.state, bar, other);
+                    if fade {
+                        faded_in(&mut h);
+                        let start = Instant::now();
+                        glide_at(&mut h, group, start);
+                        step(&mut h.state, start + ms(GLIDE_MS));
+                    } else {
+                        show(&mut h.state, bar, group);
+                    }
+                    let v = &h.state.task_preview;
+                    assert!(
+                        v.frame.is_none() && v.leaving.is_empty(),
+                        "{look} {scale} {fade}: one panel"
+                    );
+                    let p = v.shown.as_ref().unwrap();
+                    let sc = &h.state.scene;
+                    (
+                        sc.position(p.tree),
+                        sc.opacity(p.tree),
+                        sc.position(p.inner),
+                        sc.clip(p.inner),
+                        sc.children(p.tree).len(),
+                        sc.children(p.glass_tree).len(),
+                        sc.position(p.buffer),
+                        sc.buffer_canvas(p.buffer),
+                        takes_pointer(&h),
+                    )
+                };
+                let (glided, shown) = (drawn(true), drawn(false));
+                assert!(
+                    glided.8,
+                    "{look} at {scale}: the landed panel takes the pointer"
+                );
+                assert!(glided == shown, "{look} at {scale}");
+            }
+        }
     }
 
     #[test]
@@ -1662,6 +2336,21 @@ mod tests {
                 .running(crate::animclock::Anim::PreviewFade)
         };
         assert!(!running(&h), "nothing fades");
+        let b = h.map_titled(&mut c, "viewer", "Beta", (300, 200));
+        h.dispatch();
+        let (ib, _, _) = centre(&h, b.id);
+        show(&mut h.state, bar, ib);
+        let v = &h.state.task_preview;
+        assert!(
+            v.frame.is_none() && v.leaving.is_empty(),
+            "the next panel shows at once"
+        );
+        assert!(
+            h.state.scene.extents(tree).is_none(),
+            "in place of the first"
+        );
+        assert!(!running(&h), "nothing glides");
+        let tree = v.shown.as_ref().unwrap().tree;
         hide(&mut h.state);
         assert!(h.state.scene.extents(tree).is_none(), "gone at once");
         assert!(!h.state.live_previews.shows(a.id), "with its picture");

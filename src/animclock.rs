@@ -136,12 +136,20 @@ pub fn pose_fades(
     now: Instant,
     fades: &[(TreeId, Output, reprisekit::anim::HoverFade)],
 ) -> bool {
+    let levels: Vec<_> = (fades.iter())
+        .map(|(tree, output, fade)| (*tree, output.clone(), fade.level(now)))
+        .collect();
+    pose_levels(state, &levels);
+    fades.iter().any(|(_, _, f)| !f.settled(now))
+}
+
+/// [`pose_fades`] with each tree's opacity given.
+pub fn pose_levels(state: &mut State, levels: &[(TreeId, Output, f32)]) {
     let mut moved = Vec::new();
     let mut on: Vec<Output> = Vec::new();
-    for (tree, output, fade) in fades {
-        let level = fade.level(now);
-        if state.scene.opacity(*tree) != Some(level) {
-            state.scene.set_opacity(*tree, level);
+    for (tree, output, level) in levels {
+        if state.scene.opacity(*tree) != Some(*level) {
+            state.scene.set_opacity(*tree, *level);
             moved.push((*tree).into());
             if !on.contains(output) {
                 on.push(output.clone());
@@ -149,7 +157,6 @@ pub fn pose_fades(
         }
     }
     state.redraw_nodes(on, &moved);
-    fades.iter().any(|(_, _, f)| !f.settled(now))
 }
 
 fn arm_fallback(state: &mut State) {

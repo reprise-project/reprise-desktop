@@ -119,7 +119,8 @@ pub struct EffectsConfig {
     pub peek_fade: bool,
     /// Tooltips and balloon tips fade in and out; on under every interface.
     pub tooltip_fade: bool,
-    /// The task button's preview panel fades in and out; on under every interface.
+    /// The task button's preview panel fades in and out and glides between buttons; on under
+    /// every interface.
     pub preview_fade: bool,
     /// The Alt+Tab panel fades in as it opens and out as it closes; on under every interface.
     pub switcher_fade: bool,

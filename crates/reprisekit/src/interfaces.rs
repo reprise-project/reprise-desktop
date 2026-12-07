@@ -270,16 +270,47 @@ pub fn draw_task_preview(
     hot: Option<usize>,
     media: &controls::taskpreview::Media,
 ) {
+    draw_task_preview_frame(canvas, theme, glass, layout);
+    draw_task_preview_cells(canvas, theme, glass, text, layout, cells, hot, media);
+}
+
+/// The task preview panel's frame alone, sized to `layout.rect`: drawn apart while the panel glides.
+pub fn draw_task_preview_frame(
+    canvas: &mut Canvas,
+    theme: &Theme,
+    glass: &glass::Settings,
+    layout: &TaskPreviewLayout,
+) {
+    match theme.look.style() {
+        _ if onyx_previews(theme, glass) => glass::preview::draw_onyx_frame(canvas, glass, layout),
+        Some(s) if s.glass.is_some() => glass::preview::draw_frame(canvas, s, layout),
+        _ => controls::taskpreview::draw_frame(canvas, theme, layout),
+    }
+}
+
+/// [`draw_task_preview`] without the frame: the cells and media buttons, onto a clear canvas or
+/// over a frame drawn apart.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_task_preview_cells(
+    canvas: &mut Canvas,
+    theme: &Theme,
+    glass: &glass::Settings,
+    text: &TextRenderer,
+    layout: &TaskPreviewLayout,
+    cells: &[Cell],
+    hot: Option<usize>,
+    media: &controls::taskpreview::Media,
+) {
     match theme.look.style() {
         _ if onyx_previews(theme, glass) => {
-            glass::preview::draw_onyx(canvas, glass, layout, cells, hot);
+            glass::preview::draw_onyx_cells(canvas, layout, cells, hot);
         }
         Some(s) if s.glass.is_some() => {
             let size = s.caption_text.size_px * theme.scale.max(1) as u32;
             let face = look::caption_text(s);
-            glass::preview::draw(canvas, s, &face, size, layout, cells, hot);
+            glass::preview::draw_cells(canvas, s, &face, size, layout, cells, hot);
         }
-        _ => controls::taskpreview::draw(canvas, theme, text, layout, cells, hot),
+        _ => controls::taskpreview::draw_cells(canvas, theme, text, layout, cells, hot),
     }
     controls::taskpreview::draw_media(canvas, theme, text, layout, media);
 }
