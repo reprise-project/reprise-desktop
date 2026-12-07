@@ -21,8 +21,27 @@ use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// A FreeType face; one under home holds its file's bytes ([`crate::fontcache`]).
-pub(crate) type Face = freetype::Face<std::sync::Arc<[u8]>>;
+/// A FreeType face and the file's bytes it was opened from ([`font_bytes`]), which its runs shape
+/// with: freetype-rs gives no access to a face's bytes.
+#[derive(Clone)]
+pub(crate) struct Face {
+    ft: freetype::Face<crate::fontcache::FontBytes>,
+    pub(crate) bytes: crate::fontcache::FontBytes,
+}
+
+impl std::ops::Deref for Face {
+    type Target = freetype::Face<crate::fontcache::FontBytes>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.ft
+    }
+}
+
+impl std::ops::DerefMut for Face {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.ft
+    }
+}
 
 /// Fewest characters (grapheme clusters) of a cut label [`TextRenderer::ellipsize_showing`] keeps.
 pub const LEAST_SHOWN: usize = 2;
@@ -124,8 +143,8 @@ mod wrap;
 
 pub(crate) use bidi::{has_rtl, rtl_paragraph};
 pub use fonts::families;
+pub(crate) use fonts::font_bytes;
 pub(crate) use fonts::hide_tahoma;
-pub(crate) use fonts::read_whole as read_whole_font;
 pub(crate) use fonts::stray_note;
 pub(crate) use fonts::system_fonts;
 pub(crate) use fonts::test_fonts;
@@ -1066,10 +1085,12 @@ impl TextRenderer {
     /// The advances of `text` up to each piece's end, from the start, with that end's byte: the
     /// widths [`TextRenderer::measure`] gives those prefixes.
     pub(crate) fn prefix_widths(&self, text: &str, bold: bool, size_px: u32) -> Vec<(usize, i32)> {
-        let mut x = 0;
+        let (mut x, mut end) = (0, 0);
         let ends = self.pieces(text, bold).map(|(at, s, p)| {
             x += self.piece_advance(p, bold, size_px);
-            (at + s.len(), x)
+            // A further glyph of a cluster has no text and ends where the cluster's first did.
+            end = end.max(at + s.len());
+            (end, x)
         });
         std::iter::once((0, 0)).chain(ends).collect()
     }
@@ -1465,7 +1486,8 @@ impl TextRenderer {
     /// `text`'s pieces in the order they draw bold when `bold`, left to right ([`bidi`]). A
     /// right-to-left run is cut into pieces whole, so its letters shape together, and draws its
     /// grapheme clusters from right to left, a cluster's pieces (a base, then its marks) in the
-    /// text's order. A ligature's clusters go as one.
+    /// text's order, but for the further glyphs a char shapes to, which go right to left. A
+    /// ligature's clusters go as one.
     fn drawn<'t>(&self, text: &'t str, bold: bool) -> Vec<Drawn<'t>> {
         let whole = |(at, s, piece): (usize, &'t str, Piece)| Drawn {
             at,
@@ -1517,7 +1539,12 @@ impl TextRenderer {
                     p => p,
                 };
                 match groups.last_mut() {
-                    Some(g) if open || s.is_empty() => {
+                    Some(g) if s.is_empty() => {
+                        // A further glyph of a cluster draws left of the glyphs before it.
+                        let first = g.2.iter().position(|p| p.0 == at).unwrap_or(g.2.len());
+                        g.2.insert(first, (at, s, piece));
+                    }
+                    Some(g) if open => {
                         g.1 = g.1.max(at + s.len());
                         g.2.push((at, s, piece));
                     }

@@ -634,7 +634,7 @@ fn block_strike_face(px: u32) -> (PathBuf, Face) {
     let path = std::env::temp_dir().join(format!("reprise-block-{px}-{}.bdf", std::process::id()));
     std::fs::write(&path, bdf).expect("write the BDF");
     let lib = Library::init().expect("FreeType");
-    let face = super::fonts::open_file_face(&lib, &path, 0).expect("FreeType opens the BDF");
+    let face = super::fonts::open_face(&lib, &path, 0).expect("FreeType opens the BDF");
     (path, face)
 }
 

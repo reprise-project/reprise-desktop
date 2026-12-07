@@ -420,3 +420,21 @@ fn an_arabic_label_cut_with_dots_fits_its_width() {
         assert!(r.measure(&cut, false, PX) <= w, "{cut} fits {w} px");
     }
 }
+
+#[test]
+fn a_letter_shaped_to_two_glyphs_draws_them_right_to_left_and_measures_in_order() {
+    let r = tahoma();
+    let word = "بب";
+    let (slot, glyphs) = r.shaped(word, false).expect("beh shapes");
+    let [(_, first), (_, second)] = glyphs[..] else {
+        panic!("two glyphs")
+    };
+    let further = gids(&r, "ا")[0];
+    let split = vec![(0, first), (0, further), (2, second)];
+    r.shapers.borrow_mut().remember(slot, word, split.into());
+    let widths = r.prefix_widths(word, false, PX);
+    assert!(widths.is_sorted_by_key(|w| w.0), "{widths:?}");
+    let drawn: Vec<Piece> = r.drawn(word, false).iter().map(|d| d.piece).collect();
+    let shaped = |gid| Piece::Shaped { face: slot, gid };
+    assert_eq!(drawn, [shaped(second), shaped(further), shaped(first)]);
+}

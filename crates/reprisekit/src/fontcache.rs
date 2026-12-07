@@ -24,7 +24,8 @@ const MAGIC: &[u8; 4] = b"RPF1";
 /// fontdb's font folders outside home, for a system config that names none.
 const SYSTEM_DIRS: [&str; 2] = ["/usr/share/fonts", "/usr/local/share/fonts"];
 
-static HOME_READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("fonts"));
+/// The fonts worker: home's font scan and every font file read whole.
+static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("fonts"));
 
 /// The system fonts as `Database::load_system_fonts` finds them, through the cache, with the
 /// stamp they were scanned at.
@@ -44,7 +45,7 @@ impl Home<'static> {
     fn session() -> Home<'static> {
         Home {
             cache: cache_path(),
-            reads: &HOME_READS,
+            reads: &READS,
             wait: WAIT,
             read: read_home,
         }
@@ -98,11 +99,11 @@ fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
     (db, scan.stamp)
 }
 
-/// Font files under home whose read ended past its wait, kept by path until an open takes them or
+/// Font files read whole whose read ended past its wait, kept by path until an open takes them or
 /// [`UnclaimedFonts`] drops them, each with the [`landed`] count its landing made.
 #[derive(Default)]
 struct LateFonts {
-    read: HashMap<PathBuf, (u64, Arc<[u8]>)>,
+    read: HashMap<PathBuf, (u64, FontBytes)>,
     reading: HashSet<PathBuf>,
     /// Files whose read hung past the wait and then failed: the next open asks without waiting,
     /// so a mount that keeps hanging costs no block per hang. The file's next answer clears it.
@@ -111,10 +112,10 @@ struct LateFonts {
 
 static LATE_FONTS: LazyLock<Mutex<LateFonts>> = LazyLock::new(Mutex::default);
 
-/// Counts the reads under home that ended past their wait: home's font scan and font files.
+/// Counts the reads that ended past their wait: home's font scan and font files read whole.
 static LANDED: AtomicU64 = AtomicU64::new(0);
 
-/// How many font reads under home have ended past their wait; a renderer loaded before a bump may
+/// How many font reads have ended past their wait; a renderer loaded before a bump may
 /// lack a face that opens now.
 pub fn landed() -> u64 {
     LANDED.load(Ordering::Acquire)
@@ -138,7 +139,7 @@ fn count_landing(wake: &WakeSlot) {
     }
 }
 
-/// Counts a landing, as a read under home ending past its wait does.
+/// Counts a landing, as a read ending past its wait does.
 #[cfg(test)]
 pub(crate) fn land() {
     count_landing(&WAKE);
@@ -184,76 +185,178 @@ fn drop_unclaimed_on(late: &Mutex<LateFonts>, upto: u64) {
     lock(late).read.retain(|_, (at, _)| *at > upto);
 }
 
-/// Why [`read_home_font`] has no bytes.
+/// Why [`read_font`] or [`map_font`] has no bytes.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Unread {
-    /// Home did not answer within the wait; the read goes on and bumps [`landed`] when it ends,
+    /// The read did not end within the wait; it goes on and bumps [`landed`] when it ends,
     /// unless it retries a file that failed late and fails within the wait of its own.
     Waiting,
     Failed,
 }
 
-type Held = Mutex<HashMap<PathBuf, Weak<[u8]>>>;
+type Shared = Arc<dyn AsRef<[u8]> + Send + Sync>;
 
-/// The bytes of each font file that a face or shaper on any thread holds: under home, and any
-/// other a run shaped in ([`read_font`]).
+/// A file outside home as its device, inode and modification time, so bytes held for a path
+/// are not handed out once an upgrade put a new file there. A file under home has none: it is not
+/// checked, as home may not answer.
+type FileId = Option<(u64, u64, i64, i64)>;
+
+type Held = Mutex<HashMap<(PathBuf, FileId), Weak<dyn AsRef<[u8]> + Send + Sync>>>;
+
+/// A font file's bytes, read whole or mapped, shared by every face and shaper that holds them.
+#[derive(Clone)]
+pub(crate) struct FontBytes(Shared);
+
+impl FontBytes {
+    /// The bytes as harfrust takes them.
+    pub(crate) fn shared(&self) -> Shared {
+        Arc::clone(&self.0)
+    }
+}
+
+impl From<Vec<u8>> for FontBytes {
+    fn from(bytes: Vec<u8>) -> Self {
+        Arc::<[u8]>::from(bytes).into()
+    }
+}
+
+impl From<Arc<[u8]>> for FontBytes {
+    fn from(bytes: Arc<[u8]>) -> Self {
+        FontBytes(Arc::new(bytes))
+    }
+}
+
+impl std::ops::Deref for FontBytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        (*self.0).as_ref()
+    }
+}
+
+impl std::borrow::Borrow<[u8]> for FontBytes {
+    fn borrow(&self) -> &[u8] {
+        self
+    }
+}
+
+impl PartialEq for FontBytes {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+impl std::fmt::Debug for FontBytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "FontBytes({} bytes)", self.len())
+    }
+}
+
+/// The bytes of each font file a face or shaper on any thread holds, so faces of one file share
+/// one copy.
 static HELD: LazyLock<Held> = LazyLock::new(Mutex::default);
 
-/// The bytes of the font file at `path` under home: those a face on any thread holds, else read
+/// Largest font file read whole; a larger one is mapped ([`read_or_map`]).
+const MAX_READ_BYTES: u64 = 128 << 20;
+
+/// The bytes of the font file at `path`, read whole: those a face on any thread holds, else read
 /// on the fonts worker within [`WAIT`], or left by a read that ended past it.
-pub(crate) fn read_home_font(path: &Path) -> Result<Arc<[u8]>, Unread> {
-    held_or_read(&HELD, path, |p| {
-        read_home_font_on(&HOME_READS, WAIT, &LATE_FONTS, &WAKE, p, |p| {
-            std::fs::read(p)
+pub(crate) fn read_font(path: &Path) -> Result<FontBytes, Unread> {
+    held_or_read(&HELD, path, file_id(path), |p| {
+        read_unmapped_on(&READS, WAIT, &LATE_FONTS, &WAKE, p, |p| {
+            read_or_map(p, MAX_READ_BYTES)
         })
     })
 }
 
-/// The bytes of the font file at `path` outside home: those a face on any thread holds, else read
-/// now.
-pub(crate) fn read_font(path: &Path) -> Option<Arc<[u8]>> {
-    held_or_read(&HELD, path, |p| {
-        std::fs::read(p).map(Into::into).map_err(|_| Unread::Failed)
+/// The bytes of the font file at `path`, which a package manager owns: those a face on any thread
+/// holds, else the file mapped.
+pub(crate) fn map_font(path: &Path) -> Result<FontBytes, Unread> {
+    held_or_read(&HELD, path, file_id(path), |p| {
+        match std::fs::File::open(p).and_then(|file| map_file(&file)) {
+            Ok(bytes) => Ok(bytes),
+            Err(e) => {
+                log::warn!("font {}: {e}", p.display());
+                Err(Unread::Failed)
+            }
+        }
     })
-    .ok()
 }
 
-/// Whether a face holds the bytes of the font file at `path` under home.
+/// Whether a face holds the bytes of the font file at `path`.
 #[cfg(test)]
 pub(crate) fn held(path: &Path) -> bool {
     lock(&HELD)
-        .get(path)
-        .is_some_and(|bytes| bytes.strong_count() > 0)
+        .iter()
+        .any(|((p, _), bytes)| p == path && bytes.strong_count() > 0)
 }
 
-/// The bytes of `path` in `held`, else `read`'s, which `held` keeps while anything holds them.
+fn file_id(path: &Path) -> FileId {
+    if under_home(path) {
+        return None;
+    }
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.dev(), m.ino(), m.mtime(), m.mtime_nsec()))
+}
+
+fn map_file(file: &std::fs::File) -> std::io::Result<FontBytes> {
+    // SAFETY: a file truncated in place faults on access (SIGBUS). Package managers replace font
+    // files by a rename, which leaves this mapping on the old file, so only files under
+    // package-managed folders are mapped ([`crate::text::font_bytes`]), and collections too large
+    // to read whole ([`read_or_map`]).
+    let map = unsafe { memmap2::Mmap::map(file) }?;
+    Ok(FontBytes(Arc::new(map)))
+}
+
+/// The file at `path` read whole, or mapped when it is larger than `max`, as such a collection is
+/// installed once rather than rewritten in place.
+fn read_or_map(path: &Path, max: u64) -> std::io::Result<FontBytes> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    if file.metadata()?.len() > max {
+        return map_file(&file);
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes.into())
+}
+
+/// The bytes of `path` as `id` in `held`, else `read`'s, which `held` keeps while anything holds
+/// them.
 fn held_or_read(
     held: &Held,
     path: &Path,
-    read: impl FnOnce(&Path) -> Result<Arc<[u8]>, Unread>,
-) -> Result<Arc<[u8]>, Unread> {
-    if let Some(bytes) = lock(held).get(path).and_then(Weak::upgrade) {
+    id: FileId,
+    read: impl FnOnce(&Path) -> Result<FontBytes, Unread>,
+) -> Result<FontBytes, Unread> {
+    let key = (path.to_path_buf(), id);
+    let live = |held: &HashMap<_, Weak<_>>| held.get(&key).and_then(Weak::upgrade).map(FontBytes);
+    if let Some(bytes) = live(&lock(held)) {
         return Ok(bytes);
     }
     let bytes = read(path)?;
     let mut held = lock(held);
+    // A read that raced this one and is held already stays the path's bytes for its faces.
+    if let Some(bytes) = live(&held) {
+        return Ok(bytes);
+    }
     held.retain(|_, bytes| bytes.strong_count() > 0);
-    held.insert(path.to_path_buf(), Arc::downgrade(&bytes));
+    held.insert(key, Arc::downgrade(&bytes.0));
     Ok(bytes)
 }
 
-/// A read the caller stopped waiting for lands when it ends, a failure as well, so a home that
+/// A read the caller stopped waiting for lands when it ends, a failure as well, so a mount that
 /// comes back is read again. A retry of a file that failed late is asked without the wait, and its
 /// failure lands only when the read itself ran at least `wait`: a mount that answers fast with an
 /// error has nothing to retry, and asking it again on every landing would wake the loop for ever.
-fn read_home_font_on(
+fn read_unmapped_on(
     reads: &Worker,
     wait: Duration,
     late: &'static Mutex<LateFonts>,
     wake: &'static WakeSlot,
     path: &Path,
-    read: impl FnOnce(&Path) -> std::io::Result<Vec<u8>> + Send + 'static,
-) -> Result<Arc<[u8]>, Unread> {
+    read: impl FnOnce(&Path) -> std::io::Result<FontBytes> + Send + 'static,
+) -> Result<FontBytes, Unread> {
     let ask = {
         let mut fonts = lock(late);
         if let Some((_, bytes)) = fonts.read.remove(path) {
@@ -283,7 +386,7 @@ fn read_home_font_on(
                 Ok(bytes) => {
                     fonts.failed_late.remove(&landed_at);
                     let at = landed().wrapping_add(1);
-                    fonts.read.insert(landed_at, (at, bytes.into()));
+                    fonts.read.insert(landed_at, (at, bytes));
                     true
                 }
                 Err(e) if !retry || took >= wait => {
@@ -309,14 +412,14 @@ fn read_home_font_on(
         fonts.failed_late.remove(path);
     }
     match answer.map(|(read, _)| read) {
-        Some(Ok(bytes)) => Ok(bytes.into()),
+        Some(Ok(bytes)) => Ok(bytes),
         Some(Err(e)) => {
             log::warn!("font {}: {e}", path.display());
             Err(Unread::Failed)
         }
         None => {
             log::warn!(
-                "font {}: home does not answer; it is passed over until it does",
+                "font {}: its read does not answer; it is passed over until it does",
                 path.display()
             );
             Err(Unread::Waiting)
@@ -1054,7 +1157,7 @@ mod tests {
         let font = dir.join("fonts/a.ttf");
         fifo(&font);
         let reads = Worker::new("test");
-        let first = read_home_font_on(
+        let first = read_unmapped_on(
             &reads,
             Duration::from_millis(50),
             &LATE,
@@ -1086,7 +1189,7 @@ mod tests {
         let late = |font: &Path| {
             fifo(font);
             assert_eq!(
-                read_home_font_on(&reads, short, &LATE, &WAKE, font, fs_read),
+                read_unmapped_on(&reads, short, &LATE, &WAKE, font, fs_read),
                 Err(Unread::Waiting)
             );
             std::fs::write(font, b"bytes").unwrap();
@@ -1112,7 +1215,7 @@ mod tests {
             !held(&left),
             "no open took them by the next reload's redraw"
         );
-        let taken = read_home_font_on(&reads, LONG, &LATE, &WAKE, &kept, fs_read);
+        let taken = read_unmapped_on(&reads, LONG, &LATE, &WAKE, &kept, fs_read);
         assert_eq!(
             taken.as_deref(),
             Ok(&b"bytes"[..]),
@@ -1132,8 +1235,8 @@ mod tests {
         let reads = Worker::new("test");
         let short = Duration::from_millis(50);
         let started = std::time::Instant::now();
-        let first = read_home_font_on(&reads, short, &LATE, &WAKE, &font, fs_read);
-        let again = read_home_font_on(&reads, short, &LATE, &WAKE, &font, fs_read);
+        let first = read_unmapped_on(&reads, short, &LATE, &WAKE, &font, fs_read);
+        let again = read_unmapped_on(&reads, short, &LATE, &WAKE, &font, fs_read);
         assert!(started.elapsed() < LONG / 3, "it waits no longer");
         assert_eq!(first, Err(Unread::Waiting));
         assert_eq!(
@@ -1146,9 +1249,9 @@ mod tests {
         until_answered(&reads);
         assert!(landed() > before, "the read that ended is counted");
         std::fs::remove_file(&font).unwrap();
-        let taken = read_home_font_on(&reads, LONG, &LATE, &WAKE, &font, fs_read);
+        let taken = read_unmapped_on(&reads, LONG, &LATE, &WAKE, &font, fs_read);
         assert_eq!(taken.as_deref(), Ok(&b"bytes"[..]), "the bytes that landed");
-        let gone = read_home_font_on(&reads, LONG, &LATE, &WAKE, &font, fs_read);
+        let gone = read_unmapped_on(&reads, LONG, &LATE, &WAKE, &font, fs_read);
         assert_eq!(gone, Err(Unread::Failed), "taken once, then read again");
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1157,36 +1260,87 @@ mod tests {
     fn a_font_another_thread_holds_is_opened_from_its_bytes_without_reading_home() {
         static HELD: LazyLock<Held> = LazyLock::new(Mutex::default);
         let path = Path::new("/fonts/a.ttf");
-        let bytes: Arc<[u8]> = b"bytes"[..].into();
-        let read = held_or_read(&HELD, path, |_| Ok(bytes.clone()));
+        let bytes = FontBytes::from(Arc::<[u8]>::from(&b"bytes"[..]));
+        let read = held_or_read(&HELD, path, None, |_| Ok(bytes.clone()));
         assert_eq!(read.as_deref(), Ok(&b"bytes"[..]));
         let elsewhere = std::thread::spawn(|| {
-            held_or_read(&HELD, Path::new("/fonts/a.ttf"), |_| Err(Unread::Waiting))
+            held_or_read(&HELD, Path::new("/fonts/a.ttf"), None, |_| {
+                Err(Unread::Waiting)
+            })
         });
         let shared = elsewhere.join().unwrap().expect("the held bytes");
-        assert!(Arc::ptr_eq(&shared, &bytes), "one copy, home not read");
+        assert!(std::ptr::eq(&*shared, &*bytes), "one copy, home not read");
         drop((read, shared, bytes));
-        let again = held_or_read(&HELD, path, |_| Err(Unread::Failed));
+        let again = held_or_read(&HELD, path, None, |_| Err(Unread::Failed));
         assert_eq!(again, Err(Unread::Failed), "read once no face holds them");
     }
 
-    fn fs_read(path: &Path) -> std::io::Result<Vec<u8>> {
-        std::fs::read(path)
+    #[test]
+    fn a_font_file_past_the_read_cap_is_mapped_not_refused() {
+        use std::io::{Seek, Write};
+        let dir = scratch("read-cap");
+        let path = dir.join("big.ttc");
+        std::fs::write(&path, b"collection").unwrap();
+        let read = read_or_map(&path, 64).expect("read whole");
+        let mapped = read_or_map(&path, 4).expect("mapped past the cap");
+        let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.seek(std::io::SeekFrom::Start(0)).unwrap();
+        file.write_all(b"C").unwrap();
+        assert_eq!(&*read, b"collection", "a copy");
+        assert_eq!(&*mapped, b"Collection", "the file itself");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_new_file_at_a_held_path_is_read_anew() {
+        static HELD: LazyLock<Held> = LazyLock::new(Mutex::default);
+        let path = Path::new("/fonts/c.ttf");
+        let bytes = |b: &[u8]| Ok(FontBytes::from(Arc::<[u8]>::from(b)));
+        let old = held_or_read(&HELD, path, Some((1, 2, 3, 0)), |_| bytes(b"old")).unwrap();
+        let new = held_or_read(&HELD, path, Some((1, 9, 4, 0)), |_| bytes(b"new")).unwrap();
+        assert_eq!((&*old, &*new), (&b"old"[..], &b"new"[..]));
+        let again = held_or_read(&HELD, path, Some((1, 9, 4, 0)), |_| Err(Unread::Failed));
+        assert!(
+            std::ptr::eq(&*again.unwrap(), &*new),
+            "the new file's bytes held"
+        );
+    }
+
+    #[test]
+    fn a_read_that_loses_a_race_hands_back_the_bytes_held_first() {
+        static HELD: LazyLock<Held> = LazyLock::new(Mutex::default);
+        let path = Path::new("/fonts/b.ttf");
+        let bytes = |b: &[u8]| FontBytes::from(Arc::<[u8]>::from(b));
+        let mut first = None;
+        let second = held_or_read(&HELD, path, None, |p| {
+            first = Some(held_or_read(&HELD, p, None, |_| Ok(bytes(b"old"))).unwrap());
+            Ok(bytes(b"new"))
+        })
+        .unwrap();
+        let first = first.expect("the racing read");
+        assert!(
+            std::ptr::eq(&*second, &*first),
+            "both get the first read's bytes"
+        );
+    }
+
+    fn fs_read(path: &Path) -> std::io::Result<FontBytes> {
+        std::fs::read(path).map(FontBytes::from)
     }
 
     /// A read that blocks until `answer` is sent, then gives what was sent, as a mount that hangs
     /// and then answers.
     #[allow(clippy::type_complexity)]
     fn hanging() -> (
-        std::sync::mpsc::Sender<std::io::Result<Vec<u8>>>,
-        impl FnOnce(&Path) -> std::io::Result<Vec<u8>> + Send + 'static,
+        std::sync::mpsc::Sender<std::io::Result<FontBytes>>,
+        impl FnOnce(&Path) -> std::io::Result<FontBytes> + Send + 'static,
     ) {
         let (answer, answered) = std::sync::mpsc::channel();
         let read = move |_: &Path| answered.recv().unwrap_or_else(|_| not_connected());
         (answer, read)
     }
 
-    fn not_connected() -> std::io::Result<Vec<u8>> {
+    fn not_connected() -> std::io::Result<FontBytes> {
         Err(std::io::ErrorKind::NotConnected.into())
     }
 
@@ -1203,7 +1357,7 @@ mod tests {
         let wait = Duration::from_secs(1);
 
         let (answer, read) = hanging();
-        let first = read_home_font_on(&reads, wait, &LATE, &WAKE, font, read);
+        let first = read_unmapped_on(&reads, wait, &LATE, &WAKE, font, read);
         assert_eq!(first, Err(Unread::Waiting));
         answer.send(not_connected()).unwrap();
         assert_eq!(
@@ -1214,12 +1368,12 @@ mod tests {
 
         let (answer, read) = hanging();
         let asked = Instant::now();
-        let again = read_home_font_on(&reads, wait, &LATE, &WAKE, font, read);
+        let again = read_unmapped_on(&reads, wait, &LATE, &WAKE, font, read);
         assert!(asked.elapsed() < wait / 2, "it is asked without the wait");
         assert_eq!(again, Err(Unread::Waiting));
-        answer.send(Ok(b"bytes".to_vec())).unwrap();
+        answer.send(Ok(b"bytes".to_vec().into())).unwrap();
         assert_eq!(woken.recv_timeout(LONG), Ok(()), "the bytes land");
-        let taken = read_home_font_on(&reads, wait, &LATE, &WAKE, font, |_| not_connected());
+        let taken = read_unmapped_on(&reads, wait, &LATE, &WAKE, font, |_| not_connected());
         assert_eq!(taken.as_deref(), Ok(&b"bytes"[..]));
         assert!(
             !lock(&LATE).failed_late.contains(font),
@@ -1238,7 +1392,7 @@ mod tests {
         let font = Path::new("/srv/fonts/a.ttf");
         let reads = Worker::new("test");
         let go = hold(&reads);
-        let asked = read_home_font_on(
+        let asked = read_unmapped_on(
             &reads,
             Duration::from_millis(50),
             &LATE,
@@ -1271,7 +1425,7 @@ mod tests {
         lock(&LATE).failed_late.insert(font.to_path_buf());
         let reads = Worker::new("test");
         let wait = Duration::from_secs(1);
-        let dead = read_home_font_on(&reads, wait, &LATE, &WAKE, font, |_| not_connected());
+        let dead = read_unmapped_on(&reads, wait, &LATE, &WAKE, font, |_| not_connected());
         assert!(dead.is_err());
         until_answered(&reads);
         assert!(
@@ -1279,7 +1433,7 @@ mod tests {
             "a dead mount that answers at once wakes no loop"
         );
         assert!(!lock(&LATE).failed_late.contains(font));
-        let next = read_home_font_on(&reads, LONG, &LATE, &WAKE, font, fs_read);
+        let next = read_unmapped_on(&reads, LONG, &LATE, &WAKE, font, fs_read);
         assert_eq!(
             next,
             Err(Unread::Failed),

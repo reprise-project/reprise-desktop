@@ -387,3 +387,31 @@ fn a_joined_word_wider_than_a_row_breaks_where_each_row_fits_drawn_alone() {
         }
     }
 }
+
+#[test]
+fn a_row_that_starts_inside_a_joined_word_fits_drawn_alone() {
+    crate::pins::fonts();
+    let (text, m) = (font(), wrapping());
+    let px = m.font_px;
+    // Each line's last cut row draws its first letter in an initial form wider than the medial
+    // one the line's widths hold, at some width.
+    for line in [
+        "قعنهس",
+        "يمسمصقغهحنهعتفيي",
+        "عحلغكصقحهي بب",
+        "قفبجصمجصكجع سي بب",
+        "سيبيسيلاعيبيسيلا بيت عليكم سيب بب",
+    ] {
+        for w in text.measure("سي", false, px)..text.measure(line, false, px) {
+            let ends = breaks(&text, &m, line, w);
+            let starts = std::iter::once(0).chain(ends.iter().copied());
+            for (start, end) in starts.zip(ends.iter().copied().chain([line.len()])) {
+                let row = line[start..end].trim_end();
+                assert!(
+                    text.measure(row, false, px) <= w || row.graphemes(true).count() == 1,
+                    "{row} drawn alone fits {w} px"
+                );
+            }
+        }
+    }
+}
