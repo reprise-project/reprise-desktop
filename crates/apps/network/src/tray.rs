@@ -9,6 +9,7 @@ use reprisekit::tr;
 
 use crate::nm;
 use reprisekit::art::neticon::{NetIcon, bars};
+use reprisekit::trayart::TrayArt;
 
 pub const BUS_NAME: &str = "reprise.network";
 
@@ -422,9 +423,18 @@ pub fn pixmaps(icon: NetIcon, vpn: bool, limited: bool) -> reprisetray::Pixmaps 
         .collect()
 }
 
-pub fn shown(pixmaps: reprisetray::Pixmaps, tip: String, active: bool, menu: &MenuShape) -> Shown {
+/// The item's icon: [`pixmaps`] with the same picture as [`TrayArt`] for a host that draws its own.
+pub fn icon(icon: NetIcon, vpn: bool, limited: bool) -> Icon {
+    let art = TrayArt::Net { icon, vpn, limited };
+    Icon::Art(
+        art.id(),
+        Box::new(Icon::Pixmaps(pixmaps(icon, vpn, limited))),
+    )
+}
+
+pub fn shown(icon: Icon, tip: String, active: bool, menu: &MenuShape) -> Shown {
     Shown {
-        icon: Icon::Pixmaps(pixmaps),
+        icon,
         tip,
         active,
         nodes: menu_nodes(menu),
@@ -444,7 +454,7 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
         raise: Raise::MenuRow(Rows::id(&TrayMsg::Folder)),
     };
     let initial = shown(
-        pixmaps(NetIcon::WiredUnplugged, false, false),
+        icon(NetIcon::WiredUnplugged, false, false),
         tr!("tray-no-adapters"),
         false,
         &MenuShape::default(),

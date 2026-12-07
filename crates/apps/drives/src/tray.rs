@@ -4,6 +4,7 @@
 //! removable drive, phone or camera is mounted; otherwise Passive, behind the ^ cell, its menu
 //! one greyed row saying there is nothing to remove.
 
+use reprisekit::trayart::TrayArt;
 use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
 
 use crate::model::Entry;
@@ -62,7 +63,10 @@ pub fn nothing_to_remove() -> String {
 
 pub fn shown(entries: &[Entry]) -> Shown {
     Shown {
-        icon: Icon::Name("media-eject".into()),
+        icon: Icon::Art(
+            TrayArt::Eject.id(),
+            Box::new(Icon::Name("media-eject".into())),
+        ),
         tip: tip().into(),
         active: !entries.is_empty(),
         nodes: rows(entries).into_nodes(),

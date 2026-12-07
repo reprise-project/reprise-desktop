@@ -108,6 +108,7 @@ mod themecache;
 pub mod toolkit;
 pub mod toolplace;
 pub mod trackbar;
+pub mod trayart;
 pub mod trayflyout;
 pub mod units;
 pub mod wallpaper;

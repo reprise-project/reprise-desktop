@@ -7,7 +7,9 @@ use crate::notifylog::Suppress;
 use crate::raster::{Canvas, Rect};
 use reprisekit::classic::indicator;
 use reprisekit::icon::ICON_SIZE;
+use reprisekit::interfaces;
 use reprisekit::tr;
+use reprisekit::trayart::{MouseButton, TrayArt};
 use smithay::output::Output;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,46 +69,64 @@ pub fn shown(state: &State) -> Vec<Builtin> {
     .collect()
 }
 
-/// What cell `b` draws, `px` square; None while its state is not here.
+/// What cell `b` draws, `px` square, in the interface's style; None while its state is not here.
 pub fn icon(state: &mut State, b: Builtin, px: i32) -> Option<Canvas> {
     match b {
-        Builtin::StickyKeys => {
-            let f = &state.key_input.aids.filter;
-            Some(indicator::draw_sticky(px, f.latched() | f.locked()))
-        }
-        Builtin::MouseKeys => {
-            let m = &state.key_input.mouse_keys.model;
-            let pick = match m.pick() {
-                crate::input::BTN_MIDDLE => indicator::MouseButton::Middle,
-                BTN_RIGHT => indicator::MouseButton::Right,
-                _ => indicator::MouseButton::Left,
-            };
-            Some(indicator::draw_mouse_keys(px, pick, m.held().is_some()))
-        }
         Builtin::Layout => {
             let layouts = &state.key_input.layouts;
             let short = layouts.active().map_or("", |d| d.short.as_str());
             Some(text_cell(state, short, px))
         }
-        Builtin::Displays => Some(indicator::draw_sun(
-            px,
-            crate::nightlight::warming(&state.night),
-        )),
-        Builtin::Recording => Some(indicator::draw_recording(px)),
         Builtin::Countdown => {
             let left = tr!("bar-shot-countdown-cell", seconds = state.shot_countdown()?);
             Some(text_cell(state, &left, px))
         }
-        Builtin::Sharing => Some(indicator::draw_record(px)),
-        Builtin::Microphone => Some(indicator::draw_microphone(px)),
-        Builtin::Camera => Some(indicator::draw_camera(px)),
-        Builtin::Location => Some(indicator::draw_location(px)),
-        Builtin::Notifications => {
-            let log = &state.notify.log;
-            let quiet = log.dnd || state.notify.quiet.automatic();
-            Some(indicator::draw_bell(px, log.unseen, quiet))
+        _ => {
+            let art = art(state, b)?;
+            interfaces::tray_art(state.config.interface, art, px)
+                .or_else(|| indicator::draw(art, px))
         }
     }
+}
+
+/// What cell `b` shows, for the cells that show a picture.
+fn art(state: &State, b: Builtin) -> Option<TrayArt> {
+    Some(match b {
+        Builtin::StickyKeys => {
+            let f = &state.key_input.aids.filter;
+            TrayArt::StickyKeys {
+                held: f.latched() | f.locked(),
+            }
+        }
+        Builtin::MouseKeys => {
+            let m = &state.key_input.mouse_keys.model;
+            let pick = match m.pick() {
+                crate::input::BTN_MIDDLE => MouseButton::Middle,
+                BTN_RIGHT => MouseButton::Right,
+                _ => MouseButton::Left,
+            };
+            TrayArt::MouseKeys {
+                pick,
+                held: m.held().is_some(),
+            }
+        }
+        Builtin::Displays => TrayArt::Displays {
+            warm: crate::nightlight::warming(&state.night),
+        },
+        Builtin::Notifications => {
+            let log = &state.notify.log;
+            TrayArt::Bell {
+                unseen: log.unseen,
+                dnd: log.dnd || state.notify.quiet.automatic(),
+            }
+        }
+        Builtin::Recording => TrayArt::Recording,
+        Builtin::Sharing => TrayArt::Sharing,
+        Builtin::Microphone => TrayArt::Microphone,
+        Builtin::Camera => TrayArt::Camera,
+        Builtin::Location => TrayArt::Location,
+        Builtin::Layout | Builtin::Countdown => return None,
+    })
 }
 
 /// A `px` square cell with `text` in it, as the layout indicator draws its language.

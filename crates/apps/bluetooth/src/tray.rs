@@ -4,6 +4,7 @@
 
 use reprisekit::art::bticon;
 use reprisekit::tr;
+use reprisekit::trayart::TrayArt;
 use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
 
 use crate::bz::{self, Device, Snapshot};
@@ -104,10 +105,13 @@ pub fn tooltip(s: &Snapshot) -> String {
 pub fn shown(s: &Snapshot) -> Shown {
     let on = s.adapter.as_ref().is_some_and(|a| a.powered);
     Shown {
-        icon: Icon::Pixmap {
-            size: bticon::SIZE as i32,
-            argb: bticon::draw(on).to_argb_be(),
-        },
+        icon: Icon::Art(
+            TrayArt::Bluetooth { on }.id(),
+            Box::new(Icon::Pixmap {
+                size: bticon::SIZE as i32,
+                argb: bticon::draw(on).to_argb_be(),
+            }),
+        ),
         tip: tooltip(s),
         active: s.adapter.is_some(),
         nodes: menu_nodes(s),

@@ -170,7 +170,7 @@ struct NetApp {
     edges: tray::Edges,
     /// The last pixmaps, tooltip, status and menu shape the tray item was
     /// given.
-    tray_state: Option<(reprisetray::Pixmaps, String, bool, tray::MenuShape)>,
+    tray_state: Option<(reprisetray::Icon, String, bool, tray::MenuShape)>,
     folder: folder::Folder,
     chooser: Option<chooser::Chooser>,
     /// Saved networks whose last join failed on the key, which the chooser asks for again.
@@ -344,7 +344,7 @@ impl NetApp {
     fn push_state(&mut self) {
         let (icon, vpn) = tray::icon_for(&self.snapshot);
         let next = (
-            tray::pixmaps(icon, vpn, tray::limited(&self.snapshot)),
+            tray::icon(icon, vpn, tray::limited(&self.snapshot)),
             tray::tooltip(&self.snapshot),
             self.snapshot.nm_running && !self.snapshot.devices.is_empty(),
             tray::menu_shape(&self.snapshot),

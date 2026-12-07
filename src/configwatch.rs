@@ -510,6 +510,9 @@ pub fn reload(state: &mut State, cfg: Config) {
     crate::nightlight::update(state);
     if old.interface != state.config.interface {
         crate::loginlink::interface_changed(state);
+        // Reprise's own items draw in the interface's style.
+        crate::tray::invalidate_icons(state);
+        crate::trayflyout::redraw(state);
     }
     // Peek turned off, or its only trigger (the Show desktop strip) gone:
     // end a peek in progress and disarm a pending timer, so reload never

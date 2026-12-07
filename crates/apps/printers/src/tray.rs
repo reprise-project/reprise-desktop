@@ -4,6 +4,7 @@
 use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
 
 use reprisekit::tr;
+use reprisekit::trayart::TrayArt;
 
 use crate::cups::{Job, JobState, Snapshot};
 
@@ -86,13 +87,13 @@ pub fn menu(s: &Snapshot, user: &str) -> Rows<TrayMsg> {
 }
 
 pub fn shown(s: &Snapshot, user: &str) -> Shown {
-    let icon = if failed(s, user).next().is_some() {
-        ERROR_ICON
-    } else {
-        ICON
-    };
+    let error = failed(s, user).next().is_some();
+    let name = if error { ERROR_ICON } else { ICON };
     Shown {
-        icon: Icon::Name(icon.into()),
+        icon: Icon::Art(
+            TrayArt::Printer { error }.id(),
+            Box::new(Icon::Name(name.into())),
+        ),
         tip: tip(s, user),
         active: !busy_printers(s, user).is_empty(),
         nodes: menu(s, user).into_nodes(),
@@ -177,9 +178,10 @@ mod tests {
         assert_eq!(busy_printers(&s, "carol"), ["Office"]);
         let sh = shown(&s, "carol");
         assert!(sh.active);
-        assert_eq!(sh.icon, Icon::Name(ERROR_ICON.into()));
+        let icon = |art: &str, name: &str| Icon::Art(art.into(), Box::new(Icon::Name(name.into())));
+        assert_eq!(sh.icon, icon("printer+error", ERROR_ICON));
         assert_eq!(sh.tip, "doc7 could not be printed");
-        assert_eq!(shown(&s, "ann").icon, Icon::Name(ICON.into()));
+        assert_eq!(shown(&s, "ann").icon, icon("printer", ICON));
         s.aborted.push(Job {
             id: 8,
             ..s.aborted[0].clone()
