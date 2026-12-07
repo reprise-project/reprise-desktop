@@ -649,7 +649,9 @@ suspend_after = 0            # run [power] standby
 # menu_animation = "fade"    # how menus and the Start menu open, the same under every
 #                            # interface: "fade", "slide" (it unrolls from the side
 #                            # facing what opened it) or "none"; over [metrics]
-#                            # menu_fade_ms
+#                            # menu_fade_ms. Unless "none", they fade out on
+#                            # close in two thirds of that time, and the tray
+#                            # flyout fades in and out
 # session_fade = true       # the screen fades in from black at log on and out to
 #                            # black at Log Off, Turn Off and Restart; on under
 #                            # every interface. The fade in waits a second after

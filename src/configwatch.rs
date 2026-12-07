@@ -455,6 +455,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     }
     // The old config says which output keys changed.
     let old = std::mem::replace(&mut state.config, cfg);
+    crate::popupfade::end_all(state);
     // A bar's kept picture may be of the old theme or fonts.
     for bar in &mut state.bars {
         bar.drawn = None;
