@@ -4,13 +4,17 @@
 use crate::encode::avc444::AuxLayout;
 use crate::layout::{Layout, Rect16};
 use crate::stream::Rect;
-use ironrdp_egfx::pdu::{Avc420Region, CapabilitiesAdvertisePdu, CapabilitySet, Encoding};
+use ironrdp_egfx::pdu::{
+    Avc420Region, CapabilitiesAdvertisePdu, CapabilitiesV10Flags, CapabilitiesV81Flags,
+    CapabilitiesV103Flags, CapabilitiesV104Flags, CapabilitiesV107Flags, CapabilitySet, Encoding,
+};
 use ironrdp_egfx::server::{GraphicsPipelineHandler, GraphicsPipelineServer};
 use ironrdp_server::{
     EgfxServerMessage, GfxContext, GfxDvcBridge, GfxServerFactory, GfxServerHandle, ServerEvent,
     ServerEventSender,
 };
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::mem;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
@@ -27,8 +31,10 @@ pub const NEGOTIATION: Duration = Duration::from_secs(2);
 #[derive(Clone, Default)]
 pub struct Gfx {
     link: Arc<Mutex<Link>>,
-    /// Told when the client has opened the pipeline.
+    /// Told when the client has opened the pipeline or it was declined.
     ready: Arc<Notify>,
+    /// The client's last advertisement was declined: it stays on bitmaps.
+    declined: Arc<AtomicBool>,
     /// Counts the client's capability advertisements: each one after the first drops every
     /// surface on both sides.
     advertised: Arc<AtomicU32>,
@@ -80,6 +86,7 @@ impl Gfx {
         link.server = Some(server.clone());
         link.surfaces = None;
         link.offered = Some(tokio::time::Instant::now());
+        self.declined.store(false, Ordering::Relaxed);
         (GfxDvcBridge::new(server.clone()), server)
     }
 
@@ -88,13 +95,15 @@ impl Gfx {
         let link = self.link.lock().unwrap();
         match (&link.server, link.offered) {
             (Some(server), Some(at)) => {
-                !server.lock().unwrap().is_ready() && at.elapsed() < NEGOTIATION
+                !server.lock().unwrap().is_ready()
+                    && !self.declined.load(Ordering::Relaxed)
+                    && at.elapsed() < NEGOTIATION
             }
             _ => false,
         }
     }
 
-    /// Resolves once the pipeline is open or [`NEGOTIATION`] after it was offered.
+    /// Resolves once the pipeline is open or declined, or [`NEGOTIATION`] after it was offered.
     pub async fn negotiated(&self) {
         let Some(at) = self.link.lock().unwrap().offered else {
             return;
@@ -103,7 +112,7 @@ impl Gfx {
         tokio::pin!(ready);
         // Registered before the check, so an opening between the two still wakes it.
         ready.as_mut().enable();
-        if self.open_now() {
+        if self.open_now() || self.declined.load(Ordering::Relaxed) {
             return;
         }
         let _ = tokio::time::timeout_at(at + NEGOTIATION, ready).await;
@@ -112,7 +121,9 @@ impl Gfx {
     fn handler(&self) -> Box<dyn GraphicsPipelineHandler> {
         Box::new(Handler {
             ready: self.ready.clone(),
+            declined: self.declined.clone(),
             advertised: self.advertised.clone(),
+            client: Vec::new(),
         })
     }
 
@@ -379,13 +390,52 @@ fn offered(pdu: &CapabilitiesAdvertisePdu) -> String {
 /// pipeline server locked, so it never takes [`Gfx::link`].
 struct Handler {
     ready: Arc<Notify>,
+    declined: Arc<AtomicBool>,
     advertised: Arc<AtomicU32>,
+    /// The sets of the client's last advertisement that IronRDP models.
+    client: Vec<CapabilitySet>,
 }
 
 impl GraphicsPipelineHandler for Handler {
     fn capabilities_advertise(&mut self, pdu: &CapabilitiesAdvertisePdu) {
         log::info!("{}", offered(pdu));
         self.advertised.fetch_add(1, Ordering::Relaxed);
+        self.declined.store(false, Ordering::Relaxed);
+        self.client = pdu
+            .0
+            .iter()
+            .filter_map(|raw| raw.parsed().ok().flatten())
+            .collect();
+    }
+
+    /// The default sets less the versions the client advertised without H.264, so a client that
+    /// disables AVC on its newest sets negotiates an older one that has it. With no such set
+    /// left, all of them, and [`Self::accept_capabilities`] declines.
+    fn preferred_capabilities(&self) -> Vec<CapabilitySet> {
+        let all = Defaults.preferred_capabilities();
+        let h264: Vec<CapabilitySet> = (all.iter())
+            .filter(|ours| {
+                // 10.1 has no flags to disable AVC with, and clients send it next to 10.x sets
+                // that do, so it says nothing about H.264.
+                !matches!(ours, CapabilitySet::V10_1)
+                // Negotiation takes the client's first set of a version.
+                && (self.client.iter())
+                    .find(|theirs| mem::discriminant(*theirs) == mem::discriminant(*ours))
+                    .is_some_and(decodes_h264)
+            })
+            .cloned()
+            .collect();
+        if h264.is_empty() { all } else { h264 }
+    }
+
+    fn accept_capabilities(&mut self, negotiated: &CapabilitySet) -> bool {
+        let h264 = decodes_h264(negotiated);
+        if !h264 {
+            log::info!("graphics pipeline declined, the client decodes no H.264: {negotiated:?}");
+            self.declined.store(true, Ordering::Relaxed);
+            self.ready.notify_waiters();
+        }
+        h264
     }
 
     fn on_ready(&mut self, negotiated: &CapabilitySet) {
@@ -394,14 +444,41 @@ impl GraphicsPipelineHandler for Handler {
     }
 }
 
+/// IronRDP's handler defaults, for [`Handler::preferred_capabilities`] to filter.
+struct Defaults;
+
+impl GraphicsPipelineHandler for Defaults {
+    fn capabilities_advertise(&mut self, _: &CapabilitiesAdvertisePdu) {}
+    fn on_ready(&mut self, _: &CapabilitySet) {}
+}
+
+/// Whether a client with the set `caps` decodes AVC420, the only codec sent on the pipeline.
+/// A client that does not gets bitmap updates, and some clients drop a confirmed pipeline that
+/// carries none of its frames, so it is not confirmed (MS-RDPEGFX has no decline PDU).
+fn decodes_h264(caps: &CapabilitySet) -> bool {
+    match caps {
+        CapabilitySet::V8 { .. } => false,
+        CapabilitySet::V8_1 { flags } => flags.contains(CapabilitiesV81Flags::AVC420_ENABLED),
+        CapabilitySet::V10 { flags } | CapabilitySet::V10_2 { flags } => {
+            !flags.contains(CapabilitiesV10Flags::AVC_DISABLED)
+        }
+        CapabilitySet::V10_1 => true,
+        CapabilitySet::V10_3 { flags } => !flags.contains(CapabilitiesV103Flags::AVC_DISABLED),
+        CapabilitySet::V10_4 { flags }
+        | CapabilitySet::V10_5 { flags }
+        | CapabilitySet::V10_6 { flags }
+        | CapabilitySet::V10_6Err { flags } => !flags.contains(CapabilitiesV104Flags::AVC_DISABLED),
+        CapabilitySet::V10_7 { flags } => !flags.contains(CapabilitiesV107Flags::AVC_DISABLED),
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use ironrdp_dvc::DvcProcessor;
     use ironrdp_egfx::pdu::{
-        CapabilitiesV81Flags, CapabilitiesV107Flags, CapabilityVersion, Codec1Type,
-        FrameAcknowledgePdu, GfxPdu, QueueDepth, RawCapabilitySet, WireToSurface1Pdu,
-        encode_avc420_bitmap_stream,
+        CapabilitiesV8Flags, CapabilityVersion, Codec1Type, FrameAcknowledgePdu, GfxPdu,
+        QueueDepth, RawCapabilitySet, WireToSurface1Pdu, encode_avc420_bitmap_stream,
     };
     use ironrdp_pdu::gcc::{Monitor, MonitorFlags};
     use ironrdp_pdu::geometry::ExclusiveRectangle;
@@ -423,6 +500,13 @@ pub(crate) mod tests {
 
     /// A pipeline the client opened with `caps`, and the events its PDUs go out on.
     fn opened_with(caps: CapabilitySet) -> (Gfx, GfxServerHandle, UnboundedReceiver<ServerEvent>) {
+        advertised(&[caps])
+    }
+
+    /// A pipeline the client advertised `sets` on, and the events its PDUs go out on.
+    fn advertised(
+        sets: &[CapabilitySet],
+    ) -> (Gfx, GfxServerHandle, UnboundedReceiver<ServerEvent>) {
         let gfx = Gfx::default();
         let (events, events_rx) = tokio::sync::mpsc::unbounded_channel();
         gfx.factory().set_sender(events);
@@ -430,7 +514,7 @@ pub(crate) mod tests {
         server.lock().unwrap().start(0).unwrap();
         client_sends(
             &server,
-            GfxPdu::CapabilitiesAdvertise(CapabilitiesAdvertisePdu::from_typed(&[caps])),
+            GfxPdu::CapabilitiesAdvertise(CapabilitiesAdvertisePdu::from_typed(sets)),
         );
         (gfx, server, events_rx)
     }
@@ -517,6 +601,98 @@ pub(crate) mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_client_without_h264_is_not_confirmed_a_pipeline() {
+        for caps in [
+            CapabilitySet::V8 {
+                flags: CapabilitiesV8Flags::empty(),
+            },
+            CapabilitySet::V8_1 {
+                flags: CapabilitiesV81Flags::SMALL_CACHE,
+            },
+            CapabilitySet::V10_7 {
+                flags: CapabilitiesV107Flags::AVC_DISABLED,
+            },
+        ] {
+            let (gfx, _server, mut events) = opened_with(caps.clone());
+            assert!(!gfx.open_now(), "{caps:?} leaves the pipeline unconfirmed");
+            assert!(sent(&mut events).is_empty(), "{caps:?} is sent no confirm");
+        }
+    }
+
+    #[test]
+    fn a_client_with_h264_is_confirmed_a_pipeline() {
+        for caps in [
+            CapabilitySet::V8_1 {
+                flags: CapabilitiesV81Flags::AVC420_ENABLED,
+            },
+            CapabilitySet::V10_1,
+            CapabilitySet::V10_7 {
+                flags: CapabilitiesV107Flags::SMALL_CACHE,
+            },
+        ] {
+            let (gfx, _server, _events) = opened_with(caps.clone());
+            assert!(gfx.open_now(), "{caps:?} opens the pipeline");
+        }
+    }
+
+    #[test]
+    fn a_client_disabling_avc_next_to_a_10_1_set_is_not_confirmed_a_pipeline() {
+        let (gfx, _server, mut events) = advertised(&[
+            CapabilitySet::V8_1 {
+                flags: CapabilitiesV81Flags::SMALL_CACHE,
+            },
+            CapabilitySet::V10_1,
+            CapabilitySet::V10_7 {
+                flags: CapabilitiesV107Flags::AVC_DISABLED,
+            },
+        ]);
+        assert!(!gfx.open_now(), "the pipeline stays unconfirmed");
+        assert!(sent(&mut events).is_empty(), "no confirm is sent");
+    }
+
+    #[test]
+    fn a_client_with_h264_only_on_an_older_set_is_confirmed_that_set() {
+        let (gfx, server, _events) = advertised(&[
+            CapabilitySet::V10_7 {
+                flags: CapabilitiesV107Flags::AVC_DISABLED,
+            },
+            CapabilitySet::V8_1 {
+                flags: CapabilitiesV81Flags::AVC420_ENABLED,
+            },
+        ]);
+        assert!(gfx.open_now(), "the pipeline opens");
+        assert!(
+            server.lock().unwrap().supports_avc420(),
+            "on V8.1 with AVC420"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_declined_pipeline_ends_the_negotiation_at_once() {
+        let gfx = Gfx::default();
+        let (_bridge, server) = gfx.open();
+        let start = tokio::time::Instant::now();
+        let declining = async {
+            tokio::task::yield_now().await;
+            client_sends(
+                &server,
+                GfxPdu::CapabilitiesAdvertise(CapabilitiesAdvertisePdu::from_typed(&[
+                    CapabilitySet::V10_7 {
+                        flags: CapabilitiesV107Flags::AVC_DISABLED,
+                    },
+                ])),
+            );
+        };
+        tokio::join!(gfx.negotiated(), declining);
+        gfx.negotiated().await;
+        assert!(
+            start.elapsed() < NEGOTIATION,
+            "waiting screens go on at the decline"
+        );
+        assert!(!gfx.negotiating(), "a declined pipeline is not negotiating");
     }
 
     #[test]
