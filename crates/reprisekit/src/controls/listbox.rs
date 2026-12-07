@@ -42,6 +42,9 @@ pub struct ListBox {
     /// Parallel to `items`: rows drawn in `gray_text`, still selectable
     /// (a device that is switched off). A missing entry is not greyed.
     pub greyed: Vec<bool>,
+    /// A greyed row is unavailable, not just dimmed: a reader hears it disabled (Clean Up's
+    /// parts with nothing to remove).
+    pub greyed_unavailable: bool,
     /// Parallel to `items`: a second, dimmed text after the label (the
     /// launcher's folder of a file row), cut to the row with an ellipsis.
     /// A missing or empty entry draws nothing.
@@ -70,6 +73,7 @@ impl ListBox {
             selected,
             top: 0,
             greyed: Vec::new(),
+            greyed_unavailable: false,
             detail: Vec::new(),
             tips: Vec::new(),
             checks: Vec::new(),
@@ -488,6 +492,9 @@ pub fn access(
         let row = Rect::new(lay.inner.x, y, lay.inner.width, lay.row_h);
         o.set_bounds(access::row_bounds(lay.shown(), row));
         o.set_selected(lb.selected == Some(i));
+        if lb.greyed_unavailable && lb.greyed.get(i).copied().unwrap_or(false) {
+            o.set_disabled();
+        }
         if let Some(&checked) = lb.checks.get(i) {
             o.set_toggled(checked.into());
         }
@@ -565,6 +572,37 @@ mod tests {
         assert_eq!(read("Item 0").as_deref(), Some("Reprise"));
         assert_eq!(read("Item 1").as_deref(), Some("/p/a/default.png"));
         assert_eq!(read("Item 2"), None);
+    }
+
+    #[test]
+    fn a_greyed_row_stays_pickable_unless_its_list_makes_it_unavailable() {
+        use crate::access::{ROOT, Tree};
+        use accesskit::{Action, Toggled};
+        let read = |unavailable: bool| {
+            let lb = ListBox {
+                greyed: vec![false, true],
+                greyed_unavailable: unavailable,
+                checks: vec![false, true],
+                ..ListBox::new(names(2), Some(0))
+            };
+            let l = layout(&lb, Rect::new(0, 0, 200, 80), &ControlMetrics::CLASSIC);
+            let mut tree = Tree::window("List", (200, 80));
+            access(&lb, &l, &mut tree, ROOT, "list");
+            let n = tree
+                .get(tree.find(Role::ListBoxOption, "Item 1").unwrap())
+                .unwrap();
+            (
+                n.is_disabled(),
+                n.supports_action(Action::Click),
+                n.toggled(),
+            )
+        };
+        assert_eq!(read(false), (false, true, Some(Toggled::True)), "dimmed");
+        assert_eq!(
+            read(true),
+            (true, false, Some(Toggled::True)),
+            "unavailable"
+        );
     }
 
     #[test]

@@ -124,6 +124,7 @@ impl Cleanup {
         list.checks = parts.iter().map(|(p, _)| p.checked_first()).collect();
         list.detail = vec![tr!("cleanup-counting"); n];
         list.greyed = vec![false; n];
+        list.greyed_unavailable = true;
         let files = tr!("cleanup-files");
         let mut items = vec![
             Item::picture(DRIVE, Rect::new(MARGIN, MARGIN, DRIVE_PX, DRIVE_PX), None),
