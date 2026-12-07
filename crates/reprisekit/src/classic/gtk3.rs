@@ -640,6 +640,56 @@ mod tests {
     }
 
     #[test]
+    fn a_checked_header_bar_toggle_draws_pushed_in() {
+        let cs = ColorScheme::default();
+        // The whole selector list of the rule holding `anchor`, from the end of the rule before it.
+        let selectors = |css: &str, anchor: &str| -> Vec<String> {
+            let at = css
+                .find(anchor)
+                .unwrap_or_else(|| panic!("no rule for {anchor}"));
+            let before = &css[..at];
+            let start = before.rfind('}').map_or(0, |i| i + 1);
+            let start = before[start..].rfind("*/").map_or(start, |i| start + i + 2);
+            css[start..at + css[at..].find('{').unwrap()]
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        };
+        let shaded = selectors(
+            include_str!("../toolkit/gtk3.css"),
+            ".titlebar:not(headerbar) stackswitcher button:checked,",
+        );
+        let pushed = format!(
+            "box-shadow: {};",
+            stack(&edge_rings(&cs, EdgeStyle::ButtonPushed))
+        );
+        for css in [sheet(&cs), gtk4_bevels(&cs, TextUnits::ONE)] {
+            let anchor = "button:checked, button:checked:hover, button:backdrop:checked,";
+            let checked = selectors(&css, anchor);
+            let greyed = selectors(&css, "button:disabled, button:backdrop:disabled,");
+            let flat = selectors(&css, "button.flat:checked, button.flat:checked:hover,");
+            for sel in &shaded {
+                assert!(checked.contains(sel), "{sel} draws pushed in");
+                let disabled = match sel.strip_suffix(":checked:backdrop") {
+                    Some(base) => format!("{base}:backdrop:disabled:checked"),
+                    None => sel.replace(":checked", ":disabled:checked"),
+                };
+                assert!(greyed.contains(&disabled), "{disabled} draws greyed");
+                if sel.contains("button.toggle") {
+                    let thin = sel.replace("button.toggle", "button.flat.toggle");
+                    assert!(flat.contains(&thin), "{thin} draws thin sunken");
+                }
+            }
+            let body = rule(&css, anchor);
+            assert!(
+                body.contains(&pushed) && body.contains("dither.png"),
+                "the checked rule draws a pushed edge over the dither"
+            );
+        }
+    }
+
+    #[test]
     fn a_popover_is_a_square_raised_box_with_no_arrow() {
         let cs = ColorScheme::default();
         let raised = "box-shadow: inset 2px 2px #ffffff, inset -2px -2px #808080, \
