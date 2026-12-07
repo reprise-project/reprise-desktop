@@ -276,6 +276,7 @@ pub(super) fn fields() -> Vec<Field> {
         Field::Flag(k("effects", "peek_fade"), lens!(peek_fade)),
         Field::Flag(k("effects", "tooltip_fade"), lens!(tooltip_fade)),
         Field::Flag(k("effects", "preview_fade"), lens!(preview_fade)),
+        Field::Flag(k("effects", "switcher_fade"), lens!(switcher_fade)),
         Field::Flag(k("effects", "reduce_motion"), lens!(reduce_motion)),
         Field::Int(k("metrics", "double_click_ms"), lens!(double_click_ms)),
         Field::Text(k("keyboard", "layout"), lens!(kb_layout)),

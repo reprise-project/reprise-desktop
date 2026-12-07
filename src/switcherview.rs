@@ -2,6 +2,7 @@
 //! Minimized windows and open dialogs are entries after the shown ones; a closing dialog leaves the open panel (`switcher_forget`).
 //! The selected window, when its program's player plays or is paused, wears a badge saying which.
 
+use reprisekit::anim::{Ease, Tween};
 use reprisekit::controls::switcher::{self, SwitcherLayout, ThumbCell};
 use reprisekit::interfaces;
 use reprisekit::taskpreview::fit;
@@ -9,8 +10,10 @@ use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use reprisescene::{BufferId, Input, TreeId};
 use smithay::{backend::input::InputTime, output::Output, utils::Rectangle};
+use std::time::Instant;
 
 use crate::{
+    animclock::Anim,
     compositor::{SceneOwner, State},
     config::SwitcherStyle,
     glass::{self, Backdrop, Pane, PaneShape},
@@ -41,9 +44,21 @@ fn peek_target(e: &Entry) -> Option<PeekTarget> {
     }
 }
 
+/// How long the panel takes to fade in as it opens, and out as it closes, from whole.
+const FADE_IN_MS: u32 = 100;
+const FADE_OUT_MS: u32 = 150;
+
+/// A closed panel's picture fading out: gone for input, its thumbnails dropped once it ends.
+pub struct Fading {
+    tree: TreeId,
+    thumbs: Vec<ThumbId>,
+    fade: Tween,
+}
+
 #[derive(Default)]
 pub struct SwitcherView {
     pub panel: Option<Switcher>,
+    pub fading: Option<Fading>,
     pub stack: Option<crate::flipview::Stack>,
     pub leaving: Option<crate::flipview::Stack>,
     /// Buttons whose press a switcher took: their releases reach no
@@ -98,6 +113,7 @@ pub struct Switcher {
     thumb: Option<ThumbId>,
     thumbs: Vec<Option<ThumbId>>,
     peeking: bool,
+    fade: Tween,
 }
 
 impl Switcher {
@@ -123,6 +139,11 @@ impl Switcher {
             }
         }
     }
+}
+
+/// `ms` for a fade over `part` of the way, so a fade cut short goes on at the same pace.
+fn scaled(ms: u32, part: f64) -> u32 {
+    (f64::from(ms) * part.clamp(0.0, 1.0)).round() as u32
 }
 
 fn input_rect(r: Rect) -> Input {
@@ -253,7 +274,16 @@ impl State {
         let area = self.usable_area(out.as_ref());
         let preview = self.config.switcher.preview;
         let thumbnails = self.config.switcher.style == SwitcherStyle::Thumbnails;
+        let now = Instant::now();
+        // A panel reopened while the last one fades out goes on from how much of it showed.
+        let fading = self.switcher.fading.take();
+        let shown = fading.as_ref().map_or(0.0, |f| f.fade.value(now));
+        let fade = match self.config.effects.switcher_fade {
+            true => Tween::new(shown, 1.0, now, scaled(FADE_IN_MS, 1.0 - shown), Ease::Out),
+            false => Tween::at(1.0),
+        };
         let tree = self.scene.tree_create(self.layers.menu);
+        self.scene.set_opacity(tree, fade.value(now) as f32);
         self.scene.set_data(tree, Some(SceneOwner::Switcher));
         crate::glass::leave_out(&mut self.scene, tree);
         if let Some(o) = &out {
@@ -281,6 +311,7 @@ impl State {
             thumb: None,
             thumbs: Vec::new(),
             peeking: false,
+            fade,
         };
         let theme = &self.config.theme;
         sw.layout = sw.compute_layout(
@@ -290,6 +321,13 @@ impl State {
         );
         self.switcher.panel = Some(sw);
         self.redraw_switcher();
+        // After the new panel took its thumbnails, so a minimized window keeps one throughout.
+        if let Some(f) = fading {
+            self.drop_fading(f);
+        }
+        if !fade.settled(now) {
+            self.animate(Anim::SwitcherFade);
+        }
         // Peek is one state shared with the taskbar's preview panel and
         // Show desktop strip. Release their hold first, so their later
         // leave cannot end ours and the selection arms a fresh delay.
@@ -451,9 +489,7 @@ impl State {
             self.batch_frames(|s| {
                 s.destroy_switcher_tree(sw);
                 s.switch_to(entry);
-                for id in pictures {
-                    s.thumb_drop(id);
-                }
+                s.drop_switcher_pictures(pictures);
             });
         } else if let Some(st) = self.switcher.stack.take() {
             // Released before it showed: nothing switches.
@@ -521,16 +557,79 @@ impl State {
         self.switcher_cancel();
     }
 
+    /// Takes the panel down: at once, or with `[effects] switcher_fade` its picture fades out,
+    /// passing the pointer through from the start.
     fn destroy_switcher_tree(&mut self, sw: Switcher) {
         if sw.peeking {
             crate::peek::leave(self);
         }
-        for id in sw.thumb.into_iter().chain(sw.thumbs.into_iter().flatten()) {
-            self.thumb_drop(id);
+        let now = Instant::now();
+        let shown = sw.fade.value(now);
+        if let Some(f) = self.switcher.fading.take() {
+            self.drop_fading(f);
         }
-        self.destroy_redrawn(sw.tree);
+        if self.config.effects.switcher_fade && shown > 0.0 {
+            self.scene.set_input(sw.tree, Input::Passthrough);
+            self.switcher.fading = Some(Fading {
+                tree: sw.tree,
+                thumbs: Vec::new(),
+                fade: Tween::new(shown, 0.0, now, scaled(FADE_OUT_MS, shown), Ease::Out),
+            });
+            self.animate(Anim::SwitcherFade);
+        } else {
+            self.destroy_redrawn(sw.tree);
+        }
+        let pictures = (sw.thumb.into_iter())
+            .chain(sw.thumbs.into_iter().flatten())
+            .collect();
+        self.drop_switcher_pictures(pictures);
         crate::access::touch(self);
         crate::autohideview::poke(self);
+    }
+
+    /// Drops `pictures` now, or with the panel's picture once its fade out ends.
+    fn drop_switcher_pictures(&mut self, pictures: Vec<ThumbId>) {
+        match self.switcher.fading.as_mut() {
+            Some(f) => f.thumbs.extend(pictures),
+            None => {
+                for id in pictures {
+                    self.thumb_drop(id);
+                }
+            }
+        }
+    }
+
+    fn drop_fading(&mut self, f: Fading) {
+        self.destroy_redrawn(f.tree);
+        for id in f.thumbs {
+            self.thumb_drop(id);
+        }
+    }
+
+    /// One frame of the panel fading in and of a closed one fading out; whether either still
+    /// fades.
+    pub(crate) fn switcher_fade_step(&mut self, now: Instant) -> bool {
+        let mut fades = false;
+        if let Some(sw) = &self.switcher.panel {
+            let (tree, v) = (sw.tree, sw.fade.value(now));
+            fades |= !sw.fade.settled(now);
+            let was = self.scene.outputs_of(tree);
+            self.scene.set_opacity(tree, v as f32);
+            self.redraw_nodes(was, &[tree.into()]);
+        }
+        if let Some(f) = &self.switcher.fading {
+            if f.fade.settled(now) {
+                let f = self.switcher.fading.take().expect("a fading panel");
+                self.drop_fading(f);
+            } else {
+                fades = true;
+                let (tree, v) = (f.tree, f.fade.value(now));
+                let was = self.scene.outputs_of(tree);
+                self.scene.set_opacity(tree, v as f32);
+                self.redraw_nodes(was, &[tree.into()]);
+            }
+        }
+        fades
     }
 
     /// Peek at the selected entry while `[switcher] peek` is on: its window
@@ -933,7 +1032,10 @@ mod tests {
     #[test]
     fn the_switcher_asks_for_frames_only_on_its_output() {
         for look in ["classic", "glass"] {
-            let text = format!("[appearance]\ninterface = \"{look}\"\n[switcher]\npeek = false\n");
+            // The fade asks frames of its own: `the_switcher_fades_in_and_out_on_its_output_and_takes_no_press_while_it_fades_out`.
+            let text = format!(
+                "[appearance]\ninterface = \"{look}\"\n[switcher]\npeek = false\n[effects]\nswitcher_fade = false\n"
+            );
             let mut h = Harness::with_config(crate::config::Config::parse(&text).unwrap());
             h.output("TEST-1", 1024, 768);
             h.output("TEST-2", 1024, 768);
@@ -978,6 +1080,99 @@ mod tests {
         h.button(crate::harness::LEFT, true);
         assert!(!h.state.switcher.is_open(), "the press closes it");
         assert_eq!(crate::backend::take_asked_outputs(), ["TEST-1"]);
+    }
+
+    fn three_windows(text: &str) -> (Harness, TestClient) {
+        let mut h = Harness::with_config(crate::config::Config::parse(text).unwrap());
+        h.output("TEST-1", 1024, 768);
+        h.output("TEST-2", 1024, 768);
+        let mut c = h.connect();
+        for app in ["one", "two", "three"] {
+            h.map_toplevel(&mut c, app, 300, 200);
+        }
+        h.pointer_to(500.0, 400.0);
+        (h, c)
+    }
+
+    fn opacity(h: &Harness, tree: reprisescene::TreeId) -> f32 {
+        h.state.scene.opacity(tree).expect("the panel's tree")
+    }
+
+    #[test]
+    fn the_switcher_fades_in_and_out_on_its_output_and_takes_no_press_while_it_fades_out() {
+        use crate::animclock::{Anim, assert_steps_until};
+        use std::time::{Duration, Instant};
+        for look in ["classic", "glass"] {
+            let text = format!("[appearance]\ninterface = \"{look}\"\n[switcher]\npeek = false\n");
+            let (mut h, _c) = three_windows(&text);
+            h.state.open_switcher(crate::keys::MOD_ALT);
+            let from = Instant::now();
+            let tree = h.state.switcher.panel.as_ref().unwrap().tree;
+            assert_eq!(opacity(&h, tree), 0.0, "{look}: it opens clear");
+            let end = from + Duration::from_secs(1);
+            assert_steps_until(&mut h.state, Anim::SwitcherFade, &["TEST-1"], from, end);
+            assert_eq!(opacity(&h, tree), 1.0, "{look}: whole once faded in");
+            let panel = h.state.switcher.panel.as_mut().unwrap();
+            // The steps ran ahead of the clock: the fade is over by now.
+            panel.fade = super::Tween::at(1.0);
+            let r = panel.layout.rect;
+            let centre = (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+            h.state.switcher_cancel();
+            let from = Instant::now();
+            assert!(!h.state.switcher.is_open(), "{look}: closed at once");
+            assert!(
+                !matches!(
+                    h.state.scene_hit(centre.into()),
+                    crate::input::Hit::Switcher { .. }
+                ),
+                "{look}: the fading picture takes no press"
+            );
+            assert!(opacity(&h, tree) > 0.9, "{look}: the fade out starts whole");
+            let end = from + Duration::from_secs(1);
+            assert_steps_until(&mut h.state, Anim::SwitcherFade, &["TEST-1"], from, end);
+            assert!(h.state.switcher.fading.is_none());
+            assert!(
+                h.state.scene.opacity(tree).is_none(),
+                "{look}: its picture goes"
+            );
+        }
+    }
+
+    #[test]
+    fn a_switcher_reopened_while_the_last_fades_out_goes_on_from_its_opacity() {
+        let (mut h, _c) = three_windows("[switcher]\npeek = false\n");
+        h.state.open_switcher(crate::keys::MOD_ALT);
+        let panel = h.state.switcher.panel.as_mut().unwrap();
+        panel.fade = super::Tween::at(1.0);
+        let old = panel.tree;
+        h.state.switcher_cancel();
+        h.state.open_switcher(crate::keys::MOD_ALT);
+        let tree = h.state.switcher.panel.as_ref().unwrap().tree;
+        assert!(h.state.switcher.fading.is_none(), "the old picture goes");
+        assert!(h.state.scene.opacity(old).is_none());
+        assert!(
+            opacity(&h, tree) > 0.9,
+            "the new panel starts as whole as the old one was"
+        );
+    }
+
+    #[test]
+    fn without_the_fade_or_under_reduce_motion_the_switcher_shows_and_goes_at_once() {
+        for fx in ["switcher_fade = false", "reduce_motion = true"] {
+            let text = format!("[effects]\n{fx}\n[switcher]\npeek = false\n");
+            let (mut h, _c) = three_windows(&text);
+            h.state.open_switcher(crate::keys::MOD_ALT);
+            let tree = h.state.switcher.panel.as_ref().unwrap().tree;
+            assert_eq!(opacity(&h, tree), 1.0, "{fx}: whole at once");
+            assert!(
+                !h.state
+                    .anim_clock
+                    .running(crate::animclock::Anim::SwitcherFade)
+            );
+            h.state.switcher_cancel();
+            assert!(h.state.switcher.fading.is_none(), "{fx}: gone at once");
+            assert!(h.state.scene.opacity(tree).is_none());
+        }
     }
 
     /// A switcher open over "top" with minimized "low" selected, its picture up; the client
@@ -1044,8 +1239,10 @@ mod tests {
                 [false; 0],
                 "the cell's picture hands over to the switcher's with no configure"
             );
+            let faded = || std::time::Instant::now() + std::time::Duration::from_secs(1);
             if end == "pick" {
                 h.state.switcher_commit();
+                crate::animclock::step(&mut h.state, faded());
                 h.roundtrip(&mut c);
                 assert!(!h.state.win(low.id).unwrap().minimized, "it came up");
                 assert!(
@@ -1061,6 +1258,7 @@ mod tests {
                 );
             } else {
                 h.state.switcher_cancel();
+                crate::animclock::step(&mut h.state, faded());
                 h.roundtrip(&mut c);
                 assert_eq!(
                     c.side.shells[low.shell].suspended[heard..],

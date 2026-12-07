@@ -368,6 +368,7 @@ pub struct Settings {
     pub peek_fade: bool,
     pub tooltip_fade: bool,
     pub preview_fade: bool,
+    pub switcher_fade: bool,
     /// `[effects] reduce_motion`, on two pages: Effects and Magnifier & Filters.
     pub reduce_motion: bool,
     pub double_click_ms: i64,
@@ -776,6 +777,7 @@ impl Settings {
             peek_fade: fx.peek_fade,
             tooltip_fade: fx.tooltip_fade,
             preview_fade: fx.preview_fade,
+            switcher_fade: fx.switcher_fade,
             reduce_motion: fx.reduce_motion,
             double_click_ms: m.double_click_ms.into(),
 

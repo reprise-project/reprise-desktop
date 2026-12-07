@@ -119,6 +119,8 @@ pub struct EffectsConfig {
     pub tooltip_fade: bool,
     /// The task button's preview panel fades in and out; on under every interface.
     pub preview_fade: bool,
+    /// The Alt+Tab panel fades in as it opens and out as it closes; on under every interface.
+    pub switcher_fade: bool,
     /// Every motion off or instant. `Config::parse` folds it into the keys above, so it is kept
     /// only for the motion no key times ([`EffectsConfig::motion_ms`]) and the settings portal.
     pub reduce_motion: bool,
@@ -145,6 +147,7 @@ impl EffectsConfig {
             peek_fade: true,
             tooltip_fade: true,
             preview_fade: true,
+            switcher_fade: true,
             reduce_motion: false,
         }
     }
@@ -161,6 +164,7 @@ impl EffectsConfig {
         self.peek_fade = false;
         self.tooltip_fade = false;
         self.preview_fade = false;
+        self.switcher_fade = false;
     }
 
     /// `ms`, or 0 while `reduce_motion` is on: the time of a motion no key of its own times.
