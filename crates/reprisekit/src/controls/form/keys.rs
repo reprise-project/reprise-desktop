@@ -29,6 +29,8 @@ pub enum Key {
     Enter,
     Escape,
     Backspace,
+    /// Alt+Left, which presses the round Back button ([`Item::nav_back`]) wherever the focus is.
+    GoBack,
     Char(char),
     /// Alt+letter: the access key, whichever control has the focus. A
     /// bare `Char` reaches a focused edit field, list or combo first;
@@ -231,6 +233,7 @@ impl Form {
             return match key {
                 Key::Tab { back } => self.move_focus(back),
                 Key::Escape => Event::Cancel,
+                Key::GoBack | Key::Backspace => self.press_nav_back(),
                 Key::Access(ch) => self.access_key(ch),
                 Key::Char(ch) if !self.consent => self.access_key(ch),
                 Key::Edit(k) => flat_key(&k).map_or(Event::None, |flat| self.key(flat)),
@@ -341,6 +344,14 @@ impl Form {
             },
             Key::Char(ch) => self.char_key(ch),
             Key::Access(ch) => self.access_key(ch),
+            Key::GoBack => self.press_nav_back(),
+            Key::Backspace
+                if self.nav_back().is_some()
+                    && !(self.focus)
+                        .is_some_and(|i| matches!(self.items[i].control, Control::UpDown(_))) =>
+            {
+                self.press_nav_back()
+            }
             Key::Edit(k) => {
                 // The guard at the top of `key` sends editing keys only to a
                 // focused Control::Edit.
@@ -674,6 +685,20 @@ impl Form {
             return Event::None;
         }
         self.access_key(ch)
+    }
+
+    /// The round Back button's index ([`Item::nav_back`]), if the form has one.
+    pub fn nav_back(&self) -> Option<usize> {
+        self.items.iter().position(|it| it.nav_back)
+    }
+
+    /// Alt+Left or a Backspace outside an edit field: the round Back button pressed while it is
+    /// live.
+    fn press_nav_back(&self) -> Event {
+        match self.nav_back().map(|i| &self.items[i]) {
+            Some(it) if it.focusable() => Event::Pressed(it.id),
+            _ => Event::None,
+        }
     }
 
     fn access_key(&mut self, ch: char) -> Event {

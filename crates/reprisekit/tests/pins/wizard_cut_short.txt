@@ -14,11 +14,11 @@ blue exterior top 1 d9d1e39d2bc75e0c
 blue exterior top 2 5445fa67c6c2cf36
 blue exterior end 1 05b6caa9d5855761
 blue exterior end 2 73af019b2205befe
-glass top 1 3489c7b1caccaec7
-glass top 2 533c3e38c857cb34
-glass end 1 bebdc270172089b7
-glass end 2 7646fda3ba31644e
-glass exterior top 1 cdaf862a45402c7a
-glass exterior top 2 3039c3c32bbab59a
-glass exterior end 1 78d228b3879a4b3d
-glass exterior end 2 8212dd20293bd403
+glass top 1 8d5060d10bd77580
+glass top 2 e92a1ddb74b85f9f
+glass end 1 8f0a7a2741abfafc
+glass end 2 5a4b9da44ffd42dd
+glass exterior top 1 8b9409cad31cad0a
+glass exterior top 2 c42210f216ec2360
+glass exterior end 1 4ad5c4ff2bdd7d2d
+glass exterior end 2 28b3432d00cc2985

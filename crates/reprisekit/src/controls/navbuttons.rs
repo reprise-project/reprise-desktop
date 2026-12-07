@@ -5,8 +5,8 @@
 //! The control grows by the text's whole multiple ([`TextUnits::small`]), drawn afresh at it.
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::Arrow;
-use crate::look::Paint;
 use crate::look::widgets::draw_arrow_button;
+use crate::look::{Look, Paint};
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State};
 use crate::theme::TextUnits;
@@ -212,6 +212,36 @@ pub fn draw(c: &mut Canvas, p: &Paint, nb: &NavButtons, lay: &Layout) {
                 draw_arrow_button(c, p, r.scaled(s), arrow, nb.enabled(h));
             }
         }
+    }
+}
+
+/// Whether `look` has the round Back button's art (Glass, Onyx).
+pub fn draws_back_orb(look: &Look) -> bool {
+    look.style()
+        .is_some_and(|st| st.has_parts(&[Part::NavBack]))
+}
+
+/// Back's round button alone in `state`, centred in `r` at the size the text grows it to; a look
+/// without its art draws a raised arrow button over `r`.
+pub fn draw_back(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
+    let look = p.small_look(c);
+    let grown = p.small(&look);
+    match grown
+        .look
+        .style()
+        .filter(|st| st.has_parts(&[Part::NavBack]))
+    {
+        Some(st) => {
+            let side = grown.s * ORB;
+            let orb = Rect::new(
+                r.x + (r.width - side) / 2,
+                r.y + (r.height - side) / 2,
+                side,
+                side,
+            );
+            st.draw(c, orb, Part::NavBack, state, grown.s);
+        }
+        None => draw_arrow_button(c, p, r, Arrow::Left, state != State::Disabled),
     }
 }
 

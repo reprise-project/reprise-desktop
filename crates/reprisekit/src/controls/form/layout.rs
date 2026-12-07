@@ -208,7 +208,7 @@ impl Form {
                     | Control::Tree(_)
                     | Control::TrackBar(_)
                     | Control::Memo(_) => fit::Kind::Stretch { need: 0 },
-                    Control::Button { label, .. } => fit::Kind::Button {
+                    Control::Button { label, .. } if !it.nav_back => fit::Kind::Button {
                         need: measure(label) + 2 * fit::BUTTON_PAD,
                     },
                     Control::Group { .. } => fit::Kind::Group,

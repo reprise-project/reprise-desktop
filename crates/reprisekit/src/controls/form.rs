@@ -15,6 +15,7 @@ use crate::controls::iconlist;
 use crate::controls::listbox::{self, ListBox};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::multiedit;
+use crate::controls::navbuttons;
 use crate::controls::scrollbar::ThumbDrag;
 use crate::controls::timefield::{self, TimeField};
 use crate::controls::treeview::{self, TreeView};
@@ -350,6 +351,8 @@ struct Rendered {
     /// ([`crate::look::Look::lights_pointer`]); any other lights only a
     /// held push button.
     styled: Cell<bool>,
+    /// Whether the last draw's look has the round Back button ([`navbuttons::draws_back_orb`]).
+    orbs: Cell<bool>,
     /// The notes the last draw found taller than their rects, by item, and by how much at
     /// 100%: their rewrapped lines run below, so [`Form::flowed`] moves what lies under them.
     flow: RefCell<Vec<(usize, i32)>>,
@@ -593,6 +596,12 @@ impl Form {
         self.rendered.text.set(p.text);
         self.rendered.scale.set(p.s);
         self.rendered.styled.set(p.look.lights_pointer());
+        self.rendered.orbs.set(navbuttons::draws_back_orb(p.look));
+    }
+
+    /// Whether the look the form was last drawn with has the round Back button.
+    pub fn back_orbs(&self) -> bool {
+        self.rendered.orbs.get()
     }
 
     /// A memo's view as `hit` and `access` read it, at 1x: its horizontal

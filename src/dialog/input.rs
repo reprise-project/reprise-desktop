@@ -112,7 +112,7 @@ impl Dialog {
             Key::Char(c) => self.key(Key::Edit(EditKey::Insert(c.to_string()))),
             Key::Space => self.key(Key::Edit(EditKey::Insert(" ".into()))),
             Key::Access(c) => self.press_access(&c.to_string()),
-            Key::Tab { .. } | Key::PageUp | Key::PageDown => Outcome::Nothing,
+            Key::Tab { .. } | Key::PageUp | Key::PageDown | Key::GoBack => Outcome::Nothing,
             // Left, Right, Home and End reach a field folded into an
             // `Edit` key; bare, they mean nothing here.
             Key::Left | Key::Right | Key::Home | Key::End => Outcome::Nothing,

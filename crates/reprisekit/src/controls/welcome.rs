@@ -5,6 +5,7 @@ use crate::access::{ROOT, Tree};
 use crate::classic::widgets::{BUTTON_H, LINE_H};
 use crate::controls::combo::COMBO_H;
 use crate::controls::form::{self, Control, Item};
+use crate::controls::navbuttons;
 use crate::controls::wizard::{self, EXTERIOR_BODY, Style, Wizard};
 use crate::interface::Interface;
 use crate::keycap::shown_chord;
@@ -234,7 +235,7 @@ impl Welcome {
             let picked = INTERFACES.iter().find(|i| i.1 == self.picks.interface);
             wizard.form.focus_id(picked.map_or(wizard::NEXT, |i| i.0));
         }
-        wizard.form.drawn_with(&forms.paint());
+        wizard.arrange(&forms.paint());
         self.wizard = wizard;
     }
 
@@ -310,8 +311,11 @@ impl Welcome {
         }
     }
 
-    /// Lay the page out again when `forms`' text size is not the one it was built for.
+    /// Lay the page out again when `forms`' text size or look is not the one it was built for.
     pub fn follow(&mut self, text: &TextRenderer, forms: &Theme) {
+        if self.wizard.back_orb() != navbuttons::draws_back_orb(&forms.look) {
+            self.wizard.arrange(&forms.paint());
+        }
         if self.wizard.form.units() != forms.text {
             let focus = self
                 .wizard

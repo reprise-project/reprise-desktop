@@ -37,6 +37,9 @@ pub struct Item {
     pub live: bool,
     /// A push button drawn as a calculator key ([`Item::calc_key`]).
     pub calc_key: Option<CalcKey>,
+    /// A push button drawn as the look's round Back button, its label only its name: Alt+Left and
+    /// Backspace outside an edit field press it, and a scrolling form leaves it where it was laid.
+    pub nav_back: bool,
     /// The label whose text a reader hears as this control's value ([`Item::valued_by`]).
     pub value: Option<&'static str>,
     /// The whole text of a label its host cut short ([`Item::tip`]).
@@ -70,6 +73,7 @@ impl Item {
             on_window: false,
             live: false,
             calc_key: None,
+            nav_back: false,
             value: None,
             tip: None,
         }

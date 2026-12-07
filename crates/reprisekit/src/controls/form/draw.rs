@@ -9,6 +9,7 @@ use crate::controls::hotkey;
 use crate::controls::iconlist;
 use crate::controls::listbox;
 use crate::controls::multiedit;
+use crate::controls::navbuttons;
 use crate::controls::timefield;
 use crate::controls::tooltip;
 use crate::controls::treeview;
@@ -23,6 +24,7 @@ use crate::look::widgets::{
 };
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
+use crate::style::State;
 use crate::text::{Align, TextRenderer};
 use crate::textedit::Caret;
 use crate::theme::{Color, ColorScheme, Theme};
@@ -379,6 +381,18 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                         s,
                         cs.button_text,
                     );
+                }
+            }
+            Control::Button { enabled, .. } if it.nav_back => {
+                let state = match (*enabled, form.pointer.of((i, Light::Body))) {
+                    (false, _) => State::Disabled,
+                    (true, Interaction::Pressed) => State::Pressed,
+                    (true, Interaction::Hot) => State::Hot,
+                    (true, Interaction::Idle) => State::Normal,
+                };
+                navbuttons::draw_back(c, p, r, state);
+                if cue {
+                    draw_focus_ring(c, r, s, cs.button_text);
                 }
             }
             Control::Button {
