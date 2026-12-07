@@ -627,6 +627,84 @@ fn a_window_mapping_with_the_focus_takes_the_keyboard_from_the_reply_field() {
     );
 }
 
+fn reply_note(id: u32, app: &str) -> Notification {
+    let mut n = note(id, app);
+    n.actions = vec![(INLINE_REPLY.into(), "Reply".into())];
+    n.reply = Some(Box::new(crate::tray::Reply {
+        placeholder: String::new(),
+        send: crate::tray::reply_send(),
+    }));
+    n
+}
+
+/// Layout point inside balloon `i`'s button `k`, where the pointer finds it now.
+fn button_spot(v: &NotifyView, i: usize, k: usize) -> (f64, f64) {
+    let b = &v.stack[i];
+    let d = b.drawn.as_ref().expect("painted");
+    let (r, (ox, oy)) = (d.parts().buttons[k], d.origin());
+    let (x, y) = b.hit_at(Instant::now());
+    let mid = |at: i32, p: i32, o: i32, len: i32| f64::from(at + (p - o + len / 2) / b.scale);
+    (mid(x, r.x, ox, r.width), mid(y, r.y, oy, r.height))
+}
+
+/// What the sender of notification `id` has been told since the last call.
+fn signals_to(heard: &async_channel::Receiver<crate::tray::TrayCommand>, id: u32) -> Vec<String> {
+    use crate::tray::TrayCommand;
+    std::iter::from_fn(|| heard.try_recv().ok())
+        .filter_map(|cmd| match cmd {
+            TrayCommand::Replied { id: i, text } if i == id => Some(format!("replied {text}")),
+            TrayCommand::NotificationClosed { id: i, reason } if i == id => {
+                Some(format!("closed {reason}"))
+            }
+            TrayCommand::ActionInvoked { id: i, key, .. } if i == id => Some(key),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_reply_queued_behind_a_balloon_opens_its_field_and_sends_once_shown() {
+    const A: u32 = 30;
+    const ENTER: u32 = 28;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
+    show(&mut h.state, note(1, "Shot"));
+    show(&mut h.state, reply_note(2, "Chat"));
+    assert!(h.state.notify.queue.front().is_some_and(|q| q.is(2)));
+    close(&mut h.state, 1, REASON_DISMISSED);
+    h.until("the reply note shows", |s| {
+        s.notify
+            .stack
+            .first()
+            .is_some_and(|b| b.item.is(2) && b.drawn.is_some())
+    });
+    let (x, y) = button_spot(&h.state.notify, 0, 0);
+    h.click(x, y);
+    assert!(reply_focused(&h.state), "Reply opens the focused field");
+    assert_eq!(signals_to(&heard, 2), Vec::<String>::new());
+    for code in [A, ENTER] {
+        h.key(code, true);
+        h.key(code, false);
+    }
+    assert!(h.state.notify.stack.is_empty() && !reply_focused(&h.state));
+    assert_eq!(signals_to(&heard, 2), ["replied a", "closed 2"]);
+}
+
+#[test]
+fn a_reply_note_its_sender_closes_while_queued_never_shows() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
+    show(&mut h.state, note(1, "Shot"));
+    show(&mut h.state, reply_note(2, "Chat"));
+    close(&mut h.state, 2, REASON_CLOSED);
+    assert!(h.state.notify.queue.is_empty());
+    close(&mut h.state, 1, REASON_DISMISSED);
+    assert!(h.state.notify.stack.is_empty());
+    assert_eq!(signals_to(&heard, 2), ["closed 3"]);
+}
+
 #[test]
 fn buttons_skip_the_default_action_and_menu_rows_name_every_action() {
     let mut n = Notification::new(1, "Hi".into(), String::new());
