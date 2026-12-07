@@ -1370,6 +1370,9 @@ impl Config {
             if let Some(v) = e.logon_animation {
                 fx.logon_animation = v;
             }
+            if let Some(v) = e.peek_fade {
+                fx.peek_fade = v;
+            }
             if let Some(v) = e.reduce_motion {
                 fx.reduce_motion = v;
             }

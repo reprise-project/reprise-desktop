@@ -596,9 +596,14 @@ impl<R: Renderer, D> Scene<R, D> {
     }
 
     /// Draws nothing, so a watch does not see it.
+    /// Counts as a change only when it takes other points.
     pub fn set_input(&mut self, node: impl Into<NodeId>, input: Input) {
+        let id = node.into();
+        if self.node(id).is_some_and(|n| n.input.same(&input)) {
+            return;
+        }
         self.changes += 1;
-        if let Some(n) = self.node_untracked(node.into()) {
+        if let Some(n) = self.node_untracked(id) {
             n.input = input;
         }
     }

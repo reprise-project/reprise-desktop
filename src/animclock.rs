@@ -35,6 +35,8 @@ pub enum Anim {
     IdleDim,
     /// The greyed still under a Welcome panel fading in (`dialogview`).
     DialogFade,
+    /// Windows fading into and out of a peek's form (`peek`).
+    PeekFade,
 }
 
 impl Anim {
@@ -51,6 +53,7 @@ impl Anim {
             Anim::Wallpaper => state.wallpaper_fade_step(now),
             Anim::IdleDim => crate::idle::dim_step(state, now),
             Anim::DialogFade => state.dialog_fade_step(now),
+            Anim::PeekFade => crate::peek::fade_step(state, now),
         }
     }
 }

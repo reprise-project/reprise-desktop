@@ -1165,6 +1165,8 @@ mod tests {
         s.redraw_frame(t.id);
         if peeked {
             crate::peek::key_down(s);
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(1);
+            crate::animclock::step(s, end);
             assert!(s.is_sheet(t.id), "the peek shows the window as a sheet");
         }
         (h, c, t.id)

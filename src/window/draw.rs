@@ -13,7 +13,7 @@ use crate::glass::{frame_pane, sheet_pane};
 use crate::output::upload_scaled;
 use crate::raster::{Canvas, Rect};
 
-use super::{ClientGlass, Window, WindowId};
+use super::{ClientGlass, SheetNodes, Window, WindowId};
 
 /// Glass shadow pieces per (scale, active, square corners), drawn once and shared; each window's
 /// nodes take their own pixel copy.
@@ -94,31 +94,87 @@ impl State {
         if self.frame_batch.put_off(w) {
             return;
         }
+        crate::peek::take_sheet(self, w);
         self.place_backdrop(w);
         crate::access::frame_changed(self);
-        if self.is_sheet(w) {
+        let pose = self.peek.pose(w);
+        let sheet = pose.and_then(|p| p.sheet);
+        let Some(framed) = self.win(w).map(Window::has_frame) else {
+            return;
+        };
+        if framed || sheet.is_some() {
             let scale = self.draw_scale_for_window(w);
             if let Some(win) = self.win_mut(w) {
                 win.frame_scale = scale;
             }
-            self.place_shadow(w);
-            self.draw_sheet(w);
-            return;
-        }
-        self.unsheet(w);
-        let Some(win) = self.win(w) else {
-            return;
-        };
-        if !win.has_frame() {
-            self.place_shadow(w);
-            return;
-        }
-        let scale = self.draw_scale_for_window(w);
-        if let Some(win) = self.win_mut(w) {
-            win.frame_scale = scale;
         }
         self.place_shadow(w);
-        self.draw_strips(w, false);
+        for kind in [Sheet::Glass, Sheet::Outline] {
+            match pose.is_some_and(|p| p.share(kind) > 0.0 || p.sheet == Some(kind)) {
+                true => self.draw_sheet(w, kind),
+                false => self.unsheet(w, kind),
+            }
+        }
+        // A sheet at rest hides the strips; the fade back draws them first.
+        if framed && !pose.is_some_and(|p| p.rest() && sheet.is_some()) {
+            self.draw_strips(w, false);
+        }
+        self.pose_peek(w);
+    }
+
+    /// Set `w`'s nodes to its peek fade (`peek::Pose`): the content, frame strips, client glass
+    /// and an outline's glass and shadow fade out as the sheets fade in.
+    pub(crate) fn pose_peek(&mut self, w: WindowId) {
+        let pose = self.peek.pose(w);
+        let on = self.peek.content_was_on(w);
+        let State { scene, windows, .. } = self;
+        let Some(win) = windows.iter().find(|x| x.id == w) else {
+            return;
+        };
+        let (k, sheet, hidden, rest) = pose.map_or((0.0, None, false, false), |p| {
+            (p.k, p.sheet, p.hidden, p.rest())
+        });
+        let pass = |through: bool| match through {
+            true => Input::Passthrough,
+            false => Input::All,
+        };
+        scene.set_opacity(win.content, if rest { 1.0 } else { 1.0 - k });
+        scene.set_input(win.content, pass(hidden));
+        if hidden {
+            scene.set_enabled(win.content, on && !rest);
+        }
+        let frame = if sheet.is_some() { 1.0 - k } else { 1.0 };
+        scene.set_opacity(win.frame_tree, frame);
+        scene.set_enabled(win.frame_tree, !(sheet.is_some() && rest));
+        scene.set_input(win.frame_tree, pass(sheet.is_some() && hidden));
+        for g in &win.client_glass {
+            scene.set_opacity(g.buffer, frame);
+        }
+        for kind in [Sheet::Glass, Sheet::Outline] {
+            let nodes = &win.sheets[SheetNodes::of(kind)];
+            let share = pose.map_or(0.0, |p| p.share(kind));
+            let target = hidden && sheet == Some(kind);
+            scene.set_opacity(nodes.tree, k * share);
+            scene.set_enabled(nodes.tree, nodes.drawn && (target || k * share > 0.0));
+            scene.set_input(nodes.tree, pass(!target));
+        }
+        let glass = pose.map_or(1.0, |p| 1.0 - k * p.share(Sheet::Outline));
+        scene.set_opacity(win.backdrop, glass);
+        for sb in win.shadow {
+            scene.set_opacity(sb, glass);
+        }
+    }
+
+    /// The sheet `w`'s glass and shadow are placed for: the glass sheet's while it shows or is
+    /// faded to, and an outline's (none) only once nothing else shows.
+    fn placed_sheet(&self, w: WindowId) -> Option<Sheet> {
+        let pose = self.peek.pose(w)?;
+        match pose.sheet? {
+            Sheet::Outline if pose.share(Sheet::Glass) == 0.0 => {
+                pose.rest().then_some(Sheet::Outline)
+            }
+            _ => Some(Sheet::Glass),
+        }
     }
 
     /// Run `f` with `redraw_frame` put off: each frame it asked for draws once afterwards, in its
@@ -143,7 +199,7 @@ impl State {
     }
 
     /// The sheet `w` shows as while [`Self::is_sheet`].
-    fn sheet_of(&self, w: WindowId) -> Option<Sheet> {
+    pub(crate) fn sheet_of(&self, w: WindowId) -> Option<Sheet> {
         let sheet = self.peek.sheet();
         (self.peek.hides(w)
             && self.win(w).is_some_and(|x| !x.fullscreen)
@@ -151,24 +207,24 @@ impl State {
         .then_some(sheet)
     }
 
-    /// Draw `w` as a sheet over its whole rect: edges in the four strips, the plain middle
-    /// stretched in between. The sheet takes the pointer (`scene_hit` swallows it) except at its
-    /// clear corners.
-    fn draw_sheet(&mut self, w: WindowId) {
+    /// Draw `w`'s `sheet` over its whole rect: edges in four strips, the plain middle stretched
+    /// in between. The sheet takes the pointer (`scene_hit` swallows it) except at its clear corners.
+    fn draw_sheet(&mut self, w: WindowId, sheet: Sheet) {
         self.thumbs_frame(w);
         let Some(scale) = self.win(w).map(|x| x.frame_scale.max(1)) else {
             return;
         };
         let theme = self.config.theme.scaled(scale);
-        let sheet = self.peek.sheet();
         let Some(edge) = reprisekit::look::sheet_edge(&theme, sheet) else {
+            self.unsheet(w, sheet);
             return;
         };
         let Some(win) = self.win_mut(w) else {
             return;
         };
-        win.sheeted = Some(sheet);
-        let (frame, middle) = (win.frame, win.sheet);
+        let nodes = &mut win.sheets[SheetNodes::of(sheet)];
+        nodes.drawn = true;
+        let (edges, middle) = (nodes.edges, nodes.middle);
         let (fw, fh) = win.geom.total;
         let e = edge.min(fw / 2).min(fh / 2);
         let pieces = [
@@ -180,7 +236,7 @@ impl State {
         let whole = |at: (i32, i32)| Rect::new(-at.0, -at.1, fw * scale, fh * scale);
         let layout = self.layout_box(None);
         let limit = (layout.width * scale, layout.height * scale);
-        for (sb, r) in frame.into_iter().zip(pieces) {
+        for (sb, r) in edges.into_iter().zip(pieces) {
             if r.is_empty() {
                 self.scene.set_enabled(sb, false);
                 continue;
@@ -215,19 +271,18 @@ impl State {
         self.scene.set_enabled(middle, true);
     }
 
-    /// Restore the frame nodes `draw_sheet` took (`draw_strips` sets the caption's and bottom's hit
-    /// tests).
-    fn unsheet(&mut self, w: WindowId) {
-        let Some(win) = self.win_mut(w).filter(|x| x.sheeted.is_some()) else {
+    /// Turn off the `sheet` `draw_sheet` drew.
+    fn unsheet(&mut self, w: WindowId, sheet: Sheet) {
+        let Some(nodes) = self
+            .win_mut(w)
+            .map(|x| &mut x.sheets[SheetNodes::of(sheet)])
+            .filter(|n| n.drawn)
+        else {
             return;
         };
-        win.sheeted = None;
-        let (middle, frame, on) = (win.sheet, win.frame, win.has_frame());
-        self.scene.set_enabled(middle, false);
-        for sb in frame {
-            self.scene.set_enabled(sb, on);
-            self.scene.set_input(sb, Input::All);
-        }
+        nodes.drawn = false;
+        let tree = nodes.tree;
+        self.scene.set_enabled(tree, false);
     }
 
     /// The 3D switcher's cards came up or went: while up, every frame draws inactive and
@@ -381,9 +436,13 @@ impl State {
     }
 
     fn place_backdrop(&mut self, w: WindowId) {
-        let kind = self.sheet_of(w);
+        let kind = self.placed_sheet(w);
         let sheet = kind.is_some();
-        self.place_client_glass(w, sheet);
+        let rest = self
+            .peek
+            .pose(w)
+            .is_some_and(|p| p.sheet.is_some() && p.rest());
+        self.place_client_glass(w, rest);
         let opaque_max = self.config.glass.opaque_when_maximized;
         let pane = match self.config.theme.glass() {
             _ if kind == Some(Sheet::Outline) => None,
@@ -490,7 +549,7 @@ impl State {
         if !glass && shadow.iter().all(|&sb| !self.scene.enabled(sb)) {
             return;
         }
-        let sheet = self.sheet_of(w);
+        let sheet = self.placed_sheet(w);
         let on = glass
             && (win.has_frame() || sheet.is_some())
             && sheet != Some(Sheet::Outline)

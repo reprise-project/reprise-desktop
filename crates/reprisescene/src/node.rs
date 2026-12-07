@@ -90,6 +90,15 @@ impl Input {
             Input::Test(f) => f(local),
         }
     }
+
+    /// Whether `self` and `other` take the same points; a test is never known to.
+    pub(crate) fn same(&self, other: &Input) -> bool {
+        match (self, other) {
+            (Input::All, Input::All) | (Input::Passthrough, Input::Passthrough) => true,
+            (Input::Rect(a), Input::Rect(b)) => a == b,
+            _ => false,
+        }
+    }
 }
 
 impl std::fmt::Debug for Input {

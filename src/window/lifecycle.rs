@@ -20,8 +20,9 @@ use crate::raster::Rect;
 use crate::windowrules::{Position, Want, WindowState};
 
 use super::{
-    CSD_HEADER, DialogTag, Kind, LastFrame, Window, WindowId, anchor_done, anchored_position,
-    beside, cascade_from, cascade_position, centre_on, fit_size, keep_inside, top_right_cascade,
+    CSD_HEADER, DialogTag, Kind, LastFrame, SheetNodes, Window, WindowId, anchor_done,
+    anchored_position, beside, cascade_from, cascade_position, centre_on, fit_size, keep_inside,
+    top_right_cascade,
 };
 
 impl State {
@@ -37,7 +38,7 @@ impl State {
         scene.set_enabled(tree, false);
         scene.set_data(tree, Some(SceneOwner::Window(id)));
         // Shadow pieces first so they are the lowest children (pointer-transparent), then the
-        // backdrop, then the frame strips; all before `content`.
+        // backdrop, then the frame strips and the peek's sheet; all before `content`.
         let chrome = scene.tree_create(tree);
         crate::glass::leave_out(scene, chrome);
         let shadow = std::array::from_fn(|_| {
@@ -47,9 +48,18 @@ impl State {
             sb
         });
         let backdrop = scene.tree_create(chrome);
-        let frame = std::array::from_fn(|_| scene.buffer_create(chrome));
-        let sheet = scene.buffer_create(chrome);
-        scene.set_enabled(sheet, false);
+        let frame_tree = scene.tree_create(chrome);
+        let frame = std::array::from_fn(|_| scene.buffer_create(frame_tree));
+        let sheets = std::array::from_fn(|_| {
+            let tree = scene.tree_create(chrome);
+            scene.set_enabled(tree, false);
+            SheetNodes {
+                tree,
+                edges: std::array::from_fn(|_| scene.buffer_create(tree)),
+                middle: scene.buffer_create(tree),
+                drawn: false,
+            }
+        });
         let content = scene.tree_create(tree);
         let surface = scene.surface_create(content, wl.clone());
         let dim = scene.rect_create(content, (1, 1), [0.0; 4]);
@@ -73,12 +83,12 @@ impl State {
             shadow_key: None,
             backdrop,
             glass: Backdrop::new(&self.glass),
+            frame_tree,
             frame,
-            sheet,
+            sheets,
             blur: Vec::new(),
             blur_ops: Default::default(),
             client_glass: Vec::new(),
-            sheeted: None,
             content,
             surface,
             dim,

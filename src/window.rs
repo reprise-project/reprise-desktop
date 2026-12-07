@@ -141,6 +141,24 @@ pub enum Kind {
     X11(Box<X11Surface>),
 }
 
+/// One kind of the peek's sheet: edges in four strips, the plain middle stretched in between.
+pub(crate) struct SheetNodes {
+    pub(crate) tree: TreeId,
+    pub(crate) edges: [BufferId; 4],
+    pub(crate) middle: BufferId,
+    /// `draw_sheet` drew it, until `unsheet` turns it off.
+    pub(crate) drawn: bool,
+}
+
+impl SheetNodes {
+    pub(crate) fn of(sheet: reprisekit::look::Sheet) -> usize {
+        match sheet {
+            reprisekit::look::Sheet::Glass => 0,
+            reprisekit::look::Sheet::Outline => 1,
+        }
+    }
+}
+
 /// The frame's glass under one of a client's `blur` rects, and the solid it lies over in a
 /// picture of the client (`livepreview`), where no backdrop shows through it.
 pub struct ClientGlass {
@@ -194,18 +212,18 @@ pub struct Window {
     shadow_key: Option<ShadowKey>,
     pub backdrop: TreeId,
     glass: Backdrop,
+    /// Holds `frame`, so a peek fades the strips as one (`State::pose_peek`).
+    pub(crate) frame_tree: TreeId,
     /// The frame as four strips, so a huge client surface never costs a matching raster.
     pub frame: [BufferId; 4],
-    /// A sheet's plain glass interior, one pixel stretched.
-    sheet: BufferId,
+    /// The peek's glass sheet and outline over the frame strips, so a change of target
+    /// cross-fades them ([`SheetNodes::of`]).
+    pub(crate) sheets: [SheetNodes; 2],
     /// The client's blur region (`clientglass::region`), client coordinates.
     pub blur: Vec<Rect>,
     blur_ops: crate::clientglass::BlurOps,
     /// The frame's glass under each `blur` rect while Glass draws it.
     client_glass: Vec<ClientGlass>,
-    /// The sheet `draw_sheet` drew the window as, until `unsheet` puts its
-    /// frame's nodes back.
-    pub sheeted: Option<reprisekit::look::Sheet>,
     /// Client surface tree at the client area's top-left, offset by its window geometry; popups
     /// above.
     pub content: TreeId,
@@ -658,10 +676,18 @@ impl Window {
         self.glass.pane()
     }
 
-    /// A sheet's plain glass interior.
+    /// A glass sheet's plain interior.
     #[cfg(test)]
     pub fn sheet_middle(&self) -> BufferId {
-        self.sheet
+        self.sheets[SheetNodes::of(reprisekit::look::Sheet::Glass)].middle
+    }
+
+    /// The sheets drawn for a peek, glass first.
+    pub fn sheeted(&self) -> impl Iterator<Item = reprisekit::look::Sheet> + '_ {
+        use reprisekit::look::Sheet;
+        [Sheet::Glass, Sheet::Outline]
+            .into_iter()
+            .filter(|&s| self.sheets[SheetNodes::of(s)].drawn)
     }
 
     pub fn has_frame(&self) -> bool {
