@@ -1369,7 +1369,7 @@ pub(crate) mod tests {
     }
 
     /// [`served`], running `watch` as the helper's watchdog runs: `true` once a request is in.
-    fn served_with(
+    pub(crate) fn served_with(
         root: &Path,
         mut watch: impl FnMut(bool) -> io::Result<()> + Send + 'static,
     ) -> Helper {
