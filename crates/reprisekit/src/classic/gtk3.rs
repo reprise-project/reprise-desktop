@@ -622,6 +622,24 @@ mod tests {
     }
 
     #[test]
+    fn a_linked_groups_end_buttons_are_square() {
+        let css = sheet(&ColorScheme::default());
+        let ends = rule(
+            &css,
+            ".linked > button:first-child, .linked > button:last-child,",
+        );
+        for sel in [
+            ".linked > button:only-child",
+            ".linked.vertical > button:first-child",
+            ".linked.vertical > button:last-child",
+            ".linked:not(.vertical) > entry:first-child",
+        ] {
+            assert!(ends.contains(sel), "{sel}");
+        }
+        assert!(ends.contains("border-radius: 0;") && ends.contains("-gtk-outline-radius: 0;"));
+    }
+
+    #[test]
     fn a_popover_is_a_square_raised_box_with_no_arrow() {
         let cs = ColorScheme::default();
         let raised = "box-shadow: inset 2px 2px #ffffff, inset -2px -2px #808080, \
