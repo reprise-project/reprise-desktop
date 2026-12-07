@@ -1,10 +1,10 @@
 use super::Face;
 use super::{LoadedFace, TextRenderer};
-use crate::fontcache::{Stamp, Unread};
+use crate::fontcache::{FontBytes, Stamp, Unread};
 use crate::mutex::lock;
 use crate::theme::FontConfig;
 use fontdb::{Database, Family, Query, Weight};
-use freetype::{Library, ffi};
+use freetype::Library;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -190,40 +190,49 @@ fn nearest_instance(
     (!default).then(|| (n, italic(coords)))
 }
 
-/// Face `index` of the font file at `path`, logged when it does not open. A file under home is
-/// read whole on the fonts worker and opened from its bytes, so glyph reads never wait on home.
+/// Face `index` of the font file at `path`, opened from its [`font_bytes`]; logged when it does
+/// not open.
 pub(super) fn open_face(lib: &Library, path: &Path, index: u32) -> Result<Face, Unread> {
-    let opened = match read_whole(path) {
-        false => open_file_face(lib, path, index),
-        true => lib.new_memory_face2(crate::fontcache::read_home_font(path)?, index as isize),
-    };
-    opened.map_err(|e| {
-        log::warn!("FreeType could not open {}: {e}", path.display());
-        Unread::Failed
-    })
-}
-
-/// Whether the font file at `path` is read whole off the loop: one under home, but for the
-/// `REPRISE_TEST_FONTS` set, which pins draw with and which must not miss a wait under load.
-pub(crate) fn read_whole(path: &Path) -> bool {
-    reprisexdg::under_home(path) && !test_fonts_dir().is_some_and(|dir| in_dir(path, &dir))
-}
-
-/// Face `index` of the font file at `path`, read by FreeType as it needs it.
-pub(super) fn open_file_face(lib: &Library, path: &Path, index: u32) -> freetype::FtResult<Face> {
-    use std::os::unix::ffi::OsStrExt;
-    let path = std::ffi::CString::new(path.as_os_str().as_bytes())
-        .map_err(|_| freetype::Error::InvalidPath)?;
-    let mut face = std::ptr::null_mut();
-    // SAFETY: `lib.raw()` is a live library and `path` a NUL-terminated string for the call.
-    let err =
-        unsafe { ffi::FT_New_Face(lib.raw(), path.as_ptr(), index as ffi::FT_Long, &mut face) };
-    if err != ffi::FT_Err_Ok {
-        return Err(err.into());
+    let bytes = font_bytes(path)?;
+    match lib.new_memory_face2(bytes.clone(), index as isize) {
+        Ok(ft) => Ok(Face { ft, bytes }),
+        Err(e) => {
+            log::warn!("FreeType could not open {}: {e}", path.display());
+            Err(Unread::Failed)
+        }
     }
-    // SAFETY: `face` is the face FT_New_Face just opened in `lib`. `from_raw` takes a library
-    // reference, so the face may outlive `lib`; its Drop releases the face's one reference.
-    Ok(unsafe { Face::from_raw(lib.raw(), face, None) })
+}
+
+/// The bytes of the font file at `path` that its faces draw and its runs shape with: mapped for a
+/// file a package manager owns ([`mapped`]), else read whole on the fonts worker, so glyph reads
+/// never wait on home and a file rewritten in place cannot fault.
+pub(crate) fn font_bytes(path: &Path) -> Result<FontBytes, Unread> {
+    match mapped(path) {
+        true => crate::fontcache::map_font(path),
+        false => crate::fontcache::read_font(path),
+    }
+}
+
+/// Folders only package managers write, which replace a file by a rename.
+const PACKAGE_ROOTS: [&str; 5] = [
+    "/usr/share",
+    "/usr/lib",
+    "/nix/store",
+    "/var/lib/flatpak",
+    "/run/host/fonts",
+];
+
+/// Whether the font file at `path` is mapped: its canonical path lies under [`PACKAGE_ROOTS`], or
+/// it is in the `REPRISE_TEST_FONTS` set, which pins draw with and which must not miss a wait
+/// under load. A path under home is not resolved, as home may not answer.
+fn mapped(path: &Path) -> bool {
+    if test_fonts_dir().is_some_and(|dir| in_dir(path, &dir)) {
+        return true;
+    }
+    !reprisexdg::under_home(path)
+        && path
+            .canonicalize()
+            .is_ok_and(|p| PACKAGE_ROOTS.iter().any(|root| p.starts_with(root)))
 }
 
 /// The (regular, bold) faces of `families`; the regular face again as bold when there is none.
@@ -476,6 +485,50 @@ mod tests {
             "the face holds the file's bytes"
         );
         assert!(t.measure("Ag", false, 11) > 0);
+    }
+
+    #[test]
+    fn a_font_file_replaced_under_a_live_face_shapes_with_the_bytes_the_face_draws() {
+        let fonts = crate::pins::fonts();
+        let dir = std::env::temp_dir().join(format!("reprise-replaced-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let path = dir.join("font.ttf");
+        std::fs::copy(fonts.join("tahoma.ttf"), &path).expect("copy");
+        let lib = Library::init().expect("FreeType");
+        let face = open_face(&lib, &path, 0).expect("Tahoma opens");
+        let next = dir.join("next.ttf");
+        std::fs::copy(fonts.join("NotoSans-Regular.ttf"), &next).expect("copy");
+        std::fs::rename(&next, &path).expect("the upgrade's rename");
+        let tahoma = std::fs::read(fonts.join("tahoma.ttf")).expect("Tahoma");
+        assert!(
+            *face.bytes == *tahoma,
+            "runs shape with the Tahoma the face draws"
+        );
+        let noto = std::fs::read(fonts.join("NotoSans-Regular.ttf")).expect("Noto Sans");
+        assert!(
+            *font_bytes(&path).expect("read") == *noto,
+            "a new open takes the new file while a face holds the old one"
+        );
+        std::fs::remove_dir_all(&dir).expect("rm");
+    }
+
+    #[test]
+    fn only_a_file_under_a_package_folder_is_mapped() {
+        let dir = std::env::temp_dir().join(format!("reprise-mapped-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let file = dir.join("font.ttf");
+        std::fs::write(&file, b"font").expect("write");
+        assert!(
+            !mapped(&file),
+            "a file that may be rewritten in place is read"
+        );
+        if let Some(root) = PACKAGE_ROOTS.iter().map(Path::new).find(|r| r.is_dir()) {
+            assert!(mapped(root));
+            let link = dir.join("link.ttf");
+            std::os::unix::fs::symlink(root, &link).expect("symlink");
+            assert!(mapped(&link), "a link into {} is mapped", root.display());
+        }
+        std::fs::remove_dir_all(&dir).expect("rm");
     }
 
     #[test]

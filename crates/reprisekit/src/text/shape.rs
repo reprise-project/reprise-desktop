@@ -8,7 +8,6 @@ use super::bidi::{self, Key};
 use crate::fontfallback::FaceFile;
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
-use std::sync::Arc;
 use unicode_bidi::{BidiClass, bidi_class};
 
 /// Whether a shaped run starts at `c`: a letter of a right-to-left script that may join.
@@ -95,8 +94,9 @@ pub(crate) struct Shapers {
     by_file: FxHashMap<(FaceFile, bool), Option<u8>>,
     runs: FxHashMap<Key, Glyphs>,
     bytes: usize,
-    /// The last run too long for `runs`, which a line lays out several times in a row.
-    long: Option<(Key, Glyphs)>,
+    /// The last runs too long for `runs`, newest first: a line lays each out several times in a
+    /// row, alternating between them when it holds two.
+    long: [Option<(Key, Glyphs)>; 2],
 }
 
 /// A run's glyphs in logical order: each glyph's cluster (the byte offset in the run of the first
@@ -108,15 +108,16 @@ const KEPT_BYTES: usize = 64 * 1024;
 const LONGEST_KEPT: usize = 4096;
 
 impl Shapers {
-    /// The slot of `face`, opened from `file`, its font read whole on first use, drawn as the
-    /// renderer's own face when `ui`; `None` when the file cannot be read or every slot is taken.
+    /// The slot of `face`, opened from `file`, shaping the bytes `face` draws ([`font`]), drawn as
+    /// the renderer's own face when `ui`; `None` when harfrust cannot read the font or every slot
+    /// is taken.
     pub(crate) fn slot(&mut self, file: &FaceFile, face: &Face, ui: bool) -> Option<u8> {
         let id = (file.clone(), ui);
         if let Some(&slot) = self.by_file.get(&id) {
             return slot;
         }
         let slot = u8::try_from(self.slots.len()).ok().and_then(|slot| {
-            let font = font(file)?;
+            let font = font(face, file.1)?;
             self.slots.push(Shaping {
                 file: file.clone(),
                 face: face.clone(),
@@ -135,10 +136,16 @@ impl Shapers {
         Some((&s.file, &s.face, s.ui))
     }
 
+    /// Has `run` shape to `glyphs` in slot `slot`, as a font with other substitutions would.
+    #[cfg(test)]
+    pub(crate) fn remember(&mut self, slot: u8, run: &str, glyphs: Glyphs) {
+        self.runs.insert(bidi::key(run, slot), glyphs);
+    }
+
     /// The glyphs `run` shapes to in slot `slot`.
     pub(crate) fn shape(&mut self, slot: u8, run: &str) -> Option<Glyphs> {
         let key = bidi::key(run, slot);
-        let long = self.long.as_ref().filter(|(k, _)| *k == key);
+        let long = self.long.iter().flatten().find(|(k, _)| *k == key);
         if let Some(glyphs) = self.runs.get(&key).or(long.map(|(_, g)| g)) {
             return Some(Rc::clone(glyphs));
         }
@@ -165,20 +172,16 @@ impl Shapers {
             self.bytes += run.len();
             self.runs.insert(key, Rc::clone(&glyphs));
         } else {
-            self.long = Some((key, Rc::clone(&glyphs)));
+            self.long.rotate_right(1);
+            self.long[0] = Some((key, Rc::clone(&glyphs)));
         }
         Some(glyphs)
     }
 }
 
-/// The font at `file` for harfrust, read whole.
-fn font((path, index): &FaceFile) -> Option<harfrust::Font> {
-    let data: Arc<[u8]> = match super::read_whole_font(path) {
-        true => crate::fontcache::read_home_font(path).ok()?,
-        false => crate::fontcache::read_font(path)?,
-    };
-    let bytes: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(data);
-    harfrust::Font::new(bytes, face_index(*index))
+/// Face `index` of `face`'s file for harfrust, from the bytes `face` was opened from.
+fn font(face: &Face, index: u32) -> Option<harfrust::Font> {
+    harfrust::Font::new(face.bytes.shared(), face_index(index))
 }
 
 /// The face of a font file an index names, without the named instance of a variable font that
@@ -193,9 +196,14 @@ mod tests {
 
     #[test]
     fn a_variable_fonts_named_instance_shapes_in_its_face() {
-        let tahoma = (crate::pins::fonts().join("tahoma.ttf"), 3 << 16);
-        assert_eq!(face_index(tahoma.1), 0);
-        assert!(font(&tahoma).is_some(), "Tahoma at named instance 3 opens");
+        let lib = freetype::Library::init().expect("FreeType");
+        let path = crate::pins::fonts().join("tahoma.ttf");
+        let tahoma = super::super::fonts::open_face(&lib, &path, 0).expect("Tahoma opens");
+        assert_eq!(face_index(3 << 16), 0);
+        assert!(
+            font(&tahoma, 3 << 16).is_some(),
+            "Tahoma at named instance 3 opens"
+        );
         assert_eq!(face_index((2 << 16) | 1), 1, "face 1 of a collection");
     }
 

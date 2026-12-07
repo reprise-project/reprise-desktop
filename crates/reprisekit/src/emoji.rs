@@ -6,6 +6,7 @@
 //! asked. The picker box-filters each to a square; a font without colour draws its coverage in the
 //! given ink.
 
+use crate::fontcache::FontBytes;
 use crate::raster::Canvas;
 use crate::theme::Color;
 use fontdb::{Family, Query};
@@ -14,7 +15,6 @@ use freetype::{Face, Library};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
 use unicode_properties::{EmojiStatus, UnicodeEmoji};
 
 pub const FAMILIES: &[&str] = &[
@@ -124,7 +124,7 @@ pub fn catalog(font: Option<&EmojiFont>) -> Vec<Entry> {
 
 pub struct EmojiFont {
     shaper: Option<harfrust::Font>,
-    face: Face<Arc<[u8]>>,
+    face: Face<FontBytes>,
     family: String,
     cache: RefCell<Squares>,
     /// The glyph each sequence shapes to, as [`EmojiFont::glyph`] finds it.
@@ -169,10 +169,7 @@ impl EmojiFont {
                 fontdb::Source::File(p) | fontdb::Source::SharedFile(p, _) => p,
                 fontdb::Source::Binary(_) => return None,
             };
-            let data: Arc<[u8]> = match crate::text::read_whole_font(path) {
-                true => crate::fontcache::read_home_font(path).ok()?,
-                false => std::fs::read(path).ok()?.into(),
-            };
+            let data = crate::text::font_bytes(path).ok()?;
             let ft = match lib.new_memory_face2(data.clone(), face.index as isize) {
                 Ok(f) => f,
                 Err(e) => {
@@ -180,10 +177,9 @@ impl EmojiFont {
                     return None;
                 }
             };
-            let bytes: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(data);
             log::info!("emoji font: {family}");
             Some(EmojiFont {
-                shaper: harfrust::Font::new(bytes, face.index),
+                shaper: harfrust::Font::new(data.shared(), face.index),
                 face: ft,
                 family: family.to_string(),
                 cache: RefCell::new(HashMap::new()),
@@ -318,7 +314,7 @@ impl EmojiFont {
     }
 }
 
-fn strike_sizes(f: &Face<Arc<[u8]>>) -> Vec<u32> {
+fn strike_sizes(f: &Face<FontBytes>) -> Vec<u32> {
     crate::text::fixed_sizes(f)
         .iter()
         .map(|s| (s.y_ppem >> 6).max(i64::from(s.height)) as u32)

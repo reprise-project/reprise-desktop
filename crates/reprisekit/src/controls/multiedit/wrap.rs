@@ -42,6 +42,32 @@ pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<u
     let (mut row, mut x, mut col) = (0, 0, 0);
     // The word being read: its first byte, and the row's x and column there.
     let mut word: Option<(usize, i32, usize)> = None;
+    // The first bytes of the last word begun and of the one before it.
+    let (mut last, mut prior) = (0, 0);
+    // The row starts inside a joined word: its first letter draws in a form the widths of the
+    // whole line do not hold, so where it ends it is measured drawn alone.
+    let mut cut = false;
+    let overflows =
+        |row: usize, end: usize| text.measure(line[row..end].trim_end(), m.bold, m.font_px) > width;
+    // The breaks a cut row ending at `end` takes when it overflows: before its last word
+    // `word`, else inside its cut word again, until each row fits.
+    let refit = |mut row: usize, end: usize, word: usize, out: &mut Vec<usize>| {
+        if word > row {
+            if overflows(row, end) {
+                out.push(word);
+            }
+            return;
+        }
+        let end = row + line[row..end].trim_end().len();
+        while overflows(row, end) && words::next_cluster(line, row) < end {
+            let mut b = words::prev_cluster(line, end);
+            while overflows(row, b) && words::prev_cluster(line, b) > row {
+                b = words::prev_cluster(line, b);
+            }
+            out.push(b);
+            row = b;
+        }
+    };
     for (i, g) in line.grapheme_indices(true) {
         let (adv, cols) = if g == "\t" {
             let n = tab_cols - col % tab_cols;
@@ -54,11 +80,17 @@ pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<u
         if g.starts_with(char::is_whitespace) {
             word = None;
         } else {
+            if word.is_none() {
+                (prior, last) = (last, i);
+            }
             let (w, wx, wcol) = *word.get_or_insert((i, x, col));
             if x + adv > width && i > row {
                 if w > row {
+                    if cut {
+                        refit(row, w, prior, &mut out);
+                    }
                     out.push(w);
-                    (row, x, col) = (w, x - wx, col - wcol);
+                    (row, x, col, cut) = (w, x - wx, col - wcol, false);
                 }
                 if x + adv > width && i > row {
                     // A row cut inside a joined word draws its last letter alone, maybe wider.
@@ -71,12 +103,16 @@ pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<u
                     }
                     out.push(b);
                     (row, x, col) = (b, at(i) - at(b), line[b..i].chars().count());
+                    cut = joined.is_some();
                 }
                 word = Some((row, 0, 0));
             }
         }
         x += adv;
         col += cols;
+    }
+    if cut {
+        refit(row, line.len(), last, &mut out);
     }
     out
 }
