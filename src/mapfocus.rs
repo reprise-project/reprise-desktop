@@ -191,22 +191,22 @@ pub enum OnMap {
     Attention,
 }
 
-/// How a toplevel mapping on the current desktop (`here`) or not treats
-/// the keyboard. `activated` is a trusted activation it presented before
+/// How a toplevel mapping shown (on the current desktop, no owner hidden)
+/// or not treats the keyboard. `activated` is a trusted activation it presented before
 /// the map. A map that may focus at all hands it to `weigh`
 /// (`takes_focus`) and uses it up, so the window's next map has to earn
 /// the focus again. One that may not while the taskbar has the keyboard
 /// (`bar_keys`) asks for attention.
 pub fn on_map(
     locked: bool,
-    here: bool,
+    shown: bool,
     bar_keys: bool,
     activated: &mut bool,
     weigh: impl FnOnce(bool) -> bool,
 ) -> OnMap {
     if locked {
         OnMap::Locked
-    } else if !here {
+    } else if !shown {
         OnMap::Elsewhere
     } else if weigh(std::mem::take(activated)) {
         OnMap::Focus

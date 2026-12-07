@@ -2062,12 +2062,12 @@ fn state_faults(h: &crate::harness::Harness, w: super::WindowId) -> Vec<&'static
             "the client hears fullscreen as it is",
         ),
         (
-            suspended != (win.hidden() && !s.live_previews.shows(w)),
+            suspended != (s.minimized_along_chain(w) && !s.live_previews.shows(w)),
             "the client hears a hidden window no live picture shows as suspended",
         ),
         (
-            win.minimized == s.scene.enabled(win.tree),
-            "only a minimized window is hidden",
+            s.minimized_along_chain(w) == s.scene.enabled(win.tree),
+            "only a window minimized itself or with an owner is hidden",
         ),
         (
             win.minimized && s.focused == Some(w),
@@ -3887,4 +3887,140 @@ fn a_dialog_given_an_owner_on_another_desktop_goes_there_suspended() {
     h.roundtrip(&mut c);
     assert!(h.state.scene.enabled(tree), "back on its own desktop");
     assert!(!c.heard_suspended(dialog));
+}
+
+#[test]
+fn a_dialog_of_a_minimized_owner_hides_and_suspends_with_it() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    let dialog = h.map_dialog(&mut c, "owner", Some(owner), "", (200, 100));
+    h.state.set_minimized(owner.id, true);
+    h.roundtrip(&mut c);
+    let tree = h.state.win(dialog.id).unwrap().tree;
+    assert!(!h.state.scene.enabled(tree));
+    assert!(c.heard_suspended(dialog));
+    h.state.set_minimized(owner.id, false);
+    h.roundtrip(&mut c);
+    assert!(h.state.scene.enabled(tree));
+    assert!(!c.heard_suspended(dialog));
+}
+
+#[test]
+fn a_dialog_mapping_over_a_minimized_owner_waits_hidden_while_the_owner_asks_for_attention() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let other = h.map_toplevel(&mut c, "other", 300, 200);
+    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    h.state.set_minimized(owner.id, true);
+    h.roundtrip(&mut c);
+    let dialog = h.map_dialog(&mut c, "owner", Some(owner), "", (200, 100));
+    let tree = h.state.win(dialog.id).unwrap().tree;
+    assert!(!h.state.scene.enabled(tree), "it waits with its owner");
+    assert!(c.heard_suspended(dialog));
+    assert_eq!(h.state.focused, Some(other.id), "the keyboard stays");
+    assert!(h.state.win(owner.id).unwrap().attention.is_some());
+    h.state.set_minimized(owner.id, false);
+    h.roundtrip(&mut c);
+    assert!(h.state.scene.enabled(tree), "it comes up with its owner");
+    assert!(!c.heard_suspended(dialog));
+    assert!(h.state.win(owner.id).unwrap().attention.is_none());
+}
+
+#[test]
+fn focusing_a_dialog_of_a_minimized_owner_restores_the_owner() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    let dialog = h.map_dialog(&mut c, "owner", Some(owner), "", (200, 100));
+    h.state.set_minimized(owner.id, true);
+    h.state.focus_window(dialog.id);
+    h.roundtrip(&mut c);
+    assert!(!h.state.win(owner.id).unwrap().minimized);
+    assert!(h.state.scene.enabled(h.state.win(dialog.id).unwrap().tree));
+    assert_eq!(h.state.focused, Some(dialog.id));
+    assert!(!c.heard_suspended(dialog));
+}
+
+#[test]
+fn a_dialog_mapping_with_a_trusted_activation_brings_its_minimized_owner_up() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    h.state.set_minimized(owner.id, true);
+    h.roundtrip(&mut c);
+    let dialog = h.map_toplevel_after(&mut c, "owner", 200, 100, |hs, c, t| {
+        let o = c.side.shells[owner.shell].toplevel.clone();
+        c.side.shells[t.shell].toplevel.set_parent(Some(&o));
+        hs.roundtrip(c);
+        hs.state.win_mut(t.id).unwrap().activate_on_map = true;
+    });
+    assert!(!h.state.win(owner.id).unwrap().minimized);
+    assert!(h.state.scene.enabled(h.state.win(dialog.id).unwrap().tree));
+    assert_eq!(h.state.focused, Some(dialog.id));
+}
+
+#[test]
+fn a_dialog_of_a_minimized_owner_shows_once_the_owner_is_destroyed() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    let dialog = h.map_dialog(&mut c, "owner", Some(owner), "", (200, 100));
+    h.state.set_minimized(owner.id, true);
+    h.roundtrip(&mut c);
+    c.destroy(owner);
+    h.roundtrip(&mut c);
+    assert!(h.state.scene.enabled(h.state.win(dialog.id).unwrap().tree));
+    assert!(!c.heard_suspended(dialog));
+}
+
+#[test]
+fn a_dialog_of_a_minimized_owner_shows_once_the_owner_unmaps() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    let dialog = h.map_dialog(&mut c, "owner", Some(owner), "", (200, 100));
+    h.state.set_minimized(owner.id, true);
+    h.roundtrip(&mut c);
+    unmap_self(&mut h, &mut c, owner);
+    assert!(h.state.scene.enabled(h.state.win(dialog.id).unwrap().tree));
+    assert!(!c.heard_suspended(dialog));
+}
+
+#[test]
+fn focusing_a_dialog_restores_its_owner_without_its_attention() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    let dialog = h.map_dialog(&mut c, "owner", Some(owner), "", (200, 100));
+    h.state.set_minimized(owner.id, true);
+    h.state.ask_attention(owner.id);
+    h.state.focus_window(dialog.id);
+    assert!(!h.state.win(owner.id).unwrap().minimized);
+    assert!(h.state.win(owner.id).unwrap().attention.is_none());
+}
+
+#[test]
+fn a_focused_window_given_a_minimized_owner_hides_with_it() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let other = h.map_toplevel(&mut c, "other", 300, 200);
+    let owner = h.map_toplevel(&mut c, "owner", 300, 200);
+    let dialog = h.map_toplevel(&mut c, "dialog", 200, 100);
+    h.state.set_minimized(owner.id, true);
+    assert_eq!(h.state.focused, Some(dialog.id));
+    set_parent(&mut h, &mut c, dialog, owner);
+    h.roundtrip(&mut c);
+    let tree = h.state.win(dialog.id).unwrap().tree;
+    assert!(!h.state.scene.enabled(tree));
+    assert!(c.heard_suspended(dialog));
+    assert_eq!(h.state.focused, Some(other.id));
 }
