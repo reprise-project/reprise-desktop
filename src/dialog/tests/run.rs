@@ -1104,6 +1104,53 @@ fn run_s_field_hides_its_selection_while_a_button_has_the_focus() {
 }
 
 #[test]
+fn run_draws_its_own_picture_in_the_icon_slot_sharp_at_1_and_2() {
+    use reprisekit::art::icons::{RUN, RUN_64, sized};
+    use reprisekit::interface::Interface;
+    let text = tahoma();
+    let d = Dialog::run(&history());
+    assert_eq!(d.icon.as_deref(), Some("system-run"), "the caption's icon");
+    assert_eq!(
+        sized(RUN, 64).pixels,
+        RUN_64.canvas().pixels,
+        "scale 2 takes the 64 px drawing"
+    );
+    for i in [Interface::Classic, Interface::Glass] {
+        let theme = reprisekit::interfaces::theme_for(i);
+        for s in [1, 2] {
+            let l = DialogLayout::compute_at(&theme, &text, &d, s);
+            let c = draw(
+                &theme.scaled(s),
+                text.for_output(s),
+                &l,
+                None,
+                None,
+                &d,
+                false,
+                Lit::default(),
+                Cues::NONE,
+                true,
+                true,
+                None,
+            );
+            let r = l.icon.expect("an icon slot").scaled(s);
+            let pic = sized(RUN, 32 * s);
+            let (w, h) = (pic.width as i32, pic.height as i32);
+            assert_eq!((w, h), (32 * s, 32 * s), "the picture fills the slot");
+            let (x0, y0) = (r.x + (r.width - w) / 2, r.y + (r.height - h) / 2);
+            for y in 0..h {
+                for x in 0..w {
+                    let px = pic.get(x, y);
+                    if px >> 24 == 0xFF {
+                        assert_eq!(c.get(x0 + x, y0 + y), px, "{i:?} @{s} ({x}, {y})");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn run_s_field_with_a_button_focused_is_pinned_in_every_interface_at_1_and_2() {
     use reprisekit::interface::Interface;
     let text = tahoma();
