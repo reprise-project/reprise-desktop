@@ -51,9 +51,10 @@ fn neutral(text: &str) -> Cow<'_, str> {
         .collect()
 }
 
-/// A line's cache key: its paragraph direction slot, length and a 128-bit hash under a seed
-/// drawn per process, so the cache holds no text (a shown password's prefixes included).
-type Key = (u8, usize, u64, u64);
+/// A text's cache key: a slot (a line's paragraph direction, a run's shaping face), its length
+/// and a 128-bit hash under a seed drawn per process, so a cache holds no text (a shown
+/// password's prefixes included).
+pub(super) type Key = (u8, usize, u64, u64);
 
 /// Lines laid out so far, with the bytes of text they stand for.
 #[derive(Default)]
@@ -71,7 +72,7 @@ thread_local! {
     static SEED: (RandomState, RandomState) = (RandomState::new(), RandomState::new());
 }
 
-fn key(text: &str, slot: u8) -> Key {
+pub(super) fn key(text: &str, slot: u8) -> Key {
     let (a, b) = SEED.with(|(a, b)| (a.hash_one(text), b.hash_one(text)));
     (slot, text.len(), a, b)
 }

@@ -32,6 +32,12 @@ impl Row {
 pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<usize> {
     let tab_cols = m.tab_cols.max(1);
     let space = text.advance(' ', m.bold, m.font_px);
+    // A cluster's advance as the whole line lays it out, so joined letters wrap at their width.
+    let joined = crate::text::joins(line).then(|| text.prefix_widths(line, m.bold, m.font_px));
+    let at = |b: usize| {
+        let widths = joined.as_deref().unwrap_or(&[(0, 0)]);
+        widths[widths.partition_point(|&(e, _)| e <= b) - 1].1
+    };
     let mut out = Vec::new();
     let (mut row, mut x, mut col) = (0, 0, 0);
     // The word being read: its first byte, and the row's x and column there.
@@ -40,9 +46,10 @@ pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<u
         let (adv, cols) = if g == "\t" {
             let n = tab_cols - col % tab_cols;
             (n as i32 * space, n)
+        } else if joined.is_some() {
+            (at(i + g.len()) - at(i), g.chars().count())
         } else {
-            let adv = text.measure(g, m.bold, m.font_px);
-            (adv, g.chars().count())
+            (text.measure(g, m.bold, m.font_px), g.chars().count())
         };
         if g.starts_with(char::is_whitespace) {
             word = None;
@@ -54,8 +61,16 @@ pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<u
                     (row, x, col) = (w, x - wx, col - wcol);
                 }
                 if x + adv > width && i > row {
-                    out.push(i);
-                    (row, x, col) = (i, 0, 0);
+                    // A row cut inside a joined word draws its last letter alone, maybe wider.
+                    let mut b = i;
+                    while joined.is_some()
+                        && text.measure(&line[row..b], m.bold, m.font_px) > width
+                        && words::prev_cluster(line, b) > row
+                    {
+                        b = words::prev_cluster(line, b);
+                    }
+                    out.push(b);
+                    (row, x, col) = (b, at(i) - at(b), line[b..i].chars().count());
                 }
                 word = Some((row, 0, 0));
             }

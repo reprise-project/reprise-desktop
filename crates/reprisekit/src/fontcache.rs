@@ -195,7 +195,8 @@ pub(crate) enum Unread {
 
 type Held = Mutex<HashMap<PathBuf, Weak<[u8]>>>;
 
-/// The bytes of each font file under home that a face on any thread holds.
+/// The bytes of each font file that a face or shaper on any thread holds: under home, and any
+/// other a run shaped in ([`read_font`]).
 static HELD: LazyLock<Held> = LazyLock::new(Mutex::default);
 
 /// The bytes of the font file at `path` under home: those a face on any thread holds, else read
@@ -206,6 +207,15 @@ pub(crate) fn read_home_font(path: &Path) -> Result<Arc<[u8]>, Unread> {
             std::fs::read(p)
         })
     })
+}
+
+/// The bytes of the font file at `path` outside home: those a face on any thread holds, else read
+/// now.
+pub(crate) fn read_font(path: &Path) -> Option<Arc<[u8]>> {
+    held_or_read(&HELD, path, |p| {
+        std::fs::read(p).map(Into::into).map_err(|_| Unread::Failed)
+    })
+    .ok()
 }
 
 /// Whether a face holds the bytes of the font file at `path` under home.

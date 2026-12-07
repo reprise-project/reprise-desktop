@@ -1415,7 +1415,7 @@ fn bidi_first_visible(
 /// past the text before `first`, or for bidi text laid out whole, left by its advances.
 pub fn field_pen(text: &crate::text::TextRenderer, s: &str, first: usize, px: u32) -> i32 {
     match text.bidi(s) {
-        true => -text.measure(&s[..first], false, px),
+        true => -text.measure_to(s, first, false, px),
         false => 0,
     }
 }

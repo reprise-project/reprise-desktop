@@ -1,6 +1,7 @@
 use super::*;
 use crate::look::classic_paint;
 use crate::theme::{FontConfig, Theme};
+use unicode_segmentation::UnicodeSegmentation;
 
 fn font() -> TextRenderer {
     TextRenderer::load(&FontConfig::default())
@@ -367,4 +368,22 @@ fn the_context_menu_opens_under_the_carets_row() {
         caret_point(&text, &m, &t, &lay, View::default()),
         (1 + text.measure("xx", false, m.font_px), 1 + 2 * m.line_h)
     );
+}
+
+#[test]
+fn a_joined_word_wider_than_a_row_breaks_where_each_row_fits_drawn_alone() {
+    crate::pins::fonts();
+    let (text, m) = (font(), wrapping());
+    let (word, px) = ("سيبيسيلاعيبيسيلا", m.font_px);
+    for w in text.measure("سي", false, px)..text.measure(word, false, px) {
+        let ends = breaks(&text, &m, word, w);
+        let starts = std::iter::once(0).chain(ends.iter().copied());
+        for (start, end) in starts.zip(ends.iter().copied()) {
+            let row = &word[start..end];
+            assert!(
+                text.measure(row, false, px) <= w || row.graphemes(true).count() == 1,
+                "{row} drawn alone fits {w} px"
+            );
+        }
+    }
 }

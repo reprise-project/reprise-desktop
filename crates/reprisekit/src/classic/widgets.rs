@@ -1060,7 +1060,10 @@ pub fn access_edit(
     } else {
         0
     };
-    let x = inner.x - text.measure(&edit.text[..first], false, px);
+    let x = match text.bidi(&edit.text) {
+        true => inner.x + crate::textedit::field_pen(text, &edit.text, first, px),
+        false => inner.x - text.measure(&edit.text[..first], false, px),
+    };
     let w = text.measure(&edit.text, false, px);
     let line = access::Line {
         text: &edit.text,
