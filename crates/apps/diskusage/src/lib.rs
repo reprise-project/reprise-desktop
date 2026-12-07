@@ -615,7 +615,7 @@ impl DiskUsage {
                 let reason = c.result.as_ref().err()?;
                 Some(tr!(
                     "cleanup-failed-row",
-                    part = cleanup::name(c.part, true),
+                    part = cleanup::name(c.part),
                     reason = reason.as_str()
                 ))
             })
@@ -678,12 +678,6 @@ impl DiskUsage {
         let Some(c) = &mut self.cleanup else {
             return Reply::none();
         };
-        if matches!(
-            ev,
-            Event::Key(_) | Event::Pointer(PointerInput::Press { .. })
-        ) {
-            c.touched = true;
-        }
         let pointed = match &ev {
             Event::Pointer(PointerInput::Motion { x, y }) => c.point(*x, *y, ctx.forms().text),
             _ => false,
@@ -982,6 +976,10 @@ impl DiskUsage {
             self.trash_icon = ctx.icons.get("user-trash-full", 32);
             self.warning_icon = ctx.icons.get("dialog-warning", 32);
             self.info_icon = ctx.icons.get("dialog-information", 32);
+        }
+        if let Some(c) = &mut self.cleanup {
+            let px = reprisekit::controls::listbox::icon_px(&ctx.forms().controls());
+            c.load_icons(&mut ctx.icons, px);
         }
         self.host.icons.prime(&mut ctx.icons);
     }

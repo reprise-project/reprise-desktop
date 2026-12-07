@@ -50,13 +50,13 @@ no-recycle-bin = there is no Recycle Bin
 ## Clean Up
 cleanup-title = Clean Up
 cleanup-intro = Clean Up removes files you can do without. Pick what to remove.
-cleanup-files = Files to remove
-# The parts, each a check box. An & marks the access key.
-cleanup-recycle-bin = &Recycle Bin
-cleanup-thumbnails = &Thumbnails
-cleanup-caches = Program &caches
-cleanup-coredumps = Crash &dumps
-cleanup-flatpak = Unused &Flatpak runtimes
+cleanup-files = &Files to remove:
+# The parts, each a row in the list.
+cleanup-recycle-bin = Recycle Bin
+cleanup-thumbnails = Thumbnails
+cleanup-caches = Program caches
+cleanup-coredumps = Crash dumps
+cleanup-flatpak = Unused Flatpak runtimes
 # A part's size while it is still being counted.
 cleanup-counting = Counting...
 # $size is a file size such as "4.0 KB".

@@ -1,10 +1,12 @@
-//! The Clean Up box: [`reprisefs::cleanup`]'s parts, each with its size and a check box, the
-//! confirm box naming what goes, and the removal on a thread.
+//! The Clean Up box: a drive header, [`reprisefs::cleanup`]'s parts in a checked list with an
+//! icon and a size per row, the confirm box naming what goes, and the removal on a thread.
 
 use reprisefs::cleanup::{Found, Part, Places};
 use reprisefs::props::short_size;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{BAND_ABOVE, Form, Item};
+use reprisekit::controls::form::{BAND_ABOVE, Control, Form, Item};
+use reprisekit::controls::listbox::{self, ListBox};
+use reprisekit::icontheme::IconCache;
 use reprisekit::raster::Rect;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
@@ -13,15 +15,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const CLIENT_W: i32 = 380;
 const MARGIN: i32 = 10;
-const INTRO_H: i32 = 26;
-const GROUP_Y: i32 = 42;
-const ROW_Y: i32 = GROUP_Y + 20;
-const ROW_H: i32 = 20;
-const SIZE_X: i32 = 250;
+const DRIVE_PX: i32 = 32;
+const INTRO_X: i32 = MARGIN + DRIVE_PX + 10;
+const LABEL_Y: i32 = MARGIN + DRIVE_PX + 10;
+const LIST_Y: i32 = LABEL_Y + 16;
+/// The list's frame and the slack that keeps every row in view when the rows grow with the text.
+const LIST_EXTRA: i32 = 8;
 const ABOUT_H: i32 = 70;
 
 pub const OK: &str = "ok";
 pub const CANCEL: &str = "cancel";
+const DRIVE: &str = "drive";
+const LIST: &str = "parts";
 const TOTAL: &str = "total";
 const ABOUT: &str = "about";
 
@@ -41,38 +46,23 @@ pub struct Cleaned {
     pub result: Result<(), String>,
 }
 
-fn check_id(p: Part) -> &'static str {
+fn icon_name(p: Part) -> &'static str {
     match p {
-        Part::RecycleBin => "recycle-bin",
-        Part::Thumbnails => "thumbnails",
-        Part::Caches => "caches",
-        Part::Coredumps => "coredumps",
-        Part::Flatpak => "flatpak",
+        Part::RecycleBin => "user-trash-full",
+        Part::Thumbnails => "image-x-generic",
+        Part::Caches => "folder",
+        Part::Coredumps => "application-x-executable",
+        Part::Flatpak => "package-x-generic",
     }
 }
 
-fn size_id(p: Part) -> &'static str {
+pub fn name(p: Part) -> String {
     match p {
-        Part::RecycleBin => "recycle-bin-size",
-        Part::Thumbnails => "thumbnails-size",
-        Part::Caches => "caches-size",
-        Part::Coredumps => "coredumps-size",
-        Part::Flatpak => "flatpak-size",
-    }
-}
-
-/// The part's name, with an `&` before its access key unless `plain`.
-pub fn name(p: Part, plain: bool) -> String {
-    let s = match p {
         Part::RecycleBin => tr!("cleanup-recycle-bin"),
         Part::Thumbnails => tr!("cleanup-thumbnails"),
         Part::Caches => tr!("cleanup-caches"),
         Part::Coredumps => tr!("cleanup-coredumps"),
         Part::Flatpak => tr!("cleanup-flatpak"),
-    };
-    match plain {
-        true => reprisekit::text::split_mnemonic(&s).0,
-        false => s,
     }
 }
 
@@ -86,11 +76,14 @@ fn about(p: Part) -> String {
     }
 }
 
+fn list_h(parts: usize) -> i32 {
+    listbox::ROW_H * parts as i32 + LIST_EXTRA
+}
+
 /// The box's client size for `parts` rows, at 100% text; a `banded` box (under a look with a
 /// button band) holds its buttons [`BAND_ABOVE`] lower, under the band's rule.
 pub fn client(parts: usize, banded: bool) -> (i32, i32) {
-    let group_h = 24 + ROW_H * parts as i32;
-    let about_y = GROUP_Y + group_h + 30;
+    let about_y = LIST_Y + list_h(parts) + 30;
     let room = if banded { BAND_ABOVE } else { 0 };
     (CLIENT_W, about_y + ABOUT_H + 8 + room + BUTTON_H + 8)
 }
@@ -104,12 +97,12 @@ pub struct Cleanup {
     pub parts: Vec<(Part, Option<Found>)>,
     /// Tags this box's counts, so one posted for an earlier box is dropped.
     pub generation: u64,
-    /// The part the description is of: the row last focused or pointed at.
+    /// The part the description is of: the row last picked or pointed at.
     described: Part,
-    /// The focus [`Cleanup::sync`] last saw, so a focus move takes the description.
-    seen_focus: Option<usize>,
-    /// A key or press reached the box: the focus is the user's from then on.
-    pub touched: bool,
+    /// The row [`Cleanup::sync`] last saw picked, so a new pick takes the description.
+    seen_row: Option<usize>,
+    /// The rows' icon size the icons were fetched at.
+    icon_px: i32,
     /// Set when the box goes, so its count stops.
     pub stop: Arc<AtomicBool>,
 }
@@ -126,31 +119,35 @@ impl Cleanup {
             places.parts().into_iter().map(|p| (p, None)).collect();
         let (w, h) = client(parts.len(), banded);
         let inner = CLIENT_W - 2 * MARGIN;
-        let group_h = 24 + ROW_H * parts.len() as i32;
+        let n = parts.len();
+        let mut list = ListBox::new(parts.iter().map(|(p, _)| name(*p)).collect(), Some(0));
+        list.checks = parts.iter().map(|(p, _)| p.checked_first()).collect();
+        list.detail = vec![tr!("cleanup-counting"); n];
+        list.greyed = vec![false; n];
+        let files = tr!("cleanup-files");
         let mut items = vec![
+            Item::picture(DRIVE, Rect::new(MARGIN, MARGIN, DRIVE_PX, DRIVE_PX), None),
             Item::lines(
                 "intro",
-                Rect::new(MARGIN, MARGIN, inner, INTRO_H),
+                Rect::new(INTRO_X, MARGIN, CLIENT_W - INTRO_X - MARGIN, DRIVE_PX),
                 &[&tr!("cleanup-intro")],
             ),
-            Item::group(
-                "files",
-                Rect::new(MARGIN, GROUP_Y, inner, group_h),
-                &tr!("cleanup-files"),
+            Item::label_at("files", MARGIN, LABEL_Y, inner, &files),
+            Item::new(
+                LIST,
+                Rect::new(MARGIN, LIST_Y, inner, list_h(n)),
+                Control::ListBox {
+                    list,
+                    icons: vec![None; n],
+                },
+            )
+            .named(
+                reprisekit::text::split_mnemonic(&files)
+                    .0
+                    .trim_end_matches([':', ' ']),
             ),
         ];
-        for (i, (p, _)) in parts.iter().enumerate() {
-            let y = ROW_Y + ROW_H * i as i32;
-            items.push(Item::check(check_id(*p), MARGIN + 10, y, &name(*p, false)).enabled(false));
-            items.push(Item::value_at(
-                size_id(*p),
-                SIZE_X,
-                y,
-                CLIENT_W - SIZE_X - 2 * MARGIN,
-                &tr!("cleanup-counting"),
-            ));
-        }
-        let total_y = GROUP_Y + group_h + 8;
+        let total_y = LIST_Y + list_h(n) + 8;
         items.push(Item::label_at(TOTAL, MARGIN, total_y, inner, ""));
         let about_y = total_y + 22;
         items.push(Item::group(
@@ -189,58 +186,103 @@ impl Cleanup {
             parts,
             generation,
             described,
-            seen_focus: None,
-            touched: false,
+            seen_row: None,
+            icon_px: 0,
             stop: Arc::new(AtomicBool::new(false)),
         };
-        for (p, _) in c.parts.clone() {
-            c.form.set_check(check_id(p), p.checked_first());
-        }
         c.sync();
         c
     }
 
-    /// Takes `part`'s count: its box takes input, or unchecks and stays grey when there is
-    /// nothing it can remove. The first box to take input takes the focus from Cancel.
+    fn list(&self) -> &ListBox {
+        match self.form.item(LIST).map(|it| &it.control) {
+            Some(Control::ListBox { list, .. }) => list,
+            _ => unreachable!("the box holds its list"),
+        }
+    }
+
+    fn list_mut(&mut self) -> (&mut ListBox, &mut Vec<Option<reprisekit::raster::Canvas>>) {
+        match self.form.item_mut(LIST).map(|it| &mut it.control) {
+            Some(Control::ListBox { list, icons }) => (list, icons),
+            _ => unreachable!("the box holds its list"),
+        }
+    }
+
+    fn row(&self, part: Part) -> usize {
+        (self.parts.iter())
+            .position(|(p, _)| *p == part)
+            .expect("an offered part")
+    }
+
+    #[cfg(test)]
+    pub fn checked(&self, part: Part) -> bool {
+        self.list().checks[self.row(part)]
+    }
+
+    #[cfg(test)]
+    pub fn set_checked(&mut self, part: Part, on: bool) {
+        let i = self.row(part);
+        self.list_mut().0.checks[i] = on;
+    }
+
+    #[cfg(test)]
+    /// Whether `part` was counted with nothing it can remove: its row greys and stays unchecked.
+    pub fn greyed(&self, part: Part) -> bool {
+        self.list().greyed[self.row(part)]
+    }
+
+    /// Fetches the drive's and the rows' icons, the rows' at `px`, when they are not in yet.
+    pub fn load_icons(&mut self, cache: &mut IconCache, px: i32) {
+        if self.icon_px == px {
+            return;
+        }
+        self.icon_px = px;
+        if let Some(drive) = cache.get("drive-harddisk", DRIVE_PX) {
+            self.form.set_picture(DRIVE, drive);
+        }
+        let parts: Vec<Part> = self.parts.iter().map(|(p, _)| *p).collect();
+        let (_, icons) = self.list_mut();
+        *icons = parts.iter().map(|p| cache.get(icon_name(*p), px)).collect();
+    }
+
+    /// Takes `part`'s count: its row shows the size, or unchecks and greys when there is nothing
+    /// it can remove.
     pub fn found(&mut self, part: Part, found: Found) {
         let some = found.removable && (found.size > 0 || !found.items.is_empty());
-        self.form.set_text(size_id(part), &short_size(found.size));
-        self.form.set_enabled(check_id(part), some);
-        if !some {
-            self.form.set_check(check_id(part), false);
-        }
-        let on_cancel = self.form.focus() == self.form.index_of(CANCEL);
-        if some && !self.touched && on_cancel {
-            self.form.focus_id(check_id(part));
-        }
-        if let Some((_, f)) = self.parts.iter_mut().find(|(p, _)| *p == part) {
-            *f = Some(found);
-        }
+        let i = self.row(part);
+        let (list, _) = self.list_mut();
+        list.detail[i] = short_size(found.size);
+        list.greyed[i] = !some;
+        self.parts[i].1 = Some(found);
         self.sync();
     }
 
     /// The parts checked, each with its count; empty while a checked part is still counting.
     pub fn picked(&self) -> Vec<(Part, &Found)> {
-        let checked = |p: Part| self.form.checked(check_id(p)) == Some(true);
-        if self.parts.iter().any(|(p, f)| f.is_none() && checked(*p)) {
+        let checks = &self.list().checks;
+        let checked = |i: usize| checks[i];
+        if (self.parts.iter().enumerate()).any(|(i, (_, f))| f.is_none() && checked(i)) {
             return Vec::new();
         }
-        (self.parts.iter())
-            .filter_map(|(p, f)| Some((*p, f.as_ref()?)))
-            .filter(|(p, _)| self.form.checked(check_id(*p)) == Some(true))
+        (self.parts.iter().enumerate())
+            .filter(|&(i, _)| checked(i))
+            .filter_map(|(_, (p, f))| Some((*p, f.as_ref()?)))
             .collect()
     }
 
-    /// The total, the OK button and the description, after any change.
+    /// The greyed rows' checks, the total, the OK button and the description, after any change.
     pub fn sync(&mut self) {
-        let focus = self.form.focus();
-        let focused = (focus.filter(|_| focus != self.seen_focus))
-            .and_then(|i| self.form.items.get(i))
-            .and_then(|it| self.parts.iter().find(|(p, _)| check_id(*p) == it.id));
-        if let Some((p, _)) = focused {
+        let (list, _) = self.list_mut();
+        for (c, &g) in list.checks.iter_mut().zip(&list.greyed) {
+            *c &= !g;
+        }
+        let row = list.selected;
+        if row != self.seen_row
+            && let Some((p, _)) = row.and_then(|i| self.parts.get(i))
+        {
             self.described = *p;
         }
-        self.seen_focus = focus;
+        self.seen_row = row;
         let picked = self.picked();
         let total: u64 = picked.iter().map(|(_, f)| f.size).sum();
         let ok = !picked.is_empty();
@@ -256,11 +298,9 @@ impl Cleanup {
 
     /// The description follows the pointer onto a row, a greyed one too; true when it changed.
     pub fn point(&mut self, x: i32, y: i32, u: TextUnits) -> bool {
-        let row = (0..self.parts.len()).find(|&i| {
-            let top = ROW_Y - 3 + ROW_H * i as i32;
-            (u.len(top)..u.len(top + ROW_H)).contains(&y)
-                && (u.len(MARGIN)..u.len(CLIENT_W - MARGIN)).contains(&x)
-        });
+        let (top, row_h) = (u.len(LIST_Y) + 2, u.len(listbox::ROW_H));
+        let inside = (u.len(MARGIN)..u.len(CLIENT_W - MARGIN)).contains(&x) && y >= top;
+        let row = Some(((y - top) / row_h) as usize).filter(|&i| inside && i < self.parts.len());
         match row.map(|i| self.parts[i].0) {
             Some(p) if p != self.described => {
                 self.described = p;
@@ -280,11 +320,11 @@ impl Cleanup {
             lines.push(match &f.folder {
                 Some(folder) => tr!(
                     "cleanup-confirm-folder-row",
-                    part = name(p, true),
+                    part = name(p),
                     folder = folder.display().to_string(),
                     size = size
                 ),
-                None => tr!("cleanup-confirm-row", part = name(p, true), size = size),
+                None => tr!("cleanup-confirm-row", part = name(p), size = size),
             });
             lines.extend(f.items.iter().map(|r| {
                 let installation = if r.system { "system" } else { "user" };

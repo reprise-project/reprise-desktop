@@ -365,14 +365,9 @@ fn clean_up_removes_only_the_checked_parts_and_only_after_a_yes() {
     let cache = t.path().join("cache");
     counted_cleanup(&mut d, cleanup_places(t.path()));
     let c = d.cleanup.as_ref().unwrap();
-    let checked = |id| c.form.checked(id);
-    assert_eq!(checked("recycle-bin"), Some(true));
-    assert_eq!(checked("thumbnails"), Some(true));
-    assert_eq!(
-        checked("caches"),
-        Some(false),
-        "the caches wait for a check"
-    );
+    assert!(c.checked(Part::RecycleBin));
+    assert!(c.checked(Part::Thumbnails));
+    assert!(!c.checked(Part::Caches), "the caches wait for a check");
     let text = c.confirm_text();
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(
@@ -472,16 +467,19 @@ fn a_part_with_nothing_to_remove_greys_and_ok_waits_for_a_check() {
     };
     counted_cleanup(&mut d, places);
     let c = d.cleanup.as_mut().unwrap();
-    assert!(!on(&c.form, "thumbnails"));
-    assert_eq!(c.form.checked("thumbnails"), Some(false));
+    assert!(c.greyed(Part::Thumbnails));
+    assert!(!c.checked(Part::Thumbnails));
+    c.set_checked(Part::Thumbnails, true);
+    c.sync();
+    assert!(!c.checked(Part::Thumbnails), "a greyed row stays unchecked");
     assert!(on(&c.form, cleanup::OK));
-    c.form.set_check("recycle-bin", false);
+    c.set_checked(Part::RecycleBin, false);
     c.sync();
     assert!(!on(&c.form, cleanup::OK));
     assert!(c.picked().is_empty());
     let u = reprisekit::theme::TextUnits::new(26, 13);
-    let crash_row = u.len(62 + 3 * 20 + 6);
-    assert!(!on(&c.form, "coredumps"));
+    let crash_row = u.len(68 + 2 + 3 * 17 + 8);
+    assert!(c.greyed(Part::Coredumps));
     assert!(
         c.point(u.len(40), crash_row, u),
         "the crash dumps' row at 200%"
@@ -494,6 +492,42 @@ fn a_part_with_nothing_to_remove_greys_and_ok_waits_for_a_check() {
     assert!(
         format!("{:?}", c.form.item("about").unwrap().control).contains("The system keeps them"),
         "a check with no focus move keeps the row pointed at"
+    );
+}
+
+#[test]
+fn the_parts_list_checks_rows_by_keyboard_and_describes_the_picked_one() {
+    use reprisekit::access::accesskit::Role;
+    let t = tempfile::tempdir().unwrap();
+    let data = t.path().join("data");
+    fs::create_dir(&data).unwrap();
+    let mut d = counted(&data);
+    counted_cleanup(&mut d, cleanup_places(t.path()));
+    let mut ctx = test_ctx(reprisekit::theme::Theme::default());
+    let about = |d: &DiskUsage| {
+        let c = d.cleanup.as_ref().unwrap();
+        format!("{:?}", c.form.item("about").unwrap().control)
+    };
+    assert!(about(&d).contains("Recycle Bin"), "{}", about(&d));
+    let mut tree = Tree::window("Clean Up", (380, 400));
+    repriseapp::Extended::access(&mut d, CLEANUP, &mut tree, &ctx);
+    assert!(tree.find(Role::ListBox, "Files to remove").is_some());
+    assert!(tree.find(Role::ListBoxOption, "Recycle Bin").is_some());
+    d.event(CLEANUP, key(keysym::DOWN), &mut ctx);
+    assert!(about(&d).contains("Small pictures"), "{}", about(&d));
+    assert!(d.cleanup.as_ref().unwrap().checked(Part::Thumbnails));
+    let space = Event::Key(KeyInput {
+        sym: keysym::SPACE,
+        utf8: Some(" ".into()),
+        mods: Default::default(),
+        edit: Some(reprisekit::textedit::EditKey::Insert(" ".into())),
+    });
+    d.event(CLEANUP, space, &mut ctx);
+    let c = d.cleanup.as_ref().unwrap();
+    assert!(!c.checked(Part::Thumbnails));
+    assert_eq!(
+        c.picked().iter().map(|(p, _)| *p).collect::<Vec<_>>(),
+        [Part::RecycleBin]
     );
 }
 
@@ -532,12 +566,8 @@ fn the_confirm_box_names_each_runtime_flatpak_would_remove() {
             items: vec![runtime],
         },
     );
-    assert_eq!(
-        c.form.checked("flatpak"),
-        Some(false),
-        "runtimes wait for a check"
-    );
-    c.form.set_check("flatpak", true);
+    assert!(!c.checked(Part::Flatpak), "runtimes wait for a check");
+    c.set_checked(Part::Flatpak, true);
     assert_eq!(
         c.confirm_text(),
         "Are you sure you want to permanently remove these files?\n\n\
