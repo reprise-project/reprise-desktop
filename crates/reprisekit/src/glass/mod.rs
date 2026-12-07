@@ -635,7 +635,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     .with_copy_graph(copygraph::look(s.mode))
     .with_pie(pie::palette(s.mode))
     .with_perf(perfgraph::LOOK)
-    .with_peak(perfgraph::peak)
+    .with_peak(Arc::new(perfgraph::peak))
     .with_task_progress(std::sync::Arc::new(taskprogress::paint))
     .with_task_badge(std::sync::Arc::new(taskbadge::paint))
     .with_painted_task_spot(move || taskbutton::task_spot(&owned, scale))

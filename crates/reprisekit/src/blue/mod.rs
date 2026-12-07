@@ -10,6 +10,7 @@ mod frame;
 pub mod logon;
 pub mod menus;
 pub mod overview;
+mod peak;
 mod pie;
 pub mod powerpanel;
 pub mod scheme;
@@ -275,6 +276,7 @@ fn build(v: Tone, scale: i32) -> Style {
     .with_controls(controls(v))
     .with_copy_flight(copyflight::paint)
     .with_pie(pie::palette(v))
+    .with_peak(peak::painter(v))
     .with_task_progress(taskprogress::painter(v))
     .with_task_badge(std::sync::Arc::new(taskbadge::paint))
     .with_flat_menus()

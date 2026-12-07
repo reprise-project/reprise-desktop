@@ -2,31 +2,55 @@ classic 1 0 true a1944649f1cb0e89
 classic 1 0.4 true faaf8e6bde03d8f1
 classic 1 1 true 25eb73df1fc552e9
 classic 1 0.4 false cac2769f72e24109
+classic 1 0.3 held 0.8 true d7d0143e88fe64c9
+classic 1 0 held 0.5 true 1e873d9d8dd0a784
+classic 1 0.3 held 0.8 false 5c4f4ee9b81b9f89
 classic 2 0 true c060e624267db98e
 classic 2 0.4 true b4b2d6f670bfc84e
 classic 2 1 true a736919e612a0bee
 classic 2 0.4 false 8d0387aca9e1ffae
-blue 1 0 true 9aaa0afd3063e335
-blue 1 0.4 true 00e609ab4acfe6f9
-blue 1 1 true dffb9bc7923137c5
-blue 1 0.4 false 25cfb8788b03cce5
-blue 2 0 true 8c8d0dbb0b5344ce
-blue 2 0.4 true eb9188495767993e
-blue 2 1 true 4406b28e14a94cce
-blue 2 0.4 false 8ee9a7013aca04ae
+classic 2 0.3 held 0.8 true b0766668b9bc6e6e
+classic 2 0 held 0.5 true 4a2b31f4af3678ce
+classic 2 0.3 held 0.8 false 2413087af0d5ed6e
+blue 1 0 true b4056d50567238b5
+blue 1 0.4 true b7fd315f51c9fa95
+blue 1 1 true efbc5bbb3ea00c1d
+blue 1 0.4 false 0fbe086a704a7460
+blue 1 0.3 held 0.8 true b8e3be09f8c7ca60
+blue 1 0 held 0.5 true 5efbd4f902debe0d
+blue 1 0.3 held 0.8 false f0cf8b4d82899d2b
+blue 2 0 true fb5985e88210dc26
+blue 2 0.4 true 86627bfc79f82caa
+blue 2 1 true 314eb3d8b7b59ef6
+blue 2 0.4 false a1722e6a6f5f5060
+blue 2 0.3 held 0.8 true e97e8cbe38a70f88
+blue 2 0 held 0.5 true 0e1518b6c1c3f206
+blue 2 0.3 held 0.8 false dab769e5461e24fa
 glass 1 0 true d23c0277887d1399
 glass 1 0.4 true 83c1e4daae32c4c2
 glass 1 1 true acd614838f7bee63
 glass 1 0.4 false e93b18ecde4010bb
+glass 1 0.3 held 0.8 true bcd928e88b2047b9
+glass 1 0 held 0.5 true 7aaa03b9dafd0de4
+glass 1 0.3 held 0.8 false d752d93432114c64
 glass 2 0 true 0a1a5e98d43ae696
 glass 2 0.4 true 7808c5fd26ecf4a6
 glass 2 1 true e99432015edd9f4e
 glass 2 0.4 false 9ce618b99996fe1e
+glass 2 0.3 held 0.8 true b890e4786d8a7c86
+glass 2 0 held 0.5 true 2b304a4b0c3c7eaa
+glass 2 0.3 held 0.8 false af5cd89eecf821de
 glass dark 1 0 true 43e45b6e64929a91
 glass dark 1 0.4 true 1c9816b10764bdda
 glass dark 1 1 true 84a13b2c0db6e56b
 glass dark 1 0.4 false d9618dbf4291cdbf
+glass dark 1 0.3 held 0.8 true a30b047c93381afa
+glass dark 1 0 held 0.5 true 17a98db58a686dcc
+glass dark 1 0.3 held 0.8 false e42d8567a087ddce
 glass dark 2 0 true d74a10d1e98ab7b6
 glass dark 2 0.4 true 35bb3b94e6691a26
 glass dark 2 1 true d2d219342676ddee
 glass dark 2 0.4 false 1e0a2cd8663a17a6
+glass dark 2 0.3 held 0.8 true 095b81500c3aaab6
+glass dark 2 0 held 0.5 true 089025e2774aae8a
+glass dark 2 0.3 held 0.8 false ed8f911616c204de

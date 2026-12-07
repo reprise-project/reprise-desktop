@@ -1,6 +1,8 @@
 //! A vertical peak meter: how loud a channel plays, lit from the foot. The host samples the level
 //! and hands it over; the meter takes no input.
 
+use std::time::{Duration, Instant};
+
 use crate::access::{self, Tree, accesskit};
 use crate::look::Paint;
 use crate::look::widgets::draw_peak_meter;
@@ -10,12 +12,64 @@ use accesskit::{NodeId, Role};
 /// The width a host gives the meter: a 5 px light inside the field's frame.
 pub const WIDTH: i32 = 9;
 
+/// What the meter shows: its level, held peak and whether it is greyed.
+pub type PeakMeter = crate::perfart::Peak;
+
+/// How fast a shown level falls, in meter heights a second.
+const RELEASE: f64 = 0.8;
+/// How long a peak holds before it falls as the level does.
+const HOLD: Duration = Duration::from_millis(1000);
+/// A hold this close over the level draws no mark.
+const HOLD_GAP: f64 = 0.02;
+
+/// A meter's motion between the levels a host reads: a louder level shows at once, a quieter
+/// one is reached at [`RELEASE`], and the loudest peak holds for [`HOLD`] before it falls too.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct PeakMeter {
-    /// 0 (silent) to 1 (full scale).
-    pub level: f64,
-    /// False greys the light: the channel is muted or has no device.
-    pub enabled: bool,
+pub struct Ballistics {
+    shown: f64,
+    hold: f64,
+    /// When the hold last rose.
+    held: Option<Instant>,
+    /// The last [`Ballistics::feed`]'s level and time.
+    target: f64,
+    at: Option<Instant>,
+}
+
+impl Ballistics {
+    /// Moves the meter on to `now` with the host reading `level` (0 to 1); true when what it
+    /// shows changed.
+    pub fn feed(&mut self, level: f64, now: Instant) -> bool {
+        let was = *self;
+        let level = level.clamp(0.0, 1.0);
+        let fall = self.at.map_or(f64::INFINITY, |at| {
+            RELEASE * now.saturating_duration_since(at).as_secs_f64()
+        });
+        self.shown = level.max(self.shown - fall);
+        if self.shown >= self.hold {
+            self.hold = self.shown;
+            self.held = Some(now);
+        } else if (self.held).is_none_or(|t| now.saturating_duration_since(t) >= HOLD) {
+            self.hold = self.shown.max(self.hold - fall);
+        }
+        self.target = level;
+        self.at = Some(now);
+        (was.shown, was.hold) != (self.shown, self.hold)
+    }
+
+    /// Whether the meter shows its last level with no hold left to fall: it moves again only on
+    /// a new level.
+    pub fn resting(&self) -> bool {
+        self.shown == self.target && self.hold <= self.shown
+    }
+
+    /// The meter as drawn, greyed unless `enabled`.
+    pub fn meter(&self, enabled: bool) -> PeakMeter {
+        PeakMeter {
+            level: self.shown,
+            hold: (self.hold > self.shown + HOLD_GAP).then_some(self.hold),
+            enabled,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,7 +86,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> bool {
 }
 
 pub fn draw(c: &mut Canvas, p: &Paint, m: &PeakMeter, lay: &Layout) {
-    draw_peak_meter(c, p, lay.bounds, m.level, m.enabled);
+    draw_peak_meter(c, p, lay.bounds, m);
 }
 
 /// The light's height in a meter `height` high, inside the field frame [`draw_peak_meter`] draws.
@@ -114,8 +168,23 @@ mod tests {
             for s in [1, 2] {
                 let theme = theme.scaled(s);
                 for (level, enabled) in [(0.0, true), (0.4, true), (1.0, true), (0.4, false)] {
-                    let m = PeakMeter { level, enabled };
+                    let m = PeakMeter {
+                        level,
+                        hold: None,
+                        enabled,
+                    };
                     let key = format!("{name} {s} {level} {enabled}");
+                    got.push((key, fnv(&drawn(&theme, &m))));
+                }
+                for (level, hold, enabled) in
+                    [(0.3, 0.8, true), (0.0, 0.5, true), (0.3, 0.8, false)]
+                {
+                    let m = PeakMeter {
+                        level,
+                        hold: Some(hold),
+                        enabled,
+                    };
+                    let key = format!("{name} {s} {level} held {hold} {enabled}");
                     got.push((key, fnv(&drawn(&theme, &m))));
                 }
             }
@@ -132,10 +201,12 @@ mod tests {
                 let (silent, half) = (
                     PeakMeter {
                         level: 0.0,
+                        hold: None,
                         enabled: true,
                     },
                     PeakMeter {
                         level: 0.5,
+                        hold: None,
                         enabled: true,
                     },
                 );
@@ -160,6 +231,71 @@ mod tests {
     }
 
     #[test]
+    fn a_hold_lights_a_row_above_the_level_in_every_look() {
+        for (name, theme) in themes() {
+            for s in [1, 2] {
+                let theme = theme.scaled(s);
+                let low = PeakMeter {
+                    level: 0.2,
+                    hold: None,
+                    enabled: true,
+                };
+                let held = PeakMeter {
+                    hold: Some(0.75),
+                    ..low
+                };
+                let (a, b) = (drawn(&theme, &low), drawn(&theme, &held));
+                let rows: Vec<i32> = (0..H * s)
+                    .filter(|&y| a.get(WIDTH / 2 * s, y) != b.get(WIDTH / 2 * s, y))
+                    .collect();
+                // A mark a design px tall at the hold, or Blue's block of two that reaches it.
+                let top = 2 * s + (f64::from(light(H) * s) * 0.25).round() as i32;
+                let (first, last) = (rows[0], rows[rows.len() - 1]);
+                assert_eq!(rows.len() as i32, last - first + 1, "{name} {s}: one run");
+                assert!(rows.len() as i32 <= 2 * s, "{name} {s}: {rows:?}");
+                assert!(
+                    (first - top).abs() <= 2 * s,
+                    "{name} {s}: {rows:?} at {top}"
+                );
+            }
+        }
+    }
+
+    fn fed(b: &mut Ballistics, at: Instant, ms: u64, level: f64) -> bool {
+        b.feed(level, at + Duration::from_millis(ms))
+    }
+
+    #[test]
+    fn a_louder_level_shows_at_once_and_a_quieter_one_falls_at_the_release() {
+        let t = Instant::now();
+        let mut b = Ballistics::default();
+        assert!(fed(&mut b, t, 0, 0.9));
+        assert_eq!(b.meter(true).level, 0.9, "the attack is instant");
+        fed(&mut b, t, 250, 0.1);
+        assert!((b.meter(true).level - (0.9 - RELEASE * 0.25)).abs() < 1e-9);
+        assert!(!b.resting(), "still falling");
+        fed(&mut b, t, 2000, 0.1);
+        assert_eq!(b.meter(true).level, 0.1, "the fall stops at the level");
+    }
+
+    #[test]
+    fn a_peak_holds_then_falls_and_the_meter_rests() {
+        let t = Instant::now();
+        let mut b = Ballistics::default();
+        fed(&mut b, t, 0, 0.8);
+        fed(&mut b, t, 900, 0.0);
+        assert_eq!(b.meter(true).hold, Some(0.8), "held for a second");
+        fed(&mut b, t, 1100, 0.0);
+        let hold = b.meter(true).hold.unwrap();
+        assert!(hold < 0.8 && hold > 0.6, "then falling: {hold}");
+        assert!(!b.resting());
+        fed(&mut b, t, 3000, 0.0);
+        assert_eq!(b.meter(true).hold, None, "fallen onto the level");
+        assert!(b.resting());
+        assert!(!fed(&mut b, t, 3050, 0.0), "a rested meter draws the same");
+    }
+
+    #[test]
     fn a_level_steps_by_one_pixel_of_the_light() {
         assert_eq!(step(0.51, 100), step(0.514, 100), "under a pixel apart");
         assert_ne!(step(0.51, 100), step(0.52, 100), "a pixel apart");
@@ -174,6 +310,7 @@ mod tests {
         let mut tree = Tree::new(access::node(Role::Window, lay.bounds));
         let m = PeakMeter {
             level: 0.426,
+            hold: None,
             enabled: true,
         };
         let id = access(&m, &lay, &mut tree, access::ROOT);
