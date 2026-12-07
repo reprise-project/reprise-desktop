@@ -18,7 +18,7 @@ use crate::appicons::AppIcon;
 use crate::pipewire::meters::Target;
 use crate::pipewire::{App, Device, Snapshot};
 
-pub const CLIENT: (i32, i32) = (361, 490);
+pub const CLIENT: (i32, i32) = (361, 634);
 
 fn tabs() -> [String; 2] {
     [tr!("tab-audio"), tr!("tab-apps")]
@@ -30,7 +30,11 @@ const STEPS: usize = 21;
 const ICON_CELL: i32 = 41;
 const ICON_PX: i32 = 32;
 /// The tall rows a device list shows whole.
-const LIST_ROWS: usize = 2;
+const LIST_ROWS: usize = 4;
+/// A device group's list height, and its button and volume rows' tops below the group's top.
+const LIST_H: i32 = LIST_ROWS as i32 * listbox::TALL_ROW_H + 4;
+const BUTTONS_DY: i32 = 18 + LIST_H + 6;
+const TRACK_DY: i32 = BUTTONS_DY + 32;
 
 struct Row {
     sink: bool,
@@ -78,8 +82,8 @@ const SOURCE: Row = Row {
 };
 
 const SINK_Y: i32 = 47;
-const SOURCE_Y: i32 = 229;
-const GROUP_H: i32 = 170;
+const SOURCE_Y: i32 = SINK_Y + GROUP_H + 12;
+const GROUP_H: i32 = TRACK_DY + 38;
 
 /// `[sounds] on_connect`'s combo under the two groups, its rows in [`OnConnect::ALL`]'s order.
 const CONNECT_LABEL: &str = "connect_label";
@@ -109,7 +113,8 @@ const APP_OUTPUT_ROWS: usize = 8;
 fn app_empty() -> String {
     tr!("apps-empty")
 }
-const APP_ROWS: usize = 14;
+/// The program list's rows: as many as fit above the output row, 17 px clear of it.
+const APP_ROWS: usize = ((APP_OUTPUT_Y - 17 - (SINK_Y + 18) - 4) / listbox::ROW_H) as usize;
 /// The output combo's first row: the program follows the default output.
 fn app_default() -> String {
     tr!("apps-default")
@@ -120,7 +125,7 @@ fn app_apart() -> String {
 }
 /// The volume row's top: the same 12 px above the group's bottom edge
 /// as on the Audio page.
-const APP_TRACK_Y: i32 = SOURCE_Y + 132;
+const APP_TRACK_Y: i32 = SOURCE_Y + TRACK_DY;
 /// The output row sits over the volume row.
 const APP_OUTPUT_Y: i32 = APP_TRACK_Y - 37;
 
@@ -1142,7 +1147,7 @@ impl Sheet {
 fn app_items() -> Vec<Item> {
     let inset = (ICON_CELL - ICON_PX) / 2;
     let y = SINK_Y;
-    let list_h = APP_ROWS as i32 * 17 + 4;
+    let list_h = APP_ROWS as i32 * listbox::ROW_H + 4;
     vec![
         Item::new(
             APP_GROUP,
@@ -1279,7 +1284,6 @@ fn row_changes(
 }
 
 fn row_items(ids: &Row, y: i32, title: &str) -> Vec<Item> {
-    let list_h = LIST_ROWS as i32 * listbox::TALL_ROW_H + 4;
     vec![
         Item::new(
             ids.group,
@@ -1291,7 +1295,7 @@ fn row_items(ids: &Row, y: i32, title: &str) -> Vec<Item> {
         ),
         Item::new(
             ids.list,
-            Rect::new(31, y + 18, 300, list_h),
+            Rect::new(31, y + 18, 300, LIST_H),
             Control::ListBox {
                 list: ListBox::new(Vec::new(), None),
                 icons: Vec::new(),
@@ -1305,32 +1309,38 @@ fn row_items(ids: &Row, y: i32, title: &str) -> Vec<Item> {
         // under the list's right edge.
         Item::new(
             ids.set_default,
-            Rect::new(70, y + 100, 74, 23),
+            Rect::new(70, y + BUTTONS_DY, 74, 23),
             button(&tr!("set-default"), false),
         ),
         Item::new(
             ids.toggle,
-            Rect::new(148, y + 100, 74, 23),
+            Rect::new(148, y + BUTTONS_DY, 74, 23),
             button(&tr!("disable"), false),
         ),
         Item::new(
             ids.mixer,
-            Rect::new(226, y + 100, 105, 23),
+            Rect::new(226, y + BUTTONS_DY, 105, 23),
             button(&(ids.mixer_label)(), true),
         ),
         // A label's text is drawn from the rect's left edge, centred in its
         // height.
-        Item::label_at(ids.volume_label, 71, y + 136, 44, &tr!("volume-label")),
+        Item::label_at(
+            ids.volume_label,
+            71,
+            y + TRACK_DY + 4,
+            44,
+            &tr!("volume-label"),
+        ),
         Item::new(
             ids.track,
-            Rect::new(120, y + 132, 130, trackbar::HEIGHT),
+            Rect::new(120, y + TRACK_DY, 130, trackbar::HEIGHT),
             Control::TrackBar(TrackBar::new(0, STEPS)),
         )
         .valued_by(ids.percent),
-        Item::label_at(ids.percent, 256, y + 136, 30, ""),
+        Item::label_at(ids.percent, 256, y + TRACK_DY + 4, 30, ""),
         Item::new(
             ids.mute,
-            Rect::new(290, y + 140, 13, 13),
+            Rect::new(290, y + TRACK_DY + 8, 13, 13),
             Control::Check {
                 label: tr!("mute"),
                 checked: false,
@@ -1537,11 +1547,11 @@ mod tests {
         let mut s = sheet(&fixture());
         assert_eq!(
             rect_of(&s, SINK.mixer),
-            Rect::new(226, SINK_Y + 100, 105, 23)
+            Rect::new(226, SINK_Y + BUTTONS_DY, 105, 23)
         );
         assert_eq!(
             rect_of(&s, SOURCE.mixer),
-            Rect::new(226, SOURCE_Y + 100, 105, 23)
+            Rect::new(226, SOURCE_Y + BUTTONS_DY, 105, 23)
         );
         assert_eq!(
             rect_of(&s, SINK.mixer).right(),
@@ -1952,24 +1962,24 @@ mod tests {
         let page = s.sheet.open();
         let rect = |id: &str| page.item(id).expect("item exists").rect;
 
-        assert_eq!(rect(SINK.group), Rect::new(21, 47, 320, 170));
-        assert_eq!(rect(SOURCE.group), Rect::new(21, 229, 320, 170));
-        assert_eq!(rect(SINK.list), Rect::new(31, 65, 300, 76));
-        assert_eq!(rect(SINK.set_default), Rect::new(70, 147, 74, 23));
-        assert_eq!(rect(SINK.toggle), Rect::new(148, 147, 74, 23));
-        assert_eq!(rect(SINK.volume_label), Rect::new(71, 183, 44, 13));
-        assert_eq!(rect(SINK.track), Rect::new(120, 179, 130, trackbar::HEIGHT));
-        assert_eq!(rect(SINK.percent), Rect::new(256, 183, 30, 13));
-        assert_eq!(rect(SINK.mute), Rect::new(290, 187, 13, 13));
-        assert_eq!(rect(SOURCE.list), Rect::new(31, 247, 300, 76));
+        assert_eq!(rect(SINK.group), Rect::new(21, 47, 320, 242));
+        assert_eq!(rect(SOURCE.group), Rect::new(21, 301, 320, 242));
+        assert_eq!(rect(SINK.list), Rect::new(31, 65, 300, 148));
+        assert_eq!(rect(SINK.set_default), Rect::new(70, 219, 74, 23));
+        assert_eq!(rect(SINK.toggle), Rect::new(148, 219, 74, 23));
+        assert_eq!(rect(SINK.volume_label), Rect::new(71, 255, 44, 13));
+        assert_eq!(rect(SINK.track), Rect::new(120, 251, 130, trackbar::HEIGHT));
+        assert_eq!(rect(SINK.percent), Rect::new(256, 255, 30, 13));
+        assert_eq!(rect(SINK.mute), Rect::new(290, 259, 13, 13));
+        assert_eq!(rect(SOURCE.list), Rect::new(31, 319, 300, 148));
         assert_eq!(s.sheet.tabs.labels, vec!["Audio", "Applications"]);
     }
 
     #[test]
     fn the_connect_combo_sits_under_the_groups() {
         let s = sheet(&fixture());
-        assert_eq!(rect_of(&s, CONNECT_LABEL), Rect::new(21, 407, 220, 13));
-        assert_eq!(rect_of(&s, CONNECT), Rect::new(21, 423, 220, 21));
+        assert_eq!(rect_of(&s, CONNECT_LABEL), Rect::new(21, 551, 220, 13));
+        assert_eq!(rect_of(&s, CONNECT), Rect::new(21, 567, 220, 21));
         let rows: Vec<String> = connect_rows().into();
         assert_eq!(combo(&s, CONNECT), (rows, 0, true));
     }
@@ -2398,13 +2408,13 @@ mod tests {
         let s = sheet(&playing());
         let page = &s.sheet.pages[APPS];
         let rect = |id: &str| page.item(id).expect("item exists").rect;
-        assert_eq!(rect(APP_GROUP), Rect::new(21, 47, 320, 352));
+        assert_eq!(rect(APP_GROUP), Rect::new(21, 47, 320, 496));
         assert_eq!(rect(APP_ICON), Rect::new(32, 69, 32, 32));
-        assert_eq!(rect(APP_LIST), Rect::new(70, 65, 261, 242));
-        assert_eq!(rect(APP_OUTPUT_LABEL), Rect::new(71, 328, 44, 13));
-        assert_eq!(rect(APP_OUTPUT), Rect::new(120, 324, 211, 21));
-        assert_eq!(rect(APP_TRACK), Rect::new(120, 361, 130, trackbar::HEIGHT));
-        assert_eq!(rect(APP_MUTE), Rect::new(290, 369, 13, 13));
+        assert_eq!(rect(APP_LIST), Rect::new(70, 65, 261, 378));
+        assert_eq!(rect(APP_OUTPUT_LABEL), Rect::new(71, 472, 44, 13));
+        assert_eq!(rect(APP_OUTPUT), Rect::new(120, 468, 211, 21));
+        assert_eq!(rect(APP_TRACK), Rect::new(120, 505, 130, trackbar::HEIGHT));
+        assert_eq!(rect(APP_MUTE), Rect::new(290, 513, 13, 13));
         assert_eq!(
             rect(APP_TRACK).y - rect_of(&s, SOURCE.track).y,
             0,
