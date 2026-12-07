@@ -81,6 +81,7 @@ impl Dialog {
     pub fn run(history: &[String]) -> Dialog {
         Dialog {
             icon: Some("system-run".into()),
+            art: Some(reprisekit::art::icons::RUN),
             text: tr!("dlg-run-text"),
             field: Some(Field {
                 label: tr!("dlg-run-open"),
@@ -189,7 +190,11 @@ impl Dialog {
         };
         Dialog {
             icon: Some("folder-documents".into()),
-            art: Some(&reprisekit::art::icons::FOLDER_PAGE),
+            art: {
+                use reprisekit::art::icons::{FOLDER_PAGE, Icon};
+                static ART: &[&Icon] = &[&FOLDER_PAGE];
+                Some(ART)
+            },
             text: tr!("dlg-hide-text", label = label, restore = restore),
             buttons: vec![
                 button(

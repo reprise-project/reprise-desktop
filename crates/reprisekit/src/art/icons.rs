@@ -261,7 +261,14 @@ icons! {
     PRINTER_16 = "printer-16.png";
     /// The printer at 32x32.
     PRINTER_32 = "printer-32.png";
+    /// A program window with a command prompt over a green go disc, 32x32.
+    RUN_32 = "run-32.png";
+    /// The Run picture at 64x64.
+    RUN_64 = "run-64.png";
 }
+
+/// The Run picture's drawings, smallest first, for [`sized`].
+pub static RUN: &[&Icon] = &[&RUN_32, &RUN_64];
 
 /// The drawing of `set` (one picture at several sizes, smallest first) for a slot `dpx` device px
 /// square, kept sharp: the drawing and whole multiple (up to [`MAX_CELLS`]) that fill the most of
@@ -406,6 +413,8 @@ mod tests {
                 &WARNING,
                 &PRINTER_16,
                 &PRINTER_32,
+                &RUN_32,
+                &RUN_64,
             ] {
                 out.push((format!("{icon:?} at {s}"), icon.canvas_at(s)));
             }

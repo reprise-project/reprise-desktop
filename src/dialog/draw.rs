@@ -139,9 +139,9 @@ pub fn draw(
     }
     if let (Some(r), Some(art)) = (layout.icon, d.art) {
         let r = r.scaled(s);
-        let (w, h) = art.size();
-        let (w, h) = (w as i32 * s, h as i32 * s);
-        art.paint(&mut c, r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, s);
+        let pic = reprisekit::art::icons::sized(art, ICON_PX * s);
+        let (w, h) = (pic.width as i32, pic.height as i32);
+        c.blit_over(r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, &pic);
     } else if let (Some(r), Some(ic)) = (layout.icon, icon) {
         let r = r.scaled(s);
         c.blit_over(
