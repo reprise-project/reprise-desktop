@@ -9,6 +9,12 @@
 //! input and hands the form's event to [`Wizard::event`]. The buttons are items
 //! on the page's [`Form`], so Tab order and access keys work as in any dialog.
 //!
+//! In a look with the round Back button (Glass, Onyx) a page has no panel and no band: Back is
+//! that button at the client's top left, the title beside it in the look's larger heading ink on
+//! the window colour, an interior page's subtitle under it, and Next and Cancel alone in the
+//! button band. An exterior page's body moves left into the panel's room. A page is laid out for
+//! its look when fitted ([`FormScroll::fit`]) or [`Wizard::arrange`]d.
+//!
 //! Everything is laid out for 100% text and grows with [`Paint::text`]: the
 //! window is `CLIENT` grown ([`crate::theme::TextUnits::size`]). In a client
 //! cut shorter than that, the host fits [`Wizard::fit`]: the rule, band and
@@ -18,9 +24,10 @@
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{self, Control, Form, Item};
-use crate::controls::formscroll::FormScroll;
+use crate::controls::formscroll::{FormScroll, Lay};
+use crate::controls::navbuttons;
 use crate::look::Paint;
-use crate::look::widgets::{dialog_banded, draw_dialog_band};
+use crate::look::widgets::{dialog_banded, draw_dialog_band, page};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
@@ -51,6 +58,16 @@ const BACK_X: i32 = 252;
 const CANCEL_GAP: i32 = 10; // Next's right edge to Cancel's left
 pub const EXTERIOR_BODY: Rect = Rect::new(172, 67, 300, RULE_Y - 67);
 pub const INTERIOR_BODY: Rect = Rect::new(44, 84, 376, RULE_Y - 84);
+/// The round Back button at the client's top left, in a look that has it.
+const ORB_AT: Rect = Rect::new(6, 5, navbuttons::ORB, navbuttons::ORB);
+/// The top row the round Back button sits in, and the title beside it from `HEAD_X`.
+const HEAD_ROW_H: i32 = 36;
+const HEAD_X: i32 = 38;
+/// An interior page's subtitle under the top row.
+const HEAD_SUBTITLE_Y: i32 = 40;
+/// How far an exterior page's body moves left without the panel: to the interior body's column.
+const PANEL_SHIFT: i32 = INTERIOR_BODY.x - EXTERIOR_BODY.x;
+const BUTTONS: [&str; 3] = [BACK, NEXT, CANCEL];
 
 pub enum Style {
     Exterior {
@@ -111,18 +128,35 @@ impl Wizard {
         if form.focus().is_none() || !first {
             form.focus_id(NEXT);
         }
-        let top = match style {
-            Style::Exterior { .. } => EXTERIOR_BODY.y,
-            Style::Interior { .. } => HEADER_H + 2,
+        let (top, lay): (i32, Lay) = match style {
+            Style::Exterior { .. } => (EXTERIOR_BODY.y, |form, _| {
+                arrange(form, true);
+                CLIENT
+            }),
+            Style::Interior { .. } => (HEADER_H + 2, |form, _| {
+                arrange(form, false);
+                CLIENT
+            }),
         };
-        let fit =
-            FormScroll::new(&[BACK, NEXT, CANCEL], |_, _| CLIENT).inset(top, BUTTON_Y - RULE_Y);
+        let fit = FormScroll::new(&BUTTONS, lay).inset(top, BUTTON_Y - RULE_Y);
         Wizard {
             style,
             form,
             last,
             fit,
         }
+    }
+
+    /// Lays the page out for `p`'s look, as a fit does.
+    pub fn arrange(&mut self, p: &Paint) {
+        self.form.drawn_with(p);
+        let exterior = matches!(self.style, Style::Exterior { .. });
+        arrange(&mut self.form, exterior);
+    }
+
+    /// Whether Back is the round Back button, as the page is laid out.
+    pub fn back_orb(&self) -> bool {
+        self.form.item(BACK).is_some_and(|it| it.nav_back)
     }
 
     fn enabled(&self, id: &str) -> bool {
@@ -144,8 +178,8 @@ impl Wizard {
 
     /// The rule's row at 100%: over the buttons, wherever [`Wizard::fit`] put them.
     fn rule_y(&self) -> i32 {
-        let back = self.form.item(BACK).map_or(BUTTON_Y, |it| it.rect.y);
-        back - (BUTTON_Y - RULE_Y)
+        let next = self.form.item(NEXT).map_or(BUTTON_Y, |it| it.rect.y);
+        next - (BUTTON_Y - RULE_Y)
     }
 
     /// The form's event as the wizard's: Enter stands for a live Next, Escape for
@@ -171,6 +205,34 @@ impl Wizard {
     }
 }
 
+/// Lays `form`, a page built for the button row, out for the look it was last drawn with
+/// ([`Form::back_orbs`]): Back as the round button at the client's top left, an `exterior` page's
+/// body moved into the panel's room, or both back.
+fn arrange(form: &mut Form, exterior: bool) {
+    let orb = form.back_orbs();
+    let Some(i) = form.items.iter().position(|it| it.id == BACK) else {
+        return;
+    };
+    if form.items[i].nav_back == orb {
+        return;
+    }
+    let dx = match (exterior, orb) {
+        (false, _) => 0,
+        (true, true) => PANEL_SHIFT,
+        (true, false) => -PANEL_SHIFT,
+    };
+    for it in (form.items.iter_mut()).filter(|it| !BUTTONS.contains(&it.id)) {
+        it.rect.x += dx;
+    }
+    let back = &mut form.items[i];
+    back.nav_back = orb;
+    back.rect = match orb {
+        true => ORB_AT,
+        false => Rect::new(BACK_X, BUTTON_Y, BUTTON_W, BUTTON_H),
+    };
+    back.name = orb.then(|| tr!("toolbar-back"));
+}
+
 /// The page, its header or panel and the buttons; returns the paint a host draws more of the
 /// page with, whose backdrop is the content under a look with a button band.
 pub fn draw<'a>(
@@ -188,6 +250,34 @@ pub fn draw<'a>(
     c.fill_rect(c.bounds(), cs.button_face);
     let banded = draw_dialog_band(c, p, Rect::new(0, 0, cw, len(CLIENT.1)), rule_y);
     match &w.style {
+        _ if w.back_orb() => {
+            if !dialog_banded(p) {
+                c.fill_rect(Rect::new(0, 0, cw, rule_y), cs.window);
+            }
+            let (title, subtitle, icon) = match &w.style {
+                Style::Exterior { title } => (title, None, None),
+                Style::Interior {
+                    title,
+                    subtitle,
+                    icon,
+                } => (title, Some(subtitle), icon.as_ref()),
+            };
+            let (title_r, subtitle_r) = head_text(u, subtitle.is_none());
+            let hp = page::heading_px(px);
+            let tr = text.line_box(title_r.scaled(s), false, hp);
+            let shown = text.ellipsize(title, tr.width, false, hp);
+            match page::inks(p) {
+                Some(inks) => page::draw_heading(c, text, &inks, tr, &shown, px),
+                None => text.draw(c, tr, &shown, false, cs.window_text, Align::Left, hp),
+            }
+            if let Some(subtitle) = subtitle {
+                let r = text.line_box(subtitle_r.scaled(s), false, px);
+                text.draw(c, r, subtitle, false, cs.window_text, Align::Left, px);
+            }
+            if let Some(icon) = icon {
+                c.blit_over(len(ICON_AT.0), len(ICON_AT.1), icon);
+            }
+        }
         Style::Exterior { title } => {
             let panel_w = len(PANEL_W);
             c.fill_rect(Rect::new(panel_w, 0, cw - panel_w, rule_y), cs.window);
@@ -231,6 +321,17 @@ pub fn draw<'a>(
     banded
 }
 
+/// The title's and subtitle's rects beside the round Back button at the text size `u`; an
+/// `exterior` page's title runs on to the client's edge, an interior one's ends before the icon.
+fn head_text(u: crate::theme::TextUnits, exterior: bool) -> (Rect, Rect) {
+    let cw = CLIENT.0;
+    let end = if exterior { 8 } else { 60 };
+    (
+        u.rect(Rect::new(HEAD_X, 0, cw - HEAD_X - end, HEAD_ROW_H)),
+        u.rect(Rect::new(HEAD_X, HEAD_SUBTITLE_Y, cw - HEAD_X - end, 13)),
+    )
+}
+
 /// An interior page's title and subtitle rects at the text size `u`.
 fn interior_text(u: crate::theme::TextUnits) -> (Rect, Rect) {
     let cw = CLIENT.0;
@@ -270,6 +371,24 @@ impl Wizard {
         let (cw, _) = CLIENT;
         let u = self.form.units();
         match &self.style {
+            Style::Exterior { title } if self.back_orb() => {
+                tree.push(
+                    parent,
+                    "title",
+                    access::heading(head_text(u, true).0, title),
+                );
+            }
+            Style::Interior {
+                title, subtitle, ..
+            } if self.back_orb() => {
+                let (title_r, subtitle_r) = head_text(u, false);
+                tree.push(parent, "title", access::heading(title_r, title));
+                tree.push(
+                    parent,
+                    "subtitle",
+                    access::static_text(subtitle_r, subtitle, true),
+                );
+            }
             Style::Exterior { title } => {
                 let r = u.rect(Rect::new(
                     EXT_TITLE_AT.0,
@@ -301,7 +420,7 @@ mod tests {
     use crate::look::classic_paint;
     use crate::pins::fnv;
     use crate::text::TextRenderer;
-    use crate::theme::{FontConfig, Theme};
+    use crate::theme::{FontConfig, TextUnits, Theme};
 
     fn interior() -> Wizard {
         Wizard::new(
@@ -574,6 +693,215 @@ mod tests {
             }
         }
         crate::pins::check("wizard_cut_short", &got);
+    }
+
+    /// Glass, or Onyx, light or `dark`.
+    fn orb_theme(onyx: bool, dark: bool) -> Theme {
+        let g = crate::glass::Settings {
+            style: match onyx {
+                true => crate::glass::Style::Onyx,
+                false => crate::glass::Style::Glass,
+            },
+            mode: match dark {
+                true => crate::glass::Mode::Dark,
+                false => crate::glass::Mode::Light,
+            },
+            ..crate::glass::Settings::default()
+        };
+        let i = crate::interface::Interface::Glass;
+        crate::interfaces::theme_with(i, Default::default(), false, &g)
+    }
+
+    #[test]
+    fn with_the_round_back_button_back_leaves_the_row_for_the_top_left() {
+        let theme = orb_theme(false, false);
+        let mut w = interior();
+        w.arrange(&theme.paint());
+        let back = w.form.item(BACK).unwrap();
+        assert!(back.nav_back, "Back is the round button");
+        assert_eq!(
+            back.rect,
+            Rect::new(6, 5, 25, 25),
+            "at the client's top left"
+        );
+        assert_eq!(back.name.as_deref(), Some("Back"));
+        let rect = |id| w.form.item(id).expect(id).rect;
+        assert_eq!(
+            rect(NEXT),
+            Rect::new(BACK_X + BUTTON_W, BUTTON_Y, BUTTON_W, BUTTON_H)
+        );
+        assert_eq!(rect(CANCEL).x, BACK_X + 2 * BUTTON_W + CANCEL_GAP);
+
+        w.arrange(&classic_paint(&Theme::default().colors, 1));
+        let back = w.form.item(BACK).unwrap();
+        assert!(!back.nav_back && back.name.is_none());
+        assert_eq!(back.rect, Rect::new(BACK_X, BUTTON_Y, BUTTON_W, BUTTON_H));
+    }
+
+    #[test]
+    fn an_exterior_body_moves_into_the_panels_room_and_back() {
+        let items = vec![Item::check("c", EXTERIOR_BODY.x, EXTERIOR_BODY.y, "C")];
+        let mut w = Wizard::new(Style::Exterior { title: "W".into() }, items, true, false);
+        w.arrange(&orb_theme(true, false).paint());
+        assert_eq!(w.form.item("c").unwrap().rect.x, INTERIOR_BODY.x);
+        w.arrange(&orb_theme(true, false).paint());
+        assert_eq!(w.form.item("c").unwrap().rect.x, INTERIOR_BODY.x, "once");
+        w.arrange(&Theme::default().paint());
+        assert_eq!(w.form.item("c").unwrap().rect.x, EXTERIOR_BODY.x);
+    }
+
+    #[test]
+    fn alt_left_and_backspace_outside_an_edit_go_back() {
+        use crate::controls::form::Key;
+        use crate::textedit::EditKey;
+        let paint = orb_theme(false, true);
+        let items = vec![Item::edit("name", Rect::new(44, 100, 200, 21), "ab", true)];
+        let style = || Style::Interior {
+            title: "T".into(),
+            subtitle: "S".into(),
+            icon: None,
+        };
+        let mut w = Wizard::new(style(), items.clone(), false, false);
+        w.arrange(&paint.paint());
+        let back = |w: &mut Wizard, key| {
+            let ev = w.form.key(key);
+            w.event(ev)
+        };
+        let bs = || Key::Edit(EditKey::Backspace { word: false });
+        assert_eq!(back(&mut w, Key::GoBack), Event::Back);
+        assert_eq!(back(&mut w, bs()), Event::Back, "Next has the focus");
+        for arrow in [Key::Left, Key::Up] {
+            back(&mut w, arrow);
+            let on = w.form.focus().map(|i| w.form.items[i].nav_back);
+            assert_eq!(on, Some(false), "an arrow stays in the button row");
+        }
+        w.form.focus_id("name");
+        assert_eq!(
+            back(&mut w, bs()),
+            Event::Page(form::Event::Changed("name")),
+            "the field takes it"
+        );
+        assert_eq!(back(&mut w, Key::GoBack), Event::Back, "Alt+Left anywhere");
+
+        let mut first = Wizard::new(style(), items.clone(), true, false);
+        first.arrange(&paint.paint());
+        assert_eq!(
+            back(&mut first, Key::GoBack),
+            Event::None,
+            "greyed on the first page"
+        );
+        let mut classic = Wizard::new(style(), items, false, false);
+        assert_eq!(
+            back(&mut classic, bs()),
+            Event::None,
+            "the button row keeps Alt+B"
+        );
+    }
+
+    #[test]
+    fn the_title_sits_beside_the_round_back_button_and_names_the_page() {
+        use crate::access::{Tree, accesskit::Role};
+        let theme = orb_theme(false, false);
+        let text = TextRenderer::load(&theme.fonts);
+        let mut w = interior();
+        w.arrange(&theme.paint());
+        let (title_r, subtitle_r) = head_text(TextUnits::ONE, false);
+        assert_eq!(title_r, Rect::new(38, 0, CLIENT.0 - 38 - 60, 36));
+        assert!(title_r.x >= ORB_AT.right() && subtitle_r.bottom() <= HEADER_H + 2);
+        assert_eq!(head_text(TextUnits::ONE, true).0.right(), CLIENT.0 - 8);
+
+        let mut tree = Tree::window("wizard", CLIENT);
+        w.access(&mut tree, crate::access::ROOT, &text, theme.fonts.size_px);
+        let (_, title) = (tree.nodes())
+            .find(|(_, n)| n.role() == Role::Heading)
+            .expect("the title");
+        let b = title.bounds().unwrap();
+        assert_eq!((b.x0, b.y0, b.x1), (38.0, 0.0, f64::from(CLIENT.0 - 60)));
+        let back = tree.find(Role::Button, "Back").expect("Back by its name");
+        assert!(!tree.get(back).unwrap().is_disabled());
+
+        let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+        let px = theme.fonts.size_px;
+        draw(&mut c, &text, &theme.paint(), &w, false, px);
+        let cs = &theme.colors;
+        let heading = page::inks(&theme.paint()).unwrap().heading;
+        assert!(
+            (title_r.x..title_r.right())
+                .flat_map(|x| (0..title_r.height).map(move |y| (x, y)))
+                .any(|(x, y)| crate::pins::inks(c.get(x, y), heading)),
+            "the title in the heading ink"
+        );
+        assert_eq!(
+            c.get(200, HEADER_H),
+            cs.window.argb(),
+            "no band and no rule"
+        );
+        assert_eq!(c.get(4, 200), cs.window.argb(), "no panel");
+    }
+
+    #[test]
+    fn cut_short_the_round_back_button_stays_at_the_top() {
+        let theme = orb_theme(false, false);
+        let w = fitted(&theme, short_client());
+        assert!(w.fit.scrolls(&w.form));
+        assert_eq!(w.form.item(BACK).unwrap().rect, ORB_AT);
+        assert!(
+            w.form.item(NEXT).unwrap().rect.y < BUTTON_Y,
+            "Next keeps to the bottom"
+        );
+        let bar = w.fit.bar(&w.form).expect("a bar down the body");
+        let u = theme.with_form_text(150).text;
+        assert_eq!(
+            bar.y,
+            u.len(HEADER_H + 2),
+            "the view starts under the subtitle"
+        );
+    }
+
+    #[test]
+    fn the_round_back_button_pages_pin_per_look_at_scale_1_and_2() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for (look, onyx, dark) in [
+            ("glass", false, false),
+            ("glass-dark", false, true),
+            ("onyx", true, false),
+            ("onyx-dark", true, true),
+        ] {
+            let theme = orb_theme(onyx, dark);
+            let pages = [
+                ("interior", interior()),
+                (
+                    "exterior",
+                    Wizard::new(
+                        Style::Exterior {
+                            title: "Welcome to the Add Printer Wizard".into(),
+                        },
+                        vec![Item::check("c", EXTERIOR_BODY.x, EXTERIOR_BODY.y, "&Share")],
+                        false,
+                        true,
+                    ),
+                ),
+                (
+                    "first",
+                    Wizard::new(Style::Exterior { title: "W".into() }, vec![], true, false),
+                ),
+            ];
+            for (name, mut w) in pages {
+                w.arrange(&theme.paint());
+                if name == "exterior" {
+                    w.form.focus_id(BACK);
+                }
+                for s in [1, 2] {
+                    let t = theme.scaled(s);
+                    let text = TextRenderer::load(&t.fonts);
+                    let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
+                    draw(&mut c, &text, &t.paint(), &w, true, t.fonts.size_px);
+                    got.push((format!("{look} {name} @{s}"), fnv(&c)));
+                }
+            }
+        }
+        crate::pins::check("wizard_orb", &got);
     }
 
     #[test]

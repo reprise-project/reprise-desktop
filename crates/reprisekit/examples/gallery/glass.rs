@@ -1212,7 +1212,8 @@ fn render_glass_opaque_max() -> Canvas {
     c
 }
 
-/// Glass's dialogs at scale `n`, light over dark, 1290x780: an interior wizard page, a
+/// Glass's dialogs at scale `n`, light over dark, 1290x780: an interior wizard page with the
+/// round Back button, a
 /// Yes/No/Cancel box and the folder picker, each with its buttons on the band under the content,
 /// and a tile list with its second row selected in the item box.
 pub fn render_glass_dialogs(n: i32) -> Canvas {
@@ -1247,7 +1248,7 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
         let y0 = k as i32 * row_h;
         all.fill_rect(Rect::new(0, y0, 1290, row_h), cs.background);
 
-        let wiz = wizard::Wizard::new(
+        let mut wiz = wizard::Wizard::new(
             wizard::Style::Interior {
                 title: "Searching for devices".into(),
                 subtitle: "This may take a moment.".into(),
@@ -1257,6 +1258,7 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
             false,
             false,
         );
+        wiz.arrange(&p);
         let (cw, ch) = wizard::CLIENT;
         let mut c = Canvas::with_scale(cw as u32, ch as u32, n);
         wizard::draw(&mut c, &text, &p, &wiz, true, px);

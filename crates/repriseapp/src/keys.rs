@@ -452,7 +452,7 @@ pub fn form_holds_back(form: &mut Form, ev: &Event) -> bool {
 /// [`sheet_input`] for a one-form window: a dialog. A focused hot-key field gets
 /// the keys, the wheel and the buttons pressed on it but a plain left or right click first ([`hotkey_input`],
 /// [`hotkey_pointer`]), and is blurred when the window loses the keyboard or the compositor
-/// takes its shortcuts back.
+/// takes its shortcuts back. Alt+Left presses its round Back button ([`form::Key::GoBack`]).
 pub fn form_input(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
     let out = form_event(form, ev, ctx);
     note_tip(form.tip_waiting());
@@ -478,6 +478,14 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
         Event::Tick if form.consent_settle(now) => form::Event::Redraw,
         Event::Focus(false) | Event::ShortcutsInactive => {
             form.blur_hotkey().then_some(form::Event::Redraw)?
+        }
+        Event::Key(k)
+            if k.mods.alt
+                && !k.mods.ctrl
+                && matches!(k.sym, keysym::LEFT | keysym::KP_LEFT)
+                && form.nav_back().is_some() =>
+        {
+            form.key(form::Key::GoBack)
         }
         Event::Key(k) => match hotkey_input(form, k, ctx.logo_held, true) {
             Some(e) => e,
@@ -684,6 +692,36 @@ mod tests {
         ctx.size = (722 + bar, 964);
         let _ = sheet_input(&mut sheet, &leave, &ctx);
         assert_eq!(take_sheet_size(), Some((722, 964)), "whole again");
+    }
+
+    #[test]
+    fn alt_left_presses_only_a_round_back_button() {
+        use reprisekit::controls::form::Item;
+        use reprisekit::raster::Rect;
+        let ctx = test_ctx();
+        let alt_left = Event::Key(KeyInput {
+            sym: keysym::LEFT,
+            utf8: None,
+            mods: crate::Mods {
+                alt: true,
+                ..Default::default()
+            },
+            edit: Some(EditKey::Left {
+                select: false,
+                word: false,
+            }),
+        });
+        let back = || Item::button("back", Rect::new(6, 5, 25, 25), "< &Back", true, false);
+        let mut plain = Form::new(vec![back()]);
+        assert_eq!(form_input(&mut plain, &alt_left, &ctx), None);
+        let mut orb = Form::new(vec![Item {
+            nav_back: true,
+            ..back()
+        }]);
+        assert_eq!(
+            form_input(&mut orb, &alt_left, &ctx),
+            Some(form::Event::Pressed("back"))
+        );
     }
 
     /// The window losing the keyboard blurs a focused hot-key field: the

@@ -303,13 +303,11 @@ impl Form {
     }
 
     /// An arrow on the push button at `from`: focus goes to the previous or next enabled push
-    /// button, stopping at the row's ends.
+    /// button, stopping at the row's ends. The round Back button is not in the row.
     pub(super) fn next_button(&mut self, from: usize, back: bool) -> Event {
         let button = |i: &usize| {
-            matches!(
-                self.items[*i].control,
-                Control::Button { enabled: true, .. }
-            )
+            let it = &self.items[*i];
+            !it.nav_back && matches!(it.control, Control::Button { enabled: true, .. })
         };
         let to = if back {
             (0..from).rev().find(button)

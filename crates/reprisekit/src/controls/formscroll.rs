@@ -1,16 +1,17 @@
 //! A fixed form in a client smaller than it: its layout gives up what it can for the client, and
-//! past that its `keep` items (the buttons) keep to the client's bottom-right corner while the
-//! rest scrolls in a [`ScrollView`] over the client above the buttons' row, or under a header
-//! the host draws ([`FormScroll::inset`]). Its notes rewrap to
-//! the width they get and grow, the view scrolling through what they push down. Its `head` items
+//! past that its `keep` items (the buttons) keep to the client's bottom-right corner, a kept round
+//! Back button where it was laid, while the rest scrolls in a [`ScrollView`] over the client
+//! above the buttons' row, or under a header the host draws ([`FormScroll::inset`]). Its notes
+//! rewrap to the width they get and grow, the view scrolling through what they push down. Its `head` items
 //! (a prompt saying who asks) show whenever it is fitted, and the focused control's part shows
 //! under them as far as the view holds both. The form is drawn at its origin (0, 0).
 
 use std::time::Instant;
 
 use crate::access::{Tree, accesskit::NodeId};
-use crate::controls::form::{Form, View};
+use crate::controls::form::{Form, Item, View};
 use crate::controls::metrics::ControlMetrics;
+use crate::controls::navbuttons;
 use crate::controls::scrollview::{self, Frame, Moved, ScrollView};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
@@ -37,8 +38,9 @@ pub struct FormScroll {
     pinned: (i32, i32),
     /// The client in px at the form's text size.
     client: (i32, i32),
-    /// The text size and control sizes the form was last fitted at.
-    fitted: Option<(TextUnits, ControlMetrics)>,
+    /// The text size and control sizes the form was last fitted at, and whether its look had the
+    /// round Back button.
+    fitted: Option<(TextUnits, ControlMetrics, bool)>,
     /// A press moved the keyboard's focus part: its release scrolls the part into view.
     reveal_on_release: bool,
     scroll: ScrollView,
@@ -86,7 +88,7 @@ impl FormScroll {
         self.scroll.across.top = 0;
         self.scroll.down.top = 0;
         self.client = client;
-        self.fitted = Some((form.units(), form.controls()));
+        self.fitted = Some((form.units(), form.controls(), form.back_orbs()));
         self.reveal_on_release = false;
         let u = form.units();
         let room = (u.within(client.0), u.within(client.1));
@@ -186,7 +188,8 @@ impl FormScroll {
     /// Whether the form was last fitted to `client` px at `p`'s text size and look.
     pub fn fitted_for(&self, client: (i32, i32), p: &Paint) -> bool {
         let controls = p.look.controls_at_100().grown(p.text);
-        self.client == client && self.fitted == Some((p.text, controls))
+        let orbs = navbuttons::draws_back_orb(p.look);
+        self.client == client && self.fitted == Some((p.text, controls, orbs))
     }
 
     /// How far the form is scrolled across and up, at 100%.
@@ -199,7 +202,7 @@ impl FormScroll {
     fn frame(&self, form: &Form) -> Frame {
         let u = form.units();
         let room = (u.within(self.client.0), u.within(self.client.1));
-        let kept = (form.items.iter()).filter(|it| self.keep.contains(&it.id));
+        let kept = (form.items.iter()).filter(|it| self.pinned_item(it));
         let bottom = (kept.map(|it| it.rect.y).min()).map_or(room.1, |y| y - self.gap);
         let bottom = bottom.max(self.top);
         let (left, top) = self.scroll.offset();
@@ -387,8 +390,13 @@ impl FormScroll {
         (dx, dy) != (0, 0)
     }
 
+    /// A kept item but a round Back button, which stays where it was laid.
+    fn pinned_item(&self, it: &Item) -> bool {
+        self.keep.contains(&it.id) && !it.nav_back
+    }
+
     fn move_kept(&self, form: &mut Form, (dx, dy): (i32, i32)) {
-        for it in (form.items.iter_mut()).filter(|it| self.keep.contains(&it.id)) {
+        for it in (form.items.iter_mut()).filter(|it| self.pinned_item(it)) {
             it.rect.x += dx;
             it.rect.y += dy;
         }
