@@ -65,7 +65,8 @@ fn logger(default_filter: &str, prefixed: bool) -> journal::Builder {
 
 fn main() -> ExitCode {
     logger(journal::PROGRAM_FILTER, journal::on_stream()).init();
-    if !machine_config().remote.enabled {
+    let machine = machine_config();
+    if !machine.remote.enabled {
         log::info!("remote logins are off in {MACHINE_CONFIG}; the front stays off");
         return ExitCode::SUCCESS;
     }
@@ -129,6 +130,7 @@ fn main() -> ExitCode {
     };
     let ctx = Rc::new(Ctx {
         identity,
+        allow_256_bit_key_exchange: machine.remote.allow_256_bit_key_exchange,
         nla_users: Rc::default(),
         link: RefCell::new(None),
         host: cert::hostname(),
@@ -464,7 +466,6 @@ mod tests {
         fs::write(&target, "kept").unwrap();
         let path = dir.path().join("fingerprint");
         std::os::unix::fs::symlink(&target, &path).unwrap();
-        std::os::unix::fs::symlink(&target, path.with_extension("tmp")).unwrap();
         cert::replace(&path, b"AB:CD\n", 0o644).unwrap();
         assert_eq!(fs::read_to_string(&target).unwrap(), "kept");
         assert!(fs::symlink_metadata(&path).unwrap().file_type().is_file());

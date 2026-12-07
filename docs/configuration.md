@@ -127,8 +127,9 @@ Login accounts are users with a UID between `UID_MIN` and `UID_MAX` in `/etc/log
 | `group` | Group allowed to log in remotely (root is never allowed) | `"reprise-remote"` |
 | `max_sessions` | Maximum total sessions including local ones (1 to 50) | `8` |
 | `end_disconnected_after` | Minutes before idle background sessions end (0 to 10080, 0 = never) | unset |
+| `allow_256_bit_key_exchange` | Also offer X25519 and P-256 TLS key exchange, for old clients ([remote-desktop.md](remote-desktop.md#key-exchange)) | `false` |
 
-Reloading applies `enabled`, `port` and `end_disconnected_after` immediately, and other keys on the next login. Turning `enabled` off leaves existing connections active. Active console sessions are never ended by `end_disconnected_after`.
+Reloading applies `enabled`, `port` and `end_disconnected_after` immediately, and other keys on the next login. `allow_256_bit_key_exchange` applies after `sudo systemctl restart reprise-login-rdp`. Turning `enabled` off leaves existing connections active. Active console sessions are never ended by `end_disconnected_after`.
 
 ## Lock when away
 

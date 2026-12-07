@@ -177,6 +177,8 @@ pub struct RemoteDesktop {
     /// AVC444 codes each view on its own encoder and merges the two streams; off codes both on
     /// one encoder.
     pub avc444_split_encoders: bool,
+    /// Whether TLS also offers X25519 and P-256 key exchange, for clients without P-384.
+    pub allow_256_bit_key_exchange: bool,
 }
 
 impl Default for RemoteDesktop {
@@ -194,6 +196,7 @@ impl Default for RemoteDesktop {
             laptop_screen: LaptopScreen::Lock,
             second_client: SecondClient::Join,
             avc444_split_encoders: true,
+            allow_256_bit_key_exchange: false,
         }
     }
 }
@@ -297,6 +300,14 @@ fn read(t: &toml::Table, k: RemoteDesktop) -> (RemoteDesktop, Vec<&'static str>)
             &mut bad,
             d.avc444_split_encoders,
             k.avc444_split_encoders,
+            toml::Value::as_bool,
+        ),
+        allow_256_bit_key_exchange: key(
+            t,
+            "allow_256_bit_key_exchange",
+            &mut bad,
+            d.allow_256_bit_key_exchange,
+            k.allow_256_bit_key_exchange,
             toml::Value::as_bool,
         ),
     };
@@ -418,6 +429,18 @@ quality = \"sharp\"",
                 invalid,
                 "lock_on_leave = {text}"
             );
+        }
+    }
+
+    #[test]
+    fn allow_256_bit_key_exchange_is_off_unless_true() {
+        assert!(!RemoteDesktop::default().allow_256_bit_key_exchange);
+        for (text, want, invalid) in [("true", true, false), ("1", false, true)] {
+            let t: toml::Table =
+                toml::from_str(&format!("allow_256_bit_key_exchange = {text}")).unwrap();
+            let (rd, bad) = read(&t, RemoteDesktop::default());
+            assert_eq!(rd.allow_256_bit_key_exchange, want, "{text}");
+            assert_eq!(bad == ["allow_256_bit_key_exchange"], invalid, "{text}");
         }
     }
 

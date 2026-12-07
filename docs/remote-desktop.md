@@ -31,13 +31,17 @@ Useful `xfreerdp3` options:
 - `/dynamic-resolution` resizes the client's screen with its window in lock mode.
 - `/sound:latency:20` lowers sound delay.
 
-On your first connection, compare the certificate fingerprint with Settings > Remote Desktop before accepting it.
+On your first connection, compare the certificate fingerprint with Settings > Remote Desktop before accepting it. The certificate has a P-384 key. A certificate with a weaker key, such as the P-256 one earlier versions made, is replaced when the server next starts, so clients ask once to accept the new certificate.
 
 `mstsc` uses NLA, so it needs `reprise-login` and a Remote Desktop password. Compare its SHA-1 thumbprint with Settings > Login Manager, or pick SHA-1 thumbprint on Settings > Remote Desktop.
 
 After a fourth failed login from an address, further tries wait longer ([security.md](security.md#remote-desktop)).
 
 FreeRDP versions before 3.32.2 on x86 can show dotted fringes on coloured edges. Upgrade to FreeRDP 3.32.2 or later, use a window width divisible by 32, or set picture quality to Speed.
+
+### Key exchange
+
+TLS agrees the connection's keys with the post-quantum X25519MLKEM768 hybrid or with P-384. A client that supports neither fails the TLS handshake. To also offer X25519 and P-256, set `[remote_desktop] allow_256_bit_key_exchange = true` in `config.toml`; it applies to the next connection. Clients then use the first group in their own list, so every client without the post-quantum hybrid, `mstsc` included, agrees X25519 instead of P-384. The certificate is P-384 either way, so a TLS 1.2 client must still list P-384. Under `reprise-login`, set it in `/etc/reprise/login.toml` instead and run `sudo systemctl restart reprise-login-rdp`.
 
 ## Which password to use
 

@@ -554,10 +554,6 @@ pub(crate) fn alert(bytes: &[u8]) -> Alert {
 }
 
 #[cfg(test)]
-#[path = "../tests/fixture/mod.rs"]
-mod fixture;
-
-#[cfg(test)]
 mod tests {
     use std::collections::HashSet;
     use std::io::Write;
@@ -565,6 +561,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::fixture;
     use rustls::crypto::aws_lc_rs::cipher_suite;
     use rustls::crypto::cipher::AeadKey;
     use rustls::server::UnbufferedServerConnection;

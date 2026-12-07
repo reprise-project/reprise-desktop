@@ -1,4 +1,5 @@
-//! The server's self-signed TLS certificate, kept as `cert.pem` and `key.pem` in its directory.
+//! The server's self-signed TLS certificate with a P-384 key, kept as `cert.pem` and `key.pem` in
+//! its directory, and the TLS configurations that serve it.
 
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -6,40 +7,60 @@ use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio_rustls::TlsAcceptor;
-use tokio_rustls::rustls::crypto::aws_lc_rs;
+use tokio_rustls::rustls::crypto::SupportedKxGroup;
+use tokio_rustls::rustls::crypto::aws_lc_rs::{self, kx_group};
 use tokio_rustls::rustls::pki_types::pem::{self, PemObject};
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio_rustls::rustls::{KeyLog, ServerConfig};
 
 const CERT: &str = "cert.pem";
 const KEY: &str = "key.pem";
+/// Key types a stored identity keeps; any other is replaced by a P-384 one.
+const STRONG: [&rcgen::SignatureAlgorithm; 2] = [
+    &rcgen::PKCS_ECDSA_P384_SHA384,
+    &rcgen::PKCS_ECDSA_P521_SHA512,
+];
 
 pub struct Identity {
-    pub acceptor: TlsAcceptor,
     /// SHA-256 of the certificate's DER, as uppercase hex pairs joined by `:`.
     pub fingerprint: String,
     /// SHA-1 of the certificate's DER, 40 lowercase hex digits: the thumbprint certificate
     /// viewers show.
     pub thumbprint: String,
-    config: Arc<ServerConfig>,
+    strong: Arc<ServerConfig>,
+    with_256_bit: Arc<ServerConfig>,
     public_key: Vec<u8>,
 }
 
 impl Identity {
+    /// The acceptor for a connection; `allow_256_bit` also offers X25519 and P-256 key exchange.
+    pub fn acceptor(&self, allow_256_bit: bool) -> TlsAcceptor {
+        TlsAcceptor::from(self.config(allow_256_bit).clone())
+    }
+
     /// A copy of the TLS configuration for one connection, with secret extraction on when
     /// `extract` and the connection's secrets going to `key_log`.
     pub fn server_config(
         &self,
+        allow_256_bit: bool,
         extract: bool,
         key_log: Option<Arc<dyn KeyLog>>,
     ) -> Arc<ServerConfig> {
-        let mut config = (*self.config).clone();
+        let mut config = (**self.config(allow_256_bit)).clone();
         config.enable_secret_extraction = extract;
         if let Some(key_log) = key_log {
             config.key_log = key_log;
         }
         Arc::new(config)
+    }
+
+    fn config(&self, allow_256_bit: bool) -> &Arc<ServerConfig> {
+        match allow_256_bit {
+            true => &self.with_256_bit,
+            false => &self.strong,
+        }
     }
 
     /// The subjectPublicKey bits of the certificate's SubjectPublicKeyInfo, which CredSSP binds to.
@@ -48,14 +69,48 @@ impl Identity {
     }
 }
 
-/// The certificate in `dir`, or a new one when it is missing or invalid; any other error (a
-/// read that may pass next time) is returned, so clients never see the fingerprint change for it.
+/// The key exchange groups a server offers, in order of preference: the post-quantum hybrid and
+/// P-384, then X25519 and P-256 when `allow_256_bit`.
+fn kx_groups(allow_256_bit: bool) -> Vec<&'static dyn SupportedKxGroup> {
+    let mut groups = vec![kx_group::X25519MLKEM768, kx_group::SECP384R1];
+    if allow_256_bit {
+        groups.extend([kx_group::X25519, kx_group::SECP256R1]);
+    }
+    groups
+}
+
+/// The certificate in `dir`, or a new one when it is missing, invalid or its key is weaker than
+/// P-384; any other error (a read that may pass next time) is returned, so clients never see the
+/// fingerprint change for it.
 pub fn load_or_create(dir: &Path) -> io::Result<Identity> {
+    load_or_create_with(dir, regenerate)
+}
+
+fn load_or_create_with(
+    dir: &Path,
+    regenerate: fn(&Path) -> io::Result<Identity>,
+) -> io::Result<Identity> {
     if let Err(e) = owner_only(dir) {
         log::warn!("{}: {e}", dir.display());
     }
     match load(dir) {
-        Ok(identity) => Ok(identity),
+        Ok((identity, None)) => Ok(identity),
+        Ok((stored, Some(alg))) => {
+            log::warn!(
+                "{}: the certificate's key is {alg:?}; making a P-384 one",
+                dir.display()
+            );
+            match regenerate(dir) {
+                Ok(identity) => Ok(identity),
+                Err(e) => {
+                    log::warn!(
+                        "{}: {e}; serving the {alg:?} certificate until the next start",
+                        dir.display()
+                    );
+                    Ok(stored)
+                }
+            }
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => regenerate(dir),
         Err(e) if e.kind() == io::ErrorKind::InvalidData => {
             log::warn!("{}: {e}; making a new certificate", dir.display());
@@ -67,9 +122,8 @@ pub fn load_or_create(dir: &Path) -> io::Result<Identity> {
 
 /// Replace the certificate in `dir` with a new one.
 pub fn regenerate(dir: &Path) -> io::Result<Identity> {
-    // The identity stays P-256; rcgen's own default is P-384.
     let key =
-        rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).map_err(io::Error::other)?;
+        rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).map_err(io::Error::other)?;
     let cert = rcgen::CertificateParams::new(vec![hostname()])
         .and_then(|p| p.self_signed(&key))
         .map_err(io::Error::other)?;
@@ -78,12 +132,14 @@ pub fn regenerate(dir: &Path) -> io::Result<Identity> {
         .mode(0o700)
         .create(dir)?;
     owner_only(dir)?;
-    replace(&dir.join(KEY), key.serialize_pem().as_bytes(), 0o600)?;
-    replace(&dir.join(CERT), cert.pem().as_bytes(), 0o600)?;
-    identity(
-        cert.der().clone(),
-        PrivateKeyDer::try_from(key.serialize_der()).map_err(io::Error::other)?,
-    )
+    replace_all(
+        &[
+            (&dir.join(KEY), key.serialize_pem().as_bytes()),
+            (&dir.join(CERT), cert.pem().as_bytes()),
+        ],
+        0o600,
+    )?;
+    identity(cert.der().clone(), &key)
 }
 
 /// `dir` 0700 and the files in it 0600, whatever made them; nothing to do when it is missing.
@@ -100,10 +156,14 @@ fn chmod(path: &Path, mode: u32) -> io::Result<()> {
     }
 }
 
-fn load(dir: &Path) -> io::Result<Identity> {
+/// The identity in `dir`, and its key's type when that is weaker than P-384.
+fn load(dir: &Path) -> io::Result<(Identity, Option<&'static rcgen::SignatureAlgorithm>)> {
     let cert = CertificateDer::from_pem_file(dir.join(CERT)).map_err(pem_error)?;
     let key = PrivateKeyDer::from_pem_file(dir.join(KEY)).map_err(pem_error)?;
-    identity(cert, key)
+    let pair = rcgen::KeyPair::try_from(&key)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let weak = (!STRONG.contains(&pair.algorithm())).then_some(pair.algorithm());
+    Ok((identity(cert, &pair)?, weak))
 }
 
 fn pem_error(e: pem::Error) -> io::Error {
@@ -113,26 +173,25 @@ fn pem_error(e: pem::Error) -> io::Error {
     }
 }
 
-fn identity(cert: CertificateDer<'static>, key: PrivateKeyDer<'static>) -> io::Result<Identity> {
-    let fingerprint = fingerprint(&cert);
-    let thumbprint = thumbprint(&cert);
-    let public_key = rcgen::KeyPair::try_from(&key)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
-        .public_key_raw()
-        .to_vec();
-    let config = ServerConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
-        .with_safe_default_protocol_versions()
-        .map_err(io::Error::other)?
-        .with_no_client_auth()
-        .with_single_cert(vec![cert], key)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    let config = Arc::new(config);
+fn identity(cert: CertificateDer<'static>, pair: &rcgen::KeyPair) -> io::Result<Identity> {
+    let key = PrivateKeyDer::try_from(pair.serialize_der()).map_err(io::Error::other)?;
+    let config = |allow_256_bit| {
+        let mut provider = aws_lc_rs::default_provider();
+        provider.kx_groups = kx_groups(allow_256_bit);
+        ServerConfig::builder_with_provider(Arc::new(provider))
+            .with_safe_default_protocol_versions()
+            .map_err(io::Error::other)?
+            .with_no_client_auth()
+            .with_single_cert(vec![cert.clone()], key.clone_key())
+            .map(Arc::new)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    };
     Ok(Identity {
-        acceptor: TlsAcceptor::from(config.clone()),
-        fingerprint,
-        thumbprint,
-        config,
-        public_key,
+        fingerprint: fingerprint(&cert),
+        thumbprint: thumbprint(&cert),
+        strong: config(false)?,
+        with_256_bit: config(true)?,
+        public_key: pair.public_key_raw().to_vec(),
     })
 }
 
@@ -152,10 +211,32 @@ fn fingerprint(der: &[u8]) -> String {
 /// Replaces `path` with `contents` through a temporary file of `mode`, whatever the umask, so it
 /// never holds half of them.
 pub fn replace(path: &Path, contents: &[u8], mode: u32) -> io::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    match fs::remove_file(&tmp) {
+    replace_all(&[(path, contents)], mode)
+}
+
+/// [`replace`] for several files: every temporary file is written before any is renamed into
+/// place, so a failed write leaves all of them as they were, and no temporary file is left.
+fn replace_all(files: &[(&Path, &[u8])], mode: u32) -> io::Result<()> {
+    let mut staged = Vec::new();
+    let replaced = (files.iter())
+        .try_for_each(|&(path, contents)| {
+            let tmp = temporary(path);
+            staged.push(tmp.clone());
+            stage(&tmp, contents, mode)
+        })
+        .and_then(|()| {
+            (files.iter().zip(&staged)).try_for_each(|(&(path, _), tmp)| fs::rename(tmp, path))
+        });
+    if replaced.is_err() {
+        for tmp in &staged {
+            let _ = fs::remove_file(tmp);
+        }
+    }
+    replaced
+}
+
+fn stage(tmp: &Path, contents: &[u8], mode: u32) -> io::Result<()> {
+    match fs::remove_file(tmp) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
         _ => {}
     }
@@ -163,11 +244,23 @@ pub fn replace(path: &Path, contents: &[u8], mode: u32) -> io::Result<()> {
         .write(true)
         .create_new(true)
         .mode(mode)
-        .open(&tmp)?;
+        .open(tmp)?;
     f.set_permissions(fs::Permissions::from_mode(mode))?;
     f.write_all(contents)?;
-    f.sync_all()?;
-    fs::rename(&tmp, path)
+    f.sync_all()
+}
+
+/// A temporary name beside `path` that no other writer, in this process or another, uses at
+/// the same time.
+fn temporary(path: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(
+        ".{}-{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    PathBuf::from(tmp)
 }
 
 /// The kernel's host name, or `localhost` when it has none.
@@ -182,9 +275,13 @@ pub fn hostname() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture;
+    use tokio_rustls::rustls::{
+        ClientConnection, DEFAULT_VERSIONS, Error, NamedGroup, ServerConnection,
+    };
 
     #[test]
-    fn loose_modes_and_a_stale_temporary_key_are_made_owner_only() {
+    fn loose_modes_are_made_owner_only() {
         let dir = tempfile::tempdir().unwrap();
         let dir = dir.path().join("rdp");
         let first = load_or_create(&dir).unwrap();
@@ -200,13 +297,26 @@ mod tests {
         assert_eq!(mode(&dir), 0o700);
         assert_eq!(mode(&dir.join(KEY)), 0o600);
         assert_eq!(mode(&dir.join(CERT)), 0o600);
+    }
 
-        let stale = dir.join("key.pem.tmp");
-        fs::write(&stale, "old").unwrap();
-        loosen(&stale, 0o644);
-        regenerate(&dir).unwrap();
-        assert!(!stale.exists(), "the temporary key was renamed into place");
-        assert_eq!(mode(&dir.join(KEY)), 0o600);
+    #[test]
+    fn each_write_has_its_own_temporary_name_and_leaves_none_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = dir.path().join(KEY);
+        let (a, b) = (temporary(&key), temporary(&key));
+        assert_ne!(a, b);
+        let name = |p: &Path| p.file_name().unwrap().to_str().unwrap().to_owned();
+        assert!(
+            name(&a).starts_with(&format!("key.pem.{}-", std::process::id())),
+            "{a:?}"
+        );
+        regenerate(dir.path()).unwrap();
+        let mut left: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["cert.pem", "key.pem"]);
     }
 
     #[test]
@@ -223,6 +333,156 @@ mod tests {
             fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
             0o700
         );
+    }
+
+    fn stored_algorithm(dir: &Path) -> &'static rcgen::SignatureAlgorithm {
+        rcgen::KeyPair::from_pem(&fs::read_to_string(dir.join(KEY)).unwrap())
+            .unwrap()
+            .algorithm()
+    }
+
+    /// Writes a self-signed identity with a key of `alg` into `dir`, returning its fingerprint.
+    fn store(dir: &Path, alg: &'static rcgen::SignatureAlgorithm) -> String {
+        let key = rcgen::KeyPair::generate_for(alg).unwrap();
+        let cert = rcgen::CertificateParams::new(vec!["reprise".into()])
+            .unwrap()
+            .self_signed(&key)
+            .unwrap();
+        fs::write(dir.join(KEY), key.serialize_pem()).unwrap();
+        fs::write(dir.join(CERT), cert.pem()).unwrap();
+        fingerprint(cert.der())
+    }
+
+    #[test]
+    fn regenerate_makes_a_p384_key() {
+        let dir = tempfile::tempdir().unwrap();
+        regenerate(dir.path()).unwrap();
+        assert_eq!(stored_algorithm(dir.path()), &rcgen::PKCS_ECDSA_P384_SHA384);
+    }
+
+    #[test]
+    fn a_stored_p384_identity_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let stored = store(dir.path(), &rcgen::PKCS_ECDSA_P384_SHA384);
+        assert_eq!(load_or_create(dir.path()).unwrap().fingerprint, stored);
+    }
+
+    #[test]
+    fn a_stored_p256_identity_is_replaced_by_a_p384_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let stored = store(dir.path(), &rcgen::PKCS_ECDSA_P256_SHA256);
+        let replaced = load_or_create(dir.path()).unwrap().fingerprint;
+        assert_ne!(replaced, stored);
+        assert_eq!(stored_algorithm(dir.path()), &rcgen::PKCS_ECDSA_P384_SHA384);
+        assert_eq!(load_or_create(dir.path()).unwrap().fingerprint, replaced);
+    }
+
+    #[test]
+    fn a_failed_write_keeps_every_file_and_leaves_no_temporary_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = dir.path().join(KEY);
+        fs::write(&key, "old").unwrap();
+        let unreachable = dir.path().join("missing").join(CERT);
+        let e = replace_all(&[(&key, b"new"), (&unreachable, b"new")], 0o600)
+            .expect_err("a file in a missing folder cannot be written");
+        assert_eq!(e.kind(), io::ErrorKind::NotFound);
+        assert_eq!(fs::read_to_string(&key).unwrap(), "old");
+        let left: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["key.pem"]);
+    }
+
+    #[test]
+    fn a_failed_replacement_serves_the_stored_p256_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        let stored = store(dir.path(), &rcgen::PKCS_ECDSA_P256_SHA256);
+        let unwritable = |_: &Path| Err(io::Error::from(io::ErrorKind::ReadOnlyFilesystem));
+        let served = load_or_create_with(dir.path(), unwritable).unwrap();
+        assert_eq!(served.fingerprint, stored);
+        assert_eq!(stored_algorithm(dir.path()), &rcgen::PKCS_ECDSA_P256_SHA256);
+    }
+
+    #[test]
+    fn a_key_that_does_not_match_the_certificate_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let stored = store(dir.path(), &rcgen::PKCS_ECDSA_P256_SHA256);
+        let other = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
+        fs::write(dir.path().join(KEY), other.serialize_pem()).unwrap();
+        let replaced = load_or_create(dir.path()).unwrap().fingerprint;
+        assert_ne!(replaced, stored);
+        assert_ne!(
+            fs::read_to_string(dir.path().join(KEY)).unwrap(),
+            other.serialize_pem()
+        );
+        assert_eq!(load_or_create(dir.path()).unwrap().fingerprint, replaced);
+    }
+
+    fn group_names(config: &ServerConfig) -> Vec<NamedGroup> {
+        (config.crypto_provider().kx_groups.iter())
+            .map(|g| g.name())
+            .collect()
+    }
+
+    #[test]
+    fn key_exchange_is_384_bit_or_post_quantum_unless_256_bit_is_allowed() {
+        let identity = load_or_create(tempfile::tempdir().unwrap().path()).unwrap();
+        assert_eq!(
+            group_names(&identity.server_config(false, false, None)),
+            [NamedGroup::X25519MLKEM768, NamedGroup::secp384r1]
+        );
+        assert_eq!(
+            group_names(&identity.server_config(true, false, None)),
+            [
+                NamedGroup::X25519MLKEM768,
+                NamedGroup::secp384r1,
+                NamedGroup::X25519,
+                NamedGroup::secp256r1
+            ]
+        );
+    }
+
+    /// Runs a handshake in memory between `server` and a client offering only `group`.
+    fn handshake(
+        server: Arc<ServerConfig>,
+        group: &'static dyn SupportedKxGroup,
+    ) -> Result<(), Error> {
+        let mut provider = aws_lc_rs::default_provider();
+        provider.kx_groups = vec![group];
+        let mut client = ClientConnection::new(
+            fixture::any_cert_client(provider, DEFAULT_VERSIONS),
+            "reprise".try_into().unwrap(),
+        )?;
+        let mut server = ServerConnection::new(server)?;
+        while client.is_handshaking() || server.is_handshaking() {
+            let mut wire = Vec::new();
+            while client.wants_write() {
+                client.write_tls(&mut wire).unwrap();
+            }
+            server.read_tls(&mut &wire[..]).unwrap();
+            let processed = server.process_new_packets().map(drop);
+            wire.clear();
+            while server.wants_write() {
+                server.write_tls(&mut wire).unwrap();
+            }
+            processed?;
+            if !wire.is_empty() {
+                client.read_tls(&mut &wire[..]).unwrap();
+                client.process_new_packets()?;
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_p256_only_client_is_refused_unless_256_bit_key_exchange_is_allowed() {
+        let identity = load_or_create(tempfile::tempdir().unwrap().path()).unwrap();
+        let strong = identity.server_config(false, false, None);
+        assert!(handshake(strong.clone(), kx_group::SECP256R1).is_err());
+        assert!(handshake(strong, kx_group::SECP384R1).is_ok());
+        let allowed = identity.server_config(true, false, None);
+        assert!(handshake(allowed, kx_group::SECP256R1).is_ok());
     }
 
     #[test]
@@ -266,7 +526,7 @@ mod tests {
     fn the_public_key_is_the_certificates_subject_key() {
         let dir = tempfile::tempdir().unwrap();
         let created = load_or_create(dir.path()).unwrap().public_key();
-        assert_eq!(created.len(), 65, "an uncompressed P-256 point");
+        assert_eq!(created.len(), 97, "an uncompressed P-384 point");
         assert_eq!(created[0], 4);
         let cert = CertificateDer::from_pem_file(dir.path().join(CERT)).unwrap();
         let mut bit_string = vec![0x03, created.len() as u8 + 1, 0];
@@ -289,13 +549,13 @@ mod tests {
     fn a_connection_config_carries_extraction_and_its_key_log() {
         let identity = load_or_create(tempfile::tempdir().unwrap().path()).unwrap();
         let key_log: Arc<dyn KeyLog> = Arc::new(NoLog);
-        let config = identity.server_config(true, Some(key_log.clone()));
+        let config = identity.server_config(false, true, Some(key_log.clone()));
         assert!(config.enable_secret_extraction);
         assert!(std::ptr::addr_eq(
             Arc::as_ptr(&config.key_log),
             Arc::as_ptr(&key_log)
         ));
-        let plain = identity.server_config(false, None);
+        let plain = identity.server_config(false, false, None);
         assert!(!plain.enable_secret_extraction);
         assert!(!std::ptr::addr_eq(
             Arc::as_ptr(&plain.key_log),
