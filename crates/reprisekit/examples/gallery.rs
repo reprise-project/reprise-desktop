@@ -88,6 +88,8 @@ mod glass_controls;
 mod glass_panes;
 #[path = "gallery/glass_shell.rs"]
 mod glass_shell;
+#[path = "gallery/glass_tray.rs"]
+mod glass_tray;
 #[path = "gallery/interfaces.rs"]
 mod interfaces;
 #[path = "gallery/page.rs"]
@@ -230,6 +232,10 @@ fn write_scale(n: i32) {
     write_preview(
         || render_orb_glow(n.max(1)),
         "reprisekit-gallery-orb-glow-glass.png",
+    );
+    write_preview(
+        || glass_tray::render_glass_tray(n.max(1)),
+        &format!("reprisekit-gallery-glass-tray@{}.png", n.max(1)),
     );
     write_preview(
         || render_onyx_orb(n.max(1)),
@@ -900,6 +906,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
         write_preview(
             || render_orb_glow(1),
             "reprisekit-gallery-orb-glow-glass.png",
+        );
+        write_preview(
+            || glass_tray::render_glass_tray(1),
+            "reprisekit-gallery-glass-tray@1.png",
         );
         write_preview(|| render_onyx_orb(1), "reprisekit-gallery-onyx-orb@1.png");
         write_preview(

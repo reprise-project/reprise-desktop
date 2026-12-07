@@ -1,9 +1,10 @@
 //! Reprise's small icons, kept as PNG files under `icons/` and compiled in.
 //! Each file decodes once, on first use, and stays for the process.
 //!
-//! The pixels are opaque or clear. A few files are masks whose inks the
-//! draw code swaps at paint time (see [`Icon::paint_inked`]), so one file
-//! serves every state of its icon.
+//! An [`Icon`]'s pixels are opaque or clear. A few files are masks whose inks
+//! the draw code swaps at paint time (see [`Icon::paint_inked`]), so one file
+//! serves every state of its icon. A [`Strip`] holds one soft-edged picture
+//! at several sizes.
 
 use std::sync::OnceLock;
 
@@ -84,21 +85,7 @@ impl Icon {
     /// half-clear pixel is a build mistake and panics with the file's name.
     /// Any PNG colour type and bit depth reads.
     fn decode(&self) -> Decoded {
-        let fail = |why: String| -> ! { panic!("icon {}: {why}", self.name) };
-        let mut decoder = png::Decoder::new(std::io::Cursor::new(self.png));
-        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-        let mut reader = decoder
-            .read_info()
-            .unwrap_or_else(|e| fail(format!("bad png header: {e}")));
-        let size = reader
-            .output_buffer_size()
-            .unwrap_or_else(|| fail("png output buffer overflows".into()));
-        let mut buf = vec![0u8; size];
-        let info = reader
-            .next_frame(&mut buf)
-            .unwrap_or_else(|e| fail(format!("png data: {e}")));
-        let rgba = crate::icontheme::png_rgba(&buf[..info.buffer_size()], info.color_type)
-            .unwrap_or_else(|| fail(format!("{:?}: no RGBA reading", info.color_type)));
+        let (w, h, rgba) = read_png("icon", self.name, self.png);
         let px = rgba
             .as_chunks::<4>()
             .0
@@ -106,14 +93,101 @@ impl Icon {
             .map(|&[r, g, b, a]| match a {
                 0 => None,
                 255 => Some(Color::rgb(r, g, b)),
-                _ => fail(format!("alpha {a}: pixels are opaque or clear")),
+                _ => panic!("icon {}: alpha {a}: pixels are opaque or clear", self.name),
             })
             .collect();
-        Decoded {
-            w: info.width,
-            h: info.height,
-            px,
+        Decoded { w, h, px }
+    }
+}
+
+/// A compiled-in PNG's width, height and straight RGBA bytes; panics naming `kind` and `name`.
+fn read_png(kind: &str, name: &str, png: &[u8]) -> (u32, u32, Vec<u8>) {
+    let fail = |why: String| -> ! { panic!("{kind} {name}: {why}") };
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder
+        .read_info()
+        .unwrap_or_else(|e| fail(format!("bad png header: {e}")));
+    let size = reader
+        .output_buffer_size()
+        .unwrap_or_else(|| fail("png output buffer overflows".into()));
+    let mut buf = vec![0u8; size];
+    let info = reader
+        .next_frame(&mut buf)
+        .unwrap_or_else(|e| fail(format!("png data: {e}")));
+    let rgba = crate::icontheme::png_rgba(&buf[..info.buffer_size()], info.color_type)
+        .unwrap_or_else(|| fail(format!("{:?}: no RGBA reading", info.color_type)));
+    (info.width, info.height, rgba.into_owned())
+}
+
+/// The sizes a [`Strip`] holds, left to right.
+pub const STRIP_PX: [u32; 9] = [16, 20, 24, 32, 40, 48, 64, 96, 128];
+
+/// A picture with soft edges drawn at each of [`STRIP_PX`], side by side in one PNG, each cell
+/// top-aligned in a strip as tall as the largest. Pixels may be partly clear.
+pub struct Strip {
+    name: &'static str,
+    png: &'static [u8],
+    decoded: OnceLock<Vec<Canvas>>,
+}
+
+impl Strip {
+    pub const fn new(name: &'static str, png: &'static [u8]) -> Strip {
+        Strip {
+            name,
+            png,
+            decoded: OnceLock::new(),
         }
+    }
+
+    /// The picture `px` square: its own drawing at that size, else the next larger one shrunk
+    /// to fit; past the largest, that one enlarged nearest-neighbour.
+    pub fn at(&'static self, px: i32) -> Canvas {
+        let px = px.max(1) as u32;
+        let cells = self.decoded.get_or_init(|| self.decode());
+        let i = (STRIP_PX.iter())
+            .position(|&side| side >= px)
+            .unwrap_or(STRIP_PX.len() - 1);
+        cells[i].resample_box(px, px)
+    }
+
+    /// Panics with the file's name on a file that is not a strip: the bytes are compiled in.
+    fn decode(&self) -> Vec<Canvas> {
+        let (w, h, rgba) = read_png("strip", self.name, self.png);
+        let tall = STRIP_PX[STRIP_PX.len() - 1];
+        if w != STRIP_PX.iter().sum::<u32>() || h != tall {
+            panic!(
+                "strip {}: {w}x{h} is not a strip of {STRIP_PX:?}",
+                self.name
+            );
+        }
+        let px = |x: u32, y: u32| {
+            let i = 4 * (y * w + x) as usize;
+            let [r, g, b, a] = [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]];
+            crate::icon::premultiply(u32::from_be_bytes([a, r, g, b]))
+        };
+        let mut left = 0;
+        (STRIP_PX.iter())
+            .map(|&side| {
+                let pixels = (0..side * side)
+                    .map(|i| px(left + i % side, i / side))
+                    .collect();
+                left += side;
+                Canvas::from_pixels(side, side, pixels)
+            })
+            .collect()
+    }
+}
+
+impl PartialEq for Strip {
+    fn eq(&self, other: &Strip) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for Strip {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name)
     }
 }
 
