@@ -121,6 +121,9 @@ pub struct EffectsConfig {
     pub preview_fade: bool,
     /// The Alt+Tab panel fades in as it opens and out as it closes; on under every interface.
     pub switcher_fade: bool,
+    /// Windows shrink into their task button as they minimize and grow back out as they restore;
+    /// on under every interface.
+    pub minimize_animation: bool,
     /// Every motion off or instant. `Config::parse` folds it into the keys above, so it is kept
     /// only for the motion no key times ([`EffectsConfig::motion_ms`]) and the settings portal.
     pub reduce_motion: bool,
@@ -148,6 +151,7 @@ impl EffectsConfig {
             tooltip_fade: true,
             preview_fade: true,
             switcher_fade: true,
+            minimize_animation: true,
             reduce_motion: false,
         }
     }
@@ -164,6 +168,7 @@ impl EffectsConfig {
         self.peek_fade = false;
         self.tooltip_fade = false;
         self.preview_fade = false;
+        self.minimize_animation = false;
         self.switcher_fade = false;
     }
 

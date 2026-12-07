@@ -674,6 +674,8 @@ suspend_after = 0            # run [power] standby
 #                            # cross-fades between buttons; on under every interface
 # switcher_fade = true       # the Alt+Tab panel fades in as it opens and out as it
 #                            # closes; on under every interface
+# minimize_animation = true  # windows shrink into their task button as they minimize and
+#                            # grow back out as they restore; on under every interface
 # reduce_motion = false      # true: the desktop's motion off or at once, over the keys above
 #                            # and [workspaces] animation; GTK programs are told through the
 #                            # settings portal to stop animating too

@@ -214,11 +214,13 @@ impl State {
                 }
             }
             WindowListRow::Minimize => {
-                for w in live {
-                    if self.win(w).is_some_and(|x| !x.minimized) {
-                        self.set_minimized(w, true);
+                self.bulk_minimize(&live, |s| {
+                    for &w in &live {
+                        if s.win(w).is_some_and(|x| !x.minimized) {
+                            s.set_minimized(w, true);
+                        }
                     }
-                }
+                });
             }
             WindowListRow::Close => {
                 for w in live {

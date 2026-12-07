@@ -687,6 +687,17 @@ fn the_switcher_fades_under_every_interface_unless_turned_off_or_motion_is_reduc
 }
 
 #[test]
+fn windows_animate_minimizing_under_every_interface_unless_turned_off_or_motion_is_reduced() {
+    let on = |s: &str| Config::parse(s).unwrap().effects.minimize_animation;
+    assert!(on(""));
+    assert!(on("[appearance]\ninterface = \"classic\"\n"));
+    assert!(!on("[effects]\nminimize_animation = false\n"));
+    assert!(!on(
+        "[effects]\nminimize_animation = true\nreduce_motion = true\n"
+    ));
+}
+
+#[test]
 fn task_buttons_slide_on_glass_by_default_and_the_key_overrides_it() {
     let parse = |s: &str| Config::parse(s).unwrap().effects.taskbar_slide;
     assert!(!parse(""), "Classic stays still");

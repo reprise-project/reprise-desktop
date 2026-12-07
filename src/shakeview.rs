@@ -67,12 +67,14 @@ fn shake(state: &mut State, w: WindowId, pos: Point<f64, Logical>) {
     match crate::shake::toggle(state.wm.shake.memo.as_ref(), w, minimized, &others) {
         Toggle::Minimize(list) => {
             let mut done = Vec::new();
-            for x in list {
-                state.set_minimized(x, true);
-                if state.win(x).is_some_and(|x| x.minimized) {
-                    done.push(x);
+            state.bulk_minimize(&list, |state| {
+                for &x in &list {
+                    state.set_minimized(x, true);
+                    if state.win(x).is_some_and(|x| x.minimized) {
+                        done.push(x);
+                    }
                 }
-            }
+            });
             log::info!("shake {w:?}: minimized {}", done.len());
             state.wm.shake.memo = Some(Memo {
                 window: w,
@@ -81,9 +83,11 @@ fn shake(state: &mut State, w: WindowId, pos: Point<f64, Logical>) {
         }
         Toggle::Restore(list) => {
             log::info!("shake {w:?}: restoring {}", list.len());
-            for x in list {
-                state.set_minimized(x, false);
-            }
+            state.bulk_minimize(&list, |state| {
+                for &x in &list {
+                    state.set_minimized(x, false);
+                }
+            });
             state.wm.shake.memo = None;
             state.focus_window(w);
         }

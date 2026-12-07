@@ -454,6 +454,32 @@ impl State {
         None
     }
 
+    /// Where `w`'s task button shows (layout coordinates), on the bar of `w`'s screen, or on any
+    /// bar for a screen without one: the » cell when the button waits behind it. None when that
+    /// bar is hidden or has no button for it.
+    pub fn task_button_rect(&self, w: WindowId) -> Option<Rect> {
+        let home = self.window_output(w);
+        match (self.bars.iter()).find(|b| Some(&b.output) == home) {
+            Some(bar) => self.bar_button_rect(bar, w),
+            None => (self.bars.iter()).find_map(|bar| self.bar_button_rect(bar, w)),
+        }
+    }
+
+    fn bar_button_rect(&self, bar: &Bar, w: WindowId) -> Option<Rect> {
+        if self.bar_hide.drawn(&bar.output) > 0.0 || !self.scene.enabled(bar.tree) {
+            return None;
+        }
+        let i = bar.slots.iter().position(|s| s.windows.contains(&w))?;
+        // An active button swapped in from behind the » goes back there once it is not active.
+        let n = bar.layout.tasks.len();
+        let r = match i < n && bar.shown.slot(i) < n {
+            true => bar.layout.tasks[i],
+            false => bar.layout.more?,
+        };
+        let at = self.bar_drawn(&bar.output).shown;
+        Some(Rect::new(at.x + r.x, at.y + r.y, r.width, r.height))
+    }
+
     fn task_screens(&self) -> Option<Screens> {
         if !self.config.taskbar.per_monitor_buttons {
             return None;

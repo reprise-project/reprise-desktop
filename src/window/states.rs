@@ -365,7 +365,7 @@ impl State {
         let w = if on { self.tabs.groups.shown_of(w) } else { w };
         let shown = self.ripple_frame(w);
         self.toplevels.dirty = true;
-        let Some(win) = self.win_mut(w) else {
+        let Some(win) = self.win(w) else {
             return;
         };
         if on == win.minimized {
@@ -374,6 +374,12 @@ impl State {
         if on && !win.can_minimize() {
             return;
         }
+        if on {
+            self.window_minimizing(w);
+        }
+        let Some(win) = self.win_mut(w) else {
+            return;
+        };
         win.enter(Change::Minimize(on));
         let (tree, mapped) = (win.tree, win.mapped);
         if !on {
@@ -381,6 +387,9 @@ impl State {
         }
         let here = self.on_current_desktop(w);
         self.scene.set_enabled(tree, !on && mapped && here);
+        if !on {
+            self.window_restoring(w);
+        }
         let ring = if on { shown } else { self.ripple_frame(w) };
         if let Some(r) = ring {
             self.water_ring(r);

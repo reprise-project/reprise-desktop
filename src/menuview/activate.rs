@@ -348,8 +348,13 @@ impl State {
     /// Show Desktop: with any task window shown, minimise them all; with none, restore the ones
     /// this desktop's last press minimized (every minimized one when it has no record), where
     /// they stood. The keyboard goes back to the window that had it, else to the last focused
-    /// one on the pointer's output.
+    /// one on the pointer's output. A Show desktop strip's peek ends with the windows it hid
+    /// already gone, so they minimize at once.
     pub fn toggle_show_desktop(&mut self) {
+        self.after_peek(Self::toggle_desktop_shown);
+    }
+
+    fn toggle_desktop_shown(&mut self) {
         crate::peek::leave(self);
         let items = self.task_windows();
         if (items.iter()).any(|&w| self.win(w).is_some_and(|x| !x.hidden())) {
@@ -371,9 +376,11 @@ impl State {
         }
         // With nobody focused, a restore takes neither the keyboard nor a new place in the stack.
         self.unfocus();
-        for w in restore {
-            self.restore_unfocused(w);
-        }
+        self.bulk_minimize(&restore, |s| {
+            for &w in &restore {
+                s.restore_unfocused(w);
+            }
+        });
         let p = self.pointer_location();
         let here = self.output_at(p.x, p.y);
         let focus = shown.and_then(|s| s.focus);
@@ -399,9 +406,11 @@ impl State {
         }
         let focus = self.focused;
         self.unfocus();
-        for &w in &shown {
-            self.set_minimized(w, true);
-        }
+        self.bulk_minimize(&shown, |s| {
+            for &w in &shown {
+                s.set_minimized(w, true);
+            }
+        });
         self.focus_top();
         let minimized = (shown.into_iter())
             .filter(|&w| self.win(w).is_some_and(|x| x.minimized))
