@@ -193,6 +193,7 @@ Common entries:
 - `ADDRESS: logged in as USER`, `ADDRESS: wrong password for USER`, and `disconnected` or `closed` lines with the reason.
 - `ADDRESS: refused: the client requires NLA or RDP security; choose TLS security in its settings`. Switch the client to TLS ([Connect from a client](#connect-from-a-client)).
 - `ADDRESS: closed; IP has N s of back-off left after failed logins` means that address hit the failed-login limit ([security.md](security.md#remote-desktop)).
+- `pam_unix(reprise-rdp:account): setuid failed: Operation not permitted`, at debug priority, each time a password is accepted (a logon or a remote unlock). The server checks your password as you, so pam_unix's account check cannot switch to root before it runs `unix_chkpwd`. It runs `unix_chkpwd` anyway, and an expired account is still refused. The line is harmless.
 - `encoder NAME is unavailable here; using LABEL` logs at start. `LABEL failed, using LABEL instead` and `H.264 failed, sending bitmaps from now on` log mid-session ([install.md](install.md#optional)).
 
 Under `reprise-login`, check the system journal for login verdicts and refusals, and the user journal for hand-over logs:
