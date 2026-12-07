@@ -45,7 +45,11 @@ button.image-button:active { padding: 4px 3px 2px 5px; }
 button:checked, button:checked:hover, button:backdrop:checked,
 button.image-button:not(.flat):checked, list > row button.image-button:not(.flat):checked,
 button.suggested-action:checked, button.destructive-action:checked,
-headerbar button.toggle:checked:backdrop, headerbar stackswitcher button:checked:backdrop,
+headerbar button:checked, .titlebar button:checked,
+headerbar button.toggle:checked, headerbar button.toggle:checked:backdrop,
+headerbar stackswitcher button:checked, headerbar stackswitcher button:checked:backdrop,
+.titlebar:not(headerbar) stackswitcher button:checked, .titlebar:not(headerbar) button.toggle:checked,
+.titlebar:not(headerbar) stackswitcher button:checked:backdrop,
 .titlebar:not(headerbar) button.toggle:checked:backdrop {
   color: @theme_fg_color;
   background-color: @theme_bg_color;
@@ -57,6 +61,13 @@ button.text-button:checked { padding: 4px 11px 2px 13px; }
 button.image-button:checked { padding: 4px 3px 2px 5px; }
 button:disabled, button:backdrop:disabled, button:disabled:active, button:disabled:checked,
 button:backdrop:disabled:checked,
+headerbar button:disabled:checked, .titlebar button:disabled:checked,
+headerbar button.toggle:disabled:checked, headerbar button.toggle:backdrop:disabled:checked,
+headerbar stackswitcher button:disabled:checked, headerbar stackswitcher button:backdrop:disabled:checked,
+.titlebar:not(headerbar) stackswitcher button:disabled:checked,
+.titlebar:not(headerbar) stackswitcher button:backdrop:disabled:checked,
+.titlebar:not(headerbar) button.toggle:disabled:checked,
+.titlebar:not(headerbar) button.toggle:backdrop:disabled:checked,
 button.suggested-action:disabled, button.destructive-action:disabled,
 button.image-button:not(.flat):disabled, dropdown > button:disabled {
   color: @reprise_shadow;
@@ -93,7 +104,10 @@ notebook > header > tabs > arrow:active, .toolbar > button:active, .toolbar > :n
   box-shadow: %thin_sunken%;
 }
 button.flat:checked, button.flat:checked:hover, button.flat:backdrop:checked, button:backdrop.flat:checked,
-.toolbar > button:checked, .toolbar > :not(.linked) > button:checked {
+.toolbar > button:checked, .toolbar > :not(.linked) > button:checked,
+headerbar button.flat.toggle:checked, headerbar button.flat.toggle:checked:backdrop,
+.titlebar:not(headerbar) button.flat.toggle:checked,
+.titlebar:not(headerbar) button.flat.toggle:checked:backdrop {
   color: @theme_fg_color;
   background-image: %dither%;
   box-shadow: %thin_sunken%;
