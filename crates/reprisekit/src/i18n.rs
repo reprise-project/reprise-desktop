@@ -421,7 +421,8 @@ pub fn short_size(bytes: u64) -> String {
 
 /// The installed languages to load for `requested`, most preferred first. Each requested tag
 /// takes its exact match, then its less specific forms (`sr-Latn-RS`, `sr-Latn`, `sr`), never a
-/// sibling region. An English request ends the list, as the built-in English answers it; an
+/// sibling region. A tag without a script also tries its likely script (`zh-CN` finds `zh-Hans`)
+/// before the bare language. An English request ends the list, as the built-in English answers it; an
 /// installed `en` is never loaded over it.
 fn negotiate(
     requested: &[LanguageIdentifier],
@@ -433,8 +434,17 @@ fn negotiate(
         let mut forms = vec![tag.clone()];
         tag.clear_variants();
         forms.push(tag.clone());
-        tag.region = None;
+        let region = tag.region.take();
         forms.push(tag.clone());
+        if let Some(script) = tag
+            .script
+            .is_none()
+            .then(|| likely_script(tag.language.as_str(), region.as_ref().map(|r| r.as_str())))
+            .flatten()
+        {
+            tag.script = script.parse().ok();
+            forms.push(tag.clone());
+        }
         tag.script = None;
         forms.push(tag);
         forms.dedup();
@@ -448,6 +458,17 @@ fn negotiate(
         }
     }
     chosen
+}
+
+/// The script a language is written in when the tag names none, for the languages that ship
+/// in more than one.
+fn likely_script(language: &str, region: Option<&str>) -> Option<&'static str> {
+    match (language, region) {
+        ("zh", Some("TW" | "HK" | "MO")) => Some("Hant"),
+        ("zh", _) => Some("Hans"),
+        ("sr", _) => Some("Cyrl"),
+        _ => None,
+    }
 }
 
 fn english() -> LanguageIdentifier {

@@ -315,6 +315,32 @@ fn a_region_matches_its_own_tag_or_the_bare_language_and_english_stops_the_list(
 }
 
 #[test]
+fn a_tag_without_a_script_reaches_the_installed_likely_script() {
+    let installed = [
+        lang("zh-Hans"),
+        lang("zh-Hant"),
+        lang("sr-Cyrl"),
+        lang("de"),
+    ];
+    let pick = |req: &str| -> Vec<String> {
+        (negotiate(&[lang(req)], |l| installed.contains(l)).iter())
+            .map(ToString::to_string)
+            .collect()
+    };
+    assert_eq!(pick("zh-CN"), ["zh-Hans"]);
+    assert_eq!(pick("zh-SG"), ["zh-Hans"]);
+    assert_eq!(pick("zh"), ["zh-Hans"]);
+    assert_eq!(pick("zh-TW"), ["zh-Hant"]);
+    assert_eq!(pick("zh-HK"), ["zh-Hant"]);
+    assert_eq!(pick("zh-Hant-TW"), ["zh-Hant"]);
+    assert_eq!(pick("sr-RS"), ["sr-Cyrl"]);
+    assert_eq!(pick("de-DE"), ["de"]);
+    let only_hant = [lang("zh-Hant")];
+    let got = negotiate(&[lang("zh-CN")], |l| only_hant.contains(l));
+    assert!(got.is_empty(), "zh-CN does not take zh-Hant");
+}
+
+#[test]
 fn reprisekits_strings_resolve_in_english_under_test() {
     assert_eq!(tr!("ok"), "OK");
     assert_eq!(tr!("edit-select-all"), "Select &All");
