@@ -228,6 +228,58 @@ fn the_frames_glass_leaves_clear_only_the_client_outside_its_blur_region() {
     assert!(holes.is_empty(), "a region over all of it: {holes:?}");
 }
 
+/// `w`'s caption strip: its buffer size, and whether its rightmost caption button shows a glyph.
+fn caption_strip(h: &crate::harness::Harness, w: WindowId) -> ((i32, i32), bool) {
+    let win = h.state.win(w).unwrap();
+    let strip = win.geom.strips()[0];
+    let size = h.state.scene.buffer_size(win.frame[0]).unwrap();
+    let canvas = h.state.scene.buffer_canvas(win.frame[0]).unwrap();
+    let b = (win.geom.buttons.iter())
+        .filter(|b| !b.is_empty())
+        .max_by_key(|b| b.right())
+        .unwrap();
+    let close = Rect::new(b.x - strip.x, b.y - strip.y, b.width, b.height);
+    let mut colours: Vec<u32> = (close.y..close.bottom())
+        .flat_map(|y| (close.x..close.right()).map(move |x| (x, y)))
+        .filter(|&(x, y)| x < size.w && y < size.h)
+        .map(|(x, y)| canvas[(y * size.w + x) as usize])
+        .collect();
+    colours.sort_unstable();
+    colours.dedup();
+    ((size.w, size.h), colours.len() > 1)
+}
+
+#[test]
+fn a_window_wider_than_the_layout_draws_its_whole_caption_across_two_outputs() {
+    for look in ["classic", "blue", "glass"] {
+        let config =
+            crate::config::Config::parse(&format!("[appearance]\ninterface = \"{look}\"\n"))
+                .unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        h.add_output("TEST-2", 800, 600, Some((1024, 0)));
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+        h.resize_self(&mut c, t, 2600, 300);
+        h.state.move_to(t.id, -1200, 100);
+        let strip = h.state.win(t.id).unwrap().geom.strips()[0];
+        assert!(
+            strip.width > 2600,
+            "{look}: the frame is wider than the client"
+        );
+        let (size, close_drawn) = caption_strip(&h, t.id);
+        assert_eq!(
+            size,
+            (strip.width, strip.height),
+            "{look}: the whole caption strip"
+        );
+        assert!(
+            close_drawn,
+            "{look}: the button at the window's right end has its glyph"
+        );
+    }
+}
+
 #[test]
 fn a_huge_clients_full_blur_region_draws_glass_no_larger_than_the_layout() {
     let client = (32767, 32767);
