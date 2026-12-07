@@ -540,15 +540,31 @@ impl Placed {
 struct Carets(Vec<(usize, i32, i32, bool)>, i32);
 
 impl Carets {
-    /// From `placed`, each glyph at `x`, the last ending at `end`.
-    fn new(placed: &[Placed], end: i32, x: impl Fn(&Placed) -> i32) -> Carets {
-        let mut spans: Vec<(usize, i32, i32, bool)> = Vec::new();
+    /// From `text` `placed`, each glyph at `x`, the last ending at `end`. A ligature of several
+    /// grapheme clusters splits its width evenly between them, in reading order.
+    fn new(text: &str, placed: &[Placed], end: i32, x: impl Fn(&Placed) -> i32) -> Carets {
+        let mut drawn: Vec<((usize, usize), i32, i32, bool)> = Vec::new();
         for (i, g) in placed.iter().enumerate() {
             let right = placed.get(i + 1).map_or(end, &x);
             let same = i > 0 && placed[i - 1].cluster == g.cluster;
-            match spans.last_mut() {
+            match drawn.last_mut() {
                 Some(span) if same => span.2 = right,
-                _ => spans.push((g.cluster.0, x(g), right, g.rtl)),
+                _ => drawn.push((g.cluster, x(g), right, g.rtl)),
+            }
+        }
+        let mut spans = Vec::with_capacity(drawn.len());
+        for ((a, b), l, r, rtl) in drawn {
+            let starts: Vec<usize> = (text[a..b].grapheme_indices(true))
+                .map(|(i, _)| a + i)
+                .collect();
+            let n = starts.len().max(1) as i32;
+            let edge = |k: i32| match rtl {
+                true => r - k * (r - l) / n,
+                false => l + k * (r - l) / n,
+            };
+            for (k, at) in (0..).zip(starts) {
+                let (e0, e1) = (edge(k), edge(k + 1));
+                spans.push((at, e0.min(e1), e0.max(e1), rtl));
             }
         }
         spans.sort_by_key(|s| s.0);
@@ -2249,7 +2265,7 @@ impl TextRenderer {
         let placed = self.pens(text, bold, size_px, s, pen);
         let end = s * (pen + self.measure(text, bold, size_px));
         if self.bidi(text) {
-            return Carets::new(&placed, end, |g| g.dx).at(at);
+            return Carets::new(text, &placed, end, |g| g.dx).at(at);
         }
         placed.iter().find(|g| g.at >= at).map_or(end, |g| g.dx)
     }
@@ -2270,12 +2286,12 @@ impl TextRenderer {
             "a prefix measure serves text in its own order"
         );
         let placed = self.pens(text, bold, size_px, 1, 0);
-        let carets = Carets::new(&placed, self.measure(text, bold, size_px), |g| g.pen);
+        let carets = Carets::new(text, &placed, self.measure(text, bold, size_px), |g| g.pen);
         at.iter().map(|&i| carets.at(i)).collect()
     }
 
     /// Each cluster of bidi `text` as it draws, in byte order: its first byte and its left and
-    /// right logical x from the pen. A ligature of several grapheme clusters is one.
+    /// right logical x from the pen. A ligature's clusters share its width ([`Carets`]).
     pub(crate) fn cluster_spans(
         &self,
         text: &str,
@@ -2283,7 +2299,7 @@ impl TextRenderer {
         size_px: u32,
     ) -> Vec<(usize, i32, i32)> {
         let placed = self.pens(text, bold, size_px, 1, 0);
-        let carets = Carets::new(&placed, self.measure(text, bold, size_px), |g| g.pen);
+        let carets = Carets::new(text, &placed, self.measure(text, bold, size_px), |g| g.pen);
         carets
             .0
             .into_iter()
@@ -2315,15 +2331,20 @@ impl TextRenderer {
             return vec![(sel.clone(), x(sel.start), x(sel.end))];
         }
         let placed = self.pens(text, bold, size_px, 1, 0);
-        let end = self.measure(text, bold, size_px);
+        let carets = Carets::new(text, &placed, self.measure(text, bold, size_px), |g| g.pen);
+        let ends: Vec<usize> = (carets.0.iter().skip(1).map(|c| c.0))
+            .chain([text.len()])
+            .collect();
+        let mut spans: Vec<_> = (carets.0.iter().zip(ends))
+            .map(|(&(at, l, r, _), end)| (at..end, l, r))
+            .collect();
+        spans.sort_by_key(|s| (s.1, s.2));
         let mut boxes: Vec<(std::ops::Range<usize>, i32, i32)> = Vec::new();
         let mut last = None;
-        for (i, g) in placed.iter().enumerate() {
-            if !sel.contains(&g.at) {
+        for (i, (bytes, l, r)) in spans.into_iter().enumerate() {
+            if !sel.contains(&bytes.start) {
                 continue;
             }
-            let (l, r) = (g.pen, placed.get(i + 1).map_or(end, |n| n.pen));
-            let bytes = g.at..g.at + g.len;
             match boxes.last_mut() {
                 Some((range, _, x1))
                     if last == Some(i.wrapping_sub(1))
@@ -2402,7 +2423,18 @@ impl TextRenderer {
             }
         };
         let (mut one, mut ink, mut rows) = (None, None, None);
-        for g in placed.iter().filter(|g| (a..b).contains(&g.at)) {
+        // A ligature whose letters are selected in part keeps its ink to the highlight's box.
+        let part_of = |g: &Placed| {
+            let drawn = &text[g.at..g.at + g.len];
+            drawn
+                .grapheme_indices(true)
+                .skip(1)
+                .any(|(i, _)| g.at + i == b)
+        };
+        for g in placed
+            .iter()
+            .filter(|g| (a..b).contains(&g.at) && !part_of(g))
+        {
             let (p, at) = (g.piece, g.pen);
             if let Some((l, r)) = self
                 .with_piece(p, bold, size_px, 1, |g| g.ink_span())
