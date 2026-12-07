@@ -64,10 +64,12 @@ const CHECK: i32 = 13;
 const BULLET_AT: i32 = 4;
 
 fn fills(cs: &ColorScheme, dir: &str, u: TextUnits) -> Vec<(&'static str, String)> {
+    let field = u.len(FIELD_H) | 1;
     let mut v = vec![
         ("check_px", format!("{}px", u.len(CHECK))),
         ("radio_px", format!("{}px", u.len(RADIO))),
         ("mark_px", format!("{}px", u.small() * CHECK)),
+        ("field_h", format!("{field}px")),
         ("raised", stack(&edge_rings(cs, EdgeStyle::ButtonRaised))),
         (
             "window_raised",
@@ -102,21 +104,36 @@ fn fills(cs: &ColorScheme, dir: &str, u: TextUnits) -> Vec<(&'static str, String
 
 /// The sheet's scale trough height, which does not grow with the text.
 const TROUGH: i32 = 4;
+/// The scale's padding round its trough, which the thumb may not reach past.
+const SCALE_PAD: i32 = 12;
+/// A field's text height at 100% text. It is kept odd at every text size, so a spin button,
+/// 2 px shorter than its field's padded height, is odd too.
+const FIELD_H: i32 = 15;
 
 /// A scale thumb's size and margins at `k` times its 100% size: the pointed thumb's top lies
-/// [`CHANNEL_Y`] rows above the trough, as on the trackbar; a square thumb is centred on it.
-fn thumb_fills(k: i32) -> [(&'static str, String); 5] {
-    let (w, h, side) = (k * THUMB_W, k * THUMB_H, k * 6);
-    let (above, square) = (k * CHANNEL_Y, (h - TROUGH + 1) / 2);
+/// [`CHANNEL_Y`] rows above the trough, as on the trackbar; a square thumb is centred on it. The
+/// side margins leave GTK a thumb at least 1 px long, which it draws at its full width.
+fn thumb_fills(k: i32) -> [(&'static str, String); 8] {
+    let (w, h) = (k * THUMB_W, k * THUMB_H);
+    let side = (w - 1) / 2;
+    let (above, below, square) = (
+        k * CHANNEL_Y,
+        h - TROUGH - k * CHANNEL_Y,
+        (h - TROUGH + 1) / 2,
+    );
+    let pad = |reach: i32| format!("{}px", reach.max(SCALE_PAD));
     [
         ("thumb_w", format!("{w}px")),
         ("thumb_h", format!("{h}px")),
         (
             "thumb_margin",
-            format!("-{above}px -{side}px -{}px -{side}px", h - TROUGH - above),
+            format!("-{above}px -{side}px -{below}px -{side}px"),
         ),
         ("square_margin", format!("-{square}px -{side}px")),
         ("vsquare_margin", format!("-{side}px -{square}px")),
+        ("scale_pad_above", pad(above.max(square))),
+        ("scale_pad_below", pad(below.max(square))),
+        ("scale_pad_across", pad(square)),
     ]
 }
 
@@ -395,6 +412,20 @@ mod tests {
         &css[at..at + end]
     }
 
+    /// The first rule starting with `selector` that sets a box shadow.
+    fn shadowed<'a>(css: &'a str, selector: &str) -> &'a str {
+        let mut from = 0;
+        while let Some(at) = css[from..].find(&format!("\n{selector}")) {
+            let at = from + at;
+            let r = &css[at..at + css[at..].find('}').unwrap()];
+            if r.contains("box-shadow") {
+                return r;
+            }
+            from = at + 1;
+        }
+        panic!("no shadowed rule for {selector}")
+    }
+
     #[test]
     fn standard_edges() {
         let css = sheet(&ColorScheme::default());
@@ -568,13 +599,21 @@ mod tests {
                     "{sel}: {edge}"
                 );
             }
-            assert!(
-                flat(&css).contains(&format!(
-                    "margin: 0 0 2px 0; padding: 2px 6px 1px 6px; \
-                     box-shadow: inset 0 2px {dk}, inset 0 1px {sh},"
-                )),
-                "an unpicked bottom tab carries the page's bottom edge"
-            );
+            for (side, edge) in [
+                ("top", format!("inset 0 -1px {hi}")),
+                ("bottom", format!("inset 0 2px {dk}, inset 0 1px {sh}")),
+                ("left", format!("inset -1px 0 {hi}")),
+                ("right", format!("inset 2px 0 {dk}, inset 1px 0 {sh}")),
+            ] {
+                let unpicked = flat(shadowed(
+                    &css,
+                    &format!("notebook > header.{side} > tabs > tab, "),
+                ));
+                assert!(
+                    unpicked.contains(&format!("{edge};")),
+                    "an unpicked {side} tab paints the page's edge over its own sides"
+                );
+            }
             assert!(rule(&css, "notebook > header.bottom {").contains("margin-top: -2px;"));
             assert!(rule(&css, "notebook > header.right {").contains("margin-left: -2px;"));
         }
@@ -586,9 +625,35 @@ mod tests {
         let raised = "box-shadow: inset 2px 2px #ffffff, inset -2px -2px #808080, \
                       inset 1px 1px #d4d0c8, inset -1px -1px #404040;";
         let gtk3 = sheet(&cs);
-        let gtk3 = rule(&gtk3, ".csd popover.background, popover.background");
+        let node = rule(&gtk3, ".csd popover.background, popover.background");
         for want in ["border: none;", "border-radius: 0;", raised] {
-            assert!(gtk3.contains(want), "GTK3: {want}");
+            assert!(node.contains(want), "GTK3: {want}");
+        }
+        let item = rule(&gtk3, "modelbutton.flat, modelbutton.flat:hover");
+        for want in [
+            "min-height: 13px;",
+            "padding: 2px 6px;",
+            "border-radius: 0;",
+        ] {
+            assert!(item.contains(want), "GTK3 menu item: {want}");
+        }
+        for (sel, pic) in [
+            (
+                "modelbutton check, modelbutton check:hover, modelbutton check:backdrop,\nmodelbutton check:active {",
+                "check_off",
+            ),
+            ("modelbutton check:checked, ", "check_on"),
+            ("modelbutton check:checked:disabled {", "check_on_greyed"),
+            (
+                "modelbutton radio, modelbutton radio:hover, modelbutton radio:backdrop,\nmodelbutton radio:active {",
+                "radio_off",
+            ),
+            ("modelbutton radio:checked, ", "radio_on"),
+        ] {
+            assert!(
+                rule(&gtk3, sel).contains(&format!("assets/{pic}.png")),
+                "{sel}"
+            );
         }
         let gtk4 = gtk4_bevels(&cs, TextUnits::ONE);
         let node = rule(&gtk4, "popover.background, popover.background:backdrop {");
@@ -961,46 +1026,55 @@ mod tests {
     #[test]
     fn a_horizontal_scale_takes_the_trackbars_pointed_thumb() {
         let cs = ColorScheme::default();
-        let css = sheet(&cs);
-        let thumb = rule(&css, "scale slider, scale slider:hover");
-        for want in [
-            "min-width: 11px;\n  min-height: 21px;",
-            "margin: -7px -6px -10px -6px;",
-            "background-image: -gtk-scaled(url(\"assets/scale_thumb.png\"), url(\"assets/scale_thumb@2.png\"));",
-            "box-shadow: none;",
-        ] {
-            assert!(thumb.contains(want), "{want}");
-        }
-        assert!(
-            rule(&css, "scale slider:active, scale slider:disabled")
-                .contains("assets/scale_thumb_speckled.png")
-        );
-        let square = rule(&css, "scale.horizontal.marks-before slider");
-        assert!(square.contains("background-image: none;"));
-        assert!(square.contains("margin: -9px -6px;"));
-        let held = rule(
-            &css,
-            "scale.horizontal.marks-before slider:active, scale.horizontal.marks-before slider:disabled",
-        );
-        for want in [
-            "margin: -9px -6px;",
-            "dither.png",
-            "background-repeat: repeat;",
-            "background-position: 0 0;",
-        ] {
-            assert!(held.contains(want), "held square thumb: {want}");
-        }
-        assert!(square.contains(&format!(
+        let raised = format!(
             "box-shadow: {};",
             stack(&edge_rings(&cs, EdgeStyle::ButtonRaised))
-        )));
-        assert!(
-            rule(
-                &css,
-                "scale.vertical slider, scale.vertical slider:hover, scale.vertical slider:active"
-            )
-            .contains("min-width: 21px;\n  min-height: 11px;\n  margin: -6px -9px;")
         );
+        for (css, assets, [thumb, speckled, square, held, vertical]) in [(
+            sheet(&cs),
+            "assets",
+            [
+                "scale slider, scale slider:hover",
+                "scale slider:active, scale slider:disabled",
+                "scale.horizontal.marks-before slider, ",
+                "scale.horizontal.marks-before slider:active",
+                "scale.vertical slider, scale.vertical slider:hover, scale.vertical slider:active",
+            ],
+        )] {
+            let pointed = rule(&css, thumb);
+            for want in [
+                "min-width: 11px;\n  min-height: 21px;".to_string(),
+                "margin: -7px -5px -10px -5px;".to_string(),
+                format!(
+                    "background-image: -gtk-scaled(url(\"{assets}/scale_thumb.png\"), url(\"{assets}/scale_thumb@2.png\"));"
+                ),
+                "box-shadow: none;".to_string(),
+            ] {
+                assert!(pointed.contains(&want), "{thumb}: {want}");
+            }
+            assert!(rule(&css, speckled).contains("/scale_thumb_speckled.png"));
+            let square = rule(&css, square);
+            for want in ["background-image: none;", "margin: -9px -5px;", &raised] {
+                assert!(square.contains(want), "square thumb: {want}");
+            }
+            for want in [
+                "margin: -9px -5px;",
+                "dither.png",
+                "background-repeat: repeat;",
+                "background-position: 0 0;",
+            ] {
+                assert!(rule(&css, held).contains(want), "held square thumb: {want}");
+            }
+            assert!(
+                rule(&css, vertical)
+                    .contains("min-width: 21px;\n  min-height: 11px;\n  margin: -5px -9px;"),
+                "{vertical}"
+            );
+            assert!(
+                rule(&css, "scale.horizontal {")
+                    .contains("padding-top: 12px; padding-bottom: 12px;")
+            );
+        }
 
         let files = assets(&cs, TextUnits::ONE);
         let tb = crate::trackbar::TrackBar::new(13, 18);
@@ -1055,11 +1129,18 @@ mod tests {
         let thumb = rule(&css, "scale slider, scale slider:hover");
         assert!(
             thumb.contains(
-                "min-width: 22px;\n  min-height: 42px;\n  margin: -14px -12px -24px -12px;"
+                "min-width: 22px;\n  min-height: 42px;\n  margin: -14px -10px -24px -10px;"
             )
         );
         assert!(
-            rule(&css, "scale.horizontal.marks-before slider").contains("margin: -19px -12px;")
+            rule(&css, "scale.horizontal.marks-before slider").contains("margin: -19px -10px;")
+        );
+        assert!(
+            rule(&css, "scale.horizontal {").contains("padding-top: 19px; padding-bottom: 24px;"),
+            "the scale holds the grown thumb"
+        );
+        assert!(
+            rule(&css, "scale.vertical {").contains("padding-left: 19px; padding-right: 19px;")
         );
         let one = decoded(&assets(&cs, TextUnits::ONE), "scale_thumb.png");
         let two = decoded(&assets(&cs, double), "scale_thumb.png");
@@ -1095,9 +1176,14 @@ mod tests {
         assert!(
             rule(&css, "frame > border.flat ~ label {").contains("margin-left: -6px; padding: 0;")
         );
+        assert!(
+            rule(&css, "frame > border.flat ~ label:dir(rtl)")
+                .contains("margin-left: 0; margin-right: -6px;")
+        );
         assert!(rule(&css, "frame {").contains("padding: 0 6px;"));
         assert!(rule(&css, "frame > border {").contains("margin: 0 -6px;"));
         assert!(rule(&css, "frame > label {").contains("padding: 0 2px;"));
+
         let files = assets(&cs, TextUnits::ONE);
         let pic = decoded(&files, "etched_border.png");
         assert_eq!((pic.0, pic.1), (5, 5));
@@ -1120,75 +1206,97 @@ mod tests {
 
     #[test]
     fn spin_buttons_hide_gtks_icons_under_the_classic_arrows() {
-        let css = sheet(&ColorScheme::default());
-        let button = rule(
-            &css,
-            "spinbutton:not(.vertical) button, spinbutton:not(.vertical) button:hover,",
-        );
-        for want in [
-            "color: transparent;",
-            "-gtk-icon-shadow: none;",
-            "background-position: 50% calc(50% - 0.5px);",
-        ] {
-            assert!(button.contains(want), "{want}");
-        }
-        for (sel, pic) in [
-            ("spinbutton:not(.vertical) button.up, ", "arrow_up"),
-            ("spinbutton:not(.vertical) button.down, ", "arrow_down"),
+        let cs = ColorScheme::default();
+        for (css, assets, button, [up, down, up_off, down_off, held, last]) in [
             (
-                "spinbutton:not(.vertical) button.up:disabled",
-                "arrow_up_greyed",
-            ),
-            (
-                "spinbutton:not(.vertical) button.down:disabled",
-                "arrow_down_greyed",
+                sheet(&cs),
+                "assets",
+                "spinbutton:not(.vertical) button, spinbutton:not(.vertical) button:hover,".to_string(),
+                [
+                    "spinbutton:not(.vertical) button.up, ".to_string(),
+                    "spinbutton:not(.vertical) button.down, ".to_string(),
+                    "spinbutton:not(.vertical) button.up:disabled".to_string(),
+                    "spinbutton:not(.vertical) button.down:disabled".to_string(),
+                    "spinbutton:not(.vertical) button:active, spinbutton:not(.vertical) button:backdrop:active".to_string(),
+                    "spinbutton:not(.vertical) button:dir(ltr):last-child".to_string(),
+                ],
             ),
         ] {
+            let node = rule(&css, &button);
+            for want in [
+                "color: transparent;",
+                "-gtk-icon-shadow: none;",
+                "background-position: 50% calc(50% - 0.5px);",
+            ] {
+                assert!(node.contains(want), "{button}: {want}");
+            }
+            for (sel, pic) in [
+                (&up, "arrow_up"),
+                (&down, "arrow_down"),
+                (&up_off, "arrow_up_greyed"),
+                (&down_off, "arrow_down_greyed"),
+            ] {
+                assert!(
+                    rule(&css, sel).contains(&format!(
+                        "background-image: -gtk-scaled(url(\"{assets}/{pic}.png\")"
+                    )),
+                    "{sel}"
+                );
+            }
             assert!(
-                rule(&css, sel).contains(&format!(
-                    "background-image: -gtk-scaled(url(\"assets/{pic}.png\")"
-                )),
-                "{sel}"
+                rule(&css, &held)
+                    .contains("background-position: calc(50% + 1px) calc(50% + 0.5px);")
             );
+            assert!(rule(&css, &last).contains("border-radius: 0;"), "{last}");
         }
-        assert!(
-            rule(&css, "spinbutton:not(.vertical) button:active, spinbutton:not(.vertical) button:backdrop:active")
-                .contains("background-position: calc(50% + 1px) calc(50% + 0.5px);")
-        );
-        assert!(
-            rule(&css, "spinbutton:not(.vertical) button:dir(ltr):last-child")
-                .contains("border-radius: 0;")
-        );
+    }
+
+    #[test]
+    fn a_field_is_odd_at_every_text_size_so_the_spin_arrows_sit_on_whole_pixels() {
+        let cs = ColorScheme::default();
+        for (size, field) in [(100, 15), (125, 19), (150, 23), (200, 31)] {
+            let u = TextUnits::new(size, 100);
+            let gtk3 = bevels(&cs, u);
+            for sel in ["entry, entry:focus", "spinbutton:not(.vertical) entry, "] {
+                assert!(
+                    rule(&gtk3, sel).contains(&format!("min-height: {field}px;")),
+                    "{size}%: {sel}"
+                );
+            }
+        }
     }
 
     #[test]
     fn a_switch_is_a_sunken_well_with_a_raised_thumb() {
         let cs = ColorScheme::default();
-        let css = sheet(&cs);
-        let well = rule(&css, "switch, switch:hover");
+        switch_rules(&cs, &sheet(&cs));
+    }
+
+    fn switch_rules(cs: &ColorScheme, css: &str) {
+        let well = rule(css, "switch, switch:hover");
         assert!(well.contains(&format!(
             "box-shadow: {};",
-            stack(&edge_rings(&cs, EdgeStyle::ButtonSunken))
+            stack(&edge_rings(cs, EdgeStyle::ButtonSunken))
         )));
         assert!(well.contains("background-color: @theme_base_color;"));
         assert!(well.contains("border-radius: 0;"));
         assert!(
-            rule(&css, "switch:checked, switch:backdrop:checked")
+            rule(css, "switch:checked, switch:backdrop:checked")
                 .contains("background-color: @theme_selected_bg_color;")
         );
         assert!(
-            rule(&css, "switch:disabled, switch:backdrop:disabled {")
+            rule(css, "switch:disabled, switch:backdrop:disabled {")
                 .contains("background-color: @theme_bg_color;")
         );
-        let slider = rule(&css, "switch slider, switch:hover slider");
+        let slider = rule(css, "switch slider, switch:hover slider");
         assert!(slider.contains(&format!(
             "box-shadow: {};",
-            stack(&edge_rings(&cs, EdgeStyle::ButtonRaised))
+            stack(&edge_rings(cs, EdgeStyle::ButtonRaised))
         )));
         assert!(slider.contains("margin: 2px;"));
         assert!(
             rule(
-                &css,
+                css,
                 "switch:disabled slider, switch:backdrop:disabled slider"
             )
             .contains("dither.png")
@@ -1219,6 +1327,20 @@ mod tests {
             rule(
                 &css,
                 "button.titlebutton.maximize + button.titlebutton.close,"
+            )
+            .contains("margin-left: -4px;")
+        );
+        assert!(
+            rule(
+                &css,
+                "button.titlebutton.maximize + button.titlebutton.minimize:dir(rtl)"
+            )
+            .contains("margin-left: -6px;")
+        );
+        assert!(
+            rule(
+                &css,
+                "button.titlebutton.close + button.titlebutton.maximize:dir(rtl),\nbutton.titlebutton.close + button.titlebutton.minimize:dir(rtl) {"
             )
             .contains("margin-left: -4px;")
         );

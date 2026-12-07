@@ -117,10 +117,14 @@ headerbar.default-decoration button.titlebutton, .default-decoration.titlebar:no
   -gtk-icon-shadow: none;
   -gtk-icon-transform: none;
 }
-/* Minimize and maximize touch, and close sits 2 px after them, over the header bar's 6 px spacing. */
+/* Minimize and maximize touch, and close sits 2 px after them, over the header bar's 6 px spacing.
+   A GTK3 box keeps its nodes in visual order, so right to left they run close, maximize, minimize. */
 button.titlebutton.minimize + button.titlebutton.maximize { margin-left: -6px; }
 button.titlebutton.maximize + button.titlebutton.close,
 button.titlebutton.minimize + button.titlebutton.close { margin-left: -4px; }
+button.titlebutton.maximize + button.titlebutton.minimize:dir(rtl) { margin-left: -6px; }
+button.titlebutton.close + button.titlebutton.maximize:dir(rtl),
+button.titlebutton.close + button.titlebutton.minimize:dir(rtl) { margin-left: -4px; }
 button.titlebutton.close > image, button.titlebutton.maximize > image, button.titlebutton.minimize > image {
   margin: -1px 0;
   color: transparent;
@@ -154,7 +158,7 @@ spinbutton:not(.vertical), spinbutton:focus:not(.vertical), spinbutton:backdrop:
   color: @theme_text_color;
   border: none;
   border-radius: 0;
-  min-height: 15px;
+  min-height: %field_h%;
   padding: 3px 5px;
   background-color: @theme_base_color;
   background-image: none;
@@ -162,7 +166,7 @@ spinbutton:not(.vertical), spinbutton:focus:not(.vertical), spinbutton:backdrop:
 }
 spinbutton:not(.vertical) { padding: 0 2px 0 0; }
 spinbutton:not(.vertical) entry, spinbutton:not(.vertical) entry:focus, spinbutton:not(.vertical) entry:backdrop {
-  min-height: 15px;
+  min-height: %field_h%;
   padding: 3px 3px 3px 5px;
   background: none;
   box-shadow: none;
@@ -182,8 +186,8 @@ treeview entry, treeview entry.flat, treeview entry:focus {
   box-shadow: none;
 }
 /* GTK draws its own +/- icons here and reads no -gtk-icon-source, so the icon is hidden and the
- * arrow is the background. The buttons are an odd number of pixels tall at 100% text: half a
- * pixel up keeps the 16 px arrow on whole pixels. */
+ * arrow is the background. A field's text height is odd at every text size, and so are the
+ * buttons: half a pixel up keeps the 16 px arrow on whole pixels. */
 spinbutton:not(.vertical) button, spinbutton:not(.vertical) button:hover,
 spinbutton:not(.vertical) button:active, spinbutton:not(.vertical) button:backdrop,
 spinbutton:not(.vertical) button:disabled, spinbutton:not(.vertical) button:backdrop:disabled {
@@ -420,6 +424,50 @@ popover.background:backdrop {
   border-radius: 0;
   box-shadow: %window_raised%;
 }
+/* A popover menu's items are square and as tall as a menu's, with the dialogs' check boxes and radios. */
+modelbutton.flat, modelbutton.flat:hover, modelbutton.flat:backdrop, modelbutton.flat:backdrop:hover {
+  min-height: 13px;
+  padding: 2px 6px;
+  border-radius: 0;
+}
+modelbutton check, modelbutton check:hover, modelbutton check:backdrop, modelbutton check:active,
+modelbutton check:disabled, modelbutton check:checked, modelbutton check:checked:hover,
+modelbutton check:checked:backdrop, modelbutton check:checked:active, modelbutton check:checked:disabled,
+modelbutton radio, modelbutton radio:hover, modelbutton radio:backdrop, modelbutton radio:active,
+modelbutton radio:disabled, modelbutton radio:checked, modelbutton radio:checked:hover,
+modelbutton radio:checked:backdrop, modelbutton radio:checked:active, modelbutton radio:checked:disabled {
+  min-width: %check_px%;
+  min-height: %check_px%;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  background-color: transparent;
+  background-clip: border-box;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: auto;
+  box-shadow: none;
+  -gtk-icon-source: none;
+  -gtk-icon-shadow: none;
+}
+modelbutton check, modelbutton check:hover, modelbutton check:backdrop,
+modelbutton check:active { background-image: %check_off%; }
+modelbutton check:checked, modelbutton check:checked:hover, modelbutton check:checked:backdrop,
+modelbutton check:checked:active { background-image: %check_on%; }
+modelbutton check:disabled { background-image: %check_off_greyed%; }
+modelbutton check:checked:disabled { background-image: %check_on_greyed%; }
+modelbutton radio, modelbutton radio:hover, modelbutton radio:backdrop, modelbutton radio:active,
+modelbutton radio:disabled, modelbutton radio:checked, modelbutton radio:checked:hover,
+modelbutton radio:checked:backdrop, modelbutton radio:checked:active, modelbutton radio:checked:disabled {
+  min-width: %radio_px%;
+  min-height: %radio_px%;
+}
+modelbutton radio, modelbutton radio:hover, modelbutton radio:backdrop,
+modelbutton radio:active { background-image: %radio_off%; }
+modelbutton radio:checked, modelbutton radio:checked:hover, modelbutton radio:checked:backdrop,
+modelbutton radio:checked:active { background-image: %radio_on%; }
+modelbutton radio:disabled { background-image: %radio_off_greyed%; }
+modelbutton radio:checked:disabled { background-image: %radio_on_greyed%; }
 
 notebook > header, notebook > header:backdrop {
   padding: 0;
@@ -430,6 +478,8 @@ notebook > header.top { box-shadow: inset 0 -1px @reprise_hilight; }
 notebook > header.top > tabs { margin: 0; padding: 0 2px; }
 notebook > header.top tabs:not(:only-child), notebook > header.top tabs:not(:only-child):first-child,
 notebook > header.top tabs:not(:only-child):last-child { margin: 0; }
+/* GTK paints a later inset shadow over an earlier one: an unpicked tab lists the page's edge
+ * last, so the edge runs unbroken past it. */
 notebook > header.top > tabs > tab, notebook > header.top > tabs > tab:hover,
 notebook > header.top > tabs > tab:backdrop, notebook > header.top tabs tab {
   min-height: 15px;
@@ -442,8 +492,8 @@ notebook > header.top > tabs > tab:backdrop, notebook > header.top tabs tab {
   outline-color: @theme_fg_color;
   outline-offset: -3px;
   background-color: @theme_bg_color;
-  box-shadow: inset 0 -1px @reprise_hilight, inset -2px 0 @reprise_shadow,
-    inset 1px 1px @reprise_hilight, inset -1px 0 @reprise_dk_shadow;
+  box-shadow: inset -2px 0 @reprise_shadow, inset 1px 1px @reprise_hilight,
+    inset -1px 0 @reprise_dk_shadow, inset 0 -1px @reprise_hilight;
 }
 notebook > header.top > tabs > tab:checked, notebook > header.top > tabs > tab:checked:hover,
 notebook > header.top > tabs > tab:backdrop:checked {
@@ -490,20 +540,20 @@ notebook > header.bottom > tabs > tab, notebook > header.bottom > tabs > tab:hov
 notebook > header.bottom > tabs > tab:backdrop {
   margin: 0 0 2px 0;
   padding: 2px 6px 1px 6px;
-  box-shadow: inset 0 2px @reprise_dk_shadow, inset 0 1px @reprise_shadow,
-    inset 1px 0 @reprise_hilight, inset -2px -2px @reprise_shadow, inset -1px -1px @reprise_dk_shadow;
+  box-shadow: inset 1px 0 @reprise_hilight, inset -2px -2px @reprise_shadow,
+    inset -1px -1px @reprise_dk_shadow, inset 0 2px @reprise_dk_shadow, inset 0 1px @reprise_shadow;
 }
 notebook > header.left > tabs > tab, notebook > header.left > tabs > tab:hover,
 notebook > header.left > tabs > tab:backdrop {
   margin: 0 0 0 2px;
-  box-shadow: inset -1px 0 @reprise_hilight, inset 1px 1px @reprise_hilight,
-    inset 0 -2px @reprise_shadow, inset 0 -1px @reprise_dk_shadow;
+  box-shadow: inset 1px 1px @reprise_hilight, inset 0 -2px @reprise_shadow,
+    inset 0 -1px @reprise_dk_shadow, inset -1px 0 @reprise_hilight;
 }
 notebook > header.right > tabs > tab, notebook > header.right > tabs > tab:hover,
 notebook > header.right > tabs > tab:backdrop {
   margin: 0 2px 0 0;
-  box-shadow: inset 2px 0 @reprise_dk_shadow, inset 1px 0 @reprise_shadow,
-    inset 0 1px @reprise_hilight, inset -2px -2px @reprise_shadow, inset -1px -1px @reprise_dk_shadow;
+  box-shadow: inset 0 1px @reprise_hilight, inset -2px -2px @reprise_shadow,
+    inset -1px -1px @reprise_dk_shadow, inset 2px 0 @reprise_dk_shadow, inset 1px 0 @reprise_shadow;
 }
 notebook > header.bottom > tabs > tab:checked, notebook > header.bottom > tabs > tab:checked:hover,
 notebook > header.bottom > tabs > tab:backdrop:checked {
@@ -546,6 +596,7 @@ frame > label { padding: 0 2px; }
  * moves back to the side. */
 frame > border.flat { margin: 0 -6px; border: none; border-image: none; padding: 0; box-shadow: none; }
 frame > border.flat ~ label { margin-left: -6px; padding: 0; }
+frame > border.flat ~ label:dir(rtl) { margin-left: 0; margin-right: -6px; }
 .frame, .frame:backdrop, scrolledwindow.frame, scrolledwindow.frame:backdrop {
   border: none;
   border-radius: 0;
@@ -668,6 +719,9 @@ scale trough, scale trough:backdrop, scale trough:disabled {
 }
 scale.horizontal trough { min-height: 4px; }
 scale.vertical trough { min-width: 4px; }
+/* The padding holds the thumb, which grows with the text. */
+scale.horizontal { padding-top: %scale_pad_above%; padding-bottom: %scale_pad_below%; }
+scale.vertical { padding-left: %scale_pad_across%; padding-right: %scale_pad_across%; }
 scale fill, scale fill:backdrop, scale highlight, scale highlight:backdrop,
 scale fill:disabled, scale highlight:disabled {
   border: none;
