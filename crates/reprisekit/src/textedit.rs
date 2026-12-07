@@ -568,6 +568,10 @@ pub enum Caret {
     Unfocused,
     Hidden,
     Shown,
+    /// Read-only text the user may select: draws its selection like a focused edit, but has no
+    /// caret, takes no preedit and reports no [`TextSpot`], so the input method stays on the field
+    /// that has the focus.
+    Inert,
 }
 
 impl Caret {
@@ -580,6 +584,11 @@ impl Caret {
     }
 
     pub fn focused(self) -> bool {
+        matches!(self, Caret::Hidden | Caret::Shown)
+    }
+
+    /// Whether the selection draws: a focused edit's, or an [`Caret::Inert`] one's.
+    pub fn shows_selection(self) -> bool {
         self != Caret::Unfocused
     }
 

@@ -321,7 +321,7 @@ impl Explorer {
         if let Some(reply) = self.nav_row_press(x, y, ctx) {
             return reply;
         }
-        if let Some(reply) = self.pane_press(x, y, ctx) {
+        if let Some(reply) = self.pane_press(x, y, mods.shift, ctx) {
             return reply;
         }
 
