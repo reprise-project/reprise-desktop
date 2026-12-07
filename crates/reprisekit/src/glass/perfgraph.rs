@@ -2,7 +2,7 @@
 //! shaded below, and a meter as such a graph holding its level across its width. A peak meter's
 //! inside is green rising from the foot, deeper at the foot, with a sheen down its middle.
 
-use crate::perfart::{self, Graph, GraphInk, PerfLook};
+use crate::perfart::{self, Graph, GraphInk, Peak, PerfLook};
 use crate::raster::Canvas;
 use crate::shape::{self, Stops, centre, mix, premul};
 use crate::theme::{Color, ColorScheme};
@@ -56,9 +56,9 @@ fn meter(fraction: f64, cs: &ColorScheme, w: i32, h: i32, label_h: i32, d: i32) 
     c
 }
 
-/// The inside of a peak meter: a faint well, lit from the foot to `level`; grey when not
-/// `enabled`.
-pub fn peak(level: f64, enabled: bool, cs: &ColorScheme, w: i32, h: i32, d: i32) -> Canvas {
+/// The inside of a peak meter: a faint well, lit from the foot to its level, its hold a lit row
+/// above; grey when not enabled.
+pub fn peak(pk: &Peak, cs: &ColorScheme, w: i32, h: i32, d: i32) -> Canvas {
     let (dw, dh) = (w.max(1) * d, h.max(1) * d);
     let paper = premul(cs.window, 255);
     let text = premul(cs.window_text, 255);
@@ -66,15 +66,19 @@ pub fn peak(level: f64, enabled: bool, cs: &ColorScheme, w: i32, h: i32, d: i32)
     let grey = mix(paper, text, 0.35);
     let green = [(0.0, premul(PEAK_LOW, 255)), (1.0, premul(PEAK_HIGH, 255))];
     let white = premul(Color::rgb(0xFF, 0xFF, 0xFF), 255);
-    let top = f64::from(dh) * (1.0 - level.clamp(0.0, 1.0));
+    let top = f64::from(dh) * (1.0 - pk.level.clamp(0.0, 1.0));
+    let held = pk.hold.map(|v| perfart::hold_rows(v, dh, d));
     let (wf, hf) = (f64::from(w.max(1)), f64::from(h.max(1)));
     let mut c = Canvas::new(dw as u32, dh as u32);
     for y in 0..dh {
-        let lit = (f64::from(y) + 1.0 - top).clamp(0.0, 1.0);
+        let mut lit = (f64::from(y) + 1.0 - top).clamp(0.0, 1.0);
+        if held.as_ref().is_some_and(|r| r.contains(&y)) {
+            lit = 1.0;
+        }
         let t = 1.0 - (centre(y, d) + 0.5) / hf;
         for x in 0..dw {
             let across = ((centre(x, d) + 0.5) / wf * 2.0 - 1.0).abs();
-            let body = match enabled {
+            let body = match pk.enabled {
                 true => mix(Stops(&green).at(t), white, PEAK_SHEEN * (1.0 - across)),
                 false => grey,
             };
@@ -136,7 +140,12 @@ mod tests {
     fn a_peak_meter_lights_from_the_foot_in_green_and_greys_when_off() {
         let cs = super::super::colors(Mode::Light);
         for d in [1, 2] {
-            let c = peak(0.5, true, &cs, 5, 40, d);
+            let at = |level, enabled| Peak {
+                level,
+                hold: None,
+                enabled,
+            };
+            let c = peak(&at(0.5, true), &cs, 5, 40, d);
             let (top, foot) = (c.get(2 * d, 2 * d), c.get(2 * d, 38 * d));
             assert_ne!(top, foot, "@{d}: lit only from the foot");
             let g = (foot >> 8) & 0xFF;
@@ -146,7 +155,7 @@ mod tests {
             );
             let edge = c.get(0, 38 * d);
             assert!((edge >> 8) & 0xFF < g, "@{d}: the sheen is in the middle");
-            let off = peak(0.5, false, &cs, 5, 40, d);
+            let off = peak(&at(0.5, false), &cs, 5, 40, d);
             let f = off.get(2 * d, 38 * d);
             assert_eq!((f >> 16) & 0xFF, f & 0xFF, "@{d}: greyed when off");
         }
@@ -177,7 +186,12 @@ mod tests {
                 }
                 for (f, on) in [(0.0, true), (0.37, true), (1.0, true), (0.37, false)] {
                     let key = format!("{mode:?} peak {f} {on} @{d}");
-                    got.push((key, fnv(&peak(f, on, &cs, 5, 60, d))));
+                    let pk = Peak {
+                        level: f,
+                        hold: None,
+                        enabled: on,
+                    };
+                    got.push((key, fnv(&peak(&pk, &cs, 5, 60, d))));
                 }
             }
         }

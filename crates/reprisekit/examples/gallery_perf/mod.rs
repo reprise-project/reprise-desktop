@@ -74,6 +74,7 @@ pub fn render(scale: i32) -> Canvas {
             let lay = peakmeter::layout(Rect::new(x, y + 8, peakmeter::WIDTH, 104));
             let m = PeakMeter {
                 level: *level,
+                hold: None,
                 enabled: *enabled,
             };
             peakmeter::draw(&mut c, &p, &m, &lay);

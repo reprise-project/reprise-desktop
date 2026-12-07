@@ -1077,6 +1077,7 @@ mod tests {
         let on = |level| {
             Some(PeakMeter {
                 level,
+                hold: None,
                 enabled: true,
             })
         };
@@ -1091,6 +1092,7 @@ mod tests {
                 on(0.0),
                 Some(PeakMeter {
                     level: 0.0,
+                    hold: None,
                     enabled: false,
                 }),
             ],

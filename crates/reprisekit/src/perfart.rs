@@ -1,6 +1,8 @@
 //! What a look's performance graphs are drawn from: a usage history ([`Graph`]) scrolling in from
 //! the right over a grid that scrolls with it, and a level meter, plus the geometry both share.
 
+use std::sync::Arc;
+
 use crate::raster::Canvas;
 use crate::shape::{self, Px};
 use crate::theme::{Color, ColorScheme};
@@ -25,9 +27,27 @@ pub type GraphPainter = fn(&Graph, &ColorScheme, i32, i32, i32) -> Canvas;
 /// tall at its foot for the value the control writes there: `(fraction, cs, w, h, label_h, d)`.
 pub type MeterPainter = fn(f64, &ColorScheme, i32, i32, i32, i32) -> Canvas;
 
-/// Paints the inside of a peak meter `w` x `h` design px at `d`, lit from the foot to `level`
-/// (0 to 1), greyed when not `enabled`: `(level, enabled, cs, w, h, d)`.
-pub type PeakPainter = fn(f64, bool, &ColorScheme, i32, i32, i32) -> Canvas;
+/// What a peak meter shows: its level and held peak, 0 (silent) to 1 (full scale).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Peak {
+    pub level: f64,
+    /// A louder peak held above the level as a mark; `None` draws none.
+    pub hold: Option<f64>,
+    /// False greys the light.
+    pub enabled: bool,
+}
+
+/// Paints the inside of a peak meter `w` x `h` design px at `d`, lit from the foot to the peak's
+/// level with its hold marked: `(peak, cs, w, h, d)`.
+pub type PeakPainter = Arc<dyn Fn(&Peak, &ColorScheme, i32, i32, i32) -> Canvas + Send + Sync>;
+
+/// The device rows a hold at `hold` marks in a light `dh` device px tall at `d`: one design px
+/// whose top is at the hold's height, kept inside the light.
+pub fn hold_rows(hold: f64, dh: i32, d: i32) -> std::ops::Range<i32> {
+    let top = (f64::from(dh) * (1.0 - hold.clamp(0.0, 1.0))).round() as i32;
+    let top = top.clamp(0, (dh - d).max(0));
+    top..(top + d).min(dh)
+}
 
 /// The band under a meter that holds its value, at 100% text.
 pub const METER_LABEL_H: i32 = 16;

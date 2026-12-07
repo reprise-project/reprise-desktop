@@ -625,26 +625,36 @@ pub fn draw_perf_meter(
     text.draw(c, label, value, false, ink, Align::Center, px);
 }
 
-/// A peak meter in `r`: a sunken field lit from the foot to `level` (0 to 1), in the style's
-/// [`crate::perfart::PeakPainter`], else Classic's selection colour; greyed when not `enabled`.
-pub fn draw_peak_meter(c: &mut Canvas, p: &Paint, r: Rect, level: f64, enabled: bool) {
+/// A peak meter in `r`: a sunken field lit from the foot to the peak's level with its hold
+/// marked, in the style's [`crate::perfart::PeakPainter`], else Classic's selection colour.
+pub fn draw_peak_meter(c: &mut Canvas, p: &Paint, r: Rect, pk: &crate::perfart::Peak) {
     let inner = r.inset(2);
     draw_field_frame(c, p, r, p.cs.window);
-    if let Some(paint) = p.look.style().and_then(|st| st.peak) {
+    if let Some(paint) = p.look.style().and_then(|st| st.peak.as_ref()) {
         let d = p.s * c.scale();
-        let art = paint(level, enabled, p.cs, inner.width, inner.height, d);
+        let art = paint(pk, p.cs, inner.width, inner.height, d);
         c.blit_over(inner.x * p.s, inner.y * p.s, &art.at_scale(c.scale()));
         return;
     }
-    let lit = (level.clamp(0.0, 1.0) * f64::from(inner.height)).round() as i32;
-    let ink = if enabled {
+    let ink = if pk.enabled {
         p.cs.hilight
     } else {
         p.cs.gray_text
     };
     c.fill_rect(inner.scaled(p.s), p.cs.window);
+    let lit = (pk.level.clamp(0.0, 1.0) * f64::from(inner.height)).round() as i32;
     let bar = Rect::new(inner.x, inner.bottom() - lit, inner.width, lit);
     c.fill_rect(bar.scaled(p.s), ink);
+    if let Some(hold) = pk.hold {
+        let rows = crate::perfart::hold_rows(hold, inner.height, 1);
+        let mark = Rect::new(
+            inner.x,
+            inner.y + rows.start,
+            inner.width,
+            rows.len() as i32,
+        );
+        c.fill_rect(mark.scaled(p.s), ink);
+    }
 }
 
 fn perf_look(p: &Paint) -> crate::perfart::PerfLook {

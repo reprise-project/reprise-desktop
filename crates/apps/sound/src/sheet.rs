@@ -513,7 +513,11 @@ impl Sheet {
                     true => levels.get(&t).copied().unwrap_or(0.0),
                     false => 0.0,
                 };
-                Some(PeakMeter { level, enabled })
+                Some(PeakMeter {
+                    level,
+                    hold: None,
+                    enabled,
+                })
             })
             .collect()
     }
@@ -1883,6 +1887,7 @@ mod tests {
         let on = |level| {
             Some(PeakMeter {
                 level,
+                hold: None,
                 enabled: true,
             })
         };
@@ -1893,6 +1898,7 @@ mod tests {
         );
         let flat = Some(PeakMeter {
             level: 0.0,
+            hold: None,
             enabled: false,
         });
         assert_eq!(

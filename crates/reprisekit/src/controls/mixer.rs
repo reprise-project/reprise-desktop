@@ -654,6 +654,7 @@ fn column_layout(
 fn column_meter(col: &Column, cl: &ColumnLayout, level: f64) -> PeakMeter {
     PeakMeter {
         level,
+        hold: None,
         enabled: col.live && !(cl.button && col.checked),
     }
 }
