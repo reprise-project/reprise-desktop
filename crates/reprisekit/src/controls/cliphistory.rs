@@ -1,6 +1,6 @@
 //! The clipboard history popup: a flyout panel ([`crate::flyout`]) with a
-//! filter field on top and a list box of what was copied, newest first. A
-//! row is a one-line text preview or an image's size, its icon slot
+//! filter field on top, grey "Search" while empty, and a list box of what
+//! was copied, newest first. A row is a one-line text preview or an image's size, its icon slot
 //! holding the image's thumbnail. Typing filters the rows with `fuzzy`;
 //! Up, Down, Page Up and Page Down move the highlight, Enter picks it,
 //! Delete removes it, Escape closes. Pure: the host owns the history and
@@ -84,6 +84,7 @@ impl ClipHistory {
             icons: Vec::new(),
             bar: RowBar::default(),
         };
+        m.edit.set_cue(crate::controls::searchfield::cue());
         m.refilter();
         m
     }

@@ -81,6 +81,7 @@ pub struct Entry {
     pub emoji: &'static str,
     pub name: &'static str,
     pub shortcodes: &'static [&'static str],
+    pub group: emojis::Group,
 }
 
 impl Entry {
@@ -93,6 +94,7 @@ impl Entry {
             emoji: e.as_str(),
             name: e.name(),
             shortcodes: SHORTCODES.with(|m| m.get(e.as_str()).copied().unwrap_or(&[])),
+            group: e.group(),
         }
     }
 }
