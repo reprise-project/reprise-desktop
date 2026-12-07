@@ -195,6 +195,8 @@ pub struct TaskbarState {
     pub task_hot: Option<usize>,
     pub task_pressed: Option<usize>,
     pub task_hot_x: Option<i32>,
+    /// The lit task button's spot strength while it fades in, 0 to 1; None draws it whole.
+    pub task_spot_fade: Option<f32>,
     /// Per task button, px it is drawn along the bar from its slot while sliding; empty or 0 draws it in place.
     pub task_shift: Vec<i32>,
     /// The dragged task button: its index and px along the bar it is drawn at, over the others; its own slot draws empty.
@@ -256,6 +258,7 @@ impl TaskbarState {
             task_hot,
             task_pressed,
             task_hot_x,
+            task_spot_fade,
             task_shift,
             task_float,
             task_progress,
@@ -325,7 +328,7 @@ impl TaskbarState {
                 && a.glow == b.glow
                 && icon(&a.icon, &b.icon)
         };
-        let lit = if *task_hot_x == other.task_hot_x {
+        let lit = if *task_hot_x == other.task_hot_x && *task_spot_fade == other.task_spot_fade {
             [None; 4]
         } else {
             [*task_hot, other.task_hot, *task_pressed, other.task_pressed]

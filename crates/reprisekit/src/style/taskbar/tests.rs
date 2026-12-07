@@ -46,6 +46,7 @@ fn state_with_tasks(titles: &[&str]) -> TaskbarState {
         task_hot: None,
         task_pressed: None,
         task_hot_x: None,
+        task_spot_fade: None,
         task_shift: Vec::new(),
         task_float: None,
         task_progress: Vec::new(),
@@ -144,6 +145,7 @@ fn label_in(c: &mut Canvas, s: &Style, frame: Rect, state: State, sc: i32) {
                 x: frame.x,
                 right: frame.right(),
                 pointer: None,
+                strength: 1.0,
             };
             let spot = Spot {
                 fit,

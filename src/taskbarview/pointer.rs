@@ -69,6 +69,8 @@ impl State {
             strip_was |= was.4;
             strip_now |= want.4;
             if was != want {
+                bar.spot_fade =
+                    crate::taskbar::spot_fade(bar.spot_fade, was.3, want.3, now, fade_in);
                 (
                     bar.start_hot,
                     bar.quick_hot,

@@ -148,6 +148,7 @@ pub fn render_glass_frames() -> Canvas {
                 task_hot: hot.then_some(2),
                 task_pressed: None,
                 task_hot_x: None,
+                task_spot_fade: None,
                 task_shift: Vec::new(),
                 task_float: None,
                 task_progress: Vec::new(),
@@ -215,6 +216,7 @@ pub fn render_glass_frames() -> Canvas {
             task_hot: None,
             task_pressed: None,
             task_hot_x: None,
+            task_spot_fade: None,
             task_shift: Vec::new(),
             task_float: None,
             task_progress: Vec::new(),
@@ -515,6 +517,7 @@ pub fn render_glass_task_rows() -> Canvas {
             task_hot: hot,
             task_pressed: pressed,
             task_hot_x: None,
+            task_spot_fade: None,
             task_shift: Vec::new(),
             task_float: None,
             task_progress: Vec::new(),
@@ -541,7 +544,7 @@ pub fn render_glass_task_rows() -> Canvas {
     c
 }
 
-/// Glass's lit task buttons over the striped backdrop with the spot under the pointer at several offsets, one 930 px bar each; each icon is a square in its own colour that the button glows in. The orb's buffer goes over each bar.
+/// Glass's lit task buttons over the striped backdrop with the spot under the pointer at several offsets and once half faded in, one 930 px bar each; each icon is a square in its own colour that the button glows in. The orb's buffer goes over each bar.
 pub fn render_glass_spots() -> Canvas {
     use reprisekit::taskbar::{TaskEntry, TaskRow, TaskbarCounts, TaskbarLayout, TaskbarState};
     let text = TextRenderer::load(&FontConfig::default());
@@ -570,20 +573,49 @@ pub fn render_glass_spots() -> Canvas {
         Option<usize>,
         Option<usize>,
         i32,
+        Option<f32>,
     );
-    let rows: [Row; 8] = [
-        (&[1, 1, 3, 1], one, false, None, Some(0), None, 10),
-        (&[1, 1, 3, 1], one, false, None, Some(0), None, 50),
-        (&[1, 1, 3, 1], one, false, Some(1), Some(1), None, 10),
-        (&[1, 1, 3, 1], one, false, None, Some(2), None, 56),
-        (&[1, 1, 1, 1], labelled, false, None, Some(1), None, 20),
-        (&[1, 1, 1, 1], labelled, false, None, Some(1), None, 140),
-        (&[1, 1, 3, 1], one, true, None, Some(1), None, 10),
-        (&[1, 1, 3, 1], one, true, None, None, Some(1), 34),
+    let rows: [Row; 9] = [
+        (&[1, 1, 3, 1], one, false, None, Some(0), None, 10, None),
+        (
+            &[1, 1, 3, 1],
+            one,
+            false,
+            None,
+            Some(0),
+            None,
+            10,
+            Some(0.5),
+        ),
+        (&[1, 1, 3, 1], one, false, None, Some(0), None, 50, None),
+        (&[1, 1, 3, 1], one, false, Some(1), Some(1), None, 10, None),
+        (&[1, 1, 3, 1], one, false, None, Some(2), None, 56, None),
+        (
+            &[1, 1, 1, 1],
+            labelled,
+            false,
+            None,
+            Some(1),
+            None,
+            20,
+            None,
+        ),
+        (
+            &[1, 1, 1, 1],
+            labelled,
+            false,
+            None,
+            Some(1),
+            None,
+            140,
+            None,
+        ),
+        (&[1, 1, 3, 1], one, true, None, Some(1), None, 10, None),
+        (&[1, 1, 3, 1], one, true, None, None, Some(1), 34, None),
     ];
-    let mut c = blurred_stripes(950, 440);
+    let mut c = blurred_stripes(950, 490);
     let mut y = 0;
-    for (stacks, row, is_small, active, hot, held, x) in rows {
+    for (stacks, row, is_small, active, hot, held, x, fade) in rows {
         let mut theme = full.clone();
         if is_small {
             theme.metrics.taskbar_height = reprisekit::glass::SMALL_TASKBAR_HEIGHT;
@@ -636,6 +668,7 @@ pub fn render_glass_spots() -> Canvas {
             task_hot: hot,
             task_pressed: held,
             task_hot_x: Some(x),
+            task_spot_fade: fade,
             task_shift: Vec::new(),
             task_float: None,
             task_progress: Vec::new(),

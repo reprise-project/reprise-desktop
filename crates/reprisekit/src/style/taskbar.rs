@@ -249,6 +249,7 @@ pub(crate) fn draw_taskbar_on(
             && fronts[i].0.right() == fronts[i + 1].0.x
     };
     let pointer = |r: Rect| state.task_hot_x.map(|x| r.x + x * s);
+    let strength = state.task_spot_fade.unwrap_or(1.0);
     let order = (0..count)
         .filter(|&i| !floated(i))
         .chain(float.map(|(f, _)| f));
@@ -283,6 +284,7 @@ pub(crate) fn draw_taskbar_on(
                     x: r.x,
                     right: r.right(),
                     pointer: pointer(*r),
+                    strength,
                 };
                 draw_task_button(canvas, style, task, Part::TaskButton, *r, st, span, s);
             }
@@ -308,6 +310,7 @@ pub(crate) fn draw_taskbar_on(
             x: r.x + pair,
             right: edges.last().map_or(r.right() - pair, |e| e.right()),
             pointer: pointer(*r),
+            strength,
         };
         let lit_edges = style
             .task_spot()

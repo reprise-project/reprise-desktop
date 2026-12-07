@@ -638,7 +638,8 @@ suspend_after = 0            # run [power] standby
 # window_open_ms = 250       # 0 to 2000; 0 is no animation
 # window_close_ms = 200      # 0 to 2000; 0 is no animation
 # window_scale = 0.95        # 0.8 to 1.0: the size an opening window starts at
-# hover_fade = true          # caption buttons and Start fade their highlight
+# hover_fade = true          # caption buttons and Start fade their highlight, and a
+#                            # task button's spot fades in
 # hover_in_ms = 120          # 0 to 2000; 0 lights at once
 # hover_out_ms = 250         # 0 to 2000; 0 goes dark at once
 # taskbar_slide = true       # task buttons slide aside as a drag reorders them, and the

@@ -31,15 +31,15 @@ impl State {
         Some(self.pointer_location().x as i32 - s.x - r.x)
     }
 
+    /// Arm the spot tick if `tree`'s spot lags the pointer or was drawn part-faded.
     pub(super) fn spot_moved(&mut self, tree: TreeId) {
         let spot = (self.config.theme.look.style()).is_some_and(|s| s.task_spot().is_some());
         let Some(bar) = self.bar(tree).filter(|_| spot) else {
             return;
         };
         let armed = self.bar_shared.spot_timer.is_some();
-        if crate::taskbar::spot_due(bar.task_hot_x_drawn, bar.task_hot_x, armed)
-            != crate::taskbar::SpotStep::Arm
-        {
+        let (drawn, x, fading) = (bar.task_hot_x_drawn, bar.task_hot_x, bar.spot_fading);
+        if crate::taskbar::spot_due(drawn, x, fading, armed) != crate::taskbar::SpotStep::Arm {
             return;
         }
         let token = self
@@ -58,7 +58,7 @@ impl State {
         self.bar_shared.spot_timer = None;
         let due: Vec<TreeId> = (self.bars.iter())
             .filter(|b| {
-                crate::taskbar::spot_due(b.task_hot_x_drawn, b.task_hot_x, false)
+                crate::taskbar::spot_due(b.task_hot_x_drawn, b.task_hot_x, b.spot_fading, false)
                     == crate::taskbar::SpotStep::Arm
             })
             .map(|b| b.tree)
@@ -107,6 +107,7 @@ impl State {
             bar.start_mix = None;
             bar.drawn = None;
             bar.orb_up = None;
+            bar.spot_fading = false;
             bar.layout = empty_layout();
             return BarLook::of(&self.scene, bar) != before;
         }
@@ -329,6 +330,9 @@ impl State {
             })
         });
         bar.task_hot_x_drawn = bar.task_hot_x.filter(|_| spot);
+        let task_spot_fade =
+            (spot && !bar.spot_fade.settled(now)).then(|| bar.spot_fade.value(now) as f32);
+        bar.spot_fading = task_spot_fade.is_some();
         let (task_shift, task_float) = taskslide::draw_state(bar, Instant::now());
         let pid = |w: WindowId| self.client_pid(w).and_then(|p| u32::try_from(p).ok());
         let any_shown = self.launcher_entries.any_shown();
@@ -389,6 +393,7 @@ impl State {
             task_hot,
             task_pressed: bar.task_held,
             task_hot_x: bar.task_hot_x_drawn,
+            task_spot_fade,
             task_shift,
             task_float,
             task_progress,
