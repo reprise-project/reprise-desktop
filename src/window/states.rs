@@ -387,9 +387,6 @@ impl State {
         }
         let here = self.on_current_desktop(w);
         self.scene.set_enabled(tree, !on && mapped && here);
-        if !on {
-            self.window_restoring(w);
-        }
         let ring = if on { shown } else { self.ripple_frame(w) };
         if let Some(r) = ring {
             self.water_ring(r);
@@ -404,10 +401,17 @@ impl State {
                 self.unfocus();
                 self.focus_top();
             }
-        } else if focus {
-            self.focus_window(w);
         } else {
-            self.place_behind_focus(w);
+            if focus {
+                self.focus_window(w);
+            } else {
+                self.place_behind_focus(w);
+            }
+            // Once restacked: a focused fullscreen window is back in its own layer. One brought
+            // from another desktop shows with the desktop switch's picture instead.
+            if here {
+                self.window_restoring(w);
+            }
         }
         self.redraw_taskbars();
     }
