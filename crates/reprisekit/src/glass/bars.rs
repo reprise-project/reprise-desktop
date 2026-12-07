@@ -1,4 +1,4 @@
-//! Glass's progress bar and trackbar parts, drawn at the style's scale.
+//! Glass's progress bar, share bar and trackbar parts, drawn at the style's scale.
 
 use crate::raster::{Canvas, Insets};
 use crate::shape::{
@@ -37,14 +37,22 @@ const TROUGH_EDGE_LIGHT: f64 = 0.85;
 const FILL_W: i32 = 53;
 const FILL_H: i32 = 16;
 const FILL_MID_COL: f64 = 26.0;
-const FILL_MID: Color = Color::rgb(0x00, 0xCE, 0x31);
-const FILL_SIDE: Color = Color::rgb(0x00, 0xAA, 0x2A);
-const FILL_END: Color = Color::rgb(0x27, 0xC8, 0x41);
+const PROGRESS_FILL: Fill = Fill {
+    mid: Color::rgb(0x00, 0xCE, 0x31),
+    side: Color::rgb(0x00, 0xAA, 0x2A),
+    end: Color::rgb(0x27, 0xC8, 0x41),
+    lift: Color::rgb(0x5A, 0xFF, 0x64),
+};
+const SHARE_FILL: Fill = Fill {
+    mid: Color::rgb(0x1B, 0xA9, 0xC6),
+    side: Color::rgb(0x0A, 0x86, 0xA6),
+    end: Color::rgb(0x3C, 0xBC, 0xD4),
+    lift: Color::rgb(0x6E, 0xE6, 0xF8),
+};
 const FILL_FALL: f64 = 20.0;
 const FILL_END_COLS: f64 = 5.0;
 const FILL_GLOSS: [(f64, f64); 3] = [(1.0, 0.80), (2.0, 0.76), (5.0, 0.61)];
 const FILL_GLOSS_END: f64 = 5.5;
-const FILL_LIFT: Color = Color::rgb(0x5A, 0xFF, 0x64);
 const FILL_LIFT_MAX: f64 = 0.3;
 const FILL_LIFT_FROM: f64 = 10.5;
 const GLINT_W: i32 = 40;
@@ -107,10 +115,11 @@ const GREYED_FACE: Color = Color::rgb(0xF3, 0xF4, 0xF4);
 type Paint = fn(i32) -> PartImage;
 
 /// Each bar part with its painter.
-pub fn parts() -> [(Part, Paint); 7] {
+pub fn parts() -> [(Part, Paint); 8] {
     [
         (Part::ProgressBar, bar_part),
-        (Part::ProgressChunk, fill_part),
+        (Part::ProgressChunk, progress_fill_part),
+        (Part::ShareChunk, share_fill_part),
         (Part::ProgressGlint, glint_part),
         (Part::TrackbarTrack, track_part),
         (Part::TrackbarThumb, thumb_part),
@@ -126,8 +135,18 @@ fn bar_part(d: i32) -> PartImage {
         .at_scale(d)
 }
 
-fn fill_part(d: i32) -> PartImage {
-    PartImage::new(progress_fill(d), &[State::Normal], Layout::Vertical)
+fn progress_fill_part(d: i32) -> PartImage {
+    fill_part(&PROGRESS_FILL, d)
+}
+
+/// The teal fill of a share bar ([`crate::look::widgets::draw_share_bar`]), in the progress
+/// fill's shape.
+fn share_fill_part(d: i32) -> PartImage {
+    fill_part(&SHARE_FILL, d)
+}
+
+fn fill_part(ink: &Fill, d: i32) -> PartImage {
+    PartImage::new(fill(ink, d), &[State::Normal], Layout::Vertical)
         .sizing(Insets::new(26, 6, 26, 5))
         .clip_ends()
         .at_scale(d)
@@ -233,7 +252,16 @@ fn progress_bar(d: i32) -> Canvas {
     })
 }
 
-fn progress_fill(d: i32) -> Canvas {
+/// A bar fill's inks: its middle column, its sides, the glow at its ends and the lift along its
+/// foot.
+struct Fill {
+    mid: Color,
+    side: Color,
+    end: Color,
+    lift: Color,
+}
+
+fn fill(ink: &Fill, d: i32) -> Canvas {
     let last = f64::from(FILL_W - 1);
     let white = grey(255.0);
     draw(FILL_W, FILL_H, d, |x, y| {
@@ -241,13 +269,13 @@ fn progress_fill(d: i32) -> Canvas {
         // The middle column stays flat so that it stretches cleanly.
         let off = ((u - FILL_MID_COL).abs() - 0.5).max(0.0);
         let body = mix(
-            opaque(FILL_MID),
-            opaque(FILL_SIDE),
+            opaque(ink.mid),
+            opaque(ink.side),
             (off / FILL_FALL).min(1.0).powi(2),
         );
         let from_end = u.min(last - u).max(0.0);
         let body = if from_end < FILL_END_COLS {
-            mix(body, opaque(FILL_END), 0.5_f64.powf(from_end))
+            mix(body, opaque(ink.end), 0.5_f64.powf(from_end))
         } else {
             body
         };
@@ -255,7 +283,7 @@ fn progress_fill(d: i32) -> Canvas {
             mix(body, white, share_at(&FILL_GLOSS, v))
         } else if v > FILL_LIFT_FROM {
             let k = (v - FILL_LIFT_FROM) / (f64::from(FILL_H - 1) - FILL_LIFT_FROM);
-            mix(body, opaque(FILL_LIFT), FILL_LIFT_MAX * k.min(1.0).powi(2))
+            mix(body, opaque(ink.lift), FILL_LIFT_MAX * k.min(1.0).powi(2))
         } else {
             body
         }
@@ -407,7 +435,9 @@ mod tests {
     use crate::interfaces::theme_for;
     use crate::look::Paint;
     use crate::look::styled::fixture::doubles;
-    use crate::look::widgets::{draw_progress, draw_trackbar, draw_vertical_trackbar};
+    use crate::look::widgets::{
+        draw_progress, draw_share_bar, draw_trackbar, draw_vertical_trackbar,
+    };
     use crate::pointer::Interaction;
     use crate::raster::Rect;
     use crate::trackbar::{self, TrackBar};
@@ -420,9 +450,10 @@ mod tests {
         parts().into_iter().find(|(q, _)| *q == p).unwrap().1(d)
     }
 
-    const PARTS: [Part; 7] = [
+    const PARTS: [Part; 8] = [
         Part::ProgressBar,
         Part::ProgressChunk,
+        Part::ShareChunk,
         Part::ProgressGlint,
         Part::TrackbarTrack,
         Part::TrackbarThumb,
@@ -506,9 +537,12 @@ mod tests {
     }
 
     #[test]
-    fn the_progress_fill_is_glossy_and_flat_where_it_stretches() {
-        for d in [1, 2] {
-            let c = part(d, Part::ProgressChunk).atlas;
+    fn the_fills_are_glossy_and_flat_where_they_stretch() {
+        for (p, d) in [Part::ProgressChunk, Part::ShareChunk]
+            .into_iter()
+            .flat_map(|p| [1, 2].map(|d| (p, d)))
+        {
+            let c = part(d, p).atlas;
             assert!(c.pixels.iter().all(|p| p >> 24 == 0xFF), "at {d}: opaque");
             let mid = 26 * d;
             let row = |y: i32| (0..53 * d).map(|x| c.get(x, y)).collect::<Vec<_>>();
@@ -531,11 +565,13 @@ mod tests {
                 "at {d}: the end glows"
             );
         }
-        let two = part(2, Part::ProgressChunk).atlas;
-        assert!(
-            (0..26).any(|c| two.get(2 * c, 16) != two.get(2 * c + 1, 16)),
-            "the shading steps inside a design column"
-        );
+        for p in [Part::ProgressChunk, Part::ShareChunk] {
+            let two = part(2, p).atlas;
+            assert!(
+                (0..26).any(|c| two.get(2 * c, 16) != two.get(2 * c + 1, 16)),
+                "{p:?}: the shading steps inside a design column"
+            );
+        }
     }
 
     #[test]
@@ -677,6 +713,59 @@ mod tests {
         pin(&c, 180, 19, 0xC7C7C7, "the trough past the fill");
         let greyed = bar(0.5, false, 18, 1);
         assert!(greyed == c, "a greyed bar draws as an enabled one");
+    }
+
+    fn share(share: f64, h: i32, s: i32) -> Canvas {
+        let theme = theme_for(Interface::Glass);
+        let mut c = face(220, 40, s);
+        draw_share_bar(
+            &mut c,
+            &theme.paint(),
+            Rect::new(10, 10, 200, h),
+            share,
+            true,
+        );
+        c
+    }
+
+    #[test]
+    fn a_glass_share_bar_fills_the_progress_trough_in_teal() {
+        let (c, progress) = (share(0.5, 18, 1), bar(0.5, true, 18, 1));
+        for (x, y) in [(110, 10), (110, 27), (10, 19), (180, 19), (208, 19)] {
+            assert_eq!(c.get(x, y), progress.get(x, y), "the trough at ({x}, {y})");
+        }
+        let teal = |p: u32| {
+            let (r, g, b) = (p >> 16 & 0xFF, p >> 8 & 0xFF, p & 0xFF);
+            b > g && g > r + 0x40
+        };
+        assert!(teal(c.get(47, 19)), "a teal middle: {:08X}", c.get(47, 19));
+        assert!(
+            luma(c.get(47, 11)) > luma(c.get(47, 19)),
+            "a pale gloss on top"
+        );
+        assert!(
+            share(0.0, 18, 1) == bar(0.0, true, 18, 1),
+            "empty, a trough"
+        );
+        let full = share(1.0, 18, 1);
+        assert!(
+            teal(full.get(205, 19)),
+            "a full bar is teal to its right end"
+        );
+        // 10 of 198 px, under the ends' 26 each.
+        let narrow = share(0.05, 18, 1);
+        assert!(teal(narrow.get(15, 19)), "a narrow run is teal");
+        assert_eq!(
+            narrow.get(25, 19),
+            bar(0.0, true, 18, 1).get(25, 19),
+            "the trough after it"
+        );
+        for (f, h) in [(0.3, 10), (0.3, 14), (0.05, 10), (1.0, 18)] {
+            assert!(
+                doubles(&share(f, h, 1), &share(f, h, 2)),
+                "{f} at {h} px: every pixel doubles"
+            );
+        }
     }
 
     #[test]

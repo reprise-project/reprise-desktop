@@ -479,12 +479,13 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     };
     let owned = *s;
     // Dark Glass remaps only the control art; the glass keeps its colour, and so do the progress
-    // bar's green fill and its glint, and the help mark's white ? on its blue disc.
+    // bar's green fill and its glint, the share bar's teal fill, and the help mark's white ? on
+    // its blue disc.
     let ink = move |(part, img): (Part, PartImage)| {
         let remap = is_dark
             && !matches!(
                 part,
-                Part::ProgressChunk | Part::ProgressGlint | Part::CommandHelp
+                Part::ProgressChunk | Part::ProgressGlint | Part::ShareChunk | Part::CommandHelp
             );
         (part, if remap { dark::remap_part(img) } else { img })
     };
@@ -1463,7 +1464,12 @@ mod tests {
             .chain(header::parts(1).into_iter().map(|(p, _)| p))
             .chain(statusbar::parts(1).into_iter().map(|(p, _)| p))
             .chain(popups::parts(1).into_iter().map(|(p, _)| p))
-            .filter(|&p| !matches!(p, Part::ProgressChunk | Part::ProgressGlint));
+            .filter(|&p| {
+                !matches!(
+                    p,
+                    Part::ProgressChunk | Part::ProgressGlint | Part::ShareChunk
+                )
+            });
         for part in controls {
             let want: Vec<u32> = light
                 .part(part)
@@ -1487,6 +1493,7 @@ mod tests {
             Part::CaptionGroup,
             Part::ProgressChunk,
             Part::ProgressGlint,
+            Part::ShareChunk,
             Part::CommandHelp,
         ] {
             assert_eq!(

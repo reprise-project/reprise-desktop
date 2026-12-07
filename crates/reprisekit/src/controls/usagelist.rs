@@ -118,7 +118,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, rows: &[Row], lay: &
             put(c, *l, s, Align::Left);
         }
         put(c, at.share, &r.share, Align::Right);
-        widgets::draw_progress(c, p, at.bar, r.fill.unwrap_or(0.0), r.fill.is_some());
+        widgets::draw_share_bar(c, p, at.bar, r.fill.unwrap_or(0.0), r.fill.is_some());
         put(c, at.used, &r.used, Align::Left);
         put(c, at.total, &r.total, Align::Right);
     }
