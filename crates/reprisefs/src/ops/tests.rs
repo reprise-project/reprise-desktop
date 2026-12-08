@@ -3489,19 +3489,39 @@ fn a_copy_off_a_drive_carries_no_attributes_and_no_trust() {
 }
 
 #[test]
-fn a_copy_leaves_a_drive_only_from_a_drive_mount_onto_another_device() {
-    let info = b"36 1 8:2 / / rw - ext4 /dev/sda2 rw\n\
-        90 36 8:17 / /run/media/u/STICK rw - vfat /dev/sdb1 rw\n";
-    let (root, stick) = (libc::makedev(8, 2), libc::makedev(8, 17));
-    assert!(super::fileio::off_a_drive(info, stick, root));
+fn a_copy_leaves_a_drive_only_from_a_drive_mount_onto_another_mount() {
+    use super::fileio::off_a_drive;
+    // A btrfs drive: the table lists the mount's 0:61, while each subvolume's files report a
+    // device number of their own.
+    let info = &b"36 1 8:2 / / rw - ext4 /dev/sda2 rw\n\
+        90 36 8:17 / /run/media/u/STICK rw - vfat /dev/sdb1 rw\n\
+        95 36 0:61 / /run/media/u/SSD rw - btrfs /dev/sdc1 rw\n"[..];
+    let (root, stick, ssd) = (Some(36), Some(90), Some(95));
+    assert!(off_a_drive(Some(info), stick, root));
+    assert!(off_a_drive(Some(info), ssd, root), "off the btrfs drive");
+    assert!(!off_a_drive(Some(info), stick, stick), "within the drive");
+    assert!(!off_a_drive(Some(info), root, stick), "onto the drive");
     assert!(
-        !super::fileio::off_a_drive(info, stick, stick),
-        "within the drive"
+        off_a_drive(Some(info), Some(7), root),
+        "a mount the table lacks"
     );
+    assert!(off_a_drive(None, stick, root), "no table");
     assert!(
-        !super::fileio::off_a_drive(info, root, stick),
-        "onto the drive"
+        off_a_drive(Some(info), None, root),
+        "a source with no mount id"
     );
+    assert!(off_a_drive(Some(info), None, None), "two unknown mounts");
+}
+
+#[test]
+fn a_paths_mount_id_is_its_open_files() {
+    let t = tempfile::tempdir().unwrap();
+    let file = t.path().join("a");
+    fs::write(&file, "").unwrap();
+    let id = super::fileio::mount_id(&fs::File::open(&file).unwrap());
+    assert!(id.is_some());
+    assert_eq!(super::fileio::path_mount_id(&file), id);
+    assert_eq!(super::fileio::path_mount_id(&t.path().join("gone")), None);
 }
 
 #[test]
