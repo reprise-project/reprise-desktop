@@ -1073,6 +1073,8 @@ replacebox-title-folder = Confirm Folder Replace
 replacebox-replace = &Replace
 replacebox-keep-both = &Keep both
 replacebox-skip = &Skip
+## The date line under a file.
+replacebox-modified = modified: { $date }
 snappicker-layout-suggestion = Layout { NUMBER($index, useGrouping: "false") } of { NUMBER($count, useGrouping: "false") }, suggestion
 snappicker-layout = Layout { NUMBER($index, useGrouping: "false") } of { NUMBER($count, useGrouping: "false") }
 snappicker-zone-titled = Zone { NUMBER($index, useGrouping: "false") } of { NUMBER($count, useGrouping: "false") }, { $title }

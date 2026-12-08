@@ -291,7 +291,7 @@ pub(crate) fn held_facts(into: &IntoZip, name: &std::ffi::OsStr, is_12h: bool) -
         Some(c) => (
             reprisefs::replace::size_text(c.size),
             (c.modified)
-                .map(|t| reprisefs::replace::modified_text(t, is_12h))
+                .map(|t| reprisefs::props::format_time(t, is_12h))
                 .unwrap_or_default(),
         ),
         None => (String::new(), String::new()),

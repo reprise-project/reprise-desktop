@@ -1512,15 +1512,23 @@ fn civil_day(t: &libc::tm) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// The long date ([`crate::locale::long_date`]) with "Today" or "Yesterday" for the weekday where
-/// they apply, then the clock. `seconds` adds `:%S`.
 fn long_date(secs: i64, is_12h: bool, seconds: bool) -> String {
+    static TIME_LOCALE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let locale = TIME_LOCALE.get_or_init(crate::locale::time_locale);
+    long_date_in(secs, now_secs(), is_12h, seconds, locale)
+}
+
+/// The long date ([`crate::locale::long_date`]) with "Today" or "Yesterday" for the weekday where
+/// they apply at `now` and the UI words them in the language of `locale`, the LC_TIME locale,
+/// then the clock. `seconds` adds `:%S`.
+fn long_date_in(secs: i64, now: i64, is_12h: bool, seconds: bool, locale: &str) -> String {
     let then = crate::locale::localtime(secs);
-    let today = crate::locale::localtime(now_secs());
+    let today = crate::locale::localtime(now);
+    let words = |id| crate::i18n::STRINGS.words_in(id, locale);
     // Days apart on the civil calendar rather than by seconds, so a DST shift cannot move a date across midnight.
     let named_day = match civil_day(&today) - civil_day(&then) {
-        0 => Some(tr!("date-today")),
-        1 => Some(tr!("date-yesterday")),
+        0 if words("date-today") => Some(tr!("date-today")),
+        1 if words("date-yesterday") => Some(tr!("date-yesterday")),
         _ => None,
     };
     let mut date = crate::locale::long_date_format();

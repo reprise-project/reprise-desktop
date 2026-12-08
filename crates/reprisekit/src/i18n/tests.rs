@@ -40,6 +40,19 @@ fn a_translation_wins_and_a_missing_id_falls_back_to_english() {
     assert_eq!(c.tr_args("no-such-id", &[]), "no-such-id");
 }
 
+/// A message words a locale's text when the bundle answering it speaks that locale's language:
+/// a fallen-through English id does not word a German date.
+#[test]
+fn a_message_words_in_the_language_of_the_bundle_that_answers_it() {
+    let c = Catalog::from_texts(&[(lang("de"), DE), (lang("en"), EN)]);
+    assert!(c.words_in("file-menu", "de_AT.UTF-8"));
+    assert!(!c.words_in("file-menu", "en_US.UTF-8"));
+    assert!(!c.words_in("greeting", "de_DE.UTF-8"), "English fills in");
+    assert!(c.words_in("greeting", "en_GB.UTF-8"));
+    assert!(c.words_in("greeting", "C.UTF-8"), "C writes English");
+    assert!(!c.words_in("no-such-id", "en_US.UTF-8"));
+}
+
 #[test]
 fn plurals_follow_the_language_and_no_isolation_marks_are_added() {
     let c = Catalog::from_texts(&[(lang("de"), DE), (lang("en"), EN)]);

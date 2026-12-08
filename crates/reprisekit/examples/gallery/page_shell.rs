@@ -970,7 +970,7 @@ pub fn page_desk(
     {
         let side = |size: &str| replacebox::Side {
             size: size.into(),
-            modified: "modified: Monday, September 21, 2026, 4:05:12 PM".into(),
+            modified: "Monday, September 21, 2026, 4:05:12 PM".into(),
             icon: None,
         };
         let file = replacebox::Fields {

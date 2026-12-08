@@ -8,7 +8,8 @@ long-date =
         [ymd] %A, %x
        *[mdy] %A, %B %-d, %Y
     }
-## A file's date in Properties, in place of the weekday.
+## A file's date in Properties, in place of the weekday when the Formats locale speaks this
+## language.
 date-today = Today
 date-yesterday = Yesterday
 
