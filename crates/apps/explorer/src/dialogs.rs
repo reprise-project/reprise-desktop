@@ -1134,8 +1134,9 @@ impl Explorer {
                     | Dialog::Advanced { .. }
                     | Dialog::ChangeIcon { .. },
                 ) => Caption::Help,
-                // A prompt has no task button, and nothing else of this program would show one.
-                _ if self.box_stands_alone() => Caption::Fixed,
+                // A prompt has no task button, and nothing else of this program would show one;
+                // the desktop's Delete asks as a prompt over the desktop, which has none.
+                _ if self.box_stands_alone() && !self.for_desktop => Caption::Fixed,
                 _ => Caption::Prompt,
             },
             crate::props_dialog::PROPS

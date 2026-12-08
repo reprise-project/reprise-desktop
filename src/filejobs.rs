@@ -428,7 +428,8 @@ mod tests {
             (h.state.win(id)).is_some_and(|w| h.state.has_task_button(w))
         };
 
-        let confirm = h.map_dialog(&mut c, "reprise-explorer", None, "fixed-dialog", (300, 120));
+        let confirm = h.map_modal_of(&mut c, "reprise-explorer", None, (300, 120));
+        h.state.set_tag(confirm.id, "prompt");
         assert!(
             !button(&h, confirm.id),
             "Confirm File Delete asks for the desktop"

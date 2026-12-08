@@ -626,6 +626,8 @@ pub struct Explorer {
     pub(crate) closing: bool,
     /// Started for one job or box from the command line ([`Start::alone`]): the folder window never shows.
     pub(crate) alone: bool,
+    /// Started for the desktop's Delete or Empty Recycle Bin: its boxes ask for the desktop.
+    pub(crate) for_desktop: bool,
     /// The thumbnail worker. Every listing bumps the generation, which drops
     /// work for a folder the user has left, as does a new selection in a view
     /// that asks for the selection's thumbnail alone.
@@ -1199,6 +1201,7 @@ impl Explorer {
             landed_late: Arc::default(),
             closing: false,
             alone: false,
+            for_desktop: false,
             thumbs: Thumbs::new(
                 Arc::new(Decoders::default_set()),
                 thumbs::cache_for(thumb_setting),
@@ -1809,6 +1812,7 @@ impl Explorer {
             ex.restore_tabs(tabs, ctx);
         }
         ex.alone = alone.is_some();
+        ex.for_desktop = matches!(alone, Some(Alone::Delete { .. } | Alone::EmptyBin));
         if !select.is_empty() {
             ex.select_once_listed(place.clone(), select, ctx);
         }

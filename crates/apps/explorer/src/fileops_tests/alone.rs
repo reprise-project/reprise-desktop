@@ -37,6 +37,11 @@ fn yes(app: &mut Lazy, ctx: &mut repriseapp::Ctx) {
     app.event(crate::dialogs::DIALOG, key_event_alt('y'), ctx);
 }
 
+fn box_caption(app: &Lazy) -> repriseapp::Caption {
+    let win = app.inner.as_ref().expect("the program").dialog_win();
+    repriseapp::Extended::caption(app, win)
+}
+
 fn confirm_text(app: &Lazy) -> Option<String> {
     match app.inner.as_ref()?.dialog() {
         Some(Dialog::Confirm(c)) => Some(c.text.clone()),
@@ -128,6 +133,11 @@ fn delete_asks_then_trashes_and_erase_asks_then_removes() {
     assert!(!run(&mut app, &mut ctx, |ex| ex.dialog().is_some()));
     let text = confirm_text(&app).expect("Confirm File Delete");
     assert!(text.contains("a.txt"), "names the file: {text}");
+    assert_eq!(
+        box_caption(&app),
+        repriseapp::Caption::Prompt,
+        "the desktop's box is a prompt, as in a folder window"
+    );
     assert!(a.exists(), "nothing goes before the answer");
     yes(&mut app, &mut ctx);
     run_out(&mut app, &mut ctx);
@@ -186,6 +196,7 @@ fn empty_bin_counts_every_bin_asks_and_empties_them() {
         text.contains("Quarterly report.txt"),
         "names the item: {text}"
     );
+    assert_eq!(box_caption(&app), repriseapp::Caption::Prompt);
     yes(&mut app, &mut ctx);
     run_out(&mut app, &mut ctx);
     let left = std::fs::read_dir(home.path().join("Trash/files"))
