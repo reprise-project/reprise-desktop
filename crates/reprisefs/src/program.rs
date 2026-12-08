@@ -490,6 +490,7 @@ pub fn run_failed_text(name: &str, e: &io::Error) -> String {
         // A mount that does not run programs, or no execute permission.
         Some(libc::EACCES) => tr!("run-failed-denied"),
         Some(libc::ENOEXEC) => tr!("run-failed-not-a-program"),
+        Some(libc::ETIMEDOUT) => tr!("run-failed-timed-out"),
         _ => e.to_string(),
     };
     tr!("run-failed", name = name, why = why)
@@ -954,6 +955,10 @@ mod tests {
         assert_eq!(
             run_failed_text("tool", &e(libc::ENOEXEC)),
             "Cannot run tool: It is not a program this computer can run."
+        );
+        assert_eq!(
+            run_failed_text("tool", &e(libc::ETIMEDOUT)),
+            "Cannot run tool: It did not start in time."
         );
     }
 

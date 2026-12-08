@@ -27,12 +27,23 @@ pub fn spawn_in(
 pub(crate) static BY_REPRISE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// Whether this program's starts go to Reprise ([`Extended::starts_by_reprise`] under Reprise):
-/// the host then asks for no token for them, and `Event::Handoff`s come tokenless.
+/// Whether this program's starts go to Reprise first ([`Extended::starts_by_reprise`] under
+/// Reprise). Their tokens are still asked for, for a Reprise that does not take them.
 ///
 /// [`Extended::starts_by_reprise`]: crate::Extended::starts_by_reprise
 pub(crate) fn by_reprise() -> bool {
+    #[cfg(test)]
+    if let Some(by) = TEST_BY_REPRISE.get() {
+        return by;
+    }
     BY_REPRISE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// [`by_reprise`] for this test thread alone, so no test start reaches the session's Reprise.
+    pub(crate) static TEST_BY_REPRISE: std::cell::Cell<Option<bool>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// Asks Reprise to make `start` when this program's starts go there ([`by_reprise`]): its first
@@ -53,6 +64,19 @@ pub fn start_handed(
     scope: Option<&AppId>,
     handoff: &Handoff,
 ) -> std::io::Result<()> {
+    start_through(argv, dir, scope, handoff, start_by_reprise, spawn_handed)
+}
+
+/// [`start_handed`] with Reprise's start and this program's own passed in. Only `own` gets
+/// `handoff`'s token: Reprise's start carries none, as Reprise makes its own grant.
+pub(crate) fn start_through(
+    argv: &[OsString],
+    dir: Option<&Path>,
+    scope: Option<&AppId>,
+    handoff: &Handoff,
+    by_reprise: impl FnOnce(&reprisebus::tray::Start) -> Option<std::io::Result<()>>,
+    own: impl FnOnce(&[OsString], Option<&Path>, Option<&AppId>, &Handoff) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let start = reprisebus::tray::Start {
         argv: argv.to_vec(),
         dir: dir.map(Path::to_path_buf),
@@ -60,7 +84,7 @@ pub fn start_handed(
         entry: false,
         by_key: handoff.by_key,
     };
-    start_by_reprise(&start).unwrap_or_else(|| spawn_handed(argv, dir, scope, handoff))
+    by_reprise(&start).unwrap_or_else(|| own(argv, dir, scope, handoff))
 }
 
 /// [`spawn_in`] handed `handoff` ([`Handoff::apply`]): an `Event::Handoff`'s, for a program that
@@ -82,29 +106,33 @@ pub(crate) fn spawn_handing(argv: &[OsString], dir: Option<&Path>, handoff: &Han
     }
 }
 
-/// [`spawn_handing`] in folder `dir` on a thread of its own, since the child's chdir never returns
-/// on a dead mount and the spawn waits for the exec. A failed start hands `report` the error box's
-/// title and text: the folder refusal launchers give when `dir` is gone, else why it did not run.
-/// The box names the entry of the first of `apps` that has one. A start still out after
-/// [`ACTION_DEADLINE`] reports that the location is not responding, and its thread is left behind.
+/// [`start_handed`] in `dir` and `apps[0]`'s scope on a thread, as a dead mount's chdir never
+/// returns; `report` gets a failure's box, or past [`ACTION_DEADLINE`] a time-out's.
 pub(crate) fn spawn_reported(
     argv: Vec<OsString>,
-    dir: PathBuf,
+    dir: Option<PathBuf>,
     apps: [Option<AppId>; 2],
     handoff: Handoff,
     report: impl FnOnce(String, String) + Send + 'static,
 ) {
-    let hung = (
-        program_name(&argv),
-        reprisefs::deadline::not_responding(false, false),
-    );
+    let name = program_name(&argv);
+    let hung = match dir {
+        Some(_) => reprisefs::deadline::not_responding(false, false),
+        None => {
+            let e = std::io::Error::from_raw_os_error(libc::ETIMEDOUT);
+            reprisefs::program::run_failed_text(&name, &e)
+        }
+    };
+    let hung = (name, hung);
     let start = move || {
-        let e = start_handed(&argv, Some(&dir), None, &handoff).err()?;
-        log::warn!("spawn {argv:?} in {}: {e}", dir.display());
+        let e = start_handed(&argv, dir.as_deref(), apps[0].as_ref(), &handoff).err()?;
+        log::warn!("spawn {argv:?} in {dir:?}: {e}");
         let name = started_name(&apps, &argv);
-        let text = match dir.is_dir() {
-            true => reprisefs::program::run_failed_text(&name, &e),
-            false => reprisefs::apps::ExecRefused {
+        // A start timed out may have waited on `dir`'s mount, which `is_dir` would wait on too.
+        let gone = dir.filter(|d| e.kind() != std::io::ErrorKind::TimedOut && !d.is_dir());
+        let text = match gone {
+            None => reprisefs::program::run_failed_text(&name, &e),
+            Some(dir) => reprisefs::apps::ExecRefused {
                 name: name.clone(),
                 why: Box::new(reprisefs::apps::Refusal::Folder(dir)),
             }
@@ -219,7 +247,7 @@ pub struct Reply {
     /// in a folder runs off the loop, and one that fails arrives as `Event::StartFailed`.
     pub spawn_dir: Option<PathBuf>,
     /// Spawns [`Reply::and`] kept apart because they asked for different folders or apps: each
-    /// already in its app scope, with its own folder and the app a failure box names.
+    /// with its own folder and the app it runs as.
     pub spawn_each: Vec<(Vec<OsString>, Option<PathBuf>, Option<AppId>)>,
     pub copy_files: Option<FileClip>,
     /// Empty the clipboard if it still holds the cut read as this id: a paste that moved it used
@@ -398,11 +426,6 @@ impl Reply {
             bell,
             pointer,
         } = then;
-        let scoped = |argvs: Vec<Vec<OsString>>, app: Option<AppId>| {
-            argvs
-                .into_iter()
-                .map(move |argv| reprisefs::scope::in_scope(&argv, app.as_ref()))
-        };
         let mut spawn_each = self.spawn_each;
         spawn_each.extend(then_each);
         let (spawn, spawn_app, spawn_dir) = if spawn.is_empty() {
@@ -414,9 +437,9 @@ impl Reply {
             (both, spawn_app, spawn_dir)
         } else {
             let (my_dir, my_app) = (self.spawn_dir, self.spawn_app.clone());
-            let mine = scoped(self.spawn, self.spawn_app);
+            let mine = self.spawn.into_iter();
             spawn_each.extend(mine.map(|argv| (argv, my_dir.clone(), my_app.clone())));
-            let theirs = scoped(spawn, spawn_app.clone());
+            let theirs = spawn.into_iter();
             spawn_each.extend(theirs.map(|argv| (argv, spawn_dir.clone(), spawn_app.clone())));
             (Vec::new(), None, None)
         };

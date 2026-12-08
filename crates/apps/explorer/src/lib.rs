@@ -152,8 +152,14 @@ pub struct Tip {
 
 /// A start that waits on its token, asked for with [`Reply::handoffs`].
 pub(crate) enum Launch {
-    /// The configured terminal's command line, in this folder.
-    Terminal(Vec<std::ffi::OsString>, PathBuf),
+    /// The configured terminal's command line, in this folder and its program's app scope, and
+    /// the name its error box shows.
+    Terminal(
+        Vec<std::ffi::OsString>,
+        PathBuf,
+        Option<reprisefs::apps::AppId>,
+        String,
+    ),
     /// The program file at this path, run as this command line in its folder and app scope.
     Run(
         PathBuf,
@@ -707,8 +713,6 @@ pub struct Explorer {
     opening: Vec<(PathBuf, Job<Opened>)>,
     /// Starts waiting on their tokens, in the order asked ([`Explorer::launch`]).
     launches: std::collections::VecDeque<Launch>,
-    /// Terminals [`Explorer::launch`] is starting, which a close waits for.
-    starting: Vec<Job<()>>,
     watch: Option<Watch>,
     /// The watch on the Folders tree's expanded folders, made once one is expanded, and the
     /// folders it was last set to ([`Explorer::sync_tree_watch`]).
@@ -1243,7 +1247,6 @@ impl Explorer {
             following: None,
             opening: Vec::new(),
             launches: Default::default(),
-            starting: Vec::new(),
             pins: (!cfg!(test)).then(|| {
                 let wake = ctx.wake.clone();
                 reprisefs::pins::Pins::start(move || wake.wake())
@@ -3009,9 +3012,14 @@ impl Explorer {
         let terminal = repriseconf::current().terminal.clone();
         let app = reprisefs::apps::terminal_app(&terminal, &self.app_index);
         let argv = reprisefs::apps::terminal_argv(&terminal);
-        let argv = reprisefs::scope::in_scope(&argv, app.as_ref());
+        let entry = (app.as_ref())
+            .and_then(|a| reprisefs::apps::entry_for_app_id(&self.app_index, a, |_| true));
+        let name = entry.map(|e| e.name.clone()).unwrap_or_else(|| {
+            let program = argv.first().map(Path::new).and_then(Path::file_name);
+            program.unwrap_or_default().to_string_lossy().into_owned()
+        });
         self.launches
-            .push_back(Launch::Terminal(argv, dir.to_path_buf()));
+            .push_back(Launch::Terminal(argv, dir.to_path_buf(), app, name));
         Reply {
             handoffs: 1,
             ..Reply::none()
@@ -3025,14 +3033,18 @@ impl Explorer {
     pub(crate) fn launch(&mut self, handoff: Handoff, ctx: &mut Ctx) -> Reply {
         match self.launches.pop_front() {
             None => Reply::none(),
-            Some(Launch::Terminal(argv, dir)) => {
-                let job = self.spawn_read(ctx, move || {
-                    if let Err(e) = repriseapp::start_handed(&argv, Some(&dir), None, &handoff) {
-                        log::warn!("explorer: terminal {argv:?} in {}: {e}", dir.display());
-                    }
-                });
-                self.starting.push(job);
-                Reply::none()
+            Some(Launch::Terminal(argv, dir, app, name)) => {
+                let at = dir.clone();
+                let run = move || match repriseapp::start_handed(
+                    &argv,
+                    Some(&dir),
+                    app.as_ref(),
+                    &handoff,
+                ) {
+                    Ok(()) => Opened::Ran(Ok(())),
+                    Err(e) => Opened::NotStarted(name, e),
+                };
+                self.open_off_loop(at, run, ctx)
             }
             Some(Launch::Run(path, argv, scope)) => {
                 let dir = path.parent().map(Path::to_path_buf);
@@ -3073,6 +3085,10 @@ impl Explorer {
                     });
                     match started {
                         Ok(()) => Opened::Ran(Ok(())),
+                        // Its folder may be on the mount that stopped answering.
+                        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
+                            Opened::NotStarted(name, e)
+                        }
                         Err(_) if dir.as_ref().is_some_and(|d| !d.is_dir()) => {
                             Opened::Open(Err(reprisefs::apps::ExecRefused {
                                 name,

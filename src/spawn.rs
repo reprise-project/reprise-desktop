@@ -20,6 +20,9 @@ thread_local! {
     static RECORDED: std::cell::RefCell<Option<Vec<String>>> =
         const { std::cell::RefCell::new(None) };
     static RECORDED_PID: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+    /// The children listed at each `SIGCHLD` [`started`] raised on this thread.
+    static LISTED_AT_RAISE: std::cell::RefCell<Vec<Vec<libc::pid_t>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// From here on, this thread's starts are only recorded; [`recorded`] lists them.
@@ -33,6 +36,12 @@ pub fn record() {
 pub fn record_as(pid: i32) {
     RECORDED.set(Some(Vec::new()));
     RECORDED_PID.set(pid);
+}
+
+/// Whether a start of `name` was refused as the login screen's ([`SessionEnv::refuses_programs`]).
+#[cfg(test)]
+pub fn refused(name: &str) -> bool {
+    lock(&REFUSED).contains(name)
 }
 
 #[cfg(test)]
@@ -1196,13 +1205,13 @@ fn first<S>(argv: &[S]) -> std::io::Result<&S> {
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "empty command line"))
 }
 
-/// The journal identifier of a spawned program: its app id, else its file name.
 /// The app scope of a program started with no desktop entry: its own name, as [`spawn_argv_in`]
 /// names it.
 pub fn program_app(program: &std::ffi::OsStr) -> Option<AppId> {
     AppId::new(&log_name(None, &program.to_string_lossy()))
 }
 
+/// The journal identifier of a spawned program: its app id, else its file name.
 fn log_name(app: Option<&AppId>, program: &str) -> String {
     match app {
         Some(app) => app.to_string(),
@@ -1375,13 +1384,12 @@ fn start(
         c.env("JOURNAL_STREAM", stream);
     }
     let out = journal.as_ref().map(|(fd, _)| fd.as_fd());
-    started(what, launch, Listing::AcrossSpawn, || {
+    started(what, launch, || {
         spawn_detached(&c, out).inspect(|&pid| crate::fdlimit::restore(pid))
     })
 }
 
-/// [`start`] for a `c` with a `pre_exec` of its own, which needs a fork. Its caller runs
-/// `children_ended` once it returns ([`Listing::AfterSpawn`]).
+/// [`start`] for a `c` with a `pre_exec` of its own, which needs a fork.
 fn start_forked(
     mut c: std::process::Command,
     what: &str,
@@ -1394,26 +1402,14 @@ fn start_forked(
         c.stdout(fd.try_clone()?);
         c.stderr(fd);
     }
-    started(what, launch, Listing::AfterSpawn, || {
-        c.spawn().map(|child| child.id())
-    })
+    started(what, launch, || c.spawn().map(|child| child.id()))
 }
 
-/// When [`started`] lists its child in [`CHILDREN`].
-#[derive(Clone, Copy)]
-enum Listing {
-    /// Locked across the spawn: a child started off the loop that exits at once is listed before
-    /// the loop's `reap_children` can look for it. Dropping a `Child` does not reap.
-    AcrossSpawn,
-    /// Once spawned: the child waits on its folder's mount and its scope before the exec, and the
-    /// lock would hold the loop's reaping that long.
-    AfterSpawn,
-}
-
+/// Runs `spawn` without holding [`CHILDREN`] (it may wait on a dead mount), then lists its child
+/// and raises `SIGCHLD`, so the loop reaps a child that exited before it was listed.
 fn started(
     what: &str,
     launch: Option<&Launch>,
-    listing: Listing,
     spawn: impl FnOnce() -> std::io::Result<u32>,
 ) -> std::io::Result<u32> {
     let turns = launch.map(|l| l.turns);
@@ -1428,24 +1424,24 @@ fn started(
         }
         return Ok(pid as u32);
     }
-    let pid = match listing {
-        Listing::AcrossSpawn => {
-            let mut children = lock(&CHILDREN);
-            let pid = spawn()?;
-            children.push((pid as libc::pid_t, what.to_string()));
-            pid
-        }
-        Listing::AfterSpawn => {
-            let pid = spawn()?;
-            lock(&CHILDREN).push((pid as libc::pid_t, what.to_string()));
-            pid
-        }
-    };
+    let pid = spawn()?;
+    lock(&CHILDREN).push((pid as libc::pid_t, what.to_string()));
+    raise_sigchld();
     if let Some(turns) = turns {
         crate::mapfocus::grant(pid as i32, turns);
     }
     log::info!("spawned {what:?}");
     Ok(pid)
+}
+
+/// Raises `SIGCHLD` on this process, so the loop reaps every listed child that exited.
+fn raise_sigchld() {
+    #[cfg(test)]
+    LISTED_AT_RAISE.with_borrow_mut(|r| r.push(lock(&CHILDREN).iter().map(|c| c.0).collect()));
+    // SAFETY: kill with this process's own pid and a valid signal number has no memory effects.
+    unsafe {
+        libc::kill(libc::getpid(), libc::SIGCHLD);
+    }
 }
 
 /// Spawns `c`'s program, arguments, environment changes and working directory set up as
@@ -1776,6 +1772,39 @@ mod tests {
         let mut sleep = std::process::Command::new("sleep");
         sleep.arg("30");
         assert!(!clean(sleep, true));
+    }
+
+    #[test]
+    fn a_start_lists_a_child_that_already_exited_before_it_raises_sigchld() {
+        let mut pid = 0;
+        let started = started("true", None, || {
+            let child = std::process::Command::new("true").spawn()?;
+            pid = child.id() as libc::pid_t;
+            // SAFETY: siginfo_t is plain data, valid as all zeroes.
+            let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+            // SAFETY: `info` is a valid out-param; `pid` is this test's child, left unreaped.
+            let r = unsafe {
+                libc::waitid(
+                    libc::P_PID,
+                    pid as _,
+                    &mut info,
+                    libc::WEXITED | libc::WNOWAIT,
+                )
+            };
+            assert_eq!(r, 0, "the child exited before the spawn returned");
+            Ok(pid as u32)
+        });
+        assert_eq!(started.ok(), Some(pid as u32));
+        let raised = LISTED_AT_RAISE.take();
+        assert!(
+            raised.len() == 1 && raised[0].contains(&pid),
+            "listed when SIGCHLD went"
+        );
+        lock(&CHILDREN).retain(|c| c.0 != pid);
+        let mut status = 0;
+        // SAFETY: `status` is a valid out-param; `pid` is this test's child, unless a reap in
+        // another test took it first.
+        unsafe { libc::waitpid(pid, &mut status, 0) };
     }
 
     #[test]
@@ -2895,7 +2924,7 @@ mod tests {
         let (entered, waiting) = channel();
         let (release, released) = channel::<()>();
         let start = std::thread::spawn(move || {
-            started("hung", None, Listing::AfterSpawn, || {
+            started("hung", None, || {
                 entered.send(()).expect("the test waits");
                 let _ = released.recv();
                 Err(std::io::Error::from_raw_os_error(libc::EIO))

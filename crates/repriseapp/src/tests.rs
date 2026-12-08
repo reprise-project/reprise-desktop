@@ -8,15 +8,15 @@ use crate::draw::{
     buffer_damage, copy_pixels, copy_rects, frame_damage, next_buffer, ring, stale_copy,
     surface_damage,
 };
-use crate::reply::{spawn_reported, spawn_then};
+use crate::reply::{TEST_BY_REPRISE, spawn_reported, spawn_then, start_through};
 use crate::runloop::turn;
 use crate::sizing::{
     Fit, MAX_SIDE, configured_size, draw_scale, held_size, opening_size, rebounded, regrown,
     sane_side,
 };
 use crate::windows::{
-    Placement, decoration_mode, decorations, failure_window, flyout_wanted, main_wanted, modality,
-    placement, reconcile, reparent_to,
+    Placement, asks_token, decoration_mode, decorations, failure_window, flyout_wanted,
+    main_wanted, modality, placement, reconcile, reparent_to,
 };
 use reprisefs::pipe::PasteBuf;
 use reprisekit::icontheme::{IconCache, IconTheme};
@@ -223,7 +223,7 @@ fn a_start_in_a_gone_folder_reports_the_folder_and_one_that_cannot_run_why() {
         let (tx, rx) = std::sync::mpsc::channel();
         spawn_reported(
             vec![argv.into()],
-            dir.to_path_buf(),
+            Some(dir.to_path_buf()),
             [None, None],
             reprisebus::instance::Handoff::default(),
             move |title, text| tx.send((title, text)).unwrap(),
@@ -238,6 +238,81 @@ fn a_start_in_a_gone_folder_reports_the_folder_and_one_that_cannot_run_why() {
     );
     let (_, text) = report("/nonexistent/reprise-program", t.path());
     assert!(text.starts_with("Cannot run reprise-program"), "{text}");
+}
+
+#[test]
+fn a_start_with_no_folder_that_cannot_run_reports_why() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    spawn_reported(
+        vec!["/nonexistent/reprise-program".into()],
+        None,
+        [None, None],
+        reprisebus::instance::Handoff::default(),
+        move |title, text| tx.send((title, text)).unwrap(),
+    );
+    let (_, text) = rx.recv_timeout(Duration::from_secs(10)).expect("a report");
+    assert!(text.starts_with("Cannot run reprise-program"), "{text}");
+}
+
+#[test]
+fn a_start_through_reprise_still_asks_for_a_token() {
+    TEST_BY_REPRISE.set(Some(true));
+    assert!(asks_token(true, true, false), "a token to fall back on");
+    assert!(!asks_token(false, true, false), "no xdg-activation");
+    assert!(!asks_token(true, true, true), "quitting");
+}
+
+#[test]
+fn a_start_reprise_does_not_take_carries_the_programs_own_token() {
+    let handoff = reprisebus::instance::Handoff {
+        token: Some("own-token".into()),
+        by_key: true,
+    };
+    let mut handed = None;
+    let started = start_through(
+        &["true".into()],
+        None,
+        None,
+        &handoff,
+        |_| None,
+        |_, _, _, h| {
+            handed = Some(h.clone());
+            Ok(())
+        },
+    );
+    assert!(started.is_ok());
+    assert_eq!(handed, Some(handoff));
+}
+
+#[test]
+fn a_start_reprise_takes_carries_no_token() {
+    let handoff = reprisebus::instance::Handoff {
+        token: Some("own-token".into()),
+        by_key: true,
+    };
+    let mut asked = None;
+    let started = start_through(
+        &["true".into()],
+        None,
+        None,
+        &handoff,
+        |start| {
+            asked = Some(start.clone());
+            Some(Ok(()))
+        },
+        |_, _, _, _| panic!("Reprise made the start"),
+    );
+    assert!(started.is_ok());
+    let asked = asked.expect("asked Reprise");
+    assert_eq!(
+        asked,
+        reprisebus::tray::Start {
+            argv: vec!["true".into()],
+            by_key: true,
+            ..Default::default()
+        },
+        "the command line and the key, no token"
+    );
 }
 
 #[test]
