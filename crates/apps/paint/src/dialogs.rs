@@ -445,7 +445,7 @@ impl Paint {
                             + 8 * px(img.w.into(), img.h.into())
                             + 4 * px(w.into(), h.into())
                             + 4 * px(grown_w, grown_h);
-                        if grown_w > MAX_SIDE.into() || grown_h > MAX_SIDE.into() {
+                        if grown_w > i64::from(MAX_SIDE) || grown_h > i64::from(MAX_SIDE) {
                             Err(tr!("too-large", max = MAX_SIDE))
                         } else if bytes > effects::MEMORY_CAP {
                             Err(tr!("resize-too-large"))

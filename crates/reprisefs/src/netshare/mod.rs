@@ -1,8 +1,7 @@
-//! Network shares through gvfs: mounting with `gio mount`, the mounted shares from its mount
-//! tracker, and browsing. Nothing here reads inside a share, so a dead server holds only its caller.
+//! Network shares through gvfs: mounting through the caller's GIO mount, the mounted shares from
+//! its mount tracker, and browsing. Nothing here reads inside a share, so a dead server holds only its caller.
 
 pub mod browse;
-mod conversation;
 pub mod mount;
 
 use std::collections::HashMap;
@@ -32,8 +31,8 @@ pub const SCHEMES: &[&str] = &["smb", "sftp", "ftp", "ftps", "dav", "davs", "nfs
 pub struct Address {
     pub scheme: String,
     pub user: Option<String>,
-    /// A password typed into the address: kept out of [`Address::uri`], gio's command line and
-    /// the log, and given to gio as the answer to its first password prompt.
+    /// A password typed into the address: kept out of [`Address::uri`] and the log, and given
+    /// as the answer to the first password request.
     pub password: Option<Password>,
     pub host: String,
     pub port: Option<u16>,
@@ -214,7 +213,7 @@ pub(crate) fn gio() -> Option<&'static Path> {
     .as_deref()
 }
 
-/// `gio` with untranslated prompts and errors, which [`mount`] and [`browse`] read.
+/// `gio` with untranslated errors, which [`run_gio`] reads.
 fn gio_command() -> Option<Command> {
     let mut c = Command::new(gio()?);
     c.env("LC_ALL", "C.UTF-8");
@@ -241,8 +240,6 @@ pub enum Problem {
     Refused,
     /// The server turned down the user name or password.
     Denied,
-    /// The server turned down a guest.
-    GuestDenied,
     NoAnswer,
     /// Connected, but gvfs gives the share or device no FUSE folder (gvfsd-fuse is not running).
     NoFolder,
@@ -253,18 +250,12 @@ pub enum Problem {
 impl Problem {
     /// The problem gio's standard error `stderr` names. Only the gio client's own lines are
     /// untranslated: the rest come from the gvfs daemons in the session's language, which outside
-    /// English reads as [`Problem::Other`]. `resolves` says whether the host's name resolves, None
-    /// when the resolver did not answer in time.
-    pub(crate) fn of_gio(stderr: &str, resolves: impl FnOnce() -> Option<bool>) -> Problem {
+    /// English reads as [`Problem::Other`].
+    pub(crate) fn of_gio(stderr: &str) -> Problem {
         let text = gio_error(stderr);
         let t = text.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
-        // libsmbclient fails an unknown host with EINVAL, and also a share name it rejects or a
-        // failed negotiation.
-        let smb_einval = t.contains("windows share") && t.ends_with("invalid argument");
-        if t == "anonymous access denied" {
-            Problem::GuestDenied
-        } else if has(&[
+        if has(&[
             "resolv",
             "hostname not known",
             "name or service not known",
@@ -272,12 +263,6 @@ impl Problem {
             "unknown host",
         ]) {
             Problem::UnknownHost
-        } else if smb_einval {
-            match resolves() {
-                Some(true) => Problem::Other(text),
-                Some(false) => Problem::UnknownHost,
-                None => Problem::NoAnswer,
-            }
         } else if has(&["refused"]) {
             Problem::Refused
         } else if has(&["timed out", "timeout", "no route to host", "unreachable"]) {
@@ -314,7 +299,7 @@ pub(crate) fn run_gio(args: &[impl AsRef<OsStr>], wait: Duration) -> Result<Stri
         .stderr(Stdio::piped());
     match crate::subprocess::run(&mut cmd, wait) {
         Ok(ran) if ran.status.success() => Ok(ran.stdout),
-        Ok(ran) => Err(Problem::of_gio(&ran.stderr, || Some(true))),
+        Ok(ran) => Err(Problem::of_gio(&ran.stderr)),
         Err(crate::subprocess::Error::Timeout) => Err(Problem::NoAnswer),
         Err(e) => Err(Problem::Other(e.to_string())),
     }
@@ -355,6 +340,11 @@ pub fn local_path(uri: &str) -> Option<PathBuf> {
     out.lines()
         .find_map(|l| l.strip_prefix("local path: "))
         .map(PathBuf::from)
+}
+
+/// Unmounts the share mounted from `uri`.
+fn unmount_uri(uri: &str) -> Result<(), Problem> {
+    run_gio(&["mount", "-u", "--", uri], GIO_WAIT).map(|_| ())
 }
 
 /// Unmounts the share whose FUSE folder is `path`; `force` drops what is still open on it.
@@ -619,26 +609,9 @@ mod tests {
 
     #[test]
     fn gio_errors_read_as_the_common_problems() {
-        let of = |line: &str| Problem::of_gio(&format!("gio: smb://h/s/: {line}\n"), || Some(true));
-        let einval = "gio: smb://h/s/: Failed to mount Windows share: Invalid argument\n";
+        let of = |line: &str| Problem::of_gio(&format!("gio: smb://h/s/: {line}\n"));
         assert_eq!(
-            Problem::of_gio(einval, || Some(false)),
-            Problem::UnknownHost
-        );
-        assert_eq!(
-            Problem::of_gio(einval, || None),
-            Problem::NoAnswer,
-            "a resolver that does not answer in time: the server could not be reached"
-        );
-        assert_eq!(
-            Problem::of_gio(einval, || Some(true)),
-            Problem::Other("Failed to mount Windows share: Invalid argument".into()),
-            "a host that resolves: the share or the negotiation"
-        );
-        assert_eq!(
-            Problem::of_gio("gio: sftp://nosuchhost/: Hostname not known\n", || Some(
-                true
-            )),
+            Problem::of_gio("gio: sftp://nosuchhost/: Hostname not known\n"),
             Problem::UnknownHost
         );
         assert_eq!(
@@ -657,11 +630,7 @@ mod tests {
             of("Failed to mount Windows share: Permission denied"),
             Problem::Denied
         );
-        assert_eq!(of("Anonymous access denied"), Problem::GuestDenied);
-        let busy_de = Problem::of_gio(
-            "gio: /run/user/1000/gvfs/x: Dateisystem ist beschäftigt\n",
-            || Some(true),
-        );
+        let busy_de = Problem::of_gio("gio: /run/user/1000/gvfs/x: Dateisystem ist beschäftigt\n");
         assert_eq!(
             busy_de,
             Problem::Other("Dateisystem ist beschäftigt".into())

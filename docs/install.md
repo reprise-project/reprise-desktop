@@ -138,7 +138,7 @@ Read remote login logs with:
 ### To build
 
 - Rust 1.99, clang (with a C compiler), pkg-config, git, and nasm 2.14 or later.
-- FFmpeg 8 or later headers (libavcodec, libavfilter, libavutil, libswscale, libavformat), libjxl 0.11.1 or later headers (libjxl, libjxl_threads), and zlib.
+- FFmpeg 8 or later headers (libavcodec, libavfilter, libavutil, libswscale, libavformat), libjxl 0.11.1 or later headers (libjxl, libjxl_threads), GLib 2.56 or later headers (gio-2.0), and zlib.
 - Python 3, for `scripts/i18n-check` and `packaging/third-party-notices`.
 - For tests: cargo-nextest 0.9.149 or later (`cargo test` works without it), `bsdtar` (libarchive), `dbus-daemon`, shared-mime-info, DejaVu fonts, and curl for `scripts/test-fonts.sh`. `.github/ci-image/packages` lists the Arch set.
 
@@ -148,7 +148,7 @@ Read remote login logs with:
 - **Login manager:** PAM files `reprise-login`, `reprise-login-greeter`, `reprise-login-autologin`, and `reprise-login-check`, plus user `reprise-greeter` (`/var/lib/reprise-greeter`).
 - **Remote logins:** PAM files `reprise-login-remote` and `reprise-login-remote-nla`, user `reprise-login-rdp`, group `reprise-remote`, Linux 6.14 or later, and the `tls` module (`CONFIG_TLS`). Landlock (`CONFIG_SECURITY_LANDLOCK`) is optional and blocks outbound TCP from the front.
 - **Graphics and input:** libudev, libinput 1.26 or later, libdrm, Mesa (GBM, EGL, OpenGL ES), libglvnd, libdisplay-info, libxkbcommon, and xkeyboard-config.
-- **Core libraries:** freetype2, fontconfig, PAM, libxcrypt, dbus, PipeWire 1.4 or later, zlib, and FFmpeg 8 or later (with libx264 and libopus). libx265 and libsvtav1 add CPU H.265 and AV1 recording.
+- **Core libraries:** freetype2, fontconfig, PAM, libxcrypt, dbus, PipeWire 1.4 or later, GLib 2.56 or later (for Connect to Server), zlib, and FFmpeg 8 or later (with libx264 and libopus). libx265 and libsvtav1 add CPU H.265 and AV1 recording.
 - **libjxl:** Needed for JPEG XL screenshots via `/usr/lib/reprise/libreprise_encode_jxl.so`. Without it, they save as PNG.
 - **D-Bus:** dbus-broker, or dbus-daemon 1.15 or later, for peer credentials with a process fd (Remote Desktop, the Inhibit portal, the Wi-Fi key box, and a launch raising a D-Bus activatable program's running copy). On an older bus the secret agent can't tell the compositor's view of the session from another program's, so it opens no box in any session and NetworkManager asks the next agent.
 - **Xwayland:** Needed for X11 programs.
@@ -184,7 +184,7 @@ Missing packages disable only their feature.
 **Network**
 
 - NetworkManager, for the network icon, Network Connections and the box asking for network keys and passwords (`reprise-netagent`). Reprise doesn't start nm-applet.
-- gvfs (with `gio` from GLib and `gvfsd-fuse`), for Connect to Server, Network Locations, and the Network place, plus `gvfs-smb` for SMB shares.
+- gvfs (with `gvfsd-fuse`, and `gio` from GLib for unmounting and browsing), for Connect to Server, Network Locations, and the Network place, plus `gvfs-smb` for SMB shares.
 - dnsmasq, for NetworkManager hotspot sharing.
 - curl, for naming a new Internet shortcut after its page's title (it reads the page's first 8 KB, waiting at most 3 seconds) and for firmware downloads with fwupd.
 - NetworkManager VPN plugins (such as `networkmanager-openvpn`), for importing and running VPNs; each plugin's auth dialog supplies the rows of a VPN's password box. WireGuard needs no plugin.

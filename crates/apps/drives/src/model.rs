@@ -291,7 +291,7 @@ fn problem_body(disk: &str, problem: &Problem, failed: impl FnOnce() -> String) 
         Problem::UnknownHost | Problem::Refused | Problem::NoAnswer => {
             tr!("device-problem-no-answer", disk = disk)
         }
-        Problem::Denied | Problem::GuestDenied | Problem::NoFolder => failed(),
+        Problem::Denied | Problem::NoFolder => failed(),
         Problem::Other(detail) => tr!("device-problem-other", disk = disk, detail = detail),
     }
 }

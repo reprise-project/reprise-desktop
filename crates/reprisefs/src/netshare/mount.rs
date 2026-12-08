@@ -1,21 +1,88 @@
-//! Connecting to a server: `gio mount` on its own thread, its prompts posted as [`Step`]s and the
-//! answers written to its stdin. A password kept in the Secret Service is tried before asking.
+//! Connecting to a server: a mount whose password requests and questions are posted as
+//! [`Step`]s, answered on a thread of its own. A password kept in the Secret Service is tried
+//! before asking. The mount itself is the caller's [`Start`], so only the program that connects
+//! links GIO.
 
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::ErrorKind;
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use reprisebus::secrets::Secrets;
 use zeroize::Zeroizing;
 
-use super::conversation::{Conversation, Field, Prompt};
-use super::{Address, Problem, gio_command};
+use super::{Address, Problem};
+
+/// Starts mounting `uri`, posting its requests and then [`Event::Done`] to `post`. Fails with
+/// the system's words when it cannot start.
+pub type Start =
+    fn(uri: &str, post: Box<dyn Fn(Event) + Send>) -> Result<Arc<dyn Operation>, String>;
+
+/// A mount under way.
+pub trait Operation: Send + Sync {
+    /// Answers the open request; ignored when none is open.
+    fn reply(&self, r: Reply);
+    /// Turns down an open request and stops the mount: [`Event::Done`] still comes.
+    fn cancel(&self);
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ask {
+    pub message: String,
+    pub user: String,
+    pub needs_user: bool,
+    /// The server lets a guest in.
+    pub guest: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Event {
+    Password(Ask),
+    Question {
+        message: String,
+        choices: Vec<String>,
+    },
+    /// The server stopped waiting for the open request's answer.
+    Aborted,
+    Done(Result<(), Failure>),
+}
+
+pub enum Reply {
+    Login(Credentials),
+    Guest,
+    /// The index into the question's choices.
+    Choice(usize),
+    /// Turns the open request down, which ends the mount.
+    Abort,
+}
+
+/// What a failed mount's error code says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Code {
+    Cancelled,
+    AlreadyMounted,
+    HostNotFound,
+    Refused,
+    TimedOut,
+    Unreachable,
+    Denied,
+    /// Nothing mounts the address's scheme: gvfs, or its backend for the scheme, is missing.
+    NotSupported,
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failure {
+    pub code: Code,
+    /// The daemon's own words, in the session's language.
+    pub message: String,
+}
+
 /// The schemes whose servers may let a guest in: gvfs logs in anonymously first when asked to.
 const GUEST_SCHEMES: &[&str] = &["smb", "ftp", "ftps", "dav", "davs"];
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Login {
     /// The server's own words.
@@ -68,34 +135,40 @@ pub enum Answer {
 
 /// A connection under way. Dropping it cancels it.
 pub struct Connecting {
-    answers: Sender<Answer>,
-    child: Arc<Mutex<Slot>>,
+    to_talk: Sender<In>,
+    slot: Arc<Mutex<Slot>>,
     /// Closed on cancel, which ends the keyring's unlock prompt for the stored password.
     stop: async_channel::Sender<()>,
 }
 
-/// The running `gio mount`, and whether Cancel came. `attempt` checks and spawns under the same
-/// lock `cancel` takes, so a Cancel while the keyring is asked spawns nothing after it.
+/// The mount under way, and whether Cancel came. [`Talk::mount`] checks and starts under the
+/// same lock `cancel` takes, so a Cancel while the keyring is asked starts nothing after it.
 #[derive(Default)]
 struct Slot {
-    child: Option<Child>,
+    mounting: Option<Arc<dyn Operation>>,
     cancelled: bool,
+}
+
+/// What the connection's thread waits on: the person's answers and the mount's requests.
+enum In {
+    Answer(Answer),
+    Mount(Event),
 }
 
 impl Connecting {
     pub fn answer(&self, a: Answer) {
-        let _ = self.answers.send(a);
+        let _ = self.to_talk.send(In::Answer(a));
     }
 
     pub fn cancel(&self) {
-        let mut slot = reprisebus::mutex::lock(&self.child);
+        let mut slot = reprisebus::mutex::lock(&self.slot);
         slot.cancelled = true;
-        if let Some(c) = slot.child.as_mut() {
-            let _ = c.kill();
+        if let Some(m) = &slot.mounting {
+            m.cancel();
         }
         drop(slot);
         self.stop.close();
-        let _ = self.answers.send(Answer::Cancel);
+        self.answer(Answer::Cancel);
     }
 }
 
@@ -105,30 +178,33 @@ impl Drop for Connecting {
     }
 }
 
-/// Mounts `addr` on a thread of its own; `post` gets each prompt and then the outcome.
-pub fn connect(addr: Address, post: impl FnMut(Step) + Send + 'static) -> Connecting {
+/// Mounts `addr` through `start` on a thread of its own; `post` gets each prompt and then the
+/// outcome. A Cancel that comes after the mount went through unmounts it again.
+pub fn connect(addr: Address, start: Start, post: impl FnMut(Step) + Send + 'static) -> Connecting {
     let (tx, rx) = std::sync::mpsc::channel();
-    let child = Arc::new(Mutex::new(Slot::default()));
-    let slot = child.clone();
+    let slot = Arc::new(Mutex::new(Slot::default()));
     let (stop, stopped) = async_channel::bounded(1);
+    let (held, to_talk) = (slot.clone(), tx.clone());
     let spawned = std::thread::Builder::new()
         .name("gio-mount".into())
-        .spawn(move || run(addr, post, rx, slot, stopped));
+        .spawn(move || run(addr, start, post, rx, tx, held, stopped));
     if let Err(e) = spawned {
         log::warn!("could not start a gio mount thread: {e}");
     }
     Connecting {
-        answers: tx,
-        child,
+        to_talk,
+        slot,
         stop,
     }
 }
 
 fn run(
     addr: Address,
+    start: Start,
     mut post: impl FnMut(Step),
-    rx: Receiver<Answer>,
-    child: Arc<Mutex<Slot>>,
+    rx: Receiver<In>,
+    tx: Sender<In>,
+    slot: Arc<Mutex<Slot>>,
     stopped: async_channel::Receiver<()>,
 ) {
     let secrets = Secrets::open();
@@ -138,33 +214,28 @@ fn run(
         };
         secrets.as_ref().and_then(|s| stored(s, &addr, stop))
     });
+    let guest =
+        stored.is_none() && addr.user.is_none() && GUEST_SCHEMES.contains(&addr.scheme.as_str());
     let mut talk = Talk {
         addr: &addr,
         stored,
         typed: None,
         asked: 0,
         can_remember: secrets.is_some(),
+        guest,
+        cancelled: false,
+        undo: false,
     };
-    let mut anonymous = talk.stored.is_none()
-        && addr.user.is_none()
-        && GUEST_SCHEMES.contains(&addr.scheme.as_str());
-    let outcome = loop {
-        match talk.attempt(anonymous, &mut post, &rx, &child) {
-            Err(Failed::Error(Problem::GuestDenied)) if anonymous => anonymous = false,
-            r => break r,
-        }
-    };
-    let mounted = outcome.is_ok();
-    let outcome = outcome.map(|()| {
-        (!addr.is_server())
-            .then(|| super::local_path(&addr.uri()))
-            .flatten()
-    });
-    let outcome = match outcome {
-        Ok(None) if !addr.is_server() => Err(Failed::Error(Problem::NoFolder)),
-        o => o,
-    };
+    let went_through = talk.mount(start, &mut post, &rx, tx, &slot);
+    let mounted = went_through.is_ok();
+    let outcome = talk.finish(went_through, &slot);
+    let mounted = mounted && !talk.undo;
     post(Step::Done(outcome));
+    if talk.undo
+        && let Err(e) = super::unmount_uri(&addr.uri())
+    {
+        log::warn!("could not unmount {} after Cancel: {e:?}", addr.host);
+    }
     // After the share opens: storing may wait on the keyring's unlock prompt, up to `PROMPT_WAIT`.
     // It ignores `stopped`, which dropping the finished `Connecting` closes.
     if mounted
@@ -181,188 +252,291 @@ struct Talk<'a> {
     stored: Option<Credentials>,
     /// What the person typed last.
     typed: Option<Credentials>,
-    /// Password requests answered so far.
+    /// Password requests answered so far, a guest login aside.
     asked: usize,
     can_remember: bool,
+    /// A guest login is still to be tried, on the first request that allows one.
+    guest: bool,
+    /// Cancel came: every later request is turned down unseen.
+    cancelled: bool,
+    /// The mount went through after Cancel, so it is to be unmounted.
+    undo: bool,
+}
+
+/// The request the person is answering.
+#[derive(Clone, Copy, PartialEq)]
+enum Asking {
+    Nothing,
+    Login,
+    Question,
 }
 
 impl Talk<'_> {
-    /// One `gio mount`, `-a` for a guest try.
-    fn attempt(
+    fn mount(
         &mut self,
-        anonymous: bool,
+        start: Start,
         post: &mut impl FnMut(Step),
-        rx: &Receiver<Answer>,
+        rx: &Receiver<In>,
+        tx: Sender<In>,
         slot: &Arc<Mutex<Slot>>,
     ) -> Result<(), Failed> {
         let mut held = reprisebus::mutex::lock(slot);
         if held.cancelled {
             return Err(Failed::Cancelled);
         }
-        let Some(mut cmd) = gio_command() else {
-            return Err(Failed::Error(Problem::NoGio));
-        };
-        cmd.arg("mount");
-        if anonymous {
-            cmd.arg("-a");
-        }
-        let mut child = cmd
-            .arg("--")
-            .arg(self.addr.uri())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| Failed::Error(Problem::Other(e.to_string())))?;
-        let mut stdin = child.stdin.take().expect("piped");
-        let mut stdout = child.stdout.take().expect("piped");
-        let mut stderr = child.stderr.take().expect("piped");
-        held.child = Some(child);
+        let mounting = start(
+            &self.addr.uri(),
+            Box::new(move |e| {
+                let _ = tx.send(In::Mount(e));
+            }),
+        )
+        .map_err(|e| Failed::Error(Problem::Other(e)))?;
+        held.mounting = Some(mounting.clone());
         drop(held);
-        let mut conv = Conversation::default();
-        let mut current: Option<Credentials> = None;
-        let mut cancelled = false;
-        let mut buf = [0u8; 1024];
-        loop {
-            let n = match stdout.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => n,
-            };
-            let Some(prompt) = conv.feed(&buf[..n]) else {
-                continue;
-            };
-            let reply = match prompt {
-                Prompt::Field {
-                    field,
-                    default,
-                    message,
-                } => {
-                    if message.is_some() || current.is_none() {
-                        current = self.credentials(field, default, message, post, rx);
-                    }
-                    current.as_ref().map(|c| {
-                        Zeroizing::new(match field {
-                            Field::User => c.user.clone(),
-                            Field::Domain => c.domain.clone(),
-                            Field::Password => c.password.to_string(),
-                        })
-                    })
-                }
-                Prompt::Choice { message, choices } => {
-                    post(Step::Question(Question { message, choices }));
-                    match rx.recv() {
-                        Ok(Answer::Choice(i)) => Some(Zeroizing::new((i + 1).to_string())),
-                        _ => None,
-                    }
-                }
-            };
-            match reply {
-                Some(text) => write_line(&mut stdin, &text),
-                None => {
-                    cancelled = true;
-                    if let Some(c) = reprisebus::mutex::lock(slot).child.as_mut() {
-                        let _ = c.kill();
-                    }
-                    break;
-                }
-            }
+        let done = self.converse(post, rx, |r| mounting.reply(r));
+        let mut held = reprisebus::mutex::lock(slot);
+        held.mounting = None;
+        // Decided under the lock `cancel` takes: a Cancel after this leaves the outcome alone.
+        if held.cancelled || self.cancelled {
+            self.undo = done.is_ok();
+            return Err(Failed::Cancelled);
         }
-        drop(stdin);
-        let mut err = String::new();
-        let _ = stderr.read_to_string(&mut err);
-        let status = reprisebus::mutex::lock(slot)
-            .child
-            .take()
-            .map(|mut c| c.wait());
-        match status {
-            _ if cancelled => Err(Failed::Cancelled),
-            Some(Ok(s)) if s.success() => Ok(()),
-            // Killed by `Connecting::cancel`.
-            Some(Ok(s)) if std::os::unix::process::ExitStatusExt::signal(&s).is_some() => {
-                Err(Failed::Cancelled)
-            }
-            _ => Err(Failed::Error(Problem::of_gio(&err, || {
-                resolves(&self.addr.host)
-            }))),
+        drop(held);
+        outcome(done, || reach(self.addr))
+    }
+
+    /// The mounted folder, looked up after the mount went through. A Cancel that came by then
+    /// unmounts it again.
+    fn finish(
+        &mut self,
+        went_through: Result<(), Failed>,
+        slot: &Mutex<Slot>,
+    ) -> Result<Option<PathBuf>, Failed> {
+        went_through?;
+        let server = self.addr.is_server();
+        let folder = (!server)
+            .then(|| super::local_path(&self.addr.uri()))
+            .flatten();
+        if reprisebus::mutex::lock(slot).cancelled {
+            self.undo = true;
+            return Err(Failed::Cancelled);
+        }
+        match folder {
+            None if !server => Err(Failed::Error(Problem::NoFolder)),
+            f => Ok(f),
         }
     }
 
-    /// The answers to a new password request: the stored password the first time, else the
-    /// person's, `None` when they cancelled.
-    fn credentials(
+    /// Answers the mount's requests, from the store, as a guest or from the person, until it
+    /// is done.
+    fn converse(
         &mut self,
-        field: Field,
-        default: Option<String>,
-        message: Option<String>,
         post: &mut impl FnMut(Step),
-        rx: &Receiver<Answer>,
-    ) -> Option<Credentials> {
+        rx: &Receiver<In>,
+        mut reply: impl FnMut(Reply),
+    ) -> Result<(), Failure> {
+        let mut asking = Asking::Nothing;
+        loop {
+            let Ok(input) = rx.recv() else {
+                return Err(Failure {
+                    code: Code::Cancelled,
+                    message: String::new(),
+                });
+            };
+            match input {
+                In::Mount(Event::Password(_) | Event::Question { .. }) if self.cancelled => {
+                    reply(Reply::Abort);
+                }
+                In::Mount(Event::Password(ask)) => {
+                    asking = Asking::Nothing;
+                    match self.credentials(ask, post) {
+                        Some(r) => reply(r),
+                        None => asking = Asking::Login,
+                    }
+                }
+                In::Mount(Event::Question { message, choices }) => {
+                    post(Step::Question(Question { message, choices }));
+                    asking = Asking::Question;
+                }
+                In::Mount(Event::Aborted) => asking = Asking::Nothing,
+                In::Mount(Event::Done(r)) => return r,
+                In::Answer(Answer::Login(c)) if asking == Asking::Login => {
+                    asking = Asking::Nothing;
+                    self.typed = Some(c.clone());
+                    reply(Reply::Login(c));
+                }
+                In::Answer(Answer::Choice(i)) if asking == Asking::Question => {
+                    asking = Asking::Nothing;
+                    reply(Reply::Choice(i));
+                }
+                In::Answer(Answer::Cancel) => {
+                    asking = Asking::Nothing;
+                    self.cancelled = true;
+                    reply(Reply::Abort);
+                }
+                In::Answer(_) => {}
+            }
+        }
+    }
+
+    /// The answer to a password request when it needs no one: a guest login the first time,
+    /// else the stored password once. Otherwise posts the request to the person.
+    fn credentials(&mut self, ask: Ask, post: &mut impl FnMut(Step)) -> Option<Reply> {
+        if std::mem::take(&mut self.guest) && ask.guest {
+            return Some(Reply::Guest);
+        }
         if let Some(s) = self.stored.take() {
             self.asked += 1;
-            return Some(s);
+            return Some(Reply::Login(s));
         }
         let login = Login {
-            message: message.unwrap_or_default(),
-            user: match field {
-                Field::User => default.unwrap_or_default(),
-                _ => self.addr.user.clone().unwrap_or_default(),
+            message: ask.message,
+            user: match ask.needs_user {
+                true => ask.user,
+                false => self.addr.user.clone().unwrap_or_default(),
             },
-            asks_user: field == Field::User,
+            asks_user: ask.needs_user,
             domain: self.addr.scheme == "smb",
             retry: self.asked > 0,
             can_remember: self.can_remember,
         };
         self.asked += 1;
         post(Step::Login(login));
-        match rx.recv() {
-            Ok(Answer::Login(c)) => {
-                self.typed = Some(c.clone());
-                Some(c)
-            }
-            _ => None,
-        }
+        None
     }
 }
 
-/// How long [`resolves`] waits on the system's resolver, which a DNS server that never answers
-/// holds for 5 s a try.
-const RESOLVE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// A finished mount as Connect to Server tells it. A failure whose code doesn't say why, which
+/// is every one gvfs's SMB backend reports, is told by asking whether the server is `reach`able.
+fn outcome(done: Result<(), Failure>, reach: impl FnOnce() -> Reach) -> Result<(), Failed> {
+    let Err(f) = done else {
+        return Ok(());
+    };
+    let problem = match f.code {
+        Code::AlreadyMounted => return Ok(()),
+        Code::Cancelled => return Err(Failed::Cancelled),
+        Code::HostNotFound => Problem::UnknownHost,
+        Code::Refused => Problem::Refused,
+        Code::TimedOut | Code::Unreachable => Problem::NoAnswer,
+        Code::Denied => Problem::Denied,
+        Code::NotSupported => Problem::NoGio,
+        Code::Other => match reach() {
+            Reach::Unknown => Problem::UnknownHost,
+            Reach::Refused => Problem::Refused,
+            Reach::Silent => Problem::NoAnswer,
+            Reach::Open | Reach::Unsure => Problem::Other(f.message),
+        },
+    };
+    Err(Failed::Error(problem))
+}
 
-/// Whether `host` resolves to an address, asked of the system's resolver; None with no answer
-/// within [`RESOLVE_WAIT`]. A NetBIOS-only name libsmbclient finds but NSS doesn't reads as no.
-fn resolves(host: &str) -> Option<bool> {
-    use std::net::ToSocketAddrs;
-    let host = host
+/// What a server's name and ports say about reaching it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reach {
+    /// The name resolves to no address.
+    Unknown,
+    /// An SMB name the system doesn't resolve in time, which libsmbclient may still have found
+    /// by NetBIOS.
+    Unsure,
+    /// Every address and port that answered turned the connection down.
+    Refused,
+    /// The resolver, or every address and port, did not answer in time.
+    Silent,
+    /// A port took the connection, or there is no port to try.
+    Open,
+}
+
+/// How long the system's resolver gets, which a DNS server that never answers holds for 5 s a try.
+const RESOLVE_WAIT: Duration = Duration::from_secs(2);
+/// How long the connections, all tried at once, get to be taken.
+const CONNECT_WAIT: Duration = Duration::from_secs(3);
+/// The most address and port pairs tried.
+const MOST_TRIED: usize = 8;
+
+/// Whether `addr`'s server takes a connection on its port, or else its scheme's usual ones, at
+/// any address its name resolves to.
+fn reach(addr: &Address) -> Reach {
+    let ports: &[u16] = match (addr.port, addr.scheme.as_str()) {
+        (Some(p), _) => &[p],
+        (None, "smb") => &[445, 139],
+        (None, "sftp") => &[22],
+        (None, "ftp" | "ftps") => &[21],
+        (None, "dav") => &[80],
+        (None, "davs") => &[443],
+        (None, "afp") => &[548],
+        (None, "nfs") => &[2049],
+        (None, _) => &[],
+    };
+    let host = addr
+        .host
         .trim_start_matches('[')
         .trim_end_matches(']')
         .to_string();
-    answers_within(RESOLVE_WAIT, move || {
+    let netbios = addr.scheme == "smb" && !host.contains(['.', ':']);
+    let found = answers_within(RESOLVE_WAIT, move || {
         (host.as_str(), 0)
             .to_socket_addrs()
-            .is_ok_and(|mut at| at.next().is_some())
-    })
+            .map(|at| at.map(|a| a.ip()).collect::<Vec<_>>())
+            .unwrap_or_default()
+    });
+    let ips = match found {
+        Some(ips) if !ips.is_empty() => ips,
+        _ if netbios => return Reach::Unsure,
+        None => return Reach::Silent,
+        Some(_) => return Reach::Unknown,
+    };
+    let targets = ips
+        .iter()
+        .flat_map(|&ip| ports.iter().map(move |&p| SocketAddr::new(ip, p)))
+        .take(MOST_TRIED);
+    connects(targets)
+}
+
+/// The best of what connecting to each of `targets` at once says, within [`CONNECT_WAIT`].
+fn connects(targets: impl Iterator<Item = SocketAddr>) -> Reach {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut tried = 0;
+    for at in targets {
+        let tx = tx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("reach".into())
+            .spawn(move || {
+                let r = TcpStream::connect_timeout(&at, CONNECT_WAIT);
+                _ = tx.send(r.map(drop).map_err(|e| e.kind()));
+            });
+        tried += usize::from(spawned.is_ok());
+    }
+    drop(tx);
+    if tried == 0 {
+        return Reach::Open;
+    }
+    let deadline = Instant::now() + CONNECT_WAIT;
+    let mut refused = false;
+    for _ in 0..tried {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(Ok(())) => return Reach::Open,
+            Ok(Err(ErrorKind::ConnectionRefused)) => refused = true,
+            Ok(Err(_)) => {}
+            Err(_) => break,
+        }
+    }
+    match refused {
+        true => Reach::Refused,
+        false => Reach::Silent,
+    }
 }
 
 /// `ask`'s answer, run on a thread of its own, or None when it takes longer than `wait`. The
 /// thread runs on past `wait` until `ask` returns.
-fn answers_within(
-    wait: std::time::Duration,
-    ask: impl FnOnce() -> bool + Send + 'static,
-) -> Option<bool> {
+fn answers_within<T: Send + 'static>(
+    wait: Duration,
+    ask: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
     let (tx, rx) = std::sync::mpsc::channel();
     let asked = std::thread::Builder::new()
         .name("resolve".into())
         .spawn(move || _ = tx.send(ask()));
     asked.ok().and_then(|_| rx.recv_timeout(wait).ok())
-}
-
-/// gio reads one line per answer, so a line break inside one would answer the next prompt.
-fn write_line(stdin: &mut ChildStdin, text: &str) {
-    let mut line = Zeroizing::new(text.replace(['\n', '\r'], ""));
-    line.push('\n');
-    let _ = stdin
-        .write_all(line.as_bytes())
-        .and_then(|()| stdin.flush());
 }
 
 /// The password typed into the address, answered like one typed into the box.
@@ -422,7 +596,27 @@ mod tests {
         assert_eq!(stuck, None);
         assert!(started.elapsed() < Duration::from_secs(2));
         assert_eq!(answers_within(Duration::from_secs(5), || true), Some(true));
-        assert_eq!(resolves("127.0.0.1"), Some(true));
+    }
+
+    #[test]
+    fn a_server_reads_as_open_or_refused_by_its_port() {
+        let listening = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listening.local_addr().unwrap().port();
+        let at = |port: u16| Address::parse(&format!("smb://127.0.0.1:{port}/s")).unwrap();
+        assert_eq!(reach(&at(port)), Reach::Open);
+        drop(listening);
+        assert_eq!(reach(&at(port)), Reach::Refused);
+    }
+
+    #[test]
+    fn any_address_or_port_that_takes_the_connection_makes_the_server_open() {
+        let open = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (open_at, closed_at) = (open.local_addr().unwrap(), closed.local_addr().unwrap());
+        drop(closed);
+        assert_eq!(connects([closed_at, open_at].into_iter()), Reach::Open);
+        assert_eq!(connects([closed_at].into_iter()), Reach::Refused);
+        assert_eq!(connects(std::iter::empty()), Reach::Open, "no port to try");
     }
 
     #[test]
@@ -435,30 +629,280 @@ mod tests {
     }
 
     #[test]
-    fn a_cancel_while_the_keyring_is_asked_starts_no_gio() {
+    fn a_cancel_while_the_keyring_is_asked_starts_no_mount() {
         let addr = Address::parse("smb://nas/share").unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let connecting = Connecting {
-            answers: tx,
-            child: Arc::new(Mutex::new(Slot::default())),
+            to_talk: tx.clone(),
+            slot: Arc::new(Mutex::new(Slot::default())),
             stop: async_channel::bounded(1).0,
         };
         connecting.cancel();
-        let mut talk = Talk {
-            addr: &addr,
-            stored: None,
-            typed: None,
-            asked: 0,
-            can_remember: false,
-        };
+        let mut talk = talk(&addr, None);
         let mut posted = Vec::new();
-        let slot = connecting.child.clone();
-        let tried = talk.attempt(true, &mut |s| posted.push(s), &rx, &slot);
+        let slot = connecting.slot.clone();
+        let tried = talk.mount(mounts_at_once, &mut |s| posted.push(s), &rx, tx, &slot);
         assert_eq!(tried, Err(Failed::Cancelled));
         assert!(posted.is_empty());
         assert!(
-            reprisebus::mutex::lock(&slot).child.is_none(),
-            "no gio started"
+            reprisebus::mutex::lock(&slot).mounting.is_none(),
+            "no mount started"
+        );
+    }
+
+    struct Quiet;
+
+    impl Operation for Quiet {
+        fn reply(&self, _: Reply) {}
+        fn cancel(&self) {}
+    }
+
+    fn mounts_at_once(
+        _: &str,
+        post: Box<dyn Fn(Event) + Send>,
+    ) -> Result<Arc<dyn Operation>, String> {
+        post(Event::Done(Ok(())));
+        Ok(Arc::new(Quiet))
+    }
+
+    #[test]
+    fn a_mount_that_goes_through_before_its_outcome_is_posted_is_undone_on_cancel() {
+        let addr = Address::parse("smb://nas/share").unwrap();
+        let slot = Arc::new(Mutex::new(Slot::default()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(In::Answer(Answer::Cancel)).unwrap();
+        let mut late = talk(&addr, None);
+        let tried = late.mount(mounts_at_once, &mut |_| {}, &rx, tx, &slot);
+        assert_eq!(tried, Err(Failed::Cancelled));
+        assert!(late.undo, "the mount Cancel came too late for is unmounted");
+
+        let server = Address::parse("smb://nas").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut early = talk(&server, None);
+        let tried = early.mount(mounts_at_once, &mut |_| {}, &rx, tx, &slot);
+        assert_eq!(tried, Ok(()));
+        reprisebus::mutex::lock(&slot).cancelled = true;
+        assert_eq!(early.finish(tried, &slot), Err(Failed::Cancelled));
+        assert!(
+            early.undo,
+            "a Cancel while the folder is looked up unmounts too"
+        );
+    }
+
+    fn talk(addr: &Address, stored: Option<Credentials>) -> Talk<'_> {
+        Talk {
+            addr,
+            guest: stored.is_none(),
+            stored,
+            typed: None,
+            asked: 0,
+            can_remember: true,
+            cancelled: false,
+            undo: false,
+        }
+    }
+
+    fn creds(user: &str, password: &str) -> Credentials {
+        Credentials {
+            user: user.into(),
+            domain: "WORKGROUP".into(),
+            password: Zeroizing::new(password.into()),
+            remember: false,
+        }
+    }
+
+    fn ask(guest: bool) -> In {
+        In::Mount(Event::Password(Ask {
+            message: "Password required for share s on nas".into(),
+            user: "alice".into(),
+            needs_user: true,
+            guest,
+        }))
+    }
+
+    fn done(code: Code) -> In {
+        In::Mount(Event::Done(Err(Failure {
+            code,
+            message: String::new(),
+        })))
+    }
+
+    /// What `converse` answered, by kind and user, and what it posted, for `inputs` queued in
+    /// the order the mount and the person sent them.
+    fn conversation(
+        talk: &mut Talk,
+        inputs: Vec<In>,
+    ) -> (Result<(), Failure>, Vec<String>, Vec<Step>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        for i in inputs {
+            tx.send(i).unwrap();
+        }
+        let (mut replies, mut posted) = (Vec::new(), Vec::new());
+        let done = talk.converse(&mut |s| posted.push(s), &rx, |r| {
+            replies.push(match r {
+                Reply::Login(c) => format!("login {} {}", c.user, c.password.as_str()),
+                Reply::Guest => "guest".into(),
+                Reply::Choice(i) => format!("choice {i}"),
+                Reply::Abort => "abort".into(),
+            })
+        });
+        (done, replies, posted)
+    }
+
+    #[test]
+    fn a_guest_is_tried_first_then_the_person_asked_until_cancel() {
+        let addr = Address::parse("smb://nas/s").unwrap();
+        let mut talk = talk(&addr, None);
+        let (done, replies, posted) = conversation(
+            &mut talk,
+            vec![
+                ask(true),
+                ask(true),
+                In::Answer(Answer::Login(creds("bob", "wrong"))),
+                ask(true),
+                In::Answer(Answer::Cancel),
+                done(Code::Cancelled),
+            ],
+        );
+        assert_eq!(done.unwrap_err().code, Code::Cancelled);
+        assert_eq!(replies, ["guest", "login bob wrong", "abort"]);
+        let logins: Vec<(bool, &str)> = posted
+            .iter()
+            .map(|s| match s {
+                Step::Login(l) => (l.retry, l.user.as_str()),
+                s => panic!("only logins: {s:?}"),
+            })
+            .collect();
+        assert_eq!(
+            logins,
+            [(false, "alice"), (true, "alice")],
+            "the guest try is no turned-down answer; the user name is the server's default"
+        );
+        assert_eq!(talk.typed.as_ref().map(|c| c.user.as_str()), Some("bob"));
+    }
+
+    #[test]
+    fn after_cancel_every_request_is_turned_down_unseen() {
+        let addr = Address::parse("smb://nas/s").unwrap();
+        let mut talk = talk(&addr, Some(creds("alice", "kept")));
+        let (done, replies, posted) = conversation(
+            &mut talk,
+            vec![
+                In::Answer(Answer::Cancel),
+                ask(true),
+                In::Mount(Event::Question {
+                    message: "Log in anyway?".into(),
+                    choices: vec!["Yes".into(), "No".into()],
+                }),
+                done(Code::Cancelled),
+            ],
+        );
+        assert_eq!(done.unwrap_err().code, Code::Cancelled);
+        assert_eq!(
+            replies,
+            ["abort", "abort", "abort"],
+            "no stored password, no guest"
+        );
+        assert!(posted.is_empty());
+    }
+
+    #[test]
+    fn a_stored_password_answers_the_first_request_unseen() {
+        let addr = Address::parse("sftp://nas/").unwrap();
+        let mut talk = talk(&addr, Some(creds("alice", "kept")));
+        let (done, replies, posted) = conversation(
+            &mut talk,
+            vec![
+                ask(false),
+                ask(false),
+                In::Answer(Answer::Login(creds("alice", "typed"))),
+                In::Mount(Event::Done(Ok(()))),
+            ],
+        );
+        assert_eq!(done, Ok(()));
+        assert_eq!(replies, ["login alice kept", "login alice typed"]);
+        assert!(
+            matches!(&posted[..], [Step::Login(l)] if l.retry),
+            "the stored password was turned down: {posted:?}"
+        );
+    }
+
+    #[test]
+    fn a_question_takes_the_chosen_answer_and_stale_answers_are_dropped() {
+        let addr = Address::parse("sftp://nas/").unwrap();
+        let mut talk = talk(&addr, None);
+        let (done, replies, posted) = conversation(
+            &mut talk,
+            vec![
+                In::Mount(Event::Question {
+                    message: "The host key is not known.".into(),
+                    choices: vec!["Log In Anyway".into(), "Cancel Login".into()],
+                }),
+                In::Answer(Answer::Login(creds("x", "y"))),
+                In::Answer(Answer::Choice(0)),
+                In::Answer(Answer::Choice(1)),
+                ask(false),
+                In::Mount(Event::Aborted),
+                In::Answer(Answer::Login(creds("late", "pw"))),
+                done(Code::Cancelled),
+            ],
+        );
+        assert_eq!(done.unwrap_err().code, Code::Cancelled);
+        assert_eq!(replies, ["choice 0"], "a login answers no question");
+        assert!(matches!(
+            &posted[..],
+            [Step::Question(q), Step::Login(_)] if q.choices.len() == 2
+        ));
+    }
+
+    #[test]
+    fn mount_failures_read_as_the_common_problems_by_code() {
+        let failed = |code: Code| {
+            outcome(
+                Err(Failure {
+                    code,
+                    message: "Fehler".into(),
+                }),
+                || Reach::Open,
+            )
+        };
+        let problem = |p| Err(Failed::Error(p));
+        assert_eq!(failed(Code::HostNotFound), problem(Problem::UnknownHost));
+        assert_eq!(failed(Code::Refused), problem(Problem::Refused));
+        assert_eq!(failed(Code::TimedOut), problem(Problem::NoAnswer));
+        assert_eq!(failed(Code::Unreachable), problem(Problem::NoAnswer));
+        assert_eq!(failed(Code::Denied), problem(Problem::Denied));
+        assert_eq!(failed(Code::Cancelled), Err(Failed::Cancelled));
+        assert_eq!(failed(Code::AlreadyMounted), Ok(()));
+        assert_eq!(failed(Code::NotSupported), problem(Problem::NoGio));
+        assert_eq!(
+            failed(Code::Other),
+            problem(Problem::Other("Fehler".into()))
+        );
+        let told = |reach: Reach| {
+            outcome(
+                Err(Failure {
+                    code: Code::Other,
+                    message: "Fehler".into(),
+                }),
+                || reach,
+            )
+        };
+        assert_eq!(told(Reach::Unknown), problem(Problem::UnknownHost));
+        assert_eq!(told(Reach::Refused), problem(Problem::Refused));
+        assert_eq!(
+            told(Reach::Silent),
+            problem(Problem::NoAnswer),
+            "a resolver or server that does not answer in time: the server could not be reached"
+        );
+        assert_eq!(
+            told(Reach::Unsure),
+            problem(Problem::Other("Fehler".into()))
+        );
+        assert_eq!(
+            told(Reach::Open),
+            problem(Problem::Other("Fehler".into())),
+            "a server that takes the connection: the share or the negotiation, in gvfs's words"
         );
     }
 }

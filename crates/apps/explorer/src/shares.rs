@@ -170,7 +170,7 @@ fn problem_text(problem: &Problem, host: &str) -> String {
         Problem::NoGio => tr!("shares-problem-no-gio"),
         Problem::UnknownHost => tr!("shares-problem-unknown-host", host = host),
         Problem::Refused => tr!("shares-problem-refused", host = host),
-        Problem::Denied | Problem::GuestDenied => tr!("shares-problem-denied", host = host),
+        Problem::Denied => tr!("shares-problem-denied", host = host),
         Problem::NoAnswer => tr!("shares-problem-no-answer", host = host),
         Problem::NoFolder => tr!("shares-problem-no-folder"),
         Problem::Other(detail) => tr!("shares-problem-other", host = host, detail = detail),
@@ -183,7 +183,7 @@ pub(crate) fn gio_problem_text(problem: &Problem, name: &str) -> String {
         Problem::NoGio => tr!("gio-problem-no-gio"),
         Problem::UnknownHost => tr!("gio-problem-unknown-host", name = name),
         Problem::Refused => tr!("gio-problem-refused", name = name),
-        Problem::Denied | Problem::GuestDenied => tr!("gio-problem-denied", name = name),
+        Problem::Denied => tr!("gio-problem-denied", name = name),
         Problem::NoAnswer => tr!("gio-problem-no-answer", name = name),
         Problem::NoFolder => tr!("gio-problem-no-folder", name = name),
         Problem::Other(detail) => tr!("gio-problem-other", name = name, detail = detail),
@@ -324,7 +324,7 @@ impl Explorer {
         let wake = ctx.wake.clone();
         // A test presses Connect without running gio.
         let conn = (!cfg!(test)).then(|| {
-            mount::connect(addr.clone(), move |step| {
+            mount::connect(addr.clone(), crate::gio_mount::start, move |step| {
                 if tx.send(step).is_ok() {
                     wake.wake();
                 }

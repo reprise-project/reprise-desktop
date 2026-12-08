@@ -21,6 +21,7 @@ libfontconfig-dev
 libfreetype-dev
 libgbm-dev
 libgles-dev
+libglib2.0-dev
 libinput-dev
 libjxl-dev
 libpam0g-dev
