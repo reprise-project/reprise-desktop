@@ -12,7 +12,7 @@ use smithay::utils::Rectangle;
 use crate::compositor::State;
 use crate::glass::{self, Backdrop, Pane, PaneShape};
 use crate::input::Interaction;
-use crate::livepreview::ThumbId;
+use crate::livepreview::{Framing, ThumbId};
 use crate::output::upload_scaled;
 use crate::raster::{Canvas, Rect};
 use crate::snappickerview::{PickCell, cells_for, icons_for};
@@ -428,7 +428,7 @@ fn swap_thumb(state: &mut State, on: bool) {
             glass::leave_out(&mut state.scene, tree);
             let well = Rect::new(0, 0, THUMB_W, THUMB_W * ch / cw);
             // A window with nothing to show yet stays as it is.
-            let Some(id) = state.thumb_create(w, tree, well, scale) else {
+            let Some(id) = state.thumb_create(w, tree, well, scale, Framing::Client) else {
                 state.scene.destroy(tree);
                 return;
             };

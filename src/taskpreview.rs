@@ -51,7 +51,7 @@ use crate::{
     barplace::BarPlacement,
     compositor::{SceneOwner, State},
     glass::{self, Backdrop, Pane, PaneShape},
-    livepreview::ThumbId,
+    livepreview::{Framing, ThumbId},
     output::upload_scaled,
     peek::{self, PeekTarget},
     raster::{Canvas, Rect},
@@ -1253,7 +1253,7 @@ fn open(state: &mut State, bar: TreeId, i: usize, how: Opening) {
         .enumerate()
         .map(|(k, &w)| {
             let well = layout.well(k)?;
-            state.thumb_create(w, inner, well, scale)
+            state.thumb_create(w, inner, well, scale, Framing::Client)
         })
         .collect();
     state.task_preview.shown = Some(Panel {

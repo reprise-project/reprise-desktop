@@ -20,12 +20,12 @@ use crate::{
     glass::{self, Backdrop, Pane, PaneShape},
     input::BTN_LEFT,
     keys,
-    livepreview::ThumbId,
+    livepreview::{Framing, ThumbId},
     output::upload_scaled,
     peek::PeekTarget,
     raster::{Canvas, Rect},
     taskbar::TaskbarHit,
-    window::WindowId,
+    window::{Window, WindowId},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +165,12 @@ impl Switcher {
         let to = *self.layout.cells.get(k)?;
         Some((g.rect(to, scale, now), g.was(), g.title_level(now)))
     }
+}
+
+/// Where `x`'s picture sits in `well`: its framed size fitted, as the live picture draws it.
+fn fit_framed(x: &Window, well: Rect) -> Rect {
+    let (w, h) = Framing::Framed.size(x);
+    fit(w, h, well, 1)
 }
 
 /// `ms` for a fade over `part` of the way, so a fade cut short goes on at the same pace.
@@ -1000,7 +1006,7 @@ impl State {
                 let window = windows[k].and_then(|w| self.win(w));
                 let (picture, still) = match (sw.thumbs.get(k), window, desktop) {
                     (Some(Some(_)), Some(x), _) => {
-                        let pic = fit(x.client_w, x.client_h, sw.layout.wells[k], 1);
+                        let pic = fit_framed(x, sw.layout.wells[k]);
                         (Some(pic.scaled(scale)), None)
                     }
                     (_, _, Some((d, pic))) if d == k => {
@@ -1019,7 +1025,7 @@ impl State {
             let window = well_window.filter(|_| well_shown).and_then(|w| self.win(w));
             ThumbCell {
                 icon: well_icon.as_ref(),
-                picture: window.map(|x| fit(x.client_w, x.client_h, r, 1).scaled(scale)),
+                picture: window.map(|x| fit_framed(x, r).scaled(scale)),
                 still: None,
             }
         });
@@ -1099,14 +1105,16 @@ impl State {
         };
         let (tree, well, old) = (sw.tree, sw.layout.preview, sw.thumb);
         let keep = match (old, window, well) {
-            (Some(id), Some(w), Some(well)) => self.thumb_shows(id, w, well, scale),
+            (Some(id), Some(w), Some(well)) => {
+                self.thumb_shows(id, w, well, scale, Framing::Framed)
+            }
             _ => false,
         };
         if keep {
             return;
         }
         let thumb = match (window, well) {
-            (Some(w), Some(well)) => self.thumb_create(w, tree, well, scale),
+            (Some(w), Some(well)) => self.thumb_create(w, tree, well, scale, Framing::Framed),
             _ => None,
         };
         // After the new picture, so a minimized window is never suspended in between.
@@ -1126,7 +1134,7 @@ impl State {
         let cells: Vec<_> = (windows.iter().zip(&sw.layout.wells))
             .map(|(&w, &well)| w.map(|w| (w, well)))
             .collect();
-        let thumbs = self.place_thumbs(old, tree, &cells, scale);
+        let thumbs = self.place_thumbs(old, tree, &cells, scale, Framing::Framed);
         if let Some(sw) = self.switcher.panel.as_mut() {
             sw.thumbs = thumbs;
         }
@@ -1806,5 +1814,25 @@ mod tests {
             None,
             "a stopped player says nothing"
         );
+    }
+
+    #[test]
+    fn a_picture_fits_the_framed_window_and_a_client_decorated_one_its_client() {
+        let mut h = Harness::with_config(crate::config::Config::default());
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let one = h.map_toplevel(&mut c, "one", 400, 300);
+        let well = crate::raster::Rect::new(0, 0, 122, 69);
+        let fit = reprisekit::taskpreview::fit;
+        let x = h.state.win(one.id).unwrap();
+        let (fw, fh) = x.geom.total;
+        assert!(fw > 400 && fh > 300, "a frame round the client: {fw}x{fh}");
+        let framed = super::fit_framed(x, well);
+        assert_eq!(framed, fit(fw, fh, well, 1), "the framed size");
+        h.state.set_csd(one.id, true);
+        let x = h.state.win(one.id).unwrap();
+        let client = super::fit_framed(x, well);
+        assert_eq!(client, fit(400, 300, well, 1), "the client size");
+        assert_ne!(framed, client);
     }
 }

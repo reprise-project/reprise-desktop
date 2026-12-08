@@ -13,6 +13,9 @@
 //! host's tree shows the texture, which later renders update in place: no
 //! pixels pass through the CPU.
 //!
+//! A framed well thumb ([`Framing::Framed`]) renders a server-decorated window's whole tree over
+//! its frame rect the same way, into its well.
+//!
 //! A whole-window thumb ([`State::whole_thumb_create`]) renders the
 //! window's whole tree over its frame rect instead (frame art, client,
 //! popups; the frame's glass left out, as `windowstill` does, and the
@@ -57,7 +60,11 @@ use smithay::{
 };
 
 use crate::{
-    compositor::State, config::PREVIEW_FPS_MAX, offscreen::Target, raster::Rect, window::WindowId,
+    compositor::State,
+    config::PREVIEW_FPS_MAX,
+    offscreen::Target,
+    raster::Rect,
+    window::{Window, WindowId},
 };
 
 /// Where a whole-window thumb puts its texture for the host to draw: the
@@ -137,14 +144,39 @@ const SHEET_GAP: i32 = 2;
 /// `GL_MAX_TEXTURE_SIZE` is smaller.
 const SHEET_MAX: i32 = 4096;
 
+/// What a well thumb shows of its window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Framing {
+    Client,
+    /// The window as it shows on screen: its server-side frame round the client while it has one,
+    /// else the client alone.
+    Framed,
+}
+
+impl Framing {
+    /// Whether a picture of `x` shows its frame.
+    fn frames(self, x: &Window) -> bool {
+        self == Framing::Framed && x.has_frame()
+    }
+
+    /// The logical size a picture of `x` shows: its frame's or its client's.
+    pub fn size(self, x: &Window) -> (i32, i32) {
+        match self.frames(x) {
+            true => (x.geom.total.0, x.geom.total.1),
+            false => (x.client_w, x.client_h),
+        }
+    }
+}
+
 /// What a thumb pictures and where the picture goes.
 enum Show {
-    /// The client, fitted to `well` (logical, relative to the buffer's
-    /// parent) at `scale` device pixels per logical pixel, in `buffer`.
+    /// The client, or the window per `framing`, fitted to `well` (logical, relative to the
+    /// buffer's parent) at `scale` device pixels per logical pixel, in `buffer`.
     Well {
         buffer: BufferId,
         well: Rect,
         scale: i32,
+        framing: Framing,
     },
     /// The whole window, `px` device pixels large, into `slot`, with
     /// mipmaps (the 3D switcher draws it smaller).
@@ -152,11 +184,13 @@ enum Show {
 }
 
 /// What a draw needs of the thumb's window: the tree rendered and the
-/// layout rect it covers (the client's for `content`, the frame's for the
-/// whole window).
+/// rect it covers (the client's for `content`, in the subtree's own
+/// coordinates; the frame's for the whole window, in layout coordinates).
 struct Shot {
     tree: TreeId,
     rect: Rect,
+    /// `tree` is the whole window's, the frame's glass left out.
+    whole: bool,
     /// A client's frame glass ([`crate::window::ClientGlass`]), drawn under it over its backing.
     glass: Vec<(BufferId, SolidColorBuffer)>,
     surface: smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
@@ -191,6 +225,7 @@ impl State {
         parent: TreeId,
         well: Rect,
         scale: i32,
+        framing: Framing,
     ) -> Option<ThumbId> {
         if !self.has_picture(w) {
             return None;
@@ -200,6 +235,7 @@ impl State {
             buffer,
             well,
             scale: scale.max(1),
+            framing,
         };
         let id = self.thumb_push(w, show, None);
         self.draw_thumbs(Some(&[id]));
@@ -213,6 +249,7 @@ impl State {
         parent: TreeId,
         wants: &[(WindowId, Rect)],
         scale: i32,
+        framing: Framing,
     ) -> Vec<Option<ThumbId>> {
         let sheet = self.live_previews.next;
         self.live_previews.next += 1;
@@ -232,6 +269,7 @@ impl State {
                     buffer,
                     well,
                     scale: scale.max(1),
+                    framing,
                 };
                 // A window's elements appear once per render: a second
                 // picture of it gets its own texture.
@@ -246,15 +284,16 @@ impl State {
         ids
     }
 
-    /// Live pictures for `cells`, a window and its well each, under `parent` at `scale`: a picture
-    /// of `old` already showing that window there is kept, the rest are made together
-    /// ([`State::thumbs_create`]), and what no cell kept is dropped after.
+    /// Live pictures for `cells`, a window and its well each, under `parent` at `scale` per
+    /// `framing`: a picture of `old` already showing that window there is kept, the rest are made
+    /// together ([`State::thumbs_create`]), and what no cell kept is dropped after.
     pub fn place_thumbs(
         &mut self,
         old: Vec<Option<ThumbId>>,
         parent: TreeId,
         cells: &[Option<(WindowId, Rect)>],
         scale: i32,
+        framing: Framing,
     ) -> Vec<Option<ThumbId>> {
         let mut old = old;
         let mut thumbs = Vec::with_capacity(cells.len());
@@ -266,7 +305,7 @@ impl State {
             };
             let kept = old
                 .iter()
-                .position(|t| t.is_some_and(|id| self.thumb_shows(id, w, well, scale)))
+                .position(|t| t.is_some_and(|id| self.thumb_shows(id, w, well, scale, framing)))
                 .and_then(|i| old[i].take());
             if kept.is_none() {
                 wants.push((i, (w, well)));
@@ -277,7 +316,7 @@ impl State {
             let (at, wants): (Vec<usize>, Vec<_>) = wants.into_iter().unzip();
             for (i, id) in at
                 .into_iter()
-                .zip(self.thumbs_create(parent, &wants, scale))
+                .zip(self.thumbs_create(parent, &wants, scale, framing))
             {
                 thumbs[i] = id;
             }
@@ -355,12 +394,19 @@ impl State {
         }
     }
 
-    pub fn thumb_shows(&self, id: ThumbId, w: WindowId, well: Rect, scale: i32) -> bool {
+    pub fn thumb_shows(
+        &self,
+        id: ThumbId,
+        w: WindowId,
+        well: Rect,
+        scale: i32,
+        framing: Framing,
+    ) -> bool {
         self.live_previews.thumbs.iter().any(|t| {
             t.id == id
                 && t.window == w
-                && matches!(t.show, Show::Well { well: at, scale: s, .. }
-                    if at == well && s == scale.max(1))
+                && matches!(t.show, Show::Well { well: at, scale: s, framing: f, .. }
+                    if at == well && s == scale.max(1) && f == framing)
         })
     }
 
@@ -390,19 +436,27 @@ impl State {
         self.thumbs_mark(w, false);
     }
 
-    /// `w`'s frame changed (focus, title): its whole-window pictures draw
+    /// `w`'s frame changed (focus, title): its pictures that show the frame draw
     /// again within `[previews] fps`.
     pub fn thumbs_frame(&mut self, w: WindowId) {
         self.thumbs_mark(w, true);
     }
 
-    /// Mark `w`'s thumbs, only the whole-window ones with `whole`, and
+    /// Mark `w`'s thumbs, only those showing its frame with `frame`, and
     /// arm the timer that draws them.
-    fn thumbs_mark(&mut self, w: WindowId, whole: bool) {
+    fn thumbs_mark(&mut self, w: WindowId, frame: bool) {
         let p = &mut self.live_previews;
         let mut any = false;
         for t in p.thumbs.iter_mut().filter(|t| t.window == w) {
-            if whole && !matches!(t.show, Show::Whole { .. }) {
+            let shows_frame = matches!(
+                t.show,
+                Show::Whole { .. }
+                    | Show::Well {
+                        framing: Framing::Framed,
+                        ..
+                    }
+            );
+            if frame && !shows_frame {
                 continue;
             }
             t.marked = true;
@@ -426,7 +480,7 @@ impl State {
     }
 
     /// Draw the thumbs `only`, or every marked thumb for None, and every
-    /// other cell of their sheets: fit the client's current size, render
+    /// other cell of their sheets: fit the picture's current size, render
     /// what changed and send the window's frame callbacks.
     fn draw_thumbs(&mut self, only: Option<&[ThumbId]>) {
         let picked = |t: &Thumb| only.map_or(t.marked, |ids| ids.contains(&t.id));
@@ -442,20 +496,25 @@ impl State {
             .filter(|(_, t)| picked(t) || t.sheet.is_some_and(|s| sheets.contains(&s)))
             .filter_map(|(i, t)| {
                 let x = self.win(t.window)?;
-                let (tree, rect, glass) = match t.show {
-                    Show::Well { .. } => {
+                let whole = match t.show {
+                    Show::Well { framing, .. } => framing.frames(x),
+                    Show::Whole { .. } => true,
+                };
+                let (tree, rect, glass) = match whole {
+                    true => (x.tree, x.frame_rect(), Vec::new()),
+                    false => {
                         let glass = (x.client_glass().iter())
                             .map(|g| (g.buffer, g.backing.clone()))
                             .collect();
                         (x.content, Rect::new(0, 0, x.client_w, x.client_h), glass)
                     }
-                    Show::Whole { .. } => (x.tree, x.frame_rect(), Vec::new()),
                 };
                 Some((
                     i,
                     Shot {
                         tree,
                         rect,
+                        whole,
                         glass,
                         surface: x.wl_surface().clone(),
                     },
@@ -488,9 +547,7 @@ impl State {
         // No glass in a whole-window picture: it would blur the
         // transparency it is drawn over. The next screen frame begins its
         // own pass.
-        let whole = jobs
-            .iter()
-            .any(|(i, _)| matches!(live_previews.thumbs[*i].show, Show::Whole { .. }));
+        let whole = jobs.iter().any(|(_, shot)| shot.whole);
         if whole && let Some(o) = &output {
             let settings = reprisekit::glass::Settings {
                 transparency: false,
@@ -612,14 +669,8 @@ fn draw(
     let Some(target) = t.target.as_mut() else {
         return false;
     };
-    // The content subtree's rect is its own; the frame rect is the
-    // window's, in layout coordinates.
-    let origin = match t.show {
-        Show::Well { .. } => match scene.coords(shot.tree) {
-            Some((origin, _)) => origin,
-            None => return false,
-        },
-        Show::Whole { .. } => (shot.rect.x, shot.rect.y).into(),
+    let Some(origin) = shot_origin(scene, shot) else {
+        return false;
     };
     let view = View::new(Rectangle::new(origin, (cw, ch).into()), scale);
     let elements = shot_elements(renderer, scene, shot, &view);
@@ -658,6 +709,18 @@ fn draw(
             true
         }
         Show::Well { .. } => false,
+    }
+}
+
+/// Where `shot`'s rect starts in the scene: a frame rect is in layout coordinates, the content
+/// subtree's rect is its own.
+fn shot_origin(
+    scene: &crate::compositor::DeskScene,
+    shot: &Shot,
+) -> Option<Point<i32, smithay::utils::Logical>> {
+    match shot.whole {
+        true => Some((shot.rect.x, shot.rect.y).into()),
+        false => scene.coords(shot.tree).map(|(origin, _)| origin),
     }
 }
 
@@ -800,7 +863,7 @@ fn draw_page(
 ) -> bool {
     let mut elements = Vec::new();
     for &(_, shot, f, cell) in cells {
-        let Some((origin, _)) = scene.coords(shot.tree) else {
+        let Some(origin) = shot_origin(scene, shot) else {
             continue;
         };
         let (cw, ch) = (shot.rect.width, shot.rect.height);
@@ -1132,6 +1195,7 @@ mod tests {
         let shot = Shot {
             tree: s.scene.tree_create(s.scene.root()),
             rect: Rect::new(0, 0, 300, 30),
+            whole: false,
             glass,
             surface,
         };
@@ -1248,7 +1312,7 @@ mod tests {
         let t = h.map_toplevel(&mut c, "test.app", 300, 200);
         let s = &mut h.state;
         let tree = s.scene.tree_create(s.scene.root());
-        let id = s.thumb_create(t.id, tree, Rect::new(0, 0, 100, 80), 1);
+        let id = s.thumb_create(t.id, tree, Rect::new(0, 0, 100, 80), 1, Framing::Client);
         assert!(id.is_some(), "the window has a picture");
         let Show::Well { buffer, .. } = s.live_previews.thumbs[0].show else {
             panic!("a well thumb");
