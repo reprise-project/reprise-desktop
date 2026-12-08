@@ -65,6 +65,8 @@ pub enum Removed {
     Restored {
         back: Box<trash::RestoredOver>,
         undo: Option<Box<Undoable>>,
+        /// Part of it is still in the bin, listed as before.
+        stays: bool,
     },
     /// That many entries went.
     Emptied(usize),
@@ -110,6 +112,8 @@ impl Removal {
                     Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => {
                         (p, None)
                     }
+                    // A rename into the bin, which refuses another drive.
+                    Undoable::Merged { .. } => return Some(Totals { bytes: 0, items: 1 }),
                     // The zip's rewrite counts itself.
                     Undoable::InZip { .. } | Undoable::Batch(_) => return Some(Totals::default()),
                 };
@@ -138,6 +142,7 @@ impl Removal {
             Removal::Undo { step, .. } => match step {
                 Undoable::Move { to, .. } | Undoable::Rename { to, .. } => to,
                 Undoable::Trash(t) => &t.original,
+                Undoable::Merged { rel, .. } => rel,
                 Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => p,
                 Undoable::InZip { zip, .. } => zip,
                 Undoable::Batch(_) => return std::ffi::OsStr::new(""),
@@ -164,7 +169,7 @@ impl Removal {
             } => {
                 trash::check_listed(files, record.as_ref())?;
                 let t = trash::trashed(files)?;
-                let back = match over {
+                let mut back = match over {
                     Some(over) => {
                         let bins = bins.ok_or_else(trash::NoTrash::error)?;
                         trash::restore_over(&t, over, bins, &m.cancel)?
@@ -177,17 +182,21 @@ impl Removal {
                 };
                 // Undo takes the restored item back to the bin first, freeing the name for the
                 // file it replaced.
-                let undo = (back.replaced.clone())
-                    .filter(|_| back.left.is_empty())
-                    .map(|held| {
+                let merged = std::mem::take(&mut back.merged);
+                let undo = match back.replaced.clone() {
+                    Some(held) if back.left.is_empty() => {
                         let landed = crate::undo::landed(&back.to);
-                        Box::new(Undoable::Batch(vec![
+                        Some(Undoable::Batch(vec![
                             Undoable::Trash(held),
                             Undoable::Copied(back.to.clone(), landed),
                         ]))
-                    });
+                    }
+                    _ => (!merged.is_empty()).then_some(Undoable::Batch(merged)),
+                };
+                let stays = std::fs::symlink_metadata(files).is_ok();
                 let back = Box::new(back);
-                Ok(Removed::Restored { back, undo })
+                let undo = undo.map(Box::new);
+                Ok(Removed::Restored { back, undo, stays })
             }
             Removal::Empty(root) => trash::empty_with(root, Some(m)).map(Removed::Emptied),
             Removal::Undo { step, erase, since } => {
@@ -604,7 +613,7 @@ mod tests {
             matches!(
                 got.as_slice(),
                 [
-                    RemoveEvent::Done { index: 0, removed: Removed::Restored { back, undo: None } },
+                    RemoveEvent::Done { index: 0, removed: Removed::Restored { back, undo: None, .. } },
                     RemoveEvent::Done { index: 1, removed: Removed::Emptied(1) },
                     RemoveEvent::Finished,
                 ] if back.to == keep
@@ -673,6 +682,79 @@ mod tests {
             .map(|e| read(&e.path()))
             .collect();
         assert_eq!(binned, ["old"]);
+    }
+
+    /// A folder restored onto one of its name merges, here with No on `b.txt`: one Undo Restore
+    /// takes back what came in and puts back what it replaced, and the folder stays in the bin.
+    #[test]
+    fn a_restore_merge_records_one_undo_restore() {
+        use crate::undo::UndoStack;
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("Trash");
+        let dir = t.path().join("D");
+        std::fs::create_dir(&dir).unwrap();
+        for (name, body) in [("a.txt", "old a"), ("b.txt", "old b"), ("c.txt", "c")] {
+            std::fs::write(dir.join(name), body).unwrap();
+        }
+        let put = trash::trash_in(&root, &dir).unwrap();
+        std::fs::create_dir(&dir).unwrap();
+        for (name, body) in [("a.txt", "new a"), ("b.txt", "new b")] {
+            std::fs::write(dir.join(name), body).unwrap();
+        }
+        let over = Replacing {
+            seen: crate::replace::Seen::of(&dir).unwrap(),
+            files: crate::ops::merge_clashes(&put.files, &dir, true)
+                .into_iter()
+                .filter(|(p, _)| p == Path::new("a.txt"))
+                .collect(),
+        };
+        let bins = Bins::new(root.clone(), Vec::new());
+        let (wtx, woke) = channel();
+        let job = RemoveJob::start(
+            vec![Removal::Restore {
+                files: put.files.clone(),
+                record: Some(put.clone()),
+                over: Some(over),
+            }],
+            Some(bins.clone()),
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        let got = run(job, woke);
+        let [
+            RemoveEvent::Done {
+                removed:
+                    Removed::Restored {
+                        undo: Some(undo),
+                        stays: true,
+                        ..
+                    },
+                ..
+            },
+            RemoveEvent::Finished,
+        ] = got.as_slice()
+        else {
+            panic!("one merge with its undo, the folder still in the bin: {got:?}");
+        };
+        let read = |p: &Path| std::fs::read_to_string(p).unwrap();
+        assert_eq!(read(&dir.join("a.txt")), "old a");
+
+        let mut u = UndoStack::default();
+        u.push_all(vec![(**undo).clone()]);
+        assert_eq!(u.label(), Some("Undo Restore"));
+        let (_, error, reversed) = u.take().expect("the restore").reverse(Some(&bins), false);
+        assert!(
+            error.is_none() && reversed.kept.is_empty(),
+            "{error:?} {reversed:?}"
+        );
+        assert_eq!(read(&dir.join("a.txt")), "new a");
+        assert_eq!(read(&dir.join("b.txt")), "new b");
+        assert!(!dir.join("c.txt").exists());
+        assert_eq!(read(&put.files.join("a.txt")), "old a");
+        assert_eq!(read(&put.files.join("b.txt")), "old b");
+        assert_eq!(read(&put.files.join("c.txt")), "c");
+        assert_eq!(std::fs::read_dir(root.join("files")).unwrap().count(), 1);
     }
 
     /// The bin is left over its cap until the next Delete makes room.

@@ -658,6 +658,17 @@ fn read(path: &Path) -> String {
     std::fs::read_to_string(path).expect("read")
 }
 
+/// What the Recycle Bin's files but `skip` hold, sorted.
+fn bin_bodies_except(home: &Path, skip: &Path) -> Vec<String> {
+    let files = std::fs::read_dir(home.join("Trash/files")).expect("the bin");
+    let mut bodies: Vec<String> = (files.flatten())
+        .filter(|e| e.path() != skip)
+        .map(|e| read(&e.path()))
+        .collect();
+    bodies.sort();
+    bodies
+}
+
 /// What the Recycle Bin's files hold, sorted.
 fn bin_bodies(home: &Path) -> Vec<String> {
     let files = std::fs::read_dir(home.join("Trash/files")).expect("the bin");
@@ -758,6 +769,133 @@ fn restore_onto_a_folder_merges_asking_about_each_clashing_file() {
     assert_eq!(read(&dir.join("D/r.txt")), "old r");
     assert_eq!(read(&dir.join("D/only.txt")), "only");
     assert_eq!(bin_bodies(home.path()), ["new r"]);
+}
+
+/// Undo of a merge answered Yes on one file and Skip on another takes back what came in, puts the
+/// replaced file back, and leaves the folder's own Undo Delete, since part of it stayed in the bin.
+#[test]
+fn undoing_a_restore_merge_takes_back_what_came_in_and_keeps_the_folder_s_undo_delete() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = bin_under_new_files(home.path(), &[("D/", "old r")], &mut ctx);
+    let bin_d = ex.items[0].path.clone();
+    std::fs::write(bin_d.join("only.txt"), "only").expect("write");
+    std::fs::write(bin_d.join("s.txt"), "old s").expect("write");
+    std::fs::write(dir.join("D/s.txt"), "new s").expect("write");
+
+    ex.run(Command::Restore, &mut ctx);
+    for (name, key) in [("D", 'y'), ("r.txt", 'y'), ("s.txt", 's')] {
+        assert_eq!(asked(&ex).map(|(_, n)| n).as_deref(), Some(name));
+        ex.dialog_event(key_event_alt(key), &mut ctx);
+    }
+    ex.finish_puts(&mut ctx);
+    assert_eq!(read(&dir.join("D/r.txt")), "old r");
+    assert_eq!(read(&dir.join("D/only.txt")), "only");
+    assert_eq!(read(&bin_d.join("s.txt")), "old s");
+    assert_eq!(ex.undo, Some("Restore"));
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+
+    assert!(ex.dialog().is_none(), "nothing to report");
+    assert_eq!(read(&dir.join("D/r.txt")), "new r");
+    assert_eq!(read(&dir.join("D/s.txt")), "new s");
+    assert!(!dir.join("D/only.txt").exists());
+    for (name, body) in [("only.txt", "only"), ("r.txt", "old r"), ("s.txt", "old s")] {
+        assert_eq!(read(&bin_d.join(name)), body);
+    }
+    let binned = std::fs::read_dir(home.path().join("Trash/files")).expect("the bin");
+    assert_eq!(binned.count(), 1, "only the folder");
+    assert_eq!(ex.undo, Some("Delete"));
+}
+
+/// A merge that takes the whole folder out of the bin drops the folder's Undo Delete: Undo of the
+/// merge lists the folder again under a record of its own.
+#[test]
+fn undoing_a_whole_restore_merge_leaves_no_undo_delete_of_the_folder() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = bin_under_new_files(home.path(), &[("D/", "old r")], &mut ctx);
+    let bin_d = ex.items[0].path.clone();
+    ex.run(Command::Restore, &mut ctx);
+    for _ in ["D", "r.txt"] {
+        ex.dialog_event(key_event_alt('y'), &mut ctx);
+    }
+    ex.finish_puts(&mut ctx);
+    assert!(!bin_d.exists(), "the merge took all of it");
+    assert_eq!(ex.undo, Some("Restore"));
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+
+    assert!(ex.dialog().is_none(), "nothing to report");
+    assert_eq!(read(&dir.join("D/r.txt")), "new r");
+    assert_eq!(read(&bin_d.join("r.txt")), "old r");
+    assert_eq!(ex.undo, None);
+}
+
+/// An Undo of a merge that finds a merged file edited leaves it, with the file it replaced, and
+/// names it; the rest goes back.
+#[test]
+fn undoing_a_restore_merge_names_an_edited_file_it_leaves() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = bin_under_new_files(home.path(), &[("D/", "old r")], &mut ctx);
+    let bin_d = ex.items[0].path.clone();
+    std::fs::write(bin_d.join("only.txt"), "only").expect("write");
+    ex.run(Command::Restore, &mut ctx);
+    for _ in ["D", "r.txt"] {
+        ex.dialog_event(key_event_alt('y'), &mut ctx);
+    }
+    ex.finish_puts(&mut ctx);
+    std::fs::write(dir.join("D/r.txt"), "old r, edited").expect("write");
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+
+    match ex.dialog().expect("what stayed is reported") {
+        Dialog::Message { text, .. } => assert!(
+            text.contains("D/r.txt stays where it is")
+                && text.contains("'r.txt' has changed since it was restored"),
+            "{text}"
+        ),
+        _ => panic!("a message box"),
+    }
+    assert_eq!(read(&dir.join("D/r.txt")), "old r, edited");
+    assert_eq!(read(&bin_d.join("only.txt")), "only");
+    assert_eq!(bin_bodies_except(home.path(), &bin_d), ["new r"]);
+}
+
+/// A merge too big to undo, answered Skip on one file so the folder's Undo Delete would still
+/// apply: Ctrl+Z after it reaches nothing.
+#[test]
+fn a_restore_merge_too_big_to_undo_leaves_nothing_earlier_to_undo() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = bin_under_new_files(home.path(), &[("D/", "old r")], &mut ctx);
+    let bin_d = ex.items[0].path.clone();
+    for i in 0..=reprisefs::trash::MERGE_UNDO_MAX {
+        std::fs::write(bin_d.join(format!("f{i}")), "f").expect("write");
+    }
+    assert_eq!(ex.undo, Some("Delete"));
+
+    ex.run(Command::Restore, &mut ctx);
+    for (name, key) in [("D", 'y'), ("r.txt", 's')] {
+        assert_eq!(asked(&ex).map(|(_, n)| n).as_deref(), Some(name));
+        ex.dialog_event(key_event_alt(key), &mut ctx);
+    }
+    ex.finish_puts(&mut ctx);
+
+    assert!(dir.join("D/f0").exists() && bin_d.join("r.txt").exists());
+    assert_eq!(ex.undo, None);
 }
 
 /// What holds the name changed between the prompt and its Yes: it stays, and the item comes back

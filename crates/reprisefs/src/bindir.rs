@@ -130,42 +130,96 @@ impl BinDir {
     /// Replace `directorysizes` with `bytes` through a fresh temp file and a rename, which
     /// replaces a link there and never writes through it.
     pub(crate) fn write_sizes(&self, bytes: &[u8]) -> io::Result<()> {
-        use std::hash::{BuildHasher, Hasher};
-        use std::io::Write;
-        let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW;
-        let (tmp, fd) = loop {
-            let tag = std::hash::RandomState::new().build_hasher().finish();
-            let tmp = std::ffi::CString::new(format!(".directorysizes.{tag:016x}.tmp"))?;
-            // SAFETY: `tmp` is NUL-terminated and the root is an open folder.
-            let fd = unsafe {
-                libc::openat(
-                    self.root.as_raw_fd(),
-                    tmp.as_ptr(),
-                    flags | libc::O_CLOEXEC,
-                    0o600,
-                )
-            };
-            if fd >= 0 {
-                // SAFETY: `fd` was just opened and is owned by nothing else.
-                break (tmp, unsafe {
-                    <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd)
-                });
-            }
-            let e = io::Error::last_os_error();
-            if e.kind() != io::ErrorKind::AlreadyExists {
-                return Err(e);
-            }
-        };
-        let written = std::fs::File::from(fd)
-            .write_all(bytes)
-            .and_then(|()| rename_over(self.root.as_fd(), &tmp, c"directorysizes"));
+        let tmp = write_temp(self.root.as_fd(), "directorysizes", bytes)?;
+        let written = rename_over(self.root.as_fd(), &tmp, c"directorysizes");
         if written.is_err() {
             let _ = crate::ops::unlink_at(self.root.as_fd(), &tmp, 0);
         }
         written
     }
 
-    fn files_fd(&self) -> io::Result<BorrowedFd<'_>> {
+    /// [`BinDir::open`], making a missing `files` or `info` (0700) on the opened root; the root
+    /// itself is never made.
+    pub(crate) fn open_made(root: &Path) -> io::Result<BinDir> {
+        let bin = BinDir::open(root)?;
+        let mut made = false;
+        for (name, sub) in [(c"files", &bin.files), (c"info", &bin.info)] {
+            if matches!(sub, Sub::Missing) {
+                made |= make_dir(bin.root.as_fd(), name, 0o700)?;
+            }
+        }
+        match made {
+            true => BinDir::open(root),
+            false => Ok(bin),
+        }
+    }
+
+    /// Make the folder `files/NAME` (with `mode`) listed by `body` as `info/NAME.trashinfo`, the
+    /// record whole before it takes its name. `AlreadyExists` when either name is taken.
+    pub(crate) fn make_entry(&self, name: &OsStr, body: &str, mode: u32) -> io::Result<()> {
+        let (Sub::Dir(files), Sub::Dir(info)) = (&self.files, &self.info) else {
+            return Err(io::ErrorKind::NotFound.into());
+        };
+        let (entry, record) = (c_name(name)?, c_name(&crate::trash::info_name(name))?);
+        let tmp = write_temp(info.as_fd(), "trashinfo", body.as_bytes())?;
+        if let Err(e) = rename_free(info.as_fd(), &tmp, info.as_fd(), &record) {
+            let _ = crate::ops::unlink_at(info.as_fd(), &tmp, 0);
+            return Err(e);
+        }
+        match make_dir(files.as_fd(), &entry, mode) {
+            Ok(true) => Ok(()),
+            Ok(false) => {
+                let _ = crate::ops::unlink_at(info.as_fd(), &record, 0);
+                Err(io::ErrorKind::AlreadyExists.into())
+            }
+            Err(e) => {
+                let _ = crate::ops::unlink_at(info.as_fd(), &record, 0);
+                Err(e)
+            }
+        }
+    }
+
+    /// Make the folder `files/NAME` (with `mode`) for a record that lost it; `AlreadyExists` when
+    /// the name is taken.
+    pub(crate) fn make_folder(&self, name: &OsStr, mode: u32) -> io::Result<()> {
+        match make_dir(self.files_fd()?, &c_name(name)?, mode)? {
+            true => Ok(()),
+            false => Err(io::ErrorKind::AlreadyExists.into()),
+        }
+    }
+
+    /// Remove the folder `files/NAME` while empty, and its record.
+    pub(crate) fn drop_entry(&self, name: &OsStr) -> io::Result<()> {
+        crate::ops::unlink_at(self.files_fd()?, &c_name(name)?, libc::AT_REMOVEDIR)?;
+        self.unlink_info(&crate::trash::info_name(name))
+    }
+
+    /// The folder `parts` under `files/NAME`, opened through no link, each missing one made with
+    /// the mode `mode` gives its index and noted in `made` with its parent. A folder without owner
+    /// write takes one for the moment it holds a folder made in it ([`with_owner_write`]).
+    pub(crate) fn folder_in(
+        &self,
+        name: &OsStr,
+        parts: &[std::ffi::CString],
+        mode: impl Fn(usize) -> u32,
+        made: &mut Vec<(OwnedFd, std::ffi::CString)>,
+    ) -> io::Result<OwnedFd> {
+        let mut at = open_dir(self.files_fd()?, &c_name(name)?, false)?;
+        for (i, part) in parts.iter().enumerate() {
+            if with_owner_write(at.as_fd(), || make_dir(at.as_fd(), part, mode(i)))? {
+                made.push((at.try_clone()?, part.clone()));
+            }
+            at = open_dir(at.as_fd(), part, false)?;
+        }
+        Ok(at)
+    }
+
+    /// Whether `files` and `info` are both this user's folders.
+    pub(crate) fn whole(&self) -> bool {
+        matches!((&self.files, &self.info), (Sub::Dir(_), Sub::Dir(_)))
+    }
+
+    pub(crate) fn files_fd(&self) -> io::Result<BorrowedFd<'_>> {
         match &self.files {
             Sub::Dir(fd) => Ok(fd.as_fd()),
             _ => Err(io::ErrorKind::NotFound.into()),
@@ -284,6 +338,86 @@ fn open_drive_root(top: &Path, root: &Path, uid: u32) -> io::Result<OwnedFd> {
         return Err(refused("the drive's Recycle Bin is not yours"));
     }
     Ok(own)
+}
+
+/// Run `f` with owner write and search added to the folder `dir` when it lacks them, its mode set
+/// back after: a read-only folder in a trash gets a folder made in it or removed again.
+pub(crate) fn with_owner_write<T>(
+    dir: BorrowedFd,
+    f: impl FnOnce() -> io::Result<T>,
+) -> io::Result<T> {
+    let mode = stat_fd(dir)?.st_mode & 0o7777;
+    if mode & 0o300 == 0o300 {
+        return f();
+    }
+    fchmod(dir, mode | 0o300)?;
+    let done = f();
+    if let Err(e) = fchmod(dir, mode) {
+        log::warn!("trash: left a folder of the bin writable: {e}");
+    }
+    done
+}
+
+fn fchmod(fd: BorrowedFd, mode: u32) -> io::Result<()> {
+    // SAFETY: `fd` is an open descriptor.
+    match unsafe { libc::fchmod(fd.as_raw_fd(), mode & 0o7777) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// Make folder `name` in `dir` with exactly `mode`, past the umask and never wider than 0700 before;
+/// false when the name is taken.
+fn make_dir(dir: BorrowedFd, name: &CStr, mode: u32) -> io::Result<bool> {
+    // SAFETY: `name` is NUL-terminated and `dir` is an open folder.
+    if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) } != 0 {
+        let e = io::Error::last_os_error();
+        return match e.raw_os_error() {
+            Some(libc::EEXIST) => Ok(false),
+            _ => Err(e),
+        };
+    }
+    let set = open_dir(dir, name, false).and_then(|fd| fchmod(fd.as_fd(), mode));
+    if let Err(e) = set {
+        let _ = crate::ops::unlink_at(dir, name, libc::AT_REMOVEDIR);
+        return Err(e);
+    }
+    Ok(true)
+}
+
+/// A fresh `.STEM.TAG.tmp` in `dir` holding `bytes`, never written through a link; its name.
+fn write_temp(dir: BorrowedFd, stem: &str, bytes: &[u8]) -> io::Result<std::ffi::CString> {
+    use std::hash::{BuildHasher, Hasher};
+    use std::io::Write;
+    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW;
+    let (tmp, fd) = loop {
+        let tag = std::hash::RandomState::new().build_hasher().finish();
+        let tmp = std::ffi::CString::new(format!(".{stem}.{tag:016x}.tmp"))?;
+        // SAFETY: `tmp` is NUL-terminated and `dir` is an open folder.
+        let fd = unsafe {
+            libc::openat(
+                dir.as_raw_fd(),
+                tmp.as_ptr(),
+                flags | libc::O_CLOEXEC,
+                0o600,
+            )
+        };
+        if fd >= 0 {
+            // SAFETY: `fd` was just opened and is owned by nothing else.
+            break (tmp, unsafe {
+                <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd)
+            });
+        }
+        let e = io::Error::last_os_error();
+        if e.kind() != io::ErrorKind::AlreadyExists {
+            return Err(e);
+        }
+    };
+    if let Err(e) = std::fs::File::from(fd).write_all(bytes) {
+        let _ = crate::ops::unlink_at(dir, &tmp, 0);
+        return Err(e);
+    }
+    Ok(tmp)
 }
 
 fn rename_over(dir: BorrowedFd, from: &CStr, to: &CStr) -> io::Result<()> {

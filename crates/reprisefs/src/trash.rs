@@ -18,6 +18,10 @@ use crate::places;
 use crate::progress::Meter;
 use crate::replace::Replacing;
 
+mod unmerge;
+pub use unmerge::MERGE_UNDO_MAX;
+pub(crate) use unmerge::{Stays, Unmerged, unmerge};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trashed {
     pub original: PathBuf,
@@ -805,7 +809,7 @@ fn not_in_bin() -> io::Error {
     )
 }
 
-fn info_name(name: &std::ffi::OsStr) -> std::ffi::OsString {
+pub(crate) fn info_name(name: &std::ffi::OsStr) -> std::ffi::OsString {
     let mut info = name.to_os_string();
     info.push(".trashinfo");
     info
@@ -881,6 +885,11 @@ pub struct RestoredOver {
     pub left: LeftOut,
     /// The file that held the name, now in the bin.
     pub replaced: Option<Trashed>,
+    /// A merge's Undo steps ([`crate::undo::Undoable::Merged`]).
+    pub merged: Vec<crate::undo::Undoable>,
+    /// A merge of more than [`MERGE_UNDO_MAX`] entries, which recorded no Undo: the history keeps
+    /// nothing from before it.
+    pub unrecorded: bool,
 }
 
 /// Move `t` back over what holds its original name, only while that is still what the prompt saw
@@ -920,7 +929,7 @@ pub fn restore_over(
             crate::ops::PutError::Io(e) => e,
             other => io::Error::other(other),
         };
-        let merged =
+        let (merged, did) =
             match crate::ops::merge_restoring(&t.files, &t.original, &over.files, bins, stop) {
                 Err(crate::ops::PutError::Occupied) => return freely(t),
                 refused => refused.map_err(io)?,
@@ -928,10 +937,23 @@ pub fn restore_over(
         // The merge took entries out of `t` and left its record as it was.
         bincap::gone(&t.files);
         forget_restored(t);
+        let left = match merged {
+            Ok(left) => left,
+            Err(e) if did.steps.is_empty() => return Err(io(e)),
+            // Failed after part of it went: that part keeps its Undo.
+            Err(e) => {
+                let mut left = LeftOut::default();
+                left.add(PathBuf::new(), Why::Failed(io(e).to_string()));
+                left
+            }
+        };
+        let steps = unmerge::steps(t, did);
         return Ok(RestoredOver {
             to: t.original.clone(),
-            left: merged.map_err(io)?,
+            left,
             replaced: None,
+            unrecorded: steps.is_none(),
+            merged: steps.unwrap_or_default(),
         });
     }
     let held = bins.trash_unpurged(&t.original)?;
@@ -945,6 +967,13 @@ pub fn restore_over(
             Err(stays) => io::Error::new(e.kind(), stays),
         }),
     }
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 /// Put `held`, sent to the bin for a restore that then failed with `failed`, back where it was;
@@ -2707,6 +2736,836 @@ mod tests {
         let (_, purged) = bins.trash(&home.join("next")).unwrap();
         assert!(!purged.is_empty());
         assert!(bincap::used(&bins.home) <= cap);
+    }
+
+    /// `D` holding `old` sent to the bin, a new `D` holding `new`, and the Restore of the first onto
+    /// it with Yes on each file of `yes`.
+    fn restore_merge(
+        bins: &Bins,
+        home: &Path,
+        old: &[(&str, &str)],
+        new: &[(&str, &str)],
+        yes: &[&str],
+    ) -> (PathBuf, Trashed, RestoredOver) {
+        let dir = home.join("D");
+        let write = |files: &[(&str, &str)]| {
+            for (name, body) in files {
+                fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
+                fs::write(dir.join(name), body).unwrap();
+            }
+        };
+        write(old);
+        let (put, _) = bins.trash(&dir).unwrap();
+        fs::create_dir(&dir).unwrap();
+        write(new);
+        let over = Replacing {
+            seen: crate::replace::Seen::of(&dir).unwrap(),
+            files: crate::ops::merge_clashes(&put.files, &dir, true)
+                .into_iter()
+                .filter(|(p, _)| yes.iter().any(|y| p == Path::new(y)))
+                .collect(),
+        };
+        let back = restore_over(&put, &over, bins, &AtomicBool::new(false)).unwrap();
+        (dir, put, back)
+    }
+
+    /// The merge's Undo as the history runs it: its failure and what it did besides.
+    fn undo_merge(back: RestoredOver, bins: &Bins) -> (Option<io::Error>, crate::undo::Reversed) {
+        let mut u = crate::undo::UndoStack::default();
+        u.push_all(vec![crate::undo::Undoable::Batch(back.merged)]);
+        assert_eq!(u.label(), Some("Undo Restore"));
+        let (_, error, reversed) = u.take().unwrap().reverse(Some(bins), false);
+        (error, reversed)
+    }
+
+    fn read(p: &Path) -> String {
+        fs::read_to_string(p).unwrap()
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = (fs::read_dir(dir).unwrap().flatten())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn mode(p: &Path) -> u32 {
+        fs::symlink_metadata(p).unwrap().permissions().mode() & 0o7777
+    }
+
+    fn kept(reversed: &crate::undo::Reversed) -> String {
+        reversed.kept.join("\n")
+    }
+
+    #[test]
+    fn undoing_a_whole_restore_merge_makes_the_bin_folder_again_and_puts_the_replaced_file_back() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let old = [("a.txt", "a"), ("r.txt", "old r"), ("sub/s.txt", "s")];
+        let (dir, put, back) =
+            restore_merge(&bins, t.path(), &old, &[("r.txt", "new r")], &["r.txt"]);
+        assert!(!put.files.exists() && !put.info.exists());
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(
+            error.is_none() && reversed.kept.is_empty(),
+            "{error:?} {reversed:?}"
+        );
+        assert_eq!(names(&dir), ["r.txt"]);
+        assert_eq!(read(&dir.join("r.txt")), "new r");
+        assert_eq!(
+            trashed(&put.files).unwrap(),
+            put,
+            "listed as it was deleted"
+        );
+        assert_eq!(read(&put.files.join("r.txt")), "old r");
+        assert_eq!(read(&put.files.join("sub/s.txt")), "s");
+        assert_eq!(names(&root.join("files")), ["D"]);
+        assert_eq!(
+            names(&root.join("info")),
+            ["D.trashinfo"],
+            "no temp file left"
+        );
+    }
+
+    #[test]
+    fn undoing_a_whole_restore_merge_makes_its_folders_again_with_the_modes_they_had() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let dir = t.path().join("D");
+        for name in ["private/f.txt", "open/o.txt"] {
+            fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
+            fs::write(dir.join(name), "x").unwrap();
+        }
+        let set = |p: &Path, m| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
+        set(&dir.join("private"), 0o700);
+        set(&dir.join("open"), 0o751);
+        set(&dir, 0o750);
+        let (put, _) = bins.trash(&dir).unwrap();
+        for name in ["private", "open"] {
+            fs::create_dir_all(dir.join(name)).unwrap();
+        }
+        let over = Replacing {
+            seen: crate::replace::Seen::of(&dir).unwrap(),
+            files: Default::default(),
+        };
+        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
+        assert!(!put.files.exists(), "the merge emptied the bin folder");
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(
+            error.is_none() && reversed.kept.is_empty(),
+            "{error:?} {reversed:?}"
+        );
+        assert_eq!(mode(&put.files), 0o750);
+        assert_eq!(mode(&put.files.join("private")), 0o700);
+        assert_eq!(mode(&put.files.join("open")), 0o751);
+        assert_eq!(read(&put.files.join("private/f.txt")), "x");
+    }
+
+    /// A drive's trash records the path from the drive's top; the folder made again does too.
+    #[test]
+    fn undoing_a_whole_restore_merge_on_a_drive_lists_the_folder_as_it_was() {
+        let (_t, bins, drive) = drives();
+        let old = [("a.txt", "a"), ("r.txt", "old r")];
+        let (dir, put, back) =
+            restore_merge(&bins, &drive, &old, &[("r.txt", "new r")], &["r.txt"]);
+        assert!(
+            topdir_of(bin_root(&put.files).unwrap()).is_some(),
+            "in the drive's trash"
+        );
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(
+            error.is_none() && reversed.kept.is_empty(),
+            "{error:?} {reversed:?}"
+        );
+        assert_eq!(read(&dir.join("r.txt")), "new r");
+        assert_eq!(trashed(&put.files).unwrap(), put);
+        assert!(read(&put.info).contains("Path=D\n"), "{}", read(&put.info));
+        assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
+    }
+
+    #[test]
+    fn undoing_a_restore_merge_that_skipped_a_file_puts_the_rest_in_the_folder_still_in_the_bin() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let old = [("a.txt", "a"), ("r.txt", "old r")];
+        let (dir, put, back) = restore_merge(&bins, t.path(), &old, &[("r.txt", "new r")], &[]);
+        assert_eq!(read(&put.files.join("r.txt")), "old r");
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(
+            error.is_none() && reversed.kept.is_empty(),
+            "{error:?} {reversed:?}"
+        );
+        assert_eq!(names(&dir), ["r.txt"]);
+        assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
+        assert_eq!(names(&root.join("files")), ["D"]);
+    }
+
+    #[test]
+    fn undoing_a_stopped_restore_merge_takes_back_only_what_merged() {
+        let (t, bins, _drive, _cap) = capped();
+        let (dir, put, over) = binned_folder_under_a_new_one(&bins, &t.path().join("home"));
+        crate::ops::AFTER_BINNING.set(Some(stop_after_binning));
+        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false));
+        crate::ops::AFTER_BINNING.set(None);
+        let back = back.unwrap();
+        assert!(
+            matches!(
+                back.merged.as_slice(),
+                [crate::undo::Undoable::Merged {
+                    rel,
+                    step: crate::undo::MergeStep::Came { replaced: None, .. },
+                    ..
+                }] if rel == Path::new("a.txt")
+            ),
+            "{:?}",
+            back.merged
+        );
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(
+            error.is_none() && reversed.kept.is_empty(),
+            "{error:?} {reversed:?}"
+        );
+        assert_eq!(names(&dir), ["r.txt"]);
+        assert_eq!(read(&dir.join("r.txt")), "new r");
+        assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
+        assert_eq!(names(&bins.home.join("files")), ["D"]);
+    }
+
+    /// The merge failed on `r.txt` after sending the file there to the bin, and another took its
+    /// name before it could go back.
+    #[test]
+    fn undoing_a_restore_merge_never_puts_a_replaced_file_over_one_that_took_its_name() {
+        let (t, bins, _drive, _cap) = capped();
+        let (dir, put, over) = binned_folder_under_a_new_one(&bins, &t.path().join("home"));
+        crate::ops::AFTER_BINNING.set(Some(|to, stop| {
+            stop_after_binning(to, stop);
+            fs::write(to, "taken again").unwrap();
+        }));
+        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false));
+        crate::ops::AFTER_BINNING.set(None);
+
+        let (error, reversed) = undo_merge(back.unwrap(), &bins);
+
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(
+            kept(&reversed),
+            "The file the Restore replaced at D/r.txt stays in the Recycle Bin: an item of that \
+             name is there now"
+        );
+        assert_eq!(read(&dir.join("r.txt")), "taken again");
+        assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
+        let binned: Vec<String> = (fs::read_dir(bins.home.join("files")).unwrap().flatten())
+            .filter(|e| e.path() != put.files)
+            .map(|e| read(&e.path()))
+            .collect();
+        assert_eq!(binned, ["new r"], "it stays in the bin");
+    }
+
+    /// Every file the merge would have replaced took its name again, so it only sent files to
+    /// the bin; that is still the Restore's Undo.
+    #[test]
+    fn a_restore_merge_that_only_sent_files_to_the_bin_is_undone_as_a_restore() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        crate::ops::AFTER_BINNING.set(Some(|to, _| fs::write(to, "taken again").unwrap()));
+        let merged = restore_merge(
+            &bins,
+            t.path(),
+            &[("r.txt", "old r")],
+            &[("r.txt", "new r")],
+            &["r.txt"],
+        );
+        crate::ops::AFTER_BINNING.set(None);
+        let (dir, _, back) = merged;
+        assert!(
+            matches!(
+                back.merged.as_slice(),
+                [crate::undo::Undoable::Merged {
+                    step: crate::undo::MergeStep::Binned(_),
+                    ..
+                }]
+            ),
+            "{:?}",
+            back.merged
+        );
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(error.is_none(), "{error:?}");
+        assert!(kept(&reversed).contains("D/r.txt stays in the Recycle Bin"));
+        assert_eq!(read(&dir.join("r.txt")), "taken again");
+    }
+
+    #[test]
+    fn undoing_a_restore_merge_leaves_a_file_changed_or_gone_since_and_takes_back_the_rest() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let old = [("a.txt", "a"), ("b.txt", "b"), ("r.txt", "old r")];
+        let (dir, put, back) =
+            restore_merge(&bins, t.path(), &old, &[("r.txt", "new r")], &["r.txt"]);
+        fs::write(dir.join("r.txt"), "old r, edited").unwrap();
+        fs::rename(dir.join("a.txt"), dir.join("moved.txt")).unwrap();
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(error.is_none(), "{error:?}");
+        let kept = kept(&reversed);
+        assert!(
+            kept.contains(
+                "D/r.txt stays where it is, so the file it replaced stays in the Recycle Bin: \
+                 'r.txt' has changed since it was restored"
+            ),
+            "{kept}"
+        );
+        assert!(
+            kept.contains("D/a.txt stays where it is: it was moved or deleted since"),
+            "{kept}"
+        );
+        assert_eq!(names(&dir), ["moved.txt", "r.txt"]);
+        assert_eq!(read(&dir.join("r.txt")), "old r, edited");
+        assert_eq!(names(&put.files), ["b.txt"]);
+        let (_, text) = reversed.unmerged_box().expect("the box naming them");
+        assert!(
+            text.contains("D/r.txt") && text.contains("D/a.txt"),
+            "{text}"
+        );
+    }
+
+    /// One replaced file erased from the bin, the other restored from it by hand (numbered, as
+    /// the name was taken): the files that replaced them stay, so neither name is left empty.
+    #[test]
+    fn undoing_a_restore_merge_whose_replaced_files_left_the_bin_keeps_the_files_that_replaced_them()
+     {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let old = [("a.txt", "old a"), ("b.txt", "old b"), ("c.txt", "c")];
+        let new = [("a.txt", "new a"), ("b.txt", "new b")];
+        let (dir, put, back) = restore_merge(&bins, t.path(), &old, &new, &["a.txt", "b.txt"]);
+        let held = |name: &str| {
+            back.merged.iter().find_map(|u| match u {
+                crate::undo::Undoable::Merged { rel, step, .. } if rel == Path::new(name) => {
+                    step.held().cloned()
+                }
+                _ => None,
+            })
+        };
+        let (a, b) = (held("a.txt").unwrap(), held("b.txt").unwrap());
+        erase_trashed(&a.files, Some(&a)).unwrap();
+        let (b_back, _) = restore_free(&b).unwrap();
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(error.is_none(), "{error:?}");
+        let kept = kept(&reversed);
+        for name in ["D/a.txt", "D/b.txt"] {
+            let line = format!(
+                "{name} stays where it is: the file it replaced is no longer in the Recycle Bin"
+            );
+            assert!(kept.contains(&line), "{kept}");
+        }
+        assert_eq!(names(&dir), ["a.txt", "b (2).txt", "b.txt"]);
+        assert_eq!(read(&dir.join("a.txt")), "old a");
+        assert_eq!(read(&dir.join("b.txt")), "old b");
+        assert_eq!(read(&b_back), "new b");
+        assert_eq!(names(&put.files), ["c.txt"]);
+    }
+
+    #[test]
+    fn undoing_a_restore_merge_after_emptying_the_bin_keeps_each_file_that_replaced_one() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let old = [("a.txt", "a"), ("r.txt", "old r")];
+        let (dir, put, back) =
+            restore_merge(&bins, t.path(), &old, &[("r.txt", "new r")], &["r.txt"]);
+        bins.empty().unwrap();
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(
+            kept(&reversed),
+            "D/r.txt stays where it is: the file it replaced is no longer in the Recycle Bin"
+        );
+        assert_eq!(names(&dir), ["r.txt"]);
+        assert_eq!(read(&dir.join("r.txt")), "old r");
+        assert_eq!(names(&put.files), ["a.txt"]);
+    }
+
+    #[test]
+    fn undoing_a_restore_merge_takes_nothing_through_a_link_that_took_the_folder_s_place() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let (dir, put, back) = restore_merge(&bins, t.path(), &[("a.txt", "a")], &[], &[]);
+        let real = t.path().join("real");
+        fs::rename(&dir, &real).unwrap();
+        std::os::unix::fs::symlink(&real, &dir).unwrap();
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(error.is_none(), "{error:?}");
+        let kept = kept(&reversed);
+        assert!(kept.contains("'D' is no longer a folder"), "{kept}");
+        assert_eq!(names(&real), ["a.txt"]);
+        assert!(!put.files.exists());
+    }
+
+    /// `D/sub/x.txt` ("old x") came in over "new x"; `notes` beside `D` holds an `x.txt` of its
+    /// own.
+    fn merged_under_sub(t: &Path, bins: &Bins) -> (PathBuf, PathBuf, Trashed, RestoredOver) {
+        let notes = t.join("notes");
+        fs::create_dir(&notes).unwrap();
+        fs::write(notes.join("x.txt"), "mine").unwrap();
+        let (dir, put, back) = restore_merge(
+            bins,
+            t,
+            &[("sub/x.txt", "old x")],
+            &[("sub/x.txt", "new x")],
+            &["sub/x.txt"],
+        );
+        (dir, notes, put, back)
+    }
+
+    #[test]
+    fn undoing_a_restore_merge_refuses_a_subfolder_that_became_a_link() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let (dir, notes, _, back) = merged_under_sub(t.path(), &bins);
+        fs::rename(dir.join("sub"), dir.join("real")).unwrap();
+        std::os::unix::fs::symlink(&notes, dir.join("sub")).unwrap();
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(error.is_none(), "{error:?}");
+        assert!(kept(&reversed).contains("'sub' is no longer a folder"));
+        assert_eq!(names(&notes), ["x.txt"]);
+        assert_eq!(read(&notes.join("x.txt")), "mine");
+        assert_eq!(read(&dir.join("real/x.txt")), "old x");
+    }
+
+    /// The subfolder turns into a link to `notes` after the Undo checked it: the Undo still moves
+    /// only the entry it checked, in the folder it opened.
+    #[test]
+    fn undoing_a_restore_merge_moves_nothing_through_a_subfolder_swapped_for_a_link_meanwhile() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let (dir, notes, put, back) = merged_under_sub(t.path(), &bins);
+        super::unmerge::CHECKED.set(Some(|dir| {
+            let sub = dir.join("sub");
+            fs::rename(&sub, dir.join("real")).unwrap();
+            std::os::unix::fs::symlink(dir.parent().unwrap().join("notes"), &sub).unwrap();
+        }));
+        let (error, reversed) = undo_merge(back, &bins);
+        super::unmerge::CHECKED.set(None);
+
+        assert!(
+            error.is_none() && reversed.kept.is_empty(),
+            "{error:?} {reversed:?}"
+        );
+        assert_eq!(names(&notes), ["x.txt"]);
+        assert_eq!(read(&notes.join("x.txt")), "mine");
+        assert_eq!(read(&dir.join("real/x.txt")), "new x");
+        assert_eq!(read(&put.files.join("sub/x.txt")), "old x");
+    }
+
+    #[test]
+    fn undoing_a_restore_merge_never_moves_into_a_link_in_the_bin_folder() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let old = [("sub/d.txt", "d"), ("sub/e.txt", "old e")];
+        let (dir, put, back) = restore_merge(&bins, t.path(), &old, &[("sub/e.txt", "new e")], &[]);
+        let elsewhere = t.path().join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        fs::remove_file(put.files.join("sub/e.txt")).unwrap();
+        fs::remove_dir(put.files.join("sub")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, put.files.join("sub")).unwrap();
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(reversed.kept.len(), 1, "{:?}", reversed.kept);
+        assert_eq!(read(&dir.join("sub/d.txt")), "d");
+        assert!(names(&elsewhere).is_empty());
+    }
+
+    /// A crash between writing the record of a folder made again and making the folder.
+    #[test]
+    fn undoing_a_restore_merge_makes_the_folder_a_record_lost_to_a_crash() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let dir = t.path().join("D");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("a.txt"), "a").unwrap();
+        let (put, _) = bins.trash(&dir).unwrap();
+        let record = read(&put.info);
+        fs::create_dir(&dir).unwrap();
+        let over = Replacing {
+            seen: crate::replace::Seen::of(&dir).unwrap(),
+            files: Default::default(),
+        };
+        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
+        fs::write(&put.info, record).unwrap();
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(
+            error.is_none() && reversed.kept.is_empty(),
+            "{error:?} {reversed:?}"
+        );
+        assert_eq!(trashed(&put.files).unwrap(), put);
+        assert_eq!(names(&put.files), ["a.txt"]);
+        assert_eq!(names(&root.join("files")), ["D"]);
+    }
+
+    #[test]
+    fn undoing_a_restore_merge_lists_its_folder_beside_another_item_holding_its_name() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let (_, put, back) = restore_merge(&bins, t.path(), &[("a.txt", "a")], &[], &[]);
+        let other = t.path().join("other/D");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("o.txt"), "o").unwrap();
+        let (unrelated, _) = bins.trash(&other).unwrap();
+        assert_eq!(unrelated.files, put.files, "it took the name");
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(
+            error.is_none() && reversed.kept.is_empty(),
+            "{error:?} {reversed:?}"
+        );
+        assert_eq!(names(&root.join("files")), ["D", "D.2"]);
+        assert_eq!(names(&unrelated.files), ["o.txt"]);
+        assert_eq!(trashed(&unrelated.files).unwrap(), unrelated);
+        let made = trashed(&root.join("files/D.2")).unwrap();
+        assert_eq!((&made.original, made.deleted), (&put.original, put.deleted));
+        assert_eq!(names(&made.files), ["a.txt"]);
+    }
+
+    #[test]
+    fn undoing_a_restore_merge_passes_over_a_record_that_is_a_link() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let (_, put, back) = restore_merge(&bins, t.path(), &[("a.txt", "a")], &[], &[]);
+        let target = t.path().join("target");
+        fs::write(&target, "kept").unwrap();
+        std::os::unix::fs::symlink(&target, &put.info).unwrap();
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(
+            error.is_none() && reversed.kept.is_empty(),
+            "{error:?} {reversed:?}"
+        );
+        assert!(fs::symlink_metadata(&put.info).unwrap().is_symlink());
+        assert_eq!(read(&target), "kept");
+        assert_eq!(names(&root.join("files")), ["D.2"]);
+    }
+
+    #[test]
+    fn undoing_a_restore_merge_whose_replaced_file_is_on_another_drive_leaves_both() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let old = [("a.txt", "a"), ("r.txt", "old r")];
+        let (dir, put, back) =
+            restore_merge(&bins, t.path(), &old, &[("r.txt", "new r")], &["r.txt"]);
+        CROSS_MOUNTS.set(true);
+        let (error, reversed) = undo_merge(back, &bins);
+        CROSS_MOUNTS.set(false);
+
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(
+            kept(&reversed),
+            "D/r.txt stays where it is, so the file it replaced stays in the Recycle Bin: the \
+             Recycle Bin is on another drive"
+        );
+        assert_eq!(names(&dir), ["r.txt"]);
+        assert_eq!(read(&dir.join("r.txt")), "old r");
+        assert_eq!(names(&put.files), ["a.txt"]);
+        let binned: Vec<String> = (fs::read_dir(root.join("files")).unwrap().flatten())
+            .filter(|e| e.path() != put.files)
+            .map(|e| read(&e.path()))
+            .collect();
+        assert_eq!(binned, ["new r"]);
+    }
+
+    /// A bin that cannot take the entry now (its records' folder read-only) keeps the step on
+    /// the history, and the next Undo puts it back.
+    #[test]
+    fn an_undo_of_a_restore_merge_that_fails_for_now_can_be_tried_again() {
+        // SAFETY: geteuid takes no arguments and cannot fail.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let (_, put, back) = restore_merge(&bins, t.path(), &[("a.txt", "a")], &[], &[]);
+        let mut u = crate::undo::UndoStack::default();
+        u.push_all(vec![crate::undo::Undoable::Batch(back.merged)]);
+        let info = root.join("info");
+        fs::set_permissions(&info, fs::Permissions::from_mode(0o500)).unwrap();
+
+        let first = u.undo_in(Some(&bins), false);
+        fs::set_permissions(&info, fs::Permissions::from_mode(0o700)).unwrap();
+
+        assert!(matches!(first, Some(Err(_))), "{first:?}");
+        assert_eq!(u.label(), Some("Undo Restore"), "the step stays");
+        assert!(matches!(u.undo_in(Some(&bins), false), Some(Ok(()))));
+        assert_eq!(names(&put.files), ["a.txt"]);
+        assert_eq!(u.label(), None);
+    }
+
+    #[test]
+    fn undoing_a_restore_merge_clears_the_redo_list() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let (_, _, back) = restore_merge(&bins, t.path(), &[("a.txt", "a")], &[], &[]);
+        let copy = t.path().join("copy.txt");
+        fs::write(&copy, "c").unwrap();
+        let mut u = crate::undo::UndoStack::default();
+        u.push_all(vec![crate::undo::Undoable::Batch(back.merged)]);
+        u.push(crate::undo::Undoable::Copied(
+            copy.clone(),
+            crate::undo::landed(&copy),
+        ));
+        assert!(matches!(u.undo_in(Some(&bins), false), Some(Ok(()))));
+        assert!(u.redo_head().is_some(), "the copy's Redo");
+
+        assert!(matches!(u.undo_in(Some(&bins), false), Some(Ok(()))));
+
+        assert!(u.redo_head().is_none());
+    }
+
+    /// An item put at the entry's name after the checks goes into the bin and back out again.
+    #[test]
+    fn undoing_a_restore_merge_moves_back_an_item_swapped_in_after_its_checks() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let (dir, put, back) = restore_merge(&bins, t.path(), &[("a.txt", "a")], &[], &[]);
+        super::unmerge::CHECKED.set(Some(|dir| {
+            fs::rename(dir.join("a.txt"), dir.parent().unwrap().join("aside.txt")).unwrap();
+            fs::write(dir.join("a.txt"), "swapped").unwrap();
+        }));
+        let (error, reversed) = undo_merge(back, &bins);
+        super::unmerge::CHECKED.set(None);
+
+        assert!(error.is_none(), "{error:?}");
+        let kept = kept(&reversed);
+        assert!(kept.starts_with("D/a.txt stays where it is: "), "{kept}");
+        assert_eq!(read(&dir.join("a.txt")), "swapped");
+        assert_eq!(read(&t.path().join("aside.txt")), "a");
+        assert!(!put.files.exists() && !put.info.exists());
+        assert!(names(&root.join("files")).is_empty());
+    }
+
+    /// The replaced file cannot leave the bin for now (`files` read-only) after the entry went in:
+    /// the entry comes back out, the step stays, and the next Undo puts both back.
+    #[test]
+    fn an_undo_of_a_restore_merge_whose_replaced_file_cannot_go_back_for_now_takes_the_entry_out_again()
+     {
+        // SAFETY: geteuid takes no arguments and cannot fail.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let old = [("a.txt", "a"), ("r.txt", "old r"), ("s.txt", "old s")];
+        let new = [("r.txt", "new r"), ("s.txt", "new s")];
+        let (dir, put, back) = restore_merge(&bins, t.path(), &old, &new, &["r.txt"]);
+        assert!(put.files.exists(), "s.txt keeps the folder in the bin");
+        let mut u = crate::undo::UndoStack::default();
+        u.push_all(vec![crate::undo::Undoable::Batch(back.merged)]);
+        let files = root.join("files");
+        fs::set_permissions(&files, fs::Permissions::from_mode(0o500)).unwrap();
+
+        let first = u.undo_in(Some(&bins), false);
+        fs::set_permissions(&files, fs::Permissions::from_mode(0o700)).unwrap();
+
+        assert!(matches!(first, Some(Err(_))), "{first:?}");
+        assert_eq!(read(&dir.join("r.txt")), "old r", "the entry is back in D");
+        assert_eq!(u.label(), Some("Undo Restore"), "the step stays");
+        assert!(matches!(u.undo_in(Some(&bins), false), Some(Ok(()))));
+        assert_eq!(names(&dir), ["r.txt", "s.txt"]);
+        assert_eq!(read(&dir.join("r.txt")), "new r");
+        assert_eq!(names(&put.files), ["a.txt", "r.txt", "s.txt"]);
+        assert_eq!(read(&put.files.join("r.txt")), "old r");
+        assert_eq!(names(&files), ["D"]);
+    }
+
+    #[test]
+    fn undoing_a_restore_merge_whose_entry_would_cross_drives_leaves_it_and_the_file_it_replaced() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let (dir, put, back) = restore_merge(
+            &bins,
+            t.path(),
+            &[("r.txt", "old r")],
+            &[("r.txt", "new r")],
+            &["r.txt"],
+        );
+        super::unmerge::ENTRY_CROSSES.set(true);
+        let (error, reversed) = undo_merge(back, &bins);
+        super::unmerge::ENTRY_CROSSES.set(false);
+
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(
+            kept(&reversed),
+            "D/r.txt stays where it is, so the file it replaced stays in the Recycle Bin: the \
+             Recycle Bin is on another drive"
+        );
+        assert_eq!(read(&dir.join("r.txt")), "old r");
+        assert!(
+            !put.files.exists() && !put.info.exists(),
+            "the folder made for it went"
+        );
+        assert_eq!(names(&root.join("files")), ["r.txt"]);
+        assert_eq!(read(&root.join("files/r.txt")), "new r");
+    }
+
+    #[test]
+    fn undoing_a_restore_merge_whose_folder_s_parent_moved_leaves_it_for_good() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let work = t.path().join("Work");
+        let (_, put, back) = restore_merge(&bins, &work, &[("a.txt", "a")], &[], &[]);
+        let archive = t.path().join("Archive");
+        fs::rename(&work, &archive).unwrap();
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(
+            kept(&reversed),
+            "D/a.txt stays where it is: its folder was moved or deleted since"
+        );
+        assert_eq!(names(&archive.join("D")), ["a.txt"]);
+        assert!(!put.files.exists());
+    }
+
+    #[test]
+    fn undoing_a_restore_merge_whose_recycle_bin_is_gone_leaves_it_for_good() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let (dir, _, back) = restore_merge(&bins, t.path(), &[("a.txt", "a")], &[], &[]);
+        fs::rename(&root, t.path().join("Trash.old")).unwrap();
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(
+            kept(&reversed),
+            "D/a.txt stays where it is: the Recycle Bin is gone or no longer yours"
+        );
+        assert_eq!(names(&dir), ["a.txt"]);
+        assert!(!root.exists(), "the bin is not made again");
+    }
+
+    /// The bin folder was read-only when the merge took its subfolders' files, and was emptied
+    /// from the bin since: it is made again read-only, with each subfolder made inside it.
+    #[test]
+    fn undoing_a_restore_merge_makes_folders_again_inside_a_read_only_one() {
+        // SAFETY: geteuid takes no arguments and cannot fail.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let dir = t.path().join("D");
+        for name in ["sub/x.txt", "sub2/z.txt"] {
+            fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
+            fs::write(dir.join(name), "x").unwrap();
+        }
+        let set = |p: &Path, m| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
+        set(&dir.join("sub"), 0o750);
+        let (put, _) = bins.trash(&dir).unwrap();
+        set(&put.files, 0o555);
+        for name in ["sub", "sub2"] {
+            fs::create_dir_all(dir.join(name)).unwrap();
+        }
+        let over = Replacing {
+            seen: crate::replace::Seen::of(&dir).unwrap(),
+            files: Default::default(),
+        };
+        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
+        assert_eq!(names(&dir.join("sub")), ["x.txt"]);
+        set(&put.files, 0o755);
+        fs::remove_dir_all(&put.files).unwrap();
+        fs::remove_file(&put.info).unwrap();
+
+        let (error, reversed) = undo_merge(back, &bins);
+        let modes = [&put.files, &put.files.join("sub")].map(|p| mode(p));
+        set(&put.files, 0o755);
+
+        assert!(
+            error.is_none() && reversed.kept.is_empty(),
+            "{error:?} {reversed:?}"
+        );
+        assert_eq!(modes, [0o555, 0o750]);
+        assert_eq!(names(&put.files), ["sub", "sub2"]);
+        assert_eq!(read(&put.files.join("sub/x.txt")), "x");
+        assert_eq!(read(&put.files.join("sub2/z.txt")), "x");
+        assert!(names(&dir.join("sub")).is_empty() && names(&dir.join("sub2")).is_empty());
+    }
+
+    /// A tool that writes no deletion date listed the folder; the merge left part of it there.
+    #[test]
+    fn undoing_a_restore_merge_goes_back_into_its_folder_listed_without_a_date() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let dir = t.path().join("D");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("a.txt"), "a").unwrap();
+        fs::write(dir.join("s.txt"), "old s").unwrap();
+        let (put, _) = bins.trash(&dir).unwrap();
+        let undated: String = (read(&put.info).lines())
+            .filter(|l| !l.starts_with("DeletionDate="))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        fs::write(&put.info, undated).unwrap();
+        let put = trashed(&put.files).unwrap();
+        assert_eq!(put.deleted, None);
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("s.txt"), "new s").unwrap();
+        let over = Replacing {
+            seen: crate::replace::Seen::of(&dir).unwrap(),
+            files: Default::default(),
+        };
+        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
+        assert_eq!(names(&put.files), ["s.txt"]);
+
+        let (error, reversed) = undo_merge(back, &bins);
+
+        assert!(
+            error.is_none() && reversed.kept.is_empty(),
+            "{error:?} {reversed:?}"
+        );
+        assert_eq!(names(&root.join("files")), ["D"]);
+        assert_eq!(names(&put.files), ["a.txt", "s.txt"]);
+        assert_eq!(trashed(&put.files).unwrap(), put, "its record as it was");
+    }
+
+    #[test]
+    fn a_restore_merge_of_more_entries_than_undo_keeps_records_no_undo() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let old: Vec<(String, &str)> = (0..=super::unmerge::MERGE_UNDO_MAX)
+            .map(|i| (format!("f{i}"), "x"))
+            .collect();
+        let old: Vec<(&str, &str)> = old.iter().map(|(n, b)| (n.as_str(), *b)).collect();
+        let (dir, _, back) = restore_merge(&bins, t.path(), &old, &[], &[]);
+
+        assert!(back.merged.is_empty() && back.unrecorded);
+        assert_eq!(names(&dir).len(), super::unmerge::MERGE_UNDO_MAX + 1);
     }
 
     #[test]

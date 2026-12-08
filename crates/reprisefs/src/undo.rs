@@ -11,6 +11,7 @@ use reprisekit::tr;
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::trash::{self, Trashed};
 use crate::zipwrite::ZipUndo;
@@ -42,6 +43,15 @@ pub enum Undoable {
         id: Option<FileId>,
     },
     Trash(Trashed),
+    /// One entry `rel` under the folder a Restore merged `from` the bin into, the steps of one
+    /// merge sharing `from`. Undoing it moves the entry back into the bin folder, then the file it
+    /// replaced to its place, or nothing ([`trash::unmerge`]); what stays is named
+    /// ([`Reversed::kept`]) and the next step still runs.
+    Merged {
+        from: Arc<MergedFrom>,
+        rel: PathBuf,
+        step: MergeStep,
+    },
     /// A copy or a shortcut that landed at the path, as it landed ([`landed`]). Undoing it trashes
     /// it, a copied folder with everything in it, and refuses one changed since or one whose
     /// landing could not be read (`None`).
@@ -64,6 +74,52 @@ pub enum Undoable {
     Batch(Vec<Undoable>),
 }
 
+/// The bin folder a Restore merged into the folder holding its name, as the bin listed it (its
+/// deletion date the Restore's time when the record had none, then `undated`), with its mode and
+/// the mode of each folder in it the merge went into, by path under it: a folder made again takes
+/// these.
+#[derive(Debug, PartialEq, Eq)]
+pub struct MergedFrom {
+    pub bin: Trashed,
+    pub undated: bool,
+    pub mode: u32,
+    pub modes: Vec<(PathBuf, u32)>,
+}
+
+impl MergedFrom {
+    /// The mode of the folder `rel` under the bin folder ("" the folder itself), 0700 when the
+    /// merge did not record it.
+    pub(crate) fn mode_of(&self, rel: &Path) -> u32 {
+        if rel.as_os_str().is_empty() {
+            return self.mode;
+        }
+        (self.modes.iter().find(|(p, _)| p == rel)).map_or(0o700, |&(_, m)| m)
+    }
+}
+
+/// What a Restore's merge did at one path ([`Undoable::Merged`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MergeStep {
+    /// An entry it moved in, as it landed (`None` when it could not be read), with the file it
+    /// went over, now in the bin.
+    Came {
+        landed: Option<Landed>,
+        replaced: Option<Trashed>,
+    },
+    /// A file it sent to the bin that nothing took the place of.
+    Binned(Trashed),
+}
+
+impl MergeStep {
+    /// The file the step sent to the bin.
+    pub fn held(&self) -> Option<&Trashed> {
+        match self {
+            MergeStep::Came { replaced, .. } => replaced.as_ref(),
+            MergeStep::Binned(t) => Some(t),
+        }
+    }
+}
+
 impl Undoable {
     fn label(&self) -> Option<&'static str> {
         Some(match self {
@@ -79,6 +135,7 @@ impl Undoable {
                 ZipUndo::Renamed { .. } => "Undo Rename",
             },
             Undoable::New(..) => "Undo New",
+            Undoable::Merged { .. } => "Undo Restore",
             // A restore that sent the file holding its name to the bin ([`crate::removal`]).
             Undoable::Batch(items)
                 if matches!(
@@ -111,6 +168,9 @@ impl Undoable {
         match self {
             Undoable::Move { from, .. } | Undoable::Rename { from, .. } => vec![from],
             Undoable::Trash(t) => vec![&t.original],
+            Undoable::Merged { step, .. } => {
+                (step.held().iter()).map(|t| t.original.as_path()).collect()
+            }
             Undoable::Copied(..)
             | Undoable::Extracted(..)
             | Undoable::New(..)
@@ -128,6 +188,7 @@ impl Undoable {
                 near(from) || to.starts_with(path)
             }
             Undoable::Trash(t) => near(&t.original),
+            Undoable::Merged { from, rel, .. } => near(&from.bin.original.join(rel)),
             Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => near(p),
             Undoable::InZip { zip, .. } => near(zip),
             Undoable::Batch(items) => items.iter().any(|i| i.touches(path)),
@@ -160,6 +221,15 @@ impl Undoable {
             Undoable::Trash(t) => vec![&t.original],
             Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => vec![p],
             Undoable::InZip { zip, .. } => vec![zip],
+            Undoable::Merged { from, rel, .. } => {
+                let at = from.bin.original.join(rel);
+                if let Some(dir) = at.parent()
+                    && !out.iter().any(|d| d == dir)
+                {
+                    out.push(dir.to_path_buf());
+                }
+                return;
+            }
             Undoable::Batch(items) => {
                 items.iter().for_each(|i| i.dirs(out));
                 return;
@@ -298,6 +368,42 @@ impl Undoable {
                     return Ok(());
                 }
                 (out.inverses).push(Undoable::Copied(t.original.clone(), landed(&t.original)));
+                Ok(())
+            }
+            Undoable::Merged { from, rel, step } => {
+                let shown = Path::new(from.bin.original.file_name().unwrap_or_default()).join(rel);
+                let shown = shown.to_string_lossy();
+                let path = shown.as_ref();
+                match trash::unmerge(from, rel, step, since)? {
+                    // Nothing goes back to redo: the Restore asked about each file.
+                    trash::Unmerged::Back => out.lost = true,
+                    trash::Unmerged::Stays {
+                        why: trash::Stays::HeldGone,
+                        ..
+                    } if matches!(step, MergeStep::Binned(_)) => {
+                        out.kept.push(tr!("undo-restore-binned-gone", path = path));
+                    }
+                    trash::Unmerged::Stays { why, held } => {
+                        let why = why.to_string();
+                        let why = why.as_str();
+                        out.kept.push(match step {
+                            MergeStep::Binned(_) => {
+                                tr!("undo-restore-binned-stays", path = path, why = why)
+                            }
+                            MergeStep::Came { .. } => {
+                                let held = if held { "yes" } else { "no" };
+                                tr!("undo-restore-stays", path = path, held = held, why = why)
+                            }
+                        });
+                    }
+                    trash::Unmerged::HeldStays(why) => {
+                        out.lost = true;
+                        let why = why.to_string();
+                        let why = why.as_str();
+                        out.kept
+                            .push(tr!("undo-restore-held-kept", path = path, why = why));
+                    }
+                }
                 Ok(())
             }
             Undoable::Copied(path, landed) => {
@@ -710,6 +816,8 @@ pub struct Reversed {
     pub inverses: Vec<Undoable>,
     pub lost: bool,
     pub unmerged: Vec<String>,
+    /// A line per entry an Undo of a Restore's merge left where it found it.
+    pub kept: Vec<String>,
 }
 
 impl Reversed {
@@ -720,12 +828,21 @@ impl Reversed {
         self.inverses.extend(later.inverses);
         self.lost |= later.lost;
         self.unmerged.extend(later.unmerged);
+        self.kept.extend(later.kept);
     }
 
     /// The warning box, title and text, naming what the steps left where they found it, if any.
     pub fn unmerged_box(&self) -> Option<(String, String)> {
-        (!self.unmerged.is_empty())
-            .then(|| (tr!("undo-move-part-title"), self.unmerged.join("\n\n")))
+        let named = crate::ops::LeftOut::NAMED;
+        let kept = (!self.kept.is_empty()).then(|| {
+            let mut lines = self.kept.iter().take(named).cloned().collect::<Vec<_>>();
+            if self.kept.len() > named {
+                lines.push(tr!("left-out-more", count = self.kept.len() - named));
+            }
+            tr!("undo-restore-part", items = lines.join("\n"))
+        });
+        let texts: Vec<String> = self.unmerged.iter().cloned().chain(kept).collect();
+        (!texts.is_empty()).then(|| (tr!("undo-move-part-title"), texts.join("\n\n")))
     }
 }
 
@@ -838,7 +955,7 @@ pub struct Changed {
 }
 
 impl Changed {
-    fn error(path: &Path, since: Since, unread: bool) -> io::Error {
+    pub(crate) fn error(path: &Path, since: Since, unread: bool) -> io::Error {
         let name = crate::bincap::label(path);
         io::Error::other(Changed {
             name,
@@ -878,7 +995,7 @@ pub fn landed(path: &Path) -> Option<Landed> {
 /// A fingerprint of `path` and everything in it: each entry's path under `path`, inode and type,
 /// and a file's or link's size and modification time. Change times and folder times stay out,
 /// since a rename and its undo move them without changing anything in the copy.
-fn contents(path: &Path) -> io::Result<u64> {
+pub(crate) fn contents(path: &Path) -> io::Result<u64> {
     use std::os::unix::ffi::OsStrExt;
     let mut sum = 0u64;
     let mut todo = vec![PathBuf::new()];
@@ -1284,7 +1401,11 @@ impl UndoStack {
     /// The most recent entry reversed here, as a removal job reverses it: `None` when the stack is
     /// empty, else the first failure.
     #[cfg(test)]
-    fn undo_in(&mut self, bins: Option<&trash::Bins>, erase: bool) -> Option<io::Result<()>> {
+    pub(crate) fn undo_in(
+        &mut self,
+        bins: Option<&trash::Bins>,
+        erase: bool,
+    ) -> Option<io::Result<()>> {
         let undo = self.take()?;
         Some(self.reverse_taken(undo, bins, erase))
     }
