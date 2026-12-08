@@ -2102,6 +2102,69 @@ fn raise_without_token(desktop_id: &str, app_id: &str, hint: &str) -> (bool, boo
     (first, h.state.focused == Some(mail.id))
 }
 
+/// Clicks notification `n` from a program running as `pid`, whose `chat` window waits behind
+/// another program's, then activates `chat` with a token it minted itself: whether it focused.
+fn raise_on_own_token(pid: i32, entry: Option<&str>, n: Notification) -> bool {
+    use crate::tray::TrayEvent;
+    use std::os::fd::AsRawFd;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.app_index = (entry.into_iter())
+        .map(|id| reprisefs::apps::AppEntry {
+            plain_name: None,
+            name: "Mail".into(),
+            exec_line: String::new(),
+            terminal: false,
+            id: id.parse().unwrap(),
+            icon: None,
+            startup_wm_class: None,
+            categories: Vec::new(),
+            mime_types: Vec::new(),
+            shown: true,
+            path: None,
+            actions: Vec::new(),
+        })
+        .collect();
+    let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
+    let mut c = h.connect_as(pid);
+    let chat = h.map_toplevel(&mut c, "org.example.Mail", 300, 200);
+    let mut other = h.connect();
+    let busy = h.map_toplevel(&mut other, "busy", 300, 200);
+    h.state.focus_window(busy.id);
+    h.roundtrip(&mut other);
+    let id = n.id;
+    tx.send(TrayEvent::Notify(n)).expect("send");
+    // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
+    let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
+    assert_eq!(wrote, 8);
+    h.dispatch();
+    invoke(&mut h.state, id, "default");
+    let (own_token, _) = h.state.activation.create_external_token(None);
+    c.activate(own_token, chat);
+    h.roundtrip(&mut c);
+    h.state.focused == Some(chat.id)
+}
+
+#[test]
+fn a_notification_click_lets_its_sending_process_raise_its_window_on_its_own_token() {
+    const PID: i32 = i32::MAX - 414;
+    let mut n = note(8, "Chat");
+    n.actions = vec![("default".into(), "Open".into())];
+    n.pid = Some(PID);
+    assert!(raise_on_own_token(PID, None, n));
+}
+
+#[test]
+fn a_notification_click_grants_its_senders_own_program_and_not_the_one_its_key_names() {
+    let mut n = note(9, "org.example.Mail");
+    n.actions = vec![("default".into(), "Open".into())];
+    n.app_id = Some("org.example.Chat".into());
+    assert!(
+        !raise_on_own_token(i32::MAX - 415, Some("org.example.Mail.desktop"), n),
+        "the key names Mail, the sender runs as Chat"
+    );
+}
+
 #[test]
 fn a_notification_click_lets_its_program_raise_its_window_without_the_token() {
     let raised = raise_without_token(

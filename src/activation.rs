@@ -198,28 +198,70 @@ impl LastPress {
     }
 }
 
-/// Programs Reprise just asked to act, by desktop id, for those the token never reaches: a search
-/// provider call carries none, and some programs drop a notification action's. The next
-/// activation a window of one asks for within [`TOKEN_LIFETIME`] is trusted, once.
+/// Programs Reprise just asked to act, for those the token never reaches: a search provider call
+/// carries none, some programs drop a notification action's, and some answer a tray click with a
+/// token of their own. A grant names the program by desktop id, its process, or both, and is
+/// spent as a token is ([`token_raises`]), once.
 #[derive(Default)]
-pub struct Raises(Vec<(DesktopId, Instant)>);
+pub struct Raises(Vec<Grant>);
+
+struct Grant {
+    app: Option<DesktopId>,
+    pid: Option<i32>,
+    turns: u64,
+    at: Instant,
+}
+
+impl Grant {
+    fn names(&self, app: Option<&DesktopId>, pid: Option<i32>) -> bool {
+        (app.is_some() && self.app.as_ref() == app) || (pid.is_some() && self.pid == pid)
+    }
+}
 
 impl Raises {
-    pub fn grant(&mut self, app: DesktopId, now: Instant) {
-        self.0
-            .retain(|(a, at)| *a != app && now.saturating_duration_since(*at) < TOKEN_LIFETIME);
-        self.0.push((app, now));
+    /// A newer grant replaces one that names the same app or process.
+    fn grant(&mut self, app: Option<DesktopId>, pid: Option<i32>, turns: u64, now: Instant) {
+        if app.is_none() && pid.is_none() {
+            return;
+        }
+        let live = |g: &Grant| now.saturating_duration_since(g.at) < TOKEN_LIFETIME;
+        (self.0).retain(|g| !g.names(app.as_ref(), pid) && live(g));
+        (self.0).push(Grant {
+            app,
+            pid,
+            turns,
+            at: now,
+        });
     }
 
-    /// Uses up the live grant for `app`; false when there is none.
-    fn take(&mut self, app: Option<&DesktopId>, now: Instant) -> bool {
-        self.0
-            .retain(|(_, at)| now.saturating_duration_since(*at) < TOKEN_LIFETIME);
-        let Some(i) = app.and_then(|app| self.0.iter().position(|(a, _)| a == app)) else {
+    /// Uses up the live grant for a window of `app`, else for one of process `pid`, that raises
+    /// a window `mapped` or not when the user's turns are `turns`; false when there is none. A
+    /// child of a granted process gets none: a launcher's tray item would otherwise hand the
+    /// raise to everything it started.
+    fn take(
+        &mut self,
+        app: Option<&DesktopId>,
+        pid: Option<i32>,
+        mapped: bool,
+        turns: u64,
+        now: Instant,
+    ) -> bool {
+        (self.0).retain(|g| now.saturating_duration_since(g.at) < TOKEN_LIFETIME);
+        let raises = |g: &Grant| !mapped || g.turns == turns;
+        let by_app =
+            app.and_then(|app| (self.0.iter()).position(|g| g.names(Some(app), None) && raises(g)));
+        let by_pid = || {
+            pid.and_then(|pid| (self.0.iter()).position(|g| g.names(None, Some(pid)) && raises(g)))
+        };
+        let Some(i) = by_app.or_else(by_pid) else {
             return false;
         };
         self.0.remove(i);
         true
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
     }
 }
 
@@ -286,14 +328,14 @@ impl XdgActivationHandler for State {
             return;
         };
         let app = (self.win(w)).and_then(|win| {
-            reprisefs::apps::AppId::new(&win.app_id())
-                .and_then(|a| reprisefs::apps::entry_for_app_id(&self.app_index, &a, |_| true))
-                .map(|e| e.id.clone())
-                .filter(|id| crate::sandbox::may_take_raise(win, id))
+            (self.desktop_id_of(&win.app_id())).filter(|id| crate::sandbox::may_take_raise(win, id))
         });
         let mapped = self.win(w).is_some_and(|win| win.mapped);
-        let by_token = token_raises(trust, live, mapped, self.turns.count());
-        let trusted = by_token || live && self.raises.take(app.as_ref(), Instant::now());
+        let turns = self.turns.count();
+        let by_token = token_raises(trust, live, mapped, turns);
+        let pid = (self.client_pid(w)).filter(|_| !crate::sandbox::resource_sandboxed(&root));
+        let trusted = by_token
+            || live && (self.raises).take(app.as_ref(), pid, mapped, turns, Instant::now());
         let Some(win) = self.win_mut(w) else {
             return;
         };
@@ -352,6 +394,19 @@ impl State {
         let (token, data) = self.activation.create_external_token(None);
         data.user_data.insert_if_missing(|| trust);
         token.to_string()
+    }
+
+    /// Lets the program `app` names, or process `pid`, raise a window once ([`Raises`]).
+    pub fn grant_raise(&mut self, app: Option<DesktopId>, pid: Option<i32>) {
+        let turns = self.turns.count();
+        (self.raises).grant(app, pid, turns, Instant::now());
+    }
+
+    /// The desktop entry app id `app_id` names in the app index.
+    pub fn desktop_id_of(&self, app_id: &str) -> Option<DesktopId> {
+        AppId::new(app_id)
+            .and_then(|a| reprisefs::apps::entry_for_app_id(&self.app_index, &a, |_| true))
+            .map(|e| e.id.clone())
     }
 
     /// The client whose surface has the keyboard.
@@ -767,6 +822,8 @@ pub(crate) mod tests {
     struct NoData;
     impl smithay::reexports::wayland_server::backend::ClientData for NoData {}
 
+    const MAPPED: bool = true;
+
     #[test]
     fn token_from_the_keyboard_focused_client_is_trusted() {
         let (focused, _) = two_clients();
@@ -826,21 +883,84 @@ pub(crate) mod tests {
     fn a_raise_grant_lasts_a_tokens_lifetime() {
         let at = Instant::now();
         let mut r = Raises::default();
-        let id = |n: &str| DesktopId::from_file_name(n).unwrap();
-        r.grant(id("calc.desktop"), at);
-        assert!(!r.take(Some(&id("chars.desktop")), at), "another program");
-        assert!(!r.take(None, at), "a window of no known program");
+        let id = |n: &str| Some(DesktopId::from_file_name(n).unwrap());
+        r.grant(id("calc.desktop"), None, 0, at);
         assert!(
-            !r.take(Some(&id("calc.desktop")), at + TOKEN_LIFETIME),
+            !r.take(id("chars.desktop").as_ref(), None, MAPPED, 0, at),
+            "another program"
+        );
+        assert!(
+            !r.take(None, None, MAPPED, 0, at),
+            "a window of no known program"
+        );
+        assert!(
+            !r.take(
+                id("calc.desktop").as_ref(),
+                None,
+                MAPPED,
+                0,
+                at + TOKEN_LIFETIME
+            ),
             "expired"
         );
-        r.grant(id("calc.desktop"), at);
-        r.grant(id("calc.desktop"), at);
-        assert!(r.take(Some(&id("calc.desktop")), at + Duration::from_secs(1)));
+        r.grant(id("calc.desktop"), None, 0, at);
+        r.grant(id("calc.desktop"), None, 0, at);
+        let later = at + Duration::from_secs(1);
+        assert!(r.take(id("calc.desktop").as_ref(), None, MAPPED, 0, later));
         assert!(
-            !r.take(Some(&id("calc.desktop")), at + Duration::from_secs(1)),
+            !r.take(id("calc.desktop").as_ref(), None, MAPPED, 0, later),
             "a second pick of the same program renews its grant, it doesn't add one"
         );
+    }
+
+    #[test]
+    fn a_raise_grant_to_a_process_covers_its_own_windows_once() {
+        let at = Instant::now();
+        let (pid, other) = (i32::MAX - 406, i32::MAX - 407);
+        let mut r = Raises::default();
+        r.grant(None, Some(pid), 0, at);
+        assert!(!r.take(None, Some(other), MAPPED, 0, at), "another process");
+        assert!(
+            !r.take(None, None, MAPPED, 0, at),
+            "a window of no known process"
+        );
+        assert!(r.take(None, Some(pid), MAPPED, 0, at));
+        assert!(!r.take(None, Some(pid), MAPPED, 0, at), "once");
+        r.grant(None, Some(pid), 0, at);
+        assert!(
+            !r.take(None, Some(pid), MAPPED, 0, at + TOKEN_LIFETIME),
+            "expired"
+        );
+    }
+
+    #[test]
+    fn a_raise_grant_lapses_once_the_user_turns_elsewhere_except_for_a_first_map() {
+        let at = Instant::now();
+        let id = |n: &str| Some(DesktopId::from_file_name(n).unwrap());
+        let mut r = Raises::default();
+        r.grant(id("chat.desktop"), Some(7), 3, at);
+        assert!(
+            !r.take(id("chat.desktop").as_ref(), Some(7), MAPPED, 4, at),
+            "moved"
+        );
+        assert!(
+            r.take(id("chat.desktop").as_ref(), Some(7), !MAPPED, 4, at),
+            "a first map keeps the grant's whole lifetime"
+        );
+    }
+
+    #[test]
+    fn a_newer_raise_grant_replaces_one_naming_the_same_app_or_process() {
+        let at = Instant::now();
+        let id = |n: &str| Some(DesktopId::from_file_name(n).unwrap());
+        let mut r = Raises::default();
+        r.grant(id("chat.desktop"), Some(7), 0, at);
+        r.grant(None, Some(7), 0, at);
+        assert!(
+            !r.take(id("chat.desktop").as_ref(), None, MAPPED, 0, at),
+            "the newer grant names no app"
+        );
+        assert!(r.take(None, Some(7), MAPPED, 0, at));
     }
 
     #[test]
@@ -927,7 +1047,7 @@ pub(crate) mod tests {
             self.h.roundtrip(&mut self.a);
         }
 
-        /// A click into `other` where no window lies over it: the user moves the keyboard.
+        /// A click into `other` where no window lies over it: the user turns to it.
         fn click_other(&mut self) {
             user_click(&mut self.h, &mut self.b, self.other, Corner::BottomRight);
         }
@@ -1079,6 +1199,220 @@ pub(crate) mod tests {
         c.activate(&m.token, running);
         m.h.roundtrip(&mut c);
         assert_eq!(m.h.state.focused, Some(running.id));
+    }
+
+    /// A program running as `pid` whose `chat` waits behind another program's `busy`, which holds
+    /// the keyboard, and a `token` the program mints on its own surface without the keyboard.
+    /// Each test takes its own `pid`: a tray click records a launch for every test's harness.
+    struct Behind {
+        h: Harness,
+        app: TestClient,
+        chat: Toplevel,
+        /// Its client stays connected while the test runs.
+        busy: (TestClient, Toplevel),
+        token: String,
+    }
+
+    fn own_token_behind(pid: i32, sandboxed: bool) -> Behind {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut app = match sandboxed {
+            true => h.connect_sandboxed_as(pid),
+            false => h.connect_as(pid),
+        };
+        let chat = h.map_toplevel(&mut app, "test.chat", 300, 200);
+        let mut other = h.connect();
+        let busy = h.map_toplevel(&mut other, "test.busy", 300, 200);
+        click_on(&mut h, &mut other, busy);
+        let serial = app.side.button_serial;
+        app.token_on(serial, chat);
+        h.roundtrip(&mut app);
+        let token = app.side.tokens.last().expect("a token").clone();
+        Behind {
+            h,
+            app,
+            chat,
+            busy: (other, busy),
+            token,
+        }
+    }
+
+    impl Behind {
+        fn present(&mut self) {
+            self.app.activate(&self.token, self.chat);
+            self.h.roundtrip(&mut self.app);
+        }
+
+        fn flashed(&self) -> bool {
+            assert_eq!(
+                self.h.state.focused,
+                Some(self.busy.1.id),
+                "busy keeps the keyboard"
+            );
+            (self.h.state.win(self.chat.id)).is_some_and(|w| w.attention.is_some())
+        }
+    }
+
+    /// The tray item "chat", served by `pid`.
+    fn tray_item(h: &mut Harness, pid: i32) {
+        use std::os::fd::AsRawFd;
+        let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
+        let item = crate::tray::TrayItem {
+            id: "chat".into(),
+            key: "chat".into(),
+            pid: Some(pid),
+            ..Default::default()
+        };
+        tx.send(crate::tray::TrayEvent::Added(item)).expect("send");
+        // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
+        let n = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
+        assert_eq!(n, 8);
+        h.dispatch();
+    }
+
+    /// A click on the tray item `pid` serves; the press goes to Reprise.
+    fn click_tray_item(h: &mut Harness, pid: i32) {
+        tray_item(h, pid);
+        h.state.turns.input_to(None);
+        let click = crate::tray::TrayCommand::Click {
+            id: "chat".into(),
+            x: 0,
+            y: 0,
+            kind: crate::tray::ClickKind::Activate,
+            token: None,
+        };
+        crate::tray::send(&mut h.state, click);
+    }
+
+    #[test]
+    fn a_program_whose_tray_item_was_clicked_raises_its_window_on_its_own_token() {
+        const PID: i32 = i32::MAX - 408;
+        let mut b = own_token_behind(PID, false);
+        click_tray_item(&mut b.h, PID);
+        b.present();
+        assert_eq!(b.h.state.focused, Some(b.chat.id));
+    }
+
+    #[test]
+    fn a_program_whose_tray_item_was_not_clicked_flashes_its_task_button() {
+        let mut b = own_token_behind(i32::MAX - 409, false);
+        b.present();
+        assert!(b.flashed());
+    }
+
+    #[test]
+    fn a_sandboxed_program_takes_no_raise_granted_to_its_process() {
+        const PID: i32 = i32::MAX - 410;
+        let mut b = own_token_behind(PID, true);
+        b.h.state.grant_raise(None, Some(PID));
+        b.present();
+        assert!(b.flashed());
+    }
+
+    #[test]
+    fn a_tray_click_lets_its_program_raise_nothing_once_the_user_clicks_back_into_their_window() {
+        const PID: i32 = i32::MAX - 411;
+        let mut b = own_token_behind(PID, false);
+        click_tray_item(&mut b.h, PID);
+        let busy = b.busy.1;
+        assert_eq!(b.h.state.focused, Some(busy.id), "busy keeps the keyboard");
+        user_click(&mut b.h, &mut b.busy.0, busy, Corner::BottomRight);
+        b.present();
+        assert!(b.flashed());
+    }
+
+    /// A tray click the program answered by raising its window with the tray's token, then the
+    /// keyboard moved back to `busy` without the user's input.
+    fn raised_with_the_trays_token(pid: i32) -> Behind {
+        let mut b = own_token_behind(pid, false);
+        click_tray_item(&mut b.h, pid);
+        let tray_token = b.h.state.new_activation_token();
+        b.app.activate(&tray_token, b.chat);
+        b.h.roundtrip(&mut b.app);
+        assert_eq!(
+            b.h.state.focused,
+            Some(b.chat.id),
+            "the tray's token raises"
+        );
+        b
+    }
+
+    fn back_to_busy(b: &mut Behind) {
+        b.h.state.focus_window(b.busy.1.id);
+        b.h.roundtrip(&mut b.busy.0);
+    }
+
+    #[test]
+    fn a_program_that_raised_with_the_trays_token_raises_once_more_on_its_own_before_any_input() {
+        let mut b = raised_with_the_trays_token(i32::MAX - 417);
+        back_to_busy(&mut b);
+        b.present();
+        assert_eq!(b.h.state.focused, Some(b.chat.id));
+    }
+
+    #[test]
+    fn a_program_that_raised_with_the_trays_token_raises_nothing_on_its_own_after_the_next_key() {
+        let mut b = raised_with_the_trays_token(i32::MAX - 418);
+        b.h.key(KEY_A, true);
+        b.h.key(KEY_A, false);
+        b.h.roundtrip(&mut b.app);
+        back_to_busy(&mut b);
+        b.present();
+        assert!(
+            b.flashed(),
+            "a key into the program is a turn from the tray"
+        );
+    }
+
+    #[test]
+    fn a_lock_ends_a_tray_clicks_raise() {
+        const PID: i32 = i32::MAX - 416;
+        let mut b = own_token_behind(PID, false);
+        click_tray_item(&mut b.h, PID);
+        crate::lockview::lock(&mut b.h.state);
+        b.h.dispatch();
+        crate::lockview::unlock(&mut b.h.state);
+        b.h.dispatch();
+        b.h.state.focus_window(b.busy.1.id);
+        b.h.roundtrip(&mut b.busy.0);
+        b.present();
+        assert!(b.flashed());
+    }
+
+    /// The menu withholds the keyboard from the program's window and gives it back as it closes,
+    /// after the pick asked the program.
+    #[test]
+    fn a_tray_menu_pick_over_its_programs_window_lets_it_raise_another_window_after_the_menu() {
+        const PID: i32 = i32::MAX - 413;
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut app = h.connect_as(PID);
+        let prefs = h.map_toplevel(&mut app, "test.prefs", 300, 200);
+        let chat = h.map_toplevel(&mut app, "test.chat", 300, 200);
+        user_click(&mut h, &mut app, chat, Corner::BottomRight);
+        tray_item(&mut h, PID);
+        h.state.open_window_menu_below(chat.id, false);
+        h.dispatch();
+        h.roundtrip(&mut app);
+        let keyboard = h.state.seat.get_keyboard().expect("a keyboard");
+        assert!(keyboard.is_withheld(), "the menu takes the keys");
+        h.state.turns.input_to(None);
+        let pick = crate::tray::TrayCommand::MenuEvent {
+            id: "chat".into(),
+            item: 1,
+            token: h.state.new_activation_token(),
+        };
+        crate::tray::send(&mut h.state, pick);
+        h.state.close_menu();
+        h.dispatch();
+        h.roundtrip(&mut app);
+        assert!(!keyboard.is_withheld(), "the window has the keys back");
+        app.mint_token();
+        h.roundtrip(&mut app);
+        let token = app.side.tokens.last().expect("a token").clone();
+        app.activate(&token, prefs);
+        h.roundtrip(&mut app);
+        assert_eq!(h.state.focused, Some(prefs.id));
     }
 
     use crate::harness::{Harness, TestClient, Toplevel};

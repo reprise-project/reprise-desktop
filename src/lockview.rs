@@ -646,6 +646,7 @@ pub fn seal(state: &mut State, raise: impl FnOnce(&mut State)) {
     state.caption_clicks.reset();
     state.last_press.end();
     crate::activation::revoke_trust(&state.activation);
+    state.raises.clear();
     raise(state);
     crate::saverview::locked(state);
     // A client's popup grab keeps the keyboard on its popup, refuses the focus changes below and would
