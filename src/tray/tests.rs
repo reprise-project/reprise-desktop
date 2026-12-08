@@ -7,11 +7,11 @@ use super::pointer::click_command;
 use crate::icontheme::IconCache;
 use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
 use crate::raster::Canvas;
-use reprisekit::art::neticon::NetIcon;
 use reprisekit::controls::shellview;
 use reprisekit::controls::traycustomize::{self, Behaviour, Entry, TrayCustomize};
 use reprisekit::icon::IconSource;
 use reprisekit::interface::Interface;
+use reprisekit::trayart::NetIcon;
 use reprisekit::trayart::TrayArt;
 
 #[test]
@@ -165,7 +165,7 @@ fn a_remembered_reprise_item_shows_the_interfaces_own_picture() {
         let widths: Vec<u32> = drawn.iter().map(|s| s.width).collect();
         assert_eq!(widths, [16, 24, 32, 48], "{i:?}");
         let own = reprisekit::interfaces::tray_art(i, TrayArt::Phone, 24);
-        assert_eq!(Some(drawn[1].to_canvas(24)), own, "{i:?}");
+        assert_eq!(drawn[1].to_canvas(24), own, "{i:?}");
         assert!(!seen.contains(&drawn), "{i:?} draws its own");
         seen.push(drawn);
     }
@@ -311,7 +311,7 @@ fn a_balloon_about_a_tray_picture_draws_the_interfaces_own_at_each_size() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for px in [18, 46, 50, 100] {
             let own = reprisekit::interfaces::tray_art(i, TrayArt::Phone, px);
-            assert_eq!(n.app_icon().at(i, px), own, "{i:?} at {px}");
+            assert_eq!(n.app_icon().at(i, px), Some(own), "{i:?} at {px}");
         }
     }
     assert_eq!(
@@ -1326,7 +1326,7 @@ fn a_status_flip_keeps_the_hidden_order_and_the_icons() {
 
 #[test]
 fn a_new_art_id_alone_redraws_the_icon() {
-    use reprisekit::art::powericon::Source;
+    use reprisekit::trayart::Source;
     let battery = |percent| {
         let mut it = item("power", false);
         it.art = Some(TrayArt::Power(Source::Battery {

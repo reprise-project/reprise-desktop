@@ -1,6 +1,4 @@
 use super::{blurred_stripes, cued};
-use reprisekit::art::neticon::NetIcon;
-use reprisekit::art::powericon::Source;
 use reprisekit::blue::Variant;
 use reprisekit::glass::{Mode, Settings};
 use reprisekit::interface::Interface;
@@ -11,7 +9,7 @@ use reprisekit::schemes;
 use reprisekit::taskbar::{TaskbarCounts, TaskbarLayout, TaskbarState};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, FontConfig, Theme};
-use reprisekit::trayart::{MouseButton, TrayArt, Updates, Volume};
+use reprisekit::trayart::{MouseButton, NetIcon, Source, TrayArt, Updates, Volume};
 use reprisekit::trayflyout::{self, FlyoutLayout};
 
 /// Every Glass notification-area picture in its states on Sky glass light and dark, then on
@@ -75,7 +73,7 @@ fn render(i: Interface, themes: &[Theme], n: i32) -> Canvas {
         let shape = theme.taskbar_shape();
         let flyout: Vec<_> = (rows.iter().map(|r| r[r.len() / 2]))
             .chain([TrayArt::Microphone, TrayArt::Camera, TrayArt::Location])
-            .map(|a| interfaces::tray_art(i, a, 16 * n).map(|c| c.into()))
+            .map(|a| Some(interfaces::tray_art(i, a, 16 * n).into()))
             .collect();
         let fl = FlyoutLayout::compute(&one, flyout.len());
         c.blit_over(
@@ -94,7 +92,7 @@ fn render(i: Interface, themes: &[Theme], n: i32) -> Canvas {
             let px = theme.icon_size();
             let state = TaskbarState {
                 tray_icons: (arts.iter())
-                    .map(|&a| interfaces::tray_art(i, a, px).map(|c| c.into()))
+                    .map(|&a| Some(interfaces::tray_art(i, a, px).into()))
                     .collect(),
                 clock: "3:45 PM".into(),
                 ..bare_state()

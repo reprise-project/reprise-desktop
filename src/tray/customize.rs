@@ -215,7 +215,7 @@ fn system_entries(state: &mut State, w: Wording) -> Vec<Entry> {
                 None => {
                     let art = icon
                         .art()
-                        .and_then(|a| art_sources(interface, a, &list_sizes(list)));
+                        .map(|a| art_sources(interface, a, &list_sizes(list)));
                     art.unwrap_or_else(|| past_icon(&mut state.icons, Some(theme_icon(icon)), list))
                         .into()
                 }
@@ -434,7 +434,7 @@ pub(super) fn live_icon(
     list: i32,
     stand_in: &Arc<[IconSource]>,
 ) -> Arc<[IconSource]> {
-    match (item.art).and_then(|a| art_sources(i, a, &list_sizes(list))) {
+    match (item.art).map(|a| art_sources(i, a, &list_sizes(list))) {
         Some(art) => art.into(),
         None if !item.pixmaps.is_empty() => item.pixmaps.clone(),
         None if !item.named.is_empty() => item.named.clone(),
@@ -492,10 +492,9 @@ fn list_sizes(list: i32) -> Vec<i32> {
     sizes
 }
 
-/// A remembered item's art as interface `i` draws it at [`list_sizes`]; None where `i` has no
-/// picture of its own for it.
+/// A remembered item's art as interface `i` draws it at [`list_sizes`]; None without art.
 pub(super) fn past_art(i: Interface, r: &Remembered, list: i32) -> Option<Vec<IconSource>> {
-    art_sources(i, r.art()?, &list_sizes(list))
+    Some(art_sources(i, r.art()?, &list_sizes(list)))
 }
 
 /// A remembered item's icon for the Customize list at [`list_sizes`], never read or drawn from an

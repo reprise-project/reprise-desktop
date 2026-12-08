@@ -4,7 +4,6 @@ use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::{BTN_MIDDLE, BTN_RIGHT, Ctx, KeyInput};
 use reprisekit::access::{ROOT, Tree};
-use reprisekit::art::neticon::NetIcon;
 use reprisekit::controls::listview::{self, Column, IconRows};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::taskpane::{self, Body, Section, TaskPane};
@@ -14,6 +13,7 @@ use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::keysym;
 use reprisekit::tr;
+use reprisekit::trayart::NetIcon;
 use std::ffi::OsString;
 
 use crate::nm;
@@ -919,7 +919,6 @@ fn redraw(changed: bool) -> Outcome {
 mod tests {
     use super::*;
     use repriseapp::BTN_LEFT;
-    use reprisekit::art::neticon;
     use reprisekit::classic::widgets::scrollbar_parts;
     use reprisekit::classic::widgets::{Axis, ScrollHit};
     use reprisekit::controls::hosted::Chain;
@@ -1384,7 +1383,7 @@ mod tests {
         f.refresh(&s, None);
         assert_eq!(f.list.view.selection.single(), Some(0));
         assert_eq!(f.row(0), Some(&Row::Device("/dev/2".into())));
-        let badge = neticon::draw(NetIcon::Wireless(2), true);
+        let badge = Canvas::from_pixels(16, 16, vec![0xFF00_80FF; 16 * 16]);
         f.refresh(&s, Some(badge.clone()));
         assert_eq!(f.list.view.rows[2].icon.as_deref(), Some(&badge));
         let art = reprisekit::trayart::TrayArt::Net {
@@ -1406,8 +1405,8 @@ mod tests {
                 );
                 let drawn = reprisekit::interfaces::tray_art(i, art, 16 * scale);
                 assert_eq!(
-                    Some(icon),
-                    drawn.map(|c| c.at_scale(scale)).as_ref(),
+                    icon,
+                    &drawn.at_scale(scale),
                     "under {i:?} the row wears the notification area's picture at scale {scale}"
                 );
             }

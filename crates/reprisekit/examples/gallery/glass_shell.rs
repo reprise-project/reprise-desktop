@@ -2,7 +2,6 @@ use super::glass::stretched;
 use super::{blurred_stripes, cued};
 use crate::interfaces;
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
-use reprisekit::classic::indicator;
 use reprisekit::controls::{switcher, taskpreview};
 use reprisekit::glass::shadow;
 use reprisekit::interface::Interface;
@@ -10,6 +9,7 @@ use reprisekit::look;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, FontConfig};
+use reprisekit::trayart::TrayArt;
 
 /// [`render_glass`]'s frames, taskbars and flyout, 950x1120.
 pub fn render_glass_frames() -> Canvas {
@@ -165,9 +165,11 @@ pub fn render_glass_frames() -> Canvas {
                     },
                 ],
                 tray_icons: vec![
-                    Some(indicator::draw_record(16).into()),
-                    Some(indicator::draw_recording(16).into()),
-                    Some(indicator::draw_microphone(16).into()),
+                    Some(crate::interfaces::tray_cell(&glass_theme, TrayArt::Sharing, 16).into()),
+                    Some(crate::interfaces::tray_cell(&glass_theme, TrayArt::Recording, 16).into()),
+                    Some(
+                        crate::interfaces::tray_cell(&glass_theme, TrayArt::Microphone, 16).into(),
+                    ),
                 ],
                 meter: None,
                 clock: clock.into(),
@@ -229,8 +231,8 @@ pub fn render_glass_frames() -> Canvas {
             task_badge: Vec::new(),
             tasks: vec![],
             tray_icons: vec![
-                Some(indicator::draw_record(16).into()),
-                Some(indicator::draw_microphone(16).into()),
+                Some(crate::interfaces::tray_cell(&glass_theme, TrayArt::Sharing, 16).into()),
+                Some(crate::interfaces::tray_cell(&glass_theme, TrayArt::Microphone, 16).into()),
             ],
             meter: None,
             clock: "3:45 PM".into(),
@@ -244,9 +246,9 @@ pub fn render_glass_frames() -> Canvas {
         let icons: Vec<_> = (0..6)
             .map(|i| {
                 Some(if i % 2 == 0 {
-                    indicator::draw_record(16).into()
+                    crate::interfaces::tray_cell(&glass_theme, TrayArt::Sharing, 16).into()
                 } else {
-                    indicator::draw_microphone(16).into()
+                    crate::interfaces::tray_cell(&glass_theme, TrayArt::Microphone, 16).into()
                 })
             })
             .collect();
@@ -489,9 +491,9 @@ pub fn render_glass_task_rows() -> Canvas {
                 active: i == active,
                 attention: reprisekit::taskbar::Attention::None,
                 icon: Some(if i % 2 == 0 {
-                    indicator::draw_record(16).into()
+                    crate::interfaces::tray_cell(&theme, TrayArt::Sharing, 16).into()
                 } else {
-                    indicator::draw_microphone(16).into()
+                    crate::interfaces::tray_cell(&theme, TrayArt::Microphone, 16).into()
                 }),
                 glow: None,
             })

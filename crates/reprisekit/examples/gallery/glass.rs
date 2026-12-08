@@ -11,7 +11,6 @@ use super::sheets::render_glass_sheet;
 use super::{blurred_stripes, cued};
 use crate::interfaces;
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
-use reprisekit::classic::indicator;
 use reprisekit::controls::{switcher, taskpreview};
 use reprisekit::glass::shadow;
 use reprisekit::interface::Interface;
@@ -20,6 +19,7 @@ use reprisekit::pointer::Interaction;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, FontConfig, Theme};
+use reprisekit::trayart::TrayArt;
 
 /// Glass's frames, taskbars, flyouts and control sheets (each in its own `render_glass_*`), over a box-blurred stripe backdrop standing in for the blurred desktop. Drawn once: Glass has one scheme.
 pub fn render_glass() -> Canvas {
@@ -490,12 +490,30 @@ fn glass_scale2_bars(c: &mut Canvas, rows: &[reprisekit::glass::Settings], top: 
             more: Default::default(),
             chevron: Default::default(),
             tasks: vec![
-                task("", false, indicator::draw_record(px)),
-                task("Command Prompt (2)", false, indicator::draw_microphone(px)),
-                task("Untitled - Notepad", true, indicator::draw_record(px)),
-                task("Pictures (3)", false, indicator::draw_microphone(px)),
+                task(
+                    "",
+                    false,
+                    crate::interfaces::tray_cell(theme, TrayArt::Sharing, px),
+                ),
+                task(
+                    "Command Prompt (2)",
+                    false,
+                    crate::interfaces::tray_cell(theme, TrayArt::Microphone, px),
+                ),
+                task(
+                    "Untitled - Notepad",
+                    true,
+                    crate::interfaces::tray_cell(theme, TrayArt::Sharing, px),
+                ),
+                task(
+                    "Pictures (3)",
+                    false,
+                    crate::interfaces::tray_cell(theme, TrayArt::Microphone, px),
+                ),
             ],
-            tray_icons: vec![Some(indicator::draw_record(32).into())],
+            tray_icons: vec![Some(
+                crate::interfaces::tray_cell(theme, TrayArt::Sharing, 32).into(),
+            )],
             meter: None,
             clock: "3:45 PM".into(),
         };

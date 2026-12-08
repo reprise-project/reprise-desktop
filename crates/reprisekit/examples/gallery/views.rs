@@ -1,6 +1,5 @@
 use super::{blurred_stripes, cued};
 use crate::interfaces;
-use reprisekit::classic::indicator;
 use reprisekit::controls::form::{self, Control, Item};
 use reprisekit::controls::shellview;
 use reprisekit::interface::Interface;
@@ -8,6 +7,7 @@ use reprisekit::look;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, FontConfig};
+use reprisekit::trayart::TrayArt;
 use reprisekit::wallpaper::{self, Position};
 
 /// One picture composed at every position on the monitor, then the Appearance sample of `sample_theme` per interface.
@@ -199,7 +199,9 @@ pub fn render_show_desktop() -> Canvas {
                 more: Default::default(),
                 chevron: Default::default(),
                 tasks: vec![],
-                tray_icons: vec![Some(indicator::draw_record(16).into())],
+                tray_icons: vec![Some(
+                    crate::interfaces::tray_cell(&theme, TrayArt::Sharing, 16).into(),
+                )],
                 meter: None,
                 clock: "3:45 PM".into(),
             };

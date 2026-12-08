@@ -6,10 +6,8 @@
 //! past twice the largest, a whole enlargement of it.
 
 use crate::art::icons::{STRIP_PX, Strip};
-use crate::art::neticon::NetIcon;
-use crate::art::powericon::Source;
 use crate::raster::Canvas;
-use crate::trayart::{MouseButton, TrayArt, Updates, Volume};
+use crate::trayart::{MouseButton, NetIcon, Source, TrayArt, Updates, Volume};
 
 /// Each strip is named for the picture it holds; `tray_set!` loads them from one directory.
 pub struct TraySet {

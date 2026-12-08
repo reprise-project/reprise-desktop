@@ -3,7 +3,9 @@
 
 use reprisekit::interface::Interface;
 pub use reprisekit::interfaces::*;
+use reprisekit::raster::Canvas;
 use reprisekit::theme::Theme;
+use reprisekit::trayart::TrayArt;
 use reprisekit::{blue, glass};
 use std::cell::Cell;
 
@@ -45,4 +47,10 @@ pub fn blue_theme(v: blue::Variant) -> Theme {
 
 pub fn blue_theme_in(v: blue::Variant, dark: bool) -> Theme {
     sized(reprisekit::interfaces::blue_theme_in(v, dark))
+}
+
+/// `art` as `theme`'s interface draws it in the notification area, `px` square; the pages' task
+/// buttons and tray rows wear these.
+pub fn tray_cell(theme: &Theme, art: TrayArt, px: i32) -> Canvas {
+    tray_art(interface_of(theme), art, px)
 }

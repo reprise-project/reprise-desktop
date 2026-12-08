@@ -8,8 +8,7 @@ use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
 use reprisekit::tr;
 
 use crate::nm;
-use reprisekit::art::neticon::{NetIcon, bars};
-use reprisekit::trayart::TrayArt;
+use reprisekit::trayart::{NetIcon, TrayArt};
 
 pub const BUS_NAME: &str = "reprise.network";
 
@@ -291,7 +290,7 @@ pub fn icon_for(s: &nm::Snapshot) -> (NetIcon, bool) {
     let icon = match (d.kind, d.state) {
         (nm::Kind::Wired, nm::State::Connected) => NetIcon::Wired,
         (nm::Kind::Wifi, nm::State::Connected) => {
-            NetIcon::Wireless(bars(d.wifi.as_ref().map(|w| w.strength).unwrap_or(0)))
+            NetIcon::wireless(d.wifi.as_ref().map_or(0, |w| w.strength))
         }
         (_, nm::State::Connecting) => NetIcon::Connecting,
         (nm::Kind::Wired, _) => NetIcon::WiredUnplugged,
@@ -423,28 +422,22 @@ impl Edges {
     }
 }
 
-/// `icon` (with the padlock when `vpn`, the limited badge when `limited`) at 16 and 32 px, as
-/// [`Icon::Pixmaps`] carries them.
-pub fn pixmaps(icon: NetIcon, vpn: bool, limited: bool) -> reprisetray::Pixmaps {
-    let small = reprisekit::art::neticon::SIZE;
-    [small, 2 * small]
-        .into_iter()
-        .map(|px| {
-            let mut drawn = reprisekit::art::neticon::draw_at(icon, vpn, px);
-            if limited {
-                reprisekit::art::neticon::badge_limited(&mut drawn);
-            }
-            (px as i32, drawn.to_argb_be())
-        })
-        .collect()
+/// The theme icon a host without Reprise's pictures shows for `icon`.
+fn icon_name(icon: NetIcon, limited: bool) -> &'static str {
+    match icon {
+        _ if limited => "network-error",
+        NetIcon::Wired => "network-wired",
+        NetIcon::Wireless(_) => "network-wireless",
+        NetIcon::WiredUnplugged | NetIcon::WirelessOff | NetIcon::Connecting => "network-offline",
+    }
 }
 
-/// The item's icon: [`pixmaps`] with the same picture as [`TrayArt`] for a host that draws its own.
+/// The item's icon: the [`TrayArt`] the Reprise compositor draws, over [`icon_name`].
 pub fn icon(icon: NetIcon, vpn: bool, limited: bool) -> Icon {
     let art = TrayArt::Net { icon, vpn, limited };
     Icon::Art(
         art.id(),
-        Box::new(Icon::Pixmaps(pixmaps(icon, vpn, limited))),
+        Box::new(Icon::Name(icon_name(icon, limited).into())),
     )
 }
 
@@ -483,20 +476,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_icon_goes_out_at_16_and_32_px_each_drawn_for_its_size() {
-        let all = pixmaps(NetIcon::Wireless(3), true, true);
-        let sizes: Vec<i32> = all.iter().map(|(px, _)| *px).collect();
-        assert_eq!(sizes, [16, 32]);
-        for (px, argb) in &all {
-            assert_eq!(argb.len(), (px * px * 4) as usize, "{px} px");
-        }
-        let mut big = reprisekit::art::neticon::draw32(NetIcon::Wireless(3), true);
-        reprisekit::art::neticon::badge_limited(&mut big);
-        assert_eq!(
-            all[1].1,
-            big.to_argb_be(),
-            "the 32 px art, not the 16 px doubled"
-        );
+    fn the_icon_goes_out_as_its_art_over_a_theme_icon() {
+        let Icon::Art(art, under) = icon(NetIcon::Wireless(3), true, false) else {
+            panic!("an icon with art");
+        };
+        assert_eq!(art, "net-wireless-3+vpn");
+        assert_eq!(*under, Icon::Name("network-wireless".into()));
+        let Icon::Art(_, under) = icon(NetIcon::Wired, false, true) else {
+            panic!("an icon with art");
+        };
+        assert_eq!(*under, Icon::Name("network-error".into()), "limited");
     }
 
     fn wired(state: nm::State, carrier: bool, speed: u32) -> nm::Device {

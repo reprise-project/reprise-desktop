@@ -33,7 +33,6 @@ use repriseapp::oneshot::{self, NoticeBox};
 use repriseapp::{App, Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisebus::charge::{self, ChargeLimit};
 use reprisekit::access::Tree;
-use reprisekit::art::powericon;
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::pagelist;
@@ -44,7 +43,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
-use reprisekit::trayart::TrayArt;
+use reprisekit::trayart::{Source, TrayArt};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -149,10 +148,10 @@ fn low_balloon(pct: u8, saving: bool) -> (String, String) {
 }
 
 /// The icon for a snapshot under these alarm thresholds, for the tray and the Power Meter alike; an alarm at 0 is off, never "low".
-pub fn icon_for(p: &Power, s: &Settings) -> powericon::Source {
+pub fn icon_for(p: &Power, s: &Settings) -> Source {
     match &p.battery {
-        None => powericon::Source::Ac,
-        Some(b) => powericon::Source::Battery {
+        None => Source::Ac,
+        Some(b) => Source::Battery {
             percent: b.percent,
             charging: b.state == State::Charging,
             low: i64::from(b.percent) <= s.battery_low && s.battery_low > 0,

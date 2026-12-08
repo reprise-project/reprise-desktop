@@ -228,53 +228,15 @@ icons! {
     PHONE = "device-phone.png";
     /// A monitor with blue glass on a neck and base.
     COMPUTER = "device-computer.png";
-    /// The battery's outline and empty body, 16x16.
-    BATTERY = "power-battery.png";
-    /// The charging bolt laid over the battery, 16x16.
-    BOLT = "power-bolt.png";
-    /// The mains plug, 16x16.
-    AC = "power-ac.png";
-    /// The network monitor, 16x16, in its connected inks.
-    NET_MONITOR = "net-monitor.png";
-    /// The network plug and its cable into the monitor's side, 16x16.
-    NET_PLUG = "net-plug.png";
-    /// The VPN padlock, 6x7.
-    NET_LOCK = "net-lock.png";
-    /// The limited-connectivity triangle, 7x7.
-    NET_LIMITED = "net-limited.png";
-    /// [`BATTERY`] drawn at 32x32.
-    BATTERY_32 = "power-battery-32.png";
-    /// [`BOLT`] drawn at 32x32.
-    BOLT_32 = "power-bolt-32.png";
-    /// [`AC`] drawn at 32x32.
+    /// The mains plug, 32x32.
     AC_32 = "power-ac-32.png";
-    /// [`NET_MONITOR`] drawn at 32x32.
-    NET_MONITOR_32 = "net-monitor-32.png";
-    /// [`NET_PLUG`] drawn at 32x32.
-    NET_PLUG_32 = "net-plug-32.png";
-    /// [`NET_LOCK`] drawn at 12x14.
-    NET_LOCK_32 = "net-lock-32.png";
-    /// [`NET_LIMITED`] drawn at 14x14.
-    NET_LIMITED_32 = "net-limited-32.png";
-    /// [`BATTERY`] drawn at 64x64.
-    BATTERY_64 = "power-battery-64.png";
-    /// [`BOLT`] drawn at 64x64.
-    BOLT_64 = "power-bolt-64.png";
-    /// [`AC`] drawn at 64x64.
+    /// The mains plug, 64x64.
     AC_64 = "power-ac-64.png";
-    /// [`NET_MONITOR`] drawn at 64x64.
-    NET_MONITOR_64 = "net-monitor-64.png";
-    /// [`NET_PLUG`] drawn at 64x64.
-    NET_PLUG_64 = "net-plug-64.png";
-    /// [`NET_LOCK`] drawn at 24x28.
-    NET_LOCK_64 = "net-lock-64.png";
-    /// [`NET_LIMITED`] drawn at 28x28.
-    NET_LIMITED_64 = "net-limited-64.png";
     /// The Views window with four tiles, 24x24.
     VIEWS_24 = "views-24.png";
     /// The Views window with four tiles, 16x16.
     VIEWS_16 = "views-16.png";
-    /// The Bluetooth badge in its on inks, 16x16.
+    /// The Bluetooth badge, 16x16.
     BLUETOOTH = "bluetooth.png";
     /// The default printer's check disc, 8x8.
     PRINT_DEFAULT = "printbadge-default.png";
@@ -282,20 +244,6 @@ icons! {
     PRINT_PAUSED = "printbadge-paused.png";
     /// The stopped printer's cross disc, 8x8.
     PRINT_ERROR = "printbadge-error.png";
-    /// The webcam indicator, 16x16.
-    CAMERA = "camera.png";
-    /// The location pin indicator, 16x16.
-    LOCATION = "location.png";
-    /// The notification bell, 16x16.
-    BELL = "bell.png";
-    /// The StickyKeys mask, 16x16: black outline, the key insides in
-    /// greys (Shift 64, Ctrl 96, Super 128, Alt 160).
-    STICKY_KEYS = "sticky-keys.png";
-    /// The MouseKeys mask, 16x16: black outline, the button insides in
-    /// greys (left 64, middle 96, right 128).
-    MOUSE_KEYS = "mouse-keys.png";
-    /// The sun line sketch, 16x16: a one-ink mask in black.
-    SUN = "sun.png";
     /// A laptop: an open lid with blue glass over a flat base, 16x16.
     LAPTOP = "display-laptop.png";
     /// A monitor with blue glass on a neck and foot, 16x16.
@@ -343,6 +291,8 @@ icons! {
 
 /// The Run picture's drawings, smallest first, for [`sized`].
 pub static RUN: &[&Icon] = &[&RUN_32, &RUN_64];
+/// The mains plug's drawings, smallest first, for [`sized`].
+pub static PLUG: &[&Icon] = &[&AC_32, &AC_64];
 
 /// The drawing of `set` (one picture at several sizes, smallest first) for a slot `dpx` device px
 /// square, kept sharp: the drawing and whole multiple (up to [`MAX_CELLS`]) that fill the most of
@@ -377,8 +327,7 @@ const MAX_CELLS: i32 = 4;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::art::{bticon, devicon, neticon, powericon, printbadge, viewsicon};
-    use crate::classic::indicator;
+    use crate::art::{devicon, printbadge, viewsicon};
     use crate::controls::iconview;
 
     use crate::pins::fnv;
@@ -388,83 +337,14 @@ mod tests {
         for d in devicon::ALL {
             out.push((format!("devicon {d:?}"), devicon::draw(d)));
         }
-        out.push(("power ac".into(), powericon::draw(powericon::Source::Ac)));
-        for (percent, charging, low, critical) in [
-            (0, false, false, false),
-            (50, false, false, false),
-            (100, false, false, false),
-            (72, true, false, false),
-            (8, false, true, false),
-            (2, true, true, true),
-        ] {
-            out.push((
-                format!("power {percent} {charging} {low} {critical}"),
-                powericon::draw(powericon::Source::Battery {
-                    percent,
-                    charging,
-                    low,
-                    critical,
-                }),
-            ));
-        }
-        let nets = [
-            neticon::NetIcon::Wired,
-            neticon::NetIcon::WiredUnplugged,
-            neticon::NetIcon::Connecting,
-            neticon::NetIcon::Wireless(0),
-            neticon::NetIcon::Wireless(2),
-            neticon::NetIcon::Wireless(4),
-            neticon::NetIcon::WirelessOff,
-        ];
-        for n in nets {
-            for vpn in [false, true] {
-                out.push((format!("net {n:?} {vpn}"), neticon::draw(n, vpn)));
-                out.push((format!("net32 {n:?} {vpn}"), neticon::draw32(n, vpn)));
-            }
-            let mut c = neticon::draw(n, true);
-            neticon::badge_limited(&mut c);
-            out.push((format!("net limited {n:?}"), c));
-        }
         out.push(("views 24".into(), viewsicon::draw24()));
         out.push(("views 16".into(), viewsicon::draw16()));
         out.push(("views 16 at 2".into(), viewsicon::draw16_at(2)));
-        for on in [false, true] {
-            out.push((format!("bt {on}"), bticon::draw(on)));
-            out.push((format!("bt32 {on}"), bticon::draw32(on)));
-        }
         for b in printbadge::ALL {
             out.push((format!("printbadge {b:?}"), printbadge::draw(b)));
         }
-        for px in [16, 32] {
-            out.push((format!("camera {px}"), indicator::draw_camera(px)));
-            out.push((format!("location {px}"), indicator::draw_location(px)));
-            for held in [0, 1, 4, 8, 64, 77] {
-                out.push((
-                    format!("sticky {px} {held}"),
-                    indicator::draw_sticky(px, held),
-                ));
-            }
-            for pick in [
-                indicator::MouseButton::Left,
-                indicator::MouseButton::Middle,
-                indicator::MouseButton::Right,
-            ] {
-                for held in [false, true] {
-                    out.push((
-                        format!("mousekeys {px} {pick:?} {held}"),
-                        indicator::draw_mouse_keys(px, pick, held),
-                    ));
-                }
-            }
-            for warm in [false, true] {
-                out.push((format!("sun {px} {warm}"), indicator::draw_sun(px, warm)));
-            }
-            for (unseen, dnd) in [(0, false), (3, false), (12, false), (0, true), (5, true)] {
-                out.push((
-                    format!("bell {px} {unseen} {dnd}"),
-                    indicator::draw_bell(px, unseen, dnd),
-                ));
-            }
+        for px in [32, 64] {
+            out.push((format!("plug {px}"), sized(PLUG, px)));
         }
         out.push(("display laptop".into(), LAPTOP.canvas()));
         out.push(("display monitor".into(), MONITOR.canvas()));
@@ -531,5 +411,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_plug_is_drawn_for_32_and_for_64_px() {
+        let (outline, plug, prong) = (0xFF40_4040, 0xFFA0_A0A0, 0xFF60_6060);
+        let small = sized(PLUG, 32);
+        assert_eq!(small.get(10, 3), prong);
+        assert_eq!(small.get(12, 12), plug);
+        assert_eq!(small.get(6, 8), outline);
+        let big = sized(PLUG, 64);
+        assert_eq!(big.get(21, 8), prong);
+        assert_eq!(big.get(24, 24), plug);
+        assert_eq!(big.get(12, 20), outline);
+        assert_eq!(big.get(20, 2) >> 24, 0, "a rounded prong tip");
+        assert_ne!(big.pixels, small.resample_box(64, 64).pixels);
     }
 }

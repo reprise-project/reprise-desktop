@@ -3,7 +3,6 @@ use std::time::Instant;
 use reprisefs::netspeed::{self, Counters, Meter};
 
 use reprisefs::props::thousands;
-use reprisekit::art::neticon::{self, NetIcon};
 use reprisekit::art::signalbars;
 use reprisekit::controls::form::{self, Form, Item};
 use reprisekit::controls::propsheet::{self, PropSheet};
@@ -12,6 +11,7 @@ use reprisekit::interfaces;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::DialogFont;
 use reprisekit::tr;
+use reprisekit::trayart::NetIcon;
 use reprisekit::trayart::TrayArt;
 
 use crate::nm;
@@ -181,14 +181,14 @@ impl Status {
 }
 
 /// `icon` (with the padlock when `vpn`) at `px` as interface `i` draws it in the notification
-/// area, else Reprise's own network picture.
+/// area.
 pub fn net_picture(i: Interface, icon: NetIcon, vpn: bool, px: i32) -> Canvas {
     let art = TrayArt::Net {
         icon,
         vpn,
         limited: false,
     };
-    interfaces::tray_art(i, art, px).unwrap_or_else(|| neticon::draw_at(icon, vpn, px as u32))
+    interfaces::tray_art(i, art, px)
 }
 
 /// `icon`'s 32 px [`net_picture`] and its drawing for scale 2.
@@ -206,9 +206,7 @@ pub fn device_icon(d: &nm::Device) -> NetIcon {
         nm::Kind::Wired if live && d.carrier => NetIcon::Wired,
         nm::Kind::Wired if busy => NetIcon::Connecting,
         nm::Kind::Wired => NetIcon::WiredUnplugged,
-        nm::Kind::Wifi if live => {
-            NetIcon::Wireless(neticon::bars(d.wifi.as_ref().map_or(0, |w| w.strength)))
-        }
+        nm::Kind::Wifi if live => NetIcon::wireless(d.wifi.as_ref().map_or(0, |w| w.strength)),
         nm::Kind::Wifi if busy => NetIcon::Connecting,
         nm::Kind::Wifi => NetIcon::WirelessOff,
     }
@@ -667,7 +665,7 @@ mod tests {
                 vpn: false,
                 limited: false,
             };
-            interfaces::tray_art(Interface::Classic, art, px)
+            Some(interfaces::tray_art(Interface::Classic, art, px))
         };
         assert_eq!(Some(after), art(32));
         let sharp = match &s.sheet.pages[TAB_SUPPORT]
@@ -689,7 +687,7 @@ mod tests {
                 vpn: false,
                 limited: false,
             };
-            let at = |px| interfaces::tray_art(Interface::Glass, art, px);
+            let at = |px| Some(interfaces::tray_art(Interface::Glass, art, px));
             (at(32), at(64))
         };
         let sharp = |page: &Form, id: &str| match &page.item(id).unwrap().control {

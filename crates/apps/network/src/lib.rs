@@ -172,7 +172,7 @@ struct NetApp {
     nm: Option<nm::NmHandle>,
     snapshot: nm::Snapshot,
     edges: tray::Edges,
-    /// The last pixmaps, tooltip, status and menu shape the tray item was
+    /// The last icon, tooltip, status and menu shape the tray item was
     /// given.
     tray_state: Option<(reprisetray::Icon, String, bool, tray::MenuShape)>,
     folder: folder::Folder,
