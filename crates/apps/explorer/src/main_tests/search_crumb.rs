@@ -118,18 +118,48 @@ fn alt_up_and_a_subfolder_leave_the_search() {
     assert_eq!(labels(&ex).last(), Some(&"Old"));
 }
 
+/// One Escape in the Search box leaves the search and gives the keyboard back to the file list,
+/// where a typed letter finds a file.
 #[test]
-fn escape_in_the_search_box_leaves_the_search() {
+fn escape_in_the_search_box_leaves_the_search_for_the_file_list() {
     let (_dir, mut ex, mut ctx) = searching_docs();
     ex.focus = Focus::Search;
-    let esc = || Event::Key(key(keysym::ESCAPE, None, false));
-    ex.event(MAIN, esc(), &mut ctx);
-    assert_eq!(ex.navrow.search.text(), "", "the first empties the box");
-    ex.event(MAIN, esc(), &mut ctx);
-    assert!(ex.search.asked().is_none(), "the second leaves the search");
+    ex.event(MAIN, Event::Key(key(keysym::ESCAPE, None, false)), &mut ctx);
+    assert_eq!(ex.navrow.search.text(), "");
+    assert!(ex.search.asked().is_none());
     assert_eq!(ex.items.len(), 2);
     assert!(!ex.navrow.crumbs.searching);
     assert_eq!(labels(&ex).last(), Some(&"Documents"));
+    assert_eq!(ex.focus, Focus::View);
+    ex.event(
+        MAIN,
+        Event::Key(key('r' as u32, Some("r"), false)),
+        &mut ctx,
+    );
+    assert_eq!(
+        ex.navrow.search.text(),
+        "",
+        "the letter is not a new search"
+    );
+    let picked = ex.sv.selection.picked().map(|i| ex.items[i].name.as_str());
+    assert_eq!(picked, Some("report.txt"));
+}
+
+/// Escape in a Search box holding text that only narrows the folder empties it and gives the
+/// keyboard back to the file list.
+#[test]
+fn escape_on_narrowing_text_returns_to_the_file_list() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.txt"), "x").expect("write");
+    let mut ctx = glass(false);
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.focus = Focus::Search;
+    ex.navrow
+        .search
+        .key(reprisekit::textedit::EditKey::Insert("a".into()));
+    ex.event(MAIN, Event::Key(key(keysym::ESCAPE, None, false)), &mut ctx);
+    assert_eq!(ex.navrow.search.text(), "");
+    assert_eq!(ex.focus, Focus::View);
 }
 
 /// Open on the Folders node of the folder searched (Enter in the tree) leaves the search shown.

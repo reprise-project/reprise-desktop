@@ -153,7 +153,7 @@ fn back_on(ex: &Explorer) -> bool {
 }
 
 #[test]
-fn escape_in_the_search_field_clears_the_query_and_the_search_then_leaves_the_field() {
+fn one_escape_in_the_search_field_clears_the_query_and_the_search_and_leaves_the_field() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("report.txt"), "x").expect("write");
     std::fs::write(dir.path().join("other.txt"), "x").expect("write");
@@ -174,8 +174,8 @@ fn escape_in_the_search_field_clears_the_query_and_the_search_then_leaves_the_fi
     assert_eq!(ex.navrow.search.text(), "");
     assert_eq!(
         ex.focus,
-        Focus::Search,
-        "the first Escape stays in the field"
+        Focus::View,
+        "the keyboard is back on the file list"
     );
     assert_eq!(
         ex.search.caption(&[]),
@@ -183,9 +183,6 @@ fn escape_in_the_search_field_clears_the_query_and_the_search_then_leaves_the_fi
         "the emptied field ends the search"
     );
     assert_eq!(ex.items.len(), 2, "the folder's listing is back");
-
-    press(&mut ex, keysym::ESCAPE, &mut ctx);
-    assert_eq!(ex.focus, Focus::View);
 }
 
 #[test]
