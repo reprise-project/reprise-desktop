@@ -602,7 +602,8 @@ mod tests {
     }
 
     /// From the smallest to a large size, content holders grow (group boxes that
-    /// end at the column's right edge, fields, lists, the tree, other previews); combos and trackbars
+    /// end at the column's right edge, the Display page's resolution group by half the extra
+    /// width, fields, lists, the tree, other previews); combos and trackbars
     /// grow no more than their most; check boxes, radios, buttons, up-downs, colour buttons, time
     /// fields and the Appearance sample keep their size. Each listed page's list or preview takes
     /// the extra height; the Appearance page leaves it empty under its rows.
@@ -621,6 +622,9 @@ mod tests {
                 match &it.control {
                     Control::Group { .. } if r.right() == small.right() => {
                         assert_eq!(n.right(), large.right(), "{at}")
+                    }
+                    Control::Group { .. } if (*p, it.id) == (Page::Display, "res_group") => {
+                        assert_eq!(n.width, r.width + large.dw() / 2, "{at}")
                     }
                     Control::Group { .. } => assert_eq!(n.width, r.width, "{at}"),
                     Control::Edit { .. }

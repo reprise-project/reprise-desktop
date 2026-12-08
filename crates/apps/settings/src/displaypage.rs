@@ -855,6 +855,9 @@ pub const PROFILE: &str = "icc_profile";
 pub const TEXT_SIZE_NOTE: &str = "text_size_note";
 
 const X: i32 = crate::pages::X;
+/// The left column's width and the right column's left edge at [`Area::MIN`]; a wider page
+/// gives each column half its extra width, so the resolution slider grows with it.
+const LW: i32 = 173;
 const RX: i32 = 203;
 /// The arrangement well across the top of the column: it takes the page's extra width and height.
 pub fn well(a: Area) -> Rect {
@@ -892,7 +895,9 @@ pub fn page(d: &Display, a: Area) -> Form {
         )]);
     };
     let dy = DY + a.dh;
-    let rw = a.right() - RX;
+    let half = a.dw() / 2;
+    let (lw, rx) = (LW + half, RX + half);
+    let rw = a.right() - rx;
     let combo_w = a.combo(rw - a.dw());
     let mut items = Vec::new();
     let well = Arrange::new(d.tiles(), d.monitor());
@@ -928,7 +933,7 @@ pub fn page(d: &Display, a: Area) -> Form {
     ));
     items.push(Item::group(
         "res_group",
-        Rect::new(X, 100 + dy, 173, 64),
+        Rect::new(X, 100 + dy, lw, 64),
         &tr!("displaypage-screen-resolution"),
     ));
     items.push(Item::label_at(
@@ -940,7 +945,7 @@ pub fn page(d: &Display, a: Area) -> Form {
     ));
     items.push(Item::label_at(
         "more",
-        156,
+        156 + half,
         111 + dy,
         30,
         &tr!("displaypage-more"),
@@ -951,7 +956,7 @@ pub fn page(d: &Display, a: Area) -> Form {
     items.push(
         Item::new(
             MODE,
-            Rect::new(65, 113 + dy, 71, trackbar::HEIGHT),
+            Rect::new(65, 113 + dy, 71 + half, trackbar::HEIGHT),
             Control::TrackBar(bar),
         )
         .named(tr!("displaypage-screen-resolution-2"))
@@ -959,7 +964,7 @@ pub fn page(d: &Display, a: Area) -> Form {
     );
     items.push(Item::aligned(
         "mode_label",
-        Rect::new(X, 143 + dy, 172, 13),
+        Rect::new(X, 143 + dy, lw - 1, 13),
         &d.mode_label(),
         Align::Center,
     ));
@@ -967,13 +972,13 @@ pub fn page(d: &Display, a: Area) -> Form {
     let rates: Vec<String> = rates.iter().map(refresh_label).collect();
     items.push(Item::label_at(
         "refresh_label",
-        RX,
+        rx,
         104 + dy,
         rw,
         &tr!("displaypage-screen-refresh-rate"),
     ));
     let refresh_on = rates.len() > 1 && !d.mode_locked();
-    let at = (RX, 120 + dy, combo_w);
+    let at = (rx, 120 + dy, combo_w);
     items.push(combo(REFRESH, at, &rates, rate, refresh_on));
     let (turns, turn) = d.orientation_rows();
     let turns: Vec<String> = turns.into_iter().map(|(s, _)| s).collect();
@@ -981,23 +986,23 @@ pub fn page(d: &Display, a: Area) -> Form {
         "orientation_label",
         X,
         174 + dy,
-        173,
+        lw,
         &tr!("displaypage-orientation"),
     ));
-    items.push(combo(ORIENTATION, (X, 189 + dy, 173), &turns, turn, true));
+    items.push(combo(ORIENTATION, (X, 189 + dy, lw), &turns, turn, true));
     let scales: Vec<String> = (0..SCALE_ROWS)
         .map(|i| scale_label(pick, row_scale(i)))
         .collect();
     items.push(Item::label_at(
         "scale_label",
-        RX,
+        rx,
         174 + dy,
         rw,
         &tr!("displaypage-scale"),
     ));
     items.push(combo(
         SCALE,
-        (RX, 189 + dy, combo_w),
+        (rx, 189 + dy, combo_w),
         &scales,
         scale_row(pick.scale),
         true,
@@ -1006,7 +1011,7 @@ pub fn page(d: &Display, a: Area) -> Form {
         "vrr_label",
         X,
         226 + dy,
-        RX - X,
+        rx - X,
         &tr!("displaypage-variable-refresh-rate"),
     ));
     let vrr_rows: Vec<String> = VRR_ROWS.iter().map(|(s, _)| s()).collect();
@@ -1014,7 +1019,7 @@ pub fn page(d: &Display, a: Area) -> Form {
     let vrr_on = head.adaptive_sync != AdaptiveSync::Unsupported;
     items.push(combo(
         VRR,
-        (RX, 222 + dy, combo_w),
+        (rx, 222 + dy, combo_w),
         &vrr_rows,
         vrr_row,
         vrr_on,
@@ -1044,17 +1049,17 @@ pub fn page(d: &Display, a: Area) -> Form {
             "multiple_label",
             X,
             row_y + 4,
-            RX - X,
+            rx - X,
             &tr!("displaypage-multiple-displays"),
         ));
-        items.push(combo(PROJECTION, (RX, row_y, combo_w), &rows, sel, true));
+        items.push(combo(PROJECTION, (rx, row_y, combo_w), &rows, sel, true));
         row_y += 30;
     }
     items.push(Item::label_at(
         "profile_label",
         X,
         row_y + 4,
-        RX - X,
+        rx - X,
         &tr!("displaypage-color-profile"),
     ));
     let (profiles, profile) = d.profile_rows();
@@ -1063,7 +1068,7 @@ pub fn page(d: &Display, a: Area) -> Form {
     profiles.elide = true;
     items.push(Item::new(
         PROFILE,
-        Rect::new(RX, row_y, combo_w, COMBO_H),
+        Rect::new(rx, row_y, combo_w, COMBO_H),
         Control::Combo(profiles),
     ));
     let note_y = row_y + 34;
@@ -1739,6 +1744,23 @@ mod tests {
             1,
             "the note alone"
         );
+    }
+
+    #[test]
+    fn a_wider_page_gives_the_resolution_column_half_its_extra_width() {
+        let wide = page(
+            &pair(),
+            Area {
+                w: 558,
+                ..Area::MIN
+            },
+        );
+        assert_eq!(at(&wide, "res_group"), Rect::new(20, 210, 273, 64));
+        assert_eq!(at(&wide, MODE), Rect::new(65, 223, 171, 26));
+        assert_eq!(at(&wide, "more"), Rect::new(256, 221, 30, 13));
+        assert_eq!(at(&wide, ORIENTATION), Rect::new(20, 299, 273, 21));
+        assert_eq!(at(&wide, REFRESH), Rect::new(303, 230, 275, 21));
+        assert_eq!(at(&wide, "vrr_label"), Rect::new(20, 336, 283, 13));
     }
 
     #[test]
