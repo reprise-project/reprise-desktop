@@ -677,7 +677,13 @@ impl State {
         if let Some((layout, explicit, zone)) =
             (self.wm.snap).target_layout(&out.name(), work, target, &live)
         {
+            // A corner drop into quarters already there, picked or not, leaves their origin.
+            let made = matches!(target, Target::Corner { .. })
+                && !(self.wm.snap).holds(&out.name(), &layout, &live);
             self.apply_layout(&out, layout, explicit, w, zone);
+            if made {
+                self.wm.snap.set_by_corner(&out.name(), true);
+            }
         }
     }
 
@@ -895,6 +901,21 @@ impl State {
         let live = self.snap_live();
         let member = (self.wm.snap).member_zone(w, &out.name(), &|m| live.contains(&m));
         let at = member.or_else(|| grouped.then(|| crate::snap::zone_of(&zones, r)).flatten());
+        // From outside a zone, Super+Left and Right take a side of the screen, as on an empty
+        // desktop: over quarters a corner drop made, that is a half, joining a halves group there.
+        let side = matches!(dir, Dir::Left | Dir::Right) && (at.is_none() || maximized);
+        let alive = |m| live.contains(&m);
+        if side && self.wm.snap.by_corner(&out.name(), &alive) {
+            let halves = crate::snap::ActiveLayout::default_for(work).layout;
+            self.wm.snap.reactivate(&out.name(), &halves, &alive);
+            let zones = (self.wm.snap)
+                .landing(&out.name(), &halves, true, work, &alive)
+                .1;
+            if let Some(i) = crate::snap::edge_zone(work, &zones, dir == Dir::Left, cy) {
+                self.apply_layout(&out, halves, false, w, i);
+            }
+            return;
+        }
         let snapped = self.win(w).is_some_and(|x| x.snapped.is_some());
         match crate::snap::key_step(work, &zones, at, maximized, snapped, cy, dir) {
             KeyStep::Zone(i) => self.key_into_zone(&out, w, i, maximized),

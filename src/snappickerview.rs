@@ -246,7 +246,10 @@ pub(crate) fn landing(state: &State, out: &Output, work: Rect, cell: &PickCell) 
 
 pub(crate) fn pick(state: &mut State, w: WindowId, out: &Output, cell: &PickCell, zone: usize) {
     match cell {
-        PickCell::Layout(l) => state.apply_layout(out, l.clone(), true, w, zone),
+        PickCell::Layout(l) => {
+            state.apply_layout(out, l.clone(), true, w, zone);
+            state.wm.snap.set_by_corner(&out.name(), false);
+        }
         PickCell::Suggestion(s) => state.apply_suggestion(out, s, w, zone),
     }
 }
