@@ -458,6 +458,7 @@ impl Explorer {
                 }
                 shellview::Hit::Background => {
                     // The keyboard stays on its entry; the selection and the Shift anchor go.
+                    self.sv.selection.placed = false;
                     if !mods.ctrl {
                         self.sv.selection.set.clear();
                         self.sv.selection.anchor = None;

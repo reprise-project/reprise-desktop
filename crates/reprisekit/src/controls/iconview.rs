@@ -3159,6 +3159,7 @@ mod tests {
             set: [1, 2].into(),
             focus: Some(2),
             anchor: Some(1),
+            placed: false,
         };
         let t = text();
         let cell = Cell::grown(TextUnits::default());

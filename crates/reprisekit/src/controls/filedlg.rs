@@ -562,6 +562,7 @@ struct KeptView {
     selected: Vec<String>,
     focus: Option<String>,
     anchor: Option<String>,
+    placed: bool,
     edit: Option<(String, TextEdit)>,
     scroll: (i32, usize),
     thumbs: Vec<KeptThumb>,
@@ -860,6 +861,7 @@ impl FileDlg {
                 .collect(),
             focus: name(sv.selection.focus),
             anchor: name(sv.selection.anchor),
+            placed: sv.selection.placed,
             edit: (sv.edit.as_ref()).and_then(|(i, ed)| Some((name(Some(*i))?, ed.clone()))),
             scroll: (sv.left, sv.top),
             thumbs: (sv.entries.iter())
@@ -878,10 +880,12 @@ impl FileDlg {
     fn restore_view(&mut self, kept: KeptView) {
         let sv = &mut self.shell;
         let at = |name: &str| sv.entries.iter().position(|e| e.name == name);
+        let focus = kept.focus.as_deref().and_then(at);
         let selection = crate::selection::Selection {
             set: kept.selected.iter().filter_map(|n| at(n)).collect(),
-            focus: kept.focus.as_deref().and_then(at),
+            focus,
             anchor: kept.anchor.as_deref().and_then(at),
+            placed: kept.placed && focus.is_some(),
         };
         sv.edit = kept.edit.and_then(|(n, ed)| Some((at(&n)?, ed)));
         let gone: Vec<&String> = (kept.selected.iter()).filter(|n| at(n).is_none()).collect();

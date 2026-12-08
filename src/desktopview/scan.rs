@@ -559,10 +559,12 @@ impl State {
             .collect();
         let moved = remap(&old, &view.entries);
         let remap = |i: &usize| moved.get(*i).copied().flatten();
+        let focus = view.selection.focus.as_ref().and_then(remap);
         view.selection = Selection {
             set: view.selection.set.iter().filter_map(remap).collect(),
-            focus: view.selection.focus.as_ref().and_then(remap),
+            focus,
             anchor: None,
+            placed: view.selection.placed && focus.is_some(),
         };
         view.hot = view.hot.as_ref().and_then(remap);
         // The rename follows its file; it ends only when the file is gone.

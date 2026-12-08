@@ -2474,8 +2474,8 @@ fn a_note_without_a_button_shows_its_text_alone() {
     crate::pins::check("shellview/empty_note", &got);
 }
 
-/// Entered with nothing focused, the keyboard is on the first entry, unselected: Up selects it,
-/// Down and Right leave it, Shift takes it along, and a letter finds it first.
+/// Entered with nothing focused, the keyboard is on the first entry, unselected: Up, Down and
+/// Right select it, Shift takes it along, and a letter finds it first.
 #[test]
 fn a_view_entered_with_nothing_focused_steps_from_its_first_entry() {
     let shift = Mods {
@@ -2517,19 +2517,22 @@ fn a_view_entered_with_nothing_focused_steps_from_its_first_entry() {
             "{mode:?}: M finds My Music"
         );
         step(&mut sv, dir, &lay, Mods::default());
-        assert_eq!(sv.selection.picked(), Some(1), "{mode:?}");
+        assert_eq!(sv.selection.picked(), Some(0), "{mode:?}");
     }
 }
 
-/// Before the focus rectangle shows, the first plain arrow selects the unselected focus rather
-/// than leaving it; Shift still ranges from it.
+/// The first plain arrow selects an unselected focus the list placed, drawn or not, rather than
+/// leaving it; Shift still ranges from it.
 #[test]
-fn the_first_arrow_on_a_focus_not_yet_drawn_selects_it() {
-    for mode in [Mode::List, Mode::Details, Mode::Icons, Mode::Tiles] {
+fn the_first_arrow_on_a_focus_the_list_placed_selects_it() {
+    for (mode, ring) in [Mode::List, Mode::Details, Mode::Icons, Mode::Tiles]
+        .into_iter()
+        .flat_map(|m| [(m, false), (m, true)])
+    {
         let mut sv = sample(mode, false);
         sv.selection = Default::default();
         sv.selection.enter(sv.entries.len());
-        sv.focus_ring = false;
+        sv.focus_ring = ring;
         let lay = layout(&sv, Rect::new(0, 0, 520, 260), &ControlMetrics::CLASSIC);
         let dir = match mode {
             Mode::List | Mode::Details => IconMove::Down,
@@ -2544,21 +2547,54 @@ fn the_first_arrow_on_a_focus_not_yet_drawn_selects_it() {
         assert_eq!(
             wide.selection.len(),
             2,
-            "{mode:?}: Shift takes the first along"
+            "{mode:?} ring {ring}: Shift takes the first along"
         );
         assert!(step(&mut sv, dir, &lay, Mods::default()), "{mode:?}");
         assert_eq!(
             sv.selection.picked(),
             Some(0),
-            "{mode:?}: the first, selected"
+            "{mode:?} ring {ring}: the first, selected"
         );
         assert!(sv.focus_ring, "{mode:?}: its rectangle shows");
         step(&mut sv, dir, &lay, Mods::default());
         assert_eq!(
             sv.selection.picked(),
             Some(1),
-            "{mode:?}: the next arrow moves on"
+            "{mode:?} ring {ring}: the next arrow moves on"
         );
+    }
+}
+
+/// With its rectangle drawn, an unselected focus the user moved (a click with the selection
+/// since cleared, Ctrl+Down from the focus the list placed) is left by the next arrow.
+#[test]
+fn an_arrow_moves_on_from_a_drawn_focus_the_user_moved() {
+    let ctrl = Mods {
+        ctrl: true,
+        shift: false,
+    };
+    let mut clicked = sample(Mode::Details, false);
+    clicked.selection = Default::default();
+    clicked.selection.click(1, Mods::default());
+    clicked.selection.set.clear();
+    let mut ctrl_moved = sample(Mode::Details, false);
+    ctrl_moved.selection = Default::default();
+    ctrl_moved.selection.enter(ctrl_moved.entries.len());
+    ctrl_moved.focus_ring = true;
+    let lay = layout(
+        &ctrl_moved,
+        Rect::new(0, 0, 520, 260),
+        &ControlMetrics::CLASSIC,
+    );
+    step(&mut ctrl_moved, IconMove::Down, &lay, ctrl);
+    assert_eq!(ctrl_moved.selection.focus, Some(1));
+    for (what, mut sv) in [("click", clicked), ("Ctrl+Down", ctrl_moved)] {
+        sv.focus_ring = true;
+        assert!(
+            step(&mut sv, IconMove::Down, &lay, Mods::default()),
+            "{what}"
+        );
+        assert_eq!(sv.selection.picked(), Some(2), "{what}");
     }
 }
 

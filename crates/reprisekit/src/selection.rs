@@ -19,6 +19,9 @@ pub struct Selection {
     pub set: BTreeSet<usize>,
     pub focus: Option<usize>,
     pub anchor: Option<usize>,
+    /// The list put the focus where it is ([`Selection::enter`]) and no user action has moved
+    /// it since.
+    pub placed: bool,
 }
 
 impl Selection {
@@ -28,6 +31,7 @@ impl Selection {
     /// instead of replacing it when Ctrl is also held. Focus always ends
     /// on `i`.
     pub fn click(&mut self, i: usize, mods: Mods) {
+        self.placed = false;
         if mods.shift {
             let Some(anchor) = self.anchor.or(self.focus) else {
                 self.set = BTreeSet::from([i]);
@@ -64,10 +68,12 @@ impl Selection {
     }
 
     pub fn select_all(&mut self, n: usize) {
+        self.placed = false;
         self.set = (0..n).collect();
     }
 
     pub fn invert(&mut self, n: usize) {
+        self.placed = false;
         self.set = (0..n).filter(|i| !self.set.contains(i)).collect();
     }
 
@@ -75,6 +81,7 @@ impl Selection {
         self.set.clear();
         self.focus = None;
         self.anchor = None;
+        self.placed = false;
     }
 
     /// A list of `len` entries took the keyboard: with nothing focused, the keyboard lands on
@@ -82,6 +89,7 @@ impl Selection {
     pub fn enter(&mut self, len: usize) {
         if self.focus.is_none() && len > 0 {
             self.focus = Some(0);
+            self.placed = true;
         }
     }
 
@@ -109,6 +117,7 @@ impl Selection {
     }
 
     pub fn move_focus(&mut self, to: usize, mods: Mods) {
+        self.placed = false;
         if mods.shift {
             let anchor = self.anchor.or(self.focus).unwrap_or(to);
             self.anchor = Some(anchor);
@@ -162,6 +171,7 @@ impl Selection {
     /// A marquee band touching the items `touched`: they become the set, or with `ctrl` toggle
     /// against `base`, the press-time set; the last one touched has the focus.
     pub fn band_select(&mut self, touched: BTreeSet<usize>, base: &BTreeSet<usize>, ctrl: bool) {
+        self.placed = false;
         self.focus = touched.iter().next_back().copied();
         self.set = if ctrl {
             base.symmetric_difference(&touched).copied().collect()
@@ -762,6 +772,7 @@ mod tests {
             set: BTreeSet::from([0, 1, 3]),
             focus: Some(3),
             anchor: Some(1),
+            placed: false,
         };
         s.remove_index(1);
         assert_eq!(s.set, BTreeSet::from([0, 2]));
