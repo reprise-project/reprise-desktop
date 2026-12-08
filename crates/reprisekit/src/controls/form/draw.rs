@@ -526,23 +526,19 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 let pics =
                     form.rendered
                         .get(i, s, (it.rect.width, it.rect.height), &it.control, || {
-                            let fitted = match screen {
+                            vec![match screen {
                                 Screen::Picture(pic) => {
                                     pic.resample_box(area.width as u32, area.height as u32)
                                 }
                                 _ => Canvas::new(0, 0),
-                            };
-                            let bezel = crate::classic::assets::monitor();
-                            let bezel =
-                                bezel.resample_box(bezel.width * s as u32, bezel.height * s as u32);
-                            vec![fitted, bezel]
+                            }]
                         });
                 match screen {
                     Screen::Black => c.fill_rect(area, Color::rgb(0, 0, 0)),
                     Screen::Color(col) => c.fill_rect(area, *col),
                     Screen::Picture(_) => c.blit_canvas(area.x, area.y, &pics[0]),
                 }
-                c.blit_over(r.x, r.y, &pics[1]);
+                crate::classic::assets::with_monitor(cs, s, |m| c.blit_over(r.x, r.y, m));
             }
             Control::Sample {
                 themes,

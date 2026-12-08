@@ -1,17 +1,31 @@
-//! The display preview bitmaps: the monitor, drawn once (its screen transparent so a preview shows
-//! through), the desktop painted in it, and the colour spectrum bar at any scale.
+//! The display preview bitmaps: the monitor in the scheme's face colour (its screen transparent so
+//! a preview shows through), the desktop painted in it, and the colour spectrum bar at any scale.
 
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::theme::{Color, ColorScheme};
-use std::sync::OnceLock;
+use std::cell::RefCell;
 
 pub const MONITOR_SIZE: (i32, i32) = (191, 168);
 pub const MONITOR_SCREEN: (i32, i32, i32, i32) = (25, 24, 152, 112);
 pub const SPECTRUM_SIZE: (i32, i32) = (153, 13);
 
-pub fn monitor() -> &'static Canvas {
-    static C: OnceLock<Canvas> = OnceLock::new();
-    C.get_or_init(draw_monitor)
+/// The monitor at scale `s` in `cs`'s face and edge colours, handed to `f`. The last one drawn
+/// is kept for the next call.
+pub fn with_monitor<R>(cs: &ColorScheme, s: i32, f: impl FnOnce(&Canvas) -> R) -> R {
+    thread_local! {
+        static LAST: RefCell<Option<(ColorScheme, i32, Canvas)>> = const { RefCell::new(None) };
+    }
+    LAST.with_borrow_mut(|last| {
+        let (_, _, c) = match last.take() {
+            Some(m) if m.0 == *cs && m.1 == s => last.insert(m),
+            _ => {
+                let c = draw_monitor(cs);
+                let c = c.resample_box(c.width * s as u32, c.height * s as u32);
+                last.insert((cs.clone(), s, c))
+            }
+        };
+        f(c)
+    })
 }
 
 /// The spectrum bar at scale `s`: a hue sweep across its `153 * s` columns, red at the left edge.
@@ -41,27 +55,26 @@ pub fn screen_settings(cs: &ColorScheme) -> Canvas {
     c
 }
 
-fn draw_monitor() -> Canvas {
-    let cs = ColorScheme::default();
+fn draw_monitor(cs: &ColorScheme) -> Canvas {
     let (w, h) = MONITOR_SIZE;
     let (sx, sy, sw, sh) = MONITOR_SCREEN;
     let mut c = Canvas::new(w as u32, h as u32);
     let bezel = Rect::new(sx - 13, sy - 14, sw + 26, sh + 28);
     c.fill_rect(bezel, cs.button_face);
-    c.edge_t(bezel, EdgeStyle::ButtonRaised, &cs, 1);
+    c.edge_t(bezel, EdgeStyle::ButtonRaised, cs, 1);
     c.edge_t(
         Rect::new(sx - 2, sy - 2, sw + 4, sh + 4),
         EdgeStyle::ButtonSunken,
-        &cs,
+        cs,
         1,
     );
     let mid = sx + sw / 2;
     let neck = Rect::new(mid - 15, bezel.bottom(), 31, 8);
     c.fill_rect(neck, cs.button_face);
-    c.edge_t(neck, EdgeStyle::ButtonRaised, &cs, 1);
+    c.edge_t(neck, EdgeStyle::ButtonRaised, cs, 1);
     let foot = Rect::new(mid - 40, neck.bottom(), 81, 8);
     c.fill_rect(foot, cs.button_face);
-    c.edge_t(foot, EdgeStyle::ButtonRaised, &cs, 1);
+    c.edge_t(foot, EdgeStyle::ButtonRaised, cs, 1);
     c.clear_rect(Rect::new(sx, sy, sw, sh));
     c
 }
@@ -85,13 +98,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn monitor_has_a_transparent_screen_inside_an_opaque_bezel() {
-        let m = monitor();
-        assert_eq!((m.width as i32, m.height as i32), MONITOR_SIZE);
+    fn monitor_has_a_transparent_screen_inside_a_bezel_of_the_schemes_face() {
+        let dark = ColorScheme {
+            button_face: Color::rgb(40, 44, 52),
+            ..ColorScheme::default()
+        };
         let (sx, sy, sw, sh) = MONITOR_SCREEN;
-        assert_eq!(m.get(sx + sw / 2, sy + sh / 2) >> 24, 0, "screen is a hole");
-        assert_eq!(m.get(sx - 3, sy + sh / 2) >> 24, 255, "bezel is opaque");
-        assert_eq!(m.get(2, 2) >> 24, 0, "outside the bezel is clear");
+        for cs in [ColorScheme::default(), dark] {
+            with_monitor(&cs, 1, |m| {
+                assert_eq!((m.width as i32, m.height as i32), MONITOR_SIZE);
+                assert_eq!(m.get(sx + sw / 2, sy + sh / 2) >> 24, 0, "screen is a hole");
+                assert_eq!(m.get(sx - 8, sy + sh / 2), cs.button_face.argb(), "bezel");
+                assert_eq!(m.get(2, 2) >> 24, 0, "outside the bezel is clear");
+            });
+        }
+        let at_2 = with_monitor(&ColorScheme::default(), 2, |m| (m.width, m.height));
+        assert_eq!(at_2, (382, 336));
     }
 
     #[test]
