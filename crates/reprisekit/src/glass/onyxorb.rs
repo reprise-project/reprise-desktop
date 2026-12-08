@@ -1,9 +1,9 @@
 //! Onyx's Start orb at output scale: a 41 px disc of dark blue glass standing [`RISE`] px over
 //! the bar's top edge, its foot running off the bar's (and the screen's) lower edge, opaque out to
-//! its anti-aliased edge. A black outline and a navy rim, a pale gloss over the upper half that is
-//! brightest along the rim and covers the rim only above the bar, and a cyan light rising from the
-//! foot; under the pointer the light climbs and the body brightens, held the body darkens. The
-//! icon's own glow is Glass's ([`super::orb::bloom`]).
+//! its anti-aliased edge. A black outline and a navy rim round the whole disc, a pale gloss inside
+//! the rim over the upper half that fades downward with a thin bright line along the rim, and a
+//! cyan light rising from the foot; under the pointer the light climbs and the body brightens, held
+//! the body darkens. The icon's own glow is Glass's ([`super::orb::bloom`]).
 
 use crate::raster::Canvas;
 use crate::shape::{CLEAR, Px, Stops, draw, ellipse, over, premul, radial, scale, shares, smooth};
@@ -46,8 +46,9 @@ const GLOSS: [(f64, Color, u8); 5] = [
     (0.7, Color::rgb(0x88, 0xa6, 0xbe), 105),
     (1.0, Color::rgb(0x70, 0x94, 0xb4), 70),
 ];
-/// How much the gloss brightens along the rim, and over how many px inward it fades.
-const GLOSS_EDGE: (f64, f64) = (0.45, 2.5);
+/// How much the gloss brightens along the body's edge inside the rim, and over how many px inward
+/// it fades.
+const GLOSS_EDGE: (f64, f64) = (0.25, 1.0);
 
 /// The foot light's spread across, as a share of how far up it reaches.
 const FOOT_SPREAD: f64 = 1.4;
@@ -105,7 +106,8 @@ fn px(look: Look, top: i32, x: f64, y: f64, d: i32) -> Px {
     let y = y + f64::from(top) * k;
     let (mx, my) = ((x + 0.5) / k, (y + 0.5) / k);
     let disc = |r: f64| ellipse(x, y, CX * k, CY * k, r * k, r * k);
-    let (outer, navy, rim, body) = (disc(R), disc(R - 1.0), disc(R - 2.0), disc(R - 3.0));
+    let body_r = R - 3.0;
+    let (outer, navy, rim, body) = (disc(R), disc(R - 1.0), disc(R - 2.0), disc(body_r));
     let dist = (mx - CX).hypot(my - CY);
     if outer <= 0.0 {
         let past = dist - R;
@@ -136,16 +138,14 @@ fn px(look: Look, top: i32, x: f64, y: f64, d: i32) -> Px {
         (inside, body),
     ]);
 
-    // From the bar's top edge down the outline stays dark, so it reads in front of the bar's edge.
-    let lid = if my < 0.0 { outer } else { body };
-    let g = ellipse(x, y, CX * k, GLOSS_CY * k, GLOSS_R.0 * k, GLOSS_R.1 * k).min(lid);
+    let g = ellipse(x, y, CX * k, GLOSS_CY * k, GLOSS_R.0 * k, GLOSS_R.1 * k).min(body);
     if g <= 0.0 {
         return ring;
     }
     let foot_of_gloss = GLOSS_CY + GLOSS_R.1;
     let t = ((my - (CY - R)) / (foot_of_gloss - (CY - R))).clamp(0.0, 1.0);
     let stops = GLOSS.map(|(t, c, a)| (t, premul(c, a)));
-    let edge = GLOSS_EDGE.0 * (1.0 - smooth((R - 1.0 - dist) / GLOSS_EDGE.1));
+    let edge = GLOSS_EDGE.0 * (1.0 - smooth((body_r - dist) / GLOSS_EDGE.1));
     let gloss = Stops(&stops).at(t);
     let strength = ((gloss.0 / 255.0 + edge) * look.gloss).min(1.0) * 255.0 / gloss.0.max(1.0);
     over(scale(gloss, strength * g), ring)
@@ -276,23 +276,69 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_outline_is_dark_where_it_crosses_the_bars_top_edge_and_pale_above_it() {
-        let edge = |img: &PartImage, st, y| {
-            let x = (0..59).find(|&x| at(img, st, x, y) >> 24 == 0xFF).unwrap();
-            rgb(at(img, st, x, y)).iter().sum::<u32>()
-        };
-        let (o, a) = (orb(30, 1), above(1));
-        for st in STATES {
-            for y in 0..4 {
-                let lum = edge(&o, st, y);
-                assert!(lum < 90, "row {y} {st:?}: dark outline, sum {lum}");
+    /// [`above`] over [`orb`] at scale `d`: the pixel `y` device rows below the bar's top edge
+    /// (negative over the bar).
+    fn stacked(d: i32) -> impl Fn(State, i32, i32) -> u32 {
+        let (a, o) = (above(d), orb(30, d));
+        move |st, x, y| {
+            if y < 0 {
+                at(&a, st, x, y + REACH * d)
+            } else {
+                at(&o, st, x, y)
             }
-            let lum = edge(&a, st, REACH - 1);
-            assert!(
-                lum > 400,
-                "{st:?}: pale gloss on the rim over the bar, sum {lum}"
-            );
+        }
+    }
+
+    fn lum(p: u32) -> u32 {
+        rgb(p).iter().sum()
+    }
+
+    #[test]
+    fn the_outline_is_dark_at_every_row_over_and_on_the_bar() {
+        for d in [1, 2] {
+            let px = stacked(d);
+            for st in STATES {
+                for y in -RISE * d..30 * d {
+                    let Some(x) = (0..WIDTH * d).find(|&x| px(st, x, y) >> 24 == 0xFF) else {
+                        continue;
+                    };
+                    let l = lum(px(st, x, y));
+                    assert!(l < 120, "row {y} scale {d} {st:?}: dark outline, sum {l}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_cap_over_the_bar_is_the_ring_then_a_rim_line_fading_into_the_gloss() {
+        for d in [1, 2] {
+            let k = f64::from(d);
+            let rim = ((CY - R + 3.0) * k).floor() as i32;
+            let foot = ((GLOSS_CY + GLOSS_R.1) * k) as i32;
+            let px = stacked(d);
+            for st in STATES {
+                let col = |y| lum(px(st, WIDTH * d / 2, y));
+                for y in -RISE * d..rim {
+                    assert!(
+                        col(y) <= 206,
+                        "row {y} scale {d} {st:?}: ring, sum {}",
+                        col(y)
+                    );
+                }
+                let (line, under) = (col(rim), col(rim + d));
+                assert!(
+                    (rim + 1..foot).all(|y| col(y) < line) && line <= under + 120,
+                    "scale {d} {st:?}: a thin rim line {line} over the gloss {under}"
+                );
+                for y in rim + d..foot - 1 {
+                    let (a, b) = (col(y), col(y + 1));
+                    assert!(
+                        b <= a + 4 && a <= b + 40 / d as u32,
+                        "rows {y}..{} scale {d} {st:?}: {a} then {b}",
+                        y + 1
+                    );
+                }
+            }
         }
     }
 
