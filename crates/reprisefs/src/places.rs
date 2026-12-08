@@ -627,11 +627,6 @@ pub(crate) fn drive_mount_id(mountinfo: Option<&[u8]>, id: Option<u64>) -> bool 
     mount_point_by_id(info, id).is_none_or(|point| drive_mount(&point))
 }
 
-/// Whether device `dev` is mounted as a drive ([`drive_mount`]), per `mountinfo`.
-pub(crate) fn drive_device(mountinfo: &[u8], dev: u64) -> bool {
-    mount_points(mountinfo, dev).any(|m| drive_mount(&m))
-}
-
 /// Where device `dev` is mounted when it is gvfs's FUSE mount, per `mountinfo`.
 pub(crate) fn gvfs_root(mountinfo: &[u8], dev: u64) -> Option<PathBuf> {
     let want = format!("{}:{}", libc::major(dev), libc::minor(dev));
@@ -1187,16 +1182,16 @@ mod tests {
     }
 
     #[test]
-    fn a_device_mounted_under_the_drive_roots_is_a_drive() {
+    fn a_mount_under_the_drive_roots_is_a_drive() {
         let info = b"36 1 8:2 / / rw - ext4 /dev/sda2 rw\n\
             90 36 8:17 / /run/media/u/STICK rw - vfat /dev/sdb1 rw\n\
             91 36 7:0 / /media/My\\040Disk rw - ext4 /dev/loop0 rw\n\
             92 36 8:3 / /home rw - ext4 /dev/sda3 rw\n\
             93 36 8:4 / /mediadata rw - ext4 /dev/sda4 rw\n";
-        assert!(drive_device(info, libc::makedev(8, 17)));
-        assert!(drive_device(info, libc::makedev(7, 0)));
-        for dev in [(8, 2), (8, 3), (8, 4), (8, 99)] {
-            assert!(!drive_device(info, libc::makedev(dev.0, dev.1)), "{dev:?}");
+        assert!(drive_mount_id(Some(info), Some(90)));
+        assert!(drive_mount_id(Some(info), Some(91)));
+        for id in [36, 92, 93] {
+            assert!(!drive_mount_id(Some(info), Some(id)), "{id}");
         }
     }
 

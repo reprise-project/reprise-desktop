@@ -568,20 +568,26 @@ pub fn copy_xattrs(from: &Path, to: &std::fs::File) {
     copy_xattrs_as(from, to, from_drive(from, to), None);
 }
 
-/// Whether `from` is on a drive and `to` is not on its device.
+/// Whether `from` is on a drive and `to` is on another mount ([`off_a_drive`]), by mount id: a
+/// btrfs file's device number is its subvolume's, which the mount table never lists. Without
+/// mount ids (a kernel before 5.8), one device counts as one mount.
 fn from_drive(from: &Path, to: &std::fs::File) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let (Ok(src), Ok(dst)) = (std::fs::symlink_metadata(from), to.metadata()) else {
+    let (src, dst) = (path_mount_id(from), mount_id(to));
+    if src.is_some() && src == dst {
         return false;
-    };
-    src.dev() != dst.dev()
-        && mounts_for(&MOUNTS, src.dev(), Instant::now(), || {
-            std::fs::read("/proc/self/mountinfo").ok()
-        })
-        .is_some_and(|info| off_a_drive(&info, src.dev(), dst.dev()))
+    }
+    if src.is_none() && dst.is_none() {
+        use std::os::unix::fs::MetadataExt;
+        let dev = |m: io::Result<std::fs::Metadata>| m.map(|m| m.dev()).ok();
+        let from_dev = dev(std::fs::symlink_metadata(from));
+        if from_dev.is_some() && from_dev == dev(to.metadata()) {
+            return false;
+        }
+    }
+    off_a_drive(mounts_with_id(src).as_deref(), src, dst)
 }
 
-/// How long one read of the mount table answers [`from_drive`] for the devices it lists.
+/// How long one read of the mount table answers [`from_drive`] for the mounts it lists.
 pub(super) const MOUNTS_FRESH: Duration = Duration::from_secs(2);
 
 pub(super) type HeldMounts = Mutex<Option<(Instant, Arc<[u8]>)>>;
@@ -627,15 +633,26 @@ fn mounts_listing(
 
 /// The id of the mount `file` is on, as mountinfo's first field names it.
 pub(super) fn mount_id(file: &std::fs::File) -> Option<u64> {
-    use std::os::fd::AsRawFd;
+    statx_mount_id(file.as_raw_fd(), c"", libc::AT_EMPTY_PATH)
+}
+
+/// The id of the mount `path` is on, no link followed.
+pub(super) fn path_mount_id(path: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    statx_mount_id(libc::AT_FDCWD, &path, libc::AT_SYMLINK_NOFOLLOW)
+}
+
+fn statx_mount_id(dir: libc::c_int, path: &std::ffi::CStr, flags: libc::c_int) -> Option<u64> {
     // SAFETY: an all-zero statx is a valid value for the call to fill.
     let mut st: libc::statx = unsafe { std::mem::zeroed() };
-    // SAFETY: `file` is open for the call, the path is NUL-terminated and `st` outlives it.
+    // SAFETY: `dir` is open or AT_FDCWD for the call, `path` is NUL-terminated and `st` outlives
+    // it.
     let rc = unsafe {
         libc::statx(
-            file.as_raw_fd(),
-            c"".as_ptr(),
-            libc::AT_EMPTY_PATH | libc::AT_STATX_DONT_SYNC,
+            dir,
+            path.as_ptr(),
+            flags | libc::AT_STATX_DONT_SYNC,
             libc::STATX_MNT_ID,
             &mut st,
         )
@@ -643,17 +660,19 @@ pub(super) fn mount_id(file: &std::fs::File) -> Option<u64> {
     (rc == 0 && st.stx_mask & libc::STATX_MNT_ID != 0).then_some(st.stx_mnt_id)
 }
 
-/// Whether `file` is on a drive ([`crate::places::drive_mount_id`]), by the mount table
-/// [`MOUNTS`] holds.
+/// The mount table [`MOUNTS`] holds, read again when it does not list mount `id`.
+fn mounts_with_id(id: Option<u64>) -> Option<Arc<[u8]>> {
+    let id = id?;
+    let lists = |info: &[u8]| crate::places::mount_point_by_id(info, id).is_some();
+    mounts_listing(&MOUNTS, lists, Instant::now(), || {
+        std::fs::read("/proc/self/mountinfo").ok()
+    })
+}
+
+/// Whether `file` is on a drive ([`crate::places::drive_mount_id`]).
 pub(crate) fn on_a_drive(file: &std::fs::File) -> bool {
     let id = mount_id(file);
-    let info = id.and_then(|id| {
-        let lists = |info: &[u8]| crate::places::mount_point_by_id(info, id).is_some();
-        mounts_listing(&MOUNTS, lists, Instant::now(), || {
-            std::fs::read("/proc/self/mountinfo").ok()
-        })
-    });
-    crate::places::drive_mount_id(info.as_deref(), id)
+    crate::places::drive_mount_id(mounts_with_id(id).as_deref(), id)
 }
 
 /// Where device `dev` is mounted when it is gvfs's FUSE mount ([`crate::places::gvfs_root`]), by
@@ -665,9 +684,10 @@ pub(crate) fn gvfs_root(dev: u64) -> Option<PathBuf> {
     .and_then(|info| crate::places::gvfs_root(&info, dev))
 }
 
-/// Whether a copy from device `src` onto `dst` leaves a drive ([`crate::places::drive_device`]).
-pub(super) fn off_a_drive(mountinfo: &[u8], src: u64, dst: u64) -> bool {
-    src != dst && crate::places::drive_device(mountinfo, src)
+/// Whether a copy from mount `src` onto mount `dst` leaves a drive, per `mountinfo`
+/// ([`crate::places::drive_mount_id`]). A source the table cannot place counts as a drive.
+pub(super) fn off_a_drive(mountinfo: Option<&[u8]>, src: Option<u64>, dst: Option<u64>) -> bool {
+    (src.is_none() || src != dst) && crate::places::drive_mount_id(mountinfo, src)
 }
 
 /// [`copy_xattrs`], carrying nothing when `from_drive`. With `from_file`, the open file `to` was
