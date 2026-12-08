@@ -69,6 +69,9 @@ pub(crate) struct Removing {
     /// What a Delete removed for good, which no Undo puts back: the history drops the entries
     /// that reach it ([`reprisefs::undo::SharedUndo::forget_erased`]).
     erased: Vec<PathBuf>,
+    /// A Restore's merge recorded no Undo ([`reprisefs::trash::RestoredOver::unrecorded`]): the
+    /// history is cleared.
+    cleared: bool,
     done: usize,
     failed: Option<(String, String)>,
     /// The box naming what restores from another drive left in the bin: its title and each
@@ -178,6 +181,7 @@ impl PendingRemoval {
                 let path = match step {
                     Undoable::Move { to, .. } | Undoable::Rename { to, .. } => to.clone(),
                     Undoable::Trash(t) => t.files.clone(),
+                    Undoable::Merged { from, rel, .. } => from.bin.original.join(rel),
                     Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => {
                         p.clone()
                     }
@@ -218,6 +222,9 @@ impl PendingRemoval {
                 title(p),
                 None,
             ),
+            Some(Undoable::Merged { from, rel, .. }) => {
+                (Kind::Delete, title(&from.bin.original.join(rel)), None)
+            }
             _ => (Kind::Delete, None, None),
         };
         PendingRemoval {
@@ -270,6 +277,7 @@ impl Explorer {
             batch: Vec::new(),
             gone: Vec::new(),
             erased: Vec::new(),
+            cleared: false,
             done: 0,
             failed: None,
             left_out: None,
@@ -297,11 +305,17 @@ impl Explorer {
                             }
                             r.gone.push(path);
                         }
-                        Removed::Restored { back, undo } => {
+                        Removed::Restored { back, undo, stays } => {
+                            if back.unrecorded {
+                                r.batch.clear();
+                                r.cleared = true;
+                            }
                             r.batch.extend(undo.map(|u| *u));
-                            if back.left.is_empty() {
+                            // A folder whose merge left files in the bin keeps its Undo Delete.
+                            if !stays {
                                 r.gone.push(path);
-                            } else {
+                            }
+                            if !back.left.is_empty() {
                                 let (title, text) =
                                     DropOp::Move.left_out(&r.names[index], &back.left);
                                 r.left_out.get_or_insert((title, Vec::new())).1.push(text);
@@ -398,7 +412,7 @@ impl Explorer {
                 .map(PathBuf::from)
                 .collect();
         }
-        let (batch, gone, done, erased) = (r.batch, r.gone, r.done, r.erased);
+        let (batch, gone, done, erased, cleared) = (r.batch, r.gone, r.done, r.erased, r.cleared);
         let restoring = r.purpose == Purpose::Restore;
         self.edit_undos(ctx, move |undos| {
             if emptied {
@@ -409,6 +423,9 @@ impl Explorer {
             // file it sent to the bin may hold one of those names already.
             if restoring {
                 undos.forget_gone(&gone);
+            }
+            if cleared {
+                undos.clear();
             }
             undos.push_all(batch);
             let error = undo.and_then(|u| {

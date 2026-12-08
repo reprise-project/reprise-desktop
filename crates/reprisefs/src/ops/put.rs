@@ -7,9 +7,11 @@ use super::{
 use crate::progress::Decision;
 use crate::replace::{Replacing, Seen};
 use crate::trash::Placed;
+use crate::undo::MergeStep;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
@@ -1345,6 +1347,14 @@ fn merge_into(
                     if moving {
                         left = crate::trash::move_whole_until(&from, &to, stop)?;
                         kept = !left.is_empty();
+                        if run.bin.is_some() {
+                            let landed = crate::undo::landed(&to);
+                            let step = MergeStep::Came {
+                                landed,
+                                replaced: None,
+                            };
+                            run.restored.steps.push((under.clone(), step));
+                        }
                     } else if kind.is_dir() {
                         left = copy_dir_until(&from, &to, stop)?;
                     } else if kind.is_symlink() {
@@ -1355,6 +1365,10 @@ fn merge_into(
                 }
                 Err(e) => return Err(e.into()),
                 Ok(there) if kind.is_dir() && there.is_dir() => {
+                    if run.bin.is_some() {
+                        let mode = meta.permissions().mode() & 0o7777;
+                        run.restored.modes.push((under.clone(), mode));
+                    }
                     left = merge_into(&from, &to, moving, (files, &under), stop, run)?;
                     kept = moving && from.exists();
                 }
@@ -1369,17 +1383,32 @@ fn merge_into(
                         if let Some(then) = AFTER_BINNING.get() {
                             then(&to, stop);
                         }
+                        let restored = &mut run.restored;
                         return match crate::trash::move_to_free_until(&from, &to, stop) {
                             Ok(moved) => {
                                 let kept = !moved.is_empty();
+                                let landed = crate::undo::landed(&to);
+                                let step = MergeStep::Came {
+                                    landed,
+                                    replaced: Some(held),
+                                };
+                                restored.steps.push((under.clone(), step));
                                 Ok((moved, kept))
                             }
                             // Taken again since it went to the bin: what came in stays.
-                            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok((left, true)),
+                            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                                restored
+                                    .steps
+                                    .push((under.clone(), MergeStep::Binned(held)));
+                                Ok((left, true))
+                            }
                             // Told here: a Cancel ends the merge as having landed.
                             Err(e) => match crate::trash::put_back(&held, &e) {
                                 Ok(()) => Err(e.into()),
                                 Err(stays) => {
+                                    restored
+                                        .steps
+                                        .push((under.clone(), MergeStep::Binned(held)));
                                     left.add(PathBuf::new(), Why::Failed(stays));
                                     Ok((left, true))
                                 }
@@ -1466,21 +1495,36 @@ struct Merging {
     declined: bool,
     /// Where a file the merge puts another over goes first; None overwrites it.
     bin: Option<crate::trash::Bins>,
+    /// With `bin`, what the merge did, for its Undo.
+    restored: Restored,
+}
+
+/// What a Restore's merge did, for its Undo ([`crate::undo::Undoable::Merged`]): what it did at
+/// each path under the folder, in order, and the mode of the bin folder and of each folder in it
+/// the merge went into.
+#[derive(Debug, Default)]
+pub(crate) struct Restored {
+    pub steps: Vec<(PathBuf, MergeStep)>,
+    pub mode: u32,
+    pub modes: Vec<(PathBuf, u32)>,
 }
 
 /// Merge the Recycle Bin's folder `src` into the folder `dest` holding its original name, as a
 /// Replace merge moves, except that each file `files` lists goes to `bins` before the one coming
 /// in takes its name. Refuses before anything moves (`Occupied` when a file inside meets a folder,
-/// or a folder a file); the inner result is the merge's.
+/// or a folder a file); the inner result is the merge's, with what it did ([`Restored`]).
 pub(crate) fn merge_restoring(
     src: &Path,
     dest: &Path,
     files: &BTreeMap<PathBuf, Seen>,
     bins: &crate::trash::Bins,
     stop: &AtomicBool,
-) -> Result<Result<LeftOut, PutError>, PutError> {
-    let to = std::fs::symlink_metadata(dest)?;
-    if !to.is_dir() || is_itself(src, &std::fs::symlink_metadata(src)?, &to) {
+) -> Result<(Result<LeftOut, PutError>, Restored), PutError> {
+    let (to, bin) = (
+        std::fs::symlink_metadata(dest)?,
+        std::fs::symlink_metadata(src)?,
+    );
+    if !to.is_dir() || is_itself(src, &bin, &to) {
         return Err(PutError::Occupied);
     }
     refuse_mount_point(src)?;
@@ -1494,14 +1538,9 @@ pub(crate) fn merge_restoring(
         bin: Some(bins.clone()),
         ..Merging::default()
     };
-    Ok(merge_into(
-        src,
-        dest,
-        true,
-        (files, Path::new("")),
-        stop,
-        &mut run,
-    ))
+    run.restored.mode = bin.permissions().mode() & 0o7777;
+    let merged = merge_into(src, dest, true, (files, Path::new("")), stop, &mut run);
+    Ok((merged, run.restored))
 }
 
 #[cfg(test)]

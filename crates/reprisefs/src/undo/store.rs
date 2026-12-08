@@ -45,7 +45,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use super::{EntryId, FileId, Landed, Redo, Reversed, Rewrote, Undo, UndoStack, Undoable, ZipFile};
+use super::{
+    EntryId, FileId, Landed, MergeStep, MergedFrom, Redo, Reversed, Rewrote, Undo, UndoStack,
+    Undoable, ZipFile,
+};
 use crate::flock::Locked;
 use crate::trash::Trashed;
 use crate::zipwrite::{Entries, ZipUndo};
@@ -790,7 +793,7 @@ fn encode(stack: &mut UndoStack, max: u64) -> Vec<u8> {
     let mut room = cap;
     let kept = newest_that_fit(&mut stack.entries, entry_bytes, cap, &mut room);
     let redo = newest_that_fit(&mut stack.redo, redo_bytes, cap, &mut room);
-    let mut out = Out(Vec::new());
+    let mut out = Out(Vec::new(), None);
     out.field(MAGIC);
     let undo_head = (stack.entries.last()).map(|(id, u)| (*id, u.label().unwrap_or("-")));
     for head in [undo_head, stack.redo_head()] {
@@ -843,7 +846,7 @@ fn newest_that_fit<T>(
 }
 
 fn redo_bytes(r: &Redo) -> Vec<u8> {
-    let mut out = Out(Vec::new());
+    let mut out = Out(Vec::new(), None);
     out.num(r.id.n);
     out.field(r.label.as_bytes());
     out.item(&r.item);
@@ -851,7 +854,7 @@ fn redo_bytes(r: &Redo) -> Vec<u8> {
 }
 
 fn entry_bytes((id, u): &(EntryId, Undoable)) -> Vec<u8> {
-    let mut out = Out(Vec::new());
+    let mut out = Out(Vec::new(), None);
     out.num(id.n);
     out.item(u);
     out.0
@@ -863,7 +866,7 @@ fn decode(data: &[u8], kept: Option<&Path>) -> Option<UndoStack> {
         return None;
     }
     let mut fields = data.strip_suffix(b"\0")?.split(|&b| b == 0);
-    let mut i = In(&mut fields, kept);
+    let mut i = In(&mut fields, kept, None);
     if i.field()? != MAGIC {
         return None;
     }
@@ -892,7 +895,8 @@ fn decode(data: &[u8], kept: Option<&Path>) -> Option<UndoStack> {
     })
 }
 
-struct Out(Vec<u8>);
+/// The bytes, and the last merge's header written: the next step of that merge refers to it.
+struct Out(Vec<u8>, Option<Arc<MergedFrom>>);
 
 impl Out {
     fn field(&mut self, b: &[u8]) {
@@ -931,6 +935,13 @@ impl Out {
         }))
     }
 
+    fn trashed(&mut self, t: &Trashed) {
+        self.path(&t.original);
+        self.field(t.name.as_bytes());
+        self.path(&t.files);
+        self.opt(t.deleted);
+    }
+
     fn entries(&mut self, e: &Entries) {
         self.num(e.count);
         self.num(e.digest);
@@ -967,10 +978,37 @@ impl Out {
             }
             Undoable::Trash(t) => {
                 self.field(b"trash");
-                self.path(&t.original);
-                self.field(t.name.as_bytes());
-                self.path(&t.files);
-                self.opt(t.deleted);
+                self.trashed(t);
+            }
+            Undoable::Merged { from, rel, step } => {
+                match &self.1 {
+                    Some(last) if Arc::ptr_eq(last, from) => self.field(b"merged+"),
+                    _ => {
+                        self.field(b"merged");
+                        self.trashed(&from.bin);
+                        self.num(u8::from(from.undated));
+                        self.num(from.mode);
+                        self.num(from.modes.len());
+                        for (dir, mode) in &from.modes {
+                            self.path(dir);
+                            self.num(mode);
+                        }
+                        self.1 = Some(from.clone());
+                    }
+                }
+                self.path(rel);
+                match step {
+                    MergeStep::Came { landed, replaced } => {
+                        self.field(b"came");
+                        self.landed(*landed);
+                        self.num(u8::from(replaced.is_some()));
+                        replaced.iter().for_each(|t| self.trashed(t));
+                    }
+                    MergeStep::Binned(t) => {
+                        self.field(b"binned");
+                        self.trashed(t);
+                    }
+                }
             }
             Undoable::Copied(p, landed) => {
                 self.field(b"copied");
@@ -1026,7 +1064,12 @@ impl Out {
 }
 
 /// The fields of a history, and the folder of its copies.
-struct In<'a, 'b>(&'a mut dyn Iterator<Item = &'b [u8]>, Option<&'a Path>);
+/// The fields of a history, the folder of its copies, and the last merge's header read.
+struct In<'a, 'b>(
+    &'a mut dyn Iterator<Item = &'b [u8]>,
+    Option<&'a Path>,
+    Option<Arc<MergedFrom>>,
+);
 
 impl<'b> In<'_, 'b> {
     fn field(&mut self) -> Option<&'b [u8]> {
@@ -1052,7 +1095,7 @@ impl<'b> In<'_, 'b> {
         crate::zipwrite::is_copy_name(name).then(|| self.1.map(|dir| dir.join(name)))?
     }
 
-    /// A path inside an archive: plain names only.
+    /// A relative path of plain names.
     fn inner(&mut self) -> Option<PathBuf> {
         let p = PathBuf::from(OsString::from_vec(self.field()?.to_vec()));
         let plain = (p.components()).all(|c| matches!(c, std::path::Component::Normal(_)));
@@ -1107,6 +1150,20 @@ impl<'b> In<'_, 'b> {
         })
     }
 
+    fn trashed(&mut self) -> Option<Trashed> {
+        let (original, name, files) = (self.path()?, self.text()?, self.path()?);
+        if files.parent()?.file_name()? != "files" {
+            return None;
+        }
+        Some(Trashed {
+            original,
+            name: name.to_string(),
+            info: crate::trash::info_path(&files).ok()?,
+            files,
+            deleted: self.opt()?,
+        })
+    }
+
     fn landed(&mut self) -> Option<Option<Landed>> {
         match self.opt::<String>()? {
             None => Some(None),
@@ -1122,8 +1179,30 @@ impl<'b> In<'_, 'b> {
         }
     }
 
+    /// A step of the merge `from`, past its header.
+    fn merged(&mut self, from: Arc<MergedFrom>) -> Option<Undoable> {
+        let rel = self.inner()?;
+        let step = match self.field()? {
+            b"came" => MergeStep::Came {
+                landed: self.landed()?,
+                replaced: match self.num::<u8>()? {
+                    0 => None,
+                    1 => Some(self.trashed()?),
+                    _ => return None,
+                },
+            },
+            b"binned" => MergeStep::Binned(self.trashed()?),
+            _ => return None,
+        };
+        Some(Undoable::Merged { from, rel, step })
+    }
+
     /// One entry, `depth` batches down.
     fn item(&mut self, depth: usize) -> Option<Undoable> {
+        // A step refers only to a header of its own entry.
+        if depth == 0 {
+            self.2 = None;
+        }
         Some(match self.field()? {
             b"move" => Undoable::Move {
                 from: self.path()?,
@@ -1144,19 +1223,24 @@ impl<'b> In<'_, 'b> {
                 to: self.path()?,
                 id: self.id()?,
             },
-            b"trash" => {
-                let (original, name, files) = (self.path()?, self.text()?, self.path()?);
-                if files.parent()?.file_name()? != "files" {
-                    return None;
-                }
-                Undoable::Trash(Trashed {
-                    original,
-                    name: name.to_string(),
-                    info: crate::trash::info_path(&files).ok()?,
-                    files,
-                    deleted: self.opt()?,
-                })
+            b"trash" => Undoable::Trash(self.trashed()?),
+            b"merged" => {
+                let from = Arc::new(MergedFrom {
+                    bin: self.trashed()?,
+                    undated: match self.num::<u8>()? {
+                        0 => false,
+                        1 => true,
+                        _ => return None,
+                    },
+                    mode: self.num()?,
+                    modes: (0..self.num::<usize>()?)
+                        .map(|_| Some((self.inner()?, self.num()?)))
+                        .collect::<Option<_>>()?,
+                });
+                self.2 = Some(from.clone());
+                self.merged(from)?
             }
+            b"merged+" => self.merged(self.2.clone()?)?,
             b"copied" => Undoable::Copied(self.path()?, self.landed()?),
             b"extracted" => Undoable::Extracted(self.path()?, self.landed()??),
             b"new" => Undoable::New(self.path()?, self.id()?),
@@ -1300,6 +1384,37 @@ mod tests {
     fn every_kind_of_entry_reads_back_as_written() {
         let (_t, a, b) = two_windows();
         let odd = PathBuf::from(OsStr::from_bytes(b"/d/caf\xe9\nnew"));
+        let bin = |files: &str, deleted| Trashed {
+            original: "/a/D".into(),
+            name: "D".into(),
+            files: format!("/T/files/{files}").into(),
+            info: format!("/T/info/{files}.trashinfo").into(),
+            deleted,
+        };
+        let one = Arc::new(MergedFrom {
+            bin: bin("D.2", Some(5)),
+            undated: true,
+            mode: 0o755,
+            modes: vec![("sub".into(), 0o2700)],
+        });
+        let two = Arc::new(MergedFrom {
+            bin: bin("D", Some(6)),
+            undated: false,
+            mode: 0o700,
+            modes: Vec::new(),
+        });
+        let held = Trashed {
+            original: "/a/D/sub/caf\u{e9}.txt".into(),
+            name: "caf\u{e9}.txt".into(),
+            files: "/T/files/caf\u{e9}.txt".into(),
+            info: "/T/info/caf\u{e9}.txt.trashinfo".into(),
+            deleted: Some(7),
+        };
+        let merged = |from: &Arc<MergedFrom>, rel: &str, step| Undoable::Merged {
+            from: from.clone(),
+            rel: rel.into(),
+            step,
+        };
         let entries = vec![
             Undoable::Move {
                 from: "/a/x".into(),
@@ -1321,6 +1436,34 @@ mod tests {
                 deleted: Some(-5),
             }),
             Undoable::Batch(vec![
+                merged(
+                    &one,
+                    "sub/caf\u{e9}.txt",
+                    MergeStep::Came {
+                        landed: None,
+                        replaced: Some(held.clone()),
+                    },
+                ),
+                merged(
+                    &one,
+                    "x",
+                    MergeStep::Came {
+                        landed: Some(Landed {
+                            id: (1, 2),
+                            contents: 3,
+                        }),
+                        replaced: None,
+                    },
+                ),
+                merged(&one, "y", MergeStep::Binned(held)),
+                merged(
+                    &two,
+                    "z",
+                    MergeStep::Came {
+                        landed: None,
+                        replaced: None,
+                    },
+                ),
                 Undoable::Copied(
                     "/a/c".into(),
                     Some(Landed {
@@ -1404,6 +1547,22 @@ mod tests {
             format!("{:?}", written.entries)
         );
         assert_eq!((read.nonce, read.epoch, read.pushed), (written.nonce, 1, 8));
+        let Some((_, Undoable::Batch(items))) = read.entries.last() else {
+            panic!("the batch last");
+        };
+        let froms: Vec<&Arc<MergedFrom>> = (items.iter())
+            .filter_map(|u| match u {
+                Undoable::Merged { from, .. } => Some(from),
+                _ => None,
+            })
+            .collect();
+        let [a1, a2, a3, b1] = froms[..] else {
+            panic!("four merged steps: {froms:?}");
+        };
+        assert!(Arc::ptr_eq(a1, a2) && Arc::ptr_eq(a2, a3) && !Arc::ptr_eq(a3, b1));
+        let bytes = entry_bytes(read.entries.last().unwrap());
+        let headers = bytes.windows(10).filter(|w| w == b"/T/files/D").count();
+        assert_eq!(headers, 2, "each merge's bin folder written once");
     }
 
     #[test]
