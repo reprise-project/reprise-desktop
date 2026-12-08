@@ -328,6 +328,43 @@ fn fallback_in(cs: &ColorScheme, size: i32) -> Canvas {
     c.resample_box(size, size)
 }
 
+/// Test helpers for a part that draws a theme's symbolic icon on its ground.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+
+    /// The grey a symbolic theme icon is drawn in.
+    pub(crate) const GLYPH_GREY: Color = Color::rgb(0x2E, 0x34, 0x36);
+
+    /// A symbolic icon `px` device px square on a canvas of `scale`: a [`GLYPH_GREY`] square with
+    /// a clear border an eighth of its side wide.
+    pub(crate) fn dark_glyph(px: i32, scale: i32) -> Canvas {
+        let side = (px / scale).max(1);
+        let mut c = Canvas::with_scale(side as u32, side as u32, scale);
+        let m = side / 8;
+        c.fill_rect(Rect::new(m, m, side - 2 * m, side - 2 * m), GLYPH_GREY);
+        c
+    }
+
+    /// The contrast between the middle of what `after` drew over `before` and the ground
+    /// `before` has there, in device pixels; panics when the two are the same.
+    pub(crate) fn drawn_contrast(before: &Canvas, after: &Canvas) -> f64 {
+        let w = before.device_size().0 as usize;
+        let (mut lo, mut hi) = ((usize::MAX, usize::MAX), (0, 0));
+        for (i, (a, b)) in before.pixels.iter().zip(&after.pixels).enumerate() {
+            if a != b {
+                let (x, y) = (i % w, i / w);
+                lo = (lo.0.min(x), lo.1.min(y));
+                hi = (hi.0.max(x), hi.1.max(y));
+            }
+        }
+        assert!(lo.0 != usize::MAX, "the icon drew nothing");
+        let at = (lo.1 + hi.1) / 2 * w + (lo.0 + hi.0) / 2;
+        let colour = |p: u32| Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8);
+        colour(after.pixels[at]).contrast(colour(before.pixels[at]))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

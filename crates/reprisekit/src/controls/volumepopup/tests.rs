@@ -2665,3 +2665,43 @@ fn the_popup_is_silent_once_every_shown_meter_rests_at_zero() {
     vp.feed(t + Duration::from_secs(5), |_| Some(0.0));
     assert!(vp.silent());
 }
+
+/// Master's speaker as a symbolic theme icon on each Blue dark twin, at scale 1 and 2: it takes
+/// the labels' ink and reads on the panel.
+#[test]
+fn a_dark_speaker_glyph_reads_on_every_blue_twin() {
+    use crate::icon::testing::{dark_glyph, drawn_contrast};
+    let mut got = Vec::new();
+    for v in crate::blue::Variant::ALL {
+        let base = crate::interfaces::blue_theme_in(v, true);
+        let text = TextRenderer::stub(base.fonts.size_px, |_| 6);
+        for s in [1, 2] {
+            let theme = Theme {
+                look: base.look.at_scale(s),
+                ..base.clone()
+            };
+            let paint = |icon: Option<Canvas>| {
+                let mut m = mix(&[]);
+                m.master.icon = icon;
+                let vp = VolumePopup::new(&m);
+                let bounds = Rect::new(0, 0, 480, 380);
+                let l = layout(&vp, &theme, &text, (240, 376), Edge::Bottom, bounds);
+                let mut c = Canvas::with_scale(480, 380, s);
+                draw(
+                    &mut c,
+                    &theme,
+                    &text,
+                    &vp,
+                    &l,
+                    crate::flyout::Backdrop::None,
+                );
+                c
+            };
+            let (before, after) = (paint(None), paint(Some(dark_glyph(32 * s, s))));
+            let k = drawn_contrast(&before, &after);
+            assert!(k >= 3.0, "{v:?} @{s}: the speaker reads at {k:.2}:1");
+            got.push((format!("{v:?} @{s}"), fnv(&after)));
+        }
+    }
+    crate::pins::check("controls/volume_popup_dark_glyph", &got);
+}

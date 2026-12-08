@@ -169,6 +169,8 @@ pub fn draw(
                     canvas.fill_rect(r, hot);
                 }
                 if let Some(icon) = &row.icon {
+                    let icon =
+                        &*crate::icon::on_ground(icon, s.system.window, s.system.menu_text, d);
                     let (x, y) = icon_at(r, at::PROGRAM_ICON, PROGRAM_ICON, icon);
                     canvas.blit_over(x, y, icon);
                 }
@@ -251,6 +253,7 @@ pub fn draw(
                     canvas.fill_rect(r, hot);
                 }
                 if let Some(icon) = &place.picture {
+                    let icon = &*crate::icon::on_ground(icon, m.places, m.places_ink, d);
                     let (x, y) = icon_at(r, at::PLACE_ICON, PLACE_ICON_PX, icon);
                     canvas.blit_over(x, y, icon);
                 }
@@ -652,6 +655,30 @@ mod tests {
             })
             .collect();
         crate::pins::check("blue/start_panel", &keyed);
+    }
+
+    #[test]
+    fn a_dark_glyph_in_a_place_or_program_row_reads_on_every_twin_at_scale_1_and_2() {
+        use crate::icon::testing::{dark_glyph, drawn_contrast};
+        let mut got = Vec::new();
+        for v in Variant::ALL {
+            let tone = Tone::new(v, true);
+            for d in [1, 2] {
+                let bare = sample(None);
+                let mut place = bare.clone();
+                place.places[1].picture = Some(dark_glyph(bare.icon_px(PLACE_ICON_PX, d), 1));
+                let mut program = bare.clone();
+                program.frequent[0].icon = Some(dark_glyph(bare.icon_px(PROGRAM_ICON, d), 1));
+                let (before, _) = render(tone, &bare, d, None);
+                for (name, p) in [("place", &place), ("program", &program)] {
+                    let (after, _) = render(tone, p, d, None);
+                    let k = drawn_contrast(&before, &after);
+                    assert!(k >= 3.0, "{v:?} @{d}: the {name} glyph reads at {k:.2}:1");
+                    got.push((format!("{v:?} {d} {name}"), fnv(&after)));
+                }
+            }
+        }
+        crate::pins::check("blue/start_dark_glyph", &got);
     }
 
     #[test]

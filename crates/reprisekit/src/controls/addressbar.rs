@@ -423,8 +423,20 @@ pub fn draw_label_and_go(
         Align::Left,
         px,
     );
-    let go_ink = glass_ink.filter(|_| !ab.go_hot).unwrap_or(cs.button_text);
-    draw_go(c, text, p, ab, lay.go.scaled(s), go_ink, px);
+    let on_glass = glass_ink.filter(|_| !ab.go_hot);
+    let go_ink = on_glass.unwrap_or(cs.button_text);
+    let ground = on_glass.map_or(cs.button_face, glass_ground);
+    draw_go(c, text, p, ab, lay.go.scaled(s), (ground, go_ink), px);
+}
+
+/// The ground glass whose labels take `ink` reads as: dark under a light ink, light under a
+/// dark one. The glass itself lies under the canvas, so its colour is not known here.
+fn glass_ground(ink: Color) -> Color {
+    if ink.luminance() > 0.5 {
+        Color::rgb(0, 0, 0)
+    } else {
+        Color::rgb(255, 255, 255)
+    }
 }
 
 /// The band's field, its combo box.
@@ -464,7 +476,7 @@ fn draw_go(
     p: &Paint,
     ab: &AddressBar,
     go: Rect,
-    ink: Color,
+    (ground, ink): (Color, Color),
     px: u32,
 ) {
     let Paint { s, .. } = *p;
@@ -475,6 +487,7 @@ fn draw_go(
         toolbar::draw_button(c, p, frame, None, State::Hot);
     }
     if let Some(icon) = &ab.go_icon {
+        let icon = &*crate::icon::on_ground(icon, ground, ink, s);
         // A smaller icon than its box (one fetched before the text grew) centres in it.
         let pad = |room: i32, have: u32| (room - have as i32).max(0) / 2;
         c.blit_over(
@@ -673,10 +686,67 @@ mod tests {
         let mut c = Canvas::new(792, 90);
         c.fill_rect(c.bounds(), MARK);
         let ink = theme.colors.button_text;
-        draw_go(&mut c, &text, &theme.paint(), &ab, lay.go, ink, 11);
+        draw_go(
+            &mut c,
+            &text,
+            &theme.paint(),
+            &ab,
+            lay.go,
+            (theme.colors.button_face, ink),
+            11,
+        );
         for (x, lit) in [(736, false), (737, true), (787, true), (788, false)] {
             assert_eq!(c.get(x, 72) != MARK.argb(), lit, "x {x}");
         }
+    }
+
+    /// Go's arrow as a symbolic theme icon on each Blue dark twin's band, at scale 1 and 2, plain
+    /// and lit: it takes Go's ink and reads on the face.
+    #[test]
+    fn a_dark_go_glyph_reads_on_every_blue_twin_and_on_dark_glass() {
+        use crate::icon::testing::{dark_glyph, drawn_contrast};
+        use crate::pins::fnv;
+        let white = Color::rgb(255, 255, 255);
+        let smoked = Color::rgb(0x20, 0x24, 0x2c);
+        let mut got = Vec::new();
+        for v in crate::blue::Variant::ALL {
+            for d in [1, 2] {
+                let theme = crate::interfaces::blue_theme_in(v, true).scaled(d);
+                let p = theme.paint();
+                let text = TextRenderer::stub(theme.fonts.size_px, |_| 6);
+                let band = Rect::new(0, 0, 200, HEIGHT);
+                let cm = theme.look.controls_at_100();
+                let grounds = [
+                    ("face", theme.colors.button_face, None),
+                    ("dark glass", smoked, Some(white)),
+                ];
+                for ((name, ground, glass_ink), hot) in
+                    grounds.into_iter().flat_map(|g| [(g, false), (g, true)])
+                {
+                    if glass_ink.is_some() && hot {
+                        continue;
+                    }
+                    let paint = |icon: Option<Canvas>| {
+                        let mut ab = AddressBar::new(places(), 1, icon);
+                        ab.go_hot = hot;
+                        let lay = layout(&ab, &text, theme.fonts.size_px, band, &cm);
+                        let mut c = Canvas::new((200 * d) as u32, (HEIGHT * d) as u32);
+                        c.fill_rect(c.bounds(), ground);
+                        draw_label_and_go(&mut c, &text, &p, &ab, &lay, glass_ink, 11);
+                        c
+                    };
+                    let glyph = dark_glyph(go_icon_px(theme.text) * d, 1);
+                    let (before, after) = (paint(None), paint(Some(glyph)));
+                    let k = drawn_contrast(&before, &after);
+                    assert!(
+                        k >= 3.0,
+                        "{v:?} @{d} {name} hot {hot}: Go reads at {k:.2}:1"
+                    );
+                    got.push((format!("{v:?} @{d} {name} hot {hot}"), fnv(&after)));
+                }
+            }
+        }
+        crate::pins::check("controls/address_go_dark_glyph", &got);
     }
 
     #[test]

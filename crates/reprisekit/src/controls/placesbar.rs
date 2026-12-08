@@ -16,6 +16,7 @@ use crate::metrics::{ControlMetrics, PlacesMetrics};
 use crate::raster::{Canvas, Rect};
 use crate::style::State;
 use crate::text::{Align, TextRenderer};
+use crate::theme::Color;
 use accesskit::{NodeId, Role};
 
 pub const WIDTH: i32 = 87;
@@ -228,6 +229,15 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, pb: &PlacesBar, r: R
                 let icon = shrunk.as_ref().unwrap_or(icon);
                 let ix = content_x + (content_w - icon.width as i32) / 2;
                 let iy = tile_y + pm.icon_top * s;
+                // The panel and tile are art: the ground is read under the icon's middle, the
+                // face where that is off the canvas or not opaque.
+                let (mx, my) = (ix + icon.width as i32 / 2, iy + icon.height as i32 / 2);
+                let mid = (c.bounds().contains(mx, my).then(|| c.get(mx, my)))
+                    .filter(|p| p >> 24 == 0xff);
+                let ground = mid.map_or(cs.button_face, |p| {
+                    Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8)
+                });
+                let icon = &*crate::icon::on_ground(icon, ground, cs.button_text, s);
                 if place.enabled {
                     c.blit_over(ix, iy, icon);
                 } else {
@@ -859,6 +869,40 @@ mod tests {
             got.push((format!("{i:?} @{scale}"), fnv(&c)));
         }
         crate::pins::check("controls/places_bar_scrolled", &got);
+    }
+
+    /// A symbolic theme icon on each Blue dark twin's bar, at 1x and 2x, plain and selected: it
+    /// takes the labels' ink and reads on the tile. Labels are left blank so the pins hold under
+    /// any font.
+    #[test]
+    fn a_dark_glyph_reads_on_every_blue_twins_bar() {
+        use crate::icon::testing::{dark_glyph, drawn_contrast};
+        let mut got = Vec::new();
+        for v in crate::blue::Variant::ALL {
+            for scale in [1, 2] {
+                let theme = crate::interfaces::blue_theme_in(v, true).scaled(scale);
+                let text = TextRenderer::stub(theme.fonts.size_px, |_| 6);
+                let p = theme.paint();
+                let r = Rect::new(0, 0, WIDTH, 338);
+                for selected in [None, Some(0)] {
+                    let mut bare = sample();
+                    bare.selected = selected;
+                    for place in &mut bare.places {
+                        place.label.clear();
+                    }
+                    let mut pb = bare.clone();
+                    pb.places[0].icon = Some(dark_glyph(ICON_PX * scale, 1));
+                    let canvas = || Canvas::new((WIDTH * scale) as u32, (338 * scale) as u32);
+                    let (mut before, mut after) = (canvas(), canvas());
+                    draw(&mut before, &text, &p, &bare, r, theme.fonts.size_px);
+                    draw(&mut after, &text, &p, &pb, r, theme.fonts.size_px);
+                    let k = drawn_contrast(&before, &after);
+                    assert!(k >= 3.0, "{v:?}@{scale} {selected:?}: reads at {k:.2}:1");
+                    got.push((format!("{v:?} @{scale} {selected:?}"), fnv(&after)));
+                }
+            }
+        }
+        crate::pins::check("controls/places_bar_dark_glyph", &got);
     }
 
     /// Writes target/placesbar-pinned-preview.png: nine tiles with labels under Classic, Blue

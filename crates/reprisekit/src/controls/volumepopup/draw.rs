@@ -188,7 +188,8 @@ pub(super) fn draw_column(
     let cs = p.cs;
     let live = col.volume.enabled;
     if let (Some(icon), Some(r)) = (&col.icon, cl.icon) {
-        c.blit_over(r.x, r.y, icon);
+        let icon = crate::icon::on_ground(icon, cs.button_face, cs.button_text, p.s);
+        c.blit_over(r.x, r.y, &icon);
     }
     // A row is 13 px at 100%; a face whose line is taller draws in its line, baseline kept.
     let (label, level_row) = (
