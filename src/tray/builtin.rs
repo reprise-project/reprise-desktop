@@ -9,7 +9,7 @@ use reprisekit::classic::indicator;
 use reprisekit::icon::ICON_SIZE;
 use reprisekit::interfaces;
 use reprisekit::tr;
-use reprisekit::trayart::{MouseButton, TrayArt};
+use reprisekit::trayart::{MouseButton, SystemIcon, TrayArt};
 use smithay::output::Output;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +42,7 @@ impl Builtin {
 }
 
 pub fn shown(state: &State) -> Vec<Builtin> {
+    let off = |icon| state.config.taskbar.icons_off.contains(&icon);
     [
         (
             Builtin::StickyKeys,
@@ -51,11 +52,15 @@ pub fn shown(state: &State) -> Vec<Builtin> {
             Builtin::MouseKeys,
             crate::mousekeys::shown(&state.key_input.mouse_keys),
         ),
-        (Builtin::Layout, state.key_input.layouts.switchable()),
+        (
+            Builtin::Layout,
+            state.key_input.layouts.switchable() && !off(SystemIcon::Layout),
+        ),
         (Builtin::Displays, crate::displays::cell_shown(state)),
         (
             Builtin::Notifications,
-            state.notify.log.bell_shown() || state.notify.quiet.automatic(),
+            (state.notify.log.bell_shown() || state.notify.quiet.automatic())
+                && !off(SystemIcon::Notifications),
         ),
         (Builtin::Recording, state.recording.is_some()),
         (Builtin::Countdown, state.shot_countdown().is_some()),
@@ -252,6 +257,27 @@ pub fn menu_open(state: &State, b: Builtin) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_layout_and_bell_cells_leave_the_bar_when_turned_off() {
+        let mut h = crate::harness::Harness::new();
+        let described = |short: &str| reprisefs::xkb::Described {
+            short: short.into(),
+            description: short.into(),
+        };
+        h.state.key_input.layouts.labels = vec![described("EN"), described("HU")];
+        h.state.notify.log.dnd = true;
+        let cells = |h: &crate::harness::Harness| {
+            let mut c = shown(&h.state);
+            c.retain(|b| matches!(b, Builtin::Layout | Builtin::Notifications));
+            c
+        };
+        assert_eq!(cells(&h), [Builtin::Layout, Builtin::Notifications]);
+        h.state.config.taskbar.icons_off = vec![SystemIcon::Layout];
+        assert_eq!(cells(&h), [Builtin::Notifications]);
+        h.state.config.taskbar.icons_off = vec![SystemIcon::Notifications];
+        assert_eq!(cells(&h), [Builtin::Layout]);
+    }
 
     #[test]
     fn the_bell_tip_counts_what_is_new() {

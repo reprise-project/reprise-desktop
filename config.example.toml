@@ -207,7 +207,8 @@ interface = "classic"        # classic | blue | glass; an unknown value runs cla
 #                            # the tray icons and the clock, once a second, in
 #                            # thousands of bytes (2.4 MB/s)
 # icons_off = []             # icons kept off the bar: "clock", "volume",
-#                            # "network", "power"; balloons still show.
+#                            # "network", "power", "layout",
+#                            # "notifications"; balloons still show.
 #                            # Unlike the desktop's system_icons, it lists
 #                            # what is off. Customize... > System Icons sets it
 # calendar_events = true     # the clock's calendar lists the picked day's

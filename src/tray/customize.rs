@@ -1,3 +1,4 @@
+use super::builtin::Builtin;
 use super::icons::art_sources;
 use super::{TrayItem, behaviour_of, overflow_enabled, replace_all};
 use crate::compositor::State;
@@ -204,11 +205,18 @@ fn system_entries(state: &mut State, w: Wording) -> Vec<Entry> {
         .into_iter()
         .map(|icon| {
             let item = (items.iter()).find(|i| i.art.and_then(SystemIcon::of_art) == Some(icon));
+            let cell = match icon {
+                SystemIcon::Layout => Some(Builtin::Layout),
+                SystemIcon::Notifications => Some(Builtin::Notifications),
+                _ => None,
+            };
             let detail = match (w, item) {
                 (Wording::Classic, _) => String::new(),
                 (Wording::Glass, Some(i)) => first_line(&[&i.tooltip]).to_string(),
                 (Wording::Glass, None) if icon == SystemIcon::Clock => crate::taskbar::date_text(),
-                (Wording::Glass, None) => String::new(),
+                (Wording::Glass, None) => (cell.and_then(|b| super::builtin::label(state, b)))
+                    .and_then(|tip| tip.lines().next().map(str::to_string))
+                    .unwrap_or_default(),
             };
             let picture = match item {
                 Some(i) => live_icon(interface, i, list, &stand_in),
@@ -243,6 +251,8 @@ fn theme_icon(icon: SystemIcon) -> &'static str {
         SystemIcon::Volume => "audio-volume-high",
         SystemIcon::Network => "network-wired",
         SystemIcon::Power => "battery-full",
+        SystemIcon::Layout => "input-keyboard",
+        SystemIcon::Notifications => "preferences-system-notifications",
     }
 }
 

@@ -888,6 +888,8 @@ systemicon-clock = Clock
 systemicon-volume = Volume
 systemicon-network = Network
 systemicon-power = Power
+systemicon-layout = Keyboard Layout
+systemicon-notifications = Notifications
 
 ## filesheet-summary
 filesheet-summary-author = A&uthor:

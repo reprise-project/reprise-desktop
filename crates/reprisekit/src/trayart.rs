@@ -300,22 +300,28 @@ impl TrayArt {
     }
 }
 
-/// A system icon the taskbar can turn off (`[taskbar] icons_off`): the clock, or the tray
-/// item of a Reprise program, known by its art's kind.
+/// A system icon the taskbar can turn off (`[taskbar] icons_off`): the clock, the tray
+/// item of a Reprise program, known by its art's kind, or a cell the compositor draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum SystemIcon {
     Clock,
     Volume,
     Network,
     Power,
+    /// The keyboard layout indicator.
+    Layout,
+    /// The notification bell.
+    Notifications,
 }
 
 impl SystemIcon {
-    pub const ALL: [SystemIcon; 4] = [
+    pub const ALL: [SystemIcon; 6] = [
         SystemIcon::Clock,
         SystemIcon::Volume,
         SystemIcon::Network,
         SystemIcon::Power,
+        SystemIcon::Layout,
+        SystemIcon::Notifications,
     ];
 
     /// Its name in `icons_off`.
@@ -325,6 +331,8 @@ impl SystemIcon {
             SystemIcon::Volume => "volume",
             SystemIcon::Network => "network",
             SystemIcon::Power => "power",
+            SystemIcon::Layout => "layout",
+            SystemIcon::Notifications => "notifications",
         }
     }
 
@@ -338,23 +346,32 @@ impl SystemIcon {
             SystemIcon::Volume => tr!("systemicon-volume"),
             SystemIcon::Network => tr!("systemicon-network"),
             SystemIcon::Power => tr!("systemicon-power"),
+            SystemIcon::Layout => tr!("systemicon-layout"),
+            SystemIcon::Notifications => tr!("systemicon-notifications"),
         }
     }
 
-    /// The system icon a tray item showing `art` is; None for the clock and other items.
+    /// The system icon a tray item or cell showing `art` is; None for the clock, the layout
+    /// indicator and other items.
     pub fn of_art(art: TrayArt) -> Option<SystemIcon> {
         match art {
             TrayArt::Volume(_) => Some(SystemIcon::Volume),
             TrayArt::Net { .. } => Some(SystemIcon::Network),
             TrayArt::Power(_) => Some(SystemIcon::Power),
+            TrayArt::Bell { .. } => Some(SystemIcon::Notifications),
             _ => None,
         }
     }
 
-    /// A picture standing for it where its item is not registered: None for the clock.
+    /// A picture standing for it where its item is not registered: None for the clock and the
+    /// layout indicator, which draw text.
     pub fn art(self) -> Option<TrayArt> {
         match self {
-            SystemIcon::Clock => None,
+            SystemIcon::Clock | SystemIcon::Layout => None,
+            SystemIcon::Notifications => Some(TrayArt::Bell {
+                unseen: 0,
+                dnd: false,
+            }),
             SystemIcon::Volume => Some(TrayArt::Volume(Volume::High)),
             SystemIcon::Network => Some(TrayArt::Net {
                 icon: NetIcon::Wired,
