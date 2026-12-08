@@ -19,8 +19,8 @@ pub enum Why {
     Stuck(String),
     /// The put stopped before it, in a folder merge that keeps what it merged.
     Stopped,
-    /// It failed for this reason, and the host answered Cancel, in a folder merge that keeps what
-    /// it merged.
+    /// It failed for this reason, in a folder merge that keeps what it merged: the host answered
+    /// Cancel, or a file a restore sent to the bin could not go back.
     Failed(String),
     /// The move landed as the job stopped, and putting it back kept the source's name as a second
     /// link to the moved file.

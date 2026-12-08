@@ -230,6 +230,79 @@ impl PendingPut {
     }
 }
 
+/// What the replace prompt asks for: a paste, or a Restore from the Recycle Bin.
+pub(crate) enum Pending {
+    Put(PendingPut),
+    Restore(PendingRestore),
+}
+
+/// A Restore whose items asked about their taken names: each bin item and its original path.
+pub(crate) struct PendingRestore {
+    items: Vec<(BinItem, PathBuf)>,
+}
+
+impl PendingRestore {
+    /// The restore as answered: skipped items dropped, a Yes restoring over what the prompt saw,
+    /// kept-both ones last, numbered past the names the rest took.
+    fn apply(self, verdicts: &[Verdict]) -> crate::removing::PendingRemoval {
+        let mut v = verdicts.iter();
+        let (mut items, mut beside) = (Vec::new(), Vec::new());
+        for (item, _) in self.items {
+            match v.next() {
+                Some(Verdict::Skip) => {}
+                Some(Verdict::Beside) => beside.push((item, None)),
+                Some(Verdict::Replace(r)) => items.push((item, Some(r.clone()))),
+                Some(Verdict::Put) | None => items.push((item, None)),
+            }
+        }
+        items.extend(beside);
+        crate::removing::PendingRemoval::restore(items)
+    }
+}
+
+impl Pending {
+    fn len(&self) -> usize {
+        match self {
+            Pending::Put(p) => p.items.len(),
+            Pending::Restore(r) => r.items.len(),
+        }
+    }
+
+    /// Item `index` where it is now: a put's source, a restore's entry in the bin.
+    fn incoming(&self, index: usize) -> &Path {
+        match self {
+            Pending::Put(p) => &p.items[index].src,
+            Pending::Restore(r) => &r.items[index].0.path,
+        }
+    }
+
+    /// Where item `index` lands under the name it asks about.
+    fn landing(&self, index: usize) -> PathBuf {
+        match self {
+            Pending::Put(p) => (p.dir).join(p.items[index].src.file_name().unwrap_or_default()),
+            Pending::Restore(r) => r.items[index].1.clone(),
+        }
+    }
+
+    fn zip(&self) -> Option<&crate::intozip::IntoZip> {
+        match self {
+            Pending::Put(p) => p.zip.as_ref(),
+            Pending::Restore(_) => None,
+        }
+    }
+
+    /// The title of the box saying the prompt's files did not answer.
+    fn failure_title(&self) -> String {
+        match self {
+            Pending::Put(p) => (p.items.first()).map_or_else(
+                || tr!("fileops-asking-landed-paste"),
+                |it| it.op.failure_title().to_string(),
+            ),
+            Pending::Restore(_) => tr!("removing-poll-removal-error-restoring-file-or-folder"),
+        }
+    }
+}
+
 /// A batch's items as (source, op, is a folder, is a program) and their clashes in the target
 /// folder, read on a listing thread before the replace prompt. `into_itself` is the first item
 /// that would land inside its own tree, which refuses the whole batch.
@@ -751,7 +824,7 @@ impl Explorer {
             cut,
             zip: None,
         };
-        self.ask_replace(pending, Asker::new(c.clashes), ctx)
+        self.ask_replace(Pending::Put(pending), Asker::new(c.clashes), ctx)
     }
 
     /// Asks about the next clash of `pending`. A closed window has no one to ask, so it answers
@@ -760,7 +833,7 @@ impl Explorer {
     /// ([`Explorer::raise`]).
     pub(crate) fn ask_replace(
         &mut self,
-        mut pending: PendingPut,
+        pending: Pending,
         mut asker: Asker,
         ctx: &mut Ctx,
     ) -> Reply {
@@ -781,29 +854,23 @@ impl Explorer {
                 clash,
                 inside,
             } => {
-                let many = pending.items.len() > 1 || inside.is_some();
-                let item = &pending.items[index].src;
-                let (src, dir) = match &inside {
-                    Some(under) => {
-                        let src = item.join(under);
-                        let landing = pending.dir.join(item.file_name().unwrap_or_default());
-                        let dir = landing.join(under.parent().unwrap_or(Path::new("")));
-                        (src, dir)
-                    }
-                    None => (item.clone(), pending.dir.clone()),
+                let many = pending.len() > 1 || inside.is_some();
+                let (item, landing) = (pending.incoming(index), pending.landing(index));
+                let (src, dest) = match &inside {
+                    Some(under) => (item.join(under), landing.join(under)),
+                    None => (item.to_path_buf(), landing.clone()),
                 };
                 let folder = inside
                     .as_deref()
-                    .map(|under| replace::merge_folder(item, under));
-                let held = pending.zip.clone();
+                    .map(|under| replace::merge_folder(&landing, under));
+                let held = pending.zip().cloned();
                 let ask = Asking {
                     pending,
                     asker,
-                    src: src.clone(),
+                    name: file_label(&dest),
                     many,
                     folder,
                 };
-                let dest = dir.join(src.file_name().unwrap_or_default());
                 let read = move || {
                     let is_12h = reprisefs::locale::is_12h();
                     let existing = |path: PathBuf| match &held {
@@ -831,6 +898,13 @@ impl Explorer {
                 }
             }
             Step::Done(verdicts) => {
+                let mut pending = match pending {
+                    Pending::Put(p) => p,
+                    Pending::Restore(r) => {
+                        self.remove(r.apply(&verdicts), ctx);
+                        return Reply::none();
+                    }
+                };
                 pending.apply(&verdicts);
                 if pending.zip.is_some() {
                     if !pending.items.is_empty() {
@@ -875,9 +949,9 @@ impl Explorer {
         let folder = IconSlot::chrome(&mut ctx.icons, &["folder"], 32);
         // A put into a zip replaces whatever it lands on, and a file inside a merge has no
         // numbered name to take.
-        let keep_both = ask.folder.is_none() && ask.pending.zip.is_none();
+        let keep_both = ask.folder.is_none() && ask.pending.zip().is_none();
         let fields = replacebox::Fields {
-            name: file_label(&ask.src),
+            name: ask.name,
             folder: ask.folder,
             subject,
             icon: folder.icon(),
@@ -910,10 +984,7 @@ impl Explorer {
             if !deadline.passed(std::time::Instant::now()) {
                 return None;
             }
-            let title = (ask.pending.items.first()).map_or_else(
-                || tr!("fileops-asking-landed-paste"),
-                |it| it.op.failure_title().to_string(),
-            );
+            let title = ask.pending.failure_title();
             log::warn!("explorer: a replace prompt's files gave up");
             self.take_up();
             if self.closing {
@@ -1710,7 +1781,7 @@ impl Explorer {
     }
 
     /// The Recycle Bin's Restore: the selection (or every item) back where `.trashinfo` says
-    /// ([`reprisefs::trash::restore_free`]). Runs on a job; the first failure stops the rest.
+    /// ([`Explorer::restore_items`]). Runs on a job; the first failure stops the rest.
     pub fn restore(&mut self, ctx: &mut Ctx) -> Reply {
         if self.place != Place::RecycleBin {
             return Reply::none();
@@ -1724,9 +1795,45 @@ impl Explorer {
         self.restore_items(items, ctx)
     }
 
+    /// Restore of `items`. An item whose original name is taken asks first, as a paste does
+    /// ([`replace::restore_clashes`]); the names are read off the loop.
     pub(crate) fn restore_items(&mut self, items: Vec<BinItem>, ctx: &mut Ctx) -> Reply {
-        self.remove(crate::removing::PendingRemoval::from_bin(items, true), ctx);
-        Reply::none()
+        if items.is_empty() {
+            return Reply::none();
+        }
+        let work = move |_: &Gate| {
+            // An item no longer the one listed asks nothing: its restore fails.
+            let to: Vec<Option<PathBuf>> = (items.iter())
+                .map(|it| {
+                    let listed = reprisefs::trash::check_listed(&it.path, it.record.as_ref());
+                    (it.record.as_ref())
+                        .filter(|_| listed.is_ok())
+                        .map(|t| t.original.clone())
+                })
+                .collect();
+            let clashes = replace::restore_clashes(
+                (items.iter().zip(&to)).map(|(it, to)| (it.path.as_path(), to.as_deref())),
+            );
+            (items, to, clashes)
+        };
+        let title = tr!("removing-poll-removal-error-restoring-file-or-folder");
+        self.act(
+            ctx,
+            Action::reads(title),
+            work,
+            |ex, (items, to, clashes), ctx| {
+                if clashes.iter().all(Option::is_none) {
+                    let items = items.into_iter().map(|it| (it, None)).collect();
+                    ex.remove(crate::removing::PendingRemoval::restore(items), ctx);
+                    return Reply::none();
+                }
+                let items = (items.into_iter().zip(to))
+                    .map(|(it, to)| (it, to.unwrap_or_default()))
+                    .collect();
+                let pending = Pending::Restore(PendingRestore { items });
+                ex.ask_replace(pending, Asker::new(clashes), ctx)
+            },
+        )
     }
 
     /// Yes on the Confirm box: on a job, remove each path `erase` marks and trash the rest as one
@@ -1797,7 +1904,7 @@ impl Explorer {
     /// re-checked against its listing. The first failure stops the rest; what went has its Delete
     /// undo dropped.
     pub(crate) fn erase_from_bin(&mut self, items: Vec<BinItem>, ctx: &mut Ctx) -> Reply {
-        self.remove(crate::removing::PendingRemoval::from_bin(items, false), ctx);
+        self.remove(crate::removing::PendingRemoval::from_bin(items), ctx);
         Reply::none()
     }
 
@@ -2572,19 +2679,19 @@ pub(crate) type ReadingSides = (
     Deadline,
 );
 
-/// A replace prompt waiting on its sides: the batch, its asker, the incoming file and what the
-/// prompt says of it.
+/// A replace prompt waiting on its sides: the batch, its asker, and what the prompt says of the
+/// incoming file.
 pub(crate) struct Asking {
-    pending: PendingPut,
+    pending: Pending,
     asker: Asker,
-    src: PathBuf,
+    name: String,
     many: bool,
     folder: Option<String>,
 }
 
 impl Asking {
-    /// The paste the prompt asks for and its asker.
-    pub(crate) fn into_paste(self) -> (PendingPut, Asker) {
+    /// The paste or restore the prompt asks for and its asker.
+    pub(crate) fn into_paste(self) -> (Pending, Asker) {
         (self.pending, self.asker)
     }
 }

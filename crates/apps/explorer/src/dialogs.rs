@@ -228,7 +228,7 @@ pub struct ReplaceAsk {
     /// The folder's icon and the two files' (of a file's prompt), worn into `fields` as they land.
     pub icons: (IconSlot, Option<[IconSlot; 2]>),
     pub asker: reprisefs::replace::Asker,
-    pub pending: crate::fileops::PendingPut,
+    pub pending: crate::fileops::Pending,
     pub focus: Option<&'static str>,
 }
 
@@ -301,8 +301,9 @@ pub enum Dialog {
         about: crate::shares::Asking,
         focus: Option<&'static str>,
     },
-    /// A paste whose next clash waits its turn; once it is up, [`Explorer::ask_pastes`] asks it.
-    Paste(Box<(crate::fileops::PendingPut, reprisefs::replace::Asker)>),
+    /// A paste or restore whose next clash waits its turn; once it is up, [`Explorer::ask_pastes`]
+    /// asks it.
+    Paste(Box<(crate::fileops::Pending, reprisefs::replace::Asker)>),
     /// A replace prompt whose two files are still being read off the loop. Nothing shows while
     /// it is up, and the boxes behind it wait ([`Explorer::take_asking`]).
     Reading(Box<crate::fileops::ReadingSides>),
@@ -1758,7 +1759,7 @@ impl Explorer {
     /// asked, every clash answers No and the rest is put ([`Explorer::ask_replace`]).
     fn paste_dismissed(
         &mut self,
-        pending: crate::fileops::PendingPut,
+        pending: crate::fileops::Pending,
         mut asker: reprisefs::replace::Asker,
         ctx: &mut Ctx,
     ) -> Reply {

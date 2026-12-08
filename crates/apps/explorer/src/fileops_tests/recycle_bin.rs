@@ -624,3 +624,228 @@ fn a_numbered_duplicate_is_typed_by_its_original_name() {
         Some(form::Control::Lines(lines)) if lines == &["File"]
     ));
 }
+
+/// `files` deleted from `home/folder` to the bin with their bodies, new files put in their places
+/// (a name ending in `/` a folder holding `r.txt`), and the window on the Recycle Bin.
+fn bin_under_new_files(
+    home: &Path,
+    files: &[(&str, &str)],
+    ctx: &mut repriseapp::Ctx,
+) -> (PathBuf, Explorer) {
+    let dir = home.join("folder");
+    std::fs::create_dir(&dir).expect("mkdir");
+    let write = |name: &str, body: &str| match name.strip_suffix('/') {
+        Some(folder) => {
+            std::fs::create_dir(dir.join(folder)).expect("mkdir");
+            std::fs::write(dir.join(folder).join("r.txt"), body).expect("write");
+        }
+        None => std::fs::write(dir.join(name), body).expect("write"),
+    };
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), ctx);
+    for (name, body) in files {
+        write(name, body);
+        let path = dir.join(name.trim_end_matches('/'));
+        ex.delete_now(&[path], &[], ctx);
+        ex.finish_puts(ctx);
+        write(name, &body.replace("old", "new"));
+    }
+    ex.run(Command::GoTo(Place::RecycleBin), ctx);
+    assert_eq!(ex.items.len(), files.len());
+    (dir, ex)
+}
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).expect("read")
+}
+
+/// What the Recycle Bin's files hold, sorted.
+fn bin_bodies(home: &Path) -> Vec<String> {
+    let files = std::fs::read_dir(home.join("Trash/files")).expect("the bin");
+    let mut bodies: Vec<String> = files.flatten().map(|e| read(&e.path())).collect();
+    bodies.sort();
+    bodies
+}
+
+/// Restore onto taken names asks about each: Yes sends the file there to the bin and restores
+/// over it, Skip leaves the item in the bin, Keep both restores it numbered. Undo puts the
+/// replaced file back and the restored one in the bin.
+#[test]
+fn restore_onto_a_taken_name_asks_and_carries_out_each_answer() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let files = [("a.txt", "old a"), ("b.txt", "old b"), ("c.txt", "old c")];
+    let (dir, mut ex) = bin_under_new_files(home.path(), &files, &mut ctx);
+
+    ex.run(Command::Restore, &mut ctx);
+    for (name, key) in [("a.txt", 'y'), ("b.txt", 's'), ("c.txt", 'k')] {
+        assert_eq!(
+            asked(&ex),
+            Some(("Confirm File Replace".to_string(), name.to_string()))
+        );
+        ex.dialog_event(key_event_alt(key), &mut ctx);
+    }
+    assert!(ex.dialog().is_none());
+    ex.finish_puts(&mut ctx);
+
+    assert_eq!(read(&dir.join("a.txt")), "old a");
+    assert_eq!(read(&dir.join("b.txt")), "new b");
+    assert_eq!(read(&dir.join("c.txt")), "new c");
+    assert_eq!(read(&dir.join("c (2).txt")), "old c");
+    assert!(!dir.join("a (2).txt").exists() && !dir.join("b (2).txt").exists());
+    assert_eq!(bin_bodies(home.path()), ["new a", "old b"]);
+    assert_eq!(ex.undo, Some("Restore"));
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(read(&dir.join("a.txt")), "new a");
+    assert_eq!(bin_bodies(home.path()), ["old a", "old b"]);
+}
+
+#[test]
+fn cancel_on_a_restore_s_prompt_restores_nothing() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let files = [("a.txt", "old a"), ("b.txt", "old b")];
+    let (dir, mut ex) = bin_under_new_files(home.path(), &files, &mut ctx);
+    std::fs::remove_file(dir.join("b.txt")).expect("remove");
+
+    ex.run(Command::Restore, &mut ctx);
+    ex.dialog_event(key_event_escape(), &mut ctx);
+    ex.finish_puts(&mut ctx);
+
+    assert!(ex.dialog().is_none() && ex.removing.is_none());
+    assert_eq!(read(&dir.join("a.txt")), "new a");
+    assert!(
+        !dir.join("b.txt").exists(),
+        "not even the item with a free name"
+    );
+    assert_eq!(bin_bodies(home.path()), ["old a", "old b"]);
+}
+
+/// A folder restored onto a folder merges: Yes on a file inside sends the file there to the bin.
+#[test]
+fn restore_onto_a_folder_merges_asking_about_each_clashing_file() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = bin_under_new_files(home.path(), &[("D/", "old r")], &mut ctx);
+    let bin_d = ex.items[0].path.clone();
+    std::fs::write(bin_d.join("only.txt"), "only").expect("write");
+
+    ex.run(Command::Restore, &mut ctx);
+    assert_eq!(
+        asked(&ex),
+        Some(("Confirm Folder Replace".to_string(), "D".to_string()))
+    );
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    assert_eq!(
+        asked(&ex),
+        Some(("Confirm File Replace".to_string(), "r.txt".to_string()))
+    );
+    assert!(
+        matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.folder.as_deref() == Some("D")),
+        "the file inside names the folder 'D'"
+    );
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    assert!(ex.dialog().is_none());
+    ex.finish_puts(&mut ctx);
+
+    assert_eq!(read(&dir.join("D/r.txt")), "old r");
+    assert_eq!(read(&dir.join("D/only.txt")), "only");
+    assert_eq!(bin_bodies(home.path()), ["new r"]);
+}
+
+/// What holds the name changed between the prompt and its Yes: it stays, and the item comes back
+/// numbered beside it.
+#[test]
+fn a_yes_on_a_restore_whose_clash_changed_since_replaces_nothing() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = bin_under_new_files(home.path(), &[("a.txt", "old a")], &mut ctx);
+
+    ex.run(Command::Restore, &mut ctx);
+    assert!(asked(&ex).is_some());
+    std::fs::write(dir.join("a.txt"), "saved again since").expect("write");
+    ex.dialog_event(key_event_alt('r'), &mut ctx);
+    ex.finish_puts(&mut ctx);
+
+    assert_eq!(read(&dir.join("a.txt")), "saved again since");
+    assert_eq!(read(&dir.join("a (2).txt")), "old a");
+    assert!(
+        bin_bodies(home.path()).is_empty(),
+        "nothing went to the bin"
+    );
+    assert_eq!(ex.undo, None);
+}
+
+#[test]
+fn undoing_a_restore_over_an_edited_file_says_it_changed_since_it_was_restored() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = bin_under_new_files(home.path(), &[("a.txt", "old a")], &mut ctx);
+    ex.run(Command::Restore, &mut ctx);
+    assert!(asked(&ex).is_some());
+    ex.dialog_event(key_event_alt('r'), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(ex.undo, Some("Restore"));
+    std::fs::write(dir.join("a.txt"), "old a, edited since").expect("write");
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+
+    match ex.dialog().expect("the refusal is reported") {
+        Dialog::Message { text, .. } => assert!(
+            text.contains("'a.txt' has changed since it was restored"),
+            "{text}"
+        ),
+        _ => panic!("a message box"),
+    }
+    assert_eq!(read(&dir.join("a.txt")), "old a, edited since");
+}
+
+/// Two items of one name from two folders, both restored over new files: Undo puts both replaced
+/// files back, though the second went to the bin under the name the first freed.
+#[test]
+fn undoing_a_restore_of_two_same_named_items_brings_back_both_replaced_files() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let dirs = [home.path().join("a"), home.path().join("b")];
+    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    for dir in &dirs {
+        std::fs::create_dir(dir).expect("mkdir");
+        let notes = dir.join("notes.txt");
+        std::fs::write(&notes, "old").expect("write");
+        ex.delete_now(std::slice::from_ref(&notes), &[], &mut ctx);
+        ex.finish_puts(&mut ctx);
+        std::fs::write(&notes, "new").expect("write");
+    }
+    ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
+
+    ex.run(Command::Restore, &mut ctx);
+    for _ in &dirs {
+        assert!(asked(&ex).is_some());
+        ex.dialog_event(key_event_alt('y'), &mut ctx);
+    }
+    ex.finish_puts(&mut ctx);
+    for dir in &dirs {
+        assert_eq!(read(&dir.join("notes.txt")), "old");
+    }
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    for dir in &dirs {
+        assert_eq!(read(&dir.join("notes.txt")), "new", "{}", dir.display());
+    }
+    assert_eq!(bin_bodies(home.path()), ["old", "old"]);
+}

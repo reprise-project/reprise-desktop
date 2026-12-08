@@ -79,6 +79,16 @@ impl Undoable {
                 ZipUndo::Renamed { .. } => "Undo Rename",
             },
             Undoable::New(..) => "Undo New",
+            // A restore that sent the file holding its name to the bin ([`crate::removal`]).
+            Undoable::Batch(items)
+                if matches!(
+                    items.as_slice(),
+                    [Undoable::Trash(_), Undoable::Copied(..)]
+                        | [Undoable::Copied(..), Undoable::Trash(_)]
+                ) =>
+            {
+                "Undo Restore"
+            }
             Undoable::Batch(items) => return items.last()?.label(),
         })
     }
@@ -179,13 +189,13 @@ impl Undoable {
     /// Reverse it; a batch last member first, stopping at the first failure, adding to `out` what
     /// it did besides ([`Reversed`]). `bins` are where an undone copy or new file goes. An item its
     /// bin refuses ([`NoBin`]) fails the reversal unless `erase`, which removes it for good: a copy
-    /// with everything in it, a new file alone. `redo` when it came off the Redo list, where a
-    /// copied item is one Undo put back from the bin.
+    /// with everything in it, a new file alone. `since` is how a copied item got there
+    /// ([`Undo::since`]).
     pub(crate) fn reverse(
         &self,
         bins: Option<&trash::Bins>,
         erase: bool,
-        redo: bool,
+        since: Since,
         out: &mut Reversed,
     ) -> io::Result<()> {
         let mut trash_in = |path: &Path, remove: fn(&Path) -> io::Result<()>| {
@@ -291,10 +301,6 @@ impl Undoable {
                 Ok(())
             }
             Undoable::Copied(path, landed) => {
-                let since = match redo {
-                    true => Since::Restored,
-                    false => Since::Copied,
-                };
                 let Some(l) = landed else {
                     return Err(Changed::error(path, since, true));
                 };
@@ -343,7 +349,7 @@ impl Undoable {
             Undoable::Batch(items) => items
                 .iter()
                 .rev()
-                .try_for_each(|i| i.reverse(bins, erase, redo, out)),
+                .try_for_each(|i| i.reverse(bins, erase, since, out)),
         }
     }
 
@@ -436,6 +442,16 @@ impl Undo {
         self.redoing
     }
 
+    /// How a copied item its steps take away got there: one off the Redo list is one Undo put
+    /// back from the bin.
+    pub fn since(&self) -> Since {
+        match (self.redoing, self.label) {
+            (true, _) => Since::Restored,
+            (false, Some("Undo Restore")) => Since::BinRestored,
+            (false, _) => Since::Copied,
+        }
+    }
+
     /// What its reversed steps leave for the other way ([`UndoStack::turn`]).
     fn turn(&self, reversed: Reversed) -> Turn {
         Turn {
@@ -473,7 +489,7 @@ impl Undo {
         let mut out = Reversed::default();
         let mut done = 0;
         for step in &self.steps {
-            match step.reverse(bins, erase, self.redoing, &mut out) {
+            match step.reverse(bins, erase, self.since(), &mut out) {
                 Ok(()) => done += 1,
                 Err(e) => return (done, Some(e), out),
             }
@@ -808,6 +824,8 @@ pub enum Since {
     Extracted,
     /// Undo put it back from the bin; Redo takes it away again.
     Restored,
+    /// A Restore from the Recycle Bin put it over the file that held its name.
+    BinRestored,
 }
 
 /// Why Undo or Redo left an item alone: it changed since it landed, or could not be read then
@@ -836,6 +854,7 @@ impl std::fmt::Display for Changed {
             Since::Copied => "copied",
             Since::Extracted => "extracted",
             Since::Restored => "restored",
+            Since::BinRestored => "bin-restored",
         };
         let name = self.name.as_str();
         f.write_str(&match self.unread {
@@ -1689,7 +1708,7 @@ mod tests {
         })));
         let mut out = Reversed::default();
         trash::CROSS_MOUNTS.set(true);
-        let reversed = Undoable::Trash(item).reverse(None, false, false, &mut out);
+        let reversed = Undoable::Trash(item).reverse(None, false, Since::Copied, &mut out);
         trash::CROSS_MOUNTS.set(false);
         reversed.unwrap();
         assert!(t.path().join("proj/other.txt").exists());
@@ -1702,7 +1721,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let (from, to, undo) = part_moved(t.path());
         let mut out = Reversed::default();
-        undo.reverse(None, false, false, &mut out).unwrap();
+        undo.reverse(None, false, Since::Copied, &mut out).unwrap();
         assert_eq!(
             tree(&from),
             ["a.txt", "kept.txt", "sub", "sub/b.txt", "sub/stays.txt"]
@@ -1717,7 +1736,7 @@ mod tests {
         let (from, to, undo) = part_moved(t.path());
         fs::write(from.join("a.txt"), "newer").unwrap();
         let mut out = Reversed::default();
-        undo.reverse(None, false, false, &mut out).unwrap();
+        undo.reverse(None, false, Since::Copied, &mut out).unwrap();
         assert_eq!(fs::read_to_string(from.join("a.txt")).unwrap(), "newer");
         assert_eq!(fs::read_to_string(to.join("a.txt")).unwrap(), "a");
         assert_eq!(tree(&to), ["a.txt"], "the rest went back");
@@ -1758,7 +1777,7 @@ mod tests {
         fs::rename(&from, t.path().join("away")).unwrap();
         fs::create_dir(&from).unwrap();
         let e = undo
-            .reverse(None, false, false, &mut Reversed::default())
+            .reverse(None, false, Since::Copied, &mut Reversed::default())
             .unwrap_err();
         assert!(e.to_string().contains("a different item"), "{e}");
         assert_eq!(tree(&to), ["a.txt", "sub", "sub/b.txt"]);
@@ -1770,7 +1789,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let (from, to, undo) = part_moved(t.path());
         fs::remove_dir_all(&from).unwrap();
-        undo.reverse(None, false, false, &mut Reversed::default())
+        undo.reverse(None, false, Since::Copied, &mut Reversed::default())
             .unwrap();
         assert_eq!(tree(&from), ["a.txt", "sub", "sub/b.txt"]);
         assert!(!to.exists());

@@ -6,8 +6,9 @@
 use crate::bincap::Measured;
 use crate::deadline::ACTION_DEADLINE;
 use crate::progress::{self, Decision, Meter, Phase, Snapshot, Totals};
+use crate::replace::Replacing;
 use crate::trash::{self, Bins, Trashed};
-use crate::undo::Undoable;
+use crate::undo::{Since, Undoable};
 use reprisekit::tr;
 use std::io;
 use std::path::PathBuf;
@@ -31,19 +32,22 @@ pub enum Removal {
         files: PathBuf,
         record: Option<Trashed>,
     },
-    /// A Recycle Bin entry back where it came from, once it is still the item `record` lists.
+    /// A Recycle Bin entry back where it came from, once it is still the item `record` lists:
+    /// over what holds its name as `over` says ([`trash::restore_over`]), else beside it.
     Restore {
         files: PathBuf,
         record: Option<Trashed>,
+        over: Option<Replacing>,
     },
     /// Everything in the trash at this root ([`trash::empty_in`]).
     Empty(PathBuf),
     /// One step of an undo ([`crate::undo::Undo::steps`]); `erase` removes for good what its
-    /// Recycle Bin refuses; `redo` when the undo came off the Redo list.
+    /// Recycle Bin refuses; `since` is how a copied item it takes away got there
+    /// ([`crate::undo::Undo::since`]).
     Undo {
         step: Undoable,
         erase: bool,
-        redo: bool,
+        since: Since,
     },
 }
 
@@ -56,8 +60,12 @@ pub enum Removed {
         purged: Vec<PathBuf>,
     },
     Erased,
-    /// Back at this path, and what a move from another drive left in the bin, still listed there.
-    Restored(PathBuf, crate::ops::LeftOut),
+    /// Back where [`trash::RestoredOver`] says, with the undo of a restore that sent a file to the
+    /// bin: one step that puts both back.
+    Restored {
+        back: Box<trash::RestoredOver>,
+        undo: Option<Box<Undoable>>,
+    },
     /// That many entries went.
     Emptied(usize),
     /// An undo step reversed, and what it did besides.
@@ -149,15 +157,42 @@ impl Removal {
             Removal::EraseTrashed { files, record } => {
                 trash::erase_trashed_with(files, record.as_ref(), Some(m)).map(|()| Removed::Erased)
             }
-            Removal::Restore { files, record } => {
+            Removal::Restore {
+                files,
+                record,
+                over,
+            } => {
                 trash::check_listed(files, record.as_ref())?;
                 let t = trash::trashed(files)?;
-                trash::restore_free(&t).map(|(to, left)| Removed::Restored(to, left))
+                let back = match over {
+                    Some(over) => {
+                        let bins = bins.ok_or_else(trash::NoTrash::error)?;
+                        trash::restore_over(&t, over, bins, &m.cancel)?
+                    }
+                    None => trash::restore_free(&t).map(|(to, left)| trash::RestoredOver {
+                        to,
+                        left,
+                        ..Default::default()
+                    })?,
+                };
+                // Undo takes the restored item back to the bin first, freeing the name for the
+                // file it replaced.
+                let undo = (back.replaced.clone())
+                    .filter(|_| back.left.is_empty())
+                    .map(|held| {
+                        let landed = crate::undo::landed(&back.to);
+                        Box::new(Undoable::Batch(vec![
+                            Undoable::Trash(held),
+                            Undoable::Copied(back.to.clone(), landed),
+                        ]))
+                    });
+                let back = Box::new(back);
+                Ok(Removed::Restored { back, undo })
             }
             Removal::Empty(root) => trash::empty_with(root, Some(m)).map(Removed::Emptied),
-            Removal::Undo { step, erase, redo } => {
+            Removal::Undo { step, erase, since } => {
                 let mut out = crate::undo::Reversed::default();
-                step.reverse(bins, *erase, *redo, &mut out)
+                step.reverse(bins, *erase, *since, &mut out)
                     .map(|()| Removed::Undone(out))
             }
         }
@@ -506,7 +541,7 @@ mod tests {
             .map(|step| Removal::Undo {
                 step,
                 erase: false,
-                redo: false,
+                since: Since::Copied,
             })
             .collect();
         let (wtx, woke) = channel();
@@ -555,6 +590,7 @@ mod tests {
                 Removal::Restore {
                     files: kept.files.clone(),
                     record: Some(kept.clone()),
+                    over: None,
                 },
                 Removal::Empty(root.clone()),
             ],
@@ -568,15 +604,138 @@ mod tests {
             matches!(
                 got.as_slice(),
                 [
-                    RemoveEvent::Done { index: 0, removed: Removed::Restored(to, _) },
+                    RemoveEvent::Done { index: 0, removed: Removed::Restored { back, undo: None } },
                     RemoveEvent::Done { index: 1, removed: Removed::Emptied(1) },
                     RemoveEvent::Finished,
-                ] if *to == keep
+                ] if back.to == keep
             ),
             "{got:?}"
         );
         assert!(keep.exists());
         assert_eq!(std::fs::read_dir(root.join("files")).unwrap().count(), 0);
+    }
+
+    /// A restore that sent the file holding its name to the bin undoes as one step: the restored
+    /// file goes back to the bin, and the one it replaced comes back.
+    #[test]
+    fn undoing_a_restore_over_a_file_brings_both_back() {
+        use crate::undo::UndoStack;
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("Trash");
+        let x = t.path().join("x.txt");
+        std::fs::write(&x, "old").unwrap();
+        let put = trash::trash_in(&root, &x).unwrap();
+        std::fs::write(&x, "new").unwrap();
+        let over = Replacing {
+            seen: crate::replace::Seen::of(&x).unwrap(),
+            files: Default::default(),
+        };
+        let bins = Bins::new(root.clone(), Vec::new());
+        let (wtx, woke) = channel();
+        let job = RemoveJob::start(
+            vec![Removal::Restore {
+                files: put.files.clone(),
+                record: Some(put.clone()),
+                over: Some(over),
+            }],
+            Some(bins.clone()),
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        let got = run(job, woke);
+        let [
+            RemoveEvent::Done {
+                removed:
+                    Removed::Restored {
+                        undo: Some(undo), ..
+                    },
+                ..
+            },
+            RemoveEvent::Finished,
+        ] = got.as_slice()
+        else {
+            panic!("one restore with its undo: {got:?}");
+        };
+        let read = |p: &Path| std::fs::read_to_string(p).unwrap();
+        assert_eq!(read(&x), "old");
+
+        let mut u = UndoStack::default();
+        u.push_all(vec![(**undo).clone()]);
+        assert_eq!(u.label(), Some("Undo Restore"));
+        let (done, error, _) = u.take().expect("the restore").reverse(Some(&bins), false);
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(done, 2);
+        assert_eq!(read(&x), "new");
+        let binned: Vec<String> = std::fs::read_dir(root.join("files"))
+            .unwrap()
+            .flatten()
+            .map(|e| read(&e.path()))
+            .collect();
+        assert_eq!(binned, ["old"]);
+    }
+
+    /// The bin is left over its cap until the next Delete makes room.
+    #[test]
+    fn a_restore_s_yes_answers_erase_nothing_from_a_full_bin() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        let mut bins = Bins::new(home.join("Trash"), vec![t.path().to_path_buf()]);
+        bins.policy.global.max_percent = 1;
+        let cap = bins
+            .policy
+            .global
+            .cap(crate::bincap::drive_size(&bins.home));
+        let sized = |name: &str, twentieths: u64| {
+            let p = home.join(name);
+            std::fs::create_dir_all(&home).unwrap();
+            std::fs::File::create(&p)
+                .unwrap()
+                .set_len(cap * twentieths / 20)
+                .unwrap();
+            p
+        };
+        let (old, _) = bins.trash(&sized("old", 15)).unwrap();
+        let mut items = Vec::new();
+        for name in ["a", "b"] {
+            let (put, _) = bins.trash(&sized(name, 2)).unwrap();
+            let over = Replacing {
+                seen: crate::replace::Seen::of(&sized(name, 6)).unwrap(),
+                files: Default::default(),
+            };
+            items.push(Removal::Restore {
+                files: put.files.clone(),
+                record: Some(put),
+                over: Some(over),
+            });
+        }
+
+        let (wtx, woke) = channel();
+        let job = RemoveJob::start(items, Some(bins.clone()), move || {
+            let _ = wtx.send(());
+        });
+        let got = run(job, woke);
+
+        assert!(
+            matches!(
+                got.as_slice(),
+                [
+                    RemoveEvent::Done { index: 0, .. },
+                    RemoveEvent::Done { index: 1, .. },
+                    RemoveEvent::Finished
+                ]
+            ),
+            "{got:?}"
+        );
+        assert!(old.files.exists() && old.info.exists());
+        for name in ["a", "b"] {
+            let len = std::fs::metadata(home.join(name)).unwrap().len();
+            assert_eq!(len, cap * 2 / 20);
+        }
+        assert!(crate::bincap::used(&bins.home) > cap);
+        let (_, purged) = bins.trash(&sized("next", 1)).unwrap();
+        assert!(!purged.is_empty());
+        assert!(crate::bincap::used(&bins.home) <= cap);
     }
 
     #[test]

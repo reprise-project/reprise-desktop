@@ -578,7 +578,9 @@ suspend_after = 0            # run [power] standby
 # remove_immediately = false # true erases instead of moving files to the Recycle Bin
 # max_percent = 10           # 0 to 100: how much of its drive a Recycle Bin may fill; past it
 #                            # the oldest items go first, and an item bigger than the
-#                            # whole of it asks to be deleted for good
+#                            # whole of it asks to be deleted for good. A Restore that sends
+#                            # a replaced file there erases nothing, and the next Delete
+#                            # makes the room
 # older_than_days = 0        # 1 to 3650: items deleted longer ago than this are erased from
 #                            # every drive's Recycle Bin, at login and daily; 0 keeps them
 # [recycle_bin.drives.home]  # the drive the home folder's Recycle Bin is on; another

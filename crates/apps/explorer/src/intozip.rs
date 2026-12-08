@@ -132,7 +132,11 @@ impl Explorer {
                     inner,
                 };
                 let pending = PendingPut::into_zip(&paths, &zip, checked.folders, into);
-                ex.ask_replace(pending, Asker::new(checked.clashes), ctx)
+                ex.ask_replace(
+                    crate::fileops::Pending::Put(pending),
+                    Asker::new(checked.clashes),
+                    ctx,
+                )
             },
         )
     }

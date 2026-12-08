@@ -10,6 +10,7 @@ use reprisefs::bincap::Plan;
 use reprisefs::netshare::Share;
 use reprisefs::ops::DropOp;
 use reprisefs::removal::{Removal, RemoveEvent, RemoveJob, Removed};
+use reprisefs::replace::Replacing;
 use reprisefs::trash::Bins;
 use reprisefs::undo::{Running, Undo, Undoable};
 use reprisefs::zipwrite::ZipUndo;
@@ -96,30 +97,51 @@ impl PendingRemoval {
         }
     }
 
-    /// Delete (`restore` false) or Restore of the bin's `items`.
-    pub(crate) fn from_bin(items: Vec<BinItem>, restore: bool) -> Self {
+    /// Delete of the bin's `items`.
+    pub(crate) fn from_bin(items: Vec<BinItem>) -> Self {
         let (paths, items) = items
             .into_iter()
             .map(|BinItem { path, record }| {
                 let files = path.clone();
-                let item = if restore {
-                    Removal::Restore { files, record }
-                } else {
-                    Removal::EraseTrashed { files, record }
-                };
-                (path, item)
+                (path, Removal::EraseTrashed { files, record })
             })
             .unzip();
         PendingRemoval {
             items,
             paths,
             bins: None,
-            purpose: if restore {
-                Purpose::Restore
-            } else {
-                Purpose::EraseFromBin
-            },
-            kind: if restore { Kind::Restore } else { Kind::Erase },
+            purpose: Purpose::EraseFromBin,
+            kind: Kind::Erase,
+            from: Place::RecycleBin.title(),
+            to: String::new(),
+            undo: None,
+        }
+    }
+
+    /// Restore of the bin's `items`, each over what holds its name when it has a [`Replacing`].
+    pub(crate) fn restore(items: Vec<(BinItem, Option<Replacing>)>) -> Self {
+        let over = items.iter().any(|(_, over)| over.is_some());
+        let (paths, items) = items
+            .into_iter()
+            .map(|(BinItem { path, record }, over)| {
+                let files = path.clone();
+                (
+                    path,
+                    Removal::Restore {
+                        files,
+                        record,
+                        over,
+                    },
+                )
+            })
+            .unzip();
+        PendingRemoval {
+            items,
+            paths,
+            // Where a Yes sends the file holding the name.
+            bins: over.then(Bins::system).flatten(),
+            purpose: Purpose::Restore,
+            kind: Kind::Restore,
             from: Place::RecycleBin.title(),
             to: String::new(),
             undo: None,
@@ -148,7 +170,7 @@ impl PendingRemoval {
         bins: Option<Bins>,
         shares: &[Share],
     ) -> Self {
-        let redo = undo.redoing();
+        let since = undo.since();
         let (paths, items) = undo
             .steps()
             .iter()
@@ -163,7 +185,7 @@ impl PendingRemoval {
                     Undoable::Batch(_) => PathBuf::new(),
                 };
                 let step = step.clone();
-                (path, Removal::Undo { step, erase, redo })
+                (path, Removal::Undo { step, erase, since })
             })
             .unzip();
         let title = |p: &std::path::Path| p.parent().map(|d| Place::from_path(d).title_in(shares));
@@ -275,10 +297,15 @@ impl Explorer {
                             }
                             r.gone.push(path);
                         }
-                        Removed::Restored(_, left) if left.is_empty() => r.gone.push(path),
-                        Removed::Restored(_, left) => {
-                            let (title, text) = DropOp::Move.left_out(&r.names[index], &left);
-                            r.left_out.get_or_insert((title, Vec::new())).1.push(text);
+                        Removed::Restored { back, undo } => {
+                            r.batch.extend(undo.map(|u| *u));
+                            if back.left.is_empty() {
+                                r.gone.push(path);
+                            } else {
+                                let (title, text) =
+                                    DropOp::Move.left_out(&r.names[index], &back.left);
+                                r.left_out.get_or_insert((title, Vec::new())).1.push(text);
+                            }
                         }
                         Removed::Emptied(n) => log::info!("explorer: emptied {n} items"),
                         Removed::Undone(mut done) => {
@@ -372,11 +399,17 @@ impl Explorer {
                 .collect();
         }
         let (batch, gone, done, erased) = (r.batch, r.gone, r.done, r.erased);
+        let restoring = r.purpose == Purpose::Restore;
         self.edit_undos(ctx, move |undos| {
             if emptied {
                 undos.retain_non_trash();
             }
             undos.forget_erased(&erased);
+            // A Restore erases nothing, so what it freed is forgotten before its own steps: a
+            // file it sent to the bin may hold one of those names already.
+            if restoring {
+                undos.forget_gone(&gone);
+            }
             undos.push_all(batch);
             let error = undo.and_then(|u| {
                 let items = u.undo.steps().len().saturating_sub(done);
@@ -385,7 +418,9 @@ impl Explorer {
                 let left = left.filter(|_| !redoing);
                 u.error.map(|e| (e, left.map(|id| (id, items))))
             });
-            undos.forget_gone(&gone);
+            if !restoring {
+                undos.forget_gone(&gone);
+            }
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 if ex.undos.retrying() {
                     let undos = ex.undos.clone();

@@ -59,13 +59,14 @@ const RETRY_FOR: Duration = Duration::from_secs(30);
 const MAGIC: &[u8] = b"reprise-undo 7";
 
 /// Every [`Undoable`] label, as [`SharedUndo::label`] reads one back from the history's head.
-const LABELS: [&str; 6] = [
+const LABELS: [&str; 7] = [
     "Undo Move",
     "Undo Rename",
     "Undo Delete",
     "Undo Copy",
     "Undo Extract",
     "Undo New",
+    "Undo Restore",
 ];
 
 /// Past [`MAGIC`], twice the longest of [`LABELS`] and the longest [`EntryId`]: the history's and

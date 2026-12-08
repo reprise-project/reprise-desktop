@@ -246,14 +246,16 @@ too-big-text = '{ $name }' is too big for the Recycle Bin. Do you want to delete
 undo-erase-many = The items Undo removes cannot go to the Recycle Bin. Do you want to delete them permanently?
 undo-erase-one = '{ $name }' is on a drive that removes files immediately. Do you want to delete it permanently?
 undo-erase-no-bin = '{ $name }' is on a drive without a Recycle Bin. Do you want to delete it permanently?
-# Why Undo or Redo leaves an item alone. $since is how it got there: copied, extracted, or restored (Undo put it back from the Recycle Bin).
+# Why Undo or Redo leaves an item alone. $since is how it got there: copied, extracted, restored (Undo put it back from the Recycle Bin), or bin-restored (a Restore from the Recycle Bin put it over the file that held its name).
 undo-changed = { $since ->
     [extracted] '{ $name }' has changed since it was extracted
     [restored] '{ $name }' has changed since Undo put it back
+    [bin-restored] '{ $name }' has changed since it was restored
    *[copied] '{ $name }' has changed since it was copied
 }
 undo-unread = { $since ->
     [restored] '{ $name }' could not be read when Undo put it back, so it may have changed since
+    [bin-restored] '{ $name }' could not be read when it was restored, so it may have changed since
    *[copied] '{ $name }' could not be read when it was copied, so it may have changed since
 }
 delete-failed = Cannot delete { $name }: { $why }
@@ -337,6 +339,8 @@ rate =
 ## Other errors
 # Why an item could not go to the Recycle Bin, ending a sentence, when the session has none.
 no-trash = your Recycle Bin cannot be found
+# Why a restore failed ($why), ending a sentence, when the file that held the item's name ($name) went to the Recycle Bin first and could not go back.
+restore-held-stays = { $why }; '{ $name }', which held the name, stays in the Recycle Bin
 exec-refused = Reprise cannot run '{ $name }' safely: { $why }
 # Why Reprise won't run a launcher, ending a sentence; $value is the path, program or terminal named.
 launch-refused-why =

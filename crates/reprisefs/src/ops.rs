@@ -26,9 +26,9 @@ pub(crate) use fileio::{create_temp_ending, gvfs_root, on_a_drive, read_held, re
 pub use left::{Left, LeftOut, Stayed, Why};
 pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point};
 #[cfg(test)]
-pub(crate) use put::IN_FLUSH;
+pub(crate) use put::{AFTER_BINNING, IN_FLUSH};
 pub(crate) use put::{
-    Landing, Unmerged, go_on, land_part, merge_back, merge_clashes, put_in_until,
+    Landing, Unmerged, go_on, land_part, merge_back, merge_clashes, merge_restoring, put_in_until,
     refuse_stuck_move, remove_moved, rename2, sync_landed, unsupported,
 };
 pub use put::{PutError, into_own_tree, put_in, put_in_with, same_device, same_folder};
