@@ -623,6 +623,7 @@ pub mod projection;
 pub mod recording;
 pub mod remote;
 pub mod search;
+pub mod startmenu;
 pub mod statefile;
 pub mod wallpaper;
 pub mod welcome;

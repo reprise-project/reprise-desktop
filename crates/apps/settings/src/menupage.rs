@@ -453,6 +453,12 @@ mod tests {
 
     const CM: ControlMetrics = ControlMetrics::CLASSIC;
 
+    #[test]
+    fn a_programs_ampersand_shows_as_typed() {
+        let e = Entry::program("Software & Updates", "", "x".into());
+        assert_eq!(shown(&e), "Software & Updates");
+    }
+
     fn labels(form: &Form, parent: &[usize]) -> Vec<String> {
         let t = tv(form).unwrap();
         let n = t.node(&at_root(parent)).unwrap();
