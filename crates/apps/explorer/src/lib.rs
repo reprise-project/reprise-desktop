@@ -1927,7 +1927,7 @@ impl Explorer {
         ctx: &mut Ctx,
         list: impl FnOnce(&mut Self, &mut Ctx) -> Reply,
     ) -> Reply {
-        let (chosen, focused) = (self.selection_paths(), self.focused_path());
+        let (chosen, focused) = (self.selection_paths(), self.kept_focus());
         // The folder watch fires refreshes unasked; they keep the scroll position.
         let (top, left) = (self.sv.top, self.sv.left);
         // A rename in progress survives the re-listing, by path: the folder watch
@@ -3371,7 +3371,7 @@ impl Explorer {
             self.index_items();
             return;
         };
-        let (chosen, focused) = (self.selection_paths(), self.focused_path());
+        let (chosen, focused) = (self.selection_paths(), self.kept_focus());
         let firsts: Vec<usize> = self.sv.groups.iter().map(|g| g.first).collect();
         let field = self.sv.fields.get(col).copied().unwrap_or(Field::Name);
         let order = sort_order_grouped(&self.items, &firsts, field, asc, &self.spaces);
@@ -3445,12 +3445,21 @@ impl Explorer {
         self.items.get(i).map(|it| it.path.clone())
     }
 
+    /// The focused entry's path and whether the list placed the focus there, for
+    /// [`Explorer::reselect`].
+    fn kept_focus(&self) -> Option<(PathBuf, bool)> {
+        Some((self.focused_path()?, self.sv.selection.placed))
+    }
+
     /// [`Explorer::select_paths`] after a re-listing or sort, with the keyboard back on the
-    /// entry at `focused`, selected or not.
-    fn reselect(&mut self, chosen: &[PathBuf], focused: Option<PathBuf>) {
+    /// entry at `focused`, selected or not, and placed by the list or not as before.
+    fn reselect(&mut self, chosen: &[PathBuf], focused: Option<(PathBuf, bool)>) {
         self.select_paths(chosen);
-        if let Some(i) = focused.and_then(|p| self.index_of(&p)) {
+        if let Some((i, placed)) =
+            focused.and_then(|(p, placed)| Some((self.index_of(&p)?, placed)))
+        {
             self.sv.selection.focus = Some(i);
+            self.sv.selection.placed = placed;
         }
     }
 

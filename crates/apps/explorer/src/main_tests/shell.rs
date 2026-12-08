@@ -1078,8 +1078,8 @@ fn the_file_list_keys_from_its_first_item_and_rings_it_once_a_key_comes() {
     }
 }
 
-/// Opened from the keyboard, the file list rings its first item at once, and the first arrow
-/// moves on from it; opened with the pointer, the first arrow selects the item it could not see.
+/// Opened from the keyboard, the file list rings its first item at once; either way the first
+/// arrow selects that item.
 #[test]
 fn a_file_list_opened_from_the_keyboard_rings_its_first_item_at_once() {
     let mut ctx = test_ctx();
@@ -1113,8 +1113,7 @@ fn a_file_list_opened_from_the_keyboard_rings_its_first_item_at_once() {
         };
         app.event(MAIN, Event::Key(key(next, None, false)), &mut ctx);
         let picked = app.inner.as_ref().unwrap().sv.selection.picked();
-        let want = if by_key { 1 } else { 0 };
-        assert_eq!(picked, Some(want), "by key: {by_key}");
+        assert_eq!(picked, Some(0), "by key: {by_key}");
         assert!(app.inner.as_ref().unwrap().sv.focus_ring);
     }
     repriseapp::fake_focus_cues(false);

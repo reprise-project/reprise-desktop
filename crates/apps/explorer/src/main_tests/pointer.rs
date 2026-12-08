@@ -70,6 +70,45 @@ fn a_marquee_counts_its_entries_in_the_status_bar() {
     assert_eq!(ex.status.panels[0].text, "3 object(s) selected");
 }
 
+/// With its rectangle drawn and nothing selected, the first Down moves on from a focus the user
+/// left on b with a click and a background click, and selects a focus the list placed on a; a
+/// refresh changes neither.
+#[test]
+fn the_first_down_leaves_a_focus_the_user_left_and_selects_one_the_list_placed() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    for (refreshed, by_user) in [(false, true), (true, true), (true, false)] {
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.sv.set_mode(reprisekit::controls::shellview::Mode::List);
+        ex.sv.focus_ring = true;
+        if by_user {
+            let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
+            let c = sl.cells[1];
+            let b = (c.x + c.width / 2, c.y + c.height / 2);
+            let bare = (sl.body.right() - 2, sl.body.bottom() - 2);
+            click_from(&mut ex, &mut ctx, b, b);
+            click_from(&mut ex, &mut ctx, bare, bare);
+        } else {
+            ex.sv.selection = Default::default();
+            ex.sv.selection.enter(ex.sv.entries.len());
+        }
+        if refreshed {
+            ex.refresh(&mut ctx);
+        }
+        let (focus, want) = if by_user { (1, 2) } else { (0, 0) };
+        assert_eq!(ex.sv.selection.focus, Some(focus), "{refreshed} {by_user}");
+        press(&mut ex, reprisekit::textedit::keysym::DOWN, &mut ctx);
+        assert_eq!(
+            ex.sv.selection.picked(),
+            Some(want),
+            "refreshed {refreshed}, left by the user {by_user}"
+        );
+    }
+}
+
 #[test]
 fn a_background_press_keeps_the_keyboard_and_a_shift_click_ranges_from_it() {
     let dir = tempfile::tempdir().expect("a temp dir");

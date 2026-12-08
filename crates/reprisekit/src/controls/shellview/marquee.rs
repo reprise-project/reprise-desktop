@@ -111,6 +111,7 @@ impl MarqueeDrag {
         let first = sv.selection.set.iter().next().copied();
         sv.selection.focus = first.or(self.focus);
         sv.selection.anchor = first;
+        sv.selection.placed = false;
     }
 }
 
@@ -205,6 +206,29 @@ mod tests {
             assert_eq!(sv.selection.focus, kept, "Escape keeps it too");
             assert_eq!(sv.selection.anchor, None);
         }
+    }
+
+    #[test]
+    fn after_a_cancelled_band_the_first_arrow_moves_on_from_the_focus() {
+        use crate::controls::iconview::IconMove;
+        use crate::controls::shellview::step;
+        let mut sv = view(3, Mode::List);
+        let l = lay(&sv);
+        sv.selection.enter(3);
+        sv.focus_ring = true;
+        let below = l.cells.iter().map(|c| c.bottom()).max().unwrap() + 10;
+        let c0 = l.cells[0];
+        let mut m = MarqueeDrag::press(&sv, &l, (2, below), false);
+        m.motion(&mut sv, &l, (c0.x + 2, c0.y + 2));
+        m.cancel(&mut sv);
+        assert_eq!((sv.selection.focus, sv.selection.picked()), (Some(0), None));
+        assert!(step(
+            &mut sv,
+            IconMove::Down,
+            &l,
+            selection::Mods::default()
+        ));
+        assert_eq!(sv.selection.picked(), Some(1));
     }
 
     #[test]
