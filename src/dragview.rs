@@ -1535,6 +1535,7 @@ mod tests {
             path: format!("/usr/share/applications/{id}").into(),
             subtitle: None,
             comment: String::new(),
+            keywords: Vec::new(),
         };
         h.state.app_files.insert(id.parse().unwrap(), file);
         let m = &h.state.menus[2];

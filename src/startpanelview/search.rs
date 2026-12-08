@@ -2,8 +2,9 @@ use reprisekit::tr;
 use std::path::Path;
 
 use repriseconf::search::word_starts;
-use reprisefs::apps::AppEntry;
+use reprisefs::apps::{AppEntry, DesktopId, EntryFile};
 use reprisekit::startpanel::{ResultGroup, ResultRow, SMALL_ICON};
+use std::collections::HashMap;
 
 use crate::compositor::State;
 use crate::raster::Canvas;
@@ -14,16 +15,100 @@ use super::lists::{app_icon, unread};
 const SEARCH_ROWS: usize = 8;
 const SEARCH_SETTINGS: usize = 4;
 
+/// The entries among `kept` that `query` word-starts, at most `max`: those it finds by name
+/// first, then those it finds by a keyword or their desktop file id ([`terms`]).
 pub(super) fn panel_matches(
     query: &str,
     apps: &[AppEntry],
+    files: &HashMap<DesktopId, EntryFile>,
     kept: &[bool],
     max: usize,
 ) -> Vec<usize> {
-    reprisekit::fuzzy::rank_any(query, apps.iter().map(AppEntry::search_names))
+    let by_names = reprisekit::fuzzy::rank_any(query, apps.iter().map(AppEntry::search_names))
         .into_iter()
-        .filter(|&i| kept[i] && apps[i].search_names().any(|n| word_starts(query, n)))
-        .take(max)
+        .filter(|&i| apps[i].search_names().any(|n| word_starts(query, n)));
+    let with_id = query.trim().chars().count() >= ID_MIN_QUERY;
+    let terms = |i: usize| terms(&apps[i], files.get(&apps[i].id), with_id);
+    let by_terms = reprisekit::fuzzy::rank_any(query, (0..apps.len()).map(terms))
+        .into_iter()
+        .filter(|&i| terms(i).any(|n| word_starts(query, n)));
+    let mut found: Vec<usize> = Vec::new();
+    for i in by_names.chain(by_terms).filter(|&i| kept[i]) {
+        if found.len() == max {
+            break;
+        }
+        if !found.contains(&i) {
+            found.push(i);
+        }
+    }
+    found
+}
+
+/// A query shorter than this finds no program by its desktop file id.
+const ID_MIN_QUERY: usize = 3;
+
+/// What else Start search finds `a` by besides its names: its keywords, then (`with_id`) its
+/// desktop file id as [`id_words`] gives it.
+fn terms<'a>(
+    a: &'a AppEntry,
+    file: Option<&'a EntryFile>,
+    with_id: bool,
+) -> impl Iterator<Item = &'a str> {
+    let keywords = file
+        .into_iter()
+        .flat_map(|f| f.keywords.iter().map(String::as_str));
+    keywords.chain(with_id.then(|| id_words(&a.id)))
+}
+
+/// Code forges whose reverse-DNS ids name the host, then the user (`io.github.user.App`).
+const FORGES: [&str; 4] = ["github", "gitlab", "codeberg", "sourceforge"];
+
+/// The part of `id` a search matches: the stem without Reprise's `reprise-` prefix, and for a
+/// reverse-DNS id (three segments or more) without the parts many ids share: the first segment
+/// (`org.`, `com.`), and on a forge its host and user too. A stem of one or two segments
+/// (`python3.12`) stays whole.
+fn id_words(id: &DesktopId) -> &str {
+    let stem = id.stem();
+    let stem = stem.strip_prefix("reprise-").unwrap_or(stem);
+    let parts: Vec<&str> = stem.split('.').collect();
+    if parts.len() < 3 {
+        return stem;
+    }
+    let skip = if FORGES.contains(&parts[1].to_lowercase().as_str()) && parts.len() > 3 {
+        3
+    } else {
+        1
+    };
+    let at: usize = parts[..skip].iter().map(|p| p.len() + 1).sum();
+    &stem[at..]
+}
+
+/// The second line of each of `found`'s rows: an entry sharing its name with another found one
+/// shows its `GenericName` or `Comment` ([`EntryFile::subtitle`]), or its desktop file id when it
+/// has neither or another such entry shows the same line; the rest show none.
+pub(super) fn told_apart(
+    found: &[usize],
+    apps: &[AppEntry],
+    files: &HashMap<DesktopId, EntryFile>,
+) -> Vec<String> {
+    let shared = |i: usize| {
+        found
+            .iter()
+            .any(|&j| j != i && apps[j].name == apps[i].name)
+    };
+    let subtitle = |i: usize| files.get(&apps[i].id)?.subtitle.as_deref();
+    (found.iter())
+        .map(|&i| {
+            if !shared(i) {
+                return String::new();
+            }
+            let twin =
+                |j: usize| j != i && apps[j].name == apps[i].name && subtitle(j) == subtitle(i);
+            match subtitle(i) {
+                Some(line) if !found.iter().any(|&j| twin(j)) => line.to_owned(),
+                _ => apps[i].id.stem().to_owned(),
+            }
+        })
         .collect()
 }
 
@@ -128,11 +213,13 @@ impl State {
         let State {
             start_panel,
             app_index,
+            app_files,
             ..
         } = self;
         if let Some(v) = start_panel.as_mut() {
-            let listed = reprisefs::apps::one_per_name(app_index);
-            v.result_apps = panel_matches(&query, app_index, &listed, SEARCH_ROWS);
+            // Entries sharing a name all show here, told apart by their second line.
+            let shown: Vec<bool> = app_index.iter().map(|a| a.shown).collect();
+            v.result_apps = panel_matches(&query, app_index, app_files, &shown, SEARCH_ROWS);
             v.result_settings = rank_settings(&query, app_index, &v.result_apps, SEARCH_SETTINGS);
             v.answer = calc_row(&query);
         }
@@ -152,6 +239,7 @@ impl State {
         let State {
             start_panel,
             app_index,
+            app_files,
             icons,
             desktop,
             ..
@@ -184,6 +272,12 @@ impl State {
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
         let (mut groups, kinds) =
             result_groups(calc.as_deref(), &names, &settings, found, home.as_deref());
+        if let Some(k) = kinds.iter().position(|&k| k == ResultKind::Programs) {
+            let lines = told_apart(&v.result_apps, app_index, app_files);
+            for (row, line) in groups[k].rows.iter_mut().zip(lines) {
+                row.detail = line;
+            }
+        }
         v.result_kinds = kinds;
         let mut icon_rows: Vec<Option<Canvas>> = Vec::new();
         if calc.is_some() {

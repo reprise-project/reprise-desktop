@@ -990,15 +990,32 @@ pub fn properties_argv(path: &Path) -> Vec<OsString> {
     ]
 }
 
+/// A desktop entry list value's items: split on `;`, where `\;` is a `;` inside an item.
 pub fn split_list(v: Option<&str>) -> Vec<String> {
-    v.map(|v| {
-        v.split(';')
-            .map(str::trim)
-            .filter(|c| !c.is_empty())
-            .map(str::to_string)
-            .collect()
-    })
-    .unwrap_or_default()
+    let mut items = Vec::new();
+    let mut item = String::new();
+    let mut chars = v.unwrap_or_default().chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some(';') => item.push(';'),
+                Some(other) => {
+                    item.push('\\');
+                    item.push(other);
+                }
+                None => item.push('\\'),
+            },
+            ';' => items.push(std::mem::take(&mut item)),
+            c => item.push(c),
+        }
+    }
+    items.push(item);
+    items
+        .iter()
+        .map(|i| i.trim())
+        .filter(|i| !i.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// The MIME type of `path` for Open With: `inode/directory` for a folder,
@@ -1750,6 +1767,20 @@ pub struct EntryFile {
     pub subtitle: Option<String>,
     /// `Comment` in the session's language ([`localized`]); empty without one.
     pub comment: String,
+    /// `Keywords` in the session's language ([`localized`]), then as written: Start search finds
+    /// the entry by them.
+    pub keywords: Vec<String>,
+}
+
+/// `Keywords` in `locales` ([`localized`]), then the ones as written it lacks.
+fn keywords_in(kv: &HashMap<&str, Cow<'_, str>>, locales: &[String]) -> Vec<String> {
+    let mut words = split_list(localized(kv, "Keywords", locales));
+    for w in split_list(kv.get("Keywords").map(|v| v.as_ref())) {
+        if !words.contains(&w) {
+            words.push(w);
+        }
+    }
+    words
 }
 
 /// [`scan`], with each entry's [`EntryFile`] by id.
@@ -1770,6 +1801,7 @@ pub fn scan_files(dirs: &[PathBuf]) -> (Vec<AppEntry>, HashMap<DesktopId, EntryF
                 let file = EntryFile {
                     subtitle: subtitle_in(&text, locales),
                     comment: comment.to_string(),
+                    keywords: keywords_in(&kv, locales),
                     path,
                 };
                 (app, file)

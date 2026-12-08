@@ -1892,6 +1892,27 @@ fn a_subtitle_is_in_the_ui_language() {
 }
 
 #[test]
+fn keywords_are_in_the_ui_language_then_as_written() {
+    let text = "[Desktop Entry]\nName=Atlas\nKeywords=map;globe;\nKeywords[de]=Karte;globe;\n";
+    let kv = desktop_entry_kv(text);
+    assert_eq!(
+        keywords_in(&kv, &locales(&["de"])),
+        ["Karte", "globe", "map"]
+    );
+    assert_eq!(keywords_in(&kv, &locales(&["C"])), ["map", "globe"]);
+    let none = desktop_entry_kv("[Desktop Entry]\nName=Atlas\n");
+    assert!(keywords_in(&none, &locales(&["de"])).is_empty());
+}
+
+#[test]
+fn a_list_item_keeps_an_escaped_semicolon() {
+    let text = "[Desktop Entry]\nName=Code\nKeywords=C\\;C++;rust;\n";
+    let kv = desktop_entry_kv(text);
+    assert_eq!(keywords_in(&kv, &locales(&["C"])), ["C;C++", "rust"]);
+    assert_eq!(split_list(Some("a;;b ; ")), ["a", "b"]);
+}
+
+#[test]
 fn a_web_links_name_is_in_the_ui_language() {
     let text =
         "[Desktop Entry]\nType=Link\nName=News\nName[de]=Nachrichten\nURL=https://example.org\n";

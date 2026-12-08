@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -20,7 +21,7 @@ use super::lists::{
 };
 use super::menus::shutdown_options_at;
 use super::picture::{UserPictures, decode_picture, picture_paths, read_pictures};
-use super::search::{ResultKind, panel_matches, result_groups};
+use super::search::{ResultKind, panel_matches, result_groups, told_apart};
 use super::*;
 
 #[test]
@@ -331,7 +332,7 @@ fn the_tree_lists_folders_with_their_apps_under_them() {
 }
 
 #[test]
-fn two_entries_of_one_name_list_once_by_the_lower_id() {
+fn two_entries_of_one_name_list_once_in_the_tree_by_the_lower_id_and_both_in_search() {
     let mut apps = vec![
         app("Paint", "Graphics"),
         app("Notepad", "Utility"),
@@ -346,7 +347,10 @@ fn two_entries_of_one_name_list_once_by_the_lower_id() {
     let (rows, map) = tree_rows(&apps, &reprisefs::apps::group(&apps));
     assert_eq!(map, [None, Some(1), Some(2)], "Graphics is left empty");
     assert!(matches!(&rows[0], TreeRow::Folder { name, .. } if name == "Accessories"));
-    assert_eq!(panel_matches("pa", &apps, &kept, 8), [2]);
+    let shown: Vec<bool> = apps.iter().map(|a| a.shown).collect();
+    let mut found = panel_matches("pa", &apps, &HashMap::new(), &shown, 8);
+    found.sort_unstable();
+    assert_eq!(found, [0, 2]);
 }
 
 #[test]
@@ -358,8 +362,15 @@ fn the_program_search_lists_names_with_a_word_starting_with_the_text() {
         app("Sticky Notes", "Utility"),
     ];
     let kept = one_per_name(&apps);
-    assert_eq!(panel_matches("no", &apps, &kept, 8), [1, 3]);
-    assert_eq!(panel_matches("no", &apps, &kept, 1), [1], "capped");
+    assert_eq!(
+        panel_matches("no", &apps, &HashMap::new(), &kept, 8),
+        [1, 3]
+    );
+    assert_eq!(
+        panel_matches("no", &apps, &HashMap::new(), &kept, 1),
+        [1],
+        "capped"
+    );
 }
 
 #[test]
@@ -367,8 +378,126 @@ fn the_program_search_finds_a_translated_name_by_its_plain_name_too() {
     let mut apps = [app("Rechner", "Utility"), app("Notepad", "Utility")];
     apps[0].plain_name = Some("Calculator".into());
     let kept = one_per_name(&apps);
-    assert_eq!(panel_matches("calc", &apps, &kept, 8), [0]);
-    assert_eq!(panel_matches("rech", &apps, &kept, 8), [0]);
+    assert_eq!(panel_matches("calc", &apps, &HashMap::new(), &kept, 8), [0]);
+    assert_eq!(panel_matches("rech", &apps, &HashMap::new(), &kept, 8), [0]);
+}
+
+fn entry_file(subtitle: Option<&str>, keywords: &[&str]) -> reprisefs::apps::EntryFile {
+    reprisefs::apps::EntryFile {
+        path: "/x.desktop".into(),
+        subtitle: subtitle.map(String::from),
+        comment: String::new(),
+        keywords: keywords.iter().map(|k| k.to_string()).collect(),
+    }
+}
+
+#[test]
+fn the_program_search_finds_a_keyword_or_the_desktop_file_id_after_the_names() {
+    let mut apps = [
+        app("Calculator", "Utility"),
+        app("Calculator", "Utility"),
+        app("Notepad", "Utility"),
+        app("Arithmetic Drill", "Utility"),
+    ];
+    apps[0].id = "org.gnome.Calculator.desktop".parse().unwrap();
+    apps[1].id = "reprise-calc.desktop".parse().unwrap();
+    let files = HashMap::from([
+        (
+            apps[0].id.clone(),
+            entry_file(None, &["math", "arithmetic"]),
+        ),
+        (apps[1].id.clone(), entry_file(None, &[])),
+    ]);
+    let all = [true; 4];
+    assert_eq!(panel_matches("arith", &apps, &files, &all, 8), [3, 0]);
+    assert_eq!(panel_matches("gnome", &apps, &files, &all, 8), [0]);
+    assert_eq!(panel_matches("calc", &apps, &files, &all, 8), [0, 1]);
+    assert_eq!(panel_matches("math", &apps, &files, &all, 8), [0]);
+    let hidden = [false, true, true, true];
+    assert!(panel_matches("gnome", &apps, &files, &hidden, 8).is_empty());
+}
+
+#[test]
+fn a_short_query_or_an_id_prefix_finds_no_program_by_its_id() {
+    let mut apps = [
+        app("Calculator", "Utility"),
+        app("Calculator", "Utility"),
+        app("Jotter", "Utility"),
+        app("Tracker", "Utility"),
+        app("Interpreter", "Utility"),
+    ];
+    apps[0].id = "org.gnome.Calculator.desktop".parse().unwrap();
+    apps[1].id = "reprise-calc.desktop".parse().unwrap();
+    apps[2].id = "com.example.Notes.desktop".parse().unwrap();
+    apps[3].id = "io.github.someone.Tasks.desktop".parse().unwrap();
+    apps[4].id = "python3.12.desktop".parse().unwrap();
+    let files = HashMap::new();
+    let all = [true; 5];
+    let queries = [
+        "o", "or", "org", "co", "com", "re", "rep", "reprise", "io", "git", "github",
+    ];
+    for query in queries.into_iter().chain(["someone"]) {
+        assert!(
+            panel_matches(query, &apps, &files, &all, 8).is_empty(),
+            "{query:?} finds nothing"
+        );
+    }
+    assert_eq!(
+        panel_matches("no", &apps, &files, &all, 8),
+        Vec::<usize>::new()
+    );
+    assert_eq!(panel_matches("notes", &apps, &files, &all, 8), [2]);
+    assert_eq!(panel_matches("example", &apps, &files, &all, 8), [2]);
+    assert_eq!(panel_matches("tasks", &apps, &files, &all, 8), [3]);
+    assert_eq!(panel_matches("python", &apps, &files, &all, 8), [4]);
+}
+
+#[test]
+fn found_programs_sharing_a_name_show_their_second_line() {
+    let mut apps = [
+        app("Calculator", "Utility"),
+        app("Calculator", "Utility"),
+        app("Notepad", "Utility"),
+    ];
+    apps[0].id = "org.gnome.Calculator.desktop".parse().unwrap();
+    apps[1].id = "reprise-calc.desktop".parse().unwrap();
+    apps[2].id = "reprise-notepad.desktop".parse().unwrap();
+    let files = HashMap::from([
+        (
+            apps[0].id.clone(),
+            entry_file(Some("Perform calculations"), &[]),
+        ),
+        (
+            apps[1].id.clone(),
+            entry_file(Some("Basic arithmetic"), &[]),
+        ),
+        (apps[2].id.clone(), entry_file(Some("Text editor"), &[])),
+    ]);
+    assert_eq!(
+        told_apart(&[0, 1, 2], &apps, &files),
+        ["Perform calculations", "Basic arithmetic", ""]
+    );
+    assert_eq!(
+        told_apart(&[1, 2], &apps, &files),
+        ["", ""],
+        "alone in the results"
+    );
+    let mut files = files;
+    files.insert(apps[0].id.clone(), entry_file(None, &[]));
+    assert_eq!(
+        told_apart(&[0, 1], &apps, &files),
+        ["org.gnome.Calculator", "Basic arithmetic"],
+        "no line of its own: the id"
+    );
+    files.insert(
+        apps[0].id.clone(),
+        entry_file(Some("Basic arithmetic"), &[]),
+    );
+    assert_eq!(
+        told_apart(&[0, 1], &apps, &files),
+        ["org.gnome.Calculator", "reprise-calc"],
+        "the same line: the ids"
+    );
 }
 
 #[test]
