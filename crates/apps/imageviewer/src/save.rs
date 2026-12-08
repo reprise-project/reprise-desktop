@@ -125,6 +125,12 @@ impl Chunk<'_> {
     fn carried(&self) -> bool {
         CARRIED.contains(&self.kind)
     }
+
+    /// Whether its CRC is right. Decoders skip an ancillary chunk whose CRC is wrong.
+    fn sound(&self) -> bool {
+        let (body, crc) = self.whole[4..].split_at(self.whole.len() - 8);
+        crc32(body).to_be_bytes() == crc
+    }
 }
 
 /// The chunks of a PNG after its signature, up to IEND or the first that runs past the end.
@@ -221,9 +227,9 @@ fn with_chunks(png: &[u8], chunks: &[Vec<u8>]) -> Option<Vec<u8>> {
 impl Over {
     /// Reads the chunks of the file's `bytes`. Only the pixels' chunks and [`CARRIED`] ones are
     /// kept by coding the picture again; every other chunk is lost, as is a carried one out of
-    /// its place (sRGB, gAMA or cHRM after PLTE, any after IDAT) or seen twice, which decoders
-    /// ignore or the copy would move. An unreadable or unknown critical chunk, or bytes after
-    /// the end, mean the file is never written over.
+    /// its place (sRGB, gAMA or cHRM after PLTE, any after IDAT), seen twice or with a wrong
+    /// CRC, which decoders ignore and the copy would move or make whole. An unreadable or unknown
+    /// critical chunk, or bytes after the end, mean the file is never written over.
     pub fn of(bytes: &[u8]) -> Over {
         let Some(mut all) = Chunks::of(bytes) else {
             return Over::Never;
@@ -236,7 +242,7 @@ impl Over {
             }
             if let Some(k) = CARRIED.iter().position(|k| *k == c.kind) {
                 let early = !idat && (c.kind == *b"pHYs" || !plte);
-                lost.details |= !early || std::mem::replace(&mut seen[k], true);
+                lost.details |= !early || !c.sound() || std::mem::replace(&mut seen[k], true);
                 continue;
             }
             match &c.kind {
@@ -929,7 +935,7 @@ mod tests {
             let mut b = png[..33].to_vec();
             b.extend([0, 0, 0, 0]);
             b.extend(kind);
-            b.extend([0, 0, 0, 0]);
+            b.extend(crc32(kind).to_be_bytes());
             b.extend(&png[33..]);
             b
         };
@@ -968,6 +974,14 @@ mod tests {
             ..Losses::default()
         });
         assert_eq!(lost(&[b"pHYs", b"pHYs"]), details, "twice");
+        let phys = |crc: u32| {
+            let mut c = [0, 0, 0, 9].to_vec();
+            c.extend(b"pHYs\0\0\0\x01\0\0\x10\0\x01");
+            c.extend(crc.wrapping_add(crc32(&c[4..])).to_be_bytes());
+            [&png[..33], &c, &png[33..]].concat()
+        };
+        assert_eq!(Over::of(&phys(0)), Over::Whole);
+        assert_eq!(Over::of(&phys(1)), details, "a wrong CRC");
         let end = png.len() - 12;
         let after_idat = [&png[..end], &after_ihdr(b"gAMA")[33..45], &png[end..]].concat();
         assert_eq!(Over::of(&after_idat), details, "out of its place");
