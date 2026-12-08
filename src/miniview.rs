@@ -12,7 +12,7 @@ use smithay::utils::Rectangle;
 
 use crate::compositor::{SceneOwner, State};
 use crate::glass::{self, Backdrop, Pane, PaneShape};
-use crate::livepreview::ThumbId;
+use crate::livepreview::{Framing, ThumbId};
 use crate::output::upload_scaled;
 use crate::raster::Rect;
 use crate::window::WindowId;
@@ -172,7 +172,7 @@ fn rebuild(state: &mut State, id: u64) {
         frame,
         Input::Rect(Rectangle::new((0, 0).into(), (fw, fh).into())),
     );
-    let thumb = state.thumb_create(w, tree, layout.picture, scale);
+    let thumb = state.thumb_create(w, tree, layout.picture, scale, Framing::Client);
     // Dropped after the new one is made, so a minimized window is never suspended in between.
     if let Some(t) = old_thumb {
         state.thumb_drop(t);

@@ -31,7 +31,7 @@ use crate::dialogview::DialogKey;
 use crate::glass::Backdrop;
 use crate::input::BTN_LEFT;
 use crate::keys;
-use crate::livepreview::ThumbId;
+use crate::livepreview::{Framing, ThumbId};
 use crate::output::upload_scaled;
 use crate::raster::{Canvas, Rect};
 use crate::snapview::Snapping;
@@ -955,7 +955,7 @@ impl State {
         let cells: Vec<_> = (windows.iter().enumerate())
             .map(|(i, &w)| v.layouts[g].well(i).map(|well| (w, well)))
             .collect();
-        let thumbs = self.place_thumbs(old, parent, &cells, scale);
+        let thumbs = self.place_thumbs(old, parent, &cells, scale, Framing::Client);
         if let Some(v) = self.overview.view.as_mut() {
             v.grids[g].thumbs = thumbs;
         }
