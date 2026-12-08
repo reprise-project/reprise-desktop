@@ -1550,6 +1550,15 @@ fn enabled_of(page: &Form, id: &str) -> bool {
 }
 
 #[test]
+fn alt_c_and_alt_p_copy_the_two_sums() {
+    use crate::controls::form::Event;
+    let mut page = checksums_page();
+    show_sums(&mut page, &sums_done());
+    assert_eq!(page.key(Key::Access('c')), Event::Pressed(SUMS_COPY_SHA256));
+    assert_eq!(page.key(Key::Access('p')), Event::Pressed(SUMS_COPY_MD5));
+}
+
+#[test]
 fn the_checksums_page_greys_copy_until_done_and_calculate_while_working() {
     let mut page = checksums_page();
     assert!(enabled_of(&page, SUMS_CALCULATE));
