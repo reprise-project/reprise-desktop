@@ -8,6 +8,7 @@ use reprisekit::controls::menu::{KeyAct, MenuKey, SCROLL_REPEAT, ScrollArrow, ke
 
 use crate::{
     compositor::State,
+    keys,
     startmenu::{KeyStops, step_selection},
 };
 
@@ -60,6 +61,68 @@ impl State {
         let stops = KeyStops::of(&self.config.theme);
         let act = key_act_in(&menu.items, &menu.layout, menu.hovered, key, stops);
         self.apply_menu_key(depth, act);
+    }
+
+    /// Whether `sym`, pressed with Alt up and no drag while a Classic Start menu is on top, searches: a
+    /// letter or digit no row there takes as its access key, or a dead or Compose key. Under a
+    /// submenu opened by hover with no lit row, a letter its parent takes stays with the menus.
+    pub fn start_key_searches(&self, sym: u32) -> bool {
+        let Some(depth) = self.menus.len().checked_sub(1) else {
+            return false;
+        };
+        let alt = (self.seat.get_keyboard()).is_some_and(|k| k.modifier_state().alt);
+        let dragging = self.drag_running() || self.own_menu_drag();
+        if alt || dragging || !self.lists_classic_start(depth) {
+            return false;
+        }
+        if (keys::KEY_dead_grave..=keys::KEY_dead_longsolidusoverlay).contains(&sym)
+            || sym == keys::KEY_Multi_key
+        {
+            return true;
+        }
+        let ch = keys::key_char(sym).map(String::from);
+        let Some(key @ MenuKey::Char(_)) = MenuKey::from_keysym(sym, ch.as_deref()) else {
+            return false;
+        };
+        let stops = KeyStops::of(&self.config.theme);
+        let takes = |d: usize| {
+            let m = &self.menus[d];
+            !matches!(
+                key_act_in(&m.items, &m.layout, m.hovered, key, stops),
+                KeyAct::Nothing
+            )
+        };
+        let hover_opened = depth > 0 && self.menus[depth].hovered.is_none();
+        !takes(depth) && !(hover_opened && takes(depth - 1))
+    }
+
+    /// Closes Start and opens the launcher for a key [`Self::start_key_searches`] picked. The key
+    /// then takes the launcher's own route, the input method's grab included.
+    pub fn search_from_start(&mut self) {
+        self.close_menu();
+        if self.launcher.is_none() {
+            self.toggle_launcher();
+        }
+        // The input method serves the field before the key is routed, so it hears this one.
+        self.ime_field_sync();
+    }
+
+    /// Whether menu `depth` lists Classic Start's own rows: the Start menu, Programs and its
+    /// folders, Documents or Control Panel.
+    fn lists_classic_start(&self, depth: usize) -> bool {
+        let start = self.start_panel.is_none() && self.bars.iter().any(|b| b.start_pressed);
+        let root = (self.menus.first())
+            .is_some_and(|m| m.from == MenuFrom::Bar && matches!(m.kind, MenuKind::Entries(_)));
+        let listing = self.menus.get(depth).is_some_and(|m| {
+            matches!(
+                m.kind,
+                MenuKind::Entries(_)
+                    | MenuKind::Groups { .. }
+                    | MenuKind::Programs(_)
+                    | MenuKind::Documents { .. }
+            )
+        });
+        start && root && listing
     }
 
     /// Menu `depth`'s lit row and the middle of it on screen, where the Menu key opens its menu.

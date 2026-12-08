@@ -18,6 +18,8 @@ pub enum Owner {
     Drag,
     /// The input method, serving Reprise's own field.
     Ime,
+    /// The input method, before its grab came: the press waits for it (`textinput`).
+    Parked,
     /// The global shortcuts the press fired; the release sends each one
     /// deactivated.
     Global(Vec<GlobalHit>),
@@ -74,7 +76,10 @@ impl HeldKeys {
     /// release reaches no client. The input method and global shortcuts
     /// keep theirs.
     pub fn hold_back(&mut self, code: u32) {
-        if !matches!(self.0.get(&code), Some(Owner::Ime | Owner::Global(_))) {
+        if !matches!(
+            self.0.get(&code),
+            Some(Owner::Ime | Owner::Parked | Owner::Global(_))
+        ) {
             self.0.insert(code, Owner::Drag);
         }
     }

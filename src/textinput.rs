@@ -4,6 +4,7 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
+    time::{Duration, Instant},
 };
 
 use smithay::{
@@ -59,6 +60,10 @@ use smithay::{
 };
 
 use reprisescene::SurfaceId;
+use smithay::reexports::{
+    calloop::timer::{TimeoutAction, Timer},
+    wayland_server::protocol::wl_keyboard,
+};
 
 use crate::{compositor::State, inputproto::InputSource, raster::Rect};
 
@@ -69,6 +74,7 @@ pub struct Ime {
     pub im: Option<ZwpInputMethodV2>,
     grab: Option<InputMethodKeyboardGrab>,
     grab_object: Option<ZwpInputMethodKeyboardGrabV2>,
+    parked: Option<Parked>,
     heard: HeardMods,
     cursors: HashMap<ObjectId, TiState>,
     pub vk: VkKeymap,
@@ -111,6 +117,7 @@ impl Ime {
             im: None,
             grab: None,
             grab_object: None,
+            parked: None,
             heard: HeardMods::default(),
             cursors: HashMap::new(),
             vk: VkKeymap::default(),
@@ -850,6 +857,22 @@ impl KeySplit {
     }
 }
 
+/// How long a key parked for the input method waits for its grab.
+const PARK_WAIT: Duration = Duration::from_millis(200);
+
+/// The keys from the one that opened Reprise's field until the input method held the keyboard.
+enum Parked {
+    /// Waiting since `at`: each key's evdev code, time and whether it went down, in order.
+    Waiting {
+        at: Instant,
+        keys: Vec<(u32, u32, bool)>,
+    },
+    /// Sent into the grab: the parked keys' releases follow them there.
+    Sent,
+    /// Typed into the field: their releases go nowhere.
+    Typed,
+}
+
 /// The modifiers the input method's keyboard grab last heard, so each state reaches it once.
 #[derive(Default)]
 struct HeardMods(Option<SerializedMods>);
@@ -1108,6 +1131,82 @@ impl State {
             m.locked,
             m.layout_effective,
         );
+    }
+
+    /// Holds evdev key `code`, pressed at `time`, for the input method when it serves the field
+    /// but has no keyboard grab yet (fcitx5 grabs once it hears the field activate). The grab
+    /// hears it when it comes (`ime_send_parked`); after [`PARK_WAIT`] the field takes it.
+    pub fn ime_park_key(&mut self, code: u32, time: u32) -> bool {
+        if !self.ime.field.active() || self.ime_takes_field_keys() {
+            return false;
+        }
+        let at = Instant::now();
+        let keys = vec![(code, time, true)];
+        self.ime.parked = Some(Parked::Waiting { at, keys });
+        let timer = Timer::from_duration(PARK_WAIT);
+        let _ = self.handle.insert_source(timer, move |_, _, state| {
+            state.ime_parked_late(at);
+            TimeoutAction::Drop
+        });
+        true
+    }
+
+    /// Whether parked keys wait for the grab: a field key pressed now queues behind them.
+    pub fn ime_parking(&self) -> bool {
+        matches!(self.ime.parked, Some(Parked::Waiting { .. }))
+    }
+
+    /// Evdev key `code` went down or up at `time` behind the parked keys.
+    pub fn ime_park_more(&mut self, code: u32, time: u32, pressed: bool) {
+        if let Some(Parked::Waiting { keys, .. }) = &mut self.ime.parked {
+            keys.push((code, time, pressed));
+        } else if matches!(self.ime.parked, Some(Parked::Sent)) {
+            self.ime_grab_key(code, time, pressed);
+        }
+    }
+
+    /// Sends the parked keys into the input method's grab, once one serves the field.
+    pub fn ime_send_parked(&mut self) {
+        if !self.ime_parking() || !self.ime_takes_field_keys() {
+            return;
+        }
+        if let Some(Parked::Waiting { keys, .. }) = self.ime.parked.replace(Parked::Sent) {
+            for (code, time, pressed) in keys {
+                self.ime_grab_key(code, time, pressed);
+            }
+        }
+    }
+
+    fn ime_grab_key(&mut self, code: u32, time: u32, pressed: bool) {
+        if !self.ime.grab_object.as_ref().is_some_and(|g| g.is_alive()) {
+            self.ime.grab_object = self.find_grab_object();
+        }
+        let state = match pressed {
+            true => wl_keyboard::KeyState::Pressed,
+            false => wl_keyboard::KeyState::Released,
+        };
+        if let Some(grab) = &self.ime.grab_object {
+            grab.key(SERIAL_COUNTER.next_serial().into(), time, code, state);
+        }
+    }
+
+    /// No grab came for the keys parked at `at`: the field types them.
+    fn ime_parked_late(&mut self, at: Instant) {
+        if !matches!(&self.ime.parked, Some(Parked::Waiting { at: a, .. }) if *a == at) {
+            return;
+        }
+        let Some(Parked::Waiting { keys, .. }) = self.ime.parked.replace(Parked::Typed) else {
+            return;
+        };
+        let Some(editor) = self.editor() else {
+            return;
+        };
+        for (code, _, pressed) in keys {
+            if pressed {
+                self.field_key_code(editor, code);
+            }
+        }
+        self.redraw_editor(editor);
     }
 
     fn find_grab_object(&self) -> Option<ZwpInputMethodKeyboardGrabV2> {

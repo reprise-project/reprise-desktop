@@ -515,11 +515,16 @@ impl State {
         let Some(editor) = self.editor() else {
             return false;
         };
-        if !pressed {
-            return true;
+        if pressed {
+            self.field_key_code(editor, key);
         }
+        true
+    }
+
+    /// Evdev key `key` typed into `editor`'s field as the keyboard stands now.
+    pub fn field_key_code(&mut self, editor: Editor, key: u32) {
         let Some(keyboard) = self.seat.get_keyboard() else {
-            return true;
+            return;
         };
         let code = Keycode::new(key + 8);
         let syms: Vec<u32> = keyboard.with_xkb_state(self, |ctx| {
@@ -544,7 +549,6 @@ impl State {
             Editor::StartRename => self.start_rename_key(&k),
             Editor::NotifyReply => crate::notifyview::key(self, &k),
         }
-        true
     }
 
     fn ime_field_commit(&mut self) {
