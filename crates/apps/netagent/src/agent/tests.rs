@@ -3437,7 +3437,9 @@ fn an_unknown_state_keeps_every_profile_shared_and_writes_no_mark() {
         let kept = Kept::new(Shared::default());
         kept.apply(open_state(Some(home.to_owned()), Some(machine.clone())));
         let marked = lock(&kept.expected).counts_shared("u-any");
-        let _ = kept.marks.queue(["u-1".to_owned()]);
+        // The write takes the lock on a thread of its own, creating the lock file; it must end
+        // before the test replaces that file.
+        let _ = kept.marks.queue(["u-1".to_owned()]).recv_blocking();
         marked && !kept.marks.has_file()
     };
     let home = marks_dir("unknown-home");
@@ -3454,7 +3456,9 @@ fn an_unknown_state_keeps_every_profile_shared_and_writes_no_mark() {
     std::fs::remove_file(&lock_at).unwrap();
     let c = std::ffi::CString::new(lock_at.as_os_str().as_encoded_bytes()).unwrap();
     // SAFETY: a NUL-terminated path.
-    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    let made = unsafe { libc::mkfifo(c.as_ptr(), 0o600) };
+    let err = std::io::Error::last_os_error();
+    assert_eq!(made, 0, "a fifo at the lock path: {err}");
     assert!(unknown(&home), "a lock that isn't this user's regular file");
     assert!(
         std::fs::symlink_metadata(&lock_at)
