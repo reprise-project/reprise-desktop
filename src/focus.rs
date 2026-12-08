@@ -10,7 +10,7 @@ use crate::window::{Kind, WindowId};
 impl State {
     /// Focus the top-most mapped, non-minimized window on the current desktop, passing over a
     /// sticky note that never had the keyboard ([`State::falls_to`]). A Reprise dialog or an
-    /// exclusive layer surface with the keyboard keeps it.
+    /// exclusive layer surface with the keyboard keeps it, as does the desktop after a press on it.
     pub fn focus_top(&mut self) {
         let top = next_focus(
             self.dialogs.active,
@@ -19,6 +19,10 @@ impl State {
             |p| self.falls_to(p),
         );
         match top {
+            Next::Window(_) if self.desktop_holds() => {
+                self.enter_keyboard(None);
+                self.restack();
+            }
             Next::Keep => {}
             Next::Layer => {
                 if let Some(s) = self.layers_shell.focused.clone() {
@@ -90,15 +94,38 @@ impl State {
         }
     }
 
-    /// A press on the desktop gives it the keyboard: dialogs and the focused window
-    /// go inactive and the seat's keyboard clears, so keys reach the icons
-    /// (`keyroute`). An exclusive layer surface keeps the keyboard.
+    /// A press on the desktop gives it the keyboard ([`State::desktop_takes_keyboard`]) and is a
+    /// turn; the desktop then holds it as a window would ([`State::desktop_pressed`]).
     pub fn focus_desktop(&mut self) {
+        if self.desktop_takes_keyboard() {
+            self.desktop_pressed = true;
+            self.turns.pressed_desktop();
+        }
+    }
+
+    /// Dialogs and the focused window go inactive and the seat's keyboard clears, so keys reach
+    /// the icons (`keyroute`). False when an exclusive layer surface keeps the keyboard.
+    pub fn desktop_takes_keyboard(&mut self) -> bool {
         if crate::layer::holds_keyboard(self) {
-            return;
+            return false;
         }
         self.drop_window_focus();
         self.deactivate_dialogs();
+        true
+    }
+
+    /// The desktop holds the keyboard after a press on it: no window took it since.
+    pub fn desktop_holds(&self) -> bool {
+        self.desktop_pressed && self.focused.is_none()
+    }
+
+    /// A press, touch or tap goes to `client` (Reprise for None): a turn when it moves. One into a
+    /// client ends the desktop's hold on the keyboard; Reprise's menus, boxes and taskbar keep it.
+    pub fn pressed_into(&mut self, client: Option<&smithay::reexports::wayland_server::Client>) {
+        if client.is_some() {
+            self.desktop_pressed = false;
+        }
+        self.turns.input_to(client);
     }
 
     /// The focused window goes inactive and leaves the seat's keyboard. An
@@ -290,6 +317,7 @@ impl State {
         crate::calendarview::close(self);
         let prev = self.focused;
         self.focused = Some(w);
+        self.desktop_pressed = false;
         if let Some(x) = self.win_mut(w) {
             x.had_keyboard = true;
         }
@@ -329,7 +357,7 @@ impl State {
             |s: &State, w: WindowId| s.win(w).and_then(|x| x.wl_client()).map(|c| client_key(&c));
         let pid = |s: &State, w: WindowId| s.client_pid(w);
         let new_pid = pid(self, w);
-        let reprise = self.dialogs.active || self.bar_shared.keys.is_some();
+        let reprise = self.dialogs.active || self.bar_shared.keys.is_some() || self.desktop_holds();
         let (key, now) = (client(self, w), std::time::Instant::now());
         let turns = self.turns.count();
         let hands = |h: &mapfocus::Handover| !reprise && h.hands_to(key, self.focused, turns, now);
@@ -586,12 +614,25 @@ impl State {
             || !self.desktop_locked() && crate::mapfocus::holds_focus(lineage, session, Some(heard))
     }
 
-    /// Stack `w` just under the focused window and everything it owns, and next
-    /// after it in `focus_order`, so `w` is focused when that one goes. With nothing focused, `w`
-    /// goes last in `focus_order`, so Alt+Tab still lists it.
+    /// Stack `w` under the focused window's family and next after it in `focus_order`. With none
+    /// focused, `w` goes last in `focus_order`; while the desktop holds, first and lowest.
     pub fn place_behind_focus(&mut self, w: WindowId) {
         let Some(f) = self.focused else {
-            if !self.focus_order.contains(&w) {
+            if self.desktop_holds() {
+                self.focus_order.retain(|p| *p != w);
+                self.focus_order.insert(0, w);
+                let home = self.home(w);
+                let trees = (self.win(w).zip(self.win(home))).map(|(x, h)| (x.tree, h.tree));
+                match trees {
+                    // An owned window stays over its owner, which keeps its place.
+                    Some((tree, owner)) if home != w => {
+                        self.scene.place_above(tree, owner);
+                        self.stack_family(home, w);
+                    }
+                    Some((tree, _)) => self.scene.lower_to_bottom(tree),
+                    None => {}
+                }
+            } else if !self.focus_order.contains(&w) {
                 self.focus_order.push(w);
             }
             return;

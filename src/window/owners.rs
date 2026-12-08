@@ -269,7 +269,7 @@ impl State {
     /// Reorder `home`'s family in the slots it holds in `w`'s layer, in [`State::raise_children`]'s
     /// order: each window over its owner, then the family's modal box and what it owns over every
     /// window it covers ([`State::modal_target`]).
-    fn stack_family(&mut self, home: WindowId, w: WindowId) {
+    pub(crate) fn stack_family(&mut self, home: WindowId, w: WindowId) {
         let Some(layer) = self.win(w).and_then(|x| self.scene.parent(x.tree)) else {
             return;
         };

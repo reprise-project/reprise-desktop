@@ -726,6 +726,7 @@ pub fn focus_layer(state: &mut State, wl: &WlSurface) {
         state.layers_shell.over_desktop = state.focused.is_none();
     }
     state.layers_shell.focused = Some(wl.clone());
+    state.desktop_pressed = false;
     crate::access::touch(state);
     if state.desktop_locked() {
         return;
