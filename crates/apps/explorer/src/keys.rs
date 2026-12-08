@@ -124,8 +124,8 @@ impl Explorer {
             }
         }
 
-        // Search field: Enter searches; Down goes to the results; Escape ends a search (emptying
-        // the field), else empties the field, then leaves.
+        // Search field: Enter searches; Down goes to the results; Escape ends a search or empties
+        // the field and gives the keyboard back to the file list.
         if self.focus == Focus::Search && !k.mods.alt {
             if matches!(k.sym, keysym::RETURN | keysym::KP_ENTER) {
                 return self.run_search(ctx);
@@ -135,15 +135,12 @@ impl Explorer {
                 return Reply::redraw();
             }
             if k.sym == keysym::ESCAPE {
-                if let Some(reply) = self.cancel_search(ctx) {
-                    return reply;
-                }
-                if !self.navrow.search.text().is_empty() {
+                let reply = self.cancel_search(ctx).unwrap_or_else(|| {
                     self.navrow.search.clear();
-                    return Reply::redraw();
-                }
+                    Reply::redraw()
+                });
                 self.focus = Focus::View;
-                return Reply::redraw();
+                return reply.and(Reply::redraw());
             }
             if let Some(ek) = k.edit.clone() {
                 self.navrow.search.key(ek);
