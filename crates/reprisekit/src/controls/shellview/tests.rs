@@ -430,6 +430,29 @@ fn list_and_details_fade_a_cut_or_hidden_entrys_icon() {
     }
 }
 
+#[test]
+fn every_mode_agrees_a_name_with_a_control_character_or_only_spaces_is_not_cut() {
+    let (text, px) = rend();
+    let long = "a rather long file name for wrapping tests at large text and a few words more.txt";
+    let mut sv = ShellView {
+        entries: vec![entry("a\tb.txt"), entry("   "), entry(long)],
+        ..Default::default()
+    };
+    let modes = [
+        Mode::Icons,
+        Mode::List,
+        Mode::Details,
+        Mode::Tiles,
+        Mode::Thumbnails,
+    ];
+    for mode in modes {
+        sv.mode = mode;
+        let lay = layout(&sv, Rect::new(0, 0, 600, 400), &ControlMetrics::CLASSIC);
+        let cut: Vec<bool> = (0..3).map(|i| name_cut(&sv, &lay, i, &text, px)).collect();
+        assert_eq!(cut, [false, false, true], "{mode:?}");
+    }
+}
+
 /// List and Details draw an entry's 16 px icon at 100% and its 32 px one at 200%, in a
 /// column grown to 32 px with the name starting past it.
 /// A selected name keeps the same gap from its icon in List as in Details: the highlight starts

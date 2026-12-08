@@ -372,9 +372,7 @@ pub fn wrap_label(text: &TextRenderer, name: &str, max_w: i32, size_px: u32) -> 
     if name.trim().is_empty() {
         return Vec::new();
     }
-    let shown: String = (name.chars())
-        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
-        .collect();
+    let shown = label_text(name);
     let words: Vec<&str> = shown.split(' ').collect();
     let mut end = 1;
     while end < words.len() && text.measure(&words[..=end].join(" "), false, size_px) <= max_w {
@@ -386,6 +384,19 @@ pub fn wrap_label(text: &TextRenderer, name: &str, max_w: i32, size_px: u32) -> 
         lines.push(fit(&words[end..].join(" ")));
     }
     lines
+}
+
+/// `name` as [`wrap_label`] draws it whole: a control character shows as U+FFFD.
+fn label_text(name: &str) -> String {
+    (name.chars())
+        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
+        .collect()
+}
+
+/// Whether [`wrap_label`]'s `lines` for `name` cut it short. A control character it marks or a
+/// name of spaces alone is no cut.
+pub fn label_cut(name: &str, lines: &[String]) -> bool {
+    !name.trim().is_empty() && lines.join(" ") != label_text(name)
 }
 
 /// Word-wrap `name` for the rename box: the byte range of each line, nothing cut

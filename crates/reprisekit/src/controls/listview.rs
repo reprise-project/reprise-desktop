@@ -859,6 +859,21 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
     /// either side, never past the column's right edge.
     pub fn name_rect(&self, lay: &Layout, row: usize, text: &TextRenderer, px: u32) -> Rect {
         let y = lay.body.y + self.slot_y(row, lay);
+        let (tx, room) = self.name_room(lay, row);
+        let name = self.rows.cell(row, 0);
+        let shown = text.ellipsize(&name, room.max(0), false, px);
+        let right = (tx + text.measure(&shown, false, px) + 2).min(tx + room + 2);
+        Rect::new(tx - 2, y, (right - tx + 2).max(0), lay.row_h())
+    }
+
+    /// Whether the Name column cuts row `row`'s name short.
+    pub fn name_cut(&self, lay: &Layout, row: usize, text: &TextRenderer, px: u32) -> bool {
+        let name = self.rows.cell(row, 0);
+        text.ellipsize(&name, self.name_room(lay, row).1.max(0), false, px) != name
+    }
+
+    /// Row `row`'s name's left edge and the px the Name column leaves it, at 1x.
+    fn name_room(&self, lay: &Layout, row: usize) -> (i32, i32) {
         let cx = lay.body.x - self.left_in(lay);
         let cw = self.columns.as_ref().first().map_or(0, |c| lay.col_w(c));
         let tx = match &self.checks {
@@ -867,10 +882,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
                 cx + name_x(self.rows.icon_slot(lay.text)) + tree_shift(self.tree(row), lay.text)
             }
         };
-        let name = self.rows.cell(row, 0);
-        let shown = text.ellipsize(&name, (cx + cw - tx - 2).max(0), false, px);
-        let right = (tx + text.measure(&shown, false, px) + 2).min(cx + cw);
-        Rect::new(tx - 2, y, (right - tx + 2).max(0), lay.row_h())
+        (tx, cx + cw - tx - 2)
     }
 
     /// The rename box over `row`'s name cell, border included, sized to its text.

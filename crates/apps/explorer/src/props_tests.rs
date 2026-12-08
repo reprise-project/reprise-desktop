@@ -1015,6 +1015,25 @@ fn the_attribute_box_is_left_unlit_after_press_release_and_leave() {
     assert!(!form(&ex).holding());
 }
 
+#[test]
+fn a_several_item_caption_cuts_a_long_first_name() {
+    use crate::props_host::set_caption;
+    assert_eq!(set_caption("a.txt"), "a.txt, ...");
+    assert_eq!(
+        set_caption("twenty-four chars, exact"),
+        "twenty-four chars, exact, ..."
+    );
+    assert_eq!(
+        set_caption("a rather long file name for wrapping tests.txt"),
+        "a rather long file na..., ..."
+    );
+    assert_eq!(
+        set_caption("a rather long file ne\u{301}w name.txt"),
+        "a rather long file ne\u{301}..., ...",
+        "the accent stays on its letter"
+    );
+}
+
 /// Properties over several entries opens the combined sheet, named after the
 /// focused one: its count arrives with the folder walk, and Read-only over a
 /// non-empty folder asks how far it reaches first.
