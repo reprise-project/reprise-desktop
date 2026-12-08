@@ -200,16 +200,7 @@ impl Explorer {
                 self.open_crumb_menu(i, (r.x, r.bottom()), ctx)
             }
             breadcrumb::Event::OpenOverflow => self.open_folded_crumbs(bl, ctx),
-            breadcrumb::Event::OpenHistory => {
-                let reply = self.run(Command::AddressFocus, ctx);
-                let ev = self
-                    .address
-                    .list_key(&reprisekit::controls::form::Key::Drop);
-                match ev {
-                    Some(ev) => reply.and(self.address_event(ev, ctx)),
-                    None => reply,
-                }
-            }
+            breadcrumb::Event::OpenHistory => self.run(Command::AddressDrop, ctx),
             breadcrumb::Event::None => Reply::none(),
             breadcrumb::Event::Redraw => Reply::redraw(),
         }
