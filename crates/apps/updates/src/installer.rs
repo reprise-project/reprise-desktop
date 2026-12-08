@@ -284,9 +284,7 @@ fn read_program(file: &Path, conn: Option<&Connection>) -> (Found, Plan) {
             Plan::Launcher(file.to_path_buf())
         }
         Remover::None => {
-            found.note = "This program did not come from a package or a Flatpak, so Reprise \
-                          cannot uninstall it."
-                .into();
+            found.note = tr!("installer-note-no-remover");
             Plan::Nothing
         }
     };
