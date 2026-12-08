@@ -118,9 +118,22 @@ pub struct Switcher {
     /// The selection box gliding to the selected cell and the title cross-fading, keyed by the
     /// entry the outgoing title names (`[effects] switcher_glide`).
     glide: Option<switcher::Glide<Option<Entry>>>,
+    /// A pictured window changed size: the panel redraws once at the next frame.
+    resized: bool,
 }
 
 impl Switcher {
+    /// Whether the panel draws a picture of `e` fitted to its size: a thumbnail on the shown
+    /// page, or the well's picture of the selected entry.
+    fn pictures(&self, e: Entry) -> bool {
+        let page = self.layout.first..self.layout.first + self.layout.cells.len();
+        let cell = self.thumbnails && self.entries.get(page).is_some_and(|s| s.contains(&e));
+        let well = (self.thumbnails || self.layout.grid.is_some())
+            && self.layout.preview.is_some()
+            && self.entries.get(self.selected) == Some(&e);
+        cell || well
+    }
+
     /// The layout for `selected` among the current entries; thumbnails go
     /// on `grid`, the look's sized by `[switcher] size`, and icons on `icons` when the look has an
     /// icon grid, else on the icon panel, its title field grown by `text`. `[switcher] preview`
@@ -326,6 +339,7 @@ impl State {
             peeking: false,
             fade,
             glide: None,
+            resized: false,
         };
         let theme = &self.config.theme;
         sw.layout = sw.compute_layout(
@@ -879,6 +893,28 @@ impl State {
             switcher::draw_media(&mut canvas, &theme, cell, playing);
         }
         upload_scaled(&mut self.scene, buffer, &canvas, scale);
+    }
+
+    /// `w`'s client changed size: a panel drawing its picture redraws at the next frame
+    /// ([`State::switcher_frame`]), so the picture's shadow and badge take the new shape.
+    pub(crate) fn switcher_window_resized(&mut self, w: WindowId) {
+        let Some(sw) = self.switcher.panel.as_mut() else {
+            return;
+        };
+        if sw.resized || !sw.pictures(Entry::Window(w)) {
+            return;
+        }
+        sw.resized = true;
+        let on = self.scene.outputs_of(sw.tree);
+        crate::backend::schedule_on(self, &on, crate::backend::Ask::Content);
+    }
+
+    /// Redraws the panel once for the size changes since the last frame: from `backend::advance`.
+    pub(crate) fn switcher_frame(&mut self) {
+        let owed = (self.switcher.panel.as_mut()).is_some_and(|sw| std::mem::take(&mut sw.resized));
+        if owed {
+            self.redraw_switcher();
+        }
     }
 
     fn redraw_switcher_thumbnails(&mut self, now: Instant) {
@@ -1498,6 +1534,31 @@ mod tests {
             !h.state
                 .anim_clock
                 .running(crate::animclock::Anim::SwitcherGlide)
+        );
+    }
+
+    #[test]
+    fn a_window_resizing_under_the_thumbnail_panel_redraws_its_cell_at_the_new_shape() {
+        let text = "[appearance]\ninterface = \"glass\"\n[switcher]\npeek = false\n\
+                    style = \"thumbnails\"\n[effects]\nswitcher_fade = false\n";
+        let mut h = Harness::with_config(crate::config::Config::parse(text).unwrap());
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let one = h.map_toplevel(&mut c, "one", 400, 300);
+        h.map_toplevel(&mut c, "two", 400, 300);
+        h.state.open_switcher(crate::keys::MOD_ALT);
+        let opened = panel_canvas(&h);
+        h.resize_self(&mut c, one, 800, 260);
+        assert_eq!(panel_canvas(&h), opened, "the panel waits for the frame");
+        let out = h.state.scene.outputs()[0].clone();
+        crate::backend::advance(&mut h.state, &out);
+        let resized = panel_canvas(&h);
+        assert_ne!(resized, opened, "the cell's shadow and badge move");
+        h.state.redraw_switcher();
+        assert_eq!(
+            panel_canvas(&h),
+            resized,
+            "the panel after the resize is the one a fresh draw makes"
         );
     }
 
