@@ -199,12 +199,19 @@ fn rows() -> Vec<Vec<TrayArt>> {
         TrayArt::StickyKeys { held: 1 | 64 },
     ];
     for pick in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
-        own.push(TrayArt::MouseKeys { pick, held: false });
+        own.push(TrayArt::MouseKeys {
+            pick,
+            held: false,
+            paused: false,
+        });
     }
-    own.push(TrayArt::MouseKeys {
-        pick: MouseButton::Left,
-        held: true,
-    });
+    for (held, paused) in [(true, false), (false, true)] {
+        own.push(TrayArt::MouseKeys {
+            pick: MouseButton::Left,
+            held,
+            paused,
+        });
+    }
     own.extend([
         TrayArt::Displays { warm: false },
         TrayArt::Displays { warm: true },

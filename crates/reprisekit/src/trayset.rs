@@ -272,7 +272,7 @@ impl TraySet {
                 );
                 out
             }
-            TrayArt::MouseKeys { pick, held } => {
+            TrayArt::MouseKeys { pick, held, paused } => {
                 let i = match pick {
                     MouseButton::Left => 0,
                     MouseButton::Middle => 1,
@@ -283,7 +283,11 @@ impl TraySet {
                 } else {
                     &self.mouse_picked[i]
                 };
-                vec![on(&self.mouse), on(button)]
+                let mut out = vec![on(&self.mouse), on(button)];
+                if paused {
+                    out.push(on(&self.badge_mute));
+                }
+                out
             }
             TrayArt::Displays { warm: false } => vec![on(&self.sun)],
             TrayArt::Displays { warm: true } => vec![on(&self.sun_warm)],
@@ -534,10 +538,24 @@ mod tests {
                 TrayArt::MouseKeys {
                     pick: MouseButton::Left,
                     held: false,
+                    paused: false,
                 },
                 TrayArt::MouseKeys {
                     pick: MouseButton::Left,
                     held: true,
+                    paused: false,
+                },
+            ),
+            (
+                TrayArt::MouseKeys {
+                    pick: MouseButton::Left,
+                    held: false,
+                    paused: false,
+                },
+                TrayArt::MouseKeys {
+                    pick: MouseButton::Left,
+                    held: false,
+                    paused: true,
                 },
             ),
         ];

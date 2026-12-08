@@ -170,6 +170,11 @@ impl MouseKeys {
         self.on && (num_lock || !self.num_lock) && !alt_or_super
     }
 
+    /// Whether MouseKeys is on but waits for Num Lock, which is off.
+    pub fn paused(&self, num_lock: bool) -> bool {
+        self.on && self.num_lock && !num_lock
+    }
+
     pub fn key(&mut self, code: u32, pressed: bool, active: bool, now: u64) -> Option<Vec<Action>> {
         if !pressed {
             let i = self.taken.iter().position(|&c| c == code)?;
@@ -295,6 +300,14 @@ impl State {
         }
     }
 
+    /// Num Lock turned: the cell shows whether the keypad drives the pointer or waits.
+    pub fn mousekeys_num_lock(&mut self, before: &ModifiersState, after: &ModifiersState) {
+        let mk = &self.key_input.mouse_keys.model;
+        if mk.paused(before.num_lock) != mk.paused(after.num_lock) {
+            self.redraw_taskbars();
+        }
+    }
+
     pub fn mousekeys_key(&mut self, code: u32, pressed: bool, mods: &ModifiersState) -> bool {
         let now = self.mousekeys_now();
         let mk = &mut self.key_input.mouse_keys.model;
@@ -388,7 +401,13 @@ pub fn shown(mk: &MouseKeysHost) -> bool {
     mk.model.on()
 }
 
-pub fn tip(mk: &MouseKeysHost) -> String {
+/// Whether the seat's keyboard has Num Lock on.
+pub fn num_lock(state: &State) -> bool {
+    (state.seat.get_keyboard()).is_some_and(|k| k.modifier_state().num_lock)
+}
+
+/// The cell's tip; `num_lock` is the keyboard's.
+pub fn tip(mk: &MouseKeysHost, num_lock: bool) -> String {
     let name = |b: u32| match b {
         BTN_MIDDLE => tr!("misc-mousekeys-button-middle"),
         BTN_RIGHT => tr!("misc-mousekeys-button-right"),
@@ -398,6 +417,10 @@ pub fn tip(mk: &MouseKeysHost) -> String {
     if let Some(b) = mk.model.held() {
         tip += "\n";
         tip += &tr!("misc-mousekeys-tip-held", button = name(b));
+    }
+    if mk.model.paused(num_lock) {
+        tip += "\n";
+        tip += &tr!("misc-mousekeys-tip-paused");
     }
     tip
 }
@@ -596,6 +619,28 @@ mod tests {
         });
         assert!(always.active(false, false) && always.active(true, false));
         assert!(!MouseKeys::default().active(true, false), "off by default");
+        assert!(
+            m.paused(false) && !m.paused(true),
+            "paused while Num Lock is off"
+        );
+        assert!(
+            !always.paused(false),
+            "never paused when Num Lock is not asked for"
+        );
+        assert!(!MouseKeys::default().paused(false));
+    }
+
+    #[test]
+    fn the_tip_says_paused_while_num_lock_is_off() {
+        let mk = MouseKeysHost {
+            model: on(),
+            ..Default::default()
+        };
+        assert_eq!(tip(&mk, true), "MouseKeys\nThe keys click the left button");
+        assert_eq!(
+            tip(&mk, false),
+            "MouseKeys\nThe keys click the left button\nPaused while Num Lock is off"
+        );
     }
 
     #[test]

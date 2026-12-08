@@ -644,6 +644,7 @@ misc-mousekeys-tip =
     MouseKeys
     The keys click the { $button } button
 misc-mousekeys-tip-held = The { $button } button is held down
+misc-mousekeys-tip-paused = Paused while Num Lock is off
 
 ## Keyboard shortcuts taken
 

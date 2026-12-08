@@ -27,9 +27,11 @@ pub enum TrayArt {
     StickyKeys {
         held: u32,
     },
+    /// MouseKeys; `paused` while Num Lock is off and MouseKeys waits for it.
     MouseKeys {
         pick: MouseButton,
         held: bool,
+        paused: bool,
     },
     /// The displays cell, `warm` while night light is warming.
     Displays {
@@ -165,9 +167,12 @@ impl TrayArt {
             TrayArt::Updates(u) => format!("updates-{}", word(&UPDATES, u)),
             TrayArt::Eject => "eject".into(),
             TrayArt::StickyKeys { held } => format!("sticky-keys-{held}"),
-            TrayArt::MouseKeys { pick, held } => {
-                format!("mouse-keys-{}{}", word(&BUTTONS, pick), flag(held, "held"))
-            }
+            TrayArt::MouseKeys { pick, held, paused } => format!(
+                "mouse-keys-{}{}{}",
+                word(&BUTTONS, pick),
+                flag(held, "held"),
+                flag(paused, "paused")
+            ),
             TrayArt::Displays { warm } => format!("displays{}", flag(warm, "warm")),
             TrayArt::Bell { unseen, dnd } => format!("bell-{unseen}{}", flag(dnd, "dnd")),
             TrayArt::Recording => "recording".into(),
@@ -249,10 +254,11 @@ impl TrayArt {
         }
         if let Some(rest) = name.strip_prefix("mouse-keys-") {
             let pick = value(&BUTTONS, rest)?;
-            let has = takes(&["held"])?;
+            let has = takes(&["held", "paused"])?;
             return Some(TrayArt::MouseKeys {
                 pick,
                 held: has("held"),
+                paused: has("paused"),
             });
         }
         if let Some(rest) = name.strip_prefix("bell-") {
@@ -403,8 +409,9 @@ pub(crate) fn every() -> Vec<TrayArt> {
     all.extend(VOLUMES.map(|(v, _)| TrayArt::Volume(v)));
     all.extend(UPDATES.map(|(u, _)| TrayArt::Updates(u)));
     for (pick, _) in BUTTONS {
-        all.push(TrayArt::MouseKeys { pick, held: false });
-        all.push(TrayArt::MouseKeys { pick, held: true });
+        for (held, paused) in [(false, false), (true, false), (false, true)] {
+            all.push(TrayArt::MouseKeys { pick, held, paused });
+        }
     }
     for percent in [0, 7, 100] {
         for charging in [false, true] {
