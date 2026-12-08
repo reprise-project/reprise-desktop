@@ -469,23 +469,50 @@ fn a_key_aid_prompt_asks_on_its_fixed_template() {
         assert_eq!(d.title, aid.name());
         assert_eq!(d.placement, Placement::CenterAs(180));
         let l = DialogLayout::compute(&theme, &text, &d);
-        assert_eq!(l.size, (410, 163), "{aid:?}");
+        let h = if lines == 7 { 176 } else { 163 };
+        assert_eq!(l.size, (410, h), "{aid:?}: a line more for a seventh line");
         assert_eq!(l.icon, None);
         assert_eq!(l.lines.len(), lines, "{aid:?}: {:?}", l.lines);
         assert_eq!(l.lines[0].0, Rect::new(18, 30, 374, LINE_H));
         assert_eq!(l.lines[1].0.y, 43);
+        let y = h - 34;
         assert_eq!(
             l.buttons,
             vec![
-                Rect::new(78, 129, 75, 23),
-                Rect::new(165, 129, 75, 23),
-                Rect::new(252, 129, 75, 23),
+                Rect::new(78, y, 75, 23),
+                Rect::new(165, y, 75, 23),
+                Rect::new(252, y, 75, 23),
             ]
         );
         assert_eq!(d.key(Key::Enter), Outcome::TurnOn(aid));
         assert_eq!(d.key(Key::Escape), Outcome::Close);
         assert_eq!(d.press(1), Outcome::Close);
         assert_eq!(d.press(2), Outcome::Spawn(aid.settings_argv().join(" ")));
+    }
+}
+
+/// Every key aid prompt keeps the same room between its last line and its button band at 100%
+/// and 150% text, however many lines its text wraps to.
+#[test]
+fn a_key_aid_prompts_last_line_keeps_its_margin_over_the_band() {
+    use crate::keyfilter::Aid;
+    use reprisekit::controls::form::BAND_ABOVE;
+    let text = tahoma();
+    for pct in [100, 150] {
+        let theme = Theme::default().with_text_size(pct);
+        let gaps: Vec<i32> = [Aid::StickyKeys, Aid::SlowKeys, Aid::MouseKeys]
+            .into_iter()
+            .map(|aid| {
+                let l = DialogLayout::compute(&theme, &text, &Dialog::key_aid_prompt(aid, true));
+                let last = l.lines.last().unwrap().0;
+                l.buttons[0].y - BAND_ABOVE - last.bottom()
+            })
+            .collect();
+        let want = theme.text.len(LINE_H) - BAND_ABOVE + theme.text.len(8);
+        assert!(
+            gaps.iter().all(|&g| (g - want).abs() <= 1),
+            "{pct}%: a line and the 8 px gap under the last line, less the band: {gaps:?}"
+        );
     }
 }
 
