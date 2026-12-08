@@ -102,6 +102,17 @@ pub struct Status {
     pub current: String,
     /// Puts queued behind this one.
     pub waiting: usize,
+    /// When the job last began copying or came out of a hold; a dialog that comes up mid-copy
+    /// measures its rate from there.
+    pub resumed: Option<Mark>,
+}
+
+/// A moment of the job, on [`CopyProgress::update`]'s clock, and its counts then.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mark {
+    pub at_ms: u64,
+    pub bytes: u64,
+    pub items: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -270,11 +281,26 @@ impl CopyProgress {
         (self.rate > 0.0 && settled).then_some(self.rate)
     }
 
-    /// Take the job's `status` at `now_ms`; true when the dialog draws differently.
+    /// Take the job's `status` at `now_ms`, counted from the job's start; true when the dialog
+    /// draws differently.
     pub fn update(&mut self, status: Status, now_ms: u64) -> bool {
         let running = status.phase == Phase::Copying && !status.paused && !status.asking;
+        // A dialog first updated on a job already copying measures from the moment it began or
+        // resumed copying, so what it copied before the dialog showed counts towards the rate.
+        let joined = (self.clock.is_none() && running)
+            .then_some(status.resumed)
+            .flatten()
+            .filter(|m| m.at_ms <= now_ms)
+            .map(|m| {
+                let done = if self.kind.by_items() {
+                    m.items
+                } else {
+                    m.bytes
+                };
+                (m.at_ms, done)
+            });
         if running && self.copying_since.is_none() {
-            self.copying_since = Some(now_ms);
+            self.copying_since = Some(joined.map_or(now_ms, |(t, _)| t));
         }
         let dt = self.clock.map_or(0, |c| now_ms.saturating_sub(c));
         let frame = self.anim_ms / FRAME_MS;
@@ -297,7 +323,7 @@ impl CopyProgress {
                     self.last = Some((now_ms, done));
                 }
                 Some(_) => {}
-                None => self.last = Some((now_ms, done)),
+                None => self.last = Some(joined.unwrap_or((now_ms, done))),
             }
         } else {
             self.last = None;
@@ -1181,6 +1207,44 @@ mod tests {
         let rate = cp.rate().expect("a rate after a second");
         assert!((rate - 8.0e6).abs() < 1.0, "8 MB a second, not {rate}");
         assert_eq!(cp.remaining(), "About 15 seconds remaining");
+    }
+
+    /// A dialog that comes up on a job already copying counts what was copied before it showed:
+    /// a second into the job it has a rate and a time.
+    #[test]
+    fn a_dialog_shown_mid_copy_measures_from_the_jobs_start() {
+        let mut cp = CopyProgress::new(Kind::Copy, "Downloads", "KINGSTON", SKY);
+        let resumed = Some(Mark::default());
+        let at = |bytes| Status {
+            resumed,
+            ..copying(bytes, 100_000_000)
+        };
+        cp.update(at(4_000_000), 500);
+        assert_eq!(cp.remaining(), "Calculating...", "too soon to tell");
+        cp.update(at(8_000_000), 1000);
+        let rate = cp.rate().expect("a rate a second into the job");
+        assert!((rate - 8.0e6).abs() < 1.0, "8 MB a second, not {rate}");
+        assert_eq!(cp.remaining(), "About 15 seconds remaining");
+    }
+
+    /// A dialog that comes up once a failure box was answered 20 s into the job measures from
+    /// the answer, not across the wait.
+    #[test]
+    fn a_dialog_shown_after_a_held_job_measures_from_where_it_went_on() {
+        let mut cp = CopyProgress::new(Kind::Copy, "Downloads", "KINGSTON", SKY);
+        let resumed = Some(Mark {
+            at_ms: 20_000,
+            bytes: 1_000_000,
+            items: 1,
+        });
+        let at = |bytes| Status {
+            resumed,
+            ..copying(bytes, 100_000_000)
+        };
+        cp.update(at(2_000_000), 20_100);
+        cp.update(at(9_000_000), 21_000);
+        let rate = cp.rate().expect("a rate a second after the answer");
+        assert!((rate - 8.0e6).abs() < 1.0, "8 MB a second, not {rate}");
     }
 
     #[test]

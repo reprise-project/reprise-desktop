@@ -78,6 +78,16 @@ pub struct Snapshot {
     pub total_items: u64,
     /// The name of the file being written.
     pub current: String,
+    pub resumed: Option<Resumed>,
+}
+
+/// When a job last began copying or came out of a pause or a failure box while copying, and its
+/// counts then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resumed {
+    pub at: Instant,
+    pub bytes: u64,
+    pub items: u64,
 }
 
 #[derive(Debug, Default)]
@@ -91,6 +101,7 @@ pub struct Meter {
     items: AtomicU64,
     total_items: AtomicU64,
     current: Mutex<String>,
+    resumed: Mutex<Option<Resumed>>,
     /// Bytes of small files written since their drive's last flush started ([`Meter::wrote_file`]).
     unflushed: AtomicU64,
     flushing: Mutex<Option<std::thread::JoinHandle<()>>>,
@@ -137,7 +148,18 @@ impl Meter {
             items: self.items.load(Ordering::Relaxed),
             total_items: self.total_items.load(Ordering::Relaxed),
             current: self.current.lock().map(|s| s.clone()).unwrap_or_default(),
+            resumed: *self.resumed.lock().unwrap_or_else(PoisonError::into_inner),
         }
+    }
+
+    /// Mark the job as copying from now on ([`Snapshot::resumed`]).
+    fn resume(&self) {
+        let at = Resumed {
+            at: Instant::now(),
+            bytes: self.bytes.load(Ordering::Relaxed),
+            items: self.items.load(Ordering::Relaxed),
+        };
+        *self.resumed.lock().unwrap_or_else(PoisonError::into_inner) = Some(at);
     }
 
     pub fn set_paused(&self, on: bool) {
@@ -171,9 +193,15 @@ impl Meter {
     /// Hold the job's thread while `wait` is true, asleep until a store [`Meter::wake`]s it.
     fn park(&self, mut wait: impl FnMut() -> bool) {
         let mut parked = self.parked.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut waited = false;
         while wait() {
             *parked = true;
+            waited = true;
             parked = (self.unpark.wait(parked)).unwrap_or_else(PoisonError::into_inner);
+        }
+        drop(parked);
+        if waited && self.phase() == Phase::Copying {
+            self.resume();
         }
     }
 
@@ -295,7 +323,9 @@ impl Meter {
             Phase::Finishing => 2,
             Phase::Waiting => 3,
         };
-        self.phase.store(v, Ordering::Relaxed);
+        if self.phase.swap(v, Ordering::Relaxed) != v && p == Phase::Copying {
+            self.resume();
+        }
     }
 
     pub(crate) fn add_totals(&self, t: Totals) {
@@ -851,6 +881,29 @@ mod tests {
         while !m.parked() {
             std::thread::yield_now();
         }
+    }
+
+    #[test]
+    fn a_job_marks_where_it_began_copying_and_where_an_answer_let_it_go_on() {
+        let m = Arc::new(Meter::default());
+        m.set_phase(Phase::Copying);
+        let began = m.snapshot().resumed.expect("copying began");
+        assert_eq!((began.bytes, began.items), (0, 0));
+        m.wrote(5).expect("not cancelled");
+        m.set_phase(Phase::Copying);
+        assert_eq!(m.snapshot().resumed, Some(began), "still the same run");
+        m.ask_on_failure();
+        m.ask();
+        let (_, done) = held(&m, Meter::decision);
+        parks(&m);
+        m.decide(Decision::Skip);
+        assert_eq!(
+            done.recv_timeout(Duration::from_secs(2)),
+            Ok(Decision::Skip)
+        );
+        let went_on = m.snapshot().resumed.expect("a mark");
+        assert!(went_on.at > began.at, "marked again at the answer");
+        assert_eq!(went_on.bytes, 5);
     }
 
     #[test]
