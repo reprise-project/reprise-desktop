@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use reprise_login::accountipc::{self, Replies};
+use reprise_login::atomic;
 use reprise_login::backgrounds::{self, BACKGROUNDS, VIEWED};
 use reprise_login::config;
 use reprise_login::daemon::{
@@ -34,6 +35,7 @@ use repriselogin::frame::{self, FrameError};
 use repriselogin::front::{FRONT_SOCKET, FRONT_USER};
 use repriselogin::greeter::{ErrorKind, GreeterReply, GreeterRequest, UserEntry};
 use repriselogin::machine::MACHINE_CONFIG;
+use repriselogin::machine::firstlayout::{self, FIRST_LAYOUT};
 use repriselogin::session::SessionRequest;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
@@ -174,6 +176,11 @@ type Events = mpsc::UnboundedSender<Event>;
 async fn run() -> Result<(), String> {
     let config = config::load(Path::new(MACHINE_CONFIG));
     let remembered = Remembered::load(Path::new(STATE_PATH));
+    // The daemon starts from no first layout; its first greeting writes the one it runs.
+    match std::fs::remove_file(FIRST_LAYOUT) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => log::warn!("{FIRST_LAYOUT}: {e}"),
+        _ => {}
+    }
     let greeter = match users::lookup(GREETER_USER) {
         Ok(Some(account)) => account,
         _ => return Err(format!("there is no {GREETER_USER} account")),
@@ -762,6 +769,15 @@ impl Runtime {
             }
             Effect::Arm { timer, after } => self.timers.arm(timer, after, &self.events),
             Effect::Remember(remembered) => self.saver.remember(remembered),
+            Effect::FirstLayout(first) => {
+                let text = firstlayout::render(&first);
+                let path = Path::new(FIRST_LAYOUT);
+                if let Err(e) = atomic::replace(path, text.as_bytes(), 0o711, 0o644) {
+                    log::warn!("{FIRST_LAYOUT}: {e}; removed");
+                    // An older layout must not stay behind for a seed.
+                    let _ = std::fs::remove_file(path);
+                }
+            }
             Effect::Disallocate(vt) => vt::disallocate(vt),
             Effect::Log(level, text) => log::log!(level, "{text}"),
             Effect::ToFront(event) => self.front.borrow_mut().send(&event),

@@ -1327,6 +1327,7 @@ mod tests {
                     refresh_mhz: None,
                 },
                 quarters: 4,
+                monitor: String::new(),
             }],
         }
     }
@@ -1464,6 +1465,7 @@ mod tests {
                     refresh_mhz: None,
                 },
                 quarters,
+                monitor: String::new(),
             }],
         };
         let local = tokio::task::LocalSet::new();

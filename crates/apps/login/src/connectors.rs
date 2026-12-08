@@ -66,6 +66,7 @@ mod tests {
                 refresh_mhz: None,
             },
             quarters: 4,
+            monitor: String::new(),
         }
     }
 

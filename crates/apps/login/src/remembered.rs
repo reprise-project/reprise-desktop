@@ -84,6 +84,7 @@ mod tests {
                     refresh_mhz: Some(120_000),
                 },
                 quarters: 8,
+                monitor: "BOE|0x0BCA|".into(),
             }],
         };
         state.save(&path).unwrap();

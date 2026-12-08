@@ -386,7 +386,7 @@ fn main() {
     // Absolute, since children get it as REPRISE_CONFIG and may start in another directory.
     let config_path = std::path::absolute(&config_path).unwrap_or(config_path);
     reprisefs::configfile::set_path(Some(config_path.clone()));
-    startread::migrate(&config_path, cli.after_crash.is_none());
+    let first_login = startread::migrate(&config_path, cli.after_crash.is_none());
     let config_stamp = configwatch::stamp(&config_path);
     let (config, config_notice, config_file) = config::Config::load(cli.config.as_deref());
     config.warn_retired();
@@ -399,6 +399,7 @@ fn main() {
         config_path,
         config_stamp,
         config_notice,
+        first_login,
         &cli,
     ) {
         log::error!("{e}");
@@ -409,12 +410,14 @@ fn main() {
 /// Start the display and the backend, then run the event loop until it stops.
 /// A `config_notice` goes up as a balloon once the outputs are up. The command line says
 /// whether this start follows a crash of the same login (`crash`) and whether it was locked.
+/// A `first_login` start under reprise-login may take the login screen's display layout.
 fn run(
     config: config::Config,
     config_file: toml::Table,
     config_path: PathBuf,
     config_stamp: configwatch::Stamp,
     config_notice: Option<config::Notice>,
+    first_login: bool,
     cli: &Cli,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let after_crash = cli.after_crash.is_some();
@@ -433,6 +436,8 @@ fn run(
         event_loop.get_signal(),
         compositor::Host::Session,
     )?;
+    state.saved_layouts.may_seed =
+        first_login && std::env::var_os(repriselogin::SOCKET_ENV).is_some();
     sandbox::set_trusted(&state.config.clipboard.trusted_apps);
     // Before any lock: a lock raised while nsswitch hangs would leave the desktop on screen.
     lock::current_user();

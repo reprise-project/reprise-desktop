@@ -59,12 +59,24 @@ pub struct ShownOutput {
     pub mode: LoginMode,
     /// The scale in quarters, as [`LoginOutput`]'s.
     pub quarters: u8,
+    /// The monitor on the connector, as a session's saved layouts name it; empty from a session
+    /// that does not say.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub monitor: String,
+}
+
+/// The longest monitor id taken, in bytes.
+pub const MAX_MONITOR: usize = 256;
+
+/// Whether `id` could be a monitor id: at most [`MAX_MONITOR`] bytes, no control characters.
+pub fn monitor_ok(id: &str) -> bool {
+    id.len() <= MAX_MONITOR && !id.chars().any(char::is_control)
 }
 
 impl ShownOutput {
     /// Whether the login screen takes `outputs`: at most [`MAX_OUTPUTS`] connectors, each named
     /// once, with a mode and scale an `[[outputs]]` table could hold, the mode [`roomy`] at
-    /// scale 1.
+    /// scale 1, and a monitor id [`monitor_ok`] takes.
     pub fn layout_ok(outputs: &[ShownOutput]) -> bool {
         outputs.len() <= MAX_OUTPUTS
             && outputs.iter().enumerate().all(|(i, o)| {
@@ -72,6 +84,7 @@ impl ShownOutput {
                     && o.mode.fits()
                     && (4..=16).contains(&o.quarters)
                     && roomy(o.mode.width, o.mode.height, 4)
+                    && monitor_ok(&o.monitor)
                     && !outputs[..i].iter().any(|p| p.name == o.name)
             })
     }
@@ -545,6 +558,7 @@ mod tests {
                 refresh_mhz: Some(60_000),
             },
             quarters,
+            monitor: String::new(),
         }
     }
 
@@ -577,6 +591,18 @@ mod tests {
             !ShownOutput::layout_ok(&[fast]),
             "a refresh past 1000 Hz is refused"
         );
+        for (monitor, ok) in [
+            ("Dell|U2720Q|A1B2".to_string(), true),
+            ("x".repeat(MAX_MONITOR), true),
+            ("x".repeat(MAX_MONITOR + 1), false),
+            ("Dell\n|U2720Q|".to_string(), false),
+        ] {
+            let o = ShownOutput {
+                monitor: monitor.clone(),
+                ..shown("DP-1", FHD, 4)
+            };
+            assert_eq!(ShownOutput::layout_ok(&[o]), ok, "{monitor:?}");
+        }
     }
 
     #[test]

@@ -12,7 +12,8 @@ use repriselogin::greeter::{
     ErrorKind, GreeterReply, GreeterRequest, Greeting, Keyboard, Note, Notice, PowerAction,
     UserEntry,
 };
-use repriselogin::machine::{MachineConfig, ShownOutput};
+use repriselogin::machine::firstlayout::FirstOutput;
+use repriselogin::machine::{LoginOutput, MachineConfig, ShownOutput};
 use repriselogin::session::SessionRequest;
 use repriselogin::throttle::{Attempt, Throttle};
 use repriselogin::{GREETER_USER, Interface, frame};
@@ -247,6 +248,8 @@ pub enum Effect {
         after: Duration,
     },
     Remember(Remembered),
+    /// Replaces `FIRST_LAYOUT`.
+    FirstLayout(Vec<FirstOutput>),
     Disallocate(u16),
     Log(log::Level, String),
     ToFront(FrontEvent),
@@ -535,6 +538,8 @@ pub struct Daemon {
     cancelled: Option<Instant>,
     /// The uid each running worker's `Authenticated` gave, which its `Started` must match.
     authed: HashMap<WorkerId, u32>,
+    /// The layout last offered to `FIRST_LAYOUT` (the file is gone if that write failed); the daemon removes it as it starts.
+    first_written: Vec<FirstOutput>,
 }
 
 impl Daemon {
@@ -572,6 +577,7 @@ impl Daemon {
             resolves: 0,
             cancelled: None,
             authed: HashMap::new(),
+            first_written: Vec::new(),
         }
     }
 
@@ -885,8 +891,7 @@ impl Daemon {
             self.regreet = true;
         }
         if std::mem::take(&mut self.regreet) {
-            let greeting = self.greeting(world);
-            out.push(Effect::Reply(GreeterReply::Greeting(greeting)));
+            self.greet(world, &mut out);
         }
         out
     }
@@ -993,10 +998,7 @@ impl Daemon {
         out: &mut Vec<Effect>,
     ) {
         match request {
-            GreeterRequest::Hello => {
-                let greeting = self.greeting(world);
-                out.push(Effect::Reply(GreeterReply::Greeting(greeting)));
-            }
+            GreeterRequest::Hello => self.greet(world, out),
             GreeterRequest::CreateSession { user } => self.open(now, user, Purpose::Login, out),
             GreeterRequest::PostAuthResponse { response } => match &mut self.conversation {
                 Some(Conversation {
@@ -1137,6 +1139,32 @@ impl Daemon {
         } else {
             None
         }
+    }
+
+    /// Sends the greeter a greeting, after `FIRST_LAYOUT` is rewritten when its outputs or the
+    /// monitors on them changed.
+    fn greet(&mut self, world: &World, out: &mut Vec<Effect>) {
+        let greeting = self.greeting(world);
+        let first = self.first_layout(&greeting.outputs);
+        if self.first_written != first {
+            self.first_written = first.clone();
+            out.push(Effect::FirstLayout(first));
+        }
+        out.push(Effect::Reply(GreeterReply::Greeting(greeting)));
+    }
+
+    /// `outputs` with the monitor the console's last session had on each connector; a connector
+    /// it did not run is left out, since no monitor is known there.
+    fn first_layout(&self, outputs: &[LoginOutput]) -> Vec<FirstOutput> {
+        (outputs.iter())
+            .filter_map(|o| {
+                let shown = (self.remembered.last_outputs.iter()).find(|s| s.name == o.name)?;
+                Some(FirstOutput {
+                    monitor: Some(shown.monitor.clone()).filter(|m| !m.is_empty())?,
+                    output: o.clone(),
+                })
+            })
+            .collect()
     }
 
     /// The configured interface and outputs, else the console's last ones; users capped to fit

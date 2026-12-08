@@ -53,9 +53,10 @@ mod tests {
                         refresh_mhz: None,
                     },
                     quarters: 4,
+                    monitor: "Dell|U2720Q|".into(),
                 }],
             }),
-            br#"{"type":"outputs","outputs":[{"name":"DP-1","mode":{"width":1920,"height":1080,"refresh_mhz":null},"quarters":4}]}"#
+            br#"{"type":"outputs","outputs":[{"name":"DP-1","mode":{"width":1920,"height":1080,"refresh_mhz":null},"quarters":4,"monitor":"Dell|U2720Q|"}]}"#
         );
         assert_eq!(
             encode(&SessionReply::Refused).unwrap()[4..],
