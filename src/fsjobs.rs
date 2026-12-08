@@ -398,11 +398,20 @@ impl State {
             }
             TimeoutAction::Drop
         });
-        if let Err(e) = armed {
-            log::warn!("fsjobs: no deadline for {}: {}", action.title, e.error);
-        }
+        let armed = match armed {
+            Ok(token) => Some(token),
+            Err(e) => {
+                log::warn!("fsjobs: no deadline for {}: {}", action.title, e.error);
+                None
+            }
+        };
         let work = gated(gate, action.late, work);
-        self.spawn_pooled(actions, "file actions", tx, work)
+        let spawned = self.spawn_pooled(actions, "file actions", tx, work);
+        // The caller ends what it began when the spawn fails; a give-up would end it again.
+        if !spawned && let Some(token) = armed {
+            self.handle.remove(token);
+        }
+        spawned
     }
 
     /// Spawns `work` on the pool `pool` picks. When it is the first to wait, a timer checks that

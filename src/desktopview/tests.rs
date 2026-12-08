@@ -3069,9 +3069,11 @@ fn ctrl_z_leaves_a_different_file_that_took_the_renamed_ones_name() {
     assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), None);
 }
 
-#[test]
-fn a_second_ctrl_z_waits_for_the_first_and_undo_rename_keeps_the_cell() {
-    let (mut h, desk) = desktop_in("desktop-undo-serial", &[]);
+/// A desktop with fsjobs threads where New Folder, given the cell (300, 200), is renamed to Plans
+/// and the rename's thread has pushed its entry, while the loop has not landed it yet: no loop
+/// turn ran since the commit.
+fn plans_renamed_unlanded(name: &str) -> (crate::harness::Harness, std::path::PathBuf) {
+    let (mut h, desk) = desktop_in(name, &[]);
     crate::fsjobs::setup(&mut h.state);
     let view = h.state.desktop.as_mut().unwrap();
     view.auto_arrange = false;
@@ -3083,9 +3085,19 @@ fn a_second_ctrl_z_waits_for_the_first_and_undo_rename_keeps_the_cell() {
     view.positions.insert("New Folder".into(), (300, 200));
     view.rename.as_mut().unwrap().1.text = "Plans".into();
     h.state.commit_rename();
-    h.until("the rename", |s| {
-        s.desktop.as_ref().unwrap().undos.label() == Some("Undo Rename")
-    });
+    let pushed = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while h.state.desktop.as_ref().unwrap().undos.label() != Some("Undo Rename") {
+        assert!(std::time::Instant::now() < pushed, "the rename's entry");
+        std::thread::yield_now();
+    }
+    assert_eq!(h.state.desktop.as_ref().unwrap().renaming, 1);
+    (h, desk)
+}
+
+#[test]
+fn a_second_ctrl_z_waits_for_the_first_and_undo_rename_keeps_the_cell() {
+    let (mut h, desk) = plans_renamed_unlanded("desktop-undo-serial");
+    h.until("the rename", |s| s.desktop.as_ref().unwrap().renaming == 0);
     let undone = |s: &crate::compositor::State| !s.desktop.as_ref().unwrap().undoing;
 
     // Two presses with no loop turn between them: the second finds the first still running.
@@ -3100,6 +3112,37 @@ fn a_second_ctrl_z_waits_for_the_first_and_undo_rename_keeps_the_cell() {
     ctrl_z(&mut h);
     h.until("the second undo", undone);
     assert!(!desk.join("New Folder").exists());
+}
+
+#[test]
+fn ctrl_z_while_a_rename_lands_runs_once_it_landed_and_keeps_the_cell() {
+    let (mut h, desk) = plans_renamed_unlanded("desktop-undo-queued");
+    h.state.undo_icons_head();
+    let view = h.state.desktop.as_ref().unwrap();
+    assert!(!view.undoing, "the undo waits for the rename");
+    assert!(view.queued_undo.is_some());
+    h.until("the undo", |s| {
+        let v = s.desktop.as_ref().unwrap();
+        v.renaming == 0 && !v.undoing && v.undos.label() == Some("Undo New")
+    });
+    assert!(desk.join("New Folder").is_dir());
+    assert!(!desk.join("Plans").exists());
+    let view = h.state.desktop.as_ref().unwrap();
+    assert_eq!(view.positions.get("New Folder"), Some(&(300, 200)));
+    assert_eq!(view.queued_undo, None);
+}
+
+#[test]
+fn the_desktop_menu_opened_while_a_rename_lands_offers_undo() {
+    let (mut h, _) = plans_renamed_unlanded("desktop-undo-menu");
+    h.state.open_desktop_menu((600, 400));
+    let undo = h.state.menus[0].items.iter().find_map(|item| match item {
+        MenuItem::Entry { label, enabled, .. } if label == "Undo Rename" => Some(*enabled),
+        _ => None,
+    });
+    assert_eq!(undo, Some(true));
+    h.state.close_menu();
+    h.until("the rename", |s| s.desktop.as_ref().unwrap().renaming == 0);
 }
 
 #[test]

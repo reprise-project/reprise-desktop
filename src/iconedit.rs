@@ -606,6 +606,7 @@ impl State {
                 });
             }
             Box::new(move |state: &mut State| {
+                let mut state = RenameEnds(state);
                 match done {
                     Ok(Some(to)) => state.renamed(&entry.path, &to),
                     Ok(None) => state.rescan_desktop(),
@@ -617,7 +618,6 @@ impl State {
                         ));
                     }
                 }
-                state.desktop_rename_ended();
             })
         });
         if !spawned {
@@ -668,7 +668,8 @@ impl State {
     /// error box says why, and an item its Recycle Bin refuses asks to be deleted for good
     /// ([`Dialog::ask_undo_erase`]). Anything else runs in Explorer
     /// ([`State::undo_in_explorer`]), with its progress and Cancel. Undo stays greyed while a
-    /// reversal that outlived its deadline holds the history.
+    /// reversal that outlived its deadline holds the history. Asked while one of the desktop's own
+    /// renames has not landed, it waits for the last to land ([`DesktopView::queued_undo`]).
     pub fn undo_icons(&mut self, entry: EntryId) {
         self.undo_desktop(entry, false);
     }
@@ -686,6 +687,10 @@ impl State {
         let Some(view) = self.desktop.as_mut() else {
             return;
         };
+        if view.renaming > 0 {
+            view.queued_undo = Some((entry, erase));
+            return;
+        }
         let dir = view.dir.clone();
         view.undoing = true;
         let history = view.undos.clone();
@@ -759,14 +764,19 @@ impl State {
         self.desktop_rename_started();
         let spawned = self.spawn_fs_action(action, move |gate| {
             let done = reverse(gate);
-            Box::new(move |state: &mut State| {
-                done(state);
-                state.desktop_rename_ended();
-            })
+            Box::new(move |state: &mut State| done(&mut RenameEnds(state)))
         });
         if !spawned {
             self.undo_ended();
             self.desktop_rename_ended();
+        }
+    }
+
+    /// The last of the desktop's own renames landed or gave up: an Undo asked meanwhile runs, and
+    /// finds its entry no longer on top when the history changed otherwise.
+    pub(crate) fn run_queued_undo(&mut self) {
+        if let Some((entry, erase)) = self.desktop.as_mut().and_then(|v| v.queued_undo.take()) {
+            self.undo_desktop(entry, erase);
         }
     }
 
@@ -775,6 +785,29 @@ impl State {
         if let Some(view) = self.desktop.as_mut() {
             view.undoing = false;
         }
+    }
+}
+
+/// Ends one of the desktop's own renames ([`State::desktop_rename_ended`]) when dropped, so a
+/// panic in its landing still ends it.
+struct RenameEnds<'a>(&'a mut State);
+
+impl std::ops::Deref for RenameEnds<'_> {
+    type Target = State;
+    fn deref(&self) -> &State {
+        self.0
+    }
+}
+
+impl std::ops::DerefMut for RenameEnds<'_> {
+    fn deref_mut(&mut self) -> &mut State {
+        self.0
+    }
+}
+
+impl Drop for RenameEnds<'_> {
+    fn drop(&mut self) {
+        self.0.desktop_rename_ended();
     }
 }
 

@@ -145,8 +145,9 @@ pub struct DesktopView {
     scanning: bool,
     rescan_again: bool,
     /// The desktop's own renames running, and whether the read running when one began is to be
-    /// dropped ([`State::desktop_rename_started`]).
-    renaming: usize,
+    /// dropped ([`State::desktop_rename_started`]). An Undo asked meanwhile waits in
+    /// `queued_undo`.
+    pub(crate) renaming: usize,
     stale: bool,
     /// The icon size the last read decoded the icon files at, and the icon cache's
     /// `file_drops` after it put them in: a change in either means a read again.
@@ -164,6 +165,9 @@ pub struct DesktopView {
     pub(crate) undos: reprisefs::undo::SharedUndo,
     /// A desktop Undo runs on a file action; Ctrl+Z waits for it.
     pub(crate) undoing: bool,
+    /// The entry an Undo asked for while a rename had not landed, and whether it erases: its thread
+    /// pushes the entry before the icon's cell follows the name ([`State::run_queued_undo`]).
+    pub(crate) queued_undo: Option<(reprisefs::undo::EntryId, bool)>,
     /// The item New just made: once a scan lists it, it is selected and its rename begins.
     made: Option<String>,
     /// New's template rows: the Templates folder's files as the last scan read them.
@@ -481,6 +485,7 @@ fn create_with(
             false => reprisefs::undo::SharedUndo::session(),
         },
         undoing: false,
+        queued_undo: None,
         made: None,
         templates: Vec::new(),
         pictures: pictures::Pictures::default(),
