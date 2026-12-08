@@ -393,6 +393,43 @@ fn type_ahead_jumps_to_the_next_match() {
     );
 }
 
+#[test]
+fn list_and_details_fade_a_cut_or_hidden_entrys_icon() {
+    let red = Color::rgb(255, 0, 0);
+    for mode in [Mode::List, Mode::Details] {
+        let mut sv = view(3);
+        sv.mode = mode;
+        for e in &mut sv.entries {
+            e.icon = Some(Rc::new(square(16, red)));
+        }
+        sv.entries[1].cut = true;
+        sv.entries[2].hidden = true;
+        let (c, _, _) = render(&sv, Rect::new(0, 0, 400, 120));
+        let solid = (0..120)
+            .flat_map(|y| (0..400).map(move |x| (x, y)))
+            .filter(|&(x, y)| c.get(x, y) == red.argb())
+            .count();
+        assert_eq!(
+            solid,
+            16 * 16,
+            "{mode:?}: only the plain entry's icon is solid red"
+        );
+        let half_red = |p: u32| {
+            let (r, g, b) = ((p >> 16) & 0xff, (p >> 8) & 0xff, p & 0xff);
+            r == 0xff && g == b && (0x60..=0xa0).contains(&g)
+        };
+        let faded = (0..120)
+            .flat_map(|y| (0..400).map(move |x| (x, y)))
+            .filter(|&(x, y)| half_red(c.get(x, y)))
+            .count();
+        assert_eq!(
+            faded,
+            2 * 16 * 16,
+            "{mode:?}: the cut and hidden entries' icons draw at half strength"
+        );
+    }
+}
+
 /// List and Details draw an entry's 16 px icon at 100% and its 32 px one at 200%, in a
 /// column grown to 32 px with the name starting past it.
 /// A selected name keeps the same gap from its icon in List as in Details: the highlight starts

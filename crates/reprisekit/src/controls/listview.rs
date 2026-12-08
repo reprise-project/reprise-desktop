@@ -184,6 +184,11 @@ pub trait Rows {
         let _ = row;
         None
     }
+    /// Row `row`'s icon is drawn at half strength: a file cut to the clipboard or hidden.
+    fn faded(&self, row: usize) -> bool {
+        let _ = row;
+        false
+    }
 }
 
 /// A row's place in a tree drawn down the first column.
@@ -1540,13 +1545,22 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
                     }
                     let shift = tree_shift(branch, lay.text);
                     if let Some(ic) = lv.rows.icon_in(i, icon_w, s) {
-                        let ic = &*crate::icon::on_ground(ic, cs.window, cs.window_text, s);
+                        let mut half;
+                        let ic = match lv.rows.faded(i) {
+                            true => {
+                                half = ic.clone();
+                                half.fade(1, 2);
+                                &half
+                            }
+                            false => ic,
+                        };
+                        let ic = crate::icon::on_ground(ic, cs.window, cs.window_text, s);
                         let dx = match icon_w > ICON_PX {
                             true => (icon_w * s - ic.width as i32).max(0) / 2,
                             false => 0,
                         };
                         let ix = cx + (ICON_X + shift) * s + dx;
-                        c.blit_over(ix, y + (row_h - ic.height as i32) / 2, ic);
+                        c.blit_over(ix, y + (row_h - ic.height as i32) / 2, &ic);
                     }
                     let name_x = name_x(icon_w) + shift;
                     (cx + name_x * s, cw - name_x * s - 2 * s)
