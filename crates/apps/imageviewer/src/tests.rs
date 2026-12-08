@@ -362,6 +362,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             bytes: 10,
             dpi: None,
             rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
+            over: save::Over::Never,
             fingerprint: 0,
             animated_file: false,
         }),
@@ -380,6 +381,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             bytes: 1,
             dpi: None,
             rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
+            over: save::Over::Never,
             fingerprint: 0,
             animated_file: false,
         }),
@@ -462,6 +464,7 @@ fn a_format_the_desktop_cannot_show_greys_set_as_background() {
         bytes: 0,
         dpi: None,
         rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
+        over: save::Over::Never,
         fingerprint: 0,
         animated_file: false,
     });
@@ -1677,9 +1680,21 @@ mod saving {
     fn a_png_or_an_animated_png_turns_on_screen_only_and_leaves_its_file() {
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = test_ctx();
-        for (name, bytes, animated, turned) in [
-            ("still.png", see_through_png(), false, "2 x 4"),
-            ("spin.png", apng(), true, "2 x 6"),
+        for (name, bytes, animated, turned, note) in [
+            (
+                "still.png",
+                see_through_png(),
+                false,
+                "2 x 4",
+                "Leaving the picture asks to save the turn.",
+            ),
+            (
+                "spin.png",
+                apng(),
+                true,
+                "2 x 6",
+                "Only a JPEG turns in its file.",
+            ),
         ] {
             let path = dir.path().join(name);
             std::fs::write(&path, &bytes).unwrap();
@@ -1689,7 +1704,7 @@ mod saving {
             assert!(v.saving.is_none() && v.questions.is_empty(), "{name}");
             assert_eq!(v.view.turns, 1, "{name}");
             assert_eq!(v.status_texts(&ctx)[2], turned, "{name}");
-            assert_eq!(v.status_texts(&ctx)[0], "Only a JPEG turns in its file.");
+            assert_eq!(v.status_texts(&ctx)[0], note, "{name}");
             let flip = &v.bar.menus[menu::title::IMAGE][menu::row::FLIP_H];
             assert!(matches!(flip, MenuItem::Entry { enabled: false, .. }));
             v.command(menu::title::IMAGE, menu::row::FLIP_H, &ctx);
@@ -1831,6 +1846,204 @@ mod saving {
         v.saveas_picked(other.path().join("turned.png"));
         land(&mut v, &mut ctx);
         assert_eq!(v.folder.current(), Some(a.as_path()));
+    }
+
+    /// A 4x2 PNG, 16 bits a channel when `deep`, with an `extra` chunk: iCCP, eXIf or tEXt.
+    fn png_with(deep: bool, extra: &str) -> Vec<u8> {
+        let mut info = png::Info::with_size(4, 2);
+        info.color_type = png::ColorType::Rgba;
+        info.bit_depth = match deep {
+            true => png::BitDepth::Sixteen,
+            false => png::BitDepth::Eight,
+        };
+        match extra {
+            "iCCP" => info.icc_profile = Some(vec![7; 64].into()),
+            "eXIf" => info.exif_metadata = Some(b"MM\0*\0\0\0\x08\0\0".to_vec().into()),
+            _ => {}
+        }
+        let mut out = Vec::new();
+        let mut enc = png::Encoder::with_info(&mut out, info).unwrap();
+        if extra == "tEXt" {
+            enc.add_text_chunk("Comment".into(), "hello".into())
+                .unwrap();
+        }
+        let mut w = enc.write_header().unwrap();
+        let len = 4 * 2 * 4 * if deep { 2 } else { 1 };
+        let px: Vec<u8> = (0..len).map(|i| (i * 37 % 256) as u8 | 0x81).collect();
+        w.write_image_data(&px).unwrap();
+        w.finish().unwrap();
+        out
+    }
+
+    #[test]
+    fn closing_on_a_turned_png_asks_once_and_yes_writes_it_over_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        std::fs::write(&path, see_through_png()).unwrap();
+        let want = rgba(&path);
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert_eq!(
+            question(&v).as_deref(),
+            Some("Do you want to save the turned picture to a.png?")
+        );
+        let r = press_button(&mut v, &mut ctx, 0);
+        assert!(!r.quit && v.saveas.is_none(), "Yes opens no Save As");
+        assert!(land(&mut v, &mut ctx).quit, "written, the close goes on");
+        let got = rgba(&path);
+        assert_eq!(got.dimensions(), (2, 4));
+        let turned = Orient::CW.apply(want.as_raw().as_chunks::<4>().0, (4, 2));
+        assert!(
+            got.as_raw().as_chunks::<4>().0 == turned.as_slice(),
+            "every colour and alpha as it was"
+        );
+        let names = std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(names, 1, "no temporary file left");
+    }
+
+    #[test]
+    fn yes_on_a_step_writes_the_turned_png_then_steps() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a.png"), dir.path().join("b.png"));
+        std::fs::write(&a, see_through_png()).unwrap();
+        std::fs::write(&b, see_through_png()).unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(a.clone());
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.go(Step::Next);
+        press_button(&mut v, &mut ctx, 0);
+        assert!(!land(&mut v, &mut ctx).quit);
+        assert_eq!(rgba(&a).dimensions(), (2, 4));
+        assert_eq!(v.folder.current(), Some(b.as_path()));
+        assert_eq!(v.view.turns, 0);
+    }
+
+    #[test]
+    fn a_turned_png_a_save_over_would_lose_from_names_the_loss_and_yes_opens_save_as() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_ctx();
+        let details = "Details such as Exif and text would be dropped.";
+        for (name, bytes, lost) in [
+            (
+                "deep",
+                png_with(true, ""),
+                "Its 16 bits a channel would drop to 8.",
+            ),
+            (
+                "profile",
+                png_with(false, "iCCP"),
+                "Its color profile would be dropped.",
+            ),
+            ("exif", png_with(false, "eXIf"), details),
+            ("text", png_with(false, "tEXt"), details),
+            ("spin", apng(), "Only the frame shown would be kept."),
+        ] {
+            let path = dir.path().join(format!("{name}.png"));
+            std::fs::write(&path, &bytes).unwrap();
+            let mut v = opened(path.clone());
+            ctrl(&mut v, u32::from(b'r'), &mut ctx);
+            v.event(MAIN, Event::CloseRequest, &mut ctx);
+            let want = format!(
+                "{name}.png is turned on screen only. Saving it turned over its file would lose \
+                 part of it:\n\n{lost}\n\nDo you want to save the turned picture under a name you \
+                 choose?"
+            );
+            assert_eq!(question(&v), Some(want), "{name}");
+            let r = press_button(&mut v, &mut ctx, 0);
+            assert!(!r.quit && v.saveas.is_some(), "{name}: Yes opens Save As");
+            assert!(v.saving.is_none(), "{name}");
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                bytes,
+                "{name} is left as it was"
+            );
+        }
+    }
+
+    #[test]
+    fn a_png_changed_after_it_opened_is_not_written_over_on_leaving_its_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        std::fs::write(&path, see_through_png()).unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        let now = png_with(false, "");
+        std::fs::write(&path, &now).unwrap();
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        press_button(&mut v, &mut ctx, 0);
+        assert!(!land(&mut v, &mut ctx).quit, "the viewer stays");
+        assert_eq!(std::fs::read(&path).unwrap(), now);
+        assert_eq!(
+            error(&v).as_deref(),
+            Some("a.png changed after it was opened, so it was not turned. It now shows as it is.")
+        );
+    }
+
+    #[test]
+    fn cancel_or_no_on_the_question_over_a_turned_png_leaves_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        std::fs::write(&path, see_through_png()).unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        press_button(&mut v, &mut ctx, 2);
+        assert!(v.questions.is_empty() && v.saving.is_none(), "Cancel stays");
+        assert_eq!(v.view.turns, 1);
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert!(press_button(&mut v, &mut ctx, 1).quit, "No closes");
+        assert_eq!(std::fs::read(&path).unwrap(), see_through_png());
+    }
+
+    #[test]
+    fn a_read_only_turned_png_asks_and_yes_opens_save_as() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        std::fs::write(&path, see_through_png()).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert_eq!(
+            question(&v).as_deref(),
+            Some("a.png is turned on screen only. Do you want to save the turned picture?")
+        );
+        press_button(&mut v, &mut ctx, 0);
+        assert!(
+            v.saveas.is_some() && v.saving.is_none(),
+            "Yes opens Save As"
+        );
+    }
+
+    #[test]
+    fn a_turned_png_that_fails_to_save_over_keeps_its_turn_and_then_asks_for_save_as() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        std::fs::write(&path, see_through_png()).unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        v.encoder = |_, _, _, _| Err("the disk is full".into());
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        press_button(&mut v, &mut ctx, 0);
+        assert!(!land(&mut v, &mut ctx).quit, "the viewer stays");
+        assert_eq!(
+            error(&v).as_deref(),
+            Some("Cannot save a.png: the disk is full")
+        );
+        assert_eq!(v.view.turns, 1, "the turn stays");
+        assert_eq!(std::fs::read(&path).unwrap(), see_through_png());
+        v.leave(save::Leave::Quit);
+        assert_eq!(
+            question(&v).as_deref(),
+            Some("a.png is turned on screen only. Do you want to save the turned picture?"),
+            "the next Yes opens Save As"
+        );
     }
 
     #[test]

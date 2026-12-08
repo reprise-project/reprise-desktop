@@ -1,5 +1,6 @@
-//! File > Save As, Resize's Save As, and Rotate and Flip written to a JPEG's orientation
-//! (docs/programs.md has what each type gets). Each write runs on a worker while the windows
+//! File > Save As, Resize's Save As, Rotate and Flip written to a JPEG's orientation, and a
+//! PNG's turn written over its file on leaving it when nothing is lost (docs/programs.md has what
+//! each type gets). Each write runs on a worker while the windows
 //! take no input, and acts on the picture as it was when it was asked for. A file that changed
 //! since it opened is read again: Save As writes it as it is now, and a turn writes nothing and
 //! shows it as it is now.
@@ -13,7 +14,7 @@ use repriseapp::asks::Answer;
 use repriseapp::decode::{Budget, Decoders};
 use repriseapp::filedlg::{Driven, taken};
 use repriseapp::saveas::{self, Worker};
-use reprisefs::stillfile::{self, Pixels, Still};
+use reprisefs::stillfile::{self, Pixels, PngLevel, Still};
 use reprisekit::controls::dlgtemplate::{self, Template};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use reprisekit::controls::msgbox;
@@ -85,6 +86,76 @@ impl Rewrite {
     }
 }
 
+/// Whether a picture turned on screen only is saved over its own file on leaving it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Over {
+    /// An 8-bit PNG holding nothing but its pixels: Yes writes it over its file.
+    Whole,
+    /// A PNG that coding again would lose these from: Yes opens Save As.
+    Loses(Losses),
+    /// Not a PNG, a PNG whose chunks cannot be read or with bytes past its end, a read-only file,
+    /// or one a write over failed for: Yes opens Save As.
+    Never,
+}
+
+/// What a PNG written again as 8-bit RGBA with no other chunks drops from a file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Losses {
+    pub deep: bool,
+    pub profile: bool,
+    pub details: bool,
+    pub animated: bool,
+}
+
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+impl Over {
+    /// Reads the chunks of the file's `bytes`. Only the pixels' chunks are kept by coding the
+    /// picture again; every other chunk is lost, and an unreadable or unknown critical one, or
+    /// bytes after the end, mean the file is never written over.
+    pub fn of(bytes: &[u8]) -> Over {
+        let Some(mut rest) = bytes.strip_prefix(PNG_SIGNATURE) else {
+            return Over::Never;
+        };
+        let mut lost = Losses::default();
+        let mut first = true;
+        loop {
+            let Some((head, tail)) = rest.split_first_chunk::<8>() else {
+                return Over::Never;
+            };
+            let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+            let kind = &head[4..];
+            let Some((data, tail)) = tail.split_at_checked(len) else {
+                return Over::Never;
+            };
+            let Some((_crc, tail)) = tail.split_at_checked(4) else {
+                return Over::Never;
+            };
+            if first != (kind == b"IHDR") {
+                return Over::Never;
+            }
+            first = false;
+            match kind {
+                b"IHDR" if data.len() == 13 => lost.deep = data[8] == 16,
+                b"PLTE" | b"tRNS" | b"IDAT" => {}
+                b"IEND" if tail.is_empty() => break,
+                b"IEND" => return Over::Never,
+                b"acTL" | b"fcTL" | b"fdAT" => lost.animated = true,
+                b"iCCP" | b"sRGB" | b"gAMA" | b"cHRM" | b"cICP" | b"mDCV" | b"cLLI" => {
+                    lost.profile = true
+                }
+                _ if kind[0].is_ascii_lowercase() => lost.details = true,
+                _ => return Over::Never,
+            }
+            rest = tail;
+        }
+        match lost == Losses::default() {
+            true => Over::Whole,
+            false => Over::Loses(lost),
+        }
+    }
+}
+
 /// The picture a write acts on, taken when it was asked for.
 #[derive(Clone)]
 pub(crate) struct Shown {
@@ -121,10 +192,10 @@ pub(crate) enum Leave {
 }
 
 /// A question's payload: Save As replacing a file written as a type, or leaving an unsaved
-/// turn.
+/// turn, which Yes writes over its file or opens Save As for.
 pub(crate) enum Question {
     Replace(PathBuf, Still),
-    Leave(Leave),
+    Leave(Leave, Over),
 }
 
 /// Save As's dialog and the picture it was opened on.
@@ -141,6 +212,8 @@ pub(crate) struct Saving {
     path: PathBuf,
     /// The main window's close box was pressed meanwhile: the viewer quits once the write ends.
     pub(crate) close: bool,
+    /// Where the viewer goes once a turn written over its file on leaving it lands.
+    then: Option<Leave>,
 }
 
 pub(crate) enum Saved {
@@ -251,6 +324,41 @@ fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
     write(&from.path, &bytes)?;
     Ok(Saved::Turned {
         canvas: faced(&from.frame, by),
+        bytes: bytes.len() as u64,
+        fingerprint: fingerprint(&bytes),
+    })
+}
+
+/// Writes `from`'s PNG turned as shown over its file, decoded again from the file so no pixel
+/// passes through the screen's copy, once its new coding reads back as the same pixels. Writes
+/// nothing when the file changed after it opened.
+fn turn_png(from: &Shown, encode: Encoder) -> Result<Saved, String> {
+    let file = read(&from.path)?;
+    if fingerprint(&file) != from.fingerprint {
+        return Ok(Saved::Changed);
+    }
+    let not_whole = || tr!("turn-not-whole");
+    if Over::of(&file) != Over::Whole {
+        return Err(not_whole());
+    }
+    let decode = |b: &[u8]| {
+        image::load_from_memory_with_format(b, image::ImageFormat::Png).map(|i| i.to_rgba8())
+    };
+    let img = decode(&file).map_err(|_| tr!("turn-unreadable"))?;
+    drop(file);
+    let (w, h) = img.dimensions();
+    let px = from.by.apply(img.as_raw().as_chunks::<4>().0, (w, h));
+    drop(img);
+    let (w, h) = from.by.size((w, h));
+    let turned = RgbaImage::from_raw(w, h, px.into_flattened()).expect("4 bytes a pixel");
+    let bytes = encode_rgba(&turned, &Still::Png(PngLevel::Default), encode)?;
+    if decode(&bytes).ok().as_ref() != Some(&turned) {
+        return Err(not_whole());
+    }
+    drop(turned);
+    write(&from.path, &bytes)?;
+    Ok(Saved::Turned {
+        canvas: faced(&from.frame, from.by),
         bytes: bytes.len() as u64,
         fingerprint: fingerprint(&bytes),
     })
@@ -370,7 +478,11 @@ impl Viewer {
                     _ => return Reply::none(),
                 };
                 self.view.turn(cw);
-                self.note = Some(tr!("turned-on-screen", why = why.key()));
+                let why = match (why, self.over()) {
+                    (Why::Type, Over::Whole) => "over",
+                    _ => why.key(),
+                };
+                self.note = Some(tr!("turned-on-screen", why = why));
                 Reply::redraw()
             }
             None => Reply::none(),
@@ -406,6 +518,7 @@ impl Viewer {
                     job,
                     path,
                     close: false,
+                    then: None,
                 })
             }
             Err(e) => self.save_failed(&path, e.to_string()),
@@ -429,7 +542,10 @@ impl Viewer {
     pub(crate) fn save_woke(&mut self) -> Option<Reply> {
         let done = self.saving.as_ref()?.job.ended()?;
         let Saving {
-            path, mut close, ..
+            path,
+            mut close,
+            then,
+            ..
         } = self.saving.take()?;
         match done {
             Ok(Saved::As) => match self.saveas.take().and_then(|s| s.then) {
@@ -458,7 +574,16 @@ impl Viewer {
                 canvas,
                 bytes,
                 fingerprint,
-            }) => self.turned(&path, canvas, bytes, fingerprint),
+            }) => {
+                self.turned(&path, canvas, bytes, fingerprint);
+                match then {
+                    Some(Leave::Quit) => close = true,
+                    Some(to) => {
+                        self.go_to(to);
+                    }
+                    None => {}
+                }
+            }
             Ok(Saved::Changed) => {
                 self.fail(&tr!("file-changed", name = reprisefs::bincap::label(&path)));
                 if self.folder.current() == Some(path.as_path()) {
@@ -466,6 +591,11 @@ impl Viewer {
                 }
             }
             Err(e) => {
+                if then.is_some()
+                    && let Some(p) = &mut self.picture
+                {
+                    p.over = Over::Never;
+                }
                 if close && self.turn_unsaved() {
                     close = false;
                     if let Some(s) = &mut self.saveas {
@@ -534,10 +664,19 @@ impl Viewer {
         self.view.turns != 0 && matches!(self.rewrite(), Some(Rewrite::ScreenOnly(_)))
     }
 
-    /// Goes `to`, asking first while the picture is turned on screen only: Yes opens Save As
-    /// and goes on once the picture is saved (to the saved copy when the step goes nowhere), No
-    /// goes and drops the turn, Cancel stays. With Save As already up, a close waits for its
-    /// save and a step does nothing.
+    /// Whether the shown picture's turn on screen may be written over its file.
+    fn over(&self) -> Over {
+        match (self.rewrite(), &self.picture) {
+            (Some(Rewrite::ScreenOnly(Why::Type)), Some(p)) => p.over,
+            _ => Over::Never,
+        }
+    }
+
+    /// Goes `to`, asking first while the picture is turned on screen only. Yes writes the turn
+    /// over the file when [`Over::Whole`], else opens Save As, naming what a save over the file
+    /// would lose; either goes on once the picture is saved (to the saved copy when the step
+    /// goes nowhere). No goes and drops the turn, Cancel stays. With Save As already up, a close
+    /// waits for its save and a step does nothing.
     pub(crate) fn leave(&mut self, to: Leave) -> Reply {
         if !self.turn_unsaved() {
             return self.go_to(to);
@@ -548,14 +687,37 @@ impl Viewer {
             }
             return Reply::none();
         }
-        if (self.questions.iter()).any(|(_, q)| matches!(q, Question::Leave(_))) {
+        if (self.questions.iter()).any(|(_, q)| matches!(q, Question::Leave(..))) {
             return Reply::none();
         }
         let name = (self.folder.current())
             .map(reprisefs::bincap::label)
             .unwrap_or_default();
+        let over = self.over();
+        let text = match over {
+            Over::Whole => tr!("save-turn-over", name = name),
+            Over::Loses(l) => {
+                let lines = [
+                    (l.deep, "deep"),
+                    (l.profile, "profile"),
+                    (l.details, "details"),
+                    (l.animated, "animated"),
+                ];
+                let lost: Vec<_> = (lines.into_iter())
+                    .filter(|(lost, _)| *lost)
+                    .map(|(_, what)| tr!("turn-loss", what = what))
+                    .collect();
+                [
+                    tr!("save-turn-loses", name = name),
+                    lost.join("\n"),
+                    tr!("save-turn-copy"),
+                ]
+                .join("\n\n")
+            }
+            Over::Never => tr!("save-turn", name = name),
+        };
         let fields = msgbox::Fields {
-            text: tr!("save-turn", name = name),
+            text,
             icon: self.warn_icon.clone(),
             buttons: vec![dlgtemplate::yes(), dlgtemplate::no(), kit_tr!("cancel")],
             default: 0,
@@ -564,7 +726,7 @@ impl Viewer {
             max_w: 0,
         };
         let b = MsgBox::on_template(tr!("name"), Template::MessageBox, fields);
-        self.questions.ask(b, Question::Leave(to));
+        self.questions.ask(b, Question::Leave(to, over));
         Reply::redraw_all()
     }
 
@@ -589,14 +751,25 @@ impl Viewer {
             .event(win, &ev, &self.dialog_text, &self.forms)
         {
             Answer::Closed(Question::Replace(path, how), Some(0)) => self.save_as(path, how),
-            Answer::Closed(Question::Leave(to), Some(0)) => {
+            Answer::Closed(Question::Leave(to, Over::Whole), Some(0)) => {
+                let Some(from) = self.shown() else {
+                    return Reply::redraw_all();
+                };
+                let encode = self.encoder;
+                self.start_save(from.path.clone(), move || turn_png(&from, encode));
+                if let Some(s) = &mut self.saving {
+                    s.then = Some(to);
+                }
+                Reply::redraw_all()
+            }
+            Answer::Closed(Question::Leave(to, _), Some(0)) => {
                 self.saveas_dialog();
                 if let Some(s) = &mut self.saveas {
                     s.then = Some(to);
                 }
                 Reply::redraw_all()
             }
-            Answer::Closed(Question::Leave(to), Some(1)) => self.go_to(to),
+            Answer::Closed(Question::Leave(to, _), Some(1)) => self.go_to(to),
             Answer::Closed(..) => Reply::redraw_all(),
             Answer::Redraw => Reply::redraw(),
             Answer::None => Reply::none(),
@@ -633,5 +806,58 @@ mod tests {
         assert_eq!(Rewrite::of(&png), Rewrite::ScreenOnly(Why::Type));
         let bmp = encode(Pixels::Rgb(&[0; 12]), 2, 2, &Still::Bmp).unwrap();
         assert_eq!(Rewrite::of(&bmp), Rewrite::ScreenOnly(Why::Type));
+    }
+
+    #[test]
+    fn only_a_png_of_pixel_chunks_alone_is_written_over_whole() {
+        let png = encode(Pixels::Rgba(&[9; 16]), 2, 2, &saveas::types(90)[0]).unwrap();
+        assert_eq!(Over::of(&png), Over::Whole);
+        let bmp = encode(Pixels::Rgb(&[0; 12]), 2, 2, &Still::Bmp).unwrap();
+        assert_eq!(Over::of(&bmp), Over::Never, "not a PNG");
+        assert_eq!(Over::of(&png[..png.len() - 6]), Over::Never, "cut short");
+        let after_ihdr = |kind: &[u8; 4]| {
+            let mut b = png[..33].to_vec();
+            b.extend([0, 0, 0, 0]);
+            b.extend(kind);
+            b.extend([0, 0, 0, 0]);
+            b.extend(&png[33..]);
+            b
+        };
+        assert_eq!(
+            Over::of(&after_ihdr(b"ABCD")),
+            Over::Never,
+            "an unknown critical chunk"
+        );
+        let trailer = [&png[..], b"PK\x03\x04"].concat();
+        assert_eq!(Over::of(&trailer), Over::Never, "bytes past the end");
+        let lost = |kinds: &[&[u8; 4]]| {
+            let mut b = png.clone();
+            for k in kinds {
+                b = [&b[..33], &after_ihdr(k)[33..45], &b[33..]].concat();
+            }
+            Over::of(&b)
+        };
+        assert_eq!(
+            lost(&[b"pHYs", b"gAMA"]),
+            Over::Loses(Losses {
+                profile: true,
+                details: true,
+                ..Losses::default()
+            })
+        );
+        assert_eq!(
+            lost(&[b"sRGB"]),
+            Over::Loses(Losses {
+                profile: true,
+                ..Losses::default()
+            })
+        );
+        assert_eq!(
+            lost(&[b"acTL"]),
+            Over::Loses(Losses {
+                animated: true,
+                ..Losses::default()
+            })
+        );
     }
 }
