@@ -215,6 +215,47 @@ fn a_delete_that_purges_the_bin_drops_the_purged_items_undo() {
     assert!(ex.dialog().is_none(), "no error box");
 }
 
+#[test]
+fn undoing_a_delete_that_erased_its_own_first_items_puts_back_the_rest() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let data_home = DataHome::set(home.path());
+    data_home.recycle_bin("max_percent = 1\n");
+    let dir = home.path().join("folder");
+    std::fs::create_dir(&dir).expect("mkdir");
+    let cap = reprisefs::bincap::drive_size(home.path()) / 100;
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let paths: Vec<_> = ["z.iso", "a.iso", "m.iso"]
+        .into_iter()
+        .map(|name| {
+            let path = dir.join(name);
+            std::fs::File::create(&path)
+                .and_then(|f| f.set_len(cap * 2 / 5))
+                .expect("a sparse file");
+            path
+        })
+        .collect();
+
+    ex.delete_now(&paths, &[], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let binned = |p: &PathBuf| {
+        let name = p.file_name().expect("a name");
+        home.path().join("Trash/files").join(name).exists()
+    };
+    let kept: Vec<&PathBuf> = paths.iter().filter(|p| binned(p)).collect();
+    assert_eq!(kept.len(), 2, "one was erased to make room");
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+
+    for p in kept {
+        assert!(p.exists(), "{} is back", p.display());
+    }
+    assert!(ex.dialog().is_none(), "no error box");
+    assert_eq!(ex.undo, None);
+}
+
 /// An item bigger than its whole Recycle Bin (1% of the drive here) raises "too big for the Recycle
 /// Bin" before anything is deleted: No leaves it and trashes the rest of the batch, Yes erases it.
 #[test]

@@ -394,12 +394,14 @@ pub(crate) fn took(root: &Path, t: &crate::trash::Trashed, size: u64, before: u6
     remember(root, before.saturating_add(size));
 }
 
-/// Drops the `directorysizes` line of `files`, an entry of a trash's `files/` that left it.
+/// Drops the `directorysizes` line of `files`, an entry of a trash's `files/` that left it or lost
+/// part of what it held, and the trash's cached total, so the next count walks it again.
 pub(crate) fn gone(files: &Path) {
     let (Some(name), Some(root)) = (files.file_name(), files.parent().and_then(Path::parent))
     else {
         return;
     };
+    lock(&TOTALS).get_or_insert_default().remove(root);
     let Ok(bin) = BinDir::open(root) else {
         return;
     };

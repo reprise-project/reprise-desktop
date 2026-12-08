@@ -10,6 +10,9 @@
 //!
 //! A copy into its own folder never asks ("Copy of x"); nor do shortcuts and
 //! launchers, which number past a taken name.
+//!
+//! A Restore from the Recycle Bin asks the same ([`restore_clashes`]), but its Yes sends each
+//! file it replaces to the bin first ([`crate::trash::restore_over`]).
 
 use crate::ops::DropOp;
 use std::collections::BTreeMap;
@@ -157,6 +160,37 @@ pub fn clashes<'a>(
         .map(|(src, op, is_app)| {
             let first = src.file_name().is_none_or(|n| seen.insert(n.to_owned()));
             clash_among(src, dir, op, is_app, &names).filter(|_| first)
+        })
+        .collect()
+}
+
+/// The clash of each Recycle Bin item restoring to its original path, as `(files/ entry, original)`
+/// (None for an item with no record), as [`clashes`] finds a cut's: a file onto a file, or a
+/// folder onto a folder with the files its merge would put over a file. A later item with an
+/// earlier one's original path never asks: it comes back numbered.
+pub fn restore_clashes<'a>(
+    items: impl IntoIterator<Item = (&'a Path, Option<&'a Path>)>,
+) -> Vec<Option<Found>> {
+    let mut first = std::collections::HashSet::new();
+    let found = |files: &Path, original: &Path| {
+        let src_dir = std::fs::symlink_metadata(files).ok()?.is_dir();
+        let dest_dir = std::fs::symlink_metadata(original).ok()?.is_dir();
+        let clash = clash(DropOp::Move, false, false, src_dir, Some(dest_dir))?;
+        let inside = match clash {
+            Clash::Folder => crate::ops::merge_clashes(files, original, true),
+            Clash::File => Vec::new(),
+        };
+        Some(Found {
+            clash,
+            seen: Seen::of(original)?,
+            inside,
+        })
+    };
+    items
+        .into_iter()
+        .map(|(files, original)| {
+            let original = original.filter(|o| first.insert(o.to_path_buf()))?;
+            found(files, original)
         })
         .collect()
 }

@@ -1363,6 +1363,29 @@ fn merge_into(
                         log::info!("reprisefs: merge keeps {}", to.display());
                         return Ok((left, true));
                     };
+                    if let Some(bins) = &run.bin {
+                        let held = bins.trash_unpurged(&to)?;
+                        #[cfg(test)]
+                        if let Some(then) = AFTER_BINNING.get() {
+                            then(&to, stop);
+                        }
+                        return match crate::trash::move_to_free_until(&from, &to, stop) {
+                            Ok(moved) => {
+                                let kept = !moved.is_empty();
+                                Ok((moved, kept))
+                            }
+                            // Taken again since it went to the bin: what came in stays.
+                            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok((left, true)),
+                            // Told here: a Cancel ends the merge as having landed.
+                            Err(e) => match crate::trash::put_back(&held, &e) {
+                                Ok(()) => Err(e.into()),
+                                Err(stays) => {
+                                    left.add(PathBuf::new(), Why::Failed(stays));
+                                    Ok((left, true))
+                                }
+                            },
+                        };
+                    }
                     let (swap, moved) = replace_file(&from, &to, &meta, moving, seen.id(), stop)?;
                     if let Swap::Numbered(name) | Swap::Displaced(name) = swap {
                         log::info!(
@@ -1441,6 +1464,55 @@ struct Merging {
     merged: bool,
     /// The host answered Cancel about an entry that failed ([`crate::progress::entry_failed`]).
     declined: bool,
+    /// Where a file the merge puts another over goes first; None overwrites it.
+    bin: Option<crate::trash::Bins>,
+}
+
+/// Merge the Recycle Bin's folder `src` into the folder `dest` holding its original name, as a
+/// Replace merge moves, except that each file `files` lists goes to `bins` before the one coming
+/// in takes its name. Refuses before anything moves (`Occupied` when a file inside meets a folder,
+/// or a folder a file); the inner result is the merge's.
+pub(crate) fn merge_restoring(
+    src: &Path,
+    dest: &Path,
+    files: &BTreeMap<PathBuf, Seen>,
+    bins: &crate::trash::Bins,
+    stop: &AtomicBool,
+) -> Result<Result<LeftOut, PutError>, PutError> {
+    let to = std::fs::symlink_metadata(dest)?;
+    if !to.is_dir() || is_itself(src, &std::fs::symlink_metadata(src)?, &to) {
+        return Err(PutError::Occupied);
+    }
+    refuse_mount_point(src)?;
+    refuse_holding_mount(src)?;
+    let crossing = super::mounts::crosses_mounts(src, dest)?;
+    if crossing {
+        refuse_stuck_original(src)?;
+    }
+    preflight_merge(src, Some(dest), true, crossing, 0)?;
+    let mut run = Merging {
+        bin: Some(bins.clone()),
+        ..Merging::default()
+    };
+    Ok(merge_into(
+        src,
+        dest,
+        true,
+        (files, Path::new("")),
+        stop,
+        &mut run,
+    ))
+}
+
+#[cfg(test)]
+type AfterBinning = Option<fn(&Path, &AtomicBool)>;
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: what runs right after a restore's merge sent the file at this path to the bin,
+    /// given the merge's stop flag.
+    pub(crate) static AFTER_BINNING: std::cell::Cell<AfterBinning> =
+        const { std::cell::Cell::new(None) };
 }
 
 impl Merging {

@@ -16,6 +16,7 @@ use crate::locale;
 use crate::ops::{LeftOut, Stayed, Why, build_dir, refuse_holding_mount, refuse_mount_point};
 use crate::places;
 use crate::progress::Meter;
+use crate::replace::Replacing;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trashed {
@@ -436,6 +437,21 @@ impl Bins {
         path: &Path,
         known: Option<bincap::Measured>,
     ) -> io::Result<(Trashed, Vec<PathBuf>)> {
+        self.trash_capped(path, known, true)
+    }
+
+    /// [`Bins::trash`] erasing nothing, the trash left over its cap until the next item comes in:
+    /// where a Restore's Yes sends the file holding a name.
+    pub(crate) fn trash_unpurged(&self, path: &Path) -> io::Result<Trashed> {
+        self.trash_capped(path, None, false).map(|(t, _)| t)
+    }
+
+    fn trash_capped(
+        &self,
+        path: &Path,
+        known: Option<bincap::Measured>,
+        make_room: bool,
+    ) -> io::Result<(Trashed, Vec<PathBuf>)> {
         let root = self.bin_for(path, true).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::CrossesDevices,
@@ -474,7 +490,10 @@ impl Bins {
         let before = bincap::used(&root);
         let t = trash_in(&root, &path)?;
         let name = t.files.file_name().unwrap_or_default();
-        let (used, purged) = bincap::make_room(&root, before, size, cap, name);
+        let (used, purged) = match make_room {
+            true => bincap::make_room(&root, before, size, cap, name),
+            false => (before, Vec::new()),
+        };
         bincap::took(&root, &t, size, used);
         Ok((t, purged))
     }
@@ -852,6 +871,100 @@ pub fn restore_free(t: &Trashed) -> io::Result<(PathBuf, LeftOut)> {
         }
     }
     unreachable!("numbered never ends")
+}
+
+/// What [`restore_over`] did.
+#[derive(Debug, Default)]
+pub struct RestoredOver {
+    /// Where the item landed, and what stayed in the bin, as [`restore_free`] returns them.
+    pub to: PathBuf,
+    pub left: LeftOut,
+    /// The file that held the name, now in the bin.
+    pub replaced: Option<Trashed>,
+}
+
+/// Move `t` back over what holds its original name, only while that is still what the prompt saw
+/// (`over`): a file there goes to the bin first; a folder takes `t`'s entries, each file
+/// `over.files` lists going to the bin before the one coming in takes its name, and a file not
+/// listed staying in the bin inside `t`. Anything changed since the prompt is not replaced, nor is
+/// a folder whose merge would put a file onto a folder: `t` comes back numbered beside it
+/// ([`restore_free`]). What goes to the bin erases nothing there ([`Bins::trash_unpurged`]).
+pub fn restore_over(
+    t: &Trashed,
+    over: &Replacing,
+    bins: &Bins,
+    stop: &AtomicBool,
+) -> io::Result<RestoredOver> {
+    let freely = |t: &Trashed| {
+        restore_free(t).map(|(to, left)| RestoredOver {
+            to,
+            left,
+            ..RestoredOver::default()
+        })
+    };
+    if !over.seen.still(&t.original) {
+        log::info!(
+            "trash: {} changed after the prompt; restoring beside it",
+            t.original.display()
+        );
+        return freely(t);
+    }
+    let is_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+    if is_dir(&t.files) && is_dir(&t.original) {
+        let root = bin_root(&t.files)?;
+        // A drive's item merges only into its drive, through no link on the way.
+        if topdir_of(root).is_some() && t.original.canonicalize()? != t.original {
+            return Err(bindir::outside());
+        }
+        let io = |e| match e {
+            crate::ops::PutError::Io(e) => e,
+            other => io::Error::other(other),
+        };
+        let merged =
+            match crate::ops::merge_restoring(&t.files, &t.original, &over.files, bins, stop) {
+                Err(crate::ops::PutError::Occupied) => return freely(t),
+                refused => refused.map_err(io)?,
+            };
+        // The merge took entries out of `t` and left its record as it was.
+        bincap::gone(&t.files);
+        forget_restored(t);
+        return Ok(RestoredOver {
+            to: t.original.clone(),
+            left: merged.map_err(io)?,
+            replaced: None,
+        });
+    }
+    let held = bins.trash_unpurged(&t.original)?;
+    match freely(t) {
+        Ok(back) => Ok(RestoredOver {
+            replaced: Some(held),
+            ..back
+        }),
+        Err(e) => Err(match put_back(&held, &e) {
+            Ok(()) => e,
+            Err(stays) => io::Error::new(e.kind(), stays),
+        }),
+    }
+}
+
+/// Put `held`, sent to the bin for a restore that then failed with `failed`, back where it was;
+/// when it stays in the bin, the error text saying so.
+pub(crate) fn put_back(held: &Trashed, failed: &io::Error) -> Result<(), String> {
+    let again = match restore(held) {
+        Ok(left) if left.is_empty() => return Ok(()),
+        Ok(_) => "part of it stayed".to_string(),
+        Err(again) => again.to_string(),
+    };
+    log::warn!(
+        "trash: {} stays in the bin after a failed restore over it: {again}",
+        held.original.display()
+    );
+    let why = failed.to_string();
+    Err(tr!(
+        "restore-held-stays",
+        why = why.as_str(),
+        name = held.name.as_str()
+    ))
 }
 
 /// Delete everything in the trash at `root` through [`BinDir`], returning how many items went.
@@ -2368,6 +2481,285 @@ mod tests {
         assert_eq!(fs::read_to_string(&landed).unwrap(), "old");
         assert_eq!(fs::read_to_string(&src).unwrap(), "new");
         assert!(!put.info.exists());
+    }
+
+    /// `path` deleted to the bin at `root` and a new `body` put in its place, with what a
+    /// Yes on the prompt about the clash carries.
+    fn trashed_under_a_new_file(root: &Path, path: &Path, body: &str) -> (Trashed, Replacing) {
+        let put = trash_in(root, path).unwrap();
+        fs::write(path, body).unwrap();
+        let over = Replacing {
+            seen: crate::replace::Seen::of(path).unwrap(),
+            files: Default::default(),
+        };
+        (put, over)
+    }
+
+    #[test]
+    fn restore_over_sends_the_file_holding_the_name_to_the_bin_first() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let src = t.path().join("x.txt");
+        fs::write(&src, "old").unwrap();
+        let (put, over) = trashed_under_a_new_file(&root, &src, "new");
+
+        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
+
+        assert_eq!(back.to, src);
+        assert_eq!(fs::read_to_string(&src).unwrap(), "old");
+        let held = back
+            .replaced
+            .expect("the file holding the name went to the bin");
+        assert_eq!(held.original, src);
+        assert_eq!(fs::read_to_string(&held.files).unwrap(), "new");
+        assert!(!put.info.exists() && !put.files.exists());
+        assert!(!t.path().join("x (2).txt").exists());
+    }
+
+    #[test]
+    fn restore_over_a_file_changed_since_the_prompt_comes_back_beside_it() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let src = t.path().join("x.txt");
+        fs::write(&src, "old").unwrap();
+        let (put, over) = trashed_under_a_new_file(&root, &src, "new");
+        fs::write(&src, "saved again since").unwrap();
+
+        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
+
+        assert_eq!(back.to, t.path().join("x (2).txt"));
+        assert!(back.replaced.is_none());
+        assert_eq!(fs::read_to_string(&src).unwrap(), "saved again since");
+        assert_eq!(fs::read_to_string(&back.to).unwrap(), "old");
+        assert_eq!(fs::read_dir(root.join("files")).unwrap().count(), 0);
+    }
+
+    /// A folder restored onto a folder merges: a file answered Yes goes to the bin before the one
+    /// coming in takes its name; a file not answered Yes stays in the bin inside the folder.
+    #[test]
+    fn restore_over_a_folder_merges_sending_each_replaced_file_to_the_bin() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let dir = t.path().join("D");
+        fs::create_dir(&dir).unwrap();
+        for (n, body) in [("a.txt", "old a"), ("b.txt", "old b"), ("c.txt", "c")] {
+            fs::write(dir.join(n), body).unwrap();
+        }
+        let put = trash_in(&root, &dir).unwrap();
+        fs::create_dir(&dir).unwrap();
+        for (n, body) in [("a.txt", "new a"), ("b.txt", "new b")] {
+            fs::write(dir.join(n), body).unwrap();
+        }
+        let inside = crate::ops::merge_clashes(&put.files, &dir, true);
+        let over = Replacing {
+            seen: crate::replace::Seen::of(&dir).unwrap(),
+            files: inside
+                .into_iter()
+                .filter(|(p, _)| p == Path::new("a.txt"))
+                .collect(),
+        };
+
+        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
+
+        assert_eq!((back.to.as_path(), back.replaced), (dir.as_path(), None));
+        let read = |p: &Path| fs::read_to_string(p).unwrap();
+        assert_eq!(read(&dir.join("a.txt")), "old a");
+        assert_eq!(read(&dir.join("b.txt")), "new b");
+        assert_eq!(read(&dir.join("c.txt")), "c");
+        assert_eq!(
+            read(&put.files.join("b.txt")),
+            "old b",
+            "b.txt stays in the bin"
+        );
+        assert!(put.info.exists(), "the folder holding it stays listed");
+        let binned: Vec<String> = fs::read_dir(root.join("files"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| *p != put.files)
+            .map(|p| read(&p))
+            .collect();
+        assert_eq!(binned, ["new a"]);
+    }
+
+    /// `D` in the bin holding `a.txt` (1000 bytes, which merges first) and `r.txt`, a new `D` at its
+    /// name holding a new `r.txt`, and the Yes on that file.
+    fn binned_folder_under_a_new_one(bins: &Bins, home: &Path) -> (PathBuf, Trashed, Replacing) {
+        let dir = home.join("D");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.txt"), "a".repeat(1000)).unwrap();
+        fs::write(dir.join("r.txt"), "old r").unwrap();
+        let (put, _) = bins.trash(&dir).unwrap();
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("r.txt"), "new r").unwrap();
+        let over = Replacing {
+            seen: crate::replace::Seen::of(&dir).unwrap(),
+            files: crate::ops::merge_clashes(&put.files, &dir, true)
+                .into_iter()
+                .collect(),
+        };
+        (dir, put, over)
+    }
+
+    fn stop_after_binning(_: &Path, stop: &AtomicBool) {
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[test]
+    fn a_restore_merge_stopped_after_binning_a_file_puts_that_file_back() {
+        let (t, bins, _drive, _cap) = capped();
+        let (dir, put, over) = binned_folder_under_a_new_one(&bins, &t.path().join("home"));
+
+        crate::ops::AFTER_BINNING.set(Some(stop_after_binning));
+        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false));
+        crate::ops::AFTER_BINNING.set(None);
+
+        assert!(!back.unwrap().left.is_empty(), "r.txt stays in the bin");
+        assert_eq!(fs::read_to_string(dir.join("r.txt")).unwrap(), "new r");
+        assert_eq!(
+            fs::read_to_string(put.files.join("r.txt")).unwrap(),
+            "old r"
+        );
+        assert!(dir.join("a.txt").exists());
+        assert_eq!(fs::read_dir(bins.home.join("files")).unwrap().count(), 1);
+        assert_eq!(
+            bincap::used(&bins.home),
+            bincap::item_size(&put.files, u64::MAX).unwrap(),
+            "the bin counts only what stayed of the folder"
+        );
+    }
+
+    /// The Cancel ends the merge as having landed, so only the merge's own list can tell it.
+    #[test]
+    fn a_stopped_restore_merge_names_a_replaced_file_that_cannot_go_back() {
+        let (t, bins, _drive, _cap) = capped();
+        let (dir, put, over) = binned_folder_under_a_new_one(&bins, &t.path().join("home"));
+
+        crate::ops::AFTER_BINNING.set(Some(|to, stop| {
+            stop_after_binning(to, stop);
+            fs::write(to, "taken again").unwrap();
+        }));
+        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false));
+        crate::ops::AFTER_BINNING.set(None);
+
+        let left = back.unwrap().left;
+        let [
+            crate::ops::Left {
+                path,
+                why: Why::Failed(why),
+            },
+        ] = left.named.as_slice()
+        else {
+            panic!("r.txt alone, failed: {left:?}");
+        };
+        assert_eq!(path, Path::new("r.txt"));
+        assert!(why.contains("stays in the Recycle Bin"), "{why}");
+        assert_eq!(
+            fs::read_to_string(dir.join("r.txt")).unwrap(),
+            "taken again"
+        );
+    }
+
+    #[test]
+    fn a_restore_merge_leaving_part_in_the_bin_counts_only_that_part() {
+        let (t, bins, _drive, _cap) = capped();
+        let (_, put, mut over) = binned_folder_under_a_new_one(&bins, &t.path().join("home"));
+        over.files.clear();
+
+        restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
+
+        assert!(put.files.join("r.txt").exists());
+        assert_eq!(
+            bincap::used(&bins.home),
+            bincap::item_size(&put.files, u64::MAX).unwrap()
+        );
+    }
+
+    /// The next Delete makes the room.
+    #[test]
+    fn a_restore_merge_into_a_full_bin_erases_nothing() {
+        let (t, bins, _drive, cap) = capped();
+        let home = t.path().join("home");
+        sparse(&home.join("old"), cap * 2 / 5);
+        let (old, _) = bins.trash(&home.join("old")).unwrap();
+        let dir = home.join("D");
+        for name in ["a", "b"] {
+            sparse(&dir.join(name), 1);
+        }
+        let (put, _) = bins.trash(&dir).unwrap();
+        for name in ["a", "b"] {
+            sparse(&dir.join(name), cap * 2 / 5);
+        }
+        let over = Replacing {
+            seen: crate::replace::Seen::of(&dir).unwrap(),
+            files: crate::ops::merge_clashes(&put.files, &dir, true)
+                .into_iter()
+                .collect(),
+        };
+
+        restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
+
+        assert!(old.files.exists() && old.info.exists());
+        let binned = fs::read_dir(bins.home.join("files")).unwrap().count();
+        assert_eq!(binned, 3, "old and both replaced files");
+        assert!(bincap::used(&bins.home) > cap);
+        sparse(&home.join("next"), 1);
+        let (_, purged) = bins.trash(&home.join("next")).unwrap();
+        assert!(!purged.is_empty());
+        assert!(bincap::used(&bins.home) <= cap);
+    }
+
+    #[test]
+    fn restore_over_a_folder_with_a_file_meeting_a_folder_comes_back_numbered() {
+        let (t, root) = root();
+        let bins = Bins::new(root.clone(), Vec::new());
+        let dir = t.path().join("D");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("x"), "a file").unwrap();
+        let put = trash_in(&root, &dir).unwrap();
+        fs::create_dir_all(dir.join("x")).unwrap();
+        let over = Replacing {
+            seen: crate::replace::Seen::of(&dir).unwrap(),
+            files: Default::default(),
+        };
+
+        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
+
+        assert_eq!(back.to, t.path().join("D (2)"));
+        assert_eq!(fs::read_to_string(back.to.join("x")).unwrap(), "a file");
+        assert!(dir.join("x").is_dir());
+        assert!(!put.files.exists() && !put.info.exists());
+    }
+
+    #[test]
+    fn a_failed_restore_over_puts_the_file_holding_the_name_back() {
+        let (t, bins, _drive, cap) = capped();
+        let item = |name: &str| {
+            let p = t.path().join("home").join(name);
+            sparse(&p, cap * 2 / 5);
+            p
+        };
+        let (old, _) = bins.trash(&item("old")).unwrap();
+        let x = item("x");
+        let (put, _) = bins.trash(&x).unwrap();
+        sparse(&x, cap * 4 / 5);
+        let over = Replacing {
+            seen: crate::replace::Seen::of(&x).unwrap(),
+            files: Default::default(),
+        };
+        fs::remove_file(&put.files).unwrap();
+
+        let back = restore_over(&put, &over, &bins, &AtomicBool::new(false));
+
+        assert!(back.is_err());
+        assert_eq!(fs::metadata(&x).unwrap().len(), cap * 4 / 5);
+        let mut binned: Vec<_> = fs::read_dir(bins.home.join("files"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        binned.sort();
+        assert_eq!(binned, [old.files]);
     }
 
     #[test]
