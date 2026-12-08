@@ -58,6 +58,24 @@ pub struct PutJob {
     items: usize,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: whether a put started on this thread ends with a flush, as on a drive
+    /// ([`flushes_at_end`]), in place of the mount table.
+    pub(crate) static ONTO_A_DRIVE: std::cell::Cell<Option<bool>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Whether a put into `dir` ends with a `syncfs`: only on a drive. On an internal disk it would
+/// also wait for every other writer's data, so writeback takes it, as in [`Meter::wrote_file`].
+fn flushes_at_end(dir: &std::fs::File) -> bool {
+    #[cfg(test)]
+    if let Some(drive) = ONTO_A_DRIVE.get() {
+        return drive;
+    }
+    ops::on_a_drive(dir)
+}
+
 /// Marks the put's thread returned and wakes the host, on every way out of the thread.
 struct Settle<W: Fn()> {
     settled: Arc<AtomicBool>,
@@ -138,11 +156,15 @@ impl PutJob {
         };
         #[cfg(test)]
         let cross_mounts = crate::trash::CROSS_MOUNTS.get();
+        #[cfg(test)]
+        let onto_a_drive = ONTO_A_DRIVE.get();
         let spawned = std::thread::Builder::new()
             .name("reprisefs-put".into())
             .spawn(move || {
                 #[cfg(test)]
                 crate::trash::CROSS_MOUNTS.set(cross_mounts);
+                #[cfg(test)]
+                ONTO_A_DRIVE.set(onto_a_drive);
                 let _settle = settle;
                 let stop = &m.cancel;
                 let finish = || {
@@ -256,12 +278,14 @@ impl PutJob {
                     }
                     index += 1;
                 }
-                if wrote && !m.cancelled() {
+                if wrote
+                    && !m.cancelled()
+                    && let Ok(d) = std::fs::File::open(&dir)
+                    && flushes_at_end(&d)
+                {
                     m.set_phase(Phase::Finishing);
                     (*wake)();
-                    if let Ok(d) = std::fs::File::open(&dir) {
-                        m.flush_wait(|| progress::sync_fs(&d));
-                    }
+                    m.flush_wait(|| progress::sync_fs(&d));
                 }
                 finish();
             });
@@ -1101,7 +1125,8 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_counts_every_byte_and_flushes_before_it_finishes() {
+    fn a_copy_onto_a_drive_counts_every_byte_and_flushes_before_it_finishes() {
+        ONTO_A_DRIVE.set(Some(true));
         let t = tempfile::tempdir().unwrap();
         let (src, dest) = (t.path().join("src"), t.path().join("dest"));
         std::fs::create_dir_all(src.join("sub")).unwrap();
@@ -1127,6 +1152,27 @@ mod tests {
         assert_eq!((got.items, got.total_items), (3, 3));
         assert_eq!(got.phase, Phase::Finishing, "a copy ends by flushing");
         assert_eq!(std::fs::read(dest.join("c")).unwrap().len(), 2_500_000);
+    }
+
+    #[test]
+    fn a_copy_onto_the_internal_disk_ends_without_a_flush() {
+        ONTO_A_DRIVE.set(Some(false));
+        let t = tempfile::tempdir().unwrap();
+        let dest = t.path().join("dest");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(t.path().join("a"), "a").unwrap();
+        let (wtx, woke) = channel();
+        let job = PutJob::start(
+            vec![item(t.path().join("a"), DropOp::Copy)],
+            dest.clone(),
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        let meter = job.meter.clone();
+        run(job, woke);
+        assert_eq!(meter.snapshot().phase, Phase::Copying);
+        assert_eq!(std::fs::read(dest.join("a")).unwrap(), b"a");
     }
 
     #[test]

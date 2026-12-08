@@ -596,12 +596,27 @@ pub(super) fn mounts_for(
     now: Instant,
     read: impl FnOnce() -> Option<Vec<u8>>,
 ) -> Option<Arc<[u8]>> {
+    mounts_listing(
+        held,
+        |info| crate::places::mount_points(info, dev).next().is_some(),
+        now,
+        read,
+    )
+}
+
+/// [`mounts_for`], read again when the table held fails `lists`.
+fn mounts_listing(
+    held: &HeldMounts,
+    lists: impl FnOnce(&[u8]) -> bool,
+    now: Instant,
+    read: impl FnOnce() -> Option<Vec<u8>>,
+) -> Option<Arc<[u8]>> {
     let mut held = held
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((at, info)) = held.as_ref()
         && now.saturating_duration_since(*at) < MOUNTS_FRESH
-        && crate::places::mount_points(info, dev).next().is_some()
+        && lists(info)
     {
         return Some(info.clone());
     }
@@ -610,13 +625,35 @@ pub(super) fn mounts_for(
     Some(info)
 }
 
-/// Whether device `dev` is a drive ([`crate::places::drive_device`]), by the mount table
+/// The id of the mount `file` is on, as mountinfo's first field names it.
+pub(super) fn mount_id(file: &std::fs::File) -> Option<u64> {
+    use std::os::fd::AsRawFd;
+    // SAFETY: an all-zero statx is a valid value for the call to fill.
+    let mut st: libc::statx = unsafe { std::mem::zeroed() };
+    // SAFETY: `file` is open for the call, the path is NUL-terminated and `st` outlives it.
+    let rc = unsafe {
+        libc::statx(
+            file.as_raw_fd(),
+            c"".as_ptr(),
+            libc::AT_EMPTY_PATH | libc::AT_STATX_DONT_SYNC,
+            libc::STATX_MNT_ID,
+            &mut st,
+        )
+    };
+    (rc == 0 && st.stx_mask & libc::STATX_MNT_ID != 0).then_some(st.stx_mnt_id)
+}
+
+/// Whether `file` is on a drive ([`crate::places::drive_mount_id`]), by the mount table
 /// [`MOUNTS`] holds.
-pub(crate) fn on_a_drive(dev: u64) -> bool {
-    mounts_for(&MOUNTS, dev, Instant::now(), || {
-        std::fs::read("/proc/self/mountinfo").ok()
-    })
-    .is_some_and(|info| crate::places::drive_device(&info, dev))
+pub(crate) fn on_a_drive(file: &std::fs::File) -> bool {
+    let id = mount_id(file);
+    let info = id.and_then(|id| {
+        let lists = |info: &[u8]| crate::places::mount_point_by_id(info, id).is_some();
+        mounts_listing(&MOUNTS, lists, Instant::now(), || {
+            std::fs::read("/proc/self/mountinfo").ok()
+        })
+    });
+    crate::places::drive_mount_id(info.as_deref(), id)
 }
 
 /// Where device `dev` is mounted when it is gvfs's FUSE mount ([`crate::places::gvfs_root`]), by

@@ -1631,7 +1631,18 @@ pub(super) fn replace_file(
             Ok(())
         })?
     };
-    let landed = if moving { sync_landed(&part) } else { Ok(()) };
+    let landed = match (moving, from.file_type().is_symlink()) {
+        (true, _) => sync_landed(&part),
+        // The swap unlinks the file it replaces, so the copy's data is on the disk first. A copy
+        // its owner cannot read back (mode 0044) is left to writeback, as in `sync_tree`.
+        (false, false) => crate::progress::flushing(|| {
+            match std::fs::File::open(&part).and_then(|f| f.sync_data()) {
+                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
+                synced => synced,
+            }
+        }),
+        (false, true) => Ok(()),
+    };
     if let Err(e) = landed.and_then(|()| go_on(stop)) {
         let _ = std::fs::remove_file(&part);
         return Err(e.into());

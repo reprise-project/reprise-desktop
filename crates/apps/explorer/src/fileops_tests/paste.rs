@@ -1002,9 +1002,7 @@ fn a_pasted_folder_refills_the_tree_without_reading_its_landed_copy() {
         &mut ctx,
     );
     let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while ex.put.as_ref().expect("a put").job.progress().phase
-        != reprisefs::progress::Phase::Finishing
-    {
+    while !ex.put.as_ref().expect("a put").job.settled() {
         assert!(std::time::Instant::now() < end, "the folder lands");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
