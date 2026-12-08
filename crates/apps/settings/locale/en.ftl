@@ -601,6 +601,7 @@ pages-system-keep-a-clipboard-history = Keep a &clipboard history
 pages-system-app-permissions = App Permissions
 pages-system-let-programs-ask-for-your-location = Let programs ask for your &location
 pages-system-forget = F&orget
+pages-system-password-prompts = &Password Prompts...
 pages-system-clipboard-access = Clipboard Access
 pages-system-a-ticked-program-can-read-and = A ticked program can read and replace what you copy,
 pages-system-even-in-the-background-changes-apply = even in the background. Changes apply when it restarts.
@@ -1313,6 +1314,16 @@ ruledlg-tab-group = Tab &group:
 ruledlg-ok = OK
 ruledlg-cancel = Cancel
 ruledlg-wildcards = * stands for any text, ? for one character.
+
+## promptsdlg.rs
+promptsdlg-title = Password Prompts
+promptsdlg-note = A password box from a program listed here takes the keyboard when it opens right after you type or click, so list only programs you trust.
+promptsdlg-programs = &Programs:
+promptsdlg-add = &Add...
+promptsdlg-remove = &Remove
+promptsdlg-not-a-program = { $name } is not a program file, so it can't be listed. A script runs as the program that reads it: add the program it starts instead.
+promptsdlg-not-utf8 = { $name } can't be listed: Reprise can only save a program file whose name is valid text.
+promptsdlg-unreadable = { $name } can't be read.
 
 ## saverdlg.rs
 saverdlg-speed = Spee&d:

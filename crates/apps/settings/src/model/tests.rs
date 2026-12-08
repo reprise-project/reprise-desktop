@@ -825,6 +825,7 @@ fn save_round_trips_every_field() {
         clipboard_history: false,
         clipboard_trusted: vec!["org.example.Pass".into()],
         clipboard_terminal_apps: vec!["st".into()],
+        focus_prompts: vec!["/usr/libexec/ask-pass".into()],
         interface: "blue".into(),
         color_scheme: "Olive Green".into(),
         glass_color: "#102030".into(),

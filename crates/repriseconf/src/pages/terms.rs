@@ -635,6 +635,7 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
                 "pages-system-let-programs-ask-for-your-location",
             ),
             ("permission_forget", "pages-system-forget"),
+            ("password_prompts", "pages-system-password-prompts"),
             ("clipboard_apps", "pages-system-clipboard-access"),
             (
                 "recent_files",

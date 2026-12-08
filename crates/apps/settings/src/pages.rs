@@ -336,12 +336,18 @@ pub const COLUMNS: [(Label, i32); 3] = [
     (|| tr!("pages-location"), 60),
 ];
 
-/// The Privacy page's App Permissions list, under the location check and Forget. It takes half
-/// the page's extra height; rows past its foot scroll, so Program takes what the other
-/// columns and the scrollbar leave ([`fit_permission_columns`]).
+/// The Privacy page's App Permissions list, under the location check and Forget and over
+/// Password Prompts.... It takes half the page's extra height; rows past its foot scroll, so
+/// Program takes what the other columns and the scrollbar leave ([`fit_permission_columns`]).
+/// The button's row lives in the page's [`FOOT`], so a window cut shorter than the sheet takes
+/// it from the list.
 pub fn permissions(a: Area) -> Rect {
-    Rect::new(GX, 88, a.gw(), 85 + a.dh / 2)
+    let cut = (PROMPTS_ROW - a.foot).max(0);
+    Rect::new(GX, 88, a.gw(), 85 - cut + a.dh / 2)
 }
+
+/// Password Prompts... under the App Permissions list, and the gap over it.
+pub(crate) const PROMPTS_ROW: i32 = 6 + BUTTON_H;
 pub const PERMISSION_COLUMNS: [(Label, i32); 3] = [
     (|| tr!("pages-program"), 106),
     (|| tr!("pages-permission"), 156),
@@ -352,6 +358,8 @@ pub const PRIVACY_LOCATION: &str = "privacy_location";
 pub const DEBUG_OVERLAY: &str = "debug_overlay";
 pub const DEBUG_IN_CAPTURES: &str = "debug_overlay_in_captures";
 pub const FORGET: &str = "permission_forget";
+/// The Privacy page's button opening the Password Prompts dialog ([`crate::promptsdlg`]).
+pub const PASSWORD_PROMPTS: &str = "password_prompts";
 pub const WATER: &str = "wallpaper_water";
 pub const WATER_STYLE: &str = "water_style";
 /// The Advanced page's thumbnail cache check, its size row (greyed while the cache is off),

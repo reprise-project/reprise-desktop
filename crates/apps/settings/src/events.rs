@@ -3,10 +3,10 @@
 use crate::backuphost::Then;
 use crate::registry::Page;
 use crate::{
-    ADD_ITEM_WIN, ADD_WIN, CHOOSER_WIN, COLOR_WIN, FONT_WIN, LAYOUT_WIN, RENAME_WIN, RULE_WIN,
-    SAVER_WIN, SHORTCUT_WIN, SettingsApp, additem, appearancepage, backgroundpage, defaultspage,
-    displayhost, displaypage, filepick::Pick, fonthost, layoutdlg, magnifierpage, menupage,
-    notifypage, pages, quickpage, regionpage, renamedlg, saverdlg, saverpage,
+    ADD_ITEM_WIN, ADD_WIN, CHOOSER_WIN, COLOR_WIN, FONT_WIN, LAYOUT_WIN, PROMPTS_WIN, RENAME_WIN,
+    RULE_WIN, SAVER_WIN, SHORTCUT_WIN, SettingsApp, additem, appearancepage, backgroundpage,
+    defaultspage, displayhost, displaypage, filepick::Pick, fonthost, layoutdlg, magnifierpage,
+    menupage, notifypage, pages, quickpage, regionpage, renamedlg, saverdlg, saverpage,
 };
 use repriseapp::keys::{BTN_EXTRA, BTN_SIDE, dialog_key, form_clipboard};
 use repriseapp::{
@@ -259,6 +259,10 @@ impl SettingsApp {
                 defaultspage::CHANGE => self.open_chooser(),
                 defaultspage::RESTORE => self.restore_default(),
                 pages::FORGET => self.forget_permission(),
+                pages::PASSWORD_PROMPTS => {
+                    self.open_prompts();
+                    Reply::redraw_all()
+                }
                 pages::TB_AUTHORIZE | pages::TB_FORGET => self.thunderbolt_pressed(id),
                 pages::THUMBS_CLEAR if self.clearing.is_none() => {
                     // Off the loop: a full cache is thousands of files.
@@ -476,6 +480,9 @@ impl SettingsApp {
         }
         if win == RULE_WIN {
             return self.rule_dlg_event(ev, ctx);
+        }
+        if win == PROMPTS_WIN {
+            return self.prompts_dlg_event(ev, ctx);
         }
         if win == displayhost::MONITOR_WIN {
             return self.monitor_event(ev, ctx);

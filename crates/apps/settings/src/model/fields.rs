@@ -87,6 +87,7 @@ pub(super) fn fields() -> Vec<Field> {
             k("clipboard", "terminal_apps"),
             lens!(clipboard_terminal_apps),
         ),
+        Field::Strings(k("focus", "prompts"), lens!(focus_prompts)),
         Field::Text(INTERFACE, lens!(interface)),
         Field::Text(k("appearance", "color_scheme"), lens!(color_scheme)),
         Field::Text(k("glass", "color"), lens!(glass_color)),
