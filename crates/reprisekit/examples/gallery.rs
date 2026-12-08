@@ -88,8 +88,6 @@ mod glass_controls;
 mod glass_panes;
 #[path = "gallery/glass_shell.rs"]
 mod glass_shell;
-#[path = "gallery/glass_tray.rs"]
-mod glass_tray;
 #[path = "gallery/interfaces.rs"]
 mod interfaces;
 #[path = "gallery/page.rs"]
@@ -110,6 +108,8 @@ mod start;
 mod taskbar;
 #[path = "gallery/text_size.rs"]
 mod text_size;
+#[path = "gallery/tray_pages.rs"]
+mod tray_pages;
 #[path = "gallery/views.rs"]
 mod views;
 #[path = "gallery/windowing.rs"]
@@ -234,8 +234,12 @@ fn write_scale(n: i32) {
         "reprisekit-gallery-orb-glow-glass.png",
     );
     write_preview(
-        || glass_tray::render_glass_tray(n.max(1)),
+        || tray_pages::render_glass_tray(n.max(1)),
         &format!("reprisekit-gallery-glass-tray@{}.png", n.max(1)),
+    );
+    write_preview(
+        || tray_pages::render_blue_tray(n.max(1)),
+        &format!("reprisekit-gallery-blue-tray@{}.png", n.max(1)),
     );
     write_preview(
         || render_onyx_orb(n.max(1)),
@@ -912,8 +916,12 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
             "reprisekit-gallery-orb-glow-glass.png",
         );
         write_preview(
-            || glass_tray::render_glass_tray(1),
+            || tray_pages::render_glass_tray(1),
             "reprisekit-gallery-glass-tray@1.png",
+        );
+        write_preview(
+            || tray_pages::render_blue_tray(1),
+            "reprisekit-gallery-blue-tray@1.png",
         );
         write_preview(|| render_onyx_orb(1), "reprisekit-gallery-onyx-orb@1.png");
         write_preview(

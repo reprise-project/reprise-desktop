@@ -31,11 +31,12 @@ pub fn forget_clock_faces() {
 }
 
 /// `art` as interface `i` draws it in the notification area, `px` square; None where `i` keeps
-/// the item's own picture (Classic and Blue).
+/// the item's own picture (Classic).
 pub fn tray_art(i: Interface, art: TrayArt, px: i32) -> Option<Canvas> {
     match i {
+        Interface::Blue => Some(blue::trayart::draw(art, px)),
         Interface::Glass => Some(glass::trayart::draw(art, px)),
-        Interface::Classic | Interface::Blue => None,
+        Interface::Classic => None,
     }
 }
 

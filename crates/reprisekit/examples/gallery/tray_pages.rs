@@ -1,6 +1,7 @@
 use super::{blurred_stripes, cued};
 use reprisekit::art::neticon::NetIcon;
 use reprisekit::art::powericon::Source;
+use reprisekit::blue::Variant;
 use reprisekit::glass::{Mode, Settings};
 use reprisekit::interface::Interface;
 use reprisekit::interfaces;
@@ -8,43 +9,62 @@ use reprisekit::look;
 use reprisekit::raster::Canvas;
 use reprisekit::taskbar::{TaskbarCounts, TaskbarLayout, TaskbarState};
 use reprisekit::text::TextRenderer;
-use reprisekit::theme::{Color, FontConfig};
+use reprisekit::theme::{Color, FontConfig, Theme};
 use reprisekit::trayart::{MouseButton, TrayArt, Updates, Volume};
 use reprisekit::trayflyout::{self, FlyoutLayout};
 
-/// Every Glass notification-area picture in its states, a row of bars each, with the hidden
-/// icons' flyout beside them, on Sky glass light and dark, then on green and graphite glass, at
-/// scale `n`.
+/// Every Glass notification-area picture in its states on Sky glass light and dark, then on
+/// green and graphite glass, at scale `n`.
 pub fn render_glass_tray(n: i32) -> Canvas {
-    let rows = rows();
     let looks = [
         (Color::rgb(116, 184, 252), Mode::Light),
         (Color::rgb(116, 184, 252), Mode::Dark),
         (Color::rgb(76, 160, 64), Mode::Light),
         (Color::rgb(60, 64, 72), Mode::Light),
     ];
-    let text = TextRenderer::load(&FontConfig::default());
-    let (w, gap, row_h, flyout_w) = (720, 10, 50, 170);
-    let height = gap + (looks.len() * rows.len()) as i32 * row_h;
-    let mut c = blurred_stripes((w + flyout_w + 3 * gap) * n, height * n);
-    let mut y = gap;
-    for (color, mode) in looks {
+    let themes = looks.map(|(color, mode)| {
         let glass = Settings {
             color,
             mode,
             ..Settings::default()
         };
-        let one = cued(interfaces::theme_with(
-            Interface::Glass,
-            reprisekit::blue::Variant::Blue,
-            mode == Mode::Dark,
-            &glass,
-        ));
+        interfaces::theme_with(Interface::Glass, Variant::Blue, mode == Mode::Dark, &glass)
+    });
+    render(Interface::Glass, &themes, n)
+}
+
+/// Every Blue notification-area picture in its states on four schemes and two dark twins, at
+/// scale `n`.
+pub fn render_blue_tray(n: i32) -> Canvas {
+    let looks = [
+        (Variant::Blue, false),
+        (Variant::Olive, false),
+        (Variant::Silver, false),
+        (Variant::Carbon, false),
+        (Variant::Blue, true),
+        (Variant::Silver, true),
+    ];
+    let themes = looks
+        .map(|(v, dark)| interfaces::theme_with(Interface::Blue, v, dark, &Settings::default()));
+    render(Interface::Blue, &themes, n)
+}
+
+/// Interface `i`'s pictures in every state, a row of bars each, with the hidden icons' flyout
+/// beside them, in each of `themes`, at scale `n`.
+fn render(i: Interface, themes: &[Theme], n: i32) -> Canvas {
+    let rows = rows();
+    let text = TextRenderer::load(&FontConfig::default());
+    let (w, gap, row_h, flyout_w) = (720, 10, 50, 170);
+    let height = gap + (themes.len() * rows.len()) as i32 * row_h;
+    let mut c = blurred_stripes((w + flyout_w + 3 * gap) * n, height * n);
+    let mut y = gap;
+    for t in themes {
+        let one = cued(t.clone());
         let theme = one.scaled(n);
         let shape = theme.taskbar_shape();
         let flyout: Vec<_> = (rows.iter().map(|r| r[r.len() / 2]))
             .chain([TrayArt::Microphone, TrayArt::Camera, TrayArt::Location])
-            .map(|a| interfaces::tray_art(Interface::Glass, a, 16 * n).map(|c| c.into()))
+            .map(|a| interfaces::tray_art(i, a, 16 * n).map(|c| c.into()))
             .collect();
         let fl = FlyoutLayout::compute(&one, flyout.len());
         c.blit_over(
@@ -63,7 +83,7 @@ pub fn render_glass_tray(n: i32) -> Canvas {
             let px = theme.icon_size();
             let state = TaskbarState {
                 tray_icons: (arts.iter())
-                    .map(|&a| interfaces::tray_art(Interface::Glass, a, px).map(|c| c.into()))
+                    .map(|&a| interfaces::tray_art(i, a, px).map(|c| c.into()))
                     .collect(),
                 clock: "3:45 PM".into(),
                 ..bare_state()

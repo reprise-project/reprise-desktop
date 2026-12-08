@@ -159,13 +159,14 @@ fn a_remembered_reprise_item_shows_the_interfaces_own_picture() {
         art: Some(art.into()),
     };
     let phone = row(&TrayArt::Phone.id());
-    let drawn = past_art(Interface::Glass, &phone, 24).expect("Glass draws the phone");
-    let widths: Vec<u32> = drawn.iter().map(|s| s.width).collect();
-    assert_eq!(widths, [16, 24, 32, 48]);
-    let glass_phone = reprisekit::interfaces::tray_art(Interface::Glass, TrayArt::Phone, 24);
-    assert_eq!(Some(drawn[1].to_canvas(24)), glass_phone);
+    for i in [Interface::Blue, Interface::Glass] {
+        let drawn = past_art(i, &phone, 24).expect("draws the phone");
+        let widths: Vec<u32> = drawn.iter().map(|s| s.width).collect();
+        assert_eq!(widths, [16, 24, 32, 48], "{i:?}");
+        let own = reprisekit::interfaces::tray_art(i, TrayArt::Phone, 24);
+        assert_eq!(Some(drawn[1].to_canvas(24)), own, "{i:?}");
+    }
     assert_eq!(past_art(Interface::Classic, &phone, 24), None);
-    assert_eq!(past_art(Interface::Blue, &phone, 24), None);
     let bell = row(&TrayArt::Bell {
         unseen: 0,
         dnd: false,
@@ -317,17 +318,17 @@ fn a_balloon_about_a_tray_picture_draws_the_interfaces_own_at_each_size() {
         "no art, the sent icon"
     );
     n.art = Some(TrayArt::Phone);
-    for px in [18, 46, 50, 100] {
-        let glass = reprisekit::interfaces::tray_art(Interface::Glass, TrayArt::Phone, px);
-        assert_eq!(
-            n.app_icon().at(Interface::Glass, px),
-            glass,
-            "Glass at {px}"
-        );
+    for i in [Interface::Blue, Interface::Glass] {
+        for px in [18, 46, 50, 100] {
+            let own = reprisekit::interfaces::tray_art(i, TrayArt::Phone, px);
+            assert_eq!(n.app_icon().at(i, px), own, "{i:?} at {px}");
+        }
     }
-    for i in [Interface::Classic, Interface::Blue] {
-        assert_eq!(n.app_icon().at(i, 18), sent, "{i:?} draws the sent icon");
-    }
+    assert_eq!(
+        n.app_icon().at(Interface::Classic, 18),
+        sent,
+        "Classic draws the sent icon"
+    );
     assert_eq!(
         n.app_icon.as_slice(),
         theme_icon.as_slice(),
