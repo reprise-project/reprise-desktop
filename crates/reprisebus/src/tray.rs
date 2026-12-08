@@ -471,20 +471,22 @@ pub fn started_from_wire((errno, text): StartedWire) -> std::io::Result<()> {
 }
 
 /// How long `Launch` is waited for: the start waits on the program's mount and its app scope.
-const LAUNCH_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+pub const LAUNCH_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// Asks Reprise to make `start`, so its window takes the keyboard as a Reprise launch's does
-/// (docs/security.md "Focus"). None when Reprise did not take it (no bus, no Reprise, or Reprise
-/// refused the caller): the caller then starts it itself. An answer that never came counts as a
-/// start, as Reprise may still make it. Blocks, so for off the loop.
+/// Asks Reprise to make `start` (docs/security.md "Focus"); blocks. None when Reprise did not take
+/// it, so the caller starts it; no answer is `ETIMEDOUT`, another failure counts as started.
 pub fn launch(start: &Start) -> Option<std::io::Result<()>> {
     let conn = (crate::session())
         .inspect_err(|e| log::info!("no session bus to ask Reprise for a start: {e}"))
         .ok()?;
-    crate::wait(launch_on(&conn, start))
+    crate::wait(launch_on(&conn, start, LAUNCH_WAIT))
 }
 
-async fn launch_on(conn: &zbus::Connection, start: &Start) -> Option<std::io::Result<()>> {
+async fn launch_on(
+    conn: &zbus::Connection,
+    start: &Start,
+    wait: std::time::Duration,
+) -> Option<std::io::Result<()>> {
     let proxy = (tray_proxy(conn).await)
         .inspect_err(|e| log::info!("no proxy to ask Reprise for a start: {e}"))
         .ok()?;
@@ -492,11 +494,19 @@ async fn launch_on(conn: &zbus::Connection, start: &Start) -> Option<std::io::Re
     let flags = zbus::proxy::MethodFlags::NO_AUTO_START;
     let body = start.wire();
     let call = proxy.call_with_flags::<_, _, StartedWire>("Launch", flags, &body);
-    match crate::within(LAUNCH_WAIT, call).await {
+    match crate::within(wait, call).await {
         Ok(started) => Some(started.map_or(Ok(()), started_from_wire)),
         Err(e) if not_taken(&e) => {
-            log::info!("Reprise did not take the start: {e}");
+            static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            match TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                false => log::warn!("Reprise did not take a start, so starts go on their own: {e}"),
+                true => log::info!("Reprise did not take the start: {e}"),
+            }
             None
+        }
+        Err(zbus::Error::InputOutput(e)) if e.kind() == std::io::ErrorKind::TimedOut => {
+            log::warn!("no answer from Reprise to a start within {wait:?}");
+            Some(Err(std::io::Error::from_raw_os_error(libc::ETIMEDOUT)))
         }
         Err(e) => {
             log::warn!("no answer from Reprise to a start: {e}; taken as started");
@@ -613,6 +623,55 @@ mod tests {
         }
     }
 
+    /// A stand-in for a Reprise from before `Launch`.
+    struct OlderTray;
+
+    #[zbus::interface(name = "org.reprise.Tray")]
+    impl OlderTray {
+        fn activation_for(&self, _caller: String) -> String {
+            String::new()
+        }
+    }
+
+    /// A stand-in for a Reprise whose start hangs on a mount that stopped answering.
+    struct HungTray;
+
+    #[zbus::interface(name = "org.reprise.Tray")]
+    impl HungTray {
+        async fn launch(
+            &self,
+            _argv: Vec<Vec<u8>>,
+            _dir: Vec<u8>,
+            _app: String,
+            _entry: bool,
+            _by_key: bool,
+        ) -> StartedWire {
+            async_io::Timer::after(std::time::Duration::from_secs(5)).await;
+            (0, String::new())
+        }
+    }
+
+    #[test]
+    fn a_start_reprise_does_not_answer_in_time_is_timed_out() {
+        let Some(bus) = crate::testbus::bus_with_no_services() else {
+            return;
+        };
+        let start = Start {
+            argv: vec!["true".into()],
+            ..Start::default()
+        };
+        let got = zbus::block_on(async {
+            let caller = crate::testbus::connect(&bus.1).await;
+            let tray = crate::testbus::connect(&bus.1).await;
+            crate::testbus::serve(&tray, PATH, HungTray).await;
+            tray.request_name(NAME).await.unwrap();
+            let wait = std::time::Duration::from_millis(200);
+            launch_on(&caller, &start, wait).await
+        });
+        let e = got.expect("answered").expect_err("not started");
+        assert_eq!(e.raw_os_error(), Some(libc::ETIMEDOUT));
+    }
+
     #[derive(Debug, PartialEq)]
     enum Got {
         NotTaken,
@@ -639,7 +698,7 @@ mod tests {
                 }
                 None => None,
             };
-            launch_on(&caller, &start).await
+            launch_on(&caller, &start, LAUNCH_WAIT).await
         });
         Some(match got {
             None => Got::NotTaken,
@@ -656,6 +715,50 @@ mod tests {
         assert_eq!(none, Got::NotTaken, "no Reprise on the bus");
         let refused = || Err(zbus::fdo::Error::AccessDenied("not Explorer".into()));
         assert_eq!(launched(Some(refused)), Some(Got::NotTaken), "a refusal");
+    }
+
+    #[test]
+    fn a_start_asked_before_reprise_takes_its_name_falls_back_and_the_next_goes_to_reprise() {
+        let Some(bus) = crate::testbus::bus_with_no_services() else {
+            return;
+        };
+        let start = Start {
+            argv: vec!["true".into()],
+            ..Start::default()
+        };
+        zbus::block_on(async {
+            let caller = crate::testbus::connect(&bus.1).await;
+            assert!(
+                launch_on(&caller, &start, LAUNCH_WAIT).await.is_none(),
+                "no owner yet"
+            );
+            let tray = crate::testbus::connect(&bus.1).await;
+            let answer = || Ok((0, String::new()));
+            crate::testbus::serve(&tray, PATH, FakeTray { answer }).await;
+            tray.request_name(NAME).await.unwrap();
+            assert!(matches!(
+                launch_on(&caller, &start, LAUNCH_WAIT).await,
+                Some(Ok(()))
+            ));
+        });
+    }
+
+    #[test]
+    fn a_reprise_without_launch_leaves_the_start_to_the_caller() {
+        let Some(bus) = crate::testbus::bus_with_no_services() else {
+            return;
+        };
+        let start = Start {
+            argv: vec!["true".into()],
+            ..Start::default()
+        };
+        zbus::block_on(async {
+            let caller = crate::testbus::connect(&bus.1).await;
+            let tray = crate::testbus::connect(&bus.1).await;
+            crate::testbus::serve(&tray, PATH, OlderTray).await;
+            tray.request_name(NAME).await.unwrap();
+            assert!(launch_on(&caller, &start, LAUNCH_WAIT).await.is_none());
+        });
     }
 
     #[test]

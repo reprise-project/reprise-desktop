@@ -602,16 +602,14 @@ impl State {
                     .is_some_and(|f| crate::mapfocus::serves_multiplexer(lineage, f)))
     }
 
-    /// [`State::holds_keyboard`], or the process `lineage` and `session` describe heard the user's
-    /// last press or key: its box may have closed as it asked, and the keyboard falling back to
-    /// another window is no turn.
+    /// [`State::holds_keyboard`], or the asker itself (first in `lineage`, not an ancestor such as
+    /// a dock) heard the last press or key, as when its box closed as it asked.
     pub fn kept_keyboard(&self, lineage: &[i32], session: Option<i32>) -> bool {
-        let heard = crate::mapfocus::Holder {
-            pid: self.turns.last_pid(),
-            ..Default::default()
-        };
-        self.holds_keyboard(lineage, session)
-            || !self.desktop_locked() && crate::mapfocus::holds_focus(lineage, session, Some(heard))
+        let heard = self
+            .turns
+            .last_pid()
+            .is_some_and(|p| lineage.first() == Some(&p));
+        self.holds_keyboard(lineage, session) || !self.desktop_locked() && heard
     }
 
     /// Stack `w` under the focused window's family and next after it in `focus_order`. With none

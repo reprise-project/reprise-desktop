@@ -16,12 +16,22 @@ pub type OnLoop = Box<dyn FnOnce(&mut State) + Send>;
 
 type Work = Box<dyn FnOnce() -> OnLoop + Send>;
 
+/// Whether a job waiting for a thread is still wanted ([`FsJobs::drop_unwanted_starts`]).
+pub type Wanted = Box<dyn Fn() -> bool + Send>;
+
 /// Job threads running at once per pool. A job on a file system that never answers keeps its
 /// thread; past this many, later jobs wait for a thread to come back instead of stranding more.
 pub const MAX_THREADS: usize = 8;
 
 /// Jobs waiting this long with no thread coming back are logged as a file system not answering.
 const STALLED: Duration = Duration::from_secs(2);
+
+/// How long a program start Explorer asked for waits for a thread before it is answered as timed
+/// out and dropped.
+pub const START_WAIT: Duration = Duration::from_secs(20);
+
+// Explorer must hear the time-out before it gives up on the answer.
+const _: () = assert!(START_WAIT.as_secs() < reprisebus::tray::LAUNCH_WAIT.as_secs());
 
 /// The loop's end of the jobs' channel. No sender until `setup`, or when the
 /// channel could not join the loop: `spawn` then runs the work inline.
@@ -37,6 +47,8 @@ pub struct FsJobs {
     /// How long an action or a drop waits before it gives up; None for [`ACTION_DEADLINE`].
     /// Tests shorten it.
     pub deadline: Option<Duration>,
+    /// [`START_WAIT`] when None. Tests shorten it.
+    pub start_wait: Option<Duration>,
     /// Every thread fails to spawn, as when the process is out of threads.
     #[cfg(test)]
     pub refuse_threads: bool,
@@ -48,7 +60,7 @@ struct Pool {
     /// Job threads not yet finished, counted down by each thread as it ends.
     running: Arc<AtomicUsize>,
     /// Jobs waiting for a thread while [`MAX_THREADS`] are running.
-    waiting: VecDeque<Work>,
+    waiting: VecDeque<(Work, Option<Wanted>)>,
     /// When a waiting job last started, or the first began to wait; None while none wait.
     stalled_since: Option<Instant>,
     /// The stall was logged; cleared once the waiting jobs have started.
@@ -91,10 +103,45 @@ impl FsJobs {
         self.deadline.unwrap_or(ACTION_DEADLINE)
     }
 
+    pub fn start_wait(&self) -> Duration {
+        self.start_wait.unwrap_or(START_WAIT)
+    }
+
     /// Takes every action thread, as actions hung on a dead mount do: later actions wait.
     #[cfg(test)]
     pub fn hold_action_threads(&self) {
         self.actions.running.store(MAX_THREADS, Ordering::Release);
+    }
+
+    /// No start runs or waits.
+    #[cfg(test)]
+    pub fn starts_idle(&self) -> bool {
+        self.starts.running.load(Ordering::Acquire) == 0 && self.starts.waiting.is_empty()
+    }
+
+    #[cfg(test)]
+    pub fn starts_waiting(&self) -> usize {
+        self.starts.waiting.len()
+    }
+
+    /// Drops the starts waiting for a thread that are no longer wanted.
+    pub fn drop_unwanted_starts(&mut self) {
+        let pool = &mut self.starts;
+        (pool.waiting).retain(|(_, wanted)| wanted.as_ref().is_none_or(|w| w()));
+        if pool.waiting.is_empty() {
+            pool.stalled_since = None;
+        }
+    }
+
+    /// Takes every start thread while `held`, as starts hung on a dead mount do; let go, the
+    /// waiting starts run.
+    #[cfg(test)]
+    pub fn hold_start_threads(&mut self, held: bool) {
+        let running = if held { MAX_THREADS } else { 0 };
+        self.starts.running.store(running, Ordering::Release);
+        if !held {
+            self.start_waiting(Instant::now());
+        }
     }
 
     /// The channel's sending end, for a worker of its own that hands results to the loop.
@@ -135,9 +182,20 @@ impl Pool {
     /// Runs `work` on a thread of its own, or queues it while [`MAX_THREADS`] are running.
     /// False only if the thread fails to spawn and the work is lost.
     fn spawn(&mut self, tx: Sender<OnLoop>, work: Work, now: Instant) -> bool {
+        self.spawn_wanted(tx, work, None, now)
+    }
+
+    /// [`Pool::spawn`], a queued `work` waiting only while `wanted` says so.
+    fn spawn_wanted(
+        &mut self,
+        tx: Sender<OnLoop>,
+        work: Work,
+        wanted: Option<Wanted>,
+        now: Instant,
+    ) -> bool {
         if self.running.load(Ordering::Acquire) >= MAX_THREADS {
             self.stalled_since.get_or_insert(now);
-            self.waiting.push_back(work);
+            self.waiting.push_back((work, wanted));
             return true;
         }
         self.running.fetch_add(1, Ordering::AcqRel);
@@ -151,7 +209,7 @@ impl Pool {
     fn start_waiting(&mut self, tx: &Sender<OnLoop>, what: &str, now: Instant) {
         let mut started = false;
         while self.running.load(Ordering::Acquire) < MAX_THREADS {
-            let Some(work) = self.waiting.pop_front() else {
+            let Some((work, _)) = self.waiting.pop_front() else {
                 break;
             };
             self.spawn(tx.clone(), work, now);
@@ -360,16 +418,16 @@ impl State {
     where
         W: FnOnce() -> OnLoop + Send + 'static,
     {
-        self.spawn_on(files, "file jobs", work)
+        self.spawn_on(files, "file jobs", work, None)
     }
 
-    /// [`State::spawn_fs_job`] for a program start, on threads apart from the listings', so starts
-    /// stuck on a mount that stopped answering hold at most [`MAX_THREADS`].
-    pub fn spawn_start_job<W>(&mut self, work: W) -> bool
+    /// [`State::spawn_fs_job`] for a start, on at most [`MAX_THREADS`] threads of its own; one
+    /// waiting for a thread waits while `wanted` says so ([`FsJobs::drop_unwanted_starts`]).
+    pub fn spawn_start_job<W>(&mut self, work: W, wanted: Wanted) -> bool
     where
         W: FnOnce() -> OnLoop + Send + 'static,
     {
-        self.spawn_on(starts, "program starts", work)
+        self.spawn_on(starts, "program starts", work, Some(wanted))
     }
 
     fn spawn_on<W>(
@@ -377,6 +435,7 @@ impl State {
         pool: fn(&mut FsJobs) -> &mut Pool,
         what: &'static str,
         work: W,
+        wanted: Option<Wanted>,
     ) -> bool
     where
         W: FnOnce() -> OnLoop + Send + 'static,
@@ -391,7 +450,7 @@ impl State {
         if self.fsjobs.refuse_threads {
             return false;
         }
-        self.spawn_pooled(pool, what, tx, Box::new(work))
+        self.spawn_pooled(pool, what, tx, Box::new(work), wanted)
     }
 
     /// [`State::spawn_fs_job`] for an action asked for by hand: past [`ACTION_DEADLINE`] an error box
@@ -434,7 +493,7 @@ impl State {
             }
         };
         let work = gated(gate, action.late, work);
-        let spawned = self.spawn_pooled(actions, "file actions", tx, work);
+        let spawned = self.spawn_pooled(actions, "file actions", tx, work, None);
         // The caller ends what it began when the spawn fails; a give-up would end it again.
         if !spawned && let Some(token) = armed {
             self.handle.remove(token);
@@ -450,9 +509,10 @@ impl State {
         what: &'static str,
         tx: Sender<OnLoop>,
         work: Work,
+        wanted: Option<Wanted>,
     ) -> bool {
         let waited = pool(&mut self.fsjobs).stalled_since.is_some();
-        let spawned = pool(&mut self.fsjobs).spawn(tx, work, Instant::now());
+        let spawned = pool(&mut self.fsjobs).spawn_wanted(tx, work, wanted, Instant::now());
         if waited || pool(&mut self.fsjobs).stalled_since.is_none() {
             return spawned;
         }

@@ -21,6 +21,7 @@ run-failed = Cannot run { $name }: { $why }
 run-failed-not-found = The program that runs it was not found.
 run-failed-denied = Access is denied.
 run-failed-not-a-program = It is not a program this computer can run.
+run-failed-timed-out = It did not start in time.
 
 ## Mounting a disk image
 mount-image-title = Mount Disk Image

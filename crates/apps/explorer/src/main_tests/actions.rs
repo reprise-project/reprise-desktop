@@ -838,6 +838,30 @@ fn two_launches_asked_before_their_tokens_start_in_order_with_their_own() {
     assert_eq!(terminal_token_in(dir.path()), "second");
 }
 
+#[test]
+fn a_terminal_that_cannot_start_shows_why() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let gone = dir.path().join("gone");
+    std::fs::create_dir(&gone).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(gone.clone()), &mut ctx);
+    ex.run(Command::OpenTerminalHere, &mut ctx);
+    std::fs::remove_dir(&gone).expect("rmdir");
+    hand(&mut ex, Some("t"), &mut ctx);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while ex.dialog().is_none() {
+        assert!(std::time::Instant::now() < end, "the error box comes up");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        ex.wake(&mut ctx);
+    }
+    match ex.take_up().expect("the error box is up") {
+        crate::dialogs::Dialog::Message { text, .. } => {
+            assert!(text.starts_with("Cannot run "), "{text}");
+        }
+        _ => panic!("a failed terminal start raises a message box"),
+    }
+}
+
 /// A window closed while Open in Terminal waits for its token, or while the terminal is still
 /// starting, quits only once the terminal has started.
 #[test]

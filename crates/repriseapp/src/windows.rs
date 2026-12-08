@@ -1,7 +1,7 @@
 //! Making, syncing and sizing the main window, child windows and the flyout.
 
 use crate::hands::LIFE;
-use crate::reply::{by_reprise, spawn_handing, spawn_reported, start_handed};
+use crate::reply::{by_reprise, spawn_handing, spawn_reported};
 use crate::runloop::NoEvents;
 use crate::sizing::{Fit, bounded, opening_size, sane_side, sane_size};
 use crate::wire;
@@ -40,14 +40,10 @@ use std::path::PathBuf;
 use std::time::Instant;
 use wayland_client::{Connection, QueueHandle, protocol::wl_output};
 
-/// [`start_handed`] in `app`'s scope on a thread of its own, as Reprise answers once the program
-/// started; a failure is only logged.
-fn start_off_loop(argv: Vec<OsString>, app: Option<AppId>, handoff: Handoff) {
-    std::thread::spawn(move || {
-        if let Err(e) = start_handed(&argv, None, app.as_ref(), &handoff) {
-            log::warn!("spawn {argv:?}: {e}");
-        }
-    });
+/// Whether [`Host::start`] and [`Host::hand`] ask for a token: also for a start through Reprise
+/// ([`by_reprise`]), which falls back to it when Reprise does not take the start.
+pub(crate) fn asks_token(activation: bool, seat: bool, exit: bool) -> bool {
+    activation && seat && !exit
 }
 
 /// What an xdg-activation token is asked for; `new_token` carries it out.
@@ -76,10 +72,8 @@ impl Host {
         self.request_token(id, TokenFor::Raise(id));
     }
 
-    /// Run `argv` with a token asked for as [`Host::raise`] does for window `win`, so its window
-    /// may take the focus; tokenless at once without xdg-activation or while this program quits,
-    /// and by Reprise when this program's starts go there ([`crate::reply::by_reprise`]). A start in
-    /// `dir` that fails comes to `win` as `Event::StartFailed`, naming `app`'s entry.
+    /// Runs `argv` in `app`'s scope with a token asked for as [`Host::raise`] does, through
+    /// Reprise first ([`crate::reply::by_reprise`]); a start there or in `dir` that fails tells `win`.
     pub(crate) fn start(
         &self,
         win: WinId,
@@ -94,7 +88,7 @@ impl Host {
             app,
             by_key: self.key_last,
         };
-        if self.activation.is_some() && self.seat.is_some() && !self.exit && !by_reprise() {
+        if asks_token(self.activation.is_some(), self.seat.is_some(), self.exit) {
             self.request_token(win, TokenFor::Start(start));
         } else {
             self.spawn_from(start, None);
@@ -111,11 +105,10 @@ impl Host {
         } = start;
         let handoff = Handoff { token, by_key };
         // A quitting program's exit would end the thread before the child starts.
-        let dir = match dir {
-            Some(dir) if !self.exit => dir,
-            None if !self.exit && by_reprise() => return start_off_loop(argv, app, handoff),
-            dir => return spawn_handing(&argv, dir.as_deref(), &handoff),
-        };
+        if self.exit || dir.is_none() && !by_reprise() {
+            let argv = reprisefs::scope::in_scope(&argv, app.as_ref());
+            return spawn_handing(&argv, dir.as_deref(), &handoff);
+        }
         let own = AppId::new(&self.app.app_id());
         let done = self.portal_done.clone();
         spawn_reported(argv, dir, [app, own], handoff, move |title, text| {
@@ -131,10 +124,10 @@ impl Host {
 
     /// Ask for a token as [`Host::start`] does for window `win`, for the program to hand on: it
     /// arrives as `Event::Handoff`, after those asked before it ([`crate::hands`]). Tokenless
-    /// where `start` spawns tokenless or by Reprise.
+    /// where `start` spawns tokenless.
     pub(crate) fn hand(&mut self, win: WinId) {
         let now = Instant::now();
-        if !(self.activation.is_some() && self.seat.is_some() && !self.exit) || by_reprise() {
+        if !asks_token(self.activation.is_some(), self.seat.is_some(), self.exit) {
             return self.hands.tokenless(self.key_last, now);
         }
         let id = self.hands.ask(self.key_last, now);

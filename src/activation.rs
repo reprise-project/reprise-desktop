@@ -195,6 +195,19 @@ pub struct Mark {
     others: u64,
 }
 
+/// A start Explorer asked for ([`State::start_asked`]) and its answer `done`, taken by whichever
+/// answers first: the start's job, or its wait limit while it has not `began`.
+struct Asked<F> {
+    done: Option<F>,
+    began: bool,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Start wait limits this test thread saw run out ([`State::start_asked`]).
+    static START_TIMERS_FIRED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The count before the user's first press or key: a start the session makes on its own is
 /// stamped with it ([`crate::spawn::Launch::at_login`]).
 pub const LOGIN_TURNS: u64 = 0;
@@ -958,9 +971,8 @@ impl State {
         }
     }
 
-    /// Makes `start` for Explorer as [`State::spawn_app_activated`] makes a launch, while the asker
-    /// kept the keyboard ([`State::kept_keyboard`]), else with no token (docs/security.md "Focus").
-    /// Runs off the loop; `done` hears how it went, on the loop.
+    /// Makes `start` off the loop as a launch while the asker kept the keyboard, else tokenless;
+    /// `done` hears how it went, `ETIMEDOUT` past [`crate::fsjobs::START_WAIT`] without a thread.
     pub fn start_asked(
         &mut self,
         start: reprisebus::tray::Start,
@@ -983,41 +995,93 @@ impl State {
         });
         let (env, terminal) = (self.env.clone(), self.config.terminal.clone());
         let (argv, dir) = (start.argv, start.dir);
-        let done = std::sync::Arc::new(std::sync::Mutex::new(Some(done)));
-        let answer = done.clone();
-        let queued = self.spawn_start_job(move || {
-            let handoff = reprisebus::instance::Handoff {
-                token: launch.as_ref().and_then(|l| l.token.clone()),
-                by_key: launch.as_ref().is_some_and(|l| l.by_key),
-            };
-            let handed = (entry.as_ref())
-                .and_then(|e| hand_to_running(e, &argv, &terminal, &handoff, true))
-                == Some(reprisebus::application::Outcome::Handed);
-            let started = match handed {
-                true => Ok(()),
-                false => crate::spawn::try_spawn_held(
-                    &argv,
-                    app.as_ref(),
-                    dir.as_deref(),
-                    &env,
-                    launch.as_ref(),
-                )
-                .map(drop),
-            };
-            if let Err(e) = &started {
-                log::warn!("start {:?} for Explorer: {e}", argv.first());
-            }
-            Box::new(move |state: &mut State| {
-                // A child that exited before its pid was recorded left a SIGCHLD that found nothing.
-                state.children_ended();
-                if let Some(done) = lock(&answer).take() {
-                    done(started);
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Asked {
+            done: Some(done),
+            began: false,
+        }));
+        let timer = self.time_out_start(&asked, argv.first().cloned());
+        let answer = asked.clone();
+        let unanswered = asked.clone();
+        let wanted = Box::new(move || lock(&unanswered).done.is_some());
+        let queued = self.spawn_start_job(
+            move || {
+                {
+                    let mut a = lock(&answer);
+                    if a.done.is_none() {
+                        return Box::new(|_| {});
+                    }
+                    a.began = true;
                 }
-            })
-        });
-        if !queued && let Some(done) = lock(&done).take() {
-            done(Err(std::io::Error::other("no thread to start it on")));
+                let handoff = reprisebus::instance::Handoff {
+                    token: launch.as_ref().and_then(|l| l.token.clone()),
+                    by_key: launch.as_ref().is_some_and(|l| l.by_key),
+                };
+                let handed = (entry.as_ref())
+                    .and_then(|e| hand_to_running(e, &argv, &terminal, &handoff, true))
+                    == Some(reprisebus::application::Outcome::Handed);
+                let started = match handed {
+                    true => Ok(()),
+                    false => crate::spawn::try_spawn_held(
+                        &argv,
+                        app.as_ref(),
+                        dir.as_deref(),
+                        &env,
+                        launch.as_ref(),
+                    )
+                    .map(drop),
+                };
+                if let Err(e) = &started {
+                    log::warn!("start {:?} for Explorer: {e}", argv.first());
+                }
+                Box::new(move |state: &mut State| {
+                    if let Some(t) = timer {
+                        state.handle.remove(t);
+                    }
+                    if let Some(done) = lock(&answer).done.take() {
+                        done(started);
+                    }
+                })
+            },
+            wanted,
+        );
+        if !queued {
+            if let Some(t) = timer {
+                self.handle.remove(t);
+            }
+            if let Some(done) = lock(&asked).done.take() {
+                done(Err(std::io::Error::other("no thread to start it on")));
+            }
         }
+    }
+
+    /// Answers `asked` with `ETIMEDOUT` and drops it once it has waited
+    /// [`crate::fsjobs::START_WAIT`] for one of [`crate::fsjobs::MAX_THREADS`] stuck starts.
+    fn time_out_start<F: FnOnce(std::io::Result<()>) + Send + 'static>(
+        &mut self,
+        asked: &std::sync::Arc<std::sync::Mutex<Asked<F>>>,
+        what: Option<std::ffi::OsString>,
+    ) -> Option<smithay::reexports::calloop::RegistrationToken> {
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        let asked = asked.clone();
+        let wait = self.fsjobs.start_wait();
+        let timer = Timer::from_duration(wait);
+        let armed = self.handle.insert_source(timer, move |_, _, state| {
+            #[cfg(test)]
+            START_TIMERS_FIRED.with(|n| n.set(n.get() + 1));
+            let late = {
+                let mut a = lock(&asked);
+                (!a.began).then(|| a.done.take()).flatten()
+            };
+            if let Some(done) = late {
+                log::warn!("start {what:?} for Explorer waited {wait:?} for a thread; not made");
+                done(Err(std::io::Error::from_raw_os_error(libc::ETIMEDOUT)));
+                state.fsjobs.drop_unwanted_starts();
+            }
+            TimeoutAction::Drop
+        });
+        armed
+            .inspect_err(|e| log::warn!("no wait limit for a start: {}", e.error))
+            .ok()
     }
 
     /// Starts `argv` as the desktop entry `app` by its `Exec`, as [`State::spawn_app_activated`]
@@ -2947,12 +3011,16 @@ pub(crate) mod tests {
 
     /// `org.reprise.Tray.Launch` of `true` from the process lineage `asker`: its answer.
     fn explorer_starts(h: &mut Harness, asker: i32) -> reprisebus::tray::StartedWire {
+        explorer_starts_in(h, vec![asker])
+    }
+
+    /// [`explorer_starts`] by the process `lineage` names first, below the rest.
+    fn explorer_starts_in(h: &mut Harness, lineage: Vec<i32>) -> reprisebus::tray::StartedWire {
         let (reply, answer) = async_channel::bounded(1);
         let start = reprisebus::tray::Start {
             argv: vec!["true".into()],
             ..Default::default()
         };
-        let lineage = vec![asker];
         let ev = crate::tray::TrayEvent::Launch {
             start,
             lineage,
@@ -3007,6 +3075,102 @@ pub(crate) mod tests {
         user_click(&mut h, &mut other, busy, Corner::BottomRight);
         explorer_starts(&mut h, own_pid());
         assert!(!first_window_focused(&mut h, PID));
+    }
+
+    #[test]
+    fn a_start_asked_after_the_user_last_pressed_into_the_askers_parent_maps_behind() {
+        const PID: i32 = i32::MAX - 956;
+        const DOCK: i32 = i32::MAX - 957;
+        let (mut h, (mut other, busy), _ex) = explorer_then_record(PID);
+        let mut dock = h.connect_as(DOCK);
+        let bar = h.map_toplevel(&mut dock, "test.dock", 300, 200);
+        h.state.focus_window(bar.id);
+        h.roundtrip(&mut dock);
+        user_click(&mut h, &mut dock, bar, Corner::TopLeft);
+        h.state.focus_window(busy.id);
+        h.roundtrip(&mut other);
+        assert_eq!(
+            h.state.turns.last_pid(),
+            Some(DOCK),
+            "the dock heard the last press"
+        );
+        explorer_starts_in(&mut h, vec![own_pid(), DOCK]);
+        assert!(!first_window_focused(&mut h, PID));
+    }
+
+    #[test]
+    fn a_start_asked_by_the_process_that_heard_the_last_press_takes_the_keyboard() {
+        const PID: i32 = i32::MAX - 958;
+        const ASKER: i32 = i32::MAX - 959;
+        let (mut h, (mut other, busy), _ex) = explorer_then_record(PID);
+        let mut asker = h.connect_as(ASKER);
+        let window = h.map_toplevel(&mut asker, "test.asker", 300, 200);
+        h.state.focus_window(window.id);
+        h.roundtrip(&mut asker);
+        user_click(&mut h, &mut asker, window, Corner::TopLeft);
+        h.state.focus_window(busy.id);
+        h.roundtrip(&mut other);
+        explorer_starts_in(&mut h, vec![ASKER, i32::MAX - 960]);
+        assert!(first_window_focused(&mut h, PID));
+    }
+
+    /// Explorer asks for `program`, which the session refuses to run, while start threads are
+    /// free or `held`; the answer's channel.
+    fn explorer_asks_on_threads(
+        h: &mut Harness,
+        program: &str,
+        held: bool,
+    ) -> async_channel::Receiver<reprisebus::tray::StartedWire> {
+        crate::fsjobs::setup(&mut h.state);
+        h.state.env.refuses_programs = true;
+        h.state.fsjobs.start_wait = Some(Duration::from_millis(100));
+        h.state.fsjobs.hold_start_threads(held);
+        let (reply, answer) = async_channel::bounded(2);
+        let ev = crate::tray::TrayEvent::Launch {
+            start: reprisebus::tray::Start {
+                argv: vec![program.into()],
+                ..Default::default()
+            },
+            lineage: vec![own_pid()],
+            session: None,
+            reply,
+        };
+        tray_event(h, ev);
+        answer
+    }
+
+    #[test]
+    fn a_start_that_waits_too_long_for_a_thread_is_answered_timed_out_and_never_made() {
+        let program = "reprise-test-start-too-late";
+        let mut h = desk();
+        let answer = explorer_asks_on_threads(&mut h, program, true);
+        h.until("the answer", |_| !answer.is_empty());
+        let (errno, _) = answer.try_recv().expect("answered");
+        assert_eq!(errno, libc::ETIMEDOUT);
+        assert_eq!(h.state.fsjobs.starts_waiting(), 0, "it left the queue");
+        h.state.fsjobs.hold_start_threads(false);
+        h.until("the waiting start's thread ends", |s| {
+            s.fsjobs.starts_idle()
+        });
+        assert!(!crate::spawn::refused(program), "the start was dropped");
+        assert!(answer.is_empty(), "answered once");
+    }
+
+    #[test]
+    fn a_start_that_gets_a_thread_in_time_is_answered_by_its_exec() {
+        let program = "reprise-test-start-in-time";
+        let mut h = desk();
+        let answer = explorer_asks_on_threads(&mut h, program, false);
+        h.until("the answer", |_| !answer.is_empty());
+        assert_eq!(answer.try_recv().expect("answered"), (0, String::new()));
+        assert!(crate::spawn::refused(program), "the start was made");
+        h.run_for(300);
+        assert!(answer.is_empty(), "answered once");
+        assert_eq!(
+            START_TIMERS_FIRED.get(),
+            0,
+            "its wait limit went with the start"
+        );
     }
 
     #[test]
