@@ -1541,7 +1541,7 @@ fn the_status_bars_zoom_slider_shows_and_sets_the_zoom() {
         let l = p.lay(ctx);
         let (bar, r) = p.status(&l, ctx).unwrap();
         let lay = statusbar::slider_layout(&bar, r, ctx.theme.text).expect("the slider fits");
-        (bar.panels[3].text.clone(), lay)
+        (bar.panels.last().unwrap().text.clone(), lay)
     };
     let (zoom, lay) = slider(&p, &ctx);
     assert_eq!(zoom, "100%");
@@ -1584,9 +1584,91 @@ fn at_text_150_the_first_window_and_the_status_fields_grow() {
     let mut ctx = test_ctx();
     ctx.theme = p.forms.clone();
     ctx.size = p.initial_size();
+    p.doc.sel = Some(doc::Selection {
+        rect: Rect::new(0, 0, 10, 10),
+        mask: None,
+        float: None,
+    });
     let l = p.lay(&ctx);
-    let (bar, _) = p.status(&l, &ctx).unwrap();
-    assert_eq!((bar.panels[1].width, bar.panels[2].width), (148, 148));
+    let (bar, r) = p.status(&l, &ctx).unwrap();
+    let panes = reprisekit::controls::statusbar::layout(&bar, r, ctx.theme.text);
+    assert_eq!((panes[1].width, panes[2].width), (148, 148));
+}
+
+#[test]
+fn the_size_pane_shows_only_while_there_is_a_size() {
+    let ctx = test_ctx();
+    let mut p = Paint::new(None);
+    let texts = |p: &Paint| {
+        let (bar, _) = p.status(&p.lay(&ctx), &ctx).unwrap();
+        bar.panels
+            .iter()
+            .map(|b| b.text.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(texts(&p).len(), 3, "hint, position and zoom");
+    p.doc.sel = Some(doc::Selection {
+        rect: Rect::new(0, 0, 60, 40),
+        mask: None,
+        float: None,
+    });
+    assert_eq!(texts(&p)[2], "60x40");
+}
+
+/// The tools whose hints fit beside a size: those a selection or a text box shows one for, and
+/// the shape tools, whose hints stay up through a resize of the picture.
+const SIZED: [Tool; 9] = [
+    Tool::FreeSelect,
+    Tool::Select,
+    Tool::Text,
+    Tool::Line,
+    Tool::Curve,
+    Tool::Rect,
+    Tool::Polygon,
+    Tool::Ellipse,
+    Tool::RoundRect,
+];
+
+#[test]
+fn every_tool_hint_fits_the_first_window_at_each_text_size_and_beside_a_size() {
+    use reprisekit::controls::statusbar;
+    reprisekit::pins::fonts();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for pct in [100, 125, 150] {
+            let theme = reprisekit::interfaces::theme_for(look).with_form_text(pct);
+            let mut ctx = test_ctx();
+            ctx.text = Rc::new(TextRenderer::load(&theme.fonts));
+            let mut p = Paint::new(None);
+            p.forms = theme.clone();
+            ctx.size = p.initial_size();
+            ctx.theme = theme;
+            let px = ctx.theme.fonts.size_px;
+            for tool in doc::TOOLS {
+                p.tool = tool;
+                for sized in [false, true] {
+                    if sized && !SIZED.contains(&tool) {
+                        continue;
+                    }
+                    p.doc.sel = sized.then(|| doc::Selection {
+                        rect: Rect::new(0, 0, 1024, 768),
+                        mask: None,
+                        float: None,
+                    });
+                    let (bar, r) = p.status(&p.lay(&ctx), &ctx).unwrap();
+                    assert_eq!(bar.panels.len(), 3 + usize::from(sized));
+                    let pane = statusbar::layout(&bar, r, ctx.theme.text)[0];
+                    let hint = &bar.panels[0].text;
+                    let need = ctx.text.measure(hint, false, px) + 2 * statusbar::TEXT_PAD + 2;
+                    assert!(
+                        need <= pane.width,
+                        "{look:?} at {pct}%, sized {sized}: {hint:?} needs {need} px in a {} px \
+                         pane",
+                        pane.width
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// [`reprisekit::pins::check_file`] on `tests/pins/<name>.txt`.

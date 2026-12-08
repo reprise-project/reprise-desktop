@@ -481,8 +481,7 @@ impl Paint {
                     w = r.width.to_string(),
                     h = r.height.to_string()
                 )
-            })
-            .unwrap_or_default();
+            });
         let panel = |text: String, width: i32| Panel {
             text,
             width,
@@ -496,13 +495,12 @@ impl Paint {
             (None, false) => tool_hint(self.tool),
         };
         let zoom = tr!("status-zoom", percent = 100 * self.zoom);
+        // The size pane shows only while there is a size, so the hint takes its width otherwise.
+        let mut panels = vec![panel(hint, 0), panel(pos, FIELD_W)];
+        panels.extend(size.map(|size| panel(size, FIELD_W)));
+        panels.push(panel(zoom.clone(), ZOOM_FIELD_W));
         let bar = StatusBar {
-            panels: vec![
-                panel(hint, 0),
-                panel(pos, ctx.theme.text.len(FIELD_W)),
-                panel(size, ctx.theme.text.len(FIELD_W)),
-                panel(zoom.clone(), ctx.theme.text.len(ZOOM_FIELD_W)),
-            ],
+            panels,
             grip: !ctx.maximized,
             slider: Some(Slider {
                 track: TrackBar::new(zoom_step(self.zoom), ZOOMS.len()),

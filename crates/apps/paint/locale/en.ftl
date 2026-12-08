@@ -67,22 +67,24 @@ tool-rect = Rectangle
 tool-polygon = Polygon
 tool-ellipse = Ellipse
 tool-round-rect = Rounded Rectangle
-hint-free-select = Outline any shape in the picture to move or copy it.
-hint-select = Drag a box around part of the picture to move or copy it.
-hint-eraser = Paints the second color over the picture; the right button only replaces the first color.
-hint-fill = Floods a single-colored area with the color of the button pressed.
-hint-picker = Takes a color from the picture: left button for the first color, right for the second.
-hint-magnifier = Click the picture to look closer; click again to go back.
-hint-pencil = Draws one pixel wide wherever the pointer goes.
+# Status bar hints, one per tool. The first window at text 125% shows about 55 characters,
+# about 40 while a size shows beside the coordinates (a selection or a drawn box).
+hint-free-select = Outline a shape to move or copy it.
+hint-select = Drag a box to move or copy a part.
+hint-eraser = Erases to the second color; right-drag erases the first.
+hint-fill = Fills an area of one color with the button's color.
+hint-picker = Picks a color: left sets the first, right the second.
+hint-magnifier = Click to look closer; click again to go back.
+hint-pencil = Draws a line one pixel wide.
 hint-brush = Paints with the brush tip picked below.
 hint-airbrush = Sprays dots while the button is held.
-hint-text = Click or drag a box, then type; click outside the box to set the text.
-hint-line = Drag to draw a straight line; hold { $shift } for level or 45° lines.
-hint-curve = Drag a line, then drag once or twice to bend it.
-hint-rect = Drag to draw a rectangle; hold { $shift } for a square.
-hint-polygon = Click each corner; double-click to close the shape.
-hint-ellipse = Drag to draw an ellipse; hold { $shift } for a circle.
-hint-round-rect = Drag to draw a box with rounded corners; hold { $shift } for a square.
+hint-text = Drag a box, type, then click outside.
+hint-line = Drag a line; hold { $shift } for level or 45°.
+hint-curve = Drag a line, then drag to bend it.
+hint-rect = Drag a rectangle; { $shift } makes a square.
+hint-polygon = Click each corner; double-click to close.
+hint-ellipse = Drag an ellipse; { $shift } makes a circle.
+hint-round-rect = Drag a rounded box; { $shift } makes a square.
 
 ## Options well entries
 option-width = { $n } pixel line
