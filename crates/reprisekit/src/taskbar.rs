@@ -454,7 +454,8 @@ pub struct TaskGhost {
     pub level: f32,
 }
 
-/// A bar cell that opens a popup (» or ^); `open` wins over `hot`; a tray arrow also draws `held`.
+/// A bar cell that opens a popup (» or ^); `open` wins over `hot`; a ^ cell or tray arrow also
+/// draws `held`, over both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PopupCell {
     pub hot: bool,
