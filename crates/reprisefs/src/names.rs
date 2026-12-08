@@ -14,10 +14,29 @@ use std::path::Path;
 pub fn numbered(name: &OsStr, mark: impl Fn(u64) -> String) -> impl Iterator<Item = OsString> {
     use std::os::unix::ffi::OsStrExt;
     let bytes = name.as_bytes();
-    let (stem, ext) = match bytes.iter().rposition(|&b| b == b'.') {
-        Some(dot) if dot > 0 && !bytes[dot..].contains(&b' ') => bytes.split_at(dot),
-        _ => (bytes, &b""[..]),
+    let at = match bytes.iter().rposition(|&b| b == b'.') {
+        Some(dot) if dot > 0 && !bytes[dot..].contains(&b' ') => dot,
+        _ => bytes.len(),
     };
+    numbered_at(name, at, mark)
+}
+
+/// [`numbered`] for a folder, whose name has no extension: `photos.2024` -> `photos.2024 (2)`.
+pub fn numbered_folder(
+    name: &OsStr,
+    mark: impl Fn(u64) -> String,
+) -> impl Iterator<Item = OsString> {
+    numbered_at(name, name.len(), mark)
+}
+
+/// `name`, then `name` with `mark(n)` inserted at byte `at` for n = 2, 3...
+fn numbered_at(
+    name: &OsStr,
+    at: usize,
+    mark: impl Fn(u64) -> String,
+) -> impl Iterator<Item = OsString> {
+    use std::os::unix::ffi::OsStrExt;
+    let (stem, ext) = name.as_bytes().split_at(at);
     let stem = OsStr::from_bytes(stem).to_owned();
     let ext = OsStr::from_bytes(ext).to_owned();
     std::iter::once(name.to_owned()).chain((2..).map(move |n| {

@@ -990,7 +990,7 @@ pub fn page_desk(
             subject: replacebox::Subject::Folder,
             icon: None,
             many: true,
-            keep_both: false,
+            keep_both: true,
         };
         let batch = replacebox::Fields {
             many: true,

@@ -123,17 +123,24 @@ fn same_kind(src: &Path, dest: &Path, moving: bool) -> bool {
     }
 }
 
-/// Run `put` at `dir/name`, then at "name (2)" and on, and return the name it took. A name is
-/// passed over only when `put` fails with `AlreadyExists` and something (a dangling link too) is at
-/// that name ([`crate::trash::name_taken`]): an `AlreadyExists` with the name free came from inside
-/// what `put` built, and would come again under every name.
+/// Run `put` at `dir/name`, then at "name (2)" and on (a `folder` numbers its whole name), and
+/// return the name it took. A name is passed over only when `put` fails with `AlreadyExists` and
+/// something (a dangling link too) is at that name ([`crate::trash::name_taken`]): an
+/// `AlreadyExists` with the name free came from inside what `put` built, and would come again
+/// under every name.
 fn at_free_name(
     dir: &Path,
     name: &OsStr,
+    folder: bool,
     mut put: impl FnMut(&Path) -> io::Result<()>,
 ) -> io::Result<OsString> {
+    use crate::names::{numbered, numbered_folder, paren};
     let mut last = None;
-    for candidate in crate::names::numbered(name, crate::names::paren).take(1000) {
+    let candidates: Box<dyn Iterator<Item = OsString>> = match folder {
+        true => Box::new(numbered_folder(name, paren)),
+        false => Box::new(numbered(name, paren)),
+    };
+    for candidate in candidates.take(1000) {
         let path = dir.join(&candidate);
         match put(&path) {
             Ok(()) => return Ok(candidate),
@@ -162,7 +169,8 @@ fn move_numbered(
     stop: &AtomicBool,
 ) -> Result<(OsString, LeftOut), PutError> {
     let mut left = LeftOut::default();
-    let name = at_free_name(dir, name, |to| {
+    let folder = std::fs::symlink_metadata(src).is_ok_and(|m| m.is_dir());
+    let name = at_free_name(dir, name, folder, |to| {
         go_on(stop)?;
         left = crate::trash::move_whole_until(src, to, stop)?;
         Ok(())
@@ -182,7 +190,7 @@ fn copy_numbered(
 ) -> io::Result<(PathBuf, LeftOut)> {
     let is_dir = src.is_dir();
     let mut left = LeftOut::default();
-    let name = at_free_name(dir, name, |dest| {
+    let name = at_free_name(dir, name, is_dir, |dest| {
         go_on(stop)?;
         match is_dir {
             true => left = copy_dir_until(src, dest, stop)?,
@@ -342,7 +350,7 @@ fn keep_aside(new: &Path, dir: &Path, name: &OsStr) -> Option<OsString> {
             FAIL_KEEP_ASIDE.set(FAIL_KEEP_ASIDE.get() - 1);
             return Err(io::Error::other("the try was made to fail"));
         }
-        at_free_name(dir, name, |to| crate::trash::rename_free(new, to))
+        at_free_name(dir, name, false, |to| crate::trash::rename_free(new, to))
     };
     match put().or_else(|_| put()) {
         Ok(aside) => {
@@ -788,7 +796,7 @@ fn inodes_follow_files(dir: &Path) -> bool {
 fn keep_beside(aside: &Path, dest: &Path) -> OsString {
     let dir = dest.parent().unwrap_or(Path::new("."));
     let name = dest.file_name().unwrap_or_default();
-    let kept = match at_free_name(dir, name, |to| std::fs::hard_link(aside, to)) {
+    let kept = match at_free_name(dir, name, false, |to| std::fs::hard_link(aside, to)) {
         Ok(kept) => {
             if let Err(e) = std::fs::remove_file(aside) {
                 log::warn!("reprisefs: {} stays: {e}", aside.display());
@@ -953,7 +961,7 @@ fn read_only(folder: &Path) -> PutError {
 /// gone left in `dir` are removed first ([`super::parts::sweep`]). Returns its path.
 fn make_part(dir: &Path, make: impl Fn(&Path) -> io::Result<()>) -> io::Result<PathBuf> {
     super::parts::sweep(dir);
-    Ok(dir.join(at_free_name(dir, &super::parts::own(), make)?))
+    Ok(dir.join(at_free_name(dir, &super::parts::own(), false, make)?))
 }
 
 /// Make `to` under a hidden part name beside it ([`make_part`] with `make`), run `ready` on the
@@ -1897,8 +1905,9 @@ pub(crate) fn put_in_until(
             if is_app {
                 let text = crate::apps::read_desktop_file(src)?;
                 go_on(stop)?;
-                let name =
-                    at_free_name(dir, &name, |dest| crate::apps::write_launcher(dest, &text))?;
+                let name = at_free_name(dir, &name, false, |dest| {
+                    crate::apps::write_launcher(dest, &text)
+                })?;
                 return Ok(Landing::new((name, false)));
             }
             let (dest, left) = copy_numbered(src, dir, &name, stop)?;

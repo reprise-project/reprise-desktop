@@ -3,9 +3,9 @@
 //! there and the one coming in, each with its icon, size and date;
 //! Confirm Folder Replace says the folders merge. A batch of several
 //! items answers Yes, Yes to All, Skip or Cancel; a single file Replace,
-//! Skip or Cancel, and a single folder Yes or No. Where the host can put
-//! the item beside the one there ([`Fields::keep_both`]), Keep both comes
-//! before Skip.
+//! Skip or Cancel, and a single folder Yes, Skip or Cancel. Where the host
+//! can put the item beside the one there ([`Fields::keep_both`]), Keep both
+//! comes before Skip.
 //!
 //! The model is [`Fields`]; [`form`] lays it out over [`client`]'s size
 //! as a [`Form`], which draws ([`draw`]), hit-tests (`Form::hit`) and adds
@@ -64,8 +64,8 @@ pub struct Fields {
     pub icon: Option<Canvas>,
     /// The batch holds more than this one item, so Yes to All joins.
     pub many: bool,
-    /// The host can put the incoming file beside the one there under a numbered name: Keep both
-    /// shows. Only a file's prompt shows it.
+    /// The host can put the incoming item beside the one there under a numbered name: Keep both
+    /// shows.
     pub keep_both: bool,
 }
 
@@ -85,7 +85,7 @@ pub enum Choice {
     Yes,
     YesToAll,
     KeepBoth,
-    /// No, or Skip.
+    /// Skip.
     No,
     Cancel,
 }
@@ -168,9 +168,11 @@ fn buttons(f: &Fields) -> Vec<(&'static str, String)> {
     let head = match (f.many, file) {
         (true, _) => vec![(YES, tr!("yes")), (YES_ALL, tr!("yes-to-all"))],
         (false, true) => vec![(YES, tr!("replacebox-replace"))],
-        (false, false) => return vec![(YES, tr!("yes")), (NO, tr!("no"))],
+        (false, false) => vec![(YES, tr!("yes"))],
     };
-    let keep = (file && f.keep_both).then(|| (KEEP_BOTH, tr!("replacebox-keep-both")));
+    let keep = f
+        .keep_both
+        .then(|| (KEEP_BOTH, tr!("replacebox-keep-both")));
     (head.into_iter().chain(keep))
         .chain([(NO, tr!("replacebox-skip")), (CANCEL, tr!("cancel"))])
         .collect()
@@ -441,7 +443,8 @@ mod tests {
     }
 
     /// One file gets Replace, Keep both, Skip and Cancel; a batch Yes, Yes to All, Keep both,
-    /// Skip and Cancel; one folder Yes and No. Keep both shows only where the host offers it.
+    /// Skip and Cancel; one folder Yes, Skip and Cancel. Keep both shows only where the host
+    /// offers it, before Skip.
     /// Enter is Yes and Escape is Cancel every way.
     #[test]
     fn the_buttons_follow_the_batch_and_map_to_answers() {
@@ -477,7 +480,17 @@ mod tests {
             keep_both: true,
             ..folder()
         };
-        assert_eq!(ids(one_folder), [YES, NO]);
+        assert_eq!(ids(one_folder.clone()), [YES, KEEP_BOTH, NO, CANCEL]);
+        let one_folder = form(&one_folder, &text, px, TextUnits::ONE);
+        assert_eq!(
+            button_labels(&one_folder),
+            ["&Yes", "&Keep both", "&Skip", "Cancel"]
+        );
+        let folders = Fields {
+            keep_both: true,
+            ..folder()
+        };
+        assert_eq!(ids(folders), [YES, YES_ALL, KEEP_BOTH, NO, CANCEL]);
         assert_eq!(choice(&Event::Default), Some(Choice::Yes));
         assert_eq!(choice(&Event::Pressed(YES_ALL)), Some(Choice::YesToAll));
         assert_eq!(choice(&Event::Pressed(KEEP_BOTH)), Some(Choice::KeepBoth));
@@ -736,6 +749,29 @@ mod tests {
             "controls/replacebox_batch",
             &[("file 501x229".into(), crate::pins::fnv(&c))],
         );
+    }
+
+    /// One folder with Keep both: Yes, Keep both, Skip and Cancel under its paragraph, at scale 1
+    /// and 2.
+    #[test]
+    fn the_one_folder_prompt_draws_keep_both() {
+        crate::pins::fonts();
+        let (text, px) = rend();
+        let theme = Theme::default();
+        let fields = Fields {
+            many: false,
+            keep_both: true,
+            ..folder()
+        };
+        let f = form(&fields, &text, px, TextUnits::ONE);
+        assert_eq!(button_ids(&f), [YES, KEEP_BOTH, NO, CANCEL]);
+        let (w, h) = client(&fields, &text, px, TextUnits::ONE);
+        let got = [1, 2].map(|s| {
+            let mut c = Canvas::with_scale(w as u32, h as u32, s);
+            draw(&mut c, &text, &theme.paint(), &f, px);
+            (format!("folder {w}x{h} @{s}"), crate::pins::fnv(&c))
+        });
+        crate::pins::check("controls/replacebox_folder", &got);
     }
 
     /// The pixels: the default ring around Replace, the plain bevel of Cancel,
