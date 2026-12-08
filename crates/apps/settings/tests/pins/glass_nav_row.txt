@@ -6,8 +6,8 @@ Light Display & Sound @1 dc56675cbe3cb4e8
 Light Display & Sound @2 a1f7ff44b3189844
 Light Devices @1 8bdb6fe3d26bc1bc
 Light Devices @2 a2bce05d15f29136
-Light Accessibility @1 369fea2be1d100b5
-Light Accessibility @2 e84622ddec67318b
+Light Accessibility @1 815242413f3fb99d
+Light Accessibility @2 29e8c18c9479d6cb
 Light Network @1 e14a0eaebf2d3c0d
 Light Network @2 332207e3af1c914d
 Light System @1 7cfca3164f856435
@@ -20,8 +20,8 @@ Dark Display & Sound @1 aad4a0f54e8d249f
 Dark Display & Sound @2 48309364151f8f3f
 Dark Devices @1 4bef9b4de0128d59
 Dark Devices @2 ce90c878318d7e4e
-Dark Accessibility @1 e42744f97ad3a1b0
-Dark Accessibility @2 92915b733cf750cf
+Dark Accessibility @1 196db97633431f10
+Dark Accessibility @2 af351fd467743b1b
 Dark Network @1 2bf7fe431d64d7d3
 Dark Network @2 529d9392d8b239a9
 Dark System @1 3db8fb96079f0fa8

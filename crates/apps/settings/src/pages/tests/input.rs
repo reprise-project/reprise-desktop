@@ -6,12 +6,12 @@ fn the_text_and_keys_page_geometry() {
     let s = built();
     let p = Page::TextKeys;
     assert_eq!(rect(&s, p, "text_size"), Rect::new(94, 44, 80, 21));
-    assert_eq!(rect(&s, p, "sticky_group"), Rect::new(20, 68, 358, 103));
-    assert_eq!(rect(&s, p, "sticky_keys"), Rect::new(32, 107, 13, 13));
-    assert_eq!(rect(&s, p, "sticky_lock"), Rect::new(32, 129, 13, 13));
+    assert_eq!(rect(&s, p, "sticky_group"), Rect::new(20, 72, 358, 99));
+    assert_eq!(rect(&s, p, "sticky_keys"), Rect::new(32, 109, 13, 13));
+    assert_eq!(rect(&s, p, "sticky_lock"), Rect::new(32, 131, 13, 13));
     assert_eq!(
         rect(&s, p, "sticky_two_keys_off"),
-        Rect::new(32, 151, 13, 13)
+        Rect::new(32, 153, 13, 13)
     );
     assert_eq!(rect(&s, p, "slow_group"), Rect::new(20, 175, 358, 110));
     assert_eq!(rect(&s, p, "slow_keys"), Rect::new(32, 214, 13, 13));
