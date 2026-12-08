@@ -165,6 +165,28 @@ pub(super) fn tray_dialog(theme: &Theme) -> Dialog {
     ))
 }
 
+/// The tray's System Icons list in `theme`'s words, as Customize opens it.
+fn system_dialog(theme: &Theme) -> Dialog {
+    use reprisekit::controls::traycustomize::{Behaviour, Entry, Wording};
+    use reprisekit::trayart::SystemIcon;
+    let entries = (SystemIcon::ALL.into_iter())
+        .map(|icon| Entry {
+            key: icon.name().into(),
+            name: icon.label(),
+            detail: String::new(),
+            icon: std::sync::Arc::from([]),
+            passive: false,
+            behaviour: Behaviour::Show,
+        })
+        .collect();
+    let w = Wording::of(theme);
+    Dialog::tray_customize(TrayCustomize::system(
+        w,
+        entries,
+        theme.look.controls_at_100(),
+    ))
+}
+
 /// At 100% the tray's Customize page keeps its 1184x602 client on a 1080p output; at 150% it
 /// grows with the text, and at 200% it fits the output, its page scrolling above the band.
 /// A text size change while it is open lays it out again.
@@ -375,14 +397,15 @@ fn every_dialog_fits_its_text_under_every_interface() {
                         }
                     }
                 }
-                let mut d = tray_dialog(&theme);
-                d.fit_in(&theme, &text, AREA_1080P);
-                let l = DialogLayout::compute(&theme, &text, &d);
-                if l.size.0 > AREA_1080P.0 || l.size.1 > AREA_1080P.1 {
-                    put(&d.title, format!("{:?} past a 1080p output", l.size));
-                }
-                for (part, by) in d.tray().unwrap().overflows(&text, px) {
-                    put(&d.title, format!("{part} {by} px over"));
+                for mut d in [tray_dialog(&theme), system_dialog(&theme)] {
+                    d.fit_in(&theme, &text, AREA_1080P);
+                    let l = DialogLayout::compute(&theme, &text, &d);
+                    if l.size.0 > AREA_1080P.0 || l.size.1 > AREA_1080P.1 {
+                        put(&d.title, format!("{:?} past a 1080p output", l.size));
+                    }
+                    for (part, by) in d.tray().unwrap().overflows(&text, px) {
+                        put(&d.title, format!("{part} {by} px over"));
+                    }
                 }
             }
         }

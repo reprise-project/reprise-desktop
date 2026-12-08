@@ -189,11 +189,13 @@ pub fn access(layout: &TaskbarLayout, names: &TaskbarNames, tree: &mut Tree, par
         }
         tree.push(parent, "meter", n);
     }
-    let mut clock = button(layout.clock, &names.clock);
-    if !names.date.is_empty() {
-        clock.set_description(names.date.as_str());
+    if !layout.clock.is_empty() {
+        let mut clock = button(layout.clock, &names.clock);
+        if !names.date.is_empty() {
+            clock.set_description(names.date.as_str());
+        }
+        mark(TaskbarHit::Clock, tree.push(parent, "clock", clock));
     }
-    mark(TaskbarHit::Clock, tree.push(parent, "clock", clock));
     if let Some(r) = layout.show_desktop {
         let id = tree.push(
             parent,

@@ -53,7 +53,9 @@ pub fn items(layout: &TaskbarLayout) -> Vec<TaskbarHit> {
     v.extend(layout.more.map(|_| TaskbarHit::More));
     v.extend(layout.chevron.map(|_| TaskbarHit::Chevron));
     v.extend((0..layout.tray.len()).map(TaskbarHit::Tray));
-    v.push(TaskbarHit::Clock);
+    if !layout.clock.is_empty() {
+        v.push(TaskbarHit::Clock);
+    }
     v.extend(layout.show_desktop.map(|_| TaskbarHit::ShowDesktop));
     v
 }
@@ -124,12 +126,13 @@ pub fn fit(items: &[TaskbarHit], at: TaskbarHit) -> Option<TaskbarHit> {
         .copied()
 }
 
-pub fn tray_entry(items: &[TaskbarHit]) -> TaskbarHit {
-    items
-        .iter()
-        .copied()
+/// Where Super+B lands: the ^ cell, else the first tray cell, else the clock or what follows it;
+/// None on a bar with none of them.
+pub fn tray_entry(items: &[TaskbarHit]) -> Option<TaskbarHit> {
+    let mut at = items.iter().copied();
+    (at.clone())
         .find(|h| matches!(h, TaskbarHit::Chevron | TaskbarHit::Tray(_)))
-        .unwrap_or(TaskbarHit::Clock)
+        .or_else(|| at.find(|&h| group(h) >= group(TaskbarHit::Clock)))
 }
 
 /// Where Super+T moves the keyboard from `at` (None while the bar does not have it): first onto
@@ -290,10 +293,20 @@ mod tests {
     #[test]
     fn super_b_lands_on_the_chevron_then_the_tray_then_the_clock() {
         let v = items(&bar(false));
-        assert_eq!(tray_entry(&v), Chevron);
+        assert_eq!(tray_entry(&v), Some(Chevron));
         let no_chevron: Vec<_> = v.iter().copied().filter(|&h| h != Chevron).collect();
-        assert_eq!(tray_entry(&no_chevron), Tray(0));
-        assert_eq!(tray_entry(&[Start, Clock]), Clock);
+        assert_eq!(tray_entry(&no_chevron), Some(Tray(0)));
+        assert_eq!(tray_entry(&[Start, Clock]), Some(Clock));
+        assert_eq!(
+            tray_entry(&[Start, Task(0), ShowDesktop]),
+            Some(ShowDesktop),
+            "past a clock turned off"
+        );
+        assert_eq!(
+            tray_entry(&[Start, Task(0)]),
+            None,
+            "nothing at the bar's end"
+        );
     }
 
     #[test]

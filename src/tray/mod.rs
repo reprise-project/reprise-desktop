@@ -14,7 +14,7 @@ pub mod settings;
 mod tests;
 pub mod view;
 
-pub use customize::{Remembered, apply_choices, customize};
+pub use customize::{Remembered, apply_choices, customize, system_icons};
 pub(crate) use customize::{customize_icon_landed, customize_interface_changed};
 pub use icons::{
     ACTION_ICON_SIZES, IconFiles, NOTIFY_SIZES, bar_icons, closest, decode_item_icons,
@@ -24,7 +24,7 @@ pub use menu::{
     DEFAULT_PROP, MenuNode, Submenus, forget_output, menu_activate, menu_hover, menus_closed,
     menus_closed_above,
 };
-pub use place::{behaviour_of, chevron_shown, mutes, overflow_enabled, placement, replace_all};
+pub use place::{behaviour_of, chevron_shown, mutes, overflow_enabled, place, replace_all};
 pub(crate) use pointer::bar_cell;
 pub use pointer::{bell_cell, click, click_item, is_displays_cell, scroll_item};
 
@@ -506,6 +506,9 @@ pub struct Tray {
     /// The items behind the ^ cell: Passive ones left to their status, and
     /// those set to hide. Empty while overflow is off.
     pub hidden: Vec<TrayItem>,
+    /// The items whose system icon is turned off (`[taskbar] icons_off`): listed in
+    /// Customize, drawn nowhere.
+    pub off: Vec<TrayItem>,
     pub choices: BTreeMap<String, Remembered>,
     /// What `items` and `hidden` are sorted by.
     order: Order,
@@ -555,7 +558,7 @@ impl Tray {
 
     /// Every item, those on the bar first.
     fn all(&self) -> impl Iterator<Item = &TrayItem> {
-        self.items.iter().chain(&self.hidden)
+        self.items.iter().chain(&self.hidden).chain(&self.off)
     }
 
     pub fn item(&self, id: &str) -> Option<&TrayItem> {
@@ -768,6 +771,7 @@ fn install(
     state.tray = Some(Tray {
         items: Vec::new(),
         hidden: Vec::new(),
+        off: Vec::new(),
         choices: customize::trusted_icons(saved.tray_icons),
         order: Order::new(saved.tray_order),
         flyout: None,
@@ -794,10 +798,7 @@ pub(crate) fn take_saved(state: &mut State, p: &crate::state::Persisted) {
     };
     tray.choices = customize::trusted_icons(p.tray_icons.clone());
     let mut order = Order::new(p.tray_order.clone());
-    let keys: Vec<String> = (tray.items.iter())
-        .chain(&tray.hidden)
-        .map(|i| i.key.clone())
-        .collect();
+    let keys: Vec<String> = tray.all().map(|i| i.key.clone()).collect();
     let mut noted = false;
     for key in &keys {
         noted |= order.note(key, |k| keys.iter().any(|r| r == k));
@@ -871,18 +872,20 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
     match ev {
         TrayEvent::Added(item) | TrayEvent::Updated(item) => {
             let overflow = overflow_enabled(&state.config);
+            let off = &state.config.taskbar.icons_off;
             let Some(tray) = state.tray.as_mut() else {
                 return false;
             };
             let id = item.id.clone();
-            let items = (tray.items.iter()).chain(&tray.hidden);
+            let items = (tray.items.iter()).chain(&tray.hidden).chain(&tray.off);
             let registered = |k: &str| items.clone().any(|i| i.key == k);
             let noted = tray.order.note(&item.key, registered);
             if let Some(read) = crate::state::Read::of(state.persisted.as_ref()).filter(|_| noted) {
                 crate::state::save_tray_order(read, tray.order.keys());
             }
-            let place = placement(&item, behaviour_of(&tray.choices, &item), overflow);
-            let change = merge_item(&mut tray.items, &mut tray.hidden, &tray.order, item, place);
+            let at = place(&item, behaviour_of(&tray.choices, &item), overflow, off);
+            let lists = [&mut tray.items, &mut tray.hidden, &mut tray.off];
+            let change = merge_item(lists, &tray.order, item, at);
             match change {
                 Change::Icon => tray.icon_cache.retain(|(cached, ..), _| *cached != id),
                 Change::Status => {}
@@ -895,8 +898,9 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
                 return false;
             };
             tray.icon_cache.retain(|(cached, ..), _| *cached != id);
-            tray.items.retain(|i| i.id != id);
-            tray.hidden.retain(|i| i.id != id);
+            for l in [&mut tray.items, &mut tray.hidden, &mut tray.off] {
+                l.retain(|i| i.id != id);
+            }
             // Also each item's end when the bus connection drops, which takes its menu request.
             let dropped = (tray.pending_menu)
                 .take_if(|(pid, ..)| *pid == id)

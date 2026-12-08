@@ -423,18 +423,17 @@ fn render_list_sheets_at(
     c
 }
 
+fn swatch(argb: u32) -> std::sync::Arc<[reprisekit::icon::IconSource]> {
+    std::sync::Arc::from([reprisekit::icon::IconSource {
+        width: 16,
+        height: 16,
+        pixels: vec![argb; 256],
+    }])
+}
+
 /// The tray's Customize dialog client in Classic and Blue side by side, Glass's under them; Classic's combo list is open.
 pub fn render_tray_customize() -> Canvas {
     use reprisekit::controls::traycustomize::{Behaviour, Entry, TrayCustomize, Wording};
-    use reprisekit::icon::IconSource;
-    let text = TextRenderer::load(&FontConfig::default());
-    let swatch = |argb: u32| -> std::sync::Arc<[IconSource]> {
-        std::sync::Arc::from([IconSource {
-            width: 16,
-            height: 16,
-            pixels: vec![argb; 256],
-        }])
-    };
     let entry = |key: &str, name: &str, argb, passive, behaviour| Entry {
         key: key.into(),
         name: name.into(),
@@ -443,10 +442,8 @@ pub fn render_tray_customize() -> Canvas {
         passive,
         behaviour,
     };
-    let mut pages = Vec::new();
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let theme = cued(interfaces::theme_for(i));
-        let w = Wording::of(&theme);
+    tray_dialogs(|i, theme| {
+        let w = Wording::of(theme);
         let mut t = TrayCustomize::new(
             w,
             vec![
@@ -463,12 +460,53 @@ pub fn render_tray_customize() -> Canvas {
             (w == Wording::Glass).then_some(false),
             theme.controls(),
         );
-        let px = theme.fonts.size_px;
-        t.fit(&text, px);
         t.select(1);
         if i == Interface::Classic {
             t.combo.toggle();
         }
+        t
+    })
+}
+
+/// The tray's system icons list in Classic and Blue side by side, Glass's under them; volume is
+/// off.
+pub fn render_system_icons() -> Canvas {
+    use reprisekit::controls::traycustomize::{Behaviour, Entry, TrayCustomize, Wording};
+    use reprisekit::trayart::SystemIcon;
+    let colours = [0xFF80_8080, 0xFF40_A040, 0xFF20_60C0, 0xFFC0_A020];
+    tray_dialogs(|_, theme| {
+        let entries = (SystemIcon::ALL.into_iter().zip(colours))
+            .map(|(icon, argb)| Entry {
+                key: icon.name().into(),
+                name: icon.label(),
+                detail: String::new(),
+                icon: swatch(argb),
+                passive: false,
+                behaviour: if icon == SystemIcon::Volume {
+                    Behaviour::Hide
+                } else {
+                    Behaviour::Show
+                },
+            })
+            .collect();
+        let mut t = TrayCustomize::system(Wording::of(theme), entries, theme.controls());
+        t.select(1);
+        t
+    })
+}
+
+/// The dialog `make` builds for each look, fitted and drawn: Classic and Blue side by side,
+/// Glass's under them.
+fn tray_dialogs(
+    make: impl Fn(Interface, &Theme) -> reprisekit::controls::traycustomize::TrayCustomize,
+) -> Canvas {
+    let text = TextRenderer::load(&FontConfig::default());
+    let mut pages = Vec::new();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = cued(interfaces::theme_for(i));
+        let mut t = make(i, &theme);
+        let px = theme.fonts.size_px;
+        t.fit(&text, px);
         let lay = t.layout(&text, px, (0, 0));
         let (cw, ch) = t.client();
         let mut sc = Canvas::new(cw as u32, ch as u32);

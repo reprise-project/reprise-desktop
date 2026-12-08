@@ -20,7 +20,7 @@ use super::geometry::{
 };
 use super::layout::Layout;
 use super::refs;
-use super::{Focus, Slot, TrayCustomize, Wording, all_icons, current, past};
+use super::{Focus, Slot, TrayCustomize, all_icons, current, past};
 use crate::controls::label_rect;
 
 /// `sources` drawn `px` square: the smallest at least that big, else the largest.
@@ -55,7 +55,7 @@ impl TrayCustomize {
         }
         let Paint { cs, s, active, .. } = *p;
         let dots = cues.focus && active;
-        let w = self.wording;
+        let w = self.words();
         let g = self.geometry();
         let live = self.list_enabled();
         c.fill_rect(lay.client.scaled(s), cs.button_face);
@@ -156,11 +156,14 @@ impl TrayCustomize {
         let ring = |f: Focus| {
             active
                 && match self.focus {
-                    Focus::Restore | Focus::Cancel => f == self.focus,
+                    Focus::System | Focus::Restore | Focus::Cancel => f == self.focus,
                     _ => f == Focus::Ok,
                 }
         };
-        for (r, label, enabled, f) in [
+        let system_text = w.system();
+        let system_label = cues.label(&system_text);
+        let system = lay.system.map(|r| (r, &*system_label, true, Focus::System));
+        for (r, label, enabled, f) in system.into_iter().chain([
             (
                 lay.restore,
                 &*cues.label(&w.restore()),
@@ -169,7 +172,7 @@ impl TrayCustomize {
             ),
             (lay.ok, "OK", true, Focus::Ok),
             (lay.cancel, &tr!("cancel"), true, Focus::Cancel),
-        ] {
+        ]) {
             draw_button(
                 c,
                 text,
@@ -259,12 +262,12 @@ impl TrayCustomize {
     ) {
         let Paint { cs, s, active, .. } = *p;
         let dots = cues.focus && active;
-        let w = self.wording;
+        let w = self.words();
         let live = self.list_enabled();
         let heading_px = px * HEADING_SCALE.0 / HEADING_SCALE.1;
         let u = self.metrics.text;
         let pitch = u.len(PAGE_HEADING_LINE_H);
-        let one = [Wording::heading()];
+        let one = [w.heading()];
         let lines: Vec<String> = match self.heading.as_slice() {
             [] => one.to_vec(),
             lines => lines.to_vec(),
@@ -334,24 +337,30 @@ impl TrayCustomize {
             draw_scrollbar(c, p, sb.scaled(s), self.top, lay.page, total, None);
         }
 
-        let link = label_rect(lay.restore, s);
-        let lit = self.pointer.of(Focus::Restore);
-        let ink = match (live, lit) {
-            (false, _) => inks.detail,
-            (true, Interaction::Idle) => inks.link,
-            (true, _) => inks.link_hot,
+        let mut link = |r: Rect, label: &str, live: bool, f: Focus| {
+            let link = label_rect(r, s);
+            let lit = self.pointer.of(f);
+            let ink = match (live, lit) {
+                (false, _) => inks.detail,
+                (true, Interaction::Idle) => inks.link,
+                (true, _) => inks.link_hot,
+            };
+            text.draw(c, link, label, false, ink, Align::Left, px);
+            if live
+                && lit != Interaction::Idle
+                && let Some(base) = text.baseline(link, false, px)
+            {
+                c.fill_rect(Rect::new(link.x, base + s, link.width, s), ink);
+            }
+            if self.focus == f && dots {
+                let ring = Rect::new(link.x - s, link.y, link.width + 2 * s, link.height);
+                draw_focus_ring(c, ring, s, cs.window_text);
+            }
         };
-        text.draw(c, link, &w.restore(), false, ink, Align::Left, px);
-        if live
-            && lit != Interaction::Idle
-            && let Some(base) = text.baseline(link, false, px)
-        {
-            c.fill_rect(Rect::new(link.x, base + s, link.width, s), ink);
+        if let Some(r) = lay.system {
+            link(r, &w.system(), true, Focus::System);
         }
-        if self.focus == Focus::Restore && dots {
-            let ring = Rect::new(link.x - s, link.y, link.width + 2 * s, link.height);
-            draw_focus_ring(c, ring, s, cs.window_text);
-        }
+        link(lay.restore, &w.restore(), live, Focus::Restore);
         if let (Some(b), Some(l)) = (lay.check, lay.check_label) {
             let (b, lr) = (b.scaled(s), label_rect(l, s));
             let on = self.all_icons == Some(true);
@@ -392,7 +401,7 @@ impl TrayCustomize {
         px: u32,
     ) {
         let Paint { cs, s, active, .. } = *p;
-        let w = self.wording;
+        let w = self.words();
         let e = &self.entries[i];
         let x0 = lay.frame.x;
         let u = self.metrics.text;
@@ -476,7 +485,7 @@ impl TrayCustomize {
         px: u32,
     ) {
         let Paint { cs, s, active, .. } = *p;
-        let w = self.wording;
+        let w = self.words();
         let g = self.geometry();
         let live = self.list_enabled();
         c.fill_rect(lay.body.scaled(s), cs.window);

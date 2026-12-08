@@ -323,7 +323,7 @@ impl Dialog {
                 t.metrics = theme.controls();
                 t.set_wording(traycustomize::Wording::of(theme));
                 t.fit(text, theme.fonts.size_px);
-                self.title = t.wording.title();
+                self.title = t.words().title();
             }
             _ => {}
         }
@@ -489,4 +489,6 @@ pub enum Outcome {
     EndProgram(i32),
     TurnOn(crate::keyfilter::Aid),
     TrayChoices(traycustomize::Choices),
+    /// The tray's Customize asked for the system icons' list.
+    TraySystemIcons,
 }

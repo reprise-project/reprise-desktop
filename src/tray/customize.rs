@@ -4,11 +4,11 @@ use crate::compositor::State;
 use crate::icontheme::IconCache;
 use reprisekit::controls::shellview;
 use reprisekit::controls::traycustomize::{
-    self, Behaviour, Choices, Entry, TrayCustomize, Wording,
+    Behaviour, Choices, Entry, List, TrayCustomize, Wording,
 };
 use reprisekit::icon::IconSource;
 use reprisekit::interface::Interface;
-use reprisekit::trayart::TrayArt;
+use reprisekit::trayart::{SystemIcon, TrayArt};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -177,7 +177,92 @@ pub(super) fn remember(
     }
 }
 
+/// Opens the system icons' list over the Customize dialog `customize`, each On or Off as
+/// `[taskbar] icons_off` has it.
+pub fn system_icons(state: &mut State, customize: Option<u64>) {
+    let theme = &state.config.theme;
+    let (wording, metrics) = (Wording::of(theme), theme.controls());
+    let entries = system_entries(state, wording);
+    let t = TrayCustomize::system(wording, entries, metrics);
+    state.open_dialog_over_id(crate::dialog::Dialog::tray_customize(t), customize);
+}
+
+/// The system icons' rows in wording `w`: each with its item's picture and tip while one shows
+/// it (the clock its date), else a picture of its own.
+fn system_entries(state: &mut State, w: Wording) -> Vec<Entry> {
+    let interface = state.config.interface;
+    let list = shellview::list_icon_px(state.config.theme.controls().text);
+    let off = state.config.taskbar.icons_off.clone();
+    let items: Vec<TrayItem> = (state.tray.iter())
+        .flat_map(|t| t.all())
+        .filter(|i| i.art.and_then(SystemIcon::of_art).is_some())
+        .cloned()
+        .collect();
+    SystemIcon::ALL
+        .into_iter()
+        .map(|icon| {
+            let item = (items.iter()).find(|i| i.art.and_then(SystemIcon::of_art) == Some(icon));
+            let detail = match (w, item) {
+                (Wording::Classic, _) => String::new(),
+                (Wording::Glass, Some(i)) => first_line(&[&i.tooltip]).to_string(),
+                (Wording::Glass, None) if icon == SystemIcon::Clock => crate::taskbar::date_text(),
+                (Wording::Glass, None) => String::new(),
+            };
+            let picture = match item {
+                Some(i) => live_icon(interface, i, list),
+                None => {
+                    let art = icon
+                        .art()
+                        .and_then(|a| art_sources(interface, a, &list_sizes(list)));
+                    art.unwrap_or_else(|| past_icon(&mut state.icons, Some(theme_icon(icon)), list))
+                        .into()
+                }
+            };
+            Entry {
+                key: icon.name().into(),
+                name: icon.label(),
+                detail,
+                icon: picture,
+                passive: false,
+                behaviour: if off.contains(&icon) {
+                    Behaviour::Hide
+                } else {
+                    Behaviour::Show
+                },
+            }
+        })
+        .collect()
+}
+
+/// The theme icon a system icon's row wears while no item draws it.
+fn theme_icon(icon: SystemIcon) -> &'static str {
+    match icon {
+        SystemIcon::Clock => "preferences-system-time",
+        SystemIcon::Volume => "audio-volume-high",
+        SystemIcon::Network => "network-wired",
+        SystemIcon::Power => "battery-full",
+    }
+}
+
+/// The system icons turned off by `picked`, a system list's OK, in [`SystemIcon::ALL`]'s order.
+pub(super) fn picked_off(picked: &[(String, Behaviour)]) -> Vec<SystemIcon> {
+    let off = |i: &SystemIcon| (picked.iter()).any(|(k, b)| k == i.name() && *b == Behaviour::Hide);
+    SystemIcon::ALL.into_iter().filter(off).collect()
+}
+
 pub fn apply_choices(state: &mut State, picked: Choices) {
+    if picked.list == List::System {
+        let off = picked_off(&picked.behaviours);
+        if off != state.config.taskbar.icons_off {
+            let names = off.iter().map(|i| i.name()).collect::<toml_edit::Array>();
+            let key = repriseconf::key("taskbar", "icons_off");
+            crate::configwrite::save_value(&state.config_path, key, toml_edit::Value::Array(names));
+            state.config.taskbar.icons_off = off;
+            replace_all(state);
+            crate::access::touch(state);
+        }
+        return;
+    }
     if let Some(all) = picked.all_icons
         && all == state.config.taskbar.tray_overflow
     {
@@ -227,25 +312,41 @@ pub(crate) fn customize_icon_landed(state: &mut State, keys: &[&str]) {
     }
 }
 
-/// The interface changed to `state.config.interface`: an open Customize dialog's rows take its
-/// words and pictures.
+/// The interface changed to `state.config.interface`: an open Customize dialog's rows, and an
+/// open system icons' list's, take its words and pictures.
 pub(crate) fn customize_interface_changed(state: &mut State) {
+    let w = Wording::of(&state.config.theme);
+    let system_open = (state.dialogs.views.iter())
+        .any(|v| v.dialog.tray().is_some_and(|t| t.list == List::System));
+    let system = if system_open {
+        system_entries(state, w)
+    } else {
+        Vec::new()
+    };
     let Some(tray) = state.tray.as_ref() else {
         return;
     };
     let i = state.config.interface;
-    let w = Wording::of(&state.config.theme);
     let items: Vec<&TrayItem> = tray.all().collect();
     let mut redrawn = Vec::new();
     for (n, v) in state.dialogs.views.iter_mut().enumerate() {
-        if let Some(t) = v.dialog.tray_mut() {
+        let Some(t) = v.dialog.tray_mut() else {
+            continue;
+        };
+        if t.list == List::System {
+            for e in &mut t.entries {
+                if let Some(f) = system.iter().find(|f| f.key == e.key) {
+                    (e.icon, e.detail) = (f.icon.clone(), f.detail.clone());
+                }
+            }
+        } else {
             let live = |key: &str, list| {
                 (items.iter().find(|item| item.key == key)).map(|item| live_icon(i, item, list))
             };
             repicture(t, live, &tray.choices, &mut state.icons, i);
             reword(t, w, &items, &tray.choices);
-            redrawn.push(n);
         }
+        redrawn.push(n);
     }
     for n in redrawn {
         state.redraw_dialog(n);

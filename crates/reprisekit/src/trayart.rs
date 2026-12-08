@@ -272,6 +272,72 @@ impl TrayArt {
     }
 }
 
+/// A system icon the taskbar can turn off (`[taskbar] icons_off`): the clock, or the tray
+/// item of a Reprise program, known by its art's kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum SystemIcon {
+    Clock,
+    Volume,
+    Network,
+    Power,
+}
+
+impl SystemIcon {
+    pub const ALL: [SystemIcon; 4] = [
+        SystemIcon::Clock,
+        SystemIcon::Volume,
+        SystemIcon::Network,
+        SystemIcon::Power,
+    ];
+
+    /// Its name in `icons_off`.
+    pub fn name(self) -> &'static str {
+        match self {
+            SystemIcon::Clock => "clock",
+            SystemIcon::Volume => "volume",
+            SystemIcon::Network => "network",
+            SystemIcon::Power => "power",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<SystemIcon> {
+        SystemIcon::ALL.into_iter().find(|i| i.name() == name)
+    }
+
+    pub fn label(self) -> String {
+        match self {
+            SystemIcon::Clock => tr!("systemicon-clock"),
+            SystemIcon::Volume => tr!("systemicon-volume"),
+            SystemIcon::Network => tr!("systemicon-network"),
+            SystemIcon::Power => tr!("systemicon-power"),
+        }
+    }
+
+    /// The system icon a tray item showing `art` is; None for the clock and other items.
+    pub fn of_art(art: TrayArt) -> Option<SystemIcon> {
+        match art {
+            TrayArt::Volume(_) => Some(SystemIcon::Volume),
+            TrayArt::Net { .. } => Some(SystemIcon::Network),
+            TrayArt::Power(_) => Some(SystemIcon::Power),
+            _ => None,
+        }
+    }
+
+    /// A picture standing for it where its item is not registered: None for the clock.
+    pub fn art(self) -> Option<TrayArt> {
+        match self {
+            SystemIcon::Clock => None,
+            SystemIcon::Volume => Some(TrayArt::Volume(Volume::High)),
+            SystemIcon::Network => Some(TrayArt::Net {
+                icon: NetIcon::Wired,
+                vpn: false,
+                limited: false,
+            }),
+            SystemIcon::Power => Some(TrayArt::Power(Source::Ac)),
+        }
+    }
+}
+
 /// Every kind of art in its states, for tests drawing or reading each.
 #[cfg(test)]
 pub(crate) fn every() -> Vec<TrayArt> {
@@ -339,6 +405,17 @@ pub(crate) fn every() -> Vec<TrayArt> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_system_icon_reads_back_and_its_art_is_its_own() {
+        for i in SystemIcon::ALL {
+            assert_eq!(SystemIcon::from_name(i.name()), Some(i));
+            let art = i.art().map(SystemIcon::of_art);
+            assert!(art.is_none_or(|a| a == Some(i)), "{i:?}");
+        }
+        assert_eq!(SystemIcon::from_name("volume-high"), None);
+        assert_eq!(SystemIcon::of_art(TrayArt::Phone), None);
+    }
 
     #[test]
     fn every_id_parses_back_to_its_art() {

@@ -1,8 +1,10 @@
-//! Where an item sits: on the bar, or behind the ^ cell with tray overflow on.
+//! Where an item sits: on the bar, behind the ^ cell with tray overflow on, or nowhere while it
+//! is a system icon turned off.
 
 use super::{Notification, Remembered, TrayItem};
 use crate::compositor::State;
 use reprisekit::controls::traycustomize::Behaviour;
+use reprisekit::trayart::SystemIcon;
 use std::collections::BTreeMap;
 
 /// How many keys [`Order`] keeps; past it the oldest key no registered item has goes.
@@ -69,6 +71,8 @@ pub(super) fn shows_chevron(config: &crate::config::Config, hidden: usize) -> bo
 pub enum Place {
     Bar,
     Hidden,
+    /// A system icon turned off (`[taskbar] icons_off`): drawn nowhere.
+    Off,
 }
 
 pub fn behaviour_of(choices: &BTreeMap<String, Remembered>, item: &TrayItem) -> Behaviour {
@@ -81,12 +85,22 @@ pub fn behaviour_of(choices: &BTreeMap<String, Remembered>, item: &TrayItem) -> 
 /// when the behaviour hides it (its status decides when left Auto) and,
 /// unless muted, it does not need attention; with overflow off every item
 /// is on the bar.
-pub fn placement(item: &TrayItem, behaviour: Behaviour, overflow: bool) -> Place {
+pub(super) fn placement(item: &TrayItem, behaviour: Behaviour, overflow: bool) -> Place {
     let calls = item.needs_attention && behaviour.balloons();
     if overflow && behaviour.hidden(item.passive) && !calls {
         Place::Hidden
     } else {
         Place::Bar
+    }
+}
+
+/// [`placement`], unless `item` shows the picture of a system icon in `off`.
+pub fn place(item: &TrayItem, behaviour: Behaviour, overflow: bool, off: &[SystemIcon]) -> Place {
+    let system = item.art.and_then(SystemIcon::of_art);
+    if system.is_some_and(|i| off.contains(&i)) {
+        Place::Off
+    } else {
+        placement(item, behaviour, overflow)
     }
 }
 
@@ -122,20 +136,22 @@ fn change(old: &TrayItem, new: &TrayItem) -> Change {
 /// known item keeps its cell; one entering a list goes after every item `order` ranks with or
 /// before it.
 pub(super) fn merge_item(
-    items: &mut Vec<TrayItem>,
-    hidden: &mut Vec<TrayItem>,
+    [items, hidden, off]: [&mut Vec<TrayItem>; 3],
     order: &Order,
     item: TrayItem,
     place: Place,
 ) -> Change {
-    let changed = (items.iter().chain(hidden.iter()))
+    let changed = (items.iter().chain(hidden.iter()).chain(off.iter()))
         .find(|i| i.id == item.id)
         .map_or(Change::Icon, |old| change(old, &item));
     let (to, from) = match place {
-        Place::Bar => (items, hidden),
-        Place::Hidden => (hidden, items),
+        Place::Bar => (items, [hidden, off]),
+        Place::Hidden => (hidden, [items, off]),
+        Place::Off => (off, [items, hidden]),
     };
-    from.retain(|i| i.id != item.id);
+    for l in from {
+        l.retain(|i| i.id != item.id);
+    }
     match to.iter().position(|i| i.id == item.id) {
         Some(i) => to[i] = item,
         None => {
@@ -147,36 +163,36 @@ pub(super) fn merge_item(
     changed
 }
 
-/// Put every item back where its behaviour and tray overflow put it,
-/// after the choices or `[taskbar] tray_overflow` changed, each list in
+/// Put every item back where its behaviour, tray overflow and the system icons turned off put
+/// it, after the choices, `[taskbar] tray_overflow` or `icons_off` changed, each list in
 /// the tray's [`Order`].
 pub fn replace_all(state: &mut State) {
     let overflow = overflow_enabled(&state.config);
+    let off = &state.config.taskbar.icons_off;
     let Some(tray) = state.tray.as_mut() else {
         return;
     };
-    arrange(
-        &mut tray.items,
-        &mut tray.hidden,
-        &tray.choices,
-        &tray.order,
-        overflow,
-    );
+    let lists = [&mut tray.items, &mut tray.hidden, &mut tray.off];
+    arrange(lists, &tray.choices, &tray.order, overflow, off);
     state.redraw_taskbars();
 }
 
 pub(super) fn arrange(
-    items: &mut Vec<TrayItem>,
-    hidden: &mut Vec<TrayItem>,
+    mut lists: [&mut Vec<TrayItem>; 3],
     choices: &BTreeMap<String, Remembered>,
     order: &Order,
     overflow: bool,
+    off: &[SystemIcon],
 ) {
-    let at = |i: &TrayItem| placement(i, behaviour_of(choices, i), overflow);
-    let (stay, to_hide): (Vec<_>, Vec<_>) = items.drain(..).partition(|i| at(i) == Place::Bar);
-    let (to_bar, keep): (Vec<_>, Vec<_>) = hidden.drain(..).partition(|i| at(i) == Place::Bar);
-    items.extend(stay.into_iter().chain(to_bar));
-    hidden.extend(keep.into_iter().chain(to_hide));
+    let all: Vec<TrayItem> = (lists.iter_mut()).flat_map(|l| l.drain(..)).collect();
+    let [items, hidden, turned_off] = lists;
+    for i in all {
+        match place(&i, behaviour_of(choices, &i), overflow, off) {
+            Place::Bar => items.push(i),
+            Place::Hidden => hidden.push(i),
+            Place::Off => turned_off.push(i),
+        }
+    }
     order.sort(items);
     order.sort(hidden);
 }

@@ -35,7 +35,10 @@ impl State {
         let at = if tray {
             taskbarfocus::tray_entry(&items)
         } else {
-            TaskbarHit::Start
+            Some(TaskbarHit::Start)
+        };
+        let Some(at) = at else {
+            return;
         };
         self.focus_bar_item(tree, at);
     }

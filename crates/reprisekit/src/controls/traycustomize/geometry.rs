@@ -7,7 +7,7 @@ use crate::raster::Rect;
 use crate::text::{self, TextRenderer, split_mnemonic};
 use crate::theme::TextUnits;
 
-use super::{Focus, TrayCustomize, Wording};
+use super::{Focus, TrayCustomize};
 
 /// Where an interface puts the parts, from the client area's top-left.
 #[derive(Clone, Copy)]
@@ -34,6 +34,8 @@ pub(super) struct Geometry {
     pub(super) icon_dy: i32,
     pub(super) text_dy: i32,
     pub(super) check: Option<(i32, i32)>,
+    /// The way to the system icons: Classic's push button, Glass's link.
+    pub(super) system: Rect,
     pub(super) restore: Rect,
     pub(super) ok: Rect,
     pub(super) cancel: Rect,
@@ -54,6 +56,7 @@ pub(super) const CLASSIC: Geometry = Geometry {
     icon_dy: 0,
     text_dy: 1,
     check: None,
+    system: Rect::new(9, 307, 93, 23),
     restore: Rect::new(246, 307, 93, 23),
     ok: Rect::new(183, 359, 75, 23),
     cancel: Rect::new(264, 359, 75, 23),
@@ -76,6 +79,7 @@ impl Geometry {
             prompt: down(self.prompt),
             list: down(self.list),
             check: self.check.map(|(x, y)| (x, y + dy)),
+            system: down(self.system),
             restore: down(self.restore),
             ok: down(self.ok),
             cancel: down(self.cancel),
@@ -93,6 +97,7 @@ impl Geometry {
                 height: self.list.height - dy,
                 ..self.list
             },
+            system: up(self.system),
             restore: up(self.restore),
             ok: up(self.ok),
             cancel: up(self.cancel),
@@ -117,6 +122,7 @@ impl Geometry {
             highlight_h: u.len(self.highlight_h),
             icon_dy: self.icon_dy + (row_h - self.row_h - (list_icon_px(u) - ICON_PX)) / 2,
             check: self.check.map(|(x, y)| (u.len(x), u.len(y))),
+            system: u.rect(self.system),
             restore: u.rect(self.restore),
             ok: u.rect(self.ok),
             cancel: u.rect(self.cancel),
@@ -126,13 +132,13 @@ impl Geometry {
 }
 
 /// Glass's page. Its rows' box starts `PAGE_BODY_Y` into the list and
-/// holds no group headers; `prompt` is the heading's box and `restore`
-/// the link's. The column, header and highlight fields go unused.
+/// holds no group headers; `prompt` is the heading's box, and `system` and `restore` the
+/// links'. The column, header and highlight fields go unused.
 pub(super) const GLASS: Geometry = Geometry {
     client: (1184, 602),
     intro: Rect::new(92, 52, 1000, 20),
     prompt: Rect::new(92, 16, 1000, 26),
-    list: Rect::new(92, 84, 1000, 403),
+    list: Rect::new(92, 84, 1000, 389),
     columns: [PAGE_BEHAVIOURS_X, 279],
     header_under: 0,
     group_h: 0,
@@ -142,8 +148,9 @@ pub(super) const GLASS: Geometry = Geometry {
     highlight_h: 0,
     icon_dy: 5,
     text_dy: 0,
-    check: Some((92, 528)),
-    restore: Rect::new(92, 497, 0, 20),
+    check: Some((92, 534)),
+    system: Rect::new(92, 481, 0, 20),
+    restore: Rect::new(92, 503, 0, 20),
     ok: Rect::new(934, 569, 76, 23),
     cancel: Rect::new(1016, 569, 76, 23),
 };
@@ -362,6 +369,11 @@ impl PageGeo {
         Rect::new(self.margin(), r.y + self.dy, r.width, r.height)
     }
 
+    pub(super) fn system(&self) -> Rect {
+        let r = GLASS.system;
+        Rect::new(self.margin(), r.y + self.dy, r.width, r.height)
+    }
+
     /// The check box's row: as tall as the box at 100%.
     pub(super) fn check(&self, check: i32) -> Rect {
         let (_, y) = GLASS.check.unwrap_or_default();
@@ -393,7 +405,8 @@ pub(super) fn rows_in(h: i32, line_h: i32) -> i32 {
 
 impl TrayCustomize {
     /// Where the parts go, grown by `metrics.text`: Classic's after its intro's lines and
-    /// Restore Defaults' label as [`TrayCustomize::fit`] wrapped and sized them.
+    /// Restore Defaults' and System Icons...' labels as [`TrayCustomize::fit`] wrapped and sized
+    /// them.
     pub(super) fn geometry(&self) -> Geometry {
         let mut g = *self.wording.geometry();
         if !self.is_page() {
@@ -402,6 +415,9 @@ impl TrayCustomize {
             if let Some(w) = self.restore_w {
                 let r = g.restore;
                 g.restore = Rect::new(r.right() - w, r.y, w, r.height);
+            }
+            if let Some(w) = self.system_w {
+                g.system.width = w;
             }
             if let Some((_, h)) = self.room {
                 let over = g.client.1 - self.metrics.text.within(h);
@@ -433,7 +449,7 @@ impl TrayCustomize {
     }
 
     /// Lay the parts out around their text at `px`. Classic's intro takes the lines it wraps
-    /// onto and Restore Defaults the width its label needs. The page fits
+    /// onto, and Restore Defaults and System Icons... the widths their labels need. The page fits
     /// [`TrayCustomize::room`]: a narrower page wraps its heading and intro onto more lines, and
     /// one taller than the room keeps its band at the client's foot and scrolls the rest.
     /// Idempotent.
@@ -441,22 +457,27 @@ impl TrayCustomize {
         self.intro.clear();
         self.heading.clear();
         self.restore_w = None;
+        self.system_w = None;
+        let w = self.words();
         if !self.is_page() {
             let u = self.metrics.text;
             let width = u.len(CLASSIC.intro.width);
-            self.intro = text::wrap(text, &self.wording.intro(), width, px);
-            let label = split_mnemonic(&self.wording.restore()).0;
-            let need = u.design(text.measure(&label, false, px) + u.len(6));
-            self.restore_w = Some(need.max(CLASSIC.restore.width));
+            self.intro = text::wrap(text, &w.intro(), width, px);
+            let need = |label: &str| {
+                let label = split_mnemonic(label).0;
+                u.design(text.measure(&label, false, px) + u.len(6))
+            };
+            self.restore_w = Some(need(&w.restore()).max(CLASSIC.restore.width));
+            self.system_w = Some(need(&w.system()).max(CLASSIC.system.width));
             return;
         }
         let g = self.page_geo();
         let width = g.u.len(g.list_w());
         let heading_px = px * HEADING_SCALE.0 / HEADING_SCALE.1;
-        if text.measure(&Wording::heading(), false, heading_px) > width {
-            self.heading = text::wrap(text, &Wording::heading(), width, heading_px);
+        if text.measure(&w.heading(), false, heading_px) > width {
+            self.heading = text::wrap(text, &w.heading(), width, heading_px);
         }
-        let intro = &self.wording.intro();
+        let intro = &w.intro();
         if text.measure(intro, false, px) > width {
             self.intro = text::wrap(text, intro, width, px);
         }
@@ -484,6 +505,7 @@ impl TrayCustomize {
                 Rect::new(0, y, 0, PAGE_COMBO.height)
             }
             Focus::AllIcons => g.check(self.metrics.check_100()).inset(-1),
+            Focus::System => g.system(),
             Focus::Restore => g.restore(),
             Focus::List | Focus::Ok | Focus::Cancel => return None,
         };

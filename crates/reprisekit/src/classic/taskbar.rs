@@ -292,7 +292,9 @@ pub fn draw_taskbar(
         crate::taskbar::draw_more(canvas, at, ink, s);
     }
 
-    canvas.edge_t(layout.notification, EdgeStyle::ThinSunken, cs, s);
+    if !layout.notification.is_empty() {
+        canvas.edge_t(layout.notification, EdgeStyle::ThinSunken, cs, s);
+    }
 
     for (r, icon) in layout.tray.iter().zip(&state.tray_icons) {
         if let Some(ic) = icon {

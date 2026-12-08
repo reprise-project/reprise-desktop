@@ -121,6 +121,10 @@ impl State {
                 self.close_dialog();
                 crate::tray::apply_choices(self, c);
             }
+            Outcome::TraySystemIcons => {
+                let customize = self.dialogs.views.last().map(|v| v.id);
+                crate::tray::system_icons(self, customize);
+            }
         }
     }
 }

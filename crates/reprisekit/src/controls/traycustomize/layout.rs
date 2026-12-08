@@ -7,7 +7,7 @@ use super::geometry::{
     HEADING_SCALE, PAGE_BODY_Y, PAGE_CANCEL_X, PAGE_CHECK_LABEL, PAGE_COMBO, PAGE_OK_X,
     PAGE_RULE_INSET, PAGE_TITLE_X, PAGE_TITLES, rows_in,
 };
-use super::{Hit, Slot, TrayCustomize, Wording, all_icons};
+use super::{Focus, Hit, Slot, TrayCustomize, all_icons};
 
 impl TrayCustomize {
     /// The parts with the client area's top-left at `origin`. Label
@@ -105,6 +105,7 @@ impl TrayCustomize {
             combo,
             check,
             check_label,
+            system: self.focusable(Focus::System).then(|| at(g.system)),
             restore: at(g.restore),
             ok: at(g.ok),
             cancel: at(g.cancel),
@@ -190,13 +191,14 @@ impl TrayCustomize {
             text.measure(&plain, false, px),
             row.height,
         );
-        let link = on_page(g.restore());
-        let restore = Rect::new(
-            link.x,
-            link.y,
-            text.measure(&self.wording.restore(), false, px),
-            link.height,
-        );
+        let has_check = self.all_icons.is_some();
+        let w = self.words();
+        let link = |r: Rect, label: &str| {
+            let r = on_page(r);
+            Rect::new(r.x, r.y, text.ink_reach(label, false, px), r.height)
+        };
+        let restore = link(g.restore(), &w.restore());
+        let system = (self.focusable(Focus::System)).then(|| link(g.system(), &w.system()));
         let view = at(g.view());
         let page_bar = (g.short > 0)
             .then(|| Rect::new(view.right() - cm.scroll, view.y, cm.scroll, view.height));
@@ -213,8 +215,9 @@ impl TrayCustomize {
             page: self.fits_from(&slots, top, body.height),
             slots: placed,
             combo,
-            check: Some(check),
-            check_label: Some(check_label),
+            check: has_check.then_some(check),
+            check_label: has_check.then_some(check_label),
+            system,
             restore,
             ok: at(g.button(PAGE_OK_X)),
             cancel: at(g.button(PAGE_CANCEL_X)),
@@ -251,6 +254,9 @@ impl TrayCustomize {
         if lay.restore.contains(x, y) {
             return Some(Hit::Restore);
         }
+        if lay.system.is_some_and(|r| r.contains(x, y)) {
+            return Some(Hit::System);
+        }
         if let (Some(b), Some(l)) = (lay.check, lay.check_label)
             && (b.contains(x, y) || l.contains(x, y))
         {
@@ -283,7 +289,7 @@ impl TrayCustomize {
     /// sides less 3 px each.
     pub fn overflows(&self, text: &TextRenderer, px: u32) -> Vec<(&'static str, i32)> {
         let lay = self.layout(text, px, (0, 0));
-        let w = self.wording;
+        let w = self.words();
         let u = self.metrics.text;
         let width = |s: &str, bold: bool, px: u32| text.measure(&split_mnemonic(s).0, bold, px);
         let mut over = Vec::new();
@@ -298,7 +304,7 @@ impl TrayCustomize {
         if self.is_page() {
             let heading_px = px * HEADING_SCALE.0 / HEADING_SCALE.1;
             let heading = match self.heading.as_slice() {
-                [] => width(&Wording::heading(), false, heading_px),
+                [] => width(&w.heading(), false, heading_px),
                 lines => lines
                     .iter()
                     .map(|l| width(l, false, heading_px))
@@ -317,6 +323,7 @@ impl TrayCustomize {
                 lay.check_label.map_or(0, |l| l.right() - right),
             );
             put("restore", lay.restore.right() - right);
+            put("system", lay.system.map_or(0, |r| r.right() - right));
             for (r, title) in lay.columns.iter().zip(w.columns()) {
                 if r.width == 0 {
                     continue;
@@ -334,6 +341,10 @@ impl TrayCustomize {
         );
         put("prompt", width(&w.prompt(), false, px) - lay.prompt.width);
         put("restore", button(&w.restore(), lay.restore));
+        if let Some(r) = lay.system {
+            put("system", button(&w.system(), r));
+            put("system meets restore", r.right() + u.len(6) - lay.restore.x);
+        }
         let check = lay
             .check_label
             .map_or(0, |l| l.right() - lay.client.right());
@@ -395,6 +406,8 @@ pub struct Layout {
     pub combo: Option<(usize, combo::Layout)>,
     pub check: Option<Rect>,
     pub check_label: Option<Rect>,
+    /// The way to the system icons, on the tray items' list.
+    pub system: Option<Rect>,
     pub restore: Rect,
     pub ok: Rect,
     pub cancel: Rect,

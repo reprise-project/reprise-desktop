@@ -19,6 +19,7 @@ impl TrayCustomize {
                 self.focus = Focus::AllIcons;
                 Event::Redraw
             }
+            Focus::System => Event::System,
             Focus::Restore => {
                 self.restore();
                 Event::Redraw
@@ -89,11 +90,11 @@ impl TrayCustomize {
             }
             Key::Escape => Event::Cancel,
             Key::Enter => match self.focus {
-                Focus::Cancel | Focus::Restore => self.press(self.focus),
+                Focus::Cancel | Focus::System | Focus::Restore => self.press(self.focus),
                 _ => self.press(Focus::Ok),
             },
             Key::Space => match self.focus {
-                Focus::AllIcons | Focus::Restore | Focus::Ok | Focus::Cancel => {
+                Focus::AllIcons | Focus::System | Focus::Restore | Focus::Ok | Focus::Cancel => {
                     self.press(self.focus)
                 }
                 _ => Event::None,
@@ -101,6 +102,7 @@ impl TrayCustomize {
             Key::Access(c) => match c.to_ascii_lowercase() {
                 'r' => self.press(Focus::Restore),
                 'a' => self.press(Focus::AllIcons),
+                's' => self.press(Focus::System),
                 _ => Event::None,
             },
             _ if self.focus == Focus::Combo => self.combo_key(key),
@@ -201,6 +203,7 @@ impl TrayCustomize {
                 Event::Redraw
             }
             Hit::AllIcons => self.arm(Focus::AllIcons),
+            Hit::System => self.arm(Focus::System),
             Hit::Restore => self.arm(Focus::Restore),
             Hit::Ok => self.arm(Focus::Ok),
             Hit::Cancel => self.arm(Focus::Cancel),
@@ -269,6 +272,7 @@ impl TrayCustomize {
     fn button(hit: Option<Hit>) -> Option<Focus> {
         match hit {
             Some(Hit::AllIcons) => Some(Focus::AllIcons),
+            Some(Hit::System) => Some(Focus::System),
             Some(Hit::Restore) => Some(Focus::Restore),
             Some(Hit::Ok) => Some(Focus::Ok),
             Some(Hit::Cancel) => Some(Focus::Cancel),

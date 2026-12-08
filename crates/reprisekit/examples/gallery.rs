@@ -138,7 +138,7 @@ use popups::{
 use sheets::{
     render_customize_page, render_glass_settings_page, render_list_sheet_links,
     render_list_sheet_no_match, render_list_sheet_search, render_list_sheets,
-    render_long_list_sheets, render_tray_customize,
+    render_long_list_sheets, render_system_icons, render_tray_customize,
 };
 use start::{
     render_blue_start_menus, render_blue_start_panel, render_onyx_start_panel,
@@ -147,8 +147,8 @@ use start::{
 use taskbar::{
     render_onyx_orb, render_onyx_taskbar, render_orb_glow, render_quick_more,
     render_task_attention, render_task_fade, render_task_progress, render_taskbar_cells,
-    render_taskbar_drag, render_taskbar_edges, render_taskbar_hidden, render_taskbar_keys,
-    render_taskbar_top, render_tray_arrow, render_tray_arrow_schemes,
+    render_taskbar_clock_off, render_taskbar_drag, render_taskbar_edges, render_taskbar_hidden,
+    render_taskbar_keys, render_taskbar_top, render_tray_arrow, render_tray_arrow_schemes,
 };
 use text_size::{
     render_list_icons, render_list_tree, render_menu_columns, render_menu_icons,
@@ -942,6 +942,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
             "reprisekit-gallery-taskbar-hidden.png",
         );
         write_preview(render_taskbar_edges, "reprisekit-gallery-taskbar-edges.png");
+        write_preview(
+            render_taskbar_clock_off,
+            "reprisekit-gallery-taskbar-clock-off.png",
+        );
         write_preview(render_taskbar_drag, "reprisekit-gallery-taskbar-drag.png");
         write_preview(render_taskbar_cells, "reprisekit-gallery-taskbar-cells.png");
         write_preview(render_taskbar_keys, "reprisekit-gallery-taskbar-keys.png");
@@ -1042,6 +1046,7 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
             render_tray_customize,
             "reprisekit-gallery-tray-customize.png",
         );
+        write_preview(render_system_icons, "reprisekit-gallery-system-icons.png");
         write_preview(render_backgrounds, "reprisekit-gallery-backgrounds.png");
         write_preview(render_savers, "reprisekit-gallery-screensavers.png");
         write_preview(

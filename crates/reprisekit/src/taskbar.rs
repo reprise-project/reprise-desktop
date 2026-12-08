@@ -819,6 +819,7 @@ pub struct BarSpan {
     pub thickness: i32,
 }
 
+/// The clock's widest time and date lines, in px.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClockText {
     pub time: i32,

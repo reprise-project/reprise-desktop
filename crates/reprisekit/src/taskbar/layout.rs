@@ -159,14 +159,14 @@ impl TaskbarLayout {
         Self::compute_on(m, shape, span, locked, counts, clock, bands)
     }
 
-    /// Lay the bar out along `span` in `shape`. Locked, the first band starts `start_gap` after Start and the second `BAND_GAP` after the first; unlocked, each band has a grip 7 px before its content. A Top bar is the Bottom bar turned over; a side bar is a column (see `column`).
+    /// Lay the bar out along `span` in `shape`. Locked, the first band starts `start_gap` after Start and the second `BAND_GAP` after the first; unlocked, each band has a grip 7 px before its content. A Top bar is the Bottom bar turned over; a side bar is a column (see `column`). Without a clock (`None`) the tray runs to the bar's end.
     pub fn compute_on(
         m: &Metrics,
         shape: &TaskbarShape,
         span: BarSpan,
         locked: bool,
         counts: TaskbarCounts,
-        clock: ClockText,
+        clock: impl Into<Option<ClockText>>,
         bands: Bands,
     ) -> Self {
         let TaskbarCounts {
@@ -180,15 +180,19 @@ impl TaskbarLayout {
             reveal,
             meter: meter_size,
         } = counts;
+        let clock = clock.into();
         if span.edge.is_side() {
             return Self::column(m, shape, span, locked, counts, clock, bands);
         }
         let (width, height) = (span.length, span.thickness);
-        let clock_text_width = if shape.clock_baselines(height).is_some() {
-            clock.time.max(clock.date)
-        } else {
-            clock.time
-        };
+        let two_lines = shape.clock_baselines(height).is_some();
+        let clock_w = clock.map(|c| {
+            if two_lines {
+                c.time.max(c.date)
+            } else {
+                c.time
+            }
+        });
         let btn_h = height - shape.button_top - shape.button_bottom;
         let strip = show_desktop.then(|| {
             let w = shape.show_desktop_width.unwrap_or(btn_h);
@@ -211,7 +215,7 @@ impl TaskbarLayout {
         }
         let band_x = x;
         let cb = shape.clock;
-        let clock_w = (clock_text_width + cb.pad).max(cb.min_width);
+        let clock_w = clock_w.map_or(0, |w| (w + cb.pad).max(cb.min_width));
         let clock_x = (end - cb.right - clock_w).max(band_x);
         let clock = Rect::new(clock_x, shape.button_top, clock_w, btn_h);
         let icon = shape.tray_icon();
@@ -220,8 +224,11 @@ impl TaskbarLayout {
         let pitch = icon + shape.tray_gap;
         let arrow = shape.tray_arrow.filter(|_| chevron);
         let shown_n = tray_count as i32;
-        let meter = meter_size.map(|(w, _)| Rect::new(clock.x - 6 - w, shape.button_top, w, btn_h));
-        let foot = meter.map_or(clock.x - 6, |r| r.x - 4);
+        // Without a clock the well ends as far past the last cell as it starts before the first.
+        let gap = if clock_w == 0 { shape.well_lead } else { 6 };
+        let meter =
+            meter_size.map(|(w, _)| Rect::new(clock.x - gap - w, shape.button_top, w, btn_h));
+        let foot = meter.map_or(clock.x - gap, |r| r.x - 4);
         let cell_x = |k: i32| foot - icon - k * pitch;
         let q = shape.quick_w();
         let quick_w = quick_count as i32 * q;
@@ -324,7 +331,9 @@ impl TaskbarLayout {
         let well_x = row_x
             .map(|x| x - lead)
             .unwrap_or(meter.map_or(clock.x, |r| r.x));
-        let notification = if shape.well_full_height {
+        let notification = if clock.width == 0 && row_x.is_none() && meter.is_none() {
+            Rect::new(clock.x, clock.y, 0, 0)
+        } else if shape.well_full_height {
             Rect::new(well_x, 0, end - well_x, height)
         } else {
             Rect::new(well_x, clock.y, clock.right() - well_x, clock.height)
@@ -355,7 +364,7 @@ impl TaskbarLayout {
             labels: true,
             more: None,
             resize: None,
-            clock_lines: shape.clock_baselines(height),
+            clock_lines: shape.clock_baselines(height).filter(|_| clock.width > 0),
             bands: a.bands,
             clock,
             notification,
@@ -384,7 +393,7 @@ impl TaskbarLayout {
         span: BarSpan,
         locked: bool,
         counts: TaskbarCounts,
-        clock: ClockText,
+        clock: Option<ClockText>,
         bands: Bands,
     ) -> Self {
         let TaskbarCounts {
@@ -439,10 +448,14 @@ impl TaskbarLayout {
         });
         let end = strip.map_or(len, |r| r.y);
         let cb = shape.clock;
-        let date = clock.date > 0 && clock.date + cb.pad <= room;
+        let date = clock.is_some_and(|c| c.date > 0 && c.date + cb.pad <= room);
         let clock_lines =
             date.then(|| shape.grown_lines(shape.two_line_clock.unwrap_or(SIDE_CLOCK_LINES)));
-        let clock_h = clock_lines.map_or(btn, |l| btn.max(l.height));
+        let clock_h = match clock_lines {
+            _ if clock.is_none() => 0,
+            Some(l) => btn.max(l.height),
+            None => btn,
+        };
         let clock_r = Rect::new(left, (end - cb.right - clock_h).max(band_y), room, clock_h);
         // Start x of a grid: widest row centred with an orb, else on the row's left.
         let grid_x = |n: i32, per: i32, pitch: i32, gap: i32| {
@@ -545,7 +558,9 @@ impl TaskbarLayout {
         };
         let lead = arrow.map_or(shape.well_lead, |a| a.side_lead);
         let well_y = row_y.map_or(meter.map_or(clock_r.y, |r| r.y), |y| y - lead);
-        let notification = if shape.well_full_height {
+        let notification = if clock_h == 0 && row_y.is_none() && meter.is_none() {
+            Rect::new(left, clock_r.y, 0, 0)
+        } else if shape.well_full_height {
             Rect::new(0, well_y, t, (end - well_y).max(0))
         } else {
             Rect::new(left, well_y, room, clock_r.bottom() - well_y)

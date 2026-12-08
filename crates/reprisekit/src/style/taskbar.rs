@@ -488,8 +488,10 @@ fn draw_background(
             let row = Rect::new(x0, 0, x1 - x0, along.height);
             style.draw(canvas, row, Part::LabelRow, State::Normal, s);
         }
-        let well = layout.to_along(layout.notification);
-        style.draw(canvas, well, Part::TrayArea, State::Normal, s);
+        if !layout.notification.is_empty() {
+            let well = layout.to_along(layout.notification);
+            style.draw(canvas, well, Part::TrayArea, State::Normal, s);
+        }
     });
 }
 
