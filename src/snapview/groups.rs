@@ -193,6 +193,54 @@ impl Snapping {
         (layout, explicit, zones)
     }
 
+    /// Whether a corner drop set `output`'s active layout ([`ActiveLayout::by_corner`]).
+    pub fn by_corner(&self, output: &str, live: &dyn Fn(WindowId) -> bool) -> bool {
+        self.active_on(output, live).is_some_and(|a| a.by_corner)
+    }
+
+    /// Marks `output`'s active layout as set by a corner drop or not.
+    pub fn set_by_corner(&mut self, output: &str, by_corner: bool) {
+        let key = self.key(output);
+        if let Some(a) = self.active.get_mut(&key) {
+            a.by_corner = by_corner;
+        }
+    }
+
+    /// Whether `layout` is `output`'s active layout, held by a live group.
+    pub fn holds(
+        &self,
+        output: &str,
+        layout: &ZoneLayout,
+        live: &dyn Fn(WindowId) -> bool,
+    ) -> bool {
+        self.active_on(output, live)
+            .is_some_and(|a| a.layout == *layout)
+    }
+
+    /// Makes the newest live group of `layout` on `output`, if any, the active layout at its
+    /// splits, so a window snapped into `layout` joins it.
+    pub fn reactivate(
+        &mut self,
+        output: &str,
+        layout: &ZoneLayout,
+        live: &dyn Fn(WindowId) -> bool,
+    ) {
+        let Some(g) = (self.groups.iter())
+            .filter(|g| self.here(g, output) && g.layout == *layout && g.has_live(live))
+            .max_by_key(|g| g.id)
+        else {
+            return;
+        };
+        let a = ActiveLayout {
+            layout: layout.clone(),
+            explicit: false,
+            splits: g.splits.clone(),
+            by_corner: false,
+        };
+        let key = self.key(output);
+        self.active.insert(key, a);
+    }
+
     /// The drop a release at (`x`, `y`) makes with edge bands `band` px deep, and the rect its
     /// outline shows (the zone, or `work` to maximize).
     #[allow(clippy::too_many_arguments)]
@@ -570,6 +618,7 @@ impl Snapping {
                 layout: g.layout.clone(),
                 explicit: false,
                 splits: g.splits.clone(),
+                by_corner: false,
             });
             self.active
                 .entry((g.output.clone(), current))

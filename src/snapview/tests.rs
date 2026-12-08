@@ -2525,3 +2525,119 @@ fn snap_assist_offers_only_the_right_quarter_left_free_by_a_left_half() {
         "only the bottom-right quarter, b still fills the left half"
     );
 }
+
+/// Over a half (`a`, its split moved right), with quarters made by a corner drop holding `b` and
+/// `c` until `c` floats again: snap assist offers no quarter the half fills, and Super+Right takes
+/// the floating `c` to the right half beside `a`'s split.
+#[test]
+fn over_quarters_a_corner_drop_made_super_right_takes_a_floating_window_to_the_right_half() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let out = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let [a, b, t] = ["a.app", "b.app", "c.app"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
+    let work = h.state.usable_area(Some(&out));
+    let quad = crate::snap::quarters().zones(work);
+    h.state.focus_window(a);
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    h.state.close_overview();
+    h.state.focus_window(b);
+    super_arrow(&mut h, &mut c, KEY_RIGHT);
+    h.state.close_overview();
+    let mid = work.x + work.width / 2;
+    let split = mid + 100;
+    h.state.wm.snap.move_splits(a, work, &[(true, mid, split)]);
+    h.state.focus_window(t);
+    caption_drag(&mut h, &mut c, t, &[(700.0, 300.0), (1022.0, 2.0)]);
+    assert_eq!(h.state.win(t).expect("window").frame_rect(), quad[2]);
+    assert_eq!(
+        h.state.free_zones(t, &quad),
+        Vec::new(),
+        "the halves fill every other quarter"
+    );
+    h.state.close_overview();
+    h.state
+        .apply_layout(&out, crate::snap::quarters(), true, b, 3);
+    h.state.close_overview();
+    assert_eq!(
+        h.state.free_zones(b, &quad),
+        Vec::new(),
+        "the left half fills both left quarters"
+    );
+    caption_drag(&mut h, &mut c, t, &[(700.0, 300.0), (500.0, 400.0)]);
+    assert!(h.state.wm.snap.group_of(t).is_none(), "c floats");
+    h.state.focus_window(t);
+    super_arrow(&mut h, &mut c, KEY_RIGHT);
+    let half = Rect::new(split, work.y, work.x + work.width - split, work.height);
+    assert_eq!(
+        h.state.win(t).expect("window").frame_rect(),
+        half,
+        "the right half"
+    );
+    assert_eq!(h.state.wm.snap.group_of(t), h.state.wm.snap.group_of(a));
+    assert!(h.state.overview.view.is_none(), "no free zone to offer");
+}
+
+#[test]
+fn over_quarters_picked_from_the_picker_super_left_takes_a_floating_window_to_a_quarter() {
+    use crate::snappickerview::{PickCell, pick};
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let out = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let [a, b, t] = ["a.app", "b.app", "c.app"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
+    let work = h.state.usable_area(Some(&out));
+    let quad = crate::snap::quarters().zones(work);
+    h.state.focus_window(a);
+    caption_drag(&mut h, &mut c, a, &[(700.0, 300.0), (1022.0, 766.0)]);
+    h.state.close_overview();
+    assert_eq!(h.state.win(a).expect("window").frame_rect(), quad[3]);
+    pick(
+        &mut h.state,
+        b,
+        &out,
+        &PickCell::Layout(crate::snap::quarters()),
+        2,
+    );
+    h.state.close_overview();
+    h.state.move_to(t, 300, 60);
+    h.state.focus_window(t);
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    assert_eq!(
+        h.state.win(t).expect("window").frame_rect(),
+        quad[0],
+        "the top left quarter"
+    );
+}
+
+#[test]
+fn a_corner_drop_into_picked_quarters_keeps_super_left_taking_a_quarter() {
+    use crate::snappickerview::{PickCell, pick};
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let out = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let [a, b, t] = ["a.app", "b.app", "c.app"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
+    let work = h.state.usable_area(Some(&out));
+    let quad = crate::snap::quarters().zones(work);
+    pick(
+        &mut h.state,
+        a,
+        &out,
+        &PickCell::Layout(crate::snap::quarters()),
+        3,
+    );
+    h.state.close_overview();
+    h.state.focus_window(b);
+    caption_drag(&mut h, &mut c, b, &[(700.0, 300.0), (1022.0, 2.0)]);
+    h.state.close_overview();
+    assert_eq!(h.state.win(b).expect("window").frame_rect(), quad[2]);
+    h.state.move_to(t, 300, 60);
+    h.state.focus_window(t);
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    assert_eq!(
+        h.state.win(t).expect("window").frame_rect(),
+        quad[0],
+        "the top left quarter"
+    );
+}

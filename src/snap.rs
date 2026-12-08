@@ -438,6 +438,8 @@ pub struct ActiveLayout {
     pub layout: ZoneLayout,
     pub explicit: bool,
     pub splits: Splits,
+    /// A corner drop set it, not the layout picker.
+    pub by_corner: bool,
 }
 
 impl ActiveLayout {
@@ -447,6 +449,7 @@ impl ActiveLayout {
             layout,
             explicit,
             splits,
+            by_corner: false,
         }
     }
 
