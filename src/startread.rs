@@ -315,17 +315,26 @@ fn lasts(e: &io::Error) -> bool {
 /// Moves an older state file's `[display]` into `config.toml` (`migrate`) and, on a `first_login`
 /// start, marks one when neither file has anything (`welcome::mark_first_login`), on the start's
 /// worker ahead of [`at_start`]; past [`WAIT`] they go on there, and the reads wait behind them.
-pub fn migrate(config: &Path, first_login: bool) {
+/// Whether this start marked a first login within the wait.
+pub fn migrate(config: &Path, first_login: bool) -> bool {
     let (config, state) = (config.to_path_buf(), crate::state::path());
     let job = move || {
         crate::migrate::run(&config, &state);
-        if first_login {
-            repriseconf::welcome::mark_first_login(&config, &state);
-        }
+        first_login && repriseconf::welcome::mark_first_login(&config, &state)
     };
-    if READS.ask(WAIT, job).is_none() {
+    let marked = READS.ask(WAIT, job);
+    if marked.is_none() {
         log::warn!("state file: home does not answer; its migration waits");
     }
+    marked == Some(true)
+}
+
+/// Whether `path` is known not to exist, asked on the start's worker within [`WAIT`].
+pub fn absent_within(path: PathBuf) -> bool {
+    let absent = READS.ask(WAIT, move || {
+        matches!(std::fs::symlink_metadata(&path), Err(e) if e.kind() == io::ErrorKind::NotFound)
+    });
+    absent == Some(true)
 }
 
 /// A read the start went on without, for [`read_late`]: its answer, None when it failed.

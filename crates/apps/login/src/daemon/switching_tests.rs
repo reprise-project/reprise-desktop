@@ -1,5 +1,6 @@
 use repriselogin::Interface;
 use repriselogin::front::FrontEvent;
+use repriselogin::machine::firstlayout::FirstOutput;
 use repriselogin::machine::{LoginMode, LoginOutput, MachineConfig, MachineRemote, ShownOutput};
 use repriselogin::session::SessionRequest;
 
@@ -122,6 +123,7 @@ fn layout(width: u32, quarters: u8) -> Vec<ShownOutput> {
             refresh_mhz: Some(60_000),
         },
         quarters,
+        monitor: String::new(),
     }]
 }
 
@@ -210,6 +212,56 @@ fn the_login_screen_after_a_log_off_runs_the_sessions_outputs() {
     assert_eq!(run.removed("c2", None), greeter_spawn(3));
     let want: Vec<_> = layout(1920, 4).iter().map(ShownOutput::login).collect();
     assert_eq!(run.greeting().outputs, want);
+}
+
+/// The layouts `effects` write to `FIRST_LAYOUT`, in order.
+fn first_written(effects: Vec<Effect>) -> Vec<Vec<FirstOutput>> {
+    (effects.into_iter())
+        .filter_map(|e| match e {
+            Effect::FirstLayout(first) => Some(first),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_login_screen_writes_its_layout_with_the_monitors_the_console_ran() {
+    let mut run = Run::booted();
+    run.log_in(2, "anna", 1000, "c2", 7);
+    run.exited(1);
+    run.world.active_vt = 7;
+    let mut outputs = layout(1920, 4);
+    outputs[0].monitor = "QEMU|QEMU Monitor|".into();
+    shown(&mut run, "c2", outputs.clone(), "c2");
+    run.now += EARLY_END * 2;
+    run.removed("c2", None);
+    let want = vec![FirstOutput {
+        monitor: "QEMU|QEMU Monitor|".into(),
+        output: outputs[0].login(),
+    }];
+    assert_eq!(first_written(run.greeter(GreeterRequest::Hello)), [want]);
+    assert_eq!(
+        first_written(run.greeter(GreeterRequest::Hello)),
+        Vec::<Vec<FirstOutput>>::new(),
+        "an unchanged layout is not written again"
+    );
+}
+
+#[test]
+fn login_toml_outputs_are_written_only_on_connectors_the_console_ran() {
+    let mut run = Run::machine(MachineConfig {
+        outputs: vec![LoginOutput::named("Virtual-1"), LoginOutput::named("DP-1")],
+        ..MachineConfig::default()
+    });
+    run.d.remembered.last_outputs = layout(1920, 4);
+    run.d.remembered.last_outputs[0].monitor = "QEMU|QEMU Monitor|".into();
+    run.recover(vec![]);
+    run.start();
+    let want = vec![FirstOutput {
+        monitor: "QEMU|QEMU Monitor|".into(),
+        output: LoginOutput::named("Virtual-1"),
+    }];
+    assert_eq!(first_written(run.greeter(GreeterRequest::Hello)), [want]);
 }
 
 #[test]

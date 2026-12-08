@@ -334,7 +334,11 @@ impl Run {
     }
 
     pub(super) fn greeting(&mut self) -> Greeting {
-        match self.greeter(GreeterRequest::Hello).as_slice() {
+        let effects = self.greeter(GreeterRequest::Hello);
+        let replies: Vec<_> = (effects.iter())
+            .filter(|e| !matches!(e, Effect::FirstLayout(_)))
+            .collect();
+        match replies.as_slice() {
             [Effect::Reply(GreeterReply::Greeting(g))] => g.clone(),
             other => panic!("Hello is answered with one Greeting, got {other:?}"),
         }

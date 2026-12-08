@@ -6,12 +6,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::Interface;
 
+pub mod firstlayout;
 mod outputs;
 #[cfg(feature = "picture")]
 mod picture;
 
 pub use outputs::{
-    LOGIN_SCREEN_MIN, LoginMode, LoginOutput, MAX_OUTPUTS, ShownOutput, Transform, roomy,
+    LOGIN_SCREEN_MIN, LoginMode, LoginOutput, MAX_MONITOR, MAX_OUTPUTS, ShownOutput, Transform,
+    monitor_ok, roomy,
 };
 #[cfg(feature = "picture")]
 pub use picture::decode_picture;

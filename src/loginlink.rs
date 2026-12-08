@@ -318,9 +318,12 @@ pub fn outputs_changed(state: &mut State) {
     }
 }
 
-/// The connectors driven now, each with its mode and its scale rounded to quarters.
+/// The connectors driven now, each with its mode, its scale rounded to quarters and its monitor.
 fn shown_outputs(state: &State) -> Vec<ShownOutput> {
-    let shown = |h: crate::backend::HeadState| {
+    let heads = crate::backend::heads(state);
+    let outputs: Vec<_> = heads.iter().map(|h| &h.output).collect();
+    let ids = crate::outputlayouts::monitor_ids(&outputs);
+    let shown = |(h, monitor): (crate::backend::HeadState, String)| {
         let m = h.modes.get(h.current?)?;
         let quarters = (h.output.current_scale().fractional_scale() * 4.0).round();
         Some(ShownOutput {
@@ -331,12 +334,17 @@ fn shown_outputs(state: &State) -> Vec<ShownOutput> {
                 refresh_mhz: u32::try_from(m.refresh_mhz).ok().filter(|&r| r > 0),
             },
             quarters: quarters.clamp(4.0, 16.0) as u8,
+            monitor: match repriselogin::machine::monitor_ok(&monitor) {
+                true => monitor,
+                false => String::new(),
+            },
         })
     };
-    let heads = crate::backend::heads(state)
-        .into_iter()
-        .filter(|h| h.enabled);
-    heads.filter_map(shown).take(MAX_OUTPUTS).collect()
+    (heads.into_iter().zip(ids))
+        .filter(|(h, _)| h.enabled)
+        .filter_map(shown)
+        .take(MAX_OUTPUTS)
+        .collect()
 }
 
 /// Notes a `Refused` among `bytes`; anything else the daemon sends is skipped.
@@ -591,6 +599,7 @@ mod tests {
                     refresh_mhz: Some(60_000),
                 },
                 quarters,
+                monitor: "Reprise|Test|0".into(),
             }],
         };
         assert_eq!(heard(&mut theirs), layout(4));

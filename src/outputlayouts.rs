@@ -1,8 +1,11 @@
 //! Saved arrangements per set of connected monitors (`repriseconf::displays`): looked up when the
-//! set changes, saved after a reload that changed `[[outputs]]`.
+//! set changes, saved after a reload that changed `[[outputs]]`. An account's first session under
+//! reprise-login, with no `displays.toml` and no `[[outputs]]`, takes the login screen's layout
+//! (`FIRST_LAYOUT`) as its first one, when it names the connected monitors on their connectors.
 
 use repriseconf::displays::{self, Layout, Layouts, Monitor, MonitorLayout};
 use repriseconf::projection::{self, Home};
+use repriselogin::machine::firstlayout::{self, FirstOutput, MAX_FIRST_LAYOUT};
 use smithay::output::Output;
 
 use crate::{
@@ -31,6 +34,11 @@ pub struct SavedLayouts {
     /// The file did not answer when the connected set was last looked up: the lookup runs again
     /// once the state folder lands, unless a layout was saved meanwhile.
     pub(crate) owed: bool,
+    /// The login screen's layout, for a first start.
+    pub first: std::path::PathBuf,
+    /// An account's first session under reprise-login, which has saved no layout and taken none
+    /// from `first` yet.
+    pub(crate) may_seed: bool,
 }
 
 impl Default for SavedLayouts {
@@ -43,6 +51,8 @@ impl Default for SavedLayouts {
             refused: Vec::new(),
             path: file(),
             owed: false,
+            first: first_file(),
+            may_seed: false,
         }
     }
 }
@@ -65,6 +75,13 @@ fn file() -> std::path::PathBuf {
     displays::path()
 }
 
+fn first_file() -> std::path::PathBuf {
+    #[cfg(test)]
+    return crate::harness::scratch().join("no-login-displays.toml");
+    #[cfg(not(test))]
+    firstlayout::FIRST_LAYOUT.into()
+}
+
 /// The ids of `heads`' monitors, in their order.
 fn ids_of(heads: &[HeadState]) -> Vec<String> {
     let outputs: Vec<&Output> = heads.iter().map(|h| &h.output).collect();
@@ -85,6 +102,64 @@ pub fn monitor_ids(outputs: &[&Output]) -> Vec<String> {
         })
         .collect();
     displays::monitor_ids(&monitors)
+}
+
+/// `first` as the layout of the `connected` monitors (connector, monitor id, modes), when it
+/// names each of them on its connector and nothing else. A mode is the one the monitor offers
+/// nearest the asked one, and the asked size must be offered; outputs without a place go right
+/// of the others, in `connected`'s order.
+pub fn seeded(
+    first: &[FirstOutput],
+    connected: &[(String, String, Vec<ModeInfo>)],
+) -> Option<Layout> {
+    if connected.is_empty() || first.len() != connected.len() {
+        return None;
+    }
+    let mut monitors = Vec::new();
+    for (connector, id, modes) in connected {
+        let f = (first.iter()).find(|f| f.output.name == *connector && f.monitor == *id)?;
+        // `LoginMode` holds sides of at most 16384 and refreshes of at most 1000 Hz.
+        let asked = f.output.mode.map(|m| repriseconf::config::OutputMode {
+            width: m.width as i32,
+            height: m.height as i32,
+            refresh_mhz: m.refresh_mhz.map(|r| r as i32),
+        });
+        let i = match &asked {
+            Some(m) => m.pick(modes)?,
+            None => pick_mode(modes, None)?,
+        };
+        let mode = &modes[i];
+        let sideways = f.output.transform as u32 % 2 == 1;
+        let side = if sideways { mode.height } else { mode.width };
+        let width = (side as f32 / f.output.scale()).round() as i32;
+        let m = MonitorLayout {
+            enabled: true,
+            mode: Some(repriseconf::config::OutputMode {
+                width: mode.width,
+                height: mode.height,
+                refresh_mhz: Some(mode.refresh_mhz),
+            }),
+            position: f.output.position.unwrap_or_default(),
+            scale: f.output.scale(),
+            transform: f.output.transform,
+            primary: f.output.primary,
+        };
+        monitors.push((id.clone(), m, width, f.output.position.is_none()));
+    }
+    let mut right = (monitors.iter())
+        .filter(|(.., auto)| !auto)
+        .map(|(_, m, width, _)| m.position.0 + width)
+        .max()
+        .unwrap_or(0);
+    for (_, m, width, auto) in &mut monitors {
+        if *auto {
+            m.position = (right, 0);
+            right += *width;
+        }
+    }
+    Some(Layout::new(
+        monitors.into_iter().map(|(id, m, ..)| (id, m)).collect(),
+    ))
 }
 
 /// `layout`'s monitors by connector, given the connected `connectors` and their `ids` alike.
@@ -138,9 +213,18 @@ impl State {
             .clone();
         let text = crate::startread::file_within(self.saved_layouts.path.clone());
         self.saved_layouts.owed = text.is_none();
+        let answered = text.is_some();
         let layouts = Layouts::parse(&text.unwrap_or_default());
         let connectors: Vec<String> = heads.iter().map(|h| h.output.name()).collect();
-        let active = (layouts.find(&ids, &seen)).map(|l| by_connector(&connectors, &ids, l));
+        let found = layouts.find(&ids, &seen);
+        let seed = (found.is_none() && answered)
+            .then(|| self.first_layout(&heads, &ids))
+            .flatten();
+        if let Some(layout) = &seed {
+            log::info!("monitors {connectors:?}: the login screen's layout, for a first start");
+            self.save_seed(layout.clone(), seen.clone());
+        }
+        let active = (found.or(seed.as_ref())).map(|l| by_connector(&connectors, &ids, l));
         self.saved_layouts.active = active.clone();
         self.saved_layouts.primary = (active.iter().flatten())
             .find(|(_, m)| m.primary)
@@ -177,6 +261,48 @@ impl State {
         self.update_layout();
         crate::autorotate::outputs_changed(self);
         true
+    }
+
+    /// The login screen's layout for `heads`, while this session may take it (`may_seed`): no
+    /// `displays.toml` at all, no `[[outputs]]`, and a session's own state (not the login
+    /// screen's).
+    fn first_layout(&mut self, heads: &[HeadState], ids: &[String]) -> Option<Layout> {
+        if !self.saved_layouts.may_seed
+            || !self.config.outputs.is_empty()
+            || self.host == crate::compositor::Host::Greeter
+        {
+            return None;
+        }
+        if !crate::startread::absent_within(self.saved_layouts.path.clone()) {
+            self.saved_layouts.may_seed = false;
+            return None;
+        }
+        let path = &self.saved_layouts.first;
+        let text = read_capped(path)?;
+        let Some(first) = firstlayout::parse(&text) else {
+            log::warn!("{}: not a layout; left out", path.display());
+            return None;
+        };
+        let connected: Vec<_> = (heads.iter().zip(ids))
+            .map(|(h, id)| (h.output.name(), id.clone(), h.modes.clone()))
+            .collect();
+        seeded(&first, &connected)
+    }
+
+    /// Writes `layout` as the connected set's first saved one.
+    fn save_seed(&mut self, layout: Layout, seen: String) {
+        self.saved_layouts.may_seed = false;
+        let path = self.saved_layouts.path.clone();
+        crate::state::run_in_order(move || {
+            let saved = repriseconf::edit_or_reset(&path, |old| {
+                let mut l = Layouts::parse(old);
+                l.put(layout, &seen, &seen);
+                Ok::<_, std::convert::Infallible>(l.render())
+            });
+            if let Err(e) = saved {
+                log::warn!("{}: {e}", path.display());
+            }
+        });
     }
 
     /// The state folder answered: the connected set's saved layout, skipped while it did not,
@@ -262,6 +388,7 @@ impl State {
 
     fn drop_set_layout(&mut self) {
         self.saved_layouts.owed = false;
+        self.saved_layouts.may_seed = false;
         let mut set = ids_of(&crate::backend::heads(self));
         set.sort();
         let now = displays::outputs_fingerprint(&self.config.outputs);
@@ -391,6 +518,7 @@ impl State {
         self.saved_layouts.seen = Some(now.clone());
         self.saved_layouts.active = Some(by_connector(&connectors, &ids, &layout));
         self.saved_layouts.owed = false;
+        self.saved_layouts.may_seed = false;
         self.saved_layouts.set = {
             let mut s = ids;
             s.sort();
@@ -409,6 +537,32 @@ impl State {
             }
         });
     }
+}
+
+/// `path`'s text, when it is there and at most `MAX_FIRST_LAYOUT` bytes.
+fn read_capped(path: &std::path::Path) -> Option<String> {
+    use std::io::Read;
+    let file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => {
+            log::warn!("{}: {e}", path.display());
+            return None;
+        }
+    };
+    let mut text = String::new();
+    if let Err(e) = file.take(MAX_FIRST_LAYOUT + 1).read_to_string(&mut text) {
+        log::warn!("{}: {e}", path.display());
+        return None;
+    }
+    if text.len() as u64 > MAX_FIRST_LAYOUT {
+        log::warn!(
+            "{}: past {MAX_FIRST_LAYOUT} bytes; left out",
+            path.display()
+        );
+        return None;
+    }
+    Some(text)
 }
 
 #[cfg(test)]
@@ -813,6 +967,224 @@ mod tests {
         assert_eq!(
             h.state.saved_layout_of(&dp5).map(|m| m.position),
             Some((1280, 0))
+        );
+    }
+
+    fn login_output(name: &str, mode: &str) -> repriselogin::machine::LoginOutput {
+        repriselogin::machine::LoginOutput {
+            mode: Some(repriselogin::machine::LoginMode::parse(mode).unwrap()),
+            ..repriselogin::machine::LoginOutput::named(name)
+        }
+    }
+
+    /// Writes `first` as the login screen's layout and makes `h` a first login whose next lookup
+    /// runs afresh.
+    fn login_layout(h: &mut crate::harness::Harness, first: &[FirstOutput]) {
+        std::fs::write(&h.state.saved_layouts.first, firstlayout::render(first)).unwrap();
+        h.state.saved_layouts.may_seed = true;
+        h.state.saved_layouts.set.clear();
+    }
+
+    fn dp9_at(h: &crate::harness::Harness, mode: &str) -> FirstOutput {
+        FirstOutput {
+            monitor: ids_of(&crate::backend::heads(&h.state))[0].clone(),
+            output: login_output("DP-9", mode),
+        }
+    }
+
+    #[test]
+    fn a_first_start_takes_the_login_screens_layout_for_the_same_monitors() {
+        let (mut h, out) = one_head();
+        let first = dp9_at(&h, "1920x1080@60");
+        login_layout(&mut h, &[first]);
+        assert!(h.state.monitors_changed());
+        assert_eq!(
+            h.state.saved_layout_of(&out).and_then(|m| m.mode),
+            Some(OutputMode::parse("1920x1080@60").unwrap())
+        );
+        crate::state::flush();
+        assert!(
+            saved_under_outputs(&h),
+            "the seed is saved as the set's layout"
+        );
+    }
+
+    #[test]
+    fn a_login_layout_for_other_monitors_leaves_the_preferred_modes() {
+        let (mut h, out) = one_head();
+        let mut other = dp9_at(&h, "1920x1080@60");
+        other.monitor = "Other|Monitor|1".into();
+        let mut dp9 = dp9_at(&h, "1920x1080@60");
+        let mut moved = dp9.clone();
+        moved.output.name = "DP-1".into();
+        let mut extra = dp9.clone();
+        extra.output.name = "DP-10".into();
+        for first in [vec![other], vec![moved], vec![dp9.clone(), extra]] {
+            login_layout(&mut h, &first);
+            assert!(!h.state.monitors_changed(), "{first:?}");
+            assert_eq!(h.state.saved_layout_of(&out), None);
+        }
+        dp9.output.mode = Some(repriselogin::machine::LoginMode::parse("3840x2160").unwrap());
+        login_layout(&mut h, &[dp9]);
+        assert!(!h.state.monitors_changed(), "a size the monitor lacks");
+        crate::state::flush();
+        assert!(!h.state.saved_layouts.path.exists());
+    }
+
+    #[test]
+    fn a_login_layout_that_does_not_parse_is_left_out() {
+        let (mut h, out) = one_head();
+        let good = firstlayout::render(&[dp9_at(&h, "1920x1080@60")]);
+        for bad in [
+            "outputs = [".to_string(),
+            good.replace("scale = 1", "scale = 99"),
+            good.replace("monitor = ", "serial = "),
+        ] {
+            std::fs::write(&h.state.saved_layouts.first, &bad).unwrap();
+            h.state.saved_layouts.may_seed = true;
+            h.state.saved_layouts.set.clear();
+            assert!(!h.state.monitors_changed(), "{bad}");
+            assert_eq!(h.state.saved_layout_of(&out), None);
+        }
+    }
+
+    #[test]
+    fn a_login_layout_past_its_size_is_left_out() {
+        let (mut h, out) = one_head();
+        let first = dp9_at(&h, "1920x1080@60");
+        login_layout(&mut h, &[first]);
+        let mut text = std::fs::read_to_string(&h.state.saved_layouts.first).unwrap();
+        text += &"#".repeat(MAX_FIRST_LAYOUT as usize);
+        std::fs::write(&h.state.saved_layouts.first, text).unwrap();
+        assert!(!h.state.monitors_changed());
+        assert_eq!(h.state.saved_layout_of(&out), None);
+    }
+
+    #[test]
+    fn a_start_that_is_not_a_first_login_does_not_take_the_login_screens_layout() {
+        let (mut h, out) = one_head();
+        let first = dp9_at(&h, "1920x1080@60");
+        login_layout(&mut h, &[first]);
+        h.state.saved_layouts.may_seed = false;
+        assert!(!h.state.monitors_changed());
+        assert_eq!(h.state.saved_layout_of(&out), None);
+    }
+
+    #[test]
+    fn an_outputs_pin_or_the_login_screen_never_takes_the_login_screens_layout() {
+        let (mut h, out) = one_head();
+        let first = dp9_at(&h, "1920x1080@60");
+        login_layout(&mut h, std::slice::from_ref(&first));
+        h.state.config.outputs.push(crate::config::OutputConfig {
+            name: "DP-1".into(),
+            scale: 1.0,
+            mode: None,
+            adaptive_sync: None,
+            transform: Default::default(),
+            position: None,
+            primary: false,
+            icc_profile: None,
+        });
+        assert!(!h.state.monitors_changed(), "an [[outputs]] pin");
+        assert_eq!(h.state.saved_layout_of(&out), None);
+
+        let mut g = crate::harness::Harness::with_host(
+            crate::config::Config::default(),
+            crate::compositor::Host::Greeter,
+        );
+        let screen = g.head("DP-9", 1280, 800);
+        screen.add_mode(smithay::output::Mode {
+            size: (1920, 1080).into(),
+            refresh: 60_000,
+        });
+        login_layout(&mut g, &[first]);
+        assert!(!g.state.monitors_changed(), "the login screen");
+        assert_eq!(g.state.saved_layout_of(&screen), None);
+    }
+
+    #[test]
+    fn a_displays_file_that_does_not_parse_is_kept_and_not_seeded() {
+        let (mut h, out) = one_head();
+        std::fs::write(&h.state.saved_layouts.path, "[[layout]\n").unwrap();
+        let first = dp9_at(&h, "1920x1080@60");
+        login_layout(&mut h, &[first]);
+        assert!(!h.state.monitors_changed());
+        assert_eq!(h.state.saved_layout_of(&out), None);
+        crate::state::flush();
+        assert_eq!(
+            std::fs::read_to_string(&h.state.saved_layouts.path).unwrap(),
+            "[[layout]\n"
+        );
+    }
+
+    #[test]
+    fn a_session_with_saved_layouts_does_not_take_the_login_screens() {
+        let (mut h, out) = one_head();
+        let start = displays::outputs_fingerprint(&[]);
+        let mut layouts = Layouts::parse("");
+        let other = vec![("Other|Monitor|1".to_string(), saved("1280x800@60", 0))];
+        layouts.put(Layout::new(other), &start, &start);
+        std::fs::write(&h.state.saved_layouts.path, layouts.render()).unwrap();
+        let first = dp9_at(&h, "1920x1080@60");
+        login_layout(&mut h, &[first]);
+        assert!(!h.state.monitors_changed());
+        assert_eq!(h.state.saved_layout_of(&out), None);
+    }
+
+    #[test]
+    fn login_outputs_without_a_place_go_right_of_the_others() {
+        use repriselogin::machine::Transform as LT;
+        let modes = || {
+            vec![
+                mode(2560, 1440, 59_951, true),
+                mode(1920, 1080, 60_000, false),
+            ]
+        };
+        let connected = [
+            ("DP-1".to_string(), "A".to_string(), modes()),
+            ("DP-2".to_string(), "B".to_string(), modes()),
+            ("HDMI-A-1".to_string(), "C".to_string(), modes()),
+        ];
+        let first = [
+            FirstOutput {
+                monitor: "A".into(),
+                output: repriselogin::machine::LoginOutput {
+                    quarters: 8,
+                    transform: LT::Rotate90,
+                    ..repriselogin::machine::LoginOutput::named("DP-1")
+                },
+            },
+            FirstOutput {
+                monitor: "B".into(),
+                output: repriselogin::machine::LoginOutput {
+                    position: Some((-1920, 0)),
+                    primary: true,
+                    ..login_output("DP-2", "1920x1080")
+                },
+            },
+            FirstOutput {
+                monitor: "C".into(),
+                output: login_output("HDMI-A-1", "1920x1080@59.94"),
+            },
+        ];
+        let layout = seeded(&first, &connected).unwrap();
+        let got: Vec<_> = (layout.monitors.iter())
+            .map(|(id, m)| {
+                (
+                    id.as_str(),
+                    m.mode.unwrap().to_string(),
+                    m.position,
+                    m.primary,
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("A", "2560x1440@59.951".to_string(), (0, 0), false),
+                ("B", "1920x1080@60".to_string(), (-1920, 0), true),
+                ("C", "1920x1080@60".to_string(), (720, 0), false),
+            ]
         );
     }
 }
