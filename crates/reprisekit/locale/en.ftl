@@ -719,7 +719,12 @@ filesheet-drive-device = Device:
 filesheet-drive-eject = &Eject
 
 ## filesheet-checksums
+filesheet-checksums-sha256 = SHA-256:
+filesheet-checksums-md5 = MD5:
+# The SHA-256 sum's Copy button; the MD5 one takes another access key.
 filesheet-checksums-copy = &Copy
+filesheet-checksums-copy-md5 = Co&py
+filesheet-checksums-calculate = C&alculate
 filesheet-checksums-compare-with = Co&mpare with:
 
 ## filesheet-customize

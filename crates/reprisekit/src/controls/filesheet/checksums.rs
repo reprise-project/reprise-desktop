@@ -46,17 +46,29 @@ pub enum SumsState {
 /// The page with nothing calculated.
 pub fn checksums_page() -> Form {
     Form::new(vec![
-        Item::label_at("sums_l0", X, SHA_Y, BUTTON_X - X, "SHA-256:"),
+        Item::label_at(
+            "sums_l0",
+            X,
+            SHA_Y,
+            BUTTON_X - X,
+            &tr!("filesheet-checksums-sha256"),
+        ),
         Item::lines_at(SUMS_SHA256, X, SHA_Y + VALUE_DY, W, &["", ""]),
         copy(SUMS_COPY_SHA256, SHA_Y, &tr!("filesheet-checksums-copy")),
-        Item::label_at("sums_l1", X, MD5_Y, BUTTON_X - X, "MD5:"),
+        Item::label_at(
+            "sums_l1",
+            X,
+            MD5_Y,
+            BUTTON_X - X,
+            &tr!("filesheet-checksums-md5"),
+        ),
         Item::lines_at(SUMS_MD5, X, MD5_Y + VALUE_DY, W, &[""]),
-        copy(SUMS_COPY_MD5, MD5_Y, "Co&py"),
+        copy(SUMS_COPY_MD5, MD5_Y, &tr!("filesheet-checksums-copy-md5")),
         Item::label_at(SUMS_STATUS, X, STATUS_Y, BUTTON_X - X - 8, ""),
         button(
             SUMS_CALCULATE,
             Rect::new(BUTTON_X, STATUS_Y + BUTTON_DY, BUTTON_W, BUTTON_H),
-            "C&alculate",
+            &tr!("filesheet-checksums-calculate"),
             true,
         ),
         sep("sums_sep", SEP_Y, X + W),
