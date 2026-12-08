@@ -468,6 +468,7 @@ mod tests {
             "Glass bars draw no title"
         );
         h.run_for(MIN_INTERVAL.as_millis() as u64 + 20);
+        h.settle_animations();
         crate::backend::take_asks();
         h.state.retitled(t.id, TITLE);
         h.dispatch();

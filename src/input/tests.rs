@@ -370,6 +370,7 @@ fn held_close() -> (
             ..
         }
     ));
+    h.settle_animations();
     crate::backend::take_asks();
     (h, c, t.id)
 }
@@ -636,6 +637,7 @@ fn an_arrow_in_a_keyboard_move_asks_only_the_output_the_window_moves_on() {
     h.state.begin_key_move(a.id);
     h.dispatch();
     let before = h.state.win(a.id).expect("a").frame_rect();
+    h.settle_animations();
     crate::backend::take_asks();
     h.state.interaction_key(crate::keys::KEY_Right);
     h.dispatch();

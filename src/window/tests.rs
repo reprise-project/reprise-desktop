@@ -2543,6 +2543,7 @@ fn a_closed_menu_asks_for_frames_only_on_its_output() {
     let t = h.map_toplevel(&mut c, "test.app", 300, 200);
     let menu = h.map_popup(&mut c, t, 100, 80);
     assert_eq!(h.state.win(t.id).unwrap().popups.len(), 1, "the menu shows");
+    h.settle_animations();
     take_asked_outputs();
     c.hide_popup(&menu);
     h.roundtrip(&mut c);
