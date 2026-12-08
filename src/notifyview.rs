@@ -72,7 +72,22 @@ const TINT_PX: i32 = 48;
 
 /// What a notification without an icon of its own shows, here and in the center: the first of
 /// these that draws.
-pub(crate) const INFO_ICONS: [&str; 2] = ["dialog-information", "help-about"];
+const INFO_ICONS: [&str; 2] = ["dialog-information", "help-about"];
+/// [`INFO_ICONS`] for a critical notification, Reprise's own warning sign when the theme has none.
+const WARNING_ICONS: [&str; 2] = ["dialog-warning", "dialog-error"];
+
+/// The stock icon at `px` for a notification of `urgency` without one of its own.
+pub(crate) fn stock_icon(
+    icons: &mut crate::icontheme::IconCache,
+    urgency: Urgency,
+    px: i32,
+) -> Option<Canvas> {
+    let critical = urgency == Urgency::Critical;
+    let names = if critical { WARNING_ICONS } else { INFO_ICONS };
+    crate::icon::unread_first(icons, names, px)
+        .map(std::sync::Arc::unwrap_or_clone)
+        .or_else(|| critical.then(|| reprisekit::art::standin::draw(&names, px, 1)))
+}
 
 /// freedesktop `NotificationClosed` reason codes.
 pub const REASON_EXPIRED: u32 = 1;

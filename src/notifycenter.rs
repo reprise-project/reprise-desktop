@@ -12,7 +12,6 @@ use crate::compositor::{SceneOwner, State};
 use crate::glass::{self, Backdrop};
 use crate::input::{BTN_LEFT, BTN_RIGHT};
 use crate::menuview::{MenuFrom, MenuKind};
-use crate::notifyview::INFO_ICONS;
 use crate::output::upload_scaled;
 use crate::raster::Rect;
 use crate::startmenu::{MenuLayout, MenuStyle};
@@ -155,10 +154,7 @@ pub fn refresh(state: &mut State) {
                 key: e.n.key.clone(),
                 app: e.n.app.clone(),
                 icon: (e.n.balloon_icon().at(interface, px))
-                    .or_else(|| {
-                        let info = crate::icon::unread_first(&mut state.icons, INFO_ICONS, px);
-                        info.map(std::sync::Arc::unwrap_or_clone)
-                    })
+                    .or_else(|| crate::notifyview::stock_icon(&mut state.icons, e.n.urgency, px))
                     .map(Rc::new),
                 message,
                 time: crate::taskbar::time_text(e.time),

@@ -7,8 +7,8 @@ use super::paint::{balloon_icon, frame_outputs, paint, relative, sheet_icons, sl
 use super::pointer::{hold_at, icon_tip, point_at, press_target, rest_point};
 use super::reply::take_draft;
 use super::stack::{
-    Arrivals, Burst, chip_count, fill, fold_from, fold_in, forget_openings, join_burst, overflow,
-    retint, shed, take_queued,
+    Arrivals, Burst, chip_count, fill, fill_over_modal, fold_from, fold_in, forget_openings,
+    join_burst, overflow, retint, shed, take_queued,
 };
 use super::warm::{WarmSend, land_warm, paint_warm_jobs};
 use super::*;
@@ -339,6 +339,44 @@ fn the_queue_drops_its_oldest_past_the_cap() {
     assert_eq!(dropped, vec![1, 2]);
     assert_eq!(q.len(), MAX_QUEUED);
     assert!(q.front().is_some_and(|i| i.is(3)));
+}
+
+fn critical(id: u32, app: &str) -> Item {
+    let mut n = note(id, app);
+    n.urgency = Urgency::Critical;
+    Item::Note(n)
+}
+
+#[test]
+fn a_full_queue_drops_normal_notes_before_a_critical_one() {
+    let mut q = VecDeque::new();
+    let mut crit = note(1, "Power");
+    crit.urgency = Urgency::Critical;
+    let mut dropped = enqueue(&mut q, Item::Note(crit));
+    for id in 2..=(MAX_QUEUED as u32 + 2) {
+        dropped.extend(enqueue(&mut q, Item::Note(note(id, ""))));
+    }
+    assert_eq!(dropped, vec![2, 3]);
+    assert!(q.front().is_some_and(|i| i.is(1)));
+}
+
+#[test]
+fn a_critical_note_shows_before_the_normal_ones_queued_ahead_of_it() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    show(&mut h.state, note(1, "Mail"));
+    show(&mut h.state, note(2, "Chat"));
+    let mut crit = note(3, "Power");
+    crit.urgency = Urgency::Critical;
+    show(&mut h.state, crit);
+    assert!(h.state.notify.stack[0].item.is(1), "a shown balloon stays");
+    close(&mut h.state, 1, REASON_DISMISSED);
+    assert!(
+        h.state.notify.stack[0].item.is(3),
+        "the critical one comes next"
+    );
+    close(&mut h.state, 3, REASON_DISMISSED);
+    assert!(h.state.notify.stack[0].item.is(2));
 }
 
 #[test]
@@ -901,6 +939,94 @@ fn glass_shows_three_and_queues_the_fourth() {
     let mut q: VecDeque<Item> = items(&[4, 5]).into();
     assert!(fill(3, 3, &mut q).is_empty());
     assert_eq!(q.len(), 2);
+}
+
+#[test]
+fn a_critical_note_jumps_the_queue_once_per_program_at_a_time() {
+    let mut q = VecDeque::new();
+    for item in items(&[4, 5]) {
+        enqueue(&mut q, item);
+    }
+    for (id, app) in [(6, "Power"), (7, "Power"), (8, "Alarm")] {
+        enqueue(&mut q, critical(id, app));
+    }
+    let came = fill(0, 5, &mut q);
+    let ids: Vec<u32> = came.iter().filter_map(|i| i.note().map(|n| n.id)).collect();
+    assert_eq!(
+        ids,
+        [6, 8, 7, 4, 5],
+        "Power's second moves up once its first is out"
+    );
+    enqueue(&mut q, Item::Note(note(10, "Mail")));
+    enqueue(&mut q, critical(9, "Power"));
+    assert!(
+        q[0].is(9),
+        "with none of its own ahead, Power's next jumps again"
+    );
+}
+
+fn queued_ids(q: &VecDeque<Item>) -> Vec<u32> {
+    q.iter().filter_map(|i| i.note().map(|n| n.id)).collect()
+}
+
+#[test]
+fn one_programs_critical_notes_come_up_in_arrival_order() {
+    let mut q = VecDeque::new();
+    enqueue(&mut q, Item::Note(note(10, "Mail")));
+    for id in 1..=3 {
+        enqueue(&mut q, critical(id, "Power"));
+    }
+    assert!(fill(0, 1, &mut q)[0].is(1));
+    enqueue(&mut q, critical(4, "Power"));
+    assert_eq!(queued_ids(&q), [2, 10, 3, 4]);
+    let came = fill(0, 5, &mut q);
+    let ids: Vec<u32> = came.iter().filter_map(|i| i.note().map(|n| n.id)).collect();
+    assert_eq!(ids, [2, 3, 4, 10]);
+}
+
+#[test]
+fn a_full_queue_drops_a_programs_oldest_critical_note_not_its_newest() {
+    let mut q = VecDeque::new();
+    let mut dropped = enqueue(&mut q, critical(1, "Power"));
+    for id in 11..=16 {
+        dropped.extend(enqueue(&mut q, Item::Note(note(id, "Mail"))));
+    }
+    dropped.extend(enqueue(&mut q, critical(2, "Power")));
+    dropped.extend(enqueue(&mut q, critical(3, "Power")));
+    assert_eq!(dropped, [1]);
+    assert_eq!(queued_ids(&q), [2, 11, 12, 13, 14, 15, 16, 3]);
+}
+
+#[test]
+fn a_program_flooding_critical_notes_loses_its_own_before_any_normal_one() {
+    let mut q = VecDeque::new();
+    let mut dropped = Vec::new();
+    for id in 1..=MAX_QUEUED as u32 {
+        dropped.extend(enqueue(&mut q, critical(id, "Power")));
+    }
+    dropped.extend(enqueue(&mut q, Item::Note(note(20, "Mail"))));
+    dropped.extend(enqueue(&mut q, critical(21, "Alarm")));
+    assert_eq!(dropped, [1, 2]);
+    assert!(q[0].is(21), "another program's critical note still jumps");
+    assert!(q.iter().any(|i| i.is(20)), "the normal note stays queued");
+}
+
+#[test]
+fn over_a_modal_dialog_a_critical_note_comes_before_a_transient_one() {
+    let mut transient = note(5, "Shot");
+    transient.transient = true;
+    let mut crit = note(6, "Power");
+    crit.urgency = Urgency::Critical;
+    let mut q: VecDeque<Item> = items(&[4]).into();
+    q.extend([Item::Note(transient), Item::Note(crit)]);
+    let came = fill_over_modal(0, 1, &mut q);
+    assert!(came.len() == 1 && came[0].is(6));
+    let came = fill_over_modal(0, 1, &mut q);
+    assert!(came.len() == 1 && came[0].is(5));
+    assert!(
+        fill_over_modal(0, 1, &mut q).is_empty(),
+        "a normal note waits"
+    );
 }
 
 #[test]
@@ -2466,6 +2592,50 @@ fn a_cold_information_icon_lands_on_an_open_sheet() {
     assert!(!waited, "the sheet's icon is in");
     assert!(icon.is_some_and(|c| crate::icon::red(&c)));
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A harness on `root`'s icons showing a critical note with no icon of its own, its icons landed.
+fn critical_with_icons(config: &str, root: &std::path::Path) -> crate::harness::Harness {
+    use reprisekit::icontheme::{IconCache, IconTheme};
+    let config = crate::config::Config::parse(config).unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    crate::fsjobs::setup(&mut h.state);
+    h.output("TEST-1", 1024, 768);
+    h.state.icons = IconCache::new(IconTheme::load("test", &[root.to_path_buf()]));
+    let mut n = note(1, "Power");
+    n.urgency = Urgency::Critical;
+    show(&mut h.state, n);
+    crate::icon::land(&mut h);
+    h
+}
+
+#[test]
+fn a_critical_note_without_an_icon_shows_the_warning_sign() {
+    for config in ["", GLASS_STILL] {
+        let root = crate::icon::svg_theme(&["dialog-warning"], &[]);
+        let mut h = critical_with_icons(config, &root);
+        let (icon, _) = shown_icon(&mut h);
+        assert!(
+            icon.is_some_and(|c| crate::icon::red(&c)),
+            "{config:?}: dialog-warning shows"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+#[test]
+fn a_critical_note_draws_reprises_warning_sign_where_the_theme_has_none() {
+    for config in ["", GLASS_STILL] {
+        let root = crate::icon::svg_theme(&["dialog-information"], &[]);
+        let mut h = critical_with_icons(config, &root);
+        let icon = shown_icon(&mut h).0.expect("an icon");
+        let sign = reprisekit::art::standin::draw(&["dialog-warning"], icon.width as i32, 1);
+        assert_eq!(
+            icon, sign,
+            "{config:?}: the warning art, not the information icon"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }
 
 #[test]

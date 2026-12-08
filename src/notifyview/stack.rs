@@ -115,6 +115,22 @@ impl Item {
         }
     }
 
+    /// A burst's notes are never critical.
+    pub(super) fn urgency(&self) -> Urgency {
+        self.note().map_or(Urgency::Normal, |n| n.urgency)
+    }
+
+    pub(super) fn critical(&self) -> bool {
+        self.urgency() == Urgency::Critical
+    }
+
+    /// The program key of a critical note.
+    fn critical_from(&self) -> Option<&str> {
+        self.note()
+            .filter(|n| n.urgency == Urgency::Critical)
+            .map(|n| n.key.as_str())
+    }
+
     pub(super) fn is(&self, id: u32) -> bool {
         self.note().is_some_and(|n| n.id == id)
     }
@@ -193,21 +209,22 @@ pub(super) fn fill(len: usize, cap: usize, queue: &mut VecDeque<Item>) -> Vec<It
         && let Some(item) = queue.pop_front()
     {
         came.push(item);
+        lead(queue);
     }
     came
 }
 
-/// [`fill`] while a modal dialog has the focus: only critical and transient notes come up, the
-/// rest staying queued in order.
+/// [`fill`] while a modal dialog has the focus: only critical notes, then transient ones, come up,
+/// the rest staying queued in order.
 pub(super) fn fill_over_modal(len: usize, cap: usize, queue: &mut VecDeque<Item>) -> Vec<Item> {
     let mut came = Vec::new();
-    let mut i = 0;
-    while len + came.len() < cap && i < queue.len() {
-        let now = (queue[i].note()).is_some_and(|n| n.urgency == Urgency::Critical || n.transient);
-        match now {
-            true => came.extend(queue.remove(i)),
-            false => i += 1,
-        }
+    let transient = |q: &Item| q.note().is_some_and(|n| n.transient);
+    while len + came.len() < cap
+        && let Some(i) =
+            (queue.iter().position(Item::critical)).or_else(|| queue.iter().position(transient))
+    {
+        came.extend(queue.remove(i));
+        lead(queue);
     }
     came
 }
@@ -383,7 +400,7 @@ pub(super) fn take_queued(
     (taken, at)
 }
 
-/// Shows the queue's head in every free slot, nearest the tray as the queue is newer than the
+/// Shows the queue's next items in every free slot, nearest the tray as the queue is newer than the
 /// stack, then repaints the stack and chip.
 pub(super) fn display_next(state: &mut State) {
     let cap = cap(state);
@@ -406,20 +423,63 @@ pub(super) fn display_next(state: &mut State) {
     paint(state);
 }
 
-/// Queues `item` last; returns what [`trim_queue`] dropped.
+/// Queues `item` last, where [`lead`] may move it up. Returns what [`trim_queue`] dropped.
 pub(super) fn enqueue(queue: &mut VecDeque<Item>, item: Item) -> Vec<u32> {
     queue.push_back(item);
+    lead(queue);
     trim_queue(queue)
 }
 
-/// Drops the oldest past `MAX_QUEUED`. Returns the ids of the single balloons dropped; a burst's
-/// are in the history.
+/// Moves up each program's oldest queued critical note to lead the queue, ahead of the normal
+/// notes and behind the critical ones already leading. A program's others wait in arrival order
+/// until it leaves, so the leader is always its program's oldest.
+fn lead(queue: &mut VecDeque<Item>) {
+    loop {
+        let run = jumped(queue);
+        let leads = |key| queue.range(..run).any(|q| q.critical_from() == Some(key));
+        let next =
+            (run..queue.len()).find(|&i| queue[i].critical_from().is_some_and(|key| !leads(key)));
+        let Some(item) = next.and_then(|i| queue.remove(i)) else {
+            return;
+        };
+        queue.insert(run, item);
+    }
+}
+
+/// How many critical notes lead the queue, one per program.
+fn jumped(queue: &VecDeque<Item>) -> usize {
+    let mut seen: Vec<&str> = Vec::new();
+    for q in queue {
+        match q.critical_from() {
+            Some(key) if !seen.contains(&key) => seen.push(key),
+            _ => break,
+        }
+    }
+    seen.len()
+}
+
+/// Drops past `MAX_QUEUED`: the oldest critical note of a program with several queued (its
+/// leader, as [`lead`] keeps each program's in arrival order), else the oldest normal one, else the
+/// oldest. Returns the ids of the single balloons dropped; a burst's are in the history.
 fn trim_queue(queue: &mut VecDeque<Item>) -> Vec<u32> {
     let mut dropped = Vec::new();
     while queue.len() > MAX_QUEUED {
-        if let Some(Item::Note(old)) = queue.pop_front() {
+        let from = |key| {
+            queue
+                .iter()
+                .filter(|q| q.critical_from() == Some(key))
+                .count()
+        };
+        let spare = queue
+            .iter()
+            .position(|q| q.critical_from().is_some_and(|key| from(key) > 1));
+        let oldest = spare
+            .or_else(|| queue.iter().position(|q| !q.critical()))
+            .unwrap_or(0);
+        if let Some(Item::Note(old)) = queue.remove(oldest) {
             dropped.push(old.id);
         }
+        lead(queue);
     }
     dropped
 }
