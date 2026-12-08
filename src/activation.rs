@@ -235,8 +235,8 @@ impl Raises {
     }
 
     /// Uses up the live grant for a window of `app`, else for one of process `pid`, that raises
-    /// a window `mapped` or not when the user's turns are `turns`; false when there is none. A
-    /// child of a granted process gets none: a launcher's tray item would otherwise hand the
+    /// a window `mapped` or not when the user's turns are `turns`, and returns when it was made.
+    /// A child of a granted process gets none: a launcher's tray item would otherwise hand the
     /// raise to everything it started.
     fn take(
         &mut self,
@@ -245,7 +245,7 @@ impl Raises {
         mapped: bool,
         turns: u64,
         now: Instant,
-    ) -> bool {
+    ) -> Option<Instant> {
         (self.0).retain(|g| now.saturating_duration_since(g.at) < TOKEN_LIFETIME);
         let raises = |g: &Grant| !mapped || g.turns == turns;
         let by_app =
@@ -253,11 +253,8 @@ impl Raises {
         let by_pid = || {
             pid.and_then(|pid| (self.0.iter()).position(|g| g.names(None, Some(pid)) && raises(g)))
         };
-        let Some(i) = by_app.or_else(by_pid) else {
-            return false;
-        };
-        self.0.remove(i);
-        true
+        let i = by_app.or_else(by_pid)?;
+        Some(self.0.remove(i).at)
     }
 
     pub fn clear(&mut self) {
@@ -308,8 +305,8 @@ impl XdgActivationHandler for State {
         true
     }
 
-    /// Focus the window for a trusted token, else flag it. A window not yet
-    /// mapped keeps the verdict for `map_window`.
+    /// Focus the window for a trusted token, else flag it. A window not yet mapped keeps when the
+    /// token or grant that trusts it was made, for `map_managed` ([`honoured_at_map`]).
     fn request_activation(
         &mut self,
         token: XdgActivationToken,
@@ -332,15 +329,18 @@ impl XdgActivationHandler for State {
         });
         let mapped = self.win(w).is_some_and(|win| win.mapped);
         let turns = self.turns.count();
-        let by_token = token_raises(trust, live, mapped, turns);
+        let by_token = token_raises(trust, live, mapped, turns).then_some(data.timestamp);
         let pid = (self.client_pid(w)).filter(|_| !crate::sandbox::resource_sandboxed(&root));
-        let trusted = by_token
-            || live && (self.raises).take(app.as_ref(), pid, mapped, turns, Instant::now());
+        let made = by_token.or_else(|| {
+            live.then(|| (self.raises).take(app.as_ref(), pid, mapped, turns, Instant::now()))
+                .flatten()
+        });
+        let trusted = made.is_some();
         let Some(win) = self.win_mut(w) else {
             return;
         };
         if !mapped {
-            win.activate_on_map |= trusted;
+            win.activate_on_map = made.or(win.activate_on_map);
             return;
         }
         let minimized = win.minimized;
@@ -361,6 +361,12 @@ impl XdgActivationHandler for State {
             self.redraw_taskbars();
         }
     }
+}
+
+/// Whether an activation asked before its window mapped, on a token or grant made `at`, still
+/// focuses the window as it maps: only within the token's lifetime.
+pub fn honoured_at_map(at: Option<Instant>) -> bool {
+    at.is_some_and(|at| at.elapsed() < TOKEN_LIFETIME)
 }
 
 /// A lock engaged: no token minted before it focuses a window; each still flags its window.
@@ -886,11 +892,12 @@ pub(crate) mod tests {
         let id = |n: &str| Some(DesktopId::from_file_name(n).unwrap());
         r.grant(id("calc.desktop"), None, 0, at);
         assert!(
-            !r.take(id("chars.desktop").as_ref(), None, MAPPED, 0, at),
+            !r.take(id("chars.desktop").as_ref(), None, MAPPED, 0, at)
+                .is_some(),
             "another program"
         );
         assert!(
-            !r.take(None, None, MAPPED, 0, at),
+            !r.take(None, None, MAPPED, 0, at).is_some(),
             "a window of no known program"
         );
         assert!(
@@ -900,15 +907,20 @@ pub(crate) mod tests {
                 MAPPED,
                 0,
                 at + TOKEN_LIFETIME
-            ),
+            )
+            .is_some(),
             "expired"
         );
         r.grant(id("calc.desktop"), None, 0, at);
         r.grant(id("calc.desktop"), None, 0, at);
         let later = at + Duration::from_secs(1);
-        assert!(r.take(id("calc.desktop").as_ref(), None, MAPPED, 0, later));
         assert!(
-            !r.take(id("calc.desktop").as_ref(), None, MAPPED, 0, later),
+            r.take(id("calc.desktop").as_ref(), None, MAPPED, 0, later)
+                .is_some()
+        );
+        assert!(
+            !r.take(id("calc.desktop").as_ref(), None, MAPPED, 0, later)
+                .is_some(),
             "a second pick of the same program renews its grant, it doesn't add one"
         );
     }
@@ -919,16 +931,20 @@ pub(crate) mod tests {
         let (pid, other) = (i32::MAX - 406, i32::MAX - 407);
         let mut r = Raises::default();
         r.grant(None, Some(pid), 0, at);
-        assert!(!r.take(None, Some(other), MAPPED, 0, at), "another process");
         assert!(
-            !r.take(None, None, MAPPED, 0, at),
+            !r.take(None, Some(other), MAPPED, 0, at).is_some(),
+            "another process"
+        );
+        assert!(
+            !r.take(None, None, MAPPED, 0, at).is_some(),
             "a window of no known process"
         );
-        assert!(r.take(None, Some(pid), MAPPED, 0, at));
-        assert!(!r.take(None, Some(pid), MAPPED, 0, at), "once");
+        assert!(r.take(None, Some(pid), MAPPED, 0, at).is_some());
+        assert!(!r.take(None, Some(pid), MAPPED, 0, at).is_some(), "once");
         r.grant(None, Some(pid), 0, at);
         assert!(
-            !r.take(None, Some(pid), MAPPED, 0, at + TOKEN_LIFETIME),
+            !r.take(None, Some(pid), MAPPED, 0, at + TOKEN_LIFETIME)
+                .is_some(),
             "expired"
         );
     }
@@ -940,11 +956,13 @@ pub(crate) mod tests {
         let mut r = Raises::default();
         r.grant(id("chat.desktop"), Some(7), 3, at);
         assert!(
-            !r.take(id("chat.desktop").as_ref(), Some(7), MAPPED, 4, at),
+            !r.take(id("chat.desktop").as_ref(), Some(7), MAPPED, 4, at)
+                .is_some(),
             "moved"
         );
         assert!(
-            r.take(id("chat.desktop").as_ref(), Some(7), !MAPPED, 4, at),
+            r.take(id("chat.desktop").as_ref(), Some(7), !MAPPED, 4, at)
+                .is_some(),
             "a first map keeps the grant's whole lifetime"
         );
     }
@@ -957,10 +975,11 @@ pub(crate) mod tests {
         r.grant(id("chat.desktop"), Some(7), 0, at);
         r.grant(None, Some(7), 0, at);
         assert!(
-            !r.take(id("chat.desktop").as_ref(), None, MAPPED, 0, at),
+            !r.take(id("chat.desktop").as_ref(), None, MAPPED, 0, at)
+                .is_some(),
             "the newer grant names no app"
         );
-        assert!(r.take(None, Some(7), MAPPED, 0, at));
+        assert!(r.take(None, Some(7), MAPPED, 0, at).is_some());
     }
 
     #[test]
@@ -1111,6 +1130,22 @@ pub(crate) mod tests {
         m.present(&token, new);
         m.h.resize_self(&mut m.a, new, 300, 200);
         assert_eq!(m.h.state.focused, Some(new.id));
+    }
+
+    #[test]
+    fn an_activation_asked_a_token_lifetime_before_the_first_map_flashes_the_task_button() {
+        let mut m = minted();
+        m.click_other();
+        let mut c = m.h.connect_as(i32::MAX - 465);
+        let new = m.h.open_toplevel(&mut c, "test.new", |_| {});
+        let token = m.h.state.new_activation_token();
+        c.activate(&token, new);
+        m.h.roundtrip(&mut c);
+        let win = m.h.state.win_mut(new.id).expect("the new window");
+        win.activate_on_map = win.activate_on_map.map(|at| at - TOKEN_LIFETIME);
+        m.h.resize_self(&mut c, new, 300, 200);
+        assert_eq!(m.h.state.focused, Some(m.other.id), "the other keeps it");
+        assert!((m.h.state.win(new.id)).is_some_and(|w| w.attention.is_some()));
     }
 
     #[test]

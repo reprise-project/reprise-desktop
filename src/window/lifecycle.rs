@@ -149,7 +149,7 @@ impl State {
             titles: Default::default(),
             attention: None,
             urgent: false,
-            activate_on_map: false,
+            activate_on_map: None,
             launch: None,
             had_keyboard: false,
             layout: None,
@@ -528,8 +528,10 @@ impl State {
         // A dialog whose owner is on another desktop, minimized or a hidden tab, or a window on a
         // rule's target desktop, maps hidden and shows with its owner or desktop.
         let here = self.on_current_desktop(w);
+        let asked =
+            (self.win(w)).is_some_and(|x| crate::activation::honoured_at_map(x.activate_on_map));
         // A trusted activation brings a minimized owner up with it.
-        if here && !self.desktop_locked() && self.win(w).is_some_and(|x| x.activate_on_map) {
+        if here && !self.desktop_locked() && asked {
             self.restore_owners(w);
         }
         let shown = here && !self.minimized_along_chain(w);
@@ -548,7 +550,7 @@ impl State {
         self.refresh_prompt(w);
         crate::wake::show_prompt(self, w);
         self.restack();
-        let mut activated = self.win(w).is_some_and(|x| x.activate_on_map);
+        let mut activated = asked;
         let locked = self.desktop_locked();
         let bar_keys = self.bar_shared.keys.is_some();
         let closing = self.keyring_on_map(w);
@@ -558,8 +560,10 @@ impl State {
                 None => self.takes_focus_on_map(w, a),
             })
         });
-        if let Some(win) = self.win_mut(w) {
-            win.activate_on_map = activated;
+        if let Some(win) = self.win_mut(w)
+            && !activated
+        {
+            win.activate_on_map = None;
         }
         match on_map {
             // Closing: behind, without a flash for a window about to go.
@@ -778,7 +782,7 @@ impl State {
         };
         win.mapped = false;
         win.had_keyboard = false;
-        win.activate_on_map = false;
+        win.activate_on_map = None;
         let tree = win.tree;
         self.scene.set_enabled(tree, false);
         let owned = !self.owned_by(w).is_empty();

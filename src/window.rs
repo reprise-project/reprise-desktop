@@ -333,7 +333,9 @@ pub struct Window {
     pub attention: Option<std::time::Instant>,
     /// Whether an X11 window's client marks it urgent, as last seen.
     pub urgent: bool,
-    pub activate_on_map: bool,
+    /// When the token or grant behind a trusted activation asked before it mapped was made
+    /// ([`crate::activation::honoured_at_map`]).
+    pub activate_on_map: Option<std::time::Instant>,
     /// The launch that let this window take focus at map, returned if it withdraws still focused.
     pub launch: Option<crate::mapfocus::Launch>,
     /// It has held the keyboard since it last mapped; the keyboard falls back to a sticky note
