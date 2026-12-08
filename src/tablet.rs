@@ -543,9 +543,10 @@ impl State {
     fn tool_pressed(&mut self, desc: &TabletToolDescriptor) {
         let client = (self.tool(desc))
             .and_then(|t| t.focused.as_ref())
-            .and_then(|s| s.client())
-            .map(|c| c.id());
-        self.last_press.input_to(client.as_ref());
+            .and_then(|s| s.client());
+        self.last_press
+            .input_to(client.as_ref().map(|c| c.id()).as_ref());
+        self.turns.input_to(client.as_ref());
     }
 
     /// Press or release pointer `button` for the tool, remembered until its release.
@@ -641,6 +642,31 @@ mod tests {
         l.h.state.tip(&desc, &handle, true, InputTime::now());
         l.raise_on(down);
         assert!(l.keyboard_on_busy(), "busy keeps the keyboard");
+    }
+
+    #[test]
+    fn a_stylus_tip_on_another_programs_window_is_a_turn() {
+        use smithay::backend::input::{TabletToolCapabilities, TabletToolType};
+        let mut l = crate::activation::tests::launcher();
+        let desc = TabletToolDescriptor {
+            tool_type: TabletToolType::Pen,
+            hardware_serial: 1,
+            hardware_id_wacom: 0,
+            capabilities: TabletToolCapabilities::empty(),
+        };
+        let handle = l.h.state.tool_handle(&desc);
+        let busy = (l.h.state.win(l.busy.1.id))
+            .expect("busy")
+            .wl_surface()
+            .clone();
+        l.h.state.tool_mut(&desc).expect("the pen").focused = Some(busy);
+        let (x, y) = l.busy_point();
+        l.h.pointer_to(x, y);
+        let before = l.h.state.turns.count();
+        l.h.state.tip(&desc, &handle, true, InputTime::now());
+        l.h.state.tip(&desc, &handle, false, InputTime::now());
+        l.h.state.tip(&desc, &handle, true, InputTime::now());
+        assert_eq!(l.h.state.turns.count(), before + 1, "one turn to busy");
     }
 
     #[test]

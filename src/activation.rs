@@ -1,11 +1,16 @@
 //! xdg-activation-v1. A trusted token focuses the window; any other only flags
-//! the taskbar button. Trust is stamped at mint, or granted by [`Raises`].
+//! the taskbar button. Trust is stamped at mint ([`Trust`]), or granted by [`Raises`]. A token
+//! keeps its whole lifetime for a window's first map, since a slow launch needs it; a client's
+//! token raises a window already mapped only until the user turns to another program
+//! ([`token_raises`], [`Turns`]).
 
 use std::time::{Duration, Instant};
 
 use smithay::{
     input::Seat,
-    reexports::wayland_server::{Resource, backend::ClientId, protocol::wl_surface::WlSurface},
+    reexports::wayland_server::{
+        Client, Resource, backend::ClientId, protocol::wl_surface::WlSurface,
+    },
     utils::Serial,
     wayland::{
         compositor::get_parent,
@@ -23,7 +28,27 @@ const TOKEN_LIFETIME: Duration = Duration::from_secs(30);
 /// The most live tokens one client holds; Smithay drops a token `token_created` refuses.
 const TOKENS_PER_CLIENT: usize = 32;
 
-struct Trusted;
+/// Why a token is trusted, stamped at mint.
+#[derive(Debug)]
+enum Trust {
+    /// Reprise minted it for the user's own act: a launch, a tray click, a notification action.
+    Reprise,
+    /// A client's token minted on the user's input, or one Reprise minted for a process the
+    /// keyboard's holder started; it raises a mapped window while [`Turns::count`] is `turns`.
+    Input { turns: u64 },
+}
+
+/// Whether a `live` token minted with `trust` (None: untrusted or revoked) focuses its window
+/// when the user has turned to another program `turns` times ([`Turns`]). A window not yet
+/// `mapped` takes it on any trust; one already mapped on Reprise's, or on a client's only while
+/// the user has not turned to another program since mint.
+fn token_raises(trust: Option<&Trust>, live: bool, mapped: bool, turns: u64) -> bool {
+    live && trust.is_some_and(|t| match t {
+        _ if !mapped => true,
+        Trust::Reprise => true,
+        Trust::Input { turns: at_mint } => *at_mint == turns,
+    })
+}
 
 /// Set on every live token when a lock engages: trust minted before the lock is over.
 struct Revoked;
@@ -66,6 +91,39 @@ impl KeyboardTurn {
         (self.0.as_ref())
             .filter(|(held, _)| Some(held) == client)
             .map(|(_, s)| *s)
+    }
+}
+
+/// How often the user has turned to another program: a press, tap or key that goes to another
+/// client than the last one did, or to Reprise itself (a taskbar, tray or Start pick, Alt+Tab).
+/// The keyboard falling back once its holder's window goes is no turn, so a launcher that closes
+/// as it starts a program leaves the program's token good. Input to reprise-portal's dialogs is
+/// none either: the Open With chooser hands its caller's token to the program picked.
+#[derive(Default)]
+pub struct Turns {
+    /// Where the last press or key went: a client, or None for Reprise.
+    last: Option<Option<ClientId>>,
+    count: u64,
+}
+
+impl Turns {
+    /// The user's press or key goes to `client`, or to Reprise for None. A press counts before
+    /// Reprise acts on it, so what is minted on it counts from it.
+    pub fn input_to(&mut self, client: Option<&Client>) {
+        let portal = || client.is_some_and(crate::sandbox::is_portal_client);
+        self.moved_to(client.map(|c| c.id()), portal);
+    }
+
+    fn moved_to(&mut self, client: Option<ClientId>, portal: impl FnOnce() -> bool) {
+        if self.last.as_ref() == Some(&client) || portal() {
+            return;
+        }
+        self.last = Some(client);
+        self.count += 1;
+    }
+
+    pub fn count(&self) -> u64 {
+        self.count
     }
 }
 
@@ -179,10 +237,7 @@ impl XdgActivationHandler for State {
             return false;
         }
         let keyboard = self.seat.get_keyboard();
-        let focus_client = (keyboard.as_ref())
-            .and_then(|k| k.current_focus())
-            .and_then(|s| s.client())
-            .map(|c| c.id());
+        let focus_client = self.keyboard_client();
         let since = (self.keyboard_turn.since(focus_client.as_ref()))
             .or_else(|| keyboard.as_ref().and_then(|k| k.last_enter()));
         let serial = (data.serial.as_ref())
@@ -205,7 +260,8 @@ impl XdgActivationHandler for State {
             self.dnd.dropped_on = None;
         }
         if dropped || pressed || client_token_trusted(serial_ok, token_client, focus_client) {
-            data.user_data.insert_if_missing(|| Trusted);
+            let turns = self.turns.count();
+            data.user_data.insert_if_missing(|| Trust::Input { turns });
         }
         true
     }
@@ -219,9 +275,8 @@ impl XdgActivationHandler for State {
         surface: WlSurface,
     ) {
         let live = data.timestamp.elapsed() < TOKEN_LIFETIME;
-        let minted_trusted = live
-            && data.user_data.get::<Trusted>().is_some()
-            && data.user_data.get::<Revoked>().is_none();
+        let trust =
+            (data.user_data.get::<Trust>()).filter(|_| data.user_data.get::<Revoked>().is_none());
         self.activation.remove_token(&token);
         let mut root = surface;
         while let Some(parent) = get_parent(&root) {
@@ -236,11 +291,13 @@ impl XdgActivationHandler for State {
                 .map(|e| e.id.clone())
                 .filter(|id| crate::sandbox::may_take_raise(win, id))
         });
-        let trusted = minted_trusted || live && self.raises.take(app.as_ref(), Instant::now());
+        let mapped = self.win(w).is_some_and(|win| win.mapped);
+        let by_token = token_raises(trust, live, mapped, self.turns.count());
+        let trusted = by_token || live && self.raises.take(app.as_ref(), Instant::now());
         let Some(win) = self.win_mut(w) else {
             return;
         };
-        if !win.mapped {
+        if !mapped {
             win.activate_on_map |= trusted;
             return;
         }
@@ -278,11 +335,31 @@ fn prune(activation: &mut XdgActivationState) {
 }
 
 impl State {
+    /// A token for the user's act on Reprise itself: it raises a window for its whole lifetime.
     pub fn new_activation_token(&mut self) -> String {
+        self.mint(Trust::Reprise)
+    }
+
+    /// A token for a process the keyboard's holder started: it raises a window already mapped
+    /// only until the user turns to another program ([`token_raises`]).
+    pub fn new_holder_token(&mut self) -> String {
+        let turns = self.turns.count();
+        self.mint(Trust::Input { turns })
+    }
+
+    fn mint(&mut self, trust: Trust) -> String {
         prune(&mut self.activation);
         let (token, data) = self.activation.create_external_token(None);
-        data.user_data.insert_if_missing(|| Trusted);
+        data.user_data.insert_if_missing(|| trust);
         token.to_string()
+    }
+
+    /// The client whose surface has the keyboard.
+    fn keyboard_client(&self) -> Option<ClientId> {
+        (self.seat.get_keyboard())
+            .and_then(|k| k.current_focus())
+            .and_then(|s| s.client())
+            .map(|c| c.id())
     }
 
     /// A token for a program started now, marked by key when the last input was a keystroke.
@@ -764,6 +841,244 @@ pub(crate) mod tests {
             !r.take(Some(&id("calc.desktop")), at + Duration::from_secs(1)),
             "a second pick of the same program renews its grant, it doesn't add one"
         );
+    }
+
+    #[test]
+    fn a_clients_token_raises_a_mapped_window_only_until_the_user_turns_to_another_program() {
+        let input = Trust::Input { turns: 4 };
+        let (live, mapped) = (true, true);
+        assert!(token_raises(Some(&input), live, mapped, 4));
+        assert!(
+            !token_raises(Some(&input), live, mapped, 5),
+            "the user turned to another program"
+        );
+        assert!(
+            token_raises(Some(&input), live, !mapped, 5),
+            "a first map keeps the token's whole lifetime"
+        );
+        assert!(
+            token_raises(Some(&Trust::Reprise), live, mapped, 5),
+            "Reprise's token, from a tray click"
+        );
+        assert!(!token_raises(Some(&input), !live, mapped, 4), "expired");
+        assert!(
+            !token_raises(Some(&Trust::Reprise), !live, !mapped, 4),
+            "expired"
+        );
+        assert!(!token_raises(None, live, !mapped, 4), "untrusted");
+    }
+
+    #[test]
+    fn only_input_to_another_client_or_to_reprise_is_a_turn() {
+        let (a, b) = two_clients();
+        let (app, portal) = (|| false, || true);
+        let mut turns = Turns::default();
+        turns.moved_to(Some(a.clone()), app);
+        turns.moved_to(Some(a.clone()), app);
+        assert_eq!(turns.count(), 1, "more input to the same client");
+        turns.moved_to(Some(b.clone()), portal);
+        assert_eq!(turns.count(), 1, "input to the portal's dialog");
+        turns.moved_to(Some(b), app);
+        turns.moved_to(None, app);
+        turns.moved_to(None, app);
+        assert_eq!(turns.count(), 3);
+        turns.moved_to(Some(a), app);
+        assert_eq!(turns.count(), 4, "back to the first");
+    }
+
+    /// Program `a`'s sheet and folder, program `b`'s other window, and a token `a` minted on a
+    /// click on its folder while it had the keyboard.
+    struct Minted {
+        h: Harness,
+        a: TestClient,
+        sheet: Toplevel,
+        folder: Toplevel,
+        b: TestClient,
+        other: Toplevel,
+        token: String,
+    }
+
+    fn minted() -> Minted {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut a = h.connect();
+        let sheet = h.map_toplevel(&mut a, "test.sheet", 300, 200);
+        let folder = h.map_toplevel(&mut a, "test.folder", 300, 200);
+        let mut b = h.connect();
+        let other = h.map_toplevel(&mut b, "test.other", 300, 200);
+        let click = click_on(&mut h, &mut a, folder);
+        a.token_on(click, folder);
+        h.roundtrip(&mut a);
+        let token = a.side.tokens.last().expect("a token").clone();
+        Minted {
+            h,
+            a,
+            sheet,
+            folder,
+            b,
+            other,
+            token,
+        }
+    }
+
+    impl Minted {
+        fn present(&mut self, token: &str, t: Toplevel) {
+            self.a.activate(token, t);
+            self.h.roundtrip(&mut self.a);
+        }
+
+        /// A click into `other` where no window lies over it: the user moves the keyboard.
+        fn click_other(&mut self) {
+            user_click(&mut self.h, &mut self.b, self.other, Corner::BottomRight);
+        }
+    }
+
+    enum Corner {
+        TopLeft,
+        BottomRight,
+    }
+
+    /// A click near `corner` of `t`'s client area, as the user makes it: the windows cascade,
+    /// so the first window's top-left and the last one's bottom-right lie clear.
+    fn user_click(h: &mut Harness, c: &mut TestClient, t: Toplevel, corner: Corner) {
+        let w = h.state.win(t.id).expect("the window");
+        let r = w.geom.client;
+        let (x, y) = match corner {
+            Corner::TopLeft => (w.x + r.x + 8, w.y + r.y + 8),
+            Corner::BottomRight => (w.x + r.x + r.width - 8, w.y + r.y + r.height - 8),
+        };
+        h.click(f64::from(x), f64::from(y));
+        h.roundtrip(c);
+        assert_eq!(h.state.focused, Some(t.id), "the click lands on the window");
+    }
+
+    #[test]
+    fn a_token_minted_and_used_with_the_keyboard_raises_the_programs_other_window() {
+        let mut m = minted();
+        let token = m.token.clone();
+        m.present(&token, m.sheet);
+        assert_eq!(m.h.state.focused, Some(m.sheet.id));
+    }
+
+    #[test]
+    fn a_token_used_after_the_keyboard_moved_on_flashes_the_task_button() {
+        let mut m = minted();
+        m.click_other();
+        let token = m.token.clone();
+        m.present(&token, m.sheet);
+        assert_eq!(m.h.state.focused, Some(m.other.id), "the other keeps it");
+        assert!(
+            (m.h.state.win(m.sheet.id)).is_some_and(|w| w.attention.is_some()),
+            "the sheet asks for attention"
+        );
+    }
+
+    #[test]
+    fn a_token_reprise_minted_raises_a_window_wherever_the_keyboard_is() {
+        let mut m = minted();
+        m.click_other();
+        let token = m.h.state.new_activation_token();
+        m.present(&token, m.sheet);
+        assert_eq!(m.h.state.focused, Some(m.sheet.id));
+    }
+
+    #[test]
+    fn a_token_used_after_the_keyboard_moved_on_still_focuses_a_first_map() {
+        let mut m = minted();
+        m.click_other();
+        let new = m.h.open_toplevel(&mut m.a, "test.new", |_| {});
+        let token = m.token.clone();
+        m.present(&token, new);
+        m.h.resize_self(&mut m.a, new, 300, 200);
+        assert_eq!(m.h.state.focused, Some(new.id));
+    }
+
+    #[test]
+    fn a_token_used_after_the_user_left_its_program_and_came_back_flashes() {
+        let mut m = minted();
+        m.click_other();
+        let folder = m.folder;
+        user_click(&mut m.h, &mut m.a, folder, Corner::TopLeft);
+        let token = m.token.clone();
+        m.present(&token, m.sheet);
+        assert_eq!(m.h.state.focused, Some(folder.id), "the folder keeps it");
+        assert!((m.h.state.win(m.sheet.id)).is_some_and(|w| w.attention.is_some()));
+    }
+
+    #[test]
+    fn a_token_from_a_launcher_that_closed_as_it_launched_raises_the_running_window() {
+        let mut m = minted();
+        m.a.destroy(m.folder);
+        m.a.destroy(m.sheet);
+        m.h.roundtrip(&mut m.a);
+        assert_eq!(
+            m.h.state.focused,
+            Some(m.other.id),
+            "the keyboard falls back"
+        );
+        let mut c = m.h.connect();
+        let running = m.h.map_toplevel(&mut c, "test.running", 300, 200);
+        m.h.state.focus_window(m.other.id);
+        m.h.roundtrip(&mut m.b);
+        c.activate(&m.token, running);
+        m.h.roundtrip(&mut c);
+        assert_eq!(m.h.state.focused, Some(running.id));
+    }
+
+    const KEY_A: u32 = 30;
+
+    impl Minted {
+        /// The sheet stayed behind and asks for attention.
+        fn sheet_flashed(&self) -> bool {
+            self.h.state.focused != Some(self.sheet.id)
+                && (self.h.state.win(self.sheet.id)).is_some_and(|w| w.attention.is_some())
+        }
+    }
+
+    #[test]
+    fn a_token_used_after_a_key_another_program_heard_flashes_the_task_button() {
+        let mut m = minted();
+        m.h.state.focus_window(m.other.id);
+        m.h.roundtrip(&mut m.b);
+        m.h.key(KEY_A, true);
+        m.h.key(KEY_A, false);
+        m.h.roundtrip(&mut m.b);
+        let token = m.token.clone();
+        m.present(&token, m.sheet);
+        assert!(m.sheet_flashed());
+    }
+
+    #[test]
+    fn a_token_used_after_a_tap_on_another_program_flashes_the_task_button() {
+        let mut m = minted();
+        m.h.add_touchscreen();
+        m.b.bind_touch();
+        m.h.roundtrip(&mut m.b);
+        let w = m.h.state.win(m.other.id).expect("other");
+        let r = w.geom.client;
+        let (x, y) = (w.x + r.x + r.width - 8, w.y + r.y + r.height - 8);
+        m.h.tap(f64::from(x), f64::from(y));
+        m.h.roundtrip(&mut m.b);
+        let token = m.token.clone();
+        m.present(&token, m.sheet);
+        assert!(m.sheet_flashed());
+    }
+
+    #[test]
+    fn a_token_handed_on_through_the_portals_open_with_chooser_raises_the_picked_programs_window() {
+        let mut m = minted();
+        let mut c = m.h.connect();
+        let running = m.h.map_toplevel(&mut c, "test.running", 300, 200);
+        let mut portal = m.h.connect_portal();
+        let chooser = m.h.map_toplevel(&mut portal, "reprise-portal", 300, 200);
+        user_click(&mut m.h, &mut portal, chooser, Corner::BottomRight);
+        m.h.key(KEY_A, true);
+        m.h.key(KEY_A, false);
+        portal.destroy(chooser);
+        m.h.roundtrip(&mut portal);
+        c.activate(&m.token, running);
+        m.h.roundtrip(&mut c);
+        assert_eq!(m.h.state.focused, Some(running.id));
     }
 
     use crate::harness::{Harness, TestClient, Toplevel};

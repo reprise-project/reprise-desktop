@@ -145,11 +145,10 @@ impl TouchGrab<State> for EachFinger {
         focus: Option<(WlSurface, Point<f64, Logical>)>,
         event: &DownEvent,
     ) {
+        let to = focus.as_ref().and_then(|(s, _)| s.client());
+        data.turns.input_to(to.as_ref());
         handle.down(data, focus.clone(), event);
-        data.last_press.heard(
-            focus.as_ref().and_then(|(s, _)| s.client()).map(|c| c.id()),
-            event.serial,
-        );
+        (data.last_press).heard(to.map(|c| c.id()), event.serial);
         let start = GrabStartData {
             focus,
             slot: event.slot,
@@ -218,10 +217,9 @@ impl TouchGrab<State> for FirstFinger {
         focus: Option<(WlSurface, Point<f64, Logical>)>,
         event: &DownEvent,
     ) {
-        data.last_press.heard(
-            focus.as_ref().and_then(|(s, _)| s.client()).map(|c| c.id()),
-            event.serial,
-        );
+        let to = focus.as_ref().and_then(|(s, _)| s.client());
+        data.turns.input_to(to.as_ref());
+        (data.last_press).heard(to.map(|c| c.id()), event.serial);
         handle.down(data, focus, event);
     }
 

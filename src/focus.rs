@@ -521,7 +521,8 @@ impl State {
 
     /// A trusted token for a window opened for the process `lineage` and `session` describe while
     /// it holds the keyboard ([`crate::mapfocus::holds_focus`]) or runs in a multiplexer pane its
-    /// terminal serves ([`crate::mapfocus::serves_multiplexer`]); None under the lock.
+    /// terminal serves ([`crate::mapfocus::serves_multiplexer`]); None under the lock. It raises
+    /// a window already mapped only until the user turns to another program.
     pub fn token_for_focus_holder(
         &mut self,
         lineage: &[i32],
@@ -539,7 +540,7 @@ impl State {
             && (crate::mapfocus::holds_focus(lineage, session, holder)
                 || (holder.and_then(|h| h.pid))
                     .is_some_and(|f| crate::mapfocus::serves_multiplexer(lineage, f)));
-        holds.then(|| self.new_activation_token())
+        holds.then(|| self.new_holder_token())
     }
 
     /// Stack `w` just under the focused window and everything it owns, and next
@@ -706,7 +707,7 @@ mod tests {
     }
 
     #[test]
-    fn a_token_for_the_focus_holder_raises_another_programs_window_and_none_goes_to_others() {
+    fn a_token_for_the_focus_holder_raises_another_programs_window_until_the_user_moves_on() {
         use crate::tray::TrayEvent;
         use std::os::fd::AsRawFd;
         let mut h = crate::harness::Harness::new();
@@ -741,6 +742,28 @@ mod tests {
         c.activate(&token, explorer);
         h.roundtrip(&mut c);
         assert_eq!(h.state.focused, Some(explorer.id), "the token raises");
+
+        let token = ask(&mut h, vec![own]);
+        let mut d = h.connect_as(i32::MAX - 640);
+        let notes = h.map_toplevel(&mut d, "notes", 300, 200);
+        assert_eq!(h.state.focused, Some(explorer.id), "notes maps behind");
+        let w = h.state.win(notes.id).expect("notes");
+        let r = w.geom.client;
+        let (x, y) = (w.x + r.x + r.width - 8, w.y + r.y + r.height - 8);
+        h.click(f64::from(x), f64::from(y));
+        h.roundtrip(&mut d);
+        assert_eq!(
+            h.state.focused,
+            Some(notes.id),
+            "the user clicks into notes"
+        );
+        c.activate(&token, browser);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            h.state.focused,
+            Some(notes.id),
+            "a token asked before the user moved on raises nothing"
+        );
     }
 
     #[test]
