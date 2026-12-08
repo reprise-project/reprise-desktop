@@ -154,7 +154,7 @@ fn asks_uninstall(query: &str) -> bool {
 }
 
 /// The settings pages and programs `query` finds, at most `max`: [`Setting::Uninstall`] when it
-/// asks, then label, then keyword, then control-label matches. What is not installed, and
+/// asks, then the rest in [`Hit::rank`] order. What is not installed, and
 /// programs already in `programs`, is left out.
 pub fn rank_settings(
     query: &str,
@@ -181,11 +181,7 @@ pub fn rank_settings(
         Some((p.find(query, &apps[i].name)?, Setting::App(i)))
     });
     let mut found: Vec<(Hit, Setting)> = pages.chain(installed).collect();
-    found.sort_by_key(|&(hit, _)| match hit {
-        Hit::Label => 0,
-        Hit::Keyword(_) => 1,
-        Hit::Control(_) => 2,
-    });
+    found.sort_by_key(|&(hit, _)| hit.rank());
     let uninstall = asks_uninstall(query).then_some(Setting::Uninstall);
     (uninstall.into_iter())
         .chain(found.into_iter().map(|(_, s)| s))
@@ -973,12 +969,12 @@ mod tests {
             rank("mouse"),
             [
                 Setting::Page(Page::Mouse),
-                Setting::Page(Page::Shortcuts),
                 Setting::Page(Page::Touchpad),
+                Setting::Page(Page::Shortcuts),
                 Setting::Page(Page::PointerAlerts)
             ],
-            "the Mouse page by name, then Shortcuts by its mouse bindings, Touchpad by its external \
-             mouse and Pointer & Alerts by MouseKeys"
+            "the Mouse page by name, then Touchpad by the external mouse control its keyword names, \
+             Shortcuts by its mouse bindings and Pointer & Alerts by MouseKeys"
         );
         assert_eq!(rank("touchpad"), [Setting::Page(Page::Touchpad)]);
         assert_eq!(
@@ -1075,12 +1071,10 @@ mod tests {
         let rank = |q: &str| rank_settings(q, &[], &[], 8);
         // The tier a page's row ranks in, read back from the page's own hit.
         let tier = |q: &str, s: &Setting| match s {
-            Setting::Page(p) | Setting::Control(p, _) => match p.find(q) {
-                Some(Hit::Label) => 0,
-                Some(Hit::Keyword(_)) => 1,
-                Some(Hit::Control(_)) => 2,
-                None => panic!("{p:?} is listed for {q:?}"),
-            },
+            Setting::Page(p) | Setting::Control(p, _) => p
+                .find(q)
+                .unwrap_or_else(|| panic!("{p:?} is listed for {q:?}"))
+                .rank(),
             Setting::App(_) => panic!("no programs installed"),
             Setting::Uninstall => panic!("{q:?} does not ask to uninstall"),
         };
@@ -1119,6 +1113,16 @@ mod tests {
             Some(Setting::Page(Page::Mouse)),
             "three speeds: the page opens unfocused"
         );
+    }
+
+    #[test]
+    fn the_page_holding_the_control_a_keyword_names_ranks_before_pages_that_only_mention_it() {
+        let rank = rank_settings("text size", &[], &[], 8);
+        assert!(
+            matches!(rank[0], Setting::Control(Page::TextKeys, _)),
+            "Text & Keys first: {rank:?}"
+        );
+        assert!(rank.contains(&Setting::Page(Page::FontsAndIcons)));
     }
 
     #[test]

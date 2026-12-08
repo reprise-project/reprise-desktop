@@ -47,6 +47,13 @@ fn names_an_action(query: &str) -> bool {
     names.iter().any(|name| all_words(query, &[name]))
 }
 
+/// The page whose hit ranks best ([`Hit::rank`]), the first in `Page::all()` order among equals.
+fn best(hits: &[Option<Hit>]) -> Option<usize> {
+    let ranked = hits.iter().enumerate();
+    let ranked = ranked.filter_map(|(i, hit)| Some((hit.as_ref()?.rank(), i)));
+    ranked.min().map(|(_, i)| i)
+}
+
 /// `filter` with `absent` hidden as well; `None` while it hides nothing.
 fn without(filter: Option<Filter>, absent: &[Page]) -> Option<Filter> {
     if absent.is_empty() {
@@ -64,7 +71,7 @@ fn without(filter: Option<Filter>, absent: &[Page]) -> Option<Filter> {
 
 impl SettingsApp {
     /// Filter the page list by `query`, leaving out the pages this machine lacks. New rows bring
-    /// the open page's row into view, and under the nav row first open the first page found, the
+    /// the open page's row into view, and under the nav row first open the [`best`] page found, the
     /// keyboard staying in the field, or with no page found the page the search began on; the
     /// same rows again leave the list where it is scrolled.
     pub(crate) fn search(&mut self, query: &str) -> Reply {
@@ -74,9 +81,8 @@ impl SettingsApp {
             && list.filter() != filter.as_ref()
         {
             list.set_filter(filter.as_ref());
-            let first = found.as_ref().and(filter.as_ref());
-            let first = first.filter(|_| self.sheet.row_height() > 0);
-            match first.map(|f| f.pages.iter().position(|&shown| shown)) {
+            let first = found.as_ref().filter(|_| self.sheet.row_height() > 0);
+            match first.map(|(_, hits)| best(hits)) {
                 Some(Some(i)) => {
                     self.blur_side_lists();
                     self.sheet.open_found(i);

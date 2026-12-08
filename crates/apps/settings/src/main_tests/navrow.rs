@@ -153,11 +153,14 @@ fn the_chevrons_list_the_headings_and_the_open_pages_heading_and_the_page_has_no
 /// before it, however many pages the typing went through. A match on the open page pushes
 /// nothing, and an emptied query starts the next search afresh.
 #[test]
-fn a_query_opens_the_first_page_it_finds() {
+fn a_query_opens_the_best_page_it_finds() {
     let mut a = app("nav-found");
     let mut ctx = under(Interface::Glass);
     a.event(MAIN, Event::Resized, &mut ctx);
-    let first = |q: &str| Page::all().find(|p| p.find(q).is_some()).unwrap();
+    let first = |q: &str| {
+        let ranked = Page::all().filter_map(|p| Some((p.find(q)?.rank(), p)));
+        ranked.min_by_key(|&(rank, _)| rank).unwrap().1
+    };
     let search = |a: &mut SettingsApp, q: &str| {
         a.sheet.set_search(q);
         a.sheet_event(propsheet::Event::Search);
@@ -189,6 +192,31 @@ fn a_query_opens_the_first_page_it_finds() {
         let ev = a.sheet.history_step(-1);
         a.sheet_event(ev);
         assert_eq!(registry::open(&a.sheet), back);
+    }
+}
+
+/// A page the query names, or one holding the control a keyword names, opens before an earlier
+/// page that only lists the word as a keyword.
+#[test]
+fn a_query_opens_the_page_it_names_before_an_earlier_keyword_match() {
+    let mut a = app("nav-found-best");
+    let mut ctx = under(Interface::Glass);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    for (q, earlier, best) in [
+        ("mouse", Page::Shortcuts, Page::Mouse),
+        ("text size", Page::FontsAndIcons, Page::TextKeys),
+    ] {
+        a.open_page(Page::Sound, None);
+        a.sheet.focus_search();
+        a.sheet.set_search(q);
+        a.sheet_event(propsheet::Event::Search);
+        assert!(
+            earlier.index() < best.index() && earlier.find(q).is_some(),
+            "{q}"
+        );
+        assert_eq!(registry::open(&a.sheet), best, "{q}");
+        a.sheet.set_search("");
+        a.sheet_event(propsheet::Event::Search);
     }
 }
 
