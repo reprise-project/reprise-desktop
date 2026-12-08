@@ -349,6 +349,9 @@ fn pick(
     delay: Option<u8>,
     desk: Option<Vec<String>>,
 ) -> Result<Option<(Target, u8)>, String> {
+    let Some(turn) = crate::picker::turn(&cancel) else {
+        return Ok(None);
+    };
     let wl = Wayland::connect()?;
     let types = match wl.can_capture_toplevels() {
         true => types,
@@ -364,6 +367,7 @@ fn pick(
         return Err("nothing to pick from".into());
     }
     let picked = crate::picker::pick(
+        turn,
         crate::picker::Purpose::Screenshot,
         &crate::remotedesktop::display_name(app_id),
         entries,

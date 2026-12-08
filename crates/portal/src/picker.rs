@@ -6,6 +6,7 @@
 
 use crate::dialog::{self, Prompt};
 use crate::wayland::Target;
+use reprisebus::mutex::lock;
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::controls::formscroll::FormScroll;
@@ -14,8 +15,10 @@ use reprisekit::controls::treeview::{self, Node, TreeView};
 use reprisekit::controls::updown::{self, UpDown};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::tr;
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 pub struct Entry {
     pub label: String,
@@ -105,9 +108,86 @@ pub struct Picked {
     pub delay: u8,
 }
 
-/// Show the dialog, modal on `parent`; returns the chosen target, whether Remember was ticked and
-/// the delay set, or None on Cancel or a frontend `Close`. Blocks.
+/// One share or screenshot picker on screen at a time, across every program and request, given
+/// out in the order they asked: a second waits for the first's answer.
+static OPEN: Turns = Turns::new();
+
+/// How often a request waiting for its turn checks whether the frontend closed it.
+const WAIT_POLL: Duration = Duration::from_millis(50);
+
+/// A single slot that blocking callers take first come, first served.
+struct Turns {
+    line: Mutex<Line>,
+    moved: Condvar,
+}
+
+struct Line {
+    held: bool,
+    /// Tickets of the callers waiting, oldest first.
+    waiting: VecDeque<u64>,
+    next: u64,
+}
+
+/// The picker's slot, held until dropped. [`pick`] takes it, so a caller lists what to offer
+/// only once its turn came.
+pub struct Turn<'a>(&'a Turns);
+
+/// Waits for the picker's slot; None once `cancel` is set. Blocks.
+pub fn turn(cancel: &AtomicBool) -> Option<Turn<'static>> {
+    OPEN.take(cancel)
+}
+
+impl Turns {
+    const fn new() -> Turns {
+        Turns {
+            line: Mutex::new(Line {
+                held: false,
+                waiting: VecDeque::new(),
+                next: 0,
+            }),
+            moved: Condvar::new(),
+        }
+    }
+
+    /// Waits for the slot behind every caller already waiting; None once `cancel` is set, leaving
+    /// the line. Blocks.
+    fn take(&self, cancel: &AtomicBool) -> Option<Turn<'_>> {
+        let mut line = lock(&self.line);
+        let ticket = line.next;
+        line.next += 1;
+        line.waiting.push_back(ticket);
+        loop {
+            if cancel.load(Ordering::SeqCst) {
+                line.waiting.retain(|&t| t != ticket);
+                drop(line);
+                self.moved.notify_all();
+                return None;
+            }
+            if !line.held && line.waiting.front() == Some(&ticket) {
+                line.waiting.pop_front();
+                line.held = true;
+                return Some(Turn(self));
+            }
+            line = (self.moved.wait_timeout(line, WAIT_POLL))
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.line).held = false;
+        self.0.moved.notify_all();
+    }
+}
+
+/// Show the dialog, modal on `parent`, holding `_turn` until it is answered; returns the chosen
+/// target, whether Remember was ticked and the delay set, or None on Cancel or a frontend
+/// `Close`. Blocks.
+#[allow(clippy::too_many_arguments)]
 pub fn pick(
+    _turn: Turn<'static>,
     purpose: Purpose,
     app: &str,
     entries: Vec<Entry>,
@@ -500,6 +580,91 @@ mod tests {
                 label: "foot".into(),
             },
         ]
+    }
+
+    /// Spins until `n` callers wait in `turns`' line.
+    fn until_waiting(turns: &Turns, n: usize) {
+        let start = std::time::Instant::now();
+        while lock(&turns.line).waiting.len() < n {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "{n} callers never lined up"
+            );
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn a_second_picker_waits_until_the_first_is_answered() {
+        let turns = Turns::new();
+        let first = turns.take(&AtomicBool::new(false)).expect("the free slot");
+        let (shown, now_up) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let _second = turns.take(&AtomicBool::new(false));
+                shown.send(()).unwrap();
+            });
+            let early = now_up.recv_timeout(WAIT_POLL * 4);
+            assert!(
+                early.is_err(),
+                "the second picker waits while the first is up"
+            );
+            drop(first);
+            let late = now_up.recv_timeout(Duration::from_secs(5));
+            assert!(
+                late.is_ok(),
+                "the second picker opens once the first is answered"
+            );
+        });
+    }
+
+    #[test]
+    fn waiting_pickers_open_in_the_order_they_asked() {
+        let turns = Turns::new();
+        let first = turns.take(&AtomicBool::new(false)).expect("the free slot");
+        let (shown, order) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            for (n, name) in ["A", "B", "C"].into_iter().enumerate() {
+                let shown = shown.clone();
+                let turns = &turns;
+                s.spawn(move || {
+                    let _turn = turns.take(&AtomicBool::new(false));
+                    shown.send(name).unwrap();
+                });
+                until_waiting(turns, n + 1);
+            }
+            drop(first);
+        });
+        let got: Vec<_> = order.try_iter().collect();
+        assert_eq!(got, ["A", "B", "C"]);
+    }
+
+    #[test]
+    fn a_request_closed_while_waiting_leaves_the_line_without_its_turn() {
+        let turns = Turns::new();
+        let first = turns.take(&AtomicBool::new(false)).expect("the free slot");
+        let cancel = AtomicBool::new(false);
+        let (closed_tx, closed) = std::sync::mpsc::channel();
+        let (next_tx, next) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| closed_tx.send(turns.take(&cancel).is_some()).unwrap());
+            until_waiting(&turns, 1);
+            s.spawn(|| {
+                let _turn = turns.take(&AtomicBool::new(false));
+                next_tx.send(()).unwrap();
+            });
+            until_waiting(&turns, 2);
+            cancel.store(true, Ordering::SeqCst);
+            let gave_up = closed.recv_timeout(Duration::from_secs(5));
+            assert_eq!(gave_up, Ok(false), "a closed request gives up its wait");
+            assert!(lock(&turns.line).held, "the first picker keeps the slot");
+            drop(first);
+            let late = next.recv_timeout(Duration::from_secs(5));
+            assert!(
+                late.is_ok(),
+                "the one behind the closed request gets the slot"
+            );
+        });
     }
 
     #[test]
