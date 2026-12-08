@@ -28,6 +28,7 @@ const NO_SESSION: &str = "org.freedesktop.login1.NoSessionForPID";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const SESSION_RUNNING: u32 = 1;
 const SESSION_QUERY_END: u32 = 2;
+const SESSION_ENDING: u32 = 3;
 /// So the frontend has the monitor session in hand before its first `StateChanged` comes.
 const FIRST_STATE_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
 const REASON_CHARS: usize = 63;
@@ -71,12 +72,27 @@ pub struct Inhibits {
     answers: (async_channel::Sender<()>, async_channel::Receiver<()>),
     idle: async_channel::Sender<IdleMsg>,
     lock: Mutex<LockSources>,
-    /// The unique name whose `SessionEnd.Query(true)` moved the monitors to query-end.
-    ender: Mutex<Option<String>>,
+    /// The unique name whose `SessionEnd.Query(true)` or `Closing` moved the monitors off running.
+    ender: Mutex<Option<Ender>>,
     /// When the portal or its frontend last got a new owner.
     restarted: Mutex<std::time::Instant>,
     /// The frontend's owner as last heard ([`Inhibits::frontend_owner`]).
     frontend: Mutex<Option<String>>,
+}
+
+/// Who is ending the session, and how far it came.
+#[derive(Clone, Debug, PartialEq)]
+struct Ender {
+    name: String,
+    phase: Phase,
+}
+
+/// A session end's step, which the monitors' `session-state` follows: asking the programs, then
+/// closing them. An ender's phase only moves forward.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Phase {
+    QueryEnd,
+    Ending,
 }
 
 /// The compositor's lock once its owner is verified, else logind's `LockedHint` for the
@@ -207,7 +223,19 @@ impl Inhibits {
 
     fn monitor_state(&self) -> HashMap<&'static str, Variant<'static>> {
         let locked = self.lock.lock().unwrap().locked();
-        state(locked, self.ender.lock().unwrap().is_some())
+        state(locked, self.phase())
+    }
+
+    fn phase(&self) -> Option<Phase> {
+        self.ender.lock().unwrap().as_ref().map(|e| e.phase)
+    }
+
+    fn ended_by(&self, name: &str) -> bool {
+        self.ender
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|e| e.name == name)
     }
 
     /// Wake [`Inhibits::answered`] to count again: a monitor answered or went.
@@ -215,30 +243,49 @@ impl Inhibits {
         let _ = self.answers.0.try_send(());
     }
 
-    /// Make `ender` the one ending the session, or none; whether it changed, and whether the
-    /// monitors moved between running and query-end. A takeover leaves them in query-end. Each
-    /// monitor moved to query-end owes an answer.
-    async fn end_by(&self, conn: &zbus::Connection, ender: Option<&str>) -> (bool, bool) {
-        let moved = {
+    /// Make `ender` the one ending the session at `phase`, or none; whether the ender changed,
+    /// and whether the monitors moved to query-end. The same ender keeps a later phase; only a
+    /// query-end takes another's end over. Each monitor moved to query-end owes an answer.
+    async fn end_by(&self, conn: &zbus::Connection, ender: Option<(&str, Phase)>) -> (bool, bool) {
+        let (took, asks, now) = {
             let mut was = self.ender.lock().unwrap();
-            if was.as_deref() == ender {
+            let before = was.as_ref().map(|e| e.phase);
+            let took = was.as_ref().map(|e| e.name.as_str()) != ender.map(|(n, _)| n);
+            if took && before.is_some() && ender.is_some_and(|(_, p)| p == Phase::Ending) {
                 return (false, false);
             }
-            let moved = was.is_some() != ender.is_some();
-            *was = ender.map(String::from);
-            if moved {
-                *self.unanswered.lock().unwrap() = match ender {
-                    Some(_) => self.monitors.lock().unwrap().keys().cloned().collect(),
-                    None => HashSet::new(),
-                };
+            let now = ender.map(|(name, phase)| Ender {
+                name: name.to_string(),
+                phase: match before {
+                    Some(b) if !took => b.max(phase),
+                    _ => phase,
+                },
+            });
+            if *was == now {
+                return (false, false);
             }
-            moved
+            let after = now.as_ref().map(|e| e.phase);
+            let asks = after == Some(Phase::QueryEnd) && before != after;
+            *was = now;
+            if asks {
+                *self.unanswered.lock().unwrap() =
+                    self.monitors.lock().unwrap().keys().cloned().collect();
+            } else if after != Some(Phase::QueryEnd) {
+                self.unanswered.lock().unwrap().clear();
+            }
+            (took, asks, (before != after).then_some(after))
         };
-        log::info!("Inhibit monitor: session ending by {ender:?}");
-        if moved {
+        if took {
+            log::info!(
+                "Inhibit monitor: session ending by {:?}",
+                ender.map(|(n, _)| n)
+            );
+        }
+        if let Some(phase) = now {
+            log::info!("Inhibit monitor: session-state {}", session_state(phase));
             emit_all(conn, self).await;
         }
-        (true, moved)
+        (took, asks)
     }
 
     /// Call the end off when `ender`, which just took it, has already left the bus: its leaving
@@ -251,8 +298,7 @@ impl Inhibits {
             },
             Err(_) => true,
         };
-        let still = self.ender.lock().unwrap().as_deref() == Some(ender);
-        if !here && still {
+        if !here && self.ended_by(ender) {
             log::info!("Inhibit monitor: {ender} left the bus before it ended the session");
             self.end_by(conn, None).await;
         }
@@ -527,16 +573,19 @@ async fn take(
     Ok(held)
 }
 
-fn state(locked: bool, ending: bool) -> HashMap<&'static str, Variant<'static>> {
-    let session = if ending {
-        SESSION_QUERY_END
-    } else {
-        SESSION_RUNNING
-    };
+fn state(locked: bool, phase: Option<Phase>) -> HashMap<&'static str, Variant<'static>> {
     HashMap::from([
         ("screensaver-active", Variant::Bool(locked)),
-        ("session-state", Variant::U32(session)),
+        ("session-state", Variant::U32(session_state(phase))),
     ])
+}
+
+fn session_state(phase: Option<Phase>) -> u32 {
+    match phase {
+        None => SESSION_RUNNING,
+        Some(Phase::QueryEnd) => SESSION_QUERY_END,
+        Some(Phase::Ending) => SESSION_ENDING,
+    }
 }
 
 async fn emit_state(
@@ -571,17 +620,66 @@ pub struct SessionEnd {
 #[zbus::interface(name = "org.reprise.SessionEnd")]
 impl SessionEnd {
     /// The logout inhibitors held now, as (app id, reason, pid). `ending` moves the monitors to
-    /// query-end, and the call that does answers once each monitor answered ([`QUERY_END_ANSWER`]
-    /// at most), so a hold taken before the answer is listed. Only the caller that moved them
-    /// moves them back to running, with `ending` false or by leaving the bus
-    /// ([`release_owned_by`]); another caller's `ending` takes the end over as it stands. An
-    /// `ending` in the portal's first [`MONITORS_BACK`] waits it out first.
+    /// query-end, or leaves them at ending after the caller's `Closing`; the call that moves them
+    /// answers once each monitor answered ([`QUERY_END_ANSWER`] at most), so a hold taken before
+    /// the answer is listed. Only the caller that moved them moves them back to running, with
+    /// `ending` false or by leaving the bus ([`release_owned_by`]); another caller's `ending`
+    /// takes the end over, at query-end. An `ending` in the portal's first [`MONITORS_BACK`]
+    /// waits it out first.
     async fn query(
         &self,
         ending: bool,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> zbus::fdo::Result<Vec<(String, String, u32)>> {
+        let sender = self.compositor(&hdr, conn).await?;
+        if ending {
+            // A query can come before the frontend's NameOwnerChanged reaches `watch_frontends`.
+            let frontend = reprisebus::name_owner(conn, crate::FRONTEND).await;
+            self.shared.frontend_owner(frontend.as_deref());
+            self.shared.monitors_back().await;
+            // Counted from before the monitors move, so the bus round trips come out of it.
+            let deadline = std::time::Instant::now() + QUERY_END_ANSWER;
+            let to = Some((sender, Phase::QueryEnd));
+            let (took, asks) = self.shared.end_by(conn, to).await;
+            if took {
+                self.shared.unless_gone(conn, sender).await;
+            }
+            if asks {
+                self.shared.answered(deadline).await;
+            }
+        } else if self.shared.ended_by(sender) {
+            self.shared.end_by(conn, None).await;
+        }
+        Ok(self.shared.logout_holders())
+    }
+
+    /// As `Query(true)` once the session's programs are closing: the monitors go to ending, and
+    /// no answer is awaited. It starts an end or moves the caller's own; another's is left alone.
+    async fn closing(
+        &self,
+        #[zbus(header)] hdr: zbus::message::Header<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
+    ) -> zbus::fdo::Result<Vec<(String, String, u32)>> {
+        let sender = self.compositor(&hdr, conn).await?;
+        let (took, _) = self
+            .shared
+            .end_by(conn, Some((sender, Phase::Ending)))
+            .await;
+        if took {
+            self.shared.unless_gone(conn, sender).await;
+        }
+        Ok(self.shared.logout_holders())
+    }
+}
+
+impl SessionEnd {
+    /// The caller in `hdr`, refused unless it is the compositor's process.
+    async fn compositor<'h>(
+        &self,
+        hdr: &'h zbus::message::Header<'_>,
+        conn: &zbus::Connection,
+    ) -> zbus::fdo::Result<&'h str> {
         let sender = hdr.sender().map_or("", |s| s.as_str());
         if !reprisebus::peer::is_process(conn, sender, self.compositor)
             .await
@@ -591,24 +689,7 @@ impl SessionEnd {
                 "{sender} is not the compositor"
             )));
         }
-        if ending {
-            // A query can come before the frontend's NameOwnerChanged reaches `watch_frontends`.
-            let frontend = reprisebus::name_owner(conn, crate::FRONTEND).await;
-            self.shared.frontend_owner(frontend.as_deref());
-            self.shared.monitors_back().await;
-            // Counted from before the monitors move, so the bus round trips come out of it.
-            let deadline = std::time::Instant::now() + QUERY_END_ANSWER;
-            let (took, moved) = self.shared.end_by(conn, Some(sender)).await;
-            if took {
-                self.shared.unless_gone(conn, sender).await;
-            }
-            if moved {
-                self.shared.answered(deadline).await;
-            }
-        } else if self.shared.ender.lock().unwrap().as_deref() == Some(sender) {
-            self.shared.end_by(conn, None).await;
-        }
-        Ok(self.shared.logout_holders())
+        Ok(sender)
     }
 }
 
@@ -876,8 +957,7 @@ pub async fn release_owned_by(conn: &zbus::Connection, shared: &Shared, owner: &
             .await;
         shared.wake();
     }
-    let ended = shared.ender.lock().unwrap().as_deref() == Some(owner);
-    if ended {
+    if shared.ended_by(owner) {
         log::info!("Inhibit monitor: {owner}, ending the session, left the bus");
         shared.end_by(conn, None).await;
     }
@@ -980,17 +1060,22 @@ mod tests {
 
     #[test]
     fn a_monitor_state_is_running_with_the_lock_as_the_screensaver() {
-        let s = state(true, false);
+        let s = state(true, None);
         assert_eq!(s["screensaver-active"], Variant::Bool(true));
         assert_eq!(s["session-state"], Variant::U32(1));
         assert_eq!(
-            state(false, false)["screensaver-active"],
+            state(false, None)["screensaver-active"],
             Variant::Bool(false)
         );
         assert_eq!(
-            state(false, true)["session-state"],
+            state(false, Some(Phase::QueryEnd))["session-state"],
             Variant::U32(2),
-            "an ending session is query-end"
+            "a session end asking the programs is query-end"
+        );
+        assert_eq!(
+            state(false, Some(Phase::Ending))["session-state"],
+            Variant::U32(3),
+            "a session end closing the programs is ending"
         );
     }
 
@@ -1683,6 +1768,98 @@ mod tests {
         });
     }
 
+    /// The compositor's `SessionEnd.Closing()`, from `caller`.
+    async fn closing(portal: &zbus::Connection, caller: &zbus::Connection) {
+        caller
+            .call_method(
+                portal.unique_name().map(|n| n.as_str()),
+                crate::PATH,
+                Some("org.reprise.SessionEnd"),
+                "Closing",
+                &(),
+            )
+            .await
+            .unwrap();
+    }
+
+    #[test]
+    fn a_session_end_goes_from_query_end_to_ending_once_closing_and_back_to_running() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        zbus::block_on(async {
+            let _compositor = Compositor::on(&bus, false).await;
+            let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
+            assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
+            let caller = connect(&bus).await;
+            end_session(&portal, &caller, true).await;
+            assert!(hears(&mut states, (false, SESSION_QUERY_END)).await);
+            closing(&portal, &caller).await;
+            assert!(hears(&mut states, (false, SESSION_ENDING)).await);
+            end_session(&portal, &caller, true).await;
+            assert_eq!(
+                shared.phase(),
+                Some(Phase::Ending),
+                "the closing caller's next query leaves it ending"
+            );
+            end_session(&portal, &caller, false).await;
+            assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
+        });
+    }
+
+    #[test]
+    fn a_session_end_called_off_while_asking_goes_back_to_running() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        zbus::block_on(async {
+            let _compositor = Compositor::on(&bus, false).await;
+            let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
+            assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
+            let caller = connect(&bus).await;
+            end_session(&portal, &caller, true).await;
+            assert!(hears(&mut states, (false, SESSION_QUERY_END)).await);
+            end_session(&portal, &caller, false).await;
+            assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
+            assert_eq!(shared.phase(), None);
+        });
+    }
+
+    #[test]
+    fn a_closing_first_end_awaits_no_answer_and_a_takeover_asks_again() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        zbus::block_on(async {
+            let _compositor = Compositor::on(&bus, false).await;
+            let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
+            assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
+            let (first, second) = (connect(&bus).await, connect(&bus).await);
+            let asked = std::time::Instant::now();
+            closing(&portal, &first).await;
+            assert!(
+                asked.elapsed() < QUERY_END_ANSWER,
+                "Closing waits on no monitor"
+            );
+            assert_eq!(shared.owing(), 0, "no monitor owes an answer at ending");
+            assert!(hears(&mut states, (false, SESSION_ENDING)).await);
+            end_session(&portal, &second, true).await;
+            assert!(hears(&mut states, (false, SESSION_QUERY_END)).await);
+            assert_eq!(
+                shared.owing(),
+                1,
+                "the takeover's query-end is owed an answer"
+            );
+            closing(&portal, &first).await;
+            end_session(&portal, &first, false).await;
+            assert!(
+                shared.ended_by(second.unique_name().unwrap()),
+                "the caller that lost the end leaves it alone"
+            );
+            assert_eq!(shared.phase(), Some(Phase::QueryEnd));
+        });
+    }
+
     #[test]
     fn a_lock_while_the_session_ends_keeps_query_end() {
         let Some(bus) = bus() else {
@@ -1712,20 +1889,16 @@ mod tests {
             let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
             let gone = ":1.99999";
-            shared.end_by(&portal, Some(gone)).await;
+            shared.end_by(&portal, Some((gone, Phase::QueryEnd))).await;
             assert!(hears(&mut states, (false, SESSION_QUERY_END)).await);
             shared.unless_gone(&portal, gone).await;
-            assert_eq!(*shared.ender.lock().unwrap(), None);
+            assert_eq!(shared.phase(), None);
             assert!(hears(&mut states, (false, SESSION_RUNNING)).await);
             let here = connect(&bus).await;
             let name = here.unique_name().unwrap().to_string();
-            shared.end_by(&portal, Some(&name)).await;
+            shared.end_by(&portal, Some((&name, Phase::QueryEnd))).await;
             shared.unless_gone(&portal, &name).await;
-            assert_eq!(
-                *shared.ender.lock().unwrap(),
-                Some(name),
-                "a caller still here keeps it"
-            );
+            assert!(shared.ended_by(&name), "a caller still here keeps it");
         });
     }
 
@@ -1744,9 +1917,8 @@ mod tests {
             end_session(&portal, &other, false).await;
             let name = |c: &zbus::Connection| c.unique_name().unwrap().to_string();
             release_owned_by(&portal, &shared, &name(&other)).await;
-            assert_eq!(
-                shared.ender.lock().unwrap().clone(),
-                Some(name(&ender)),
+            assert!(
+                shared.ended_by(&name(&ender)),
                 "another caller leaves the end alone"
             );
             release_owned_by(&portal, &shared, &name(&ender)).await;
@@ -1779,6 +1951,24 @@ mod tests {
                     zbus::fdo::Error::AccessDenied(_)
                 ),
                 "only the compositor's process may query the session end"
+            );
+            let refused = connect(&bus)
+                .await
+                .call_method(
+                    portal.unique_name().map(|n| n.as_str()),
+                    crate::PATH,
+                    Some("org.reprise.SessionEnd"),
+                    "Closing",
+                    &(),
+                )
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(
+                    zbus::fdo::Error::from(refused),
+                    zbus::fdo::Error::AccessDenied(_)
+                ),
+                "only the compositor's process may say the session is closing"
             );
         });
     }

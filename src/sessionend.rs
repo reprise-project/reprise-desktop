@@ -2,7 +2,8 @@
 //! An end asks the programs before it closes anything, then asks every window to close, then goes on; [`machine`] holds
 //! the stages and what each event does there. The poll thread reports the holders: logind's block inhibitors and the
 //! portal's Logout holds, after `SessionEnd.Query(true)` moved its Inhibit monitors to query-end and their answers came
-//! (1 s at most). It moves them back to running on every way out, and the portal does too once the poll's bus name leaves.
+//! (1 s at most). Once the programs close, the poll asks `SessionEnd.Closing()` instead, which moves the monitors on to ending.
+//! It moves them back to running on every way out, and the portal does too once the poll's bus name leaves.
 //! A program holding off log off while its windows close isn't asked until it lets go:
 //! closing its window could stop the work it holds for, as closing a copy's progress dialog cancels the copy.
 //! Turn Off and Restart ask logind first (a Restart Into for its target too), and a refusal before or after the programs close shows a message box;
@@ -94,7 +95,8 @@ pub struct Ending {
     /// they give their processes' rows a reason and hold nothing. One without a pid would match
     /// any instance of its app.
     reasons: Vec<Holder>,
-    stop: Option<async_channel::Sender<()>>,
+    /// Tells the poll the closing began; dropping it stops the poll.
+    poll: Option<async_channel::Sender<ClosingStarted>>,
     timer: Option<RegistrationToken>,
     reports: Option<RegistrationToken>,
     stage: Stage,
@@ -404,11 +406,11 @@ fn start(
         .map_err(|e| log::warn!("session end: no report channel: {}", e.error))
         .ok();
     let ask_portal = asks_portal(&state.env, goal, crate::spawn::another_session_runs_reprise);
-    let stop = match reports {
+    let poll = match reports {
         Some(_) => spawn_poll(tx, ask_portal),
         None => None,
     };
-    let no_reports = stop.is_none();
+    let no_reports = poll.is_none();
     state.ending = Some(Ending {
         goal,
         cmd,
@@ -419,7 +421,7 @@ fn start(
         listed: Vec::new(),
         rows_added: None,
         reasons: Vec::new(),
-        stop,
+        poll,
         timer: None,
         reports,
         stage: Stage::Idle,
@@ -570,6 +572,9 @@ fn start_closing(state: &mut State) {
         .map(|w| w.id)
         .collect();
     if let Some(e) = state.ending.as_mut() {
+        if let Some(poll) = &e.poll {
+            let _ = poll.try_send(ClosingStarted);
+        }
         e.unasked = unasked;
         e.listed.clear();
         // Closing before any report (the asking's deadline, a critical battery) waits on no one.
@@ -1988,7 +1993,7 @@ fn stop_poll(state: &mut State, e: &mut Ending) {
     for t in [e.timer.take(), e.reports.take()].into_iter().flatten() {
         state.handle.remove(t);
     }
-    e.stop = None;
+    e.poll = None;
 }
 
 /// The programs whose windows are open.
@@ -2318,15 +2323,22 @@ fn asks_portal(
     goal != Goal::LogOff || (!env.defers_user_units && !another_runs())
 }
 
-/// Polls the inhibitors, and the portal's with `ask_portal`, until the end drops the stop sender or
-/// the reports.
-fn spawn_poll(tx: channel::Sender<Report>, ask_portal: bool) -> Option<async_channel::Sender<()>> {
-    let (stop_tx, stop_rx) = async_channel::bounded::<()>(1);
+/// The end's word to its poll that the programs are closing, which the poll passes on to the
+/// portal from then on.
+struct ClosingStarted;
+
+/// Polls the inhibitors, and the portal's with `ask_portal`, until the end drops the returned
+/// sender or the reports.
+fn spawn_poll(
+    tx: channel::Sender<Report>,
+    ask_portal: bool,
+) -> Option<async_channel::Sender<ClosingStarted>> {
+    let (poll_tx, poll_rx) = async_channel::bounded(1);
     let thread = std::thread::Builder::new()
         .name("session-end".into())
-        .spawn(move || zbus::block_on(poll(tx, stop_rx, ask_portal)));
+        .spawn(move || zbus::block_on(poll(tx, poll_rx, ask_portal)));
     match thread {
-        Ok(_) => Some(stop_tx),
+        Ok(_) => Some(poll_tx),
         Err(e) => {
             log::warn!("session end: no holder thread: {e}");
             None
@@ -2380,7 +2392,11 @@ async fn connect(system: bool, outage: &mut Outage) -> Option<zbus::Connection> 
     None
 }
 
-async fn poll(tx: channel::Sender<Report>, stop: async_channel::Receiver<()>, ask_portal: bool) {
+async fn poll(
+    tx: channel::Sender<Report>,
+    end: async_channel::Receiver<ClosingStarted>,
+    ask_portal: bool,
+) {
     let mut system = None;
     let (mut system_outage, mut session_outage) = (Outage::default(), Outage::default());
     let mut logind_outage = Outage::default();
@@ -2415,18 +2431,37 @@ async fn poll(tx: channel::Sender<Report>, stop: async_channel::Receiver<()>, as
         if tx.send(report).is_err() {
             break;
         }
-        let stopped = futures_lite::future::or(async { stop.recv().await.is_err() }, async {
-            async_io::Timer::after(POLL).await;
-            false
-        })
-        .await;
-        if stopped {
+        if !heard_from_end(&end, asker.as_mut()).await {
             break;
         }
     }
     // However the end stopped (Cancel, gone on, dropped), even with a query in flight when it did.
     if let Some(c) = asker.as_ref().and_then(|a| a.conn.as_ref()) {
-        portal_holders(c, false, false, &mut Outage::default()).await;
+        portal_holders(c, &mut Told::Over, false, &mut Outage::default()).await;
+    }
+}
+
+/// Waits up to [`POLL`] for word from the end; false once the end dropped its sender, even with
+/// a word left unread. A closing moves `asker` on and returns at once, so the portal hears of it
+/// now.
+async fn heard_from_end<C>(
+    end: &async_channel::Receiver<ClosingStarted>,
+    asker: Option<&mut PortalAsker<C>>,
+) -> bool {
+    let heard = futures_lite::future::or(async { Some(end.recv().await) }, async {
+        async_io::Timer::after(POLL).await;
+        None
+    })
+    .await;
+    match heard {
+        Some(Ok(ClosingStarted)) if !end.is_closed() => {
+            if let Some(a) = asker {
+                a.closing = true;
+            }
+            true
+        }
+        Some(_) => false,
+        None => true,
     }
 }
 
@@ -2439,6 +2474,10 @@ struct PortalAsker<C> {
     conn: Option<zbus::Connection>,
     may_start: bool,
     outage: Outage,
+    /// The end closes the programs.
+    closing: bool,
+    /// The portal on this connection has no `Closing`.
+    no_closing: bool,
 }
 
 impl<C: AsyncFnMut() -> Option<zbus::Connection>> PortalAsker<C> {
@@ -2448,6 +2487,8 @@ impl<C: AsyncFnMut() -> Option<zbus::Connection>> PortalAsker<C> {
             conn: None,
             may_start: true,
             outage: Outage::default(),
+            closing: false,
+            no_closing: false,
         }
     }
 
@@ -2456,28 +2497,47 @@ impl<C: AsyncFnMut() -> Option<zbus::Connection>> PortalAsker<C> {
         if self.conn.as_ref().is_some_and(zbus::Connection::is_closed) {
             self.conn = None;
             self.may_start = true;
+            self.no_closing = false;
         }
         if self.conn.is_none() {
             self.conn = (self.connect)().await;
         }
         let conn = self.conn.as_ref()?;
         let start = std::mem::take(&mut self.may_start);
-        portal_holders(conn, true, start, &mut self.outage).await
+        let mut told = match self.closing && !self.no_closing {
+            true => Told::Closing,
+            false => Told::Asking,
+        };
+        let holders = portal_holders(conn, &mut told, start, &mut self.outage).await;
+        self.no_closing |= self.closing && told == Told::Asking;
+        holders
     }
 }
 
-/// The logout inhibitors the portal holds, or None when it can't be asked. `ending` moves its
-/// monitors to query-end, starting the portal if it is gone, and with `start` the frontend too: a
-/// frontend that left took the monitors and holds made through it, and its programs make them
-/// again once it is back. Without `ending` a portal that is gone is left so.
+/// What a poll tells the portal of the session end, which its Inhibit monitors' `session-state`
+/// follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Told {
+    /// The end is over or called off: running.
+    Over,
+    /// The end asks the programs: query-end.
+    Asking,
+    /// The end closes the programs: ending.
+    Closing,
+}
+
+/// The logout inhibitors the portal holds, or None when it can't be asked. Telling it of an end
+/// under way moves its monitors off running, starting the portal if it is gone, and with `start`
+/// the frontend too: a frontend that left took the monitors and holds made through it, and its
+/// programs make them again once it is back. [`Told::Over`] leaves a portal that is gone so.
 async fn portal_holders(
     conn: &zbus::Connection,
-    ending: bool,
+    told: &mut Told,
     start: bool,
     outage: &mut Outage,
 ) -> Option<Vec<Holder>> {
     let dbus = zbus::fdo::DBusProxy::new(conn).await.ok()?;
-    if ending {
+    if *told != Told::Over {
         let name = zbus::names::WellKnownName::try_from(FRONTEND).ok()?;
         let running = dbus.name_has_owner(name.clone().into()).await.ok()?;
         let started = running
@@ -2499,16 +2559,7 @@ async fn portal_holders(
             return Some(Vec::new());
         }
     }
-    let reply = conn
-        .call_method(
-            Some(PORTAL),
-            PORTAL_PATH,
-            Some(SESSION_END),
-            "Query",
-            &(ending,),
-        )
-        .await
-        .and_then(|m| m.body().deserialize::<Vec<(String, String, u32)>>());
+    let reply = session_end_call(conn, told).await;
     match reply {
         Ok(v) => {
             outage.over();
@@ -2528,6 +2579,37 @@ async fn portal_holders(
             None
         }
     }
+}
+
+/// The portal's `SessionEnd` answer to `told`. A portal without `Closing` is asked `Query(true)`
+/// instead, `told` becomes [`Told::Asking`], and its monitors stay at query-end.
+async fn session_end_call(
+    conn: &zbus::Connection,
+    told: &mut Told,
+) -> zbus::Result<Vec<(String, String, u32)>> {
+    let query = async |ending: bool| {
+        let body = (ending,);
+        conn.call_method(Some(PORTAL), PORTAL_PATH, Some(SESSION_END), "Query", &body)
+            .await
+    };
+    let reply = match *told {
+        Told::Over => query(false).await,
+        Told::Asking => query(true).await,
+        Told::Closing => {
+            let closing = conn
+                .call_method(Some(PORTAL), PORTAL_PATH, Some(SESSION_END), "Closing", &())
+                .await;
+            match closing {
+                Err(zbus::Error::FDO(e)) if matches!(*e, zbus::fdo::Error::UnknownMethod(_)) => {
+                    log::debug!("session end: the portal has no Closing; asking Query instead");
+                    *told = Told::Asking;
+                    query(true).await
+                }
+                r => r,
+            }
+        }
+    };
+    reply.and_then(|m| m.body().deserialize())
 }
 
 /// logind's block inhibitors holding `blocked`, or None when they can't be read.
@@ -2618,7 +2700,7 @@ mod tests {
             listed: Vec::new(),
             rows_added: None,
             reasons: Vec::new(),
-            stop: None,
+            poll: None,
             timer: None,
             reports: None,
             stage: closing(machine::Mode::Prompted),
@@ -2806,7 +2888,7 @@ mod tests {
             listed: Vec::new(),
             rows_added: None,
             reasons: Vec::new(),
-            stop: None,
+            poll: None,
             timer: None,
             reports: None,
             stage: closing(machine::Mode::Waiting),
@@ -2855,7 +2937,7 @@ mod tests {
             listed: Vec::new(),
             rows_added: None,
             reasons: Vec::new(),
-            stop: None,
+            poll: None,
             timer: None,
             reports: None,
             stage: closing(machine::Mode::Waiting),
@@ -2990,7 +3072,7 @@ mod tests {
             listed: Vec::new(),
             rows_added: None,
             reasons: Vec::new(),
-            stop: None,
+            poll: None,
             timer: None,
             reports: None,
             stage: closing(machine::Mode::Waiting),
@@ -3046,7 +3128,7 @@ mod tests {
             listed: Vec::new(),
             rows_added: None,
             reasons: Vec::new(),
-            stop: None,
+            poll: None,
             timer: None,
             reports: None,
             stage: closing(machine::Mode::Waiting),
@@ -3802,7 +3884,7 @@ mod tests {
             listed: Vec::new(),
             rows_added: None,
             reasons: Vec::new(),
-            stop: None,
+            poll: None,
             timer: None,
             reports: None,
             stage: closing(machine::Mode::Prompted),
@@ -3904,7 +3986,7 @@ mod tests {
             listed: Vec::new(),
             rows_added: None,
             reasons: Vec::new(),
-            stop: None,
+            poll: None,
             timer: None,
             reports: None,
             stage: closing(machine::Mode::Prompted),
@@ -3937,7 +4019,7 @@ mod tests {
             listed: Vec::new(),
             rows_added: None,
             reasons: Vec::new(),
-            stop: None,
+            poll: None,
             timer: None,
             reports: None,
             stage: closing(machine::Mode::Prompted),
@@ -3974,7 +4056,7 @@ mod tests {
             listed: Vec::new(),
             rows_added: None,
             reasons: Vec::new(),
-            stop: None,
+            poll: None,
             timer: None,
             reports: None,
             stage: closing(machine::Mode::Prompted),
@@ -4238,7 +4320,7 @@ mod tests {
             listed: Vec::new(),
             rows_added: None,
             reasons: Vec::new(),
-            stop: None,
+            poll: None,
             timer: None,
             reports: None,
             stage: closing(machine::Mode::Prompted),
@@ -4285,7 +4367,7 @@ mod tests {
             listed: Vec::new(),
             rows_added: None,
             reasons: Vec::new(),
-            stop: None,
+            poll: None,
             timer: None,
             reports: None,
             stage: closing(machine::Mode::Prompted),
@@ -4331,7 +4413,7 @@ mod tests {
             listed: Vec::new(),
             rows_added: None,
             reasons: Vec::new(),
-            stop: None,
+            poll: None,
             timer: None,
             reports: None,
             stage: closing(machine::Mode::Waiting),
@@ -4639,7 +4721,7 @@ mod tests {
             listed: Vec::new(),
             rows_added: None,
             reasons: Vec::new(),
-            stop: None,
+            poll: None,
             timer: None,
             reports: None,
             stage: Stage::Idle,
@@ -5223,6 +5305,143 @@ mod tests {
     }
 
     #[test]
+    fn the_closing_tells_the_poll_and_a_cancel_then_stops_it() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        asking(&mut h, Goal::LogOff);
+        let (tx, rx) = async_channel::bounded(1);
+        h.state.ending.as_mut().unwrap().poll = Some(tx);
+        feed(
+            &mut h.state,
+            Event::Report {
+                held: false,
+                unchecked: false,
+            },
+        );
+        assert!(rx.is_empty(), "nothing while the end asks");
+        feed(&mut h.state, Event::Deadline);
+        assert!(matches!(stage(&h), Some(Stage::Closing { .. })));
+        assert!(
+            matches!(rx.try_recv(), Ok(ClosingStarted)),
+            "told once closing"
+        );
+        feed(&mut h.state, Event::Cancel);
+        assert!(
+            rx.is_closed(),
+            "a cancel stops the poll, which calls the end off"
+        );
+    }
+
+    #[test]
+    fn a_closing_word_moves_the_asker_on_unless_the_end_already_stopped() {
+        let (tx, rx) = async_channel::bounded(1);
+        let mut asker = PortalAsker::new(async || None);
+        tx.try_send(ClosingStarted).unwrap();
+        assert!(zbus::block_on(heard_from_end(&rx, Some(&mut asker))));
+        assert!(asker.closing, "the poll tells the portal from now on");
+        let mut asker = PortalAsker::new(async || None);
+        tx.try_send(ClosingStarted).unwrap();
+        drop(tx);
+        assert!(
+            !zbus::block_on(heard_from_end(&rx, Some(&mut asker))),
+            "an end that stopped stops the poll"
+        );
+        assert!(!asker.closing, "its unread word is dropped");
+    }
+
+    /// The calls a fake portal's `SessionEnd` was asked.
+    type Calls = Arc<Mutex<Vec<String>>>;
+
+    fn notepad_hold() -> Vec<(String, String, u32)> {
+        vec![("reprise-notepad".into(), "Unsaved changes".into(), 7)]
+    }
+
+    /// A portal's `SessionEnd` with `Closing`.
+    struct ClosingEnd(Calls);
+
+    #[zbus::interface(name = "org.reprise.SessionEnd")]
+    impl ClosingEnd {
+        fn query(&self, ending: bool) -> Vec<(String, String, u32)> {
+            self.0.lock().unwrap().push(format!("Query({ending})"));
+            notepad_hold()
+        }
+
+        fn closing(&self) -> Vec<(String, String, u32)> {
+            self.0.lock().unwrap().push("Closing".into());
+            notepad_hold()
+        }
+    }
+
+    /// A portal's `SessionEnd` without `Closing`.
+    struct QueryOnlyEnd(Calls);
+
+    #[zbus::interface(name = "org.reprise.SessionEnd")]
+    impl QueryOnlyEnd {
+        fn query(&self, ending: bool) -> Vec<(String, String, u32)> {
+            self.0.lock().unwrap().push(format!("Query({ending})"));
+            notepad_hold()
+        }
+    }
+
+    /// A portal serving `end` on `bus`, owning the frontend's name too, so an ending query goes
+    /// ahead.
+    async fn fake_portal(
+        bus: &reprisebus::testbus::Bus,
+        end: impl zbus::object_server::Interface,
+    ) -> zbus::Connection {
+        zbus::connection::Builder::address(bus.1.as_str())
+            .name(PORTAL)
+            .name(FRONTEND)
+            .serve_at(PORTAL_PATH, end)
+            .build()
+            .await
+            .expect("the fake portal")
+    }
+
+    #[test]
+    fn a_closing_poll_asks_the_portal_closing_and_one_without_it_query() {
+        let (Some(new), Some(old)) = (
+            reprisebus::testbus::bus_with_no_services(),
+            reprisebus::testbus::bus_with_no_services(),
+        ) else {
+            return;
+        };
+        let (closing, query_only) = (Calls::default(), Calls::default());
+        let held = vec![Holder {
+            who: "reprise-notepad".into(),
+            why: "Unsaved changes".into(),
+            shutdown_only: false,
+            pid: Some(7),
+        }];
+        zbus::block_on(async {
+            let _portal = fake_portal(&new, ClosingEnd(closing.clone())).await;
+            let c = reprisebus::testbus::connect(&new.1).await;
+            let mut asker = PortalAsker::new(async || Some(c.clone()));
+            assert_eq!(asker.holders().await.as_ref(), Some(&held));
+            asker.closing = true;
+            assert_eq!(asker.holders().await.as_ref(), Some(&held));
+            portal_holders(&c, &mut Told::Over, false, &mut Outage::default()).await;
+
+            let _portal = fake_portal(&old, QueryOnlyEnd(query_only.clone())).await;
+            let c = reprisebus::testbus::connect(&old.1).await;
+            let mut asker = PortalAsker::new(async || Some(c.clone()));
+            asker.closing = true;
+            assert_eq!(
+                asker.holders().await.as_ref(),
+                Some(&held),
+                "a portal without Closing still lists its holds"
+            );
+            assert!(asker.no_closing, "and is not asked Closing again");
+            asker.holders().await;
+        });
+        assert_eq!(
+            *closing.lock().unwrap(),
+            ["Query(true)", "Closing", "Query(false)"]
+        );
+        assert_eq!(*query_only.lock().unwrap(), ["Query(true)", "Query(true)"]);
+    }
+
+    #[test]
     fn a_session_bus_that_does_not_connect_is_tried_again_on_the_next_ask() {
         let Some(empty) = reprisebus::testbus::bus_with_no_services() else {
             return;
@@ -5301,7 +5520,7 @@ mod tests {
             let c = reprisebus::testbus::connect(&empty.1).await;
             let gone = PortalAsker::new(async || Some(c.clone())).holders().await;
             assert_eq!(gone, None, "no portal");
-            let released = portal_holders(&c, false, false, &mut Outage::default()).await;
+            let released = portal_holders(&c, &mut Told::Over, false, &mut Outage::default()).await;
             assert_eq!(released, Some(Vec::new()), "a release starts nothing");
             let f = reprisebus::testbus::connect(&failing.1).await;
             let mut asker = PortalAsker::new(async || Some(f.clone()));
