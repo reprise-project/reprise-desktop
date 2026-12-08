@@ -37,6 +37,8 @@ use watcher::{Published, Watcher, split_service};
 /// The programs `ActivationFor` mints for: Explorer's FileManager1 and the single-instance
 /// programs, which hand a later start's request to the running copy.
 const MINTS_FOR_CALLERS: [&str; 3] = ["reprise-explorer", "reprise-settings", "reprise-notes"];
+/// The programs `Launch` starts for: Explorer, for the files and programs it opens.
+const STARTS_FOR_CALLERS: [&str; 1] = ["reprise-explorer"];
 const WATCHER_NAME: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 const WATCHER_IFACE: &str = "org.kde.StatusNotifierWatcher";
@@ -413,15 +415,7 @@ impl Shell {
         caller: String,
     ) -> zbus::fdo::Result<String> {
         self.host_only.check(conn, &hdr).await?;
-        let refused = || zbus::fdo::Error::AccessDenied("not the file manager".into());
-        let sender = hdr.sender().ok_or_else(refused)?;
-        let asker = reprisebus::peer::pid(conn, sender).await;
-        let asker = asker
-            .and_then(|p| i32::try_from(p).ok())
-            .ok_or_else(refused)?;
-        if !(MINTS_FOR_CALLERS.iter()).any(|p| crate::inputproto::runs_installed(asker, p)) {
-            return Err(refused());
-        }
+        installed_caller(conn, &hdr, &MINTS_FOR_CALLERS, "not the file manager").await?;
         let caller = reprisebus::peer::pid(conn, &caller).await;
         let Some(caller) = caller.and_then(|p| i32::try_from(p).ok()) else {
             return Ok(String::new());
@@ -435,6 +429,40 @@ impl Shell {
         };
         emit(&self.events, self.eventfd, ev);
         Ok(answer.recv().await.unwrap_or_default())
+    }
+
+    /// Starts a program Explorer opens as Reprise starts its own ([`crate::State::start_asked`]),
+    /// answered once it started ([`reprisebus::tray::StartedWire`]). Only the installed
+    /// [`STARTS_FOR_CALLERS`] may ask.
+    #[allow(clippy::too_many_arguments)]
+    async fn launch(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+        argv: Vec<Vec<u8>>,
+        dir: Vec<u8>,
+        app: String,
+        entry: bool,
+        by_key: bool,
+    ) -> zbus::fdo::Result<reprisebus::tray::StartedWire> {
+        self.host_only.check(conn, &hdr).await?;
+        let asker = installed_caller(conn, &hdr, &STARTS_FOR_CALLERS, "not Explorer").await?;
+        let start = reprisebus::tray::Start::from_wire((argv, dir, app, entry, by_key));
+        if start.argv.is_empty() || start.dir.as_ref().is_some_and(|d| !d.is_absolute()) {
+            return Err(zbus::fdo::Error::InvalidArgs(
+                "no command line, or a relative folder".into(),
+            ));
+        }
+        let (lineage, session) = crate::mapfocus::lineage(asker);
+        let (reply, answer) = async_channel::bounded(1);
+        let ev = TrayEvent::Launch {
+            start,
+            lineage,
+            session,
+            reply,
+        };
+        emit(&self.events, self.eventfd, ev);
+        (answer.recv().await).map_err(|_| zbus::fdo::Error::Failed("the compositor stopped".into()))
     }
 
     /// The icon of the window playing a sound stream; see [`crate::streamwindow`].
@@ -515,6 +543,29 @@ impl Shell {
         emitter: &SignalEmitter<'_>,
         windows: &[reprisebus::tray::Hung],
     ) -> zbus::Result<()>;
+}
+
+/// The pid of the bus caller of `hdr` when it runs one of the installed `programs`; else
+/// `AccessDenied` saying `refused`.
+async fn installed_caller(
+    conn: &Connection,
+    hdr: &Header<'_>,
+    programs: &[&str],
+    refused: &str,
+) -> zbus::fdo::Result<i32> {
+    let sender = hdr.sender();
+    let asker = match sender {
+        Some(s) => reprisebus::peer::pid(conn, s).await,
+        None => None,
+    };
+    asker
+        .and_then(|p| i32::try_from(p).ok())
+        .filter(|&p| {
+            programs
+                .iter()
+                .any(|program| crate::inputproto::runs_installed(p, program))
+        })
+        .ok_or_else(|| zbus::fdo::Error::AccessDenied(refused.into()))
 }
 
 /// Property caching off: the lazy cache backs every `Get` with one `GetAll`, so one failure poisons

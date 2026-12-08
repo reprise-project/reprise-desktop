@@ -1,4 +1,8 @@
-//! The compositor's own tray calls on the session bus: Customize..., Identify, screen saver Preview, Forget Positions, tablet pads, the programs that sent notifications, the window icon a sound program borrows, which windows stopped answering, reprise-power's critical battery turn-off, Software Updates' Restart Now, the Screen Recorder's start and stop, and Task Manager's Log Off and Disconnect.
+//! The compositor's own tray calls on the session bus: Customize..., Identify, screen saver Preview, Forget Positions, tablet pads, the programs that sent notifications, the window icon a sound program borrows, which windows stopped answering, reprise-power's critical battery turn-off, Software Updates' Restart Now, the Screen Recorder's start and stop, Task Manager's Log Off and Disconnect, and the programs Explorer opens.
+
+use std::ffi::OsString;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::PathBuf;
 
 pub const NAME: &str = "org.reprise.Tray";
 pub const PATH: &str = "/org/reprise/Tray";
@@ -407,6 +411,120 @@ fn follow_responding(changed: &mut impl FnMut(Vec<Hung>)) -> zbus::Result<()> {
     Ok(())
 }
 
+/// A start Explorer asks Reprise to make (`Launch`): `argv` in folder `dir` (Reprise's own when
+/// None), in app `app`'s scope. With `entry`, `app` is a desktop entry whose running copy may take
+/// the start over D-Bus ([`crate::application::activate`]). `by_key`: a key asked for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Start {
+    pub argv: Vec<OsString>,
+    pub dir: Option<PathBuf>,
+    pub app: Option<String>,
+    pub entry: bool,
+    pub by_key: bool,
+}
+
+/// [`Start`] on the wire: the command line and folder as bytes, an empty folder or app for none.
+pub type StartWire = (Vec<Vec<u8>>, Vec<u8>, String, bool, bool);
+
+/// `Launch`'s answer: 0 once the program started or its running copy took the start, else the
+/// exec's errno (-1 for an error with none) and the error's text.
+pub type StartedWire = (i32, String);
+
+impl Start {
+    pub fn wire(&self) -> StartWire {
+        let bytes = |s: &std::ffi::OsStr| s.as_bytes().to_vec();
+        (
+            self.argv.iter().map(|a| bytes(a)).collect(),
+            self.dir
+                .as_deref()
+                .map_or_else(Vec::new, |d| bytes(d.as_os_str())),
+            self.app.clone().unwrap_or_default(),
+            self.entry,
+            self.by_key,
+        )
+    }
+
+    pub fn from_wire((argv, dir, app, entry, by_key): StartWire) -> Start {
+        Start {
+            argv: argv.into_iter().map(OsString::from_vec).collect(),
+            dir: (!dir.is_empty()).then(|| PathBuf::from(OsString::from_vec(dir))),
+            app: (!app.is_empty()).then_some(app),
+            entry,
+            by_key,
+        }
+    }
+}
+
+pub fn started_wire(started: &std::io::Result<()>) -> StartedWire {
+    match started {
+        Ok(()) => (0, String::new()),
+        Err(e) => (e.raw_os_error().unwrap_or(-1), e.to_string()),
+    }
+}
+
+pub fn started_from_wire((errno, text): StartedWire) -> std::io::Result<()> {
+    match errno {
+        0 => Ok(()),
+        e if e > 0 => Err(std::io::Error::from_raw_os_error(e)),
+        _ => Err(std::io::Error::other(text)),
+    }
+}
+
+/// How long `Launch` is waited for: the start waits on the program's mount and its app scope.
+const LAUNCH_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Asks Reprise to make `start`, so its window takes the keyboard as a Reprise launch's does
+/// (docs/security.md "Focus"). None when Reprise did not take it (no bus, no Reprise, or Reprise
+/// refused the caller): the caller then starts it itself. An answer that never came counts as a
+/// start, as Reprise may still make it. Blocks, so for off the loop.
+pub fn launch(start: &Start) -> Option<std::io::Result<()>> {
+    let conn = (crate::session())
+        .inspect_err(|e| log::info!("no session bus to ask Reprise for a start: {e}"))
+        .ok()?;
+    crate::wait(launch_on(&conn, start))
+}
+
+async fn launch_on(conn: &zbus::Connection, start: &Start) -> Option<std::io::Result<()>> {
+    let proxy = (tray_proxy(conn).await)
+        .inspect_err(|e| log::info!("no proxy to ask Reprise for a start: {e}"))
+        .ok()?;
+    // call_with_flags skips the connection's method timeout, which LAUNCH_WAIT replaces.
+    let flags = zbus::proxy::MethodFlags::NO_AUTO_START;
+    let body = start.wire();
+    let call = proxy.call_with_flags::<_, _, StartedWire>("Launch", flags, &body);
+    match crate::within(LAUNCH_WAIT, call).await {
+        Ok(started) => Some(started.map_or(Ok(()), started_from_wire)),
+        Err(e) if not_taken(&e) => {
+            log::info!("Reprise did not take the start: {e}");
+            None
+        }
+        Err(e) => {
+            log::warn!("no answer from Reprise to a start: {e}; taken as started");
+            Some(Ok(()))
+        }
+    }
+}
+
+async fn tray_proxy(conn: &zbus::Connection) -> zbus::Result<zbus::Proxy<'static>> {
+    zbus::proxy::Builder::<zbus::Proxy>::new(conn)
+        .destination(NAME)
+        .path(PATH)
+        .interface(INTERFACE)
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await
+}
+
+/// Whether error reply `e` proves Reprise made no start: no Reprise on the bus, or a refusal.
+fn not_taken(e: &zbus::Error) -> bool {
+    const REFUSED: [&str; 2] = [
+        "org.freedesktop.DBus.Error.AccessDenied",
+        "org.freedesktop.DBus.Error.InvalidArgs",
+    ];
+    crate::error::name(e).is_some_and(|n| REFUSED.contains(&n.as_str()))
+        || crate::application::nothing_took(e)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,6 +565,113 @@ mod tests {
         );
         let other = call().build(&(vec![1u32],)).unwrap();
         assert!(task_windows(&other).is_err());
+    }
+
+    #[test]
+    fn a_start_crosses_the_bus_with_its_bytes_and_its_errno() {
+        use std::os::unix::ffi::OsStringExt;
+        let start = Start {
+            argv: vec![
+                "reprise-notepad".into(),
+                OsString::from_vec(b"/tmp/a\xff.txt".to_vec()),
+            ],
+            dir: Some(PathBuf::from("/srv/share")),
+            app: Some("reprise-notepad".into()),
+            entry: true,
+            by_key: true,
+        };
+        assert_eq!(Start::from_wire(start.wire()), start);
+        let bare = Start {
+            argv: vec!["true".into()],
+            ..Start::default()
+        };
+        assert_eq!(Start::from_wire(bare.wire()), bare, "no folder, no app");
+        let missing = std::io::Error::from_raw_os_error(libc::ENOENT);
+        let back = started_from_wire(started_wire(&Err(missing)));
+        assert_eq!(back.unwrap_err().raw_os_error(), Some(libc::ENOENT));
+        let other = started_from_wire(started_wire(&Err(std::io::Error::other("no thread"))));
+        assert_eq!(other.unwrap_err().to_string(), "no thread");
+        assert!(started_from_wire(started_wire(&Ok(()))).is_ok());
+    }
+
+    /// A stand-in for Reprise's `Launch`, answering as `answer` says.
+    struct FakeTray {
+        answer: fn() -> zbus::fdo::Result<StartedWire>,
+    }
+
+    #[zbus::interface(name = "org.reprise.Tray")]
+    impl FakeTray {
+        fn launch(
+            &self,
+            _argv: Vec<Vec<u8>>,
+            _dir: Vec<u8>,
+            _app: String,
+            _entry: bool,
+            _by_key: bool,
+        ) -> zbus::fdo::Result<StartedWire> {
+            (self.answer)()
+        }
+    }
+
+    #[derive(Debug, PartialEq)]
+    enum Got {
+        NotTaken,
+        Started,
+        Failed(i32),
+    }
+
+    /// What [`launch_on`] makes of `answer`, or of no Reprise on the bus when None; None when
+    /// no bus daemon runs here.
+    fn launched(answer: Option<fn() -> zbus::fdo::Result<StartedWire>>) -> Option<Got> {
+        let bus = crate::testbus::bus_with_no_services()?;
+        let start = Start {
+            argv: vec!["true".into()],
+            ..Start::default()
+        };
+        let got = zbus::block_on(async {
+            let caller = crate::testbus::connect(&bus.1).await;
+            let _tray = match answer {
+                Some(answer) => {
+                    let tray = crate::testbus::connect(&bus.1).await;
+                    crate::testbus::serve(&tray, PATH, FakeTray { answer }).await;
+                    tray.request_name(NAME).await.unwrap();
+                    Some(tray)
+                }
+                None => None,
+            };
+            launch_on(&caller, &start).await
+        });
+        Some(match got {
+            None => Got::NotTaken,
+            Some(Ok(())) => Got::Started,
+            Some(Err(e)) => Got::Failed(e.raw_os_error().unwrap_or(-1)),
+        })
+    }
+
+    #[test]
+    fn a_start_reprise_did_not_take_falls_back_to_the_caller() {
+        let Some(none) = launched(None) else {
+            return;
+        };
+        assert_eq!(none, Got::NotTaken, "no Reprise on the bus");
+        let refused = || Err(zbus::fdo::Error::AccessDenied("not Explorer".into()));
+        assert_eq!(launched(Some(refused)), Some(Got::NotTaken), "a refusal");
+    }
+
+    #[test]
+    fn a_start_reprise_answered_is_its_answer() {
+        let Some(started) = launched(Some(|| Ok((0, String::new())))) else {
+            return;
+        };
+        assert_eq!(started, Got::Started);
+        let missing = || Ok((libc::ENOENT, "No such file or directory".into()));
+        assert_eq!(launched(Some(missing)), Some(Got::Failed(libc::ENOENT)));
+        let failed = || Err(zbus::fdo::Error::Failed("the compositor stopped".into()));
+        assert_eq!(
+            launched(Some(failed)),
+            Some(Got::Started),
+            "an answer that may still come is taken as a start, never made twice"
+        );
     }
 
     #[test]

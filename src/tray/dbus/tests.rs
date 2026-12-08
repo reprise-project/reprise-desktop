@@ -3215,3 +3215,34 @@ fn chromium_items_are_told_apart_by_program_and_other_ids_kept() {
     assert_eq!(item_key(None, Some("foo"), None, ":1.9"), "foo");
     assert_eq!(item_key(None, None, None, ":1.9"), ":1.9");
 }
+
+#[test]
+fn launch_starts_only_for_the_installed_explorer() {
+    let Some(bus) = reprisebus::testbus::bus() else {
+        return;
+    };
+    let (events, received) = std::sync::mpsc::channel();
+    let (shell, _fd) = test_shell(events, std::path::Path::new("/proc"));
+    let start = reprisebus::tray::Start {
+        argv: vec!["true".into()],
+        ..Default::default()
+    };
+    let refused = zbus::block_on(async {
+        let connect = || zbus::connection::Builder::address(bus.1.as_str());
+        let tray = (connect().serve_at(reprisebus::tray::PATH, shell).build())
+            .await
+            .unwrap();
+        let caller = connect().method_timeout(CEILING).build().await.unwrap();
+        let to = tray.unique_name().unwrap().to_string();
+        let (path, iface) = (reprisebus::tray::PATH, Some(reprisebus::tray::INTERFACE));
+        let body = start.wire();
+        let call = caller.call_method(Some(to.as_str()), path, iface, "Launch", &body);
+        call.await.map(drop).map_err(|e| e.to_string())
+    });
+    assert_eq!(
+        refused,
+        Err("org.freedesktop.DBus.Error.AccessDenied: not Explorer".to_string()),
+        "a host program other than Explorer is refused as one"
+    );
+    assert!(received.try_recv().is_err(), "and starts nothing");
+}

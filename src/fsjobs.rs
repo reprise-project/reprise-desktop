@@ -32,6 +32,8 @@ pub struct FsJobs {
     files: Pool,
     /// Actions asked for by hand, apart from `files` so neither starves the other.
     actions: Pool,
+    /// Program starts, which wait on the program's and its folder's mount.
+    starts: Pool,
     /// How long an action or a drop waits before it gives up; None for [`ACTION_DEADLINE`].
     /// Tests shorten it.
     pub deadline: Option<Duration>,
@@ -113,6 +115,7 @@ impl FsJobs {
         };
         self.files.start_waiting(&tx, "file jobs", now);
         self.actions.start_waiting(&tx, "file actions", now);
+        self.starts.start_waiting(&tx, "program starts", now);
     }
 }
 
@@ -122,6 +125,10 @@ fn files(jobs: &mut FsJobs) -> &mut Pool {
 
 fn actions(jobs: &mut FsJobs) -> &mut Pool {
     &mut jobs.actions
+}
+
+fn starts(jobs: &mut FsJobs) -> &mut Pool {
+    &mut jobs.starts
 }
 
 impl Pool {
@@ -353,6 +360,27 @@ impl State {
     where
         W: FnOnce() -> OnLoop + Send + 'static,
     {
+        self.spawn_on(files, "file jobs", work)
+    }
+
+    /// [`State::spawn_fs_job`] for a program start, on threads apart from the listings', so starts
+    /// stuck on a mount that stopped answering hold at most [`MAX_THREADS`].
+    pub fn spawn_start_job<W>(&mut self, work: W) -> bool
+    where
+        W: FnOnce() -> OnLoop + Send + 'static,
+    {
+        self.spawn_on(starts, "program starts", work)
+    }
+
+    fn spawn_on<W>(
+        &mut self,
+        pool: fn(&mut FsJobs) -> &mut Pool,
+        what: &'static str,
+        work: W,
+    ) -> bool
+    where
+        W: FnOnce() -> OnLoop + Send + 'static,
+    {
         let turns = self.turns.at_act();
         let work = move || as_of(turns, work());
         let Some(tx) = self.fsjobs.tx.clone() else {
@@ -363,7 +391,7 @@ impl State {
         if self.fsjobs.refuse_threads {
             return false;
         }
-        self.spawn_pooled(files, "file jobs", tx, Box::new(work))
+        self.spawn_pooled(pool, what, tx, Box::new(work))
     }
 
     /// [`State::spawn_fs_job`] for an action asked for by hand: past [`ACTION_DEADLINE`] an error box
