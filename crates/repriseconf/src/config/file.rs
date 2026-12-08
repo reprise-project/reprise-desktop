@@ -753,6 +753,7 @@ pub struct FileTaskbar {
     pub reveal_on_attention: Option<bool>,
     pub attention_flash: Option<i64>,
     pub side_width: Option<i64>,
+    pub rows: Option<i64>,
     pub icons_off: Option<Vec<String>>,
 }
 

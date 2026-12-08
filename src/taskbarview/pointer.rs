@@ -228,7 +228,7 @@ impl State {
             TaskbarHit::Nothing if button == BTN_LEFT && !self.bar_shared.locked => {
                 self.begin_bar_move(tree)
             }
-            TaskbarHit::Resize if button == BTN_LEFT => self.begin_bar_width(tree),
+            TaskbarHit::Resize if button == BTN_LEFT => self.begin_bar_size(tree),
             _ => {}
         }
     }
@@ -310,7 +310,7 @@ impl State {
                 }
                 let Some((button, along, at)) = self.bar(tree).and_then(|b| {
                     let i = crate::taskbar::find_task(&b.slots, &key)?;
-                    Some((i, b.layout.along_f(p.x, p.y), self.bar_along(b, p.x, p.y)))
+                    Some((i, b.layout.along_f(p.x, p.y), self.bar_point(b, p.x, p.y)))
                 }) else {
                     return;
                 };
@@ -506,13 +506,16 @@ impl State {
         self.redraw_taskbars();
     }
 
-    fn row_drag(&mut self, tree: TreeId, i: usize, at: i32) -> usize {
+    /// Moves button `i` of bar `tree` to where it is dragged, `at` (along, across) on the task
+    /// rows; returns its index there.
+    fn row_drag(&mut self, tree: TreeId, i: usize, at: (i32, i32)) -> usize {
         let Some(bar) = self.bar(tree) else { return i };
         let Some(key) = crate::taskbar::task_key(&bar.slots, i) else {
             return i;
         };
         let slot = crate::taskbar::row_drop_slot(
             &bar.layout.along_rects(&bar.layout.tasks),
+            bar.layout.task_rows(),
             &bar.slots,
             i,
             at,

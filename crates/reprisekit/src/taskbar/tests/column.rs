@@ -1086,18 +1086,6 @@ fn an_unlocked_side_bar_takes_width_drags_on_its_inner_edge_over_its_buttons() {
     let locked = classic_column(Edge::Left, 60, c, true);
     assert_eq!(locked.resize, None);
     assert_ne!(locked.hit(59, t.y + 2), TaskbarHit::Resize);
-    for edge in [Edge::Bottom, Edge::Top] {
-        let row = TaskbarLayout::compute(
-            &Metrics::default(),
-            &TaskbarShape::CLASSIC,
-            800,
-            false,
-            c,
-            30,
-        )
-        .on_edge(edge);
-        assert_eq!(row.resize, None, "{edge:?}: no height drag");
-    }
 }
 
 #[test]

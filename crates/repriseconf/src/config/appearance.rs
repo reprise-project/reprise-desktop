@@ -276,6 +276,8 @@ pub struct TaskbarConfig {
     pub attention_flash: u32,
     /// 0 takes the look's own; clamped where used (`barplace::thickness`).
     pub side_width: i32,
+    /// Rows of a top or bottom bar, at least 1; clamped where used (`barplace::thickness`).
+    pub rows: i32,
     /// The system icons turned off, each once: the clock leaves the bar and the others' tray
     /// items stay off it.
     pub icons_off: Vec<reprisekit::trayart::SystemIcon>,
@@ -320,6 +322,7 @@ impl TaskbarConfig {
             reveal_on_attention: true,
             attention_flash: ATTENTION_FLASH,
             side_width: 0,
+            rows: 1,
             icons_off: Vec::new(),
         }
     }

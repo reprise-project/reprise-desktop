@@ -27,10 +27,10 @@ pub struct Changes {
     /// entry: commit each output's changed keys ([`output_change`]).
     pub outputs: bool,
     pub wallpaper: WallpaperChange,
-    /// `[taskbar] position`, or `side_width` on a side bar: every popup
-    /// closes, a balloon moves to the new corner, and a
-    /// window whose caption a top bar covers moves down. Layer surfaces and
-    /// maximized windows follow in `update_layout`.
+    /// `[taskbar] position`, `side_width` on a side bar or `rows` on a top or
+    /// bottom one: every popup closes, a balloon moves to the new corner,
+    /// and a window whose caption a top bar covers moves down. Layer surfaces
+    /// and maximized windows follow in `update_layout`.
     pub bar_moved: bool,
     /// `[taskbar] auto_hide`: auto-hide starts or stops
     /// (`autohideview::config_changed`) and the reserved strip changes;
@@ -96,7 +96,10 @@ pub fn diff(old: &Config, new: &Config) -> Changes {
             WallpaperChange::None
         },
         bar_moved: old.taskbar.position != new.taskbar.position
-            || (new.taskbar.position.is_side() && old.taskbar.side_width != new.taskbar.side_width),
+            || match new.taskbar.position.is_side() {
+                true => old.taskbar.side_width != new.taskbar.side_width,
+                false => old.taskbar.rows != new.taskbar.rows,
+            },
         bar_hide: old.taskbar.auto_hide != new.taskbar.auto_hide,
         workspaces: old.workspaces != new.workspaces,
         retired: old.retired != new.retired,
@@ -587,7 +590,7 @@ pub fn reload(state: &mut State, cfg: Config) {
         close_bar_popups(state);
         if matches!(
             state.interaction,
-            crate::input::Interaction::BarMove { .. } | crate::input::Interaction::BarWidth { .. }
+            crate::input::Interaction::BarMove { .. } | crate::input::Interaction::BarSize { .. }
         ) {
             state.cancel_interaction();
         }
@@ -1038,6 +1041,23 @@ mod tests {
             Redraw::All,
             "a scale change with a taskbar key"
         );
+    }
+
+    #[test]
+    fn new_rows_move_a_bottom_bar_and_not_a_side_one() {
+        let bottom = Config::default();
+        let mut taller = bottom.clone();
+        taller.taskbar.rows = 2;
+        let moved = Changes {
+            bar_moved: true,
+            ..Changes::default()
+        };
+        assert_eq!(diff(&bottom, &taller), moved);
+        let mut left = bottom.clone();
+        left.taskbar.position = reprisekit::taskbar::Edge::Left;
+        let mut left_rows = left.clone();
+        left_rows.taskbar.rows = 2;
+        assert_eq!(diff(&left, &left_rows), Changes::default());
     }
 
     #[test]

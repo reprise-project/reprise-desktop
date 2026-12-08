@@ -178,6 +178,10 @@ interface = "classic"        # classic | blue | glass; an unknown value runs cla
 #                            # and dragging its empty space to an edge sets
 #                            # position. A side bar puts the buttons that
 #                            # don't fit behind a » button
+# rows = 1                   # a top or bottom bar's rows, up to half the
+#                            # output: the task buttons fill the top row first,
+#                            # and Quick Launch and the tray take every row.
+#                            # Dragging an unlocked bar's inner edge sets it
 # buttons = "combine"        # combine: one icon-only button per app;
 #                            # when_full: one labelled button per window, an
 #                            # app's windows grouped once the row is full;

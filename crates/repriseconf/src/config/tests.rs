@@ -1788,3 +1788,14 @@ fn a_taskbar_height_set_to_the_looks_own_keeps_the_looks_own_bar() {
     assert!(super::own_taskbar(Some(30), 30));
     assert!(!super::own_taskbar(Some(32), 30));
 }
+
+#[test]
+fn taskbar_rows_are_one_or_more() {
+    assert_eq!(Config::default().taskbar.rows, 1);
+    let c = Config::parse("[taskbar]\nrows = 3\n").unwrap();
+    assert_eq!(c.taskbar.rows, 3);
+    assert!(
+        Config::parse("[taskbar]\nrows = 0\n").is_err(),
+        "no bar of no rows"
+    );
+}

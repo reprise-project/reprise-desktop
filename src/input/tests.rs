@@ -154,7 +154,7 @@ fn a_second_press_ends_every_gesture_a_button_holds() {
         Interaction::Stir,
         Interaction::DisplaysSlide,
         Interaction::PanelBar,
-        Interaction::BarWidth { bar, grab: 0 },
+        Interaction::BarSize { bar, grab: 0 },
         Interaction::Drag {
             x0: 0.0,
             y0: 0.0,

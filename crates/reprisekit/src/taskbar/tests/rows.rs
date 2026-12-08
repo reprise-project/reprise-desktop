@@ -548,3 +548,36 @@ fn a_bar_of_one_two_and_three_rows_pins_in_every_interface_at_scale_1_and_2() {
     }
     crate::pins::check("taskbar/rows", &got);
 }
+
+#[test]
+fn an_unlocked_bar_drags_its_rows_by_its_inner_edge_past_start() {
+    let m = Metrics::default();
+    let c = counts(0, 2, 0);
+    let span = |edge| BarSpan {
+        edge,
+        length: 800,
+        thickness: 56,
+    };
+    let lay = |edge, locked| {
+        let clock = ClockText { time: 30, date: 30 };
+        let shape = TaskbarShape::CLASSIC;
+        TaskbarLayout::compute_on(&m, &shape, span(edge), locked, c, clock, Bands::default())
+    };
+    assert_eq!(
+        lay(Edge::Bottom, true).resize,
+        None,
+        "a locked bar keeps its size"
+    );
+    let bottom = lay(Edge::Bottom, false);
+    let r = bottom.resize.expect("an unlocked bar's edge");
+    assert_eq!((r.y, r.height, r.right()), (0, RESIZE_W, 800));
+    assert_eq!(r.x, bottom.start.right());
+    assert_eq!(bottom.hit(400, 1), TaskbarHit::Resize);
+    assert_eq!(
+        bottom.hit(bottom.start.x + 2, bottom.start.y + 1),
+        TaskbarHit::Start
+    );
+    let top = lay(Edge::Top, false);
+    assert_eq!(top.resize.map(|r| r.bottom()), Some(56), "a top bar's foot");
+    assert_eq!(top.hit(400, 54), TaskbarHit::Resize);
+}

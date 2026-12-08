@@ -46,7 +46,8 @@ pub struct BarShared {
     quick_moved: bool,
     quick_ghost: Option<BufferId>,
     pub(crate) outline: Option<(TreeId, Rect)>,
-    pub(crate) side_width_drag: Option<i32>,
+    /// A size drag's live `[taskbar]` (`side_width`, `rows`).
+    pub(crate) size_drag: Option<(i32, i32)>,
     spot_timer: Option<smithay::reexports::calloop::RegistrationToken>,
     pub(crate) reveal_idle: Vec<(TreeId, smithay::reexports::calloop::RegistrationToken)>,
     pub(crate) tray_pointer: Option<TreeId>,
@@ -72,7 +73,7 @@ impl BarShared {
             quick_moved: false,
             quick_ghost: None,
             outline: None,
-            side_width_drag: None,
+            size_drag: None,
             spot_timer: None,
             reveal_idle: Vec::new(),
             tray_pointer: None,
@@ -809,24 +810,20 @@ impl State {
             tb.position,
             &theme.metrics,
             &theme.taskbar_shape(),
-            tb.side_width,
+            (tb.side_width, tb.rows),
             self.side_clock_w(),
             b,
         );
-        // A width drag lays the bars out at the dragged width; windows keep the
+        // A size drag lays the bars out at the dragged size; windows keep the
         // configured one until the release.
         let hide = tb.auto_hide.then_some(hidden);
-        match self
-            .bar_shared
-            .side_width_drag
-            .filter(|_| tb.position.is_side())
-        {
-            Some(w) => {
+        match self.bar_shared.size_drag {
+            Some(size) => {
                 let live = crate::barplace::thickness(
                     tb.position,
                     &theme.metrics,
                     &theme.taskbar_shape(),
-                    w,
+                    size,
                     self.side_clock_w(),
                     b,
                 );
@@ -842,8 +839,14 @@ impl State {
     }
 
     pub(crate) fn bar_along(&self, bar: &Bar, x: f64, y: f64) -> i32 {
+        self.bar_point(bar, x, y).0
+    }
+
+    /// Global (`x`, `y`) on `bar` in along/across form.
+    pub(crate) fn bar_point(&self, bar: &Bar, x: f64, y: f64) -> (i32, i32) {
         let (lx, ly) = self.bar_local(bar, x, y);
-        bar.layout.along(lx, ly)
+        let p = bar.layout.to_along(Rect::new(lx, ly, 1, 1));
+        (p.x, p.y)
     }
 
     pub fn bar_hit(&self, bar: &Bar, x: f64, y: f64) -> TaskbarHit {
