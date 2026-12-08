@@ -312,6 +312,18 @@ impl PasswordCheck {
             self.refused(Level::Warn, peer, "another user", why);
             return Ok(false);
         }
+        if credentials.password.is_empty() {
+            self.refused(
+                Level::Warn,
+                peer,
+                "no password",
+                format_args!(
+                    "refused {}: the client sent no password; a client on TLS security must send it with the logon (an .rdp file with a saved password)",
+                    self.user
+                ),
+            );
+            return Ok(false);
+        }
         if credentials.password.contains('\n') {
             self.refused(
                 Level::Warn,
@@ -719,6 +731,18 @@ pub(crate) mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn an_empty_password_is_refused_without_the_helper_and_named() {
+        crate::listen::tests::capture_log();
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            validate(dir.path(), "alice", "").await,
+            CredentialDecision::Reject
+        );
+        assert!(!dir.path().join("args").exists(), "the helper must not run");
+        assert!(crate::listen::tests::logged_containing("sent no password"));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_refused_user_name_stays_out_of_the_log() {
         crate::listen::tests::capture_log();
         let dir = tempfile::tempdir().unwrap();
@@ -923,7 +947,12 @@ pub(crate) mod tests {
     async fn a_wrong_name_is_refused_as_late_as_a_wrong_password_and_counts() {
         let dir = tempfile::tempdir().unwrap();
         let throttle = Arc::<Mutex<Throttle>>::default();
-        for (name, password) in [("root", "secret"), ("alice", "a\nb"), ("alice", "guess")] {
+        for (name, password) in [
+            ("root", "secret"),
+            ("alice", "a\nb"),
+            ("alice", ""),
+            ("alice", "guess"),
+        ] {
             let started = Instant::now();
             assert_eq!(
                 validate_from(dir.path(), &throttle, name, password).await,
@@ -931,7 +960,7 @@ pub(crate) mod tests {
             );
             assert_eq!(started.elapsed(), REFUSE_DELAY, "{name} {password:?}");
         }
-        assert_eq!(throttle.lock().unwrap().failures(A), 3);
+        assert_eq!(throttle.lock().unwrap().failures(A), 4);
     }
 
     #[tokio::test(start_paused = true)]
