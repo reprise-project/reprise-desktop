@@ -23,12 +23,7 @@ impl State {
             return;
         }
         let (x, y, snapped) = (win.x, win.y, win.snapped);
-        let start = MoveStart {
-            rect: win.frame_rect(),
-            maximized: win.maximized,
-            restore: win.saved,
-            free: !win.maximized && !win.fullscreen && snapped.is_none(),
-        };
+        let (rect, maximized, restore) = (win.frame_rect(), win.maximized, win.saved);
         let free = !win.maximized && !win.fullscreen;
         if let Some(win) = self.win_mut(w) {
             win.carried = None;
@@ -51,6 +46,14 @@ impl State {
         let caption = title && self.buttons_down > 0;
         let bar = caption && free;
         let grabbed = self.band_drop(press.0, press.1);
+        let below_top = (self.output_exactly_at(press.0, press.1))
+            .is_none_or(|o| press.1.floor() as i32 > self.usable_area(Some(&o)).y);
+        let start = MoveStart {
+            rect,
+            maximized,
+            restore,
+            free: free && below_top,
+        };
         log::debug!(
             target: "reprise::snapbarview",
             "begin_move {w:?}: bar={bar} (title={title} free={free} buttons_down={})",
