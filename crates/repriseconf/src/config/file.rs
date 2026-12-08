@@ -406,6 +406,12 @@ pub struct FileClipboard {
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
+pub struct FileFocus {
+    pub prompts: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct FileWorkspaces {
     pub count: Option<i64>,
     pub animation: Option<String>,
@@ -843,6 +849,7 @@ pub struct FileConfig {
     pub overview: Option<FileOverview>,
     pub gestures: Option<FileGestures>,
     pub clipboard: Option<FileClipboard>,
+    pub focus: Option<FileFocus>,
     pub notifications: Option<FileNotifications>,
     pub sounds: Option<FileSounds>,
     pub privacy: Option<FilePrivacy>,

@@ -18,6 +18,44 @@ fn the_thumbnail_cache_table_parses() {
 }
 
 #[test]
+fn focus_prompts_default_to_the_kde_password_services_and_a_list_replaces_them() {
+    let c = Config::parse("").unwrap();
+    assert_eq!(c.focus.prompts, ["ksecretd", "kiod6"]);
+    let c = Config::parse("[focus]\nprompts = [\"/opt/x/bin/askpass\"]\n").unwrap();
+    assert_eq!(c.focus.prompts, ["/opt/x/bin/askpass"]);
+    let c = Config::parse("[focus]\nprompts = []\n").unwrap();
+    assert!(c.focus.prompts.is_empty());
+}
+
+#[test]
+fn a_bare_prompt_name_matches_only_a_package_installed_file() {
+    let m = |entry: &str, exe: &str| prompt_matches(entry, exe.as_bytes());
+    assert!(m("kiod6", "/usr/lib/kf6/kiod6"));
+    assert!(m("kiod6", "/usr/lib/x86_64-linux-gnu/libexec/kf6/kiod6"));
+    assert!(m("ksecretd", "/usr/bin/ksecretd (deleted)"));
+    assert!(
+        !m("ksecretd", "/home/user/bin/ksecretd"),
+        "a copy the user can write"
+    );
+    assert!(!m("ksecretd", "/usr/local/bin/ksecretd"));
+    assert!(!m("ksecretd", "/tmp/usr/bin/ksecretd"));
+    assert!(!m("ksecretd", "/usr/bin/xksecretd"));
+    assert!(
+        !m("kf6/kiod6", "/usr/lib/kf6/kiod6"),
+        "a name holds no directory"
+    );
+    assert!(!m("", "/usr/bin/"));
+}
+
+#[test]
+fn an_absolute_prompt_path_matches_that_file_alone() {
+    let m = |entry: &str, exe: &str| prompt_matches(entry, exe.as_bytes());
+    assert!(m("/opt/x/bin/askpass", "/opt/x/bin/askpass"));
+    assert!(!m("/opt/x/bin/askpass", "/opt/y/bin/askpass"));
+    assert!(!m("/usr/bin/ksecretd", "/usr/lib/ksecretd"));
+}
+
+#[test]
 fn idle_section_parses_and_defaults() {
     let c = Config::parse("[idle]\nlock_after = 10\n").unwrap();
     assert_eq!(c.idle.lock_after, 10);

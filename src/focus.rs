@@ -373,10 +373,16 @@ impl State {
             note: self.win(w).is_some_and(crate::window::Window::is_note),
             parented: self.win(w).is_some_and(|x| x.parent_handle().is_some()),
         };
+        let listed = !reprise && self.listed_prompt(w, now);
         let takes = mapfocus::takes_focus(&new, holder)
+            || listed
             || holder
                 .and_then(|h| h.pid)
                 .is_some_and(|f| mapfocus::serves(&lineage, f));
+        if listed {
+            log::info!("window {w:?} is a [focus] prompts program's box and takes the keyboard");
+            self.keyring_grant.arm_window(w);
+        }
         // Minimised, the prompt would leave the connect waiting with nothing on screen.
         if keyring && let Some(win) = self.win_mut(w) {
             win.dialog_tag = crate::window::DialogTag::Fixed;
@@ -389,6 +395,18 @@ impl State {
             );
         }
         takes
+    }
+
+    /// Whether `w`, mapping at `now`, is a modal xdg-dialog box of a `[focus] prompts` program
+    /// within [`mapfocus::PROMPT_INPUT`] of the user's press or key into a program.
+    fn listed_prompt(&self, w: WindowId, now: std::time::Instant) -> bool {
+        let modal = self
+            .win(w)
+            .is_some_and(|x| matches!(x.kind, crate::window::Kind::Xdg(_)) && x.modal);
+        modal
+            && self.turns.client_input_within(mapfocus::PROMPT_INPUT, now)
+            && (self.prompt_pid(w))
+                .is_some_and(|pid| mapfocus::runs_listed_prompt(pid, &self.config.focus.prompts))
     }
 
     /// Fills or ends the keyring prompt's slot ([`mapfocus::KeyringGrant`]) with `w`, mapping, before

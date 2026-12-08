@@ -1,4 +1,4 @@
-//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's, and the key box of a network the user is joining, included), is the prompter's first window while reprise-netagent's grant is armed (5 s at most, ended with its prompt), whichever program asked the prompter for it, and the network program or its agent holds the keyboard ([`KeyringGrant::map`]), or nothing has focus. A sticky note is the exception: it takes the keyboard only with a token, so one restored at login or read late never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
+//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's, and the key box of a network the user is joining, included), is the prompter's first window while reprise-netagent's grant is armed (5 s at most, ended with its prompt), whichever program asked the prompter for it, and the network program or its agent holds the keyboard ([`KeyringGrant::map`]), is a modal box of a `[focus] prompts` program right after the user's input ([`runs_listed_prompt`], [`PROMPT_INPUT`]), or nothing has focus. A sticky note is the exception: it takes the keyboard only with a token, so one restored at login or read late never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
 
 use crate::mutex::lock;
 use crate::window::WindowId;
@@ -419,10 +419,10 @@ pub struct KeyringGrant {
     pub lapse: Option<smithay::reexports::calloop::RegistrationToken>,
     /// A prompt window closed on its withdrawal: leaving with the keyboard, it hands it to nobody.
     pub closed: Option<WindowId>,
-    /// The window a grant gave the keyboard, until it unmaps, and its arm: keys and presses reach
-    /// it only [`reprisekit::controls::form::CONSENT_ARM`] after each time it gets the keyboard,
-    /// so typing meant for the network program's box doesn't land in it.
-    pub arm: Option<(WindowId, reprisekit::controls::form::Arm)>,
+    /// The windows a grant or `[focus] prompts` gave the keyboard, until each unmaps, and their
+    /// arms: keys and presses reach one only [`reprisekit::controls::form::CONSENT_ARM`] after each
+    /// time it gets the keyboard, so typing meant for the window it opened over doesn't land in it.
+    arms: Vec<(WindowId, reprisekit::controls::form::Arm)>,
 }
 
 impl Default for KeyringGrant {
@@ -434,7 +434,7 @@ impl Default for KeyringGrant {
             held: None,
             lapse: None,
             closed: None,
-            arm: None,
+            arms: Vec::new(),
         }
     }
 }
@@ -517,7 +517,7 @@ impl KeyringGrant {
                 s.stage = Stage::Mapped { window: w, focus };
                 let serial = s.serial;
                 if focus {
-                    self.arm = Some((w, Default::default()));
+                    self.arm_window(w);
                 }
                 KeyringMap::Prompt { serial, focus }
             }
@@ -550,15 +550,27 @@ impl KeyringGrant {
         if self.closed == Some(w) {
             self.closed = None;
         }
-        if self.arm.as_ref().is_some_and(|(a, _)| *a == w) {
-            self.arm = None;
+        self.arms.retain(|(a, _)| *a != w);
+    }
+
+    /// Gives window `w` an arm, as a grant or `[focus] prompts` gives it the keyboard.
+    pub fn arm_window(&mut self, w: WindowId) {
+        if self.arm_ref(w).is_none() {
+            self.arms.push((w, Default::default()));
         }
     }
 
     /// The arm of window `w`, when a grant gave it the keyboard.
     pub fn arm_of(&mut self, w: WindowId) -> Option<&mut reprisekit::controls::form::Arm> {
-        (self.arm.as_mut())
-            .filter(|(a, _)| *a == w)
+        (self.arms.iter_mut())
+            .find(|(a, _)| *a == w)
+            .map(|(_, arm)| arm)
+    }
+
+    /// [`KeyringGrant::arm_of`], read only.
+    pub fn arm_ref(&self, w: WindowId) -> Option<&reprisekit::controls::form::Arm> {
+        (self.arms.iter())
+            .find(|(a, _)| *a == w)
             .map(|(_, arm)| arm)
     }
 }
@@ -599,6 +611,32 @@ pub const TEST_NETWORK_PID: i32 = i32::MAX - 4;
 pub const TEST_NETAGENT_PID: i32 = i32::MAX - 6;
 #[cfg(test)]
 pub const TEST_PROMPTER_PID: i32 = i32::MAX - 5;
+
+/// How soon after the user's press or key into a program a `[focus] prompts` program's modal box
+/// may take the keyboard ([`runs_listed_prompt`]).
+pub const PROMPT_INPUT: Duration = Duration::from_secs(10);
+
+/// Whether process `pid` runs a program `[focus] prompts` (`prompts`) names
+/// ([`crate::config::prompt_matches`]).
+pub fn runs_listed_prompt(pid: i32, prompts: &[String]) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let exe = match pid {
+        #[cfg(test)]
+        TEST_LISTED_PROMPT_PID => std::path::PathBuf::from("/usr/lib/kf6/kiod6"),
+        _ => match std::fs::read_link(format!("/proc/{pid}/exe")) {
+            Ok(exe) => exe,
+            Err(_) => return false,
+        },
+    };
+    let exe = exe.as_os_str().as_bytes();
+    prompts
+        .iter()
+        .any(|p| crate::config::prompt_matches(p, exe))
+}
+
+/// In tests, the pid [`runs_listed_prompt`] reads as running `/usr/lib/kf6/kiod6`.
+#[cfg(test)]
+pub const TEST_LISTED_PROMPT_PID: i32 = i32::MAX - 7;
 
 /// The app id of Sticky Notes' windows.
 pub const NOTE_APP_ID: &str = "reprise.notes";
@@ -1550,5 +1588,166 @@ mod tests {
             assert_eq!(chain.get(1), Some(&ppid), "the parent comes second");
         }
         assert_eq!(session, Some(sid));
+    }
+
+    /// An editor holding the keyboard of `h`, typed into a moment ago, its client, and a client
+    /// for a program `[focus] prompts` names by default.
+    fn typed_into_editor(
+        h: &mut crate::harness::Harness,
+    ) -> (WindowId, [crate::harness::TestClient; 2]) {
+        h.output("o", 800, 600);
+        let mut c = h.connect();
+        let editor = h.map_toplevel(&mut c, "editor", 400, 300);
+        h.key(30, true);
+        h.key(30, false);
+        assert_eq!(h.state.focused, Some(editor.id));
+        (editor.id, [c, h.connect_as(TEST_LISTED_PROMPT_PID)])
+    }
+
+    #[test]
+    fn a_listed_programs_modal_box_takes_the_keyboard_right_after_input_and_is_armed() {
+        let mut h = crate::harness::Harness::new();
+        let (_, [_c, mut kio]) = typed_into_editor(&mut h);
+        let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
+        assert_eq!(
+            h.state.focused,
+            Some(login.id),
+            "the login box has the keyboard"
+        );
+        assert!(
+            h.state.keyring_grant.arm_of(login.id).is_some(),
+            "keys reach it only after its arm delay"
+        );
+    }
+
+    #[test]
+    fn a_listed_programs_modal_box_maps_behind_without_recent_input() {
+        let mut h = crate::harness::Harness::new();
+        let (editor, [_c, mut kio]) = typed_into_editor(&mut h);
+        h.state.turns.age_client_input(PROMPT_INPUT);
+        h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
+        assert_eq!(
+            h.state.focused,
+            Some(editor),
+            "the box maps behind the editor"
+        );
+    }
+
+    #[test]
+    fn a_modal_box_of_a_program_left_off_the_list_maps_behind() {
+        let mut h = crate::harness::Harness::new();
+        let (editor, [_c, mut kio]) = typed_into_editor(&mut h);
+        h.state.config.focus.prompts.clear();
+        h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
+        assert_eq!(
+            h.state.focused,
+            Some(editor),
+            "an empty list names no program"
+        );
+        let mut stranger = h.connect_as(i32::MAX - 8);
+        h.state.config.focus = Default::default();
+        h.map_modal_of(&mut stranger, "stranger", None, (300, 200));
+        assert_eq!(
+            h.state.focused,
+            Some(editor),
+            "a parentless, tokenless box of an unlisted program maps behind"
+        );
+    }
+
+    #[test]
+    fn a_listed_programs_window_that_is_not_modal_maps_behind() {
+        let mut h = crate::harness::Harness::new();
+        let (editor, [_c, mut kio]) = typed_into_editor(&mut h);
+        h.map_toplevel(&mut kio, "org.kde.kiod6", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(editor),
+            "only a modal box takes the keyboard"
+        );
+    }
+
+    #[test]
+    fn a_listed_programs_box_drops_a_key_inside_its_arm_and_takes_one_after() {
+        use reprisekit::controls::form::CONSENT_ARM;
+        let mut h = crate::harness::Harness::new();
+        let (_, [_c, mut kio]) = typed_into_editor(&mut h);
+        let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
+        h.key(30, true);
+        h.key(30, false);
+        h.roundtrip(&mut kio);
+        assert_eq!(kio.side.keys, [], "a key 0.1 s in reaches nothing");
+        let arm = h.state.keyring_grant.arm_of(login.id).unwrap();
+        arm.focused(Instant::now() - CONSENT_ARM);
+        h.key(30, true);
+        h.key(30, false);
+        h.roundtrip(&mut kio);
+        assert_eq!(
+            kio.side.keys,
+            [(30, true), (30, false)],
+            "a key after the arm types"
+        );
+    }
+
+    #[test]
+    fn a_sandboxed_clients_modal_box_maps_behind() {
+        let mut h = crate::harness::Harness::new();
+        let (editor, _clients) = typed_into_editor(&mut h);
+        let mut app = h.connect_sandboxed_as(TEST_LISTED_PROMPT_PID);
+        h.map_modal_of(&mut app, "org.kde.kiod6", None, (300, 200));
+        assert_eq!(
+            h.state.focused,
+            Some(editor),
+            "the box maps behind the editor"
+        );
+    }
+
+    #[test]
+    fn a_listed_programs_box_maps_behind_while_a_reprise_dialog_has_the_keyboard() {
+        let mut h = crate::harness::Harness::new();
+        let (_, [_c, mut kio]) = typed_into_editor(&mut h);
+        crate::fsjobs::setup(&mut h.state);
+        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        assert!(h.state.dialogs.active, "Run has the keyboard");
+        let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
+        assert_ne!(h.state.focused, Some(login.id), "the box maps behind");
+        assert!(h.state.dialogs.active, "Run keeps the keyboard");
+    }
+
+    #[test]
+    fn a_listed_programs_box_over_a_granted_keyring_prompt_leaves_its_arm() {
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut net = h.connect_as(TEST_NETWORK_PID);
+        h.map_toplevel(&mut net, "reprise.network", 600, 440);
+        h.key(30, true);
+        h.key(30, false);
+        h.state.keyring_grant.arm(Instant::now());
+        let mut gcr = h.connect_as(TEST_PROMPTER_PID);
+        let prompt = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(prompt.id),
+            "the keyring prompt has the keyboard"
+        );
+        let mut kio = h.connect_as(TEST_LISTED_PROMPT_PID);
+        let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
+        assert_eq!(
+            h.state.focused,
+            Some(login.id),
+            "the login box has the keyboard"
+        );
+        assert!(
+            h.state.keyring_grant.arm_of(prompt.id).is_some(),
+            "the keyring prompt keeps its arm"
+        );
+        assert!(
+            h.state.keyring_grant.arm_of(login.id).is_some(),
+            "the login box has its own"
+        );
+        h.state.keyring_grant.forget(login.id);
+        assert!(
+            h.state.keyring_grant.arm_of(prompt.id).is_some(),
+            "the login box leaving takes only its own arm"
+        );
     }
 }

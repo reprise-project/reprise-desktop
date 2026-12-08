@@ -1144,6 +1144,9 @@ impl Config {
                 cfg.clipboard.trusted_apps = v;
             }
         }
+        if let Some(v) = file.focus.and_then(|f| f.prompts) {
+            cfg.focus.prompts = v;
+        }
         if let Some(n) = file.notifications {
             if let Some(v) = n.sound {
                 cfg.notifications.sound = v;
