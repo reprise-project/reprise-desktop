@@ -2236,6 +2236,39 @@ fn a_notification_click_lets_its_senders_next_window_take_focus() {
 }
 
 #[test]
+fn a_notification_clicks_sender_maps_its_next_window_behind_after_a_click_elsewhere() {
+    use crate::tray::TrayEvent;
+    use std::os::fd::AsRawFd;
+    const SENDER: i32 = i32::MAX - 509;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
+    let mut editor = h.connect();
+    let typing = h.map_toplevel(&mut editor, "editor", 300, 200);
+    let mut n = note(8, "Mail");
+    n.actions = vec![("default".into(), "Open".into())];
+    n.pid = Some(SENDER);
+    tx.send(TrayEvent::Notify(n)).expect("send");
+    // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
+    let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
+    assert_eq!(wrote, 8);
+    h.dispatch();
+    h.state.turns.input_to(None);
+    invoke(&mut h.state, 8, "default");
+    h.click_into(&mut editor, typing);
+
+    let mut sender = h.connect_as(SENDER);
+    let mail = h.map_toplevel(&mut sender, "mail", 300, 200);
+    assert_eq!(
+        h.state.focused,
+        Some(typing.id),
+        "the editor keeps the keyboard"
+    );
+    let flashing = h.state.win(mail.id).is_some_and(|w| w.attention.is_some());
+    assert!(flashing, "the mail window's task button flashes");
+}
+
+#[test]
 fn a_sheet_draws_and_asks_for_frames_only_on_its_output() {
     let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
     let mut h = crate::harness::Harness::with_config(config);

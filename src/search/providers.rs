@@ -178,12 +178,15 @@ pub enum Open {
 }
 
 impl State {
-    /// Opens `what` of provider `p` for `query`, off the loop. The provider's process may give
-    /// its next new window focus ([`crate::mapfocus::grant`]) and its program may raise a window
-    /// it has ([`crate::activation::Raises`]): the user just picked it.
+    /// Opens `what` of provider `p` for `query`, off the loop. The user just picked it, so its
+    /// program may raise a window it has ([`crate::activation::Raises`]) and the provider's
+    /// process may give its next new window focus: a running one until the user turns
+    /// ([`crate::mapfocus::grant_asked`]), one the call starts as a launch.
     pub fn open_provider(&mut self, p: &Provider, what: Open, query: &str) {
-        self.picked_provider(p, &what);
+        let stamp = self.picked_provider(p, &what);
         let (addr, terms) = (p.addr.clone(), bus::terms(query));
+        let turns = self.turns.count();
+        let back = self.fsjobs.sender();
         let started = std::thread::Builder::new()
             .name("search-provider-open".into())
             .spawn(move || {
@@ -191,15 +194,29 @@ impl State {
                     return;
                 };
                 reprisebus::wait(async {
-                    let granted = grant(&conn, &addr).await;
+                    // A failed lookup leaves the app-only grant, which follows the turns.
+                    let owner = owner_pid(&conn, &addr).await;
+                    match owner {
+                        Ok(Some(pid)) => crate::mapfocus::grant_asked(pid, turns),
+                        Ok(None) => {}
+                        Err(ref e) => log::warn!("search provider {}: owner: {e}", addr.bus_name),
+                    }
+                    if let (Ok(owner), Some(back)) = (&owner, back) {
+                        let owner = *owner;
+                        let _ = back.send(Box::new(move |state: &mut State| {
+                            state.raise_heard(stamp, owner)
+                        }));
+                    }
                     let opened = match &what {
                         Open::Result(m) => bus::activate(&conn, &addr, &m.id, &terms, 0).await,
                         Open::Search => bus::launch_search(&conn, &addr, &terms, 0).await,
                     };
                     if let Err(e) = opened {
                         log::warn!("search provider {}: {e}", addr.bus_name);
-                    } else if !granted {
-                        grant(&conn, &addr).await;
+                    } else if matches!(owner, Ok(None))
+                        && let Ok(Some(pid)) = owner_pid(&conn, &addr).await
+                    {
+                        crate::mapfocus::grant(pid);
                     }
                 })
             });
@@ -208,10 +225,11 @@ impl State {
         }
     }
 
-    /// The loop's part of [`State::open_provider`]: a result with clipboard text puts it on the
-    /// clipboard, which its program leaves to the search that shows it.
-    fn picked_provider(&mut self, p: &Provider, what: &Open) {
-        self.grant_raise(Some(p.app.clone()), None);
+    /// The loop's part of [`State::open_provider`]: the raise grant, until the provider's owner is
+    /// known ([`State::raise_heard`]) one that follows the turns, and a result with clipboard text
+    /// puts it on the clipboard, which its program leaves to the search that shows it.
+    fn picked_provider(&mut self, p: &Provider, what: &Open) -> crate::activation::Stamp {
+        let stamp = self.grant_raise(Some(p.app.clone()), None);
         if let Open::Result(m) = what
             && let Some(text) = &m.clipboard_text
         {
@@ -225,23 +243,18 @@ impl State {
                 self.clip_copy(text);
             }
         }
+        stamp
     }
 }
 
-/// Lets the process owning `addr`'s name focus its next new window; false when no one owns it.
-async fn grant(conn: &zbus::Connection, addr: &Address) -> bool {
-    let Ok(dbus) = zbus::fdo::DBusProxy::new(conn).await else {
-        return false;
-    };
-    let Ok(name) = zbus::names::BusName::try_from(addr.bus_name.as_str()) else {
-        return false;
-    };
+/// The process owning `addr`'s name, None when no one owns it.
+async fn owner_pid(conn: &zbus::Connection, addr: &Address) -> zbus::Result<Option<i32>> {
+    let dbus = zbus::fdo::DBusProxy::new(conn).await?;
+    let name = zbus::names::BusName::try_from(addr.bus_name.as_str())?;
     match dbus.get_connection_unix_process_id(name).await {
-        Ok(pid) => {
-            crate::mapfocus::grant(pid as i32);
-            true
-        }
-        Err(_) => false,
+        Ok(pid) => Ok(Some(pid as i32)),
+        Err(zbus::fdo::Error::NameHasNoOwner(_)) => Ok(None),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -444,6 +457,80 @@ mod tests {
             raise(&mut h, &mut real, chars_window),
             "the grant survives the refused claim and raises the program's own Flatpak"
         );
+    }
+
+    /// Picks a result of `chars()` while another program's window holds the keyboard, the bus
+    /// naming `owner` as the provider's process (None: the lookup failed); clicks into that
+    /// window when `turn`; then `c` opens a window, asking with a token of its own to raise it.
+    /// Whether it took the keyboard.
+    fn opens_in_front(
+        mut h: crate::harness::Harness,
+        mut c: crate::harness::TestClient,
+        owner: Option<Option<i32>>,
+        turn: bool,
+    ) -> bool {
+        let mut host = h.connect();
+        let notes = h.map_toplevel(&mut host, "test.notes", 300, 200);
+        h.state.turns.input_to(None);
+        let stamp = h.state.picked_provider(&chars(), &Open::Result(meta(None)));
+        if let Some(owner) = owner {
+            h.state.raise_heard(stamp, owner);
+        }
+        if turn {
+            h.click_into(&mut host, notes);
+        }
+        c.mint_token();
+        h.roundtrip(&mut c);
+        let token = c.side.tokens.last().expect("a token").clone();
+        let new = h.open_toplevel(&mut c, "org.example.Chars", |_| {});
+        c.activate(&token, new);
+        h.roundtrip(&mut c);
+        h.resize_self(&mut c, new, 300, 200);
+        h.state.focused == Some(new.id)
+    }
+
+    fn chars_desk() -> crate::harness::Harness {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.app_index = vec![app("org.example.Chars.desktop", "Characters", true)];
+        h
+    }
+
+    #[test]
+    fn a_running_provider_picked_opens_a_new_window_in_front_until_the_user_turns() {
+        for (pid, turn) in [(i32::MAX - 502, false), (i32::MAX - 503, true)] {
+            let mut h = chars_desk();
+            let c = h.connect_as(pid);
+            assert_eq!(
+                opens_in_front(h, c, Some(Some(pid)), turn),
+                !turn,
+                "turn {turn}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_running_sandboxed_provider_picked_opens_a_new_window_in_front_until_the_user_turns() {
+        for (pid, turn) in [(i32::MAX - 504, false), (i32::MAX - 506, true)] {
+            let mut h = chars_desk();
+            let c = h.connect_in_flatpak_as("org.example.Chars", pid);
+            let proxy = Some(Some(pid - 1));
+            assert_eq!(opens_in_front(h, c, proxy, turn), !turn, "turn {turn}");
+        }
+    }
+
+    #[test]
+    fn a_provider_the_pick_started_opens_its_first_window_in_front_after_a_turn() {
+        let mut h = chars_desk();
+        let c = h.connect_as(i32::MAX - 508);
+        assert!(opens_in_front(h, c, Some(None), true));
+    }
+
+    #[test]
+    fn a_provider_whose_owner_the_bus_did_not_tell_opens_its_first_window_behind_after_a_turn() {
+        let mut h = chars_desk();
+        let c = h.connect_as(i32::MAX - 510);
+        assert!(!opens_in_front(h, c, None, true));
     }
 
     #[test]

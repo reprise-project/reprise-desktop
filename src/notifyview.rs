@@ -758,7 +758,7 @@ pub fn invoke(state: &mut State, id: u32, key: &str) {
         }
     } else {
         if let Some(pid) = pid {
-            crate::mapfocus::grant(pid);
+            crate::mapfocus::grant_asked(pid, state.turns.count());
         }
         state.grant_raise(app, pid);
         let key = key.to_string();

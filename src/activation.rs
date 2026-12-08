@@ -272,7 +272,14 @@ impl LastPress {
 /// token of their own. A grant names the program by desktop id, its process, or both, and is
 /// spent as a token is ([`token_raises`]), once.
 #[derive(Default)]
-pub struct Raises(Vec<Grant>);
+pub struct Raises {
+    grants: Vec<Grant>,
+    made: u64,
+}
+
+/// Which grant [`Raises::grant`] made, so a later word about the ask completes that grant only.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Stamp(u64);
 
 /// The window an activation asks to raise, as [`Raises::take`] weighs it. A sandboxed process,
 /// or a child of a granted one, takes no grant by process.
@@ -288,6 +295,10 @@ struct Grant {
     pid: Option<i32>,
     turns: u64,
     at: Instant,
+    stamp: Stamp,
+    /// The program was not running when asked (a search provider the pick started): a first map
+    /// of any of its windows is its start and keeps the lifetime.
+    starting: bool,
 }
 
 impl Grant {
@@ -298,25 +309,49 @@ impl Grant {
 
 impl Raises {
     /// A newer grant replaces one that names the same app or process.
-    fn grant(&mut self, app: Option<DesktopId>, pid: Option<i32>, turns: u64, now: Instant) {
+    fn grant(
+        &mut self,
+        app: Option<DesktopId>,
+        pid: Option<i32>,
+        turns: u64,
+        now: Instant,
+    ) -> Stamp {
+        self.made += 1;
+        let stamp = Stamp(self.made);
         if app.is_none() && pid.is_none() {
-            return;
+            return stamp;
         }
         let live = |g: &Grant| now.saturating_duration_since(g.at) < TOKEN_LIFETIME;
-        (self.0).retain(|g| !g.names(app.as_ref(), pid) && live(g));
-        (self.0).push(Grant {
+        (self.grants).retain(|g| !g.names(app.as_ref(), pid) && live(g));
+        (self.grants).push(Grant {
             app,
             pid,
             turns,
             at: now,
+            stamp,
+            starting: false,
         });
+        stamp
+    }
+
+    /// Names the process that heard the ask in the grant `stamp` made, if still live, or marks
+    /// the program as one the ask started (`pid` None); the grant keeps its time and turn count.
+    fn heard(&mut self, stamp: Stamp, pid: Option<i32>) {
+        if let Some(g) = (self.grants.iter_mut()).find(|g| g.stamp == stamp) {
+            g.pid = pid;
+            g.starting = pid.is_none();
+        }
     }
 
     /// Uses up the live grant for `window`'s app, else for its process, that raises it as a token
-    /// would ([`token_raises`]), the granted process standing for the minter.
+    /// would ([`token_raises`]), the granted process standing for the minter. A sandboxed window
+    /// takes a grant only by its own Flatpak app, so it is the granted program whatever pid the
+    /// grant names (its bus peer's, a proxy's); so is any window of a program granted by app
+    /// alone, unless the ask started it.
     fn take(&mut self, window: &Asking, turns: u64, now: Instant) -> Option<Ask> {
-        (self.0).retain(|g| now.saturating_duration_since(g.at) < TOKEN_LIFETIME);
-        let launched = |g: &Grant| g.pid.is_none_or(|p| window.pid.is_some_and(|o| o != p));
+        (self.grants).retain(|g| now.saturating_duration_since(g.at) < TOKEN_LIFETIME);
+        let other = |p: i32| !window.sandboxed && window.pid.is_some_and(|o| o != p);
+        let launched = |g: &Grant| g.starting || g.pid.is_some_and(other);
         let hold = |g: &Grant| {
             if !window.mapped && launched(g) {
                 Some(Hold::Lifetime)
@@ -325,15 +360,15 @@ impl Raises {
             }
         };
         let by_app = (window.app).and_then(|app| {
-            (self.0.iter()).position(|g| g.names(Some(app), None) && hold(g).is_some())
+            (self.grants.iter()).position(|g| g.names(Some(app), None) && hold(g).is_some())
         });
         let pid = window.pid.filter(|_| !window.sandboxed);
         let by_pid = || {
             pid.and_then(|pid| {
-                (self.0.iter()).position(|g| g.names(None, Some(pid)) && hold(g).is_some())
+                (self.grants.iter()).position(|g| g.names(None, Some(pid)) && hold(g).is_some())
             })
         };
-        let g = self.0.remove(by_app.or_else(by_pid)?);
+        let g = self.grants.remove(by_app.or_else(by_pid)?);
         Some(Ask {
             made: g.at,
             hold: hold(&g)?,
@@ -341,7 +376,7 @@ impl Raises {
     }
 
     pub fn clear(&mut self) {
-        self.0.clear();
+        self.grants.clear();
     }
 }
 
@@ -509,9 +544,15 @@ impl State {
     }
 
     /// Lets the program `app` names, or process `pid`, raise a window once ([`Raises`]).
-    pub fn grant_raise(&mut self, app: Option<DesktopId>, pid: Option<i32>) {
+    pub fn grant_raise(&mut self, app: Option<DesktopId>, pid: Option<i32>) -> Stamp {
         let turns = self.turns.count();
-        (self.raises).grant(app, pid, turns, Instant::now());
+        (self.raises).grant(app, pid, turns, Instant::now())
+    }
+
+    /// Completes the raise grant `stamp` made with the process that heard the ask, or marks it as
+    /// started by the ask (`pid` None) ([`Raises`]).
+    pub fn raise_heard(&mut self, stamp: Stamp, pid: Option<i32>) {
+        self.raises.heard(stamp, pid);
     }
 
     /// The desktop entry app id `app_id` names in the app index.
@@ -1234,8 +1275,15 @@ pub(crate) mod tests {
         r.grant(chat.clone(), None, 3, at);
         assert!(
             r.take(&asking(chat.as_ref(), Some(7), !MAPPED), 4, at)
-                .is_some(),
-            "a grant naming no process: a program a search result started cold"
+                .is_none(),
+            "a grant naming no process: the program is the one asked"
+        );
+        let picked = r.grant(chat.clone(), None, 3, at);
+        r.heard(picked, None);
+        assert_eq!(
+            hold(&mut r, Some(7), 4),
+            Some(Hold::Lifetime),
+            "a program the ask started cold"
         );
     }
 
@@ -1252,6 +1300,21 @@ pub(crate) mod tests {
             "the newer grant names no app"
         );
         assert!(r.take(&asking(None, Some(7), MAPPED), 0, at).is_some());
+    }
+
+    #[test]
+    fn word_of_a_picks_ask_leaves_a_newer_grant_for_the_same_app_alone() {
+        let at = Instant::now();
+        let chat = Some(DesktopId::from_file_name("chat.desktop").unwrap());
+        let mut r = Raises::default();
+        let picked = r.grant(chat.clone(), None, 3, at);
+        r.grant(chat.clone(), Some(7), 3, at);
+        r.heard(picked, None);
+        assert!(
+            r.take(&asking(chat.as_ref(), Some(7), !MAPPED), 4, at)
+                .is_none(),
+            "the tray's grant to process 7 still follows the turns"
+        );
     }
 
     fn program(client: &ClientId, pid: Option<i32>, app: Option<&str>) -> Minter {
@@ -1887,11 +1950,16 @@ pub(crate) mod tests {
     fn own_token_behind(pid: i32, sandboxed: bool) -> Behind {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        let mut app = match sandboxed {
+        let app = match sandboxed {
             true => h.connect_sandboxed_as(pid),
             false => h.connect_as(pid),
         };
-        let chat = h.map_toplevel(&mut app, "test.chat", 300, 200);
+        behind(h, app, "test.chat")
+    }
+
+    /// `app`'s window `app_id` behind another program's, `busy`, which holds the keyboard.
+    fn behind(mut h: Harness, mut app: TestClient, app_id: &str) -> Behind {
+        let chat = h.map_toplevel(&mut app, app_id, 300, 200);
         let mut other = h.connect();
         let busy = h.map_toplevel(&mut other, "test.busy", 300, 200);
         click_on(&mut h, &mut other, busy);
@@ -1985,12 +2053,23 @@ pub(crate) mod tests {
     #[test]
     fn a_tray_click_lets_no_other_process_of_its_program_raise_a_window() {
         let mut b = own_token_behind(i32::MAX - 473, false);
-        b.h.state.app_index = vec![reprisefs::apps::AppEntry {
+        b.h.state.app_index = vec![chat_entry("test.chat.desktop")];
+        let item = crate::tray::TrayItem {
+            app_id: Some("test.chat".into()),
+            ..chat_item(i32::MAX - 474)
+        };
+        click_item(&mut b.h, item);
+        b.present();
+        assert!(b.flashed());
+    }
+
+    fn chat_entry(id: &str) -> reprisefs::apps::AppEntry {
+        reprisefs::apps::AppEntry {
             plain_name: None,
             name: "Chat".into(),
             exec_line: String::new(),
             terminal: false,
-            id: "test.chat.desktop".parse().unwrap(),
+            id: id.parse().unwrap(),
             icon: None,
             startup_wm_class: None,
             categories: Vec::new(),
@@ -1999,14 +2078,88 @@ pub(crate) mod tests {
             path: None,
             actions: Vec::new(),
             dbus_activatable: false,
-        }];
+        }
+    }
+
+    #[test]
+    fn a_tray_click_lets_its_process_focus_its_next_new_window() {
+        const PID: i32 = i32::MAX - 492;
+        let mut b = own_token_behind(PID, false);
+        click_tray_item(&mut b.h, PID);
+        let new = b.h.map_toplevel(&mut b.app, "test.new", 300, 200);
+        assert_eq!(b.h.state.focused, Some(new.id));
+    }
+
+    #[test]
+    fn a_tray_click_then_a_click_elsewhere_leaves_the_item_process_next_window_behind() {
+        const PID: i32 = i32::MAX - 493;
+        let mut b = own_token_behind(PID, false);
+        click_tray_item(&mut b.h, PID);
+        let busy = b.busy.1;
+        user_click(&mut b.h, &mut b.busy.0, busy, Corner::BottomRight);
+        let new = b.h.map_toplevel(&mut b.app, "test.new", 300, 200);
+        assert_eq!(b.h.state.focused, Some(busy.id), "busy keeps the keyboard");
+        let flashing = b.h.state.win(new.id).is_some_and(|w| w.attention.is_some());
+        assert!(flashing, "the new window's task button flashes");
+    }
+
+    #[test]
+    fn a_program_reprise_launched_focuses_its_first_window_after_the_user_turned() {
+        const PID: i32 = i32::MAX - 494;
+        let mut b = own_token_behind(i32::MAX - 495, false);
+        crate::mapfocus::grant(PID);
+        let busy = b.busy.1;
+        user_click(&mut b.h, &mut b.busy.0, busy, Corner::BottomRight);
+        let mut c = b.h.connect_as(PID);
+        let new = b.h.map_toplevel(&mut c, "test.new", 300, 200);
+        assert_eq!(b.h.state.focused, Some(new.id));
+    }
+
+    const FLATPAK: &str = "org.example.Chat";
+
+    /// Flatpak app [`FLATPAK`], running as `pid`, has its window behind `busy`; its tray item was
+    /// clicked, its bus peer a proxy with another pid.
+    fn sandboxed_tray_click(pid: i32) -> Behind {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.app_index = vec![chat_entry("org.example.Chat.desktop")];
+        let app = h.connect_in_flatpak_as(FLATPAK, pid);
+        let mut b = behind(h, app, FLATPAK);
         let item = crate::tray::TrayItem {
-            app_id: Some("test.chat".into()),
-            ..chat_item(i32::MAX - 474)
+            app_id: Some(FLATPAK.into()),
+            sandboxed: true,
+            ..chat_item(pid - 1)
         };
         click_item(&mut b.h, item);
-        b.present();
-        assert!(b.flashed());
+        b
+    }
+
+    /// The app opens a new window, asking with a token of its own to raise it before it maps.
+    fn open_on_own_token(b: &mut Behind) -> Toplevel {
+        b.app.mint_token();
+        b.h.roundtrip(&mut b.app);
+        let token = b.app.side.tokens.last().expect("a token").clone();
+        let new = b.h.open_toplevel(&mut b.app, FLATPAK, |_| {});
+        map_with_token(&mut b.h, &mut b.app, &token, new);
+        new
+    }
+
+    #[test]
+    fn a_sandboxed_tray_items_app_raises_its_new_window_on_its_own_token() {
+        let mut b = sandboxed_tray_click(i32::MAX - 496);
+        let new = open_on_own_token(&mut b);
+        assert_eq!(b.h.state.focused, Some(new.id));
+    }
+
+    #[test]
+    fn a_sandboxed_tray_items_app_raises_no_new_window_on_its_own_token_after_a_click_elsewhere() {
+        let mut b = sandboxed_tray_click(i32::MAX - 498);
+        let busy = b.busy.1;
+        user_click(&mut b.h, &mut b.busy.0, busy, Corner::BottomRight);
+        let new = open_on_own_token(&mut b);
+        assert_eq!(b.h.state.focused, Some(busy.id), "busy keeps the keyboard");
+        let flashing = b.h.state.win(new.id).is_some_and(|w| w.attention.is_some());
+        assert!(flashing, "the new window's task button flashes");
     }
 
     #[test]
