@@ -113,6 +113,12 @@ pub trait Extended {
     fn place_tag(&self, _win: WinId) -> Option<String> {
         None
     }
+    /// Whether this program asks Reprise to make the starts it makes for the user (opening a
+    /// file or a program), so they follow Reprise's own launch rule for the keyboard
+    /// ([`start_by_reprise`](crate::start_by_reprise)). Read once at start.
+    fn starts_by_reprise(&self) -> bool {
+        false
+    }
     /// Whether window `win` is a prompt another device asked for (a pairing request, a file
     /// offer). Its xdg-toplevel-tag is then `device-prompt` in place of its caption's: the
     /// compositor gives it a fixed dialog's caption, and focuses it as it maps when this program

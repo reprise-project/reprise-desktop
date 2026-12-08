@@ -1197,6 +1197,12 @@ fn first<S>(argv: &[S]) -> std::io::Result<&S> {
 }
 
 /// The journal identifier of a spawned program: its app id, else its file name.
+/// The app scope of a program started with no desktop entry: its own name, as [`spawn_argv_in`]
+/// names it.
+pub fn program_app(program: &std::ffi::OsStr) -> Option<AppId> {
+    AppId::new(&log_name(None, &program.to_string_lossy()))
+}
+
 fn log_name(app: Option<&AppId>, program: &str) -> String {
     match app {
         Some(app) => app.to_string(),
@@ -1369,12 +1375,13 @@ fn start(
         c.env("JOURNAL_STREAM", stream);
     }
     let out = journal.as_ref().map(|(fd, _)| fd.as_fd());
-    started(what, launch, || {
+    started(what, launch, Listing::AcrossSpawn, || {
         spawn_detached(&c, out).inspect(|&pid| crate::fdlimit::restore(pid))
     })
 }
 
-/// [`start`] for a `c` with a `pre_exec` of its own, which needs a fork.
+/// [`start`] for a `c` with a `pre_exec` of its own, which needs a fork. Its caller runs
+/// `children_ended` once it returns ([`Listing::AfterSpawn`]).
 fn start_forked(
     mut c: std::process::Command,
     what: &str,
@@ -1387,12 +1394,26 @@ fn start_forked(
         c.stdout(fd.try_clone()?);
         c.stderr(fd);
     }
-    started(what, launch, || c.spawn().map(|child| child.id()))
+    started(what, launch, Listing::AfterSpawn, || {
+        c.spawn().map(|child| child.id())
+    })
+}
+
+/// When [`started`] lists its child in [`CHILDREN`].
+#[derive(Clone, Copy)]
+enum Listing {
+    /// Locked across the spawn: a child started off the loop that exits at once is listed before
+    /// the loop's `reap_children` can look for it. Dropping a `Child` does not reap.
+    AcrossSpawn,
+    /// Once spawned: the child waits on its folder's mount and its scope before the exec, and the
+    /// lock would hold the loop's reaping that long.
+    AfterSpawn,
 }
 
 fn started(
     what: &str,
     launch: Option<&Launch>,
+    listing: Listing,
     spawn: impl FnOnce() -> std::io::Result<u32>,
 ) -> std::io::Result<u32> {
     let turns = launch.map(|l| l.turns);
@@ -1407,12 +1428,19 @@ fn started(
         }
         return Ok(pid as u32);
     }
-    // Held across the spawn: a child started off the loop that exits at once is listed before
-    // the loop's `reap_children` can look for it. Dropping a `Child` does not reap.
-    let mut children = lock(&CHILDREN);
-    let pid = spawn()?;
-    children.push((pid as libc::pid_t, what.to_string()));
-    drop(children);
+    let pid = match listing {
+        Listing::AcrossSpawn => {
+            let mut children = lock(&CHILDREN);
+            let pid = spawn()?;
+            children.push((pid as libc::pid_t, what.to_string()));
+            pid
+        }
+        Listing::AfterSpawn => {
+            let pid = spawn()?;
+            lock(&CHILDREN).push((pid as libc::pid_t, what.to_string()));
+            pid
+        }
+    };
     if let Some(turns) = turns {
         crate::mapfocus::grant(pid as i32, turns);
     }
@@ -2858,6 +2886,33 @@ mod tests {
             String::from_utf8(out.stdout).unwrap().trim(),
             original.rlim_cur.to_string(),
             "a forked helper starts with the original limit"
+        );
+    }
+
+    #[test]
+    fn a_start_waiting_on_its_folder_leaves_the_children_free_to_reap() {
+        use std::sync::mpsc::channel;
+        let (entered, waiting) = channel();
+        let (release, released) = channel::<()>();
+        let start = std::thread::spawn(move || {
+            started("hung", None, Listing::AfterSpawn, || {
+                entered.send(()).expect("the test waits");
+                let _ = released.recv();
+                Err(std::io::Error::from_raw_os_error(libc::EIO))
+            })
+        });
+        waiting.recv().expect("the spawn began");
+        let (looked, answer) = channel();
+        std::thread::spawn(move || {
+            let _ = looked.send(running(u32::MAX));
+        });
+        let free = answer.recv_timeout(std::time::Duration::from_secs(10));
+        release.send(()).expect("the start waits");
+        assert!(start.join().expect("no panic").is_err());
+        assert_eq!(
+            free,
+            Ok(false),
+            "the loop's reaping reads the children meanwhile"
         );
     }
 

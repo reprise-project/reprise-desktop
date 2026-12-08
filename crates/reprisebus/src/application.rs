@@ -135,7 +135,7 @@ async fn activate_under(
 }
 
 /// Whether error `e` proves no handler saw the call.
-fn nothing_took(e: &zbus::Error) -> bool {
+pub(crate) fn nothing_took(e: &zbus::Error) -> bool {
     const UNHANDLED: [&str; 5] = [
         "org.freedesktop.DBus.Error.ServiceUnknown",
         "org.freedesktop.DBus.Error.NameHasNoOwner",

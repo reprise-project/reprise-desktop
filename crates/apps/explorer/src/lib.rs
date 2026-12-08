@@ -3008,15 +3008,16 @@ impl Explorer {
         }
     }
 
-    /// Starts the oldest launch waiting with `handoff`, the token its reply asked for. The spawn
-    /// runs on a listing thread: it waits for the child's chdir, which never returns on a dead
-    /// mount, and a run's for its app scope on the session bus.
+    /// Starts the oldest launch waiting with `handoff`, the token its reply asked for, or by
+    /// Reprise ([`repriseapp::start_handed`]). The spawn runs on a listing thread: it waits for the
+    /// child's chdir, which never returns on a dead mount, and a run's for its app scope on the
+    /// session bus.
     pub(crate) fn launch(&mut self, handoff: Handoff, ctx: &mut Ctx) -> Reply {
         match self.launches.pop_front() {
             None => Reply::none(),
             Some(Launch::Terminal(argv, dir)) => {
                 let job = self.spawn_read(ctx, move || {
-                    if let Err(e) = repriseapp::spawn_handed(&argv, Some(&dir), None, &handoff) {
+                    if let Err(e) = repriseapp::start_handed(&argv, Some(&dir), None, &handoff) {
                         log::warn!("explorer: terminal {argv:?} in {}: {e}", dir.display());
                     }
                 });
@@ -3027,7 +3028,7 @@ impl Explorer {
                 let dir = path.parent().map(Path::to_path_buf);
                 let run = move || {
                     let ran =
-                        repriseapp::spawn_handed(&argv, dir.as_deref(), scope.as_ref(), &handoff);
+                        repriseapp::start_handed(&argv, dir.as_deref(), scope.as_ref(), &handoff);
                     Opened::Ran(ran)
                 };
                 self.open_off_loop(path, run, ctx)
@@ -3041,16 +3042,26 @@ impl Explorer {
             }) => {
                 let at = argv.first().map(PathBuf::from).unwrap_or_default();
                 let run = move || {
-                    let bus = bus.and_then(|b| reprisefs::apps::bus_start(&b.0, &argv, &b.1));
-                    if let Some(bus) = bus {
-                        use reprisebus::application::{Outcome, activate_blocking};
-                        if activate_blocking(&bus.name, &bus.uris, &handoff) == Outcome::Handed {
-                            return Opened::Ran(Ok(()));
+                    let start = reprisebus::tray::Start {
+                        argv: argv.clone(),
+                        dir: dir.clone(),
+                        app: scope.as_ref().map(|a| a.as_str().to_string()),
+                        entry: bus.is_some(),
+                        by_key: handoff.by_key,
+                    };
+                    let started = repriseapp::start_by_reprise(&start).unwrap_or_else(|| {
+                        let bus = bus.and_then(|b| reprisefs::apps::bus_start(&b.0, &argv, &b.1));
+                        if let Some(bus) = bus {
+                            use reprisebus::application::{Outcome, activate_blocking};
+                            if activate_blocking(&bus.name, &bus.uris, &handoff) == Outcome::Handed
+                            {
+                                return Ok(());
+                            }
+                            log::info!("explorer: {} took no start", bus.name);
                         }
-                        log::info!("explorer: {} took no start", bus.name);
-                    }
-                    match repriseapp::spawn_handed(&argv, dir.as_deref(), scope.as_ref(), &handoff)
-                    {
+                        repriseapp::spawn_handed(&argv, dir.as_deref(), scope.as_ref(), &handoff)
+                    });
+                    match started {
                         Ok(()) => Opened::Ran(Ok(())),
                         Err(_) if dir.as_ref().is_some_and(|d| !d.is_dir()) => {
                             Opened::Open(Err(reprisefs::apps::ExecRefused {
@@ -3863,6 +3874,10 @@ impl App for Lazy {
 }
 
 impl repriseapp::Extended for Lazy {
+    fn starts_by_reprise(&self) -> bool {
+        true
+    }
+
     fn fonts_landed(&mut self, ctx: &mut Ctx) {
         if let Some(ex) = self.inner.as_mut() {
             ex.fonts_landed(ctx);

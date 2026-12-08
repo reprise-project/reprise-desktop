@@ -153,7 +153,7 @@ pub use look::{
 };
 #[doc(hidden)]
 pub use pastewait::{Held, PASTE_HOLD, PasteId, PasteWait};
-pub use reply::{Reply, spawn_handed, spawn_in};
+pub use reply::{Reply, spawn_handed, spawn_in, start_by_reprise, start_handed};
 pub use reprisefs::dropdata::{GNOME_FILES, URI_LIST};
 pub use reprisefs::fileclip::FileClip;
 pub use reprisekit;

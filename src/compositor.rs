@@ -1381,6 +1381,15 @@ pub struct ClientState {
 }
 
 impl ClientState {
+    /// The process at the other end of its socket as it connected.
+    pub fn peer_pid(&self) -> Option<i32> {
+        #[cfg(test)]
+        if self.pid.is_some() {
+            return self.pid;
+        }
+        self.sandbox.pid
+    }
+
     /// A client on `stream`, in the sandbox `context` when it came in on a
     /// sandbox's socket.
     pub fn of_stream(stream: &UnixStream, context: Option<crate::sandbox::Sandbox>) -> Self {

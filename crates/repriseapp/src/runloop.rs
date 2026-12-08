@@ -5,6 +5,7 @@ use crate::deliver::blink_target;
 use crate::fielddrop::FILE_NAME;
 use crate::look::{Look, publish_look, publish_theme, sized, text_for};
 use crate::reopen::reprise_reopen_v1;
+use crate::reply::BY_REPRISE;
 use crate::sizing::opening_size;
 use crate::tabgroup::reprise_tabs_v1;
 use crate::windows::TAB_GROUPS;
@@ -214,6 +215,11 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     let caption_manager = globals
         .bind::<reprise_caption_v1::RepriseCaptionV1, _, _>(&qh, 1..=1, NoEvents)
         .ok();
+    // Only Reprise offers reprise_caption_v1.
+    BY_REPRISE.store(
+        app.starts_by_reprise() && caption_manager.is_some(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     // Bound for its events alone: the object lives on without its handle.
     let _ = globals.bind::<crate::toolwin::reprise_tool_window_v1::RepriseToolWindowV1, _, _>(
         &qh,

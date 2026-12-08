@@ -21,6 +21,7 @@ use smithay::{
 };
 
 use crate::compositor::State;
+use crate::mutex::lock;
 use reprisefs::apps::{AppId, DesktopId};
 
 const TOKEN_LIFETIME: Duration = Duration::from_secs(30);
@@ -100,6 +101,27 @@ fn token_raises(
     }
 }
 
+/// Hands `argv`, started as `entry`, and `handoff` to the entry's running copy when
+/// [`reprisefs::apps::bus_start`] says how (with `files`, also a start that opens files). None
+/// when it does not; blocks on the bus, so for off the loop.
+fn hand_to_running(
+    entry: &reprisefs::apps::AppEntry,
+    argv: &[std::ffi::OsString],
+    terminal: &str,
+    handoff: &reprisebus::instance::Handoff,
+    files: bool,
+) -> Option<reprisebus::application::Outcome> {
+    use reprisebus::application::{Outcome, activate_blocking};
+    let bus =
+        reprisefs::apps::bus_start(entry, argv, terminal).filter(|b| files || b.uris.is_empty())?;
+    let handed = activate_blocking(&bus.name, &bus.uris, handoff);
+    match handed {
+        Outcome::Handed => log::info!("handed a start to the running {}", bus.name),
+        Outcome::NotThere => log::info!("{} took no start; starting it", bus.name),
+    }
+    Some(handed)
+}
+
 /// Set on every live token when a lock engages: trust minted before the lock is over.
 struct Revoked;
 
@@ -154,6 +176,8 @@ impl KeyboardTurn {
 pub struct Turns {
     /// Where the last press or key went: a client, or None for Reprise.
     last: Option<Option<ClientId>>,
+    /// The process of the client in `last`, read as the input went to it.
+    last_pid: Option<i32>,
     count: u64,
     /// When the last press or key went to a client.
     client_input: Option<Instant>,
@@ -173,17 +197,28 @@ impl Turns {
             self.client_input = Some(Instant::now());
         }
         let portal = || client.is_some_and(crate::sandbox::is_portal_client);
-        self.moved_to(client.map(|c| c.id()), portal);
+        if self.moved_to(client.map(|c| c.id()), portal) {
+            self.last_pid = (client.and_then(|c| c.get_data::<crate::compositor::ClientState>()))
+                .and_then(|d| d.peer_pid());
+        }
     }
 
-    /// What a turn is. A key into the window that kept the keyboard after a key to Reprise (a
-    /// launch by key) is one, so that launch's window opens behind (docs/security.md "Focus").
-    fn moved_to(&mut self, client: Option<ClientId>, portal: impl FnOnce() -> bool) {
+    /// What a turn is, and whether this input is one. A key into the window that kept the keyboard
+    /// after a key to Reprise (a launch by key) is one, so that launch's window opens behind
+    /// (docs/security.md "Focus").
+    fn moved_to(&mut self, client: Option<ClientId>, portal: impl FnOnce() -> bool) -> bool {
         if self.last.as_ref() == Some(&client) || portal() {
-            return;
+            return false;
         }
         self.last = Some(client);
         self.count += 1;
+        true
+    }
+
+    /// The process the user's last press or key went to, when it went to a program: no turn has
+    /// come since that program last heard the user.
+    pub fn last_pid(&self) -> Option<i32> {
+        self.last_pid
     }
 
     pub fn count(&self) -> u64 {
@@ -839,17 +874,9 @@ impl State {
             off.clone(),
         );
         let started = self.spawn_job(move || {
-            use reprisebus::application::{Outcome, activate_blocking};
-            let bus = reprisefs::apps::bus_start(&entry, &argv, &terminal)
-                .filter(|b| off == OffBus::Exec || b.uris.is_empty());
-            let handed = bus.map(|bus| {
-                let handed = activate_blocking(&bus.name, &bus.uris, &handoff);
-                match handed {
-                    Outcome::Handed => log::info!("handed a start to the running {}", bus.name),
-                    Outcome::NotThere => log::info!("{} took no start; starting it", bus.name),
-                }
-                handed
-            });
+            use reprisebus::application::Outcome;
+            let files = off == OffBus::Exec;
+            let handed = hand_to_running(&entry, &argv, &terminal, &handoff, files);
             Box::new(move |state: &mut State| match handed {
                 Some(Outcome::Handed) => {}
                 Some(Outcome::NotThere) => state.exec_app(&argv, &app, dir.as_deref(), &launch),
@@ -875,6 +902,68 @@ impl State {
             OffBus::Shell(cmd) => {
                 crate::spawn::spawn_in(&cmd, Some(app), &self.env, Some(launch));
             }
+        }
+    }
+
+    /// Makes `start` for Explorer as [`State::spawn_app_activated`] makes a launch, while the asker
+    /// kept the keyboard ([`State::kept_keyboard`]), else with no token (docs/security.md "Focus").
+    /// Runs off the loop; `done` hears how it went, on the loop.
+    pub fn start_asked(
+        &mut self,
+        start: reprisebus::tray::Start,
+        lineage: &[i32],
+        session: Option<i32>,
+        done: impl FnOnce(std::io::Result<()>) + Send + 'static,
+    ) {
+        let launch = (self.kept_keyboard(lineage, session)).then(|| {
+            let mut launch = self.new_launch();
+            launch.by_key |= start.by_key;
+            launch
+        });
+        let app = start.app.as_deref().and_then(AppId::new);
+        let entry = (app.as_ref().filter(|_| start.entry)).and_then(|a| self.bus_entry(a));
+        let app = app.or_else(|| {
+            start
+                .argv
+                .first()
+                .and_then(|p| crate::spawn::program_app(p))
+        });
+        let (env, terminal) = (self.env.clone(), self.config.terminal.clone());
+        let (argv, dir) = (start.argv, start.dir);
+        let done = std::sync::Arc::new(std::sync::Mutex::new(Some(done)));
+        let answer = done.clone();
+        let queued = self.spawn_start_job(move || {
+            let handoff = reprisebus::instance::Handoff {
+                token: launch.as_ref().and_then(|l| l.token.clone()),
+                by_key: launch.as_ref().is_some_and(|l| l.by_key),
+            };
+            let handed = (entry.as_ref())
+                .and_then(|e| hand_to_running(e, &argv, &terminal, &handoff, true))
+                == Some(reprisebus::application::Outcome::Handed);
+            let started = match handed {
+                true => Ok(()),
+                false => crate::spawn::try_spawn_held(
+                    &argv,
+                    app.as_ref(),
+                    dir.as_deref(),
+                    &env,
+                    launch.as_ref(),
+                )
+                .map(drop),
+            };
+            if let Err(e) = &started {
+                log::warn!("start {:?} for Explorer: {e}", argv.first());
+            }
+            Box::new(move |state: &mut State| {
+                // A child that exited before its pid was recorded left a SIGCHLD that found nothing.
+                state.children_ended();
+                if let Some(done) = lock(&answer).take() {
+                    done(started);
+                }
+            })
+        });
+        if !queued && let Some(done) = lock(&done).take() {
+            done(Err(std::io::Error::other("no thread to start it on")));
         }
     }
 
@@ -2364,6 +2453,116 @@ pub(crate) mod tests {
         assert_eq!(h.state.turns.count(), before);
         let taken = crate::mapfocus::take_recorded_launch(&[PID], None, before);
         assert!(taken.is_some(), "the launch is still good");
+    }
+
+    /// Explorer's window, from this test's own process, holds the keyboard over another
+    /// program's larger `busy` and heard a key; starts stand for process `pid`. Jobs run on the
+    /// loop, so `Launch`'s start is recorded.
+    fn explorer_then_record(pid: i32) -> (Harness, (TestClient, Toplevel), (TestClient, Toplevel)) {
+        const KEY_A: u32 = 30;
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut other = h.connect_as(i32::MAX - 925);
+        let busy = h.map_toplevel(&mut other, "test.busy", 500, 400);
+        let mut ex = h.connect();
+        let explorer = h.map_toplevel(&mut ex, "reprise-explorer", 300, 200);
+        h.state.focus_window(explorer.id);
+        h.roundtrip(&mut ex);
+        tap(&mut h, KEY_A);
+        assert_eq!(
+            h.state.focused,
+            Some(explorer.id),
+            "Explorer has the keyboard"
+        );
+        crate::spawn::record_as(pid);
+        (h, (other, busy), (ex, explorer))
+    }
+
+    /// Explorer's box closes, as its OK asks for a start, and the keyboard falls back to `busy`.
+    fn explorer_box_closes(
+        h: &mut Harness,
+        (ex, explorer): (&mut TestClient, Toplevel),
+        busy: Toplevel,
+    ) {
+        ex.destroy(explorer);
+        h.roundtrip(ex);
+        assert_eq!(
+            h.state.focused,
+            Some(busy.id),
+            "the keyboard falls back to busy"
+        );
+    }
+
+    /// `org.reprise.Tray.Launch` of `true` from the process lineage `asker`: its answer.
+    fn explorer_starts(h: &mut Harness, asker: i32) -> reprisebus::tray::StartedWire {
+        let (reply, answer) = async_channel::bounded(1);
+        let start = reprisebus::tray::Start {
+            argv: vec!["true".into()],
+            ..Default::default()
+        };
+        let lineage = vec![asker];
+        let ev = crate::tray::TrayEvent::Launch {
+            start,
+            lineage,
+            session: None,
+            reply,
+        };
+        tray_event(h, ev);
+        assert_eq!(crate::spawn::recorded(), ["true"]);
+        answer.try_recv().expect("answered")
+    }
+
+    fn own_pid() -> i32 {
+        i32::try_from(std::process::id()).expect("a pid")
+    }
+
+    #[test]
+    fn a_program_explorer_starts_takes_the_keyboard_as_its_first_window_maps() {
+        const PID: i32 = i32::MAX - 921;
+        let (mut h, _busy, _ex) = explorer_then_record(PID);
+        assert_eq!(explorer_starts(&mut h, own_pid()), (0, String::new()));
+        let turns = h.state.turns.count();
+        let launch = crate::mapfocus::take_recorded_launch(&[PID], None, turns);
+        assert!(launch.is_some(), "stamped with the turn count of the ask");
+        crate::mapfocus::give_back(launch.expect("the launch"), turns);
+        assert!(first_window_focused(&mut h, PID));
+    }
+
+    #[test]
+    fn a_program_explorer_starts_maps_behind_after_a_click_into_another_program() {
+        const PID: i32 = i32::MAX - 922;
+        let (mut h, (mut other, busy), _ex) = explorer_then_record(PID);
+        explorer_starts(&mut h, own_pid());
+        user_click(&mut h, &mut other, busy, Corner::BottomRight);
+        assert!(!first_window_focused(&mut h, PID));
+        assert_eq!(h.state.focused, Some(busy.id), "busy keeps the keyboard");
+    }
+
+    #[test]
+    fn a_program_picked_in_an_explorer_box_that_closed_as_it_asked_takes_the_keyboard() {
+        const PID: i32 = i32::MAX - 926;
+        let (mut h, (_other, busy), (mut ex, explorer)) = explorer_then_record(PID);
+        explorer_box_closes(&mut h, (&mut ex, explorer), busy);
+        explorer_starts(&mut h, own_pid());
+        assert!(first_window_focused(&mut h, PID));
+    }
+
+    #[test]
+    fn a_start_asked_after_a_click_away_from_a_closed_explorer_box_maps_behind() {
+        const PID: i32 = i32::MAX - 927;
+        let (mut h, (mut other, busy), (mut ex, explorer)) = explorer_then_record(PID);
+        explorer_box_closes(&mut h, (&mut ex, explorer), busy);
+        user_click(&mut h, &mut other, busy, Corner::BottomRight);
+        explorer_starts(&mut h, own_pid());
+        assert!(!first_window_focused(&mut h, PID));
+    }
+
+    #[test]
+    fn a_start_asked_for_by_a_process_without_the_keyboard_maps_behind() {
+        const PID: i32 = i32::MAX - 923;
+        let (mut h, _busy, _ex) = explorer_then_record(PID);
+        assert_eq!(explorer_starts(&mut h, i32::MAX - 924), (0, String::new()));
+        assert!(!first_window_focused(&mut h, PID));
     }
 
     #[test]

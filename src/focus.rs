@@ -546,14 +546,20 @@ impl State {
     }
 
     /// A trusted token for a window opened for the process `lineage` and `session` describe while
-    /// it holds the keyboard ([`crate::mapfocus::holds_focus`]) or runs in a multiplexer pane its
-    /// terminal serves ([`crate::mapfocus::serves_multiplexer`]); None under the lock. It raises
-    /// a window only until the user turns to another program.
+    /// it holds the keyboard ([`State::holds_keyboard`]). It raises a window only until the user
+    /// turns to another program.
     pub fn token_for_focus_holder(
         &mut self,
         lineage: &[i32],
         session: Option<i32>,
     ) -> Option<String> {
+        (self.holds_keyboard(lineage, session)).then(|| self.new_activation_token())
+    }
+
+    /// Whether the process `lineage` and `session` describe holds the keyboard
+    /// ([`crate::mapfocus::holds_focus`]) or runs in a multiplexer pane its terminal serves
+    /// ([`crate::mapfocus::serves_multiplexer`]); never under the lock.
+    pub fn holds_keyboard(&self, lineage: &[i32], session: Option<i32>) -> bool {
         let reprise = self.dialogs.active || self.bar_shared.keys.is_some();
         let window = (self.focused)
             .filter(|&f| self.win(f).is_some_and(|f| f.mapped && !f.hidden()))
@@ -562,11 +568,22 @@ impl State {
                 ..Default::default()
             });
         let holder = crate::mapfocus::holder(reprise, window);
-        let holds = !self.desktop_locked()
+        !self.desktop_locked()
             && (crate::mapfocus::holds_focus(lineage, session, holder)
                 || (holder.and_then(|h| h.pid))
-                    .is_some_and(|f| crate::mapfocus::serves_multiplexer(lineage, f)));
-        holds.then(|| self.new_activation_token())
+                    .is_some_and(|f| crate::mapfocus::serves_multiplexer(lineage, f)))
+    }
+
+    /// [`State::holds_keyboard`], or the process `lineage` and `session` describe heard the user's
+    /// last press or key: its box may have closed as it asked, and the keyboard falling back to
+    /// another window is no turn.
+    pub fn kept_keyboard(&self, lineage: &[i32], session: Option<i32>) -> bool {
+        let heard = crate::mapfocus::Holder {
+            pid: self.turns.last_pid(),
+            ..Default::default()
+        };
+        self.holds_keyboard(lineage, session)
+            || !self.desktop_locked() && crate::mapfocus::holds_focus(lineage, session, Some(heard))
     }
 
     /// Stack `w` just under the focused window and everything it owns, and next

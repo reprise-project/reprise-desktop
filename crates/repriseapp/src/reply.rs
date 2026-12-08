@@ -24,6 +24,45 @@ pub fn spawn_in(
     spawn_handed(argv, dir, scope, &Handoff::default())
 }
 
+pub(crate) static BY_REPRISE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this program's starts go to Reprise ([`Extended::starts_by_reprise`] under Reprise):
+/// the host then asks for no token for them, and `Event::Handoff`s come tokenless.
+///
+/// [`Extended::starts_by_reprise`]: crate::Extended::starts_by_reprise
+pub(crate) fn by_reprise() -> bool {
+    BY_REPRISE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Asks Reprise to make `start` when this program's starts go there ([`by_reprise`]): its first
+/// window then takes the keyboard only until the user turns elsewhere
+/// ([`reprisebus::tray::launch`]). None when they do not, or Reprise did not take it; the caller
+/// then starts it itself. Blocks on the start, so for off the loop.
+pub fn start_by_reprise(start: &reprisebus::tray::Start) -> Option<std::io::Result<()>> {
+    by_reprise()
+        .then(|| reprisebus::tray::launch(start))
+        .flatten()
+}
+
+/// [`spawn_handed`] for a start made for the user, which goes to Reprise first
+/// ([`start_by_reprise`]). Blocks on the start, so for off the loop.
+pub fn start_handed(
+    argv: &[OsString],
+    dir: Option<&Path>,
+    scope: Option<&AppId>,
+    handoff: &Handoff,
+) -> std::io::Result<()> {
+    let start = reprisebus::tray::Start {
+        argv: argv.to_vec(),
+        dir: dir.map(Path::to_path_buf),
+        app: scope.map(|a| a.as_str().to_string()),
+        entry: false,
+        by_key: handoff.by_key,
+    };
+    start_by_reprise(&start).unwrap_or_else(|| spawn_handed(argv, dir, scope, handoff))
+}
+
 /// [`spawn_in`] handed `handoff` ([`Handoff::apply`]): an `Event::Handoff`'s, for a program that
 /// starts a process itself in place of [`Reply::spawn`] (off the loop, or to report the exec's
 /// error), or the token a request carried.
@@ -60,7 +99,7 @@ pub(crate) fn spawn_reported(
         reprisefs::deadline::not_responding(false, false),
     );
     let start = move || {
-        let e = spawn_then(&argv, Some(&dir), None, &handoff, |_| {}).err()?;
+        let e = start_handed(&argv, Some(&dir), None, &handoff).err()?;
         log::warn!("spawn {argv:?} in {}: {e}", dir.display());
         let name = started_name(&apps, &argv);
         let text = match dir.is_dir() {

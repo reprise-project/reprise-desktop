@@ -213,6 +213,14 @@ pub enum TrayEvent {
         session: Option<i32>,
         reply: async_channel::Sender<String>,
     },
+    /// `org.reprise.Tray.Launch` from Explorer, by its process `lineage` and `session`, answered
+    /// on `reply` once started ([`crate::State::start_asked`]).
+    Launch {
+        start: reprisebus::tray::Start,
+        lineage: Vec<i32>,
+        session: Option<i32>,
+        reply: async_channel::Sender<reprisebus::tray::StartedWire>,
+    },
     /// reprise-netagent's `call` on `reprise.View`, answered on `reply`
     /// ([`crate::State::keyring_call`]).
     KeyringGrant {
@@ -1128,6 +1136,17 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
                 }
             );
             let _ = reply.try_send(token.unwrap_or_default());
+            false
+        }
+        TrayEvent::Launch {
+            start,
+            lineage,
+            session,
+            reply,
+        } => {
+            state.start_asked(start, &lineage, session, move |started| {
+                let _ = reply.try_send(reprisebus::tray::started_wire(&started));
+            });
             false
         }
         TrayEvent::KeyringGrant { call, reply } => {
