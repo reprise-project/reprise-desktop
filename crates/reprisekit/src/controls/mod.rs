@@ -2,6 +2,7 @@
 //! widgets through `look::widgets`.
 
 pub mod aboutbox;
+pub mod accel;
 pub mod addfinger;
 pub mod addressbar;
 pub mod arrange;

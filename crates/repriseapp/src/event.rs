@@ -1,4 +1,5 @@
 use crate::{Actions, DragAction, Dropped, FileClip, Offered, heads};
+use reprisekit::controls::hotkey;
 use reprisekit::textedit::EditKey;
 use std::path::PathBuf;
 use zeroize::Zeroize;
@@ -35,6 +36,18 @@ pub struct Mods {
     pub ctrl: bool,
     pub shift: bool,
     pub alt: bool,
+}
+
+/// The kit's modifiers for these; `Mods` does not carry Super, so `logo` is up.
+impl From<Mods> for hotkey::Mods {
+    fn from(m: Mods) -> hotkey::Mods {
+        hotkey::Mods {
+            logo: false,
+            ctrl: m.ctrl,
+            alt: m.alt,
+            shift: m.shift,
+        }
+    }
 }
 
 /// The last position the host gave [`Extended::pointer_at`](crate::Extended::pointer_at), for a

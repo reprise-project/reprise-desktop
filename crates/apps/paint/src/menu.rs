@@ -4,6 +4,7 @@ use super::*;
 use crate::dialogs::{Fx, Kind};
 use repriseapp::picture::Effect;
 use reprisefs::stillfile::{PngLevel, Still};
+use reprisekit::controls::accel::{self, Accel};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::textedit::keysym;
 
@@ -18,6 +19,33 @@ const KP_0: u32 = 0xffb0;
 fn mi(label: &str, shortcut: Option<&str>) -> MenuItem {
     MenuItem::item(label).shortcut(shortcut.map(str::to_string))
 }
+
+/// The Ctrl keys that run a row without the menu, and the shortcut text of those rows.
+const KEYS: &[(Accel, (usize, usize))] = &[
+    (Accel::ctrl(0x6e), (title::FILE, row::NEW)),
+    (Accel::ctrl(0x6f), (title::FILE, row::OPEN)),
+    (Accel::ctrl(0x73), (title::FILE, row::SAVE)),
+    (Accel::ctrl_shift(0x73), (title::FILE, row::SAVE_AS)),
+    (Accel::ctrl(0x70), (title::FILE, row::PRINT)),
+    (Accel::ctrl(0x7a), (title::EDIT, row::UNDO)),
+    (Accel::ctrl(0x79), (title::EDIT, row::REDO)),
+    (Accel::ctrl_shift(0x7a), (title::EDIT, row::REDO)),
+    (Accel::ctrl(0x78), (title::EDIT, row::CUT)),
+    (Accel::ctrl(0x63), (title::EDIT, row::COPY)),
+    (Accel::ctrl(0x76), (title::EDIT, row::PASTE)),
+    (Accel::ctrl(0x61), (title::EDIT, row::SELECT_ALL)),
+    // Shift is free on the edit keys, as in the text box.
+    (Accel::ctrl_shift(0x78), (title::EDIT, row::CUT)),
+    (Accel::ctrl_shift(0x63), (title::EDIT, row::COPY)),
+    (Accel::ctrl_shift(0x76), (title::EDIT, row::PASTE)),
+    (Accel::ctrl_shift(0x61), (title::EDIT, row::SELECT_ALL)),
+    (Accel::ctrl(0x67), (title::VIEW, row::GRID)),
+    (Accel::ctrl(0x72), (title::IMAGE, row::FLIP)),
+    (Accel::ctrl(0x77), (title::IMAGE, row::STRETCH)),
+    (Accel::ctrl(0x69), (title::IMAGE, row::INVERT)),
+    (Accel::ctrl(0x65), (title::IMAGE, row::ATTRIBUTES)),
+    (Accel::ctrl_shift(0x6e), (title::IMAGE, row::CLEAR_IMAGE)),
+];
 
 pub(crate) mod title {
     pub const FILE: usize = 0;
@@ -79,16 +107,16 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
         (
             tr!("menu-file"),
             vec![
-                mi(&tr!("menu-new"), Some("Ctrl+N")),
-                mi(&tr!("menu-open"), Some("Ctrl+O")),
-                mi(&tr!("menu-save"), Some("Ctrl+S")),
-                mi(&tr!("menu-save-as"), None),
+                accel::item(&tr!("menu-new"), KEYS, (title::FILE, row::NEW)),
+                accel::item(&tr!("menu-open"), KEYS, (title::FILE, row::OPEN)),
+                accel::item(&tr!("menu-save"), KEYS, (title::FILE, row::SAVE)),
+                accel::item(&tr!("menu-save-as"), KEYS, (title::FILE, row::SAVE_AS)),
                 MenuItem::Separator,
                 mi(&tr!("menu-background"), None),
                 MenuItem::Separator,
                 mi(&tr!("menu-page-setup"), None),
                 mi(&tr!("menu-print-preview"), None),
-                mi(&tr!("menu-print"), Some("Ctrl+P")),
+                accel::item(&tr!("menu-print"), KEYS, (title::FILE, row::PRINT)),
                 MenuItem::Separator,
                 mi(&tr!("menu-exit"), None),
             ],
@@ -96,14 +124,18 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
         (
             tr!("menu-edit"),
             vec![
-                mi(&tr!("menu-undo"), Some("Ctrl+Z")),
-                mi(&tr!("menu-redo"), Some("Ctrl+Y")),
+                accel::item(&tr!("menu-undo"), KEYS, (title::EDIT, row::UNDO)),
+                accel::item(&tr!("menu-redo"), KEYS, (title::EDIT, row::REDO)),
                 MenuItem::Separator,
-                mi(&tr!("menu-cut"), Some("Ctrl+X")),
-                mi(&tr!("menu-copy"), Some("Ctrl+C")),
-                mi(&tr!("menu-paste"), Some("Ctrl+V")),
+                accel::item(&tr!("menu-cut"), KEYS, (title::EDIT, row::CUT)),
+                accel::item(&tr!("menu-copy"), KEYS, (title::EDIT, row::COPY)),
+                accel::item(&tr!("menu-paste"), KEYS, (title::EDIT, row::PASTE)),
                 mi(&tr!("menu-clear-selection"), Some("Del")),
-                mi(&tr!("menu-select-all"), Some("Ctrl+A")),
+                accel::item(
+                    &tr!("menu-select-all"),
+                    KEYS,
+                    (title::EDIT, row::SELECT_ALL),
+                ),
                 MenuItem::Separator,
                 mi(&tr!("menu-copy-to"), None),
                 mi(&tr!("menu-paste-from"), None),
@@ -116,7 +148,7 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 mi(&tr!("menu-zoom-out"), Some("Ctrl+-")),
                 mi(&tr!("menu-actual-size"), Some("Ctrl+0")),
                 MenuItem::Separator,
-                mi(&tr!("menu-grid"), Some("Ctrl+G")),
+                accel::item(&tr!("menu-grid"), KEYS, (title::VIEW, row::GRID)),
                 mi(&tr!("menu-text-toolbar"), None),
                 mi(&tr!("menu-status-bar"), None),
             ],
@@ -124,11 +156,19 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
         (
             tr!("menu-image"),
             vec![
-                mi(&tr!("menu-flip-rotate"), Some("Ctrl+R")),
-                mi(&tr!("menu-stretch"), Some("Ctrl+W")),
-                mi(&tr!("menu-invert"), Some("Ctrl+I")),
-                mi(&tr!("menu-attributes"), Some("Ctrl+E")),
-                mi(&tr!("menu-clear-image"), Some("Ctrl+Shift+N")),
+                accel::item(&tr!("menu-flip-rotate"), KEYS, (title::IMAGE, row::FLIP)),
+                accel::item(&tr!("menu-stretch"), KEYS, (title::IMAGE, row::STRETCH)),
+                accel::item(&tr!("menu-invert"), KEYS, (title::IMAGE, row::INVERT)),
+                accel::item(
+                    &tr!("menu-attributes"),
+                    KEYS,
+                    (title::IMAGE, row::ATTRIBUTES),
+                ),
+                accel::item(
+                    &tr!("menu-clear-image"),
+                    KEYS,
+                    (title::IMAGE, row::CLEAR_IMAGE),
+                ),
                 mi(&tr!("menu-crop"), None),
                 MenuItem::Separator,
                 mi(&tr!("menu-grayscale"), None),
@@ -284,30 +324,15 @@ impl Paint {
 
     /// The keys that reach a row without the menu.
     pub(crate) fn accel(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
-        let (t, r) = if k.mods.ctrl {
-            match (k.sym | 0x20, k.mods.shift) {
-                (0x6e, true) => (title::IMAGE, row::CLEAR_IMAGE),
-                (0x6e, false) => (title::FILE, row::NEW),
-                (0x6f, _) => (title::FILE, row::OPEN),
-                (0x73, _) => (title::FILE, row::SAVE),
-                (0x70, _) => (title::FILE, row::PRINT),
-                (0x7a, _) => (title::EDIT, row::UNDO),
-                (0x79, _) => (title::EDIT, row::REDO),
-                (0x78, _) => (title::EDIT, row::CUT),
-                (0x63, _) => (title::EDIT, row::COPY),
-                (0x76, _) => (title::EDIT, row::PASTE),
-                (0x61, _) => (title::EDIT, row::SELECT_ALL),
-                (0x67, _) => (title::VIEW, row::GRID),
-                (0x72, _) => (title::IMAGE, row::FLIP),
-                (0x77, _) => (title::IMAGE, row::STRETCH),
-                (0x69, _) => (title::IMAGE, row::INVERT),
-                (0x65, _) => (title::IMAGE, row::ATTRIBUTES),
-                _ => match k.sym {
-                    PLUS | EQUAL | KP_ADD => (title::VIEW, row::ZOOM_IN),
-                    MINUS | KP_SUBTRACT => (title::VIEW, row::ZOOM_OUT),
-                    ZERO | KP_0 => (title::VIEW, row::ACTUAL_SIZE),
-                    _ => return None,
-                },
+        let (t, r) = if let Some(at) = accel::find(KEYS, k.mods.into(), k.sym) {
+            at
+        } else if k.mods.ctrl {
+            // Plus is Shift+= on most layouts, so Shift is free here.
+            match k.sym {
+                PLUS | EQUAL | KP_ADD => (title::VIEW, row::ZOOM_IN),
+                MINUS | KP_SUBTRACT => (title::VIEW, row::ZOOM_OUT),
+                ZERO | KP_0 => (title::VIEW, row::ACTUAL_SIZE),
+                _ => return None,
             }
         } else {
             match k.sym {
