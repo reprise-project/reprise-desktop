@@ -408,6 +408,8 @@ pub fn wrap_edit(text: &TextRenderer, name: &str, max_w: i32, size_px: u32) -> V
 
 pub struct EditLayout {
     pub rect: Rect,
+    /// How far apart the lines are: at least far enough that the font's descenders clear the
+    /// next line's highlight.
     pub step: i32,
     pub lines: Vec<EditLine>,
 }
@@ -453,6 +455,15 @@ impl EditLine {
     }
 }
 
+/// The letters whose ink sets how far below its baseline a rename line reaches.
+const DESCENDERS: &str = "gjpqy";
+
+/// The pen a label or rename line draws its `font` px text in is this tall at scale `s` and text
+/// units `u`; the text's line is centred in it.
+fn line_h(font: u32, s: i32, u: TextUnits) -> i32 {
+    font as i32 + u.len(3) * s
+}
+
 /// How much narrower than its cell a rename box wraps its text.
 pub(crate) const EDIT_WRAP_INSET: i32 = 8;
 /// How much wider than its widest line a rename box is.
@@ -461,19 +472,21 @@ pub(crate) const EDIT_BOX_PAD: i32 = 12;
 /// The rename box for `edit` in `cell` at `theme.scale`, under its icon: text wrapped and
 /// centred in a white box with a 1 px border, never narrower than 30 px.
 pub fn edit_layout(theme: &Theme, text: &TextRenderer, edit: &TextEdit, cell: Cell) -> EditLayout {
-    edit_layout_at(theme.scale.max(1), theme.fonts.size_px, text, edit, cell)
+    let s = theme.scale.max(1);
+    edit_layout_at(s, theme.fonts.size_px, theme.text, text, edit, cell)
 }
 
-/// [`edit_layout`] at scale `s` with `font` px text.
+/// [`edit_layout`] at scale `s` with `font` px text at text units `u`.
 pub fn edit_layout_at(
     s: i32,
     font: u32,
+    u: TextUnits,
     text: &TextRenderer,
     edit: &TextEdit,
     cell: Cell,
 ) -> EditLayout {
     let size = cell.w * s;
-    let step = font as i32 + 2 * s;
+    let step = (font as i32 + 2 * s).max(edit_ink_bottom(s, font, u, text, &edit.text));
     let ranges = wrap_edit(text, &edit.text, size - EDIT_WRAP_INSET * s, font);
     let widths: Vec<i32> = ranges
         .iter()
@@ -504,6 +517,15 @@ pub fn edit_layout_at(
         });
     }
     EditLayout { rect, step, lines }
+}
+
+/// How far under a rename line's top its ink can reach: below the baseline `draw_edit` puts
+/// its text on, the font's descenders or `name`'s own glyphs (a fallback face's marks).
+fn edit_ink_bottom(s: i32, font: u32, u: TextUnits, text: &TextRenderer, name: &str) -> i32 {
+    let pen = Rect::new(0, 0, 0, line_h(font, s, u));
+    let baseline = text.baseline(pen, false, font).unwrap_or(font as i32);
+    let below = text.ink_below(DESCENDERS, false, font);
+    baseline + below.max(text.ink_below(name, false, font))
 }
 
 impl EditLayout {
@@ -546,7 +568,7 @@ pub(crate) fn draw_edit(
     let s = theme.scale.max(1);
     let cs = &theme.colors;
     let font = theme.fonts.size_px;
-    let line_h = font as i32 + theme.text.len(3) * s;
+    let line_h = line_h(font, s, theme.text);
     let unfocused;
     let own = if caret_state.focused() {
         own
@@ -579,8 +601,13 @@ pub(crate) fn draw_edit(
         let ly = l.y;
         let pen = Rect::new(l.x, ly, l.width, line_h);
         // The line runs across the box inside its border, so its end glyphs keep their pens
-        // at scale 2.
-        let line_r = Rect::new(r.x + s, ly, r.width - 2 * s, line_h);
+        // at scale 2; the last line runs down to the border, so a glyph hanging past the
+        // descenders keeps its ink.
+        let h = match i + 1 == lay.lines.len() {
+            true => r.bottom() - s - ly,
+            false => line_h.max(lay.step),
+        };
+        let line_r = Rect::new(r.x + s, ly, r.width - 2 * s, h);
         let (a, b) = (sel.start.max(l.start), sel.end.min(end + 1));
         let ga = a.min(end);
         let glyphs = ga - l.start..b.min(end).max(ga) - l.start;
@@ -776,7 +803,7 @@ pub fn draw_cell_at(
     }
 
     let font = theme.fonts.size_px;
-    let line_h = font as i32 + theme.text.len(3) * s;
+    let line_h = line_h(font, s, theme.text);
 
     if let Some((own, caret_state)) = rename {
         draw_edit(c, theme, text, own, caret_state, |edit| {
@@ -1075,8 +1102,8 @@ pub struct AccessIcon<'a, K> {
 /// order the arrows walk the grid: down each column, the columns left to right. An option offers
 /// Focus and Click, which the host carries out as a click and a double click, and
 /// ShowContextMenu. A rename in progress (`rename`, the icon's index and edit, laid out with `px`
-/// text in `cell`) is a text input under its option. Returns the node with the focus: the rename
-/// field, else the focused icon, else the list.
+/// text at units `u` in `cell`) is a text input under its option. Returns the node with the
+/// focus: the rename field, else the focused icon, else the list.
 #[allow(clippy::too_many_arguments)]
 pub fn access(
     tree: &mut Tree,
@@ -1088,6 +1115,7 @@ pub fn access(
     rename: Option<(usize, &TextEdit)>,
     text: &TextRenderer,
     px: u32,
+    u: TextUnits,
     cell: Cell,
 ) -> NodeId {
     let mut n = access::titled(Role::ListBox, area, name);
@@ -1110,7 +1138,7 @@ pub fn access(
             focus = id;
         }
         if let Some((_, edit)) = rename.filter(|(k, _)| *k == i) {
-            let r = edit_layout_at(1, px, text, edit, cell).rect;
+            let r = edit_layout_at(1, px, u, text, edit, cell).rect;
             let r = Rect::new(icon.cell.x + r.x, icon.cell.y + r.y, r.width, r.height);
             field = Some(crate::classic::widgets::access_edit(
                 edit, 0, false, r, true, text, px, tree, id, "rename",
@@ -1905,6 +1933,55 @@ mod tests {
                 c.get(x, y),
                 0xFF000000,
                 "scale {s}: border under the last line"
+            );
+        }
+    }
+
+    /// At 150% text, scale 1 and 2, a selected rename line's descenders draw whole: the next
+    /// line's highlight leaves the last row they ink when drawn alone.
+    #[test]
+    fn a_grown_rename_lines_descenders_clear_the_next_lines_highlight() {
+        crate::pins::fonts();
+        let t = text();
+        let name = "gyp gyp gyp gyp gyp gyp gyp gyp";
+        for s in [1, 2] {
+            let theme = Theme::default().with_text_size(150).scaled(s);
+            let cell = Cell::grown(theme.text);
+            let draw = |edit: &TextEdit| {
+                let lay = edit_layout(&theme, &t, edit, cell);
+                let r = lay.rect;
+                let extra = (-r.x).max(r.right() - cell.w * s).max(0);
+                let rename = Some((edit, Caret::Hidden));
+                let c = draw_cell(
+                    &theme,
+                    &t,
+                    name,
+                    None,
+                    false,
+                    CellMark::default(),
+                    rename,
+                    None,
+                );
+                (lay, extra, c)
+            };
+            let all = TextEdit::new(name, true);
+            let (lay, extra, c) = draw(&all);
+            assert!(lay.lines.len() >= 2, "scale {s}: two lines or more");
+            let first = &lay.lines[0];
+            let (alone, ax, c1) = draw(&TextEdit::new(first.text.clone(), false));
+            assert_eq!(alone.lines.len(), 1, "scale {s}: the first line alone");
+            let window = theme.colors.window.argb();
+            let inside = alone.rect.inset(s);
+            let inked = |y: i32| (inside.x..inside.right()).any(|x| c1.get(x + ax, y) != window);
+            let last = (first.y..inside.bottom())
+                .rev()
+                .find(|&y| inked(y))
+                .unwrap();
+            let lit = theme.colors.hilight.argb();
+            let x = first.x + extra..first.x + extra + first.width;
+            assert!(
+                x.clone().any(|x| c.get(x, last) != lit),
+                "scale {s}: the first line keeps its descenders' last row {last}"
             );
         }
     }
@@ -3164,7 +3241,17 @@ mod tests {
         let cell = Cell::grown(TextUnits::default());
         let area = Rect::new(0, 0, 800, 570);
         let focus = access(
-            &mut tree, ROOT, area, "Desktop", &icons, &selection, None, &t, 11, cell,
+            &mut tree,
+            ROOT,
+            area,
+            "Desktop",
+            &icons,
+            &selection,
+            None,
+            &t,
+            11,
+            TextUnits::ONE,
+            cell,
         );
         let list = tree.find(Role::ListBox, "Desktop").expect("the list");
         assert!(tree.get(list).is_some_and(|n| n.is_multiselectable()));
@@ -3201,6 +3288,7 @@ mod tests {
             Some((1, &edit)),
             &t,
             11,
+            TextUnits::ONE,
             cell,
         );
         let field = tree.get(focus).expect("the rename field");
