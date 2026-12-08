@@ -3535,6 +3535,21 @@ fn a_copy_reads_the_mount_table_again_only_when_stale_or_missing_its_device() {
 }
 
 #[test]
+fn a_files_mount_id_names_the_mount_it_is_on() {
+    let t = tempfile::tempdir().unwrap();
+    let path = t.path().canonicalize().unwrap();
+    let id = super::fileio::mount_id(&fs::File::open(&path).unwrap()).expect("a mount id");
+    let info = fs::read("/proc/self/mountinfo").unwrap();
+    let point = crate::places::mount_point_by_id(&info, id).expect("the table lists the mount");
+    assert!(
+        path.starts_with(&point),
+        "{} on {}",
+        path.display(),
+        point.display()
+    );
+}
+
+#[test]
 fn copy_new_keeps_a_read_only_launcher_trusted() {
     use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();

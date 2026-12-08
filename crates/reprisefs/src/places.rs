@@ -600,10 +600,36 @@ pub(crate) fn mount_points(mountinfo: &[u8], dev: u64) -> impl Iterator<Item = P
     })
 }
 
-/// Whether device `dev` is mounted as a drive, under `/run/media` or `/media` where udisks
-/// mounts the drives a user plugs in or opens, per `mountinfo`.
+/// The mount point of the mount with id `id` (a line's first field, `statx`'s `stx_mnt_id`) in
+/// `mountinfo`. Exact where a device number is not: every btrfs subvolume has a dev of its own.
+pub(crate) fn mount_point_by_id(mountinfo: &[u8], id: u64) -> Option<PathBuf> {
+    let want = id.to_string();
+    mountinfo.split(|&b| b == b'\n').find_map(|line| {
+        let mut fields = line.split(|&b| b == b' ');
+        let mount_id = fields.next()?;
+        let mount = fields.nth(3)?;
+        (mount_id == want.as_bytes()).then(|| mount_path(mount))
+    })
+}
+
+/// Whether `mount_point` is under `/run/media` or `/media`, where udisks mounts the drives a user
+/// plugs in or opens.
+pub(crate) fn drive_mount(mount_point: &Path) -> bool {
+    mount_point.starts_with("/run/media") || mount_point.starts_with("/media")
+}
+
+/// Whether the mount with id `id` is a drive ([`drive_mount`]), per `mountinfo`. One the table
+/// cannot place (no id, no table, no line for it) counts as a drive, so its data is flushed.
+pub(crate) fn drive_mount_id(mountinfo: Option<&[u8]>, id: Option<u64>) -> bool {
+    let (Some(info), Some(id)) = (mountinfo, id) else {
+        return true;
+    };
+    mount_point_by_id(info, id).is_none_or(|point| drive_mount(&point))
+}
+
+/// Whether device `dev` is mounted as a drive ([`drive_mount`]), per `mountinfo`.
 pub(crate) fn drive_device(mountinfo: &[u8], dev: u64) -> bool {
-    mount_points(mountinfo, dev).any(|m| m.starts_with("/run/media") || m.starts_with("/media"))
+    mount_points(mountinfo, dev).any(|m| drive_mount(&m))
 }
 
 /// Where device `dev` is mounted when it is gvfs's FUSE mount, per `mountinfo`.
@@ -1172,6 +1198,36 @@ mod tests {
         for dev in [(8, 2), (8, 3), (8, 4), (8, 99)] {
             assert!(!drive_device(info, libc::makedev(dev.0, dev.1)), "{dev:?}");
         }
+    }
+
+    #[test]
+    fn a_mount_is_found_by_its_id_where_btrfs_subvolumes_share_one_device() {
+        let info = b"36 1 0:35 /@ / rw - btrfs /dev/vda3 rw\n\
+            40 36 0:35 /@home /home rw - btrfs /dev/vda3 rw\n\
+            95 36 0:61 / /run/media/u/My\\040SSD rw - btrfs /dev/sdb1 rw\n";
+        let point = |id| mount_point_by_id(info, id);
+        assert_eq!(point(36), Some(PathBuf::from("/")));
+        assert_eq!(point(40), Some(PathBuf::from("/home")));
+        assert_eq!(point(95), Some(PathBuf::from("/run/media/u/My SSD")));
+        assert_eq!(
+            point(3),
+            None,
+            "an id is matched whole, not as a prefix of 36"
+        );
+        assert_eq!(point(1), None, "the parent id is not the mount's");
+        assert!(drive_mount(&point(95).unwrap()));
+        assert!(!drive_mount(&point(40).unwrap()));
+    }
+
+    #[test]
+    fn a_mount_the_table_cannot_place_counts_as_a_drive() {
+        let info = &b"36 1 0:35 /@ / rw - btrfs /dev/vda3 rw\n\
+            95 36 0:61 / /run/media/u/SSD rw - btrfs /dev/sdb1 rw\n"[..];
+        assert!(!drive_mount_id(Some(info), Some(36)));
+        assert!(drive_mount_id(Some(info), Some(95)));
+        assert!(drive_mount_id(Some(info), Some(7)), "no line for the id");
+        assert!(drive_mount_id(None, Some(36)), "no table");
+        assert!(drive_mount_id(Some(info), None), "no mount id");
     }
 
     #[test]

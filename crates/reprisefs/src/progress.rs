@@ -351,15 +351,14 @@ impl Meter {
         self.wrote_file_on(file, len, windowed, crate::ops::on_a_drive);
     }
 
-    /// [`Meter::wrote_file`], `on_drive` saying whether a device is a drive.
+    /// [`Meter::wrote_file`], `on_drive` saying whether a file is on a drive.
     fn wrote_file_on(
         &self,
         file: &std::fs::File,
         len: u64,
         windowed: bool,
-        on_drive: impl FnOnce(u64) -> bool,
+        on_drive: impl FnOnce(&std::fs::File) -> bool,
     ) {
-        use std::os::unix::fs::MetadataExt;
         self.items.fetch_add(1, Ordering::Relaxed);
         self.stir();
         if windowed {
@@ -369,7 +368,7 @@ impl Meter {
         if piled < KICK_EVERY {
             return;
         }
-        if !file.metadata().is_ok_and(|m| on_drive(m.dev())) {
+        if !on_drive(file) {
             self.unflushed.store(0, Ordering::Relaxed);
             return;
         }
