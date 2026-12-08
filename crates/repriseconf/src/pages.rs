@@ -81,6 +81,17 @@ impl Hit {
             Hit::Label => None,
         }
     }
+
+    /// Where a page found by this hit sorts among a query's pages, best first: the label, a
+    /// keyword naming one control, another keyword, a control's label.
+    pub fn rank(self) -> u8 {
+        match self {
+            Hit::Label => 0,
+            Hit::Keyword(Some(_)) => 1,
+            Hit::Keyword(None) => 2,
+            Hit::Control(_) => 3,
+        }
+    }
 }
 
 /// A heading of the Settings list, over the entries [`GROUPS`] lists under it.
