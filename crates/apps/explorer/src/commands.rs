@@ -5,6 +5,8 @@ use crate::fileops::New;
 use crate::place::Place;
 use crate::{Explorer, Focus};
 use repriseapp::{Ctx, Reply};
+use reprisekit::controls::accel::Accel;
+use reprisekit::controls::hotkey::Mods;
 use reprisekit::controls::menu::{MenuItem, MenuTree};
 use reprisekit::controls::shellview::{Field, Mode};
 use reprisekit::raster::Canvas;
@@ -233,11 +235,41 @@ impl Menu {
     }
 }
 
-/// The letter a Latin letter keysym types, folded to lowercase: those
-/// keysyms are the letter's ASCII code.
-fn letter(sym: u32) -> Option<char> {
-    char::from_u32(sym | 0x20).filter(char::is_ascii_lowercase)
-}
+const ALT_D: Accel = Accel {
+    mods: Mods {
+        logo: false,
+        ctrl: false,
+        alt: true,
+        shift: false,
+    },
+    sym: 0x64,
+};
+
+/// The letter keys that run a command from anywhere in the window, and the shortcut text of
+/// the menu rows they run.
+pub const KEYS: &[(Accel, Command)] = &[
+    (Accel::ctrl(0x78), Command::Cut),
+    (Accel::ctrl(0x63), Command::Copy),
+    (Accel::ctrl_shift(0x63), Command::CopyAsPath),
+    (Accel::ctrl(0x76), Command::Paste),
+    (Accel::ctrl(0x7a), Command::Undo),
+    (Accel::ctrl(0x79), Command::Redo),
+    (Accel::ctrl_shift(0x7a), Command::Redo),
+    (Accel::ctrl(0x61), Command::SelectAll),
+    // Shift is free on the other edit keys, as in a text box.
+    (Accel::ctrl_shift(0x78), Command::Cut),
+    (Accel::ctrl_shift(0x76), Command::Paste),
+    (Accel::ctrl_shift(0x61), Command::SelectAll),
+    (Accel::ctrl(0x66), Command::SearchFocus),
+    (Accel::ctrl(0x65), Command::SearchFocus),
+    (Accel::ctrl(0x6c), Command::AddressFocus),
+    // No menu title answers to D, so the bar never wants Alt+D.
+    (ALT_D, Command::AddressFocus),
+    (Accel::ctrl(0x74), Command::NewTab),
+    (Accel::ctrl(0x6e), Command::NewWindow),
+    (Accel::ctrl(0x77), Command::CloseTab),
+    (Accel::ctrl(0x68), Command::ToggleHidden),
+];
 
 /// The command a key press means once the menu bar has passed on it and
 /// no editable field has focus. `Nothing` leaves the key to the focused
@@ -248,9 +280,6 @@ pub fn command_for_key(sym: u32, ctrl: bool, shift: bool, alt: bool) -> Command 
         keysym::RIGHT if alt => Command::Forward,
         keysym::UP | keysym::KP_UP if alt => Command::Up,
         keysym::RETURN | keysym::KP_ENTER if alt => Command::Properties,
-        // Alt+D: "put the caret in the Address field". No menu
-        // title answers to D, so the bar never wanted this one.
-        s if alt && letter(s) == Some('d') => Command::AddressFocus,
         // The Menu key is Shift+F10; a bare F10 activates the menu
         // bar instead and never reaches here.
         MENU => Command::ContextMenu,
@@ -264,23 +293,17 @@ pub fn command_for_key(sym: u32, ctrl: bool, shift: bool, alt: bool) -> Command 
         keysym::TAB | keysym::ISO_LEFT_TAB if ctrl && !alt => Command::NextTab {
             back: shift || sym == keysym::ISO_LEFT_TAB,
         },
-        _ if !ctrl => Command::Nothing,
-        _ => match letter(sym) {
-            Some('x') => Command::Cut,
-            Some('c') if shift => Command::CopyAsPath,
-            Some('c') => Command::Copy,
-            Some('v') => Command::Paste,
-            Some('z') => Command::Undo,
-            Some('y') => Command::Redo,
-            Some('a') => Command::SelectAll,
-            Some('f') | Some('e') => Command::SearchFocus,
-            Some('l') => Command::AddressFocus,
-            Some('t') => Command::NewTab,
-            Some('n') if !shift => Command::NewWindow,
-            Some('w') => Command::CloseTab,
-            Some('h') => Command::ToggleHidden,
-            _ => Command::Nothing,
-        },
+        _ => {
+            let held = Mods {
+                logo: false,
+                ctrl,
+                alt,
+                shift,
+            };
+            KEYS.iter()
+                .find(|(a, _)| a.matches(held, sym))
+                .map_or(Command::Nothing, |(_, cmd)| cmd.clone())
+        }
     }
 }
 
@@ -840,6 +863,26 @@ mod tests {
         for sym in [keysym::LEFT, keysym::UP, keysym::TAB, keysym::ESCAPE] {
             assert_eq!(k(sym, false, false, false), Command::Nothing);
         }
+    }
+
+    #[test]
+    fn a_letter_key_runs_its_command_only_with_its_own_modifiers() {
+        let k = |c: char, ctrl, shift, alt| command_for_key(c as u32, ctrl, shift, alt);
+        for (a, cmd) in KEYS {
+            let m = a.mods;
+            assert_eq!(command_for_key(a.sym, m.ctrl, m.shift, m.alt), *cmd);
+        }
+        assert_eq!(k('Z', true, true, false), Command::Redo);
+        assert_eq!(k('A', true, true, false), Command::SelectAll);
+        assert_eq!(k('V', true, true, false), Command::Paste);
+        for c in ['x', 'c', 'v', 'z', 'a', 'h', 'n', 't', 'w', 'l', 'e', 'f'] {
+            assert_eq!(k(c, true, false, true), Command::Nothing, "Ctrl+Alt+{c}");
+        }
+        for c in ['h', 'n', 't', 'w', 'l', 'e', 'f', 'y'] {
+            assert_eq!(k(c, true, true, false), Command::Nothing, "Ctrl+Shift+{c}");
+        }
+        assert_eq!(k('d', false, true, true), Command::Nothing, "Shift+Alt+D");
+        assert_eq!(k('d', true, false, true), Command::Nothing, "Ctrl+Alt+D");
     }
 
     #[test]

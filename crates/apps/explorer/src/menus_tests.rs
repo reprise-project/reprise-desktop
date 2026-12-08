@@ -1650,3 +1650,49 @@ fn arrange_icons_by_gives_each_row_its_own_access_key() {
     keys.dedup();
     assert_eq!(keys.len(), rows);
 }
+
+/// Every row of `m` and its submenus that shows a shortcut, as (label, shortcut).
+fn keyed_rows(m: &Menu) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (i, item) in m.items().iter().enumerate() {
+        if let MenuItem::Entry {
+            label,
+            shortcut: Some(s),
+            ..
+        } = item
+        {
+            out.push((label.clone(), s.clone()));
+        }
+        if let Some(sub) = m.at(&[i]) {
+            out.extend(keyed_rows(sub));
+        }
+    }
+    out
+}
+
+#[test]
+fn the_menu_bar_shows_the_keys_that_run_its_rows() {
+    let s = MenuState {
+        selection: 1,
+        ..Default::default()
+    };
+    let shown: Vec<_> = bar_menus(&s)
+        .iter()
+        .flat_map(|(_, m)| keyed_rows(m))
+        .collect();
+    let want = [
+        ("New Window", "Ctrl+N"),
+        ("Undo", "Ctrl+Z"),
+        ("Redo", "Ctrl+Y"),
+        ("Cut", "Ctrl+X"),
+        ("Copy", "Ctrl+C"),
+        ("Paste", "Ctrl+V"),
+        ("Select All", "Ctrl+A"),
+        ("Favorites", "Ctrl+I"),
+        ("Hidden Items", "Ctrl+H"),
+        ("Back", "Alt+Left"),
+        ("Forward", "Alt+Right"),
+    ];
+    let want: Vec<_> = want.map(|(l, s)| (l.to_string(), s.to_string())).into();
+    assert_eq!(shown, want);
+}
