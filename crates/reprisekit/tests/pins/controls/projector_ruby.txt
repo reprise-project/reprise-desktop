@@ -1,4 +1,4 @@
-Glass ruby 100 Light 1 lit 6e57402b3e29fcf2
-Glass ruby 100 Light 2 lit e5df9a9c728c55b1
-Glass ruby 100 Dark 1 lit 68ef44441714925b
-Glass ruby 100 Dark 2 lit 00266a69cdbfb1a6
+Glass ruby 100 Light 1 lit 71b98eec6165d92d
+Glass ruby 100 Light 2 lit a8dbca7a771da337
+Glass ruby 100 Dark 1 lit e48723d64fce809e
+Glass ruby 100 Dark 2 lit a61b8d935f1488d2
