@@ -258,9 +258,13 @@ impl Source {
         }
     }
 
-    /// Whether it searches for `query`: from [`MIN_CHARS`], files only while `files` is on.
+    /// Whether it searches for `query`: from [`MIN_CHARS`], files only while `files` is on, and
+    /// names only for text without `*` or `?`, a pattern no fuzzy rank keeps a name for.
     fn searches(&self, query: &str, files: bool) -> bool {
-        query.chars().count() >= MIN_CHARS && (files || matches!(self, Source::Provider(_)))
+        let pattern = matches!(self, Source::Names) && reprisekit::glob::is_name_glob(query);
+        query.chars().count() >= MIN_CHARS
+            && (files || matches!(self, Source::Provider(_)))
+            && !pattern
     }
 
     /// The paths it finds for `query` under `home`, best first, at most `max`; None when no tool
@@ -884,6 +888,14 @@ mod tests {
         assert!(windows_first(Some(1), None));
         assert!(!windows_first(None, Some(1)));
         assert!(!windows_first(None, None));
+    }
+
+    #[test]
+    fn a_star_or_question_mark_searches_no_file_names() {
+        assert!(Source::Names.searches("notes", true));
+        assert!(!Source::Names.searches("*.txt", true));
+        assert!(!Source::Names.searches("note?", true));
+        assert!(Source::Contents.searches("*.txt", true));
     }
 
     #[test]

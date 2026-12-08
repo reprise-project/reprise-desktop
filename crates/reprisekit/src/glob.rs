@@ -3,12 +3,32 @@
 pub fn matches(pattern: &str, name: &str) -> bool {
     let p: Vec<char> = pattern.chars().flat_map(char::to_lowercase).collect();
     let n: Vec<char> = name.chars().flat_map(char::to_lowercase).collect();
-    match_at(&p, &n)
+    match_at(&p, &n, true)
+}
+
+/// Whether `name` is a hit for a search's `text`: a whole-name glob with literal brackets when it
+/// holds `*` or `?`, else a substring. Case-blind unless `case_sensitive`.
+pub fn name_matches(text: &str, name: &str, case_sensitive: bool) -> bool {
+    let fold = |s: &str| match case_sensitive {
+        true => s.to_string(),
+        false => s.to_lowercase(),
+    };
+    let (text, name) = (fold(text), fold(name));
+    if !is_name_glob(&text) {
+        return name.contains(&text);
+    }
+    let chars = |s: &str| s.chars().collect::<Vec<_>>();
+    match_at(&chars(&text), &chars(&name), false)
+}
+
+/// Whether a name search's text is a glob ([`name_matches`]).
+pub fn is_name_glob(text: &str) -> bool {
+    text.contains(['*', '?'])
 }
 
 /// Backtracking over the last `*`: linear for the usual one-star
-/// patterns, never exponential.
-fn match_at(p: &[char], n: &[char]) -> bool {
+/// patterns, never exponential. `[` opens a class only with `classes`.
+fn match_at(p: &[char], n: &[char], classes: bool) -> bool {
     let (mut pi, mut ni) = (0, 0);
     let mut star: Option<(usize, usize)> = None;
     while ni < n.len() {
@@ -24,7 +44,7 @@ fn match_at(p: &[char], n: &[char]) -> bool {
                     ni += 1;
                     continue;
                 }
-                '[' => {
+                '[' if classes => {
                     if let Some((hit, end)) = class(&p[pi..], n[ni]) {
                         if hit {
                             pi += end;
@@ -86,7 +106,30 @@ fn class(p: &[char], c: char) -> Option<(bool, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use super::matches;
+    use super::{matches, name_matches};
+
+    #[test]
+    fn a_star_or_question_mark_makes_a_search_a_glob_over_the_whole_name() {
+        let m = |text, name| name_matches(text, name, false);
+        assert!(m("*.txt", "Notes.TXT"));
+        assert!(
+            !m("*.txt", "notes.txt.bak"),
+            "a glob matches the whole name"
+        );
+        assert!(m(".txt", "notes.txt.bak"), "plain text is a substring");
+        assert!(m("note?.txt", "note2.txt"));
+        assert!(!m("note?.txt", "note10.txt"));
+        assert!(!m("note?.txt", "note.txt"));
+        assert!(m("n*e*.t?t", "name list.txt"));
+        assert!(m("*", "anything"));
+        assert!(m("**a", "banana"));
+        assert!(!m("*a", "ab"));
+        assert!(m("a[1]*", "a[1].txt"), "brackets are literal");
+        assert!(!m("[ab]*", "a.txt"), "brackets are no class");
+        assert!(!name_matches("*.txt", "N.TXT", true));
+        assert!(name_matches("*.TXT", "N.TXT", true));
+        assert!(m("ä?", "Äb"));
+    }
 
     #[test]
     fn a_star_matches_any_run() {

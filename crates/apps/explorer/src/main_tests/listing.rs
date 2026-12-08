@@ -977,6 +977,28 @@ fn narrow_to(ex: &mut Explorer, text: &str, ctx: &mut Ctx) -> Reply {
     ex.follow_search_text(t0 + search::NARROW_AFTER, ctx).0
 }
 
+#[test]
+fn a_star_or_question_mark_narrows_to_the_names_it_matches_whole() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in [
+        "note1.txt",
+        "note10.txt",
+        "Note2.TXT",
+        "note.txt.bak",
+        "a.zip",
+    ] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    narrow_to(&mut ex, "*.txt", &mut ctx);
+    assert_eq!(shown(&ex), ["Note2.TXT", "note1.txt", "note10.txt"]);
+    narrow_to(&mut ex, "note?.txt", &mut ctx);
+    assert_eq!(shown(&ex), ["Note2.TXT", "note1.txt"]);
+    narrow_to(&mut ex, ".txt", &mut ctx);
+    assert_eq!(shown(&ex).len(), 4, "plain text still matches anywhere");
+}
+
 /// A pause narrows the listing held in memory: a file gone from the disk since stays shown, and
 /// no read is started.
 #[test]

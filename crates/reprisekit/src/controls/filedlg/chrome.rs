@@ -34,6 +34,7 @@ use crate::controls::metrics::ControlMetrics;
 use crate::controls::navrow::{self, NavRow};
 use crate::controls::shellview::{self, Mode};
 use crate::controls::treeview::{self, Node, Style, TreeView};
+use crate::glob;
 use crate::look::Paint;
 use crate::look::widgets::item;
 use crate::raster::{Canvas, Rect};
@@ -867,16 +868,22 @@ impl FileDlg {
             self.chrome.nav.search.clear();
             self.search_crumbs(false);
         }
-        let needle = self.chrome.nav.search.text().to_lowercase();
-        if !needle.is_empty() {
-            let all = self.shell.entries.clone();
-            self.shell
-                .entries
-                .retain(|e| e.name.to_lowercase().contains(&needle));
-            self.shell.names_changed();
-            self.chrome.unsearched = Some(all);
-        }
+        self.narrow_to_search();
         self.note_misses();
+    }
+
+    /// Narrows the view to the names the search's text matches ([`glob::name_matches`]), keeping
+    /// the whole listing to come back to; false with no text.
+    fn narrow_to_search(&mut self) -> bool {
+        let text = self.chrome.nav.search.text().to_string();
+        if text.is_empty() {
+            return false;
+        }
+        let all = self.shell.entries.clone();
+        (self.shell.entries).retain(|e| glob::name_matches(&text, &e.name, false));
+        self.shell.names_changed();
+        self.chrome.unsearched = Some(all);
+        true
     }
 
     /// A search that keeps no name says so in place of the view's items.
@@ -888,7 +895,7 @@ impl FileDlg {
         });
     }
 
-    /// The search's text changed: Enter's search ends, the view narrows to the names holding
+    /// The search's text changed: Enter's search ends, the view narrows to the names matching
     /// it, from the whole listing, nothing selected, and the crumbs name the search. A search
     /// emptied, or one whose results the folder's listing replaced, asks for the folder again,
     /// for what came back while hidden.
@@ -902,16 +909,7 @@ impl FileDlg {
             }
             self.shell.set_entries(all);
         }
-        let needle = self.chrome.nav.search.text().to_lowercase();
-        let searching = !needle.is_empty();
-        if searching {
-            let all = self.shell.entries.clone();
-            self.shell
-                .entries
-                .retain(|e| e.name.to_lowercase().contains(&needle));
-            self.shell.names_changed();
-            self.chrome.unsearched = Some(all);
-        }
+        let searching = self.narrow_to_search();
         self.search_crumbs(searching);
         self.note_misses();
         self.shell.selection.set_only(None);
