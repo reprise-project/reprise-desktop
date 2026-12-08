@@ -177,8 +177,8 @@ pub fn named(hints: &[String]) -> Vec<&str> {
 }
 
 /// The `kept` secrets an interactive request with `hints` may come back for after a refusal:
-/// those [`named`]. Hints that name none (only `x-vpn-message:`) leave every kept secret open to
-/// a refusal; no hints (NetworkManager's own first ask) leave none.
+/// those [`named`]. Hints that name none (only `x-vpn-message:`) leave every one open to a
+/// refusal; no hints (NetworkManager's own first ask) leave none.
 pub fn refusable<'a>(kept: &'a [String], hints: &[String]) -> Vec<&'a str> {
     if hints.is_empty() {
         return Vec::new();
@@ -187,6 +187,42 @@ pub fn refusable<'a>(kept: &'a [String], hints: &[String]) -> Vec<&'a str> {
     (kept.iter())
         .map(String::as_str)
         .filter(|k| named.is_empty() || named.contains(k))
+        .collect()
+}
+
+/// The secrets a request says were refused, by the rule in `agent/vpn_secrets.rs`'s header.
+/// `answered`: whether the agent answered a secret within its window.
+pub fn refused(
+    kept: &[String],
+    given: &[String],
+    hints: &[String],
+    flags: u32,
+    answered: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let mut all: Vec<String> = kept.iter().chain(given).cloned().collect();
+    if flags & rules::REQUEST_NEW != 0 {
+        all.sort();
+        all.dedup();
+        return all;
+    }
+    if flags & rules::ALLOW_INTERACTION == 0 {
+        return Vec::new();
+    }
+    // A challenge is fresh each time it is asked, so asking it again refuses nothing.
+    let challenges: Vec<&str> = (hints.iter())
+        .filter(|h| h.starts_with("x-dynamic-challenge"))
+        .filter_map(|h| h.rsplit(':').next())
+        .collect();
+    let named: Vec<&str> = (named(hints).into_iter())
+        .filter(|n| !challenges.contains(n))
+        .collect();
+    all.extend(named.iter().map(|n| n.to_string()));
+    all.sort();
+    all.dedup();
+    (refusable(&all, hints).into_iter())
+        .filter(|k| !challenges.contains(k))
+        .filter(|k| answered(k) || (given.iter().any(|g| g == k) && named.contains(k)))
+        .map(str::to_owned)
         .collect()
 }
 
@@ -381,6 +417,78 @@ mod tests {
             "x-vpn-message:Enter the code",
         ]);
         assert!(refusable(&kept, &challenge).is_empty(), "a second factor");
+    }
+
+    #[test]
+    fn a_vpn_secret_asked_again_after_its_answer_or_one_the_plugin_had_is_refused() {
+        use crate::answered::{Answered, vpn_window};
+        use crate::keyring::Slot;
+        use std::time::{Duration, Instant};
+        let s = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let reask = s(&["password", "x-vpn-message:A password is required."]);
+        let asks = rules::ALLOW_INTERACTION | rules::USER_REQUESTED;
+        let window = vpn_window(&crate::dict::Settings(HashMap::new()));
+        let (a, t) = (Answered::default(), Instant::now());
+        let at = |uuid: &'static str, when: Instant| {
+            let a = a.clone();
+            move |k: &str| a.repeated(uuid, &Slot::new(SETTING, k), when)
+        };
+        let none: [String; 0] = [];
+        assert!(
+            refused(&none, &none, &reask, asks, at("u", t)).is_empty(),
+            "nothing answered or sent before"
+        );
+        a.note("u", &Slot::new(SETTING, "password"), t, window);
+        assert_eq!(
+            refused(&none, &none, &reask, asks, at("u", t)),
+            ["password"]
+        );
+        assert!(
+            refused(&none, &none, &reask, asks, at("v", t)).is_empty(),
+            "another connection"
+        );
+        let late = t + window + Duration::from_secs(1);
+        assert!(
+            refused(&none, &none, &reask, asks, at("u", late)).is_empty(),
+            "the answer's window ended"
+        );
+        let given = s(&["password", "cert-pass"]);
+        assert_eq!(
+            refused(&none, &given, &reask, asks, at("v", t)),
+            ["password"],
+            "the saved password the plugin had and asks for again"
+        );
+        let message = s(&["x-vpn-message:Try again."]);
+        assert!(
+            refused(&none, &given, &message, asks, at("v", t)).is_empty(),
+            "a sent secret counts only when named"
+        );
+        assert!(
+            refused(&none, &given, &[], asks, at("v", t)).is_empty(),
+            "NetworkManager's own ask"
+        );
+        assert!(
+            refused(&none, &given, &reask, 0, at("u", t)).is_empty(),
+            "a request that may not interact"
+        );
+        let kept = s(&["password"]);
+        assert_eq!(
+            refused(&kept, &given, &[], rules::REQUEST_NEW, at("v", t)),
+            ["cert-pass", "password"]
+        );
+        assert!(
+            refused(&none, &none, &message, asks, at("u", t)).is_empty(),
+            "hints naming nothing count only kept and sent secrets: a typed one has no name here"
+        );
+        a.note("u", &Slot::new(SETTING, "challenge-response"), t, window);
+        let challenge = s(&[
+            "x-dynamic-challenge:challenge-response",
+            "x-vpn-message:Enter the code",
+        ]);
+        assert!(
+            refused(&none, &none, &challenge, asks, at("u", t)).is_empty(),
+            "a challenge asked again within the window is a new one"
+        );
     }
 
     #[test]

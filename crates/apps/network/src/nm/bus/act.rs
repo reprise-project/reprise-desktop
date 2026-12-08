@@ -104,8 +104,13 @@ pub(super) async fn command(
                     false if vpn_agent_secret(&s) => Asked::Vpn,
                     _ => Asked::Nothing,
                 };
-                agent_asks = asked != Asked::Nothing;
-                expect(&uuid_of(&s), asked).await?;
+                let boxes = expect(&uuid_of(&s), asked).await?;
+                let dialog = boxes
+                    && !wireguard
+                    && (s.get("vpn")).is_some_and(|v| {
+                        crate::authdialog::has_auth_dialog(&text(v, "service-type"))
+                    });
+                agent_asks = vpn_asked(asked, boxes, dialog);
             }
             let active = activate(conn, connection, "/", "/").await?;
             let joining = Joining::Vpn { asked: agent_asks };
@@ -296,18 +301,26 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
+/// Whether a VPN connect's missing secret is the agent's to ask: one it keeps (`asked`), or any
+/// when it may box (`boxes`) and the plugin has an auth dialog to ask through (`dialog`).
+pub(super) fn vpn_asked(asked: Asked, boxes: bool, dialog: bool) -> bool {
+    asked != Asked::Nothing || (boxes && dialog)
+}
+
 /// Tells this session's reprise-netagent the user is about to activate the connection `uuid`, so
 /// the box for its key opens in this session and takes the focus. Without an agent nothing waits.
-async fn expect(uuid: &str, asked: Asked) -> Result<(), Failure> {
+/// True when the agent may open a box in this session.
+async fn expect(uuid: &str, asked: Asked) -> Result<bool, Failure> {
     if uuid.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let session = reprisebus::netagent::session(repriseapp::compositor_pid().ok());
     let answer = reprisebus::netagent::expect(&session, uuid).await;
     if let Err(e) = &answer {
         log::info!("no secret agent told of {uuid}: {e}");
     }
-    told(answer, asked)
+    let boxes = answer == Ok(true);
+    told(answer, asked).map(|()| boxes)
 }
 
 /// Runs `update` of profile `uuid` with the secret agents told the values typed into it (`typed`:

@@ -14,6 +14,7 @@ reprisebus::test_session!();
 
 reprisekit::strings!("network");
 
+mod authdialog;
 mod chooser;
 mod folder;
 mod hotspot;

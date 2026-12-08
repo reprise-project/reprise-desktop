@@ -6,9 +6,10 @@
 //! and the session's state are decided before the dialog runs, so a request handed on never
 //! starts it. The agent-owned secrets typed in the box or the window are stored after it.
 //! NetworkManager never sets REQUEST_NEW for a VPN, so an interactive request within the window of
-//! a kept secret's answer ([`Answered`]) that the plugin's hints may name ([`vpn::refusable`]) is
-//! its refusal: the refused value goes neither to the dialog nor back, the dialog runs with `-r`,
-//! and a request that may not box gets NoSecrets.
+//! a secret's answer ([`Answered`]) that the plugin's hints may name, or one whose hints name a
+//! secret NetworkManager sent with the request, is its refusal ([`vpn::refused`]); a dynamic
+//! challenge never is. The refused value goes neither to the dialog nor back, the dialog runs
+//! with `-r`, the box says it was not accepted, and a request that may not box gets NoSecrets.
 
 use super::vpn_window::Window;
 use super::*;
@@ -51,29 +52,39 @@ impl Agent {
         // counts repeats: an autoconnect's re-ask would otherwise replay a refused password until
         // the connect times out. Each refusable slot is read, so a repeat counts once.
         let interactive = model::interactive(flags).is_ok();
-        let refused: Vec<String> = if flags & rules::REQUEST_NEW != 0 {
-            kept.clone()
-        } else if flags & rules::ALLOW_INTERACTION != 0 {
-            (vpn::refusable(&kept, hints).into_iter())
-                .filter(|k| (self.answered).repeated(&uuid, &Slot::new(SETTING, k), start))
-                .map(str::to_owned)
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let sent = settings.map(SETTING, "secrets").unwrap_or(&none);
+        let given: Vec<String> = (sent.iter())
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, _)| k.clone())
+            .collect();
+        let refused = vpn::refused(&kept, &given, hints, flags, |k| {
+            (self.answered).repeated(&uuid, &Slot::new(SETTING, k), start)
+        });
         let renew = flags & rules::REQUEST_NEW != 0 || !refused.is_empty();
         if renew {
             log::info!("{uuid} {SETTING}: asked again, so refused");
         }
         let profile_path = key.path.clone();
-        let note = || {
+        // Notes the answer for the kept secrets and those typed in the box or given by the window.
+        let note = |typed: &[String]| {
             let now = Instant::now();
-            (slots.iter()).for_each(|slot| self.answered.note(&uuid, slot, now, window));
-            self.clear_on_activated(&uuid, &profile_path, slots.clone());
+            let mut answered = slots.clone();
+            for k in typed {
+                let slot = Slot::new(SETTING, k);
+                if !answered.contains(&slot) {
+                    answered.push(slot);
+                }
+            }
+            (answered.iter()).for_each(|slot| self.answered.note(&uuid, slot, now, window));
+            self.clear_on_activated(&uuid, &profile_path, answered);
         };
         let mut stored = VpnSecrets::default();
-        // The refused values the keyring holds, which a window that reads it may give back.
+        // The refused values NetworkManager sent or the keyring holds, which a window may give
+        // back.
         let mut stale = VpnSecrets::default();
+        for (k, v) in sent.iter().filter(|(k, _)| refused.contains(k)) {
+            stale.set(k, v.clone());
+        }
         if !kept.is_empty() {
             let (may, expects) = {
                 let e = lock(&self.expected);
@@ -113,7 +124,7 @@ impl Agent {
                 .any(|n| !kept.iter().any(|k| k == n));
             if stored.0.len() == kept.len() && !vpn::never_saved(data) && !renew && !more {
                 log::info!("{uuid} {SETTING}: from the keyring");
-                note();
+                note(&[]);
                 return Ok(stored);
             }
             if unlock
@@ -160,7 +171,7 @@ impl Agent {
         let facts = lock(&self.expected).facts;
         facts.ok_or(Refusal::NoSession)?.allow(expected)?;
         let mut known = VpnSecrets::default();
-        for (k, v) in settings.map(SETTING, "secrets").into_iter().flatten() {
+        for (k, v) in sent.iter().filter(|(k, _)| !refused.contains(k)) {
             known.set(k, v.clone());
         }
         for (k, v) in &stored.0 {
@@ -199,7 +210,11 @@ impl Agent {
                     "the plugin's window gives nothing new for a refused secret".into(),
                 ));
             }
-            note();
+            note(
+                &(secrets.0.iter())
+                    .map(|(k, _)| k.clone())
+                    .collect::<Vec<_>>(),
+            );
             let ids = (
                 uuid.as_str(),
                 profile.as_str(),
@@ -247,7 +262,7 @@ impl Agent {
                 ));
             }
             log::info!("{uuid} {SETTING}: the auth dialog asks nothing");
-            note();
+            note(&[]);
             return Ok(reply);
         }
         let asked = need::Asked::Vpn(answer.asked);
@@ -282,7 +297,7 @@ impl Agent {
         if values.len() != keys.len() {
             return Err(Error::Failed("the box answered another set of keys".into()));
         }
-        note();
+        note(&keys);
         let typed = VpnSecrets(keys.into_iter().zip(values).collect());
         let ids = (
             uuid.as_str(),

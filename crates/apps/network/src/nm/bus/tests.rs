@@ -1,6 +1,6 @@
 use super::act::{
     Asked, Write, act, added_uuid, claim_import, hotspot_on, hotspot_settings, import_error,
-    import_of, join_wifi, once_more, own_hotspot, save_wifi, told,
+    import_of, join_wifi, once_more, own_hotspot, save_wifi, told, vpn_asked,
 };
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
@@ -169,6 +169,82 @@ fn a_vpn_the_server_refuses_names_the_login() {
     );
     assert_eq!(settled(&[Seen::Active(4, 9)]), Some(Some(Why::Secrets)));
     assert_eq!(settled(&[Seen::Active(4, 6)]), Some(Some(Why::Other)));
+}
+
+#[test]
+fn a_vpn_whose_plugin_asks_again_after_connecting_names_the_login() {
+    let refused = [
+        Seen::Active(1, 0),
+        Seen::Vpn(2),
+        Seen::Vpn(3),
+        Seen::Vpn(2),
+        Seen::Vpn(3),
+        Seen::Vpn(2),
+        Seen::Active(4, 9),
+    ];
+    let why = settled(&refused).flatten().unwrap();
+    assert_eq!(why, Why::Login);
+    assert_eq!(
+        not_joined(&Joining::Vpn { asked: true }, "Office", why),
+        "The server for Office did not accept the login."
+    );
+    let first_box_cancelled = [Seen::Active(1, 0), Seen::Vpn(2), Seen::Active(4, 9)];
+    let why = settled(&first_box_cancelled).flatten().unwrap();
+    assert_eq!(why, Why::Secrets, "nothing reached the server");
+    assert_eq!(
+        not_joined(&Joining::Vpn { asked: true }, "Office", why),
+        "Office was not connected: no password or key was given."
+    );
+    let refused_once = [
+        Seen::Active(1, 0),
+        Seen::Vpn(2),
+        Seen::Vpn(3),
+        Seen::Vpn(2),
+        Seen::Active(4, 9),
+    ];
+    assert_eq!(settled(&refused_once), Some(Some(Why::Login)));
+    let answered_then_up = [Seen::Vpn(2), Seen::Vpn(3), Seen::Vpn(4), Seen::Active(2, 1)];
+    assert_eq!(settled(&answered_then_up), Some(None));
+}
+
+#[test]
+fn a_connect_read_after_it_reached_connect_counts_an_ask_after_it() {
+    let mut s = Settle::default();
+    s.vpn_read(3);
+    assert_eq!(s.feed(Seen::Vpn(2)), None);
+    assert_eq!(s.feed(Seen::Active(4, 9)), Some(Some(Why::Login)));
+    let mut s = Settle::default();
+    s.vpn_read(2);
+    assert_eq!(
+        s.feed(Seen::Active(4, 9)),
+        Some(Some(Why::Secrets)),
+        "a read before CONNECT counts nothing"
+    );
+}
+
+#[test]
+fn a_vpn_secret_is_the_agents_to_ask_when_it_keeps_it_or_can_box_through_the_plugin() {
+    assert!(vpn_asked(Asked::Vpn, false, false), "an agent-owned secret");
+    assert!(vpn_asked(Asked::WireGuard { unsaved: 1 }, false, false));
+    assert!(
+        vpn_asked(Asked::Nothing, true, true),
+        "a saved one the agent may box"
+    );
+    assert!(
+        !vpn_asked(Asked::Nothing, true, false),
+        "a plugin without an auth dialog, or a WireGuard key the profile keeps"
+    );
+    assert!(
+        !vpn_asked(Asked::Nothing, false, true),
+        "no agent in this session"
+    );
+    let wireguard = Joining::Vpn {
+        asked: vpn_asked(Asked::Nothing, true, false),
+    };
+    assert_eq!(
+        not_joined(&wireguard, "i21wg", Why::Secrets),
+        "i21wg asked for a password or key, and none is saved."
+    );
 }
 
 #[test]
