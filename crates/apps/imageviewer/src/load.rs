@@ -1,7 +1,7 @@
 //! Work off the UI thread: decodes, scaled copies, folder listings and deletes on one worker,
 //! and the timer slideshows and moving pictures step on.
 
-use crate::save::{Rewrite, Why, fingerprint};
+use crate::save::{Over, Rewrite, Why, fingerprint};
 use repriseapp::Poster;
 use repriseapp::decode::{Budget, Decoders, Unread, animated, dpi, frames, read_capped_from};
 use reprisefs::bincap::Fate;
@@ -20,6 +20,8 @@ pub struct Picture {
     pub dpi: Option<u32>,
     /// What a turn does to the file.
     pub rewrite: crate::save::Rewrite,
+    /// Whether a turn on screen only may be written over the file.
+    pub over: Over,
     /// The file's bytes when they were read ([`crate::save::fingerprint`]).
     pub fingerprint: u64,
     /// The file holds more than one frame, also when only the first is shown.
@@ -130,8 +132,11 @@ fn open(path: &std::path::Path) -> Result<Picture, String> {
         _ => e.to_string(),
     })?;
     let mut p = picture(&bytes, budget)?;
-    if p.rewrite == Rewrite::Exif && reprisefs::ops::is_read_only(path) {
-        p.rewrite = Rewrite::ScreenOnly(Why::ReadOnly);
+    if reprisefs::ops::is_read_only(path) {
+        if p.rewrite == Rewrite::Exif {
+            p.rewrite = Rewrite::ScreenOnly(Why::ReadOnly);
+        }
+        p.over = Over::Never;
     }
     Ok(p)
 }
@@ -149,6 +154,7 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
             bytes: len,
             dpi: dpi(bytes),
             rewrite: Rewrite::of(bytes),
+            over: Over::of(bytes),
             fingerprint: fingerprint(bytes),
         });
     }
@@ -160,6 +166,7 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
         })?;
     Ok(Picture {
         rewrite: Rewrite::of(bytes),
+        over: Over::of(bytes),
         fingerprint: fingerprint(bytes),
         animated_file: animated(bytes),
         frames: vec![(Arc::new(d.canvas), 0)],

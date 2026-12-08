@@ -95,6 +95,7 @@ turned-on-screen =
         [exif-conflict] This JPEG's Exif blocks cannot be made to agree.
         [read-only] The file is read-only.
         [copy] This copy turns on screen only.
+        [over] Leaving the picture asks to save the turn.
        *[type] Only a JPEG turns in its file.
     }
 
@@ -103,6 +104,24 @@ turned-on-screen =
 logout-turned = The picture is turned on screen only and not saved
 # Before leaving a picture turned on screen only. Yes opens Save As, No goes on without the turn.
 save-turn = { $name } is turned on screen only. Do you want to save the turned picture?
+# Before leaving a PNG turned on screen only that a save over its file keeps whole. Yes saves it
+# turned over its file.
+save-turn-over = Do you want to save the turned picture to { $name }?
+# Before leaving a PNG turned on screen only that a save over its file would lose part of: this
+# line, a turn-loss line for each part, then save-turn-copy. Yes opens Save As.
+save-turn-loses = { $name } is turned on screen only. Saving it turned over its file would lose part of it:
+# One line of the list under save-turn-loses.
+turn-loss =
+    { $what ->
+        [deep] Its 16 bits a channel would drop to 8.
+        [profile] Its color profile would be dropped.
+        [details] Details such as Exif and text would be dropped.
+       *[animated] Only the frame shown would be kept.
+    }
+save-turn-copy = Do you want to save the turned picture under a name you choose?
+# Why a turned PNG was not saved over its file, after "Cannot save { $name }:".
+turn-not-whole = Coding it again would change its pixels.
+turn-unreadable = The file could not be read again.
 delete-failed = Cannot delete { $name }: { $error }
 save-failed = Cannot save { $name }: { $error }
 # Another program changed the file after it opened, so a rotate or flip wrote nothing.
