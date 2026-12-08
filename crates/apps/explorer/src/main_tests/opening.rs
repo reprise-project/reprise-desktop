@@ -723,3 +723,52 @@ fn a_picture_opens_in_the_image_viewer_with_the_windows_sort() {
     let spawn = open(&mut ex, &mut ctx);
     assert_eq!(spawn[0].last(), Some(&photo.into_os_string()), "{spawn:?}");
 }
+
+#[test]
+fn a_bus_entry_opens_a_file_after_its_token_by_exec_when_no_instance_takes_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let (part, ran) = (dir.path().join("part"), dir.path().join("ran"));
+    let editor = dir.path().join("editor");
+    let script = format!(
+        "#!/bin/sh\nprintf '%s %s' \"$XDG_ACTIVATION_TOKEN\" \"$1\" >'{}' && mv '{}' '{}'\n",
+        part.display(),
+        part.display(),
+        ran.display()
+    );
+    std::fs::write(&editor, script).expect("write");
+    std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let file = dir.path().join("a b.txt");
+    std::fs::write(&file, "").expect("write");
+    let entry = |dbus: &str| {
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName=Editor\nExec={} %U\n{dbus}\n",
+            editor.display()
+        );
+        reprisefs::apps::parse_desktop(&text, &"org.example.Editor.desktop".parse().unwrap())
+            .expect("an entry")
+    };
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let open = |ex: &mut Explorer, e: &reprisefs::apps::AppEntry| {
+        ex.app_index = vec![e.clone()].into();
+        let argv = reprisefs::apps::open_argv(e, "foot", &file).expect("an argv");
+        ex.start_app(vec![argv], Some(e.id.app_id()), None, &e.name)
+    };
+
+    let reply = open(&mut ex, &entry("DBusActivatable=true"));
+    assert!(reply.spawn.is_empty(), "started by Explorer");
+    assert_eq!(reply.handoffs, 1, "a token is asked for");
+    hand(&mut ex, Some("tok"), &mut ctx);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !ran.exists() {
+        assert!(std::time::Instant::now() < end, "the editor ran");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let uri = format!("file://{}", reprisefs::trash::percent_encode(&file));
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), format!("tok {uri}"));
+
+    let reply = open(&mut ex, &entry(""));
+    assert_eq!(reply.spawn.len(), 1, "the host starts it");
+    assert_eq!(reply.handoffs, 0);
+}

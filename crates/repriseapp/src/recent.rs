@@ -145,6 +145,7 @@ fn own_entry(desktop: &DesktopId) -> AppEntry {
             shown: true,
             path: None,
             actions: Vec::new(),
+            dbus_activatable: false,
         }
     })
 }

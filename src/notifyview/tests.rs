@@ -2077,6 +2077,7 @@ fn raise_without_token(desktop_id: &str, app_id: &str, hint: &str) -> (bool, boo
         shown: true,
         path: None,
         actions: Vec::new(),
+        dbus_activatable: false,
     }];
     let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
     let mut c = h.connect();
@@ -2123,6 +2124,7 @@ fn raise_on_own_token(pid: i32, entry: Option<&str>, n: Notification) -> bool {
             shown: true,
             path: None,
             actions: Vec::new(),
+            dbus_activatable: false,
         })
         .collect();
     let (tx, wake, _heard) = crate::tray::headless(&mut h.state);

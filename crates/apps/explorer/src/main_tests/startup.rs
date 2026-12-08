@@ -332,6 +332,7 @@ fn a_start_menu_entrys_file_is_named_and_drawn_as_its_entry() {
         shown: true,
         path: None,
         actions: Vec::new(),
+        dbus_activatable: false,
     };
     let apps = [
         entry("calc.desktop", "Other"),

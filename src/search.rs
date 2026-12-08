@@ -914,6 +914,7 @@ mod tests {
             shown,
             path: None,
             actions: Vec::new(),
+            dbus_activatable: false,
         }
     }
 

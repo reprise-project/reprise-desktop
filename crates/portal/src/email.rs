@@ -238,12 +238,23 @@ impl Failure {
     }
 }
 
-/// Open `mail` in the default mail program, in that program's app scope; its name on success.
+/// Open `mail` in the default mail program: its running copy takes the mailto: URI over D-Bus
+/// ([`reprisefs::apps::bus_start`]), else it starts in its app scope. Its name on success.
 fn compose(mail: &Mail, token: Option<&str>) -> Result<String, Failure> {
     let apps = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
     let entry = reprisefs::props::default_app_entry(MAILTO, &apps).ok_or(Failure::NoProgram)?;
-    let (argv, as_uri) =
-        compose_argv(entry, mail, &repriseconf::current().terminal).map_err(Failure::Refused)?;
+    let terminal = repriseconf::current().terminal.clone();
+    let (argv, as_uri) = compose_argv(entry, mail, &terminal).map_err(Failure::Refused)?;
+    if let Some(bus) = reprisefs::apps::bus_start(entry, &as_uri, &terminal) {
+        use reprisebus::application::{Outcome, activate_blocking};
+        let handoff = reprisebus::instance::Handoff {
+            token: token.map(str::to_string),
+            by_key: false,
+        };
+        if activate_blocking(&bus.name, &bus.uris, &handoff) == Outcome::Handed {
+            return Ok(entry.name.clone());
+        }
+    }
     let started = match start(&argv, &entry.id.app_id(), token) {
         // Without xdg-utils the program gets the mailto: URI itself.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound && argv[0] == "xdg-email" => {

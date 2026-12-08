@@ -296,6 +296,7 @@ fn app(id: &str, mimes: &[&str]) -> AppEntry {
         shown: true,
         path: None,
         actions: Vec::new(),
+        dbus_activatable: false,
     }
 }
 
@@ -634,6 +635,7 @@ fn glance_in_types_the_file_from_the_given_tables() {
         shown: true,
         path: None,
         actions: Vec::new(),
+        dbus_activatable: false,
     };
     // glance_in types from the memo; read the description first, as a host does.
     assert_eq!(db.description("application/x-reprise-test"), None);
@@ -804,6 +806,7 @@ fn a_symlink_to_a_document_shows_what_opens_its_target() {
         shown: true,
         path: None,
         actions: Vec::new(),
+        dbus_activatable: false,
     };
     // glance_in types from the memo; read the description first, as a host does.
     assert_eq!(db.description("application/x-reprise-test"), None);
@@ -842,6 +845,7 @@ fn an_executable_script_opens_with_nothing_and_is_described_by_its_name() {
         shown: true,
         path: None,
         actions: Vec::new(),
+        dbus_activatable: false,
     };
     let apps = [editor];
     std::fs::set_permissions(&f, PermissionsExt::from_mode(0o644)).unwrap();

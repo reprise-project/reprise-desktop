@@ -60,6 +60,7 @@ fn app(name: &str, category: &str) -> AppEntry {
         shown: true,
         path: None,
         actions: Vec::new(),
+        dbus_activatable: false,
     }
 }
 

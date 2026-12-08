@@ -33,6 +33,8 @@ pub struct AppEntry {
     pub path: Option<PathBuf>,
     /// The `[Desktop Action]`s `Actions=` lists, in its order: a jump list's tasks.
     pub actions: Vec<DesktopAction>,
+    /// `DBusActivatable=true`: a start reaches its running instance over D-Bus ([`bus_start`]).
+    pub dbus_activatable: bool,
 }
 
 /// A `[Desktop Action <id>]` group: one without a `Name` or `Exec` is left out.
@@ -473,6 +475,7 @@ fn parse_desktop_on(
         shown: get("NoDisplay") != Some("true"),
         path: get("Path").filter(|s| !s.is_empty()).map(PathBuf::from),
         actions: desktop_actions(text, get("Actions"), locales),
+        dbus_activatable: get("DBusActivatable") == Some("true"),
     })
 }
 
@@ -1960,11 +1963,13 @@ pub fn icon_for_app_id<'a>(entries: &'a [AppEntry], app_id: &AppId) -> Option<&'
 }
 
 mod appid;
+mod busstart;
 mod desktopid;
 mod plan;
 mod terminal;
 mod trust;
 pub use appid::{AppId, entry_for_app_id};
+pub use busstart::{BusStart, bus_entry, bus_start};
 pub use desktopid::DesktopId;
 pub use plan::{LaunchPlan, PlannedAction, PlannedCommand, Refusal, launch_plan, shown_value};
 pub use terminal::{CommandForm, command_form, in_terminal, terminal_argv};

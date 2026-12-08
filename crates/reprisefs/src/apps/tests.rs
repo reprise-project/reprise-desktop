@@ -759,6 +759,7 @@ fn group_files_apps_by_first_matching_category() {
         shown: true,
         path: None,
         actions: Vec::new(),
+        dbus_activatable: false,
     };
     let apps = [
         app("Zed", &["Development", "Utility"]),
@@ -801,6 +802,7 @@ fn reprise_s_own_paint_files_in_accessories_and_a_third_party_graphics_utility_a
         shown: true,
         path: None,
         actions: Vec::new(),
+        dbus_activatable: false,
     };
     let apps = [
         app(
@@ -838,6 +840,7 @@ fn entries_of_one_name_list_once_reprise_s_own_first_then_by_the_lower_id() {
         shown: true,
         path: None,
         actions: Vec::new(),
+        dbus_activatable: false,
     };
     let apps = [
         app("Calculator", "org.gnome.Calculator.desktop"),
@@ -967,6 +970,7 @@ fn control_panel_apps() -> Vec<AppEntry> {
         shown: true,
         path: None,
         actions: Vec::new(),
+        dbus_activatable: false,
     };
     vec![
         app(
@@ -1216,6 +1220,7 @@ fn open_with_lists_the_handlers_by_name_and_text_editors_for_text() {
         shown: true,
         path: None,
         actions: Vec::new(),
+        dbus_activatable: false,
     };
     let apps = vec![
         app("Vim", &["text/plain", "text/x-c"]),
@@ -1269,6 +1274,7 @@ fn typed_entry(id: &str, name: &str, mimes: &[&str]) -> AppEntry {
         shown: true,
         path: None,
         actions: Vec::new(),
+        dbus_activatable: false,
     }
 }
 
@@ -1479,6 +1485,7 @@ fn chooser_groups_put_the_type_s_programs_and_default_first_and_the_rest_by_name
         shown: true,
         path: None,
         actions: Vec::new(),
+        dbus_activatable: false,
     };
     let apps = vec![
         e("Zed", "zed.desktop", &[]),

@@ -50,6 +50,27 @@ async fn identity_under(conn: &Connection, peer: &str, proc: &Path) -> AppIdenti
     }
 }
 
+/// [`app_identity`] for a grant: a sandboxed peer counts only as the Flatpak app
+/// [`scoped_flatpak_app`] reads, never as a snap.
+pub(crate) async fn granted_identity_under(
+    conn: &Connection,
+    peer: &str,
+    proc: &Path,
+) -> AppIdentity {
+    let Ok(Some(fd)) = process_fd(conn, peer).await else {
+        return AppIdentity::Unknown;
+    };
+    let Some(pid) = pid_of(&fd).and_then(|pid| i32::try_from(pid).ok()) else {
+        return AppIdentity::Unknown;
+    };
+    match placement(fd.as_fd(), pid, proc) {
+        Placement::Host { desktop_id } => AppIdentity::Host { desktop_id },
+        _ => scoped_flatpak_app(fd.as_fd(), pid, proc).map_or(AppIdentity::Unknown, |app_id| {
+            AppIdentity::Sandboxed { app_id }
+        }),
+    }
+}
+
 impl From<Placement> for AppIdentity {
     fn from(placement: Placement) -> Self {
         match placement {
@@ -651,7 +672,7 @@ pub(crate) mod tests {
 
     /// A `proc` folder in which this process shows `files`, paths under `/proc/<pid>` and their
     /// texts, and runs.
-    fn proc_showing(files: &[(&str, &str)]) -> tempfile::TempDir {
+    pub(crate) fn proc_showing(files: &[(&str, &str)]) -> tempfile::TempDir {
         let proc = tempfile::tempdir().unwrap();
         let dir = proc.path().join(std::process::id().to_string());
         std::fs::create_dir_all(dir.join("root")).unwrap();

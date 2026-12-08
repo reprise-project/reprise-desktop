@@ -160,12 +160,14 @@ pub(crate) enum Launch {
         Option<reprisefs::apps::AppId>,
     ),
     /// A program's command line in its app scope and in the folder its entry, named `name`, starts
-    /// it in ([`Explorer::start_app`]).
+    /// it in ([`Explorer::start_app`]), handed to its running instance first when `bus`, its entry
+    /// and the terminal, says how ([`reprisefs::apps::bus_start`]).
     App {
         argv: Vec<std::ffi::OsString>,
-        dir: PathBuf,
+        dir: Option<PathBuf>,
         scope: Option<reprisefs::apps::AppId>,
         name: String,
+        bus: Option<std::sync::Arc<(reprisefs::apps::AppEntry, String)>>,
     },
 }
 
@@ -3034,20 +3036,31 @@ impl Explorer {
                 dir,
                 scope,
                 name,
+                bus,
             }) => {
                 let at = argv.first().map(PathBuf::from).unwrap_or_default();
-                let run = move || match repriseapp::spawn_handed(
-                    &argv,
-                    Some(&dir),
-                    scope.as_ref(),
-                    &handoff,
-                ) {
-                    Ok(()) => Opened::Ran(Ok(())),
-                    Err(_) if !dir.is_dir() => Opened::Open(Err(reprisefs::apps::ExecRefused {
-                        name,
-                        why: Box::new(reprisefs::apps::Refusal::Folder(dir)),
-                    })),
-                    Err(e) => Opened::NotStarted(name, e),
+                let run = move || {
+                    let bus = bus.and_then(|b| reprisefs::apps::bus_start(&b.0, &argv, &b.1));
+                    if let Some(bus) = bus {
+                        use reprisebus::application::{Outcome, activate_blocking};
+                        if activate_blocking(&bus.name, &bus.uris, &handoff) == Outcome::Handed {
+                            return Opened::Ran(Ok(()));
+                        }
+                        log::info!("explorer: {} took no start", bus.name);
+                    }
+                    match repriseapp::spawn_handed(&argv, dir.as_deref(), scope.as_ref(), &handoff)
+                    {
+                        Ok(()) => Opened::Ran(Ok(())),
+                        Err(_) if dir.as_ref().is_some_and(|d| !d.is_dir()) => {
+                            Opened::Open(Err(reprisefs::apps::ExecRefused {
+                                name,
+                                why: Box::new(reprisefs::apps::Refusal::Folder(
+                                    dir.unwrap_or_default(),
+                                )),
+                            }))
+                        }
+                        Err(e) => Opened::NotStarted(name, e),
+                    }
                 };
                 self.open_off_loop(at, run, ctx)
             }
@@ -3055,7 +3068,8 @@ impl Explorer {
     }
 
     /// Starts each of `argvs` in `app`'s scope and in `dir`, the folder its entry, named `name`,
-    /// starts in. With a folder Explorer starts them itself once their tokens are in
+    /// starts in. With a folder, or for an entry whose running instance may take the start over
+    /// D-Bus ([`reprisefs::apps::bus_entry`]), Explorer starts them itself once their tokens are in
     /// ([`Explorer::launch`]), so a start that fails raises a box.
     pub(crate) fn start_app(
         &mut self,
@@ -3064,13 +3078,18 @@ impl Explorer {
         dir: Option<PathBuf>,
         name: &str,
     ) -> Reply {
-        let Some(dir) = dir else {
+        self.app_index.land();
+        let terminal = repriseconf::current().terminal.clone();
+        let bus = (app.as_ref())
+            .and_then(|app| reprisefs::apps::bus_entry(&self.app_index, app))
+            .map(|e| std::sync::Arc::new((e.clone(), terminal)));
+        if dir.is_none() && bus.is_none() {
             return Reply {
                 spawn: argvs,
                 spawn_app: app,
                 ..Reply::none()
             };
-        };
+        }
         let handoffs = argvs.len();
         for argv in argvs {
             self.launches.push_back(Launch::App {
@@ -3078,6 +3097,7 @@ impl Explorer {
                 dir: dir.clone(),
                 scope: app.clone(),
                 name: name.to_string(),
+                bus: bus.clone(),
             });
         }
         Reply {

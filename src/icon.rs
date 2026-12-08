@@ -559,6 +559,7 @@ pub(crate) mod tests {
             shown: true,
             path: None,
             actions: Vec::new(),
+            dbus_activatable: false,
         }];
         let mut icons = IconCache::new(IconTheme::load("none", &[]));
         let app = "org.example.Viewer";
@@ -600,6 +601,7 @@ pub(crate) mod tests {
             shown: true,
             path: None,
             actions: Vec::new(),
+            dbus_activatable: false,
         }];
         let mut icons = IconCache::new(IconTheme::load("none", &[]));
         let app = "org.example.Viewer";

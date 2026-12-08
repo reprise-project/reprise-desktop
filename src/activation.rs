@@ -558,10 +558,19 @@ impl State {
     }
 
     /// `spawn_activated` for a command typed or bound by hand, in its [`crate::spawn::command_app`]
-    /// scope.
+    /// scope. A line that is a desktop entry's own start, with no file, starts as the entry
+    /// ([`State::spawn_app_activated`]); a file is left to the shell, which may expand it.
     pub fn spawn_command_activated(&mut self, cmd: &str) -> bool {
         let app = crate::spawn::command_app(cmd, &self.app_index);
         let launch = self.new_launch();
+        if let Some((app, entry)) = app.as_ref().and_then(|a| Some((a, self.bus_entry(a)?))) {
+            let argv: Vec<std::ffi::OsString> = (reprisefs::apps::exec_argv(cmd).into_iter())
+                .map(Into::into)
+                .collect();
+            let shell = OffBus::Shell(cmd.to_string());
+            self.start_on_bus(entry, argv, app.clone(), None, launch, shell);
+            return true;
+        }
         crate::spawn::spawn_in(cmd, app.as_ref(), &self.env, Some(&launch))
     }
 
@@ -715,7 +724,9 @@ impl State {
 
     /// `spawn_argv_activated` for a command built from the desktop entry `app`, in its `Path=`
     /// folder `dir`. A `dir` that is no folder fails the start with the error box a launcher
-    /// refused for its folder gets.
+    /// refused for its folder gets. Every start of a desktop entry the compositor makes comes here:
+    /// one the entry's running instance can take over D-Bus ([`reprisefs::apps::bus_start`]) goes
+    /// there first, except on the login screen, which starts no program.
     pub fn spawn_app_activated<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
         &mut self,
         argv: &[S],
@@ -723,7 +734,100 @@ impl State {
         dir: Option<&std::path::Path>,
     ) {
         let launch = self.new_launch();
-        let started = crate::spawn::spawn_argv_in(argv, Some(app), dir, &self.env, Some(&launch));
+        let argv: Vec<std::ffi::OsString> = argv.iter().map(|a| a.as_ref().to_owned()).collect();
+        match self.bus_entry(app) {
+            Some(entry) => {
+                let dir = dir.map(std::path::Path::to_path_buf);
+                self.start_on_bus(entry, argv, app.clone(), dir, launch, OffBus::Exec)
+            }
+            None => self.exec_app(&argv, app, dir, &launch),
+        }
+    }
+
+    /// `app`'s entry when a start of it may go to its running instance over D-Bus
+    /// ([`reprisefs::apps::bus_entry`]); never on the login screen, which starts no program.
+    fn bus_entry(&self, app: &AppId) -> Option<reprisefs::apps::AppEntry> {
+        if self.env.refuses_programs {
+            return None;
+        }
+        reprisefs::apps::bus_entry(&self.app_index, app).cloned()
+    }
+
+    /// Off the loop, hands `argv`, started as `entry`, and `launch`'s token to the entry's running
+    /// instance when [`reprisefs::apps::bus_start`] says how and `off` lets it. Back on the loop,
+    /// a start none took runs as [`State::exec_app`] does, and one that never went there as `off`
+    /// says, each with the same `launch`.
+    fn start_on_bus(
+        &mut self,
+        entry: reprisefs::apps::AppEntry,
+        argv: Vec<std::ffi::OsString>,
+        app: AppId,
+        dir: Option<std::path::PathBuf>,
+        launch: crate::spawn::Launch,
+        off: OffBus,
+    ) {
+        let handoff = reprisebus::instance::Handoff {
+            token: Some(launch.token.clone()),
+            by_key: launch.by_key,
+        };
+        let terminal = self.config.terminal.clone();
+        let inline = (
+            argv.clone(),
+            app.clone(),
+            dir.clone(),
+            launch.clone(),
+            off.clone(),
+        );
+        let started = self.spawn_job(move || {
+            use reprisebus::application::{Outcome, activate_blocking};
+            let bus = reprisefs::apps::bus_start(&entry, &argv, &terminal)
+                .filter(|b| off == OffBus::Exec || b.uris.is_empty());
+            let handed = bus.map(|bus| {
+                let handed = activate_blocking(&bus.name, &bus.uris, &handoff);
+                match handed {
+                    Outcome::Handed => log::info!("handed a start to the running {}", bus.name),
+                    Outcome::NotThere => log::info!("{} took no start; starting it", bus.name),
+                }
+                handed
+            });
+            Box::new(move |state: &mut State| match handed {
+                Some(Outcome::Handed) => {}
+                Some(Outcome::NotThere) => state.exec_app(&argv, &app, dir.as_deref(), &launch),
+                None => state.start_off_bus(off, &argv, &app, dir.as_deref(), &launch),
+            })
+        });
+        if !started {
+            let (argv, app, dir, launch, off) = inline;
+            self.start_off_bus(off, &argv, &app, dir.as_deref(), &launch);
+        }
+    }
+
+    fn start_off_bus(
+        &mut self,
+        off: OffBus,
+        argv: &[std::ffi::OsString],
+        app: &AppId,
+        dir: Option<&std::path::Path>,
+        launch: &crate::spawn::Launch,
+    ) {
+        match off {
+            OffBus::Exec => self.exec_app(argv, app, dir, launch),
+            OffBus::Shell(cmd) => {
+                crate::spawn::spawn_in(&cmd, Some(app), &self.env, Some(launch));
+            }
+        }
+    }
+
+    /// Starts `argv` as the desktop entry `app` by its `Exec`, as [`State::spawn_app_activated`]
+    /// says.
+    fn exec_app(
+        &mut self,
+        argv: &[std::ffi::OsString],
+        app: &AppId,
+        dir: Option<&std::path::Path>,
+        launch: &crate::spawn::Launch,
+    ) {
+        let started = crate::spawn::spawn_argv_in(argv, Some(app), dir, &self.env, Some(launch));
         if let Some(dir) = dir.filter(|d| !started && !d.is_dir()) {
             let name = reprisefs::apps::entry_for_app_id(&self.app_index, app, |_| true)
                 .map_or_else(|| app.as_str().to_string(), |e| e.name.clone());
@@ -845,6 +949,16 @@ impl State {
 }
 
 /// What a Run line was found to name, off the loop.
+/// How a desktop entry's start that its running instance does not take over D-Bus runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum OffBus {
+    /// By its `Exec` ([`State::exec_app`]).
+    Exec,
+    /// As hand-typed line `cmd`, through the shell, which may expand its files; such a start goes
+    /// to the instance only without a file.
+    Shell(String),
+}
+
 #[derive(Debug, PartialEq)]
 enum RunLine {
     Folder(std::path::PathBuf),
@@ -1817,6 +1931,7 @@ pub(crate) mod tests {
             shown: true,
             path: None,
             actions: Vec::new(),
+            dbus_activatable: false,
         }];
         let item = crate::tray::TrayItem {
             app_id: Some("test.chat".into()),
@@ -2629,6 +2744,7 @@ pub(crate) mod tests {
             shown: true,
             path: None,
             actions: Vec::new(),
+            dbus_activatable: false,
         };
         let line = |cmd: &str, missing| {
             let word = cmd.split_whitespace().next().unwrap().to_string();
@@ -2681,11 +2797,59 @@ pub(crate) mod tests {
             shown: true,
             path: None,
             actions: Vec::new(),
+            dbus_activatable: false,
         }];
         tap(&mut h, ENTER);
         h.until("the line is checked", |s| s.dialogs.checking.is_empty());
         assert_eq!(crate::spawn::recorded(), ["reprise-test-thing-program"]);
         assert!(h.state.dialogs.views.is_empty(), "Run closes");
+    }
+
+    #[test]
+    fn a_run_line_of_a_bus_entry_no_instance_takes_starts_once_as_the_entry() {
+        let mut h = run_box("true");
+        h.state.app_index = vec![bus_editor()];
+        tap(&mut h, ENTER);
+        h.until("the start", |_| !crate::spawn::recorded().is_empty());
+        h.until("the line is checked", |s| s.dialogs.checking.is_empty());
+        assert_eq!(
+            crate::spawn::recorded(),
+            ["true"],
+            "the entry's argv by Exec, not a shell line, and once"
+        );
+    }
+
+    #[test]
+    fn a_run_line_of_a_bus_entry_with_a_file_runs_through_the_shell() {
+        let mut h = run_box("true /tmp/a.txt");
+        h.state.app_index = vec![bus_editor()];
+        tap(&mut h, ENTER);
+        h.until("the start", |_| !crate::spawn::recorded().is_empty());
+        h.until("the line is checked", |s| s.dialogs.checking.is_empty());
+        assert_eq!(
+            crate::spawn::recorded(),
+            ["org.example.Editor"],
+            "the shell line, named by its app scope, not the entry's argv by Exec"
+        );
+    }
+
+    /// A `DBusActivatable=true` entry running `true`, whose instance never runs in a test.
+    fn bus_editor() -> reprisefs::apps::AppEntry {
+        reprisefs::apps::AppEntry {
+            plain_name: None,
+            name: "Test Editor".into(),
+            exec_line: "true %U".into(),
+            terminal: false,
+            id: "org.example.Editor.desktop".parse().unwrap(),
+            icon: None,
+            startup_wm_class: None,
+            categories: Vec::new(),
+            mime_types: Vec::new(),
+            shown: true,
+            path: None,
+            actions: Vec::new(),
+            dbus_activatable: true,
+        }
     }
 
     #[test]
