@@ -21,6 +21,7 @@ auto-zone = Set time &zone automatically
 dst = Automatically adjust clock for daylight saving changes
 # Under the zone's city and region: $time is the time there now, $offset its offset from UTC ("+05:30").
 zone-time = { $time } (UTC{ $offset })
+# A row of the time zone list: $zone is the zone's name ("America/New York"), $offset its offset from UTC ("-04:00").
 zone-row = { $zone } (UTC{ $offset })
 # Under "Set time zone automatically" while it cannot be turned on.
 blocked-no-geoclue = Install geoclue, the location service, first.

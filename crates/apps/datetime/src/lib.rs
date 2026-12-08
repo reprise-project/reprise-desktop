@@ -11,6 +11,7 @@ reprisekit::strings!("datetime");
 mod sheet;
 mod timedate;
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -53,6 +54,8 @@ struct DateTimeApp {
     applying: Option<Applying>,
     /// timedated's zone each time it changes.
     zones_moved: Option<Receiver<String>>,
+    /// The zones' offsets from UTC, worked out on a worker thread; taken once the sheet is up.
+    offsets: Option<Receiver<HashMap<String, i32>>>,
     waker: Option<repriseapp::Waker>,
     error: NoticeBox,
     /// The renderer and forms theme the box is sized with: `children` has no
@@ -115,6 +118,24 @@ fn utc_offset(secs: i32) -> String {
     let sign = if secs < 0 { '-' } else { '+' };
     let min = secs.unsigned_abs() / 60;
     format!("{sign}{:02}:{:02}", min / 60, min % 60)
+}
+
+/// The offsets of `zones` and `current` at noon today ([`sheet::zone_offsets`]), worked out
+/// on a worker thread, which wakes the program when they are there.
+fn work_out_offsets(
+    zones: &[String],
+    current: &str,
+    waker: repriseapp::Waker,
+) -> Receiver<HashMap<String, i32>> {
+    let mut zones = zones.to_vec();
+    zones.push(current.to_string());
+    let at = sheet::noon(now());
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(sheet::zone_offsets(&zones, at));
+        waker.wake();
+    });
+    rx
 }
 
 fn start_ticker(waker: repriseapp::Waker) {
@@ -184,6 +205,12 @@ impl DateTimeApp {
     }
 
     fn wake(&mut self) -> Reply {
+        if let Some(s) = &mut self.sheet
+            && let Some(offsets) = self.offsets.as_ref().and_then(|rx| rx.try_recv().ok())
+        {
+            s.offsets_landed(offsets);
+            self.offsets = None;
+        }
         if let Some(a) = &self.applying
             && let Ok(result) = a.result.try_recv()
         {
@@ -285,6 +312,11 @@ impl App for DateTimeApp {
             }
         }
         start_ticker(waker.clone());
+        self.offsets = Some(work_out_offsets(
+            &self.zones,
+            &self.system.zone,
+            waker.clone(),
+        ));
         let (tx, rx) = channel();
         timedate::follow_zone(tx, waker.clone());
         self.zones_moved = Some(rx);
