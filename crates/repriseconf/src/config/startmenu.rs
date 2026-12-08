@@ -6,6 +6,7 @@
 //! of the Reprise that reads the file.
 
 use super::file::{FileMenuChange, FileMenuEntry};
+use crate::pages::{CONTROL_PANEL, Page};
 use serde::Deserialize;
 
 pub const PRINTERS: &str = "reprise-printers";
@@ -57,15 +58,18 @@ pub fn default_startmenu_entries() -> Vec<FileMenuEntry> {
             "&Settings",
             "preferences-system",
             vec![
-                tipped(
-                    submenu(
-                        "control-panel",
-                        "&Control Panel",
-                        "preferences-other",
-                        "settings",
-                    ),
-                    CONTROL_PANEL_TIP,
-                ),
+                FileMenuEntry {
+                    fixed: Some(page_rows()),
+                    ..tipped(
+                        submenu(
+                            "control-panel",
+                            "&Control Panel",
+                            "preferences-other",
+                            "settings",
+                        ),
+                        CONTROL_PANEL_TIP,
+                    )
+                },
                 separator("settings-separator"),
                 tipped(
                     command(
@@ -125,6 +129,30 @@ pub fn default_startmenu_entries() -> Vec<FileMenuEntry> {
     ]
 }
 
+/// The id `[[startmenu_changes]]` names Control Panel's row for `page` by. Users' files hold it:
+/// a renamed slug keeps its old id here.
+pub fn page_row_id(page: Page) -> String {
+    format!("control-panel-{}", page.slug())
+}
+
+/// The Settings page Control Panel's row `id` opens.
+pub fn page_of_row(id: &str) -> Option<Page> {
+    (CONTROL_PANEL.iter().map(|(p, _)| *p)).find(|&p| page_row_id(p) == id)
+}
+
+/// Control Panel's Settings page rows, which the compositor sorts among the settings programs.
+pub fn page_rows() -> Vec<FileMenuEntry> {
+    (CONTROL_PANEL.iter())
+        .map(|&(page, icon)| FileMenuEntry {
+            label: Some(reprisekit::text::escape_mnemonic(&page.label())),
+            icon: Some(icon.into()),
+            command: Some(format!("reprise-settings --page={}", page.slug())),
+            id: Some(page_row_id(page)),
+            ..FileMenuEntry::default()
+        })
+        .collect()
+}
+
 /// The default menu with `changes` made. A row of the user's own whose `folder` is no default
 /// folder goes at the menu's end; [`stray_rows`] names them.
 pub fn startmenu_with(changes: &[FileMenuChange]) -> Vec<FileMenuEntry> {
@@ -140,7 +168,24 @@ fn menu_with(defaults: Vec<FileMenuEntry>, changes: &[FileMenuChange]) -> Vec<Fi
     let end: Vec<FileMenuEntry> = strays(&defaults, changes).map(|c| c.entry()).collect();
     let mut menu = folder_with("", defaults, changes);
     menu.extend(end);
+    let hidden: Vec<&str> = (changes.iter())
+        .filter(|c| c.hidden == Some(true))
+        .filter_map(|c| c.default.as_deref())
+        .collect();
+    fill_pages(&mut menu, &hidden);
     menu
+}
+
+/// Gives every `submenu = "settings"` row in `rows` the page rows `hidden` leaves.
+fn fill_pages(rows: &mut [FileMenuEntry], hidden: &[&str]) {
+    for r in rows {
+        if r.submenu.as_deref() == Some("settings") && r.items.is_none() {
+            let mut pages = page_rows();
+            pages.retain(|p| !p.id.as_deref().is_some_and(|id| hidden.contains(&id)));
+            r.fixed = Some(pages);
+        }
+        fill_pages(r.items.as_deref_mut().unwrap_or_default(), hidden);
+    }
 }
 
 fn strays<'a>(
@@ -167,11 +212,13 @@ fn folder_ids(defaults: &[FileMenuEntry]) -> Vec<String> {
     folders
 }
 
-/// Calls `f` on each default row, depth first, going into a folder when `f` returns true.
+/// Calls `f` on each default row, depth first, going into a folder's rows and a filled folder's
+/// fixed ones when `f` returns true.
 fn walk(rows: &[FileMenuEntry], f: &mut impl FnMut(&FileMenuEntry) -> bool) {
     for e in rows {
         if f(e) {
             walk(e.items.as_deref().unwrap_or_default(), f);
+            walk(e.fixed.as_deref().unwrap_or_default(), f);
         }
     }
 }
@@ -191,25 +238,33 @@ pub fn startmenu_changes_in(text: &str) -> Option<Vec<Option<FileMenuChange>>> {
 
 /// Which of `changes` leave alone the menu [`startmenu_with`] builds from changes hiding the
 /// default rows `hidden`: they name a default row this build lacks or one inside a hidden folder,
-/// or put a row into such a folder.
-pub fn idle_changes(changes: &[FileMenuChange], hidden: &[String]) -> Vec<bool> {
-    idle_in(&default_startmenu_entries(), changes, hidden)
+/// or put a row into such a folder, or hide a Control Panel page while the menu has no Control
+/// Panel row (`pages` false).
+pub fn idle_changes(changes: &[FileMenuChange], hidden: &[String], pages: bool) -> Vec<bool> {
+    idle_in(&default_startmenu_entries(), changes, hidden, pages)
 }
 
-fn idle_in(defaults: &[FileMenuEntry], changes: &[FileMenuChange], hidden: &[String]) -> Vec<bool> {
+fn idle_in(
+    defaults: &[FileMenuEntry],
+    changes: &[FileMenuChange],
+    hidden: &[String],
+    pages: bool,
+) -> Vec<bool> {
     let folders = folder_ids(defaults);
     let (mut reached, mut open) = (Vec::new(), Vec::new());
     walk(defaults, &mut |e| {
         let id = e.id.clone().unwrap_or_default();
         reached.push(id.clone());
-        let shows = e.items.is_some() && !hidden.contains(&id);
-        if shows {
+        let shows = !hidden.contains(&id);
+        if shows && e.items.is_some() {
             open.push(id);
         }
         shows
     });
     (changes.iter())
         .map(|c| match (&c.default, c.folder.as_deref().unwrap_or("")) {
+            // A page change applies to every Control Panel row, wherever it is.
+            (Some(id), _) if page_of_row(id).is_some() => !pages,
             (Some(id), _) => !reached.contains(id),
             (None, "") => false,
             (None, f) => folders.iter().any(|d| d == f) && !open.iter().any(|d| d == f),
@@ -219,8 +274,8 @@ fn idle_in(defaults: &[FileMenuEntry], changes: &[FileMenuChange], hidden: &[Str
 
 impl FileMenuChange {
     /// Whether the change fits its kind: a change to a default row sets only its label, icon,
-    /// tip, whether it is hidden and where it goes; a row of the user's own is not `hidden` and
-    /// passes [`FileMenuEntry::check`].
+    /// tip, whether it is hidden and where it goes, one to a Control Panel page only whether it
+    /// is hidden; a row of the user's own is not `hidden` and passes [`FileMenuEntry::check`].
     pub fn check(&self) -> Result<(), String> {
         let Some(id) = &self.default else {
             return match self.hidden {
@@ -235,12 +290,21 @@ impl FileMenuChange {
                     .map_err(|e| format!("startmenu_changes: {e}")),
             };
         };
+        let look = self.label.is_some()
+            || self.icon.is_some()
+            || self.tip.is_some()
+            || self.after.is_some();
         let target = self.command.is_some()
             || self.action.is_some()
             || self.separator.is_some()
             || self.submenu.is_some()
             || self.items.is_some()
             || self.folder.is_some();
+        if page_of_row(id).is_some() && (look || target) {
+            return Err(format!(
+                "startmenu_changes: the change to Control Panel page {id:?} sets only hidden"
+            ));
+        }
         match target {
             true => Err(format!(
                 "startmenu_changes: the change to default row {id:?} sets only label, icon, tip, \
@@ -262,6 +326,7 @@ impl FileMenuChange {
             items: self.items.clone(),
             tip: self.tip.clone(),
             id: None,
+            fixed: None,
         }
     }
 }
@@ -480,11 +545,42 @@ after = "gone"
     }
 
     #[test]
+    fn a_hidden_page_leaves_every_control_panel_row_and_waits_while_none_shows() {
+        let saved = changes(
+            "[[startmenu_changes]]\ndefault = \"control-panel-mouse\"\nhidden = true\n\n\
+             [[startmenu_changes]]\nlabel = \"Panel\"\nsubmenu = \"settings\"\n",
+        );
+        let menu = startmenu_with(&saved);
+        let cp = &menu[2].items.as_ref().unwrap()[0];
+        let shown: Vec<&str> = (cp.fixed.iter().flatten())
+            .filter_map(|f| f.id.as_deref())
+            .collect();
+        assert_eq!(shown.len(), 7);
+        assert!(!shown.contains(&"control-panel-mouse"));
+        assert_eq!(page_of_row("control-panel-mouse"), Some(Page::Mouse));
+        let mine = menu.iter().find(|e| e.label.as_deref() == Some("Panel"));
+        let fixed = mine.and_then(|e| e.fixed.as_ref());
+        assert_eq!(
+            fixed.map(Vec::len),
+            Some(7),
+            "a row of the user's own hides it too"
+        );
+        assert_eq!(idle_changes(&saved, &[], true), [false, false]);
+        assert_eq!(idle_changes(&saved, &[], false), [true, false]);
+    }
+
+    #[test]
     fn a_change_to_a_default_row_sets_only_its_look_and_place() {
         let bad = changes("[[startmenu_changes]]\ndefault = \"help\"\ncommand = \"x\"\n");
         assert!(bad[0].check().unwrap_err().contains("\"help\""));
         let ok = changes("[[startmenu_changes]]\ndefault = \"help\"\nlabel = \"x\"\n");
         assert_eq!(ok[0].check(), Ok(()));
+        let page = "[[startmenu_changes]]\ndefault = \"control-panel-mouse\"\nhidden = true\n";
+        assert_eq!(changes(page)[0].check(), Ok(()));
+        for key in ["label = \"Maus\"", "folder = \"search\""] {
+            let bad = changes(&format!("{page}{key}\n"));
+            assert!(bad[0].check().unwrap_err().contains("sets only hidden"));
+        }
     }
 
     #[test]
@@ -507,6 +603,14 @@ after = "gone"
                 "documents",
                 "settings",
                 "control-panel",
+                "control-panel-appearance",
+                "control-panel-background",
+                "control-panel-fonts-and-icons",
+                "control-panel-display",
+                "control-panel-keyboard",
+                "control-panel-mouse",
+                "control-panel-text-and-keys",
+                "control-panel-region-and-language",
                 "settings-separator",
                 "network-connections",
                 "printers",
@@ -612,12 +716,12 @@ label = "Print"
 "#,
         );
         assert_eq!(
-            idle_changes(&saved, &["gone".into(), "search".into()]),
+            idle_changes(&saved, &["gone".into(), "search".into()], true),
             [true, false, true, true, false, false],
             "a row inside hidden Search or one this build lacks"
         );
         assert_eq!(
-            idle_changes(&saved, &[]),
+            idle_changes(&saved, &[], true),
             [true, false, false, false, false, false],
             "Search shown by the changes being written"
         );
@@ -644,13 +748,16 @@ command = "mine"
 folder = "inner"
 "#,
         );
-        assert_eq!(idle_in(&defaults, &saved, &["outer".into()]), [false, true]);
+        assert_eq!(
+            idle_in(&defaults, &saved, &["outer".into()], true),
+            [false, true]
+        );
         assert_eq!(
             menu_with(defaults.clone(), &saved),
             [],
             "Start shows it nowhere"
         );
-        assert_eq!(idle_in(&defaults, &saved, &[]), [false, false]);
+        assert_eq!(idle_in(&defaults, &saved, &[], true), [false, false]);
     }
 
     #[test]

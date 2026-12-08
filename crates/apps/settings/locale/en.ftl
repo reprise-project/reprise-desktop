@@ -934,9 +934,13 @@ menupage-add = Add...
 menupage-new-folder-2 = New &Folder
 menupage-rename = Re&name...
 menupage-remove = &Remove
+menupage-hide = &Hide
+menupage-show = S&how
 menupage-move-up = Move &Up
 menupage-move-down = Move Do&wn
 menupage-separator = (Separator)
+# A row of a folder Reprise fills that the user hid, as the Start menu tree lists it.
+menupage-hidden-row = { $label } (hidden)
 menupage-places = Places
 menupage-place-documents = Documen&ts
 menupage-place-pictures = Pi&ctures

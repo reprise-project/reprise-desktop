@@ -108,9 +108,13 @@ impl State {
             {
                 Some(crate::startmenu::recent_file_menu(&path))
             }
-            (MenuKind::Programs(apps), MenuPick::App(_)) => (apps.program(row))
-                .and_then(|a| self.app_index.iter().position(|e| e.id == a.id))
-                .and_then(|app| self.program_menu_of(app, false)),
+            (MenuKind::Programs(apps), MenuPick::App(_)) => match apps.program(row) {
+                Some(a) => (self.app_index.iter().position(|e| e.id == a.id))
+                    .and_then(|app| self.program_menu_of(app, false)),
+                None => {
+                    (self.start_page_hide(depth, row)).map(crate::startmenu::start_page_row_menu)
+                }
+            },
             (MenuKind::Entries(_), _) => (self.start_row_path(depth, row))
                 .map(|at| crate::startmenu::start_row_menu(depth, row, at)),
             _ => None,

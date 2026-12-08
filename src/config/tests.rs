@@ -317,7 +317,7 @@ command = "gedit"
     assert!(matches!(
         items[0],
         MenuEntry::Item {
-            target: MenuTarget::Settings,
+            target: MenuTarget::Settings(None),
             ..
         }
     ));
@@ -807,4 +807,25 @@ fn a_broken_file_notice_names_the_file_line_column_and_message() {
         "config.toml: invalid type: integer `1`, expected a string.\n\
          Reprise keeps the settings from before. Click here to open the file."
     );
+}
+
+#[test]
+fn a_control_panel_of_the_users_own_leaves_out_the_hidden_pages() {
+    let c = Config::parse(
+        "[[startmenu_changes]]\ndefault = \"control-panel-mouse\"\nhidden = true\n\n\
+         [[startmenu_changes]]\nlabel = \"Panel\"\nsubmenu = \"settings\"\n",
+    )
+    .unwrap();
+    let mine = (c.startmenu.iter())
+        .find(|e| matches!(e, MenuEntry::Item { label, .. } if label == "Panel"))
+        .unwrap();
+    let MenuEntry::Item {
+        target: MenuTarget::Settings(Some(shown)),
+        ..
+    } = mine
+    else {
+        panic!("a Control Panel whose pages can be hidden");
+    };
+    assert_eq!(shown.len(), 7);
+    assert!(!shown.iter().any(|id| id == "control-panel-mouse"));
 }

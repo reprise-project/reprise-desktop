@@ -37,7 +37,9 @@ pub(super) fn default_quicklaunch() -> Vec<QuickLaunchEntry> {
 pub enum MenuTarget {
     Action(Action),
     Programs,
-    Settings,
+    /// Control Panel: the settings programs and the Settings pages with these row ids
+    /// (`repriseconf::config::page_row_id`), every page for None (a `[[startmenu]]` row's).
+    Settings(Option<Vec<String>>),
     Documents,
     Submenu(Vec<MenuEntry>),
 }

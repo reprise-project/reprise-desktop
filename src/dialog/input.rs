@@ -877,7 +877,7 @@ impl Dialog {
             DialogAction::BrowseRun => Outcome::BrowseRun,
             DialogAction::Act(a) => Outcome::Act(a.clone()),
             DialogAction::HideSystemIcon(name) => Outcome::HideSystemIcon(name.clone()),
-            DialogAction::DeleteStartRow(at) => Outcome::DeleteStartRow(at.clone()),
+            DialogAction::DeleteStartRow(edit) => Outcome::DeleteStartRow(edit.clone()),
             DialogAction::DeleteIcons { hide, files } => Outcome::DeleteIcons {
                 hide: hide.clone(),
                 files: files.clone(),

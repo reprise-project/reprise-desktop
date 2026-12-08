@@ -53,6 +53,8 @@ pub struct AppRows {
     /// How many of `apps` are the index's programs; the rest are Settings pages Control Panel
     /// lists, which have no program menu and no file to drag.
     programs: usize,
+    /// The row id of each Settings page after the programs in `apps`.
+    pages: Vec<String>,
 }
 
 impl AppRows {
@@ -64,6 +66,14 @@ impl AppRows {
     pub fn program(&self, row: usize) -> Option<&AppEntry> {
         let &i = self.rows.get(row)?;
         (i < self.programs).then(|| &self.apps[i])
+    }
+
+    /// Row `row`'s Control Panel row id when it is a Settings page.
+    pub fn page(&self, row: usize) -> Option<&str> {
+        let &i = self.rows.get(row)?;
+        self.pages
+            .get(i.checked_sub(self.programs)?)
+            .map(String::as_str)
     }
 
     fn iter(&self) -> impl Iterator<Item = &AppEntry> {

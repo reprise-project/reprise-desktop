@@ -256,7 +256,9 @@ pub(super) fn menu_entry(f: &FileMenuEntry) -> Result<MenuEntry, String> {
         (None, Some(cmd), _, _) => MenuTarget::Action(Action::Spawn(cmd.clone())),
         (None, None, Some(kind), _) => match kind.as_str() {
             "programs" => MenuTarget::Programs,
-            "settings" => MenuTarget::Settings,
+            "settings" => MenuTarget::Settings(
+                (f.fixed.as_ref()).map(|v| v.iter().filter_map(|r| r.id.clone()).collect()),
+            ),
             _ => MenuTarget::Documents,
         },
         // A label alone is a folder whose rows were all taken out.

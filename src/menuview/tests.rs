@@ -1908,7 +1908,7 @@ fn control_panel_lists_settings_pages_among_the_programs_while_settings_is_insta
         app("org.example.Mouse.desktop", "Mouse"),
         app("reprise-settings.desktop", "Reprise Settings"),
     ];
-    let menu = super::submenu::control_panel_rows(&index);
+    let menu = super::submenu::control_panel_rows(&index, None);
     let names: Vec<&str> = menu.iter().map(|a| a.name.as_str()).collect();
     assert_eq!(
         names,
@@ -1946,7 +1946,21 @@ fn control_panel_lists_settings_pages_among_the_programs_while_settings_is_insta
         "the Mouse page row stands in for the program named Mouse"
     );
 
-    let without = super::submenu::control_panel_rows(&index[..2]);
+    assert_eq!(menu.page(6), Some("control-panel-mouse"));
+    assert_eq!(menu.page(2), None, "a program is no page");
+
+    let without = super::submenu::control_panel_rows(&index[..2], None);
     let names: Vec<&str> = without.iter().map(|a| a.name.as_str()).collect();
     assert_eq!(names, ["Date and Time", "Mouse"], "no Settings, no pages");
+
+    let shown = ["control-panel-display".to_string()];
+    let menu = super::submenu::control_panel_rows(&index, Some(&shown));
+    let names: Vec<&str> = menu.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Date and Time", "Display", "Reprise Settings"],
+        "only the pages shown; hidden Mouse still keeps the program named Mouse out"
+    );
+    assert_eq!(menu.page(1), Some("control-panel-display"));
+    assert_eq!(menu.page(2), None, "a program");
 }

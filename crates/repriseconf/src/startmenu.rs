@@ -13,6 +13,10 @@
 //! build, or one naming a row this build lacks or put inside a folder the written changes hide)
 //! is written back as the file had it, after the rest.
 //!
+//! Control Panel's Settings pages are default rows that every `submenu = "settings"` row built
+//! from the changes lists, the compositor sorting them among the settings programs. A page one
+//! of them leaves out is written hidden once, after the rest; pages take no other change.
+//!
 //! Each table written goes over the file's table for the same row, so the comments on its lines
 //! stay.
 
@@ -50,8 +54,10 @@ pub enum Target {
     /// `action = "..."`, and the `command` a `spawn` action carries.
     Action(String, Option<String>),
     /// `submenu = "programs"`, `"settings"` or `"documents"`: a folder the
-    /// compositor fills when it opens.
-    Special(String),
+    /// compositor fills when it opens and, for a Control Panel built from the
+    /// changes, the Settings pages it lists among what it fills, the hidden
+    /// ones left out. None for a row whose pages cannot be hidden.
+    Special(String, Option<Vec<Entry>>),
     /// `items = [...]`: a folder of these entries.
     Folder(Vec<Entry>),
 }
@@ -99,13 +105,34 @@ impl Entry {
         }
     }
 
+    /// The page rows a Control Panel row shows ([`Target::Special`]).
+    pub fn fixed(&self) -> Option<&Vec<Entry>> {
+        match self {
+            Entry::Item {
+                target: Target::Special(_, Some(v)),
+                ..
+            } => Some(v),
+            _ => None,
+        }
+    }
+
+    fn fixed_mut(&mut self) -> Option<&mut Vec<Entry>> {
+        match self {
+            Entry::Item {
+                target: Target::Special(_, Some(v)),
+                ..
+            } => Some(v),
+            _ => None,
+        }
+    }
+
     /// Whether the row opens a submenu: a folder of entries or one the
     /// compositor fills.
     pub fn is_folder(&self) -> bool {
         matches!(
             self,
             Entry::Item {
-                target: Target::Folder(_) | Target::Special(_),
+                target: Target::Folder(_) | Target::Special(..),
                 ..
             }
         )
@@ -125,7 +152,7 @@ impl Entry {
         }
     }
 
-    fn id(&self) -> Option<&str> {
+    pub fn id(&self) -> Option<&str> {
         match self {
             Entry::Item { id, .. } | Entry::Separator { id } => id.as_deref(),
         }
@@ -148,6 +175,7 @@ impl Entry {
                 tip: tip.clone(),
                 target: match target {
                     Target::Folder(v) => Target::Folder(v.iter().map(Entry::plain).collect()),
+                    Target::Special(kind, _) => Target::Special(kind.clone(), None),
                     t => t.clone(),
                 },
             },
@@ -271,6 +299,66 @@ pub fn rename(entries: &mut Vec<Entry>, path: &[usize], to: &str) -> bool {
     }
 }
 
+/// Control Panel's page rows in their default order.
+fn all_pages() -> Vec<Entry> {
+    crate::config::page_rows().iter().map(from_file).collect()
+}
+
+/// The page rows the Control Panel row `e` can list, sorted by name as Start sorts them, each
+/// with whether `e` shows it; none for a row whose pages cannot be hidden.
+pub fn fixed_rows(e: &Entry) -> Vec<(Entry, bool)> {
+    let Some(shown) = e.fixed() else {
+        return Vec::new();
+    };
+    let mut rows: Vec<(Entry, bool)> = (all_pages().into_iter())
+        .map(|f| {
+            let on = shown.iter().any(|s| s.id() == f.id());
+            (f, on)
+        })
+        .collect();
+    let name =
+        |f: &Entry| (f.id().and_then(crate::config::page_of_row)).map(|p| p.label().to_lowercase());
+    rows.sort_by_cached_key(|(f, _)| name(f));
+    rows
+}
+
+/// Shows (`on`) or hides the page row `id` on every Control Panel row in `entries`, the shown
+/// ones in their default order: a page change applies to them all. False when none changed.
+pub fn show_page(entries: &mut [Entry], id: &str, on: bool) -> bool {
+    let mut changed = false;
+    for e in entries {
+        if let Some(rows) = e.fixed_mut() {
+            let shown: Vec<Entry> = (all_pages().into_iter())
+                .filter(|f| match f.id() == Some(id) {
+                    true => on,
+                    false => rows.iter().any(|r| r.id() == f.id()),
+                })
+                .collect();
+            changed |= *rows != shown;
+            *rows = shown;
+        }
+        if let Some(kids) = e.items_mut() {
+            changed |= show_page(kids, id, on);
+        }
+    }
+    changed
+}
+
+/// Whether some Control Panel row in `entries` leaves out the page `id`.
+fn hides_page(entries: &[Entry], id: &str) -> bool {
+    (entries.iter()).any(|e| {
+        e.fixed()
+            .is_some_and(|v| !v.iter().any(|f| f.id() == Some(id)))
+            || hides_page(e.items().map_or(&[][..], Vec::as_slice), id)
+    })
+}
+
+/// Whether a row of `entries` is a Control Panel whose pages can be hidden.
+fn has_pages(entries: &[Entry]) -> bool {
+    (entries.iter())
+        .any(|e| e.fixed().is_some() || has_pages(e.items().map_or(&[][..], Vec::as_slice)))
+}
+
 /// The menu a file without `[[startmenu]]` gets.
 pub fn default_menu() -> Vec<Entry> {
     (crate::config::default_startmenu_entries().iter())
@@ -286,7 +374,10 @@ fn from_file(f: &FileMenuEntry) -> Entry {
     let target = match (&f.action, &f.command, &f.submenu, &f.items) {
         (Some(a), c, _, _) => Target::Action(a.clone(), c.clone()),
         (None, Some(c), _, _) => Target::Command(c.clone()),
-        (None, None, Some(s), _) => Target::Special(s.clone()),
+        (None, None, Some(s), _) => Target::Special(
+            s.clone(),
+            (f.fixed.as_ref()).map(|v| v.iter().map(from_file).collect()),
+        ),
         (None, None, None, items) => {
             Target::Folder(items.iter().flatten().map(from_file).collect())
         }
@@ -349,7 +440,7 @@ fn read_entry(t: &dyn TableLike) -> Option<Entry> {
     } else if let Some(c) = text("command") {
         Target::Command(c)
     } else if let Some(s) = text("submenu") {
-        Target::Special(s)
+        Target::Special(s, None)
     } else {
         // A folder emptied by hand can lose its `items` key; it is still
         // a folder, as the compositor reads it.
@@ -389,7 +480,7 @@ fn table(e: &Entry) -> Table {
                 t["command"] = toml_edit::value(c);
             }
         }
-        Target::Special(s) => t["submenu"] = toml_edit::value(s),
+        Target::Special(s, _) => t["submenu"] = toml_edit::value(s),
         // An empty array of tables prints as nothing, so an empty folder
         // is written `items = []`.
         Target::Folder(items) if items.is_empty() => {
@@ -465,7 +556,7 @@ pub fn write(doc: &mut DocumentMut, want: &[Entry], base: &[Entry], have: &[Entr
         .collect();
     let old = array(doc, &CHANGES);
     let idle = if listed {
-        idle_tables(doc, &hidden)
+        idle_tables(doc, &hidden, whole || has_pages(want))
     } else {
         Vec::new()
     };
@@ -689,14 +780,15 @@ fn lone_table(item: &Item) -> Option<Table> {
 }
 
 /// The file's `[[startmenu_changes]]` the menu does not show next to changes hiding the default
-/// rows `hidden`, as the file has them, with their places in its list.
-fn idle_tables(doc: &DocumentMut, hidden: &[String]) -> Vec<(usize, Table)> {
+/// rows `hidden`, in a menu with a Control Panel row or not (`pages`), as the file has them, with
+/// their places in its list.
+fn idle_tables(doc: &DocumentMut, hidden: &[String], pages: bool) -> Vec<(usize, Table)> {
     let Some(item) = crate::get(doc, &CHANGES) else {
         return Vec::new();
     };
     let read = crate::config::startmenu_changes_in(&doc.to_string()).unwrap_or_default();
     let good: Vec<_> = read.iter().flatten().cloned().collect();
-    let mut idle = crate::config::idle_changes(&good, hidden).into_iter();
+    let mut idle = crate::config::idle_changes(&good, hidden, pages).into_iter();
     let keep: Vec<bool> = (read.iter())
         .map(|c| c.is_none() || idle.next() == Some(true))
         .collect();
@@ -728,6 +820,17 @@ fn plain(entries: &[Entry]) -> Vec<Entry> {
 fn changes(want: &[Entry]) -> Vec<Table> {
     let mut out = Vec::new();
     diff("", &default_menu(), want, &mut out);
+    // In default order, so a save under another language writes them the same.
+    for page in all_pages() {
+        let id = page.id().unwrap_or_default();
+        if !hides_page(want, id) {
+            continue;
+        }
+        let mut t = Table::new();
+        t["default"] = toml_edit::value(id);
+        t["hidden"] = toml_edit::value(true);
+        out.push(t);
+    }
     out
 }
 
@@ -739,9 +842,11 @@ fn diff(folder: &str, defaults: &[Entry], want: &[Entry], out: &mut Vec<Table>) 
         .map(|w| {
             let i = (defaults.iter()).position(|d| d.id().is_some() && d.id() == w.id())?;
             let fits = match (&defaults[i], w) {
-                (Entry::Item { target: d, .. }, Entry::Item { target: t, .. }) => {
-                    matches!((d, t), (Target::Folder(_), Target::Folder(_))) || d == t
-                }
+                (Entry::Item { target: d, .. }, Entry::Item { target: t, .. }) => match (d, t) {
+                    (Target::Folder(_), Target::Folder(_)) => true,
+                    (Target::Special(a, _), Target::Special(b, _)) => a == b,
+                    _ => d == t,
+                },
                 (d, t) => d.label().is_none() && t.label().is_none(),
             };
             (fits && !seen.contains(&i)).then(|| {
@@ -856,6 +961,11 @@ pub enum RowEdit {
         into: RowPath,
         slot: usize,
     },
+    /// The filled folder at `folder` leaves out its fixed row with the default id `row`.
+    Hide {
+        folder: RowPath,
+        row: String,
+    },
 }
 
 /// The indices of `path` when every step's row carries the label the menu showed.
@@ -906,6 +1016,16 @@ impl RowEdit {
                 let e = take(entries, &from).ok_or_else(gone)?;
                 into.push(slot);
                 put(entries, &into, e).ok_or_else(gone)
+            }
+            RowEdit::Hide { folder, row } => {
+                let at = resolve(entries, folder).ok_or_else(gone)?;
+                let (&i, parent) = at.split_last().ok_or_else(gone)?;
+                let e = level(entries, parent).and_then(|v| v.get_mut(i));
+                let shown = (e.and_then(|e| e.fixed()))
+                    .is_some_and(|v| v.iter().any(|f| f.id() == Some(row.as_str())));
+                (shown && show_page(entries, row, false))
+                    .then_some(())
+                    .ok_or_else(gone)
             }
         }
     }
@@ -1079,6 +1199,125 @@ command = \"b\"
         ));
     }
 
+    fn page_ids(e: &Entry) -> Vec<&str> {
+        (e.fixed().into_iter().flatten())
+            .filter_map(Entry::id)
+            .collect()
+    }
+
+    const CONTROL_PANEL: [usize; 2] = [2, 0];
+
+    #[test]
+    fn control_panels_page_rows_hide_as_changes_and_show_again() {
+        let mut m = default_menu();
+        let rows = fixed_rows(get(&m, &CONTROL_PANEL).unwrap());
+        assert_eq!(rows.len(), 8);
+        assert!(rows.iter().all(|(_, on)| *on));
+        assert_eq!(rows[0].0.label(), Some("Appearance"), "sorted by name");
+        assert_eq!(rows[3].0.label(), Some("Fonts && Icons"));
+        assert!(show_page(&mut m, "control-panel-mouse", false));
+        assert!(
+            !show_page(&mut m, "control-panel-mouse", false),
+            "already hidden"
+        );
+        assert!(!show_page(&mut m, "nothing", false));
+        let text = saved("", &m);
+        assert_eq!(
+            text,
+            "[[startmenu_changes]]\ndefault = \"control-panel-mouse\"\nhidden = true\n"
+        );
+        let mut back = load(&text);
+        assert_eq!(back, m);
+        let cp = get(&back, &CONTROL_PANEL).unwrap();
+        assert!(!page_ids(cp).contains(&"control-panel-mouse"));
+        let mouse = fixed_rows(cp)
+            .into_iter()
+            .find(|(f, _)| f.id() == Some("control-panel-mouse"));
+        assert_eq!(
+            mouse.map(|(f, on)| (f.label().map(str::to_string), on)),
+            Some((Some("Mouse".into()), false))
+        );
+
+        assert!(show_page(&mut back, "control-panel-mouse", true));
+        assert_eq!(back, default_menu(), "back in its place");
+        assert_eq!(saved(&text, &back), "");
+    }
+
+    #[test]
+    fn a_file_without_page_changes_shows_every_page_and_a_whole_lists_rows_hide_no_page() {
+        let text = "[[startmenu_changes]]\ndefault = \"help\"\nhidden = true\n";
+        let m = load(text);
+        let cp = get(&m, &CONTROL_PANEL).unwrap();
+        assert_eq!(page_ids(cp).len(), 8);
+        assert_eq!(saved(text, &m), text);
+
+        let text = "[[startmenu]]\nlabel = \"&Control Panel\"\nsubmenu = \"settings\"\n";
+        let m = load(text);
+        assert_eq!(m[0].fixed(), None);
+        assert!(fixed_rows(&m[0]).is_empty());
+    }
+
+    #[test]
+    fn hide_leaves_out_a_page_of_a_control_panel_built_from_changes_only() {
+        let folder = vec![step(2, "&Settings"), step(0, "&Control Panel")];
+        let hide = |text: &str, folder: &RowPath| {
+            let row = "control-panel-display".to_string();
+            let folder = folder.clone();
+            edit_text(text, &RowEdit::Hide { folder, row })
+        };
+        let text = hide("", &folder).unwrap();
+        assert_eq!(
+            text,
+            "[[startmenu_changes]]\ndefault = \"control-panel-display\"\nhidden = true\n"
+        );
+        assert!(hide(&text, &folder).is_err(), "already hidden");
+        let whole = "[[startmenu]]\nlabel = \"&Control Panel\"\nsubmenu = \"settings\"\n";
+        assert!(hide(whole, &vec![step(0, "&Control Panel")]).is_err());
+    }
+
+    #[test]
+    fn control_panel_moved_to_another_folder_keeps_its_hidden_pages() {
+        let text = "[[startmenu_changes]]\ndefault = \"control-panel-mouse\"\nhidden = true\n";
+        let from = vec![step(2, "&Settings"), step(0, "&Control Panel")];
+        let moved = RowEdit::Move {
+            from,
+            into: vec![],
+            slot: 0,
+        };
+        let out = edit_text(text, &moved).unwrap();
+        assert_eq!(count(&out, "default = \"control-panel-mouse\""), 1, "{out}");
+        let m = load(&out);
+        assert_eq!(m[0].label(), Some("&Control Panel"));
+        assert_eq!(m[0].id(), None, "a row of the user's own now");
+        assert_eq!(page_ids(&m[0]).len(), 7);
+        assert!(!page_ids(&m[0]).contains(&"control-panel-mouse"));
+
+        let hide = RowEdit::Hide {
+            folder: vec![step(0, "&Control Panel")],
+            row: "control-panel-display".into(),
+        };
+        let out = edit_text(&out, &hide).unwrap();
+        let mut m = load(&out);
+        assert_eq!(page_ids(&m[0]).len(), 6);
+        assert!(show_page(&mut m, "control-panel-mouse", true));
+        let out = saved(&out, &m);
+        assert_eq!(count(&out, "control-panel-mouse"), 0, "{out}");
+        assert_eq!(load(&out), m);
+    }
+
+    #[test]
+    fn page_rows_in_a_hidden_control_panel_stay_as_the_file_has_them() {
+        let text = "[[startmenu_changes]]\ndefault = \"control-panel-mouse\"\nhidden = true\n\n\
+                    [[startmenu_changes]]\ndefault = \"control-panel\"\nhidden = true\n";
+        let m = load(text);
+        assert!(get(&m, &CONTROL_PANEL).is_some_and(|e| e.id() != Some("control-panel")));
+        let mut moved = m.clone();
+        shift(&mut moved, &[0], 1).unwrap();
+        let out = saved(text, &moved);
+        assert_eq!(count(&out, "default = \"control-panel-mouse\""), 1, "{out}");
+        assert_eq!(load(&out), moved);
+    }
+
     fn ids(entries: &[Entry], out: &mut Vec<String>) {
         for e in entries {
             out.extend(e.id().map(str::to_string));
@@ -1150,7 +1389,7 @@ command = \"foot\"
                             tip: Some("Edits text".into()),
                             target: Target::Command("gedit".into()),
                         },
-                        Entry::item("Apps", "", Target::Special("programs".into())),
+                        Entry::item("Apps", "", Target::Special("programs".into(), None)),
                     ])
                 ),
                 Entry::item(
@@ -1522,7 +1761,38 @@ items = []
         found
     }
 
+    fn with_pages(entries: &mut [Entry]) -> Option<&mut Entry> {
+        for e in entries {
+            if !fixed_rows(e).is_empty() {
+                return Some(e);
+            }
+            if let Some(found) = e.items_mut().and_then(|v| with_pages(v)) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
     fn edit(m: &mut Vec<Entry>, roll: &mut impl FnMut(usize) -> usize) {
+        if roll(20) == 0
+            && let Some(mut copy) = with_pages(m).cloned()
+        {
+            if let Entry::Item { id, .. } = &mut copy {
+                *id = None;
+            }
+            let at = roll(m.len() + 1);
+            m.insert(at, copy);
+            return;
+        }
+        if roll(6) == 0
+            && let Some(e) = with_pages(m)
+        {
+            let rows = fixed_rows(e);
+            let (f, on) = &rows[roll(rows.len())];
+            let id = f.id().unwrap().to_string();
+            show_page(m, &id, !on);
+            return;
+        }
         let mut all = vec![vec![]];
         folders(m, &mut Vec::new(), &mut all);
         let folder = all[roll(all.len())].clone();

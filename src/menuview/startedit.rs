@@ -4,8 +4,9 @@
 //! written as Settings' Start Menu page writes it (`configwrite::save_start_edit`); after a rename
 //! or a move the config watch's reload opens the menu again on the new rows
 //! ([`State::reopen_start_menu`]), after a Delete the menus stay closed. The rows Reprise fills
-//! (All Programs, Control Panel's pages, Recent Items) are no rows of the file: they offer neither
-//! and do not move.
+//! (All Programs, Recent Items) are no rows of the file: they offer neither and do not move. The
+//! Settings pages on a Control Panel built from the changes offer Delete only, which hides the
+//! page.
 
 use repriseconf::startmenu::{RowEdit, RowPath};
 use reprisekit::textedit::TextEdit;
@@ -71,6 +72,31 @@ impl State {
         };
         path.push((row, label.clone()));
         Some(path)
+    }
+
+    /// The Hide that leaves out row `row` of menu `depth` when it is a Settings page on a
+    /// Control Panel built from the changes.
+    pub(crate) fn start_page_hide(&self, depth: usize, row: usize) -> Option<RowEdit> {
+        let m = self.menus.get(depth)?;
+        let MenuKind::Programs(apps) = &m.kind else {
+            return None;
+        };
+        let id = apps.page(row)?;
+        let parent = m.parent_row?;
+        let MenuKind::Entries(above) = &self.menus.get(depth.checked_sub(1)?)?.kind else {
+            return None;
+        };
+        let Some(MenuEntry::Item {
+            target: MenuTarget::Settings(Some(_)),
+            ..
+        }) = above.get(parent)
+        else {
+            return None;
+        };
+        Some(RowEdit::Hide {
+            folder: self.start_row_path(depth - 1, parent)?,
+            row: id.to_string(),
+        })
     }
 
     pub(crate) fn save_start_edit(&mut self, edit: RowEdit) {
@@ -219,29 +245,46 @@ impl State {
         }
     }
 
-    /// "Confirm Delete" on the row at `at`; the menus close under it.
-    pub(crate) fn ask_delete_start_row(&mut self, at: RowPath) {
-        let Some((_, label)) = at.last() else {
-            return;
+    /// "Confirm Delete" on the row `edit` deletes or hides; the menus close under it.
+    pub(crate) fn ask_delete_start_row(&mut self, edit: RowEdit) {
+        let shown = match &edit {
+            RowEdit::Delete { at } => {
+                let Some((_, label)) = at.last() else {
+                    return;
+                };
+                let user = crate::text::escape_mnemonic(&crate::lock::current_user());
+                crate::text::split_mnemonic(&crate::startmenu::expand_label(label, &user)).0
+            }
+            RowEdit::Hide { row, .. } => match repriseconf::config::page_of_row(row) {
+                Some(page) => page.label(),
+                None => return,
+            },
+            _ => return,
         };
-        let user = crate::text::escape_mnemonic(&crate::lock::current_user());
-        let shown = crate::text::split_mnemonic(&crate::startmenu::expand_label(label, &user)).0;
         self.close_menu();
-        self.open_dialog(crate::dialog::Dialog::confirm_delete_start_row(&shown, at));
+        self.open_dialog(crate::dialog::Dialog::confirm_delete_start_row(
+            &shown, edit,
+        ));
     }
 
     /// F2 or Delete on row `row` of menu `depth`: true when it is a row of the Start menu's own
-    /// and the key renamed or asked to delete it.
+    /// and the key renamed or asked to delete it, or Delete on a Control Panel page asked to hide
+    /// it.
     pub(super) fn start_row_key(&mut self, depth: usize, row: usize, sym: u32) -> bool {
         if sym != keys::KEY_F2 && sym != keys::KEY_Delete {
             return false;
         }
         let Some(at) = self.start_row_path(depth, row) else {
-            return false;
+            let hide = self.start_page_hide(depth, row);
+            let Some(hide) = hide.filter(|_| sym == keys::KEY_Delete) else {
+                return false;
+            };
+            self.ask_delete_start_row(hide);
+            return true;
         };
         match sym {
             keys::KEY_F2 => self.begin_start_rename(depth, row),
-            _ => self.ask_delete_start_row(at),
+            _ => self.ask_delete_start_row(RowEdit::Delete { at }),
         }
         true
     }
@@ -510,7 +553,9 @@ mod tests {
             panic!("the row's menu");
         };
         assert_eq!(rows[0], Some(StartRow::RenameRow(0, help)));
-        assert!(matches!(&rows[1], Some(StartRow::DeleteRow(at)) if at[0].0 == help));
+        assert!(
+            matches!(&rows[1], Some(StartRow::DeleteRow(RowEdit::Delete { at })) if at[0].0 == help)
+        );
         let mut h = crate::menuview::tests::accessories_cascade();
         assert_eq!(
             h.state.start_row_path(2, 0),
@@ -527,6 +572,52 @@ mod tests {
                 .flatten()
                 .any(|r| matches!(r, StartRow::RenameRow(..)))
         );
+    }
+
+    #[test]
+    fn delete_on_a_control_panel_page_hides_it_and_f2_leaves_it() {
+        let mut h = start("startedit-page");
+        let id = reprisefs::apps::DesktopId::from_file_name("reprise-settings.desktop").unwrap();
+        let text = "[Desktop Entry]\nType=Application\nName=Reprise Settings\n\
+                    Exec=reprise-settings\nCategories=Settings;\n";
+        h.state.app_index = vec![reprisefs::apps::parse_desktop(text, &id).unwrap()];
+        let settings = row_of(&h, 0, "&Settings");
+        h.state.open_submenu(0, settings);
+        h.state.open_submenu(1, 0);
+        let MenuKind::Programs(apps) = &h.state.menus[2].kind else {
+            panic!("Control Panel lists programs and pages");
+        };
+        let mouse = (0..)
+            .find(|&r| apps.get(r).is_none_or(|a| a.name == "Mouse"))
+            .unwrap();
+        let hide = RowEdit::Hide {
+            folder: vec![(settings, "&Settings".into()), (0, "&Control Panel".into())],
+            row: "control-panel-mouse".into(),
+        };
+        assert_eq!(h.state.start_page_hide(2, mouse), Some(hide.clone()));
+        assert!(!h.state.start_row_key(2, mouse, keys::KEY_F2), "no rename");
+        assert!(h.state.open_row_menu(2, mouse, (300, 300)));
+        let MenuKind::StartPanel { rows } = &h.state.menus[3].kind else {
+            panic!("the page row's menu");
+        };
+        assert_eq!(rows, &[Some(StartRow::DeleteRow(hide.clone()))]);
+        h.state.close_menus_above(2);
+        assert!(h.state.start_row_key(2, mouse, keys::KEY_Delete));
+        let asks = h
+            .state
+            .dialogs
+            .views
+            .last()
+            .map(|v| &v.dialog.buttons[0].action);
+        assert_eq!(
+            asks,
+            Some(&crate::dialog::DialogAction::DeleteStartRow(hide.clone()))
+        );
+        h.state
+            .apply_dialog(crate::dialog::Outcome::DeleteStartRow(hide));
+        let menu = saved_with(&mut h, "control-panel-mouse");
+        let cp = menu[settings].items().and_then(|v| v.first()).unwrap();
+        assert_eq!(cp.fixed().map(Vec::len), Some(7));
     }
 
     #[test]

@@ -72,8 +72,8 @@ pub enum DialogAction {
     PowerAnyway(crate::sessionend::Again),
     Act(Action),
     HideSystemIcon(String),
-    /// Delete the Start menu's row at this place in the file.
-    DeleteStartRow(repriseconf::startmenu::RowPath),
+    /// Delete (or hide) a row of the Start menu.
+    DeleteStartRow(repriseconf::startmenu::RowEdit),
     /// Take these `system_icons` off the desktop (none for No), then ask about deleting `files`.
     DeleteIcons {
         hide: Vec<String>,
@@ -481,7 +481,7 @@ pub enum Outcome {
     Act(Action),
     BrowseRun,
     HideSystemIcon(String),
-    DeleteStartRow(repriseconf::startmenu::RowPath),
+    DeleteStartRow(repriseconf::startmenu::RowEdit),
     DeleteIcons {
         hide: Vec<String>,
         files: Vec<std::path::PathBuf>,

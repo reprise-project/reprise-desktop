@@ -216,14 +216,14 @@ impl Dialog {
         }
     }
 
-    /// "Confirm Delete" on the Start menu's row `label`, at `at` in the file: Yes deletes it, No
-    /// and Escape keep it.
-    pub fn confirm_delete_start_row(label: &str, at: repriseconf::startmenu::RowPath) -> Dialog {
+    /// "Confirm Delete" on the Start menu's row `label`: Yes makes `edit`, its Delete or Hide, No
+    /// and Escape keep the row.
+    pub fn confirm_delete_start_row(label: &str, edit: repriseconf::startmenu::RowEdit) -> Dialog {
         Dialog {
             icon: Some("user-trash-full".into()),
             text: tr!("dlg-start-row-delete-text", label = label),
             buttons: vec![
-                button(&kit_tr!("yes"), DialogAction::DeleteStartRow(at), true),
+                button(&kit_tr!("yes"), DialogAction::DeleteStartRow(edit), true),
                 button(&kit_tr!("no"), DialogAction::Cancel, false),
             ],
             ..Dialog::new(
