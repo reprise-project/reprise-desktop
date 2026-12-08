@@ -380,6 +380,8 @@ fn place_bar(state: &mut State, b: &mut Bar) {
             corner: reprisekit::snaplayouts::PANEL_CORNER,
             square_bottom: false,
             square_top: r.y < visible.y,
+            square_left: false,
+            square_right: false,
         }],
         holes: Vec::new(),
     });

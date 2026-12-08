@@ -613,6 +613,12 @@ pub fn reload(state: &mut State, cfg: Config) {
         crate::tooltip::refont(state);
     }
     crate::miniview::restyle(state);
+    if crate::glass::wanted(&old) != crate::glass::wanted(&state.config) {
+        use smithay::wayland::background_effect::ExtBackgroundEffectHandler;
+        let caps = state.capabilities();
+        state.surface_protos.background_effect_changed(caps);
+    }
+    crate::layer::place_all_glass(state);
     // The panels follow `[debug]` and are redrawn for the new look.
     crate::debugview::config_changed(state);
     crate::darkmode::config_changed(state);

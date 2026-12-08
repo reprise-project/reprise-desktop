@@ -20,8 +20,15 @@ use super::{
     Transport, VolumePopup, combo_focus, input, output, settings,
 };
 
-/// The panel, top to bottom; the focus ring shows once a key was pressed, the link underlines while lit, and an open device list draws last, over the columns.
-pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, vp: &VolumePopup, lay: &Layout) {
+/// The panel, top to bottom, its border drawn over `under`; the focus ring shows once a key was pressed, the link underlines while lit, and an open device list draws last, over the columns.
+pub fn draw(
+    c: &mut Canvas,
+    theme: &Theme,
+    text: &TextRenderer,
+    vp: &VolumePopup,
+    lay: &Layout,
+    under: flyout::Backdrop,
+) {
     let text = text.dialog(DialogFont::ShellDlg);
     vp.hover.styled.set(theme.look.lights_pointer());
     let p = &Paint {
@@ -30,7 +37,6 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, vp: &VolumePopup
     };
     let cs = p.cs;
     let px = theme.fonts.size_px;
-    // The panel is a program's own flyout: no blurred backdrop under it.
     let one;
     let at_1 = if theme.scale == 1 {
         theme
@@ -42,7 +48,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, vp: &VolumePopup
         &one
     };
     flyout::draw_shadow(at_1, c, lay.panel);
-    flyout::draw_panel(at_1, c, lay.panel, cs.button_face, flyout::Backdrop::None);
+    flyout::draw_panel(at_1, c, lay.panel, cs.button_face, under);
     for (dir, label, r) in [
         (Dir::Output, &output(), lay.output_label),
         (Dir::Input, &input(), lay.input_label),

@@ -971,6 +971,7 @@ impl repriseapp::Extended for DrivesApp {
             id: FLYOUT,
             at: f.at,
             title: tray::tip().to_string(),
+            panel: None,
         })
     }
 

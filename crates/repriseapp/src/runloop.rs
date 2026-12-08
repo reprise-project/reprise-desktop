@@ -198,7 +198,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         .bind::<ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1, _, _>(
             &qh,
             1..=1,
-            NoEvents,
+            BlurOffer,
         )
         .ok();
     let tab_groups = globals
@@ -529,6 +529,38 @@ pub(crate) fn turn<D>(
 
 pub(crate) struct NoEvents;
 
+/// The ext-background-effect-v1 manager's data: its capabilities set [`Ctx::blur_offered`], and a
+/// change redraws the open flyout, whose panel draws over the glass or without it.
+pub(crate) struct BlurOffer;
+
+impl Dispatch2<ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1, Host> for BlurOffer {
+    fn event(
+        &self,
+        host: &mut Host,
+        _: &ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1,
+        event: ext_background_effect_manager_v1::Event,
+        _: &Connection,
+        _: &QueueHandle<Host>,
+    ) {
+        let ext_background_effect_manager_v1::Event::Capabilities { flags } = event else {
+            return;
+        };
+        let blur = ext_background_effect_manager_v1::Capability::Blur;
+        let offered = flags.into_result().is_ok_and(|f| f.contains(blur));
+        if host.ctx.blur_offered == offered {
+            return;
+        }
+        host.ctx.blur_offered = offered;
+        for s in host
+            .slots
+            .iter_mut()
+            .filter(|s| s.window.toplevel().is_none())
+        {
+            s.dirty = true;
+        }
+    }
+}
+
 macro_rules! no_events {
     ($($iface:ident::$ty:ident),* $(,)?) => {$(
         impl Dispatch2<$iface::$ty, Host> for NoEvents {
@@ -546,7 +578,6 @@ macro_rules! no_events {
 }
 
 no_events!(
-    ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1,
     ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
     zxdg_importer_v2::ZxdgImporterV2,
     zxdg_importer_v1::ZxdgImporterV1,

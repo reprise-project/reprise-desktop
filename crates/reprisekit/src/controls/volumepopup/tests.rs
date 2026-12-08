@@ -486,7 +486,14 @@ fn a_thumb_moved_by_the_device_turns_hot_or_cold_under_the_pointer() {
     let mut vp = VolumePopup::new(&master(10, false, true));
     let l = lay_with(&vp, &theme, (960, 1052));
     let mut c = Canvas::new(1920, 1080);
-    draw(&mut c, &theme, &text, &vp, &l);
+    draw(
+        &mut c,
+        &theme,
+        &text,
+        &vp,
+        &l,
+        crate::flyout::Backdrop::None,
+    );
     let (x, y) = mid(col(&l, 0).track.thumb);
     assert_eq!(vp.motion(&l, x, y), Event::Redraw);
     assert_eq!(vp.sync(&l, &master(14, false, true)), Event::Redraw);
@@ -597,7 +604,7 @@ fn the_first_key_shows_the_focus_ring() {
     let t = col(&l, 0).track.clone();
     let ring_px = |vp: &VolumePopup| {
         let mut c = Canvas::new(1920, 1080);
-        draw(&mut c, &theme, &text, vp, &l);
+        draw(&mut c, &theme, &text, vp, &l, crate::flyout::Backdrop::None);
         c.get(t.bounds.x, t.bounds.bottom() - 1)
     };
     assert_eq!(ring_px(&vp), theme.colors.button_face.argb());
@@ -1116,7 +1123,7 @@ fn drawn(theme: &Theme, vp: &VolumePopup) -> (Canvas, Layout) {
     let text = TextRenderer::load(&theme.fonts);
     let l = lay_with(vp, theme, (960, 1052));
     let mut c = Canvas::new(1920, 1080);
-    draw(&mut c, theme, &text, vp, &l);
+    draw(&mut c, theme, &text, vp, &l, crate::flyout::Backdrop::None);
     (c, l)
 }
 
@@ -1144,7 +1151,14 @@ fn the_text_is_set_in_the_second_dialog_font() {
     );
     assert_eq!(l.output_label.width, 63, "Output: in the second font");
     let mut c = Canvas::new(1920, 1080);
-    draw(&mut c, &theme, &text, &vp, &l);
+    draw(
+        &mut c,
+        &theme,
+        &text,
+        &vp,
+        &l,
+        crate::flyout::Backdrop::None,
+    );
     let name = col(&l, 0).label;
     let ink = theme.colors.button_text.argb();
     let pens: Vec<i32> = (name.x..name.right())
@@ -1246,7 +1260,14 @@ fn a_cut_stream_name_and_its_tip_are_pinned_in_each_look_at_scale_1_and_2() {
             let bounds = Rect::new(0, 0, 480, 380);
             let l = layout(&vp, &theme, &text, (240, 376), Edge::Bottom, bounds);
             let mut c = Canvas::with_scale(480, 380, s);
-            draw(&mut c, &theme, &text, &vp, &l);
+            draw(
+                &mut c,
+                &theme,
+                &text,
+                &vp,
+                &l,
+                crate::flyout::Backdrop::None,
+            );
             let at = mid(col(&l, 2).label);
             let (_, full) = cut_name(&vp, &theme, &text, &l, at.0, at.1).expect("the name is cut");
             c.report_tip(crate::raster::ReportedTip { text: full, at });
@@ -1592,7 +1613,7 @@ fn render_volumepopup() {
         let text = TextRenderer::load(&theme.fonts);
         let anchor = (r.x + r.width / 2, r.bottom() - 4);
         let l = layout(vp, theme, &text, anchor, Edge::Bottom, *r);
-        draw(&mut c, theme, &text, vp, &l);
+        draw(&mut c, theme, &text, vp, &l, crate::flyout::Backdrop::None);
     }
     crate::raster::write_preview(&c, "volumepopup-preview.png");
 }
@@ -1707,7 +1728,7 @@ fn the_settings_link_ends_the_panel_and_acts_on_release_enter_and_a_reader() {
     let text = TextRenderer::load(&theme.fonts);
     let draw_at = |vp: &VolumePopup| {
         let mut c = Canvas::new(1920, 1080);
-        draw(&mut c, &theme, &text, vp, &l);
+        draw(&mut c, &theme, &text, vp, &l, crate::flyout::Backdrop::None);
         c
     };
     vp.leave();
@@ -2103,11 +2124,58 @@ fn the_popup_is_pinned_in_each_look_at_scale_1_and_2() {
             let bounds = Rect::new(0, 0, 480, 380);
             let l = layout(&vp, &theme, &text, (240, 376), Edge::Bottom, bounds);
             let mut c = Canvas::with_scale(480, 380, s);
-            draw(&mut c, &theme, &text, &vp, &l);
+            draw(
+                &mut c,
+                &theme,
+                &text,
+                &vp,
+                &l,
+                crate::flyout::Backdrop::None,
+            );
             got.push((format!("{look:?} @{s}"), fnv(&c)));
         }
     }
     crate::pins::check("controls/volume_popup", &got);
+}
+
+/// The panel drawn over the compositor's glass in Glass light and dark, at scale 1 and 2: its
+/// border lets the glass through where it is opaque over no backdrop.
+#[test]
+fn the_popup_over_glass_is_pinned_light_and_dark_at_scale_1_and_2() {
+    use crate::flyout::Backdrop;
+    crate::pins::fonts();
+    let vp = VolumePopup::new(&mix(&[app("firefox", 16)]));
+    let mut got = Vec::new();
+    for dark in [false, true] {
+        let settings = crate::glass::Settings::default();
+        let base = crate::interfaces::theme_with(
+            Interface::Glass,
+            crate::blue::Variant::Blue,
+            dark,
+            &settings,
+        );
+        let text = TextRenderer::load(&base.fonts);
+        for s in [1, 2] {
+            let theme = Theme {
+                look: base.look.at_scale(s),
+                ..base.clone()
+            };
+            let bounds = Rect::new(0, 0, 360, 380);
+            let l = layout(&vp, &theme, &text, (180, 376), Edge::Bottom, bounds);
+            let alpha = |under| {
+                let mut c = Canvas::with_scale(360, 380, s);
+                draw(&mut c, &theme, &text, &vp, &l, under);
+                let (x, y) = (l.panel.x + 2, l.panel.y + l.panel.height / 2);
+                (c.get(x, y) >> 24, c)
+            };
+            let (clear, c) = alpha(Backdrop::Blurred);
+            assert!(clear < 255, "dark {dark} @{s}: the border is translucent");
+            assert_eq!(alpha(Backdrop::None).0, 255, "dark {dark} @{s}: opaque");
+            let mode = if dark { "dark" } else { "light" };
+            got.push((format!("{mode} @{s}"), fnv(&c)));
+        }
+    }
+    crate::pins::check("controls/volume_popup_blurred", &got);
 }
 
 #[test]
@@ -2323,7 +2391,14 @@ fn a_face_taller_than_its_row_keeps_its_descenders_at_scale_2() {
             let vp = VolumePopup::new(&with_track(&[app("mpv", 4)], track(true)));
             let mut c = Canvas::with_scale(950, 880, 2);
             let lay = layout(&vp, &theme, &text, (475, 870), Edge::Bottom, c.bounds());
-            draw(&mut c, &theme, &text, &vp, &lay);
+            draw(
+                &mut c,
+                &theme,
+                &text,
+                &vp,
+                &lay,
+                crate::flyout::Backdrop::None,
+            );
         });
         cuts
     });
@@ -2462,7 +2537,7 @@ fn a_moving_meter_asks_for_the_next_frame_and_a_resting_one_does_not() {
     let asked = |vp: &VolumePopup| {
         let mut c = Canvas::new(1920, 1080);
         c.set_clock(Some(Duration::ZERO));
-        draw(&mut c, &theme, &text, vp, &l);
+        draw(&mut c, &theme, &text, vp, &l, crate::flyout::Backdrop::None);
         c.take_frame_ask().map(|a| a.rects)
     };
     vp.feed(t, |_| Some(0.6));
@@ -2518,7 +2593,14 @@ fn the_metered_popup_is_pinned_in_each_look_at_scale_1_and_2() {
             let bounds = Rect::new(0, 0, 480, 380);
             let l = layout(&vp, &theme, &text, (240, 376), Edge::Bottom, bounds);
             let mut c = Canvas::with_scale(480, 380, s);
-            draw(&mut c, &theme, &text, &vp, &l);
+            draw(
+                &mut c,
+                &theme,
+                &text,
+                &vp,
+                &l,
+                crate::flyout::Backdrop::None,
+            );
             got.push((format!("{look:?} @{s}"), fnv(&c)));
         }
     }

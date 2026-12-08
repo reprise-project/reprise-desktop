@@ -321,6 +321,13 @@ impl GlassCtx {
         Rc::new(GlassCtx::default())
     }
 
+    /// How many glasses are listed and still alive.
+    #[cfg(test)]
+    pub fn live_glasses(&self) -> usize {
+        let glasses = self.glasses.borrow();
+        glasses.iter().filter(|g| g.strong_count() > 0).count()
+    }
+
     pub fn set_renderer(&self, renderer: &mut GlesRenderer) {
         let fx = GlassFx::new(renderer)
             .map_err(|e| log::warn!("glass: no blur, the shaders did not compile: {e}"))
@@ -1424,6 +1431,8 @@ pub struct PaneShape {
     pub corner: &'static [i32],
     pub square_bottom: bool,
     pub square_top: bool,
+    pub square_left: bool,
+    pub square_right: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1449,6 +1458,8 @@ pub fn frame_pane(geom: &FrameGeometry, corner: &'static [i32], maximized: bool)
             corner: if maximized { &[] } else { corner },
             square_bottom: false,
             square_top: false,
+            square_left: false,
+            square_right: false,
         }],
         holes: vec![geom.client],
     }
@@ -1461,6 +1472,8 @@ pub fn sheet_pane(size: (i32, i32), corner: &'static [i32]) -> Pane {
             corner,
             square_bottom: false,
             square_top: false,
+            square_left: false,
+            square_right: false,
         }],
         holes: vec![],
     }
@@ -1474,6 +1487,8 @@ fn flyout_pane(size: (i32, i32), border: i32, corner: &'static [i32]) -> Pane {
             corner,
             square_bottom: false,
             square_top: false,
+            square_left: false,
+            square_right: false,
         }],
         holes: vec![all.inset(border)],
     }
@@ -1506,8 +1521,8 @@ pub fn place_flyout(
 }
 
 /// `pane`'s shapes as drawn at `scale`, with corner radii (tl, tr, br, bl): whole and rounded under
-/// Molten or above scale 1, else cut into the table's rows. A square-bottomed or square-topped
-/// shape keeps those corners square in both.
+/// Molten or above scale 1, else cut into the table's rows. A corner on a square side stays square
+/// in both.
 pub(crate) fn drawn_shapes(pane: &Pane, material: Material, scale: f64) -> Vec<(Rect, [f32; 4])> {
     let fine = crate::output::draw_scale(scale as f32) > 1;
     if material == Material::Molten || fine {
@@ -1517,23 +1532,27 @@ pub(crate) fn drawn_shapes(pane: &Pane, material: Material, scale: f64) -> Vec<(
         .iter()
         .flat_map(|s| {
             let r = s.rect;
-            // Square-bottomed: the top half of a shape twice as tall. Square-topped: the bottom half.
-            let (corner, h, skip) = match (s.square_top, s.square_bottom) {
-                (true, true) => (&[][..], r.height, 0),
-                (true, false) => (s.corner, 2 * r.height, r.height),
-                (false, true) => (s.corner, 2 * r.height, 0),
-                (false, false) => (s.corner, r.height, 0),
+            // Square at one end: the half of a shape twice as long that lies away from that end.
+            let span = |lo: bool, hi: bool, len: i32| match (lo, hi) {
+                (false, false) => Some((len, 0)),
+                (true, false) => Some((2 * len, len)),
+                (false, true) => Some((2 * len, 0)),
+                (true, true) => None,
             };
-            rounded_rects(r.width, h, corner)
+            let across = span(s.square_left, s.square_right, r.width);
+            let down = span(s.square_top, s.square_bottom, r.height);
+            let (corner, (w, sx), (h, sy)) = match (across, down) {
+                (Some(x), Some(y)) => (s.corner, x, y),
+                _ => (&[][..], (r.width, 0), (r.height, 0)),
+            };
+            rounded_rects(w, h, corner)
                 .into_iter()
                 .filter_map(move |p| {
-                    let y0 = p.y.max(skip);
-                    let y1 = p.bottom().min(skip + r.height);
-                    (y1 > y0).then(|| {
-                        (
-                            Rect::new(r.x + p.x, r.y + y0 - skip, p.width, y1 - y0),
-                            [0.0; 4],
-                        )
+                    let (x0, x1) = (p.x.max(sx), p.right().min(sx + r.width));
+                    let (y0, y1) = (p.y.max(sy), p.bottom().min(sy + r.height));
+                    (x1 > x0 && y1 > y0).then(|| {
+                        let at = Rect::new(r.x + x0 - sx, r.y + y0 - sy, x1 - x0, y1 - y0);
+                        (at, [0.0; 4])
                     })
                 })
         })
@@ -1546,9 +1565,9 @@ fn round_shapes(pane: &Pane) -> Vec<(Rect, [f32; 4])> {
         .iter()
         .map(|s| {
             let c = corner_radius(s.corner);
-            let t = if s.square_top { 0.0 } else { c };
-            let b = if s.square_bottom { 0.0 } else { c };
-            (s.rect, [t, t, b, b])
+            let round = |a: bool, b: bool| if a || b { 0.0 } else { c };
+            let (t, b, l, r) = (s.square_top, s.square_bottom, s.square_left, s.square_right);
+            (s.rect, [round(t, l), round(t, r), round(b, r), round(b, l)])
         })
         .collect()
 }

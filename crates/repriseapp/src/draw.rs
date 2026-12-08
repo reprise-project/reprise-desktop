@@ -81,32 +81,59 @@ impl Host {
             .max_by_key(|&(w, h)| i64::from(w) * i64::from(h));
     }
 
-    /// Set slot `i`'s blur region to its top `rows.1` rows across its `rows.0` width, for the
-    /// commit that follows; none at 0.
-    fn set_glass_top(&mut self, i: usize, rows: (i32, i32), qh: &QueueHandle<Host>) {
+    /// Set slot `i`'s blur region to `rects` (logical px) for the commit that follows; none when
+    /// empty.
+    fn set_glass(&mut self, i: usize, rects: Vec<Rect>, qh: &QueueHandle<Host>) {
         let Some(effects) = &self.effects else {
             return;
         };
         let s = &mut self.slots[i];
-        let had = s.glass_top.1 > 0;
-        if s.glass_top == rows || (!had && rows.1 == 0) {
+        if s.blur == rects {
             return;
         }
-        s.glass_top = rows;
+        s.blur = rects;
         let surface = s.window.wl_surface();
         let effect = s
             .glass
             .get_or_insert_with(|| effects.get_background_effect(surface, qh, NoEvents));
-        if rows.1 == 0 {
+        if s.blur.is_empty() {
             effect.set_blur_region(None);
             return;
         }
         match smithay_client_toolkit::compositor::Region::new(&self.compositor) {
             Ok(region) => {
-                region.add(0, 0, rows.0, rows.1);
+                for r in &s.blur {
+                    region.add(r.x, r.y, r.width, r.height);
+                }
                 effect.set_blur_region(Some(region.wl_region()));
             }
             Err(e) => log::warn!("blur region: {e}"),
+        }
+    }
+
+    /// The blur region of slot `i` after a draw that reported `glass_top`: a toplevel's top rows
+    /// under its frame's glass, or the border of the flyout's panel over a blurred backdrop.
+    fn blur_region(&self, i: usize, glass_top: i32) -> Vec<Rect> {
+        let s = &self.slots[i];
+        let (w, h) = s.size;
+        if s.window.toplevel().is_none() {
+            let panel = (self.app.flyout())
+                .filter(|f| f.id == s.id)
+                .and_then(|f| f.panel);
+            return match (panel, self.ctx.flyout_backdrop()) {
+                (Some(p), reprisekit::flyout::Backdrop::Blurred) => {
+                    ring(p, reprisekit::flyout::border(&self.ctx.theme))
+                }
+                _ => Vec::new(),
+            };
+        }
+        let rows = match reprisekit::look::client_glass(&self.ctx.theme, true) {
+            Some(_) => glass_top.clamp(0, h),
+            None => 0,
+        };
+        match rows {
+            0 => Vec::new(),
+            rows => vec![Rect::new(0, 0, w, rows)],
         }
     }
 
@@ -205,12 +232,8 @@ impl Host {
         if !motion_only {
             self.menu_changed(id);
         }
-        let glass_top = canvas.take_glass_top();
-        let glass_top = match reprisekit::look::client_glass(&self.ctx.theme, true) {
-            Some(_) => glass_top.clamp(0, h),
-            None => 0,
-        };
-        self.set_glass_top(i, (w, glass_top), qh);
+        let blur = self.blur_region(i, canvas.take_glass_top());
+        self.set_glass(i, blur, qh);
         let moved = (self.slots[i].motion).drawn(canvas.take_frame_ask(), Instant::now());
         self.arm_motion();
         let damage = frame_damage(canvas.take_damage(), moved, motion_only && !keeps);
@@ -709,4 +732,29 @@ impl Dispatch2<wp_fractional_scale_v1::WpFractionalScaleV1, Host> for SurfaceOf 
             host.rescale(&self.0, Some(scale), None);
         }
     }
+}
+
+/// `panel`'s border, `border` px wide, as four rects that do not overlap; all of `panel` when the
+/// border leaves nothing inside.
+pub(crate) fn ring(panel: Rect, border: i32) -> Vec<Rect> {
+    let inner = panel.inset(border);
+    if inner.is_empty() {
+        return vec![panel];
+    }
+    vec![
+        Rect::new(panel.x, panel.y, panel.width, inner.y - panel.y),
+        Rect::new(
+            panel.x,
+            inner.bottom(),
+            panel.width,
+            panel.bottom() - inner.bottom(),
+        ),
+        Rect::new(panel.x, inner.y, inner.x - panel.x, inner.height),
+        Rect::new(
+            inner.right(),
+            inner.y,
+            panel.right() - inner.right(),
+            inner.height,
+        ),
+    ]
 }

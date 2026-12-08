@@ -277,7 +277,7 @@ impl Host {
             caption,
             access: access::SlotAccess::new(id, self.a11y_bus.then_some(&self.a11y)),
             glass: None,
-            glass_top: (0, 0),
+            blur: Vec::new(),
             layer: None,
             layer_failed: None,
             cues: Cues::opened(self.key_last),

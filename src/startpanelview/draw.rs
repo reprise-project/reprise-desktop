@@ -162,6 +162,8 @@ pub(super) fn panel_pane(l: &Layout) -> Pane {
             corner: reprisekit::glass::startpanel::PANEL_CORNER,
             square_bottom: true,
             square_top: false,
+            square_left: false,
+            square_right: false,
         }],
         holes: vec![l.pane],
     }

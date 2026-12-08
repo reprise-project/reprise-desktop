@@ -576,6 +576,8 @@ impl State {
                 corner: &[],
                 square_bottom: false,
                 square_top: false,
+                square_left: false,
+                square_right: false,
             }],
             holes: Vec::new(),
         });

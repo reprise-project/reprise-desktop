@@ -18,6 +18,10 @@ use wayland_client::{
     },
 };
 use wayland_protocols::{
+    ext::background_effect::v1::client::{
+        ext_background_effect_manager_v1::{self, ExtBackgroundEffectManagerV1},
+        ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
+    },
     ext::data_control::v1::client::{
         ext_data_control_device_v1::{self, ExtDataControlDeviceV1},
         ext_data_control_manager_v1::ExtDataControlManagerV1,
@@ -1117,6 +1121,46 @@ impl Harness {
         (surface, layer)
     }
 
+    /// `c` binds ext-background-effect-v1 and sets `surface`'s blur region to `rects` (x, y, w, h),
+    /// then commits. The returned object keeps the region.
+    pub fn set_blur_region(
+        &mut self,
+        c: &mut TestClient,
+        surface: &WlSurface,
+        rects: &[(i32, i32, i32, i32)],
+    ) -> (ExtBackgroundEffectManagerV1, ExtBackgroundEffectSurfaceV1) {
+        let qh = c.qh();
+        let manager: ExtBackgroundEffectManagerV1 = c.bind("ext_background_effect_manager_v1", 1);
+        let effect = manager.get_background_effect(surface, &qh, ());
+        self.reset_blur_region(c, surface, &effect, Some(rects));
+        (manager, effect)
+    }
+
+    /// `effect` sets its surface's blur region to `rects`, or to none, and `surface` commits.
+    pub fn reset_blur_region(
+        &mut self,
+        c: &mut TestClient,
+        surface: &WlSurface,
+        effect: &ExtBackgroundEffectSurfaceV1,
+        rects: Option<&[(i32, i32, i32, i32)]>,
+    ) {
+        let qh = c.qh();
+        let compositor = c.side.compositor.as_ref().expect("wl_compositor");
+        let region = rects.map(|rects| {
+            let region = compositor.create_region(&qh, ());
+            for &(x, y, w, h) in rects {
+                region.add(x, y, w, h);
+            }
+            region
+        });
+        effect.set_blur_region(region.as_ref());
+        if let Some(region) = region {
+            region.destroy();
+        }
+        surface.commit();
+        self.roundtrip(c);
+    }
+
     /// A full-width panel on the bottom layer (under the windows) of the output under the
     /// pointer, anchored to its top and reserving `zone` px, configured and mapped.
     pub fn map_reserving_panel(&mut self, c: &mut TestClient, zone: i32) -> WlSurface {
@@ -2133,6 +2177,8 @@ pub struct ClientSide {
     pub takes_drags: bool,
     /// The drops the data device heard.
     pub drops: u32,
+    /// Each `ext_background_effect_manager_v1.capabilities` heard: whether it offered blur.
+    pub blur_offers: Vec<bool>,
 }
 
 impl ClientSide {
@@ -2651,6 +2697,24 @@ wc::delegate_noop!(ClientSide: ignore wc::protocol::wl_subcompositor::WlSubcompo
 wc::delegate_noop!(ClientSide: ignore wc::protocol::wl_subsurface::WlSubsurface);
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::xdg::toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1::XdgToplevelTagManagerV1);
 wc::delegate_noop!(ClientSide: ignore wp_alpha_modifier_v1::WpAlphaModifierV1);
+wc::delegate_noop!(ClientSide: ignore ExtBackgroundEffectSurfaceV1);
+
+impl wc::Dispatch<ExtBackgroundEffectManagerV1, ()> for ClientSide {
+    fn event(
+        st: &mut Self,
+        _: &ExtBackgroundEffectManagerV1,
+        ev: ext_background_effect_manager_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let ext_background_effect_manager_v1::Event::Capabilities { flags } = ev {
+            let blur = ext_background_effect_manager_v1::Capability::Blur;
+            st.blur_offers
+                .push(flags.into_result().is_ok_and(|f| f.contains(blur)));
+        }
+    }
+}
 wc::delegate_noop!(ClientSide: ignore wp_alpha_modifier_surface_v1::WpAlphaModifierSurfaceV1);
 wc::delegate_noop!(ClientSide: ignore wp_fifo_manager_v1::WpFifoManagerV1);
 wc::delegate_noop!(ClientSide: ignore wp_fifo_v1::WpFifoV1);

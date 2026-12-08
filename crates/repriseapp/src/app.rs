@@ -401,6 +401,9 @@ pub struct Flyout {
     pub at: (i32, i32),
     /// What a screen reader calls the flyout's window.
     pub title: String,
+    /// The panel, in the flyout's coordinates, once the program laid it out. Drawn over
+    /// [`Ctx::flyout_backdrop`] `Blurred`, its border gets the compositor's glass under it.
+    pub panel: Option<Rect>,
 }
 
 impl Flyout {

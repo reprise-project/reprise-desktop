@@ -937,7 +937,14 @@ pub fn render_now_playing() -> Canvas {
                 let next = st.button(Transport::Next);
                 vp.press(&lay, next.x + 4, next.y + 4);
             }
-            volumepopup::draw(&mut c, &theme, &text, &vp, &lay);
+            volumepopup::draw(
+                &mut c,
+                &theme,
+                &text,
+                &vp,
+                &lay,
+                reprisekit::flyout::Backdrop::None,
+            );
         }
     }
     c
@@ -1022,7 +1029,14 @@ fn render_volume_popup_meters(theme: &Theme, n: i32) -> Canvas {
     });
     let edge = reprisekit::taskbar::Edge::Bottom;
     let lay = volumepopup::layout(&vp, theme, &text, (310, 456), edge, c.bounds());
-    volumepopup::draw(&mut c, theme, &text, &vp, &lay);
+    volumepopup::draw(
+        &mut c,
+        theme,
+        &text,
+        &vp,
+        &lay,
+        reprisekit::flyout::Backdrop::None,
+    );
     c
 }
 
@@ -1052,7 +1066,14 @@ fn render_volume_popup(theme: &Theme, n: i32) -> Canvas {
     let mut vp = volumepopup::VolumePopup::new(&seven);
     vp.first = 1;
     let lay = volumepopup::layout(&vp, theme, &text, (475, 490), edge, c.bounds());
-    volumepopup::draw(&mut c, theme, &text, &vp, &lay);
+    volumepopup::draw(
+        &mut c,
+        theme,
+        &text,
+        &vp,
+        &lay,
+        reprisekit::flyout::Backdrop::None,
+    );
     let mut boosted = sample_mix(2);
     boosted.boost = true;
     boosted.master.pos = 24;
@@ -1063,13 +1084,27 @@ fn render_volume_popup(theme: &Theme, n: i32) -> Canvas {
         o.toggle();
     }
     let lay = volumepopup::layout(&vp, theme, &text, (237, 920), edge, c.bounds());
-    volumepopup::draw(&mut c, theme, &text, &vp, &lay);
+    volumepopup::draw(
+        &mut c,
+        theme,
+        &text,
+        &vp,
+        &lay,
+        reprisekit::flyout::Backdrop::None,
+    );
     let mut m = sample_mix(2);
     m.outputs = (1..=10).map(|i| format!("Output {i}")).collect();
     let mut vp = volumepopup::VolumePopup::new(&m);
     vp.output.toggle();
     let lay = volumepopup::layout(&vp, theme, &text, (712, 920), edge, c.bounds());
-    volumepopup::draw(&mut c, theme, &text, &vp, &lay);
+    volumepopup::draw(
+        &mut c,
+        theme,
+        &text,
+        &vp,
+        &lay,
+        reprisekit::flyout::Backdrop::None,
+    );
     c
 }
 
@@ -1089,7 +1124,14 @@ fn render_volume_popup_stream_tip(theme: &Theme, n: i32) -> Canvas {
     let vp = volumepopup::VolumePopup::new(&m);
     let edge = reprisekit::taskbar::Edge::Bottom;
     let lay = volumepopup::layout(&vp, theme, &text, (260, 456), edge, c.bounds());
-    volumepopup::draw(&mut c, theme, &text, &vp, &lay);
+    volumepopup::draw(
+        &mut c,
+        theme,
+        &text,
+        &vp,
+        &lay,
+        reprisekit::flyout::Backdrop::None,
+    );
     let name = lay.columns[1]
         .as_ref()
         .expect("the first program is shown")
@@ -1099,6 +1141,29 @@ fn render_volume_popup_stream_tip(theme: &Theme, n: i32) -> Canvas {
         c.report_tip(reprisekit::raster::ReportedTip { text: full, at });
         reprisekit::controls::form::draw_tip(&mut c, &text, theme);
     }
+    c
+}
+
+/// The volume popup in `theme` at scale `n`, 360x380, its border drawn translucent, as over glass.
+fn render_volume_popup_blurred(theme: &Theme, n: i32) -> Canvas {
+    let text = TextRenderer::load(&FontConfig::default());
+    let theme = &Theme {
+        look: theme.look.at_scale(n),
+        ..theme.clone()
+    };
+    let mut c = Canvas::with_scale(360, 380, n);
+    c.fill_rect(c.bounds(), theme.colors.background);
+    let vp = volumepopup::VolumePopup::new(&sample_mix(1));
+    let edge = reprisekit::taskbar::Edge::Bottom;
+    let lay = volumepopup::layout(&vp, theme, &text, (180, 376), edge, c.bounds());
+    volumepopup::draw(
+        &mut c,
+        theme,
+        &text,
+        &vp,
+        &lay,
+        reprisekit::flyout::Backdrop::Blurred,
+    );
     c
 }
 
@@ -1125,6 +1190,12 @@ pub fn write_volume_popups(with_blue: bool, n: i32) {
         write_preview(
             || render_volume_popup_meters(&cued(interfaces::theme_for(look)), n),
             &format!("reprisekit-gallery-volume-popup-meters{name}{at}.png"),
+        );
+    }
+    if with_blue {
+        write_preview(
+            || render_volume_popup_blurred(&cued(interfaces::theme_for(Interface::Glass)), n),
+            &format!("reprisekit-gallery-volume-popup-blurred-glass{at}.png"),
         );
     }
 }

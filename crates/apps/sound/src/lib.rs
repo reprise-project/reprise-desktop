@@ -133,6 +133,8 @@ struct Open {
     tip: Option<(Rest<usize>, bool)>,
     /// The last draw asked for the next frame to move a meter.
     framed: bool,
+    /// The panel the last draw laid out ([`repriseapp::Flyout::panel`]).
+    panel: Option<Rect>,
 }
 
 const TIP_DELAY: Duration = Duration::from_millis(tooltip::SHOW_MS as u64);
@@ -905,6 +907,7 @@ impl Sound {
                 popup: VolumePopup::new(&mix),
                 tip: None,
                 framed: false,
+                panel: None,
             });
         }
         if show {
@@ -1025,6 +1028,7 @@ impl App for Sound {
             self.feed_popup(&targets, Instant::now());
             if let Some(f) = &mut self.flyout {
                 let lay = flyout_layout(f, ctx);
+                f.panel = Some(lay.panel);
                 let forms = ctx.forms();
                 // The canvas is kept: a frame that moves only the meters redraws their lights,
                 // unless a tip or a list lies over them.
@@ -1034,7 +1038,8 @@ impl App for Sound {
                     && volumepopup::draw_meters(c, &forms, &f.popup, &lay);
                 if !meters_only {
                     c.pixels.fill(0);
-                    volumepopup::draw(c, &forms, &ctx.text, &f.popup, &lay);
+                    let under = ctx.flyout_backdrop();
+                    volumepopup::draw(c, &forms, &ctx.text, &f.popup, &lay, under);
                     if let Some(tip) = f.shown_tip(&lay, ctx) {
                         c.report_tip(tip);
                         form::draw_tip(c, &ctx.text, &forms);
@@ -1090,6 +1095,7 @@ impl repriseapp::Extended for Sound {
             id: FLYOUT_WIN,
             at: f.at,
             title: volumepopup::volume(),
+            panel: f.panel,
         })
     }
 
@@ -1556,6 +1562,7 @@ mod tests {
                 popup,
                 tip: None,
                 framed: false,
+                panel: None,
             }),
             ..Sound::default()
         };
@@ -1641,6 +1648,7 @@ mod tests {
                 popup,
                 tip: None,
                 framed: false,
+                panel: None,
             }),
             ..Sound::default()
         };

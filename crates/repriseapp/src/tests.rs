@@ -5,7 +5,8 @@ use crate::deliver::{
     stands_beside, takes_blinks, top_modal,
 };
 use crate::draw::{
-    buffer_damage, copy_pixels, copy_rects, frame_damage, next_buffer, stale_copy, surface_damage,
+    buffer_damage, copy_pixels, copy_rects, frame_damage, next_buffer, ring, stale_copy,
+    surface_damage,
 };
 use crate::reply::{spawn_reported, spawn_then};
 use crate::runloop::turn;
@@ -583,6 +584,45 @@ fn forms_grow_the_text_once() {
     assert_eq!(ctx.forms().text, grown);
 }
 
+#[test]
+fn a_flyout_draws_over_glass_only_where_offered_in_a_look_that_frames_flyouts() {
+    use reprisekit::flyout::Backdrop;
+    use reprisekit::interface::Interface;
+    let ctx = |look, offered| {
+        let theme = reprisekit::interfaces::theme_for(look);
+        let mut ctx = Ctx::new(
+            theme.clone(),
+            Rc::new(TextRenderer::load(&theme.fonts)),
+            IconCache::new(IconTheme::load("test", &[])),
+            Waker::noop(),
+        );
+        ctx.blur_offered = offered;
+        ctx.flyout_backdrop()
+    };
+    assert_eq!(ctx(Interface::Glass, true), Backdrop::Blurred);
+    assert_eq!(ctx(Interface::Glass, false), Backdrop::None);
+    assert_eq!(ctx(Interface::Classic, true), Backdrop::None);
+}
+
+#[test]
+fn a_flyouts_blur_region_is_its_panels_border_in_rects_that_do_not_overlap() {
+    let panel = Rect::new(10, 20, 100, 80);
+    let rects = ring(panel, 8);
+    let area: i32 = rects.iter().map(|r| r.width * r.height).sum();
+    assert_eq!(area, 100 * 80 - 84 * 64);
+    for (i, a) in rects.iter().enumerate() {
+        assert!(
+            !a.intersects(panel.inset(8)),
+            "{a:?} keeps out of the inside"
+        );
+        assert!(
+            rects[i + 1..].iter().all(|b| !a.intersects(*b)),
+            "{a:?} overlaps"
+        );
+    }
+    assert_eq!(ring(Rect::new(0, 0, 10, 10), 8), [Rect::new(0, 0, 10, 10)]);
+}
+
 /// A fixed window held smaller than it asked draws its forms at the largest text that fits,
 /// never above the text size nor below 100%.
 #[test]
@@ -1070,6 +1110,7 @@ fn a_flyout_is_made_dropped_or_left() {
         id: WinId::named("flyout"),
         at: (10, 20),
         title: "Volume".into(),
+        panel: None,
     };
     assert_eq!(
         flyout_wanted(Some(f.clone()), None),
@@ -1087,6 +1128,7 @@ fn a_flyout_is_made_dropped_or_left() {
         id: WinId::named("other"),
         at: (0, 0),
         title: "Other".into(),
+        panel: None,
     };
     assert_eq!(
         flyout_wanted(Some(g.clone()), Some(WinId::named("flyout"))),
