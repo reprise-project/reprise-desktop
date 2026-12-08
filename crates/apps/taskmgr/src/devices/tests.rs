@@ -215,6 +215,36 @@ fn devices_are_looked_for_again_only_after_the_rescan_interval() {
     assert_eq!(s.sample(t + RESCAN, &[]).disks.len(), 2);
 }
 
+#[test]
+fn an_up_wifi_adapter_without_a_sysfs_speed_shows_its_bitrate() {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    machine(r);
+    for (name, state) in [("wlan0", "up\n"), ("wlan1", "down\n")] {
+        let files = [
+            ("operstate", state),
+            ("wireless/.keep", ""),
+            ("statistics/rx_bytes", "0\n"),
+            ("statistics/tx_bytes", "0\n"),
+        ];
+        for (file, text) in files {
+            write(r, &format!("sys/class/net/{name}/{file}"), text);
+        }
+    }
+    let mut s = Sampler::new(r);
+    s.wifi = Some(wifi::Bitrates::new(|_| Some(866_700)));
+    let t = Instant::now();
+    s.sample(t, &[]);
+    reprisebus::testbus::until("the bitrate is read", || {
+        s.wifi.as_ref().unwrap().get("wlan0").is_some()
+    });
+    let nets = s.sample(t + Duration::from_secs(1), &[]).nets;
+    let speed = |name: &str| nets.iter().find(|n| n.adapter.name == name).unwrap().speed;
+    assert_eq!(speed("wlan0"), Some(866));
+    assert_eq!(speed("wlan1"), None, "down");
+    assert_eq!(speed("enp4s0"), None, "not Wi-Fi");
+}
+
 /// Prints what the sampler reads on this machine over a second:
 /// `cargo test -p reprise-taskmgr -- --ignored --nocapture this_machine`.
 #[test]
