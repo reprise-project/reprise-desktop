@@ -360,11 +360,13 @@ fn an_icon_only_glass_column_groups_by_its_icon_buttons_gap() {
 }
 
 #[test]
-fn a_two_line_clock_puts_the_date_under_the_time() {
-    assert_eq!(bar_clock_text(false), clock_text(), "one line: the time");
-    let two = bar_clock_text(true);
-    let (time, date) = two.split_once('\n').expect("two lines");
+fn the_clock_lines_are_the_time_the_weekday_and_the_date() {
+    let [time, weekday, date] = bar_clock_lines();
     assert_eq!(time, clock_text());
+    assert!(
+        !weekday.is_empty() && !weekday.chars().any(|c| c.is_ascii_digit()),
+        "the weekday is a name, not {weekday:?}"
+    );
     assert!(
         date.chars().any(|c| c.is_ascii_digit()) && !date.contains('\n'),
         "the date is one line of digits and separators, not {date:?}"

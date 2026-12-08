@@ -133,16 +133,20 @@ impl State {
         let m = &base.metrics;
         let (locked, bands) = (self.bar_shared.locked, self.bar_shared.bands);
         let show_desktop = self.config.taskbar.show_desktop_button;
-        let both = crate::taskbar::bar_clock_text(true);
-        let (time, date) = both.split_once('\n').unwrap_or((both.as_str(), ""));
+        let [time, weekday, date] = crate::taskbar::bar_clock_lines();
         let measure = |s: &str| self.text.measure(s, false, base.fonts.size_px);
+        let with_weekday = !p.edge.is_side()
+            && (base.taskbar_shape().bar_clock_lines(m, p.thickness))
+                .is_some_and(|l| l.weekday.is_some());
         let clock_off =
             (self.config.taskbar.icons_off).contains(&reprisekit::trayart::SystemIcon::Clock);
         let clock_text = (!clock_off).then(|| ClockText {
-            time: measure(time),
-            date: measure(date),
+            time: measure(&time),
+            date: match with_weekday {
+                true => measure(&date).max(measure(&weekday)),
+                false => measure(&date),
+            },
         });
-        let time = time.to_string();
         let theme = if scale == 1 {
             Cow::Borrowed(base)
         } else {
@@ -228,10 +232,12 @@ impl State {
         crate::tray::keep_run(&mut tray_icons, revealed, layout.tray_hidden);
         let clock = if clock_off {
             String::new()
-        } else if layout.clock_lines.is_some() {
-            both
         } else {
-            time
+            match layout.clock_lines {
+                Some(l) if l.weekday.is_some() => format!("{time}\n{weekday}\n{date}"),
+                Some(_) => format!("{time}\n{date}"),
+                None => time,
+            }
         };
         let mode = self.config.taskbar.buttons;
         let flash_for = std::time::Duration::from_secs(self.config.taskbar.attention_flash.into());

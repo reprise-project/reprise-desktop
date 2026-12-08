@@ -1233,15 +1233,16 @@ pub fn date_text() -> String {
     reprisefs::locale::long_date(&reprisefs::locale::localtime(clock_now()))
 }
 
-/// The bar's clock text: [`clock_text`], and with `date` the LC_TIME short date ("09/27/2026") on a second line.
-pub fn bar_clock_text(date: bool) -> String {
-    // One reading for both lines, so a redraw at midnight never pairs one day's time with the next day's date.
+/// The bar's clock lines: [`clock_text`], the LC_TIME weekday ("Sunday") and short date
+/// ("09/27/2026").
+pub fn bar_clock_lines() -> [String; 3] {
+    // One reading for every line, so a redraw at midnight never pairs one day's time with the next day's date.
     let now = clock_now();
-    let time = time_text(now);
-    if !date {
-        return time;
-    }
-    format!("{time}\n{}", local_text(now, c"%x"))
+    [
+        time_text(now),
+        local_text(now, c"%A"),
+        local_text(now, c"%x"),
+    ]
 }
 
 #[cfg(test)]

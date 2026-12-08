@@ -84,21 +84,26 @@ pub fn draw_more(canvas: &mut Canvas, r: Rect, ink: Color, s: i32) {
     canvas.blit_over(x, y, &glyph);
 }
 
-/// The clock on two lines: time over date, each centred across `clock` on its baseline, counted
-/// from the top of the [`ClockLines`] box centred in `clock`.
+/// The clock on its lines: time over date, or time, weekday and date, each centred across `clock`
+/// on its baseline, counted from the top of the [`ClockLines`] box centred in `clock`.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_clock_lines(
     canvas: &mut Canvas,
     text: &TextRenderer,
     clock: Rect,
-    lines: [&str; 2],
+    lines: &[&str],
     at: ClockLines,
     ink: Color,
     size: u32,
     s: i32,
 ) {
     let top = clock.y + (clock.height - at.height * s) / 2;
-    for (line, baseline) in lines.into_iter().zip(at.baselines) {
+    let [time, date] = at.baselines;
+    let baselines = match at.weekday {
+        Some(day) => vec![time, day, date],
+        None => vec![time, date],
+    };
+    for (&line, baseline) in lines.iter().zip(baselines) {
         let pen = Align::Center.pen(clock, text.measure(line, false, size));
         text.draw_run(
             canvas,
