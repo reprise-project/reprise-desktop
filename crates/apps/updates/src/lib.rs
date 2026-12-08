@@ -1011,6 +1011,25 @@ mod tests {
         assert_eq!(RESTARTS.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
+    #[test]
+    fn the_tray_shows_the_restart_before_the_balloon_about_it() {
+        use reprisekit::trayart::{TrayArt, Updates};
+        use reprisetray::Seen;
+        let (tray, sent) = reprisetray::TrayHandle::recording();
+        let mut app = UpdatesApp {
+            tray: Some(tray),
+            ..UpdatesApp::new(true)
+        };
+        app.worker_msg(worker::Msg::Installed(Ok(Restart::System)));
+        assert_eq!(
+            sent.stream(),
+            [
+                Seen::State(TrayArt::Updates(Updates::Restart).id()),
+                Seen::Balloon(tr!("balloon-installed-title")),
+            ]
+        );
+    }
+
     /// A wake that shows no window leaves a second instance's handoff for the wake whose raise does.
     #[test]
     fn the_handoff_waits_for_the_wake_that_shows_the_window() {
