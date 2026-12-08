@@ -82,6 +82,7 @@ impl Host {
     }
 
     pub(crate) fn copy(&mut self, text: String) {
+        self.cut_reads.clear();
         let (Some(manager), Some(device)) = (&self.data_device_manager, &self.data_device) else {
             return;
         };
@@ -107,6 +108,7 @@ impl Host {
     }
 
     pub(crate) fn copy_files(&mut self, clip: FileClip) {
+        self.cut_reads.clear();
         let (Some(manager), Some(device)) = (&self.data_device_manager, &self.data_device) else {
             return;
         };
@@ -196,12 +198,40 @@ impl Host {
             Some((id, asked)) => (id, PASTE_TIMEOUT.saturating_sub(asked.elapsed())),
             None => (self.await_paste(win), PASTE_TIMEOUT),
         };
-        self.read_paste(id, pipe, timeout, PasteBuf::default(), move |buf| {
-            buf.map(|b| Event::PastedFiles(pasted_files(mime, b.bytes(), kde_cut, sandboxed)))
-        });
+        let offer = offer.clone();
+        let reading = read_capped(
+            &self.loop_handle,
+            pipe,
+            timeout,
+            move |host: &mut Host, buf| {
+                let clip = buf.map(|b| pasted_files(mime, b.bytes(), kde_cut, sandboxed));
+                let ev = clip.map(|clip| {
+                    let cut = clip.cut.then(|| host.cut_reads.read(offer));
+                    Event::PastedFiles(clip, cut)
+                });
+                host.paste_landed(id, ev);
+            },
+        );
+        if !reading {
+            self.paste_wait.land(id, None);
+        }
+    }
+
+    /// Empty the clipboard if it still offers the cut read `id`. The compositor takes this only
+    /// from the focused program.
+    pub(crate) fn clear_pasted_cut(&mut self, id: CutId) {
+        let Some(read) = self.cut_reads.take(id) else {
+            return;
+        };
+        if self.selection_offer().as_ref() == Some(&read)
+            && let Some(device) = &self.data_device
+        {
+            device.unset_selection(self.last_serial);
+        }
     }
 
     pub(crate) fn copy_image(&mut self, png: Arc<Vec<u8>>) {
+        self.cut_reads.clear();
         let (Some(manager), Some(device)) = (&self.data_device_manager, &self.data_device) else {
             return;
         };
@@ -470,9 +500,75 @@ fn pasted_files(mime: &str, bytes: &[u8], kde_cut: bool, sandboxed: bool) -> Fil
     clip
 }
 
+/// Names one read of a cut off the clipboard ([`Event::PastedFiles`]), which
+/// [`crate::Reply::clear_cut`] then clears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CutId(pub u64);
+
+/// The offers of the latest cut reads; a new selection always comes as a new offer.
+pub(crate) struct CutReads<O> {
+    last: u64,
+    reads: std::collections::VecDeque<(CutId, O)>,
+}
+
+impl<O> CutReads<O> {
+    const KEPT: usize = 8;
+
+    pub(crate) const fn new() -> CutReads<O> {
+        CutReads {
+            last: 0,
+            reads: std::collections::VecDeque::new(),
+        }
+    }
+
+    pub(crate) fn read(&mut self, offer: O) -> CutId {
+        self.last += 1;
+        let id = CutId(self.last);
+        if self.reads.len() == Self::KEPT {
+            self.reads.pop_front();
+        }
+        self.reads.push_back((id, offer));
+        id
+    }
+
+    /// The offer read as `id`, forgotten.
+    pub(crate) fn take(&mut self, id: CutId) -> Option<O> {
+        let i = self.reads.iter().position(|(read, _)| *read == id)?;
+        self.reads.remove(i).map(|(_, offer)| offer)
+    }
+
+    /// The program set the clipboard itself, so no cut read earlier is on it.
+    pub(crate) fn clear(&mut self) {
+        self.reads.clear();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cut_read_is_taken_by_its_own_id_and_a_copy_forgets_every_read() {
+        let mut reads = CutReads::new();
+        let (a, b) = (reads.read("a"), reads.read("b"));
+        assert_eq!(
+            reads.take(a),
+            Some("a"),
+            "an older read names its own offer"
+        );
+        assert_eq!(reads.take(a), None, "once");
+        reads.clear();
+        assert_eq!(
+            reads.take(b),
+            None,
+            "a copy forgets the cuts read before it"
+        );
+        let first = reads.read("c");
+        for _ in 0..CutReads::<&str>::KEPT {
+            reads.read("d");
+        }
+        assert_eq!(reads.take(first), None, "only the latest reads are kept");
+    }
 
     #[test]
     fn a_sandboxed_programs_clip_pastes_only_a_copy_of_document_portal_files() {

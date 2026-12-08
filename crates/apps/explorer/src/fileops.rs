@@ -8,7 +8,7 @@ use crate::place::Place;
 use crate::{Explorer, Focus};
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::openwith::ChooserInput;
-use repriseapp::{Ctx, FileClip, Reply};
+use repriseapp::{Ctx, CutId, FileClip, Reply};
 use reprisefs::apps::{self, Launch};
 use reprisefs::bincap::BinLack;
 use reprisefs::deadline::Gate;
@@ -65,6 +65,10 @@ pub(crate) struct Put {
     pub(crate) dir: PathBuf,
     pub(crate) ops: Vec<ItemOp>,
     batch: Vec<Undoable>,
+    /// The cut read the batch pastes ([`PendingPut::cut`]).
+    cut: Option<CutId>,
+    /// A move of the cut landed, so the job's end empties the clipboard.
+    cut_moved: bool,
     /// Each item that landed ([`Put::note_landed`]): its path to select, or None.
     landed: Vec<Option<PathBuf>>,
     /// A folder landed, so the Folders tree refills.
@@ -168,6 +172,8 @@ pub struct PendingPut {
     folders: Vec<bool>,
     pub(crate) dir: PathBuf,
     select_landed: bool,
+    /// The cut read the batch pastes: once a move of it lands, the clipboard empties.
+    cut: Option<CutId>,
     /// The listing of the zip `dir` names and the folder of it the items go into, when they go
     /// into a zip ([`Explorer::put_in_zip`]).
     pub(crate) zip: Option<crate::intozip::IntoZip>,
@@ -185,6 +191,7 @@ impl PendingPut {
             folders,
             dir,
             select_landed: true,
+            cut: None,
             zip,
         }
     }
@@ -532,7 +539,15 @@ impl Explorer {
         }
     }
 
-    pub fn pasted(&mut self, clip: FileClip, ctx: &mut Ctx) -> Reply {
+    /// A file paste as the tests deliver it: a cut as read 1.
+    #[cfg(test)]
+    pub(crate) fn pasted(&mut self, clip: FileClip, ctx: &mut Ctx) -> Reply {
+        let read = clip.cut.then_some(CutId(1));
+        self.pasted_read(clip, read, ctx)
+    }
+
+    /// The clipboard's files landed for a paste; `read` names a cut's read.
+    pub fn pasted_read(&mut self, clip: FileClip, read: Option<CutId>, ctx: &mut Ctx) -> Reply {
         let (dir, shortcut) = match self.paste.take() {
             None => return Reply::none(),
             Some(PasteTo::App(app)) => {
@@ -565,7 +580,7 @@ impl Explorer {
         }
         let cut = clip.cut;
         let plan = |src: &Path| plan_paste(cut, shortcut, src, &dir);
-        self.put_all(&clip.paths, &dir, &plan, true, ctx)
+        self.put_batch(&clip.paths, &dir, &plan, true, read, ctx)
     }
 
     /// Copy, move or link `paths` into `dir` on a `PutJob`; `plan` picks each op (`None` skips).
@@ -579,6 +594,20 @@ impl Explorer {
         dir: &Path,
         plan: &dyn Fn(&Path) -> Option<DropOp>,
         select_landed: bool,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        self.put_batch(paths, dir, plan, select_landed, None, ctx)
+    }
+
+    /// [`Explorer::put_all`] for a paste of the cut read `cut`, which the job's end clears
+    /// ([`Reply::clear_cut`]) once a move of it landed.
+    fn put_batch(
+        &mut self,
+        paths: &[PathBuf],
+        dir: &Path,
+        plan: &dyn Fn(&Path) -> Option<DropOp>,
+        select_landed: bool,
+        cut: Option<CutId>,
         ctx: &mut Ctx,
     ) -> Reply {
         if let Some((zip, inner)) = self.zip_into(dir) {
@@ -635,7 +664,7 @@ impl Explorer {
         let to = (dir.to_path_buf(), select_landed);
         let job = if self.clashing.is_empty() {
             match self.read_job(ctx, read) {
-                Ok(checked) => return self.checked_put(to, checked, ctx),
+                Ok(checked) => return self.checked_put(to, cut, checked, ctx),
                 Err(job) => job,
             }
         } else {
@@ -644,6 +673,7 @@ impl Explorer {
         };
         self.clashing.push_back(Clashing {
             to,
+            cut,
             job,
             deadline: Deadline::start(self.action_deadline, ctx),
             title: title.to_string(),
@@ -654,11 +684,12 @@ impl Explorer {
     /// Asks about the batches whose check ([`Explorer::put_all`]) answered late, in order; one
     /// past its deadline is dropped with an error box.
     pub(crate) fn take_clashes(&mut self, ctx: &mut Ctx) -> Option<Reply> {
-        let mut reply = None;
+        let mut reply: Option<Reply> = None;
         while let Some(front) = self.clashing.front() {
             if let Some(checked) = front.job.take() {
                 let c = self.clashing.pop_front()?;
-                self.checked_put(c.to, checked, ctx);
+                let put = self.checked_put(c.to, c.cut, checked, ctx);
+                reply = Some(reply.unwrap_or_default().and(put));
             } else if front.deadline.passed(std::time::Instant::now()) {
                 let c = self.clashing.pop_front()?;
                 log::warn!(
@@ -673,7 +704,7 @@ impl Explorer {
             } else {
                 break;
             }
-            reply = Some(Reply::redraw_all());
+            reply = Some(reply.unwrap_or_default().and(Reply::redraw_all()));
         }
         reply
     }
@@ -681,6 +712,7 @@ impl Explorer {
     fn checked_put(
         &mut self,
         (dir, select_landed): (PathBuf, bool),
+        cut: Option<CutId>,
         c: Checked,
         ctx: &mut Ctx,
     ) -> Reply {
@@ -716,6 +748,7 @@ impl Explorer {
             folders,
             dir,
             select_landed,
+            cut,
             zip: None,
         };
         self.ask_replace(pending, Asker::new(c.clashes), ctx)
@@ -926,6 +959,8 @@ impl Explorer {
             dir: pending.dir,
             ops,
             batch: Vec::new(),
+            cut: pending.cut,
+            cut_moved: false,
             landed: Vec::new(),
             landed_folder: false,
             select_landed: pending.select_landed,
@@ -1034,6 +1069,7 @@ impl Explorer {
                     put.note_landed(dest.clone(), overtaken);
                     let (src, op, name, folder) = &put.ops[index];
                     put.landed_folder |= folder;
+                    put.cut_moved |= put.cut.is_some() && *op == DropOp::Move;
                     if !left.is_empty() {
                         let (title, text) = op.left_out(name, &left);
                         put.left_out.get_or_insert((title, Vec::new())).1.push(text);
@@ -1122,7 +1158,10 @@ impl Explorer {
             let ops = next.ops();
             self.start_put(next, ops, ctx);
         }
-        Some(reply)
+        Some(Reply {
+            clear_cut: put.cut.filter(|_| put.cut_moved),
+            ..reply
+        })
     }
 
     /// Run `edit` on the session's undo history on a thread off the loop, after every edit this
@@ -1366,25 +1405,25 @@ impl Explorer {
         {
             std::thread::sleep(std::time::Duration::from_millis(2));
             if let Some(r) = self.take_reads(ctx) {
-                reply = r;
+                reply = reply.and(r);
             }
             if let Some(r) = self.poll_put(ctx) {
-                reply = r;
+                reply = reply.and(r);
             }
             if let Some(r) = self.poll_removal(ctx) {
-                reply = r;
+                reply = reply.and(r);
             }
             if self.poll_tip_walk(ctx) {
-                reply = Reply::redraw();
+                reply = reply.and(Reply::redraw());
             }
             if let Some(r) = self.poll_jobs(ctx) {
-                reply = r;
+                reply = reply.and(r);
             }
             if let Some(r) = self.take_acting(ctx) {
-                reply = r;
+                reply = reply.and(r);
             }
             if let Some(r) = self.take_send_reads(ctx) {
-                reply = r;
+                reply = reply.and(r);
             }
         }
         reply
@@ -2517,10 +2556,11 @@ impl Explorer {
     }
 }
 
-/// A batch whose check ([`Checked`]) is still out: where it goes and whether what lands is
-/// selected, and the title of the box that says it gave up.
+/// A batch whose check ([`Checked`]) is still out: where it goes, whether what lands is
+/// selected, whether it pastes a cut, and the title of the box that says it gave up.
 pub(crate) struct Clashing {
     to: (PathBuf, bool),
+    cut: Option<CutId>,
     job: repriseapp::listjob::Job<Checked>,
     deadline: Deadline,
     title: String,

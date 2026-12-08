@@ -283,6 +283,7 @@ impl Explorer {
         if self.closing && !self.owes_a_box(ctx) && !self.busy() {
             return opened.unwrap_or_default().and(Reply {
                 quit: true,
+                clear_cut: put.and_then(|r| r.clear_cut),
                 ..Default::default()
             });
         }

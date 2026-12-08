@@ -71,7 +71,7 @@ pub fn is_input(ev: &Event) -> bool {
             | Event::Pointer(_)
             | Event::Pasted(_)
             | Event::PastedPrimary(_)
-            | Event::PastedFiles(_)
+            | Event::PastedFiles(..)
             | Event::PastedImage(_)
             | Event::FieldDropped(_)
             | Event::DragEnter { .. }

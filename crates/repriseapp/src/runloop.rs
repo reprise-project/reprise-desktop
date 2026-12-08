@@ -255,6 +255,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         primary: primary::Primary::bind(&globals, &qh),
         copy_text: Arc::default(),
         copy_clip: None,
+        cut_reads: crate::clipboard::CutReads::new(),
         drag_out: None,
         drag_in: None,
         field_drag: None,

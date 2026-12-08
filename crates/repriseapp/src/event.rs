@@ -152,7 +152,8 @@ pub enum Event {
     Pasted(String),
     /// The primary selection's text, asked for with `Reply::paste_primary`.
     PastedPrimary(String),
-    PastedFiles(FileClip),
+    /// The clipboard's files, with the id of the read when they are a cut.
+    PastedFiles(FileClip, Option<crate::CutId>),
     /// The clipboard's picture in the file format it was offered in, asked for with
     /// `Reply::paste_image`; empty when the clipboard holds no picture.
     PastedImage(Vec<u8>),
