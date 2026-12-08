@@ -424,6 +424,8 @@ pub struct State {
     /// The Start menu's rows changed while a rename box was open: the menu opens again on them
     /// once the box closes.
     pub start_rows_stale: bool,
+    /// The row a rename or move just saved leaves lit when the Start menu opens again on it.
+    pub start_lit: Option<crate::menuview::StartLit>,
     /// Icons decoding off the loop, landed, and the surfaces waiting on them.
     pub icon_jobs: crate::icon::IconJobs,
     /// What the hover timer will do when it fires, and the timer, while
@@ -943,6 +945,7 @@ impl State {
             menus: Vec::new(),
             start_drag: None,
             start_rows_stale: false,
+            start_lit: None,
             icon_jobs: Default::default(),
             menu_pending: None,
             menu_timer: None,
