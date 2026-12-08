@@ -65,7 +65,7 @@ fn a_paste_whose_clash_check_answers_late_asks_on_a_later_wake() {
         asked(&ex),
         Some(("Confirm Folder Replace".to_string(), "Reports".to_string()))
     );
-    ex.event(crate::DIALOG, key_event_alt('n'), &mut ctx);
+    ex.event(crate::DIALOG, key_event_alt('s'), &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
     assert_eq!(
         asked(&ex),
@@ -525,6 +525,36 @@ fn no_on_a_file_inside_a_merge_keeps_it() {
     let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
     assert!(read("Reports/r.txt").ends_with("dest"), "Skip kept r.txt");
     assert_eq!(read("Reports/mine.txt"), "mine", "the rest merged");
+}
+
+/// A folder's clash offers Keep both, which copies the folder beside the one there under a
+/// numbered name and leaves that one as it was.
+#[test]
+fn keep_both_on_a_folder_copies_it_beside_the_one_there() {
+    let mut ctx = test_ctx();
+    let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
+    ex.dialog_event(key_event_alt('s'), &mut ctx);
+    ex.dialog_event(key_event_alt('s'), &mut ctx);
+    assert_eq!(
+        asked(&ex),
+        Some(("Confirm Folder Replace".to_string(), "Reports".to_string()))
+    );
+    assert!(
+        matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.keep_both),
+        "a folder offers Keep both"
+    );
+    ex.dialog_event(key_event_alt('k'), &mut ctx);
+    assert!(ex.dialog().is_none(), "nothing inside it is asked about");
+    ex.finish_puts(&mut ctx);
+    let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
+    assert!(
+        read("Reports/r.txt").ends_with("dest"),
+        "the folder there is kept"
+    );
+    assert!(
+        read("Reports (2)/r.txt").ends_with("src"),
+        "the copy lands beside it"
+    );
 }
 
 /// Right twice moves the replace prompt's focus from Yes past All to Keep both and Enter presses it:

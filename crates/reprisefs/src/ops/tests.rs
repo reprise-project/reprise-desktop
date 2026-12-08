@@ -604,6 +604,23 @@ fn put_in_with_replace_numbers_a_file_onto_a_folder() {
     assert!(b.join("Reports (2)").is_dir() && !a.join("Reports").exists());
 }
 
+/// A folder kept beside one of its name is numbered after its whole name, dots and all; a file
+/// before its extension.
+#[test]
+fn a_folder_kept_beside_another_numbers_its_whole_name() {
+    let t = tempfile::tempdir().unwrap();
+    let (a, b) = (t.path().join("a"), t.path().join("b"));
+    fs::create_dir_all(a.join("photos.2024")).unwrap();
+    fs::create_dir_all(b.join("photos.2024")).unwrap();
+    fs::write(a.join("x.txt"), "a").unwrap();
+    fs::write(b.join("x.txt"), "b").unwrap();
+    let sc = |_: &str| None;
+    let put = |name: &str, op| put_in_with(&a.join(name), name, false, &b, op, &[], &sc, None);
+    assert_eq!(put("photos.2024", DropOp::Copy).unwrap(), "photos.2024 (2)");
+    assert_eq!(put("photos.2024", DropOp::Move).unwrap(), "photos.2024 (3)");
+    assert_eq!(put("x.txt", DropOp::Copy).unwrap(), "x (2).txt");
+}
+
 /// A merge that would put a file onto a folder, or a link onto a
 /// folder, anywhere in the tree is refused before anything changes.
 #[test]
