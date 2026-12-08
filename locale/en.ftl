@@ -297,7 +297,7 @@ bar-group-title = { $name } ({ $count })
 ## Tooltips
 # The second line of the maximize button's tip; keys is the bound shortcut.
 bar-tip-snap-layouts = Snap layouts: { $keys }
-bar-tip-hide = Hide
+bar-tip-hide-inactive-icons = Hide inactive icons
 bar-tip-show-hidden-icons = Show hidden icons
 bar-tip-start = Click here to begin
 bar-tip-show-desktop = Show desktop

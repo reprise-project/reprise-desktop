@@ -621,7 +621,7 @@ fn caption_tip(button: CaptionButton, maximized: bool, snap_keys: Option<&str>) 
 
 fn chevron_tip(arrow: bool, open: bool) -> String {
     if arrow && open {
-        tr!("bar-tip-hide")
+        tr!("bar-tip-hide-inactive-icons")
     } else {
         tr!("bar-tip-show-hidden-icons")
     }
@@ -686,7 +686,7 @@ mod tests {
     #[test]
     fn the_arrows_tip_follows_its_run() {
         assert_eq!(chevron_tip(true, false), "Show hidden icons");
-        assert_eq!(chevron_tip(true, true), "Hide");
+        assert_eq!(chevron_tip(true, true), "Hide inactive icons");
     }
 
     #[test]
