@@ -13,7 +13,7 @@ use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use super::keyfile::KeyFile;
+use crate::keyfile::KeyFile;
 
 /// Where the `.name` files are, in the order they are searched.
 pub const DIRS: [&str; 2] = ["/usr/lib/NetworkManager/VPN", "/etc/NetworkManager/VPN"];
@@ -138,7 +138,7 @@ impl Plugins {
         }
     }
 
-    /// `path` opened, if it is an absolute path to an executable regular file this agent trusts,
+    /// `path` opened, if it is an absolute path to an executable regular file of the trusted owner,
     /// in trusted directories both as named and where the link leads.
     pub fn open(&self, path: &Path) -> Option<Program> {
         let program = path
@@ -168,7 +168,8 @@ impl Plugins {
         program
     }
 
-    /// Whether each directory above `path`, up to [`Plugins::top`], is one this agent trusts.
+    /// Whether each directory above `path`, up to [`Plugins::top`], is the owner's and writable by
+    /// nobody else, as a `.name` file must be.
     fn trusted_dirs(&self, path: &Path) -> bool {
         for dir in path.ancestors().skip(1) {
             if !std::fs::metadata(dir).is_ok_and(|m| m.is_dir() && self.trusted(&m)) {
@@ -182,21 +183,10 @@ impl Plugins {
     }
 }
 
-/// Plugins in `dirs`, the files and directories this test's user holds trusted below `top`.
-#[cfg(test)]
-pub fn trusting(dirs: &[&Path], top: &Path) -> Plugins {
-    Plugins {
-        dirs: dirs.iter().map(|d| d.to_path_buf()).collect(),
-        // SAFETY: geteuid has no preconditions.
-        owner: unsafe { libc::geteuid() },
-        top: top.to_owned(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vpn::testdir::TestDir;
+    use crate::testdir::{TestDir, trusting};
 
     const OPENVPN: &str = "org.freedesktop.NetworkManager.openvpn";
 
@@ -258,6 +248,19 @@ mod tests {
             ..ours(&[d.path()])
         };
         assert!(root.find(OPENVPN).is_none(), "another owner");
+        std::fs::remove_file(d.path().join("openvpn.name")).unwrap();
+        let fifo = d
+            .path()
+            .join("fifo.name")
+            .into_os_string()
+            .into_encoded_bytes();
+        let fifo = std::ffi::CString::new(fifo).unwrap();
+        // SAFETY: the path is a valid NUL-ended string.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o644) }, 0);
+        assert!(
+            ours(&[d.path()]).find(OPENVPN).is_none(),
+            "a FIFO is skipped without blocking"
+        );
     }
 
     #[test]

@@ -1234,7 +1234,7 @@ struct Agent {
     /// This user's login name, as a profile's `user:` permission names it.
     user: Option<String>,
     answered: Answered,
-    plugins: vpn::plugin::Plugins,
+    plugins: reprise_network::vpnplugin::Plugins,
     balloons: balloon::Offers,
     /// Where the PINs waiting to be made never saved are noted ([`unproven`]); unset for no notes.
     unproven: Arc<OnceLock<StateFile>>,
@@ -3296,7 +3296,7 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         turns: keyring::Turns::default(),
         flips: Flips::default(),
         answered: Answered::default(),
-        plugins: vpn::plugin::Plugins::default(),
+        plugins: reprise_network::vpnplugin::Plugins::default(),
         others: Some((bus, name.clone())),
         host_only: HostOnly::default(),
         user: user.clone(),

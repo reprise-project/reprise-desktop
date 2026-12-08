@@ -14,12 +14,12 @@ reprisebus::test_session!();
 
 reprisekit::strings!("network");
 
-mod authdialog;
 mod chooser;
 mod folder;
 mod hotspot;
 mod import;
 mod keydlg;
+pub mod keyfile;
 mod nm;
 mod ovpn;
 pub mod rules;
@@ -27,7 +27,10 @@ mod savedkeys;
 mod speed;
 mod stations;
 mod status;
+#[cfg(test)]
+mod testdir;
 mod tray;
+pub mod vpnplugin;
 mod vpnsheet;
 mod wg;
 mod wifiprops;

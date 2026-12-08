@@ -15,8 +15,8 @@ use futures_lite::{AsyncReadExt, AsyncWriteExt};
 use zeroize::Zeroizing;
 
 use super::dialog::{self, Failed, OUTPUT_MAX, Request};
-use super::plugin::Program;
 use super::{KEY_MAX, Secrets};
+use reprise_network::vpnplugin::Program;
 
 /// The most secrets taken from the dialog.
 pub const PAIRS_MAX: usize = 64;
@@ -295,7 +295,7 @@ mod tests {
 
     fn run_script(d: &TestDir, body: &str) -> Result<Zeroizing<Vec<u8>>, Failed> {
         let script = d.script("auth-dialog", body);
-        let program = crate::vpn::plugin::trusting(&[], d.path())
+        let program = crate::vpn::testdir::trusting(&[], d.path())
             .open(&script)
             .unwrap();
         let env = env(std::env::vars_os());

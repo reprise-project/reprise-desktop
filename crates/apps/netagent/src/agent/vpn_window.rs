@@ -8,8 +8,8 @@ use std::ffi::OsString;
 use super::*;
 use crate::vpn::dialog::Failed;
 use crate::vpn::oldstyle;
-use crate::vpn::plugin::Program;
 use crate::vpn::{SETTING, Secrets as VpnSecrets};
+use reprise_network::vpnplugin::Program;
 
 /// What the dialog runs with, and what its answer is for.
 pub(super) struct Window<'a> {

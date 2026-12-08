@@ -7,9 +7,7 @@
 //! ([`oldstyle`]).
 
 pub mod dialog;
-pub mod keyfile;
 pub mod oldstyle;
-pub mod plugin;
 #[cfg(test)]
 pub mod testdir;
 
@@ -22,7 +20,7 @@ use zbus::zvariant::Type;
 use zbus::{Signature, Variant};
 use zeroize::Zeroizing;
 
-use keyfile::KeyFile;
+use reprise_network::keyfile::{self, KeyFile};
 
 pub const SETTING: &str = "vpn";
 const UI: &str = "VPN Plugin UI";
