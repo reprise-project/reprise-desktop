@@ -1395,6 +1395,7 @@ mod tests {
             shown: true,
             path: None,
             actions: Vec::new(),
+            dbus_activatable: false,
         };
         let spot = reprisekit::startpanel::Spot::Program(0);
         h.state
@@ -1446,6 +1447,7 @@ mod tests {
             shown: true,
             path: None,
             actions: Vec::new(),
+            dbus_activatable: false,
         };
         let spot = reprisekit::startpanel::Spot::Program(0);
         h.state

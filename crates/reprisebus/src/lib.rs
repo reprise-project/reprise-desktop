@@ -52,10 +52,12 @@
 //! [`mpris`] follows the media players and calls their transport methods.
 //! [`offline`] reads, triggers and cancels PackageKit's offline update.
 //! [`avahi`] browses and resolves the printers avahi-daemon finds over DNS-SD.
+//! [`application`] hands a launch to a desktop entry's running instance over D-Bus.
 
 pub mod a11y;
 pub mod airplane;
 pub mod appearance;
+pub mod application;
 pub mod avahi;
 pub mod bluez;
 pub mod bolt;

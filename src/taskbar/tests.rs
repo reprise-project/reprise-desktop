@@ -1690,6 +1690,7 @@ fn group_name_reads_the_desktop_entry_name_else_the_last_dotted_segment() {
         shown: true,
         path: None,
         actions: Vec::new(),
+        dbus_activatable: false,
     }];
     assert_eq!(group_name(&index, "reprise.explorer"), "Explorer");
     assert_eq!(group_name(&index, "org.gnome.Nautilus"), "Nautilus");
