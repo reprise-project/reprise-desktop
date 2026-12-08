@@ -4,6 +4,7 @@ use crate::view::Lay;
 use repriseapp::filedlg::Driven;
 use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyInput, Mods, PointerInput};
 use reprisefs::stillfile::{PngLevel, Still};
+use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::palette;
 use reprisekit::controls::sizehandles;
 use reprisekit::controls::toolbox::{self, Hit};
@@ -65,6 +66,19 @@ pub(crate) fn key(sym: u32, ctrl: bool) -> Event {
         mods: Mods {
             ctrl,
             ..Mods::default()
+        },
+        edit: None,
+    })
+}
+
+fn ctrl_shift(sym: u32) -> Event {
+    Event::Key(KeyInput {
+        sym,
+        utf8: None,
+        mods: Mods {
+            ctrl: true,
+            shift: true,
+            alt: false,
         },
         edit: None,
     })
@@ -265,6 +279,17 @@ fn copy_puts_the_selection_on_the_clipboard_as_png_and_paste_floats_it() {
     p.event(MAIN, key(0xff0d, false), &mut ctx);
     assert_eq!(p.doc.img.get(0, 0), Some(BLACK), "Enter lays it down");
     repriseapp::fake_clipboard_image(false);
+}
+
+#[test]
+fn ctrl_shift_v_asks_for_the_clipboard_s_picture_as_ctrl_v_does() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    repriseapp::fake_clipboard_image(true);
+    p.sync_menus();
+    let reply = p.event(MAIN, ctrl_shift(0x56), &mut ctx);
+    repriseapp::fake_clipboard_image(false);
+    assert!(reply.paste_image);
 }
 
 #[test]
@@ -792,6 +817,44 @@ fn a_saved_picture_reads_back_and_clears_the_changes_and_the_log_off_hold() {
     let again = Paint::new(Some(path));
     assert_eq!(again.doc.img, p.doc.img);
     assert_eq!(again.title(), "drawing.png - Paint");
+}
+
+#[test]
+fn ctrl_shift_s_opens_save_as_and_leaves_the_file_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut p = edited_picture(dir.path(), &mut ctx);
+    let path = dir.path().join("drawing.png");
+    p.path = Some(path.clone());
+    p.event(MAIN, key(0x73, true), &mut ctx);
+    assert!(p.saveas.is_none() && !p.doc.dirty, "Ctrl+S saves in place");
+    let saved = std::fs::read(&path).unwrap();
+    drag(&mut p, &mut ctx, (2, 6), (8, 6), BTN_LEFT);
+    p.event(MAIN, ctrl_shift(0x53), &mut ctx);
+    assert!(p.saveas.is_some(), "Ctrl+Shift+S opens Save As");
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        saved,
+        "the file is untouched"
+    );
+    assert!(p.doc.dirty);
+    let MenuItem::Entry { shortcut, .. } = &p.bar.menus[menu::title::FILE][menu::row::SAVE_AS]
+    else {
+        panic!("Save As is a row");
+    };
+    assert_eq!(shortcut.as_deref(), Some("Ctrl+Shift+S"));
+}
+
+#[test]
+fn ctrl_shift_z_redoes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut p = edited_picture(dir.path(), &mut ctx);
+    let drawn = p.doc.img.clone();
+    p.event(MAIN, key(0x7a, true), &mut ctx);
+    assert_ne!(p.doc.img, drawn, "Ctrl+Z undoes");
+    p.event(MAIN, ctrl_shift(0x5a), &mut ctx);
+    assert_eq!(p.doc.img, drawn, "Ctrl+Shift+Z redoes");
 }
 
 #[test]

@@ -1,12 +1,25 @@
 //! The menu bar's rows, what each does, and the edit box's context menu.
 
 use super::*;
+use reprisekit::controls::accel::{self, Accel};
 
 fn mi(label: &str, shortcut: Option<&str>, enabled: bool) -> MenuItem {
     MenuItem::item(label)
         .enabled(enabled)
         .shortcut(shortcut.map(str::to_string))
 }
+
+/// The Ctrl keys that run a row without the menu, and the shortcut text of those rows.
+const KEYS: &[(Accel, (usize, usize))] = &[
+    (Accel::ctrl(0x6e), (title::FILE, row::NEW)),
+    (Accel::ctrl(0x6f), (title::FILE, row::OPEN)),
+    (Accel::ctrl(0x73), (title::FILE, row::SAVE)),
+    (Accel::ctrl_shift(0x73), (title::FILE, row::SAVE_AS)),
+    (Accel::ctrl(0x70), (title::FILE, row::PRINT)),
+    (Accel::ctrl(0x66), (title::EDIT, row::FIND)),
+    (Accel::ctrl(0x68), (title::EDIT, row::REPLACE)),
+    (Accel::ctrl(0x67), (title::EDIT, row::GOTO)),
+];
 
 pub(crate) mod title {
     pub const FILE: usize = 0;
@@ -72,14 +85,14 @@ pub(crate) fn menus() -> Vec<(String, MenuTree)> {
         flat(
             tr!("menu-file"),
             vec![
-                mi(&tr!("menu-new"), Some("Ctrl+N"), true),
-                mi(&tr!("menu-open"), Some("Ctrl+O"), true),
-                mi(&tr!("menu-save"), Some("Ctrl+S"), true),
-                mi(&tr!("menu-save-as"), None, true),
+                accel::item(&tr!("menu-new"), KEYS, (title::FILE, row::NEW)),
+                accel::item(&tr!("menu-open"), KEYS, (title::FILE, row::OPEN)),
+                accel::item(&tr!("menu-save"), KEYS, (title::FILE, row::SAVE)),
+                accel::item(&tr!("menu-save-as"), KEYS, (title::FILE, row::SAVE_AS)),
                 MenuItem::Separator,
                 mi(&tr!("menu-page-setup"), None, true),
                 mi(&tr!("menu-print-preview"), None, true),
-                mi(&tr!("menu-print"), Some("Ctrl+P"), true),
+                accel::item(&tr!("menu-print"), KEYS, (title::FILE, row::PRINT)),
                 MenuItem::Separator,
                 mi(&tr!("menu-exit"), None, true),
             ],
@@ -95,10 +108,10 @@ pub(crate) fn menus() -> Vec<(String, MenuTree)> {
                 mi(&tr!("menu-paste"), Some("Ctrl+V"), true),
                 mi(&tr!("menu-delete"), Some("Del"), true),
                 MenuItem::Separator,
-                mi(&tr!("menu-find"), Some("Ctrl+F"), true),
+                accel::item(&tr!("menu-find"), KEYS, (title::EDIT, row::FIND)),
                 mi(&tr!("menu-find-next"), Some("F3"), true),
-                mi(&tr!("menu-replace"), Some("Ctrl+H"), true),
-                mi(&tr!("menu-go-to"), Some("Ctrl+G"), true),
+                accel::item(&tr!("menu-replace"), KEYS, (title::EDIT, row::REPLACE)),
+                accel::item(&tr!("menu-go-to"), KEYS, (title::EDIT, row::GOTO)),
                 MenuItem::Separator,
                 mi(&tr!("menu-select-all"), Some("Ctrl+A"), true),
                 mi(&tr!("menu-time-date"), Some("F5"), true),
@@ -375,15 +388,8 @@ impl Notepad {
             if let Some(z) = z {
                 return Some(self.zoom_by(z, ctx));
             }
-            match k.sym | 0x20 {
-                0x6e => return Some(self.command(title::FILE, row::NEW, ctx)),
-                0x6f => return Some(self.command(title::FILE, row::OPEN, ctx)),
-                0x73 => return Some(self.command(title::FILE, row::SAVE, ctx)),
-                0x70 => return Some(self.command(title::FILE, row::PRINT, ctx)),
-                0x66 => return Some(self.command(title::EDIT, row::FIND, ctx)),
-                0x68 => return Some(self.command(title::EDIT, row::REPLACE, ctx)),
-                0x67 => return Some(self.command(title::EDIT, row::GOTO, ctx)),
-                _ => {}
+            if let Some((t, r)) = accel::find(KEYS, k.mods.into(), k.sym) {
+                return Some(self.command(t, r, ctx));
             }
         }
         if k.sym == keysym::F3 {

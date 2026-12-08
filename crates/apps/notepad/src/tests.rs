@@ -2131,6 +2131,46 @@ fn save_on_an_untitled_document_opens_save_as() {
 }
 
 #[test]
+fn ctrl_shift_s_opens_save_as_and_ctrl_s_saves_over_the_file() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("note.txt");
+    std::fs::write(&path, "one\n").expect("write");
+    let mut ctx = test_ctx();
+    let mut np = Notepad::new(Some(path.clone()));
+    np.event(MAIN, Event::Focus(true), &mut ctx);
+    np.event(MAIN, Event::Pasted("two ".into()), &mut ctx);
+    let ctrl = |sym, shift| {
+        Event::Key(KeyInput {
+            sym,
+            utf8: None,
+            mods: repriseapp::Mods {
+                ctrl: true,
+                shift,
+                alt: false,
+            },
+            edit: None,
+        })
+    };
+    np.event(MAIN, ctrl(0x53, true), &mut ctx);
+    assert!(np.saveas.is_some(), "Ctrl+Shift+S opens Save As");
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "one\n");
+    assert!(np.dirty());
+    let MenuItem::Entry { shortcut, .. } = &np.bar.menus[title::FILE][row::SAVE_AS] else {
+        panic!("Save As is a row");
+    };
+    assert_eq!(shortcut.as_deref(), Some("Ctrl+Shift+S"));
+
+    np.saveas = None;
+    np.event(MAIN, ctrl(0x73, false), &mut ctx);
+    assert!(np.saveas.is_none(), "Ctrl+S opens no dialog");
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("read"),
+        np.edit.text()
+    );
+    assert!(!np.dirty());
+}
+
+#[test]
 fn save_as_starts_on_the_documents_name_or_the_text_pattern() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let named = |name: &str| {
