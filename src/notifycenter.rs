@@ -243,6 +243,19 @@ pub fn select_at(state: &mut State, x: f64, y: f64) {
     }
 }
 
+/// The pointer moved to layout point `at` with no button held, `None` off the history: a
+/// notification under it shows whole in its tip.
+pub fn hover(state: &mut State, at: Option<(f64, f64)>) {
+    let Some(v) = state.notify.center.as_mut() else {
+        return;
+    };
+    let cm = state.config.theme.controls();
+    let over = at.map(|(x, y)| hit(v, x, y, &cm));
+    if v.model.hover(over) {
+        redraw(state);
+    }
+}
+
 fn hit(v: &CenterView, x: f64, y: f64, cm: &ControlMetrics) -> Hit {
     let lx = (x - f64::from(v.at.0)).floor() as i32;
     let ly = (y - f64::from(v.at.1)).floor() as i32;
