@@ -650,13 +650,13 @@ pub fn text_and_keys(a: Area) -> Form {
     items.push(group(
         a,
         "sticky_group",
-        68,
-        103,
+        72,
+        99,
         &tr!("pages-input-stickykeys"),
     ));
     items.push(note(
         "sticky_note",
-        86,
+        90,
         &tr!(
             "pages-input-shift-ctrl-alt-and-the-super",
             shift = shown_chord("Shift"),
@@ -668,19 +668,19 @@ pub fn text_and_keys(a: Area) -> Form {
     items.push(Item::check(
         "sticky_keys",
         GX,
-        107,
+        109,
         &tr!("pages-input-use-stickykeys"),
     ));
     items.push(Item::check(
         "sticky_lock",
         GX,
-        129,
+        131,
         &tr!("pages-input-lock-a-modifier-key-when-it"),
     ));
     items.push(Item::check(
         "sticky_two_keys_off",
         GX,
-        151,
+        153,
         &tr!("pages-input-turn-stickykeys-off-when-two-keys"),
     ));
     items.extend(delay_group(
