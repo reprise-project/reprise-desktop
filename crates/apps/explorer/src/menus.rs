@@ -6,7 +6,7 @@
 //! so they cannot drift. A row's address is an index path: `[9]` for a row of
 //! the menu, `[9, 2]` for the third row of its submenu.
 
-use crate::commands::{Command, LayoutPart, Menu};
+use crate::commands::{Command, KEYS, LayoutPart, Menu};
 use crate::favorites::RowIcon;
 use crate::place::Place;
 use repriseapp::headermenu::{self, HeaderAct, HeaderRow};
@@ -14,6 +14,7 @@ use reprisefs::itemmenu::{self, Verb};
 use reprisefs::ops::DropOp;
 use reprisefs::program::ScriptOpen;
 use reprisekit::art::cmdglyph::CmdGlyph;
+use reprisekit::controls::accel;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::menubar::Bar;
 use reprisekit::controls::shellview::{Field, Mode};
@@ -201,12 +202,14 @@ fn row(label: impl AsRef<str>, enabled: bool) -> MenuItem {
     MenuItem::item(label.as_ref()).enabled(enabled)
 }
 
-fn keyed(label: impl AsRef<str>, enabled: bool, shortcut: &str) -> MenuItem {
-    with(row(label, enabled), |e| {
-        if let MenuItem::Entry { shortcut: s, .. } = e {
-            *s = Some(shortcut.to_string());
-        }
-    })
+/// A row showing the first key in [`KEYS`] that runs `cmd`.
+fn keyed(label: impl AsRef<str>, enabled: bool, cmd: Command) -> MenuItem {
+    row(label, enabled).shortcut(accel::shortcut(KEYS, cmd))
+}
+
+/// A row showing a key that is not a letter chord.
+fn spelled(label: impl AsRef<str>, enabled: bool, shortcut: &str) -> MenuItem {
+    row(label, enabled).shortcut(Some(shortcut.to_string()))
 }
 
 fn check(label: impl AsRef<str>, enabled: bool, on: bool) -> MenuItem {
@@ -242,15 +245,23 @@ fn with(mut item: MenuItem, f: impl FnOnce(&mut MenuItem)) -> MenuItem {
 /// is something to undo, a greyed "Undo" when there is not.
 fn undo_row(state: &MenuState) -> MenuItem {
     match state.can_undo {
-        Some(verb) => keyed(tr!("menu-undo-row-undo-verb", verb = verb), true, "Ctrl+Z"),
-        None => keyed(tr!("menu-undo-row-undo"), false, "Ctrl+Z"),
+        Some(verb) => keyed(
+            tr!("menu-undo-row-undo-verb", verb = verb),
+            true,
+            Command::Undo,
+        ),
+        None => keyed(tr!("menu-undo-row-undo"), false, Command::Undo),
     }
 }
 
 fn redo_row(state: &MenuState) -> MenuItem {
     match state.can_redo {
-        Some(verb) => keyed(tr!("menu-redo-row-redo-verb", verb = verb), true, "Ctrl+Y"),
-        None => keyed(tr!("menu-redo-row-redo"), false, "Ctrl+Y"),
+        Some(verb) => keyed(
+            tr!("menu-redo-row-redo-verb", verb = verb),
+            true,
+            Command::Redo,
+        ),
+        None => keyed(tr!("menu-redo-row-redo"), false, Command::Redo),
     }
 }
 
@@ -395,7 +406,7 @@ fn layout_menu(state: &MenuState, glyph: Glyphs) -> Menu {
 fn explorer_bar_menu(state: &MenuState) -> Menu {
     let mut m = Menu::default();
     m.row(
-        keyed(tr!("menu-explorer-bar-favorites"), false, "Ctrl+I"),
+        spelled(tr!("menu-explorer-bar-favorites"), false, "Ctrl+I"),
         Command::Nothing,
     );
     m.row(
@@ -448,11 +459,11 @@ fn arrange_menu(state: &MenuState) -> Menu {
 fn go_to_menu(state: &MenuState) -> Menu {
     let mut m = Menu::default();
     m.row(
-        keyed(tr!("menu-go-to-back"), state.can_back, "Alt+Left"),
+        spelled(tr!("menu-go-to-back"), state.can_back, "Alt+Left"),
         Command::Back,
     );
     m.row(
-        keyed(tr!("menu-go-to-forward"), state.can_forward, "Alt+Right"),
+        spelled(tr!("menu-go-to-forward"), state.can_forward, "Alt+Right"),
         Command::Forward,
     );
     m.row(row(tr!("menu-go-to-up-one-level"), true), Command::Up);
@@ -597,7 +608,7 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     );
     file.sep();
     file.row(
-        keyed(tr!("menu-bar-new-window"), true, "Ctrl+N"),
+        keyed(tr!("menu-bar-new-window"), true, Command::NewWindow),
         Command::NewWindow,
     );
     file.row(row(tr!("menu-bar-close"), true), Command::Close);
@@ -606,17 +617,20 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     edit.row(undo_row(state), Command::Undo);
     edit.row(redo_row(state), Command::Redo);
     edit.sep();
-    edit.row(keyed(tr!("menu-bar-cut"), writable, "Ctrl+X"), Command::Cut);
+    edit.row(
+        keyed(tr!("menu-bar-cut"), writable, Command::Cut),
+        Command::Cut,
+    );
     // An item in the Recycle Bin is not copied out; Restore brings it
     // back.
     let copyable = files && state.bin.is_none();
     edit.row(
-        keyed(tr!("menu-bar-copy"), copyable, "Ctrl+C"),
+        keyed(tr!("menu-bar-copy"), copyable, Command::Copy),
         Command::Copy,
     );
     let pasteable = state.pasteable();
     edit.row(
-        keyed(tr!("menu-bar-paste"), pasteable, "Ctrl+V"),
+        keyed(tr!("menu-bar-paste"), pasteable, Command::Paste),
         Command::Paste,
     );
     edit.row(
@@ -637,7 +651,7 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     );
     edit.sep();
     edit.row(
-        keyed(tr!("menu-bar-select-all"), true, "Ctrl+A"),
+        keyed(tr!("menu-bar-select-all"), true, Command::SelectAll),
         Command::SelectAll,
     );
     edit.row(
@@ -672,7 +686,7 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
         arrange_menu(state),
     );
     view.row(
-        keyed(tr!("menu-bar-hidden-items"), true, "Ctrl+H").checked(state.hidden),
+        keyed(tr!("menu-bar-hidden-items"), true, Command::ToggleHidden).checked(state.hidden),
         Command::ToggleHidden,
     );
     view.sep();
@@ -770,21 +784,21 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
     let mut m = Menu::default();
     m.row(
         worn(
-            keyed(tr!("menu-bar-cut"), writable, "Ctrl+X"),
+            keyed(tr!("menu-bar-cut"), writable, Command::Cut),
             CmdGlyph::Cut,
         ),
         Command::Cut,
     );
     m.row(
         worn(
-            keyed(tr!("menu-bar-copy"), copyable, "Ctrl+C"),
+            keyed(tr!("menu-bar-copy"), copyable, Command::Copy),
             CmdGlyph::Copy,
         ),
         Command::Copy,
     );
     m.row(
         worn(
-            keyed(tr!("menu-bar-paste"), pasteable, "Ctrl+V"),
+            keyed(tr!("menu-bar-paste"), pasteable, Command::Paste),
             CmdGlyph::Paste,
         ),
         Command::Paste,
@@ -793,7 +807,7 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
     m.row(redo_row(state), Command::Redo);
     m.sep();
     m.row(
-        keyed(tr!("menu-bar-select-all"), true, "Ctrl+A"),
+        keyed(tr!("menu-bar-select-all"), true, Command::SelectAll),
         Command::SelectAll,
     );
     m.sep();
