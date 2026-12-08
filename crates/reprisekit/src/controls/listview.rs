@@ -393,6 +393,9 @@ pub struct ListView<R: Rows = Vec<Row>, C = Vec<Column>, S = Selection> {
     pub sorts: bool,
     /// The column title held for a move.
     pub moving: Option<ColumnMove>,
+    /// The sorted column and the px [`ListView::fit_titles`] widened it by for its arrow, given
+    /// back when the sort moves on.
+    pub arrow_room: Option<(usize, i32)>,
 }
 
 /// A column title held for a move: `live` once the pointer has gone past [`MOVE_PX`], `gap` the
@@ -450,6 +453,7 @@ impl<R: Rows + Default> Default for ListView<R> {
             reorder: false,
             sorts: false,
             moving: None,
+            arrow_room: None,
         }
     }
 }
@@ -1115,6 +1119,7 @@ impl<R: Rows> ListView<R> {
         if let Some(col) = self.columns.get_mut(i) {
             col.width = width.max(MIN_COL_W);
         }
+        self.arrow_room = self.arrow_room.filter(|&(j, _)| j != i);
     }
 
     /// Move column `from` to index `to`, the sort following its column ([`moved_index`]).
@@ -1126,6 +1131,7 @@ impl<R: Rows> ListView<R> {
         let col = self.columns.remove(from);
         self.columns.insert(to, col);
         self.sort = self.sort.map(|(i, asc)| (moved_index(i, from, to), asc));
+        self.arrow_room = (self.arrow_room).map(|(i, r)| (moved_index(i, from, to), r));
     }
 
     /// Give column `i` what the other columns, grown by `u`, leave of `width` px: the longest
@@ -1138,15 +1144,33 @@ impl<R: Rows> ListView<R> {
         self.resize_column(i, u.within(width - others));
     }
 
-    /// Widens each column to the width its unsorted title takes in `text` at `px` in `p`'s
-    /// header items, so a wider face keeps whole titles. Columns grown by `u`; a host calls it
-    /// before [`Self::fill_column`].
+    /// Widens each column to the width its title takes in `text` at `px` in `p`'s header items,
+    /// the sorted one's with its arrow, so a wider face keeps whole titles; a column the sort
+    /// left gives its arrow room back ([`ListView::arrow_room`]). Columns grown by `u`; a host
+    /// calls it before [`Self::fill_column`].
     pub fn fit_titles(&mut self, text: &TextRenderer, p: &Paint, px: u32, u: TextUnits) {
-        for col in &mut self.columns {
+        let sorted = self.sort.map(|(i, _)| i);
+        let mut room = 0;
+        match self.arrow_room.take() {
+            Some((j, r)) if sorted == Some(j) => room = r,
+            Some((j, r)) => {
+                if let Some(col) = self.columns.get_mut(j) {
+                    col.width -= r;
+                }
+            }
+            None => {}
+        }
+        for (i, col) in self.columns.iter_mut().enumerate() {
             col.width = col
                 .width
                 .max(title_width(&col.header_text(), text, p, px, u));
+            if sorted == Some(i) {
+                let with = col.width.max(sorted_title_width(col, text, p, px, u));
+                room += with - col.width;
+                col.width = with;
+            }
         }
+        self.arrow_room = sorted.filter(|_| room > 0).map(|i| (i, room));
     }
 
     /// Size Column to Fit on column `i` ([`fit_width`]). True when its width changed.
@@ -1222,6 +1246,12 @@ pub fn sorted_title_width(
     let beside = !p.look.controls_at_100().header_arrow_over;
     let (room, _) = title_room(&p1, col, item, beside);
     u.design(text.measure(&col.header_text(), false, px) + probe.width - room.width)
+}
+
+/// The 100% width that shows `cell` whole in any column but the first, in `text` at `px`,
+/// columns grown by `u`.
+pub fn cell_width(cell: &str, text: &TextRenderer, px: u32, u: TextUnits) -> i32 {
+    u.design(text.measure(cell, false, px) + 2 * CELL_X)
 }
 
 /// The 100% width that shows every cell of column `i` of `rows` (a list without check boxes)

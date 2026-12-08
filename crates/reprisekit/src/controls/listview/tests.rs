@@ -500,6 +500,31 @@ fn columns_widen_to_their_titles_and_cells() {
     assert_eq!(lv.columns[0].width, 130, "held to the cap");
 }
 
+/// A column fitted to its title with the sort arrow gives the arrow's room back when the sort
+/// moves to another column, which takes the room for its own arrow.
+#[test]
+fn a_column_the_sort_leaves_gives_back_its_arrow_room() {
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let theme = Theme::default().with_text_size(150);
+    let p = theme.paint();
+    let mut lv = view(2);
+    lv.columns = vec![Column::new("Memory", 10), Column::new("Processor", 10)];
+    let fit = |lv: &mut ListView, sort: usize| {
+        lv.sort = Some((sort, true));
+        lv.fit_titles(&text, &p, 16, TextUnits::ONE);
+        [lv.columns[0].width, lv.columns[1].width]
+    };
+    let plain = [0, 1].map(|i| title_width(&lv.columns[i].title, &text, &p, 16, TextUnits::ONE));
+    let first = fit(&mut lv, 0);
+    assert!(first[0] > plain[0], "the sorted Memory holds its arrow");
+    assert_eq!(first[1], plain[1], "Processor fits its title");
+    let moved = fit(&mut lv, 1);
+    assert_eq!(moved[0], plain[0], "Memory gives the arrow room back");
+    assert!(moved[1] > plain[1], "the sorted Processor holds its arrow");
+    assert_eq!(fit(&mut lv, 1), moved, "a second fit keeps the widths");
+}
+
 #[test]
 fn a_filled_column_takes_what_the_grown_columns_leave() {
     let mut lv = view(3);
