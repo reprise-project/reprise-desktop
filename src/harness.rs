@@ -655,12 +655,16 @@ impl Harness {
 
     /// A client on the socket Flatpak's security context opened for `app_id`.
     pub fn connect_in_flatpak(&mut self, app_id: &str) -> TestClient {
-        let context = crate::sandbox::Sandbox {
-            engine: Some("org.flatpak".into()),
-            app_id: Some(app_id.into()),
-        };
-        self.connect_with(Some(context), |d| {
+        self.connect_with(Some(flatpak_context(app_id)), |d| {
             d.sandbox.process = crate::sandbox::Process::Flatpak
+        })
+    }
+
+    /// [`Harness::connect_in_flatpak`] for a client [`State::client_pid`] takes for process `pid`.
+    pub fn connect_in_flatpak_as(&mut self, app_id: &str, pid: i32) -> TestClient {
+        self.connect_with(Some(flatpak_context(app_id)), |d| {
+            d.pid = Some(pid);
+            d.sandbox.process = crate::sandbox::Process::Flatpak;
         })
     }
 
@@ -2912,4 +2916,11 @@ fn a_headless_state_maps_a_clients_toplevel_on_its_output() {
     let mut c = h.connect();
     let t = h.map_toplevel(&mut c, "test.app", 300, 200);
     assert_eq!(h.state.focused, Some(t.id));
+}
+
+fn flatpak_context(app_id: &str) -> crate::sandbox::Sandbox {
+    crate::sandbox::Sandbox {
+        engine: Some("org.flatpak".into()),
+        app_id: Some(app_id.into()),
+    }
 }

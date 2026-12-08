@@ -265,6 +265,7 @@ async fn read_item(
             .is_some_and(|s| s.eq_ignore_ascii_case("Passive")),
         pid,
         app_id: super::notifications::app_id_of(&identity, apps),
+        sandboxed: matches!(identity, AppIdentity::Sandboxed { .. }),
         needs_attention: status.is_some_and(|s| s.eq_ignore_ascii_case("NeedsAttention")),
         attention,
         overlay,
