@@ -3894,6 +3894,144 @@ fn write_document_writes_in_place_in_a_folder_it_cannot_write() {
 }
 
 #[test]
+fn write_document_writes_another_users_file_in_place_so_it_keeps_its_owner() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let doc = tmp.path().join("doc.txt");
+    std::fs::write(&doc, "old").expect("write");
+    std::fs::set_permissions(&doc, std::fs::Permissions::from_mode(0o664)).expect("chmod");
+    let before = std::fs::metadata(&doc).expect("stat");
+    super::fileio::EUID.set(Some(before.uid() + 1));
+
+    write_document(&doc, b"new").expect("save");
+    let failed = write_document_with(&doc, |mut f| {
+        use std::io::Write;
+        f.write_all(b"half")?;
+        Err(std::io::Error::other("disk full"))
+    });
+    super::fileio::EUID.set(None);
+
+    let after = std::fs::metadata(&doc).expect("stat");
+    assert_eq!(after.ino(), before.ino(), "the file is not replaced");
+    assert_eq!(after.mode(), before.mode());
+    assert_eq!(
+        failed.expect_err("the write failed").to_string(),
+        "disk full"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&doc).expect("read"),
+        "new",
+        "a failed write puts the old bytes back"
+    );
+    let names: Vec<_> = (std::fs::read_dir(tmp.path()).expect("list"))
+        .map(|e| e.expect("entry").file_name())
+        .collect();
+    assert_eq!(names, ["doc.txt"], "no backup is left beside it");
+}
+
+/// A file of another uid at `doc` in a fresh folder, with `secret` beside the folder.
+fn others_file() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    use std::os::unix::fs::MetadataExt;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("shared");
+    std::fs::create_dir(&dir).expect("mkdir");
+    let doc = dir.join("doc.txt");
+    std::fs::write(&doc, "old").expect("write");
+    let secret = tmp.path().join("secret");
+    std::fs::write(&secret, "secret").expect("write");
+    super::fileio::EUID.set(Some(std::fs::metadata(&doc).expect("stat").uid() + 1));
+    (tmp, doc, secret)
+}
+
+#[test]
+fn a_failed_in_place_write_restores_from_its_own_backup_when_the_name_is_swapped_for_a_link() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_tmp, doc, secret) = others_file();
+    let dir = doc.parent().expect("folder").to_path_buf();
+    let failed = write_document_with(&doc, |_| {
+        let backup = (std::fs::read_dir(&dir).expect("list"))
+            .map(|e| e.expect("entry").path())
+            .find(|p| p != &doc)
+            .expect("a backup beside the file");
+        let mode = std::fs::metadata(&backup)
+            .expect("stat")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600, "only the saver reads the backup");
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&secret, &link).expect("symlink");
+        std::fs::rename(&link, &backup).expect("swap");
+        Err(std::io::Error::other("disk full"))
+    });
+    super::fileio::EUID.set(None);
+    assert!(failed.is_err());
+    assert_eq!(std::fs::read_to_string(&doc).expect("read"), "old");
+}
+
+#[test]
+fn an_in_place_write_refuses_a_link_swapped_in_after_the_stat() {
+    let (_tmp, doc, secret) = others_file();
+    super::fileio::AFTER_STAT.set(Some(|p| {
+        std::fs::remove_file(p).expect("remove");
+        let secret = p
+            .parent()
+            .and_then(Path::parent)
+            .expect("up")
+            .join("secret");
+        std::os::unix::fs::symlink(secret, p).expect("symlink");
+    }));
+    let failed = write_document(&doc, b"new");
+    super::fileio::AFTER_STAT.set(None);
+    super::fileio::EUID.set(None);
+    assert!(failed.is_err());
+    assert_eq!(std::fs::read_to_string(&secret).expect("read"), "secret");
+}
+
+#[test]
+fn an_in_place_write_refuses_a_fifo_swapped_in_after_the_stat_without_waiting() {
+    let (_tmp, doc, _) = others_file();
+    super::fileio::EUID.set(None);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let at = doc.clone();
+    let uid = std::fs::metadata(&doc).map(|m| std::os::unix::fs::MetadataExt::uid(&m));
+    std::thread::spawn(move || {
+        super::fileio::EUID.set(Some(uid.expect("stat") + 1));
+        super::fileio::AFTER_STAT.set(Some(|p| {
+            std::fs::remove_file(p).expect("remove");
+            crate::testfs::mkfifo(p);
+        }));
+        let _ = tx.send(write_document(&at, b"new"));
+    });
+    let got = rx.recv_timeout(std::time::Duration::from_secs(5));
+    if got.is_err() {
+        // Free the stuck open so the thread ends.
+        let _ = std::fs::File::open(&doc);
+    }
+    let failed = got.expect("the save returns at once");
+    assert_eq!(
+        failed.expect_err("a FIFO is refused").kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+}
+
+#[test]
+fn write_document_replaces_a_file_of_the_saving_uid() {
+    use std::os::unix::fs::MetadataExt;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let doc = tmp.path().join("doc.txt");
+    std::fs::write(&doc, "old").expect("write");
+    let before = std::fs::metadata(&doc).expect("stat");
+    super::fileio::EUID.set(Some(before.uid()));
+    write_document(&doc, b"new").expect("save");
+    super::fileio::EUID.set(None);
+    assert_ne!(
+        std::fs::metadata(&doc).expect("stat").ino(),
+        before.ino(),
+        "a new inode renamed over the old one"
+    );
+}
+
+#[test]
 fn a_hard_linked_file_keeps_its_bytes_and_inode_when_the_write_fails_midway() {
     use std::os::unix::fs::MetadataExt;
     let tmp = tempfile::tempdir().expect("tempdir");
