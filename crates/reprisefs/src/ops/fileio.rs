@@ -44,6 +44,10 @@ pub(crate) fn read_held(held: OwnedFd, max: u64) -> io::Result<Vec<u8>> {
 /// A file held `O_PATH`, reopened to read through `/proc/self/fd` only once it is known to be a
 /// regular file.
 fn reopen_held(held: OwnedFd) -> io::Result<std::fs::File> {
+    reopen_held_as(held, false)
+}
+
+fn reopen_held_as(held: OwnedFd, write: bool) -> io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     let held = std::fs::File::from(held);
     if !held.metadata()?.is_file() {
@@ -54,6 +58,7 @@ fn reopen_held(held: OwnedFd) -> io::Result<std::fs::File> {
     }
     std::fs::OpenOptions::new()
         .read(true)
+        .write(write)
         .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
         .open(format!("/proc/self/fd/{}", held.as_raw_fd()))
 }
@@ -356,9 +361,10 @@ pub fn is_read_only(path: &Path) -> bool {
 
 /// Write `bytes` over a file a user edits so a crash or full disk never leaves it truncated:
 /// a new file, unnamed until it is synced so a kill leaves none, then a rename and a directory
-/// sync. Keeps mode, xattrs and (where permitted) owner
-/// and group. A symlink's target is replaced; hard-linked files and dangling symlinks are written
-/// in place ([`write_in_place`]), since a rename would cut the link.
+/// sync. Keeps mode, xattrs and group. A symlink's target is replaced and a dangling one's
+/// created. A hard-linked file, another user's file and one whose group the process cannot give
+/// a new file are written in place ([`write_in_place`]), since a rename would cut the link or hand
+/// the file to this user or group.
 pub fn write_document(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
     write_document_with(path, |mut f| f.write_all(bytes))
@@ -369,7 +375,7 @@ pub fn write_document_with(
     path: &Path,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
-    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let resolved;
     let mut path = path;
     let mut meta = std::fs::symlink_metadata(path).ok();
@@ -380,33 +386,47 @@ pub fn write_document_with(
         path = &resolved;
         meta = std::fs::symlink_metadata(path).ok();
     }
+    if meta.as_ref().is_some_and(|m| m.file_type().is_symlink()) {
+        let f = std::fs::File::create(path)?;
+        fill(&f)?;
+        return f.sync_all();
+    }
+    let file = meta.as_ref().is_some_and(|m| m.is_file());
+    if file {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
+            .open(path)?;
+    }
+    #[cfg(test)]
+    if let Some(swap) = AFTER_STAT.get() {
+        swap(path);
+    }
     if meta
         .as_ref()
-        .is_some_and(|m| m.file_type().is_symlink() || m.nlink() > 1)
+        .is_some_and(|m| m.is_file() && (m.nlink() > 1 || m.uid() != euid()))
     {
         return write_in_place(path, fill);
     }
-    if meta.as_ref().is_some_and(|m| m.is_file()) {
-        std::fs::OpenOptions::new().write(true).open(path)?;
-    }
     let (f, mut tmp) = match new_file_beside(path, meta.as_ref().map(|m| m.permissions())) {
         // A file the user may write in a folder they may not: no temp file can sit beside it.
-        Err(e)
-            if e.kind() == io::ErrorKind::PermissionDenied
-                && meta.as_ref().is_some_and(|m| m.is_file()) =>
-        {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied && file => {
             return write_in_place(path, fill);
         }
         made => made?,
     };
-    let written = (|| {
-        if let Some(m) = &meta {
-            // Another user's file keeps its owner only under root; its group
-            // stays when the process is a member of it.
-            if std::os::unix::fs::fchown(&f, Some(m.uid()), Some(m.gid())).is_err() {
-                let _ = std::os::unix::fs::fchown(&f, None, Some(m.gid()));
-            }
+    // A group the process is not a member of cannot be given to the new file.
+    if let Some(m) = &meta
+        && f.metadata()?.gid() != m.gid()
+        && std::os::unix::fs::fchown(&f, None, Some(m.gid())).is_err()
+    {
+        drop(f);
+        if let Some(t) = &tmp {
+            let _ = std::fs::remove_file(t);
         }
+        return write_in_place(path, fill);
+    }
+    let written = (|| {
         if meta.is_some() {
             copy_xattrs(path, &f);
         }
@@ -437,38 +457,41 @@ pub fn write_document_with(
 /// the user cannot write is refused (`FileTooLarge`).
 const HELD_BACKUP_MAX: u64 = 256 << 20;
 
-/// Rewrites `path` in its own inode. A synced copy of the old bytes waits beside it until the new
-/// ones are synced, and a failed write puts them back; in a folder the user cannot write the copy
-/// is held in memory, up to [`HELD_BACKUP_MAX`].
+/// Rewrites the regular file at `path` in its own inode. A synced copy of the old bytes, 0600,
+/// waits beside it until the new ones are synced, and a failed write puts them back; in a folder
+/// the user cannot write the copy is held in memory, up to [`HELD_BACKUP_MAX`]. Both files are
+/// opened once and used only through their descriptors: a link or FIFO at `path` is refused
+/// without blocking, and no `O_CREAT` open of `path` is made, which a sticky folder refuses for
+/// another user's file.
 pub(crate) fn write_in_place(
     path: &Path,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
-    let Some(backup) = (match std::fs::symlink_metadata(path) {
-        Ok(m) if m.is_file() => Some(match backup_beside(path, m.permissions()) {
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                Backup::Held(read_regular(path, HELD_BACKUP_MAX)?)
-            }
-            made => Backup::Beside(made?),
-        }),
-        _ => None,
-    }) else {
-        let f = std::fs::File::create(path)?;
-        fill(&f)?;
-        return f.sync_all();
-    };
-    let f = match std::fs::File::create(path) {
-        Ok(f) => f,
-        Err(e) => {
-            backup.discard();
-            return Err(e);
+    use std::io::Seek;
+    use std::os::unix::fs::OpenOptionsExt;
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_PATH | libc::O_NOFOLLOW)
+        .open(path)?;
+    let f = reopen_held_as(held.into(), true)?;
+    let backup = match backup_beside(path, &f) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            (&f).rewind()?;
+            Backup::Held(read_opened(&f, HELD_BACKUP_MAX)?)
         }
+        made => made?,
     };
-    if let Err(e) = fill(&f).and_then(|()| f.sync_all()) {
+    let written = (|| {
+        f.set_len(0)?;
+        (&f).rewind()?;
+        fill(&f)?;
+        f.sync_all()
+    })();
+    if let Err(e) = written {
         match restore(&f, &backup) {
             Ok(()) => backup.discard(),
             Err(r) => match &backup {
-                Backup::Beside(at) => log::error!(
+                Backup::Beside(_, at) => log::error!(
                     "restore {} from {}: {r}; the old text stays there",
                     path.display(),
                     at.display()
@@ -482,30 +505,35 @@ pub(crate) fn write_in_place(
     Ok(())
 }
 
-/// The old bytes [`write_in_place`] puts back after a failed write.
+/// The old bytes [`write_in_place`] puts back after a failed write: a copy beside the file, read
+/// back only through its descriptor, or held in memory.
 enum Backup {
-    Beside(PathBuf),
+    Beside(std::fs::File, PathBuf),
     Held(Vec<u8>),
 }
 
 impl Backup {
     fn discard(&self) {
-        if let Backup::Beside(at) = self {
+        if let Backup::Beside(_, at) = self {
             let _ = std::fs::remove_file(at);
         }
     }
 }
 
-fn backup_beside(path: &Path, mode: std::fs::Permissions) -> io::Result<PathBuf> {
-    let (mut copy, at) = create_temp_beside(path, Some(mode))?;
-    let copied = std::fs::File::open(path)
-        .and_then(|mut old| std::io::copy(&mut old, &mut copy))
-        .and_then(|_| copy.sync_all());
-    if let Err(e) = copied {
-        let _ = std::fs::remove_file(&at);
-        return Err(e);
+/// A synced 0600 copy of `old`, the file at `path`, beside it, open to read.
+fn backup_beside(path: &Path, mut old: &std::fs::File) -> io::Result<Backup> {
+    use std::os::unix::fs::PermissionsExt;
+    let (mut copy, at) = create_temp_beside(path, Some(std::fs::Permissions::from_mode(0o600)))?;
+    let copied = std::io::copy(&mut old, &mut copy)
+        .and_then(|_| copy.sync_all())
+        .and_then(|()| std::fs::File::open(format!("/proc/self/fd/{}", copy.as_raw_fd())));
+    match copied {
+        Ok(back) => Ok(Backup::Beside(back, at)),
+        Err(e) => {
+            let _ = std::fs::remove_file(&at);
+            Err(e)
+        }
     }
-    Ok(at)
 }
 
 fn restore(mut f: &std::fs::File, backup: &Backup) -> io::Result<()> {
@@ -513,8 +541,10 @@ fn restore(mut f: &std::fs::File, backup: &Backup) -> io::Result<()> {
     f.set_len(0)?;
     f.rewind()?;
     match backup {
-        Backup::Beside(at) => {
-            std::io::copy(&mut std::fs::File::open(at)?, &mut f)?;
+        Backup::Beside(back, _) => {
+            let mut back = back;
+            back.rewind()?;
+            std::io::copy(&mut back, &mut f)?;
         }
         Backup::Held(bytes) => f.write_all(bytes)?,
     }
@@ -560,6 +590,20 @@ fn set_mode(to: &std::fs::File, mode: std::fs::Permissions) -> io::Result<()> {
 thread_local! {
     /// Tests: the errno every [`copy_meta`] mode change on this thread fails with.
     pub(crate) static MODE_FAILS: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+    /// Tests: the uid [`write_document`] takes this thread to run as.
+    pub(crate) static EUID: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+    /// Tests: what [`write_document_with`] runs on the path once it has looked at the file.
+    pub(crate) static AFTER_STAT: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+}
+
+/// The uid that owns a file this process creates.
+fn euid() -> u32 {
+    #[cfg(test)]
+    if let Some(uid) = EUID.get() {
+        return uid;
+    }
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    unsafe { libc::geteuid() }
 }
 
 /// Copy `from`'s extended attributes (no link followed) onto `to`, best effort: never file
