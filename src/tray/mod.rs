@@ -531,8 +531,8 @@ pub struct Tray {
     /// Set once the D-Bus thread is known to be gone, so the warning is
     /// logged once instead of on every command.
     pub gone: bool,
-    /// The id of the item a left press holds (`drag`).
-    held: Option<String>,
+    /// The item a left press holds (`drag`).
+    held: Option<drag::Held>,
     /// Wheel motion over a tray icon short of a whole notch: the cell index, whether the axis
     /// was horizontal, and the carry.
     wheel: Option<(usize, bool, reprisekit::pointer::WheelCarry)>,

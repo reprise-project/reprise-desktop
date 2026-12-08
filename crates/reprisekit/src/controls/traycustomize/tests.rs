@@ -1464,3 +1464,26 @@ fn the_items_list_opens_the_system_icons_from_its_button_or_link() {
         "the system list has neither"
     );
 }
+
+#[test]
+fn a_choice_made_outside_the_dialog_reaches_its_row_its_combo_and_the_ok() {
+    let mut t = sample(Wording::Classic);
+    t.select(1);
+    assert!(t.set_behaviour("volume", Behaviour::Show));
+    assert!(
+        !t.set_behaviour("volume", Behaviour::Show),
+        "no change twice"
+    );
+    assert!(!t.set_behaviour("unknown", Behaviour::Hide), "no such row");
+    let w = items(Wording::Classic);
+    assert_eq!(t.combo.selected, w.index(Behaviour::Show, true));
+    let picked = t.choices().behaviours;
+    assert!(
+        picked.contains(&("volume".into(), Behaviour::Show)),
+        "{picked:?}"
+    );
+    assert!(
+        picked.contains(&("nm-applet".into(), Behaviour::Auto)),
+        "{picked:?}"
+    );
+}

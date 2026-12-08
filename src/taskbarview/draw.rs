@@ -116,6 +116,7 @@ impl State {
         let scale = self.draw_scale_at(Some(&bar.output));
         let p = self.bar_placement(&bar.output);
         let chevron = crate::tray::chevron_shown(self);
+        let hide_offer = crate::tray::drag::offers_hide(self, bar);
         let now = Instant::now();
         let reveal = bar.tray_reveal.x(now).max(0);
         let hidden = crate::trayreveal::hidden(self);
@@ -212,6 +213,7 @@ impl State {
                 tray: tray_icons.len() - revealed,
                 show_desktop,
                 chevron,
+                hide_offer,
                 hidden,
                 reveal,
                 meter: self.config.taskbar.network_meter.then(|| {
@@ -337,6 +339,7 @@ impl State {
         let row_moves = taskslide::row_changed(bar, row_before, now, scale, slide);
         let start_icon = start_icon(&self.config, icons, scale);
         bar.tray_drag = crate::tray::drag::drawn(self, bar);
+        bar.tray_drop_hides = crate::tray::drag::hides(self, bar);
         let task_hot = bar
             .task_hot
             .and_then(|key| crate::taskbar::find_task(&bar.slots, &key));
@@ -433,7 +436,7 @@ impl State {
             chevron: PopupCell {
                 hot: bar.chevron_hot,
                 open: self.chevron_open(bar),
-                held: bar.chevron_held,
+                held: bar.chevron_held || bar.tray_drop_hides,
                 ..PopupCell::default()
             },
             tasks: entries,

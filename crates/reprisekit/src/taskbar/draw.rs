@@ -151,7 +151,7 @@ pub(crate) fn draw_tray(
     ink: Color,
     s: i32,
 ) {
-    let dim = state.tray_drag.map(|d| d.cell);
+    let dim = state.tray_drag.and_then(|d| d.cell);
     for (i, (r, icon)) in layout.tray.iter().zip(&state.tray_icons).enumerate() {
         let Some(ic) = icon else { continue };
         let under = (dim == Some(i)).then(|| canvas.copy_rect(*r));
@@ -161,9 +161,15 @@ pub(crate) fn draw_tray(
             canvas.mix_all_at(&[(&under, DRAGGED_DIM)], *r, (r.x * cs, r.y * cs));
         }
     }
-    if let Some(gap) = state.tray_drag.and_then(|d| d.gap)
-        && let Some(line) = tray_drop_line(&layout.tray, gap, s)
-    {
+    let line = |gap| match layout.tray.as_slice() {
+        // An empty row's line stands where its first icon would, past the ^ cell or the arrow
+        // leading the row; a side bar's arrow heads the grid in a row of its own.
+        [] => (layout.chevron)
+            .filter(|_| !(layout.tray_arrow && layout.edge.is_side()))
+            .and_then(|c| tray_drop_line(&[c], 1, s)),
+        cells => tray_drop_line(cells, gap, s),
+    };
+    if let Some(line) = state.tray_drag.and_then(|d| d.gap).and_then(line) {
         canvas.fill_rect(line, ink);
     }
 }

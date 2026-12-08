@@ -1685,45 +1685,59 @@ pub fn render_taskbar_clock_off() -> Canvas {
     c
 }
 
-/// Each interface's tray at scale `n` with its first icon dragged past the third: the icon dims
-/// and a line marks the gap.
+/// Each interface's tray at scale `n` with its first icon dragged: past the third, where the icon
+/// dims and a line marks the gap; then over the ^ cell or arrow, offered for the drag and drawn
+/// held, where a release hides it.
 pub fn render_tray_drag(n: i32) -> Canvas {
-    use reprisekit::taskbar::{TaskbarCounts, TaskbarLayout, TaskbarState, TrayDrag};
+    use reprisekit::taskbar::{PopupCell, TaskbarCounts, TaskbarLayout, TaskbarState, TrayDrag};
     let text = TextRenderer::load(&FontConfig::default());
-    let mut c = blurred_stripes(420 * n, 160 * n);
+    let mut c = blurred_stripes(420 * n, 300 * n);
     let mut y = 10 * n;
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let one = cued(interfaces::theme_for(i));
-        let theme = one.scaled(n);
-        let counts = TaskbarCounts {
-            tray: 3,
-            ..TaskbarCounts::default()
-        };
-        let clock = text.measure("3:45 PM", false, one.fonts.size_px);
-        let l =
-            TaskbarLayout::compute(&one.metrics, &one.taskbar_shape(), 400, true, counts, clock)
-                .scaled(n);
-        let state = TaskbarState {
-            tray_icons: vec![
-                Some(crate::interfaces::tray_cell(&theme, TrayArt::Sharing, 16 * n).into()),
-                Some(crate::interfaces::tray_cell(&theme, TrayArt::Microphone, 16 * n).into()),
-                Some(crate::interfaces::tray_cell(&theme, TrayArt::Sharing, 16 * n).into()),
-            ],
-            tray_drag: Some(TrayDrag {
-                cell: 0,
-                gap: Some(3),
-            }),
-            clock: "3:45 PM".into(),
-            ..TaskbarState::default()
-        };
-        let start_text = match theme.look.style() {
-            Some(s) => TextRenderer::load(&s.start_text.font()),
-            None => TextRenderer::load(&FontConfig::default()),
-        };
-        let mut bar = Canvas::new(l.width as u32, l.height as u32);
-        look::draw_taskbar(&mut bar, &theme, &text, &start_text, &l, &state);
-        c.blit_over(10 * n, y, &bar);
-        y += l.height + 10 * n;
+    for hide in [false, true] {
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let one = cued(interfaces::theme_for(i));
+            let theme = one.scaled(n);
+            let counts = TaskbarCounts {
+                tray: 3,
+                hide_offer: hide,
+                ..TaskbarCounts::default()
+            };
+            let clock = text.measure("3:45 PM", false, one.fonts.size_px);
+            let l = TaskbarLayout::compute(
+                &one.metrics,
+                &one.taskbar_shape(),
+                400,
+                true,
+                counts,
+                clock,
+            )
+            .scaled(n);
+            let state = TaskbarState {
+                tray_icons: vec![
+                    Some(crate::interfaces::tray_cell(&theme, TrayArt::Sharing, 16 * n).into()),
+                    Some(crate::interfaces::tray_cell(&theme, TrayArt::Microphone, 16 * n).into()),
+                    Some(crate::interfaces::tray_cell(&theme, TrayArt::Sharing, 16 * n).into()),
+                ],
+                tray_drag: Some(TrayDrag {
+                    cell: Some(0),
+                    gap: (!hide).then_some(3),
+                }),
+                chevron: PopupCell {
+                    held: hide,
+                    ..PopupCell::default()
+                },
+                clock: "3:45 PM".into(),
+                ..TaskbarState::default()
+            };
+            let start_text = match theme.look.style() {
+                Some(s) => TextRenderer::load(&s.start_text.font()),
+                None => TextRenderer::load(&FontConfig::default()),
+            };
+            let mut bar = Canvas::new(l.width as u32, l.height as u32);
+            look::draw_taskbar(&mut bar, &theme, &text, &start_text, &l, &state);
+            c.blit_over(10 * n, y, &bar);
+            y += l.height + 10 * n;
+        }
     }
     c
 }

@@ -623,6 +623,19 @@ impl TrayCustomize {
         self.rebuild_combo();
     }
 
+    /// The rows of `key` take `b`, chosen outside the dialog (a drag on the bar), so an OK keeps
+    /// it. Whether any row changed.
+    pub fn set_behaviour(&mut self, key: &str, b: Behaviour) -> bool {
+        let mut changed = false;
+        for e in self.entries.iter_mut().filter(|e| e.key == key) {
+            changed |= std::mem::replace(&mut e.behaviour, b) != b;
+        }
+        if changed {
+            self.rebuild_combo();
+        }
+        changed
+    }
+
     pub fn choices(&self) -> Choices {
         Choices {
             list: self.list,
