@@ -1,35 +1,33 @@
 //! Keys and the pointer in the main window.
 
 use super::*;
-use menu::{row, title};
-use repriseapp::{BTN_LEFT, KeyInput, PointerInput};
+use menu::{KEYS, row, title};
+use repriseapp::{BTN_LEFT, KeyInput, Mods, PointerInput};
 use reprisekit::controls::imageview::{self, LINE};
 use reprisekit::controls::menubar::{Action, Key};
 use reprisekit::controls::statusbar;
 use reprisekit::pointer::{Nav, WHEEL_ROWS, nav_button};
 use reprisekit::textedit::keysym;
 
-/// The menu row key `sym` stands for, with Ctrl held or not. Home and End take Ctrl or not.
-pub(crate) fn accel(sym: u32, ctrl: bool) -> Option<(usize, usize)> {
+/// The menu row key `sym` stands for with `held` down. Home, End and F3 take any modifiers.
+pub(crate) fn accel(sym: u32, held: Mods) -> Option<(usize, usize)> {
     match sym {
         keysym::HOME | keysym::KP_HOME => return Some((title::VIEW, row::FIRST)),
         keysym::END | keysym::KP_END => return Some((title::VIEW, row::LAST)),
         keysym::F3 => return Some((title::EDIT, row::FIND_NEXT)),
         _ => {}
     }
-    if ctrl {
-        return Some(match sym | 0x20 {
-            0x6f => (title::FILE, row::OPEN),
-            0x66 => (title::EDIT, row::FIND),
-            0x63 => (title::EDIT, row::COPY),
-            0x61 => (title::EDIT, row::SELECT_ALL),
-            0x70 => (title::FILE, row::PRINT),
-            0x67 => (title::VIEW, row::GO_TO),
+    if let Some(at) = reprisekit::controls::accel::find(KEYS, held.into(), sym) {
+        return Some(at);
+    }
+    if held.ctrl {
+        // Plus is Shift+= and some layouts shift the digits, so Shift and Alt are free.
+        return Some(match sym {
+            0x2b | 0x3d | keysym::KP_ADD => (title::VIEW, row::ZOOM_IN),
+            0x2d | keysym::KP_SUBTRACT => (title::VIEW, row::ZOOM_OUT),
             0x30 => (title::VIEW, row::ACTUAL),
             0x31 => (title::VIEW, row::FIT_PAGE),
             0x32 => (title::VIEW, row::FIT_WIDTH),
-            0x2b | 0x3d | keysym::KP_ADD => (title::VIEW, row::ZOOM_IN),
-            0x2d | keysym::KP_SUBTRACT => (title::VIEW, row::ZOOM_OUT),
             _ => return None,
         });
     }
@@ -80,7 +78,7 @@ impl Viewer {
         {
             return r;
         }
-        match accel(k.sym, k.mods.ctrl) {
+        match accel(k.sym, k.mods) {
             Some((t, r)) => self.command(t, r, ctx),
             None => Reply::none(),
         }
