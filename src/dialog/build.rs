@@ -216,6 +216,28 @@ impl Dialog {
         }
     }
 
+    /// "Confirm Delete" on the Start menu's row `label`, at `at` in the file: Yes deletes it, No
+    /// and Escape keep it.
+    pub fn confirm_delete_start_row(label: &str, at: repriseconf::startmenu::RowPath) -> Dialog {
+        Dialog {
+            icon: Some("user-trash-full".into()),
+            text: tr!("dlg-start-row-delete-text", label = label),
+            buttons: vec![
+                button(&kit_tr!("yes"), DialogAction::DeleteStartRow(at), true),
+                button(&kit_tr!("no"), DialogAction::Cancel, false),
+            ],
+            ..Dialog::new(
+                tr!("dlg-confirm-delete-title"),
+                Style::Classic {
+                    template: Template::ShellNotice,
+                    text_h: None,
+                    delete_badge: true,
+                },
+                Placement::Center,
+            )
+        }
+    }
+
     /// "Confirm Delete" on a multi-selection holding system icons, `hide`
     /// by their `system_icons` names, and the files `files`: Yes takes
     /// the icons off the desktop, and either answer goes on to ask about

@@ -12,12 +12,13 @@ mod layout;
 mod popup;
 mod shadow;
 
-pub use access::{access_menu, access_row};
-pub use draw::{draw_menu, draw_menu_at};
+pub use access::{access_menu, access_row, access_row_rename};
+pub use draw::{draw_drop_mark, draw_menu, draw_menu_at, draw_row_rename};
 pub use keys::{KeyAct, MenuKey, key_act, key_act_in, row_has_submenu};
 pub use layout::{
     ARROW_RIGHT_INSET, BULLET_X, CHECK_X, ContextBitmaps, MenuLayout, MenuScroll, MenuStyle,
-    ScrollArrow, place_popup, place_submenu, place_submenu_beside, place_submenu_inset, relist,
+    RowDrop, ScrollArrow, place_popup, place_submenu, place_submenu_beside, place_submenu_inset,
+    relist,
 };
 pub use popup::{Level, MenuAction, MenuCtx, MenuTree, PopupMenu, SCROLL_REPEAT, submenu_anchor};
 pub use shadow::{

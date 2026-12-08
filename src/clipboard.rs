@@ -116,6 +116,8 @@ pub enum PasteTarget {
     ClipView(TreeId),
     EmojiView(TreeId),
     NotifyReply(u64),
+    /// A Start menu row's rename box, by its menu's tree.
+    StartRename(TreeId),
 }
 
 pub fn file_offers(clip: &FileClip) -> Option<Vec<Offer>> {
@@ -709,6 +711,9 @@ impl State {
                 .as_ref()
                 .filter(|d| d.rename.is_some())
                 .map(|d| PasteTarget::Rename(d.rename_serial)),
+            Editor::StartRename => Some(PasteTarget::StartRename(
+                self.menus.get(self.start_renaming()?)?.tree,
+            )),
             Editor::Launcher => Some(PasteTarget::Launcher(self.launcher.as_ref()?.tree)),
             Editor::StartPanel => Some(PasteTarget::StartPanel(self.start_panel.as_ref()?.tree)),
             Editor::ClipView => Some(PasteTarget::ClipView(self.panels.clipview.as_ref()?.tree)),
@@ -732,6 +737,9 @@ impl State {
                 .desktop
                 .as_ref()
                 .and_then(|d| d.rename.as_ref())
+                .map(|(_, edit)| edit.selected_text().to_string()),
+            Some(Editor::StartRename) => (self.menus.iter())
+                .find_map(|m| m.rename.as_ref())
                 .map(|(_, edit)| edit.selected_text().to_string()),
             Some(Editor::Launcher) => self
                 .launcher
@@ -831,6 +839,12 @@ impl State {
                 .model
                 .settle_pick(),
             PasteTarget::NotifyReply(serial) => crate::notifyview::take_pick(self, serial),
+            PasteTarget::StartRename(tree) => (self.menus.iter_mut())
+                .find(|m| m.tree == tree)?
+                .rename
+                .as_mut()?
+                .1
+                .settle_pick(),
         }
     }
 
@@ -847,6 +861,9 @@ impl State {
                 PasteTarget::ClipView(_) => self.clipview_paste(&text),
                 PasteTarget::EmojiView(_) => self.emoji_paste(&text),
                 PasteTarget::NotifyReply(_) => crate::notifyview::paste(self, &text),
+                PasteTarget::StartRename(_) => self.start_rename_edit(|e| {
+                    e.paste(&text, &[]);
+                }),
             }
         }
         zeroize::Zeroize::zeroize(&mut text);

@@ -3052,3 +3052,121 @@ fn a_cut_detail_keeps_its_end() {
     assert!(text.measure(&cut, false, size) <= room);
     assert_eq!(super::draw::cut_detail(&text, folder, 999, size), folder);
 }
+
+#[test]
+fn a_dragged_row_drops_into_a_folders_middle_half_else_before_or_after_the_row() {
+    let items = [
+        MenuItem::entry("Programs").submenu(true),
+        MenuItem::entry("Documents"),
+    ];
+    let l = MenuLayout::compute(&wide_metrics(), &items);
+    let at = |row: usize, along: f64, folder| {
+        let r = l.rows[row];
+        l.drop_at(row, f64::from(r.y) + f64::from(r.height) * along, folder)
+    };
+    assert_eq!(at(0, 0.5, true), Some(RowDrop::Into(0)));
+    assert_eq!(at(0, 0.1, true), Some(RowDrop::Before(0)));
+    assert_eq!(at(0, 0.9, true), Some(RowDrop::Before(1)));
+    assert_eq!(at(1, 0.4, false), Some(RowDrop::Before(1)));
+    assert_eq!(at(1, 0.6, false), Some(RowDrop::Before(2)));
+    assert_eq!(l.drop_at(2, 0.0, false), None, "no such row");
+}
+
+#[test]
+fn a_rename_box_and_a_drop_mark_draw_over_their_rows_at_scale_1_and_2() {
+    use crate::textedit::TextEdit;
+    crate::pins::fonts();
+    let glass = crate::interfaces::theme_with(
+        Interface::Glass,
+        Default::default(),
+        false,
+        &Default::default(),
+    );
+    let items = [
+        MenuItem::entry("Programs").submenu(true),
+        MenuItem::entry("Documents"),
+        MenuItem::Separator,
+        MenuItem::entry("Run..."),
+    ];
+    let edit = TextEdit::new("Documents", true);
+    let mut got = Vec::new();
+    for (look, theme) in [("Classic", wide_theme()), ("Glass", glass)] {
+        let text = TextRenderer::load(&theme.fonts);
+        let style = MenuStyle::submenu(&theme).fit(&text, &items, theme.fonts.size_px, 400);
+        let one = MenuLayout::compute_styled(&style, &items, usize::MAX);
+        for s in [1, 2] {
+            let (theme, l) = (theme.scaled(s), one.scaled(s));
+            let draw = |slot: Option<usize>, caret: bool| {
+                let mut c = Canvas::new(l.width as u32, l.height as u32);
+                draw_menu(&mut c, &theme, &text, &l, &items, None, "", false);
+                match slot {
+                    Some(slot) => draw_drop_mark(&mut c, &theme, &l, slot),
+                    None => draw_row_rename(&mut c, &theme, &text, &l, 1, &edit, caret, None),
+                }
+                c
+            };
+            let renamed = draw(None, true);
+            let mut composing = Canvas::new(l.width as u32, l.height as u32);
+            draw_menu(&mut composing, &theme, &text, &l, &items, None, "", false);
+            let pre = crate::textedit::Preedit::new("ni".into(), 2, 2);
+            draw_row_rename(
+                &mut composing,
+                &theme,
+                &text,
+                &l,
+                1,
+                &edit,
+                true,
+                pre.as_ref(),
+            );
+            assert_ne!(
+                fnv(&composing),
+                fnv(&renamed),
+                "{look} @{s}: the preedit shows"
+            );
+            assert!(
+                composing.preedit().is_none(),
+                "the preedit stays with the box"
+            );
+            let r = l.rows[1];
+            let frame = theme.colors.window_frame.argb();
+            let left = r.x + l.text_x - 5 * s;
+            assert_eq!(
+                renamed.get(left, r.y + r.height / 2),
+                frame,
+                "{look} @{s}: the box's left edge"
+            );
+            assert_ne!(
+                fnv(&renamed),
+                fnv(&draw(None, false)),
+                "{look} @{s}: the caret blinks"
+            );
+            let ink = theme.colors.menu_text.argb();
+            for slot in [0, 3, 4] {
+                let marked = draw(Some(slot), true);
+                let r = l.rows[slot.min(3)];
+                let y = if slot == 4 { r.bottom() - 1 } else { r.y };
+                assert_eq!(
+                    marked.get(r.x + r.width / 2, y),
+                    ink,
+                    "{look} @{s}: slot {slot}'s mark"
+                );
+                got.push((format!("{look} mark {slot} @{s}"), fnv(&marked)));
+            }
+            got.push((format!("{look} rename @{s}"), fnv(&renamed)));
+            if s == 1 {
+                let b = l.rename_rect(1, 1).unwrap();
+                let px = theme.fonts.size_px;
+                let at = |x| l.rename_index_at(1, &edit, &text, px, x);
+                assert_eq!(at(b.x + 5), Some(0), "{look}: the text's left is its start");
+                assert_eq!(
+                    at(b.right() - 1),
+                    Some(edit.text.len()),
+                    "{look}: past it, its end"
+                );
+                assert_eq!(at(b.x - 1), None, "{look}: left of the box");
+            }
+        }
+    }
+    crate::pins::check("menu_row_edit", &got);
+}

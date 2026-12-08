@@ -4,6 +4,7 @@ use crate::keycap;
 use crate::metrics::StartMenuMetrics;
 use crate::raster::{Insets, Rect};
 use crate::text::TextRenderer;
+use crate::textedit::{TextEdit, edit_first_visible, field_index_at};
 use crate::theme::{Metrics, TextUnits, Theme, line_growth};
 
 /// Inset of a menu's rows from its edges: the border plus its pad. The
@@ -426,7 +427,63 @@ pub enum ScrollArrow {
     Down,
 }
 
+/// Where a row dragged over a menu would land ([`MenuLayout::drop_at`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowDrop {
+    /// At the end of the folder row `row` opens.
+    Into(usize),
+    /// Before row `slot`, or after the last row when `slot` is past it.
+    Before(usize),
+}
+
 impl MenuLayout {
+    /// Where a row dragged with the pointer `y` px down the menu over row `row` would land: on a
+    /// `folder` row's middle half into that folder, else before the row or, past its middle,
+    /// after it.
+    pub fn drop_at(&self, row: usize, y: f64, folder: bool) -> Option<RowDrop> {
+        let r = self.rows.get(row)?;
+        let along = (y - f64::from(r.y)) / f64::from(r.height.max(1));
+        Some(match folder && (0.25..0.75).contains(&along) {
+            true => RowDrop::Into(row),
+            false => RowDrop::Before(row + usize::from(along >= 0.5)),
+        })
+    }
+
+    /// Row `row`'s rename box ([`super::draw_row_rename`]) in this layout drawn at `scale`: from
+    /// the box's text padding left of the label to one pixel short of the row's right.
+    pub fn rename_rect(&self, row: usize, scale: i32) -> Option<Rect> {
+        let s = scale.max(1);
+        let r = self.rows.get(row)?;
+        let x = r.x + self.text_x - crate::controls::listview::EDIT_PAD_L * s;
+        Some(Rect::new(x, r.y, r.right() - s - x, r.height))
+    }
+
+    /// The byte of `edit` nearest `x` in row `row`'s rename box drawn at scale 1, scrolled as
+    /// [`super::draw_row_rename`] scrolls it; `None` when `x` is off the box or the row is gone.
+    pub fn rename_index_at(
+        &self,
+        row: usize,
+        edit: &TextEdit,
+        text: &TextRenderer,
+        px: u32,
+        x: i32,
+    ) -> Option<usize> {
+        use crate::controls::listview::{EDIT_INSET, EDIT_PAD_L};
+        let b = self.rename_rect(row, 1)?;
+        if x < b.x || x >= b.right() {
+            return None;
+        }
+        let inner_w = (b.width - EDIT_PAD_L - EDIT_INSET).max(0);
+        let first = edit_first_visible(text, edit, inner_w, px, 0);
+        Some(field_index_at(
+            text,
+            &edit.text,
+            first,
+            x - b.x - EDIT_PAD_L,
+            px,
+        ))
+    }
+
     #[cfg(test)]
     pub fn compute(m: &Metrics, items: &[MenuItem]) -> Self {
         Self::compute_columns(m, items, usize::MAX)

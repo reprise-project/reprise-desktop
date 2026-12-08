@@ -45,6 +45,11 @@ impl State {
             self.set_menu_hover(depth + 1, first);
             return;
         }
+        if let Some(row) = self.menus[depth].hovered
+            && self.start_row_key(depth, row, sym)
+        {
+            return;
+        }
         let ch = smithay::input::keyboard::Keysym::new(sym)
             .key_char()
             .map(String::from);
@@ -95,7 +100,8 @@ impl State {
             crate::tooltip::hover_menu(self, depth, idx);
             return;
         }
-        if let Some(i) = idx {
+        // A rename box keeps its menu and the menus under it open until it is saved or dropped.
+        if let Some(i) = idx.filter(|_| self.start_renaming().is_none()) {
             let pending = if self.row_opens_submenu(depth, i) {
                 (!self.submenu_open_for(depth, i)).then_some(MenuPending::Open { depth, row: i })
             } else {
@@ -182,8 +188,12 @@ impl State {
             .arrow_at(x as i32 - m.x - m.shift.0, y as i32 - m.y - m.shift.1)
     }
 
-    /// Scrolls menu `depth` `rows` rows, closing the menus it had open; true when it moved.
+    /// Scrolls menu `depth` `rows` rows, closing the menus it had open; true when it moved. A
+    /// menu under a rename box stays put.
     fn scroll_menu(&mut self, depth: usize, rows: i32) -> bool {
+        if self.start_renaming().is_some_and(|d| d > depth) {
+            return false;
+        }
         let Some(m) = self.menus.get_mut(depth) else {
             return false;
         };

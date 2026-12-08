@@ -441,6 +441,10 @@ pub fn reload(state: &mut State, cfg: Config) {
         return;
     }
     let changes = diff(&state.config, &cfg);
+    // An open Start menu shows the old rows; it opens again on the new ones at the end.
+    let start = (state.config.startmenu != cfg.startmenu)
+        .then(|| state.open_start_folders())
+        .flatten();
     state
         .inputproto
         .shortcuts
@@ -619,6 +623,9 @@ pub fn reload(state: &mut State, cfg: Config) {
         crate::notifycenter::refresh(state);
     }
     state.rehover_bars();
+    if let Some(open) = start.filter(|_| !state.menus.is_empty()) {
+        state.reopen_start_menu(open);
+    }
 }
 
 /// Every popup sits in the usable area the bar just changed, so all of them close.

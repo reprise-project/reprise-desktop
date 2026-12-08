@@ -354,7 +354,8 @@ impl State {
                     | KeyRoute::ClipView
                     | KeyRoute::EmojiView
                     | KeyRoute::Displays
-                    | KeyRoute::NotifyReply => {
+                    | KeyRoute::NotifyReply
+                    | KeyRoute::StartRename => {
                         field_key = Some(crate::dialogview::DialogKey::of(mods, &h));
                         false
                     }
@@ -461,7 +462,8 @@ impl State {
             | KeyRoute::NotifyReply
             | KeyRoute::ClipView
             | KeyRoute::EmojiView
-            | KeyRoute::Displays) => {
+            | KeyRoute::Displays
+            | KeyRoute::StartRename) => {
                 if let Some(k) = field_key {
                     self.field_key(&r, &k);
                 }
@@ -572,6 +574,7 @@ impl State {
             KeyRoute::ClipView => self.clipview_key(k),
             KeyRoute::EmojiView => self.emoji_key(k),
             KeyRoute::Displays => crate::displaysview::key(self, k),
+            KeyRoute::StartRename => self.start_rename_key(k),
             _ => {}
         }
     }
@@ -696,6 +699,7 @@ impl State {
                     && (self.drags.armed.as_ref()).is_some_and(|d| d.seat && d.out_of_menu()),
             taskbar_keys: self.bar_shared.keys.is_some(),
             renaming: self.is_renaming(),
+            start_renaming: self.start_renaming().is_some(),
             shortcuts_inhibited: self.key_input.inhibit.active(),
             desktop_has_keyboard: self.desktop_has_keyboard(),
             has_icons: desktop.is_some_and(|d| !d.entries.is_empty()),

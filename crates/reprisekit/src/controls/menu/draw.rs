@@ -681,3 +681,49 @@ fn draw_gutter_menu(
         }
     }
 }
+
+/// Row `row` of a menu [`draw_menu`] drew into `canvas`, its label turned into an in-place rename
+/// box holding `edit`: the box spans the row from where its label starts, so the text stays put.
+/// `caret` is the blink's shown half; an input method's `preedit` shows spliced in at the caret.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_row_rename(
+    canvas: &mut Canvas,
+    theme: &Theme,
+    text: &TextRenderer,
+    layout: &MenuLayout,
+    row: usize,
+    edit: &crate::textedit::TextEdit,
+    caret: bool,
+    preedit: Option<&crate::textedit::Preedit>,
+) {
+    let Some(b) = layout.rename_rect(row, theme.scale) else {
+        return;
+    };
+    let p = theme.paint();
+    let caret = crate::textedit::Caret::new(true, caret);
+    canvas.set_preedit(preedit.cloned());
+    crate::controls::listview::draw_rename_box(
+        canvas,
+        text,
+        &p,
+        edit,
+        b,
+        theme.fonts.size_px,
+        caret,
+    );
+    canvas.set_preedit(None);
+}
+
+/// The mark where a row dragged in the menu would land: a two design pixel line in the menu's text
+/// colour along the top of row `slot`, or the bottom of the last row when `slot` is past it.
+pub fn draw_drop_mark(canvas: &mut Canvas, theme: &Theme, layout: &MenuLayout, slot: usize) {
+    let s = theme.scale.max(1);
+    let y = |r: &Rect, bottom: bool| if bottom { r.bottom() - s } else { r.y - s };
+    let Some((r, y)) = (layout.rows.get(slot).map(|r| (r, y(r, false))))
+        .or_else(|| layout.rows.last().map(|r| (r, y(r, true))))
+    else {
+        return;
+    };
+    let line = Rect::new(r.x + s, y.max(0), r.width - 2 * s, 2 * s);
+    canvas.fill_rect(line, theme.colors.menu_text);
+}

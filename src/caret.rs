@@ -24,6 +24,8 @@ pub enum Editor {
     StartPanel,
     Dialog,
     Rename,
+    /// A Start menu row's rename box (`menuview::startedit`).
+    StartRename,
     ClipView,
     EmojiView,
     NotifyReply,
@@ -47,10 +49,13 @@ impl Default for Caret {
 }
 
 impl State {
-    /// The field with the keyboard, in priority order: launcher, Start menu
-    /// search, clipboard history, emoji picker, notification reply, top
-    /// dialog, rename. Keys, the clipboard and the caret go to it.
+    /// The field with the keyboard, in priority order: a Start menu row's rename box, launcher,
+    /// Start menu search, clipboard history, emoji picker, notification reply, top dialog,
+    /// rename. Keys, the clipboard and the caret go to it.
     pub fn editor(&self) -> Option<Editor> {
+        if self.start_renaming().is_some() {
+            return Some(Editor::StartRename);
+        }
         if self.launcher.is_some() {
             return Some(Editor::Launcher);
         }
@@ -236,6 +241,7 @@ impl State {
             Editor::Launcher => self.redraw_launcher(),
             Editor::Dialog => self.blink_dialog(),
             Editor::Rename => self.relayout_desktop(),
+            Editor::StartRename => self.redraw_start_rename(),
             Editor::StartPanel => self.redraw_start_panel(),
             Editor::ClipView => self.redraw_clipview(),
             Editor::EmojiView => self.redraw_emoji(),

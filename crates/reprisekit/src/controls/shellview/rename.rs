@@ -57,7 +57,15 @@ pub(crate) fn draw_rename(
         return;
     };
     let box_r = line_box(label, ed, text, px, p.text, p.s);
-    listview::draw_rename_box(c, text, p, ed, box_r, px);
+    listview::draw_rename_box(
+        c,
+        text,
+        p,
+        ed,
+        box_r,
+        px,
+        crate::textedit::Caret::new(p.active, true),
+    );
 }
 
 /// The rename box over entry `i`'s label in Thumbnails and Tiles (`label` in `c`'s device px):

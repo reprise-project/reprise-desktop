@@ -538,6 +538,10 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
             Dialog::confirm_delete_icons(vec!["computer".into()], Vec::new()),
         ),
         (
+            "confirm_delete_start_row",
+            Dialog::confirm_delete_start_row("Help and Support", vec![(4, "&Help".into())]),
+        ),
+        (
             "key_aid_prompt",
             Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, true),
         ),
@@ -977,6 +981,7 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "location_prompt",
         "confirm_hide",
         "confirm_delete_icons",
+        "confirm_delete_start_row",
         "key_aid_prompt",
         "end_program",
         "ask_run",

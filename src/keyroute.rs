@@ -123,6 +123,8 @@ pub struct Modes {
     /// The taskbar has the keyboard (Super+T, `taskbarview::BarKeys`).
     pub taskbar_keys: bool,
     pub renaming: bool,
+    /// A Start menu row's rename box is open.
+    pub start_renaming: bool,
     /// The focused client inhibits the compositor's shortcuts
     /// (`shortcutinhibit`).
     pub shortcuts_inhibited: bool,
@@ -223,6 +225,8 @@ pub enum KeyRoute {
     /// The taskbar with the keyboard takes the press (its first keysym).
     Taskbar(u32),
     Rename,
+    /// A Start menu row's rename box takes the press.
+    StartRename,
     /// An arrow, Home or End on the icons: Shift extends the selection from its anchor, Ctrl
     /// moves the focus alone.
     IconMove(IconMove, Mods),
@@ -472,6 +476,9 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         if !actions.is_empty() {
             return with(KeyRoute::Binds(actions));
         }
+    }
+    if modes.menus_open && modes.start_renaming && k.pressed {
+        return with(KeyRoute::StartRename);
     }
     if modes.menus_open && k.pressed {
         return with(menu_press(modes, k, binds));

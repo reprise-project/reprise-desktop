@@ -90,7 +90,7 @@ pub(crate) const EDIT_PAD_L: i32 = 5;
 pub(crate) const EDIT_PAD_R: i32 = 15;
 pub(crate) const EDIT_H: i32 = ROW_H;
 /// How far the editable area sits inside the border on the top, bottom and right.
-const EDIT_INSET: i32 = 2;
+pub(crate) const EDIT_INSET: i32 = 2;
 
 /// A group header's title inset from the body's left edge; bold, `window_text`.
 const GROUP_TEXT_X: i32 = 14;
@@ -1568,7 +1568,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
     }
     if let Some((i, ed)) = &lv.edit {
         let b = lv.edit_rect(lay, *i, text, px).scaled(s);
-        draw_rename_box(c, text, p, ed, b, px);
+        draw_rename_box(c, text, p, ed, b, px, Caret::new(p.active, true));
     }
 }
 
@@ -1642,8 +1642,8 @@ pub(crate) fn draw_group_header(
 }
 
 /// The in-place rename box in the already-scaled `b`: white with a 1 px `window_frame` border, text
-/// `EDIT_PAD_L` in and `EDIT_INSET` down, scrolled so the caret shows, its caret and selection hidden
-/// while its window is not `p.active`. `shellview` uses it for every mode but Icons.
+/// `EDIT_PAD_L` in and `EDIT_INSET` down, scrolled so the caret shows, drawn as `caret` says.
+/// `shellview` uses it for every mode but Icons, the menus for a row renamed in place.
 pub(crate) fn draw_rename_box(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1651,6 +1651,7 @@ pub(crate) fn draw_rename_box(
     ed: &TextEdit,
     b: Rect,
     px: u32,
+    caret: Caret,
 ) {
     let Paint { cs, s, .. } = *p;
     c.fill_rect(b, cs.window);
@@ -1662,7 +1663,7 @@ pub(crate) fn draw_rename_box(
         b.height - 2 * EDIT_INSET * s,
     );
     let first = edit_first_visible(text, ed, inner.width, px, 0);
-    draw_edit_text(c, text, ed, inner, px, p, Caret::new(p.active, true), first);
+    draw_edit_text(c, text, ed, inner, px, p, caret, first);
     // The field is the whole box: a press on its frame is a press in the field.
     if let Some(spot) = c.take_spot() {
         c.report_spot(TextSpot { field: b, ..spot });

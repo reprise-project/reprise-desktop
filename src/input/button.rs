@@ -393,8 +393,8 @@ impl State {
                     crate::taskpreview::release(self);
                 }
             }
-            // A menu row acts on the press; a program row may be dragged
-            // off the menu and acts on the release.
+            // A menu row acts on the press; a program row or a Start menu
+            // row of the file may be dragged and acts on the release.
             Hit::Menu { depth, row } => self.menu_row_press(depth, row, button),
             Hit::Dialog {
                 index,

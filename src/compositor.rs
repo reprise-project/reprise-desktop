@@ -418,6 +418,11 @@ pub struct State {
     /// `startread::read_late` takes them.
     pub start_owed: Option<crate::startread::Owed>,
     pub menus: Vec<Menu>,
+    /// A Start menu row held by the left button (`Interaction::StartRowDrag`).
+    pub start_drag: Option<crate::menuview::StartDrag>,
+    /// The Start menu's rows changed while a rename box was open: the menu opens again on them
+    /// once the box closes.
+    pub start_rows_stale: bool,
     /// Icons decoding off the loop, landed, and the surfaces waiting on them.
     pub icon_jobs: crate::icon::IconJobs,
     /// What the hover timer will do when it fires, and the timer, while
@@ -934,6 +939,8 @@ impl State {
             quick_read,
             quick_key_asked: false,
             menus: Vec::new(),
+            start_drag: None,
+            start_rows_stale: false,
             icon_jobs: Default::default(),
             menu_pending: None,
             menu_timer: None,
