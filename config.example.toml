@@ -88,7 +88,11 @@ theme = "hicolor"            # freedesktop icon theme for menus, taskbar, captio
 #                            # from ~/.config/gtk-4.0/gtk.css, which Reprise writes when it
 #                            # is absent or its own and rewrites when the look changes;
 #                            # programs already running keep theirs until they restart;
-#                            # false removes the file if Reprise wrote it
+#                            # false removes the file if Reprise wrote it. Under Classic with
+#                            # gtk_theme = "reprise" the file also carries Classic's 3D edges,
+#                            # so libadwaita programs draw them on GTK's own widgets (boxed
+#                            # lists, cards and libadwaita's other widgets keep their shapes),
+#                            # and programs' own button and entry styles give way to them
 # font_smoothing = "grayscale" # grayscale | subpixel | none: how GTK and the browsers
 #                            # smooth their text; none is fully hinted monochrome
 

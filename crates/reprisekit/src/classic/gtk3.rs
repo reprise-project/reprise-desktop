@@ -24,11 +24,46 @@ const GTK4_RULES: &str = include_str!("gtk4.css");
 const GTK4_ASSETS: &str = "../gtk-3.0/assets";
 
 pub fn bevels(cs: &ColorScheme, u: TextUnits) -> String {
-    filled(RULES, &fills(cs, ASSETS, u))
+    filled(RULES, &fills(cs, &|file| format!("{ASSETS}/{file}"), u))
 }
 
 pub fn gtk4_bevels(cs: &ColorScheme, u: TextUnits) -> String {
-    filled(GTK4_RULES, &fills(cs, GTK4_ASSETS, u))
+    filled(
+        GTK4_RULES,
+        &fills(cs, &|file| format!("{GTK4_ASSETS}/{file}"), u),
+    )
+}
+
+/// [`gtk4_bevels`] with each picture inline as a `data:` URL, for a sheet with no theme beside it.
+pub fn gtk4_inline_bevels(cs: &ColorScheme, u: TextUnits) -> String {
+    let pictures = assets(cs, u);
+    let url = |file: &str| {
+        let (_, png) = pictures
+            .iter()
+            .find(|(name, _)| name == file)
+            .expect("every picture the rules name is drawn");
+        format!("data:image/png;base64,{}", base64(png))
+    };
+    filled(GTK4_RULES, &fills(cs, &url, u))
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &b)| n | (b as u32) << (16 - 8 * i));
+        for i in 0..4 {
+            out.push(if i <= chunk.len() {
+                DIGITS[(n >> (18 - 6 * i) & 63) as usize] as char
+            } else {
+                '='
+            });
+        }
+    }
+    out
 }
 
 /// `rules` with each `%name%` naming one of `fills` replaced by its text; any other `%` stays.
@@ -63,7 +98,12 @@ const CHECK: i32 = 13;
 /// The radio menu item's dot inset in its check-sized node, so it sits where the check does.
 const BULLET_AT: i32 = 4;
 
-fn fills(cs: &ColorScheme, dir: &str, u: TextUnits) -> Vec<(&'static str, String)> {
+/// The placeholders' texts; `url` gives a picture file's URL.
+fn fills(
+    cs: &ColorScheme,
+    url: &dyn Fn(&str) -> String,
+    u: TextUnits,
+) -> Vec<(&'static str, String)> {
     let field = u.len(FIELD_H) | 1;
     let mut v = vec![
         ("check_px", format!("{}px", u.len(CHECK))),
@@ -98,7 +138,11 @@ fn fills(cs: &ColorScheme, dir: &str, u: TextUnits) -> Vec<(&'static str, String
     ];
     v.extend(thumb_fills(u.small()));
     v.extend(ART.iter().map(|&name| {
-        let text = format!("-gtk-scaled(url(\"{dir}/{name}.png\"), url(\"{dir}/{name}@2.png\"))");
+        let text = format!(
+            "-gtk-scaled(url(\"{}\"), url(\"{}\"))",
+            url(&format!("{name}.png")),
+            url(&format!("{name}@2.png"))
+        );
         (name, text)
     }));
     v
@@ -762,6 +806,46 @@ mod tests {
             used += 1;
         }
         assert!(used > 0);
+    }
+
+    #[test]
+    fn inline_bevels_carry_the_theme_pictures_as_data() {
+        let (cs, u) = (ColorScheme::default(), TextUnits::new(150, 100));
+        let (files, inline) = (gtk4_bevels(&cs, u), gtk4_inline_bevels(&cs, u));
+        let pictures = assets(&cs, u);
+        let (files, inline): (Vec<&str>, Vec<&str>) = (
+            files.split("url(\"").collect(),
+            inline.split("url(\"").collect(),
+        );
+        assert_eq!(files.len(), inline.len());
+        assert!(files.len() > 1);
+        assert_eq!(files[0], inline[0]);
+        for (file, data) in files[1..].iter().zip(&inline[1..]) {
+            let (path, rest) = file.split_once('"').unwrap();
+            let name = path.strip_prefix("../gtk-3.0/assets/").unwrap();
+            let png = &pictures.iter().find(|(n, _)| n == name).unwrap().1;
+            let want = format!("data:image/png;base64,{}\"{rest}", base64(png));
+            assert!(
+                *data == want,
+                "{name} is inline, the rest of the rule unchanged"
+            );
+        }
+    }
+
+    #[test]
+    fn base64_pads_to_whole_quads() {
+        for (bytes, want) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(bytes.as_bytes()), want);
+        }
+        assert_eq!(base64(&[0xfb, 0xff, 0xbf]), "+/+/");
     }
 
     #[test]

@@ -9,7 +9,14 @@
 //! Windows are square under every interface since Reprise draws their frame;
 //! Classic squares dialogs, sheets and popovers too. Where paper and face match
 //! (high-contrast schemes), cards and sheets get a 1 px text-colour edge.
+//!
+//! Under Classic with the generated theme in force, the file also carries Classic's 3D edges, the
+//! theme's GTK4 rules with their pictures inline. GTK ranks a user sheet above libadwaita's
+//! whatever the selectors, so the edges reach every GTK widget libadwaita draws; its own widgets
+//! (boxed lists, cards, toggle groups, entry rows) keep libadwaita's shapes in the look's colours.
+//! Without the theme, plain GTK4 programs would draw the edges over GTK4's own colours.
 
+use super::{gtk_units, named_colors};
 use crate::interface::Interface;
 use crate::theme::{Color, ColorScheme};
 
@@ -194,9 +201,23 @@ fn rule(selectors: &[&str], declaration: &str) -> String {
     format!("\n{} {{\n  {declaration}\n}}\n", selectors.join(",\n"))
 }
 
-pub fn css(cs: &ColorScheme, interface: Interface) -> String {
-    let colors = colors(cs, interface);
+/// The file's text for the look in force at `text_size` percent; `edges` adds Classic's when
+/// GTK4 reads the generated Classic theme.
+pub fn css(cs: &ColorScheme, interface: Interface, text_size: u32, edges: bool) -> String {
     let mut out = format!("{MARKER}\n\n");
+    out += &colors_css(cs, interface);
+    if edges && interface == Interface::Classic {
+        out.push('\n');
+        out += &named_colors(cs, interface);
+        out += &crate::classic::gtk3::gtk4_inline_bevels(cs, gtk_units(text_size));
+    }
+    out
+}
+
+/// The libadwaita colours, Classic's square corners and the high-contrast edges.
+fn colors_css(cs: &ColorScheme, interface: Interface) -> String {
+    let colors = colors(cs, interface);
+    let mut out = String::new();
     for (name, c) in &colors {
         out += &format!("@define-color {name} {};\n", hex(*c));
     }
@@ -236,7 +257,7 @@ mod tests {
 
     #[test]
     fn standard_classic() {
-        let css = css(&ColorScheme::default(), Interface::Classic);
+        let css = css(&ColorScheme::default(), Interface::Classic, 100, true);
         assert_eq!(css.lines().next(), Some(MARKER));
         for want in [
             "@define-color window_bg_color #d4d0c8;",
@@ -267,8 +288,54 @@ mod tests {
     }
 
     #[test]
+    fn classic_adds_its_edges_after_the_colours() {
+        let cs = ColorScheme::default();
+        let css = css(&cs, Interface::Classic, 150, true);
+        let colours = format!("{MARKER}\n\n{}\n", colors_css(&cs, Interface::Classic));
+        let edges = css.strip_prefix(&colours).expect("the colours come first");
+        assert!(edges.starts_with(&named_colors(&cs, Interface::Classic)));
+        assert!(edges.ends_with(&crate::classic::gtk3::gtk4_inline_bevels(
+            &cs,
+            gtk_units(150)
+        )));
+        for want in [
+            "@define-color theme_bg_color #d4d0c8;",
+            "@define-color reprise_shadow #808080;",
+        ] {
+            assert!(edges.lines().any(|l| l == want), "missing {want}");
+        }
+        for url in css.split("url(\"").skip(1) {
+            assert!(
+                url.starts_with("data:image/png;base64,"),
+                "pictures are inline"
+            );
+        }
+        assert_ne!(
+            css,
+            super::css(&cs, Interface::Classic, 100, true),
+            "the check boxes grow with the text"
+        );
+    }
+
+    #[test]
+    fn edges_only_under_classic_and_when_asked() {
+        let cs = ColorScheme::default();
+        for (i, edges) in [
+            (Interface::Classic, false),
+            (Interface::Blue, true),
+            (Interface::Glass, true),
+        ] {
+            assert_eq!(
+                css(&cs, i, 150, edges),
+                format!("{MARKER}\n\n{}", colors_css(&cs, i)),
+                "{i:?} edges {edges}: colours only"
+            );
+        }
+    }
+
+    #[test]
     fn each_colour_is_a_name_and_a_variable() {
-        let css = css(&ColorScheme::default(), Interface::Blue);
+        let css = colors_css(&ColorScheme::default(), Interface::Blue);
         for (name, c) in colors(&ColorScheme::default(), Interface::Blue) {
             let var = format!("  --{}: {};", name.replace('_', "-"), hex(c));
             assert!(css.lines().any(|l| l == var), "missing {var}");
@@ -359,7 +426,7 @@ mod tests {
     fn classic_squares_windows_and_popovers() {
         let cs = ColorScheme::default();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let css = css(&cs, i);
+            let css = colors_css(&cs, i);
             let classic = i == Interface::Classic;
             assert_eq!(
                 css.contains("  --border-color: #808080;\n  --window-radius: 0px;\n}\n"),
@@ -382,7 +449,7 @@ mod tests {
                 "{i:?}: popovers are square under Classic only"
             );
         }
-        let classic = css(&cs, Interface::Classic);
+        let classic = colors_css(&cs, Interface::Classic);
         for sel in [
             "dialog-host > dialog.alert sheet,",
             "floating-sheet > sheet,",
@@ -396,7 +463,7 @@ mod tests {
 
     #[test]
     fn high_contrast_surfaces_get_an_edge_in_the_text_colour() {
-        let hcb = css(
+        let hcb = colors_css(
             &schemes::scheme("High Contrast Black").unwrap(),
             Interface::Classic,
         );
@@ -406,7 +473,7 @@ mod tests {
              box-shadow: 0 0 0 1px #ffffff;\n}\n\
              \npopover > arrow,\npopover > contents {\n  border-color: #ffffff;\n}\n"
         ));
-        let hcw = css(
+        let hcw = colors_css(
             &schemes::scheme("High Contrast White").unwrap(),
             Interface::Classic,
         );
@@ -423,7 +490,7 @@ mod tests {
         let mut edged: Vec<String> = looks()
             .into_iter()
             .filter(|(name, cs, i)| {
-                let css = css(cs, *i);
+                let css = colors_css(cs, *i);
                 let drawn = css.contains("  box-shadow:") || css.contains("  border-color:");
                 assert_eq!(edge(cs).is_some(), drawn, "{name}");
                 drawn

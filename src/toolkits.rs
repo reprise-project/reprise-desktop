@@ -81,7 +81,6 @@ pub fn refresh(state: &mut crate::compositor::State) {
 
 /// Write the generated theme and palette for `cfg`'s look, as its `[toolkits]` keys ask.
 pub fn update(generated: &mut Generated, cfg: &Config, dirs: &Dirs) {
-    gtk4::update(&mut generated.gtk4, cfg, &dirs.config_home);
     let colors = &cfg.theme.colors;
     let text_size = cfg.accessibility.text_size;
     if cfg.toolkits.gtk_theme == TOOLKIT_REPRISE {
@@ -107,6 +106,11 @@ pub fn update(generated: &mut Generated, cfg: &Config, dirs: &Dirs) {
             }
         }
     }
+    // After the theme: the GTK4 file carries Classic's edges only over the generated Classic theme.
+    let classic_theme = cfg.interface == reprisekit::interface::Interface::Classic
+        && cfg.toolkits.gtk_theme == TOOLKIT_REPRISE
+        && generated.gtk.is_some();
+    gtk4::update(&mut generated.gtk4, cfg, &dirs.config_home, classic_theme);
     generated.qt = None;
     if cfg.toolkits.qt_platform_theme == TOOLKIT_REPRISE {
         if dirs.qt_tools.is_empty() {
@@ -289,6 +293,27 @@ mod tests {
                 .contains("min-width: 26px;"),
             "the check boxes double at 200%"
         );
+    }
+
+    #[test]
+    fn the_gtk4_file_carries_classics_edges_only_over_the_classic_theme() {
+        let tmp = Scratch::new("gtk4edges");
+        let d = dirs(tmp.path(), &[]);
+        let file = d.config_home.join("gtk-4.0/gtk.css");
+        let edged = |cfg: &Config| {
+            update(&mut Generated::default(), cfg, &d);
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("data:image/png;base64,")
+        };
+        let mut cfg =
+            Config::parse("[toolkits]\ngtk_theme = \"reprise\"\ngtk4_colors = true\n").unwrap();
+        assert!(edged(&cfg), "Classic theme");
+        cfg.toolkits.gtk_theme = "auto".into();
+        assert!(!edged(&cfg), "GTK4's own theme: colours only");
+        cfg.toolkits.gtk_theme = "reprise".into();
+        cfg.interface = reprisekit::interface::Interface::Blue;
+        assert!(!edged(&cfg), "Blue theme: colours only");
     }
 
     #[test]

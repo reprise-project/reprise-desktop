@@ -76,9 +76,41 @@ pub fn gtk3_assets(
         .collect()
 }
 
-/// `sheet` imported, then the named colours and `rules` that read them. Glass has no caption
-/// colour, so its header bars take the face.
+/// `sheet` imported, then the named colours and `rules` that read them.
 fn recoloured(cs: &ColorScheme, interface: Interface, sheet: &str, rules: &[&str]) -> String {
+    let mut out = format!(
+        "/* Reprise: generated from the look in force and rewritten when it changes. */\n\
+         @import url(\"{sheet}\");\n\n"
+    );
+    out += &named_colors(cs, interface);
+    out.push('\n');
+    for r in rules {
+        out += r;
+    }
+    let gradient = match interface {
+        Interface::Classic => Some("to right"),
+        Interface::Blue => Some("to top"),
+        Interface::Glass => None,
+    };
+    if let Some(dir) = gradient {
+        out += &format!(
+            "\n/* The caption's gradient */\n\
+             .titlebar:not(headerbar), headerbar {{\n  \
+             background-image: linear-gradient({dir}, {}, {});\n}}\n\
+             .titlebar:backdrop:not(headerbar), headerbar:backdrop {{\n  \
+             background-image: linear-gradient({dir}, {}, {});\n}}\n",
+            hex(cs.active_title),
+            hex(cs.gradient_active_title),
+            hex(cs.inactive_title),
+            hex(cs.gradient_inactive_title),
+        );
+    }
+    out
+}
+
+/// The `@define-color` lines `gtk3.css`, `gtk4.css` and Classic's edges read. Glass has no caption
+/// colour, so its header bars take the face.
+fn named_colors(cs: &ColorScheme, interface: Interface) -> String {
     let glass = interface == Interface::Glass;
     let (caption, caption_text, inactive, inactive_text) = if glass {
         (
@@ -134,36 +166,10 @@ fn recoloured(cs: &ColorScheme, interface: Interface, sheet: &str, rules: &[&str
         ("reprise_inactive_caption", inactive),
         ("reprise_inactive_caption_text", inactive_text),
     ];
-    let mut out = format!(
-        "/* Reprise: generated from the look in force and rewritten when it changes. */\n\
-         @import url(\"{sheet}\");\n\n"
-    );
-    for (name, c) in named {
-        out += &format!("@define-color {name} {};\n", hex(c));
-    }
-    out.push('\n');
-    for r in rules {
-        out += r;
-    }
-    let gradient = match interface {
-        Interface::Classic => Some("to right"),
-        Interface::Blue => Some("to top"),
-        Interface::Glass => None,
-    };
-    if let Some(dir) = gradient {
-        out += &format!(
-            "\n/* The caption's gradient */\n\
-             .titlebar:not(headerbar), headerbar {{\n  \
-             background-image: linear-gradient({dir}, {}, {});\n}}\n\
-             .titlebar:backdrop:not(headerbar), headerbar:backdrop {{\n  \
-             background-image: linear-gradient({dir}, {}, {});\n}}\n",
-            hex(cs.active_title),
-            hex(cs.gradient_active_title),
-            hex(cs.inactive_title),
-            hex(cs.gradient_inactive_title),
-        );
-    }
-    out
+    named
+        .iter()
+        .map(|(name, c)| format!("@define-color {name} {};\n", hex(*c)))
+        .collect()
 }
 
 fn qt_roles(cs: &ColorScheme, disabled: bool) -> [Color; 21] {
