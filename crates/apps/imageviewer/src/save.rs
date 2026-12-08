@@ -89,7 +89,8 @@ impl Rewrite {
 /// Whether a picture turned on screen only is saved over its own file on leaving it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Over {
-    /// An 8-bit PNG holding nothing but its pixels: Yes writes it over its file.
+    /// An 8-bit PNG holding nothing but its pixels and [`CARRIED`] chunks: Yes writes it over its
+    /// file.
     Whole,
     /// A PNG that coding again would lose these from: Yes opens Save As.
     Loses(Losses),
@@ -98,7 +99,7 @@ pub enum Over {
     Never,
 }
 
-/// What a PNG written again as 8-bit RGBA with no other chunks drops from a file.
+/// What a PNG written again as 8-bit RGBA with only its [`CARRIED`] chunks drops from a file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Losses {
     pub deep: bool,
@@ -109,45 +110,148 @@ pub struct Losses {
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
+/// The chunks a turn copies into the new file as they are, but for pHYs's axes. Each says the
+/// same of the turned pixels and may stand right after IHDR.
+const CARRIED: [[u8; 4]; 4] = [*b"sRGB", *b"gAMA", *b"cHRM", *b"pHYs"];
+
+/// One chunk of a PNG: its type, its data, and its bytes from length to CRC.
+struct Chunk<'a> {
+    kind: [u8; 4],
+    data: &'a [u8],
+    whole: &'a [u8],
+}
+
+impl Chunk<'_> {
+    fn carried(&self) -> bool {
+        CARRIED.contains(&self.kind)
+    }
+}
+
+/// The chunks of a PNG after its signature, up to IEND or the first that runs past the end.
+struct Chunks<'a> {
+    rest: &'a [u8],
+    /// Set at IEND, with `rest` then the bytes after it.
+    ended: bool,
+    broken: bool,
+}
+
+impl<'a> Chunks<'a> {
+    /// `None` when `bytes` is not a PNG.
+    fn of(bytes: &'a [u8]) -> Option<Chunks<'a>> {
+        Some(Chunks {
+            rest: bytes.strip_prefix(PNG_SIGNATURE)?,
+            ended: false,
+            broken: false,
+        })
+    }
+
+    /// Whether the walk reached IEND with nothing after it.
+    fn whole(&self) -> bool {
+        self.ended && self.rest.is_empty()
+    }
+}
+
+impl<'a> Iterator for Chunks<'a> {
+    type Item = Chunk<'a>;
+
+    fn next(&mut self) -> Option<Chunk<'a>> {
+        if self.ended || self.broken {
+            return None;
+        }
+        let parsed = (|| {
+            let len = u32::from_be_bytes(*self.rest.first_chunk::<4>()?) as usize;
+            let (whole, tail) = self.rest.split_at_checked(len.checked_add(12)?)?;
+            let chunk = Chunk {
+                kind: whole[4..8].try_into().expect("4 bytes"),
+                data: &whole[8..8 + len],
+                whole,
+            };
+            Some((chunk, tail))
+        })();
+        let Some((chunk, tail)) = parsed else {
+            self.broken = true;
+            return None;
+        };
+        self.rest = tail;
+        self.ended = chunk.kind == *b"IEND";
+        Some(chunk)
+    }
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut c = !0u32;
+    for &b in bytes {
+        c ^= u32::from(b);
+        for _ in 0..8 {
+            c = (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg());
+        }
+    }
+    !c
+}
+
+/// The [`CARRIED`] chunks of `file`, as a turned copy holds them: pHYs's axes swapped when
+/// `crosswise`.
+fn carried(file: &[u8], crosswise: bool) -> Vec<Vec<u8>> {
+    (Chunks::of(file).into_iter().flatten())
+        .filter(Chunk::carried)
+        .map(|c| match c.data {
+            [x @ .., unit] if crosswise && c.kind == *b"pHYs" && x.len() == 8 => {
+                let mut b = c.whole[..8].to_vec();
+                b.extend_from_slice(&x[4..]);
+                b.extend_from_slice(&x[..4]);
+                b.push(*unit);
+                let crc = crc32(&b[4..]);
+                b.extend(crc.to_be_bytes());
+                b
+            }
+            _ => c.whole.to_vec(),
+        })
+        .collect()
+}
+
+/// `png` with `chunks` put right after its IHDR; `None` when it does not start with one.
+fn with_chunks(png: &[u8], chunks: &[Vec<u8>]) -> Option<Vec<u8>> {
+    const IHDR_END: usize = PNG_SIGNATURE.len() + 25;
+    if png.get(8..16)? != b"\0\0\0\x0dIHDR" || png.len() < IHDR_END {
+        return None;
+    }
+    Some([&png[..IHDR_END], &chunks.concat(), &png[IHDR_END..]].concat())
+}
+
 impl Over {
-    /// Reads the chunks of the file's `bytes`. Only the pixels' chunks are kept by coding the
-    /// picture again; every other chunk is lost, and an unreadable or unknown critical one, or
-    /// bytes after the end, mean the file is never written over.
+    /// Reads the chunks of the file's `bytes`. Only the pixels' chunks and [`CARRIED`] ones are
+    /// kept by coding the picture again; every other chunk is lost, as is a carried one out of
+    /// its place (sRGB, gAMA or cHRM after PLTE, any after IDAT) or seen twice, which decoders
+    /// ignore or the copy would move. An unreadable or unknown critical chunk, or bytes after
+    /// the end, mean the file is never written over.
     pub fn of(bytes: &[u8]) -> Over {
-        let Some(mut rest) = bytes.strip_prefix(PNG_SIGNATURE) else {
+        let Some(mut all) = Chunks::of(bytes) else {
             return Over::Never;
         };
         let mut lost = Losses::default();
-        let mut first = true;
-        loop {
-            let Some((head, tail)) = rest.split_first_chunk::<8>() else {
-                return Over::Never;
-            };
-            let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
-            let kind = &head[4..];
-            let Some((data, tail)) = tail.split_at_checked(len) else {
-                return Over::Never;
-            };
-            let Some((_crc, tail)) = tail.split_at_checked(4) else {
-                return Over::Never;
-            };
-            if first != (kind == b"IHDR") {
+        let (mut plte, mut idat, mut seen) = (false, false, [false; CARRIED.len()]);
+        for (i, c) in all.by_ref().enumerate() {
+            if (i == 0) != (c.kind == *b"IHDR") {
                 return Over::Never;
             }
-            first = false;
-            match kind {
-                b"IHDR" if data.len() == 13 => lost.deep = data[8] == 16,
-                b"PLTE" | b"tRNS" | b"IDAT" => {}
-                b"IEND" if tail.is_empty() => break,
-                b"IEND" => return Over::Never,
+            if let Some(k) = CARRIED.iter().position(|k| *k == c.kind) {
+                let early = !idat && (c.kind == *b"pHYs" || !plte);
+                lost.details |= !early || std::mem::replace(&mut seen[k], true);
+                continue;
+            }
+            match &c.kind {
+                b"IHDR" if c.data.len() == 13 => lost.deep = c.data[8] == 16,
+                b"PLTE" => plte = true,
+                b"IDAT" => idat = true,
+                b"tRNS" | b"IEND" => {}
                 b"acTL" | b"fcTL" | b"fdAT" => lost.animated = true,
-                b"iCCP" | b"sRGB" | b"gAMA" | b"cHRM" | b"cICP" | b"mDCV" | b"cLLI" => {
-                    lost.profile = true
-                }
-                _ if kind[0].is_ascii_lowercase() => lost.details = true,
+                b"iCCP" | b"cICP" | b"mDCV" | b"cLLI" => lost.profile = true,
+                k if k[0].is_ascii_lowercase() => lost.details = true,
                 _ => return Over::Never,
             }
-            rest = tail;
+        }
+        if !all.whole() {
+            return Over::Never;
         }
         match lost == Losses::default() {
             true => Over::Whole,
@@ -330,8 +434,8 @@ fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
 }
 
 /// Writes `from`'s PNG turned as shown over its file, decoded again from the file so no pixel
-/// passes through the screen's copy, once its new coding reads back as the same pixels. Writes
-/// nothing when the file changed after it opened.
+/// passes through the screen's copy, once its new coding reads back as the same pixels and
+/// [`CARRIED`] chunks. Writes nothing when the file changed after it opened.
 fn turn_png(from: &Shown, encode: Encoder) -> Result<Saved, String> {
     let file = read(&from.path)?;
     if fingerprint(&file) != from.fingerprint {
@@ -345,14 +449,20 @@ fn turn_png(from: &Shown, encode: Encoder) -> Result<Saved, String> {
         image::load_from_memory_with_format(b, image::ImageFormat::Png).map(|i| i.to_rgba8())
     };
     let img = decode(&file).map_err(|_| tr!("turn-unreadable"))?;
+    let carry = carried(&file, from.by.size((0, 1)) == (1, 0));
     drop(file);
     let (w, h) = img.dimensions();
     let px = from.by.apply(img.as_raw().as_chunks::<4>().0, (w, h));
     drop(img);
     let (w, h) = from.by.size((w, h));
     let turned = RgbaImage::from_raw(w, h, px.into_flattened()).expect("4 bytes a pixel");
-    let bytes = encode_rgba(&turned, &Still::Png(PngLevel::Default), encode)?;
-    if decode(&bytes).ok().as_ref() != Some(&turned) {
+    let coded = encode_rgba(&turned, &Still::Png(PngLevel::Default), encode)?;
+    let bytes = with_chunks(&coded, &carry).ok_or_else(not_whole)?;
+    drop(coded);
+    let kept = (Chunks::of(&bytes).into_iter().flatten())
+        .filter(Chunk::carried)
+        .map(|c| c.whole);
+    if !kept.eq(carry.iter().map(Vec::as_slice)) || decode(&bytes).ok().as_ref() != Some(&turned) {
         return Err(not_whole());
     }
     drop(turned);
@@ -838,7 +948,7 @@ mod tests {
             Over::of(&b)
         };
         assert_eq!(
-            lost(&[b"pHYs", b"gAMA"]),
+            lost(&[b"sBIT", b"cICP"]),
             Over::Loses(Losses {
                 profile: true,
                 details: true,
@@ -846,11 +956,25 @@ mod tests {
             })
         );
         assert_eq!(
-            lost(&[b"sRGB"]),
+            lost(&[b"iCCP", b"sRGB"]),
             Over::Loses(Losses {
                 profile: true,
                 ..Losses::default()
             })
+        );
+        assert_eq!(lost(&[b"sRGB", b"gAMA", b"cHRM", b"pHYs"]), Over::Whole);
+        let details = Over::Loses(Losses {
+            details: true,
+            ..Losses::default()
+        });
+        assert_eq!(lost(&[b"pHYs", b"pHYs"]), details, "twice");
+        let end = png.len() - 12;
+        let after_idat = [&png[..end], &after_ihdr(b"gAMA")[33..45], &png[end..]].concat();
+        assert_eq!(Over::of(&after_idat), details, "out of its place");
+        assert_eq!(
+            Over::of(&[&after_ihdr(b"pHYs")[..45], &after_ihdr(b"ABCD")[33..]].concat()),
+            Over::Never,
+            "an unknown critical chunk beside a carried one"
         );
         assert_eq!(
             lost(&[b"acTL"]),

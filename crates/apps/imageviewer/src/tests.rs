@@ -1379,19 +1379,23 @@ mod saving {
 
     /// A 4x2 PNG, every pixel its own colour, its left column half see-through.
     fn see_through_png() -> Vec<u8> {
-        let img = image::RgbaImage::from_fn(4, 2, |x, y| {
+        let img = see_through_png_pixels();
+        let mut bytes = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut bytes)
+            .write_image(img.as_raw(), 4, 2, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        bytes
+    }
+
+    fn see_through_png_pixels() -> image::RgbaImage {
+        image::RgbaImage::from_fn(4, 2, |x, y| {
             image::Rgba([
                 x as u8 * 60,
                 y as u8 * 100,
                 30,
                 if x == 0 { 128 } else { 255 },
             ])
-        });
-        let mut bytes = Vec::new();
-        image::codecs::png::PngEncoder::new(&mut bytes)
-            .write_image(img.as_raw(), 4, 2, image::ExtendedColorType::Rgba8)
-            .unwrap();
-        bytes
+        })
     }
 
     /// A 6x4 JPEG at quality 100, every pixel its own colour, with `exif` (a TIFF from its
@@ -1901,6 +1905,65 @@ mod saving {
         );
         let names = std::fs::read_dir(dir.path()).unwrap().count();
         assert_eq!(names, 1, "no temporary file left");
+    }
+
+    #[test]
+    fn a_turned_png_keeps_its_srgb_gamma_chromaticities_and_resolution() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_ctx();
+        let gama = 50_000u32.to_be_bytes();
+        let chrm: Vec<u8> = (1..=8u32).flat_map(|v| (v * 9_000).to_be_bytes()).collect();
+        let phys = [&3_780u32.to_be_bytes()[..], &2_835u32.to_be_bytes(), &[1]].concat();
+        let mut file = Vec::new();
+        let mut enc = png::Encoder::new(&mut file, 4, 2);
+        enc.set_color(png::ColorType::Rgba);
+        let mut w = enc.write_header().unwrap();
+        for (kind, data) in [
+            (b"sRGB", &[0][..]),
+            (b"gAMA", &gama),
+            (b"cHRM", &chrm),
+            (b"pHYs", &phys),
+        ] {
+            w.write_chunk(png::chunk::ChunkType(*kind), data).unwrap();
+        }
+        w.write_image_data(see_through_png_pixels().as_raw())
+            .unwrap();
+        w.finish().unwrap();
+        let info = |bytes: &[u8]| {
+            let r = png::Decoder::new(std::io::Cursor::new(bytes.to_vec()))
+                .read_info()
+                .unwrap();
+            let i = r.info();
+            let dims = i.pixel_dims.map(|d| (d.xppu, d.yppu, d.unit));
+            (i.srgb, i.gama_chunk, i.chrm_chunk, dims)
+        };
+        let (srgb, gama, chrm, dims) = info(&file);
+        assert!(srgb.is_some() && gama.is_some() && chrm.is_some() && dims.is_some());
+        for turns in [1, 2] {
+            let path = dir.path().join(format!("{turns}.png"));
+            std::fs::write(&path, &file).unwrap();
+            let mut v = opened(path.clone());
+            for _ in 0..turns {
+                ctrl(&mut v, u32::from(b'r'), &mut ctx);
+            }
+            v.event(MAIN, Event::CloseRequest, &mut ctx);
+            assert_eq!(
+                question(&v),
+                Some(format!(
+                    "Do you want to save the turned picture to {turns}.png?"
+                ))
+            );
+            press_button(&mut v, &mut ctx, 0);
+            assert!(
+                land(&mut v, &mut ctx).quit,
+                "{turns}: written over its file"
+            );
+            let dims = dims.map(|(x, y, u)| if turns == 1 { (y, x, u) } else { (x, y, u) });
+            assert_eq!(
+                info(&std::fs::read(&path).unwrap()),
+                (srgb, gama, chrm, dims)
+            );
+        }
     }
 
     #[test]
