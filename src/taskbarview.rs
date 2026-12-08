@@ -718,13 +718,17 @@ impl State {
     }
 
     /// Run `f` with `redraw_taskbars` held: calls inside it only mark the bars owed, and they
-    /// redraw once as the outermost scope ends. Code inside reads the bars as last drawn.
+    /// redraw once as the outermost scope ends. Code inside reads the bars as last drawn; the
+    /// preview panel follows the redrawn bars after (`taskpreview::bars_redrawn`).
     pub fn hold_taskbars<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         self.bar_shared.held += 1;
         let r = f(self);
         self.bar_shared.held -= 1;
-        if self.bar_shared.held == 0 && std::mem::take(&mut self.bar_shared.owed) {
-            self.redraw_taskbars();
+        if self.bar_shared.held == 0 {
+            if std::mem::take(&mut self.bar_shared.owed) {
+                self.redraw_taskbars();
+            }
+            crate::taskpreview::bars_redrawn(self);
         }
         r
     }
