@@ -1038,6 +1038,23 @@ fn only_a_dialog_with_the_keyboard_keeps_a_timer_for_its_moving_parts() {
     );
 }
 
+#[test]
+fn under_reduce_motion_a_dialog_with_the_keyboard_keeps_no_timer() {
+    let config = crate::config::Config::parse(
+        "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n",
+    )
+    .unwrap();
+    let mut h = Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    h.state.open_dialog(Dialog::run(&[]));
+    h.state.dialogs.active = true;
+    h.state.redraw_dialog(0);
+    assert!(
+        h.state.dialogs.motion.is_none(),
+        "the default button keeps still"
+    );
+}
+
 /// Under the lock or with its output dark, the dialog with the keyboard draws still; unlock and
 /// wake draw it again, so it pulses at once.
 #[test]

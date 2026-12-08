@@ -303,6 +303,7 @@ impl Host {
             Shell::Layer(_) => self.focus == Some(id),
         };
         canvas.set_clock(self.motion.clock(self.ctx.theme.active));
+        canvas.set_reduce_motion(self.look.reduce_motion);
         canvas.set_motion_only(motion_only);
         self.ctx.theme.access_keys = self.slots[i].cues.keys;
         self.ctx.theme.maximized = self.slots[i].maximized;

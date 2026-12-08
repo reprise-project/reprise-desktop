@@ -177,9 +177,11 @@ impl State {
         let preedit = active
             .then(|| self.ime_field_preedit(crate::caret::Editor::Dialog))
             .flatten();
-        // Nobody sees it move under the lock, on a dark output or with the seat away (a remote
-        // desktop may still watch); unlock, wake and the seat's return draw it again.
+        // Reduce motion holds the default button still, and the compositor's dialogs have no
+        // running bar. Nobody sees it move under the lock, on a dark output or with the seat away
+        // (a remote desktop may still watch); unlock, wake and the seat's return draw it again.
         let moves = active
+            && !self.config.effects.reduce_motion
             && !self.desktop_locked()
             && (crate::backend::session_active(self) || self.remote_controlled())
             && crate::backend::output_power(self, &output) != Some(false);
