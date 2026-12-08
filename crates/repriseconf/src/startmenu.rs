@@ -1,7 +1,7 @@
-//! The Start menu as the Start Menu page edits it: a tree of entries read out of the file and
-//! written back as `[[startmenu_changes]]`, what sets it apart from the default menu. A file
-//! listing the whole menu as `[[startmenu]]` keeps it whole: its rows name no default row, so
-//! they cannot be told apart from an older default's.
+//! The Start menu as Settings' Start Menu page and the open Start menu edit it: a tree of entries
+//! read out of the file and written back as `[[startmenu_changes]]`, what sets it apart from the
+//! default menu. A file listing the whole menu as `[[startmenu]]` keeps it whole: its rows name no
+//! default row, so they cannot be told apart from an older default's.
 //!
 //! The default menu is `repriseconf`'s, which the compositor reads too; a test holds it to
 //! `config.example.toml`'s block.
@@ -16,8 +16,8 @@
 //! Each table written goes over the file's table for the same row, so the comments on its lines
 //! stay.
 
-use repriseconf::config::file::FileMenuEntry;
-use repriseconf::{Key, key as k, remove};
+use crate::config::file::FileMenuEntry;
+use crate::{Key, key as k, remove};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike};
 
 pub const STARTMENU: Key = k("", "startmenu");
@@ -273,7 +273,7 @@ pub fn rename(entries: &mut Vec<Entry>, path: &[usize], to: &str) -> bool {
 
 /// The menu a file without `[[startmenu]]` gets.
 pub fn default_menu() -> Vec<Entry> {
-    (repriseconf::config::default_startmenu_entries().iter())
+    (crate::config::default_startmenu_entries().iter())
         .map(from_file)
         .collect()
 }
@@ -303,22 +303,22 @@ fn from_file(f: &FileMenuEntry) -> Entry {
 /// The file's `[[startmenu]]` (or an inline `startmenu = [{...}]`), else the default menu with
 /// its `[[startmenu_changes]]` made; None when it has neither.
 pub fn read(doc: &DocumentMut) -> Option<Vec<Entry>> {
-    if let Some(item) = repriseconf::get(doc, &STARTMENU) {
+    if let Some(item) = crate::get(doc, &STARTMENU) {
         return read_list(item);
     }
-    repriseconf::get(doc, &CHANGES)?;
-    let changes: Vec<_> = (repriseconf::config::startmenu_changes_in(&doc.to_string())?)
+    crate::get(doc, &CHANGES)?;
+    let changes: Vec<_> = (crate::config::startmenu_changes_in(&doc.to_string())?)
         .into_iter()
         .flatten()
         .collect();
     Some(
-        (repriseconf::config::startmenu_with(&changes).iter())
+        (crate::config::startmenu_with(&changes).iter())
             .map(from_file)
             .collect(),
     )
 }
 
-pub(crate) fn tables(item: &Item) -> Option<Vec<&dyn TableLike>> {
+pub fn tables(item: &Item) -> Option<Vec<&dyn TableLike>> {
     if let Some(a) = item.as_array_of_tables() {
         return Some(a.iter().map(|t| t as &dyn TableLike).collect());
     }
@@ -415,7 +415,7 @@ pub fn write(doc: &mut DocumentMut, want: &[Entry], base: &[Entry], have: &[Entr
     if want == base || want == have {
         return;
     }
-    let whole = repriseconf::get(doc, &STARTMENU).is_some();
+    let whole = crate::get(doc, &STARTMENU).is_some();
     if whole && plain(want) != plain(&default_menu()) {
         let old = array(doc, &STARTMENU);
         let mut tables = rewritten(&old, want);
@@ -446,7 +446,7 @@ pub fn write(doc: &mut DocumentMut, want: &[Entry], base: &[Entry], have: &[Entr
         log::warn!("startmenu_changes lists something no table; the Start menu is not saved");
         return;
     }
-    let old = repriseconf::get(doc, &CHANGES);
+    let old = crate::get(doc, &CHANGES);
     let listed = old.is_none_or(Item::is_array_of_tables);
     // A lone `[startmenu_changes]` table goes first, as the one entry it was likely meant to be;
     // a value that is no table or list stays as the file has it, and so does the menu.
@@ -492,8 +492,8 @@ pub fn write(doc: &mut DocumentMut, want: &[Entry], base: &[Entry], have: &[Entr
 }
 
 /// The array of tables `key`, empty when the file has none.
-pub(crate) fn array(doc: &DocumentMut, key: &Key) -> Vec<Table> {
-    (repriseconf::get(doc, key))
+pub fn array(doc: &DocumentMut, key: &Key) -> Vec<Table> {
+    (crate::get(doc, key))
         .and_then(Item::as_array_of_tables)
         .map_or_else(Vec::new, |a| a.iter().cloned().collect())
 }
@@ -505,7 +505,7 @@ fn prefix(d: &toml_edit::Decor) -> String {
 
 /// For each of `want`, the index of the item in `old` it takes the place of: the first one not
 /// taken that `same` matches in the lowest of `passes` passes.
-pub(crate) fn paired<O, W>(
+pub fn paired<O, W>(
     old: &[O],
     want: &[W],
     passes: usize,
@@ -575,7 +575,7 @@ fn rewritten(old: &[Table], want: &[Entry]) -> Vec<Table> {
 /// (`from` names each one's table in `old`). The old first table, written lower down, takes the
 /// spacing the new first one had, and keeps the part of that comment after its last blank line
 /// when a comment comes before it too.
-pub(crate) fn keep_head(old: &[Table], from: &[Option<usize>], out: &mut [Table]) {
+pub fn keep_head(old: &[Table], from: &[Option<usize>], out: &mut [Table]) {
     let first = from.iter().position(|&f| f == Some(0));
     let Some(o) = old.first().filter(|_| !out.is_empty() && first != Some(0)) else {
         return;
@@ -653,7 +653,7 @@ fn merged(old: &Table, new: Table) -> Table {
 
 /// Rewrites an inline `key = [{...}]` as `[[key]]` tables, the comment above the key heading the
 /// first; false, the file left as it is, when it lists something else.
-pub(crate) fn in_blocks(doc: &mut DocumentMut, key: &Key) -> bool {
+pub fn in_blocks(doc: &mut DocumentMut, key: &Key) -> bool {
     let Some(Item::Value(toml_edit::Value::Array(a))) = doc.get(key.name) else {
         return true;
     };
@@ -691,12 +691,12 @@ fn lone_table(item: &Item) -> Option<Table> {
 /// The file's `[[startmenu_changes]]` the menu does not show next to changes hiding the default
 /// rows `hidden`, as the file has them, with their places in its list.
 fn idle_tables(doc: &DocumentMut, hidden: &[String]) -> Vec<(usize, Table)> {
-    let Some(item) = repriseconf::get(doc, &CHANGES) else {
+    let Some(item) = crate::get(doc, &CHANGES) else {
         return Vec::new();
     };
-    let read = repriseconf::config::startmenu_changes_in(&doc.to_string()).unwrap_or_default();
+    let read = crate::config::startmenu_changes_in(&doc.to_string()).unwrap_or_default();
     let good: Vec<_> = read.iter().flatten().cloned().collect();
-    let mut idle = repriseconf::config::idle_changes(&good, hidden).into_iter();
+    let mut idle = crate::config::idle_changes(&good, hidden).into_iter();
     let keep: Vec<bool> = (read.iter())
         .map(|c| c.is_none() || idle.next() == Some(true))
         .collect();
@@ -708,7 +708,7 @@ fn idle_tables(doc: &DocumentMut, hidden: &[String]) -> Vec<(usize, Table)> {
 }
 
 /// `tables` as the array `key`, taken out when empty.
-pub(crate) fn set_tables(doc: &mut DocumentMut, key: &Key, tables: Vec<Table>) {
+pub fn set_tables(doc: &mut DocumentMut, key: &Key, tables: Vec<Table>) {
     if tables.is_empty() {
         remove(doc, key);
         return;
@@ -835,6 +835,98 @@ fn increasing(found: &[Option<usize>]) -> Vec<bool> {
     out
 }
 
+/// A row's place in the menu, folder by folder, each step with the label the open menu showed
+/// there: an edit made on a menu the file has since moved under finds no row and is dropped.
+pub type RowPath = Vec<(usize, String)>;
+
+/// One change made on a row of the open Start menu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RowEdit {
+    Rename {
+        at: RowPath,
+        to: String,
+    },
+    Delete {
+        at: RowPath,
+    },
+    /// The row `from` goes into the folder `into` (the menu itself when empty) before its row
+    /// `slot`, both counted as the menu stood before the move.
+    Move {
+        from: RowPath,
+        into: RowPath,
+        slot: usize,
+    },
+}
+
+/// The indices of `path` when every step's row carries the label the menu showed.
+fn resolve(entries: &[Entry], path: &RowPath) -> Option<Vec<usize>> {
+    let at: Vec<usize> = path.iter().map(|(i, _)| *i).collect();
+    for n in 1..=at.len() {
+        if get(entries, &at[..n])?.label() != Some(path[n - 1].1.as_str()) {
+            return None;
+        }
+    }
+    Some(at)
+}
+
+impl RowEdit {
+    /// Makes the edit on `entries`. Err when a path names no row it named on the menu, or a
+    /// folder would move into itself.
+    pub fn apply(&self, entries: &mut Vec<Entry>) -> Result<(), String> {
+        let gone = || "the Start menu changed under the edit".to_string();
+        match self {
+            RowEdit::Rename { at, to } => {
+                let at = resolve(entries, at).ok_or_else(gone)?;
+                rename(entries, &at, to).then_some(()).ok_or_else(gone)
+            }
+            RowEdit::Delete { at } => {
+                let at = resolve(entries, at).ok_or_else(gone)?;
+                take(entries, &at).map(drop).ok_or_else(gone)
+            }
+            RowEdit::Move { from, into, slot } => {
+                let from = resolve(entries, from).ok_or_else(gone)?;
+                let mut into = match into.is_empty() {
+                    true => Vec::new(),
+                    false => resolve(entries, into).ok_or_else(gone)?,
+                };
+                if into.starts_with(&from) {
+                    return Err("a folder cannot move into itself".into());
+                }
+                let (&i, parent) = from.split_last().ok_or_else(gone)?;
+                let mut slot = *slot;
+                // Taking the row out shifts the rows after it in its folder up by one.
+                if into.as_slice() == parent && slot > i {
+                    slot -= 1;
+                } else if into.len() > parent.len()
+                    && into.starts_with(parent)
+                    && into[parent.len()] > i
+                {
+                    into[parent.len()] -= 1;
+                }
+                let e = take(entries, &from).ok_or_else(gone)?;
+                into.push(slot);
+                put(entries, &into, e).ok_or_else(gone)
+            }
+        }
+    }
+}
+
+/// `text` with `edit` made to its Start menu and written as the Start Menu page writes it. Err
+/// when `text` is no TOML, the edit does not apply ([`RowEdit::apply`]) or [`write`] leaves a
+/// changed menu unwritten.
+pub fn edit_text(text: &str, edit: &RowEdit) -> Result<String, String> {
+    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let have = read(&doc).unwrap_or_else(default_menu);
+    let mut want = have.clone();
+    edit.apply(&mut want)?;
+    write(&mut doc, &want, &have, &have);
+    let out = doc.to_string();
+    if want != have && out == text {
+        return Err("the file's Start menu cannot be written".into());
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -857,6 +949,126 @@ mod tests {
         doc.to_string()
     }
 
+    fn tree(entries: &[Entry]) -> String {
+        (entries.iter())
+            .map(|e| match e.items() {
+                Some(items) => format!("{}{{{}}}", e.label().unwrap_or("-"), tree(items)),
+                None => e.label().unwrap_or("-").to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    fn step(i: usize, label: &str) -> (usize, String) {
+        (i, label.to_string())
+    }
+
+    #[test]
+    fn row_edits_rename_delete_and_move_rows_within_and_across_folders() {
+        let text = "\
+[[startmenu]]
+label = \"A\"
+command = \"a\"
+
+[[startmenu]]
+label = \"F\"
+
+[[startmenu.items]]
+label = \"x\"
+command = \"x\"
+
+[[startmenu.items]]
+label = \"y\"
+command = \"y\"
+
+[[startmenu]]
+label = \"B\"
+command = \"b\"
+";
+        let after = |edit: RowEdit| tree(&load(&edit_text(text, &edit).unwrap()));
+        let to = "Z".to_string();
+        let at = vec![step(0, "A")];
+        assert_eq!(after(RowEdit::Rename { at, to }), "Z F{x y} B");
+        let at = vec![step(2, "B")];
+        assert_eq!(after(RowEdit::Delete { at }), "A F{x y}");
+        let (from, into) = (vec![step(1, "F"), step(1, "y")], vec![]);
+        assert_eq!(
+            after(RowEdit::Move {
+                from,
+                into,
+                slot: 0
+            }),
+            "y A F{x} B"
+        );
+        let (from, into) = (vec![step(0, "A")], vec![step(1, "F")]);
+        assert_eq!(
+            after(RowEdit::Move {
+                from,
+                into,
+                slot: 2
+            }),
+            "F{x y A} B"
+        );
+        let (from, into) = (vec![step(0, "A")], vec![]);
+        assert_eq!(
+            after(RowEdit::Move {
+                from,
+                into,
+                slot: 3
+            }),
+            "F{x y} B A"
+        );
+    }
+
+    #[test]
+    fn a_row_edit_the_file_moved_under_or_a_folder_into_itself_is_refused() {
+        let text = "[[startmenu]]\nlabel = \"F\"\nitems = []\n";
+        let at = vec![step(0, "Gone")];
+        assert!(edit_text(text, &RowEdit::Delete { at }).is_err());
+        let (from, into) = (vec![step(0, "F")], vec![step(0, "F")]);
+        assert!(
+            edit_text(
+                text,
+                &RowEdit::Move {
+                    from,
+                    into,
+                    slot: 0
+                }
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn the_first_row_edit_of_the_default_menu_saves_only_its_change() {
+        let m = default_menu();
+        let label = m[0].label().unwrap().to_string();
+        let at = vec![(0, label)];
+        let saved = edit_text(
+            "",
+            &RowEdit::Rename {
+                at,
+                to: "Mine".into(),
+            },
+        )
+        .unwrap();
+        assert!(saved.contains("[[startmenu_changes]]"), "{saved}");
+        assert!(!saved.contains("[[startmenu]]"), "{saved}");
+        let mut want = m;
+        rename(&mut want, &[0], "Mine");
+        assert_eq!(load(&saved), want);
+    }
+
+    #[test]
+    fn a_row_edit_the_file_cannot_take_is_an_error() {
+        let label = default_menu()[0].label().unwrap().to_string();
+        let edit = RowEdit::Rename {
+            at: vec![(0, label)],
+            to: "Mine".into(),
+        };
+        assert!(edit_text("startmenu_changes = 3\n", &edit).is_err());
+    }
+
     #[test]
     fn network_connections_opens_reprise_network() {
         let m = default_menu();
@@ -876,7 +1088,7 @@ mod tests {
 
     #[test]
     fn the_default_menu_is_the_example_files() {
-        let example = include_str!("../../../../config.example.toml");
+        let example = include_str!("../../../config.example.toml");
         let block: String = (example.lines())
             .skip_while(|l| !l.starts_with("#[[startmenu]]"))
             .take_while(|l| l.starts_with('#'))
@@ -955,7 +1167,6 @@ command = \"foot\"
     fn a_programs_ampersand_is_kept_as_text() {
         let e = Entry::program("Software & Updates", "", "x".into());
         assert_eq!(e.label(), Some("Software && Updates"));
-        assert_eq!(crate::menupage::shown(&e), "Software & Updates");
     }
 
     #[test]
@@ -1151,11 +1362,11 @@ command = \"a\"
         put(&mut m, &at, Entry::program("Plans", "", "plans".into())).unwrap();
         let text = saved("", &m);
         assert_eq!(load(&text), m);
-        let changes: Vec<_> = (repriseconf::config::startmenu_changes_in(&text).unwrap())
+        let changes: Vec<_> = (crate::config::startmenu_changes_in(&text).unwrap())
             .into_iter()
             .flatten()
             .collect();
-        let labels: Vec<_> = (repriseconf::config::startmenu_with(&changes).iter())
+        let labels: Vec<_> = (crate::config::startmenu_with(&changes).iter())
             .rev()
             .take(3)
             .map(|e| e.label.clone().unwrap_or_default())
