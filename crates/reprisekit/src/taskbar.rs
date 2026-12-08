@@ -812,6 +812,9 @@ pub struct OrbRise {
     pub rise: i32,
     pub diameter: i32,
     pub reach: i32,
+    /// The disc lets the bar through, so the bar leaves its edge lines out where the disc crosses
+    /// them.
+    pub see_through: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

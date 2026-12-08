@@ -22,6 +22,7 @@ pub const ORB_RISE: OrbRise = OrbRise {
     rise: RISE,
     diameter: DIAMETER,
     reach: REACH,
+    see_through: false,
 };
 
 const R: f64 = DIAMETER as f64 / 2.0;

@@ -10,6 +10,7 @@ use super::panel::DENSE_CEILING;
 use super::tint::{self, Recolour, Surface};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{Px, centre, over, pack, smooth};
+use crate::style::taskbar::GLASS_BAR_EDGE_ROWS as EDGE_ROWS;
 use crate::style::{Layout, PartImage, State};
 use crate::theme::Color;
 
@@ -176,7 +177,7 @@ pub fn taskbar(s: &Settings, h: i32, d: i32) -> PartImage {
         }
     }
     PartImage::new(c, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(LEFT, 2, 0, 0))
+        .sizing(Insets::new(LEFT, EDGE_ROWS, 0, 0))
         .at_scale(d)
 }
 
@@ -188,12 +189,12 @@ pub fn tray_area(s: &Settings, h: i32, d: i32) -> PartImage {
     for x in 0..w * d {
         let rise = ((centre(x, d) + 1.0) / f64::from(TRAY_RAMP + 1)).clamp(0.0, 1.0);
         let px = pack(bar.veil(TRAY_SHADE * rise));
-        for y in 2 * d..h * d {
+        for y in EDGE_ROWS * d..h * d {
             c.put_raw(x, y, px);
         }
     }
     PartImage::new(c, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(TRAY_RAMP, 2, 0, 0))
+        .sizing(Insets::new(TRAY_RAMP, EDGE_ROWS, 0, 0))
         .at_scale(d)
 }
 
@@ -207,12 +208,12 @@ pub fn label_row(s: &Settings, h: i32, d: i32) -> PartImage {
         let from_end = x_at.min(f64::from(w - 1) - x_at);
         let rise = ((from_end - 1.0) / f64::from(VEIL_END - 2)).clamp(0.0, 1.0);
         let px = pack(bar.veil(VEIL_SHADE * rise));
-        for y in 2 * d..h * d {
+        for y in EDGE_ROWS * d..h * d {
             c.put_raw(x, y, px);
         }
     }
     PartImage::new(c, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(VEIL_END, 2, VEIL_END, 0))
+        .sizing(Insets::new(VEIL_END, EDGE_ROWS, VEIL_END, 0))
         .at_scale(d)
 }
 

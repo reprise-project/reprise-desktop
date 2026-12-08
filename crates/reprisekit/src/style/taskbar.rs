@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use crate::icon;
 use crate::raster::{Canvas, Rect};
+use crate::shape::{ellipse, mix, pack, unpack};
 use crate::style::{Art, Part, State, Style};
 use crate::taskbar::{
     Edge, PAGER_BOLD, PagerMark, PopupCell, TaskbarLayout, TaskbarState, draw_bar_icon,
@@ -35,6 +36,9 @@ pub(crate) use start::{keeps_orb_bloom, orb_bloom};
 
 /// Atlas row of [`Part::Taskbar`] an unlocked bar's grip hairline takes its colour from.
 const GRIP_ROW: i32 = 27;
+
+/// A Glass bar's dark and light edge lines along its inner edge, design px.
+pub(crate) const GLASS_BAR_EDGE_ROWS: i32 = 2;
 
 /// Draws the bar into `canvas` (sized to `layout`) through `style`.
 pub fn draw_taskbar(
@@ -73,6 +77,9 @@ pub(crate) fn draw_taskbar_on(
     } else {
         draw_background(canvas, style, layout, labelled, s);
     }
+    if style.taskbar.orb_rise.is_some_and(|o| o.see_through) {
+        clear_edge_under_disc(canvas, layout, s);
+    }
 
     let st = layout.start;
     if style.taskbar.orb {
@@ -86,10 +93,10 @@ pub(crate) fn draw_taskbar_on(
     if let Some(bar) = style.part(Part::Taskbar) {
         let f = bar.frame(State::Normal);
         let row = |y: i32| bar.atlas.get(f.x, f.y + y * bar.scale);
-        // A translucent bar is one colour from row 2 down, so its grips take the bar's dark and
+        // A Glass bar is one colour inside its edge lines, so its grips take the bar's dark and
         // light edge rows instead.
         let inks = if style.glass.is_some() {
-            vec![row(0), row(1)]
+            (0..GLASS_BAR_EDGE_ROWS).map(row).collect()
         } else {
             vec![row(GRIP_ROW)]
         };
@@ -489,6 +496,32 @@ fn draw_background(
             style.draw(canvas, well, Part::TrayArea, State::Normal, s);
         }
     });
+}
+
+/// Under a see-through disc standing past the bar, a Glass bar's edge rows give way to the glass
+/// just inside them by the disc's cover, so the orb covers the edge instead of showing it through.
+fn clear_edge_under_disc(canvas: &mut Canvas, layout: &TaskbarLayout, s: i32) {
+    let Some(d) = layout.start_disc else {
+        return;
+    };
+    let (rows, h) = (GLASS_BAR_EDGE_ROWS * s, layout.height);
+    let (edge, inside) = match layout.edge {
+        Edge::Bottom => (0..rows, rows),
+        Edge::Top => (h - rows..h, h - rows - 1),
+        Edge::Left | Edge::Right => return,
+    };
+    let r = f64::from(d.width) / 2.0;
+    let (cx, cy) = (f64::from(d.x) + r, f64::from(d.y) + r);
+    for x in d.x..d.right() {
+        let glass = unpack(canvas.get(x, inside));
+        for y in edge.clone() {
+            let k = ellipse(f64::from(x), f64::from(y), cx, cy, r, r);
+            if k > 0.0 {
+                let line = unpack(canvas.get(x, y));
+                canvas.put_raw(x, y, pack(mix(line, glass, k)));
+            }
+        }
+    }
 }
 
 fn label_row(layout: &TaskbarLayout, labelled: bool, s: i32) -> Option<(i32, i32)> {
