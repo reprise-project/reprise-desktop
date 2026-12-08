@@ -21,6 +21,8 @@ pub struct Sources<'a> {
     pub cursor_themes: &'a [String],
     pub sound_themes: &'a [String],
     pub layouts: &'a [Layout],
+    /// The keyboard models the Keyboard page offers.
+    pub models: &'a [reprisefs::xkb::Model],
     /// The layout an empty `[keyboard] layout` gives ([`crate::pages::system_layout`]).
     pub system_layout: &'a str,
     pub heads: &'a [repriseapp::heads::Head],
@@ -58,7 +60,7 @@ pub fn build(p: Page, src: &Sources, a: Area) -> Form {
         Page::VirtualDesktops => pages::virtual_desktops(a),
         Page::WindowBehavior => pages::window_behavior(a),
         Page::WindowRules => crate::rulespage::page(a),
-        Page::Keyboard => pages::keyboard(a),
+        Page::Keyboard => pages::keyboard(a, src.models),
         Page::Shortcuts => pages::shortcuts_page(a),
         Page::Mouse => pages::mouse(a),
         Page::Touchpad => pages::touchpad(a),
@@ -162,6 +164,7 @@ mod tests {
                 cursor_themes: &[],
                 sound_themes: &[],
                 layouts: &[],
+                models: &[],
                 system_layout: "us",
                 heads: &[],
             },
@@ -383,6 +386,7 @@ mod tests {
             cursor_themes: &themes,
             sound_themes: &themes,
             layouts: &[],
+            models: &[],
             system_layout: "us",
             heads: &[],
         };

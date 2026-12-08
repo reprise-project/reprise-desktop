@@ -2,7 +2,7 @@
 
 use super::{
     Area, BOUNCE_DELAY, CURSOR_PREVIEW, DELAY_STEPS, DOUBLE_CLICK, GX, KB_ADD, KB_CAPS, KB_COMPOSE,
-    KB_LAYOUTS, KB_REMOVE, KB_SWITCH_NOTE, KB_UP, MK_ACCEL, MK_SPEED, SC_ADD, SC_EDIT,
+    KB_LAYOUTS, KB_MODEL, KB_REMOVE, KB_SWITCH_NOTE, KB_UP, MK_ACCEL, MK_SPEED, SC_ADD, SC_EDIT,
     SC_OVERLAY_MS, SC_REMOVE, SCROLL_SPEED, SPEED_STEPS, X, button, choice, combo, combo_of,
     cursor_default_row, edit, ends_track, group, shortcuts, spin, updown,
 };
@@ -10,8 +10,10 @@ use crate::model::{
     ATTENTION_FLASH_MAX, CAPS_LOCK, CLICK_METHODS, COMPOSE_KEY, CURSOR_SIZES, GESTURE_FINGERS,
     TEXT_SIZES, VISUAL_BELLS,
 };
+use reprisefs::xkb::Model;
 use reprisekit::art::icons::{self, Icon};
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
+use reprisekit::controls::combo::{COMBO_H, Combo, ListItem};
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::controls::listbox::ListBox;
 use reprisekit::keycap::shown_chord;
@@ -33,12 +35,15 @@ fn layouts(a: Area) -> Rect {
     )
 }
 
-pub fn keyboard(a: Area) -> Form {
+/// The Keyboard page: the layouts, the Compose and Caps Lock drop-downs, the keyboard model
+/// picked from `models`, the other xkb options typed with a hint under them, the repeat rate and
+/// delay, then the on-screen display.
+pub fn keyboard(a: Area, models: &[Model]) -> Form {
     let mut items = vec![group(
         a,
         "keyboard_group",
         44,
-        210,
+        210 + HINT_ROW,
         &tr!("pages-input-keyboard"),
     )];
     // The layouts in switching order, an empty list showing the system default greyed; each button 4 px under the last, beside the list.
@@ -112,7 +117,13 @@ pub fn keyboard(a: Area) -> Form {
         80,
         &tr!("pages-input-model"),
     ));
-    items.push(edit("kb_model", x1, 192, 90 + a.dw() / 2));
+    let mut model = Combo::with_items(model_rows(models), 0, 8);
+    model.elide = true;
+    items.push(Item::new(
+        KB_MODEL,
+        Rect::new(x1, 192, 90 + a.dw() / 2, COMBO_H),
+        Control::Combo(model),
+    ));
     items.push(Item::label_at(
         "options_label",
         x2,
@@ -121,11 +132,19 @@ pub fn keyboard(a: Area) -> Form {
         &tr!("pages-input-options"),
     ));
     items.push(edit("kb_options", x2 + 60, 192, a.gright() - x2 - 60));
+    items.push(Item::label_at(
+        "options_hint",
+        GX,
+        218,
+        a.gw(),
+        &tr!("pages-input-options-hint"),
+    ));
+    let y = 222 + HINT_ROW;
     items.extend(spin(
         "rate_label",
         "repeat_rate",
         GX,
-        222,
+        y,
         80,
         &tr!("pages-input-repeat-rate"),
         (1, repriseconf::config::REPEAT_RATE_MAX),
@@ -133,7 +152,7 @@ pub fn keyboard(a: Area) -> Form {
     items.push(Item::label_at(
         "rate_units",
         GX + 140,
-        222,
+        y,
         50,
         &tr!("pages-input-a-second"),
     ));
@@ -141,7 +160,7 @@ pub fn keyboard(a: Area) -> Form {
         "delay_label",
         "repeat_delay",
         GX + 196,
-        222,
+        y,
         40,
         &tr!("pages-input-delay"),
         (0, 9999),
@@ -149,11 +168,11 @@ pub fn keyboard(a: Area) -> Form {
     items.push(Item::label_at(
         "delay_units",
         GX + 296,
-        222,
+        y,
         20,
         &tr!("units-ms"),
     ));
-    let y = 262;
+    let y = 262 + HINT_ROW;
     items.push(group(
         a,
         "osd_group",
@@ -623,6 +642,27 @@ pub fn fit_preview(page: &mut Form, a: Area, u: TextUnits, rows: u32) -> (u32, u
         it.rect.height = h + PREVIEW_GROUP_PAD;
     }
     (u.len(full.width - FRAME) as u32, u.len(h - FRAME) as u32)
+}
+
+/// How far the hint under the Options box pushes the rows below it down.
+const HINT_ROW: i32 = 18;
+
+/// The model combo's rows: Default standing for an empty `[keyboard] model`, then `models` by
+/// description, each standing for its code.
+fn model_rows(models: &[Model]) -> Vec<ListItem> {
+    let mut models: Vec<&Model> = models.iter().collect();
+    models.sort_by(|a, b| a.description.cmp(&b.description));
+    let row = |text: String, value: &str| ListItem {
+        value: Some(value.to_string()),
+        ..ListItem::new(text)
+    };
+    let shown = |m: &Model| match m.description.is_empty() {
+        true => m.name.clone(),
+        false => m.description.clone(),
+    };
+    std::iter::once(row(tr!("pages-input-model-default"), ""))
+        .chain(models.into_iter().map(|m| row(shown(m), &m.name)))
+        .collect()
 }
 
 /// The Pointer & Alerts link that opens the Cursor page at its Size box.

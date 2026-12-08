@@ -366,7 +366,7 @@ fn the_keyboard_page_geometry() {
     let s = built();
     assert_eq!(
         rect(&s, Page::Keyboard, "keyboard_group"),
-        Rect::new(20, 44, 358, 210)
+        Rect::new(20, 44, 358, 228)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, KB_LAYOUTS),
@@ -396,40 +396,44 @@ fn the_keyboard_page_geometry() {
         Rect::new(274, 166, 92, 21)
     );
     assert_eq!(
-        rect(&s, Page::Keyboard, "kb_model"),
-        Rect::new(116, 192, 90, 20)
+        rect(&s, Page::Keyboard, KB_MODEL),
+        Rect::new(116, 192, 90, 21)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "kb_options"),
         Rect::new(274, 192, 92, 20)
     );
     assert_eq!(
+        rect(&s, Page::Keyboard, "options_hint"),
+        Rect::new(32, 218, 334, 13)
+    );
+    assert_eq!(
         rect(&s, Page::Keyboard, "repeat_rate"),
-        Rect::new(116, 218, 50, 20)
+        Rect::new(116, 236, 50, 20)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "repeat_delay"),
-        Rect::new(272, 218, 50, 20)
+        Rect::new(272, 236, 50, 20)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "rate_units"),
-        Rect::new(172, 222, 50, 13)
+        Rect::new(172, 240, 50, 13)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "delay_units"),
-        Rect::new(328, 222, 20, 13)
+        Rect::new(328, 240, 20, 13)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "osd_group"),
-        Rect::new(20, 262, 358, 40)
+        Rect::new(20, 280, 358, 40)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "osd_caps_lock"),
-        Rect::new(32, 280, 13, 13)
+        Rect::new(32, 298, 13, 13)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "osd_num_lock"),
-        Rect::new(199, 280, 13, 13)
+        Rect::new(199, 298, 13, 13)
     );
     inside_page(&s, Page::Keyboard);
 }
@@ -954,6 +958,41 @@ fn the_cursor_preview_and_its_group_are_cut_to_the_pointers_rows() {
         preview_size(Area::MIN, u),
         "never taller than the page leaves it"
     );
+}
+
+#[test]
+fn the_keyboard_model_is_picked_from_the_registrys_models_by_description() {
+    let combo_texts = |sheet: &PropSheet| match &sheet.pages[Page::Keyboard.index()]
+        .item(KB_MODEL)
+        .unwrap()
+        .control
+    {
+        Control::Combo(c) => c.items.iter().map(|i| i.text.clone()).collect::<Vec<_>>(),
+        _ => panic!("the model combo"),
+    };
+    let mut sheet = with(&Settings::default());
+    assert_eq!(
+        combo_texts(&sheet),
+        ["(Default)", "Apple Aluminium (ANSI)", "Generic 105-key PC"]
+    );
+    let mut got = Settings {
+        kb_model: "stale".into(),
+        ..Settings::default()
+    };
+    read_all(&sheet, &mut got);
+    assert_eq!(got.kb_model, "", "(Default) reads back as no model");
+    pick(&mut sheet, &mut got, Page::Keyboard, KB_MODEL, 2);
+    assert_eq!(got.kb_model, "pc105", "a row writes its model's code");
+
+    let odd = Settings {
+        kb_model: "custom86".into(),
+        ..Settings::default()
+    };
+    let sheet = with(&odd);
+    assert_eq!(combo_texts(&sheet).last().unwrap(), "custom86");
+    let mut got = Settings::default();
+    read_all(&sheet, &mut got);
+    assert_eq!(got.kb_model, "custom86", "a model the registry lacks stays");
 }
 
 #[test]
