@@ -107,7 +107,7 @@ impl Layer {
             self.pool = None;
             self.size = size;
         }
-        let k = ready_buffer(&mut self.pool, &mut self.buffers, self.attached, shm, size)?;
+        let (k, _) = ready_buffer(&mut self.pool, &mut self.buffers, self.attached, shm, size)?;
         let c = &mut self.canvas;
         if (c.width as i32, c.height as i32) == size {
             c.pixels.fill(0);

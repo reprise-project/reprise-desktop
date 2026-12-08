@@ -4,7 +4,9 @@ use crate::deliver::{
     blink_target, input_blocked, modal_over, newly_covered, orphaned, redraws, root_of,
     stands_beside, takes_blinks, top_modal,
 };
-use crate::draw::{buffer_damage, copy_pixels, frame_damage, next_buffer, surface_damage};
+use crate::draw::{
+    buffer_damage, copy_pixels, copy_rects, frame_damage, next_buffer, stale_copy, surface_damage,
+};
 use crate::reply::{spawn_reported, spawn_then};
 use crate::runloop::turn;
 use crate::sizing::{
@@ -1624,6 +1626,107 @@ fn a_size_the_window_picks_stays_inside_the_bounds() {
         (1200, 1026)
     );
     assert_eq!(held_size((1200, 1300), (None, None), None), (1200, 1300));
+}
+
+#[test]
+fn a_kept_canvas_copies_what_the_buffer_missed_over_the_last_two_frames() {
+    let mut stale = [None, None];
+    let (a, b, c) = ((0, 0, 4, 4), (10, 0, 2, 2), (20, 4, 6, 6));
+    assert_eq!(stale_copy(&mut stale, 0, true, Some(vec![a])), None);
+    assert_eq!(stale_copy(&mut stale, 1, true, Some(vec![b])), None);
+    assert_eq!(
+        stale_copy(&mut stale, 0, false, Some(vec![c])),
+        Some(vec![b, c])
+    );
+    assert_eq!(
+        stale_copy(&mut stale, 1, false, Some(vec![])),
+        Some(vec![c])
+    );
+    assert_eq!(
+        stale_copy(&mut stale, 1, false, Some(vec![a])),
+        Some(vec![a]),
+        "a buffer drawn twice running lags only the new damage"
+    );
+    assert_eq!(
+        stale_copy(&mut stale, 0, false, Some(vec![])),
+        Some(vec![a])
+    );
+}
+
+#[test]
+fn a_new_buffer_or_a_canvas_drawn_whole_copies_whole() {
+    let mut stale = [Some(vec![]), Some(vec![])];
+    let a = (0, 0, 4, 4);
+    assert_eq!(
+        stale_copy(&mut stale, 0, true, Some(vec![a])),
+        None,
+        "a buffer made for a resize or scale change"
+    );
+    assert_eq!(stale_copy(&mut stale, 1, false, None), None);
+    assert_eq!(
+        stale_copy(&mut stale, 0, false, Some(vec![a])),
+        None,
+        "the buffer missed a frame drawn whole"
+    );
+    assert_eq!(
+        stale_copy(&mut stale, 0, false, Some(vec![a])),
+        Some(vec![a])
+    );
+}
+
+#[test]
+fn a_buffer_left_unused_lags_at_most_32_rects_covering_every_frame() {
+    let mut stale = [None, Some(vec![])];
+    for i in 0..100 {
+        stale_copy(&mut stale, 0, false, Some(vec![(i, 2 * i, 1, 1)]));
+    }
+    let rects = stale[1].clone().expect("rects");
+    assert!(rects.len() <= 32, "{} rects", rects.len());
+    let covered = |px: i32, py: i32| {
+        rects
+            .iter()
+            .any(|&(x, y, w, h)| (x..x + w).contains(&px) && (y..y + h).contains(&py))
+    };
+    assert!((0..100).all(|i| covered(i, 2 * i)));
+}
+
+#[test]
+fn rect_copies_touch_only_the_rects_inside_the_buffer() {
+    let pixels: Vec<u32> = (1..=12).collect();
+    let mut target = [0u8; 48];
+    copy_rects(
+        &mut target,
+        &pixels,
+        4,
+        Some(&[(1, 1, 2, 1), (3, 2, 5, 9), (-2, -2, 3, 3)]),
+    );
+    let got: Vec<u32> = target
+        .chunks(4)
+        .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+        .collect();
+    assert_eq!(got, [1, 0, 0, 0, 0, 6, 7, 0, 0, 0, 0, 12]);
+    copy_rects(&mut target, &pixels, 4, None);
+    assert_eq!(target[44..], 12u32.to_le_bytes());
+    assert_eq!(target[..4], 1u32.to_le_bytes());
+}
+
+#[test]
+fn rects_as_large_as_the_buffer_copy_it_whole() {
+    let pixels: Vec<u32> = (1..=12).collect();
+    let mut target = [0u8; 48];
+    copy_rects(&mut target, &pixels, 4, Some(&[(0, 0, 4, 2), (0, 0, 4, 1)]));
+    assert_eq!(target[44..], 12u32.to_le_bytes(), "a row no rect covers");
+}
+
+#[test]
+fn a_rect_another_holds_is_listed_once() {
+    let mut stale = [Some(vec![]), Some(vec![])];
+    let (meter, light) = ((10, 10, 4, 40), (10, 20, 4, 4));
+    stale_copy(&mut stale, 0, false, Some(vec![light, meter]));
+    assert_eq!(
+        stale_copy(&mut stale, 1, false, Some(vec![meter])),
+        Some(vec![meter])
+    );
 }
 
 #[test]

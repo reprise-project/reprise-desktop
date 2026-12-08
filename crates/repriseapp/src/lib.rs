@@ -212,6 +212,8 @@ struct Slot {
     /// Drawn into in turn: the compositor keeps the attached one until the next commit.
     buffers: [Option<Buffer>; 2],
     attached: usize,
+    /// What each of `buffers` lags `canvas` by; a buffer made anew copies whole.
+    stale: [draw::Stale; 2],
     canvas: Canvas,
     /// One pool per slot, sized for one buffer (grown for the second) and
     /// replaced on resize: a shared pool doubles on every busy-buffer miss
