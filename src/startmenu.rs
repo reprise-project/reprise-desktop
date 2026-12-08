@@ -1054,6 +1054,82 @@ mod tests {
         reprisekit::pins::check_file(&pins, &got);
     }
 
+    /// Classic's Programs and Blue's flyout draw Screenshot lit.
+    #[test]
+    fn the_magnifier_and_screenshot_rows_pin_in_every_look() {
+        use reprisekit::interface::Interface;
+        use reprisekit::startpanel::{Mode, Spot, StartPanel, TreeRow};
+        reprisekit::pins::fonts();
+        let names = ["reprise-magnifier", "reprise-screenshot"].map(|stem| {
+            let file = reprisekit::crate_dir!().join(format!("data/apps/{stem}.desktop"));
+            let text = std::fs::read_to_string(file).unwrap();
+            reprisefs::apps::desktop_entry_kv(&text)["Name"].to_string()
+        });
+        assert_eq!(names, ["Magnifier", "Screenshot"]);
+        let items: Vec<MenuItem> = names.iter().map(|n| MenuItem::entry(n.clone())).collect();
+        let mut got = Vec::new();
+        for interface in [Interface::Classic, Interface::Blue] {
+            let base = reprisekit::interfaces::theme_for(interface);
+            let text = reprisekit::text::TextRenderer::load(&base.fonts);
+            let (base, style) = match interface {
+                Interface::Blue => {
+                    let tone = reprisekit::blue::Tone::default();
+                    let menus = reprisekit::interfaces::blue_start_menus(&base, tone);
+                    let style = MenuStyle::context_for(&menus, &items);
+                    (menus, style)
+                }
+                _ => (base.clone(), MenuStyle::submenu(&base)),
+            };
+            let room = (i32::MAX, i32::MAX);
+            let layout = style.layout_within(&text, &items, base.fonts.size_px, room);
+            for s in [1, 2] {
+                let l = layout.scaled(s);
+                let mut c = reprisekit::raster::Canvas::new(l.width as u32, l.height as u32);
+                let (theme, text) = (base.scaled(s), text.for_output(s));
+                draw_menu(&mut c, &theme, text, &l, &items, Some(1), "", true);
+                got.push((format!("{interface:?} {s}"), reprisekit::pins::fnv(&c)));
+            }
+        }
+        let mut p = StartPanel::new();
+        p.tree = std::iter::once(TreeRow::Folder {
+            name: "Accessories".into(),
+            open: true,
+            icon: None,
+        })
+        .chain(names.iter().map(|n| TreeRow::App {
+            name: n.clone(),
+            icon: None,
+            depth: 1,
+        }))
+        .collect();
+        p.set_mode(Mode::Programs);
+        let base = reprisekit::interfaces::theme_for(Interface::Glass);
+        let text = reprisekit::interfaces::start_panel_text(&base);
+        let glass = reprisekit::glass::Settings::default();
+        let layout = reprisekit::startpanel::layout::layout(&p);
+        for s in [1, 2] {
+            let l = layout.scaled(s);
+            let mut c =
+                reprisekit::raster::Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
+            let (theme, text) = (base.scaled(s), text.for_output(s));
+            reprisekit::interfaces::draw_start_panel(
+                &mut c, &theme, &glass, text, &p, &l, None, false,
+            );
+            let rows = (0..3).filter_map(|i| l.rect(Spot::Tree(i)));
+            let rows = rows.reduce(|a, b| a.union(&b)).expect("the tree's rows");
+            let at = (rows.x - l.canvas.x, rows.y - l.canvas.y);
+            let rows = c.copy_rect(reprisekit::raster::Rect::new(
+                at.0,
+                at.1,
+                rows.width,
+                rows.height,
+            ));
+            got.push((format!("Glass {s}"), reprisekit::pins::fnv(&rows)));
+        }
+        let pins = reprisekit::crate_dir!().join("tests/pins/accessories_tools.txt");
+        reprisekit::pins::check_file(&pins, &got);
+    }
+
     #[test]
     fn every_program_menu_row_has_its_own_access_key() {
         let (items, _) = program_menu("a", false, false, true, false, Uninstall::Offered);

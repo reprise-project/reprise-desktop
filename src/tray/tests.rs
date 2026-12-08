@@ -859,7 +859,6 @@ fn a_system_icon_turned_off_leaves_the_bar_and_the_flyout_and_comes_back() {
 fn the_system_lists_ok_turns_an_item_off_through_the_write_and_the_reload() {
     use crate::dialog::Outcome;
     use reprisekit::trayart::{SystemIcon, Volume};
-    use std::os::fd::AsRawFd;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let dir = (h.state.config_path.parent().unwrap()).join("tray-system-list-ok");
@@ -873,11 +872,7 @@ fn the_system_lists_ok_turns_an_item_off_through_the_write_and_the_reload() {
     let (tx, wake, _heard) = super::headless(&mut h.state);
     let mut volume = item("volume", false);
     volume.art = Some(TrayArt::Volume(Volume::High));
-    tx.send(super::TrayEvent::Added(volume)).unwrap();
-    // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-    let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-    assert_eq!(wrote, 8);
-    h.dispatch();
+    hand(&mut h, &tx, &wake, super::TrayEvent::Added(volume));
     let tray = |h: &crate::harness::Harness| {
         let t = h.state.tray.as_ref().unwrap();
         (t.items.len(), t.off.len())
@@ -1522,16 +1517,10 @@ fn twenty_touchpad_frames_of_one_and_a_half_px_scroll_an_item_twice() {
     use reprisekit::taskbar::TaskbarHit;
     use smithay::backend::input::{Axis, AxisSource, InputTime};
     use smithay::input::pointer::AxisFrame;
-    use std::os::fd::AsRawFd;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let (tx, wake, heard) = headless(&mut h.state);
-    tx.send(TrayEvent::Added(item("volume", false)))
-        .expect("send");
-    // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
-    let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
-    assert_eq!(wrote, 8);
-    h.dispatch();
+    hand(&mut h, &tx, &wake, TrayEvent::Added(item("volume", false)));
     let tree = h.state.bars[0].tree;
     let y = 754.0;
     let bar = h.state.bar(tree).expect("bar");
@@ -1622,5 +1611,60 @@ fn the_system_lists_ok_names_the_icons_turned_off_in_their_order() {
     assert_eq!(
         super::customize::picked_off(&picked),
         [SystemIcon::Volume, SystemIcon::Power]
+    );
+}
+
+/// Hands `ev` to the loop as the bus thread does, and dispatches it.
+fn hand(
+    h: &mut crate::harness::Harness,
+    tx: &std::sync::mpsc::Sender<TrayEvent>,
+    wake: &std::os::fd::OwnedFd,
+    ev: TrayEvent,
+) {
+    use std::os::fd::AsRawFd;
+    tx.send(ev).unwrap();
+    // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
+    let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
+    assert_eq!(wrote, 8);
+    h.dispatch();
+}
+
+#[test]
+fn the_magnifier_and_screenshot_entries_zoom_and_open_the_screenshot_picker() {
+    let mut h = crate::harness::Harness::new();
+    let a = h.output("TEST-1", 1024, 768);
+    let b = h.output("TEST-2", 1024, 768);
+    h.pointer_to(500.0, 400.0);
+    let (tx, wake, _heard) = super::headless(&mut h.state);
+    hand(&mut h, &tx, &wake, TrayEvent::ToggleMagnifier);
+    assert!(h.state.magnifier.zooms(&a), "the first pick zooms in");
+    h.pointer_to(1500.0, 400.0);
+    hand(&mut h, &tx, &wake, TrayEvent::ToggleMagnifier);
+    assert!(
+        !h.state.magnifier.zooms(&b),
+        "a pick on the other screen zooms nothing"
+    );
+    assert!(
+        !h.state.magnifier.any_zoomed(),
+        "and turns the first screen's zoom off"
+    );
+    hand(&mut h, &tx, &wake, TrayEvent::ShowScreenshotPicker);
+    let region = h.state.panels.region.as_ref().expect("the picker opens");
+    assert!(!region.model.records(), "for a screenshot, not a recording");
+    assert!(
+        !region.armed(std::time::Instant::now()),
+        "a press counts only once the picker has been up a moment"
+    );
+    h.state.close_region();
+    crate::lockview::lock(&mut h.state);
+    hand(&mut h, &tx, &wake, TrayEvent::ToggleMagnifier);
+    assert!(
+        !h.state.magnifier.any_zoomed(),
+        "the lock screen stays at 1x"
+    );
+    hand(&mut h, &tx, &wake, TrayEvent::ShowScreenshotPicker);
+    assert!(
+        h.state.panels.region.is_none(),
+        "no picker over the lock screen"
     );
 }

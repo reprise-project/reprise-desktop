@@ -40,11 +40,15 @@ pub enum ZoomStep {
     In,
     Out,
     Reset,
+    /// Off when zoomed, else [`TOGGLE_HALVES`].
+    Toggle,
 }
 
 /// Levels in half steps: 2 is 1x, 16 is 8x.
 const MIN_HALVES: u32 = 2;
 const MAX_HALVES: u32 = 16;
+/// The level [`ZoomStep::Toggle`] turns the zoom on at: 2x.
+const TOGGLE_HALVES: u32 = 4;
 
 /// Frames of the zoomed texture's damage kept; an older buffer is drawn whole.
 const DAMAGE_KEPT: usize = 8;
@@ -105,6 +109,8 @@ impl Zoom {
             ZoomStep::In => (self.halves + 1).min(MAX_HALVES),
             ZoomStep::Out => (self.halves - 1).max(MIN_HALVES),
             ZoomStep::Reset => MIN_HALVES,
+            ZoomStep::Toggle if self.active() => MIN_HALVES,
+            ZoomStep::Toggle => TOGGLE_HALVES,
         };
         let s = self.on_screen(p);
         let s = (s.0.clamp(0.0, size.0), s.1.clamp(0.0, size.1));
@@ -359,6 +365,30 @@ pub fn filter_matrix(a: &crate::config::AccessibilityConfig) -> Option<Matrix> {
 }
 
 impl State {
+    /// Start's Magnifier entry: every zoomed screen goes back to 1x, else the screen under the
+    /// pointer zooms to 2x.
+    pub fn toggle_magnifier(&mut self) {
+        if !self.magnifier.any_zoomed() {
+            return self.zoom(ZoomStep::Toggle);
+        }
+        let mut zoomed = Vec::new();
+        for z in self
+            .magnifier
+            .outputs
+            .iter_mut()
+            .filter(|z| z.zoom.active())
+        {
+            z.zoom = Zoom::OFF;
+            z.track.pan = None;
+            zoomed.push(z.output.clone());
+        }
+        log::info!("magnifier: off");
+        self.sync_caret_reports();
+        for o in &zoomed {
+            crate::backend::schedule(self, o);
+        }
+    }
+
     pub fn zoom(&mut self, step: ZoomStep) {
         let pointer = self.pointer_location();
         let Some(output) = self
@@ -723,6 +753,17 @@ mod tests {
     fn reset_goes_back_to_one() {
         let z = at(12, 400.0, 300.0).step(ZoomStep::Reset, (500.0, 400.0), SIZE);
         assert_eq!(z, Zoom::OFF);
+    }
+
+    #[test]
+    fn toggle_turns_the_zoom_on_at_two_and_any_level_off() {
+        let p = (600.0, 300.0);
+        let on = Zoom::OFF.step(ZoomStep::Toggle, p, SIZE);
+        assert_eq!(on.level(), 2.0);
+        assert_eq!(on.on_screen(p), p, "the pointer's point stays put");
+        assert_eq!(on.step(ZoomStep::Toggle, p, SIZE), Zoom::OFF);
+        let deep = at(12, 400.0, 300.0).step(ZoomStep::Toggle, p, SIZE);
+        assert_eq!(deep, Zoom::OFF, "6x turns off, not down to 2x");
     }
 
     #[test]
