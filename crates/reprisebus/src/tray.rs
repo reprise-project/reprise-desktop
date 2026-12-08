@@ -1,4 +1,4 @@
-//! The compositor's own tray calls on the session bus: Customize..., Identify, screen saver Preview, Forget Positions, tablet pads, the programs that sent notifications, the window icon a sound program borrows, which windows stopped answering, reprise-power's critical battery turn-off, Software Updates' Restart Now, the Screen Recorder's start and stop, Task Manager's Log Off and Disconnect, and the programs Explorer opens.
+//! The compositor's own tray calls on the session bus: Customize..., Identify, screen saver Preview, Forget Positions, tablet pads, the programs that sent notifications, the window icon a sound program borrows, which windows stopped answering, reprise-power's critical battery turn-off, Software Updates' Restart Now, the Screen Recorder, Magnifier and Screenshot entries, Task Manager's Log Off and Disconnect, and the programs Explorer opens.
 
 use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -73,19 +73,77 @@ pub fn empty_recycle_bin() -> zbus::Result<()> {
     Ok(())
 }
 
-/// Ask the compositor to start a recording of the screen under the pointer, or to stop the one
-/// running. Blocks for at most [`crate::METHOD_TIMEOUT`].
-pub fn toggle_screen_recording() -> zbus::Result<()> {
-    let conn = crate::session()?;
-    let call = conn.call_method(
-        Some(NAME),
-        PATH,
-        Some(INTERFACE),
-        "ToggleScreenRecording",
-        &(),
-    );
-    crate::wait(call)?;
-    Ok(())
+/// Ask this display's compositor ([`this_session_call`]) to start a recording of the screen under
+/// the pointer, or to stop the one running.
+pub fn toggle_screen_recording() -> Result<(), String> {
+    this_session_call("ToggleScreenRecording", "no recording started or stopped")
+}
+
+/// Ask this display's compositor to turn the magnifier on at 2x around the pointer, or off.
+pub fn toggle_magnifier() -> Result<(), String> {
+    this_session_call("ToggleMagnifier", "the desktop is locked")
+}
+
+/// Ask this display's compositor to open the screenshot picker.
+pub fn show_screenshot_picker() -> Result<(), String> {
+    this_session_call("ShowScreenshotPicker", "the desktop is locked")
+}
+
+/// Calls `method` with the logind session's id on the compositor whose display (`WAYLAND_DISPLAY`)
+/// this process was started on, reached by its unique name: the shared [`NAME`] may be held by
+/// another Reprise desktop of the user. An error too when the compositor did nothing, saying
+/// `refused`, or when the session is not its own. Blocks for at most
+/// [`crate::METHOD_TIMEOUT`] a call.
+fn this_session_call(method: &str, refused: &str) -> Result<(), String> {
+    let pid = display_compositor()?;
+    let session = crate::netagent::session(Some(pid));
+    let conn = crate::session().map_err(|e| e.to_string())?;
+    let owner = crate::wait(compositor_name(&conn, &session, pid))?;
+    let body = (session.as_str(),);
+    let call = conn.call_method(Some(owner.as_str()), PATH, Some(INTERFACE), method, &body);
+    let reply = crate::wait(call).map_err(|e| e.to_string())?;
+    let done: bool = reply.body().deserialize().map_err(|e| e.to_string())?;
+    match done {
+        true => Ok(()),
+        false => Err(format!(
+            "{refused}, or session {session:?} is not the compositor's"
+        )),
+    }
+}
+
+/// The unique name of compositor `pid` on the bus: the owner of session `session`'s
+/// [`crate::view::name`], else of [`NAME`], whichever is that process's ([`crate::view::owner`]).
+/// A nested or TTY session has no view name.
+async fn compositor_name(
+    conn: &zbus::Connection,
+    session: &str,
+    pid: u32,
+) -> Result<String, String> {
+    let names = crate::view::name(session)
+        .into_iter()
+        .chain([NAME.to_string()]);
+    for name in names {
+        if let Ok(owner) = crate::view::owner(conn, &name, pid).await {
+            return Ok(owner);
+        }
+    }
+    Err(format!(
+        "the compositor (pid {pid}) is not on the session bus"
+    ))
+}
+
+/// The pid of the compositor serving `WAYLAND_DISPLAY`, read off a connection to its socket. A
+/// relative name needs `XDG_RUNTIME_DIR`, as libwayland's clients do.
+fn display_compositor() -> Result<u32, String> {
+    let display = PathBuf::from(std::env::var_os("WAYLAND_DISPLAY").ok_or("no WAYLAND_DISPLAY")?);
+    let path = match std::env::var_os("XDG_RUNTIME_DIR") {
+        _ if display.is_absolute() => display,
+        Some(dir) => PathBuf::from(dir).join(&display),
+        None => return Err("no XDG_RUNTIME_DIR".into()),
+    };
+    let socket = std::os::unix::net::UnixStream::connect(&path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    crate::pidfd::peer_pid(&socket).map_err(|e| format!("the compositor's credentials: {e}"))
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -539,6 +597,35 @@ fn not_taken(e: &zbus::Error) -> bool {
 mod tests {
     use super::*;
     use zbus::Type;
+
+    #[test]
+    fn the_compositor_is_reached_by_its_sessions_view_name_else_the_tray_name_when_it_owns_them() {
+        let Some(bus) = crate::testbus::bus() else {
+            return;
+        };
+        let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
+        let (us, viewer, tray) = (connect(), connect(), connect());
+        let unique = |c: &zbus::Connection| c.unique_name().unwrap().to_string();
+        let me = std::process::id();
+        zbus::block_on(async {
+            viewer.request_name("reprise.view.session7").await.unwrap();
+            tray.request_name(NAME).await.unwrap();
+            assert_eq!(
+                compositor_name(&us, "7", me).await,
+                Ok(unique(&viewer)),
+                "the session's view name first"
+            );
+            assert_eq!(
+                compositor_name(&us, "8", me).await,
+                Ok(unique(&tray)),
+                "the tray name for a session with no view name"
+            );
+            assert!(
+                compositor_name(&us, "7", 1).await.is_err(),
+                "names another process holds reach nobody"
+            );
+        });
+    }
 
     #[test]
     fn a_pad_crosses_the_bus_with_its_dials_and_keys() {

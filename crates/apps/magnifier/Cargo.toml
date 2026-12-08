@@ -1,0 +1,15 @@
+[package]
+name = "reprise-magnifier"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "Magnifier: turns the magnifier on at 2x around the pointer, or off"
+
+[lints]
+workspace = true
+
+[dependencies]
+reprisebus = { path = "../../reprisebus" }

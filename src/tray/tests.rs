@@ -1630,16 +1630,38 @@ fn hand(
 }
 
 #[test]
-fn the_magnifier_and_screenshot_entries_zoom_and_open_the_screenshot_picker() {
+fn the_screen_entries_zoom_record_and_open_the_picker_and_refuse_another_session() {
     let mut h = crate::harness::Harness::new();
     let a = h.output("TEST-1", 1024, 768);
     let b = h.output("TEST-2", 1024, 768);
     h.pointer_to(500.0, 400.0);
+    h.state.env.session_id = Some("7".into());
+    let own = reprisebus::netagent::served_session(&reprisebus::logind::own_cgroup(), "7");
+    let (reply, answer) = async_channel::bounded(1);
+    let on_screen = |act, session: &str| TrayEvent::OnScreen {
+        act,
+        session: session.into(),
+        reply: reply.clone(),
+    };
     let (tx, wake, _heard) = super::headless(&mut h.state);
-    hand(&mut h, &tx, &wake, TrayEvent::ToggleMagnifier);
+    let ask = |h: &mut crate::harness::Harness, act, session: &str| {
+        hand(h, &tx, &wake, on_screen(act, session));
+        answer.try_recv()
+    };
+    let another = "another";
+    assert_eq!(ask(&mut h, ScreenAct::Magnify, another), Ok(false));
+    assert!(
+        !h.state.magnifier.any_zoomed(),
+        "a pick in another Reprise desktop of the user zooms nothing here"
+    );
+    assert_eq!(ask(&mut h, ScreenAct::Screenshot, another), Ok(false));
+    assert!(h.state.panels.region.is_none(), "nor opens the picker here");
+    assert_eq!(ask(&mut h, ScreenAct::Record, another), Ok(false));
+    assert!(h.state.recording.is_none(), "nor records here");
+    assert_eq!(ask(&mut h, ScreenAct::Magnify, &own), Ok(true));
     assert!(h.state.magnifier.zooms(&a), "the first pick zooms in");
     h.pointer_to(1500.0, 400.0);
-    hand(&mut h, &tx, &wake, TrayEvent::ToggleMagnifier);
+    assert_eq!(ask(&mut h, ScreenAct::Magnify, &own), Ok(true));
     assert!(
         !h.state.magnifier.zooms(&b),
         "a pick on the other screen zooms nothing"
@@ -1648,7 +1670,7 @@ fn the_magnifier_and_screenshot_entries_zoom_and_open_the_screenshot_picker() {
         !h.state.magnifier.any_zoomed(),
         "and turns the first screen's zoom off"
     );
-    hand(&mut h, &tx, &wake, TrayEvent::ShowScreenshotPicker);
+    assert_eq!(ask(&mut h, ScreenAct::Screenshot, &own), Ok(true));
     let region = h.state.panels.region.as_ref().expect("the picker opens");
     assert!(!region.model.records(), "for a screenshot, not a recording");
     assert!(
@@ -1657,14 +1679,20 @@ fn the_magnifier_and_screenshot_entries_zoom_and_open_the_screenshot_picker() {
     );
     h.state.close_region();
     crate::lockview::lock(&mut h.state);
-    hand(&mut h, &tx, &wake, TrayEvent::ToggleMagnifier);
+    assert_eq!(ask(&mut h, ScreenAct::Magnify, &own), Ok(false));
     assert!(
         !h.state.magnifier.any_zoomed(),
         "the lock screen stays at 1x"
     );
-    hand(&mut h, &tx, &wake, TrayEvent::ShowScreenshotPicker);
+    assert_eq!(ask(&mut h, ScreenAct::Screenshot, &own), Ok(false));
     assert!(
         h.state.panels.region.is_none(),
         "no picker over the lock screen"
     );
+    assert_eq!(
+        ask(&mut h, ScreenAct::Record, &own),
+        Ok(false),
+        "a recording does not start behind the lock, and the caller is told"
+    );
+    assert!(h.state.recording.is_none());
 }

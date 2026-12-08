@@ -3,7 +3,7 @@
 use super::screensaver::{self, SCREENSAVER_NAME, SCREENSAVER_PATHS};
 use super::settings::{self, Appearance, SETTINGS_NAME, SETTINGS_PATH, Settings};
 use super::view;
-use super::{TrayCommand, TrayEvent, TrayItem};
+use super::{ScreenAct, TrayCommand, TrayEvent, TrayItem};
 use crate::icontheme::{IconCache, IconTheme};
 use crate::mutex::lock;
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
@@ -134,6 +134,26 @@ impl Shell {
         Ok(answer.recv().await.unwrap_or(0))
     }
 
+    /// `ToggleScreenRecording`, `ToggleMagnifier` and `ShowScreenshotPicker`: `act` on this
+    /// compositor's screen when logind session `session` is its own.
+    async fn on_screen(
+        &self,
+        conn: &Connection,
+        hdr: &Header<'_>,
+        session: String,
+        act: ScreenAct,
+    ) -> zbus::fdo::Result<bool> {
+        self.host_only.check(conn, hdr).await?;
+        let (reply, answer) = async_channel::bounded(1);
+        let ev = TrayEvent::OnScreen {
+            act,
+            session,
+            reply,
+        };
+        emit(&self.events, self.eventfd, ev);
+        Ok(answer.recv().await.unwrap_or(false))
+    }
+
     /// `CloseWindow`, `EndTaskWindow`, `ActivateWindow`, `MinimizeWindow` and `MaximizeWindow`:
     /// `act` on the window `TaskWindows` lists as `id`.
     async fn on_window(
@@ -238,37 +258,40 @@ impl Shell {
         Ok(())
     }
 
-    /// Starts or stops a recording of the screen under the pointer, as the record-screen bind does.
+    /// Starts or stops a recording of the screen under the pointer, as the record-screen bind
+    /// does: the Screen Recorder. False when it started or stopped no recording, or for a logind
+    /// `session` this compositor does not run in.
     async fn toggle_screen_recording(
         &self,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
-    ) -> zbus::fdo::Result<()> {
-        self.host_only.check(conn, &hdr).await?;
-        emit(&self.events, self.eventfd, TrayEvent::ToggleScreenRecording);
-        Ok(())
+        session: String,
+    ) -> zbus::fdo::Result<bool> {
+        self.on_screen(conn, &hdr, session, ScreenAct::Record).await
     }
 
     /// Turns the magnifier on the output under the pointer on at 2x, or off: the Magnifier entry.
+    /// False while locked, or for a logind `session` this compositor does not run in.
     async fn toggle_magnifier(
         &self,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
-    ) -> zbus::fdo::Result<()> {
-        self.host_only.check(conn, &hdr).await?;
-        emit(&self.events, self.eventfd, TrayEvent::ToggleMagnifier);
-        Ok(())
+        session: String,
+    ) -> zbus::fdo::Result<bool> {
+        self.on_screen(conn, &hdr, session, ScreenAct::Magnify)
+            .await
     }
 
     /// Opens the screenshot picker, as the screenshot-region bind does: the Screenshot entry.
+    /// False while locked, or for a logind `session` this compositor does not run in.
     async fn show_screenshot_picker(
         &self,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
-    ) -> zbus::fdo::Result<()> {
-        self.host_only.check(conn, &hdr).await?;
-        emit(&self.events, self.eventfd, TrayEvent::ShowScreenshotPicker);
-        Ok(())
+        session: String,
+    ) -> zbus::fdo::Result<bool> {
+        self.on_screen(conn, &hdr, session, ScreenAct::Screenshot)
+            .await
     }
 
     /// Opens the Run box as Create New Task over the caller's window, or as Start's Run... does

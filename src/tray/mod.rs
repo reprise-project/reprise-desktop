@@ -164,12 +164,13 @@ pub enum TrayEvent {
     },
     /// `org.reprise.Tray.EmptyRecycleBin`: the low disk space warning's button.
     EmptyRecycleBin,
-    /// `org.reprise.Tray.ToggleScreenRecording`: the Screen Recorder program.
-    ToggleScreenRecording,
-    /// `org.reprise.Tray.ToggleMagnifier`: Start's Magnifier entry.
-    ToggleMagnifier,
-    /// `org.reprise.Tray.ShowScreenshotPicker`: Start's Screenshot entry.
-    ShowScreenshotPicker,
+    /// `org.reprise.Tray.ToggleScreenRecording`, `ToggleMagnifier` or `ShowScreenshotPicker` for
+    /// logind session `session`, done when it is this compositor's; `reply` says whether it acted.
+    OnScreen {
+        act: ScreenAct,
+        session: String,
+        reply: async_channel::Sender<bool>,
+    },
     /// `org.reprise.Tray.ShowRun`, from the caller's pid: Task Manager's Create New Task over a
     /// Task Manager window of that pid, Run for any other caller.
     ShowRun(Option<i32>),
@@ -891,14 +892,37 @@ pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
 
 /// Whether logind session `asked` is the one this compositor runs in: its cgroup's, else the
 /// `XDG_SESSION_ID` it started with. Another Reprise desktop of the user may own the Tray name.
-fn ours(state: &State, asked: &str) -> bool {
+/// A refusal is logged with `what` was asked for.
+fn ours(state: &State, asked: &str, what: &str) -> bool {
     let xdg = state.env.session_id.as_deref().unwrap_or_default();
     let own = reprisebus::netagent::served_session(&reprisebus::logind::own_cgroup(), xdg);
     let ours = !own.is_empty() && own == asked;
     if !ours {
-        log::info!("asked to end or leave session {asked:?}, not this one ({own:?}); ignored");
+        log::info!("{what} asked for in session {asked:?}, not this one ({own:?}); refused");
     }
     ours
+}
+
+/// What a Start entry asks of the screen through `org.reprise.Tray`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenAct {
+    /// The Screen Recorder: a recording starts or stops.
+    Record,
+    /// The Magnifier entry: 2x zoom around the pointer, or off.
+    Magnify,
+    /// The Screenshot entry: the screenshot picker.
+    Screenshot,
+}
+
+impl ScreenAct {
+    /// What was asked for, for the log.
+    fn asked(self) -> &'static str {
+        match self {
+            ScreenAct::Record => "screen recording toggle",
+            ScreenAct::Magnify => "magnifier toggle",
+            ScreenAct::Screenshot => "screenshot picker",
+        }
+    }
 }
 
 fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
@@ -997,7 +1021,7 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             false
         }
         TrayEvent::LogOff { session, reply } => {
-            let began = if !ours(state, &session) {
+            let began = if !ours(state, &session, "log off") {
                 false
             } else if state.desktop_locked() {
                 log::info!("log off asked for while locked; ignored");
@@ -1017,7 +1041,7 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             false
         }
         TrayEvent::Disconnect { session, reply } => {
-            let began = if !ours(state, &session) {
+            let began = if !ours(state, &session, "disconnect") {
                 false
             } else if state.desktop_locked() {
                 log::info!("disconnect asked for while locked; ignored");
@@ -1039,20 +1063,34 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             state.empty_bin();
             false
         }
-        TrayEvent::ToggleScreenRecording => {
-            state.toggle_screen_recording();
-            false
-        }
-        TrayEvent::ToggleMagnifier => {
-            if state.desktop_locked() {
-                log::info!("magnifier toggle asked for while locked; ignored");
+        TrayEvent::OnScreen {
+            act,
+            session,
+            reply,
+        } => {
+            let done = if !ours(state, &session, act.asked()) {
+                false
+            } else if act != ScreenAct::Record && state.desktop_locked() {
+                log::info!("{} asked for while locked; ignored", act.asked());
+                false
             } else {
-                state.toggle_magnifier();
-            }
-            false
-        }
-        TrayEvent::ShowScreenshotPicker => {
-            state.open_region_for_program();
+                match act {
+                    ScreenAct::Record => {
+                        let was = state.recording.is_some();
+                        state.toggle_screen_recording();
+                        was || state.recording.is_some()
+                    }
+                    ScreenAct::Magnify => {
+                        state.toggle_magnifier();
+                        true
+                    }
+                    ScreenAct::Screenshot => {
+                        state.open_region_for_program();
+                        true
+                    }
+                }
+            };
+            let _ = reply.try_send(done);
             false
         }
         TrayEvent::ShowRun(caller) => {

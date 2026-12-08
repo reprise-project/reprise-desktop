@@ -5144,6 +5144,7 @@ dependencies = [
  "reprise-fonts",
  "reprise-imageviewer",
  "reprise-import",
+ "reprise-magnifier",
  "reprise-netagent",
  "reprise-network",
  "reprise-notepad",
@@ -5155,6 +5156,7 @@ dependencies = [
  "reprise-printers",
  "reprise-schedtasks",
  "reprise-screenrecorder",
+ "reprise-screenshot",
  "reprise-settings",
  "reprise-sound",
  "reprise-taskmgr",
@@ -5408,6 +5410,13 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "zeroize",
+]
+
+[[package]]
+name = "reprise-magnifier"
+version = "0.1.0"
+dependencies = [
+ "reprisebus",
 ]
 
 [[package]]
@@ -5685,6 +5694,13 @@ dependencies = [
 
 [[package]]
 name = "reprise-screenrecorder"
+version = "0.1.0"
+dependencies = [
+ "reprisebus",
+]
+
+[[package]]
+name = "reprise-screenshot"
 version = "0.1.0"
 dependencies = [
  "reprisebus",
