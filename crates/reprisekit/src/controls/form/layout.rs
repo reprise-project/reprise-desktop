@@ -370,6 +370,24 @@ impl Form {
         }
     }
 
+    /// How the pointer and the reader measure check box and radio labels for `text` at logical
+    /// `px`: at the last draw's scale, in a [`Form::choice_room`] made into `room` on first use.
+    pub(super) fn choice_text<'a>(
+        &self,
+        text: &'a TextRenderer,
+        px: u32,
+        room: &'a std::cell::OnceCell<ChoiceRoom>,
+    ) -> ChoiceText<'a> {
+        let s = self.rendered.scale.get().max(1);
+        let px = px * s as u32;
+        ChoiceText {
+            text,
+            px,
+            s,
+            room: Some(room.get_or_init(|| self.choice_room(text, px))),
+        }
+    }
+
     /// The rect item `id` was last drawn in, on the surface: its rect grown with the text and
     /// moved to the form's origin and by its indent. For a host that draws over an item.
     pub fn rect(&self, id: &str) -> Option<Rect> {
@@ -521,20 +539,23 @@ pub(super) fn check_label_rect(
     Rect::new(r.x + x, y, w, r.height)
 }
 
-/// What check box label `label`'s lines cover, each `w(line)` wide.
+/// What check box label `label`'s lines cover, a line starting at x `from` `w(from, line)` wide.
 pub(super) fn check_label_area(
     r: Rect,
     label: &str,
     cm: &ControlMetrics,
-    w: impl Fn(&str) -> i32,
+    w: impl Fn(i32, &str) -> i32,
 ) -> Rect {
     let n = label.split('\n').count();
+    let line = |k: usize, l: &str| {
+        let lr = check_label_rect(r, k, n, cm, 0);
+        Rect::new(lr.x, lr.y, w(lr.x, l), lr.height)
+    };
     let mut lines = label.split('\n').enumerate();
-    let first = lines.next().map_or(0, |(_, l)| w(l));
-    let start = check_label_rect(r, 0, n, cm, first);
-    lines.fold(start, |area, (k, l)| {
-        area.union(&check_label_rect(r, k, n, cm, w(l)))
-    })
+    let start = lines
+        .next()
+        .map_or(check_label_rect(r, 0, n, cm, 0), |(k, l)| line(k, l));
+    lines.fold(start, |area, (k, l)| area.union(&line(k, l)))
 }
 
 /// A radio button's circle: `cm.radio` px square at its item rect's top,
@@ -560,6 +581,60 @@ pub(super) fn radio_label_rect(r: Rect, cm: &ControlMetrics, w: i32) -> Rect {
         w,
         r.height.max(cm.radio).max(line),
     )
+}
+
+/// How check box and radio labels measure for the pointer, the reader and the label tip, as
+/// drawing measures them: at device text size `px` on a scale `s` canvas, and cut where drawing
+/// cuts them ([`ChoiceRoom::cut`]).
+pub(super) struct ChoiceText<'a> {
+    pub text: &'a TextRenderer,
+    pub px: u32,
+    pub s: i32,
+    pub room: Option<&'a ChoiceRoom>,
+}
+
+impl ChoiceText<'_> {
+    /// The logical px item `i`'s label line `line` starting at `from` covers: its text and 2 px
+    /// past its end for the focus ring, up to where drawing cuts it.
+    fn width(&self, i: usize, from: i32, line: &str) -> i32 {
+        let s = self.s.max(1);
+        let plain = crate::text::split_mnemonic(line).0;
+        let w = (self.text.measure(&plain, false, self.px) + s - 1) / s + 2;
+        let cut = self.room.and_then(|r| r.cut(i, from));
+        cut.map_or(w, |c| w.min((c - from).max(0)))
+    }
+}
+
+/// Check box `it`, item `i`, placed at `r`: its box and what its label lines cover
+/// ([`ChoiceText::width`]). A reader's node spans both; the pointer takes either.
+pub(super) fn check_parts(
+    it: &Item,
+    i: usize,
+    r: Rect,
+    label: &str,
+    cm: &ControlMetrics,
+    m: &ChoiceText,
+) -> [Rect; 2] {
+    [
+        check_box(r, cm, glyph_dy(it, r)),
+        check_label_area(r, label, cm, |from, l| m.width(i, from, l)),
+    ]
+}
+
+/// Radio `it`, item `i`, placed at `r`: its circle and label, as [`check_parts`].
+pub(super) fn radio_parts(
+    it: &Item,
+    i: usize,
+    r: Rect,
+    label: &str,
+    cm: &ControlMetrics,
+    m: &ChoiceText,
+) -> [Rect; 2] {
+    let lr = radio_label_rect(r, cm, 0);
+    [
+        radio_box(r, cm, glyph_dy(it, r)),
+        Rect::new(lr.x, lr.y, m.width(i, lr.x, label), lr.height),
+    ]
 }
 
 /// The rects and fit kinds a check box's or radio's label is bounded by, as laid out.

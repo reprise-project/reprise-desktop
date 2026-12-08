@@ -361,6 +361,9 @@ struct Rendered {
     flow: RefCell<Vec<(usize, i32)>>,
     /// The labels the last draw ended in an ellipsis, by item, and by row in a list box.
     ellipsized: RefCell<Vec<(usize, Option<usize>)>>,
+    /// What each check box and radio the last draw drew covers with its box and label
+    /// ([`layout::check_parts`]), by item, from its rect's origin: the label tip's hit shape.
+    choice_labels: RefCell<Vec<(usize, Rect)>>,
     #[cfg(test)]
     renders: Cell<usize>,
 }

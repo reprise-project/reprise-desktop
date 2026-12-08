@@ -21,9 +21,7 @@ use std::borrow::Cow;
 use crate::textedit::mask::BULLET;
 
 use super::field::visible_from;
-use super::layout::{
-    check_box, check_label_area, glyph_dy, icon_list_layout, radio_box, radio_label_rect,
-};
+use super::layout::{check_parts, icon_list_layout, radio_parts};
 use super::{Control, Form, Indent};
 
 impl Form {
@@ -64,6 +62,8 @@ impl Form {
         let mut focus = None;
         let cm = self.rendered.controls.get();
         let text = text.dialog(self.font);
+        let room = std::cell::OnceCell::new();
+        let choice = || self.choice_text(text, px, &room);
         for (i, it) in self.items.iter().enumerate() {
             if let Some((from, c)) = clip.take() {
                 tree.clip(from, c);
@@ -139,14 +139,9 @@ impl Form {
                     enabled,
                     mixed,
                 } => {
-                    let lw = |l: &str| text.measure(&crate::text::split_mnemonic(l).0, false, px);
-                    let cm = self.rendered.controls.get();
-                    let b = check_box(r, &cm, glyph_dy(it, r)).union(&check_label_area(
-                        r,
-                        l,
-                        &cm,
-                        |l| lw(l) + 2,
-                    ));
+                    let [b, l_r] =
+                        check_parts(it, i, r, l, &self.rendered.controls.get(), &choice());
+                    let b = b.union(&l_r);
                     let l = &l.replace('\n', " ");
                     let state = match (mixed, checked) {
                         (Some(true), _) => accesskit::Toggled::Mixed,
@@ -161,10 +156,9 @@ impl Form {
                     enabled,
                     ..
                 } => {
-                    let lw = text.measure(&crate::text::split_mnemonic(l).0, false, px);
-                    let cm = self.rendered.controls.get();
-                    let b =
-                        radio_box(r, &cm, glyph_dy(it, r)).union(&radio_label_rect(r, &cm, lw + 2));
+                    let [b, l_r] =
+                        radio_parts(it, i, r, l, &self.rendered.controls.get(), &choice());
+                    let b = b.union(&l_r);
                     let n = access::toggle(Role::RadioButton, b, l, (*checked).into(), *enabled);
                     (tree.push(up, key, renamed(it, n)), None)
                 }
