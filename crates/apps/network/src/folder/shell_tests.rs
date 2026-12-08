@@ -77,6 +77,7 @@ fn snapshot() -> nm::Snapshot {
 fn folder(ctx: &Ctx) -> Folder {
     let s = snapshot();
     let mut f = Folder::new();
+    f.interface = reprisekit::interfaces::interface_of(&ctx.theme);
     f.follow_look(&s, ctx);
     f.refresh(&s, None);
     f
@@ -743,6 +744,7 @@ fn at_200_percent_the_glass_folder_pins_its_grown_rows() {
             ctx.theme = ctx.theme.with_text_size(200);
             ctx.size = (2 * CLIENT.0, 2 * CLIENT.1);
             let mut f = Folder::new();
+            f.interface = reprisekit::interface::Interface::Glass;
             f.follow_look(&s, &ctx);
             f.icon_px = listview::icon_px(ctx.theme.text);
             f.refresh(&s, None);

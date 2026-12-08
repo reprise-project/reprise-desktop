@@ -1387,40 +1387,30 @@ mod tests {
         let badge = neticon::draw(NetIcon::Wireless(2), true);
         f.refresh(&s, Some(badge.clone()));
         assert_eq!(f.list.view.rows[2].icon.as_deref(), Some(&badge));
-        assert_eq!(
-            f.list.view.rows[0].icon.as_deref(),
-            Some(&neticon::draw(status::device_icon(&wireless()), false))
-        );
-        f.icon_scale = 2;
-        f.refresh(&s, None);
-        let sharp = neticon::draw32(status::device_icon(&wireless()), false).at_scale(2);
-        assert_eq!(
-            f.list.view.rows[0].icon.as_deref(),
-            Some(&sharp),
-            "at scale 2 the 16 px row wears the 32 px art"
-        );
-        f.icon_scale = 3;
-        f.refresh(&s, None);
-        assert_eq!(
-            f.list.view.rows[0].icon.as_deref(),
-            Some(&sharp),
-            "at scale 3 the 32 px art still fills the 16 px slot"
-        );
-        f.interface = Interface::Glass;
         let art = reprisekit::trayart::TrayArt::Net {
             icon: status::device_icon(&wireless()),
             vpn: false,
             limited: false,
         };
-        for scale in [1, 2] {
-            f.icon_scale = scale;
-            f.refresh(&s, None);
-            let glass = reprisekit::interfaces::tray_art(Interface::Glass, art, 16 * scale);
-            assert_eq!(
-                f.list.view.rows[0].icon.as_deref(),
-                glass.map(|c| c.at_scale(scale)).as_ref(),
-                "under Glass the row wears the notification area's picture at scale {scale}"
-            );
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            f.interface = i;
+            for scale in [1, 2, 3] {
+                f.icon_scale = scale;
+                f.refresh(&s, None);
+                let icon = f.list.view.rows[0].icon.as_deref().expect("a device icon");
+                assert_eq!(
+                    (icon.width, icon.device_size().0),
+                    (16, 16 * scale as u32),
+                    "under {i:?} at scale {scale} the {} px art fills the 16 px slot",
+                    16 * scale
+                );
+                let drawn = reprisekit::interfaces::tray_art(i, art, 16 * scale);
+                assert_eq!(
+                    Some(icon),
+                    drawn.map(|c| c.at_scale(scale)).as_ref(),
+                    "under {i:?} the row wears the notification area's picture at scale {scale}"
+                );
+            }
         }
         f.interface = Interface::Classic;
         f.icon_scale = 1;
@@ -1732,6 +1722,7 @@ mod tests {
             ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
             for (name, row) in [("device", 0), ("vpn", 2)] {
                 let mut f = Folder::new();
+                f.interface = i;
                 // The home link names $USER.
                 if let Body::Links(rows) = &mut f.pane.sections[OTHER].body {
                     rows[1].text = "Home".into();
@@ -1765,6 +1756,7 @@ mod tests {
             ctx.theme = reprisekit::interfaces::theme_for(i).with_text_size(200);
             ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
             let mut f = Folder::new();
+            f.interface = i;
             if let Body::Links(rows) = &mut f.pane.sections[OTHER].body {
                 rows[1].text = "Home".into();
             }

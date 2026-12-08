@@ -247,6 +247,10 @@ fn write_scale(n: i32) {
         &format!("reprisekit-gallery-blue-tray@{}.png", n.max(1)),
     );
     write_preview(
+        || tray_pages::render_classic_tray(n.max(1)),
+        &format!("reprisekit-gallery-classic-tray@{}.png", n.max(1)),
+    );
+    write_preview(
         || render_onyx_orb(n.max(1)),
         &format!("reprisekit-gallery-onyx-orb@{}.png", n.max(1)),
     );
@@ -778,6 +782,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
         "reprisekit-gallery-stats-panel.png",
     );
     write_volume_popups(with_blue, 1);
+    write_preview(
+        || tray_pages::render_classic_tray(1),
+        "reprisekit-gallery-classic-tray@1.png",
+    );
     write_preview(
         || gallery_crumbs::render(1),
         "reprisekit-gallery-breadcrumb@1.png",

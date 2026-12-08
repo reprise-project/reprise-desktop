@@ -8,7 +8,7 @@ use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, ColorScheme};
 use crate::trayart::TrayArt;
 
-/// `art` as the compositor draws its own cell in Classic and Blue, `px` square; None for a
+/// `art` as a plain cell where the interface draws no picture of its own, `px` square; None for a
 /// program's item, which brings its own picture.
 pub fn draw(art: TrayArt, px: i32) -> Option<Canvas> {
     Some(match art {

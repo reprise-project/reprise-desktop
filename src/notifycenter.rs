@@ -632,8 +632,12 @@ mod tests {
             toggle(&mut h.state, &out, Rect::new(1000, 740, 16, 28));
         }
         let icon = header(&h);
-        let mid = icon.get(icon.width as i32 / 2, icon.height as i32 / 2);
-        assert_eq!(mid, 0xFF00_00FF, "Classic draws the sent icon");
+        let classic = reprisekit::interfaces::tray_art(
+            reprisekit::interface::Interface::Classic,
+            reprisekit::trayart::TrayArt::Phone,
+            icon.width as i32,
+        );
+        assert_eq!(Some(&*icon), classic.as_ref(), "and Classic its own");
     }
 
     #[test]

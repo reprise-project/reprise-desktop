@@ -1143,9 +1143,13 @@ mod tests {
         };
         let classic = battery(&s);
         let src = crate::icon_for(&laptop(), &Settings::default());
-        assert_eq!(classic.0, Some(powericon::draw_at(src, 32)));
+        let at = |i, px| interfaces::tray_art(i, TrayArt::Power(src), px);
+        assert_eq!(
+            classic,
+            (at(Interface::Classic, 32), at(Interface::Classic, 64))
+        );
         s.follow_interface(Interface::Glass);
-        let art = |px| interfaces::tray_art(Interface::Glass, TrayArt::Power(src), px);
+        let art = |px| at(Interface::Glass, px);
         assert_eq!(battery(&s), (art(32), art(64)), "at 32 px and for scale 2");
         s.restyle(true);
         assert_eq!(battery(&s), (art(32), art(64)), "a new layout keeps it");

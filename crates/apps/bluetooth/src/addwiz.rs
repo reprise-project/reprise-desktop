@@ -758,8 +758,10 @@ mod tests {
         assert!(drawn.is_some());
         assert_eq!(header(&w), drawn);
         w.follow_interface(Interface::Classic);
-        assert_eq!(header(&w), Some(bticon::draw32(true)));
-        assert_eq!(header(&at_search(&t())), Some(bticon::draw32(true)));
+        let classic = interfaces::tray_art(Interface::Classic, art, 32);
+        assert_ne!(classic, drawn);
+        assert_eq!(header(&w), classic);
+        assert_eq!(header(&at_search(&t())), classic);
     }
 
     #[test]

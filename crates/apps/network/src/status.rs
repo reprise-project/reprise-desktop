@@ -661,7 +661,15 @@ mod tests {
         s.refresh(&off);
         let after = picture_of(&s.sheet.pages[TAB_SUPPORT], "conn_icon");
         assert_ne!(before, after, "the icon follows the state");
-        assert_eq!(after, neticon::draw32(NetIcon::WiredUnplugged, false));
+        let art = |px| {
+            let art = TrayArt::Net {
+                icon: NetIcon::WiredUnplugged,
+                vpn: false,
+                limited: false,
+            };
+            interfaces::tray_art(Interface::Classic, art, px)
+        };
+        assert_eq!(Some(after), art(32));
         let sharp = match &s.sheet.pages[TAB_SUPPORT]
             .item("conn_icon")
             .unwrap()
@@ -670,11 +678,7 @@ mod tests {
             Control::Picture { sharp, .. } => sharp.clone(),
             other => panic!("conn_icon is {other:?}"),
         };
-        assert_eq!(
-            sharp,
-            Some(neticon::draw_at(NetIcon::WiredUnplugged, false, 64)),
-            "and its drawing for scale 2"
-        );
+        assert_eq!(sharp, art(64), "and its drawing for scale 2");
     }
 
     #[test]
