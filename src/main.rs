@@ -549,7 +549,8 @@ fn run(
         tray::settings::Appearance::live(&state).gtk_theme(),
     );
     if let Some(cmd) = startup {
-        spawn::spawn(cmd, &state.env, None);
+        let bare = spawn::Launch::at_login();
+        spawn::spawn(cmd, &state.env, Some(&bare));
     }
     state.config_file = config_file;
     darkmode::config_changed(&mut state);

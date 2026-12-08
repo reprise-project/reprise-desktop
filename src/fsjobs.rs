@@ -71,6 +71,11 @@ pub fn setup(state: &mut State) {
     }
 }
 
+/// `answer` run as of turn count `turns`, when its job was queued ([`State::as_of`]).
+fn as_of(turns: u64, answer: OnLoop) -> OnLoop {
+    Box::new(move |state: &mut State| state.as_of(turns, answer))
+}
+
 /// Run one finished job under a guard, so a panic leaves later jobs to run.
 fn run_one(run: OnLoop, state: &mut State) {
     let ran = crate::crash::guarded(|| run(state));
@@ -341,13 +346,15 @@ where
 }
 
 impl State {
-    /// Run `work` on a thread; what it returns runs on the loop afterwards. Without
-    /// the channel it runs inline; returns false only if the thread fails to spawn
-    /// and the work is lost.
+    /// Run `work` on a thread; what it returns runs on the loop afterwards, as of the turn count
+    /// now ([`State::as_of`]). Without the channel it runs inline; returns false only if the
+    /// thread fails to spawn and the work is lost.
     pub fn spawn_fs_job<W>(&mut self, work: W) -> bool
     where
         W: FnOnce() -> OnLoop + Send + 'static,
     {
+        let turns = self.turns.at_act();
+        let work = move || as_of(turns, work());
         let Some(tx) = self.fsjobs.tx.clone() else {
             work()(self);
             return true;
@@ -365,6 +372,8 @@ impl State {
     where
         W: FnOnce(&Gate) -> OnLoop + Send + 'static,
     {
+        let turns = self.turns.at_act();
+        let work = move |gate: &Gate| as_of(turns, work(gate));
         let Some(tx) = self.fsjobs.tx.clone() else {
             work(&Gate::default())(self);
             return true;
@@ -431,6 +440,8 @@ impl State {
     where
         W: FnOnce() -> OnLoop + Send + 'static,
     {
+        let turns = self.turns.at_act();
+        let work = move || as_of(turns, work());
         let Some(tx) = self.fsjobs.tx.clone() else {
             // On a thread a panic would end only the job.
             match crate::crash::guarded(work) {
@@ -479,6 +490,15 @@ mod tests {
         h.state
             .spawn_job(move || Box::new(move |_: &mut State| set.store(true, Ordering::Release)));
         assert!(ran.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn a_job_answer_that_panics_leaves_later_launches_stamped_at_the_current_count() {
+        let mut h = crate::harness::Harness::new();
+        h.state
+            .spawn_job(|| Box::new(|_: &mut State| panic!("a bug")));
+        h.state.turns.input_to(None);
+        assert_eq!(h.state.new_launch().turns, h.state.turns.count());
     }
 
     #[test]

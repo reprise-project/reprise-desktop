@@ -46,9 +46,14 @@ pub fn input() -> Input {
     }
 }
 
-/// Starts the child with `input` and returns its pick, or a cancel when it fails or is killed;
-/// `started` hears its pid first. Blocks until the child exits.
-fn run_child(env: &crate::spawn::SessionEnv, input: &Input, started: impl FnOnce(i32)) -> Output {
+/// Starts the child with `input`, its launch at turn count `turns`, and returns its pick, or a
+/// cancel when it fails or is killed; `started` hears its pid first. Blocks until it exits.
+fn run_child(
+    env: &crate::spawn::SessionEnv,
+    input: &Input,
+    turns: u64,
+    started: impl FnOnce(i32),
+) -> Output {
     let text = match toml::to_string(input) {
         Ok(t) => t,
         Err(e) => {
@@ -56,7 +61,7 @@ fn run_child(env: &crate::spawn::SessionEnv, input: &Input, started: impl FnOnce
             return Output::default();
         }
     };
-    let mut child = match crate::spawn::spawn_piped(&["reprise-portal", "--file"], env) {
+    let mut child = match crate::spawn::spawn_piped(&["reprise-portal", "--file"], env, turns) {
         Ok(Some(c)) => c,
         Ok(None) => return Output::default(),
         Err(e) => {
@@ -120,11 +125,11 @@ impl State {
             pidfd: None,
         });
         let input = input();
-        let env = self.env.clone();
+        let (env, turns) = (self.env.clone(), self.turns.at_act());
         let to_loop = self.fsjobs.sender();
         // The thread waits for as long as the child runs.
         let started = self.spawn_job(move || {
-            let out = run_child(&env, &input, |p| {
+            let out = run_child(&env, &input, turns, |p| {
                 let pidfd = (crate::hang::process_pidfd(p))
                     .map_err(|e| log::warn!("browse: no pidfd for pid {p}: {e}"))
                     .ok()
@@ -303,7 +308,7 @@ mod tests {
             over: run,
             pidfd: None,
         });
-        crate::mapfocus::grant(pid);
+        crate::mapfocus::grant(pid, h.state.turns.count());
         let mut c = h.connect_as(pid);
         let t = h.map_toplevel(&mut c, "reprise", 400, 300);
         (run, c, t)
@@ -456,15 +461,17 @@ mod tests {
         );
     }
 
-    #[test]
-    fn browse_pressed_twice_before_the_child_maps_starts_one_child() {
+    const ALT: u32 = 56;
+    const B: u32 = 48;
+
+    /// A harness whose `reprise-portal` is a script in folder `name` that notes its start in
+    /// the file returned, then sleeps.
+    fn sleeping_portal(name: &str) -> (Harness, std::path::PathBuf, std::path::PathBuf) {
         use std::os::unix::fs::PermissionsExt;
-        const ALT: u32 = 56;
-        const B: u32 = 48;
         let mut h = Harness::new();
         crate::fsjobs::setup(&mut h.state);
         h.output("o", 1024, 768);
-        let dir = crate::harness::scratch().join(format!("browse-twice-{}", std::process::id()));
+        let dir = crate::harness::scratch().join(format!("{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let started = dir.join("started");
         let _ = std::fs::remove_file(&started);
@@ -477,6 +484,31 @@ mod tests {
         std::fs::set_permissions(&portal, std::fs::Permissions::from_mode(0o755)).unwrap();
         let path = std::env::var("PATH").unwrap_or_default();
         (h.state.env.login).push(("PATH", format!("{}:{path}", dir.display())));
+        (h, dir, started)
+    }
+
+    #[test]
+    fn the_child_is_recorded_at_the_turn_count_of_the_browse_press() {
+        let (mut h, dir, _) = sleeping_portal("browse-stamp");
+        h.state.open_dialog(Dialog::run(&[]));
+        h.key(ALT, true);
+        h.key(B, true);
+        let at_press = h.state.turns.count();
+        h.key(B, false);
+        h.key(ALT, false);
+        h.until("the child starts", |s| {
+            s.dialogs.browsing.first().and_then(|b| b.pid).is_some()
+        });
+        let pid = h.state.dialogs.browsing[0].pid.expect("its pid");
+        let launch = crate::mapfocus::take_recorded_launch(&[pid], None, at_press);
+        assert_eq!(launch.map(|l| l.turns), Some(at_press));
+        h.state.close_all_dialogs();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn browse_pressed_twice_before_the_child_maps_starts_one_child() {
+        let (mut h, dir, started) = sleeping_portal("browse-twice");
         let starts = || {
             std::fs::read_to_string(&started)
                 .map(|s| s.lines().count())

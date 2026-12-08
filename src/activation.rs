@@ -1,8 +1,8 @@
 //! xdg-activation-v1. A trusted token focuses the window; any other only flags
-//! the taskbar button. Trust is stamped at mint ([`Trust`]), or granted by [`Raises`]. A client's
-//! token raises a window only until the user turns to another program ([`token_raises`],
-//! [`Turns`]), except a first map by another program than the minter ([`Minter`]), a launched
-//! process, which keeps the token's whole lifetime since a slow launch needs it.
+//! the taskbar button. Trust is stamped at mint ([`Trust`]), or granted by [`Raises`]. A token
+//! raises a window only until the user turns to another program ([`token_raises`], [`Turns`]),
+//! except a client's token for a first map by another program than the minter ([`Minter`]), a
+//! launched process, which keeps the token's whole lifetime since a slow launch needs it.
 
 use std::time::{Duration, Instant};
 
@@ -28,14 +28,14 @@ const TOKEN_LIFETIME: Duration = Duration::from_secs(30);
 /// The most live tokens one client holds; Smithay drops a token `token_created` refuses.
 const TOKENS_PER_CLIENT: usize = 32;
 
-/// Why a token is trusted, stamped at mint.
+/// Why a token is trusted, stamped at mint with [`Turns::count`] then.
 #[derive(Debug)]
 enum Trust {
-    /// Reprise minted it for the user's own act: a launch, a tray click, a notification action.
-    Reprise,
-    /// A client's token minted on the user's input (`minter`), or one Reprise minted for a process
-    /// the keyboard's holder started (no `minter`); it raises a window while [`Turns::count`] is
+    /// Reprise minted it for the user's own act (a launch, a tray click, a notification action)
+    /// or for a process the keyboard's holder started; it raises a window while the count is
     /// `turns`.
+    Reprise { turns: u64 },
+    /// A client's token minted on the user's input.
     Input { turns: u64, minter: Option<Minter> },
 }
 
@@ -75,9 +75,9 @@ pub struct Ask {
 
 /// Whether a `live` token minted with `trust` (None: untrusted or revoked) focuses a window of
 /// program `window` when the user has turned to another program `turns` times ([`Turns`]), and
-/// for how long. Reprise's token does for its lifetime, as does a client's for a window's first
-/// map (not yet `mapped`) by another program than the minter; otherwise a client's does while the
-/// user has not turned since mint.
+/// for how long. A client's token does for its lifetime for a window's first map (not yet
+/// `mapped`) by another program than the minter; otherwise a token does while the user has not
+/// turned since mint.
 fn token_raises(
     trust: Option<&Trust>,
     live: bool,
@@ -86,7 +86,6 @@ fn token_raises(
     turns: u64,
 ) -> Option<Hold> {
     match trust.filter(|_| live)? {
-        Trust::Reprise => Some(Hold::Lifetime),
         Trust::Input { minter, .. }
             if !mapped
                 && minter
@@ -95,7 +94,7 @@ fn token_raises(
         {
             Some(Hold::Lifetime)
         }
-        Trust::Input { turns: at_mint, .. } => {
+        Trust::Input { turns: at_mint, .. } | Trust::Reprise { turns: at_mint } => {
             (*at_mint == turns).then_some(Hold::WhileTurns(turns))
         }
     }
@@ -158,7 +157,13 @@ pub struct Turns {
     count: u64,
     /// When the last press or key went to a client.
     client_input: Option<Instant>,
+    /// The count when the act whose job answer runs now queued it ([`State::as_of`]).
+    act: Option<u64>,
 }
+
+/// The count before the user's first press or key: a start the session makes on its own is
+/// stamped with it ([`crate::spawn::Launch::at_login`]).
+pub const LOGIN_TURNS: u64 = 0;
 
 impl Turns {
     /// The user's press or key goes to `client`, or to Reprise for None. A press counts before
@@ -171,6 +176,8 @@ impl Turns {
         self.moved_to(client.map(|c| c.id()), portal);
     }
 
+    /// What a turn is. A key into the window that kept the keyboard after a key to Reprise (a
+    /// launch by key) is one, so that launch's window opens behind (docs/security.md "Focus").
     fn moved_to(&mut self, client: Option<ClientId>, portal: impl FnOnce() -> bool) {
         if self.last.as_ref() == Some(&client) || portal() {
             return;
@@ -181,6 +188,12 @@ impl Turns {
 
     pub fn count(&self) -> u64 {
         self.count
+    }
+
+    /// The count a launch or token made now carries: the act's that queued the job whose answer
+    /// runs now, else the current one.
+    pub fn at_act(&self) -> u64 {
+        self.act.unwrap_or(self.count)
     }
 
     /// Moves the last press or key into a client `by` into the past.
@@ -521,19 +534,24 @@ fn prune(activation: &mut XdgActivationState) {
 }
 
 impl State {
-    /// A token for the user's act on Reprise itself: it raises a window for its whole lifetime.
+    /// A token for the user's act on Reprise itself, or for a process the keyboard's holder
+    /// started: it raises a window only until the user turns to another program
+    /// ([`token_raises`]). Minted after the act's own press or key counted ([`Turns::input_to`]).
     pub fn new_activation_token(&mut self) -> String {
-        self.mint(Trust::Reprise)
+        let turns = self.turns.at_act();
+        self.mint(Trust::Reprise { turns })
     }
 
-    /// A token for a process the keyboard's holder started: it raises a window already mapped
-    /// only until the user turns to another program ([`token_raises`]).
-    pub fn new_holder_token(&mut self) -> String {
-        let turns = self.turns.count();
-        self.mint(Trust::Input {
-            turns,
-            minter: None,
-        })
+    /// Runs `answer`, a job's answer to an act made at turn count `turns`: what it launches or
+    /// mints carries the act's count, so a turn made while the job ran counts against it.
+    /// A panic in `answer` still puts the outer count back before it unwinds on.
+    pub fn as_of(&mut self, turns: u64, answer: impl FnOnce(&mut State)) {
+        let outer = self.turns.act.replace(turns);
+        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| answer(self)));
+        self.turns.act = outer;
+        if let Err(panic) = ran {
+            std::panic::resume_unwind(panic);
+        }
     }
 
     fn mint(&mut self, trust: Trust) -> String {
@@ -588,8 +606,9 @@ impl State {
     /// A token for a program started now, marked by key when the last input was a keystroke.
     pub fn new_launch(&mut self) -> crate::spawn::Launch {
         crate::spawn::Launch {
-            token: self.new_activation_token(),
+            token: Some(self.new_activation_token()),
             by_key: self.key_input.last_key_input,
+            turns: self.turns.at_act(),
         }
     }
 
@@ -808,7 +827,7 @@ impl State {
         off: OffBus,
     ) {
         let handoff = reprisebus::instance::Handoff {
-            token: Some(launch.token.clone()),
+            token: launch.token.clone(),
             by_key: launch.by_key,
         };
         let terminal = self.config.terminal.clone();
@@ -1334,10 +1353,7 @@ pub(crate) mod tests {
             turns: 4,
             minter: Some(own.clone()),
         };
-        let holder = Trust::Input {
-            turns: 4,
-            minter: None,
-        };
+        let reprise = Trust::Reprise { turns: 4 };
         let (live, mapped) = (true, true);
         let (own, other) = (Some(&own), Some(&other));
         let turns = Some(Hold::WhileTurns(4));
@@ -1368,22 +1384,24 @@ pub(crate) mod tests {
             "a launched program's window already mapped"
         );
         assert_eq!(
-            token_raises(Some(&holder), live, !mapped, own, 5),
-            Some(Hold::Lifetime),
-            "a first map with the token minted for a process the keyboard's holder started"
-        );
-        assert_eq!(
-            token_raises(Some(&Trust::Reprise), live, mapped, own, 5),
-            Some(Hold::Lifetime),
+            token_raises(Some(&reprise), live, mapped, own, 4),
+            turns,
             "Reprise's token, from a tray click"
         );
+        for mapped in [mapped, !mapped] {
+            assert_eq!(
+                token_raises(Some(&reprise), live, mapped, other, 5),
+                None,
+                "Reprise's token after the user turned, for a launch's first map too"
+            );
+        }
         assert_eq!(
             token_raises(Some(&input), !live, mapped, own, 4),
             None,
             "expired"
         );
         assert_eq!(
-            token_raises(Some(&Trust::Reprise), !live, !mapped, own, 4),
+            token_raises(Some(&reprise), !live, !mapped, own, 4),
             None,
             "expired"
         );
@@ -2006,32 +2024,52 @@ pub(crate) mod tests {
         }
     }
 
-    fn add_tray_item(h: &mut Harness, item: crate::tray::TrayItem) {
+    /// Adds `item` to a headless tray; what Reprise sends the tray thread.
+    fn add_tray_item(
+        h: &mut Harness,
+        item: crate::tray::TrayItem,
+    ) -> async_channel::Receiver<crate::tray::TrayCommand> {
+        tray_event(h, crate::tray::TrayEvent::Added(item))
+    }
+
+    /// A headless tray's thread sends `event`; what Reprise sends that thread.
+    fn tray_event(
+        h: &mut Harness,
+        event: crate::tray::TrayEvent,
+    ) -> async_channel::Receiver<crate::tray::TrayCommand> {
         use std::os::fd::AsRawFd;
-        let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
-        tx.send(crate::tray::TrayEvent::Added(item)).expect("send");
+        let (tx, wake, heard) = crate::tray::headless(&mut h.state);
+        tx.send(event).expect("send");
         // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
         let n = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
         assert_eq!(n, 8);
         h.dispatch();
+        heard
     }
 
-    /// A click on the tray item `pid` serves; the press goes to Reprise.
-    fn click_tray_item(h: &mut Harness, pid: i32) {
-        click_item(h, chat_item(pid));
+    /// A click on the tray item `pid` serves; the press goes to Reprise. The token it sends.
+    fn click_tray_item(h: &mut Harness, pid: i32) -> String {
+        click_item(h, chat_item(pid))
     }
 
-    fn click_item(h: &mut Harness, item: crate::tray::TrayItem) {
-        add_tray_item(h, item);
+    fn click_item(h: &mut Harness, item: crate::tray::TrayItem) -> String {
+        let heard = add_tray_item(h, item);
         h.state.turns.input_to(None);
-        let click = crate::tray::TrayCommand::Click {
-            id: "chat".into(),
-            x: 0,
-            y: 0,
-            kind: crate::tray::ClickKind::Activate,
-            token: None,
-        };
-        crate::tray::send(&mut h.state, click);
+        let output = h.state.scene.outputs()[0].clone();
+        let icon = crate::raster::Rect::default();
+        crate::tray::click_item(
+            &mut h.state,
+            output,
+            "chat".into(),
+            icon,
+            (0, 0),
+            crate::input::BTN_LEFT,
+        );
+        let sent = std::iter::from_fn(|| heard.try_recv().ok()).find_map(|c| match c {
+            crate::tray::TrayCommand::Click { token, .. } => token,
+            _ => None,
+        });
+        sent.expect("the click sends a token")
     }
 
     #[test]
@@ -2103,16 +2141,271 @@ pub(crate) mod tests {
         assert!(flashing, "the new window's task button flashes");
     }
 
+    /// Another program's `busy` holds the keyboard after the user clicked it; from here on starts
+    /// are recorded as process `pid`.
+    fn busy_then_record(pid: i32) -> (Harness, (TestClient, Toplevel)) {
+        busy_under(pid, "")
+    }
+
+    /// [`busy_then_record`] under `config`, the pointer resting over `busy`.
+    fn busy_under(pid: i32, config: &str) -> (Harness, (TestClient, Toplevel)) {
+        let config = crate::config::Config::parse(config).expect("the config");
+        let mut h = Harness::with_config(config);
+        crate::fsjobs::setup(&mut h.state);
+        h.output("TEST-1", 1024, 768);
+        let mut other = h.connect();
+        let busy = h.map_toplevel(&mut other, "test.busy", 300, 200);
+        user_click(&mut h, &mut other, busy, Corner::BottomRight);
+        crate::spawn::record_as(pid);
+        (h, (other, busy))
+    }
+
+    /// Run, opened over `busy`, runs `true` as process `pid` on Enter.
+    fn run_by_enter(pid: i32) -> (Harness, (TestClient, Toplevel)) {
+        let (mut h, busy) = busy_then_record(pid);
+        h.state
+            .open_dialog(crate::dialog::Dialog::run(&["true".to_string()]));
+        tap(&mut h, ENTER);
+        h.until("the line runs", |_| !crate::spawn::recorded().is_empty());
+        (h, busy)
+    }
+
+    /// Process `pid` maps its first window: whether it took the keyboard. One that did not flashes.
+    fn first_window_focused(h: &mut Harness, pid: i32) -> bool {
+        let mut c = h.connect_as(pid);
+        let new = h.map_toplevel(&mut c, "test.new", 300, 200);
+        let focused = h.state.focused == Some(new.id);
+        let flashing = h.state.win(new.id).is_some_and(|w| w.attention.is_some());
+        assert!(focused || flashing, "a window mapped behind flashes");
+        focused
+    }
+
     #[test]
-    fn a_program_reprise_launched_focuses_its_first_window_after_the_user_turned() {
-        const PID: i32 = i32::MAX - 494;
-        let mut b = own_token_behind(i32::MAX - 495, false);
-        crate::mapfocus::grant(PID);
+    fn a_program_run_starts_takes_the_keyboard_as_its_first_window_maps() {
+        const PID: i32 = i32::MAX - 900;
+        let (mut h, _busy) = run_by_enter(PID);
+        assert!(first_window_focused(&mut h, PID));
+    }
+
+    #[test]
+    fn a_program_run_starts_maps_behind_after_a_click_into_another_program() {
+        const PID: i32 = i32::MAX - 901;
+        let (mut h, (mut other, busy)) = run_by_enter(PID);
+        user_click(&mut h, &mut other, busy, Corner::BottomRight);
+        assert!(!first_window_focused(&mut h, PID));
+        assert_eq!(h.state.focused, Some(busy.id), "busy keeps the keyboard");
+    }
+
+    #[test]
+    fn a_program_run_starts_takes_the_keyboard_after_the_pointer_only_moved() {
+        const PID: i32 = i32::MAX - 902;
+        let (mut h, (mut other, busy)) = run_by_enter(PID);
+        let w = h.state.win(busy.id).expect("busy");
+        let (x, y) = (
+            w.x + w.geom.client.width / 2,
+            w.y + w.geom.client.height / 2,
+        );
+        h.pointer_to(f64::from(x), f64::from(y));
+        h.pointer_to(f64::from(x + 20), f64::from(y + 10));
+        h.roundtrip(&mut other);
+        assert!(first_window_focused(&mut h, PID));
+    }
+
+    #[test]
+    fn the_shortcut_that_starts_a_program_is_no_turn_against_it() {
+        const PID: i32 = i32::MAX - 903;
+        let (mut h, _busy) = busy_then_record(PID);
+        h.key(KEY_LEFTMETA, true);
+        tap(&mut h, ENTER);
+        h.key(KEY_LEFTMETA, false);
+        assert_eq!(
+            crate::spawn::recorded(),
+            ["reprise-terminal"],
+            "Super+Return"
+        );
+        assert!(first_window_focused(&mut h, PID));
+    }
+
+    /// Keys `codes` down in order, then up in reverse.
+    fn press_chord(h: &mut Harness, codes: &[u32]) {
+        for &c in codes {
+            h.key(c, true);
+        }
+        for &c in codes.iter().rev() {
+            h.key(c, false);
+        }
+    }
+
+    const KEY_LEFTMETA: u32 = 125;
+
+    #[test]
+    fn a_program_run_starts_maps_behind_after_a_click_while_its_line_is_checked() {
+        const PID: i32 = i32::MAX - 913;
+        let (mut h, (mut other, busy)) = busy_then_record(PID);
+        h.state
+            .open_dialog(crate::dialog::Dialog::run(&["true".to_string()]));
+        tap(&mut h, ENTER);
+        assert!(!h.state.dialogs.checking.is_empty(), "the line is checked");
+        click_unturned(&mut h, busy);
+        h.roundtrip(&mut other);
+        assert_eq!(h.state.focused, Some(busy.id), "the click lands on busy");
+        h.until("the line runs", |_| !crate::spawn::recorded().is_empty());
+        assert!(!first_window_focused(&mut h, PID));
+    }
+
+    /// A click near `t`'s bottom right corner without turning the loop, so no job's answer lands
+    /// before it.
+    fn click_unturned(h: &mut Harness, t: Toplevel) {
+        use smithay::backend::input::{ButtonState, InputTime};
+        let w = h.state.win(t.id).expect("the window");
+        let r = w.geom.client;
+        let at = (
+            f64::from(w.x + r.x + r.width - 8),
+            f64::from(w.y + r.y + r.height - 8),
+        );
+        h.state
+            .with_source(crate::inputproto::InputSource::Physical, |s| {
+                s.pointer_to(at.into(), InputTime::now());
+                s.settle_pointer();
+                for state in [ButtonState::Pressed, ButtonState::Released] {
+                    s.handle_button(crate::input::BTN_LEFT, state, InputTime::now());
+                }
+            });
+    }
+
+    #[test]
+    fn a_launched_programs_next_window_takes_the_keyboard_after_its_first_was_clicked_and_closed() {
+        const PID: i32 = i32::MAX - 914;
+        let (mut h, _busy) = run_by_enter(PID);
+        let mut c = h.connect_as(PID);
+        let chooser = h.map_toplevel(&mut c, "test.chooser", 300, 200);
+        assert_eq!(h.state.focused, Some(chooser.id), "the first window");
+        user_click(&mut h, &mut c, chooser, Corner::TopLeft);
+        c.destroy(chooser);
+        h.roundtrip(&mut c);
+        let past_handover = crate::mapfocus::HANDOVER + std::time::Duration::from_millis(100);
+        h.run_for(past_handover.as_millis() as u64);
+        let main = h.map_toplevel(&mut c, "test.main", 300, 200);
+        assert_eq!(h.state.focused, Some(main.id));
+    }
+
+    #[test]
+    fn typing_on_into_the_window_kept_after_a_launch_by_key_is_a_turn() {
+        const PID: i32 = i32::MAX - 909;
+        let (mut h, (mut other, busy)) = busy_then_record(PID);
+        h.key(KEY_LEFTMETA, true);
+        tap(&mut h, ENTER);
+        h.key(KEY_LEFTMETA, false);
+        press_chord(&mut h, &[KEY_A]);
+        h.roundtrip(&mut other);
+        assert!(!first_window_focused(&mut h, PID));
+        assert_eq!(h.state.focused, Some(busy.id), "busy keeps the keyboard");
+    }
+
+    #[test]
+    fn a_modifier_only_chord_that_starts_a_program_is_input_to_reprise() {
+        const PID: i32 = i32::MAX - 910;
+        const KEY_LEFTSHIFT: u32 = 42;
+        const KEY_LEFTALT: u32 = 56;
+        let config = "[[keybinds]]\nkeys = \"Shift+Alt_L\"\naction = \"terminal\"\n";
+        let (mut h, (mut other, _busy)) = busy_under(PID, config);
+        press_chord(&mut h, &[KEY_LEFTSHIFT, KEY_LEFTALT]);
+        assert_eq!(crate::spawn::recorded(), ["reprise-terminal"]);
+        press_chord(&mut h, &[KEY_A]);
+        h.roundtrip(&mut other);
+        assert!(
+            !first_window_focused(&mut h, PID),
+            "typing on into busy is a turn"
+        );
+    }
+
+    #[test]
+    fn a_mouse_bind_that_starts_a_program_is_input_to_reprise() {
+        const PID: i32 = i32::MAX - 911;
+        const BTN_BACK: u32 = 0x113;
+        let config = "[[keybinds]]\nkeys = \"Super+Back\"\naction = \"terminal\"\n";
+        let (mut h, (mut other, _busy)) = busy_under(PID, config);
+        h.key(KEY_LEFTMETA, true);
+        h.button(BTN_BACK, true);
+        h.button(BTN_BACK, false);
+        h.key(KEY_LEFTMETA, false);
+        assert_eq!(crate::spawn::recorded(), ["reprise-terminal"]);
+        press_chord(&mut h, &[KEY_A]);
+        h.roundtrip(&mut other);
+        assert!(
+            !first_window_focused(&mut h, PID),
+            "typing on into busy is a turn"
+        );
+    }
+
+    #[test]
+    fn a_tablet_pad_button_that_starts_a_program_is_input_to_reprise() {
+        const PID: i32 = i32::MAX - 915;
+        let (mut h, (mut other, _busy)) = busy_then_record(PID);
+        h.state.pad_action(&crate::config::Action::Terminal);
+        assert_eq!(crate::spawn::recorded(), ["reprise-terminal"]);
+        press_chord(&mut h, &[KEY_A]);
+        h.roundtrip(&mut other);
+        assert!(
+            !first_window_focused(&mut h, PID),
+            "typing on into busy is a turn"
+        );
+    }
+
+    #[test]
+    fn a_run_box_a_program_asks_for_over_the_bus_is_no_turn() {
+        const PID: i32 = i32::MAX - 916;
+        let (mut h, _busy) = busy_then_record(PID);
+        let launch = h.state.new_launch();
+        assert!(crate::spawn::spawn("true", &h.state.env, Some(&launch)));
+        let before = h.state.turns.count();
+        tray_event(&mut h, crate::tray::TrayEvent::ShowRun(None));
+        assert_eq!(h.state.dialogs.views.len(), 1, "Run opens");
+        assert_eq!(h.state.turns.count(), before);
+        let taken = crate::mapfocus::take_recorded_launch(&[PID], None, before);
+        assert!(taken.is_some(), "the launch is still good");
+    }
+
+    #[test]
+    fn a_start_stamped_at_login_maps_behind_once_the_user_turned() {
+        const PID: i32 = i32::MAX - 912;
+        let (mut h, _busy) = busy_then_record(PID);
+        let at_login = crate::spawn::Launch::at_login();
+        assert!(crate::spawn::spawn("true", &h.state.env, Some(&at_login)));
+        assert!(!first_window_focused(&mut h, PID));
+    }
+
+    #[test]
+    fn a_tray_clicks_token_raises_its_window_until_a_click_into_another_window() {
+        const PID: i32 = i32::MAX - 905;
+        for turned in [false, true] {
+            let mut b = own_token_behind(PID, false);
+            let tray_token = click_tray_item(&mut b.h, PID);
+            let busy = b.busy.1;
+            if turned {
+                user_click(&mut b.h, &mut b.busy.0, busy, Corner::BottomRight);
+            }
+            b.app.activate(&tray_token, b.chat);
+            b.h.roundtrip(&mut b.app);
+            match turned {
+                true => assert!(b.flashed()),
+                false => assert_eq!(b.h.state.focused, Some(b.chat.id), "it raises"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_shown_on_a_tray_clicks_token_after_a_click_elsewhere_maps_behind() {
+        const PID: i32 = i32::MAX - 906;
+        let mut b = own_token_behind(PID, false);
+        let tray_token = click_tray_item(&mut b.h, PID);
         let busy = b.busy.1;
         user_click(&mut b.h, &mut b.busy.0, busy, Corner::BottomRight);
-        let mut c = b.h.connect_as(PID);
-        let new = b.h.map_toplevel(&mut c, "test.new", 300, 200);
-        assert_eq!(b.h.state.focused, Some(new.id));
+        let new = b.h.open_toplevel(&mut b.app, "test.new", |_| {});
+        map_with_token(&mut b.h, &mut b.app, &tray_token, new);
+        assert_eq!(b.h.state.focused, Some(busy.id), "busy keeps the keyboard");
+        let flashing = b.h.state.win(new.id).is_some_and(|w| w.attention.is_some());
+        assert!(flashing, "the new window's task button flashes");
     }
 
     const FLATPAK: &str = "org.example.Chat";

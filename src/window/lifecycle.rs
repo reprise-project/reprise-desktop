@@ -721,7 +721,7 @@ impl State {
             self.focused = None;
             self.toplevels.dirty = true;
             if let Some(l) = launch {
-                crate::mapfocus::give_back(l);
+                crate::mapfocus::give_back(l, self.turns.count());
             }
         }
         if self.hot_frame == Some(w) {

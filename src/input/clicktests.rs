@@ -303,3 +303,34 @@ fn a_right_click_on_start_offers_the_programs_folder_and_start_menu_settings_in_
         assert_eq!(crate::spawn::recorded(), ["reprise-settings"], "{look}");
     }
 }
+
+#[test]
+fn a_program_started_from_starts_menu_takes_the_keyboard_from_the_window_clicked_before() {
+    const PID: i32 = i32::MAX - 908;
+    let (mut h, mut c, a) = on_first_of_two("classic");
+    let w = h.state.win(a).expect("the window");
+    let r = w.geom.client;
+    let (x, y) = (w.x + r.x + r.width / 2, w.y + r.y + r.height / 2);
+    h.click(f64::from(x), f64::from(y));
+    h.roundtrip(&mut c);
+    assert_eq!(h.state.focused, Some(a), "the click lands on the window");
+    crate::spawn::record_as(PID);
+    click(
+        &mut h,
+        "Start's menu",
+        BTN_RIGHT,
+        true,
+        bar(|t| *t == TaskbarHit::Start),
+    );
+    click(
+        &mut h,
+        "Properties",
+        LEFT,
+        true,
+        row(|l, _| l == "Properties"),
+    );
+    assert_eq!(crate::spawn::recorded(), ["reprise-settings"]);
+    let mut settings = h.connect_as(PID);
+    let new = h.map_toplevel(&mut settings, "test.settings", 300, 200);
+    assert_eq!(h.state.focused, Some(new.id));
+}

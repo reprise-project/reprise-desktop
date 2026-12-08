@@ -393,6 +393,10 @@ impl State {
             self.ownership_changed(w);
         }
         if !takes {
+            // A launch it did not use is no launch to hand back when it withdraws.
+            if let Some(win) = self.win_mut(w) {
+                win.launch = None;
+            }
             log::info!(
                 "window {w:?} ({:?}, pid {new_pid:?}) maps behind the focused one",
                 self.win(w).map(|x| x.app_id()).unwrap_or_default()
@@ -544,7 +548,7 @@ impl State {
     /// A trusted token for a window opened for the process `lineage` and `session` describe while
     /// it holds the keyboard ([`crate::mapfocus::holds_focus`]) or runs in a multiplexer pane its
     /// terminal serves ([`crate::mapfocus::serves_multiplexer`]); None under the lock. It raises
-    /// a window already mapped only until the user turns to another program.
+    /// a window only until the user turns to another program.
     pub fn token_for_focus_holder(
         &mut self,
         lineage: &[i32],
@@ -562,7 +566,7 @@ impl State {
             && (crate::mapfocus::holds_focus(lineage, session, holder)
                 || (holder.and_then(|h| h.pid))
                     .is_some_and(|f| crate::mapfocus::serves_multiplexer(lineage, f)));
-        holds.then(|| self.new_holder_token())
+        holds.then(|| self.new_activation_token())
     }
 
     /// Stack `w` just under the focused window and everything it owns, and next

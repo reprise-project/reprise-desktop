@@ -556,6 +556,8 @@ impl State {
             self.drag_spend(spends);
         }
         if let Some(a) = chord {
+            // Its keys went to the client holding the keyboard; the chord itself is for Reprise.
+            self.turns.input_to(None);
             self.run_action(&a, 0);
         }
         self.aids_after_key();

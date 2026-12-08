@@ -855,7 +855,7 @@ pub(crate) fn publish_lock(state: &mut State) {
 
 /// Queue a command for the D-Bus thread, if the tray is up. A click or a
 /// menu row is the user acting on the item, so the window it opens takes
-/// focus until the user turns (`mapfocus::grant_asked`), and its process may raise a window it has
+/// focus until the user turns (`mapfocus::grant`), and its process may raise a window it has
 /// though it answers with a token of its own ([`crate::activation::Raises`]); for a sandboxed
 /// item its app may, since a sandboxed window takes no raise by process.
 pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
@@ -867,7 +867,7 @@ pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
     {
         let (pid, app) = (item.pid, item.app_id.clone().filter(|_| item.sandboxed));
         if let Some(pid) = pid {
-            crate::mapfocus::grant_asked(pid, state.turns.count());
+            crate::mapfocus::grant(pid, state.turns.at_act());
         }
         let app = app.and_then(|a| state.desktop_id_of(&a));
         state.grant_raise(app, pid);

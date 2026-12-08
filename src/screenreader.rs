@@ -103,6 +103,7 @@ impl State {
         }
         self.screen_reader_busy = true;
         let env = self.env.clone();
+        let bare = crate::spawn::Launch::bare(self.turns.at_act());
         let spawned = self.spawn_job(move || {
             let switched = match step(screenreader::running(), screenreader::installed()) {
                 Step::Stop(pids) => {
@@ -116,7 +117,7 @@ impl State {
                         Some(&screenreader::APP),
                         None,
                         &env,
-                        None,
+                        Some(&bare),
                     ) {
                         Ok(Some(_)) => match screenreader::wait_for(true, SETTLE) {
                             true => Switched::On,

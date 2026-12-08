@@ -19,12 +19,20 @@ thread_local! {
     /// Set by [`record`]: this thread's starts by log name, run in no process.
     static RECORDED: std::cell::RefCell<Option<Vec<String>>> =
         const { std::cell::RefCell::new(None) };
+    static RECORDED_PID: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
 }
 
 /// From here on, this thread's starts are only recorded; [`recorded`] lists them.
 #[cfg(test)]
 pub fn record() {
+    record_as(0);
+}
+
+/// [`record`], each start standing for process `pid`, whose launch `mapfocus` records (none for 0).
+#[cfg(test)]
+pub fn record_as(pid: i32) {
     RECORDED.set(Some(Vec::new()));
+    RECORDED_PID.set(pid);
 }
 
 #[cfg(test)]
@@ -408,7 +416,7 @@ fn publish(env: &SessionEnv, argv: Vec<String>, taken_over: impl FnOnce() -> boo
     c.args(&argv[1..]);
     // Not waited on: the tool round-trips the bus, and colour changes call this from the event
     // loop.
-    if let Err(e) = start(c, &argv[0], None) {
+    if let Err(e) = start(c, &argv[0], None, None) {
         log::warn!(
             "{}: {e}; bus-activated services may miss the change",
             argv[0]
@@ -528,7 +536,7 @@ pub fn theme_portal_gtk(env: &SessionEnv, theme: &str) {
         c.arg("-c").arg(format!(
             "systemctl --user daemon-reload && systemctl --user --no-block try-restart {PORTAL_GTK_UNIT}"
         ));
-        if let Err(e) = start(c, "restart xdg-desktop-portal-gtk", None) {
+        if let Err(e) = start(c, "restart xdg-desktop-portal-gtk", None, None) {
             log::warn!("{PORTAL_GTK_UNIT}: {e}; the print dialog keeps its theme");
         }
     }
@@ -935,11 +943,32 @@ fn run_waited(cmds: Vec<Vec<String>>) {
     }
 }
 
-/// A start the user asked for: its xdg-activation token, and whether the last input was a key.
+/// A start: the xdg-activation token of the user's act, whether the last input was a key, and the
+/// user's turn count then (`activation::Turns`), which its first window's launch keeps
+/// ([`crate::mapfocus::Launch::turns`]).
 #[derive(Clone, Debug)]
 pub struct Launch {
-    pub token: String,
+    pub token: Option<String>,
     pub by_key: bool,
+    pub turns: u64,
+}
+
+impl Launch {
+    /// A start without a token at turn count `turns`: its first window takes the keyboard only
+    /// until the user turns.
+    pub fn bare(turns: u64) -> Launch {
+        Launch {
+            token: None,
+            by_key: false,
+            turns,
+        }
+    }
+
+    /// [`Launch::bare`] for a start no user act made, stamped as at login
+    /// ([`crate::activation::LOGIN_TURNS`]) whenever it runs.
+    pub fn at_login() -> Launch {
+        Launch::bare(crate::activation::LOGIN_TURNS)
+    }
 }
 
 /// `cmd` as a `sh -c` process with the session's variables exported. `launch`'s token becomes
@@ -999,7 +1028,7 @@ fn with_session_env(c: &mut std::process::Command, env: &SessionEnv, launch: Opt
         c.env_remove("XAUTHORITY");
     }
     reprisebus::instance::Handoff {
-        token: launch.map(|l| l.token.clone()),
+        token: launch.and_then(|l| l.token.clone()),
         by_key: launch.is_some_and(|l| l.by_key),
     }
     .apply(c);
@@ -1020,7 +1049,7 @@ pub fn spawn_in(cmd: &str, app: Option<&AppId>, env: &SessionEnv, launch: Option
     let Some(c) = command_argv(&name, &argv[0], &argv[1..], env, launch) else {
         return false;
     };
-    match start(c, &name, Some(&name)) {
+    match start(c, &name, Some(&name), launch) {
         Ok(_) => true,
         Err(e) => {
             log::error!("spawn {name:?}: {e}");
@@ -1079,7 +1108,7 @@ pub fn try_spawn_argv_in<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     if let Some(dir) = dir {
         c.current_dir(dir);
     }
-    start(c, &what, Some(&name)).map(Some)
+    start(c, &what, Some(&name), launch).map(Some)
 }
 
 /// [`try_spawn_argv_in`] in `app`'s scope (unscoped without one) without `systemd-run` in front,
@@ -1103,16 +1132,18 @@ pub fn try_spawn_held<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     if let Some(app) = app {
         reprisefs::scope::hold(&mut c, app)?;
     }
-    start_forked(c, &what, Some(&name)).map(Some)
+    start_forked(c, &what, Some(&name), launch).map(Some)
 }
 
 /// `argv` unscoped with the session's environment, its stdin and stdout piped to the caller and
 /// its stderr to the journal, for a dialog child the caller feeds, reads and waits on itself
 /// (`Child::wait`) rather than [`reap_children`]. Its first window takes the keyboard as a
-/// launch's does. Forks, so for off the loop. None when this session starts no programs.
+/// launch's does, until the user turns from turn count `turns`. Forks, so for off the loop. None
+/// when this session starts no programs.
 pub fn spawn_piped<S: AsRef<std::ffi::OsStr>>(
     argv: &[S],
     env: &SessionEnv,
+    turns: u64,
 ) -> std::io::Result<Option<std::process::Child>> {
     let program = first(argv)?;
     let name = log_name(None, &program.as_ref().to_string_lossy());
@@ -1127,7 +1158,7 @@ pub fn spawn_piped<S: AsRef<std::ffi::OsStr>>(
         c.stderr(fd);
     }
     let child = c.spawn()?;
-    crate::mapfocus::grant(child.id() as i32);
+    crate::mapfocus::grant(child.id() as i32, turns);
     Ok(Some(child))
 }
 
@@ -1324,17 +1355,21 @@ fn gtk_launch_id(cmd: &str) -> Option<reprisefs::apps::DesktopId> {
     reprisefs::apps::DesktopId::named(id)
 }
 
-/// Start `c` detached, hand its pid to `reap_children` and record the launch for `mapfocus`;
-/// `what` names it in the log. A `name` gives its output a journal stream of its own; without
-/// one it writes to the compositor's. Spawned without a fork ([`spawn_detached`]).
-fn start(mut c: std::process::Command, what: &str, name: Option<&str>) -> std::io::Result<u32> {
+/// Start `c` detached without a fork, recording `launch`, if any, for `mapfocus`. A `name` gives
+/// its output a journal stream of its own, else it writes to the compositor's.
+fn start(
+    mut c: std::process::Command,
+    what: &str,
+    name: Option<&str>,
+    launch: Option<&Launch>,
+) -> std::io::Result<u32> {
     use std::os::fd::AsFd;
     let journal = name.and_then(crate::journal::stream_for);
     if let Some((_, stream)) = &journal {
         c.env("JOURNAL_STREAM", stream);
     }
     let out = journal.as_ref().map(|(fd, _)| fd.as_fd());
-    started(what, || {
+    started(what, launch, || {
         spawn_detached(&c, out).inspect(|&pid| crate::fdlimit::restore(pid))
     })
 }
@@ -1344,6 +1379,7 @@ fn start_forked(
     mut c: std::process::Command,
     what: &str,
     name: Option<&str>,
+    launch: Option<&Launch>,
 ) -> std::io::Result<u32> {
     detach(&mut c);
     if let Some((fd, stream)) = name.and_then(crate::journal::stream_for) {
@@ -1351,16 +1387,25 @@ fn start_forked(
         c.stdout(fd.try_clone()?);
         c.stderr(fd);
     }
-    started(what, || c.spawn().map(|child| child.id()))
+    started(what, launch, || c.spawn().map(|child| child.id()))
 }
 
-fn started(what: &str, spawn: impl FnOnce() -> std::io::Result<u32>) -> std::io::Result<u32> {
+fn started(
+    what: &str,
+    launch: Option<&Launch>,
+    spawn: impl FnOnce() -> std::io::Result<u32>,
+) -> std::io::Result<u32> {
+    let turns = launch.map(|l| l.turns);
     #[cfg(test)]
     if RECORDED
         .with_borrow_mut(|r| r.as_mut().map(|r| r.push(what.to_string())))
         .is_some()
     {
-        return Ok(0);
+        let pid = RECORDED_PID.get();
+        if let Some(turns) = turns {
+            crate::mapfocus::grant(pid, turns);
+        }
+        return Ok(pid as u32);
     }
     // Held across the spawn: a child started off the loop that exits at once is listed before
     // the loop's `reap_children` can look for it. Dropping a `Child` does not reap.
@@ -1368,7 +1413,9 @@ fn started(what: &str, spawn: impl FnOnce() -> std::io::Result<u32>) -> std::io:
     let pid = spawn()?;
     children.push((pid as libc::pid_t, what.to_string()));
     drop(children);
-    crate::mapfocus::grant(pid as i32);
+    if let Some(turns) = turns {
+        crate::mapfocus::grant(pid as i32, turns);
+    }
     log::info!("spawned {what:?}");
     Ok(pid)
 }
@@ -2434,8 +2481,9 @@ mod tests {
     #[test]
     fn command_exports_token_when_given() {
         let launch = Launch {
-            token: "tok-1".into(),
+            token: Some("tok-1".into()),
             by_key: false,
+            turns: 0,
         };
         let c = command("true", &env(None), Some(&launch)).unwrap();
         assert_eq!(
@@ -2488,8 +2536,9 @@ mod tests {
     fn command_marks_only_a_start_by_key() {
         let key = |by_key| {
             let launch = Launch {
-                token: "t".into(),
+                token: Some("t".into()),
                 by_key,
+                turns: 0,
             };
             env_of(
                 &command("true", &env(None), Some(&launch)).unwrap(),
@@ -2781,7 +2830,7 @@ mod tests {
 
         let mut c = std::process::Command::new("sleep");
         c.arg("30");
-        let pid = start(c, "sleep", None).unwrap() as libc::pid_t;
+        let pid = start(c, "sleep", None, None).unwrap() as libc::pid_t;
         let mut child = libc::rlimit {
             rlim_cur: 0,
             rlim_max: 0,
@@ -2845,7 +2894,7 @@ mod tests {
     #[test]
     fn a_piped_spawn_reads_its_input_and_answers_on_stdout() {
         use std::io::{Read, Write};
-        let mut c = spawn_piped(&["sh", "-c", "read x; echo got $x"], &env(None))
+        let mut c = spawn_piped(&["sh", "-c", "read x; echo got $x"], &env(None), 0)
             .unwrap()
             .expect("programs start");
         c.stdin.take().unwrap().write_all(b"hi\n").unwrap();
@@ -2857,7 +2906,7 @@ mod tests {
             refuses_programs: true,
             ..env(None)
         };
-        assert!(spawn_piped(&["true"], &refusing).unwrap().is_none());
+        assert!(spawn_piped(&["true"], &refusing, 0).unwrap().is_none());
     }
 
     #[test]
