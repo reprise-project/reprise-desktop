@@ -11,6 +11,8 @@ fn a_square_topped_shape_cuts_only_its_bottom_corners() {
             corner: &[5, 3, 2, 1, 1, 1],
             square_bottom: false,
             square_top: true,
+            square_left: false,
+            square_right: false,
         }],
         holes: vec![],
     };
@@ -90,6 +92,8 @@ fn a_frame_pane_is_the_whole_frame_round_cornered_around_its_client() {
             corner: CORNER,
             square_bottom: false,
             square_top: false,
+            square_left: false,
+            square_right: false,
         }]
     );
     assert_eq!(p.holes, vec![g.client]);
@@ -104,6 +108,8 @@ fn frosted_glass_steps_its_corners_as_the_art_and_molten_rounds_them() {
             corner: &[3, 1],
             square_bottom: false,
             square_top: false,
+            square_left: false,
+            square_right: false,
         }],
         holes: Vec::new(),
     };
@@ -152,6 +158,8 @@ fn a_square_bottomed_shape_cuts_its_top_corners_only() {
             corner: &[3, 1],
             square_bottom: true,
             square_top: false,
+            square_left: false,
+            square_right: false,
         }],
         holes: Vec::new(),
     };
@@ -170,6 +178,35 @@ fn a_square_bottomed_shape_cuts_its_top_corners_only() {
 }
 
 #[test]
+fn a_shape_square_on_its_right_cuts_only_its_left_corners() {
+    let pane = Pane {
+        shapes: vec![PaneShape {
+            rect: Rect::new(10, 20, 40, 30),
+            corner: &[3, 1],
+            square_bottom: false,
+            square_top: false,
+            square_left: false,
+            square_right: true,
+        }],
+        holes: Vec::new(),
+    };
+    assert_eq!(
+        drawn_shapes(&pane, Material::Frosted, 1.0),
+        vec![
+            (Rect::new(13, 20, 37, 1), [0.0; 4]),
+            (Rect::new(11, 21, 39, 1), [0.0; 4]),
+            (Rect::new(10, 22, 40, 26), [0.0; 4]),
+            (Rect::new(11, 48, 39, 1), [0.0; 4]),
+            (Rect::new(13, 49, 37, 1), [0.0; 4]),
+        ]
+    );
+    assert_eq!(
+        drawn_shapes(&pane, Material::Molten, 1.0),
+        vec![(Rect::new(10, 20, 40, 30), [3.0, 0.0, 0.0, 3.0])]
+    );
+}
+
+#[test]
 fn a_shape_square_at_both_ends_is_one_rect() {
     let pane = Pane {
         shapes: vec![PaneShape {
@@ -177,6 +214,8 @@ fn a_shape_square_at_both_ends_is_one_rect() {
             corner: &[3, 1],
             square_bottom: true,
             square_top: true,
+            square_left: false,
+            square_right: false,
         }],
         holes: Vec::new(),
     };
@@ -2212,4 +2251,55 @@ fn a_late_change_past_the_glass_but_inside_the_lead_asks_no_frame() {
         "and blurs it"
     );
     assert!(!late.changed, "no glass reads it: no frame is asked");
+}
+
+#[test]
+fn a_layer_surfaces_ring_of_glass_shows_the_backdrop_and_its_hole_shows_the_surface() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let ctx = GlassCtx::new();
+    ctx.set_renderer(&mut renderer);
+    let mut scene = DeskScene::new();
+    let root = scene.root();
+    let desktop = scene.tree_create(root);
+    scene.rect_create(desktop, (320, 200), [1.0; 4]);
+    let layer = scene.tree_create(root);
+    scene.set_position(layer, 60, 40);
+    let glass_tree = scene.tree_create(layer);
+    leave_out(&mut scene, glass_tree);
+    let inside = scene.rect_create(layer, (184, 104), [0.0, 0.0, 0.0, 1.0]);
+    scene.set_position(inside, 8, 8);
+    leave_out(&mut scene, inside);
+    let ring = [
+        Rect::new(0, 0, 200, 8),
+        Rect::new(0, 112, 200, 8),
+        Rect::new(0, 8, 8, 104),
+        Rect::new(192, 8, 8, 104),
+    ];
+    let full = Rect::new(0, 0, 320, 200);
+    let pane = crate::clientglass::layer_pane(
+        &ring,
+        (60, 40),
+        full,
+        CORNER,
+        smithay::wayland::shell::wlr_layer::Anchor::all(),
+    );
+    let mut glass = Backdrop::new(&ctx);
+    glass.set(&mut scene, &ctx, glass_tree, pane);
+    let [ring, hole] = red_at(
+        &mut renderer,
+        &ctx,
+        &scene,
+        Material::Frosted,
+        &[(64, 100), (160, 100)],
+    )[..] else {
+        unreachable!()
+    };
+    assert!(
+        ring > 200,
+        "the ring shows the white desktop, not the surface: {ring}"
+    );
+    assert!(hole < 30, "the hole shows the black surface: {hole}");
 }

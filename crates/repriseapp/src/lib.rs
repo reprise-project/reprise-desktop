@@ -265,9 +265,9 @@ struct Slot {
     dialog: Option<xdg_dialog_v1::XdgDialogV1>,
     caption: Caption,
     access: access::SlotAccess,
-    /// The window's blur region object and the glass rows across its width it last set.
+    /// The window's blur region object and the rects it last set.
     glass: Option<ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1>,
-    glass_top: (i32, i32),
+    blur: Vec<reprisekit::raster::Rect>,
     /// The window's [`Extended::layer`], made the first time it shows one.
     layer: Option<layer::Layer>,
     /// The window's size when its layer's show failed: it draws without one until its scale or

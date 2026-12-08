@@ -18,7 +18,9 @@ use smithay::{
 
 use reprisescene::{SurfaceId, TreeId};
 
+use crate::clientglass::BlurOps;
 use crate::compositor::{SceneOwner, State};
+use crate::glass::Backdrop;
 use crate::raster::Rect;
 
 pub struct LayerShell {
@@ -58,6 +60,12 @@ pub struct LayerSurface {
     /// Layer surfaces never migrate.
     pub output: Output,
     tree: TreeId,
+    node: SurfaceId,
+    /// Below `node` in `tree`: the glass of the surface's blur region (`place_glass`).
+    glass_tree: TreeId,
+    glass: Backdrop,
+    blur_ops: BlurOps,
+    laid: Option<GlassKey>,
     popups: Vec<(WlSurface, SurfaceId)>,
     seen: Option<Wants>,
     pub mapped: bool,
@@ -287,7 +295,10 @@ impl WlrLayerShellHandler for State {
         };
         let tree = self.scene.tree_create(tree_for(self, layer));
         self.scene.set_data(tree, Some(SceneOwner::Layer));
-        self.scene
+        let glass_tree = self.scene.tree_create(tree);
+        crate::glass::leave_out(&mut self.scene, glass_tree);
+        let node = self
+            .scene
             .surface_create(tree, surface.wl_surface().clone());
         // A wallpaper surface lands in the same tree as the desktop icons and
         // would stack above them.
@@ -299,6 +310,11 @@ impl WlrLayerShellHandler for State {
             surface,
             output,
             tree,
+            node,
+            glass_tree,
+            glass: Backdrop::new(&self.glass),
+            blur_ops: BlurOps::default(),
+            laid: None,
             popups: Vec::new(),
             seen: None,
             mapped: false,
@@ -318,10 +334,11 @@ impl WlrLayerShellHandler for State {
         else {
             return;
         };
-        let l = self.layers_shell.surfaces.remove(i);
+        let mut l = self.layers_shell.surfaces.remove(i);
         self.redraw_changed(|s| {
             // It redraws no bar, so `popup_gone` steps the bars itself.
             crate::autohideview::popup_gone(s, l.wl());
+            l.glass.set(&mut s.scene, &s.glass, l.glass_tree, None);
             s.scene.destroy(l.tree);
             if s.layers_shell.focused.as_ref() == Some(l.wl()) {
                 s.layers_shell.focused = None;
@@ -435,6 +452,7 @@ fn commit_layer(state: &mut State, surface: &WlSurface) {
     if !initial_sent || before != Some(now) || mapped != was_mapped {
         arrange(state, &output);
     }
+    place_glass(state, i);
     if mapped != was_mapped {
         crate::backend::schedule_on(state, &[output], crate::backend::Ask::Scene);
     }
@@ -445,6 +463,73 @@ fn commit_layer(state: &mut State, surface: &WlSurface) {
         let p = state.pointer_location();
         state.repoint(p, smithay::backend::input::InputTime::now());
     }
+}
+
+/// What a layer surface's glass was last laid from: the same again leaves it as it is.
+#[derive(PartialEq)]
+struct GlassKey {
+    rects: Vec<Rect>,
+    at: (i32, i32),
+    full: Rect,
+    corner: &'static [i32],
+    anchor: Anchor,
+    shown: bool,
+}
+
+/// Lay layer surface `i`'s glass under its committed blur region while it is mapped and the look
+/// wants glass, and leave the surface out of what glass blurs while it has some.
+fn place_glass(state: &mut State, i: usize) {
+    let full = state.layout_box(Some(&state.layers_shell.surfaces[i].output));
+    let corner = state.config.theme.glass().map_or(&[][..], |g| g.corner);
+    let wanted = crate::glass::wanted(&state.config);
+    let State {
+        scene,
+        glass,
+        layers_shell,
+        ..
+    } = state;
+    let l = &mut layers_shell.surfaces[i];
+    let at = scene.position(l.tree).unwrap_or_default();
+    let size = with_renderer_surface_state(l.surface.wl_surface(), |s| s.surface_size())
+        .flatten()
+        .map_or((0, 0), |s| (s.w, s.h));
+    let area = crate::clientglass::layer_area(size, (at.x, at.y), full);
+    let rects = crate::clientglass::region(
+        l.surface.wl_surface(),
+        &mut l.blur_ops,
+        (area.x, area.y),
+        (area.width, area.height),
+    );
+    let key = GlassKey {
+        rects: rects
+            .into_iter()
+            .map(|r| Rect::new(r.x + area.x, r.y + area.y, r.width, r.height))
+            .collect(),
+        at: (at.x, at.y),
+        full,
+        corner,
+        anchor: wants(&l.surface).placement.anchor,
+        shown: wanted && l.mapped,
+    };
+    if l.laid.as_ref() == Some(&key) {
+        return;
+    }
+    let pane = key
+        .shown
+        .then(|| crate::clientglass::layer_pane(&key.rects, key.at, full, corner, key.anchor))
+        .flatten();
+    scene.set_in_backdrop(l.node, pane.is_none());
+    l.glass.set(scene, glass, l.glass_tree, pane);
+    l.laid = Some(key);
+}
+
+/// Lay every layer surface's glass again, for a look or `[glass]` change.
+pub fn place_all_glass(state: &mut State) {
+    state.redraw_changed(|s| {
+        for i in 0..s.layers_shell.surfaces.len() {
+            place_glass(s, i);
+        }
+    });
 }
 
 fn update_keyboard_interactivity(state: &mut State, wl: &WlSurface, mode: KeyboardInteractivity) {
@@ -564,6 +649,12 @@ fn configure(state: &mut State, output: &Output) -> bool {
         }
     }
     log::debug!("arrange {full:?} -> usable {usable:?}");
+    // The placing may move the glass onto or off an output edge, where its corners are square.
+    for i in 0..state.layers_shell.surfaces.len() {
+        if state.layers_shell.surfaces[i].output == *output {
+            place_glass(state, i);
+        }
+    }
     let shell = &mut state.layers_shell;
     match shell.usable.iter_mut().find(|(o, _, _)| o == output) {
         Some(entry) => {
@@ -703,6 +794,7 @@ impl State {
 mod tests {
     use super::*;
     use reprisekit::taskbar::Edge;
+    use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1;
 
     fn bar(anchor: Anchor, zone: i32, size: (i32, i32)) -> Placement {
         Placement {
@@ -809,7 +901,6 @@ mod tests {
 
     #[test]
     fn a_background_surface_asking_for_the_keyboard_outright_lets_a_window_take_it() {
-        use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1;
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
@@ -845,6 +936,164 @@ mod tests {
             let want = if desktop { None } else { window.clone() };
             assert_eq!(held(&h), want, "desktop {desktop}: the keyboard goes back");
         }
+    }
+
+    fn glass_config(more: &str) -> crate::config::Config {
+        crate::config::Config::parse(&format!("[appearance]\ninterface = \"glass\"\n{more}"))
+            .unwrap()
+    }
+
+    /// A ring 8 px wide round the panel at (724, 200) 300x400, flush with a 1024 px output's
+    /// right edge as a popup by the clock is.
+    const RING: [(i32, i32, i32, i32); 4] = [
+        (724, 200, 300, 8),
+        (724, 592, 300, 8),
+        (724, 208, 8, 384),
+        (1016, 208, 8, 384),
+    ];
+
+    /// The first layer surface's glass pane and whether the surface still lies in the backdrop.
+    fn layer_glass(h: &crate::harness::Harness) -> (Option<crate::glass::Pane>, bool) {
+        let l = &h.state.layers_shell.surfaces[0];
+        (l.glass.pane().cloned(), h.state.scene.in_backdrop(l.node))
+    }
+
+    #[test]
+    fn a_flyouts_blur_region_under_glass_gets_glass_with_every_corner_cut() {
+        let mut h = crate::harness::Harness::with_config(glass_config(""));
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let s = h.map_flyout(&mut c);
+        assert_eq!(layer_glass(&h), (None, true), "no region, no glass");
+        let _effect = h.set_blur_region(&mut c, &s, &RING);
+        let pane = layer_glass(&h).0.expect("glass under the region");
+        assert_eq!(pane.shapes.len(), 1);
+        let shape = pane.shapes[0];
+        assert_eq!(shape.rect, Rect::new(724, 200, 300, 400));
+        assert!(!shape.corner.is_empty(), "the corners are rounded");
+        let square = [
+            shape.square_top,
+            shape.square_right,
+            shape.square_bottom,
+            shape.square_left,
+        ];
+        assert_eq!(square, [false; 4], "a full-output surface is on no edge");
+        assert_eq!(pane.holes, vec![Rect::new(732, 208, 284, 384)]);
+        assert_eq!(c.side.blur_offers, [true]);
+    }
+
+    #[test]
+    fn a_layer_surface_with_glass_leaves_the_backdrop_until_its_region_goes() {
+        let mut h = crate::harness::Harness::with_config(glass_config(""));
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let s = h.map_exclusive_layer(&mut c, zwlr_layer_shell_v1::Layer::Top);
+        let l = &h.state.layers_shell.surfaces[0];
+        let scene = &h.state.scene;
+        assert!(
+            scene.in_backdrop(h.state.layers.top) && scene.in_backdrop(l.tree),
+            "glass above blurs the top layer"
+        );
+        let (_manager, effect) = h.set_blur_region(&mut c, &s, &RING);
+        assert!(matches!(layer_glass(&h), (Some(_), false)));
+        h.reset_blur_region(&mut c, &s, &effect, None);
+        assert_eq!(layer_glass(&h), (None, true), "a null region");
+        h.reset_blur_region(&mut c, &s, &effect, Some(&RING));
+        assert!(matches!(layer_glass(&h), (Some(_), false)));
+        effect.destroy();
+        s.commit();
+        h.roundtrip(&mut c);
+        assert_eq!(layer_glass(&h), (None, true), "the effect destroyed");
+    }
+
+    #[test]
+    fn an_unmapped_layer_surface_drops_its_glass() {
+        let mut h = crate::harness::Harness::with_config(glass_config(""));
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let s = h.map_exclusive_layer(&mut c, zwlr_layer_shell_v1::Layer::Top);
+        let _effect = h.set_blur_region(&mut c, &s, &RING);
+        assert!(layer_glass(&h).0.is_some());
+        s.attach(None, 0, 0);
+        s.commit();
+        // Not a roundtrip: the harness client would answer the fresh initial configure with a
+        // buffer and none of the state the unmap reset.
+        c.queue.flush().expect("client flush");
+        h.dispatch();
+        assert_eq!(layer_glass(&h), (None, true));
+    }
+
+    #[test]
+    fn a_layer_surface_destroyed_with_glass_takes_its_glass_along() {
+        let mut h = crate::harness::Harness::with_config(glass_config(""));
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let (s, layer) = h.map_exclusive_layer_on(&mut c, None, zwlr_layer_shell_v1::Layer::Top);
+        let _effect = h.set_blur_region(&mut c, &s, &RING);
+        let live = h.state.glass.live_glasses();
+        layer.destroy();
+        s.destroy();
+        h.roundtrip(&mut c);
+        assert!(h.state.layers_shell.surfaces.is_empty());
+        assert_eq!(h.state.glass.live_glasses(), live - 1);
+    }
+
+    #[test]
+    fn a_commit_with_the_same_region_in_the_same_place_keeps_the_laid_glass() {
+        let mut h = crate::harness::Harness::with_config(glass_config(""));
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let s = h.map_flyout(&mut c);
+        let (_manager, effect) = h.set_blur_region(&mut c, &s, &RING);
+        let laid = |h: &crate::harness::Harness| {
+            let key = h.state.layers_shell.surfaces[0].laid.as_ref();
+            key.expect("laid").rects.as_ptr()
+        };
+        let kept = laid(&h);
+        s.commit();
+        h.roundtrip(&mut c);
+        assert_eq!(laid(&h), kept, "the same inputs lay nothing again");
+        h.reset_blur_region(&mut c, &s, &effect, Some(&[(10, 10, 50, 50)]));
+        let pane = layer_glass(&h).0.expect("glass");
+        assert_eq!(pane.shapes[0].rect, Rect::new(10, 10, 50, 50));
+    }
+
+    #[test]
+    fn no_glass_goes_under_a_layer_surface_in_classic_or_with_transparency_off() {
+        let classic = crate::config::Config::parse("").unwrap();
+        let clear = glass_config("[glass]\ntransparency = false\n");
+        for config in [classic, clear] {
+            let mut h = crate::harness::Harness::with_config(config);
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let s = h.map_flyout(&mut c);
+            let _effect = h.set_blur_region(&mut c, &s, &RING);
+            assert_eq!(layer_glass(&h), (None, true));
+            assert_eq!(c.side.blur_offers, [false]);
+        }
+    }
+
+    #[test]
+    fn a_switch_to_classic_and_back_drops_and_restores_the_glass_and_tells_the_client() {
+        let mut h = crate::harness::Harness::with_config(glass_config(""));
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let s = h.map_flyout(&mut c);
+        let _effect = h.set_blur_region(&mut c, &s, &RING);
+        let classic = crate::config::Config::parse("[appearance]\ninterface = \"classic\"\n");
+        crate::configwatch::reload(&mut h.state, classic.unwrap());
+        h.roundtrip(&mut c);
+        assert_eq!(layer_glass(&h), (None, true), "Classic has no glass");
+        assert_eq!(c.side.blur_offers, [true, false]);
+        crate::configwatch::reload(&mut h.state, glass_config(""));
+        h.roundtrip(&mut c);
+        assert!(layer_glass(&h).0.is_some(), "Glass lays it again");
+        assert_eq!(c.side.blur_offers, [true, false, true]);
+        let clear = glass_config("[glass]\ntransparency = false\n");
+        crate::configwatch::reload(&mut h.state, clear);
+        h.roundtrip(&mut c);
+        assert_eq!(layer_glass(&h), (None, true), "transparency off");
+        assert_eq!(c.side.blur_offers, [true, false, true, false]);
     }
 
     /// Two outputs with the pointer on TEST-1, where a panel that names no output lands.

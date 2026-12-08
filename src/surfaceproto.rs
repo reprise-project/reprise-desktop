@@ -33,7 +33,7 @@ use smithay::{
     utils::{Monotonic, Time},
     wayland::{
         alpha_modifier::AlphaModifierState,
-        background_effect::BackgroundEffectState,
+        background_effect::{BackgroundEffectState, Capability},
         commit_timing::{
             CommitTimerBarrierStateUserData, CommitTimerStateUserData, CommitTimingManagerState,
             Timestamp,
@@ -69,7 +69,6 @@ pub struct SurfaceProtos {
     content_type: ContentTypeState,
     #[allow(dead_code)]
     alpha_modifier: AlphaModifierState,
-    #[allow(dead_code)]
     background_effect: BackgroundEffectState,
     syncobj: Option<DrmSyncobjState>,
     #[allow(dead_code)]
@@ -97,6 +96,11 @@ impl SurfaceProtos {
             waiting: Vec::new(),
             tick: None,
         }
+    }
+
+    /// Tells every client bound to ext-background-effect-v1 the blur it may now ask for.
+    pub fn background_effect_changed(&self, capabilities: Capability) {
+        self.background_effect.set_capabilities(capabilities);
     }
 
     /// Offer linux-drm-syncobj when `device` can wait on a timeline point

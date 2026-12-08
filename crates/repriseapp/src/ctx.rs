@@ -50,6 +50,8 @@ pub struct Ctx {
     /// Super is held, as the last wl_keyboard.modifiers said: a hot-key field reads it, since
     /// [`Mods`](crate::Mods) carries no Super and the key may have gone down before the focus.
     pub logo_held: bool,
+    /// The compositor offers blur under a surface (ext-background-effect-v1).
+    pub blur_offered: bool,
 }
 
 impl Ctx {
@@ -72,6 +74,16 @@ impl Ctx {
             output_size: None,
             tool_frames: Vec::new(),
             logo_held: false,
+            blur_offered: false,
+        }
+    }
+
+    /// What a flyout's panel draws its border over: the compositor's glass where it offers blur
+    /// and the look frames flyouts as small windows.
+    pub fn flyout_backdrop(&self) -> reprisekit::flyout::Backdrop {
+        match self.blur_offered && reprisekit::flyout::look(&self.theme).is_some() {
+            true => reprisekit::flyout::Backdrop::Blurred,
+            false => reprisekit::flyout::Backdrop::None,
         }
     }
 

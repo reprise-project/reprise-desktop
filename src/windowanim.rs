@@ -59,6 +59,8 @@ pub(crate) fn scale_pane(pane: &Pane, from: Rect, to: Rect) -> Pane {
                 corner: s.corner,
                 square_bottom: s.square_bottom,
                 square_top: s.square_top,
+                square_left: s.square_left,
+                square_right: s.square_right,
             })
             .collect(),
         holes: pane.holes.iter().map(|&h| r(h)).collect(),
@@ -1256,6 +1258,8 @@ mod tests {
                 corner: &[3, 1, 1],
                 square_bottom: false,
                 square_top: false,
+                square_left: false,
+                square_right: false,
             }],
             holes: vec![Rect::new(14, 40, 192, 66)],
         };

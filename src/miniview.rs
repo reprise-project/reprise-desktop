@@ -186,6 +186,8 @@ fn rebuild(state: &mut State, id: u64) {
                 .map_or(&[][..], |(_, p)| p.corner),
             square_bottom: false,
             square_top: false,
+            square_left: false,
+            square_right: false,
         }],
         holes: Vec::new(),
     });

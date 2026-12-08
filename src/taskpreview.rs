@@ -1136,6 +1136,8 @@ fn panel_pane(w: i32, h: i32, corner: &'static [i32]) -> Pane {
             corner,
             square_bottom: false,
             square_top: false,
+            square_left: false,
+            square_right: false,
         }],
         holes: Vec::new(),
     }
