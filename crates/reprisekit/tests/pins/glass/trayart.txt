@@ -138,6 +138,10 @@ mouse-keys-left+held 16 de46f5359b2e6b54
 mouse-keys-left+held 20 2ea4a1b797e1062e
 mouse-keys-left+held 24 668b190160b1d56c
 mouse-keys-left+held 32 7ec550ddbfe6e8af
+mouse-keys-left+paused 16 1d3e387dfd31a4eb
+mouse-keys-left+paused 20 a08dba8005907657
+mouse-keys-left+paused 24 b3fc1a0cb8a02fa3
+mouse-keys-left+paused 32 e15dbac6c57b744e
 mouse-keys-middle 16 91402119301d9ac2
 mouse-keys-middle 20 664843763118707e
 mouse-keys-middle 24 60f94f0c4b28e107
@@ -146,6 +150,10 @@ mouse-keys-middle+held 16 c563289b585ec14a
 mouse-keys-middle+held 20 282a0c0c3285a72c
 mouse-keys-middle+held 24 f6bbd94f22ad2ccd
 mouse-keys-middle+held 32 85b4b478aa4ffbf1
+mouse-keys-middle+paused 16 4e48d081b2ad874a
+mouse-keys-middle+paused 20 acccf570c67002ea
+mouse-keys-middle+paused 24 6d854d50e2434228
+mouse-keys-middle+paused 32 098bc93a97c09d1b
 mouse-keys-right 16 995761fdb1ba480d
 mouse-keys-right 20 549d251bcc727104
 mouse-keys-right 24 0ce6bd59cec7cc40
@@ -154,6 +162,10 @@ mouse-keys-right+held 16 53a4611bbf8ff415
 mouse-keys-right+held 20 83b8a76a34099594
 mouse-keys-right+held 24 8ec3b8484a001a35
 mouse-keys-right+held 32 c5d8c4cfe5895d76
+mouse-keys-right+paused 16 890ca322133b8c01
+mouse-keys-right+paused 20 dae1d2b1a4ab42ac
+mouse-keys-right+paused 24 df119994b949e793
+mouse-keys-right+paused 32 43283cad0227c92d
 battery-0+critical 16 3516004a82be5c6f
 battery-0+critical 20 a13212180e11d4f6
 battery-0+critical 24 f57dd9cc3e43e73e

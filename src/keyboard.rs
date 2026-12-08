@@ -420,6 +420,7 @@ impl State {
             self.eis_modifiers_changed();
         }
         self.show_lock_osd(&mods_before, &keyboard.modifier_state());
+        self.mousekeys_num_lock(&mods_before, &keyboard.modifier_state());
         if keyboard.modifier_state().shift != mods_before.shift {
             self.dialog_shift(keyboard.modifier_state().shift);
         }

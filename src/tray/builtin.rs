@@ -15,7 +15,8 @@ use smithay::output::Output;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Builtin {
     StickyKeys,
-    /// MouseKeys, while it is on: which button the keys click, and whether it is held.
+    /// MouseKeys, while it is on: which button the keys click, whether it is held, or paused while
+    /// Num Lock is off.
     MouseKeys,
     Layout,
     /// Every display's brightness and night light: the sun, warm while night light is warming.
@@ -112,6 +113,7 @@ fn art(state: &State, b: Builtin) -> Option<TrayArt> {
             TrayArt::MouseKeys {
                 pick,
                 held: m.held().is_some(),
+                paused: m.paused(crate::mousekeys::num_lock(state)),
             }
         }
         Builtin::Displays => TrayArt::Displays {
@@ -144,7 +146,10 @@ fn text_cell(state: &State, text: &str, px: i32) -> Canvas {
 pub fn label(state: &State, b: Builtin) -> Option<String> {
     match b {
         Builtin::StickyKeys => Some(crate::keyfilter::tip(&state.key_input.aids)),
-        Builtin::MouseKeys => Some(crate::mousekeys::tip(&state.key_input.mouse_keys)),
+        Builtin::MouseKeys => Some(crate::mousekeys::tip(
+            &state.key_input.mouse_keys,
+            crate::mousekeys::num_lock(state),
+        )),
         Builtin::Layout => Some(state.key_input.layouts.active()?.description.clone()),
         Builtin::Displays => Some(crate::displays::tip(state)),
         Builtin::Notifications => {
