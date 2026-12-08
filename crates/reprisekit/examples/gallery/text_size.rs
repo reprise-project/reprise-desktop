@@ -175,6 +175,7 @@ fn text_size_taskbar(theme: &Theme, text: &TextRenderer, width: i32) -> Canvas {
         quick_hot: None,
         quick_pressed: None,
         quick_drop: None,
+        tray_drag: None,
         quick_more: Default::default(),
         pager: vec![],
         pager_hot: None,

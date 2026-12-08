@@ -339,6 +339,9 @@ impl State {
                 }
             }
             Interaction::ArrowPress { bar } => crate::trayreveal::press_moved(self, bar),
+            Interaction::TrayPress { bar, p0, dragging } => {
+                crate::tray::drag::moved(self, bar, p0, dragging)
+            }
             Interaction::QuickPress {
                 bar: tree,
                 index,
@@ -445,6 +448,10 @@ impl State {
                 self.interaction = Interaction::Idle;
                 crate::trayreveal::release(self, bar);
             }
+            Interaction::TrayPress { bar, dragging, .. } => {
+                self.interaction = Interaction::Idle;
+                crate::tray::drag::release(self, bar, dragging);
+            }
             _ => {}
         }
     }
@@ -473,6 +480,7 @@ impl State {
                 self.redraw_taskbar(tree);
             }
             Interaction::ArrowPress { bar } => crate::trayreveal::set_held(self, bar, false),
+            Interaction::TrayPress { bar, .. } => crate::tray::drag::cancel(self, bar),
             Interaction::Band { .. } => self.save_taskbar_state(),
             _ => {}
         }

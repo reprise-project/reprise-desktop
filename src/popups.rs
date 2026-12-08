@@ -158,11 +158,11 @@ impl Popup {
             | Popup::SnapPicker
             | Popup::Projector
             | Popup::Calendar => false,
-            // The bell toggles it (`tray::click`).
+            // The bell toggles it (`tray::press`).
             Popup::NotifyCenter => menu || tray,
             // `builtin::click` toggles it.
             Popup::Displays => at.displays_cell,
-            // Start toggles its menu; a tray cell decides itself (`tray::click`).
+            // Start toggles its menu; a tray cell decides itself (`tray::press`).
             Popup::Menu => start || tray,
             Popup::Launcher => menu,
             Popup::StartPanel => menu || start,

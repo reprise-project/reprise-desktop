@@ -1023,3 +1023,170 @@ fn a_bar_without_its_clock_draws_its_well_round_the_tray_alone() {
     }
     crate::pins::check("taskbar_clock_off", &got);
 }
+
+#[test]
+fn a_dragged_tray_icon_drops_into_the_gap_nearest_the_pointer_on_its_row() {
+    let l = TaskbarLayout::compute(
+        &Metrics::default(),
+        &TaskbarShape::CLASSIC,
+        800,
+        true,
+        counts(0, 1, 4),
+        30,
+    );
+    let mid = |i: usize| (l.tray[i].x + l.tray[i].width / 2, l.tray[i].y + 4);
+    let items = 1..4;
+    for i in 1..4 {
+        let (x, y) = mid(i);
+        assert_eq!(l.tray_gap(x - 1, y, items.clone()), Some(i), "left of {i}");
+        assert_eq!(l.tray_gap(x, y, items.clone()), Some(i + 1), "right of {i}");
+    }
+    let (first, last) = (l.tray[1], l.tray[3]);
+    let half = last.width / 2;
+    assert_eq!(l.tray_gap(first.x - half, 0, items.clone()), Some(1));
+    assert_eq!(
+        l.tray_gap(first.x - half - 1, 0, items.clone()),
+        None,
+        "cell 0 is no item"
+    );
+    assert_eq!(
+        l.tray_gap(last.right() + half - 1, 0, items.clone()),
+        Some(4)
+    );
+    assert_eq!(l.tray_gap(last.right() + half, 0, items.clone()), None);
+    assert_eq!(
+        l.tray_gap(first.x, l.height, items.clone()),
+        None,
+        "below the bar"
+    );
+    assert_eq!(l.tray_gap(first.x, 0, 4..4), None, "no item");
+}
+
+#[test]
+fn a_side_bars_tray_grid_drops_into_the_row_under_the_pointer() {
+    let span = BarSpan {
+        edge: Edge::Left,
+        length: 800,
+        thickness: 60,
+    };
+    let l = TaskbarLayout::compute_on(
+        &Metrics::default(),
+        &TaskbarShape::CLASSIC,
+        span,
+        true,
+        counts(0, 1, 5),
+        ClockText::default(),
+        Bands::default(),
+    );
+    let second = (1..5)
+        .find(|&i| l.tray[i].y > l.tray[0].y)
+        .expect("two rows");
+    let r = l.tray[second];
+    assert_eq!(l.tray_gap(r.x + 1, r.y + 1, 0..5), Some(second));
+    let above = l.tray[second - 1];
+    assert_eq!(
+        l.tray_gap(above.right() + 1, above.y + 1, 0..5),
+        Some(second),
+        "the end of the row above"
+    );
+}
+
+/// A bottom bar of `i` at scale `sc` with four tray icons, the first dragged to the gap before
+/// the fourth; the bar and the tray's rect.
+fn tray_drag_bar(i: crate::interface::Interface, sc: i32, drag: bool) -> (Canvas, Rect) {
+    use crate::text::TextRenderer;
+    let base = crate::interfaces::theme_for(i);
+    let l = TaskbarLayout::compute(
+        &base.metrics,
+        &base.taskbar_shape(),
+        400,
+        true,
+        counts(0, 0, 4),
+        48,
+    );
+    let (theme, l) = (base.scaled(sc), l.scaled(sc));
+    let text = TextRenderer::load(&theme.fonts);
+    let start = match theme.look.style() {
+        Some(s) => TextRenderer::load(&s.start_text.font()),
+        None => TextRenderer::load(&theme.fonts),
+    };
+    let px = l.tray[0].width;
+    let colours = [(200, 40, 40), (40, 160, 40), (40, 40, 200), (200, 160, 0)];
+    let st = TaskbarState {
+        tray_icons: (colours.iter())
+            .map(|&(r, g, b)| {
+                let mut c = Canvas::new(px as u32, px as u32);
+                c.fill_rect(
+                    Rect::new(2 * sc, 2 * sc, px - 4 * sc, px - 4 * sc),
+                    Color::rgb(r, g, b),
+                );
+                Some(Arc::new(TrayIcon::from(c)))
+            })
+            .collect(),
+        tray_drag: drag.then_some(TrayDrag {
+            cell: 0,
+            gap: Some(3),
+        }),
+        ..TaskbarState::default()
+    };
+    let mut c = Canvas::new(l.width as u32, l.height as u32);
+    crate::look::draw_taskbar(&mut c, &theme, &text, &start, &l, &st);
+    let first = l.tray[0];
+    let row = l.tray.iter().fold(first, |u, r| u.union(r));
+    (
+        c,
+        Rect::new(row.x - 4 * sc, 0, row.width + 8 * sc, l.height),
+    )
+}
+
+#[test]
+fn a_dragged_tray_icon_dims_and_a_line_in_the_bar_ink_marks_its_gap_in_every_interface() {
+    use crate::interface::Interface;
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for sc in [1, 2] {
+            let (bare, _) = tray_drag_bar(i, sc, false);
+            let (c, row) = tray_drag_bar(i, sc, true);
+            let base = crate::interfaces::theme_for(i);
+            let ink = match base.scaled(sc).look.style() {
+                Some(s) => s.bar_text,
+                None => base.colors.button_text,
+            };
+            let l = TaskbarLayout::compute(
+                &base.metrics,
+                &base.taskbar_shape(),
+                400,
+                true,
+                counts(0, 0, 4),
+                48,
+            )
+            .scaled(sc);
+            let line = crate::taskbar::draw::tray_drop_line(&l.tray, 3, sc).expect("a line");
+            assert_eq!(line.width, 2 * sc, "{i:?} s{sc}");
+            assert!(
+                line.x >= l.tray[2].right() && line.right() <= l.tray[3].x,
+                "{i:?} s{sc}: {line:?} in the gap"
+            );
+            for y in line.y..line.bottom() {
+                for x in line.x..line.right() {
+                    assert_eq!(c.get(x, y), ink.argb(), "{i:?} s{sc} ({x}, {y})");
+                }
+            }
+            let mid = (
+                l.tray[0].x + l.tray[0].width / 2,
+                l.tray[0].y + l.tray[0].height / 2,
+            );
+            let (dim, whole) = (c.get(mid.0, mid.1), bare.get(mid.0, mid.1));
+            assert_ne!(dim, whole, "{i:?} s{sc}: the dragged icon dims");
+            let m = (l.tray[1].x + l.tray[1].width / 2, mid.1);
+            assert_eq!(
+                c.get(m.0, m.1),
+                bare.get(m.0, m.1),
+                "{i:?} s{sc}: the others stay"
+            );
+            got.push((format!("{i:?} s{sc}"), crate::pins::fnv_in(&c, row)));
+        }
+    }
+    crate::pins::check("taskbar_tray_drag", &got);
+}

@@ -109,6 +109,7 @@ fn bare_state() -> TaskbarState {
         quick_hot: None,
         quick_pressed: None,
         quick_drop: None,
+        tray_drag: None,
         quick_more: Default::default(),
         pager: vec![],
         pager_hot: None,

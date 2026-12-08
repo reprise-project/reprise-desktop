@@ -360,6 +360,7 @@ impl State {
             crate::input::Interaction::TaskPress { bar: b, .. }
             | crate::input::Interaction::QuickPress { bar: b, .. }
             | crate::input::Interaction::ArrowPress { bar: b }
+            | crate::input::Interaction::TrayPress { bar: b, .. }
             | crate::input::Interaction::BarMove { bar: b, .. }
             | crate::input::Interaction::BarWidth { bar: b, .. } => Some(b) == bar,
             _ => false,

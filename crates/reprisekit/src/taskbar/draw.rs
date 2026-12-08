@@ -139,6 +139,54 @@ pub fn draw_tray_icon(canvas: &mut Canvas, x: i32, y: i32, tray: &TrayIcon, ink:
     }
 }
 
+/// How far a dragged tray icon dims toward the bar under it.
+const DRAGGED_DIM: f32 = 0.5;
+
+/// The tray's icons in `ink`, and a [`TaskbarState::tray_drag`]'s dimmed icon and drop line: a
+/// line two px wide, times `s`, as tall as the cells, in the middle of its gap.
+pub(crate) fn draw_tray(
+    canvas: &mut Canvas,
+    layout: &TaskbarLayout,
+    state: &TaskbarState,
+    ink: Color,
+    s: i32,
+) {
+    let dim = state.tray_drag.map(|d| d.cell);
+    for (i, (r, icon)) in layout.tray.iter().zip(&state.tray_icons).enumerate() {
+        let Some(ic) = icon else { continue };
+        let under = (dim == Some(i)).then(|| canvas.copy_rect(*r));
+        draw_tray_icon(canvas, r.x, r.y, ic, ink);
+        if let Some(under) = under {
+            let cs = canvas.scale();
+            canvas.mix_all_at(&[(&under, DRAGGED_DIM)], *r, (r.x * cs, r.y * cs));
+        }
+    }
+    if let Some(gap) = state.tray_drag.and_then(|d| d.gap)
+        && let Some(line) = tray_drop_line(&layout.tray, gap, s)
+    {
+        canvas.fill_rect(line, ink);
+    }
+}
+
+/// Where the drop line for `gap` among `cells` goes: centred between the cells either side in a
+/// row, else as far past the cell before (or ahead of the cell after) as the row's cells sit apart.
+pub(crate) fn tray_drop_line(cells: &[Rect], gap: usize, s: i32) -> Option<Rect> {
+    let (prev, next) = (
+        gap.checked_sub(1).and_then(|i| cells.get(i)),
+        cells.get(gap),
+    );
+    let spacing = (cells.windows(2))
+        .find(|w| w[0].y == w[1].y)
+        .map_or(2 * s, |w| w[1].x - w[0].right());
+    let (centre, row) = match (prev, next) {
+        (Some(p), Some(n)) if p.y == n.y => ((p.right() + n.x) / 2, *p),
+        (Some(p), _) => (p.right() + spacing / 2, *p),
+        (None, Some(n)) => (n.x - (spacing + 1) / 2, *n),
+        (None, None) => return None,
+    };
+    Some(Rect::new(centre - s, row.y, 2 * s, row.height))
+}
+
 /// Mixes each of `state`'s ghosts over the bar at its level. A painter calls it before the task
 /// buttons, so the buttons sliding into a ghost's place draw over it.
 pub(crate) fn draw_ghosts(canvas: &mut Canvas, state: &TaskbarState) {

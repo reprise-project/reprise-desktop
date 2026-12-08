@@ -472,7 +472,7 @@ impl State {
             KeyRoute::TrayFlyoutClose => crate::trayflyout::close(self),
             KeyRoute::SnapPicker(sym) => crate::snappickerview::key(self, sym),
             KeyRoute::Projector(sym) => crate::projectorview::key(self, sym),
-            KeyRoute::Taskbar(sym) => self.bar_key(sym, k.mods & keys::MOD_SHIFT != 0),
+            KeyRoute::Taskbar(sym) => self.bar_key(sym, k.mods),
             KeyRoute::NotifyCenter(sym) => crate::notifycenter::key(self, sym, k.mods),
             KeyRoute::Region(sym) if self.panels.colorpick.is_some() => self.color_pick_key(sym),
             KeyRoute::Region(sym) => self.region_key(sym),
@@ -682,7 +682,9 @@ impl State {
             keyboard_interaction: self.interaction.is_keyboard(),
             bar_drag: matches!(
                 self.interaction,
-                Interaction::BarMove { .. } | Interaction::BarWidth { .. }
+                Interaction::BarMove { .. }
+                    | Interaction::BarWidth { .. }
+                    | Interaction::TrayPress { .. }
             ),
             pointer_move: matches!(self.interaction, Interaction::Move { origin: None, .. })
                 && self.buttons_down > 0,

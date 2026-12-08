@@ -69,7 +69,8 @@ pub struct Modes {
     pub saver_preview: bool,
     /// A keyboard move or size from the window menu is under way.
     pub keyboard_interaction: bool,
-    /// An edge or width drag of the taskbar is under way (`bardrag`).
+    /// An edge or width drag of the taskbar (`bardrag`), or a press or drag of a tray icon
+    /// (`tray::drag`), is under way.
     pub bar_drag: bool,
     /// A window's frame is dragged with the pointer button held.
     pub pointer_move: bool,
@@ -181,7 +182,7 @@ pub enum KeyRoute {
     InhibitEscape,
     /// A keyboard move or size takes the press (its first keysym).
     Interaction(u32),
-    /// Escape during a drag of the taskbar drops it.
+    /// Escape during a drag of the taskbar or a tray icon drops it.
     BarDragCancel,
     /// Escape during a pointer drag of a window's frame puts it back.
     MoveCancel,
@@ -434,7 +435,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             None => KeyRoute::Swallow,
         });
     }
-    // Escape drops a drag of the taskbar unless a menu is open, which
+    // Escape drops a drag of the taskbar or a tray icon unless a menu is open, which
     // takes it first; every other key goes on.
     if modes.bar_drag && !modes.menus_open && k.pressed && k.has(KEY_Escape) {
         return plain(KeyRoute::BarDragCancel);

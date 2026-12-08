@@ -141,6 +141,7 @@ pub fn render_glass_frames() -> Canvas {
                 quick_hot: None,
                 quick_pressed: None,
                 quick_drop: None,
+                tray_drag: None,
                 quick_more: Default::default(),
                 pager: vec![],
                 pager_hot: None,
@@ -211,6 +212,7 @@ pub fn render_glass_frames() -> Canvas {
             quick_hot: None,
             quick_pressed: None,
             quick_drop: None,
+            tray_drag: None,
             quick_more: Default::default(),
             pager: vec![],
             pager_hot: None,
@@ -505,6 +507,7 @@ pub fn render_glass_task_rows() -> Canvas {
             quick_hot: None,
             quick_pressed: None,
             quick_drop: None,
+            tray_drag: None,
             quick_more: Default::default(),
             pager: match mark {
                 Some(_) => (0..4)
@@ -667,6 +670,7 @@ pub fn render_glass_spots() -> Canvas {
             quick_hot: None,
             quick_pressed: None,
             quick_drop: None,
+            tray_drag: None,
             quick_more: Default::default(),
             pager: vec![],
             pager_hot: None,

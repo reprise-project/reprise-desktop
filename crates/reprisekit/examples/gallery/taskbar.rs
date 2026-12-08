@@ -472,6 +472,7 @@ pub fn render_taskbar_top() -> Canvas {
             quick_hot: None,
             quick_pressed: None,
             quick_drop: None,
+            tray_drag: None,
             quick_more: Default::default(),
             pager: vec![
                 PagerButton {
@@ -558,6 +559,7 @@ pub fn render_taskbar_edges() -> Canvas {
         quick_hot: None,
         quick_pressed: None,
         quick_drop: None,
+        tray_drag: None,
         quick_more: Default::default(),
         pager: vec![
             PagerButton::default(),
@@ -738,6 +740,7 @@ pub fn render_taskbar_cells() -> Canvas {
         quick_hot: None,
         quick_pressed: None,
         quick_drop: None,
+        tray_drag: None,
         quick_more: Default::default(),
         pager: vec![],
         pager_hot: None,
@@ -876,6 +879,7 @@ pub fn render_quick_more() -> Canvas {
         quick_hot: None,
         quick_pressed: None,
         quick_drop: None,
+        tray_drag: None,
         quick_more: cell,
         pager: vec![],
         pager_hot: None,
@@ -1002,6 +1006,7 @@ pub fn render_tray_arrow() -> Canvas {
         quick_hot: None,
         quick_pressed: None,
         quick_drop: None,
+        tray_drag: None,
         quick_more: Default::default(),
         pager: vec![],
         pager_hot: None,
@@ -1176,6 +1181,7 @@ pub fn render_tray_arrow_schemes(n: i32) -> Canvas {
                 quick_hot: None,
                 quick_pressed: None,
                 quick_drop: None,
+                tray_drag: None,
                 quick_more: Default::default(),
                 pager: vec![],
                 pager_hot: None,
@@ -1324,6 +1330,7 @@ fn draw_orb_cell(
         quick_hot: None,
         quick_pressed: None,
         quick_drop: None,
+        tray_drag: None,
         quick_more: Default::default(),
         pager: vec![],
         pager_hot: None,
@@ -1432,6 +1439,7 @@ pub fn render_taskbar_keys() -> Canvas {
                 quick_hot: None,
                 quick_pressed: None,
                 quick_drop: None,
+                tray_drag: None,
                 quick_more: Default::default(),
                 pager: vec![],
                 pager_hot: None,
@@ -1520,6 +1528,7 @@ pub fn render_taskbar_hidden() -> Canvas {
                 quick_hot: None,
                 quick_pressed: None,
                 quick_drop: None,
+                tray_drag: None,
                 quick_more: Default::default(),
                 pager: vec![],
                 pager_hot: None,
@@ -1625,6 +1634,49 @@ pub fn render_taskbar_clock_off() -> Canvas {
         look::draw_taskbar(&mut bar, &theme, &text, &start_text, &l, &state);
         c.blit_over(10, y, &bar);
         y += l.height + 10;
+    }
+    c
+}
+
+/// Each interface's tray at scale `n` with its first icon dragged past the third: the icon dims
+/// and a line marks the gap.
+pub fn render_tray_drag(n: i32) -> Canvas {
+    use reprisekit::taskbar::{TaskbarCounts, TaskbarLayout, TaskbarState, TrayDrag};
+    let text = TextRenderer::load(&FontConfig::default());
+    let mut c = blurred_stripes(420 * n, 160 * n);
+    let mut y = 10 * n;
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let one = cued(interfaces::theme_for(i));
+        let theme = one.scaled(n);
+        let counts = TaskbarCounts {
+            tray: 3,
+            ..TaskbarCounts::default()
+        };
+        let clock = text.measure("3:45 PM", false, one.fonts.size_px);
+        let l =
+            TaskbarLayout::compute(&one.metrics, &one.taskbar_shape(), 400, true, counts, clock)
+                .scaled(n);
+        let state = TaskbarState {
+            tray_icons: vec![
+                Some(indicator::draw_record(16 * n).into()),
+                Some(indicator::draw_microphone(16 * n).into()),
+                Some(indicator::draw_record(16 * n).into()),
+            ],
+            tray_drag: Some(TrayDrag {
+                cell: 0,
+                gap: Some(3),
+            }),
+            clock: "3:45 PM".into(),
+            ..TaskbarState::default()
+        };
+        let start_text = match theme.look.style() {
+            Some(s) => TextRenderer::load(&s.start_text.font()),
+            None => TextRenderer::load(&FontConfig::default()),
+        };
+        let mut bar = Canvas::new(l.width as u32, l.height as u32);
+        look::draw_taskbar(&mut bar, &theme, &text, &start_text, &l, &state);
+        c.blit_over(10 * n, y, &bar);
+        y += l.height + 10 * n;
     }
     c
 }

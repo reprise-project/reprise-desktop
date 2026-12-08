@@ -263,6 +263,7 @@ impl State {
             Interaction::TaskPress { .. }
             | Interaction::QuickPress { .. }
             | Interaction::ArrowPress { .. }
+            | Interaction::TrayPress { .. }
             | Interaction::Band { .. } => {
                 self.end_taskbar_press();
             }
@@ -363,6 +364,7 @@ impl State {
             Interaction::TaskPress { .. }
             | Interaction::QuickPress { .. }
             | Interaction::ArrowPress { .. }
+            | Interaction::TrayPress { .. }
             | Interaction::Band { .. } => self.cancel_taskbar_press(was),
             Interaction::BarMove { .. } | Interaction::BarWidth { .. } => self.cancel_bar_drag(),
             Interaction::Drag { .. } => self.drag_view_cancel(),

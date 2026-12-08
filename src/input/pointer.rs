@@ -472,6 +472,7 @@ impl State {
             Interaction::TaskPress { .. }
             | Interaction::QuickPress { .. }
             | Interaction::ArrowPress { .. }
+            | Interaction::TrayPress { .. }
             | Interaction::Band { .. } => {
                 self.pointer_motion(None, pos, time);
                 self.taskbar_press_moved();

@@ -8,6 +8,7 @@ use reprisescene::TreeId;
 
 use crate::compositor::State;
 use crate::config::StartMenuStyle;
+use crate::keys::{MOD_ALT, MOD_SHIFT};
 use crate::window::WindowId;
 
 const BTN_LEFT: u32 = 0x110;
@@ -109,9 +110,11 @@ impl State {
         taskbarfocus::fit(&taskbarfocus::items(&bar.layout), k.at)
     }
 
-    /// A press for the bar with the keyboard: its first keysym, Shift
-    /// held or not. A key the bar has no use for is swallowed.
-    pub fn bar_key(&mut self, sym: u32, shift: bool) {
+    /// A press for the bar with the keyboard: its first keysym and the modifiers held. A key the
+    /// bar has no use for is swallowed. Alt with an arrow moves a focused tray icon along its row;
+    /// on another cell it walks the focus as a bare arrow does.
+    pub fn bar_key(&mut self, sym: u32, mods: u32) {
+        let (shift, alt) = (mods & MOD_SHIFT != 0, mods & MOD_ALT != 0);
         let Some(keys) = self.bar_shared.keys else {
             return;
         };
@@ -130,6 +133,18 @@ impl State {
             return;
         }
         if crate::taskpreview::key(self, sym) {
+            return;
+        }
+        if let (Some(k @ (BarKey::Prev | BarKey::Next)), TaskbarHit::Tray(cell), true) =
+            (key, at, alt)
+            && let Some(to) = crate::tray::drag::step(
+                self,
+                keys.bar,
+                cell,
+                if k == BarKey::Prev { -1 } else { 1 },
+            )
+        {
+            self.set_bar_focus(keys.bar, TaskbarHit::Tray(to));
             return;
         }
         match key {
