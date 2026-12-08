@@ -867,6 +867,22 @@ traycustomize-heading = Choose which icons and notifications appear on the taskb
 traycustomize-prompt-classic = Select an item, then choose how it behaves:
 traycustomize-prompt-glass = Select an item, then choose its behavior:
 traycustomize-restore-glass = Restore default icon behaviors
+traycustomize-system-link = Turn system icons on or off
+traycustomize-system-button = &System Icons...
+traycustomize-title-system = System Icons
+traycustomize-heading-system = Turn system icons on or off
+traycustomize-intro-system-classic =
+    Turn off any icon you do not need. It leaves the taskbar, and its balloons still show.
+traycustomize-intro-system-glass = A system icon turned off leaves the notification area. Its notifications still show.
+traycustomize-prompt-system = Select an icon, then turn it on or off:
+traycustomize-on = On
+traycustomize-off = Off
+
+## systemicon
+systemicon-clock = Clock
+systemicon-volume = Volume
+systemicon-network = Network
+systemicon-power = Power
 
 ## filesheet-summary
 filesheet-summary-author = A&uthor:

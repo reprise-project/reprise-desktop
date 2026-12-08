@@ -161,7 +161,7 @@ impl Dialog {
         Dialog {
             help: true,
             ..Dialog::new(
-                t.wording.title(),
+                t.words().title(),
                 Style::TrayCustomize(Box::new(t)),
                 Placement::Center,
             )
@@ -174,6 +174,7 @@ impl Dialog {
             traycustomize::Event::Redraw => Outcome::Redraw,
             traycustomize::Event::Cancel => Outcome::Close,
             traycustomize::Event::Accept(c) => Outcome::TrayChoices(c),
+            traycustomize::Event::System => Outcome::TraySystemIcons,
         }
     }
 

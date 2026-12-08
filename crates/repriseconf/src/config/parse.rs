@@ -609,6 +609,26 @@ impl Config {
                         )
                     })?;
             }
+            if let Some(v) = t.icons_off {
+                use reprisekit::trayart::SystemIcon;
+                let off = &mut cfg.taskbar.icons_off;
+                off.clear();
+                for name in v {
+                    let Some(icon) = SystemIcon::from_name(&name) else {
+                        // A name a later build knows leaves the rest of the file readable.
+                        static WARNED: AtomicBool = AtomicBool::new(false);
+                        if !WARNED.swap(true, Relaxed) {
+                            log::warn!(
+                                "config: [taskbar] icons_off: {name:?} is unknown and is left out"
+                            );
+                        }
+                        continue;
+                    };
+                    if !off.contains(&icon) {
+                        off.push(icon);
+                    }
+                }
+            }
         }
         // `[glass]`'s mode keys apply under Glass only.
         let glass_applies = cfg.interface == Interface::Glass;

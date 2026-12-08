@@ -443,6 +443,7 @@ fn taskbar_defaults_follow_the_interface() {
             side_width: 0,
             network_meter: false,
             calendar_events: true,
+            icons_off: Vec::new(),
         }
     );
     assert_eq!(glass, TaskbarConfig::default_for(Interface::Glass));
@@ -531,6 +532,20 @@ fn per_monitor_buttons_are_off_by_default_and_take_their_key() {
     }
     let c = Config::parse("[taskbar]\nper_monitor_buttons = true\n").unwrap();
     assert!(c.taskbar.per_monitor_buttons);
+}
+
+#[test]
+fn system_icons_are_on_by_default_and_each_turns_off_once() {
+    use reprisekit::trayart::SystemIcon;
+    assert!(Config::default().taskbar.icons_off.is_empty());
+    let c = Config::parse("[taskbar]\nicons_off = [\"volume\", \"clock\", \"volume\"]\n").unwrap();
+    assert_eq!(c.taskbar.icons_off, [SystemIcon::Volume, SystemIcon::Clock]);
+    let later = Config::parse("[taskbar]\nicons_off = [\"bell\", \"power\"]\n").unwrap();
+    assert_eq!(
+        later.taskbar.icons_off,
+        [SystemIcon::Power],
+        "a name this build does not know is left out"
+    );
 }
 
 #[test]

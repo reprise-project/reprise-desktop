@@ -135,10 +135,12 @@ impl State {
         let both = crate::taskbar::bar_clock_text(true);
         let (time, date) = both.split_once('\n').unwrap_or((both.as_str(), ""));
         let measure = |s: &str| self.text.measure(s, false, base.fonts.size_px);
-        let clock_text = ClockText {
+        let clock_off =
+            (self.config.taskbar.icons_off).contains(&reprisekit::trayart::SystemIcon::Clock);
+        let clock_text = (!clock_off).then(|| ClockText {
             time: measure(time),
             date: measure(date),
-        };
+        });
         let time = time.to_string();
         let theme = if scale == 1 {
             Cow::Borrowed(base)
@@ -222,7 +224,9 @@ impl State {
             bands,
         );
         crate::tray::keep_run(&mut tray_icons, revealed, layout.tray_hidden);
-        let clock = if layout.clock_lines.is_some() {
+        let clock = if clock_off {
+            String::new()
+        } else if layout.clock_lines.is_some() {
             both
         } else {
             time

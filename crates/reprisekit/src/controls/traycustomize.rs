@@ -1,11 +1,13 @@
 //! The tray's Customize Notifications dialog: a text, the tray items in two
 //! groups (registered now, then past ones that still carry a choice), each
-//! with its icon (16 px at 100% text), name and behaviour, Restore Defaults, OK and Cancel.
-//! The selected row's behaviour cell turns into a combo box. The host lists
-//! the items and acts on [`Event`]; nothing here knows the tray.
+//! with its icon (16 px at 100% text), name and behaviour, System Icons..., Restore Defaults,
+//! OK and Cancel. The selected row's behaviour cell turns into a combo box. The same dialog
+//! lists the system icons ([`List::System`]), each On or Off, without groups, System Icons...
+//! or the check box. The host lists the entries and acts on [`Event`]; nothing here knows
+//! the tray.
 //!
 //! Classic's client area is 348x391 with a 330x208 list; Glass lays it out as
-//! a 1184x602 settings page with a 1000x403 list. Sizes are in the layout
+//! a 1184x602 settings page with a 1000x389 list. Sizes are in the layout
 //! consts in `geometry`, at 100% text; both grow with the text size. A page wider or
 //! taller than the room its host has ([`TrayCustomize::fit`]) narrows its
 //! list and wraps its text, then stacks each row's combo under its name, and
@@ -81,16 +83,43 @@ impl Wording {
         }
     }
 
+    fn geometry(self) -> &'static Geometry {
+        match self {
+            Wording::Classic => &CLASSIC,
+            Wording::Glass => &GLASS,
+        }
+    }
+}
+
+/// What the dialog lists: the tray items with their behaviours, or the system icons
+/// ([`crate::trayart::SystemIcon`]) each on or off, an entry's `Show` standing for On and `Hide`
+/// for Off.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum List {
+    #[default]
+    Items,
+    System,
+}
+
+/// The dialog's words: its interface's, for its list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Words {
+    pub wording: Wording,
+    pub list: List,
+}
+
+impl Words {
     /// The behaviour combo's rows, in order.
     pub fn choices(self) -> &'static [Behaviour] {
-        match self {
-            Wording::Classic => &[
+        match (self.list, self.wording) {
+            (List::System, _) => &[Behaviour::Show, Behaviour::Hide],
+            (List::Items, Wording::Classic) => &[
                 Behaviour::Auto,
                 Behaviour::Hide,
                 Behaviour::Show,
                 Behaviour::Mute,
             ],
-            Wording::Glass => &[Behaviour::Show, Behaviour::Mute, Behaviour::Hide],
+            (List::Items, Wording::Glass) => &[Behaviour::Show, Behaviour::Mute, Behaviour::Hide],
         }
     }
 
@@ -98,71 +127,83 @@ impl Wording {
     /// `passive`: Glass has no row of its own for Auto and shows what the
     /// status does now.
     pub fn index(self, b: Behaviour, passive: bool) -> usize {
-        let shown = match (self, b) {
-            (Wording::Glass, Behaviour::Auto) if passive => Behaviour::Hide,
-            (Wording::Glass, Behaviour::Auto) => Behaviour::Show,
-            (_, b) => b,
+        let shown = match (self.list, self.wording, b) {
+            (List::Items, Wording::Glass, Behaviour::Auto) if passive => Behaviour::Hide,
+            (List::Items, Wording::Glass, Behaviour::Auto) => Behaviour::Show,
+            (_, _, b) => b,
         };
         self.choices().iter().position(|&c| c == shown).unwrap_or(0)
     }
 
     /// The label of combo row `b`.
     pub fn label(self, b: Behaviour) -> String {
-        match (self, b) {
-            (Wording::Classic, Behaviour::Auto) => tr!("traycustomize-classic-auto"),
-            (Wording::Classic, Behaviour::Hide) => tr!("traycustomize-classic-hide"),
-            (Wording::Classic, Behaviour::Show) => tr!("traycustomize-classic-show"),
-            (Wording::Classic, Behaviour::Mute) => tr!("traycustomize-classic-mute"),
-            (Wording::Glass, Behaviour::Show | Behaviour::Auto) => tr!("traycustomize-glass-show"),
-            (Wording::Glass, Behaviour::Mute) => tr!("traycustomize-glass-mute"),
-            (Wording::Glass, Behaviour::Hide) => tr!("traycustomize-glass-hide"),
+        match (self.list, self.wording, b) {
+            (List::System, _, Behaviour::Hide) => tr!("traycustomize-off"),
+            (List::System, ..) => tr!("traycustomize-on"),
+            (List::Items, Wording::Classic, Behaviour::Auto) => tr!("traycustomize-classic-auto"),
+            (List::Items, Wording::Classic, Behaviour::Hide) => tr!("traycustomize-classic-hide"),
+            (List::Items, Wording::Classic, Behaviour::Show) => tr!("traycustomize-classic-show"),
+            (List::Items, Wording::Classic, Behaviour::Mute) => tr!("traycustomize-classic-mute"),
+            (List::Items, Wording::Glass, Behaviour::Show | Behaviour::Auto) => {
+                tr!("traycustomize-glass-show")
+            }
+            (List::Items, Wording::Glass, Behaviour::Mute) => tr!("traycustomize-glass-mute"),
+            (List::Items, Wording::Glass, Behaviour::Hide) => tr!("traycustomize-glass-hide"),
         }
     }
 
     pub fn title(self) -> String {
-        match self {
-            Wording::Classic => tr!("traycustomize-title-classic"),
-            Wording::Glass => tr!("traycustomize-title-glass"),
+        match (self.list, self.wording) {
+            (List::System, _) => tr!("traycustomize-title-system"),
+            (List::Items, Wording::Classic) => tr!("traycustomize-title-classic"),
+            (List::Items, Wording::Glass) => tr!("traycustomize-title-glass"),
         }
     }
 
     fn intro(self) -> String {
-        match self {
-            Wording::Classic => tr!("traycustomize-intro-classic"),
-            Wording::Glass => tr!("traycustomize-intro-glass"),
+        match (self.list, self.wording) {
+            (List::Items, Wording::Classic) => tr!("traycustomize-intro-classic"),
+            (List::Items, Wording::Glass) => tr!("traycustomize-intro-glass"),
+            (List::System, Wording::Classic) => tr!("traycustomize-intro-system-classic"),
+            (List::System, Wording::Glass) => tr!("traycustomize-intro-system-glass"),
         }
     }
 
     /// Glass's page heading.
-    fn heading() -> String {
-        tr!("traycustomize-heading")
+    fn heading(self) -> String {
+        match self.list {
+            List::Items => tr!("traycustomize-heading"),
+            List::System => tr!("traycustomize-heading-system"),
+        }
     }
 
     fn prompt(self) -> String {
-        match self {
-            Wording::Classic => tr!("traycustomize-prompt-classic"),
-            Wording::Glass => tr!("traycustomize-prompt-glass"),
+        match (self.list, self.wording) {
+            (List::System, _) => tr!("traycustomize-prompt-system"),
+            (List::Items, Wording::Classic) => tr!("traycustomize-prompt-classic"),
+            (List::Items, Wording::Glass) => tr!("traycustomize-prompt-glass"),
         }
     }
 
     fn columns(self) -> [String; 2] {
-        match self {
+        match self.wording {
             Wording::Classic => [tr!("traycustomize-name"), tr!("traycustomize-behavior")],
             Wording::Glass => [tr!("traycustomize-icons"), tr!("traycustomize-behaviors")],
         }
     }
 
     fn restore(self) -> String {
-        match self {
+        match self.wording {
             Wording::Classic => tr!("traycustomize-restore-classic"),
             Wording::Glass => tr!("traycustomize-restore-glass"),
         }
     }
 
-    fn geometry(self) -> &'static Geometry {
-        match self {
-            Wording::Classic => &CLASSIC,
-            Wording::Glass => &GLASS,
+    /// The way to the system icons: Classic's push button, Glass's link.
+    fn system(self) -> String {
+        match self.wording {
+            Wording::Classic => tr!("traycustomize-system-button"),
+            Wording::Glass => tr!("traycustomize-system-link"),
         }
     }
 }
@@ -205,15 +246,18 @@ pub enum Focus {
     /// The selected row's behaviour combo.
     Combo,
     AllIcons,
+    /// The way to the system icons, on the tray items' list.
+    System,
     Restore,
     Ok,
     Cancel,
 }
 
-const TAB_ORDER: [Focus; 6] = [
+const TAB_ORDER: [Focus; 7] = [
     Focus::List,
     Focus::Combo,
     Focus::AllIcons,
+    Focus::System,
     Focus::Restore,
     Focus::Ok,
     Focus::Cancel,
@@ -236,15 +280,17 @@ pub enum Hit {
     /// The page's own scrollbar, while the page scrolls.
     PageBar(BarHit),
     AllIcons,
+    System,
     Restore,
     Ok,
     Cancel,
 }
 
-/// What OK hands the host: every listed item's behaviour by key, and the
+/// What OK hands the host: the list it was, every listed entry's behaviour by key, and the
 /// check box when there is one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choices {
+    pub list: List,
     pub behaviours: Vec<(String, Behaviour)>,
     pub all_icons: Option<bool>,
 }
@@ -256,6 +302,8 @@ pub enum Event {
     Redraw,
     Accept(Choices),
     Cancel,
+    /// The system icons were asked for: the host opens their list.
+    System,
 }
 
 fn redraw_if(changed: bool) -> Event {
@@ -265,6 +313,7 @@ fn redraw_if(changed: bool) -> Event {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrayCustomize {
     pub wording: Wording,
+    pub list: List,
     /// The current items, then the past ones.
     pub entries: Vec<Entry>,
     /// How many of `entries` are current.
@@ -299,6 +348,8 @@ pub struct TrayCustomize {
     /// Restore Defaults' width at 100%, as wide as [`TrayCustomize::fit`] found its label
     /// needs; `None` before.
     restore_w: Option<i32>,
+    /// System Icons...' width at 100%, likewise.
+    system_w: Option<i32>,
     /// The page's scroll above its band, in a client shorter than the page.
     page_scroll: PageScroll,
 }
@@ -318,6 +369,7 @@ impl TrayCustomize {
         entries.extend(past);
         let mut t = TrayCustomize {
             wording,
+            list: List::Items,
             entries,
             current: n,
             selected: None,
@@ -334,6 +386,7 @@ impl TrayCustomize {
             intro: Vec::new(),
             heading: Vec::new(),
             restore_w: None,
+            system_w: None,
             page_scroll: PageScroll::default(),
         };
         if t.is_page() {
@@ -342,6 +395,22 @@ impl TrayCustomize {
             t.refocus();
         }
         t
+    }
+
+    /// The system icons' list over `entries`, each `Show` (On) or `Hide` (Off).
+    pub fn system(wording: Wording, entries: Vec<Entry>, metrics: ControlMetrics) -> TrayCustomize {
+        let mut t = TrayCustomize::new(wording, entries, Vec::new(), None, metrics);
+        t.list = List::System;
+        t.rebuild_combo();
+        t
+    }
+
+    /// The words it speaks now.
+    pub fn words(&self) -> Words {
+        Words {
+            wording: self.wording,
+            list: self.list,
+        }
     }
 
     /// Speak `w`'s words in its layout, as the look changes under the
@@ -389,7 +458,7 @@ impl TrayCustomize {
     /// The list's slots: each non-empty group's header before its rows;
     /// the page's rows run on with no headers.
     pub fn slots(&self) -> Vec<Slot> {
-        if self.is_page() {
+        if self.is_page() || self.list == List::System {
             return (0..self.entries.len()).map(Slot::Row).collect();
         }
         let mut out = Vec::with_capacity(self.entries.len() + 2);
@@ -447,7 +516,7 @@ impl TrayCustomize {
         let Some(e) = self.selected.and_then(|i| self.entries.get(i)) else {
             return;
         };
-        let w = self.wording;
+        let w = self.words();
         let labels: Vec<String> = w.choices().iter().map(|&b| w.label(b)).collect();
         self.combo = Combo::new(
             &refs(&labels),
@@ -496,6 +565,7 @@ impl TrayCustomize {
             Some(Hit::Row(_) | Hit::List) => Focus::List,
             Some(Hit::Combo(_)) => Focus::Combo,
             Some(Hit::AllIcons) => Focus::AllIcons,
+            Some(Hit::System) => Focus::System,
             Some(Hit::Restore) => Focus::Restore,
             Some(Hit::Ok) => Focus::Ok,
             Some(Hit::Cancel) => Focus::Cancel,
@@ -532,7 +602,7 @@ impl TrayCustomize {
     /// The selected row took combo row `i`: its behaviour becomes that
     /// row's, unless that is the row it already showed.
     fn take_pick(&mut self, i: usize) {
-        let w = self.wording;
+        let w = self.words();
         if let Some(e) = self.selected.and_then(|s| self.entries.get_mut(s))
             && w.index(e.behaviour, e.passive) != i
             && let Some(&b) = w.choices().get(i)
@@ -541,16 +611,21 @@ impl TrayCustomize {
         }
     }
 
-    /// Every item back to its status, the check box as it was.
+    /// Every item back to its status, or every system icon on; the check box as it was.
     fn restore(&mut self) {
+        let b = match self.list {
+            List::Items => Behaviour::Auto,
+            List::System => Behaviour::Show,
+        };
         for e in &mut self.entries {
-            e.behaviour = Behaviour::Auto;
+            e.behaviour = b;
         }
         self.rebuild_combo();
     }
 
     pub fn choices(&self) -> Choices {
         Choices {
+            list: self.list,
             behaviours: self
                 .entries
                 .iter()
@@ -565,6 +640,7 @@ impl TrayCustomize {
             Focus::List => !self.is_page() && self.list_enabled() && !self.entries.is_empty(),
             Focus::Combo => self.list_enabled() && self.selected.is_some(),
             Focus::AllIcons => self.all_icons.is_some(),
+            Focus::System => self.list == List::Items,
             Focus::Restore => self.list_enabled(),
             Focus::Ok | Focus::Cancel => true,
         }

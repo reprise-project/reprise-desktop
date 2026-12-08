@@ -537,7 +537,7 @@ fn merge_in(
 ) -> Change {
     order.note(&it.key, |_| true);
     let place = placement(&it, Behaviour::Auto, true);
-    merge_item(bar, hidden, order, it, place)
+    merge_item([bar, hidden, &mut Vec::new()], order, it, place)
 }
 
 fn ids(l: &[TrayItem]) -> Vec<&str> {
@@ -767,12 +767,74 @@ fn new_choices_move_items_and_keep_the_order_in_each_list() {
     };
     choices.insert("b".to_string(), keep(Behaviour::Hide));
     choices.insert("p".to_string(), keep(Behaviour::Show));
-    arrange(&mut bar, &mut hidden, &choices, &order, true);
+    let mut off = Vec::new();
+    arrange(
+        [&mut bar, &mut hidden, &mut off],
+        &choices,
+        &order,
+        true,
+        &[],
+    );
     assert_eq!((ids(&bar), ids(&hidden)), (vec!["a", "c", "p"], vec!["b"]));
-    arrange(&mut bar, &mut hidden, &choices, &order, false);
+    arrange(
+        [&mut bar, &mut hidden, &mut off],
+        &choices,
+        &order,
+        false,
+        &[],
+    );
     assert_eq!(
         (ids(&bar), ids(&hidden)),
         (vec!["a", "b", "c", "p"], vec![])
+    );
+}
+
+#[test]
+fn a_system_icon_turned_off_leaves_the_bar_and_the_flyout_and_comes_back() {
+    use reprisekit::trayart::{SystemIcon, Volume};
+    let mut volume = item("volume", true);
+    volume.art = Some(TrayArt::Volume(Volume::High));
+    let mut phone = item("phone", false);
+    phone.art = Some(TrayArt::Phone);
+    let mut order = Order::default();
+    for k in ["volume", "phone"] {
+        order.note(k, |_| true);
+    }
+    let (mut bar, mut hidden, mut off) = (vec![phone], vec![volume], Vec::new());
+    let choices = BTreeMap::new();
+    let turned_off = [SystemIcon::Volume, SystemIcon::Clock];
+    arrange(
+        [&mut bar, &mut hidden, &mut off],
+        &choices,
+        &order,
+        true,
+        &turned_off,
+    );
+    let none: Vec<&str> = Vec::new();
+    assert_eq!(
+        (ids(&bar), ids(&hidden), ids(&off)),
+        (vec!["phone"], none.clone(), vec!["volume"])
+    );
+    arrange(
+        [&mut bar, &mut hidden, &mut off],
+        &choices,
+        &order,
+        true,
+        &[],
+    );
+    assert_eq!(
+        (ids(&bar), ids(&hidden), ids(&off)),
+        (vec!["phone"], vec!["volume"], none.clone()),
+        "back behind the arrow, as its status puts it"
+    );
+    let mut busy = item("volume", false);
+    busy.art = Some(TrayArt::Volume(Volume::High));
+    let at = super::place::place(&busy, Behaviour::Show, true, &turned_off);
+    assert_eq!(at, Place::Off, "off whatever its behaviour");
+    merge_item([&mut bar, &mut hidden, &mut off], &order, busy, at);
+    assert_eq!(
+        (ids(&bar), ids(&hidden), ids(&off)),
+        (vec!["phone"], none, vec!["volume"])
     );
 }
 
@@ -1310,4 +1372,19 @@ fn task_manager_s_log_off_ends_the_session_as_start_does_and_says_when_it_did_no
     super::handle_event(&mut h.state, log_off(&own));
     assert!(h.state.ending.is_none(), "not from behind the lock");
     assert_eq!(answer.try_recv(), Ok(false));
+}
+
+#[test]
+fn the_system_lists_ok_names_the_icons_turned_off_in_their_order() {
+    use reprisekit::trayart::SystemIcon;
+    let picked = [
+        ("power".to_string(), Behaviour::Hide),
+        ("clock".to_string(), Behaviour::Show),
+        ("volume".to_string(), Behaviour::Hide),
+        ("network".to_string(), Behaviour::Show),
+    ];
+    assert_eq!(
+        super::customize::picked_off(&picked),
+        [SystemIcon::Volume, SystemIcon::Power]
+    );
 }

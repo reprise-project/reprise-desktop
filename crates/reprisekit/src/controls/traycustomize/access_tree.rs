@@ -8,7 +8,7 @@ use crate::text::TextRenderer;
 
 use super::layout::Layout;
 use super::refs;
-use super::{Focus, TrayCustomize, Wording, all_icons};
+use super::{Focus, TrayCustomize, all_icons};
 
 impl TrayCustomize {
     /// Names the combo just pushed under `list` for entry `i` of `total`, gives it the
@@ -37,15 +37,15 @@ impl TrayCustomize {
     /// the box and the buttons; the focused part gets the focus.
     pub fn access(&self, tree: &mut Tree, lay: &Layout, text: &TextRenderer, px: u32) -> NodeId {
         let root = access::ROOT;
-        let w = self.wording;
+        let w = self.words();
         let live = self.list_enabled();
         tree.push(root, "intro", access::label(lay.intro, &w.intro(), true));
         let prompt = if self.is_page() {
-            &Wording::heading()
+            w.heading()
         } else {
-            &w.prompt()
+            w.prompt()
         };
-        tree.push(root, "prompt", access::label(lay.prompt, prompt, true));
+        tree.push(root, "prompt", access::label(lay.prompt, &prompt, true));
         let mut ln = access::node(Role::ListBox, lay.body);
         access::focusable(&mut ln, live);
         let list = tree.push(root, "list", ln);
@@ -114,6 +114,16 @@ impl TrayCustomize {
             )),
             _ => None,
         };
+        let system = lay.system.map(|r| {
+            let role = if self.is_page() {
+                Role::Link
+            } else {
+                Role::Button
+            };
+            let mut n = access::named(role, r, &w.system());
+            access::focusable(&mut n, true);
+            tree.push(root, "system", n)
+        });
         let restore = tree.push(
             root,
             "restore",
@@ -129,6 +139,7 @@ impl TrayCustomize {
             Focus::List => focus_row,
             Focus::Combo => combo_focus.unwrap_or(list),
             Focus::AllIcons => all.unwrap_or(ok),
+            Focus::System => system.unwrap_or(ok),
             Focus::Restore => restore,
             Focus::Ok => ok,
             Focus::Cancel => cancel,

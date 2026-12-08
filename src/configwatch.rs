@@ -472,7 +472,9 @@ pub fn reload(state: &mut State, cfg: Config) {
         state.bar_shared.bands = bands;
         state.save_taskbar_state();
     }
-    if old.taskbar.tray_overflow != state.config.taskbar.tray_overflow {
+    if old.taskbar.tray_overflow != state.config.taskbar.tray_overflow
+        || old.taskbar.icons_off != state.config.taskbar.icons_off
+    {
         crate::tray::replace_all(state);
     }
     crate::netspeed::sync(state);

@@ -1583,3 +1583,48 @@ pub fn render_taskbar_drag() -> Canvas {
     }
     c
 }
+
+/// Each interface's bar with its clock turned off: the tray and its well run to the bar's end.
+pub fn render_taskbar_clock_off() -> Canvas {
+    use reprisekit::taskbar::{Bands, BarSpan, Edge, TaskbarCounts, TaskbarLayout, TaskbarState};
+    let text = TextRenderer::load(&FontConfig::default());
+    let mut c = blurred_stripes(420, 160);
+    let mut y = 10;
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = cued(interfaces::theme_for(i));
+        let span = BarSpan {
+            edge: Edge::Bottom,
+            length: 400,
+            thickness: theme.metrics.taskbar_height,
+        };
+        let counts = TaskbarCounts {
+            tray: 2,
+            ..TaskbarCounts::default()
+        };
+        let l = TaskbarLayout::compute_on(
+            &theme.metrics,
+            &theme.taskbar_shape(),
+            span,
+            true,
+            counts,
+            None,
+            Bands::default(),
+        );
+        let state = TaskbarState {
+            tray_icons: vec![
+                Some(indicator::draw_record(16).into()),
+                Some(indicator::draw_microphone(16).into()),
+            ],
+            ..TaskbarState::default()
+        };
+        let start_text = match theme.look.style() {
+            Some(s) => TextRenderer::load(&s.start_text.font()),
+            None => TextRenderer::load(&FontConfig::default()),
+        };
+        let mut bar = Canvas::new(l.width as u32, l.height as u32);
+        look::draw_taskbar(&mut bar, &theme, &text, &start_text, &l, &state);
+        c.blit_over(10, y, &bar);
+        y += l.height + 10;
+    }
+    c
+}
