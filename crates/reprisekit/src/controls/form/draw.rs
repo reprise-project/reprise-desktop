@@ -364,6 +364,9 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                     combo::ComboLit { frame, drop },
                     px,
                 );
+                if combo::value_cut(combo, &lay, text, s, px) {
+                    form.rendered.ellipsized.borrow_mut().push((i, None));
+                }
             }
             Control::ListBox { list, icons } => {
                 let lay = listbox::layout(list, placed, &cm);

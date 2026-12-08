@@ -425,3 +425,33 @@ fn a_tip_that_is_up_stays_on_its_label_when_the_label_moves_in_tab_order() {
         "still the long label's"
     );
 }
+
+#[test]
+fn a_drop_down_whose_pick_is_cut_tips_its_whole_text_until_its_list_opens() {
+    let text = tr();
+    let theme = Theme::default();
+    let mut form = Form::new(vec![
+        Item::combo("short", 10, 10, 120, &["Generic PC", LONG], 4),
+        Item::combo("long", 10, 40, 120, &["Generic PC", LONG], 4),
+    ]);
+    if let Some(Control::Combo(c)) = form.item_mut("long").map(|i| &mut i.control) {
+        c.selected = 1;
+    }
+    let tip = |form: &Form| {
+        let mut c = Canvas::new(200, 100);
+        draw(&mut c, &text, &theme.paint(), form, false, PX);
+        c.take_tip().map(|t| t.text)
+    };
+    tip(&form);
+    form.motion(40, 15, None);
+    form.tip_tick();
+    assert_eq!(tip(&form), None, "a pick drawn whole has no tip");
+    form.motion(40, 45, None);
+    assert_eq!(tip(&form), None, "nothing before a blink");
+    form.tip_tick();
+    assert_eq!(tip(&form).as_deref(), Some(LONG));
+    if let Some(Control::Combo(c)) = form.item_mut("long").map(|i| &mut i.control) {
+        c.open = Some(1);
+    }
+    assert_eq!(tip(&form), None, "the open list hides the tip");
+}

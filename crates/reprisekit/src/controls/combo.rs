@@ -1054,6 +1054,12 @@ pub fn draw(
     draw_combo_drop(c, p, lay.drop.scaled(s), combo.enabled, lit.drop, editable);
 }
 
+/// Whether [`draw`] cut a drop-down list's picked value to an ellipsis; `px` and `s` are what
+/// `draw` got. An editable field scrolls instead.
+pub fn value_cut(combo: &Combo, lay: &Layout, text: &TextRenderer, s: i32, px: u32) -> bool {
+    combo.edit.is_none() && text.ink_width(combo.text(), false, px) > lay.text.scaled(s).width
+}
+
 /// `s` whole while its ink fits `width`, else cut to an ellipsis keeping its last `keep` bytes.
 fn fitted<'t>(
     text: &TextRenderer,
