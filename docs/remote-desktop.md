@@ -33,7 +33,10 @@ Useful `xfreerdp3` options:
 
 On your first connection, compare the certificate fingerprint with Settings > Remote Desktop before accepting it. The certificate has a P-384 key. A certificate with a weaker key, such as the P-256 one earlier versions made, is replaced when the server next starts, so clients ask once to accept the new certificate.
 
-`mstsc` uses NLA, so it needs `reprise-login` and a Remote Desktop password. Compare its SHA-1 thumbprint with Settings > Login Manager, or pick SHA-1 thumbprint on Settings > Remote Desktop.
+`mstsc` offers NLA and TLS. Two routes work:
+
+- With `reprise-login` and a Remote Desktop password, `mstsc` uses NLA and its dialog is enough. Compare its SHA-1 thumbprint with Settings > Login Manager, or pick SHA-1 thumbprint on Settings > Remote Desktop.
+- On a TLS logon, which is every logon to your session server and any under `reprise-login` without a Remote Desktop password, the client must send the password with the logon. In the tested `mstsc`, the dialog sends the user name but no password there, and the logon is refused. Use an `.rdp` file with `username:s:USER` and a `password 51:b:` line holding your password encrypted for your account on the client (the hex string `ConvertFrom-SecureString` makes from it as a secure string, run as the user who opens the file). A credential saved in `mstsc` or with `cmdkey` did not help there.
 
 After a fourth failed login from an address, further tries wait longer ([security.md](security.md#remote-desktop)).
 
@@ -191,6 +194,7 @@ Common entries:
 
 - `listening on ADDRESS`, or `cannot listen on port N: ...` if another program holds the port.
 - `ADDRESS: logged in as USER`, `ADDRESS: wrong password for USER`, and `disconnected` or `closed` lines with the reason.
+- `ADDRESS: refused USER: the client sent no password; ...`. The client is on TLS and sent the user name alone. Repeats within a minute show only in a `refused more connections` count. See the `.rdp` route in [Connect from a client](#connect-from-a-client).
 - `ADDRESS: refused: the client requires NLA or RDP security; choose TLS security in its settings`. Switch the client to TLS ([Connect from a client](#connect-from-a-client)).
 - `ADDRESS: closed; IP has N s of back-off left after failed logins` means that address hit the failed-login limit ([security.md](security.md#remote-desktop)).
 - `pam_unix(reprise-rdp:account): setuid failed: Operation not permitted`, at debug priority, each time a password is accepted (a logon or a remote unlock). The server checks your password as you, so pam_unix's account check cannot switch to root before it runs `unix_chkpwd`. It runs `unix_chkpwd` anyway, and an expired account is still refused. The line is harmless.
