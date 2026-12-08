@@ -609,6 +609,16 @@ impl Harness {
         self.button(LEFT, false);
     }
 
+    /// A click in the middle of `t`'s content, where nothing lies over it.
+    pub fn click_into(&mut self, c: &mut TestClient, t: Toplevel) {
+        let w = self.state.win(t.id).expect("the window");
+        let r = w.geom.client;
+        let (x, y) = (w.x + r.x + r.width / 2, w.y + r.y + r.height / 2);
+        self.click(f64::from(x), f64::from(y));
+        self.roundtrip(c);
+        assert_eq!(self.state.focused, Some(t.id), "the click lands on {t:?}");
+    }
+
     /// A click on dialog `i`'s close box.
     pub fn click_dialog_close(&mut self, i: usize) {
         let v = &self.state.dialogs.views[i];

@@ -13,40 +13,63 @@ pub const LAUNCH_GRACE: Duration = Duration::from_secs(30);
 pub struct Launch {
     pub pid: i32,
     pub at: Instant,
+    /// The user's turn count (`activation::Turns`) when Reprise asked the running process `pid` to
+    /// act; `None` for a process just started, by Reprise or by the ask.
+    pub turns: Option<u64>,
 }
 
 /// Every launch still within `LAUNCH_GRACE` that has not mapped a window.
 /// A static rather than a `Server` field so `spawn` can record into it.
 static LAUNCHES: Mutex<Vec<Launch>> = Mutex::new(Vec::new());
 
+/// Records `pid`, a process Reprise just started.
 pub fn grant(pid: i32) {
+    record(pid, None);
+}
+
+/// Records `pid`, a running process Reprise just asked to act (a tray click, a notification
+/// action, a search result) at turn count `turns`: its own next window takes the focus only while
+/// the count is unchanged, a process it starts within the whole grace.
+pub fn grant_asked(pid: i32, turns: u64) {
+    record(pid, Some(turns));
+}
+
+fn record(pid: i32, turns: Option<u64>) {
     if pid <= 0 {
         return;
     }
     let mut v = lock(&LAUNCHES);
     let now = Instant::now();
     v.retain(|l| now.duration_since(l.at) < LAUNCH_GRACE);
-    v.push(Launch { pid, at: now });
+    v.push(Launch {
+        pid,
+        at: now,
+        turns,
+    });
 }
 
-/// Drop the expired launches and take the one `lineage` or `session` names.
-/// Every child Reprise starts leads its own session, so `session` still
-/// names the launch once the process between has exited.
+/// Drop the expired launches and take the one `lineage` or `session` names, at turn count `turns`.
+/// An asked process's own window uses up its launch either way, so after a turn neither it nor the
+/// processes it starts keep it. Every child Reprise starts leads its own session, so `session`
+/// still names the launch once the process between has exited.
 pub fn take_launch(
     launches: &mut Vec<Launch>,
     lineage: &[i32],
     session: Option<i32>,
+    turns: u64,
     now: Instant,
 ) -> Option<Launch> {
-    launches.retain(|l| now.duration_since(l.at) < LAUNCH_GRACE);
+    let own = |l: &Launch| lineage.first() == Some(&l.pid);
+    let refused = |l: &Launch| own(l) && l.turns.is_some_and(|t| t != turns);
+    launches.retain(|l| now.duration_since(l.at) < LAUNCH_GRACE && !refused(l));
     let named = |l: &Launch| lineage.contains(&l.pid) || session == Some(l.pid);
     let i = launches.iter().position(named)?;
     Some(launches.remove(i))
 }
 
-pub fn take_recorded_launch(lineage: &[i32], session: Option<i32>) -> Option<Launch> {
+pub fn take_recorded_launch(lineage: &[i32], session: Option<i32>, turns: u64) -> Option<Launch> {
     let mut v = lock(&LAUNCHES);
-    take_launch(&mut v, lineage, session, Instant::now())
+    take_launch(&mut v, lineage, session, turns, Instant::now())
 }
 
 /// Hand a taken launch back, keeping its time: its window withdrew while
@@ -1082,14 +1105,22 @@ mod tests {
     #[test]
     fn a_launch_is_taken_by_its_first_window_only() {
         let t0 = Instant::now();
-        let mut v = vec![Launch { pid: 42, at: t0 }];
+        let mut v = vec![Launch {
+            pid: 42,
+            at: t0,
+            turns: None,
+        }];
         assert_eq!(
-            take_launch(&mut v, &[43, 42], None, t0),
-            Some(Launch { pid: 42, at: t0 }),
+            take_launch(&mut v, &[43, 42], None, 0, t0),
+            Some(Launch {
+                pid: 42,
+                at: t0,
+                turns: None,
+            }),
             "the child matches"
         );
         assert_eq!(
-            take_launch(&mut v, &[44, 42], None, t0),
+            take_launch(&mut v, &[44, 42], None, 0, t0),
             None,
             "taken already"
         );
@@ -1100,11 +1131,11 @@ mod tests {
         // A pid no other test grants: the recorded launches are shared.
         let pid = 900_001;
         grant(pid);
-        let first = take_recorded_launch(&[pid], None).expect("the first window takes it");
-        assert_eq!(take_recorded_launch(&[pid], None), None, "taken already");
+        let first = take_recorded_launch(&[pid], None, 0).expect("the first window takes it");
+        assert_eq!(take_recorded_launch(&[pid], None, 0), None, "taken already");
         give_back(first);
         assert_eq!(
-            take_recorded_launch(&[pid], None),
+            take_recorded_launch(&[pid], None, 0),
             Some(first),
             "the next window takes the launch back with its time"
         );
@@ -1113,9 +1144,13 @@ mod tests {
     #[test]
     fn a_launch_matches_through_the_session_it_leads() {
         let t0 = Instant::now();
-        let mut v = vec![Launch { pid: 42, at: t0 }];
+        let mut v = vec![Launch {
+            pid: 42,
+            at: t0,
+            turns: None,
+        }];
         assert!(
-            take_launch(&mut v, &[43, 1], Some(42), t0).is_some(),
+            take_launch(&mut v, &[43, 1], Some(42), 0, t0).is_some(),
             "expected a match"
         );
     }
@@ -1123,14 +1158,39 @@ mod tests {
     #[test]
     fn a_launch_expires_after_the_grace() {
         let t0 = Instant::now();
-        let mut v = vec![Launch { pid: 42, at: t0 }];
+        let mut v = vec![Launch {
+            pid: 42,
+            at: t0,
+            turns: None,
+        }];
         let late = t0 + LAUNCH_GRACE;
         assert_eq!(
-            take_launch(&mut v, &[42], None, late),
+            take_launch(&mut v, &[42], None, 0, late),
             None,
             "expected expiry"
         );
         assert!(v.is_empty(), "the expired launch is dropped");
+    }
+
+    #[test]
+    fn an_asked_process_own_window_takes_its_launch_only_while_the_turns_are_unchanged() {
+        let t0 = Instant::now();
+        let asked = Launch {
+            pid: 42,
+            at: t0,
+            turns: Some(3),
+        };
+        let mut v = vec![asked];
+        assert_eq!(
+            take_launch(&mut v, &[43, 42], None, 4, t0),
+            Some(asked),
+            "a process it starts first keeps the grace"
+        );
+        let mut v = vec![asked];
+        assert_eq!(take_launch(&mut v, &[42], None, 4, t0), None, "turned");
+        assert!(v.is_empty(), "its own window used it up");
+        let mut v = vec![asked];
+        assert_eq!(take_launch(&mut v, &[42], None, 3, t0), Some(asked));
     }
 
     #[test]
