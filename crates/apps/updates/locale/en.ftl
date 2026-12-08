@@ -179,6 +179,7 @@ installer-source-flatpak = { $source } (Flatpak)
 installer-source-bundle = Flatpak bundle file
 installer-note-kept-files = Its settings and files in your home folder are kept.
 installer-note-no-owner = No installed package holds this program.
+installer-note-no-remover = This program did not come from a package or a Flatpak, so Reprise cannot uninstall it.
 installer-note-ref-same-source = It is installed for every user of this computer, with the runtime it needs from the same source, which stays added for later installs and updates.
 installer-note-ref-runtime = It is installed for every user of this computer, with the runtime it needs from { $runtime }. Both sources stay added for later installs and updates.
 installer-packager-checked = { $name } (signature checked when it installs)
