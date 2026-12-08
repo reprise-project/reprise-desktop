@@ -3,7 +3,6 @@
 
 use repriseapp::Ctx;
 use reprisekit::access::{ROOT, Tree};
-use reprisekit::art::bticon;
 use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::form::{self, Item};
 use reprisekit::controls::metrics::ControlMetrics;
@@ -88,11 +87,9 @@ fn para(
     (item, y + LINE_H * lines.len() as i32 + 12)
 }
 
-/// The interior pages' Bluetooth picture as interface `i` draws it in the notification area, else
-/// Reprise's own.
-fn header_icon(i: Interface) -> Option<Canvas> {
-    let art = TrayArt::Bluetooth { on: true };
-    Some(interfaces::tray_art(i, art, 32).unwrap_or_else(|| bticon::draw32(true)))
+/// The interior pages' Bluetooth picture as interface `i` draws it in the notification area.
+fn header_icon(i: Interface) -> Canvas {
+    interfaces::tray_art(i, TrayArt::Bluetooth { on: true }, 32)
 }
 
 impl AddWizard {
@@ -209,7 +206,7 @@ impl AddWizard {
                     Style::Interior {
                         title: tr!("wizard-select-title"),
                         subtitle: tr!("wizard-select-subtitle"),
-                        icon: header_icon(self.interface),
+                        icon: Some(header_icon(self.interface)),
                     },
                     items,
                     false,
@@ -239,7 +236,7 @@ impl AddWizard {
                     Style::Interior {
                         title: tr!("wizard-adding-title", name = name.as_str()),
                         subtitle: tr!("wizard-adding-subtitle"),
-                        icon: header_icon(self.interface),
+                        icon: Some(header_icon(self.interface)),
                     },
                     items,
                     false,
@@ -606,7 +603,7 @@ impl AddWizard {
         }
         self.interface = i;
         if let Style::Interior { icon, .. } = &mut self.page.style {
-            *icon = header_icon(i);
+            *icon = Some(header_icon(i));
         }
     }
 
@@ -754,11 +751,10 @@ mod tests {
         };
         let mut w = at_search(&glass);
         let art = TrayArt::Bluetooth { on: true };
-        let drawn = interfaces::tray_art(Interface::Glass, art, 32);
-        assert!(drawn.is_some());
+        let drawn = Some(interfaces::tray_art(Interface::Glass, art, 32));
         assert_eq!(header(&w), drawn);
         w.follow_interface(Interface::Classic);
-        let classic = interfaces::tray_art(Interface::Classic, art, 32);
+        let classic = Some(interfaces::tray_art(Interface::Classic, art, 32));
         assert_ne!(classic, drawn);
         assert_eq!(header(&w), classic);
         assert_eq!(header(&at_search(&t())), classic);

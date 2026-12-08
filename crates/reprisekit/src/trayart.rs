@@ -1,9 +1,8 @@
 //! What Reprise's own notification-area pictures show, named by meaning so each interface draws
 //! its own (`interfaces::tray_art`). A program's tray item sends [`TrayArt::id`] next to its own
-//! picture; the compositor parses it back with [`TrayArt::parse`], which takes nothing else.
+//! icon; the compositor parses it back with [`TrayArt::parse`], which takes nothing else.
 
-use crate::art::neticon::NetIcon;
-use crate::art::powericon::Source;
+use crate::art::signalbars;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayArt {
@@ -47,6 +46,35 @@ pub enum TrayArt {
     Microphone,
     Camera,
     Location,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetIcon {
+    Wired,
+    WiredUnplugged,
+    /// Signal bars, 0 to 4.
+    Wireless(u8),
+    WirelessOff,
+    Connecting,
+}
+
+impl NetIcon {
+    /// A wireless link at signal `strength` in percent: the list's bars less one.
+    pub fn wireless(strength: u8) -> NetIcon {
+        NetIcon::Wireless(signalbars::five(strength).saturating_sub(1))
+    }
+}
+
+/// What powers the machine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Ac,
+    Battery {
+        percent: u8,
+        charging: bool,
+        low: bool,
+        critical: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -405,6 +433,26 @@ pub(crate) fn every() -> Vec<TrayArt> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wireless_link_shows_the_list_bars_less_one() {
+        for (strength, bars) in [
+            (0, 0),
+            (20, 0),
+            (21, 1),
+            (40, 1),
+            (41, 2),
+            (80, 3),
+            (81, 4),
+            (100, 4),
+        ] {
+            assert_eq!(
+                NetIcon::wireless(strength),
+                NetIcon::Wireless(bars),
+                "strength {strength} is {bars} bars"
+            );
+        }
+    }
 
     #[test]
     fn each_system_icon_reads_back_and_its_art_is_its_own() {

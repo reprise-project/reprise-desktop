@@ -1,9 +1,0 @@
-Ac 16 989e5c6c8a555db4
-Ac 32 1fd76ea9dafd5e54
-Ac 64 c2bd275bbf777ee4
-Battery { percent: 72, charging: true, low: false, critical: false } 16 067b9f997fa9973b
-Battery { percent: 72, charging: true, low: false, critical: false } 32 c72af20b2f48caed
-Battery { percent: 72, charging: true, low: false, critical: false } 64 e4f33d05bcc10f19
-Battery { percent: 8, charging: false, low: true, critical: false } 16 70d58cbe4b0f3794
-Battery { percent: 8, charging: false, low: true, critical: false } 32 52dda6c85a607724
-Battery { percent: 8, charging: false, low: true, critical: false } 64 4979216cae6a2f04

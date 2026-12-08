@@ -565,7 +565,6 @@ pub fn render_glass_menus(theme: &Theme) -> Canvas {
 /// Glass's balloons, 950x340, over white, grey and the stripes: a long one at rest, one with
 /// action buttons under a Top bar, a balloon tip, a reply row and a short one.
 pub fn render_glass_balloons(theme: &Theme) -> Canvas {
-    use reprisekit::art::icons;
     use reprisekit::controls::tooltip::{self, NotifyHit};
     use reprisekit::taskbar::Edge;
     let text = TextRenderer::load(&theme.fonts);
@@ -573,7 +572,14 @@ pub fn render_glass_balloons(theme: &Theme) -> Canvas {
     c.fill_rect(Rect::new(0, 0, 320, 340), Color::rgb(0xFF, 0xFF, 0xFF));
     c.fill_rect(Rect::new(320, 0, 320, 340), Color::rgb(0x80, 0x80, 0x80));
     c.blit_canvas(640, 0, &blurred_stripes(310, 340));
-    let icon = icons::sized(&[&icons::BATTERY_32], 32);
+    let battery = reprisekit::trayart::Source::Battery {
+        percent: 80,
+        charging: false,
+        low: false,
+        critical: false,
+    };
+    let icon =
+        crate::interfaces::tray_cell(theme, reprisekit::trayart::TrayArt::Power(battery), 32);
     let lay = tooltip::notify_layout(
         theme,
         &text,

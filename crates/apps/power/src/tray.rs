@@ -1,9 +1,8 @@
 //! The battery in the notification area: what reprise-power shows on its `reprisetray` item (icon,
 //! tooltip, menu rows) and what a click on it means. The D-Bus side is `reprisetray`'s.
 
-use reprisekit::art::powericon;
 use reprisekit::tr;
-use reprisekit::trayart::TrayArt;
+use reprisekit::trayart::{Source, TrayArt};
 use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
 
 use crate::profiles::{self, Profiles};
@@ -93,19 +92,21 @@ pub fn tooltip(p: &Power) -> String {
     }
 }
 
-/// `src`'s icon at 16 and 32 px (ARGB big-endian), as [`Icon::Pixmaps`] carries them.
-pub fn pixmaps(src: powericon::Source) -> reprisetray::Pixmaps {
-    [powericon::SIZE, 2 * powericon::SIZE]
-        .into_iter()
-        .map(|px| (px as i32, powericon::draw_at(src, px).to_argb_be()))
-        .collect()
+/// The theme icon a host without Reprise's pictures shows for `src`.
+fn icon_name(src: Source) -> &'static str {
+    match src {
+        Source::Ac => "ac-adapter",
+        Source::Battery { critical: true, .. } => "battery-caution",
+        Source::Battery { low: true, .. } => "battery-low",
+        Source::Battery { .. } => "battery",
+    }
 }
 
-/// The item's icon: [`pixmaps`] with the same picture as [`TrayArt`] for a host that draws its own.
-pub fn icon(src: powericon::Source) -> Icon {
+/// The item's icon: the [`TrayArt`] the Reprise compositor draws, over [`icon_name`].
+pub fn icon(src: Source) -> Icon {
     Icon::Art(
         TrayArt::Power(src).id(),
-        Box::new(Icon::Pixmaps(pixmaps(src))),
+        Box::new(Icon::Name(icon_name(src).into())),
     )
 }
 
@@ -135,7 +136,7 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
         raise: Raise::MenuRow(Rows::id(&TrayMsg::OpenProperties)),
     };
     let initial = shown(
-        icon(powericon::Source::Ac),
+        icon(Source::Ac),
         tr!("tip-ac"),
         false,
         &Profiles::default(),

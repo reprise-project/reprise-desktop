@@ -2386,11 +2386,7 @@ fn a_balloon_about_a_tray_picture_follows_a_live_interface_switch() {
         reprisekit::trayart::TrayArt::Phone,
         glass.width as i32,
     );
-    assert_eq!(
-        Some(glass),
-        art,
-        "Glass draws its picture at the slot's size"
-    );
+    assert_eq!(glass, art, "Glass draws its picture at the slot's size");
     let classic = crate::config::Config::parse("[effects]\nreduce_motion = true\n").unwrap();
     crate::configwatch::reload(&mut h.state, classic);
     let icon = shown_icon(&mut h).0.expect("an icon");
@@ -2399,7 +2395,7 @@ fn a_balloon_about_a_tray_picture_follows_a_live_interface_switch() {
         reprisekit::trayart::TrayArt::Phone,
         icon.width as i32,
     );
-    assert_eq!(Some(icon), art, "and Classic its own");
+    assert_eq!(icon, art, "and Classic its own");
 }
 
 /// The icon the first balloon shows in its slot as drawn, and whether looking it up waited.

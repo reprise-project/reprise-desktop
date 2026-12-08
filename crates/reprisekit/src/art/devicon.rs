@@ -3,7 +3,7 @@
 //! keyboard, a mouse, a phone, a computer, and a generic device that
 //! carries the Bluetooth badge.
 
-use crate::art::{bticon, icons};
+use crate::art::icons;
 use crate::raster::Canvas;
 use crate::theme::Color;
 
@@ -62,12 +62,12 @@ fn grey(c: Color) -> Option<Color> {
 }
 
 /// `d`'s icon. [`Device::Generic`] is the computer in [`grey`], with the
-/// [`bticon`] badge over its bottom-right corner.
+/// Bluetooth badge over its bottom-right corner.
 pub fn draw(d: Device) -> Canvas {
     let mut c = Canvas::new(SIZE, SIZE);
     if d == Device::Generic {
         icon(d).paint_inked(&mut c, 0, 0, 1, grey);
-        c.blit_over(15, 15, &bticon::draw(true));
+        icons::BLUETOOTH.paint(&mut c, 15, 15, 1);
     } else {
         icon(d).paint(&mut c, 0, 0, 1);
     }

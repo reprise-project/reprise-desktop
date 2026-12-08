@@ -43,7 +43,7 @@ const MIME: &str = "/usr/share/mime";
 /// The icon and cursor theme the session's data folder holds, for preview tests to draw.
 pub const ICONS: &str = "reprise-fixture";
 
-/// Where the [`ICONS`] theme's index and icons, links to reprisekit's art, lie in the tree.
+/// Where the [`ICONS`] theme's index and icons lie in the tree.
 const FIXTURE: &str = "crates/reprisebus/tests/fixtures/icons/reprise-fixture";
 
 /// The checkout's [`FIXTURE`]: above the crate cargo names to the running test, as cargo reuses

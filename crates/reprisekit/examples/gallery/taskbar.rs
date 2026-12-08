@@ -1,11 +1,12 @@
 use super::{blurred_stripes, cued};
 use crate::interfaces;
-use reprisekit::classic::{indicator, snapframe};
+use reprisekit::classic::snapframe;
 use reprisekit::interface::Interface;
 use reprisekit::look;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, FontConfig, Theme};
+use reprisekit::trayart::TrayArt;
 
 pub fn render_task_progress(scale: i32) -> Canvas {
     use reprisekit::taskbar::{
@@ -256,7 +257,9 @@ pub fn render_task_attention(scale: i32) -> Canvas {
                 title: title.into(),
                 active,
                 attention,
-                icon: Some(indicator::draw_record(theme.icon_size()).into()),
+                icon: Some(
+                    crate::interfaces::tray_cell(theme, TrayArt::Sharing, theme.icon_size()).into(),
+                ),
                 glow: None,
             };
             let state = TaskbarState {
@@ -334,7 +337,7 @@ pub fn render_onyx_taskbar(scale: i32) -> Canvas {
         title: title.into(),
         active,
         attention,
-        icon: Some(indicator::draw_record(theme.icon_size()).into()),
+        icon: Some(crate::interfaces::tray_cell(theme, TrayArt::Sharing, theme.icon_size()).into()),
         glow: None,
     };
     let mut rows: Vec<Canvas> = Vec::new();
@@ -501,12 +504,20 @@ pub fn render_taskbar_top() -> Canvas {
             more: Default::default(),
             chevron: Default::default(),
             tasks: vec![
-                task("Untitled - Notepad", true, indicator::draw_record(16)),
-                task("Command Prompt", false, indicator::draw_microphone(16)),
+                task(
+                    "Untitled - Notepad",
+                    true,
+                    crate::interfaces::tray_cell(theme, TrayArt::Sharing, 16),
+                ),
+                task(
+                    "Command Prompt",
+                    false,
+                    crate::interfaces::tray_cell(theme, TrayArt::Microphone, 16),
+                ),
             ],
             tray_icons: vec![
-                Some(indicator::draw_record(16).into()),
-                Some(indicator::draw_recording(16).into()),
+                Some(crate::interfaces::tray_cell(theme, TrayArt::Sharing, 16).into()),
+                Some(crate::interfaces::tray_cell(theme, TrayArt::Recording, 16).into()),
             ],
             meter: Some(["\u{2193} 2.4 MB/s".into(), "\u{2191} 120 KB/s".into()]),
             clock: clock.into(),
@@ -585,10 +596,20 @@ pub fn render_taskbar_edges() -> Canvas {
         more: Default::default(),
         chevron: Default::default(),
         tasks: vec![
-            task("Untitled - Notepad", true, indicator::draw_record(icon_px)),
-            task("Command Prompt", false, indicator::draw_microphone(icon_px)),
+            task(
+                "Untitled - Notepad",
+                true,
+                crate::interfaces::tray_art(Interface::Classic, TrayArt::Sharing, icon_px),
+            ),
+            task(
+                "Command Prompt",
+                false,
+                crate::interfaces::tray_art(Interface::Classic, TrayArt::Microphone, icon_px),
+            ),
         ],
-        tray_icons: vec![Some(indicator::draw_record(16).into())],
+        tray_icons: vec![Some(
+            crate::interfaces::tray_art(Interface::Classic, TrayArt::Sharing, 16).into(),
+        )],
         meter: None,
         clock: if two_lines {
             format!("{time}\n{date}")
@@ -763,11 +784,16 @@ pub fn render_taskbar_cells() -> Canvas {
                 title: "Untitled - Notepad".into(),
                 active: i == 0,
                 attention: reprisekit::taskbar::Attention::None,
-                icon: Some(indicator::draw_record(icon_px).into()),
+                icon: Some(
+                    crate::interfaces::tray_art(Interface::Classic, TrayArt::Sharing, icon_px)
+                        .into(),
+                ),
                 glow: None,
             })
             .collect(),
-        tray_icons: vec![Some(indicator::draw_record(16).into())],
+        tray_icons: vec![Some(
+            crate::interfaces::tray_art(Interface::Classic, TrayArt::Sharing, 16).into(),
+        )],
         meter: None,
         clock: "3:45 PM".into(),
     };
@@ -875,7 +901,12 @@ pub fn render_quick_more() -> Canvas {
         start_hot: false,
         start_icon: None,
         orb_glow: 100,
-        quick_icons: vec![Some(indicator::draw_record(16).into()); 5],
+        quick_icons: vec![
+            Some(
+                crate::interfaces::tray_art(Interface::Classic, TrayArt::Sharing, 16).into()
+            );
+            5
+        ],
         quick_hot: None,
         quick_pressed: None,
         quick_drop: None,
@@ -1025,7 +1056,12 @@ pub fn render_tray_arrow() -> Canvas {
         more: Default::default(),
         chevron: cell,
         tasks: vec![],
-        tray_icons: vec![Some(indicator::draw_record(16).into()); icons],
+        tray_icons: vec![
+            Some(
+                crate::interfaces::tray_art(Interface::Classic, TrayArt::Sharing, 16).into()
+            );
+            icons
+        ],
         meter: None,
         clock: "3:45 PM".into(),
     };
@@ -1200,7 +1236,12 @@ pub fn render_tray_arrow_schemes(n: i32) -> Canvas {
                 more: Default::default(),
                 chevron: cell,
                 tasks: vec![],
-                tray_icons: vec![Some(indicator::draw_record(16 * n).into()); l.tray.len()],
+                tray_icons: vec![
+                    Some(
+                        crate::interfaces::tray_cell(&theme, TrayArt::Sharing, 16 * n).into()
+                    );
+                    l.tray.len()
+                ],
                 meter: None,
                 clock: "3:45 PM".into(),
             };
@@ -1462,11 +1503,15 @@ pub fn render_taskbar_keys() -> Canvas {
                         title: "Untitled - Notepad".into(),
                         active: t == 0,
                         attention: reprisekit::taskbar::Attention::None,
-                        icon: Some(indicator::draw_record(icon_px).into()),
+                        icon: Some(
+                            crate::interfaces::tray_cell(&theme, TrayArt::Sharing, icon_px).into(),
+                        ),
                         glow: None,
                     })
                     .collect(),
-                tray_icons: vec![Some(indicator::draw_record(16).into())],
+                tray_icons: vec![Some(
+                    crate::interfaces::tray_cell(&theme, TrayArt::Sharing, 16).into(),
+                )],
                 meter: None,
                 clock: "3:45 PM".into(),
             };
@@ -1547,7 +1592,9 @@ pub fn render_taskbar_hidden() -> Canvas {
                 more: Default::default(),
                 chevron: Default::default(),
                 tasks: vec![],
-                tray_icons: vec![Some(indicator::draw_record(16).into())],
+                tray_icons: vec![Some(
+                    crate::interfaces::tray_cell(theme, TrayArt::Sharing, 16).into(),
+                )],
                 meter: None,
                 clock: clock.into(),
             };
@@ -1621,8 +1668,8 @@ pub fn render_taskbar_clock_off() -> Canvas {
         );
         let state = TaskbarState {
             tray_icons: vec![
-                Some(indicator::draw_record(16).into()),
-                Some(indicator::draw_microphone(16).into()),
+                Some(crate::interfaces::tray_cell(&theme, TrayArt::Sharing, 16).into()),
+                Some(crate::interfaces::tray_cell(&theme, TrayArt::Microphone, 16).into()),
             ],
             ..TaskbarState::default()
         };
@@ -1658,9 +1705,9 @@ pub fn render_tray_drag(n: i32) -> Canvas {
                 .scaled(n);
         let state = TaskbarState {
             tray_icons: vec![
-                Some(indicator::draw_record(16 * n).into()),
-                Some(indicator::draw_microphone(16 * n).into()),
-                Some(indicator::draw_record(16 * n).into()),
+                Some(crate::interfaces::tray_cell(&theme, TrayArt::Sharing, 16 * n).into()),
+                Some(crate::interfaces::tray_cell(&theme, TrayArt::Microphone, 16 * n).into()),
+                Some(crate::interfaces::tray_cell(&theme, TrayArt::Sharing, 16 * n).into()),
             ],
             tray_drag: Some(TrayDrag {
                 cell: 0,

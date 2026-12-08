@@ -54,10 +54,6 @@ pub enum Raise {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Icon {
     Name(String),
-    Pixmap {
-        size: i32,
-        argb: Vec<u8>,
-    },
     /// One picture drawn at several square sizes: the host takes the one that fits its icon at
     /// the output's scale.
     Pixmaps(Pixmaps),
@@ -65,8 +61,7 @@ pub enum Icon {
     /// glyph icon.
     Badged(Box<Icon>, Pixmaps),
     /// A `reprisekit::trayart::TrayArt` id, served as `org.reprise.TrayItem.Art`, which the
-    /// Reprise compositor draws in the interface's own style; the icon is what the other
-    /// interfaces and other hosts show.
+    /// Reprise compositor draws in the interface's own style; the icon is what other hosts show.
     Art(String, Box<Icon>),
 }
 
@@ -75,7 +70,7 @@ impl Icon {
     fn name(&self) -> String {
         match self {
             Icon::Name(n) => n.clone(),
-            Icon::Pixmap { .. } | Icon::Pixmaps(_) => String::new(),
+            Icon::Pixmaps(_) => String::new(),
             Icon::Badged(icon, _) | Icon::Art(_, icon) => icon.name(),
         }
     }
@@ -84,7 +79,6 @@ impl Icon {
     fn pixmaps(&self) -> Vec<(i32, i32, Vec<u8>)> {
         match self {
             Icon::Name(_) => Vec::new(),
-            Icon::Pixmap { size, argb } => vec![(*size, *size, argb.clone())],
             Icon::Pixmaps(all) => square(all),
             Icon::Badged(icon, _) | Icon::Art(_, icon) => icon.pixmaps(),
         }
@@ -1339,10 +1333,7 @@ mod tests {
         assert!(named.pixmaps().is_empty());
         let sizes: Vec<_> = named.badge().iter().map(|(w, h, _)| (*w, *h)).collect();
         assert_eq!(sizes, [(8, 8), (16, 16)]);
-        let drawn = Icon::Pixmap {
-            size: 16,
-            argb: vec![3; 1024],
-        };
+        let drawn = Icon::Pixmaps(vec![(16, vec![3; 1024])]);
         assert!(drawn.badge().is_empty(), "a plain icon has no overlay");
     }
 

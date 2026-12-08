@@ -317,8 +317,8 @@ pub struct Notification {
     pub reply: Option<Box<Reply>>,
     /// What its balloon plays; None is silent.
     pub sound: Option<repriseaudio::sounds::Sound>,
-    /// The tray picture a Reprise program's balloon is about; an interface with its own picture
-    /// for it shows that in place of the app icon, see [`NoticeIcon::at`].
+    /// The tray picture a Reprise program's balloon is about, shown in place of the app icon; see
+    /// [`NoticeIcon::at`].
     pub art: Option<TrayArt>,
 }
 
@@ -333,7 +333,7 @@ impl NoticeIcon<'_> {
     /// Interface `i`'s picture for the art drawn at `px`, else the sent icon closest to `px`.
     pub fn at(self, i: reprisekit::interface::Interface, px: i32) -> Option<crate::raster::Canvas> {
         (self.art)
-            .and_then(|a| reprisekit::interfaces::tray_art(i, a, px))
+            .map(|a| reprisekit::interfaces::tray_art(i, a, px))
             .or_else(|| closest(self.sent, px))
     }
 

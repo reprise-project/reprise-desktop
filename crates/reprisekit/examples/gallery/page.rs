@@ -4,7 +4,7 @@ use super::page_files::{page_blue, page_files};
 use super::page_shell::{page_desk, page_shell};
 use reprisekit::art::glyph::Glyph;
 use reprisekit::art::viewsicon;
-use reprisekit::classic::indicator;
+use reprisekit::trayart::TrayArt;
 // Classic helpers with no look::widgets twin.
 use reprisekit::classic::widgets::{
     BUTTON_GAP, BUTTON_H, BUTTON_W, CLOSE_H, CLOSE_W, CheckState, ROW_H, draw_caption, draw_edit,
@@ -280,31 +280,16 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
     );
 
     c.fill_rect(Rect::new(540, 260, 44, 20), cs.button_face);
-    c.blit_canvas(542, 262, &indicator::draw_record(16));
-    c.blit_canvas(564, 262, &indicator::draw_microphone(16));
-    {
-        use reprisekit::art::powericon::{Source, draw};
-        let b = |percent, charging, low, critical| Source::Battery {
-            percent,
-            charging,
-            low,
-            critical,
-        };
-        let icons = [
-            Source::Ac,
-            b(100, false, false, false),
-            b(50, false, false, false),
-            b(8, false, true, false),
-            b(2, false, true, true),
-            b(72, true, false, false),
-        ];
-        for (i, src) in icons.iter().enumerate() {
-            c.blit_canvas(586 + 20 * i as i32, 262, &draw(*src));
-        }
-    }
-    c.fill_rect(Rect::new(706, 260, 44, 20), cs.button_face);
-    c.blit_canvas(708, 262, &indicator::draw_camera(16));
-    c.blit_canvas(730, 262, &indicator::draw_location(16));
+    c.blit_canvas(
+        542,
+        262,
+        &crate::interfaces::tray_cell(theme, TrayArt::Sharing, 16),
+    );
+    c.blit_canvas(
+        564,
+        262,
+        &crate::interfaces::tray_cell(theme, TrayArt::Microphone, 16),
+    );
 
     let m = multiedit::Metrics {
         bar: theme.look.controls_at_100().scroll,

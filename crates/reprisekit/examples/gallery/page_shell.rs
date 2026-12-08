@@ -7,6 +7,7 @@ use reprisekit::art::signalbars;
 use reprisekit::classic::frame::{
     CaptionButton, Chrome, FrameGeometry, FrameState, Glow, draw_frame,
 };
+use reprisekit::trayart::TrayArt;
 // Classic helpers with no look::widgets twin.
 use crate::interfaces;
 use reprisekit::classic::widgets::{ROW_H, draw_edit};
@@ -30,60 +31,11 @@ use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{Caret, EditKey, Preedit, TextEdit};
 use reprisekit::theme::{Color, Theme};
 
-/// Network icons, OSD panels, launcher, pickers, notifications, frames, menu bar and status bar.
+/// OSD panels, launcher, pickers, notifications, frames, menu bar and status bar.
 pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: bool) -> Canvas {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
     let s = 1;
-
-    {
-        use reprisekit::art::neticon::{NetIcon, draw, draw32};
-        let icons = [
-            NetIcon::Wired,
-            NetIcon::WiredUnplugged,
-            NetIcon::Wireless(3),
-            NetIcon::WirelessOff,
-            NetIcon::Connecting,
-        ];
-        c.fill_rect(Rect::new(10, 3005, 410, 62), cs.button_face);
-        for (i, icon) in icons.iter().enumerate() {
-            let x16 = 16 + 40 * i as i32;
-            c.blit_canvas(x16, 3011, &draw(*icon, false));
-            c.blit_canvas(x16 + 20, 3011, &draw(*icon, true));
-            let x32 = 16 + 76 * i as i32;
-            c.blit_canvas(x32, 3031, &draw32(*icon, false));
-            c.blit_canvas(x32 + 38, 3031, &draw32(*icon, true));
-        }
-        for (i, (icon, vpn)) in [(NetIcon::Wired, false), (NetIcon::Wireless(3), true)]
-            .into_iter()
-            .enumerate()
-        {
-            let mut badged = draw(icon, vpn);
-            reprisekit::art::neticon::badge_limited(&mut badged);
-            c.blit_canvas(216 + 20 * i as i32, 3011, &badged);
-        }
-        use reprisekit::art::powericon::{self, Source};
-        c.fill_rect(Rect::new(426, 3003, 44, 71), cs.button_face);
-        c.fill_rect(Rect::new(900, 3017, 44, 76), cs.button_face);
-        let charging = Source::Battery {
-            percent: 72,
-            charging: true,
-            low: false,
-            critical: false,
-        };
-        let low = Source::Battery {
-            percent: 8,
-            charging: false,
-            low: true,
-            critical: false,
-        };
-        c.blit_canvas(432, 3006, &powericon::draw_at(Source::Ac, 32));
-        c.blit_canvas(432, 3041, &powericon::draw_at(charging, 32));
-        c.blit_canvas(906, 3022, &powericon::draw_at(low, 32));
-        let mut badged = draw32(NetIcon::Wireless(3), true);
-        reprisekit::art::neticon::badge_limited(&mut badged);
-        c.blit_canvas(906, 3058, &badged);
-    }
 
     {
         c.fill_rect(Rect::new(10, 3075, 410, 62), cs.button_face);
@@ -398,22 +350,6 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
         );
         c.fill_rect(g.client, cs.window);
     }
-    {
-        use reprisekit::art::neticon::{self, NetIcon};
-        use reprisekit::art::powericon::{self, Source};
-        c.fill_rect(Rect::new(680, 3790, 142, 72), cs.button_face);
-        let charging = Source::Battery {
-            percent: 72,
-            charging: true,
-            low: false,
-            critical: false,
-        };
-        c.blit_canvas(684, 3794, &powericon::draw_at(charging, 64));
-        let mut badged = neticon::draw_at(NetIcon::Wired, true, 64);
-        neticon::badge_limited(&mut badged);
-        c.blit_canvas(754, 3794, &badged);
-    }
-
     if with_blue {
         let blue_theme = cued(interfaces::theme_for(Interface::Blue));
         let style = blue_theme.look.style().unwrap();
@@ -706,15 +642,6 @@ pub fn page_desk(
             };
             tilelist::draw_tile(c, text, &p, rr, &tile, sel, px, lay.text);
         });
-    }
-
-    {
-        use reprisekit::art::bticon::{draw, draw32};
-        c.fill_rect(Rect::new(380, 4940, 140, 50), cs.button_face);
-        c.blit_canvas(386, 4946, &draw(true));
-        c.blit_canvas(406, 4946, &draw(false));
-        c.blit_canvas(430, 4946, &draw32(true));
-        c.blit_canvas(466, 4946, &draw32(false));
     }
 
     {
@@ -1033,30 +960,11 @@ pub fn page_desk(
         5930,
         &notifyhistory::draw(theme, text, &notifyhistory::sample()),
     );
-    c.fill_rect(Rect::new(400, 5930, 136, 20), cs.button_face);
-    for (i, (unseen, dnd)) in [(0, false), (3, false), (12, false), (0, true)]
-        .into_iter()
-        .enumerate()
-    {
-        let bell = indicator::draw_bell(16, unseen, dnd);
-        c.blit_canvas(402 + 22 * i as i32, 5932, &bell);
-    }
+    c.fill_rect(Rect::new(400, 5930, 48, 20), cs.button_face);
     for (i, label) in ["EN", "HU"].into_iter().enumerate() {
         let px = theme.text.base_px(theme.fonts.size_px);
         let sq = indicator::draw_layout(text, cs, label, 16, px);
-        c.blit_canvas(492 + 22 * i as i32, 5932, &sq);
-    }
-    c.fill_rect(Rect::new(540, 5930, 70, 20), cs.button_face);
-    for (i, (pick, held)) in [
-        (indicator::MouseButton::Left, false),
-        (indicator::MouseButton::Middle, false),
-        (indicator::MouseButton::Right, true),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let mouse = indicator::draw_mouse_keys(16, pick, held);
-        c.blit_canvas(542 + 22 * i as i32, 5932, &mouse);
+        c.blit_canvas(402 + 22 * i as i32, 5932, &sq);
     }
 
     {
@@ -1319,8 +1227,8 @@ pub fn page_desk(
             chevron: Default::default(),
             tasks,
             tray_icons: vec![
-                Some(indicator::draw_record(16).into()),
-                Some(indicator::draw_microphone(16).into()),
+                Some(crate::interfaces::tray_cell(&blue_theme, TrayArt::Sharing, 16).into()),
+                Some(crate::interfaces::tray_cell(&blue_theme, TrayArt::Microphone, 16).into()),
             ],
             meter: None,
             clock: "3:45 PM".into(),

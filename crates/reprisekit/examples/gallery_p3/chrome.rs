@@ -1,7 +1,6 @@
 //! Window frames and the taskbar in the column's variant.
 
 use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState, Glow};
-use reprisekit::classic::indicator;
 use reprisekit::look;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::taskbar::{TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState};
@@ -95,7 +94,14 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
             entry("p3", true),
             entry("Calculator", false),
         ],
-        tray_icons: vec![Some(indicator::draw_record(16).into())],
+        tray_icons: vec![Some(
+            reprisekit::interfaces::tray_art(
+                reprisekit::interfaces::interface_of(theme),
+                reprisekit::trayart::TrayArt::Sharing,
+                16,
+            )
+            .into(),
+        )],
         meter: None,
         clock: clock.into(),
     };

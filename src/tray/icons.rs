@@ -238,10 +238,10 @@ pub fn closest(sources: &[IconSource], px: i32) -> Option<Canvas> {
         .map(|s| s.to_canvas(px))
 }
 
-/// `art` as interface `i` draws it at each of `sizes`; None where `i` keeps the item's own icon.
-pub fn art_sources(i: Interface, art: TrayArt, sizes: &[i32]) -> Option<Vec<IconSource>> {
+/// `art` as interface `i` draws it at each of `sizes`.
+pub fn art_sources(i: Interface, art: TrayArt, sizes: &[i32]) -> Vec<IconSource> {
     (sizes.iter())
-        .map(|&px| reprisekit::interfaces::tray_art(i, art, px).map(IconSource::from))
+        .map(|&px| reprisekit::interfaces::tray_art(i, art, px).into())
         .collect()
 }
 
@@ -308,8 +308,7 @@ pub fn item_icon(state: &mut State, item: &TrayItem, px: i32) -> Option<Arc<Tray
         return c.clone();
     }
     let waits = state.icons.waits();
-    let art =
-        (item.art).and_then(|a| reprisekit::interfaces::tray_art(state.config.interface, a, px));
+    let art = (item.art).map(|a| reprisekit::interfaces::tray_art(state.config.interface, a, px));
     let found = art
         .map(|c| Arc::new(c.into()))
         .or_else(|| item_canvas(item, px).map(Arc::new))

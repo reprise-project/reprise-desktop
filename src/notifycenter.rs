@@ -626,7 +626,7 @@ mod tests {
             reprisekit::trayart::TrayArt::Phone,
             icon.width as i32,
         );
-        assert_eq!(Some(&*icon), glass.as_ref(), "Glass's picture");
+        assert_eq!(*icon, glass, "Glass's picture");
         crate::configwatch::reload(&mut h.state, parse(""));
         if h.state.notify.center.is_none() {
             toggle(&mut h.state, &out, Rect::new(1000, 740, 16, 28));
@@ -637,7 +637,7 @@ mod tests {
             reprisekit::trayart::TrayArt::Phone,
             icon.width as i32,
         );
-        assert_eq!(Some(&*icon), classic.as_ref(), "and Classic its own");
+        assert_eq!(*icon, classic, "and Classic its own");
     }
 
     #[test]

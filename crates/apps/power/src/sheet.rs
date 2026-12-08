@@ -7,7 +7,7 @@
 //! or a bus: the host feeds it [`Settings`], [`Power`] and [`Profiles`] snapshots and applies the
 //! [`Settings`] and profile it hands back.
 
-use reprisekit::art::powericon;
+use reprisekit::art::icons;
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::combo;
 use reprisekit::controls::form::{self, Control, Form, Item};
@@ -759,10 +759,7 @@ impl Sheet {
         if let Some(item) = page.item_mut("battery_icon") {
             let src = crate::icon_for(&power, &self.pending);
             let (i, art) = (self.interface, TrayArt::Power(src));
-            let at = |px: i32| {
-                interfaces::tray_art(i, art, px)
-                    .unwrap_or_else(|| powericon::draw_at(src, px as u32))
-            };
+            let at = |px: i32| interfaces::tray_art(i, art, px);
             item.control = Control::Picture {
                 canvas: Some(at(ICON_PX)),
                 frame: 0,
@@ -867,7 +864,7 @@ fn minutes_combo(id: &'static str, x: i32, y: i32) -> Item {
 /// `canvas`, or the mains plug without one.
 fn picture(id: &'static str, x: i32, y: i32, px: i32, canvas: Option<Canvas>) -> Item {
     let r = Rect::new(x, y, px, px);
-    let plug = |px: i32| powericon::draw_at(powericon::Source::Ac, px as u32);
+    let plug = |px: i32| icons::sized(icons::PLUG, px);
     match canvas {
         Some(c) => Item::picture(id, r, Some(c)),
         None => Item::sharp_picture(id, r, plug(ICON_PX), plug(2 * ICON_PX)),
@@ -1146,10 +1143,13 @@ mod tests {
         let at = |i, px| interfaces::tray_art(i, TrayArt::Power(src), px);
         assert_eq!(
             classic,
-            (at(Interface::Classic, 32), at(Interface::Classic, 64))
+            (
+                Some(at(Interface::Classic, 32)),
+                Some(at(Interface::Classic, 64))
+            )
         );
         s.follow_interface(Interface::Glass);
-        let art = |px| at(Interface::Glass, px);
+        let art = |px| Some(at(Interface::Glass, px));
         assert_eq!(battery(&s), (art(32), art(64)), "at 32 px and for scale 2");
         s.restyle(true);
         assert_eq!(battery(&s), (art(32), art(64)), "a new layout keeps it");
@@ -1167,7 +1167,7 @@ mod tests {
         else {
             panic!("the intro icon is a picture with a canvas");
         };
-        let plug = powericon::draw_at(powericon::Source::Ac, 32);
+        let plug = icons::sized(icons::PLUG, 32);
         assert!(c.pixels == plug.pixels, "the 32 px plug");
     }
 
@@ -1184,7 +1184,7 @@ mod tests {
             s: 1,
             ..theme.paint()
         };
-        let plug = powericon::draw_at(powericon::Source::Ac, 64);
+        let plug = icons::sized(icons::PLUG, 64);
         assert_eq!(
             plug.pixels[2 * 64 + 20] >> 24,
             0,

@@ -2,7 +2,6 @@
 //! and what a click means. Up while kdeconnectd runs; a left click opens KDE Connect.
 
 use reprisebus::kdeconnect::Device;
-use reprisekit::art::icons;
 use reprisekit::tr;
 use reprisekit::trayart::TrayArt;
 use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
@@ -92,13 +91,7 @@ pub fn tooltip(devices: &[Device]) -> String {
 pub fn shown(devices: Option<&[Device]>) -> Shown {
     let list = devices.unwrap_or_default();
     Shown {
-        icon: Icon::Art(
-            TrayArt::Phone.id(),
-            Box::new(Icon::Pixmap {
-                size: icons::PHONE.size().0 as i32,
-                argb: icons::PHONE.canvas().to_argb_be(),
-            }),
-        ),
+        icon: Icon::Art(TrayArt::Phone.id(), Box::new(Icon::Name("phone".into()))),
         tip: tooltip(list),
         active: devices.is_some(),
         nodes: rows(list).into_nodes(),
@@ -217,9 +210,10 @@ mod tests {
             panic!("an icon with art");
         };
         assert_eq!(art, "phone");
-        let Icon::Pixmap { size, argb } = *icon else {
-            panic!("a drawn icon");
-        };
-        assert_eq!(argb.len(), (size * size * 4) as usize);
+        assert_eq!(
+            *icon,
+            Icon::Name("phone".into()),
+            "a theme icon for other hosts"
+        );
     }
 }

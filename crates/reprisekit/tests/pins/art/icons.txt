@@ -7,100 +7,14 @@ devicon Mouse 8288b38de5315e71
 devicon Phone ac46c97e541d1b15
 devicon Computer f5018c18713b1bfc
 devicon Generic a5571206ac4edd08
-power ac 989e5c6c8a555db4
-power 0 false false false acff5bd4643bd0e4
-power 50 false false false 8bc99912bee417fc
-power 100 false false false cd165806e4aca2f4
-power 72 true false false 067b9f997fa9973b
-power 8 false true false 70d58cbe4b0f3794
-power 2 true true true 63ed8ff8a99e3521
-net Wired false c3ccb355d55d170a
-net32 Wired false 2f8d9740ccc85148
-net Wired true a9a138aa7bb6da52
-net32 Wired true 368e04cc550a3bbc
-net limited Wired 304d9a664c23cc83
-net WiredUnplugged false a35fcad8564e034d
-net32 WiredUnplugged false 853640d10711792e
-net WiredUnplugged true 51615339dfa1a8c5
-net32 WiredUnplugged true 0952d80ec3937aaa
-net limited WiredUnplugged 637278d8d0820900
-net Connecting false d8b547ceb6175a38
-net32 Connecting false 34e4c623764d4308
-net Connecting true d07ee776f51e0210
-net32 Connecting true f6b5000af01ebc5c
-net limited Connecting 9ae9fc72d9d76e59
-net Wireless(0) false 44f201a09e5e6e50
-net32 Wireless(0) false 9d082ece6dacce40
-net Wireless(0) true f44858404f8006c4
-net32 Wireless(0) true 00c3c7a4beae6661
-net limited Wireless(0) 9875b061607409a1
-net Wireless(2) false 9152972729f4e410
-net32 Wireless(2) false d3accc5804869c00
-net Wireless(2) true d34ca0603a1fd204
-net32 Wireless(2) true 6100e726fbbf4e21
-net limited Wireless(2) ee6cfe6475a6a901
-net Wireless(4) false 11f90afa65255d10
-net32 Wireless(4) false 62cbdd0cac1c5ec0
-net Wireless(4) true ef8a4a1aeab61184
-net32 Wireless(4) true 9a717b96a31bae81
-net limited Wireless(4) b514bc53fe14f561
-net WirelessOff false 95ef5116f0e55837
-net32 WirelessOff false 8d48e4a1e7c12a66
-net WirelessOff true 1a32ca44491cbe8b
-net32 WirelessOff true 6edc4dbe70220a63
-net limited WirelessOff 6b48062a4cb6e902
 views 24 1419b276d6779ce8
 views 16 39aee8e4c46d3a8c
 views 16 at 2 83b9b3fc3cd48217
-bt false 6b75af1e8a567e8c
-bt32 false 4db66c90abaf32a4
-bt true 5ed79b017b5e0d2c
-bt32 true 30cfa8a10e13e864
 printbadge Default bf0da5fc8270217c
 printbadge Paused 3912227c85ebefc4
 printbadge Error 71860e39a3d6cae4
-camera 16 309d454788100e4b
-location 16 01056c082a990ff4
-sticky 16 0 bac715547c7054b4
-sticky 16 1 e7dcff88fe28f834
-sticky 16 4 cd9aec2d09ef0074
-sticky 16 8 ae11d9b709b32074
-sticky 16 64 1d122b7f266597f4
-sticky 16 77 297360195ee718b4
-mousekeys 16 Left false a635151bea4e4f7b
-mousekeys 16 Left true ea90a14277dfab09
-mousekeys 16 Middle false 742003a62cc0eb84
-mousekeys 16 Middle true d3f85cb0577e5e24
-mousekeys 16 Right false 9cbe26e59769efeb
-mousekeys 16 Right true 1c1c1a5e3eef5759
-sun 16 false dc68306fe60c7344
-sun 16 true d071e362ca9c86a4
-bell 16 0 false 88d11e426ac4cd6e
-bell 16 3 false 237c4da2bf94fd83
-bell 16 12 false 1bb960aba1064a7e
-bell 16 0 true 0cb5e69de509fe79
-bell 16 5 true 384e1641fb5d3087
-camera 32 19a45cb9951720ec
-location 32 c97e51d70806daa4
-sticky 32 0 f59c0ee53feb7de4
-sticky 32 1 b19414881f116564
-sticky 32 4 a6ec8ff8ed8d6264
-sticky 32 8 35ca4f44dbcfb064
-sticky 32 64 cd7bb88bd8442ae4
-sticky 32 77 72d2136ff1d3d964
-mousekeys 32 Left false c3a10c64105ab8c4
-mousekeys 32 Left true 136ac2d1541f21c4
-mousekeys 32 Middle false 51cdeff9081f0564
-mousekeys 32 Middle true ae1f33c8d51822e4
-mousekeys 32 Right false 1b7238c93fdabe44
-mousekeys 32 Right true 90ea406f61e289c4
-sun 32 false 3208dcf012e23364
-sun 32 true d658fec3a98842e4
-bell 32 0 false 0bdddd7532c82c2c
-bell 32 3 false de8f658ebe2b9c6c
-bell 32 12 false 275fe95ca399645c
-bell 32 0 true 4d5dfca5b65e15a4
-bell 32 5 true 491ec6611be77c4c
+plug 32 1fd76ea9dafd5e54
+plug 64 c2bd275bbf777ee4
 display laptop 5a1ff2dfdbe0acfd
 display monitor 7c942d8d929a54cd
 display laptop at 2 2e4e803241594ac7

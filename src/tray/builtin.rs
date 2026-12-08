@@ -83,8 +83,7 @@ pub fn icon(state: &mut State, b: Builtin, px: i32) -> Option<Canvas> {
         }
         _ => {
             let art = art(state, b)?;
-            interfaces::tray_art(state.config.interface, art, px)
-                .or_else(|| indicator::draw(art, px))
+            Some(interfaces::tray_art(state.config.interface, art, px))
         }
     }
 }
