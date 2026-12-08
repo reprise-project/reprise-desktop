@@ -85,9 +85,9 @@ pub fn setup(state: &mut State) {
     }
 }
 
-/// `answer` run as of turn count `turns`, when its job was queued ([`State::as_of`]).
-fn as_of(turns: u64, answer: OnLoop) -> OnLoop {
-    Box::new(move |state: &mut State| state.as_of(turns, answer))
+/// `answer` run as of the turns when its job was `queued` ([`State::as_of`]).
+fn as_of(queued: crate::activation::Queued, answer: OnLoop) -> OnLoop {
+    Box::new(move |state: &mut State| state.as_of(queued, answer))
 }
 
 /// Run one finished job under a guard, so a panic leaves later jobs to run.
@@ -440,8 +440,8 @@ impl State {
     where
         W: FnOnce() -> OnLoop + Send + 'static,
     {
-        let turns = self.turns.at_act();
-        let work = move || as_of(turns, work());
+        let queued = self.turns.queued();
+        let work = move || as_of(queued, work());
         let Some(tx) = self.fsjobs.tx.clone() else {
             work()(self);
             return true;
@@ -459,8 +459,8 @@ impl State {
     where
         W: FnOnce(&Gate) -> OnLoop + Send + 'static,
     {
-        let turns = self.turns.at_act();
-        let work = move |gate: &Gate| as_of(turns, work(gate));
+        let queued = self.turns.queued();
+        let work = move |gate: &Gate| as_of(queued, work(gate));
         let Some(tx) = self.fsjobs.tx.clone() else {
             work(&Gate::default())(self);
             return true;
@@ -537,8 +537,8 @@ impl State {
     where
         W: FnOnce() -> OnLoop + Send + 'static,
     {
-        let turns = self.turns.at_act();
-        let work = move || as_of(turns, work());
+        let queued = self.turns.queued();
+        let work = move || as_of(queued, work());
         let Some(tx) = self.fsjobs.tx.clone() else {
             // On a thread a panic would end only the job.
             match crate::crash::guarded(work) {
