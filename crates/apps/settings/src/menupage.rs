@@ -1,7 +1,9 @@
 //! The Start Menu page: the menu's style, then what that style lets you change. The Classic
 //! style shows its banner and the menu as a tree with Add, Rename, Remove and Move buttons;
 //! buttons edit the pending menu and the tree in step, and Apply writes it as
-//! [`crate::startmenu::write`] does. The Blue and Glass styles show their places, the power
+//! [`crate::startmenu::write`] does. A filled folder's fixed rows (Control Panel's Settings
+//! pages) are listed under it, the hidden ones marked; on one of them Remove reads Hide or Show
+//! and the other buttons grey. The Blue and Glass styles show their places, the power
 //! button, the number of frequent programs and Clear Recent Items. The page is rebuilt when the
 //! style crosses between them ([`follow`]); the Quick Launch group under it stays.
 
@@ -55,6 +57,9 @@ fn separator() -> String {
 }
 fn root() -> String {
     tr!("menupage-start-menu")
+}
+fn hidden(label: &str) -> String {
+    tr!("menupage-hidden-row", label = label)
 }
 
 fn place_label(name: &str) -> String {
@@ -234,12 +239,29 @@ fn nodes(entries: &[Entry]) -> Vec<Node> {
 }
 
 fn node(e: &Entry) -> Node {
-    let kids = e.items().map(|v| nodes(v)).unwrap_or_default();
+    let kids = match e.items() {
+        Some(v) => nodes(v),
+        None => fixed_nodes(e),
+    };
     Node {
         has_children: !kids.is_empty(),
         children: kids,
         ..Node::new(&shown(e), false)
     }
+}
+
+fn fixed_node(f: &Entry, on: bool) -> Node {
+    let label = match on {
+        true => shown(f),
+        false => hidden(&shown(f)),
+    };
+    Node::new(&label, false)
+}
+
+fn fixed_nodes(e: &Entry) -> Vec<Node> {
+    (startmenu::fixed_rows(e).iter())
+        .map(|(f, on)| fixed_node(f, *on))
+        .collect()
 }
 
 fn tree(entries: &[Entry]) -> TreeView {
@@ -278,7 +300,32 @@ pub fn selected(form: &Form) -> Option<Vec<usize>> {
     Some(sel.get(1..)?.to_vec())
 }
 
+/// The picked row when it is a fixed row of a filled folder: the folder's path and the row's
+/// place in [`startmenu::fixed_rows`].
+fn fixed_pick(form: &Form, entries: &[Entry]) -> Option<(Vec<usize>, usize)> {
+    let p = selected(form)?;
+    let (&k, parent) = p.split_last()?;
+    let rows = startmenu::fixed_rows(startmenu::get(entries, parent)?);
+    (k < rows.len()).then(|| (parent.to_vec(), k))
+}
+
 pub fn sync(form: &mut Form, entries: &[Entry]) {
+    if let Some((parent, k)) = fixed_pick(form, entries) {
+        let on = startmenu::get(entries, &parent)
+            .map(startmenu::fixed_rows)
+            .is_some_and(|rows| rows[k].1);
+        let text = match on {
+            true => tr!("menupage-hide"),
+            false => tr!("menupage-show"),
+        };
+        form.set_text(REMOVE, &text);
+        for id in [RENAME, UP, DOWN] {
+            form.set_enabled(id, false);
+        }
+        form.set_enabled(REMOVE, true);
+        return;
+    }
+    form.set_text(REMOVE, &tr!("menupage-remove"));
     let sel = selected(form);
     let row = sel.as_deref().filter(|p| !p.is_empty());
     let e = row.and_then(|p| startmenu::get(entries, p));
@@ -322,8 +369,15 @@ fn refresh(form: &mut Form, entries: &[Entry], p: &[usize]) {
     };
     let label = shown(e);
     let n = e.items().map_or(0, Vec::len);
+    let fixed = e.items().is_none().then(|| fixed_nodes(e));
     if let Some(node) = tv_mut(form).and_then(|t| t.node_mut(&at_root(p))) {
         node.label = label;
+        if let Some(fixed) = fixed {
+            for (old, new) in node.children.iter_mut().zip(fixed) {
+                old.label = new.label;
+            }
+            return;
+        }
         node.has_children = n > 0;
         if n == 0 {
             node.expanded = false;
@@ -346,7 +400,46 @@ pub fn shift(form: &mut Form, entries: &mut Vec<Entry>, by: isize, cm: &ControlM
     true
 }
 
+/// Remove on a fixed row: hide it, or show it again.
+fn toggle_fixed(form: &mut Form, entries: &mut [Entry], parent: &[usize], k: usize) -> bool {
+    let Some(e) = startmenu::get(entries, parent) else {
+        return false;
+    };
+    let Some((f, on)) = startmenu::fixed_rows(e).into_iter().nth(k) else {
+        return false;
+    };
+    if !startmenu::show_page(entries, f.id().unwrap_or_default(), !on) {
+        return false;
+    }
+    refresh_pages(form, entries, &mut Vec::new());
+    sync(form, entries);
+    true
+}
+
+/// Refreshes every Control Panel row's page labels: a page change applies to them all.
+fn refresh_pages(form: &mut Form, entries: &[Entry], at: &mut Vec<usize>) {
+    let level = match at.as_slice() {
+        [] => entries,
+        p => startmenu::get(entries, p)
+            .and_then(Entry::items)
+            .map_or(&[][..], Vec::as_slice),
+    };
+    for (i, e) in level.iter().enumerate() {
+        at.push(i);
+        if e.fixed().is_some() {
+            refresh(form, entries, at);
+        }
+        if e.items().is_some() {
+            refresh_pages(form, entries, at);
+        }
+        at.pop();
+    }
+}
+
 pub fn remove(form: &mut Form, entries: &mut Vec<Entry>, cm: &ControlMetrics) -> bool {
+    if let Some((parent, k)) = fixed_pick(form, entries) {
+        return toggle_fixed(form, entries, &parent, k);
+    }
     let Some(p) = selected(form).filter(|p| !p.is_empty()) else {
         return false;
     };
@@ -381,7 +474,11 @@ pub fn insert(
     e: Entry,
     cm: &ControlMetrics,
 ) -> Option<Vec<usize>> {
-    let p = startmenu::insertion(entries, selected(form).as_deref());
+    let picked = match fixed_pick(form, entries) {
+        Some((parent, _)) => Some(parent),
+        None => selected(form),
+    };
+    let p = startmenu::insertion(entries, picked.as_deref());
     let n = node(&e);
     startmenu::put(entries, &p, e)?;
     if let Some(t) = tv_mut(form) {
@@ -433,8 +530,14 @@ pub fn set_icons(form: &mut Form, entries: &[Entry], get: &mut dyn FnMut(&str) -
     fn walk(nodes: &mut [Node], entries: &[Entry], get: &mut dyn FnMut(&str) -> Option<Canvas>) {
         for (n, e) in nodes.iter_mut().zip(entries) {
             n.icon = icon_name(e).and_then(|name| get(&name));
-            if let Some(kids) = e.items() {
-                walk(&mut n.children, kids, get);
+            match e.items() {
+                Some(kids) => walk(&mut n.children, kids, get),
+                None => {
+                    let fixed: Vec<Entry> = (startmenu::fixed_rows(e).into_iter())
+                        .map(|(f, _)| f)
+                        .collect();
+                    walk(&mut n.children, &fixed, get);
+                }
             }
         }
     }
@@ -618,6 +721,51 @@ mod tests {
         assert_eq!(insert(&mut f, &mut m, e, &CM), Some(vec![6]));
         assert_eq!(labels(&f, &[])[5..7], ["Run...", "Last"]);
         assert_eq!(selected(&f), Some(vec![6]));
+    }
+
+    fn button(f: &Form, id: &str) -> (String, bool) {
+        match f.item(id).map(|i| &i.control) {
+            Some(Control::Button { label, enabled, .. }) => (label.clone(), *enabled),
+            _ => panic!("{id} is a button"),
+        }
+    }
+
+    #[test]
+    fn control_panel_lists_its_pages_and_remove_hides_and_shows_one() {
+        let mut m = default_menu();
+        let mut f = open(&m);
+        let pages = labels(&f, &[2, 0]);
+        assert_eq!(pages.len(), 8);
+        assert_eq!(pages[5], "Mouse");
+        assert!(tv(&f).unwrap().node(&[0, 2, 0]).unwrap().has_children);
+        pick(&mut f, &[2, 0, 5], &CM);
+        sync(&mut f, &m);
+        assert_eq!(button(&f, REMOVE), ("&Hide".into(), true));
+        for id in [RENAME, UP, DOWN] {
+            assert!(!button(&f, id).1, "{id} greys on a page row");
+        }
+        assert!(remove(&mut f, &mut m, &CM));
+        assert_eq!(labels(&f, &[2, 0])[5], "Mouse (hidden)");
+        assert_eq!(selected(&f), Some(vec![2, 0, 5]), "the row stays picked");
+        assert_eq!(button(&f, REMOVE), ("S&how".into(), true));
+        let cp = startmenu::get(&m, &[2, 0]).unwrap();
+        assert_eq!(cp.fixed().map(Vec::len), Some(7));
+        assert!(remove(&mut f, &mut m, &CM));
+        assert_eq!(labels(&f, &[2, 0])[5], "Mouse");
+        assert_eq!(m, default_menu());
+        pick(&mut f, &[2, 1], &CM);
+        sync(&mut f, &m);
+        assert_eq!(button(&f, REMOVE).0, "&Remove", "a row of the menu's own");
+    }
+
+    #[test]
+    fn a_row_added_on_a_page_row_goes_after_control_panel() {
+        let mut m = default_menu();
+        let mut f = open(&m);
+        pick(&mut f, &[2, 0, 3], &CM);
+        let e = Entry::item("Mine", "", Target::Command("x".into()));
+        assert_eq!(insert(&mut f, &mut m, e, &CM), Some(vec![2, 1]));
+        assert_eq!(labels(&f, &[2])[..2], ["Control Panel", "Mine"]);
     }
 
     #[test]

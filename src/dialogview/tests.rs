@@ -539,7 +539,12 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         ),
         (
             "confirm_delete_start_row",
-            Dialog::confirm_delete_start_row("Help and Support", vec![(4, "&Help".into())]),
+            Dialog::confirm_delete_start_row(
+                "Help and Support",
+                repriseconf::startmenu::RowEdit::Delete {
+                    at: vec![(4, "&Help".into())],
+                },
+            ),
         ),
         (
             "key_aid_prompt",

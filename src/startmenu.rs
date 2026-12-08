@@ -280,8 +280,8 @@ pub enum StartRow {
     RecentFile(RecentFileRow, std::path::PathBuf),
     /// Rename on row `.1` of the Start menu's level `.0`: the row turns into a rename box.
     RenameRow(usize, usize),
-    /// Delete on a row of the Start menu, by its place in the file: asks first.
-    DeleteRow(repriseconf::startmenu::RowPath),
+    /// Delete on a row of the Start menu, its Delete or Hide: asks first.
+    DeleteRow(repriseconf::startmenu::RowEdit),
 }
 
 impl StartRow {
@@ -566,8 +566,20 @@ pub fn start_row_menu(
         vec![rename, delete],
         vec![
             Some(StartRow::RenameRow(depth, row)),
-            Some(StartRow::DeleteRow(at)),
+            Some(StartRow::DeleteRow(
+                repriseconf::startmenu::RowEdit::Delete { at },
+            )),
         ],
+    )
+}
+
+/// The menu of a Settings page row on Control Panel, which `hide` leaves out: Delete.
+pub fn start_page_row_menu(
+    hide: repriseconf::startmenu::RowEdit,
+) -> (Vec<MenuItem>, Vec<Option<StartRow>>) {
+    (
+        vec![MenuItem::item(&tr!("start-row-delete"))],
+        vec![Some(StartRow::DeleteRow(hide))],
     )
 }
 

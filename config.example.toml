@@ -1280,6 +1280,14 @@ action = "terminal"
 # A change to an id the defaults no longer have is ignored, and a row whose
 # `folder` is no longer a default folder goes at the menu's end. The rows in
 # a hidden folder are hidden with it.
+# Control Panel's Settings pages are default rows too, which take
+# `hidden = true` alone (a change setting more is ignored, with a warning):
+# control-panel-appearance, control-panel-background,
+# control-panel-fonts-and-icons, control-panel-display,
+# control-panel-keyboard, control-panel-mouse, control-panel-text-and-keys and
+# control-panel-region-and-language. A hidden page leaves every
+# `submenu = "settings"` row, one of your own too; a [[startmenu]] list shows
+# every page.
 #[[startmenu_changes]]
 #default = "help"
 #hidden = true

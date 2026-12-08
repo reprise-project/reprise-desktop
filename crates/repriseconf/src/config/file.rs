@@ -59,6 +59,11 @@ pub struct FileMenuEntry {
     /// A default row's id, which `[[startmenu_changes]]` names it by; None for the file's rows.
     #[serde(skip)]
     pub id: Option<String>,
+    /// The Settings pages a `submenu = "settings"` row built from `[[startmenu_changes]]` lists
+    /// among what it fills, the hidden ones left out. None for a `[[startmenu]]` row's, which
+    /// hides none.
+    #[serde(skip)]
+    pub fixed: Option<Vec<FileMenuEntry>>,
 }
 
 /// One `[[startmenu_changes]]` entry: with `default`, a change to that default row; without, a

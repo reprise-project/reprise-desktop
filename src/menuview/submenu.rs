@@ -241,6 +241,7 @@ impl State {
                         apps: apps.clone(),
                         rows: g.apps.clone(),
                         programs: apps.len(),
+                        pages: Vec::new(),
                     }),
                 )
             }
@@ -266,8 +267,8 @@ impl State {
                     (items, kind)
                 }
             },
-            MenuTarget::Settings => {
-                let apps = control_panel_rows(&self.app_index);
+            MenuTarget::Settings(shown) => {
+                let apps = control_panel_rows(&self.app_index, shown.as_deref());
                 (app_items(self, &apps), MenuKind::Programs(apps))
             }
             MenuTarget::Documents => {
@@ -582,16 +583,23 @@ impl State {
 
 /// The Control Panel menu's rows out of the app index `index`, sorted by name: the settings
 /// programs and, while Settings is one of them, a row per page of
-/// [`repriseconf::pages::CONTROL_PANEL`] running Settings on that page. As with programs, one row
-/// per name: another's program named like a page gives way to it.
-pub(super) fn control_panel_rows(index: &[AppEntry]) -> AppRows {
+/// [`repriseconf::pages::CONTROL_PANEL`] (those with a row id in `shown`, when given) running
+/// Settings on that page. As with programs, one row per name: another's program named like a
+/// page gives way to it, even while the page is hidden.
+pub(super) fn control_panel_rows(index: &[AppEntry], shown: Option<&[String]>) -> AppRows {
     let mut rows = reprisefs::apps::control_panel(index);
     let mut apps = index.to_vec();
+    let mut pages = Vec::new();
     let settings = (rows.iter().map(|&i| &index[i]))
         .find(|a| a.id.stem() == crate::search::SETTINGS_PROGRAM)
         .cloned();
     if let Some(settings) = settings {
         for &(page, icon) in repriseconf::pages::CONTROL_PANEL {
+            let id = repriseconf::config::page_row_id(page);
+            if shown.is_some_and(|s| !s.contains(&id)) {
+                continue;
+            }
+            pages.push(id);
             apps.push(AppEntry {
                 name: page.label(),
                 plain_name: None,
@@ -601,11 +609,10 @@ pub(super) fn control_panel_rows(index: &[AppEntry]) -> AppRows {
                 ..settings.clone()
             });
         }
-        let pages = &apps[index.len()..];
-        let named_like_a_page = |a: &AppEntry| {
-            let name = a.name.to_lowercase();
-            pages.iter().any(|p| p.name.to_lowercase() == name)
-        };
+        let names: Vec<String> = (repriseconf::pages::CONTROL_PANEL.iter())
+            .map(|(page, _)| page.label().to_lowercase())
+            .collect();
+        let named_like_a_page = |a: &AppEntry| names.contains(&a.name.to_lowercase());
         rows.retain(|&i| reprisefs::apps::is_own(&index[i]) || !named_like_a_page(&index[i]));
         rows.extend(index.len()..apps.len());
     }
@@ -614,6 +621,7 @@ pub(super) fn control_panel_rows(index: &[AppEntry]) -> AppRows {
         apps: Rc::from(apps),
         rows,
         programs: index.len(),
+        pages,
     }
 }
 
