@@ -1295,6 +1295,7 @@ pub const ORB_RISE: OrbRise = OrbRise {
     rise: 0,
     diameter: 36,
     reach: 6,
+    see_through: true,
 };
 
 /// The small bar's orb: the 40 px bar's 36 px disc, its top 5 px above the
@@ -1304,6 +1305,7 @@ pub const SMALL_ORB_RISE: OrbRise = OrbRise {
     rise: 5,
     diameter: 36,
     reach: 13,
+    see_through: true,
 };
 
 #[cfg(test)]
