@@ -876,6 +876,21 @@ fn a_burst_keeps_the_first_app_icon_and_has_no_picture() {
     assert!(item.image().is_empty());
 }
 
+#[test]
+fn a_burst_keeps_its_first_notices_art() {
+    use reprisekit::trayart::TrayArt;
+    let mut first = note(1, "Phone");
+    first.art = Some(TrayArt::Phone);
+    let mut second = note(2, "Phone");
+    second.art = Some(TrayArt::Eject);
+    let mut b = Burst::new("Phone", "Phone");
+    b.add(&first);
+    b.add(&second);
+    let item = Item::Burst(b);
+    assert_eq!(item.icon().art, Some(TrayArt::Phone), "the burst's picture");
+    assert_eq!(item.app_icon().art, Some(TrayArt::Phone), "its badge");
+}
+
 fn items(ids: &[u32]) -> Vec<Item> {
     ids.iter().map(|&i| Item::Note(note(i, "Mail"))).collect()
 }

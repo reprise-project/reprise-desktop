@@ -1640,6 +1640,33 @@ mod tests {
     }
 
     #[test]
+    fn a_problem_balloon_goes_out_after_the_tray_shows_the_job() {
+        use reprisetray::Seen;
+        let (tray, sent) = reprisetray::TrayHandle::recording();
+        let mut app = PrintersApp {
+            tray: Some(tray),
+            user: "me".into(),
+            ..two_printers()
+        };
+        app.push_tray();
+        sent.stream();
+        let mut s = app.snapshot.clone();
+        s.printers[0].state = PrinterState::Stopped;
+        s.printers[0].reasons = vec!["media-empty-error".into()];
+        s.jobs.push(cups::Job {
+            printer: "Laser".into(),
+            owner: "me".into(),
+            ..Default::default()
+        });
+        app.snapshot_in(s);
+        let stream = sent.stream();
+        assert!(
+            matches!(&stream[..], [Seen::State(_), Seen::Balloon(t)] if *t == tr!("balloon-problem-title")),
+            "the tray's new state, then the balloon: {stream:?}"
+        );
+    }
+
+    #[test]
     fn every_control_in_the_folder_and_a_queue_has_a_name_under_every_interface() {
         use reprisekit::interface::Interface;
         let mut app = two_printers();

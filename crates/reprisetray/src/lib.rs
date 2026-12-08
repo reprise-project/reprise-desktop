@@ -519,7 +519,26 @@ impl TrayHandle {
 #[doc(hidden)]
 pub struct Sent(async_channel::Receiver<Cmd>);
 
+/// One thing a [`TrayHandle::recording`] handle sent: a new state with the picture name it shows
+/// (empty for none), or a balloon's summary.
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Seen {
+    State(String),
+    Balloon(String),
+}
+
 impl Sent {
+    /// Each state and balloon sent since the last call, in the order sent.
+    pub fn stream(&self) -> Vec<Seen> {
+        std::iter::from_fn(|| self.0.try_recv().ok())
+            .map(|c| match c {
+                Cmd::Set(shown) => Seen::State(shown.icon.art().to_string()),
+                Cmd::Notify { summary, .. } => Seen::Balloon(summary),
+            })
+            .collect()
+    }
+
     /// Each balloon sent since the last call, as its summary and how long it asked to stay up.
     pub fn balloons(&self) -> Vec<(String, Option<Duration>)> {
         std::iter::from_fn(|| self.0.try_recv().ok())
