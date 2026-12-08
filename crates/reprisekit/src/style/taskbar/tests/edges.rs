@@ -235,6 +235,75 @@ fn a_held_blue_arrow_draws_its_pressed_disc() {
 }
 
 #[test]
+fn a_held_caret_cell_draws_the_pressed_button_in_glass_and_onyx_at_scale_1_and_2() {
+    let onyx = crate::glass::Settings {
+        style: crate::glass::Style::Onyx,
+        ..crate::glass::Settings::default()
+    };
+    let looks = [("glass", crate::glass::Settings::default()), ("onyx", onyx)];
+    let cells = [
+        ("rest", PopupCell::default()),
+        (
+            "hot",
+            PopupCell {
+                hot: true,
+                ..PopupCell::default()
+            },
+        ),
+        (
+            "open",
+            PopupCell {
+                open: true,
+                ..PopupCell::default()
+            },
+        ),
+        (
+            "held",
+            PopupCell {
+                hot: true,
+                held: true,
+                ..PopupCell::default()
+            },
+        ),
+    ];
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for (name, g) in looks {
+        let base = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let s = base.look.style().unwrap();
+        let counts = TaskbarCounts {
+            tray: 1,
+            chevron: true,
+            ..TaskbarCounts::default()
+        };
+        let l = TaskbarLayout::compute(&base.metrics, &s.taskbar, 800, true, counts, 40);
+        assert!(!l.tray_arrow, "{name}: a square ^ cell");
+        for d in [1, 2] {
+            let (theme, l) = (base.scaled(d), l.scaled(d));
+            let s = theme.look.style().unwrap();
+            let text = TextRenderer::load(&theme.fonts);
+            let start = TextRenderer::load(&s.start_text.font());
+            let r = l.chevron.unwrap();
+            let mut hashes = Vec::new();
+            for (state, cell) in cells {
+                let mut st = state_with_tasks(&[]);
+                st.chevron = cell;
+                let mut c = Canvas::new(l.width as u32, l.height as u32);
+                draw_taskbar(&mut c, s, &theme, &text, &start, &l, &st);
+                let hash = crate::pins::fnv(&c.copy_rect(r));
+                hashes.push(hash);
+                got.push((format!("{name} {state} s{d}"), hash));
+            }
+            assert!(
+                hashes[3] != hashes[0] && hashes[3] != hashes[1],
+                "{name} s{d}: held differs from rest and hot"
+            );
+        }
+    }
+    crate::pins::check("glass/taskbar_caret_held", &got);
+}
+
+#[test]
 fn a_top_bar_points_its_caret_down_in_glass() {
     let theme = theme_for(Interface::Glass);
     let s = theme.look.style().unwrap();

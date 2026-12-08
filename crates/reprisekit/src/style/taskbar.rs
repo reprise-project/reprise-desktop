@@ -691,7 +691,9 @@ fn draw_blue_tray_arrow(
 }
 
 fn popup_state(cell: PopupCell) -> Option<State> {
-    if cell.open {
+    if cell.held {
+        Some(State::Pressed)
+    } else if cell.open {
         Some(State::Checked)
     } else if cell.hot {
         Some(State::Hot)
