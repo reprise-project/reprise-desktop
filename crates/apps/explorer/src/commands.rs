@@ -267,6 +267,7 @@ pub const KEYS: &[(Accel, Command)] = &[
     (ALT_D, Command::AddressFocus),
     (Accel::ctrl(0x74), Command::NewTab),
     (Accel::ctrl(0x6e), Command::NewWindow),
+    (Accel::ctrl_shift(0x6e), Command::NewFolder),
     (Accel::ctrl(0x77), Command::CloseTab),
     (Accel::ctrl(0x68), Command::ToggleHidden),
 ];
@@ -878,7 +879,8 @@ mod tests {
         for c in ['x', 'c', 'v', 'z', 'a', 'h', 'n', 't', 'w', 'l', 'e', 'f'] {
             assert_eq!(k(c, true, false, true), Command::Nothing, "Ctrl+Alt+{c}");
         }
-        for c in ['h', 'n', 't', 'w', 'l', 'e', 'f', 'y'] {
+        assert_eq!(k('N', true, true, false), Command::NewFolder);
+        for c in ['h', 't', 'w', 'l', 'e', 'f', 'y'] {
             assert_eq!(k(c, true, true, false), Command::Nothing, "Ctrl+Shift+{c}");
         }
         assert_eq!(k('d', false, true, true), Command::Nothing, "Shift+Alt+D");

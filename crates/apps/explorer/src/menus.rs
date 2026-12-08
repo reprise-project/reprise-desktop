@@ -304,7 +304,10 @@ fn new_menu(state: &MenuState) -> Menu {
     let writable = !state.read_only;
     let makes = writable || state.into_zip;
     let mut m = Menu::default();
-    m.row(row(tr!("menu-new-folder"), makes), Command::NewFolder);
+    m.row(
+        keyed(tr!("menu-new-folder"), makes, Command::NewFolder),
+        Command::NewFolder,
+    );
     m.row(
         row(tr!("menu-new-shortcut"), writable),
         Command::NewShortcut,
