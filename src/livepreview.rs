@@ -13,14 +13,15 @@
 //! host's tree shows the texture, which later renders update in place: no
 //! pixels pass through the CPU.
 //!
-//! A framed well thumb ([`Framing::Framed`]) renders a server-decorated window's whole tree over
-//! its frame rect the same way, into its well.
+//! A framed well thumb ([`Framing::Framed`]) renders a server-decorated window whole over its
+//! frame rect, into its well: `content` (none while shaded), the client glass and the frame
+//! strips, each subtree's own flags ignored the same way, so a peek fading or hiding them never
+//! reaches the picture. The frame's glass, its shadow and the peek's sheets stay out: the panel
+//! shows through the glass and outside the frame's rounded corners.
 //!
-//! A whole-window thumb ([`State::whole_thumb_create`]) renders the
-//! window's whole tree over its frame rect instead (frame art, client,
-//! popups; the frame's glass left out, as `windowstill` does, and the
-//! shadow outside the rect) at a pixel size the host picks, and hands the
-//! texture to the host's [`TextureSlot`] instead of a scene buffer.
+//! A whole-window thumb ([`State::whole_thumb_create`]) renders the window whole the same way,
+//! at a pixel size the host picks, and hands the texture to the host's [`TextureSlot`] instead
+//! of a scene buffer.
 //!
 //! The pictures follow the window's commits at `[previews] fps` at most
 //! (100 ms by default): a commit marks the window's thumbs (a new focus
@@ -39,7 +40,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use reprisekit::controls::taskpreview::fit;
-use reprisescene::{BufferId, SceneElement, TreeId, View};
+use reprisescene::{BufferId, NodeId, SceneElement, TreeId, View};
 use smithay::{
     backend::renderer::{
         Renderer,
@@ -183,17 +184,56 @@ enum Show {
     Whole { px: (i32, i32), slot: TextureSlot },
 }
 
-/// What a draw needs of the thumb's window: the tree rendered and the
-/// rect it covers (the client's for `content`, in the subtree's own
-/// coordinates; the frame's for the whole window, in layout coordinates).
+/// What a draw needs of the thumb's window: the subtrees rendered and the rect they cover, in
+/// layout coordinates (the client's, or the frame's for the whole window).
 struct Shot {
-    tree: TreeId,
+    /// Front to back, each rendered as its own root, so the flags a peek sets on `content` and
+    /// the frame to fade them out never reach a picture.
+    roots: Vec<NodeId>,
     rect: Rect,
-    /// `tree` is the whole window's, the frame's glass left out.
+    /// The roots are the whole window's: its content, the client glass and the frame strips, but
+    /// not the frame's glass, shadow or peek sheets.
     whole: bool,
     /// A client's frame glass ([`crate::window::ClientGlass`]), drawn under it over its backing.
     glass: Vec<(BufferId, SolidColorBuffer)>,
     surface: smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+}
+
+impl Shot {
+    /// `x`'s client, or with `whole` the whole window; None while `x` is not in the scene.
+    fn of(scene: &crate::compositor::DeskScene, x: &Window, whole: bool) -> Option<Shot> {
+        let surface = x.wl_surface().clone();
+        if whole {
+            // As a root, `content` would draw past the flag shading turns off.
+            let content = (!x.shaded).then_some(NodeId::from(x.content));
+            let glass = x.client_glass().iter().rev().map(|g| g.buffer.into());
+            return Some(Shot {
+                roots: content
+                    .into_iter()
+                    .chain(glass)
+                    .chain([x.frame_tree.into()])
+                    .collect(),
+                rect: x.frame_rect(),
+                whole,
+                glass: Vec::new(),
+                surface,
+            });
+        }
+        let (at, _) = scene.coords(x.content)?;
+        Some(Shot {
+            roots: vec![x.content.into()],
+            rect: Rect::new(at.x, at.y, x.client_w, x.client_h),
+            whole,
+            glass: (x.client_glass().iter())
+                .map(|g| (g.buffer, g.backing.clone()))
+                .collect(),
+            surface,
+        })
+    }
+
+    fn at(&self) -> Point<i32, smithay::utils::Logical> {
+        (self.rect.x, self.rect.y).into()
+    }
 }
 
 impl LivePreviews {
@@ -500,25 +540,7 @@ impl State {
                     Show::Well { framing, .. } => framing.frames(x),
                     Show::Whole { .. } => true,
                 };
-                let (tree, rect, glass) = match whole {
-                    true => (x.tree, x.frame_rect(), Vec::new()),
-                    false => {
-                        let glass = (x.client_glass().iter())
-                            .map(|g| (g.buffer, g.backing.clone()))
-                            .collect();
-                        (x.content, Rect::new(0, 0, x.client_w, x.client_h), glass)
-                    }
-                };
-                Some((
-                    i,
-                    Shot {
-                        tree,
-                        rect,
-                        whole,
-                        glass,
-                        surface: x.wl_surface().clone(),
-                    },
-                ))
+                Some((i, Shot::of(&self.scene, x, whole)?))
             })
             .collect();
         if only.is_none() {
@@ -669,10 +691,7 @@ fn draw(
     let Some(target) = t.target.as_mut() else {
         return false;
     };
-    let Some(origin) = shot_origin(scene, shot) else {
-        return false;
-    };
-    let view = View::new(Rectangle::new(origin, (cw, ch).into()), scale);
+    let view = View::new(Rectangle::new(shot.at(), (cw, ch).into()), scale);
     let elements = shot_elements(renderer, scene, shot, &view);
     let damage = match target.render(renderer, &elements) {
         Ok(d) => d,
@@ -712,19 +731,7 @@ fn draw(
     }
 }
 
-/// Where `shot`'s rect starts in the scene: a frame rect is in layout coordinates, the content
-/// subtree's rect is its own.
-fn shot_origin(
-    scene: &crate::compositor::DeskScene,
-    shot: &Shot,
-) -> Option<Point<i32, smithay::utils::Logical>> {
-    match shot.whole {
-        true => Some((shot.rect.x, shot.rect.y).into()),
-        false => scene.coords(shot.tree).map(|(origin, _)| origin),
-    }
-}
-
-/// What `view` shows of `shot`, front to back: its tree, then a client's frame glass over that
+/// What `view` shows of `shot`, front to back: its roots, then a client's frame glass over that
 /// glass's backing, so the band reads as the frame does with no backdrop behind it.
 fn shot_elements(
     renderer: &mut GlesRenderer,
@@ -732,7 +739,9 @@ fn shot_elements(
     shot: &Shot,
     view: &View,
 ) -> Vec<SceneElement<GlesRenderer>> {
-    let mut out = scene.render_elements_of(renderer, shot.tree, view);
+    let mut out: Vec<_> = (shot.roots.iter())
+        .flat_map(|&root| scene.render_elements_of(renderer, root, view))
+        .collect();
     for (buffer, _) in &shot.glass {
         out.extend(scene.render_elements_of(renderer, *buffer, view));
     }
@@ -863,11 +872,8 @@ fn draw_page(
 ) -> bool {
     let mut elements = Vec::new();
     for &(_, shot, f, cell) in cells {
-        let Some(origin) = shot_origin(scene, shot) else {
-            continue;
-        };
         let (cw, ch) = (shot.rect.width, shot.rect.height);
-        let view = View::new(Rectangle::new(origin, (cw, ch).into()), f.scale);
+        let view = View::new(Rectangle::new(shot.at(), (cw, ch).into()), f.scale);
         let crop = Rectangle::new(cell, f.size.into());
         elements.extend(
             shot_elements(renderer, scene, shot, &view)
@@ -1193,8 +1199,8 @@ mod tests {
         let (origin, _) = s.scene.coords(x.content).unwrap();
         let surface = x.wl_surface().clone();
         let shot = Shot {
-            tree: s.scene.tree_create(s.scene.root()),
-            rect: Rect::new(0, 0, 300, 30),
+            roots: Vec::new(),
+            rect: Rect::new(origin.x, origin.y, 300, 30),
             whole: false,
             glass,
             surface,
@@ -1286,6 +1292,76 @@ mod tests {
             let near = (0..3).all(|k| ((a >> (8 * k)) & 0xFF).abs_diff((b >> (8 * k)) & 0xFF) <= 1);
             assert!(near, "({x}, {y}): {a:#010x}, the opaque frame's {b:#010x}");
         }
+    }
+
+    /// The whole-window picture of `band_window`'s server-decorated window at scale 1, taken
+    /// `peek` into a desktop peek, or with no peek for None.
+    fn whole_picture(r: &mut GlesRenderer, peek: Option<Duration>) -> crate::raster::Canvas {
+        let (mut h, _c, t) = band_window(true, false);
+        let s = &mut h.state;
+        if let Some(d) = peek {
+            crate::peek::key_down(s);
+            crate::animclock::step(s, Instant::now() + d);
+            let k = s.peek.pose(t).expect("the peek hides the window").k;
+            match d.as_millis() {
+                0..500 => assert!(k > 0.0 && k < 1.0, "partway into the fade: {k}"),
+                _ => assert!(s.is_sheet(t), "the peek shows the window as a sheet"),
+            }
+        }
+        let x = s.win(t).unwrap();
+        assert!(Framing::Framed.frames(x), "the window has a server frame");
+        assert_eq!(
+            x.client_glass().len(),
+            1,
+            "the frame's glass runs under the band"
+        );
+        let shot = Shot::of(&s.scene, x, true).unwrap();
+        let size = (shot.rect.width, shot.rect.height);
+        let view = View::new(Rectangle::new(shot.at(), size.into()), 1.0);
+        let elements = shot_elements(r, &s.scene, &shot, &view);
+        let mut target = Target::new(r, size.into(), 1.0).unwrap();
+        target.render(r, &elements).unwrap();
+        target.read(r).unwrap()
+    }
+
+    #[test]
+    fn a_peeked_windows_whole_picture_is_the_one_it_has_unpeeked() {
+        let Some(mut r) = reprisefx::headless::renderer()
+            .map_err(|e| reprisekit::pins::skipped(&e))
+            .ok()
+        else {
+            return;
+        };
+        let shown = whole_picture(&mut r, None);
+        assert!(
+            shown.pixels.iter().any(|&p| p >> 24 == 0xFF),
+            "the unpeeked picture shows the window"
+        );
+        for (when, d) in [("mid-fade", 60), ("at rest", 1000)] {
+            let peeked = whole_picture(&mut r, Some(Duration::from_millis(d)));
+            assert!(
+                peeked.pixels == shown.pixels,
+                "{when}: the unpeeked window's picture"
+            );
+        }
+    }
+
+    #[test]
+    fn a_shaded_windows_whole_picture_leaves_its_content_out() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200).id;
+        let s = &mut h.state;
+        s.set_shaded(t, true);
+        let x = s.win(t).unwrap();
+        assert!(x.shaded, "the window is rolled up");
+        let shot = Shot::of(&s.scene, x, true).unwrap();
+        assert_eq!(
+            shot.roots,
+            [NodeId::from(x.frame_tree)],
+            "the frame alone, no content"
+        );
     }
 
     #[test]
