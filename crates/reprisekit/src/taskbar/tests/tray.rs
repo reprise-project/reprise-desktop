@@ -857,28 +857,21 @@ fn a_clock_turned_off_leaves_the_tray_at_the_bars_end() {
         assert!(off.clock.is_empty(), "{i:?}: no clock");
         let end = 800 - shape.clock.right;
         assert_eq!(off.clock.x, end, "{i:?}");
+        let well_end = if shape.well_full_height { 800 } else { end };
+        assert_eq!(off.notification.right(), well_end, "{i:?}");
         let last = off.tray.last().map_or(0, |r| r.right());
-        assert_eq!(last, end - shape.well_lead, "{i:?}: the last cell");
+        assert_eq!(last, well_end - shape.well_lead, "{i:?}: the last cell");
         assert!(off.tray[0].x > on.tray[0].x, "{i:?}: the icons move right");
-        if shape.well_full_height {
-            assert_eq!(
-                off.notification.right(),
-                800,
-                "{i:?}: the well to the bar's end"
-            );
-        } else {
-            assert_eq!(off.notification.right(), end, "{i:?}");
-            assert_eq!(
-                off.tray[0].x - off.notification.x,
-                off.notification.right() - last,
-                "{i:?}: as much well past the last cell as before the first"
-            );
-        }
+        assert_eq!(
+            off.tray[0].x - off.notification.x,
+            off.notification.right() - last,
+            "{i:?}: as much well past the last cell as before the first"
+        );
         assert_eq!(off.clock_lines, None, "{i:?}");
         assert_eq!(
-            off.hit(end - 1, span.thickness / 2),
+            off.hit(last + 1, span.thickness / 2),
             TaskbarHit::Nothing,
-            "{i:?}"
+            "{i:?}: past the last cell"
         );
         assert!(
             !crate::taskbarfocus::items(&off).contains(&TaskbarHit::Clock),
@@ -908,12 +901,14 @@ fn a_side_bar_without_its_clock_lays_the_tray_grid_down_to_its_foot() {
         let (on, off) = (lay(false), lay(true));
         assert!(off.clock.is_empty() && !on.clock.is_empty(), "{i:?}");
         let foot = |l: &TaskbarLayout| l.tray.iter().map(|r| r.bottom()).max().unwrap();
+        assert!(foot(&off) > foot(&on), "{i:?}: the grid moves down");
+        let well = off.notification;
         assert_eq!(
-            foot(&off) - foot(&on),
-            on.clock.height,
-            "{i:?}: down by the clock's height"
+            off.tray[0].y - well.y,
+            well.bottom() - foot(&off),
+            "{i:?}: as much well under the last row as over the first"
         );
-        assert!(foot(&off) <= 600 - shape.clock.right, "{i:?}");
+        assert_eq!(off.tray[0].y - well.y, shape.well_lead, "{i:?}");
     }
 }
 
@@ -966,6 +961,27 @@ fn a_bar_without_its_clock_draws_its_well_round_the_tray_alone() {
                 "{i:?} s{sc}: the well ends where the clock was"
             );
             got.push((format!("{i:?} s{sc}"), crate::pins::fnv(&off)));
+            let side = BarSpan {
+                edge: Edge::Left,
+                length: 400,
+                thickness: 60,
+            };
+            let l = TaskbarLayout::compute_on(
+                &base.metrics,
+                &shape,
+                side,
+                true,
+                counts,
+                None,
+                Bands::default(),
+            )
+            .scaled(sc);
+            let theme = base.scaled(sc);
+            let text = TextRenderer::load(&theme.fonts);
+            let mut c = Canvas::new(l.width as u32, l.height as u32);
+            crate::look::draw_taskbar(&mut c, &theme, &text, &text, &l, &state);
+            let foot = c.copy_rect(Rect::new(0, l.height - 120 * sc, l.width, 120 * sc));
+            got.push((format!("{i:?} side s{sc}"), crate::pins::fnv(&foot)));
         }
     }
     crate::pins::check("taskbar_clock_off", &got);
