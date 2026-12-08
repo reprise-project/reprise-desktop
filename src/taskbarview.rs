@@ -236,6 +236,8 @@ pub struct Bar {
     pub task_ghosts: Vec<taskslide::Ghost>,
     pub task_row_source: taskslide::RowSource,
     quick_drop: Option<usize>,
+    /// A tray icon dragged along this bar's row (`tray::drag`).
+    pub tray_drag: Option<reprisekit::taskbar::TrayDrag>,
     pub tray_open: bool,
     pub tray_reveal: reprisekit::anim::Slide,
     pub tray_reveal_drawn: i32,
@@ -632,6 +634,7 @@ impl State {
             task_float: None,
             task_float_drawn: None,
             quick_drop: None,
+            tray_drag: None,
             tray_open: false,
             tray_reveal: reprisekit::anim::Slide::at(0),
             tray_reveal_drawn: 0,

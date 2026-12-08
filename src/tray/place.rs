@@ -1,5 +1,10 @@
 //! Where an item sits: on the bar, behind the ^ cell with tray overflow on, or nowhere while it
 //! is a system icon turned off.
+//!
+//! The row's order ([`Order`]) is kept as two lists in the state file: `tray_row`, the keys left
+//! to right, and `tray_order`, the same keys in the order the tray first saw them, which picks the
+//! key the cap drops. Both item lists sort by the row, so an item's cell does not depend on which
+//! program registered first at login, and a program that comes back takes its place.
 
 use super::{Notification, Remembered, TrayItem};
 use crate::compositor::State;
@@ -10,44 +15,126 @@ use std::collections::BTreeMap;
 /// How many keys [`Order`] keeps; past it the oldest key no registered item has goes.
 const ORDER_KEYS: usize = 64;
 
-/// The tray's item order across sessions: item keys in the order the tray first saw them, kept as
-/// `tray_order` in the state file. Both lists sort by it, so an item's cell does not depend on
-/// which program registered first at login.
+/// The item ids of Reprise's own tray programs. An item with one of them, served by that
+/// installed program ([`TrayItem::ours`]), first takes its place right of every other item.
+pub const REPRISE_ITEMS: [&str; 8] = [
+    "reprise-network",
+    "reprise-sound",
+    "reprise-power",
+    "reprise-bluetooth",
+    "reprise-phone",
+    "reprise-printers",
+    "reprise-updates",
+    "reprise-drives",
+];
+
+/// The tray's item order across sessions: the row and the first-seen order. A drag along the row
+/// moves a key ([`Order::move_key`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Order(Vec<String>);
+pub struct Order {
+    row: Vec<String>,
+    seen: Vec<String>,
+}
 
 impl Order {
+    /// An order whose row is `keys`, seen in that order.
+    #[cfg(test)]
     pub fn new(keys: Vec<String>) -> Self {
-        Order(keys)
+        Order {
+            seen: keys.clone(),
+            row: keys,
+        }
     }
 
+    /// The order a state file keeps, and whether it has one from before `tray_row`: its row is
+    /// then the first-seen order with Reprise's items moved to the right end, each group in order.
+    pub fn saved(p: &crate::state::Persisted) -> (Self, bool) {
+        let Some(row) = p.tray_row.clone() else {
+            let (ours, theirs): (Vec<String>, Vec<String>) =
+                (p.tray_order.iter().cloned()).partition(|k| is_reprise(k));
+            let row = theirs.into_iter().chain(ours).collect();
+            let order = Order::with_seen(row, p.tray_order.clone());
+            return (order, !p.tray_order.is_empty());
+        };
+        (Order::with_seen(row, p.tray_order.clone()), false)
+    }
+
+    /// `row`, with `seen` cut down to the keys `row` holds and the rest of `row` seen last.
+    fn with_seen(row: Vec<String>, mut seen: Vec<String>) -> Self {
+        seen.retain(|k| row.contains(k));
+        let unseen: Vec<String> = (row.iter())
+            .filter(|k| !seen.contains(k))
+            .cloned()
+            .collect();
+        seen.extend(unseen);
+        Order { row, seen }
+    }
+
+    /// The row's keys, left to right.
     pub fn keys(&self) -> &[String] {
-        &self.0
+        &self.row
+    }
+
+    /// The row's keys, in the order the tray first saw them.
+    pub fn seen(&self) -> &[String] {
+        &self.seen
     }
 
     /// Where `key` sorts; an unknown key sorts last.
     pub fn rank(&self, key: &str) -> usize {
-        self.0.iter().position(|k| k == key).unwrap_or(self.0.len())
+        self.row
+            .iter()
+            .position(|k| k == key)
+            .unwrap_or(self.row.len())
     }
 
-    /// Adds `key` at the end if new, dropping the oldest key `registered` says no item has once
-    /// over [`ORDER_KEYS`]. True if the order changed.
-    pub fn note(&mut self, key: &str, registered: impl Fn(&str) -> bool) -> bool {
-        if self.0.iter().any(|k| k == key) {
+    /// Adds `key` if new: last when `ours` (a Reprise item), else in front of the run of Reprise
+    /// item ids that ends the row. Over [`ORDER_KEYS`] the oldest other key `registered` says no
+    /// item has goes. True if the order changed.
+    pub fn note(&mut self, key: &str, ours: bool, registered: impl Fn(&str) -> bool) -> bool {
+        if self.row.iter().any(|k| k == key) {
             return false;
         }
-        self.0.push(key.to_string());
-        if self.0.len() > ORDER_KEYS
-            && let Some(at) = self.0.iter().position(|k| k != key && !registered(k))
+        let at = if ours {
+            self.row.len()
+        } else {
+            let theirs = self.row.iter().rposition(|k| !is_reprise(k));
+            theirs.map_or(0, |i| i + 1)
+        };
+        self.row.insert(at, key.to_string());
+        self.seen.push(key.to_string());
+        if self.row.len() > ORDER_KEYS
+            && let Some(at) = self.seen.iter().position(|k| k != key && !registered(k))
         {
-            self.0.remove(at);
+            let gone = self.seen.remove(at);
+            self.row.retain(|k| *k != gone);
         }
         true
     }
 
-    fn sort(&self, list: &mut [TrayItem]) {
+    /// Moves `key` in front of `before`, else just after `after`, the keys either side of the
+    /// gap it was dropped into. True if the order changed.
+    pub fn move_key(&mut self, key: &str, before: Option<&str>, after: Option<&str>) -> bool {
+        let was = self.row.clone();
+        self.row.retain(|k| k != key);
+        let find =
+            |row: &[String], k: Option<&str>| k.and_then(|k| row.iter().position(|x| x == k));
+        let at = match (find(&self.row, before), find(&self.row, after)) {
+            (Some(i), _) => i,
+            (None, Some(i)) => i + 1,
+            (None, None) => self.row.len(),
+        };
+        self.row.insert(at, key.to_string());
+        self.row != was
+    }
+
+    pub(super) fn sort(&self, list: &mut [TrayItem]) {
         list.sort_by_cached_key(|i| self.rank(&i.key));
     }
+}
+
+fn is_reprise(key: &str) -> bool {
+    REPRISE_ITEMS.contains(&key)
 }
 
 /// Tray overflow is on: `[taskbar] tray_overflow`, on by default under

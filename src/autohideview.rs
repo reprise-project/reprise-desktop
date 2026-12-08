@@ -166,6 +166,7 @@ fn signals(state: &State, bar: &Bar) -> Signals {
         Interaction::TaskPress { bar: t, .. }
             | Interaction::QuickPress { bar: t, .. }
             | Interaction::ArrowPress { bar: t }
+            | Interaction::TrayPress { bar: t, .. }
             | Interaction::Band { bar: t, .. }
             | Interaction::BarMove { bar: t, .. }
             | Interaction::BarWidth { bar: t, .. } if *t == bar.tree
@@ -391,6 +392,21 @@ pub fn tray_popup_holds(
 
 pub fn tray_pressed(state: &mut State, output: &Output) {
     state.bar_hide.tray_press = Some((output.clone(), Instant::now()));
+}
+
+/// Moves the last tray press back by `by`, as if the button had been held that long.
+#[cfg(test)]
+pub(crate) fn age_tray_press(state: &mut State, by: Duration) {
+    if let Some((_, t)) = state.bar_hide.tray_press.as_mut() {
+        *t = t.checked_sub(by).expect("an instant that far back");
+    }
+}
+
+/// Whether a popup mapping on `output` now would be held as the last tray press's.
+#[cfg(test)]
+pub(crate) fn would_hold_popup(state: &mut State, output: &Output) -> bool {
+    let window = tray_popup_window(&state.config);
+    (state.bar_hide).catch_tray_popup(output, Instant::now(), window, 0)
 }
 
 /// Layer surface `surface` mapped on `output`: right after a tray press and

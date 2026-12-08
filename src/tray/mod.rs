@@ -3,6 +3,7 @@
 pub mod builtin;
 mod customize;
 pub mod dbus;
+pub mod drag;
 mod icons;
 mod menu;
 pub mod notify;
@@ -24,13 +25,13 @@ pub use menu::{
     DEFAULT_PROP, MenuNode, Submenus, forget_output, menu_activate, menu_hover, menus_closed,
     menus_closed_above,
 };
-pub use place::{behaviour_of, chevron_shown, mutes, overflow_enabled, place, replace_all};
+pub use place::{Order, behaviour_of, chevron_shown, mutes, overflow_enabled, place, replace_all};
 pub(crate) use pointer::bar_cell;
-pub use pointer::{bell_cell, click, click_item, is_displays_cell, scroll_item};
+pub use pointer::{bell_cell, click_item, is_displays_cell, press, scroll_item};
 
 use icons::drawn_sizes;
 use menu::{menu_open_for, open_layout};
-use place::{Change, Order, merge_item};
+use place::{Change, merge_item};
 
 use crate::compositor::State;
 use crate::raster::Rect;
@@ -91,6 +92,9 @@ pub struct TrayItem {
     /// A Reprise program's `org.reprise.TrayItem.Art`: the interface may draw it in place of
     /// the item's own icon.
     pub art: Option<TrayArt>,
+    /// Its key is one of [`place::REPRISE_ITEMS`] and the installed program of that name serves
+    /// it.
+    pub ours: bool,
 }
 
 /// A second icon an item names besides its own, decoded at the drawn sizes.
@@ -527,6 +531,8 @@ pub struct Tray {
     /// Set once the D-Bus thread is known to be gone, so the warning is
     /// logged once instead of on every command.
     pub gone: bool,
+    /// The id of the item a left press holds (`drag`).
+    held: Option<String>,
     /// Wheel motion over a tray icon short of a whole notch: the cell index, whether the axis
     /// was horizontal, and the carry.
     wheel: Option<(usize, bool, reprisekit::pointer::WheelCarry)>,
@@ -770,12 +776,16 @@ fn install(
         }
     };
     let saved = state.persisted.clone().unwrap_or_default();
+    let (order, normalised) = Order::saved(&saved);
+    if let Some(read) = crate::state::Read::of(state.persisted.as_ref()).filter(|_| normalised) {
+        crate::state::save_tray_order(read, &order);
+    }
     state.tray = Some(Tray {
         items: Vec::new(),
         hidden: Vec::new(),
         off: Vec::new(),
         choices: customize::trusted_icons(saved.tray_icons),
-        order: Order::new(saved.tray_order),
+        order,
         flyout: None,
         events,
         commands,
@@ -784,6 +794,7 @@ fn install(
         pending_menu: None,
         submenus: Submenus::default(),
         gone: false,
+        held: None,
         wheel: None,
         icon_cache: HashMap::new(),
         icon_sizes: drawn_sizes(state),
@@ -799,14 +810,13 @@ pub(crate) fn take_saved(state: &mut State, p: &crate::state::Persisted) {
         return;
     };
     tray.choices = customize::trusted_icons(p.tray_icons.clone());
-    let mut order = Order::new(p.tray_order.clone());
-    let keys: Vec<String> = tray.all().map(|i| i.key.clone()).collect();
-    let mut noted = false;
-    for key in &keys {
-        noted |= order.note(key, |k| keys.iter().any(|r| r == k));
+    let (mut order, mut noted) = Order::saved(p);
+    let keys: Vec<(String, bool)> = tray.all().map(|i| (i.key.clone(), i.ours)).collect();
+    for (key, ours) in &keys {
+        noted |= order.note(key, *ours, |k| keys.iter().any(|(r, _)| r == k));
     }
     if let Some(read) = crate::state::Read::of(state.persisted.as_ref()).filter(|_| noted) {
-        crate::state::save_tray_order(read, order.keys());
+        crate::state::save_tray_order(read, &order);
     }
     tray.order = order;
     place::replace_all(state);
@@ -890,9 +900,9 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             let id = item.id.clone();
             let items = (tray.items.iter()).chain(&tray.hidden).chain(&tray.off);
             let registered = |k: &str| items.clone().any(|i| i.key == k);
-            let noted = tray.order.note(&item.key, registered);
+            let noted = tray.order.note(&item.key, item.ours, registered);
             if let Some(read) = crate::state::Read::of(state.persisted.as_ref()).filter(|_| noted) {
-                crate::state::save_tray_order(read, tray.order.keys());
+                crate::state::save_tray_order(read, &tray.order);
             }
             let at = place(&item, behaviour_of(&tray.choices, &item), overflow, off);
             let lists = [&mut tray.items, &mut tray.hidden, &mut tray.off];

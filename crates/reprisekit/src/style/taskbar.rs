@@ -9,7 +9,7 @@ use crate::raster::{Canvas, Rect};
 use crate::style::{Art, Part, State, Style};
 use crate::taskbar::{
     Edge, PAGER_BOLD, PagerMark, PopupCell, TaskbarLayout, TaskbarState, draw_bar_icon,
-    draw_tray_icon, quick_icon_origin,
+    quick_icon_origin,
 };
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, Theme};
@@ -407,11 +407,7 @@ pub(crate) fn draw_taskbar_on(
         crate::taskbar::draw_more(canvas, r, popup_ink(lit), s);
     }
 
-    for (r, icon) in layout.tray.iter().zip(&state.tray_icons) {
-        if let Some(ic) = icon {
-            draw_tray_icon(canvas, r.x, r.y, ic, style.bar_text);
-        }
-    }
+    crate::taskbar::draw_tray(canvas, layout, state, style.bar_text, s);
     if let Some(r) = layout.chevron {
         if layout.tray_arrow {
             let mut cell = state.chevron;

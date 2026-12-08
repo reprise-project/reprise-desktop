@@ -564,7 +564,7 @@ fn merge_in(
     order: &mut Order,
     it: TrayItem,
 ) -> Change {
-    order.note(&it.key, |_| true);
+    order.note(&it.key, it.ours, |_| true);
     let place = placement(&it, Behaviour::Auto, true);
     merge_item([bar, hidden, &mut Vec::new()], order, it, place)
 }
@@ -827,7 +827,7 @@ fn a_system_icon_turned_off_leaves_the_bar_and_the_flyout_and_comes_back() {
     phone.art = Some(TrayArt::Phone);
     let mut order = Order::default();
     for k in ["volume", "phone"] {
-        order.note(k, |_| true);
+        order.note(k, false, |_| true);
     }
     let (mut bar, mut hidden, mut off) = (vec![phone], vec![volume], Vec::new());
     let choices = BTreeMap::new();
@@ -1168,12 +1168,158 @@ fn items_registering_in_another_order_take_the_cells_of_the_last_session() {
 fn a_full_order_drops_its_oldest_unregistered_key() {
     let keys: Vec<String> = (0..64).map(|i| format!("k{i}")).collect();
     let mut order = Order::new(keys);
-    assert!(order.note("new", |k| k == "k0"));
+    assert!(order.move_key("k63", Some("k0"), None));
+    assert!(order.note("new", false, |k| k == "k0"));
     assert_eq!(order.keys().len(), 64);
-    assert_eq!(order.keys()[0], "k0", "k0 is registered: it stays");
-    assert_eq!(order.keys()[1], "k2", "k1 went");
-    assert_eq!(order.keys().last().map(String::as_str), Some("new"));
-    assert!(!order.note("new", |_| false), "a known key changes nothing");
+    assert_eq!(
+        order.keys()[0],
+        "k63",
+        "k63 is the newest: it stays, leftmost"
+    );
+    assert_eq!(order.keys()[1], "k0", "k0 is registered: it stays");
+    assert!(!order.keys().contains(&"k1".to_string()), "k1 went");
+    assert_eq!(order.seen()[..2], ["k0", "k2"]);
+    assert!(
+        !order.note("new", false, |_| false),
+        "a known key changes nothing"
+    );
+}
+
+fn keys(order: &Order) -> Vec<&str> {
+    order.keys().iter().map(String::as_str).collect()
+}
+
+#[test]
+fn a_moved_key_lands_before_the_key_after_its_gap_else_after_the_key_before() {
+    let abcd = || Order::new(["a", "b", "c", "d"].map(String::from).to_vec());
+    let mut order = abcd();
+    assert!(order.move_key("d", Some("b"), Some("a")));
+    assert_eq!(keys(&order), ["a", "d", "b", "c"], "dropped before b");
+    let mut order = abcd();
+    assert!(order.move_key("a", None, Some("d")));
+    assert_eq!(keys(&order), ["b", "c", "d", "a"], "dropped after the last");
+    let mut order = abcd();
+    assert!(order.move_key("c", Some("a"), None));
+    assert_eq!(keys(&order), ["c", "a", "b", "d"], "dropped first");
+    let mut order = abcd();
+    assert!(
+        !order.move_key("b", Some("c"), Some("a")),
+        "dropped in place"
+    );
+    assert_eq!(order, abcd());
+}
+
+#[test]
+fn a_new_reprise_item_goes_last_and_another_new_item_before_the_reprise_items() {
+    let mut order = Order::default();
+    for (key, ours) in [
+        ("reprise-sound", true),
+        ("nm-applet", false),
+        ("reprise-network", true),
+        ("chat", false),
+    ] {
+        assert!(order.note(key, ours, |_| true));
+    }
+    assert_eq!(
+        keys(&order),
+        ["nm-applet", "chat", "reprise-sound", "reprise-network"]
+    );
+    order.note("reprise-power", false, |_| true);
+    assert_eq!(
+        keys(&order)[2],
+        "reprise-power",
+        "a Reprise id its program does not serve goes with the others"
+    );
+}
+
+#[test]
+fn a_moved_item_that_comes_back_takes_its_moved_place() {
+    let mut order = Order::default();
+    let (mut bar, mut hidden) = (Vec::new(), Vec::new());
+    for key in ["a", "b", "c"] {
+        merge_in(&mut bar, &mut hidden, &mut order, item(key, false));
+    }
+    order.move_key("c", Some("a"), None);
+    order.sort(&mut bar);
+    assert_eq!(ids(&bar), ["c", "a", "b"]);
+    bar.retain(|i| i.id != "c");
+    merge_in(&mut bar, &mut hidden, &mut order, item("d", false));
+    merge_in(&mut bar, &mut hidden, &mut order, item("c", false));
+    assert_eq!(ids(&bar), ["c", "a", "b", "d"], "c is first again");
+}
+
+fn strings(keys: &[&str]) -> Vec<String> {
+    keys.iter().map(|k| k.to_string()).collect()
+}
+
+#[test]
+fn an_order_saved_before_the_row_moves_reprise_items_right_once() {
+    let first_seen = ["reprise-sound", "nm-applet", "reprise-network", "chat"];
+    let p = crate::state::Persisted {
+        tray_order: strings(&first_seen),
+        ..Default::default()
+    };
+    let (order, normalised) = Order::saved(&p);
+    assert!(normalised, "the file is written back with its row");
+    assert_eq!(
+        keys(&order),
+        ["nm-applet", "chat", "reprise-sound", "reprise-network"]
+    );
+    assert_eq!(order.seen(), first_seen, "the first-seen order stays");
+    let p = crate::state::Persisted::default();
+    assert!(
+        !Order::saved(&p).1,
+        "a file with no order has nothing to move"
+    );
+}
+
+#[test]
+fn a_saved_row_loads_as_it_was_with_a_reprise_item_on_the_left() {
+    let row = ["reprise-sound", "nm-applet", "reprise-network"];
+    let p = crate::state::Persisted {
+        tray_order: strings(&["nm-applet", "reprise-sound", "reprise-network"]),
+        tray_row: Some(strings(&row)),
+        ..Default::default()
+    };
+    let (order, normalised) = Order::saved(&p);
+    assert!(!normalised);
+    assert_eq!(keys(&order), row);
+    let mut bar = vec![
+        item("reprise-network", false),
+        item("nm-applet", false),
+        item("reprise-sound", false),
+    ];
+    order.sort(&mut bar);
+    assert_eq!(ids(&bar), row);
+}
+
+#[test]
+fn a_new_third_party_item_lands_before_the_trailing_reprise_run() {
+    let row = [
+        "reprise-sound",
+        "nm-applet",
+        "reprise-network",
+        "reprise-power",
+    ];
+    let mut order = Order::new(strings(&row));
+    assert!(order.note("chat", false, |_| true));
+    assert_eq!(
+        keys(&order),
+        [
+            "reprise-sound",
+            "nm-applet",
+            "chat",
+            "reprise-network",
+            "reprise-power"
+        ]
+    );
+    let mut order = Order::new(strings(&["reprise-sound", "nm-applet"]));
+    order.note("chat", false, |_| true);
+    assert_eq!(
+        keys(&order),
+        ["reprise-sound", "nm-applet", "chat"],
+        "a row ending in another item takes it last"
+    );
 }
 
 #[test]

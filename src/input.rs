@@ -242,6 +242,13 @@ pub enum Interaction {
     /// A tray arrow held down (`trayreveal`): it opens or shuts its run on
     /// the release over it, and draws held while the pointer is on it.
     ArrowPress { bar: TreeId },
+    /// A tray icon held by the left button (`tray::drag`): the release activates it, unless the
+    /// pointer went `desktop::DRAG_PX` from `p0` and so is `dragging` it along the row.
+    TrayPress {
+        bar: TreeId,
+        p0: (f64, f64),
+        dragging: bool,
+    },
     /// A taskbar band's grip held down: the band follows the pointer, see
     /// `TaskbarLayout::drag_band`.
     Band {
@@ -331,6 +338,7 @@ impl Interaction {
             Interaction::TaskPress { .. }
             | Interaction::QuickPress { .. }
             | Interaction::ArrowPress { .. }
+            | Interaction::TrayPress { .. }
             | Interaction::Band { .. }
             | Interaction::BarMove { .. }
             | Interaction::BarWidth { .. }

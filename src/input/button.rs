@@ -328,7 +328,7 @@ impl State {
                 if let Some(o) = self.bar(bar).map(|b| b.output.clone()) {
                     crate::autohideview::tray_pressed(self, &o);
                 }
-                crate::tray::click(self, bar, i, button);
+                crate::tray::press(self, bar, i, button);
             }
             Hit::Taskbar {
                 bar,

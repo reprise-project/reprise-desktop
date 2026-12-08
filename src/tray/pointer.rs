@@ -29,7 +29,31 @@ pub(crate) fn bar_cell(shown: Rect, r: Rect) -> Rect {
     Rect::new(shown.x + r.x, shown.y + r.y, r.width, r.height)
 }
 
-pub fn click(state: &mut State, bar: TreeId, index: usize, button: u32) {
+/// A press on tray cell `index` of `bar`: a left press on an item holds it for
+/// [`super::drag`], which activates it on the release; any other press acts at once.
+pub fn press(state: &mut State, bar: TreeId, index: usize, button: u32) {
+    if button == BTN_LEFT && matches!(cell_at(state, bar, index), Cell::Item(_)) {
+        crate::notifycenter::close(state);
+        let revealed = revealed(state, bar);
+        let tray = state.tray.as_ref();
+        let Some(id) = tray.and_then(|t| t.item_at(revealed, leading(state), index)) else {
+            return;
+        };
+        let id = id.id.clone();
+        let open_here = menu_open_for(state, &id);
+        if !state.menus.is_empty() {
+            state.close_menu();
+        }
+        if !open_here {
+            super::drag::press(state, bar, id);
+        }
+        return;
+    }
+    click(state, bar, index, button);
+}
+
+/// A click on tray cell `index` of `bar`.
+pub(super) fn click(state: &mut State, bar: TreeId, index: usize, button: u32) {
     let Some((output, cell)) = cell_rect(state, bar, index) else {
         return;
     };

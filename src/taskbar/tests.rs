@@ -1416,6 +1416,7 @@ fn a_dialogs_button_draws_as_a_task_button() {
             quick_hot: None,
             quick_pressed: None,
             quick_drop: None,
+            tray_drag: None,
             quick_more: Default::default(),
             pager: vec![],
             pager_hot: None,

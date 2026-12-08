@@ -336,6 +336,7 @@ impl State {
         bar.task_row_source = row_source;
         let row_moves = taskslide::row_changed(bar, row_before, now, scale, slide);
         let start_icon = start_icon(&self.config, icons, scale);
+        bar.tray_drag = crate::tray::drag::drawn(self, bar);
         let task_hot = bar
             .task_hot
             .and_then(|key| crate::taskbar::find_task(&bar.slots, &key));
@@ -397,6 +398,7 @@ impl State {
             quick_hot: bar.quick_hot,
             quick_pressed: bar.quick_pressed,
             quick_drop: bar.quick_drop,
+            tray_drag: bar.tray_drag,
             quick_more: PopupCell {
                 hot: bar.more_hot == Some(TaskbarHit::QuickMore),
                 open: self.quick_more_open(bar.tree),

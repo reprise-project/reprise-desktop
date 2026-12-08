@@ -149,6 +149,7 @@ use taskbar::{
     render_task_attention, render_task_fade, render_task_progress, render_taskbar_cells,
     render_taskbar_clock_off, render_taskbar_drag, render_taskbar_edges, render_taskbar_hidden,
     render_taskbar_keys, render_taskbar_top, render_tray_arrow, render_tray_arrow_schemes,
+    render_tray_drag,
 };
 use text_size::{
     render_list_icons, render_list_tree, render_menu_columns, render_menu_icons,
@@ -228,6 +229,10 @@ fn write_scale(n: i32) {
     write_preview(
         || render_tray_arrow_schemes(n.max(1)),
         "reprisekit-gallery-tray-arrow-blue-schemes.png",
+    );
+    write_preview(
+        || render_tray_drag(n.max(1)),
+        "reprisekit-gallery-tray-drag.png",
     );
     write_preview(
         || render_orb_glow(n.max(1)),
@@ -959,6 +964,7 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
         write_preview(render_taskbar_keys, "reprisekit-gallery-taskbar-keys.png");
         write_preview(render_quick_more, "reprisekit-gallery-quick-more.png");
         write_preview(render_tray_arrow, "reprisekit-gallery-tray-arrow.png");
+        write_preview(|| render_tray_drag(1), "reprisekit-gallery-tray-drag.png");
         write_preview(render_glass_preview, "reprisekit-gallery-glass-preview.png");
         write_preview(
             || render_onyx_preview(1),

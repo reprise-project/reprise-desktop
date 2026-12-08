@@ -464,6 +464,7 @@ fn glass_scale2_bars(c: &mut Canvas, rows: &[reprisekit::glass::Settings], top: 
             quick_hot: None,
             quick_pressed: None,
             quick_drop: None,
+            tray_drag: None,
             quick_more: Default::default(),
             pager: vec![
                 PagerButton::default(),
@@ -583,6 +584,7 @@ fn render_glass_dark_bar(theme: &Theme) -> Canvas {
         quick_hot: None,
         quick_pressed: None,
         quick_drop: None,
+        tray_drag: None,
         quick_more: Default::default(),
         pager: vec![],
         pager_hot: None,

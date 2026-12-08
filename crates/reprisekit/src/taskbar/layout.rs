@@ -823,6 +823,29 @@ impl TaskbarLayout {
         self.tasks_x
     }
 
+    /// The gap among tray cells `cells` a tray icon dragged to bar-local (`x`, `y`) drops into, as
+    /// the index of the cell after it. None off the row or over half a cell past either end.
+    pub fn tray_gap(&self, x: i32, y: i32, cells: std::ops::Range<usize>) -> Option<usize> {
+        let rects = self.tray.get(cells.clone())?;
+        let first = rects.first()?;
+        let span = rects.iter().fold(*first, |u, r| u.union(r));
+        let on_row = if self.edge.is_side() {
+            (0..self.width).contains(&x)
+                && (span.y - first.height / 2..span.bottom() + first.height / 2).contains(&y)
+        } else {
+            (0..self.height).contains(&y)
+                && (span.x - first.width / 2..span.right() + first.width / 2).contains(&x)
+        };
+        if !on_row {
+            return None;
+        }
+        let off = |lo: i32, hi: i32, v: i32| (lo - v).max(v - (hi - 1)).max(0);
+        let (k, r) = (rects.iter().enumerate())
+            .min_by_key(|(_, r)| (off(r.y, r.bottom(), y), (x - (r.x + r.width / 2)).abs()))?;
+        let after = x >= r.x + r.width / 2;
+        Some(cells.start + k + usize::from(after))
+    }
+
     /// Gap a Quick Launch button dragged to bar-local (`x`, `y`) drops into: 0 before the first, `quick.len()` after the last.
     pub fn drop_slot(&self, x: i32, y: i32) -> usize {
         if self.edge.is_side() {

@@ -246,6 +246,9 @@ async fn read_item(
             None,
         ),
     };
+    let ours = matches!(identity, AppIdentity::Host { .. })
+        && crate::tray::place::REPRISE_ITEMS.contains(&key.as_str())
+        && pid.is_some_and(|p| crate::inputproto::runs_installed(p, &key));
     let (title, tooltip) = item_texts(title, tip);
     let item = TrayItem {
         id: format!("{bus}{path}"),
@@ -270,6 +273,7 @@ async fn read_item(
         attention,
         overlay,
         art,
+        ours,
     };
     Some((item, files, sizes))
 }

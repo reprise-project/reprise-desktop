@@ -16,7 +16,7 @@ mod layout;
 pub use access::{TaskbarNames, access, attention, quick_more_name};
 pub use attention::{Attention, FLASH_HALF};
 pub use badge::BadgeArt;
-pub(crate) use draw::{ButtonFade, draw_ghosts};
+pub(crate) use draw::{ButtonFade, draw_ghosts, draw_tray};
 pub use draw::{
     draw_bar_icon, draw_chevron, draw_clock_lines, draw_more, draw_tray_arrow,
     draw_tray_arrow_side, draw_tray_icon, quick_icon_origin,
@@ -179,6 +179,14 @@ impl Edge {
 
 pub const REVEAL_LINE: i32 = 2;
 
+/// A tray icon dragged along its row: cell `cell` draws dimmed, and a line marks gap `gap`, the
+/// gap before tray cell `gap` (`tray.len()`: after the last).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrayDrag {
+    pub cell: usize,
+    pub gap: Option<usize>,
+}
+
 #[derive(Default)]
 pub struct TaskbarState {
     pub start_pressed: bool,
@@ -217,6 +225,7 @@ pub struct TaskbarState {
     pub chevron: PopupCell,
     pub tasks: Vec<TaskEntry>,
     pub tray_icons: Vec<Option<Arc<TrayIcon>>>,
+    pub tray_drag: Option<TrayDrag>,
     pub clock: String,
     /// The network meter's download and upload readings; None draws the meter empty.
     pub meter: Option<[String; 2]>,
@@ -277,6 +286,7 @@ impl TaskbarState {
             chevron,
             tasks,
             tray_icons,
+            tray_drag,
             clock,
             meter,
         } = self;
@@ -297,6 +307,7 @@ impl TaskbarState {
             || *quick_drop != other.quick_drop
             || *pager_mark != other.pager_mark
             || *task_float != other.task_float
+            || *tray_drag != other.tray_drag
             || quick_icons.len() != other.quick_icons.len()
             || pager.len() != other.pager.len()
             || tray_icons.len() != other.tray_icons.len();
