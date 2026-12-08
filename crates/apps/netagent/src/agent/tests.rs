@@ -941,7 +941,7 @@ fn world() -> Option<World> {
 fn world_with(keyring: Option<State>) -> Option<World> {
     world_in(
         keyring,
-        vpn::plugin::Plugins {
+        reprise_network::vpnplugin::Plugins {
             dirs: Vec::new(),
             ..Default::default()
         },
@@ -949,13 +949,13 @@ fn world_with(keyring: Option<State>) -> Option<World> {
 }
 
 /// [`world_with`], the VPN plugins found in `plugins`.
-fn world_in(keyring: Option<State>, plugins: vpn::plugin::Plugins) -> Option<World> {
+fn world_in(keyring: Option<State>, plugins: reprise_network::vpnplugin::Plugins) -> Option<World> {
     world_judged(keyring, plugins, HostOnly::default(), None)
 }
 
 /// [`world_with`], noting the PINs waiting to be made never saved at `notes`.
 fn world_noting(keyring: Option<State>, notes: StateFile) -> Option<World> {
-    let plugins = vpn::plugin::Plugins {
+    let plugins = reprise_network::vpnplugin::Plugins {
         dirs: Vec::new(),
         ..Default::default()
     };
@@ -966,7 +966,7 @@ fn world_noting(keyring: Option<State>, notes: StateFile) -> Option<World> {
 /// unproven PINs noted at `notes`.
 fn world_judged(
     keyring: Option<State>,
-    plugins: vpn::plugin::Plugins,
+    plugins: reprise_network::vpnplugin::Plugins,
     host_only: HostOnly,
     notes: Option<StateFile>,
 ) -> Option<World> {
@@ -1524,7 +1524,7 @@ fn names_of_another_form_dont_crowd_out_another_sessions_agent() {
     let proc = vpn::testdir::TestDir::new();
     let pid = std::process::id().to_string();
     std::os::unix::fs::symlink(format!("/proc/{pid}"), proc.path().join(&pid)).unwrap();
-    let plugins = vpn::plugin::Plugins {
+    let plugins = reprise_network::vpnplugin::Plugins {
         dirs: Vec::new(),
         ..Default::default()
     };
@@ -5158,8 +5158,8 @@ impl FakePlugin {
         FakePlugin { dir }
     }
 
-    fn plugins(&self) -> vpn::plugin::Plugins {
-        vpn::plugin::trusting(&[self.dir.path()], self.dir.path())
+    fn plugins(&self) -> reprise_network::vpnplugin::Plugins {
+        vpn::testdir::trusting(&[self.dir.path()], self.dir.path())
     }
 
     /// What the dialog got on `what` ("argv", "stdin"), if it ran.

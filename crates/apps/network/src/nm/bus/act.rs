@@ -108,7 +108,9 @@ pub(super) async fn command(
                 let dialog = boxes
                     && !wireguard
                     && (s.get("vpn")).is_some_and(|v| {
-                        crate::authdialog::has_auth_dialog(&text(v, "service-type"))
+                        crate::vpnplugin::Plugins::default()
+                            .find(&text(v, "service-type"))
+                            .is_some_and(|p| p.auth_dialog.is_some())
                     });
                 agent_asks = vpn_asked(asked, boxes, dialog);
             }

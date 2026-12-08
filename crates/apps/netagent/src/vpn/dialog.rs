@@ -19,7 +19,7 @@ use std::time::Duration;
 use futures_lite::{AsyncReadExt, AsyncWriteExt};
 use zeroize::Zeroizing;
 
-use super::plugin::Program;
+use reprise_network::vpnplugin::Program;
 
 /// The most bytes read from the dialog.
 pub const OUTPUT_MAX: usize = 64 * 1024;
@@ -422,7 +422,7 @@ mod tests {
         stop: impl Future<Output = ()>,
     ) -> Result<Zeroizing<Vec<u8>>, Failed> {
         let script = d.script("auth-dialog", body);
-        let program = crate::vpn::plugin::trusting(&[], d.path())
+        let program = crate::vpn::testdir::trusting(&[], d.path())
             .open(&script)
             .unwrap();
         let env = env(std::env::vars_os());

@@ -4,6 +4,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use reprise_network::vpnplugin::Plugins;
+
 pub struct TestDir(PathBuf);
 
 impl TestDir {
@@ -33,6 +35,16 @@ impl TestDir {
     /// A shell script `name` running `body`.
     pub fn script(&self, name: &str, body: &str) -> PathBuf {
         self.file(name, &format!("#!/bin/sh\n{body}\n"), 0o755)
+    }
+}
+
+/// Plugins in `dirs`, the files and directories this test's user holds trusted below `top`.
+pub fn trusting(dirs: &[&Path], top: &Path) -> Plugins {
+    Plugins {
+        dirs: dirs.iter().map(|d| d.to_path_buf()).collect(),
+        // SAFETY: geteuid has no preconditions.
+        owner: unsafe { libc::geteuid() },
+        top: top.to_owned(),
     }
 }
 
