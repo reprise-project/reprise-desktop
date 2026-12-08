@@ -501,7 +501,10 @@ fn draw_background(
 /// Under a see-through disc standing past the bar, a Glass bar's edge rows give way to the glass
 /// just inside them by the disc's cover, so the orb covers the edge instead of showing it through.
 fn clear_edge_under_disc(canvas: &mut Canvas, layout: &TaskbarLayout, s: i32) {
-    let Some(d) = layout.start_disc else {
+    let Some(d) = layout
+        .start_disc
+        .filter(|_| layout.disc_past_bar().is_some())
+    else {
         return;
     };
     let (rows, h) = (GLASS_BAR_EDGE_ROWS * s, layout.height);

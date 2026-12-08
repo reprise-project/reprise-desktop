@@ -16,6 +16,7 @@ mod buttons;
 mod edges;
 mod glass_buttons;
 mod orb;
+mod orb_rows;
 mod pager;
 mod side;
 

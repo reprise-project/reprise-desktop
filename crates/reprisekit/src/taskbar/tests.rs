@@ -7,6 +7,7 @@ mod buttons;
 mod column;
 mod edges;
 mod row;
+mod rows;
 mod tray;
 
 fn classic_full(edge: Edge) -> TaskbarLayout {

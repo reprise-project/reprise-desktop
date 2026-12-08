@@ -211,6 +211,12 @@ pub fn above(s: &Settings, bar: Bar, d: i32) -> PartImage {
     Inks::new(s).frames(bar.cy(), -reach, reach, d)
 }
 
+/// The whole disc in a box its own height, for a bar of rows that holds it inside.
+pub fn disc(s: &Settings, d: i32) -> PartImage {
+    let h = (2.0 * RADIUS) as i32;
+    Inks::new(s).frames(RADIUS, 0, h, d)
+}
+
 #[derive(Clone, Copy)]
 struct Spread {
     sigma: f64,

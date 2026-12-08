@@ -24,6 +24,11 @@ pub fn start_above(s: &Settings, scale: i32) -> PartImage {
     orb::above(s, orb::Bar::Full, scale)
 }
 
+/// The whole disc, 54x36, for a bar of rows that holds it inside.
+pub fn start_disc(s: &Settings, scale: i32) -> PartImage {
+    orb::disc(s, scale)
+}
+
 /// The small bar's orb above the bar, 54x13: the disc's top 5 rows (centred at (27, 13) of the
 /// 30 px bar). It lies over whatever is above the bar, not glass.
 pub fn small_orb_above(s: &Settings, scale: i32) -> PartImage {

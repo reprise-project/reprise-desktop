@@ -22,7 +22,7 @@ pub use draw::{
     draw_tray_arrow_side, draw_tray_icon, quick_icon_origin,
 };
 pub use hit::slot_at;
-pub use layout::{QUICK_W, RESIZE_W, TASK_GAP, reveal_width, revealed};
+pub use layout::{QUICK_W, RESIZE_W, TASK_GAP, TaskRows, bar_rows, reveal_width, revealed};
 
 /// A task button's progress, as its program reports it through its launcher entry.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -885,7 +885,8 @@ pub struct TaskbarLayout {
     /// Strip down an unlocked side bar's inner edge that drags its width; takes the pointer over what lies under it.
     pub resize: Option<Rect>,
     pub clock_lines: Option<ClockLines>,
-    /// Rows past the bar's screen-side edge covered by the orb's art, and the disc's box when it reaches past the bar.
+    /// Rows past the bar's screen-side edge covered by the orb's art, and the disc's box when it
+    /// reaches past the bar or, on a bar of rows, stands whole inside it.
     pub start_above: Option<Rect>,
     pub start_disc: Option<Rect>,
     /// Disc rows past the bar's edge; 0 without a disc.
@@ -894,6 +895,9 @@ pub struct TaskbarLayout {
     tasks_end: i32,
     band_x: i32,
     row: (i32, i32),
+    /// Rows of a Bottom or Top bar, each `row_pitch` px below the last; 1 on a side bar.
+    rows: i32,
+    row_pitch: i32,
     button: i32,
     /// Whether the row may label its buttons: always on Bottom/Top bars, on a side bar once the row is `LABEL_ROOM` past `text_x`.
     labels: bool,

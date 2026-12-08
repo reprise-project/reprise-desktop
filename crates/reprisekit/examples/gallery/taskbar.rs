@@ -1741,3 +1741,91 @@ pub fn render_tray_drag(n: i32) -> Canvas {
     }
     c
 }
+
+/// Each interface's bar (Glass also with small icons, and Onyx) at one, two and three rows, at
+/// scale `n`: Quick Launch and the tray wrap into the rows, the task buttons fill the top row first.
+pub fn render_taskbar_rows(n: i32) -> Canvas {
+    use reprisekit::glass;
+    use reprisekit::taskbar::{
+        Attention, Bands, BarSpan, ClockText, Edge, TaskEntry, TaskbarCounts, TaskbarLayout,
+        TaskbarState,
+    };
+    let onyx = glass::Settings {
+        style: glass::Style::Onyx,
+        ..glass::Settings::default()
+    };
+    let mut small = interfaces::theme_for(Interface::Glass);
+    interfaces::small_bar(&mut small, &glass::Settings::default());
+    let bars = [
+        interfaces::theme_for(Interface::Classic),
+        interfaces::theme_for(Interface::Blue),
+        interfaces::theme_for(Interface::Glass),
+        small,
+        interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx),
+    ];
+    let (w, gap) = (640, 10);
+    let height: i32 = bars
+        .iter()
+        .map(|t| 6 * t.metrics.taskbar_height + 3 * gap)
+        .sum();
+    let mut c = blurred_stripes((w + 2 * gap) * n, (height + gap) * n);
+    let mut y = gap;
+    for base in bars {
+        let base = cued(base);
+        let text = TextRenderer::load(&base.fonts);
+        for rows in 1..=3 {
+            let span = BarSpan {
+                edge: Edge::Bottom,
+                length: w,
+                thickness: rows * base.metrics.taskbar_height,
+            };
+            let counts = TaskbarCounts {
+                quick: 3,
+                tasks: 9,
+                tray: 4,
+                show_desktop: true,
+                ..TaskbarCounts::default()
+            };
+            let shape = base.taskbar_shape();
+            let clock = ClockText { time: 40, date: 60 };
+            let l = TaskbarLayout::compute_on(
+                &base.metrics,
+                &shape,
+                span,
+                true,
+                counts,
+                clock,
+                Bands::default(),
+            )
+            .scaled(n);
+            let theme = base.scaled(n);
+            let st = TaskbarState {
+                tasks: (1..=9)
+                    .map(|k| TaskEntry {
+                        title: format!("Document {k}"),
+                        active: k == 3,
+                        attention: Attention::None,
+                        icon: None,
+                        glow: None,
+                    })
+                    .collect(),
+                tray_icons: [
+                    TrayArt::Sharing,
+                    TrayArt::Microphone,
+                    TrayArt::Sharing,
+                    TrayArt::Microphone,
+                ]
+                .into_iter()
+                .map(|a| Some(crate::interfaces::tray_cell(&theme, a, 16 * n).into()))
+                .collect(),
+                clock: "10:58".into(),
+                ..TaskbarState::default()
+            };
+            let mut bar = Canvas::new(l.width as u32, l.height as u32);
+            look::draw_taskbar(&mut bar, &theme, &text, &text, &l, &st);
+            c.blit_over(gap * n, y * n, &bar);
+            y += rows * base.metrics.taskbar_height + gap;
+        }
+    }
+    c
+}

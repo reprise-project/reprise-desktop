@@ -17,21 +17,36 @@ impl TaskbarLayout {
 
     /// Where bar-local (x, y) lies along the task buttons, whatever its distance across the bar;
     /// None before the first or past the last.
+    /// On a bar of rows, only the buttons in the row across from (x, y) count.
     pub fn along_tasks(&self, x: i32, y: i32) -> Option<AlongTasks> {
-        let at = self.along(x, y);
-        let spans: Vec<Rect> = self.along_rects(&self.tasks);
-        if let Some(i) = spans.iter().position(|r| at >= r.x && at < r.right()) {
+        let p = self.to_along(Rect::new(x, y, 1, 1));
+        let rows = self.task_rows();
+        let (at, row) = (p.x, rows.row_at(p.y));
+        let spans: Vec<(usize, Rect)> = (self.along_rects(&self.tasks).into_iter().enumerate())
+            .filter(|(_, r)| rows.row_at(r.y) == row)
+            .collect();
+        if let Some(&(i, _)) = spans.iter().find(|(_, r)| at >= r.x && at < r.right()) {
             return Some(AlongTasks::Button(i));
         }
-        let first = spans.iter().map(|r| r.x).min()?;
-        let last = spans.iter().map(|r| r.right()).max()?;
+        let first = spans.iter().map(|(_, r)| r.x).min()?;
+        let last = spans.iter().map(|(_, r)| r.right()).max()?;
         (first..last).contains(&at).then_some(AlongTasks::Gap)
     }
 
     /// The cell under (x, y); a point between the screen edge and a cell, with nothing between them, takes that cell.
+    /// On a bar of rows only the outermost row reaches the screen edge: an empty spot in a row
+    /// above it is empty.
     pub fn hit(&self, x: i32, y: i32) -> TaskbarHit {
         let hit = self.hit_drawn(x, y);
-        let inside = |x: i32, y: i32| x >= 0 && x < self.width && y >= 0 && y < self.height;
+        let last_row = self.row.0 + (self.rows - 1) * self.row_pitch;
+        let past_rows = |x: i32, y: i32| self.to_along(Rect::new(x, y, 1, 1)).y >= last_row;
+        let inside = |x: i32, y: i32| {
+            x >= 0
+                && x < self.width
+                && y >= 0
+                && y < self.height
+                && (self.rows == 1 || past_rows(x, y))
+        };
         if hit != TaskbarHit::Nothing || !inside(x, y) {
             return hit;
         }
@@ -41,13 +56,20 @@ impl TaskbarLayout {
             Edge::Left => (1, 0),
             Edge::Right => (-1, 0),
         };
-        let (mut x, mut y) = (x + dx, y + dy);
-        while inside(x, y) {
-            match self.hit_drawn(x, y) {
-                TaskbarHit::Nothing => (x, y) = (x + dx, y + dy),
+        let (mut wx, mut wy) = (x + dx, y + dy);
+        while inside(wx, wy) {
+            match self.hit_drawn(wx, wy) {
+                TaskbarHit::Nothing => (wx, wy) = (wx + dx, wy + dy),
                 TaskbarHit::Resize => break,
                 hit => return hit,
             }
+        }
+        // Start stands in the first row, so the outermost row's empty spots under it, down to the
+        // screen's corner, still open it.
+        let along = self.to_along(Rect::new(x, y, 1, 1)).x;
+        let start = self.to_along(self.start);
+        if self.rows > 1 && along >= start.x && along < start.right() {
+            return TaskbarHit::Start;
         }
         TaskbarHit::Nothing
     }
