@@ -210,11 +210,17 @@ impl State {
         self.switch_desktop_as(n, true);
     }
 
+    /// `switch_desktop`, which only the user's acts reach (a key, the pager, a swipe, a workspace
+    /// client): a turn ([`crate::activation::Turns`]) when the keyboard moves to another window.
     pub fn switch_desktop_as(&mut self, n: usize, animate: bool) {
         let shown = self.hold_taskbars(|s| {
+            let before = s.focused;
             let shown = !s.desktop_locked() && s.show_desktop_as(n, animate);
             if shown {
                 s.focus_top();
+                if s.focused != before {
+                    s.turns.input_to(None);
+                }
             }
             shown
         });

@@ -477,6 +477,9 @@ impl State {
                 origin,
                 window,
             } if self.clients_may_have_touch() && self.accepts_touch(&surface) => {
+                // Counted before the focus, as a click is: a finger on a window under its modal
+                // dialog reaches no grab.
+                self.turns.input_to(surface.client().as_ref());
                 // Every finger focuses as a click does, so a window under a
                 // modal dialog brings the dialog up and gets nothing.
                 if self.consent_refuses_down(pos) || !self.focus_for_press(&surface, window) {
