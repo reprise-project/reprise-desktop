@@ -119,3 +119,21 @@ impl PopupMenu {
         focus
     }
 }
+
+/// The `access` part of row `row`'s rename box ([`super::draw_row_rename`]), under the row's node
+/// `parent`, the menu laid out as `layout` at `rect`. Returns the box's node, which has the focus.
+#[allow(clippy::too_many_arguments)]
+pub fn access_row_rename(
+    tree: &mut Tree,
+    parent: NodeId,
+    layout: &MenuLayout,
+    rect: Rect,
+    row: usize,
+    edit: &crate::textedit::TextEdit,
+    text: &crate::text::TextRenderer,
+    px: u32,
+) -> NodeId {
+    let r = layout.rename_rect(row, 1).unwrap_or_default();
+    let b = Rect::new(rect.x + r.x, rect.y + r.y, r.width, r.height);
+    crate::classic::widgets::access_edit(edit, 0, false, b, true, text, px, tree, parent, "rename")
+}

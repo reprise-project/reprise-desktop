@@ -57,6 +57,11 @@ impl TouchState {
     pub fn any_down(&self) -> bool {
         !self.points.is_empty()
     }
+
+    /// A finger drives the pointer and holds its left button.
+    pub fn drives_pointer(&self) -> bool {
+        self.points.iter().any(|(_, r)| *r == Route::Pointer)
+    }
 }
 
 /// Where one finger's events go, fixed when it goes down.
@@ -617,6 +622,11 @@ impl State {
                 return;
             }
             Some(Route::Pointer) if self.drag_running() => self.cancel_drag(),
+            Some(Route::Pointer)
+                if matches!(self.interaction, Interaction::StartRowDrag { .. }) =>
+            {
+                self.cancel_interaction();
+            }
             Some(Route::Pointer) => self.drag_view_cancel(),
             _ => {}
         }

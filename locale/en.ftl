@@ -188,6 +188,10 @@ start-jump-unpin = Unpi&n from this list
 start-uninstall = U&ninstall...
 start-properties = P&roperties
 
+## A Start menu row's own menu
+start-row-rename = Rena&me
+start-row-delete = &Delete
+
 ## Shut down options
 start-install-shut-down = Install &updates and shut down
 start-install-restart = Install updates and r&estart
@@ -360,6 +364,7 @@ dlg-hide-text =
     Are you sure you want to delete the { $label } icon from your desktop?
 
     { $restore }
+dlg-start-row-delete-text = Are you sure you want to delete { $label } from the Start menu?
 dlg-icons-restore = To restore them later, use the Background page of Reprise Settings.
 dlg-icons-restore-files =
     One or more of the items you are about to delete cannot be restored from the Recycle Bin.

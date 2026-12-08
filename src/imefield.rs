@@ -211,6 +211,7 @@ pub fn field_editor(route: &KeyRoute) -> Option<Editor> {
         KeyRoute::ClipView => Editor::ClipView,
         KeyRoute::EmojiView => Editor::EmojiView,
         KeyRoute::Rename => Editor::Rename,
+        KeyRoute::StartRename => Editor::StartRename,
         KeyRoute::NotifyReply => Editor::NotifyReply,
         _ => return None,
     })
@@ -540,6 +541,7 @@ impl State {
             Editor::ClipView => self.clipview_key(&k),
             Editor::EmojiView => self.emoji_key(&k),
             Editor::Rename => self.rename_key(code, &k.syms),
+            Editor::StartRename => self.start_rename_key(&k),
             Editor::NotifyReply => crate::notifyview::key(self, &k),
         }
         true
@@ -570,6 +572,7 @@ impl State {
                         Editor::ClipView => self.clipview_key(&k),
                         Editor::EmojiView => self.emoji_key(&k),
                         Editor::NotifyReply => crate::notifyview::key(self, &k),
+                        Editor::StartRename => self.start_rename_key(&k),
                         Editor::Rename => {}
                     }
                 }
@@ -595,6 +598,7 @@ impl State {
             Editor::StartPanel => self.redraw_start_panel(),
             Editor::Dialog => self.redraw_top_dialog(),
             Editor::Rename => self.relayout_desktop(),
+            Editor::StartRename => self.redraw_start_rename(),
             Editor::ClipView => self.redraw_clipview(),
             Editor::EmojiView => self.redraw_emoji(),
             Editor::NotifyReply => crate::notifyview::blink(self),

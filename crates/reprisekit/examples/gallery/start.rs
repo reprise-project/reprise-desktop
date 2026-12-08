@@ -489,3 +489,44 @@ pub fn render_blue_start_menus(n: i32) -> Canvas {
     }
     c
 }
+
+/// The Start menu's rows edited in place at scale `n`, Classic then Glass: a row renamed in its
+/// rename box, and a row dragged to land between two others.
+pub fn render_start_menu_edits(n: i32) -> Canvas {
+    use reprisekit::controls::menu::{
+        MenuLayout, MenuStyle, draw_drop_mark, draw_menu, draw_row_rename,
+    };
+    use reprisekit::textedit::TextEdit;
+    let text = TextRenderer::load(&FontConfig::default());
+    let items = [
+        MenuItem::entry("Programs").submenu(true),
+        MenuItem::entry("Documents").submenu(true),
+        MenuItem::entry("Settings").submenu(true),
+        MenuItem::Separator,
+        MenuItem::entry("Help"),
+        MenuItem::entry("Run..."),
+    ];
+    let edit = TextEdit::new("My Documents", false);
+    let (cell_w, cell_h) = (200, 150);
+    let mut c = Canvas::new((2 * cell_w * n) as u32, (2 * cell_h * n) as u32);
+    c.fill_rect(c.bounds(), Color::rgb(0, 128, 128));
+    for (col, look) in [Interface::Classic, Interface::Glass]
+        .into_iter()
+        .enumerate()
+    {
+        let one = interfaces::theme_for(look);
+        let theme = one.scaled(n);
+        let style = MenuStyle::submenu(&one).fit(&text, &items, one.fonts.size_px, 400);
+        let l = MenuLayout::compute_styled(&style, &items, usize::MAX).scaled(n);
+        for row in 0..2 {
+            let mut m = Canvas::new(l.width as u32, l.height as u32);
+            draw_menu(&mut m, &theme, &text, &l, &items, None, "", false);
+            match row {
+                0 => draw_row_rename(&mut m, &theme, &text, &l, 1, &edit, true, None),
+                _ => draw_drop_mark(&mut m, &theme, &l, 4),
+            }
+            c.blit_over((col as i32 * cell_w + 10) * n, (row * cell_h + 10) * n, &m);
+        }
+    }
+    c
+}

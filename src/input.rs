@@ -266,6 +266,9 @@ pub enum Interaction {
     /// the drag has `started`; a right press that stays put opens the
     /// icon's menu on the release.
     Drag { x0: f64, y0: f64, started: bool },
+    /// A Start menu row held by the left button (`State::start_drag`): it moves once the drag
+    /// has `started`, past the drag distance from (`x0`, `y0`); a release before that picks it.
+    StartRowDrag { x0: f64, y0: f64, started: bool },
     /// A left press on empty desktop: the marquee (`desktopview`).
     Marquee,
     /// A desktop widget held by the left button (`deskwidgets`).
@@ -332,6 +335,7 @@ impl Interaction {
             | Interaction::BarMove { .. }
             | Interaction::BarWidth { .. }
             | Interaction::Drag { .. }
+            | Interaction::StartRowDrag { .. }
             | Interaction::Marquee
             | Interaction::WidgetDrag(_)
             | Interaction::Stir

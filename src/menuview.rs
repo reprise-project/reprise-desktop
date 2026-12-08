@@ -13,6 +13,8 @@ mod input;
 mod jump;
 pub use jump::JumpListAt;
 mod stack;
+mod startedit;
+pub use startedit::StartDrag;
 mod submenu;
 mod window_list;
 
@@ -435,6 +437,10 @@ pub struct Menu {
     /// Where an unrolling menu draws from `x`, `y` this frame.
     shift: (i32, i32),
     icons: RowIcons,
+    /// A Start menu row renamed in place: its index and its rename box (`startedit`).
+    pub(crate) rename: Option<(usize, reprisekit::textedit::TextEdit)>,
+    /// Where a Start menu row dragged over this menu would land (`startedit`).
+    pub(crate) drop_mark: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -608,6 +614,8 @@ impl Menu {
             opening: None,
             shift: (0, 0),
             icons: RowIcons::default(),
+            rename: None,
+            drop_mark: None,
         }
     }
 }

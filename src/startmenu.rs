@@ -278,6 +278,10 @@ pub enum StartRow {
     ),
     /// A row of the menu of a file on Recent Items or Documents ([`recent_file_menu`]).
     RecentFile(RecentFileRow, std::path::PathBuf),
+    /// Rename on row `.1` of the Start menu's level `.0`: the row turns into a rename box.
+    RenameRow(usize, usize),
+    /// Delete on a row of the Start menu, by its place in the file: asks first.
+    DeleteRow(repriseconf::startmenu::RowPath),
 }
 
 impl StartRow {
@@ -292,6 +296,7 @@ impl StartRow {
                 | StartRow::Forget(_)
                 | StartRow::AddToDesktop(_)
                 | StartRow::RecentFile(RecentFileRow::Remove, _)
+                | StartRow::RenameRow(..)
         )
     }
 }
@@ -547,6 +552,23 @@ pub fn program_menu(
         Some(StartRow::Properties(app.into())),
     ));
     v.into_iter().unzip()
+}
+
+/// The menu of row `row` of the Start menu's level `depth`, at `at` in the file: Rename and Delete.
+pub fn start_row_menu(
+    depth: usize,
+    row: usize,
+    at: repriseconf::startmenu::RowPath,
+) -> (Vec<MenuItem>, Vec<Option<StartRow>>) {
+    let rename = MenuItem::item(&tr!("start-row-rename"));
+    let delete = MenuItem::item(&tr!("start-row-delete"));
+    (
+        vec![rename, delete],
+        vec![
+            Some(StartRow::RenameRow(depth, row)),
+            Some(StartRow::DeleteRow(at)),
+        ],
+    )
 }
 
 /// `menu` ([`shutdown_menu`]) with a Shut down row before Restart, for a power button that does

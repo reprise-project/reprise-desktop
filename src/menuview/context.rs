@@ -95,8 +95,9 @@ impl State {
     }
 
     /// The menu of row `row` of the menu at `depth`, at `at` over that menu, which stays open
-    /// under it: a recent file's on Documents, so a removed file leaves the rest listed, or a
-    /// program's on a program list. False when the row has neither or no menu opened.
+    /// under it: a recent file's on Documents, so a removed file leaves the rest listed, a
+    /// program's on a program list, or a Start menu row's own. False when the row has neither or
+    /// no menu opened.
     pub(crate) fn open_row_menu(&mut self, depth: usize, row: usize, at: (i32, i32)) -> bool {
         let Some(m) = self.menus.get(depth) else {
             return false;
@@ -110,6 +111,8 @@ impl State {
             (MenuKind::Programs(apps), MenuPick::App(_)) => (apps.program(row))
                 .and_then(|a| self.app_index.iter().position(|e| e.id == a.id))
                 .and_then(|app| self.program_menu_of(app, false)),
+            (MenuKind::Entries(_), _) => (self.start_row_path(depth, row))
+                .map(|at| crate::startmenu::start_row_menu(depth, row, at)),
             _ => None,
         };
         let Some((items, rows)) = menu else {

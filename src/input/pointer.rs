@@ -487,6 +487,11 @@ impl State {
                 self.drag_view_motion(pos);
                 return None;
             }
+            Interaction::StartRowDrag { .. } => {
+                self.pointer_motion(None, pos, time);
+                self.start_row_drag_motion(pos);
+                return None;
+            }
             Interaction::Marquee => {
                 self.pointer_motion(None, pos, time);
                 self.drag_marquee(pos.x, pos.y);
@@ -507,6 +512,7 @@ impl State {
                 match editor {
                     crate::caret::Editor::Rename => self.drag_rename(pos.x, pos.y),
                     crate::caret::Editor::Dialog => self.dialog_drag_field(pos.x, pos.y),
+                    crate::caret::Editor::StartRename => self.start_rename_drag(pos),
                     // The launcher's and the panels' fields take no drag.
                     crate::caret::Editor::Launcher
                     | crate::caret::Editor::StartPanel

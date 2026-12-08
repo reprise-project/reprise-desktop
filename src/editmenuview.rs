@@ -58,6 +58,11 @@ impl State {
                 }),
             },
             Editor::Rename => self.desktop.as_ref()?.rename.as_ref().map(|(_, e)| line(e)),
+            Editor::StartRename => self
+                .menus
+                .iter()
+                .find_map(|m| m.rename.as_ref())
+                .map(|(_, e)| line(e)),
             Editor::Launcher => self.launcher.as_ref().map(|v| line(v.model.edit())),
             Editor::StartPanel => self.start_panel.as_ref().map(|v| line(v.model.edit())),
             Editor::ClipView => self.panels.clipview.as_ref().map(|v| line(v.model.edit())),
@@ -112,7 +117,10 @@ impl State {
     pub fn edit_menu_key(&mut self, route: &KeyRoute, syms: &[u32], mods: u32) -> bool {
         let shift = mods & crate::keys::MOD_SHIFT != 0;
         crate::imefield::field_route(route)
-            && !matches!(route, KeyRoute::Launcher | KeyRoute::StartPanel)
+            && !matches!(
+                route,
+                KeyRoute::Launcher | KeyRoute::StartPanel | KeyRoute::StartRename
+            )
             && syms.iter().any(|&s| editmenu::opens(s, shift))
             && self.open_edit_menu(None)
     }
@@ -135,6 +143,7 @@ impl State {
             Editor::ClipView => self.clipview_key(k),
             Editor::EmojiView => self.emoji_key(k),
             Editor::NotifyReply => crate::notifyview::key(self, k),
+            Editor::StartRename => self.start_rename_key(k),
             Editor::Rename => {
                 if let Some(e) = k.edit.clone() {
                     self.rename_edit(e);

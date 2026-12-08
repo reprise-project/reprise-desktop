@@ -1,6 +1,7 @@
 //! What the compositor writes back into `config.toml`: switches the desktop
 //! flips (StickyKeys), the system icons after one is removed, the
-//! taskbar's edge and width after a drag, and Always Open Here's window rules. The rest of the file stays
+//! taskbar's edge and width after a drag, Always Open Here's window rules, and the Start menu's
+//! rows edited in place, as Settings writes them. The rest of the file stays
 //! byte-identical (`toml_edit` via `repriseconf`). The config watch reloads
 //! the write; for a setting already live it finds nothing to apply.
 
@@ -72,6 +73,20 @@ pub fn save_system_icons(path: &Path, icons: Vec<String>) {
         match saved {
             Ok(_) => log::info!("config {}: saved system_icons", path.display()),
             Err(e) => log::error!("config {}: {e}; system_icons not saved", path.display()),
+        }
+    }));
+}
+
+/// Queue `edit` to the Start menu in `path` ([`repriseconf::startmenu::edit_text`]).
+pub fn save_start_edit(path: &Path, edit: repriseconf::startmenu::RowEdit) {
+    let path = path.to_path_buf();
+    queue(Box::new(move || {
+        let saved = repriseconf::edit(&path, |text| repriseconf::startmenu::edit_text(text, &edit))
+            .map_err(|e| e.to_string())
+            .and_then(|r| r);
+        match saved {
+            Ok(_) => log::info!("config {}: saved the Start menu: {edit:?}", path.display()),
+            Err(e) => log::warn!("config {}: {e}; {edit:?} not saved", path.display()),
         }
     }));
 }

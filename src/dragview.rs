@@ -335,9 +335,13 @@ fn write_link_then(
 
 impl State {
     /// A program row dragged out of a menu that stayed Reprise's own ([`State::hand_over`] did not
-    /// pass it to the seat): it takes the keys a seat drag would.
+    /// pass it to the seat), or a Start menu row dragged within the menus: it takes the keys a
+    /// seat drag would, and Escape cancels it.
     pub fn own_menu_drag(&self) -> bool {
-        matches!(self.interaction, Interaction::Drag { started: true, .. })
+        matches!(
+            self.interaction,
+            Interaction::StartRowDrag { started: true, .. }
+        ) || matches!(self.interaction, Interaction::Drag { started: true, .. })
             && (self.drags.armed.as_ref()).is_some_and(|d| !d.seat && d.out_of_menu())
     }
 
@@ -346,9 +350,19 @@ impl State {
         self.arm_drag(sources, button, None);
     }
 
-    /// A press on row `row` of the menu at `depth` with `button`: a program row arms a drag and is
-    /// picked on release if the pointer stays put; any other row acts now, left button only.
+    /// A press on row `row` of the menu at `depth` with `button`: a program row or a Start menu
+    /// row of the user's file arms a drag and is picked on release if the pointer stays put; any
+    /// other row acts now, left button only. A press off a rename box saves it first.
     pub fn menu_row_press(&mut self, depth: usize, row: Option<usize>, button: u32) {
+        if let Some(d) = self.start_renaming() {
+            if d == depth && row.is_some() && self.menus[d].rename.as_ref().map(|r| r.0) == row {
+                if button == BTN_LEFT {
+                    self.start_rename_press(self.pointer_location());
+                }
+                return;
+            }
+            self.commit_start_rename();
+        }
         if button == BTN_RIGHT
             && let Some(row) = row
             && let Some(MenuKind::QuickOverflow { files, .. }) =
@@ -383,6 +397,9 @@ impl State {
         let Some(row) = row.filter(|_| button == BTN_LEFT) else {
             return;
         };
+        if self.start_row_press(depth, row) {
+            return;
+        }
         let app = match self.menus.get(depth).map(|m| &m.kind) {
             Some(MenuKind::Programs(apps)) => apps.program(row).cloned(),
             _ => None,

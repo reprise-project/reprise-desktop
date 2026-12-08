@@ -7,12 +7,16 @@ use reprisescene::{Input, NodeId, TreeId};
 use smithay::output::Output;
 
 use crate::{
+    caret::Editor,
     compositor::{SceneOwner, State},
     config::{MenuAnimation, MenuEntry},
     output::upload_scaled,
     popupfade::PopupKey,
     raster::{Canvas, Rect},
-    startmenu::{MenuItem, MenuLayout, MenuStyle, draw_menu, draw_menu_shadow, shadow_reach},
+    startmenu::{
+        MenuItem, MenuLayout, MenuStyle, draw_drop_mark, draw_menu, draw_menu_shadow,
+        draw_row_rename, shadow_reach,
+    },
     taskbar::{JumpRow, TaskbarCommand},
     text::split_mnemonic,
     window::WindowId,
@@ -288,6 +292,8 @@ impl State {
             opening,
             shift: (0, 0),
             icons: RowIcons::default(),
+            rename: None,
+            drop_mark: None,
         });
         if opening.is_some() {
             self.open_menu_frame(self.menus.len() - 1, reclaimed.unwrap_or(0.0));
@@ -328,12 +334,35 @@ impl State {
             &self.config.startmenu_banner,
             self.menu_keys,
         );
+        if let Some((row, edit)) = &m.rename {
+            let text = self.text.for_output(scale);
+            let preedit = self.ime_field_preedit(Editor::StartRename);
+            draw_row_rename(
+                &mut canvas,
+                &theme,
+                text,
+                &layout,
+                *row,
+                edit,
+                self.caret.on,
+                preedit.as_ref(),
+            );
+        }
+        if let Some(slot) = m.drop_mark {
+            draw_drop_mark(&mut canvas, &theme, &layout, slot);
+        }
         let size = shadow_reach(&theme);
         let floor = m.shadow_floor.map_or(layout.height + size, |f| f * scale);
         let shadow_key = (layout.width, layout.height, size, floor, scale);
         let shadow = (m.shadow_drawn != Some(shadow_key))
             .then(|| draw_menu_shadow(&theme, layout.width, layout.height, floor));
         let (buffer, shadow_buffer) = (m.buffer, m.shadow);
+        let renaming = m.rename.is_some();
+        let origin = (m.x + m.shift.0, m.y + m.shift.1);
+        if renaming || self.start_renaming().is_none() {
+            let spot = canvas.take_spot().filter(|_| renaming);
+            self.ime_field_drawn(Editor::StartRename, spot, origin, scale);
+        }
         upload_scaled(&mut self.scene, buffer, &canvas, scale);
         if let Some(drawn) = shadow {
             upload_scaled(&mut self.scene, shadow_buffer, &drawn, scale);
@@ -574,6 +603,10 @@ impl State {
     }
 
     pub(crate) fn close_menus_above(&mut self, depth: usize) {
+        if self.start_renaming().is_some_and(|d| d > depth) {
+            self.commit_start_rename();
+        }
+        self.start_drag_menus_closed(depth + 1);
         self.schedule_menu_hover(None);
         crate::tray::menus_closed_above(self, depth);
         crate::tooltip::menus_closed_above(self, depth);
@@ -592,6 +625,8 @@ impl State {
     /// and has not arrived yet, so callers may use it as "no menu from here
     /// on" even when nothing is open.
     pub fn close_menu(&mut self) {
+        self.commit_start_rename();
+        self.start_drag_menus_closed(0);
         self.schedule_menu_hover(None);
         crate::tooltip::menus_closed(self);
         crate::tray::menus_closed(self);
@@ -605,6 +640,13 @@ impl State {
     }
 
     pub(super) fn close_topmost_menu(&mut self) {
+        if self
+            .start_renaming()
+            .is_some_and(|d| d + 1 == self.menus.len())
+        {
+            self.commit_start_rename();
+        }
+        self.start_drag_menus_closed(self.menus.len().saturating_sub(1));
         self.schedule_menu_hover(None);
         let Some(m) = self.menus.pop() else {
             return;
@@ -680,6 +722,15 @@ impl State {
                 n.set_label(name.as_str());
             }
             focus = hot.unwrap_or(menu);
+            if let Some((row, edit)) = &m.rename
+                && let Some(&parent) = ids.get(*row)
+            {
+                let px = self.menu_theme(m.skin, 1).fonts.size_px;
+                let (layout, rect) = (&m.layout, rect_of(m));
+                focus = crate::startmenu::access_row_rename(
+                    &mut tree, parent, layout, rect, *row, edit, &self.text, px,
+                );
+            }
             rows = ids;
             up = menu;
         }
@@ -725,6 +776,10 @@ impl State {
         }
         if done {
             m.opening = None;
+        }
+        if m.rename.is_some() {
+            let origin = (m.x + m.shift.0, m.y + m.shift.1);
+            self.ime_field_moved(Editor::StartRename, origin);
         }
     }
 

@@ -483,6 +483,8 @@ impl State {
                 self.close_start_panel();
                 self.show_properties(&[dir]);
             }
+            StartRow::RenameRow(depth, row) => self.begin_start_rename(*depth, *row),
+            StartRow::DeleteRow(at) => self.ask_delete_start_row(at.clone()),
             StartRow::ComputerProperties => {
                 self.close_start_panel();
                 self.spawn_argv_activated(&["reprise-about"]);

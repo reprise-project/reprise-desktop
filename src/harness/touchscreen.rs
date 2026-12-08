@@ -2,7 +2,8 @@
 
 use smithay::backend::input::{
     AbsolutePositionEvent, Device, DeviceCapability, Event, InputBackend, InputEvent, InputTime,
-    TouchDownEvent, TouchEvent, TouchFrameEvent, TouchSlot, TouchUpEvent, UnusedEvent,
+    TouchCancelEvent, TouchDownEvent, TouchEvent, TouchFrameEvent, TouchMotionEvent, TouchSlot,
+    TouchUpEvent, UnusedEvent,
 };
 
 use super::{Harness, TestClient};
@@ -77,6 +78,8 @@ impl AbsolutePositionEvent<Touchscreen> for Finger {
 
 impl TouchDownEvent<Touchscreen> for Finger {}
 impl TouchUpEvent<Touchscreen> for Finger {}
+impl TouchMotionEvent<Touchscreen> for Finger {}
+impl TouchCancelEvent<Touchscreen> for Finger {}
 impl TouchFrameEvent<Touchscreen> for Finger {}
 
 impl InputBackend for Touchscreen {
@@ -99,8 +102,8 @@ impl InputBackend for Touchscreen {
 
     type TouchDownEvent = Finger;
     type TouchUpEvent = Finger;
-    type TouchMotionEvent = UnusedEvent;
-    type TouchCancelEvent = UnusedEvent;
+    type TouchMotionEvent = Finger;
+    type TouchCancelEvent = Finger;
     type TouchFrameEvent = Finger;
     type TabletToolAxisEvent = UnusedEvent;
     type TabletToolProximityEvent = UnusedEvent;
@@ -135,6 +138,33 @@ impl Harness {
         };
         let s = &mut self.state;
         s.process_input::<Touchscreen>(InputEvent::TouchDown { event: finger() });
+        s.process_input::<Touchscreen>(InputEvent::TouchFrame { event: finger() });
+        self.dispatch();
+    }
+
+    /// Finger `slot`, down, moves to layout point (`x`, `y`), with its frame.
+    pub fn finger_to(&mut self, slot: u32, x: f64, y: f64) {
+        let area = self.state.absolute_area().to_f64();
+        let finger = || Finger {
+            slot,
+            x: (x - area.loc.x) / area.size.w,
+            y: (y - area.loc.y) / area.size.h,
+        };
+        let s = &mut self.state;
+        s.process_input::<Touchscreen>(InputEvent::TouchMotion { event: finger() });
+        s.process_input::<Touchscreen>(InputEvent::TouchFrame { event: finger() });
+        self.dispatch();
+    }
+
+    /// Finger `slot` cancelled, as libinput cancels a palm, with its frame.
+    pub fn finger_cancel(&mut self, slot: u32) {
+        let finger = || Finger {
+            slot,
+            x: 0.0,
+            y: 0.0,
+        };
+        let s = &mut self.state;
+        s.process_input::<Touchscreen>(InputEvent::TouchCancel { event: finger() });
         s.process_input::<Touchscreen>(InputEvent::TouchFrame { event: finger() });
         self.dispatch();
     }

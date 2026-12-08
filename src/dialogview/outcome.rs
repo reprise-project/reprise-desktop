@@ -72,6 +72,10 @@ impl State {
                 self.close_dialog();
                 self.hide_system_icons(&[name]);
             }
+            Outcome::DeleteStartRow(at) => {
+                self.close_dialog();
+                self.save_start_edit(repriseconf::startmenu::RowEdit::Delete { at });
+            }
             Outcome::DeleteIcons { hide, files } => {
                 self.close_dialog();
                 self.hide_system_icons(&hide);

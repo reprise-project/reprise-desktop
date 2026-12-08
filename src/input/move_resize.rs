@@ -271,6 +271,7 @@ impl State {
                 self.end_bar_drag(was);
             }
             Interaction::Drag { .. } => self.drag_finish(),
+            Interaction::StartRowDrag { started, .. } => self.start_row_drop(started),
             Interaction::Marquee => self.end_marquee(),
             Interaction::WidgetDrag(held) => {
                 let pos = self.pointer_location();
@@ -288,6 +289,7 @@ impl State {
                     crate::caret::Editor::Launcher
                     | crate::caret::Editor::StartPanel
                     | crate::caret::Editor::Rename
+                    | crate::caret::Editor::StartRename
                     | crate::caret::Editor::ClipView
                     | crate::caret::Editor::EmojiView
                     | crate::caret::Editor::NotifyReply,
@@ -364,6 +366,7 @@ impl State {
             | Interaction::Band { .. } => self.cancel_taskbar_press(was),
             Interaction::BarMove { .. } | Interaction::BarWidth { .. } => self.cancel_bar_drag(),
             Interaction::Drag { .. } => self.drag_view_cancel(),
+            Interaction::StartRowDrag { .. } => self.start_row_drag_cancel(),
             Interaction::Marquee => self.end_marquee(),
             Interaction::WidgetDrag(held) => self.widget_drag_cancel(held),
             Interaction::Stir => {
