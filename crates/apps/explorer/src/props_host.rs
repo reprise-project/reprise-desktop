@@ -1739,6 +1739,8 @@ enum SheetIcon {
     Shortcut(String),
     /// A file of this type.
     File(Option<String>),
+    /// A program file (an executable script or binary) of this type.
+    Program(Option<String>),
 }
 
 fn glance(
@@ -1750,22 +1752,26 @@ fn glance(
     scale: i32,
 ) -> std::io::Result<Glanced> {
     let info = reprisefs::props::glance_in(path, name, apps, globs, defaults)?;
+    let meta = std::fs::metadata(&info.path).ok();
     let icon = if info.path.is_dir() {
         SheetIcon::Folder(reprisefs::meta::folder_icon(&info.path))
-    } else if let Some(sc) = std::fs::metadata(&info.path)
-        .ok()
-        .and_then(|m| reprisefs::apps::shortcut_at(&info.path, &m))
+    } else if let Some(sc) =
+        (meta.as_ref()).and_then(|m| reprisefs::apps::shortcut_at(&info.path, m))
     {
         SheetIcon::Shortcut(sc.icon().to_string())
     } else if let Some(e) = menu_entry(&info.path, apps) {
         SheetIcon::Shortcut(e.icon.clone().unwrap_or_else(|| PROGRAM_ICON.into()))
     } else {
-        SheetIcon::File(reprisefs::apps::mime_of_in(globs, &info.path))
+        let mime = reprisefs::apps::mime_of_in(globs, &info.path);
+        match meta.and_then(|m| reprisefs::program::program(&info.path, &m)) {
+            Some(_) => SheetIcon::Program(mime),
+            None => SheetIcon::File(mime),
+        }
     };
     let own = match &icon {
         SheetIcon::Folder(own) => own.as_deref(),
         SheetIcon::Shortcut(name) => Some(name.as_str()),
-        SheetIcon::File(_) => None,
+        SheetIcon::File(_) | SheetIcon::Program(_) => None,
     };
     let mut wanted = vec![(own, ICON_PX), (info.opens_with_icon.as_deref(), 16)];
     if info.is_dir {
@@ -1890,6 +1896,7 @@ fn props_icon(
         ),
         SheetIcon::Shortcut(name) => name.clone(),
         SheetIcon::File(mime) => reprisefs::icons::pick_icon(mime.as_deref(), path, has),
+        SheetIcon::Program(mime) => reprisefs::icons::pick_program_icon(mime.as_deref(), path, has),
     })
 }
 
@@ -1949,4 +1956,26 @@ pub(crate) fn land_change_icons(
     }
     filesheet::change_icon_drop(form, &gone);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_executable_script_wears_the_program_icon_and_a_plain_one_its_types() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let globs = reprisefs::apps::MimeDb::empty();
+        let icon = |name: &str, mode: u32| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, "#!/bin/sh\necho hi\n").expect("write");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).expect("chmod");
+            glance(&path, name, &[], &globs, None, 1)
+                .expect("glance")
+                .icon
+        };
+        assert!(matches!(icon("run.sh", 0o755), SheetIcon::Program(_)));
+        assert!(matches!(icon("notes.sh", 0o644), SheetIcon::File(_)));
+    }
 }
