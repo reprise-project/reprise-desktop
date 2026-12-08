@@ -354,7 +354,7 @@ impl State {
                 pid: self.client_pid(f),
                 ..Default::default()
             });
-        let reprise = self.dialogs.active || self.bar_shared.keys.is_some();
+        let reprise = self.dialogs.active || self.bar_shared.keys.is_some() || self.desktop_holds();
         let takes = crate::mapfocus::takes_focus_on_restore(
             self.desktop_locked(),
             self.on_current_desktop(w),

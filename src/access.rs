@@ -740,7 +740,7 @@ fn uncover(state: &mut State, surface: Surface, act: Act, at: (f64, f64)) -> Opt
 fn select(state: &mut State, hit: &Hit) -> bool {
     match *hit {
         Hit::Desktop { index: Some(i) } => {
-            state.focus_desktop();
+            state.desktop_takes_keyboard();
             state.select_icon(Some(i));
         }
         Hit::Switcher { cell: Some(i) } => state.switcher_select(i),

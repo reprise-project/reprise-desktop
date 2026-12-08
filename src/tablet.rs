@@ -546,7 +546,7 @@ impl State {
             .and_then(|s| s.client());
         self.last_press
             .input_to(client.as_ref().map(|c| c.id()).as_ref());
-        self.turns.input_to(client.as_ref());
+        self.pressed_into(client.as_ref());
     }
 
     /// Press or release pointer `button` for the tool, remembered until its release.

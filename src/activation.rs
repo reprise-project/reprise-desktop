@@ -247,6 +247,13 @@ impl Turns {
         true
     }
 
+    /// A press gave the keyboard to the desktop: a turn, also after other input to Reprise, so
+    /// a launch asked for before it opens behind.
+    pub fn pressed_desktop(&mut self) {
+        self.last = None;
+        self.heard(None, false);
+    }
+
     pub fn mark(&self) -> Mark {
         Mark {
             count: self.count,
@@ -2438,6 +2445,256 @@ pub(crate) mod tests {
         const PID: i32 = i32::MAX - 900;
         let (mut h, _busy) = run_by_enter(PID);
         assert!(first_window_focused(&mut h, PID));
+    }
+
+    /// A click on the empty desktop, where no window lies.
+    fn click_desktop(h: &mut Harness) {
+        h.click(1000.0, 20.0);
+        assert_eq!(h.state.focused, None, "the desktop takes the keyboard");
+    }
+
+    #[test]
+    fn a_program_started_from_run_maps_behind_after_a_click_on_the_desktop() {
+        const PID: i32 = i32::MAX - 951;
+        let (mut h, _busy) = run_by_enter(PID);
+        click_desktop(&mut h);
+        assert!(!first_window_focused(&mut h, PID));
+        assert_eq!(h.state.focused, None, "the desktop keeps it");
+    }
+
+    #[test]
+    fn a_program_run_after_a_click_on_the_desktop_takes_the_keyboard() {
+        const PID: i32 = i32::MAX - 952;
+        let (mut h, _busy) = busy_then_record(PID);
+        click_desktop(&mut h);
+        h.state
+            .open_dialog(crate::dialog::Dialog::run(&["true".to_string()]));
+        tap(&mut h, ENTER);
+        h.until("the line runs", |_| !crate::spawn::recorded().is_empty());
+        assert!(first_window_focused(&mut h, PID));
+    }
+
+    #[test]
+    fn a_window_mapping_after_a_click_on_the_desktop_maps_behind() {
+        let mut h = desk();
+        click_desktop(&mut h);
+        let mut c = h.connect_as(i32::MAX - 953);
+        let new = h.map_toplevel(&mut c, "test.new", 300, 200);
+        assert_eq!(h.state.focused, None, "the desktop keeps it");
+        assert!(h.state.win(new.id).is_some_and(|w| w.attention.is_some()));
+    }
+
+    #[test]
+    fn a_window_that_mapped_behind_the_desktop_gets_no_keyboard_as_a_reprise_box_closes() {
+        let mut h = desk();
+        let mut a = h.connect_as(i32::MAX - 961);
+        h.map_toplevel(&mut a, "test.old", 300, 200);
+        click_desktop(&mut h);
+        let mut c = h.connect_as(i32::MAX - 962);
+        let new = h.map_toplevel(&mut c, "test.new", 300, 200);
+        assert_eq!(h.state.focus_order.first(), Some(&new.id), "last in line");
+        h.state
+            .open_dialog(crate::dialog::Dialog::error("Test", "A box.".into()));
+        click_ok(&mut h);
+        assert!(h.state.dialogs.views.is_empty(), "the box closed");
+        assert_eq!(h.state.focused, None, "the desktop keeps the keyboard");
+    }
+
+    /// A click on the top Reprise box's first button.
+    fn click_ok(h: &mut Harness) {
+        let v = h.state.dialogs.views.last().expect("a box");
+        let r = v.layout.buttons[0];
+        let (x, y) = (v.x + r.x + r.width / 2, v.y + r.y + r.height / 2);
+        h.click(f64::from(x), f64::from(y));
+    }
+
+    /// A right-click on the empty desktop, where no window lies, opening its menu.
+    fn right_click_desktop(h: &mut Harness) {
+        h.pointer_to(1000.0, 20.0);
+        h.button(crate::input::BTN_RIGHT, true);
+        h.button(crate::input::BTN_RIGHT, false);
+        assert!(!h.state.menus.is_empty(), "the desktop's menu opens");
+    }
+
+    /// A click on row `label` of open menu `depth`.
+    fn pick_row(h: &mut Harness, depth: usize, label: &str) {
+        let row = (h.state.menus[depth].items.iter())
+            .position(|i| {
+                matches!(i, reprisekit::controls::menu::MenuItem::Entry { label: l, .. }
+                    if l.replace('&', "") == label)
+            })
+            .unwrap_or_else(|| panic!("the menu has {label}"));
+        let (x, y) = (0..768)
+            .step_by(2)
+            .flat_map(|y| {
+                (0..1024)
+                    .step_by(2)
+                    .map(move |x| (f64::from(x), f64::from(y)))
+            })
+            .find(|&(x, y)| h.state.menu_row_at(depth, x, y) == Some(row))
+            .unwrap_or_else(|| panic!("{label} lies on TEST-1"));
+        h.click(x, y);
+    }
+
+    #[test]
+    fn a_program_started_from_run_maps_behind_after_refresh_from_the_desktops_menu() {
+        const PID: i32 = i32::MAX - 967;
+        let (mut h, _busy) = run_by_enter(PID);
+        right_click_desktop(&mut h);
+        pick_row(&mut h, 0, "Refresh");
+        assert!(h.state.menus.is_empty(), "the menu closed");
+        assert!(!first_window_focused(&mut h, PID));
+        assert_eq!(h.state.focused, None, "the desktop keeps it");
+    }
+
+    #[test]
+    fn a_window_mapping_while_a_new_folder_is_named_leaves_the_keys_in_the_name() {
+        const A: u32 = 30;
+        let mut h = desk();
+        let dir = crate::harness::scratch().join("desktop-hold-new-folder");
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::desktopview::create(&mut h.state, dir, Default::default(), None);
+        right_click_desktop(&mut h);
+        pick_row(&mut h, 0, "New");
+        pick_row(&mut h, 1, "Folder");
+        let renaming = |h: &Harness| {
+            let v = h.state.desktop.as_ref().expect("the desktop");
+            v.rename.as_ref().map(|(_, e)| e.text.clone())
+        };
+        assert_eq!(renaming(&h).as_deref(), Some("New Folder"), "naming begins");
+        let mut c = h.connect_as(i32::MAX - 968);
+        let new = h.map_toplevel(&mut c, "test.new", 300, 200);
+        assert_eq!(h.state.focused, None, "the desktop keeps the keyboard");
+        assert!(h.state.win(new.id).is_some_and(|w| w.attention.is_some()));
+        tap(&mut h, A);
+        h.dispatch();
+        assert_eq!(
+            renaming(&h).as_deref(),
+            Some("a"),
+            "the key went into the name"
+        );
+    }
+
+    #[test]
+    fn a_window_mapping_while_a_reprise_box_is_up_gets_no_keyboard_as_the_box_closes_by_click() {
+        let mut h = desk();
+        let mut a = h.connect_as(i32::MAX - 969);
+        h.map_toplevel(&mut a, "test.old", 300, 200);
+        click_desktop(&mut h);
+        right_click_desktop(&mut h);
+        pick_row(&mut h, 0, "Refresh");
+        h.state
+            .open_dialog(crate::dialog::Dialog::error("Test", "A box.".into()));
+        let mut c = h.connect_as(i32::MAX - 970);
+        let new = h.map_toplevel(&mut c, "test.new", 300, 200);
+        assert_ne!(h.state.focused, Some(new.id), "the box keeps it");
+        click_ok(&mut h);
+        assert!(h.state.dialogs.views.is_empty(), "the box closed");
+        assert_eq!(h.state.focused, None, "the desktop keeps the keyboard");
+    }
+
+    #[test]
+    fn a_box_mapping_after_a_click_on_the_desktop_stays_over_its_own_window() {
+        let mut h = desk();
+        let mut a = h.connect_as(i32::MAX - 971);
+        let owner = h.map_toplevel(&mut a, "test.owner", 300, 200);
+        let mut b = h.connect_as(i32::MAX - 972);
+        let other = h.map_toplevel(&mut b, "test.other", 300, 200);
+        h.state.focus_window(other.id);
+        click_desktop(&mut h);
+        let parent = a.side.shells[owner.shell].toplevel.clone();
+        let boxed = h.map_toplevel_after(&mut a, "test.owner", 120, 60, |_, c, t| {
+            c.side.shells[t.shell].toplevel.set_parent(Some(&parent));
+        });
+        assert_eq!(h.state.focused, None, "the desktop keeps the keyboard");
+        let trees = h.state.scene.children(h.state.layers.windows).to_vec();
+        let at = |t: Toplevel| {
+            let tree = h.state.win(t.id).unwrap().tree.node();
+            trees.iter().position(|&n| n == tree).unwrap()
+        };
+        assert_eq!(at(boxed), at(owner) + 1, "right over its own window");
+        assert!(at(other) > at(boxed), "under the rest");
+    }
+
+    #[test]
+    fn a_window_restoring_itself_after_a_click_on_the_desktop_stays_behind() {
+        let mut h = desk();
+        let mut a = h.connect_as(i32::MAX - 973);
+        let w = h.map_toplevel(&mut a, "test.min", 300, 200);
+        h.state.set_minimized(w.id, true);
+        click_desktop(&mut h);
+        h.state.restore_on_request(w.id);
+        assert!(h.state.win(w.id).is_some_and(|x| !x.minimized), "restored");
+        assert_eq!(h.state.focused, None, "the desktop keeps the keyboard");
+    }
+
+    #[test]
+    fn a_window_hidden_and_shown_by_its_owner_after_a_click_on_the_desktop_moves_no_keyboard() {
+        let mut h = desk();
+        let mut b = h.connect_as(i32::MAX - 974);
+        h.map_toplevel(&mut b, "test.other", 300, 200);
+        let mut a = h.connect_as(i32::MAX - 975);
+        let w = h.map_toplevel(&mut a, "test.owned", 300, 200);
+        let owner = h.map_toplevel(&mut a, "test.owner", 300, 200);
+        h.state.set_minimized(owner.id, true);
+        click_desktop(&mut h);
+        let toplevel = a.side.shells[w.shell].toplevel.clone();
+        let parent = a.side.shells[owner.shell].toplevel.clone();
+        toplevel.set_parent(Some(&parent));
+        h.roundtrip(&mut a);
+        assert!(h.state.minimized_along_chain(w.id), "hidden with its owner");
+        assert_eq!(h.state.focused, None, "the desktop keeps the keyboard");
+        toplevel.set_parent(None);
+        h.roundtrip(&mut a);
+        assert!(!h.state.minimized_along_chain(w.id), "shown again");
+        assert_eq!(h.state.focused, None, "the desktop still keeps it");
+    }
+
+    #[test]
+    fn a_window_mapping_after_a_click_on_the_desktop_then_on_a_panel_takes_the_keyboard() {
+        let mut h = desk();
+        click_desktop(&mut h);
+        let mut dock = h.connect_as(i32::MAX - 963);
+        h.map_reserving_panel(&mut dock, 40);
+        h.click(500.0, 10.0);
+        h.roundtrip(&mut dock);
+        let mut c = h.connect_as(i32::MAX - 964);
+        let new = h.map_toplevel(&mut c, "test.new", 300, 200);
+        assert_eq!(h.state.focused, Some(new.id), "the click left the desktop");
+    }
+
+    #[test]
+    fn a_window_mapping_after_a_click_on_the_desktop_then_a_launcher_takes_the_keyboard() {
+        let mut h = desk();
+        click_desktop(&mut h);
+        let mut launcher = h.connect_as(i32::MAX - 965);
+        h.map_flyout(&mut launcher);
+        let mut c = h.connect_as(i32::MAX - 966);
+        let new = h.map_toplevel(&mut c, "test.new", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(new.id),
+            "the launcher took the keyboard"
+        );
+    }
+
+    #[test]
+    fn a_window_mapping_after_the_last_window_closed_takes_the_keyboard() {
+        let mut h = desk();
+        click_desktop(&mut h);
+        let mut a = h.connect_as(i32::MAX - 954);
+        let only = h.map_toplevel(&mut a, "test.only", 300, 200);
+        user_click(&mut h, &mut a, only, Corner::BottomRight);
+        a.destroy(only);
+        h.roundtrip(&mut a);
+        assert_eq!(h.state.focused, None, "the keyboard falls nowhere");
+        let mut c = h.connect_as(i32::MAX - 955);
+        let new = h.map_toplevel(&mut c, "test.new", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(new.id),
+            "no window and no click on the desktop"
+        );
     }
 
     #[test]

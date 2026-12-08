@@ -217,6 +217,7 @@ impl State {
             let before = s.focused;
             let shown = !s.desktop_locked() && s.show_desktop_as(n, animate);
             if shown {
+                s.desktop_pressed = false;
                 s.focus_top();
                 if s.focused != before {
                     s.turns.input_to(None);

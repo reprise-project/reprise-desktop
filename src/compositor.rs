@@ -261,6 +261,9 @@ pub struct State {
     /// A placing pass runs: moves leave their configures for its end (`State::refit_maximized`).
     pub placing: bool,
     pub focused: Option<WindowId>,
+    /// The user gave the keyboard to the desktop by a press on it, and no press elsewhere, window
+    /// or panel took it since ([`State::desktop_holds`]).
+    pub desktop_pressed: bool,
     pub frame_batch: crate::window::FrameBatch,
     pub focus_order: Vec<WindowId>,
     /// What each desktop's last Show Desktop press minimized, for its next press.
@@ -817,6 +820,7 @@ impl State {
             laid_text: 100,
             placing: false,
             focused: None,
+            desktop_pressed: false,
             frame_batch: Default::default(),
             focus_order: Vec::new(),
             shown_desktops: Default::default(),
