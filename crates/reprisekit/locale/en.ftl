@@ -534,6 +534,9 @@ searchfield-clear = Clear
 navbuttons-bar = Navigation
 navbuttons-recent = Recent Pages
 
+## navrow
+navrow-splitter = Resize the search box
+
 ## cliphistory
 cliphistory-empty = Nothing has been copied yet.
 cliphistory-filter = Filter

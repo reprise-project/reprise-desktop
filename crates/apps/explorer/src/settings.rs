@@ -2,7 +2,7 @@
 //! What every window shares comes from `config.toml` ([`Folders`]).
 
 use reprisekit::controls::shellview::{self, Field};
-use reprisekit::controls::{explorerbar, listview};
+use reprisekit::controls::{explorerbar, listview, navrow, searchfield};
 use reprisekit::theme::TextUnits;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
@@ -39,6 +39,8 @@ pub struct Settings {
     pub bar_width: i32,
     /// Glass's navigation pane width in 100% px, its divider left out.
     pub nav_width: i32,
+    /// The width of Glass's search field right of the address, in 100% px.
+    pub search_width: i32,
     /// The main window's client size in 100% px, grown by the text size at open.
     pub window: (i32, i32),
     /// A folder's Details column widths by [`Field::key`] in 100% px, grown by the text size
@@ -75,6 +77,7 @@ impl Default for Settings {
             preview_width: PREVIEW_W,
             bar_width: 200,
             nav_width: NAV_W,
+            search_width: searchfield::NAV_WIDTH,
             // The folder window opens at an outer 800x600; the client
             // area that leaves under its frame, caption and menu bar is
             // 792x573, and `initial_size` wants the client size.
@@ -111,6 +114,7 @@ impl Settings {
         self.bar_width = self.bar_width.max(explorerbar::MIN_W);
         self.nav_width = self.nav_width.clamp(explorerbar::MIN_W, MAX_PANE_W);
         self.preview_width = self.preview_width.clamp(explorerbar::MIN_W, MAX_PANE_W);
+        self.search_width = self.search_width.clamp(navrow::SEARCH_MIN, MAX_PANE_W);
         self.window = (
             self.window.0.max(repriseapp::MIN_SIZE.0),
             self.window.1.max(repriseapp::MIN_SIZE.1),

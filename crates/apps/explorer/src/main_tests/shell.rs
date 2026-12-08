@@ -854,6 +854,58 @@ fn the_navigation_pane_width_round_trips_the_state_file() {
 }
 
 #[test]
+fn the_gap_before_search_drags_its_width_and_a_double_click_puts_it_back() {
+    let mut ctx = glass(false);
+    let (_dir, mut ex) = in_folder(&mut ctx);
+    let gap = shell(&ex, &ctx).splitter;
+    assert_eq!(gap, Rect::new(675, 0, 6, 34));
+    let (x, y) = (gap.x + 2, gap.y + 10);
+    assert_eq!(
+        ex.shape_at(x, y, &ctx),
+        reprisekit::pointer::Shape::ColResize
+    );
+    ex.settings_dirty = false;
+    press_at(&mut ex, x, y, &mut ctx);
+    assert!(!ex.settings_dirty, "a click without a drag saves nothing");
+    // A press elsewhere, so the drag's press starts a new double click.
+    press_at(&mut ex, 791, 2, &mut ctx);
+    drag(&mut ex, x, x - 50, y, &mut ctx);
+    assert_eq!(ex.settings.search_width, 159);
+    assert!(ex.settings_dirty, "the width is saved");
+    let sl = shell(&ex, &ctx);
+    assert_eq!((sl.search.x, sl.search.width), (631, 159));
+    assert_eq!(sl.address.right(), sl.splitter.x);
+    press_at(&mut ex, sl.splitter.x + 2, y, &mut ctx);
+    press_at(&mut ex, sl.splitter.x + 2, y, &mut ctx);
+    assert_eq!(
+        ex.settings.search_width,
+        reprisekit::controls::searchfield::NAV_WIDTH
+    );
+    assert_eq!(shell(&ex, &ctx).splitter, gap);
+}
+
+#[test]
+fn the_search_width_round_trips_the_state_file_and_keeps_its_least() {
+    let s = Settings {
+        search_width: 240,
+        ..Settings::default()
+    };
+    let back: Settings = toml::from_str(&toml::to_string(&s).expect("serialise")).expect("parse");
+    assert_eq!(back.search_width, 240);
+    let old: Settings = toml::from_str("nav_width = 200\n").expect("parse");
+    assert_eq!(
+        old.search_width,
+        reprisekit::controls::searchfield::NAV_WIDTH
+    );
+    let tiny = Settings {
+        search_width: 0,
+        ..Settings::default()
+    }
+    .clamped();
+    assert_eq!(tiny.search_width, reprisekit::controls::navrow::SEARCH_MIN);
+}
+
+#[test]
 fn the_navigation_divider_pins_light_and_dark_at_scale_1_and_2() {
     reprisekit::pins::fonts();
     let mut got = Vec::new();
