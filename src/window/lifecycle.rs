@@ -312,6 +312,7 @@ impl State {
                 s.refresh_owned();
             })
         });
+        crate::taskpreview::window_mapped(self);
     }
 
     fn map_managed(&mut self, w: WindowId) {
@@ -738,7 +739,7 @@ impl State {
         self.close_window_menu_for(w);
         self.switcher_forget(crate::switcherview::Entry::Window(w));
         self.withdraw_toplevel(w);
-        crate::taskpreview::forget_window(self, w);
+        crate::taskpreview::window_gone(self, w);
         crate::miniview::forget_window(self, w);
         crate::snappickerview::forget_window(self, w);
         crate::snapbarview::forget_window(self, w);
