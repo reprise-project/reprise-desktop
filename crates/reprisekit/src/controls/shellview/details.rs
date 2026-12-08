@@ -311,6 +311,9 @@ impl listview::Rows for DetailsRows<'_> {
             .and_then(|e| list_icon(e, slot, s))
             .map(|c| &**c)
     }
+    fn faded(&self, row: usize) -> bool {
+        self.0.get(row).is_some_and(|e| e.cut || e.hidden)
+    }
     fn cell(&self, row: usize, col: usize) -> Cow<'_, str> {
         let Some(e) = self.0.get(row) else {
             return Cow::Borrowed("");
