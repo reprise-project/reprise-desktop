@@ -14,10 +14,12 @@ use std::time::Duration;
 
 use reprisebus::searchprovider::Meta;
 use repriseconf::pages::{Hit, PROGRAMS, Page};
-use reprisefs::apps::AppEntry;
+use repriseconf::search::word_starts;
+use reprisefs::apps::{AppEntry, DesktopId, EntryFile};
 use reprisekit::controls::launcher::FoundRow;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
+use std::collections::HashMap;
 
 use crate::compositor::State;
 
@@ -33,14 +35,129 @@ fn next_generation() -> u64 {
     GENERATIONS.fetch_add(1, Ordering::Relaxed) + 1
 }
 
-/// The entries `query` finds, best first, at most `max`, of those the menus list
-/// ([`reprisefs::apps::one_per_name`]): a NoDisplay entry opens files but is not offered to launch.
-pub fn rank_apps(query: &str, apps: &[AppEntry], max: usize) -> Vec<usize> {
-    let listed = reprisefs::apps::one_per_name(apps);
-    reprisekit::fuzzy::rank_any(query, apps.iter().map(AppEntry::search_names))
+/// The shown entries `query` finds, best first, at most `max`: by their names fuzzily, then by a
+/// keyword or their desktop file id ([`with_terms`]). Entries sharing a name all show, told apart
+/// by [`told_apart`]; a NoDisplay entry opens files but is not offered to launch.
+pub fn rank_apps(
+    query: &str,
+    apps: &[AppEntry],
+    files: &HashMap<DesktopId, EntryFile>,
+    max: usize,
+) -> Vec<usize> {
+    let by_names = reprisekit::fuzzy::rank_any(query, apps.iter().map(AppEntry::search_names));
+    with_terms(by_names.into_iter(), query, apps, files, max)
+}
+
+/// The shown entries of `by_names` and then those `query` word-starts a keyword or the desktop
+/// file id of ([`terms`]), each once, at most `max`. Of entries sharing a name, the one the menus
+/// list ([`reprisefs::apps::one_per_name`]) leads, so Enter starts the menus' program.
+pub(crate) fn with_terms(
+    by_names: impl Iterator<Item = usize>,
+    query: &str,
+    apps: &[AppEntry],
+    files: &HashMap<DesktopId, EntryFile>,
+    max: usize,
+) -> Vec<usize> {
+    let with_id = query.trim().chars().count() >= ID_MIN_QUERY;
+    let terms = |i: usize| terms(&apps[i], files.get(&apps[i].id), with_id);
+    let by_terms = reprisekit::fuzzy::rank_any(query, (0..apps.len()).map(terms))
         .into_iter()
-        .filter(|&i| listed[i])
-        .take(max)
+        .filter(|&i| terms(i).any(|n| word_starts(query, n)));
+    let mut seen = vec![false; apps.len()];
+    let found = (by_names.chain(by_terms))
+        .filter(|&i| apps[i].shown && !std::mem::replace(&mut seen[i], true))
+        .collect();
+    // Reordered before the cap, so a pair across it keeps the menus' one.
+    let mut found = listed_first(found, apps);
+    found.truncate(max);
+    found
+}
+
+/// `found` with each entry the menus list moved before the others of its name.
+fn listed_first(found: Vec<usize>, apps: &[AppEntry]) -> Vec<usize> {
+    let listed = reprisefs::apps::one_per_name(apps);
+    let leads: HashMap<&str, usize> = (found.iter())
+        .filter(|&&j| listed[j])
+        .map(|&j| (apps[j].name.as_str(), j))
+        .collect();
+    let mut placed = vec![false; apps.len()];
+    let mut ordered = Vec::with_capacity(found.len());
+    for i in found {
+        let lead = leads.get(apps[i].name.as_str()).copied();
+        for k in lead.into_iter().chain([i]) {
+            if !std::mem::replace(&mut placed[k], true) {
+                ordered.push(k);
+            }
+        }
+    }
+    ordered
+}
+
+/// A query shorter than this finds no program by its desktop file id.
+const ID_MIN_QUERY: usize = 3;
+
+/// What else a search finds `a` by besides its names: its keywords, then (`with_id`) its
+/// desktop file id as [`id_words`] gives it.
+fn terms<'a>(
+    a: &'a AppEntry,
+    file: Option<&'a EntryFile>,
+    with_id: bool,
+) -> impl Iterator<Item = &'a str> {
+    let keywords = file
+        .into_iter()
+        .flat_map(|f| f.keywords.iter().map(String::as_str));
+    keywords.chain(with_id.then(|| id_words(&a.id)))
+}
+
+/// Code forges whose reverse-DNS ids name the host, then the user (`io.github.user.App`).
+const FORGES: [&str; 4] = ["github", "gitlab", "codeberg", "sourceforge"];
+
+/// The part of `id` a search matches: the stem without Reprise's `reprise-` prefix, and for a
+/// reverse-DNS id (three segments or more) without the parts many ids share: the first segment
+/// (`org.`, `com.`), and on a forge its host and user too. A stem of one or two segments
+/// (`python3.12`) stays whole.
+fn id_words(id: &DesktopId) -> &str {
+    let stem = id.stem();
+    let stem = stem.strip_prefix("reprise-").unwrap_or(stem);
+    let parts: Vec<&str> = stem.split('.').collect();
+    if parts.len() < 3 {
+        return stem;
+    }
+    let skip = if FORGES.contains(&parts[1].to_lowercase().as_str()) && parts.len() > 3 {
+        3
+    } else {
+        1
+    };
+    let at: usize = parts[..skip].iter().map(|p| p.len() + 1).sum();
+    &stem[at..]
+}
+
+/// The second line of each of `found`'s rows: an entry sharing its name with another found one
+/// shows its `GenericName` or `Comment` ([`EntryFile::subtitle`]), or its desktop file id when it
+/// has neither or another such entry shows the same line; the rest show none.
+pub(crate) fn told_apart(
+    found: &[usize],
+    apps: &[AppEntry],
+    files: &HashMap<DesktopId, EntryFile>,
+) -> Vec<String> {
+    let shared = |i: usize| {
+        found
+            .iter()
+            .any(|&j| j != i && apps[j].name == apps[i].name)
+    };
+    let subtitle = |i: usize| files.get(&apps[i].id)?.subtitle.as_deref();
+    (found.iter())
+        .map(|&i| {
+            if !shared(i) {
+                return String::new();
+            }
+            let twin =
+                |j: usize| j != i && apps[j].name == apps[i].name && subtitle(j) == subtitle(i);
+            match subtitle(i) {
+                Some(line) if !found.iter().any(|&j| twin(j)) => line.to_owned(),
+                _ => apps[i].id.stem().to_owned(),
+            }
+        })
         .collect()
 }
 
@@ -927,16 +1044,17 @@ mod tests {
     }
 
     #[test]
-    fn rank_apps_drops_hidden_entries_and_repeated_names_and_caps() {
+    fn rank_apps_drops_hidden_entries_keeps_each_of_a_shared_name_and_caps() {
+        let none = HashMap::new();
         let apps = [
             app("Notepad", true),
             app("Notes hidden", false),
             app("Nautilus", true),
         ];
-        assert_eq!(rank_apps("n", &apps, 1).len(), 1);
-        assert!(!rank_apps("notes", &apps, 8).contains(&1));
+        assert_eq!(rank_apps("n", &apps, &none, 1).len(), 1);
+        assert!(!rank_apps("notes", &apps, &none, 8).contains(&1));
         let twice = [app("Notepad", true), app("Notepad", true)];
-        assert_eq!(rank_apps("note", &twice, 8).len(), 1, "one per name");
+        assert_eq!(rank_apps("note", &twice, &none, 8), [0, 1]);
     }
 
     #[test]
@@ -945,8 +1063,56 @@ mod tests {
             plain_name: Some("Calculator".into()),
             ..app("Rechner", true)
         }];
-        assert_eq!(rank_apps("calc", &apps, 8), [0]);
-        assert_eq!(rank_apps("rech", &apps, 8), [0]);
+        let none = HashMap::new();
+        assert_eq!(rank_apps("calc", &apps, &none, 8), [0]);
+        assert_eq!(rank_apps("rech", &apps, &none, 8), [0]);
+    }
+
+    #[test]
+    fn rank_apps_finds_a_keyword_or_the_desktop_file_id_after_the_fuzzy_names() {
+        let apps = [
+            installed("org.gnome.Calculator.desktop", "Calculator"),
+            installed("reprise-calc.desktop", "Calculator"),
+            app("Grammar Helper", true),
+        ];
+        let file = |keywords: &[&str]| EntryFile {
+            path: "/x.desktop".into(),
+            subtitle: None,
+            comment: String::new(),
+            keywords: keywords.iter().map(|k| k.to_string()).collect(),
+        };
+        let files = HashMap::from([
+            (apps[0].id.clone(), file(&["math", "arithmetic"])),
+            (apps[1].id.clone(), file(&[])),
+        ]);
+        assert_eq!(rank_apps("arith", &apps, &files, 8), [0]);
+        assert_eq!(rank_apps("gnome", &apps, &files, 8), [0]);
+        assert_eq!(rank_apps("gma", &apps, &files, 8), [2], "fuzzy names only");
+        assert_eq!(rank_apps("ma", &apps, &files, 8), [2, 0], "names first");
+    }
+
+    #[test]
+    fn of_found_entries_sharing_a_name_the_one_the_menus_list_leads() {
+        let apps = [
+            installed("org.gnome.Calculator.desktop", "Calculator"),
+            installed("reprise-calc.desktop", "Calculator"),
+            installed("org.kde.kcalc.desktop", "Calculator"),
+            app("Notepad", true),
+        ];
+        let none = HashMap::new();
+        assert_eq!(rank_apps("calc", &apps, &none, 8), [1, 0, 2]);
+    }
+
+    #[test]
+    fn a_cap_between_two_of_a_name_keeps_the_one_the_menus_list() {
+        let apps = [
+            app("Calc", true),
+            installed("org.gnome.Calculator.desktop", "Calculator"),
+            installed("reprise-calc.desktop", "Calculator"),
+        ];
+        let none = HashMap::new();
+        assert_eq!(rank_apps("calc", &apps, &none, 3), [0, 2, 1]);
+        assert_eq!(rank_apps("calc", &apps, &none, 2), [0, 2]);
     }
 
     fn installed(id: &str, name: &str) -> AppEntry {

@@ -7,10 +7,9 @@
 //! rows (then headed "Programs") when the host ranks them first, else under them.
 //! Then a greyed "Settings" heading with an etched rule
 //! over the settings rows, and each section of found rows the host fills (files by name,
-//! by contents, a program's results) under its own heading the same way. A settings or found
-//! row's detail draws dimmed after its name.
-//! Arrows step over headings. A query nothing matches shows the Start menu search's greyed
-//! [`NO_RESULTS`] line, which takes no highlight.
+//! by contents, a program's results) under its own heading the same way. An app, settings or
+//! found row's detail draws dimmed after its name. Arrows step over headings. A query nothing
+//! matches shows the Start menu search's greyed [`NO_RESULTS`] line, which takes no highlight.
 //! The panel grows with the text size; the bevels and the 32 px icon keep their size, and a row's
 //! 16 px icon grows with the text ([`row_icon_px`]). In a work area narrower than the panel the
 //! field and list narrow to it; in a shorter one the list shows the lines that fit and scrolls
@@ -67,9 +66,9 @@ pub struct Row {
     pub icon: Option<Canvas>,
 }
 
-/// A settings or found row: its name, the dimmed detail after it (what a setting was found by,
-/// a file's folder as the host words it, `~/Documents`, or a program result's description),
-/// and its 16 px icon.
+/// An app, settings or found row: its name, the dimmed detail after it (what tells an app from
+/// another of its name, what a setting was found by, a file's folder as the host words it,
+/// `~/Documents`, or a program result's description), and its 16 px icon.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FoundRow {
     pub name: String,
@@ -135,7 +134,7 @@ pub struct Launcher {
     windows: Vec<Row>,
     /// The window rows go above the app rows.
     windows_first: bool,
-    apps: Vec<Row>,
+    apps: Vec<FoundRow>,
     settings: Vec<FoundRow>,
     found: Vec<Section>,
     /// The top match's tail shown in `edit`.
@@ -355,8 +354,8 @@ impl Launcher {
                     (r.name.clone(), r.icon.clone(), String::new())
                 }
                 Line::Row(Pick::App(i)) => {
-                    let r = &self.apps[i];
-                    (r.name.clone(), r.icon.clone(), String::new())
+                    let f = &self.apps[i];
+                    (f.name.clone(), f.icon.clone(), f.detail.clone())
                 }
                 Line::Row(Pick::Setting(i)) => {
                     let f = &self.settings[i];
@@ -552,7 +551,7 @@ impl Launcher {
     /// rows stay until `set_found`. Completes the field from the first app row when
     /// it starts with the query (case-insensitively), keeping the query's casing;
     /// never under the calculator's row.
-    pub fn set_rows(&mut self, rows: Vec<Row>) {
+    pub fn set_rows(&mut self, rows: Vec<FoundRow>) {
         self.apps = rows.into_iter().take(MAX_ROWS).collect();
         self.rebuild(None);
         let query = self.query().to_string();
@@ -1218,7 +1217,7 @@ mod tests {
         let text = TextRenderer::load(&crate::theme::FontConfig::default());
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(rows(&["Notepad", "Notion"]));
+        l.set_rows(apps(&["Notepad", "Notion"]));
         set_files(&mut l, files(&[("notes.txt", "~/Documents")]));
         l.key(Key::Down);
         let lay = layout(&l, &theme);
@@ -1310,7 +1309,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(rows(&["Notepad", "Notion"]));
+        l.set_rows(apps(&["Notepad", "Notion"]));
         set_files(&mut l, files(&[("notes.txt", "~/Documents")]));
         let n = l.list.items.len() as i32;
         let heading = (0..l.list.items.len())
@@ -1386,7 +1385,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(rows(&["Notepad", "Notion"]));
+        l.set_rows(apps(&["Notepad", "Notion"]));
         set_files(&mut l, files(&[("notes.txt", "~/Documents")]));
         l.key(Key::Down);
         let small = layout(&l, &glass);
@@ -1463,7 +1462,7 @@ mod tests {
         );
         assert_eq!(t.get(focus).unwrap().label(), Some(search().as_str()));
         typed(&mut l, "n");
-        l.set_rows(rows(&["Notepad", "Notion"]));
+        l.set_rows(apps(&["Notepad", "Notion"]));
         set_files(
             &mut l,
             vec![FoundRow {
@@ -1510,7 +1509,7 @@ mod tests {
         let mut l = Launcher::new();
         typed(&mut l, "calc");
         l.set_windows(rows(&["Calculator"]), true);
-        l.set_rows(rows(&["Calculator"]));
+        l.set_rows(apps(&["Calculator"]));
         let mut t = crate::access::Tree::window("", (W, 300));
         access(
             &l,
@@ -1548,6 +1547,10 @@ mod tests {
             .collect()
     }
 
+    fn apps(names: &[&str]) -> Vec<FoundRow> {
+        settings(names)
+    }
+
     fn settings(names: &[&str]) -> Vec<FoundRow> {
         (names.iter())
             .map(|n| FoundRow {
@@ -1568,7 +1571,7 @@ mod tests {
         typed(&mut l, "x");
         l.set_calc(rows(&["= 1"]).pop());
         l.set_settings(settings(&["Display"]));
-        l.set_rows(rows(&["Xa", "Xb"]));
+        l.set_rows(apps(&["Xa", "Xb"]));
         l.key(Key::Down);
         let selected = l.list.selected;
         set_files(
@@ -1607,7 +1610,7 @@ mod tests {
         let mut l = Launcher::new();
         assert_eq!(typed(&mut l, "n"), Event::QueryChanged);
         assert_eq!(l.query(), "n");
-        l.set_rows(rows(&["Notepad", "Notion"]));
+        l.set_rows(apps(&["Notepad", "Notion"]));
         assert_eq!(l.edit.text, "notepad");
         assert_eq!(l.edit.selection(), 1..7);
         assert_eq!(l.query(), "n");
@@ -1616,7 +1619,7 @@ mod tests {
         assert_eq!(typed(&mut l, "o"), Event::QueryChanged);
         assert_eq!(l.query(), "no");
         assert_eq!(l.edit.text, "no");
-        l.set_rows(rows(&["Notepad", "Notion"]));
+        l.set_rows(apps(&["Notepad", "Notion"]));
         assert_eq!(l.edit.text, "notepad");
         assert_eq!(l.edit.selection(), 2..7);
         assert_eq!(l.selected(), 0);
@@ -1626,7 +1629,7 @@ mod tests {
     fn a_fuzzy_only_top_row_is_listed_but_not_inlined() {
         let mut l = Launcher::new();
         typed(&mut l, "np");
-        l.set_rows(rows(&["Notepad"]));
+        l.set_rows(apps(&["Notepad"]));
         assert_eq!(l.edit.text, "np");
         assert!(!l.edit.has_selection());
         assert_eq!(l.list.items, vec!["Notepad".to_string()]);
@@ -1636,17 +1639,17 @@ mod tests {
     fn backspace_eats_the_tail_and_holds_completion_off_until_the_next_char() {
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(rows(&["Notepad"]));
+        l.set_rows(apps(&["Notepad"]));
         assert_eq!(
             l.key(Key::Char(EditKey::Backspace { word: false })),
             Event::QueryChanged
         );
         assert_eq!(l.edit.text, "no");
         assert_eq!(l.query(), "no");
-        l.set_rows(rows(&["Notepad"]));
+        l.set_rows(apps(&["Notepad"]));
         assert_eq!(l.edit.text, "no");
         typed(&mut l, "t");
-        l.set_rows(rows(&["Notepad"]));
+        l.set_rows(apps(&["Notepad"]));
         assert_eq!(l.edit.text, "notepad");
         assert_eq!(l.edit.selection(), 3..7);
     }
@@ -1655,7 +1658,7 @@ mod tests {
     fn down_and_up_move_the_highlight_without_touching_the_field() {
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(rows(&["Notepad", "Notion"]));
+        l.set_rows(apps(&["Notepad", "Notion"]));
         assert_eq!(l.key(Key::Down), Event::None);
         assert_eq!(l.selected(), 1);
         assert_eq!(l.edit.text, "notepad");
@@ -1672,7 +1675,7 @@ mod tests {
         assert_eq!(l.key(Key::Enter), Event::Close);
         assert_eq!(l.key(Key::Escape), Event::Close);
         typed(&mut l, "no");
-        l.set_rows(rows(&["Notepad", "Notion"]));
+        l.set_rows(apps(&["Notepad", "Notion"]));
         l.key(Key::Down);
         assert_eq!(l.key(Key::Enter), Event::Launch(Pick::App(1)));
     }
@@ -1751,11 +1754,11 @@ mod tests {
         typed(&mut l, "a");
         let many: Vec<String> = (0..12).map(|i| format!("App {i}")).collect();
         let refs: Vec<&str> = many.iter().map(String::as_str).collect();
-        l.set_rows(rows(&refs));
+        l.set_rows(apps(&refs));
         l.key(Key::Down);
         l.key(Key::Down);
         assert_eq!(l.selected(), 2);
-        l.set_rows(rows(&["App 1"]));
+        l.set_rows(apps(&["App 1"]));
         assert_eq!(l.selected(), 0);
         assert_eq!(l.list.items.len(), 1);
     }
@@ -1764,7 +1767,7 @@ mod tests {
     fn an_arrow_off_a_tail_lands_on_its_edge_instead_of_moving_further() {
         let mut l = Launcher::new();
         typed(&mut l, "n");
-        l.set_rows(rows(&["Notepad"]));
+        l.set_rows(apps(&["Notepad"]));
         l.key(Key::Char(EditKey::Left {
             select: false,
             word: false,
@@ -1778,10 +1781,10 @@ mod tests {
     fn backspace_then_home_holds_completion_off_for_the_next_set_rows() {
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(rows(&["Notepad"]));
+        l.set_rows(apps(&["Notepad"]));
         l.key(Key::Char(EditKey::Backspace { word: false }));
         l.key(Key::Char(EditKey::Home { select: false }));
-        l.set_rows(rows(&["Notepad"]));
+        l.set_rows(apps(&["Notepad"]));
         assert_eq!(l.edit.text, "no");
         assert!(!l.edit.has_selection());
     }
@@ -1850,7 +1853,7 @@ mod tests {
         // 4-byte selection with "i".
         typed(&mut l, "i");
         assert_eq!(l.edit.text, "ixÉyo");
-        l.set_rows(rows(&["ixÉyoZZZ"]));
+        l.set_rows(apps(&["ixÉyoZZZ"]));
         assert_eq!(l.edit.text, "ixÉyoZZZ");
         assert_eq!(l.key(Key::Char(EditKey::Undo)), Event::QueryChanged);
         assert_eq!(l.edit.text, "ixÉyo");
@@ -1858,7 +1861,7 @@ mod tests {
         // Undo dropping the tail also holds completion off, same as
         // Backspace: the same rows come back unchanged instead of
         // re-completing to "ixÉyoZZZ".
-        l.set_rows(rows(&["ixÉyoZZZ"]));
+        l.set_rows(apps(&["ixÉyoZZZ"]));
         assert_eq!(l.edit.text, "ixÉyo");
         assert!(!l.edit.has_selection());
     }
@@ -1867,9 +1870,9 @@ mod tests {
     fn undo_after_typing_over_completions_walks_back_the_typing_alone() {
         let mut l = Launcher::new();
         typed(&mut l, "f");
-        l.set_rows(rows(&["Firefox"]));
+        l.set_rows(apps(&["Firefox"]));
         typed(&mut l, "i");
-        l.set_rows(rows(&["Firefox"]));
+        l.set_rows(apps(&["Firefox"]));
         assert_eq!(l.edit.text, "firefox");
         l.key(Key::Char(EditKey::Undo));
         assert_eq!(l.edit.text, "fi", "the first undo drops the completion");
@@ -1883,12 +1886,12 @@ mod tests {
     fn a_navigation_key_off_a_tail_holds_completion_off_until_the_next_char() {
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(rows(&["Notepad"]));
+        l.set_rows(apps(&["Notepad"]));
         assert_eq!(l.edit.text, "notepad");
         l.key(Key::Char(EditKey::SelectAll));
         assert_eq!(l.edit.text, "notepad", "the tail stays as typed text");
         assert_eq!(l.edit.selection(), 0..7);
-        l.set_rows(rows(&["Notepad Plus"]));
+        l.set_rows(apps(&["Notepad Plus"]));
         assert_eq!(l.edit.text, "notepad", "nothing completes on its own");
         assert_eq!(typed(&mut l, "x"), Event::QueryChanged);
         assert_eq!(l.edit.text, "x");
@@ -1916,7 +1919,7 @@ mod tests {
         assert_eq!(hit(&l, 4, 4, &Theme::default()), Hit::Panel);
 
         typed(&mut l, "no");
-        l.set_rows(rows(&["Notepad", "Notion"]));
+        l.set_rows(apps(&["Notepad", "Notion"]));
         let lay = layout(&l, &theme);
         let list = lay.list.unwrap();
         assert_eq!(
@@ -1966,7 +1969,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(rows(&["Notepad", "Notion", "Gnome Terminal"]));
+        l.set_rows(apps(&["Notepad", "Notion", "Gnome Terminal"]));
         set_files(
             &mut l,
             files(&[("notes.txt", "~/Documents"), ("nothing.md", "~")]),
@@ -2000,7 +2003,7 @@ mod tests {
     fn files_hang_under_a_heading_the_arrows_step_over() {
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(rows(&["Notepad"]));
+        l.set_rows(apps(&["Notepad"]));
         set_files(
             &mut l,
             files(&[("notes.txt", "~/Documents"), ("nothing.md", "~")]),
@@ -2033,7 +2036,7 @@ mod tests {
     fn with_two_sections() -> Launcher {
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(rows(&["Notepad"]));
+        l.set_rows(apps(&["Notepad"]));
         l.set_found(vec![
             Section {
                 heading: FILES.into(),
@@ -2254,7 +2257,7 @@ mod tests {
         typed(&mut l, "no");
         let names: Vec<String> = (1..=8).map(|i| format!("Notes {i}")).collect();
         l.set_settings(settings(&["Notifications", "Network", "Mouse", "Sounds"]));
-        l.set_rows(rows(&names.iter().map(String::as_str).collect::<Vec<_>>()));
+        l.set_rows(apps(&names.iter().map(String::as_str).collect::<Vec<_>>()));
         let names: Vec<String> = (1..=8).map(|i| format!("note{i}.txt")).collect();
         let found: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "~")).collect();
         set_files(&mut l, files(&found));
@@ -2452,7 +2455,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut l = Launcher::new();
         typed(&mut l, "no");
-        l.set_rows(rows(&["Notepad"]));
+        l.set_rows(apps(&["Notepad"]));
         set_files(&mut l, files(&[("notes.txt", "~/Documents")]));
         let lay = layout(&l, &theme);
         let list = lay.list.unwrap();
@@ -2508,7 +2511,7 @@ mod tests {
         typed(&mut l, "2+3*4");
         l.set_calc(rows(&["= 14"]).pop());
         l.set_settings(settings(&["Mouse"]));
-        l.set_rows(rows(&["2048"]));
+        l.set_rows(apps(&["2048"]));
         set_files(&mut l, files(&[("2+3*4.txt", "~")]));
         l
     }
@@ -2553,7 +2556,7 @@ mod tests {
         l.set_calc(None);
         l.set_windows(rows(&["Mozilla Firefox"]), true);
         l.set_settings(Vec::new());
-        l.set_rows(rows(&["Firefox"]));
+        l.set_rows(apps(&["Firefox"]));
         assert_eq!(
             l.list.items,
             [
@@ -2582,7 +2585,7 @@ mod tests {
         l.set_calc(None);
         l.set_windows(rows(&["notes.txt - Editor"]), false);
         l.set_settings(settings(&["Keyboard"]));
-        l.set_rows(rows(&["Terminal"]));
+        l.set_rows(apps(&["Terminal"]));
         assert_eq!(
             l.list.items,
             [
@@ -2679,6 +2682,20 @@ mod tests {
         l.set_rows(Vec::new());
         assert_eq!(l.list.items, [&settings_heading(), "Advanced", "Keyboard"]);
         assert_eq!(l.list.detail, ["", "low disk space", ""]);
+    }
+
+    #[test]
+    fn app_rows_of_one_name_dim_what_tells_them_apart_after_it() {
+        let mut l = Launcher::new();
+        typed(&mut l, "calc");
+        l.set_calc(None);
+        l.set_settings(Vec::new());
+        let mut rows = apps(&["Calculator", "Calculator"]);
+        rows[0].detail = "Arithmetic".into();
+        rows[1].detail = "org.gnome.Calculator".into();
+        l.set_rows(rows);
+        assert_eq!(l.list.items, ["Calculator", "Calculator"]);
+        assert_eq!(l.list.detail, ["Arithmetic", "org.gnome.Calculator"]);
     }
 
     /// The list of `with_every_kind` in `theme`'s list box: the answer

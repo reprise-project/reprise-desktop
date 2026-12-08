@@ -3,7 +3,7 @@
 
 use crate::interfaces::{theme_for, theme_with};
 use reprisekit::controls::keysheet::{self, Binding, Group, KeySheet};
-use reprisekit::controls::launcher::{self, Key, Launcher, Row};
+use reprisekit::controls::launcher::{self, FoundRow, Key, Launcher, Row};
 use reprisekit::glass::{Mode, Settings};
 use reprisekit::interface::Interface;
 use reprisekit::look::panel;
@@ -33,7 +33,11 @@ fn windows_first(scale: i32) -> Launcher {
         icon: icon.clone(),
     };
     l.set_windows(vec![row("Start Page - Firefox")], true);
-    l.set_rows(vec![row("Firefox")]);
+    l.set_rows(vec![FoundRow {
+        name: "Firefox".into(),
+        detail: String::new(),
+        icon: icon.clone(),
+    }]);
     l
 }
 

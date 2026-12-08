@@ -21,8 +21,9 @@ use super::lists::{
 };
 use super::menus::shutdown_options_at;
 use super::picture::{UserPictures, decode_picture, picture_paths, read_pictures};
-use super::search::{ResultKind, panel_matches, result_groups, told_apart};
+use super::search::{ResultKind, panel_matches, result_groups};
 use super::*;
+use crate::search::told_apart;
 
 #[test]
 fn a_blink_back_to_the_canvas_before_compares_only_the_box_they_differ_in() {
@@ -347,8 +348,7 @@ fn two_entries_of_one_name_list_once_in_the_tree_by_the_lower_id_and_both_in_sea
     let (rows, map) = tree_rows(&apps, &reprisefs::apps::group(&apps));
     assert_eq!(map, [None, Some(1), Some(2)], "Graphics is left empty");
     assert!(matches!(&rows[0], TreeRow::Folder { name, .. } if name == "Accessories"));
-    let shown: Vec<bool> = apps.iter().map(|a| a.shown).collect();
-    let mut found = panel_matches("pa", &apps, &HashMap::new(), &shown, 8);
+    let mut found = panel_matches("pa", &apps, &HashMap::new(), 8);
     found.sort_unstable();
     assert_eq!(found, [0, 2]);
 }
@@ -361,13 +361,9 @@ fn the_program_search_lists_names_with_a_word_starting_with_the_text() {
         app("Print Editor", "Utility"),
         app("Sticky Notes", "Utility"),
     ];
-    let kept = one_per_name(&apps);
+    assert_eq!(panel_matches("no", &apps, &HashMap::new(), 8), [1, 3]);
     assert_eq!(
-        panel_matches("no", &apps, &HashMap::new(), &kept, 8),
-        [1, 3]
-    );
-    assert_eq!(
-        panel_matches("no", &apps, &HashMap::new(), &kept, 1),
+        panel_matches("no", &apps, &HashMap::new(), 1),
         [1],
         "capped"
     );
@@ -377,9 +373,8 @@ fn the_program_search_lists_names_with_a_word_starting_with_the_text() {
 fn the_program_search_finds_a_translated_name_by_its_plain_name_too() {
     let mut apps = [app("Rechner", "Utility"), app("Notepad", "Utility")];
     apps[0].plain_name = Some("Calculator".into());
-    let kept = one_per_name(&apps);
-    assert_eq!(panel_matches("calc", &apps, &HashMap::new(), &kept, 8), [0]);
-    assert_eq!(panel_matches("rech", &apps, &HashMap::new(), &kept, 8), [0]);
+    assert_eq!(panel_matches("calc", &apps, &HashMap::new(), 8), [0]);
+    assert_eq!(panel_matches("rech", &apps, &HashMap::new(), 8), [0]);
 }
 
 fn entry_file(subtitle: Option<&str>, keywords: &[&str]) -> reprisefs::apps::EntryFile {
@@ -408,13 +403,12 @@ fn the_program_search_finds_a_keyword_or_the_desktop_file_id_after_the_names() {
         ),
         (apps[1].id.clone(), entry_file(None, &[])),
     ]);
-    let all = [true; 4];
-    assert_eq!(panel_matches("arith", &apps, &files, &all, 8), [3, 0]);
-    assert_eq!(panel_matches("gnome", &apps, &files, &all, 8), [0]);
-    assert_eq!(panel_matches("calc", &apps, &files, &all, 8), [0, 1]);
-    assert_eq!(panel_matches("math", &apps, &files, &all, 8), [0]);
-    let hidden = [false, true, true, true];
-    assert!(panel_matches("gnome", &apps, &files, &hidden, 8).is_empty());
+    assert_eq!(panel_matches("arith", &apps, &files, 8), [3, 0]);
+    assert_eq!(panel_matches("gnome", &apps, &files, 8), [0]);
+    assert_eq!(panel_matches("calc", &apps, &files, 8), [1, 0]);
+    assert_eq!(panel_matches("math", &apps, &files, 8), [0]);
+    apps[0].shown = false;
+    assert!(panel_matches("gnome", &apps, &files, 8).is_empty());
 }
 
 #[test]
@@ -432,24 +426,20 @@ fn a_short_query_or_an_id_prefix_finds_no_program_by_its_id() {
     apps[3].id = "io.github.someone.Tasks.desktop".parse().unwrap();
     apps[4].id = "python3.12.desktop".parse().unwrap();
     let files = HashMap::new();
-    let all = [true; 5];
     let queries = [
         "o", "or", "org", "co", "com", "re", "rep", "reprise", "io", "git", "github",
     ];
     for query in queries.into_iter().chain(["someone"]) {
         assert!(
-            panel_matches(query, &apps, &files, &all, 8).is_empty(),
+            panel_matches(query, &apps, &files, 8).is_empty(),
             "{query:?} finds nothing"
         );
     }
-    assert_eq!(
-        panel_matches("no", &apps, &files, &all, 8),
-        Vec::<usize>::new()
-    );
-    assert_eq!(panel_matches("notes", &apps, &files, &all, 8), [2]);
-    assert_eq!(panel_matches("example", &apps, &files, &all, 8), [2]);
-    assert_eq!(panel_matches("tasks", &apps, &files, &all, 8), [3]);
-    assert_eq!(panel_matches("python", &apps, &files, &all, 8), [4]);
+    assert_eq!(panel_matches("no", &apps, &files, 8), Vec::<usize>::new());
+    assert_eq!(panel_matches("notes", &apps, &files, 8), [2]);
+    assert_eq!(panel_matches("example", &apps, &files, 8), [2]);
+    assert_eq!(panel_matches("tasks", &apps, &files, 8), [3]);
+    assert_eq!(panel_matches("python", &apps, &files, 8), [4]);
 }
 
 #[test]

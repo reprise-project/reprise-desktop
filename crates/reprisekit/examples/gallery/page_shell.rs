@@ -152,8 +152,9 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
     {
         let mut l = launcher::Launcher::new();
         l.key(launcher::Key::Char(EditKey::Insert("no".into())));
-        l.set_rows(vec![launcher::Row {
+        l.set_rows(vec![launcher::FoundRow {
             name: "Notepad".to_string(),
+            detail: String::new(),
             icon: None,
         }]);
         l.set_found(vec![launcher::Section {

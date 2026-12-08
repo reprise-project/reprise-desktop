@@ -1373,12 +1373,14 @@ fn launcher_sample() -> launcher::Launcher {
         icon: Some(small.clone()),
     }]);
     l.set_rows(vec![
-        launcher::Row {
+        launcher::FoundRow {
             name: "Notepad".to_string(),
+            detail: String::new(),
             icon: Some(small.clone()),
         },
-        launcher::Row {
+        launcher::FoundRow {
             name: "Notes".to_string(),
+            detail: String::new(),
             icon: Some(small.clone()),
         },
     ]);
