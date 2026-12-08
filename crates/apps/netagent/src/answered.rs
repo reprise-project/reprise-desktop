@@ -1,4 +1,5 @@
-//! The kept secrets the agent answered for a request that may box, by profile uuid and slot.
+//! The kept secrets the agent answered for a request that may box, and for a VPN those typed in
+//! its box or window too, by profile uuid and slot.
 //! NetworkManager asks again for a secret it couldn't use without always setting REQUEST_NEW (a
 //! private key's password, a VPN secret), so such a request for a slot answered within its window
 //! counts as the refusal: it skips the keyring and the box says the secret was not accepted

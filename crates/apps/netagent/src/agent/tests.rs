@@ -5418,6 +5418,92 @@ fn a_refused_password_a_dialog_asks_nothing_for_gets_no_secrets() {
     assert!(w.msgs.try_recv().is_err(), "no box");
 }
 
+/// `dict` with NetworkManager's copy of the VPN secret `key`, as it sends a saved system one.
+fn with_sent(mut dict: Dict, key: &str, value: &str) -> Dict {
+    let secrets = HashMap::from([(key.to_owned(), value.to_owned())]);
+    let secrets = OwnedVariant::try_from(Variant::from(secrets)).unwrap();
+    dict.get_mut("vpn")
+        .unwrap()
+        .insert("secrets".into(), secrets);
+    dict
+}
+
+#[test]
+fn a_saved_vpn_password_the_plugin_asks_for_again_boxes_empty_and_says_it_was_refused() {
+    let echoes = ASKS_PASSWORD.replace("[password]\nValue=\n", "[password]\nValue=wrong\n");
+    let plugin = FakePlugin::new(&echoes, true);
+    let Some(w) = world_in(None, plugin.plugins()) else {
+        return;
+    };
+    let rx = get_vpn_hinted(
+        &w,
+        with_sent(ovpn("0"), "password", "wrong"),
+        USER_ASKS,
+        &REFUSED,
+    );
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the re-ask reaches the box");
+    };
+    assert!(ask.again, "the box says the password was not accepted");
+    let Asked::Vpn(asked) = &ask.asked else {
+        panic!("a VPN box");
+    };
+    assert_eq!(asked.rows[0].value.as_str(), "", "the box opens empty");
+    let argv = plugin.seen("argv").expect("the dialog ran");
+    assert!(argv.contains(" -i -r "), "{argv}");
+    let stdin = plugin.seen("stdin").unwrap();
+    assert!(!stdin.contains("SECRET_KEY=password"), "{stdin}");
+    done.try_send(Answer::Secrets {
+        values: vec![Zeroizing::new("right".into())],
+        remember: false,
+    })
+    .unwrap();
+    assert_eq!(vpn_secrets(reply(&rx))["password"], "right");
+}
+
+#[test]
+fn a_vpn_password_typed_in_the_box_and_asked_for_again_was_refused() {
+    let plugin = FakePlugin::new(ASKS_PASSWORD, true);
+    let Some(w) = world_in(None, plugin.plugins()) else {
+        return;
+    };
+    let ask_once = || {
+        let rx = get_vpn_hinted(&w, ovpn("0"), USER_ASKS, &REFUSED);
+        let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+            panic!("the request reaches the box");
+        };
+        done.try_send(Answer::Secrets {
+            values: vec![Zeroizing::new("typo".into())],
+            remember: false,
+        })
+        .unwrap();
+        assert_eq!(vpn_secrets(reply(&rx))["password"], "typo");
+        ask.again
+    };
+    assert!(!ask_once(), "nothing was answered before");
+    assert!(ask_once(), "the server refused the typed password");
+}
+
+#[test]
+fn a_vpn_password_typed_in_the_plugins_window_and_asked_for_again_was_refused() {
+    let plugin = FakePlugin::windowed(&answers("typo"));
+    let Some(w) = world_in(None, plugin.plugins()) else {
+        return;
+    };
+    let ask_once = || {
+        let rx = get_vpn_hinted(&w, ovpn("0"), USER_ASKS, &REFUSED);
+        assert_eq!(vpn_secrets(reply(&rx))["password"], "typo");
+        plugin.seen("argv").expect("the window ran")
+    };
+    let first = ask_once();
+    assert!(
+        !first.contains(" -r "),
+        "nothing was answered before: {first}"
+    );
+    let again = ask_once();
+    assert!(again.contains(" -i -r "), "{again}");
+}
+
 #[test]
 fn a_vpn_password_typed_for_an_agent_owned_profile_is_stored_under_the_plugin() {
     let plugin = FakePlugin::new(ASKS_PASSWORD, true);
