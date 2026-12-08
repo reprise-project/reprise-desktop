@@ -14,7 +14,7 @@ mod jump;
 pub use jump::JumpListAt;
 mod stack;
 mod startedit;
-pub use startedit::StartDrag;
+pub use startedit::{StartDrag, StartLit};
 mod submenu;
 mod window_list;
 

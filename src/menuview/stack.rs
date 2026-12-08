@@ -626,6 +626,7 @@ impl State {
     /// on" even when nothing is open.
     pub fn close_menu(&mut self) {
         self.commit_start_rename();
+        self.start_lit = None;
         self.start_drag_menus_closed(0);
         self.schedule_menu_hover(None);
         crate::tooltip::menus_closed(self);

@@ -3,10 +3,10 @@
 //! it would land. A rename box saves its name when its menu closes, Escape drops it. Each edit is
 //! written as Settings' Start Menu page writes it (`configwrite::save_start_edit`); after a rename
 //! or a move the config watch's reload opens the menu again on the new rows
-//! ([`State::reopen_start_menu`]), after a Delete the menus stay closed. The rows Reprise fills
-//! (All Programs, Recent Items) are no rows of the file: they offer neither and do not move. The
-//! Settings pages on a Control Panel built from the changes offer Delete only, which hides the
-//! page.
+//! ([`State::reopen_start_menu`]) with the renamed or moved row lit, after a Delete the menus stay
+//! closed. The rows Reprise fills (All Programs, Recent Items) are no rows of the file: they offer
+//! neither and do not move. The Settings pages on a Control Panel built from the changes offer
+//! Delete only, which hides the page.
 
 use repriseconf::startmenu::{RowEdit, RowPath};
 use reprisekit::textedit::TextEdit;
@@ -18,7 +18,7 @@ use crate::{
     dialogview::DialogKey,
     input::{Hit, Interaction},
     keys,
-    startmenu::RowDrop,
+    startmenu::{KeyStops, RowDrop, step_selection},
 };
 
 use super::*;
@@ -34,6 +34,37 @@ pub struct StartDrag {
     from: RowPath,
     /// The move a drop now makes, and the menu whose rows it was read from.
     to: Option<(usize, RowEdit)>,
+}
+
+/// A row of the Start menu to light when it opens again: in the folder reached through the
+/// labels `folders`, outermost first, the row at `index` when it is labelled `label`, else the
+/// first row so labelled, else the row at `index` or the last one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartLit {
+    folders: Vec<String>,
+    label: String,
+    index: usize,
+}
+
+impl StartLit {
+    /// The row at `at` in the file, lit under the label `label`.
+    fn at(at: &RowPath, label: String) -> Option<Self> {
+        let ((index, _), folders) = at.split_last()?;
+        let folders = folders.iter().map(|(_, l)| l.clone()).collect();
+        Some(StartLit {
+            folders,
+            label,
+            index: *index,
+        })
+    }
+}
+
+/// What [`State::reopen_start_menu`] opens again: the bar whose Start menu is open, the labels
+/// of its folders open over it, outermost first, and its lit row.
+pub struct StartReopen {
+    bar: TreeId,
+    open: Vec<String>,
+    lit: Option<StartLit>,
 }
 
 impl State {
@@ -211,6 +242,7 @@ impl State {
         if to.is_empty() || at.last().is_some_and(|(_, l)| *l == to) {
             return;
         }
+        self.start_lit = StartLit::at(&at, to.clone());
         self.save_start_edit(RowEdit::Rename { at, to });
     }
 
@@ -418,6 +450,7 @@ impl State {
         // A Super tap or a press on Start closed the menus under the drag.
         if started && !self.menus.is_empty() {
             if let Some((_, edit)) = drag.to {
+                self.start_lit = Self::moved_lit(&edit);
                 self.save_start_edit(edit);
             }
         } else if self.menus.len() > drag.depth && !self.row_opens_submenu(drag.depth, drag.row) {
@@ -430,28 +463,59 @@ impl State {
         self.set_drop_mark(None);
     }
 
-    /// The bar whose Start menu is open and the labels of its folders open over it, outermost
-    /// first: what [`State::reopen_start_menu`] opens again.
-    pub(crate) fn open_start_folders(&self) -> Option<(TreeId, Vec<String>)> {
-        let path = (0..self.menus.len())
+    /// The row a `Move` leaves lit: the moved row where it lands.
+    fn moved_lit(edit: &RowEdit) -> Option<StartLit> {
+        let RowEdit::Move { from, into, slot } = edit else {
+            return None;
+        };
+        let ((row, label), parent) = from.split_last()?;
+        // `slot` counts the rows before the move: one above it in the same folder leaves.
+        let index = match parent == into.as_slice() && row < slot {
+            true => slot - 1,
+            false => *slot,
+        };
+        let folders = into.iter().map(|(_, l)| l.clone()).collect();
+        Some(StartLit {
+            folders,
+            label: label.clone(),
+            index,
+        })
+    }
+
+    /// The open Start menu as [`State::reopen_start_menu`] opens it again, lit on the top menu's
+    /// lit row.
+    pub(crate) fn open_start_folders(&self) -> Option<StartReopen> {
+        let (depth, path) = (0..self.menus.len())
             .rev()
-            .find_map(|d| self.start_folder_path(d))?;
+            .find_map(|d| Some((d, self.start_folder_path(d)?)))?;
         let bar = self.bars.iter().find(|b| b.start_pressed)?.tree;
-        Some((bar, path.into_iter().map(|(_, label)| label).collect()))
+        let lit = (depth + 1 == self.menus.len())
+            .then(|| self.menus[depth].hovered)
+            .flatten()
+            .and_then(|row| self.start_row_path(depth, row))
+            .and_then(|at| StartLit::at(&at, at.last()?.1.clone()));
+        let open = path.into_iter().map(|(_, label)| label).collect();
+        Some(StartReopen { bar, open, lit })
     }
 
     /// The Start menu on bar `bar` opened again on the rows the config holds now, each folder of
     /// `open` opened again while one of that label is still there. The menus stand where they
     /// stood: the old ones do not fade out, the new ones do not unroll.
     /// While a rename box is open the menu waits for it to close, so typing stays in the box.
-    pub(crate) fn reopen_start_menu(&mut self, (bar, open): (TreeId, Vec<String>)) {
+    /// A rename or move just saved lights its row, else the lit row stays lit, by its label or,
+    /// when that is gone, by its place.
+    pub(crate) fn reopen_start_menu(&mut self, again: StartReopen) {
         if self.start_renaming().is_some() {
             self.start_rows_stale = true;
             return;
         }
         let keys = self.menu_keys;
-        self.open_start_menu(bar);
-        self.open_start_folders_again(&open);
+        let lit = self.start_lit.take().or(again.lit);
+        self.open_start_menu(again.bar);
+        self.open_start_folders_again(&again.open);
+        if let Some(lit) = lit {
+            self.light_start_row(&lit);
+        }
         crate::popupfade::end_all(self);
         self.menu_open_step(std::time::Instant::now() + std::time::Duration::from_secs(1));
         if keys && !self.menus.is_empty() {
@@ -461,23 +525,67 @@ impl State {
 
     fn open_start_folders_again(&mut self, open: &[String]) {
         for (depth, want) in open.iter().enumerate() {
-            let Some(MenuKind::Entries(entries)) = self.menus.get(depth).map(|m| &m.kind) else {
-                return;
-            };
-            let folder = |e: &MenuEntry| match e {
-                MenuEntry::Item {
-                    label,
-                    target: MenuTarget::Submenu(_),
-                    ..
-                } => label == want,
-                _ => false,
-            };
-            let Some(row) = entries.iter().position(folder) else {
+            let Some(row) = self.start_row_labelled(depth, want, true) else {
                 return;
             };
             self.set_menu_hover(depth, Some(row));
             self.open_submenu(depth, row);
         }
+    }
+
+    /// The row of Start menu `depth` labelled `want`, a folder when `folder`.
+    fn start_row_labelled(&self, depth: usize, want: &str, folder: bool) -> Option<usize> {
+        let MenuKind::Entries(entries) = &self.menus.get(depth)?.kind else {
+            return None;
+        };
+        entries.iter().position(|e| match e {
+            MenuEntry::Item { label, target, .. } => {
+                label == want && (!folder || matches!(target, MenuTarget::Submenu(_)))
+            }
+            _ => false,
+        })
+    }
+
+    /// Row `row` of Start menu `depth` when it is labelled `want`.
+    fn start_row_at(&self, depth: usize, row: usize, want: &str) -> Option<usize> {
+        let MenuKind::Entries(entries) = &self.menus.get(depth)?.kind else {
+            return None;
+        };
+        match entries.get(row)? {
+            MenuEntry::Item { label, .. } if label == want => Some(row),
+            _ => None,
+        }
+    }
+
+    /// Lights `lit` in the reopened Start menu, or the folder row holding it when that folder
+    /// did not open again. The menus over it close unless they are its own folder.
+    fn light_start_row(&mut self, lit: &StartLit) {
+        let open = (0..=lit.folders.len()).rev().find(|&d| {
+            self.start_folder_path(d)
+                .is_some_and(|p| p.iter().map(|(_, l)| l).eq(lit.folders[..d].iter()))
+        });
+        let Some(depth) = open else {
+            return;
+        };
+        let row = match lit.folders.get(depth) {
+            Some(folder) => self.start_row_labelled(depth, folder, true),
+            None => self
+                .start_row_at(depth, lit.index, &lit.label)
+                .or_else(|| self.start_row_labelled(depth, &lit.label, false))
+                .or_else(|| {
+                    let items = &self.menus[depth].items;
+                    let at = lit.index.min(items.len().checked_sub(1)?);
+                    let stops = KeyStops::of(&self.config.theme);
+                    step_selection(items, at.checked_sub(1), 1, stops)
+                }),
+        };
+        let Some(row) = row else {
+            return;
+        };
+        if self.menus.get(depth + 1).and_then(|m| m.parent_row) != Some(row) {
+            self.close_menus_above(depth);
+        }
+        self.set_menu_hover(depth, Some(row));
     }
 }
 
@@ -879,6 +987,119 @@ mod tests {
             .unwrap();
         assert_eq!(labels(folder.items().unwrap()).last(), Some(&"&Run..."));
         assert!(!labels(&menu).contains(&"&Run..."), "{:?}", labels(&menu));
+    }
+
+    /// The config watch's reload of what the file holds now.
+    fn reload_file(h: &mut Harness) {
+        let text = std::fs::read_to_string(&h.state.config_path).unwrap();
+        crate::configwatch::reload(&mut h.state, crate::config::Config::parse(&text).unwrap());
+    }
+
+    #[test]
+    fn a_row_renamed_with_enter_stays_lit_when_the_menu_opens_again() {
+        let mut h = start("startedit-rename-lit");
+        let documents = row_of(&h, 0, "&Documents");
+        h.state.set_menu_hover(0, Some(documents));
+        h.state.menu_key(keys::KEY_F2);
+        let typed = Some(EditKey::Insert("&Papers".into()));
+        h.state.start_rename_key(&key(Vec::new(), typed));
+        h.state.start_rename_key(&key(vec![keys::KEY_Return], None));
+        saved_with(&mut h, "&Papers");
+        reload_file(&mut h);
+        assert_eq!(h.state.menus[0].hovered, Some(row_of(&h, 0, "&Papers")));
+        assert!(h.state.menu_keys, "the keys still drive the menu");
+        h.state.menu_key(keys::KEY_Down);
+        assert_eq!(h.state.menus[0].hovered, Some(documents + 1));
+    }
+
+    #[test]
+    fn a_dragged_row_is_lit_where_it_lands_or_its_closed_folder_is() {
+        let mut h = start("startedit-drag-lit");
+        let (help, documents) = (row_of(&h, 0, "&Help and Support"), 1);
+        to_row(&mut h, 0, help, 0.5);
+        h.button(LEFT, true);
+        to_row(&mut h, 0, documents, 0.1);
+        h.button(LEFT, false);
+        saved_with(&mut h, "[[startmenu_changes]]");
+        reload_file(&mut h);
+        assert_eq!(h.state.menus[0].hovered, Some(documents));
+        assert_eq!(row_of(&h, 0, "&Help and Support"), documents);
+
+        let mut h = start("startedit-into-lit");
+        let (run, settings) = (row_of(&h, 0, "&Run..."), row_of(&h, 0, "&Settings"));
+        to_row(&mut h, 0, run, 0.5);
+        h.button(LEFT, true);
+        to_row(&mut h, 0, settings, 0.5);
+        h.button(LEFT, false);
+        saved_with(&mut h, "[[startmenu_changes]]");
+        reload_file(&mut h);
+        let settings = row_of(&h, 0, "&Settings");
+        assert_eq!(h.state.menus.len(), 1, "the folder stays closed");
+        assert_eq!(h.state.menus[0].hovered, Some(settings));
+    }
+
+    #[test]
+    fn a_row_dragged_down_its_folder_is_lit_where_it_lands_past_a_namesake() {
+        let mut h = start("startedit-down-lit");
+        let help = row_of(&h, 0, "&Help and Support");
+        let edit = RowEdit::Rename {
+            at: vec![(help, "&Help and Support".to_string())],
+            to: "&Documents".into(),
+        };
+        let text = repriseconf::startmenu::edit_text(CLASSIC, &edit).unwrap();
+        std::fs::write(&h.state.config_path, &text).unwrap();
+        reload_file(&mut h);
+        let (documents, run) = (1, row_of(&h, 0, "&Run..."));
+        to_row(&mut h, 0, documents, 0.5);
+        h.button(LEFT, true);
+        to_row(&mut h, 0, run, 0.1);
+        h.button(LEFT, false);
+        let path = h.state.config_path.clone();
+        let moved = |p: &std::path::Path| std::fs::read_to_string(p).is_ok_and(|t| t != text);
+        h.until("the move is saved", |_| moved(&path));
+        reload_file(&mut h);
+        assert_eq!(
+            row_of(&h, 0, "&Documents"),
+            help - 1,
+            "the namesake moved up"
+        );
+        assert_eq!(
+            h.state.menus[0].hovered,
+            Some(run - 1),
+            "the moved row, just above Run..."
+        );
+    }
+
+    #[test]
+    fn a_lit_row_deleted_elsewhere_hands_the_light_to_the_next_row_or_the_last() {
+        let mut h = start("startedit-delete-lit");
+        let documents = row_of(&h, 0, "&Documents");
+        let next = |h: &Harness| match &h.state.menus[0].kind {
+            MenuKind::Entries(e) => e[documents + 1].clone(),
+            _ => unreachable!(),
+        };
+        let MenuEntry::Item { label: after, .. } = next(&h) else {
+            panic!("an item after Documents");
+        };
+        h.state.set_menu_hover(0, Some(documents));
+        let at = vec![(documents, "&Documents".to_string())];
+        let text = repriseconf::startmenu::edit_text(CLASSIC, &RowEdit::Delete { at }).unwrap();
+        crate::configwatch::reload(&mut h.state, crate::config::Config::parse(&text).unwrap());
+        assert_eq!(h.state.menus[0].hovered, Some(row_of(&h, 0, &after)));
+
+        let mut h = start("startedit-delete-last-lit");
+        let MenuKind::Entries(entries) = &h.state.menus[0].kind else {
+            panic!("the Start menu's rows");
+        };
+        let last = entries.len() - 1;
+        let MenuEntry::Item { label, .. } = entries[last].clone() else {
+            panic!("the menu ends on an item");
+        };
+        h.state.set_menu_hover(0, Some(last));
+        let at = vec![(last, label)];
+        let text = repriseconf::startmenu::edit_text(CLASSIC, &RowEdit::Delete { at }).unwrap();
+        crate::configwatch::reload(&mut h.state, crate::config::Config::parse(&text).unwrap());
+        assert_eq!(h.state.menus[0].hovered, Some(last - 1));
     }
 
     #[test]
