@@ -75,7 +75,7 @@ impl Explorer {
         let mut reply = self.pointer_inner(p, ctx);
         self.sync_nav_row();
         reply.redraw |= tipped || (completing && !self.address.complete.is_open());
-        reply.tick |= self.tip_pending();
+        reply.tick |= self.tip_pending(ctx);
         reply
     }
 
@@ -521,12 +521,15 @@ impl Explorer {
     }
 
     /// A hover is armed and waits on a tip, or on [`POINT`]'s select, so the window asks for ticks.
-    pub fn tip_pending(&self) -> bool {
+    /// With tips off, an entry whose name the view cuts short still gets a tip with that name.
+    pub fn tip_pending(&self, ctx: &Ctx) -> bool {
         let Some(h) = self.hover.filter(|_| self.tip.is_none()) else {
             return false;
         };
         match h.on {
-            HoverOn::Entry(i) => self.folders.tips || self.points_at(i),
+            HoverOn::Entry(i) => {
+                self.folders.tips || self.points_at(i) || self.cut_name(i, ctx).is_some()
+            }
             HoverOn::Pane(..) => true,
         }
     }
@@ -562,18 +565,19 @@ impl Explorer {
         if !h.due(now, HOVER) {
             return Reply {
                 redraw: pointed,
-                tick: self.tip_pending(),
+                tick: self.tip_pending(ctx),
                 ..Reply::none()
             };
         }
         if let HoverOn::Entry(i) = h.on {
-            if !self.folders.tips {
+            if self.folders.tips {
+                self.walk_folder_tip(i, ctx);
+            } else if self.cut_name(i, ctx).is_none() {
                 return Reply {
                     redraw: pointed,
                     ..Reply::none()
                 };
             }
-            self.walk_folder_tip(i, ctx);
         }
         self.show_tip(ctx);
         Reply {
@@ -584,12 +588,16 @@ impl Explorer {
 
     /// Writes and places the tip for what the pointer rests on: an entry's
     /// infotip or a pane row's plain tip. A folder whose lines have not
-    /// arrived gets none yet.
+    /// arrived gets none yet. With tips off, an entry's tip is only its cut name.
     fn show_tip(&mut self, ctx: &Ctx) {
         let Some(h) = self.hover else {
             return;
         };
         let (lines, plain) = match h.on {
+            HoverOn::Entry(i) if !self.folders.tips => match self.cut_name(i, ctx) {
+                Some(name) => (vec![name], false),
+                None => return,
+            },
             HoverOn::Entry(i) => {
                 let Some(it) = self.items.get(i) else {
                     return;
@@ -611,7 +619,12 @@ impl Explorer {
                         reprisefs::locale::is_12h(),
                     )
                 };
-                let lines = self.hit_folder(it).into_iter().chain(lines).collect();
+                let name = self.cut_name(i, ctx);
+                let lines = name
+                    .into_iter()
+                    .chain(self.hit_folder(it))
+                    .chain(lines)
+                    .collect();
                 (lines, false)
             }
             HoverOn::Pane(i, j) => match self.pane_tip(i, j) {
@@ -627,6 +640,14 @@ impl Explorer {
         let room = reprisekit::controls::tooltip::shadow_room(&ctx.theme, self.layout(ctx).client);
         let at = reprisekit::controls::infotip::place(h.at, size, room);
         self.tip = Some(Tip { at, lines, plain });
+    }
+
+    /// Entry `i`'s name when the view draws it cut short; its tip leads with it whole.
+    fn cut_name(&self, i: usize, ctx: &Ctx) -> Option<String> {
+        let sl = self.view_layout(self.layout(ctx).view, ctx);
+        let px = ctx.theme.fonts.size_px;
+        let e = self.sv.entries.get(i)?;
+        shellview::name_cut(&self.sv, &sl, i, &ctx.text, px).then(|| e.name.clone())
     }
 
     fn pane_tip(&self, i: usize, j: usize) -> Option<&str> {
@@ -860,12 +881,12 @@ pub(crate) mod tests {
         let i = index_of(&ex, "b.txt");
         hover(&mut ex, &ctx, i);
         let since = ex.hover.expect("armed").since;
-        assert!(ex.tip_pending());
+        assert!(ex.tip_pending(&ctx));
         ex.tip_tick(since + POINT - Duration::from_millis(1), &mut ctx);
         assert_eq!(ex.sv.selection.single(), None, "too soon");
         assert!(ex.tip_tick(since + POINT, &mut ctx).redraw);
         assert_eq!(ex.sv.selection.single(), Some(i));
-        assert!(!ex.tip_pending(), "with tips off nothing else is due");
+        assert!(!ex.tip_pending(&ctx), "with tips off nothing else is due");
         ex.tip_tick(since + HOVER, &mut ctx);
         assert!(ex.tip.is_none());
     }
@@ -896,7 +917,7 @@ pub(crate) mod tests {
         hover(&mut ex, &ctx, i);
         let since = ex.hover.expect("the motion arms a hover").since;
         assert!(ex.tip.is_none(), "motion alone never shows a tip");
-        assert!(ex.tip_pending(), "the window asks for ticks");
+        assert!(ex.tip_pending(&ctx), "the window asks for ticks");
 
         let early = ex.tip_tick(
             since + Duration::from_millis(EXPECTED_HOVER_MS - 1),
@@ -967,7 +988,7 @@ pub(crate) mod tests {
         assert!(ex.tip.is_none() && ex.hover.is_none());
         hover(&mut ex, &ctx, i);
         assert!(
-            ex.hover.is_none() && !ex.tip_pending(),
+            ex.hover.is_none() && !ex.tip_pending(&ctx),
             "no hover arms while a sheet has the keys"
         );
 
@@ -1024,6 +1045,70 @@ pub(crate) mod tests {
                 assert!(ex.tip.is_none() && ex.hover.is_none(), "the Size column");
             }
         }
+    }
+
+    const LONG: &str =
+        "a rather long file name for wrapping tests at large text and a few words more.txt";
+
+    /// An explorer on a folder holding [`LONG`] next to the usual files.
+    fn with_long_name(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
+        let (dir, _) = explorer(ctx);
+        std::fs::write(dir.path().join(LONG), "text").expect("write");
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
+        ex.keyboard = true;
+        (dir, ex)
+    }
+
+    /// The tip's lines once the pointer has rested on `name`'s label, if one shows.
+    fn tip_on_label(ex: &mut Explorer, ctx: &mut Ctx, name: &str) -> Option<Vec<String>> {
+        ex.hide_tip();
+        let lay = ex.layout(ctx);
+        let sl = ex.view_layout(lay.view, ctx);
+        let px = ctx.theme.fonts.size_px;
+        let r = shellview::label_rect(&ex.sv, &sl, index_of(ex, name), &ctx.text, px);
+        ex.hover_view(r.x + 2, r.y + r.height / 2, &lay, ctx);
+        settle(ex, ctx);
+        ex.tip.as_ref().map(|t| t.lines.clone())
+    }
+
+    #[test]
+    fn a_name_the_view_cuts_short_leads_its_tip_whole() {
+        let mut ctx = test_ctx();
+        let (_dir, mut ex) = with_long_name(&mut ctx);
+        for pct in [100, 150] {
+            ctx.theme = reprisekit::theme::Theme::default().with_text_size(pct);
+            for mode in [
+                Mode::Icons,
+                Mode::List,
+                Mode::Details,
+                Mode::Tiles,
+                Mode::Thumbnails,
+            ] {
+                ex.sv.set_mode(mode);
+                for (name, whole) in [(LONG, true), ("b.txt", false)] {
+                    let lines = tip_on_label(&mut ex, &mut ctx, name)
+                        .unwrap_or_else(|| panic!("{mode:?} at {pct}%"));
+                    assert_eq!(lines[0] == name, whole, "{mode:?} at {pct}%: {lines:?}");
+                    assert!(
+                        lines[whole as usize].starts_with("Type: "),
+                        "{mode:?} at {pct}%: {lines:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn with_tips_off_a_cut_name_still_shows_whole_and_alone() {
+        let mut ctx = test_ctx();
+        let (_dir, mut ex) = with_long_name(&mut ctx);
+        ex.folders.tips = false;
+        ex.sv.set_mode(Mode::List);
+        assert_eq!(
+            tip_on_label(&mut ex, &mut ctx, LONG),
+            Some(vec![LONG.to_string()])
+        );
+        assert_eq!(tip_on_label(&mut ex, &mut ctx, "b.txt"), None);
     }
 
     #[test]
@@ -1114,7 +1199,7 @@ pub(crate) mod tests {
 
         assert!(hover(&mut ex, &ctx, b), "the old tip has to be rubbed out");
         assert!(ex.tip.is_none());
-        assert!(ex.hover.is_some_and(|h| h.on == HoverOn::Entry(b)) && ex.tip_pending());
+        assert!(ex.hover.is_some_and(|h| h.on == HoverOn::Entry(b)) && ex.tip_pending(&ctx));
     }
 
     #[test]

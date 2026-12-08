@@ -1465,6 +1465,19 @@ fn a_word_at_scale_2_spaces_its_glyphs_evenly_within_its_logical_width() {
 }
 
 #[test]
+fn first_graphemes_keeps_a_flag_an_emoji_sequence_and_an_accent_whole() {
+    assert_eq!(first_graphemes("abc", 2), "ab");
+    assert_eq!(first_graphemes("abc", 5), "abc");
+    assert_eq!(
+        first_graphemes("a\u{1f1f3}\u{1f1f4}b", 2),
+        "a\u{1f1f3}\u{1f1f4}"
+    );
+    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+    assert_eq!(first_graphemes(&format!("{family}x"), 1), family);
+    assert_eq!(first_graphemes("e\u{301}t\u{e9}", 1), "e\u{301}");
+}
+
+#[test]
 fn shown_exact_escapes_what_draws_nothing_and_keeps_the_rest() {
     assert_eq!(shown_exact("/usr/bin/gimp --new"), "/usr/bin/gimp --new");
     assert_eq!(shown_exact("Café ünï 日本"), "Café ünï 日本");

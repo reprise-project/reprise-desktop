@@ -57,7 +57,7 @@ pub use hit::{hit, name_hit};
 pub use keys::{step, type_ahead};
 #[cfg(test)]
 pub(crate) use layout::{LAYOUTS, MEASURED, layout_with};
-pub use layout::{LayoutCache, label_rect, layout};
+pub use layout::{LayoutCache, label_rect, layout, name_cut};
 pub use marquee::{MARQUEE_SLOP, MarqueeDrag};
 pub use note::{Note, no_match, note_rects, on_note_button};
 pub(crate) use rename::draw_wrapped_rename;

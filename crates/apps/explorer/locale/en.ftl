@@ -398,6 +398,8 @@ props-build-bin-props-general = General
 props-drive-general = General
 props-volume-locked = Encrypted (locked)
 props-open-set-properties-properties = Properties
+# The caption of one Properties sheet for several items: the first one's name, maybe cut short.
+props-set-caption = { $first }, ...
 props-find-target-problem-with-shortcut = Problem with Shortcut
 props-apply-props-properties = Properties
 props-apply-props-rename = Rename

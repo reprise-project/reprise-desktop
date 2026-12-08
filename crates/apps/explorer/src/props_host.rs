@@ -235,7 +235,7 @@ impl Explorer {
             work,
             |ex, (items, paths), ctx| match items.first() {
                 Some(first) if items.len() > 1 => {
-                    let caption = format!("{}, ...", first.name);
+                    let caption = set_caption(&first.name);
                     ex.open_sheet(SheetRead::Set(items, caption), ctx)
                 }
                 _ => ex.open_path_properties(&paths[0], ctx),
@@ -741,7 +741,7 @@ impl Explorer {
                 let Some(first) = items.first() else {
                     return Reply::none();
                 };
-                let caption = format!("{}, ...", first.name);
+                let caption = set_caption(&first.name);
                 ex.open_sheet(SheetRead::Set(items, caption), ctx)
             },
         )
@@ -1637,6 +1637,24 @@ pub(crate) fn wear_picks(p: &mut Props, ctx: &mut Ctx) {
     if customize {
         crate::props_picture::wear_picture(p);
     }
+}
+
+/// The most characters (grapheme clusters) of the first name a several-item sheet's caption
+/// keeps.
+const SET_CAPTION_CHARS: usize = 24;
+
+/// A several-item sheet's caption: the first item's name, cut to [`SET_CAPTION_CHARS`], and
+/// a mark for the rest.
+pub(crate) fn set_caption(first: &str) -> String {
+    use reprisekit::text::first_graphemes;
+    let first = match first_graphemes(first, SET_CAPTION_CHARS).len() == first.len() {
+        true => first.to_string(),
+        false => format!(
+            "{}...",
+            first_graphemes(first, SET_CAPTION_CHARS - 3).trim_end()
+        ),
+    };
+    tr!("props-set-caption", first = first)
 }
 
 fn shortcut_facts(info: &FileInfo, l: &reprisefs::launcher::Launcher) -> filesheet::ShortcutFacts {

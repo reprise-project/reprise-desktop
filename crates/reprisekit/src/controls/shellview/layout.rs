@@ -82,6 +82,33 @@ pub fn label_rect(sv: &ShellView, lay: &Layout, i: usize, text: &TextRenderer, p
     }
 }
 
+/// Whether entry `i`'s name is drawn cut short: ellipsized, or past an icon label's two lines.
+pub fn name_cut(sv: &ShellView, lay: &Layout, i: usize, text: &TextRenderer, px: u32) -> bool {
+    if matches!(sv.mode, Mode::Details) {
+        let (lv, lv_lay) = details_in(sv, lay);
+        return lv.name_cut(&lv_lay, i, text, px);
+    }
+    let (Some(&cell), Some(e)) = (lay.cells.get(i), sv.entries.get(i)) else {
+        return false;
+    };
+    let u = lay.controls.text;
+    let w = match sv.mode {
+        Mode::Icons => {
+            let cell = shellgrid::icons_cell(cell, u);
+            let label = iconview::label_layout(text, &e.name, px, 1, cell, u);
+            let lines: Vec<String> = label.lines.into_iter().map(|l| l.text).collect();
+            return iconview::label_cut(&e.name, &lines);
+        }
+        Mode::Thumbnails => {
+            let lines = shellgrid::thumb_lines(text, &e.name, px, u, 1);
+            return iconview::label_cut(&e.name, &lines);
+        }
+        Mode::List => (cell.width - u.len(ICON_PX) - listview::NAME_GAP).max(0),
+        _ => shellgrid::label_room(Mode::Tiles, cell.width, u),
+    };
+    text.ellipsize(&e.name, w, false, px) != e.name.as_str()
+}
+
 /// `sv`'s layout in `r` with List's names unmeasured, every column [`COL_W`] wide; a host's
 /// [`LayoutCache`] fits them to the names.
 pub fn layout(sv: &ShellView, r: Rect, cm: &ControlMetrics) -> Layout {

@@ -127,6 +127,16 @@ pub fn shown_exact(text: &str) -> String {
     out
 }
 
+/// The start of `text` holding at most `n` characters (grapheme clusters), so no cut splits a
+/// flag, an emoji sequence or a letter from its accent.
+pub fn first_graphemes(text: &str, n: usize) -> &str {
+    let end = text
+        .grapheme_indices(true)
+        .nth(n)
+        .map_or(text.len(), |(i, _)| i);
+    &text[..end]
+}
+
 mod bidi;
 #[cfg(test)]
 mod bidi_tests;
