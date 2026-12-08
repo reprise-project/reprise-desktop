@@ -2,10 +2,10 @@
 
 use super::{
     ADD, AUDIO_DEVICES, Area, BACKUP_EXPORT, BACKUP_FROM_DESKTOP, BACKUP_IMPORT, BACKUP_STATUS,
-    DEBUG_IN_CAPTURES, DEBUG_OVERLAY, EDIT_FILE, FORGET, GX, PRIVACY_LOCATION, REMOVE,
-    THUMBNAILERS, THUMBS, THUMBS_CLEAR, THUMBS_CLEARED, THUMBS_MB, THUMBS_SIZE, X, button, choice,
-    combo, combo_of, edit, ends_track, field, grey_choices, group, list, permissions, radio, spin,
-    time,
+    DEBUG_IN_CAPTURES, DEBUG_OVERLAY, EDIT_FILE, FORGET, GX, PASSWORD_PROMPTS, PRIVACY_LOCATION,
+    PROMPTS_ROW, REMOVE, THUMBNAILERS, THUMBS, THUMBS_CLEAR, THUMBS_CLEARED, THUMBS_MB,
+    THUMBS_SIZE, X, button, choice, combo, combo_of, edit, ends_track, field, grey_choices, group,
+    list, permissions, radio, spin, time,
 };
 use crate::model::Label;
 use crate::model::{
@@ -213,11 +213,15 @@ pub(super) fn clipboard_label(binds: &[Shortcut]) -> String {
     }
 }
 
-/// The App Permissions group (the location check with Forget across from it, and the answers
-/// list the host draws at [`permissions`]), the Clipboard Access list, the histories and the
-/// shared-screen border. The lists share `dh`.
+/// The width of the Privacy page's Password Prompts....
+const PROMPTS_W: i32 = 132;
+
+/// The App Permissions group (the location check with Forget across from it, the answers list
+/// the host draws at [`permissions`] and Password Prompts... under it), the Clipboard Access
+/// list, the histories and the shared-screen border. The lists share `dh`.
 pub fn privacy(a: Area) -> Form {
-    let permissions_end = permissions(a).bottom() + 10;
+    let prompts_y = permissions(a).bottom() + PROMPTS_ROW - BUTTON_H;
+    let permissions_end = prompts_y + BUTTON_H + 10;
     let clip_y = permissions_end + 10;
     let list_y = clip_y + 22 + 2 * LINE_H + 4;
     let list_h = clipaccess::ROWS as i32 * listbox::ROW_H + 4 + a.dh - a.dh / 2;
@@ -242,6 +246,13 @@ pub fn privacy(a: Area) -> Form {
             a.gright() - BUTTON_W,
             61,
             &tr!("pages-system-forget"),
+        ),
+        Item::button(
+            PASSWORD_PROMPTS,
+            Rect::new(a.gright() - PROMPTS_W, prompts_y, PROMPTS_W, BUTTON_H),
+            &tr!("pages-system-password-prompts"),
+            true,
+            false,
         ),
         group(
             a,

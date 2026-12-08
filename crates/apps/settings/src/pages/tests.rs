@@ -195,6 +195,14 @@ fn every_dialog_fits_its_text_under_every_interface() {
             "Window rule".into(),
             crate::ruledlg::RuleDialog::new(Some(&rule), vec!["DP-1".into()]).form,
         ));
+        forms.push((
+            "Password Prompts".into(),
+            crate::promptsdlg::PromptsDialog::new(
+                &["ksecretd".into(), "/usr/lib/kf6/kiod6".into()],
+                vec![app("KDE Wallet Service with a long name")],
+            )
+            .form,
+        ));
         for kind in reprisekit::saver::Kind::ALL {
             let d = crate::saverdlg::SaverDialog::new(kind, &Settings::default());
             forms.push((format!("{kind:?} settings"), d.form));

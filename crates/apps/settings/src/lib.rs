@@ -51,6 +51,7 @@ mod notifypage;
 mod outputwrite;
 mod pages;
 mod permissions;
+mod promptsdlg;
 mod providerpage;
 mod proxyhost;
 mod quickpage;
@@ -123,6 +124,7 @@ const RENAME_WIN: WinId = WinId::named("rename");
 const SAVER_WIN: WinId = WinId::named("saver");
 const FONT_WIN: WinId = WinId::named("font");
 const RULE_WIN: WinId = WinId::named("window_rule");
+const PROMPTS_WIN: WinId = WinId::named("password_prompts");
 
 const CHOOSER_WIN: WinId = WinId::named("openwith");
 
@@ -611,6 +613,7 @@ struct SettingsApp {
     /// page rebuilt with it needs them again.
     menu_tree: bool,
     saver_dlg: Option<saverdlg::SaverDialog>,
+    prompts_dlg: Option<promptsdlg::PromptsDialog>,
     font_dlg: Option<fonthost::FontDialog>,
     /// The rule dialog, with the Window Rules row it opened on and the rule there (`None` adds one).
     rule_dlg: Option<(ruledlg::RuleDialog, Option<(usize, windowrules::Rule)>)>,
@@ -866,6 +869,7 @@ impl SettingsApp {
             (self.saver_dlg.is_some(), SAVER_WIN),
             (self.font_dlg.is_some(), FONT_WIN),
             (self.rule_dlg.is_some(), RULE_WIN),
+            (self.prompts_dlg.is_some(), PROMPTS_WIN),
         ];
         (self.asking.win().into_iter())
             .chain(open.into_iter().filter(|&(up, _)| up).map(|(_, w)| w))
@@ -1063,6 +1067,7 @@ impl SettingsApp {
             add_item: None,
             rename: None,
             saver_dlg: None,
+            prompts_dlg: None,
             font_dlg: None,
             rule_dlg: None,
             open_windows: None,
@@ -1264,7 +1269,7 @@ impl App for SettingsApp {
                     Pick::Autostart => tr!("lib-add"),
                     Pick::Wallpaper | Pick::LoginBackground => tr!("lib-browse"),
                     Pick::SlideFolder | Pick::SaverFolder => tr!("lib-browse-for-folder"),
-                    Pick::Program => tr!("lib-browse"),
+                    Pick::Program | Pick::Prompt => tr!("lib-browse"),
                     Pick::Export => tr!("lib-export"),
                     Pick::Import => tr!("lib-import"),
                 },
@@ -1329,6 +1334,15 @@ impl App for SettingsApp {
                 id: RULE_WIN,
                 title: d.title.clone(),
                 size: self.units.size(ruledlg::CLIENT),
+                fixed: true,
+                modal: true,
+            });
+        }
+        if let Some(d) = &self.prompts_dlg {
+            kids.push(Child {
+                id: PROMPTS_WIN,
+                title: d.title(),
+                size: self.units.size(promptsdlg::CLIENT),
                 fixed: true,
                 modal: true,
             });
@@ -1522,14 +1536,18 @@ impl repriseapp::Extended for SettingsApp {
         self.flush_writes(std::time::Instant::now() + repriseapp::rescue_wait());
     }
 
-    /// Browse... covers the chooser or the screen saver settings it came from. An error covers the dialog that was up when
-    /// it was raised, or once that dialog has closed, the window that dialog covered.
+    /// Browse... and Add... cover the chooser, the screen saver settings or Password Prompts they
+    /// came from. An error covers the dialog that was up when it was raised, or once that dialog
+    /// has closed, the window that dialog covered.
     fn parent(&self, win: WinId) -> Option<WinId> {
         if win == ADD_WIN && self.add_for == Pick::Program && self.chooser.is_some() {
             return Some(CHOOSER_WIN);
         }
         if win == ADD_WIN && self.add_for == Pick::SaverFolder && self.saver_dlg.is_some() {
             return Some(SAVER_WIN);
+        }
+        if win == ADD_WIN && self.add_for == Pick::Prompt && self.prompts_dlg.is_some() {
+            return Some(PROMPTS_WIN);
         }
         if let Some(over) = self.error.parent(win) {
             if over == repriseapp::MAIN || self.dialogs_up().any(|w| w == over) {
@@ -1567,6 +1585,7 @@ impl repriseapp::Extended for SettingsApp {
             ADD_ITEM_WIN => &mut self.add_item.as_mut()?.form,
             RENAME_WIN => &mut self.rename.as_mut()?.form,
             SAVER_WIN => &mut self.saver_dlg.as_mut()?.form,
+            PROMPTS_WIN => &mut self.prompts_dlg.as_mut()?.form,
             RULE_WIN => &mut self.rule_dlg.as_mut()?.0.form,
             _ => return None,
         };

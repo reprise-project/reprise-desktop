@@ -429,6 +429,7 @@ fn privacy_holds_app_permissions_history_and_the_sharing_border() {
             "clipboard.history",
             "clipboard.trusted_apps",
             "clipboard.terminal_apps",
+            "focus.prompts",
             "privacy.recent_files",
             "privacy.location",
             "privacy.capture_border"
@@ -442,6 +443,8 @@ fn privacy_holds_app_permissions_history_and_the_sharing_border() {
         "screen sharing",
         "share",
         "remote control",
+        "password prompts",
+        "wallet",
     ] {
         assert!(Page::Privacy.find(k).is_some(), "{k}");
         assert!(Page::Privacy.keywords().contains(&k.to_string()), "{k}");
@@ -451,28 +454,37 @@ fn privacy_holds_app_permissions_history_and_the_sharing_border() {
     let p = Page::Privacy;
     assert_eq!(
         rect(&s, p, "permissions_group"),
-        Rect::new(20, 44, 358, 139)
+        Rect::new(20, 44, 358, 168)
     );
     assert_eq!(rect(&s, p, PRIVACY_LOCATION), Rect::new(GX, 66, 13, 13));
-    assert_eq!(permissions(Area::MIN), Rect::new(GX, 88, 334, 85));
+    assert_eq!(
+        permissions(Area::MIN),
+        Rect::new(GX, 88, 334, 85),
+        "three answer rows under the header"
+    );
     assert_eq!(rect(&s, p, FORGET), Rect::new(291, 61, 75, 23));
     assert_eq!(
-        rect(&s, p, "clip_access_group"),
-        Rect::new(20, 193, 358, 100)
+        rect(&s, p, PASSWORD_PROMPTS),
+        Rect::new(234, 179, 132, 23),
+        "under the answers, flush with them"
     );
-    assert_eq!(rect(&s, p, "clip_access_note"), Rect::new(GX, 215, 334, 26));
+    assert_eq!(
+        rect(&s, p, "clip_access_group"),
+        Rect::new(20, 222, 358, 100)
+    );
+    assert_eq!(rect(&s, p, "clip_access_note"), Rect::new(GX, 244, 334, 26));
     assert_eq!(
         rect(&s, p, crate::clipaccess::LIST),
-        Rect::new(GX, 245, 334, 38)
+        Rect::new(GX, 274, 334, 38)
     );
-    assert_eq!(rect(&s, p, "history_group"), Rect::new(20, 303, 358, 88));
-    assert_eq!(rect(&s, p, "clipboard_history"), Rect::new(GX, 347, 13, 13));
+    assert_eq!(rect(&s, p, "history_group"), Rect::new(20, 332, 358, 88));
+    assert_eq!(rect(&s, p, "clipboard_history"), Rect::new(GX, 376, 13, 13));
     assert_eq!(
         rect(&s, p, "clipboard_terminal_apps"),
-        Rect::new(GX + 180, 363, 154, 20)
+        Rect::new(GX + 180, 392, 154, 20)
     );
-    assert_eq!(rect(&s, p, "sharing_group"), Rect::new(20, 401, 358, 48));
-    assert_eq!(rect(&s, p, "capture_border"), Rect::new(GX, 423, 13, 13));
+    assert_eq!(rect(&s, p, "sharing_group"), Rect::new(20, 430, 358, 48));
+    assert_eq!(rect(&s, p, "capture_border"), Rect::new(GX, 452, 13, 13));
     let tall = Area {
         dh: 41,
         ..Area::MIN
@@ -484,11 +496,59 @@ fn privacy_holds_app_permissions_history_and_the_sharing_border() {
         "the two lists share the extra height"
     );
     assert_eq!(
+        privacy(tall).item(PASSWORD_PROMPTS).unwrap().rect.y,
+        179 + 20,
+        "under the grown answers"
+    );
+    assert_eq!(
         privacy(tall).item("sharing_group").unwrap().rect.bottom(),
-        449 + 41
+        478 + 41
+    );
+    let cut = Area {
+        foot: 0,
+        ..Area::MIN
+    };
+    assert_eq!(
+        (
+            permissions(cut).height,
+            privacy(cut).item("sharing_group").unwrap().rect.bottom()
+        ),
+        (56, 449),
+        "a window cut short takes the button's row from the answers"
     );
     assert_eq!(PERMISSION_COLUMNS[2].0(), "Answer");
     inside_page(&s, p);
+}
+
+/// The Password Prompts dialog on the default list, and on a list of its own with a row picked,
+/// at scale 1 and 2.
+#[test]
+fn the_password_prompts_dialog_pins_its_pixels_in_every_look_at_both_scales() {
+    use crate::promptsdlg::{CLIENT, PROGRAMS, PromptsDialog};
+    let entry = "[Desktop Entry]\nType=Application\nName=KDE Wallet Service\nExec=ksecretd\n";
+    let apps =
+        || vec![reprisefs::apps::parse_desktop(entry, &"w.desktop".parse().unwrap()).unwrap()];
+    let listed = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let dialog = Rect::new(0, 0, CLIENT.0, CLIENT.1);
+    let both = |f: &Form| [row_pins_at(f, dialog, 1), row_pins_at(f, dialog, 2)];
+    let mut rows = both(&PromptsDialog::new(&listed(&["ksecretd", "kiod6"]), apps()).form).to_vec();
+    let mut d = PromptsDialog::new(&listed(&["ksecretd", "/opt/vault/bin/vault-ask"]), apps());
+    if let Some(Control::ListBox { list, .. }) = d.form.item_mut(PROGRAMS).map(|i| &mut i.control) {
+        list.selected = Some(1);
+    }
+    d.event(form::Event::Changed(PROGRAMS));
+    rows.extend(both(&d.form));
+    assert_ne!(rows[0], rows[2], "the two lists draw apart");
+    check_rows(
+        "password_prompts_dialog",
+        &[
+            "default x1",
+            "default x2",
+            "own list picked x1",
+            "own list picked x2",
+        ],
+        &rows,
+    );
 }
 
 fn thumbs_mb(s: &PropSheet) -> &UpDown {
@@ -2125,7 +2185,7 @@ fn the_session_exclude_terminal_apps_and_attention_flash_rows_pin_their_pixels()
         ),
         (
             privacy(Area::MIN),
-            Rect::new(20, 359, 358, 28),
+            Rect::new(20, 388, 358, 28),
             ["terminal_apps_label", "clipboard_terminal_apps"],
         ),
     ] {

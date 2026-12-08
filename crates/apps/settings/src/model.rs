@@ -118,6 +118,9 @@ pub struct Settings {
     pub clipboard_trusted: Vec<String>,
     /// `[clipboard] terminal_apps`: app ids a history pick pastes into with Ctrl+Shift+V.
     pub clipboard_terminal_apps: Vec<String>,
+    /// `[focus] prompts`: the programs whose password boxes take the keyboard after the user's
+    /// input.
+    pub focus_prompts: Vec<String>,
 
     /// `[appearance] interface`: "classic", "blue" or "glass".
     /// [`Settings::for_interface`] leaves it at Classic, the compositor's
@@ -621,6 +624,7 @@ impl Settings {
             clipboard_history: c.clipboard.history,
             clipboard_trusted: c.clipboard.trusted_apps.clone(),
             clipboard_terminal_apps: c.clipboard.terminal_apps.clone(),
+            focus_prompts: c.focus.prompts.clone(),
 
             interface: Interface::Classic.as_str().into(),
             color_scheme: c.color_scheme.clone().unwrap_or_default(),

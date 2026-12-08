@@ -596,7 +596,7 @@ type Nudge = fn(&mut Settings);
 
 /// The controls that write their keys outside [`binds`]: lists, pickers and the dialogs a page
 /// opens, each with what it moves.
-fn unbound() -> [(&'static str, Nudge); 11] {
+fn unbound() -> [(&'static str, Nudge); 12] {
     [
         // The rows the format, rate mode and audio codec swap: Restore Defaults takes every one.
         (cap::STATUS, |s| {
@@ -645,6 +645,9 @@ fn unbound() -> [(&'static str, Nudge); 11] {
         }),
         (crate::clipaccess::LIST, |s| {
             s.clipboard_trusted.push("\u{1}".into())
+        }),
+        (super::PASSWORD_PROMPTS, |s| {
+            s.focus_prompts.push("\u{1}".into())
         }),
         (crate::providerpage::LIST, |s| {
             s.launcher_providers.push("\u{1}".into());

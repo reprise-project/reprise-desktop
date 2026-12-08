@@ -1,6 +1,6 @@
 //! The file dialog behind Startup Add..., the Background and Login Manager Browse... buttons,
-//! the Photos screen saver's Browse..., Browse for a program and the Backup page's Export... and
-//! Import....
+//! the Photos screen saver's Browse..., Browse for a program, Password Prompts' Add... and the
+//! Backup page's Export... and Import....
 
 use crate::{SettingsApp, autostart, wallpapers};
 use repriseapp::filedlg::{Driven, type_keep};
@@ -21,6 +21,8 @@ pub(crate) enum Pick {
     SaverFolder,
     /// The Open With chooser's Browse...: a program file.
     Program,
+    /// The Password Prompts dialog's Add...: a program file.
+    Prompt,
     /// The Backup page's Export... and Import...: a settings bundle.
     Export,
     Import,
@@ -40,7 +42,7 @@ fn pick_keep(
     let typed = type_keep(d);
     let programs = repriseapp::openwith::programs_keep(d.filter());
     move |i| match pick {
-        Pick::Program => programs(i),
+        Pick::Program | Pick::Prompt => programs(i),
         _ => typed(i),
     }
 }
@@ -108,7 +110,7 @@ impl SettingsApp {
                     filters: Vec::new(),
                 },
             ),
-            Pick::Program => (
+            Pick::Program | Pick::Prompt => (
                 PathBuf::from(repriseapp::openwith::PROGRAMS_DIR),
                 false,
                 repriseapp::openwith::browse_fields(),
@@ -199,11 +201,12 @@ impl SettingsApp {
                     d.set_folder(&path.to_string_lossy());
                 }
             }
-            Pick::Program if !path.is_file() => {
+            Pick::Program | Pick::Prompt if !path.is_file() => {
                 log::warn!("{} is not a file", path.display());
                 return Reply::none();
             }
             Pick::Program => self.browsed_program(&path),
+            Pick::Prompt => self.prompt_picked(&path),
             Pick::Export | Pick::Import => self.backup_picked(pick, path),
         }
         self.sync_apply();

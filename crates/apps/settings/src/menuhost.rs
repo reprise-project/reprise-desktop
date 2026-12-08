@@ -128,6 +128,9 @@ impl SettingsApp {
             if let Some(d) = self.add_item.as_mut() {
                 d.icons_due = true;
             }
+            if let Some(d) = self.prompts_dlg.as_mut() {
+                d.icons_due = true;
+            }
             if let Some(c) = self.chooser.as_mut() {
                 c.icons_due = true;
             }
@@ -145,6 +148,9 @@ impl SettingsApp {
             self.quick_icons_due = false;
         }
         if let Some(d) = self.add_item.as_mut().filter(|d| d.icons_due) {
+            d.set_icons(&mut get);
+        }
+        if let Some(d) = self.prompts_dlg.as_mut().filter(|d| d.icons_due) {
             d.set_icons(&mut get);
         }
         if self.clip_icons_due {
