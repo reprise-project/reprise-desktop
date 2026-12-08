@@ -180,6 +180,8 @@ pub(crate) struct Look {
     /// `[metrics] double_click_ms`, read and followed as `shell_dlg` is; `None` keeps the
     /// interface's own.
     double_click_ms: Option<i32>,
+    /// `[effects] reduce_motion`, read and followed as `shell_dlg` is.
+    pub(crate) reduce_motion: bool,
 }
 
 impl Look {
@@ -203,6 +205,7 @@ impl Look {
             antialias: Some(fonts.antialias),
             text_size: cfg.accessibility.text_size,
             double_click_ms: Some(metrics.double_click_ms),
+            reduce_motion: cfg.effects.reduce_motion,
         }
     }
 
@@ -268,6 +271,14 @@ impl Look {
             };
             let changed = self.double_click_ms != Some(ms);
             self.double_click_ms = Some(ms);
+            return changed;
+        }
+        if key == a::REDUCE_MOTION {
+            let Ok(on) = value.parse() else {
+                return false;
+            };
+            let changed = self.reduce_motion != on;
+            self.reduce_motion = on;
             return changed;
         }
         if key == a::TEXT_SIZE {

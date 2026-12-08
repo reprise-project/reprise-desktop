@@ -473,3 +473,14 @@ fn the_dark_theme_is_the_published_looks_dark_mode_until_the_look_changes() {
         "Classic has no dark mode"
     );
 }
+
+#[test]
+fn the_reduce_motion_key_is_followed() {
+    use reprisebus::appearance as a;
+    let mut look = Look::default();
+    assert!(!look.reduce_motion);
+    assert!(look.set(a::REDUCE_MOTION, "true".into()));
+    assert!(!look.set(a::REDUCE_MOTION, "true".into()));
+    assert!(!look.set(a::REDUCE_MOTION, "yes".into()));
+    assert!(look.reduce_motion);
+}

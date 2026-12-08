@@ -222,6 +222,11 @@ impl Appearance {
                 zbus::Variant::from(self.double_click_ms.to_string()),
             ),
             (
+                look::NAMESPACE,
+                look::REDUCE_MOTION,
+                zbus::Variant::from(self.reduce_motion.to_string()),
+            ),
+            (
                 GNOME,
                 "color-scheme",
                 zbus::Variant::from(if self.dark() {
@@ -515,7 +520,7 @@ mod tests {
         };
         assert_eq!(
             s.read_all(vec![look::NAMESPACE.into()])[look::NAMESPACE].len(),
-            15
+            16
         );
         let text = |key| String::try_from(s.lookup(look::NAMESPACE, key).unwrap()).unwrap();
         assert_eq!(text(look::INTERFACE), "blue");
@@ -533,6 +538,7 @@ mod tests {
         assert_eq!(text(look::GLASS_INTENSITY), "42");
         assert_eq!(text(look::TEXT_SIZE), "100");
         assert_eq!(text(look::DOUBLE_CLICK_MS), "500");
+        assert_eq!(text(look::REDUCE_MOTION), "false");
         assert!(s.lookup(look::NAMESPACE, "color-scheme").is_err());
         let slow = crate::config::Config::parse("[metrics]\ndouble_click_ms = 900\n").unwrap();
         assert_eq!(
@@ -819,7 +825,7 @@ mod tests {
     }
 
     #[test]
-    fn reduce_motion_reaches_gtk_and_the_freedesktop_key_and_a_change_signals_both() {
+    fn reduce_motion_reaches_gtk_freedesktop_and_reprise_keys_and_a_change_signals_each() {
         let still = |on: bool| {
             let c = crate::config::Config::parse(&format!("[effects]\nreduce_motion = {on}\n"));
             Appearance::of(&c.unwrap())
@@ -837,6 +843,11 @@ mod tests {
             changed(&moving, &reduced),
             [
                 (NAMESPACE, "reduced-motion", zbus::Variant::U32(1)),
+                (
+                    look::NAMESPACE,
+                    look::REDUCE_MOTION,
+                    zbus::Variant::from("true".to_string())
+                ),
                 (GNOME, "enable-animations", zbus::Variant::Bool(false)),
             ]
         );

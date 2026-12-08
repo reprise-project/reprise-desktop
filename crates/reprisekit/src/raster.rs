@@ -53,6 +53,8 @@ pub struct Canvas {
     /// The host's clock and what moving parts asked of it ([`Canvas::set_clock`]); boxed, as
     /// only an active window's canvas carries it.
     motion: Option<Box<Motion>>,
+    /// Parts that move only for show keep still ([`Canvas::set_reduce_motion`]).
+    reduce_motion: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -182,6 +184,7 @@ impl Canvas {
             blink_only: false,
             reread: false,
             motion: None,
+            reduce_motion: false,
         }
     }
 
@@ -203,6 +206,7 @@ impl Canvas {
             blink_only: false,
             reread: false,
             motion: None,
+            reduce_motion: false,
         }
     }
 
@@ -228,6 +232,7 @@ impl Canvas {
         let mut c = Canvas::with_scale(width, height, self.scale);
         c.preedit = self.preedit.clone();
         c.set_clock(self.clock());
+        c.reduce_motion = self.reduce_motion;
         c
     }
 
@@ -315,6 +320,18 @@ impl Canvas {
 
     pub fn clock(&self) -> Option<Duration> {
         self.motion.as_ref().map(|m| m.clock)
+    }
+
+    /// `[effects] reduce_motion`: a part that moves only for show (a default button's pulse)
+    /// draws its resting look and asks for no frames. A running bar's glint and a level meter
+    /// still read [`Canvas::clock`], as docs/configuration.md keeps progress moving.
+    pub fn set_reduce_motion(&mut self, on: bool) {
+        self.reduce_motion = on;
+    }
+
+    /// The clock a part that moves only for show draws with: none under reduce motion.
+    pub fn show_clock(&self) -> Option<Duration> {
+        self.clock().filter(|_| !self.reduce_motion)
     }
 
     /// A frame the host draws without an event (a moving part's) changed what a screen reader

@@ -49,7 +49,10 @@ pub const TEXT_SIZE: &str = "text-size";
 /// `[metrics] double_click_ms` in force, in ms ("500").
 pub const DOUBLE_CLICK_MS: &str = "double-click-ms";
 
-const KEYS: [&str; 15] = [
+/// `[effects] reduce_motion`, `true` or `false`.
+pub const REDUCE_MOTION: &str = "reduce-motion";
+
+const KEYS: [&str; 16] = [
     INTERFACE,
     BLUE_VARIANT,
     MODE,
@@ -65,6 +68,7 @@ const KEYS: [&str; 15] = [
     FONT_ANTIALIAS,
     TEXT_SIZE,
     DOUBLE_CLICK_MS,
+    REDUCE_MOTION,
 ];
 
 /// The families a [`FONT_FAMILY`] value names, in order; none when it is empty.

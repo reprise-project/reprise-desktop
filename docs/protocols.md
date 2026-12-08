@@ -54,7 +54,7 @@ Virtual keyboard input acts like hardware keys, including key binds and menus, e
 - **Account.** Prompts to share your name, login and AccountsService picture (`file://` URI).
 - **DynamicLauncher.** Prompts with icon, editable name and web app URL, then writes to `~/.local/share/xdg-desktop-portal/applications` and links into `~/.local/share/applications`. `RequestInstallToken` is restricted to Reprise programs.
 
-The compositor serves **Settings** (light/dark, contrast, fonts, icons). `reprise-portals.conf` delegates **Secret** to `gnome-keyring`, **Print** to GTK, falls back to `wlr` for screen sharing, and sets no **Lockdown** backend (`[privacy] location` controls location).
+The compositor serves **Settings** (light/dark, contrast, fonts, icons), plus the look Reprise programs follow in the `org.reprise.appearance` namespace (`reprisebus::appearance`). `reprise-portals.conf` delegates **Secret** to `gnome-keyring`, **Print** to GTK, falls back to `wlr` for screen sharing, and sets no **Lockdown** backend (`[privacy] location` controls location).
 
 Reprise also hosts `org.freedesktop.Notifications`, `StatusNotifierWatcher`, `org.freedesktop.ScreenSaver` and the GeoClue2 agent. Explorer's `reprise-file-manager.service` hosts `org.freedesktop.FileManager1` (`ShowFolders`, `ShowItems`, `ShowItemProperties`). Reprise supports `com.canonical.Unity.LauncherEntry` (`progress`, `progress-visible`, `progress-paused`, `count`, `count-visible`, `urgent`) on matching task buttons.
 

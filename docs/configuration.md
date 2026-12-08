@@ -141,9 +141,9 @@ The device must hold an active connection while nearby (such as a phone connecte
 
 ## Reduce motion
 
-`[effects] reduce_motion = true` disables desktop animations, fades, slides, wallpaper crossfades, 3D switcher flight and smooth magnifier panning. Direct manipulation (window drags, trackpad swipes), progress dialogs, screen savers, slideshows, water/fluid wallpapers and `[idle] lock_fade` stay active.
+`[effects] reduce_motion = true` disables desktop animations, fades, slides, wallpaper crossfades, 3D switcher flight, smooth magnifier panning and the default button's pulse, in Reprise programs too. Direct manipulation (window drags, trackpad swipes), progress dialogs, screen savers, slideshows, water/fluid wallpapers and `[idle] lock_fade` stay active.
 
-Reprise also sets `org.freedesktop.appearance` `reduced-motion` to `1` and `org.gnome.desktop.interface` `enable-animations` to `false` in the settings portal. The login screen uses `[login] animation` separately.
+Reprise also sets `org.freedesktop.appearance` `reduced-motion` to `1`, `org.gnome.desktop.interface` `enable-animations` to `false` and `org.reprise.appearance` `reduce-motion` to `true` in the settings portal. Reprise programs follow the last one. The login screen uses `[login] animation` separately.
 
 ## Things to try
 

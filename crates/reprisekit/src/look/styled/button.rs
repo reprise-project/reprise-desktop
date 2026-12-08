@@ -106,9 +106,9 @@ pub fn draw_part_button(
 }
 
 /// A default button's face breathing towards its style's [`State::Pulse`] frame while the
-/// host's clock runs ([`Canvas::clock`]); a style without that frame keeps it still.
+/// host's clock runs ([`Canvas::show_clock`]); a style without that frame keeps it still.
 fn pulse(st: &Style, c: &mut Canvas, r: Rect, part: Part, s: i32) {
-    let Some(t) = c.clock() else {
+    let Some(t) = c.show_clock() else {
         return;
     };
     if !st
@@ -841,5 +841,43 @@ mod tests {
             }
         }
         crate::pins::check("glass/default_pulse", &got);
+    }
+
+    #[test]
+    fn under_reduce_motion_a_glass_default_button_keeps_its_resting_face_and_asks_no_frames() {
+        use crate::anim::PULSE_PERIOD;
+        let text = TextRenderer::load(&theme_for(Interface::Glass).fonts);
+        let theme = theme_for(Interface::Glass);
+        let p = theme.paint();
+        let draw = |clock: std::time::Duration, reduce: bool| {
+            let mut c = Canvas::new(80, 30);
+            c.fill_rect(c.bounds(), p.cs.button_face);
+            c.set_clock(Some(clock));
+            c.set_reduce_motion(reduce);
+            let r = Rect::new(2, 2, 75, 23);
+            draw_button(
+                &mut c,
+                &text,
+                &p,
+                r,
+                "",
+                true,
+                Interaction::Idle,
+                true,
+                false,
+                11,
+            );
+            c
+        };
+        let rest = draw(std::time::Duration::ZERO, false);
+        for t in [
+            std::time::Duration::ZERO,
+            PULSE_PERIOD / 4,
+            PULSE_PERIOD / 2,
+        ] {
+            let mut c = draw(t, true);
+            assert_eq!(c.pixels, rest.pixels, "{t:?}: the resting face");
+            assert_eq!(c.take_frame_ask(), None, "{t:?}: no frames asked");
+        }
     }
 }
