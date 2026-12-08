@@ -151,7 +151,15 @@ impl Explorer {
         }
         let tree_px = treeview::icon_px(ctx.theme.text);
         if std::mem::replace(&mut self.tree_places.px, tree_px) != tree_px {
-            foldertree::refetch_icons(&mut self.tree, &mut self.tree_places, &mut ctx.icons);
+            let world = self.tree_world();
+            foldertree::refetch_icons(
+                &mut self.tree,
+                &mut self.tree_places,
+                &mut ctx.icons,
+                &world.inputs(),
+                (world.px, world.scale),
+                &world.specials,
+            );
             self.refill_tree_art(ctx);
         }
         let pane_px = taskpane::icon_px(ctx.theme.text);

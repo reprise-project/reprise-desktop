@@ -11,7 +11,7 @@ use reprisekit::icontheme::IconCache;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// The place each tree node stands for, by `Node::id`, the nodes wearing a blank stand-in
@@ -187,7 +187,7 @@ fn unread(icons: &mut IconCache, name: &str, px: i32) -> Result<Option<Canvas>, 
 
 /// A folder node's own icon (`meta::folder_icon`) or special-folder icon, or a drive's kind's,
 /// read with its parent's children.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum Own {
     #[default]
     None,
@@ -207,10 +207,7 @@ impl Own {
         if inp.drive_mounts.contains(dir) || reprisefs::listing::is_mount_root(dir) {
             return Own::None;
         }
-        let special = specials
-            .iter()
-            .find(|(d, _)| d == dir)
-            .map(|(_, n)| n.to_string());
+        let special = special(dir, specials);
         match reprisefs::meta::folder_icon(dir) {
             Some(f) if f.starts_with('/') => Own::File(reprisekit::icontheme::decode_file(
                 std::path::Path::new(&f),
@@ -270,11 +267,21 @@ fn wear(places: &mut Places, place: &Place, own: &Own, icons: &mut IconCache) ->
 }
 
 /// Every node fetches its icons again from `icons`, now at another scale or size
-/// ([`Places::px`]). A folder's own, special-folder or drive icon gives way to the plain folder
-/// until its parent is filled again.
-pub fn refetch_icons(tree: &mut TreeView, places: &mut Places, icons: &mut IconCache) {
+/// ([`Places::px`]). A special folder among `specials` keeps its own or special icon
+/// ([`special_read`], files decoded at `art`); another folder's own or a drive's gives way to the
+/// plain folder until its parent is filled again.
+pub fn refetch_icons(
+    tree: &mut TreeView,
+    places: &mut Places,
+    icons: &mut IconCache,
+    inp: &Inputs,
+    art: (i32, i32),
+    specials: &[(PathBuf, &str)],
+) {
     places.waiting.clear();
-    walk_icons(&mut tree.roots, places, icons, &mut |_| Some(Own::None));
+    walk_icons(&mut tree.roots, places, icons, &mut |p| {
+        Some(special_read(p, inp, art, specials))
+    });
     land_heading(tree, places, icons, true);
 }
 
@@ -371,22 +378,30 @@ pub type Named = Vec<(String, Place)>;
 const FAVORITES_ICON: &str = "user-bookmarks";
 
 /// Build the navigation pane ([`treeview::Style::Nav`]): a Favorites heading, open, holding
-/// `favorites` (none of them opens), then a root per place of `groups` (Computer and the
-/// like), each closed and read when opened. The heading stands for no place: a click on it
-/// picks it and goes nowhere.
+/// `favorites` (none of them opens; a special folder among `specials` wears [`special_read`]'s
+/// icon, files decoded at `art`), then a root per place of `groups` (Computer and the like),
+/// each closed and read when opened. The heading stands for no place: a click on it picks it
+/// and goes nowhere.
+#[allow(clippy::too_many_arguments)]
 pub fn build_nav(
     tree: &mut TreeView,
     places: &mut Places,
     icons: &mut IconCache,
     favorites: Named,
     groups: Named,
+    inp: &Inputs,
+    art: (i32, i32),
+    specials: &[(PathBuf, &str)],
 ) {
     *places = Places {
         px: places.px,
         ..Places::default()
     };
     let kids = (favorites.into_iter())
-        .map(|(label, p)| tree_node(places, &label, p, false, &Own::None, icons))
+        .map(|(label, p)| {
+            let own = special_read(&p, inp, art, specials);
+            tree_node(places, &label, p, false, &own, icons)
+        })
         .collect();
     let mut heading = Node {
         label: tr!("folder-tree-favorites"),
@@ -403,6 +418,25 @@ pub fn build_nav(
         roots.push(tree_node(places, &label, p, opens, &Own::None, icons));
     }
     *tree = TreeView::new(roots, treeview::Style::Nav);
+}
+
+/// `dir`'s icon among `specials` (Downloads wears `folder-download`).
+fn special(dir: &Path, specials: &[(PathBuf, &str)]) -> Option<String> {
+    (specials.iter())
+        .find(|(d, _)| d == dir)
+        .map(|(_, n)| n.to_string())
+}
+
+/// A special folder's own icon or its icon among `specials`, read as [`Own::read`] reads a
+/// node's; None for any other place. Only a special folder is read: another may sit on a mount
+/// that never answers.
+fn special_read(place: &Place, inp: &Inputs, art: (i32, i32), specials: &[(PathBuf, &str)]) -> Own {
+    match place {
+        Place::Folder(dir) if special(dir, specials).is_some() => {
+            Own::read(place, inp, art, specials)
+        }
+        _ => Own::None,
+    }
 }
 
 /// The Favorites heading's icon, or none while it decodes ([`Places::heading`] waits on it).
@@ -1137,6 +1171,90 @@ mod tests {
             Some(vec![0, 1, 0]),
             "Computer's Home, moved up under Computer"
         );
+    }
+
+    #[test]
+    fn a_favorite_special_folder_wears_its_icon_or_its_own_and_a_rescale_keeps_the_special() {
+        let png = |argb: u32| {
+            let mut c = Canvas::new(16, 16);
+            c.pixels.fill(argb);
+            reprisekit::raster::to_png(&c)
+        };
+        let root = tempfile::tempdir().expect("a temp theme root");
+        let dir = root.path().join("t/16x16/places");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(dir.join("folder-download.png"), png(0xff20_8040)).expect("write");
+        let index = "[Icon Theme]\nName=t\nDirectories=16x16/places\n\n[16x16/places]\nSize=16\nType=Fixed\n";
+        std::fs::write(root.path().join("t/index.theme"), index).expect("write");
+        let home = tempfile::tempdir().expect("a temp home");
+        let [downloads, documents, projects] =
+            ["Downloads", "Documents", "Projects"].map(|d| home.path().join(d));
+        for d in [&downloads, &documents, &projects] {
+            std::fs::create_dir(d).expect("mkdir");
+        }
+        let own = home.path().join("own.png");
+        std::fs::write(&own, png(0xff40_5060)).expect("write");
+        let entry = format!("[Desktop Entry]\nIcon={}\n", own.display());
+        std::fs::write(documents.join(".directory"), entry).expect("write");
+        let specials = [
+            (downloads.clone(), "folder-download"),
+            (documents.clone(), "folder-documents"),
+        ];
+        let volumes = Snapshot::default();
+        let inp = Inputs {
+            show_hidden: true,
+            drives: &[],
+            volumes: &volumes,
+            shares: &[],
+            drive_mounts: &[],
+            portable: &[],
+            archives: None,
+        };
+        let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load(
+            "t",
+            &[root.path().to_path_buf()],
+        ));
+        let mut places = Places {
+            px: 16,
+            ..Places::default()
+        };
+        let mut tree = TreeView::new(Vec::new(), treeview::Style::Nav);
+        let favorites = [downloads, documents, projects]
+            .map(|d| (String::new(), Place::Folder(d)))
+            .to_vec();
+        build_nav(
+            &mut tree,
+            &mut places,
+            &mut icons,
+            favorites,
+            Vec::new(),
+            &inp,
+            (16, 1),
+            &specials,
+        );
+        let worn = |tree: &TreeView, i: usize| {
+            let n = &tree.roots[0].children[i];
+            n.icon.as_ref().map(|c| c.get(8, 8))
+        };
+        assert_eq!(
+            worn(&tree, 0),
+            Some(0xff20_8040),
+            "Downloads wears folder-download"
+        );
+        assert_eq!(
+            worn(&tree, 1),
+            Some(0xff40_5060),
+            "a folder's own icon wins"
+        );
+        let plain = reprisekit::art::standin::draw(&["folder"], 16, 1).get(8, 8);
+        assert_eq!(worn(&tree, 2), Some(plain), "a plain folder");
+        refetch_icons(&mut tree, &mut places, &mut icons, &inp, (16, 1), &specials);
+        assert_eq!(
+            worn(&tree, 0),
+            Some(0xff20_8040),
+            "a rescale keeps the special icon"
+        );
+        assert_eq!(worn(&tree, 1), Some(0xff40_5060), "and a folder's own");
     }
 
     #[test]

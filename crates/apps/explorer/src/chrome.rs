@@ -173,7 +173,15 @@ impl Explorer {
     /// from `ctx.icons`, now at another scale; what they show and their states stay.
     pub(crate) fn rescale_chrome(&mut self, ctx: &mut Ctx) {
         self.rewear_chrome(ctx);
-        crate::foldertree::refetch_icons(&mut self.tree, &mut self.tree_places, &mut ctx.icons);
+        let world = self.tree_world();
+        crate::foldertree::refetch_icons(
+            &mut self.tree,
+            &mut self.tree_places,
+            &mut ctx.icons,
+            &world.inputs(),
+            (world.px, world.scale),
+            &world.specials,
+        );
         self.refill_tree_art(ctx);
     }
 
