@@ -615,7 +615,8 @@ impl Config {
                 off.clear();
                 for name in v {
                     let Some(icon) = SystemIcon::from_name(&name) else {
-                        // A name a later build knows leaves the rest of the file readable.
+                        // Skipped, so a name from a later build leaves the rest of the file
+                        // readable; the tray's write keeps it.
                         static WARNED: AtomicBool = AtomicBool::new(false);
                         if !WARNED.swap(true, Relaxed) {
                             log::warn!(

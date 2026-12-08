@@ -866,6 +866,82 @@ fn a_system_icon_turned_off_leaves_the_bar_and_the_flyout_and_comes_back() {
     );
 }
 
+/// Customize's System icons opens the list as Customize's child. Its OK writes `icons_off`
+/// (keeping a name this build does not know) and takes the Volume item off the bar, the reload
+/// of the written file keeps it there, and a state file read later still notes the item.
+#[test]
+fn the_system_lists_ok_turns_an_item_off_through_the_write_and_the_reload() {
+    use crate::dialog::Outcome;
+    use reprisekit::trayart::{SystemIcon, Volume};
+    use std::os::fd::AsRawFd;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let dir = (h.state.config_path.parent().unwrap()).join("tray-system-list-ok");
+    std::fs::create_dir_all(&dir).unwrap();
+    h.state.config_path = dir.join("config.toml");
+    std::fs::write(
+        &h.state.config_path,
+        "[taskbar]\nicons_off = [\"futurething\"]\n",
+    )
+    .unwrap();
+    let (tx, wake, _heard) = super::headless(&mut h.state);
+    let mut volume = item("volume", false);
+    volume.art = Some(TrayArt::Volume(Volume::High));
+    tx.send(super::TrayEvent::Added(volume)).unwrap();
+    // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
+    let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
+    assert_eq!(wrote, 8);
+    h.dispatch();
+    let tray = |h: &crate::harness::Harness| {
+        let t = h.state.tray.as_ref().unwrap();
+        (t.items.len(), t.off.len())
+    };
+    assert_eq!(tray(&h), (1, 0), "Volume starts on the bar");
+
+    super::customize::customize(&mut h.state);
+    let customize = h.state.dialogs.views.last().expect("Customize").id;
+    h.state.apply_dialog(Outcome::TraySystemIcons);
+    let list = h.state.dialogs.views.last_mut().expect("the list");
+    assert_eq!(
+        list.parent,
+        Some(customize),
+        "the list is Customize's child"
+    );
+    let t = list.dialog.tray_mut().expect("the system icons' list");
+    let row = (t.entries.iter_mut()).find(|e| e.key == "volume").unwrap();
+    row.behaviour = Behaviour::Hide;
+    let picked = t.choices();
+    h.state.apply_dialog(Outcome::TrayChoices(picked));
+    let top = h.state.dialogs.views.last().map(|v| v.id);
+    assert_eq!(top, Some(customize), "OK closes only the list");
+    assert_eq!(h.state.config.taskbar.icons_off, [SystemIcon::Volume]);
+    assert_eq!(tray(&h), (0, 1), "Volume leaves the bar");
+
+    crate::configwrite::flush();
+    let text = std::fs::read_to_string(&h.state.config_path).unwrap();
+    assert!(
+        text.contains("icons_off = [\"volume\", \"futurething\"]"),
+        "{text}"
+    );
+    crate::configwatch::reload(&mut h.state, crate::config::Config::default());
+    assert_eq!(
+        tray(&h),
+        (1, 0),
+        "a file without the key brings Volume back"
+    );
+    let written = crate::config::Config::parse(&text).unwrap();
+    crate::configwatch::reload(&mut h.state, written);
+    assert_eq!(tray(&h), (0, 1), "the written file turns it off again");
+
+    super::take_saved(&mut h.state, &crate::state::Persisted::default());
+    let order = h.state.tray.as_ref().unwrap().order.keys();
+    assert_eq!(
+        order,
+        ["volume"],
+        "an item turned off keeps its place in the order"
+    );
+}
+
 #[test]
 fn ok_keeps_only_choices_away_from_auto_and_names_them() {
     let mut choices = BTreeMap::new();

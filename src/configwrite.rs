@@ -1,10 +1,11 @@
 //! What the compositor writes back into `config.toml`: switches the desktop
-//! flips (StickyKeys), the system icons after one is removed, the
-//! taskbar's edge and width after a drag, Always Open Here's window rules, and the Start menu's
+//! flips (StickyKeys), the system icons after one is removed, the tray icons
+//! turned off, the taskbar's edge and width after a drag, Always Open Here's window rules, and the Start menu's
 //! rows edited in place, as Settings writes them. The rest of the file stays
 //! byte-identical (`toml_edit` via `repriseconf`). The config watch reloads
 //! the write; for a setting already live it finds nothing to apply.
 
+use reprisekit::trayart::SystemIcon;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::mpsc::{Sender, channel};
@@ -47,6 +48,45 @@ pub fn save_value(path: &Path, key: repriseconf::Key, v: Value) {
 
 pub fn save_flag(path: &Path, key: repriseconf::Key, on: bool) {
     save_value(path, key, Value::from(on));
+}
+
+/// `text` with `[taskbar] icons_off` naming `off`, then the names of the old array this build
+/// does not know, so a later build's choices survive an OK here. Err when `text` is not TOML.
+pub fn set_icons_off(text: &str, off: &[SystemIcon]) -> Result<String, String> {
+    let doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let old = (doc.get("taskbar").and_then(|t| t.get("icons_off"))).and_then(Item::as_array);
+    let mut unknown: Vec<&str> = Vec::new();
+    for name in (old.into_iter().flatten()).filter_map(Value::as_str) {
+        if SystemIcon::from_name(name).is_none() && !unknown.contains(&name) {
+            unknown.push(name);
+        }
+    }
+    let names: Array = off.iter().map(|i| i.name()).chain(unknown).collect();
+    set_value(
+        text,
+        repriseconf::key("taskbar", "icons_off"),
+        Value::Array(names),
+    )
+}
+
+/// [`set_icons_off`] on `path`, queued as [`save_value`] queues.
+pub fn save_icons_off(path: &Path, off: Vec<SystemIcon>) {
+    let path = path.to_path_buf();
+    queue(Box::new(move || {
+        let saved = repriseconf::edit(&path, |text| set_icons_off(text, &off))
+            .map_err(|e| e.to_string())
+            .and_then(|r| r);
+        match saved {
+            Ok(_) => log::info!(
+                "config {}: saved taskbar.icons_off = {off:?}",
+                path.display()
+            ),
+            Err(e) => log::error!(
+                "config {}: {e}; taskbar.icons_off not saved",
+                path.display()
+            ),
+        }
+    }));
 }
 
 /// `text` with the top-level `system_icons` set to `icons`, placed before the first table. Err when `text` is not TOML.
@@ -166,6 +206,16 @@ pub fn save_open_here(path: &Path, app_id: String, rule: Option<crate::windowrul
     }));
 }
 
+/// Waits until every save queued before the call is written.
+#[cfg(test)]
+pub fn flush() {
+    let (tx, rx) = channel();
+    queue(Box::new(move || {
+        let _ = tx.send(());
+    }));
+    let _ = rx.recv();
+}
+
 fn queue(save: Save) {
     let writer = WRITER.get_or_init(|| {
         let (tx, rx) = channel::<Save>();
@@ -243,6 +293,22 @@ mod tests {
             ..Policy::default()
         };
         assert_eq!(set_recycle_bin(&out, &other).unwrap(), out);
+    }
+
+    #[test]
+    fn icons_off_keeps_the_names_this_build_does_not_know_after_the_picked_ones() {
+        let text = "# mine\n[taskbar]\n\
+                    icons_off = [\"clock\", \"futurething\", \"volume\", \"futurething\"]\n";
+        let out = set_icons_off(text, &[SystemIcon::Network]).unwrap();
+        assert!(out.starts_with("# mine\n[taskbar]\n"), "{out}");
+        assert!(
+            out.contains("icons_off = [\"network\", \"futurething\"]"),
+            "{out}"
+        );
+        let c = Config::parse(&out).unwrap();
+        assert_eq!(c.taskbar.icons_off, [SystemIcon::Network]);
+        let fresh = set_icons_off("", &[SystemIcon::Clock]).unwrap();
+        assert_eq!(fresh, "[taskbar]\nicons_off = [\"clock\"]\n");
     }
 
     #[test]
