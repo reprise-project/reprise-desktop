@@ -1,8 +1,8 @@
-use super::customize::{past_art, past_icon, refill_past, remember, repicture, reword};
+use super::customize::{live_icon, past_art, past_icon, refill_past, remember, repicture, reword};
 use super::icons::icon_sizes;
 use super::icons::pixmap_to_source;
 use super::menu::{SubmenuRequest, menu_items, strip_mnemonic};
-use super::place::{Change, Order, Place, arrange, merge_item, muted, shows_chevron};
+use super::place::{Change, Order, Place, arrange, merge_item, muted, placement, shows_chevron};
 use super::pointer::click_command;
 use crate::icontheme::IconCache;
 use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
@@ -222,6 +222,34 @@ fn an_open_customize_list_repictures_its_rows_for_a_new_interface() {
         *t.entries[1].icon,
         past_icon(&mut icons, Some(file), list)[..],
         "Classic draws the kept icon"
+    );
+}
+
+#[test]
+fn a_live_row_without_a_picture_of_its_own_shows_the_stand_in() {
+    let stand_in: Arc<[IconSource]> = vec![IconSource::from(Canvas::new(16, 16))].into();
+    let restart = TrayItem {
+        art: Some(TrayArt::Updates(reprisekit::trayart::Updates::Restart)),
+        ..item("updates", false)
+    };
+    assert_eq!(
+        live_icon(Interface::Classic, &restart, 16, &stand_in),
+        stand_in,
+        "an item whose icon name no theme holds"
+    );
+    let named = TrayItem {
+        named: vec![IconSource::from(Canvas::new(20, 20))].into(),
+        ..restart.clone()
+    };
+    assert_eq!(
+        live_icon(Interface::Classic, &named, 16, &stand_in),
+        named.named,
+        "its named icon"
+    );
+    assert_ne!(
+        live_icon(Interface::Glass, &restart, 16, &stand_in),
+        stand_in,
+        "Glass's own picture"
     );
 }
 
