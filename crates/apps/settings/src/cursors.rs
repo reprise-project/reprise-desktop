@@ -156,6 +156,13 @@ impl Pointers {
     ) -> Canvas {
         cells(pointers, self.size, (w, h), ground, self.scale)
     }
+
+    /// The height of a `w` x `h` preview their rows of cells fill, with half a cell to spare:
+    /// a preview cut to it keeps the same cells.
+    pub fn rows_height(&self, (w, h): (u32, u32)) -> u32 {
+        let (cell, _, rows) = grid(self.size, (w, h));
+        ((rows * cell + cell / 2) as u32).min(h)
+    }
 }
 
 /// The preview of `theme`'s pointers at `size`, read and drawn at once.
@@ -220,6 +227,20 @@ mod tests {
         c.fill_rect(Rect::new(0, 0, 14, 14), Color::rgb(0xFF, 0xFF, 0xFF));
         c.fill_rect(Rect::new(1, 1, 12, 12), Color::rgb(0, 0, 0));
         c
+    }
+
+    #[test]
+    fn the_rows_height_holds_every_cell_with_half_a_cell_to_spare() {
+        let at = (330, 204);
+        let rows = |size| Pointers::of("", size, at, 1).rows_height(at);
+        assert_eq!(
+            rows(0),
+            2 * 36 + 18,
+            "24 px pointers in 36 px cells, nine a row"
+        );
+        assert_eq!(rows(96), 204, "never past the preview");
+        let cut = (330, rows(0));
+        assert_eq!(grid(24, cut), grid(24, at), "the same cells once cut");
     }
 
     #[test]

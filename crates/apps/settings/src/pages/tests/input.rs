@@ -937,6 +937,26 @@ fn the_cursor_preview_grows_with_the_text() {
 }
 
 #[test]
+fn the_cursor_preview_and_its_group_are_cut_to_the_pointers_rows() {
+    let mut s = built();
+    let page = &mut s.pages[Page::Cursor.index()];
+    let u = reprisekit::theme::TextUnits::ONE;
+    assert_eq!(crate::pages::fit_preview(page, Area::MIN, u, 90), (330, 90));
+    assert_eq!(
+        rect(&s, Page::Cursor, CURSOR_PREVIEW),
+        Rect::new(32, 160, 334, 94)
+    );
+    let group = rect(&s, Page::Cursor, "cursor_preview_group");
+    assert_eq!((group.y, group.height), (138, 128));
+    let page = &mut s.pages[Page::Cursor.index()];
+    assert_eq!(
+        crate::pages::fit_preview(page, Area::MIN, u, 900),
+        preview_size(Area::MIN, u),
+        "never taller than the page leaves it"
+    );
+}
+
+#[test]
 fn an_empty_cursor_theme_is_the_default_row() {
     let sheet = with(&Settings::default());
     let page = &sheet.pages[Page::Cursor.index()];

@@ -1188,8 +1188,11 @@ impl SettingsApp {
                 read.map(|(p, read)| self.pointers.insert((p, read)).1.clone())
             }
         };
+        let (area, rows) = (self.area(), want.rows_height(size));
+        let page = &mut self.sheet.pages[Page::Cursor.index()];
+        let size = pages::fit_preview(page, area, self.units, rows);
         let pic = want.draw(read.as_deref().unwrap_or_default(), size, ground);
-        self.sheet.pages[Page::Cursor.index()].set_picture(pages::CURSOR_PREVIEW, pic);
+        page.set_picture(pages::CURSOR_PREVIEW, pic);
         self.preview_for = Some(key);
     }
 
