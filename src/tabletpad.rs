@@ -565,10 +565,12 @@ impl State {
         }
     }
 
+    /// Runs `a` for a pad button, counted as input to Reprise (`Turns`).
     pub(crate) fn pad_action(&mut self, a: &Action) {
         if self.console_holds_input() || self.inputproto.gated() {
             return;
         }
+        self.turns.input_to(None);
         self.run_action(a, 0);
     }
 

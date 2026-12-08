@@ -2145,11 +2145,12 @@ fn an_arriving_sheet_sits_under_resting_ones_and_over_leaving_ones() {
     assert_eq!(band(&stack[0].motion, false, done), Band::Resting);
 }
 
-#[test]
-fn a_notification_click_hands_its_program_a_token_that_raises_its_window() {
+/// Clicks a notification of process `pid`, then window `mail` asks to raise with the token the
+/// click handed the program, after a click into window `other` when `turned`: whether `mail`
+/// took the keyboard. One that did not flashes.
+fn raised_by_the_clicks_token(pid: i32, turned: bool) -> bool {
     use crate::tray::{TrayCommand, TrayEvent};
     use std::os::fd::AsRawFd;
-    const PID: i32 = i32::MAX - 637;
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let (tx, wake, heard) = crate::tray::headless(&mut h.state);
@@ -2160,7 +2161,7 @@ fn a_notification_click_hands_its_program_a_token_that_raises_its_window() {
 
     let mut n = note(7, "Mail");
     n.actions = vec![("default".into(), "Open".into())];
-    n.pid = Some(PID);
+    n.pid = Some(pid);
     tx.send(TrayEvent::Notify(n)).expect("send");
     // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
     let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
@@ -2174,13 +2175,25 @@ fn a_notification_click_hands_its_program_a_token_that_raises_its_window() {
             _ => None,
         })
         .expect("ActionInvoked carries a token");
+    if turned {
+        h.click_into(&mut c, other);
+    }
     c.activate(&token, mail);
     h.roundtrip(&mut c);
-    assert_eq!(
-        h.state.focused,
-        Some(mail.id),
-        "the token raises the window"
-    );
+    let raised = h.state.focused == Some(mail.id);
+    let flashing = h.state.win(mail.id).is_some_and(|w| w.attention.is_some());
+    assert!(raised || flashing, "a window left behind flashes");
+    raised
+}
+
+#[test]
+fn a_notification_click_hands_its_program_a_token_that_raises_its_window() {
+    assert!(raised_by_the_clicks_token(i32::MAX - 637, false));
+}
+
+#[test]
+fn a_notification_clicks_token_raises_nothing_after_a_click_into_another_window() {
+    assert!(!raised_by_the_clicks_token(i32::MAX - 907, true));
 }
 
 /// Clicks a notification with `desktop-entry` `hint`, then activates the `app_id` window of entry

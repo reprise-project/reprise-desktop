@@ -481,8 +481,12 @@ impl State {
     }
 
     /// Runs under the pointer's lock (no pointer calls). `dropped`: it landed on a
-    /// Reprise target, whose data is asked for from an idle.
+    /// Reprise target, whose data is asked for from an idle. Such a drop counts as input to
+    /// Reprise, as a press on the target would.
     pub fn drop_drag_ended(&mut self, source: &SeatSource, dropped: bool) {
+        if dropped {
+            self.turns.input_to(None);
+        }
         if self.field_drag_ended(source, dropped) {
             return;
         }
@@ -1099,6 +1103,28 @@ mod tests {
         );
         assert_eq!(heard(uris, None), (None, NONE));
         assert_eq!(heard(None, a(COPY)), (None, NONE));
+    }
+
+    #[test]
+    fn a_drop_on_a_reprise_target_is_input_to_reprise() {
+        use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
+        use wayland_client::Proxy;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let files = h.map_toplevel(&mut c, "test.files", 300, 200);
+        h.click_into(&mut c, files);
+        let theirs = c.data_source(&[dropdata::URI_LIST], b"file:///tmp/a\r\n");
+        h.roundtrip(&mut c);
+        let ours: WlDataSource = (c.server)
+            .object_from_protocol_id(&h.state.dh, theirs.id().protocol_id())
+            .expect("the server's source");
+        let source = SeatSource::new(crate::dnd::Origin::Client(ours));
+        let before = h.state.turns.count();
+        h.state.drop_drag_ended(&source, false);
+        assert_eq!(h.state.turns.count(), before, "a drop on a program");
+        h.state.drop_drag_ended(&source, true);
+        assert_eq!(h.state.turns.count(), before + 1);
     }
 
     #[test]

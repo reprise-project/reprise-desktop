@@ -154,7 +154,8 @@ pub fn start_locker(state: &mut State) -> bool {
     if cmd.is_empty() || !state.console_locked() {
         return false;
     }
-    if !crate::spawn::spawn(&cmd, &state.env, None) {
+    let bare = crate::spawn::Launch::bare(state.turns.at_act());
+    if !crate::spawn::spawn(&cmd, &state.env, Some(&bare)) {
         return false;
     }
     if let Some(l) = state.lock.console.as_mut() {

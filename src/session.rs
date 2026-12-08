@@ -1292,7 +1292,14 @@ fn restore_now(state: &mut State, autostarted: &[Entry]) {
     for (s, (argvs, id, dir)) in started.iter().zip(&argvs) {
         log::info!("session: restoring {} ({id})", s.app_id);
         for argv in argvs {
-            crate::spawn::spawn_argv_in(argv, Some(&id.app_id()), dir.as_deref(), &state.env, None);
+            let bare = crate::spawn::Launch::at_login();
+            crate::spawn::spawn_argv_in(
+                argv,
+                Some(&id.app_id()),
+                dir.as_deref(),
+                &state.env,
+                Some(&bare),
+            );
         }
     }
     await_windows(state, &started, now);
@@ -1354,7 +1361,8 @@ pub fn settle_restart(state: &mut State, app_id: &str) {
             return TimeoutAction::Drop;
         };
         for _ in 0..n {
-            crate::spawn::spawn_argv_in(&argv, Some(&e.id.app_id()), e.path.as_deref(), &state.env, None);
+            let bare = crate::spawn::Launch::at_login();
+            crate::spawn::spawn_argv_in(&argv, Some(&e.id.app_id()), e.path.as_deref(), &state.env, Some(&bare));
         }
         state.session.restoring.restarted(&app, n);
         TimeoutAction::Drop

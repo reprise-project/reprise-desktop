@@ -429,7 +429,8 @@ fn output_within(cmd: &mut std::process::Command, limit: Duration) -> Result<Vec
     }
 }
 
-/// Start `e`; its pid, None when it did not start (logged).
+/// Start `e` as at login ([`crate::spawn::Launch::at_login`]); its pid, None when it did not
+/// start (logged).
 fn launch(e: &Entry, terminal: &str, env: &crate::spawn::SessionEnv) -> Option<u32> {
     log::info!("autostart: {}", e.id);
     let argv = match e.argv(terminal) {
@@ -443,7 +444,9 @@ fn launch(e: &Entry, terminal: &str, env: &crate::spawn::SessionEnv) -> Option<u
         }
     };
     let app = reprisefs::apps::AppId::new(&e.id);
-    match crate::spawn::try_spawn_argv_in(&argv, app.as_ref(), e.path.as_deref(), env, None) {
+    let bare = crate::spawn::Launch::at_login();
+    match crate::spawn::try_spawn_argv_in(&argv, app.as_ref(), e.path.as_deref(), env, Some(&bare))
+    {
         Ok(pid) => pid,
         Err(err) => {
             log::error!("autostart: {}: {err}", e.id);
@@ -735,6 +738,21 @@ mod tests {
 
     fn killed(pid: u32) -> Ended {
         Ended { pid, clean: false }
+    }
+
+    #[test]
+    fn a_helper_restarted_after_the_user_turned_is_stamped_as_at_login() {
+        const PID: i32 = i32::MAX - 917;
+        crate::spawn::record_as(PID);
+        let mut h = crate::harness::Harness::new();
+        h.state.helpers.reread = |_| vec![helper("reprise-sound")];
+        h.state.helpers.watch(41, helper("reprise-sound"));
+        h.state.turns.input_to(None);
+        helpers_ended(&mut h.state, &[killed(41)]);
+        h.until("the restart", |_| !crate::spawn::recorded().is_empty());
+        let login = crate::activation::LOGIN_TURNS;
+        let launch = crate::mapfocus::take_recorded_launch(&[PID], None, login);
+        assert_eq!(launch.map(|l| l.turns), Some(login));
     }
 
     #[test]

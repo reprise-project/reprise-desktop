@@ -1,4 +1,4 @@
-//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's, and the key box of a network the user is joining, included), is the prompter's first window while reprise-netagent's grant is armed (5 s at most, ended with its prompt), whichever program asked the prompter for it, and the network program or its agent holds the keyboard ([`KeyringGrant::map`]), is a modal box of a `[focus] prompts` program right after the user's input ([`runs_listed_prompt`], [`PROMPT_INPUT`]), or nothing has focus. A sticky note is the exception: it takes the keyboard only with a token, so one restored at login or read late never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
+//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program and the user has not turned since, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's, and the key box of a network the user is joining, included), is the prompter's first window while reprise-netagent's grant is armed (5 s at most, ended with its prompt), whichever program asked the prompter for it, and the network program or its agent holds the keyboard ([`KeyringGrant::map`]), is a modal box of a `[focus] prompts` program right after the user's input ([`runs_listed_prompt`], [`PROMPT_INPUT`]), or nothing has focus. A sticky note is the exception: it takes the keyboard only with a token, so one restored at login or read late never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
 
 use crate::mutex::lock;
 use crate::window::WindowId;
@@ -13,28 +13,18 @@ pub const LAUNCH_GRACE: Duration = Duration::from_secs(30);
 pub struct Launch {
     pub pid: i32,
     pub at: Instant,
-    /// The user's turn count (`activation::Turns`) when Reprise asked the running process `pid` to
-    /// act; `None` for a process just started, by Reprise or by the ask.
-    pub turns: Option<u64>,
+    /// The user's turn count (`activation::Turns`) when Reprise started or asked `pid`; its
+    /// windows take the launch only while the count is unchanged.
+    pub turns: u64,
 }
 
 /// Every launch still within `LAUNCH_GRACE` that has not mapped a window.
 /// A static rather than a `Server` field so `spawn` can record into it.
 static LAUNCHES: Mutex<Vec<Launch>> = Mutex::new(Vec::new());
 
-/// Records `pid`, a process Reprise just started.
-pub fn grant(pid: i32) {
-    record(pid, None);
-}
-
-/// Records `pid`, a running process Reprise just asked to act (a tray click, a notification
-/// action, a search result) at turn count `turns`: its own next window takes the focus only while
-/// the count is unchanged, a process it starts within the whole grace.
-pub fn grant_asked(pid: i32, turns: u64) {
-    record(pid, Some(turns));
-}
-
-fn record(pid: i32, turns: Option<u64>) {
+/// Records `pid`, a process Reprise just started, or a running one it asked to act (a tray click,
+/// a notification action, a search result), at the user's turn count `turns` ([`Launch::turns`]).
+pub fn grant(pid: i32, turns: u64) {
     if pid <= 0 {
         return;
     }
@@ -49,9 +39,9 @@ fn record(pid: i32, turns: Option<u64>) {
 }
 
 /// Drop the expired launches and take the one `lineage` or `session` names, at turn count `turns`.
-/// An asked process's own window uses up its launch either way, so after a turn neither it nor the
-/// processes it starts keep it. Every child Reprise starts leads its own session, so `session`
-/// still names the launch once the process between has exited.
+/// A launch the user turned away from since is dropped by the first window that names it, so
+/// neither its process nor the processes it starts take it later. Every child Reprise starts leads
+/// its own session, so `session` still names the launch once the process between has exited.
 pub fn take_launch(
     launches: &mut Vec<Launch>,
     lineage: &[i32],
@@ -59,10 +49,9 @@ pub fn take_launch(
     turns: u64,
     now: Instant,
 ) -> Option<Launch> {
-    let own = |l: &Launch| lineage.first() == Some(&l.pid);
-    let refused = |l: &Launch| own(l) && l.turns.is_some_and(|t| t != turns);
-    launches.retain(|l| now.duration_since(l.at) < LAUNCH_GRACE && !refused(l));
     let named = |l: &Launch| lineage.contains(&l.pid) || session == Some(l.pid);
+    let refused = |l: &Launch| named(l) && l.turns != turns;
+    launches.retain(|l| now.duration_since(l.at) < LAUNCH_GRACE && !refused(l));
     let i = launches.iter().position(named)?;
     Some(launches.remove(i))
 }
@@ -72,14 +61,13 @@ pub fn take_recorded_launch(lineage: &[i32], session: Option<i32>, turns: u64) -
     take_launch(&mut v, lineage, session, turns, Instant::now())
 }
 
-/// Hand a taken launch back, keeping its time: its window withdrew while
-/// it still had the focus, so the program's next window takes the focus
-/// in its place. Many X11 toolkits map a first window, then unmap it and
-/// map the real one.
-pub fn give_back(launch: Launch) {
+/// Hand a taken launch back at turn count `turns`, keeping its time: its window withdrew while it
+/// still had the focus, so every turn since went to its program or to Reprise. The program's next
+/// window (after a toolkit's first map, a splash, a chooser) takes the focus in its place.
+pub fn give_back(launch: Launch, turns: u64) {
     let mut v = lock(&LAUNCHES);
     if Instant::now().duration_since(launch.at) < LAUNCH_GRACE {
-        v.push(launch);
+        v.push(Launch { turns, ..launch });
     }
 }
 
@@ -1108,14 +1096,14 @@ mod tests {
         let mut v = vec![Launch {
             pid: 42,
             at: t0,
-            turns: None,
+            turns: 0,
         }];
         assert_eq!(
             take_launch(&mut v, &[43, 42], None, 0, t0),
             Some(Launch {
                 pid: 42,
                 at: t0,
-                turns: None,
+                turns: 0,
             }),
             "the child matches"
         );
@@ -1130,14 +1118,14 @@ mod tests {
     fn a_launch_handed_back_is_taken_by_the_next_window() {
         // A pid no other test grants: the recorded launches are shared.
         let pid = 900_001;
-        grant(pid);
+        grant(pid, 0);
         let first = take_recorded_launch(&[pid], None, 0).expect("the first window takes it");
         assert_eq!(take_recorded_launch(&[pid], None, 0), None, "taken already");
-        give_back(first);
+        give_back(first, 2);
         assert_eq!(
-            take_recorded_launch(&[pid], None, 0),
-            Some(first),
-            "the next window takes the launch back with its time"
+            take_recorded_launch(&[pid], None, 2),
+            Some(Launch { turns: 2, ..first }),
+            "the next window takes the launch back with its time, at the count it was handed back"
         );
     }
 
@@ -1147,7 +1135,7 @@ mod tests {
         let mut v = vec![Launch {
             pid: 42,
             at: t0,
-            turns: None,
+            turns: 0,
         }];
         assert!(
             take_launch(&mut v, &[43, 1], Some(42), 0, t0).is_some(),
@@ -1161,7 +1149,7 @@ mod tests {
         let mut v = vec![Launch {
             pid: 42,
             at: t0,
-            turns: None,
+            turns: 0,
         }];
         let late = t0 + LAUNCH_GRACE;
         assert_eq!(
@@ -1173,24 +1161,23 @@ mod tests {
     }
 
     #[test]
-    fn an_asked_process_own_window_takes_its_launch_only_while_the_turns_are_unchanged() {
+    fn a_launch_is_taken_only_while_the_turns_are_unchanged() {
         let t0 = Instant::now();
-        let asked = Launch {
+        let launch = Launch {
             pid: 42,
             at: t0,
-            turns: Some(3),
+            turns: 3,
         };
-        let mut v = vec![asked];
-        assert_eq!(
-            take_launch(&mut v, &[43, 42], None, 4, t0),
-            Some(asked),
-            "a process it starts first keeps the grace"
-        );
-        let mut v = vec![asked];
-        assert_eq!(take_launch(&mut v, &[42], None, 4, t0), None, "turned");
-        assert!(v.is_empty(), "its own window used it up");
-        let mut v = vec![asked];
-        assert_eq!(take_launch(&mut v, &[42], None, 3, t0), Some(asked));
+        let mut v = vec![launch];
+        assert_eq!(take_launch(&mut v, &[42], None, 3, t0), Some(launch));
+        for lineage in [&[42][..], &[43, 42]] {
+            let mut v = vec![launch];
+            assert_eq!(take_launch(&mut v, lineage, None, 4, t0), None, "turned");
+            assert!(v.is_empty(), "{lineage:?} used it up");
+        }
+        let mut v = vec![launch];
+        assert_eq!(take_launch(&mut v, &[44], None, 4, t0), None);
+        assert_eq!(v, [launch], "a window it does not name leaves it alone");
     }
 
     #[test]

@@ -180,12 +180,12 @@ pub enum Open {
 impl State {
     /// Opens `what` of provider `p` for `query`, off the loop. The user just picked it, so its
     /// program may raise a window it has ([`crate::activation::Raises`]) and the provider's
-    /// process may give its next new window focus: a running one until the user turns
-    /// ([`crate::mapfocus::grant_asked`]), one the call starts as a launch.
+    /// process may give its next new window focus until the user turns, a running one and one the
+    /// call starts alike ([`crate::mapfocus::grant`]).
     pub fn open_provider(&mut self, p: &Provider, what: Open, query: &str) {
         let stamp = self.picked_provider(p, &what);
         let (addr, terms) = (p.addr.clone(), bus::terms(query));
-        let turns = self.turns.count();
+        let turns = self.turns.at_act();
         let back = self.fsjobs.sender();
         let started = std::thread::Builder::new()
             .name("search-provider-open".into())
@@ -197,7 +197,7 @@ impl State {
                     // A failed lookup leaves the app-only grant, which follows the turns.
                     let owner = owner_pid(&conn, &addr).await;
                     match owner {
-                        Ok(Some(pid)) => crate::mapfocus::grant_asked(pid, turns),
+                        Ok(Some(pid)) => crate::mapfocus::grant(pid, turns),
                         Ok(None) => {}
                         Err(ref e) => log::warn!("search provider {}: owner: {e}", addr.bus_name),
                     }
@@ -216,7 +216,7 @@ impl State {
                     } else if matches!(owner, Ok(None))
                         && let Ok(Some(pid)) = owner_pid(&conn, &addr).await
                     {
-                        crate::mapfocus::grant(pid);
+                        crate::mapfocus::grant(pid, turns);
                     }
                 })
             });
