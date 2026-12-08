@@ -19,7 +19,7 @@ use super::system::{
 };
 use super::{
     BOUNCE_DELAY, CURSOR_FIXED_ROWS, DEBUG_IN_CAPTURES, DEBUG_OVERLAY, DELAY_MAX, DELAY_MIN,
-    DOUBLE_CLICK, GTK_FIXED_ROWS, KB_ADD, KB_CAPS, KB_COMPOSE, KB_LAYOUTS, KB_REMOVE,
+    DOUBLE_CLICK, GTK_FIXED_ROWS, KB_ADD, KB_CAPS, KB_COMPOSE, KB_LAYOUTS, KB_MODEL, KB_REMOVE,
     KB_SWITCH_NOTE, KB_UP, KELVIN_MAX, KELVIN_MIN, KELVIN_STEP, MK_ACCEL, MK_SPEED,
     PRIVACY_LOCATION, SCROLL_SPEED, SPEED_STEPS, Steps, THUMBNAILERS, THUMBS, THUMBS_MB,
     THUMBS_SIZE, TRAY_CUSTOMIZE, WATER, WATER_STYLE, speed_text,
@@ -367,7 +367,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Flag("reduce_motion", lens!(reduce_motion)),
         Bind::Flag(crate::magnifierpage::REDUCE_MOTION, lens!(reduce_motion)),
         Bind::Steps("double_click_ms", lens!(double_click_ms), DOUBLE_CLICK),
-        Bind::Text("kb_model", lens!(kb_model)),
+        Bind::Choice(KB_MODEL, lens!(kb_model)),
         Bind::Text("kb_options", lens!(kb_options)),
         Bind::XkbOption(KB_COMPOSE, lens!(kb_options), &COMPOSE_KEY),
         Bind::XkbOption(KB_CAPS, lens!(kb_options), &CAPS_LOCK),

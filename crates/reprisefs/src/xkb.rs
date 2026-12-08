@@ -1,6 +1,7 @@
 //! The keyboard layouts xkeyboard-config knows, read from its registry
 //! (`rules/<rules>.xml`): each layout's code, short name, description and
-//! variants. Also the `[keyboard] layout`/`variant` pair as (layout, variant) list.
+//! variants, and its keyboard models. Also the `[keyboard] layout`/`variant` pair as (layout,
+//! variant) list.
 
 use std::path::PathBuf;
 
@@ -24,6 +25,13 @@ pub struct Variant {
     pub description: String,
 }
 
+/// A keyboard model: the code `[keyboard] model` names ("pc105") and its description.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Model {
+    pub name: String,
+    pub description: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Described {
     pub short: String,
@@ -41,14 +49,37 @@ pub fn registry_path(rules: &str) -> PathBuf {
 }
 
 pub fn load(rules: &str) -> Vec<Layout> {
+    read(rules).map_or_else(Vec::new, |xml| parse(&xml))
+}
+
+/// [`load`] with the registry's keyboard models ([`parse_models`]).
+pub fn load_with_models(rules: &str) -> (Vec<Layout>, Vec<Model>) {
+    read(rules).map_or_else(Default::default, |xml| (parse(&xml), parse_models(&xml)))
+}
+
+fn read(rules: &str) -> Option<String> {
     let path = registry_path(rules);
-    match std::fs::read_to_string(&path) {
-        Ok(xml) => parse(&xml),
-        Err(e) => {
-            log::warn!("xkb registry {}: {e}", path.display());
-            Vec::new()
-        }
-    }
+    std::fs::read_to_string(&path)
+        .inspect_err(|e| log::warn!("xkb registry {}: {e}", path.display()))
+        .ok()
+}
+
+/// The registry's keyboard models, in its order.
+pub fn parse_models(xml: &str) -> Vec<Model> {
+    let xml = strip_comments(xml);
+    let Some(list) = blocks(&xml, "modelList").into_iter().next() else {
+        return Vec::new();
+    };
+    blocks(list, "model")
+        .into_iter()
+        .filter_map(|block| {
+            let item = blocks(block, "configItem").into_iter().next()?;
+            Some(Model {
+                name: text(item, "name")?,
+                description: text(item, "description").unwrap_or_default(),
+            })
+        })
+        .collect()
 }
 
 pub fn parse(xml: &str) -> Vec<Layout> {
@@ -234,6 +265,19 @@ mod tests {
   </optionList>
 </xkbConfigRegistry>
 "#;
+
+    #[test]
+    fn the_model_list_parses_apart_from_the_layouts() {
+        assert_eq!(
+            parse_models(XML),
+            [Model {
+                name: "pc105".into(),
+                description: "Generic 105-key PC".into()
+            }]
+        );
+        assert_eq!(parse(XML).len(), 2, "no model among the layouts");
+        assert_eq!(parse_models("<xkbConfigRegistry/>"), []);
+    }
 
     #[test]
     fn the_layout_list_parses_with_its_variants() {

@@ -780,6 +780,7 @@ impl SettingsApp {
             cursor_themes: &[],
             sound_themes: &[],
             layouts: &[],
+            models: &[],
             system_layout: &self.system_layout,
             heads: &[],
         };
@@ -933,7 +934,7 @@ impl SettingsApp {
             });
         let loaded = model::load(&text);
         let in_file = model::keys_in(&text);
-        let xkb = reprisefs::xkb::load("");
+        let (xkb, models) = reprisefs::xkb::load_with_models("");
         let mut sheet = registry::sheet(
             &loaded,
             &registry::Sources {
@@ -943,6 +944,7 @@ impl SettingsApp {
                 cursor_themes: &themes.cursors,
                 sound_themes: &themes.sounds,
                 layouts: &xkb,
+                models: &models,
                 system_layout: &system_layout,
                 heads: &[],
             },

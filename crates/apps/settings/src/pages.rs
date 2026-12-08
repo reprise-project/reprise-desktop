@@ -427,6 +427,8 @@ pub const KB_UP: &str = "kb_up";
 /// The Compose key and Caps Lock drop-downs, each editing its part of `[keyboard] options`.
 pub const KB_COMPOSE: &str = "kb_compose";
 pub const KB_CAPS: &str = "kb_caps";
+/// The keyboard model combo, its rows standing for `[keyboard] model` codes.
+pub const KB_MODEL: &str = "kb_model";
 /// The note under the Layouts list naming the keys that switch layouts ([`show_keys`]).
 pub const KB_SWITCH_NOTE: &str = "kb_switch_note";
 

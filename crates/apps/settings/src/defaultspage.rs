@@ -1140,6 +1140,7 @@ pub(crate) mod tests {
                 cursor_themes: &[],
                 sound_themes: &[],
                 layouts: &[],
+                models: &[],
                 system_layout: "us",
                 heads: &[],
             },

@@ -40,6 +40,7 @@ fn with(s: &Settings) -> PropSheet {
             cursor_themes: &cursor_themes(),
             sound_themes: &sound_themes(),
             layouts: &reg(),
+            models: &models(),
             system_layout: "us",
             heads: &[crate::displaypage::test_head("eDP-1")],
         },
@@ -419,6 +420,15 @@ fn reg() -> Vec<Layout> {
          <layout><configItem><name>hu</name><shortDescription>hu</shortDescription>\
          <description>Hungarian</description></configItem></layout>\
          </layoutList>",
+    )
+}
+
+fn models() -> Vec<reprisefs::xkb::Model> {
+    reprisefs::xkb::parse_models(
+        "<modelList>\
+         <model><configItem><name>pc105</name><description>Generic 105-key PC</description></configItem></model>\
+         <model><configItem><name>applealu_ansi</name><description>Apple Aluminium (ANSI)</description></configItem></model>\
+         </modelList>",
     )
 }
 

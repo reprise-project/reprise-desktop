@@ -281,6 +281,7 @@ fn the_bell_and_the_sound_theme_write_their_keys() {
             cursor_themes: &[],
             sound_themes: &themes,
             layouts: &[],
+            models: &[],
             system_layout: "us",
             heads: &[],
         },
