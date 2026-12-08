@@ -225,11 +225,9 @@ impl TaskbarLayout {
         let pitch = icon + shape.tray_gap;
         let arrow = shape.tray_arrow.filter(|_| chevron);
         let shown_n = tray_count as i32;
-        // Without a clock the well ends as far past the last cell as it starts before the first.
-        let gap = if clock_w == 0 { shape.well_lead } else { 6 };
-        let meter =
-            meter_size.map(|(w, _)| Rect::new(clock.x - gap - w, shape.button_top, w, btn_h));
-        let foot = meter.map_or(clock.x - gap, |r| r.x - 4);
+        let (tail, gap) = tray_tail(shape, clock_w == 0, clock.x, end);
+        let meter = meter_size.map(|(w, _)| Rect::new(tail - gap - w, shape.button_top, w, btn_h));
+        let foot = meter.map_or(tail - gap, |r| r.x - 4);
         let cell_x = |k: i32| foot - icon - k * pitch;
         let q = shape.quick_w();
         let quick_w = quick_count as i32 * q;
@@ -488,8 +486,9 @@ impl TaskbarLayout {
             shape.side_tray_inset
         };
         let per_row = ((room - 2 * margin + shape.tray_gap) / pitch).max(1);
-        let meter = meter_size.map(|(_, h)| Rect::new(left, clock_r.y - 6 - h, room, h));
-        let foot = meter.map_or(clock_r.y - 6, |r| r.y - 4);
+        let (tail, gap) = tray_tail(shape, clock_h == 0, clock_r.y, end);
+        let meter = meter_size.map(|(_, h)| Rect::new(left, tail - gap - h, room, h));
+        let foot = meter.map_or(tail - gap, |r| r.y - 4);
         // An open run lays the hidden cells ahead of the shown ones, so the grid grows up from the clock.
         let arrow = shape.tray_arrow.filter(|_| chevron);
         let q = shape.quick_w();
@@ -1087,6 +1086,18 @@ impl TaskbarLayout {
                 first_width: self.bands.first_width.map(|w| w * n),
             },
         }
+    }
+}
+
+/// Where the tray's row or grid ends along the bar, and the gap it keeps before that: 6 px before
+/// the clock at `clock`; without a clock, `well_lead` before the well's end (`end` in a
+/// full-height well). With no tray arrow leading the cells, the well then ends as far past the
+/// last cell as it starts before the first.
+fn tray_tail(shape: &TaskbarShape, off: bool, clock: i32, end: i32) -> (i32, i32) {
+    match off {
+        false => (clock, 6),
+        true if shape.well_full_height => (end, shape.well_lead),
+        true => (clock, shape.well_lead),
     }
 }
 
