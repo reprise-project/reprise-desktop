@@ -3042,9 +3042,10 @@ fn call_shell(
     })
 }
 
-/// The error names `CriticalTurnOff`, `Restart`, `ShowRun`, `ToggleScreenRecording`, `LogOff`
-/// and `Disconnect` from another peer on `bus` answer (None for a reply), and how many tray
-/// events they sent, with the tray reading processes under `proc`.
+/// The error names `CriticalTurnOff`, `Restart`, `ShowRun`, `ToggleScreenRecording`,
+/// `ToggleMagnifier`, `ShowScreenshotPicker`, `LogOff` and `Disconnect` from another peer on
+/// `bus` answer (None for a reply), and how many tray events they sent, with the tray reading
+/// processes under `proc`.
 fn shell_calls(
     bus: &reprisebus::testbus::Bus,
     proc: &std::path::Path,
@@ -3059,7 +3060,11 @@ fn shell_calls(
         let mut n = 0;
         loop {
             match received.recv_timeout(Duration::from_millis(20)) {
-                Ok(TrayEvent::LogOff { reply, .. } | TrayEvent::Disconnect { reply, .. }) => {
+                Ok(
+                    TrayEvent::LogOff { reply, .. }
+                    | TrayEvent::Disconnect { reply, .. }
+                    | TrayEvent::OnScreen { reply, .. },
+                ) => {
                     let _ = reply.try_send(true);
                     n += 1;
                 }
@@ -3081,9 +3086,9 @@ fn shell_calls(
             ("CriticalTurnOff", None),
             ("Restart", None),
             ("ShowRun", None),
-            ("ToggleScreenRecording", None),
-            ("ToggleMagnifier", None),
-            ("ShowScreenshotPicker", None),
+            ("ToggleScreenRecording", Some("7")),
+            ("ToggleMagnifier", Some("7")),
+            ("ShowScreenshotPicker", Some("7")),
             ("LogOff", Some("7")),
             ("Disconnect", Some("7")),
         ],

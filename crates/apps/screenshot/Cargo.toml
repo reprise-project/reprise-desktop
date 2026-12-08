@@ -1,0 +1,15 @@
+[package]
+name = "reprise-screenshot"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "Screenshot: opens the screenshot picker, as the screenshot-region bind does"
+
+[lints]
+workspace = true
+
+[dependencies]
+reprisebus = { path = "../../reprisebus" }
