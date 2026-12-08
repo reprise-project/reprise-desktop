@@ -393,6 +393,8 @@ pub struct Explorer {
     /// The folder read the address bar's completion asked for.
     address_job: repriseapp::pathjob::PathJob,
     pub address_places: Vec<Place>,
+    /// The place the address drop's rows were built for ([`Explorer::sync_address_rows`]).
+    address_rows_for: Option<Place>,
     /// A breadcrumb chevron menu's subfolder read still out ([`Explorer::open_crumb_menu`]).
     pub(crate) crumb_menu: Option<chrome::CrumbMenu>,
     pub(crate) search: search::Search,
@@ -1058,6 +1060,7 @@ impl Explorer {
             shell_min_w: 0,
             address_job: Default::default(),
             address_places: Vec::new(),
+            address_rows_for: None,
             crumb_menu: None,
             search: search::Search::default(),
             opened_to_search: false,
@@ -2273,6 +2276,9 @@ impl Explorer {
         }
         let relisted = place == self.place;
         self.place = place.clone();
+        if !relisted {
+            self.refill_address_rows(ctx);
+        }
         self.tabs.set_label(self.title_of(&place));
         self.wear_tab_icons(ctx);
         self.resort();
@@ -3517,6 +3523,7 @@ impl Explorer {
         let mut reply = route(self, win, ev, ctx);
         self.sync_tree_watch(ctx);
         reply.redraw |= self.sync_search_crumb();
+        reply.redraw |= self.sync_address_rows(ctx);
         reply.redraw |= self.sync_view_keyboard();
         // The task pane draws its focus rectangle only while it holds the keyboard.
         if self.focus != Focus::Tasks {

@@ -110,10 +110,11 @@ impl Explorer {
     /// With `keep_typed` (the drives or shares changed under it), an edit made while the field has
     /// the keyboard stays ([`Explorer::address_edited`]).
     pub(crate) fn build_address(&mut self, ctx: &mut Ctx, keep_typed: bool) {
-        let (rows, places) = self.address_rows(ctx);
+        let (rows, places, here) = self.address_rows(ctx);
         let go = self.go_icon(ctx);
-        let old = std::mem::replace(&mut self.address, AddressBar::new(rows, 0, go));
+        let old = std::mem::replace(&mut self.address, AddressBar::new(rows, here, go));
         self.address_places = places;
+        self.address_rows_for = Some(self.place.clone());
         let icon = address_icon(
             &mut self.chrome_waits,
             &mut ctx.icons,
@@ -133,7 +134,34 @@ impl Explorer {
         }
     }
 
-    fn address_rows(&mut self, ctx: &mut Ctx) -> (Vec<ListItem>, Vec<Place>) {
+    /// The address drop's rows again, for a window gone to another place, unless the list is
+    /// open: [`Explorer::sync_address_rows`] then refills them once it closes.
+    pub(crate) fn refill_address_rows(&mut self, ctx: &mut Ctx) {
+        if self.address.combo.open.is_some() {
+            return;
+        }
+        let (rows, places, here) = self.address_rows(ctx);
+        let combo = &mut self.address.combo;
+        (combo.rows, combo.top, combo.selected) = (rows.len().max(1), 0, here);
+        combo.items = rows;
+        self.address_places = places;
+        self.address_rows_for = Some(self.place.clone());
+    }
+
+    /// Refills the address drop's rows built for another place, once the list is closed: a
+    /// place that landed while it was open. True when they changed.
+    pub(crate) fn sync_address_rows(&mut self, ctx: &mut Ctx) -> bool {
+        let stale = self.address_rows_for.as_ref() != Some(&self.place);
+        if !stale || self.address.combo.open.is_some() {
+            return false;
+        }
+        self.refill_address_rows(ctx);
+        true
+    }
+
+    /// The address drop's rows, their places and the row of the place shown. The folders from the
+    /// deepest place the list holds down to the place shown hang under that place's row.
+    fn address_rows(&mut self, ctx: &mut Ctx) -> (Vec<ListItem>, Vec<Place>, usize) {
         let mut shell: Vec<(String, Place, i32, &'static str)> = vec![(
             tr!("chrome-address-rows-desktop"),
             Place::Desktop,
@@ -158,6 +186,21 @@ impl Explorer {
                 }
             }
         }
+        let chain = self.place.crumb_chain_in(&self.drive_mounts);
+        let held = (chain.iter().enumerate().rev())
+            .find_map(|(k, p)| Some((k, shell.iter().position(|row| row.1 == *p)?)));
+        let here = match held {
+            Some((k, at)) => {
+                let indent = shell[at].2;
+                let below: Vec<_> = (chain[k + 1..].iter().zip(1..))
+                    .map(|(p, i)| (p.title(), p.clone(), indent + i, p.icon_name()))
+                    .collect();
+                let n = below.len();
+                shell.splice(at + 1..at + 1, below);
+                at + n
+            }
+            None => 0,
+        };
         let mut rows = Vec::new();
         let mut places = Vec::new();
         let px = combo::row_icon_px(ctx.theme.text);
@@ -166,7 +209,7 @@ impl Explorer {
             rows.push(ListItem::shell(text, icon, indent));
             places.push(place);
         }
-        (rows, places)
+        (rows, places, here)
     }
 
     /// The toolbar, address bar, Folders tree, status bar and task pane fetch their icons again
@@ -190,9 +233,12 @@ impl Explorer {
     pub(crate) fn rewear_chrome(&mut self, ctx: &mut Ctx) {
         self.chrome_waits = IconWaits::default();
         self.build_toolbar(ctx);
-        let (rows, _) = self.address_rows(ctx);
-        for (item, row) in self.address.combo.items.iter_mut().zip(rows) {
-            item.icon = row.icon;
+        // Rows built for another place take their icons when they are refilled.
+        if self.address_rows_for.as_ref() == Some(&self.place) {
+            let (rows, ..) = self.address_rows(ctx);
+            for (item, row) in self.address.combo.items.iter_mut().zip(rows) {
+                item.icon = row.icon;
+            }
         }
         self.address.combo.icon = address_icon(
             &mut self.chrome_waits,

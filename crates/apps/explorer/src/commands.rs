@@ -131,6 +131,8 @@ pub enum Command {
     GoTo(Place),
     Navigate(String),
     AddressFocus,
+    /// F4: the keyboard goes to the Address field with its list open.
+    AddressDrop,
     /// Ctrl+F and F3: the keyboard goes to the toolbar's Search field.
     SearchFocus,
     ContextMenu,
@@ -289,7 +291,7 @@ pub fn command_for_key(sym: u32, ctrl: bool, shift: bool, alt: bool) -> Command 
         F5 => Command::Refresh,
         F2 => Command::Rename,
         keysym::F3 => Command::SearchFocus,
-        keysym::F4 if !alt && !ctrl => Command::AddressFocus,
+        keysym::F4 if !alt && !ctrl => Command::AddressDrop,
         keysym::DELETE | keysym::KP_DELETE => Command::Delete { erase: shift },
         keysym::TAB | keysym::ISO_LEFT_TAB if ctrl && !alt => Command::NextTab {
             back: shift || sym == keysym::ISO_LEFT_TAB,
@@ -359,6 +361,7 @@ fn address_allows(cmd: &Command) -> bool {
             | Command::Forward
             | Command::Refresh
             | Command::AddressFocus
+            | Command::AddressDrop
             | Command::SearchFocus
             | Command::Properties
             | Command::NewTab
@@ -429,6 +432,16 @@ impl Explorer {
                     edit.select_all();
                 }
                 Reply::redraw()
+            }
+            Command::AddressDrop => {
+                let reply = self.run(Command::AddressFocus, ctx);
+                match self
+                    .address
+                    .list_key(&reprisekit::controls::form::Key::Drop)
+                {
+                    Some(ev) => reply.and(self.address_event(ev, ctx)),
+                    None => reply,
+                }
             }
             Command::SearchFocus => self.search_focus(),
             Command::ContextMenu => self.context_menu_key(ctx),
@@ -847,7 +860,7 @@ mod tests {
         assert_eq!(k('C' as u32, true, true, false), Command::CopyAsPath);
         assert_eq!(k('[' as u32, true, false, false), Command::Nothing);
         assert_eq!(k('e' as u32, true, false, false), Command::SearchFocus);
-        assert_eq!(k(keysym::F4, false, false, false), Command::AddressFocus);
+        assert_eq!(k(keysym::F4, false, false, false), Command::AddressDrop);
         assert_eq!(k('f' as u32, true, false, false), Command::SearchFocus);
         assert_eq!(k(keysym::F3, false, false, false), Command::SearchFocus);
         assert_eq!(k('f' as u32, false, false, false), Command::Nothing);

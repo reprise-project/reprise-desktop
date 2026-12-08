@@ -13,6 +13,75 @@ fn a_rebuilt_address_drop_names_the_place_shown() {
     assert_eq!(ex.address.text(), place.address_in(&[]));
 }
 
+/// F4 from the file list opens the address drop on the place shown, whose folders hang under the
+/// deepest place the list already holds; another place takes them out again.
+#[test]
+fn f4_from_the_view_opens_the_address_drop_on_the_folder_shown() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
+    let sub = dir.path().join("sub");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(sub.clone()), &mut ctx);
+    ex.build_address(&mut ctx, false);
+    ex.focus = Focus::View;
+
+    ex.key(key_in(reprisekit::textedit::keysym::F4), &mut ctx);
+    assert_eq!(ex.focus, Focus::Address);
+    let open = ex.address.combo.open.expect("F4 opens the list");
+    assert_eq!(ex.address_places[open], Place::Folder(sub.clone()));
+    let computer = (ex.address_places.iter())
+        .position(|p| *p == Place::Computer)
+        .expect("Computer in the list");
+    let chain = Place::Folder(sub.clone()).crumb_chain_in(&ex.drive_mounts);
+    let from = chain
+        .iter()
+        .position(|p| *p == Place::Computer)
+        .expect("under Computer");
+    assert_eq!(
+        ex.address_places[computer + 1..=open],
+        chain[from + 1..],
+        "each folder down to the one shown follows Computer"
+    );
+    let items = &ex.address.combo.items;
+    assert_eq!(items[open].text, "sub");
+    assert_eq!(
+        items[open].indent,
+        items[computer].indent + (open - computer) as i32
+    );
+
+    ex.key(key_in(reprisekit::textedit::keysym::ESCAPE), &mut ctx);
+    ex.run(Command::GoTo(Place::Computer), &mut ctx);
+    assert!(!ex.address_places.contains(&Place::Folder(sub)));
+    assert_eq!(ex.address.combo.selected, computer);
+}
+
+/// A place that lands while the address drop is open leaves its rows alone till the list closes,
+/// then refills them for the place shown.
+#[test]
+fn a_place_landed_while_the_address_drop_is_open_refills_it_once_it_closes() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let sub = dir.path().join("sub");
+    std::fs::create_dir(&sub).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(sub.clone()), &mut ctx);
+    ex.build_address(&mut ctx, false);
+    ex.focus = Focus::View;
+    ex.key(key_in(reprisekit::textedit::keysym::F4), &mut ctx);
+    assert!(ex.address.combo.open.is_some(), "F4 opens the list");
+
+    ex.run(Command::GoTo(Place::Computer), &mut ctx);
+    assert!(
+        ex.address_places.contains(&Place::Folder(sub.clone())),
+        "the open list keeps its rows"
+    );
+    let escape = Event::Key(key_in(reprisekit::textedit::keysym::ESCAPE));
+    ex.event(crate::MAIN, escape, &mut ctx);
+    assert!(ex.address.combo.open.is_none(), "Escape closes the list");
+    assert!(!ex.address_places.contains(&Place::Folder(sub)));
+    let computer = (ex.address_places.iter()).position(|p| *p == Place::Computer);
+    assert_eq!(Some(ex.address.combo.selected), computer, "Computer is lit");
+}
+
 #[test]
 fn navigating_to_the_current_address_re_lists_the_folder() {
     let dir = tempfile::tempdir().expect("a temp dir");
