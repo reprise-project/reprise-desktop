@@ -589,13 +589,19 @@ pub struct TaskbarShape {
     pub labelled: LabelledButton,
 }
 
-/// A two-line clock: the time's and the date's baselines from the top of a box `height` px tall
-/// centred in the clock, design px.
+/// A clock of lines: the time's and the date's baselines from the top of a box `height` px tall
+/// centred in the clock, design px, and on a bar of rows with room for it the weekday's between
+/// them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClockLines {
     pub baselines: [i32; 2],
     pub height: i32,
+    pub weekday: Option<i32>,
 }
+
+/// A bar of rows' clock at 100% text: the first baseline, the step to the next and the room
+/// past the last.
+const ROW_CLOCK: (i32, i32, i32) = (12, 15, 4);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LabelledButton {
@@ -697,7 +703,36 @@ impl TaskbarShape {
         ClockLines {
             baselines: [time + g, date + 2 * g],
             height: TWO_LINE_CLOCK_MIN + 2 * g,
+            weekday: None,
         }
+    }
+
+    /// The clock lines of a Bottom or Top bar `height` px deep: [`Self::row_clock_lines`] in the
+    /// clock's box on a bar of rows, else [`Self::clock_baselines`].
+    pub fn bar_clock_lines(&self, m: &crate::theme::Metrics, height: i32) -> Option<ClockLines> {
+        match bar_rows(m, height) {
+            1 => self.clock_baselines(height),
+            _ => self.row_clock_lines(height - self.button_top - self.button_bottom),
+        }
+    }
+
+    /// A bar of rows' clock in a box `room` px tall: time, weekday and date when the three lines
+    /// fit, else time and date, else None for the time alone.
+    pub fn row_clock_lines(&self, room: i32) -> Option<ClockLines> {
+        let (first, step, past) = ROW_CLOCK;
+        let step = step + self.line_growth;
+        let at = |k: i32| first + self.line_growth + k * step;
+        let three = ClockLines {
+            baselines: [at(0), at(2)],
+            height: at(2) + past,
+            weekday: Some(at(1)),
+        };
+        let two = ClockLines {
+            baselines: [at(0), at(1)],
+            height: at(1) + past,
+            weekday: None,
+        };
+        [three, two].into_iter().find(|l| l.height <= room)
     }
 
     /// This shape with its icons grown `g` px past their 100% size ([`Self::icon_grow`]).
@@ -842,6 +877,7 @@ pub struct BarSpan {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClockText {
     pub time: i32,
+    /// The date's; with the weekday under the time (`ClockLines::weekday`) the wider of the two.
     pub date: i32,
 }
 

@@ -186,15 +186,12 @@ impl TaskbarLayout {
             return Self::column(m, shape, span, locked, counts, clock, bands);
         }
         let (width, height) = (span.length, span.thickness);
-        let two_lines = shape.clock_baselines(height).is_some();
-        let clock_w = clock.map(|c| {
-            if two_lines {
-                c.time.max(c.date)
-            } else {
-                c.time
-            }
-        });
         let rows = bar_rows(m, height);
+        let lines = shape.bar_clock_lines(m, height);
+        let clock_w = clock.map(|c| match lines {
+            Some(_) => c.time.max(c.date),
+            None => c.time,
+        });
         let row_h = if rows > 1 { m.taskbar_height } else { height };
         // Below row 0, from its top: the extra rows' height.
         let more_rows = height - row_h;
@@ -428,7 +425,7 @@ impl TaskbarLayout {
             more: None,
             // Along the inner edge past Start, which keeps its own press.
             resize: (!locked).then(|| Rect::new(start.right(), 0, width - start.right(), RESIZE_W)),
-            clock_lines: shape.clock_baselines(height).filter(|_| clock.width > 0),
+            clock_lines: lines.filter(|_| clock.width > 0),
             bands: a.bands,
             clock,
             notification,

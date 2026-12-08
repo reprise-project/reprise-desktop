@@ -1818,7 +1818,11 @@ pub fn render_taskbar_rows(n: i32) -> Canvas {
                 .into_iter()
                 .map(|a| Some(crate::interfaces::tray_cell(&theme, a, 16 * n).into()))
                 .collect(),
-                clock: "10:58".into(),
+                clock: match l.clock_lines {
+                    Some(c) if c.weekday.is_some() => "10:58\nTuesday\n12/8/2026".into(),
+                    Some(_) => "10:58\n12/8/2026".into(),
+                    None => "10:58".into(),
+                },
                 ..TaskbarState::default()
             };
             let mut bar = Canvas::new(l.width as u32, l.height as u32);

@@ -323,13 +323,14 @@ pub fn draw_taskbar(
         }
     }
 
-    match (layout.clock_lines, state.clock.split_once('\n')) {
-        (Some(lines), Some((time, date))) => crate::taskbar::draw_clock_lines(
+    let lines: Vec<&str> = state.clock.split('\n').collect();
+    match layout.clock_lines {
+        Some(at) if lines.len() > 1 => crate::taskbar::draw_clock_lines(
             canvas,
             text,
             layout.clock,
-            [time, date],
-            lines,
+            &lines,
+            at,
             cs.button_text,
             size,
             s,

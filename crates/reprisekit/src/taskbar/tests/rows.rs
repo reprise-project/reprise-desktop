@@ -520,12 +520,51 @@ fn drawn_rows(theme: &Theme, rows: i32, s: i32) -> crate::raster::Canvas {
                 glow: None,
             })
             .collect(),
-        clock: "10:58".into(),
+        clock: clock_for(&l),
         ..TaskbarState::default()
     };
     let mut canvas = crate::raster::Canvas::new(l.width as u32, l.height as u32);
     crate::look::draw_taskbar(&mut canvas, &theme, &text, &text, &l, &st);
     canvas
+}
+
+/// The clock text the host gives `l`'s clock lines.
+fn clock_for(l: &TaskbarLayout) -> String {
+    match l.clock_lines {
+        Some(c) if c.weekday.is_some() => "10:58\nTuesday\n12/8/2026".into(),
+        Some(_) => "10:58\n12/8/2026".into(),
+        None => "10:58".into(),
+    }
+}
+
+#[test]
+fn a_bar_of_rows_shows_the_weekday_and_the_date_under_the_time_when_they_fit() {
+    let c = counts(0, 1, 0);
+    let one = classic_rows(Edge::Bottom, 1, c);
+    assert_eq!(one.clock_lines, None, "one Classic row: the time alone");
+    let two = classic_rows(Edge::Bottom, 2, c);
+    let lines = two.clock_lines.expect("lines at two rows");
+    let [time, date] = lines.baselines;
+    let day = lines.weekday.expect("room for the weekday");
+    assert!(
+        time < day && day < date,
+        "time, weekday, date down the clock"
+    );
+    assert!(lines.height <= two.clock.height);
+    let grown = TaskbarShape {
+        line_growth: 6,
+        ..TaskbarShape::CLASSIC
+    };
+    let tall = grown
+        .row_clock_lines(two.clock.height)
+        .expect("two grown lines fit");
+    assert_eq!(tall.weekday, None, "grown text drops the weekday first");
+    assert_eq!(grown.row_clock_lines(20), None, "and then the date");
+    for (name, theme) in every_bar() {
+        let l = bar_of(&theme, 2, c, true);
+        let lines = l.clock_lines.unwrap_or_else(|| panic!("{name}: lines"));
+        assert!(lines.weekday.is_some(), "{name}: the weekday at two rows");
+    }
 }
 
 #[test]
