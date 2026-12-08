@@ -1681,6 +1681,7 @@ fn the_menu_bar_shows_the_keys_that_run_its_rows() {
         .flat_map(|(_, m)| keyed_rows(m))
         .collect();
     let want = [
+        ("Folder", "Ctrl+Shift+N"),
         ("New Window", "Ctrl+N"),
         ("Undo", "Ctrl+Z"),
         ("Redo", "Ctrl+Y"),
