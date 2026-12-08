@@ -1988,14 +1988,12 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
                         false => accesskit::Action::Expand,
                     });
                     let cx = lay.body.x - self.left_in(lay);
-                    let mut t = Node::new(Role::DisclosureTriangle);
-                    t.set_label(self.rows.cell(i, 0).into_owned());
-                    t.set_expanded(open);
-                    // AT-SPI offers a reader only Click, so the triangle carries the toggle there.
-                    t.add_action(accesskit::Action::Click);
                     let cell = Rect::new(cx + from, y, to - from, lay.row_h());
-                    t.set_bounds(access::row_bounds(lay.body, cell));
-                    t
+                    access::expander(
+                        &self.rows.cell(i, 0),
+                        open,
+                        access::row_bounds(lay.body, cell),
+                    )
                 });
             let row = Rect::new(lay.body.x, y, lay.body.width, lay.row_h());
             o.set_bounds(access::row_bounds(lay.body, row));

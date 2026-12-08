@@ -1324,13 +1324,7 @@ fn push_access(
                 true => accesskit::Action::Collapse,
                 false => accesskit::Action::Expand,
             });
-            let mut t = accesskit::Node::new(Role::DisclosureTriangle);
-            t.set_label(node.label.as_str());
-            t.set_expanded(node.expanded);
-            // AT-SPI offers a reader only Click, so the triangle carries the toggle there.
-            t.add_action(accesskit::Action::Click);
-            t.set_bounds(access::row_bounds(lay.body, e));
-            t
+            access::expander(&node.label, node.expanded, access::row_bounds(lay.body, e))
         });
         let selected = tv.selected.as_ref() == Some(&row.path);
         item.set_selected(selected);

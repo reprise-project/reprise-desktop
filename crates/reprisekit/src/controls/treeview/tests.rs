@@ -1601,6 +1601,9 @@ fn a_row_with_a_box_offers_the_toggle_a_reader_clicks_on_the_box() {
     let (disk, open) = row("Local Disk");
     let (docs, closed) = row("My Documents");
     let (bin, leaf) = row("Recycle Bin");
+    let box_name = |row| t.get(Tree::id_of(row, "expander")).and_then(|n| n.label());
+    assert_eq!(box_name(disk), Some("Collapse Local Disk"));
+    assert_eq!(box_name(docs), Some("Expand My Documents"));
     assert!(open.supports_action(accesskit::Action::Collapse));
     assert!(!open.supports_action(accesskit::Action::Expand));
     assert!(closed.supports_action(accesskit::Action::Expand));

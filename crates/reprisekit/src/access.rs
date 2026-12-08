@@ -775,6 +775,18 @@ pub fn titled(role: Role, r: Rect, label: &str) -> Node {
     n
 }
 
+/// The box that opens or closes the row `name`, read as "Expand name" or "Collapse name".
+pub fn expander(name: &str, open: bool, b: accesskit::Rect) -> Node {
+    let action = if open { "collapse" } else { "expand" };
+    let mut t = Node::new(Role::DisclosureTriangle);
+    t.set_label(tr!("expander-name", action = action, name = name));
+    t.set_expanded(open);
+    // AT-SPI offers a reader only Click, so the triangle carries the toggle there.
+    t.add_action(Action::Click);
+    t.set_bounds(b);
+    t
+}
+
 /// A control the keyboard can reach: offering `Focus` is what makes a
 /// node focusable to an assistive tool, and `Click` gives it the AT-SPI
 /// action a reader runs (the host clicks it, see [`gesture`]). A greyed
