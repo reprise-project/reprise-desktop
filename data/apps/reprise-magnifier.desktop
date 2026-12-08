@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Magnifier
+Comment=Turns the magnifier on at 2x around the pointer, or off.
+Exec=busctl --user call org.reprise.Tray /org/reprise/Tray org.reprise.Tray ToggleMagnifier
+TryExec=busctl
+StartupNotify=false
+Icon=zoom-in
+Categories=Utility;Accessibility;
+Keywords=zoom;enlarge;accessibility;
+OnlyShowIn=reprise;
+Terminal=false

@@ -249,6 +249,28 @@ impl Shell {
         Ok(())
     }
 
+    /// Turns the magnifier on the output under the pointer on at 2x, or off: the Magnifier entry.
+    async fn toggle_magnifier(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+    ) -> zbus::fdo::Result<()> {
+        self.host_only.check(conn, &hdr).await?;
+        emit(&self.events, self.eventfd, TrayEvent::ToggleMagnifier);
+        Ok(())
+    }
+
+    /// Opens the screenshot picker, as the screenshot-region bind does: the Screenshot entry.
+    async fn show_screenshot_picker(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+    ) -> zbus::fdo::Result<()> {
+        self.host_only.check(conn, &hdr).await?;
+        emit(&self.events, self.eventfd, TrayEvent::ShowScreenshotPicker);
+        Ok(())
+    }
+
     /// Opens the Run box as Create New Task over the caller's window, or as Start's Run... does
     /// when the caller shows none.
     async fn show_run(

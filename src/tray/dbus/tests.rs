@@ -3082,6 +3082,8 @@ fn shell_calls(
             ("Restart", None),
             ("ShowRun", None),
             ("ToggleScreenRecording", None),
+            ("ToggleMagnifier", None),
+            ("ShowScreenshotPicker", None),
             ("LogOff", Some("7")),
             ("Disconnect", Some("7")),
         ],
@@ -3092,7 +3094,8 @@ fn shell_calls(
 }
 
 #[test]
-fn a_sandboxed_peer_cannot_turn_the_computer_off_restart_it_open_run_record_or_log_off() {
+fn a_sandboxed_peer_cannot_turn_the_computer_off_restart_it_open_run_record_zoom_shoot_or_log_off()
+{
     let Some(bus) = reprisebus::testbus::bus() else {
         return;
     };
@@ -3107,12 +3110,12 @@ fn a_sandboxed_peer_cannot_turn_the_computer_off_restart_it_open_run_record_or_l
     let denied = Some("org.freedesktop.DBus.Error.AccessDenied".to_string());
     assert_eq!(
         shell_calls(&bus, &proc),
-        (vec![denied; 6], 0),
+        (vec![denied; 8], 0),
         "all refused, no event sent"
     );
     assert_eq!(
         shell_calls(&bus, std::path::Path::new("/proc")),
-        (vec![None; 6], 6),
+        (vec![None; 8], 8),
         "a host program is answered"
     );
     let _ = std::fs::remove_dir_all(&proc);

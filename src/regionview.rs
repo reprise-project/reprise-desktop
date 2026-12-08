@@ -34,13 +34,13 @@ pub struct RegionView {
     mode: BufferId,
     /// The portal's object that hears the pick, for an app's screenshot.
     asker: Option<RepriseAreaPickV1>,
-    /// When an app's overlay opened: the app picks the moment, so presses count only
-    /// [`CONSENT_ARM`] later.
+    /// When an overlay a program asked for opened: the program picks the moment, so presses
+    /// count only [`CONSENT_ARM`] later.
     opened: Option<Instant>,
 }
 
 impl RegionView {
-    fn armed(&self, now: Instant) -> bool {
+    pub(crate) fn armed(&self, now: Instant) -> bool {
         self.opened
             .is_none_or(|t| now.saturating_duration_since(t) >= CONSENT_ARM)
     }
@@ -64,6 +64,15 @@ impl State {
         }
         let p = self.pointer_location();
         self.show_region(RegionSelect::new((p.x as i32, p.y as i32), record), None);
+    }
+
+    /// [`Self::open_region`] for a screenshot a program asked for over the bus.
+    pub fn open_region_for_program(&mut self) {
+        let was_open = self.panels.region.is_some();
+        self.open_region(false);
+        if let Some(v) = self.panels.region.as_mut().filter(|_| !was_open) {
+            v.opened = Some(Instant::now());
+        }
     }
 
     /// The portal's Area target: open the overlay for a screenshot that goes to `app`. An open

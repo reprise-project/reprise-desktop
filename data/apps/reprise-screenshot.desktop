@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Screenshot
+Comment=Takes a picture of the window you click or the area you drag.
+Exec=busctl --user call org.reprise.Tray /org/reprise/Tray org.reprise.Tray ShowScreenshotPicker
+TryExec=busctl
+StartupNotify=false
+Icon=applets-screenshooter
+Categories=Utility;
+Keywords=screen;capture;snip;print screen;
+OnlyShowIn=reprise;
+Terminal=false

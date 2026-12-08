@@ -2353,3 +2353,26 @@ fn a_program_dropped_as_a_launcher_written_over_as_it_lands_trusts_only_the_menu
         }
     }
 }
+
+#[test]
+fn the_magnifier_and_screenshot_entries_file_under_accessories_on_reprise_only() {
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/apps");
+    let entry = |stem: &str, desktops: &[&str]| {
+        let text = std::fs::read_to_string(data.join(format!("{stem}.desktop"))).unwrap();
+        let desktops: Vec<String> = desktops.iter().map(|d| d.to_string()).collect();
+        let id = format!("{stem}.desktop").parse().unwrap();
+        parse_desktop_on(&text, &id, &desktops, &[], |_| true)
+    };
+    let stems = ["reprise-magnifier", "reprise-screenshot"];
+    let apps: Vec<AppEntry> = stems.map(|s| entry(s, &["reprise"]).unwrap()).into();
+    let groups = group(&apps);
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].name, "Accessories");
+    assert_eq!(groups[0].apps.len(), 2, "both listed");
+    for s in stems {
+        assert!(
+            entry(s, &["GNOME"]).is_none(),
+            "{s} stays off other desktops"
+        );
+    }
+}

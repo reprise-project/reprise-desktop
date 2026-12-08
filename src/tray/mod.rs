@@ -166,6 +166,10 @@ pub enum TrayEvent {
     EmptyRecycleBin,
     /// `org.reprise.Tray.ToggleScreenRecording`: the Screen Recorder program.
     ToggleScreenRecording,
+    /// `org.reprise.Tray.ToggleMagnifier`: Start's Magnifier entry.
+    ToggleMagnifier,
+    /// `org.reprise.Tray.ShowScreenshotPicker`: Start's Screenshot entry.
+    ShowScreenshotPicker,
     /// `org.reprise.Tray.ShowRun`, from the caller's pid: Task Manager's Create New Task over a
     /// Task Manager window of that pid, Run for any other caller.
     ShowRun(Option<i32>),
@@ -1037,6 +1041,18 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
         }
         TrayEvent::ToggleScreenRecording => {
             state.toggle_screen_recording();
+            false
+        }
+        TrayEvent::ToggleMagnifier => {
+            if state.desktop_locked() {
+                log::info!("magnifier toggle asked for while locked; ignored");
+            } else {
+                state.toggle_magnifier();
+            }
+            false
+        }
+        TrayEvent::ShowScreenshotPicker => {
+            state.open_region_for_program();
             false
         }
         TrayEvent::ShowRun(caller) => {
