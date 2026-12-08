@@ -723,7 +723,8 @@ fn drop_balloon(state: &mut State, id: u32) -> bool {
 /// Run action `key` of notification `id`, from its balloon, its "..." menu or the history:
 /// `ActivationToken` fires with a trusted token the program can raise its window with, then
 /// `ActionInvoked`; the sender's next window may take focus, its program
-/// ([`Notification::key`]) may raise a window it has without the token
+/// (by its bus identity, else [`Notification::key`], and the sending process) may raise a window
+/// it has without the token
 /// ([`crate::activation::Raises`]), and the notification closes unless it is resident.
 pub fn invoke(state: &mut State, id: u32, key: &str) {
     if key == INLINE_REPLY {
@@ -741,9 +742,10 @@ pub fn invoke(state: &mut State, id: u32, key: &str) {
         return;
     };
     let (resident, pid) = (n.resident, n.pid);
-    let app = reprisefs::apps::AppId::new(&n.key)
-        .and_then(|a| reprisefs::apps::entry_for_app_id(&state.app_index, &a, |_| true))
-        .map(|e| e.id.clone());
+    let app = match &n.app_id {
+        Some(id) => state.desktop_id_of(id),
+        None => state.desktop_id_of(&n.key),
+    };
     if is_own(id) {
         let own = (state.notify.own_actions.iter()).find(|(i, k, _)| *i == id && k == key);
         match own.map(|(.., a)| a.clone()) {
@@ -758,9 +760,7 @@ pub fn invoke(state: &mut State, id: u32, key: &str) {
         if let Some(pid) = pid {
             crate::mapfocus::grant(pid);
         }
-        if let Some(app) = app {
-            state.raises.grant(app, std::time::Instant::now());
-        }
+        state.grant_raise(app, pid);
         let key = key.to_string();
         let token = Some(state.new_activation_token());
         crate::tray::send(state, TrayCommand::ActionInvoked { id, key, token });

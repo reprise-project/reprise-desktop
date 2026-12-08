@@ -842,17 +842,25 @@ pub(crate) fn publish_lock(state: &mut State) {
 
 /// Queue a command for the D-Bus thread, if the tray is up. A click or a
 /// menu row is the user acting on the item, so the window it opens takes
-/// focus (`mapfocus::grant`).
+/// focus (`mapfocus::grant`), and its program may raise a window it has
+/// though it answers with a token of its own ([`crate::activation::Raises`]).
 pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
-    let Some(tray) = state.tray.as_mut() else {
+    let Some(tray) = state.tray.as_ref() else {
         return;
     };
     if let TrayCommand::Click { id, .. } | TrayCommand::MenuEvent { id, .. } = &cmd
-        && let Some(pid) = tray.item(id).and_then(|i| i.pid)
+        && let Some(item) = tray.item(id)
     {
-        crate::mapfocus::grant(pid);
+        let (pid, app) = (item.pid, item.app_id.clone());
+        if let Some(pid) = pid {
+            crate::mapfocus::grant(pid);
+        }
+        let app = app.and_then(|a| state.desktop_id_of(&a));
+        state.grant_raise(app, pid);
     }
-    tray.send(cmd);
+    if let Some(tray) = state.tray.as_mut() {
+        tray.send(cmd);
+    }
 }
 
 /// Whether logind session `asked` is the one this compositor runs in: its cgroup's, else the

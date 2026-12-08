@@ -211,7 +211,7 @@ impl State {
     /// The loop's part of [`State::open_provider`]: a result with clipboard text puts it on the
     /// clipboard, which its program leaves to the search that shows it.
     fn picked_provider(&mut self, p: &Provider, what: &Open) {
-        self.raises.grant(p.app.clone(), std::time::Instant::now());
+        self.grant_raise(Some(p.app.clone()), None);
         if let Open::Result(m) = what
             && let Some(text) = &m.clipboard_text
         {
