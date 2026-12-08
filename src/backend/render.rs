@@ -431,6 +431,7 @@ pub(crate) fn advance(state: &mut State, output: &Output) {
     state.switch_anim_frame(output);
     state.overview_fade_frame();
     state.flip_frame(output);
+    state.switcher_frame();
     state.water_frame(output);
     crate::dim::frame(state);
     crate::bellflash::frame(state);

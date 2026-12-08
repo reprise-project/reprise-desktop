@@ -35,6 +35,7 @@ impl State {
             return;
         };
         let (cw, ch) = win.client_size();
+        let resized = (win.client_w, win.client_h) != (cw, ch);
         win.client_w = cw;
         win.client_h = ch;
         let cut = win.way.as_ref().is_some_and(|k| k.cut);
@@ -76,6 +77,9 @@ impl State {
         // change has to be sent back to them.
         self.place_x11(w);
         self.flip_window_changed(w);
+        if resized {
+            self.switcher_window_resized(w);
+        }
     }
 
     /// Tell an X11 client where its client rect starts, keeping the size its X window was last
