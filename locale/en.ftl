@@ -563,10 +563,8 @@ notify-reply-send = Send
 notify-burst-title = { $count } new from { $app }
 notify-program-no-balloons = Don't Show &Balloons
 notify-program-no-sounds = No &Sounds
-dnd-until = Do not disturb until { $time }
-dnd-on = Do not disturb is on
-dnd-menu-turn-off = &Turn off
 dnd-menu-on = &Do not disturb
+dnd-menu-until = &Do not disturb until { $time }
 dnd-menu-hour = Do not disturb for 1 &hour
 dnd-menu-tomorrow = Do not disturb until &tomorrow
 

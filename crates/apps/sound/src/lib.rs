@@ -1,6 +1,6 @@
 //! Sounds and Audio Devices: the Reprise volume control.
 //!
-//! One process: a tray speaker that follows the default sink, the volume popup a click on it opens, and the properties sheet a double click or Adjust Audio Properties opens. Open Volume Control and the sheet's Volume... buttons start reprise-volume, the mixer window. `--tray` starts with the sheet hidden (what the autostart entry uses); closing the sheet hides it again, only Exit in the tray menu quits.
+//! One process: a tray speaker that follows the default sink, the volume popup a click on it opens, and the properties sheet Adjust Audio Properties opens. A double click, Open Volume Control and the sheet's Volume... buttons start reprise-volume, the mixer window. `--tray` starts with the sheet hidden (what the autostart entry uses); closing the sheet hides it again, only Exit in the tray menu quits.
 //!
 //! Each unmuted, enabled device row meters its device through a recorder only while the sheet is shown, not suspended, on its Audio page; hiding, suspending, another page or the device leaving stops it.
 
@@ -849,7 +849,7 @@ impl Sound {
                     match self.gate.press(Instant::now(), (x, y), interval) {
                         tray::Press::Double => {
                             self.flyout = None;
-                            show = true;
+                            spawn.push(vec![VOLUME_CONTROL.into()]);
                         }
                         tray::Press::First => {
                             if let Some(w) = self.waker.clone() {
@@ -1502,6 +1502,24 @@ mod tests {
             app.wake(&mut ctx).activate,
             Some((repriseapp::MAIN, handoff))
         );
+    }
+
+    #[test]
+    fn a_double_click_on_the_icon_starts_volume_control_and_shows_no_sheet() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut app = Sound {
+            msgs: Some(rx),
+            hidden: true,
+            ..Sound::default()
+        };
+        let mut ctx = test_ctx();
+        tx.send(reprisetray::Msg::Activate(5, 5)).unwrap();
+        tx.send(reprisetray::Msg::Activate(5, 5)).unwrap();
+        let r = app.wake(&mut ctx);
+        assert_eq!(r.spawn, [vec![std::ffi::OsString::from(VOLUME_CONTROL)]]);
+        assert!(app.hidden, "the sheet stays hidden");
+        assert!(app.flyout.is_none(), "no volume popup");
+        assert_eq!(r.activate, None);
     }
 
     #[test]

@@ -577,14 +577,14 @@ pub enum Row {
 fn menu(enabled: bool, paused_until: Option<i64>) -> (Vec<MenuItem>, Vec<Option<Row>>) {
     if !enabled {
         return (
-            vec![MenuItem::item(&tr!("night-light-menu-settings")).bold(true)],
+            vec![MenuItem::item(&tr!("night-light-menu-settings"))],
             vec![Some(Row::Settings)],
         );
     }
     let (mut items, mut rows) = match paused_until {
         Some(t) => (
             vec![
-                MenuItem::item(&tr!("night-light-menu-resume")).bold(true),
+                MenuItem::item(&tr!("night-light-menu-resume")),
                 MenuItem::entry(tr!(
                     "night-light-menu-resumes-at",
                     time = crate::taskbar::time_text(t)
@@ -595,7 +595,7 @@ fn menu(enabled: bool, paused_until: Option<i64>) -> (Vec<MenuItem>, Vec<Option<
         ),
         None => (
             vec![
-                MenuItem::item(&tr!("night-light-menu-disable-hour")).bold(true),
+                MenuItem::item(&tr!("night-light-menu-disable-hour")),
                 MenuItem::item(&tr!("night-light-menu-disable-tomorrow")),
             ],
             vec![
@@ -757,6 +757,15 @@ mod tests {
         );
         assert_eq!(rows[..2], [Some(Row::Resume), None]);
         assert_eq!(menu(false, None).1, [Some(Row::Settings)]);
+        let bold = |(items, _): (Vec<MenuItem>, _)| {
+            (items.iter()).any(|i| matches!(i, MenuItem::Entry { bold: true, .. }))
+        };
+        assert!(
+            ![menu(true, None), menu(true, Some(0)), menu(false, None)]
+                .into_iter()
+                .any(bold),
+            "a click on the cell opens the displays box, which is not a row, so no row is bold"
+        );
     }
 
     #[test]

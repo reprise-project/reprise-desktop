@@ -56,7 +56,9 @@ pub fn menu(s: &Snapshot) -> Rows<TrayMsg> {
             rows.separator();
         }
     }
-    rows.add(TrayMsg::Show, |id| Node::row(id, tr!("tray-show")));
+    rows.add(TrayMsg::Show, |id| {
+        Node::row(id, tr!("tray-show")).as_default()
+    });
     if let Some(a) = &s.adapter {
         if a.powered {
             rows.add(TrayMsg::Add, |id| Node::row(id, tr!("tray-add")));
@@ -285,6 +287,14 @@ mod tests {
         let on = snap(true, 0);
         let click = |row| translate(Rows::clicked(&row), &on);
         assert_eq!(translate(Msg::Activate(0, 0), &on), Some(TrayMsg::Show));
+        let bold: Vec<i32> = (menu_nodes(&on).iter().filter(|n| n.default))
+            .map(|n| n.id)
+            .collect();
+        assert_eq!(
+            bold,
+            [Rows::id(&TrayMsg::Show)],
+            "the row a double-click runs"
+        );
         assert_eq!(click(TrayMsg::Add), Some(TrayMsg::Add));
         assert_eq!(click(TrayMsg::TogglePower), Some(TrayMsg::TogglePower));
         assert_eq!(click(TrayMsg::Exit), Some(TrayMsg::Exit));

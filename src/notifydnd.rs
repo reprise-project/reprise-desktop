@@ -55,37 +55,26 @@ pub enum Row {
     Off,
 }
 
-/// The rows: while on, a greyed row saying until when and Turn off; else Do not disturb; then the
-/// two timed ones.
+/// The rows: Do not disturb as a check row, saying until when while a timed one runs; then the two
+/// timed ones. No row is bold: a click on the bell opens the history, which is not a row here.
 fn menu(on: bool, until: Option<i64>) -> (Vec<MenuItem>, Vec<Option<Row>>) {
-    let (mut items, mut rows) = if on {
-        let status = match until {
-            Some(t) => tr!("dnd-until", time = crate::taskbar::time_text(t)),
-            None => tr!("dnd-on"),
-        };
-        (
-            vec![
-                MenuItem::entry(status).enabled(false),
-                MenuItem::item(&tr!("dnd-menu-turn-off")).bold(true),
-            ],
-            vec![None, Some(Row::Off)],
-        )
-    } else {
-        (
-            vec![MenuItem::item(&tr!("dnd-menu-on")).bold(true)],
-            vec![Some(Row::On)],
-        )
+    let label = match until.filter(|_| on) {
+        Some(t) => tr!("dnd-menu-until", time = crate::taskbar::time_text(t)),
+        None => tr!("dnd-menu-on"),
     };
-    items.extend([
+    let toggle = if on { Row::Off } else { Row::On };
+    let items = vec![
+        MenuItem::item(&label).checked(on),
         MenuItem::Separator,
         MenuItem::item(&tr!("dnd-menu-hour")),
         MenuItem::item(&tr!("dnd-menu-tomorrow")),
-    ]);
-    rows.extend([
+    ];
+    let rows = vec![
+        Some(toggle),
         None,
         Some(Row::For(Span::Hour)),
         Some(Row::For(Span::Tomorrow)),
-    ]);
+    ];
     (items, rows)
 }
 
@@ -207,25 +196,31 @@ mod tests {
         );
     }
 
-    fn labels(items: &[MenuItem]) -> Vec<(String, bool)> {
+    /// Each row's label, whether it is checked and whether it is bold; "-" for a separator.
+    fn labels(items: &[MenuItem]) -> Vec<(String, bool, bool)> {
         (items.iter())
             .map(|i| match i {
-                MenuItem::Entry { label, enabled, .. } => (label.clone(), *enabled),
-                _ => ("-".into(), false),
+                MenuItem::Entry {
+                    label,
+                    checked,
+                    bold,
+                    ..
+                } => (label.clone(), *checked, *bold),
+                _ => ("-".into(), false, false),
             })
             .collect()
     }
 
     #[test]
-    fn the_menu_turns_on_for_good_or_for_a_while_and_says_until_when() {
+    fn the_menu_checks_do_not_disturb_and_says_until_when() {
         let (items, rows) = menu(false, None);
         assert_eq!(
             labels(&items),
             [
-                ("Do not disturb".into(), true),
-                ("-".into(), false),
-                ("Do not disturb for 1 hour".into(), true),
-                ("Do not disturb until tomorrow".into(), true),
+                ("Do not disturb".into(), false, false),
+                ("-".into(), false, false),
+                ("Do not disturb for 1 hour".into(), false, false),
+                ("Do not disturb until tomorrow".into(), false, false),
             ]
         );
         assert_eq!(
@@ -238,18 +233,18 @@ mod tests {
             ]
         );
         let (items, rows) = menu(true, Some(0));
-        let shown = labels(&items);
         assert_eq!(
-            shown[0],
+            labels(&items)[0],
             (
                 format!("Do not disturb until {}", crate::taskbar::time_text(0)),
+                true,
                 false
-            ),
-            "the end time is a greyed row"
+            )
         );
-        assert_eq!(shown[1], ("Turn off".into(), true));
-        assert_eq!(rows[..2], [None, Some(Row::Off)]);
-        assert_eq!(labels(&menu(true, None).0)[0].0, "Do not disturb is on");
+        assert_eq!(rows[0], Some(Row::Off), "the checked row turns it off");
+        let (items, rows) = menu(true, None);
+        assert_eq!(labels(&items)[0], ("Do not disturb".into(), true, false));
+        assert_eq!(rows[0], Some(Row::Off));
     }
 
     #[test]

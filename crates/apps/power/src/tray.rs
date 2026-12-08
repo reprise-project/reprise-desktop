@@ -40,16 +40,18 @@ pub fn menu(p: &Profiles, awake: bool) -> Rows<TrayMsg> {
     if !p.available.is_empty() {
         rows.separator();
     }
-    rows.add(TrayMsg::OpenMeter, |id| Node::row(id, tr!("menu-meter")))
-        .add(TrayMsg::OpenProperties, |id| {
-            Node::row(id, tr!("menu-properties"))
-        })
-        .separator()
-        .add(TrayMsg::KeepAwake, |id| {
-            Node::toggle(id, tr!("menu-keep-awake"), awake)
-        })
-        .separator()
-        .add(TrayMsg::Exit, |id| Node::row(id, tr!("menu-exit")));
+    rows.add(TrayMsg::OpenMeter, |id| {
+        Node::row(id, tr!("menu-meter")).as_default()
+    })
+    .add(TrayMsg::OpenProperties, |id| {
+        Node::row(id, tr!("menu-properties"))
+    })
+    .separator()
+    .add(TrayMsg::KeepAwake, |id| {
+        Node::toggle(id, tr!("menu-keep-awake"), awake)
+    })
+    .separator()
+    .add(TrayMsg::Exit, |id| Node::row(id, tr!("menu-exit")));
     rows
 }
 
@@ -240,6 +242,10 @@ mod tests {
             ]
         );
         assert!(nodes[2].separator);
+        let bold: Vec<&str> = (nodes.iter().filter(|n| n.default))
+            .map(|n| n.label.as_str())
+            .collect();
+        assert_eq!(bold, ["Open Power Meter"], "the row a double-click runs");
         assert_eq!(nodes[3].toggle, Some(false));
         assert_eq!(menu_nodes(&Profiles::default(), true)[3].toggle, Some(true));
     }
