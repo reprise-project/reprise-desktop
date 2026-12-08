@@ -463,6 +463,26 @@ fn the_search_narrows_the_view_and_esc_brings_the_folder_back() {
 }
 
 #[test]
+fn a_star_or_question_mark_narrows_the_view_to_the_names_it_matches_whole() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    d.shortcut(client(&d), u32::from('e'), true, false, false);
+    typed(&mut d, "*.txt");
+    assert_eq!(names(&d), ["notes.txt", "Report.txt"]);
+    assert_eq!(d.shell.note, None, "*.txt has hits");
+    let id = d.folder.expect("a folder shown");
+    let relisted = ["Letters", "a.txt.bak", "notes.txt"].map(|n| match n {
+        "Letters" => dir(n),
+        n => file(n),
+    });
+    d.set_listing(folder(id, None, relisted.to_vec()));
+    assert_eq!(
+        names(&d),
+        ["notes.txt"],
+        "the folder listed again narrows to *.txt"
+    );
+}
+
+#[test]
 fn a_search_with_no_hits_says_so_until_it_ends() {
     let (mut d, _, _) = glass(DlgMode::Open);
     d.shortcut(client(&d), u32::from('e'), true, false, false);

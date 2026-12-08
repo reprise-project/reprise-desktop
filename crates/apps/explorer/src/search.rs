@@ -48,13 +48,12 @@ impl Narrow {
         (self.made, self.made_edited) = (Some(path), false);
     }
 
-    /// The part of `whole` the view shows: the items whose names hold the text, in any case, the
-    /// item made and the one whose name is `editing`, in the groups still holding one.
+    /// The part of `whole` the view shows ([`reprisefs::search::name_matches`]): matching names,
+    /// the item made and the one named `editing`, in the groups still holding one.
     pub(crate) fn view(&self, whole: &Read, editing: Option<&Path>) -> (Listed, ReadIcons) {
-        let text = self.applied.to_lowercase();
         let keep: Vec<bool> = (whole.listed.items.iter())
             .map(|it| {
-                it.name.to_lowercase().contains(&text)
+                reprisefs::search::name_matches(&self.applied, &it.name, false)
                     || self.made.as_ref() == Some(&it.path)
                     || editing == Some(it.path.as_path())
             })

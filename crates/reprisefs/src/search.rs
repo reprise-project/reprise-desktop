@@ -3,7 +3,8 @@
 //! and the folder is not one `updatedb` prunes, then `fd` when plocate found
 //! nothing (`updatedb` also skips what it takes for a bind mount, which a
 //! btrfs `/home` subvolume is). Both match the text as a literal substring
-//! of the file name, ignoring case unless the [`Filter`] asks. With neither
+//! of the file name, or, when it holds `*` or `?`, as a glob over the whole
+//! name ([`name_matches`]), ignoring case unless the [`Filter`] asks. With neither
 //! installed a search finds nothing. fd leaves out the network mounts below the
 //! folder, which may not answer; a search from inside one walks it.
 //!
@@ -132,7 +133,7 @@ impl Filter {
 /// What to look for and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Query {
-    /// Literal substring of the file name; empty matches every name.
+    /// What the file name holds ([`name_matches`]); empty matches every name.
     pub text: String,
     pub root: PathBuf,
     /// Levels below `root` a hit may sit; `None` for any.
@@ -165,6 +166,25 @@ impl Query {
             filter: Filter::default(),
         }
     }
+}
+
+pub use reprisekit::glob::name_matches;
+
+fn is_glob(text: &str) -> bool {
+    reprisekit::glob::is_name_glob(text)
+}
+
+/// `text` as a glob whose only wildcards are its `*` and `?`: the other characters globs give a
+/// meaning (`[`, `]`, `{`, `}`, `\`) are escaped.
+fn glob_of(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '[' | ']' | '{' | '}' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 pub(crate) fn which(name: &str) -> Option<PathBuf> {
@@ -208,10 +228,8 @@ pub fn detect(root: &Path) -> Vec<Engine> {
     engines
 }
 
-/// The tool's argument vector, program first. plocate gets two patterns a
-/// whole path must hold (the folder with a trailing slash, and the text unless
-/// empty); [`keep`] then holds the text to the name and the folder to the
-/// path's start. fd walks the folder itself.
+/// The tool's argument vector, program first. plocate matches folder and text against the whole
+/// path ([`plocate_argv`]), so [`keep`] holds the text to the name and the folder to its start.
 pub fn argv(engine: &Engine, q: &Query) -> Vec<OsString> {
     match engine {
         Engine::Plocate(bin, _) => plocate_argv(bin, q),
@@ -230,7 +248,10 @@ fn plocate_argv(bin: &Path, q: &Query) -> Vec<OsString> {
     }
     v.push("--".into());
     v.push(folder);
-    if !q.text.is_empty() {
+    if is_glob(&q.text) {
+        // A glob must match the whole path; `keep` then checks it against the name alone.
+        v.push(format!("*/{}", glob_of(&q.text)).into());
+    } else if !q.text.is_empty() {
         v.push(q.text.as_str().into());
     }
     v
@@ -250,9 +271,13 @@ fn fd_argv(bin: &Path, q: &Query, within: Option<u64>, mounts: &[u8]) -> Vec<OsS
     } else {
         "--ignore-case"
     };
+    let (how, text) = match is_glob(&q.text) {
+        true => ("--glob", glob_of(&q.text)),
+        false => ("--fixed-strings", q.text.clone()),
+    };
     let mut v: Vec<OsString> = vec![
         bin.into(),
-        "--fixed-strings".into(),
+        how.into(),
         case.into(),
         "--color".into(),
         "never".into(),
@@ -276,7 +301,7 @@ fn fd_argv(bin: &Path, q: &Query, within: Option<u64>, mounts: &[u8]) -> Vec<OsS
         v.push(format!("/{}", exclude_glob(&rel)).into());
     }
     v.push("--".into());
-    v.push(q.text.as_str().into());
+    v.push(text.into());
     v.push(q.root.as_os_str().to_owned());
     v
 }
@@ -288,14 +313,8 @@ pub fn keep(q: &Query, path: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(&q.root) else {
         return false;
     };
-    let named = path.file_name().is_some_and(|n| {
-        let n = n.to_string_lossy();
-        if q.filter.case_sensitive {
-            n.contains(&q.text)
-        } else {
-            n.to_lowercase().contains(&q.text.to_lowercase())
-        }
-    });
+    let named = (path.file_name())
+        .is_some_and(|n| name_matches(&q.text, &n.to_string_lossy(), q.filter.case_sensitive));
     if !named {
         return false;
     }
@@ -1161,6 +1180,21 @@ u@h:/ /home/u nfs rw 0 0
             &q("/", None),
         );
         assert_eq!(v[3], "/", "the root keeps its one slash");
+    }
+
+    #[test]
+    fn a_glob_reaches_fd_and_plocate_with_only_its_wildcards_unescaped() {
+        let glob = Query {
+            text: "a[1]{x}\\*.t?t".into(),
+            ..q("/home/u", None)
+        };
+        let fd = argv(&Engine::Fd("fd".into()), &glob);
+        assert_eq!(fd[1], "--glob");
+        assert_eq!(fd[fd.len() - 2], "a\\[1\\]\\{x\\}\\\\*.t?t");
+        let plocate = argv(&Engine::Plocate("plocate".into(), SystemTime::now()), &glob);
+        assert_eq!(plocate.last().unwrap(), "*/a\\[1\\]\\{x\\}\\\\*.t?t");
+        assert!(keep(&glob, Path::new("/home/u/A[1]{x}\\b.txt")));
+        assert!(!keep(&glob, Path::new("/home/u/a[1]{x}\\b.txt.bak")));
     }
 
     #[test]
