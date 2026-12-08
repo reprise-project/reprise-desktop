@@ -16,8 +16,19 @@ impl Explorer {
         self.tree_places.px = treeview::icon_px(ctx.theme.text);
         if reprisekit::look::client_glass(&ctx.theme, true).is_some() {
             let (favorites, groups) = self.nav_places();
+            let world = self.tree_world();
             let (tree, places) = (&mut self.tree, &mut self.tree_places);
-            foldertree::build_nav(tree, places, &mut ctx.icons, favorites, groups);
+            let art = (world.px, world.scale);
+            foldertree::build_nav(
+                tree,
+                places,
+                &mut ctx.icons,
+                favorites,
+                groups,
+                &world.inputs(),
+                art,
+                &world.specials,
+            );
             return;
         }
         self.tree = TreeView::new(Vec::new(), treeview::Style::Explorer);
