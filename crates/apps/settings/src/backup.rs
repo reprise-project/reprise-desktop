@@ -411,11 +411,12 @@ fn folder_files(dir: &Path) -> std::io::Result<Vec<String>> {
     Ok(names)
 }
 
-/// `reprise-settings --export FILE`: writes the bundle, an error line on failure.
+/// `reprise-settings --export FILE`: writes the bundle as a document save does, so a link at a
+/// picked name is checked as Notepad checks it; an error line on failure.
 pub fn export_to(path: &Path, roots: &Roots) -> Result<(), String> {
     let bundle = Bundle::gather(roots)
         .map_err(|e| tr!("backup-cannot-read-settings", why = e.to_string()))?;
-    repriseconf::write_atomic(path, &bundle.render()).map_err(|e| {
+    reprisefs::ops::write_document(path, bundle.render().as_bytes()).map_err(|e| {
         tr!(
             "backup-cannot-write",
             path = path.display().to_string(),
@@ -483,6 +484,18 @@ mod tests {
                 (Root::State, "explorer.toml"),
             ]
         );
+    }
+
+    #[test]
+    fn export_writes_as_a_document_save_so_a_hard_linked_file_keeps_its_link() {
+        let a = tempfile::tempdir().unwrap();
+        put(&roots(a.path()).config.join("config.toml"), "[taskbar]\n");
+        let (file, other) = (a.path().join("out.reprise"), a.path().join("other"));
+        put(&file, "old");
+        std::fs::hard_link(&file, &other).unwrap();
+        export_to(&file, &roots(a.path())).unwrap();
+        assert_eq!(read_to(&other), read_to(&file));
+        assert!(read_to(&other).contains("[taskbar]"));
     }
 
     #[test]
