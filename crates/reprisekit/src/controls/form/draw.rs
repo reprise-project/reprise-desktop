@@ -33,8 +33,8 @@ use crate::theme::{Color, ColorScheme, Theme};
 use super::field::visible_from;
 use super::item::Screen;
 use super::layout::{
-    check_box, check_label_rect, choice_label_room, glyph_dy, icon_list_layout, note_lines,
-    radio_box, radio_label_rect,
+    ChoiceText, check_label_rect, check_parts, choice_label_room, icon_list_layout, note_lines,
+    radio_label_rect, radio_parts,
 };
 use super::{Control, Form, Light};
 
@@ -73,6 +73,7 @@ impl Form {
             .ellipsized
             .replace(r.ellipsized.borrow().clone());
         self.rendered.fit.replace(r.fit.borrow().clone());
+        (self.rendered.choice_labels).replace(r.choice_labels.borrow().clone());
         self.rendered.px.set(r.px.get());
     }
 }
@@ -127,6 +128,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
     form.measure_lists(c, text, px, s);
     form.lay_out_notes(text, s, px);
     form.rendered.ellipsized.borrow_mut().clear();
+    form.rendered.choice_labels.borrow_mut().clear();
     let p = &form.draw_band(c, p);
     let cm = form.controls();
     let grow = p.text;
@@ -136,6 +138,17 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
         .iter()
         .any(|it| matches!(it.control, Control::Check { .. } | Control::Radio { .. }));
     let room = choices.then(|| form.choice_room(text, px));
+    let choice = ChoiceText {
+        text,
+        px,
+        s,
+        room: room.as_ref(),
+    };
+    let note_label = |i: usize, placed: Rect, [b, l]: [Rect; 2]| {
+        let u = b.union(&l);
+        let at = Rect::new(u.x - placed.x, u.y - placed.y, u.width, u.height);
+        form.rendered.choice_labels.borrow_mut().push((i, at));
+    };
     let at_ink = |r: Rect| {
         if form.labels_at_ink {
             Rect::new(r.x - text.lead() * s, r.y, r.width, r.height)
@@ -233,7 +246,9 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 enabled,
                 mixed,
             } => {
-                let b = check_box(placed, &cm, glyph_dy(it, placed)).scaled(s);
+                let parts = check_parts(it, i, placed, label, &cm, &choice);
+                note_label(i, placed, parts);
+                let b = parts[0].scaled(s);
                 let state = match (*mixed, *checked) {
                     (Some(true), _) => CheckState::Mixed,
                     (_, true) => CheckState::On,
@@ -265,7 +280,9 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 enabled,
                 ..
             } => {
-                let b = radio_box(placed, &cm, glyph_dy(it, placed)).scaled(s);
+                let parts = radio_parts(it, i, placed, label, &cm, &choice);
+                note_label(i, placed, parts);
+                let b = parts[0].scaled(s);
                 if *enabled {
                     let ptr = form.pointer.of((i, Light::Body));
                     draw_radio(c, p, b, *checked, ptr);

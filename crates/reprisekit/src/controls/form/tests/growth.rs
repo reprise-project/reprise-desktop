@@ -857,3 +857,71 @@ fn a_combo_fitted_to_its_widest_row_keeps_it_at_scale_2() {
         "(text size, scale, by the canvas, row cut or shortened)"
     );
 }
+
+/// At 150% text a long check box or radio label takes a click up to its text's end, well past
+/// 200 units in, and not past it.
+#[test]
+fn a_grown_choice_label_takes_clicks_to_its_text_end() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let label = "Show the text cursor and focus under the magnifier as they move";
+    let f = Form::new(vec![
+        Item::check("c", 10, 10, label),
+        Item::radio("r", 10, 40, label, "rg"),
+    ]);
+    let theme = Theme::default().with_text_size(150);
+    f.drawn_with(&theme.paint());
+    let px = f.units().px(11);
+    let cm = f.controls();
+    let w = text.measure(label, false, px);
+    for (id, dx) in [("c", cm.check_label), ("r", cm.radio_label)] {
+        let r = f.rect(id).unwrap();
+        let end = r.x + dx + w;
+        let y = r.y + r.height / 2;
+        assert!(
+            end - 2 > r.x + f.units().len(200),
+            "the label runs past 200 units"
+        );
+        let hit = f.hit(end - 2, y, &text, px).map(|h| h.item);
+        assert_eq!(
+            hit,
+            f.index_of(id),
+            "{id}: its text's last pixels take the click"
+        );
+        assert_eq!(
+            f.hit(end + 10, y, &text, px),
+            None,
+            "{id}: past its text is empty"
+        );
+    }
+}
+
+/// At 150% text a check box label cut by a static label to its right on its row takes clicks and
+/// shows its tip up to the cut, and leaves the static label alone.
+#[test]
+fn a_cut_check_label_ends_where_the_static_label_on_its_row_starts() {
+    crate::pins::fonts();
+    let t = tr();
+    let label = "Show the text cursor and focus under the magnifier as they move about the screen";
+    let mut f = Form::new(vec![
+        Item::check("c", 10, 10, label),
+        Item::label_at("n", 300, 10, 80, "Note"),
+    ]);
+    let theme = Theme::default().with_text_size(150);
+    let px = theme.fonts.size_px;
+    let mut c = Canvas::new(600, 100);
+    draw(&mut c, &t, &theme.paint(), &f, false, px);
+    let (r, note) = (f.rect("c").unwrap(), f.rect("n").unwrap());
+    let y = r.y + r.height / 2;
+    let past_200 = r.x + f.units().len(200) + 4;
+    assert!(past_200 < note.x - 2, "the cut lies past 200 units");
+    let check = f.index_of("c");
+    assert_eq!(
+        f.hit(past_200, y, &t, px).map(|h| h.item),
+        check,
+        "the label"
+    );
+    assert_eq!(f.hit(note.x + 2, y, &t, px), None, "the static label");
+    f.rest_pointer(Some((past_200, y)));
+    assert!(f.tip_tick(), "the cut label shows its tip");
+    assert_eq!(f.label_tip().as_deref(), Some(label));
+}

@@ -16,9 +16,7 @@ use crate::text::TextRenderer;
 use crate::trackbar;
 
 use super::field::{as_shown, unmasked_index, visible_from};
-use super::layout::{
-    check_box, check_label_area, glyph_dy, icon_list_layout, radio_box, radio_label_rect,
-};
+use super::layout::{check_parts, icon_list_layout, radio_parts};
 use super::state::toggle_check;
 use super::tip::LabelTip;
 use super::{Control, Drag, Event, Form, Hit, Light, Part};
@@ -279,6 +277,8 @@ impl Form {
     fn control_hit(&self, x: i32, y: i32, text: &TextRenderer, px: u32) -> Option<Hit> {
         let cm_all = self.rendered.controls.get();
         let text = text.dialog(self.font);
+        let room = std::cell::OnceCell::new();
+        let choice = || self.choice_text(text, px, &room);
         for (i, it) in self.items.iter().enumerate().rev() {
             if self.clip_of(it).is_some_and(|v| !v.contains(x, y)) {
                 continue;
@@ -352,23 +352,17 @@ impl Form {
                 }
                 Control::Check { label, .. } => {
                     let cm = self.rendered.controls.get();
-                    let r = self.at(it);
-                    let w = self.units().len(200);
-                    if check_box(r, &cm, glyph_dy(it, r)).contains(x, y)
-                        || check_label_area(r, label, &cm, |_| w).contains(x, y)
-                    {
+                    let parts = check_parts(it, i, self.at(it), label, &cm, &choice());
+                    if parts.iter().any(|p| p.contains(x, y)) {
                         Part::Body
                     } else {
                         continue;
                     }
                 }
-                Control::Radio { .. } => {
+                Control::Radio { label, .. } => {
                     let cm = self.rendered.controls.get();
-                    let r = self.at(it);
-                    let w = self.units().len(200);
-                    if radio_box(r, &cm, glyph_dy(it, r)).contains(x, y)
-                        || radio_label_rect(r, &cm, w).contains(x, y)
-                    {
+                    let parts = radio_parts(it, i, self.at(it), label, &cm, &choice());
+                    if parts.iter().any(|p| p.contains(x, y)) {
                         Part::Body
                     } else {
                         continue;

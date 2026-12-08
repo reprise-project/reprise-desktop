@@ -2,9 +2,9 @@
 //! a list box row has of its own.
 
 use super::item::Item;
-use super::layout::{check_box, check_label_area, glyph_dy, radio_box, radio_label_rect};
 use super::{Control, Form};
 use crate::controls::listbox;
+use crate::raster::Rect;
 
 /// What a tip shows: an item's label, or a row of a list box item.
 pub(super) type TipOn = (usize, Option<usize>);
@@ -31,27 +31,18 @@ impl Form {
     /// an ellipsized one shows its whole text in a tip ([`Form::tip_tick`]).
     pub(super) fn label_at(&self, x: i32, y: i32) -> Option<TipOn> {
         let cm = self.rendered.controls.get();
-        let w = self.units().len(200);
         let shown = |it: &Item| self.clip_of(it).is_none_or(|c| c.contains(x, y));
         let label = self.items.iter().position(|it| {
             matches!(it.control, Control::Label { .. }) && self.at(it).contains(x, y) && shown(it)
         });
+        let choices = self.rendered.choice_labels.borrow();
         label
             .or_else(|| {
-                self.items.iter().position(|it| {
+                choices.iter().find_map(|&(i, d)| {
+                    let it = self.items.get(i)?;
                     let r = self.at(it);
-                    let over = match &it.control {
-                        Control::Check { label, .. } => {
-                            check_box(r, &cm, glyph_dy(it, r)).contains(x, y)
-                                || check_label_area(r, label, &cm, |_| w).contains(x, y)
-                        }
-                        Control::Radio { .. } => {
-                            radio_box(r, &cm, glyph_dy(it, r)).contains(x, y)
-                                || radio_label_rect(r, &cm, w).contains(x, y)
-                        }
-                        _ => false,
-                    };
-                    over && shown(it)
+                    let over = Rect::new(r.x + d.x, r.y + d.y, d.width, d.height).contains(x, y);
+                    (over && shown(it)).then_some(i)
                 })
             })
             .map(|i| (i, None))
