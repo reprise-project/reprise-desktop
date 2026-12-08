@@ -134,7 +134,7 @@ impl Host {
         }
         let (bw, bh) = (w * scale, h * scale);
         let slot = &mut self.slots[i];
-        let k = match ready_buffer(
+        let (k, made) = match ready_buffer(
             &mut slot.pool,
             &mut slot.buffers,
             slot.attached,
@@ -148,13 +148,15 @@ impl Host {
             log::info!("shm buffers are back");
         }
         self.ctx.icons.set_scale(scale);
+        // Read once: the clear, the motion frame and the copy must agree on it.
+        let keeps = self.app.keeps_canvas(id);
         // Cleared: an app may leave a region alone and expect it transparent.
         let mut canvas = std::mem::replace(&mut self.slots[i].canvas, Canvas::new(0, 0));
         let mut fresh =
             (canvas.width, canvas.height, canvas.scale()) == (w as u32, h as u32, scale);
         if !fresh {
             canvas = Canvas::with_scale(w as u32, h as u32, scale);
-        } else if !self.app.keeps_canvas(id) {
+        } else if !keeps {
             canvas.pixels.fill(0);
         }
         self.ctx.size = (w, h);
@@ -178,7 +180,7 @@ impl Host {
         };
         canvas.set_preedit(preedit.clone());
         canvas.set_blink_only(blink_only);
-        let kept_motion = motion_only && fresh && self.app.keeps_canvas(id);
+        let kept_motion = motion_only && fresh && keeps;
         let mut spot = self.draw_app(i, &mut canvas, scale, fraction, kept_motion);
         // A layer that cannot show falls back at once: the window draws again without one, and
         // `draw_layer` has hidden it.
@@ -211,7 +213,6 @@ impl Host {
         self.set_glass_top(i, (w, glass_top), qh);
         let moved = (self.slots[i].motion).drawn(canvas.take_frame_ask(), Instant::now());
         self.arm_motion();
-        let keeps = self.app.keeps_canvas(id);
         let damage = frame_damage(canvas.take_damage(), moved, motion_only && !keeps);
         canvas.set_blink_only(false);
         if let Some(t) = self.text_input.as_mut() {
@@ -227,7 +228,12 @@ impl Host {
             .as_ref()
             .expect("ready_buffer made the buffer");
         let target = pool.canvas(buffer).expect("a released buffer");
-        copy_pixels(target, &canvas.pixels);
+        let partial = blink_only || motion_only || keeps;
+        let rects = surface_damage(damage, fresh, partial, scale, (bw, bh));
+        // A canvas cleared for the draw may differ anywhere, whatever it damages.
+        let kept = (keeps && fresh).then(|| rects.clone());
+        let copy = stale_copy(&mut slot.stale, k, made, kept);
+        copy_rects(target, &canvas.pixels, bw as usize, copy.as_deref());
         let s = &mut self.slots[i];
         s.attached = k;
         s.canvas = canvas;
@@ -236,8 +242,7 @@ impl Host {
             Some(v) => v.set_destination(w, h),
             None => surface.set_buffer_scale(scale),
         }
-        let partial = blink_only || motion_only || keeps;
-        for (x, y, w, h) in surface_damage(damage, fresh, partial, scale, (bw, bh)) {
+        for (x, y, w, h) in rects {
             surface.damage_buffer(x, y, w, h);
         }
         surface.frame(qh, FrameCallbackData(surface.clone()));
@@ -401,14 +406,15 @@ impl ShmTrouble {
     }
 }
 
-/// Which of `buffers` the next `bw` x `bh` frame goes into, made in `pool` (made too) when needed.
+/// Which of `buffers` the next `bw` x `bh` frame goes into, made in `pool` (made too) when needed,
+/// and whether it was made.
 pub(crate) fn ready_buffer(
     pool: &mut Option<SlotPool>,
     buffers: &mut [Option<Buffer>; 2],
     attached: usize,
     shm: &Shm,
     (bw, bh): (i32, i32),
-) -> Result<usize, String> {
+) -> Result<(usize, bool), String> {
     let stride = bw * 4;
     if pool.is_none() {
         // SCTK rounds a slot up to 64 bytes; a pool a byte short of
@@ -428,7 +434,94 @@ pub(crate) fn ready_buffer(
             .map_err(|e| format!("shm buffer: {e}"))?;
         buffers[k] = Some(buffer);
     }
-    Ok(k)
+    Ok((k, make))
+}
+
+/// Buffer-px rects `(x, y, width, height)` of a shm buffer that lag the canvas; `None`: all of it.
+pub(crate) type Stale = Option<Vec<(i32, i32, i32, i32)>>;
+
+/// Past this many rects a buffer's stale list becomes their bounding box.
+const STALE_RECTS: usize = 32;
+
+/// The rects a frame copies into buffer `k`: what `k` lags (all of it when `made`) and the
+/// frame's damage (`None`: drawn whole). `k` then matches the canvas, and the other buffer
+/// lags it by the frame's damage too.
+pub(crate) fn stale_copy(stale: &mut [Stale; 2], k: usize, made: bool, frame: Stale) -> Stale {
+    let lagged = if made { None } else { stale[k].take() };
+    stale[k] = Some(Vec::new());
+    let other = &mut stale[1 - k];
+    *other = joined(other.take(), frame.clone());
+    joined(lagged, frame)
+}
+
+/// `a` and `b` together, leaving out a rect that another one holds.
+fn joined(a: Stale, b: Stale) -> Stale {
+    let mut rects = a?;
+    for r in b? {
+        if !rects.iter().any(|&o| holds(o, r)) {
+            rects.retain(|&o| !holds(r, o));
+            rects.push(r);
+        }
+    }
+    if rects.len() <= STALE_RECTS {
+        return Some(rects);
+    }
+    let (x0, y0, x1, y1) = rects.iter().fold(
+        (i32::MAX, i32::MAX, i32::MIN, i32::MIN),
+        |(x0, y0, x1, y1), &(x, y, w, h)| {
+            (
+                x0.min(x),
+                y0.min(y),
+                x1.max(x.saturating_add(w)),
+                y1.max(y.saturating_add(h)),
+            )
+        },
+    );
+    Some(vec![(x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0))])
+}
+
+fn holds((x, y, w, h): (i32, i32, i32, i32), (rx, ry, rw, rh): (i32, i32, i32, i32)) -> bool {
+    rx >= x
+        && ry >= y
+        && rx.saturating_add(rw) <= x.saturating_add(w)
+        && ry.saturating_add(rh) <= y.saturating_add(h)
+}
+
+/// Copies the buffer-px `rects` of `pixels`, `width` px a row, into `target`; `None`, or rects
+/// whose parts inside the buffer add up to its area, copy all.
+pub(crate) fn copy_rects(
+    target: &mut [u8],
+    pixels: &[u32],
+    width: usize,
+    rects: Option<&[(i32, i32, i32, i32)]>,
+) {
+    let Some(rects) = rects else {
+        return copy_pixels(target, pixels);
+    };
+    let height = pixels.len().checked_div(width).unwrap_or(0);
+    let span = |at: i32, len: i32, end: usize| {
+        let clamp = |v: i32| (v.max(0) as usize).min(end);
+        (clamp(at), clamp(at.saturating_add(len)))
+    };
+    let spans: Vec<_> = rects
+        .iter()
+        .map(|&(x, y, w, h)| (span(x, w, width), span(y, h, height)))
+        .collect();
+    let area: usize = spans
+        .iter()
+        .map(|&((x0, x1), (y0, y1))| x1.saturating_sub(x0) * y1.saturating_sub(y0))
+        .sum();
+    if area >= pixels.len() {
+        return copy_pixels(target, pixels);
+    }
+    for ((x0, x1), (y0, y1)) in spans {
+        for row in y0..y1 {
+            let (a, b) = (row * width + x0, row * width + x1);
+            if let Some(t) = target.get_mut(a * 4..b * 4) {
+                copy_pixels(t, &pixels[a..b]);
+            }
+        }
+    }
 }
 
 /// Which of a slot's two buffers the next frame goes into, and whether to

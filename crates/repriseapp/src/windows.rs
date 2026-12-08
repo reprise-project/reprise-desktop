@@ -246,6 +246,7 @@ impl Host {
             scaling,
             buffers: [None, None],
             attached: 0,
+            stale: [None, None],
             pool: None,
             canvas: Canvas::new(0, 0),
             title,
