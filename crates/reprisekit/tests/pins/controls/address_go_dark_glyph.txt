@@ -1,0 +1,60 @@
+Blue @1 face hot false 6e9735502c77831a
+Blue @1 face hot true f24e2e1f5d7f11c5
+Blue @1 dark glass hot false 8b38881bf38075da
+Blue @2 face hot false 030c17c9c2ba9b7b
+Blue @2 face hot true 8eae82041678b2e0
+Blue @2 dark glass hot false 23d7fb779c2b9d03
+Olive @1 face hot false dac91e74c84a40ba
+Olive @1 face hot true 6ba47575419465a5
+Olive @1 dark glass hot false 8b38881bf38075da
+Olive @2 face hot false de62037361ace6c3
+Olive @2 face hot true 04c2cc6d8698c83d
+Olive @2 dark glass hot false 23d7fb779c2b9d03
+Silver @1 face hot false f3ec752771c9dd9a
+Silver @1 face hot true 37f34702011c2f19
+Silver @1 dark glass hot false 8b38881bf38075da
+Silver @2 face hot false 529dac60aad3ffeb
+Silver @2 face hot true ce0e58d4276208e5
+Silver @2 dark glass hot false 23d7fb779c2b9d03
+Slate @1 face hot false 30e2781afebf611a
+Slate @1 face hot true 9ce3d79567fbdb38
+Slate @1 dark glass hot false 8b38881bf38075da
+Slate @2 face hot false 6e5f7b09a81f9283
+Slate @2 face hot true 0cab020af353b319
+Slate @2 dark glass hot false 23d7fb779c2b9d03
+Sapphire @1 face hot false cbff87834b6a171a
+Sapphire @1 face hot true 5c6aac4dbab5bd70
+Sapphire @1 dark glass hot false 8b38881bf38075da
+Sapphire @2 face hot false 6b6c73e3661f6f9b
+Sapphire @2 face hot true b24b64b893411bcb
+Sapphire @2 dark glass hot false 23d7fb779c2b9d03
+Obsidian @1 face hot false cbff87834b6a171a
+Obsidian @1 face hot true 2ff0182fa3841db6
+Obsidian @1 dark glass hot false 8b38881bf38075da
+Obsidian @2 face hot false 6b6c73e3661f6f9b
+Obsidian @2 face hot true e42381a05709aebd
+Obsidian @2 dark glass hot false 23d7fb779c2b9d03
+Ember @1 face hot false 20c554c6a90c023a
+Ember @1 face hot true 3535bc9a63917422
+Ember @1 dark glass hot false 8b38881bf38075da
+Ember @2 face hot false 5b784036594b6c4b
+Ember @2 face hot true cbdd8924bd3cfa5e
+Ember @2 dark glass hot false 23d7fb779c2b9d03
+Cobalt @1 face hot false fbfcf38fbbd655da
+Cobalt @1 face hot true ac17e02da1109fe8
+Cobalt @1 dark glass hot false 8b38881bf38075da
+Cobalt @2 face hot false d13045e3e0bf21fb
+Cobalt @2 face hot true 137405cbf1073e42
+Cobalt @2 dark glass hot false 23d7fb779c2b9d03
+Carbon @1 face hot false 5d15833ed795849a
+Carbon @1 face hot true 058b4a9e70c9931b
+Carbon @1 dark glass hot false 8b38881bf38075da
+Carbon @2 face hot false b3d81686b0a728f3
+Carbon @2 face hot true d8510c654a70a9d5
+Carbon @2 dark glass hot false 23d7fb779c2b9d03
+Steel @1 face hot false 5486822943ed759a
+Steel @1 face hot true c3bd9deb159d4598
+Steel @1 dark glass hot false 8b38881bf38075da
+Steel @2 face hot false fb827a795a6619ab
+Steel @2 face hot true 2ac200d056b720ca
+Steel @2 dark glass hot false 23d7fb779c2b9d03
