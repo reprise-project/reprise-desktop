@@ -1959,6 +1959,92 @@ fn a_maximized_window_dragged_sideways_along_the_top_band_comes_out_restored() {
     assert!(!h.state.win(t.id).expect("window").maximized);
 }
 
+/// Snaps a window to the left half under `config`, drags it by its title bar in ten steps up
+/// onto the usable area's top row as a hand would, lets go, and returns whether it maximized.
+fn snapped_window_dragged_up_maximizes(config: &str) -> bool {
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(config).unwrap());
+    let out = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.focus_window(t.id);
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    let work = h.state.usable_area(Some(&out));
+    let r = h.state.win(t.id).expect("window").frame_rect();
+    let band = h.state.config.window_snapping.distance;
+    assert!(
+        h.state.win(t.id).expect("window").snapped.is_some() && r.y + 10 < work.y + band,
+        "a snapped title bar in the top band: {r:?} over {work:?}"
+    );
+    let (x, y) = (f64::from(r.x + r.width / 2), f64::from(r.y + 10));
+    let rise = y - f64::from(work.y);
+    let path: Vec<(f64, f64)> = (1..=10)
+        .map(|i| (x - 10.0 * f64::from(i), y - rise * f64::from(i) / 10.0))
+        .collect();
+    caption_drag(&mut h, &mut c, t.id, &path);
+    h.state.win(t.id).expect("window").maximized
+}
+
+#[test]
+fn a_snapped_window_dragged_up_onto_the_top_row_maximizes() {
+    assert!(snapped_window_dragged_up_maximizes(
+        "[effects]\nreduce_motion = true\n"
+    ));
+}
+
+#[test]
+fn under_a_top_taskbar_a_snapped_window_dragged_up_onto_the_usable_top_row_maximizes() {
+    let config = "[effects]\nreduce_motion = true\n[taskbar]\nposition = \"top\"\n";
+    assert!(snapped_window_dragged_up_maximizes(config));
+}
+
+#[test]
+fn a_snapped_window_pressed_on_the_top_row_and_slid_along_it_comes_out_free() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.focus_window(t.id);
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    assert!(h.state.win(t.id).expect("window").snapped.is_some());
+    // A client-drawn caption flush to the top asks for the move on the row's press.
+    h.pointer_to(256.0, 0.0);
+    h.button(crate::harness::LEFT, true);
+    h.state.begin_move(t.id, true);
+    for x in [300.0, 400.0, 500.0, 600.0] {
+        h.pointer_to(x, 0.0);
+        h.roundtrip(&mut c);
+        h.state.settle_moves();
+    }
+    h.button(crate::harness::LEFT, false);
+    h.roundtrip(&mut c);
+    let win = h.state.win(t.id).expect("window");
+    assert!(
+        !win.maximized && win.snapped.is_none(),
+        "free: {:?}",
+        win.frame_rect()
+    );
+}
+
+#[test]
+fn a_maximized_window_slid_sideways_that_brushes_the_top_row_comes_out_restored() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    caption_drag(
+        &mut h,
+        &mut c,
+        t.id,
+        &[(700.0, 10.0), (750.0, 0.0), (900.0, 10.0)],
+    );
+    let win = h.state.win(t.id).expect("window");
+    assert!(!win.maximized, "restored: {:?}", win.frame_rect());
+}
+
 #[test]
 fn a_maximized_window_slid_along_the_top_band_onto_another_output_maximizes_there() {
     let text = "[effects]\nreduce_motion = true\n";

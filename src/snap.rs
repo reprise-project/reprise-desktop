@@ -372,8 +372,9 @@ pub fn target_at(
 /// - leaves every edge band;
 /// - is well inside another drop than `grabbed` ([`well_inside`]), so a slide along the top
 ///   reaches a corner;
-/// - reaches the top edge's outer row in a move of a `free` window, whose title bar may start in
-///   the band.
+/// - reaches the top edge's outer row in a `free` move: of a window neither maximized nor
+///   fullscreen (snapped or not), pressed below that row, whose title bar may start in the band.
+///   A maximized window, or one pressed on the row, slid along the top does not arm there.
 #[allow(clippy::too_many_arguments)]
 pub fn armed_target(
     (armed, free): (&mut bool, bool),
@@ -1375,10 +1376,16 @@ mod tests {
         );
     }
 
-    /// [`armed_target`] in the halves for a fitted window grabbed on `grabbed`.
-    fn halves_armed(armed: &mut bool, grabbed: Option<Target>, x: i32, y: i32) -> Option<Target> {
+    /// [`armed_target`] in the halves for a drag grabbed on `grabbed`, of a `free` window or a
+    /// maximized one.
+    fn halves_armed(
+        (armed, free): (&mut bool, bool),
+        grabbed: Option<Target>,
+        x: i32,
+        y: i32,
+    ) -> Option<Target> {
         let halves = zl("1|1").zones(WORK);
-        let arming = (armed, false);
+        let arming = (armed, free);
         armed_target(
             arming, grabbed, WORK, &halves, BAND, false, false, None, EVERY_SIDE, x, y,
         )
@@ -1389,20 +1396,20 @@ mod tests {
         let mut armed = false;
         let top = Some(Target::Maximize);
         assert_eq!(
-            halves_armed(&mut armed, top, 900, 5),
+            halves_armed((&mut armed, false), top, 900, 5),
             None,
             "grabbed in the top band"
         );
         assert_eq!(
-            halves_armed(&mut armed, top, 300, 5),
+            halves_armed((&mut armed, false), top, 300, 5),
             None,
             "slid along the top band"
         );
         assert!(!armed, "not armed inside a band");
-        assert_eq!(halves_armed(&mut armed, top, 900, 500), None);
+        assert_eq!(halves_armed((&mut armed, false), top, 900, 500), None);
         assert!(armed, "armed outside the bands");
         assert_eq!(
-            halves_armed(&mut armed, top, 900, 5),
+            halves_armed((&mut armed, false), top, 900, 5),
             Some(Target::Maximize),
             "back in the top band"
         );
@@ -1413,16 +1420,16 @@ mod tests {
         let mut armed = false;
         let top = Some(Target::Maximize);
         assert_eq!(
-            halves_armed(&mut armed, top, 200, 8),
+            halves_armed((&mut armed, true), top, 200, 8),
             None,
             "the top band's drop"
         );
         assert_eq!(
-            halves_armed(&mut armed, top, 0, 0),
+            halves_armed((&mut armed, true), top, 0, 0),
             Some(Target::Corner { quarter: 0 })
         );
         assert_eq!(
-            halves_armed(&mut armed, top, 200, 8),
+            halves_armed((&mut armed, true), top, 200, 8),
             Some(Target::Maximize),
             "armed from then on"
         );
@@ -1434,19 +1441,19 @@ mod tests {
         let mut armed = false;
         let top = Some(Target::Maximize);
         assert_eq!(
-            halves_armed(&mut armed, top, 2 * BAND - 4, 10),
+            halves_armed((&mut armed, true), top, 2 * BAND - 4, 10),
             None,
             "into the corner"
         );
         assert!(!armed, "pressed just past the corner's reach");
         assert_eq!(
-            halves_armed(&mut armed, corner, 2 * BAND + 4, 10),
+            halves_armed((&mut armed, true), corner, 2 * BAND + 4, 10),
             None,
             "out of it"
         );
         assert!(!armed, "pressed just inside the corner's reach");
         assert_eq!(
-            halves_armed(&mut armed, corner, 3 * BAND, 10),
+            halves_armed((&mut armed, true), corner, 3 * BAND, 10),
             Some(Target::Maximize),
             "a band clear of the corner"
         );
@@ -1498,7 +1505,7 @@ mod tests {
     }
 
     #[test]
-    fn a_free_windows_drag_arms_on_the_top_row_and_a_fitted_ones_does_not() {
+    fn only_a_free_drag_arms_on_the_top_row() {
         let halves = zl("1|1").zones(WORK);
         let at = |free: bool, armed: &mut bool, y: i32| {
             let top = Some(Target::Maximize);
@@ -1521,7 +1528,11 @@ mod tests {
         assert!(!armed, "not armed below the top row");
         assert_eq!(at(true, &mut armed, WORK.y), Some(Target::Maximize));
         let mut armed = false;
-        assert_eq!(at(false, &mut armed, WORK.y), None, "snapped or maximized");
+        assert_eq!(
+            at(false, &mut armed, WORK.y),
+            None,
+            "maximized, fullscreen or pressed on the row"
+        );
         assert!(!armed);
     }
 

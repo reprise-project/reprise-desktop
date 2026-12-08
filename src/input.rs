@@ -129,8 +129,8 @@ pub struct MoveStart {
     pub maximized: bool,
     /// Where a restore from maximized goes (`Window.saved`).
     pub restore: Option<Rect>,
-    /// Neither maximized, fullscreen nor snapped: the top edge's outer row arms its drop
-    /// (`snap::armed_target`).
+    /// Neither maximized nor fullscreen, and pressed below the top row of its output's usable
+    /// area: a drag of it arms on reaching an outer top row (`snap::armed_target`).
     pub free: bool,
 }
 
