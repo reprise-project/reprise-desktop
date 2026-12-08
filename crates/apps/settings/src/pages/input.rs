@@ -581,7 +581,7 @@ pub fn cursor(a: Area, cursor_themes: &[String]) -> Form {
             a,
             "cursor_preview_group",
             138,
-            242 + a.dh,
+            208 + PREVIEW_GROUP_PAD + a.dh,
             &tr!("pages-input-preview"),
         ),
         Item::new(
@@ -597,15 +597,36 @@ pub fn cursor(a: Area, cursor_themes: &[String]) -> Form {
     ])
 }
 
+/// What the Preview group adds to its picture's height: its title above, its margin below.
+const PREVIEW_GROUP_PAD: i32 = 34;
+
 fn preview(a: Area) -> Rect {
     Rect::new(GX, 160, a.gw(), 208 + a.dh)
 }
 
-/// The inside of the Cursor preview's frame, grown with the text by `u`.
+/// The inside of the Cursor preview's frame at its tallest, grown with the text by `u`.
 pub fn preview_size(a: Area, u: TextUnits) -> (u32, u32) {
     let r = preview(a);
     (u.len(r.width - 4) as u32, u.len(r.height - 4) as u32)
 }
+
+/// Cut the Cursor page's preview, and its group, to the pointers' rows `rows` px tall inside it
+/// at `u`, never past [`preview_size`]. Returns the inside's new size.
+pub fn fit_preview(page: &mut Form, a: Area, u: TextUnits, rows: u32) -> (u32, u32) {
+    const FRAME: i32 = 4;
+    let full = preview(a);
+    let h = (u.design(rows as i32) + FRAME).min(full.height);
+    if let Some(it) = page.item_mut(CURSOR_PREVIEW) {
+        it.rect.height = h;
+    }
+    if let Some(it) = page.item_mut("cursor_preview_group") {
+        it.rect.height = h + PREVIEW_GROUP_PAD;
+    }
+    (u.len(full.width - FRAME) as u32, u.len(h - FRAME) as u32)
+}
+
+/// The Pointer & Alerts link that opens the Cursor page at its Size box.
+pub const POINTER_SIZE_NOTE: &str = "pointer_size_note";
 
 /// The StickyKeys controls that grey with its check box, the SlowKeys, BounceKeys and MouseKeys ones.
 pub(super) const STICKY_CONTROLS: [&str; 2] = ["sticky_lock", "sticky_two_keys_off"];
@@ -909,6 +930,16 @@ pub fn pointer_and_alerts(a: Area) -> Form {
             350,
             gw,
             &tr!("pages-input-then-it-stays-lit-until-you"),
+        ),
+        Item::link_at(
+            POINTER_SIZE_NOTE,
+            X,
+            382,
+            a.w,
+            &tr!(
+                "pages-input-pointer-size-note",
+                page = crate::registry::Page::Cursor.label().to_string()
+            ),
         ),
     ]);
     Form::new(items)

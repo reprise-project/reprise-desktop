@@ -41,8 +41,8 @@ pub use desktop::{
     virtual_desktops, window_behavior,
 };
 pub use input::{
-    CLICK_TEST, ClickTest, cursor, keyboard, mouse, pointer_and_alerts, preview_size,
-    shortcuts_page, text_and_keys, touchpad,
+    CLICK_TEST, ClickTest, POINTER_SIZE_NOTE, cursor, fit_preview, keyboard, mouse,
+    pointer_and_alerts, preview_size, shortcuts_page, text_and_keys, touchpad,
 };
 pub use lists::{
     draw_list, fill_list, fill_permissions, fill_shortcuts, fit_list_columns,

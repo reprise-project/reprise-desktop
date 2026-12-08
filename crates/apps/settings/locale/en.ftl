@@ -506,6 +506,7 @@ pages-input-flash-on-the-bell = &Flash on the bell:
 pages-input-the-sound-page-sets-whether-the = The Sound page sets whether the bell sounds too.
 pages-input-flash-a-taskbar-button-for-attention = Flash a &taskbar button for attention:
 pages-input-then-it-stays-lit-until-you = Then it stays lit until you switch to it. 0: no flashing.
+pages-input-pointer-size-note = Set the pointer's size on the { $page } page.
 
 ## pages/lists.rs
 pages-lists-none = None

@@ -195,6 +195,10 @@ impl SettingsApp {
                     self.open_page(Page::TextKeys, Some("text_size"));
                     Reply::redraw_all()
                 }
+                pages::POINTER_SIZE_NOTE => {
+                    self.open_page(Page::Cursor, Some("cursor_size"));
+                    Reply::redraw_all()
+                }
                 displaypage::IDENTIFY => self.identify(),
                 displaypage::FORGET => self.forget_layouts(),
                 pages::TRAY_CUSTOMIZE => {

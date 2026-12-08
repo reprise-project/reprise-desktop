@@ -631,6 +631,18 @@ fn the_display_pages_text_size_link_opens_text_and_keys_on_the_text_size() {
     assert_eq!(focused_id(&a), Some("text_size"));
 }
 
+#[test]
+fn the_pointer_and_alerts_size_link_opens_cursor_on_the_size() {
+    let mut a = app("pointer-size-link");
+    a.open_page(Page::PointerAlerts, None);
+    a.sheet_event(propsheet::Event::Page(
+        Page::PointerAlerts.index(),
+        form::Event::Pressed(pages::POINTER_SIZE_NOTE),
+    ));
+    assert_eq!(a.sheet.tabs.open, Page::Cursor.index());
+    assert_eq!(focused_id(&a), Some("cursor_size"));
+}
+
 /// The smallest width leaves no room past the column for the page's scrollbar.
 #[test]
 fn a_sheet_cut_short_at_the_smallest_width_scrolls_its_pages_down_only() {
