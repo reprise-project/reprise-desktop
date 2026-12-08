@@ -1742,6 +1742,22 @@ mod tests {
         h.roundtrip(&mut editor);
 
         end_task(&mut h, &mut editor, false);
+        h.state.focus_window(elsewhere.id);
+        h.roundtrip(&mut other);
+        h.key(30, true);
+        h.key(30, false);
+        h.state.focus_window(tm.id);
+        h.roundtrip(&mut taskmgr);
+        let save = h.map_modal(&mut editor, "notepad", main, (200, 100));
+        assert_eq!(
+            h.state.focused,
+            Some(tm.id),
+            "a key into another program since End Task sends the box behind"
+        );
+        editor.destroy(save);
+        h.roundtrip(&mut editor);
+
+        end_task(&mut h, &mut editor, false);
         for a in &mut h.state.close_answers {
             a.at -= crate::mapfocus::CLOSE_ANSWER;
         }

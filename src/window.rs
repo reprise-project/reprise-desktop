@@ -107,16 +107,23 @@ pub struct LastFrame {
     pub maximized: bool,
     pub fullscreen: bool,
     pub focused: bool,
+    /// The user's turn count (`activation::Turns`) at the unmap.
+    pub turns: u64,
     pub at: std::time::Instant,
 }
 
 impl LastFrame {
-    /// A map this soon after the unmap is the same window flickering: it keeps its frame and
-    /// focus without being planned or weighed again.
+    /// A map this soon after the unmap is the same window flickering: it keeps its frame without
+    /// being planned again, and its focus while the user has not turned since.
     const FLICKER: std::time::Duration = std::time::Duration::from_millis(500);
 
     pub fn flicker(&self) -> bool {
         self.at.elapsed() < LastFrame::FLICKER
+    }
+
+    /// Whether the window, flickering back at turn count `turns`, takes the keyboard back.
+    pub fn keeps_focus(&self, turns: u64) -> bool {
+        self.focused && self.turns == turns
     }
 }
 

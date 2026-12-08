@@ -1568,6 +1568,12 @@ pub(crate) mod tests {
             );
         }
 
+        /// `a` shows its hidden `folder` again.
+        fn show_folder(&mut self) {
+            let folder = self.folder;
+            self.h.resize_self(&mut self.a, folder, 300, 200);
+        }
+
         fn flashed(&self, t: Toplevel) -> bool {
             assert_eq!(
                 self.h.state.focused,
@@ -1623,17 +1629,78 @@ pub(crate) mod tests {
         let mut l = mint_in(h, a, i32::MAX - 478);
         l.hide_folder();
         let folder = l.folder;
-        // A while later: past the flicker and the handover that give a hidden window's
-        // program the keyboard back.
-        let win = l.h.state.win_mut(folder.id).expect("folder");
-        if let Some(f) = win.last_frame.as_mut() {
-            f.at -= Duration::from_secs(1);
-        }
-        l.h.state.focus_handover = None;
         ask_with_token(&mut l.h, &mut l.a, &l.token, folder);
         l.turn_away();
         l.h.resize_self(&mut l.a, folder, 300, 200);
         assert_eq!(l.h.state.focused, Some(l.b.1.id), "the other keeps it");
+    }
+
+    /// Program `a`'s `folder` holds the keyboard, `b`'s `other` behind it.
+    fn holding(a_pid: i32, b_pid: i32) -> Left {
+        let mut h = desk();
+        let a = h.connect_as(a_pid);
+        mint_in(h, a, b_pid)
+    }
+
+    #[test]
+    fn a_window_hidden_and_shown_again_at_once_keeps_the_keyboard() {
+        let mut l = holding(i32::MAX - 484, i32::MAX - 485);
+        l.hide_folder();
+        l.show_folder();
+        assert_eq!(l.h.state.focused, Some(l.folder.id));
+    }
+
+    #[test]
+    fn a_window_shown_again_at_once_after_a_click_into_another_program_maps_behind_flashing() {
+        let mut l = holding(i32::MAX - 486, i32::MAX - 487);
+        l.hide_folder();
+        l.turn_away();
+        l.show_folder();
+        assert!(l.flashed(l.folder));
+    }
+
+    #[test]
+    fn a_programs_next_window_after_its_window_left_with_the_keyboard_takes_it() {
+        let mut l = holding(i32::MAX - 488, i32::MAX - 489);
+        l.hide_folder();
+        let next = l.h.map_toplevel(&mut l.a, "test.next", 300, 200);
+        assert_eq!(l.h.state.focused, Some(next.id));
+    }
+
+    #[test]
+    fn a_programs_next_window_after_a_click_into_the_window_that_got_the_keyboard_flashes() {
+        let mut l = holding(i32::MAX - 490, i32::MAX - 491);
+        l.hide_folder();
+        l.turn_away();
+        let next = l.h.map_toplevel(&mut l.a, "test.next", 300, 200);
+        assert!(l.flashed(next));
+    }
+
+    #[test]
+    fn a_window_shown_again_at_once_after_a_turn_is_weighed_as_a_new_map() {
+        let mut l = holding(i32::MAX - 500, i32::MAX - 501);
+        let second = l.h.map_toplevel(&mut l.a, "test.second", 300, 200);
+        l.h.state.focus_window(l.folder.id);
+        l.h.roundtrip(&mut l.a);
+        l.hide_folder();
+        assert_eq!(
+            l.h.state.focused,
+            Some(second.id),
+            "the keyboard falls back"
+        );
+        // A key into the other program, then one into `second`: two turns.
+        for (w, c) in [(l.b.1, &mut l.b.0), (second, &mut l.a)] {
+            l.h.state.focus_window(w.id);
+            l.h.key(KEY_A, true);
+            l.h.key(KEY_A, false);
+            l.h.roundtrip(c);
+        }
+        l.show_folder();
+        assert_eq!(
+            l.h.state.focused,
+            Some(l.folder.id),
+            "a window of the program holding the keyboard takes it"
+        );
     }
 
     #[test]

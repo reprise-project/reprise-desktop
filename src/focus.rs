@@ -52,10 +52,12 @@ impl State {
             true => None,
             false => (self.focus_order.iter().rev().copied()).find(|&p| self.falls_to(p)),
         };
+        let turns = self.turns.count();
         self.focus_handover =
             (self.win(w).and_then(|x| x.wl_client())).map(|c| mapfocus::Handover {
                 client: client_key(&c),
                 heir,
+                turns,
                 at: std::time::Instant::now(),
                 within: mapfocus::HANDOVER,
             });
@@ -72,6 +74,7 @@ impl State {
         self.close_answers.push(mapfocus::Handover {
             client,
             heir: self.focused,
+            turns: self.turns.count(),
             at: now,
             within: mapfocus::CLOSE_ANSWER,
         });
@@ -328,11 +331,12 @@ impl State {
         let new_pid = pid(self, w);
         let reprise = self.dialogs.active || self.bar_shared.keys.is_some();
         let (key, now) = (client(self, w), std::time::Instant::now());
-        let hands = |h: &mapfocus::Handover| !reprise && h.hands_to(key, self.focused, now);
+        let turns = self.turns.count();
+        let hands = |h: &mapfocus::Handover| !reprise && h.hands_to(key, self.focused, turns, now);
         let left = self.focus_handover.as_ref().is_some_and(hands);
         let answer_key = self.answer_key(w);
         let answers =
-            |h: &mapfocus::Handover| !reprise && h.hands_to(answer_key, self.focused, now);
+            |h: &mapfocus::Handover| !reprise && h.hands_to(answer_key, self.focused, turns, now);
         let answer = self.close_answers.iter().any(answers);
         if left {
             self.focus_handover = None;
