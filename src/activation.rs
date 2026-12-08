@@ -186,6 +186,17 @@ pub struct Turns {
     /// Every input but a key into a client, turn or not: presses, touches, taps and input to
     /// Reprise.
     others: u64,
+    /// The turns that went into a prompt's window ([`crate::mapfocus::is_prompt`]).
+    prompts: u64,
+}
+
+/// Where [`Turns`] stood as a job was queued, for its answer ([`Turns::answer_at`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Queued {
+    /// [`Turns::at_act`] then.
+    act: u64,
+    count: u64,
+    prompts: u64,
 }
 
 /// Where [`Turns`] stood at a moment, for [`Turns::only_keys_into`].
@@ -232,6 +243,9 @@ impl Turns {
         if self.moved(client.map(|c| c.id()), key, portal) {
             self.last_pid = (client.and_then(|c| c.get_data::<crate::compositor::ClientState>()))
                 .and_then(|d| d.peer_pid());
+            if self.last_pid.is_some_and(crate::mapfocus::is_prompt) {
+                self.prompts += 1;
+            }
         }
     }
 
@@ -295,6 +309,26 @@ impl Turns {
     /// runs now, else the current one.
     pub fn at_act(&self) -> u64 {
         self.act.unwrap_or(self.count)
+    }
+
+    /// Where the turns stand as a job is queued.
+    pub fn queued(&self) -> Queued {
+        Queued {
+            act: self.at_act(),
+            count: self.count,
+            prompts: self.prompts,
+        }
+    }
+
+    /// The count the answer of a job queued at `q` acts as of: the act's, moved on past the turns
+    /// made since only when every one went into a prompt's window, such as the password box a
+    /// step of the job asked for. Any other turn since leaves it at the act's.
+    pub fn answer_at(&self, q: Queued) -> u64 {
+        let since = self.count - q.count;
+        match self.prompts - q.prompts == since {
+            true => q.act + since,
+            false => q.act,
+        }
     }
 
     /// Moves the last press or key into a client `by` into the past.
@@ -643,10 +677,12 @@ impl State {
         self.mint(Trust::Reprise { turns })
     }
 
-    /// Runs `answer`, a job's answer to an act made at turn count `turns`: what it launches or
-    /// mints carries the act's count, so a turn made while the job ran counts against it.
-    /// A panic in `answer` still puts the outer count back before it unwinds on.
-    pub fn as_of(&mut self, turns: u64, answer: impl FnOnce(&mut State)) {
+    /// Runs `answer`, a job's answer to an act whose job was queued at `queued`: what it
+    /// launches or mints carries the act's count, so a turn made while the job ran counts against
+    /// it, unless it went into a prompt ([`Turns::answer_at`]). A panic in `answer` still puts the
+    /// outer count back before it unwinds on.
+    pub fn as_of(&mut self, queued: Queued, answer: impl FnOnce(&mut State)) {
+        let turns = self.turns.answer_at(queued);
         let outer = self.turns.act.replace(turns);
         let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| answer(self)));
         self.turns.act = outer;
@@ -2855,6 +2891,51 @@ pub(crate) mod tests {
         h.roundtrip(&mut other);
         assert_eq!(h.state.focused, Some(busy.id), "the click lands on busy");
         h.until("the line runs", |_| !crate::spawn::recorded().is_empty());
+        assert!(!first_window_focused(&mut h, PID));
+    }
+
+    /// Queues a job that waits for the returned sender, as a step waiting on a password prompt
+    /// does, and answers by starting a program; the polkit box it asks for then takes the
+    /// keyboard, and a password typed into it closes it.
+    fn job_behind_prompt(h: &mut Harness) -> std::sync::mpsc::Sender<()> {
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        h.state.spawn_job(move || {
+            let _ = wait.recv();
+            Box::new(|state: &mut State| state.spawn_argv_activated(&["true"]))
+                as crate::fsjobs::OnLoop
+        });
+        let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+        let prompt = h.map_toplevel(&mut p, "reprise.polkit", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(prompt.id),
+            "the box takes the keyboard"
+        );
+        tap(h, ENTER);
+        p.destroy(prompt);
+        h.roundtrip(&mut p);
+        go
+    }
+
+    #[test]
+    fn a_jobs_start_takes_the_keyboard_after_a_password_typed_into_the_box_it_asked_for() {
+        const PID: i32 = i32::MAX - 1181;
+        let (mut h, _busy) = busy_then_record(PID);
+        let go = job_behind_prompt(&mut h);
+        go.send(()).unwrap();
+        h.until("the job's start", |_| !crate::spawn::recorded().is_empty());
+        assert!(first_window_focused(&mut h, PID));
+    }
+
+    #[test]
+    fn a_jobs_start_maps_behind_after_a_click_outside_the_box_it_asked_for() {
+        const PID: i32 = i32::MAX - 1182;
+        let (mut h, (mut other, busy)) = busy_then_record(PID);
+        let go = job_behind_prompt(&mut h);
+        click_unturned(&mut h, busy);
+        h.roundtrip(&mut other);
+        go.send(()).unwrap();
+        h.until("the job's start", |_| !crate::spawn::recorded().is_empty());
         assert!(!first_window_focused(&mut h, PID));
     }
 
