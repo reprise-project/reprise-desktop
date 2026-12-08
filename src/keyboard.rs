@@ -373,9 +373,10 @@ impl State {
             // A key the input method takes for Reprise's own field is no input to a client.
             let to = (self.client_hearing_keys())
                 .filter(|_| forward && !to_ime)
-                .and_then(|f| f.client())
-                .map(|c| c.id());
-            self.last_press.input_to(to.as_ref());
+                .and_then(|f| f.client());
+            self.last_press
+                .input_to(to.as_ref().map(|c| c.id()).as_ref());
+            self.turns.input_to(to.as_ref());
         }
         if let Some(k) = field_key.as_mut() {
             k.edit = crate::editkeys::from_keyboard(&keyboard, self, code);

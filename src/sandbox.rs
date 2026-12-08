@@ -339,6 +339,14 @@ pub fn set_trusted(apps: &[String]) {
     });
 }
 
+/// Whether `client` is the installed reprise-portal ([`ClientSandbox::is_portal`]), outside any
+/// sandbox; read once per client.
+pub fn is_portal_client(client: &Client) -> bool {
+    (client.get_data::<ClientState>()).is_some_and(|d| {
+        *(d.portal).get_or_init(|| !d.sandbox.sandboxed() && d.sandbox.is_portal())
+    })
+}
+
 pub fn client_may_see(client: &Client, name: &str) -> bool {
     let Some(data) = client.get_data::<ClientState>() else {
         return true;

@@ -185,6 +185,8 @@ A new window receives focus on map only if:
 
 Other windows open behind the focused window and flash their task button. No window takes focus while locked.
 
+A trusted token lasts 30 s, and focuses a window's first map for all of it, since a slow launch needs it. A window already open is raised by a token Reprise minted (a launch, a tray click or menu row, a notification action) for those 30 s, and by one a program minted, or one minted for a process the focused program started, only until you turn to another program: a press, touch, pen tap or key that goes to another program than the last one did, or to Reprise itself (the taskbar, the tray, Start, Alt+Tab). Otherwise the token flashes the window's task button. The keyboard falling back to a window after another closes is no turn, and neither is input to reprise-portal's dialogs, so the program picked in the Open With chooser raises its open window with the caller's token. Media, volume and screenshot keys, a press on a window's frame and a tap on the on-screen keyboard are turns, so a token stops raising sooner. X11 programs share one connection, so moving between two of them is no turn.
+
 Background apps cannot steal focus via `xdg_activation_v1`, except for 30 s after you explicitly trigger a search result or notification action (matched strictly by Flatpak app ID for sandboxed apps). Notification signals go only to the originating bus connection.
 
 ## The portal

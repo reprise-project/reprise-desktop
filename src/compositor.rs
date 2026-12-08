@@ -239,6 +239,7 @@ pub struct State {
     pub activation: smithay::wayland::xdg_activation::XdgActivationState,
     pub raises: crate::activation::Raises,
     pub keyboard_turn: crate::activation::KeyboardTurn,
+    pub turns: crate::activation::Turns,
     pub last_press: crate::activation::LastPress,
     pub outputs_mgmt: crate::outputmgmt::OutputMgmt,
     pub output_places: crate::output::Places,
@@ -802,6 +803,7 @@ impl State {
             activation: smithay::wayland::xdg_activation::XdgActivationState::new::<State>(&dh),
             raises: Default::default(),
             keyboard_turn: Default::default(),
+            turns: Default::default(),
             last_press: Default::default(),
             seat_state,
             seat,
@@ -1366,6 +1368,9 @@ pub struct ClientState {
     /// Set by the portal's `reprise_input_v1.recorder_capture`: this client's captures serve
     /// Reprise's screen recorder.
     pub recorder_capture: std::sync::atomic::AtomicBool,
+    /// Whether it is the installed reprise-portal, read at the first input to it
+    /// (`sandbox::is_portal_client`).
+    pub portal: std::sync::OnceLock<bool>,
     /// The pid `State::client_pid` reports in place of the socket's, so a test's client can
     /// stand for another process.
     #[cfg(test)]
@@ -1382,6 +1387,7 @@ impl ClientState {
             peer: crate::clientlog::ClientPeer::of_stream(stream),
             remote_capture: Default::default(),
             recorder_capture: Default::default(),
+            portal: Default::default(),
             #[cfg(test)]
             pid: None,
         }
