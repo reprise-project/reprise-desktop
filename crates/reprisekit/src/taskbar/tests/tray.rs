@@ -1071,7 +1071,7 @@ fn tray_drag_bar(i: crate::interface::Interface, sc: i32, drag: bool) -> (Canvas
             })
             .collect(),
         tray_drag: drag.then_some(TrayDrag {
-            cell: 0,
+            cell: Some(0),
             gap: Some(3),
         }),
         ..TaskbarState::default()
@@ -1136,4 +1136,206 @@ fn a_dragged_tray_icon_dims_and_a_line_in_the_bar_ink_marks_its_gap_in_every_int
         }
     }
     crate::pins::check("taskbar_tray_drag", &got);
+}
+
+#[test]
+fn a_drag_offers_its_chevron_or_arrow_held_before_the_row_and_moves_nothing_else() {
+    use crate::interface::Interface;
+    use crate::text::TextRenderer;
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let base = crate::interfaces::theme_for(i);
+        let shape = base.taskbar_shape();
+        for edge in [Edge::Bottom, Edge::Left] {
+            let span = match edge {
+                Edge::Bottom => BarSpan {
+                    edge,
+                    length: 500,
+                    thickness: base.metrics.taskbar_height,
+                },
+                _ => BarSpan {
+                    edge,
+                    length: 400,
+                    thickness: 60,
+                },
+            };
+            let lay = |tasks, chevron, hide_offer| {
+                let counts = TaskbarCounts {
+                    tasks,
+                    tray: 3,
+                    chevron,
+                    hide_offer,
+                    ..TaskbarCounts::default()
+                };
+                let clock = ClockText { time: 30, date: 0 };
+                TaskbarLayout::compute_on(
+                    &base.metrics,
+                    &shape,
+                    span,
+                    true,
+                    counts,
+                    clock,
+                    Bands::default(),
+                )
+            };
+            let (rest, offered) = (lay(3, false, false), lay(3, false, true));
+            let cell = offered.chevron.expect("the ^ cell or arrow");
+            assert_eq!(
+                TaskbarLayout {
+                    chevron: None,
+                    ..offered.clone()
+                },
+                rest,
+                "{i:?} {edge:?}: the icons, the task band, the well and the clock stay put"
+            );
+            assert!(
+                offered.tray.iter().all(|r| !r.intersects(cell)),
+                "{i:?} {edge:?}: clear of the icons"
+            );
+            let first = offered.tray[0];
+            if edge == Edge::Bottom {
+                assert!(cell.right() <= first.x, "{i:?}: left of the row");
+            } else {
+                assert!(cell.bottom() <= first.y, "{i:?}: ahead of the grid");
+            }
+            if edge == Edge::Bottom || shape.tray_arrow.is_some() {
+                assert_eq!(
+                    Some(cell),
+                    lay(3, true, false).chevron,
+                    "{i:?} {edge:?}: where a hidden item lays it"
+                );
+            }
+            let (fx, fy) = (first.x + first.width / 2, first.y + first.height / 2);
+            let short = match edge {
+                Edge::Bottom => (fx - 5, fy),
+                _ => (fx, fy - 5),
+            };
+            assert_eq!(
+                offered.hit(short.0, short.1),
+                TaskbarHit::Tray(0),
+                "{i:?} {edge:?}: a short drag toward the row's start stays on the first icon"
+            );
+            let (cx, cy) = (cell.x + cell.width / 2, cell.y + cell.height / 2);
+            assert_eq!(offered.hit(cx, cy), TaskbarHit::Chevron, "{i:?} {edge:?}");
+
+            let state = TaskbarState {
+                tray_icons: vec![None, None, None],
+                tray_drag: Some(TrayDrag {
+                    cell: Some(0),
+                    gap: None,
+                }),
+                chevron: PopupCell {
+                    held: true,
+                    ..PopupCell::default()
+                },
+                ..TaskbarState::default()
+            };
+            let drawn = lay(0, false, true);
+            for sc in [1, 2] {
+                let l = drawn.scaled(sc);
+                let theme = base.scaled(sc);
+                let text = TextRenderer::load(&theme.fonts);
+                let mut c = Canvas::new(l.width as u32, l.height as u32);
+                crate::look::draw_taskbar(&mut c, &theme, &text, &text, &l, &state);
+                let end = match edge {
+                    Edge::Bottom => Rect::new(l.width - 160 * sc, 0, 160 * sc, l.height),
+                    _ => Rect::new(0, l.height - 160 * sc, l.width, 160 * sc),
+                };
+                let key = format!("{i:?} {edge:?} s{sc}");
+                got.push((key, crate::pins::fnv(&c.copy_rect(end))));
+            }
+            if edge == Edge::Bottom {
+                let full = lay(12, false, true);
+                let cell = full.chevron.expect("the ^ cell or arrow");
+                let last = *full.tasks.last().expect("a task button");
+                assert!(
+                    cell.x < full.tasks_limit(),
+                    "{i:?}: over the full task band's end"
+                );
+                let state = TaskbarState {
+                    tasks: (0..12)
+                        .map(|k| TaskEntry {
+                            title: format!("Window {k}"),
+                            active: false,
+                            attention: Default::default(),
+                            icon: None,
+                            glow: None,
+                        })
+                        .collect(),
+                    ..state
+                };
+                let text = TextRenderer::load(&base.fonts);
+                let mut c = Canvas::new(full.width as u32, full.height as u32);
+                crate::look::draw_taskbar(&mut c, &base, &text, &text, &full, &state);
+                let end = Rect::new(last.x, 0, full.width - last.x, full.height);
+                let key = format!("{i:?} {edge:?} full band s1");
+                got.push((key, crate::pins::fnv(&c.copy_rect(end))));
+            }
+        }
+    }
+    crate::pins::check("taskbar_tray_drag_chevron", &got);
+}
+
+#[test]
+fn an_empty_rows_drop_line_stands_past_its_chevron_or_arrow() {
+    use crate::interface::Interface;
+    use crate::text::TextRenderer;
+    crate::pins::fonts();
+    for (i, edge) in [
+        (Interface::Glass, Edge::Bottom),
+        (Interface::Glass, Edge::Left),
+        (Interface::Classic, Edge::Bottom),
+    ] {
+        let base = crate::interfaces::theme_for(i);
+        let thickness = match edge {
+            Edge::Bottom => base.metrics.taskbar_height,
+            _ => 60,
+        };
+        let span = BarSpan {
+            edge,
+            length: 400,
+            thickness,
+        };
+        let counts = TaskbarCounts {
+            chevron: true,
+            hidden: 1,
+            ..TaskbarCounts::default()
+        };
+        let clock = ClockText { time: 30, date: 0 };
+        let l = TaskbarLayout::compute_on(
+            &base.metrics,
+            &base.taskbar_shape(),
+            span,
+            true,
+            counts,
+            clock,
+            Bands::default(),
+        );
+        assert!(l.tray.is_empty(), "{i:?} {edge:?}");
+        let chevron = l.chevron.expect("the ^ cell or arrow");
+        let state = TaskbarState {
+            tray_drag: Some(TrayDrag {
+                cell: None,
+                gap: Some(0),
+            }),
+            ..TaskbarState::default()
+        };
+        let theme = base.scaled(1);
+        let ink = match theme.look.style() {
+            Some(s) => s.bar_text,
+            None => base.colors.button_text,
+        };
+        let text = TextRenderer::load(&theme.fonts);
+        let mut c = Canvas::new(l.width as u32, l.height as u32);
+        crate::look::draw_taskbar(&mut c, &theme, &text, &text, &l, &state);
+        let line = crate::taskbar::draw::tray_drop_line(&[chevron], 1, 1).expect("a line");
+        assert!(line.x >= chevron.right(), "{i:?} {edge:?}: past it");
+        assert!(l.notification.contains(line.x, line.y), "{i:?} {edge:?}");
+        for y in line.y..line.bottom() {
+            for x in line.x..line.right() {
+                assert_eq!(c.get(x, y), ink.argb(), "{i:?} {edge:?} ({x}, {y})");
+            }
+        }
+    }
 }

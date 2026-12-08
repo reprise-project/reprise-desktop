@@ -238,6 +238,9 @@ pub struct Bar {
     quick_drop: Option<usize>,
     /// A tray icon dragged along this bar's row (`tray::drag`).
     pub tray_drag: Option<reprisekit::taskbar::TrayDrag>,
+    /// A release now would hide the dragged tray icon (`tray::drag::hides`): the ^ cell or arrow
+    /// draws held.
+    pub tray_drop_hides: bool,
     pub tray_open: bool,
     pub tray_reveal: reprisekit::anim::Slide,
     pub tray_reveal_drawn: i32,
@@ -635,6 +638,7 @@ impl State {
             task_float_drawn: None,
             quick_drop: None,
             tray_drag: None,
+            tray_drop_hides: false,
             tray_open: false,
             tray_reveal: reprisekit::anim::Slide::at(0),
             tray_reveal_drawn: 0,

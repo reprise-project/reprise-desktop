@@ -269,8 +269,8 @@ pub fn hover(state: &mut State, cell: Option<usize>) {
     }
 }
 
-/// A press on the flyout: on an icon it closes the flyout and goes to the
-/// item as a press on its bar icon would; on the panel around the icons it
+/// A press on the flyout: a left press on an icon holds it for `tray::drag`, which activates it
+/// on the release; any other button on an icon acts at once; on the panel around the icons it
 /// does nothing.
 pub fn press(state: &mut State, cell: Option<usize>, button: u32) {
     let Some(v) = view(state) else { return };
@@ -280,6 +280,37 @@ pub fn press(state: &mut State, cell: Option<usize>, button: u32) {
         }
         return;
     }
+    let output = v.output.clone();
+    let held = (button == BTN_LEFT)
+        .then(|| cell.and_then(|i| v.ids.get(i)).cloned())
+        .flatten();
+    match (held, bar_on(state, &output)) {
+        (Some(id), Some(bar)) => {
+            crate::notifycenter::close(state);
+            crate::tray::drag::press(state, bar, id, crate::tray::drag::Source::Flyout);
+        }
+        _ => activate(state, cell, button),
+    }
+}
+
+/// The left button let go of flyout item `id` without dragging it: it activates if the pointer
+/// is still on its cell.
+pub fn release(state: &mut State, id: &str) {
+    let p = state.pointer_location();
+    let Some(v) = state.tray.as_ref().and_then(|t| t.flyout.as_ref()) else {
+        return;
+    };
+    let (cell, output) = (v.ids.iter().position(|i| i == id), v.output.clone());
+    if cell.is_some() && hit(state, p.x, p.y) == cell {
+        crate::autohideview::tray_pressed(state, &output);
+        activate(state, cell, BTN_LEFT);
+    }
+}
+
+/// A click on flyout cell `cell`: on an icon it closes the flyout and goes to the item as a
+/// click on its bar icon would.
+fn activate(state: &mut State, cell: Option<usize>, button: u32) {
+    let Some(v) = view(state) else { return };
     let Some((id, r)) = cell.and_then(|i| Some((v.ids.get(i)?.clone(), *v.layout.cells.get(i)?)))
     else {
         return;
@@ -296,6 +327,16 @@ pub fn press(state: &mut State, cell: Option<usize>, button: u32) {
     close(state);
     crate::notifycenter::close(state);
     crate::tray::click_item(state, output, id, icon, at, button);
+}
+
+/// The middle of open flyout cell `i`, in layout coordinates.
+#[cfg(test)]
+pub fn cell_middle(state: &State, i: usize) -> Option<(f64, f64)> {
+    let v = state.tray.as_ref()?.flyout.as_ref()?;
+    let r = v.layout.cells.get(i)?;
+    let x = v.at.0 + r.x + r.width / 2;
+    let y = v.at.1 + r.y + r.height / 2;
+    Some((f64::from(x), f64::from(y)))
 }
 
 /// Where a click on flyout cell `cell` (layout coordinates) reaches its

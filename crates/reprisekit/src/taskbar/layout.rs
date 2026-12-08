@@ -176,6 +176,7 @@ impl TaskbarLayout {
             tray: tray_count,
             show_desktop,
             chevron,
+            hide_offer,
             hidden: counts_hidden,
             reveal,
             meter: meter_size,
@@ -338,6 +339,19 @@ impl TaskbarLayout {
         } else {
             Rect::new(well_x, clock.y, clock.right() - well_x, clock.height)
         };
+        // Offered, the ^ cell or arrow goes where a hidden item would lay it, over the well's lead
+        // and the task band's end.
+        let chevron = chevron.or_else(|| {
+            let first = tray.first().filter(|_| hide_offer)?;
+            let r = match shape.tray_arrow {
+                Some(a) => {
+                    let (w, h) = a.size;
+                    Rect::new(first.x - a.gap - w, tray_y + (icon - h).div_euclid(2), w, h)
+                }
+                None => cell(first.x - pitch),
+            };
+            (r.x >= band_x).then_some(r)
+        });
         let mut layout = TaskbarLayout {
             width,
             edge: Edge::Bottom,
@@ -403,6 +417,7 @@ impl TaskbarLayout {
             tray: tray_count,
             show_desktop,
             chevron,
+            hide_offer,
             hidden: counts_hidden,
             reveal,
             meter: meter_size,
@@ -508,27 +523,36 @@ impl TaskbarLayout {
         let cells = (tray_count + hidden + usize::from(chevron && arrow.is_none())) as i32;
         let rows = (cells as usize).div_ceil(per_row as usize) as i32;
         let grid_h = (rows * pitch - shape.tray_gap).max(0);
+        // The arrow with its foot at `bottom`.
+        let arrow_at = |a: TrayArrow, bottom: i32| {
+            let (w, h) = a.side_size;
+            let w = w.unwrap_or(well_w - 4);
+            let inner = if span.edge == Edge::Right {
+                a.side_inset
+            } else {
+                0
+            };
+            Rect::new(
+                well_x + inner + (well_w - a.side_inset - w) / 2,
+                bottom - h,
+                w,
+                h,
+            )
+        };
         let arrow_r = arrow
             .map(|a| {
-                let (w, h) = a.side_size;
-                let w = w.unwrap_or(well_w - 4);
                 let below = if cells > 0 { a.side_gap + grid_h } else { 0 };
-                let y = (foot - below - h).max(band_y);
-                let inner = if span.edge == Edge::Right {
-                    a.side_inset
-                } else {
-                    0
-                };
-                Rect::new(well_x + inner + (well_w - a.side_inset - w) / 2, y, w, h)
+                let r = arrow_at(a, foot - below);
+                Rect::new(r.x, r.y.max(band_y), r.width, r.height)
             })
             .filter(|r| r.bottom() <= foot);
         let mut tray = Vec::with_capacity(cells as usize);
+        let inset = if shape.orb { 0 } else { shape.side_tray_inset };
         if cells > 0 {
             let top = match (arrow, arrow_r) {
                 (Some(a), Some(r)) => r.bottom() + a.side_gap,
                 _ => (foot - grid_h).max(band_y),
             };
-            let inset = if shape.orb { 0 } else { shape.side_tray_inset };
             let x0 = grid_x(cells, per_row, pitch, shape.tray_gap) + inset;
             for i in 0..cells {
                 let r = Rect::new(
@@ -599,6 +623,19 @@ impl TaskbarLayout {
         };
         let quick = (0..shown).map(|i| cell(quick_y, quick_count, i)).collect();
         let quick_more = (shown < quick_count).then(|| cell(quick_y, quick_count, shown));
+        // Offered, the ^ cell or arrow goes in a row of its own ahead of the grid, over the well's
+        // lead and the task band's end.
+        let chevron = chevron.or_else(|| {
+            let first = tray.first().filter(|_| hide_offer)?;
+            let r = match shape.tray_arrow {
+                Some(a) => arrow_at(a, first.y - a.side_gap),
+                None => {
+                    let x = grid_x(1, per_row, pitch, shape.tray_gap) + inset;
+                    Rect::new(x, first.y - pitch, icon, icon)
+                }
+            };
+            (r.y >= band_y).then_some(r)
+        });
         let mut layout = TaskbarLayout {
             width: t,
             height: len,

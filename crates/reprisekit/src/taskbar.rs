@@ -179,11 +179,12 @@ impl Edge {
 
 pub const REVEAL_LINE: i32 = 2;
 
-/// A tray icon dragged along its row: cell `cell` draws dimmed, and a line marks gap `gap`, the
-/// gap before tray cell `gap` (`tray.len()`: after the last).
+/// A tray icon dragged along its row: cell `cell` draws dimmed (None: the icon is in no cell of
+/// this bar), and a line marks gap `gap`, the gap before tray cell `gap` (`tray.len()`: after the
+/// last).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrayDrag {
-    pub cell: usize,
+    pub cell: Option<usize>,
     pub gap: Option<usize>,
 }
 
@@ -458,7 +459,8 @@ pub struct TaskGhost {
 pub struct PopupCell {
     pub hot: bool,
     pub open: bool,
-    /// Tray arrow held down; never set on the » cell or the flyout's ^.
+    /// Tray arrow held down, or the ^ cell or arrow a dragged tray icon would hide on; never
+    /// set on the » cell.
     pub held: bool,
     /// The task row's » only: the latest ask among the windows behind it.
     pub attention: Attention,
@@ -527,6 +529,9 @@ pub struct TaskbarCounts {
     pub tray: usize,
     pub show_desktop: bool,
     pub chevron: bool,
+    /// A dragged tray icon can be hidden: without `chevron`, the ^ cell or tray arrow lies over
+    /// the space before the tray's first cell, and nothing else moves.
+    pub hide_offer: bool,
     /// With a tray arrow ([`TaskbarShape::tray_arrow`]): how many hidden
     /// items the open run can show.
     pub hidden: usize,

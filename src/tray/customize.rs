@@ -285,6 +285,33 @@ pub fn apply_choices(state: &mut State, picked: Choices) {
     replace_all(state);
 }
 
+/// Program `key` takes choice `b`, kept and applied as a Customize OK picking it would. An open
+/// Customize dialog's row for it shows `b` too, so the dialog's OK does not undo it.
+pub(super) fn pick(state: &mut State, key: String, b: Behaviour) {
+    let mut redraw = Vec::new();
+    for (n, v) in state.dialogs.views.iter_mut().enumerate() {
+        if let Some(t) = v.dialog.tray_mut().filter(|t| t.list == List::Items)
+            && t.set_behaviour(&key, b)
+        {
+            redraw.push(n);
+        }
+    }
+    for n in redraw {
+        state.redraw_dialog(n);
+    }
+    let behaviours = vec![(key, b)];
+    let list = List::Items;
+    apply_choices(
+        state,
+        Choices {
+            list,
+            behaviours,
+            all_icons: None,
+        },
+    );
+    crate::access::touch(state);
+}
+
 /// Icons `keys` (icon files or theme names) landed: the rows of an open Customize dialog that
 /// wear one take it, and an open system icons' list takes its pictures again.
 pub(crate) fn customize_icon_landed(state: &mut State, keys: &[&str]) {

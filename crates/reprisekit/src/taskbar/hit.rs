@@ -65,6 +65,10 @@ impl TaskbarLayout {
         if self.start.contains(x, y) {
             return TaskbarHit::Start;
         }
+        // A drag's offered ^ cell or arrow lies over the bands' end.
+        if self.chevron.is_some_and(|r| r.contains(x, y)) {
+            return TaskbarHit::Chevron;
+        }
         // A grip takes 2 px more each way along the bar, and the bar's
         // thickness but 2 px each side across it.
         let p = self.to_along(Rect::new(x, y, 1, 1));
@@ -96,9 +100,6 @@ impl TaskbarLayout {
         }
         if self.show_desktop.is_some_and(|r| r.contains(x, y)) {
             return TaskbarHit::ShowDesktop;
-        }
-        if self.chevron.is_some_and(|r| r.contains(x, y)) {
-            return TaskbarHit::Chevron;
         }
         for (i, r) in self.tray.iter().enumerate() {
             if r.contains(x, y) {
