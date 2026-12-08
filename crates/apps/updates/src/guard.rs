@@ -83,17 +83,58 @@ pub fn refusal(verb: Verb, blocks: &[(Why, String)]) -> String {
     tr!("guard-refusal", verb = verb, parts = parts)
 }
 
-/// The note for an uninstall's dry run PackageKit refused because it would remove a package the
-/// system holds:
-/// [`refusal`] when its `details` lead with the package's name ("glibc: could not remove HoldPkg"),
-/// else the details.
+/// The note for an uninstall's dry run PackageKit refused because it would remove packages the
+/// system holds: [`refusal`] listing the packages its `details` name, else the details.
 pub fn held(details: &str) -> String {
-    match details.split_once(": ") {
-        Some((name, _)) if !name.is_empty() && !name.contains(char::is_whitespace) => {
-            refusal(Verb::Uninstall, &[(Why::System, name.into())])
-        }
-        _ => details.into(),
+    match held_names(details) {
+        Some(names) => named(&names),
+        None => details.into(),
     }
+}
+
+/// The packages a backend's hold refusal names: pacman's "glibc: could not remove HoldPkg", or
+/// the list after apt's "...the following essential packages: ".
+fn held_names(details: &str) -> Option<Vec<&str>> {
+    if let Some(name) = details.trim().strip_suffix(": could not remove HoldPkg")
+        && is_package(name)
+    {
+        return Some(vec![name]);
+    }
+    let (head, list) = details.rsplit_once(": ")?;
+    if !(head.ends_with(" packages") || head.ends_with(" package")) {
+        return None;
+    }
+    let names: Vec<&str> = (list.split([',', ' ', '\t', '\n']))
+        .filter(|n| !n.is_empty())
+        .collect();
+    (!names.is_empty() && names.iter().all(|n| is_package(n))).then_some(names)
+}
+
+/// The packages a dry run that failed on unmet dependencies says would lose one, from apt's lines
+/// "  dpkg: PreDepends: libc6 (>= 2.38) but it is not going to be installed".
+pub fn unmet(details: &str) -> Vec<&str> {
+    details
+        .lines()
+        .filter_map(|line| {
+            let (name, rest) = line.trim_start().split_once(": ")?;
+            let field = rest.split_whitespace().next()?.strip_suffix(':')?;
+            let is_field = !field.is_empty() && field.chars().all(char::is_alphabetic);
+            (is_package(name) && is_field).then_some(name)
+        })
+        .collect()
+}
+
+/// [`refusal`] for an uninstall that would take `names`, each Reprise's own or else the system's.
+fn named(names: &[&str]) -> String {
+    let all: BTreeSet<String> = names.iter().map(|n| n.to_string()).collect();
+    refusal(Verb::Uninstall, &blocks(names, &all))
+}
+
+/// Whether `s` can be a pacman or dpkg package name, a dpkg one with its `:arch`.
+fn is_package(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+-._@:".contains(c))
 }
 
 /// HoldPkg's names and patterns in pacman.conf `text`: every HoldPkg line under `[options]`, `#`
@@ -346,6 +387,37 @@ mod tests {
             held("Essential packages would be removed: bash"),
             "Essential packages would be removed: bash"
         );
+    }
+
+    #[test]
+    fn apt_s_essential_refusal_lists_the_packages_after_the_colon() {
+        assert_eq!(
+            held("WARNING: You are trying to remove the following essential packages: sed "),
+            "Uninstalling it would remove sed (needed by the system)."
+        );
+        assert_eq!(
+            held("WARNING: You are trying to remove the following essential packages: sed bash "),
+            "Uninstalling it would remove bash, sed (needed by the system)."
+        );
+        assert_eq!(
+            held("You are trying to remove the following essential packages: sed, reprise"),
+            "Uninstalling it would remove sed (needed by the system) and reprise (part of Reprise)."
+        );
+        assert_eq!(
+            held("WARNING: the following essential packages: (none)"),
+            "WARNING: the following essential packages: (none)"
+        );
+    }
+
+    #[test]
+    fn apt_s_unmet_dependencies_name_the_packages_that_would_lose_one() {
+        let details = "The following packages have unmet dependencies:\n  \
+            dpkg: PreDepends: libc6 (>= 2.38) but it is not going to be installed\n  \
+            libparted2t64: Depends: libc6 (>= 2.38) but it is not going to be installed\n  \
+            libsratom-0-0: Depends: libc6 (>= 2.14) but it is not going to be installed\n";
+        assert_eq!(unmet(details), ["dpkg", "libparted2t64", "libsratom-0-0"]);
+        assert!(unmet("E: Unable to correct problems, you have held broken packages.").is_empty());
+        assert!(unmet("Failed to download: http://archive.ubuntu.com/ubuntu").is_empty());
     }
 
     #[test]
