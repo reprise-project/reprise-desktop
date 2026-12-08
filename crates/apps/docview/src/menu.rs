@@ -1,10 +1,29 @@
 //! The menu bar's rows and what each does.
 
 use super::*;
+use reprisekit::controls::accel::{self, Accel};
 
 fn mi(label: &str, shortcut: Option<&str>) -> MenuItem {
     MenuItem::item(label).shortcut(shortcut.map(str::to_string))
 }
+
+/// The Ctrl keys that run a row without the menu, and the shortcut text of those rows.
+pub(crate) const KEYS: &[(Accel, (usize, usize))] = &[
+    (Accel::ctrl(0x6f), (title::FILE, row::OPEN)),
+    (Accel::ctrl(0x70), (title::FILE, row::PRINT)),
+    (Accel::ctrl(0x63), (title::EDIT, row::COPY)),
+    (Accel::ctrl(0x61), (title::EDIT, row::SELECT_ALL)),
+    // Shift is free on the edit keys, as in a text box.
+    (Accel::ctrl_shift(0x63), (title::EDIT, row::COPY)),
+    (Accel::ctrl_shift(0x61), (title::EDIT, row::SELECT_ALL)),
+    (Accel::ctrl(0x66), (title::EDIT, row::FIND)),
+    (Accel::ctrl(0x67), (title::VIEW, row::GO_TO)),
+    (Accel::ctrl(0x2b), (title::VIEW, row::ZOOM_IN)),
+    (Accel::ctrl(0x2d), (title::VIEW, row::ZOOM_OUT)),
+    (Accel::ctrl(0x30), (title::VIEW, row::ACTUAL)),
+    (Accel::ctrl(0x31), (title::VIEW, row::FIT_PAGE)),
+    (Accel::ctrl(0x32), (title::VIEW, row::FIT_WIDTH)),
+];
 
 pub(crate) mod title {
     pub const FILE: usize = 0;
@@ -42,11 +61,11 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
         (
             tr!("menu-file"),
             vec![
-                mi(&tr!("menu-open"), Some("Ctrl+O")),
+                accel::item(&tr!("menu-open"), KEYS, (title::FILE, row::OPEN)),
                 MenuItem::Separator,
                 mi(&tr!("menu-page-setup"), None),
                 mi(&tr!("menu-print-preview"), None),
-                mi(&tr!("menu-print"), Some("Ctrl+P")),
+                accel::item(&tr!("menu-print"), KEYS, (title::FILE, row::PRINT)),
                 MenuItem::Separator,
                 mi(&tr!("menu-exit"), None),
             ],
@@ -54,10 +73,14 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
         (
             tr!("menu-edit"),
             vec![
-                mi(&tr!("menu-copy"), Some("Ctrl+C")),
-                mi(&tr!("menu-select-all"), Some("Ctrl+A")),
+                accel::item(&tr!("menu-copy"), KEYS, (title::EDIT, row::COPY)),
+                accel::item(
+                    &tr!("menu-select-all"),
+                    KEYS,
+                    (title::EDIT, row::SELECT_ALL),
+                ),
                 MenuItem::Separator,
-                mi(&tr!("menu-find"), Some("Ctrl+F")),
+                accel::item(&tr!("menu-find"), KEYS, (title::EDIT, row::FIND)),
                 mi(&tr!("menu-find-next"), Some("F3")),
             ],
         ),
@@ -71,13 +94,15 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 mi(&tr!("menu-next"), Some("Right")),
                 mi(&tr!("menu-first"), Some("Home")),
                 mi(&tr!("menu-last"), Some("End")),
-                mi(&tr!("menu-go-to"), Some("Ctrl+G")),
+                accel::item(&tr!("menu-go-to"), KEYS, (title::VIEW, row::GO_TO)),
                 MenuItem::Separator,
-                mi(&tr!("menu-zoom-in"), Some("Ctrl++")),
-                mi(&tr!("menu-zoom-out"), Some("Ctrl+-")),
-                mi(&tr!("menu-actual-size"), Some("Ctrl+0")),
-                mi(&tr!("menu-fit-page"), Some("Ctrl+1")).checked(false),
-                mi(&tr!("menu-fit-width"), Some("Ctrl+2")).checked(true),
+                accel::item(&tr!("menu-zoom-in"), KEYS, (title::VIEW, row::ZOOM_IN)),
+                accel::item(&tr!("menu-zoom-out"), KEYS, (title::VIEW, row::ZOOM_OUT)),
+                accel::item(&tr!("menu-actual-size"), KEYS, (title::VIEW, row::ACTUAL)),
+                accel::item(&tr!("menu-fit-page"), KEYS, (title::VIEW, row::FIT_PAGE))
+                    .checked(false),
+                accel::item(&tr!("menu-fit-width"), KEYS, (title::VIEW, row::FIT_WIDTH))
+                    .checked(true),
                 MenuItem::Separator,
                 mi(&tr!("menu-status-bar"), None).checked(true),
             ],

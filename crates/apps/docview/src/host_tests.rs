@@ -1549,3 +1549,112 @@ fn the_layer_key_holds_over_a_redraw_and_moves_with_a_landed_picture_a_pick_and_
     v.pages.top += 40;
     assert_ne!(drawn(&mut v, &mut ctx), picked, "a scroll");
 }
+
+fn held(ctrl: bool, shift: bool, alt: bool) -> Mods {
+    Mods { ctrl, shift, alt }
+}
+
+#[test]
+fn each_key_row_runs_its_row_on_its_exact_chord() {
+    for &(a, at) in menu::KEYS {
+        let sym = match a.mods.shift {
+            true => u32::from(char::from_u32(a.sym).unwrap().to_ascii_uppercase()),
+            false => a.sym,
+        };
+        let mods = held(a.mods.ctrl, a.mods.shift, a.mods.alt);
+        assert_eq!(
+            input::accel(sym, mods),
+            Some(at),
+            "{} runs {at:?}",
+            a.spelling()
+        );
+    }
+}
+
+#[test]
+fn a_ctrl_shift_or_ctrl_alt_letter_without_a_row_runs_nothing() {
+    for c in b'a'..=b'z' {
+        let (lower, upper) = (u32::from(c), u32::from(c.to_ascii_uppercase()));
+        let shifted = menu::KEYS
+            .iter()
+            .any(|(a, _)| a.mods.shift && a.sym == lower);
+        if !shifted {
+            assert_eq!(
+                input::accel(upper, held(true, true, false)),
+                None,
+                "Ctrl+Shift+{}",
+                c as char
+            );
+        }
+        assert_eq!(
+            input::accel(lower, held(true, false, true)),
+            None,
+            "Ctrl+Alt+{}",
+            c as char
+        );
+    }
+}
+
+#[test]
+fn zoom_and_digit_keys_run_with_shift_held_or_not() {
+    let ctrl = held(true, false, false);
+    let shifted = held(true, true, false);
+    let zoom_in = Some((title::VIEW, row::ZOOM_IN));
+    let zoom_out = Some((title::VIEW, row::ZOOM_OUT));
+    assert_eq!(input::accel(0x2b, shifted), zoom_in, "Ctrl+Shift+=");
+    assert_eq!(input::accel(0x3d, ctrl), zoom_in, "Ctrl+=");
+    assert_eq!(input::accel(keysym::KP_ADD, ctrl), zoom_in, "Ctrl+keypad +");
+    assert_eq!(input::accel(0x2d, ctrl), zoom_out, "Ctrl+-");
+    assert_eq!(
+        input::accel(keysym::KP_SUBTRACT, ctrl),
+        zoom_out,
+        "Ctrl+keypad -"
+    );
+    assert_eq!(
+        input::accel(0x31, shifted),
+        Some((title::VIEW, row::FIT_PAGE)),
+        "a shifted Ctrl+1"
+    );
+}
+
+#[test]
+fn the_menu_shows_each_rows_first_key_in_the_table() {
+    let menus = menu::menus();
+    for (t, (_, rows)) in menus.iter().enumerate() {
+        for (r, item) in rows.iter().enumerate() {
+            let MenuItem::Entry { shortcut, .. } = item else {
+                continue;
+            };
+            let from_table = reprisekit::controls::accel::shortcut(menu::KEYS, (t, r));
+            if from_table.is_some() {
+                assert_eq!(*shortcut, from_table, "row {t}.{r}");
+            } else {
+                assert!(
+                    !shortcut.as_deref().is_some_and(|s| s.starts_with("Ctrl+")),
+                    "row {t}.{r} spells {shortcut:?} outside the table"
+                );
+            }
+        }
+    }
+    for &((t, r), text) in SHOWN {
+        let MenuItem::Entry { shortcut, .. } = &menus[t].1[r] else {
+            panic!("row {t}.{r} is an entry");
+        };
+        assert_eq!(shortcut.as_deref(), Some(text), "row {t}.{r}");
+    }
+}
+
+/// The English shortcut text of the rows with a Ctrl key.
+const SHOWN: &[((usize, usize), &str)] = &[
+    ((title::FILE, row::OPEN), "Ctrl+O"),
+    ((title::FILE, row::PRINT), "Ctrl+P"),
+    ((title::EDIT, row::COPY), "Ctrl+C"),
+    ((title::EDIT, row::SELECT_ALL), "Ctrl+A"),
+    ((title::EDIT, row::FIND), "Ctrl+F"),
+    ((title::VIEW, row::GO_TO), "Ctrl+G"),
+    ((title::VIEW, row::ZOOM_IN), "Ctrl++"),
+    ((title::VIEW, row::ZOOM_OUT), "Ctrl+-"),
+    ((title::VIEW, row::ACTUAL), "Ctrl+0"),
+    ((title::VIEW, row::FIT_PAGE), "Ctrl+1"),
+    ((title::VIEW, row::FIT_WIDTH), "Ctrl+2"),
+];

@@ -2,11 +2,28 @@
 
 use super::*;
 use crate::orient::Orient;
+use reprisekit::controls::accel::{self, Accel};
 use std::ffi::OsString;
 
 fn mi(label: &str, shortcut: Option<&str>) -> MenuItem {
     MenuItem::item(label).shortcut(shortcut.map(str::to_string))
 }
+
+/// The Ctrl keys that run a row without the menu, and the shortcut text of those rows.
+pub(crate) const KEYS: &[(Accel, (usize, usize))] = &[
+    (Accel::ctrl(0x6f), (title::FILE, row::OPEN)),
+    (Accel::ctrl(0x73), (title::FILE, row::SAVE_AS)),
+    // Ctrl+Shift+S saves as, as in Notepad and Paint.
+    (Accel::ctrl_shift(0x73), (title::FILE, row::SAVE_AS)),
+    (Accel::ctrl(0x70), (title::FILE, row::PRINT)),
+    (Accel::ctrl(0x63), (title::EDIT, row::COPY)),
+    // Shift is free on Copy, as in a text box.
+    (Accel::ctrl_shift(0x63), (title::EDIT, row::COPY)),
+    (Accel::ctrl(0x30), (title::VIEW, row::FIT)),
+    (Accel::ctrl(0x31), (title::VIEW, row::ACTUAL)),
+    (Accel::ctrl(0x72), (title::IMAGE, row::ROTATE_CW)),
+    (Accel::ctrl(0x6c), (title::IMAGE, row::ROTATE_CCW)),
+];
 
 pub(crate) mod title {
     pub const FILE: usize = 0;
@@ -53,8 +70,8 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
         (
             tr!("menu-file"),
             vec![
-                mi(&tr!("menu-open"), Some("Ctrl+O")),
-                mi(&tr!("menu-save-as"), Some("Ctrl+S")),
+                accel::item(&tr!("menu-open"), KEYS, (title::FILE, row::OPEN)),
+                accel::item(&tr!("menu-save-as"), KEYS, (title::FILE, row::SAVE_AS)),
                 MenuItem::Separator,
                 mi(&tr!("menu-edit-picture"), None),
                 mi(&tr!("menu-show-in-folder"), None),
@@ -62,7 +79,7 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 MenuItem::Separator,
                 mi(&tr!("menu-page-setup"), None),
                 mi(&tr!("menu-print-preview"), None),
-                mi(&tr!("menu-print"), Some("Ctrl+P")),
+                accel::item(&tr!("menu-print"), KEYS, (title::FILE, row::PRINT)),
                 MenuItem::Separator,
                 mi(&tr!("menu-exit"), None),
             ],
@@ -70,7 +87,7 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
         (
             tr!("menu-edit"),
             vec![
-                mi(&tr!("menu-copy"), Some("Ctrl+C")),
+                accel::item(&tr!("menu-copy"), KEYS, (title::EDIT, row::COPY)),
                 mi(&tr!("menu-delete"), Some("Del")),
             ],
         ),
@@ -84,8 +101,8 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 MenuItem::Separator,
                 mi(&tr!("menu-zoom-in"), Some("+")),
                 mi(&tr!("menu-zoom-out"), Some("-")),
-                mi(&tr!("menu-fit"), Some("Ctrl+0")),
-                mi(&tr!("menu-actual-size"), Some("Ctrl+1")),
+                accel::item(&tr!("menu-fit"), KEYS, (title::VIEW, row::FIT)),
+                accel::item(&tr!("menu-actual-size"), KEYS, (title::VIEW, row::ACTUAL)),
                 MenuItem::Separator,
                 mi(&tr!("menu-full-screen"), Some("F11")),
                 mi(&tr!("menu-slide-show"), Some("F5")),
@@ -96,8 +113,12 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
         (
             tr!("menu-image"),
             vec![
-                mi(&tr!("menu-rotate-cw"), Some("Ctrl+R")),
-                mi(&tr!("menu-rotate-ccw"), Some("Ctrl+L")),
+                accel::item(&tr!("menu-rotate-cw"), KEYS, (title::IMAGE, row::ROTATE_CW)),
+                accel::item(
+                    &tr!("menu-rotate-ccw"),
+                    KEYS,
+                    (title::IMAGE, row::ROTATE_CCW),
+                ),
                 MenuItem::Separator,
                 mi(&tr!("menu-flip-horizontal"), None),
                 mi(&tr!("menu-flip-vertical"), None),
