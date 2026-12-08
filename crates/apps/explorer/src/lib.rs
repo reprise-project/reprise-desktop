@@ -25,6 +25,7 @@ mod filemanager;
 mod fileops;
 mod folder_opts;
 mod foldertree;
+mod gio_mount;
 #[cfg(test)]
 mod i18n_tests;
 mod icons;

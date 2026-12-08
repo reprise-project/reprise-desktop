@@ -40,3 +40,8 @@ wayland-server = { version = "0.31", features = ["libwayland_1_23"] }
 xkeysym = { version = "0.2", features = ["bytemuck"] }
 zbus = { workspace = true, features = ["p2p"] }
 zerotrie = { version = "0.2", features = ["yoke", "zerofrom"] }
+
+# Host side (proc macros, build scripts) resolves features separately.
+[build-dependencies]
+toml_datetime = "1"
+toml_parser = "1"

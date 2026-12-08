@@ -7,6 +7,7 @@ ffmpeg
 fontconfig
 freetype2
 git
+glib2
 libdisplay-info
 libdrm
 libglvnd

@@ -423,7 +423,7 @@ shares-problem-disconnecting = Problem Disconnecting { $name }
 shares-disconnect-title = Disconnect { $name }
 shares-disconnect-busy = '{ $name }' could not be disconnected. It may be in use. Disconnect it anyway? Anything still being copied to or from it stops.
 ## Connect to Server's status line when connecting fails; one short line each
-shares-problem-no-gio = Connecting to a server needs gio, which is not installed.
+shares-problem-no-gio = Connecting to this kind of server needs gvfs and its backend for it, which are not installed.
 shares-problem-unknown-host = Can't find the server '{ $host }'. Check the name and the network.
 shares-problem-refused = '{ $host }' refused the connection.
 shares-problem-denied = '{ $host }' turned down the user name or password.

@@ -21,8 +21,12 @@ repriseaudio = { path = "../../repriseaudio" }
 reprisexdg = { path = "../../reprisexdg" }
 serde = { workspace = true, features = ["derive"] }
 log.workspace = true
+async-channel.workspace = true
+# Connect to Server mounts through GIO, which hands back the error code gvfs failed with.
+gio = "0.22"
 
 [dev-dependencies]
+zeroize.workspace = true
 toml.workspace = true
 tempfile.workspace = true
 zbus.workspace = true
