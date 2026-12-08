@@ -64,7 +64,7 @@ pub struct TraySet {
 /// A strip and its offset in the 16-unit grid the strips are drawn on.
 pub(crate) type Layer = (&'static Strip, i32, i32);
 
-/// A badge's offset above the bottom-right corner badge: the moon over a count.
+/// A badge's offset above the bottom-right corner badge: the moon over a count, and Blue's lock.
 pub const UP: i32 = -7;
 
 macro_rules! strip {
@@ -341,8 +341,11 @@ mod tests {
     use super::*;
     use crate::art::icons::STRIP_PX;
 
-    fn sets() -> [(&'static str, &'static TraySet); 1] {
-        [("glass", &crate::glass::trayart::SET)]
+    fn sets() -> [(&'static str, &'static TraySet); 2] {
+        [
+            ("glass", &crate::glass::trayart::SET),
+            ("blue", &crate::blue::trayart::SET),
+        ]
     }
 
     #[test]

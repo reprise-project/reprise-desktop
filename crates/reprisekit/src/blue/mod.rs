@@ -20,6 +20,7 @@ mod taskbadge;
 mod taskbutton;
 mod taskprogress;
 mod trayarrow;
+pub mod trayart;
 
 use std::sync::{Arc, OnceLock};
 
