@@ -39,8 +39,10 @@ pub fn translate(msg: Msg) -> Option<TrayMsg> {
 
 pub fn rows() -> Rows<TrayMsg> {
     let mut rows = Rows::default();
-    rows.add(TrayMsg::Open, |id| Node::row(id, tr!("tray-review")))
-        .add(TrayMsg::Check, |id| Node::row(id, tr!("tray-check")));
+    rows.add(TrayMsg::Open, |id| {
+        Node::row(id, tr!("tray-review")).as_default()
+    })
+    .add(TrayMsg::Check, |id| Node::row(id, tr!("tray-check")));
     rows
 }
 
@@ -85,6 +87,17 @@ mod tests {
     #[test]
     fn clicks_map_to_the_rows() {
         assert_eq!(translate(Msg::Activate(1, 2)), Some(TrayMsg::Open));
+        let nodes = rows().into_nodes();
+        let bold: Vec<i32> = nodes.iter().filter(|n| n.default).map(|n| n.id).collect();
+        assert_eq!(
+            bold,
+            [Rows::id(&TrayMsg::Open)],
+            "the row a double-click runs"
+        );
+        assert!(
+            nodes.iter().all(|n| n.label != "Exit"),
+            "the icon leaves with the updates, not by a menu row"
+        );
         assert_eq!(translate(Msg::BalloonClicked(0)), Some(TrayMsg::Open));
         assert_eq!(
             translate(Rows::clicked(&TrayMsg::Open)),

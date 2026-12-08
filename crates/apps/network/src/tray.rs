@@ -78,7 +78,9 @@ pub fn menu(shape: &MenuShape) -> Rows<TrayMsg> {
     let row = |label: String| move |id| Node::row(id, label);
     if shape.has_device {
         rows.add(TrayMsg::Toggle, row(shape.enabled_label.clone()))
-            .add(TrayMsg::Status, row(tr!("tray-status")))
+            .add(TrayMsg::Status, |id| {
+                Node::row(id, tr!("tray-status")).as_default()
+            })
             .add(TrayMsg::Repair, row(tr!("tray-repair")))
             .separator();
     }
@@ -695,6 +697,14 @@ mod tests {
     #[test]
     fn clicks_map_to_the_rows() {
         assert_eq!(translate_full(Msg::Activate(0, 0)), Some(TrayMsg::Status));
+        let bold: Vec<i32> = (menu_nodes(&full()).iter().filter(|n| n.default))
+            .map(|n| n.id)
+            .collect();
+        assert_eq!(
+            bold,
+            [Rows::id(&TrayMsg::Status)],
+            "the row a double-click runs"
+        );
         assert_eq!(
             translate_full(Rows::clicked(&TrayMsg::Toggle)),
             Some(TrayMsg::Toggle)

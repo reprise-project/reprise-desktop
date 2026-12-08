@@ -1,7 +1,8 @@
 //! The speaker in the notification area: what reprise-sound shows on its
 //! `reprisetray` item (icon name, tooltip, the mute toggle in the menu) and
 //! what a click on it means: one click opens the volume popup, two inside the
-//! double-click interval open the sheet. The D-Bus side is `reprisetray`'s.
+//! double-click interval open Volume Control, the menu's bold row. The D-Bus
+//! side is `reprisetray`'s.
 
 use std::time::{Duration, Instant};
 
@@ -18,7 +19,7 @@ pub const BUS_NAME: &str = "reprise.sound";
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum TrayMsg {
     /// Left click at its click point (`Msg::Activate`): the volume popup,
-    /// or with a second one the sheet.
+    /// or with a second one Volume Control.
     Activate(i32, i32),
     /// Adjust Audio Properties: the sheet.
     Properties,
