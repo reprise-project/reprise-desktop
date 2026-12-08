@@ -256,9 +256,7 @@ pub fn apply_choices(state: &mut State, picked: Choices) {
     if picked.list == List::System {
         let off = picked_off(&picked.behaviours);
         if off != state.config.taskbar.icons_off {
-            let names = off.iter().map(|i| i.name()).collect::<toml_edit::Array>();
-            let key = repriseconf::key("taskbar", "icons_off");
-            crate::configwrite::save_value(&state.config_path, key, toml_edit::Value::Array(names));
+            crate::configwrite::save_icons_off(&state.config_path, off.clone());
             state.config.taskbar.icons_off = off;
             replace_all(state);
             crate::access::touch(state);
