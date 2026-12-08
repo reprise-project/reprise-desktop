@@ -95,7 +95,8 @@ impl KeyboardTurn {
 }
 
 /// How often the user has turned to another program: a press, tap or key that goes to another
-/// client than the last one did, or to Reprise itself (a taskbar, tray or Start pick, Alt+Tab).
+/// client than the last one did, or to Reprise itself (a taskbar, tray or Start pick, Alt+Tab, a
+/// desktop switch, an overview pick).
 /// The keyboard falling back once its holder's window goes is no turn, so a launcher that closes
 /// as it starts a program leaves the program's token good. Input to reprise-portal's dialogs is
 /// none either: the Open With chooser hands its caller's token to the program picked.
@@ -1214,6 +1215,46 @@ pub(crate) mod tests {
         let (x, y) = (w.x + r.x + r.width - 8, w.y + r.y + r.height - 8);
         m.h.tap(f64::from(x), f64::from(y));
         m.h.roundtrip(&mut m.b);
+        let token = m.token.clone();
+        m.present(&token, m.sheet);
+        assert!(m.sheet_flashed());
+    }
+
+    #[test]
+    fn a_token_used_after_a_desktop_switch_by_the_wheel_flashes_the_task_button() {
+        let mut m = minted();
+        m.h.state.desktops.count = 2;
+        m.h.state.move_to_desktop(&[m.other.id], 1);
+        m.h.state.desktop_wheel(120, 0.0);
+        m.h.roundtrip(&mut m.b);
+        assert_eq!(m.h.state.desktops.current, 1);
+        assert_eq!(m.h.state.focused, Some(m.other.id));
+        let token = m.token.clone();
+        m.present(&token, m.sheet);
+        assert!(m.sheet_flashed());
+    }
+
+    #[test]
+    fn a_token_used_after_a_tap_on_another_programs_window_under_its_modal_dialog_flashes() {
+        let mut m = minted();
+        m.h.add_touchscreen();
+        m.b.bind_touch();
+        let other = m.other;
+        let modal = m.h.map_modal(&mut m.b, "test.modal", other, (100, 60));
+        m.h.state.focus_window(m.folder.id);
+        m.h.roundtrip(&mut m.a);
+        let w = m.h.state.win(other.id).expect("other");
+        let r = w.geom.client;
+        let (x, y) = (w.x + r.x + r.width - 8, w.y + r.y + r.height - 8);
+        let over = m.h.state.win(modal.id).expect("modal").frame_rect();
+        assert!(!over.contains(x, y), "the tap lands beside the dialog");
+        m.h.tap(f64::from(x), f64::from(y));
+        m.h.roundtrip(&mut m.b);
+        assert_eq!(
+            m.h.state.focused,
+            Some(modal.id),
+            "the modal dialog comes up"
+        );
         let token = m.token.clone();
         m.present(&token, m.sheet);
         assert!(m.sheet_flashed());

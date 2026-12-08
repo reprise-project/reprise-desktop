@@ -602,6 +602,7 @@ impl State {
         };
         let w = v.windows.get(i).copied();
         let assist = v.assist.clone();
+        self.turns.input_to(None);
         self.overview_hold_pictures();
         self.close_overview();
         if let Some(w) = w {
