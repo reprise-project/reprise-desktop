@@ -5,8 +5,9 @@
 //! network time check box; Time Zone holds the automatic zone check box,
 //! the zone combo and a panel naming the zone with the time there. Nothing
 //! here reads the clock or a bus: the host feeds it the time every second,
-//! the time in the zone the combo shows and what timedated reports, and
-//! carries out the [`Change`] it hands back.
+//! the zones' offsets from UTC once its worker has them, the time in the
+//! zone the combo shows and what timedated reports, and carries out the
+//! [`Change`] it hands back.
 //!
 //! The date and the time follow the clock until the user edits either;
 //! from then on they hold what was set until an Apply or OK carries it
@@ -14,6 +15,8 @@
 //! time controls are greyed, since the time server owns the clock; while
 //! the automatic zone is checked the zone combo is, since the location
 //! owns the zone.
+
+use std::collections::HashMap;
 
 use reprisekit::art::clockface::Face;
 use reprisekit::controls::calendar::{self, Calendar, DateNames};
@@ -129,6 +132,9 @@ pub struct Sheet {
     /// When the combo's rows give each zone's offset from UTC: noon UTC on the day the sheet
     /// opened.
     offsets_at: jiff::Timestamp,
+    /// Each zone's offset from UTC in seconds at `offsets_at`, once [`Sheet::offsets_landed`]
+    /// brought them; a zone without one shows its name alone.
+    offsets: HashMap<String, i32>,
     /// The user changed the date or the time since the last Apply.
     edited: bool,
 }
@@ -164,13 +170,14 @@ impl Sheet {
         let offsets_at = noon(now);
         let pages = vec![
             date_page(now, first_weekday, names, twelve, regional, system),
-            zone_page(&zones, system, offsets_at),
+            zone_page(&zones, system),
         ];
         let mut s = Sheet {
             sheet: PropSheet::new(&tabs().each_ref().map(String::as_str), pages, CLIENT),
             applied: system.clone(),
             zones,
             offsets_at,
+            offsets: HashMap::new(),
             edited: false,
         };
         s.tick(now);
@@ -313,7 +320,9 @@ impl Sheet {
         if !self.zones.iter().any(|z| z == zone) {
             self.zones.push(zone.to_string());
             self.zones.sort();
-            let rows = zone_rows(&self.zones, self.offsets_at);
+            self.offsets
+                .extend(zone_offsets(&[zone.to_string()], self.offsets_at));
+            let rows = zone_rows(&self.zones, &self.offsets);
             self.sheet.pages[TAB_ZONE].set_combo_rows("zone", &rows, 0, ZONE_DROP);
         }
         let shown = picked.as_deref().unwrap_or(zone);
@@ -322,6 +331,21 @@ impl Sheet {
         }
         self.write_zone();
         self.sheet.set_apply_enabled(self.dirty());
+    }
+
+    /// The zones' offsets from UTC ([`zone_offsets`]), worked out off the UI thread, landed:
+    /// the rows give them, the pick and an open list staying as they are.
+    pub fn offsets_landed(&mut self, offsets: HashMap<String, i32>) {
+        self.offsets.extend(offsets);
+        let rows = zone_rows(&self.zones, &self.offsets);
+        if let Some(Control::Combo(c)) = self.sheet.pages[TAB_ZONE]
+            .item_mut("zone")
+            .map(|i| &mut i.control)
+        {
+            for (item, row) in c.items.iter_mut().zip(rows) {
+                item.text = row;
+            }
+        }
     }
 
     /// Take control `id`'s new value.
@@ -504,32 +528,39 @@ fn panel_well() -> Item {
 /// Rows the zone combo's drop list shows at once.
 const ZONE_DROP: usize = 16;
 
-/// The zone combo's rows: each zone, its underscores as spaces, with its offset from UTC at
-/// `now`; a zone that does not load shows its name alone.
-fn zone_rows(zones: &[String], now: jiff::Timestamp) -> Vec<String> {
+/// The zone combo's rows: each zone, its underscores as spaces, with its offset from UTC in
+/// `offsets`, or its name alone while it has none.
+fn zone_rows(zones: &[String], offsets: &HashMap<String, i32>) -> Vec<String> {
     let row = |zone: &String| {
         let name = zone.replace('_', " ");
-        match jiff::tz::TimeZone::get(zone) {
-            Ok(tz) => tr!(
-                "zone-row",
-                zone = name,
-                offset = crate::utc_offset(tz.to_offset(now).seconds())
-            ),
-            Err(_) => name,
+        match offsets.get(zone) {
+            Some(&secs) => tr!("zone-row", zone = name, offset = crate::utc_offset(secs)),
+            None => name,
         }
     };
     zones.iter().map(row).collect()
 }
 
+/// Each of `zones` that loads, with its offset from UTC in seconds at `at`. It reads every
+/// zone's tzdata file, so the program runs it off the UI thread.
+pub fn zone_offsets(zones: &[String], at: jiff::Timestamp) -> HashMap<String, i32> {
+    (zones.iter())
+        .filter_map(|z| {
+            let tz = jiff::tz::TimeZone::get(z).ok()?;
+            Some((z.clone(), tz.to_offset(at).seconds()))
+        })
+        .collect()
+}
+
 /// Noon UTC on `now`'s day; the current time when that is no date.
-fn noon(now: Local) -> jiff::Timestamp {
+pub fn noon(now: Local) -> jiff::Timestamp {
     let day = jiff::civil::Date::new(now.year as i16, now.month as i8, now.day as i8);
     day.and_then(|d| jiff::tz::Offset::UTC.to_timestamp(d.at(12, 0, 0, 0)))
         .unwrap_or_else(|_| jiff::Timestamp::now())
 }
 
-fn zone_page(zones: &[String], system: &System, offsets_at: jiff::Timestamp) -> Form {
-    let labels = zone_rows(zones, offsets_at);
+fn zone_page(zones: &[String], system: &System) -> Form {
+    let labels = zone_rows(zones, &HashMap::new());
     let rows: Vec<&str> = labels.iter().map(String::as_str).collect();
     let selected = zones.iter().position(|z| *z == system.zone).unwrap_or(0);
     let mid = PANEL.y + PANEL.height / 2;
@@ -743,6 +774,7 @@ mod tests {
             true,
             REGIONAL,
         );
+        s.offsets_landed(zone_offsets(&s.zones, s.offsets_at));
         let (w, h) = CLIENT;
         let mut out = Canvas::new(2 * w as u32, h as u32);
         for tab in [TAB_DATE, TAB_ZONE] {
@@ -840,6 +872,7 @@ mod tests {
         for (name, theme) in looks {
             let text = TextRenderer::load(&theme.fonts);
             let mut s = sheet();
+            s.offsets_landed(zone_offsets(&s.zones, s.offsets_at));
             s.sheet.tabs.open = TAB_ZONE;
             let (w, h) = CLIENT;
             let mut c = Canvas::new(w as u32, h as u32);
@@ -1214,12 +1247,49 @@ mod tests {
         ]
         .map(String::from);
         assert_eq!(
-            zone_rows(&zones, noon),
+            zone_rows(&zones, &zone_offsets(&zones, noon)),
             [
                 "Asia/Kolkata (UTC+05:30)",
                 "America/Argentina/Buenos Aires (UTC-03:00)",
                 "Nowhere/Atlantis"
             ]
+        );
+    }
+
+    #[test]
+    fn the_zone_rows_show_bare_names_until_the_offsets_land_and_keep_an_open_list() {
+        let rows = |s: &Sheet| match &s.sheet.pages[TAB_ZONE].item("zone").unwrap().control {
+            Control::Combo(c) => (
+                c.items.iter().map(|i| i.text.clone()).collect(),
+                c.selected,
+                c.open,
+            ),
+            _ => panic!("the zone combo"),
+        };
+        let mut s = sheet();
+        let (bare, picked, _): (Vec<String>, _, _) = rows(&s);
+        assert!(
+            bare.iter().all(|r| !r.contains(" (UTC")),
+            "no offsets before they land: {bare:?}"
+        );
+        if let Some(Control::Combo(c)) = s.sheet.pages[TAB_ZONE]
+            .item_mut("zone")
+            .map(|i| &mut i.control)
+        {
+            c.open = Some(1);
+        }
+        let at: jiff::Timestamp = "2026-09-24T12:00:00Z".parse().unwrap();
+        s.offsets_landed(zone_offsets(&zones(), at));
+        let (landed, still, open): (Vec<String>, _, _) = rows(&s);
+        assert_eq!(landed.len(), bare.len());
+        assert!(
+            landed.iter().all(|r| r.contains(" (UTC")),
+            "every row gives its offset: {landed:?}"
+        );
+        assert_eq!(
+            (still, open),
+            (picked, Some(1)),
+            "the pick and the open list stay"
         );
     }
 
