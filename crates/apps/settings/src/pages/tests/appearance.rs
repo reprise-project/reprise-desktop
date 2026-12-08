@@ -1701,3 +1701,19 @@ fn the_opaque_when_maximized_row_follows_the_style_default_and_writes_the_key() 
         crate::model::load("[appearance]\ninterface = \"glass\"\n[glass]\nstyle = \"onyx\"\n");
     assert!(onyx.glass_opaque_max, "Onyx starts opaque when maximized");
 }
+
+#[test]
+fn blue_and_glass_say_the_high_contrast_schemes_come_with_classic() {
+    let id = crate::appearancepage::HIGH_CONTRAST_NOTE;
+    for interface in ["blue", "glass"] {
+        let s = under(interface);
+        assert_eq!(
+            lines(&s, Page::Appearance, id),
+            ["High contrast schemes come with the Classic interface."],
+            "{interface}"
+        );
+        inside_page(&s, Page::Appearance);
+    }
+    let classic = under("classic");
+    assert!(classic.pages[Page::Appearance.index()].item(id).is_none());
+}
