@@ -1,4 +1,4 @@
-use super::customize::{past_art, past_icon, refill_past, remember, repicture};
+use super::customize::{past_art, past_icon, refill_past, remember, repicture, reword};
 use super::icons::icon_sizes;
 use super::icons::pixmap_to_source;
 use super::menu::{SubmenuRequest, menu_items, strip_mnemonic};
@@ -222,6 +222,58 @@ fn an_open_customize_list_repictures_its_rows_for_a_new_interface() {
         *t.entries[1].icon,
         past_icon(&mut icons, Some(file), list)[..],
         "Classic draws the kept icon"
+    );
+}
+
+#[test]
+fn an_open_customize_list_rewords_its_rows_for_a_new_interface() {
+    use traycustomize::Wording;
+    let volume = TrayItem {
+        title: "Volume".into(),
+        tooltip: "Volume: 100%".into(),
+        ..item("volume", false)
+    };
+    let entry = |key: &str| Entry {
+        key: key.into(),
+        name: key.into(),
+        detail: String::new(),
+        icon: Vec::new().into(),
+        passive: false,
+        behaviour: Behaviour::Hide,
+    };
+    let mut t = TrayCustomize::new(
+        Wording::Glass,
+        vec![entry("volume")],
+        vec![entry("phone")],
+        None,
+        reprisekit::metrics::ControlMetrics::CLASSIC,
+    );
+    let phone = Remembered {
+        behaviour: Behaviour::Hide,
+        name: "Phone".into(),
+        icon: None,
+        icon_trusted: true,
+        app_id: None,
+        art: None,
+    };
+    let choices = [("phone".to_string(), phone)].into_iter().collect();
+    let words = |t: &TrayCustomize| -> Vec<(String, String)> {
+        (t.entries.iter())
+            .map(|e| (e.name.clone(), e.detail.clone()))
+            .collect()
+    };
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    reword(&mut t, Wording::Classic, &[&volume], &choices);
+    assert_eq!(
+        words(&t),
+        [pair("Volume: 100%", ""), pair("Phone", "")],
+        "Classic lists a live item by its tip"
+    );
+    reword(&mut t, Wording::Glass, &[&volume], &choices);
+    assert_eq!(
+        words(&t),
+        [pair("Volume", "Volume: 100%"), pair("Phone", "Phone")],
+        "Glass names it by its title, its tip under that"
     );
 }
 
