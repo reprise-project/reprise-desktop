@@ -1767,8 +1767,8 @@ pub struct EntryFile {
     pub subtitle: Option<String>,
     /// `Comment` in the session's language ([`localized`]); empty without one.
     pub comment: String,
-    /// `Keywords` in the session's language ([`localized`]), then as written: Start search finds
-    /// the entry by them.
+    /// `Keywords` in the session's language ([`localized`]), then as written: Start search and the
+    /// launcher find the entry by them.
     pub keywords: Vec<String>,
 }
 

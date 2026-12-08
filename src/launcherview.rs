@@ -1,4 +1,4 @@
-//! The application launcher on the scene: one `reprisekit::controls::launcher` panel centred on the output under the pointer, on the menu layer, fed every key press while open. On every change of the typed text it works out the calculator's answer (`search::calc_row`), ranks the Start menu's app index (`State::app_index`, by `search::rank_apps`) and finds settings pages (`search::rank_settings`). Enter on the answer copies it; a program starts as from the Start menu; a settings row opens the settings program on its page.
+//! The application launcher on the scene: one `reprisekit::controls::launcher` panel centred on the output under the pointer, on the menu layer, fed every key press while open. On every change of the typed text it works out the calculator's answer (`search::calc_row`), ranks the Start menu's app index (`State::app_index`, by `search::rank_apps`: by name, keyword and desktop file id, each of a shared name told apart by `search::told_apart`) and finds settings pages (`search::rank_settings`). Enter on the answer copies it; a program starts as from the Start menu; a settings row opens the settings program on its page.
 //! From two typed characters it also finds files through `search::FileSearch`, by name in the home folder and, with `[launcher] contents` on, by contents through localsearch, unless `[launcher] search_files` is off, and asks the programs' search providers turned on (`search::providers`); Enter opens a program's result in it, Ctrl+Enter the program's own search.
 //! Unless `[launcher] windows` is off it finds open windows on every desktop by title or program name (`search::rank_windows`); Enter brings one up as its task button would.
 //! The panel's tree in `layers.menu` is tagged `SceneOwner::Launcher` and holds the glass tree (its `Backdrop` under a glass look), then the buffer, which takes the pointer on the panel only: its shadow lets the pointer through.
@@ -26,7 +26,7 @@ use crate::raster::Rect;
 use crate::search::providers::Open;
 use crate::search::{
     FileSearch, Picked, SearchOwner, Setting, WindowName, calc_icon, calc_row, file_icon_name,
-    rank_apps, rank_settings, rank_windows, windows_first,
+    rank_apps, rank_settings, rank_windows, told_apart, windows_first,
 };
 use crate::window::WindowId;
 
@@ -404,6 +404,7 @@ impl State {
         let State {
             launcher,
             app_index,
+            app_files,
             icons,
             windows,
             ..
@@ -432,7 +433,7 @@ impl State {
             icon: calc_icon(icons, px),
         }));
         v.answer = calc.map(|(_, answer)| answer);
-        let matches = rank_apps(&query, app_index, launcher::MAX_ROWS);
+        let matches = rank_apps(&query, app_index, app_files, launcher::MAX_ROWS);
         let best_app = (matches.first()).and_then(|&i| {
             (app_index[i].search_names())
                 .filter_map(|n| fuzzy::tier(&query, n))
@@ -460,12 +461,13 @@ impl State {
             })
             .collect();
         v.model.set_settings(settings);
-        let rows: Vec<Row> = matches
-            .iter()
-            .map(|&ai| {
+        let lines = told_apart(&matches, app_index, app_files);
+        let rows: Vec<launcher::FoundRow> = (matches.iter().zip(lines))
+            .map(|(&ai, detail)| {
                 let a = &app_index[ai];
-                Row {
+                launcher::FoundRow {
                     name: a.name.clone(),
+                    detail,
                     icon: a.icon.as_deref().and_then(|n| unread(icons, n, px)),
                 }
             })
