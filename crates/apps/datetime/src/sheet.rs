@@ -126,6 +126,9 @@ pub struct Sheet {
     applied: System,
     /// The zones the combo lists, in its order.
     zones: Vec<String>,
+    /// When the combo's rows give each zone's offset from UTC: noon UTC on the day the sheet
+    /// opened.
+    offsets_at: jiff::Timestamp,
     /// The user changed the date or the time since the last Apply.
     edited: bool,
 }
@@ -158,14 +161,16 @@ impl Sheet {
             zones.push(system.zone.clone());
             zones.sort();
         }
+        let offsets_at = noon(now);
         let pages = vec![
             date_page(now, first_weekday, names, twelve, regional, system),
-            zone_page(&zones, system),
+            zone_page(&zones, system, offsets_at),
         ];
         let mut s = Sheet {
             sheet: PropSheet::new(&tabs().each_ref().map(String::as_str), pages, CLIENT),
             applied: system.clone(),
             zones,
+            offsets_at,
             edited: false,
         };
         s.tick(now);
@@ -308,7 +313,7 @@ impl Sheet {
         if !self.zones.iter().any(|z| z == zone) {
             self.zones.push(zone.to_string());
             self.zones.sort();
-            let rows: Vec<String> = self.zones.iter().map(|z| z.replace('_', " ")).collect();
+            let rows = zone_rows(&self.zones, self.offsets_at);
             self.sheet.pages[TAB_ZONE].set_combo_rows("zone", &rows, 0, ZONE_DROP);
         }
         let shown = picked.as_deref().unwrap_or(zone);
@@ -499,8 +504,32 @@ fn panel_well() -> Item {
 /// Rows the zone combo's drop list shows at once.
 const ZONE_DROP: usize = 16;
 
-fn zone_page(zones: &[String], system: &System) -> Form {
-    let labels: Vec<String> = zones.iter().map(|z| z.replace('_', " ")).collect();
+/// The zone combo's rows: each zone, its underscores as spaces, with its offset from UTC at
+/// `now`; a zone that does not load shows its name alone.
+fn zone_rows(zones: &[String], now: jiff::Timestamp) -> Vec<String> {
+    let row = |zone: &String| {
+        let name = zone.replace('_', " ");
+        match jiff::tz::TimeZone::get(zone) {
+            Ok(tz) => tr!(
+                "zone-row",
+                zone = name,
+                offset = crate::utc_offset(tz.to_offset(now).seconds())
+            ),
+            Err(_) => name,
+        }
+    };
+    zones.iter().map(row).collect()
+}
+
+/// Noon UTC on `now`'s day; the current time when that is no date.
+fn noon(now: Local) -> jiff::Timestamp {
+    let day = jiff::civil::Date::new(now.year as i16, now.month as i8, now.day as i8);
+    day.and_then(|d| jiff::tz::Offset::UTC.to_timestamp(d.at(12, 0, 0, 0)))
+        .unwrap_or_else(|_| jiff::Timestamp::now())
+}
+
+fn zone_page(zones: &[String], system: &System, offsets_at: jiff::Timestamp) -> Form {
+    let labels = zone_rows(zones, offsets_at);
     let rows: Vec<&str> = labels.iter().map(String::as_str).collect();
     let selected = zones.iter().position(|z| *z == system.zone).unwrap_or(0);
     let mid = PANEL.y + PANEL.height / 2;
@@ -1173,6 +1202,25 @@ mod tests {
             Some(Blocked::LocationOff)
         );
         assert_eq!(Blocked::first(true, true, true), None);
+    }
+
+    #[test]
+    fn a_zone_row_gives_its_offset_from_utc() {
+        let noon: jiff::Timestamp = "2026-09-24T12:00:00Z".parse().unwrap();
+        let zones = [
+            "Asia/Kolkata",
+            "America/Argentina/Buenos_Aires",
+            "Nowhere/Atlantis",
+        ]
+        .map(String::from);
+        assert_eq!(
+            zone_rows(&zones, noon),
+            [
+                "Asia/Kolkata (UTC+05:30)",
+                "America/Argentina/Buenos Aires (UTC-03:00)",
+                "Nowhere/Atlantis"
+            ]
+        );
     }
 
     #[test]
