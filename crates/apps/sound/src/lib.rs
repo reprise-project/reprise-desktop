@@ -271,20 +271,13 @@ fn mix(
     }
 }
 
-/// Where the panel's edge nearest the taskbar is centred, in the flyout's
-/// own coordinates: on the click point `at`, which the tray puts over the
-/// icon on the taskbar's edge facing the screen.
-fn anchor(at: (i32, i32), origin: (i32, i32)) -> (i32, i32) {
-    (at.0 - origin.0, at.1 - origin.1)
-}
-
 /// The popup grows with the text size as the program's forms do.
 fn flyout_layout(f: &Open, ctx: &Ctx) -> volumepopup::Layout {
     volumepopup::layout(
         &f.popup,
         &ctx.forms(),
         &ctx.text,
-        anchor(f.at, ctx.origin),
+        ctx.anchor(),
         f.edge,
         Rect::new(0, 0, ctx.size.0, ctx.size.1),
     )
@@ -1439,23 +1432,6 @@ mod tests {
         assert_eq!(percent(s.wheel_volume(-2)), Some((40, 40)));
     }
 
-    #[test]
-    fn the_panel_sits_on_the_taskbar_over_the_icon() {
-        // A 30 px taskbar on a 1080-row output: the click on its top edge,
-        // at 1050.
-        assert_eq!(anchor((1900, 1050), (0, 0)), (1900, 1050));
-        // The same on a second output to the right.
-        assert_eq!(anchor((1920 + 100, 1050), (1920, 0)), (100, 1050));
-    }
-
-    #[test]
-    fn under_a_top_taskbar_the_panel_hangs_from_its_bottom() {
-        // The same bar along the top: the click on its foot, at 30.
-        assert_eq!(anchor((1900, 30), (0, 0)), (1900, 30));
-        // An output under another: its own top is the origin.
-        assert_eq!(anchor((100, 1080 + 30), (0, 1080)), (100, 30));
-    }
-
     fn test_ctx() -> Ctx {
         Ctx::new(
             reprisekit::theme::Theme::default(),
@@ -1552,6 +1528,7 @@ mod tests {
     fn a_cut_column_name_shows_whole_in_a_tip_after_a_rest() {
         let mut ctx = test_ctx();
         ctx.size = (800, 600);
+        ctx.flyout = Some(repriseapp::FlyoutPoint::on_output((400, 600), (800, 600)));
         let mut snap = snap();
         snap.apps[0].media = Some("A song title far too long for any column".into());
         let popup = VolumePopup::new(&mix(&snap, &BTreeMap::new(), false));

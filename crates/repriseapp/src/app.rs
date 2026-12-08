@@ -390,8 +390,8 @@ pub struct Child {
 /// flyout. `at` is in global layout coordinates (what an SNI `Activate`
 /// carries). The host gives it an overlay layer surface covering the
 /// whole output that holds `at`, taskbar included, with the keyboard; the
-/// program draws its panel into that canvas (`Ctx::origin` is the
-/// output's top-left) and leaves the rest transparent, so a press there
+/// program draws its panel into that canvas from `Ctx::anchor`, `at` in the
+/// canvas's coordinates, and leaves the rest transparent, so a press there
 /// is a click outside. An `at` on no output, such as
 /// [`Flyout::UNDER_POINTER`], leaves the output to the compositor, which
 /// takes the one under the pointer.

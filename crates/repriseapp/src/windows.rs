@@ -6,12 +6,13 @@ use crate::runloop::NoEvents;
 use crate::sizing::{Fit, bounded, opening_size, sane_side, sane_size};
 use crate::wire;
 use crate::{
-    Caption, Child, Event, Flyout, Host, MAIN, MIN_SIZE, Scaling, Shell, Slot, WinId, access,
+    Caption, Child, Event, Flyout, FlyoutPoint, Host, MAIN, MIN_SIZE, Scaling, Shell, Slot, WinId,
+    access,
 };
 use reprisebus::instance::Handoff;
 use reprisefs::apps::AppId;
 use reprisekit::cues::Cues;
-use reprisekit::raster::{Canvas, Rect};
+use reprisekit::raster::Canvas;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::csd_frame::WindowState;
 use smithay_client_toolkit::reexports::protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibitor_v1;
@@ -251,7 +252,7 @@ impl Host {
             canvas: Canvas::new(0, 0),
             title,
             size,
-            origin: (0, 0),
+            flyout: None,
             maximized: false,
             asked: (None, None),
             own: false,
@@ -762,10 +763,8 @@ impl Host {
             })
             .collect();
         let rects: Vec<_> = outputs.iter().map(|(_, r)| *r).collect();
-        let (output, origin) = match output_containing(&rects, f.at) {
-            Some(i) => (Some(&outputs[i].0), (rects[i].0, rects[i].1)),
-            None => (None, (0, 0)),
-        };
+        let (output, point) = FlyoutPoint::place(&rects, f.at);
+        let output = output.map(|i| &outputs[i].0);
         let surface = self.compositor.create_surface(&self.qh);
         let scaling = self.scaling(&surface);
         let layer = shell.create_layer_surface(
@@ -788,7 +787,7 @@ impl Host {
             (0, 0),
             Caption::Window,
         );
-        slot.origin = origin;
+        slot.flyout = Some(point);
         self.slots.push(slot);
     }
 
@@ -1214,12 +1213,6 @@ pub(crate) fn flyout_wanted(
         (Some(f), Some(id)) if f.id == id => (None, None),
         (want, have) => (have, want),
     }
-}
-
-pub(crate) fn output_containing(outputs: &[(i32, i32, i32, i32)], at: (i32, i32)) -> Option<usize> {
-    outputs
-        .iter()
-        .position(|&(x, y, w, h)| Rect::new(x, y, w, h).contains(at.0, at.1))
 }
 
 /// The window a failure that window `win` asked about shows over, of the `live` windows as (id,

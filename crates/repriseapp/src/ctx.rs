@@ -29,10 +29,8 @@ pub struct Ctx {
     /// The window is at the size its program picked, held inside the compositor's bounds:
     /// neither the user nor the compositor sized it since. A program keeps only other sizes.
     pub at_pick: bool,
-    /// The global position of the window the event or draw is for: the
-    /// output's top-left for a flyout, (0, 0) for a toplevel, which
-    /// cannot know its own.
-    pub origin: (i32, i32),
+    /// A flyout's click point ([`Flyout::at`](crate::Flyout::at)); none for other windows.
+    pub flyout: Option<crate::FlyoutPoint>,
     /// An assistive technology reads the window's tree: a program may then read text it shows
     /// only as pictures, for [`App::access`](crate::App::access) to hand on.
     pub reader: bool,
@@ -55,6 +53,11 @@ pub struct Ctx {
 }
 
 impl Ctx {
+    /// A flyout's click point in its canvas at [`Ctx::size`]; (0, 0) for other windows.
+    pub fn anchor(&self) -> (i32, i32) {
+        self.flyout.map_or((0, 0), |p| p.anchor(self.size))
+    }
+
     /// A handle at 100% text in a 0x0 window; set the rest with the `with_*` builders or fields.
     pub fn new(theme: Theme, text: Rc<TextRenderer>, icons: IconCache, wake: Waker) -> Ctx {
         Ctx {
@@ -66,7 +69,7 @@ impl Ctx {
             size: (0, 0),
             maximized: false,
             at_pick: false,
-            origin: (0, 0),
+            flyout: None,
             reader: false,
             wake,
             heads: Default::default(),
@@ -145,7 +148,7 @@ impl Ctx {
         self.size = s.size;
         self.maximized = s.maximized;
         self.at_pick = s.fit().at_pick();
-        self.origin = s.origin;
+        self.flyout = s.flyout;
         self.reader = s.access.state.active;
     }
 

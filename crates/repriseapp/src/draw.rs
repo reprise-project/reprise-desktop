@@ -189,7 +189,7 @@ impl Host {
         self.ctx.size = (w, h);
         self.ctx.maximized = self.slots[i].maximized;
         self.ctx.at_pick = self.slots[i].fit().at_pick();
-        self.ctx.origin = self.slots[i].origin;
+        self.ctx.flyout = self.slots[i].flyout;
         self.ctx.reader = self.slots[i].access.state.active;
         let preedit = self
             .text_input
@@ -673,16 +673,15 @@ impl CompositorHandler for Host {
             CAPTION_FIT.with_borrow_mut(|(_, w)| *w = Some(size.0));
             self.send(MAIN, Event::Output(size));
         }
-        let Some((x, y)) = info.and_then(|i| i.logical_position) else {
-            return;
-        };
-        if let Some(s) = self
-            .slots
-            .iter_mut()
-            .find(|s| s.window.toplevel().is_none() && s.window.wl_surface() == surface)
-            && s.origin != (x, y)
+        if let Some((origin, size)) =
+            info.and_then(|i| Some((i.logical_position?, i.logical_size?)))
+            && let Some(s) = self
+                .slots
+                .iter_mut()
+                .find(|s| s.window.wl_surface() == surface)
+            && let Some(p) = &mut s.flyout
+            && p.entered(origin, size)
         {
-            s.origin = (x, y);
             s.dirty = true;
         }
     }
