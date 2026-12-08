@@ -287,10 +287,16 @@ icons! {
     RUN_32 = "run-32.png";
     /// The Run picture at 64x64.
     RUN_64 = "run-64.png";
+    /// Show Desktop: a monitor showing an empty desktop, two icons and a taskbar, 16x16.
+    SHOW_DESKTOP_16 = "show-desktop-16.png";
+    /// The Show Desktop picture at 32x32.
+    SHOW_DESKTOP_32 = "show-desktop-32.png";
 }
 
 /// The Run picture's drawings, smallest first, for [`sized`].
 pub static RUN: &[&Icon] = &[&RUN_32, &RUN_64];
+/// The Show Desktop picture's drawings, smallest first, for [`sized`].
+pub static SHOW_DESKTOP: &[&Icon] = &[&SHOW_DESKTOP_16, &SHOW_DESKTOP_32];
 /// The mains plug's drawings, smallest first, for [`sized`].
 pub static PLUG: &[&Icon] = &[&AC_32, &AC_64];
 
