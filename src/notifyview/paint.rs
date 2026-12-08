@@ -30,7 +30,7 @@ use super::motion::{aim_open, animate, follow_slot, pose_balloon};
 use super::pointer::{rehold, rehover};
 use super::stack::chip_count;
 use super::warm::warm_openings;
-use super::{AGE_TICK, Balloon, Bead, Chip, INFO_ICONS, NotifyView, balloon_tree, cap, replying};
+use super::{AGE_TICK, Balloon, Bead, Chip, NotifyView, balloon_tree, cap, replying, stock_icon};
 
 /// A sheet's app line time: "now", then minutes, then hours.
 pub(super) fn relative(d: Duration) -> String {
@@ -232,14 +232,14 @@ pub(super) fn sheet_icons(
     let app_px = lay.badge.map_or(slot, |r| r.width);
     let app = b.item.app_icon().at(i, app_px).or_else(|| {
         slot_needs_icon(lay, picture.is_some())
-            .then(|| info_icon(icons, slot))
+            .then(|| stock_icon(icons, b.item.urgency(), slot))
             .flatten()
     });
     (app, picture)
 }
 
-/// The icon a balloon shows at `px` under interface `i`: its own, else the first of
-/// [`INFO_ICONS`] that draws. One with a picture under its text shows its app icon.
+/// The icon a balloon shows at `px` under interface `i`: its own, else the [`stock_icon`] for its
+/// urgency. One with a picture under its text shows its app icon.
 pub(super) fn balloon_icon(
     icons: &mut crate::icontheme::IconCache,
     b: &Balloon,
@@ -250,7 +250,8 @@ pub(super) fn balloon_icon(
         Some(_) => b.item.app_icon(),
         None => b.item.icon(),
     };
-    own.at(i, px).or_else(|| info_icon(icons, px))
+    own.at(i, px)
+        .or_else(|| stock_icon(icons, b.item.urgency(), px))
 }
 
 /// `picture` resampled to the area `lay` keeps for it, device px.
@@ -264,10 +265,6 @@ fn balloon_picture(lay: &NotifyLayout, picture: Option<&IconSource>) -> Option<C
         r.height as u32,
         at,
     ))
-}
-
-fn info_icon(icons: &mut crate::icontheme::IconCache, px: i32) -> Option<Canvas> {
-    crate::icon::unread_first(icons, INFO_ICONS, px).map(std::sync::Arc::unwrap_or_clone)
 }
 
 /// Draws balloon `i` as `drawn` at `at`, logical, a Droplet part way open `t` of the way between
