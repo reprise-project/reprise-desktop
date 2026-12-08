@@ -107,8 +107,10 @@ pub struct LastFrame {
     pub maximized: bool,
     pub fullscreen: bool,
     pub focused: bool,
-    /// The user's turn count (`activation::Turns`) at the unmap.
-    pub turns: u64,
+    /// The user's turns at the unmap.
+    pub turns: crate::activation::Mark,
+    /// The window the keyboard fell to as it left focused; None for none.
+    pub heir: Option<WindowId>,
     pub at: std::time::Instant,
 }
 
@@ -121,9 +123,15 @@ impl LastFrame {
         self.at.elapsed() < LastFrame::FLICKER
     }
 
-    /// Whether the window, flickering back at turn count `turns`, takes the keyboard back.
-    pub fn keeps_focus(&self, turns: u64) -> bool {
-        self.focused && self.turns == turns
+    /// Whether the window, flickering back, takes the keyboard back: it had it, `focused` is still
+    /// its heir, and the user only typed into the heir's client `heir_client` since.
+    pub fn keeps_focus(
+        &self,
+        focused: Option<WindowId>,
+        turns: &crate::activation::Turns,
+        heir_client: Option<&smithay::reexports::wayland_server::backend::ClientId>,
+    ) -> bool {
+        self.focused && focused == self.heir && turns.only_keys_into(self.turns, heir_client)
     }
 }
 
