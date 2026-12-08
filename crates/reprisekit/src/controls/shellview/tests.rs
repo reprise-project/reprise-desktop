@@ -1246,6 +1246,7 @@ fn a_press_in_the_rename_box_finds_the_byte_under_it_in_every_mode() {
                 let el = iconview::edit_layout_at(
                     1,
                     px,
+                    lay.controls.text,
                     &text,
                     &sv.edit.as_ref().unwrap().1,
                     shellgrid::icons_cell(cell, lay.controls.text),

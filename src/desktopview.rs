@@ -634,6 +634,7 @@ impl State {
             rename,
             self.text.for_output(1),
             self.config.theme.fonts.size_px,
+            self.config.theme.text,
             self.desktop_grid(),
         );
         tree.set_focus(focus);

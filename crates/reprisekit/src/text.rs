@@ -1806,6 +1806,19 @@ impl TextRenderer {
         }
     }
 
+    /// How many rows under the baseline `text`'s ink reaches at `size_px`.
+    pub fn ink_below(&self, text: &str, bold: bool, size_px: u32) -> i32 {
+        (self.pieces(text, bold))
+            .filter_map(|(_, _, piece)| {
+                self.with_piece(piece, bold, size_px, 1, |g| {
+                    g.ink_rows().map(|(_, bottom)| bottom - g.top)
+                })
+                .flatten()
+            })
+            .max()
+            .map_or(0, |b| b.max(0))
+    }
+
     /// [`TextRenderer::line_box`] grown evenly above and below, so its baseline stays, until it
     /// holds every ink row `text` draws on a canvas at `scale`: a glyph that hangs past the
     /// font's descent (Tahoma's `|` at 14 and 22 px) keeps its ink.

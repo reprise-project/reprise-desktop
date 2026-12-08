@@ -26,6 +26,7 @@ pub fn edit_index_at(
             let el = iconview::edit_layout_at(
                 1,
                 px,
+                lay.controls.text,
                 text,
                 ed,
                 shellgrid::icons_cell(cell, lay.controls.text),
@@ -85,12 +86,13 @@ pub(crate) fn draw_wrapped_rename(
     let (s, px) = (theme.scale, theme.fonts.size_px);
     let caret = Caret::new(theme.active, true);
     iconview::draw_edit(c, theme, text, ed, caret, |ed| {
-        wrapped_box(sv.mode, label, room, ed, text, px, s)
+        wrapped_box(sv.mode, label, room, ed, text, px, theme.text, s)
     });
 }
 
 /// `iconview`'s rename box at scale `s`, first line on `label`'s: centred under a thumbnail and
 /// wrapping as its label does, left-aligned in a tile and ending where the tile's `room` does.
+#[allow(clippy::too_many_arguments)]
 fn wrapped_box(
     mode: Mode,
     label: Rect,
@@ -98,6 +100,7 @@ fn wrapped_box(
     ed: &TextEdit,
     text: &TextRenderer,
     px: u32,
+    u: TextUnits,
     s: i32,
 ) -> iconview::EditLayout {
     let wide = match mode {
@@ -106,7 +109,7 @@ fn wrapped_box(
         }
         _ => room + iconview::EDIT_WRAP_INSET,
     };
-    let mut el = iconview::edit_layout_at(s, px, text, ed, iconview::Cell::square(wide));
+    let mut el = iconview::edit_layout_at(s, px, u, text, ed, iconview::Cell::square(wide));
     let dx = match mode {
         Mode::Tiles => label.x - listview::EDIT_BACK * s - el.rect.x,
         _ => label.x + label.width / 2 - (el.rect.x + el.rect.width / 2),
@@ -132,7 +135,8 @@ pub(super) fn grid_box(
     let cell = *lay.cells.get(i)?;
     let room = shellgrid::label_room(sv.mode, cell.width, lay.controls.text);
     let label = label_rect(sv, lay, i, text, px);
-    Some(wrapped_box(sv.mode, label, room, ed, text, px, 1))
+    let u = lay.controls.text;
+    Some(wrapped_box(sv.mode, label, room, ed, text, px, u, 1))
 }
 
 /// The single-line rename box over `label` (both at scale `s`), sized to `ed`'s text.
@@ -170,6 +174,7 @@ pub fn rename_rect(
             let r = iconview::edit_layout_at(
                 1,
                 px,
+                lay.controls.text,
                 text,
                 ed,
                 shellgrid::icons_cell(cell, lay.controls.text),
