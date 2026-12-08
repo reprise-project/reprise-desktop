@@ -446,6 +446,7 @@ fn prompt(
         size,
         form,
         icon,
+        window_icon: None,
         accept: "allow",
         cancel: "deny",
         on_accept: Box::new(move |form| {

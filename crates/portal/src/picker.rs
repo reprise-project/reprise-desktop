@@ -27,18 +27,21 @@ pub struct Entry {
     pub target: Target,
 }
 
-pub const CLIENT: (i32, i32) = (391, 441);
-const GROUP: Rect = Rect::new(9, 66, 368, 288);
+/// The client with a Remember or Delay row; a dialog without one is [`ROW`] shorter.
+pub const CLIENT: (i32, i32) = (391, 393);
+const GROUP: Rect = Rect::new(9, 66, 368, TREE.y + TREE.height + GROUP_FOOT - 66);
 const TREE: Rect = Rect::new(24, 81, 338, 210);
-const BUTTON_Y: i32 = 409;
-const REMEMBER: Rect = Rect::new(9, 366, 13, 13);
+const BUTTON_Y: i32 = 361;
+const REMEMBER: Rect = Rect::new(9, 318, 13, 13);
 /// The Delay box's row, in Remember's place: its label, the up-down and its unit.
-const DELAY_LABEL: Rect = Rect::new(9, 370, 44, 13);
-const DELAY: Rect = Rect::new(57, 366, updown::WIDTH, updown::HEIGHT);
-const DELAY_UNITS: Rect = Rect::new(DELAY.x + updown::WIDTH + 6, 370, 60, 13);
+const DELAY_LABEL: Rect = Rect::new(9, 322, 44, 13);
+const DELAY: Rect = Rect::new(57, 318, updown::WIDTH, updown::HEIGHT);
+const DELAY_UNITS: Rect = Rect::new(DELAY.x + updown::WIDTH + 6, 322, 60, 13);
+/// The Remember or Delay row's height with its gap to the buttons.
+const ROW: i32 = BUTTON_Y - REMEMBER.y;
 /// The Sources tree's least size on a small work area: two rows tall inside its edges.
 const TREE_MIN: (i32, i32) = (240, 40);
-/// The Sources group's least room under the tree, as at its sides.
+/// The Sources group's room under the tree, as at its sides.
 const GROUP_FOOT: i32 = 15;
 /// A room shorter than this at 100% raises the Sources group to the consent line and puts the
 /// note under the group: over it, a two-line consent line and a three-line note leave no room
@@ -425,9 +428,14 @@ fn build_form(
             Item::label("delay_units", DELAY_UNITS, &tr!("picker-delay-units")),
         ]);
     }
+    let row = if offer_remember || delay.is_some() {
+        0
+    } else {
+        ROW
+    };
     items.extend(dialog::buttons(
         GROUP.right() - 11,
-        BUTTON_Y,
+        BUTTON_Y - row,
         ("share", &purpose.accept()),
         ("cancel", &reprisekit::kit_tr!("cancel")),
     ));
@@ -437,11 +445,21 @@ fn build_form(
     f
 }
 
-/// Lays the dialog out for `room` at 100% text: the Sources group gives up its room under the
-/// tree, then the tree down to [`TREE_MIN`]; the rows and the buttons follow, and the header's
+/// The dialog's client at 100% text: [`CLIENT`], less [`ROW`] without Remember or Delay.
+fn client(form: &Form) -> (i32, i32) {
+    match form.item("remember").is_some() || form.item("delay").is_some() {
+        true => CLIENT,
+        false => (CLIENT.0, CLIENT.1 - ROW),
+    }
+}
+
+/// Lays the dialog out for `room` at 100% text: the tree and its Sources group give up height
+/// down to [`TREE_MIN`]; the rows and the buttons follow, and the header's
 /// lines narrow to the room even past the tree. A room under [`NOTE_UNDER`] tall raises the group
 /// to the consent line and puts the note under it. Returns its size.
 fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
+    let full = client(form);
+    let button_y = BUTTON_Y - (CLIENT.1 - full.1);
     let under = room.1 < NOTE_UNDER;
     // The header icon keeps its px, so at 100% text it reaches below a one-line prompt.
     let icon = dialog::ICON_AT.1 + form.units().design(dialog::ICON_PX) + ICON_GAP;
@@ -450,19 +468,17 @@ fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
     // The note takes a line and Remember's gap under the group; the rows under it rise by the rest.
     let gap = REMEMBER.y - GROUP.bottom();
     let rise = if under { lift - LINE_H - gap } else { 0 };
-    let foot = GROUP.bottom() - TREE.bottom() - GROUP_FOOT;
-    let narrow = (CLIENT.0 - room.0).clamp(0, TREE.width - TREE_MIN.0);
-    let short = (CLIENT.1 - rise - room.1).clamp(0, foot + TREE.height - TREE_MIN.1);
-    let tree_short = (short - foot).max(0);
+    let narrow = (full.0 - room.0).clamp(0, TREE.width - TREE_MIN.0);
+    let short = (full.1 - rise - room.1).clamp(0, TREE.height - TREE_MIN.1);
     let cut = |r: Rect, short| Rect::new(r.x, r.y - lift, r.width - narrow, r.height - short);
     let up = |r: Rect| Rect::new(r.x, r.y - short - rise, r.width, r.height);
     let buttons = dialog::buttons(
         GROUP.right() - 11 - narrow,
-        BUTTON_Y - short - rise,
+        button_y - short - rise,
         ("share", ""),
         ("cancel", ""),
     );
-    let right = (CLIENT.0 - narrow).min(room.0) - 11;
+    let right = (full.0 - narrow).min(room.0) - 11;
     let line = |x, y| Rect::new(x, y, right - x, LINE_H);
     let note = match under {
         false => line(dialog::TEXT_X, dialog::NOTE_Y),
@@ -472,7 +488,7 @@ fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
         ("prompt", line(dialog::TEXT_X, dialog::PROMPT_Y)),
         ("note", note),
         ("group", cut(GROUP, short)),
-        ("tree", cut(TREE, tree_short)),
+        ("tree", cut(TREE, short)),
         ("remember", up(REMEMBER)),
         ("delay_label", up(DELAY_LABEL)),
         ("delay", up(DELAY)),
@@ -495,7 +511,7 @@ fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
         );
         tv.follow(&lay);
     }
-    (CLIENT.0 - narrow, CLIENT.1 - short - rise)
+    (full.0 - narrow, full.1 - short - rise)
 }
 
 fn prompt(
@@ -511,9 +527,10 @@ fn prompt(
         modal: true,
         on_cancel: Box::new(|_, _| {}),
         title: purpose.title(),
-        size: CLIENT,
+        size: client(&form),
         form,
         icon,
+        window_icon: Some(HEADER_ICON),
         accept: "share",
         cancel: "cancel",
         on_accept: Box::new(move |form| match selection(&rows, form) {
@@ -951,6 +968,65 @@ mod tests {
             }
         }
         let file = reprisekit::crate_dir!().join("tests/pins/screenshot_picker.txt");
+        reprisekit::pins::check_file(&file, &got);
+    }
+
+    /// The share dialog without Remember and the screenshot dialog with its Delay box, each in a
+    /// client its full size at text 100% and 150%, in each interface at scale 1 and 2.
+    #[test]
+    fn picker_pixels_at_full_size() {
+        use reprisekit::interface::Interface;
+        use reprisekit::text::TextRenderer;
+        reprisekit::pins::fonts();
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for pct in [100, 150] {
+                for (purpose, delay) in [(Purpose::Share, None), (Purpose::Screenshot, Some(3))] {
+                    let mut ctx = crate::dialog::test_ctx(pct);
+                    ctx.theme = reprisekit::theme::Theme {
+                        access_keys: true,
+                        ..reprisekit::interfaces::theme_for(i)
+                    };
+                    ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+                    let form = build_form(purpose, &rows(), Some(1), false, delay, "", |_| None);
+                    let mut p = prompt(purpose, rows(), form, None, None, Arc::default());
+                    ctx.size = ctx.forms().text.size(p.size);
+                    repriseapp::App::event(
+                        &mut p,
+                        repriseapp::MAIN,
+                        repriseapp::Event::Resized,
+                        &mut ctx,
+                    );
+                    let name = format!("{i:?} {pct}% {purpose:?}");
+                    let fit = p.fit.as_ref().unwrap();
+                    assert!(!fit.scrolls(&p.form), "{name}: the dialog fits whole");
+                    let at = |id| p.form.item(id).unwrap().rect;
+                    let (group, tree) = (at("group"), at("tree"));
+                    assert_eq!(group.bottom() - tree.bottom(), GROUP_FOOT, "{name}");
+                    let under = match delay {
+                        Some(_) => at("delay").y,
+                        None => at("share").y,
+                    };
+                    assert_eq!(under - group.bottom(), 12, "{name}: what follows the group");
+                    assert_eq!(
+                        repriseapp::Extended::window_icon(&p, repriseapp::MAIN),
+                        Some(HEADER_ICON)
+                    );
+                    for scale in [1, 2] {
+                        let t = ctx.forms().scaled(scale);
+                        let text = TextRenderer::load(&t.fonts);
+                        let (w, h) = (ctx.size.0 * scale, ctx.size.1 * scale);
+                        let mut c = Canvas::new(w as u32, h as u32);
+                        c.fill_rect(c.bounds(), t.colors.button_face);
+                        form::draw(&mut c, &text, &t.paint(), &p.form, true, t.fonts.size_px);
+                        fit.draw(&mut c, &t.paint(), &p.form);
+                        let key = format!("{}-{purpose:?}-{pct}-x{scale}", i.as_str());
+                        got.push((key, reprisekit::pins::fnv(&c)));
+                    }
+                }
+            }
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/picker_full_size.txt");
         reprisekit::pins::check_file(&file, &got);
     }
 
