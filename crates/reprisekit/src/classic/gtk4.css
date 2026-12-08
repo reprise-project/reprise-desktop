@@ -1,4 +1,5 @@
-/* Classic's 3D edges over GTK4's recoloured Default sheet, filled in like gtk3.css.
+/* Classic's 3D edges for GTK4, filled in like gtk3.css: over the generated theme's recoloured
+ * Default sheet, and inline in [toolkits] gtk4_colors's file over libadwaita's.
  * Selectors repeat Default's own where Default's would outrank them. */
 
 * { outline-style: dotted; }
